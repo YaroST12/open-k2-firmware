@@ -72,16 +72,31 @@ struct Run {
         }
     }
 
+    // Discover Identity in `cand`: 0 no GoodCRC, 1 acknowledged without an ACK, 2 answered (`rep` holds the ACK).
+    int ask_identity(emk_variant::Variant cand, Reply& rep) {
+        var = cand;
+        const std::uint32_t w[1] = {vdm_request(0xFF00, 1, var)};
+        aborted = false;
+        if (!probe(Step::Identity, w, rep)) return 0;
+        return classify(w[0], rep) == Cls::Ack ? 2 : 1;
+    }
+
     bool identity() {
-        for (const emk_variant::Variant cand : emk_variant::kTable) {   // the scan's attempt table, in its order
-            var = cand;
-            const std::uint32_t w[1] = {vdm_request(0xFF00, 1, var)};
+        bool first_acked = false;
+        for (std::size_t i = 0; i < emk_variant::kAttempts; i++) {   // the scan's attempt table, in its order
             Reply rep;
+            const int got = ask_identity(emk_variant::kTable[i], rep);
+            if (i == 0) first_acked = got != 0;
+            if (got != 2) continue;
+            // As the scan: a fallback answered where the first row got no GoodCRC, so re-ask the first row.
+            for (std::size_t k = 0; i > 0 && !first_acked && k < emk_variant::kFirstRetries; k++) {
+                Reply up;
+                if (ask_identity(emk_variant::kFirst, up) == 2) { rep = up; break; }
+                var = emk_variant::kTable[i];
+            }
             aborted = false;
-            if (!probe(Step::Identity, w, rep)) continue;
-            if (classify(w[0], rep) != Cls::Ack) continue;
             std::array<std::uint32_t, 5> v{};
-            for (unsigned i = 0; i < 5 && i < rep.n; i++) v[i] = rep.w[i];
+            for (unsigned j = 0; j < 5 && j < rep.n; j++) v[j] = rep.w[j];
             std::uint8_t sr = emrec::spec_rev_from_pd(static_cast<std::uint8_t>((rep.header >> 6) & 3u));
             if (sr == 0) sr = var.spec_rev;
             out.rec = emrec::make(v, sr);

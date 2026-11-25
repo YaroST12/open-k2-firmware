@@ -32,6 +32,7 @@ struct FakeCable {
     bool svdm1_only = false;             // acknowledges only a PD 3.x header with an SVDM 1.0 VDM header (nothing as PD 2.0)
     bool alive = true;                   // false: the cable is not there at all (no answer, GoodCRC or not)
     int fail_after = -1;                 // the exchange reports "no GoodCRC" from this call on
+    int drop_first = 0;                  // the first N exchanges report "no GoodCRC" (a flaky e-marker)
     std::vector<std::uint32_t> id{0xFF00A041, 0x1C00203C, 0x00000123, 0x00010000, 0x00082052};
     std::vector<Behaviour> table;
     std::vector<Request> seen;
@@ -52,6 +53,7 @@ static bool fake_exchange(void* ctx, const Request& req, Reply& rep) {
     c.seen.push_back(req);
     rep = {};
     if (c.fail_after >= 0 && static_cast<int>(c.seen.size()) > c.fail_after) return false;
+    if (static_cast<int>(c.seen.size()) <= c.drop_first) return false;
     if (!c.alive) return true;                         // GoodCRC only (or no cable: the fake does not tell)
     const std::uint32_t h = req.w[0];
     if (c.svdm1_only && (req.spec_rev != 2 || (h & 0x2000u))) return true;   // GoodCRC, no answer
@@ -211,6 +213,38 @@ static void test_first_variant_cable_behaves_as_before() {
     CHECK_EQ(c.seen[0].w[0], 0xFF00A001u);
     CHECK_EQ(c.seen[1].w[0], 0xFF00A002u);
     CHECK_EQ(c.seen[2].w[0], 0x22D9A003u);
+}
+
+// The first two variants got no GoodCRC and PD 2.0 answered: the cable is alive, the first variant is asked again and kept.
+static void test_transient_miss_asks_the_first_variant_again() {
+    FakeCable c;
+    c.drop_first = 2;
+    emk_learn::Standalone r;
+    CHECK_EQ(emk_learn::learn(&fake_exchange, &c, none(), r), true);
+    CHECK_EQ(c.seen.size(), 5u);   // DI x3 (two lost), DI again in the first variant, SVIDs
+    if (c.seen.size() != 5u) return;
+    CHECK_EQ(c.seen[2].spec_rev, 1);
+    CHECK_EQ(c.seen[3].spec_rev, 2);
+    CHECK_EQ(c.seen[3].w[0], 0xFF00A001u);
+    CHECK_EQ(c.seen[4].spec_rev, 2);
+    CHECK_EQ(c.seen[4].w[0], 0xFF00A002u);   // the walk goes on in PD 3.x + SVDM 2.0
+    CHECK_EQ(r.rec[0x14], 2);
+}
+
+// A fallback stays when the re-asks of the first variant get no answer: two re-asks, then the walk in the fallback.
+static void test_re_ask_without_answer_keeps_the_fallback() {
+    FakeCable c;
+    c.pd3 = false;
+    c.drop_first = 1;
+    emk_learn::Standalone r;
+    CHECK_EQ(emk_learn::learn(&fake_exchange, &c, none(), r), true);
+    CHECK_EQ(c.seen.size(), 6u);   // DI x3 (first lost), two re-asks (GoodCRC, no answer), SVIDs
+    if (c.seen.size() != 6u) return;
+    CHECK_EQ(c.seen[3].w[0], 0xFF00A001u);
+    CHECK_EQ(c.seen[4].w[0], 0xFF00A001u);
+    CHECK_EQ(c.seen[5].spec_rev, 1);
+    CHECK_EQ(c.seen[5].w[0], 0xFF008002u);
+    CHECK_EQ(r.rec[0x14], 1);
 }
 
 static void test_no_identity() {
@@ -741,6 +775,8 @@ int main() {
     test_svdm1_only_cable_learns_and_follows_up_with_its_variant();
     test_first_variant_cable_behaves_as_before();
     test_no_identity();
+    test_transient_miss_asks_the_first_variant_again();
+    test_re_ask_without_answer_keeps_the_fallback();
     test_link_lost_aborts();
     test_nak_busy_and_not_supported();
     test_seed_with_objects_and_silence();
