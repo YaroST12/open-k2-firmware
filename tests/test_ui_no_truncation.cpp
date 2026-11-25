@@ -545,35 +545,30 @@ void walk_limit(Ui &ui, int rot, const Scenario &sc) {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
     ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), g_t);
     ui.context().keep.tools_sel = 0;
-    for (int i = 0; i < bench::tools().n + 2; ++i) press(Button::Plus);
+    press(Button::Plus);   // PD Limit (row 1, right after PD Request)
     draw_for_a_while(ui, "limit-tools-row", rot, sc.name);
-    press(Button::Ok);
-    draw_for_a_while(ui, "limit-picker", rot, sc.name);
-    for (int i = 0; i < 6; ++i) { press(Button::Plus); draw_for_a_while(ui, "limit-picker", rot, sc.name); }
-    press(Button::Back);
-    // Open Fixed editor and each of its radio pick-one submenus (Mode, Max V, Max A)
-    press(Button::Ok);
-    press(Button::Plus);   // Fixed row
-    press(Button::Ok);     // EditFixed
-    draw_for_a_while(ui, "limit-fixed", rot, sc.name);
-    press(Button::Ok);     // PickMode
-    draw_for_a_while(ui, "limit-fixed-mode", rot, sc.name);
-    press(Button::Back);
-    press(Button::Plus);   // Max V
-    press(Button::Ok);     // PickMaxV
-    press(Button::Plus);
+    press(Button::Ok);     // Step 1: Protocols
+    draw_for_a_while(ui, "limit-protocols", rot, sc.name);
+    for (int i = 0; i < 4; ++i) { press(Button::Plus); draw_for_a_while(ui, "limit-protocols", rot, sc.name); }
+    // Back to Fixed (row 0), open Step 2 (Voltage neighbor tape + PDO chips) and Step 3 (Amperage)
+    for (int i = 0; i < 4; ++i) press(Button::Minus);
+    press(Button::Ok);     // Step 2: Fixed Voltage
     draw_for_a_while(ui, "limit-fixed-v", rot, sc.name);
-    press(Button::Ok);     // that voltage's Max A list, the voltage in the focused note
-    for (int i = 0; i < 20; ++i) { draw_for_a_while(ui, "limit-fixed-va", rot, sc.name); press(Button::Plus); }
-    press(Button::Back);   // back to the voltages
-    press(Button::Back);
-    press(Button::Plus);   // Max A
-    press(Button::Ok);     // PickMaxA
-    press(Button::Plus);
+    press(Button::Minus);  // step down from Max
+    draw_for_a_while(ui, "limit-fixed-v", rot, sc.name);
+    press(Button::Ok);     // Step 3: Fixed Amperage
     draw_for_a_while(ui, "limit-fixed-a", rot, sc.name);
-    press(Button::Back);
-    press(Button::Back);
-    press(Button::Back);
+    press(Button::Minus);
+    draw_for_a_while(ui, "limit-fixed-a", rot, sc.name);
+    press(Button::Ok);     // back to Protocols
+    // Step 4: Review & Apply / Reset
+    for (int i = 0; i < 3; ++i) press(Button::Plus);
+    press(Button::Ok);     // Review
+    draw_for_a_while(ui, "limit-review", rot, sc.name);
+    press(Button::Plus);   // Turn off / Reset button
+    draw_for_a_while(ui, "limit-review", rot, sc.name);
+    press(Button::Back);   // Protocols
+    press(Button::Back);   // Tools
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
     press(Button::Back);   // Home -> the ring view; Plus walks to LINK, OK enters it
     for (int i = 0; i < static_cast<int>(ring::Pos::Link); ++i) press(Button::Plus);

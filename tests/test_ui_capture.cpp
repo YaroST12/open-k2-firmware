@@ -1786,7 +1786,7 @@ int main() {
         test_screen(ui, "bb_empty", 40700);
         check_steady(ui, "bb_empty", 40710);
         CHECK_EQ(g_panel[30 * 240 + 150], k2::kBg);            // the text, no card
-        CHECK_EQ(g_panel[100 * 240 + 150], k2::kFocusT);       // the live row is the only row and is highlighted
+        CHECK_EQ(g_panel[84 * 240 + 150], k2::kFocusT);        // the live row is the only row and is highlighted (kEmptyListY = 74)
         close_blackbox(ui, 40800);
         bb::fresh();
         bb::capture(pdtrace::Trigger::Contract, 100000, true, 0x05AC, 0x1234);

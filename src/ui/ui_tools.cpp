@@ -104,11 +104,11 @@ constexpr Act kCharger[] = {
 #endif
 };
 constexpr Act kTools[] = {
-    {K2_P("Request voltage"), K::Tool, 1, nullptr},
+    {K2_P("PD Request"), K::Tool, 1, nullptr},
     {K2_P("Fast charge"), K::Tool, 0, nullptr},
-    {K2_P("Cable R"), K::Tool, 3, nullptr},
-    {K2_P("Spoof cable"), K::Tool, 2, nullptr},
-    {K2_P("Report cards"), K::Tool, 9, nullptr},
+    {K2_P("Resistance"), K::Tool, 3, nullptr},
+    {K2_P("Spoof"), K::Tool, 2, nullptr},
+    {K2_P("Charger results"), K::Tool, 9, nullptr},
     {K2_P("Black Box"), K::Tool, 7, nullptr},
 #if K2_TWIN
     {K2_P("Device twins"), K::Tool, 11, nullptr},

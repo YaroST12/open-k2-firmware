@@ -1148,7 +1148,8 @@ static void open_tool(Ui &ui, int tool, uint32_t t) {
     for (int i = 0; i < a.n; i++) {
         if (a.a[i].kind == bench::ActKind::Tool && a.a[i].arg == tool) { target = i; break; }
     }
-    for (int i = 0; i < target; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t + 5);
+    const int row = target >= ToolsPage::kLimitRow ? target + 1 : target;
+    for (int i = 0; i < row; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t + 5);
     ui.on_button(Button::Ok, ButtonEvent::Short, t + 10);
 }
 
@@ -2451,35 +2452,33 @@ static uint32_t open_limit_row(Ui &ui, uint32_t t) {
     ui.context().keep.tools_sel = 0;
     ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), t);
     ui.tick(t + 2);
-    for (int i = 0; i < bench::tools().n + 2; i++) press(ui, Button::Plus, ButtonEvent::Short, t + 5);
+    for (int i = 0; i < ToolsPage::kLimitRow; i++) press(ui, Button::Plus, ButtonEvent::Short, t + 5);
     return settle(ui, t + 10);
 }
 
-// BACK from a voltage's Max A list keeps the voltage picked (its amps as the list showed them): the V list again with that
-// voltage, then the editor, and Apply arms it.
+// BACK from StepA returns to StepV keeping the voltage picked; OK -> OK saves to Protocols; Review -> Apply arms it.
 static void test_pd_limit_back_keeps_voltage() {
     Ui &ui = fresh_ui();
     set_caps_65w();
     uint32_t t = open_limit_row(ui, 20000);
     const int arms = g_stub.lim_arms;
     g_stub.lim_arm_cfg = {};
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickLimit
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Fixed
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // EditFixed
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Max V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickMaxV (Max, 5V, 9V, 15V, 20V)
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // 9V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // 9V's Max A list
-    CHECK_EQ(ui.list_state().count, 10);
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // the voltages again, 9V kept
-    CHECK_EQ(ui.list_state().count, 5);
-    CHECK_EQ(ui.context().rows.selected(), 2);
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // EditFixed
-    CHECK_EQ(ui.list_state().count, 3);
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // PickLimit
-    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Apply (row 4)
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Step 1: Protocols (row 0 = Fixed)
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Step 2: Fixed StepV (Off, 5V, 9V, 15V, 20V, Max -> opens on Max=5)
+    press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // 20V
+    press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // 15V
+    press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // 9V
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Step 3: StepA for 9V (opens on Max)
+    CHECK_STR(label(ui, Button::Ok), "Save");
+    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // back to StepV, 9V kept
+    CHECK_STR(label(ui, Button::Ok), "Next");
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // StepA again
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Save 9V / Max -> Protocols
+    CHECK_EQ(ui.list_state().count, 4);                      // Fixed, PPS, SPR AVS, Review & Apply
+    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Review & Apply (row 3)
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Step 4: Review
+    CHECK_STR(label(ui, Button::Ok), "Apply");
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Apply
     CHECK_EQ(g_stub.lim_arms, arms + 1);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 9000u);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_ma, 0u);
@@ -2490,47 +2489,33 @@ static void test_pd_limit_picker() {
     Ui &ui = fresh_ui();
     set_caps_65w();
     uint32_t t = open_limit_row(ui, 20000);
-    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);   // the limit row is one more row, no tool slot
-    CHECK_STR(label(ui, Button::Ok), "Pick");
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    CHECK_EQ(ui.list_state().count, 5);                      // Off, Fixed, PPS, SPR AVS, Apply
+    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);   // PD Limit sits at row 1 (after PD Request)
+    CHECK_STR(label(ui, Button::Ok), "Open");
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Step 1: Protocols
+    CHECK_EQ(ui.list_state().count, 4);                      // Fixed, PPS, SPR AVS, Review & Apply
     settle(ui, t);
     CHECK_EQ(ui.context().toast.active(t + 20), false);
-    // Open Fixed editor -> open Max V radio picker -> pick 9V -> Back -> Apply
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Fixed
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // EditFixed
-    CHECK_EQ(ui.list_state().count, 3);
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Max V
-    CHECK_STR(label(ui, Button::Ok), "Pick");
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickMaxV (Max, 5V, 9V, 15V, 20V)
-    CHECK_EQ(ui.list_state().count, 5);
-    CHECK_STR(label(ui, Button::Ok), "Select");
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // 5V
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // 9V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // on to 9V's Max A list
-    CHECK_EQ(ui.list_state().count, 10);                     // Max, 1..3A in 0.25A steps
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // back to the voltages, 9V kept
-    CHECK_EQ(ui.list_state().count, 5);
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // 9V again
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Max: commit 9V / Max A, return to EditFixed
-    CHECK_EQ(ui.list_state().count, 3);
-    // Open Max A picker, move, then Back cancels without changing Max A
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Max A
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickMaxA
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // 1A
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // cancel -> EditFixed
-    CHECK_EQ(ui.list_state().count, 3);
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // back to PickLimit
-    CHECK_EQ(ui.list_state().count, 5);
-    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Apply (row 4)
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
+    // Open Fixed -> StepV (Off, 5V, 9V, 15V, 20V, Max) -> pick 9V -> StepA -> Save -> Review -> Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // StepV (Max)
+    CHECK_STR(label(ui, Button::Ok), "Next");
+    for (int i = 0; i < 3; i++) press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // 9V
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // StepA (Max)
+    CHECK_STR(label(ui, Button::Ok), "Save");
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Save 9V / Max -> Protocols
+    CHECK_EQ(ui.list_state().count, 4);
+    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Review & Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Review
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Apply
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 9000u);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_ma, 0u);
     CHECK_EQ(ui.list_state().count, bench::tools().n + 1);   // back on Tools list
-    // Off disarms.
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // row 0 = Off (opened on row 1 when armed)
+    // Review -> Turn off disarms.
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Protocols
+    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Review & Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Review
+    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Turn off
+    CHECK_STR(label(ui, Button::Ok), "Off");
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.lim_offs, 1);
     CHECK_EQ(int(g_stub.lim.state), int(pd::LimState::Off));
@@ -2538,7 +2523,7 @@ static void test_pd_limit_picker() {
 
 static void test_pd_limit_100w_levels() {
     Ui &ui = fresh_ui();
-    // 100W + PPS + SPR AVS: configure PPS to 11V / 3.0A and Fixed off
+    // 100W + PPS + SPR AVS: configure PPS to 11.5V (0.5V step!) / 3.0A and Fixed off
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.spec_rev = 2;
     g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
@@ -2546,30 +2531,23 @@ static void test_pd_limit_100w_levels() {
     g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
     g_stub.caps.pdos[3] = {pd::PdoType::Avs, 0xE0000000u | (300u << 10) | 500u, 9000, 20000, 5000, 100000};
     uint32_t t = open_limit_row(ui, 20000);
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    // Edit Fixed -> Mode picker -> Off
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // EditFixed
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickMode
-    CHECK_EQ(ui.list_state().count, 2);
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Off
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // commit Off -> EditFixed
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // PickLimit
-    // Edit PPS (row 2) -> Max V 11V (Max, 5..21V -> 7 steps from Max), then its Max A 3.0A (Max, 1..5A -> 9 steps)
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Protocols (row 0 = Fixed)
+    // Fixed -> StepV -> step all the way down to Off -> OK saves Off & returns to Protocols
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Fixed StepV (Off, 5V, 20V, Max)
+    for (int i = 0; i < 4; i++) press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // Off
+    CHECK_STR(label(ui, Button::Ok), "Save");
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // commit Off -> Protocols
+    // PPS (row 1) -> StepV: Off, 5.0..21.0V in 0.5V steps (33 steps), Max (index 34). From Max, 20 steps down = 11.5V!
     press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // PPS
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // EditPps
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Max V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickMaxV
-    CHECK_EQ(ui.list_state().count, 18);                     // Max + 5..21V
-    for (int i = 0; i < 7; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // 11V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickMaxA for 11V
-    CHECK_EQ(ui.list_state().count, 18);                     // Max + 1..5A in 0.25A steps
-    for (int i = 0; i < 9; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // 3.0A
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // commits 11V / 3A
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);    // PickLimit
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PPS StepV (at Max = 34; 21V = 33, 11.5V = 14 -> 20 Minus presses)
+    for (int i = 0; i < 20; i++) press(ui, Button::Minus, ButtonEvent::Short, t += 10);  // 11.5V
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PPS StepA (1..5A in 0.25A steps = 17, Max = 17 -> 3.0A is index 8, 9 Minus)
+    for (int i = 0; i < 9; i++) press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // 3.0A
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // commits 11.5V / 3.0A -> Protocols
     press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // AVS
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Apply
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
+    press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Review & Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Review
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Apply
     // 20 V sits before the APDOs: Fixed off would need a 0 mA placeholder there, never offered: refused, nothing armed
     CHECK_EQ(g_stub.lim_arms, 0);
     CHECK_STR(ui.context().toast.view().data(), "Fixed Off: not on charger");
@@ -2580,12 +2558,11 @@ static void test_pd_limit_100w_levels() {
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.enabled, false);
-    CHECK_EQ(g_stub.lim_arm_cfg.pps.max_mv, 11000u);
+    CHECK_EQ(g_stub.lim_arm_cfg.pps.max_mv, 11500u);
     CHECK_EQ(g_stub.lim_arm_cfg.pps.max_ma, 3000u);
 }
 
-// The Max A list follows the voltage picked: Max, then 1 A up in 0.25 A steps to that voltage's offer, the exact maximum
-// last when off the grid; a stored current above the new offer drops to Max.
+// Multi-protocol wizard: Fixed 20V/5A, PPS 15V/3A, SPR AVS Max/2.25A all survive through Review -> Apply.
 static void test_pd_limit_va_lists() {
     Ui &ui = fresh_ui();
     g_stub.caps = {};
@@ -2596,62 +2573,32 @@ static void test_pd_limit_va_lists() {
                           {pd::PdoType::Avs, 0xE0000000u | (300u << 10) | 225u, 9000, 20000, 2250, 45000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = p[i];
     uint32_t t = open_limit_row(ui, 20000);
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // PickLimit
     const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
-    // From a tech editor: Max V, the voltage at row v, return the A list's row count (focus on its radio row).
-    const auto amps_for = [&](int v) {
-        key(Button::Minus, 2);                                // Mode
-        key(Button::Plus);                                    // Max V
-        key(Button::Ok);                                      // PickMaxV, focus on the stored voltage
-        key(Button::Minus, 30);
-        key(Button::Plus, v);
-        key(Button::Ok);                                      // PickMaxA
-        return ui.list_state().count;
-    };
-    const auto commit_row = [&](int a) {                     // from the A list's focus: row a, OK, back on Mode
-        key(Button::Minus, 30);
-        key(Button::Plus, a);
-        key(Button::Ok);
-        key(Button::Minus, 2);
-    };
-    key(Button::Plus);                                        // Fixed
-    key(Button::Ok);                                          // EditFixed (Mode, Max V, Max A)
-    CHECK_EQ(amps_for(3), 11);                                // 15V 3.25A: Max, 1..3A, 3.25A
-    CHECK_EQ(ui.context().rows.selected(), 0);
-    commit_row(10);                                           // 15V / 3.25A
-    CHECK_EQ(amps_for(1), 10);                                // 5V 3A: no row above the offer
-    CHECK_EQ(ui.context().rows.selected(), 0);                    // 3.25A is over 5V's offer: Max
-    commit_row(0);                                            // 5V / Max
-    CHECK_EQ(amps_for(4), 18);                                // 20V 5A
-    commit_row(17);                                           // 20V / 5A
-    CHECK_EQ(amps_for(0), 18);                                // V = Max: the highest fixed current
-    CHECK_EQ(ui.context().rows.selected(), 17);                   // the stored 5A is radio-selected
-    key(Button::Back);                                        // back to the voltages: Max V / 5A kept
-    key(Button::Back);                                        // EditFixed
-    key(Button::Back);                                        // PickLimit
+    key(Button::Ok);                                          // Protocols (row 0 = Fixed)
+    // Fixed: Max V, 5A (one step below Max)
+    key(Button::Ok);                                          // Fixed StepV (at Max)
+    key(Button::Ok);                                          // Fixed StepA (at Max)
+    key(Button::Minus);                                       // 5A
+    key(Button::Ok);                                          // Save -> Protocols
+    // PPS (row 1): 3.5..21.0V in 0.5V steps (36 values) + Off + Max = 38. From Max (37): 15.0V is 13 steps down.
     key(Button::Plus);                                        // PPS
-    key(Button::Ok);                                          // EditPps; V list Max, 4..21V
-    CHECK_EQ(amps_for(2), 18);                                // 5V: both APDOs cover it, 5A
-    key(Button::Back);
-    key(Button::Back);
-    CHECK_EQ(amps_for(1), 10);                                // 4V: only the 3.3-21V 3A object
-    key(Button::Back);
-    key(Button::Back);
-    CHECK_EQ(amps_for(12), 10);                               // 15V: 3A
-    commit_row(9);                                            // 15V / 3A
-    key(Button::Back);                                        // PickLimit
+    key(Button::Ok);                                          // PPS StepV (at Max)
+    key(Button::Minus, 13);                                   // 15.0V
+    key(Button::Ok);                                          // PPS StepA (offer 3A: 1..3A, Max -> 1 step down = 3A)
+    key(Button::Minus);                                       // 3A
+    key(Button::Ok);                                          // Save -> Protocols
+    // SPR AVS (row 2): Max V, 2.25A (1 step below Max)
     key(Button::Plus);                                        // SPR AVS
-    key(Button::Ok);                                          // EditAvs; V list Max, 15V
-    CHECK_EQ(amps_for(1), 10);                                // 15V: the 9-15V field, 3A
-    key(Button::Back);
-    key(Button::Back);
-    CHECK_EQ(amps_for(0), 7);                                 // Max: the 15-20V field, 2.25A
-    commit_row(6);                                            // Max V / 2.25A
-    key(Button::Back);                                        // PickLimit
-    key(Button::Plus);                                        // Apply
-    key(Button::Ok);
+    key(Button::Ok);                                          // AVS StepV (at Max)
+    key(Button::Ok);                                          // AVS StepA (at Max)
+    key(Button::Minus);                                       // 2.25A
+    key(Button::Ok);                                          // Save -> Protocols
+    // Review & Apply
+    key(Button::Plus);                                        // Review & Apply
+    key(Button::Ok);                                          // Review
+    key(Button::Ok);                                          // Apply
     CHECK_EQ(g_stub.lim_arms, 1);
-    CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 0u);            // the Back from Max V's A list kept Max
+    CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 0u);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_ma, 5000u);
     CHECK_EQ(g_stub.lim_arm_cfg.pps.max_mv, 15000u);
     CHECK_EQ(g_stub.lim_arm_cfg.pps.max_ma, 3000u);
@@ -2666,24 +2613,21 @@ static void test_pd_limit_back_stays_on_tools() {
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     const uint8_t depth = ui.menu_depth();
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
-    CHECK_EQ(int(ui.menu_depth()), int(depth));              // the picker closed, the page did not
+    CHECK_EQ(int(ui.menu_depth()), int(depth));              // the wizard closed, the page did not
     CHECK_EQ(ui.list_state().count, bench::tools().n + 1);
     CHECK_EQ(g_stub.lim_arms, 0);
     CHECK_EQ(ui.menu() == Menu::Tools, 1);
 }
 
 static void pick_9v_apply(Ui &ui, uint32_t &t) {
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Fixed
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // EditFixed
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Max V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // PickMaxV
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // 5V
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // 9V
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // 9V's Max A list
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Max: commit 9V -> EditFixed
-    press(ui, Button::Back, ButtonEvent::Short, t += 10);   // PickLimit
-    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Apply
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
+    // From Protocols (row 0 = Fixed): Fixed StepV (Off, 5V, 9V, 15V, 20V, Max) -> 9V -> StepA (Max) -> Review -> Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Fixed StepV (at Max)
+    for (int i = 0; i < 3; i++) press(ui, Button::Minus, ButtonEvent::Short, t += 10);   // 9V
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // StepA (at Max)
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Save -> Protocols
+    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);    // Review & Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Review
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Apply
 }
 
 static void test_pd_limit_refusals_toast() {
@@ -2710,14 +2654,14 @@ static void test_pd_limit_no_offers() {
     g_stub.caps = {};
     uint32_t t = open_limit_row(ui, 20000);
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    CHECK_EQ(ui.list_state().count, 6);                      // Off, Fixed, PPS, SPR AVS, Apply, Reset link
+    CHECK_EQ(ui.list_state().count, 5);                      // Fixed, PPS, SPR AVS, Review & Apply, Reset link
     CHECK_STR(ui.context().toast.view().data(), "No charger offers yet");
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
     ui.context().toast.clear();
-    g_stub.caps.valid = true; g_stub.caps.num_pdos = 1;      // offers known (5V Fixed only, no PPS/AVS): 5 rows (no Reset link)
+    g_stub.caps.valid = true; g_stub.caps.num_pdos = 1;      // offers known (5V Fixed only, no PPS/AVS): 4 rows (no Reset link)
     g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    CHECK_EQ(ui.list_state().count, 5);
+    CHECK_EQ(ui.list_state().count, 4);
 }
 
 static void test_pd_limit_give_up_toast_once() {
@@ -2771,7 +2715,7 @@ static void test_pd_limit_live_contract_resets_then_arms() {
     CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
     CHECK_EQ(g_stub.lim_arms, 0);                           // nothing yet: no limit, no reset
     CHECK_EQ(g_stub.hard_resets, 0);
-    CHECK_EQ(ui.list_state().count, 5);                     // the picker stays open
+    CHECK_STR(label(ui, Button::Ok), "Confirm");            // Review stays open in Confirm state
     press(ui, Button::Ok, ButtonEvent::Short, t += 100);
     CHECK_EQ(g_stub.hard_resets, 1);
     CHECK_EQ(g_stub.lim_arms, 1);
@@ -2782,8 +2726,10 @@ static void test_pd_limit_live_contract_resets_then_arms() {
     CHECK_EQ(ui.list_state().count, bench::tools().n + 1);  // back on the list
     // Off while Limited resets too, so the sink sees the real list again.
     g_stub.lim.state = pd::LimState::Limited;
-    press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    press(ui, Button::Minus, ButtonEvent::Short, t += 10);  // row 0 = Off
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Protocols
+    for (int i = 0; i < 3; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Review & Apply
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // Review
+    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Turn off
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.lim_offs, 0);
     CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
@@ -2799,11 +2745,11 @@ static void test_pd_limit_confirm_window() {
     uint32_t t = open_limit_row(ui, 20000);
     live_contract();
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    pick_9v_apply(ui, t);                                   // asks confirm on Apply
+    pick_9v_apply(ui, t);                                   // asks confirm on Apply (review_sel_ == 0)
     CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
-    press(ui, Button::Minus, ButtonEvent::Short, t += 10);  // moved: another question
+    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // moved to Turn off / Reset: another question
     CHECK_EQ(ui.context().toast.view().empty(), true);
-    press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // Apply
+    press(ui, Button::Minus, ButtonEvent::Short, t += 10);  // back to Apply
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.hard_resets, 0);
     CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
@@ -3057,7 +3003,7 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
     t = open_limit_row(ui, t + 100);
     CHECK_EQ(held::showing_held(), true);
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
-    CHECK_EQ(ui.list_state().count, 5);                      // Off, Fixed, PPS, SPR AVS, Apply from the held list
+    CHECK_EQ(ui.list_state().count, 4);                      // Fixed, PPS, SPR AVS, Review & Apply from the held list
     settle(ui, t);
     CHECK_EQ(panel_px(kStale) > live_grey + 40, true);     // held rows are grey
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
@@ -3067,16 +3013,16 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
     t = open_limit_row(u2, 31000);
     live_contract();
     press(u2, Button::Ok, ButtonEvent::Short, t += 10);
-    CHECK_EQ(u2.list_state().count, 6);                      // Off, Fixed, PPS, SPR AVS, Apply, Reset link
+    CHECK_EQ(u2.list_state().count, 5);                      // Fixed, PPS, SPR AVS, Review & Apply, Reset link
     CHECK_STR(u2.context().toast.view().data(), "No charger offers yet");
-    for (int i = 0; i < 5; i++) press(u2, Button::Plus, ButtonEvent::Short, t += 10);   // Reset link (row 5)
+    for (int i = 0; i < 4; i++) press(u2, Button::Plus, ButtonEvent::Short, t += 10);   // Reset link (row 4)
     press(u2, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_STR(u2.context().toast.view().data(), "OK again: resets link");
     CHECK_EQ(g_stub.hard_resets, 0);
     press(u2, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.hard_resets, 1);
     CHECK_STR(u2.context().toast.view().data(), "Resetting link...");
-    CHECK_EQ(u2.list_state().count, 6);
+    CHECK_EQ(u2.list_state().count, 5);
     CHECK_EQ(g_stub.lim_arms, 0);
     idle_link();
 }
@@ -3193,16 +3139,14 @@ static void test_strip_fix_renders() {
         shot("link_kept_cable");
         set_caps_65w();
         t = open_limit_row(ui, t + 100);
-        key(Button::Ok);                                     // PickLimit
-        key(Button::Plus);                                   // Fixed
-        key(Button::Ok);                                     // EditFixed
-        key(Button::Plus);                                   // Max V
-        key(Button::Ok);
-        key(Button::Plus); key(Button::Plus);                // 9V
-        key(Button::Ok);                                     // 9V's Max A
-        key(Button::Back);                                   // the voltages, 9V kept
+        key(Button::Ok);                                     // Protocols (row 0 = Fixed)
+        key(Button::Ok);                                     // Fixed StepV (at Max)
+        key(Button::Minus); key(Button::Minus); key(Button::Minus);   // 9V
+        key(Button::Ok);                                     // StepA for 9V
+        key(Button::Back);                                   // StepV, 9V kept
         shot("limit_v_kept");
-        key(Button::Back);                                   // EditFixed
+        key(Button::Ok);                                     // StepA
+        key(Button::Ok);                                     // Save -> Protocols
         shot("limit_edit_kept");
         g_stub.caps = {};
         ui.goto_page(uint8_t(Page::Home), t += 100);

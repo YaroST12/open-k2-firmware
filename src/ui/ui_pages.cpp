@@ -2732,11 +2732,11 @@ Strip DisplayPage::labels() const {
 }
 
 // ---------------------------------------------------------------------------------------
-// Ring position 7 TOOLS: triggers (Request voltage, Fast charge) and active bench utilities
+// Ring position 7 TOOLS: triggers (PD Request, PD Limit, Fast charge) and active bench utilities
 // ---------------------------------------------------------------------------------------
 
 
-int ToolsPage::rows() const { return bench::tools().n + 1; }   // the tools, then the PD limiter
+int ToolsPage::rows() const { return bench::tools().n + 1; }   // PD Request, PD Limit (row 1), then the remaining tools
 
 void ToolsPage::enter() {
     view_ = View::List;
@@ -2745,86 +2745,91 @@ void ToolsPage::enter() {
     seen_ = fusb302::limit_status().state;   // a give-up while elsewhere shows on the Charger slice, not as a late result
 }
 
-pd::LimTech &ToolsPage::cur_tech() {
-    const View tv = in_sub_pick() ? tech_view_ : view_;
-    return tv == View::EditFixed ? draft_.fixed : tv == View::EditPps ? draft_.pps : draft_.avs;
-}
-const pd::LimTech &ToolsPage::cur_tech() const {
-    const View tv = in_sub_pick() ? tech_view_ : view_;
-    return tv == View::EditFixed ? draft_.fixed : tv == View::EditPps ? draft_.pps : draft_.avs;
+kit::OppRailSpec ToolsPage::opp_rail() const {
+    if (view_ == View::List) return {rail::kTools, 0, 0, kit::OppTelemetry::Vaw};
+    const uint8_t step = view_ == View::Protocols ? 0 : view_ == View::StepV ? 1 : view_ == View::StepA ? 2 : 3;
+    return {rail::kLimit, 4, step, kit::OppTelemetry::Vaw};
 }
 
 uint16_t ToolsPage::tech_max_ma() const {
-    const View tv = in_sub_pick() ? tech_view_ : view_;
-    const uint16_t m = tv == View::EditFixed ? fixed_max_ma_ : tv == View::EditPps ? pps_max_ma_ : avs_max_ma_;
+    const uint16_t m = tech_idx_ == 0 ? fixed_max_ma_ : tech_idx_ == 1 ? pps_max_ma_ : avs_max_ma_;
     return m >= pd::kLimMinFixedMa ? std::min<uint16_t>(m, pd::kLimMaxMa) : pd::kLimMaxMa;
 }
 
-// The A list for the voltage in play: Fixed takes that voltage's offer, PPS the APDOs covering it, SPR AVS its 15 V or
-// 20 V current field; no caps (or no match)
-// keeps the tech's ceiling. A stored current above the offer reads as Max.
+// The A stepper's ceiling for the voltage in play: Fixed takes that voltage's offer, PPS the APDOs covering it, SPR AVS
+// its 15 V or 20 V current field; no caps (or no match) keeps the tech's ceiling.
 void ToolsPage::open_amps() {
-    const uint16_t mv = va_ ? pend_mv_ : cur_tech().max_mv;
+    const uint16_t mv = pend_mv_;
     uint16_t offer = 0;
     const pd::SourceCaps &c = held::shown_caps();
     if (has_caps_ && c.valid) {
         const std::span<const pd::Pdo> p(c.pdos.data(), std::min<std::size_t>(c.num_pdos, c.pdos.size()));
-        offer = tech_view_ == View::EditFixed ? pd::lim_fixed_offer_ma(p, mv)
-              : tech_view_ == View::EditPps   ? pd::lim_pps_offer_ma(p, mv)
-                                              : pd::lim_avs_offer_ma(p, mv);
+        offer = tech_idx_ == 0 ? pd::lim_fixed_offer_ma(p, mv)
+              : tech_idx_ == 1 ? pd::lim_pps_offer_ma(p, mv)
+                               : pd::lim_avs_offer_ma(p, mv);
     }
     amp_offer_ma_ = offer ? std::min(offer, pd::kLimMaxMa) : tech_max_ma();
-    const uint16_t ma = cur_tech().max_ma;
-    amp_pick_ma_ = ma > amp_offer_ma_ ? 0 : ma;
 }
 
-// A view change repaints the body: row count and title differ across List, PickLimit, tech editors and pick lists.
+// A view change repaints the body: List & Protocols use RowList; StepV, StepA & Review paint custom 240x240 layouts.
 void ToolsPage::show(View v) {
     const View was = view_;
-    if (was >= View::EditFixed && was <= View::EditAvs) tech_view_ = was;
     view_ = v;
-    if (v == View::PickLimit) {
+    custom_sig_ = 0;
+    if (v == View::Protocols) {
         build_picks();
         if (was == View::List) {
             const pd::LimStatus &s = fusb302::limit_status();
             draft_ = s.state != pd::LimState::Off ? s.cfg : pd::LimConfig{};
-            pick_ = s.state != pd::LimState::Off ? 1 : 0;
+            pick_ = 0;
             if (!has_caps_) ctx_.toast.show(FooterTone::Info, text::tools::kLimToastNoOffers, ctx_.now);
         }
         title_ = rail::kLimit;
         drop_confirm();
-    } else if (in_tech()) {
-        if (was == View::PickLimit) edit_idx_ = 0;
-        va_ = false;
-        title_ = rail::kLimit;
-        drop_confirm();
-    } else if (in_sub_pick()) {
-        if (v == View::PickMode) {
-            sub_pick_ = cur_tech().enabled ? 0 : 1;
-        } else {
-            if (v == View::PickMaxA) open_amps();
-            const uint16_t cur_v = v == View::PickMaxV ? (va_ ? pend_mv_ : cur_tech().max_mv)
-                                 : amp_pick_ma_;
-            sub_pick_ = 0;
-            const int n = sub_count();
-            for (int i = 0; i < n; ++i) {
-                if (sub_val(i) == cur_v) { sub_pick_ = i; break; }
-            }
+    } else if (v == View::StepV) {
+        const pd::LimTech &t = cur_tech();
+        const int32_t target = !t.enabled ? -1 : (was == View::StepA ? int32_t(pend_mv_) : int32_t(t.max_mv));
+        const int n = step_count();
+        step_idx_ = n - 1;   // default Max
+        for (int i = 0; i < n; ++i) {
+            if (step_val(i) == target) { step_idx_ = i; break; }
         }
         title_ = rail::kLimit;
+        drop_confirm();
+    } else if (v == View::StepA) {
+        open_amps();
+        const uint16_t ma = cur_tech().max_ma;
+        const int32_t target = ma > amp_offer_ma_ ? 0 : int32_t(ma);
+        const int n = step_count();
+        step_idx_ = n - 1;   // default Max
+        for (int i = 0; i < n; ++i) {
+            if (step_val(i) == target) { step_idx_ = i; break; }
+        }
+        title_ = rail::kLimit;
+        drop_confirm();
+    } else if (v == View::Review) {
+        build_picks();
+        review_sel_ = 0;
+        title_ = rail::kLimit;
+        drop_confirm();
     } else {
         title_ = rail::kTools;
         drop_confirm();
     }
     if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
     title_bar();
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    if (v == View::List || v == View::Protocols) {
+        ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
+        ctx_.rows.set_count(count());
+        ctx_.rows.select(cur());
+    } else {
+        ctx_.rows.detach();
+    }
     invalidate();
     update(ctx_.now);
 }
 
-// Extract Fixed voltages and PPS/SPR-AVS ceilings from held/live caps for the per-tech picker steps.
+// Extract Fixed voltages and PPS/SPR-AVS ceilings from held/live caps for the wizard steps.
 void ToolsPage::build_picks() {
     const pd::SourceCaps &c = held::shown_caps();
     has_caps_ = c.valid;
@@ -2857,43 +2862,56 @@ void ToolsPage::build_picks() {
 }
 
 namespace {
-inline constexpr uint16_t kDefaultFxMvs[] = {5000, 9000, 12000, 15000, 20000};}  // namespace
+inline constexpr uint16_t kDefaultFxMvs[] = {5000, 9000, 12000, 15000, 20000};
+}  // namespace
 
 void ToolsPage::pps_bounds(uint16_t &lo, uint16_t &hi) const {
     const uint16_t lo_raw = pps_min_mv_ >= 3000 ? pps_min_mv_ : 5000;
-    lo = static_cast<uint16_t>(((lo_raw + 999u) / 1000u) * 1000u);
-    hi = pps_max_mv_ >= lo ? static_cast<uint16_t>((pps_max_mv_ / 1000u) * 1000u) : 21000;
+    lo = static_cast<uint16_t>(((lo_raw + pd::kLimPpsStepMv - 1u) / pd::kLimPpsStepMv) * pd::kLimPpsStepMv);
+    hi = pps_max_mv_ >= lo ? static_cast<uint16_t>((pps_max_mv_ / pd::kLimPpsStepMv) * pd::kLimPpsStepMv) : 21000;
 }
 
-int ToolsPage::sub_count() const {
-    if (view_ == View::PickMode) return 2;
-    if (view_ == View::PickMaxV) {
-        if (tech_view_ == View::EditFixed) return 1 + (nfixed_ > 0 ? int(nfixed_) : int(std::size(kDefaultFxMvs)));
-        if (tech_view_ == View::EditPps) {
+// Ascending steps: StepV = [Off (-1), voltages..., Max (0)]; StepA = [1A, 1.25A, ..., offer_max, Max (0)].
+int ToolsPage::step_count() const {
+    if (view_ == View::StepV) {
+        if (tech_idx_ == 0) return 2 + (nfixed_ > 0 ? int(nfixed_) : int(std::size(kDefaultFxMvs)));
+        if (tech_idx_ == 1) {
             uint16_t lo, hi;
             pps_bounds(lo, hi);
-            return 1 + int((hi - lo) / pd::kLimPpsStepMv) + 1;
+            return 2 + int((hi - lo) / pd::kLimPpsStepMv) + 1;
         }
-        return 2;   // SPR AVS: Max, 15V
+        return 3;   // SPR AVS: Off, 15V, Max
     }
     return pd::lim_amp_count(amp_offer_ma_);
 }
 
-uint16_t ToolsPage::sub_val(int index) const {
-    if (index <= 0) return 0;
-    if (view_ == View::PickMaxV) {
-        if (tech_view_ == View::EditFixed) {
+int32_t ToolsPage::step_val(int index) const {
+    const int n = step_count();
+    if (index < 0 || index >= n) return 0;
+    if (view_ == View::StepV) {
+        if (index == 0) return -1;          // Off
+        if (index == n - 1) return 0;       // Max
+        if (tech_idx_ == 0) {
             const uint16_t *vals = nfixed_ > 0 ? fixed_mvs_ : kDefaultFxMvs;
             return vals[index - 1];
         }
-        if (tech_view_ == View::EditPps) {
+        if (tech_idx_ == 1) {
             uint16_t lo, hi;
             pps_bounds(lo, hi);
-            return static_cast<uint16_t>(lo + (index - 1) * pd::kLimPpsStepMv);
+            return static_cast<int32_t>(lo + (index - 1) * pd::kLimPpsStepMv);
         }
         return 15000;
     }
-    return pd::lim_amp_at(amp_offer_ma_, index);
+    // StepA: ascending current, Max (0) at the right end (index == n - 1).
+    if (index == n - 1) return 0;
+    return pd::lim_amp_at(amp_offer_ma_, index + 1);
+}
+
+void ToolsPage::fmt_step_val(int32_t v, bool is_v, StrBufBase &out) const {
+    out.clear();
+    if (v < 0) { out.put(text::tools::kLimOff); return; }
+    if (v == 0) { out.put(text::tools::kLimMax); return; }
+    pg::put_exact_unit(out, static_cast<uint32_t>(v), is_v ? 'V' : 'A');
 }
 
 void ToolsPage::fmt_tech_summary(const pd::LimTech &t, StrBufBase &out) const {
@@ -2907,65 +2925,53 @@ void ToolsPage::fmt_tech_summary(const pd::LimTech &t, StrBufBase &out) const {
     if (t.max_ma) pg::put_exact_unit(out, t.max_ma, 'A');
 }
 
+void ToolsPage::fmt_forged_summary(StrBufBase &out, uint32_t &peak_w) const {
+    out.clear();
+    peak_w = 0;
+    const pd::SourceCaps &c = held::shown_caps();
+    if (has_caps_ && c.valid) {
+        std::array<uint32_t, 7> raw{}, forged{};
+        const std::size_t rn = std::min<std::size_t>(c.num_pdos, raw.size());
+        for (std::size_t i = 0; i < rn; ++i) raw[i] = c.pdos[i].raw;
+        const std::size_t fn = pd::forge_caps({raw.data(), rn}, draft_, forged);
+        uint8_t nfx = 0;
+        bool pps = false, avs = false;
+        uint32_t max_mw = 0;
+        for (std::size_t i = 0; i < fn; ++i) {
+            const pd::Pdo p = pd::decode_pdo(forged[i]);
+            if (p.type == pd::PdoType::Fixed) ++nfx;
+            else if (p.type == pd::PdoType::Pps) pps = true;
+            else if (p.type == pd::PdoType::Avs) avs = true;
+            max_mw = std::max(max_mw, p.max_mw);
+        }
+        if (draft_.limit_mw && max_mw > draft_.limit_mw) max_mw = draft_.limit_mw;
+        peak_w = pd::lim_watts(max_mw);
+        out.put_u32(nfx).put(K2_P(" PDO"));
+        if (pps) out.put(K2_P("+PPS"));
+        if (avs) out.put(K2_P("+AVS"));
+        if (peak_w) out.put_char(' ').put_u32(peak_w).put_char('W');
+        return;
+    }
+    // Offline fallback: summarize peak from draft ceilings.
+    const uint32_t fx_mv = draft_.fixed.enabled ? (draft_.fixed.max_mv ? draft_.fixed.max_mv : 20000u) : 5000u;
+    const uint32_t fx_ma = draft_.fixed.enabled ? (draft_.fixed.max_ma ? draft_.fixed.max_ma : 5000u) : 100u;
+    uint32_t max_mw = fx_mv * fx_ma / 1000u;
+    if (draft_.pps.enabled) {
+        const uint32_t pmv = draft_.pps.max_mv ? draft_.pps.max_mv : 21000u;
+        const uint32_t pma = draft_.pps.max_ma ? draft_.pps.max_ma : 5000u;
+        max_mw = std::max(max_mw, pmv * pma / 1000u);
+    }
+    peak_w = pd::lim_watts(max_mw);
+    out.put_u32(peak_w).put_char('W');
+}
+
 void ToolsPage::draw_static() {
     title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
-}
-
-void ToolsPage::tech_row(int index, bool focused, kit::RowSpec &out) const {
-    using namespace std::string_view_literals;
-    namespace tx = text::tools;
-    struct Meta { std::string_view text, note; };
-    static constexpr Meta kMeta[3] = {
-        {tx::kLimRowMode, tx::kLimNoteMode},
-        {tx::kLimRowMaxV, tx::kLimNoteStepV},
-        {tx::kLimRowMaxA, tx::kLimNoteStepA},
-    };
-    const Meta &m = kMeta[index];
-    const pd::LimTech &t = cur_tech();
-    tail_.clear();
-    out.text = m.text;
-    if (focused) out.note = m.note;
-    if (index == 0) {
-        out.tail = t.enabled ? "On"sv : "Off"sv;
-        out.tail_color = t.enabled ? kOk : kCaution;
-        return;
-    }
-    const uint16_t val = index == 1 ? t.max_mv : t.max_ma;
-    if (val == 0) tail_.put(tx::kLimMax);
-    else pg::put_exact_unit(tail_, val, index == 1 ? 'V' : 'A');
-    out.tail = tail_.view();
-    out.tail_color = val ? kCaution : kDim;
-}
-
-void ToolsPage::sub_pick_row(int index, bool focused, kit::RowSpec &out) const {
-    using namespace std::string_view_literals;
-    namespace tx = text::tools;
-    const pd::LimTech &t = cur_tech();
-    out.marker = kit::Marker::Radio;
-    if (view_ == View::PickMode) {
-        const bool en = index == 0;
-        out.state = t.enabled == en ? 1 : 0;
-        out.text = en ? "On"sv : "Off"sv;
-        if (focused) out.note = tx::kLimNoteMode;
-        return;
-    }
-    const bool is_v = view_ == View::PickMaxV;
-    const uint16_t v = sub_val(index);
-    const uint16_t cur_v = is_v ? t.max_mv : amp_pick_ma_;
-    out.state = cur_v == v ? 1 : 0;
-    tail_.clear();
-    if (v == 0) tail_.put(tx::kLimMax);
-    else pg::put_exact_unit(tail_, v, is_v ? 'V' : 'A');
-    out.text = tail_.view();
-    if (focused && !is_v && va_) {   // the voltage this current goes with
-        note_.clear();
-        note_.put(tx::kLimNoteAmpsAt);
-        if (pend_mv_) pg::put_exact_unit(note_, pend_mv_, 'V');
-        else note_.put(tx::kLimNoteAnyV);
-        out.note = note_.view();
+    custom_sig_ = 0;
+    if (view_ == View::List || view_ == View::Protocols) {
+        ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
+        ctx_.rows.set_count(count());
+        ctx_.rows.select(cur());
     }
 }
 
@@ -2975,6 +2981,7 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
     const bool armed = s.state != pd::LimState::Off;
     if (view_ == View::List) {
         out.text = tx::kLimName;
+        out.chevron = true;
         tail_.clear();
         if (armed) {
             char lb[pd::kLimLabelMax + 1]{};
@@ -2996,31 +3003,16 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
         }
         return;
     }
-    if (in_sub_pick()) {
-        sub_pick_row(index, focused, out);
-        return;
-    }
-    if (in_tech()) {
-        tech_row(index, focused, out);
-        return;
-    }
-    if (index == 0) {
-        out.marker = kit::Marker::Radio;
-        out.state = armed ? 0 : 1;
-        out.text = std::string_view("Off");
-        if (focused) out.note = tx::kLimNoteNone;
-        return;
-    }
-    if (index >= 1 && index <= 3) {
+    // View::Protocols (Step 1/4): 0 Fixed, 1 PPS, 2 SPR AVS, 3 Review & Apply, [4 Reset link]
+    if (index >= 0 && index <= 2) {
         struct Meta { std::string_view text, note; };
         static constexpr Meta kMeta[3] = {
-            {tx::kLimFixed, {}},   // pd::lim_fixed_note
+            {tx::kLimFixed, {}},
             {tx::kLimPps,   tx::kLimNotePps},
             {tx::kLimAvs,   tx::kLimNoteAvs},
         };
-        const int k = index - 1;
-        out.text = kMeta[k].text;
-        const bool avail = k == 0 || !has_caps_ || (k == 1 ? has_pps_ : has_avs_);
+        out.text = kMeta[index].text;
+        const bool avail = index == 0 || !has_caps_ || (index == 1 ? has_pps_ : has_avs_);
         if (!avail) {
             out.text_color = kInk3;
             out.tail = std::string_view("none");
@@ -3029,30 +3021,34 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
             return;
         }
         const pd::LimTech *techs[3] = {&draft_.fixed, &draft_.pps, &draft_.avs};
-        const pd::LimTech &t = *techs[k];
+        const pd::LimTech &t = *techs[index];
         fmt_tech_summary(t, tail_);
         out.tail = tail_.view();
         out.tail_color = !t.enabled || t.max_mv || t.max_ma ? kCaution : (held::showing_held() ? kStale : kDim);
         if (held::showing_held() && has_caps_) out.text_color = kStale;
         out.chevron = true;
-        if (focused && k == 0) {   // the Fixed range follows the limit picked
+        if (focused && index == 0) {
             char b[pd::kLimNoteMax + 1];
             note_.clear();
             note_.put(std::string_view(b, pd::lim_fixed_note(t, b)));
             out.note = note_.view();
         } else if (focused) {
-            out.note = kMeta[k].note;
+            out.note = kMeta[index].note;
         }
         return;
     }
-    if (index == 4) {
+    if (index == 3) {
+        out.section_before = true;
         out.text = tx::kLimApply;
-        if (draft_.limit_mw) {
-            tail_.clear();
-            tail_.put_u32(pd::lim_watts(draft_.limit_mw)).put_char('W');
-            out.tail = tail_.view();
-            out.tail_color = kCaution;
-        }
+        out.text_color = kAccent;
+        out.chevron = true;
+        uint32_t pw = 0;
+        StrBuf<24> sum;
+        fmt_forged_summary(sum, pw);
+        tail_.clear();
+        if (pw) tail_.put_u32(pw).put_char('W');
+        out.tail = tail_.view();
+        out.tail_color = kWatt;
         if (focused) out.note = tx::kLimNoteApply;
         return;
     }
@@ -3063,12 +3059,13 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
 void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     auto *self = static_cast<ToolsPage *>(ctx);
     const bench::Acts b = bench::tools();
-    if (self->view_ != View::List || index == b.n) {
+    if (self->view_ != View::List || index == kLimitRow) {
         self->limit_row(index, focused, out);
         return;
     }
-    if (index < 0 || index >= b.n) return;
-    const bench::Act &a = b.a[index];
+    const int ti = index > kLimitRow ? index - 1 : index;
+    if (ti < 0 || ti >= b.n) return;
+    const bench::Act &a = b.a[ti];
     strpack::assign_sv(out.text, a.name);
     const SetupState ss = setup_state(self->ctx_);
     const Readiness rd = a.kind == bench::ActKind::Tool ? tool_readiness(a.arg, ss, self->ctx_.pm_online) : Readiness{};
@@ -3087,6 +3084,211 @@ void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     if (focused) {
         strpack::assign_sv(out.note, (rd.level != ToolLevel::Ready && rd.reason && rd.reason[0]) ? rd.reason : bench::act_hint(a));
     }
+}
+
+void ToolsPage::paint_stepper() {
+    const Surface &c = ctx_.content;
+    const bool is_v = view_ == View::StepV;
+    const int n = step_count();
+    const int idx = std::clamp(step_idx_, 0, n - 1);
+    const int32_t val = step_val(idx);
+    uint32_t sig = mix_u32(mix_init(), static_cast<uint32_t>(view_) | (uint32_t(tech_idx_) << 4) | (uint32_t(idx) << 8));
+    sig = mix_u32(sig, static_cast<uint32_t>(c.w) | (uint32_t(c.h) << 12) | (uint32_t(pend_mv_) << 16));
+    if (sig == custom_sig_) return;
+    custom_sig_ = sig;
+
+    const int16_t w = c.w;
+    pg::clear_body(c, kit::kBelowBar);
+
+    // Header row (y = 6): tech + unit left, step index or chosen voltage right
+    static constexpr const char *kHeadV[3] = {K2_P("FIXED  VOLTS"), K2_P("PPS  VOLTS"), K2_P("SPR AVS  VOLTS")};
+    static constexpr const char *kHeadA[3] = {K2_P("FIXED  AMPS"), K2_P("PPS  AMPS"), K2_P("SPR AVS  AMPS")};
+    gfx_text(c, kLabelFont, 8, 6, is_v ? kHeadV[tech_idx_] : kHeadA[tech_idx_], kDim, kBg);
+    StrBuf<16> rhs;
+    if (is_v) {
+        rhs.put_u32(static_cast<uint32_t>(idx + 1)).put_char('/').put_u32(static_cast<uint32_t>(n));
+    } else {
+        rhs.put("at ");
+        if (pend_mv_) pg::put_exact_unit(rhs, pend_mv_, 'V');
+        else rhs.put(text::tools::kLimMax);
+    }
+    const int16_t rw = static_cast<int16_t>(rhs.size() * kLabelFont.adv);
+    gfx_text(c, kLabelFont, static_cast<int16_t>(w - 8 - rw), 6, rhs.view(), is_v ? kDim : kVolt, kBg);
+
+    // Neighbor tape box (y = 26, h = 56, x = 6..w-6)
+    const int16_t bx = 6, by = 26, bw = static_cast<int16_t>(w - 12), bh = 56;
+    const uint16_t accent = val < 0 ? kCaution : val == 0 ? kDim : (is_v ? kVolt : kAmp);
+    gfx_fill(c, bx, by, bw, bh, kSurface);
+    gfx_fill(c, bx, by, bw, 1, accent);
+    gfx_fill(c, bx, static_cast<int16_t>(by + bh - 1), bw, 1, accent);
+    gfx_fill(c, bx, by, 1, bh, accent);
+    gfx_fill(c, static_cast<int16_t>(bx + bw - 1), by, 1, bh, accent);
+
+    StrBuf<12> cur_s, prev_s, next_s;
+    fmt_step_val(val, is_v, cur_s);
+    if (idx > 0) {
+        fmt_step_val(step_val(idx - 1), is_v, prev_s);
+        gfx_text(c, kLabelFont, static_cast<int16_t>(bx + 6), static_cast<int16_t>(by + 22), prev_s.view(), kInk3, kSurface);
+    }
+    if (idx + 1 < n) {
+        fmt_step_val(step_val(idx + 1), is_v, next_s);
+        const int16_t nw = static_cast<int16_t>(next_s.size() * kLabelFont.adv);
+        gfx_text(c, kLabelFont, static_cast<int16_t>(bx + bw - 6 - nw), static_cast<int16_t>(by + 22), next_s.view(), kInk3, kSurface);
+    }
+    const int16_t cw = static_cast<int16_t>(cur_s.size() * font_24.adv);
+    gfx_text(c, font_24, static_cast<int16_t>((w - cw) / 2), static_cast<int16_t>(by + 16), cur_s.view(), accent, kSurface);
+
+    // Below tape (y = 96): Fixed PDO chips, PPS range bar, AVS band chips, or Amperage wattage ceiling
+    if (is_v && tech_idx_ == 0) {
+        const uint16_t *mvs = nfixed_ > 0 ? fixed_mvs_ : kDefaultFxMvs;
+        const int nf = nfixed_ > 0 ? int(nfixed_) : int(std::size(kDefaultFxMvs));
+        const int16_t chip_w = nf <= 5 ? 36 : 28;
+        const int16_t gap = nf <= 5 ? 4 : 3;
+        const int16_t tot_w = static_cast<int16_t>(nf * chip_w + (nf - 1) * gap);
+        int16_t cx = static_cast<int16_t>((w - tot_w) / 2);
+        const int16_t cy = 96, ch = 22;
+        for (int i = 0; i < nf; ++i) {
+            const bool kept = val >= 0 && (val == 0 || mvs[i] <= val);
+            const uint16_t bg = kept ? kFocusFill : kBg2;
+            const uint16_t bd = kept ? kAccent : kRule;
+            const uint16_t fg = kept ? kOnFocus : kInk3;
+            gfx_fill(c, cx, cy, chip_w, ch, bg);
+            gfx_fill(c, cx, cy, chip_w, 1, bd);
+            gfx_fill(c, cx, static_cast<int16_t>(cy + ch - 1), chip_w, 1, bd);
+            gfx_fill(c, cx, cy, 1, ch, bd);
+            gfx_fill(c, static_cast<int16_t>(cx + chip_w - 1), cy, 1, ch, bd);
+            StrBuf<8> lb;
+            pg::put_exact_unit(lb, mvs[i], 'V');
+            const int16_t lw = static_cast<int16_t>(lb.size() * kLabelFont.adv);
+            gfx_text(c, kLabelFont, static_cast<int16_t>(cx + (chip_w - lw) / 2), static_cast<int16_t>(cy + 5), lb.view(), fg, bg);
+            cx = static_cast<int16_t>(cx + chip_w + gap);
+        }
+        StrBuf<28> cap;
+        if (val < 0) cap.put(K2_P("5V 0.1A only"));
+        else if (val == 0) cap.put(K2_P("all fixed offers kept"));
+        else { cap.put(K2_P("keeps up to ")); pg::put_exact_unit(cap, static_cast<uint32_t>(val), 'V'); }
+        const int16_t sw = static_cast<int16_t>(cap.size() * kLabelFont.adv);
+        gfx_text(c, kLabelFont, static_cast<int16_t>((w - sw) / 2), 128, cap.view(), kDim, kBg);
+    } else if (is_v && tech_idx_ == 1) {
+        const int16_t rx = 12, ry = 98, rw2 = static_cast<int16_t>(w - 24), rh = 12;
+        gfx_fill(c, rx, ry, rw2, rh, kSurface);
+        gfx_fill(c, rx, ry, rw2, 1, kRule);
+        gfx_fill(c, rx, static_cast<int16_t>(ry + rh - 1), rw2, 1, kRule);
+        if (val >= 0 && n > 2) {
+            const int fill = val == 0 ? (rw2 - 4) : std::max(4, (rw2 - 4) * idx / (n - 1));
+            gfx_fill(c, static_cast<int16_t>(rx + 2), static_cast<int16_t>(ry + 2), static_cast<int16_t>(fill), static_cast<int16_t>(rh - 4), kVolt);
+        }
+        uint16_t lo, hi;
+        pps_bounds(lo, hi);
+        StrBuf<28> cap;
+        if (val < 0) cap.put(K2_P("PPS disabled"));
+        else { pg::put_exact_unit(cap, lo, 'V'); cap.put(".."); pg::put_exact_unit(cap, hi, 'V'); cap.put(K2_P(" (0.5V)")); }
+        const int16_t sw = static_cast<int16_t>(cap.size() * kLabelFont.adv);
+        gfx_text(c, kLabelFont, static_cast<int16_t>((w - sw) / 2), 120, cap.view(), kDim, kBg);
+    } else if (is_v && tech_idx_ == 2) {
+        const int16_t cw2 = 68, ch = 24, gap = 12;
+        const int16_t x0 = static_cast<int16_t>((w - (2 * cw2 + gap)) / 2);
+        const char *const lbs[2] = {K2_P("9-15V"), K2_P("15-20V")};
+        const bool on[2] = {val >= 0, val == 0};
+        for (int i = 0; i < 2; ++i) {
+            const int16_t cx = static_cast<int16_t>(x0 + i * (cw2 + gap));
+            const uint16_t bg = on[i] ? kFocusFill : kBg2;
+            const uint16_t bd = on[i] ? kAccent : kRule;
+            gfx_fill(c, cx, 96, cw2, ch, bg);
+            gfx_fill(c, cx, 96, cw2, 1, bd);
+            gfx_fill(c, cx, 119, cw2, 1, bd);
+            gfx_fill(c, cx, 96, 1, ch, bd);
+            gfx_fill(c, static_cast<int16_t>(cx + cw2 - 1), 96, 1, ch, bd);
+            std::string_view sv;
+            strpack::assign_sv(sv, lbs[i]);
+            const int16_t lw = static_cast<int16_t>(text_cells(sv) * kLabelFont.adv);
+            gfx_text(c, kLabelFont, static_cast<int16_t>(cx + (cw2 - lw) / 2), 102, sv, on[i] ? kOnFocus : kInk3, bg);
+        }
+    } else {
+        // StepA: live wattage ceiling + offer max
+        const uint32_t eff_mv = pend_mv_ ? pend_mv_ : (tech_idx_ == 1 && pps_max_mv_ ? pps_max_mv_ : 20000u);
+        const uint32_t eff_ma = val > 0 ? static_cast<uint32_t>(val) : amp_offer_ma_;
+        const uint32_t watts = eff_mv * eff_ma / 1000000u;
+        StrBuf<24> wl;
+        wl.put("~").put_u32(watts).put(K2_P("W ceiling"));
+        const int16_t ww = static_cast<int16_t>(wl.size() * kSmall.adv);
+        gfx_text(c, kSmall, static_cast<int16_t>((w - ww) / 2), 96, wl.view(), kWatt, kBg);
+
+        StrBuf<24> ol;
+        ol.put(K2_P("offer max "));
+        pg::put_exact_unit(ol, amp_offer_ma_, 'A');
+        const int16_t ow = static_cast<int16_t>(ol.size() * kLabelFont.adv);
+        gfx_text(c, kLabelFont, static_cast<int16_t>((w - ow) / 2), 122, ol.view(), kDim, kBg);
+    }
+}
+
+void ToolsPage::paint_review() {
+    const Surface &c = ctx_.content;
+    const pd::LimStatus &s = fusb302::limit_status();
+    const bool armed = s.state != pd::LimState::Off;
+    const bool conf_apply = confirmed_for(1u);
+    const bool conf_off = confirmed_for(0u);
+    uint32_t sig = mix_u32(mix_init(), uint32_t(review_sel_) | (uint32_t(armed) << 3) | (uint32_t(conf_apply) << 4) | (uint32_t(conf_off) << 5));
+    sig = mix_u32(sig, static_cast<uint32_t>(c.w) | (uint32_t(c.h) << 12));
+    sig = mix_u32(sig, draft_.fixed.max_mv ^ (uint32_t(draft_.fixed.max_ma) << 16) ^ (uint32_t(draft_.fixed.enabled) << 31));
+    sig = mix_u32(sig, draft_.pps.max_mv ^ (uint32_t(draft_.pps.max_ma) << 16) ^ (uint32_t(draft_.pps.enabled) << 31));
+    sig = mix_u32(sig, draft_.avs.max_mv ^ (uint32_t(draft_.avs.max_ma) << 16) ^ (uint32_t(draft_.avs.enabled) << 31));
+    if (sig == custom_sig_) return;
+    custom_sig_ = sig;
+
+    const int16_t w = c.w;
+    pg::clear_body(c, kit::kBelowBar);
+
+    const kit::KvLayout kv{4, 20, 6, &kLabelFont, &kLabelFont, 64, 22, Align::Right};
+    StrBuf<24> val;
+    auto tech_col = [](const pd::LimTech &t) { return !t.enabled || t.max_mv || t.max_ma ? kCaution : kDim; };
+
+    fmt_tech_summary(draft_.fixed, val);
+    kit::kv_row(c, kv, kit::kv_row_y(kv, 0), K2_PSV("Fixed"), val.view(), tech_col(draft_.fixed));
+
+    const bool pps_ok = !has_caps_ || has_pps_;
+    if (pps_ok) fmt_tech_summary(draft_.pps, val); else { val.clear(); val.put("none"); }
+    kit::kv_row(c, kv, kit::kv_row_y(kv, 1), std::string_view("PPS"), val.view(), pps_ok ? tech_col(draft_.pps) : kInk3);
+
+    const bool avs_ok = !has_caps_ || has_avs_;
+    if (avs_ok) fmt_tech_summary(draft_.avs, val); else { val.clear(); val.put("none"); }
+    kit::kv_row(c, kv, kit::kv_row_y(kv, 2), K2_PSV("SPR AVS"), val.view(), avs_ok ? tech_col(draft_.avs) : kInk3);
+
+    uint32_t pw = 0;
+    fmt_forged_summary(val, pw);
+    kit::kv_row(c, kv, kit::kv_row_y(kv, 3), K2_PSV("Result"), val.view(), kWatt);
+
+    gfx_fill(c, 0, 88, w, 1, kRule);
+
+    // Button 0: APPLY LIMIT (or CONFIRM when confirming live inline reset)
+    const int16_t bx = 8, bw = static_cast<int16_t>(w - 16);
+    const bool foc0 = review_sel_ == 0;
+    const uint16_t bg0 = conf_apply ? kCaution : foc0 ? kAccent : kSurface;
+    const uint16_t fg0 = (conf_apply || foc0) ? kSpotInk : kInk;
+    gfx_fill(c, bx, 96, bw, 42, bg0);
+    if (!conf_apply && !foc0) {
+        gfx_fill(c, bx, 96, bw, 1, kRule);
+        gfx_fill(c, bx, 137, bw, 1, kRule);
+        gfx_fill(c, bx, 96, 1, 42, kRule);
+        gfx_fill(c, static_cast<int16_t>(bx + bw - 1), 96, 1, 42, kRule);
+    }
+    const std::string_view t0 = conf_apply ? K2_PSV("CONFIRM") : K2_PSV("APPLY LIMIT");
+    gfx_text(c, kSmall, static_cast<int16_t>((w - int(text_cells(t0)) * kSmall.adv) / 2), 102, t0, fg0, bg0);
+    const std::string_view sub0 = conf_apply ? K2_PSV("resets active link") : (ctx_.ui->pd_limit_link_live() ? K2_PSV("forged caps inline") : K2_PSV("arms on plug-in"));
+    gfx_text(c, kLabelFont, static_cast<int16_t>((w - int(text_cells(sub0)) * kLabelFont.adv) / 2), 122, sub0, fg0, bg0);
+
+    // Button 1: TURN OFF (when armed) or RESET DRAFT (when not armed)
+    const bool foc1 = review_sel_ == 1;
+    const uint16_t bg1 = conf_off ? kCaution : foc1 ? kFocusFill : kBg2;
+    const uint16_t fg1 = conf_off ? kSpotInk : foc1 ? kOnFocus : kDim;
+    gfx_fill(c, bx, 146, bw, 32, bg1);
+    if (foc1 && !conf_off) gfx_fill(c, bx, 146, 3, 32, kFocusBar);
+    else if (!conf_off) {
+        gfx_fill(c, bx, 146, bw, 1, kRule);
+        gfx_fill(c, bx, 177, bw, 1, kRule);
+    }
+    const std::string_view t1 = armed ? (conf_off ? K2_PSV("CONFIRM OFF") : K2_PSV("TURN OFF")) : K2_PSV("RESET DRAFT");
+    gfx_text(c, kLabelFont, static_cast<int16_t>((w - int(text_cells(t1)) * kLabelFont.adv) / 2), 156, t1, fg1, bg1);
 }
 
 // The limiter ended on its own (it gave up): say why once, if this page is on screen. A user's off or a detach says nothing.
@@ -3113,11 +3315,17 @@ void ToolsPage::limit_edge() {
 void ToolsPage::update(uint32_t) {
     title_badge(false);
     limit_edge();
-    if (view_ == View::PickLimit) build_picks();
+    if (view_ == View::Protocols || view_ == View::Review) build_picks();
     cur() = std::clamp(cur(), 0, count() - 1);
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
+    if (view_ == View::List || view_ == View::Protocols) {
+        ctx_.rows.set_count(count());
+        ctx_.rows.select(cur());
+        ctx_.rows.draw(ctx_.now, ctx_.budget);
+    } else if (view_ == View::Review) {
+        paint_review();
+    } else {
+        paint_stepper();
+    }
 }
 
 void ToolsPage::drop_confirm() {
@@ -3193,18 +3401,23 @@ bool ToolsPage::on_event(Event e) {
     if (e.button == Button::Ok) {
         const bench::Acts b = bench::tools();
         if (view_ == View::List) {
-            if (sel_ >= b.n) show(View::PickLimit);
-            else open_bench_act(*ctx_.ui, b.a[sel_], ctx_.now);
+            if (sel_ == kLimitRow) show(View::Protocols);
+            else {
+                const int ti = sel_ > kLimitRow ? sel_ - 1 : sel_;
+                if (ti >= 0 && ti < b.n) open_bench_act(*ctx_.ui, b.a[ti], ctx_.now);
+            }
             return true;
         }
-        if (view_ == View::PickLimit) {
-            if (pick_ == 0 || pick_ == 4) {
-                if (apply_limit(pick_ == 0)) update(ctx_.now);
-                else show(View::List);
-            } else if (pick_ >= 1 && pick_ <= 3) {
+        if (view_ == View::Protocols) {
+            if (pick_ >= 0 && pick_ <= 2) {
                 const bool ok[3] = {true, !has_caps_ || has_pps_, !has_caps_ || has_avs_};
-                if (ok[pick_ - 1]) show(static_cast<View>(static_cast<int>(View::EditFixed) + pick_ - 1));
-            } else if (!has_caps_ && pick_ == 5) {
+                if (ok[pick_]) {
+                    tech_idx_ = static_cast<uint8_t>(pick_);
+                    show(View::StepV);
+                }
+            } else if (pick_ == 3) {
+                show(View::Review);
+            } else if (!has_caps_ && pick_ == 4) {
                 constexpr uint32_t kResetKey = 0xFFFFFFFFu;
                 const bool confirmed = confirmed_for(kResetKey);
                 drop_confirm();
@@ -3227,57 +3440,84 @@ bool ToolsPage::on_event(Event e) {
             }
             return true;
         }
-        if (in_tech()) {
-            show(edit_idx_ == 0 ? View::PickMode : edit_idx_ == 1 ? View::PickMaxV : View::PickMaxA);
+        if (view_ == View::StepV) {
+            const int32_t v = step_val(step_idx_);
+            if (v < 0) {
+                cur_tech() = {false, 0, 0};
+                draft_.limit_mw = 0;
+                show(View::Protocols);
+            } else {
+                pend_mv_ = static_cast<uint16_t>(v);
+                show(View::StepA);
+            }
             return true;
         }
-        // In PickMode / PickMaxV / PickMaxA: commit selection and return to the tech view.
-        if (view_ == View::PickMaxV) {   // on to this voltage's current; both commit there
-            pend_mv_ = sub_val(sub_pick_);
-            va_ = true;
-            show(View::PickMaxA);
+        if (view_ == View::StepA) {
+            cur_tech().enabled = true;
+            cur_tech().max_mv = pend_mv_;
+            cur_tech().max_ma = static_cast<uint16_t>(step_val(step_idx_));
+            draft_.limit_mw = 0;
+            show(View::Protocols);
             return true;
         }
-        if (view_ == View::PickMode) cur_tech().enabled = (sub_pick_ == 0);
-        else {
-            if (va_) cur_tech().max_mv = pend_mv_;
-            cur_tech().max_ma = sub_val(sub_pick_);
+        // View::Review
+        if (review_sel_ == 0) {
+            if (apply_limit(false)) update(ctx_.now);
+            else show(View::List);
+        } else {
+            const bool armed = fusb302::limit_status().state != pd::LimState::Off;
+            if (armed) {
+                if (apply_limit(true)) update(ctx_.now);
+                else show(View::List);
+            } else {
+                draft_ = pd::LimConfig{};
+                show(View::Protocols);
+            }
         }
-        draft_.limit_mw = 0;
-        show(tech_view_);
         return true;
     }
-    if (e.button == Button::Back && view_ != View::List) {   // step back to tech view, PickLimit, or List, never out of Tools
-        if (view_ == View::PickMaxA && va_) {   // back to the voltages: the voltage stays picked, its amps as the A list showed them
-            cur_tech().max_mv = pend_mv_;
-            cur_tech().max_ma = amp_pick_ma_;
-            draft_.limit_mw = 0;
-            show(View::PickMaxV);
-            va_ = false;
-            return true;
+    if (e.button == Button::Back && view_ != View::List) {
+        if (view_ == View::StepA) {
+            show(View::StepV);
+        } else if (view_ == View::StepV || view_ == View::Review) {
+            if (confirm_until_ != 0) { drop_confirm(); update(ctx_.now); }
+            else show(View::Protocols);
+        } else {
+            show(View::List);
         }
-        show(in_sub_pick() ? tech_view_ : in_tech() ? View::PickLimit : View::List);
         return true;
     }
     return false;
 }
 
 Strip ToolsPage::labels() const {
-    const int at = view_ == View::List ? sel_ : view_ == View::PickLimit ? pick_ : in_tech() ? edit_idx_ : sub_pick_;
+    const int at = view_ == View::List ? sel_ : view_ == View::Protocols ? pick_ : view_ == View::Review ? review_sel_ : step_idx_;
+    if (view_ == View::StepV || view_ == View::StepA) {
+        Strip l = base_labels();
+        l[Button::Minus] = at > 0 ? sl::Dec : sl::DecDim;
+        l[Button::Plus] = at + 1 < count() ? sl::Inc : sl::IncDim;
+        l[Button::Ok] = view_ == View::StepV ? (step_val(at) < 0 ? sl::Save : sl::Next) : sl::Save;
+        return l;
+    }
     Strip l = list_strip(base_labels(), at, count());
     if (view_ == View::List) {
         const bench::Acts b = bench::tools();
         bool blocked = false;
-        if (sel_ >= 0 && sel_ < b.n && b.a[sel_].kind == bench::ActKind::Tool)
-            blocked = tool_readiness(b.a[sel_].arg, setup_state(ctx_), ctx_.pm_online).level == ToolLevel::Blocked;
-        l[Button::Ok] = sel_ >= b.n ? sl::Pick : sl::dim_if(sl::Open, blocked);   // a blocked tool's verb greys with its row
-    } else if (view_ == View::PickLimit) {
-        const bool offered = pick_ == 1 || !has_caps_ || (pick_ == 2 ? has_pps_ : has_avs_);
-        l[Button::Ok] = (pick_ >= 1 && pick_ <= 3) ? sl::dim_if(sl::Open, !offered) : sl::Select;
-    } else if (in_tech()) {
-        l[Button::Ok] = sl::Pick;
+        const int ti = sel_ > kLimitRow ? sel_ - 1 : sel_;
+        if (sel_ != kLimitRow && ti >= 0 && ti < b.n && b.a[ti].kind == bench::ActKind::Tool)
+            blocked = tool_readiness(b.a[ti].arg, setup_state(ctx_), ctx_.pm_online).level == ToolLevel::Blocked;
+        l[Button::Ok] = sel_ == kLimitRow ? sl::Open : sl::dim_if(sl::Open, blocked);
+    } else if (view_ == View::Protocols) {
+        if (pick_ >= 0 && pick_ <= 2) {
+            const bool offered = pick_ == 0 || !has_caps_ || (pick_ == 1 ? has_pps_ : has_avs_);
+            l[Button::Ok] = sl::dim_if(sl::Open, !offered);
+        } else {
+            l[Button::Ok] = pick_ == 3 ? sl::Next : sl::Reset;
+        }
     } else {
-        l[Button::Ok] = sl::Select;
+        const bool armed = fusb302::limit_status().state != pd::LimState::Off;
+        if (review_sel_ == 0) l[Button::Ok] = confirmed_for(1u) ? sl::Confirm : sl::Apply;
+        else l[Button::Ok] = armed ? (confirmed_for(0u) ? sl::Confirm : sl::Off) : sl::Reset;
     }
     return l;
 }
