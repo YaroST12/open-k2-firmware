@@ -86,6 +86,14 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **PD Limit wizard: step 1 rows have no tails** (2026-11-26, 1.3.0-56-6b64b06f, charger -> K2 inline -> laptop; runs/qa-pd-limit-2026-11-26).
+  Fixed / PPS / SPR AVS show no draft or `none` tail and `Review & Apply` no live peak-W tail (spec of k2/pd-limit-wizard 916b2c37).
+  Also seen: amps stepper stops at 1 A, not 0.25 A (maybe intended); APPLY reads `arms on plug-in` inline, two-press confirm not exercised;
+  remote `pdos` read 0 PDOs while the wizard listed Fixed/PPS/AVS. Verified on hardware: Tools names/order, step dots, Fixed/PPS/AVS
+  volts and amps steppers with chips, Review summary, Back one level. Black Box grouping and landscape not checked (no captures; no rotation).
+- **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
+  dimmed Open, OK still opens `tools/spoof`. Decide: dim means blocked (OK does nothing) or the page opens to say why.
+
 - **Sink sheet says "Ready, EPR" on an SPR contract** (2026-11-25, 1.2.0-438, 67 W charger with no EPR offers -> K2 inline -> laptop at PDO5 20 V 3.35 A; runs/reboot-2026-11-25/snk0.png). The State row reads "Ready, EPR" while the charger lists EPR none. Open: find which flag feeds it (sink's EPR-capable bit in the RDO, or a stale EPR state).
 
 - **Unexplained software reset on 1.2.0-438** (2026-11-25, K2 on USB only, no source; runs/qa-2026-11-25c, runs/reboot-2026-11-25). During a k2-qa remote walk the K2 reset (reset flags 0x14000000, warm, cause SW) around a `press ok` on Saved cables (one cable) to open View; the host saw the USB drop at once and the device back 3 s later. Repeating Cable > Saved cables > OK > OK (View) with the log recorded did not reset. SW reset comes from the reboot chord, `reboot`/DFU over the remote, or the [FAULT] handler; the fault lines only go out live, nothing was recording, and no fault record survives the reset. Open: keep a recording running during QA walks; consider a .noinit fault record printed at the next boot.
