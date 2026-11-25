@@ -3048,7 +3048,7 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
         tail_.clear();
         if (pw) tail_.put_u32(pw).put_char('W');
         out.tail = tail_.view();
-        out.tail_color = kWatt;
+        out.tail_color = kWatt;   // "W": the forged offer's peak watts
         if (focused) out.note = tx::kLimNoteApply;
         return;
     }
@@ -3212,7 +3212,7 @@ void ToolsPage::paint_stepper() {
         StrBuf<24> wl;
         wl.put("~").put_u32(watts).put(K2_P("W ceiling"));
         const int16_t ww = static_cast<int16_t>(wl.size() * kSmall.adv);
-        gfx_text(c, kSmall, static_cast<int16_t>((w - ww) / 2), 96, wl.view(), kWatt, kBg);
+        gfx_text(c, kSmall, static_cast<int16_t>((w - ww) / 2), 96, wl.view(), kWatt, kBg);   // "W" ceiling
 
         StrBuf<24> ol;
         ol.put(K2_P("offer max "));
@@ -3256,7 +3256,7 @@ void ToolsPage::paint_review() {
 
     uint32_t pw = 0;
     fmt_forged_summary(val, pw);
-    kit::kv_row(c, kv, kit::kv_row_y(kv, 3), K2_PSV("Result"), val.view(), kWatt);
+    kit::kv_row(c, kv, kit::kv_row_y(kv, 3), K2_PSV("Result"), val.view(), kWatt);   // the forged offer and its "W"
 
     gfx_fill(c, 0, 88, w, 1, kRule);
 
