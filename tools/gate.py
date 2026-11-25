@@ -29,7 +29,8 @@
             `make perf-check` (`gate.py --perf-only`) runs just this step after a flash; `make perf-baseline`
             (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/MATH_SELFTEST.md
 
-  Only with K2_WEB=1 (env or `make K2_WEB=1 gate`):
+  Each only when its own flag is given (`make K2_NET=1 gate`, `make K2_SPECROWS=1 gate`, or the env); the flag then
+  reaches only its variant step, the steps above still check the default image:
  13 net     the K2_NET=1 variant (off by default) in build-net/: -Werror build, layout invariants, stack budget, map
  14 specrows the K2_PDSPEC=1 K2_SPECROWS=1 variant (off by default: the per-transition list does not fit the shipping
             image) in build-specrows/: the same checks
@@ -541,7 +542,17 @@ def step_perf():
         SKIPPED.append(("perf (device selftest)", reason))
 
 
-WEB = os.environ.get("K2_WEB") == "1"   # Makefile K2_WEB: the K2_NET / K2_SPECROWS variant steps, off by default
+def _take_flag(name):
+    """True when `make <name>=1 gate` or the env set the flag. The flag is then removed from the env and MAKEFLAGS, so
+    the default steps still build and test the default image; only the flag's own variant step builds with it."""
+    flags = os.environ.get("MAKEFLAGS", "").split(" ")
+    on = os.environ.pop(name, None) == "1" or f"{name}=1" in flags
+    os.environ["MAKEFLAGS"] = " ".join(f for f in flags if not f.startswith(name + "="))
+    return on
+
+
+NET = _take_flag("K2_NET")             # the K2_NET=1 variant step runs only when the gate is asked for K2_NET=1
+SPECROWS = _take_flag("K2_SPECROWS")   # likewise the K2_SPECROWS=1 firmware variant
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
@@ -550,8 +561,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("tests (C++, Python, node)", step_tests),
          ("sanitizers: host tests under ASan/UBSan, g++ and clang (docker)", step_sanitize), ("size report", step_size),
          ("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] + (
-         [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant),
-          ("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if WEB else [])
+         [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
+         [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else [])
 
 
 def main():
