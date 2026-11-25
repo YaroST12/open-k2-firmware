@@ -1959,9 +1959,11 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
         uint32_t max_ma = 0;
         for (int i = 0; i < r.rows && i < int(pd::kMaxPdos); i++)
             if (caps.pdos[i].max_ma > max_ma) max_ma = caps.pdos[i].max_ma;
+        bool epr_chip = false;
         if (src == pd::OfferSource::Sniffed && f.inline_sink && max_ma > 0 && max_ma <= 3000u) {
             sl.add_chip("3A?", SliceSpec::Warn);
         } else if (caps.epr) {
+            epr_chip = !d.stale_charger;   // a LAST slice loses its chips, so the line keeps EPR then
             sl.add_chip(K2_P("PD3.1"), SliceSpec::Solid);
         } else if (caps.spec_rev == 1 || caps.spec_rev == 2) {
             sl.add_chip(pd::wire_revision_name(caps.spec_rev), SliceSpec::Solid);
@@ -1988,7 +1990,7 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             seg.put_u32(static_cast<uint32_t>(r.rows)).put(r.rows == 1 ? K2_P(" offer") : K2_P(" offers"));
             put_slice_if_fits(sl.l1, seg.view());
         }
-        if (caps.epr) put_slice_if_fits(sl.l1, " \xC2\xB7 EPR");
+        if (caps.epr && !epr_chip) put_slice_if_fits(sl.l1, " \xC2\xB7 EPR");
         if (throttled) {
             sl.l2_warn = true;
             sl.l2.put(K2_P("Now offering ")).put_u32(held::live_offer_mw() / 1000u).put("W \xC2\xB7 throttled");
@@ -2005,21 +2007,16 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             put_slice_if_fits(sl.l1, (verdict == pd::PdVerdict::None && d.vbus_mv <= pd::kVSafe5MaxMv)
                                          ? " \xC2\xB7 no PD seen"
                                          : " \xC2\xB7 PD missed");
-            sl.l2.put(K2_P("Reset & re-read captures caps"));
             return;
         }
         sl.dim = (d.vbus_mv < 1000);
         sl.head.put(K2_P("Missed PD"));
         if (d.vbus_mv >= 1000 && d.ibus_ma >= 0) {
             put_va(sl.l1, static_cast<uint32_t>(d.vbus_mv), static_cast<uint32_t>(d.ibus_ma));
-            put_slice_if_fits(sl.l1, " \xC2\xB7 0W live");
         } else if (d.vbus_mv >= 1000) {
             put_v(sl.l1, static_cast<uint32_t>(d.vbus_mv));
-            sl.l1.put("V \xC2\xB7 PD missed");
-        } else {
-            sl.l1.put(text::conn::kSliceNoPdL1);
+            sl.l1.put_char('V');
         }
-        sl.l2.put(K2_P("Reset & re-read captures caps"));
         return;
     }
     sl.dim = true;
@@ -2033,17 +2030,16 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
         }
         return false;
     };
-    auto put_rp_live = [&](const char *chip, const char *tag, const char *l2_txt) {
+    auto put_rp_live = [&](const char *chip, const char *l2_txt) {
         sl.dim = false;
         put_w_hero(sl.head, static_cast<uint32_t>(d.vbus_mv) * rp_ma / 1000u);
         sl.add_chip(chip, SliceSpec::Neutral);
         put_va(sl.l1, static_cast<uint32_t>(d.vbus_mv), rp_ma);
-        put_slice_if_fits(sl.l1, tag);
         if (l2_txt) sl.l2.put(l2_txt);
     };
     if (verdict == pd::PdVerdict::None && none_why == pd::PdNoneWhy::SourceNeverOffered) {
         if (d.vbus_mv >= 1000 && rp_ma > 0) {
-            put_rp_live(K2_P("NO PD"), " \xC2\xB7 No PD offers", nullptr);
+            put_rp_live(K2_P("NO PD"), nullptr);
             if (!put_legacy_fc()) sl.l2.put(text::conn::kNoPdNeverL);
             return;
         }
@@ -2055,7 +2051,7 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
         else put_legacy_fc();
     } else if (r.typec_ma || r.typec_rp) {
         if (d.vbus_mv >= 1000 && rp_ma > 0) {
-            put_rp_live(K2_P("TYPE-C"), " \xC2\xB7 Type-C Rp", K2_P("No PD offers on the line"));
+            put_rp_live(K2_P("TYPE-C"), K2_P("No PD offers on the line"));
             return;
         }
         sl.head.put(K2_P("Type-C"));
@@ -2066,7 +2062,6 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
     } else if (f.cross == raguard::CrossKind::Crossed) {
         sl.head.put(K2_P("CC crossed"));
         sl.add_chip("WARN", SliceSpec::Warn);
-        sl.l1.put(text::conn::kCrossedL);
     } else if (f.cross == raguard::CrossKind::Hint) {
         sl.head.put(K2_P("Flip cable?"));
         sl.add_chip("WARN", SliceSpec::Warn);
@@ -2075,20 +2070,15 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
         sl.dim = false;
         sl.head.put(K2_P("Ready"));
         sl.add_chip(K2_P("ASLEEP"), SliceSpec::Ok);
-        sl.l1.put(text::conn::kSliceReadyL1);
-        sl.l2.put(K2_P("Open to wake or test"));
     } else if (f.wait == raguard::WaitKind::ChargerWaiting) {
         sl.dim = false;
         sl.head.put(K2_P("Ready"));
         sl.add_chip("WAIT", SliceSpec::Ok);
-        sl.l1.put(text::conn::kSliceReadyL1);
-        sl.l2.put(K2_P("Open to read or test"));
     } else if (f.wait == raguard::WaitKind::DualRolePort) {
         sl.head.put(K2_P("Dual-role"));
         sl.l1.put(text::conn::kDualRoleL);
     } else {
         sl.head.put(K2_P("No charger"));
-        sl.l1.put(K2_P("Use either port"));
     }
 }
 
@@ -2150,12 +2140,11 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             put_mohm_chip(rc, d.cable_mohm);
             sl.add_chip(rc.view(), SliceSpec::Neutral);
         }
-        sl.l1.put("20V 3A \xC2\xB7 Plain cable, no chip");
-        if (cable_limits) {
+        sl.l1.put("20V 3A");
+        if (cable_limits) {   // LIMIT took the PLAIN chip's place: the line says it
+            sl.l1.put(" \xC2\xB7 Plain cable, no chip");
             sl.l2_warn = true;
             sl.l2.put(text::conn::kSliceBottleneck);
-        } else {
-            sl.l2.put(K2_P("No e-marker chip"));
         }
         return;
     }
@@ -2163,7 +2152,6 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
     if (f.cable_fact == cablefact::Fact::ChipSilent) {
         sl.head.put(K2_P("Silent chip"));
         sl.add_chip("CHIP", SliceSpec::Warn);
-        sl.l1.put(text::conn::kChipSilentL);
     } else if (f.topo == raguard::Topology::DirectReceptacle) {
         sl.head.put(K2_P("No cable"));
         sl.l1.put(text::conn::kNoCableL);
@@ -2171,11 +2159,9 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
         sl.head.put(K2_P("Not read"));
         if (!f.inline_sink && f.vbus_mv >= 0 && f.vbus_mv < raguard::kVbusAttachedMv) {
             sl.add_chip(K2_P("VCONN OK"), SliceSpec::Ok);
-            sl.l1.put(text::conn::kSliceNoVbusL1);
+            sl.l1.put(K2_P("No VBUS"));
         } else if (f.inline_sink) {
-            sl.l1.put("Inline link \xC2\xB7 sniff or unplug");
-        } else {
-            sl.l1.put(K2_P("Open to read e-marker chip"));
+            sl.l1.put(K2_P("Inline link"));
         }
         if (d.cable_mohm >= 0) {
             StrBuf<10> rc;
@@ -2247,8 +2233,9 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             const uint32_t mw = p.max_mw ? p.max_mw : (p.max_mv > 0 && p.max_ma > 0 ? uint32_t(p.max_mv) * p.max_ma / 1000u : 0u);
             if (mw > smw) { smw = mw; smv = p.max_mv; sma = p.max_ma; }
         }
+        const bool head_vendor = smw == 0 && pid.valid && !pid.vendor.empty() && text_width(kMid, pid.vendor.c_str()) <= 132;
         if (smw > 0) put_w_hero(sl.head, smw);
-        else if (pid.valid && !pid.vendor.empty() && text_width(kMid, pid.vendor.c_str()) <= 132) sl.head.put(pid.vendor.c_str());
+        else if (head_vendor) sl.head.put(pid.vendor.c_str());
         else sl.head.put(K2_P("Device read"));
         const uint32_t irev = fusb302::identify_status().revision;
         if (irev != 0) {
@@ -2261,22 +2248,18 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             StrBuf<36> seg;
             if (!sl.l1.view().empty()) seg.put(" \xC2\xB7 ");
             seg.put_hex(pid.vid, 4).put_char(':').put_hex(pid.pid, 4);
-            if (!pid.vendor.empty()) seg.put_char(' ').put(pid.vendor.c_str());
+            if (!pid.vendor.empty() && !head_vendor) seg.put_char(' ').put(pid.vendor.c_str());
             if (!put_slice_if_fits(sl.l1, seg.view())) {
                 seg.clear();
                 if (!sl.l1.view().empty()) seg.put(" \xC2\xB7 ");
                 seg.put_hex(pid.vid, 4).put_char(':').put_hex(pid.pid, 4);
                 put_slice_if_fits(sl.l1, seg.view());
             }
-        } else if (sl.l1.view().empty()) {
-            sl.l1.put(K2_P("Standalone PD read"));
         }
         if (!d.sink.empty()) {
             StrBuf<32> ss;
             sink_summary(d.sink, ss);
             sl.l2.put(ss.view());
-        } else {
-            sl.l2.put(K2_P("Open for full sink details"));
         }
         return;
     }
@@ -2290,9 +2273,6 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             StrBuf<20> seg;
             seg.put(" \xC2\xB7 ").put(ws.view());
             put_slice_if_fits(sl.l1, seg.view());
-            sl.l2.put(K2_P("K2 draws power itself"));
-        } else {
-            sl.l1.put(K2_P("K2 draws power itself"));
         }
         return;
     }
@@ -2304,30 +2284,23 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             put_slice_if_fits(sl.l1, (verdict == pd::PdVerdict::None && d.vbus_mv <= pd::kVSafe5MaxMv)
                                          ? " \xC2\xB7 no PD"
                                          : " \xC2\xB7 live draw");
-            sl.l2.put(K2_P("Reset & re-read or interrogate"));
             return;
         }
         sl.head.put(K2_P("In use"));
         if (d.vbus_mv >= 1000) {
             put_v(sl.l1, static_cast<uint32_t>(d.vbus_mv));
-            sl.l1.put("V \xC2\xB7 live inline");
+            sl.l1.put_char('V');
         } else if (verdict == pd::PdVerdict::None) {
             sl.l1.put(conn::no_pd_line(conn::Tab::Sink, none_why));
-        } else {
-            sl.l1.put(K2_P("Device drawing power inline"));
         }
-        sl.l2.put(K2_P("Open to identify or interrogate"));
         return;
     }
     sl.dim = true;
     if (f.wait == raguard::WaitKind::DualRolePort) {
         sl.head.put(K2_P("Dual-role"));
         sl.l1.put(K2_P("Phone or tablet on port?"));
-        sl.l2.put(text::conn::kDualRoleSinkL);
     } else {
         sl.head.put("None");
-        sl.l1.put(K2_P("No device on far port"));
-        sl.l2.put(K2_P("Identify or interrogate"));
     }
 }
 
@@ -2453,6 +2426,10 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
         if (i == 0) build_slice_charger(sl, d, facts_, verdict_, none_why_);
         else if (i == 1) build_slice_cable(sl, d, facts_);
         else build_slice_sink(sl, d, facts_, verdict_, none_why_);
+        if (sl.l1.view().empty() && !sl.l2_warn) {   // facts only: a lone second line moves up (l1 has no warn ink)
+            sl.l1.put(sl.l2.view());
+            sl.l2.clear();
+        }
         if (i == 0 ? d.stale_charger : i == 1 ? d.stale_cable : d.stale_sink) sl.make_stale();
         if (!paint_slice(ctx_.content, i, sl, slice_sig_[static_cast<std::size_t>(i)], ctx_.budget)) return false;
     }

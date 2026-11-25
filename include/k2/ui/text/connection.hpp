@@ -94,11 +94,6 @@ inline constexpr const char *kSliceTagCharger = K2_P("CHARGER");
 inline constexpr const char *kSliceTagCable = K2_P("CABLE");
 inline constexpr const char *kSliceTagSink = "SINK";
 inline constexpr const char *kSliceBottleneck = K2_P("Bottleneck: caps link");
-inline constexpr const char *kSliceReadyL1 = "Sensed on port \xC2\xB7 safe to probe";
-inline constexpr const char *kSliceNoPdL1 = "VBUS live \xC2\xB7 no PD seen";
-inline constexpr const char *kSliceNoVbusL1 = "No VBUS \xC2\xB7 ready for chip scan";
-inline constexpr const char *kSliceLines[] = {kSliceReadyL1, kSliceNoPdL1, kSliceNoVbusL1};
-static_assert(fits_px_p(6, kSliceBottleneck, kSliceLineMaxPx) && all_fit(kSliceLines, 6, kSliceLineMaxPx),
-              "an Overview slice line is wider than 32 cells");
+static_assert(fits_px_p(6, kSliceBottleneck, kSliceLineMaxPx), "an Overview slice line is wider than 32 cells");
 
 }  // namespace k2::text::conn
