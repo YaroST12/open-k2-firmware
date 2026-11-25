@@ -74,6 +74,11 @@ Whether the bootloader serves reads above 0x080E3000 is unverified, hence step 3
    read with `k2_stream.py view runs/NAME`; see `docs/DEBUG_STREAMING.md` (also the inventory of every source the
    device holds) and `HW_TEST_PROCEDURES.md` T25. Hardware test procedures (safety rules, setup, one section per
    protocol or feature, results log): `docs/HW_TEST_PROCEDURES.md`.
+   **Interactive terminal**: `python3 tools/k2sh.py` (prompt `k2> `, history `~/.k2sh_history`, Tab completion
+   from the k2_remote argparse tree). Every k2_remote subcommand runs in-process; each one opens the link and takes
+   the device lock for itself, so other tools run between commands and a replugged K2 is picked up. `help [cmd]`,
+   `:json`, `watch [-n s] <cmd>`, `!<line>` / `sh <line>` to the CDC shell (msg# decoded; closing it resets the
+   shell's D+/D-/FC/PD overrides, back to 5 V), `-c 'state; pdos'` for scripts.
 8. **Commits**: `<type>(<scope>): <summary>`, sections Summary / Rationale / Key Changes, explicit `git add`.
 
 ## Verified on hardware vs not
