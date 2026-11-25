@@ -19,6 +19,17 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Verified on hardware
 
+- PD Limit wizard fixes (`k2/limitfix`, 2026-11-26, K2 1.3.0-65-7e85c7d7, charger -> K2 inline -> laptop, no caps seen; runs/limit-verify):
+  Tools PD Limit row tail `Off` / amber `9V` when armed (chevron gone); step 1 rows read `no caps` with no caps known (Review & Apply keeps
+  its chevron); amps stepper floor 0.25 A (`kLimAmpFloorMa` 1000 -> 250, `~5W ceiling` at 20 V); `pd-limit set --fixed 9V/0.25A` arms,
+  `pd-limit status` reads armed, `pd-limit off` clears. Also seen on 1.3.0-56 (runs/qa-pd-limit-2026-11-26): Tools names/order, step dots,
+  Fixed/PPS/AVS volts and amps steppers with chips, Review summary, Back one level.
+- Twin size pass (`k2/twin-fit`, merged 7e85c7d7, 2026-11-26; host tests): `K2_TWIN=1` 741,840 -> 738,744 B (-3.1 KB, library/wire/usbdata/
+  present/shell compaction), still ~19.9 KB over the 718,848 B region; default `K2_TWIN=0` unchanged (+8 B). Twin ~29 KB by part: page 9.8 KB,
+  twin_hw + poll_twin 5.2 KB, logic 4.0 KB, library 3.5 KB, remote 2.6 KB, shell 1.8 KB, pulled-in shared 1.5 KB (runs/twin-fit in that
+  worktree). A page rewrite saving 3.7 KB changed copy/layout and dropped `Ask charger again`: reverted, needs a user-approved layout.
+  Not a hardware item; listed here with the twin flash budget for the next decision (grow code into littlefs, or cut twin).
+
 - Code compaction Waves 1 & 2 (`k2/code-compact`, merged `cc879dbf`, 2026-11-25): VOOC wake burst dedup (`fc::fill_vooc_burst`), `K2_PSV` + `strpack::assign_sv` (`char_traits` `-1,872 B`), out-of-line `mix_u32`/`pg::mix_*` in `K2_HOT_BLOCK` + `mix_pod` (`ConnectionPage::update` `-440 B`), `_sub_I_65535_0.0` trim (`-104 B`), `StrBufBase`/`FieldBase` de-templating, `remote_proto.hpp` `kCmdGroupTable` + shared helpers, `diag::line` `consteval` 8-bit bytecode table (`-2,220 B`), `Runner::poll_impl` split (`12,052 -> 3,716 B`) + table-driven `plan_unit`. Shipping image `706,864 B` (`11,984 B` free below `0x080B3000`, `-4,092 B` vs `0a06cf5f`); verified on K2 (`v1.2.0-444-37fe266f`): `make perf-check` 24/24 passed with zero regressions, `tools/hw_smoke.py` 15/15 functional checks passed.
 - Selftest performance matches or beats the 1.0.2 baseline (**was "Selftest slower than the 1.0.2 perf baseline"**, 2026-11-25): fixed on `k2/sweepsum` (`5b66e0f1`, `cd60c779`, keeping `sweep.cpp` off `-Oz` and pinning `strpack` + vendor/SVID names in `K2_HOT_BLOCK`). Verified on K2 (`1.2.0-438-97820ce5` `runs/perf/check-2026-11-25c.txt`, and re-verified on `1.2.0-444-37fe266f` after `k2/code-compact`): all 24/24 checks within tolerance or faster (`scale_div -2.6%`, `sweep_sum -2.1%`, `rd_slow -19.2%`, `text_aa -2.0%`).
 - PD limiter on a strict charger (**was "PD limiter: a strict charger refuses the re-offered Request, status still 'limited'"**, 2026-11-25): fixed on `k2/limstrict` (`f19e335b`, `1593dc01` — Limited only after Accept + PS_RDY, forged list reuses sink's newest MessageID, unseeded arm resets link first). Verified on K2 (`1.2.0-428-d29d9c9d`, `runs/limiter-2026-11-25/canon`): 12 V and 5 V limits accepted cleanly and off restores 15 V (refusal/give-up fallback path remains host-tested only).
@@ -86,13 +97,12 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
-- **PD Limit wizard: step 1 rows have no tails** (2026-11-26, 1.3.0-56-6b64b06f, charger -> K2 inline -> laptop; runs/qa-pd-limit-2026-11-26).
-  Fixed / PPS / SPR AVS show no draft or `none` tail and `Review & Apply` no live peak-W tail (spec of k2/pd-limit-wizard 916b2c37).
-  Also seen: amps stepper stops at 1 A, not 0.25 A (maybe intended); APPLY reads `arms on plug-in` inline, two-press confirm not exercised;
-  remote `pdos` read 0 PDOs while the wizard listed Fixed/PPS/AVS. Verified on hardware: Tools names/order, step dots, Fixed/PPS/AVS
-  volts and amps steppers with chips, Review summary, Back one level. Black Box grouping and landscape not checked (no captures; no rotation).
+- **PD Limit wizard: open checks** (2026-11-26). Fixed in k2/limitfix (44ba839e, d611b11c, ebc58da9; see Verified). Still unchecked on
+  hardware: step 1 tails with real caps seen (the bench K2 was flashed mid-contract: no caps), Review & Apply two-press CONFIRM on a live
+  inline link (`pd_limit_link_live()` needs a far-sink request seen this session; else `arms on plug-in`), Black Box grouping (no captures),
+  landscape. `pd-limit status` has no per-tech draft readout (the Tools tail shows `9V` for a 9V/0.25A limit).
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
-  dimmed Open, OK still opens `tools/spoof`. Decide: dim means blocked (OK does nothing) or the page opens to say why.
+  dimmed Open, OK still opens `tools/spoof`. User 2026-11-26: Spoof stays dimmed as it is.
 
 - **Sink sheet says "Ready, EPR" on an SPR contract** (2026-11-25, 1.2.0-438, 67 W charger with no EPR offers -> K2 inline -> laptop at PDO5 20 V 3.35 A; runs/reboot-2026-11-25/snk0.png). The State row reads "Ready, EPR" while the charger lists EPR none. Open: find which flag feeds it (sink's EPR-capable bit in the RDO, or a stale EPR state).
 
