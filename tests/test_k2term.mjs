@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Node tests for tools/web/k2term.js (the dashboard's Terminal page): the command table, parser, completion, history and
-// key map, plus the k2.html embed. Run: K2_WEB=1 node --test tests/test_k2term.mjs
+// key map, plus the k2.html embed. Run: node --test tests/test_k2term.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

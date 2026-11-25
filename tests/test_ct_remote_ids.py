@@ -7,9 +7,6 @@ import re
 import sys
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from webgate import web_only  # noqa: E402
-
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import k2_remote as kr  # noqa: E402
@@ -89,7 +86,6 @@ class K2Remote(unittest.TestCase):
         self.assertEqual(kr.CT_GUARD_REFUSAL, guard_text())
 
 
-@web_only
 class K2Proto(unittest.TestCase):
     copies = {"k2proto.js": (ROOT / "tools" / "web" / "k2proto.js").read_text(),
               "k2.html": (ROOT / "tools" / "web" / "k2.html").read_text()}

@@ -27,8 +27,8 @@ INC_DIR = include
 # K2_NET=1 adds the network function (HID+Net: lwIP, TinyUSB's CDC-NCM class, the DHCP and HTTP servers and the web
 # dashboard of tools/web). It is OFF by default: its RAM overlay (link.ld .mode_net) is the largest member of the
 # USB-mode overlay and costs ~8 KB of RAM in every build, whether or not the mode is used. `make K2_NET=1` (or
-# `make docker-build K2_NET=1`) builds it back; the last gate step (tools/gate.py) builds it in build-net/ so it keeps
-# compiling and linking. See include/k2/core/build_config.h.
+# `make docker-build K2_NET=1`) builds it back; `make K2_NET=1 gate` adds a gate step that checks it in build-net/.
+# Its host tests (test_net_dhcp, test_usb_desc_net) always run. See include/k2/core/build_config.h.
 K2_NET ?= 0
 # K2_WEBUSB=1 adds the WebUSB transport: a vendor-class interface with the remote protocol, the BOS/WebUSB and Microsoft OS 2.0
 # descriptors, and the "WebUSB" row of Settings > USB Link (include/k2/core/build_config.h). On by default since
@@ -86,12 +86,6 @@ K2_SELFTEST ?= 0
 # loop, docs/LOOP_PROBE.md): its K2 binding, the FUSB302 loop-host line, the USB enumeration tap and the Loop probe page's
 # Host view. Off by default (flash). Its pure logic is host-tested either way (TEST_CXX_LIB).
 K2_HOST_REPORT ?= 0
-
-# The node tests of the web pages (tools/web, webhid-flasher) follow K2_WEBUSB, the transport those pages use (on by default).
-# K2_WEB=1 puts the other web parts back into `make test` and `make gate`: the host tests of the network function (test_net_dhcp, test_usb_desc_net), the Python checks that read the web page's JS, and
-# the gate's K2_NET=1 and K2_WEBUSB=1 firmware variants. Off by default (2026-11-11: those parts are mostly unused; they get fixed in one go).
-K2_WEB ?= 0
-export K2_WEB
 
 # K2_HOT_BLOCK=0 builds without the zero-wait flash placement (include/k2/core/hot.h): K2_HOT expands to nothing and
 # the linker script loses the hot block and its name pins (link.ld between K2_HOT_BLOCK_BEGIN and _END; the Makefile
@@ -737,9 +731,6 @@ bbdiag: $(HOST_DIR)/bbdiag
 .SECONDARY:
 .PHONY: test-run test-py
 TEST_ALL_BINS  = $(TEST_BINS) $(TEST_CXX_BINS)
-ifneq ($(K2_WEB),1)
-TEST_ALL_BINS := $(filter-out $(HOST_DIR)/test_net_dhcp $(HOST_DIR)/test_usb_desc_net, $(TEST_ALL_BINS))
-endif
 # Hang guard per test binary: a test that runs longer is killed and named (exit 124). The slowest one, test_emlib under the
 # sanitizers with three gates sharing the CPU, took about 6 min on 2026-11-18.
 K2_TEST_TIMEOUT ?= 1200
@@ -755,8 +746,7 @@ test-py: test-run $(HOST_DIR)/bbdiag
 	# --test-timeout is only a hang guard: the functional node rigs disable their own wall-clock watchdogs
 	# (count work, not time), so a rig that stops replying would otherwise hang `make gate` forever. 10 min is
 	# far beyond any load-induced slowness of these tests, so the guard itself cannot flake.
-	@if [ "$(K2_WEBUSB)" != 1 ]; then echo "web tests off (K2_WEBUSB=0)"; \
-	elif command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs; \
+	@if command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs; \
 	else echo "node not found: skipping node tests"; fi
 test: test-py
 

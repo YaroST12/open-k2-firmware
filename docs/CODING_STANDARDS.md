@@ -22,8 +22,8 @@ status: `docs/ROADMAP.md`.
    `malloc` / `operator new` / `__cxa_` / 64-bit divmod), hot block inside the zero-wait flash window, command ids,
    64-bit integer guard, the plain string literal guard, the host tests, the ASan/UBSan host tests (g++ and clang), the size delta against
    `tools/size_baseline.txt`, and the perf check (device selftest; SKIPPED without a matching K2). Text growth over 5 %
-   is a WARNING: explain it in the commit body. `K2_WEB=1` adds the node tests and the `K2_NET=1` / `K2_WEBUSB=1`
-   variant builds. Commit format: `type(scope): summary` plus Summary / Rationale / Key Changes sections
+   is a WARNING: explain it in the commit body. All host, Python and node tests always run; `make K2_NET=1 gate` /
+   `make K2_SPECROWS=1 gate` add that firmware variant's build. Commit format: `type(scope): summary` plus Summary / Rationale / Key Changes sections
    ([agents/COMMITS.md](agents/COMMITS.md)).
 6a. **Text literals are packed.** Every text literal of 5 or more characters in `src/` and `include/k2/` is `K2_P("...")`
    (`include/k2/core/strpack.hpp`, about 38 % smaller in flash). Sinks decode: `gfx_text` and the fit/width helpers,
