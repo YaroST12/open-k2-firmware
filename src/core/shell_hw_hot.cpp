@@ -37,7 +37,7 @@ K2_HOT void poll() {
     }
     if (!g_session) {
         g_session = true;
-        g_shell_ptr->open();   // echo mode, greeting, prompt
+        put("open-k2 shell, 'help' lists the commands\r\n"); // k2-plain: hot file
     }
     // A raw level above 5 V-class signalling is only safe under the monitor's ceiling: drop it if VBUS got there.
     if (g_raw_dp || g_raw_dm) {
@@ -51,7 +51,6 @@ K2_HOT void poll() {
         for (std::uint32_t i = 0; i < n; i++) g_shell_ptr->feed(buf[i]);
     }
     if (!usb::cdc_hold()) {
-        if (g_shell_ptr->active()) g_shell_ptr->poll(systick::millis());   // programs (watch, top, ...) and the prompt redraw
         // Edge stream: whole frames while the FIFO has room, a few per call, never waiting.
         if (dpsniff::streaming()) {
             dpsniff::stream_service();

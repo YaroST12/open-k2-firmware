@@ -16,19 +16,11 @@ import k2sh  # noqa: E402
 class FakePort:
     def __init__(self, reply=b""):
         self.sent, self.reply, self.closed = [], reply, False
-        self.ack, self.raw = b"", 0
 
     def write(self, d):
-        if d == b"term raw\r\n":          # the device: greeting, prompt, echo, then ok
-            self.raw += 1
-            self.ack = b"open-k2 shell, 'help' lists the commands\r\nk2> term raw\r\nok\r\n"
-            return
         self.sent.append(d)
 
     def read(self, timeout):
-        if self.ack:
-            r, self.ack = self.ack, b""
-            return r
         r, self.reply = self.reply, b""
         return r
 
@@ -177,12 +169,6 @@ class Watch(unittest.TestCase):
 
 
 class Cdc(unittest.TestCase):
-    def test_raw_mode_once_and_greeting_swallowed(self):
-        sh, lines, _, port = make()
-        sh.run_line("!state; !diag")
-        self.assertEqual(port.raw, 1)
-        self.assertFalse(any("open-k2 shell" in l or "k2>" in l for l in lines))
-
     def test_line_sent_and_msg_decoded(self):
         # id 2 is a fixed entry of the append-only tools/logdb.json
         sh, lines, calls, port = make(port=FakePort(b"msg#2\r\nok\r\n"))

@@ -3386,8 +3386,6 @@ class CdcStream:
             attr[6][termios.VMIN], attr[6][termios.VTIME] = 0, 0
             termios.tcsetattr(self.fd, termios.TCSANOW, attr)
             termios.tcflush(self.fd, termios.TCIFLUSH)
-            import k2_term
-            k2_term.enter_raw_fd(self.fd, timeout=0.5)   # no prompt redraw between the frames
         except Exception:
             os.close(self.fd)
             raise

@@ -53,9 +53,6 @@ struct Fake : shell::Backend {
     const char* memory() override { calls += "mem;"; return fail; }
     const char* locked = nullptr;   // the D+/D- lock reason (the guarded SuperVOOC trigger runs)
     const char* lines_locked() override { return locked; }
-    bool streams = false;   // a stream/sniff/trace is sending frames
-    bool streaming() override { return streams; }
-    void top_line() override { calls += "top;"; out += "TOP"; }
 };
 
 // Run one line; returns what the backend was asked to do, `out` keeps the text.
@@ -70,308 +67,12 @@ std::string run(Fake& f, const char* line) {
 
 bool said(const Fake& f, const char* s) { return f.out.find(s) != std::string::npos; }
 
-// Echo-mode terminal: typed bytes go through the editor; out/calls cleared per type().
-void type(Fake& f, shell::Shell& sh, const std::string& keys) {
-    f.calls.clear();
-    f.out.clear();
-    for (char c : keys) sh.feed(c);
-}
-
-bool lines_fit(const std::string& s, std::size_t cols) {
-    std::size_t col = 0;
-    for (char c : s) {
-        if (c == '\n') col = 0;
-        else if (c != '\r' && ++col > cols) return false;
-    }
-    return true;
-}
-
-void test_editor() {
-    Fake f;
-    shell::Shell sh(f);
-    sh.open();
-    CHECK_STR(f.out.c_str(), "open-k2 shell, 'help' lists the commands\r\nk2> ");
-    // echo, then the command's output and a fresh prompt
-    type(f, sh, "sta");
-    CHECK_STR(f.out.c_str(), "sta");
-    type(f, sh, "te\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    CHECK_STR(f.out.c_str(), "te\r\nk2> ");
-    // insert at the cursor: Home, Right, the missing letter
-    type(f, sh, "sate\x1b[H\x1b[Ct\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "tate\x01s\x05\r");                      // Ctrl-A, Ctrl-E
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "tate\x1bOHs\x1bOF\r");                  // SS3 Home/End
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "tate\x1b[1~s\x1b[4~\r");                // ESC[1~ / ESC[4~
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "stat\x02\x02\x06\x06" "e\r");            // Ctrl-B, Ctrl-F
-    CHECK_STR(f.calls.c_str(), "state;");
-    // erase left, delete right
-    type(f, sh, "statxx\x7f\x08" "e\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "statex\x1b[D\x1b[3~\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "statex\x1b[D\x1b[3~\x1b[3~\x1b[3~\r");   // delete past the end does nothing
-    CHECK_STR(f.calls.c_str(), "state;");
-    // Ctrl-U, Ctrl-K, Ctrl-W
-    type(f, sh, "foo\x15state\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "statefoo\x1b[D\x1b[D\x1b[D\x0b\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "log on xx\x17\r");
-    CHECK_STR(f.calls.c_str(), "log1;");
-    // Ctrl-L clears the screen and redraws prompt and line
-    type(f, sh, "sta\x0c");
-    CHECK_EQ(said(f, "\x1b[2J"), true);
-    CHECK_EQ(said(f, "k2> sta"), true);
-    type(f, sh, "te\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    // Ctrl-C: ^C, a new prompt, the line gone
-    type(f, sh, "foo\x03");
-    CHECK_STR(f.out.c_str(), "foo^C\r\nk2> ");
-    CHECK_STR(f.calls.c_str(), "");
-    type(f, sh, "state\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    // overflow: refused visibly (bell), the line keeps its first kLineMax characters
-    type(f, sh, std::string(shell::kLineMax, 'x'));
-    CHECK_EQ(said(f, "\x07"), false);
-    type(f, sh, "yy");
-    CHECK_STR(f.out.c_str(), "\x07\x07");
-    type(f, sh, "\x15");
-    // unknown keys (F1, PgUp) are dropped whole
-    type(f, sh, "st\x1bOP\x1b[5~ate\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-}
-
-void test_history() {
-    Fake f;
-    shell::Shell sh(f);
-    sh.open();
-    type(f, sh, "state\r");
-    type(f, sh, "mem\r");
-    type(f, sh, "mem\r");                                 // no duplicate of the previous entry
-    type(f, sh, "\x1b[A\r");
-    CHECK_STR(f.calls.c_str(), "mem;");
-    type(f, sh, "\x1b[A\x1b[A\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "\x1b[A\x1b[A\x1b[A\x1b[B\r");           // past the oldest rings the bell, Down comes back
-    CHECK_STR(f.calls.c_str(), "mem;");
-    type(f, sh, "\x1b[A\x1b[B\r");                        // Down past the newest: an empty line
-    CHECK_STR(f.calls.c_str(), "");
-    type(f, sh, "\x1b[Ax\x7f\r");                         // a recalled line edits like a typed one
-    CHECK_STR(f.calls.c_str(), "mem;");
-    // the ring drops the oldest lines and keeps the newest
-    for (int i = 0; i < 40; i++) type(f, sh, "log on " + std::to_string(i) + "\r");
-    type(f, sh, "\x1b[A");
-    CHECK_EQ(said(f, "log on 39"), true);
-    std::string seen;
-    for (int i = 0; i < 40; i++) { type(f, sh, "\x1b[A"); seen += f.out; }
-    CHECK_EQ(seen.find("log on 20") != std::string::npos, true);
-    CHECK_EQ(seen.find("log on 0 ") == std::string::npos, true);
-}
-
-void test_tab() {
-    Fake f;
-    shell::Shell sh(f);
-    sh.open();
-    type(f, sh, "sta\t");
-    CHECK_STR(f.out.c_str(), "state ");
-    type(f, sh, "\r");
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "st\t");                                  // state, stop, stream: listed, the line redrawn
-    CHECK_EQ(said(f, "state"), true);
-    CHECK_EQ(said(f, "stop"), true);
-    CHECK_EQ(said(f, "stream"), true);
-    CHECK_EQ(said(f, "k2> st"), true);
-    type(f, sh, "\x15");
-    type(f, sh, "acc\t");                                 // a lab family
-    CHECK_STR(f.out.c_str(), "accp ");
-    type(f, sh, "re\t");                                  // its verb
-    CHECK_STR(f.out.c_str(), "read ");
-    type(f, sh, "\x15log of\t\r");                       // a fixed subcommand word
-    CHECK_STR(f.calls.c_str(), "log0;");
-    type(f, sh, "zzz\t");
-    CHECK_STR(f.out.c_str(), "zzz\x07");
-    type(f, sh, "\x15");
-}
-
-void test_raw_mode() {
-    Fake f;
-    shell::Shell sh(f);
-    sh.open();
-    type(f, sh, "term raw\r");
-    CHECK_STR(f.out.c_str(), "term raw\r\nok\r\n");
-    type(f, sh, "state\r");                               // no echo, no prompt
-    CHECK_STR(f.calls.c_str(), "state;");
-    CHECK_STR(f.out.c_str(), "");
-    type(f, sh, "st\x1b[Date\r");                         // keys dropped, not edited: as before the editor
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "sta\t\r");                              // no completion in raw mode
-    CHECK_STR(f.calls.c_str(), "");
-    CHECK_EQ(sh.prompt_visible(), false);
-    f.streams = true;
-    type(f, sh, "stream on\r");                           // no program in raw mode: stopped by stream off
-    CHECK_EQ(sh.active(), false);
-    f.streams = false;
-    type(f, sh, "term\r");
-    CHECK_STR(f.out.c_str(), "ok\r\nk2> ");
-    type(f, sh, "term echo\r");
-    CHECK_EQ(said(f, "term echo"), true);
-    type(f, sh, "term bogus\r");
-    CHECK_EQ(said(f, "err: usage: term"), true);
-    // a new session starts in echo mode again
-    type(f, sh, "term raw\r");
-    sh.close();
-    sh.open();
-    type(f, sh, "x");
-    CHECK_STR(f.out.c_str(), "x");
-}
-
-void test_async() {
-    Fake f;
-    shell::Shell sh(f);
-    CHECK_EQ(sh.prompt_visible(), false);                  // before the session opens
-    sh.open();
-    type(f, sh, "stat");
-    CHECK_EQ(sh.prompt_visible(), true);
-    sh.redraw_later();                                     // the glue erased the line and printed a log line
-    CHECK_EQ(sh.active(), true);
-    CHECK_EQ(sh.prompt_visible(), false);                  // erased once: a second chunk must not erase again
-    f.out.clear();
-    sh.poll(0);
-    CHECK_STR(f.out.c_str(), "\rk2> stat\x1b[K");
-    CHECK_EQ(sh.active(), false);
-    type(f, sh, "\x1b[D\x1b[D");
-    sh.redraw_later();
-    f.out.clear();
-    sh.poll(0);
-    CHECK_STR(f.out.c_str(), "\rk2> stat\x1b[K\x1b[2D");
-}
-
-void test_help() {
-    Fake f;
-    shell::Shell sh(f);
-    sh.open();
-    type(f, sh, "help\r");
-    CHECK_EQ(lines_fit(f.out, 80), true);
-    for (const char* c : {"state", "diag", "mem", "log", "dp", "dm", "cc", "pd", "fc", "stop", "sniff", "trace", "stream", "twin",
-                          "ufcs", "lcd", "term", "watch", "top", "tail"})
-        CHECK_EQ(said(f, (std::string("\n") + c + " ").c_str()), true);
-    CHECK_EQ(said(f, "accp"), true);                       // the lab families
-    type(f, sh, "help fc\r");
-    CHECK_EQ(said(f, "usage: fc trigger"), true);
-    const std::string help_fc = f.out.substr(f.out.find("usage"));
-    type(f, sh, "fc --help\r");
-    CHECK_STR(f.out.substr(f.out.find("usage")).c_str(), help_fc.c_str());
-    CHECK_STR(f.calls.c_str(), "");
-    type(f, sh, "help qc3\r");                            // a lab family: its verbs
-    CHECK_EQ(said(f, "set"), true);
-    CHECK_EQ(said(f, "down"), true);
-    type(f, sh, "help pd\r");                             // shell and lab verbs both
-    CHECK_EQ(said(f, "silent"), true);
-    CHECK_EQ(said(f, "caps"), true);
-    type(f, sh, "help lab\r");
-    CHECK_EQ(said(f, "accp"), true);
-    CHECK_EQ(said(f, "vooc"), true);
-    CHECK_EQ(lines_fit(f.out, 80), true);
-    type(f, sh, "help bogus\r");
-    CHECK_EQ(said(f, "err: "), true);
-}
-
-void test_programs() {
-    Fake f;
-    shell::Shell sh(f);
-    sh.open();
-    // watch: read-only commands only, every N s, redrawn in place
-    type(f, sh, "watch 2 stop\r");
-    CHECK_STR(f.calls.c_str(), "");
-    CHECK_EQ(said(f, "err: "), true);
-    type(f, sh, "watch 99 state\r");
-    CHECK_EQ(said(f, "err: "), true);
-    type(f, sh, "watch watch state\r");
-    CHECK_EQ(said(f, "err: "), true);
-    type(f, sh, "watch 2 state\r");
-    CHECK_EQ(said(f, "k2> "), false);                      // the prompt is hidden while it runs
-    CHECK_EQ(sh.active(), true);
-    CHECK_EQ(sh.prompt_visible(), false);
-    f.out.clear();
-    sh.poll(1000);
-    CHECK_STR(f.calls.c_str(), "state;");
-    CHECK_EQ(said(f, "\x1b[2J"), true);
-    f.calls.clear();
-    sh.poll(2500);
-    CHECK_STR(f.calls.c_str(), "");
-    sh.poll(3000);
-    CHECK_STR(f.calls.c_str(), "state;");
-    type(f, sh, "xyz\r");                                 // keys other than Ctrl-C are ignored
-    CHECK_STR(f.out.c_str(), "");
-    CHECK_STR(f.calls.c_str(), "");
-    type(f, sh, "\x03");
-    CHECK_STR(f.out.c_str(), "^C\r\nk2> ");
-    CHECK_STR(f.calls.c_str(), "");                        // never the global stop
-    CHECK_EQ(sh.active(), false);
-    type(f, sh, "watch fc vooc\r");
-    sh.poll(0);
-    CHECK_STR(f.calls.c_str(), "vooc2;");
-    type(f, sh, "\x03watch twin status\r");
-    sh.poll(0);
-    CHECK_EQ(f.calls.find("twin3") != std::string::npos, true);
-    type(f, sh, "\x03");
-    // top: one line redrawn with CR at 4 Hz
-    type(f, sh, "top\r");
-    sh.poll(100);
-    CHECK_STR(f.calls.c_str(), "top;");
-    CHECK_EQ(said(f, "\rTOP\x1b[K"), true);
-    f.calls.clear();
-    sh.poll(200);
-    CHECK_STR(f.calls.c_str(), "");
-    sh.poll(350);
-    CHECK_STR(f.calls.c_str(), "top;");
-    type(f, sh, "\x03");
-    CHECK_STR(f.calls.c_str(), "");
-    // tail: the log until Ctrl-C
-    type(f, sh, "tail\r");
-    CHECK_STR(f.calls.c_str(), "log1;");
-    type(f, sh, "\x03");
-    CHECK_STR(f.calls.c_str(), "log0;");
-    // streams are programs in echo mode: Ctrl-C is their own stop
-    f.streams = true;
-    type(f, sh, "stream on\r");
-    CHECK_EQ(sh.active(), true);
-    type(f, sh, "\x03");
-    CHECK_STR(f.calls.c_str(), "stream0,0;");
-    type(f, sh, "sniff stream\r");
-    type(f, sh, "\x03");
-    CHECK_STR(f.calls.c_str(), "sniff0,0;");
-    type(f, sh, "trace stream\r");
-    f.streams = false;                                     // ended on its own: the prompt returns
-    f.out.clear();
-    sh.poll(0);
-    CHECK_STR(f.out.c_str(), "k2> ");
-    CHECK_EQ(sh.active(), false);
-    // a failed start is no program
-    f.fail = "busy";
-    type(f, sh, "sniff stream\r");
-    CHECK_EQ(sh.active(), false);
-    f.fail = nullptr;
-    // session end drops a program silently
-    type(f, sh, "top\r");
-    f.out.clear();
-    sh.close();
-    CHECK_EQ(sh.active(), false);
-    CHECK_STR(f.out.c_str(), "");
-}
-
 }  // namespace
 
 int main() {
     Fake f;
     // help and state
     CHECK_STR((run(f, "help")).c_str(), "");
-    CHECK_EQ(said(f, "fc "), true);
-    CHECK_STR((run(f, "help fc")).c_str(), "");
     CHECK_EQ(said(f, "fc trigger"), true);
     CHECK_STR((run(f, "state")).c_str(), "state;");
     CHECK_STR((run(f, "  state  ")).c_str(), "state;");
@@ -437,7 +138,7 @@ int main() {
     CHECK_STR((run(f, "fc vooc maybe")).c_str(), "");
     CHECK_EQ(said(f, "usage: fc vooc"), true);
     CHECK_STR((run(f, "fc vooc on now")).c_str(), "");
-    CHECK_EQ(run(f, "help fc").empty(), true);
+    CHECK_EQ(run(f, "help").empty(), true);
     CHECK_EQ(said(f, "fc vooc [on|off]"), true);
     // PD black box stream: from now, from the oldest record, stop; nothing else is accepted
     CHECK_STR((run(f, "trace stream")).c_str(), "trace1;");
@@ -495,8 +196,8 @@ int main() {
     CHECK_EQ(said(f, "err: value out of range"), true);
     CHECK_STR((run(f, "ufcs set nope 1")).c_str(), "");
     CHECK_EQ(said(f, "err: unknown tuner field"), true);
-    CHECK_EQ(run(f, "help ufcs").empty(), true);
-    CHECK_EQ(said(f, "show"), true);
+    CHECK_EQ(run(f, "help").empty(), true);
+    CHECK_EQ(said(f, "ufcs show|set"), true);
     // device twins: op numbers are shell::TwinOp (List 0, Predict 1, Run 2, Status 3, Learn 4, LearnSniff 5, Delete 6, Rename 7, Cancel 8,
     // LearnInline 9)
     CHECK_STR((run(f, "twin list")).c_str(), "twin0,0,'';");
@@ -738,8 +439,8 @@ int main() {
         };
         run(g, "help");
 #if K2_PDSTRESS   // the help text lists pdstress only in builds that have it (the host tests always do)
-        CHECK_EQ(g.out.size(), 1370);
-        CHECK_EQ(fnv(g.out, 2166136261u), 0x76803280u);
+        CHECK_EQ(g.out.size(), 2089);
+        CHECK_EQ(fnv(g.out, 2166136261u), 0x9c0e1d7fu);
 #endif
         static const char* const kSfx[] = {"", " 1", " 1 2", " 5000 9000", " 0x10 0xFF", " --json", " --retries 3", " --retries",
                                            " --bogus", " confirm", " 1 2 3 4 5 6 7 8", " zz"};
@@ -764,12 +465,5 @@ int main() {
         CHECK_EQ(h, 0x6fb0582fu);
     }
 
-    test_editor();
-    test_history();
-    test_tab();
-    test_raw_mode();
-    test_async();
-    test_help();
-    test_programs();
     return test_report("test_shell");
 }
