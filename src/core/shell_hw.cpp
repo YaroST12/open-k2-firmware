@@ -281,18 +281,19 @@ constexpr auto kAllowedOpts = []() {
 [[gnu::noinline]] const char* check_opts(const lab::Cmd& c) {
     const unsigned ok = kAllowedOpts[static_cast<std::size_t>(c.id)];
     const lab::Opts& o = c.o;
-    struct Rule { bool set; unsigned bit; const char* msg; };
-    const Rule rules[] = {
-        {o.retries != 0, kRetries, K2_P("--retries is not used by this command")},
-        {o.timeout_ms != 0, kTimeout, K2_P("--timeout-ms is not used by this command")},
-        {(o.pulse_us | o.gap_us) != 0, kPulse, K2_P("--pulse-us/--gap-us are not used by this command")},
-        {o.hold_ms != 0, kHold, K2_P("--hold-ms is not used by this command")},
-        {o.watch_ms != 0, kWatch, K2_P("--watch is not used by this command")},
-        {o.sop != 0, 0, K2_P("--sop: PD message injection is not implemented in this firmware")},
-        {(o.hs_ms | o.frame_gap_us) != 0, 0, K2_P("--hs-ms/--frame-gap-us are reserved (engine timing hooks not added)")},
-        {o.hold || o.release, kKeep, K2_P("--hold/--release are not used by this command")},
+    using F = std::uint32_t lab::Opts::*;
+    struct Rule { F a, b; unsigned bit; const char* msg; };   // set when o.*a or o.*b is non-zero
+    static constexpr Rule kRules[] = {
+        {&lab::Opts::retries, &lab::Opts::retries, kRetries, K2_P("--retries is not used by this command")},
+        {&lab::Opts::timeout_ms, &lab::Opts::timeout_ms, kTimeout, K2_P("--timeout-ms is not used by this command")},
+        {&lab::Opts::pulse_us, &lab::Opts::gap_us, kPulse, K2_P("--pulse-us/--gap-us are not used by this command")},
+        {&lab::Opts::hold_ms, &lab::Opts::hold_ms, kHold, K2_P("--hold-ms is not used by this command")},
+        {&lab::Opts::watch_ms, &lab::Opts::watch_ms, kWatch, K2_P("--watch is not used by this command")},
+        {&lab::Opts::sop, &lab::Opts::sop, 0, K2_P("--sop: PD message injection is not implemented in this firmware")},
+        {&lab::Opts::hs_ms, &lab::Opts::frame_gap_us, 0, K2_P("--hs-ms/--frame-gap-us are reserved (engine timing hooks not added)")},
     };
-    for (const Rule& r : rules) if (r.set && !(ok & r.bit)) return r.msg;
+    for (const Rule& r : kRules) if ((o.*r.a | o.*r.b) != 0 && !(ok & r.bit)) return r.msg;
+    if ((o.hold || o.release) && !(ok & kKeep)) return K2_P("--hold/--release are not used by this command");
     if ((o.mask || o.cycles || o.pace || o.max_s || o.max_trans) && c.id != lab::Id::PdStressStart)
         return K2_P("--mask/--cycles/--pace/--max-s/--max-trans are used by pdstress start only");
     return nullptr;
