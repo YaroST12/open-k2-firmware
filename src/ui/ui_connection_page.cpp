@@ -2141,7 +2141,7 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             put_mohm_chip(rc, d.cable_mohm);
             sl.add_chip(rc.view(), SliceSpec::Neutral);
         }
-        sl.l1.put("20V 3A");
+        sl.l1.put(K2_P("20V 3A"));
         if (cable_limits) {   // LIMIT took the PLAIN chip's place: the line says it
             sl.l1.put(" \xC2\xB7 Plain cable, no chip");
             sl.l2_warn = true;
