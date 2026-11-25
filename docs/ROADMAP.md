@@ -22,7 +22,9 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 - PD Limit wizard fixes (`k2/limitfix`, 2026-11-26, K2 1.3.0-65-7e85c7d7, charger -> K2 inline -> laptop, no caps seen; runs/limit-verify):
   Tools PD Limit row tail `Off` / amber `9V` when armed (chevron gone); step 1 rows read `no caps` with no caps known (Review & Apply keeps
   its chevron); amps stepper floor 0.25 A (`kLimAmpFloorMa` 1000 -> 250, `~5W ceiling` at 20 V); `pd-limit set --fixed 9V/0.25A` arms,
-  `pd-limit status` reads armed, `pd-limit off` clears. Also seen on 1.3.0-56 (runs/qa-pd-limit-2026-11-26): Tools names/order, step dots,
+  `pd-limit status` reads armed, `pd-limit off` clears. With real caps (after the charger re-sent them): step 1 `Max`/`Max`/`none` +
+  `100W`; all-Max Apply says `Set a limit first`; Fixed 15V -> Apply shows `CONFIRM / resets active link`, the second press resets the link,
+  the laptop requests forged pos 4 (15 V 3 A) and VBUS reads 15.13 V; `pd-limit off` returns it to 19.75 V. Also seen on 1.3.0-56 (runs/qa-pd-limit-2026-11-26): Tools names/order, step dots,
   Fixed/PPS/AVS volts and amps steppers with chips, Review summary, Back one level.
 - Twin size pass (`k2/twin-fit`, merged 7e85c7d7, 2026-11-26; host tests): `K2_TWIN=1` 741,840 -> 738,744 B (-3.1 KB, library/wire/usbdata/
   present/shell compaction), still ~19.9 KB over the 718,848 B region; default `K2_TWIN=0` unchanged (+8 B). Twin ~29 KB by part: page 9.8 KB,
@@ -97,10 +99,13 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
-- **PD Limit wizard: open checks** (2026-11-26). Fixed in k2/limitfix (44ba839e, d611b11c, ebc58da9; see Verified). Still unchecked on
-  hardware: step 1 tails with real caps seen (the bench K2 was flashed mid-contract: no caps), Review & Apply two-press CONFIRM on a live
-  inline link (`pd_limit_link_live()` needs a far-sink request seen this session; else `arms on plug-in`), Black Box grouping (no captures),
-  landscape. `pd-limit status` has no per-tech draft readout (the Tools tail shows `9V` for a 9V/0.25A limit).
+- **PD Limit wizard: open items** (2026-11-26, 1.3.0-65-7e85c7d7, 100 W charger 5/9/12/15/20 V + PPS 3.3-11 V 5 A -> K2 inline -> laptop;
+  runs/limit-verify 10-18). (1) PPS left at `Max` is dropped from the forged offer when Fixed is limited to 15 V: Review `Result 4 PDO 45W`,
+  forged = 4 fixed PDOs, no PPS (step 1 tail also `45W`, not 55 W). Decide: intended or bug. (2) The CONFIRM window expired when the second
+  press came a few seconds later (screenshot + status read between presses): check the window length against the `OK again` toast.
+  (3) Under the 15 V limit the laptop held 15.13 V at 0 mA (it charged ~12 W at 20 V before and after); a laptop that will not charge
+  below 20 V, not a K2 fault, but the wizard gives no hint. Still unchecked: Black Box grouping (no captures), landscape. `pd-limit status`
+  has no per-tech draft readout (the Tools tail shows `9V` for a 9V/0.25A limit).
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
   dimmed Open, OK still opens `tools/spoof`. User 2026-11-26: Spoof stays dimmed as it is.
 
