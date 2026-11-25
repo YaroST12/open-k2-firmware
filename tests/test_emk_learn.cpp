@@ -33,6 +33,7 @@ struct FakeCable {
     bool alive = true;                   // false: the cable is not there at all (no answer, GoodCRC or not)
     int fail_after = -1;                 // the exchange reports "no GoodCRC" from this call on
     int drop_first = 0;                  // the first N exchanges report "no GoodCRC" (a flaky e-marker)
+    bool drop_svdm2 = false;             // every SVDM 2.0 request reports "no GoodCRC"
     std::vector<std::uint32_t> id{0xFF00A041, 0x1C00203C, 0x00000123, 0x00010000, 0x00082052};
     std::vector<Behaviour> table;
     std::vector<Request> seen;
@@ -54,6 +55,7 @@ static bool fake_exchange(void* ctx, const Request& req, Reply& rep) {
     rep = {};
     if (c.fail_after >= 0 && static_cast<int>(c.seen.size()) > c.fail_after) return false;
     if (static_cast<int>(c.seen.size()) <= c.drop_first) return false;
+    if (c.drop_svdm2 && (req.w[0] & 0x2000u)) return false;
     if (!c.alive) return true;                         // GoodCRC only (or no cable: the fake does not tell)
     const std::uint32_t h = req.w[0];
     if (c.svdm1_only && (req.spec_rev != 2 || (h & 0x2000u))) return true;   // GoodCRC, no answer
@@ -245,6 +247,21 @@ static void test_re_ask_without_answer_keeps_the_fallback() {
     CHECK_EQ(c.seen[5].spec_rev, 1);
     CHECK_EQ(c.seen[5].w[0], 0xFF008002u);
     CHECK_EQ(r.rec[0x14], 1);
+}
+
+// The re-asks get no GoodCRC either: the walk goes on in the fallback and still learns.
+static void test_re_ask_without_goodcrc_keeps_the_fallback() {
+    FakeCable c;
+    c.drop_svdm2 = true;
+    c.table = {kSvids22D9};
+    emk_learn::Standalone r;
+    CHECK_EQ(emk_learn::learn(&fake_exchange, &c, none(), r), true);
+    CHECK_EQ(int(r.outcome), int(emk_learn::Outcome::Learned));
+    CHECK_EQ(c.seen.size(), 6u);   // DI SVDM 2.0 (lost), DI SVDM 1.0, two lost re-asks, SVIDs, Modes
+    if (c.seen.size() != 6u) return;
+    CHECK_EQ(c.seen[4].w[0], 0xFF008002u);
+    CHECK_EQ(c.seen[5].w[0], 0x22D98003u);
+    CHECK_EQ(r.svids, 1);
 }
 
 static void test_no_identity() {
@@ -777,6 +794,7 @@ int main() {
     test_no_identity();
     test_transient_miss_asks_the_first_variant_again();
     test_re_ask_without_answer_keeps_the_fallback();
+    test_re_ask_without_goodcrc_keeps_the_fallback();
     test_link_lost_aborts();
     test_nak_busy_and_not_supported();
     test_seed_with_objects_and_silence();
