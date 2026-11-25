@@ -2485,6 +2485,46 @@ static void test_pd_limit_back_keeps_voltage() {
     g_stub.caps = {};
 }
 
+// Step 1 paints a tail on every row: the Fixed draft, "none" for kinds not offered, the peak watts on Review & Apply.
+static void test_pd_limit_protocol_tails() {
+    Ui &ui = fresh_ui();
+    set_caps_65w();
+    for (int i = 0; i < 4; i++) {   // forge_caps reads the raw words
+        pd::Pdo &p = g_stub.caps.pdos[i];
+        p.raw = (uint32_t(p.max_mv / 50) << 10) | (p.max_ma / 10);
+    }
+    uint32_t t = open_limit_row(ui, 20000);
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // Step 1: Protocols
+    settle(ui, t + 10);
+    trunc::set_text_hook(nullptr);
+    int max_n = 0, none_n = 0, watts_n = 0;
+    for (const Drawn &d : g_drawn) {
+        max_n += d.text == "Max";
+        none_n += d.text == "none";
+        watts_n += d.text == "65W";
+    }
+    CHECK_EQ(max_n, 1);    // Fixed, not limited
+    CHECK_EQ(none_n, 2);   // PPS and SPR AVS: not on this charger
+    CHECK_EQ(watts_n, 1);  // Review & Apply: the forged offer's peak
+    if (max_n != 1 || none_n != 2 || watts_n != 1)
+        for (const Drawn &d : g_drawn) printf("  drawn y=%d \"%s\"\n", d.y, d.text.c_str());
+    g_stub.caps = {};
+
+    // No caps seen (flashed mid-contract inline): every row says so instead of a draft that implies an offer.
+    Ui &u2 = fresh_ui();
+    t = open_limit_row(u2, 30000);
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    press(u2, Button::Ok, ButtonEvent::Short, t += 10);
+    settle(u2, t + 10);
+    trunc::set_text_hook(nullptr);
+    int nocaps_n = 0;
+    for (const Drawn &d : g_drawn) nocaps_n += d.text == "no caps";
+    CHECK_EQ(nocaps_n, 3);   // Fixed, PPS, SPR AVS (Review & Apply has no room for it)
+}
+
 static void test_pd_limit_picker() {
     Ui &ui = fresh_ui();
     set_caps_65w();
@@ -3247,6 +3287,7 @@ int main() {
     test_tools_hub();
     test_pd_limit_picker();
     test_pd_limit_back_keeps_voltage();
+    test_pd_limit_protocol_tails();
     test_pd_limit_va_lists();
     test_pd_limit_100w_levels();
     test_pd_limit_back_stays_on_tools();
