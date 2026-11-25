@@ -295,14 +295,14 @@ test("pdspec: formatting of a check's value, limit and origin", () => {
 test("pdspec: the check table is the firmware's own (result.hpp kDefs and engine.hpp names)", () => {
   const res = readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8");
   const rows = /kDefs\{\{([\s\S]*?)\n\}\};/.exec(res)[1];
-  const defs = [...rows.matchAll(/\{"(\w+)",\s*"([^"]*)",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}/g)]
+  const defs = [...rows.matchAll(/\{(?:K2_P\()?"(\w+)"\)?,\s*(?:K2_P\()?"([^"]*)"\)?,\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}/g)]
     .map((m) => ({ key: m[1], label: m[2], kind: m[3].toLowerCase(), unit: m[4].toLowerCase(), weight: +m[5], inferred: m[6] === "true" }));
   assert.ok(defs.length > 10);
   assert.deepEqual(P.PDSPEC_CHECKS.map((c) => ({ ...c })), defs);
   const eng = readFileSync(path.join(here, "../include/k2/pdspec/engine.hpp"), "utf8");
   const cases = (fn, en) => {
     const body = new RegExp("const char\\* " + fn + "\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\}").exec(eng)[1];
-    return [...body.matchAll(new RegExp("case " + en + "::\\w+:\\s*return\\s*\"([^\"]*)\";", "g"))].map((m) => m[1]);
+    return [...body.matchAll(new RegExp("case " + en + "::\\w+:\\s*return\\s*(?:K2_P\\()?\"([^\"]*)\"\\)?;", "g"))].map((m) => m[1]);
   };
   assert.deepEqual(P.PDSPEC_STOPS, cases("stop_name", "Stop"));
   assert.deepEqual(P.PDSPEC_STARTS, cases("start_name", "StartResult"));
@@ -310,7 +310,7 @@ test("pdspec: the check table is the firmware's own (result.hpp kDefs and engine
   // the skip reasons and caps notes (result.hpp) and the step sizes per class (plan.hpp)
   const rcases = (fn, en) => {
     const body = new RegExp("const char\\* " + fn + "\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\}").exec(res)[1];
-    return [...body.matchAll(new RegExp("case " + en + "::\\w+:\\s*return\\s*\"([^\"]*)\";", "g"))].map((m) => m[1]);
+    return [...body.matchAll(new RegExp("case " + en + "::\\w+:\\s*return\\s*(?:K2_P\\()?\"([^\"]*)\"\\)?;", "g"))].map((m) => m[1]);
   };
   assert.deepEqual(P.PDSPEC_SKIPS, ["-"].concat(rcases("skip_name", "Skip").slice(1)));
   assert.deepEqual(P.PDSPEC_CAPS_NOTES, rcases("caps_note_name", "CapsNote"));
@@ -329,7 +329,7 @@ test("charger spec section: the tables are the firmware's own (spec_section.hpp 
   const sec = readFileSync(path.join(here, "../include/k2/chargertest/spec_section.hpp"), "utf8");
   const keys = P.PDSPEC_CHECKS.map((c) => c.key);
   const enumNames = [...readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8").matchAll(/kDefs\{\{([\s\S]*?)\n\}\};/g)][0][1]
-    .match(/\{"(\w+)"/g).map((s) => s.slice(2, -1));
+    .match(/\{(?:K2_P\()?"(\w+)"/g).map((s) => s.replace(/^\{(K2_P\()?"|"$/g, ""));
   assert.deepEqual(enumNames, keys);
   const order = /kOrder\{\s*([\s\S]*?)\};/.exec(sec)[1].match(/C::(\w+)/g).map((s) => s.slice(3));
   // Check::PpsMonotonic is "pps_monotonic": the enumerators are the CamelCase of the keys
@@ -339,7 +339,7 @@ test("charger spec section: the tables are the firmware's own (spec_section.hpp 
   assert.equal(P.CT_SPEC_DETAIL_WIRE, 8 * order.length);
   assert.match(sec, /kDetailBytes = 8 \* kCells/);
   const text = readFileSync(path.join(here, "../include/k2/ui/spec_text.hpp"), "utf8");
-  const short = [...(/kCheckShort\[\]\[9\] = \{([\s\S]*?)\};/.exec(text)[1]).matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const short = [...(/kCheckShort\[\]\[\d+\] = \{([\s\S]*?)\};/.exec(text)[1]).matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   assert.equal(short.length, keys.length);
   keys.forEach((k, i) => { if (P.CT_SPEC_ORDER.includes(k)) assert.equal(P.CT_SPEC_SHORT[k], short[i], k); });
   const starts = [...sec.matchAll(/kOrder\[i\] == C::(\w+)/g)].map((m) => m[1]);

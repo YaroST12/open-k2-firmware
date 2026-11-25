@@ -1820,12 +1820,12 @@ var K2Proto = (function () {
                        "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
                        "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient",
                        "avs_track", "source_reset"];
-  var CT_SPEC_SHORT = { accept_time: "Accept", ps_rdy_time: "PS_RDY", src_start: "VBUS go", ps_rdy_early: "Rdy high", ps_rdy_low: "Rdy low",
-                        rise_time: "Rise", fall_time: "Fall", overshoot: "Oversh.", accuracy: "Level", pps_monotonic: "PPS mono",
-                        pps_accuracy: "PPS lvl", pps_settle: "PPS set", pps_band: "PPS band", pps_ps_rdy: "PPS rdy", pps_overshoot: "PPS ovs",
-                        pps_transient: "PPS tr.", pps_status: "PPS stat", pps_status_time: "Stat t", pps_track: "PPS trk",
-                        avs_monotonic: "AVS mono", avs_accuracy: "AVS lvl", avs_band: "AVS band", avs_ps_rdy: "AVS rdy", avs_overshoot: "AVS ovs",
-                        avs_transient: "AVS tr.", avs_track: "AVS trk", source_reset: "Src rst" };
+  var CT_SPEC_SHORT = { accept_time: "Accept", ps_rdy_time: "PS_RDY", src_start: "VBUS go", ps_rdy_early: "Rdy hi", ps_rdy_low: "Rdy low",
+                        rise_time: "Rise", fall_time: "Fall", overshoot: "Oversh", accuracy: "Level", pps_monotonic: "PPS mon",
+                        pps_accuracy: "PPS lvl", pps_settle: "PPS set", pps_band: "PPS bnd", pps_ps_rdy: "PPS rdy", pps_overshoot: "PPS ovs",
+                        pps_transient: "PPS tr", pps_status: "PPS st", pps_status_time: "Stat t", pps_track: "PPS trk",
+                        avs_monotonic: "AVS mon", avs_accuracy: "AVS lvl", avs_band: "AVS bnd", avs_ps_rdy: "AVS rdy", avs_overshoot: "AVS ovs",
+                        avs_transient: "AVS tr", avs_track: "AVS trk", source_reset: "Src rst" };
   var CT_SPEC_SECTION_AT = { pps_monotonic: 1, avs_monotonic: 1, source_reset: 1 };
   var CT_SPEC_WIRE = 3 + 4 * CT_SPEC_ORDER.length;
   // The detail form (0x0B [7, off], specsec::to_detail_wire): per check limit lo and hi (int16, the value's quantisation, 32767 = the
