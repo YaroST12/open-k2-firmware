@@ -1704,7 +1704,11 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         const pd::Emarker &em = held::cable_em();
         if (!em.valid) { id.head.put(text::conn::kCableNone); id.dim = true; id.line.put(text::conn::kCableNoneL); return; }
         id.head.put_u32(em.max_current_a).put("A ").put_u32(em.max_voltage_v).put_char('V');
-        id.dim = d.stale_cable;   // the Overview slice's LAST: a past session's read
+        id.dim = d.stale_cable;   // the Overview slice's LAST: a past session's read, grey with one LAST pill
+        put_line_id(id.line, em.vid, em.pid, em.vendor_str.c_str());
+        const std::string_view kind = em.is_active ? std::string_view(", active") : std::string_view(", passive");   // k2-plain: size() measured
+        if (id.line.size() + kind.size() <= kit::kIdLineCells) id.line.put(kind);
+        if (d.stale_cable) { id.add("LAST", Ident::Last); return; }
         StrBuf<12> w;
         w.put_u32(em.max_power_w).put_char('W');
         id.add(w.view(), Ident::Solid);
@@ -1714,9 +1718,6 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
             pdtabs::speed_short(sb, em.speed_str);
             if (sb[0] && sb[0] != '?') id.add(sb, Ident::Outline);
         }
-        put_line_id(id.line, em.vid, em.pid, em.vendor_str.c_str());
-        const std::string_view kind = em.is_active ? std::string_view(", active") : std::string_view(", passive");   // k2-plain: size() measured
-        if (id.line.size() + kind.size() <= kit::kIdLineCells) id.line.put(kind);
         return;
     }
     case conn::Tab::Sink: {
@@ -2556,7 +2557,8 @@ bool ConnectionPage::paint_body_locked(const void *tab_data) {
     if (!paint_place_ident(c, tab_, d, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     const BodyBuildCtx bctx{tab_, &d};
-    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_body_rows, &bctx);
+    const bool dim = tab_ == conn::Tab::Cable && d.stale_cable;   // a LAST read: every value grey, no unit colours
+    return paint_place_list(c, dim, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_body_rows, &bctx);
 }
 
 // The no-PD body (ROADMAP 2026-11-10, Row C): the dim identity headline (NO PD) and its one line, then only the rows

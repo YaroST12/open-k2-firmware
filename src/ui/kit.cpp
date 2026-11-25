@@ -396,8 +396,8 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
     if (lw > 0) holes[nh++] = {8, kIdLineY, lw, static_cast<int16_t>(kLabelFont.height)};
     fill_except(c, {0, kIdY, c.w, static_cast<int16_t>(kIdDashY - kIdY)}, holes, nh, kBg);
     gfx_text(c, kMid, 8, kIdHeadY, id.head.view(), id.dim ? kInk2 : kInk, kBg);
-    static constexpr struct { uint16_t fill, ink; } kChipCols[4] = {
-        {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk},
+    static constexpr struct { uint16_t fill, ink; } kChipCols[5] = {
+        {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
     };
     for (int i = 0; i < shown; i++) {
         const Ident::Chip &ch = id.chip[i];

@@ -3604,7 +3604,20 @@ static void test_cable_slice_goes_stale_on_a_vbus_only_detach() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
-// A bare cable whose re-read gets no answer: the last good read stays shown, LAST on the slice and dim on the Cable place.
+// The Cable place in all four rotations as K2_DUMP panels (<name>_rot<N>), back on rotation 0 after.
+static void dump_cable_place_rotations(Ui &ui, uint32_t &t, const char *name) {
+    for (int r = 0; r < 4; r++) {
+        ui.set_rotation(r, t += 100);
+        settle(ui, t);
+        char n[64];
+        std::snprintf(n, sizeof n, "%s_rot%d", name, r);
+        dump_panel(n);
+    }
+    ui.set_rotation(0, t += 100);
+    settle(ui, t);
+}
+
+// A bare cable whose re-read gets no answer: the last good read stays shown, LAST on the slice and grey on the Cable place.
 static void test_failed_cable_reread_marks_the_read_last() {
     Ui &ui = fresh_ui();
     uint32_t t = 90000;
@@ -3635,6 +3648,24 @@ static void test_failed_cable_reread_marks_the_read_last() {
     const int hx1 = kOppRailThickness + 120, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
     CHECK_EQ(count_px(hy0, hy1, kOppRailThickness, hx1, kInk), 0);   // the head is dim, like the stale slice
     CHECK(count_px(hy0, hy1, kOppRailThickness, hx1, kInk2) > 0);
+    // Grey everywhere, like the slice: a LAST pill instead of the W/EPR chips, no unit colour in the rows.
+    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, ly0 = kit::kPlaceListY, ly1 = kFooterY;
+    auto unit_px = [&] { return count_px(ly0, ly1, px0, px1, kAmp) + count_px(ly0, ly1, px0, px1, kVolt) +
+                                count_px(ly0, ly1, px0, px1, kOk); };
+    CHECK(count_px(hy0, hy1, px0, px1, kStale) > 0);
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kChip), 0);
+    CHECK_EQ(unit_px(), 0);
+    dump_cable_place_rotations(ui, t, "k2_cable_last");
+    pd::Emarker fresh = held::cable_em();
+    g_stub.em = fresh; g_stub.scan_result = true;
+    g_stub.cable_seq++;                                 // a fresh read that answered: colours and chips come back
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kStale), 0);
+    CHECK(count_px(hy0, hy1, px0, px1, kChip) > 0);
+    CHECK(unit_px() > 0);
+    dump_cable_place_rotations(ui, t, "k2_cable_fresh");
     g_stub.scan_result = true;
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
