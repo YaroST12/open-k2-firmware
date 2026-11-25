@@ -3411,7 +3411,7 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Tools));
-    // Enter 7 TOOLS -> Row 0 = Request voltage (PD trigger), Row 1 = Fast charge (FC trigger).
+    // Enter 7 TOOLS -> Row 0 = PD Request (PD trigger), Row 1 = PD Limit (ToolsPage::kLimitRow), Row 2 = Fast charge.
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(ui.ring_view(), false);
@@ -3422,6 +3422,8 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.context().keep.tools_sel, 1);
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.context().keep.tools_sel, 2);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Trigger, true);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
