@@ -52,6 +52,62 @@ constexpr std::array<std::array<std::uint8_t, 14>, emk_variant::kAttempts> make_
 constexpr auto kDiFrames = make_di_frames();
 constexpr std::size_t kNoAnswer = emk_variant::kAttempts;
 
+std::uint8_t g_scan_id = 0;   // MessageID of the next re-ask; the cable session continues after it
+
+enum class Try : std::uint8_t { Silent, Acked, Answered, Abort };
+
+// One Discover Identity in table row `attempt` with MessageID `id`; `count` adds a GoodCRC to the acknowledged variants.
+Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool attached, bool count) {
+    const emk_variant::Variant var = emk_variant::kTable[attempt];
+    flush_fifos();
+    delay_ms(2);
+    clear_irqs();
+    if (attached && g_hr_latched) return Try::Abort;
+    std::array<std::uint8_t, 14> di = kDiFrames[attempt];
+    di[6] = std::uint8_t(di[6] | ((id & 7u) << 1));   // header bits 11..9
+    const std::uint32_t acks0 = g_engine.cable_acks;
+    fifo_write_tx(std::uint16_t(di[5] | (di[6] << 8)), {di.data() + 7, 4}, di);
+    wr(kControl0, kTxStart);
+    bool tx_seen = false, acked = false;
+
+    for (int t = 0; t < 40; t++) {  // up to 80 ms for the answer
+        delay_ms(2);
+        std::uint8_t ia = 0;
+        if ((!tx_seen || attached) && rd(kInterruptA, ia)) {
+            if (ia & kIntHardRst) {
+                g_hr_latched = true;
+                if (attached) return Try::Abort;
+            }
+            if (!tx_seen && (ia & (kIntTxSent | kIntRetryFail))) {
+                tx_seen = true;
+                acked = (ia & kIntTxSent) != 0;
+                if (acked && count && g_read_info.acks < 255) g_read_info.acks++;
+                K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): SOP' %s after %d ms\n", sw0, int(attempt),
+                            var.spec_rev == 1 ? 2 : 3, int(var.svdm), acked ? K2_P("GoodCRC") : K2_P("RETRYFAIL (no GoodCRC)"), (t + 1) * 2);
+            }
+        }
+        std::uint8_t status1;
+        if (!rd(kStatus1, status1) || (status1 & kRxEmpty)) continue;
+
+        std::array<std::uint8_t, 3> pre;  // token, PD header
+        if (!fifo_read(pre)) continue;
+        const pd::Sop sop = sop_from_token(pre[0]);
+        const std::uint16_t header = pre[1] | (pre[2] << 8);
+        const unsigned num_do = (header >> 12) & 7;
+        std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
+        if (!fifo_read({body.data(), num_do * 4 + 4})) continue;
+        pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
+        K2LOG("[EMK] rx sop=%d type=%d num_do=%d\n", int(sop), int(header & 0x1F), int(num_do));
+        if (sop == pd::Sop::Sop || num_do == 0) continue;  // our GoodCRC / the source: keep waiting
+        g_engine.on_message(sop, header, {body.data(), num_do * 4}, g_active_cc);
+        if (g_engine.cable.valid && g_engine.cable_acks != acks0) return Try::Answered;
+    }
+    if (acked)
+        K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): acked, no answer\n", sw0, int(attempt),
+              var.spec_rev == 1 ? 2 : 3, int(var.svdm));
+    return acked ? Try::Acked : Try::Silent;
+}
+
 std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool attached) {
     cc_switches(pc13);
     wr(kPower, kPwrAll);
@@ -59,52 +115,24 @@ std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool
     wr(kSwitches1, sw1);
     delay_ms(40);  // VCONN must power up the cable's e-marker before it can answer
 
+    bool first_acked = false;
     for (std::size_t attempt = 0; attempt < emk_variant::kAttempts; attempt++) {
-        const emk_variant::Variant var = emk_variant::kTable[attempt];
-        flush_fifos();
-        delay_ms(2);
-        clear_irqs();
-        if (attached && g_hr_latched) return kNoAnswer;
-        const auto& di = kDiFrames[attempt];
-        fifo_write_tx(std::uint16_t(di[5] | (di[6] << 8)), {di.data() + 7, 4}, di);
-        wr(kControl0, kTxStart);
-        bool tx_seen = false, acked = false;
-
-        for (int t = 0; t < 40; t++) {  // up to 80 ms for the answer
-            delay_ms(2);
-            std::uint8_t ia = 0;
-            if ((!tx_seen || attached) && rd(kInterruptA, ia)) {
-                if (ia & kIntHardRst) {
-                    g_hr_latched = true;
-                    if (attached) return kNoAnswer;
-                }
-                if (!tx_seen && (ia & (kIntTxSent | kIntRetryFail))) {
-                    tx_seen = true;
-                    acked = (ia & kIntTxSent) != 0;
-                    if (acked && g_read_info.acks < 255) g_read_info.acks++;
-                    K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): SOP' %s after %d ms\n", sw0, int(attempt),
-                                var.spec_rev == 1 ? 2 : 3, int(var.svdm), acked ? K2_P("GoodCRC") : K2_P("RETRYFAIL (no GoodCRC)"), (t + 1) * 2);
-                }
+        const Try t = send_identity(sw0, attempt, 0, attached, true);
+        if (t == Try::Abort) return kNoAnswer;
+        if (attempt == 0) first_acked = t != Try::Silent;
+        if (t != Try::Answered) continue;
+        if (attempt == 0 || first_acked) return attempt;
+        // A fallback answered on a line where the first row got no GoodCRC: re-ask it (fresh MessageID, else a retransmission).
+        for (std::size_t k = 0; k < emk_variant::kFirstRetries; k++) {
+            const Try up = send_identity(sw0, 0, g_scan_id, attached, false);
+            g_scan_id = std::uint8_t((g_scan_id + 1) & 7u);
+            if (up == Try::Answered) {
+                K2LOG("[EMK] sw0=0x%02X attempt %d superseded: first variant answered on re-ask %d\n", sw0, int(attempt), int(k + 1));
+                return 0;
             }
-            std::uint8_t status1;
-            if (!rd(kStatus1, status1) || (status1 & kRxEmpty)) continue;
-
-            std::array<std::uint8_t, 3> pre;  // token, PD header
-            if (!fifo_read(pre)) continue;
-            const pd::Sop sop = sop_from_token(pre[0]);
-            const std::uint16_t header = pre[1] | (pre[2] << 8);
-            const unsigned num_do = (header >> 12) & 7;
-            std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
-            if (!fifo_read({body.data(), num_do * 4 + 4})) continue;
-            pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
-            K2LOG("[EMK] rx sop=%d type=%d num_do=%d\n", int(sop), int(header & 0x1F), int(num_do));
-            if (sop == pd::Sop::Sop || num_do == 0) continue;  // our GoodCRC / the source: keep waiting
-            g_engine.on_message(sop, header, {body.data(), num_do * 4}, g_active_cc);
-            if (g_engine.cable.valid) return attempt;
+            if (up == Try::Abort) break;   // keep the fallback the cable already gave
         }
-        if (acked)
-            K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): acked, no answer\n", sw0, int(attempt),
-                  var.spec_rev == 1 ? 2 : 3, int(var.svdm));
+        return attempt;
     }
     return kNoAnswer;
 }
@@ -245,6 +273,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
 
     bool found = true;
     std::size_t row = kNoAnswer;
+    g_scan_id = 1;   // every scan request goes out as MessageID 0
     std::uint8_t orient = 0;
     for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer; i++) {
         row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
@@ -260,7 +289,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
 
     if (found && body != nullptr) {
         g_cable_open = true;
-        g_cable_id = 1;
+        g_cable_id = g_scan_id;
         g_cable_id2 = 0;
         K2LOG("[EMK] cable session open\n");
         body(ctx);

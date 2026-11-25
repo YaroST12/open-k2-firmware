@@ -91,6 +91,9 @@ struct Cable {
     bool vendor_drop = false;           // ... but then no GoodCRC at all: RETRYFAIL
     bool ack_only = false;              // GoodCRCs every Discover Identity (a powered chip) but never answers it
     bool only_pd3_svdm1 = false;        // a real cable (hardware 2026-11-11): acknowledges only a PD 3.x header with SVDM 1.0 (VDM 0xFF008001)
+    int drop_di = 0;                    // the first N Discover Identity requests a powered cable sees get no GoodCRC (a flaky e-marker)
+    bool real_vdos = false;             // answers as a 240 W USB4 cable (hardware 2026-11-25), cable VDO in the layout of the SVDM asked
+    int last_id = -1;                   // MessageID of the last answered Discover Identity; a repeat is GoodCRC'd and dropped
     std::vector<unsigned> req_hdr;      // PD header (low 16 bits) of every later request of a session
     std::vector<std::uint32_t> req_vdm; // VDM header of every such request
     // The full read (cable_scan_full): a plug per SOP, answering structured requests after the scan's identity.
@@ -114,7 +117,7 @@ void log(const std::string& s) { g_log.push_back(s); }
 void update_vconn() {
     const bool on = g_pin[1] && g_pin[2] && (g_reg[0x02] & 0x30) != 0;   // PC13 is an Ra, not a VCONN switch (emk_ra.hpp)
     if (on && !g_vconn_since) g_vconn_since = g_ms;
-    if (!on) g_vconn_since = 0;
+    if (!on) { g_vconn_since = 0; g_cable.last_id = -1; }                // unpowered, the e-marker forgets its MessageID
 }
 
 void push_frame(std::uint8_t token, std::uint16_t header, const std::vector<std::uint32_t>& dos) {
@@ -208,11 +211,16 @@ void tx_start() {
         return;
     }
     if ((pd3 && !g_cable.answers_pd3) || (pd2 && !g_cable.answers_pd2) || !(pd3 || pd2) || !recognised) return;
+    if (g_cable.drop_di > 0) { --g_cable.drop_di; return; }
+    const int msg_id = (g_txfifo[6] >> 1) & 7;
+    if (msg_id == g_cable.last_id) { push_frame(0xC0, 0x0101, {}); return; }   // a retransmission: GoodCRC, then dropped
+    g_cable.last_id = msg_id;
     ++g_cable.answered;
     push_frame(0xC0, 0x0101, {});                                     // GoodCRC from the cable
     const std::uint16_t rev = pd3 ? (2u << 6) : (1u << 6);
     std::vector<std::uint32_t> id{svdm1 ? 0xFF008041u : 0xFF00A041u, ((g_cable.active ? 4u : 3u) << 27) | 0x05ACu, 0, 0x12340005u,
                                   (3u << 9) | (2u << 5) | 2u};
+    if (g_cable.real_vdos) id = {svdm1 ? 0xFF008041u : 0xFF00A841u, 0x1C600000u, 0, 0, svdm1 ? 0x00082652u : 0x000A2644u};
     if (g_cable.active) id.push_back(g_cable.vdo2);
     push_frame(0xC0, std::uint16_t(0x0F | 0x100 | rev | (unsigned(id.size()) << 12)), id);   // Discover Identity ACK, the version of the question
 }
@@ -429,7 +437,7 @@ void test_pd2_only_cable_answers_the_retry() {
     g_cable.cc = 1;
     g_cable.answers_pd3 = false;
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
-    CHECK_EQ(g_cable.tx_seen, 3);                            // PD 3.x + SVDM 2.0 and 1.0 unanswered, PD 2.0 + SVDM 1.0 answered
+    CHECK_EQ(g_cable.tx_seen, 5);                            // PD 3.x + SVDM 2.0 and 1.0 unanswered, PD 2.0 + SVDM 1.0 answered, 2 re-asks
     CHECK_EQ(find_from(kDi2) > find_from(kDi3Svdm1), true);
     CHECK_EQ(find_from(kDi3Svdm1) > find_from(kDi3), true);
 }
@@ -441,7 +449,7 @@ void test_svdm1_only_cable_answers_the_second_variant() {
     g_cable.cc = 1;
     g_cable.only_pd3_svdm1 = true;
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
-    CHECK_EQ(g_cable.tx_seen, 2);                            // PD 3.x + SVDM 2.0 unanswered, PD 3.x + SVDM 1.0 answered
+    CHECK_EQ(g_cable.tx_seen, 4);                            // SVDM 2.0 unanswered, SVDM 1.0 answered, SVDM 2.0 asked twice more
     CHECK_EQ(g_cable.answered, 1);
     const int a1 = find_from(kDi3);
     const int a2 = find_from(kDi3Svdm1);
@@ -459,7 +467,7 @@ void test_svdm1_only_cable_on_orientation_b() {
     g_cable.cc = 2;
     g_cable.only_pd3_svdm1 = true;
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
-    CHECK_EQ(g_cable.tx_seen, 5);                            // 3 silent on A, 2 on B
+    CHECK_EQ(g_cable.tx_seen, 7);                            // 3 silent on A, 2 on B, 2 re-asks of the first variant on B
     CHECK_EQ(usb_has("Response on Orientation B"), true);
 }
 
@@ -2037,6 +2045,53 @@ void test_the_plain_scan_asks_nothing_more_and_clears_the_full_read() {
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
     CHECK_EQ(fusb302::cable_extra().valid, false);           // a new scan drops the old read
     CHECK_EQ(g_cable.reqs.size(), 0u);                       // and sends the identity request only
+}
+
+// A flaky e-marker (hardware 2026-11-25): the first two variants got no GoodCRC, PD 2.0 + SVDM 1.0 answered and its cable VDO
+// layout read as 20 V / Gen 2. The cable is alive, so the first variant is asked again (fresh MessageID) and its answer kept.
+void test_transient_miss_of_the_first_variant_is_asked_again() {
+    reset_world();
+    g_cable.cc = 1;
+    g_cable.real_vdos = true;
+    g_cable.drop_di = 2;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(g_cable.tx_seen, 4);                            // three attempts, one re-ask
+    CHECK_EQ(find_from("FIFO 12 12 1B 1B 86 8F 12 01 A0 00 FF FF 14 FE") > find_from(kDi2), true);   // MessageID 1
+    const emk_variant::Answered a = fusb302::cable_answered();
+    CHECK_EQ(int(a.spec_rev), 2);
+    CHECK_EQ(int(a.svdm), 2);
+    CHECK_EQ(int(a.attempt), 1);
+    CHECK_EQ(int(fusb302::emarker().max_voltage_v), 50);
+    CHECK_EQ(int(fusb302::emarker().max_current_a), 5);
+    CHECK_EQ(fusb302::emarker().epr_capable, true);
+    CHECK_EQ(usb_has("first variant answered on re-ask"), true);
+
+    // The full read continues in the upgraded variant, its MessageIDs after the scan's.
+    reset_world();
+    g_cable.cc = 1;
+    g_cable.real_vdos = true;
+    g_cable.drop_di = 2;
+    g_cable.full = true;
+    g_cable.plug[0].svids = 1;
+    CHECK_EQ(fusb302::cable_scan_full(false), true);
+    CHECK_EQ(int(fusb302::cable_answered().svdm), 2);
+    CHECK_EQ(g_cable.reqs.empty(), false);
+    if (!g_cable.reqs.empty()) CHECK_EQ(g_cable.reqs.front().id, 2u);
+}
+
+// A cable that never answers the first variant keeps its fallback after exactly two re-asks.
+void test_fallback_is_kept_when_the_re_ask_stays_silent() {
+    reset_world();
+    g_cable.cc = 1;
+    g_cable.real_vdos = true;
+    g_cable.answers_pd3 = false;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(g_cable.tx_seen, 5);
+    const emk_variant::Answered a = fusb302::cable_answered();
+    CHECK_EQ(int(a.spec_rev), 1);
+    CHECK_EQ(int(a.attempt), 3);
+    CHECK_EQ(int(fusb302::emarker().max_voltage_v), 20);
+    CHECK_EQ(usb_has("first variant answered on re-ask"), false);
 }
 
 // What the cable answered is kept with the cable: the orientation of the scan and the table row (1-based attempt).
@@ -5705,6 +5760,8 @@ int main() {
     test_full_scan_of_an_active_cable_keeps_sop_prime_when_sop_double_prime_is_silent();
     test_the_plain_scan_asks_nothing_more_and_clears_the_full_read();
     test_answered_names_orientation_and_attempt();
+    test_transient_miss_of_the_first_variant_is_asked_again();
+    test_fallback_is_kept_when_the_re_ask_stays_silent();
     test_hid_cold_boot_is_passive_before_the_main_loop();      // last: they start from self_power_early and end with no pin
     test_hid_warm_reset_inherits_no_rd();
     test_hid_reread_abort_releases_rd();

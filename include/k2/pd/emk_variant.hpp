@@ -35,6 +35,10 @@ inline constexpr std::array<Variant, kAttempts> kTable{{
 // The first variant, used where no cable has answered yet.
 inline constexpr Variant kFirst = kTable[0];
 
+// A cable acknowledges the revision it is asked in. When a fallback row answers and the first row got no GoodCRC on that
+// orientation, the miss was transient (the cable is alive): ask the first row again this many times (one window each).
+inline constexpr std::size_t kFirstRetries = 2;
+
 // Structured VDM request header: SVID, structured bit, version (SVDM 2.0 = major 1 in bits 14:13), command,
 // object position 0.
 [[gnu::noinline]] constexpr std::uint32_t vdm_header(std::uint16_t svid, std::uint8_t cmd, Variant v) {
