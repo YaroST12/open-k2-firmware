@@ -2013,6 +2013,7 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
         sl.head.put(K2_P("Missed PD"));
         if (d.vbus_mv >= 1000 && d.ibus_ma >= 0) {
             put_va(sl.l1, static_cast<uint32_t>(d.vbus_mv), static_cast<uint32_t>(d.ibus_ma));
+            put_slice_if_fits(sl.l1, " \xC2\xB7 0W live");
         } else if (d.vbus_mv >= 1000) {
             put_v(sl.l1, static_cast<uint32_t>(d.vbus_mv));
             sl.l1.put_char('V');
@@ -2221,7 +2222,7 @@ void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
             sl.l2.put(p && p->type == pd::PdoType::Pps ? "PPS" : p && p->type == pd::PdoType::Avs ? "AVS" : "PDO")
                  .put_u32(static_cast<uint32_t>(r.want_pos));
             const char *st = request_state_name(ct);
-            if (st[0]) sl.l2.put(" \xC2\xB7 ").put(st);
+            if (st[0] && (!ct.ready || d.stale_sink)) sl.l2.put(" \xC2\xB7 ").put(st);   // Ready is the OK chip
         }
         return;
     }

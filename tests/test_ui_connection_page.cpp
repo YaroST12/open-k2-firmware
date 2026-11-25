@@ -3805,22 +3805,13 @@ static void slice_dump(Ui &ui, uint32_t &t, const char *state, bool all_rot = fa
     }
 }
 
-// fresh_ui() boots on the stub's default 5/20 V caps and detaches (a LAST charger): these scenes start with no last session.
+// The page's offer book outlives a Ui (the previous case's charger would show LAST): a new session empties it.
 static Ui &blank_ui() {
-    static std::unique_ptr<Ui> ui;
-    ui = std::make_unique<Ui>();
     static uint32_t session = 1000;
-    g_stub = StubState();
-    g_stub.session = ++session;   // the page's offer book outlives a Ui: a new session empties it
+    Ui &ui = fresh_ui();
+    g_stub.session = ++session;
     held::reset();
-    g_stub.ms = 10000;
-    g_stub.cc = 0;
-    g_stub.pm.vbus_mv = 0;
-    ui->init(g_stub.ms);
-    ui->set_rotation(0, g_stub.ms);
-    for (uint32_t t = 10100; t <= 11500; t += 100) ui->tick(t);
-    g_stub.ms = 12000;
-    return *ui;
+    return ui;
 }
 
 static void test_overview_slices_facts_only() {
