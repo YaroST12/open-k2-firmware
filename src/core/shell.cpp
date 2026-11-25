@@ -314,7 +314,7 @@ constexpr const char* kUsageTerm = K2_P("usage: term [echo|raw]");
 constexpr const char* kUsageWatch = K2_P("usage: watch [1..60 s] <read-only command>");
 constexpr const char* kErase = "\r\x1b[K"; // k2-plain: VT100 control
 
-enum : std::uint8_t { kConfirm = 1, kDrives = 2, kProgram = 4, kReadOnly = 8 };
+enum : std::uint8_t { kConfirm = 1, kDrives = 2, kProgram = 4, kReadOnly = 8, kStreams = 16 };   // kStreams: a program in echo mode
 enum Prog : std::uint8_t { kNone, kWatch, kTop, kTail, kStream };
 constexpr std::uint32_t kTopMs = 250;
 
@@ -397,6 +397,7 @@ struct Impl {
     static const Entry* find(std::string_view w);
     static bool read_only(const Tokens& k, std::size_t i);
     static void help_lab(Backend& b, std::string_view fam);
+    static void help_topic(Backend& b, std::string_view w);
 };
 
 namespace {
@@ -425,11 +426,11 @@ constexpr Entry kCmds[] = {
      "trigger reset vooc", [](Shell& s, const Tokens& k) { cmd_fc(Impl::b(s), k); }, kConfirm | kDrives}, // k2-plain: typed words
     {"stop", K2_P("cancel test, stop FC, PD to 5 V, disarm spoof"), K2_P("usage: stop"), nullptr, nullptr, &Impl::stop, 0}, // k2-plain: typed word
     {"sniff", K2_P("passive D+/D- edge stream (tools/sniff_stream.py)"), kUsageSniff, nullptr, "stream stop synth", // k2-plain: typed words
-     [](Shell& s, const Tokens& k) { cmd_sniff(Impl::b(s), k); }, kDrives | kProgram},
+     [](Shell& s, const Tokens& k) { cmd_sniff(Impl::b(s), k); }, kDrives | kProgram | kStreams},
     {"trace", K2_P("PD black box records as binary frames"), kUsageTrace, nullptr, "stream stop", // k2-plain: typed words
-     [](Shell& s, const Tokens& k) { cmd_trace(Impl::b(s), k); }, kProgram},
+     [](Shell& s, const Tokens& k) { cmd_trace(Impl::b(s), k); }, kProgram | kStreams},
     {"stream", K2_P("log, trace, power, run as one binary stream"), kUsageStream, nullptr, "on off", // k2-plain: typed words
-     [](Shell& s, const Tokens& k) { cmd_stream(Impl::b(s), k); }, kProgram},
+     [](Shell& s, const Tokens& k) { cmd_stream(Impl::b(s), k); }, kProgram | kStreams},
     {"twin", K2_P("device twins (docs/DEVICE_TWIN.md)"), kUsageTwin, nullptr, "list predict run status cancel learn rename delete", // k2-plain: typed words
      [](Shell& s, const Tokens& k) { cmd_twin(Impl::b(s), k); }, kConfirm},
     {"ufcs", K2_P("UFCS tuner (RAM), 5 V probe and lab verbs"), nullptr, nullptr, nullptr, &Impl::lab_cmd, kDrives}, // k2-plain: typed word
@@ -492,7 +493,10 @@ void Impl::help(Shell& s, const Tokens& k) {
         return;
     }
     if (k.n != 2) return err(b, K2_P("usage: help [cmd|lab|<lab family>]"));
-    const std::string_view w = k.t[1];
+    help_topic(b, k.t[1]);
+}
+
+void Impl::help_topic(Backend& b, std::string_view w) {
     if (same(w, "lab")) return help_lab(b, {});
     const Entry* e = find(w);
     if (!e && !lab::is_family(w)) return err(b, K2_P("no such command (help)"));
@@ -570,13 +574,7 @@ void Shell::execute(std::string_view line) {
     const Tokens k = split(line);
     if (k.n == 0) return;
     if (k.overflow) return err(b_, K2_P("too many arguments"));
-    if (k.n == 2 && same(k.t[1], "--help") && (Impl::find(k.t[0]) || lab::is_family(k.t[0]))) {
-        Tokens h;
-        h.t[0] = "help"; // k2-plain: typed word
-        h.t[1] = k.t[0];
-        h.n = 2;
-        return Impl::help(*this, h);
-    }
+    if (k.n == 2 && same(k.t[1], "--help") && (Impl::find(k.t[0]) || lab::is_family(k.t[0]))) return Impl::help_topic(b_, k.t[0]);
     const Impl::Entry* e = Impl::find(k.t[0]);
     if (!e) {
         if (lab::is_family(k.t[0])) return Impl::lab_cmd(*this, k);
@@ -584,13 +582,13 @@ void Shell::execute(std::string_view line) {
     }
     e->fn(*this, k);
     // A stream started in echo mode is a foreground program: Ctrl-C is its own stop.
-    if ((e->flags & kProgram) && echo_ && prog_ == kNone && b_.streaming()) {
+    if ((e->flags & kStreams) && echo_ && prog_ == kNone && b_.streaming()) {
         prog_ = kStream;
         sniff_ = same(k.t[0], "sniff");
     }
 }
 
-void Shell::open() {
+[[gnu::noinline]] void Shell::open() {
     Writing w(in_);
     echo_ = true;
     prog_ = kNone;
@@ -621,7 +619,7 @@ void Shell::refresh() {
     cursor(b_, len_ - cur_, 'D');
 }
 
-void Shell::poll(std::uint32_t now) {
+[[gnu::noinline]] void Shell::poll(std::uint32_t now) {
     Writing w(in_);
     if (prog_ == kWatch || prog_ == kTop) {
         if (first_ || static_cast<std::int32_t>(now - next_ms_) >= 0) {
@@ -663,7 +661,7 @@ void Shell::stop_program() {
     if (echo_) prompt();
 }
 
-void Shell::feed(char c) {
+[[gnu::noinline]] void Shell::feed(char c) {
     Writing w(in_);
     if (prog_ != kNone) {
         if (c == 0x03) stop_program();

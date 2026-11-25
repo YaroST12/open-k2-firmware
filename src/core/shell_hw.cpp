@@ -34,6 +34,7 @@
 #if K2_SELFTEST
 #include "k2/core/math_selftest.hpp"
 #endif
+#include "k2/core/math_opt.hpp"
 #include "k2/core/memstat.hpp"
 #include "k2/core/shell.hpp"
 #include "k2/core/strpack.hpp"
@@ -1092,7 +1093,9 @@ struct Hw final : shell::Backend {
         std::size_t n = 0;
         auto add = [&](const char* f, auto... a) { n += fmt::format(std::span<char>(b + n, sizeof b - n), f, a...); };
         if (const auto pm = power::read()) {
-            add(K2_P("V=%dmV I=%dmA P=%dmW"), int(pm->vbus_mv), int(pm->current_ma), int(pm->vbus_mv) * int(pm->current_ma) / 1000);
+            const int ma = int(pm->current_ma);
+            add(K2_P("V=%dmV I=%dmA P=%umW"), int(pm->vbus_mv), ma,
+                unsigned(math::mw_of(std::uint32_t(pm->vbus_mv), std::uint32_t(ma < 0 ? -ma : ma))));
         } else {
             add(K2_P("V=n/a I=n/a P=n/a"));
         }

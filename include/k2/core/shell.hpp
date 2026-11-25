@@ -114,7 +114,7 @@ public:
     bool active() const { return prog_ != 0 || dirty_; }
     // The prompt and the typed line are on screen and the shell is not writing: foreign text must erase the line
     // first (CR ESC[K) and call redraw_later().
-    bool prompt_visible() const { return echo_ && !in_ && prog_ == 0; }
+    bool prompt_visible() const { return echo_ && !in_ && prog_ == 0 && !dirty_; }   // erased once until the redraw
     void redraw_later() { dirty_ = true; }
 
 private:

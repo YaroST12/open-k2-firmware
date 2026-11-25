@@ -238,6 +238,7 @@ void test_async() {
     CHECK_EQ(sh.prompt_visible(), true);
     sh.redraw_later();                                     // the glue erased the line and printed a log line
     CHECK_EQ(sh.active(), true);
+    CHECK_EQ(sh.prompt_visible(), false);                  // erased once: a second chunk must not erase again
     f.out.clear();
     sh.poll(0);
     CHECK_STR(f.out.c_str(), "\rk2> stat\x1b[K");
