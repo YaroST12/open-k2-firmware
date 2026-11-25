@@ -51,6 +51,14 @@ static_assert(kMaxParts * kChunk >= kMaxFileBytes);
 namespace detail {
 inline void le16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
 inline void le32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = std::uint8_t(v >> (8 * i)); }
+struct Wr {
+    std::uint8_t* b;
+    std::size_t n = 0;
+    void u8(std::uint8_t v) { b[n++] = v; }
+    void u16(std::uint16_t v) { le16(&b[n], v); n += 2; }
+    void u32(std::uint32_t v) { le32(&b[n], v); n += 4; }
+    void copy(const void* p, std::size_t k) { std::memcpy(&b[n], p, k); n += k; }
+};
 }  // namespace detail
 
 // LIST: the twin numbers (at most kCapacity).
@@ -260,103 +268,96 @@ struct InlineSpoof {
 
 inline std::size_t encode_iq_status(bool running, const twin_hw::InlineLearn& l, const pd::IqStatus& s, std::span<std::uint8_t> out) {
     if (out.size() < kIqStatusBytes) return 0;
-    std::uint8_t* b = out.data();
-    b[0] = 0;
-    b[1] = kInlineStatus;
-    b[2] = running ? 1 : 0;
-    b[3] = l.pending ? 1 : 0;
-    b[4] = l.done ? 1 : 0;
-    b[5] = std::uint8_t(s.phase);
-    b[6] = std::uint8_t(s.step);
-    b[7] = std::uint8_t(s.why);
-    b[8] = std::uint8_t(s.match);
-    b[9] = s.rev;
-    b[10] = std::uint8_t(s.asked_mask);
-    b[11] = std::uint8_t(s.ok_mask);
-    b[12] = std::uint8_t(s.refused_mask);
-    b[13] = std::uint8_t(s.silent_mask);
-    b[14] = s.sent;
-    b[15] = s.dev_acks;
-    b[16] = s.resets_sent;
-    b[17] = s.resets_seen;
-    b[18] = s.skipped_first_reset ? 1 : 0;
-    detail::le16(&b[19], s.id.valid ? s.id.vid : 0);
-    detail::le16(&b[21], s.id.valid ? s.id.pid : 0);
-    b[23] = s.num_svids;
-    b[24] = s.num_modes;
-    b[25] = s.num_sink_pdos;
-    b[26] = s.sink_ext_len;
-    detail::le32(&b[27], s.revision);
-    b[31] = s.first.ready ? 1 : 0;
-    b[32] = s.first.pos;
-    detail::le32(&b[33], s.first.rdo);
-    b[37] = s.second.ready ? 1 : 0;
-    b[38] = s.second.pos;
-    detail::le32(&b[39], s.second.rdo);
-    b[43] = std::uint8_t(l.result.how);
-    b[44] = std::uint8_t(l.result.store.err);
-    b[45] = l.result.store.seq;
-    b[46] = l.result.store.existed ? 1 : 0;
-    b[47] = l.result.store.unchanged ? 1 : 0;
+    detail::Wr w{out.data()};
+    w.u8(0);
+    w.u8(kInlineStatus);
+    w.u8(running);
+    w.u8(l.pending);
+    w.u8(l.done);
+    w.u8(std::uint8_t(s.phase));
+    w.u8(std::uint8_t(s.step));
+    w.u8(std::uint8_t(s.why));
+    w.u8(std::uint8_t(s.match));
+    w.u8(s.rev);
+    w.u8(std::uint8_t(s.asked_mask));
+    w.u8(std::uint8_t(s.ok_mask));
+    w.u8(std::uint8_t(s.refused_mask));
+    w.u8(std::uint8_t(s.silent_mask));
+    w.u8(s.sent);
+    w.u8(s.dev_acks);
+    w.u8(s.resets_sent);
+    w.u8(s.resets_seen);
+    w.u8(s.skipped_first_reset);
+    w.u16(s.id.valid ? s.id.vid : 0);
+    w.u16(s.id.valid ? s.id.pid : 0);
+    w.u8(s.num_svids);
+    w.u8(s.num_modes);
+    w.u8(s.num_sink_pdos);
+    w.u8(s.sink_ext_len);
+    w.u32(s.revision);
+    for (const auto& c : {s.first, s.second}) {
+        w.u8(c.ready);
+        w.u8(c.pos);
+        w.u32(c.rdo);
+    }
+    w.u8(std::uint8_t(l.result.how));
+    w.u8(std::uint8_t(l.result.store.err));
+    w.u8(l.result.store.seq);
+    w.u8(l.result.store.existed);
+    w.u8(l.result.store.unchanged);
     const std::uint32_t ms = pd::iq_finished(s.phase) && s.ended_at >= s.started_at ? s.ended_at - s.started_at : 0;
-    detail::le16(&b[48], std::uint16_t(std::min<std::uint32_t>(ms, 0xFFFFu)));
-    b[50] = std::uint8_t(s.late_mask);
-    b[51] = std::uint8_t((s.spoof ? 1 : 0) | (s.epr_partial ? 2 : 0) | (s.sopp_real ? 4 : 0));
-    b[52] = s.sopp_queries;
-    b[53] = s.sopp_replies;
-    b[54] = s.num_epr_pdos;
+    w.u16(std::uint16_t(std::min<std::uint32_t>(ms, 0xFFFFu)));
+    w.u8(std::uint8_t(s.late_mask));
+    w.u8(std::uint8_t((s.spoof ? 1 : 0) | (s.epr_partial ? 2 : 0) | (s.sopp_real ? 4 : 0)));
+    w.u8(s.sopp_queries);
+    w.u8(s.sopp_replies);
+    w.u8(s.num_epr_pdos);
     return kIqStatusBytes;
 }
 
 // ANSWERS part `part` (0..kInlineParts-1); an unknown part answers err Invalid.
 inline std::size_t encode_iq_answers(const pd::IqStatus& s, std::uint8_t part, std::span<std::uint8_t> out) {
     if (out.size() < kMaxRsp) return 0;
-    std::uint8_t* b = out.data();
-    b[0] = 0;
-    b[1] = kInlineAnswers;
-    b[2] = part;
-    std::size_t n = 3;
+    detail::Wr w{out.data()};
+    w.u8(0);
+    w.u8(kInlineAnswers);
+    w.u8(part);
+    auto u32s = [&](const std::uint32_t* p, std::size_t k) {
+        w.u8(std::uint8_t(k));
+        for (std::size_t i = 0; i < k; ++i) w.u32(p[i]);
+    };
     switch (part) {
-        case 0: {
-            const std::size_t k = std::min<std::size_t>(s.num_sink_pdos, s.sink_pdos.size());
-            b[n++] = std::uint8_t(k);
-            for (std::size_t i = 0; i < k; ++i, n += 4) detail::le32(&b[n], s.sink_pdos[i]);
-            return n;
-        }
+        case 0:
+            u32s(s.sink_pdos.data(), std::min<std::size_t>(s.num_sink_pdos, s.sink_pdos.size()));
+            return w.n;
         case 1: {
             const std::size_t k = std::min<std::size_t>(s.sink_ext_len, s.sink_ext.size());
-            b[n++] = std::uint8_t(k);
-            std::memcpy(&b[n], s.sink_ext.data(), k);
-            return n + k;
+            w.u8(std::uint8_t(k));
+            w.copy(s.sink_ext.data(), k);
+            return w.n;
         }
-        case 2: {
-            const std::size_t k = s.id.valid ? std::min<std::size_t>(s.id.num_vdos, s.id.vdos.size()) : 0;
-            b[n++] = s.id.valid ? 1 : 0;
-            b[n++] = std::uint8_t(k);
-            for (std::size_t i = 0; i < k; ++i, n += 4) detail::le32(&b[n], s.id.vdos[i]);
-            return n;
-        }
+        case 2:
+            w.u8(s.id.valid);
+            u32s(s.id.vdos.data(), s.id.valid ? std::min<std::size_t>(s.id.num_vdos, s.id.vdos.size()) : 0);
+            return w.n;
         case 3: {
             const std::size_t k = std::min<std::size_t>(s.num_svids, s.svids.size());
-            b[n++] = std::uint8_t(k);
-            for (std::size_t i = 0; i < k; ++i, n += 2) detail::le16(&b[n], s.svids[i]);
+            w.u8(std::uint8_t(k));
+            for (std::size_t i = 0; i < k; ++i) w.u16(s.svids[i]);
             const std::size_t m = std::min<std::size_t>(s.num_modes, s.mode_svid.size());
-            b[n++] = std::uint8_t(m);
-            for (std::size_t i = 0; i < m; ++i, n += 6) {
-                detail::le16(&b[n], s.mode_svid[i]);
-                detail::le32(&b[n + 2], s.mode_vdo[i]);
-            }
-            return n;
+            w.u8(std::uint8_t(m));
+            for (std::size_t i = 0; i < m; ++i) { w.u16(s.mode_svid[i]); w.u32(s.mode_vdo[i]); }
+            return w.n;
         }
         case 4: {
             const std::size_t k = std::min<std::size_t>(s.num_epr_pdos, s.epr_pdos.size());
-            b[n++] = std::uint8_t(k);
-            b[n++] = s.epr_partial ? 1 : 0;
-            for (std::size_t i = 0; i < k; ++i, n += 4) detail::le32(&b[n], s.epr_pdos[i]);
-            return n;
+            w.u8(std::uint8_t(k));
+            w.u8(s.epr_partial);
+            for (std::size_t i = 0; i < k; ++i) w.u32(s.epr_pdos[i]);
+            return w.n;
         }
         default:
-            b[0] = std::uint8_t(Err::Invalid);
+            out[0] = std::uint8_t(Err::Invalid);
             return 1;
     }
 }
@@ -387,36 +388,30 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
     const auto text = [&](std::size_t from) {
         return std::string_view(reinterpret_cast<const char*>(p.data()) + from, p.size() - from);
     };
+    Twin t;
     switch (p[0]) {
         case kOpList: {
             std::array<std::uint8_t, kCapacity> s{};
             const unsigned n = api.list(s);
             return encode_list(std::span<const std::uint8_t>(s.data(), n), out);
         }
-        case kOpGet: {
-            if (!need(3)) return err1(std::uint8_t(Err::Invalid));
-            Twin t;
+        case kOpGet:
+        case kOpPredict:
+        case kOpUsb: {
+            if (!need(p[0] == kOpPredict ? 2 : 3)) return err1(std::uint8_t(Err::Invalid));
             if (!api.get(p[1], t)) return err1(std::uint8_t(Err::NotFound));
-            std::array<std::uint8_t, kMaxFileBytes> rec{};
-            const std::size_t n = encode(t, p[1], rec);
-            if (n == 0) return err1(std::uint8_t(Err::Invalid));
-            return encode_chunk(p[1], p[2], std::span<const std::uint8_t>(rec.data(), n), out);
-        }
-        case kOpPredict: {
-            if (!need(2)) return err1(std::uint8_t(Err::Invalid));
-            Twin t;
-            if (!api.get(p[1], t)) return err1(std::uint8_t(Err::NotFound));
+            if (p[0] == kOpGet) {
+                std::array<std::uint8_t, kMaxFileBytes> rec{};
+                const std::size_t n = encode(t, p[1], rec);
+                return n == 0 ? err1(std::uint8_t(Err::Invalid))
+                              : encode_chunk(p[1], p[2], std::span<const std::uint8_t>(rec.data(), n), out);
+            }
+            if (p[0] == kOpUsb) return encode_usb(p[1], p[2], t, out);
             Outcome o;
             Facts f;
             if (!api.predict(t, o, f)) return err1(kErrNoCaps);
             api.log_predict(p[1], t, o);
             return encode_predict(p[1], o, f, out);
-        }
-        case kOpUsb: {
-            if (!need(3)) return err1(std::uint8_t(Err::Invalid));
-            Twin t;
-            if (!api.get(p[1], t)) return err1(std::uint8_t(Err::NotFound));
-            return encode_usb(p[1], p[2], t, out);
         }
         case kOpLearn: {
             if (!need(3)) return err1(std::uint8_t(Err::Invalid));

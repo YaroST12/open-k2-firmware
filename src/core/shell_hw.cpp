@@ -900,25 +900,20 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
     const pd::IqStatus& q = twin_hw::inline_status();
     if (q.phase != pd::IqPhase::Idle) {
         const twin_hw::InlineLearn& l = twin_hw::inline_learn();
-        tput(K2_P("inline %s why=%s %s vid=%04X pdos=%u\r\n"), pd::iq_phase_name(q.phase), pd::iq_why_name(q.why),
-             pd::iq_match_name(q.match), unsigned(q.id.valid ? q.id.vid : 0), unsigned(q.num_sink_pdos));
-        tput(K2_P("inline asked=%02x answered=%02x refused=%02x silent=%02x sent=%u resets=%u/%u\r\n"), unsigned(q.asked_mask),
-             unsigned(q.ok_mask), unsigned(q.refused_mask), unsigned(q.silent_mask), unsigned(q.sent), unsigned(q.resets_sent),
-             unsigned(q.resets_seen));
-        // late: bit n = answered only after the step was given up; EPR sink PDOs (the SPR ones first) and the cable spoof's counts.
-        if (q.late_mask != 0 || q.num_epr_pdos != 0)
-            tput(K2_P("inline late=%02x epr_pdos=%u%s\r\n"), unsigned(q.late_mask), unsigned(q.num_epr_pdos), q.epr_partial ? K2_P(" partial") : "");
+        tput(K2_P("inline %s why=%s %s vid=%04X pdos=%u asked=%02x ok=%02x ref=%02x sil=%02x late=%02x sent=%u rst=%u/%u\r\n"),
+             pd::iq_phase_name(q.phase), pd::iq_why_name(q.why), pd::iq_match_name(q.match), unsigned(q.id.valid ? q.id.vid : 0),
+             unsigned(q.num_sink_pdos), unsigned(q.asked_mask), unsigned(q.ok_mask), unsigned(q.refused_mask),
+             unsigned(q.silent_mask), unsigned(q.late_mask), unsigned(q.sent), unsigned(q.resets_sent), unsigned(q.resets_seen));
         for (unsigned i = 0; i < q.num_epr_pdos; i++) tput(K2_P("inline epr pdo%u %08X\r\n"), i + 1, unsigned(q.epr_pdos[i]));
         if (q.spoof)
-            tput(K2_P("inline spoof: SOP' cable queried %u times (charger or device), %u replies%s\r\n"), unsigned(q.sopp_queries), unsigned(q.sopp_replies),
-                 q.sopp_real ? K2_P("; a real e-marked cable answered, the spoof cannot reach it (use a cable without a chip)") : "");
+            tput(K2_P("inline spoof q=%u r=%u%s\r\n"), unsigned(q.sopp_queries), unsigned(q.sopp_replies),
+                 q.sopp_real ? K2_P(" real-emk") : "");
         if (q.first.ready || q.second.ready)
-            tput(K2_P("inline contract before pos=%u rdo=%08X after pos=%u rdo=%08X %s\r\n"), unsigned(q.first.pos),
-                 unsigned(q.first.rdo), unsigned(q.second.pos), unsigned(q.second.rdo),
-                 pd::same_contract(q.first, q.second) ? "same" : K2_P("changed"));
+            tput(K2_P("inline contract %u:%08X -> %u:%08X %s\r\n"), unsigned(q.first.pos), unsigned(q.first.rdo),
+                 unsigned(q.second.pos), unsigned(q.second.rdo), pd::same_contract(q.first, q.second) ? "same" : K2_P("changed"));
         if (l.done)
             tput(K2_P("inline learn %s #%u%s%s\r\n"), twin_hw::name(l.result.how), unsigned(l.result.store.seq),
-                 l.result.store.existed ? K2_P(" updated") : "", l.save ? "" : K2_P(" (dry, not saved)"));
+                 l.result.store.existed ? K2_P(" updated") : "", l.save ? "" : K2_P(" (dry)"));
     }
     return nullptr;
 }

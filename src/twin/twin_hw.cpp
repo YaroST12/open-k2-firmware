@@ -7,10 +7,10 @@
 #include <cstring>
 #include <new>
 
-#include "k2/core/hot.h"
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/storage.hpp"
+#include "k2/core/strpack.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -266,7 +266,7 @@ pd::IqRefusal inline_start_with(std::string_view name, bool save, bool confirmed
     f.self_powered = power_source::bus_powered();   // the driver adds its own pinned-Rd self power
     f.spoof = rec != nullptr;
     if (rec != nullptr && (!emk_spoof::usable(*rec, *quirks) || emk_spoof::active())) {   // a spoof somebody else armed stays theirs
-        K2LOG("[TWIN] learn inline start refused: spoof %s\n", emk_spoof::active() ? "busy" : "not usable");
+        K2LOG("[TWIN] learn inline start refused: spoof %s\n", emk_spoof::active() ? "busy" : K2_P("not usable"));
         return pd::IqRefusal::BadSpoof;
     }
     const pd::IqRefusal r = fusb302::interrogate_start(f);
@@ -303,7 +303,7 @@ pd::IqRefusal inline_start_cable(std::string_view name, bool save, bool confirme
     return inline_start_with(name, save, confirmed, ctx, &rec, &quirks);
 }
 
-[[gnu::noinline]] K2_HOT void inline_poll() {
+[[gnu::noinline]] void inline_poll() {
     if (g_inline_spoof && !fusb302::interrogate_running()) {   // the run is over (done, cancelled, aborted or detached)
         emk_spoof::disarm();
         g_inline_spoof = false;

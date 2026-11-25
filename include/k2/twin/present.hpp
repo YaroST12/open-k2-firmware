@@ -60,23 +60,23 @@ constexpr std::uint32_t whole_w(std::uint32_t mw) { return (mw + 500) / 1000; }
 inline int summary(const Outcome& o, std::span<char> out) {
     detail::Out w(out);
     if (o.kind == Kind::None) {
-        w.str("no contract");
+        w.str(K2_P("no contract"));
     } else if (o.kind == Kind::FiveV) {
-        w.str("5V only");
+        w.str(K2_P("5V only"));
     } else if (o.kind == Kind::Pps && !o.observed) {
         // A predicted PPS contract is a range: the device picks its own voltage inside it (a direct-charge phone runs near 8-9 V),
         // so the text gives the ceiling, not an operating point. What the device would still want is the note's job.
-        w.str("PPS up to ");
+        w.str(K2_P("PPS up to "));
         w.num(detail::whole_w(o.mw));
-        w.str("W");
+        w.ch('W');
     } else {
         w.num(detail::whole_w(o.mw));
-        w.str("W");
+        w.ch('W');
         // "of NW" when the device wants visibly more than it gets; a rounding difference is not a shortfall.
         if (detail::whole_w(o.want_mw) > detail::whole_w(o.mw)) {
             w.str(" of ");
             w.num(detail::whole_w(o.want_mw));
-            w.str("W");
+            w.ch('W');
         } else if (o.kind == Kind::Pps) {
             w.str(" PPS");
         } else {
@@ -91,9 +91,9 @@ inline int summary(const Outcome& o, std::span<char> out) {
 constexpr const char* note(Limiter l) {
     switch (l) {
         case Limiter::None: return "full";
-        case Limiter::Device: return "the device takes no more";
-        case Limiter::Charger: return "limited by this charger";
-        case Limiter::Cable: return "limited by the cable";
+        case Limiter::Device: return K2_P("the device takes no more");
+        case Limiter::Charger: return K2_P("limited by this charger");
+        case Limiter::Cable: return K2_P("limited by the cable");
     }
     return "?";
 }
@@ -111,14 +111,14 @@ constexpr bool is_full(const Outcome& o) {
 inline int footer(unsigned twins, unsigned full, bool have_caps, std::span<char> out) {
     detail::Out w(out);
     if (twins == 0) {
-        w.str("No twin yet. Learn one");
+        w.str(K2_P("No twin yet. Learn one"));
     } else if (!have_caps) {
-        w.str("No charger: no predictions");
+        w.str(K2_P("No charger: no predictions"));
     } else {
         w.num(full);
         w.str(" of ");
         w.num(twins);
-        w.str(" full on charger");
+        w.str(K2_P(" full on charger"));
     }
     return w.len();
 }
