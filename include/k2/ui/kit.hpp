@@ -326,7 +326,7 @@ void draw_dashed(const Surface &s, int16_t x0, int16_t x1, int16_t y, uint16_t i
 constexpr int16_t kIdY = kBelowBar, kIdHeadY = kIdY + 2, kIdLineY = kIdY + 30, kIdDashY = kIdY + 44;
 constexpr int16_t kPlaceListY = kIdY + 46;
 struct Ident {
-    enum Kind : uint8_t { Solid, Outline, Ok, Volt };
+    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last };   // Last: the LAST pill of a past session's read
     struct Chip { StrBuf<12> t; Kind k = Solid; };
     StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
     bool dim = false;
