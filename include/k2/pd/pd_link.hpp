@@ -153,9 +153,13 @@ public:
     PdVerdict pd_verdict() const { return verdict_; }
     PdNoneWhy pd_none_why() const { return none_why_; }
 
-    void emarker_scanned(std::uint32_t now_ms);
+    // answered = false: a re-read heard nothing, so the read still shown is an older one (stale, its age unchanged).
+    void emarker_scanned(std::uint32_t now_ms, bool answered = true);
     bool cable_scanned() const { return scanned_; }
-    bool cable_stale() const { return scanned_ && cable_dirty_; }
+    // The shown read is not from this session: a detach, the inline sink it was read with left, or a re-read heard nothing.
+    bool cable_stale() const { return scanned_ && (cable_dirty_ || cable_old_); }
+    // A CC detach since the read: the cable may have been swapped, so the next attach drops it (held::attach_edge).
+    bool cable_swapped() const { return scanned_ && cable_dirty_; }
     std::uint32_t cable_age_s(std::uint32_t now_ms) const { return now_ms > scan_at_ ? (now_ms - scan_at_) / 1000 : 0; }
 
 private:
@@ -182,6 +186,7 @@ private:
     PdVerdict verdict_ K2_BSS_INIT(PdVerdict::Pending);
     PdNoneWhy none_why_ K2_BSS_INIT(PdNoneWhy::None);
     bool scanned_ K2_BSS_INIT(false), cable_dirty_ K2_BSS_INIT(false);
+    bool cable_old_ K2_BSS_INIT(false), scan_inline_ K2_BSS_INIT(false);   // see cable_stale(); the read was taken inline
     std::uint32_t scan_at_ K2_BSS_INIT(0);
     // The waiting classifier's input: the Rp presence trace over the CC lines (fed only while passive), and the
     // last VBUS reading for its gate.

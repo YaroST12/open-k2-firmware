@@ -149,21 +149,43 @@ static void test_cable_stale_on_cc_edge_only() {
     l.emarker_scanned(1000);
     CHECK_EQ(l.cable_scanned(), 1);
     CHECK_EQ(l.cable_age_s(66000), 65);
-    // VBUS loss alone: cable data stays live.
+    // VBUS loss alone (CC still reads a line): the session ended, so the read is a past one, but not a swapped cable.
     l.update(in(2000, 0));
     l.update(in(2400, 0));
     CHECK_EQ(l.attached(), 0);
-    CHECK_EQ(l.cable_stale(), 0);
+    CHECK_EQ(l.cable_stale(), 1);
+    CHECK_EQ(l.cable_swapped(), 0);
     l.update(in(3000, 5000));
+    CHECK_EQ(l.cable_stale(), 1);   // a re-attach is not a read
+    l.emarker_scanned(3200);
     CHECK_EQ(l.cable_stale(), 0);
     // CC detach: the cable may have been swapped.
     l.update(in(4000, 5000, 0));
     l.update(in(4400, 5000, 0));
     CHECK_EQ(l.cable_stale(), 1);
+    CHECK_EQ(l.cable_swapped(), 1);
     l.update(in(5000, 5000, 1));
     CHECK_EQ(l.cable_stale(), 1);   // attach alone does not clear it
     l.emarker_scanned(6000);
     CHECK_EQ(l.cable_stale(), 0);
+    CHECK_EQ(l.cable_swapped(), 0);
+}
+
+// A re-read that heard nothing leaves the older read on screen: it is a past one until a read answers again.
+static void test_failed_reread_marks_cable_stale() {
+    Link l;
+    l.update(in(0, 5000));
+    l.emarker_scanned(1000);
+    l.emarker_scanned(5000, false);
+    CHECK_EQ(l.cable_stale(), 1);
+    CHECK_EQ(l.cable_swapped(), 0);
+    CHECK_EQ(l.cable_age_s(11000), 10);   // the shown read keeps its own age
+    l.emarker_scanned(12000);
+    CHECK_EQ(l.cable_stale(), 0);
+    Link n;                               // nothing read before: a miss is still not a stale read
+    n.emarker_scanned(1000, false);
+    n.emarker_scanned(2000);
+    CHECK_EQ(n.cable_stale(), 0);
 }
 
 static LinkInput inl(std::uint32_t t, std::int32_t vbus, std::int32_t ma, std::uint32_t req = 0, bool own = false) {
@@ -291,6 +313,26 @@ static void test_inline_clears_when_idle() {
 
 // The sink that was inline is gone while the charger stays: its last Request is a past one until a sink asks again or a new
 // source attaches.
+// The sink leaves while the charger stays: a cable read during that inline session is a past one; a read from before is not.
+static void test_sink_left_stales_a_cable_read_inline() {
+    Link l;
+    const std::uint32_t t = latch_load(l, 0, 5000, 2000, 1);
+    l.emarker_scanned(t + 50);
+    l.update(inl(t + 100, 5000, 0, 1));
+    l.update(inl(t + kInlineQuietMs + 1100, 5000, 0, 1));
+    CHECK_EQ(l.sink_left(), 1);
+    CHECK_EQ(l.cable_stale(), 1);
+    CHECK_EQ(l.cable_swapped(), 0);
+    Link m;
+    m.update(inl(0, 5000, 0, 0));
+    m.emarker_scanned(50);                // the charger's own read, nothing inline
+    const std::uint32_t u = latch_load(m, 100, 5000, 2000, 1);
+    m.update(inl(u + 100, 5000, 0, 1));
+    m.update(inl(u + kInlineQuietMs + 1100, 5000, 0, 1));
+    CHECK_EQ(m.sink_left(), 1);
+    CHECK_EQ(m.cable_stale(), 0);
+}
+
 static void test_sink_left_marks_the_last_request_past() {
     Link l;
     CHECK_EQ(l.sink_left(), 0);
@@ -977,6 +1019,7 @@ int main() {
     test_waiting_until_new_caps();
     test_waiting_clears_on_timeout();
     test_cable_stale_on_cc_edge_only();
+    test_failed_reread_marks_cable_stale();
     test_inline_by_current();
     test_self_supply_is_not_a_load();
     test_inline_by_foreign_request();
@@ -985,6 +1028,7 @@ int main() {
     test_a_rise_long_after_the_own_trigger_does_not_latch_either();
     test_inline_by_request_then_vbus();
     test_inline_clears_when_idle();
+    test_sink_left_stales_a_cable_read_inline();
     test_sink_left_marks_the_last_request_past();
     test_inline_stays_while_active();
     test_a_short_lull_is_not_proof_of_a_standalone_k2();

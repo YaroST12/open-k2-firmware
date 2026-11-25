@@ -362,7 +362,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     if (was_attached && !link_.attached()) fusb302::clear_source();   // one attach = one list
     if (link_.take_new_source()) {
         fusb302::new_source();
-        held::attach_edge(link_.cable_stale());   // the held offers and a stale cable belong to the last session
+        held::attach_edge(link_.cable_swapped());   // the held offers and a maybe-swapped cable belong to the last session
     }
     if (fusb302::cable_seq() != cable_seq_seen_) {   // the source's own SOP' exchange was decoded
         cable_seq_seen_ = fusb302::cable_seq();
@@ -373,6 +373,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     } else if (ctx_.em_listen_until && static_cast<int32_t>(now_ms - ctx_.em_listen_until) >= 0) {
         ctx_.em_listen_until = 0;   // the window is over and the cable never answered
         ctx_.em_quiet = true;
+        if (link_.cable_scanned()) link_.emarker_scanned(now_ms, false);   // the read still shown is an older one
         K2LOG("[UI] e-marker listen window over: nothing heard, replug the charger end\n");
     }
     fusb302::set_inline(link_.inline_mode());
