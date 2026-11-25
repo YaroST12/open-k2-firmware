@@ -778,6 +778,7 @@
   "781": "[PD] Listen CC%u -> CC%u: no PD frame, VBUS %d mV (move %u)\n",
   "782": "[LIM] forged list MessageID %u (%s)\n",
   "783": "[LIM] t=%u charger refused the Request to our list (%u of %u)\n",
-  "784": "[EMK] sw0=0x%02X attempt %d superseded: first variant answered on re-ask %d\n"
+  "784": "[EMK] sw0=0x%02X attempt %d superseded: first variant answered on re-ask %d\n",
+  "785": "[CABLE] presence: cable gone (%s), the read is LAST\n"
  }
 }

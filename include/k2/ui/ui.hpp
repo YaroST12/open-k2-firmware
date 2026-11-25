@@ -221,6 +221,7 @@ public:
     void debug_link(bool attached, uint32_t now_ms);
     void debug_fake_pdos(uint8_t n, uint32_t now_ms);   // n PDOs injected; 0 clears them, the forced link and the live list
     const pd::Link &link() const { return link_; }
+    void cable_gone() { link_.cable_gone(); }   // the presence check saw the bare cable leave (ConnectionPage::cable_presence)
     // Jump to a page by index: a rotation page, kMenuPageBase + Menu (a submenu), or kConnTabAlias + tab
     // (Connection on that tab). Any open submenu is closed first; false when out of range or refused.
     bool goto_page(uint8_t page, uint32_t now_ms);

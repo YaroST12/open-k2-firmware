@@ -879,6 +879,13 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
     return raprobe::Refusal::None;
 }
 
+raclass::PullDown presence_probe() {
+    raprobe::Result res;
+    if (ra_probe(raprobe::Args{}, g_vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
+    delay_ms(raprobe::kSettleMs);   // the averaged CC levels the passive readers use hold no VCONN phase
+    return raclass::classify(res);
+}
+
 pd::Err refresh_source_caps() {
     if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
     if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;

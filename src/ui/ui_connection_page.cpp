@@ -123,6 +123,7 @@ void ConnectionPage::enter() {
     guard_primed_ = false;
     port_sense_.reset();
     wake_.reset();
+    presence_.reset();
     wake_asleep_ = asleep_run_ = false;
     op_ = StrBuf<24>();
     op_until_ = 0;
@@ -255,6 +256,7 @@ void ConnectionPage::exit_actions() {
 
 void ConnectionPage::leave() {
     ctx_.keep.link_tab = static_cast<uint8_t>(tab_);
+    presence_.reset();   // leaving the page stops the pulses
     if (view_ == View::Actions) ctx_.rows.detach();
     op_ = StrBuf<24>();
     op_until_ = 0;
@@ -699,6 +701,8 @@ void ConnectionPage::sense(uint32_t now_ms) {
     if (survey::state().ran() && survey::state().got() > 0) held::mark_charger_probed();
     conn::Facts raw_f;
     conn::sense_passive(raw_f, ctx_, link, guard_);
+    // Before the held offers count as a charger below: a charger pulled with the cable left in is the scene the check is for.
+    port_quiet_ = conn::classify_port_sense(raw_f) == conn::PortSense::NoCharger && !raw_f.sink_seen && !raw_f.idle_rd_held;
     // The charger went quiet but its offers are held: the Overview and Source views keep showing them.
     if ((view_ == View::Overview || tab_ == conn::Tab::Source) && !raw_f.charger && held::showing_held()) raw_f.charger = true;
     if (held::cable_em().valid) raw_f.cable = true;   // a read cable stays after it is unplugged
@@ -719,6 +723,32 @@ void ConnectionPage::sense(uint32_t now_ms) {
     // The one "PD present" verdict of this attach, cached for build_items / paint_body / the tests.
     verdict_ = link.pd_verdict();
     none_why_ = link.pd_none_why();
+}
+
+// The bare-cable unplug check (k2/pd/cable_presence.hpp) on the Link overview (the ring view included: it is on screen) and the
+// Cable place. Every guard of the inline do-not-disturb rule first; the driver's own ra_probe refusals are the last gate.
+void ConnectionPage::cable_presence(uint32_t now_ms) {
+    const pd::Link &link = ctx_.ui->link();
+    cablepres::Gate g;
+    g.shown = (view_ == View::Overview || (view_ == View::Spec && tab_ == conn::Tab::Cable)) && ctx_.ui->paint_enabled();
+    g.cable_live = link.cable_scanned() && !link.cable_stale() && held::cable_em().valid;
+    g.vbus_dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
+    g.detached = !link.attached();
+    g.not_inline = !link.inline_mode() && link.inline_cause() == pd::InlineCause::None && !ctx_.inline_mode &&
+                   !fusb302::sink_downstream();
+    g.port_quiet = port_quiet_;
+    g.free = true;
+    if (cablepres::clear(g))   // the costlier owners only once the cheap guards hold
+        g.free = ctx_.ui->auto_read_block() == pd::SvWhy::None && !ctx_.em_scanning && ctx_.em_listen_until == 0 &&
+                 !em_read_pending_ && !id_asked_ && !iq_asked_ && !survey::running();
+    const cablepres::Act act = presence_.step(g, fusb302::cable_answered().orientation == 1, now_ms);
+    if (act == cablepres::Act::None) return;
+    const bool look = act == cablepres::Act::Look;
+    const cablepres::Seen s = look ? cablepres::seen_cc2(ctx_.analog ? ctx_.analog->cc2_mv : -1)
+                                   : cablepres::seen(fusb302::presence_probe());
+    if (!presence_.take(s)) return;
+    K2LOG("[CABLE] presence: cable gone (%s), the read is LAST\n", look ? K2_P("cc2 idle") : K2_P("no pull-down"));
+    ctx_.ui->cable_gone();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2801,6 +2831,7 @@ void ConnectionPage::update(uint32_t now_ms) {
     if (bg && bg->more) return;
     sense(now_ms);
     auto_wake(now_ms);
+    cable_presence(now_ms);
     if (iq_asked_ && !fusb302::interrogate_running()) {
         iq_asked_ = false;
         const pd::IqStatus &iq = fusb302::interrogate_status();

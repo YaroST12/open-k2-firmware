@@ -42,6 +42,7 @@
 #include "k2/chargertest/ct_cable.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/ra_guard.hpp"
+#include "k2/pd/cable_presence.hpp"
 #include "k2/chargertest/resume_text.hpp"
 #include "k2/pd/emlib.hpp"
 #include "k2/core/bss_zero.hpp"
@@ -994,6 +995,7 @@ public:
 private:
     void sense(uint32_t now_ms);           // topology window + facts, once per update
     void auto_wake(uint32_t now_ms);       // Refresh's wake + read, by itself, for a source asleep on the Charger overview
+    void cable_presence(uint32_t now_ms);  // the bare-cable unplug check (k2/pd/cable_presence.hpp)
     void build_items();
     void enter_overview(conn::Tab t);
     void enter_actions();
@@ -1037,6 +1039,8 @@ private:
     bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
     conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
+    cablepres::Watch presence_;            // the bare-cable unplug check's schedule and misses
+    bool port_quiet_ = false;              // this tick's live port sense (no held offers) is empty: no charger, sink or hold of ours
     bool wake_asleep_ = false;             // wake_candidate held 600 ms on the facts of this tick
     bool asleep_run_ = false;              // the wake_candidate run is going since asleep_since_
     uint32_t asleep_since_ = 0;
