@@ -16,13 +16,13 @@ namespace k2 {
 namespace {
 namespace view = pdtrace::view;
 
-// Timeline geometry (content surface coordinates; the right edge keeps x 221.. for the scrollbar).
-constexpr int16_t kTlHeadY = 22, kStripBoxY = 54, kStripBoxH = 38;
-constexpr int16_t kStripX = 8, kStripY = 58, kStripH = 30, kStripBoxW = 218;
-constexpr int16_t kTlY = 96, kTlRowH = 20;
-constexpr int16_t kEmptyListY = 92;     // the Live link row under the empty-page text
-// Link page: a heading line, then five key/value rows (the keys are the 12 px font, so the value column starts at x92).
-constexpr kit::KvLayout kLinkLayout = {44, kit::kRowH, 6, &kLabelFont, nullptr, 92, 16, Align::Left};
+// Timeline geometry (content surface coordinates; adapts to 208x240 portrait and 240x208 landscape).
+constexpr int16_t kTlHeadY = 4, kStripBoxY = 36, kStripBoxH = 22;
+constexpr int16_t kStripX = 8, kStripY = 38, kStripH = 18;
+constexpr int16_t kTlY = 62, kTlRowH = 18;
+constexpr int16_t kEmptyListY = 74;     // the Live link row under the empty-page text
+// Link page: a heading line at y=4, then five key/value rows (value column starts at x92).
+constexpr kit::KvLayout kLinkLayout = {26, kit::kRowH, 6, &kLabelFont, nullptr, 92, 16, Align::Left};
 
 // A capture row is the trigger name (the tail is a time span of at most 7 cells and a gap) in the kit row's text box.
 constexpr const char *kTriggerNames[] = {K2_P("Contract"), K2_P("Hard reset"), K2_P("VBUS dip"), K2_P("Detach"), K2_P("D+/D- edges"), K2_P("6 A refused"), "-"};
@@ -160,9 +160,11 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     constexpr std::size_t acap = sizeof p.sc_.row.a, tcap = sizeof p.sc_.row.tail;
     out.marker = kit::Marker::Icon;
     if (i >= p.nrows_) {
+        out.section_before = p.nrows_ > 0;
         out.icon = Icon::Cable;
         out.text = K2_PSV("Live link");
         out.tail = pdtrace::live_link().any() ? "seen"sv : K2_PSV("not seen");
+        out.chevron = true;
         return;
     }
     const Row &r = p.rows_[i];
@@ -174,6 +176,7 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
         a.put(std::string_view(k.key, k.n));
         if (k.vendor[0] && text_cells(std::string_view(k.key, k.n)) + 1 + text_cells(k.vendor) <= 20) a.put(" ").put(k.vendor);
         t.put_char('x').put_u32(r.count);
+        out.section_before = i > 0;
         out.marker = kit::Marker::None;
         out.text = pg::stash_str(abuf, acap, a.view());
         out.text_color = k.identity ? kText : kDim;
@@ -185,6 +188,7 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     capture_parts(cp, info, pdtrace::capture_data(r.slot));
     out.icon = trigger_icon(info.trigger);
     out.marker_color = trigger_color(info.trigger);
+    out.chevron = true;
     strpack::assign_sv(out.text, trigger_name(info.trigger));
     if (cp.rec) {
         out.tail = "REC"sv;
@@ -199,9 +203,9 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 
 void BlackBoxPage::paint_empty_text() {
     const Surface &c = ctx_.content;
-    gfx_text(c, kSmall, 8, 30, K2_PSV("No captures yet"), kText, kBg);
-    gfx_text(c, kLabelFont, 8, 54, K2_PSV("Contract, hard reset,"), kDim, kBg);
-    gfx_text(c, kLabelFont, 8, 68, K2_PSV("VBUS dip or detach"), kDim, kBg);
+    gfx_text(c, kSmall, 8, 12, K2_PSV("No captures yet"), kText, kBg);
+    gfx_text(c, kLabelFont, 8, 34, K2_PSV("Contract, hard reset,"), kDim, kBg);
+    gfx_text(c, kLabelFont, 8, 48, K2_PSV("VBUS dip or detach"), kDim, kBg);
 }
 
 void BlackBoxPage::paint_list() {
@@ -293,7 +297,7 @@ void BlackBoxPage::draw_strip() {
     const view::Strip st =
         view::vbus_strip(recs, std::span<uint8_t>(sc_.heights, size_t(strip_w_)), uint8_t(kStripH - 1));
     if (!st.valid) {
-        gfx_text(c, kLabelFont, kStripX, kStripY + 8, K2_PSV("no VBUS samples"), kDim, kBg);
+        gfx_text(c, kLabelFont, kStripX, kStripY + 3, K2_PSV("no VBUS samples"), kDim, kBg);
         return;
     }
     for (int x = 0; x < strip_w_; x++) {
@@ -330,13 +334,13 @@ void BlackBoxPage::enter_mode(Mode m) {
     link_painted_ = false;
     foot_.invalidate();
     if (m == Mode::Timeline) {
-        const int vis = std::max(1, std::min(ListView::kMaxRows, (kFooterY - kTlY) / kTlRowH));
+        const int vis = std::max(1, std::min(ListView::kMaxRows, (int(c.h) - kTlY) / kTlRowH));
         ctx_.rows.detach();
         ListView &lv = ctx_.rows.raw();
         lv.init(c, 6, kTlY, 21, kTlRowH, vis, kSmall, &BlackBoxPage::draw_line_row, this);
         lv.set_count(int(view::count_rows(data())), false);
         lv.set_offset(tl_offset_);
-        strip_w_ = std::min<int>(kStripMax, kStripBoxW - 12);
+        strip_w_ = std::min<int>(kStripMax, std::max(16, int(c.w) - 16));
         strip_dirty_ = true;
         shown_len_ = 0xFFFF;
         lv.invalidate();

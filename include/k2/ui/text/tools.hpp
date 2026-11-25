@@ -42,24 +42,19 @@ inline constexpr const char *kSomeReadyTail = K2_P(" tools ready");
 inline constexpr const char *kFooters[] = {kLoadAttached, kLiveSink, kNoPd, kNoPm, kAllReady, K2_P("14 of 14 tools ready")};
 static_assert(all_fit_p(kFooters, kSmallAdvPx, 27 * kSmallAdvPx), "a Tools footer is over 27 characters");
 
-// PD limit: the last Tools row, its per-tech picker and their results. A note is at most 29 cells; a toast 30.
-inline constexpr std::string_view kLimName = K2_PSV("PD limit");
+// PD Limit: second Tools row (after PD Request), its 4-step wizard and their results. A note is at most 29 cells; a toast 30.
+inline constexpr std::string_view kLimName = K2_PSV("PD Limit");
 inline constexpr const char *kLimOff = "Off", *kLimOn = "On", *kLimMax = "Max";
-inline constexpr std::string_view kLimFixed = K2_PSV("Fixed"), kLimPps = "PPS", kLimAvs = K2_PSV("SPR AVS"), kLimApply = K2_PSV("Apply");
-inline constexpr std::string_view kLimRowMode = "Mode", kLimRowMaxV = K2_PSV("Max V"), kLimRowMaxA = K2_PSV("Max A");
+inline constexpr std::string_view kLimFixed = K2_PSV("Fixed"), kLimPps = "PPS", kLimAvs = K2_PSV("SPR AVS"), kLimApply = K2_PSV("Review & Apply");
 inline constexpr std::string_view kLimNoteOff = K2_PSV("limits PD Fixed, PPS or AVS");   // the row with no limit set
-inline constexpr std::string_view kLimNoteNone = K2_PSV("no limit, every offer shown");  // the picker's Off
+inline constexpr std::string_view kLimNoteNone = K2_PSV("no limit, every offer shown");  // when turning off
 inline constexpr const char *kLimNoteAbove = K2_P("limit active: ");              // then e.g. "9V3A" / "27W"
-inline constexpr std::string_view kLimNotePps = K2_PSV("PPS voltage range and A");
-inline constexpr std::string_view kLimNoteAvs = K2_PSV("SPR AVS 15/20V and A");
-inline constexpr std::string_view kLimNoteApply = K2_PSV("arms selected PD limit");
+inline constexpr std::string_view kLimNotePps = K2_PSV("PPS 0.5V range and amps");
+inline constexpr std::string_view kLimNoteAvs = K2_PSV("SPR AVS 15/20V and amps");
+inline constexpr std::string_view kLimNoteApply = K2_PSV("review and arm PD limit");
 inline constexpr std::string_view kLimNoteNoOffer = K2_PSV("not offered by charger");
-inline constexpr std::string_view kLimNoteMode = K2_PSV("include in forged offers");
-inline constexpr std::string_view kLimNoteStepV = K2_PSV("pick max voltage");
-inline constexpr std::string_view kLimNoteStepA = K2_PSV("pick max current");
-inline constexpr const char *kLimNoteAmpsAt = "at ", *kLimNoteAnyV = K2_P("any voltage");
 inline constexpr std::string_view kLimNotes[] = {kLimNoteOff, kLimNoteNone, kLimNotePps, kLimNoteAvs, kLimNoteApply,
-                                                 kLimNoteNoOffer, kLimNoteMode, kLimNoteStepV, kLimNoteStepA};
+                                                 kLimNoteNoOffer};
 static_assert(all_fit_p(kLimNotes, kLabelAdv, kit::kNoteMaxPx), "a PD limit note is wider than its line");
 static_assert(fits_px_p(kLabelAdv, kLimNoteAbove, kit::kNoteMaxPx - 5 * static_cast<int>(kLabelAdv)), "the PD limit note plus label is over its line");
 inline constexpr std::string_view kLimToastNoOffers = K2_PSV("No charger offers yet");

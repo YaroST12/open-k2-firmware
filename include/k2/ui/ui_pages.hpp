@@ -1454,43 +1454,46 @@ private:
     Elem foot_;                  // footer element cache (draw_footer_cached)
 };
 
-// Ring position 7 TOOLS: triggers (Request voltage, Fast charge) and active bench utilities.
+// Ring position 7 TOOLS: triggers (PD Request, PD Limit, Fast charge) and active bench utilities.
 class ToolsPage final : public PageBase {
 public:
+    static constexpr int kLimitRow = 1;   // right after PD Request (row 0)
     explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools, Icon::Bolt), sel_(c.keep.tools_sel) {}
     void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
     Strip labels() const override;
-    void invalidate() override { ctx_.rows.invalidate(); }
-    ListState list_state() const { return ctx_.rows.state(); }
+    kit::OppRailSpec opp_rail() const override;
+    void invalidate() override { ctx_.rows.invalidate(); custom_sig_ = 0; }
+    ListState list_state() const { return (view_ == View::List || view_ == View::Protocols) ? ctx_.rows.state() : ListState{}; }
     int selected() const { return sel_; }
-    // The last row is the PD limiter: OK opens its per-tech picker (Off, Fixed, PPS, SPR AVS, Apply[, Reset link]).
-    enum class View : uint8_t { List, PickLimit, EditFixed, EditPps, EditAvs, PickMode, PickMaxV, PickMaxA };   // zero = List
+    // 4-step PD Limit wizard: Protocols -> StepV (voltage) -> StepA (amperage) -> Review (Apply / Off / Reset).
+    enum class View : uint8_t { List, Protocols, StepV, StepA, Review };   // zero = List
     View view() const { return view_; }
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     void show(View v);
     void build_picks();
     int rows() const;
-    bool in_tech() const { return view_ >= View::EditFixed && view_ <= View::EditAvs; }
-    bool in_sub_pick() const { return view_ >= View::PickMode; }
+    int proto_count() const { return 4 + int(!has_caps_); }   // Fixed, PPS, SPR AVS, Review & Apply[, Reset link]
     int count() const {
-        return view_ == View::List ? rows() : view_ == View::PickLimit ? (5 + int(!has_caps_)) : in_tech() ? 3 : sub_count();
+        return view_ == View::List ? rows() : view_ == View::Protocols ? proto_count() : view_ == View::Review ? 2 : step_count();
     }
-    int &cur() { return view_ == View::List ? sel_ : view_ == View::PickLimit ? pick_ : in_tech() ? edit_idx_ : sub_pick_; }
-    pd::LimTech &cur_tech();
-    const pd::LimTech &cur_tech() const;
+    int &cur() { return view_ == View::List ? sel_ : view_ == View::Protocols ? pick_ : view_ == View::Review ? review_sel_ : step_idx_; }
+    pd::LimTech &cur_tech() { return tech_idx_ == 0 ? draft_.fixed : tech_idx_ == 1 ? draft_.pps : draft_.avs; }
+    const pd::LimTech &cur_tech() const { return tech_idx_ == 0 ? draft_.fixed : tech_idx_ == 1 ? draft_.pps : draft_.avs; }
     uint16_t tech_max_ma() const;
     void open_amps();
     void pps_bounds(uint16_t &lo, uint16_t &hi) const;
-    int sub_count() const;
-    uint16_t sub_val(int index) const;
+    int step_count() const;
+    int32_t step_val(int index) const;   // StepV: -1 = Off, 0 = Max, >0 = mV; StepA: 0 = Max, >0 = mA
+    void fmt_step_val(int32_t v, bool is_v, StrBufBase &out) const;
     void fmt_tech_summary(const pd::LimTech &t, StrBufBase &out) const;
+    void fmt_forged_summary(StrBufBase &out, uint32_t &peak_w) const;
     void limit_row(int index, bool focused, kit::RowSpec &out) const;
-    void tech_row(int index, bool focused, kit::RowSpec &out) const;
-    void sub_pick_row(int index, bool focused, kit::RowSpec &out) const;
+    void paint_stepper();
+    void paint_review();
     bool apply_limit(bool off);
     void limit_edge();
     bool confirmed_for(uint32_t key) const { return confirm_until_ != 0 && confirm_key_ == key && int32_t(confirm_until_ - ctx_.now) > 0; }
@@ -1498,19 +1501,18 @@ private:
     void drop_confirm();   // the window ends: its "OK again" toast goes with it
     int &sel_;
     View view_ = View::List;
-    View tech_view_ = View::EditFixed;
+    uint8_t tech_idx_ = 0;       // 0 Fixed, 1 PPS, 2 SPR AVS
     int pick_ = 0;
-    int edit_idx_ = 0;
-    int sub_pick_ = 0;
+    int step_idx_ = 0;
+    int review_sel_ = 0;
+    uint32_t custom_sig_ = 0;
     bool has_caps_ = false;
     bool has_pps_ = false, has_avs_ = false;
     uint8_t nfixed_ = 0;
     uint16_t fixed_mvs_[pd::kMaxPdos]{};
     uint16_t fixed_max_ma_ = 0, pps_min_mv_ = 0, pps_max_mv_ = 0, pps_max_ma_ = 0, avs_max_ma_ = 0;
-    uint16_t pend_mv_ = 0;       // the voltage picked in Max V, committed with its Max A
-    uint16_t amp_offer_ma_ = 0;  // the A list's ceiling: the offer current at that voltage
-    uint16_t amp_pick_ma_ = 0;   // the A list's radio: the stored max_ma, 0 when above the offer
-    bool va_ = false;            // the A list was reached from Max V
+    uint16_t pend_mv_ = 0;       // the voltage picked in StepV, committed with StepA
+    uint16_t amp_offer_ma_ = 0;  // StepA ceiling: the offer current at pend_mv_
     pd::LimConfig draft_{};
     uint32_t confirm_until_ = 0, confirm_key_ = 0;   // 0 = Off, 1 = Apply, 0xFFFFFFFF = Reset link
     pd::LimState seen_ = pd::LimState::Off;   // for the one-shot give-up result
