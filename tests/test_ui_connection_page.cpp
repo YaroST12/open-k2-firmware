@@ -3659,7 +3659,8 @@ static void test_presence_marks_an_unplugged_cable_last() {
     Ui &ui = fresh_ui();
     uint32_t t = 90000;
     bare_cable_read(ui, t);
-    CHECK_COND(cp(ui).overview_mode());                 // the held offers still show: the Charger slice is a past one
+    CHECK_COND(cp(ui).overview_mode());
+    CHECK_COND(cp(ui).facts().charger);                 // the held offers still show: the check reads the live link, not them
     run_s(ui, t, 4);
     CHECK_EQ(g_stub.presence_probes, 1);                // the cable is there: nothing changes
     CHECK_EQ(int(ui.link().cable_stale()), 0);
@@ -3699,9 +3700,10 @@ static void test_presence_runs_on_the_cable_place_only() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
-// Every guard alone stops the pulse: screen off, VBUS up, a sink downstream, a sink seen, the Ra mode, a port owner.
+// Every guard alone stops the pulse: screen off, VBUS up, a sink downstream, a sink seen, the Ra mode, a port owner, a
+// charger's Rp waiting on CC with VBUS dark.
 static void test_presence_guards_stop_the_pulse() {
-    for (int guard = 0; guard < 7; guard++) {   // 6: no guard, the control
+    for (int guard = 0; guard < 8; guard++) {   // 7: no guard, the control
         Ui &ui = fresh_ui();
         uint32_t t = 90000;
         bare_cable_read(ui, t);
@@ -3712,12 +3714,13 @@ static void test_presence_guards_stop_the_pulse() {
         case 3: g_stub.contract.valid = true; break;
         case 4: g_stub.ra_on = true; break;
         case 5: g_stub.listen_on = true; break;   // a listen window owns the port (Ui::auto_read_block)
+        case 6: set_cc(3300, 0); break;
         default: break;
         }
         g_stub.presence = raclass::PullDown::None;
         run_s(ui, t, 10);
-        CHECK_EQ(g_stub.presence_probes, guard == 6 ? 2 : 0);
-        CHECK_EQ(int(ui.link().cable_stale()), guard == 6 ? 1 : 0);
+        CHECK_EQ(g_stub.presence_probes, guard == 7 ? 2 : 0);
+        CHECK_EQ(int(ui.link().cable_stale()), guard == 7 ? 1 : 0);
         g_stub = StubState();
     }
 }

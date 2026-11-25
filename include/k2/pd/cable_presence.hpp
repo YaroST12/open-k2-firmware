@@ -53,10 +53,10 @@ class Watch {
 public:
     // ra_on_cc2: the read answered in orientation A. The first check comes a full period after the gate clears.
     Act step(const Gate &g, bool ra_on_cc2, std::uint32_t now_ms) {
-        if (!clear(g)) {
-            if (armed_) reset();
-            return Act::None;
-        }
+        // A gap longer than a period (the page covered, so not updated) restarts like a dropped guard.
+        if (!clear(g) || (armed_ && now_ms - last_ > kPeriodMs)) reset();
+        if (!clear(g)) return Act::None;
+        last_ = now_ms;
         if (!armed_) {
             armed_ = true;
             due_ = now_ms + kPeriodMs;
@@ -81,7 +81,7 @@ public:
 private:
     bool armed_ = false;
     std::uint8_t misses_ = 0;
-    std::uint32_t due_ = 0;
+    std::uint32_t due_ = 0, last_ = 0;
 };
 
 }  // namespace k2::cablepres

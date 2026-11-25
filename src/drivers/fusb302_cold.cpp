@@ -10,6 +10,7 @@
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/adc.hpp"
+#include "k2/drivers/crm.hpp"
 #include "k2/drivers/pin_mark.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/regs.hpp"
@@ -880,6 +881,9 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 }
 
 raclass::PullDown presence_probe() {
+#ifndef K2_HOST_PINS
+    if (crm::hclk_div() != 1) return raclass::PullDown::NotProbed;   // the low clock slows the ADC sweep the sample times assume
+#endif
     raprobe::Result res;
     if (ra_probe(raprobe::Args{}, g_vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
     delay_ms(raprobe::kSettleMs);   // the averaged CC levels the passive readers use hold no VCONN phase

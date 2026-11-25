@@ -747,7 +747,7 @@ void ConnectionPage::cable_presence(uint32_t now_ms) {
     const cablepres::Seen s = look ? cablepres::seen_cc2(ctx_.analog ? ctx_.analog->cc2_mv : -1)
                                    : cablepres::seen(fusb302::presence_probe());
     if (!presence_.take(s)) return;
-    K2LOG("[CABLE] presence: cable gone (%s), the read is LAST\n", look ? K2_P("cc2 idle") : K2_P("no pull-down"));
+    K2LOG("[CABLE] presence: cable gone, the read is LAST (idle cc2=%u)\n", unsigned(look));   // 0 = the pull-down probe
     ctx_.ui->cable_gone();
 }
 

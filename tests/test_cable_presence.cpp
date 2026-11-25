@@ -91,6 +91,20 @@ static void test_a_dropped_guard_clears_the_misses() {
     CHECK_COND(w.take(Seen::Absent));
 }
 
+// A gap in the calls (the page covered by a menu, so not updated) restarts like a dropped guard, misses included.
+static void test_a_gap_in_the_calls_restarts() {
+    Watch w;
+    const Gate g = open_gate();
+    w.step(g, false, 0);
+    CHECK_EQ(val(w.step(g, false, 3000)), val(Act::Pulse));
+    CHECK_COND(!w.take(Seen::Absent));
+    CHECK_EQ(val(w.step(g, false, 9000)), val(Act::None));   // back after 6 s away: a fresh period
+    CHECK_EQ(val(w.step(g, false, 11900)), val(Act::None));
+    CHECK_EQ(val(w.step(g, false, 12000)), val(Act::Pulse));
+    CHECK_COND(!w.take(Seen::Absent));                        // the miss before the gap does not count
+    CHECK_COND(w.take(Seen::Absent));
+}
+
 // The verdict and level mappings, on the measured levels (docs/K2_PORTS_SPEC.md: bias 1635-1712 mV, collapsed 0 mV).
 static void test_the_mappings() {
     CHECK_EQ(int(cablepres::seen(PullDown::Cc1)), int(Seen::Present));
@@ -114,6 +128,7 @@ int main() {
     test_a_dropped_guard_restarts_the_period();
     test_two_misses_in_a_row();
     test_a_dropped_guard_clears_the_misses();
+    test_a_gap_in_the_calls_restarts();
     test_the_mappings();
     return test_report("test_cable_presence");
 }
