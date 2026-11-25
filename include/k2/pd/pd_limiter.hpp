@@ -37,7 +37,7 @@ namespace k2::pd {
 
 inline constexpr std::uint32_t kLimMinMw = 5000, kLimMaxMw = 100000;   // SPR: 5 V x 1 A up to 20 V x 5 A
 inline constexpr std::uint16_t kLimStepMa = 250;       // the UI's Fixed / PPS current step (divides both 10 mA and 50 mA PDO units)
-inline constexpr std::uint16_t kLimAmpFloorMa = 1000;  // the first stepped current row
+inline constexpr std::uint16_t kLimAmpFloorMa = 250;   // the first stepped current row (one step)
 inline constexpr std::uint16_t kLimUnitMa = 10;        // a stored ceiling's granularity: the steps plus an offer's exact maximum
 inline constexpr std::uint16_t kLimPpsStepMv = 500;    // 0.5 V step in the UI PPS ceiling picker
 inline constexpr std::uint16_t kLimMinMv = 3300, kLimMaxMv = 21000;

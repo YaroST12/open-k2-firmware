@@ -733,20 +733,21 @@ int main() {
         CHECK_COND(!r.lim.sink_holds_forged());          // it was the charger's own list: off has nothing to undo
     }
 
-    // ---- the Max A picker: Max, then 1 A up in 0.25 A steps to the offer, the offer's exact maximum last ----
+    // ---- the Max A picker: Max, then 0.25 A up in 0.25 A steps to the offer, the offer's exact maximum last ----
     {
         const auto amps = [](std::uint16_t offer) {
             std::string s;
             for (int i = 0; i < lim_amp_count(offer); i++) s += std::to_string(lim_amp_at(offer, i)) + " ";
             return s;
         };
-        CHECK_STR(amps(3000).c_str(), "0 1000 1250 1500 1750 2000 2250 2500 2750 3000 ");
-        CHECK_STR(amps(3250).c_str(), "0 1000 1250 1500 1750 2000 2250 2500 2750 3000 3250 ");
-        CHECK_STR(amps(4800).c_str(), "0 1000 1250 1500 1750 2000 2250 2500 2750 3000 3250 3500 3750 4000 4250 4500 4750 4800 ");
-        CHECK_STR(amps(1000).c_str(), "0 1000 ");
-        CHECK_STR(amps(500).c_str(), "0 500 ");   // under the 1 A floor: the offer alone
+        CHECK_STR(amps(3000).c_str(), "0 250 500 750 1000 1250 1500 1750 2000 2250 2500 2750 3000 ");
+        CHECK_STR(amps(3250).c_str(), "0 250 500 750 1000 1250 1500 1750 2000 2250 2500 2750 3000 3250 ");
+        CHECK_STR(amps(4800).c_str(), "0 250 500 750 1000 1250 1500 1750 2000 2250 2500 2750 3000 3250 3500 3750 4000 4250 4500 4750 4800 ");
+        CHECK_STR(amps(1000).c_str(), "0 250 500 750 1000 ");
+        CHECK_STR(amps(600).c_str(), "0 250 500 600 ");
+        CHECK_STR(amps(200).c_str(), "0 200 ");   // under the 0.25 A floor: the offer alone
         CHECK_STR(amps(0).c_str(), "0 ");
-        CHECK_EQ(lim_amp_count(5000), 18);
+        CHECK_EQ(lim_amp_count(5000), 21);
 
         // The offer current behind a voltage. Fixed: that voltage's object (0 V: the highest fixed current).
         const std::uint32_t raw[] = {fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3250), fixed(20000, 5000),
