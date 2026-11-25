@@ -188,6 +188,22 @@ static void test_failed_reread_marks_cable_stale() {
     CHECK_EQ(n.cable_stale(), 0);
 }
 
+// The presence check saw the bare cable leave: the shown read is a past one until a read answers again.
+static void test_cable_gone_marks_cable_stale() {
+    Link l;
+    l.update(in(0, 0));
+    l.emarker_scanned(1000);
+    CHECK_EQ(l.cable_stale(), 0);
+    l.cable_gone();
+    CHECK_EQ(l.cable_stale(), 1);
+    CHECK_EQ(l.cable_age_s(4000), 3);     // the shown read keeps its own age
+    l.emarker_scanned(9000);
+    CHECK_EQ(l.cable_stale(), 0);
+    Link n;                               // nothing read: nothing to mark
+    n.cable_gone();
+    CHECK_EQ(n.cable_stale(), 0);
+}
+
 static LinkInput inl(std::uint32_t t, std::int32_t vbus, std::int32_t ma, std::uint32_t req = 0, bool own = false) {
     LinkInput i = in(t, vbus);
     i.current_known = true; i.current_ma = ma; i.requests = req; i.own_contract = own;
@@ -1014,6 +1030,7 @@ int main() {
     test_vbus_detach_debounce();
     test_vbus_glitch_ignored();
     test_cc_detach_and_attach();
+    test_cable_gone_marks_cable_stale();
     test_attach_threshold_and_hysteresis();
     test_unknown_vbus_uses_cc_only();
     test_waiting_until_new_caps();

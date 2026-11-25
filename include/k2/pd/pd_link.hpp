@@ -156,6 +156,8 @@ public:
     // answered = false: a re-read heard nothing, so the read still shown is an older one (stale, its age unchanged).
     void emarker_scanned(std::uint32_t now_ms, bool answered = true);
     bool cable_scanned() const { return scanned_; }
+    // The bare cable left the port (cablepres): the shown read is a past one, like a re-read that heard nothing.
+    void cable_gone() { if (scanned_) cable_old_ = true; }
     // The shown read is not from this session: a detach, the inline sink it was read with left, or a re-read heard nothing.
     bool cable_stale() const { return scanned_ && (cable_dirty_ || cable_old_); }
     // A CC detach since the read: the cable may have been swapped, so the next attach drops it (held::attach_edge).
