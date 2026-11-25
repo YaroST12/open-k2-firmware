@@ -230,9 +230,9 @@ var K2Kit = (function () {
   }
 
   // ---- pages ----------------------------------------------------------------------------------------------------------------
-  var ROUTES = ["live", "test", "pd", "fc", "spec", "cables", "device"];
+  var ROUTES = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
   var ROUTE_ALIAS = { triggers: "pd" };
-  var TITLES = { live: "Live", test: "Charger test", pd: "PD", fc: "Fast charge", spec: "PD Spec Check", cables: "Cables", device: "Device" };
+  var TITLES = { live: "Live", test: "Charger test", pd: "PD", fc: "Fast charge", spec: "PD Spec Check", cables: "Cables", device: "Device", term: "Terminal" };
   function routeFor(hash) {
     var h = String(hash || "").replace(/^#\/?/, "");
     if (ROUTE_ALIAS[h]) h = ROUTE_ALIAS[h];
