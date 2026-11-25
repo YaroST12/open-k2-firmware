@@ -99,15 +99,7 @@ void put_raw(std::string_view s) {
 }
 
 void put_impl(std::string_view s) {
-    if (!strpack::is_packed(s)) return put_raw(s);
-    strpack::Reader r(s.data());
-    char buf[64];
-    std::size_t n = 0;
-    for (int ch; (ch = r.next()) >= 0;) {
-        buf[n++] = static_cast<char>(ch);
-        if (n == sizeof(buf)) { put_raw({buf, n}); n = 0; }
-    }
-    if (n) put_raw({buf, n});
+    shell::write_text(s, [](void*, std::string_view v) { put_raw(v); }, nullptr);
 }
 
 inline void put(std::string_view s) { detail::put(s); }
@@ -197,7 +189,9 @@ struct Line {
     char b[200];
     std::size_t n = 0;
     bool json = false;
+    Line() = default;   // plain text, no command name
     [[gnu::noinline]] explicit Line(const lab::Cmd& c, std::string_view name) { reset(c, name); }
+    [[gnu::noinline]] explicit Line(const lab::Cmd& c) { reset(c, lab::name(c.id)); }
     [[gnu::noinline]] void reset(const lab::Cmd& c, std::string_view name) {
         n = 0;
         json = c.o.json;
@@ -287,18 +281,19 @@ constexpr auto kAllowedOpts = []() {
 [[gnu::noinline]] const char* check_opts(const lab::Cmd& c) {
     const unsigned ok = kAllowedOpts[static_cast<std::size_t>(c.id)];
     const lab::Opts& o = c.o;
-    struct Rule { bool set; unsigned bit; const char* msg; };
-    const Rule rules[] = {
-        {o.retries != 0, kRetries, K2_P("--retries is not used by this command")},
-        {o.timeout_ms != 0, kTimeout, K2_P("--timeout-ms is not used by this command")},
-        {(o.pulse_us | o.gap_us) != 0, kPulse, K2_P("--pulse-us/--gap-us are not used by this command")},
-        {o.hold_ms != 0, kHold, K2_P("--hold-ms is not used by this command")},
-        {o.watch_ms != 0, kWatch, K2_P("--watch is not used by this command")},
-        {o.sop != 0, 0, K2_P("--sop: PD message injection is not implemented in this firmware")},
-        {(o.hs_ms | o.frame_gap_us) != 0, 0, K2_P("--hs-ms/--frame-gap-us are reserved (engine timing hooks not added)")},
-        {o.hold || o.release, kKeep, K2_P("--hold/--release are not used by this command")},
+    using F = std::uint32_t lab::Opts::*;
+    struct Rule { F a, b; unsigned bit; const char* msg; };   // set when o.*a or o.*b is non-zero
+    static constexpr Rule kRules[] = {
+        {&lab::Opts::retries, &lab::Opts::retries, kRetries, K2_P("--retries is not used by this command")},
+        {&lab::Opts::timeout_ms, &lab::Opts::timeout_ms, kTimeout, K2_P("--timeout-ms is not used by this command")},
+        {&lab::Opts::pulse_us, &lab::Opts::gap_us, kPulse, K2_P("--pulse-us/--gap-us are not used by this command")},
+        {&lab::Opts::hold_ms, &lab::Opts::hold_ms, kHold, K2_P("--hold-ms is not used by this command")},
+        {&lab::Opts::watch_ms, &lab::Opts::watch_ms, kWatch, K2_P("--watch is not used by this command")},
+        {&lab::Opts::sop, &lab::Opts::sop, 0, K2_P("--sop: PD message injection is not implemented in this firmware")},
+        {&lab::Opts::hs_ms, &lab::Opts::frame_gap_us, 0, K2_P("--hs-ms/--frame-gap-us are reserved (engine timing hooks not added)")},
     };
-    for (const Rule& r : rules) if (r.set && !(ok & r.bit)) return r.msg;
+    for (const Rule& r : kRules) if ((o.*r.a | o.*r.b) != 0 && !(ok & r.bit)) return r.msg;
+    if ((o.hold || o.release) && !(ok & kKeep)) return K2_P("--hold/--release are not used by this command");
     if ((o.mask || o.cycles || o.pace || o.max_s || o.max_trans) && c.id != lab::Id::PdStressStart)
         return K2_P("--mask/--cycles/--pace/--max-s/--max-trans are used by pdstress start only");
     return nullptr;
@@ -329,7 +324,7 @@ const char* abort_lines() {
 }
 
 void lab_vbus_line(const lab::Cmd& c) {
-    Line l(c, "vbus");
+    Line l(c);
     l.u("ms", systick::millis());
     const auto pm = power::read();
     const auto r = adc::read();
@@ -340,9 +335,9 @@ void lab_vbus_line(const lab::Cmd& c) {
     l.send();
 }
 
-void accp_line(const lab::Cmd& c, lab::Id id, int reg, bool is_write, std::span<const std::uint8_t> rx,
+void accp_line(const lab::Cmd& c, int reg, bool is_write, std::span<const std::uint8_t> rx,
                const fctrig::LabXfer& r) {
-    Line l(c, lab::name(id));
+    Line l(c);
     l.x("reg", static_cast<unsigned>(reg));
     l.t("link", r.ok);
     bool ack;
@@ -367,7 +362,7 @@ const char* lab_accp(const lab::Cmd& c) {
     g_raw_dp = g_raw_dm = true;   // the exchange drives both lines: the session end must release them
     if (c.id == I::AccpPing) {
         const fctrig::LabXfer r = fctrig::lab_ping(retries);
-        Line l(c, lab::name(c.id));
+        Line l(c);
         l.t("ack", r.ok);
         l.u(K2_P("tries"), r.tries);
         l.u("us", r.us);
@@ -387,11 +382,11 @@ const char* lab_accp(const lab::Cmd& c) {
             if (c.id == I::AccpWrite) {
                 const auto tx = accp::write_frame(static_cast<std::uint8_t>(reg), static_cast<std::uint8_t>(c.a[1]));
                 r = fctrig::lab_xfer(tx, std::span<std::uint8_t>(rx.data(), 2), retries);
-                accp_line(c, c.id, static_cast<int>(reg), true, std::span<const std::uint8_t>(rx.data(), 2), r);
+                accp_line(c, static_cast<int>(reg), true, std::span<const std::uint8_t>(rx.data(), 2), r);
             } else {
                 const auto tx = accp::read_frame(static_cast<std::uint8_t>(reg));
                 r = fctrig::lab_xfer(tx, rx, retries);
-                accp_line(c, c.id, static_cast<int>(reg), false, rx, r);
+                accp_line(c, static_cast<int>(reg), false, rx, r);
             }
             if (over_abort_mv() && !g_fc_started) return abort_lines();
         }
@@ -430,7 +425,7 @@ const char* lab_qc_pulse(const lab::Cmd& c) {
     const std::uint32_t us = (dpdm::cycles() - t0) / 240;
     systick::delay_ms(50);   // let VBUS settle before the read-back
     const auto after = power::read();
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.u("n", n);
     l.u(K2_P("pulse_us"), hold);
     l.u(K2_P("gap_us"), gap);
@@ -471,7 +466,7 @@ const char* lab_engine(const lab::Cmd& c) {
     }
     if (s == remote::Status::Ok) g_fc_started = true;
     if (const char* why = fc_reason(s)) return why;
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.u(K2_P("target_mv"), static_cast<unsigned>(mv));
     if (c.id == I::Scp) l.u("ma", c.a[1]);
     else if (c.na > 1) l.u(K2_P("ma_applied"), 0);   // the engine has a fixed current for this protocol
@@ -488,7 +483,7 @@ const char* lab_vooc_frames(const lab::Cmd& c) {
     const std::uint32_t to_ms = c.o.timeout_ms ? c.o.timeout_ms : 1000;
     const std::uint32_t t0 = dpdm::cycles();
     const int f = dpdm::rx_command(to_ms * 1000u);
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.t(K2_P("frame"), f >= 0);
     if (f >= 0) {
         l.x(K2_P("frame_raw"), static_cast<unsigned>(f));
@@ -544,7 +539,7 @@ const char* lab_vbus(const lab::Cmd& c) {
 
 [[gnu::noinline]] const char* lab_pd_caps(const lab::Cmd& c) {
     const pd::SourceCaps& caps = fusb302::caps();
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.t(K2_P("valid"), caps.valid);
     l.u("pdos", caps.valid ? caps.num_pdos : 0);
     l.send();
@@ -600,7 +595,7 @@ const char* lab_vbus(const lab::Cmd& c) {
         service();
     }
     uart2::release();
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.t("sent", sent);
     l.hex("tx", std::span<const std::uint8_t>(tx.data(), n));
     l.u(K2_P("rx_len"), static_cast<std::uint32_t>(got));
@@ -744,7 +739,7 @@ const char* lab_pd(const lab::Cmd& c) {
     } else {
         e = fusb302::sink_request(ch, c.o.confirm);   // pd epr: pos 0 = enter EPR and read the list
     }
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.t(K2_P("started"), ok && e == pd::Err::Ok);
     l.s("err", pd::err_name(e));
     l.send();
@@ -763,7 +758,7 @@ const char* lab_lcd(const lab::Cmd& c) {
     const unsigned div = lcd::spi_div();
     const lcd::DmaInfo d = lcd::dma_info();
     const paint::Reading t = paint::meter.total();
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.u("div", div);
     l.u("mhz", lcd::kApb1Hz / 1'000'000u / div);
     l.u(K2_P("service_us"), lcd::kServiceUs);
@@ -808,7 +803,7 @@ const char* lab_pdstress(const lab::Cmd& c) {
     }
     static constexpr const char* kStates[] = {"idle", K2_P("resuming"), K2_P("running"), K2_P("finished")};
     const remote::PdStressInfo i = g_remote->pdstress_info();
-    Line l(c, lab::name(c.id));
+    Line l(c);
     l.s(K2_P("state"), i.state < 4 ? kStates[i.state] : "?");
     l.u("stop", i.stop);
     l.u(K2_P("start"), i.start);
@@ -1050,11 +1045,8 @@ struct Hw final : shell::Backend {
     const char* lines_locked() override { return fctrig::svooc_running() ? K2_P("busy (SuperVOOC trigger running)") : nullptr; }
 
     void state() override {
-        char b[200];
-        std::size_t n = 0;
-        auto add = [&](const char* f, auto... a) {
-            n += fmt::format(std::span<char>(b + n, sizeof b - n), f, a...);
-        };
+        Line l;
+        const auto add = [&l](const char* f, auto... a) { l.add(f, a...); };
         if (const auto pm = power::read()) add(K2_P("V=%dmV I=%dmA"), int(pm->vbus_mv), int(pm->current_ma));
         else add(K2_P("V=n/a I=n/a"));
         if (const auto r = adc::read()) {
@@ -1070,7 +1062,7 @@ struct Hw final : shell::Backend {
         add(K2_P(" pd=%dpdo"), c.valid ? int(c.num_pdos) : 0);
         if (k.valid) add(K2_P(" %dmV/%dmA"), int(k.mv), int(k.op_ma));
         add("\r\n");
-        put({b, n});
+        put({l.b, l.n});
     }
 
     void log_stream(bool on) override { g_log_on = on; }
