@@ -2980,8 +2980,7 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
     const pd::LimStatus &s = fusb302::limit_status();
     const bool armed = s.state != pd::LimState::Off;
     if (view_ == View::List) {
-        out.text = tx::kLimName;
-        out.chevron = true;
+        out.text = tx::kLimName;   // no chevron: the kit paints it instead of the tail
         tail_.clear();
         if (armed) {
             char lb[pd::kLimLabelMax + 1]{};
@@ -3023,10 +3022,11 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
         const pd::LimTech *techs[3] = {&draft_.fixed, &draft_.pps, &draft_.avs};
         const pd::LimTech &t = *techs[index];
         fmt_tech_summary(t, tail_);
-        out.tail = tail_.view();
-        out.tail_color = !t.enabled || t.max_mv || t.max_ma ? kCaution : (held::showing_held() ? kStale : kDim);
-        if (held::showing_held() && has_caps_) out.text_color = kStale;
-        out.chevron = true;
+        const bool limited = !t.enabled || t.max_mv || t.max_ma;
+        // No caps seen (inline since before boot): an unlimited kind says so rather than imply an offer.
+        out.tail = has_caps_ || limited ? tail_.view() : K2_PSV("no caps");
+        out.tail_color = limited ? kCaution : !has_caps_ ? kInk3 : (held::showing_held() ? kStale : kDim);
+        if (held::showing_held() && has_caps_) out.text_color = kStale;   // no chevron: the kit paints it instead of the tail
         if (focused && index == 0) {
             char b[pd::kLimNoteMax + 1];
             note_.clear();
@@ -3041,14 +3041,14 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
         out.section_before = true;
         out.text = tx::kLimApply;
         out.text_color = kAccent;
-        out.chevron = true;
         uint32_t pw = 0;
         StrBuf<24> sum;
         fmt_forged_summary(sum, pw);
         tail_.clear();
-        if (pw) tail_.put_u32(pw).put_char('W');
+        if (pw && has_caps_) tail_.put_u32(pw).put_char('W');   // without caps the watts would be a guess
         out.tail = tail_.view();
         out.tail_color = kWatt;   // "W": the forged offer's peak watts
+        out.chevron = !has_caps_;
         if (focused) out.note = tx::kLimNoteApply;
         return;
     }
