@@ -3573,6 +3573,67 @@ static void test_standalone_cable_read_is_not_stale() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
+// The charger leaves with VBUS while its CC line still reads: the cable read belonged to that session, so the Cable slice goes
+// LAST with the Charger slice. The same cable on the next attach stays shown, LAST until a fresh read.
+static void test_cable_slice_goes_stale_on_a_vbus_only_detach() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    inline_pd_scene(ui, t);
+    g_stub.cable_seq++;
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(slice_ink(1).last, 0);
+    const pd::Emarker em = g_stub.em;
+    g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0;   // g_stub.cc stays 1
+    g_stub.caps = {}; g_stub.contract = {}; g_stub.em = {}; g_stub.cable_full = {}; g_stub.cable_ans = {};
+    for (int i = 0; i < 80; i++) ui.tick(t += 100);
+    CHECK_EQ(int(ui.link().attached()), 0);
+    settle(ui, t);
+    CHECK(slice_ink(0).last > 0);
+    CHECK(slice_ink(1).last > 0);
+    g_stub.pm.vbus_mv = 5000;                           // the same charger and cable come back, nothing read yet
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    CHECK_EQ(int(ui.link().attached()), 1);
+    CHECK_EQ(held::cable_em().valid, true);             // not a CC detach: the read stays shown
+    settle(ui, t);
+    CHECK(slice_ink(1).last > 0);
+    g_stub.em = em; g_stub.cable_seq++;                 // the charger asks the cable
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(slice_ink(1).last, 0);
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
+// A bare cable whose re-read gets no answer: the last good read stays shown, LAST on the slice and dim on the Cable place.
+static void test_failed_cable_reread_marks_the_read_last() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    inline_pd_scene(ui, t);
+    unplug_charger(ui, t);
+    g_stub.em.valid = true; g_stub.em.vid = 0x0451; g_stub.em.pid = 0x1234; g_stub.em.vendor_str = "TI";
+    g_stub.em.max_current_a = 5; g_stub.em.max_voltage_v = 20; g_stub.em.max_power_w = 100;
+    g_stub.cable_seq++;                                 // a VCONN read that answered
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(slice_ink(1).last, 0);
+    g_stub.em = {};                                     // the driver drops its copy when a read starts
+    g_stub.scan_result = false;                         // and this one hears nothing
+    ui.run_action(Action::EmarkerScan, t += 100);
+    CHECK_EQ(int(g_stub.last_scan_mode), int(pd::EmarkerMode::Vconn));
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(held::cable_em().valid, true);
+    CHECK_EQ(int(ui.link().cable_stale()), 1);
+    CHECK(slice_ink(1).last > 0);
+    ui.goto_page(kConnTabAlias + 1, t += 100);          // the Cable place's own page
+    settle(ui, t);
+    const int hx1 = kOppRailThickness + 120, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
+    CHECK_EQ(count_px(hy0, hy1, kOppRailThickness, hx1, kInk), 0);   // the head is dim, like the stale slice
+    CHECK(count_px(hy0, hy1, kOppRailThickness, hx1, kInk2) > 0);
+    g_stub.scan_result = true;
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
 // The inline sink leaves while the charger stays: the last Request is a past one (LAST, no OK chip) until a sink asks again.
 static void test_sink_slice_goes_stale_when_the_sink_leaves() {
     Ui &ui = fresh_ui();
@@ -3801,6 +3862,8 @@ int main() {
     test_overview_slices_go_stale_on_detach();
     test_new_attach_drops_the_last_session();
     test_standalone_cable_read_is_not_stale();
+    test_cable_slice_goes_stale_on_a_vbus_only_detach();
+    test_failed_cable_reread_marks_the_read_last();
     test_sink_slice_goes_stale_when_the_sink_leaves();
     test_charger_slice_revision_chip_names_the_wire_revision();
     test_charger_slice_lim_chip_while_armed();

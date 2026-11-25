@@ -1674,7 +1674,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         const pd::Emarker &em = held::cable_em();
         if (!em.valid) { id.head.put(text::conn::kCableNone); id.dim = true; id.line.put(text::conn::kCableNoneL); return; }
         id.head.put_u32(em.max_current_a).put("A ").put_u32(em.max_voltage_v).put_char('V');
-        id.dim = false;
+        id.dim = d.stale_cable;   // the Overview slice's LAST: a past session's read
         StrBuf<12> w;
         w.put_u32(em.max_power_w).put_char('W');
         id.add(w.view(), Ident::Solid);
@@ -2421,6 +2421,8 @@ namespace {
 bool k2_is_sink(const pd::Link &link, bool ctx_inline) {
     return fusb302::self_powered() && !link.inline_mode() && !ctx_inline;
 }
+// The one cable staleness the Overview slice (LAST) and the Cable place (dim head) both show.
+bool cable_stale_shown(const pd::Link &link) { return link.cable_stale() && held::cable_em().valid; }
 }  // namespace
 
 bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink) {
@@ -2441,7 +2443,7 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
     d.cable_mohm = current_cable_mohm(ctx_);
     // A detach ends the session: what the slices still hold is the last one's, grey with a LAST pill until the next attach.
     d.stale_charger = !link.attached() && r.caps_seen;
-    d.stale_cable = link.cable_stale() && held::cable_em().valid;
+    d.stale_cable = cable_stale_shown(link);
     d.stale_sink = link.sink_left() && r.request_seen && !d.k2_sink;
 
     const int focus_slice = ctx_.ui->ring_view() ? -1 : static_cast<int>(tab_);
@@ -2483,6 +2485,7 @@ bool ConnectionPage::paint_actions_ident(const MatchResult &r, const pd::SourceC
     d.vooc = vooc_;
     d.iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     d.cable_mohm = current_cable_mohm(ctx_);
+    d.stale_cable = cable_stale_shown(link);
     return paint_place_ident(ctx_.content, tab_, d, id_sig_, ctx_.budget);
 }
 
@@ -2525,6 +2528,7 @@ bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps
     d.vooc = vooc_;
     d.iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     d.cable_mohm = current_cable_mohm(ctx_);
+    d.stale_cable = cable_stale_shown(link);
     const bool done = paint_body_locked(&d);
     if (done) g_conn_body_passes++;
     return done;

@@ -11,6 +11,7 @@ void Link::set_attached(bool on, std::uint32_t at_ms) {
     if (!on) {
         detach_at_ = at_ms;
         rx_at_detach_ = last_rx_;
+        cable_old_ = true;   // the session the cable read belonged to ended (CC may stay up: only VBUS went)
         waiting_ = false;
         // inline_ stays: a collapse of VBUS is not proof that the sink left (see kInlineHoldMs)
     } else {
@@ -148,6 +149,7 @@ void Link::update(const LinkInput& in) {
         } else if (in.now_ms - quiet_since_ > kInlineQuietMs && (!paused_seen_ || in.now_ms - paused_at_ >= kInlineResumeMs)) {
             inline_ = false;             // the sink left without a CC detach: Auto-CRC comes back
             sink_left_ = true;
+            if (scan_inline_) cable_old_ = true;   // a cable read with that sink is a past one too
             requests_at_attach_ = in.requests;
             open_rp_timing_ = false;
             paused_seen_ = false;
@@ -167,6 +169,7 @@ void Link::update(const LinkInput& in) {
                 (!attached_ || !paused_seen_ || in.now_ms - paused_at_ >= kInlineResumeMs)) {
                 inline_ = false;
                 sink_left_ = attached_;
+                if (scan_inline_) cable_old_ = true;
                 requests_at_attach_ = in.requests;
                 open_rp_timing_ = false;
                 paused_seen_ = false;
@@ -222,9 +225,12 @@ bool Link::take_new_source() {
     return r;
 }
 
-void Link::emarker_scanned(std::uint32_t now_ms) {
+void Link::emarker_scanned(std::uint32_t now_ms, bool answered) {
+    if (!answered && scanned_) { cable_old_ = true; return; }   // the older read stays shown, with its own age
     scanned_ = true;
     cable_dirty_ = false;
+    cable_old_ = false;
+    scan_inline_ = inline_;
     scan_at_ = now_ms;
 }
 

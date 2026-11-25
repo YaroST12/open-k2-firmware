@@ -1452,7 +1452,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
             ctx_.em_found = found;
             ctx_.em_scanned = true;
-            link_.emarker_scanned(now_ms);
+            link_.emarker_scanned(now_ms, found);   // a miss leaves the older read shown, stale
             cable_seq_seen_ = fusb302::cable_seq();
             if (mode == pd::EmarkerMode::Vconn && found) {
                 held::poll(now_ms, link_.inline_mode());
