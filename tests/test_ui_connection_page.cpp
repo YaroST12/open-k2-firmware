@@ -3639,6 +3639,109 @@ static void test_failed_cable_reread_marks_the_read_last() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
+// A bare cable read live on the Link overview: the presence pulse runs every 3 s; two "no pull-down" verdicts in a row turn
+// the read LAST, the pulses stop, and a fresh read clears it.
+static void bare_cable_read(Ui &ui, uint32_t &t) {
+    inline_pd_scene(ui, t);
+    unplug_charger(ui, t);
+    g_stub.em.valid = true; g_stub.em.vid = 0x0451; g_stub.em.pid = 0x1234; g_stub.em.vendor_str = "TI";
+    g_stub.em.max_current_a = 5; g_stub.em.max_voltage_v = 20; g_stub.em.max_power_w = 100;
+    g_stub.cable_seq++;                                 // a VCONN read that answered
+    for (int i = 0; i < 3; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    g_stub.presence_probes = 0;
+}
+
+static void run_s(Ui &ui, uint32_t &t, int s) { for (int i = 0; i < s * 10; i++) ui.tick(t += 100); }
+
+static void test_presence_marks_an_unplugged_cable_last() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    bare_cable_read(ui, t);
+    CHECK_COND(cp(ui).overview_mode());
+    CHECK_COND(cp(ui).facts().charger);                 // the held offers still show: the check reads the live link, not them
+    run_s(ui, t, 4);
+    CHECK_EQ(g_stub.presence_probes, 1);                // the cable is there: nothing changes
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    g_stub.presence = raclass::PullDown::None;          // pulled out
+    run_s(ui, t, 3);
+    CHECK_EQ(g_stub.presence_probes, 2);
+    CHECK_EQ(int(ui.link().cable_stale()), 0);          // one miss is debounced
+    run_s(ui, t, 3);
+    CHECK_EQ(g_stub.presence_probes, 3);
+    CHECK_EQ(int(ui.link().cable_stale()), 1);
+    settle(ui, t);
+    CHECK_COND(slice_ink(1).last > 0);
+    run_s(ui, t, 7);
+    CHECK_EQ(g_stub.presence_probes, 3);                // LAST: no more pulses
+    g_stub.presence = raclass::PullDown::Cc1;
+    g_stub.cable_seq++;                                 // a fresh read clears LAST, the check runs again
+    run_s(ui, t, 4);
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    CHECK_EQ(g_stub.presence_probes, 4);
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
+// The Cable place runs the check too; the other places and pages do not.
+static void test_presence_runs_on_the_cable_place_only() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    bare_cable_read(ui, t);
+    ui.goto_page(kConnTabAlias + 1, t += 100);          // the Cable place
+    run_s(ui, t, 4);
+    CHECK_EQ(g_stub.presence_probes, 1);
+    ui.goto_page(kConnTabAlias, t += 100);              // the Charger place
+    run_s(ui, t, 7);
+    CHECK_EQ(g_stub.presence_probes, 1);
+    ui.goto_page(0, t += 100);                          // Home
+    run_s(ui, t, 7);
+    CHECK_EQ(g_stub.presence_probes, 1);
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
+// Every guard alone stops the pulse: screen off, VBUS up, a sink downstream, a sink seen, the Ra mode, a port owner, a
+// charger's Rp waiting on CC with VBUS dark.
+static void test_presence_guards_stop_the_pulse() {
+    for (int guard = 0; guard < 8; guard++) {   // 7: no guard, the control
+        Ui &ui = fresh_ui();
+        uint32_t t = 90000;
+        bare_cable_read(ui, t);
+        switch (guard) {
+        case 0: ui.set_paint_enabled(false, t); break;
+        case 1: g_stub.pm.vbus_mv = 900; g_stub.pm_fast_set = true; g_stub.pm_fast_mv = raguard::kVbusAttachedMv; break;
+        case 2: g_stub.sink_downstream = true; break;
+        case 3: g_stub.contract.valid = true; break;
+        case 4: g_stub.ra_on = true; break;
+        case 5: g_stub.listen_on = true; break;   // a listen window owns the port (Ui::auto_read_block)
+        case 6: set_cc(3300, 0); break;
+        default: break;
+        }
+        g_stub.presence = raclass::PullDown::None;
+        run_s(ui, t, 10);
+        CHECK_EQ(g_stub.presence_probes, guard == 7 ? 2 : 0);
+        CHECK_EQ(int(ui.link().cable_stale()), guard == 7 ? 1 : 0);
+        g_stub = StubState();
+    }
+}
+
+// Orientation A (the chip's Ra on CC2): no pulse at all, the idle CC2 level alone says the cable left.
+static void test_presence_orientation_a_reads_cc2_only() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    bare_cable_read(ui, t);
+    g_stub.cable_ans.orientation = 1;
+    set_cc(6, 0);                                       // Ra holds CC2 collapsed
+    run_s(ui, t, 7);
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    set_cc(6, 1690);                                    // back at the bias net
+    run_s(ui, t, 7);
+    CHECK_EQ(int(ui.link().cable_stale()), 1);
+    CHECK_EQ(g_stub.presence_probes, 0);
+    g_stub.adc = {}; g_stub.cable_ans = {};
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
 // The inline sink leaves while the charger stays: the last Request is a past one (LAST, no OK chip) until a sink asks again.
 static void test_sink_slice_goes_stale_when_the_sink_leaves() {
     Ui &ui = fresh_ui();
@@ -4083,6 +4186,10 @@ int main() {
     test_standalone_cable_read_is_not_stale();
     test_cable_slice_goes_stale_on_a_vbus_only_detach();
     test_failed_cable_reread_marks_the_read_last();
+    test_presence_marks_an_unplugged_cable_last();
+    test_presence_runs_on_the_cable_place_only();
+    test_presence_guards_stop_the_pulse();
+    test_presence_orientation_a_reads_cc2_only();
     test_sink_slice_goes_stale_when_the_sink_leaves();
     test_charger_slice_revision_chip_names_the_wire_revision();
     test_charger_slice_lim_chip_while_armed();

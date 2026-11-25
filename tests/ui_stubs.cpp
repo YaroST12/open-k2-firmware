@@ -117,6 +117,7 @@ usblink::Link usb_link(std::int32_t, std::int32_t) { return g_stub.ul; }
 bool cable_thunderbolt() { return g_stub.cable_tb; }
 emk_variant::Answered cable_answered() { return g_stub.cable_ans; }
 raclass::PullDown pull_down() { return g_stub.pull_down; }
+raclass::PullDown presence_probe() { g_stub.presence_probes++; return g_stub.presence; }
 emk_attached::ReadInfo last_cable_read() { return g_stub.cable_read; }
 void rescan() { g_stub.rescans++; }
 void set_inline(bool on) { g_stub.inl = on; }
