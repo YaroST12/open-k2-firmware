@@ -277,6 +277,35 @@ int main() {
         CHECK_STR((g.calls).c_str(), "state;fcreset;");
         CHECK_EQ(said(g, "unknown"), false);
     }
+    // escape sequences (arrows, Delete, F-keys) are swallowed whole, the line around them stays intact
+    {
+        Fake g;
+        shell::Shell sh(g);
+        auto feed = [&](const std::string& s) { for (char c : s) sh.feed(c); };
+        feed("st\x1b[A\x1b[B\x1b[C\x1b[Dat\x1bOA\x1bOB\x1bOC\x1bODe\r");
+        CHECK_STR((g.calls).c_str(), "state;");
+        g.calls.clear(); g.out.clear();
+        feed("st\x1b[3~ate\x1b[1;5C\x1b[15~\r");
+        CHECK_STR((g.calls).c_str(), "state;");
+        g.calls.clear();
+        feed("sta\x1b"); feed("["); feed("1;"); feed("5"); feed("Cte\x1bO"); feed("Pr");
+        feed("\r");
+        CHECK_STR((g.calls).c_str(), ""); // "state" + "r": ESC O P eats P only
+        CHECK_EQ(said(g, "unknown"), true);
+        g.calls.clear(); g.out.clear();
+        feed("st\x1bxate\r");          // ESC + plain letter: both dropped
+        CHECK_STR((g.calls).c_str(), "state;");
+        g.calls.clear();
+        feed("state\x1b[\r");          // Enter mid-sequence still runs the line
+        CHECK_STR((g.calls).c_str(), "state;");
+        g.calls.clear();
+        feed("state\x1b\n");
+        CHECK_STR((g.calls).c_str(), "state;");
+        g.calls.clear();
+        feed("state\x1b[A\r");         // Up then Enter: no "unknown command"
+        CHECK_STR((g.calls).c_str(), "state;");
+        CHECK_EQ(said(g, "unknown"), false);
+    }
     // mem: read-only, no arguments; the backend prints the rows itself
     f.fail = nullptr;
     CHECK_STR((run(f, "mem")).c_str(), "mem;");
@@ -363,21 +392,21 @@ int main() {
         {"cc open 0", "err: usage: cc open <1..1000 ms>\r\n"},
         {"cc open", "err: usage: cc open <1..1000 ms>\r\n"},
         {"pd silent 9999", "err: usage: pd silent <1..600 s>\r\n"},
-        {"pd foo", "err: unknown verb (help lab)\r\n"},
+        {"pd foo", "err: unknown verb (see help)\r\n"},
         {"fc trigger qc3 9000", "err: above 5000 mV needs a trailing confirm\r\n"},
         {"fc trigger nope 5000", "err: unknown protocol\r\n"},
         {"fc", "err: usage: fc trigger <proto> <mV> [confirm] | fc reset\r\n"},
         {"stop now", "err: usage: stop\r\n"},
         {"sniff", "err: usage: sniff stream | sniff stop | sniff synth <1..100000 edges/s>\r\n"},
         {"trace x", "err: usage: trace stream [all] | trace stop\r\n"},
-        {"vooc x", "err: unknown verb (help lab)\r\n"},
+        {"vooc x", "err: unknown verb (see help)\r\n"},
         {"stream x 5", "err: usage: stream on [log|trace|power[=1..100 Hz]|run|all] [old] | stream off\r\n"},
         {"twin x", "err: usage: twin list | predict [n|all] | run [n|all] confirm | status | cancel | learn identify|sniff [dry] [name] | learn inline confirm [spoof lib|builtin n] [dry] [name] | rename n name | delete n confirm\r\n"},
         {"twin rename 2", "err: usage: twin rename 1..12 <name>\r\n"},
         {"twin delete", "err: usage: twin delete 1..12 confirm\r\n"},
         {"accp read 0x100", "err: argument must be a byte (0..255 or 0x00..0xFF)\r\n"},
         {"accp write 0xA0 0xC0", "err: this can raise VBUS: add --confirm or a trailing confirm\r\n"},
-        {"accp nope", "err: unknown verb (help lab)\r\n"},
+        {"accp nope", "err: unknown verb (see help)\r\n"},
         {"pdstress start 5 confirm", "err: too many arguments\r\n"},
         {"ufcs request 5000", "err: missing argument\r\n"},
         {"ufcs raw", "err: missing argument\r\n"},
@@ -433,7 +462,7 @@ int main() {
             }
         }
         CHECK_EQ(total, 99036);
-        CHECK_EQ(h, 0x6a139103u);
+        CHECK_EQ(h, 0x6fb0582fu);
     }
 
     return test_report("test_shell");
