@@ -93,15 +93,7 @@ struct Tokens {
 }
 
 [[gnu::noinline]] void emit(Backend& b, std::string_view s) {
-    if (!strpack::is_packed(s)) return b.write(s);
-    strpack::Reader r(s.data());
-    char buf[64];
-    std::size_t n = 0;
-    for (int ch; (ch = r.next()) >= 0;) {
-        buf[n++] = static_cast<char>(ch);
-        if (n == sizeof(buf)) { b.write({buf, n}); n = 0; }
-    }
-    if (n) b.write({buf, n});
+    write_text(s, [](void* c, std::string_view v) { static_cast<Backend*>(c)->write(v); }, &b);
 }
 
 [[gnu::noinline]] void err(Backend& b, const char* why) {
@@ -332,6 +324,18 @@ bool twin_name(const Tokens& k, std::size_t first, std::string_view& name) {
 }
 
 }  // namespace
+
+[[gnu::noinline]] void write_text(std::string_view s, void (*out)(void* ctx, std::string_view), void* ctx) {
+    if (!strpack::is_packed(s)) return out(ctx, s);
+    strpack::Reader r(s.data());
+    char buf[64];
+    std::size_t n = 0;
+    for (int ch; (ch = r.next()) >= 0;) {
+        buf[n++] = static_cast<char>(ch);
+        if (n == sizeof(buf)) { out(ctx, {buf, n}); n = 0; }
+    }
+    if (n) out(ctx, {buf, n});
+}
 
 void Shell::execute(std::string_view line) {
     const Tokens k = split(line);

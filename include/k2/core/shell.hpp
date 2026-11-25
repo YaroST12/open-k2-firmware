@@ -88,6 +88,9 @@ protected:
     ~Backend() = default;
 };
 
+// Text out through `out`: packed (K2_P) text unpacked in 64-character chunks, plain text whole.
+void write_text(std::string_view s, void (*out)(void* ctx, std::string_view), void* ctx);
+
 class Shell {
 public:
     explicit Shell(Backend& b) : b_(b) {}

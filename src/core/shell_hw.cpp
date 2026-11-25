@@ -99,15 +99,7 @@ void put_raw(std::string_view s) {
 }
 
 void put_impl(std::string_view s) {
-    if (!strpack::is_packed(s)) return put_raw(s);
-    strpack::Reader r(s.data());
-    char buf[64];
-    std::size_t n = 0;
-    for (int ch; (ch = r.next()) >= 0;) {
-        buf[n++] = static_cast<char>(ch);
-        if (n == sizeof(buf)) { put_raw({buf, n}); n = 0; }
-    }
-    if (n) put_raw({buf, n});
+    shell::write_text(s, [](void*, std::string_view v) { put_raw(v); }, nullptr);
 }
 
 inline void put(std::string_view s) { detail::put(s); }
