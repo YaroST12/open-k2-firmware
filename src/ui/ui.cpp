@@ -1446,8 +1446,8 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
             found = false;
         }
         ctx_.em_scanning = false;
-        if (mode == pd::EmarkerMode::Vconn && link_.inline_mode()) {
-            // refused by the driver (an inline K2 never transmits): no scan ran, so no scan mark
+        if (mode == pd::EmarkerMode::Vconn && (link_.inline_mode() || fusb302::ra_active())) {
+            // refused by the driver (an inline K2 never transmits; the Ra mode blocks VCONN): no scan ran, so no scan mark
             // and no listen window either
         } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
             ctx_.em_found = found;

@@ -3616,6 +3616,11 @@ static void test_failed_cable_reread_marks_the_read_last() {
     for (int i = 0; i < 3; i++) ui.tick(t += 100);
     settle(ui, t);
     CHECK_EQ(slice_ink(1).last, 0);
+    g_stub.ra_on = true;                                // the Ra mode refuses the VCONN read: no read ran, nothing goes stale
+    g_stub.scan_result = false;
+    ui.run_action(Action::EmarkerScan, t += 100);
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    g_stub.ra_on = false;
     g_stub.em = {};                                     // the driver drops its copy when a read starts
     g_stub.scan_result = false;                         // and this one hears nothing
     ui.run_action(Action::EmarkerScan, t += 100);

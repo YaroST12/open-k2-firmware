@@ -1727,6 +1727,32 @@ static void test_emarker_listen_window() {
     ui.debug_link(false, 88300);
 }
 
+// A re-read by listening that hears nothing within the window: the older read stays shown, now a past one.
+static void test_emarker_listen_miss_marks_the_read_stale() {
+    Ui &ui = fresh_ui();
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5117;                             // a source on VBUS: Sniff mode
+    g_stub.cc = 1;
+    g_stub.em.valid = true; g_stub.em.vid = 0x0451; g_stub.em.max_current_a = 5; g_stub.em.max_voltage_v = 20;
+    ui.tick(95000);
+    g_stub.cable_seq++;                                   // the charger read the cable
+    ui.tick(95100);
+    CHECK_EQ(ui.link().cable_stale(), false);
+    g_stub.em = {};
+    g_stub.scan_result = false;                           // Read cable: the listen hears nothing
+    ui.run_action(Action::EmarkerScan, 95200);
+    CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Sniff));
+    ui.tick(99000);
+    CHECK_EQ(ui.link().cable_stale(), false);             // still listening
+    ui.tick(100300);
+    CHECK_EQ(ui.context().em_quiet, true);
+    CHECK_EQ(ui.link().cable_stale(), true);
+    g_stub.scan_result = true;
+    g_stub.pm = {};
+    g_stub.cc = 0;
+    ui.debug_link(false, 100400);
+}
+
 // Bug report: scan a cable with no source (works), move it onto a charger, swap the cable, scan again:
 // the sniff finds the OLD cable's data still valid in the engine and must not call it a fresh scan.
 static void test_emarker_sniff_stale_data() {
@@ -3306,6 +3332,7 @@ int main() {
     test_pd_trigger_refusals();
     test_emarker_listen_window();
     test_emarker_sniff_stale_data();
+    test_emarker_listen_miss_marks_the_read_stale();
     test_trigger_remote_and_refusals();
     test_identify_page();
     test_cable_submenu();
