@@ -2525,6 +2525,22 @@ static void test_pd_limit_protocol_tails() {
     CHECK_EQ(nocaps_n, 3);   // Fixed, PPS, SPR AVS (Review & Apply has no room for it)
 }
 
+// The Tools list's PD Limit row paints its state tail ("Off" when nothing is armed) beside the name.
+static void test_pd_limit_list_tail() {
+    Ui &ui = fresh_ui();
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    open_limit_row(ui, 20000);
+    trunc::set_text_hook(nullptr);
+    int name_y = -1;
+    for (const Drawn &d : g_drawn) if (d.text == "PD Limit") name_y = d.y;
+    bool tail = false;
+    for (const Drawn &d : g_drawn) tail |= d.text == "Off" && d.y == name_y;
+    CHECK_COND(name_y >= 0 && tail);
+    if (!tail)
+        for (const Drawn &d : g_drawn) printf("  drawn y=%d \"%s\"\n", d.y, d.text.c_str());
+}
+
 static void test_pd_limit_picker() {
     Ui &ui = fresh_ui();
     set_caps_65w();
@@ -3288,6 +3304,7 @@ int main() {
     test_pd_limit_picker();
     test_pd_limit_back_keeps_voltage();
     test_pd_limit_protocol_tails();
+    test_pd_limit_list_tail();
     test_pd_limit_va_lists();
     test_pd_limit_100w_levels();
     test_pd_limit_back_stays_on_tools();

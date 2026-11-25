@@ -2980,8 +2980,7 @@ void ToolsPage::limit_row(int index, bool focused, kit::RowSpec &out) const {
     const pd::LimStatus &s = fusb302::limit_status();
     const bool armed = s.state != pd::LimState::Off;
     if (view_ == View::List) {
-        out.text = tx::kLimName;
-        out.chevron = true;
+        out.text = tx::kLimName;   // no chevron: the kit paints it instead of the tail
         tail_.clear();
         if (armed) {
             char lb[pd::kLimLabelMax + 1]{};
