@@ -33,10 +33,10 @@ struct Row {
     Raise raise;
 };
 
+// Stored row, 6 B: the name as an offset into kNames, the positional kinds inline (up to 3, NUL-padded). The index is the Id.
 struct Entry {
-    const char* name;
-    const char* args;
-    Id id;
+    std::uint16_t name;
+    char args[3];
     Raise raise;
 };
 
@@ -110,11 +110,50 @@ constexpr bool all_joined() {
 }
 static_assert(all_joined(), "a lab row's name must be family[.verb]");
 
+constexpr std::size_t clen(const char* s) {
+    std::size_t n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+constexpr bool rows_ok() {
+    for (std::size_t i = 0; i < std::size(kRows); i++)
+        if (kRows[i].id != static_cast<Id>(i) || clen(kRows[i].args) > 3) return false;
+    return true;
+}
+static_assert(rows_ok(), "lab rows are in Id order, at most 3 positionals");
+
+constexpr std::size_t kNamesLen = [] {
+    std::size_t n = 0;
+    for (const Row& r : kRows) n += clen(r.name) + 1;
+    return n;
+}();
+
+// Every name, NUL-terminated, back to back.
+constexpr auto kNames = [] {
+    std::array<char, kNamesLen> a{};
+    std::size_t o = 0;
+    for (const Row& r : kRows) {
+        for (const char* s = r.name; *s; s++) a[o++] = *s;
+        a[o++] = '\0';
+    }
+    return a;
+}();
+static_assert(kNamesLen <= 0xFFFF);
+
 constexpr auto kTable = [] {
     std::array<Entry, std::size(kRows)> t{};
-    for (std::size_t i = 0; i < t.size(); ++i) t[i] = {kRows[i].name, kRows[i].args, kRows[i].id, kRows[i].raise};
+    std::size_t o = 0;
+    for (std::size_t i = 0; i < t.size(); ++i) {
+        t[i].name = static_cast<std::uint16_t>(o);
+        o += clen(kRows[i].name) + 1;
+        for (std::size_t k = 0; kRows[i].args[k]; k++) t[i].args[k] = kRows[i].args[k];
+        t[i].raise = kRows[i].raise;
+    }
     return t;
 }();
+
+const char* entry_name(const Entry& e) { return kNames.data() + e.name; }
 
 struct OptDef {
     const char* name;
@@ -175,6 +214,9 @@ bool hex_bytes(std::string_view s, Cmd& out) {
     return true;
 }
 
+// Lower-case kinds are required positionals, upper-case and 'o' optional.
+bool required(char k) { return k == 'b' || k == 'n' || k == 'v' || k == 'w' || k == 'x'; }
+
 // dpdm level word -> dpdm::Drive value (0 HiZ, 1 V0, 2 V0p6, 4 V3p3); -1 when unknown.
 int level(std::string_view w, bool& raises) {
     raises = false;
@@ -198,7 +240,7 @@ const Entry* find(std::string_view fam, std::string_view verb, bool& verbless) {
     verbless = false;
     const Entry* bare = nullptr;
     for (const Entry& e : kTable) {
-        const auto [f, v] = split_name(e.name);
+        const auto [f, v] = split_name(entry_name(e));
         if (f != fam) continue;
         if (v.empty()) bare = &e;
         else if (v == verb) return &e;
@@ -210,14 +252,13 @@ const Entry* find(std::string_view fam, std::string_view verb, bool& verbless) {
 }  // namespace
 
 [[gnu::noinline]] bool is_family(std::string_view w) {
-    for (const Entry& e : kTable) if (split_name(e.name).fam == w) return true;
+    for (const Entry& e : kTable) if (split_name(entry_name(e)).fam == w) return true;
     return false;
 }
 
 std::string_view name(Id id) {
     const auto idx = static_cast<std::size_t>(id);
-    if (idx < static_cast<std::size_t>(Id::Count) && kTable[idx].id == id) return kTable[idx].name;
-    for (const Entry& e : kTable) if (e.id == id) return e.name;
+    if (idx < static_cast<std::size_t>(Id::Count)) return entry_name(kTable[idx]);
     return {};
 }
 
@@ -227,11 +268,11 @@ std::string_view name(Id id) {
     bool verbless;
     const Entry* e = find(t[0], n > 1 ? t[1] : std::string_view{}, verbless);
     if (!e) return K2_P("unknown verb (see help)");
-    out.id = e->id;
+    out.id = static_cast<Id>(e - kTable.data());
     const std::size_t first = verbless ? 1 : 2;
     const char* kinds = e->args;
     std::size_t want = 0, need = 0;
-    for (const char* k = kinds; *k; k++) { want++; if (*k == 'b' || *k == 'n' || *k == 'v' || *k == 'w' || *k == 'x') need++; }
+    for (; want < sizeof e->args && kinds[want]; want++) if (required(kinds[want])) need++;
     std::size_t got = 0;
     std::string_view words[2];
     std::size_t nwords = 0;
@@ -282,7 +323,7 @@ std::string_view name(Id id) {
         }
     }
     std::size_t needed_seen = 0;   // required positionals must all be present
-    for (std::size_t i = 0; i < got; i++) if (kinds[i] == 'b' || kinds[i] == 'n' || kinds[i] == 'v' || kinds[i] == 'w' || kinds[i] == 'x') needed_seen++;
+    for (std::size_t i = 0; i < got; i++) if (required(kinds[i])) needed_seen++;
     if (needed_seen < need) return K2_P("missing argument");
 
     bool raises = false;
@@ -293,7 +334,7 @@ std::string_view name(Id id) {
     case Raise::PdReq: raises = out.a[0] > 1 || (out.na > 1 && out.a[1] > 5000); break;
     case Raise::Levels: break;   // decided below
     }
-    switch (e->id) {
+    switch (out.id) {
     case Id::AccpDump:
         if (out.a[0] > out.a[1]) return K2_P("dump range is <from> <to>, from <= to");
         break;
