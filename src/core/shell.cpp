@@ -393,8 +393,17 @@ void Shell::execute(std::string_view line) {
         else execute({buf_.data(), len_});
         len_ = 0;
         overflow_ = false;
+        esc_ = 0;
         return;
     }
+    // Terminal keys (arrows, Delete, F-keys) are discarded whole: ESC [ params final, ESC O x, ESC x.
+    if (esc_ != 0) {
+        const auto u = static_cast<unsigned char>(c);
+        if (esc_ == 1) esc_ = c == '[' ? 2 : c == 'O' ? 3 : 0;
+        else if (esc_ == 3 || u < 0x20 || u > 0x3F) esc_ = 0;
+        return;
+    }
+    if (c == 0x1B) { esc_ = 1; return; }
     if (c == '\b' || c == 0x7F) {
         if (len_ > 0 && !overflow_) len_--;
         return;

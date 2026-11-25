@@ -226,7 +226,7 @@ std::string_view name(Id id) {
     if (n == 0) return K2_P("empty");
     bool verbless;
     const Entry* e = find(t[0], n > 1 ? t[1] : std::string_view{}, verbless);
-    if (!e) return K2_P("unknown verb (help lab)");
+    if (!e) return K2_P("unknown verb (see help)");
     out.id = e->id;
     const std::size_t first = verbless ? 1 : 2;
     const char* kinds = e->args;
