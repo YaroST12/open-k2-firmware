@@ -82,10 +82,19 @@ inline constexpr const char* kDir = "/twin"; // k2-plain: fs path
 enum class Dec : std::uint8_t { Ok, Short, Magic, Version, Invalid, Crc };
 
 namespace detail {
-inline void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
-inline void put32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = std::uint8_t(v >> (8 * i)); }
-inline std::uint16_t get16(const std::uint8_t* p) { return std::uint16_t(p[0] | (p[1] << 8)); }
-inline std::uint32_t get32(const std::uint8_t* p) { return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24); }
+inline void put16(std::uint8_t* p, std::uint16_t v) { std::memcpy(p, &v, 2); }
+struct Wr {
+    std::uint8_t* p;
+    void u8(std::uint8_t v) { *p++ = v; }
+    void u16(std::uint16_t v) { std::memcpy(p, &v, 2); p += 2; }
+    void u32(std::uint32_t v) { std::memcpy(p, &v, 4); p += 4; }
+};
+struct Rd {
+    const std::uint8_t* p;
+    std::uint8_t u8() { return *p++; }
+    std::uint16_t u16() { std::uint16_t v; std::memcpy(&v, p, 2); p += 2; return v; }
+    std::uint32_t u32() { std::uint32_t v; std::memcpy(&v, p, 4); p += 4; return v; }
+};
 }  // namespace detail
 
 constexpr std::size_t decl_bytes(std::size_t n_pt, std::size_t n_svids, std::size_t n_modes) {
@@ -96,70 +105,48 @@ constexpr std::size_t decl_bytes(std::size_t n_pt, std::size_t n_svids, std::siz
 // Revision or the extended block went in (each only while the record stays within kMaxFileBytes). Returns its length, 0 when
 // `out` is too small or the twin holds more than the format has room for (nothing is written then).
 inline std::size_t encode(const Twin& t, std::uint8_t seq, std::span<std::uint8_t> out) {
-    if (t.num_pdos > kMaxSinkPdos) return 0;
-    if (t.decl.n_pt > kMaxProductVdos || t.decl.n_svids > kMaxDeclSvids || t.decl.n_modes > kMaxDeclModes) return 0;
-    if (t.sink_ext_len > kSinkExtBytes) return 0;
+    if (t.num_pdos > kMaxSinkPdos || t.decl.n_pt > kMaxProductVdos || t.decl.n_svids > kMaxDeclSvids ||
+        t.decl.n_modes > kMaxDeclModes || t.sink_ext_len > kSinkExtBytes) return 0;
     const bool req = t.has_request(), decl = t.decl.any(), obs = t.obs.valid, pref = t.pref != KindPref::None;
     const std::size_t base = kHeaderBytes + std::size_t(t.num_pdos) * 4 + (req ? 8 : 0) +
                              (decl ? decl_bytes(t.decl.n_pt, t.decl.n_svids, t.decl.n_modes) : 0) + (obs ? kObsBytes : 0) + 2;
-    // the version 3 blocks only while the record stays within kMaxFileBytes: the Revision first, then the extended block
     const bool rev = t.revision != 0 && base + kRevBytes <= kMaxFileBytes;
     const std::size_t with_rev = base + (rev ? kRevBytes : 0);
     const bool ext = t.sink_ext_len != 0 && with_rev + 1 + t.sink_ext_len <= kMaxFileBytes;
     const std::size_t len = with_rev + (ext ? 1 + std::size_t(t.sink_ext_len) : 0);
     if (out.size() < len) return 0;
-    std::uint8_t* b = out.data();
-    b[0] = 'K'; b[1] = '2'; b[2] = 'T'; b[3] = (rev || ext || pref) ? kVersion3 : (decl || obs) ? kVersion2 : kVersion1;
-    b[kOffSeq] = seq;
-    b[kOffFlags] = std::uint8_t((req ? kFlagRequest : 0) | (decl ? kFlagDeclared : 0) | (obs ? kFlagObserved : 0) |
-                                (rev ? kFlagRevision : 0) | (ext ? kFlagSinkExt : 0) |
-                                (t.pref == KindPref::Pps ? kFlagPrefPps : 0) | (t.pref == KindPref::Fixed ? kFlagPrefFixed : 0));
-    detail::put16(&b[6], t.vid);
-    detail::put16(&b[8], t.pid);
-    detail::put16(&b[10], t.id_hi);
-    b[12] = t.pd_rev;
-    b[kOffNumPdos] = t.num_pdos;
-    std::memset(&b[kOffName], 0, kNameMax);   // canonical: bytes after the name's end are zeros
-    for (std::size_t i = 0; i < kNameMax && t.name[i] != 0; ++i) b[kOffName + i] = std::uint8_t(t.name[i]);
-    std::size_t at = kHeaderBytes;
-    for (std::size_t i = 0; i < t.num_pdos; ++i, at += 4) detail::put32(&b[at], t.pdos[i]);
-    if (req) {
-        detail::put32(&b[at], t.rdo);
-        detail::put32(&b[at + 4], t.rdo_pdo);
-        at += 8;
-    }
+    detail::Wr w{out.data()};
+    w.u8('K'); w.u8('2'); w.u8('T');
+    w.u8((rev || ext || pref) ? kVersion3 : (decl || obs) ? kVersion2 : kVersion1);
+    w.u8(seq);
+    w.u8(std::uint8_t((req ? kFlagRequest : 0) | (decl ? kFlagDeclared : 0) | (obs ? kFlagObserved : 0) |
+                      (rev ? kFlagRevision : 0) | (ext ? kFlagSinkExt : 0) |
+                      (t.pref == KindPref::Pps ? kFlagPrefPps : t.pref == KindPref::Fixed ? kFlagPrefFixed : 0)));
+    w.u16(t.vid); w.u16(t.pid); w.u16(t.id_hi);
+    w.u8(t.pd_rev); w.u8(t.num_pdos);
+    std::memset(w.p, 0, kNameMax);
+    for (std::size_t i = 0; i < kNameMax && t.name[i] != 0; ++i) w.p[i] = std::uint8_t(t.name[i]);
+    w.p += kNameMax;
+    for (std::size_t i = 0; i < t.num_pdos; ++i) w.u32(t.pdos[i]);
+    if (req) { w.u32(t.rdo); w.u32(t.rdo_pdo); }
     if (decl) {
-        b[at++] = t.decl.n_pt;
-        b[at++] = t.decl.n_svids;
-        b[at++] = t.decl.n_modes;
-        for (std::size_t i = 0; i < t.decl.n_pt; ++i, at += 4) detail::put32(&b[at], t.decl.pt[i]);
-        for (std::size_t i = 0; i < t.decl.n_svids; ++i, at += 2) detail::put16(&b[at], t.decl.svids[i]);
-        for (std::size_t i = 0; i < t.decl.n_modes; ++i, at += 6) {
-            detail::put16(&b[at], t.decl.mode_svid[i]);
-            detail::put32(&b[at + 2], t.decl.mode_vdo[i]);
-        }
+        w.u8(t.decl.n_pt); w.u8(t.decl.n_svids); w.u8(t.decl.n_modes);
+        for (std::size_t i = 0; i < t.decl.n_pt; ++i) w.u32(t.decl.pt[i]);
+        for (std::size_t i = 0; i < t.decl.n_svids; ++i) w.u16(t.decl.svids[i]);
+        for (std::size_t i = 0; i < t.decl.n_modes; ++i) { w.u16(t.decl.mode_svid[i]); w.u32(t.decl.mode_vdo[i]); }
     }
     if (obs) {
-        detail::put16(&b[at], t.obs.partner_vid);
-        b[at + 2] = t.obs.family;
-        b[at + 3] = t.obs.tbt;
-        b[at + 4] = t.obs.flags;
-        b[at + 5] = t.obs.dp_pin;
-        detail::put32(&b[at + 6], t.obs.mbps);
-        detail::put32(&b[at + 10], t.obs.enter_usb);
-        detail::put32(&b[at + 14], t.obs.tbt_enter);
-        at += kObsBytes;
+        w.u16(t.obs.partner_vid);
+        w.u8(t.obs.family); w.u8(t.obs.tbt); w.u8(t.obs.flags); w.u8(t.obs.dp_pin);
+        w.u32(t.obs.mbps); w.u32(t.obs.enter_usb); w.u32(t.obs.tbt_enter);
     }
-    if (rev) {
-        detail::put32(&b[at], t.revision);
-        at += kRevBytes;
-    }
+    if (rev) w.u32(t.revision);
     if (ext) {
-        b[at++] = t.sink_ext_len;
-        std::memcpy(&b[at], t.sink_ext.data(), t.sink_ext_len);
-        at += t.sink_ext_len;
+        w.u8(t.sink_ext_len);
+        std::memcpy(w.p, t.sink_ext.data(), t.sink_ext_len);
+        w.p += t.sink_ext_len;
     }
-    detail::put16(&b[at], bbstore::crc16(0xFFFF, {b, at}));
+    w.u16(bbstore::crc16(0xFFFF, {out.data(), std::size_t(w.p - out.data())}));
     return len;
 }
 
@@ -170,84 +157,64 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
     if (b[0] != 'K' || b[1] != '2' || b[2] != 'T') return Dec::Magic;
     if (b[3] == 0 || b[3] > kVersionMax) return Dec::Version;
     if (in.size() < kMinFileBytes) return Dec::Short;
-    const std::uint8_t known = b[3] == kVersion1   ? kFlagRequest
-                               : b[3] == kVersion2 ? std::uint8_t(kFlagRequest | kFlagDeclared | kFlagObserved)
-                                                   : std::uint8_t(kFlagRequest | kFlagDeclared | kFlagObserved | kFlagRevision | kFlagSinkExt |
-                                                                  kFlagPrefPps | kFlagPrefFixed);
-    if ((b[kOffFlags] & ~known) != 0 || b[kOffNumPdos] > kMaxSinkPdos) return Dec::Invalid;
-    if ((b[kOffFlags] & (kFlagPrefPps | kFlagPrefFixed)) == (kFlagPrefPps | kFlagPrefFixed)) return Dec::Invalid;
-    const bool req = (b[kOffFlags] & kFlagRequest) != 0, decl = (b[kOffFlags] & kFlagDeclared) != 0,
-               obs = (b[kOffFlags] & kFlagObserved) != 0, rev = (b[kOffFlags] & kFlagRevision) != 0,
-               ext = (b[kOffFlags] & kFlagSinkExt) != 0;
-    const std::size_t decl_at = kHeaderBytes + std::size_t(b[kOffNumPdos]) * 4 + (req ? 8 : 0);
-    std::size_t dlen = 0;
+    static constexpr std::uint8_t kKnown[3] = {
+        kFlagRequest,
+        kFlagRequest | kFlagDeclared | kFlagObserved,
+        kFlagRequest | kFlagDeclared | kFlagObserved | kFlagRevision | kFlagSinkExt | kFlagPrefPps | kFlagPrefFixed,
+    };
+    const std::uint8_t fl = b[kOffFlags];
+    if ((fl & ~kKnown[b[3] - 1]) != 0 || b[kOffNumPdos] > kMaxSinkPdos ||
+        (fl & (kFlagPrefPps | kFlagPrefFixed)) == (kFlagPrefPps | kFlagPrefFixed)) return Dec::Invalid;
+    const bool req = fl & kFlagRequest, decl = fl & kFlagDeclared, obs = fl & kFlagObserved,
+               rev = fl & kFlagRevision, ext = fl & kFlagSinkExt;
+    std::size_t at = kHeaderBytes + std::size_t(b[kOffNumPdos]) * 4 + (req ? 8 : 0);
     if (decl) {
-        if (in.size() < decl_at + kDeclHeader) return Dec::Short;
-        const std::uint8_t np = b[decl_at], ns = b[decl_at + 1], nm = b[decl_at + 2];
+        if (in.size() < at + kDeclHeader) return Dec::Short;
+        const std::uint8_t np = b[at], ns = b[at + 1], nm = b[at + 2];
         if (np > kMaxProductVdos || ns > kMaxDeclSvids || nm > kMaxDeclModes || (np | ns | nm) == 0) return Dec::Invalid;
-        dlen = decl_bytes(np, ns, nm);
+        at += decl_bytes(np, ns, nm);
     }
-    const std::size_t ext_at = decl_at + dlen + (obs ? kObsBytes : 0) + (rev ? kRevBytes : 0);
-    std::size_t elen = 0;
+    at += (obs ? kObsBytes : 0) + (rev ? kRevBytes : 0);
     if (ext) {
-        if (in.size() < ext_at + 1) return Dec::Short;
-        if (b[ext_at] == 0 || b[ext_at] > kSinkExtBytes) return Dec::Invalid;
-        elen = 1 + std::size_t(b[ext_at]);
+        if (in.size() < at + 1) return Dec::Short;
+        if (b[at] == 0 || b[at] > kSinkExtBytes) return Dec::Invalid;
+        at += 1 + std::size_t(b[at]);
     }
-    const std::size_t len = ext_at + elen + 2;
-    if (in.size() < len) return Dec::Short;
-    if (in.size() > len) return Dec::Invalid;
-    if (bbstore::crc16(0xFFFF, {b, len - 2}) != detail::get16(&b[len - 2])) return Dec::Crc;
+    const std::size_t len = at + 2;
+    if (in.size() != len) return in.size() < len ? Dec::Short : Dec::Invalid;
+    detail::Rd r{b + len - 2};
+    if (bbstore::crc16(0xFFFF, {b, len - 2}) != r.u16()) return Dec::Crc;
     Twin t;
     std::memcpy(t.name.data(), &b[kOffName], kNameMax);
     t.name[kNameMax] = 0;
     if (!emlib::name_valid(t.name.data())) return Dec::Invalid;
-    t.vid = detail::get16(&b[6]);
-    t.pid = detail::get16(&b[8]);
-    t.id_hi = detail::get16(&b[10]);
-    t.pd_rev = b[12];
-    t.pref = (b[kOffFlags] & kFlagPrefPps) ? KindPref::Pps : (b[kOffFlags] & kFlagPrefFixed) ? KindPref::Fixed : KindPref::None;
-    t.num_pdos = b[kOffNumPdos];
-    std::size_t at = kHeaderBytes;
-    for (std::size_t i = 0; i < t.num_pdos; ++i, at += 4) t.pdos[i] = detail::get32(&b[at]);
-    if (req) {
-        t.rdo = detail::get32(&b[at]);
-        t.rdo_pdo = detail::get32(&b[at + 4]);
-        at += 8;
-    }
+    r.p = b + 6;
+    t.vid = r.u16(); t.pid = r.u16(); t.id_hi = r.u16();
+    t.pd_rev = r.u8(); t.num_pdos = r.u8();
+    t.pref = (fl & kFlagPrefPps) ? KindPref::Pps : (fl & kFlagPrefFixed) ? KindPref::Fixed : KindPref::None;
+    r.p = b + kHeaderBytes;
+    for (std::size_t i = 0; i < t.num_pdos; ++i) t.pdos[i] = r.u32();
+    if (req) { t.rdo = r.u32(); t.rdo_pdo = r.u32(); }
     if (decl) {
-        t.decl.n_pt = b[at];
-        t.decl.n_svids = b[at + 1];
-        t.decl.n_modes = b[at + 2];
-        at += kDeclHeader;
-        for (std::size_t i = 0; i < t.decl.n_pt; ++i, at += 4) t.decl.pt[i] = detail::get32(&b[at]);
-        for (std::size_t i = 0; i < t.decl.n_svids; ++i, at += 2) t.decl.svids[i] = detail::get16(&b[at]);
-        for (std::size_t i = 0; i < t.decl.n_modes; ++i, at += 6) {
-            t.decl.mode_svid[i] = detail::get16(&b[at]);
-            t.decl.mode_vdo[i] = detail::get32(&b[at + 2]);
-        }
+        t.decl.n_pt = r.u8(); t.decl.n_svids = r.u8(); t.decl.n_modes = r.u8();
+        for (std::size_t i = 0; i < t.decl.n_pt; ++i) t.decl.pt[i] = r.u32();
+        for (std::size_t i = 0; i < t.decl.n_svids; ++i) t.decl.svids[i] = r.u16();
+        for (std::size_t i = 0; i < t.decl.n_modes; ++i) { t.decl.mode_svid[i] = r.u16(); t.decl.mode_vdo[i] = r.u32(); }
     }
     if (obs) {
-        if (b[at + 2] > std::uint8_t(usblink::Family::Usb4v2) || b[at + 3] > std::uint8_t(usblink::Tbt::Tbt5)) return Dec::Invalid;
+        t.obs.partner_vid = r.u16();
+        t.obs.family = r.u8(); t.obs.tbt = r.u8(); t.obs.flags = r.u8(); t.obs.dp_pin = r.u8();
+        if (t.obs.family > std::uint8_t(usblink::Family::Usb4v2) || t.obs.tbt > std::uint8_t(usblink::Tbt::Tbt5)) return Dec::Invalid;
         t.obs.valid = true;
-        t.obs.partner_vid = detail::get16(&b[at]);
-        t.obs.family = b[at + 2];
-        t.obs.tbt = b[at + 3];
-        t.obs.flags = b[at + 4];
-        t.obs.dp_pin = b[at + 5];
-        t.obs.mbps = detail::get32(&b[at + 6]);
-        t.obs.enter_usb = detail::get32(&b[at + 10]);
-        t.obs.tbt_enter = detail::get32(&b[at + 14]);
-        at += kObsBytes;
+        t.obs.mbps = r.u32(); t.obs.enter_usb = r.u32(); t.obs.tbt_enter = r.u32();
     }
     if (rev) {
-        t.revision = detail::get32(&b[at]);
-        if (t.revision == 0) return Dec::Invalid;   // the writer sets b3 only for a read Revision
-        at += kRevBytes;
+        t.revision = r.u32();
+        if (t.revision == 0) return Dec::Invalid;
     }
     if (ext) {
-        t.sink_ext_len = b[at];
-        std::memcpy(t.sink_ext.data(), &b[at + 1], t.sink_ext_len);
+        t.sink_ext_len = r.u8();
+        std::memcpy(t.sink_ext.data(), r.p, t.sink_ext_len);
     }
     seq = b[kOffSeq];
     out = t;

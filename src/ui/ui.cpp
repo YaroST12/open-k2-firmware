@@ -527,6 +527,11 @@ twin_hw::LiveCtx Ui::twin_ctx(uint32_t now_ms) const {
     c.owners_busy = pdstress_active() || pdspec_active() || fctrig::svooc_running() || fctrig::scan_running();
     return c;
 }
+
+[[gnu::noinline]] void Ui::poll_twin(uint32_t now_ms) {
+    if (twin_hw::live_running()) twin_hw::live_poll(twin_ctx(now_ms));
+    twin_hw::inline_poll();
+}
 #endif
 
 void Ui::cancel_twin() {

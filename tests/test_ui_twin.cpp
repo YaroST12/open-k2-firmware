@@ -70,20 +70,24 @@ const char *label(Ui &ui, Button b) {
     return buf;
 }
 
+std::string unpack_sv(std::string_view sv) {
+    char buf[64];
+    return std::string(strpack::unpack(sv, buf));
+}
 std::string text_of(Ui &ui, int index) {
     kit::RowSpec s;
     ui.twin_page().peek(index, false, s);
-    return std::string(s.text);
+    return unpack_sv(s.text);
 }
 std::string tail_of(Ui &ui, int index) {
     kit::RowSpec s;
     ui.twin_page().peek(index, false, s);
-    return std::string(s.tail);
+    return unpack_sv(s.tail);
 }
 std::string note_of(Ui &ui, int index) {
     kit::RowSpec s;
     ui.twin_page().peek(index, true, s);
-    return std::string(s.note);
+    return unpack_sv(s.note);
 }
 kit::RowSpec spec_of(Ui &ui, int index) {
     kit::RowSpec s;

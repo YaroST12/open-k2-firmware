@@ -448,6 +448,7 @@ public:
     // What the twin live runner needs from the UI: the clock, the monitor ceiling, the latest VBUS and who else owns the ports
     // (the twin run itself is not "else"). The remote's `twin run` and the Device twins page start a run with it.
     twin_hw::LiveCtx twin_ctx(uint32_t now_ms) const;
+    [[gnu::noinline]] void poll_twin(uint32_t now_ms);
 #endif
     void cancel_twin();                  // BACK, the remote `stop`: ends a live proof / inline interrogation
     BusyWhy busy_why() const;          // why an identity / START is refused right now, BusyWhy::None = free

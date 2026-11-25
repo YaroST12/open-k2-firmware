@@ -134,16 +134,19 @@ inline EnterUsb enter_usb(std::uint32_t w) {
 // ---- links ----------------------------------------------------------------------------------------------------------------
 
 namespace detail {
-inline void put_le(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = std::uint8_t(v >> (8 * i)); }
-// Feeds one PD message to a classifier as if it came off the wire from the partner (SOP).
-inline void feed(usblink::Classifier& c, unsigned type, std::span<const std::uint32_t> w) {
-    std::uint8_t b[32];
-    const std::size_t n = w.size() < 8 ? w.size() : 8;
-    for (std::size_t i = 0; i < n; ++i) put_le(&b[4 * i], w[i]);
-    c.on_message(usblink::Sop::Sop, std::uint16_t((n << 12) | (2u << 6) | type), {b, 4 * n});
+constexpr int code_rank(unsigned code, bool usb4) {
+    return code == 0 ? 0 : code == 1 ? 1 : code == 2 ? (usb4 ? 3 : 2) : code == 3 ? 4 : 5;
 }
-constexpr unsigned kMsgVdm = 0x0F, kMsgEnterUsb = 8, kCtlAccept = 3;
-constexpr std::uint32_t kHdrIdentityAck = 0xFF00A041u, kHdrSvidsAck = 0xFF00A042u;
+inline void set_rank(usblink::Link& l, int r) {
+    static constexpr usblink::Family kFam[6] = {
+        usblink::Family::Usb2, usblink::Family::Usb32, usblink::Family::Usb32,
+        usblink::Family::Usb4, usblink::Family::Usb4,  usblink::Family::Usb4v2,
+    };
+    static constexpr std::uint32_t kMbps[6] = {480, 5000, 10000, 20000, 40000, 80000};
+    const int i = r < 0 ? 0 : r > 5 ? 5 : r;
+    l.family = kFam[i];
+    l.mbps = kMbps[i];
+}
 
 // Cuts the confidence tag " (adv)" / " (neg)" / " (hint)" that usblink::format() appends.
 inline void strip_conf(char* s) {
@@ -160,31 +163,46 @@ inline void put_text(std::span<char> out, const char* s) {
 }
 }  // namespace detail
 
-// The link a device DECLARES: its Discover Identity and SVIDs replayed into the live classifier. Confidence Advertised.
+// The link a device DECLARES: decoded directly from its stored ID Header, product-type VDOs and SVIDs.
 inline usblink::Link declared_link(std::uint16_t id_hi, const Declared& d) {
-    usblink::Classifier c;
-    if (d.n_pt > 0 || id_hi != 0) {
-        std::uint32_t w[8] = {detail::kHdrIdentityAck, std::uint32_t(id_hi) << 23, 0, 0};
-        std::size_t n = 4;
-        for (std::size_t i = 0; i < d.n_pt && i < kMaxProductVdos; ++i) w[n++] = d.pt[i];
-        detail::feed(c, detail::kMsgVdm, {w, n});
+    usblink::Link l;
+    const UfpVdo u = ufp_vdo(id_hi, d);
+    const DfpVdo f = dfp_vdo(id_hi, d);
+    int r = -1;
+    if (u.present) {
+        r = detail::code_rank(u.speed, u.usb4());
+        l.billboard = u.billboard();
+        if (u.alt & 1) l.tbt_adv = true;
+    } else if (((id_hi >> 4) & 7u) == 5 && d.n_pt >= 1 && (d.pt[0] & 7u) <= 2) {
+        r = int(d.pt[0] & 7u);
     }
-    if (d.n_svids > 0) {
-        std::uint32_t w[1 + (kMaxDeclSvids + 1) / 2] = {detail::kHdrSvidsAck};
-        std::size_t n = 1;
-        for (std::size_t i = 0; i < d.n_svids && i < kMaxDeclSvids; i += 2)
-            w[n++] = (std::uint32_t(d.svids[i]) << 16) | (i + 1 < d.n_svids ? d.svids[i + 1] : 0u);
-        detail::feed(c, detail::kMsgVdm, {w, n});
+    if (f.present) {
+        const int dr = (f.cap & 4) ? 4 : (f.cap & 2) ? 1 : 0;
+        r = r < 0 ? dr : (dr < r ? dr : r);
     }
-    return c.link();
+    if (r >= 0) {
+        detail::set_rank(l, r);
+        l.conf = usblink::Confidence::Advertised;
+        l.source = usblink::Source::Identity;
+    }
+    for (std::size_t i = 0; i < d.n_svids && i < kMaxDeclSvids; ++i) {
+        if (d.svids[i] == 0x8087u) l.tbt_adv = true;
+        if (d.svids[i] == 0xFF01u) l.dp_adv = true;
+    }
+    return l;
 }
 
 // The link an Enter_USB data object configures (the host asked, the partner Accepted).
 inline usblink::Link enter_usb_link(std::uint32_t word) {
-    usblink::Classifier c;
-    detail::feed(c, detail::kMsgEnterUsb, {&word, 1});
-    detail::feed(c, detail::kCtlAccept, {});
-    return c.link();
+    usblink::Link l;
+    const unsigned mode = (word >> 28) & 7u, cs = (word >> 21) & 7u;
+    const int r = mode == 2 ? (detail::code_rank(cs, true) < 3 ? 3 : detail::code_rank(cs, true))
+                            : mode == 1 ? (cs >= 2 ? 2 : cs == 1 ? 1 : 0)
+                                        : 0;
+    detail::set_rank(l, r);
+    l.conf = usblink::Confidence::Negotiated;
+    l.source = usblink::Source::EnterUsb;
+    return l;
 }
 
 inline void enter_usb_text(std::uint32_t word, std::span<char> out) {

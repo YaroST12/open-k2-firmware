@@ -383,8 +383,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     ctx_.inline_mode = link_.inline_mode();
     charger_test_.poll(now_ms);
 #if K2_TWIN
-    twin_hw::live_poll(twin_ctx(now_ms));   // the twin proof ends itself under the loop lock (its busy input, twin_hw.cpp)
-    twin_hw::inline_poll();                 // an inline interrogation that ended: learn from it once
+    poll_twin(now_ms);
 #endif
 #if K2_PDSTRESS
     if (loopguard::locked() && pdstress_.running()) pdstress_.cancel();   // the HID-cable loop 5 V lock: released to 5 V at this poll
