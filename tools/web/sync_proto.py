@@ -7,6 +7,7 @@ k2.html must stay one self-contained file, so these are embedded verbatim:
   k2proto.js  -> <script id="k2proto">   the protocol layer
   k2kit.js    -> <script id="k2kit">     the K2 UI kit's renderers
   ctgrid.js   -> <script id="ctgrid">    the charger-test grid layout
+  k2term.js   -> <script id="k2term">    the Terminal page logic
   k2kit.css   -> <style id="k2kit">      the kit's tokens and component styles
 tests/test_k2proto.mjs and tests/test_ctgrid.mjs fail when an embed drifts. Run via `make web-sync`.
 """
@@ -17,7 +18,8 @@ from pathlib import Path
 web = Path(__file__).resolve().parent
 html = web / "k2.html"
 EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
-          ("script", "ctgrid", "ctgrid.js"), ("style", "k2kit", "k2kit.css"))
+          ("script", "ctgrid", "ctgrid.js"), ("style", "k2kit", "k2kit.css"),
+          ("script", "k2term", "k2term.js"))
 text = new = html.read_text()
 for tag, ident, name in EMBEDS:
     src = (web / name).read_text()

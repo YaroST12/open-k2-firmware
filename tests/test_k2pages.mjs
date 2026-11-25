@@ -34,8 +34,8 @@ const foot = () => page.eval(`${$("k-foot")}.textContent`);
 const press = (act) => page.eval("document.querySelector('.k-act[data-act=" + act + "]').click()");
 const clear = () => page.eval("__fake.sent.length = 0");
 
-test("the markup: seven routes, one tab each, every section on a known page, no confirm dialogs in the moved flows", () => {
-  const routes = ["live", "test", "pd", "fc", "spec", "cables", "device"];
+test("the markup: eight routes, one tab each, every section on a known page, no confirm dialogs in the moved flows", () => {
+  const routes = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
   const tabs = [...html.matchAll(/<a href="#([a-z]+)"/g)].map((m) => m[1]).filter((r) => routes.includes(r));
   assert.deepEqual(tabs, routes);
   const pages = [...html.matchAll(/<section[^>]*data-page="([a-z ]+)"/g)].flatMap((m) => m[1].split(" "));
@@ -54,7 +54,7 @@ test("no id the page script looks up is missing from the markup", () => {
 });
 
 test("every route opens without a page error, and its panels fill", { skip }, async () => {
-  for (const r of ["live", "test", "pd", "fc", "spec", "cables", "device"]) {
+  for (const r of ["live", "test", "pd", "fc", "spec", "cables", "device", "term"]) {
     await go(r);
     await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
     await page.until("document.getElementById('k-foot').hidden === " + (["pd", "fc", "spec", "cables"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
