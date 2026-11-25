@@ -87,8 +87,8 @@ K2_SELFTEST ?= 0
 # Host view. Off by default (flash). Its pure logic is host-tested either way (TEST_CXX_LIB).
 K2_HOST_REPORT ?= 0
 
-# K2_WEB=1 puts the web parts back into `make test` and `make gate`: the node tests of the web pages (tools/web, webhid-flasher),
-# the host tests of the network function (test_net_dhcp, test_usb_desc_net), the Python checks that read the web page's JS, and
+# The node tests of the web pages (tools/web, webhid-flasher) follow K2_WEBUSB, the transport those pages use (on by default).
+# K2_WEB=1 puts the other web parts back into `make test` and `make gate`: the host tests of the network function (test_net_dhcp, test_usb_desc_net), the Python checks that read the web page's JS, and
 # the gate's K2_NET=1 and K2_WEBUSB=1 firmware variants. Off by default (2026-11-11: those parts are mostly unused; they get fixed in one go).
 K2_WEB ?= 0
 export K2_WEB
@@ -755,7 +755,7 @@ test-py: test-run $(HOST_DIR)/bbdiag
 	# --test-timeout is only a hang guard: the functional node rigs disable their own wall-clock watchdogs
 	# (count work, not time), so a rig that stops replying would otherwise hang `make gate` forever. 10 min is
 	# far beyond any load-induced slowness of these tests, so the guard itself cannot flake.
-	@if [ "$(K2_WEB)" != 1 ]; then echo "web tests off (K2_WEB=1 runs them)"; \
+	@if [ "$(K2_WEBUSB)" != 1 ]; then echo "web tests off (K2_WEBUSB=0)"; \
 	elif command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs; \
 	else echo "node not found: skipping node tests"; fi
 test: test-py

@@ -15,7 +15,7 @@
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
             tools/check_strings_allow.txt (tools/check_strings.py)
-  9 tests   make test (C++, Python; node only with K2_WEB=1), then make test-specrows (the K2_SPECROWS=1 host pass: the
+  9 tests   make test (C++, Python, node; node follows K2_WEBUSB, on by default), then make test-specrows (the K2_SPECROWS=1 host pass: the
             per-transition row tests that the default pass compiles out)
  10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
@@ -29,7 +29,7 @@
             `make perf-check` (`gate.py --perf-only`) runs just this step after a flash; `make perf-baseline`
             (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/MATH_SELFTEST.md
 
-  Only with K2_WEB=1 (env or `make K2_WEB=1 gate`), which also puts the node tests back into step 9:
+  Only with K2_WEB=1 (env or `make K2_WEB=1 gate`):
  13 net     the K2_NET=1 variant (off by default) in build-net/: -Werror build, layout invariants, stack budget, map
  14 specrows the K2_PDSPEC=1 K2_SPECROWS=1 variant (off by default: the per-transition list does not fit the shipping
             image) in build-specrows/: the same checks
@@ -542,12 +542,13 @@ def step_perf():
 
 
 WEB = os.environ.get("K2_WEB") == "1"   # the web parts (Makefile K2_WEB): off by default
+NODE = os.environ.get("K2_WEBUSB", "1") == "1"   # the node web tests follow the WebUSB transport (Makefile K2_WEBUSB)
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids), ("64-bit integer guard", step_64bit),
          ("plain string literal guard", step_strings),
-         ("tests (C++, Python" + (", node)" if WEB else "; web off)"), step_tests),
+         ("tests (C++, Python" + (", node)" if NODE else "; node off)"), step_tests),
          ("sanitizers: host tests under ASan/UBSan, g++ and clang (docker)", step_sanitize), ("size report", step_size),
          ("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant),
