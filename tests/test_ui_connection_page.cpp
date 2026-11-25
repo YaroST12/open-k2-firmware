@@ -3777,6 +3777,220 @@ static void test_source_tab_hero_follows_the_pdp() {
     g_stub.vdm = {}; g_stub.caps = {};
 }
 
+// Overview slices, facts only (user decision 2026-11-25): a small line only when it adds a fact the head and chips lack; no
+// action hints. Every reachable slice state is dumped (k2_slice_<state>_rot<N>.panel) for the before/after renders.
+static int slice_line_ink(int idx, int line) {
+    const int sy[3] = {2, 81, 160};
+    const int y0 = sy[idx] + (line == 0 ? 47 : 61), x0 = kOppRailThickness + 8, x1 = kOppRailThickness + 200;
+    int n = 0;
+    for (int y = y0; y < y0 + 13; y++) {
+        const uint16_t ref = g_panel[y * LCD_WIDTH + kOppRailThickness + 204];
+        for (int x = x0; x < x1; x++) n += g_panel[y * LCD_WIDTH + x] != ref;
+    }
+    return n;
+}
+
+static void slice_dump(Ui &ui, uint32_t &t, const char *state, bool all_rot = false) {
+    t = run_ticks(ui, t, 30);   // past the wake toast
+    for (int r = 0; r < (all_rot ? 4 : 1); r++) {
+        ui.set_rotation(r, t += 100);
+        settle(ui, t);
+        char name[64];
+        std::snprintf(name, sizeof name, "k2_slice_%s_rot%d", state, r);
+        dump_panel(name);
+    }
+    if (all_rot) {
+        ui.set_rotation(0, t += 100);
+        settle(ui, t);
+    }
+}
+
+// The page's offer book outlives a Ui (the previous case's charger would show LAST): a new session empties it.
+static Ui &blank_ui() {
+    static uint32_t session = 1000;
+    Ui &ui = fresh_ui();
+    g_stub.session = ++session;
+    held::reset();
+    return ui;
+}
+
+static void test_overview_slices_facts_only() {
+    {   // nothing anywhere: CHARGER No charger, CABLE Not read, SINK None, heads alone
+        Ui &ui = blank_ui();
+        g_stub.pm_online = true;
+        uint32_t t = open_overview(ui, 20000);
+        slice_dump(ui, t, "empty", true);
+        CHECK_EQ(slice_line_ink(0, 0) + slice_line_ink(0, 1), 0);
+        CHECK_EQ(slice_line_ink(2, 0) + slice_line_ink(2, 1), 0);
+    }
+    {   // a chipless cable probed alone: 60W PLAIN, one line (20V 3A)
+        Ui &ui = blank_ui();
+        g_stub.pm_online = true;
+        g_stub.pull_down = raclass::PullDown::None;
+        uint32_t t = open_overview(ui, 20000);
+        slice_dump(ui, t, "plain", true);
+        CHECK(slice_line_ink(1, 0) > 0);
+        CHECK_EQ(slice_line_ink(1, 1), 0);
+    }
+    {   // a chip on CC that did not answer
+        Ui &ui = blank_ui();
+        g_stub.pm_online = true;
+        g_stub.pull_down = raclass::PullDown::Cc1;
+        uint32_t t = open_overview(ui, 20000);
+        slice_dump(ui, t, "chip_silent");
+        CHECK_EQ(slice_line_ink(1, 0) + slice_line_ink(1, 1), 0);
+    }
+    {   // a charger waiting with Rp and no VBUS: Ready WAIT
+        Ui &ui = blank_ui();
+        g_stub.pm_online = true;
+        g_stub.rescan_result = rescan::Result::Cycled;
+        set_cc(3300, 8);
+        uint32_t t = run_ticks(ui, 12000, 10);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "waiting");
+        CHECK_EQ(slice_line_ink(0, 0) + slice_line_ink(0, 1), 0);
+    }
+    {   // a sleeping source: Ready ASLEEP
+        Ui &ui = blank_ui();
+        g_stub.pm_online = true;
+        asleep_port(ui);
+        uint32_t t = run_ticks(ui, 12000, 10);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "asleep");
+        CHECK_EQ(slice_line_ink(0, 0) + slice_line_ink(0, 1), 0);
+    }
+    {   // a dual-role bank toggling Rp
+        Ui &ui = blank_ui();
+        g_stub.pm_online = true;
+        g_stub.rescan_result = rescan::Result::Cycled;
+        uint32_t t = drp_ticks(ui, 12000, 15);
+        ui.open_place(bench::Place::Charger, t);
+        t = drp_ticks(ui, t, 60);
+        CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::DualRolePort));
+        while (ui.painting()) ui.tick(t += 2);
+        dump_panel("k2_slice_dual_role_rot0");
+    }
+    {   // a 5 V source drawn from with no PD seen: Missed PD, 0W live
+        Ui &ui = blank_ui();
+        g_stub.cc = 1; g_stub.pm.vbus_mv = 5030; g_stub.pm.current_ma = 70;
+        g_stub.pin = 1;                     // the K2 holds Rd: its own sink, nothing inline
+        g_stub.caps.valid = false;
+        g_stub.typec_ma_val = 1500;
+        uint32_t t = run_ticks(ui, 30000, 19);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "missed_pd");
+    }
+    {   // a 3 A Rp, no PD traffic, the K2 holds Rd: NO PD charger, K2 SELF sink
+        Ui &ui = blank_ui();
+        g_stub.pm.vbus_mv = 5000; g_stub.cc = 1;
+        g_stub.pin = 1;
+        uint32_t t = run_ticks(ui, 20000, 19);
+        set_cc(1678, 3300);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "no_pd_live");
+        CHECK(slice_line_ink(2, 0) > 0);     // the K2's own sink: live V A W, no restatement under it
+        CHECK_EQ(slice_line_ink(2, 1), 0);
+    }
+    {   // a load draws through the K2 with no PD seen: In use
+        Ui &ui = blank_ui();
+        g_stub.pm.vbus_mv = 5000; g_stub.cc = 1; g_stub.pd_seen_attach = true;
+        uint32_t t = run_ticks(ui, 20000, 58);
+        set_cc(1676, 3303);
+        g_stub.pm.current_ma = 400;
+        t = run_ticks(ui, t, 3);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "in_use");
+        CHECK_EQ(slice_line_ink(2, 1), 0);
+        g_stub.pm.current_ma = 0;
+    }
+    {   // charger, read cable and a sink's Request, sniffed inline
+        Ui &ui = blank_ui();
+        uint32_t t = 90000;
+        inline_pd_scene(ui, t);
+        g_stub.cable_seq++;                  // a scanned cable: it goes LAST on the detach too
+        slice_dump(ui, t, "inline_pd", true);
+        unplug_charger(ui, t);
+        slice_dump(ui, t, "inline_pd_last");
+        g_stub.em = {};
+    }
+    {   // a 140 W charger through a 60 W cable (bottleneck), then the charger throttles (PEAK)
+        Ui &ui = blank_ui();
+        make_inline(ui, 50000);
+        g_stub.pm_online = true; g_stub.pd_seen_attach = true;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = true; g_stub.caps.num_pdos = 3;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
+        g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        g_stub.em.valid = true; g_stub.em.vid = 0x0451; g_stub.em.pid = 0x1234; g_stub.em.vendor_str = "TI";
+        g_stub.em.speed_str = "USB4 Gen3"; g_stub.em.latency_str = "<10 ns (~1 m)";
+        g_stub.em.max_current_a = 3; g_stub.em.max_voltage_v = 20; g_stub.em.max_power_w = 60;
+        uint32_t t = run_ticks(ui, 51000, 12);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "bottleneck");
+        g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
+        t = run_ticks(ui, t, 12);
+        slice_dump(ui, t, "throttled");
+        g_stub.em = {};
+    }
+    {   // a 100 W charger with a chipless cable: LIMIT replaces PLAIN, so the line keeps "no chip"
+        Ui &ui = blank_ui();
+        make_inline(ui, 50000);
+        g_stub.pm_online = true; g_stub.pd_seen_attach = true;
+        g_stub.pull_down = raclass::PullDown::None;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        uint32_t t = run_ticks(ui, 51000, 12);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "plain_limit");
+    }
+    {   // a device read alone (DRP Identify)
+        Ui &ui = blank_ui();
+        g_stub.cc = 1; g_stub.pm_online = true; g_stub.pm.vbus_mv = 0;
+        uint32_t t = 12000;
+        for (; t <= 13400; t += 100) {
+            set_cc(0, (t / 100) % 2 == 0 ? 3300 : 0);
+            ui.tick(t);
+        }
+        g_stub.ident_current = true;
+        g_stub.ident.state = pd::IdState::Done;
+        g_stub.ident.ok_mask = uint16_t((1u << int(pd::IdStep::Identity)) | (1u << int(pd::IdStep::SinkCap)) |
+                                        (1u << int(pd::IdStep::Revision)));
+        g_stub.ident_identity.valid = true; g_stub.ident_identity.vid = 0x18D1; g_stub.ident_identity.pid = 0x4EE7;
+        g_stub.ident_identity.vendor = "Google";
+        g_stub.ident.num_sink_pdos = 3;
+        g_stub.ident.sink_pdos = {0x3601912Cu, 0x0002D12Cu, 0xC0DC323Cu, 0, 0, 0, 0};
+        g_stub.ident.revision = 0x31200000u;
+        ui.open_place(bench::Place::Charger, t);
+        for (int i = 0; i < 12; i++) { set_cc(0, (t / 100) % 2 == 0 ? 3300 : 0); ui.tick(t += 100); }
+        while (ui.painting()) ui.tick(t += 2);
+        slice_dump(ui, t, "device_read");
+        g_stub.ident_current = false;
+    }
+    {   // self-powered with a 5 V draw through: live W on both ends, no action hint under it
+        Ui &ui = blank_ui();
+        g_stub.self_powered = true;
+        g_stub.cc = 1; g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 120;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        uint32_t t = run_ticks(ui, 20000, 5);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "live_5v", true);
+        CHECK(slice_line_ink(2, 0) > 0);
+        CHECK_EQ(slice_line_ink(2, 1), 0);
+        g_stub.self_powered = false;
+    }
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+}
+
 int main() {
     test_source_tab_hero_follows_the_pdp();
     test_source_tab_offer_groups_bank();
@@ -3873,5 +4087,6 @@ int main() {
     test_charger_slice_revision_chip_names_the_wire_revision();
     test_charger_slice_lim_chip_while_armed();
     test_stale_charger_slice_drops_lim_chip();
+    test_overview_slices_facts_only();
     return test_report("test_ui_connection_page");
 }
