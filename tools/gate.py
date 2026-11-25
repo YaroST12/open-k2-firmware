@@ -15,7 +15,7 @@
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
             tools/check_strings_allow.txt (tools/check_strings.py)
-  9 tests   make test (C++, Python, node; node follows K2_WEBUSB, on by default), then make test-specrows (the K2_SPECROWS=1 host pass: the
+  9 tests   make test (C++, Python, node; the web page tests always run), then make test-specrows (the K2_SPECROWS=1 host pass: the
             per-transition row tests that the default pass compiles out)
  10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
@@ -541,14 +541,13 @@ def step_perf():
         SKIPPED.append(("perf (device selftest)", reason))
 
 
-WEB = os.environ.get("K2_WEB") == "1"   # the web parts (Makefile K2_WEB): off by default
-NODE = os.environ.get("K2_WEBUSB", "1") == "1"   # the node web tests follow the WebUSB transport (Makefile K2_WEBUSB)
+WEB = os.environ.get("K2_WEB") == "1"   # Makefile K2_WEB: the K2_NET / K2_SPECROWS variant steps, off by default
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids), ("64-bit integer guard", step_64bit),
          ("plain string literal guard", step_strings),
-         ("tests (C++, Python" + (", node)" if NODE else "; node off)"), step_tests),
+         ("tests (C++, Python, node)", step_tests),
          ("sanitizers: host tests under ASan/UBSan, g++ and clang (docker)", step_sanitize), ("size report", step_size),
          ("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant),

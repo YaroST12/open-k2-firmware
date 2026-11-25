@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Node tests for the dashboard's tool clients in tools/web/k2proto.js: report-card rename/delete, the Black Box live read,
 // the lab hand-back and Apple readout, and the PD Spec Check (status, start, stop, blob). Byte vectors follow
-// include/k2/core/remote_proto.hpp and tools/k2_remote.py. Run: K2_WEB=1 node --test tests/test_k2tools.mjs
+// include/k2/core/remote_proto.hpp and tools/k2_remote.py. Run: node --test tests/test_k2tools.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
