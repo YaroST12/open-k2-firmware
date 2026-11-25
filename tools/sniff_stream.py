@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import k2_term  # noqa: E402
 import vooc_edges  # noqa: E402
 
 SYNC = 0xA5
@@ -74,6 +75,7 @@ def open_port(path):
     a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
     a[6][termios.VMIN], a[6][termios.VTIME] = 0, 0
     termios.tcsetattr(fd, termios.TCSANOW, a)
+    k2_term.enter_raw_fd(fd)   # no echo or prompt around the frames
     return fd
 
 

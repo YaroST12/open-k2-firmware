@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import k2_remote  # noqa: E402
+import k2_term  # noqa: E402
 import logdb  # noqa: E402
 
 HISTORY = os.path.expanduser("~/.k2sh_history")
@@ -129,6 +130,7 @@ class CdcShell:
                 import proto_lab
                 self.opener = proto_lab.SerialPort
             self.port = self.opener(ports[0])
+            k2_term.enter_raw(self.port.write, self.port.read)   # swallows the greeting; replies without echo or prompt
         return self.port
 
     def run(self, line, out=print):

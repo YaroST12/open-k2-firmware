@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import k2_term  # noqa: E402
 import logdb  # noqa: E402  K2LOG msg#id lines -> text (tools/logdb.py)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -253,7 +254,10 @@ def main(argv=None, port=None):
     name = a.name if a.mode == "script" else "run"
     path = new_log_path(name)
     try:
-        pt = port or SerialPort(a.port)
+        pt = port
+        if pt is None:
+            pt = SerialPort(a.port)
+            k2_term.enter_raw(pt.write, pt.read)   # replies without echo or prompt
     except OSError as e:
         print("cannot open %s: %s" % (a.port, e), file=sys.stderr)
         return 2
