@@ -370,7 +370,7 @@ test("the spec section is one wide cell per check, with rules above the family b
   const sp = P.decodeChargerSpecSection(Uint8Array.from(Buffer.from(fx.wire, "hex")));
   const out = CtGrid.layout([], { spec: sp });
   assert.equal(out.length, 27);
-  assert.deepEqual(out.filter((l) => l.section).map((l) => l.label), ["Accept", "PPS mono", "AVS mono", "Src rst"]);
+  assert.deepEqual(out.filter((l) => l.section).map((l) => l.label), ["Accept", "PPS mon", "AVS mon", "Src rst"]);
   const cell = (i) => out[i].cells[0];
   assert.equal(out[0].cells.length, 1);
   assert.deepEqual([cell(0).verdict, cell(0).label], ["pass", "2.5 ms"]);
@@ -409,8 +409,8 @@ test("layout B: each range line carries its spec word, and a split kind's merged
                                      "AVS: 5-21V/3.2A:pass spec:pass"]);
   const checks = got.slice(4);
   assert.equal(checks.length, 27 - 10);                                   // the PPS block (10 checks) left with the split
-  assert.ok(!checks.some((l) => /PPS mono|PPS lvl|PPS trk/.test(l)));
-  assert.ok(checks.some((l) => /^-- AVS mono:/.test(l)));
+  assert.ok(!checks.some((l) => /PPS mon|PPS lvl|PPS trk/.test(l)));
+  assert.ok(checks.some((l) => /^-- AVS mon:/.test(l)));
   // a range with no spec cells of its own: "-", no fill
   const none = lines(steps.slice(0, 4), { spec: Object.assign({}, sp, { ranges: [] }) });
   assert.equal(none[1], "-- PPS: 5-21V/3.2A:pass -:none");

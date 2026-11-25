@@ -233,7 +233,7 @@ test("charger-test stage table matches the firmware enum and k2_remote.py", () =
 // status table their lower-case form, in k2_remote.py and here alike.
 test("charger-test state words match the firmware names and k2_remote.py", () => {
   const cpp = readFileSync(path.join(here, "../src/chargertest/charger_test.cpp"), "utf8")
-    .match(/names\[\] = \{("Setup"[^}]*)\}/);
+    .match(/names\[\] = \{((?:K2_P\()?"Setup"[^}]*)\}/);
   assert.ok(cpp, "name(State) not found in src/chargertest/charger_test.cpp");
   const firmware = Array.from(cpp[1].matchAll(/"([^"]+)"/g), (m) => m[1]);
   const py = readFileSync(path.join(here, "../tools/k2_remote.py"), "utf8").match(/^TEST_STATES = \[([^\]]*)\]/m);
@@ -405,8 +405,12 @@ test("charger-test unavailable revisions and protocols only SKIP with concrete r
     bad[9] = 4; bad[10] = row[10] === 20 ? 4 : 20;
     assert.throws(() => P.decodeChargerTest(testPage(meta, 0, [bad])), P.FrameError);
   }
+  // a row contradicting the negotiated wire revision only warns (k2proto.js, like k2_remote.py), it still decodes
   const wrongWire = new Uint8Array(TEST_ROWS[0]); wrongWire[0] = 0;
-  assert.throws(() => P.decodeChargerTest(testPage(meta, 0, [wrongWire])), P.FrameError);
+  const warn = console.warn, warned = [];
+  console.warn = (...a) => warned.push(a.join(" "));
+  try { assert.doesNotThrow(() => P.decodeChargerTest(testPage(meta, 0, [wrongWire]))); } finally { console.warn = warn; }
+  assert.ok(warned.length > 0, "the wire mismatch is warned");
 });
 
 test("charger-test schema2: every EPR skip names its reason (mirrors ct::explanation)", () => {
@@ -1428,19 +1432,19 @@ test("fc levels mirror the on-device trigger page (include/k2/ui/ui_trigger.hpp)
 });
 
 test("core ids: pages and the extended fast-charge names", () => {
-  // 8 rotation pages since the Ripple page (ui_types.hpp Page); tests/test_page_names.py checks the firmware enum itself
-  assert.deepEqual(P.PAGES, ["home", "detail", "chargertest", "lines", "tools", "settings", "graphs", "ripple"]);
-  assert.equal(P.decodeState(u8(4, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name, "tools");
-  assert.equal(P.decodeState(u8(5, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name, "settings");
-  assert.equal(P.decodeState(u8(6, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name, "graphs");
-  assert.equal(P.decodeState(u8(7, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name, "ripple");
-  assert.equal(P.decodeState(u8(8, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name, "tools/trigger");
-  assert.equal(P.decodeState(u8(9, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name, "tools/emarker");
-  assert.equal(P.pageName(14), "settings/usblink");
-  assert.equal(P.pageName(15), "settings/autorotate");
-  assert.equal(P.pageName(16), "tools/cards");
-  assert.equal(P.pageName(18), "tools/connection");
-  assert.equal(P.pageName(19), "tools/diag");
+  // 7 rotation pages since the Tools page left the ring (ui_types.hpp Page); tests/test_page_names.py checks the enum itself
+  assert.deepEqual(P.PAGES, ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"]);
+  const st = (i) => P.decodeState(u8(i, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0))).page_name;
+  assert.equal(st(4), "settings");
+  assert.equal(st(5), "graphs");
+  assert.equal(st(6), "ripple");
+  assert.equal(st(7), "tools/trigger");
+  assert.equal(st(8), "tools/emarker");
+  assert.equal(P.pageName(13), "settings/usblink");
+  assert.equal(P.pageName(14), "settings/autorotate");
+  assert.equal(P.pageName(15), "tools/cards");
+  assert.equal(P.pageName(17), "tools/connection");
+  assert.equal(P.pageName(18), "tools/diag");
   assert.equal(P.pageName(99), "99");
   assert.equal(P.decodeState(u8(0, 0, 0, 0, 0, 0, 0, 0, ...new Array(16).fill(0), ...new Array(14).fill(0).map((_, i) => i === 12 ? 22 : 0))).fc, "USB DATA");
 });
@@ -2430,7 +2434,7 @@ test("memory: a short payload is a FrameError, and the call sends command 0x36",
 });
 
 test("memory: the Memory page has a name and the dashboard card is wired", () => {
-  assert.equal(P.pageName(8 + 18), "settings/memory");
+  assert.equal(P.pageName(P.PAGES.length + P.MENUS.indexOf("memory")), "settings/memory");
   const html = readFileSync(path.join(here, "../tools/web/k2.html"), "utf8");
   assert.match(html, /id="c-memory"[^>]*data-page="device"/);
   assert.match(html, /K2Kit\.kvTableHtml/);
