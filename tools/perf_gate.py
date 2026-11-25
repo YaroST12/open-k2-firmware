@@ -230,6 +230,9 @@ def run_selftest(port=PORT, timeout=SERIAL_TIMEOUT_S):
         time.sleep(0.3)
         while select.select([fd], [], [], 0.1)[0]:
             os.read(fd, 4096)
+        sys.path.insert(0, str(ROOT / "tools"))
+        import k2_term
+        k2_term.enter_raw_fd(fd)   # the selftest text without echo or prompt
         os.write(fd, b"\r\nselftest\r\n")
         out, t0 = b"", time.monotonic()
         while time.monotonic() - t0 < timeout:

@@ -34,6 +34,7 @@
 #if K2_SELFTEST
 #include "k2/core/math_selftest.hpp"
 #endif
+#include "k2/core/math_opt.hpp"
 #include "k2/core/memstat.hpp"
 #include "k2/core/shell.hpp"
 #include "k2/core/strpack.hpp"
@@ -99,6 +100,11 @@ void put_raw(std::string_view s) {
 }
 
 void put_impl(std::string_view s) {
+    // Text from outside the shell while the prompt is shown: erase the line first, the shell redraws it from poll.
+    if (detail::g_shell_ptr->prompt_visible()) {
+        put_raw("\r\x1b[K"); // k2-plain: VT100 control
+        detail::g_shell_ptr->redraw_later();
+    }
     if (!strpack::is_packed(s)) return put_raw(s);
     strpack::Reader r(s.data());
     char buf[64];
@@ -125,7 +131,12 @@ inline void put(std::string_view s) { detail::put(s); }
 void tap(std::string_view line) {
     if (!g_log_on || !g_session || usb::cdc_hold() || g_putting) return;   // a screenshot owns the pipe; or a put() is mid-text
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.remove_suffix(1);
-    if (tud_cdc_write_available() < line.size() + 2) return;
+    const bool erase = detail::g_shell_ptr->prompt_visible();   // the prompt line goes first, poll redraws it
+    if (tud_cdc_write_available() < line.size() + 2 + (erase ? 4 : 0)) return;
+    if (erase) {
+        tud_cdc_write("\r\x1b[K", 4); // k2-plain: VT100 control
+        detail::g_shell_ptr->redraw_later();
+    }
     tud_cdc_write(line.data(), static_cast<std::uint32_t>(line.size()));
     tud_cdc_write("\r\n", 2);
 }
@@ -1075,6 +1086,27 @@ struct Hw final : shell::Backend {
 
     void log_stream(bool on) override { g_log_on = on; }
 
+    bool streaming() override { return dpsniff::streaming() || dbg_hw::running(); }
+
+    void top_line() override {
+        char b[120];
+        std::size_t n = 0;
+        auto add = [&](const char* f, auto... a) { n += fmt::format(std::span<char>(b + n, sizeof b - n), f, a...); };
+        if (const auto pm = power::read()) {
+            const int ma = int(pm->current_ma);
+            add(K2_P("V=%dmV I=%dmA P=%umW"), int(pm->vbus_mv), ma,
+                unsigned(math::mw_of(std::uint32_t(pm->vbus_mv), std::uint32_t(ma < 0 ? -ma : ma))));
+        } else {
+            add(K2_P("V=n/a I=n/a P=n/a"));
+        }
+        if (const auto r = adc::read()) add(K2_P(" cc1=%d cc2=%d"), int(r->cc1_mv), int(r->cc2_mv));
+        add(K2_P(" fc=%s"), fastcharge::name(fastcharge::label()));
+        const pd::Contract& k = fusb302::contract();
+        if (k.valid) add(K2_P(" pd=%dmV/%dmA"), int(k.mv), int(k.op_ma));
+        else add(K2_P(" pd=none"));
+        put({b, n});
+    }
+
     const char* drive(bool dp, dpdm::Drive d) override {
         if (d != dpdm::Drive::HiZ) {
             if (fctrig::status().state != fc::State::Idle || g_ui->ports_busy()) return "busy";
@@ -1204,6 +1236,7 @@ shell::Shell g_shell{g_hw};
 // The session ended: back to 5 V and passive idle.
 void session_end_impl() {
     g_session = false;
+    g_shell.close();
     g_log_on = false;
     if (dpsniff::streaming()) dpsniff::cancel();
     dbg_hw::stop();
