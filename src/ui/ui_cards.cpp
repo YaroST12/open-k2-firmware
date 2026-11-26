@@ -15,6 +15,7 @@
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_style.hpp"
+#include "k2/ui/result_tone.hpp"
 #include "k2/ui/text.hpp"
 
 namespace k2 {
@@ -35,35 +36,12 @@ inline void put_fp(StrBufBase &s, uint32_t fp) { s.put_hex(fp, 8); }
 
 constexpr unsigned kHandshakeDv = 55;   // a group whose highest passing voltage is 5 V got a handshake, not a charge level
 
-// The open card: a 36 px head, then rows of 14 px (S12 text, a hairline on the top line). Row 0 is PD fixed, then one row per
-// range, a static Handover row, an optional QC4+/QC5 fact row, then the tested legacy groups in two half-width columns.
-constexpr int16_t kDY = 60, kDP = 14;
-constexpr int16_t kColW0 = 103, kColX1 = 104;   // the left column ends at the divider on x103 (208 px canvas)
+// The open card: a 36 px head, then the verdict grid from kDY (cards_grid) down to the footer.
+constexpr int16_t kDY = 60;
 constexpr int kPdWhyPx = 120;                   // the PD fixed row's cause: x84 .. the right margin
-constexpr int16_t kRightEdge = 202;            // value right edge of the full-width rows (208 px canvas)
 
 struct Sel { bool range; unsigned idx; };       // range: index into Card::range, else the ct::Group number
 
-// Rows of the QC4+/QC5 fact: 0 without a label; 1 when "Name (justification)" fits the 208 px of an S12 line; else 2, the name
-// and under it the justification ("via PPS 3.3-21V 6.25A").
-int qc_fact_lines(const rc::Card &c) {
-    char t[48];
-    if (!rc::qc_label_text(c, t, sizeof t)) return 0;
-    return text_width(kLabelFont, t) <= 208 - 16 ? 1 : 2;
-}
-
-// Top of the first legacy row (its hairline). `mi`: the card has the Xiaomi fact line (CardsPage::mi_, from its stored block).
-int16_t legacy_y(const rc::Card &c, bool mi) {
-    return int16_t(kDY + kDP * (1 + c.n_ranges) + kDP + kDP * qc_fact_lines(c) +
-                     (rc::oppo_note(c) ? kDP : 0) + (rc::scp_cap_ma(c) ? kDP : 0) + (mi ? kDP : 0));
-}
-int legacy_cap(const rc::Card &c, bool mi) {
-    int per_col = 0;
-    while (legacy_y(c, mi) + kDP * per_col + kDP < kFooterY) per_col++;
-    int n = 0;
-    for (unsigned g = 1; g < rc::kGroups; g++) n += c.group[g].verdict != rc::GV::None && !rc::folded(c, g);   // the VOOC family once
-    return std::min(n, 2 * per_col);
-}
 Sel sel_at(const rc::Card &c, int row) {
     if (row <= 0) return {false, 0};
     if (row <= int(c.n_ranges)) return {true, unsigned(row - 1)};
@@ -74,16 +52,6 @@ Sel sel_at(const rc::Card &c, int row) {
     }
     return {false, 0};
 }
-
-struct Slot { int16_t x, y, w; };
-Slot cell_at(const rc::Card &c, int row, bool mi) {
-    if (row <= int(c.n_ranges)) return {0, int16_t(kDY + kDP * row), 208};
-    const int k = row - 1 - int(c.n_ranges);
-    return {int16_t((k & 1) ? kColX1 : 0), int16_t(legacy_y(c, mi) + kDP * (k / 2)), int16_t((k & 1) ? 104 : kColW0)};
-}
-
-constexpr kit::KvLayout kHandover = {kDY, kDP, 8, &kLabelFont, &kLabelFont, 80, 24, Align::Left};
-constexpr int16_t kMiValueX = 80;   // the Xiaomi fact's value, in the Handover row's value column
 
 // Every verdict marker of a card is the Results grid's tone (report_card::tone, result_layout::roll_up): green all passed, amber
 // some or capped, red none passed, grey nothing offered or nothing ran.
@@ -119,20 +87,6 @@ uint16_t tone_color(tone::Tone t) { return tone_meta(t).color; }
     if (marked_width(f, s) > max_px) K2_TRUNC_NOTE(trunc::Kind::Cut, s, max_px);
     draw_marked_text(c, f, x, y, s, fg, bg);
 }
-// Same, right-aligned so that it ends at `right`; `left` is the end of whatever is to its left (the box is right - left).
-[[gnu::noinline]] void put_marked_right(const Surface &c, const Font &f, int16_t right, int16_t left, int16_t y, std::string_view s, uint16_t fg, uint16_t bg K2_TRUNC_DECL) {
-    put_marked(c, f, int16_t(right - marked_width(f, s)), y, right - left, s, fg, bg K2_TRUNC_ARG);
-}
-// The name of a card row. Struck through (the Results grid's skip look, dim ink) only for a unit that was really skipped; a unit
-// that never answered (a protocol the charger does not carry) is plain dim, like its dash glyph. A tested row is plain text.
-[[gnu::noinline]] void card_name(const Surface &c, int16_t x, int16_t y, int max_px, std::string_view name, tone::Tone t, bool struck, uint16_t bg) {
-    if (struck) {
-        if (marked_width(kLabelFont, name) > max_px) K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, name, max_px);
-        kit::draw_struck_text(c, kLabelFont, x, y, name, kDim, bg);
-    } else {
-        put_line(c, kLabelFont, x, y, max_px, name, t == tone::Tone::Skip || t == tone::Tone::Pending ? kDim : kText, bg);
-    }
-}
 // The Verdict word of a sheet: the tone of the card's rows. Grey is "Skipped" for a unit that was skipped, "No reply" for a
 // protocol that never answered, "Not run" for a range with no step measured; a Light card's Noted rows are "Detected" (a group
 // that answered at 5 V) and "Advertised" (a range it only listed). `listed`: a green row of a Light card that only lists what the
@@ -156,7 +110,7 @@ void cards_mi_text(const rc::deep::MiSection &m, StrBuf<32> &out) {
     if (!m.chain) return;
     if (m.chain != mi_unlock::kCodeVerified && m.chain != mi_unlock::kCodeFinished) { out.put(mi_unlock::chain_text(m.chain).view()); return; }
     if (!m.n) { out.put(K2_P("done, no new modes")); return; }
-    constexpr int kBoxPx = kRightEdge - kMiValueX;   // the value's box on the fact line, beside the "Xiaomi" key
+    constexpr int kBoxPx = kMiBoxPx;   // the value's box on the Notes sheet, beside the "Xiaomi" key
     for (int pass = 0; pass < 2; ++pass) {   // the words for a mode not tested, then the dash when they do not fit
         out.clear();
         for (unsigned i = 0; i < m.n; ++i) {
@@ -403,6 +357,7 @@ SheetRow *sheet_add(CardSheet &s, const char *key, uint16_t color, std::string_v
     SheetRow &r = s.row[s.n++];
     r.key = key;
     r.verdict = false;
+    r.marked = false;
     r.glyph = kit::Verdict::None;
     r.color = color;
     if (v.size() <= std::size_t(kSheetBox)) {
@@ -505,6 +460,220 @@ void sheet_verdict(CardSheet &s, tone::Tone t, const char *word) {
     if (own && r.detail) { StrBuf<8> d; d.put_u32(r.detail); sheet_add_num(out, K2_P("Detail code"), kDim, d.view()); }
 }
 
+[[gnu::noinline]] void cards_notes_sheet(const rc::Card &c, std::string_view mi, CardSheet &out) {
+    out.n = 0;
+    StrBuf<32> ho;
+    cards_handover_text(c, ho);
+    const bool ho_bad = c.handover == charger_test::HandoverOutcome::Fault || c.handover == charger_test::HandoverOutcome::Reboot;
+    sheet_add(out, K2_P("Handover"), ho_bad ? kError : c.handover != charger_test::HandoverOutcome::NotTried ? kText : kDim,
+              pg::stash_str(out.note, sizeof out.note, ho.view()));
+    if (rc::qc_label_text(c, out.text[0], sizeof out.text[0])) { out.texts = 1; sheet_add(out, "QC", kText, out.text[0]); }
+    if (const char *note = rc::oppo_note(c)) sheet_add(out, "OPPO", kDim, note);
+    if (rc::scp_note(c, out.text[1], sizeof out.text[1])) { out.texts = 2; sheet_add(out, "SCP", kDim, out.text[1]); }
+    if (!mi.empty())
+        if (SheetRow *r = sheet_add(out, K2_P("Xiaomi"), kText, {})) { r->line[0] = mi; r->marked = true; }
+}
+
+// ---- the verdict grid ------------------------------------------------------------------------------
+
+namespace {
+// The legacy groups as the charger test's algorithms: the grid's sections (result_layout::section_of) follow the Results'.
+constexpr charger_test::Algorithm kGroupAlg[rc::kGroups] = {
+    charger_test::Algorithm::Pd3Fixed, charger_test::Algorithm::Qc2, charger_test::Algorithm::Qc3, charger_test::Algorithm::Qc3Plus,
+    charger_test::Algorithm::Afc, charger_test::Algorithm::Fcp, charger_test::Algorithm::Scp, charger_test::Algorithm::Vooc,
+    charger_test::Algorithm::SuperVooc, charger_test::Algorithm::SuperVooc65, charger_test::Algorithm::Ufcs, charger_test::Algorithm::Vivo};
+static_assert(std::size(kGroupAlg) == unsigned(charger_test::Group::Count), "one algorithm per group");
+
+int legacy_count(const rc::Card &c) {
+    int n = 0;
+    for (unsigned g = 1; g < rc::kGroups; g++) n += c.group[g].verdict != rc::GV::None && !rc::folded(c, g);   // the VOOC family once
+    return n;
+}
+int unit_count(const rc::Card &c) { return 1 + int(c.n_ranges) + legacy_count(c) + 1; }   // PD, ranges, legacy, Notes
+bool is_notes(const rc::Card &c, int u) { return u == unit_count(c) - 1; }
+
+// The room of cell i of a line of n (the kit's own geometry).
+int16_t cell_room(int16_t width, int n, int i) { return kit::result_cell_rect(Surface{0, 0, width, 0}, 0, 24, n, i).w; }
+int cell_need(const GridCell &g) { return text_width(kSmall, g.label) + 4 + (g.sweep ? kit::kSweepMarkW : 0); }
+// A cell's own copy of a text (plain or packed).
+template <std::size_t N>
+void cell_text(char (&dst)[N], std::string_view s) {
+    char tmp[kGridLabel];
+    s = strpack::unpack_rt(s, tmp, sizeof tmp);
+    const std::size_t n = std::min(s.size(), N - 1);
+    std::memcpy(dst, s.data(), n);
+    dst[n] = 0;
+}
+
+// One unit's cells, in order.
+struct GridBuild {
+    UnitCells &cell;
+    int16_t width;
+    int n = 0;
+    GridCell *add(kit::Verdict v, std::string_view label) {
+        if (n >= kit::kResultMaxCells) return nullptr;
+        GridCell &c = cell[n++];
+        c = GridCell{};
+        c.verdict = v;
+        cell_text(c.label, label);
+        return &c;
+    }
+    GridCell *add_dv(kit::Verdict v, unsigned dv) {
+        StrBuf<12> t;
+        put_volts(t, dv);
+        return add(v, t.view());
+    }
+    // A unit that never ran, or ran with no level to show: one cell, its words (or `fallback` when they are wider than the line).
+    void add_word(kit::Verdict v, const char *word, const char *fallback) {
+        char full[48];
+        const std::string_view w = strpack::unpack_rt(word, full, sizeof full);
+        add(v, text_width(kSmall, w) + 4 <= cell_room(width, 1, 0) ? w : std::string_view(fallback));
+    }
+};
+
+// Lays a unit's cells out on lines: as many beside each other as fit, the rest on continuation lines.
+void lay_unit(CardGrid &g, const UnitCells &cell, int cells, int unit, bool section, int16_t width) {
+    int k = 0;
+    bool head = true;
+    while (k < cells && g.lines < kGridLines) {
+        int n = 1;
+        for (; k + n < cells; ++n) {
+            bool fit = true;
+            for (int i = 0; i <= n; ++i) fit &= cell_need(cell[k + i]) <= cell_room(width, n + 1, i);
+            if (!fit) break;
+        }
+        g.line[g.lines++] = {uint8_t(unit), uint8_t(k), uint8_t(n), head, head && section};
+        head = false;
+        k += n;
+    }
+}
+
+// Per-level cells: a level's own verdict (pass, fail, skip) through the Results' tone table.
+kit::Verdict level_verdict(rc::GV v) {
+    result_layout::Tally t;
+    t.pass = v == rc::GV::Pass; t.fail = v == rc::GV::Fail; t.skip = v == rc::GV::Skip;
+    return tone_verdict(result_layout::roll_up(t));
+}
+
+constexpr unsigned kSprTopDv = 210;   // a fixed level above it is an EPR level (28 V and up)
+
+void pd_cells(GridBuild &b, const rc::Card &c) {
+    const rc::GroupResult &r = c.group[0];
+    struct Item { unsigned dv; kit::Verdict v; };
+    Item items[2 + rc::kEprLevels];
+    int n = 0;
+    const unsigned top = rc::detail::dv_round(r.max_mv), fail = rc::detail::dv_round(r.fail_mv);
+    bool fail_is_epr = false;
+    for (const rc::EprLevel &e : c.epr) fail_is_epr |= e.r.verdict != rc::GV::None && e.dv == fail;
+    if (top && top <= kSprTopDv) items[n++] = {top, kit::Verdict::Pass};   // the highest SPR level that passed
+    if (fail && !fail_is_epr) items[n++] = {fail, kit::Verdict::Fail};
+    for (const rc::EprLevel &e : c.epr)
+        if (e.r.verdict != rc::GV::None && e.dv) items[n++] = {e.dv, level_verdict(e.r.verdict)};
+    std::sort(items, items + n, [](const Item &a, const Item &z) { return a.dv < z.dv; });
+    for (int i = 0; i < n; ++i) b.add_dv(items[i].v, items[i].dv);
+    if (n) return;
+    const tone::Tone t = tone::group(c, 0);
+    if (t == tone::Tone::Pass) b.add(tone_verdict(t), K2_PSV("advertised"));   // a Light run lists the PD offer, nothing measured
+    else b.add_word(t == tone::Tone::Fail ? kit::Verdict::Fail : kit::Verdict::None, rc::group_why(0, r), K2_P("see detail"));
+}
+
+void range_cells(GridBuild &b, const rc::Card &c, unsigned i) {
+    const rc::Range &r = c.range[i];
+    const tone::Tone t = tone::range(c, r);
+    StrBuf<32> rg;
+    cards_range_text(r, rg);
+    GridCell *cell = b.add(tone_verdict(t), rg.view());
+    if (!cell) return;
+    StrBuf<8> am;
+    cards_amps_text(r.ma, am);
+    cell_text(cell->cur, am.view());
+    cell->sweep = i < c.sweep.size() && c.sweep[i] != rc::Card::SweepSum{};
+    StrBuf<16> st;
+    cards_range_status_text(c, r, st);
+    if (st.view().size()) b.add(r.fail_dv && !tone::capped(c) ? kit::Verdict::Fail : kit::Verdict::Partial, st.view());
+}
+
+void legacy_cells(GridBuild &b, const rc::Card &c, unsigned g) {
+    const rc::GroupResult &r = c.group[g];
+    const tone::Tone t = tone::group(c, g);
+    const unsigned top = rc::detail::dv_round(r.max_mv), fail = rc::detail::dv_round(r.fail_mv);
+    if (rc::group_handshake_ok(r)) { b.add(tone_verdict(t), K2_PSV("handshake ok")); return; }
+    if (rc::group_detected(r)) { b.add(tone_verdict(t), K2_PSV("detected")); return; }
+    if (r.verdict == rc::GV::Pass) {
+        if (top) b.add_dv(tone_verdict(t), top);
+        else b.add(tone_verdict(t), "pass");
+        return;
+    }
+    if (r.verdict == rc::GV::Fail && top) {   // answered, then a higher level failed
+        b.add_dv(kit::Verdict::Pass, top);
+        if (fail) b.add_dv(kit::Verdict::Fail, fail);
+        else b.add(kit::Verdict::Fail, "fail");
+        return;
+    }
+    // Never answered (a fail with nothing passing: the Results' "no reply"), or skipped: grey, the reason.
+    if (t == tone::Tone::Skip && r.verdict == rc::GV::Fail) { b.add(kit::Verdict::None, K2_PSV("no reply")); return; }
+    b.add_word(t == tone::Tone::Fail ? kit::Verdict::Fail : kit::Verdict::None, rc::group_why(g, r), K2_P("see detail"));
+}
+
+unsigned notes_count(const rc::Card &c, bool mi) {
+    char t[48];
+    return 1u + (rc::qc_label_text(c, t, sizeof t) ? 1u : 0u) + (rc::oppo_note(c) ? 1u : 0u) + (rc::scp_note(c, t, sizeof t) ? 1u : 0u) + (mi ? 1u : 0u);
+}
+}  // namespace
+
+int CardGrid::first_line(int unit) const {
+    for (int l = 0; l < lines; ++l)
+        if (line[l].unit == unit) return l;
+    return 0;
+}
+int CardGrid::last_line(int unit) const {
+    int last = 0;
+    for (int l = 0; l < lines; ++l)
+        if (line[l].unit == unit) last = l;
+    return last;
+}
+
+std::string_view cards_unit_label(const rc::Card &c, int u) {
+    if (u == 0) return K2_PSV("PD");
+    if (is_notes(c, u)) return K2_PSV("Notes");
+    const Sel s = sel_at(c, u);
+    return s.range ? rc::detail::alg_label(c.range[s.idx].alg) : rc::group_word(s.idx);
+}
+
+[[gnu::noinline]] int cards_unit_cells(const rc::Card &c, bool mi, int u, int16_t width, UnitCells &out) {
+    GridBuild b{out, width};
+    if (u == 0) {
+        pd_cells(b, c);
+    } else if (is_notes(c, u)) {
+        StrBuf<12> t;
+        const unsigned n = notes_count(c, mi);
+        t.put_u32(n).put(n == 1 ? K2_P(" note") : K2_P(" notes"));
+        b.add(kit::Verdict::None, t.view());
+    } else if (u < unit_count(c)) {
+        const Sel s = sel_at(c, u);
+        if (s.range) range_cells(b, c, s.idx);
+        else legacy_cells(b, c, s.idx);
+    }
+    return b.n;
+}
+
+[[gnu::noinline]] void cards_grid(const rc::Card &c, bool mi, int16_t width, CardGrid &out) {
+    out.lines = 0;
+    out.units = uint8_t(unit_count(c));
+    UnitCells cells;
+    result_layout::Section prev = result_layout::Section::UsbPd;
+    for (int u = 0; u < out.units; ++u) {
+        bool section = u == 0 || is_notes(c, u);   // PD opens the grid, Notes its own block
+        const Sel s = sel_at(c, u);
+        if (u > int(c.n_ranges) && !is_notes(c, u)) {   // a legacy protocol: a rule where the Results' section changes
+            const result_layout::Section sec = result_layout::section_of(kGroupAlg[s.idx]);
+            section = sec != prev;
+            prev = sec;
+        }
+        lay_unit(out, cells, cards_unit_cells(c, mi, u, width, cells), u, section, width);
+    }
+}
+
 // ---- page ---------------------------------------------------------------------------------------
 
 void CardsPage::refresh() {
@@ -512,12 +681,13 @@ void CardsPage::refresh() {
     if (idx_ >= n_) idx_ = n_ > 0 ? n_ - 1 : 0;
 }
 
-int CardsPage::rows() const { return 1 + int(cur_.n_ranges) + legacy_cap(cur_, !mi_.view().empty()); }
+int CardsPage::rows() const { return std::max<int>(grid_data_.units, 1); }
 
 void CardsPage::load_cur() {
     cur_ = rc::Card{};
     mi_.clear();
     if (n_ > 0 && rc::hw::get(nums_[idx_], cur_)) cards_mi_text(rc::deep::read_mi(rc::hw::ext(cur_.card_no)), mi_);
+    cards_grid(cur_, !mi_.view().empty(), ctx_.content.w, grid_data_);
 }
 
 // The shown card as a share record, then the share view.
@@ -538,7 +708,6 @@ void CardsPage::enter() {
     refresh();
     painted_ = false;
     content_sig_ = 0;
-    prev_row_ = -1;
     foot_.invalidate();
 }
 
@@ -572,6 +741,7 @@ bool CardsPage::on_event(Event e) {
             if (n_ == 0) return true;
             mode_ = Mode::Detail;
             row_ = 0;
+            load_cur();   // the units +/- moves over, before the first paint
             painted_ = false;
             return true;
         }
@@ -583,8 +753,7 @@ bool CardsPage::on_event(Event e) {
         return false;   // BACK pops the menu
     case Mode::Detail:
     case Mode::Group:
-        if (e.button == Button::Plus || e.button == Button::Minus) {   // move the focus over the rows
-            load_cur();
+        if (e.button == Button::Plus || e.button == Button::Minus) {   // move the focus over the units (cur_ and its grid are loaded)
             row_ = std::clamp(row_ + (e.button == Button::Plus ? 1 : -1), 0, rows() - 1);
             painted_ = false;
             return true;
@@ -664,9 +833,9 @@ void CardsPage::update(uint32_t now_ms) {
     if (painted_ && msig == sig_) return;
     sig_ = msig;
     // Navigation-only change (or continuing a sliced list draw): no body wipe; the list writes only the rows that changed,
-    // the card moves its focus bar.
+    // the card's grid repaints the rows whose focus or place changed.
     if (mode_ == Mode::List) { if (n_ > 0) paint_list(false); }
-    else if (mode_ == Mode::Detail) move_focus();
+    else if (mode_ == Mode::Detail) paint_grid();
     painted_ = !(ctx_.budget && ctx_.budget->more);
 }
 
@@ -741,85 +910,34 @@ void CardsPage::paint_head(kit::Verdict v, std::string_view title, std::string_v
     else put_line(c, kLabelFont, 8, 44, c.w - 16, sub, kDim, kBg);
 }
 
-[[gnu::noinline]] static void draw_cell_head(const Surface &c, int16_t vx, int16_t vy, int16_t nx, int16_t ty, int max_px,
-                                             std::string_view name, tone::Tone t, bool struck, uint16_t bg) {
-    kit::draw_verdict(c, vx, vy, 12, 12, to_kit(t), "", bg);
-    card_name(c, nx, ty, max_px, name, t, struck, bg);
-}
-
-// One row of the open card, repainted in place: the interior of its 14 px, the focus fill and bar, the verdict cell, the text.
-void CardsPage::paint_cell(int row, bool focused) {
-    const Surface &c = ctx_.content;
-    const rc::Card &cd = cur_;
-    const Slot g = cell_at(cd, row, !mi_.view().empty());
-    const uint16_t bg = focused ? kFocusT : kBg;
-    const int16_t ty = int16_t(g.y + kit::row_text_y(kDP, kLabelFont.height));
-    gfx_fill(c, g.x, int16_t(g.y + 1), g.w, int16_t(kDP - 1), bg);
-    if (focused) gfx_fill(c, g.x, int16_t(g.y + 1), 3, int16_t(kDP - 1), kFocus);
-    if (row == 0) {   // PD fixed
-        const rc::GroupResult &r = cd.group[0];
-        const tone::Tone pt = tone::group(cd, 0);
-        draw_cell_head(c, 8, int16_t(g.y + 1), kit::kTextX, ty, 84 - 4 - kit::kTextX, K2_PSV("PD fixed"), pt, r.verdict == rc::GV::Skip, bg);
-        StrBuf<16> a, b;
-        cards_group_max_text(r, a);
-        cards_group_fail_text(r, b);
-        put_marked_right(c, kLabelFont, 150, 84, ty, a.view(), kVolt, bg);
-        if (b.view().size()) {
-            put_marked_right(c, kLabelFont, kRightEdge, 150, ty, b.view(), pt == tone::Tone::Fail ? kError : kCaution, bg);
-        } else if (pt != tone::Tone::Pass && !a.view().size() && (r.verdict == rc::GV::Fail || r.verdict == rc::GV::Skip)) {
-            StrBuf<24> why;
-            cards_pd_why_text(r, why);
-            put_line(c, kLabelFont, 84, ty, kPdWhyPx, why.view(), tone_color(pt), bg);
-        }
-    } else if (row <= int(cd.n_ranges)) {   // a PPS / AVS range
-        const rc::Range &r = cd.range[row - 1];
-        const tone::Tone rt = tone::range(cd, r);
-        constexpr int16_t kRangeX = 58;
-        draw_cell_head(c, 8, int16_t(g.y + 1), kit::kTextX, ty, kRangeX - 4 - kit::kTextX, rc::detail::alg_label(r.alg), rt,
-                       rt == tone::Tone::Skip, bg);
-        StrBuf<32> rg;
-        cards_range_text(r, rg);
-        put_line(c, kLabelFont, kRangeX, ty, kRightEdge - kRangeX, rg.view(), kVolt, bg);
-        int16_t end = int16_t(kRangeX + int(rg.view().size()) * kLabelFont.adv);   // the end of the left items; the status goes after it
-        StrBuf<8> am;
-        cards_amps_text(r.ma, am);
-        if (am.view().size()) {
-            const int16_t ax = int16_t(end + kLabelFont.adv);
-            put_line(c, kLabelFont, ax, ty, kRightEdge - ax, am.view(), kAmp, bg);
-            end = int16_t(ax + int(am.view().size()) * kLabelFont.adv);
-        }
-        StrBuf<16> st;
-        cards_range_status_text(cd, r, st);
-        put_marked_right(c, kLabelFont, kRightEdge, int16_t(end + kLabelFont.adv), ty, st.view(), tone_color(rt), bg);
-    } else {   // a legacy group, half width: verdict cell, name, the value right-aligned to the cell edge
-        const unsigned gi = sel_at(cd, row).idx;
-        const rc::GroupResult &r = cd.group[gi];
-        const tone::Tone gt = tone::group(cd, gi);
-        StrBuf<16> v;
-        cards_group_cell_text(r, v);
-        // The verdict cell already says pass or fail: drop the leading mark and a lone trailing cross.
-        std::string_view s = v.view();
-        if (!s.empty() && (s.front() == kMarkCheck || s.front() == kMarkCross)) s.remove_prefix(1);
-        if (!s.empty() && s.back() == kMarkCross) s.remove_suffix(1);
-        // Amber when part of the group passed: the handshake works, a higher level does not. A protocol that never answered is
-        // grey and says so ("no reply", the Results grid's wording), never a red cross with a target it never reached.
-        if (gt == tone::Tone::Skip && r.verdict == rc::GV::Fail) s = K2_P("no reply");
-        const uint16_t vc = gt == tone::Tone::Pass ? kVolt : gt == tone::Tone::Partial ? kCaution : kDim;
-        // The name's box ends 2 px before the value starts; the value's right edge is 2 px inside the cell.
-        const int16_t nx = int16_t(g.x + 17), vr = int16_t(g.x + g.w - 2);
-        const int vw = marked_width(kLabelFont, s);
-        const std::string_view name = rc::group_word(gi);   // "VOOC" for the whole family
-        draw_cell_head(c, int16_t(g.x + 4), int16_t(g.y + 1), nx, ty, vr - vw - 2 - nx, name, gt, r.verdict == rc::GV::Skip, bg);
-        put_marked_right(c, kLabelFont, vr, int16_t(nx + int(name.size()) * kLabelFont.adv), ty, s, vc, bg);
+// One line of the open card's grid; the cells view grid_data_ (built by load_cur), no store read per row.
+void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
+    CardsPage &p = *static_cast<CardsPage *>(self);
+    out = {};
+    if (index < 0 || index >= p.grid_data_.lines) return;
+    const GridLine &ln = p.grid_data_.line[index];
+    if (ln.head) out.label = cards_unit_label(p.cur_, ln.unit);
+    const int n = cards_unit_cells(p.cur_, !p.mi_.view().empty(), ln.unit, p.ctx_.content.w, p.cells_);
+    for (int k = 0; k < ln.n && ln.first + k < n; ++k) {
+        const GridCell &g = p.cells_[ln.first + k];
+        out.cells[k] = {g.verdict, g.label, g.cur, g.sweep};
     }
+    out.n = ln.n;
+    out.section = ln.section;
+    out.focus = ln.unit == p.row_;
 }
 
-// Detail +/-: the old and the new focused row repaint, nothing else.
-void CardsPage::move_focus() {
-    if (prev_row_ == row_) return;
-    if (prev_row_ >= 0) paint_cell(prev_row_, false);
-    paint_cell(row_, true);
-    prev_row_ = row_;
+// The focused unit's lines on screen (its first line kept when the unit is taller than the window), then the changed rows.
+void CardsPage::paint_grid() {
+    grid_.set_count(grid_data_.lines);
+    grid_.show(grid_data_.last_line(row_));
+    grid_.show(grid_data_.first_line(row_));
+    PaintBudget *const pbg = ctx_.budget;
+    const int room = pbg ? (pbg->spent == 0 ? (1 << 30) : pbg->left()) : (1 << 30);
+    const int drawn = grid_.draw_some(room, -1, pbg && pbg->spent != 0);
+    if (!pbg) return;
+    pbg->spent += drawn;
+    if (grid_.pending()) pbg->defer();
 }
 
 void CardsPage::paint_detail() {
@@ -832,59 +950,8 @@ void CardsPage::paint_detail() {
     StrBuf<32> id;
     cards_id_text(cd, id);
     paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, false);
-
-    // PD fixed, then the PPS / AVS ranges.
-    for (int r = 0; r <= int(cd.n_ranges); r++) {
-        gfx_fill(c, 0, cell_at(cd, r, !mi_.view().empty()).y, c.w, 1, kRule);
-        paint_cell(r, r == row_);
-    }
-    // Handover: a fact row.
-    const int16_t y_h = int16_t(kDY + kDP * (1 + cd.n_ranges));
-    StrBuf<32> ho;
-    cards_handover_text(cd, ho);
-    const bool tried = cd.handover != charger_test::HandoverOutcome::NotTried;
-    const bool ho_bad = cd.handover == charger_test::HandoverOutcome::Fault || cd.handover == charger_test::HandoverOutcome::Reboot;
-    kit::kv_row(c, kHandover, y_h, K2_PSV("Handover"), ho.view(), ho_bad ? kError : tried ? kText : kFaint, true);
-    // A QC4+/QC5 source gets one fact line ahead of the groups ("QC5 (Qualcomm VID, PPS 3.3-21V)").
-    int16_t ly = int16_t(y_h + kDP);
-    {
-        char label[48];
-        auto fact = [&](const char *text, uint16_t ink) {
-            gfx_fill(c, 0, ly, c.w, 1, kRule);
-            put_line(c, kLabelFont, 4, int16_t(ly + kit::row_text_y(kDP, kLabelFont.height)), c.w - 8, text, ink, kBg);
-            ly = int16_t(ly + kDP);
-        };
-        if (qc_fact_lines(cd) == 1) {
-            rc::qc_label_text(cd, label, sizeof label);
-            fact(label, kText);
-        } else if (qc_fact_lines(cd) == 2) {   // too long for one line (a 6.25 A non-Moto 3.3-21 V PPS): the name, then why
-            fact(rc::qc_label_name(rc::qc_label(cd)), kText);
-            rc::qc_label_justification(cd, label, sizeof label);
-            fact(label, kText);
-        }
-        if (const char *note = rc::oppo_note(cd)) fact(note, kFaint);   // passive: the source listed OPPO's SVID, nothing was sent
-        char scp[24];
-        if (rc::scp_note(cd, scp, sizeof scp)) fact(scp, kFaint);      // passive: what the adapter's SCP readout reported
-        if (!mi_.view().empty()) {   // the Xiaomi section of the card's block: the modes the 0x2717 chain unlocked, or how it stopped
-            gfx_fill(c, 0, ly, c.w, 1, kRule);
-            const int16_t ty = int16_t(ly + kit::row_text_y(kDP, kLabelFont.height));
-            put_line(c, kLabelFont, 8, ty, 40, K2_PSV("Xiaomi"), kDim, kBg);
-            put_marked(c, kLabelFont, kMiValueX, ty, kRightEdge - kMiValueX, mi_.view(), kText, kBg);   // the Handover row's value column
-            ly = int16_t(ly + kDP);
-        }
-    }
-    // Legacy fast-charge protocols: two columns under a divider.
-    const int first = 1 + int(cd.n_ranges), cells = rows() - first;
-    if (cells <= 0) {
-        gfx_fill(c, 0, ly, c.w, 1, kRule);
-        put_line(c, kLabelFont, 8, int16_t(ly + kit::row_text_y(kDP, kLabelFont.height)), c.w - 16, K2_PSV("No legacy protocols tested"), kFaint, kBg);
-    } else {
-        const int lines = (cells + 1) / 2;
-        for (int i = 0; i <= lines; i++) gfx_fill(c, 0, int16_t(ly + kDP * i), c.w, 1, kRule);
-        if (cells > 1) gfx_fill(c, kColW0, ly, 1, int16_t(kDP * lines), kRule);
-        for (int r = first; r < rows(); r++) paint_cell(r, r == row_);
-    }
-    prev_row_ = row_;
+    grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared
+    paint_grid();
 }
 
 [[gnu::noinline]] static void paint_group_rows(const Surface &c, const CardSheet &sh) {
@@ -898,6 +965,8 @@ void CardsPage::paint_detail() {
             if (r.verdict) {
                 kit::draw_verdict(c, kSheetValueX, int16_t(y + (kSheetPitch - 12) / 2), 12, 12, r.glyph, "", kBg);
                 put_line(c, kSmall, kSheetValueX + 16, ty, c.w - kSheetValueX - 16, r.line[0], r.color, kBg);
+            } else if (r.marked) {
+                put_marked(c, kLabelFont, kSheetValueX, int16_t(y + kit::row_text_y(kSheetPitch, kLabelFont.height)), kMiBoxPx, r.line[0], r.color, kBg);
             } else {
                 put_line(c, kSmall, kSheetValueX, ty, kSheetBox * kSmall.adv, r.line[0], r.color, kBg);
             }
@@ -921,6 +990,13 @@ void CardsPage::paint_group() {
     const Sel sel = sel_at(cd, row_);
     StrBuf<24> head;
     cards_title_text(cd, head);
+    if (is_notes(cd, row_)) {   // the facts that are not a protocol's result
+        paint_head(kit::Verdict::None, K2_PSV("Notes"), head.view(), false, true);
+        CardSheet sh;
+        cards_notes_sheet(cd, mi_.view(), sh);
+        paint_group_rows(c, sh);
+        return;
+    }
     StrBuf<32> title;
     kit::Verdict glyph;
     if (sel.range) {

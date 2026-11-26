@@ -702,6 +702,37 @@ static void test_cards_vooc_fold_scenes() {
     g_stub = old;
 }
 
+// Tools > Report cards, one card with every kind of result (cardfx::grid_mix: PD fixed with a failed level, EPR with a skipped one,
+// PPS, QC, a protocol that never answered, a skipped and a failed one), opened in all four rotations, then scrolled to the end
+// (K2_DUMP=dir: k2_cards_grid_rot<N>.panel, k2_cards_grid_end.panel).
+static void test_cards_grid_scenes() {
+    const auto old = g_stub;
+    g_stub = {};
+    stub_cards_reset();
+    report_card::Card c = cardfx::grid_mix();
+    report_card::hw::put(c);
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        static Ui ui;
+        const uint32_t t = 1000u + 2000u * rot;
+        ui.init(t); ui.set_rotation(rot, t); ui.tick(t); ui.goto_page(static_cast<uint8_t>(Page::Lines), t + 100);
+        ui.push_menu(Menu::Cards, t + 200);
+        ui.tick(t + 300);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t + 400);
+        char name[32];
+        std::snprintf(name, sizeof name, "cards_grid_rot%u", unsigned(rot));
+        test_screen(ui, name, t + 500);
+        if (rot == 0) {
+            for (int k = 0; k < 12; ++k) ui.on_button(Button::Plus, ButtonEvent::Short, t + 600 + 100 * k);
+            test_screen(ui, "cards_grid_end", t + 1900);
+            ui.on_button(Button::Ok, ButtonEvent::Short, t + 1910);   // the Notes unit's sheet
+            test_screen(ui, "cards_grid_notes", t + 2010);
+        }
+        for (int b = 0; b < 3; ++b) ui.on_button(Button::Back, ButtonEvent::Short, t + 2050 + b);
+    }
+    stub_cards_reset();
+    g_stub = old;
+}
+
 static void test_emarker_menu_scenes() {
     const auto old = g_stub;
     g_stub = {}; g_stub.cc = 0; g_stub.pm.vbus_mv = 0;
@@ -1879,6 +1910,7 @@ int main() {
     test_cards_scenes();
     test_cards_fh22_scenes();
     test_cards_vooc_fold_scenes();
+    test_cards_grid_scenes();
     // Scratch-leasing page falls back cleanly to 1-row stack strips without conflicting with its own paint Lease.
     {
         ui.goto_page(static_cast<uint8_t>(Page::Lines), 8500);
