@@ -215,8 +215,8 @@ toast centred.
 | 0..2 | focus bar, 3 px `kFocus` | `draw_row_cb` |
 | 4 | title, footer text, InfoBlock tag | `kFooterTextX`, `kInfoTagX` |
 | 6 | key of a KvTable, body text, hero overline, bars | `KvLayout::label_x` |
-| 8..19 | row marker, 12 x 12 | `kMarkX`, `kMarkSize` |
-| 28 | row text and row note | `kTextX` |
+| 8..19 | row marker, 12 x 12; row text and note of a list with no marker | `kMarkX`, `kMarkSize`, `text_x(false)` |
+| 28 | row text and row note of a list where any row has a marker | `kTextX`, `text_x(true)` |
 | 52 | InfoBlock value | `kInfoValueX` |
 | 60 | ResultGrid rule; labels end at x55 | `kResultLabelW` |
 | 72 | KvTable value, short keys | `kKvValueX` |
@@ -224,7 +224,7 @@ toast centred.
 | 104 | dim second column of a row | `kCol2X` |
 | 112 | centre rule of a two-column row | Waiting |
 | 198 | right edge of a row tail, count or chevron | `kTailX` |
-| 202 | right edge of right-aligned body text and note box | `kNoteMaxPx` = 174 from x28 |
+| 202 | right edge of right-aligned body text and note box | `kNoteMaxPx` = 174 from x28, `note_max_px` = 194 from x8 |
 | 205..207 | scroll lane, 3 px | `ListView::kBarW` |
 
 Gaps: 8 px between a row text and its tail (`kTailGap`; 6 px before a dim tail, so a 5-char second-column value fits beside a margin tail). 4 px before the second column.
@@ -409,10 +409,10 @@ Vocabulary: section 6.2.
 | Purpose | Every list: choices, settings, steps, actions |
 | Row | 26 px. Rule on the top line. Ground from y+1 |
 | Marker | 12 x 12 at x8, y+7 |
-| Text | font 16 at x28, y+6 |
+| Text | font 16 at y+6: x28 when any row of the list has a marker, else x8 (per list, so the column never zig-zags; `RowList::draw` reads it from the RowSpecs, hand-placed text uses `kit::text_x(marked)`) |
 | Second column | font 16, `kDim`, at x104 |
 | Tail | font 16, right-aligned to x214: a value, a count, a 6 x 9 drill chevron, or a 14 px pill in font 12 |
-| Note | font 12, `kDim`, at x28, y+24, at most 190 px (31 characters). Only on the focused row |
+| Note | font 12, `kDim`, at the text x, y+24, ending at x202: 174 px (29 characters) from x28, 194 px from x8. Static notes must fit 174. Only on the focused row |
 | Open row | 40 px, only when the focused row has a note |
 | Scroll thumb | 3 px at x221..223, `kDim` thumb on a 0x2104 track, only when the list overflows; eases 160 ms |
 | Window | (222 - y - 14) / 26 rows; 7 at y24 |
@@ -426,7 +426,7 @@ Markers (`kit::Marker`):
 | `Check` | frame | frame + check | |
 | `Verdict` | | a label-less VerdictCell, section 5.9 | |
 | `Icon` | 12 x 12 icon, `kDim` | `kFocus` on the focused row | a tone colour when the page sets one |
-| `None` | | | the text stays at x28 |
+| `None` | | | x28 if another row of the list has a marker, x8 if none has |
 
 Every marker state rewrites its whole 12 x 12 box.
 

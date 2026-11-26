@@ -484,8 +484,8 @@ void EmarkerPage::update(uint32_t now_ms) {
             if (confirm) {
                 kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("DELETE CABLE?"));
                 char buf[kFitBuf];
-                gfx_text(c, kSmall, kit::kTextX, kEmConfirmY, fit_data(kSmall, cur_.name.data(), 192, buf), kText, kBg);
-                gfx_text(c, kSmall, kit::kTextX, static_cast<int16_t>(kEmConfirmY + 22), K2_PSV("Erased for good"), kDim, kBg);
+                gfx_text(c, kSmall, kit::text_x(false), kEmConfirmY, fit_data(kSmall, cur_.name.data(), 192, buf), kText, kBg);
+                gfx_text(c, kSmall, kit::text_x(false), static_cast<int16_t>(kEmConfirmY + 22), K2_PSV("Erased for good"), kDim, kBg);
                 return;
             }
             StrBuf<24> v;

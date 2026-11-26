@@ -291,6 +291,29 @@ static void test_markers() {
     CHECK_EQ(px(8, 100), kError);
 }
 
+// A list with no marker on any row starts its text and note at the marker column; one marker anywhere keeps every row at
+// kTextX (per list, so a column never zig-zags). Flipping between the two repaints the rows with no leftover pixel.
+static void test_text_column_follows_markers() {
+    Model m; fill_model(m, 4); m.marker = kit::Marker::None;
+    lcd::fill(kBase);
+    kit::RowList l;
+    l.init(kSurf, kit::kBodyY, row_fn, &m);
+    l.set_count(m.n); l.select(0); l.draw(1);
+    const int y1 = kit::kBodyY + 40;                    // row 1, below the open row
+    CHECK_EQ(ink_in(kit::kMarkX, kit::kMarkX + 8, y1 + 2, y1 + 24, kBg) > 0, 1);              // the text starts at x8
+    CHECK_EQ(ink_in(kit::kMarkX, kit::kMarkX + 8, kit::kBodyY + kit::kNoteDy, kit::kBodyY + 38, kFocusFill) > 0, 1);   // so does the note
+    CHECK_EQ(kit::text_x(false), kit::kMarkX);
+    CHECK_EQ(kit::text_x(true), kit::kTextX);
+    const auto unmarked = snap();
+    m.marker = kit::Marker::Radio; m.on = 3;            // only row 3 is picked; every row carries the marker
+    l.draw(2);
+    CHECK_EQ(ink_in(kit::kMarkX + kit::kMarkSize + 1, kit::kTextX, y1 + 2, y1 + 24, kBg), 0);  // text back at kTextX
+    CHECK_EQ(ink_in(kit::kTextX, kit::kTextX + 8, y1 + 2, y1 + 24, kBg) > 0, 1);
+    m.marker = kit::Marker::None;
+    l.draw(3);
+    CHECK_EQ(changed_in(unmarked, snap(), 0, kit::kListBottom), 0);   // back to the unmarked look, pixel for pixel
+}
+
 static void test_tail_and_chevron() {
     Model m; fill_model(m, 3);
     lcd::fill(kBase);
@@ -1832,6 +1855,7 @@ int main() {
     test_row_list_browse();
     test_action_cell_browse();
     test_markers();
+    test_text_column_follows_markers();
     test_tail_and_chevron();
     test_tails_share_a_right_edge_when_scaled();
     test_blocked_row_reads_on_the_focus_fill();

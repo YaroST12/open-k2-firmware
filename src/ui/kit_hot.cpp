@@ -419,11 +419,12 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     }
 
     const int16_t ty = static_cast<int16_t>(y + row_text_y(kRowH, kSmall.height));
+    const int16_t tx = self->text_x_;
     std::string_view tail = sp.tail;
     if (sp.tail_yields && !tail.empty() && !sp.chevron) {
         const int tw = sp.tail_tint ? pill_width(text_cells(tail)) : text_width(kSmall, tail);
         const int col2w = sp.col2.empty() ? 0 : text_width(kSmall, sp.col2) + kTailGap;
-        if (kTextX + text_width(kSmall, sp.text) + col2w + kTailGap + tw > kTailX) tail = {};
+        if (tx + text_width(kSmall, sp.text) + col2w + kTailGap + tw > kTailX) tail = {};
     }
     int right = sp.chevron || !tail.empty() ? kTailX : s.w - ListView::kBarW;
     char buf[kFitBuf], tbuf[kFitBuf], cbuf[kFitBuf], nbuf[kFitBuf];
@@ -456,18 +457,19 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         right = kCol2X - 4;
     }
     const std::string_view text_v =
-        sp.data ? fit_data(kSmall, sp.text, right - kTextX, buf) : fit_text(kSmall, sp.text, right - kTextX, buf);
-    hole(kTextX, ty, text_width(kSmall, text_v), kSmall.height);
+        sp.data ? fit_data(kSmall, sp.text, right - tx, buf) : fit_text(kSmall, sp.text, right - tx, buf);
+    hole(tx, ty, text_width(kSmall, text_v), kSmall.height);
     std::string_view note_v;
     if (hi && r.h > kRowH && !sp.note.empty()) {
-        note_v = sp.data ? fit_data(kLabelFont, sp.note, kNoteMaxPx, nbuf) : fit_text(kLabelFont, sp.note, kNoteMaxPx, nbuf);
+        const int nmax = note_max_px(tx);
+        note_v = sp.data ? fit_data(kLabelFont, sp.note, nmax, nbuf) : fit_text(kLabelFont, sp.note, nmax, nbuf);
         // Notes read in sentence case: composed notes start with a mid-sentence word, so the painter capitalises.
         if (note_v[0] >= 'a' && note_v[0] <= 'z' && note_v.size() <= sizeof nbuf) {
             if (note_v.data() != nbuf) std::copy(note_v.begin(), note_v.end(), nbuf);
             nbuf[0] = static_cast<char>(note_v[0] - 32);
             note_v = {nbuf, note_v.size()};
         }
-        hole(kTextX, static_cast<int16_t>(y + kNoteDy), text_width(kLabelFont, note_v), kLabelFont.height);
+        hole(tx, static_cast<int16_t>(y + kNoteDy), text_width(kLabelFont, note_v), kLabelFont.height);
     }
 
     const int16_t rw = self->list_.row_width();
@@ -501,8 +503,8 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     }
     const uint16_t dim = hi ? kOnFocusDim : kDim;
     if (!col2_v.empty()) gfx_text(s, kSmall, kCol2X, ty, col2_v, dim, bg);
-    gfx_text(s, kSmall, kTextX, ty, text_v, sp.text_color, bg);
-    if (!note_v.empty()) gfx_text(s, kLabelFont, kTextX, static_cast<int16_t>(y + kNoteDy), note_v, dim, bg);
+    gfx_text(s, kSmall, tx, ty, text_v, sp.text_color, bg);
+    if (!note_v.empty()) gfx_text(s, kLabelFont, tx, static_cast<int16_t>(y + kNoteDy), note_v, dim, bg);
 }
 
 K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
@@ -516,6 +518,17 @@ K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
         if (sel_ < off) off = sel_;
         else if (sel_ >= off + st.visible) off = sel_ - st.visible + 1;
         list_.set_offset(off);
+    }
+    // Per list, not per row: one marker anywhere keeps every row at kTextX. A marked list stops at its first row.
+    bool marked = false;
+    for (int i = 0; i < count_ && !marked; i++) {
+        RowSpec probe;
+        fn_(ctx_, i, i == lit_row, probe);
+        marked = probe.marker != Marker::None;
+    }
+    if (const int16_t tx = text_x(marked); tx != text_x_) {
+        text_x_ = tx;
+        list_.invalidate();   // every row moves; each repaints its whole ground, so no old pixel stays
     }
     int16_t want = 0;
     if (lit_row >= 0 && lit_row < count_) {
