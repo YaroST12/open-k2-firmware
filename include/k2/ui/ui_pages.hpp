@@ -1013,6 +1013,9 @@ private:
     bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
+    // The page's readings into a TabData (ui_connection_page.cpp, opaque here); in_use = the link's inline mode.
+    [[gnu::noinline]] void fill_tab_data(void *tab_data, const MatchResult &r, const pd::SourceCaps &caps,
+                                         std::span<const uint32_t> sink) const;
     [[gnu::noinline]] bool paint_no_pd_body(const MatchResult &r, bool redraw);
     [[gnu::noinline]] bool paint_no_pd_locked(const char *line, uint32_t rp_ma);
     // The no-PD gate (ROADMAP 2026-11-10, Row C): the Sink tab on any no-PD verdict with a device on the line, the Source tab
