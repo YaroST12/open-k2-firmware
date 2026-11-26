@@ -759,10 +759,10 @@ static void test_lines_rows() {
     r.dp_mv = 600; r.dm_mv = 598; r.cc1_mv = 1650; r.cc2_mv = 12;
     r.aux_mv = 8865; r.temp = {245, true, false}; r.vref_raw = 1489; r.vdd_mv = 3300;
     const std::optional<adc::Reading> some = r;
-    CHECK_STR(text_of(0, some, fastcharge::Protocol::Dcp5V).c_str(), "D+   600 mV");
-    CHECK_STR(text_of(1, some, fastcharge::Protocol::Dcp5V).c_str(), "D-   598 mV");
-    CHECK_STR(text_of(2, some, fastcharge::Protocol::Dcp5V).c_str(), "CC1  1650 mV");
-    CHECK_STR(text_of(3, some, fastcharge::Protocol::Dcp5V).c_str(), "CC2  12 mV");
+    CHECK_STR(text_of(0, some, fastcharge::Protocol::Dcp5V).c_str(), "D+   600mV");
+    CHECK_STR(text_of(1, some, fastcharge::Protocol::Dcp5V).c_str(), "D-   598mV");
+    CHECK_STR(text_of(2, some, fastcharge::Protocol::Dcp5V).c_str(), "CC1  1650mV");
+    CHECK_STR(text_of(3, some, fastcharge::Protocol::Dcp5V).c_str(), "CC2  12mV");
     CHECK_STR(text_of(4, some, fastcharge::Protocol::Dcp5V).c_str(), "AUX  8.865 V");
     // MCU die sensor row, then the board NTC row (no exposed channel tracks it: always n/a).
     r.mcu = {371, true, false};
@@ -954,7 +954,7 @@ static void test_cable_rows() {
     CHECK_STR(cable_text(2, true, 5100, 50, m).c_str(), "LOAD need +1.0A step");
     m.sample(4900, 2050);          // dv 200 mV over di 2000 mA = 100 mohm
     CHECK_STR(cable_text(2, true, 4900, 2050, m).c_str(), "LOAD 4.90V 2.05A");
-    CHECK_STR(cable_text(3, true, 4900, 2050, m).c_str(), "R 100 m\xCE\xA9");
+    CHECK_STR(cable_text(3, true, 4900, 2050, m).c_str(), "R 100m\xCE\xA9");
     CHECK_STR(cable_text(4, true, 4900, 2050, m).c_str(), "EXCELLENT");
     for (int i = 0; i < kCableRows; i++) CHECK_EQ(cable_text(i, true, 4900, 2050, m).size() <= 22, 1);
 }
@@ -982,9 +982,9 @@ static void test_cable_kelvin_rows() {
     CHECK_STR(kelvin_text(3, true, 5120, 1000, none).c_str(), "R --");
     CHECK_STR(kelvin_text(4, true, 5120, 1000, none).c_str(), "WAITING FOR LOAD");
     const auto k = cable_r::kelvin(5000, 5120, 5070, 1000);   // 120 = 50 + 70 mohm at 1 A
-    CHECK_STR(kelvin_text(1, true, 5120, 1000, k).c_str(), "POS 50 m\xCE\xA9 GND 70 m\xCE\xA9");
+    CHECK_STR(kelvin_text(1, true, 5120, 1000, k).c_str(), "POS 50m\xCE\xA9 GND 70m\xCE\xA9");
     CHECK_STR(kelvin_text(2, true, 5120, 1000, k).c_str(), "SENSE ok");
-    CHECK_STR(kelvin_text(3, true, 5120, 1000, k).c_str(), "R 120 m\xCE\xA9");
+    CHECK_STR(kelvin_text(3, true, 5120, 1000, k).c_str(), "R 120m\xCE\xA9");
     CHECK_STR(kelvin_text(4, true, 5120, 1000, k).c_str(), "EXCELLENT");
     const auto big = cable_r::kelvin(0, 2400, 1200, 1000);    // 1200 + 1200 mohm: widest legs "1.20 ohm"
     for (int i = 0; i < kCableRows; i++) {

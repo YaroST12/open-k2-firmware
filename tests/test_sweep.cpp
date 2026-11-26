@@ -102,7 +102,7 @@ static void test_depth_cycle_visits_every_depth_once_and_returns() {
     for (unsigned i = 0; i < sw::kDepthCount; ++i) { seen |= 1u << unsigned(d); d = sw::next_depth(d); }
     CHECK_EQ(seen, 0xFu);
     CHECK_EQ(unsigned(d), unsigned(Depth::Step200));   // the default is the cycle's start
-    CHECK_STR(sw::depth_name(Depth::Step200), "200 mV");
+    CHECK_STR(sw::depth_name(Depth::Step200), "200mV");
     CHECK_STR(sw::depth_name(Depth::Phone), "Phone");
 }
 

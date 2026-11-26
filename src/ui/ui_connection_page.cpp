@@ -1989,12 +1989,9 @@ constexpr kit::IdentLayout slice_layout(int idx) {
 }
 
 void put_mohm_chip(StrBuf<10> &out, int32_t mohm) {
-    if (mohm < 1000) {
-        out.put_u32(static_cast<uint32_t>(mohm)).put("m\xCE\xA9");
-    } else {
-        const uint32_t tenths = (static_cast<uint32_t>(mohm) + 50u) / 100u;
-        out.put_u32(tenths / 10u).put_char('.').put_u32(tenths % 10u).put("\xCE\xA9");
-    }
+    char t[16];
+    cable_r::fmt_mohm(std::span<char>(t), static_cast<uint32_t>(mohm < 0 ? 0 : mohm));
+    out.put(t);
 }
 
 void put_w_hero(StrBuf<16> &out, uint32_t mw) {
@@ -2010,34 +2007,23 @@ void put_w_hero(StrBuf<16> &out, uint32_t mw) {
     }
 }
 
-void put_offers_summary(StrBuf<40> &out, const pd::SourceCaps &caps, int rows) {
+void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
     bool pps = false, avs = false;
-    int groups = 0;
-    StrBuf<24> grp;
-    uint32_t grp_ma = 0;
-    auto flush = [&] {
-        if (grp.view().empty()) return;
-        grp.put("V ");
-        put_a(grp, grp_ma);
-        StrBuf<28> seg;
-        if (groups > 0) seg.put(" \xC2\xB7 ");
-        seg.put(grp.view());
+    offers::FixedRun run("");
+    auto emit = [&](const offers::Line &ln) {   // "5/9/12/15V 3A · 20V 5A": one group per current
+        StrBuf<32> seg;
+        if (!out.view().empty()) seg.put(" \xC2\xB7 ");
+        seg.put(ln.text);
         kit::id_line_put(out, seg.view());
-        groups++;
-        grp.clear();
-        grp_ma = 0;
     };
     for (int i = 0; i < rows && i < int(pd::kMaxPdos); i++) {
         const pd::Pdo &p = caps.pdos[i];
         if (p.type == pd::PdoType::Pps) { pps = true; continue; }
         if (p.type == pd::PdoType::Avs) { avs = true; continue; }
         if (p.type != pd::PdoType::Fixed) continue;
-        if (grp_ma != 0 && p.max_ma != grp_ma) flush();
-        if (!grp.view().empty()) grp.put_char('/');
-        put_v(grp, p.max_mv);
-        grp_ma = p.max_ma;
+        run.add(p, kit::kIdLineCells, emit);
     }
-    flush();
+    run.flush(emit);
     if (pps) kit::id_line_put(out, out.view().empty() ? "PPS" : K2_P(" +PPS"));
     if (avs) kit::id_line_put(out, out.view().empty() ? "AVS" : K2_P(" +AVS"));
 }

@@ -128,7 +128,7 @@ std::string_view stash_str(char *dst, std::size_t cap, std::string_view s) {
 void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Protocol p, StrBuf<24> &s) {
     auto mv_row = [&](const char *label, int32_t mv) {
         s.put(label);
-        if (r) s.put_u32(static_cast<uint32_t>(mv < 0 ? 0 : mv)).put(" mV");
+        if (r) s.put_u32(static_cast<uint32_t>(mv < 0 ? 0 : mv)).put("mV");
         else s.put("--");
     };
     switch (i) {
@@ -2287,7 +2287,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 #endif
     };
     // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
-    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100 mV, PPS and AVS"), K2_P("Every 200 mV, quickest"), K2_P("100 mV, 20 mV in phone zones"), K2_P("Every 20 mV on PPS, slowest")};
+    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV, quickest"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS, slowest")};
     static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep depth note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     strpack::assign_sv(out.text, kTitles[i]);

@@ -13,7 +13,7 @@ void cr_split_mohm(uint32_t mohm, StrBuf<8> &number, const char *&unit) {
     char t[16];
     cable_r::fmt_mohm(std::span<char>(t), mohm);
     int i = 0;
-    for (; t[i] && t[i] != ' '; i++) number.put_char(t[i]);
+    for (; (t[i] >= '0' && t[i] <= '9') || t[i] == '.'; i++) number.put_char(t[i]);
     unit = mohm < 1000 ? "m\xCE\xA9" : "\xCE\xA9";
 }
 
@@ -28,11 +28,10 @@ const char *cr_grade_pill(cable_r::Grade g) {
 }
 
 namespace {
-void put_mohm(StrBuf<16> &s, int32_t v) {
-    StrBuf<8> n;
-    const char *u;
-    cr_split_mohm(static_cast<uint32_t>(v < 0 ? 0 : v), n, u);
-    s.put(n.view()).put_char(' ').put(u);
+void put_mohm(StrBufBase &s, int32_t v) {
+    char t[16];
+    cable_r::fmt_mohm(std::span<char>(t), static_cast<uint32_t>(v < 0 ? 0 : v));
+    s.put(t);
 }
 // "19.74V 0.31A": the volts and the amps, which the page paints in their own colours.
 void put_va(CrCard &c, int32_t mv, int32_t ma) {

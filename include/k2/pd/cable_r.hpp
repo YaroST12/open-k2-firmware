@@ -131,7 +131,7 @@ constexpr const char *note(Mode m, int line) {
     return line == 0 ? K2_P("Passive: includes the") : K2_P("K2's own path.");
 }
 
-// "200 m<Omega>" below one ohm, "1.25 <Omega>" up to 10, "12.3 <Omega>" above (UTF-8 U+03A9, in the 16 and
+// "200m<Omega>" below one ohm, "1.25<Omega>" up to 10, "12.3<Omega>" above (units take no space) (UTF-8 U+03A9, in the 16 and
 // 24 px fonts). NUL-terminated, truncated to fit; returns the length written.
 inline int fmt_mohm(std::span<char> out, std::uint32_t mohm) {
     char t[16];
@@ -145,15 +145,15 @@ inline int fmt_mohm(std::span<char> out, std::uint32_t mohm) {
     const char *unit;
     if (mohm < 1000) {
         num(mohm);
-        unit = " m\xCE\xA9";
+        unit = "m\xCE\xA9";
     } else if (mohm < 10000) {
         const std::uint32_t h = (mohm + 5) / 10;   // hundredths of an ohm
         num(h / 100); t[n++] = '.'; t[n++] = static_cast<char>('0' + h / 10 % 10); t[n++] = static_cast<char>('0' + h % 10);
-        unit = " \xCE\xA9";
+        unit = "\xCE\xA9";
     } else {
         const std::uint32_t d = (mohm + 50) / 100;   // tenths
         num(d / 10); t[n++] = '.'; t[n++] = static_cast<char>('0' + d % 10);
-        unit = " \xCE\xA9";
+        unit = "\xCE\xA9";
     }
     t[n] = '\0';
     std::size_t w = 0;
