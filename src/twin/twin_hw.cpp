@@ -66,6 +66,7 @@ public:
 
     void finished(twin::live::Reason why) override {
         fusb302::set_run_owner(false);   // the sleeping-port wake may act again
+        fusb302::ra_run_release();       // the Ra mode stays on; a later real detach drops it
         K2LOG("[TWIN] live end %s\n", twin::live::name(why));
         if (!woke_) return;   // no Rd of ours (never woken, or unwake() gave it back already)
         woke_ = false;
@@ -188,10 +189,11 @@ void wake_release() {
 twin::live::Refusal live_start(std::span<const std::uint8_t> seqs, bool confirmed, const LiveCtx& ctx, bool keep_wake) {
     if (pd::is_fake()) return twin::live::Refusal::NoSource;   // a fake list has no charger behind it
     fusb302::set_run_owner(true);
+    fusb302::ra_run_own();   // with the Ra mode on, the spoofed cable survives the run's Hard Reset and re-attach (no-op otherwise)
     g_env.keep_wake(keep_wake);
     const twin::live::Refusal r = run_obj().start(g_env, seqs, make_input(ctx), confirmed);
     K2LOG("[TWIN] live start n=%u -> %s\n", unsigned(seqs.size()), twin::live::name(r));
-    if (r != twin::live::Refusal::None) fusb302::set_run_owner(false);   // a started run that already ended cleared it itself
+    if (r != twin::live::Refusal::None) { fusb302::set_run_owner(false); fusb302::ra_run_release(); }   // a started run that already ended cleared it itself
     else fusb302::reread_take_over();   // the run owns the link: a pd-reread attach is the run's, its release timer must not fire
     return r;
 }
