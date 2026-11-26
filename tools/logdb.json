@@ -782,6 +782,8 @@
   "785": "[CABLE] presence: cable gone (%s), the read is LAST\n",
   "786": "[CABLE] presence: cable gone, the read is LAST (idle cc2=%u)\n",
   "787": "[FS] card/BB storage off: %s 0x%08X%s",
-  "788": "[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u"
+  "788": "[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u",
+  "789": "[FS] write %s %u ms erases=%u bytes=%u",
+  "790": "[FS] packed %u cable files: %s"
  }
 }

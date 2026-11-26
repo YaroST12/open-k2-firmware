@@ -47,6 +47,9 @@ bool legacy_done();
 void grow();
 // The run belongs to the volume this boot (grown, being grown, or formatted grown): the factory wipe erases it too.
 bool grown();
+// Boot, after grow(): the packed stores (k2/core/packstore.hpp) pack the files of older builds and settle a cut move;
+// every save from here on logs "[FS] write <store> <ms> erases=<n> bytes=<n>".
+void open_stores();
 
 // Why the rings are on or off after grow(), for the memory readout and the pages. NotFree: `addr` is the first run sector
 // the grow proof refused (in the volume part: the reclaim op frees it).

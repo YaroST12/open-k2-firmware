@@ -14,6 +14,8 @@
 #include "k2/core/fs_grow.hpp"
 #include "k2/core/fs_migrate.hpp"
 #include "k2/core/legacy_wipe.hpp"
+#include "k2/core/packstore.hpp"
+#include "k2/pd/emlib.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
@@ -207,6 +209,21 @@ void grow() {
 }
 
 Storage storage() { return g_storage; }
+
+namespace {
+std::uint32_t ms_clock() { return systick::millis(); }
+void log_save(const char* tag, const packstore::Cost& c) {
+    K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
+}
+}  // namespace
+
+void open_stores() {
+    packstore::set_hooks(ms_clock, log_save);
+    if (!g_fs.ready()) return;
+    const emlib::Library::Moved m = emlib::Library(g_fs).migrate();
+    if (m.files != 0 || m.err != packstore::Err::Ok)
+        K2LOG("[FS] packed %u cable files: %s", m.files, packstore::err_name(m.err));
+}
 
 fsgrow::ReclaimResult reclaim(bool confirm) {
     GrowEnv env;

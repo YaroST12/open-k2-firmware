@@ -36,6 +36,9 @@ inline constexpr std::size_t kMaxData = kFileMax - kOverhead;
 inline constexpr std::size_t kWork = kFileMax;
 inline constexpr unsigned kMaxFiles = 32;   // one bit each in a u32 mask; 48 KB per store at most
 inline constexpr std::uint8_t kNoSrc = 0xFF;
+// The device stores' floor: the largest charger-test journal (/jr) in blocks, so a run can always start (pinned by
+// tests/test_volume_budget.cpp).
+inline constexpr std::uint32_t kJournalFloor = 7;
 
 enum class Err : std::uint8_t { Ok, NotFound, Full, Floor, TooBig, Flash };
 const char* err_name(Err e);
@@ -67,7 +70,9 @@ struct Scrub {
 
 class Store {
 public:
-    // dir: "/emk" style, no trailing slash. tag: the log name. floor: free blocks a save must leave.
+    // dir: "/emk" style, no trailing slash. tag: the log name. floor: free blocks a save must leave. The boot runs settle()
+    // once per store before any save (a Store is cheap and made per call); a save that fails between the two writes of a
+    // move settles again before the next write through the same object.
     Store(fs::Fs& f, const char* dir, const char* tag, std::uint32_t floor = 0) : fs_(f), dir_(dir), tag_(tag), floor_(floor) {}
 
     // Visits every valid record (file order); f(key, data) returns false to stop. Returns the records visited.
@@ -122,7 +127,7 @@ private:
     const char* dir_;
     const char* tag_;
     std::uint32_t floor_;
-    bool settled_ = false;
+    bool settled_ = true;
     Cost last_{};
     std::uint32_t t0_ = 0, e0_ = 0, b0_ = 0;
 };
