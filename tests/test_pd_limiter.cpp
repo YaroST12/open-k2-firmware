@@ -289,8 +289,8 @@ int main() {
         LimConfig d{};
         CHECK_COND(lim_unpack(b, d));
         CHECK_COND(d == c);
-        b[0] |= 0x08;
-        CHECK_COND(!lim_unpack(b, d));   // an unknown flag bit
+        b[0] |= 0x10;
+        CHECK_COND(!lim_unpack(b, d));   // an unknown flag bit (bit 3 is keep_cut)
         b[0] = 0;
         CHECK_COND(!lim_unpack(b, d));   // every tech off
     }
@@ -786,6 +786,23 @@ int main() {
         CHECK_EQ(f[3], fixed(15000, 3000));
         c.fixed.max_mv = 20000;   // nothing above the cut: the PPS stays
         CHECK_EQ(forge_caps(kCaps, c, f), 6u);
+        // keep_cut: the cutting fixed object stays at one current step, so the PPS keeps its position
+        c.fixed.max_mv = 15000;
+        c.keep_cut = true;
+        CHECK_EQ(forge_caps(kCaps, c, f), 6u);
+        CHECK_EQ(f[3], fixed(15000, 3000));
+        CHECK_EQ(f[4], fixed(20000, kLimStepMa));
+        CHECK_EQ(f[5], kCaps[5]);
+        CHECK_COND(request_complies(rq_fixed(5, kLimStepMa, kLimStepMa), kCaps, {f, 6}, c));
+        CHECK_COND(!request_complies(rq_fixed(5, 500, 500), kCaps, {f, 6}, c));
+        CHECK_COND(request_complies(rq_pps(6, 9000, 3000), kCaps, {f, 6}, c));
+        std::array<std::uint8_t, kLimPackBytes> pk{};
+        LimConfig back{};
+        lim_pack(c, pk);
+        CHECK_COND(lim_unpack(pk, back) && back == c);
+        // nothing behind the cut to keep: the list still ends there
+        const std::uint32_t fx_only[] = {kCaps[0], kCaps[1], kCaps[2], kCaps[3], kCaps[4]};
+        CHECK_EQ(forge_caps(fx_only, c, f), 4u);
     }
     return test_report("test_pd_limiter");
 }
