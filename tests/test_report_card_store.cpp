@@ -109,6 +109,29 @@ static void test_retest_replaces_and_keeps_name() {
     CHECK_EQ(int(s.rename(9, "Nope")), int(rc::Err::NotFound));
 }
 
+// set_id fills a missing charger identity only: a card that has one, a placeholder vid or a missing card is refused.
+static void test_set_id_fills_only_a_missing_identity() {
+    Vol vol; Store& s = *vol.s;
+    rc::Card a = card(0x1111), b = card(0x2222);
+    b.id.vid = 0x05AC; b.id.pid = 0x0001;
+    s.put(a); s.put(b);
+    CHECK_EQ(int(s.set_id(1, 0x2B01, 0x0042)), int(rc::Err::Ok));
+    rc::Card g;
+    CHECK_EQ(s.get(1, g), 1);
+    CHECK_EQ(g.id.vid, 0x2B01); CHECK_EQ(g.id.pid, 0x0042); CHECK_EQ(g.id.fp, 0x1111u);
+    CHECK_EQ(g.group[0].max_mv, 9000);
+    CHECK_EQ(int(s.set_id(1, 0x2717, 0)), int(rc::Err::Invalid));    // now set: never overwritten
+    CHECK_EQ(int(s.set_id(2, 0x2717, 0)), int(rc::Err::Invalid));
+    CHECK_EQ(int(s.set_id(9, 0x2717, 0)), int(rc::Err::NotFound));
+    rc::Card c = card(0x3333);
+    s.put(c);
+    CHECK_EQ(int(s.set_id(3, 0, 5)), int(rc::Err::Invalid));
+    CHECK_EQ(int(s.set_id(3, 0xFFFF, 5)), int(rc::Err::Invalid));
+    vol.reboot();
+    CHECK_EQ(vol.s->get(1, g), 1);
+    CHECK_EQ(g.id.vid, 0x2B01);
+}
+
 static void test_rename_keeps_order() {
     Vol vol; Store& s = *vol.s;
     rc::Card a = card(0x1111), b = card(0x2222);
@@ -990,6 +1013,7 @@ static void test_costs() {
 }
 
 int main() {
+    test_set_id_fills_only_a_missing_identity();
     test_costs();
     test_stage_then_merge();
     test_merge_power_cut_everywhere();

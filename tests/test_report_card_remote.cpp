@@ -34,6 +34,7 @@ struct Api {
     bool get(uint16_t n, rc::Card& c) { return s.get(n, c); }
     rc::Err rename(uint16_t n, std::string_view v) { return s.rename(n, v); }
     rc::Err remove(uint16_t n) { return s.remove(n); }
+    rc::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return s.set_id(n, v, p); }
 };
 
 static std::vector<uint8_t> call(Api& api, std::vector<uint8_t> req) {
@@ -120,7 +121,23 @@ static void test_rename_and_delete() {
     CHECK_EQ(call(api, {rr::kList})[1], 0);
 }
 
+// SET_ID [4, no u16, vid u16, pid u16] -> [err, no u16]: fills a card saved without a charger identity.
+static void test_set_id() {
+    FakeFlash f; Store s(f); Api api{s};
+    rc::Card c = card(7);
+    c.id.vid = 0; c.id.pid = 0;
+    s.put(c);
+    auto r = call(api, {rr::kSetId, 1, 0, 0x01, 0x2B, 0x42, 0x00});
+    CHECK_EQ(r.size(), 3u); CHECK_EQ(r[0], 0); CHECK_EQ(r[1], 1); CHECK_EQ(r[2], 0);
+    rc::Card d;
+    s.get(1, d);
+    CHECK_EQ(d.id.vid, 0x2B01); CHECK_EQ(d.id.pid, 0x0042);
+    CHECK_EQ(call(api, {rr::kSetId, 1, 0, 0x17, 0x27, 0, 0})[0], int(rc::Err::Invalid));   // already set
+    CHECK_EQ(call(api, {rr::kSetId, 4, 0, 0x17, 0x27, 0, 0})[0], int(rc::Err::NotFound));
+}
+
 int main() {
+    test_set_id();
     test_list_newest_first();
     test_list_pages();
     test_get_chunks_reassemble_the_payload();

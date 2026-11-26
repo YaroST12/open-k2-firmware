@@ -121,6 +121,24 @@ Err Store::rename(std::uint16_t card_no, std::string_view name) {
     return Err::Ok;
 }
 
+Err Store::set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
+    if (vid == 0 || vid == 0xFFFF) return Err::Invalid;
+    ensure();
+    const int i = by_no(card_no);
+    Card c;
+    if (i < 0 || !load(idx_[unsigned(i)], c)) return Err::NotFound;
+    if (c.id.vid != 0 || c.id.pid != 0) return Err::Invalid;
+    c.id.vid = vid; c.id.pid = pid;
+    if (c.name_auto) set_auto_name(c, {});
+    const Ent e = idx_[unsigned(i)];
+    const std::size_t n = raw(e);   // the stamp and the block stay, as for a rename
+    if (n == 0) return Err::Flash;
+    encode_card(rec_buf().subspan(4), c);
+    if (!e.staged) return commit(card_no, n);
+    if (fs_.write_file(kRunPath, rec_buf().first(n)) != fs::Err::Ok) return Err::Flash;
+    return Err::Ok;
+}
+
 Err Store::remove(std::uint16_t card_no) {
     ensure();
     const int i = by_no(card_no);

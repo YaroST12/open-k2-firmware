@@ -852,6 +852,7 @@ constexpr uint8_t kStorePut = 7, kPutBegin = 0, kPutChunk = 1, kPutCommit = 2;
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
 // src/core/remote.cpp checks against these. Delete needs the trailing 1; rename takes a 1..20 byte name.
 inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCardsDelete = 3;
+inline constexpr uint8_t kCardsSetId = 4;   // [4, no u16, vid u16, pid u16]: fills a card saved without a charger VID/PID
 inline constexpr uint8_t kCardsErrBusy = 5;   // Ok + [kCardsErrBusy]: a rename / delete while a run or an FC release owns the link (report_card::remote::kErrBusy)
 inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 48 = 5.2 -> 6 chunks (v10 payload; report_card::remote::kChunks, static_asserted in remote.cpp)
 
@@ -1540,7 +1541,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
     {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim, kStoreScrub)},
-    {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete)},
+    {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete, kCardsSetId)},
     {Cmd::EmLib, ShellKind::Ops, shell_ops(kEmSave, kEmDelete, kEmRename, kEmSpoof, kEmLearn)},
     {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline)},
     {Cmd::BlackBox, ShellKind::Ops, shell_ops(kBbClear, kBbFreeze, kBbCapClear)},

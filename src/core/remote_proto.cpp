@@ -974,6 +974,9 @@ Status validate_cards(std::span<const uint8_t> p, bool &needs_write) {
     case kCardsRename:
         needs_write = true;
         return (p.size() >= 4 && p.size() <= 3 + kCardsNameMax) ? Status::Ok : Status::BadLength;
+    case kCardsSetId:
+        needs_write = true;
+        return p.size() == 7 ? Status::Ok : Status::BadLength;
     default:
         return Status::BadArg;
     }

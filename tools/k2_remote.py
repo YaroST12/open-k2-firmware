@@ -3026,6 +3026,12 @@ def cmd_cards(link, a):
             raise FcRefused("name is 1..20 characters of A-Z a-z 0-9 space - _ .")
         _cards(link, [2, a.id & 255, a.id >> 8] + list(name), "rename")
         return {"cards": "rename", "no": a.id, "card": _card_get(link, a.id)}
+    if c == "set-id":   # fills only a card saved without a charger VID/PID (op 4)
+        vid, pid = int(a.vid, 0), int(a.pid, 0)
+        if not (0 < vid < 0xFFFF and 0 <= pid <= 0xFFFF):
+            raise FcRefused("vid is 0x0001..0xFFFE, pid 0x0000..0xFFFF")
+        _cards(link, [4, a.id & 255, a.id >> 8, vid & 255, vid >> 8, pid & 255, pid >> 8], "set-id")
+        return {"cards": "set-id", "no": a.id, "card": _card_get(link, a.id)}
     raise FcRefused(f"unknown cards command {c}")
 
 
@@ -6004,6 +6010,8 @@ def _render(name, r):
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":
             return f"deleted card {r['no']}"
+        if k == "set-id":
+            return f"card {r['no']} charger id {r['card']['vid']:04X}:{r['card']['pid']:04X} ({r['card']['name']})"
         return f"card {r['no']} is now {r['card']['name']}"
     if r.get("emlib"):
         k = r["emlib"]
@@ -6330,6 +6338,10 @@ def build_parser():
     sd = scs.add_parser("delete", help="delete a card")
     sd.add_argument("id", type=int)
     sd.add_argument("--confirm", action="store_true")
+    si = scs.add_parser("set-id", help="fill the charger VID/PID of a card saved without one")
+    si.add_argument("id", type=int)
+    si.add_argument("--vid", required=True)
+    si.add_argument("--pid", required=True)
     sub.add_parser("identity", help="source identity: VID/PID, SVIDs, Apple model")
     sub.add_parser("usblink", help="USB / Thunderbolt link seen in sniffed PD traffic (passive, see k2/pd/usb_link.hpp)")
     sub.add_parser("memory", help="stack headroom (now / low-water), interrupt stack, static RAM, files and flash image use; read-only, cached 1 Hz figures (--json for tools)")

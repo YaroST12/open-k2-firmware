@@ -769,7 +769,7 @@ static void test_store_cards_writes_refused_while_busy() {
     CHECK_EQ(run(f, request(0x60, 50, {0}), r), 1);                  // list stays open
     check_header(r, 0x60, 50, Status::Ok, 8);
     CHECK_EQ(f.store_calls, 1);
-    const std::vector<std::vector<uint8_t>> card_writes = {{3, 1, 0, 1}, {2, 1, 0, 'A'}};
+    const std::vector<std::vector<uint8_t>> card_writes = {{3, 1, 0, 1}, {2, 1, 0, 'A'}, {4, 1, 0, 1, 0x2B, 0, 0}};
     uint8_t seq = 60;
     for (const auto& w : card_writes) {
         f.calls = 0;

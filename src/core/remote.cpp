@@ -1716,7 +1716,9 @@ struct CardsApi {
     bool get(uint16_t n, report_card::Card& c) { return report_card::hw::get(n, c); }
     report_card::Err rename(uint16_t n, std::string_view v) { return report_card::hw::rename(n, v); }
     report_card::Err remove(uint16_t n) { return report_card::hw::remove(n); }
+    report_card::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return report_card::hw::set_id(n, v, p); }
 };
+static_assert(remote::kCardsSetId == report_card::remote::kSetId);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&
