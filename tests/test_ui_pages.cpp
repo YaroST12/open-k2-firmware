@@ -9,6 +9,7 @@
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_style.hpp"
+#include "k2/ui/text.hpp"
 #include "ui_nav.h"
 #include "k2/pd/pd_source.hpp"
 #include "k2/pd/diag_live.hpp"
@@ -37,6 +38,7 @@ static Ui &fresh_ui() {
     const_cast<pd::Link &>(ui.link()) = pd::Link{};
     ui.context().keep.place_sel = {};
     ui.context().keep.link_tab = 0;
+    ui.context().keep.lim_keep_cut = false;
     held::reset();
     g_stub.ms = 10000;
     ui.init(g_stub.ms);
@@ -2730,6 +2732,38 @@ static void test_pd_limit_cut_choice() {
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_cfg.keep_cut, true);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 15000u);
+    // Turning the limit off and leaving Tools must preserve the Cut choice across off/on cycles.
+    g_stub.lim.state = pd::LimState::Armed;
+    g_stub.lim.cfg = g_stub.lim_arm_cfg;
+    key(Button::Ok);                                          // reopen overview from Tools list
+    key(Button::Plus, 3);                                     // Apply
+    key(Button::Ok);                                          // Confirm (Cut row)
+    key(Button::Plus, 2);                                     // OFF
+    key(Button::Ok);                                          // OFF (idle link: single press disarms)
+    CHECK_EQ(g_stub.lim_offs, 1);
+    g_stub.lim.state = pd::LimState::Off;
+    ui.goto_page(static_cast<uint8_t>(Page::Home), t += 100);   // leave ToolsPage (destroyed in page arena)
+    t = open_limit_row(ui, t + 100);
+    key(Button::Ok);
+    key(Button::Ok);
+    key(Button::Minus);                                       // 15V
+    key(Button::Ok);
+    key(Button::Ok);
+    key(Button::Plus, 3);
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    key(Button::Ok);                                          // Confirm: Cut choice must still be "keep 20V 0.25A"
+    settle(ui, t);
+    trunc::set_text_hook(nullptr);
+    bool kept_after_off = false;
+    for (const Drawn &d : g_drawn) kept_after_off |= d.text == "keep 20V 0.25A";
+    CHECK_COND(kept_after_off);
+    key(Button::Plus);                                        // CONFIRM
+    key(Button::Ok);
+    CHECK_EQ(g_stub.lim_arms, 1);
+    CHECK_EQ(g_stub.lim_arm_cfg.keep_cut, true);
+    g_stub.inl = false; g_stub.far_sink = false;
+    g_stub.lim = {};
     g_stub.caps = {};
 }
 
@@ -2926,6 +2960,94 @@ static void test_pd_limit_confirm_survives_ticks() {
     CHECK_EQ(g_stub.hard_resets, 1);
     CHECK_EQ(g_stub.lim_arms, 1);
     idle_link();
+}
+
+// 2026-11-26 landscape open items: (1) struck PPS label under a wrapped 6-PDO Fixed row must keep its strike in all 4 rotations;
+// (2) with the Cut row (both drop and keep 20V 0.25A) and live-link/armed sub-lines, CONFIRM must fit inside twin_content without clipping.
+static void test_pd_limit_landscape_strike_and_confirm_cut() {
+    struct CapDrawn { std::string text; int nx, ny, w, h; };
+    static std::vector<CapDrawn> cap;
+    auto cap_hook = [](const Font *, std::string_view s, int, int, int nx, int ny, int w, int h, int, bool, unsigned) {
+        cap.push_back({std::string(s), nx, ny, w, h});
+    };
+    const auto fx = [](uint32_t mv, uint32_t ma) { return (mv / 50) << 10 | ma / 10; };
+    const auto apdo = [](uint32_t lo, uint32_t hi, uint32_t ma) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; };
+    const pd::Pdo p7[7] = {
+        {pd::PdoType::Fixed, fx(5000, 3000), 5000, 5000, 3000, 15000},
+        {pd::PdoType::Fixed, fx(9000, 3000), 9000, 9000, 3000, 27000},
+        {pd::PdoType::Fixed, fx(12000, 3000), 12000, 12000, 3000, 36000},
+        {pd::PdoType::Fixed, fx(15000, 3000), 15000, 15000, 3000, 45000},
+        {pd::PdoType::Fixed, fx(18000, 3000), 18000, 18000, 3000, 54000},
+        {pd::PdoType::Fixed, fx(20000, 3250), 20000, 20000, 3250, 65000},
+        {pd::PdoType::Pps, apdo(3300, 21000, 3250), 3300, 21000, 3250, 65000},
+    };
+    for (int rot = 0; rot < 4; rot++) {
+        Ui &ui = fresh_ui();
+        ui.set_rotation(uint8_t(rot), 19000);
+        g_stub.caps = {};
+        g_stub.caps.valid = true; g_stub.caps.num_pdos = 7; g_stub.caps.spec_rev = 2;
+        for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = p7[i];
+        uint32_t t = open_limit_row(ui, 20000);
+        ui.debug_link(true, t);
+        live_contract();
+        const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
+        key(Button::Ok);                                      // overview
+        key(Button::Ok);                                      // Fixed volts (Max)
+        key(Button::Minus);                                   // 18V (cuts 20V + PPS)
+        key(Button::Ok);                                      // Fixed amps (Max)
+        key(Button::Ok);                                      // save -> overview
+        key(Button::Plus, 3);                                 // Apply
+        cap.clear();
+        trunc::set_text_hook(cap_hook);
+        key(Button::Ok);                                      // Confirm (drop PPS, idle CONFIRM with "resets link")
+        t = settle(ui, t);
+        trunc::set_text_hook(nullptr);
+
+        // Verify PPS "3.3-21V" strike line is painted on the panel in this rotation.
+        bool pps_found = false;
+        for (const CapDrawn &d : cap) {
+            if (d.text != "3.3-21V") continue;
+            pps_found = true;
+            const Glyph *gx = find_glyph(kSmall, 'x');
+            const int xh = gx ? gx->top : kSmall.ascent * 2 / 3;
+            const int sy = d.ny + kSmall.ascent - 1 - xh / 2;
+            const uint16_t left_px = g_panel[sy * 240 + (d.nx - 1)];
+            const uint16_t right_px = g_panel[sy * 240 + (d.nx + d.w)];
+            if (left_px != kDim || right_px != kDim)
+                printf("  rot=%d pps strike missing at y=%d x=%d..%d (got 0x%04X, 0x%04X)\n", rot, sy, d.nx - 1, d.nx + d.w, left_px, right_px);
+            CHECK_EQ(left_px, kDim);
+            CHECK_EQ(right_px, kDim);
+        }
+        CHECK_COND(pps_found);
+
+        // Toggle Cut to "keep 20V 0.25A" (tallest Fixed 2nd row with 0.25A) and arm CONFIRM.
+        live_contract();
+        key(Button::Ok);                                      // Change -> keep 20V 0.25A
+        key(Button::Plus);                                    // focus CONFIRM
+        cap.clear();
+        trunc::set_text_hook(cap_hook);
+        key(Button::Ok);                                      // arm CONFIRM ("closes in 5s" + draining bar)
+        t = settle(ui, t);
+        trunc::set_text_hook(nullptr);
+
+        const Layout lay = compute_layout(orientation_for(uint8_t(rot)).edge, kSlotCenters, kSlotLens, kPanelThickness);
+        const int content_bottom = lay.twin_content.y + lay.twin_content.h;
+        bool confirm_found = false, sub_found = false;
+        int confirm_y1 = -1, sub_y0 = -1, sub_y1 = -1;
+        for (const CapDrawn &d : cap) {
+            if (d.text == "CONFIRM") { confirm_found = true; confirm_y1 = d.ny + d.h; }
+            if (d.text == "closes in 5s") { sub_found = true; sub_y0 = d.ny; sub_y1 = d.ny + d.h; }
+        }
+        CHECK_COND(confirm_found && sub_found);
+        // Sub-line must sit below CONFIRM without overlapping and keep room for the 4 px draining bar inside twin_content.
+        CHECK_COND(sub_y0 >= confirm_y1 - 2 && sub_y1 + 4 <= content_bottom - 1);
+        if (!(sub_y0 >= confirm_y1 - 2 && sub_y1 + 4 <= content_bottom - 1))
+            printf("  rot=%d confirm_y1=%d sub=%d..%d content_bottom=%d\n", rot, confirm_y1, sub_y0, sub_y1, content_bottom);
+
+        idle_link();
+        g_stub.caps = {};
+        g_stub.lim = {};
+    }
 }
 
 static void test_pd_limit_no_live_contract_no_reset() {
@@ -3404,6 +3526,9 @@ static void test_pd_limit_renders() {
             press(u5, b, ButtonEvent::Short, t += 10);
         t = settle(u5, t);
         dump_panel("confirm_tall", rot);
+        press(u5, Button::Ok, ButtonEvent::Short, t += 10);
+        t = settle(u5, t);
+        dump_panel("confirm_tall_keep", rot);
         g_stub.caps = {};
         g_stub.caps = {};
         Ui &u2 = fresh_ui();
@@ -3485,6 +3610,7 @@ int main() {
     test_pd_limit_va_lists();
     test_pd_limit_100w_levels();
     test_pd_limit_cut_choice();
+    test_pd_limit_landscape_strike_and_confirm_cut();
     test_pd_limit_back_stays_on_tools();
     test_pd_limit_refusals_toast();
     test_pd_limit_no_offers();

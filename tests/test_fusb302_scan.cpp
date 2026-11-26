@@ -6256,7 +6256,10 @@ void test_inline_pd_limiter_injects_the_clamped_list_and_sees_the_sink_obey() {
     CHECK_EQ(usb_has("off: turned off"), true);
     // armed again with a 2 A current cap, a detach only makes it wait: the limit stays, the state goes back to Armed
     pd::LimConfig a2{}; a2.fixed.max_ma = 2000;
+    g_usb.clear();
     CHECK_EQ(int(fusb302::limit_arm(a2, f)), int(pd::LimRefusal::None));
+    CHECK_EQ(usb_has("armed: limit 0 mW"), false);
+    CHECK_EQ(usb_has("armed: 2A"), true);
     end_inline_case();
     CHECK_EQ(fusb302::limit_armed(), true);
     CHECK_EQ(int(fusb302::limit_status().state), int(pd::LimState::Armed));

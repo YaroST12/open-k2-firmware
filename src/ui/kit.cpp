@@ -18,6 +18,18 @@ void centred_text(const Surface &s, const Font &f, int16_t x, int16_t w, int16_t
     const std::string_view t = fit_text(f, text, w, buf);
     gfx_text(s, f, static_cast<int16_t>(x + (w - text_width(f, t)) / 2), y, t, fg, bg);
 }
+void draw_strike(const Surface &s, const Font &f, int16_t tx, int16_t ty, int16_t tw, int16_t cx, int16_t cw, uint16_t ink) {
+    if (ContentViewport::scaled()) {
+        const Rect n = gfx_native_rect(s, tx, ty, tw, f.height);
+        const Rect m = ContentViewport::mapped_rect({static_cast<int16_t>(s.x + cx), static_cast<int16_t>(s.y + ty), cw, f.height});
+        if (n.w <= 0 || n.h <= 0) return;
+        const Box k = detail::strike_line(f, static_cast<int16_t>(n.x), static_cast<int16_t>(n.y), n.w, m.x, m.w);
+        if (k.w > 0) gfx_fill_panel({k.x, k.y, k.w, 1}, ink);
+        return;
+    }
+    const Box k = detail::strike_line(f, tx, ty, tw, cx, cw);
+    if (k.w > 0) gfx_fill(s, k.x, k.y, k.w, k.h, ink);
+}
 }  // namespace
 
 void set_browse(bool on) { g_browse = on; }
@@ -51,8 +63,7 @@ int strike_px(Verdict v, std::string_view label, int16_t w, int16_t h) {
 void draw_struck_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg) {
     gfx_text(s, f, x, y, text, ink, bg);
     if (text.empty()) return;
-    const Box k = detail::strike_line(f, x, y, static_cast<int16_t>(text_width(f, text)), 0, s.w);
-    if (k.w > 0) gfx_fill(s, k.x, k.y, k.w, k.h, ink);
+    draw_strike(s, f, x, y, static_cast<int16_t>(text_width(f, text)), 0, s.w, ink);
 }
 
 // ---- VerdictCell --------------------------------------------------------------------------------------------------------
@@ -86,10 +97,7 @@ void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, 
         fill_except(s, inner, holes, sweep ? 2 : 1, base);
         if (sweep) gfx_text(s, kLabelFont, sm.x, sm.y, "S", v == Verdict::Fail ? st.ink : kDim, base);   // dim; black on the solid red
         gfx_text(s, *lay.font, hole.x, hole.y, lay.text, st.ink, base);
-        if (v == Verdict::Skip && !lay.text.empty()) {
-            const Box k = detail::strike_line(*lay.font, hole.x, hole.y, hole.w, x, w);
-            gfx_fill(s, k.x, k.y, k.w, k.h, st.ink);
-        }
+        if (v == Verdict::Skip && !lay.text.empty()) draw_strike(s, *lay.font, hole.x, hole.y, hole.w, x, w, st.ink);
         if (st.marked) draw_run_mark(s, {x, y, w, h}, true);   // over the cell's rim, after the text
         return;
     }
