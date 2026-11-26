@@ -563,6 +563,17 @@ static void test_spoof_focus_and_active() {
     g_stub = old;
 }
 
+// A Cards capture reads no card per strip (each read leases the scratch arena on the device): hw::get calls are counted.
+static void cards_capture_reads(Ui &ui, const char *name, uint32_t now_ms) {
+    ui.tick(now_ms);
+    while (ui.painting()) ui.tick(now_ms);
+    const unsigned g0 = k2_stub_card_gets;
+    test_screen(ui, name, now_ms);
+    const unsigned reads = k2_stub_card_gets - g0;
+    printf("%s: %u card reads during the capture\n", name, reads);
+    CHECK_EQ(reads, 0u);
+}
+
 // Tools > Report cards: empty state, list, one card, a worst-case card, the delete confirm, rotated.
 static void test_cards_scenes() {
     namespace rc = report_card;
@@ -612,10 +623,12 @@ static void test_cards_scenes() {
 
     ui.push_menu(Menu::Cards, 1400);
     test_screen(ui, "cards_list", 1450);
+    cards_capture_reads(ui, "cards_list_reads", 1460);
     ui.on_button(Button::Plus, ButtonEvent::Short, 1500);
     test_screen(ui, "cards_list_second", 1550);
     ui.on_button(Button::Ok, ButtonEvent::Short, 1600);
     test_screen(ui, "cards_detail_worst", 1650);
+    cards_capture_reads(ui, "cards_detail_reads", 1660);
     ui.on_button(Button::Plus, ButtonEvent::Short, 1700);
     test_screen(ui, "cards_detail", 1750);
     ui.on_button(Button::Ok, ButtonEvent::Short, 1760);       // the focused row's sub-screen (the PPS range)

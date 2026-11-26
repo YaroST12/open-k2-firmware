@@ -159,7 +159,7 @@ private:
 
     // The list holds only the card numbers (newest first); a card is read from the store when it is drawn.
     std::array<std::uint16_t, report_card::kMaxCards> nums_{};
-    report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode the row being built (row_fn)
+    report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     StrBuf<32> mi_;                 // the open card's Xiaomi fact (cards_mi_text), empty when its block has no Xiaomi section
     void load_cur();
     void share_cur();
@@ -177,8 +177,18 @@ private:
     CardGrid grid_data_;            // the open card's grid lines (cards_grid), built by load_cur
     UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
     kit::ResultGrid grid_;
-    // The text of the one list row row_fn is building; the RowSpec views it until the next row.
-    struct { char text[24]; char tail[12]; char note[32]; } line_ = {};
+    // What the visible list rows draw, slot index % kRowSlots, keyed by card number: a paint (and each screenshot strip)
+    // reads no card. Cleared by refresh() and by a store write (generation).
+    static constexpr int kRowSlots = 10;
+    struct RowCache { uint16_t no; uint8_t state; char text[24]; char tail[12]; };
+    std::array<RowCache, kRowSlots> row_cache_{};
+    uint16_t note_no_ = 0;          // the card note_text_ belongs to (the focused row's note)
+    char note_text_[32] = {};
+    uint16_t cur_no_ = 0;           // the card cur_ holds (0: none or unknown)
+    uint16_t grid_no_ = 0;          // the card mi_ and grid_data_ were built from: load_cur reads only when the selection moves
+    uint32_t cache_gen_ = 0;        // hw::generation() the caches were filled at
+    void drop_caches();
+    void check_gen();
 };
 
 }  // namespace k2

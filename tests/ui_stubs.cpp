@@ -1304,13 +1304,14 @@ void poll(std::uint32_t, bool) {}
 Snapshot snapshot() { return g_memstat; }
 bool scrub_storage(std::uint32_t& erased) { erased = g_scrub_erased; return g_scrub_ok; }
 }  // namespace k2::memstat
+unsigned k2_stub_card_gets = 0;
 namespace k2::report_card::hw {
 // The reads follow report_card_hw.cpp: a held scratch arena (a screenshot's strips) reads as no card.
 std::size_t list(std::span<Card> out) { return scratch::held() ? 0 : g_cf->store.list(out); }
 std::size_t numbers(std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.numbers(out); }
 std::uint32_t generation() { return g_card_gen; }
 bool find(std::uint32_t fp, Card& c) { return !scratch::held() && g_cf->store.find(fp, c); }
-bool get(std::uint16_t no, Card& c) { return !scratch::held() && g_cf->store.get(no, c); }
+bool get(std::uint16_t no, Card& c) { ++k2_stub_card_gets; return !scratch::held() && g_cf->store.get(no, c); }
 std::span<const std::uint8_t> ext(std::uint16_t no) {
     static std::array<std::uint8_t, deep::kMaxBlob> buf;
     if (scratch::held()) return {};

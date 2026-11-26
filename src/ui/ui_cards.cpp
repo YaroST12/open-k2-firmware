@@ -685,14 +685,34 @@ std::string_view cards_unit_label(const rc::Card &c, int u) {
 void CardsPage::refresh() {
     n_ = int(rc::hw::numbers(nums_));
     if (idx_ >= n_) idx_ = n_ > 0 ? n_ - 1 : 0;
+    drop_caches();
+}
+
+void CardsPage::drop_caches() {
+    for (RowCache &r : row_cache_) r.no = 0;
+    note_no_ = 0;
+    cur_no_ = 0;
+    grid_no_ = 0;
+    cache_gen_ = rc::hw::generation();
+}
+
+void CardsPage::check_gen() {
+    if (rc::hw::generation() != cache_gen_) drop_caches();
 }
 
 int CardsPage::rows() const { return std::max<int>(grid_data_.units, 1); }
 
+// Reads only when the selection moved or the store changed; a refused read (arena held) leaves the last card shown.
 void CardsPage::load_cur() {
-    cur_ = rc::Card{};
+    check_gen();
+    if (n_ <= 0 || nums_[idx_] == grid_no_) return;
+    if (cur_no_ != nums_[idx_]) {
+        if (!rc::hw::get(nums_[idx_], cur_)) return;
+        cur_no_ = nums_[idx_];
+    }
+    grid_no_ = cur_no_;
     mi_.clear();
-    if (n_ > 0 && rc::hw::get(nums_[idx_], cur_)) cards_mi_text(rc::deep::read_mi(rc::hw::ext(cur_.card_no)), mi_);
+    cards_mi_text(rc::deep::read_mi(rc::hw::ext(cur_.card_no)), mi_);
     cards_grid(cur_, !mi_.view().empty(), ctx_.content.w, grid_data_);
 }
 
@@ -868,25 +888,43 @@ void CardsPage::paint_empty() {
 void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     out = kit::RowSpec{};
-    if (index < 0 || index >= p.n_ || !rc::hw::get(p.nums_[index], p.cur_)) return;
-    const rc::Card &cd = p.cur_;
-    StrBuf<12> t;
-    cards_summary_text(cd, t);
-    out.marker = kit::Marker::Verdict;
-    out.state = uint8_t(to_kit(tone::card(cd)));
-    out.tail = pg::stash_str(p.line_.tail, sizeof p.line_.tail, t.view());
-    out.tail_color = kDim;
-    StrBuf<24> title;
-    cards_title_text(cd, title);
-    out.data = true;
-    const int avail = 162 - int(out.tail.size()) * int(kSmall.adv) + (out.tail.empty() ? 8 : 0);   // x28 .. the tail's left gap
-    char fitted[kFitBuf];
-    out.text = pg::stash_str(p.line_.text, sizeof p.line_.text, fit_text_mid(kSmall, title.view(), avail, fitted));
-    if (focused) {
-        StrBuf<32> note;
-        cards_note_text(cd, note);
-        out.note = pg::stash_str(p.line_.note, sizeof p.line_.note, note.view());
+    if (index < 0 || index >= p.n_) return;
+    p.check_gen();
+    const uint16_t no = p.nums_[index];
+    RowCache &rc_ = p.row_cache_[unsigned(index) % kRowSlots];
+    const bool need_note = focused && p.note_no_ != no;
+    if (rc_.no != no || need_note) {   // a miss reads the card into cur_ (List mode: no open card to keep)
+        if (p.cur_no_ != no) {
+            p.cur_no_ = 0;
+            p.grid_no_ = 0;
+            if (!rc::hw::get(no, p.cur_)) return;   // refused: draw nothing, cache nothing
+            p.cur_no_ = no;
+        }
+        const rc::Card &cd = p.cur_;
+        StrBuf<12> t;
+        cards_summary_text(cd, t);
+        pg::stash_str(rc_.tail, sizeof rc_.tail, t.view());
+        rc_.state = uint8_t(to_kit(tone::card(cd)));
+        StrBuf<24> title;
+        cards_title_text(cd, title);
+        const int avail = 162 - int(t.view().size()) * int(kSmall.adv) + (t.view().empty() ? 8 : 0);   // x28 .. the tail's left gap
+        char fitted[kFitBuf];
+        pg::stash_str(rc_.text, sizeof rc_.text, fit_text_mid(kSmall, title.view(), avail, fitted));
+        rc_.no = no;
+        if (focused) {
+            StrBuf<32> note;
+            cards_note_text(cd, note);
+            pg::stash_str(p.note_text_, sizeof p.note_text_, note.view());
+            p.note_no_ = no;
+        }
     }
+    out.marker = kit::Marker::Verdict;
+    out.state = rc_.state;
+    out.tail = rc_.tail;
+    out.tail_color = kDim;
+    out.data = true;
+    out.text = rc_.text;
+    if (focused) out.note = p.note_text_;
 }
 
 void CardsPage::paint_list(bool rebuild) {
