@@ -253,24 +253,26 @@ static void test_page() {
     CHECK_EQ(int(ui.menu()), int(Menu::Battery));
 }
 
-// The rows are marker-less like the Tools and Settings menus: text at x28, nothing in the marker box. A text line is a band of
-// rows with ink at x28.. at least 10 px tall (a font 12 note is shorter); its marker box x8..19 must stay empty.
+// The rows are marker-less like the Tools and Settings menus, so the text starts at the marker column (kit::text_x(false) = 8).
+// A text line is a band of rows with ink in x8..200 at least 10 px tall (a font 12 note is shorter). A marker would show as ink
+// in x8..19 with a blank gap at x20..27 before text at x28; unmarked text has ink across that gap.
 static int rows_with_marker() {
     const int x0 = kOppRailThickness;
     int bad = 0;
     for (int y = kit::kIdDashY + 2; y < 240;) {
         auto ink_row = [&](int yy, int a, int b) {
-            const std::uint16_t ground = g_panel[yy * LCD_WIDTH + x0 + 24];
+            const std::uint16_t ground = g_panel[yy * LCD_WIDTH + x0 + 5];
             for (int x = a; x < b; x++)
                 if (g_panel[yy * LCD_WIDTH + x0 + x] != ground) return true;
             return false;
         };
-        if (!ink_row(y, 28, 200)) { y++; continue; }
+        if (!ink_row(y, 8, 200)) { y++; continue; }
         int y1 = y;
-        while (y1 < 240 && ink_row(y1, 28, 200)) y1++;
+        while (y1 < 240 && ink_row(y1, 8, 200)) y1++;
         if (y1 - y >= 10) {
-            bool marker = false;
-            for (int yy = y; yy < y1 && !marker; yy++) marker = ink_row(yy, 8, 20);
+            bool head = false, gap_ink = false;
+            for (int yy = y; yy < y1; yy++) { head = head || ink_row(yy, 8, 20); gap_ink = gap_ink || ink_row(yy, 20, 28); }
+            const bool marker = head && !gap_ink;
             if (marker) std::printf("  a row at y%d..%d has a marker\n", y, y1 - 1);
             bad += marker;
         }
