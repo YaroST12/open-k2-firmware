@@ -24,7 +24,8 @@ struct RingMove {
     unsigned cards = 0;    // cards adopted (or found already there)
     Err err = Err::Ok;
 };
-// `index`: >= kMoveIndex bytes the replay may use (the device: the scratch arena past the store's work area).
+// `index`: >= kMoveIndex + 3 bytes the replay may use, any alignment (the device: the scratch arena past the store's work
+// area).
 inline constexpr std::size_t kMoveIndex = (kMaxCards + 1) * 16;
 RingMove move_ring(const ringlog::Ring& ring, Store& to, std::span<std::uint8_t> index);
 

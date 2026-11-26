@@ -20,6 +20,7 @@ std::span<std::uint8_t> arena() { return {scratch::arena(), kWork}; }
 Store g_store(fs::instance(), arena);
 std::uint32_t g_gen = 0;
 bool g_ready = false;
+bool g_quiet = true;   // the main loop's last may_write: a rename or delete waits for it (no database write mid-run)
 Err written(Err e) {
     if (e == Err::Ok) ++g_gen;
     else K2LOG("[CARD] write refused: %d\n", int(e));
@@ -44,6 +45,7 @@ void open(bool ready) {
 }
 
 void poll(bool may_write) {
+    g_quiet = may_write;
     if (!may_write || !g_ready) return;
     K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
     if (!g_store.staged()) return;
@@ -89,12 +91,12 @@ Err put(Card& c) {
     return put(c, prev, had);
 }
 Err rename(std::uint16_t card_no, std::string_view name) {
-    if (!g_ready) return written(Err::Flash);
+    if (!g_ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.rename", written(Err::Flash));   // k2-plain: scratch owner tag
     return written(g_store.rename(card_no, name));
 }
 Err remove(std::uint16_t card_no) {
-    if (!g_ready) return written(Err::Flash);
+    if (!g_ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.remove", written(Err::Flash));   // k2-plain: scratch owner tag
     return written(g_store.remove(card_no));
 }

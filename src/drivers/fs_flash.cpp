@@ -217,14 +217,15 @@ void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }
 // The cards of the old card ring into /rc, once (k2/chargertest/report_card_move.hpp). True: card saves may run.
+static_assert(report_card::kWork + report_card::kMoveIndex + 3 <= scratch::kSize, "the move's index fits the arena past the store's work");
 bool move_cards() {
+    const scratch::Lease lease("fs.cards");   // k2-plain: scratch owner tag
+    report_card::hw::store().settle();
     if (g_fs.exists(report_card::kMovedMarker)) return true;
     report_card::RingMove m;
-    if (g_rings) {
-        const scratch::Lease lease("fs.cards");   // k2-plain: scratch owner tag
+    if (g_rings)
         m = report_card::move_ring(g_cards, report_card::hw::store(),
                                    {scratch::arena() + report_card::kWork, scratch::kSize - report_card::kWork});
-    }
     K2LOG("[FS] card ring move: %u cards -> %d", m.cards, int(m.err));
     if (m.err != report_card::Err::Ok) return false;
     const std::uint8_t one = '1';

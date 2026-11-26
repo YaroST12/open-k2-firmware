@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/report_card_move.hpp"
 
+#include <memory>
+
 namespace k2::report_card {
 
 namespace {
@@ -75,11 +77,13 @@ struct Index {
 
 RingMove move_ring(const ringlog::Ring& ring, Store& to, std::span<std::uint8_t> index) {
     RingMove m;
-    if (index.size() < kMoveIndex) {
+    void* p = index.data();
+    std::size_t room = index.size();
+    if (!std::align(alignof(Ent), kMoveIndex, p, room)) {   // the caller's span may start anywhere (the arena past an odd work size)
         m.err = Err::Invalid;
         return m;
     }
-    Index ix{reinterpret_cast<Ent*>(index.data())};
+    Index ix{static_cast<Ent*>(p)};
     ring.each([&ix](const ringlog::Record& r) {
         if (r.type == kRecGone && r.len == 4) ix.gone(detail::get32(r.data));
         else if (is_card(r)) ix.card(r);
@@ -104,7 +108,7 @@ RingMove move_ring(const ringlog::Ring& ring, Store& to, std::span<std::uint8_t>
         }
         ++m.cards;
     }
-    to.invalidate();
+    m.err = to.adopt_end();
     return m;
 }
 

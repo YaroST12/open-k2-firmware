@@ -59,6 +59,9 @@ Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk
 }
 
 Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
+    // One run file: a card still staged from an earlier run (no quiet link since) goes into the database first.
+    if (staged())
+        if (const Err e = merge(); e != Err::Ok) return e;
     const std::size_t n = prepare(c, prev, had, blk);
     if (n == 0) return Err::Invalid;
     const auto rec = rec_buf().first(n);
@@ -129,17 +132,26 @@ Err Store::remove(std::uint16_t card_no) {
     return Err::Ok;
 }
 
+packstore::Scrub Store::settle() {
+    valid_ = false;
+    return db_.settle(pack_work());
+}
+
 Err Store::adopt(std::uint16_t card_no, std::span<const std::uint8_t> rec) {
     if (rec.size() < kRecBytes || rec.size() > kMaxRec) return Err::Invalid;
+    if (adopt_n_ == 0) ensure();   // the index says which numbers a move cut short already wrote
+    if (by_no(card_no) >= 0) return Err::Ok;
+    if (adopt_n_ + packstore::kOverhead + rec.size() > packstore::kFileMax)
+        if (const Err e = adopt_end(); e != Err::Ok) return e;
+    adopt_n_ += packstore::frame(pack_work().subspan(adopt_n_), card_no, 0, packstore::kNoSrc, rec);
+    return Err::Ok;
+}
+
+Err Store::adopt_end() {
+    const std::size_t n = adopt_n_;
+    adopt_n_ = 0;
     valid_ = false;
-    std::size_t n = 0;
-    if (db_.get(card_no, rec_buf(), n, pack_work()) == packstore::Err::Ok && n == rec.size() &&
-        std::memcmp(rec_buf().data(), rec.data(), n) == 0)
-        return Err::Ok;
-    db_.floor(0);   // the move frees the ring it comes from
-    const packstore::Err e = db_.put(card_no, rec, pack_work());
-    db_.floor(packstore::kJournalFloor);
-    return err_of(e);
+    return n == 0 ? Err::Ok : err_of(db_.add_file(pack_work().first(n)));
 }
 
 int Store::by_fp(std::uint32_t fp) const {
@@ -208,10 +220,8 @@ void Store::ensure() const {
         return true;
     });
     std::size_t n = 0;
-    if (fs_.read_file(kRunPath, rec_buf(), n) == fs::Err::Ok && n >= kRecBytes) {
-        Card c;
-        if (decode_card(payload(rec_buf().first(n)), c)) index(rec_buf().first(n), true, c.card_no);
-    }
+    if (fs_.read_file(kRunPath, rec_buf(), n) == fs::Err::Ok && n >= kRecBytes)
+        index(rec_buf().first(n), true, detail::get16(rec_buf().data() + 16));   // the card's number: payload byte 8
     valid_ = true;
 }
 

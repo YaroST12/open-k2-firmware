@@ -64,7 +64,8 @@ public:
     // The same save with the caller's buffer for the card it replaces: prev holds the stored card of the same charger when
     // `had` comes back true. `blk`: the run's Deep block (report_card::deep::build), empty for a run without one.
     Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
-    // put() into the run file instead of the database (see the header); merge() moves it.
+    // put() into the run file instead of the database (see the header); merge() moves it. A card still staged from an
+    // earlier run is merged first.
     Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
     bool staged() const;
     // The staged card into the database, then the run file goes. Ok when there was none.
@@ -74,11 +75,15 @@ public:
     std::span<const std::uint8_t> ext(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     Err rename(std::uint16_t card_no, std::string_view name);
     Err remove(std::uint16_t card_no);
-    // A ring record of an older build (stamp, framed card, Deep block) as card `card_no`: written unless the database
-    // already holds those bytes.
+    // A ring record of an older build (stamp, framed card, Deep block) as card `card_no`, skipped when the database holds
+    // that number already (a move cut short). Records are packed into whole new files (one write per file, not per card);
+    // adopt_end() writes the last one. Nothing else may run on the store between the first adopt() and adopt_end().
     Err adopt(std::uint16_t card_no, std::span<const std::uint8_t> rec);
+    Err adopt_end();
     // Forget the index: the files changed underneath (the factory wipe, a migration).
     void invalidate() { valid_ = false; }
+    // Boot, before any save: the packed store's settle() (a move cut short, .tmp leftovers).
+    packstore::Scrub settle();
     packstore::Store& db() { return db_; }
 
 private:
@@ -92,6 +97,7 @@ private:
     mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
     mutable unsigned n_ = 0;
     mutable bool valid_ = false;
+    std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }

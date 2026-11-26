@@ -49,9 +49,10 @@ struct Vol {
         bool fm = false;
         f->mount_or_format(fm);
         s = std::make_unique<Store>(*f, work);
+        s->settle();
         if (!moved) {
-            std::vector<std::uint8_t> idx(rc::kMoveIndex);
-            last_move = rc::move_ring(*ring, *s, idx);
+            std::vector<std::uint8_t> idx(rc::kMoveIndex + 4);   // at an odd offset, as the device's arena past kWork
+            last_move = rc::move_ring(*ring, *s, std::span(idx).subspan(1));
             moved = last_move.err == rc::Err::Ok;
         }
     }
@@ -840,6 +841,47 @@ static void test_merge_power_cut_everywhere() {
     }
 }
 
+// Two runs end without a quiet link between them: the second stage merges the first card before it takes the run file.
+static void test_second_stage_merges_the_first() {
+    Vol v;
+    rc::Card a = card(0xA1, 2), b = card(0xB2, 3), prev;
+    bool had = false;
+    CHECK_EQ(int(v.s->stage(a, prev, had)), int(rc::Err::Ok));
+    CHECK_EQ(int(v.s->stage(b, prev, had)), int(rc::Err::Ok));
+    CHECK_EQ(b.card_no, 2);
+    CHECK_EQ(live_records(v), 1u);
+    v.reboot();
+    CHECK_EQ(all(*v.s).size(), 2u);
+    CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+    v.reboot();
+    rc::Card g;
+    CHECK_EQ(v.s->get(1, g) && g.id.fp == 0xA1, 1);
+    CHECK_EQ(v.s->get(2, g) && g.id.fp == 0xB2, 1);
+}
+
+// A plain card re-tested as a Deep one in a full file: the record moves to another file (two writes). A power cut at every
+// program and erase leaves the old card or the new one, listed once, and the boot's settle() drops a second copy.
+static void test_grow_out_of_its_file_power_cut() {
+    const auto setup = [](Vol& v) { for (unsigned i = 0; i < 4; ++i) { rc::Card c = card(0x500 + i, 2); v.put(c); } };   // one full file
+    for (int cut = 0;; ++cut) {
+        Vol v;
+        setup(v);
+        v.disk.cut_after(cut);
+        rc::Card r = card(0x501, 5), prev;
+        bool had = false;
+        v.s->put(r, prev, had, blk(9, rc::deep::kMaxBits));
+        const bool lost = v.disk.dead();
+        v.disk.revive();
+        v.reboot();
+        CHECK_EQ(all(*v.s).size(), 4u);
+        CHECK_EQ(live_records(v), 4u);
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x501, g), 1);
+        CHECK_EQ(g.group[4].verdict == rc::GV::Pass ? same(v.s->ext(g.card_no), blk(9, rc::deep::kMaxBits)) : v.s->ext(g.card_no).empty(), 1);
+        if (!lost) break;
+    }
+}
+
 // ---- The move from the old card ring ----
 
 // Tombstones and re-saves in the ring: the move takes the latest record of every live charger, renamed cards included.
@@ -915,9 +957,44 @@ static void test_move_power_cut_everywhere() {
     }
 }
 
+// What the worst card writes hold the main loop for (cost model of tests/ramdisk.hpp), printed for the budget: a new Deep
+// card at the cap (its save, the eviction of the oldest card, the trim of the 13th block: three rewrites in one call) and
+// the boot's ring move of 27 and of 64 cards (one save each).
+static void test_costs() {
+    Vol v;
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x8000 + i, 1 + i % 4);
+        if (i > rc::kMaxCards - rc::kMaxDeep) put_deep(v, c, blk(i, rc::deep::kMaxBits));
+        else v.put(c);
+    }
+    double worst = 0;
+    for (unsigned k = 0; k < 8; ++k) {
+        rc::Card c = card(0x9000 + k, 3);
+        v.disk.reset_counters();
+        CHECK_EQ(int(put_deep(v, c, blk(50 + k, rc::deep::kMaxBits))), int(rc::Err::Ok));
+        worst = std::max(worst, v.disk.cost_ms());
+    }
+    std::printf("  cost: new Deep card at the cap (save + evict + trim): worst %.0f ms\n", worst);
+    for (const unsigned n : {27u, 64u}) {
+        Vol m;
+        for (unsigned i = 1; i <= n; ++i) {
+            rc::Card c = card(0x3000 + i, 1 + i % 3);
+            c.card_no = std::uint16_t(i); c.runs = 1;
+            write_old_card(m, c, 250, rc::kFormat, i);
+        }
+        m.disk.reset_counters();
+        m.reboot();
+        CHECK_EQ(m.last_move.cards, n);
+        std::printf("  cost: ring move of %u cards at boot: %.0f ms, %u erases\n", n, m.disk.cost_ms(), unsigned(m.disk.erases));
+    }
+}
+
 int main() {
+    test_costs();
     test_stage_then_merge();
     test_merge_power_cut_everywhere();
+    test_second_stage_merges_the_first();
+    test_grow_out_of_its_file_power_cut();
     test_move_replays_the_ring();
     test_move_caps_deep_blocks();
     test_move_power_cut_everywhere();
