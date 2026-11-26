@@ -413,14 +413,14 @@ void PdStressPage::setup_row(int i, bool, kit::RowSpec &out) {
         out.text = "Cycles";
         row_tail_.put_u32(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]).put(" %");
         out.tail = row_tail_.view();
-        out.tail_color = kText;
+        out.tail_color = kDim;
         out.note = kRowNotes[kNoteCycles];
         return;
     }
     if (i == kPaceRow) {
         out.text = "Pace";
         out.tail = kPaceNames[std::min<unsigned>(k.pace, 2)];
-        out.tail_color = kText;
+        out.tail_color = kDim;
         out.note = kRowNotes[kNotePace];
         return;
     }

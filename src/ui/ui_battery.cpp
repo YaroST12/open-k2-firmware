@@ -194,7 +194,7 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
     case Act::Out: {
         const bool in = a == Act::In;
         tail_.put(view::wh(in ? s.sum.uwh_in : s.sum.uwh_out).view());
-        out.tail_color = kEnergy;
+        out.tail_color = kDim;
         note_row_.put(view::mah(in ? s.sum.uah_in : s.sum.uah_out).view()).put(in ? K2_P(" into the bank") : K2_P(" out of the bank"));
         break;
     }

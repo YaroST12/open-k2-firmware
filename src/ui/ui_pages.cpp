@@ -2319,7 +2319,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     const auto *self = static_cast<const SettingsPage *>(ctx);
     strpack::assign_sv(out.text, kTitles[i]);
     auto set_toggle = [&](bool on, std::string_view on_note, std::string_view off_note) {
-        out.tail = on ? "ON"sv : "OFF"sv;
+        out.tail = on ? "On"sv : "Off"sv;
         out.tail_color = on ? kOk : kDim;
         out.note = on ? on_note : off_note;
     };
@@ -2578,7 +2578,7 @@ void HomeBoxesPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     if (i < home::kBoxCount) {
         const home::BoxKind b = self->ctx_.keep.home_boxes[static_cast<std::size_t>(i)];
         strpack::assign_sv(out.tail, home::box_short_name(b));
-        out.tail_color = b == home::BoxKind::Off ? kDim : kAccent;
+        out.tail_color = kDim;
         strpack::assign_sv(out.note, home::box_note(b));
     } else {
         out.note = K2_PSV("PD Req, Energy, Rotating");
@@ -3565,7 +3565,7 @@ void UsbLinkPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     const UlMeta &m = kUlMeta[static_cast<unsigned>(r)];
     const bool on = ul_on(self->pending_, r);
     strpack::assign_sv(out.text, m.name);
-    out.tail = on ? "ON"sv : "OFF"sv;
+    out.tail = on ? "On"sv : "Off"sv;
     out.tail_color = on ? kOk : kDim;
     if (usbcfg::same_mode(self->pending_, usbcfg::current)) strpack::assign_sv(out.note, m.hint);
     else out.note = K2_PSV("Replug to apply");
