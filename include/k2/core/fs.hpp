@@ -134,6 +134,10 @@ public:
     // True while used_blocks() answers from memory (no walk): a caller that must never walk asks this first.
     bool used_known() const { return mounted_ && used_known_; }
 
+    // Erases and programmed bytes through this volume since boot (wrapping): a save's cost is the difference.
+    std::uint32_t erase_count() const { return erases_; }
+    std::uint32_t prog_bytes() const { return prog_bytes_; }
+
     lfs_t& raw() { return lfs_; }
 
 private:
@@ -153,6 +157,8 @@ private:
     bool mounted_ K2_BSS_INIT(false);
     bool used_known_ K2_BSS_INIT(false);
     std::uint32_t used_ K2_BSS_INIT(0);
+    std::uint32_t erases_ K2_BSS_INIT(0);
+    std::uint32_t prog_bytes_ K2_BSS_INIT(0);
     lfs_t lfs_ K2_BSS_ZERO;
     lfs_config cfg_ K2_BSS_ZERO;
     lfs_file_config fcfg_ K2_BSS_ZERO;

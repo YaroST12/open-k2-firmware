@@ -72,10 +72,12 @@ int Fs::io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_
 }
 int Fs::io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n) {
     Fs& f = *static_cast<Fs*>(c->context);
+    f.prog_bytes_ += n;
     return f.fence_ && b >= f.fence_ ? kIoCorrupt : f.dev_.prog(b, o, buf, n);
 }
 int Fs::io_erase(const lfs_config* c, lfs_block_t b) {
     Fs& f = *static_cast<Fs*>(c->context);
+    ++f.erases_;
     return f.fence_ && b >= f.fence_ ? kIoCorrupt : f.dev_.erase(b);
 }
 

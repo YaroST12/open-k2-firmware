@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Host tests for the packed record store (k2/core/packstore.hpp) on a littlefs RAM disk: round trips, packing, the journal
+// floor, a power cut at every program and erase of a save, a move, a delete and a scrub merge, and the flash cost of the
+// stores at their caps (the cost model of tests/ramdisk.hpp: 0.2 ms per programmed half-word, 35 ms per erase).
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <vector>
+
+#include "k2/core/fs.hpp"
+#include "k2/core/packstore.hpp"
+#include "ramdisk.hpp"
+#include "test_util.h"
+
+using namespace k2;
+using k2test::RamDisk;
+namespace ps = k2::packstore;
+
+namespace {
+
+constexpr std::uint32_t kBlocks = 129;
+
+std::vector<std::uint8_t> rec(std::uint16_t key, unsigned ver, std::size_t len) {
+    std::vector<std::uint8_t> v(len);
+    for (std::size_t i = 0; i < len; ++i) v[i] = std::uint8_t(key * 7 + ver * 13 + i);
+    return v;
+}
+
+struct Vol {
+    RamDisk disk{kBlocks};
+    fs::Fs f{disk, kBlocks};
+    std::array<std::uint8_t, ps::kWork> work{};
+    Vol() {
+        bool formatted;
+        f.mount_or_format(formatted);
+    }
+    void remount() {
+        f.unmount();
+        f.mount();
+    }
+};
+
+std::map<std::uint16_t, std::vector<std::uint8_t>> dump(ps::Store& s, std::array<std::uint8_t, ps::kWork>& w, unsigned* dups = nullptr) {
+    std::map<std::uint16_t, std::vector<std::uint8_t>> m;
+    s.each(w, [&](std::uint16_t k, std::span<const std::uint8_t> d) {
+        if (m.count(k) && dups) ++*dups;
+        m[k] = std::vector<std::uint8_t>(d.begin(), d.end());
+        return true;
+    });
+    return m;
+}
+
+// The littlefs fact kFileMax rests on: a file of up to one block takes exactly one data block, one byte more takes two.
+void test_one_block_holds_a_block_sized_file() {
+    for (const std::size_t n : {std::size_t(1536), std::size_t(fs::kBlockSize), std::size_t(fs::kBlockSize + 1)}) {
+        Vol v;
+        const std::uint32_t before = v.f.used_blocks();
+        std::vector<std::uint8_t> b(n, 0x5A);
+        CHECK_EQ(int(v.f.write_file("/x", b)), int(fs::Err::Ok));
+        CHECK_EQ(v.f.used_blocks() - before, n <= fs::kBlockSize ? 1u : 2u);
+    }
+    static_assert(ps::kFileMax <= fs::kBlockSize);
+}
+
+void test_round_trip_replace_remove() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    CHECK_EQ(int(s.put(5, rec(5, 0, 98), v.work)), int(ps::Err::Ok));
+    CHECK_EQ(int(s.put(9, rec(9, 0, 40), v.work)), int(ps::Err::Ok));
+    std::array<std::uint8_t, 512> out{};
+    std::size_t n = 0;
+    CHECK_EQ(int(s.get(5, out, n, v.work)), int(ps::Err::Ok));
+    CHECK_EQ(n, 98u);
+    CHECK_EQ(std::memcmp(out.data(), rec(5, 0, 98).data(), 98), 0);
+    CHECK_EQ(int(s.put(5, rec(5, 1, 120), v.work)), int(ps::Err::Ok));   // replace, larger
+    CHECK_EQ(int(s.get(5, out, n, v.work)), int(ps::Err::Ok));
+    CHECK_EQ(n, 120u);
+    CHECK_EQ(std::memcmp(out.data(), rec(5, 1, 120).data(), 120), 0);
+    std::array<std::uint8_t, 10> small{};
+    CHECK_EQ(int(s.get(5, small, n, v.work)), int(ps::Err::TooBig));
+    CHECK_EQ(int(s.remove(5, v.work)), int(ps::Err::Ok));
+    CHECK_EQ(int(s.get(5, out, n, v.work)), int(ps::Err::NotFound));
+    CHECK_EQ(int(s.remove(5, v.work)), int(ps::Err::NotFound));
+    v.remount();
+    ps::Store s2(v.f, "/db", "db");
+    const auto m = dump(s2, v.work);
+    CHECK_EQ(m.size(), 1u);
+    CHECK_EQ(m.count(9), 1u);
+    CHECK_EQ(int(s.put(1, std::vector<std::uint8_t>(ps::kMaxData + 1), v.work)), int(ps::Err::TooBig));
+    CHECK_EQ(int(s.put(1, std::vector<std::uint8_t>(ps::kMaxData), v.work)), int(ps::Err::Ok));   // one record fills a file
+}
+
+// 140 cable-sized records pack into files of at most kFileMax bytes, in about ten blocks.
+void test_packs_many_records() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    for (std::uint16_t k = 1; k <= 140; ++k) CHECK_EQ(int(s.put(k, rec(k, 0, 98), v.work)), int(ps::Err::Ok));
+    const ps::Stats st = s.stats(v.work);
+    CHECK_EQ(st.records, 140u);
+    CHECK_EQ(st.bad, 0u);
+    CHECK_EQ(st.files, (140u * 106 + ps::kFileMax - 1) / ps::kFileMax);
+    CHECK_EQ(st.bytes, 140u * 106);
+    unsigned dups = 0;
+    const auto m = dump(s, v.work, &dups);
+    CHECK_EQ(m.size(), 140u);
+    CHECK_EQ(dups, 0u);
+    for (const auto& [k, d] : m) CHECK_COND(d == rec(k, 0, 98));
+    // deletes leave holes; a scrub merges files while two fit in one
+    for (std::uint16_t k = 1; k <= 140; k += 2) s.remove(k, v.work);
+    const ps::Scrub r = s.scrub(v.work);
+    CHECK_EQ(int(r.err), int(ps::Err::Ok));
+    CHECK_COND(r.merged > 0);
+    const ps::Stats st2 = s.stats(v.work);
+    CHECK_EQ(st2.records, 70u);
+    CHECK_EQ(st2.files, (70u * 106 + ps::kFileMax - 1) / ps::kFileMax);
+    const auto m2 = dump(s, v.work);
+    CHECK_EQ(m2.size(), 70u);
+    for (const auto& [k, d] : m2) CHECK_COND(k % 2 == 0 && d == rec(k, 0, 98));
+}
+
+// A save that would leave fewer free blocks than the floor is refused; a delete never is.
+void test_floor_refuses_saves() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db", kBlocks);   // a floor no volume of this size can keep
+    CHECK_EQ(int(s.put(1, rec(1, 0, 400), v.work)), int(ps::Err::Floor));
+    ps::Store open(v.f, "/db", "db");
+    CHECK_EQ(int(open.put(1, rec(1, 0, 400), v.work)), int(ps::Err::Ok));
+    CHECK_EQ(int(s.put(1, rec(1, 1, 300), v.work)), int(ps::Err::Ok));   // smaller: takes no new room
+    CHECK_EQ(int(s.remove(1, v.work)), int(ps::Err::Ok));
+}
+
+// Full: every file name used and none has room.
+void test_full_is_an_error() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    unsigned k = 1;
+    ps::Err e = ps::Err::Ok;
+    for (; k <= ps::kMaxFiles + 1 && e == ps::Err::Ok; ++k) e = s.put(std::uint16_t(k), rec(std::uint16_t(k), 0, ps::kMaxData - 10), v.work);
+    CHECK_EQ(int(e), int(ps::Err::Full));
+    CHECK_EQ(k - 2, ps::kMaxFiles);
+}
+
+// A power cut at every program and erase of an operation: after the reboot (mount, settle) every key holds its old or its
+// new value, the others are untouched, and no key is listed twice.
+template <class Setup, class Op>
+void cut_sweep(const char* what, Setup setup, Op op, std::uint16_t key, const std::vector<std::uint8_t>& nv, bool removes) {
+    int ops = 0;
+    {
+        Vol v;
+        ps::Store s(v.f, "/db", "db");
+        setup(s, v.work);
+        v.disk.reset_counters();
+        op(s, v.work);
+        ops = v.disk.ops_done();
+    }
+    CHECK_COND(ops > 0);
+    unsigned bad = 0;
+    for (int c = 0; c <= ops; ++c) {
+        Vol v;
+        ps::Store s(v.f, "/db", "db");
+        setup(s, v.work);
+        const auto before = dump(s, v.work);
+        v.disk.cut_after(c);
+        op(s, v.work);
+        v.disk.revive();
+        v.remount();
+        ps::Store s2(v.f, "/db", "db");
+        s2.settle(v.work);
+        unsigned dups = 0;
+        const auto after = dump(s2, v.work, &dups);
+        bool ok = dups == 0;
+        for (const auto& [k, d] : before)
+            if (k != key) ok = ok && after.count(k) && after.at(k) == d;
+        for (const auto& [k, d] : after)
+            if (k != key) ok = ok && before.count(k);
+        const bool old_val = before.count(key) ? after.count(key) && after.at(key) == before.at(key) : !after.count(key);
+        const bool new_val = removes ? !after.count(key) : after.count(key) && after.at(key) == nv;
+        ok = ok && (old_val || new_val);
+        // the volume takes saves again after the cut
+        ok = ok && s2.put(999, rec(999, 0, 50), v.work) == ps::Err::Ok;
+        const ps::Stats st = s2.stats(v.work);
+        ok = ok && st.bad == 0;
+        if (!ok && bad++ < 3) std::printf("  %s: cut at %d of %d breaks the store\n", what, c, ops);
+    }
+    CHECK_EQ(bad, 0u);
+}
+
+void fill(ps::Store& s, std::span<std::uint8_t> w) {
+    for (std::uint16_t k = 1; k <= 30; ++k) s.put(k, rec(k, 0, 98), w);
+}
+
+void test_power_cuts() {
+    cut_sweep("insert", fill, [](ps::Store& s, std::span<std::uint8_t> w) { s.put(77, rec(77, 1, 98), w); }, 77, rec(77, 1, 98), false);
+    cut_sweep("replace", fill, [](ps::Store& s, std::span<std::uint8_t> w) { s.put(3, rec(3, 1, 98), w); }, 3, rec(3, 1, 98), false);
+    // grows out of its full file: written into another file first, then dropped from its own
+    cut_sweep("move", fill, [](ps::Store& s, std::span<std::uint8_t> w) { s.put(2, rec(2, 1, 600), w); }, 2, rec(2, 1, 600), false);
+    cut_sweep("remove", fill, [](ps::Store& s, std::span<std::uint8_t> w) { s.remove(4, w); }, 4, {}, true);
+    // a scrub merge: the records of one file copied into another, then the file removed
+    const auto holes = [](ps::Store& s, std::span<std::uint8_t> w) {
+        fill(s, w);
+        for (std::uint16_t k = 1; k <= 30; k += 3) s.remove(k, w);
+        for (std::uint16_t k = 2; k <= 30; k += 3) s.remove(k, w);
+    };
+    cut_sweep("scrub", holes, [](ps::Store& s, std::span<std::uint8_t> w) { s.scrub(w); }, 0, {}, true);
+}
+
+// A damaged record is skipped and counted, the others still read.
+void test_bad_crc_is_counted() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    fill(s, v.work);
+    std::size_t n = 0;
+    CHECK_EQ(int(v.f.read_file("/db/00.pk", v.work, n)), int(fs::Err::Ok));
+    v.work[ps::kHeader + 3] ^= 0xFF;   // the first record's data
+    v.f.write_file("/db/00.pk", std::span<const std::uint8_t>(v.work.data(), n));
+    const ps::Stats st = s.stats(v.work);
+    CHECK_EQ(st.bad, 1u);
+    CHECK_EQ(st.records, 29u);
+}
+
+// What saves cost at the stores' caps (printed for docs/ARCHITECTURE.md "Volume budget"); the worst stays under ~280 ms.
+struct Worst { double ms = 0; const char* what = ""; };
+void cost_case(const char* store, unsigned cap, std::size_t len, Worst& w) {
+    Vol v;
+    ps::Store s(v.f, "/db", store);
+    double first = 0, full = 0, del = 0, worst = 0, scrub = 0;
+    for (unsigned k = 1; k <= cap; ++k) {
+        v.disk.reset_counters();
+        s.put(std::uint16_t(k), rec(std::uint16_t(k), 0, len), v.work);
+        const double ms = v.disk.cost_ms();
+        if (k == 1) first = ms;
+        if (ms > worst) worst = ms;
+    }
+    v.disk.reset_counters();
+    s.put(std::uint16_t(cap), rec(std::uint16_t(cap), 1, len), v.work);   // a save into a full file
+    full = v.disk.cost_ms();
+    for (unsigned k = 1; k <= cap; k += 2) {
+        v.disk.reset_counters();
+        s.remove(std::uint16_t(k), v.work);
+        if (v.disk.cost_ms() > del) del = v.disk.cost_ms();
+    }
+    v.disk.reset_counters();
+    const ps::Scrub r = s.scrub(v.work);
+    scrub = v.disk.cost_ms();
+    const ps::Stats st = s.stats(v.work);
+    std::printf("cost %-6s cap=%3u len=%3zu: first=%.0f ms  worst fill=%.0f ms  full file=%.0f ms  worst delete=%.0f ms  scrub=%.0f ms (%u merges)  "
+                "after: %u files %u blocks\n", store, cap, len, first, worst, full, del, scrub, r.merged, st.files, st.blocks);
+    for (const double m : {first, worst, full, del})
+        if (m > w.ms) w = {m, store};
+}
+
+void test_cost_model() {
+    Worst w;
+    cost_case("emk", 140, 98 + 8, w);      // emlib record: 98 B cable + an average quirk block
+    cost_case("card", 64, 264, w);         // stamp + framed card
+    cost_case("deep", 12, 264 + 412, w);   // a Deep card with its worst block
+    cost_case("twin", 12, 129, w);
+    std::printf("worst single save: %.0f ms (%s)\n", w.ms, w.what);
+    CHECK_COND(w.ms < 250);
+}
+
+}  // namespace
+
+int main() {
+    test_one_block_holds_a_block_sized_file();
+    test_round_trip_replace_remove();
+    test_packs_many_records();
+    test_floor_refuses_saves();
+    test_full_is_an_error();
+    test_power_cuts();
+    test_bad_crc_is_counted();
+    test_cost_model();
+    return test_report("test_packstore");
+}
