@@ -33,7 +33,8 @@ namespace present = twin::present;
 constexpr const char kLearnText[] = "Learn from device";
 constexpr const char kAskAgainText[] = "Ask charger again";
 constexpr const char kAskAgainNote[] = "resets the link, it relists";
-constexpr const char *kActionText[] = {"Prove live", "Re-learn from device", "Delete twin"};
+constexpr const char *kActionText[] = {"Details", "Prove live", "Re-learn from device", "Delete twin"};
+constexpr const char kDetailsNote[] = "Everything the twin holds";
 constexpr const char *kFooters[] = {
     "Asks the charger. Confirm", "Stopped. 5 V back", "Tool or test running", "Device inline: unplug it",
     "Power monitor not ready", "No charger to run against", "No twin yet. Learn one", "Twin learned", "Twin updated",
@@ -72,6 +73,7 @@ constexpr const char *kLimit[] = {"full power", "limit: device", "limit: charger
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
+static_assert(fits_px(kLabelAdv, kDetailsNote, kit::kNoteMaxPx), "the Details note is wider than the note box");
 static_assert(fits_px(kSmallAdvPx, kLearnText, 208 - ListView::kBarW - kit::kTextX), "the Learn row text runs into the scroll lane");
 static_assert(fits_px(kSmallAdvPx, kAskAgainText, 208 - ListView::kBarW - kit::kTextX), "the Ask charger again row text runs into the scroll lane");
 static_assert(fits_px(kLabelAdv, kAskAgainNote, kit::kNoteMaxPx), "the Ask charger again note is wider than the note box");
@@ -174,7 +176,13 @@ void TwinPage::draw_static() {
     title_ = detail_ ? rail::kTwin : rail::kTwins;
     has_icon_ = !detail_;
     title_bar();
-    if (detail_) {
+    if (details_) {
+        kit::RowList::clear_body_around(ctx_.content);
+        ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
+        ctx_.rows.set_count(rows());
+        ctx_.rows.select(-1);   // read-only: no focus, PLUS / MINUS move the window
+        ctx_.rows.raw().set_offset(dfirst_);
+    } else if (detail_) {
         pg::clear_body(ctx_.content, kit::kBelowBar);
         det_sig_ = 0;
         draw_next_ = 0;   // sample the live draw at once
@@ -213,6 +221,7 @@ void TwinPage::enter() {
     renego_wait_ = false;
     renego_ok_ = false;
     detail_ = false;
+    details_ = false;
     wake_ok_ = false;
     title_ = rail::kTwins;
     has_icon_ = true;
@@ -236,6 +245,7 @@ void TwinPage::leave() {
     renego_wait_ = false;                         // the Hard Reset is already out; the charger relists without this page
     started_ = false;
     detail_ = false;
+    details_ = false;
     title_ = rail::kTwins;
     has_icon_ = true;
 }
@@ -271,6 +281,7 @@ void TwinPage::leave() {
     loaded_ = true;
     sel_ = std::clamp(sel_, 0, list_last());
     if (have_det) {
+        det_ = det_copy;
         det_pdos_ = det_copy.num_pdos;
         det_want_mw_ = twin::want_mw(det_copy);
         build_info(det_copy);
@@ -336,7 +347,8 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
 }
 
 void TwinPage::build_row(int index, bool focused, kit::RowSpec &out) {
-    if (detail_) build_action_row(index, focused, out);
+    if (details_) build_details_row(index, out);
+    else if (detail_) build_action_row(index, focused, out);
     else build_list_row(index, focused, out);
 }
 
@@ -381,10 +393,47 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
     out.note = row_note_.view();
 }
 
-// The detail's action rows: Prove live (the verdict cell once proved), Re-learn from device, Delete twin.
+// The Details page (docs/UI_SYSTEM.md 9.10): the dim key, its value as the tail; a key-less row of its own text (the name, the
+// vendor) is external data, fitted by fit_data.
+int TwinPage::details_rows() const {
+    twin_rows::Row r;
+    return twin_rows::row(det_, -1, r);
+}
+
+void TwinPage::build_details_row(int index, kit::RowSpec &out) {
+    out = kit::RowSpec{};
+    twin_rows::row(det_, index, drow_);
+    out.section_before = (drow_.flags & twin_rows::kFRule) != 0;
+    if (drow_.flags & twin_rows::kFText) {
+        out.text = drow_.val.view();
+        out.data = true;
+        return;
+    }
+    out.text = drow_.key;
+    out.text_color = kDim;
+    out.tail = drow_.val.view();
+    out.tail_color = (drow_.flags & twin_rows::kFDim) ? kDim : kText;
+    out.tail_units = (drow_.flags & twin_rows::kFUnits) != 0;
+}
+
+void TwinPage::show_details(bool on) {
+    details_ = on;
+    dfirst_ = 0;
+    ctx_.rows.restart();
+    if (!on) det_sig_ = 0;   // the detail body and its action list repaint, Details still focused
+    repaint();
+}
+
+// The detail's action rows: Details (drills in), Prove live (the verdict cell once proved), Re-learn from device, Delete twin.
 void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
     out = kit::RowSpec{};
     out.text = kActionText[std::clamp(index, 0, kActions - 1)];
+    if (index == kActDetails) {
+        out.chevron = true;
+        if (focused) out.note = kDetailsNote;
+        return;
+    }
+    index--;   // the rows below keep their own order
     const Entry *e = det_entry();
     if (index == 0) {
         if (e && !hide_proof_) {
@@ -703,7 +752,9 @@ void TwinPage::open_detail() {
     det_seq_ = e.seq;
     det_pdos_ = det.num_pdos;
     det_want_mw_ = twin::want_mw(det);
-    act_ = 0;
+    det_ = det;
+    details_ = false;
+    act_ = kActProve;   // the page opens on its main action, as before Details came
     first_ = 0;
     arm_ = Arm::None;
     note_.clear();
@@ -714,6 +765,7 @@ void TwinPage::open_detail() {
 
 void TwinPage::close_detail() {
     detail_ = false;
+    details_ = false;
     arm_ = Arm::None;
     if (const Entry *e = entry_by_seq(det_seq_)) sel_ = static_cast<int>(e - list_.data());
     sel_ = std::clamp(sel_, 0, list_last());
@@ -1032,6 +1084,10 @@ bool TwinPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
     switch (e.button) {
     case Button::Back:
+        if (details_) {
+            show_details(false);
+            return true;
+        }
         if (learn_wait_) {                            // stop the read; nothing is learned
             learn_wait_ = false;
             fusb302::identify_abort();
@@ -1065,6 +1121,11 @@ bool TwinPage::on_event(Event e) {
         return false;                                 // the list, idle: the Ui pops the page
     case Button::Plus:
     case Button::Minus:
+        if (details_) {
+            dfirst_ = std::clamp(dfirst_ + (e.button == Button::Plus ? 1 : -1), 0, ctx_.rows.state().max_offset());
+            update(ctx_.now);
+            return true;
+        }
         if (running() || learn_wait_ || iq_wait_) return true;
         arm_ = Arm::None;                             // a cursor move disarms
         if (detail_) act_ = std::clamp(act_ + (e.button == Button::Plus ? 1 : -1), 0, kActions - 1);
@@ -1072,7 +1133,7 @@ bool TwinPage::on_event(Event e) {
         update(ctx_.now);
         return true;
     case Button::Ok:
-        if (running() || learn_wait_ || iq_wait_ || renego_wait_) return true;
+        if (details_ || running() || learn_wait_ || iq_wait_ || renego_wait_) return true;
         if (!detail_) {
             if (sel_ > n_) renegotiate();
             else if (sel_ == n_) learn_row(ctx_.now);
@@ -1083,9 +1144,12 @@ bool TwinPage::on_event(Event e) {
                 return true;
             }
             arm_ = Arm::None;
-        } else if (act_ == 0) {
+        } else if (act_ == kActDetails) {
+            show_details(true);
+            return true;
+        } else if (act_ == kActProve) {
             if (const Entry *d = det_entry()) run_entry(*d);
-        } else if (act_ == 1) {
+        } else if (act_ == kActLearn) {
             learn_row(ctx_.now);
         } else {
             arm_ = Arm::Delete;
@@ -1100,6 +1164,7 @@ bool TwinPage::on_event(Event e) {
 }
 
 Strip TwinPage::labels() const {
+    if (details_) return list_strip(base_labels(), dfirst_, ctx_.rows.state().max_offset() + 1);   // OK blank: nothing to act on
     Strip l = list_strip(base_labels(), detail_ ? act_ : sel_, detail_ ? kActions : list_last() + 1);
     sl::Id ok = sl::None;
     if (running() || learn_wait_ || iq_wait_) {
@@ -1109,7 +1174,7 @@ Strip TwinPage::labels() const {
     } else if (!detail_) {
         ok = sel_ > n_ ? sl::Ask : sel_ == n_ ? sl::Learn : sl::Open;
     } else {
-        ok = act_ == 0 ? sl::Run : act_ == 1 ? sl::Learn : sl::Delete;
+        ok = act_ == kActDetails ? sl::Open : act_ == kActProve ? sl::Run : act_ == kActLearn ? sl::Learn : sl::Delete;
     }
     l[Button::Ok] = ok;
     return l;
@@ -1158,7 +1223,13 @@ void TwinPage::update(uint32_t now_ms) {
         foot_.sig = sg;
         foot_.valid = true;
     }
-    if (detail_) {
+    if (details_) {
+        ctx_.rows.set_count(rows());
+        ctx_.rows.select(-1);
+        ctx_.rows.raw().set_offset(dfirst_);
+        dfirst_ = ctx_.rows.state().offset;   // a shorter record (reload) pulls the window back
+        ctx_.rows.draw(now_ms, ctx_.budget);
+    } else if (detail_) {
         paint_detail(now_ms);
     } else {
         sel_ = std::clamp(sel_, 0, list_last());

@@ -119,6 +119,9 @@ void test_rows_full() {
     CHECK_EQ(all.find("PPS=3.3-11V 5A;") != std::string::npos, true);
     CHECK_EQ(all.find("Position=2, Fixed|R;Asked=9V 3A;Max=3.25A;Against=9V 3A;") != std::string::npos, true);
     CHECK_EQ(all.find("SVIDs=FF01 8087|R;") != std::string::npos, true);
+    // An odd variable range does not fit beside its key: the rating takes a row of its own, nothing is cut.
+    t.pdos[t.num_pdos++] = kVarOdd;
+    CHECK_EQ(rows_of(t).find("Var=4.75-21.5V;=3.25A;") != std::string::npos, true);
 }
 
 }  // namespace

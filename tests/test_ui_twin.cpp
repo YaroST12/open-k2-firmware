@@ -206,21 +206,27 @@ void test_detail_opens_and_closes() {
     Ui &ui = open_page();
     open_twin(ui, 2);                            // OP15
     CHECK_EQ(ui.twin_page().in_detail() ? 1 : 0, 1);
-    CHECK_EQ(ui.twin_page().action(), 0);
-    CHECK_STR(text_of(ui, 0).c_str(), "Prove live");
-    CHECK_STR(text_of(ui, 1).c_str(), "Re-learn from device");
-    CHECK_STR(text_of(ui, 2).c_str(), "Delete twin");
-    CHECK_STR(note_of(ui, 0).c_str(), "asks for PPS up to 11V3A");   // OP15 on a 3 A PPS charger: PPS, not the 12 V level
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActProve);   // opens on Prove live, Details above it
+    CHECK_STR(text_of(ui, 0).c_str(), "Details");
+    CHECK_EQ(plain_of(ui, 0).chevron ? 1 : 0, 1);
+    CHECK_STR(text_of(ui, 1).c_str(), "Prove live");
+    CHECK_STR(text_of(ui, 2).c_str(), "Re-learn from device");
+    CHECK_STR(text_of(ui, 3).c_str(), "Delete twin");
+    CHECK_STR(note_of(ui, 1).c_str(), "asks for PPS up to 11V3A");   // OP15 on a 3 A PPS charger: PPS, not the 12 V level
     CHECK_STR(label(ui, Button::Ok), "Run");
     CHECK_STR(footer_of(ui).c_str(), "Basis: its sink caps");
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Learn");
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Delete");
-    CHECK_EQ(ui.twin_page().action(), 2);
-    CHECK_EQ(ui.twin_page().first_line(), 0);                // all rows fit in the taller 208x240 body without scrolling
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
+    CHECK_EQ(ui.twin_page().first_line(), 1);                // four actions: one body line scrolls off for Delete twin
     press(ui, Button::Plus);                     // clamped
-    CHECK_EQ(ui.twin_page().action(), 2);
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
+    for (int i = 0; i < 3; i++) press(ui, Button::Minus);
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActDetails);
+    CHECK_STR(label(ui, Button::Ok), "Open");
+    CHECK_STR(note_of(ui, 0).c_str(), "Everything the twin holds");
     press(ui, Button::Back);                     // back to the list, on the same twin
     CHECK_EQ(ui.twin_page().in_detail() ? 1 : 0, 0);
     CHECK_EQ(ui.menu() == Menu::Twin, 1);
@@ -235,6 +241,39 @@ void apple_charger() {
     g_stub.caps.spec_rev = 2;
     for (uint32_t w : {0x0A01912Cu, 0x0002D12Cu, 0x0004B0C8u, 0x00064096u})   // 5 V 3 A, 9 V 3 A, 15 V 2 A, 20 V 1.5 A
         g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
+}
+
+// Details: OK on the row opens the read-only page (every sink PDO, the Request, USB), PLUS / MINUS scroll it, BACK returns to the
+// detail with Details still focused.
+void test_details_page() {
+    reset();
+    stub_twin_add("Device 65W", {0x0001912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u});
+    g_stub.twins.back().second.rdo = (4u << 28) | (325u << 10) | 325u;
+    g_stub.twins.back().second.rdo_pdo = (400u << 10) | 325u;
+    g_stub.twin_gen++;
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 1);
+    CHECK_STR(text_of(ui, 0).c_str(), "Device 65W");
+    std::string all;
+    for (int i = 0; i < ui.twin_page().list_state().count; i++) all += tail_of(ui, i) + ";";   // keys are packed (K2_P): tails only
+    CHECK_EQ(all.find(";5V 3A;5-20V 3.2A;4, Fixed;20V 3.25A;20V 3.25A;") != std::string::npos, true);
+    CHECK_STR(label(ui, Button::Ok), "");
+    const int max = ui.twin_page().list_state().max_offset();
+    CHECK_EQ(max > 0, true);
+    for (int i = 0; i < max + 2; i++) press(ui, Button::Plus);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().details_first(), max);      // clamped at the last row
+    CHECK_EQ(ui.twin_page().list_state().offset, max);
+    press(ui, Button::Back);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 0);
+    CHECK_EQ(ui.twin_page().in_detail() ? 1 : 0, 1);
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActDetails);
+    press(ui, Button::Back);
 }
 
 // The device column shows a variable (or battery) sink PDO in the range row, like PPS: "5V" then "var 5-20V 3.2A".
@@ -303,10 +342,10 @@ void test_arm_confirm_run() {
     CHECK_STR(footer_of(ui).c_str(), "Live proof running");
     run_out(ui);
     CHECK_EQ(twin_hw::live_running() ? 1 : 0, 0);
-    kit::RowSpec s = spec_of(ui, 0);
+    kit::RowSpec s = spec_of(ui, 1);
     CHECK_EQ(int(s.marker), int(kit::Marker::Verdict));
     CHECK_EQ(int(s.state), int(kit::Verdict::Pass));
-    CHECK_STR(note_of(ui, 0).c_str(), "proved 33W");
+    CHECK_STR(note_of(ui, 1).c_str(), "proved 33W");
     CHECK_STR(label(ui, Button::Back), "Back");
     CHECK_STR(label(ui, Button::Ok), "Run");
     press(ui, Button::Back);                     // the list wears the verdict too
@@ -324,8 +363,8 @@ void test_reject_is_a_fail() {
     press(ui, Button::Ok);
     press(ui, Button::Ok);
     run_out(ui);
-    CHECK_EQ(int(spec_of(ui, 0).state), int(kit::Verdict::Fail));
-    CHECK_STR(note_of(ui, 0).c_str(), "charger refused 11V");
+    CHECK_EQ(int(spec_of(ui, 1).state), int(kit::Verdict::Fail));
+    CHECK_STR(note_of(ui, 1).c_str(), "charger refused 11V");
     press(ui, Button::Back);
     CHECK_STR(footer_of(ui).c_str(), "0 of 1 proved");
 }
@@ -802,7 +841,7 @@ void test_wake_not_before_confirm() {
     CHECK_EQ(int(plain_of(ui, 0).marker), int(kit::Marker::None));   // nothing to predict yet
     open_twin(ui, 0);
     CHECK_STR(footer_of(ui).c_str(), "Charger has not offered");
-    CHECK_STR(note_of(ui, 0).c_str(), "wakes the charger first");
+    CHECK_STR(note_of(ui, 1).c_str(), "wakes the charger first");
     CHECK_STR(label(ui, Button::Ok), "Run");
     press(ui, Button::Ok);                       // arms, presents nothing
     CHECK_EQ(g_stub.twin_starts, 0);
@@ -830,12 +869,12 @@ void test_wake_then_prove() {
     CHECK_STR(footer_of(ui).c_str(), "Waking charger");
     CHECK_STR(label(ui, Button::Back), "Stop");
     step(ui, 100);
-    CHECK_STR(note_of(ui, 0).c_str(), "waking the charger");
+    CHECK_STR(note_of(ui, 1).c_str(), "waking the charger");
     run_out(ui);                                 // caps arrive, the prediction is made, the proof runs and ends
     CHECK_EQ(twin_hw::live_running() ? 1 : 0, 0);
     CHECK_EQ(int(g_stub.caps.valid), 1);
-    CHECK_EQ(int(spec_of(ui, 0).state), int(kit::Verdict::Pass));
-    CHECK_STR(note_of(ui, 0).c_str(), "proved 33W");
+    CHECK_EQ(int(spec_of(ui, 1).state), int(kit::Verdict::Pass));
+    CHECK_STR(note_of(ui, 1).c_str(), "proved 33W");
     CHECK_EQ(g_stub.rd_run ? 1 : 0, 1);          // held: without Rd the caps would vanish under the verdict
     CHECK_EQ(g_stub.twin_wake_releases, 0);
     press(ui, Button::Back);                     // to the list
@@ -852,7 +891,7 @@ void test_wake_refused_without_a_charger() {
     Ui &ui = open_page();
     open_twin(ui, 0);
     CHECK_STR(footer_of(ui).c_str(), "No charger: no predict");
-    CHECK_STR(note_of(ui, 0).c_str(), "no charger to predict from");
+    CHECK_STR(note_of(ui, 1).c_str(), "no charger to predict from");
     press(ui, Button::Ok);
     CHECK_STR(footer_of(ui).c_str(), "No charger to run against");
     CHECK_EQ(g_stub.twin_starts, 0);
@@ -939,6 +978,7 @@ int main() {
     test_delete_confirm();
     test_source_column_lists_fixed_levels();
     test_device_column_shows_variable();
+    test_details_page();
     test_arm_confirm_run();
     test_reject_is_a_fail();
     test_arm_expires_and_moves();

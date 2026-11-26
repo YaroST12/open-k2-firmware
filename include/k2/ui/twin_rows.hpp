@@ -14,7 +14,7 @@
 namespace k2::twin_rows {
 
 // The numbers of one PDO, volts first: "5V 3A", "5-20V 3.2A" (variable), "5-20V 60W" (battery), "3.3-11V 5A" (PPS),
-// "15-28V 140W" (AVS). At most 14 characters (a RowList tail).
+// "15-28V 140W" (AVS). Up to 16 characters ("4.75-21.5V 3.25A"): the Details page wraps a long one.
 void put_pdo(StrBufBase &b, const pd::Pdo &p);
 // The type word of a PDO: "Fixed", "Var", "Battery", "PPS", "AVS".
 const char *tag(pd::PdoType t);

@@ -410,6 +410,54 @@ int main() {
     ui.tick(t); t += 400; ui.tick(t);
     render(ui, t, "twin_empty");
 
+    // Twin Details (UI_SYSTEM 9.10): a rich twin (fixed + variable + PPS, a sniffed Request, identity, USB both ways), then the
+    // sniff-only twin 1 of the K2 (fixed 5 V + variable 5-20 V, its Request, nothing else). Each: the top, then scrolled to the end.
+    g_stub.caps = kept_caps;
+    {
+        twin::Twin &r = g_stub.twins[stub_twin_add("Pixel 9 Pro", {0x3601912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u, 0xC0DC323Cu},
+                                                   0x18D1, 0x4EE7) - 1].second;
+        r.pd_rev = 2;
+        r.id_hi = 2u << 4;
+        r.rdo = (2u << 28) | (300u << 10) | 300u;
+        r.rdo_pdo = 0x0002D12Cu;
+        r.revision = 0x31100000u;
+        r.decl.n_pt = 1;
+        r.decl.pt = {0x11000003u, 0};   // UFP VDO: USB 3.2 Gen2
+        r.decl.n_svids = 2;
+        r.decl.svids = {0xFF01, 0x8087};
+        r.obs.valid = true;
+        r.obs.family = 2;
+        r.obs.mbps = 10000;
+        r.obs.flags = twin::kObsDp | twin::kObsDp2;
+        twin::Twin &s = g_stub.twins[stub_twin_add("Device 65W", {0x0001912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u}) - 1].second;
+        s.pd_rev = 2;
+        s.rdo = (4u << 28) | (325u << 10) | 325u;
+        s.rdo_pdo = (400u << 10) | 325u;
+        g_stub.twin_gen++;
+    }
+    ui.tick(t); t += 400; ui.tick(t);
+    key(Button::Minus, 5);                                               // the top of the list
+    key(Button::Ok);                                                     // Pixel 9 Pro's detail
+    render(ui, t, "twin_detail_var");                                    // the device range row: its PPS wins over the variable PDO
+    key(Button::Minus);
+    render(ui, t, "twin_detail_details_row");                            // Details focused: chevron, note
+    key(Button::Ok);
+    render(ui, t, "twin_details_full");
+    key(Button::Plus, 30);
+    render(ui, t, "twin_details_full_end");
+    key(Button::Back);
+    key(Button::Back);
+    key(Button::Plus);
+    key(Button::Ok);                                                     // Device 65W (twin 1)
+    render(ui, t, "twin_detail_sparse");                                 // "5V" over "var 5-20V 3.2A"
+    key(Button::Minus);
+    key(Button::Ok);
+    render(ui, t, "twin_details_sparse");
+    key(Button::Plus, 30);
+    render(ui, t, "twin_details_sparse_end");
+    key(Button::Back);
+    key(Button::Back);
+
     // Loop probe: idle (no stored result), the armed START, a step in flight, the CC step, the QR view it ends in, the
     // table after BACK from it, and a refusal (VBUS above 5.5 V).
     fixture();

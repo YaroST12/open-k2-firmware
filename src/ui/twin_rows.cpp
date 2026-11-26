@@ -34,13 +34,13 @@ struct Emit {
         if (next(key, flags)) out.val.put(v);
     }
     void section() { rule = true; }
-    // A text longer than a value: one row per line, the key on the first.
-    void lines(const char *key, std::string_view text) {
+    // A value of any length: one row per line, the key on the first. Key and value share 20 cells of font 16 (kit tail rule).
+    void lines(const char *key, std::string_view text, std::uint8_t flags = 0) {
         char kb[16];
         const std::size_t room = std::min<std::size_t>(kValMax, 20 - strpack::unpack(key, kb).size());
         while (!text.empty()) {
             const std::size_t k = wrap(text, room);
-            put(key, text.substr(0, k));
+            put(key, text.substr(0, k), flags);
             key = "";
             text.remove_prefix(k);
             while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
@@ -111,13 +111,13 @@ int row(const twin::Twin &t, int index, Row &out) {
     // How it was learned, by the evidence the record holds: interrogation answers, a sniffed Request, else the device alone.
     e.section();
     e.put(K2_P("Learned"), t.revision || t.sink_ext_len ? K2_P("inline asked") : t.has_request() ? K2_P("inline sniff") : K2_P("device alone"));
-    if (e.next("PD", t.revision || t.pd_rev ? 0 : kFDim)) {
-        if (t.revision) {   // Revision data object: 31:28 revision major, 27:24 minor, 23:20 version major, 19:16 minor
-            out.val.put("rev ").put_u32(t.revision >> 28).put_char('.').put_u32((t.revision >> 24) & 15u);
-            out.val.put(" v").put_u32((t.revision >> 20) & 15u).put_char('.').put_u32((t.revision >> 16) & 15u);
-        } else {
-            out.val.put(t.pd_rev == 2 ? K2_P("rev 3.x") : t.pd_rev == 1 ? K2_P("rev 2.0") : K2_P("not read"));
-        }
+    StrBuf<32> v;
+    if (t.revision) {   // Revision data object: 31:28 revision major, 27:24 minor, 23:20 version major, 19:16 minor
+        v.put("rev ").put_u32(t.revision >> 28).put_char('.').put_u32((t.revision >> 24) & 15u);
+        v.put(" v").put_u32((t.revision >> 20) & 15u).put_char('.').put_u32((t.revision >> 16) & 15u);
+        e.lines("PD", v.view());
+    } else {
+        e.put("PD", t.pd_rev == 2 ? K2_P("rev 3.x") : t.pd_rev == 1 ? K2_P("rev 2.0") : K2_P("not read"), t.pd_rev ? 0 : kFDim);
     }
 
     e.section();
@@ -133,7 +133,9 @@ int row(const twin::Twin &t, int index, Row &out) {
     e.section();
     for (std::size_t i = 0; i < t.num_pdos && i < t.pdos.size(); i++) {
         const pd::Pdo p = pd::decode_pdo(t.pdos[i]);
-        if (e.next(tag(p.type), kFUnits)) put_pdo(out.val, p);
+        v.clear();
+        put_pdo(v, p);
+        e.lines(tag(p.type), v.view(), kFUnits);   // an odd range ("4.75-21.5V 3.25A") takes a second row
     }
     if (t.num_pdos == 0) e.put(K2_P("Sink caps"), K2_P("not asked"), kFDim);
     else if (pd::decode_pdo(t.pdos[0]).type == pd::PdoType::Fixed && (t.pdos[0] & twin::kPdoHigherCapability))
@@ -160,7 +162,9 @@ int row(const twin::Twin &t, int index, Row &out) {
                 else home::put_level(out.val, r.max_ma, 'A');
             }
         }
-        if (e.next(K2_P("Against"), kFUnits)) put_pdo(out.val, src);
+        v.clear();
+        put_pdo(v, src);
+        e.lines(K2_P("Against"), v.view(), kFUnits);
     }
 
     e.section();

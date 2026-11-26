@@ -32,6 +32,7 @@
 #include "k2/twin/predict.hpp"
 #include "k2/twin/twin_hw.hpp"
 #include "k2/ui/kit.hpp"
+#include "k2/ui/twin_rows.hpp"
 #include "k2/ui/ui_pages.hpp"
 
 namespace k2 {
@@ -49,7 +50,9 @@ public:
     const ListState &list_state() const { return ctx_.rows.state(); }
     int cursor() const { return sel_; }
     bool in_detail() const { return detail_; }
-    int action() const { return act_; }            // the focused action row of the detail (0 Prove, 1 Re-learn, 2 Delete)
+    bool in_details() const { return details_; }     // the read-only Details page over the detail
+    int details_first() const { return dfirst_; }     // Details rows scrolled off the top
+    int action() const { return act_; }            // the focused action row of the detail (kActDetails .. kActDelete)
     int first_line() const { return first_; }      // detail lines scrolled off the top
     bool armed() const { return arm_ != Arm::None; }
     bool reading() const { return learn_wait_; }
@@ -62,7 +65,8 @@ public:
     // Row `index` as the list (or the detail's action list) paints it (views stay valid until the next call into the page).
     void peek(int index, bool focused, kit::RowSpec &out) { build_row(index, focused, out); }
 
-    static constexpr int kActions = 3;
+    static constexpr int kActions = 4;
+    static constexpr int kActDetails = 0, kActProve = 1, kActLearn = 2, kActDelete = 3;
     static constexpr uint32_t kRenegWaitMs = 10000;   // after the Hard Reset: VBUS back and the charger's Source_Capabilities
 
 private:
@@ -77,6 +81,9 @@ private:
     void build_row(int index, bool focused, kit::RowSpec &out);
     void build_list_row(int index, bool focused, kit::RowSpec &out);
     void build_action_row(int index, bool focused, kit::RowSpec &out);
+    void build_details_row(int index, kit::RowSpec &out);
+    int details_rows() const;
+    void show_details(bool on);                              // OK on Details / BACK from it
     void entry_note(const Entry &e, bool running_this, StrBuf<40> &out) const;
     void reload();                                           // the library and the predictions
     [[gnu::noinline]] void compose_footer();
@@ -101,7 +108,7 @@ private:
     void layout_detail();                                    // first_ and the action box for the focused action
     [[gnu::noinline]] void paint_detail(uint32_t now_ms);
     [[gnu::noinline]] void build_info(const twin::Twin &det);                  // the charger (left) and device (right) fact columns of the open twin
-    int rows() const { return detail_ ? kActions : n_ + 1 + (renego_ok_ ? 1 : 0); }   // twins + the Learn row (+ "Ask charger again")
+    int rows() const { return details_ ? details_rows() : detail_ ? kActions : n_ + 1 + (renego_ok_ ? 1 : 0); }   // twins + the Learn row (+ "Ask charger again")
     int list_last() const { return n_ + (renego_ok_ ? 1 : 0); }                         // the last list row
     bool running() const;
     const Entry *entry_by_seq(uint8_t seq) const;
@@ -147,6 +154,10 @@ private:
     std::array<StrBuf<24>, 3> info_l_{};                     // the charger's facts, left column
     std::array<StrBuf<24>, 3> info_r_{};                     // the device's facts, right column
     kit::ActionCell cell_;
+    bool details_ = false;                                   // the Details page is open (over the detail)
+    int dfirst_ = 0;                                         // its first shown row (PLUS / MINUS scroll)
+    twin::Twin det_{};                                       // the open twin's record, read once on open and on reload()
+    twin_rows::Row drow_;                                    // the Details row row_fn is building (RowSpec views point into it)
     uint32_t vbus_sig_ = 0;                                  // proof box VBUS signature (0 = unpainted)
     uint32_t vbus_next_ = 0;
     uint32_t draw_mw_ = 0;                                   // the live draw of a twin with no sink PDOs, as last painted (milliwatts)
