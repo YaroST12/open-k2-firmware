@@ -283,33 +283,35 @@ rc::Card card(std::uint32_t fp, unsigned variant) {
     return c;
 }
 
-// The card ring: kMaxCards cards, then 400 re-tests of random cards with new results and idle maintenance between them (the
-// steady state of a used device). Every card stays listed, and the live cards take 10 of the 22 sectors at most when
-// compact (7 to a sector).
-void test_card_ring_budget() {
-    k2test::RamFlash disk;
-    ringlog::Ring ring(disk, flash::kCardRingBase, flash::kCardRingSectors, rc::kRingKind, rc::kRingReserve);
-    ring.scan();
-    rc::Store s(ring);
+// The card store (/rc, k2/chargertest/report_card_store.hpp): kMaxCards cards, then 400 re-tests of random cards with new
+// results (the steady state of a used device). Every card stays listed, the files take about one block per four cards,
+// and no save holds the main loop much past 250 ms (cost model of tests/ramdisk.hpp).
+std::array<std::uint8_t, rc::kWork> g_card_work;
+std::span<std::uint8_t> card_work() { return g_card_work; }
+void test_card_store_budget() {
+    k2test::RamDisk disk{kVolume};
+    fs::Fs f(disk, kVolume);
+    bool fm = false;
+    f.mount_or_format(fm);
+    rc::Store s(f, card_work);
     std::mt19937 rng(11);
     std::vector<std::uint32_t> fps;
     for (unsigned i = 0; i < rc::kMaxCards; ++i) fps.push_back(rng() | 1u);
     unsigned refused = 0;
+    double worst = 0;
     const auto put = [&](rc::Card& c) {
-        while (s.maintain(true)) {}
+        disk.reset_counters();
         if (s.put(c) != rc::Err::Ok) ++refused;
+        worst = std::max(worst, disk.cost_ms());
     };
     for (unsigned i = 0; i < rc::kMaxCards; ++i) { rc::Card c = card(fps[i], 0); put(c); }
     for (unsigned k = 1; k <= 400; ++k) { rc::Card c = card(fps[rng() % fps.size()], k); put(c); }
-    while (s.maintain(true)) {}
     CHECK_EQ(refused, 0u);
     CHECK_EQ(s.count(), std::size_t(rc::kMaxCards));
-    constexpr unsigned kCompact = (rc::kMaxCards + 6) / 7;
-    std::printf("[budget] card ring: %u cards, %u sectors live, %u blank of %u (compact: %u sectors), %llu erases for 464 saves\n",
-                unsigned(s.count()), ring.live(), ring.blank(), flash::kCardRingSectors, kCompact, (unsigned long long)disk.erases);
-    CHECK_EQ(kCompact, 10u);
-    CHECK_EQ(kCompact + rc::kSpare <= flash::kCardRingSectors, 1);
-    CHECK_EQ(ring.blank() >= rc::kSpare, 1);
+    const std::uint32_t blocks = s.db().blocks();
+    std::printf("[budget] card store: %u cards in %u blocks, worst save %.0f ms\n", unsigned(s.count()), unsigned(blocks), worst);
+    CHECK_EQ(blocks <= (rc::kMaxCards * (rc::kRecBytes + packstore::kOverhead) + packstore::kFileMax - 1) / packstore::kFileMax + 4, 1);
+    CHECK_EQ(worst < 300.0, 1);
 }
 
 // The Black Box ring: captures of a typical size (two to a sector) fill more than the 32 a boot lists; incompressible ones
@@ -348,7 +350,7 @@ int main() {
     test_each_store_within_its_budget();
     test_battery_runs_and_the_real_root();
     test_all_stores_on_one_volume();
-    test_card_ring_budget();
+    test_card_store_budget();
     test_bb_ring_budget();
     return test_report("test_volume_budget");
 }

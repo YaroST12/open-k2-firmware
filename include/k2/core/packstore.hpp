@@ -82,7 +82,8 @@ public:
     }
     // Copies record `key` into out (n = its length); NotFound, or TooBig when out is short (n = the length then).
     Err get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const;
-    // Saves (adds or replaces) record `key`. Full: kMaxFiles files and none has room. TooBig: over kMaxData.
+    // Saves (adds or replaces) record `key`. With every file name taken and no file with room it first merges two files
+    // (scrub's step, ~2 file writes more). Full: no two files fit one. TooBig: over kMaxData.
     Err put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
     Err remove(std::uint16_t key, std::span<std::uint8_t> work);
     // Bulk import (a migration): `image` is records framed by frame() (at most kFileMax bytes) whose keys the store does not
@@ -97,6 +98,7 @@ public:
     // settle() plus repacking: merges files while two fit in one.
     Scrub scrub(std::span<std::uint8_t> work);
 
+    void floor(std::uint32_t blocks) { floor_ = blocks; }
     const char* tag() const { return tag_; }
     const char* dir() const { return dir_; }
     // Volume blocks the store's files take (one per file over fs::kInlineMax, inline files count 0).
@@ -123,6 +125,8 @@ private:
     bool floor_ok();
     // Removes the copy of `key` from file i unless it is newer than gen (NotFound when there is none).
     Err drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::uint8_t> work);
+    // Merges the two smallest files that fit one (NotFound: no such pair).
+    Err merge_one(std::span<std::uint8_t> work);
     void begin();
     void end();
 

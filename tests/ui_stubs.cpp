@@ -1218,14 +1218,17 @@ bool spec_rows_read(std::uint32_t off, std::span<std::uint8_t> out) {
 void finish(std::uint8_t, std::uint8_t) { g_stub.journal_finishes++; g_stub.journal_log += 'N'; g_stub.journal_arm_open = false; }
 }  // namespace k2::charger_journal::hw
 
-// Report cards: a real Store over the card ring on a RAM flash (power-cut behaviour is tested in
-// tests/test_report_card_store.cpp).
+// Report cards: a real Store over its own RAM volume (power-cut behaviour is tested in tests/test_report_card_store.cpp).
+// The stub saves straight into the database (the device stages a run's card and merges it in the main loop).
+bool k2_stub_rings_off = false;   // a test sets it: card storage / the Black Box ring did not come up (storage off)
 namespace {
+std::array<std::uint8_t, k2::report_card::kWork> g_card_work;
+std::span<std::uint8_t> card_work() { return g_card_work; }
 struct CardFs {
-    k2test::RamFlash disk;
-    k2::ringlog::Ring ring{disk, k2::flash::kCardRingBase, k2::flash::kCardRingSectors, k2::report_card::kRingKind, k2::report_card::kRingReserve};
-    k2::report_card::Store store{ring};
-    CardFs() { ring.scan(); }
+    k2test::RamDisk disk{64};
+    k2::fs::Fs fs{disk, 64};
+    k2::report_card::Store store{fs, card_work};
+    CardFs() { bool fm = false; fs.mount_or_format(fm); }
 };
 std::unique_ptr<CardFs> g_cf = std::make_unique<CardFs>();
 std::uint32_t g_card_gen = 0;
@@ -1300,11 +1303,12 @@ std::size_t numbers(std::span<std::uint16_t> out) { return g_cf->store.numbers(o
 std::uint32_t generation() { return g_card_gen; }
 bool find(std::uint32_t fp, Card& c) { return g_cf->store.find(fp, c); }
 bool get(std::uint16_t no, Card& c) { return g_cf->store.get(no, c); }
-std::span<const std::uint8_t> ext(std::uint16_t no) { return g_cf->store.ext(no); }
-// The device's main loop runs the ring maintenance in the idle time between two saves; the stub runs it before each one.
-Err put(Card& c) { while (g_cf->store.maintain(true)) {} const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
+std::span<const std::uint8_t> ext(std::uint16_t no) {
+    static std::array<std::uint8_t, deep::kMaxBlob> buf;
+    return g_cf->store.ext(no, buf);
+}
+Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
-    while (g_cf->store.maintain(true)) {}
     const Err e = g_cf->store.put(c, prev, had, blk);
     if (e == Err::Ok) ++g_card_gen;
     return e;
@@ -1312,10 +1316,10 @@ Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
 Err rename(std::uint16_t no, std::string_view n) { const Err e = g_cf->store.rename(no, n); if (e == Err::Ok) ++g_card_gen; return e; }
 Err remove(std::uint16_t no) { const Err e = g_cf->store.remove(no); if (e == Err::Ok) ++g_card_gen; return e; }
 Context context() { return {.fw = 0x0FF2C610, .boots = 4, .uptime_s = g_stub.ms / 1000}; }
-void poll(bool may_erase) { g_cf->store.maintain(may_erase); }
+void poll(bool) {}
+bool ready() { return !k2_stub_rings_off; }
 }  // namespace k2::report_card::hw
 
-bool k2_stub_rings_off = false;   // a test sets it: the card / Black Box rings did not come up (storage off)
 namespace k2::fs {
 bool rings_ready() { return !k2_stub_rings_off; }
 }  // namespace k2::fs

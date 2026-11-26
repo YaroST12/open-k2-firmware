@@ -8,8 +8,7 @@
 
 #include "k2/chargertest/report_card_remote.hpp"
 #include "k2/chargertest/report_card_store.hpp"
-#include "k2/drivers/flash.hpp"
-#include "ramflash.hpp"
+#include "ramdisk.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -17,14 +16,16 @@ namespace rc = k2::report_card;
 namespace rr = k2::report_card::remote;
 namespace ct = k2::charger_test;
 
-// The card ring on a RAM flash with a card store on it.
+// A volume on a RAM disk with a card store on it.
+static std::array<std::uint8_t, rc::kWork> g_work;
+static std::span<std::uint8_t> work() { return g_work; }
 struct FakeFlash {
-    k2test::RamFlash disk;
-    ringlog::Ring ring{disk, flash::kCardRingBase, flash::kCardRingSectors, rc::kRingKind, rc::kRingReserve};
-    FakeFlash() { ring.scan(); }
+    k2test::RamDisk disk{32};
+    fs::Fs f{disk, 32};
+    FakeFlash() { bool fm = false; f.mount_or_format(fm); }
 };
 struct Store : rc::Store {
-    explicit Store(FakeFlash& f) : rc::Store(f.ring) {}
+    explicit Store(FakeFlash& f) : rc::Store(f.f, work) {}
 };
 
 struct Api {

@@ -676,12 +676,12 @@ void CardsPage::paint_empty() {
     static constexpr std::string_view kEmptyTitle = K2_PSV("No report cards yet");
     static constexpr std::string_view kEmptyHint[3] = {K2_PSV("Finish a Charger test and the"), K2_PSV("K2 keeps one card per charger"),
                                                        K2_PSV("that offers PD source caps.")};
-    // Rings off (k2::fs::storage): nothing is saved, so say that instead of inviting a run.
+    // Card storage off (no volume, or the boot's card move failed): nothing is saved, so say that instead of inviting a run.
     static constexpr std::string_view kOffTitle = K2_PSV("Storage off");
     static constexpr std::string_view kOffHint[2] = {K2_PSV("Cards are not saved."), K2_PSV("k2_remote memory tells why.")};
     static_assert(fits_px_p(8, kEmptyTitle, 224 - 16) && all_fit_p(kEmptyHint, 6, 224 - 16), "empty-state copy fits (16 px font: 8 px/cell, 12 px font: 6)");
     static_assert(fits_px_p(8, kOffTitle, 224 - 16) && all_fit_p(kOffHint, 6, 224 - 16), "storage-off copy fits");
-    const bool off = !fs::rings_ready();
+    const bool off = !rc::hw::ready();
     const std::string_view *hint = off ? kOffHint : kEmptyHint;
     const kit::TextRun runs[4] = {{8, 30, &kSmall, off ? kOffTitle : kEmptyTitle, off ? kCaution : kText}, {8, 54, &kLabelFont, hint[0], kDim},
                                   {8, 68, &kLabelFont, hint[1], kDim}, {8, 82, &kLabelFont, kEmptyHint[2], kDim}};

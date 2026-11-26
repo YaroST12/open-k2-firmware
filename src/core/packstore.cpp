@@ -234,29 +234,35 @@ Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<
     if (work.size() < kWork) return Err::TooBig;
     if (!settled_) settle(work);
     begin();
-    const Dir d = scan();
-    const Hit h = find(key, d, work);           // work holds file h.file when found
+    Dir d;
+    Hit h;
     const std::size_t rec = kOverhead + data.size();
-    const bool grows = h.file < 0 || rec > h.len;
-    if (grows && !floor_ok()) return Err::Floor;
-    // In place: the file that has it, when the new record fits there.
-    if (h.file >= 0 && h.n - h.len + rec <= kFileMax) {
-        std::size_t n = cut(work, h.n, h.off, h.len);
-        unmark(work, n);
-        n += frame(work.subspan(n), key, std::uint8_t(h.gen + 1), kNoSrc, data);
-        const Err e = commit(unsigned(h.file), work.first(n));
-        if (e == Err::Ok) end();
-        return e;
-    }
-    // Elsewhere: the fullest other file it fits, else the first free name.
     int dst = -1;
-    for (unsigned i = 0; i < kMaxFiles; ++i) {
-        if (!(d.mask >> i & 1) || int(i) == h.file || d.size[i] + rec > kFileMax) continue;
-        if (dst < 0 || d.size[i] > d.size[dst]) dst = int(i);
+    for (;;) {
+        d = scan();
+        h = find(key, d, work);           // work holds file h.file when found
+        const bool grows = h.file < 0 || rec > h.len;
+        if (grows && !floor_ok()) return Err::Floor;
+        // In place: the file that has it, when the new record fits there.
+        if (h.file >= 0 && h.n - h.len + rec <= kFileMax) {
+            std::size_t n = cut(work, h.n, h.off, h.len);
+            unmark(work, n);
+            n += frame(work.subspan(n), key, std::uint8_t(h.gen + 1), kNoSrc, data);
+            const Err e = commit(unsigned(h.file), work.first(n));
+            if (e == Err::Ok) end();
+            return e;
+        }
+        // Elsewhere: the fullest other file it fits, else the first free name.
+        for (unsigned i = 0; i < kMaxFiles; ++i) {
+            if (!(d.mask >> i & 1) || int(i) == h.file || d.size[i] + rec > kFileMax) continue;
+            if (dst < 0 || d.size[i] > d.size[dst]) dst = int(i);
+        }
+        for (unsigned i = 0; i < kMaxFiles && dst < 0; ++i)
+            if (!(d.mask >> i & 1)) dst = int(i);
+        if (dst >= 0) break;
+        // Every name taken: merge the two smallest files that fit one (it frees a name), then look again.
+        if (const Err e = merge_one(work); e != Err::Ok) return e == Err::NotFound ? Err::Full : e;
     }
-    for (unsigned i = 0; i < kMaxFiles && dst < 0; ++i)
-        if (!(d.mask >> i & 1)) dst = int(i);
-    if (dst < 0) return Err::Full;
     std::size_t n = 0;
     if (d.mask >> dst & 1) load(unsigned(dst), work, n);
     unmark(work, n);
@@ -360,39 +366,43 @@ Scrub Store::settle(std::span<std::uint8_t> work) {
     return s;
 }
 
+Err Store::merge_one(std::span<std::uint8_t> work) {
+    const Dir d = scan();
+    int a = -1, b = -1;
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        for (unsigned j = i + 1; j < kMaxFiles; ++j) {
+            if (!(d.mask >> j & 1) || d.size[i] + d.size[j] > kFileMax) continue;
+            if (a < 0 || d.size[i] + d.size[j] < d.size[a] + d.size[b]) {
+                a = int(i);
+                b = int(j);
+            }
+        }
+    }
+    if (a < 0) return Err::NotFound;
+    std::size_t na, nb;
+    if (!load(unsigned(a), work, na) || !load(unsigned(b), work.subspan(na), nb)) return Err::Flash;
+    unmark(work, na);
+    walk(work.subspan(na, nb), [&](const Rec& r) {
+        if (r.ok) restamp(&work[na + r.off], r.size, std::uint8_t(b));
+        return true;
+    });
+    if (const Err e = commit(unsigned(a), work.first(na + nb)); e != Err::Ok) return e;
+    if (const Err e = commit(unsigned(b), {}); e != Err::Ok) {
+        settled_ = false;   // two copies now
+        return e;
+    }
+    return Err::Ok;
+}
+
 Scrub Store::scrub(std::span<std::uint8_t> work) {
     Scrub s = settle(work);
     if (s.err != Err::Ok) return s;
     for (;;) {
-        const Dir d = scan();
-        int a = -1, b = -1;
-        for (unsigned i = 0; i < kMaxFiles; ++i) {
-            if (!(d.mask >> i & 1)) continue;
-            for (unsigned j = i + 1; j < kMaxFiles; ++j) {
-                if (!(d.mask >> j & 1) || d.size[i] + d.size[j] > kFileMax) continue;
-                if (a < 0 || d.size[i] + d.size[j] < d.size[a] + d.size[b]) {
-                    a = int(i);
-                    b = int(j);
-                }
-            }
-        }
-        if (a < 0) return s;
         begin();
-        std::size_t na, nb;
-        if (!load(unsigned(a), work, na) || !load(unsigned(b), work.subspan(na), nb)) {
-            s.err = Err::Flash;
-            return s;
-        }
-        unmark(work, na);
-        walk(work.subspan(na, nb), [&](const Rec& r) {
-            if (r.ok) restamp(&work[na + r.off], r.size, std::uint8_t(b));
-            return true;
-        });
-        if ((s.err = commit(unsigned(a), work.first(na + nb))) != Err::Ok) return s;
-        if ((s.err = commit(unsigned(b), {})) != Err::Ok) {
-            settled_ = false;   // two copies now
-            return s;
-        }
+        const Err e = merge_one(work);
+        if (e == Err::NotFound) return s;
+        if ((s.err = e) != Err::Ok) return s;
         end();
         ++s.merged;
     }

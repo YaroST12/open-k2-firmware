@@ -206,6 +206,25 @@ void test_power_cuts() {
     cut_sweep("scrub", holes, [](ps::Store& s, std::span<std::uint8_t> w) { s.scrub(w); }, 0, {}, true);
 }
 
+// Every name taken, no file with room, but two files fit one: the save merges them first instead of failing. Its cost
+// (the merge's two file writes + the save) is printed for the budget; a cut anywhere in it loses nothing.
+void fragmented(ps::Store& s, std::span<std::uint8_t> w) {
+    for (std::uint16_t k = 1; k <= ps::kMaxFiles; ++k) s.put(k, rec(k, 0, 1000), w);   // one record a file
+    for (std::uint16_t k = 1; k <= ps::kMaxFiles; ++k) s.put(k, rec(k, 1, 400), w);    // shrunk in place
+}
+void test_full_names_merge_first() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    fragmented(s, v.work);
+    CHECK_EQ(s.stats(v.work).files, ps::kMaxFiles);
+    v.disk.reset_counters();
+    CHECK_EQ(int(s.put(500, rec(500, 0, 1000), v.work)), int(ps::Err::Ok));
+    std::printf("  save with a merge first: %.0f ms (%u erases)\n", v.disk.cost_ms(), unsigned(v.disk.erases));
+    CHECK_EQ(s.stats(v.work).records, ps::kMaxFiles + 1);
+    cut_sweep("merge on full", fragmented, [](ps::Store& s2, std::span<std::uint8_t> w) { s2.put(500, rec(500, 0, 1000), w); }, 500,
+              rec(500, 0, 1000), false);
+}
+
 // A damaged record is skipped and counted, the others still read.
 void test_bad_crc_is_counted() {
     Vol v;
@@ -280,6 +299,7 @@ int main() {
     test_floor_refuses_saves();
     test_full_is_an_error();
     test_power_cuts();
+    test_full_names_merge_first();
     test_bad_crc_is_counted();
     test_cost_model();
     return test_report("test_packstore");

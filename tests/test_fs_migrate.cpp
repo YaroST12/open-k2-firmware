@@ -146,14 +146,13 @@ bool ring_range_blank(RamFlash& d) {
 
 // The rings come up over what the move left: nothing live, and their maintenance erases every leftover sector.
 void rings_clean_up(RamFlash& d) {
-    ringlog::Ring cr(d, flash::kCardRingBase, flash::kCardRingSectors, report_card::kRingKind, report_card::kRingReserve);
+    ringlog::Ring cr(d, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
     ringlog::Ring br(d, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
     cr.scan();
     br.scan();
     CHECK_EQ(cr.live(), 0u);
     CHECK_EQ(br.live(), 0u);
-    report_card::Store cs(cr);
-    while (cs.maintain(true)) {}
+    while (const std::uint32_t s = cr.first_dirty()) cr.erase(s);   // nothing lives there: every leftover sector goes
     bbstore::Ring bs(br);
     bs.mount();
     while (bs.maintain(true) >= 0) {}
@@ -342,7 +341,7 @@ void test_blank_and_current_units() {
         CHECK_EQ(ring_range_blank(d), 1);
         CHECK_EQ(g.write_file("/usb.cfg", sv(content(8, 1))) == fs::Err::Ok, 1);
     }
-    ringlog::Ring cr(d, flash::kCardRingBase, flash::kCardRingSectors, report_card::kRingKind, report_card::kRingReserve);
+    ringlog::Ring cr(d, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
     cr.scan();
     const std::string rec = content(200, 77);
     CHECK_EQ(cr.append(1, sv(rec)), 1);

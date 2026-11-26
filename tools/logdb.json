@@ -784,6 +784,10 @@
   "787": "[FS] card/BB storage off: %s 0x%08X%s",
   "788": "[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u",
   "789": "[FS] write %s %u ms erases=%u bytes=%u",
-  "790": "[FS] packed %u cable files: %s"
+  "790": "[FS] packed %u cable files: %s",
+  "791": "[CARD] write refused: %d\n",
+  "792": "[CARD] boot merge of a staged card -> %d\n",
+  "793": "[CARD] merged the run's card -> %d\n",
+  "794": "[FS] card ring move: %u cards -> %d"
  }
 }

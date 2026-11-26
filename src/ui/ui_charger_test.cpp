@@ -969,7 +969,7 @@ void ChargerTestSession::capture_identity() {
     report_card::Card prev;
     bool had = false;
     const auto err = report_card::hw::put(card_, prev, had, blk);
-    if (err != report_card::Err::Ok) { K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !fs::rings_ready(); return; }
+    if (err != report_card::Err::Ok) { K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
     card_no_ = card_.card_no;
     std::memcpy(card_name_, card_.name, std::min(sizeof card_name_ - 1, sizeof card_.name)); card_name_[sizeof card_name_ - 1] = 0;
     if (had) { delta_n_ = report_card::delta(prev, card_, delta_); delta_runs_ = prev.runs; }

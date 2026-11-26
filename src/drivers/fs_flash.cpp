@@ -7,7 +7,8 @@
 
 #include <cstring>
 
-#include "k2/chargertest/report_card_store.hpp"
+#include "k2/chargertest/report_card_hw.hpp"
+#include "k2/chargertest/report_card_move.hpp"
 #include "k2/core/bbstore.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/systick.hpp"
@@ -82,7 +83,7 @@ FlashDevice g_dev;
 Fs g_fs(g_dev, kFlashBlocks, kGrownBlocks, kWideBlocks);
 bool g_formatted = false;
 FlashIo g_io;
-ringlog::Ring g_cards(g_io, flash::kCardRingBase, flash::kCardRingSectors, report_card::kRingKind, report_card::kRingReserve);
+ringlog::Ring g_cards(g_io, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);   // read only: the move into /rc
 ringlog::Ring g_bb(g_io, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
 bool g_rings = false;
 Storage g_storage;
@@ -215,6 +216,20 @@ std::uint32_t ms_clock() { return systick::millis(); }
 void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }
+// The cards of the old card ring into /rc, once (k2/chargertest/report_card_move.hpp). True: card saves may run.
+bool move_cards() {
+    if (g_fs.exists(report_card::kMovedMarker)) return true;
+    report_card::RingMove m;
+    if (g_rings) {
+        const scratch::Lease lease("fs.cards");   // k2-plain: scratch owner tag
+        m = report_card::move_ring(g_cards, report_card::hw::store(),
+                                   {scratch::arena() + report_card::kWork, scratch::kSize - report_card::kWork});
+    }
+    K2LOG("[FS] card ring move: %u cards -> %d", m.cards, int(m.err));
+    if (m.err != report_card::Err::Ok) return false;
+    const std::uint8_t one = '1';
+    return g_fs.write_file(report_card::kMovedMarker, {&one, 1}) == Err::Ok;
+}
 }  // namespace
 
 void open_stores() {
@@ -223,6 +238,7 @@ void open_stores() {
     const emlib::Library::Moved m = emlib::Library(g_fs).migrate();
     if (m.files != 0 || m.err != packstore::Err::Ok)
         K2LOG("[FS] packed %u cable files: %s", m.files, packstore::err_name(m.err));
+    report_card::hw::open(move_cards());
 }
 
 fsgrow::ReclaimResult reclaim(bool confirm) {
