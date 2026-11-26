@@ -364,11 +364,11 @@ static void check_text_at(const Font& font, int y, std::string_view text, uint16
     std::copy(actual.begin(), actual.end(), g_panel);
 }
 // A list row's text (16 px, cut to `width` px as the kit does: the room before the tail / column; `open` = the focused row
-// when it shows a note).
+// when it shows a note; `x0` = kit::text_x of the list: kTextX when it has markers).
 static void check_row_text(int row, std::string_view text, uint16_t color, uint16_t bg, int open = -1,
-                           int width = kit::kTailX - kit::kTextX, int y0 = kit::kBodyY) {
+                           int width = kit::kTailX - kit::kTextX, int y0 = kit::kBodyY, int x0 = kit::kTextX) {
     char buf[kFitBuf];
-    check_text_at(kSmall, wizard_text_y(row, open, y0), fit_data(kSmall, text, width, buf), color, bg);   // the expected cut, not a copy check
+    check_text_at(kSmall, wizard_text_y(row, open, y0), fit_data(kSmall, text, width, buf), color, bg, x0);   // the expected cut, not a copy check
 }
 // The focused row's note line (12 px dim, under the text).
 static void check_row_note(int row, std::string_view note, int y0 = kit::kBodyY) {
@@ -5518,8 +5518,8 @@ static void test_ra_guard_refuses_a_cable() {
         CHECK_EQ(ui.charger_test_busy(), false);
         CHECK_EQ(ui.charger_test_cable_info().run == kOff, true);
         ui.tick(1500); settle(ui, 1500);
-        check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY);
-        check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY);
+        check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
+        check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
         if (lines.first == 3300 && lines.second == 0) dump_screen("ra_guard_refuse");   // K2_DUMP: the screen for the design review
         move(ui, 5, 1600);                               // the cursor stops on the last answer
         CHECK_EQ(ui.charger_test_cursor(), 1);
@@ -5583,8 +5583,8 @@ static void test_refuse_stage_wording_and_skip_spoof_keeps_the_pick() {
     check_text_at(kSmall, kRefuseY - 46, "the spoof won't reach", kText, kBg, 6);   // the two explanation lines
     check_text_at(kSmall, kRefuseY - 26, "the charger.", kText, kBg, 6);
     CHECK_EQ(ui.list_state().count, 2);
-    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY);
-    check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY);
+    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
+    check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
     CHECK_EQ(ui.charger_test_cable_info().choice == kBuiltin, true);
     const unsigned pref_sets = g_stub.cable_pref_sets;
     move(ui, 1, 1700);                               // the cursor on "Start, skip spoof"
@@ -5733,8 +5733,8 @@ static void test_self_supplied_start() {
         pick_builtin(ui);
         CHECK_EQ(ui.charger_test_stage(), kRefuseStage);
         ui.tick(1500); settle(ui, 1500);
-        check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY);
-        check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY);
+        check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
+        check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
         CHECK_EQ(footer_says("Direct plug is the sure way", kCaution), true);
         CHECK_EQ(ui.charger_test_run_guard(), 0);
         press(ui, Button::Ok, 1600);   // Start anyway: the identity runs and the run records that the reading was overruled

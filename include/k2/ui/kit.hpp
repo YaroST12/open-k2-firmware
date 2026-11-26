@@ -6,7 +6,7 @@
 //
 // Geometry is the approved 224 x 240 content canvas: top bar y 0..20 (hairline at 20), body from y 24, footer y 222.
 // Rows are 26 px with a 1 px kRule line at the TOP of the row, text 16 px at x28, markers at x8, values right-aligned to
-// x214. The focused row is kFocusT with a 3 px cyan bar at x0..2 and opens to 40 px to show its 12 px note.
+// x214 (a list with no marker on any row starts its text at x8, text_x). The focused row is kFocusT with a 3 px cyan bar at x0..2 and opens to 40 px to show its 12 px note.
 //
 // Pure style and geometry tables (verdict_style, constants) are constexpr so host tests pin them down.
 #pragma once
@@ -31,10 +31,14 @@ constexpr int16_t kRowH = 26;             // list and key/value row pitch
 constexpr int16_t kFocusExtra = 14;       // the focused row opens to kRowH + kFocusExtra = 40 px when it has a note
 constexpr int16_t kNoteDy = 24;           // note line top, from the row top
 constexpr int16_t kMarkX = 8, kMarkSize = 12;
-constexpr int16_t kTextX = 28;            // row text left edge
+constexpr int16_t kTextX = 28;            // row text left edge in a list whose rows carry markers
 constexpr int16_t kTailX = 198;           // right edge of a row's value, count or chevron (208 px canvas)
 constexpr int kTailGap = 2;               // gap between a title and the value / chevron beside it
-constexpr int16_t kNoteMaxPx = 174;       // note box: x28 .. 202 (29 chars of font 12)
+constexpr int16_t kNoteMaxPx = 174;       // note box: x28 .. 202 (29 chars of font 12); the floor every note must fit
+// Row text left edge: kTextX when any row of the list (or block) carries a marker, else the marker column, so a list never
+// zig-zags and an unmarked one gains the 20 px. The note box follows: it always ends at x202.
+constexpr int16_t text_x(bool marked) { return marked ? kTextX : kMarkX; }
+constexpr int note_max_px(int16_t tx) { return kNoteMaxPx + (kTextX - tx); }
 constexpr int kWindowRows = (kFooterY - kBodyY - kFocusExtra) / kRowH;   // rows in the default body, with the open row: 8
 static_assert(kWindowRows == 8, "the focused row's 14 px must fit in the 240 px body");
 static_assert(kBodyY + kWindowRows * kRowH + kFocusExtra <= kFooterY, "a RowList never runs off the surface");
@@ -267,6 +271,7 @@ private:
     void *ctx_ K2_BSS_ZERO;
     int count_ K2_BSS_ZERO, sel_ K2_BSS_ZERO;
     int16_t extra_ = -1;          // the focus expansion last applied (-1 = unknown)
+    int16_t text_x_ = kTextX;     // text_x(any row has a marker), re-read on every draw
 };
 
 // ---- KvTable -------------------------------------------------------------------------------------------------------------
