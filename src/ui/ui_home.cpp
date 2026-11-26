@@ -788,7 +788,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
             StrBuf<8> s0, s1;
             emarker_amps_text(em, s0);
             emarker_volts_text(em, s1);
-            sb[0].put(s0.view()).put_char(' ').put(s1.view());
+            sb[0].put(s1.view()).put_char(' ').put(s0.view());   // volts first, as everywhere else
             right(kSmall, 21, sb[0].view(), ink);
         } else {
             right(kSmall, 21, "--", kFaint);
