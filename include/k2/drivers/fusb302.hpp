@@ -508,6 +508,8 @@ bool debug_pin(std::uint8_t line);
 // A charger-test run takes over the Ra mode that is on (the mode then survives the run's unit detaches, as after a START's
 // rd_for_run(true)). ra_set(false) hands it back, so a run that drops the Ra for its Legacy units calls this after each ra_set(true).
 void ra_run_own();
+// The run is over: ownership goes, the Ra mode stays on (the next real detach drops it).
+void ra_run_release();
 // A real CC-level detach for `debug detach`: every owner of Rd is dropped (sink, re-read, run Rd, forced line, Ra), Rd goes
 // off, and it stays off for kRdHoldMs (longer than tPDDebounce) so the source sees the sink leave. false (nothing done)
 // inline or with a boot-pinned Rd. The scan re-attaches afterwards if a source is still there.

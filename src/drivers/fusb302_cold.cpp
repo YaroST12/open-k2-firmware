@@ -1920,6 +1920,7 @@ bool run_owner() { return g_run_owner; }
 bool ra_active() { return g_ra; }
 emkra::Refuse ra_refusal() { return g_ra_refused; }
 void ra_run_own() { if (g_ra) g_ra_run = true; }
+void ra_run_release() { g_ra_run = false; }
 const pd::RereadStatus& reread_status() { return reread().status(); }
 bool reread_own_hold() { return pd::reread_own_hold(sink().status(), g_reread_made_contract); }
 void reread_take_over() {

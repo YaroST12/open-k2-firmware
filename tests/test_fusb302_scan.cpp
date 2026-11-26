@@ -1688,6 +1688,32 @@ void test_ra_mode_holds_pc13_high_with_rd_on_cc2_only() {
     CHECK_EQ(find_from("PC13=0") >= 0, true);
 }
 
+// A twin live proof started with the Ra mode on owns it (ra_run_own) so its Hard Reset / detach keeps the spoofed cable
+// (hardware 2026-11-26: without it the re-attach saw no cable, 3 A). The end releases ownership only: Ra stays as the user
+// set it, and a later real unplug drops it as always.
+void test_ra_run_release_keeps_ra_until_a_real_detach() {
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::ra_set(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    fusb302::ra_run_own();
+    fusb302::unit_detach();                                  // the run's own detach
+    for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::ra_active(), true);
+    CHECK_EQ(g_pin[0], true);
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    fusb302::ra_run_release();                               // the run ends
+    CHECK_EQ(fusb302::ra_active(), true);                    // Ra stays on
+    CHECK_EQ(g_pin[0], true);
+    g_reg[0x40] = 0x00;                                      // a real unplug
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::ra_active(), false);
+    CHECK_EQ(g_pin[0], false);
+}
+
 void test_ra_mode_refusals_and_explicit_off() {
     reset_world();
     fusb302::init();
@@ -5727,6 +5753,7 @@ int main() {
     test_tx_holds_another_frame_from_the_rx_fifo_for_service();
     test_ra_mode_holds_pc13_high_with_rd_on_cc2_only();
     test_ra_mode_refusals_and_explicit_off();
+    test_ra_run_release_keeps_ra_until_a_real_detach();
     test_unit_detach_drops_rd_with_the_spoof_armed();
     test_armed_spoof_alone_never_presents_rd();
     test_released_contract_lingers_then_drops_rd();
