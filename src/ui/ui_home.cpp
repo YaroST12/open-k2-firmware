@@ -47,8 +47,7 @@ static_assert(hm::kSubX0[0] + 35 + kDigitChars * 12 - 1 <= hm::kSubX1[0] - 15, "
 // ---- 3 configurable boxes (y128..193, 74x66 each) ----------------------------------------------
 constexpr int16_t kBoxPadL = 4, kBoxPadR = 4;
 constexpr int16_t kBoxDecDx = 34;                     // shared decimal column inside each 74 px box
-// 6-step fading cyan border palette (0x07FF -> 0x0145) over 3 s (500 ms per step).
-constexpr uint16_t kGlowColors[hm::BoxCycler::kGlowSteps] = {0x0145, 0x028A, 0x03EF, 0x0534, 0x069A, 0x07FF};
+constexpr int16_t kAttnDot = 5;                       // the kit running dot (charger test, battery run)
 
 // ---- info block ----------------------------------------------------------------------------------
 constexpr int16_t kInfoRow1Top = 201, kInfoRow2Top = 223;
@@ -679,14 +678,14 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
 
 // ---- 3 configurable 74x66 boxes (y128..193) --------------------------------------------------
 // One compositor cell per box; boxes 0 and 1 own their right 1 px vertical divider (x74, x149).
-// A metric swap or glow step repaints the whole box; a value change repaints only its zone.
+// A metric swap or the attention dot repaints the whole box; a value change repaints only its zone.
 
 void HomePage::paint_box(int bi, const Frame &f) {
     const hm::Mode m = f.mode;
     const bool live = m == hm::Mode::Live, shown = live || m == hm::Mode::Stale;
     const hm::BoxCycler &cy = ctx_.keep.boxes;
     const hm::BoxKind box = cy.shown(bi);
-    const uint8_t glow = cy.glow_level(bi, f.now);
+    const bool dot = cy.attn_dot(bi, f.now);
     const int16_t x0 = hm::kBoxX0[bi], x1 = hm::kBoxX1[bi];
     const int16_t cell_x1 = bi < 2 ? hm::kBoxVRuleX[bi] : x1;
     const int16_t y0 = hm::kBoxY0, y1 = hm::kBoxY1;
@@ -728,7 +727,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     zone_start[0] = n;
     const unsigned bi_kind = static_cast<unsigned>(box);
     if (bi_kind < static_cast<unsigned>(hm::BoxKind::Count) && kBoxTitles[bi_kind][0]) {
-        push_text(kLabelFont, static_cast<int16_t>(x0 + kBoxPadL), static_cast<int16_t>(y0 + 4), kBoxTitles[bi_kind], glow > 1 ? kAccent : kDim);
+        push_text(kLabelFont, static_cast<int16_t>(x0 + kBoxPadL), static_cast<int16_t>(y0 + 4), kBoxTitles[bi_kind], kDim);
     }
 
     StrBuf<20> sb[2];
@@ -885,16 +884,8 @@ void HomePage::paint_box(int bi, const Frame &f) {
     default: break;
     }
 
-    // 2 px fading cyan attention border (6 steps over 3 s)
-    if (glow > 0) {
-        const uint16_t gc = kGlowColors[glow - 1];
-        const int16_t bw = static_cast<int16_t>(x1 - x0 + 1);
-        const int16_t bh = static_cast<int16_t>(y1 - y0 + 1);
-        it[n++] = hm::fill(x0, y0, bw, 2, gc);
-        it[n++] = hm::fill(x0, static_cast<int16_t>(y1 - 1), bw, 2, gc);
-        it[n++] = hm::fill(x0, y0, 2, bh, gc);
-        it[n++] = hm::fill(static_cast<int16_t>(x1 - 1), y0, 2, bh, gc);
-    }
+    // Attention: the kit running dot against the box's top-right corner, steady for kDwellMs.
+    if (dot) it[n++] = hm::fill(static_cast<int16_t>(x1 + 1 - kAttnDot),static_cast<int16_t>(y0 + 1), kAttnDot, kAttnDot, kFocus);
 
     hm::Cell cell;
     cell.geom = {y0, y1, y0, y0};
@@ -904,7 +895,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     cell.items = std::span<const hm::Item>(it, static_cast<size_t>(n));
     zone_start[3] = n;
     uint32_t base = mix_u32(mix_u32(static_cast<uint32_t>(box)), static_cast<uint32_t>(m));
-    base = mix_u32(mix_u32(base, glow), ctx_.rotation & 3u);
+    base = mix_u32(mix_u32(base, dot ? 1u : 0u), ctx_.rotation & 3u);
     commit_zoned_cell(3 + bi, base, mix_init(), cell, zone_start, zy, 3,
                       box_valid_[bi], box_sig_[bi], slice_box_[bi],
                       x0, y0, cell_x1, y1, &box_base_[bi]);

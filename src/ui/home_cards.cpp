@@ -262,7 +262,7 @@ void BoxCycler::tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxC
     if (!live) {
         live_ = primed_ = false;
         attn_slot_ = -1;
-        for (bool &g : glow_on_) g = false;
+        for (bool &g : dot_on_) g = false;
         // When idle/stale, give each Rotating slot a deterministic unpinned default from the deck.
         BoxMask used = pinned;
         for (int i = 0; i < kBoxCount; i++) {
@@ -282,7 +282,7 @@ void BoxCycler::tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxC
 
     if (attn_slot_ >= 0 && static_cast<int32_t>(now_ms - attn_until_) >= 0) attn_slot_ = -1;
     for (int i = 0; i < kBoxCount; i++)
-        if (glow_on_[i] && now_ms - glow_start_[i] >= kGlowMs) glow_on_[i] = false;
+        if (dot_on_[i] && now_ms - dot_start_[i] >= kDwellMs) dot_on_[i] = false;
 
     // Step rotating slots (staggered by kDwellMs / 3 so only one changes at a time).
     BoxMask used = pinned;
@@ -308,15 +308,15 @@ void BoxCycler::tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxC
 
 void BoxCycler::trigger_attention(uint32_t now_ms, BoxKind metric, const std::array<BoxKind, kBoxCount> &cfg, BoxMask ok) {
     if (!live_ || metric == BoxKind::Off || metric == BoxKind::Rotating) return;
-    // 1. If already pinned in a box, glow that box directly.
+    // 1. If already pinned in a box, mark that box directly.
     for (int i = 0; i < kBoxCount; i++) {
         if (cfg[i] == metric) {
-            glow_on_[i] = true;
-            glow_start_[i] = now_ms;
+            dot_on_[i] = true;
+            dot_start_[i] = now_ms;
             return;
         }
     }
-    // 2. Otherwise pull into the first Rotating slot (when data is present) and glow it.
+    // 2. Otherwise pull into the first Rotating slot (when data is present) and mark it.
     if ((ok & box_bit(metric)) == 0) return;
     for (int i = 0; i < kBoxCount; i++) {
         if (cfg[i] == BoxKind::Rotating) {
@@ -324,20 +324,15 @@ void BoxCycler::trigger_attention(uint32_t now_ms, BoxKind metric, const std::ar
             attn_slot_ = static_cast<int8_t>(i);
             attn_metric_ = metric;
             attn_until_ = now_ms + kDwellMs;
-            glow_on_[i] = true;
-            glow_start_[i] = now_ms;
+            dot_on_[i] = true;
+            dot_start_[i] = now_ms;
             return;
         }
     }
 }
 
-uint8_t BoxCycler::glow_level(int i, uint32_t now_ms) const {
-    if (i < 0 || i >= kBoxCount || !glow_on_[i]) return 0;
-    const uint32_t el = now_ms - glow_start_[i];
-    if (el >= kGlowMs) return 0;
-    const uint32_t rem = kGlowMs - el;
-    const uint32_t step = (rem * kGlowSteps + kGlowMs - 1) / kGlowMs;
-    return static_cast<uint8_t>(step > kGlowSteps ? kGlowSteps : step);
+bool BoxCycler::attn_dot(int i, uint32_t now_ms) const {
+    return i >= 0 && i < kBoxCount && dot_on_[i] && now_ms - dot_start_[i] < kDwellMs;
 }
 
 }  // namespace k2::home

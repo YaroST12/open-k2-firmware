@@ -816,7 +816,7 @@ static void test_cards_on_the_page() {
     CHECK_EQ(ui.context().extremes.peak_mw(), 2500u);
 }
 
-// Drop/Sag attention pulls Drop into the Rotating box and glows its cyan border for 3 seconds.
+// Drop/Sag attention pulls Drop into the Rotating box and marks it with the running dot for 5 seconds.
 static void test_drop_and_sag_cards() {
     Ui &ui = home_ui();
     live_pd(false, 20000, 100);
@@ -831,8 +831,9 @@ static void test_drop_and_sag_cards() {
     run(ui, 2);
     dump("2c", "card_drop");
     CHECK_EQ(int(ui.context().keep.boxes.shown(2)), int(hm::BoxKind::Drop));
-    CHECK_TRUE(ui.context().keep.boxes.glow_level(2, g_t) > 0);
-    CHECK_TRUE(ink_logical(ui, kBoxX[2], kBoxTop, kBoxW, 2, kAccent) > 30);   // fading cyan border
+    CHECK_TRUE(ui.context().keep.boxes.attn_dot(2, g_t));
+    CHECK_EQ(ink_logical(ui, kBoxX[2] + kBoxW - 5, kBoxTop + 1, 5, 5, kFocus), 25);   // the 5x5 running dot, no border
+    CHECK_EQ(ink_logical(ui, kBoxX[2], kBoxTop + 10, 2, 40, kFocus), 0);
     CHECK_TRUE(ink_logical(ui, kBoxX[2] + 4, kBoxTop + 20, kBoxW - 8, 16, kInk) > 10);   // drop voltage rendered (not "--")
 
     // DROP box also shows drop voltage when plugged in under load (no idle reference) or with < 1 A load.

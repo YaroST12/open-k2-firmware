@@ -154,26 +154,24 @@ const char *box_note(BoxKind b);         // Settings note: "Cycles unpinned metr
 class BoxCycler {
 public:
     static constexpr uint32_t kDwellMs = 5000, kMaxStepMs = 1000;
-    static constexpr uint32_t kGlowMs = 3000;
-    static constexpr uint8_t kGlowSteps = 6;   // 6 discrete 500 ms steps (low SPI traffic)
 
     void reset();
     void tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxCount> &cfg, BoxMask ok);
-    // Highlight `metric` (from Attention): if pinned in box i, glows box i; else pulls it into the
-    // first Rotating box (if it has data) and glows it for kGlowMs.
+    // Highlight `metric` (from Attention): if pinned in box i, marks box i; else pulls it into the
+    // first Rotating box (if it has data) and marks it, for kDwellMs.
     void trigger_attention(uint32_t now_ms, BoxKind metric, const std::array<BoxKind, kBoxCount> &cfg, BoxMask ok);
     BoxKind shown(int i) const { return shown_[i]; }
     bool is_rotating(int i) const { return rotating_[i]; }
-    // 0 = no border, 1..kGlowSteps = fading cyan border intensity (kGlowSteps = brightest).
-    uint8_t glow_level(int i, uint32_t now_ms) const;
+    // Box i carries the kit running dot (attention, held kDwellMs).
+    bool attn_dot(int i, uint32_t now_ms) const;
 
 private:
     BoxKind shown_[kBoxCount] = {BoxKind::Pd, BoxKind::Energy, BoxKind::Drop};
     bool rotating_[kBoxCount] = {false, false, true};
     bool live_ K2_BSS_ZERO, primed_ K2_BSS_ZERO;
     uint32_t act_ms_ K2_BSS_ZERO, last_ms_ K2_BSS_ZERO;
-    uint32_t glow_start_[kBoxCount] K2_BSS_ZERO;
-    bool glow_on_[kBoxCount] K2_BSS_ZERO;
+    uint32_t dot_start_[kBoxCount] K2_BSS_ZERO;
+    bool dot_on_[kBoxCount] K2_BSS_ZERO;
     int8_t attn_slot_ = -1;
     BoxKind attn_metric_ = BoxKind::Off;
     uint32_t attn_until_ K2_BSS_ZERO;
