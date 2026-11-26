@@ -2138,10 +2138,17 @@ class PdLimitCli(unittest.TestCase):
         r = self.run_cmd(["status"], {0: self.status(), 4: cfg}, sent)["pd_limit"]
         self.assertEqual(sent, [(0x4E, bytes([0])), (0x4E, bytes([4]))])
         text = kr.render("pd-limit", {"pd_limit": r})
-        self.assertIn("fixed 9V/2.5A, pps Max V/3A, avs off", text)
+        self.assertIn("fixed 9V/2.5A, pps Max V/3A, avs off, cut drop", text)
+        r = self.run_cmd(["status"], {0: self.status(), 4: bytes([cfg[0] | 8]) + cfg[1:]}, [])["pd_limit"]
+        self.assertIn("cut keep 0.25A", kr.render("pd-limit", {"pd_limit": r}))
         sent = []
         self.run_cmd(["status"], {0: self.status(0)}, sent)   # off: no config read
         self.assertEqual(len(sent), 1)
+
+    def test_keep_cut_low_sets_flag_bit_3(self):
+        sent = []
+        self.run_cmd(["set", "--fixed", "15V", "--keep-cut-low"], self.status(0), sent)
+        self.assertEqual(sent[0][1][:2], bytes([3, 0x0F]))
 
     def test_refusal_text(self):
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_LIMIT, bytes([2]))   # Busy + LimRefusal::Busy

@@ -2979,6 +2979,11 @@ static void test_pd_limit_wire() {
     CHECK_EQ(f.pl_cfg.pps.enabled, true);
     CHECK_EQ(f.pl_cfg.pps.max_mv, 11000u);
     CHECK_EQ(f.pl_cfg.avs.enabled, false);
+    CHECK_EQ(f.pl_cfg.keep_cut, false);
+    run(f, request(0x4E, 14, {3, 0x0B, 0x98, 0x3A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}), r);   // Fixed 15 V, keep_cut
+    check_header(r, 0x4E, 14, Status::Ok, kLimitRspBytes);
+    CHECK_EQ(f.pl_cfg.keep_cut, true);
+    CHECK_EQ(f.pl_cfg.fixed.max_mv, 15000u);
     f.pl_calls = 0;
     run(f, request(0x4E, 12, {3, 0x07}), r);             // bad len
     check_header(r, 0x4E, 12, Status::BadLength, 0);

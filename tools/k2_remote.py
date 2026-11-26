@@ -4330,7 +4330,8 @@ def decode_pd_limit_config(p):
     _need(p, 17, "pd-limit config")
     u16 = lambda o: p[o] | p[o + 1] << 8
     tech = lambda bit, o: {"enabled": bool(p[0] & bit), "max_mv": u16(o), "max_ma": u16(o + 2)}
-    return {"fixed": tech(1, 1), "pps": tech(2, 5), "avs": tech(4, 9), "limit_mw": u16(13) | u16(15) << 16}
+    return {"fixed": tech(1, 1), "pps": tech(2, 5), "avs": tech(4, 9), "limit_mw": u16(13) | u16(15) << 16,
+            "keep_cut": bool(p[0] & 8)}
 
 
 def _tech_text(t):
@@ -4376,7 +4377,7 @@ def cmd_pd_limit(link, a):
                 raise SystemExit("pd-limit: --watts is 5..100 W")
         if mw == 0 and fx == (True, 0, 0) and pp == (True, 0, 0) and av == (True, 0, 0):
             raise SystemExit("pd-limit: no limit specified")
-        flags = (1 if fx[0] else 0) | (2 if pp[0] else 0) | (4 if av[0] else 0)
+        flags = (1 if fx[0] else 0) | (2 if pp[0] else 0) | (4 if av[0] else 0) | (8 if getattr(a, "keep_cut_low", False) else 0)
         payload = (bytes([LIM_OP_ARM_CFG, flags])
                    + fx[1].to_bytes(2, "little") + fx[2].to_bytes(2, "little")
                    + pp[1].to_bytes(2, "little") + pp[2].to_bytes(2, "little")
@@ -4400,7 +4401,8 @@ def render_pd_limit(r):
     lines = [head + f", {limit}, {s['injections']} lists, {s['rejects']} rejected, {s['ignores']} ignored"]
     if "config" in s:
         c = s["config"]
-        lines.append(f"  fixed {_tech_text(c['fixed'])}, pps {_tech_text(c['pps'])}, avs {_tech_text(c['avs'])}")
+        cut = "keep 0.25A" if c["keep_cut"] else "drop"
+        lines.append(f"  fixed {_tech_text(c['fixed'])}, pps {_tech_text(c['pps'])}, avs {_tech_text(c['avs'])}, cut {cut}")
     if s["req_pos"]:
         lines.append(f"  sink Request pos {s['req_pos']}: {s['req_mw'] / 1000:g} W (RDO 0x{s['req_rdo']:08X})")
     lines += [f"  forged pos {i + 1}: PDO 0x{x:08X}" for i, x in enumerate(s["forged"])]
@@ -6496,6 +6498,8 @@ def build_parser():
     spl.add_argument("--fixed", default=None, help="Fixed limit: off | <V>V | <A>A | <V>V/<A>A (0.1 A steps)")
     spl.add_argument("--pps", default=None, help="PPS limit: off | <V>V | <A>A | <V>V/<A>A (e.g. 11V/3A)")
     spl.add_argument("--avs", default=None, help="SPR AVS limit: off | 15V | 20V | <A>A | 15V/<A>A")
+    spl.add_argument("--keep-cut-low", action="store_true",
+                     help="keep fixed objects over the limit at 0.25 A when an APDO follows (else the list ends there)")
     spl.add_argument("--watts", type=float, default=None, help="optional overall watt cap 5..100")
     # ---- PD Stress (docs/PD_SPEC_CHECK.md): parser ----
     sps = sub.add_parser("pd-stress", help="PD Stress: renegotiation stress run on the attached charger (inside the PD rules, "
