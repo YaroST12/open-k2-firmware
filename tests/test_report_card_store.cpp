@@ -120,6 +120,7 @@ static void test_set_id_fills_only_a_missing_identity() {
     CHECK_EQ(s.get(1, g), 1);
     CHECK_EQ(g.id.vid, 0x2B01); CHECK_EQ(g.id.pid, 0x0042); CHECK_EQ(g.id.fp, 0x1111u);
     CHECK_EQ(g.group[0].max_mv, 9000);
+    CHECK_EQ(g.name[0] != 0 && g.name_auto, true);                   // an unnamed card gets the save's auto name
     CHECK_EQ(int(s.set_id(1, 0x2717, 0)), int(rc::Err::Invalid));    // now set: never overwritten
     CHECK_EQ(int(s.set_id(2, 0x2717, 0)), int(rc::Err::Invalid));
     CHECK_EQ(int(s.set_id(9, 0x2717, 0)), int(rc::Err::NotFound));
@@ -127,6 +128,10 @@ static void test_set_id_fills_only_a_missing_identity() {
     s.put(c);
     CHECK_EQ(int(s.set_id(3, 0, 5)), int(rc::Err::Invalid));
     CHECK_EQ(int(s.set_id(3, 0xFFFF, 5)), int(rc::Err::Invalid));
+    CHECK_EQ(int(s.rename(3, "Mine")), int(rc::Err::Ok));
+    CHECK_EQ(int(s.set_id(3, 0x2717, 5)), int(rc::Err::Ok));
+    CHECK_EQ(s.get(3, g), 1);
+    CHECK_STR(g.name, "Mine");                                       // a user name stays
     vol.reboot();
     CHECK_EQ(vol.s->get(1, g), 1);
     CHECK_EQ(g.id.vid, 0x2B01);
