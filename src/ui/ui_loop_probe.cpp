@@ -206,7 +206,7 @@ void LoopProbePage::compose_steps() {
                 v.put("running");
                 color = kFocus;
             } else {
-                v.put("--");
+                v.put("off");   // not run yet: a dim word, never "--"
             }
             break;
         }

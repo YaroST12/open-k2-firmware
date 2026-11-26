@@ -774,12 +774,12 @@ static void test_lines_rows() {
     r.mcu = {-35, true, true};
     CHECK_STR(text_of(5, r, fastcharge::Protocol::Pd).c_str(), "MCU  -3.5C");
     r.mcu = {0, false, false};
-    CHECK_STR(text_of(5, r, fastcharge::Protocol::Pd).c_str(), "MCU  --");
+    CHECK_STR(text_of(5, r, fastcharge::Protocol::Pd).c_str(), "MCU  n/a");
     CHECK_STR(text_of(7, some, fastcharge::Protocol::Dcp5V).c_str(), "VREF 1489 3.30V");
     CHECK_STR(text_of(8, some, fastcharge::Protocol::Dcp5V).c_str(), "FC   DCP 5V");
-    // No reading yet: dashes, the verdict still shows.
-    CHECK_STR(text_of(0, std::nullopt, fastcharge::Protocol::Pending).c_str(), "D+   --");
-    CHECK_STR(text_of(7, std::nullopt, fastcharge::Protocol::Pending).c_str(), "VREF --");
+    // No reading yet: the n/a word, the verdict still shows.
+    CHECK_STR(text_of(0, std::nullopt, fastcharge::Protocol::Pending).c_str(), "D+   n/a");
+    CHECK_STR(text_of(7, std::nullopt, fastcharge::Protocol::Pending).c_str(), "VREF n/a");
     CHECK_STR(text_of(8, std::nullopt, fastcharge::Protocol::NoInput).c_str(), "FC   NO INPUT");
     // Every row fits the 22 character content width.
     for (int i = 0; i < kLinesRows; i++) CHECK_EQ(text_of(i, some, fastcharge::Protocol::Usb11Low).size() <= 22, 1);

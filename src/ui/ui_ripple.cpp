@@ -362,9 +362,7 @@ void RipplePage::update(uint32_t now_ms) {
         ripple::fmt_freq(stats_, freq_s);
         ripple::fmt_vrms(stats_, vrms_s);
     } else {
-        vpp_s.put("--");
-        freq_s.put("--");
-        vrms_s.put("--");
+        vpp_s.put("n/a");   // one dim word for the readout, its companions stay blank (never "--")
     }
     const uint16_t vpp_ink = !have_sample_ || stats_.below_floor ? kDim : cfg.hold ? kStale : kText;
     const uint16_t freq_ink = !have_sample_ || stats_.below_floor || stats_.freq_hz == 0 ? kDim : cfg.hold ? kStale : kAccent;

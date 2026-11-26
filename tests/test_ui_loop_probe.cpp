@@ -92,7 +92,7 @@ void test_idle_without_a_result() {
     CHECK_STR(ok_short(ui).c_str(), "Start");
     CHECK_STR(ok_long(ui).c_str(), "");                       // nothing to share yet
     CHECK_STR(back(ui).c_str(), "Back");
-    for (int i = 0; i < int(lp::kSteps); i++) CHECK_STR(cell(ui, i).c_str(), "--");
+    for (int i = 0; i < int(lp::kSteps); i++) CHECK_STR(cell(ui, i).c_str(), "off");
     press(ui, Button::Ok, ButtonEvent::Long);
     CHECK_EQ(int(ui.menu()), int(Menu::LoopProbe));            // no share view without a record
     CHECK_STR(footer(ui).c_str(), "No result to share");

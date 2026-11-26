@@ -129,7 +129,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     auto mv_row = [&](const char *label, int32_t mv) {
         s.put(label);
         if (r) s.put_u32(static_cast<uint32_t>(mv < 0 ? 0 : mv)).put("mV");
-        else s.put("--");
+        else s.put("n/a");   // empty fields: a short word, never "--"
     };
     switch (i) {
     case 0: mv_row(K2_P("D+   "), r ? r->dp_mv : 0); break;
@@ -138,7 +138,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     case 3: mv_row(K2_P("CC2  "), r ? r->cc2_mv : 0); break;
     case 4:
         s.put(K2_P("AUX  "));
-        if (r) s.put_fixed(r->aux_mv, 3).put("V"); else s.put("--");
+        if (r) s.put_fixed(r->aux_mv, 3).put("V"); else s.put("n/a");
         break;
     case 5:
         s.put(K2_P("MCU  "));
@@ -146,7 +146,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
             s.put_fixed(r->mcu.deci_c * 100, 1).put("C");
             if (!r->mcu.calibrated) s.put(K2_P(" uncal"));
         } else {
-            s.put("--");
+            s.put("n/a");
         }
         break;
     case 6:   // board temperature: live data showed no exposed channel (ch1/ch6/ch7) tracks it
@@ -154,7 +154,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
         break;
     case 7:
         s.put(K2_P("VREF "));
-        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put("V"); else s.put("--");
+        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put("V"); else s.put("n/a");
         break;
     default:
         s.put(K2_P("FC   ")).put(fastcharge::name(p));

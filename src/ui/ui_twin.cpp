@@ -811,7 +811,7 @@ void TwinPage::build_info(const twin::Twin &det) {
     if (uv.substr(0, 4) == "USB ") uv.remove_prefix(4);
     fixed.clear();
     wpps.clear();
-    wpps.put("USB ").put(uv != "-" ? uv : "--");
+    wpps.put("USB ").put(uv != "-" ? uv : "none");
     add(fixed, wpps);
 }
 
