@@ -213,6 +213,13 @@ constexpr bool identify_alone(bool inline_mode, bool vbus_known, std::int32_t vb
            wait_kind == raguard::WaitKind::DualRolePort;
 }
 
+// The partner the K2 sinks from (not inline) is a device, not a charger: its Fixed PDO1 says Dual-Role Power (bit 29) and USB
+// Communications Capable (bit 26), as a phone or laptop sourcing 5 V does. A wall charger sets neither; a power bank is
+// dual-role but has no USB data, so it stays a charger. Learn identifies such a device; twin predictions skip its caps.
+constexpr bool source_is_device(bool inline_mode, bool caps_valid, std::uint32_t pdo1_raw) {
+    return !inline_mode && caps_valid && (pdo1_raw >> 30) == 0 && (pdo1_raw & (1u << 29)) && (pdo1_raw & (1u << 26));
+}
+
 // 5-sample sliding median by magnitude for Ui::tick() -> LinkInput::current_ma.
 // Rejects up to 2 consecutive raw current spikes (e.g., 140 us transcap samples or VBUS-step capacitive pulses),
 // passes sample 1 immediately after reset (booting into a live load), and follows real plug/unplug in 3 ticks (~60 ms).

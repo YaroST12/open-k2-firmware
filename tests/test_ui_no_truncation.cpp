@@ -115,6 +115,31 @@ void apply(const Scenario &sc) {
     stub_twin_add("Laptop", {0x3601912C});
     stub_twin_add("WWWWWWWWWWWWWWWWWWWWWWWW", {0x2601912C, 0x0002D12C, 0x0003C12C, 0xC0DC3264});
     stub_twin_add("Camera", {0x0001912C});
+    // The widest Details rows: every PDO kind at odd levels, a battery Request, the longest USB lines, six SVIDs, two modes.
+    {
+        twin::Twin &w = g_stub.twins[stub_twin_add("WWWWWWWWWWWWWWWWWWWWWWWW",
+                                                   {0x3601912Cu, (2u << 30) | (430u << 20) | (95u << 10) | 325u,
+                                                    (1u << 30) | (430u << 20) | (95u << 10) | 1023u, 0xC0DC3264u,
+                                                    0xD0DC3264u | (1u << 28)},
+                                                   0xFFFF, 0xFFFF) - 1].second;
+        w.pd_rev = 2;
+        w.id_hi = (3u << 4) | 3u;
+        w.rdo = (3u << 28) | (1023u << 10) | 1000u;
+        w.rdo_pdo = (1u << 30) | (430u << 20) | (95u << 10) | 1023u;
+        w.revision = 0xFFFF0000u;
+        w.decl.n_pt = 2;
+        w.decl.pt = {0xFFFFFFFFu, 0xFFFFFFFFu};
+        w.decl.n_svids = 6;
+        w.decl.svids = {0xFF01, 0x8087, 0xFFFF, 0xFFFE, 0xFFFD, 0xFFFC};
+        w.decl.n_modes = 2;
+        w.decl.mode_svid = {0xFF01, 0x8087};
+        w.decl.mode_vdo = {0xFFFFFFFFu, 0xFFFFFFFFu};
+        w.obs.valid = true;
+        w.obs.family = 3;
+        w.obs.tbt = 2;
+        w.obs.mbps = 40000;
+        w.obs.flags = twin::kObsDp | twin::kObsDp4 | twin::kObsCableLimited;
+    }
 }
 
 // Every distinct screen of the firmware, as the remote's goto_page() names it.
@@ -163,6 +188,22 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
         for (int i = 0; i < 6; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); g_t += 150; ui.tick(g_t); }
         ui.on_button(Button::Ok, ButtonEvent::Short, g_t);                      // Learn from device
         draw_for_a_while(ui, "twin-learn", rot, sc.name);
+    }
+    // Twin Details of the widest twin (the last one), every row on screen once.
+    enter("twin-details", rot, sc.name);
+    ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
+    if (ui.push_menu(Menu::Twin, g_t)) {
+        for (int i = 0; i < 4; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); g_t += 150; ui.tick(g_t); }
+        ui.on_button(Button::Ok, ButtonEvent::Short, g_t);                      // its detail, Prove live focused
+        draw_for_a_while(ui, "twin-detail-wide", rot, sc.name);
+        ui.on_button(Button::Minus, ButtonEvent::Short, g_t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, g_t);                      // Details
+        CHECK_EQ(ui.twin_page().in_details(), true);
+        draw_for_a_while(ui, "twin-details", rot, sc.name);
+        for (int i = 0; i < 40; ++i) {
+            ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, "twin-details", rot, sc.name);
+        }
     }
     // Loop probe: the armed confirm, a run in flight, its end (share view, then back to the table), a BACK stop.
     enter("loop-probe", rot, sc.name);

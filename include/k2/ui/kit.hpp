@@ -205,8 +205,12 @@ struct RowSpec {
     uint16_t tail_tint = 0;      // non-zero: the tail is a 12 px pill on this fill (text in tail_color) instead of plain text
     bool tail_yields = false;    // the tail is a hint: it is left out when `text` would not fit beside it (the text then runs up to the scroll lane)
     bool section_before = false; // draw a 2 px kRule divider at the top of this row (separating a pinned top section)
+    bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
 };
 constexpr int16_t kCol2X = 104;
+// The run of `s` that starts at `at`: a quantity (digits, '.', '-' and its V, A or W: `unit` = that letter) or the plain text up
+// to the next quantity (`unit` = 0). Returns where the run ends.
+std::size_t unit_run(std::string_view s, std::size_t at, char &unit);
 // The 12 x 12 marker at (x, y) on `bg`.
 void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint16_t bg);
 // A drill-in chevron (5 x 9) whose right edge is `right`, centred on `cy`.

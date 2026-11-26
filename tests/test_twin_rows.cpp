@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Host tests for the twin's page texts (k2/ui/twin_rows.hpp): one PDO in the twin's words, the facts range cell, the line wrap
+// and the Details page rows.
+#include <cstdint>
+#include <string>
+
+#include "k2/core/strpack.hpp"
+#include "k2/ui/twin_rows.hpp"
+#include "test_util.h"
+
+using namespace k2;
+using namespace k2::twin_rows;
+
+namespace {
+
+// Raw sink PDO words.
+constexpr uint32_t kFix5v3a = 0x0001912Cu;                                          // fixed 5 V 3 A
+constexpr uint32_t kVar5to20 = (2u << 30) | (400u << 20) | (100u << 10) | 320u;     // variable 5-20 V 3.2 A
+constexpr uint32_t kBat5to20 = (1u << 30) | (400u << 20) | (100u << 10) | 240u;     // battery 5-20 V 60 W
+constexpr uint32_t kPps = (3u << 30) | (110u << 17) | (33u << 8) | 100u;             // PPS 3.3-11 V 5 A
+constexpr uint32_t kVarOdd = (2u << 30) | (430u << 20) | (95u << 10) | 325u;         // variable 4.75-21.5 V 3.25 A
+
+std::string pdo(uint32_t raw) {
+    StrBuf<24> b;
+    put_pdo(b, pd::decode_pdo(raw));
+    return std::string(b.view());
+}
+std::string range(uint32_t raw, std::size_t max) {
+    StrBuf<24> b;
+    put_range(b, pd::decode_pdo(raw), max);
+    return std::string(b.view());
+}
+std::string key(const Row &r) {
+    char b[24];
+    return std::string(strpack::unpack(r.key, b));
+}
+
+void test_pdo_words() {
+    CHECK_STR(pdo(kFix5v3a).c_str(), "5V 3A");
+    CHECK_STR(pdo(kVar5to20).c_str(), "5-20V 3.2A");
+    CHECK_STR(pdo(kBat5to20).c_str(), "5-20V 60W");
+    CHECK_STR(pdo(kPps).c_str(), "3.3-11V 5A");
+    CHECK_STR(tag(pd::PdoType::Variable), "Var");
+    CHECK_STR(tag(pd::PdoType::Pps), "PPS");
+}
+
+void test_range_cell() {
+    CHECK_STR(range(kVar5to20, 15).c_str(), "var 5-20V 3.2A");
+    CHECK_STR(range(kBat5to20, 15).c_str(), "bat 5-20V 60W");
+    CHECK_STR(range(kPps, 15).c_str(), "PPS 3.3-11V 5A");
+    // Too wide for the half: the rating goes, the range stays.
+    CHECK_STR(range(kVarOdd, 15).c_str(), "var 4.75-21.5V");
+}
+
+void test_wrap() {
+    CHECK_EQ(wrap("USB 2.0 480M", 14), std::size_t(12));
+    CHECK_EQ(wrap("USB 3.2 Gen2 10G +DP 2-lane", 14), std::size_t(12));   // "USB 3.2 Gen2"
+    CHECK_EQ(wrap("ABCDEFGHIJKLMNOP", 14), std::size_t(14));              // no space: a hard break, the rest on the next row
+}
+
+// The sniff-only twin (the user's twin 1): two sink PDOs and the Request it made, no identity, no USB data.
+twin::Twin sparse() {
+    twin::Twin t;
+    const char name[] = "Device 65W";
+    for (std::size_t i = 0; name[i]; i++) t.name[i] = name[i];
+    t.pdos[t.num_pdos++] = kFix5v3a;
+    t.pdos[t.num_pdos++] = kVar5to20;
+    t.pd_rev = 2;
+    t.rdo = (4u << 28) | (325u << 10) | 325u;   // object 4, 3.25 A operating and max
+    t.rdo_pdo = (400u << 10) | 325u;            // source fixed 20 V 3.25 A
+    return t;
+}
+
+std::string rows_of(const twin::Twin &t) {
+    Row first;
+    const int n = row(t, 0, first);
+    std::string all;
+    for (int i = 0; i < n; i++) {
+        Row x;
+        row(t, i, x);
+        all += key(x) + "=" + std::string(x.val.view()) + ((x.flags & kFRule) ? "|R" : "") + ((x.flags & kFDim) ? "|D" : "") + ";";
+        // A value beside a key fits the kit tail; a row of its own (no key) fits the text column.
+        CHECK_EQ(x.val.view().size() <= (key(x).empty() ? std::size_t(22) : kValMax), true);
+        CHECK_EQ(key(x).size() + x.val.view().size() <= std::size_t(20), true);
+    }
+    return all;
+}
+
+void test_rows_sparse() {
+    const twin::Twin t = sparse();
+    Row r;
+    row(t, 0, r);
+    CHECK_STR(std::string(r.val.view()).c_str(), "Device 65W");
+    CHECK_EQ(int(r.flags & kFText) != 0, 1);
+    CHECK_STR(rows_of(t).c_str(),
+              "=Device 65W;"
+              "Learned=inline sniff|R;PD=rev 3.x;"
+              "VID:PID=not asked|R|D;"
+              "Fixed=5V 3A|R;Var=5-20V 3.2A;"
+              "Position=4, Fixed|R;Asked=20V 3.25A;Against=20V 3.25A;");
+}
+
+void test_rows_full() {
+    twin::Twin t = sparse();
+    t.vid = 0x18D1;
+    t.pid = 0x4EE7;
+    t.id_hi = 2u << 4;                               // UFP peripheral
+    t.pdos[t.num_pdos++] = kPps;
+    t.rdo = (2u << 28) | (300u << 10) | 325u;        // object 2, 3 A operating, 3.25 A max
+    t.rdo_pdo = 0x0002D12Cu;                         // source 9 V 3 A
+    t.revision = 0x31100000u;                        // an inline interrogation's Revision answer: PD 3.1, version 1.0
+    t.decl.n_svids = 2;
+    t.decl.svids = {0xFF01, 0x8087};
+    const std::string all = rows_of(t);
+    CHECK_EQ(all.find("Learned=inline asked|R;PD=rev 3.1 v1.0;") != std::string::npos, true);
+    CHECK_EQ(all.find("VID:PID=18D1:4EE7|R;=GOOGLE;UFP=peripheral;") != std::string::npos, true);
+    CHECK_EQ(all.find("PPS=3.3-11V 5A;") != std::string::npos, true);
+    CHECK_EQ(all.find("Position=2, Fixed|R;Asked=9V 3A;Max=3.25A;Against=9V 3A;") != std::string::npos, true);
+    CHECK_EQ(all.find("SVIDs=FF01 8087|R;") != std::string::npos, true);
+    // An odd variable range does not fit beside its key: the rating takes a row of its own, nothing is cut.
+    t.pdos[t.num_pdos++] = kVarOdd;
+    CHECK_EQ(rows_of(t).find("Var=4.75-21.5V;=3.25A;") != std::string::npos, true);
+}
+
+}  // namespace
+
+int main() {
+    test_pdo_words();
+    test_range_cell();
+    test_wrap();
+    test_rows_sparse();
+    test_rows_full();
+    return test_report("test_twin_rows");
+}

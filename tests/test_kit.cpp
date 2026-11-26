@@ -1780,7 +1780,28 @@ static void test_stamp_cross_is_the_icon() {
     }
 }
 
+// A unit-coloured tail splits into runs: each quantity (number + its V, A or W) is one run in its unit's colour, the rest plain.
+std::string runs_of(std::string_view s) {
+    std::string out;
+    for (std::size_t at = 0; at < s.size();) {
+        char u = 0;
+        const std::size_t end = kit::unit_run(s, at, u);
+        out += "[" + std::string(s.substr(at, end - at)) + (u ? std::string(1, u) : "") + "]";
+        at = end;
+    }
+    return out;
+}
+
+void test_unit_runs() {
+    CHECK_STR(runs_of("5-20V 3.2A").c_str(), "[5-20VV][ ][3.2AA]");
+    CHECK_STR(runs_of("12V3A").c_str(), "[12VV][3AA]");
+    CHECK_STR(runs_of("5-20V 60W").c_str(), "[5-20VV][ ][60WW]");
+    CHECK_STR(runs_of("more than 5V").c_str(), "[more than ][5VV]");
+    CHECK_STR(runs_of("USB 3.2 Gen2").c_str(), "[USB 3.2 Gen2]");   // no unit letter: one plain run
+}
+
 int main() {
+    test_unit_runs();
     test_chip_tail_erase();
     test_leader_dots_native();
     test_field_counts_glyphs();

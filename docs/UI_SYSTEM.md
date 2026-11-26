@@ -1143,12 +1143,11 @@ y20  +--------------------------------------------------------+
 y24  | Source                                  OnePlus 15     |  header: dim "Source" left, the name right (font 16)
 y44  | gets 36W                   |             wants 55W     |  font 24 values, font 12 words, grade ink
 y70  | ###########################+#########..............    |  bar, 3 px, x6..217; the hairline runs under it
-y76  | 12V3A                      |    limit: cable 3A        |  font 16, limit font 12 dim
+y76  | 12V3A                      |       limit: cable        |  font 16, limit font 12 dim
 y96  +========================================================+  2 px rule
 y100 | 5 9 15 20V                 |         5V 9V 12V         |  facts: charger left (fixed voltages; over the column a span "5-48V 144W", never a current), device right (20 px rows)
 y120 | PPS 5-21V 3A               |      PPS 3.3-11V 5A       |  only when either side lists a range
-y140 |                            |             USB 2.0 480M  |  device only
-y160 +--------------------------------------------------------+
+y140 +--------------------------------------------------------+
      |= Prove live                                            |  RowList, focused row
      |=   asks the charger for 12V3A                          |
 y222 | Basis: its sink caps                                   |  Footer, Info
@@ -1163,12 +1162,14 @@ carries its name):
 | side | content |
 |---|---|
 | left, left-aligned from x6 (room x6..100) | `gets`, the contract `12V3A`, the offer: fixed span `5-20V 3A`, then `PPS 5-21V 3A` |
-| right, right-aligned to x218 (room x110..218) | `wants`, the limit text, the device's fixed levels `5V 9V 12V`, then `PPS 3.3-11V 5A`, then `USB 2.0 480M` |
+| right, right-aligned to x218 (room x110..218) | `wants`, the limit text, the device's fixed levels `5V 9V 12V`, then its range row: `PPS 3.3-11V 5A`, else a variable `var 5-20V 3.2A` or battery `bat 5-20V 60W` |
 
 - There are no tags in the facts rows: the header is the tag. A pair of cells in one row takes font 16 when both fit
   their halves (11 and 13 characters), else both drop to font 12, so a row never mixes sizes.
-- The limit text is the longest right-hand string, `limit: cable 3.25A` (108 px at font 12): it stops 6 px right
-  of the hairline. Cable limits carry no parentheses.
+- The limit text is one of `full power`, `limit: device`, `limit: charger`, `limit: cable` (at most 14 characters,
+  84 px at font 12), right-aligned to the right edge (x202 in the 208 px body): it starts at x118 or later, at least
+  15 px clear of the hairline at x102 in every rotation (`static_assert` in `ui_twin.cpp`, 4 px minimum). The cable
+  amps stay on the contract line.
 - Header: the name takes font 16 right-aligned; one that does not fit beside `Source` drops to font 12 on the same
   baseline (24 characters fit at font 12), then `fit_data`.
 
@@ -1180,7 +1181,7 @@ Gets and wants block:
 | 44..69 | wants | value font 24 right-aligned to x218. Word `wants` font 12 `kDim`, right-aligned 4 px left of the value |
 | 70..75 | bar | 3 px at y71, x6, 212 px. Track `kRule` = what it wants. Fill = what it gets, in the grade ink. Kit ProgressBar with a fill colour argument **(system default: the kit bar's span and height)** |
 | 76..95 | contract | font 16 at x6: volts in `kVolt`, amps in `kAmp`: `12V3A` |
-| 76..95 | limit | font 12 `kDim`, right-aligned to x218, top y81: `limit: cable 3A`, `limit: device max`, `limit: charger` |
+| 76..95 | limit | font 12 `kDim`, right-aligned to x218, top y81: `limit: cable`, `limit: device`, `limit: charger`, `full power` |
 | 96..99 | rule | 2 px `kRule` |
 
 **Grade ink.** Both numbers (`gets` and `wants`) and the bar fill take one colour, the grade of the prediction
@@ -1202,27 +1203,34 @@ Gets and wants block:
   x136 **(system default: the words are font-12 labels, the values font 24, because a close-up primary value is at
   least 24 px)**.
 - No charger: `gets --` in `kFaint`, an empty bar, contract `--`, no limit text **(system default)**.
+- A device as the source (a dual-role phone alone powering the K2: PDO1 sets Dual-Role Power and USB Communications,
+  not inline; `pd::source_is_device`): its 5 V is no charger's offer, so nothing is predicted (`twin_hw::predict`
+  returns false, the list and shell `twin predict` too). `gets none` faint, `wants` neutral, an empty bar, no grade,
+  contract a dim `no charger`, no limit text; the left fixed cell a dim `none`; Prove live dim with the note
+  `no charger: device is source`. A power bank (DRP without USB data) stays a charger.
 
-Facts rows (20 px, from y100): two to three rows.
+Facts rows (20 px, from y100): one or two rows. USB is not shown on the K2 (the detection is unreliable, user
+2026-11-26); the shell keeps it (`twin show`, `twin usb`).
 
 | row | charger (left) | device (right) |
 |---|---|---|
 | fixed levels | `5-20V 3A` | `5V 9V 12V` |
-| PPS range, only when either side lists one | `PPS 5-21V 3A` | `PPS 3.3-11V 5A` |
-| USB | none | `USB 2.0 480M` |
+| range, only when either side lists one | `PPS 5-21V 3A` | `PPS 3.3-11V 5A`, else `var 5-20V 3.2A` / `bat 5-20V 60W` |
 
-- No charger: the left fixed cell is a faint `--` **(system default)**. USB not read: `USB --`.
-- The action list starts at y140 or y160 for two or three rows.
+- No charger: the left fixed cell is a faint `--` **(system default)**; a device as the source: a dim `none`.
+- The action list starts at y120 or y140 for one or two rows.
 
 Action rows: a kit RowList right under the last facts row.
 
 | row | note on focus | strip verb | marker |
 |---|---|---|---|
+| `Details` | `Everything the twin holds` | `Open` | chevron; opens 9.10 |
 | `Prove live` | `asks the charger for 12V 3A` | `Run` | none; a VerdictCell after a proof |
 | `Re-learn from device` | `reads the device alone on the K2` | `Learn` | none |
 | `Delete twin` | `removes it from the K2` | `Delete` | none |
 
-- The list starts at y140 or y160 for two or three facts rows. It shows three, two or one row (the page also
+- The detail opens on `Prove live`; `Details` sits above it. The list starts at y120 or y140 for one or two facts rows.
+  It shows the rows that fit (the page also
   scrolls whole lines off the top so the focused action fits);
   the kit thumb appears when rows are hidden **(system default: a RowList windows and scrolls; section 9.8,
   question 2)**.
@@ -1374,6 +1382,27 @@ or arming presents nothing: Rd goes on only at the confirm.
 | Rd afterwards | the page keeps the woken Rd after a finished proof (without it the caps vanish and the verdicts would hide) and gives it back in `leave()`; a run the shell started releases it at its end |
 
 All footers are 27 characters at most and checked by `static_assert`; none names a key.
+
+### 9.10 Details (read-only)
+
+OK on `Details` opens a read-only kit RowList (rail title `TWIN`, no focus, `select(-1)`); PLUS / MINUS scroll it with
+the kit thumb, BACK returns to the detail with `Details` focused. Rows come from `twin_rows::row` (`src/ui/twin_rows.cpp`,
+`test_twin_rows`): key dim at x28, value right-aligned (at most 14 characters, key plus value at most 20 at font 16).
+Sections are split by 2 px rules:
+
+| section | rows |
+|---|---|
+| name | the name (`fit_data`, external data) |
+| how | `Learned` `inline asked` / `inline sniff` / `device alone` (by the evidence held); `PD` `rev 3.1 v1.0`, else `rev 3.x` / `rev 2.0` / dim `not read` |
+| identity | `VID:PID` `18D1:4EE7` (dim `not asked`), the vendor on a key-less row, `UFP` / `DFP` product types |
+| sink caps | every sink PDO: `Fixed 5V 3A`, `Var 5-20V 3.2A`, `PPS 3.3-11V 5A`; dim `Sink caps not asked`; `Needs more than 5V` |
+| Request | `Position 4, Fixed`, `Asked 20V 3.25A`, `Max` when it differs, `Against 20V 3.25A` |
+| modes | `SVIDs FF01 8087`, `Mode SVID VDO` |
+
+- Units wear the unit colours (`RowSpec::tail_units`, `kit::unit_run`); placeholders are dim words, never `--`.
+- A value too long beside its key wraps to a key-less row (`twin_rows::wrap`): nothing is cut in any rotation
+  (`test_ui_no_truncation` walk `twin-details`).
+- No USB rows (unreliable, user 2026-11-26): the shell keeps them.
 
 ## 10 Twin-rail walkthrough
 

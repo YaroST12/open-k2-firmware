@@ -19,6 +19,7 @@
 #include "k2/fastcharge/fctrig.hpp"
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/pd/link.hpp"
+#include "k2/pd/pd_link.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/scratch.hpp"
@@ -578,8 +579,11 @@ struct StubTwinEnv final : twin::live::Env {
 StubTwinEnv g_sim;
 }  // namespace
 
+bool source_is_device() {
+    return pd::source_is_device(g_stub.inl, g_stub.caps.valid, g_stub.caps.num_pdos ? g_stub.caps.pdos[0].raw : 0u);
+}
 bool predict(const twin::Twin& t, twin::Outcome& out) {
-    if (!g_stub.caps.valid) return false;
+    if (!g_stub.caps.valid || source_is_device()) return false;
     out = twin::predict(t, g_stub.caps, twin::Facts{});
     return true;
 }

@@ -640,6 +640,15 @@ static void test_identify_alone_predicate() {
     CHECK_EQ(int(identify_alone(false, false, -1, false, WaitKind::DualRolePort)), 0);
 }
 
+// A phone alone powering the K2 (Pixel: 5 V 0.9 A, DRP + USB comms) is a device; a charger or a power bank is not.
+static void test_source_is_device() {
+    CHECK_EQ(int(source_is_device(false, true, 0x3601905Au)), 1);   // Pixel sourcing 5 V
+    CHECK_EQ(int(source_is_device(true, true, 0x3601905Au)), 0);    // inline: the caps are a charger's on the far side
+    CHECK_EQ(int(source_is_device(false, false, 0x3601905Au)), 0);  // no caps
+    CHECK_EQ(int(source_is_device(false, true, 0x0A01912Cu)), 0);   // wall charger: neither bit
+    CHECK_EQ(int(source_is_device(false, true, 0x2001912Cu)), 0);   // power bank: dual-role, no USB data
+}
+
 static void test_identify_alone_follows_the_link_verdict() {
     // a toggling Rp through the Link input (the phone's dual-role toggle), VBUS dark, passive, no caps:
     // the link's own verdict makes identify_alone true
@@ -1065,6 +1074,7 @@ int main() {
     test_wait_kind_steady_bias_never_dual_role();
     test_wait_kind_steady_rp_never_dual_role();
     test_identify_alone_predicate();
+    test_source_is_device();
     test_identify_alone_follows_the_link_verdict();
     test_cc_cross_rig_reads_crossed_after_a_second();
     test_cc_cross_negatives_charger_alone_and_phone_alone();

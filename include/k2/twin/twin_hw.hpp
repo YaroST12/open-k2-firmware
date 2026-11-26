@@ -33,7 +33,9 @@ struct LiveCtx {
 
 // The charger's power claim (Source_Capabilities_Extended PDP) and the cable the K2 read, for twin::predict.
 twin::Facts facts_now();
-// Prediction against the charger's list now (pd::active_caps()). False: no list, nothing predicted.
+// True when the partner powering the K2 is a dual-role device alone (a phone), not a charger (pd::source_is_device).
+bool source_is_device();
+// Prediction against the charger's list now (pd::active_caps()). False: no list, or a device is the source.
 bool predict(const twin::Twin& t, twin::Outcome& out);
 // Moves whenever a prediction could change: the charger's list or the facts (power claim, cable) behind it. The Device twins
 // page repredicts only when this or the library changes.

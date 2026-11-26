@@ -15,6 +15,7 @@
 #include "k2/twin/usbdata.hpp"
 #include "k2/ui/home_model.hpp"
 #include "k2/ui/text.hpp"
+#include "k2/ui/twin_rows.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_elem.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -32,7 +33,8 @@ namespace present = twin::present;
 constexpr const char kLearnText[] = "Learn from device";
 constexpr const char kAskAgainText[] = "Ask charger again";
 constexpr const char kAskAgainNote[] = "resets the link, it relists";
-constexpr const char *kActionText[] = {"Prove live", "Re-learn from device", "Delete twin"};
+constexpr const char *kActionText[] = {"Details", "Prove live", "Re-learn from device", "Delete twin"};
+constexpr const char kDetailsNote[] = "Everything the twin holds";
 constexpr const char *kFooters[] = {
     "Asks the charger. Confirm", "Stopped. 5 V back", "Tool or test running", "Device inline: unplug it",
     "Power monitor not ready", "No charger to run against", "No twin yet. Learn one", "Twin learned", "Twin updated",
@@ -64,12 +66,15 @@ constexpr const char *kNotes[] = {
     "charger refused 20V", "no PS_RDY at 20V", "charger reset at 20V", "out of band 20.0V", "asks the charger for 20V5A",
     "asks for PPS 20.5V5A",
     "wakes the charger first", "waking the charger", "charger has not offered",
+    "no charger: device is source",
 };
-constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17;
-constexpr const char *kLimit[] = {"full power", "limit: device max", "limit: charger", "limit: cable 5A"};
+constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18;
+// What limits the contract, right-aligned to kRight: clear of the hairline by 4 px at font 12 (the contract line carries the amps).
+constexpr const char *kLimit[] = {"full power", "limit: device", "limit: charger", "limit: cable"};
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
+static_assert(fits_px(kLabelAdv, kDetailsNote, kit::kNoteMaxPx), "the Details note is wider than the note box");
 static_assert(fits_px(kSmallAdvPx, kLearnText, 208 - ListView::kBarW - kit::kTextX), "the Learn row text runs into the scroll lane");
 static_assert(fits_px(kSmallAdvPx, kAskAgainText, 208 - ListView::kBarW - kit::kTextX), "the Ask charger again row text runs into the scroll lane");
 static_assert(fits_px(kLabelAdv, kAskAgainNote, kit::kNoteMaxPx), "the Ask charger again note is wider than the note box");
@@ -96,6 +101,7 @@ constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the p
 // The source / device split: one 1 px hairline at kSplitX from the "gets" line down. Left of it the charger's facts (left-aligned,
 // x6..98), right of it the device's (right-aligned to x202, x108..202). A fact too wide for its half drops to font 12.
 constexpr int16_t kSplitX = 102, kLeftRoom = kSplitX - 4 - kLeft, kRightX = kSplitX + 6, kRightRoom = kRight - kRightX;
+static_assert(all_fit(kLimit, kLabelAdv, kRight - kSplitX - 1 - 4), "a limit text runs into the source/device hairline");
 
 void put_level(StrBufBase &b, uint32_t milli, char unit) {
     char t[12];
@@ -137,7 +143,7 @@ void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_vie
     char lb[kFitBuf], rb[kFitBuf];
     if (!l.empty()) {
         const std::string_view t = fit_data(f, l, kLeftRoom, lb);
-        gfx_text(s, f, kLeft, ty, t, l == "--" ? kFaint : kText, kBg);
+        gfx_text(s, f, kLeft, ty, t, l == "--" ? kFaint : l == "none" ? kDim : kText, kBg);
     }
     if (!r.empty()) {
         const std::string_view t = fit_data(f, r, kRightRoom, rb);
@@ -171,7 +177,13 @@ void TwinPage::draw_static() {
     title_ = detail_ ? rail::kTwin : rail::kTwins;
     has_icon_ = !detail_;
     title_bar();
-    if (detail_) {
+    if (details_) {
+        kit::RowList::clear_body_around(ctx_.content);
+        ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
+        ctx_.rows.set_count(rows());
+        ctx_.rows.select(-1);   // read-only: no focus, PLUS / MINUS move the window
+        ctx_.rows.raw().set_offset(dfirst_);
+    } else if (detail_) {
         pg::clear_body(ctx_.content, kit::kBelowBar);
         det_sig_ = 0;
         draw_next_ = 0;   // sample the live draw at once
@@ -210,6 +222,7 @@ void TwinPage::enter() {
     renego_wait_ = false;
     renego_ok_ = false;
     detail_ = false;
+    details_ = false;
     wake_ok_ = false;
     title_ = rail::kTwins;
     has_icon_ = true;
@@ -233,6 +246,7 @@ void TwinPage::leave() {
     renego_wait_ = false;                         // the Hard Reset is already out; the charger relists without this page
     started_ = false;
     detail_ = false;
+    details_ = false;
     title_ = rail::kTwins;
     has_icon_ = true;
 }
@@ -246,6 +260,7 @@ void TwinPage::leave() {
     n_ = 0;
     full_ = 0;
     have_caps_ = false;
+    dev_src_ = twin_hw::source_is_device();   // a phone alone powering the K2: its 5 V is no charger's offer
     twin::Twin t, det_copy;
     bool have_det = false;
     for (unsigned i = 0; i < found && i < seqs.size(); i++) {
@@ -262,12 +277,13 @@ void TwinPage::leave() {
         if (detail_ && e.seq == det_seq_) { det_copy = t; have_det = true; }
     }
     offer_.clear();
-    put_top_offer(offer_, pd::active_caps());
+    if (!dev_src_) put_top_offer(offer_, pd::active_caps());
     gen_ = storage::generation();
     stamp_ = twin_hw::predict_stamp();
     loaded_ = true;
     sel_ = std::clamp(sel_, 0, list_last());
     if (have_det) {
+        det_ = det_copy;
         det_pdos_ = det_copy.num_pdos;
         det_want_mw_ = twin::want_mw(det_copy);
         build_info(det_copy);
@@ -288,7 +304,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     if (!e.have) {   // no list to predict from: a charger waiting on the plug is a charger that has not offered yet
         if (running_this && twin_hw::live().waking()) out.put(kNotes[kNoteWaking]);
         else if (running_this) out.put(kNotes[2]);
-        else out.put(wake_ok_ ? kNotes[kNoteSilent] : kNotes[0]);
+        else out.put(dev_src_ ? kNotes[kNoteDevice] : wake_ok_ ? kNotes[kNoteSilent] : kNotes[0]);
         return;
     }
     if (running_this) {
@@ -333,7 +349,8 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
 }
 
 void TwinPage::build_row(int index, bool focused, kit::RowSpec &out) {
-    if (detail_) build_action_row(index, focused, out);
+    if (details_) build_details_row(index, out);
+    else if (detail_) build_action_row(index, focused, out);
     else build_list_row(index, focused, out);
 }
 
@@ -378,10 +395,47 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
     out.note = row_note_.view();
 }
 
-// The detail's action rows: Prove live (the verdict cell once proved), Re-learn from device, Delete twin.
+// The Details page (docs/UI_SYSTEM.md 9.10): the dim key, its value as the tail; a key-less row of its own text (the name, the
+// vendor) is external data, fitted by fit_data.
+int TwinPage::details_rows() const {
+    twin_rows::Row r;
+    return twin_rows::row(det_, -1, r);
+}
+
+void TwinPage::build_details_row(int index, kit::RowSpec &out) {
+    out = kit::RowSpec{};
+    twin_rows::row(det_, index, drow_);
+    out.section_before = (drow_.flags & twin_rows::kFRule) != 0;
+    if (drow_.flags & twin_rows::kFText) {
+        out.text = drow_.val.view();
+        out.data = true;
+        return;
+    }
+    out.text = drow_.key;
+    out.text_color = kDim;
+    out.tail = drow_.val.view();
+    out.tail_color = (drow_.flags & twin_rows::kFDim) ? kDim : kText;
+    out.tail_units = (drow_.flags & twin_rows::kFUnits) != 0;
+}
+
+void TwinPage::show_details(bool on) {
+    details_ = on;
+    dfirst_ = 0;
+    ctx_.rows.restart();
+    if (!on) det_sig_ = 0;   // the detail body and its action list repaint, Details still focused
+    repaint();
+}
+
+// The detail's action rows: Details (drills in), Prove live (the verdict cell once proved), Re-learn from device, Delete twin.
 void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
     out = kit::RowSpec{};
     out.text = kActionText[std::clamp(index, 0, kActions - 1)];
+    if (index == kActDetails) {
+        out.chevron = true;
+        if (focused) out.note = kDetailsNote;
+        return;
+    }
+    index--;   // the rows below keep their own order
     const Entry *e = det_entry();
     if (index == 0) {
         if (e && !hide_proof_) {
@@ -541,7 +595,9 @@ void TwinPage::learn_row(uint32_t now_ms) {
     const pd::Link &link = ctx_.ui->link();
     const bool inline_link = link.inline_mode() || ctx_.inline_mode;
     const int32_t vbus = ctx_.pm_online ? ctx_.vbus_fast_mv : -1;
-    const bool alone = pd::identify_alone(inline_link, ctx_.pm_online, vbus, fusb302::caps_this_attach(), link.wait_kind());
+    // A dual-role device powering the K2 alone (a phone's own 5 V) is read the same way; a charger never is.
+    const bool alone = pd::identify_alone(inline_link, ctx_.pm_online, vbus, fusb302::caps_this_attach(), link.wait_kind()) ||
+                       twin_hw::source_is_device();
     const bool dark = vbus >= 0 && vbus < pd::kDetachVbusMv && !pd::active_caps().valid;   // no VBUS and no charger listing
     const twin::LearnPath path = twin::learn_path(alone, inline_link, fusb302::identify_current(), dark);
     if (path != twin::LearnPath::Interrogate) arm_ = Arm::None;   // the device left the link between the two presses
@@ -700,7 +756,9 @@ void TwinPage::open_detail() {
     det_seq_ = e.seq;
     det_pdos_ = det.num_pdos;
     det_want_mw_ = twin::want_mw(det);
-    act_ = 0;
+    det_ = det;
+    details_ = false;
+    act_ = kActProve;   // the page opens on its main action, as before Details came
     first_ = 0;
     arm_ = Arm::None;
     note_.clear();
@@ -711,6 +769,7 @@ void TwinPage::open_detail() {
 
 void TwinPage::close_detail() {
     detail_ = false;
+    details_ = false;
     arm_ = Arm::None;
     if (const Entry *e = entry_by_seq(det_seq_)) sel_ = static_cast<int>(e - list_.data());
     sel_ = std::clamp(sel_, 0, list_last());
@@ -733,8 +792,8 @@ void TwinPage::delete_twin() {
 // ---- detail layout ----------------------------------------------------------------------------------------------------------
 
 // The InfoBlock texts of the open twin, two columns under the Source / device header: the charger's offer on the left (its
-// fixed span, then its PPS range), the device's wants on the right (its fixed levels, then its PPS range), and what the device
-// declared on USB as the last right-hand fact. Rows: fixed levels, PPS ranges (only when either side lists one), USB.
+// fixed span, then its PPS range), the device's wants on the right (its fixed levels, then its PPS range).
+// Rows: fixed levels, PPS ranges (only when either side lists one). USB stays off the screen (unreliable); the shell has it.
 void TwinPage::build_info(const twin::Twin &det) {
     info_n_ = 0;
     auto add = [&](const StrBuf<24> &l, const StrBuf<24> &r) {
@@ -753,22 +812,24 @@ void TwinPage::build_info(const twin::Twin &det) {
         b.put_char(' ');
         put_level(b, ma, 'A');
     };
-    // Right column, wants: the device's sink PDOs.
+    // Right column, wants: the device's sink PDOs. The range row takes its PPS range, else its first variable or battery one.
     StrBuf<24> wfixed, wpps, fixed, pps;
+    pd::Pdo wr{};
     for (std::size_t i = 0; i < det.num_pdos && i < det.pdos.size(); i++) {
         const pd::Pdo p = pd::decode_pdo(det.pdos[i]);
         if (p.type == pd::PdoType::Fixed) {
             if (wfixed.view().size()) wfixed.put_char(' ');
             put_level(wfixed, p.max_mv, 'V');
-        } else if (p.type == pd::PdoType::Pps && wpps.view().empty()) {
-            range(wpps, "PPS ", p.min_mv, p.max_mv, p.max_ma);
+        } else if (wr.type == pd::PdoType::Unknown || (p.type == pd::PdoType::Pps && wr.type != pd::PdoType::Pps)) {
+            wr = p;
         }
     }
+    if (wr.type != pd::PdoType::Unknown) twin_rows::put_range(wpps, wr, static_cast<std::size_t>(kRightRoom / kLabelAdv));   // font 12 at worst
     // Left column, offer: the charger's list now.
     const pd::SourceCaps &caps = pd::active_caps();
     uint32_t lo = 0, hi = 0, ma = 0, mw = 0, plo = 0, phi = 0, pma = 0, nfixed = 0;
     StrBuf<40> levels;                                       // the fixed voltages, "5 9 15 20V" (V once, on the last)
-    for (std::size_t i = 0; caps.valid && i < caps.num_pdos && i < caps.pdos.size(); i++) {
+    for (std::size_t i = 0; caps.valid && !dev_src_ && i < caps.num_pdos && i < caps.pdos.size(); i++) {
         const pd::Pdo &p = caps.pdos[i];
         if (p.type == pd::PdoType::Fixed) {
             lo = lo ? std::min<uint32_t>(lo, p.max_mv) : p.max_mv;
@@ -801,19 +862,10 @@ void TwinPage::build_info(const twin::Twin &det) {
         }
     }
     if (phi) range(pps, "PPS ", plo, phi, pma);
-    if (fixed.view().empty()) fixed.put("--");    // nothing known: a faint "--" on its side
+    if (fixed.view().empty()) fixed.put(dev_src_ ? "none" : "--");    // nothing known: faint "--"; a device source: dim "none"
     if (wfixed.view().empty()) wfixed.put("--");
     add(fixed, wfixed);
     if (!pps.view().empty() || !wpps.view().empty()) add(pps, wpps);
-    // USB, a device fact: what it declared while alone ("USB 2.0 480M").
-    char u[40];
-    twin::declared_text(det.id_hi, det.decl, u);
-    std::string_view uv(u);
-    if (uv.substr(0, 4) == "USB ") uv.remove_prefix(4);
-    fixed.clear();
-    wpps.clear();
-    wpps.put("USB ").put(uv != "-" ? uv : "none");
-    add(fixed, wpps);
 }
 
 int16_t TwinPage::line_h(int i) const {
@@ -878,7 +930,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         const int16_t gx = static_cast<int16_t>(kLeft + text_width(kLabelFont, word) + 4);
         StrBuf<8> v;
         if (have) put_w(v, e->out.mw);
-        else v.put("--");
+        else v.put(dev_src_ ? "none" : "--");
         gfx_text(s, kMid, gx, vy, v.view(), ink, kBg);
         v.clear();
         // No sink PDOs learned: what the device wants is unknown, never "0W". Its live draw stands there instead.
@@ -905,8 +957,8 @@ void TwinPage::paint_line(int i, int16_t y) {
     }
     case 3: {   // "12V3A" (volts, amps in their colours) and what limits it
         paint_split(s, y, kContractH);
-        if (!have) {
-            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), "--", kFaint, kBg);
+        if (!have) {   // a device as the source: a dim word, there is no charger to compare
+            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), dev_src_ ? "no charger" : "--", dev_src_ ? kDim : kFaint, kBg);
             return;
         }
         StrBuf<12> v, a;
@@ -919,7 +971,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         case twin::Limiter::None: lim.put(kLimit[0]); break;
         case twin::Limiter::Device: lim.put(kLimit[1]); break;
         case twin::Limiter::Charger: lim.put(kLimit[2]); break;
-        case twin::Limiter::Cable: lim.put("limit: cable "); put_level(lim, e->out.ma, 'A'); break;   // 18 characters at most: clear of the hairline
+        case twin::Limiter::Cable: lim.put(kLimit[3]); break;
         }
         gfx_text(s, kLabelFont, static_cast<int16_t>(kRight - text_width(kLabelFont, lim.view())), static_cast<int16_t>(y + 5),
                  lim.view(), kDim, kBg);
@@ -1027,6 +1079,10 @@ bool TwinPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
     switch (e.button) {
     case Button::Back:
+        if (details_) {
+            show_details(false);
+            return true;
+        }
         if (learn_wait_) {                            // stop the read; nothing is learned
             learn_wait_ = false;
             fusb302::identify_abort();
@@ -1060,6 +1116,11 @@ bool TwinPage::on_event(Event e) {
         return false;                                 // the list, idle: the Ui pops the page
     case Button::Plus:
     case Button::Minus:
+        if (details_) {
+            dfirst_ = std::clamp(dfirst_ + (e.button == Button::Plus ? 1 : -1), 0, ctx_.rows.state().max_offset());
+            update(ctx_.now);
+            return true;
+        }
         if (running() || learn_wait_ || iq_wait_) return true;
         arm_ = Arm::None;                             // a cursor move disarms
         if (detail_) act_ = std::clamp(act_ + (e.button == Button::Plus ? 1 : -1), 0, kActions - 1);
@@ -1067,7 +1128,7 @@ bool TwinPage::on_event(Event e) {
         update(ctx_.now);
         return true;
     case Button::Ok:
-        if (running() || learn_wait_ || iq_wait_ || renego_wait_) return true;
+        if (details_ || running() || learn_wait_ || iq_wait_ || renego_wait_) return true;
         if (!detail_) {
             if (sel_ > n_) renegotiate();
             else if (sel_ == n_) learn_row(ctx_.now);
@@ -1078,9 +1139,12 @@ bool TwinPage::on_event(Event e) {
                 return true;
             }
             arm_ = Arm::None;
-        } else if (act_ == 0) {
+        } else if (act_ == kActDetails) {
+            show_details(true);
+            return true;
+        } else if (act_ == kActProve) {
             if (const Entry *d = det_entry()) run_entry(*d);
-        } else if (act_ == 1) {
+        } else if (act_ == kActLearn) {
             learn_row(ctx_.now);
         } else {
             arm_ = Arm::Delete;
@@ -1095,6 +1159,7 @@ bool TwinPage::on_event(Event e) {
 }
 
 Strip TwinPage::labels() const {
+    if (details_) return list_strip(base_labels(), dfirst_, ctx_.rows.state().max_offset() + 1);   // OK blank: nothing to act on
     Strip l = list_strip(base_labels(), detail_ ? act_ : sel_, detail_ ? kActions : list_last() + 1);
     sl::Id ok = sl::None;
     if (running() || learn_wait_ || iq_wait_) {
@@ -1104,7 +1169,7 @@ Strip TwinPage::labels() const {
     } else if (!detail_) {
         ok = sel_ > n_ ? sl::Ask : sel_ == n_ ? sl::Learn : sl::Open;
     } else {
-        ok = act_ == 0 ? sl::Run : act_ == 1 ? sl::Learn : sl::Delete;
+        ok = act_ == kActDetails ? sl::Open : act_ == kActProve ? sl::Run : act_ == kActLearn ? sl::Learn : sl::Delete;
     }
     l[Button::Ok] = ok;
     return l;
@@ -1153,7 +1218,13 @@ void TwinPage::update(uint32_t now_ms) {
         foot_.sig = sg;
         foot_.valid = true;
     }
-    if (detail_) {
+    if (details_) {
+        ctx_.rows.set_count(rows());
+        ctx_.rows.select(-1);
+        ctx_.rows.raw().set_offset(dfirst_);
+        dfirst_ = ctx_.rows.state().offset;   // a shorter record (reload) pulls the window back
+        ctx_.rows.draw(now_ms, ctx_.budget);
+    } else if (detail_) {
         paint_detail(now_ms);
     } else {
         sel_ = std::clamp(sel_, 0, list_last());

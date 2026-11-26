@@ -13,7 +13,7 @@
 //    (twin_hw::inline_start; the footer says "Resetting the link" / "Asking the device").
 //  Detail: TopBar "Twin"; the name; the gets / wants block (font 24 watts, a bar of what it gets against what it wants, the
 //    contract and what limits it, numbers graded green / amber / red); a header "Source" | name and a 1 px hairline split the
-//    block: the charger's facts left, the device's right (fixed levels, PPS ranges, USB); then action rows Prove live, Re-learn from device,
+//    block: the charger's facts left, the device's right (fixed levels, PPS ranges); then action rows Prove live, Re-learn from device,
 //    Delete twin. The page scrolls by whole lines so the focused action is on screen. Prove live and Delete arm a kit
 //    ActionCell (CONFIRM, 5 s drain) like the charger test's START; the proof then shows Asked / VBUS in that box.
 // A device inline behind a charger that listed nothing (the K2 joined after the contract): the list gets a last row, "Ask charger
@@ -32,6 +32,7 @@
 #include "k2/twin/predict.hpp"
 #include "k2/twin/twin_hw.hpp"
 #include "k2/ui/kit.hpp"
+#include "k2/ui/twin_rows.hpp"
 #include "k2/ui/ui_pages.hpp"
 
 namespace k2 {
@@ -49,20 +50,23 @@ public:
     const ListState &list_state() const { return ctx_.rows.state(); }
     int cursor() const { return sel_; }
     bool in_detail() const { return detail_; }
-    int action() const { return act_; }            // the focused action row of the detail (0 Prove, 1 Re-learn, 2 Delete)
+    bool in_details() const { return details_; }     // the read-only Details page over the detail
+    int details_first() const { return dfirst_; }     // Details rows scrolled off the top
+    int action() const { return act_; }            // the focused action row of the detail (kActDetails .. kActDelete)
     int first_line() const { return first_; }      // detail lines scrolled off the top
     bool armed() const { return arm_ != Arm::None; }
     bool reading() const { return learn_wait_; }
     bool asking_again() const { return renego_wait_; }   // this page's inline Hard Reset was sent; the charger has not listed yet
     bool asking() const { return iq_wait_; }       // this page's inline interrogation is running
     std::string_view footer() const { return foot_text_.view(); }   // what the footer shows now (tests, remote screenshots)
-    // The detail's facts rows (0 fixed levels, 1 PPS ranges when listed, then USB): the charger's text on the left, the device's on the right.
+    // The detail's facts rows (0 fixed levels, 1 PPS ranges when listed): the charger's text on the left, the device's on the right.
     std::string_view info_left(int i) const { return info_l_[static_cast<std::size_t>(i)].view(); }
     std::string_view info_right(int i) const { return info_r_[static_cast<std::size_t>(i)].view(); }
     // Row `index` as the list (or the detail's action list) paints it (views stay valid until the next call into the page).
     void peek(int index, bool focused, kit::RowSpec &out) { build_row(index, focused, out); }
 
-    static constexpr int kActions = 3;
+    static constexpr int kActions = 4;
+    static constexpr int kActDetails = 0, kActProve = 1, kActLearn = 2, kActDelete = 3;
     static constexpr uint32_t kRenegWaitMs = 10000;   // after the Hard Reset: VBUS back and the charger's Source_Capabilities
 
 private:
@@ -77,6 +81,9 @@ private:
     void build_row(int index, bool focused, kit::RowSpec &out);
     void build_list_row(int index, bool focused, kit::RowSpec &out);
     void build_action_row(int index, bool focused, kit::RowSpec &out);
+    void build_details_row(int index, kit::RowSpec &out);
+    int details_rows() const;
+    void show_details(bool on);                              // OK on Details / BACK from it
     void entry_note(const Entry &e, bool running_this, StrBuf<40> &out) const;
     void reload();                                           // the library and the predictions
     [[gnu::noinline]] void compose_footer();
@@ -101,7 +108,7 @@ private:
     void layout_detail();                                    // first_ and the action box for the focused action
     [[gnu::noinline]] void paint_detail(uint32_t now_ms);
     [[gnu::noinline]] void build_info(const twin::Twin &det);                  // the charger (left) and device (right) fact columns of the open twin
-    int rows() const { return detail_ ? kActions : n_ + 1 + (renego_ok_ ? 1 : 0); }   // twins + the Learn row (+ "Ask charger again")
+    int rows() const { return details_ ? details_rows() : detail_ ? kActions : n_ + 1 + (renego_ok_ ? 1 : 0); }   // twins + the Learn row (+ "Ask charger again")
     int list_last() const { return n_ + (renego_ok_ ? 1 : 0); }                         // the last list row
     bool running() const;
     const Entry *entry_by_seq(uint8_t seq) const;
@@ -111,6 +118,7 @@ private:
     int n_ = 0;
     int full_ = 0;
     bool have_caps_ = false;
+    bool dev_src_ = false;                                   // the partner powering the K2 is a device alone (twin_hw::source_is_device)
     bool loaded_ = false;
     bool wake_ok_ = false;                                   // no list, a charger waits on the plug: Prove live may wake it (twin_hw::can_wake)
     bool hide_proof_ = false;                                // another charger since the last run: its verdicts no longer apply
@@ -143,10 +151,14 @@ private:
     int first_ = 0;                                          // body lines scrolled off the top
     int16_t box_y_ = kit::kListBottom;                       // top of the action box (rows, the armed cell, the proof)
     uint32_t det_sig_ = 0;                                   // what the body was last painted from (0 = repaint)
-    int info_n_ = 0;                                         // InfoBlock lines: 2..3 (fixed levels, PPS ranges, USB)
-    std::array<StrBuf<24>, 3> info_l_{};                     // the charger's facts, left column
-    std::array<StrBuf<24>, 3> info_r_{};                     // the device's facts, right column
+    int info_n_ = 0;                                         // InfoBlock lines: 2..3 (fixed levels, PPS ranges)
+    std::array<StrBuf<24>, 2> info_l_{};                     // the charger's facts, left column
+    std::array<StrBuf<24>, 2> info_r_{};                     // the device's facts, right column
     kit::ActionCell cell_;
+    bool details_ = false;                                   // the Details page is open (over the detail)
+    int dfirst_ = 0;                                         // its first shown row (PLUS / MINUS scroll)
+    twin::Twin det_{};                                       // the open twin's record, read once on open and on reload()
+    twin_rows::Row drow_;                                    // the Details row row_fn is building (RowSpec views point into it)
     uint32_t vbus_sig_ = 0;                                  // proof box VBUS signature (0 = unpainted)
     uint32_t vbus_next_ = 0;
     uint32_t draw_mw_ = 0;                                   // the live draw of a twin with no sink PDOs, as last painted (milliwatts)
