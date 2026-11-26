@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Volume budget (docs/ARCHITECTURE.md "Volume budget"): what every store of the littlefs volume costs at its cap, and what
-// the two ring logs beside it hold. Each littlefs store is filled alone on a large RAM disk (so none runs out) and must stay
+// the debug ring beside it holds. Each littlefs store is filled alone on a large RAM disk (so none runs out) and must stay
 // within its row of the table below, the same numbers as the document: a store that grows goes red here first. Then every
-// store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 111 blocks), in the order the device fills it,
-// and the journal of the largest plan must still fit. The report cards and the Black Box live in their own rings
-// (k2/core/ringlog.hpp): their rows are filled through their own classes on a RAM flash.
+// store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 105 blocks), in the order the device fills it,
+// and the journal of the largest plan must still fit. The cables and report cards are packed stores
+// (k2/core/packstore.hpp), filled through their own classes; the Black Box lives in the debug ring (k2/core/ringlog.hpp).
 //
 // Files of stores whose records need a whole subsystem to build (e-marker library, twins, transition captures, loop probe,
 // PD stress journal and saved results, the small settings files, the log snapshot) are written at their real paths with their real sizes
@@ -46,10 +46,10 @@ static_assert(transcap::kMetaBytes <= fs::kInlineMax);
 static_assert(rdintent::kSize <= fs::kInlineMax);
 static_assert(emlib::kFileSize <= fs::kInlineMax);
 
-constexpr std::uint32_t kBase = flash::kFsBlocks;           // 90: the volume before it grows
-constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 129: the volume of the debug-ring layout
+constexpr std::uint32_t kBase = flash::kFsBlocks;           // 66: the volume before it grows
+constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 105: the volume of the debug-ring layout
 constexpr std::uint32_t kLarge = 512;                       // one store alone, never out of room
-static_assert(kBase == 90 && kVolume == 129);
+static_assert(kBase == 66 && kVolume == 105);
 
 struct Vol {
     std::uint32_t blocks;
@@ -102,17 +102,35 @@ bool fill_twin(fs::Fs& f) {
     }
     return true;
 }
+// Saved cables: records of the packed store in /emk (k2/core/packstore.hpp), one put per cable as a save writes them.
 bool fill_emk_sized(fs::Fs& f, std::size_t size) {
     if (f.mkdir(emlib::kDir) != fs::Err::Ok) return false;
+    emlib::Library lib(f);
+    std::vector<std::uint8_t> rec(size), work(packstore::kWork);
     for (unsigned i = 1; i <= emlib::kCapacity; ++i) {
-        char p[24];
-        std::snprintf(p, sizeof p, "/emk/%04u.emk", i);
-        if (put_file(f, p, size, std::uint8_t(i)) != fs::Err::Ok) return false;
+        for (std::size_t k = 0; k < size; ++k) rec[k] = std::uint8_t(k * 7 + i);
+        const packstore::Err e = lib.db().put(std::uint16_t(i), rec, work);
+        if (e == packstore::Err::Full && size == emlib::kMaxFileSize && i > 64) return true;
+        if (e != packstore::Err::Ok) return false;
     }
     return true;
 }
 bool fill_emk(fs::Fs& f) { return fill_emk_sized(f, emlib::kFileSize); }             // 98 B: a cable without a quirk block
-bool fill_emk_quirks(fs::Fs& f) { return fill_emk_sized(f, emlib::kMaxFileSize); }   // 517 B: every cable with a full quirk block
+// 517 B: every cable with a full quirk block. Two to a 1280 B file, 32 files: the store is Full at 64 such cables (open:
+// a 64-file mask would hold 128).
+bool fill_emk_quirks(fs::Fs& f) { return fill_emk_sized(f, emlib::kMaxFileSize); }
+// Report cards: kMaxCards cards in the packed store /rc, then re-tests of each (records move between files as they grow).
+rc::Card card(std::uint32_t fp, unsigned variant);
+std::span<std::uint8_t> card_work();
+bool fill_rc(fs::Fs& f) {
+    rc::Store s(f, card_work);
+    for (unsigned k = 0; k < 2; ++k)
+        for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+            rc::Card c = card(i * 2654435761u | 1u, k);
+            if (s.put(c) != rc::Err::Ok) return false;
+        }
+    return s.count() == rc::kMaxCards;
+}
 // Transition captures: kMaxStored + 1 pairs (a save writes the new pair before it prunes the oldest). The .tcd is the delta
 // stream of a noisy 1920-sample ring, taken as 6 KB (3 data blocks); a quiet capture is much smaller.
 constexpr std::size_t kTcdBytes = 6 * 1024;
@@ -184,10 +202,11 @@ const Row kRows[] = {
     {"/ps results (8 x 1376 B + 1 in flight)", fill_psr, 11, true},
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/tcap (4 + 1 in flight)", fill_tcap, 24},
-    {"/emk (140 x 98 B)", fill_emk, 54},
+    {"/emk (140 x 98 B, packed)", fill_emk, 14},
+    {"/rc (64 cards, packed)", fill_rc, 18},
     {"/jr (largest plan)", fill_journal, 7},
 };
-constexpr Row kEmkQuirks{"/emk (140 x 517 B, every quirk block full)", fill_emk_quirks, 152};
+constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};
 constexpr std::uint32_t kSuperblock = 2;
 
 std::uint32_t measure(const Row& r) {
@@ -262,15 +281,13 @@ const Row* all_stores_on(std::uint32_t blocks, std::uint32_t& free, bool pdstres
 }
 
 // The volume of the ring layout holds every littlefs store at its cap (typical e-marker files), the journal of the largest
-// plan last, with room to spare; the 90-block base volume does not (pinned: the reason the layout needs the run). The default
-// build has no PD Stress. A K2_PDSTRESS=1 (lab) build with every store at its cap is 2 blocks short since the battery runs
-// took their own pair (2026-11-24, open decision): only the largest charger journal, filled last, does not fit.
+// plan last, with 8 blocks to spare; the 66-block base volume does not (pinned: the reason the layout needs the run). The
+// default build has no PD Stress; a K2_PDSTRESS=1 (lab) build fits too.
 void test_all_stores_on_one_volume() {
     std::uint32_t free = 0;
     CHECK_EQ(all_stores_on(kVolume, free) == nullptr, 1);
     CHECK_EQ(free >= 8, 1);
-    const Row* ps = all_stores_on(kVolume, free, true);
-    CHECK_COND(ps == nullptr || ps == &kRows[std::size(kRows) - 1]);
+    CHECK_EQ(all_stores_on(kVolume, free, true) == nullptr, 1);
     CHECK_EQ(all_stores_on(kBase, free) != nullptr, 1);
 }
 

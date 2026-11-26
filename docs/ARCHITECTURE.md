@@ -113,12 +113,12 @@ ISRs (vector table in `src/drivers/startup.cpp`): SysTick (`systick::tick` and h
 | Address | Size | Use |
 | :--- | :--- | :--- |
 | 0x08000000..0x08003800 | 14 KB | bootloader (+ info page 0x08003000): never touched |
-| 0x08003800..0x080B3000 | 702 KB | application (`link.ld` `FLASH`): `.isr_vector` 0x08003800, `.meta_version` 0x08004000, `.meta_model` ("K200") 0x08004010, `.meta_commit` 0x08004400, `.text` from 0x08004404 |
-| 0x080B3000..0x080E0000 | 180 KB | littlefs volume, blocks 0..89 of 2 KB (`flash::kFsBase`..`kFsEnd`); always erasable and programmable |
+| 0x08003800..0x080BF000 | 750 KB | application (`link.ld` `FLASH`): `.isr_vector` 0x08003800, `.meta_version` 0x08004000, `.meta_model` ("K200") 0x08004010, `.meta_commit` 0x08004400, `.text` from 0x08004404 |
+| 0x080BF000..0x080E0000 | 132 KB | littlefs volume, blocks 0..65 of 2 KB (`flash::kFsBase`..`kFsEnd`); always erasable and programmable. Until 2026-11-26 the base was 0x080B3000 (90 blocks): a volume of that layout no longer mounts and is formatted at first boot |
 | 0x080E0000..0x080E4000 | 16 KB | data that was on the unit before this firmware (settings 0x080E0000, e-marker records 0x080E3000, the kept record page 0x080E3800): never erased, never programmed, only read |
 | 0x080E3800 | 2 KB | kept page (`flash::kKeptPages[0]`): refused by every erase and program, whatever it holds |
 | 0x080E4000..0x080FF800 | 110 KB | the run (`flash::kFsRunBase`..`kFsRunEnd`, 55 pages): first the legacy raw stores of earlier firmware (USB config 0x080E6000, UI prefs, cards, Black Box ring, journal, e-marker library), imported once and erased by `fs::wipe_legacy()` page by page only if the page carries one of our old store signatures (`include/k2/core/legacy_proof.hpp`); then, once every page of the run reads blank, the ring layout below (`fs::grow()`). Writable only after that proof (`flash::open_fs_run()`) |
-| 0x080E4000..0x080EE800 | 42 KB | in the run: littlefs blocks 90..110 (`flash::kFsVolumeBlocks` = 111) |
+| 0x080E4000..0x080EE800 | 42 KB | in the run: littlefs blocks 66..86 (`flash::kFsVolumeBlocks` = 87) |
 | 0x080EE800..0x080F9800 | 44 KB | in the run: report-card ring, 22 sectors (`flash::kCardRingBase`, section "Ring logs" below) |
 | 0x080F9800..0x080FF800 | 24 KB | in the run: Black Box ring, 12 sectors (`flash::kBbRingBase`) |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner (`flash::kKeptPages[1]`): refused by every erase and program, even with one of our old signatures on it |
@@ -875,13 +875,13 @@ App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `th
 | Address | Size | Use |
 | :--- | :--- | :--- |
 | 0x08000000..0x08003800 | 14 KB | bootloader, info page 0x08003000 (never touched) |
-| 0x08003800..0x080B3000 | ~704 KB | application (vector table 0x08003800, meta 0x08004000, code from 0x08004404; the linker script ends it at 0x080B3000) |
-| 0x080B3000..0x080E0000 | 180 KB | littlefs volume: blocks 0..89 of 2 KB (`flash::kFsBase`..`kFsEnd`) |
+| 0x08003800..0x080BF000 | 750 KB | application (vector table 0x08003800, meta 0x08004000, code from 0x08004404; the linker script ends it at 0x080BF000) |
+| 0x080BF000..0x080E0000 | 132 KB | littlefs volume: blocks 0..65 of 2 KB (`flash::kFsBase`..`kFsEnd`) |
 | 0x080E0000..0x080E3000 | 12 KB | native user settings and related pages (read-only, never erased or written) |
 | 0x080E3000 | 2 KB | native single copied-e-marker slot (read-only, never erased or written) |
 | 0x080E3800 | 2 KB | native 10-slot e-marker library, a kept page (read-only; shown as `NATIVE/LIBRARY.BIN` and `LIBRARY.TXT` on the drive) |
 | 0x080E4000..0x080FF800 | 110 KB | the run: legacy raw stores of earlier firmware (`flash::kStoreBase` up): read for the one-time import of the USB link and UI preference pages, then each page whose own old signature is proven is erased by `fs::wipe_legacy()` (marker `/.legacy`); once all 55 pages read blank, the ring layout (`fs::grow()`, section 2.3): |
-| 0x080E4000..0x080EE800 | 42 KB | littlefs blocks 90..110 (`flash::kFsVolumeBlocks` = 111) |
+| 0x080E4000..0x080EE800 | 42 KB | littlefs blocks 66..86 (`flash::kFsVolumeBlocks` = 87) |
 | 0x080EE800..0x080F9800 | 44 KB | report-card ring, 22 sectors, kind 'C' (`flash::kCardRingBase`) |
 | 0x080F9800..0x080FF800 | 24 KB | Black Box ring, 12 sectors, kind 'B' (`flash::kBbRingBase`) |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner: never erased or written |

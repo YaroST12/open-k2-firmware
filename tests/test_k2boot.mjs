@@ -111,7 +111,7 @@ test("Firmware.parse refuses an image whose erase span reaches the native data a
   assert.equal(last + B.SECTOR_SIZE, B.NVRAM_START);
   assert.throws(() => make(limit + 4), /native data area/);
   assert.ok(B.FS_START < B.NVRAM_START && B.FS_START > B.APP_START);
-  assert.equal(B.FS_START, 0x080B3000);
+  assert.equal(B.FS_START, 0x080BF000);
 });
 
 test("Firmware.load auto-detects a raw .bin by its vector table", () => {
@@ -324,7 +324,7 @@ test("backup() reads the app area twice, splits it and builds a flashable recove
   // the used littlefs volume (non-0xFF up to NVRAM_START) must not lengthen it: it ends by FS_START
   assert.ok(B.APP_START + fw.source.length <= B.FS_START);
   assert.equal(r.app[B.NVRAM_START - B.APP_START - 1], 0x6C);   // the volume is in app.bin, just not in the container
-  assert.equal(r.manifest.recovery_range, "0x08003800-0x080B3000");
+  assert.equal(r.manifest.recovery_range, "0x08003800-0x080BF000");
   assert.equal(JSON.parse(r.manifestText).recovery_file, r.recoveryName);
 });
 

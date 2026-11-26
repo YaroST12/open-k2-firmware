@@ -19,7 +19,7 @@ var K2Boot = (function () {
   var FLASH_START = 0x08000000, APP_START = 0x08003800, INFO_START = 0x08003000, NAME_START = 0x08001400;
   var SECTOR_SIZE = 2048, SECTOR_COUNT = 447;
   var APP_LIMIT = APP_START + SECTOR_SIZE * SECTOR_COUNT;   // 0x080E3000: what the bootloader is known to serve
-  var FS_START = 0x080B3000;      // our littlefs volume (link.ld); an image reaching it costs the volume, not the device
+  var FS_START = 0x080BF000;      // our littlefs volume (link.ld); an image reaching it costs the volume, not the device
   var FLASH_END = 0x08100000;     // end of the 1 MB flash
   var READ_CHUNK = 1024;
   var NVRAM_START = 0x080E0000;   // the native data area (settings, e-marker records, assets): never erased or written

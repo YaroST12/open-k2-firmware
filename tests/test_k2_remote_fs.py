@@ -33,8 +33,8 @@ class Storage(unittest.TestCase):
         self.assertIn("card/BB storage: off, run not free at 0x080E5000, run `fs reclaim`", kr.render("memory", r))
 
     def test_not_free_in_a_ring_has_no_reclaim_hint(self):
-        text = kr.render("memory", kr.decode_memory(with_rings(1, kr.CARD_RING_BASE + 0x800)))
-        self.assertIn("card/BB storage: off, run not free at 0x080EF000", text)
+        text = kr.render("memory", kr.decode_memory(with_rings(1, kr.RING_BASE + 0x800)))
+        self.assertIn("card/BB storage: off, run not free at 0x080F8000", text)
         self.assertNotIn("reclaim", text)
 
     def test_legacy_pending(self):

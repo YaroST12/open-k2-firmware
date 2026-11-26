@@ -1072,7 +1072,7 @@ def decode_memory(p):
     return r
 
 
-RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off")   # k2::fs::Rings
+RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off", "cards-pending")   # k2::fs::Rings
 RING_BASE = 0x080F7800   # flash::kRingBase: below it the run is the volume part, which `fs reclaim` frees
 
 
@@ -1085,10 +1085,13 @@ def render_rings(r):
         return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}{hint}"
     if s == "legacy-pending":
         return "card/BB storage: off, legacy wipe pending"
+    if s == "cards-pending":
+        return "card/BB storage: off, old cards not moved yet"
     return "card/BB storage: off"
 
 
-RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed")   # fsgrow::Reclaim
+RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed",
+                    "cards-pending")   # fsgrow::Reclaim
 STORE_OP_RECLAIM = 4
 
 

@@ -58,17 +58,12 @@ struct Info {
 class Fs {
 public:
     // `block_count`: the size a plain format() gives. `grown_blocks` (0 = none): the one larger size the volume may grow
-    // to (grow()). `wide_blocks` (0 = none): an older, larger size that still mounts (so it can be emptied above
-    // grown_blocks and shrunk, k2/core/fs_migrate.hpp) but is never formatted or grown to. The device must answer every
-    // block below the largest.
-    // `mid_blocks` (0 = none): an older size between the two that mounts and grows to grown_blocks (grow()).
-    Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks = 0, std::uint32_t wide_blocks = 0,
-       std::uint32_t mid_blocks = 0);
+    // to (grow()). The device must answer every block below the larger.
+    Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks = 0);
     Fs(const Fs&) = delete;
     Fs& operator=(const Fs&) = delete;
 
-    // Mounts a volume whose superblock says block_count, grown_blocks or wide_blocks; any other size is Err::Invalid
-    // (not mounted).
+    // Mounts a volume whose superblock says block_count or grown_blocks; any other size is Err::Invalid (not mounted).
     Err mount();
     // Formats at `blocks` (0 = block_count; otherwise block_count or grown_blocks).
     Err format(std::uint32_t blocks = 0);
@@ -109,29 +104,15 @@ public:
     // The mounted volume's size (block_count or grown_blocks); block_count while not mounted.
     std::uint32_t block_count() const { return mounted_ ? std::uint32_t(lfs_.block_count) : blocks_; }
     bool grown() const { return grown_ > blocks_ && block_count() == grown_; }
-    // Mounted at the older, wider size (wide_blocks): it waits to be shrunk to grown_blocks.
-    bool wide() const { return mounted_ && wide_ != 0 && block_count() == wide_; }
-    // Mounted at the older, mid size (mid_blocks): it waits to grow to grown_blocks.
-    bool mid() const { return mounted_ && mid_ != 0 && block_count() == mid_; }
     // Grows the mounted volume to grown_blocks (one superblock commit, atomic: a power cut leaves the old size or the
     // new one). The caller proves first that the new blocks hold nothing that is not ours. A failed commit unmounts
     // and remounts, so the in-memory size never runs ahead of the superblock.
     Err grow();
-    // From now on a program or an erase of a block at or above `block` answers as a bad block, so littlefs writes what it
-    // was about to put there into another block (0 = off). k2/core/fs_migrate.hpp rewrites a wide volume under a fence at
-    // grown_blocks until nothing above it is in use, then shrink()s it.
-    void fence(std::uint32_t block) { fence_ = block; }
-    // Blocks in use at or above `block` (a walk of the whole tree; ~0u when the walk fails).
-    std::uint32_t used_from(std::uint32_t block);
-    // Rewrites every metadata pair into its other block (lfs_fs_gc with the smallest compaction threshold); under a fence a
-    // pair whose other block lies above it moves to a new block. Two rounds move both blocks of every pair below the fence.
+    // Rewrites every metadata pair into its other block (lfs_fs_gc with the smallest compaction threshold).
     Err compact();
     // Non-destructive free-block scrub: makes metadata consistent, traverses all in-use blocks, and cleanly erases any
     // unallocated block that is not all 0xFF (such as a page left partially erased by a power cut).
     Err scrub_free_blocks(std::uint32_t& erased);
-    // Shrinks a mounted wide volume to grown_blocks (one superblock commit, atomic) and remounts it. Err::Exists while a
-    // block at or above grown_blocks is still in use (nothing changes then).
-    Err shrink();
     // Blocks in use. The first call after a change walks the whole tree (every metadata block, tens of ms on a full volume);
     // later calls answer from memory until a write, append, remove, rename, mkdir, format or remount through this object.
     std::uint32_t used_blocks();
@@ -156,9 +137,6 @@ private:
     BlockDevice& dev_;
     std::uint32_t blocks_;
     std::uint32_t grown_;
-    std::uint32_t wide_;
-    std::uint32_t mid_;
-    std::uint32_t fence_ K2_BSS_INIT(0);
     bool mounted_ K2_BSS_INIT(false);
     bool used_known_ K2_BSS_INIT(false);
     std::uint32_t used_ K2_BSS_INIT(0);

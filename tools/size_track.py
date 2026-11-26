@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FLASH_LO, FLASH_HI = 0x08000000, 0x08100000
 RAM_LO, RAM_HI = 0x20000000, 0x20020000
 HOT_END = 0x08040000            # zero-wait window
-APP_END = 0x080B3000            # link.ld: littlefs starts here
+APP_END = 0x080BF000           # link.ld: littlefs starts here
 WORKSPACE = "/workspace/"
 SCHEMA = 1
 
@@ -504,7 +504,7 @@ def diff(a, b, top=25):
     out.append("== totals")
     secs = sorted(set(a["sections"]) | set(b["sections"]), key=lambda n: (b["sections"].get(n) or a["sections"][n])["addr"])
     rows = [["flash image", ta["flash"], tb["flash"], sgn(tb["flash"] - ta["flash"])],
-            ["  free to 0x080B3000", ta.get("free", 0), tb.get("free", 0), sgn(tb.get("free", 0) - ta.get("free", 0))],
+            [f"  free to 0x{APP_END:08X}", ta.get("free", 0), tb.get("free", 0), sgn(tb.get("free", 0) - ta.get("free", 0))],
             ["  hot code (<0x08040000)", ta["hot_code"], tb["hot_code"], sgn(tb["hot_code"] - ta["hot_code"])]]
     for n in secs:
         sa, sb = a["sections"].get(n, {}).get("size", 0), b["sections"].get(n, {}).get("size", 0)

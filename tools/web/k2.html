@@ -1306,7 +1306,7 @@ var K2Proto = (function () {
     m.image_free = Math.max(m.flash_bytes - m.image_bytes, 0);
     m.level = memoryLevel(m);
     // card / Black Box storage (k2::fs::Rings), absent on older firmware
-    m.rings = p.length >= 52 ? name(["on", "run-not-free", "legacy-pending", "off"], p[47]) : null;
+    m.rings = p.length >= 52 ? name(["on", "run-not-free", "legacy-pending", "off", "cards-pending"], p[47]) : null;
     m.rings_addr = p.length >= 52 ? v.getUint32(48, true) : 0;
     return m;
   }

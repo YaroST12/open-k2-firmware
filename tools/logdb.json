@@ -792,6 +792,7 @@
   "795": "[RING] debug ring: live=%u blank=%u dirty=%u",
   "796": "[FS] %u blocks, the move into the debug-ring layout waits",
   "797": "[FS] debug ring off: %s 0x%08X%s",
-  "798": "[FS] card ring freed: %u sectors erased, volume %u blocks: %s"
+  "798": "[FS] card ring freed: %u sectors erased, volume %u blocks: %s",
+  "799": "[FS] card ring freed: %u sectors erased"
  }
 }
