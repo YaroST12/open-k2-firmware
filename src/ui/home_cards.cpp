@@ -35,29 +35,9 @@ int put_level(std::span<char> out, int n, uint32_t mv, bool whole_only) {
     return put_char(out, n, 'V');
 }
 
-constexpr Card kDeck[] = {Card::Peak, Card::Drop, Card::Cable, Card::Lines, Card::Battery};
-constexpr int kDeckN = static_cast<int>(sizeof(kDeck) / sizeof(kDeck[0]));
-
-int deck_index(Card c) {
-    for (int i = 0; i < kDeckN; i++)
-        if (kDeck[i] == c) return i;
-    return 0;
-}
-bool has(CardMask ok, Card c) { return (ok & card_bit(c)) != 0; }
-
-// The deck card after `cur` that has data and is not `avoid`; Card::Count when there is none.
-Card next_card(Card cur, Card avoid, CardMask ok) {
-    const int at = deck_index(cur);
-    for (int i = 1; i <= kDeckN; i++) {
-        const Card c = kDeck[(at + i) % kDeckN];
-        if (c != avoid && has(ok, c)) return c;
-    }
-    return Card::Count;
-}
-
 // The index of the last step at or before `t` of a step train starting at `off` and repeating every dwell (0 = none yet).
 uint32_t step_index(uint32_t t, uint32_t off) {
-    return t < off ? 0 : (t - off) / CardCycler::kDwellMs + 1;
+    return t < off ? 0 : (t - off) / BoxCycler::kDwellMs + 1;
 }
 
 }  // namespace
@@ -144,56 +124,6 @@ Drop drop_of(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, int32_t
     return {DropState::Value, idle_mv > vbus_mv ? static_cast<uint32_t>(idle_mv - vbus_mv) : 0u};
 }
 
-void CardCycler::reset() { *this = CardCycler{}; }
-
-void CardCycler::settle(CardMask ok) {
-    if (!has(ok, top_)) {
-        const Card c = next_card(top_, energy_ ? Card::Count : bot_, ok);
-        if (c != Card::Count) top_ = c;
-    }
-    if (!energy_ && (!has(ok, bot_) || bot_ == top_)) {
-        const Card c = next_card(bot_, top_, ok);
-        if (c == Card::Count) energy_ = true;   // nothing else to show: Wh / Ah keep the cell
-        else bot_ = c;
-    }
-}
-
-void CardCycler::tick(uint32_t now_ms, bool live, CardMask ok) {
-    if (!live) {
-        live_ = primed_ = forced_ = false;
-        return;
-    }
-    uint32_t dt = primed_ ? now_ms - last_ms_ : 0;
-    if (dt > kMaxStepMs) dt = kMaxStepMs;
-    last_ms_ = now_ms;
-    primed_ = live_ = true;
-    const uint32_t old = act_ms_;
-    act_ms_ += dt;
-    if (step_index(act_ms_, kDwellMs / 2) != step_index(old, kDwellMs / 2)) {
-        energy_ = !energy_;
-        if (!energy_) {
-            const Card c = next_card(bot_, top_, ok);
-            if (c == Card::Count) energy_ = true;
-            else bot_ = c;
-        }
-    }
-    if (step_index(act_ms_, kDwellMs) != step_index(old, kDwellMs) && !forced_) {   // an attention card holds the cell
-        const Card c = next_card(top_, energy_ ? Card::Count : bot_, ok);
-        if (c != Card::Count) top_ = c;
-    }
-    settle(ok);
-}
-
-void CardCycler::force_top(Card c, CardMask ok) {
-    if (c == Card::Count) {   // released: the card stays until the next dwell, without the dot
-        forced_ = false;
-        return;
-    }
-    if (!live_ || c == Card::Energy || !has(ok, c)) return;
-    top_ = c;
-    forced_ = true;
-    settle(ok);
-}
 
 namespace {
 constexpr int prio(Card c) { return c == Card::Drop ? 3 : c == Card::Lines ? 2 : c == Card::Peak ? 1 : 0; }
