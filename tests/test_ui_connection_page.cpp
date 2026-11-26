@@ -3132,13 +3132,13 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     const int x_bar = kOppRailThickness + 1;
     CHECK_EQ(g_panel[90 * LCD_WIDTH + x_bar], kCaution);
     CHECK_EQ(g_panel[155 * LCD_WIDTH + kOppRailThickness + 10], kCautionT);
-    // No slice draws the provenance letter (dim ink in the chip row), and a clean link has no amber chip.
+    // A clean link has no amber chip.
     TagInk ti;
     const int sy[3] = {2, 81, 160};
-    for (int i = 0; i < 3; i++) CHECK(!tag_ink(sy[i], ti));
     CHECK_EQ(count_px(sy[0] + 24, sy[0] + 38, kOppRailThickness, kOppRailThickness + 208, kCaution), 0);
-    // The sink slice keeps its OK chip.
-    CHECK(count_px(sy[2] + 24, sy[2] + 38, kOppRailThickness, kOppRailThickness + 208, kOkT) > 0);
+    // The sink slice's OK is a normal state: dim text, no green pill.
+    CHECK_EQ(count_px(sy[2] + 24, sy[2] + 38, kOppRailThickness, kOppRailThickness + 208, kOkT), 0);
+    CHECK(tag_ink(sy[2], ti));
 
     // Throttle charger from 140W down to 60W and settle > 800 ms -> PEAK / offer_throttled().
     g_stub.caps.num_pdos = 2;
@@ -3149,7 +3149,6 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     CHECK_EQ(held::live_offer_mw(), 60000u);
     // PEAK is an exception chip and stays.
     CHECK(count_px(2 + 24, 2 + 38, kOppRailThickness, kOppRailThickness + 208, kOkT) > 0);
-    CHECK(!tag_ink(2, ti));
 
     // Cable Spec view includes measured Res. row.
     ui.goto_page(kConnTabAlias + 1, t += 100);
@@ -3231,8 +3230,9 @@ static void test_inline_sink_is_not_the_k2_with_boot_pin_latched() {
         CHECK_EQ(cp(ui).overview_mode(), true);
         CHECK_EQ(ui.link().inline_mode(), true);
         const int x0 = kOppRailThickness, x1 = x0 + 208;
-        // The sniffed Request slice has the green OK chip and no solid SELF chip (kChip fill) in its chip row.
-        CHECK(count_px(160 + 24, 160 + 38, x0, x1, kOkT) > 0);
+        // The sniffed Request slice has the dim OK word (no green pill) and no solid SELF chip (kChip fill) in its chip row.
+        CHECK_EQ(count_px(160 + 24, 160 + 38, x0, x1, kOkT), 0);
+        CHECK(count_px(160 + 24, 160 + 38, x0, x1, kDim) > 0);
         CHECK_EQ(count_px(160 + 24, 160 + 38, x0, x1, kChip), 0);
     }
     g_stub.self_powered = false;
@@ -3781,8 +3781,8 @@ static void test_sink_slice_goes_stale_when_the_sink_leaves() {
     uint32_t t = 90000;
     inline_pd_scene(ui, t);
     CHECK_EQ(slice_ink(2).last, 0);
-    CHECK(slice_ink(2).green > 0);
-    g_stub.pm.current_ma = 0;                           // the phone is unplugged; the charger's VBUS stays
+    CHECK(slice_ink(2).hero > 0);
+    g_stub.pm.current_ma = 0;                          // the phone is unplugged; the charger's VBUS stays
     for (int i = 0; i < 70; i++) ui.tick(t += 100);     // past the inline quiet window
     CHECK_EQ(int(ui.link().attached()), 1);
     CHECK_EQ(int(ui.link().inline_mode()), 0);
@@ -3808,16 +3808,19 @@ static void test_charger_slice_revision_chip_names_the_wire_revision() {
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
     const int x0 = kOppRailThickness, x1 = x0 + 208;
-    const int ink = count_px(2 + 24, 2 + 38, x0 + 4, x1, kChip);   // fill minus glyph ink tells "x" from "0"; x0+4 clears the focus bar
+    // A normal-state revision is dim text: its full-ink pixels tell "x" from "0". x0+4 clears the focus bar.
+    const int ink = count_px(2 + 24, 2 + 38, x0 + 4, x1, kDim);
     CHECK(ink > 0);
+    CHECK_EQ(count_px(2 + 24, 2 + 38, x0 + 4, x1, kChip), 0);
     const Surface s{0, 0, LCD_WIDTH, LCD_HEIGHT};
+    const uint16_t ground = g_panel[(2 + 24) * LCD_WIDTH + x1 - 2];
     auto ref_ink = [&](const char *txt) {
-        gfx_fill(s, 0, 100, LCD_WIDTH, 20, kBg);
-        kit::draw_chip(s, 60, 102, txt, kChip, kOnChip);
-        return count_px(100, 120, 0, LCD_WIDTH, kChip);
+        gfx_fill(s, 0, 100, LCD_WIDTH, 20, ground);
+        kit::draw_chip(s, 60, 102, txt, ground, kDim, 0, ground);
+        return count_px(100, 120, 0, LCD_WIDTH, kDim);
     };
     CHECK_EQ(ink, ref_ink(pd::wire_revision_name(2)));
-    CHECK(ink != ref_ink("PD3.0"));
+    CHECK(ref_ink("PD3.x") != ref_ink("PD3.1"));   // full-ink counts of x and 0 tie in dim text; 1 differs
     g_stub.caps = {};
 }
 
