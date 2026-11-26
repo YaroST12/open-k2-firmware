@@ -401,6 +401,12 @@ Err Fs::clean_tmp(const char* dir) {
     }
 }
 
+bool Fs::keeps_floor(std::uint32_t floor) {
+    if (floor == 0) return true;
+    const std::uint32_t used = used_blocks();
+    return used != ~0u && used + 1 + floor <= block_count();
+}
+
 std::uint32_t Fs::used_blocks() {
     if (!mounted_) return 0;
     if (used_known_) return used_;

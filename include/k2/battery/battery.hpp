@@ -270,6 +270,7 @@ public:
     Wiring &wiring() { return wiring_; }       // the next run's wiring
     fs::Fs *volume() const { return fs_; }
     bool write_failed() const { return failed_; }
+    bool storage_full() const { return failed_ && full_; }   // the failed write would have cut into fs::kJournalFloor
     // The run ended empty (Recorder::empty): it is not written (a file an older firmware left goes) and waits for no write.
     bool discarded() const { return rec_.state() == State::Done && rec_.empty(); }
 
@@ -286,6 +287,7 @@ private:
     std::uint32_t ckpt_ms_ = 0, retry_ms_ = 0, save_ms_ = 0;
     bool save_set_ = false;       // save_ms_ holds the next progress save of the measuring phase
     bool failed_ = false;
+    bool full_ = false;           // the last flush refused at the journal floor
     bool may_write_ = true;       // the last poll's permission: a start flushes an unwritten earlier run only when allowed
     State ckpt_state_ = State::Idle;   // the run's state the checkpoint holds: a change is checkpointed at the next poll
 };

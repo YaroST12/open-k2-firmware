@@ -36,6 +36,10 @@ inline constexpr std::uint32_t kInlineMax = kCache < kBlockSize / 8 ? kCache : k
 inline constexpr std::size_t kPathMax = 48;
 
 enum class Err : std::uint8_t { Ok, NotFound, NoSpace, Corrupt, Io, Invalid, TooBig, Exists, NotReady };
+
+// The free blocks every other store leaves: the largest charger-test journal (/jr), so a run can always start (pinned by
+// tests/test_volume_budget.cpp). A save that would cut into it refuses with a "Storage full" error.
+inline constexpr std::uint32_t kJournalFloor = 7;
 const char* err_name(Err e);
 
 // Block device seam. Return 0 on success, kIoFail or kIoCorrupt (a bad block: littlefs relocates it).
@@ -116,6 +120,8 @@ public:
     // Blocks in use. The first call after a change walks the whole tree (every metadata block, tens of ms on a full volume);
     // later calls answer from memory until a write, append, remove, rename, mkdir, format or remount through this object.
     std::uint32_t used_blocks();
+    // True when one more block still leaves `floor` free (always true for 0).
+    bool keeps_floor(std::uint32_t floor = kJournalFloor);
     // True while used_blocks() answers from memory (no walk): a caller that must never walk asks this first.
     bool used_known() const { return mounted_ && used_known_; }
 

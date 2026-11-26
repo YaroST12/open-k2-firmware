@@ -221,7 +221,7 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
     return Dec::Ok;
 }
 
-enum class Err : std::uint8_t { Ok, Full, Invalid, NotFound, Flash, Exists };
+enum class Err : std::uint8_t { Ok, Full, Invalid, NotFound, Flash, Exists, Floor };
 
 constexpr const char* err_name(Err e) {
     switch (e) {
@@ -231,6 +231,7 @@ constexpr const char* err_name(Err e) {
     case Err::NotFound: return K2_P("no such twin");
     case Err::Flash: return K2_P("flash error");
     case Err::Exists: return K2_P("name in use");
+    case Err::Floor: return K2_P("storage full");
     }
     return "?";
 }
@@ -375,6 +376,7 @@ private:
         if (fs_.mkdir(kDir) != fs::Err::Ok) return Err::Flash;
         char path[kPathLen];
         make_path(seq, path);
+        if (!fs_.exists(path) && !fs_.keeps_floor()) return Err::Floor;   // a new twin never takes the journal's room
         const fs::Err e = fs_.write_file(path, std::span<const std::uint8_t>(b.data(), n));
         return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
     }

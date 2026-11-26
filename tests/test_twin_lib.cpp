@@ -205,6 +205,28 @@ static void test_library_basic() {
     CHECK_EQ(l.count(), 2u);
 }
 
+// A volume down to the journal floor refuses a new twin with Floor ("storage full"); an update in place still saves.
+static void test_library_floor() {
+    Vol v;
+    Library l(v.f);
+    CHECK_EQ(int(l.save(pixel("My Pixel")).err), int(Err::Ok));
+    std::array<std::uint8_t, 4096> blk{};
+    for (int i = 0; v.f.keeps_floor() && i < 64; i++) {
+        char p[16];
+        std::snprintf(p, sizeof p, "/fill%d", i);
+        CHECK_EQ(int(v.f.write_file(p, blk)), int(k2::fs::Err::Ok));
+    }
+    CHECK_EQ(v.f.keeps_floor() ? 1 : 0, 0);
+    Twin o = pixel("Other");
+    o.vid = 0x05AC;
+    CHECK_EQ(int(l.save(o).err), int(Err::Floor));
+    CHECK_STR(err_name(Err::Floor), "storage full");
+    CHECK_EQ(l.count(), 1u);
+    Twin same = pixel("My Pixel");
+    same.pdos[1] = 0x0002D0C8u;
+    CHECK_EQ(int(l.save(same).err), int(Err::Ok));
+}
+
 static void test_library_capacity_delete_rename() {
     Vol v;
     Library l(v.f);
@@ -986,6 +1008,7 @@ int main() {
     test_codec_guards();
     test_codec_v1_golden();
     test_library_basic();
+    test_library_floor();
     test_library_capacity_delete_rename();
     test_library_damaged_and_foreign();
     test_library_power_loss();

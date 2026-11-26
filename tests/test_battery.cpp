@@ -769,6 +769,35 @@ void test_service_progress_in_the_live_file() {
     (void)t;
 }
 
+// A volume down to the journal floor refuses the run's new file and says so (storage_full), never silently; freed room
+// lets the retry through.
+void test_service_storage_full_at_the_floor() {
+    Vol v;
+    std::array<std::uint8_t, 4096> blk{};
+    blk.fill(0x5A);
+    for (int i = 0; v.fs.keeps_floor() && i < 32; i++) {
+        char p[16];
+        std::snprintf(p, sizeof p, "/fill%d", i);
+        CHECK_EQ(int(v.fs.write_file(p, blk)), int(k2::fs::Err::Ok));
+    }
+    CHECK_EQ(v.fs.keeps_floor(), false);
+    Service::Checkpoint ck{};
+    Service s;
+    s.boot(&v.fs, &ck, false);
+    s.start(Mode::Charge, Wiring::SamePort, true);
+    std::uint32_t t = serve(s, 0, 30'000, 5000, 1000);
+    CHECK_EQ(s.write_failed(), true);
+    CHECK_EQ(s.storage_full(), true);
+    CHECK_EQ(v.fs.exists(store::kLive), false);
+    v.fs.remove("/fill0");
+    v.fs.remove("/fill1");
+    t = serve(s, t, 11'000, 5000, 1000);                     // the retry after 10 s
+    CHECK_EQ(s.write_failed(), false);
+    CHECK_EQ(s.storage_full(), false);
+    CHECK_EQ(v.fs.exists(store::kLive), true);
+    (void)t;
+}
+
 // A cold boot mid-phase resumes the same phase from the last save: the totals within kSaveMs of the cut, the direction kept
 // (a same-port discharge counts the reverse current), the resume and the known gap stored.
 void test_service_cold_resume() {
@@ -1551,6 +1580,7 @@ int main() {
     test_service_no_volume();
     test_service_save_cadence();
     test_service_progress_in_the_live_file();
+    test_service_storage_full_at_the_floor();
     test_service_cold_resume();
     test_service_repeated_cold_boots();
     test_service_warm_prefers_checkpoint();

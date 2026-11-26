@@ -689,7 +689,7 @@ void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contr
         else if (r.unchanged) t.show(FooterTone::Info, K2_PSV("Already known"), now_ms);
         else t.show(FooterTone::Ok, r.existed ? K2_PSV("Twin updated") : K2_PSV("Twin learned"), now_ms);
     } else if (how == twin_hw::Learn::Store) {
-        t.show(FooterTone::Error, r.err == twin::Err::Full ? K2_PSV("Library full") : K2_PSV("Twin not stored"), now_ms);
+        t.show(FooterTone::Error, r.err == twin::Err::Full ? K2_PSV("Library full") : r.err == twin::Err::Floor ? K2_PSV("Storage full") : K2_PSV("Twin not stored"), now_ms);
     } else {
         t.show(FooterTone::Caution, K2_PSV("Nothing to learn from"), now_ms);
     }

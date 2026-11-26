@@ -207,11 +207,7 @@ Err Store::commit(unsigned i, std::span<const std::uint8_t> bytes) {
     return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
 }
 
-bool Store::floor_ok() {
-    if (floor_ == 0) return true;
-    const std::uint32_t used = fs_.used_blocks(), total = fs_.block_count();
-    return used != ~0u && used + 1 + floor_ <= total;   // + 1: the block a grown file takes
-}
+bool Store::floor_ok() { return fs_.keeps_floor(floor_); }
 
 Err Store::drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::uint8_t> work) {
     std::size_t n;

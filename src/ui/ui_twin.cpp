@@ -52,11 +52,12 @@ constexpr const char *kFooters[] = {
     "Charger restarts on ask",
     // A device inline, no charger list: the Hard Reset makes the charger list again (docs/DEVICE_TWIN.md section 5).
     "Asking the charger again", "Charger offered again", "Reset not sent",
+    "Storage full",
 };
 constexpr int kFootWakeArm = 24, kFootWaking = 25, kFootSilent = 26, kFootNoOffer = 27, kFootWakeStop = 28;
 constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop = 32, kFootIqDiffers = 33, kFootIqSelf = 34,
               kFootIqOwn = 35, kFootNoPower = 36, kFootIqResets = 37, kFootIqRestarts = 38;
-constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41;
+constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42;
 constexpr const char *kNotes[] = {
     "no charger to predict from", "reads a device alone on K2", "live proof running", "removes it from the K2",
     "no contract, charger", "stopped", "charger sent no caps", "unsafe VBUS, stopped", "gets 100 of 240W, charger",
@@ -527,7 +528,7 @@ void TwinPage::learned(const twin_hw::Learned &r, bool contract_changed) {
     case twin_hw::Learn::NotReady: say(kFooters[10], kCaution); break;
     case twin_hw::Learn::NotInline:
     case twin_hw::Learn::NoContract: say(kFooters[11], kCaution); break;
-    case twin_hw::Learn::Store: say(r.store.err == twin::Err::Full ? kFooters[12] : kFooters[13], kCaution); break;
+    case twin_hw::Learn::Store: say(r.store.err == twin::Err::Full ? kFooters[12] : r.store.err == twin::Err::Floor ? kFooters[kFootStorageFull] : kFooters[13], kCaution); break;
     }
 }
 

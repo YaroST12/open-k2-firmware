@@ -174,14 +174,22 @@ bool Service::flush(bool progress) {
     if (!fs_) return false;
     Record r;
     rec_.to_record(r);
-    if (progress) return store::save_live(*fs_, r);   // the run stays dirty-free: only a boundary marks it
+    full_ = false;
+    if (progress) {   // the run stays dirty-free: only a boundary marks it
+        full_ = !fs_->exists(store::kLive) && !fs_->keeps_floor();   // a new file never takes the journal's room
+        return !full_ && store::save_live(*fs_, r);
+    }
     if (rec_.empty()) {   // nothing worth a kept slot: no file (an older firmware's start write goes too)
         if (fs_->exists(store::path_of(r.id).data())) fs_->remove(store::path_of(r.id).data());
         store::drop_live(*fs_);
         rec_.clean();
         return true;
     }
-    if (!fs_->exists(store::path_of(r.id).data())) store::prune(*fs_, store::kKeep - 1);   // room first: at most kKeep files
+    if (!fs_->exists(store::path_of(r.id).data())) {
+        store::prune(*fs_, store::kKeep - 1);   // room first: at most kKeep files
+        full_ = !fs_->exists(store::kLive) && !fs_->keeps_floor();   // with a live file the kept one takes its place
+        if (full_) return false;
+    }
     if (!store::save(*fs_, r)) return false;
     store::drop_live(*fs_);   // after the kept file: a cut between the two resumes from either
     rec_.clean();

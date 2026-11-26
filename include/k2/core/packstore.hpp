@@ -36,9 +36,7 @@ inline constexpr std::size_t kMaxData = kFileMax - kOverhead;
 inline constexpr std::size_t kWork = kFileMax;
 inline constexpr unsigned kMaxFiles = 32;   // one bit each in a u32 mask; 48 KB per store at most
 inline constexpr std::uint8_t kNoSrc = 0xFF;
-// The device stores' floor: the largest charger-test journal (/jr) in blocks, so a run can always start (pinned by
-// tests/test_volume_budget.cpp).
-inline constexpr std::uint32_t kJournalFloor = 7;
+inline constexpr std::uint32_t kJournalFloor = fs::kJournalFloor;
 
 enum class Err : std::uint8_t { Ok, NotFound, Full, Floor, TooBig, Flash };
 const char* err_name(Err e);
