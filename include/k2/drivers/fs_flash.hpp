@@ -11,6 +11,7 @@
 // Every store reaches its files through instance().
 #pragma once
 #include "k2/core/fs.hpp"
+#include "k2/core/fs_grow.hpp"
 #include "k2/core/ringlog.hpp"
 #include "k2/drivers/flash.hpp"
 
@@ -46,5 +47,16 @@ bool legacy_done();
 void grow();
 // The run belongs to the volume this boot (grown, being grown, or formatted grown): the factory wipe erases it too.
 bool grown();
+
+// Why the rings are on or off after grow(), for the memory readout and the pages. NotFree: `addr` is the first run sector
+// the grow proof refused (in the volume part: the reclaim op frees it).
+enum class Rings : std::uint8_t { On, NotFree, LegacyPending, Off };
+struct Storage {
+    Rings rings = Rings::Off;
+    std::uint32_t addr = 0;
+};
+Storage storage();
+// The reclaim op (k2/core/fs_grow.hpp reclaim()): without `confirm` it only counts. Erased: reboot to grow.
+fsgrow::ReclaimResult reclaim(bool confirm);
 
 }  // namespace k2::fs

@@ -731,6 +731,7 @@ size_t encode_memory(std::span<uint8_t> out, const MemorySnapshot &s) {
     w.u32(s.image_bytes); w.u32(s.flash_bytes);
     w.u16(s.fs_block_bytes);
     w.u8(static_cast<uint8_t>((s.fs_valid ? 1 : 0) | (s.ok ? 2 : 0)));
+    w.u8(s.rings); w.u32(s.rings_addr);
     return w.size();
 }
 

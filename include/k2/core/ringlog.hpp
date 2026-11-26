@@ -57,6 +57,11 @@ inline constexpr std::uint32_t kRecordOverhead = kRecordHeader + 2;
 inline constexpr std::uint32_t kMaxPayload = kSector - kSectorHeader - kRecordOverhead;   // 2022: one record per sector
 inline constexpr unsigned kMaxSectors = 40;
 
+// A valid sector header of ring `kind` at p (12 bytes): what makes a sector live for its own ring.
+constexpr bool header_ok(const std::uint8_t* p, std::uint8_t kind) {
+    return (p[0] | p[1] << 8) == kSectorMagic && p[2] == kind && p[3] == kVersion && (p[8] | p[9] << 8) == crc16(0xFFFF, {p, 8});
+}
+
 constexpr std::uint32_t pad2(std::uint32_t n) { return (n + 1) & ~1u; }
 constexpr std::uint32_t record_bytes(std::uint32_t len) { return kRecordOverhead + pad2(len); }
 // Records of `len` payload bytes that fit one sector.

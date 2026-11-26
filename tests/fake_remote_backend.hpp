@@ -264,6 +264,12 @@ struct Fake {
         StoreInfo i; i.err = 0; i.count = 3; i.flags = 5; i.slot = 2; i.log_len = 0x0102; i.bank = 2; i.native = 4;
         return i;
     }
+    int reclaim_calls = 0;
+    bool reclaim_confirm = false;
+    ReclaimInfo fs_reclaim(bool confirm) {
+        calls++; reclaim_calls++; reclaim_confirm = confirm;
+        return {uint8_t(confirm ? 0 : 1), 19, 0x080E5000};
+    }
     FcInfo fc_info() {
         FcInfo i; i.state = 2; i.proto = 1; i.fail = 0; i.scan_flags = 1; i.scan_step = 3;
         i.target_mv = 9000; i.vbus_mv = 8950; i.num_results = 2;
@@ -280,6 +286,7 @@ struct Fake {
         s.ram_total = 98304; s.ram_static = 0x11000; s.psp_size = 10944; s.psp_now = 0x2A10; s.psp_low = 5312;
         s.msp_size = 1344; s.msp_low = 0x0201; s.fs_blocks = 146; s.fs_used = 0x0102; s.image_bytes = 0xA5000;
         s.flash_bytes = 0xB0000 + 0x1234; s.fs_block_bytes = 2048; s.fs_valid = true; s.ok = true;
+        s.rings = 1; s.rings_addr = 0x080E5000;
         return s;
     }
     PowerSnapshot power_state = [] { PowerSnapshot s; s.state = 1; s.force = 2; s.bright_now = 30; s.bright = 100; s.dim_bright = 30;

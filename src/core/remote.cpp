@@ -1053,6 +1053,7 @@ struct WipeEnv {
         return true;
     }
     void clear_backup() { session::wipe(); pinmark::write(0); }   // the pin mark too: the next boot must not inherit an Rd
+    void open_run() { flash::open_fs_run(); }
 };
 
 }  // namespace
@@ -1354,6 +1355,11 @@ remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t fl
     }
     if (f == fctrig::Fail::None) return remote::Status::Ok;
     return f == fctrig::Fail::Busy ? remote::Status::Busy : remote::Status::BadArg;
+}
+
+remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
+    const fsgrow::ReclaimResult r = fs::reclaim(confirm);
+    return {uint8_t(r.outcome), r.sectors, r.addr};
 }
 
 remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {

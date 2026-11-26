@@ -230,7 +230,8 @@
 //                                    overflow). The K2 logs the fault and resets. Exactly 5
 //                                    bytes (BadLength), wrong magic or kind > 2 BadArg.
 //   0x36 MEMORY      req -            rsp ram_total(4) ram_static(4) psp_size(4) psp_now(4) psp_low(4) msp_size(4) msp_low(4)
-//                                    fs_blocks(4) fs_used(4) image_bytes(4) flash_bytes(4) fs_block_bytes(2) flags(1), 47 bytes, all LE
+//                                    fs_blocks(4) fs_used(4) image_bytes(4) flash_bytes(4) fs_block_bytes(2) flags(1) rings(1)
+//                                    rings_addr(4), 52 bytes, all LE (older firmware: 47, no rings fields)
 //                                    The memory readout (k2/core/memstat.hpp), read-only, valid in every mode. RAM: the application
 //                                    (PSP) stack psp_size with psp_now (free bytes under the stack pointer at the last poll) and psp_low
 //                                    (free bytes at its deepest excursion since boot, from the painted-stack scan); the interrupt (MSP)
@@ -828,6 +829,13 @@ static_assert(kSvoocAsksHeader + kSvoocAskBytes * svooc::kAsksMax <= kMaxRspPayl
 // native]; err is k2::store::Err (0 = Ok), count the saved cables, slot the new cable number (low byte).
 constexpr uint8_t kStoreList = 0, kStoreSaveEmarker = 1, kStoreSaveLog = 3;
 constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4;
+// Op 4 reclaim (k2/core/fs_grow.hpp reclaim()): [4] counts only, [4, 1] erases (the user's confirm; Busy while the ports
+// are busy). rsp [outcome (fsgrow::Reclaim), sectors, addr u32]: 6 bytes. Erased: reboot to grow.
+constexpr uint8_t kStoreReclaim = 4;
+struct ReclaimInfo {
+    uint8_t outcome = 0, sectors = 0;
+    uint32_t addr = 0;
+};
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
 // src/core/remote.cpp checks against these. Delete needs the trailing 1; rename takes a 1..20 byte name.
 inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCardsDelete = 3;
@@ -1435,7 +1443,7 @@ struct UsbLinkSnapshot {
 };
 // MEMORY payload: the memstat::Snapshot on the wire (see the 0x36 block above).
 using MemorySnapshot = memstat::Snapshot;
-constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1;
+constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4;
 static_assert(kMemoryPayload <= kMaxRspPayload);
 // POWER (0x37): the idle state on the wire and the set request (see the 0x37 block above).
 struct PowerSnapshot {
@@ -1518,7 +1526,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::PdLimit, ShellKind::Ops, ~uint32_t{1}}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
-    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog)},
+    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim)},
     {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete)},
     {Cmd::EmLib, ShellKind::Ops, shell_ops(kEmSave, kEmDelete, kEmRename, kEmSpoof, kEmLearn)},
     {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline)},
@@ -2595,6 +2603,18 @@ template <Backend B>
     switch (cmd) {
     case Cmd::Store:
         if (p.empty()) return reply_bad_len(f);
+        if constexpr (requires { backend.fs_reclaim(true); }) {
+            if (p[0] == kStoreReclaim) {
+                if (p.size() > 2) return reply_bad_len(f);
+                if (p.size() == 2 && p[1] != 1) return reply_bad_arg(f);
+                if (p.size() == 2 && backend.ports_busy()) return reply_status(f, Status::Busy);
+                const ReclaimInfo i = backend.fs_reclaim(p.size() == 2);
+                f.buf[0] = i.outcome;
+                f.buf[1] = i.sectors;
+                wr32(f.buf + 2, i.addr);
+                return reply_ok(f, 6);
+            }
+        }
         if (p[0] != kStoreList && p[0] != kStoreSaveEmarker && p[0] != kStoreSaveLog) return reply_bad_arg(f);
         if (p.size() != 1) return reply_bad_len(f);
         if (p[0] != kStoreList && backend.ports_busy()) return reply_status(f, Status::Busy);

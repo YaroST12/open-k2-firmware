@@ -109,7 +109,8 @@ bool Store::maintain(bool may_erase) {
         const int i = keep(r, tail);
         if (i == kDrop) return true;
         const std::size_t n = carried(r, i);
-        if (!ring_.append(r.type, r.payload().first(n), {}, true)) { ok = false; return false; }
+        const auto p = r.payload().first(n);   // append() takes an even head: an odd Deep block goes as the tail
+        if (!ring_.append(r.type, p.first(n & ~std::size_t{1}), p.subspan(n & ~std::size_t{1}), true)) { ok = false; return false; }
         if (i >= 0) { idx_[unsigned(i)].at = ring_.last(); idx_[unsigned(i)].deep = n > kRecBytes; }
         return true;
     });

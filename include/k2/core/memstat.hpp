@@ -51,6 +51,8 @@ struct Snapshot {
     std::uint16_t fs_block_bytes = 0;  // 2048
     bool fs_valid = false;             // fs_used has been measured since boot
     bool ok = false;                   // the poll has run once: the other fields mean something
+    std::uint8_t rings = 0;            // card / Black Box storage: k2::fs::Rings (0 on, 1 run not free, 2 legacy wipe pending, 3 off)
+    std::uint32_t rings_addr = 0;      // rings 1: the first run sector the grow proof refused
     bool operator==(const Snapshot&) const = default;
 };
 

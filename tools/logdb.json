@@ -780,6 +780,8 @@
   "783": "[LIM] t=%u charger refused the Request to our list (%u of %u)\n",
   "784": "[EMK] sw0=0x%02X attempt %d superseded: first variant answered on re-ask %d\n",
   "785": "[CABLE] presence: cable gone (%s), the read is LAST\n",
-  "786": "[CABLE] presence: cable gone, the read is LAST (idle cc2=%u)\n"
+  "786": "[CABLE] presence: cable gone, the read is LAST (idle cc2=%u)\n",
+  "787": "[FS] card/BB storage off: %s 0x%08X%s",
+  "788": "[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u"
  }
 }

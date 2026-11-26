@@ -115,6 +115,7 @@ struct Env {
     RamFlash& d;
     bool blank(std::uint32_t a) { return d.blank(a); }
     void open_run() {}
+    const std::uint8_t* view(std::uint32_t a) { return d.view(a); }
 };
 static_assert(fsgrow::Env<Env>);
 

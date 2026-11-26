@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "k2/core/bbpersist.hpp"
+#include "k2/drivers/fs_flash.hpp"
 #include "k2/pd/pd_vdm.hpp"
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_widgets.hpp"
@@ -203,6 +204,12 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 
 void BlackBoxPage::paint_empty_text() {
     const Surface &c = ctx_.content;
+    if (!fs::rings_ready()) {   // rings off (k2::fs::storage): captures are not kept
+        gfx_text(c, kSmall, 8, 12, K2_PSV("Storage off"), kCaution, kBg);
+        gfx_text(c, kLabelFont, 8, 34, K2_PSV("Captures are not saved."), kDim, kBg);
+        gfx_text(c, kLabelFont, 8, 48, K2_PSV("k2_remote memory tells why."), kDim, kBg);
+        return;
+    }
     gfx_text(c, kSmall, 8, 12, K2_PSV("No captures yet"), kText, kBg);
     gfx_text(c, kLabelFont, 8, 34, K2_PSV("Contract, hard reset,"), kDim, kBg);
     gfx_text(c, kLabelFont, 8, 48, K2_PSV("VBUS dip or detach"), kDim, kBg);

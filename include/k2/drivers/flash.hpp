@@ -170,6 +170,7 @@ inline constexpr unsigned kBbRingSectors = 12;
 inline constexpr std::uint32_t kCardRingBase = fs_block_addr(kFsVolumeBlocks);                    // 0x080EE800
 inline constexpr std::uint32_t kBbRingBase = kCardRingBase + kCardRingSectors * kSectorSize;      // 0x080F9800
 inline constexpr std::uint32_t kRingBase = kCardRingBase;
+inline constexpr std::uint8_t kCardRingKind = 'C', kBbRingKind = 'B';                            // ringlog sector kind bytes
 inline constexpr unsigned kRingSectors = kCardRingSectors + kBbRingSectors;                       // 34
 static_assert(kFsVolumeBlocks > kFsBlocks && kFsVolumeBlocks + kRingSectors == kFsGrownBlocks, "the rings take the rest of the run");
 static_assert(kBbRingBase + kBbRingSectors * kSectorSize == kFsRunEnd, "the Black Box ring ends below the kept top page");

@@ -47,11 +47,12 @@
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/core/ringlog.hpp"
+#include "k2/drivers/flash.hpp"
 
 namespace k2::report_card {
 
 inline constexpr unsigned kMaxCards = 64;
-inline constexpr std::uint8_t kRingKind = 'C';                             // the ring's sector kind byte
+inline constexpr std::uint8_t kRingKind = flash::kCardRingKind;            // the ring's sector kind byte
 inline constexpr std::uint8_t kRecCard = 1, kRecGone = 2;
 inline constexpr std::size_t kRecBytes = 4 + kMaxRecord;                   // stamp + framed card: 260 (+ the Deep block when it has one)
 inline constexpr unsigned kMaxDeep = 12;                                    // cards that keep their Deep block (the newest)

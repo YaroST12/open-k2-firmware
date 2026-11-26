@@ -25,6 +25,7 @@
 
 #include "k2/drivers/flash.hpp"
 #include "k2/core/legacy_proof.hpp"
+#include "k2/core/ringlog.hpp"
 
 namespace k2::factory_wipe {
 
@@ -67,16 +68,44 @@ concept Env = requires(E& e, const E& ce, std::uint32_t addr) {
     { e.erase(addr) } -> std::same_as<flash::Status>;           // the guarded store erase
     { e.blank(addr) } -> std::same_as<bool>;                    // the whole sector reads 0xFF
     e.clear_backup();                                           // this firmware's backup registers only
+    e.open_run();                                               // the guard lets run sectors be erased (flash::open_fs_run)
 };
+
+// The ring part of the run is ours whatever this boot mounted: at least one sector carries a valid header of its own ring
+// and every other ring sector reads blank. Read through read16 before anything is erased.
+template <Env E>
+bool rings_ours(const E& e) {
+    bool any = false;
+    for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize) {
+        std::uint8_t h[ringlog::kSectorHeader];
+        for (std::uint32_t k = 0; k < sizeof h; k += 2) {
+            const std::uint16_t v = e.read16(a + k);
+            h[k] = std::uint8_t(v);
+            h[k + 1] = std::uint8_t(v >> 8);
+        }
+        if (ringlog::header_ok(h, a >= flash::kBbRingBase ? flash::kBbRingKind : flash::kCardRingKind)) {
+            any = true;
+            continue;
+        }
+        for (std::uint32_t k = 0; k < flash::kSectorSize; k += 2)
+            if (e.read16(a + k) != 0xFFFF) return false;
+    }
+    return any;
+}
 
 // `grown`: the flash guard has the run open (a volume grown into it, k2/core/fs_grow.hpp, with the report-card and Black
 // Box rings in the rest of it, or a 145-block volume whose move waits). Every run sector is then ours and is wiped with
 // the volume (blocks 0..144: the rings included); the legacy proof is not asked about them (a volume block may start like
-// an old store), and the only candidate left outside the run is the kept top page, which is never listed.
+// an old store), and the only candidate left outside the run is the kept top page, which is never listed. The same holds
+// when the rings are ours (rings_ours) on a boot that did not mount the grown volume: the run is opened and wiped whole.
 template <Env E>
 Result run(E& e, bool grown = false) {
     Result r;
     e.unmount();
+    if (!grown && rings_ours(e)) {
+        e.open_run();
+        grown = true;
+    }
     const std::uint32_t n_volume = grown ? flash::kFsGrownBlocks : kFsSectors;
 
     // Legacy sectors that are ours, decided before anything is erased (bit i = kStoreBase + i sectors).

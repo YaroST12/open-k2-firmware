@@ -687,6 +687,9 @@ var K2Proto = (function () {
     m.fs_free = m.fs_valid ? Math.max(m.fs_blocks - m.fs_used, 0) : null;
     m.image_free = Math.max(m.flash_bytes - m.image_bytes, 0);
     m.level = memoryLevel(m);
+    // card / Black Box storage (k2::fs::Rings), absent on older firmware
+    m.rings = p.length >= 52 ? name(["on", "run-not-free", "legacy-pending", "off"], p[47]) : null;
+    m.rings_addr = p.length >= 52 ? v.getUint32(48, true) : 0;
     return m;
   }
   // POWER (0x37): state, force, bright_now, bright, dim_bright (u8), dim_after_s, off_after_s (u16), hclk_div, force_div, blocked, panel,
