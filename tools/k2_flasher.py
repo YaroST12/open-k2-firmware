@@ -22,6 +22,7 @@ import importlib
 import json
 import math
 import os
+import subprocess
 from pathlib import Path
 import struct
 import sys
@@ -1198,7 +1199,43 @@ def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True
         if manifest.get("backup_kind") != "full":
             print("Flashing goes on: the device storage part of the backup is missing.", file=out)
         print(f"Backup ZIP: {backup_zip_path(backup_dir, manifest)}\n", file=out)
+        carry_old_volume(fw, Path(backup_dir), out)
     return updater.flash(fw, auto_reboot=auto_reboot)
+
+
+def carry_old_volume(fw, backup_dir, out=None):
+    """An image reaching the old volume's base (0x080B3000) overwrites it: extract it from the backup first
+    (tools/fs_carry.py) so `k2_remote fs restore` can write it back. Returns the extract dir, None when nothing to carry."""
+    out = out if out is not None else sys.stdout
+    import fs_carry
+    flash_bin = backup_dir / "flash.bin"
+    if not fs_carry.needs_carry(getattr(fw, "erase_addresses", ())) or not flash_bin.exists():
+        return None
+    dest = backup_dir / "fs"
+    try:
+        man = fs_carry.extract(flash_bin, dest)
+    except fs_carry.NoVolume:
+        return None
+    except (OSError, RuntimeError) as exc:   # the flash goes on: flash.bin still holds the volume
+        print(f"WARNING: could not extract the old settings volume ({exc}); later: "
+              f"python3 tools/fs_carry.py {backup_dir}", file=out)
+        return None
+    print("This image overwrites the old settings volume. Extracted it first:", file=out)
+    print(fs_carry.summary(man, dest), file=out)
+    print(f"After the K2 boots, restore it with: {fs_carry.restore_command(dest)}\n", file=out)
+    return dest
+
+
+def restore_after_boot(dest, tries=20, out=None):
+    """Runs `k2_remote fs restore dest` once the app answers (the flasher's --restore)."""
+    out = out if out is not None else sys.stdout
+    remote = [sys.executable, str(Path(__file__).resolve().parent / "k2_remote.py")]
+    for _ in range(tries):
+        time.sleep(2.0)
+        if subprocess.run(remote + ["fs", "check"], capture_output=True, env=k2_lock.child_env()).returncode == 0:
+            return subprocess.run(remote + ["fs", "restore", str(dest)], env=k2_lock.child_env()).returncode
+    print(f"the app did not answer; restore later with: {' '.join(remote[1:])} fs restore {dest}", file=out)
+    return 1
 
 
 def build_parser():
@@ -1246,6 +1283,8 @@ def build_parser():
     p_flash.add_argument("--backup-dir", help="where the pre-flash backup goes (default: runs/k2-backup-<UTC time>); "
                                               "the K2_BACKUP_*.zip lands next to it")
     p_flash.add_argument("--no-reboot", action="store_true", help="Do not reboot device after commit")
+    p_flash.add_argument("--restore", action="store_true",
+                         help="when the image overwrote an older settings volume, write it back once the app answers")
     p_flash.add_argument("--monitor", action="store_true", help="Immediately monitor device logs after flashing")
     p_flash.add_argument("--timeout", type=float, default=0, help="Stop monitoring after N seconds (0 for indefinite)")
     p_flash.add_argument("--auto-dfu", action="store_true",
@@ -1364,10 +1403,15 @@ def run(args, log):
             fw = Firmware.load(args.file)
             print(f"Package: v{fw.version} (released {fw.date_str}), {len(fw.app)} bytes, {len(fw.erase_addresses)} sectors")
             print(f"Programming K2 at {transport.path.decode('latin1', errors='replace')}...")
-            ident = flash_with_backup(
-                updater, fw, Path(args.backup_dir) if args.backup_dir else default_backup_dir(),
-                no_backup=args.no_backup, auto_reboot=not args.no_reboot)
+            bdir = Path(args.backup_dir) if args.backup_dir else default_backup_dir()
+            ident = flash_with_backup(updater, fw, bdir, no_backup=args.no_backup, auto_reboot=not args.no_reboot)
             print(f"\nFlashing completed and verified! {upgrade_line(ident.current_version, fw.version)}")
+            carried = bdir / "fs"
+            if args.restore and not args.no_reboot and (carried / "manifest.json").exists():
+                transport.close()
+                print("\nWaiting for the app to restore the old settings volume...")
+                if restore_after_boot(carried):
+                    sys.exit(1)
 
             if args.monitor and not args.no_reboot:
                 transport.close()
