@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "k2/core/factory_wipe.hpp"
+#include "k2/core/ringlog.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -70,6 +71,7 @@ struct FakeEnv {
     }
     bool blank(std::uint32_t addr) { events.push_back(2); return flash.blank_sector(addr); }
     void clear_backup() { backups++; events.push_back(3); }
+    void open_run() { run_open = true; }
 };
 
 static_assert(factory_wipe::Env<FakeEnv>);
@@ -190,6 +192,7 @@ struct TrustingEnv {
     k2::flash::Status erase(std::uint32_t addr) { return flash.erase(addr); }
     bool blank(std::uint32_t addr) { return flash.blank_sector(addr); }
     void clear_backup() { backups++; }
+    void open_run() {}
 };
 static_assert(factory_wipe::Env<TrustingEnv>);
 
@@ -253,7 +256,64 @@ static void test_kept_top_page_is_never_listed() {
     CHECK_EQ(env.flash.read(0x080FF800), 0x324B);
 }
 
+// A valid ring sector header of `kind` (k2/core/ringlog.hpp) at addr.
+static void put_ring_header(FakeFlash& f, std::uint32_t addr, std::uint8_t kind, std::uint32_t seq) {
+    std::uint8_t h[12] = {0x52, 0x4C, kind, ringlog::kVersion, std::uint8_t(seq), std::uint8_t(seq >> 8), 0, 0, 0, 0, 0xFF, 0xFF};
+    const std::uint16_t crc = ringlog::crc16(0xFFFF, {h, 8});
+    h[8] = std::uint8_t(crc);
+    h[9] = std::uint8_t(crc >> 8);
+    std::memcpy(&f.mem[addr - FakeFlash::kBase], h, sizeof h);
+}
+
+// The run as an earlier grown layout left it, on a boot whose volume did not mount as grown: the blocks of the volume part
+// (here foreign-looking), ring sectors blank or ours.
+static void stage_orphan_run(FakeFlash& f) {
+    for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize)
+        std::memset(&f.mem[a - FakeFlash::kBase], 0xFF, flash::kSectorSize);
+    put_ring_header(f, flash::kCardRingBase, flash::kCardRingKind, 1);
+    put_ring_header(f, flash::kCardRingBase + flash::kSectorSize, flash::kCardRingKind, 2);
+    put_ring_header(f, flash::kBbRingBase + 4 * flash::kSectorSize, flash::kBbRingKind, 9);
+}
+
+// Not grown this boot, but the run's ring sectors are ours: the run goes with the volume (volume part and rings), through
+// the guard opened by the proof; the original-data and kept pages stay byte for byte.
+static void test_our_rings_wipe_the_run_without_a_grown_boot() {
+    FakeEnv env;
+    stage_orphan_run(env.flash);
+    const std::vector<std::uint8_t> native = env.flash.range(0x080E0000, flash::kFsRunBase);
+    const std::vector<std::uint8_t> top = env.flash.range(flash::kFsRunEnd, 0x08100000);
+    const factory_wipe::Result r = factory_wipe::run(env, false);
+    CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
+    CHECK_EQ(r.sectors, flash::kFsGrownBlocks);
+    CHECK_EQ(r.verified, flash::kFsGrownBlocks);
+    CHECK_EQ(env.run_open, 1);
+    for (std::uint32_t a = flash::kFsRunBase; a < flash::kFsRunEnd; a++) CHECK_EQ(env.flash.mem[a - flash::kFsBase], 0xFF);
+    CHECK_EQ(env.flash.range(0x080E0000, flash::kFsRunBase) == native, 1);
+    CHECK_EQ(env.flash.range(flash::kFsRunEnd, 0x08100000) == top, 1);
+    CHECK_EQ(env.backups, 1);
+}
+
+// No proof the rings are ours (all blank, or one foreign ring sector beside our headers): the run stays foreign ground.
+static void test_run_without_ring_proof_stays() {
+    for (int foreign = 0; foreign < 2; ++foreign) {
+        FakeEnv env;
+        stage_orphan_run(env.flash);
+        if (foreign) env.flash.put(flash::kBbRingBase + 7 * flash::kSectorSize + 100, {0x12});
+        else
+            for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize)
+                std::memset(&env.flash.mem[a - FakeFlash::kBase], 0xFF, flash::kSectorSize);
+        const std::vector<std::uint8_t> run = env.flash.range(flash::kFsRunBase, flash::kFsRunEnd);
+        const factory_wipe::Result r = factory_wipe::run(env, false);
+        CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
+        CHECK_EQ(r.sectors, 90u);
+        CHECK_EQ(env.run_open, 0);
+        CHECK_EQ(env.flash.range(flash::kFsRunBase, flash::kFsRunEnd) == run, 1);
+    }
+}
+
 int main() {
+    test_our_rings_wipe_the_run_without_a_grown_boot();
+    test_run_without_ring_proof_stays();
     test_sector_list();
     test_grown_volume_wipes_the_run_too();
     test_kept_top_page_is_never_listed();

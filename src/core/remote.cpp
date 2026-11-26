@@ -1041,6 +1041,7 @@ struct WipeEnv {
         return true;
     }
     void clear_backup() { session::wipe(); pinmark::write(0); }   // the pin mark too: the next boot must not inherit an Rd
+    void open_run() { flash::open_fs_run(); }
 };
 
 }  // namespace
