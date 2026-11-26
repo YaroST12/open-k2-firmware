@@ -111,7 +111,8 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   (1) is by design of the cut (the list ends at the first object over the limit, so a PPS after 20 V goes with it): the PPS row now shows
   it struck, `cut by Fixed`; decide: keep it, or keep 20 V clamped to let PPS through. (2) not reproduced on the host (window = toast =
   5 s, a 3 s tick + screenshot test holds it). (3) peak W comes from the one forge the arm uses. `pd-limit status` prints the per-kind
-  config (new op 4). Open: held-offer rows no longer grey.
+  config (new op 4). Fixed is no longer settable Off from the UI (shell only). Open: in landscape the struck PPS label under a
+  wrapped six-PDO Fixed row renders without its strike (runs/limitui/png/limit_confirm_tall_r1).
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
   dimmed Open, OK still opens `tools/spoof`. User 2026-11-26: Spoof stays dimmed as it is.
 
