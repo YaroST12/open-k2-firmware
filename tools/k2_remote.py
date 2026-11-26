@@ -4274,7 +4274,7 @@ LIM_STATES = ["off", "armed", "negotiating", "pending", "injected", "limited"]
 LIM_WHYS = ["none", "turned off", "detached", "EPR is not covered", "too many lists", "the charger resets", "the sink resets",
             "the sink ignores it", "not on this charger", "the charger refuses re-offers"]
 LIM_REFUSALS = ["none", "limit outside 5..100 W", "another feature is running"]
-LIM_OP_STATUS, LIM_OP_ARM, LIM_OP_OFF, LIM_OP_ARM_CFG = 0, 1, 2, 3
+LIM_OP_STATUS, LIM_OP_ARM, LIM_OP_OFF, LIM_OP_ARM_CFG, LIM_OP_CONFIG = 0, 1, 2, 3, 4
 
 
 def _parse_tech_limit(spec, *, avs=False):
@@ -4325,6 +4325,22 @@ def decode_pd_limit(p):
             "forged": [u32(20 + 4 * i) for i in range(n)]}
 
 
+def decode_pd_limit_config(p):
+    """op 4: pd::lim_pack form, flags (1 Fixed, 2 PPS, 4 AVS) then V/A per kind as u16 mV/mA (0 = Max), limit_mw u32."""
+    _need(p, 17, "pd-limit config")
+    u16 = lambda o: p[o] | p[o + 1] << 8
+    tech = lambda bit, o: {"enabled": bool(p[0] & bit), "max_mv": u16(o), "max_ma": u16(o + 2)}
+    return {"fixed": tech(1, 1), "pps": tech(2, 5), "avs": tech(4, 9), "limit_mw": u16(13) | u16(15) << 16}
+
+
+def _tech_text(t):
+    if not t["enabled"]:
+        return "off"
+    v = f"{t['max_mv'] / 1000:g}V" if t["max_mv"] else "Max V"
+    i = f"{t['max_ma'] / 1000:g}A" if t["max_ma"] else "Max A"
+    return f"{v}/{i}"
+
+
 def cmd_pd_limit(link, a):
     """pd-limit <watts>|off|status|[set --fixed .. --pps .. --avs .. --watts ..]."""
     fixed_s = getattr(a, "fixed", None)
@@ -4366,7 +4382,13 @@ def cmd_pd_limit(link, a):
                    + pp[1].to_bytes(2, "little") + pp[2].to_bytes(2, "little")
                    + av[1].to_bytes(2, "little") + av[2].to_bytes(2, "little")
                    + mw.to_bytes(4, "little"))
-    return {"pd_limit": decode_pd_limit(link.call(CMD_PD_LIMIT, payload).payload)}
+    s = decode_pd_limit(link.call(CMD_PD_LIMIT, payload).payload)
+    if payload[0] == LIM_OP_STATUS and s["state"] != "off":
+        try:   # firmware before op 4 answers BadArg: the status alone then
+            s["config"] = decode_pd_limit_config(link.call(CMD_PD_LIMIT, bytes([LIM_OP_CONFIG])).payload)
+        except RemoteError:
+            pass
+    return {"pd_limit": s}
 
 
 def render_pd_limit(r):
@@ -4375,6 +4397,9 @@ def render_pd_limit(r):
     # Off keeps the last arm's numbers on the K2: the limit is none then. A per-tech limit (Max V/A) has no watt ceiling.
     limit = "limit none" if s["state"] == "off" else f"limit {s['limit_mw'] / 1000:g} W" if s["limit_mw"] else "no watt cap"
     lines = [head + f", {limit}, {s['injections']} lists, {s['rejects']} rejected, {s['ignores']} ignored"]
+    if "config" in s:
+        c = s["config"]
+        lines.append(f"  fixed {_tech_text(c['fixed'])}, pps {_tech_text(c['pps'])}, avs {_tech_text(c['avs'])}")
     if s["req_pos"]:
         lines.append(f"  sink Request pos {s['req_pos']}: {s['req_mw'] / 1000:g} W (RDO 0x{s['req_rdo']:08X})")
     lines += [f"  forged pos {i + 1}: PDO 0x{x:08X}" for i, x in enumerate(s["forged"])]

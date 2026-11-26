@@ -2083,7 +2083,7 @@ class PdLimitCli(unittest.TestCase):
         class Link:
             def call(self_, cmd, payload=b""):
                 sent.append((cmd, payload))
-                return kr.parse_response(rsp(cmd, 1, 0, reply))
+                return kr.parse_response(rsp(cmd, 1, 0, reply.get(payload[0], b"") if isinstance(reply, dict) else reply))
         a = kr.build_parser().parse_args(["pd-limit", *words])
         return kr.COMMANDS["pd-limit"](Link(), a)
 
@@ -2102,7 +2102,8 @@ class PdLimitCli(unittest.TestCase):
                     + (11000).to_bytes(2, "little") + (0).to_bytes(2, "little")
                     + (0).to_bytes(2, "little") + (0).to_bytes(2, "little")
                     + (0).to_bytes(4, "little"))
-        self.assertEqual(sent[3], (0x4E, want_cfg))
+        self.assertEqual(sent[3], (0x4E, bytes([4])))   # status of an armed limit reads its config too
+        self.assertEqual(sent[4], (0x4E, want_cfg))
 
     def test_limit_range_and_words_are_checked_before_sending(self):
         for bad in (["4"], ["101"], ["abc"], ["set", "--fixed", "3.3V", "--avs", "15V"],
@@ -2130,6 +2131,17 @@ class PdLimitCli(unittest.TestCase):
         self.assertIn("pd-limit limited, no watt cap, 2 lists", kr.render("pd-limit", {"pd_limit": volts}))
         nofit = self.run_cmd(["set", "--fixed", "off"], self.status(0, 8, 0, 0, ()), [])["pd_limit"]   # Fixed off, 9 V before the PPS
         self.assertIn("pd-limit off (not on this charger)", kr.render("pd-limit", {"pd_limit": nofit}))
+
+    def test_status_reads_the_config(self):
+        cfg = bytes([3]) + b"".join(x.to_bytes(2, "little") for x in (9000, 2500, 0, 3000, 0, 0)) + (0).to_bytes(4, "little")
+        sent = []
+        r = self.run_cmd(["status"], {0: self.status(), 4: cfg}, sent)["pd_limit"]
+        self.assertEqual(sent, [(0x4E, bytes([0])), (0x4E, bytes([4]))])
+        text = kr.render("pd-limit", {"pd_limit": r})
+        self.assertIn("fixed 9V/2.5A, pps Max V/3A, avs off", text)
+        sent = []
+        self.run_cmd(["status"], {0: self.status(0)}, sent)   # off: no config read
+        self.assertEqual(len(sent), 1)
 
     def test_refusal_text(self):
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_LIMIT, bytes([2]))   # Busy + LimRefusal::Busy

@@ -1591,6 +1591,7 @@ struct AppleReadResult { Status status = Status::Ok; uint8_t refusal = 0; AppleR
 
 // PD limiter (Cmd::PdLimit). The view points at the driver's own status (never copied).
 constexpr uint8_t kLimitStatus = 0, kLimitArm = 1, kLimitOff = 2, kLimitArmCfg = 3;
+constexpr uint8_t kLimitConfig = 4;   // reply: the armed config in pd::lim_pack's form (the no-limit default while off)
 constexpr size_t kLimitCfgBytes = 1 + pd::kLimPackBytes;   // op, then pd::lim_pack's form
 constexpr size_t kLimitRspBytes = 20 + 4 * 7;   // 7 bytes of state, limit / request mW and RDO as u32, then seven forged PDO slots
 static_assert(kLimitRspBytes <= kMaxRspPayload);
@@ -2285,9 +2286,15 @@ template <Backend B>
     case Cmd::PdLimit: {
         if (p.empty()) return reply_bad_len(f);
         const uint8_t op = p[0];
-        if (op > kLimitArmCfg) return reply_bad_arg(f);
+        if (op > kLimitConfig) return reply_bad_arg(f);
         const size_t want_len = op == kLimitArm ? 5u : op == kLimitArmCfg ? kLimitCfgBytes : 1u;
         if (p.size() != want_len) return reply_bad_len(f);
+        if (op == kLimitConfig) {
+            const LimitView v = backend.pd_limit(kLimitStatus, pd::LimConfig{});
+            if (v.status != Status::Ok) return reply_byte(f, v.status, v.refusal);
+            pd::lim_pack(v.s->state != pd::LimState::Off ? v.s->cfg : pd::LimConfig{}, f.span().first<pd::kLimPackBytes>());
+            return reply_ok(f, pd::kLimPackBytes);
+        }
         pd::LimConfig cfg{};
         if (op == kLimitArm) {
             const uint32_t mw = rd32(&p[1]);

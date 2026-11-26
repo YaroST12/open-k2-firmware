@@ -2938,8 +2938,22 @@ static void test_pd_limit_wire() {
     check_bytes(r, kRspHeader, {2});
     f.pl_state = Status::Ok; f.pl_refusal = 0;
     f.pl_calls = 0;
-    run(f, request(0x4E, 5, {4}), r);                    // unknown op
+    run(f, request(0x4E, 5, {5}), r);                    // unknown op
     check_header(r, 0x4E, 5, Status::BadArg, 0);
+    // kLimitConfig (op 4): the armed config in lim_pack's form, read through the status op
+    f.pl_status.cfg.fixed = {true, 9000, 2500};
+    f.pl_status.cfg.pps = {false, 0, 0};
+    run(f, request(0x4E, 20, {4}), r);
+    check_header(r, 0x4E, 20, Status::Ok, k2::pd::kLimPackBytes);
+    check_bytes(r, kRspHeader, {0x05, 0x28, 0x23, 0xC4, 0x09, 0, 0, 0, 0});
+    CHECK_EQ(f.pl_op, 0);
+    f.pl_status.state = k2::pd::LimState::Off;           // off: the no-limit default
+    run(f, request(0x4E, 21, {4}), r);
+    check_bytes(r, kRspHeader, {0x07, 0, 0, 0, 0});
+    f.pl_status.state = k2::pd::LimState::Limited;
+    run(f, request(0x4E, 22, {4, 0}), r);
+    check_header(r, 0x4E, 22, Status::BadLength, 0);
+    f.pl_calls = 0;
     run(f, request(0x4E, 6, {}), r);
     check_header(r, 0x4E, 6, Status::BadLength, 0);
     run(f, request(0x4E, 7, {1, 0x30, 0x75}), r);        // arm needs the limit
