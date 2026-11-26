@@ -729,12 +729,11 @@ static void test_flow_arrow() {
         run(ui, 20);
         expect_points(arrow_ink(ui, kFlow), (r + 2) & 3);
 
-        live_pd(false, 20010, 0);                          // deadband: a short faint dash
+        live_pd(false, 20010, 0);                          // deadband: the arrow slot is empty (a dash read as minus)
         g_stub.pm.flow = power::Flow::Idle; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
         run(ui, 20);
         CHECK_EQ(ink_logical(ui, kAx, kAy, kAs, kAs, kFlow), 0);
-        const int dash = ink_logical(ui, kAx, kAy, kAs, kAs, kFaint);
-        CHECK_EQ(dash >= 3 && dash <= 40, 1);
+        CHECK_EQ(ink_logical(ui, kAx, kAy, kAs, kAs, kFaint), 0);
 
         live_pd(false, 20010, 1520);
         run(ui, 20);

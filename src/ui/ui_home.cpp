@@ -643,10 +643,10 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
         it[n++] = hm::fill(hm::bar_tick_x(qc.bg), static_cast<int16_t>(qc.bg.y - 2), 1, hm::kBarH + 4, tc);
         qc.bar_sig = mix_u32(mix_u32(mix_u32(1, static_cast<uint32_t>(fw)), fc), tc);
     }
-    if (hero && shown) {
-        const bool dash = flow_ == power::Flow::Idle;
-        const uint8_t aux = dash ? hm::dash_dir(ctx_.rotation) : hm::arrow_dir(flow_ == power::Flow::Forward, ctx_.rotation);
-        const uint16_t ac = over ? kAlarmInk : dash ? kFaint : live ? kFlow : kStale;
+    // An undecided direction leaves the arrow slot empty: a dash there read as a minus sign.
+    if (hero && shown && flow_ != power::Flow::Idle) {
+        const uint8_t aux = hm::arrow_dir(flow_ == power::Flow::Forward, ctx_.rotation);
+        const uint16_t ac = over ? kAlarmInk : live ? kFlow : kStale;
         it[n++] = hm::arrow(qc.ax, qc.ay, aux, ac, qc.abox);
         qc.arrow_sig = mix_u32(mix_u32(1, aux), ac);
     }
