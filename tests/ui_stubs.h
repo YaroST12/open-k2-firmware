@@ -329,6 +329,7 @@ struct StubState {
     uint8_t diag_state = 0;
 };
 extern StubState g_stub;
+extern unsigned k2_stub_card_gets;   // hw::get calls (read or refused), for the capture read count
 void stub_cards_reset();   // empties the RAM-backed report card store
 void stub_ps_saved_reset();   // empties the RAM-backed PD Stress saved results
 void stub_memstat_set(const k2::memstat::Snapshot& s);   // the snapshot k2::memstat::snapshot() returns in host tests
