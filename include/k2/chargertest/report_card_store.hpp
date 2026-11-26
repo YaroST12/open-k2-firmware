@@ -45,6 +45,7 @@ inline constexpr const char* kDir = "/rc";                                  // k
 inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
 inline constexpr const char* kStepsRunPath = "/rc.stp";                     // k2-plain: fs path
 // The work area a Store needs: the packed store's file buffer, then one record (or one steps record).
+inline constexpr std::size_t kCardWork = packstore::kWork + kMaxRec;
 inline constexpr std::size_t kWorkBuf = kMaxRec > kMaxStepsStore ? kMaxRec : kMaxStepsStore;
 inline constexpr std::size_t kWork = packstore::kWork + kWorkBuf;
 static_assert(kMaxRec <= packstore::kMaxData, "a card with its worst Deep block is one record");
@@ -116,7 +117,8 @@ private:
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
-    std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kWorkBuf); }
+    std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
+    std::span<std::uint8_t> steps_buf() const { return work_().subspan(packstore::kWork, kMaxStepsStore); }
     int by_fp(std::uint32_t fp) const;
     int by_no(std::uint16_t no) const;
     unsigned lowest(bool deep_only, bool steps_only = false) const;

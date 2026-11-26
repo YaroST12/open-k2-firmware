@@ -199,7 +199,7 @@ void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }
 // The cards of the old card ring into /rc, once (k2/chargertest/report_card_move.hpp). True: card saves may run.
-static_assert(report_card::kWork + report_card::kMoveIndex + 3 <= scratch::kSize, "the move's index fits the arena past the store's work");
+static_assert(report_card::kCardWork + report_card::kMoveIndex + 3 <= scratch::kSize, "the move's index fits the arena past the store's work");
 bool move_cards() {
     const scratch::Lease lease("fs.cards");   // k2-plain: scratch owner tag
     report_card::hw::store().settle();
@@ -209,7 +209,7 @@ bool move_cards() {
     if (fsgrow::old_cards(env)) {   // an older layout's ring: read in place, the run may stay closed
         g_cards.scan();
         m = report_card::move_ring(g_cards, report_card::hw::store(),
-                                   {scratch::arena() + report_card::kWork, scratch::kSize - report_card::kWork});
+                                   {scratch::arena() + report_card::kCardWork, scratch::kSize - report_card::kCardWork});
     }
     K2LOG("[FS] card ring move: %u cards -> %d", m.cards, int(m.err));
     if (m.err != report_card::Err::Ok) return false;

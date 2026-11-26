@@ -709,7 +709,7 @@ var K2Proto = (function () {
   // when no unit list is set (include/k2/chargertest/charger_test.hpp, src/chargertest/charger_test.cpp).
   var TEST_UNITS = ["pd", "qc2", "qc3", "qc3+", "afc", "fcp", "scp", "vooc", "svooc", "svooc65", "ufcs", "vivo", "pd-low"];
   var TEST_UNIT_LABELS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO", "PD low"];
-  var TEST_DEFAULT_UNITS = ["fcp", "scp", "afc", "vooc", "svooc", "svooc65", "vivo", "pd", "qc2", "qc3", "qc3+", "ufcs", "pd-low"];
+  var TEST_DEFAULT_UNITS = ["fcp", "scp", "afc", "vooc", "svooc", "svooc65", "vivo", "pd", "ufcs", "qc2", "qc3", "qc3+", "pd-low"];
   // 0x0B req [4, flags] START / [5] CANCEL (remote_proto.hpp kChargerTestStartReq ...): START is the device's own START after its
   // confirmation; the confirm bit is required (NEED_CONFIRM otherwise), ALL_TESTS picks the "All tests" preset (clear = keep the
   // draft selection). CANCEL is the device's BACK; CT_STOPPED names what it stopped (ChargerTestSession::Stopped).

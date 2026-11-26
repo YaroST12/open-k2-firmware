@@ -59,7 +59,7 @@ Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk
     const bool keep_old_steps = had && same_results(prev, c);
     if (const Err e = commit(c.card_no, n); e != Err::Ok) return e;
     if (!steps_list.empty()) {
-        const std::size_t sn = steps::encode(steps_list, rec_buf().first(kMaxStepsStore));
+        const std::size_t sn = steps::encode(steps_list, steps_buf());
         if (sn != 0) return commit_steps(c.card_no, sn);
     }
     if (!keep_old_steps) {
@@ -85,14 +85,14 @@ Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> b
     index(rec, true, c.card_no);
     bool has_steps = false;
     if (!steps_list.empty()) {
-        const std::size_t sn = steps::encode(steps_list, rec_buf().first(kMaxStepsStore));
-        if (sn != 0 && fs_.write_file(kStepsRunPath, rec_buf().first(sn)) == fs::Err::Ok) has_steps = true;
+        const std::size_t sn = steps::encode(steps_list, steps_buf());
+        if (sn != 0 && fs_.write_file(kStepsRunPath, steps_buf().first(sn)) == fs::Err::Ok) has_steps = true;
     }
     if (!has_steps) {
         fs_.remove(kStepsRunPath);
         if (keep_old_steps) {
             std::size_t dummy = 0;
-            has_steps = db_.get(std::uint16_t(c.card_no | kStepKeyBit), rec_buf(), dummy, pack_work()) == packstore::Err::Ok;
+            has_steps = db_.get(std::uint16_t(c.card_no | kStepKeyBit), steps_buf(), dummy, pack_work()) == packstore::Err::Ok;
         }
     }
     if (const int j = by_no(c.card_no); j >= 0) idx_[unsigned(j)].steps = has_steps;
@@ -122,7 +122,7 @@ Err Store::merge() {
     if (n == 0) return Err::Flash;
     if (const Err e = commit(cno, n); e != Err::Ok) return e;
     std::size_t sn = 0;
-    if (fs_.read_file(kStepsRunPath, rec_buf(), sn) == fs::Err::Ok && sn <= kMaxStepsStore && steps::blob_valid(rec_buf().first(sn))) {
+    if (fs_.read_file(kStepsRunPath, steps_buf(), sn) == fs::Err::Ok && sn <= kMaxStepsStore && steps::blob_valid(steps_buf().first(sn))) {
         if (const Err e = commit_steps(cno, sn); e != Err::Ok) return e;
     } else if (!had_steps) {
         db_.remove(std::uint16_t(cno | kStepKeyBit), pack_work());
@@ -155,13 +155,13 @@ std::span<const std::uint8_t> Store::steps_blob(std::uint16_t card_no, std::span
 }
 
 std::size_t Store::steps(std::uint16_t card_no, std::span<ct::Step> out) const {
-    const auto b = steps_blob(card_no, rec_buf());
+    const auto b = steps_blob(card_no, steps_buf());
     return b.empty() ? 0 : steps::decode(b, out);
 }
 
 Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
     n_out = 0;
-    const auto b = steps_blob(card_no, rec_buf());
+    const auto b = steps_blob(card_no, steps_buf());
     if (b.empty()) return Err::NotFound;
     const std::size_t at = std::size_t(chunk) * chunk_sz;
     if (at >= b.size()) return Err::Invalid;
@@ -330,7 +330,7 @@ void Store::ensure() const {
         const std::uint16_t sno = detail::get16(rec_buf().data() + 16);
         if (index(rec_buf().first(n), true, sno)) {
             std::size_t sn = 0;
-            if (fs_.read_file(kStepsRunPath, rec_buf(), sn) == fs::Err::Ok && steps::blob_valid(rec_buf().first(sn)))
+            if (fs_.read_file(kStepsRunPath, steps_buf(), sn) == fs::Err::Ok && steps::blob_valid(steps_buf().first(sn)))
                 if (const int i = by_no(sno); i >= 0) idx_[unsigned(i)].steps = true;
         }
     }
@@ -404,7 +404,7 @@ Err Store::commit(std::uint16_t key, std::size_t n) {
 }
 
 Err Store::commit_steps(std::uint16_t card_no, std::size_t n) {
-    const auto srec = rec_buf().first(n);
+    const auto srec = steps_buf().first(n);
     if (const packstore::Err e = db_.put(std::uint16_t(card_no | kStepKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     if (const int i = by_no(card_no); i >= 0) idx_[unsigned(i)].steps = true;
     // Only the kMaxStepCards newest cards keep their per-step record.

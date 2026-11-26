@@ -1572,7 +1572,6 @@ void word_row(Rows &R, const char *key, pd::SvField f) {
 
     const pd::ManufacturerInfo &mi = fusb302::ext().mfr;
     if (mi.valid && (mi.name[0] || mi.vid || mi.pid)) put_mfr_row(R, "Mfr", mi);
-    else if (mi.valid) put_id(R.add("Mfr", kText), mi.vid, mi.pid, nullptr);
     else word_row(R, "Mfr", pd::SvField::MfrInfo);
 
     // The headline shows the rating; a row only when the source has a separate EPR one or a real VID.

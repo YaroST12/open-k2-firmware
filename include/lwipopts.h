@@ -17,7 +17,11 @@
 #define LWIP_SOCKET             0
 #define LWIP_NOASSERT           1
 
+#ifdef __LP64__
+#define MEM_ALIGNMENT           8
+#else
 #define MEM_ALIGNMENT           4
+#endif
 #define MEM_SIZE                6144 /* tcp_write() copies of the reply in flight live here */
 
 /* Protocols: IPv4 + ARP + ICMP echo + UDP (DHCP server) + TCP (the HTTP server on port 80). */

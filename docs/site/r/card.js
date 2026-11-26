@@ -42,7 +42,7 @@ var K2Card = (function () {
   var V10_PAYLOAD = 250;  // format 10 payload
   var UFCS_AT = 178;      // format 6: 4 modes of u24 (lo 100 mV 8 bits, hi 100 mV 9 bits, current in 50 mA 7 bits); hi 0 = unused
   var MAX_UFCS = 4;
-  var FORMAT = 13;        // the newest card format this file reads (13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
+  var FORMAT = 14;        // the newest card format this file reads (14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
   var MAX_RANGES = 4;
   var RECORD_MAGIC = 0xA6;
   var MAX_UNPACKED = 4096;
@@ -301,12 +301,18 @@ var K2Card = (function () {
     }
     if (b.length * 8 - r.pos >= 24) {
       rec[p + 197] = r.get(8);                            // the run's level (Light/Deep only), a whole byte before the CRC
-      if (b.length * 8 - r.pos >= 24 && r.get(1)) {       // the Deep block: u12 bit count, then the bits (a Deep card only)
-        var nbits = r.get(12), nbytes = (nbits + 7) >> 3;
-        var blob = new Uint8Array(2 + nbytes);
-        blob[0] = nbits & 0xFF; blob[1] = nbits >> 8;
-        for (var bi = 0; bi < nbits; bi++) blob[2 + (bi >> 3)] |= r.get(1) << (bi & 7);
-        rec.deep = blob;
+      if (b.length * 8 - r.pos >= 24) {
+        if (r.get(1)) {       // the Deep block: u12 bit count, then the bits (a Deep card only)
+          var nbits = r.get(12), nbytes = (nbits + 7) >> 3;
+          var blob = new Uint8Array(2 + nbytes);
+          blob[0] = nbits & 0xFF; blob[1] = nbits >> 8;
+          for (var bi = 0; bi < nbits; bi++) blob[2 + (bi >> 3)] |= r.get(1) << (bi & 7);
+          rec.deep = blob;
+        }
+        if (b.length * 8 - r.pos >= 24 && r.get(1)) {     // v14: the per-step block (u13 bit count + bits)
+          var snbits = r.get(13);
+          for (var si2 = 0; si2 < snbits; si2++) r.get(1);
+        }
       }
     }
     rec[4 + PAYLOAD] = r.get(8);                          // the v1 record's CRC-16, carried so the integrity check is unchanged
