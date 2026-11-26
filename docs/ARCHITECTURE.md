@@ -118,60 +118,40 @@ ISRs (vector table in `src/drivers/startup.cpp`): SysTick (`systick::tick` and h
 | 0x080E0000..0x080E4000 | 16 KB | data that was on the unit before this firmware (settings 0x080E0000, e-marker records 0x080E3000, the kept record page 0x080E3800): never erased, never programmed, only read |
 | 0x080E3800 | 2 KB | kept page (`flash::kKeptPages[0]`): refused by every erase and program, whatever it holds |
 | 0x080E4000..0x080FF800 | 110 KB | the run (`flash::kFsRunBase`..`kFsRunEnd`, 55 pages): first the legacy raw stores of earlier firmware (USB config 0x080E6000, UI prefs, cards, Black Box ring, journal, e-marker library), imported once and erased by `fs::wipe_legacy()` page by page only if the page carries one of our old store signatures (`include/k2/core/legacy_proof.hpp`); then, once every page of the run reads blank, the ring layout below (`fs::grow()`). Writable only after that proof (`flash::open_fs_run()`) |
-| 0x080E4000..0x080EE800 | 42 KB | in the run: littlefs blocks 66..86 (`flash::kFsVolumeBlocks` = 87) |
-| 0x080EE800..0x080F9800 | 44 KB | in the run: report-card ring, 22 sectors (`flash::kCardRingBase`, section "Ring logs" below) |
-| 0x080F9800..0x080FF800 | 24 KB | in the run: Black Box ring, 12 sectors (`flash::kBbRingBase`) |
+| 0x080E4000..0x080F7800 | 78 KB | in the run: littlefs blocks 66..104 (`flash::kFsVolumeBlocks` = 105) |
+| 0x080F7800..0x080FF800 | 32 KB | in the run: the debug ring, 16 sectors (`flash::kBbRingBase`): Black Box captures and transition captures (section "Ring logs" below). Report cards live in the volume (`/rc`); the older card ring at 0x080EE800 (22 sectors, `flash::kOldCardRingBase`) is read once, moved and erased |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner (`flash::kKeptPages[1]`): refused by every erase and program, even with one of our old signatures on it |
 
 `k2::flash` refuses every erase/program outside these rules before a register is touched: the two kept
-pages are refused first, always; a program is accepted only inside the volume (blocks 0..89, plus the run
-once it is open: volume blocks 90..110 and both rings), an erase only there or on a legacy page that
+pages are refused first, always; a program is accepted only inside the volume (blocks 0..65, plus the run
+once it is open: volume blocks 66..104 and the debug ring), an erase only there or on a legacy page that
 `legacy::ours()` proves to be ours (magic and, for the journal, record CRCs; a blank page is never ours).
-The run flag is set only by the blank proof or by a mount that finds a 111- or 145-block superblock, and
+The run flag is set only by the blank proof or by a mount that finds a 105-block superblock, and
 stays set until reset. The block map is
-`flash::fs_block_addr()` (constexpr, static_asserted): block i < 90 sits at `kFsBase + i * 2 KB`, block
-90 + j at `kFsRunBase + j * 2 KB`, so the volume jumps over the native pages 0x080E0000..0x080E4000.
+`flash::fs_block_addr()` (constexpr, static_asserted): block i < 66 sits at `kFsBase + i * 2 KB`, block
+66 + j at `kFsRunBase + j * 2 KB`, so the volume jumps over the native pages 0x080E0000..0x080E4000.
 The DFU marker word has its own allow-list. The factory-wipe command (0x33) follows the same rule and
-covers all 55 run sectors when the run is open (volume blocks 90..110 and both rings). A volume of an older firmware (96 blocks, ending at
-0x080E3000) fails the mount by block count and is reformatted with a log line (`[FS] new volume ...
-formatted`); there is no migration. The part of such an old volume that lies in 0x080E0000..0x080E3000
-is not provably ours and stays.
+covers all 55 run sectors when the run is open. A volume of an older layout (base 0x080B3000) has its
+superblock under the application now: nothing mounts and the volume is formatted (`[FS] mounted (formatted)`).
 
 Growing the volume (`include/k2/core/fs_grow.hpp`, called from `fs::grow()` after `fs::wipe_legacy()`
-at boot): the mount tries 90 blocks, then 111, then 145 (the layout before the rings); any other count
-formats. A grow needs `/.legacy` (the legacy imports and the wipe are done, and the imports never run
-again), then the proof that every word of the 55 run pages reads 0xFFFFFFFF. It writes the intent file
-`/.grow` inside the 90 blocks, opens the run, runs `lfs_fs_grow` to 111 (one superblock commit) and
-removes `/.grow`. A power cut leaves either the 90-block superblock (the next boot finds `/.grow`, skips
-the blank proof over its own leftovers and grows again) or the 111-block one, never a format. Logs:
-`[FS] grown 90 -> 111 blocks used=N` (with "(resumed after a cut)" when `/.grow` was found), `[FS] grow
-skipped: 0x080XXXXX not blank` (the first page that is not blank; the volume stays at 90 blocks, the
-rings stay off and the line repeats every boot), `[FS] grow skipped: legacy wipe pending`, `[FS] grow
-failed: <err> (stays at 90 blocks, retried next boot)`. A fresh format (no volume, or a foreign one)
-takes 111 blocks only when the run is proven blank, and then writes `/.legacy` at once; otherwise it
-takes 90 and the grow decides on the next boots. After the grow (or a mount at 111) `fs::grow()` scans
-both rings: `[RING] cards: live=N blank=N dirty=N  bb: live=N blank=N dirty=N`. On a volume of 90
-blocks the rings are not scanned and every save to them fails.
+at boot): the mount tries 66 blocks, then 105; any other count formats. A fresh format takes 105 blocks
+only when every run sector is blank or a debug-ring sector, and then writes `/.legacy` at once; otherwise
+it takes 66 and the grow decides on the next boots. A grow needs `/.legacy` (the legacy imports and the
+wipe are done), then the proof that every run sector is blank, a debug-ring sector or an old card-ring
+sector. Old cards wait for their move into `/rc` (`[FS] card ring move: N cards -> err`, marker `/.rcmv`):
+until then the grow answers CardsPending. It then writes the intent file `/.grow`, opens the run, erases
+the old card sectors, runs `lfs_fs_grow` to 105 (one superblock commit) and removes `/.grow`. A power cut
+leaves either the 66-block superblock (the next boot finds `/.grow` and resumes without the proof) or the
+105-block one, never a format. Logs: `[FS] grown 66 -> 105 blocks used=N` (with "(resumed after a cut)"),
+`[FS] card ring freed: N sectors erased`, `[FS] grow skipped: 0x080XXXXX not blank` (the first page that
+is not ours; the line repeats every boot, `fs reclaim` frees the volume part), `[FS] grow skipped: legacy
+wipe pending`. On 66 blocks the debug ring is read but not written. Host test: `tests/test_fs_grow.cpp`
+(old layouts, the card move, cuts in the grow and in the reclaim).
 
-Moving a 145-block volume into the ring layout (`include/k2/core/fs_migrate.hpp`, run by `fs::init()`
-before any store reads the volume): units that grew before the rings existed have littlefs blocks spread
-over the whole run, and littlefs shrinks a volume only when its top blocks are unused. So the volume is
-emptied in place: `Fs::fence(111)` makes every program or erase at block 111 or above answer as a bad
-block (littlefs writes the data elsewhere); `/cards` and `/bb` are deleted (the rings start empty); if
-the rest does not fit 111 blocks with 8 to spare, `/tcap` and `/log.txt` go too, and if it still does
-not fit the move is Deferred (the volume stays at 145, the rings stay off, the journals are never
-dropped). Then every file larger than an inline record is copied to `<name>~` and renamed over the
-original, and every metadata pair is compacted twice (`Fs::compact()`); a second pass copies every file.
-Once nothing at or above block 111 is in use, `lfs_fs_grow(111)` shrinks the superblock (one atomic
-commit, `LFS_SHRINKNONRELOCATING`) and the non-blank ring sectors are erased. Blocks still in use after
-two passes: Stuck, tried again next boot. Every step is one littlefs commit and can run again, so a
-power cut leaves the 145-block volume with every kept file (the next boot settles a leftover `<name>~`
-and moves again) or the 111-block one, whose leftover littlefs blocks in the ring range the rings read
-as dirty sectors and erase. No directory is renamed: a rename across directories leaves a pending move
-in littlefs's global state, and a cut there hides an entry until littlefs repairs it. Log:
-`[FS] ring layout move done|deferred|stuck|failed: used=N above=N passes=N files=N erased=N
-[tcap+log dropped] err=...`. Host test: `tests/test_fs_migrate.cpp` (a power cut every 7th of ~480
-operations plus a second cut during the next boot; `K2_FULL_SWEEP=1` cuts at every operation).
+Layout history, for reading old logs: the base volume was 90 blocks at 0x080B3000 with a 111-block grow
+(rings for cards and the Black Box in the run), before that a 129/145-block volume over the whole run.
+The move from 145 blocks (`fs_migrate`) and the 87-block step are gone: those units format at first boot.
 `include/k2/drivers/flash_map.hpp` lists every region and `static_assert`s that they are sector aligned, ordered,
 disjoint and that the pre-existing device storage stays out of every writable range (`tests/test_flash_map.cpp`).
 File layout of the littlefs volume: section "Flash map" below.
@@ -843,7 +823,7 @@ A flight recorder for PD voltage transitions (`k2::transcap`, `include/k2/pd/tra
 
 * **Arm**: `transcap::arm()` claims the mode overlay (`Tenant::Trans`; refused when Net, Drive or Sniff own it), switches the INA226 to the fast bus-voltage mode (`power_monitor::fast_begin`, CONFIG 0x0007: no averaging, 140 µs conversion, one value per about 280 µs) and starts a ring of 1920 samples (VBUS mV from the INA226, CC1 and CC2 from the ADC DMA ring as raw12>>4). The main loop, the LCD idle hook and every `delay_ms` millisecond (`systick::set_wait_hook`; the FUSB302 CC scan blocks ~17 ms twice a second) call `transcap::poll()` (guarded against re-entry); `transcap_calc::Pacer` takes a sample when 800 µs have passed since the start of the previous read (about 1 kHz, real `systick::micros` timestamps) so the ring covers 1.92 s. `arm()` always re-enters the fast mode, also over a held, frozen capture. Normal measurements are untouched: the INA226 CONFIG is restored on disarm.
 * **Markers**: `pdtrace` forwards its events through a function pointer; the recorder keeps 64 markers on the same timeline (Arm, TX Request, Accept, PS_RDY, Reject, Wait, soft and hard reset, attach, detach, Trigger).
-* **Trigger and persist**: `trigger(reason)` freezes the ring after a 400 ms post window. `keep(run, step)` marks the capture for storage; the main loop writes it after 300 ms without PD traffic (or 2 s after the freeze) as `/tcap/<seq>.tcd` (delta stream: zigzag-varint deltas, run-length for identical steps) and `/tcap/<seq>.tci` (212 B meta with a 96-column min/max VBUS thumbnail), keeps the newest 4 and releases the overlay. An arm nobody triggers lapses after 30 s.
+* **Trigger and persist**: `trigger(reason)` freezes the ring after a 400 ms post window. `keep(run, step)` marks the capture for storage; the main loop writes it after 300 ms without PD traffic (or 2 s after the freeze) into the debug ring beside the Black Box (`k2/pd/transcap_store.hpp`: chunk records of the delta stream, zigzag-varint deltas and run-length for identical steps, then a meta record with the 212 B meta and its 96-column min/max VBUS thumbnail; a clear is a record too) and releases the overlay. A capture whose first chunk the ring has overwritten is gone; the newest 8 are indexed. Log: `[TCAP] saved seq=N run=N step=N N ms erases=N`. An arm nobody triggers lapses after 30 s.
 * **Charger test**: `request_pd` arms before every step that is not the default 5 V fixed (`pos > 1 || mv > 5000`). A Pass disarms; a failed step (shut-off, no PS_RDY, hard reset, timeout, lost, voltage) triggers and keeps the capture under the run id and step index. The step detail screen draws the thumbnail (`ui_widgets::draw_range_trace`).
 * **Remote**: command 0x71 (`TransCap`, ops status/arm/trigger/disarm/save/list/clear/live/stored); `tools/k2_remote.py transcap ...`; `tools/pd_trace.py transition ...` decodes with `tools/transcap.py` and writes CSV and a PNG (matplotlib optional).
 * **Cost**: text +3.7 KB; the overlay member is 15 892 B, which `size` adds to `bss` (real RAM end `_ebss` is unchanged).
@@ -870,7 +850,7 @@ Because the layout is rebuilt after a save or erase (`storage::generation()` -> 
 
 ### Flash map
 
-App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `third_party/littlefs`, options in `include/k2/core/lfs_cfg.h`: no malloc, no asserts, 256 B cache, 16 B lookahead, 2 KB blocks, `LFS_SHRINKNONRELOCATING`) and two append-only ring logs on raw sectors, one for the report cards and one for the Black Box captures ("Ring logs" below). `k2::fs` (`k2/core/fs.hpp`) is the thin wrapper (atomic whole-file write = tmp file + rename, append, list, read, remove, mkdir); `k2/drivers/fs_flash.hpp` binds it to the real flash and mounts it at boot (a mount failure formats the volume, logs `[FS] mounted (formatted)` and carries on). `k2::flash` guards every erase and program: the volume's first 90 blocks are erasable and programmable; the run 0x080E4000..0x080FF800 (volume blocks 90..110 and both rings) joins them only once `fs::grow()` has proven it blank (or the mount found a grown volume); before that a legacy-range page is erasable only when `legacy::ours()` proves it carries one of our old store signatures, and is never programmed; the kept pages 0x080E3800 and 0x080FF800 and everything else (bootloader, info page 0x08003000, application, the native pages 0x080E0000..0x080E4000) are refused before a register is touched. The DFU marker allow-list is separate and unchanged.
+App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `third_party/littlefs`, options in `include/k2/core/lfs_cfg.h`: no malloc, no asserts, 256 B cache, 16 B lookahead, 2 KB blocks) and one append-only ring log on raw sectors, the debug ring for the Black Box and transition captures ("Ring logs" below). `k2::fs` (`k2/core/fs.hpp`) is the thin wrapper (atomic whole-file write = tmp file + rename, append, list, read, remove, mkdir); `k2/drivers/fs_flash.hpp` binds it to the real flash and mounts it at boot (a mount failure formats the volume, logs `[FS] mounted (formatted)` and carries on). `k2::flash` guards every erase and program: the volume's first 66 blocks are erasable and programmable; the run 0x080E4000..0x080FF800 (volume blocks 66..104 and the debug ring) joins them only once `fs::grow()` has proven it blank (or the mount found a grown volume); before that a legacy-range page is erasable only when `legacy::ours()` proves it carries one of our old store signatures, and is never programmed; the kept pages 0x080E3800 and 0x080FF800 and everything else (bootloader, info page 0x08003000, application, the native pages 0x080E0000..0x080E4000) are refused before a register is touched. The DFU marker allow-list is separate and unchanged.
 
 | Address | Size | Use |
 | :--- | :--- | :--- |
@@ -881,9 +861,8 @@ App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `th
 | 0x080E3000 | 2 KB | native single copied-e-marker slot (read-only, never erased or written) |
 | 0x080E3800 | 2 KB | native 10-slot e-marker library, a kept page (read-only; shown as `NATIVE/LIBRARY.BIN` and `LIBRARY.TXT` on the drive) |
 | 0x080E4000..0x080FF800 | 110 KB | the run: legacy raw stores of earlier firmware (`flash::kStoreBase` up): read for the one-time import of the USB link and UI preference pages, then each page whose own old signature is proven is erased by `fs::wipe_legacy()` (marker `/.legacy`); once all 55 pages read blank, the ring layout (`fs::grow()`, section 2.3): |
-| 0x080E4000..0x080EE800 | 42 KB | littlefs blocks 66..86 (`flash::kFsVolumeBlocks` = 87) |
-| 0x080EE800..0x080F9800 | 44 KB | report-card ring, 22 sectors, kind 'C' (`flash::kCardRingBase`) |
-| 0x080F9800..0x080FF800 | 24 KB | Black Box ring, 12 sectors, kind 'B' (`flash::kBbRingBase`) |
+| 0x080E4000..0x080F7800 | 78 KB | littlefs blocks 66..104 (`flash::kFsVolumeBlocks` = 105) |
+| 0x080F7800..0x080FF800 | 32 KB | debug ring, 16 sectors, kind 'B' (`flash::kBbRingBase`): Black Box and transition captures |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner: never erased or written |
 
 Files on the volume (compact binary records, each starts with a magic that carries the format version; the drive turns them into JSON/Markdown only when read):
@@ -893,30 +872,31 @@ Files on the volume (compact binary records, each starts with a magic that carri
 | `/usb.cfg` | `usbcfg` | "K2US" + the USB link setting |
 | `/cable.cfg` | `cablepref` | "K2CB" + kind (0 Off, 1 Builtin, 2 Saved) + seq (u16 LE) + check byte (kind ^ seq lo ^ seq hi ^ 0xA5); written only when the shared cable selection changes; damaged or naming a gone clone reads as Off |
 | `/prefs.cfg` | `uiprefs` | "K2UP" + flags (Try QC after PD, Screenshot) + complement + smoothing byte (0 = Medium default, else 1 + preset index) + orientation byte (bit0..1 manual rotation, bit2 manual, bit3 rotate buttons, bit4 Wake sleeping port; 0 = automatic, keys as printed, no idle Rd) |
-| `/emk/NNNN.emk` | `emlib` | one saved cable, 98 B ("K2E1", number, version, 24-char name, 66-byte e-marker record); lowest free number is reused; up to 140 |
+| `/emk/NN.pk` | `emlib` | the saved cables, packed records of 98 B ("K2E1", number, version, 24-char name, 66-byte e-marker record; a quirk block makes it up to 517 B); lowest free number is reused; up to 140. Older `/emk/NNNN.emk` files are packed at boot |
 | `/log.txt` | `storage` | the log snapshot (newest 512 B of the log ring, `kLogKeep`), RAM mirror for the drive |
 | `/jr/*.rec` | `charger_journal` | the running charger test: `h.rec` (header, written last), `sNNN.rec` (step results, replaced in place), `ph.rec` (phase), `rs.rec` (resume count), `mt.rec` (run meta: unit order, `unattended` flag = self-supplied run: key-mode boot or `power_source::bus_powered()`, cable identity kind and seq), `at.rec` (power losses of the unit the marker names; the record key is the unit number), `fin.rec`; each one CRC-framed record (0xA5, type, length, 0, payload, CRC-16), at most about 104 files of 36 B. Power-loss policy: a reboot always resumes, in every power mode, once VBUS has been steady 500 ms; BACK held at power-up drops the run. A unit may cost `kRebootBudget` (3) losses: losses 1 and 2 ask the same row again, the 3rd skips the unit's remaining rows ("rebooted 3x", `Reason::RebootLimit`) and the next unit runs; after 16 resumes a run is not offered again. The card carries the resume count (cable block byte 14, shown as "resumed N" in the card footer) |
 | `/rd.rec` | `rdintent` / `rdcomeback` | the persistent Rd intent marker (`k2/core/rd_intent.hpp`, pure record code; `k2/core/rd_comeback.hpp` is the boot glue): a session record (a self-powered or pinned run) or a planned re-attach record (written by `begin_reattach` before the charger test's one deliberate Rd glitch, read back and checked for pin 2). A boot that finds it keeps Rd from the first instruction and raises PC13 (Ra on CC1); the judge releases it after 500 ms with no Rp and gives up after 1500 ms |
 | `/.legacy` | `fs` | marker: the legacy raw pages were wiped; the legacy imports never run again and the volume may grow |
-| `/.grow` | `fsgrow` | intent: the run was proven blank and the grow to 111 blocks is under way; present only across a power cut in the grow |
-| `<name>~` | `fsmigrate` | a file's copy during the one-time move of a 145-block volume into the ring layout; present only across a power cut in that move (the next boot removes it) |
+| `/.grow` | `fsgrow` | intent: the run was proven ours and the grow to 105 blocks is under way; present only across a power cut in the grow |
+| `/rc/NN.pk` | `report_card_store` | the report cards, packed records (`k2/core/packstore.hpp`, up to 32 files of 2 KB), up to 64 cards; `/rc.run` stages a finished run's card until the link is quiet. `/emk/NN.pk` packs the saved cables the same way |
+| `/.rcmv` | `fs` | marker: the cards of the older card ring were moved into `/rc` (the grow may erase that ring) |
+| `/bt/live.rec` | `battery` | the measuring phase's progress, rewritten every 10 s; merged into `/bt/<id>.rec` at the phase end and removed |
 
-The report cards (`/cards`) and the Black Box captures (`/bb`) were files on the volume until the ring layout; the move deletes them (the rings start empty).
+Packed stores (`/rc`, `/emk`) refuse a save that would leave fewer than `fs::kJournalFloor` (7) blocks free, the largest `/jr`; twins and battery runs refuse a new file the same way (`Fs::keeps_floor`). The pages say "Storage full", the log `[CARD] write refused` / `[BATT] record write failed`. Every packed save logs `[FS] write <store> <ms> erases=<n> bytes=<n>`; the slowest since boot is in `k2_remote memory`.
 
 #### Ring logs
 
-`k2::ringlog` (`k2/core/ringlog.hpp`, pure code over a three-call seam: view, half-word program, sector erase; host test `tests/test_ringlog.cpp` with a power cut at every call) keeps records in a run of 2 KB sectors. Sector header (12 B): magic 0x4C52, kind byte ('C' cards, 'B' Black Box), version, u32 sequence number, CRC-16 of the header. Record: magic 0x4352, type, len and ~len, u32 sequence number, payload padded to even, CRC-16/CCITT. The boot scan sorts the sectors into live (a valid header of this ring's kind, ordered by sequence), blank (all 0xFF) and dirty (anything else: a header torn by a cut, an erase cut short, old littlefs blocks after the move). Inside a live sector a len/~len mismatch closes the sector, a CRC mismatch is a torn record skipped by its length. `append()` writes into the head or opens a blank sector and never erases; with no room it fails, the owner logs it. Erasing is the owner's `maintain()`, one sector per call, only when the main loop says erasing is fine (`may_erase` in `main_loop.cpp`: no charger test, PD Stress run or other port owner, `!Ui::ports_busy()`, and no PD traffic or VBUS change for 1 s, `pdtrace::since_activity_ms()`). Both rings are run sectors: written only once the run is open on proof, wiped by the factory wipe with the volume, never the kept pages.
+`k2::ringlog` (`k2/core/ringlog.hpp`, pure code over a three-call seam: view, half-word program, sector erase; host test `tests/test_ringlog.cpp` with a power cut at every call) keeps records in a run of 2 KB sectors. Sector header (12 B): magic 0x4C52, kind byte ('B' debug ring; 'C' was the older card ring), version, u32 sequence number, CRC-16 of the header. Record: magic 0x4352, type, len and ~len, u32 sequence number, payload padded to even, CRC-16/CCITT. The boot scan sorts the sectors into live (a valid header of this ring's kind, ordered by sequence), blank (all 0xFF) and dirty (anything else: a header torn by a cut, an erase cut short, old littlefs blocks after the move). Inside a live sector a len/~len mismatch closes the sector, a CRC mismatch is a torn record skipped by its length. `append()` writes into the head or opens a blank sector and never erases; with no room it fails, the owner logs it. Erasing is the owner's `maintain()`, one sector per call, only when the main loop says erasing is fine (`may_erase` in `main_loop.cpp`: no charger test, PD Stress run or other port owner, `!Ui::ports_busy()`, and no PD traffic or VBUS change for 1 s, `pdtrace::since_activity_ms()`). The ring is run sectors: written only once the run is open on proof, wiped by the factory wipe with the volume, never the kept pages.
 
 | Ring | Sectors | Records | Room | Maintenance |
 | :--- | :--- | :--- | :--- | :--- |
-| report cards (`report_card_store`) | 22 at 0x080EE800 | `kRecCard`: stamp u32 + the framed card (260 B, 274 B with the ring framing, 7 per sector); `kRecGone`: fingerprint u32 (a delete, tombstone). The latest record per fingerprint wins; a save, re-test, repeat or rename appends | 64 live cards take 10 sectors when compact; the index keeps the 64 highest stamps; a new charger past 64 appends the card and a tombstone for the lowest stamp | erase a dirty sector, or, with fewer than 5 blank (`kSpare`), carry the live cards of one sector (the oldest, or the cheapest) to the head and erase it; 4 blank sectors are a reserve only maintenance writes into (`kRingReserve`; was 2, raised 2026-11-12 so power cuts during carries cannot exhaust it). Only cards within the newest 64 are carried. Four cuts in a row inside carries of a full ring could leave no room: saves then fail (`Err::Full`, logged) until a factory wipe |
-| Black Box (`bbstore`, `bbpersist`) | 12 at 0x080F9800 | `kRecCapture`: 12 B header (raw length, trigger, pre-trigger bytes, boot, seconds) + LZ4 data, at most 2010 B, never split across sectors | about 2 captures per sector at a typical 0.9 KB, 11 at the incompressible worst case (about 22 typical); the newest 16 (`kMaxEntries`) are listed and reloaded. Cut from 20 sectors and 32 listed on 2026-11-12 (user: the least important store) | erase a dirty sector, or the oldest live one (its captures are gone) while fewer than 1 is blank (`kSpare`); `make_room()` at charger-test START finishes that before Rd goes on, so the run's rare captures find a blank sector |
+| debug ring (`bbstore`, `bbpersist`, `transcap_store`) | 16 at 0x080F7800 | `kRecCapture` (1): 12 B header (raw length, trigger, pre-trigger bytes, boot, seconds) + LZ4 data, at most 2010 B, never split across sectors. Transition captures: `kRecChunk` (2, seq + offset + stream bytes), `kRecMeta` (3, total + the 212 B meta), `kRecClear` (4) | about 30 typical Black Box captures, 15 incompressible; the newest 16 listed and reloaded; a transition-capture save shares the room and may push the oldest captures out | erase a dirty sector, or the oldest live one while fewer than 1 is blank (`kSpare`); `make_room()` at charger-test START finishes that before Rd goes on. A transition-capture save erases ahead of itself (never the capture's own first sector or the head) and tells `bbpersist` (`ring_changed`) |
 
-Logs: `[RING] cards: live=N blank=N dirty=N  bb: live=N blank=N dirty=N` at boot; `[CARD] ring maintenance: ...` per card maintenance pass and `[CARD] write refused: ring full, waits for maintenance` for a save with no room; `[BB] ring erase: dropped=N erases=N ...` per Black Box erase, a refused capture counts in `errors=` of the `[BB]` line, `[BB] made room: ...` at START. A volume that is not in the ring layout (90 blocks, run not proven blank; or 145 blocks with the move Deferred or Stuck) leaves both rings off: no card or capture is stored.
+Logs: `[RING] debug ring: live=N blank=N dirty=N` at boot; `[BB] ring erase: dropped=N erases=N ...` per Black Box erase, a refused capture counts in `errors=` of the `[BB]` line, `[BB] made room: ...` at START. A volume of 66 blocks (run not proven) leaves the ring readable but not writable: no capture is stored.
 
 #### Volume budget
 
-What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/test_volume_budget.cpp` (every store filled alone on a large RAM disk; the test fails when a store grows past its row, so this table and the test move together). littlefs wear-levels dynamically over all blocks of the volume, 90 or, once grown, 111. The cards and the Black Box are not on the volume (their rings have budgets of their own, below).
+What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/test_volume_budget.cpp` (every store filled alone on a large RAM disk; the test fails when a store grows past its row, so this table and the test move together). littlefs wear-levels dynamically over all blocks of the volume, 66 or, once grown, 105. The Black Box and transition captures are not on the volume (the debug ring has a budget of its own, below).
 
 | Store | At its cap | Blocks |
 | :--- | :--- | ---: |
@@ -924,31 +904,32 @@ What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/te
 | settings | `/usb.cfg`, `/cable.cfg`, `/prefs.cfg` (8 B each), `/rd.rec` (10 B), `/.legacy` (1 B), inline in the root pair | 0 |
 | `/log.txt` | 512 B | 1 |
 | `/lp/last.rec` | the loop probe record (`loopprobe::kFileBytes`) | 3 |
-| `/bt/<id>.rec` | the battery recorder's newest 3 runs (`battery::store::kKeep`), 250 B each, inline in the `/bt` directory's own pair, rewritten in place every 10 s while a phase measures (the pair levels; the root stays quiet). Older firmware kept them in the root; a boot moves them | 2 |
+| `/bt/<id>.rec`, `/bt/live.rec` | the battery recorder's newest 3 runs (`battery::store::kKeep`), 250 B each, inline in the `/bt` directory's own pair; the measuring phase rewrites only `live.rec` every 10 s (the kept runs are written at a phase end) | 2 |
 | `/ps/run.rec` | the PD Stress journal (`pdstress::journal::kMaxBytes`) | 3 |
 | `/ps/xxxx.psr` | PD Stress saved results: 8 blobs of 1376 B (`pdstress::store::kFileBytes`, one data block each) + 1 in flight (a save writes before it drops the oldest) | 11 |
 | `/twin` | 12 twins of 129 B | 4 |
-| `/tcap` | 4 transition captures + 1 in flight (a save writes before it prunes), .tcd taken as 6 KB, .tci 212 B | 24 |
-| `/emk` | 140 cables of 98 B (no quirk block) | 54 |
-| `/emk`, worst case | 140 cables of 517 B (every quirk block full) | 152 |
+| `/emk` | 140 cables of 98 B, packed | 14 |
+| `/emk`, quirk blocks | 64 cables of 517 B (every quirk block full): 32 files of 2 cables, the store is Full after that | 34 |
+| `/rc` | 64 cards, packed, written twice over (re-tests) | 18 |
 | `/jr` | the largest plan (`kMaxSteps` rows over all five sections, every small record written) | 7 |
-| **Sum** | 2 + 96 (typical emk) | **98 of 111** |
+| **Sum** | 2 + 63 (worst emk, PD Stress included) | **65 of 105** |
 
-Measured by the test: every store at its cap at once, in device order, fits 111 blocks with 12 free (the test asks for at least 8, the margin the move into the ring layout keeps); with the PD Stress stores too (a K2_PDSTRESS=1 lab build) only the largest `/jr` misses, 2 blocks short since the battery runs took their own pair; on 90 blocks it runs out at `/jr` with 1 free. The worst-case e-marker library (every quirk block full, 152 blocks) does not fit either size; on a 145-block unit that holds one, the move into the ring layout drops `/tcap` and `/log.txt` and, if the rest still does not fit, waits (Deferred).
+Measured by the test: every store at its cap at once, in device order, fits 105 blocks with 54 free (the test asks for at least 8), 42 free with the PD Stress stores too, and the 66-block base with 15 free. The packed stores and twins keep `fs::kJournalFloor` (7) blocks free for the largest `/jr`.
 
-Ring budgets (same test, on the RAM flash):
+Ring budget (same test, on the RAM flash):
 
 | Ring | Picture | Result |
 | :--- | :--- | :--- |
-| cards, 22 sectors | 64 cards, then 400 re-tests with maintenance between saves | no save refused, 64 cards listed, 10 sectors when compact, at least 5 blank after maintenance (68 erases for 464 saves) |
-| Black Box, 12 sectors | typical 1500 B captures | 22 held, the newest 16 listed (incompressible 1980 B: 11) |
-| Black Box, 12 sectors | incompressible 1980 B captures | 11 held (one per sector, one sector kept blank) |
+| debug ring, 16 sectors | typical 1500 B Black Box captures | 30 held, the newest 16 listed |
+| debug ring, 16 sectors | incompressible 1980 B captures | 15 held (one per sector, one sector kept blank) |
+
+Card store cost (same test): 64 cards in 16 blocks, worst save 240 ms on the device cost model (35 ms per erase, 0.2 ms per half-word). Old layouts, for reading old logs: base 90 blocks grown to 111 with a 22-sector card ring and a 12-sector Black Box ring; before that 129/145 blocks over the whole run.
 
 Rules for a new store or record:
 
-- A small record stays at or below `fs::kInlineMax` (256 B, `include/k2/core/fs.hpp`) and says so with a static_assert (the test holds the ones for twins, `.tci`, `/rd.rec` and the e-marker file). One byte over takes a whole 2 KB data block per file: the format-10 card file was 264 B, 8 B over, one reason the cards moved to a ring.
+- A small record stays at or below `fs::kInlineMax` (256 B, `include/k2/core/fs.hpp`) and says so with a static_assert (the test holds the ones for twins, `.tci`, `/rd.rec` and the e-marker file). One byte over takes a whole 2 KB data block per file: the format-10 card file was 264 B, 8 B over; many small records belong packed (`packstore`) instead.
 - Inline is cheaper than a block but not free. A littlefs metadata pair is two blocks and splits once its live data passes about half a block (1 KB), and splits never merge back; `write_file` also puts a `.tmp` beside the target. N inline files of S bytes cost about 4 x N x S bytes of blocks, more after churn (64 cards of 256 B: 40-46 blocks fresh, 54-74 after re-tests, measured on the RAM disk).
-- A new store adds a row here and a filler to `tests/test_volume_budget.cpp`, and the sum is compared against 90 and 111.
+- A new store adds a row here and a filler to `tests/test_volume_budget.cpp`, and the sum is compared against 66 and 105.
 - Many small append-mostly records that may be lost to a factory wipe belong in a ring log, not in littlefs.
 
 RAM: littlefs state and its 256 B caches are static (`bss` +1.5 KB with the 2 KB Black Box read buffer), no heap. Stack: the deepest littlefs path (rename, orphaning commit, relocating commit, compact, traverse) uses about 0.9 KB, the largest caller frame (`emlib::Library::save`) about 0.7 KB.
@@ -968,9 +949,9 @@ A littlefs erase runs from RAM with interrupts off and takes tens of ms per 2 KB
 | Journal row records (`/jr/<section>`) | a final verdict (`record()` marks the section dirty, `journal_pump` writes one file per tick on a link quiet for 80 ms, waits at most 400 ms) | 13 erases, 11.6k half-words (a section over 256 B is rewritten into a fresh data block: one erase per verdict) | Needed for resume, not needed per row: see "Journal options" below | Unchanged here: list of options |
 | Journal `mt.rec`, `at.rec`, `rs.rec`, `fin.rec` | unit loss counter, run meta, resume count, finish | small inline records, 0-1 erases | Yes (loss budget, closing the run) | Unchanged |
 | Black Box captures | trigger-frozen, written once the link is quiet 300 ms | before: 20 saves, 21 erases, 9.2k half-words (2.6 s) inside the run; with the hold, 2 saves, 2 erases (0.17 s); on the ring, 2 saves, 0 erases, 290 half-words (about 60 ms) inside the run, the kept captures after it (0 erases there too: maintenance erases later, while idle) | No: RAM holds them (power loss loses them, as it always did for the one in flight) | Per-row kinds held, rare kinds budgeted (`kRareBudget` 2), waiting captures kept in their slots, overflow counted (`dropped`), one write per idle `poll()` after the run |
-| Transition capture (`/tcap`) | one save per failed row that froze a capture, 300 ms after it or at 2 s | a delta-coded stream over 256 B (data-block erases, `kWriteChunk` 512 B programs), plus the index | Not needed mid-run | Unchanged; the stream is the 15 KB overlay ring, so parking it in RAM for the whole run is not possible without the ring; open option |
+| Transition capture (debug ring) | one save per failed row that froze a capture, 300 ms after it or at 2 s | chunk records into the debug ring (programs; an erase only when the ring has no blank sector ahead, logged as `erases=` on the `[TCAP] saved` line) | Not needed mid-run | Unchanged; the stream is the 15 KB overlay ring, so parking it in RAM for the whole run is not possible; open option |
 | Rd-intent marker (`/rd.rec`) | only when the follower's intent changes (a planned re-attach, a Rescan) | 1-3 small inline commits per run | Yes: the self-powered comeback reads it | Unchanged |
-| Report card | the Done transition (`save_card`) | one 274 B ring record (programs only; a full ring refuses it, logged) | Not mid-run | Ring maintenance erases only after the run, while idle; planned as an ask-on-finish save |
+| Report card | the Done transition (`save_card`) | one staged file `/rc.run` (inline); merged into `/rc` once the link is quiet (worst 240 ms on the cost model) | Not mid-run | Staged at the end, merged while idle; a save that finds the scratch arena held retries on the next poll |
 | Settings, logs, loop probe | explicit user or remote actions only | none during a run | n/a | n/a |
 
 Journal options (not changed; the journal's reboot-bridging role is the reason it writes mid-run): (a) write a row's verdict as a tiny per-row append record that stays inline (about 12 ms) and fold the section into one data file at a unit boundary (journal format change, the per-row erase goes away, a resume replays the records); (b) write the section files only at unit boundaries and keep the in-flight unit's rows in the loss counter (a power cut inside a unit then repeats the whole unit, `kRebootBudget` stays the guard); (c) pre-erase spare blocks while the link is idle between runs so a section rewrite is a program only (needs a block allocator under littlefs, outside `flash.cpp`'s current contract); (d) an append-only file does not help: appending to a file over the 256 B inline limit copies its last block, an erase every time.
