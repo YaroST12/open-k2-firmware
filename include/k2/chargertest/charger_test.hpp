@@ -1125,6 +1125,7 @@ private:
     bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false), sweep_fed_ K2_BSS_INIT(false);   // sweep_fed_: the last move went to the spec stage
     pd::TrackScan sweep_scan_;
     ctsweep::Refiner sweep_ref_;
+    ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
     void sweep_begin(const Step&, const Input&);   // request(): the point range from the row's PDO word, the row's record reset
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY

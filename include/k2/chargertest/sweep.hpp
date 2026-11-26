@@ -64,7 +64,7 @@ constexpr const char* depth_name(Depth d) {
 inline constexpr int16_t kHole = INT16_MIN;     // an unmeasured cell of the point record
 inline constexpr unsigned kFineMv = 20;         // the PPS Request quantum
 inline constexpr unsigned kWinCount = 2;
-inline constexpr unsigned kWinMv[kWinCount][2] = {{6800, 11000}, {14000, 19000}};   // the phone windows, [lo, hi] setpoints
+inline constexpr unsigned kWinMv[kWinCount][2] = {{6800, 11000}, {12500, 19000}};   // the phone windows, [lo, hi] setpoints
 // A depth's step at a setpoint (wins = bit per kWin window this APDO sweeps finely).
 constexpr unsigned depth_step(Depth d, Kind k, unsigned wins, unsigned mv) {
     if (d == Depth::Step200) return 200;
@@ -113,6 +113,17 @@ struct Plan {
         if (mv >= top) return 0;
         const unsigned n = mv + depth_step(depth, kind, wins, mv);
         return n < top ? n : unsigned(top);
+    }
+    constexpr bool has_coarse() const {   // true when the plan makes at least one >= kStepMv step (pdspec coverage)
+        if (kind != Kind::Pps || depth == Depth::Step200) return next(lo) != 0;
+        if (depth == Depth::Step100) return hi > lo;
+        if (depth == Depth::Step20) return false;
+        for (unsigned mv = lo; mv; ) {
+            const unsigned nx = next(mv);
+            if (nx && nx - mv >= kStepMv) return true;
+            mv = nx;
+        }
+        return false;
     }
 };
 // limit_mv = the APDO's own limit (min of its max and the caller's ceiling): its exact value is the top when it falls inside the
@@ -172,6 +183,8 @@ struct Summary {
 Summary summarize(std::span<const int16_t> err, unsigned lo_mv);
 // Two segments in setpoint order, each from its own first setpoint: the low part of a split sweep, then the part from 5 V up.
 Summary summarize(std::span<const int16_t> a, unsigned a_lo_mv, std::span<const int16_t> b, unsigned b_lo_mv);
+// Merge extrema (min_err, max_err, worst_err/mv, peak_mv/at, out_of_band) from an off-grid or part summary into `dst`.
+void merge_extrema(Summary& dst, const Summary& src);
 
 // A recorded point sat outside the PPS band: VBUS below the setpoint by more than max(100 mV, 5 %). The band is
 // one-sided (above the setpoint is the ceiling's business, not the point's); the summary and the live line share it.

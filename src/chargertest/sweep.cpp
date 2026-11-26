@@ -29,7 +29,7 @@ unsigned phone_wins(const pd::SourceCaps& caps, unsigned cap_mv, unsigned slot) 
 
 unsigned plan_total(const pd::SourceCaps& caps, unsigned cap_mv, Kind kind, Depth depth) {
     if (!caps.valid) return 0;
-    unsigned total = 0;
+    unsigned total = 0, cells = 0;
     const size_t n = std::min<size_t>(caps.num_pdos, caps.pdos.size());
     for (size_t i = 0; i < n; ++i) {
         const auto& p = caps.pdos[i];
@@ -40,16 +40,17 @@ unsigned plan_total(const pd::SourceCaps& caps, unsigned cap_mv, Kind kind, Dept
         if (!want) continue;
         const auto r = point_range(p.min_mv, p.max_mv, cap_mv);
         const unsigned c = point_count(r);   // the record's cells: the budget is memory, whatever the depth
-        if (total >= kMaxPoints) break;
+        if (cells >= kMaxPoints) break;
         // The points measured: both parts of the split row, each stepped by the depth (the top point included).
-        unsigned n = 0;
+        unsigned pts = 0;
         const unsigned limit = std::min<unsigned>(p.max_mv, cap_mv), wins = kind == Kind::Pps ? phone_wins(caps, cap_mv, unsigned(i + 1)) : 0u;
         for (const bool low : {false, true}) {
             const auto part = part_range(r, low);
-            if (!part.empty()) n += plan_points(make_plan(depth, kind, part, limit, wins));
+            if (!part.empty()) pts += plan_points(make_plan(depth, kind, part, limit, wins));
         }
-        const unsigned room = kMaxPoints - total;
-        total += c <= room ? n : n * room / c;
+        const unsigned room = kMaxPoints - cells;
+        total += c <= room ? pts : pts * room / c;
+        cells += std::min(c, room);
     }
     return total;
 }
@@ -130,6 +131,23 @@ K2_HOT [[gnu::flatten]] Summary summarize(std::span<const int16_t> a, unsigned a
     return s;
 }
 
+void merge_extrema(Summary& dst, const Summary& src) {
+    if (!src.points) return;
+    if (!dst.points) {
+        dst.min_err = src.min_err; dst.max_err = src.max_err;
+        dst.worst_err = src.worst_err; dst.worst_mv = src.worst_mv;
+        dst.peak_mv = src.peak_mv; dst.peak_at_mv = src.peak_at_mv;
+    } else {
+        if (src.min_err < dst.min_err) dst.min_err = src.min_err;
+        if (src.max_err > dst.max_err) dst.max_err = src.max_err;
+        const int da = dst.worst_err < 0 ? -int(dst.worst_err) : int(dst.worst_err);
+        const int sa = src.worst_err < 0 ? -int(src.worst_err) : int(src.worst_err);
+        if (sa > da) { dst.worst_err = src.worst_err; dst.worst_mv = src.worst_mv; }
+        if (src.peak_mv > dst.peak_mv) { dst.peak_mv = src.peak_mv; dst.peak_at_mv = src.peak_at_mv; }
+    }
+    if (src.out_of_band) dst.out_of_band = true;
+}
+
 std::optional<RowView> View::apdo(uint8_t alg, uint8_t pos) const {
     const RowView* lo = find(alg, pos, true);
     const RowView* hi = find(alg, pos, false);
@@ -145,12 +163,21 @@ std::optional<RowView> View::apdo(uint8_t alg, uint8_t pos) const {
     m.lo_mv = lo->lo_mv;
     m.n = uint16_t(lo->n + hi->n);
     m.sum = summarize(pts(*lo), lo->lo_mv, pts(*hi), hi->lo_mv);
-    // A located fold (Refiner) is finer than the cells the merge re-reads: it survives from whichever part found it.
-    for (const RowView* r : {lo, hi})
-        if (r->sum.fold_located && m.sum.fold_mv) {
+    // A located fold (Refiner) is finer than the cells the merge re-reads, and off-grid 20 mV points may hold extrema: preserve both.
+    for (const RowView* r : {lo, hi}) {
+        merge_extrema(m.sum, r->sum);
+        if (r->sum.fold_located && r->sum.fold_mv) {
             m.sum.fold_located = true; m.sum.fold_ok_mv = r->sum.fold_ok_mv; m.sum.fold_from_mv = r->sum.fold_from_mv;
-            m.sum.fold_mv = std::min(m.sum.fold_mv, r->sum.fold_mv);
+            m.sum.fold_mv = m.sum.fold_mv ? std::min(m.sum.fold_mv, r->sum.fold_mv) : r->sum.fold_mv;
         }
+    }
+    if (!m.sum.fold_mv) {
+        const int wa = m.sum.worst_err < 0 ? -int(m.sum.worst_err) : int(m.sum.worst_err);
+        m.sum.track_err_mv = uint16_t(std::max<int>(m.sum.track_err_mv, wa));
+    } else {
+        m.sum.track_err_mv = std::max(m.sum.track_err_mv, lo->sum.track_err_mv);
+        if (!lo->sum.fold_mv) m.sum.track_err_mv = std::max(m.sum.track_err_mv, hi->sum.track_err_mv);
+    }
     return m;
 }
 
