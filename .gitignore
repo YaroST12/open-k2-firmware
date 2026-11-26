@@ -10,6 +10,7 @@ build-specrows/
 __pycache__/
 *.pyc
 .claude/
+.agents/
 host-build/
 host-build-rows/
 host-build-oppo/

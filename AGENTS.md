@@ -12,6 +12,11 @@ Overrides built-in parallel pre-reading and whole-file reading defaults. Keep wo
   - Filter verbose build/test output (e.g. `| tail -n 40` or error/summary lines) instead of dumping full logs.
 - **Use subagents selectively (protect prompt cache)**: Subagents start with a cold context and duplicate reads between main and subagent sessions. Prefer narrow `rg` + sectioned `read_file` in the main session for routine lookups, localized bugs, and small edits; reserve subagents/swarms for genuinely broad multi-module investigations or parallel isolated worktree implementations.
 
+## K2 Skills & Agent Roles (`.agents/skills/`)
+
+- **Always load before coding/UI work**: `.agents/skills/k2-firmware-standards/SKILL.md` (firmware rules, budgets, gate) and `.agents/skills/k2-micro-gui/SKILL.md` (208x240 twin-rail kit — never reinvent UI elements).
+- **Role runbooks**: load `k2-dev` (implementation), `k2-qa` (read-only UI QA), or `k2-qa-hw` (hardware verification; always assert `Rd` via `pd attach` / `charger-test start` before reporting a cold USB-C charger as missing).
+
 ## Project Orientation (Read on Demand)
 
 Open only the doc section relevant to the current task:
@@ -38,4 +43,4 @@ Every agent working on this repository must reference and maintain `docs/ROADMAP
 - **Physical K2 hardware (strict)**:
   - **Always ask the user first** before flashing, rebooting, or running `tools/k2_remote.py`, `tools/k2_flasher.py`, or `make smoke` against a connected K2 — the device may be in active use.
   - **Never pass `--no-backup`** to `tools/k2_flasher.py`.
-- **Git hygiene**: Never `git push`, create tags, or stage `.claude/`. Always use explicit `git add <paths>`.
+- **Git hygiene**: Never `git push`, create tags, or stage `.claude/` / `.agents/`. Always use explicit `git add <paths>`.
