@@ -168,14 +168,13 @@ void format_proto(const ProtoInfo &p, ProtoText &out) {
     case ProtoKind::Dcp: out.tag.put("DCP"); fixed(out.value, p); break;
     case ProtoKind::Detecting: out.tag.put(".."); out.value.put(K2_P("Detecting")); break;
     case ProtoKind::Unknown: out.tag.put("?"); out.value.put(K2_P("Unknown source")); break;
-    case ProtoKind::None: out.tag.put("--"); out.value.put(K2_P("No source")); break;
+    case ProtoKind::None: out.value.put(K2_P("No source")); break;   // the word alone, no "--" tag
     }
 }
 
 void format_idle_wait(raguard::WaitKind wait, ProtoText &out) {
     out.tag.clear();
     out.value.clear();
-    out.tag.put("--");
     switch (wait) {
     case raguard::WaitKind::ChargerWaiting: out.value.put(K2_P("Charger waiting")); break;
     case raguard::WaitKind::DualRolePort:   out.value.put(K2_P("Dual-role port")); break;

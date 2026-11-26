@@ -760,12 +760,12 @@ void HomePage::paint_box(int bi, const Frame &f) {
                 sb[0].put_char(' ').put(pt.value.view());
             fit_right(0, sb[0].view(), kDim);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "no PD", kDim);   // empty fields: a short dim word, never "--"
         }
         break;
     }
     case hm::BoxKind::Energy:
-        if (m == hm::Mode::NoMeter) { right(kSmall, 21, "--", kFaint); }
+        if (m == hm::Mode::NoMeter) { right(kSmall, 21, "n/a", kDim); }
         else {
             const int32_t mwh = ctx_.meter.mwh();
             if (mwh >= 100000) { char t[12]; sb[0].put({t, static_cast<size_t>(hm::fmt_energy(t, mwh))}); }
@@ -778,7 +778,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
             sb[0].put_fixed(static_cast<int32_t>(card_.drop.mv), 2);
             dec_row(0, sb[0].view(), "V", ink);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "none", kDim);
         }
         break;
     case hm::BoxKind::Cable: {
@@ -790,14 +790,14 @@ void HomePage::paint_box(int bi, const Frame &f) {
             sb[0].put(s1.view()).put_char(' ').put(s0.view());   // volts first, as everywhere else
             right(kSmall, 21, sb[0].view(), ink);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "none", kDim);
         }
         break;
     }
     case hm::BoxKind::Cc:
     case hm::BoxKind::Dpdm: {
         const int32_t mv = card_.lines[box == hm::BoxKind::Cc ? 0 : 2];
-        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 21, "--", kFaint);
+        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 21, "n/a", kDim);
         else { sb[0].put_fixed(mv, 2); dec_row(0, sb[0].view(), "V", live ? kInk : kDim); }
         break;
     }
@@ -808,7 +808,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
         const pd::BatteryStatus &bst = ext.battery_status.valid ? ext.battery_status : iq.battery_status;
         const int soc = pd::battery_soc_pct(bat, bst);
         if (soc >= 0) { sb[0].put_u32(static_cast<uint32_t>(soc)).put_char('%'); right(kSmall, 21, sb[0].view(), bst.charging == 0 ? kOk : ink); }
-        else right(kSmall, 21, "--", kFaint);
+        else right(kSmall, 21, "n/a", kDim);
         break;
     }
     case hm::BoxKind::LoadR:
@@ -817,7 +817,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
             if (mohm < 1000000u) { sb[0].put_fixed(static_cast<int32_t>(mohm), 2); dec_row(0, sb[0].view(), "R", kInk); }
             else right(kSmall, 21, ">1kR", kDim);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "open", kDim);
         }
         break;
     default: break;
@@ -844,8 +844,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
         break;
     }
     case hm::BoxKind::Energy:
-        if (m == hm::Mode::NoMeter) { right(kSmall, 43, "--", kFaint); }
-        else {
+        if (m != hm::Mode::NoMeter) {   // no meter: row 1 carries the word
             const int32_t mah = ctx_.meter.mah();
             if (mah >= 100000) { char t[12]; sb[1].put({t, static_cast<size_t>(hm::fmt_energy(t, mah))}); }
             else sb[1].put_fixed(mah, 2);
@@ -856,8 +855,6 @@ void HomePage::paint_box(int bi, const Frame &f) {
         if (card_.has_sag && card_.sag_bp > 0 && card_.sag_level_mv > 0) {
             sb[1].put_fixed(static_cast<int32_t>(card_.sag_bp * 10u), 2);
             dec_row(1, sb[1].view(), "%", kDim);
-        } else {
-            right(kSmall, 43, "--", kFaint);
         }
         break;
     case hm::BoxKind::Cable: {
@@ -868,8 +865,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     case hm::BoxKind::Cc:
     case hm::BoxKind::Dpdm: {
         const int32_t mv = card_.lines[box == hm::BoxKind::Cc ? 1 : 3];
-        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 43, "--", kFaint);
-        else { sb[1].put_fixed(mv, 2); dec_row(1, sb[1].view(), "V", live ? kInk : kDim); }
+        if (mv >= 0 && m != hm::Mode::Stale && m != hm::Mode::NoMeter) { sb[1].put_fixed(mv, 2); dec_row(1, sb[1].view(), "V", live ? kInk : kDim); }
         break;
     }
     case hm::BoxKind::Battery: {

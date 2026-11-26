@@ -200,7 +200,7 @@ static void test_protocol_row() {
     CHECK_STR(t.tag.c_str(), "DCP");
     CHECK_STR(t.value.c_str(), "5V1.5A");
     t = fmt({.kind = ProtoKind::None});
-    CHECK_STR(t.tag.c_str(), "--");
+    CHECK_STR(t.tag.c_str(), "");   // the word alone, never "--"
     CHECK_STR(t.value.c_str(), "No source");
     t = fmt({.kind = ProtoKind::Detecting});
     CHECK_STR(t.tag.c_str(), "..");
@@ -210,21 +210,21 @@ static void test_protocol_row() {
 static void test_idle_wait() {
     ProtoText t;
     format_idle_wait(raguard::WaitKind::ChargerWaiting, t);
-    CHECK_STR(t.tag.c_str(), "--");
+    CHECK_STR(t.tag.c_str(), "");
     CHECK_STR(t.value.c_str(), "Charger waiting");
     CHECK_EQ(t.value.view().size() <= 16u, true);
 
     format_idle_wait(raguard::WaitKind::DualRolePort, t);
-    CHECK_STR(t.tag.c_str(), "--");
+    CHECK_STR(t.tag.c_str(), "");
     CHECK_STR(t.value.c_str(), "Dual-role port");
     CHECK_EQ(t.value.view().size() <= 16u, true);
 
     format_idle_wait(raguard::WaitKind::NoSource, t);
-    CHECK_STR(t.tag.c_str(), "--");
+    CHECK_STR(t.tag.c_str(), "");
     CHECK_STR(t.value.c_str(), "No source");
 
     format_idle_wait(raguard::WaitKind::Unknown, t);
-    CHECK_STR(t.tag.c_str(), "--");
+    CHECK_STR(t.tag.c_str(), "");
     CHECK_STR(t.value.c_str(), "No source");
 }
 
