@@ -265,6 +265,11 @@ void ConnectionPage::leave() {
     if (iq_asked_ && fusb302::interrogate_running()) fusb302::interrogate_abort();
     iq_asked_ = false;
     iq_armed_until_ = 0;
+#if K2_TWIN
+    if (ts_wait_) twin_hw::inline_cancel();   // a stopped run saves nothing
+    ts_wait_ = false;
+    ts_armed_until_ = 0;
+#endif
     reset_armed_until_ = 0;
     ctx_.em_listen_until = 0;    // nor does a listen window or its "heard nothing" verdict
     ctx_.em_quiet = false;
@@ -298,7 +303,12 @@ void ConnectionPage::invalidate() {
 
 Strip ConnectionPage::labels() const {
     const bool share = (tab_ == conn::Tab::Source && held::shown_caps().valid) || (tab_ == conn::Tab::Cable && held::cable_em().valid);
-    const sl::Id back = (iq_asked_ && fusb302::interrogate_running()) ? sl::Stop : sl::Back;
+#if K2_TWIN
+    const bool ts_run = ts_wait_ && twin_hw::inline_running();
+#else
+    constexpr bool ts_run = false;
+#endif
+    const sl::Id back = ((iq_asked_ && fusb302::interrogate_running()) || ts_run) ? sl::Stop : sl::Back;
     if (view_ == View::Overview) {
         const sl::Id up = tab_ == conn::Tab::Source ? sl::UpDim : sl::Up;
         const sl::Id dn = tab_ == conn::Tab::Sink ? sl::DnDim : sl::Dn;
@@ -313,7 +323,13 @@ Strip ConnectionPage::labels() const {
                                before(ctx_.now, reset_armed_until_);
     const bool iq_confirm = tab_ == conn::Tab::Sink && valid && items_[static_cast<std::size_t>(i)].act == conn::Act::Identify &&
                             before(ctx_.now, iq_armed_until_);
-    const sl::Id ok = (reset_confirm || iq_confirm) ? (share ? sl::ConfirmShare : sl::Confirm)
+#if K2_TWIN
+    const bool ts_confirm = tab_ == conn::Tab::Sink && valid && items_[static_cast<std::size_t>(i)].act == conn::Act::TwinSave &&
+                            before(ctx_.now, ts_armed_until_);
+#else
+    constexpr bool ts_confirm = false;
+#endif
+    const sl::Id ok = (reset_confirm || iq_confirm || ts_confirm) ? (share ? sl::ConfirmShare : sl::Confirm)
                     : valid ? sl::dim_if(conn::act_slot(items_[static_cast<std::size_t>(i)].act, false, share),
                                          !items_[static_cast<std::size_t>(i)].enabled)   // a greyed row: its verb greys too
                     : share ? sl::ShareLong : sl::None;
@@ -323,6 +339,16 @@ Strip ConnectionPage::labels() const {
 
 bool ConnectionPage::on_event(Event e) {
     const bool shrt = e.press == Press::Short;
+#if K2_TWIN
+    if (shrt && e.button == Button::Back && ts_wait_ && twin_hw::inline_running()) {
+        twin_hw::inline_cancel();
+        ts_wait_ = false;
+        ctx_.toast.show(FooterTone::Caution, K2_PSV("Stopped. Link reset"), ctx_.now);
+        sig_valid_ = false;
+        update(ctx_.now);
+        return true;
+    }
+#endif
     const bool iq_busy = iq_asked_ && fusb302::interrogate_running();
     if (shrt && e.button == Button::Back && iq_busy) {
         fusb302::interrogate_abort();
@@ -423,6 +449,9 @@ bool ConnectionPage::on_event(Event e) {
             const int at = act_sel_;
             if (at >= 0 && at < n_items_) {
                 if (items_[static_cast<std::size_t>(at)].act != conn::Act::Identify) iq_armed_until_ = 0;
+#if K2_TWIN
+                if (items_[static_cast<std::size_t>(at)].act != conn::Act::TwinSave) ts_armed_until_ = 0;
+#endif
                 if (!items_[static_cast<std::size_t>(at)].enabled)
                     set_op(items_[static_cast<std::size_t>(at)].why, ctx_.now);
             }
@@ -608,6 +637,9 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
                 iq_asked_ = true;
                 iq_have_ = true;
                 iq_session_ = fusb302::session();
+#if K2_TWIN
+                twin_hw::mark_interrogated();   // "Save as twin" saves these answers without asking again
+#endif
                 op_.clear();
                 op_until_ = 0;
                 ctx_.toast.clear();
@@ -632,9 +664,78 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         break;
     }
     case conn::Act::Bench: break;   // on_event opens it (it may leave this page)
+#if K2_TWIN
+    case conn::Act::TwinSave: twin_save(now_ms); break;
+#endif
     }
     sig_valid_ = false;
 }
+
+#if K2_TWIN
+namespace {
+// The learn copy of docs/UI_SYSTEM.md section 9 for what a save stored, or why it stored nothing.
+void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contract_changed, uint32_t now_ms) {
+    if (how == twin_hw::Learn::Ok) {
+        if (contract_changed) t.show(FooterTone::Caution, K2_PSV("Learned. Contract changed"), now_ms);
+        else if (r.unchanged) t.show(FooterTone::Info, K2_PSV("Already known"), now_ms);
+        else t.show(FooterTone::Ok, r.existed ? K2_PSV("Twin updated") : K2_PSV("Twin learned"), now_ms);
+    } else if (how == twin_hw::Learn::Store) {
+        t.show(FooterTone::Error, r.err == twin::Err::Full ? K2_PSV("Library full") : K2_PSV("Twin not stored"), now_ms);
+    } else {
+        t.show(FooterTone::Caution, K2_PSV("Nothing to learn from"), now_ms);
+    }
+}
+}  // namespace
+
+// OK on "Save as twin": what the K2 holds of the device is saved at once; else the device is asked inline (twin_hw::save_held),
+// armed by the first OK because the run resets the link.
+[[gnu::noinline]] void ConnectionPage::twin_save(uint32_t now_ms) {
+    const bool confirm = before(now_ms, ts_armed_until_);
+    ts_armed_until_ = 0;
+    const twin_hw::SaveOut o = twin_hw::save_held(ctx_.ui->twin_ctx(now_ms), confirm);
+    Toast &t = ctx_.toast;
+    switch (o.what) {
+    case twin_hw::SaveOut::What::Saved: say_learned(t, o.how, o.store, false, now_ms); break;
+    case twin_hw::SaveOut::What::Asking:
+        ts_wait_ = true;
+        iq_have_ = true;   // the Sink tab shows the answers as they come, as after Ask device
+        iq_session_ = fusb302::session();
+        op_.clear();
+        op_until_ = 0;
+        t.clear();
+        break;
+    case twin_hw::SaveOut::What::NeedConfirm:
+        ts_armed_until_ = now_ms + Ui::kConfirmWindowMs;
+        t.show(FooterTone::Caution, K2_PSV("Resets the link. Confirm"), now_ms, Ui::kConfirmWindowMs);
+        break;
+    case twin_hw::SaveOut::What::Refused:
+        t.show(FooterTone::Caution,
+               o.refusal == pd::IqRefusal::SelfPowered ? K2_PSV("K2 runs on this VBUS")
+               : o.refusal == pd::IqRefusal::OwnContract ? K2_PSV("K2 holds the contract")
+               : (o.refusal == pd::IqRefusal::NoCc || o.refusal == pd::IqRefusal::NotInline) ? K2_PSV("Nothing to learn from")
+                                                                                                : K2_PSV("Tool or test running"),
+               now_ms);
+        break;
+    case twin_hw::SaveOut::What::Nothing: t.show(FooterTone::Caution, K2_PSV("Nothing to learn from"), now_ms); break;
+    }
+}
+
+// The inline run "Save as twin" started is over: twin_hw::inline_poll saved what it learned, else the device never answered.
+[[gnu::noinline]] void ConnectionPage::twin_save_end(uint32_t now_ms) {
+    ts_wait_ = false;
+    const twin_hw::InlineLearn &l = twin_hw::inline_learn();
+    const pd::IqStatus &st = twin_hw::inline_status();
+    if (!l.done || l.result.how == twin_hw::Learn::NoContract) {
+        ctx_.toast.show(FooterTone::Caution,
+                        st.why == pd::IqWhy::SourceResets     ? K2_PSV("Charger resets when asked")
+                        : st.why == pd::IqWhy::SourceRestarts ? K2_PSV("Charger restarts on ask")
+                                                              : K2_PSV("Device did not answer"),
+                        now_ms);
+        return;
+    }
+    say_learned(ctx_.toast, l.result.how, l.result.store, st.match == pd::IqMatch::Differs, now_ms);
+}
+#endif
 
 // ---------------------------------------------------------------------------------------
 // Sensing: facts and the passive topology
@@ -2595,6 +2696,9 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         K2_P("view or arm saved clones"),
         K2_P("spoof e-marker to charger"),
         K2_P("identify attached device"),
+#if K2_TWIN
+        K2_P("store device in twins"),
+#endif
     };
     static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "an action note is wider than the note box");
     auto *p = static_cast<ConnectionPage *>(ctx);
@@ -2648,6 +2752,9 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
             case conn::Act::SavedCables: strpack::assign_sv(out.note, kNotes[2]); break;
             case conn::Act::SpoofAs:     strpack::assign_sv(out.note, kNotes[3]); break;
             case conn::Act::Identify:    strpack::assign_sv(out.note, kNotes[4]); break;
+#if K2_TWIN
+            case conn::Act::TwinSave:    strpack::assign_sv(out.note, kNotes[5]); break;
+#endif
             default: break;
             }
         }
@@ -2820,6 +2927,9 @@ void ConnectionPage::update(uint32_t now_ms) {
                         : iq.ok_mask != 0 ? K2_P("Device read") : K2_P("No answer");
         set_op(msg, now_ms, 4000);
     }
+#if K2_TWIN
+    if (ts_wait_ && !twin_hw::inline_running()) twin_save_end(now_ms);
+#endif
     build_items();   // the action rows and the OK verb follow the live state
     if (em_read_pending_ && ctx_.em_listen_until == 0) {
         em_read_pending_ = false;

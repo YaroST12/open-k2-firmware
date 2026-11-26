@@ -18,6 +18,7 @@
 #include <span>
 #include <string_view>
 
+#include "k2/core/build_config.h"
 #include "k2/core/strpack.hpp"
 #include "k2/pd/cable_fact.hpp"
 #include "k2/pd/cc_crossed.hpp"
@@ -396,7 +397,12 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
 
 // ---- action pop-up ----------------------------------------------------------------------------------
 // Bench: a place page's tool (bench::actions of the place, `arg` its index there); the page fills its readiness.
-enum class Act : std::uint8_t { Refresh, ShareCaps, ReadCable, SaveCable, SpoofAs, SavedCables, ShareCable, Identify, Details, Bench, ResetLink };
+// TwinSave: Sink "Save as twin" (K2_TWIN only).
+enum class Act : std::uint8_t { Refresh, ShareCaps, ReadCable, SaveCable, SpoofAs, SavedCables, ShareCable, Identify, Details, Bench, ResetLink,
+#if K2_TWIN
+                                TwinSave,
+#endif
+};
 struct Item {
     Act act = Act::Refresh;
     const char *label = "";
@@ -427,6 +433,9 @@ constexpr sl::Id act_slot(Act a, bool more, bool share) {
     case Act::ShareCaps: case Act::ShareCable: return share ? sl::ShareShare : sl::Share;
     case Act::ReadCable: return share ? sl::ReadShare : sl::Read;
     case Act::SaveCable: return share ? sl::SaveShare : sl::Save;
+#if K2_TWIN
+    case Act::TwinSave: return share ? sl::SaveShare : sl::Save;
+#endif
     case Act::SpoofAs: case Act::SavedCables: case Act::Bench: return share ? sl::OpenShare : sl::Open;
     case Act::Identify: return share ? sl::AskShare : sl::Ask;
     case Act::ResetLink: return share ? sl::ResetShare : sl::Reset;
@@ -496,6 +505,13 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
         const bool id_ok = seen && !(a.pd_none && !a.alone);
         put({Act::Details, tx::kActSinkDetails, true, ""});
         put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen")});
+#if K2_TWIN
+        {   // a device behind the K2 or alone on it: a charger alone is no device to save
+            const bool dev = a.inline_sink || a.alone;
+            const bool ok = dev && !(a.pd_none && !a.alone);
+            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No device seen")});
+        }
+#endif
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
         break;
     }

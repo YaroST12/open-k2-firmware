@@ -1051,6 +1051,12 @@ private:
     bool iq_have_ = false;                 // an inline interrogation was started during iq_session_
     uint32_t iq_armed_until_ = 0;          // 2-press confirm window for inline interrogation
     uint32_t iq_session_ = 0;              // fusb302::session() of the last inline interrogation started here
+#if K2_TWIN
+    uint32_t ts_armed_until_ = 0;          // "Save as twin": its own 2-press confirm window (the run resets the link)
+    bool ts_wait_ = false;                 // "Save as twin" started an inline run: its result is said when it ends
+    void twin_save(uint32_t now_ms);
+    void twin_save_end(uint32_t now_ms);
+#endif
     std::array<conn::Item, conn::kMaxItems> items_{};
     int n_items_ = 0;
     Elem status_;                          // bottom status bar cache

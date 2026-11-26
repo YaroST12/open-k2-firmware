@@ -665,6 +665,24 @@ void inline_cancel() {
 bool inline_running() { return g_iq_learn.pending || g_iq_running; }
 const InlineLearn& inline_learn() { return g_iq_learn; }
 const pd::IqStatus& inline_status() { return g_stub.twin_iq_status; }
+void mark_interrogated() {}
+Learned learn_from_interrogated(std::string_view, bool) { return g_stub.twin_iq_learned; }
+SaveOut save_held(const LiveCtx& ctx, bool confirmed) {
+    g_stub.twin_saves++;
+    SaveOut o;
+    if (g_stub.twin_held) {
+        const Learned l = learn_from_identify(std::string_view{}, true);
+        o.what = SaveOut::What::Saved;
+        o.how = l.how;
+        o.store = l.store;
+        return o;
+    }
+    if (!ctx.inline_link) return o;
+    o.refusal = inline_start(std::string_view{}, true, confirmed, ctx);
+    o.what = o.refusal == pd::IqRefusal::None ? SaveOut::What::Asking
+           : o.refusal == pd::IqRefusal::NeedConfirm ? SaveOut::What::NeedConfirm : SaveOut::What::Refused;
+    return o;
+}
 }  // namespace twin_hw
 }  // namespace k2
 

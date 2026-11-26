@@ -303,6 +303,9 @@ struct StubState {
     k2::twin_hw::Learned twin_iq_learned{};
     int twin_iq_starts = 0, twin_iq_cancels = 0;
     bool twin_iq_confirmed = false, twin_iq_save = false;
+    // twin_hw::save_held: true = the K2 holds a record of the device (saved via twin_learned at once); false = asked inline.
+    bool twin_held = false;
+    int twin_saves = 0;                    // save_held() calls
     // PD Stress: Soft_Reset asks and the journal file (journal_hw::store()) the stand-in keeps in RAM.
     int ps_soft_resets = 0;
     bool ps_soft_reset_ok = true;

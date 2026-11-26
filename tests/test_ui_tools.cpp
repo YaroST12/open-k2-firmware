@@ -212,7 +212,7 @@ static void test_place_actions() {
     CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker,Resistance") +
                                                     (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Saved cables,Spoof as...",
              true);
-    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read:Sink details,Ask device,Twins" : "Reset & re-read:Sink details,Ask device"), true);
+    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read:Sink details,Ask device,Save as twin,Twins" : "Reset & re-read:Sink details,Ask device"), true);
     std::array<conn::Item, conn::kMaxItems> it{};
     const int n = conn::place_actions(conn::Tab::Cable, a, it);
     const int cb_n = bench::actions(bench::Place::Cable).n;
