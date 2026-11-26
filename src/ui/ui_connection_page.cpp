@@ -1808,8 +1808,10 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         else {
             // Mid-line: the field word reads lower case ("ID not asked"), not as a sentence start.
             const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
-            if (!w[0]) w = K2_P("Unknown");
-            id.line.put_char(static_cast<char>(w[0] >= 'A' && w[0] <= 'Z' ? w[0] + 32 : w[0])).put(w + 1);
+            StrBuf<20> word;   // unpack first: w may be a packed literal
+            word.put(w[0] ? w : K2_P("Unknown"));
+            const std::string_view wv = word.view();
+            if (!wv.empty()) id.line.put_char(static_cast<char>(wv[0] >= 'A' && wv[0] <= 'Z' ? wv[0] + 32 : wv[0])).put(wv.substr(1));
         }
         return;
     }
