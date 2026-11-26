@@ -1849,7 +1849,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
             if (irev != 0) {
                 StrBuf<12> rv;
                 rv.put("PD ").put_u32((irev >> 28) & 0xFu).put_char('.').put_u32((irev >> 24) & 0xFu);
-                id.add(rv.view(), Ident::Solid);
+                id.add(rv.view(), Ident::Plain);
             }
             bool pps = false, avs = false;
             for (uint32_t raw : d.sink) {
@@ -2335,7 +2335,7 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
         if (irev != 0) {
             StrBuf<10> rv;
             rv.put("PD").put_u32((irev >> 28) & 0xFu).put_char('.').put_u32((irev >> 24) & 0xFu);
-            sl.add(rv.view(), Ident::Solid);
+            sl.add(rv.view(), Ident::Plain);
         }
         if (smv > 0 && sma > 0) put_va(sl.line, smv, sma);
         if (pid.valid) {
