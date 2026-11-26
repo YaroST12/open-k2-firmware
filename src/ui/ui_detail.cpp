@@ -212,7 +212,7 @@ void DetailPage::paint_flow(bool live, power::Flow flow) {
     const int16_t w = static_cast<int16_t>(text_width(kSmall, s));
     const int16_t box = static_cast<int16_t>(p.chars * kSmall.adv);
     if (box > w) gfx_fill(ctx_.content, p.x, p.y, static_cast<int16_t>(box - w), kSmall.height, kBg);
-    gfx_text(ctx_.content, kSmall, static_cast<int16_t>(p.x + box - w), p.y, s, sig == 0x80 ? kFaint : kText, kBg);
+    gfx_text(ctx_.content, kSmall, static_cast<int16_t>(p.x + box - w), p.y, s, sig == 0x80 ? kDim : kText, kBg);
 }
 
 void DetailPage::update(uint32_t now_ms) {

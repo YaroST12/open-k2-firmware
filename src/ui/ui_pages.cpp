@@ -1074,9 +1074,9 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
         if (x < c.w) kit::erase_chips(c, x, y, static_cast<int16_t>(c.w - x), kBg);   // a shorter row must not leave the old tail
         painted_ = true;
     }
-    if (!pg::put_field(pv_[0], bg, rp.view(), r ? kText : kFaint)) return false;
+    if (!pg::put_field(pv_[0], bg, rp.view(), r ? kText : kDim)) return false;
     const DpDmWord dd = dpdm_word(ctx_.fc_lines);   // the pair itself: a PD summary stays in the chips
-    if (!pg::put_field(pv_[1], bg, dd.text, dd.dim ? kFaint : kText)) return false;
+    if (!pg::put_field(pv_[1], bg, dd.text, dd.dim ? kDim : kText)) return false;
     StrBuf<16> vref;
     if (r) {
         vref.put_fixed(r->aux_mv, 2).put("V");
@@ -1086,9 +1086,9 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
             vref.put(" ").put(t.view());
         }
     } else {
-        vref.put("--");
+        vref.put("n/a");   // a dim word, never "--"
     }
-    return pg::put_field(pv_[2], bg, vref.view(), r ? kText : kFaint);
+    return pg::put_field(pv_[2], bg, vref.view(), r ? kText : kDim);
 }
 
 void LinesPage::update(uint32_t now_ms) {

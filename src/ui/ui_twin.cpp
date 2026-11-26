@@ -140,7 +140,7 @@ void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_vie
     }
     if (!r.empty()) {
         const std::string_view t = fit_data(f, r, kRightRoom, rb);
-        gfx_text(s, f, static_cast<int16_t>(kRight - text_width(f, t)), ty, t, r == "--" ? kFaint : kText, kBg);
+        gfx_text(s, f, static_cast<int16_t>(kRight - text_width(f, t)), ty, t, r == "--" ? kFaint : r.ends_with(" none") ? kDim : kText, kBg);
     }
 }
 
