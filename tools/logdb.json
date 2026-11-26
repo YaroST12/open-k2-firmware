@@ -793,6 +793,7 @@
   "796": "[FS] %u blocks, the move into the debug-ring layout waits",
   "797": "[FS] debug ring off: %s 0x%08X%s",
   "798": "[FS] card ring freed: %u sectors erased, volume %u blocks: %s",
-  "799": "[FS] card ring freed: %u sectors erased"
+  "799": "[FS] card ring freed: %u sectors erased",
+  "800": "[TCAP] saved seq=%u run=%u step=%u %u ms erases=%u\n"
  }
 }

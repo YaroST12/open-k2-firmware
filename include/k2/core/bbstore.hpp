@@ -153,6 +153,13 @@ public:
     }
     bool needs_maintenance() const { return ring_.scanned() && (ring_.first_dirty() != 0 || ring_.blank() < kSpare); }
 
+    // Counts the captures again: another user of the ring (the transition captures) erased sectors.
+    void recount() {
+        count_ = 0;
+        used_ = 0;
+        each_all([&](const Entry& e) { count_++; used_ += kHeader + e.packed_len; });
+    }
+
 private:
     ringlog::Ring& ring_;
     std::uint16_t boot_ K2_BSS_INIT(0);
@@ -182,11 +189,6 @@ private:
             if (decode(r, e)) f(e);
             return true;
         });
-    }
-    void recount() {
-        count_ = 0;
-        used_ = 0;
-        each_all([&](const Entry& e) { count_++; used_ += kHeader + e.packed_len; });
     }
 };
 

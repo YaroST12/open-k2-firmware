@@ -25,7 +25,6 @@
 #include "k2/drivers/flash.hpp"
 #include "k2/loopprobe/loop_probe.hpp"
 #include "k2/pd/emlib.hpp"
-#include "k2/pd/transcap_store.hpp"
 #include "k2/pdstress/journal.hpp"
 #include "k2/pdstress/pdstress_store.hpp"
 #include "k2/twin/library.hpp"
@@ -42,7 +41,6 @@ namespace {
 
 // The small records stay inline (no data block of their own, docs/ARCHITECTURE.md "Volume budget").
 static_assert(twin::kMaxFileBytes <= fs::kInlineMax);
-static_assert(transcap::kMetaBytes <= fs::kInlineMax);
 static_assert(rdintent::kSize <= fs::kInlineMax);
 static_assert(emlib::kFileSize <= fs::kInlineMax);
 
@@ -131,20 +129,6 @@ bool fill_rc(fs::Fs& f) {
         }
     return s.count() == rc::kMaxCards;
 }
-// Transition captures: kMaxStored + 1 pairs (a save writes the new pair before it prunes the oldest). The .tcd is the delta
-// stream of a noisy 1920-sample ring, taken as 6 KB (3 data blocks); a quiet capture is much smaller.
-constexpr std::size_t kTcdBytes = 6 * 1024;
-bool fill_tcap(fs::Fs& f) {
-    if (f.mkdir(transcap::kDir) != fs::Err::Ok) return false;
-    for (unsigned i = 1; i <= transcap::kMaxStored + 1; ++i) {
-        char p[32];
-        std::snprintf(p, sizeof p, "/tcap/%08x.tcd", i);
-        if (put_file(f, p, kTcdBytes, std::uint8_t(i)) != fs::Err::Ok) return false;
-        std::snprintf(p, sizeof p, "/tcap/%08x.tci", i);
-        if (put_file(f, p, transcap::kMetaBytes, std::uint8_t(i)) != fs::Err::Ok) return false;
-    }
-    return true;
-}
 // The battery recorder's runs: a run's record (250 B, inline) per file in /bt, the newest store::kKeep (3) kept, written
 // through the store the way a device writes them (the oldest pruned before a new file): the directory's own pair, 2 blocks.
 // Their own pair keeps the progress saves (every 10 s while a phase measures) off the root, which is the superblock pair.
@@ -201,7 +185,6 @@ const Row kRows[] = {
     {"/ps/run.rec", fill_ps, 3, true},
     {"/ps results (8 x 1376 B + 1 in flight)", fill_psr, 11, true},
     {"/twin (12 x 129 B)", fill_twin, 4},
-    {"/tcap (4 + 1 in flight)", fill_tcap, 24},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
     {"/rc (64 cards, packed)", fill_rc, 18},
     {"/jr (largest plan)", fill_journal, 7},
@@ -227,7 +210,7 @@ void test_battery_runs_and_the_real_root() {
     namespace bt = k2::battery;
     const auto real_root = [](fs::Fs& f) {
         fill_settings(f);
-        for (const char* d : {"/lp", "/ps", "/twin", "/tcap", "/emk", "/jr"}) f.mkdir(d);
+        for (const char* d : {"/lp", "/ps", "/twin", "/emk", "/jr"}) f.mkdir(d);
         fill_log(f);
     };
     std::uint32_t now = 0, before = 0, root_only = 0;
@@ -281,14 +264,15 @@ const Row* all_stores_on(std::uint32_t blocks, std::uint32_t& free, bool pdstres
 }
 
 // The volume of the ring layout holds every littlefs store at its cap (typical e-marker files), the journal of the largest
-// plan last, with 8 blocks to spare; the 66-block base volume does not (pinned: the reason the layout needs the run). The
-// default build has no PD Stress; a K2_PDSTRESS=1 (lab) build fits too.
+// plan last, with 8 blocks to spare. The default build has no PD Stress; a K2_PDSTRESS=1 (lab) build fits too. With the
+// cables and cards packed and the transition captures in the debug ring, the 66-block base volume (a unit whose run is
+// not proven free) holds them all as well, with less to spare.
 void test_all_stores_on_one_volume() {
     std::uint32_t free = 0;
     CHECK_EQ(all_stores_on(kVolume, free) == nullptr, 1);
     CHECK_EQ(free >= 8, 1);
     CHECK_EQ(all_stores_on(kVolume, free, true) == nullptr, 1);
-    CHECK_EQ(all_stores_on(kBase, free) != nullptr, 1);
+    CHECK_EQ(all_stores_on(kBase, free) == nullptr, 1);
 }
 
 // ---- the rings --------------------------------------------------------------------------------------------------------
