@@ -1378,12 +1378,13 @@ public:
     static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
     // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
     static constexpr int16_t kListY = 64;
+    static constexpr int16_t kIdLineY = 44;   // the uptime/USB line's own slice from here (text at +3 = the kit's line_y)
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);   // reads the live settings: no value cache
     void paint_identity();
     bool share_boot_info();
     int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
-    Elem foot_, id_;
+    Elem foot_, id_, line_;
     uint8_t static_step_ = 0;
     uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
     uint8_t sweep_depth_ = 1;             // Sweep depth: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()

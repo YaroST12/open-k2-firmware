@@ -451,14 +451,15 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
     }
     if (lw > 0) gfx_text(c, kLabelFont, 8, line_y, line_v, line_col, ground);
     if (lw2 > 0) gfx_text(c, kLabelFont, 8, line2_y, line2_v, line2_col, ground);
-    if (l.dash) {
-        const int16_t dy = static_cast<int16_t>(l.y + l.h - 2);
-        gfx_fill(c, 0, dy, 8, 1, kBg);
-        draw_dashed(c, 8, static_cast<int16_t>(c.w - 8), dy, kInk3, kBg);
-        gfx_fill(c, static_cast<int16_t>(c.w - 8), dy, 8, 1, kBg);
-        gfx_fill(c, 0, static_cast<int16_t>(dy + 1), c.w, 1, kBg);
-    }
+    if (l.dash) ident_dash(c, static_cast<int16_t>(l.y + l.h - 2));
     return true;
+}
+
+void ident_dash(const Surface &c, int16_t dy) {
+    gfx_fill(c, 0, dy, 8, 1, kBg);
+    draw_dashed(c, 8, static_cast<int16_t>(c.w - 8), dy, kInk3, kBg);
+    gfx_fill(c, static_cast<int16_t>(c.w - 8), dy, 8, 1, kBg);
+    gfx_fill(c, 0, static_cast<int16_t>(dy + 1), c.w, 1, kBg);
 }
 
 void fill_list_gap(const Surface &s, int16_t y) {

@@ -371,6 +371,8 @@ inline constexpr IdentLayout kIdBand{kIdY, static_cast<int16_t>(kPlaceListY - kI
 // Paints the block when its content hash moved from `sig` (or `full`); sig is updated.
 bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr,
                     const IdentLayout &l = kIdBand);
+// The identity block's closing rows at dy: the dashed rule, then a ground row.
+void ident_dash(const Surface &c, int16_t dy);
 // Initialises n value cells (white on kBg) at the layout's value box of each row.
 // `chars` (optional, n entries) narrows each cell to its own worst-case width; a right-aligned cell keeps the layout's right
 // edge (value_x + value_chars * advance), so a repaint never reaches a long key to its left.
