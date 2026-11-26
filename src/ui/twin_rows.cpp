@@ -3,7 +3,6 @@
 #include "k2/ui/twin_rows.hpp"
 
 #include "k2/core/strpack.hpp"
-#include "k2/twin/wire.hpp"
 #include "k2/ui/home_model.hpp"
 
 namespace k2::twin_rows {
@@ -166,15 +165,6 @@ int row(const twin::Twin &t, int index, Row &out) {
         put_pdo(v, src);
         e.lines(K2_P("Against"), v.view(), kFUnits);
     }
-
-    e.section();
-    char u[twin::wire::kUsbText + 1];
-    twin::wire::usb_text(t, twin::wire::kUsbDeclared, u);
-    if (*u) e.lines(K2_P("Declared"), u);
-    else e.put(K2_P("Declared"), K2_P("not asked"), kFDim);
-    twin::wire::usb_text(t, twin::wire::kUsbObserved, u);
-    if (*u) e.lines(K2_P("Observed"), u);
-    else e.put(K2_P("Observed"), K2_P("not seen"), kFDim);
 
     if (t.decl.n_svids || t.decl.n_modes) {
         e.section();

@@ -98,8 +98,7 @@ void test_rows_sparse() {
               "Learned=inline sniff|R;PD=rev 3.x;"
               "VID:PID=not asked|R|D;"
               "Fixed=5V 3A|R;Var=5-20V 3.2A;"
-              "Position=4, Fixed|R;Asked=20V 3.25A;Against=20V 3.25A;"
-              "Declared=not asked|R|D;Observed=not seen|D;");
+              "Position=4, Fixed|R;Asked=20V 3.25A;Against=20V 3.25A;");
 }
 
 void test_rows_full() {

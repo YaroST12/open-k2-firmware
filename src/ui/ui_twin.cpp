@@ -66,8 +66,9 @@ constexpr const char *kNotes[] = {
     "charger refused 20V", "no PS_RDY at 20V", "charger reset at 20V", "out of band 20.0V", "asks the charger for 20V5A",
     "asks for PPS 20.5V5A",
     "wakes the charger first", "waking the charger", "charger has not offered",
+    "no charger: device is source",
 };
-constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17;
+constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18;
 // What limits the contract, right-aligned to kRight: clear of the hairline by 4 px at font 12 (the contract line carries the amps).
 constexpr const char *kLimit[] = {"full power", "limit: device", "limit: charger", "limit: cable"};
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
@@ -142,7 +143,7 @@ void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_vie
     char lb[kFitBuf], rb[kFitBuf];
     if (!l.empty()) {
         const std::string_view t = fit_data(f, l, kLeftRoom, lb);
-        gfx_text(s, f, kLeft, ty, t, l == "--" ? kFaint : kText, kBg);
+        gfx_text(s, f, kLeft, ty, t, l == "--" ? kFaint : l == "none" ? kDim : kText, kBg);
     }
     if (!r.empty()) {
         const std::string_view t = fit_data(f, r, kRightRoom, rb);
@@ -259,6 +260,7 @@ void TwinPage::leave() {
     n_ = 0;
     full_ = 0;
     have_caps_ = false;
+    dev_src_ = twin_hw::source_is_device();   // a phone alone powering the K2: its 5 V is no charger's offer
     twin::Twin t, det_copy;
     bool have_det = false;
     for (unsigned i = 0; i < found && i < seqs.size(); i++) {
@@ -275,7 +277,7 @@ void TwinPage::leave() {
         if (detail_ && e.seq == det_seq_) { det_copy = t; have_det = true; }
     }
     offer_.clear();
-    put_top_offer(offer_, pd::active_caps());
+    if (!dev_src_) put_top_offer(offer_, pd::active_caps());
     gen_ = storage::generation();
     stamp_ = twin_hw::predict_stamp();
     loaded_ = true;
@@ -302,7 +304,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     if (!e.have) {   // no list to predict from: a charger waiting on the plug is a charger that has not offered yet
         if (running_this && twin_hw::live().waking()) out.put(kNotes[kNoteWaking]);
         else if (running_this) out.put(kNotes[2]);
-        else out.put(wake_ok_ ? kNotes[kNoteSilent] : kNotes[0]);
+        else out.put(dev_src_ ? kNotes[kNoteDevice] : wake_ok_ ? kNotes[kNoteSilent] : kNotes[0]);
         return;
     }
     if (running_this) {
@@ -593,7 +595,9 @@ void TwinPage::learn_row(uint32_t now_ms) {
     const pd::Link &link = ctx_.ui->link();
     const bool inline_link = link.inline_mode() || ctx_.inline_mode;
     const int32_t vbus = ctx_.pm_online ? ctx_.vbus_fast_mv : -1;
-    const bool alone = pd::identify_alone(inline_link, ctx_.pm_online, vbus, fusb302::caps_this_attach(), link.wait_kind());
+    // A dual-role device powering the K2 alone (a phone's own 5 V) is read the same way; a charger never is.
+    const bool alone = pd::identify_alone(inline_link, ctx_.pm_online, vbus, fusb302::caps_this_attach(), link.wait_kind()) ||
+                       twin_hw::source_is_device();
     const bool dark = vbus >= 0 && vbus < pd::kDetachVbusMv && !pd::active_caps().valid;   // no VBUS and no charger listing
     const twin::LearnPath path = twin::learn_path(alone, inline_link, fusb302::identify_current(), dark);
     if (path != twin::LearnPath::Interrogate) arm_ = Arm::None;   // the device left the link between the two presses
@@ -788,8 +792,8 @@ void TwinPage::delete_twin() {
 // ---- detail layout ----------------------------------------------------------------------------------------------------------
 
 // The InfoBlock texts of the open twin, two columns under the Source / device header: the charger's offer on the left (its
-// fixed span, then its PPS range), the device's wants on the right (its fixed levels, then its PPS range), and what the device
-// declared on USB as the last right-hand fact. Rows: fixed levels, PPS ranges (only when either side lists one), USB.
+// fixed span, then its PPS range), the device's wants on the right (its fixed levels, then its PPS range).
+// Rows: fixed levels, PPS ranges (only when either side lists one). USB stays off the screen (unreliable); the shell has it.
 void TwinPage::build_info(const twin::Twin &det) {
     info_n_ = 0;
     auto add = [&](const StrBuf<24> &l, const StrBuf<24> &r) {
@@ -825,7 +829,7 @@ void TwinPage::build_info(const twin::Twin &det) {
     const pd::SourceCaps &caps = pd::active_caps();
     uint32_t lo = 0, hi = 0, ma = 0, mw = 0, plo = 0, phi = 0, pma = 0, nfixed = 0;
     StrBuf<40> levels;                                       // the fixed voltages, "5 9 15 20V" (V once, on the last)
-    for (std::size_t i = 0; caps.valid && i < caps.num_pdos && i < caps.pdos.size(); i++) {
+    for (std::size_t i = 0; caps.valid && !dev_src_ && i < caps.num_pdos && i < caps.pdos.size(); i++) {
         const pd::Pdo &p = caps.pdos[i];
         if (p.type == pd::PdoType::Fixed) {
             lo = lo ? std::min<uint32_t>(lo, p.max_mv) : p.max_mv;
@@ -858,19 +862,10 @@ void TwinPage::build_info(const twin::Twin &det) {
         }
     }
     if (phi) range(pps, "PPS ", plo, phi, pma);
-    if (fixed.view().empty()) fixed.put("--");    // nothing known: a faint "--" on its side
+    if (fixed.view().empty()) fixed.put(dev_src_ ? "none" : "--");    // nothing known: faint "--"; a device source: dim "none"
     if (wfixed.view().empty()) wfixed.put("--");
     add(fixed, wfixed);
     if (!pps.view().empty() || !wpps.view().empty()) add(pps, wpps);
-    // USB, a device fact: what it declared while alone ("USB 2.0 480M").
-    char u[40];
-    twin::declared_text(det.id_hi, det.decl, u);
-    std::string_view uv(u);
-    if (uv.substr(0, 4) == "USB ") uv.remove_prefix(4);
-    fixed.clear();
-    wpps.clear();
-    wpps.put("USB ").put(uv != "-" ? uv : "none");
-    add(fixed, wpps);
 }
 
 int16_t TwinPage::line_h(int i) const {
@@ -935,7 +930,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         const int16_t gx = static_cast<int16_t>(kLeft + text_width(kLabelFont, word) + 4);
         StrBuf<8> v;
         if (have) put_w(v, e->out.mw);
-        else v.put("--");
+        else v.put(dev_src_ ? "none" : "--");
         gfx_text(s, kMid, gx, vy, v.view(), ink, kBg);
         v.clear();
         // No sink PDOs learned: what the device wants is unknown, never "0W". Its live draw stands there instead.
@@ -962,8 +957,8 @@ void TwinPage::paint_line(int i, int16_t y) {
     }
     case 3: {   // "12V3A" (volts, amps in their colours) and what limits it
         paint_split(s, y, kContractH);
-        if (!have) {
-            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), "--", kFaint, kBg);
+        if (!have) {   // a device as the source: a dim word, there is no charger to compare
+            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), dev_src_ ? "no charger" : "--", dev_src_ ? kDim : kFaint, kBg);
             return;
         }
         StrBuf<12> v, a;

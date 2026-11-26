@@ -13,6 +13,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/emk_spoof.hpp"
+#include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_source.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/twin/usbdata.hpp"
@@ -147,9 +148,14 @@ twin::Facts facts_now() {
     return f;
 }
 
+bool source_is_device() {
+    const pd::SourceCaps& caps = pd::active_caps();
+    return pd::source_is_device(fusb302::inline_mode(), caps.valid, caps.num_pdos ? caps.pdos[0].raw : 0u);
+}
+
 bool predict(const twin::Twin& t, twin::Outcome& out) {
     const pd::SourceCaps& caps = pd::active_caps();   // the debug fake list too: `twin predict` is a calculation
-    if (!caps.valid) return false;
+    if (!caps.valid || source_is_device()) return false;
     out = twin::predict(t, caps, facts_now());
     return true;
 }

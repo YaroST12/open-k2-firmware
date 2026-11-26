@@ -220,7 +220,7 @@ void test_detail_opens_and_closes() {
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
-    CHECK_EQ(ui.twin_page().first_line(), 1);                // four actions: one body line scrolls off for Delete twin
+    CHECK_EQ(ui.twin_page().first_line(), 0);                // no USB row: all four actions fit under the body
     press(ui, Button::Plus);                     // clamped
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
     for (int i = 0; i < 3; i++) press(ui, Button::Minus);
@@ -286,6 +286,52 @@ void test_device_column_shows_variable() {
     CHECK_STR(std::string(ui.twin_page().info_right(1)).c_str(), "var 5-20V 3.2A");
     CHECK_STR(std::string(ui.twin_page().info_left(1)).c_str(), "PPS 5-20V 3A");
     press(ui, Button::Back);
+}
+
+// A dual-role phone alone powering the K2 (5 V 0.9 A, DRP + USB comms): no prediction, the no-charger state everywhere; a
+// charger's list still predicts.
+void phone_source() {
+    g_stub.caps = {};
+    g_stub.caps.valid = true;
+    g_stub.caps.spec_rev = 2;
+    g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(0x3601905Au);
+}
+
+void test_device_source_predicts_nothing() {
+    reset();
+    stub_twin_add("Device 65W", {0x0001912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u});
+    twin::Outcome o;
+    twin::Twin t;
+    t.pdos[t.num_pdos++] = 0x0001912Cu;
+    CHECK_EQ(twin_hw::predict(t, o) ? 1 : 0, 1);   // the C1 charger predicts
+    phone_source();
+    CHECK_EQ(twin_hw::predict(t, o) ? 1 : 0, 0);
+    Ui &ui = open_page();
+    CHECK_STR(note_of(ui, 0).c_str(), "no charger: device is source");
+    open_twin(ui, 0);
+    CHECK_STR(std::string(ui.twin_page().info_left(0)).c_str(), "none");
+    CHECK_EQ(int(plain_of(ui, 1).text_color), int(kDim));   // Prove live dim
+    press(ui, Button::Back);
+}
+
+void test_learn_reads_a_device_source() {
+    reset();
+    phone_source();
+    g_stub.pm_online = true;
+    g_stub.pm.vbus_mv = 5000;
+    Ui &ui = open_page();
+    g_stub.ident.state = pd::IdState::Running;
+    press(ui, Button::Ok);                          // the Learn row (no twins)
+    CHECK_EQ(g_stub.identifies, 1);
+    CHECK_EQ(ui.twin_page().reading() ? 1 : 0, 1);
+
+    reset();                                        // a charger is never read as a device
+    g_stub.pm_online = true;
+    g_stub.pm.vbus_mv = 5000;
+    Ui &ui2 = open_page();
+    press(ui2, Button::Ok);
+    CHECK_EQ(g_stub.identifies, 0);
+    CHECK_EQ(ui2.twin_page().reading() ? 1 : 0, 0);
 }
 
 void test_source_column_lists_fixed_levels() {
@@ -978,6 +1024,8 @@ int main() {
     test_delete_confirm();
     test_source_column_lists_fixed_levels();
     test_device_column_shows_variable();
+    test_device_source_predicts_nothing();
+    test_learn_reads_a_device_source();
     test_details_page();
     test_arm_confirm_run();
     test_reject_is_a_fail();

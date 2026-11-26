@@ -13,7 +13,7 @@
 //    (twin_hw::inline_start; the footer says "Resetting the link" / "Asking the device").
 //  Detail: TopBar "Twin"; the name; the gets / wants block (font 24 watts, a bar of what it gets against what it wants, the
 //    contract and what limits it, numbers graded green / amber / red); a header "Source" | name and a 1 px hairline split the
-//    block: the charger's facts left, the device's right (fixed levels, PPS ranges, USB); then action rows Prove live, Re-learn from device,
+//    block: the charger's facts left, the device's right (fixed levels, PPS ranges); then action rows Prove live, Re-learn from device,
 //    Delete twin. The page scrolls by whole lines so the focused action is on screen. Prove live and Delete arm a kit
 //    ActionCell (CONFIRM, 5 s drain) like the charger test's START; the proof then shows Asked / VBUS in that box.
 // A device inline behind a charger that listed nothing (the K2 joined after the contract): the list gets a last row, "Ask charger
@@ -59,7 +59,7 @@ public:
     bool asking_again() const { return renego_wait_; }   // this page's inline Hard Reset was sent; the charger has not listed yet
     bool asking() const { return iq_wait_; }       // this page's inline interrogation is running
     std::string_view footer() const { return foot_text_.view(); }   // what the footer shows now (tests, remote screenshots)
-    // The detail's facts rows (0 fixed levels, 1 PPS ranges when listed, then USB): the charger's text on the left, the device's on the right.
+    // The detail's facts rows (0 fixed levels, 1 PPS ranges when listed): the charger's text on the left, the device's on the right.
     std::string_view info_left(int i) const { return info_l_[static_cast<std::size_t>(i)].view(); }
     std::string_view info_right(int i) const { return info_r_[static_cast<std::size_t>(i)].view(); }
     // Row `index` as the list (or the detail's action list) paints it (views stay valid until the next call into the page).
@@ -118,6 +118,7 @@ private:
     int n_ = 0;
     int full_ = 0;
     bool have_caps_ = false;
+    bool dev_src_ = false;                                   // the partner powering the K2 is a device alone (twin_hw::source_is_device)
     bool loaded_ = false;
     bool wake_ok_ = false;                                   // no list, a charger waits on the plug: Prove live may wake it (twin_hw::can_wake)
     bool hide_proof_ = false;                                // another charger since the last run: its verdicts no longer apply
@@ -150,9 +151,9 @@ private:
     int first_ = 0;                                          // body lines scrolled off the top
     int16_t box_y_ = kit::kListBottom;                       // top of the action box (rows, the armed cell, the proof)
     uint32_t det_sig_ = 0;                                   // what the body was last painted from (0 = repaint)
-    int info_n_ = 0;                                         // InfoBlock lines: 2..3 (fixed levels, PPS ranges, USB)
-    std::array<StrBuf<24>, 3> info_l_{};                     // the charger's facts, left column
-    std::array<StrBuf<24>, 3> info_r_{};                     // the device's facts, right column
+    int info_n_ = 0;                                         // InfoBlock lines: 2..3 (fixed levels, PPS ranges)
+    std::array<StrBuf<24>, 2> info_l_{};                     // the charger's facts, left column
+    std::array<StrBuf<24>, 2> info_r_{};                     // the device's facts, right column
     kit::ActionCell cell_;
     bool details_ = false;                                   // the Details page is open (over the detail)
     int dfirst_ = 0;                                         // its first shown row (PLUS / MINUS scroll)
