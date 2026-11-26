@@ -83,6 +83,7 @@ FlashIo g_io;
 ringlog::Ring g_cards(g_io, flash::kCardRingBase, flash::kCardRingSectors, report_card::kRingKind, report_card::kRingReserve);
 ringlog::Ring g_bb(g_io, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
 bool g_rings = false;
+Storage g_storage;
 
 void init_rings() {
     if (g_rings || !g_fs.ready() || !g_fs.grown() || !flash::fs_run_open()) return;
@@ -197,6 +198,22 @@ void grow() {
         break;
     }
     init_rings();
+    g_storage = {g_rings ? Rings::On : r.outcome == fsgrow::Outcome::NotBlank ? Rings::NotFree
+                 : r.outcome == fsgrow::Outcome::LegacyPending ? Rings::LegacyPending : Rings::Off, r.addr};
+    if (!g_rings)   // every boot while off: cards and Black Box captures are not saved
+        K2LOG("[FS] card/BB storage off: %s 0x%08X%s", g_storage.rings == Rings::NotFree ? K2_P("run not free at") : K2_P("state"),
+              unsigned(g_storage.rings == Rings::NotFree ? r.addr : unsigned(g_storage.rings)),
+              g_storage.rings == Rings::NotFree && r.addr < flash::kCardRingBase ? K2_P(", run fs reclaim") : "");
+}
+
+Storage storage() { return g_storage; }
+
+fsgrow::ReclaimResult reclaim(bool confirm) {
+    GrowEnv env;
+    const fsgrow::ReclaimResult r = fsgrow::reclaim(g_fs, env, confirm);
+    K2LOG("[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u", confirm ? "" : K2_P(" (dry run)"), unsigned(r.outcome), unsigned(r.addr),
+          unsigned(r.sectors));
+    return r;
 }
 
 }  // namespace k2::fs

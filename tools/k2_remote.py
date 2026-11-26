@@ -1063,7 +1063,53 @@ def decode_memory(p):
     r["level"] = ("unknown" if not r["ok"] else "ok" if free is None or not blocks
                   else "error" if free * 100 < blocks * MEM_FS_ERROR_PCT
                   else "caution" if free * 100 < blocks * MEM_FS_CAUTION_PCT else "ok")
+    # Card / Black Box storage (k2::fs::Rings), 5 more bytes since the ring fix; None on older firmware.
+    r["rings"], r["rings_addr"] = None, 0
+    if len(p) >= MEMORY_PAYLOAD + 5:
+        r["rings"] = _name_of(RINGS_STATES, p[47])
+        r["rings_addr"] = int.from_bytes(p[48:52], "little")
     return r
+
+
+RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off")   # k2::fs::Rings
+CARD_RING_BASE = 0x080EE800   # flash::kCardRingBase: below it the run is the volume part, which `fs reclaim` frees
+
+
+def render_rings(r):
+    s = r["rings"]
+    if s == "on":
+        return "card/BB storage: on"
+    if s == "run-not-free":
+        hint = ", run `fs reclaim`" if r["rings_addr"] < CARD_RING_BASE else ""
+        return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}{hint}"
+    if s == "legacy-pending":
+        return "card/BB storage: off, legacy wipe pending"
+    return "card/BB storage: off"
+
+
+RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed")   # fsgrow::Reclaim
+STORE_OP_RECLAIM = 4
+
+
+def cmd_fs(link, a):
+    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm)."""
+    p = link.call(CMD_STORE, bytes([STORE_OP_RECLAIM, 1] if a.confirm else [STORE_OP_RECLAIM])).payload
+    _need(p, 6, "fs reclaim")
+    return {"action": "reclaim", "outcome": _name_of(RECLAIM_OUTCOMES, p[0]), "sectors": p[1],
+            "addr": int.from_bytes(p[2:6], "little")}
+
+
+def render_fs(r):
+    o, n, a = r["outcome"], r["sectors"], r["addr"]
+    return {"erased": f"reclaim: erased {n} sectors from 0x{a:08X}; reboot the K2 to grow the volume and turn card/BB storage on",
+            "would-erase": f"reclaim: would erase {n} sectors from 0x{a:08X} (the volume part of the run; cards and Black Box "
+                           "records stay); run again with --confirm",
+            "not-needed": "reclaim: nothing to do (the volume is grown or the run is free)",
+            "not-mounted": "reclaim: the file system is not mounted",
+            "legacy-pending": "reclaim: refused, the legacy wipe has not run yet",
+            "ring-not-ours": f"reclaim: refused, ring sector 0x{a:08X} holds data that is not ours (an erase of the volume part "
+                             "would not help)",
+            "erase-failed": f"reclaim: erase failed at 0x{a:08X} after {n} sectors; run it again"}.get(o, f"reclaim: {o}")
 
 
 def cmd_memory(link, a):
@@ -1149,6 +1195,8 @@ def render_memory(r):
     else:
         lines.append(f"files          {r['fs_blocks']} blocks, usage not measured yet")
     lines.append(f"firmware image {kb(r['image_bytes'])} of {kb(r['flash_bytes'])} ({kb(r['image_free'])} free)")
+    if r.get("rings") is not None:
+        lines.append(render_rings(r))
     return "\n".join(lines)
 
 
@@ -5864,6 +5912,8 @@ def _render(name, r):
         return render_bootinfo(r)
     if name == "memory":
         return render_memory(r)
+    if name == "fs":
+        return render_fs(r)
     if name == "power":
         return render_power(r)
     if name == "factory-wipe":
@@ -5965,7 +6015,7 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
             "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
             "mi-cable-auth": cmd_mi_cable_auth,
-            "twin": cmd_twin}
+            "twin": cmd_twin, "fs": cmd_fs}
 
 
 def _add_lease_args(parser):
@@ -6318,6 +6368,11 @@ def build_parser():
     sss.add_parser("save-emarker", help="save the inline cable into the saved-cable library (same as emarker save)")
     sss.add_parser("save-log", help="save the recent log text to flash (shown as SAVEDLOG.TXT)")
     sub.add_parser("reboot", help="reset the K2")
+    sfs = sub.add_parser("fs", help="file system maintenance")
+    sfsc = sfs.add_subparsers(dest="fs_cmd", required=True)
+    sfr = sfsc.add_parser("reclaim", help="free the volume part of the run when foreign data blocks the grow (card/BB storage "
+                          "off); without --confirm it only reports what it would erase")
+    sfr.add_argument("--confirm", action="store_true", help="erase (the volume part only; rings and kept pages stay)")
     sdf = sub.add_parser("dfu", help="reset into the bootloader (clears the app marker)")
     sdf.add_argument("--confirm", action="store_true", required=True,
                      help="required: the K2 stays in DFU until it is flashed again")

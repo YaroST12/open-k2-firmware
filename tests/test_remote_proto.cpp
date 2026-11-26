@@ -1978,11 +1978,11 @@ static void test_loop_probe() {
     check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});
 }
 
-// MEMORY (0x36): the memstat snapshot on the wire, 47 bytes little endian; a payload is BadLength.
+// MEMORY (0x36): the memstat snapshot on the wire, 52 bytes little endian; a payload is BadLength.
 static void test_memory() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x36, 1, {}), r), 1);
-    check_header(r, 0x36, 1, Status::Ok, 47);
+    check_header(r, 0x36, 1, Status::Ok, 52);
     check_bytes(r, kRspHeader, {
         0x00, 0x80, 0x01, 0x00,       // ram_total 98304
         0x00, 0x10, 0x01, 0x00,       // ram_static 0x11000
@@ -1996,7 +1996,9 @@ static void test_memory() {
         0x00, 0x50, 0x0A, 0x00,       // image_bytes 0xA5000
         0x34, 0x12, 0x0B, 0x00,       // flash_bytes 0xB1234
         0x00, 0x08,                   // fs_block_bytes 2048
-        0x03});                       // flags: fs_valid + ok
+        0x03,                         // flags: fs_valid + ok
+        0x01,                         // rings: off, run not free
+        0x00, 0x50, 0x0E, 0x08});     // at 0x080E5000
     CHECK_EQ(run(f, request(0x36, 2, {0}), r), 1);
     check_header(r, 0x36, 2, Status::BadLength, 0);
 }
@@ -3088,13 +3090,31 @@ static void test_store() {
     check_header(r, 0x60, 3, Status::BadArg, 0);
     CHECK_EQ(f.store_calls, 0);
     // unknown op, bare list with a stray byte, empty payload
-    CHECK_EQ(run(f, request(0x60, 9, {4}), r), 1);
+    CHECK_EQ(run(f, request(0x60, 9, {5}), r), 1);
     check_header(r, 0x60, 9, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 10, {0, 0}), r), 1);
     check_header(r, 0x60, 10, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x60, 11, {}), r), 1);
     check_header(r, 0x60, 11, Status::BadLength, 0);
     CHECK_EQ(f.store_calls, 0);
+    // reclaim: [4] counts, [4, 1] erases; [outcome, sectors, addr u32]
+    CHECK_EQ(run(f, request(0x60, 12, {4}), r), 1);
+    check_header(r, 0x60, 12, Status::Ok, 6);
+    check_bytes(r, kRspHeader, {1, 19, 0x00, 0x50, 0x0E, 0x08});
+    CHECK_EQ(f.reclaim_confirm, 0);
+    CHECK_EQ(run(f, request(0x60, 13, {4, 1}), r), 1);
+    check_header(r, 0x60, 13, Status::Ok, 6);
+    CHECK_EQ(f.reclaim_confirm, 1);
+    CHECK_EQ(run(f, request(0x60, 14, {4, 2}), r), 1);
+    check_header(r, 0x60, 14, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x60, 15, {4, 1, 0}), r), 1);
+    check_header(r, 0x60, 15, Status::BadLength, 0);
+    f.ports_busy_value = true;
+    f.reclaim_calls = 0;
+    CHECK_EQ(run(f, request(0x60, 16, {4, 1}), r), 1);
+    check_header(r, 0x60, 16, Status::Busy, 0);
+    CHECK_EQ(f.reclaim_calls, 0);
+    f.ports_busy_value = false;
 }
 
 static void test_charger_test_wire() {

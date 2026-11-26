@@ -151,6 +151,7 @@ public:
     remote::Status fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t flags);
     remote::FcInfo fc_info();
     remote::StoreInfo store_cmd(uint8_t op, uint8_t slot);   // explicit flash-store actions (k2::storage)
+    remote::ReclaimInfo fs_reclaim(bool confirm);            // Store op 4 (k2::fs::reclaim)
     void cable_r_reset();
     void cable_r_mode(bool kelvin);
     remote::CableRInfo cable_r_info();

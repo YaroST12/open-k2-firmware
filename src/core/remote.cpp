@@ -1345,6 +1345,11 @@ remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t fl
     return f == fctrig::Fail::Busy ? remote::Status::Busy : remote::Status::BadArg;
 }
 
+remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
+    const fsgrow::ReclaimResult r = fs::reclaim(confirm);
+    return {uint8_t(r.outcome), r.sectors, r.addr};
+}
+
 remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     storage::Result r;
     switch (op) {

@@ -49,6 +49,9 @@ void poll(std::uint32_t now_ms, bool may_walk) {
         g.ok = true;
     }
     fs::Fs& f = fs::instance();
+    const fs::Storage st = fs::storage();
+    g.rings = static_cast<std::uint8_t>(st.rings);
+    g.rings_addr = st.addr;
     g.fs_blocks = f.block_count();
     g.fs_block_bytes = static_cast<std::uint16_t>(fs::kBlockSize);
     if (f.used_known()) {

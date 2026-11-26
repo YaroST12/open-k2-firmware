@@ -2371,6 +2371,13 @@ test("memory: decode the 47-byte payload", () => {
   assert.equal(m.heap, "none");
   assert.equal(m.fs_free, 0, "more used than blocks clamps to zero, never negative");
   assert.equal(m.image_free, 0xB1234 - 0xA5000);
+  assert.equal(m.rings, null, "47 bytes: older firmware, no storage state");
+});
+
+test("memory: the 52-byte payload carries the card/BB storage state", () => {
+  const m = P.decodeMemory(Uint8Array.from([...MEMORY, 0x01, 0x00, 0x50, 0x0E, 0x08]));
+  assert.equal(m.rings, "run-not-free");
+  assert.equal(m.rings_addr, 0x080E5000);
 });
 
 test("memory: only the file storage warns, under 20 % and 10 % free; unknown until the firmware has polled", () => {
