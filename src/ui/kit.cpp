@@ -365,6 +365,32 @@ int draw_chip_frame(const Surface &s, int16_t x, int16_t y, std::string_view tex
 
 static_assert(8 + 32 * 6 <= 208 - 4, "the identity line's 32 cells of font 12 fit beside the lane");
 
+namespace {
+// The end of the quantity starting at `i` (its unit letter included), or 0 when none starts there. A quantity starts a word or
+// follows another one ("12V3A") and ends a word or runs into the next quantity.
+std::size_t quantity_end(std::string_view s, std::size_t i, bool after_unit) {
+    const auto num = [](char c) { return (c >= '0' && c <= '9') || c == '.' || c == '-'; };
+    if (i >= s.size() || s[i] < '0' || s[i] > '9' || (i > 0 && s[i - 1] != ' ' && !after_unit)) return 0;
+    std::size_t j = i;
+    while (j < s.size() && num(s[j])) j++;
+    if (j >= s.size() || (s[j] != 'V' && s[j] != 'A' && s[j] != 'W')) return 0;
+    if (j + 1 < s.size() && s[j + 1] != ' ' && (s[j + 1] < '0' || s[j + 1] > '9')) return 0;
+    return j + 1;
+}
+}  // namespace
+
+std::size_t unit_run(std::string_view s, std::size_t at, char &unit) {
+    const bool after = at > 0 && (s[at - 1] == 'V' || s[at - 1] == 'A' || s[at - 1] == 'W');
+    if (const std::size_t e = quantity_end(s, at, after)) {
+        unit = s[e - 1];
+        return e;
+    }
+    unit = 0;
+    std::size_t j = at + 1;
+    while (j < s.size() && !quantity_end(s, j, false)) j++;
+    return j;
+}
+
 bool id_line_put(StrBufBase &line, std::string_view seg) {
     if (seg.empty()) return true;
     if (text_width(kLabelFont, line.view()) + text_width(kLabelFont, seg) > static_cast<int>(kIdLineCells) * 6) return false;

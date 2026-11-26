@@ -387,7 +387,7 @@ K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
     uint32_t h = mix_u32(static_cast<uint32_t>(r.marker) | (static_cast<uint32_t>(r.state) << 4) |
                        (static_cast<uint32_t>(r.icon) << 8) | (static_cast<uint32_t>(r.chevron) << 16) |
                        (static_cast<uint32_t>(focused) << 17) |
-                       (static_cast<uint32_t>(r.section_before) << 19));
+                       (static_cast<uint32_t>(r.section_before) << 19) | (static_cast<uint32_t>(r.tail_units) << 20));
     h = mix_u32(h, r.marker_color | (static_cast<uint32_t>(r.text_color) << 16));
     h = mix_u32(h, r.tail_color | (static_cast<uint32_t>(r.tail_tint) << 16));
     h = mix(h, r.text);
@@ -487,6 +487,15 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         gfx_fill_panel(gfx_native_rect(s, px0, py, static_cast<int16_t>(pill_w), kPillH), sp.tail_tint);
         gfx_text(s, kLabelFont, static_cast<int16_t>(px0 + 4), static_cast<int16_t>(py + 1), tail_v,
                  sp.tail_color, sp.tail_tint);
+    } else if (!tail_v.empty() && sp.tail_units) {
+        for (std::size_t at = 0; at < tail_v.size();) {
+            char u = 0;
+            const std::size_t end = unit_run(tail_v, at, u);
+            const uint16_t ink = u == 'V' ? kVolt : u == 'A' ? kAmp : u == 'W' ? kWatt : sp.tail_color;
+            // dx, not a moved origin: the landscape map stretches origins, a continued run must not move
+            gfx_text(s, kSmall, tail_x, ty, tail_v.substr(at, end - at), ink, bg, static_cast<int16_t>(text_width(kSmall, tail_v.substr(0, at))));
+            at = end;
+        }
     } else if (!tail_v.empty()) {
         gfx_text(s, kSmall, tail_x, ty, tail_v, sp.tail_color, bg);
     }
