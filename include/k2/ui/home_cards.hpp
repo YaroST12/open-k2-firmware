@@ -81,6 +81,10 @@ int fmt_drop(std::span<char> out, uint32_t drop_mv);
 enum class DropState : uint8_t { None, NoIdle, NeedLoad, Value };
 struct Drop { DropState state = DropState::None; uint32_t mv = 0; };
 Drop drop_of(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, int32_t vbus_mv, int32_t ibus_ma);
+// The Home DROP box value: drop_of's two-point drop, else (current above 50 mA) the idle reference or, without one,
+// the settled contract level `level_mv`, minus VBUS. 0 when not live or rising.
+uint32_t drop_mv(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, uint32_t level_mv, int32_t vbus_mv,
+                 int32_t ibus_ma);
 
 // ---- cards -------------------------------------------------------------------------------------
 // The Home cards the attention picks from (Attention below); the boxes cycle through BoxCycler.

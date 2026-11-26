@@ -151,6 +151,12 @@ static void test_drop_state() {
     CHECK_EQ(static_cast<int>(d.state), static_cast<int>(S::Value));
     CHECK_EQ(d.mv, 123u);
     CHECK_EQ(drop_of(true, true, 20000, 100, 20050, 2000).mv, 0u);  // a rise is no drop: 0, never a sign
+    // The Home DROP box value: the two-point drop, else the idle or settled level minus VBUS once current flows.
+    CHECK_EQ(drop_mv(true, true, 20000, 100, 0, 19877, 1100), 123u);
+    CHECK_EQ(drop_mv(true, true, 20000, 100, 0, 19950, 500), 50u);     // under the step: idle reference
+    CHECK_EQ(drop_mv(true, false, 0, 0, 20000, 19900, 500), 100u);     // no idle: the settled level
+    CHECK_EQ(drop_mv(true, false, 0, 0, 20000, 19900, 50), 0u);        // no current
+    CHECK_EQ(drop_mv(false, true, 20000, 100, 0, 19877, 1100), 0u);    // not live
     // Every text of the card fits its 74 px (font 16: 9 characters; font 12: 12).
     char t[12];
     CHECK_EQ(fmt_drop(t, 9999) <= 9, 1);

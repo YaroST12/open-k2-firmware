@@ -126,16 +126,9 @@ uint32_t sig_items(uint32_t h, std::span<const hm::Item> items) {
     return h;
 }
 
-// Effective drop voltage (mV) for the Home DROP box: prefer cable_r::Meter's measured idle reference
-// whenever current is flowing (even < 1 A step), and fall back to the settled contract level (sag_level_mv)
-// when no idle reference was captured (e.g. plugged in under load or PD negotiated while under load).
 uint32_t effective_drop_mv(bool live, const cable_r::Meter &cable, uint32_t sag_level_mv,
                            int32_t v_mv, int32_t a_ma) {
-    const hm::Drop d = hm::drop_of(live, cable.has_idle(), cable.idle_mv(), cable.idle_ma(), v_mv, a_ma);
-    if (d.state == hm::DropState::Value) return d.mv;
-    if (!live || a_ma <= 50) return 0;
-    const int32_t ref_mv = cable.has_idle() ? cable.idle_mv() : static_cast<int32_t>(sag_level_mv);
-    return ref_mv > v_mv ? static_cast<uint32_t>(ref_mv - v_mv) : 0u;
+    return hm::drop_mv(live, cable.has_idle(), cable.idle_mv(), cable.idle_ma(), sag_level_mv, v_mv, a_ma);
 }
 
 }  // namespace
