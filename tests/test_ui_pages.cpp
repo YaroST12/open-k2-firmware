@@ -2434,6 +2434,7 @@ static void test_memory_page_scrub() {
 static void set_caps_65w() {
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.spec_rev = 2;
+    g_stub.caps.active_cc = 1;   // attached: a tick's detach edge would clear the list
     const pd::Pdo p[4] = {{pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000}, {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
                           {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000}, {pd::PdoType::Fixed, 0, 20000, 20000, 3250, 65000}};
     for (int i = 0; i < 4; i++) {
@@ -2658,29 +2659,28 @@ static void test_pd_limit_va_lists() {
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = p[i];
     uint32_t t = open_limit_row(ui, 20000);
     const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
-    key(Button::Ok);                                          // Protocols (row 0 = Fixed)
+    key(Button::Ok);                                          // overview (row 0 = Fixed)
     // Fixed: Max V, 5A (one step below Max)
-    key(Button::Ok);                                          // Fixed StepV (at Max)
-    key(Button::Ok);                                          // Fixed StepA (at Max)
+    key(Button::Ok);                                          // Fixed volts (at Max)
+    key(Button::Ok);                                          // Fixed amps (at Max)
     key(Button::Minus);                                       // 5A
-    key(Button::Ok);                                          // Save -> Protocols
+    key(Button::Ok);                                          // saved -> overview
     // PPS (row 1): Off, 3.5..20.5V in 0.5V steps, Max (21V). From Max: 15.0V is 12 steps down.
     key(Button::Plus);                                        // PPS
     key(Button::Ok);                                          // PPS volts (at Max)
     key(Button::Minus, 12);                                   // 15.0V
-    key(Button::Ok);                                          // PPS StepA (offer 3A: 1..3A, Max -> 1 step down = 3A)
+    key(Button::Ok);                                          // PPS amps (offer 3A: Max -> 1 step down = 3A)
     key(Button::Minus);                                       // 3A
-    key(Button::Ok);                                          // Save -> Protocols
+    key(Button::Ok);                                          // saved -> overview
     // SPR AVS (row 2): Max V, 2.25A (1 step below Max)
     key(Button::Plus);                                        // SPR AVS
-    key(Button::Ok);                                          // AVS StepV (at Max)
-    key(Button::Ok);                                          // AVS StepA (at Max)
+    key(Button::Ok);                                          // AVS volts (at Max)
+    key(Button::Ok);                                          // AVS amps (at Max)
     key(Button::Minus);                                       // 2.25A
-    key(Button::Ok);                                          // Save -> Protocols
-    // Review & Apply
-    key(Button::Plus);                                        // Review & Apply
-    key(Button::Ok);                                          // Review
-    key(Button::Ok);                                          // Apply
+    key(Button::Ok);                                          // saved -> overview
+    key(Button::Plus);                                        // Apply
+    key(Button::Ok);                                          // Confirm
+    key(Button::Ok);                                          // CONFIRM
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 0u);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_ma, 5000u);
@@ -2856,8 +2856,11 @@ static void test_pd_limit_confirm_survives_ticks() {
     Ui &ui = fresh_ui();
     set_caps_65w();
     uint32_t t = open_limit_row(ui, 20000);
+    ui.debug_link(true, t);                           // the charger stays attached through the ticks
     live_contract();
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
     pick_9v_apply(ui, t);
     CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
     for (int i = 0; i < 150; i++) ui.tick(t += 20);   // 3 s of main loop
@@ -2865,6 +2868,14 @@ static void test_pd_limit_confirm_survives_ticks() {
     ui.render_for_capture(t += 5);
     ui.capture_state_end();
     for (int i = 0; i < 25; i++) ui.tick(t += 20);
+    trunc::set_text_hook(nullptr);
+    int peak_n = 0, nocaps_n = 0;   // the Confirm line, idle and armed: the forged offer, never the fallback
+    for (const Drawn &d : g_drawn) {
+        peak_n += d.text == "2 PDO, 27W peak";
+        nocaps_n += d.text == "no caps";
+    }
+    CHECK_COND(peak_n >= 2);
+    CHECK_EQ(nocaps_n, 0);
     CHECK_EQ(ui.context().toast.active(t), true);
     CHECK_STR(label(ui, Button::Ok), "Confirm");
     live_contract();                                  // the stub's tick drops the inline flag
@@ -3106,6 +3117,8 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
     for (uint32_t i = 0; i < 40; i++) held::poll(30000 + i * 100, true);   // the K2 keeps the list it saw (settled)
     uint32_t t = open_limit_row(ui, 34100);
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
+    settle(ui, t);
+    const int live_green = panel_px(kOkT);
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
     g_stub.caps = {};                                        // ... and the live one is gone
     t = open_limit_row(ui, t + 100);
@@ -3113,6 +3126,8 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(ui.context().toast.view().empty(), true);       // the held list counts as offers
     CHECK_STR(label(ui, Button::Ok), "Open");                // Fixed from the held list
+    settle(ui, t);
+    CHECK_COND(live_green > 1000 && panel_px(kOkT) < live_green / 10);   // held badges lose the live green
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
     held::reset();
     Ui &u2 = fresh_ui();
@@ -3266,6 +3281,7 @@ static void test_pd_limit_renders() {
         ui.set_rotation(uint8_t(rot), 19000);
         set_caps_65w();
         uint32_t t = open_limit_row(ui, 20000);
+        ui.debug_link(true, t);                              // the charger stays attached through the ticks
         t = settle(ui, t);
         dump_panel("row_off", rot);
         const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
@@ -3325,6 +3341,19 @@ static void test_pd_limit_renders() {
             press(u4, b, ButtonEvent::Short, t += 10);
         t = settle(u4, t);
         dump_panel("pps_cut", rot);
+        // The tallest grid: six Fixed (two 40 px rows) and a PPS, on Confirm.
+        Ui &u5 = fresh_ui();
+        u5.set_rotation(uint8_t(rot), 19000);
+        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, fx(18000, 3000), 18000, 18000, 3000, 54000};
+        g_stub.caps.pdos[5] = {pd::PdoType::Fixed, fx(20000, 3250), 20000, 20000, 3250, 65000};
+        g_stub.caps.pdos[6] = p7[6];
+        t = open_limit_row(u5, 40000);
+        u5.debug_link(true, t);
+        for (Button b : {Button::Ok, Button::Ok, Button::Minus, Button::Ok, Button::Ok, Button::Plus, Button::Plus, Button::Plus,
+                         Button::Ok})
+            press(u5, b, ButtonEvent::Short, t += 10);
+        t = settle(u5, t);
+        dump_panel("confirm_tall", rot);
         g_stub.caps = {};
         g_stub.caps = {};
         Ui &u2 = fresh_ui();

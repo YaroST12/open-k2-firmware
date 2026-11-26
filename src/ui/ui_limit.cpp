@@ -26,9 +26,10 @@ std::span<const pd::Pdo> shown_pdos() {
     return {c.pdos.data(), std::min<std::size_t>(c.num_pdos, c.pdos.size())};
 }
 
+// Held offers (none live) read grey: a kept badge loses its green fill, so the screen never looks like a live list.
 kit::Verdict verdict_of(limrows::Badge b) {
     switch (b) {
-    case limrows::Badge::Kept: return kit::Verdict::Pass;
+    case limrows::Badge::Kept: return held::showing_held() ? kit::Verdict::Stopped : kit::Verdict::Pass;
     case limrows::Badge::Over: return kit::Verdict::Pending;
     case limrows::Badge::Off:
     case limrows::Badge::Dropped: return kit::Verdict::Skip;
@@ -102,7 +103,7 @@ int16_t ToolsPage::lim_grid(int16_t y, bool overview) {
                 const int16_t vh = static_cast<int16_t>(cur ? 24 : h - 1 - (section ? kit::kResultSectionH : 0));
                 for (int i = k; i < k + n; i++) {
                     const bool on = (mark == Edit::Volts && i == last_kept) ||
-                                    (mark == Edit::Amps && cells[i].verdict == kit::Verdict::Pass);
+                                    (mark == Edit::Amps && r.cells[i].badge == limrows::Badge::Kept);
                     if (on) kit::draw_run_mark(c, kit::result_cell_rect(c, vy, vh, n, i - k), true);
                 }
             }
