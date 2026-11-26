@@ -52,13 +52,13 @@ constexpr Depth next_depth(Depth d) {
     default: return Depth::Step200;
     }
 }
-// The depth's short name for the lists (fits a 12 px tail and a Review tail: no longer than "200 mV").
+// The depth's short name for the lists (fits a 12 px tail and a Review tail: no longer than "200mV").
 constexpr const char* depth_name(Depth d) {
     switch (d) {
-    case Depth::Step200: return K2_P("200 mV");
-    case Depth::Step100: return K2_P("100 mV");
+    case Depth::Step200: return K2_P("200mV");
+    case Depth::Step100: return K2_P("100mV");
     case Depth::Phone: return K2_P("Phone");
-    default: return K2_P("20 mV");
+    default: return K2_P("20mV");
     }
 }
 inline constexpr int16_t kHole = INT16_MIN;     // an unmeasured cell of the point record

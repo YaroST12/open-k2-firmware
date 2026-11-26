@@ -128,8 +128,8 @@ std::string_view stash_str(char *dst, std::size_t cap, std::string_view s) {
 void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Protocol p, StrBuf<24> &s) {
     auto mv_row = [&](const char *label, int32_t mv) {
         s.put(label);
-        if (r) s.put_u32(static_cast<uint32_t>(mv < 0 ? 0 : mv)).put(" mV");
-        else s.put("--");
+        if (r) s.put_u32(static_cast<uint32_t>(mv < 0 ? 0 : mv)).put("mV");
+        else s.put("n/a");   // empty fields: a short word, never "--"
     };
     switch (i) {
     case 0: mv_row(K2_P("D+   "), r ? r->dp_mv : 0); break;
@@ -138,15 +138,15 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     case 3: mv_row(K2_P("CC2  "), r ? r->cc2_mv : 0); break;
     case 4:
         s.put(K2_P("AUX  "));
-        if (r) s.put_fixed(r->aux_mv, 3).put(" V"); else s.put("--");
+        if (r) s.put_fixed(r->aux_mv, 3).put("V"); else s.put("n/a");
         break;
     case 5:
         s.put(K2_P("MCU  "));
         if (r && r->mcu.valid) {
-            s.put_fixed(r->mcu.deci_c * 100, 1).put(" C");
+            s.put_fixed(r->mcu.deci_c * 100, 1).put("C");
             if (!r->mcu.calibrated) s.put(K2_P(" uncal"));
         } else {
-            s.put("--");
+            s.put("n/a");
         }
         break;
     case 6:   // board temperature: live data showed no exposed channel (ch1/ch6/ch7) tracks it
@@ -154,7 +154,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
         break;
     case 7:
         s.put(K2_P("VREF "));
-        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put(" V"); else s.put("--");
+        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put("V"); else s.put("n/a");
         break;
     default:
         s.put(K2_P("FC   ")).put(fastcharge::name(p));
@@ -262,6 +262,33 @@ bool PageBase::scroll_event(ListView &lv, Event e, uint32_t now_ms) {
     return true;
 }
 
+void PageBase::pick_list_init(kit::RowList::RowFn fn, int n, int cur) {
+    title_bar();
+    ctx_.rows.init(ctx_.content, kit::kBodyY, fn, this);
+    ctx_.rows.set_count(n);
+    ctx_.rows.select(cur);
+}
+
+void PageBase::pick_list_reshow(int n, int cur) {
+    if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
+    title_bar();
+    ctx_.rows.set_count(n);
+    ctx_.rows.select(cur);
+}
+
+void PageBase::pick_list_draw(int cur) {
+    title_badge(false);
+    ctx_.rows.select(cur);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
+}
+
+bool PageBase::pick_list_step(Event e, int &cur, int n) {
+    if (e.button != Button::Plus && e.button != Button::Minus) return false;
+    cur = std::clamp(cur + (e.button == Button::Plus ? 1 : -1), 0, n - 1);
+    pick_list_draw(cur);
+    return true;
+}
+
 Strip PageBase::base_labels() const {
     return nav_strip();   // modal menus too: short [+] / [-] scroll or step, BACK leaves
 }
@@ -357,7 +384,7 @@ void contract_text(const pd::Contract &c, StrBuf<24> &out) {
     if (c.op_ma % 1000 == 0) t.put_u32(c.op_ma / 1000); else t.put_fixed(c.op_ma, 3 - 2, 0);
     t.put_char('A');
     if (!c.ready) t.put(" ..");
-    if (t.view().size() + 9 <= kContentChars) out.put(K2_P("Contract "));
+    if (t.view().size() + 9 <= std::min<std::size_t>(kContentChars, 23)) out.put(K2_P("Contract "));   // 23: out's room
     out.put(t.view());
 }
 
@@ -1047,9 +1074,9 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
         if (x < c.w) kit::erase_chips(c, x, y, static_cast<int16_t>(c.w - x), kBg);   // a shorter row must not leave the old tail
         painted_ = true;
     }
-    if (!pg::put_field(pv_[0], bg, rp.view(), r ? kText : kFaint)) return false;
+    if (!pg::put_field(pv_[0], bg, rp.view(), r ? kText : kDim)) return false;
     const DpDmWord dd = dpdm_word(ctx_.fc_lines);   // the pair itself: a PD summary stays in the chips
-    if (!pg::put_field(pv_[1], bg, dd.text, dd.dim ? kFaint : kText)) return false;
+    if (!pg::put_field(pv_[1], bg, dd.text, dd.dim ? kDim : kText)) return false;
     StrBuf<16> vref;
     if (r) {
         vref.put_fixed(r->aux_mv, 2).put("V");
@@ -1059,9 +1086,9 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
             vref.put(" ").put(t.view());
         }
     } else {
-        vref.put("--");
+        vref.put("n/a");   // a dim word, never "--"
     }
-    return pg::put_field(pv_[2], bg, vref.view(), r ? kText : kFaint);
+    return pg::put_field(pv_[2], bg, vref.view(), r ? kText : kDim);
 }
 
 void LinesPage::update(uint32_t now_ms) {
@@ -2236,20 +2263,26 @@ void SettingsPage::paint_identity() {
     const uint32_t usb_mode = usb.hid + 2u * usb.drive + 4u * usb.net + 8u * usb.webusb;
     id_.paint_budgeted(mix_u32(mix_u32(up_min), usb_mode), ctx_.budget,
                         static_cast<int>(ctx_.content.w) * (kListY - kit::kBelowBar), [&] {
-        const Surface &c = ctx_.content;
-        StrBuf<32> line;
-        line.put("up ");
-        if (up_min >= 60) {
-            line.put_u32(up_min / 60).put_char('h');
-            if (up_min % 60 < 10) line.put_char('0');
+        // "1.3.0-84" in font 24, the hash as a dim chip (amber on a dirty build): 23 characters do not fit one line.
+        const std::string_view ver(kFwVersion);
+        const std::size_t d1 = ver.find('-'), d2 = d1 == std::string_view::npos ? d1 : ver.find('-', d1 + 1);
+        kit::Ident id;
+        id.tag = "K2";
+        id.head.put(ver.substr(0, d2));
+        if (d2 != std::string_view::npos) {
+            std::string_view hash = ver.substr(d2 + 1);
+            const std::size_t d3 = hash.find('-');
+            id.add(hash.substr(0, d3), d3 == std::string_view::npos ? kit::Ident::Plain : kit::Ident::Warn);
         }
-        line.put_u32(up_min % 60).put_char('m');
-        line.put(K2_P("  USB ")).put(usbcfg::describe(usb));   // this boot's mode, the words the USB Link note uses
-        const kit::TextRun runs[2] = {{8, kIdHeadY, &kSmall, std::string_view(kFwVersion), kText},
-                                      {8, kIdLineY, &kLabelFont, line.view(), kDim}};
-        kit::paint_texts(c, {0, kit::kBelowBar, c.w, static_cast<int16_t>(kIdDashY - kit::kBelowBar)}, runs, 2, kBg);
-        kit::draw_dashed(c, 0, c.w, kIdDashY, kInk3, kBg);
-        gfx_fill(c, 0, static_cast<int16_t>(kIdDashY + 1), c.w, static_cast<int16_t>(kListY - kIdDashY - 1), kBg);
+        id.line.put("up ");
+        if (up_min >= 60) {
+            id.line.put_u32(up_min / 60).put_char('h');
+            if (up_min % 60 < 10) id.line.put_char('0');
+        }
+        id.line.put_u32(up_min % 60).put_char('m');
+        id.line.put(K2_P("  USB ")).put(usbcfg::describe(usb));   // this boot's mode, the words the USB Link note uses
+        uint32_t sig = 0;
+        kit::paint_identity(ctx_.content, id, true, sig, nullptr, {kit::kBelowBar, kListY});
     });
 }
 
@@ -2287,12 +2320,12 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 #endif
     };
     // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
-    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100 mV, PPS and AVS"), K2_P("Every 200 mV, quickest"), K2_P("100 mV, 20 mV in phone zones"), K2_P("Every 20 mV on PPS, slowest")};
+    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV, quickest"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS, slowest")};
     static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep depth note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     strpack::assign_sv(out.text, kTitles[i]);
     auto set_toggle = [&](bool on, std::string_view on_note, std::string_view off_note) {
-        out.tail = on ? "ON"sv : "OFF"sv;
+        out.tail = on ? "On"sv : "Off"sv;
         out.tail_color = on ? kOk : kDim;
         out.note = on ? on_note : off_note;
     };
@@ -2529,20 +2562,12 @@ void HomeBoxesPage::show(View v) {
     if (v == View::PickBox) {
         pick_ = static_cast<int>(ctx_.keep.home_boxes[static_cast<std::size_t>(sel_)]);
     }
-    if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
-    title_bar();
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    pick_list_reshow(count(), cur());
     invalidate();
     update(ctx_.now);
 }
 
-void HomeBoxesPage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
-}
+void HomeBoxesPage::draw_static() { pick_list_init(row_fn, count(), cur()); }
 
 void HomeBoxesPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     static constexpr const char *kTitles[kRows] = {K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset defaults")};
@@ -2559,26 +2584,18 @@ void HomeBoxesPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     if (i < home::kBoxCount) {
         const home::BoxKind b = self->ctx_.keep.home_boxes[static_cast<std::size_t>(i)];
         strpack::assign_sv(out.tail, home::box_short_name(b));
-        out.tail_color = b == home::BoxKind::Off ? kDim : kAccent;
+        out.tail_color = kDim;
         strpack::assign_sv(out.note, home::box_note(b));
     } else {
         out.note = K2_PSV("PD Req, Energy, Rotating");
     }
 }
 
-void HomeBoxesPage::update(uint32_t) {
-    title_badge(false);
-    ctx_.rows.select(cur());
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
+void HomeBoxesPage::update(uint32_t) { pick_list_draw(cur()); }
 
 bool HomeBoxesPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
-    if (e.button == Button::Plus || e.button == Button::Minus) {
-        cur() = std::clamp(cur() + (e.button == Button::Plus ? 1 : -1), 0, count() - 1);
-        update(ctx_.now);
-        return true;
-    }
+    if (pick_list_step(e, cur(), count())) return true;
     if (e.button == Button::Ok) {
         auto boxes = ctx_.keep.home_boxes;
         if (view_ == View::List) {
@@ -2630,19 +2647,13 @@ void DisplayPage::show(View v) {
     } else {
         title_ = rail::kDisplay;
     }
-    if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
-    title_bar();
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    pick_list_reshow(count(), cur());
     invalidate();
     update(ctx_.now);
 }
 
 void DisplayPage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    pick_list_init(row_fn, count(), cur());
     foot_.invalidate();
 }
 
@@ -2671,11 +2682,7 @@ void DisplayPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     }
 }
 
-void DisplayPage::update(uint32_t) {
-    title_badge(false);
-    ctx_.rows.select(cur());
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
+void DisplayPage::update(uint32_t) { pick_list_draw(cur()); }
 
 bool DisplayPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
@@ -2693,11 +2700,7 @@ bool DisplayPage::on_event(Event e) {
         }
         return false;
     }
-    if (e.button == Button::Plus || e.button == Button::Minus) {
-        cur() = std::clamp(cur() + (e.button == Button::Plus ? 1 : -1), 0, count() - 1);
-        update(ctx_.now);
-        return true;
-    }
+    if (pick_list_step(e, cur(), count())) return true;
     if (e.button == Button::Ok) {
         if (view_ == View::List) {
             show(sel_ == 0 ? View::Adjust : sel_ == 1 ? View::PickDim : View::PickOff);
@@ -2930,7 +2933,7 @@ void UsbLinkPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     const UlMeta &m = kUlMeta[static_cast<unsigned>(r)];
     const bool on = ul_on(self->pending_, r);
     strpack::assign_sv(out.text, m.name);
-    out.tail = on ? "ON"sv : "OFF"sv;
+    out.tail = on ? "On"sv : "Off"sv;
     out.tail_color = on ? kOk : kDim;
     if (usbcfg::same_mode(self->pending_, usbcfg::current)) strpack::assign_sv(out.note, m.hint);
     else out.note = K2_PSV("Replug to apply");

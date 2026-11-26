@@ -365,24 +365,56 @@ int draw_chip_frame(const Surface &s, int16_t x, int16_t y, std::string_view tex
 
 static_assert(8 + 32 * 6 <= 208 - 4, "the identity line's 32 cells of font 12 fit beside the lane");
 
-bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg) {
-    uint32_t h = mix_u32(uint32_t(id.dim) | uint32_t(id.n) << 1);
+bool id_line_put(StrBufBase &line, std::string_view seg) {
+    if (seg.empty()) return true;
+    if (text_width(kLabelFont, line.view()) + text_width(kLabelFont, seg) > static_cast<int>(kIdLineCells) * 6) return false;
+    line.put(seg);
+    return true;
+}
+
+bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg, const IdentLayout &l) {
+    uint32_t h = mix_u32(uint32_t(id.dim) | uint32_t(id.n) << 1 | uint32_t(id.focused) << 3 | uint32_t(id.warn) << 4 |
+                         uint32_t(id.line2_warn) << 5 | uint32_t(l.y) << 8);
+    h = mix(h, id.tag);
     h = mix(h, id.head.view());
     for (int i = 0; i < id.n; i++) {
         h = mix_u32(h, 0x100u | id.chip[i].k);
         h = mix(h, id.chip[i].t.view());
     }
-    h = mix(mix_u32(h, 0x200u), id.line.view()) | 1u;
+    h = mix(mix_u32(h, 0x200u), id.line.view());
+    h = mix(mix_u32(h, 0x300u), id.line2.view()) | 1u;
     if (!full && h == sig) return true;
-    if (bg && !bg->admit(static_cast<int>(c.w) * (kPlaceListY - kIdY), true)) return false;
+    if (bg && !bg->admit(static_cast<int>(c.w) * (l.h + l.lead), true)) return false;
     sig = h;
-    char lbuf[kFitBuf];
+
+    const bool focus_bar = id.focused && kFocusBar != 0;
+    const bool has_bar = focus_bar || (!id.focused && id.warn);
+    const bool inv = id.focused && !focus_bar;   // a theme without a focus bar inverts the focused block
+    const uint16_t ground = id.focused ? kFocusFill : (id.warn ? kCautionT : kBg);
+    const uint16_t head_col = inv ? kOnFocus : (id.dim ? kInk2 : kInk);
+    const uint16_t line_col = inv ? kOnFocus : kInk2;
+    const uint16_t line2_col = inv ? kOnFocusDim : (id.line2_warn ? kCaution : kInk2);
+    const uint16_t tag_col = inv ? kOnFocusDim : (id.warn ? kCaution : kInk2);
+
+    const bool tagged = id.tag[0] != '\0';
+    const int16_t body_y = static_cast<int16_t>(l.y + (l.top != IdentLayout::NoTop ? 1 : 0));
+    const int16_t body_end = static_cast<int16_t>(l.y + l.h - (l.dash ? 2 : 0));
+    const int16_t tag_y = static_cast<int16_t>(l.y + 5);
+    const int16_t head_y = static_cast<int16_t>(l.y + (tagged ? 19 : 2));
+    const int16_t chip_y = static_cast<int16_t>(head_y + (kMid.height - kChipH) / 2);
+    const int16_t line_y = static_cast<int16_t>(head_y + 28), line2_y = static_cast<int16_t>(head_y + 42);
+
+    char lbuf[kFitBuf], lbuf2[kFitBuf];
     const std::string_view line_v = id.line.view().empty() ? std::string_view{} : fit_data(kLabelFont, id.line.view(), c.w - 12, lbuf);
+    const std::string_view line2_v = id.line2.view().empty() ? std::string_view{} : fit_data(kLabelFont, id.line2.view(), c.w - 12, lbuf2);
+    const int16_t tw = tagged ? static_cast<int16_t>(text_width(kLabelFont, id.tag)) : int16_t(0);
     const int16_t hw = static_cast<int16_t>(text_width(kMid, id.head.view()));
-    const int16_t chip_y = static_cast<int16_t>(kIdHeadY + (kMid.height - kChipH) / 2);
-    Box holes[6];
+    const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, line_v));
+    const int16_t lw2 = static_cast<int16_t>(text_width(kLabelFont, line2_v));
+    Box holes[8];
     int nh = 0;
-    holes[nh++] = {8, kIdHeadY, hw, static_cast<int16_t>(kMid.height)};
+    if (tw > 0) holes[nh++] = {8, tag_y, tw, static_cast<int16_t>(kLabelFont.height)};
+    if (hw > 0) holes[nh++] = {8, head_y, hw, static_cast<int16_t>(kMid.height)};
     int16_t cx[3] = {};
     int shown = 0;
     for (int16_t x = static_cast<int16_t>(8 + hw + 8); shown < id.n; shown++) {   // a chip that does not fit is left out whole
@@ -392,24 +424,40 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
         holes[nh++] = {x, chip_y, cw, kChipH};
         x = static_cast<int16_t>(x + cw + 4);
     }
-    const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, line_v));
-    if (lw > 0) holes[nh++] = {8, kIdLineY, lw, static_cast<int16_t>(kLabelFont.height)};
-    fill_except(c, {0, kIdY, c.w, static_cast<int16_t>(kIdDashY - kIdY)}, holes, nh, kBg);
-    gfx_text(c, kMid, 8, kIdHeadY, id.head.view(), id.dim ? kInk2 : kInk, kBg);
-    static constexpr struct { uint16_t fill, ink; } kChipCols[5] = {
+    if (lw > 0) holes[nh++] = {8, line_y, lw, static_cast<int16_t>(kLabelFont.height)};
+    if (lw2 > 0) holes[nh++] = {8, line2_y, lw2, static_cast<int16_t>(kLabelFont.height)};
+
+    if (l.lead > 0) gfx_fill(c, 0, static_cast<int16_t>(l.y - l.lead), c.w, l.lead, kBg);
+    if (l.top != IdentLayout::NoTop) {
+        const uint16_t top = id.focused ? (kFocusBar ? kFocusBar : kFocusFill) : (l.top == IdentLayout::RuleTop ? kRule : kBg);
+        gfx_fill(c, 0, l.y, c.w, 1, top);
+    }
+    const int16_t gx = has_bar ? 3 : 0;
+    if (has_bar) gfx_fill(c, 0, body_y, 3, static_cast<int16_t>(body_end - body_y), focus_bar ? kFocusBar : kCaution);
+    fill_except(c, {gx, body_y, static_cast<int16_t>(c.w - gx), static_cast<int16_t>(body_end - body_y)}, holes, nh, ground);
+    if (tw > 0) gfx_text(c, kLabelFont, 8, tag_y, id.tag, tag_col, ground);
+    if (id.focused) draw_drill(c, kTailX, static_cast<int16_t>(l.y + 11), inv ? kOnFocus : kFocusBar);
+    if (hw > 0) gfx_text(c, kMid, 8, head_y, id.head.view(), head_col, ground);
+    static constexpr struct { uint16_t fill, ink; } kChipCols[8] = {
         {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
+        {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
     };
     for (int i = 0; i < shown; i++) {
         const Ident::Chip &ch = id.chip[i];
         const auto &cc = kChipCols[ch.k];
-        if (ch.k == Ident::Outline) draw_chip_frame(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, kBg);
-        else draw_chip(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink);
+        if (ch.k == Ident::Plain) draw_chip(c, cx[i], chip_y, ch.t.view(), ground, inv ? kOnFocusDim : cc.ink, 0, ground);
+        else if (ch.k == Ident::Outline) draw_chip_frame(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, ground);
+        else draw_chip(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, 0, ground);
     }
-    if (lw > 0) gfx_text(c, kLabelFont, 8, kIdLineY, line_v, kInk2, kBg);
-    gfx_fill(c, 0, kIdDashY, 8, 1, kBg);
-    draw_dashed(c, 8, static_cast<int16_t>(c.w - 8), kIdDashY, kInk3, kBg);
-    gfx_fill(c, static_cast<int16_t>(c.w - 8), kIdDashY, 8, 1, kBg);
-    gfx_fill(c, 0, static_cast<int16_t>(kIdDashY + 1), c.w, static_cast<int16_t>(kPlaceListY - kIdDashY - 1), kBg);
+    if (lw > 0) gfx_text(c, kLabelFont, 8, line_y, line_v, line_col, ground);
+    if (lw2 > 0) gfx_text(c, kLabelFont, 8, line2_y, line2_v, line2_col, ground);
+    if (l.dash) {
+        const int16_t dy = static_cast<int16_t>(l.y + l.h - 2);
+        gfx_fill(c, 0, dy, 8, 1, kBg);
+        draw_dashed(c, 8, static_cast<int16_t>(c.w - 8), dy, kInk3, kBg);
+        gfx_fill(c, static_cast<int16_t>(c.w - 8), dy, 8, 1, kBg);
+        gfx_fill(c, 0, static_cast<int16_t>(dy + 1), c.w, 1, kBg);
+    }
     return true;
 }
 

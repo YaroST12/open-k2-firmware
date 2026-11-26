@@ -443,7 +443,15 @@ void test_agreement_badge() {
     CHECK_EQ((int)agreement(match_compute({caps, want(9, 20000, 3000, 3000), Tri::No, {}})), (int)Agreement::Partial);
 }
 
+// The armed PD limit's pill word, the same on Link and Home.
+static void test_lim_chip() {
+    StrBuf<12> s;
+    put_lim_chip(s, pd::lim_config_watts(27000));
+    CHECK_STR(s.c_str(), "LIM 27W");
+}
+
 int main() {
+    test_lim_chip();
     test_agreement_badge();
     test_typec_only_source();
     test_typec_cc_levels();

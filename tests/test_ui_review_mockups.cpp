@@ -261,12 +261,14 @@ static void other_pages(Ui& ui) {
     g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
     g_stub.caps.valid = false; g_stub.contract.valid = false; g_stub.contract.ready = false; g_stub.em.valid = false;
     ui.goto_page(uint8_t(Page::Home), g_t);
+    for (int i = 0; i < 12; ++i) settle(ui);   // a page switch paints over several ticks
     shot(ui, "b_home_idle");
     // Home with no power meter (error state): the heroes keep "--", the protocol row is red.
     fixture();
     g_stub.pm_online = false;
     ui.goto_page(uint8_t(Page::Lines), g_t); settle(ui);
     ui.goto_page(uint8_t(Page::Home), g_t);
+    for (int i = 0; i < 12; ++i) settle(ui);
     shot(ui, "b_home_nometer");
     fixture();
     for (int i = 0; i < 12; ++i) settle(ui);   // a flat 20 V / 1.83 A trace
@@ -275,7 +277,8 @@ static void other_pages(Ui& ui) {
     // strip label boxes carry a tint here that a host overlay cannot repaint faithfully.
     // Tools with a load attached (inline); the first row is selected and keeps its solid pill.
     fixture();
-    ui.goto_page(uint8_t(Page::Lines), g_t);
+    ui.goto_page(static_cast<uint8_t>(kMenuPageBase + static_cast<uint8_t>(Menu::Tools)), g_t);
+    for (int i = 0; i < 4; ++i) settle(ui);
     shot(ui, "b_tools");
     overlay("a_tools", [](const Surface& s) { paint_tools_after(s); });
 }

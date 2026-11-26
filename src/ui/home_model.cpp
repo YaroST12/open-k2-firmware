@@ -82,14 +82,16 @@ int fmt_level(std::span<char> out, uint32_t milli) {
     return put_text(out, s.view());
 }
 
-namespace {
-
-void level(StrBuf<20> &s, uint32_t milli, char unit) {
+void put_level(StrBufBase &s, uint32_t milli, char unit) {
     char t[12];
     const int n = fmt_level(t, milli);
     s.put({t, static_cast<size_t>(n)});
     if (unit) s.put_char(unit);
 }
+
+namespace {
+
+void level(StrBuf<20> &s, uint32_t milli, char unit) { put_level(s, milli, unit); }
 // A live reading at 0.1 resolution, always one decimal: "9.0", "10.0".
 void tenths(StrBuf<20> &s, uint32_t milli, char unit) {
     const uint32_t t = (milli + 50) / 100;
@@ -166,41 +168,13 @@ void format_proto(const ProtoInfo &p, ProtoText &out) {
     case ProtoKind::Dcp: out.tag.put("DCP"); fixed(out.value, p); break;
     case ProtoKind::Detecting: out.tag.put(".."); out.value.put(K2_P("Detecting")); break;
     case ProtoKind::Unknown: out.tag.put("?"); out.value.put(K2_P("Unknown source")); break;
-    case ProtoKind::None: out.tag.put("--"); out.value.put(K2_P("No source")); break;
+    case ProtoKind::None: out.value.put(K2_P("No source")); break;   // the word alone, no "--" tag
     }
-}
-
-void format_limit(ProtoText &out, ProtoKind kind, std::string_view label) {
-    if (label.empty() || (kind != ProtoKind::PdFixed && kind != ProtoKind::PdEpr && kind != ProtoKind::Pps && kind != ProtoKind::Avs)) return;
-    StrBuf<12> suffix;
-    suffix.put(" lim").put(label);
-    std::string_view v = out.value.view();
-    if (v.size() + suffix.view().size() > static_cast<std::size_t>(kProtoChars)) {
-        const std::size_t volt = v.find('V');   // every PD value names its voltage first
-        if (volt != std::string_view::npos) v = std::string_view(v.data(), volt + 1);   // not substr: it can throw
-        if (v.size() + suffix.view().size() > static_cast<std::size_t>(kProtoChars) && v.back() == 'V') v.remove_suffix(1);
-    }
-    if (v.size() + suffix.view().size() > static_cast<std::size_t>(kProtoChars)) {
-        suffix.clear();
-        suffix.put(" L").put(label);
-        while (v.size() + suffix.view().size() > static_cast<std::size_t>(kProtoChars) && !v.empty()) v.remove_suffix(1);
-    }
-    StrBuf<20> joined;
-    joined.put(v).put(suffix.view());
-    out.value = joined;
-}
-
-void format_limit(ProtoText &out, ProtoKind kind, uint32_t watts) {
-    if (watts == 0) return;
-    StrBuf<10> l;
-    l.put_u32(watts).put_char('W');
-    format_limit(out, kind, l.view());
 }
 
 void format_idle_wait(raguard::WaitKind wait, ProtoText &out) {
     out.tag.clear();
     out.value.clear();
-    out.tag.put("--");
     switch (wait) {
     case raguard::WaitKind::ChargerWaiting: out.value.put(K2_P("Charger waiting")); break;
     case raguard::WaitKind::DualRolePort:   out.value.put(K2_P("Dual-role port")); break;

@@ -729,12 +729,11 @@ static void test_flow_arrow() {
         run(ui, 20);
         expect_points(arrow_ink(ui, kFlow), (r + 2) & 3);
 
-        live_pd(false, 20010, 0);                          // deadband: a short faint dash
+        live_pd(false, 20010, 0);                          // deadband: the arrow slot is empty (a dash read as minus)
         g_stub.pm.flow = power::Flow::Idle; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
         run(ui, 20);
         CHECK_EQ(ink_logical(ui, kAx, kAy, kAs, kAs, kFlow), 0);
-        const int dash = ink_logical(ui, kAx, kAy, kAs, kAs, kFaint);
-        CHECK_EQ(dash >= 3 && dash <= 40, 1);
+        CHECK_EQ(ink_logical(ui, kAx, kAy, kAs, kAs, kFaint), 0);
 
         live_pd(false, 20010, 1520);
         run(ui, 20);
@@ -816,7 +815,7 @@ static void test_cards_on_the_page() {
     CHECK_EQ(ui.context().extremes.peak_mw(), 2500u);
 }
 
-// Drop/Sag attention pulls Drop into the Rotating box and glows its cyan border for 3 seconds.
+// Drop/Sag attention pulls Drop into the Rotating box and marks it with the running dot for 5 seconds.
 static void test_drop_and_sag_cards() {
     Ui &ui = home_ui();
     live_pd(false, 20000, 100);
@@ -831,8 +830,9 @@ static void test_drop_and_sag_cards() {
     run(ui, 2);
     dump("2c", "card_drop");
     CHECK_EQ(int(ui.context().keep.boxes.shown(2)), int(hm::BoxKind::Drop));
-    CHECK_TRUE(ui.context().keep.boxes.glow_level(2, g_t) > 0);
-    CHECK_TRUE(ink_logical(ui, kBoxX[2], kBoxTop, kBoxW, 2, kAccent) > 30);   // fading cyan border
+    CHECK_TRUE(ui.context().keep.boxes.attn_dot(2, g_t));
+    CHECK_EQ(ink_logical(ui, kBoxX[2] + kBoxW - 5, kBoxTop + 1, 5, 5, kFocus), 25);   // the 5x5 running dot, no border
+    CHECK_EQ(ink_logical(ui, kBoxX[2], kBoxTop + 10, 2, 40, kFocus), 0);
     CHECK_TRUE(ink_logical(ui, kBoxX[2] + 4, kBoxTop + 20, kBoxW - 8, 16, kInk) > 10);   // drop voltage rendered (not "--")
 
     // DROP box also shows drop voltage when plugged in under load (no idle reference) or with < 1 A load.
@@ -1009,7 +1009,7 @@ static void test_battery_card_on_home() {
     g_stub.ext = {};
 }
 
-// An armed PD limit follows the contract on the protocol row ("PD 20V3A lim27W"), and leaves with the limit.
+// An armed PD limit adds the amber "LIM 27W" pill after the protocol (as on Link), and it leaves with the limit.
 static void test_limit_suffix_on_the_protocol_row() {
     Ui &ui = home_ui();
     live_pd(false, 20010, 1520);
@@ -1017,14 +1017,17 @@ static void test_limit_suffix_on_the_protocol_row() {
     run(ui, 40);
     const int plain = ink_logical(ui, 52, 201, 128, 16, kText);
     CHECK_TRUE(plain > 0);
+    CHECK_EQ(ink_logical(ui, 52, 199, 114, 18, kCautionT), 0);
     g_stub.lim.state = pd::LimState::Armed; g_stub.lim.limit_mw = 27000; g_stub.lim.cfg = pd::lim_config_watts(27000);
     run(ui, 10);
     dump("2c", "lim_armed");
-    CHECK_TRUE(ink_logical(ui, 52, 201, 128, 16, kText) > plain + 40);   // "lim27W" added
+    CHECK_TRUE(ink_logical(ui, 52, 199, 114, 18, kCautionT) > 200);     // the pill's fill
+    CHECK_TRUE(ink_logical(ui, 52, 199, 114, 18, kCaution) > 20);       // its word
+    CHECK_EQ(ink_logical(ui, 52, 201, 128, 16, kText), plain);          // the protocol text is unchanged
     CHECK_EQ(ink_logical(ui, 180, 201, 16, 16, kText), 0);              // and the elapsed time column stays clear
     g_stub.lim.state = pd::LimState::Off;
     run(ui, 10);
-    CHECK_EQ(ink_logical(ui, 52, 201, 128, 16, kText), plain);
+    CHECK_EQ(ink_logical(ui, 52, 199, 114, 18, kCautionT), 0);
 }
 
 int main() {

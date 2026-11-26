@@ -6,8 +6,14 @@
 #include "k2/core/math_opt.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/ui/ui_elem.hpp"
+#include "k2/ui/trunc.hpp"
 
 namespace k2 {
+
+namespace {
+// A full StrBuf drops the rest silently, so the draw only ever sees the cut text: record it here (host builds).
+inline void note_full([[maybe_unused]] const char *kept) { K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, kept, 0); }
+}  // namespace
 
 [[gnu::noinline]] uint32_t mix_u32(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 [[gnu::noinline]] uint32_t mix_u32(uint32_t v) { return (2166136261u ^ v) * 16777619u; }
@@ -194,7 +200,7 @@ StrBufBase &StrBufBase::put(std::string_view s) {
     if (strpack::is_packed(s)) return put(s.data());
     char *b = data();
     for (char c : s) {
-        if (n_ + 1 >= cap_) break;
+        if (n_ + 1 >= cap_) { b[n_] = '\0'; note_full(b); break; }
         b[n_++] = c;
     }
     b[n_] = '\0';
@@ -205,14 +211,14 @@ StrBufBase &StrBufBase::put(const char *s) {
     if (strpack::is_packed(s)) {
         strpack::Reader r(s);
         for (int c; (c = r.next()) >= 0;) {
-            if (n_ + 1 >= cap_) break;
+            if (n_ + 1 >= cap_) { b[n_] = '\0'; note_full(b); break; }
             b[n_++] = static_cast<char>(c);
         }
         b[n_] = '\0';
         return *this;
     }
     for (; *s; ++s) {
-        if (n_ + 1 >= cap_) break;
+        if (n_ + 1 >= cap_) { b[n_] = '\0'; note_full(b); break; }
         b[n_++] = *s;
     }
     b[n_] = '\0';
@@ -223,6 +229,8 @@ StrBufBase &StrBufBase::put_char(char c) {
         char *b = data();
         b[n_++] = c;
         b[n_] = '\0';
+    } else {
+        note_full(data());
     }
     return *this;
 }

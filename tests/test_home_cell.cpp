@@ -39,11 +39,6 @@ static void test_arrow_masks() {
     CHECK_EQ(arrow_hit(3, 0, 8), 1);
     CHECK_EQ(arrow_hit(0, -1, 0), 0);
     CHECK_EQ(arrow_hit(0, 22, 0), 0);
-    // Dashes lie along the port axis.
-    CHECK_EQ(arrow_hit(kDashV, 10, 6), 1);
-    CHECK_EQ(arrow_hit(kDashV, 5, 10), 0);
-    CHECK_EQ(arrow_hit(kDashH, 6, 10), 1);
-    CHECK_EQ(arrow_hit(kDashH, 10, 5), 0);
 }
 
 static void test_arrow_follows_rotation() {
@@ -52,10 +47,6 @@ static void test_arrow_follows_rotation() {
     CHECK_EQ(arrow_dir(true, 1), 1);
     CHECK_EQ(arrow_dir(true, 2), 2);
     CHECK_EQ(arrow_dir(false, 3), 1);
-    CHECK_EQ(dash_dir(0), kDashV);
-    CHECK_EQ(dash_dir(1), kDashH);
-    CHECK_EQ(dash_dir(2), kDashV);
-    CHECK_EQ(dash_dir(3), kDashH);
 }
 
 static void test_warn_mask() {

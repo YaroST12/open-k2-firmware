@@ -187,12 +187,12 @@ static const char *fm(char *b, unsigned v) { fmt_mohm(std::span<char>(b, 16), v)
 
 static void test_formatting() {
     char b[16];
-    CHECK_STR(fm(b, 200), "200 m\xCE\xA9");   // U+03A9 in UTF-8
-    CHECK_STR(fm(b, 33), "33 m\xCE\xA9");
-    CHECK_STR(fm(b, 999), "999 m\xCE\xA9");
-    CHECK_STR(fm(b, 1000), "1.00 \xCE\xA9");   // 1 ohm and up
-    CHECK_STR(fm(b, 1250), "1.25 \xCE\xA9");
-    CHECK_STR(fm(b, 12345), "12.3 \xCE\xA9");
+    CHECK_STR(fm(b, 200), "200m\xCE\xA9");   // U+03A9 in UTF-8; units take no space
+    CHECK_STR(fm(b, 33), "33m\xCE\xA9");
+    CHECK_STR(fm(b, 999), "999m\xCE\xA9");
+    CHECK_STR(fm(b, 1000), "1.00\xCE\xA9");   // 1 ohm and up
+    CHECK_STR(fm(b, 1250), "1.25\xCE\xA9");
+    CHECK_STR(fm(b, 12345), "12.3\xCE\xA9");
 }
 
 int main() {

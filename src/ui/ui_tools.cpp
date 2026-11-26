@@ -98,9 +98,9 @@ constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
 constexpr Act kCharger[] = {
     {K2_P("Test charger"), K::Page, pg(Page::ChargerTest), K2_P("grades every offer")},
-    {K2_P("Report cards"), K::Tool, 9, nullptr},
+    {K2_P("Charger results"), K::Tool, 9, nullptr},
 #if K2_PDSTRESS
-    {K2_P("Stress test"), K::Tool, 13, nullptr},
+    {K2_P("PD Stress"), K::Tool, 13, nullptr},
 #endif
 };
 constexpr Act kTools[] = {
@@ -111,7 +111,7 @@ constexpr Act kTools[] = {
     {K2_P("Charger results"), K::Tool, 9, nullptr},
     {K2_P("Black Box"), K::Tool, 7, nullptr},
 #if K2_TWIN
-    {K2_P("Device twins"), K::Tool, 11, nullptr},
+    {K2_P("Twins"), K::Tool, 11, nullptr},
 #endif
 #if K2_LOOPPROBE
     {K2_P("Loop probe"), K::Tool, 12, nullptr},

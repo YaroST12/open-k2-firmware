@@ -938,7 +938,7 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
     oc.c[0].masthead = true;
     oc.c[0].active = active;
     oc.c[0].value = oc.txt[0].view();
-    oc.c[0].value_color = active ? kSpotInk : kInk2;
+    oc.c[0].value_color = active ? kText : kInk2;
     oc.c[0].dot_count = spec.dot_count;
     oc.c[0].dot_cur = spec.dot_cur;
 

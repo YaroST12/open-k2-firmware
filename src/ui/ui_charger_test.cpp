@@ -2423,7 +2423,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         if (index == kDepthRow) {
             out.text = K2_PSV("Depth");
             strpack::assign_sv(out.tail, kLevelItems[level_segment(s_.options_.level)]);
-            out.tail_color = kFocus;
+            out.tail_color = kDim;
             note = level_note(s_.options_.level);
         } else if (index < kCustomRow) {
             const int p = index - kPresetFirst;
@@ -2562,7 +2562,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
                 row_text_.put(spectext::label(chk));
                 out.data = true;
                 spectext::slot_tail(static_cast<int>(chk), cell, row_tail_);
-                out.tail_color = cell.fails && cell.verdict() == pdspec::Verdict::Fail ? kError : kText;
+                out.tail_color = cell.fails && cell.verdict() == pdspec::Verdict::Fail ? kError : kDim;
                 if (focused) { spectext::slot_note(static_cast<int>(chk), cell, row_note_); out.note = row_note_.view(); }
                 break;
             }

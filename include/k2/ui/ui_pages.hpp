@@ -115,7 +115,7 @@ struct UiContext {
         trend::Window home_window K2_BSS_INIT(trend::Window::S10);   // Home: the trend window OK short cycles (S10 = 0)
         home::Qty home_hero K2_BSS_INIT(home::Qty::W);               // Home: the hero quantity Long Back cycles (uiprefs, restored at boot; W = 0)
         std::array<home::BoxKind, home::kBoxCount> home_boxes = home::kDefaultBoxes;   // Settings > Home boxes (uiprefs, restored at boot)
-        home::BoxCycler boxes;                            // Home: the 3 configurable 74x66 boxes + 3s fading cyan glow
+        home::BoxCycler boxes;                            // Home: the 3 configurable 74x66 boxes + attention dot
         home::Attention attention;                        // Home: what is changing now, drives box highlight/pull
         home::DiagDwell diag_dwell;                       // Home: when row 1 first showed each event finding
         uint8_t long_back K2_BSS_INIT(0);                // Settings: the ring position long Back jumps to (ring::Pos; Home = 0; uiprefs)
@@ -282,6 +282,11 @@ protected:
     void title_badge(bool last);
     // Short [+] / [-] scroll `lv` down / up one row; declined when the list does not overflow.
     bool scroll_event(ListView &lv, Event e, uint32_t now_ms = 0);
+    // Shared settings pick list on ctx_.rows: init, repaint after a view change, draw, [+]/[-] clamp step.
+    void pick_list_init(kit::RowList::RowFn fn, int n, int cur);
+    void pick_list_reshow(int n, int cur);
+    void pick_list_draw(int cur);
+    bool pick_list_step(Event e, int &cur, int n);
     Strip base_labels() const;
 
     UiContext &ctx_;
@@ -1013,6 +1018,9 @@ private:
     bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
+    // The page's readings into a TabData (ui_connection_page.cpp, opaque here); in_use = the link's inline mode.
+    [[gnu::noinline]] void fill_tab_data(void *tab_data, const MatchResult &r, const pd::SourceCaps &caps,
+                                         std::span<const uint32_t> sink) const;
     [[gnu::noinline]] bool paint_no_pd_body(const MatchResult &r, bool redraw);
     [[gnu::noinline]] bool paint_no_pd_locked(const char *line, uint32_t rp_ma);
     // The no-PD gate (ROADMAP 2026-11-10, Row C): the Sink tab on any no-PD verdict with a device on the line, the Source tab
@@ -1069,7 +1077,7 @@ private:
     raguard::PeakWindow guard_;            // CC peaks for the topology (passive reads only)
     uint32_t guard_t_ = 0;
     bool guard_primed_ = false;
-    StrBuf<24> op_;                        // last action message, shown in the status bar until op_until_
+    StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
     uint32_t op_until_ = 0;
     uint32_t sig_ = 0;
     bool sig_valid_ = false;
@@ -1368,7 +1376,8 @@ public:
     static constexpr int kHomeBoxesRow = 9 + kScreenshotRows;
     static constexpr int kDisplayRow = 10 + kScreenshotRows;
     static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
-    static constexpr int16_t kIdHeadY = 3, kIdLineY = 24, kIdDashY = 41, kListY = 44;   // identity y0..43, the list under it
+    // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
+    static constexpr int16_t kListY = 64;
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);   // reads the live settings: no value cache
     void paint_identity();
