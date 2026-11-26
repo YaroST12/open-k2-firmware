@@ -28,6 +28,7 @@
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/drivers/systick.hpp"
+#include "k2/drivers/fs_flash.hpp"
 #include "k2/pd/transcap.hpp"
 #include "k2/pd/transcap_reason.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -913,7 +914,7 @@ void ChargerTestSession::capture_identity() {
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.
 [[gnu::noinline]] void ChargerTestSession::save_card() {
-    card_no_ = 0; delta_n_ = 0;
+    card_no_ = 0; delta_n_ = 0; card_off_ = false;
     if (runner_.state() != ct::State::Done) return;
     if (card_id_.fp == 0) card_id_.fp = report_card::legacy_fingerprint(runner_.steps());   // no PD caps: identify by the legacy answers
     // V5: the cable the run went through — the physically read e-marker, else the physical limits, and the
@@ -968,7 +969,7 @@ void ChargerTestSession::capture_identity() {
     report_card::Card prev;
     bool had = false;
     const auto err = report_card::hw::put(card_, prev, had, blk);
-    if (err != report_card::Err::Ok) { K2LOG("[CARD] save failed %d\n", int(err)); return; }
+    if (err != report_card::Err::Ok) { K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !fs::rings_ready(); return; }
     card_no_ = card_.card_no;
     std::memcpy(card_name_, card_.name, std::min(sizeof card_name_ - 1, sizeof card_.name)); card_name_[sizeof card_name_ - 1] = 0;
     if (had) { delta_n_ = report_card::delta(prev, card_, delta_); delta_runs_ = prev.runs; }
@@ -2372,6 +2373,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             if (chk != pdspec::Check::Count) return spec_footer(f, static_cast<int>(chk), specsec::slot_cell(s_.runner_.evidence().spec, *p, slot), false);
         }
         if (s_.picked()) return put_counts(f, s_.result_label_, c);
+        if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
         const bool show_caution = !c.fail && c.caution;
         f.put_u32(c.total).put(K2_P(" steps, ")).put_u32(show_caution ? c.caution : c.fail).put(show_caution ? K2_P(" caution") : K2_P(" failed"));
         return c.fail || c.caution ? FooterTone::Caution : FooterTone::Info;

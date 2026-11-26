@@ -514,6 +514,32 @@ static void test_mi_fact_text() {
     CHECK_EQ(marked_width(kLabelFont, s.view()) <= 202 - 80, 1);
 }
 
+// Rings off: the Report cards and Black Box pages say "Storage off" in every rotation (the truncation walk checks the copy);
+// K2_DUMP=dir writes each rotation's panel.
+extern bool k2_stub_rings_off;
+static void test_storage_off() {
+    g_stub = StubState();
+    stub_cards_reset();
+    k2_stub_rings_off = true;
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 80000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (Menu m : {Menu::Cards, Menu::BlackBox}) {
+            Ui &ui = open_cards(t += 1000);
+            ui.set_rotation(rot, t += 50);
+            ui.goto_page(uint8_t(Page::Lines), t += 50);
+            ui.push_menu(m, t += 50);
+            ui.tick(t += 200); ui.tick(t += 200);
+            CHECK_EQ(ui.menu() == m, 1);
+            if (!dir) continue;
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_storage_off_%s_r%u.panel", dir, m == Menu::Cards ? "cards" : "bb", unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+    }
+    k2_stub_rings_off = false;
+}
+
 static void test_dump_renders() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
@@ -627,5 +653,6 @@ int main() {
     test_cards_source_draws_firmware_text_through_checked_helpers();
     test_mi_fact_text();
     test_dump_renders();
+    test_storage_off();
     return test_report("test_ui_cards");
 }

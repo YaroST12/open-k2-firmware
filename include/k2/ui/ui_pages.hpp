@@ -595,6 +595,7 @@ private:
     uint32_t confirm_until_ K2_BSS_INIT(0);
     Proposal confirm_proposal_;
     uint16_t card_no_ K2_BSS_INIT(0), delta_runs_ K2_BSS_INIT(0);   // saved card number (0 = none), runs before this one
+    bool card_off_ K2_BSS_INIT(false);   // the run's card was not saved: card storage is off (k2::fs::rings_ready)
     char card_name_[24];       // saved card name of this run, the Results heading
     char mfr_[13];             // Manufacturer_Info name from the source probe, only used to name the card
     char run_cable_name_[ctcable::kNameLen];

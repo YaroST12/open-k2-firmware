@@ -1297,6 +1297,11 @@ Context context() { return {.fw = 0x0FF2C610, .boots = 4, .uptime_s = g_stub.ms 
 void poll(bool may_erase) { g_cf->store.maintain(may_erase); }
 }  // namespace k2::report_card::hw
 
+bool k2_stub_rings_off = false;   // a test sets it: the card / Black Box rings did not come up (storage off)
+namespace k2::fs {
+bool rings_ready() { return !k2_stub_rings_off; }
+}  // namespace k2::fs
+
 // The Black Box diagnosis on the K2: the screens read g_stub.diag_report (a test feeds a fixture through the real analyser).
 namespace k2::pd::diag::live {
 void poll(std::uint32_t) {}
