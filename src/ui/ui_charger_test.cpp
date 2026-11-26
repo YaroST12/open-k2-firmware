@@ -37,6 +37,7 @@
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/run_events.hpp"
+#include "k2/ui/result_tone.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/chargertest/pd_version.hpp"
 #include "k2/chargertest/prog_check.hpp"
@@ -2678,17 +2679,6 @@ static_assert(kit::kBodyY + 5 * kit::kRowH <= kReviewRuleY && kReviewCellY + kRe
 // The Detail table: under the verdict band (y 2..37), the value column at x76 (16 cells).
 constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, 76, 16, Align::Left};
 
-kit::Verdict tone_verdict(Tone t) {
-    switch (t) {
-    case Tone::Pass: return kit::Verdict::Pass;
-    case Tone::Fail: return kit::Verdict::Fail;
-    case Tone::Partial: return kit::Verdict::Partial;
-    case Tone::Pending: return kit::Verdict::Pending;
-    case Tone::Skip: return kit::Verdict::Skip;
-    case Tone::Noted: return kit::Verdict::Noted;   // a Light run's listing: advertised / not asked
-    default: return kit::Verdict::None;
-    }
-}
 [[gnu::noinline]] void put_clip_n(char *dst, size_t cap, std::string_view s) {
     const size_t n = std::min<size_t>(s.size(), cap - 1);
     std::memcpy(dst, s.data(), n);

@@ -572,6 +572,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Follow (Running) | the window's bottom sits on the row of the step in flight (`anchor_bottom`). PLUS and MINUS scroll by hand; the follow resumes after 5 s or on the next step |
 | Repaints | a row when its shape changes; single cells when only verdicts change; the running outline alone (`sync_dots`) |
 | Seen in | `flight_step15.png`, `flight_deep_scrolled.png`, `results_end.png`, `results_scrolled2.png`, `fold_results.png` (merged PPS chip) |
+| Report card (Tools > Charger results, open card) | the same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row: `PD` (the highest SPR level that passed, the first fixed target that failed, one cell per EPR level), each range (`3.3-11V` over its current, the `S` mark when a sweep is stored, then `caps 19.4V` / `at 13V`), each tested legacy protocol (top level passed, first target failed; `no reply` when it never answered), then `Notes` (Handover, QC label, OPPO/SCP notes, Xiaomi). PLUS/MINUS move the unit focus and scroll; OK opens the unit's sheet. A card keeps no per-step results: no fixed-level ladder and no per-level currents |
 
 ### 5.11 ProgressBar: `kit::ProgressBar`
 
@@ -1009,6 +1010,7 @@ No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-gu
 | Black Box | the footer in the old render is cut (`3 captures. Idle, not sa...`) | Check it against the gate; reword to 27 characters |
 | Black Box timeline | a colour-coded message log in upper case and many colours | Out of scope here: it is a log view. Keep the colours to the message direction only |
 | Report cards | `Back/Del` on BACK | Delete belongs on a row action with a confirm (section 9.6) |
+| Report cards, open card | was a list of protocol rows | Done: the Results grid (section 5.10, "Report card") |
 | Saved cables | RowList with chevrons, then a table | Fine |
 
 ### 7.13 Decisions (user, 2026-11-12)

@@ -48,8 +48,8 @@ void cards_handover_text(const report_card::Card &c, StrBuf<32> &out);
 void cards_stats_text(const report_card::Card &c, StrBuf<32> &out);
 // "0B05:1234  fp 1A2B3C4D", the id line under the title (at most 32 characters).
 void cards_id_text(const report_card::Card &c, StrBuf<32> &out);
-// The Xiaomi fact of a card, from the Xiaomi section of its stored block (the value beside the "Xiaomi" key, at most 134 px of
-// S12, from x80): each unlocked mode by its watts with a check or cross ("55W✓ 66W✗"; a mode not tested reads "66W skip", or
+// The Xiaomi fact of a card, from the Xiaomi section of its stored block (the value beside the "Xiaomi" key of the Notes sheet,
+// at most kMiBoxPx of S12, from x80): each unlocked mode by its watts with a check or cross ("55W✓ 66W✗"; a mode not tested reads "66W skip", or
 // "66W-" when the words do not fit; the counts "4 modes: 3✓ 1✗" when even that is too wide), "done, no new modes", or how the
 // chain stopped ("no answer", "failed at step 5"). Empty for a card without a section (chain 0: the source never listed 0x2717).
 void cards_mi_text(const report_card::deep::MiSection &m, StrBuf<32> &out);
@@ -61,12 +61,14 @@ void cards_mi_text(const report_card::deep::MiSection &m, StrBuf<32> &out);
 // cards_sheet leaves lines = 0 for a text that cannot wrap into that, and the host gate (tests) fails on it.
 constexpr int kSheetRows = 8, kSheetBox = 18, kSheetWrap = 26, kSheetLines = 2;
 constexpr int kSheetPitch = 20, kSheetKeyH = 16, kSheetLineH = 17, kSheetValueX = 80;   // px
+constexpr int kMiBoxPx = 202 - kSheetValueX;   // the Xiaomi fact: S12 with check / cross marks, x80 .. x202
 struct SheetRow {
     const char *key = "";
     bool verdict = false;                    // the Verdict row: glyph, then the word
     kit::Verdict glyph = kit::Verdict::None;
     uint16_t color = 0;
     bool below = false;                      // the text sits under the key
+    bool marked = false;                     // line[0] carries check / cross marks: S12, drawn as marked text (the Xiaomi fact)
     uint8_t lines = 0;                       // 0 = nothing fits (a bug the gate catches)
     std::string_view line[kSheetLines];
     char num[kSheetBox + 1] = {};            // the formatted number line[0] views, when there is one (never longer than the box)
@@ -78,7 +80,7 @@ struct SheetRow {
 struct CardSheet {
     SheetRow row[kSheetRows];
     char note[32] = {};                      // the text a row views when it is longer than a row's own number box (the fold note)
-    char text[2][kSheetWrap * kSheetLines + 1] = {};   // decoded packed values too long for a row's own box (why, reason)
+    char text[3][kSheetWrap * kSheetLines + 1] = {};   // 3: the Notes sheet's QC label, OPPO note and SCP note   // decoded packed values too long for a row's own box (why, reason)
     unsigned n = 0, texts = 0;
     int height() const { int h = 0; for (unsigned i = 0; i < n; ++i) h += row[i].height(); return h; }
 };
@@ -86,6 +88,43 @@ struct CardSheet {
 unsigned cards_wrap(std::string_view text, unsigned cells, std::string_view *lines, unsigned max_lines);
 // The sheet of the PD fixed / legacy group `idx` (range = false) or of the PPS / AVS range `idx`.
 void cards_sheet(const report_card::Card &c, bool range, unsigned idx, CardSheet &out);
+// The Notes sheet: Handover, the QC4+/QC5 label, the OPPO and SCP notes and `mi` (the Xiaomi fact), those the card has.
+void cards_notes_sheet(const report_card::Card &c, std::string_view mi, CardSheet &out);
+
+// ---- the open card's verdict grid (host-tested) --------------------------------------------------------------------------
+// The card's results as the charger test's Results grid draws them (kit::ResultGrid, the tone table of report_card::tone through
+// the Results' tone -> verdict map). One unit per selectable row: PD fixed, each PPS / AVS range, each tested legacy protocol
+// (the VOOC family once), then Notes. A card keeps no per-step results, so a unit's cells are what it stores:
+//   PD fixed  the highest SPR level that passed and the first fixed target that failed, then one cell per EPR level (28/36/48 V)
+//   range     the offered range with its current bracket and the sweep mark, then what stopped it ("caps 19.4V", "at 13V")
+//   legacy    the highest level that passed, the first target that failed; "handshake ok" / "detected" for a 5 V answer
+// A unit that never ran is one dim cell with its reason ("No reply", "needs load"); a skipped level is struck through. Cells that
+// do not fit one line beside each other continue on the next line (no label), as the Results grid wraps a unit.
+// The page keeps only the line table (RAM: the page arena); a line's cells are rebuilt from the card when the grid draws it.
+constexpr int kGridLines = 32, kGridLabel = 20;   // a lone cell holds 19 S16 characters
+struct GridCell {
+    char label[kGridLabel] = {};
+    char cur[8] = {};
+    kit::Verdict verdict = kit::Verdict::None;
+    bool sweep = false;
+};
+using UnitCells = GridCell[kit::kResultMaxCells];   // a unit has at most 5 cells (PD: SPR top, a failed target, 3 EPR levels)
+struct GridLine {
+    uint8_t unit = 0, first = 0, n = 0;   // the unit, its cells [first, first + n) (indices into its cards_unit_cells)
+    bool head = false, section = false;   // head: the unit's first line (it carries the label); section: a 2 px rule above
+};
+struct CardGrid {
+    GridLine line[kGridLines];
+    uint8_t lines = 0, units = 0;
+    int first_line(int unit) const;
+    int last_line(int unit) const;
+};
+// `mi`: the card has a Xiaomi fact (a Notes line). `width`: the grid's surface width (the cells' room).
+void cards_grid(const report_card::Card &c, bool mi, int16_t width, CardGrid &out);
+// The cells of unit `u`; returns their count.
+int cards_unit_cells(const report_card::Card &c, bool mi, int u, int16_t width, UnitCells &out);
+// The label strip word of unit `u` ("PD", "PPS", "QC2", "Notes").
+std::string_view cards_unit_label(const report_card::Card &c, int u);
 
 class CardsPage final : public PageBase {
 public:
@@ -101,15 +140,15 @@ public:
     enum class Mode : uint8_t { List, Detail, Confirm, Group };
     Mode mode() const { return mode_; }
     int count() const { return n_; }
-    int row() const { return row_; }   // focused row of the open card: PD fixed, ranges, then the legacy groups
+    int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, Notes
 
 private:
     void refresh();                 // re-reads the store
     void paint_list(bool rebuild);  // rebuild: bind and repaint every row; else select + draw (only the changed rows write)
     void paint_empty();
     [[gnu::noinline]] void paint_detail();
-    [[gnu::noinline]] void paint_cell(int row, bool focused);   // one row of the open card (full width, or half of a legacy pair)
-    void move_focus();              // Detail +/-: repaint the old and the new focused cell
+    void paint_grid();              // Detail: scroll the focused unit into view, then the grid's changed rows under the budget
+    static void grid_row_fn(void *self, int index, kit::ResultRowSpec &out);   // the kit ResultGrid: one line of grid_data_
     void paint_confirm();
     [[gnu::noinline]] void paint_group();             // every stored value of the focused row
     // title_data / sub_data: the text is a name the user typed (cut by design, counted by the gate); else it is ours and must fit.
@@ -135,7 +174,9 @@ private:
     StrBuf<24> note_;
     uint32_t note_until_ = 0;
     Elem foot_;                     // the footer band
-    int prev_row_ = -1;             // Detail: the cell that holds the focus bar now
+    CardGrid grid_data_;            // the open card's grid lines (cards_grid), built by load_cur
+    UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
+    kit::ResultGrid grid_;
     // The text of the one list row row_fn is building; the RowSpec views it until the next row.
     struct { char text[24]; char tail[12]; char note[32]; } line_ = {};
 };

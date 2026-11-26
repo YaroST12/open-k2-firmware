@@ -16,6 +16,7 @@
 #include "k2/ui/ui.hpp"
 #include "ui_stubs.h"
 #include "k2/ui/ui_style.hpp"
+#include "k2/ui/text.hpp"
 
 using namespace k2;
 namespace rc = report_card;
@@ -642,7 +643,102 @@ static void test_dump_renders() {
     stub_cards_reset();
 }
 
+// The cells of unit u, in order, as "label/verdict[/current]" joined by spaces (verdict: P pass, F fail, ~ partial, S skip, - none).
+static std::string grid_unit(const rc::Card &card, const CardGrid &g, int u) {
+    std::string s;
+    UnitCells cells;
+    cards_unit_cells(card, false, u, 208, cells);
+    for (int l = 0; l < g.lines; ++l) {
+        if (g.line[l].unit != u) continue;
+        for (int k = g.line[l].first; k < g.line[l].first + g.line[l].n; ++k) {
+            const GridCell &c = cells[k];
+            const char v = c.verdict == kit::Verdict::Pass ? 'P' : c.verdict == kit::Verdict::Fail ? 'F' : c.verdict == kit::Verdict::Partial ? '~'
+                         : c.verdict == kit::Verdict::Skip ? 'S' : '-';
+            if (!s.empty()) s += ' ';
+            s += std::string(c.label) + '/' + v;
+            if (c.cur[0]) s += std::string("/") + c.cur;
+        }
+    }
+    return s;
+}
+
+// The open card's grid: every cell a stored field, the CT's tones, never a pass the card does not hold.
+static void test_grid_cells() {
+    CardGrid g;
+    const rc::Card mix = cardfx::grid_mix();
+    cards_grid(mix, false, 208, g);
+    CHECK_EQ(int(g.units), 8);   // PD, PPS, QC2, QC3, AFC, FCP, SCP, Notes
+    const char *labels[8] = {"PD", "PPS", "QC2", "QC3", "AFC", "FCP", "SCP", "Notes"};
+    for (int u = 0; u < 8; ++u) {
+        char d[16];
+        CHECK_STR(std::string(strpack::unpack(cards_unit_label(mix, u), d)).c_str(), labels[u]);
+    }
+    // The failed fixed target and the EPR levels; the highest level that passed is 28 V (EPR), so no SPR top is stored.
+    CHECK_STR(grid_unit(mix, g, 0).c_str(), "20V/F 28V/P 36V/S");
+    CHECK_STR(grid_unit(mix, g, 1).c_str(), "3.3-11V/P/3A");
+    CHECK_STR(grid_unit(mix, g, 2).c_str(), "12V/P");
+    CHECK_STR(grid_unit(mix, g, 4).c_str(), "no reply/-");                  // AFC never answered: grey, its reason
+    CHECK_STR(grid_unit(mix, g, 6).c_str(), "5V/P 9V/F");                   // SCP answered at 5 V, then failed 9 V
+    // Sections: PD opens, the legacy protocols open their own, Notes its own.
+    CHECK_EQ(int(g.line[0].section), 1);
+    CHECK_EQ(int(g.line[g.first_line(2)].section), 1);
+    CHECK_EQ(int(g.line[g.first_line(3)].section), 0);
+    CHECK_EQ(int(g.line[g.first_line(7)].section), 1);
+
+    // FH22: the capped PPS range says where it stopped; the AVS range passes; nothing red.
+    const rc::Card fh = cardfx::fh22_full();
+    cards_grid(fh, false, 208, g);
+    std::string all;
+    for (int u = 0; u < g.units; ++u) all += grid_unit(fh, g, u) + "|";
+    CHECK_EQ(all.find("/F") == std::string::npos, true);
+    // Every line's cells fit their boxes (the grid's S16 cell label, 2 px each side, the sweep mark's room).
+    for (const rc::Card *c : {&mix, &fh}) {
+        cards_grid(*c, true, 208, g);
+        for (int l = 0; l < g.lines; ++l) {
+            const GridLine &ln = g.line[l];
+            UnitCells cells;
+            const int n = cards_unit_cells(*c, true, ln.unit, 208, cells);
+            CHECK_EQ(ln.n >= 1 && ln.first + ln.n <= n, true);
+            for (int k = 0; k < ln.n; ++k) {
+                const Surface s{0, 0, 208, 200};
+                const kit::CellRect r = kit::result_cell_rect(s, 0, 24, ln.n, k);
+                const GridCell &cell = cells[ln.first + k];
+                const int need = text_width(kSmall, cell.label) + 4 + (cell.sweep ? kit::kSweepMarkW : 0);
+                if (need > r.w) std::printf("grid cell '%s' %d px > %d px\n", cell.label, need, r.w);
+                CHECK_EQ(need <= r.w, true);
+            }
+        }
+    }
+}
+
+// Notes: every fact keeps its own text (the OPPO note decodes into a slot the SCP note must not reuse), one row per counted note.
+static void test_notes_sheet() {
+    rc::Card c = cardfx::grid_mix();
+    c.src_flags = uint8_t(rc::kSrcOppoSvid | (45u << 1));   // OPPO SVID listed, SCP cap 2.25 A
+    c.handover = ct::HandoverOutcome::FellBack; c.handover_ds = 32;
+    CardSheet sh;
+    cards_notes_sheet(c, "55W\x01", sh);
+    CardGrid g;
+    cards_grid(c, true, 208, g);
+    UnitCells cells;
+    cards_unit_cells(c, true, g.units - 1, 208, cells);
+    char want[16];
+    std::snprintf(want, sizeof want, "%u notes", sh.n);
+    CHECK_STR(cells[0].label, want);
+    CHECK_EQ(int(sh.n), 4);   // Handover, OPPO, SCP, Xiaomi
+    std::string all;
+    for (unsigned i = 0; i < sh.n; ++i) {
+        CHECK_EQ(sh.row[i].lines > 0, true);
+        for (unsigned k = 0; k < sh.row[i].lines; ++k) all += std::string(sh.row[i].line[k]) + "|";
+    }
+    CHECK_EQ(all.find("OPPO SVID") != std::string::npos, true);
+    CHECK_EQ(all.find("SCP cap") != std::string::npos, true);
+    CHECK_EQ(all.find("fell back") != std::string::npos, true);
+}
+
 int main() {
+    test_grid_cells();
+    test_notes_sheet();
     test_text();
     test_page();
     test_tools_hub_lists_cards();
