@@ -1195,22 +1195,11 @@ and the hardware check). A row leaves this list when its fix is merged and the h
   - **Wave 2 (`38bf2187` + `8fe52a02`)**: compacted `remote_proto.hpp`/`remote.cpp` (nibble-packed `kCmdGroupTable` dispatch, shared `[[gnu::noinline]]` reply/chunk/spec/CAS helpers, `noinline` kept only on multi-caller `Remote::*` methods), `src/pd/diag.cpp` (`consteval`-packed 8-bit bytecode table for `diag::line` `-2,220 B`, `U8Rule` tables for `diag::evaluate`, factored `Analyzer` helpers), and `charger_test.cpp` + `ui_charger_test.cpp` (split `Runner::poll_impl` `12,052 -> 3,716 B` into phase handlers, table-driven `plan_unit` `-648 B`, shared `[[gnu::noinline]]` UI helpers + `K2_PSV`) (`-2,732 B` net; `-4,092 B` cumulative vs `0a06cf5f`).
   - **Verification (`37fe266f`, merged with `public` `0edbdbc3`)**: shipping `app_size` **`706,864 B`** (**`11,984 B` free** below `0x080B3000`, `346` erase sectors); full 11/11 gate passed (ARM `-Werror`, invariants, stack `7,036 B` / `11,484 B` PSP free, hot block `191,888 B` / `52,796 B` headroom, `check_strings.py`, C++/Python tests, g++ & clang ASan/UBSan); on-device `make perf-check` (`K2_SELFTEST=1 K2_PDSPEC=0 K2_WEBUSB=0`) **24/24 passed** with zero regressions (`scale_div -2.6%`, `sweep_sum -2.1%`, `rd_slow -19.2%`, `text_aa -2.0%`); `tools/hw_smoke.py` passed all 15 functional checks on K2 (flash, ping, 20 s log no `[FAULT]`, INA226/VDD/temp, all 7 page screenshots, remote presses, fake PDOs).
 
-- **Report cards: store the full per-step results** (proposal 2026-11-26, user: implement later). A card shows the
-  charger test's own Results grid (every PD level with current brackets, every QC voltage), not the summary (top pass /
-  first fail). Prototype and proof on `k2/card-steps` 617aabb7 (tests only: codec `tests/card_steps_proto.h`,
-  `test_card_steps` lossless + grid-identical, `test_card_steps_render` pixel-identical to the Results page in rot0/rot1;
-  design `docs/design/card_steps.md`).
-  - Encoding: bit-packed step block, u16 bit count + version, step count, own table of distinct PDO words; per step a
-    "same identity" bit, verdict (pass/fail/skip/pending/running), target/measured volts and current in short modes,
-    reason/detail/tries only on rows that carry them. Lossless.
-  - Sizes: PD-only 7 steps 54 B; 26-step multi-protocol example 150 B; realistic 112 steps 548 B; worst case 1336 B
-    (over one 1272 B record: refused, card keeps the summary). Cards per 1280 B pack file 4 -> 3; 27 cards ~8 -> 9-11 files.
-  - Proposed: steps in their own record keyed `card_no | 0x8000` (card payload unchanged, format byte 13 -> 14 only as a
-    "may write steps" marker; rename/repeat keep it, delete removes both); newest 16 cards keep steps (like Deep);
-    share steps only when they fit the one QR code (not with a Deep block); move the ResultGrid painter out of the
-    charger-test page so both pages share it; remote `cards steps`, JSON `"steps"`, web viewer. Old cards keep the
-    summary grid. Est. +2-3 KB flash, ~0 bss (decoded steps in the scratch/page arena while open).
-  - Open: summary grid as a toggle when steps exist; the Notes footer "Per-step results are not stored" goes away.
+- **Report cards: store the full per-step results** (implemented k2/card-steps-impl, 2026-11-26; host tests only, not verified on hardware).
+  - Codec (`report_card_steps.hpp/.cpp`): lossless bit-packed steps (minimal `widx` width, 2-bit common verdicts, 20 mV `prev.mv` delta, `prev.ma` repeat). Measured sizes: PD-only (7 steps) **52 B** (v2 QR 137 B / 233 chars, QR v10); multi-protocol (26 steps) **139 B** (v2 QR 236 B / 365 chars, QR v12); realistic full (112 steps) **390 B** (v2 QR 487 B / 700 chars, QR v18 <= v21); worst-case (112 steps) **1184 B** (<= 1272 B `packstore::kMaxData`).
+  - Storage (`report_card_store`, `report_card_hw`): separate packstore record `card_no | 0x8000` (`kFormat` 13 -> 14, `kMaxStepCards = 16`, rename/repeat keep it, delete/evict remove both, staged in `/rc.stp`).
+  - UI (`result_grid_row.hpp/.cpp`, `ui_charger_test.cpp`, `ui_cards.cpp`): shared `ResultGrid` row painter; `CardsPage` decodes steps into its page-arena `steps_` buffer (~0 `.bss`) and hides `"Per-step results are not stored"` when steps exist.
+  - Share / Remote / JSON / Tools: single-QR v2 card link includes steps when fitting `kMaxRecord` (659 B); `Cmd::Cards` op `5` (`kCardsSteps`, chunked); `render_json(..., steps, ...)` `"steps"` array; `tools/report_card.py`, `tools/k2_qr.py`, `tools/k2_remote.py`, `tools/web/k2proto.js` updated.
 
 - **Specs & offers: read a cable-limited EPR charger with the spoof** (2026-11-24). A Baseus 140W on the top plug (no cable) claims PDP 140 W but offers only 3 A (5/9/15/20 V, PPS 5-11 V and 5-21 V), so the page shows the bare-plug list, not the charger's capability. When PDO1 has the EPR bit, nothing is offered above 3 A, the PDP claim is well above the best offer (`cable-limited-offer`) and the K2 owns the contract (no device inline), the auto-read / Refresh arms the EPR e-marker spoof and does one Hard Reset re-read; the page marks the list as read with a spoofed cable. Inline: unchanged (do not disturb). Waits for flash headroom.
 

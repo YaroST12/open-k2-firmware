@@ -55,7 +55,8 @@ public:
     // A card or cable record is re-packed to schema v2 in place (the bit-packed link form, always at most the v1 record);
     // any other record is LZ4-packed in place when that saves a quarter, as before.
     // `ext` is the Deep card's block (report_card::deep, length prefix included; outside the buffer): the v2 card carries it.
-    bool begin(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext = {});
+    bool begin(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext = {},
+               std::span<const std::uint8_t> steps_blk = {});
 
     qrshare::Type type() const { return type_; }
     std::uint8_t schema() const { return schema_; }

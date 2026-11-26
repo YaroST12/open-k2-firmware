@@ -497,16 +497,24 @@ remote::IdentitySnapshot Remote::identity() {
     // After an alone-Identify's release the detach cleared the live VDM record: fall back to the identity
     // the Identify collected, while it is still current (the phone still on the port).
     const pd::Identity &id = v.identity.valid ? v.identity : (fusb302::identify_current() ? fusb302::identify_identity() : v.identity);
+    const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
+    const bool from_id = id.valid && pd::real_vid(id.vid);
     s.flags = (c.epr ? remote::kIdFlagEpr : 0) | (c.epr_partial ? remote::kIdFlagEprPartial : 0) |
               (v.cuktech ? remote::kIdFlagCuktech : 0) | (v.xiaomi ? remote::kIdFlagXiaomi : 0);
-    s.valid = id.valid;
-    s.vid = id.vid;
-    s.pid = id.pid;
-    s.bcd = id.bcd;
+    s.valid = vp.valid();
+    s.vid = vp.vid;
+    s.pid = vp.pid;
+    s.bcd = from_id ? id.bcd : 0;
     s.num_svids = v.num_svids > remote::kMaxIdSvids ? remote::kMaxIdSvids : v.num_svids;
     for (unsigned i = 0; i < s.num_svids; i++) s.svids[i] = v.svids[i];
-    s.vendor = id.vendor.view();
-    s.model = sv(id.model);
+    if (from_id) {
+        s.vendor = id.vendor.view();
+        s.model = sv(id.model);
+    } else if (vp.valid()) {
+        static pd::VendorName fallback_vendor;
+        fallback_vendor = pd::vendor_find(vp.vid);
+        s.vendor = fallback_vendor.view();
+    }
     return s;
 }
 
@@ -1717,8 +1725,11 @@ struct CardsApi {
     report_card::Err rename(uint16_t n, std::string_view v) { return report_card::hw::rename(n, v); }
     report_card::Err remove(uint16_t n) { return report_card::hw::remove(n); }
     report_card::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return report_card::hw::set_id(n, v, p); }
+    report_card::Err steps_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
+        return report_card::hw::steps_chunk(n, chunk, chunk_sz, out, n_out);
+    }
 };
-static_assert(remote::kCardsSetId == report_card::remote::kSetId);
+static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&

@@ -80,12 +80,25 @@ std::span<const std::uint8_t> ext(std::uint16_t card_no) {
     K2_CARD_LEASE("card.ext", {});   // k2-plain: scratch owner tag
     return g_store.ext(card_no, buf);
 }
-[[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {   // the caller owns the previous Card: no second one on this stack
+std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
+    K2_CARD_LEASE("card.sblob", {});   // k2-plain: scratch owner tag
+    return g_store.steps_blob(card_no, buf);
+}
+std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out) {
+    K2_CARD_LEASE("card.steps", 0);   // k2-plain: scratch owner tag
+    return g_store.steps(card_no, out);
+}
+Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) {
+    n_out = 0;
+    K2_CARD_LEASE("card.schunk", Err::Busy);   // k2-plain: scratch owner tag
+    return g_store.steps_chunk(card_no, chunk, chunk_sz, out, n_out);
+}
+[[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {   // the caller owns the previous Card: no second one on this stack
     if (g_ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
     if (g_ready) {
         const scratch::Lease lease("card.put");   // k2-plain: scratch owner tag
-        e = g_store.stage(c, prev, had, blk);
+        e = g_store.stage(c, prev, had, blk, steps_list);
     }
     K2LOG("[CARD] save #%u fp=%08x runs=%u times=%u -> %d\n", unsigned(c.card_no), unsigned(c.id.fp), unsigned(c.runs), unsigned(c.times), int(e));
     return written(e);

@@ -3003,6 +3003,25 @@ def _card_get(link, no):
         raise CardsFailed(f"cards get: {e}") from None
 
 
+def _card_steps(link, no):
+    raw = bytearray()
+    k = 0
+    while True:
+        try:
+            p = _cards(link, [5, no & 255, no >> 8, k], "steps")
+        except CardsFailed:
+            return None if k == 0 else report_card.decode_steps(bytes(raw))
+        _need(p, 2, "cards steps")
+        raw.extend(p[2:])
+        if len(raw) >= 2:
+            nbits = int.from_bytes(raw[:2], "little")
+            if len(raw) >= 2 + (nbits + 7) // 8:
+                return report_card.decode_steps(bytes(raw[:2 + (nbits + 7) // 8]))
+        if len(p) - 2 < CARD_CHUNK:
+            return report_card.decode_steps(bytes(raw))
+        k += 1
+
+
 def cmd_cards(link, a):
     """Charger report cards in the flash store; ids are the card numbers shown by list."""
     c = a.cards_cmd
@@ -3015,6 +3034,8 @@ def cmd_cards(link, a):
         return {"cards": "export", "file": a.out, "count": len(cards)}
     if c == "show":
         return {"cards": "show", "card": _card_get(link, a.id)}
+    if c == "steps":
+        return {"cards": "steps", "no": a.id, "steps": _card_steps(link, a.id)}
     if c == "delete":
         if not a.confirm:
             raise FcRefused("delete removes a report card: add --confirm")
@@ -6342,6 +6363,8 @@ def build_parser():
     si.add_argument("id", type=int)
     si.add_argument("--vid", required=True)
     si.add_argument("--pid", required=True)
+    sst = scs.add_parser("steps", help="per-step results of a card")
+    sst.add_argument("id", type=int)
     sub.add_parser("identity", help="source identity: VID/PID, SVIDs, Apple model")
     sub.add_parser("usblink", help="USB / Thunderbolt link seen in sniffed PD traffic (passive, see k2/pd/usb_link.hpp)")
     sub.add_parser("memory", help="stack headroom (now / low-water), interrupt stack, static RAM, files and flash image use; read-only, cached 1 Hz figures (--json for tools)")

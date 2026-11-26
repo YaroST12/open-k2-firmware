@@ -59,7 +59,7 @@ EPR_DETAILS = {136: "EPR: entry refused", 137: "EPR: source rejects cable", 138:
                153: "EPR offered; entry: unable now", 154: "EPR offered; entry: 5V PDO lacks EPR bit",
                155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"}
-FORMAT = 13   # payload byte 33: 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record
+FORMAT = 14   # payload byte 33: 14 = per-step record keyed card_no | 0x8000 (no payload change), 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record
              # 2 = byte 54 pdp_w and byte 55 flags (bit0 name_auto),
              # 3 = range lo bits 9..15 = APDO max current (50 mA), flags bits 1..7 = highest fixed PDO current (50 mA),
              # 4 = per-EPR-level verdicts (3 entries of 6 bytes: u16 dv + 4-byte group packing),
@@ -517,6 +517,119 @@ def sweep_text(sw, with_fold=True):
     if with_fold and sw.get("fold_mv"):
         t += f", folds back to {_mv2(sw['fold_mv'])} V from {_mv2(sw['fold_from_mv'])} V"
     return t
+
+
+def decode_steps(blob: bytes):
+    """Decodes a per-step blob (u16 LE bit count + LSB-first stream) from report_card_steps.cpp."""
+    if not blob or len(blob) < 2:
+        return None
+    nbits = int.from_bytes(blob[:2], "little")
+    if nbits == 0 or len(blob) != 2 + (nbits + 7) // 8:
+        return None
+    data = blob[2:]
+    pos = [0]
+    bad = [False]
+
+    def get(n):
+        if pos[0] + n > nbits:
+            bad[0] = True
+            pos[0] = nbits
+            return 0
+        v = 0
+        for i in range(n):
+            v |= ((data[pos[0] >> 3] >> (pos[0] & 7)) & 1) << i
+            pos[0] += 1
+        return v
+
+    def get_signed(n):
+        v = get(n)
+        return v - (1 << n) if (v & (1 << (n - 1))) else v
+
+    def group_of(a):
+        if a in (1, 2): return 1   # Qc2, Qc2ClassB -> Qc2
+        if a in (3, 4): return 2   # Qc3, Qc3ClassB -> Qc3
+        if a == 5: return 3        # Qc3Plus
+        if a == 6: return 4        # Afc
+        if a == 7: return 5        # Fcp
+        if a == 8: return 6        # Scp
+        if a == 9: return 7        # Vooc
+        if a == 10: return 8       # SuperVooc
+        if a == 11: return 9       # SuperVooc65
+        if a == 12: return 10      # Ufcs
+        if a == 13: return 11      # Vivo
+        return 0                   # Pd
+
+    if get(3) != 1:
+        return None
+    n = get(7)
+    nw = get(4)
+    if nw > 15:
+        return None
+    words = [get(16) | (get(16) << 16) for _ in range(nw)]
+    wb = 0 if nw == 0 else 1 if nw == 1 else 2 if nw <= 3 else 3 if nw <= 7 else 4
+    out = []
+    key = None
+    verdict_map = {0: 2, 1: 3, 2: 4}
+    for i in range(n):
+        if get(1) and i and key is not None:
+            s = dict(key)
+        else:
+            alg = get(5)
+            grp = get(4) if get(1) else group_of(alg)
+            pos_v = cont = avs = hunt = 0
+            pdo = 0
+            if grp == 0:
+                pos_v = get(4)
+                cont = get(1)
+                avs = get(1)
+                hunt = get(1)
+            if grp in (0, 10) and wb:
+                wi = get(wb)
+                pdo = words[wi - 1] if 0 < wi <= nw else 0
+            s = {"alg": alg, "group": grp, "pos": pos_v, "flags": cont | (avs << 1) | (hunt << 2), "pdo": pdo}
+            key = dict(s)
+        vc = get(2)
+        s["verdict"] = verdict_map[vc] if vc in verdict_map else get(3)
+        wmv = ((s["pdo"] >> 10) & 0x3FF) * 50 if (s["pdo"] >> 30) == 0 else 0
+        prev_mv = out[-1]["mv"] if i else 5000
+        mc = get(2)
+        if mc == 0:
+            s["mv"] = wmv if wmv else prev_mv
+        elif mc == 1:
+            s["mv"] = prev_mv + get_signed(6) * 20
+        elif mc == 2:
+            s["mv"] = get(9) * 100
+        else:
+            s["mv"] = get(16)
+        qc = get(2)
+        if qc == 0:
+            s["measured_mv"] = 0
+        elif qc == 1:
+            s["measured_mv"] = s["mv"] + get_signed(7)
+        elif qc == 2:
+            s["measured_mv"] = s["mv"] + get_signed(11)
+        else:
+            s["measured_mv"] = get(16)
+        ac = get(2)
+        if ac == 0:
+            s["ma"] = 0
+        elif ac == 1:
+            p = s["pdo"]
+            s["ma"] = (p & 0x3FF) * 10 if (p >> 30) == 0 else (p & 0x7F) * 50 if (p >> 30) == 3 else 0
+        elif ac == 2:
+            s["ma"] = out[-1]["ma"] if i else 0
+        else:
+            s["ma"] = get(10) * 10
+        if get(1):
+            s["reason"] = get(6)
+            s["detail"] = get(8)
+            s["tries"] = get(3)
+        else:
+            s["reason"] = 0
+            s["detail"] = 0
+            s["tries"] = 0
+        out.append(s)
+    return None if bad[0] else out
 
 
 if __name__ == "__main__":

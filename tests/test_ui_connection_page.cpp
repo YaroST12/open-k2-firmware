@@ -2196,7 +2196,7 @@ static void test_device_place_inline_interrogate_and_readout() {
     };
     CHECK(row_visible_is(before_rows + 2, "SPR 27/37W PPS AVS"));
     CHECK(row_visible_is(before_rows + 3, "FW1 HW2 VBUS 1bat"));
-    CHECK(row_visible_is(before_rows + 6, "ATL-4800mAh"));
+    CHECK(row_visible_is(before_rows + 6, "18D1:0001 ATL-4800m"));
     CHECK(row_visible_is(before_rows + 7, "34C Ext"));
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
@@ -4368,5 +4368,50 @@ int main() {
     test_charger_slice_lim_chip_while_armed();
     test_stale_charger_slice_drops_lim_chip();
     test_overview_slices_facts_only();
+    // VID-PID fallback & Mfr/Ext row tests
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        attach_charger(ui, t);
+        g_stub.vdm = {};
+        g_stub.vdm.identity.valid = true;
+        g_stub.vdm.identity.vid = 0xFFFF;
+        g_stub.vdm.identity.pid = 0xFFFF;
+        g_stub.vdm.identity.vendor = "Unknown";
+        g_stub.ext = {};
+        g_stub.ext.caps_ext.valid = true;
+        g_stub.ext.caps_ext.vid = 0x2717;
+        g_stub.ext.caps_ext.pid = 0x4321;
+        show(ui, 0, t);
+        while (cp(ui).action_row() >= 0 || cp(ui).window_first() > 0) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        settle(ui, t);
+        auto has_row = [](const char *val) {
+            for (int i = 0; i < ConnectionPage::kPlaceRows; ++i)
+                if (row_value_is(i, val)) return true;
+            return false;
+        };
+        // Source ID row skips FFFF:FFFF and falls back to SCEDB 2717:4321 + vendor.
+        CHECK(has_row("2717:4321 XIAOMI"));
+
+        // Mfr with real VID:PID overrides SCEDB on Source ID row.
+        g_stub.ext.mfr.valid = true;
+        g_stub.ext.mfr.vid = 0x291A;
+        g_stub.ext.mfr.pid = 0x0102;
+        std::strcpy(g_stub.ext.mfr.name, "Anker Innovations");
+        settle(ui, t += 100);
+        CHECK(has_row("291A:0102 ANKER"));
+
+        // Open Details page (item 1 in Actions): Mfr shows VID:PID alongside non-empty name, Ext shows SCEDB VID:PID.
+        if (cp(ui).action_row() < 0) ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        while (cp(ui).action_row() > 1) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        while (cp(ui).action_row() < 1) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        settle(ui, t);
+        CHECK(has_row("291A:0102 Anker Inn"));
+        CHECK(has_row("2717:4321 XIAOMI"));
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    }
     return test_report("test_ui_connection_page");
 }

@@ -23,7 +23,7 @@
 
 namespace k2::report_card::remote {
 
-inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4;
+inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5;
 inline constexpr std::uint8_t kErrBusy = 5;
 inline constexpr std::size_t kChunk = 48;
 inline constexpr std::size_t kListPage = 27;   // card numbers per LIST response: 3 + 2 * 27 = 57 <= 58
@@ -66,6 +66,19 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
     case kSetId:
         out[0] = std::uint8_t(api.set_id(le16(&p[1]), le16(&p[3]), le16(&p[5]))); out[1] = p[1]; out[2] = p[2];
         return 3;
+    case kSteps: {
+        if constexpr (requires {
+                          api.steps_chunk(std::uint16_t{}, std::uint8_t{}, std::size_t{}, std::span<std::uint8_t>{},
+                                          std::declval<std::size_t&>());
+                      }) {
+            std::size_t n = 0;
+            const Err e = api.steps_chunk(le16(&p[1]), p[3], kChunk, out.subspan(2, kChunk), n);
+            if (e != Err::Ok) return err(unsigned(e));
+            out[0] = 0; out[1] = p[3];
+            return 2 + n;
+        }
+        return err(unsigned(Err::NotFound));
+    }
     default:   // kDelete
         return err(unsigned(api.remove(le16(&p[1]))));
     }

@@ -52,7 +52,8 @@ enum class Protocol : std::uint8_t {
 // `pd_likely` (k2::link::pd_likely): CC attached, VBUS above 5.5 V and load flowing but no caps seen;
 // the verdict is "PD?" instead of a data-pair guess.
 // `cc_source_no_pd`: CC shows an attached source (Rp) but no Source_Capabilities were decoded, i.e. a
-// default-USB data host. Its D+/D- pair carries data, so the 5 V band says USB data, never a short.
+// default-USB data host or an A-to-C cable (56k Rp). Non-quiet pairs read USB data; quiet pairs are
+// exempted so the active DCP check can still detect USB-A BC1.2 DCP ports.
 // `cc_attach_quiet`: no D+/D- handshake seen this attach (latched by the caller over the window below);
 // together with `cc_source_no_pd` and VBUS above vSafe5V it means a PD contract the K2 did not decode
 // (a settled fixed contract sends no frame for many seconds): the verdict is "PD", never a legacy

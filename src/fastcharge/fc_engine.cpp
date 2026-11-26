@@ -21,7 +21,7 @@ constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
 constexpr std::uint32_t kQc3StableQuietMs = 100;   // no movement of kQc3MoveMv for this long before "stable" counts
-constexpr int kQc3NoResponsePulses = 100;   // QC3+ pulses (about 2 V worth) that left VBUS where it was
+constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
 constexpr std::uint32_t kQc3EnterWaitMs = 1000, kQc3BaselineMs = 200;
 constexpr int kQc3BatchPulses = 4;       // 4 x 4.5 ms: a blocking list stays under 20 ms
@@ -89,7 +89,7 @@ Fail Engine::validate(Proto p, int& target_mv, bool confirmed) const {
     case Proto::Qc3:
     case Proto::Qc3Plus:
         if (target_mv < kMinQc3Mv) return Fail::Unsupported;
-        target_mv = qc::clamp_qc3_mv(target_mv, p == Proto::Qc3Plus ? std::min(ceiling, 12000) : ceiling);
+        target_mv = qc::clamp_qc3_mv(target_mv, ceiling);
         if (target_mv < kMinQc3Mv) return Fail::OverLimit;
         break;
     case Proto::Fcp:
@@ -1274,9 +1274,10 @@ void Engine::poll() {
                     abort(Fail::NoResponse);
                     return true;
                 }
-                qc3_step_mv_ = std::clamp(adv / n, nom / 4, nom * 4);
-                qc3_learned_ = true;
-            } else if (n >= kQc3ProbePulses) {
+                const int min_learn = m == qc::Mode::Qc3 ? kQc3BatchPulses : kQc3CoarseMinPulses;
+                if (n >= min_learn && qc3_settle_.stable()) {
+                    qc3_step_mv_ = std::clamp(adv / n, nom / 4, nom * 4);
+                }
                 qc3_learned_ = true;
             }
             qc3_nomove_ = adv < 2 * kQc3MoveMv ? qc3_nomove_ + n : 0;

@@ -71,6 +71,18 @@ private:
     TxMsg tx_{};
 };
 
+// All-ones / zero are "no vendor" placeholders (an Anker Prime A2343 answers FFFF:FFFF): never an identity.
+constexpr bool real_vid(std::uint16_t v) { return v != 0 && v != 0xFFFF; }
+
+struct VidPid {
+    std::uint16_t vid = 0, pid = 0;
+    constexpr bool valid() const { return real_vid(vid); }
+};
+
+// Resolves charger VID/PID with priority: Discover Identity -> Manufacturer_Info -> Source_Cap_Extended.
+// Rejects 0x0000 and 0xFFFF placeholder VIDs.
+VidPid resolve_vid_pid(const Identity& id, const ExtInfo& ext);
+
 // What the probe learned about the charger, merged from the engine's decoded answers.
 struct ProbeResult {
     std::uint16_t vid = 0, pid = 0;

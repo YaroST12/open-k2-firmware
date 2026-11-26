@@ -201,12 +201,58 @@ void test_abort_and_foreign_traffic() {
     CHECK_EQ(r.next(100), false);
 }
 
+void test_resolve_vid_pid_helper() {
+    CHECK_EQ(real_vid(0x0000), false);
+    CHECK_EQ(real_vid(0xFFFF), false);
+    CHECK_EQ(real_vid(0x291A), true);
+
+    Identity id;
+    ExtInfo ext;
+    CHECK_EQ(resolve_vid_pid(id, ext).valid(), false);
+
+    // SCEDB fallback when neither Identity nor Mfr is valid.
+    ext.caps_ext.valid = true;
+    ext.caps_ext.vid = 0x2717;
+    ext.caps_ext.pid = 0x4321;
+    auto vp = resolve_vid_pid(id, ext);
+    CHECK_EQ(vp.valid(), true);
+    CHECK_EQ(vp.vid, 0x2717);
+    CHECK_EQ(vp.pid, 0x4321);
+
+    // Mfr wins over SCEDB, even when Identity has 0xFFFF placeholder.
+    id.valid = true;
+    id.vid = 0xFFFF;
+    id.pid = 0xFFFF;
+    ext.mfr.valid = true;
+    ext.mfr.vid = 0x291A;
+    ext.mfr.pid = 0x0102;
+    vp = resolve_vid_pid(id, ext);
+    CHECK_EQ(vp.vid, 0x291A);
+    CHECK_EQ(vp.pid, 0x0102);
+
+    // Real Identity wins over both.
+    id.vid = 0x05AC;
+    id.pid = 0x7108;
+    vp = resolve_vid_pid(id, ext);
+    CHECK_EQ(vp.vid, 0x05AC);
+    CHECK_EQ(vp.pid, 0x7108);
+
+    // Placeholder Mfr falls back to SCEDB.
+    id.valid = false;
+    ext.mfr.vid = 0x0000;
+    ext.mfr.pid = 0x0000;
+    vp = resolve_vid_pid(id, ext);
+    CHECK_EQ(vp.vid, 0x2717);
+    CHECK_EQ(vp.pid, 0x4321);
+}
+
 }  // namespace
 
 int main() {
     test_messages_in_order();
     test_decode_answers();
     test_vid_falls_back_to_mfr_then_caps_ext(); test_placeholder_vids_are_unknown();
+    test_resolve_vid_pid_helper();
     test_pdp_falls_back_to_largest_pdo();
     test_nak_skips_without_retry();
     test_silent_source_finishes_under_a_second();

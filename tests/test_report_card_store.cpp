@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "card_steps_fixture.h"
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_move.hpp"
 #include "k2/chargertest/report_card_store.hpp"
@@ -1017,7 +1018,62 @@ static void test_costs() {
     }
 }
 
+static void test_steps_lifecycle() {
+    Vol v;
+    Store& s = *v.s;
+    const auto fx = stepsfx::example_100w();
+    rc::Card c = card(0x7777), prev;
+    bool had = false;
+    // Stage + read while staged
+    CHECK_EQ(int(s.stage(c, prev, had, {}, fx)), int(rc::Err::Ok));
+    std::array<rc::ct::Step, rc::ct::kMaxSteps> out{};
+    CHECK_EQ(s.steps(c.card_no, out), fx.size());
+    for (size_t i = 0; i < fx.size(); ++i) CHECK_EQ(rc::steps::same(fx[i], out[i]), true);
+    // Merge + reboot persistence
+    CHECK_EQ(int(s.merge()), int(rc::Err::Ok));
+    v.reboot();
+    CHECK_EQ(v.s->steps(c.card_no, out), fx.size());
+    // Rename keeps steps
+    CHECK_EQ(int(v.s->rename(c.card_no, "My Brick")), int(rc::Err::Ok));
+    CHECK_EQ(v.s->steps(c.card_no, out), fx.size());
+    // Repeat without new steps keeps steps
+    rc::Card c_rep = card(0x7777);
+    CHECK_EQ(int(v.s->put(c_rep, prev, had)), int(rc::Err::Ok));
+    CHECK_EQ(v.s->steps(c.card_no, out), fx.size());
+    // Delete removes both card and steps record (even after reboot)
+    CHECK_EQ(int(v.s->remove(c.card_no)), int(rc::Err::Ok));
+    v.reboot();
+    std::array<uint8_t, rc::kMaxStepsStore> sbuf{};
+    CHECK_EQ(v.s->steps(c.card_no, out), 0u);
+    std::size_t dummy = 0;
+    CHECK_EQ(int(v.s->db().get(uint16_t(c.card_no | rc::kStepKeyBit), sbuf, dummy, work())), int(packstore::Err::NotFound));
+}
+
+static void test_steps_capped_at_max() {
+    Vol v;
+    Store& s = *v.s;
+    const auto pd = stepsfx::pd_only_65w();
+    std::array<rc::ct::Step, rc::ct::kMaxSteps> out{};
+    for (unsigned i = 1; i <= rc::kMaxStepCards + 3; ++i) {
+        rc::Card c = card(0x5000 + i), prev;
+        bool had = false;
+        CHECK_EQ(int(s.put(c, prev, had, {}, pd)), int(rc::Err::Ok));
+    }
+    v.reboot();
+    // Oldest 3 cards dropped their steps, newest kMaxStepCards keep them; all cards still exist.
+    for (unsigned i = 1; i <= 3; ++i) {
+        rc::Card g;
+        CHECK_EQ(v.s->get(uint16_t(i), g), true);
+        CHECK_EQ(v.s->steps(uint16_t(i), out), 0u);
+    }
+    for (unsigned i = 4; i <= rc::kMaxStepCards + 3; ++i) {
+        CHECK_EQ(v.s->steps(uint16_t(i), out), pd.size());
+    }
+}
+
 int main() {
+    test_steps_lifecycle();
+    test_steps_capped_at_max();
     test_set_id_fills_only_a_missing_identity();
     test_costs();
     test_stage_then_merge();

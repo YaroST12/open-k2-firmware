@@ -23,9 +23,15 @@ bool get(std::uint16_t card_no, Card& c);
 Err put(Card& c);                                // see Store::put
 // A finished run's card: staged into its run file (Store::stage), merged into the database by poll() once the link is
 // quiet. prev/had: the card it replaces; blk: a Deep run's block. Busy: the scratch arena is held, the caller retries.
-Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
+Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {});
 // The Deep block stored with a card (a copy, valid until the next ext call), empty when none.
 std::span<const std::uint8_t> ext(std::uint16_t card_no);
+// The encoded per-step blob copied into `buf` (>= kMaxStepsStore bytes), empty when none.
+std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
+// Decodes the per-step record of `card_no` into `out`; returns step count (0 when none).
+std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out);
+// Copies one chunk of `card_no`'s steps blob into `out`.
+Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out);
 Err rename(std::uint16_t card_no, std::string_view name);
 Err remove(std::uint16_t card_no);
 Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);   // Store::set_id

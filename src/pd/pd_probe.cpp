@@ -106,8 +106,12 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
     }
 }
 
-// All-ones / zero are "no vendor" placeholders (an Anker Prime A2343 answers FFFF:FFFF): never an identity.
-static bool real_vid(std::uint16_t v) { return v != 0 && v != 0xFFFF; }
+VidPid resolve_vid_pid(const Identity& id, const ExtInfo& ext) {
+    if (id.valid && real_vid(id.vid)) return {id.vid, id.pid};
+    if (ext.mfr.valid && real_vid(ext.mfr.vid)) return {ext.mfr.vid, ext.mfr.pid};
+    if (ext.caps_ext.valid && real_vid(ext.caps_ext.vid)) return {ext.caps_ext.vid, ext.caps_ext.pid};
+    return {};
+}
 
 ProbeResult probe_result(const ProbeStatus& st, const VdmInfo& vdm, const ExtInfo& ext, const SourceCaps& caps) {
     ProbeResult r;
