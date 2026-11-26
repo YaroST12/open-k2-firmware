@@ -97,7 +97,27 @@ void prune(fs::Fs &f, int keep) {
 std::uint16_t next_id(fs::Fs &f) {
     std::uint16_t top = 0;
     list(f, &top, 1);
+    Record r;
+    if (load_live(f, r) && r.id > top) top = r.id;
     return top == 0xFFFF ? 1 : std::uint16_t(top + 1);
+}
+
+bool save_live(fs::Fs &f, const Record &r) {
+    std::uint8_t buf[kRecordBytes];
+    if (encode(r, buf) != kRecordBytes) return false;
+    if (!f.exists(kLive) && f.mkdir(kDir) != fs::Err::Ok) return false;
+    return f.rewrite_file(kLive, buf) == fs::Err::Ok;
+}
+
+bool load_live(fs::Fs &f, Record &r) {
+    std::uint8_t buf[kRecordBytes];
+    std::size_t n = 0;
+    if (f.read_file(kLive, buf, n) != fs::Err::Ok) return false;
+    return decode(std::span<const std::uint8_t>(buf, n), r) && r.id != 0;
+}
+
+void drop_live(fs::Fs &f) {
+    if (f.exists(kLive)) f.remove(kLive);
 }
 
 }  // namespace store
@@ -139,7 +159,10 @@ Service::Boot Service::boot(fs::Fs *f, Checkpoint *ckpt, bool warm) {
     store::migrate(*fs_);
     std::uint16_t id = 0;
     Record r;
-    if (store::list(*fs_, &id, 1) == 0 || !store::load(*fs_, id, r) || r.state == RunState::Done) return Boot::Nothing;
+    store::list(*fs_, &id, 1);
+    Record live;   // a measuring phase's progress, newer than the kept run it continues
+    if (store::load_live(*fs_, live) && live.id >= id && live.state != RunState::Done) r = live;
+    else if (id == 0 || !store::load(*fs_, id, r) || r.state == RunState::Done) return Boot::Nothing;
     if (!rec_.restore(r)) return Boot::Nothing;
     cfg_ = rec_.config();
     wiring_ = rec_.wiring();
@@ -147,17 +170,20 @@ Service::Boot Service::boot(fs::Fs *f, Checkpoint *ckpt, bool warm) {
     return rec_.state() == State::Between ? Boot::ResumedBetween : Boot::Lost;
 }
 
-bool Service::flush() {
+bool Service::flush(bool progress) {
     if (!fs_) return false;
     Record r;
     rec_.to_record(r);
+    if (progress) return store::save_live(*fs_, r);   // the run stays dirty-free: only a boundary marks it
     if (rec_.empty()) {   // nothing worth a kept slot: no file (an older firmware's start write goes too)
         if (fs_->exists(store::path_of(r.id).data())) fs_->remove(store::path_of(r.id).data());
+        store::drop_live(*fs_);
         rec_.clean();
         return true;
     }
     if (!fs_->exists(store::path_of(r.id).data())) store::prune(*fs_, store::kKeep - 1);   // room first: at most kKeep files
     if (!store::save(*fs_, r)) return false;
+    store::drop_live(*fs_);   // after the kept file: a cut between the two resumes from either
     rec_.clean();
     return true;
 }
@@ -179,7 +205,7 @@ void Service::poll(std::uint32_t now_ms, std::int32_t mv, std::int32_t ma, bool 
     else if (!save_set_) { save_ms_ = now_ms + kSaveMs; save_set_ = true; }
     const bool due = measuring && std::int32_t(now_ms - save_ms_) >= 0 && !rec_.empty();
     if ((rec_.dirty() || due) && fs_ && may_write && std::int32_t(now_ms - retry_ms_) >= 0) {
-        failed_ = !flush();
+        failed_ = !flush(!rec_.dirty());
         if (failed_) retry_ms_ = now_ms + 10'000;
         else save_ms_ = now_ms + kSaveMs;
     }
