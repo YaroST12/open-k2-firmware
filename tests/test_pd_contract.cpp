@@ -135,7 +135,16 @@ static void test_rdo_flags_and_accept() {
     // a new Request starts over: no flags of the old one, not accepted
     send(e, sink_request, (1u << 28) | (1u << 22) | (100u << 10) | 100, 1);
     CHECK_EQ(e.contract.flags, kRdoFEpr);
+    CHECK_EQ(e.contract.epr, 0);
     CHECK_EQ(e.contract.accepted, 0);
+    // EPR_Request (type 0x09) marks the contract as an EPR request; a later SPR Request clears it
+    const auto epr_req = std::uint16_t((2u << 12) | 0x09);
+    const std::uint8_t epr_pay[8] = {100, 0x19, 0x40, 0x80, 0, 0, 0, 0};
+    e.on_message(Sop::Sop, epr_req, epr_pay, 1);
+    CHECK_EQ(e.contract.epr, 1);
+    send(e, sink_request, (5u << 28) | (1u << 22) | (335u << 10) | 335, 1);
+    CHECK_EQ(e.contract.flags, kRdoFEpr);
+    CHECK_EQ(e.contract.epr, 0);
 }
 
 static void test_reject_and_wait() {

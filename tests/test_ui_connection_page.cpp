@@ -4413,5 +4413,67 @@ int main() {
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
     }
+    // Sink State row must never show "Ready, EPR" on an SPR contract even when the sink sets RDO bit 22 (kRdoFEpr).
+    {
+        Ui &ui = fresh_ui();
+        make_inline(ui, 20000);
+        g_stub.pm_online = true;
+        g_stub.pm.vbus_mv = 20000; g_stub.pm.current_ma = 3350;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = false; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 5;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 0, 20000, 20000, 3350, 67000};
+        g_stub.caps.raw_header = 0x5181; g_stub.caps.rx_count++;
+        g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;
+        g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
+        g_stub.contract.pos = 5; g_stub.contract.mv = 20000; g_stub.contract.op_ma = 3350; g_stub.contract.max_ma = 3350;
+        g_stub.contract.flags = pd::kRdoFEpr;
+        uint32_t t = 21000;
+        show(ui, 2, t);
+        CHECK(row_value_is(2, "Ready", kDim));
+        CHECK(!row_value_is(2, "Ready, EPR", kDim));
+        // Mid-contract SPR contract without caps: still must not show "Ready, EPR".
+        g_stub.caps = {};
+        show(ui, 2, t);
+        CHECK(row_value_is(2, "Ready", kDim));
+        CHECK(!row_value_is(2, "Ready, EPR", kDim));
+        // Actual EPR contract (EPR Source_Capabilities) keeps "Ready, EPR".
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = true; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 8;
+        g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.contract.pos = 8; g_stub.contract.mv = 28000; g_stub.contract.op_ma = 5000; g_stub.contract.max_ma = 5000;
+        show(ui, 2, t);
+        CHECK(row_value_is(2, "Ready, EPR", kDim));
+    }
+    // Mid-contract flash at 19.7 V Type-C (caps missed): wording states only what K2 observed ("No PD offers seen").
+    {
+        CHECK_STR(text::conn::kNoPdNeverL, "No PD offers seen");
+        CHECK_STR(conn::no_pd_line(conn::Tab::Source, pd::PdNoneWhy::SourceNeverOffered), "No PD offers seen");
+        CHECK_STR(conn::no_pd_line(conn::Tab::Sink, pd::PdNoneWhy::SourceNeverOffered), "No PD offers seen");
+        Ui &ui = fresh_ui();
+        g_stub.cc = 1;
+        g_stub.pm_online = true;
+        g_stub.pm.vbus_mv = 19700;
+        g_stub.pm.current_ma = 500;
+        g_stub.pd_seen_attach = false;
+        g_stub.caps.valid = false;
+        g_stub.typec_ma_val = 3000;
+        uint32_t t = 30000;
+        for (int i = 0; i < 20; i++) ui.tick(t += 100);
+        CHECK_EQ(int(ui.link().pd_verdict()), int(pd::PdVerdict::None));
+        CHECK_EQ(int(ui.link().pd_none_why()), int(pd::PdNoneWhy::SourceNeverOffered));
+        for (int r = 0; r < 4; r++) {
+            ui.set_rotation(r, t += 100);
+            ui.open_place(bench::Place::Charger, t += 100);
+            settle(ui, t);
+            ui.goto_page(kConnTabAlias, t += 100);
+            settle(ui, t);
+        }
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    }
     return test_report("test_ui_connection_page");
 }
