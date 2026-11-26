@@ -137,6 +137,7 @@ struct Fake final : ct::Env {
     // pd_drop_at_mv hard-resets the source on the request at that level (a lost source mid-sweep).
     int pd_offset_mv = 0;
     unsigned pd_fold_from_mv = 0, pd_fold_to_mv = 0, pd_drop_at_mv = 0;
+    int (*pd_vbus_fn)(unsigned mv) = nullptr;
     // pattern pps-off-at-no-load (splitter run, 2026-11-10): the source takes a Request at a level of collapse_on's PDO type, then
     // drops its output while the port draws collapse_ma: VBUS 3.5 V, 1.8 V, then the port tears the session down (one new session,
     // VBUS stays at 1.8 V until the port restarts by itself 2.5 s after the Request). collapse_after_ready: the Request is answered with PS_RDY first (the contract is
@@ -309,7 +310,8 @@ struct Fake final : ct::Env {
             if (pps_req || avs_req) { last_pps_mv = int(c.mv); last_pd_vbus = settle_on && walk_settle_hold_ms ? walk_settle_to_mv : in.vbus_mv; }
         }
         if (c.mv >= 5000) {   // the scripted output shape of the sweep tests
-            if (pd_fold_from_mv && unsigned(c.mv) >= pd_fold_from_mv) in.vbus_mv = int(pd_fold_to_mv);
+            if (pd_vbus_fn) in.vbus_mv = pd_vbus_fn(c.mv);
+            else if (pd_fold_from_mv && unsigned(c.mv) >= pd_fold_from_mv) in.vbus_mv = int(pd_fold_to_mv);
             else if (pd_offset_mv) in.vbus_mv = int(c.mv) + pd_offset_mv;
         }
         if (pd_max_mv && int(c.mv) > pd_max_mv) in.vbus_mv = pd_max_mv;
@@ -4648,6 +4650,87 @@ static void test_sweep_depth_phone_runs_the_windows_at_20mv() {
     for (const unsigned mv : sweep_requests(f, 7, 5000, 21000)) fine7 += mv % 100 != 0;
     CHECK_EQ(fine6 > 0, true); CHECK_EQ(fine7 > 0, true);
     CHECK_EQ(rw6->n, 61u); CHECK_EQ(rw7->n, 161u);
+    // 2:1 charging on a discharged 2S phone (13.00 -> 13.10 V) must be swept at 20 mV (4 walk + 4 sweep fine steps)
+    const auto op15 = sweep_requests(f, 7, 13000, 13100);
+    unsigned fine13 = 0;
+    for (const unsigned mv : op15) fine13 += mv % 100 != 0;
+    CHECK_EQ(fine13, 8u);
+}
+
+// sweep_close() must keep Refiner's located fold even when sum.fold_mv == 0 on the 100 mV cell grid:
+// (a) an off-grid 20 mV fold that recovers by the next 100 mV cell, and
+// (b) a 200 mV Break followed by a flat plateau where Refiner locates a real 20 mV Track::Fold.
+static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
+    // (a) Phone depth, off-grid fold at 13.02 -> 13.04 V (12870 -> 12300, below the 5 % band edge 12388) recovering at 13.10 V (12950).
+    Fake f;
+    f.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : int(mv) - 150; };
+    ct::Runner r(f);
+    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    f.tick(r, 900000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(rw7 != nullptr, true);
+    if (rw7) {
+        CHECK_EQ(rw7->sum.fold_located, true);
+        CHECK_EQ(rw7->sum.fold_ok_mv, 13020u);
+        CHECK_EQ(rw7->sum.fold_from_mv, 13040u);
+        CHECK_EQ(rw7->sum.fold_mv, 12300u);
+        CHECK_EQ(rw7->sum.worst_err, -740);
+        CHECK_EQ(rw7->sum.worst_mv, 13040u);
+        CHECK_EQ(rw7->sum.out_of_band, true);
+    }
+    for (const auto& s : r.steps())
+        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
+
+    // (b) Step200 depth: 19.8 V -> 19.65 V, 20.0 V -> 19.664 V (Break), 20.2..21.0 V -> 19.664 V (flat on grid -> sum.fold_mv == 0),
+    // while Refiner steps 19.98 V (19.83 V) -> 20.0 V (19.664 V): a real Track::Fold (-166 mV).
+    Fake g;
+    g.pd_offset_mv = -150;
+    g.pd_fold_from_mv = 20000; g.pd_fold_to_mv = 19664;
+    ct::Runner rg(g);
+    ct::Options og{.selected = ct::bit(A::Pps)}; og.pps_sweep = true; og.sweep_depth = ctsweep::Depth::Step200;
+    CHECK_EQ(rg.start(g.caps, og, g.in, true), ct::Reason::None);
+    g.tick(rg, 900000);
+    CHECK_EQ(rg.state(), ct::State::Done);
+    const auto* grw7 = rg.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(grw7 != nullptr, true);
+    if (grw7) {
+        CHECK_EQ(grw7->sum.fold_located, true);
+        CHECK_EQ(grw7->sum.fold_ok_mv, 19980u);
+        CHECK_EQ(grw7->sum.fold_from_mv, 20000u);
+        CHECK_EQ(grw7->sum.fold_mv, 19664u);
+        CHECK_EQ(grw7->sum.track_err_mv, 150u);
+    }
+    for (const auto& s : rg.steps())
+        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
+}
+
+// Off-grid 20 mV points (plan_cell < 0) without a fold still contribute to summary worst_err, out_of_band, and peak_mv.
+static void test_off_grid_20mv_points_contribute_to_summary() {
+    Fake f;
+    f.pd_vbus_fn = [](unsigned mv) {
+        // Gradual non-folding dip at 13.02..13.08 V (<= 40 mV drop per 20 mV step, so no fold), back to -50 mV on grid.
+        if (mv == 13020) return 12910;
+        if (mv == 13040) return 12870;   // -170 mV (> kErrOkMv = 100 mV)
+        if (mv == 13060) return 12910;
+        if (mv == 13080) return 12960;
+        return int(mv) - 50;
+    };
+    ct::Runner r(f);
+    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    f.tick(r, 900000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(rw7 != nullptr, true);
+    if (rw7) {
+        CHECK_EQ(rw7->sum.fold_mv, 0u);
+        CHECK_EQ(rw7->sum.worst_err, -170);
+        CHECK_EQ(rw7->sum.worst_mv, 13040u);
+        CHECK_EQ(rw7->sum.min_err, -170);
+        CHECK_EQ(rw7->sum.track_err_mv, 170u);
+    }
 }
 // The Running view reads the sweep row in flight through Runner::sweep_live(): active only while a sweep row is the step under
 // test, the planned point range, the setpoint whose Request is out, and the last recorded point (measured - setpoint).
@@ -9572,6 +9655,19 @@ static void test_no_spec_feed_without_a_stage() {
     run_until(s, rs, [&] { return rs.state() == ct::State::Done; }, 900000);
     CHECK_EQ(s.fed.size(), size_t(0));
 }
+// Step20 has no >= 100 mV sweep moves, so it must not feed a lone 20 mV last move tagged kMoveSweep | kMoveLast (which would mark cls=1 covered).
+static void test_step20_does_not_mark_coarse_sweep_covered() {
+    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_result = spec_cells(); f.spec_feed = true; f.prog_arm = true;
+    ct::Options o = spec_opts();
+    o.sweep_depth = ctsweep::Depth::Step20;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 1200000), true);
+    unsigned pps_sweep_fed = 0;
+    for (const auto& m : f.fed)
+        if (!m.mv.avs && (m.flags & pdspec::kMoveSweep)) ++pps_sweep_fed;
+    CHECK_EQ(pps_sweep_fed, 0u);
+}
 static void test_spec_preview_counts_the_stage() {
     Fake f; f.caps = level_caps();
     const auto pv = [&](ct::Level l) { return ct::Runner::preview(f.caps, spec_opts(l), f.in); };
@@ -9845,6 +9941,7 @@ int main() {
     test_a_fold_the_sweep_finds_is_a_caution_on_the_apdos_rows(); test_a_fold_never_softens_a_capped_row(); test_an_avs_fold_marks_the_fixed_row_inside_the_band(); test_the_fh22_list_cautions_pdo6_and_pdo7(); test_pps_deep_sweep_records_every_point_and_the_fold_back(); test_pps_deep_sweep_stops_at_the_first_lost_source(); test_pps_deep_sweep_is_opt_in();
     test_sweep_live_follows_the_row_in_flight(); test_sweep_live_is_idle_without_a_sweep_row();
     test_sweep_depth_200_skips_cells_and_keeps_the_top(); test_sweep_depth_200_catches_the_fh22_fold_and_locates_it(); test_sweep_depth_phone_runs_the_windows_at_20mv(); test_sweep_point_time_is_short_when_vbus_is_steady();
+    test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none(); test_off_grid_20mv_points_contribute_to_summary(); test_step20_does_not_mark_coarse_sweep_covered();
     test_claim_sweep_record_lends_the_point_buffer();
     test_avs_deep_sweep_plans_and_runs_per_spr_avs_apdo(); test_avs_deep_sweep_epr_capped_at_the_monitor_ceiling();
     test_pps_step_walk_passes_a_noisy_step_and_fails_a_short_sum();

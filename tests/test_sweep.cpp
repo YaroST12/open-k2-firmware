@@ -89,10 +89,26 @@ static void test_plan_total_counts_the_points_of_the_depth() {
     CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Step100), 239u);
     CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Step200), 40u + 81u);      // 3.3-4.9 and 5-11 V; 5-21 V every 200 mV
     CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Step20), 382u + 801u);
-    // phone: 6.8-11 V on the APDO with the most current (slot 2: +168 points), 14-19 V on the only one that covers it (+200)
-    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Phone), 239u + 168u + 200u);
+    // phone: 6.8-11 V on the APDO with the most current (slot 2: +168 points), 12.5-19 V on the only one that covers it (+260)
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Phone), 239u + 168u + 260u);
     CHECK_EQ(sw::plan_total_capped(caps, 36000, 20000, sw::Kind::Pps, Depth::Step200), 121u);   // a 20 V cable still permits 21 V of PPS
     CHECK_EQ(sw::plan_total_capped(caps, 36000, 9000, sw::Kind::Pps, Depth::Step200), 30u + 21u);   // a 9 V cable: 3.3-9 V, 5-9 V
+}
+
+static void test_plan_total_budgets_by_100mv_cells_not_measured_points() {
+    using sw::Depth;
+    // Two 3.3-21 V PPS APDOs = 356 cells (<= 640): Step20 measures 81 + 801 = 882 each = 1764 (must not stop at 882 >= 640).
+    const auto two_wide = caps_with({pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 3000)});
+    CHECK_EQ(sw::plan_total(two_wide, 36000, sw::Kind::Pps, Depth::Step20), 882u * 2u);
+    // Five 3.3-21 V PPS APDOs = 890 cells: 3 full (534 cells) + 106/178 of the 4th (640 cells total).
+    const auto five_wide = caps_with({pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 5000),
+                                      pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 5000)});
+    CHECK_EQ(sw::plan_total(five_wide, 36000, sw::Kind::Pps, Depth::Step20), 882u * 3u + 882u * 106u / 178u);
+    // Step200: 90 pts per 178-cell APDO; must still stop at 640 cells (3 * 90 + 90 * 106 / 178), not count all 5 (450).
+    CHECK_EQ(sw::plan_total(five_wide, 36000, sw::Kind::Pps, Depth::Step200), 90u * 3u + 90u * 106u / 178u);
+    // Multi-APDO Phone depth: 78 + 161 + 161 = 400 cells (<= 640); the 3rd APDO must still be counted even though points > 640.
+    const auto three_phone = caps_with({pps_apdo(3300, 11000, 5000), pps_apdo(5000, 21000, 3200), pps_apdo(5000, 21000, 3000)});
+    CHECK_EQ(sw::plan_total(three_phone, 36000, sw::Kind::Pps, Depth::Phone), (78u + 168u) + (161u + 260u) + 161u);
 }
 
 static void test_depth_cycle_visits_every_depth_once_and_returns() {
@@ -529,14 +545,19 @@ static void test_depth_20_steps_every_pps_quantum_but_avs_stays_100() {
 }
 static void test_phone_depth_is_20mv_inside_the_two_windows_only() {
     const auto s = seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 3));
-    CHECK_EQ(s.size(), 546u);                    // 178 cells, 42 + 50 of them replaced by 210 + 250 twenty-mV points
+    CHECK_EQ(s.size(), 606u);                    // 178 cells, 42 + 65 of them replaced by 210 + 325 twenty-mV points
     for (size_t i = 1; i < s.size(); ++i) {
-        const bool fine = (s[i - 1] >= 6800 && s[i - 1] < 11000) || (s[i - 1] >= 14000 && s[i - 1] < 19000);
+        const bool fine = (s[i - 1] >= 6800 && s[i - 1] < 11000) || (s[i - 1] >= 12500 && s[i - 1] < 19000);
         CHECK_EQ(s[i] - s[i - 1], fine ? 20u : 100u);
     }
+    // 2:1 charging on a discharged 2S phone (13.00 -> 13.10 V) is inside the high window (12.5-19 V)
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 12400), 100u);
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 12500), 20u);
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 13000), 20u);
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 13080), 20u);
     // a window the APDO does not own (wins bit clear) is swept at 100 mV; AVS never has windows
     CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 0)).size(), 178u);
-    CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 2)).size(), 178u - 50u + 250u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 2)).size(), 178u - 65u + 325u);
     CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Avs, 9000, 20000, 36000, 3)).size(), 111u);
     // the cap clips the window: 11.0 V ceiling ends inside neither
     const auto c = seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 9000, 3));
@@ -653,8 +674,29 @@ static void test_apdo_view_keeps_a_located_fold() {
     CHECK_STR(std::string(b, sw::format_fold(m->sum, b)).c_str(), "folds to 19.4V above 20V");
 }
 
+static void test_apdo_view_keeps_located_fold_when_cell_grid_has_none() {
+    std::vector<int16_t> rec(161, -150);   // 5.0..21.0 V clean on the 100 mV cell grid
+    std::vector<int16_t> low(17, 0);       // 3.3..4.9 V clean
+    sw::RowView rows[2];
+    rows[0].pos = 7; rows[0].alg = 4; rows[0].lo_mv = 5000; rows[0].hi_mv = 21000; rows[0].first = 0; rows[0].n = 161;
+    rows[0].sum = sw::summarize(rec, 5000);
+    rows[0].sum.fold_located = true; rows[0].sum.fold_ok_mv = 13020; rows[0].sum.fold_from_mv = 13040; rows[0].sum.fold_mv = 12400;
+    rows[1].pos = 7; rows[1].alg = 4; rows[1].lo_mv = 3300; rows[1].hi_mv = 4900; rows[1].first = 161; rows[1].n = 17;
+    rows[1].sum = sw::summarize(low, 3300);
+    std::vector<int16_t> all = rec; all.insert(all.end(), low.begin(), low.end());
+    const sw::View v{{rows, 2}, {all.data(), all.size()}};
+    const auto m = v.apdo(4, 7);
+    CHECK_EQ(m.has_value(), true);
+    if (!m) return;
+    CHECK_EQ(m->sum.fold_located, true);
+    CHECK_EQ(m->sum.fold_ok_mv, 13020u);
+    CHECK_EQ(m->sum.fold_from_mv, 13040u);
+    CHECK_EQ(m->sum.fold_mv, 12400u);
+}
+
 int main() {
     test_apdo_view_keeps_a_located_fold();
+    test_apdo_view_keeps_located_fold_when_cell_grid_has_none();
     test_depth_100_is_the_old_plan();
     test_depth_200_is_a_subset_of_100_plus_the_top();
     test_the_apdo_top_is_always_a_point();
@@ -675,6 +717,7 @@ int main() {
     test_point_current_is_1a_never_above_the_offer_or_cable();
     test_plan_total_counts_every_pps_apdo_within_the_budget();
     test_plan_total_counts_the_points_of_the_depth();
+    test_plan_total_budgets_by_100mv_cells_not_measured_points();
     test_depth_cycle_visits_every_depth_once_and_returns();
     test_avs_plan_spr_only();
     test_avs_plan_spr_plus_epr_capped_at_the_ceiling();

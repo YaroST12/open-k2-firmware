@@ -1902,6 +1902,8 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_refining_ = sweep_refined_ = false;
     sweep_scan_.clear();
     sweep_ref_ = {};
+    sweep_off_ = {};
+    sweep_fed_ = false;
     const unsigned first = std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints);
     std::fill_n(sweep_err_.data() + first, std::min(ctsweep::point_count({sweep_lo_, sweep_hi_}), ctsweep::kMaxPoints - first), ctsweep::kHole);
     stable_ = false;
@@ -1933,10 +1935,10 @@ void Runner::sweep_point(const Input& in, const Step&) {
     const unsigned mv = sweep_mv_;
     const bool pps = s.algorithm == Algorithm::Pps;
     if (!sweep_refining_ && sweep_pts_ && !sweep_refined_) {   // the first point is the landing from the row before: not a sweep step
-        // The spec stage judges moves of a 100 mV step or more (a 20 mV one is its walk class) and always the row's last one (coverage).
+        // The spec stage judges moves of a 100 mV step or more (a 20 mV one is its walk class) and always the row's last one when coarse moves ran.
         const bool last = sweep_plan_.next(mv) == 0;
         const unsigned step = mv - sweep_prev_mv_;
-        if (step >= ctsweep::kStepMv || last) {
+        if (step >= ctsweep::kStepMv || (last && sweep_plan_.has_coarse())) {
             const uint8_t flags = uint8_t(pdspec::kMoveSweep | (sweep_pts_ >= 2 && sweep_fed_ ? pdspec::kMoveChain : 0) | (last ? pdspec::kMoveLast : 0));
             if (spec_feed(in, s, int(sweep_prev_mv_), int(mv), pps && step > ctsweep::kFineMv ? 1 : 0, flags)) return;
             sweep_fed_ = step >= ctsweep::kStepMv;
@@ -1957,8 +1959,23 @@ void Runner::sweep_point(const Input& in, const Step&) {
     if (const int c = ctsweep::plan_cell(sweep_plan_, mv); c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
         sweep_err_[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
         sweep_n_ = uint16_t(std::max<unsigned>(sweep_n_, unsigned(c) + 1u));
+    } else if (c < 0) {
+        ctsweep::Summary pt;
+        pt.points = 1;
+        pt.min_err = pt.max_err = pt.worst_err = int16_t(std::clamp(level - int(mv), -32767, 32767));
+        pt.worst_mv = uint16_t(mv);
+        pt.peak_mv = uint16_t(std::clamp(level, 0, 65535));
+        pt.peak_at_mv = uint16_t(mv);
+        pt.out_of_band = ctsweep::out_of_band(mv, level);
+        ctsweep::merge_extrema(sweep_off_, pt);
+        ++sweep_off_.points;
     }
     sweep_scan_.feed(int(mv), level);
+    if (!sweep_scan_.found() && ctsweep::plan_cell(sweep_plan_, mv) < 0) {
+        const int err = std::clamp(level - int(mv), -32767, 32767);
+        const uint16_t ae = uint16_t(err < 0 ? -err : err);
+        if (ae > sweep_off_.track_err_mv) sweep_off_.track_err_mv = ae;
+    }
     sweep_prev_mv_ = uint16_t(mv);
     sweep_prev_lv_ = uint16_t(std::clamp(level, 0, 65535));
     ++sweep_pts_;
@@ -1976,10 +1993,31 @@ void Runner::sweep_point(const Input& in, const Step&) {
 // The sweep row closed (finish()): summarize its cells into the row table (keyed by algorithm + PDO slot), so the
 // results strip and the card read one summary per APDO. Cells past the kMaxPoints budget were never recorded.
 void Runner::sweep_close(Step& s) {
-    const unsigned n = std::min<unsigned>(sweep_n_, ctsweep::kMaxPoints - std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints));
-    auto sum = ctsweep::summarize({sweep_err_.data() + std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints), n}, sweep_lo_);
-    if (const auto& l = sweep_ref_.result(); sweep_refined_ && l.found && sum.fold_mv) {   // the step-back's finer finding replaces the cell-grid one
+    const unsigned first = std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints);
+    const unsigned n = std::min<unsigned>(sweep_n_, ctsweep::kMaxPoints - first);
+    auto sum = ctsweep::summarize({sweep_err_.data() + first, n}, sweep_lo_);
+    ctsweep::merge_extrema(sum, sweep_off_);
+    if (const auto& l = sweep_ref_.result(); sweep_refined_ && l.found && (sum.fold_mv || l.kind == pd::Track::Fold)) {
         sum.fold_located = true; sum.fold_ok_mv = l.ok_mv; sum.fold_from_mv = l.bad_mv;
+        if (!sum.fold_mv) {
+            sum.fold_mv = l.bad_level_mv;
+            uint16_t te = sweep_off_.track_err_mv;
+            for (unsigned j = 0; j < n && sweep_lo_ + j * ctsweep::kStepMv < l.bad_mv; ++j)
+                if (sweep_err_[first + j] != ctsweep::kHole) {
+                    const int e = sweep_err_[first + j];
+                    te = std::max<uint16_t>(te, uint16_t(e < 0 ? -e : e));
+                }
+            sum.track_err_mv = te;
+        } else {
+            sum.track_err_mv = std::max(sum.track_err_mv, sweep_off_.track_err_mv);
+        }
+    } else if (sweep_off_.points) {
+        if (!sum.fold_mv) {
+            const int wa = sum.worst_err < 0 ? -int(sum.worst_err) : int(sum.worst_err);
+            sum.track_err_mv = uint16_t(std::max<int>(sum.track_err_mv, wa));
+        } else {
+            sum.track_err_mv = std::max(sum.track_err_mv, sweep_off_.track_err_mv);
+        }
     }
     sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
     for (auto& r : std::span(sweep_rows_.data(), n_sweep_rows_))
