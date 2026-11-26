@@ -31,6 +31,7 @@
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/fs_flash.hpp"
+#include "k2/core/fs_put.hpp"
 #include "k2/drivers/pin_mark.hpp"
 #include "k2/chargertest/result_layout.hpp"
 #include "k2/chargertest/session_store.hpp"
@@ -1365,6 +1366,16 @@ remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
 bool Remote::fs_busy() const { return scratch::held(); }
 remote::FsScrubInfo Remote::fs_scrub() { return fs::scrub(); }
 remote::FsCheckInfo Remote::fs_check() { return fs::check(); }
+// p = [7, sub, ...]: lengths checked by the dispatcher.
+uint8_t Remote::fs_put(std::span<const uint8_t> p) {
+    fs::Fs& v = fs::instance();
+    if (!v.ready()) return uint8_t(fsput::Err::Fs);
+    if (p[1] == remote::kPutBegin) return uint8_t(fsput::begin(v));
+    const uint32_t n = remote::detail::rd32(p.data() + 2);
+    const auto rest = p.subspan(6);
+    if (p[1] == remote::kPutChunk) return uint8_t(fsput::chunk(v, n, rest));
+    return uint8_t(fsput::commit(v, n, {reinterpret_cast<const char*>(rest.data()), rest.size()}));
+}
 
 remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     storage::Result r;
