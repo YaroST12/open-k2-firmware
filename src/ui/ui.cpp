@@ -1806,7 +1806,8 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
 
 bool Ui::capture_needs_scratch() const {
     const Menu m = menu();
-    return m == Menu::Share || m == Menu::QrTest || m == Menu::PdStress;
+    // Cards: every paint reads the card store, which leases the arena (a held arena reads as no card).
+    return m == Menu::Share || m == Menu::QrTest || m == Menu::PdStress || m == Menu::Cards;
 }
 
 void Ui::capture_state_begin() {

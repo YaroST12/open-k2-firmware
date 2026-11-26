@@ -1305,13 +1305,15 @@ Snapshot snapshot() { return g_memstat; }
 bool scrub_storage(std::uint32_t& erased) { erased = g_scrub_erased; return g_scrub_ok; }
 }  // namespace k2::memstat
 namespace k2::report_card::hw {
-std::size_t list(std::span<Card> out) { return g_cf->store.list(out); }
-std::size_t numbers(std::span<std::uint16_t> out) { return g_cf->store.numbers(out); }
+// The reads follow report_card_hw.cpp: a held scratch arena (a screenshot's strips) reads as no card.
+std::size_t list(std::span<Card> out) { return scratch::held() ? 0 : g_cf->store.list(out); }
+std::size_t numbers(std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.numbers(out); }
 std::uint32_t generation() { return g_card_gen; }
-bool find(std::uint32_t fp, Card& c) { return g_cf->store.find(fp, c); }
-bool get(std::uint16_t no, Card& c) { return g_cf->store.get(no, c); }
+bool find(std::uint32_t fp, Card& c) { return !scratch::held() && g_cf->store.find(fp, c); }
+bool get(std::uint16_t no, Card& c) { return !scratch::held() && g_cf->store.get(no, c); }
 std::span<const std::uint8_t> ext(std::uint16_t no) {
     static std::array<std::uint8_t, deep::kMaxBlob> buf;
+    if (scratch::held()) return {};
     return g_cf->store.ext(no, buf);
 }
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
