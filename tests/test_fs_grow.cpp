@@ -8,6 +8,8 @@
 #include <array>
 #include <cstring>
 #include <string>
+#include <algorithm>
+#include <vector>
 
 #include "k2/core/fs.hpp"
 #include "k2/core/fs_grow.hpp"
@@ -345,6 +347,100 @@ void test_our_rings_do_not_block_the_grow() {
     }
 }
 
+// Reclaim: blocks of an orphaned earlier volume in the volume part of the run, our rings behind them. Without the confirm
+// it only names what it would erase; with it, it erases exactly those sectors (rings, base volume and kept pages untouched)
+// and the next boot grows with the old records.
+void test_reclaim_frees_the_volume_part() {
+    GuardedDisk d;
+    make_base_volume(d);
+    stage_rings(d);
+    const std::uint32_t a0 = flash::fs_block_addr(flash::kFsBlocks + 2), a1 = flash::fs_block_addr(flash::kFsVolumeBlocks - 1);
+    d.at(a0 + 9) = 0x01;
+    d.at(a1) = 0x02;
+    const std::vector<std::uint8_t> rings(&d.at(flash::kCardRingBase), &d.at(flash::kCardRingBase) + flash::kRingSectors * flash::kSectorSize);
+    const std::vector<std::uint8_t> base(d.ram.image().begin(), d.ram.image().begin() + kBase * fs::kBlockSize);
+    {
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        fsgrow::mount(f, env, formatted);
+        CHECK_EQ(int(fsgrow::grow(f, env).outcome), int(fsgrow::Outcome::NotBlank));
+        fsgrow::ReclaimResult r = fsgrow::reclaim(f, env, false);
+        CHECK_EQ(int(r.outcome), int(fsgrow::Reclaim::WouldErase));
+        CHECK_EQ(r.addr, a0);
+        CHECK_EQ(r.sectors, 2u);
+        CHECK_EQ(env.erases, 0);
+        CHECK_EQ(env.opens, 0);
+        CHECK_EQ(d.at(a0 + 9), 0x01);
+        r = fsgrow::reclaim(f, env, true);
+        CHECK_EQ(int(r.outcome), int(fsgrow::Reclaim::Erased));
+        CHECK_EQ(r.addr, a0);
+        CHECK_EQ(r.sectors, 2u);
+        CHECK_EQ(env.erases, 2);
+        CHECK_EQ(fsgrow::first_not_free(env), 0u);
+        CHECK_EQ(int(fsgrow::reclaim(f, env, true).outcome), int(fsgrow::Reclaim::NotNeeded));   // nothing left to erase
+        CHECK_EQ(std::equal(rings.begin(), rings.end(), &d.at(flash::kCardRingBase)), 1);
+        CHECK_EQ(std::equal(base.begin(), base.end(), d.ram.image().begin()), 1);
+        CHECK_EQ(d.violations, 0);
+    }
+    d.open = false;   // the reboot
+    fs::Fs f(d, kBase, kGrown);
+    Env env{d};
+    bool formatted = true;
+    fsgrow::mount(f, env, formatted);
+    CHECK_EQ(int(fsgrow::grow(f, env).outcome), int(fsgrow::Outcome::Grown));
+    check_files(f);
+    check_rings(d, 3, 2);
+}
+
+// Reclaim refuses what an erase of the volume part cannot fix, and a volume that needs nothing.
+void test_reclaim_refusals() {
+    {   // a foreign ring sector: erasing the volume part would not unblock the grow
+        GuardedDisk d;
+        make_base_volume(d);
+        d.at(flash::fs_block_addr(flash::kFsBlocks)) = 0x01;
+        const std::uint32_t ring = flash::kBbRingBase + 3 * flash::kSectorSize;
+        d.at(ring + 1) = 0x02;
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        fsgrow::mount(f, env, formatted);
+        const fsgrow::ReclaimResult r = fsgrow::reclaim(f, env, true);
+        CHECK_EQ(int(r.outcome), int(fsgrow::Reclaim::RingNotOurs));
+        CHECK_EQ(r.addr, ring);
+        CHECK_EQ(env.erases, 0);
+        CHECK_EQ(env.opens, 0);
+    }
+    {   // legacy wipe pending: the run may still hold our old raw stores
+        GuardedDisk d;
+        make_base_volume(d, false);
+        d.at(flash::fs_block_addr(flash::kFsBlocks)) = 0x01;
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        fsgrow::mount(f, env, formatted);
+        CHECK_EQ(int(fsgrow::reclaim(f, env, true).outcome), int(fsgrow::Reclaim::LegacyPending));
+        CHECK_EQ(env.erases, 0);
+    }
+    {   // grown: nothing to reclaim
+        GuardedDisk d;
+        make_base_volume(d);
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        fsgrow::mount(f, env, formatted);
+        fsgrow::grow(f, env);
+        CHECK_EQ(int(fsgrow::reclaim(f, env, true).outcome), int(fsgrow::Reclaim::NotNeeded));
+        CHECK_EQ(env.erases, 0);
+    }
+    {   // not mounted
+        GuardedDisk d;
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        CHECK_EQ(int(fsgrow::reclaim(f, env, true).outcome), int(fsgrow::Reclaim::NotMounted));
+    }
+}
+
 // A fresh format (nothing mounts) takes 111 blocks only on a blank run (the ring logs' sectors included), and then needs
 // no legacy wipe: a blank run holds no old store. Data in the run: 90 blocks, the data untouched.
 void test_fresh_format_size_follows_the_proof() {
@@ -511,6 +607,8 @@ int main() {
     test_data_in_the_run_blocks_the_grow();
     test_no_grow_before_the_legacy_wipe();
     test_our_rings_do_not_block_the_grow();
+    test_reclaim_frees_the_volume_part();
+    test_reclaim_refusals();
     test_fresh_format_size_follows_the_proof();
     test_wide_volume_opens_the_run();
     test_intent_resumes_over_our_own_leftovers();

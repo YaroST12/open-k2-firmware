@@ -128,4 +128,57 @@ Result grow(fs::Fs& f, E& e) {
     return r;
 }
 
+// reclaim(), a remote op on the user's confirm: a base volume whose grow is blocked only by data in the volume part of
+// the run (an orphaned earlier volume's blocks) while every ring sector is blank or ours. Erases exactly the volume
+// part's sectors that are not blank (never a ring sector, the base volume or a kept page); the next boot grows. Without
+// `confirm` it only counts them. A cut mid-erase leaves some of them for the next reclaim.
+enum class Reclaim : std::uint8_t { Erased, WouldErase, NotNeeded, NotMounted, LegacyPending, RingNotOurs, EraseFailed };
+
+struct ReclaimResult {
+    Reclaim outcome = Reclaim::NotMounted;
+    std::uint32_t addr = 0;    // the first sector not free (RingNotOurs: in a ring), EraseFailed: the failing sector
+    std::uint8_t sectors = 0;  // erased (Erased) or to erase (WouldErase)
+};
+
+template <class E>
+concept ReclaimEnv = Env<E> && requires(E& e, std::uint32_t addr) {
+    { e.erase(addr) } -> std::same_as<bool>;   // the guarded sector erase (the run must be open)
+};
+
+template <ReclaimEnv E>
+ReclaimResult reclaim(fs::Fs& f, E& e, bool confirm) {
+    ReclaimResult r;
+    if (!f.ready()) return r;
+    r.outcome = Reclaim::NotNeeded;
+    if (f.grown() || f.wide()) return r;
+    if (!f.exists(kLegacyMarker)) {
+        r.outcome = Reclaim::LegacyPending;
+        return r;
+    }
+    if ((r.addr = first_not_free(e, flash::kFsVolumeBlocks)) != 0) {
+        r.outcome = Reclaim::RingNotOurs;
+        return r;
+    }
+    if ((r.addr = first_not_free(e, flash::kFsBlocks, flash::kFsVolumeBlocks)) == 0) return r;
+    for (std::uint32_t i = flash::kFsBlocks; i < flash::kFsVolumeBlocks; i++) r.sectors += !e.blank(flash::fs_block_addr(i));
+    if (!confirm) {
+        r.outcome = Reclaim::WouldErase;
+        return r;
+    }
+    r.sectors = 0;
+    e.open_run();
+    for (std::uint32_t i = flash::kFsBlocks; i < flash::kFsVolumeBlocks; i++) {
+        const std::uint32_t a = flash::fs_block_addr(i);
+        if (e.blank(a)) continue;
+        if (!e.erase(a)) {
+            r.outcome = Reclaim::EraseFailed;
+            r.addr = a;
+            return r;
+        }
+        r.sectors++;
+    }
+    r.outcome = Reclaim::Erased;
+    return r;
+}
+
 }  // namespace k2::fsgrow
