@@ -75,6 +75,17 @@ K2_HOT constexpr std::size_t rated_watts(std::span<char> out, uint32_t mw) {
     return o.end();
 }
 
+// A headline's watts: whole from 10 W ("100W"), one decimal below ("9.9W", "5W" when .0), "0W" under 0.05 W.
+constexpr std::size_t short_watts(std::span<char> out, uint32_t mw) {
+    if (mw >= 9950u) return rated_watts(out, mw);
+    detail::Out o{out};
+    const uint32_t dw = mw >= 50u ? (mw + 50u) / 100u : 0u;
+    o.digits(dw / 10u, 1);
+    if (dw % 10u) { o.put('.'); o.digits(dw % 10u, 1); }
+    o.put('W');
+    return o.end();
+}
+
 enum class PowerKind : uint8_t { None, Pd, Legacy, Plain };
 
 // Power half of the negotiated row. Pd: contract mv x ma -> "PD 100W". Legacy: detected fast-charge

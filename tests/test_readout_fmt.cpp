@@ -64,6 +64,13 @@ static void test_rated_watts() {
     rated_watts(b, 45000);   CHECK_STR(b, "45W");
     rated_watts(b, 15000);   CHECK_STR(b, "15W");
     rated_watts(b, 27500);   CHECK_STR(b, "28W");   // nearest watt
+    // a headline: one decimal below 10 W, none when it is .0
+    short_watts(b, 100000);  CHECK_STR(b, "100W");
+    short_watts(b, 9950);    CHECK_STR(b, "10W");
+    short_watts(b, 9940);    CHECK_STR(b, "9.9W");
+    short_watts(b, 5000);    CHECK_STR(b, "5W");
+    short_watts(b, 2540);    CHECK_STR(b, "2.5W");
+    short_watts(b, 49);      CHECK_STR(b, "0W");
 }
 
 static void test_negotiated_row() {

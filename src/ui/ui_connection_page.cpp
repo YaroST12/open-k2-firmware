@@ -28,6 +28,7 @@
 #include "k2/core/storage.hpp"
 #include "k2/pd/usb_link.hpp"
 #include "k2/ui/offer_rows.hpp"
+#include "k2/ui/readout_fmt.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -1995,16 +1996,9 @@ void put_mohm_chip(StrBuf<10> &out, int32_t mohm) {
 }
 
 void put_w_hero(StrBuf<16> &out, uint32_t mw) {
-    if (mw >= 9950u) {
-        out.put_u32((mw + 500u) / 1000u).put_char('W');
-    } else if (mw >= 50u) {
-        const uint32_t dw = (mw + 50u) / 100u;
-        out.put_u32(dw / 10u);
-        if (dw % 10u != 0u) out.put_char('.').put_u32(dw % 10u);
-        out.put_char('W');
-    } else {
-        out.put("0W");
-    }
+    char t[12];
+    readout::short_watts(t, mw);
+    out.put(t);
 }
 
 void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
