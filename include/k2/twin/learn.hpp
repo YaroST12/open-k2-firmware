@@ -220,6 +220,17 @@ constexpr LearnPath learn_path(bool alone, bool inline_link, bool identify_curre
     return LearnPath::NoPower;
 }
 
+// What OK on Link > Sink "Save as twin" saves: the record the K2 already holds of this attach's device (a current Identify,
+// this attach's interrogation, or a sniffed identity + Sink_Capabilities + contract), else it asks the device inline (Ask,
+// after the confirm). A bare sniffed contract is not enough: it says nothing of what the device could take.
+enum class SaveFrom : std::uint8_t { Identify, Interrogated, Sniffed, Ask, Nothing };
+constexpr SaveFrom save_from(bool identify_current, bool iq_current, bool sniffed, bool inline_link) {
+    if (identify_current) return SaveFrom::Identify;
+    if (iq_current) return SaveFrom::Interrogated;
+    if (sniffed) return SaveFrom::Sniffed;
+    return inline_link ? SaveFrom::Ask : SaveFrom::Nothing;
+}
+
 // The merge key: is `in` a new observation of the saved twin's device? (docs/DEVICE_TWIN.md section 4, "Same device")
 //  1. Both carry an identity (VID != 0): the same VID and PID, nothing else.
 //  2. One carries an identity, the other not: never. A sink PDO list or a Request is no proof of WHICH identified device it

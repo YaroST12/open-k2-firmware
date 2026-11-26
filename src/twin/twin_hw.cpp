@@ -272,6 +272,7 @@ pd::IqRefusal inline_start_with(std::string_view name, bool save, bool confirmed
     const pd::IqRefusal r = fusb302::interrogate_start(f);
     K2LOG("[TWIN] learn inline start save=%u spoof=%u -> %s\n", unsigned(save), unsigned(f.spoof), pd::iq_refusal_name(r));
     if (r != pd::IqRefusal::None) return r;
+    mark_interrogated();
     InlineLearn& inl = inline_obj();
     inl = InlineLearn{};
     inl.pending = true;
@@ -313,14 +314,54 @@ pd::IqRefusal inline_start_cable(std::string_view name, bool save, bool confirme
     if (!inl.pending || fusb302::interrogate_running()) return;
     inl.pending = false;
     inl.done = true;
+    inl.result = learn_from_interrogated(std::string_view(g_inline_name.data(), g_inline_name_n), inl.save);
+}
+
+namespace {
+std::uint32_t g_iq_session = 0;
+bool g_iq_marked = false;
+}  // namespace
+
+void mark_interrogated() {
+    g_iq_session = fusb302::session();
+    g_iq_marked = true;
+}
+
+[[gnu::noinline]] Learned learn_from_interrogated(std::string_view name, bool save) {
     Learned out;
     out.how = Learn::NoContract;
-    const pd::IqStatus& st = fusb302::interrogate_status();
-    if (twin::from_interrogated(st, out.twin))
-        out = save_learned(out, std::string_view(g_inline_name.data(), g_inline_name_n), inl.save);
-    inl.result = out;
+    if (twin::from_interrogated(fusb302::interrogate_status(), out.twin)) out = save_learned(out, name, save);
     K2LOG("[TWIN] learn inline -> %u vid=%04x pdos=%u req=%u rev=%08x ext=%u\n", unsigned(out.how), unsigned(out.twin.vid),
           unsigned(out.twin.num_pdos), unsigned(out.twin.has_request()), unsigned(out.twin.revision), unsigned(out.twin.sink_ext_len));
+    return out;
+}
+
+[[gnu::noinline]] SaveOut save_held(const LiveCtx& ctx, bool confirmed) {
+    SaveOut o;
+    const pd::IqStatus& iq = fusb302::interrogate_status();
+    const bool iq_current = g_iq_marked && g_iq_session == fusb302::session() && !fusb302::interrogate_running() &&
+                            iq.phase != pd::IqPhase::Idle && iq.ok_mask != 0;
+    const pd::Contract& c = fusb302::contract();
+    const pd::SinkCapsSeen& sc = fusb302::sink_caps();
+    const bool sniffed = c.valid && c.ready && sc.valid && sc.n > 0 && fusb302::sink_vdm().identity.valid;
+    const bool id_done = fusb302::identify_current() && fusb302::identify_status().state == pd::IdState::Done;
+    Learned l;
+    switch (twin::save_from(id_done, iq_current, sniffed, ctx.inline_link || fusb302::inline_mode())) {
+    case twin::SaveFrom::Identify: l = learn_from_identify(std::string_view{}); break;
+    case twin::SaveFrom::Interrogated: l = learn_from_interrogated(std::string_view{}); break;
+    case twin::SaveFrom::Sniffed: l = learn_from_sniff(std::string_view{}); break;
+    case twin::SaveFrom::Ask:
+        o.refusal = inline_start(std::string_view{}, true, confirmed, ctx);
+        o.what = o.refusal == pd::IqRefusal::None          ? SaveOut::What::Asking
+               : o.refusal == pd::IqRefusal::NeedConfirm ? SaveOut::What::NeedConfirm
+                                                          : SaveOut::What::Refused;
+        return o;
+    case twin::SaveFrom::Nothing: return o;
+    }
+    o.what = SaveOut::What::Saved;
+    o.how = l.how;
+    o.store = l.store;
+    return o;
 }
 
 void inline_cancel() {
