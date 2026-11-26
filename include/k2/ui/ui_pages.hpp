@@ -1376,7 +1376,8 @@ public:
     static constexpr int kHomeBoxesRow = 9 + kScreenshotRows;
     static constexpr int kDisplayRow = 10 + kScreenshotRows;
     static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
-    static constexpr int16_t kIdHeadY = 3, kIdLineY = 24, kIdDashY = 41, kListY = 44;   // identity y0..43, the list under it
+    // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
+    static constexpr int16_t kListY = 64;
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);   // reads the live settings: no value cache
     void paint_identity();

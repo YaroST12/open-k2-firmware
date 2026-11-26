@@ -2263,20 +2263,26 @@ void SettingsPage::paint_identity() {
     const uint32_t usb_mode = usb.hid + 2u * usb.drive + 4u * usb.net + 8u * usb.webusb;
     id_.paint_budgeted(mix_u32(mix_u32(up_min), usb_mode), ctx_.budget,
                         static_cast<int>(ctx_.content.w) * (kListY - kit::kBelowBar), [&] {
-        const Surface &c = ctx_.content;
-        StrBuf<32> line;
-        line.put("up ");
-        if (up_min >= 60) {
-            line.put_u32(up_min / 60).put_char('h');
-            if (up_min % 60 < 10) line.put_char('0');
+        // "1.3.0-84" in font 24, the hash as a dim chip (amber on a dirty build): 23 characters do not fit one line.
+        const std::string_view ver(kFwVersion);
+        const std::size_t d1 = ver.find('-'), d2 = d1 == std::string_view::npos ? d1 : ver.find('-', d1 + 1);
+        kit::Ident id;
+        id.tag = "K2";
+        id.head.put(ver.substr(0, d2));
+        if (d2 != std::string_view::npos) {
+            std::string_view hash = ver.substr(d2 + 1);
+            const std::size_t d3 = hash.find('-');
+            id.add(hash.substr(0, d3), d3 == std::string_view::npos ? kit::Ident::Plain : kit::Ident::Warn);
         }
-        line.put_u32(up_min % 60).put_char('m');
-        line.put(K2_P("  USB ")).put(usbcfg::describe(usb));   // this boot's mode, the words the USB Link note uses
-        const kit::TextRun runs[2] = {{8, kIdHeadY, &kSmall, std::string_view(kFwVersion), kText},
-                                      {8, kIdLineY, &kLabelFont, line.view(), kDim}};
-        kit::paint_texts(c, {0, kit::kBelowBar, c.w, static_cast<int16_t>(kIdDashY - kit::kBelowBar)}, runs, 2, kBg);
-        kit::draw_dashed(c, 0, c.w, kIdDashY, kInk3, kBg);
-        gfx_fill(c, 0, static_cast<int16_t>(kIdDashY + 1), c.w, static_cast<int16_t>(kListY - kIdDashY - 1), kBg);
+        id.line.put("up ");
+        if (up_min >= 60) {
+            id.line.put_u32(up_min / 60).put_char('h');
+            if (up_min % 60 < 10) id.line.put_char('0');
+        }
+        id.line.put_u32(up_min % 60).put_char('m');
+        id.line.put(K2_P("  USB ")).put(usbcfg::describe(usb));   // this boot's mode, the words the USB Link note uses
+        uint32_t sig = 0;
+        kit::paint_identity(ctx_.content, id, true, sig, nullptr, {kit::kBelowBar, kListY});
     });
 }
 
