@@ -67,7 +67,8 @@ constexpr const char *kNotes[] = {
     "wakes the charger first", "waking the charger", "charger has not offered",
 };
 constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17;
-constexpr const char *kLimit[] = {"full power", "limit: device max", "limit: charger", "limit: cable 5A"};
+// What limits the contract, right-aligned to kRight: clear of the hairline by 4 px at font 12 (the contract line carries the amps).
+constexpr const char *kLimit[] = {"full power", "limit: device", "limit: charger", "limit: cable"};
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
@@ -97,6 +98,7 @@ constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the p
 // The source / device split: one 1 px hairline at kSplitX from the "gets" line down. Left of it the charger's facts (left-aligned,
 // x6..98), right of it the device's (right-aligned to x202, x108..202). A fact too wide for its half drops to font 12.
 constexpr int16_t kSplitX = 102, kLeftRoom = kSplitX - 4 - kLeft, kRightX = kSplitX + 6, kRightRoom = kRight - kRightX;
+static_assert(all_fit(kLimit, kLabelAdv, kRight - kSplitX - 1 - 4), "a limit text runs into the source/device hairline");
 
 void put_level(StrBufBase &b, uint32_t milli, char unit) {
     char t[12];
@@ -922,7 +924,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         case twin::Limiter::None: lim.put(kLimit[0]); break;
         case twin::Limiter::Device: lim.put(kLimit[1]); break;
         case twin::Limiter::Charger: lim.put(kLimit[2]); break;
-        case twin::Limiter::Cable: lim.put("limit: cable "); put_level(lim, e->out.ma, 'A'); break;   // 18 characters at most: clear of the hairline
+        case twin::Limiter::Cable: lim.put(kLimit[3]); break;
         }
         gfx_text(s, kLabelFont, static_cast<int16_t>(kRight - text_width(kLabelFont, lim.view())), static_cast<int16_t>(y + 5),
                  lim.view(), kDim, kBg);
