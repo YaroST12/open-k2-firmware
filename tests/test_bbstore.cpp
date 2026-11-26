@@ -83,7 +83,7 @@ int main() {
         CHECK_EQ(bbstore::kMaxEntries, 16u);
         CHECK_EQ(bbstore::kHeader + bbstore::kMaxPacked, ringlog::kMaxPayload);   // one capture at most fills a sector
         CHECK_EQ(bbstore::kRingKind, std::uint8_t('B'));
-        CHECK_EQ(flash::kBbRingSectors, 12u);
+        CHECK_EQ(flash::kBbRingSectors, 16u);
     }
     {   // empty ring
         Vol v;

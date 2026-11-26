@@ -1069,11 +1069,19 @@ def decode_memory(p):
     if len(p) >= MEMORY_PAYLOAD + 5:
         r["rings"] = _name_of(RINGS_STATES, p[47])
         r["rings_addr"] = int.from_bytes(p[48:52], "little")
+    # The slowest store save since boot, 6 more bytes; None on older firmware or before the first save.
+    r["slowest_save"], r["save_reported"] = None, len(p) >= MEMORY_PAYLOAD + 11
+    if r["save_reported"] and p[55]:
+        r["slowest_save"] = {"ms": int.from_bytes(p[52:54], "little"), "erases": p[54],
+                             "store": _name_of(SAVE_STORES, p[55]), "bytes": int.from_bytes(p[56:58], "little")}
     return r
 
 
-RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off")   # k2::fs::Rings
-CARD_RING_BASE = 0x080EE800   # flash::kCardRingBase: below it the run is the volume part, which `fs reclaim` frees
+SAVE_STORES = ("none", "cards", "saved cables", "other")   # memstat::Snapshot::save_store
+
+
+RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off", "cards-pending")   # k2::fs::Rings
+RING_BASE = 0x080F7800   # flash::kRingBase: below it the run is the volume part, which `fs reclaim` frees
 
 
 def render_rings(r):
@@ -1081,26 +1089,71 @@ def render_rings(r):
     if s == "on":
         return "card/BB storage: on"
     if s == "run-not-free":
-        hint = ", run `fs reclaim`" if r["rings_addr"] < CARD_RING_BASE else ""
+        hint = ", run `fs reclaim`" if r["rings_addr"] < RING_BASE else ""
         return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}{hint}"
     if s == "legacy-pending":
         return "card/BB storage: off, legacy wipe pending"
+    if s == "cards-pending":
+        return "card/BB storage: off, old cards not moved yet"
     return "card/BB storage: off"
 
 
-RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed")   # fsgrow::Reclaim
+RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed",
+                    "cards-pending")   # fsgrow::Reclaim
 STORE_OP_RECLAIM = 4
+STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
+FS_SCRUB_TIMEOUT_S = 15.0
+
+
+def _fs_store(p, i):
+    return {"files": p[i], "records": int.from_bytes(p[i + 1:i + 3], "little"), "bad": p[i + 3], "blocks": p[i + 4]}
 
 
 def cmd_fs(link, a):
-    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm)."""
+    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm). Op 5 scrub, op 6 check."""
+    if a.fs_cmd == "check":
+        p = link.call(CMD_STORE, bytes([STORE_OP_CHECK])).payload
+        _need(p, 16, "fs check")
+        return {"action": "check", "ok": bool(p[0]), "floor_ok": bool(p[1]), "used": int.from_bytes(p[2:4], "little"),
+                "total": int.from_bytes(p[4:6], "little"), "card_store": _fs_store(p, 6), "cable_store": _fs_store(p, 11)}
+    if a.fs_cmd == "scrub":
+        # The repack runs inside the request: seconds on a full volume (two file writes per merge, free-block erases).
+        saved, link.timeout_s = getattr(link, "timeout_s", None), max(getattr(link, "timeout_s", 0) or 0, FS_SCRUB_TIMEOUT_S)
+        try:
+            p = link.call(CMD_STORE, bytes([STORE_OP_SCRUB])).payload
+        finally:
+            if saved is not None:
+                link.timeout_s = saved
+        _need(p, 10, "fs scrub")
+        return {"action": "scrub", "ok": bool(p[0]), "erased": int.from_bytes(p[1:3], "little"), "merged": p[3],
+                "dups": p[4], "tmps": p[5], "used": int.from_bytes(p[6:8], "little"),
+                "total": int.from_bytes(p[8:10], "little")}
     p = link.call(CMD_STORE, bytes([STORE_OP_RECLAIM, 1] if a.confirm else [STORE_OP_RECLAIM])).payload
     _need(p, 6, "fs reclaim")
     return {"action": "reclaim", "outcome": _name_of(RECLAIM_OUTCOMES, p[0]), "sectors": p[1],
             "addr": int.from_bytes(p[2:6], "little")}
 
 
+def _plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
 def render_fs(r):
+    if r["action"] == "check":
+        lines = [f"check: {'ok' if r['ok'] else 'FAILED'}, {r['used']} of {r['total']} blocks used"
+                 + ("" if r["floor_ok"] else " (storage full: saves refused, the charger-test journal keeps its room)")]
+        for label, s in (("cards", r["card_store"]), ("saved cables", r["cable_store"])):
+            bad = f", {s['bad']} bad" if s["bad"] else ""
+            lines.append(f"{label:<14} {s['records']} in {_plural(s['files'], 'file', 'files')}, "
+                         f"{_plural(s['blocks'], 'block', 'blocks')}{bad}")
+        return "\n".join(lines)
+    if r["action"] == "scrub":
+        parts = [f"{r['erased']} free blocks erased", _plural(r["merged"], "file merged", "files merged")]
+        if r["dups"]:
+            parts.append(_plural(r["dups"], "stale copy dropped", "stale copies dropped"))
+        if r["tmps"]:
+            parts.append(_plural(r["tmps"], "leftover removed", "leftovers removed"))
+        return f"scrub: {'ok' if r['ok'] else 'FAILED'}, {', '.join(parts)}; {r['used']} of {r['total']} blocks used"
     o, n, a = r["outcome"], r["sectors"], r["addr"]
     return {"erased": f"reclaim: erased {n} sectors from 0x{a:08X}; reboot the K2 to grow the volume and turn card/BB storage on",
             "would-erase": f"reclaim: would erase {n} sectors from 0x{a:08X} (the volume part of the run; cards and Black Box "
@@ -1196,6 +1249,11 @@ def render_memory(r):
     else:
         lines.append(f"files          {r['fs_blocks']} blocks, usage not measured yet")
     lines.append(f"firmware image {kb(r['image_bytes'])} of {kb(r['flash_bytes'])} ({kb(r['image_free'])} free)")
+    s = r.get("slowest_save")
+    if s:
+        lines.append(f"slowest save   {s['ms']} ms ({s['store']}, {s['erases']} erases, {kb(s['bytes'])})")
+    elif r.get("save_reported"):
+        lines.append("slowest save   none since boot")
     if r.get("rings") is not None:
         lines.append(render_rings(r))
     return "\n".join(lines)
@@ -6403,6 +6461,8 @@ def build_parser():
     sfr = sfsc.add_parser("reclaim", help="free the volume part of the run when foreign data blocks the grow (card/BB storage "
                           "off); without --confirm it only reports what it would erase")
     sfr.add_argument("--confirm", action="store_true", help="erase (the volume part only; rings and kept pages stay)")
+    sfsc.add_parser("check", help="read-only: blocks used, the journal floor, records / files / bad records per store")
+    sfsc.add_parser("scrub", help="repack the card and saved-cable stores and erase dirty free blocks (refused during a test)")
     sdf = sub.add_parser("dfu", help="reset into the bootloader (clears the app marker)")
     sdf.add_argument("--confirm", action="store_true", required=True,
                      help="required: the K2 stays in DFU until it is flashed again")

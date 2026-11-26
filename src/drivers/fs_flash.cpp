@@ -7,13 +7,15 @@
 
 #include <cstring>
 
-#include "k2/chargertest/report_card_store.hpp"
+#include "k2/chargertest/report_card_hw.hpp"
+#include "k2/chargertest/report_card_move.hpp"
 #include "k2/core/bbstore.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/core/fs_grow.hpp"
-#include "k2/core/fs_migrate.hpp"
 #include "k2/core/legacy_wipe.hpp"
+#include "k2/core/packstore.hpp"
+#include "k2/pd/emlib.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
@@ -32,22 +34,21 @@ int status_to_io(flash::Status st) {
 
 class FlashDevice final : public BlockDevice {
 public:
-    // Blocks 90..144 live in the run; k2::flash refuses their erase and program until the run is opened on proof. A volume
-    // of 111 blocks never asks for more; only a wide one (145, its shrink pending) reads the rest.
+    // Blocks 66..104 live in the run; k2::flash refuses their erase and program until the run is opened on proof.
     int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
-        if (block >= kWideBlocks || off + n > kBlockSize) return kIoFail;
+        if (block >= kGrownBlocks || off + n > kBlockSize) return kIoFail;
         std::memcpy(buf, flash::store_view(addr(block) + off), n);
         return 0;
     }
     int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) override {
-        if (block >= kWideBlocks || off + n > kBlockSize) return kIoFail;
+        if (block >= kGrownBlocks || off + n > kBlockSize) return kIoFail;
         const std::uint32_t t0 = systick::ticks();
         const int rc = status_to_io(flash::store_program(addr(block) + off, {static_cast<const std::uint8_t*>(buf), n}));
         paint::meter.add_fs(systick::ticks() - t0);   // time inside the flash write (the main loop waits for it)
         return rc;
     }
     int erase(std::uint32_t block) override {
-        if (block >= kWideBlocks) return kIoFail;
+        if (block >= kGrownBlocks) return kIoFail;
         const std::uint32_t t0 = systick::ticks();
         const int rc = status_to_io(flash::store_erase(addr(block)));
         paint::meter.add_fs(systick::ticks() - t0);
@@ -77,21 +78,21 @@ public:
 };
 
 FlashDevice g_dev;
-Fs g_fs(g_dev, kFlashBlocks, kGrownBlocks, kWideBlocks);
+Fs g_fs(g_dev, kFlashBlocks, kGrownBlocks);
 bool g_formatted = false;
 FlashIo g_io;
-ringlog::Ring g_cards(g_io, flash::kCardRingBase, flash::kCardRingSectors, report_card::kRingKind, report_card::kRingReserve);
+// The card ring of the older layouts: read once (memory-mapped, the run may stay closed) by the move of its cards into /rc.
+ringlog::Ring g_cards(g_io, flash::kOldCardRingBase, flash::kOldCardRingSectors, flash::kCardRingKind);
 ringlog::Ring g_bb(g_io, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
 bool g_rings = false;
 Storage g_storage;
 
+// The debug ring once the volume has its full size and the run is open.
 void init_rings() {
-    if (g_rings || !g_fs.ready() || !g_fs.grown() || !flash::fs_run_open()) return;
-    g_cards.scan();
+    if (g_rings || !g_fs.ready() || !flash::fs_run_open() || !g_fs.grown()) return;
     g_bb.scan();
     g_rings = true;
-    K2LOG("[RING] cards: live=%u blank=%u dirty=%u  bb: live=%u blank=%u dirty=%u", g_cards.live(), g_cards.blank(), g_cards.dirty(),
-          g_bb.live(), g_bb.blank(), g_bb.dirty());
+    K2LOG("[RING] debug ring: live=%u blank=%u dirty=%u", g_bb.live(), g_bb.blank(), g_bb.dirty());
 }
 
 // The real flash for the grow sequence: memory-mapped blank check, the guard's run switch.
@@ -112,30 +113,12 @@ Fs& instance() { return g_fs; }
 bool formatted_at_boot() { return g_formatted; }
 bool grown() { return flash::fs_run_open(); }
 bool legacy_done() { return g_fs.exists(fsgrow::kLegacyMarker); }
-ringlog::Ring& card_ring() { return g_cards; }
 ringlog::Ring& bb_ring() { return g_bb; }
 bool rings_ready() { return g_rings; }
 
-namespace {
-
-void log_migration(const fsmigrate::Result& r) {
-    static constexpr const char* kName[] = {"none", "done", K2_P("deferred"), K2_P("stuck"), K2_P("failed")};
-    K2LOG("[FS] ring layout move %s%s: used=%u above=%u passes=%u files=%u erased=%u%s err=%s", kName[unsigned(r.outcome)],
-          r.resumed ? K2_P(" (resumed)") : "", unsigned(r.used_blocks), unsigned(r.above), r.passes, r.files, r.erased,
-          r.tight ? K2_P(" tcap+log dropped") : "", err_name(r.err));
-}
-
-}  // namespace
-
 Err init(bool& formatted) {
     GrowEnv env;
-    Err e = fsgrow::mount(g_fs, env, formatted);
-    if (e == Err::Ok && g_fs.wide()) {   // the layout before the rings: emptied above 111 blocks and shrunk, once
-        const scratch::Lease lease("fs.migrate");   // k2-plain: scratch owner tag
-        const fsmigrate::Result r = fsmigrate::migrate(g_fs, g_io, {scratch::arena(), scratch::kSize});
-        log_migration(r);
-        if (!g_fs.ready()) e = g_fs.mount();
-    }
+    const Err e = fsgrow::mount(g_fs, env, formatted);
     g_formatted = formatted;
     if (e == Err::Ok) {
         g_fs.clean_tmp("/");
@@ -176,14 +159,15 @@ unsigned wipe_legacy() {
 
 void grow() {
     GrowEnv env;
-    const fsgrow::Result r = fsgrow::grow(g_fs, env);
+    const fsgrow::Result r = fsgrow::grow(g_fs, env, g_fs.exists(report_card::kMovedMarker));
     switch (r.outcome) {
     case fsgrow::Outcome::Grown:
         K2LOG("[FS] grown %u -> %u blocks%s used=%u", unsigned(kFlashBlocks), unsigned(g_fs.block_count()),
               r.resumed ? K2_P(" (resumed after a cut)") : "", unsigned(g_fs.used_blocks()));
+        if (r.cards_erased) K2LOG("[FS] card ring freed: %u sectors erased", unsigned(r.cards_erased));
         break;
     case fsgrow::Outcome::AlreadyGrown:
-        if (g_fs.wide()) K2LOG("[FS] %u blocks, the move into the ring layout waits: rings off", unsigned(g_fs.block_count()));
+    case fsgrow::Outcome::CardsPending:
         break;
     case fsgrow::Outcome::NotBlank:
         K2LOG("[FS] grow skipped: 0x%08X not blank", unsigned(r.addr));
@@ -199,21 +183,78 @@ void grow() {
     }
     init_rings();
     g_storage = {g_rings ? Rings::On : r.outcome == fsgrow::Outcome::NotBlank ? Rings::NotFree
-                 : r.outcome == fsgrow::Outcome::LegacyPending ? Rings::LegacyPending : Rings::Off, r.addr};
-    if (!g_rings)   // every boot while off: cards and Black Box captures are not saved
-        K2LOG("[FS] card/BB storage off: %s 0x%08X%s", g_storage.rings == Rings::NotFree ? K2_P("run not free at") : K2_P("state"),
+                 : r.outcome == fsgrow::Outcome::LegacyPending ? Rings::LegacyPending
+                 : r.outcome == fsgrow::Outcome::CardsPending ? Rings::CardsPending : Rings::Off, r.addr};
+    if (g_storage.rings != Rings::On && g_storage.rings != Rings::CardsPending)   // every boot while off: captures are not saved
+        K2LOG("[FS] debug ring off: %s 0x%08X%s", g_storage.rings == Rings::NotFree ? K2_P("run not free at") : K2_P("state"),
               unsigned(g_storage.rings == Rings::NotFree ? r.addr : unsigned(g_storage.rings)),
-              g_storage.rings == Rings::NotFree && r.addr < flash::kCardRingBase ? K2_P(", run fs reclaim") : "");
+              g_storage.rings == Rings::NotFree && r.addr < flash::kBbRingBase ? K2_P(", run fs reclaim") : "");
 }
 
 Storage storage() { return g_storage; }
 
+namespace {
+std::uint32_t ms_clock() { return systick::millis(); }
+void log_save(const char* tag, const packstore::Cost& c) {
+    K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
+}
+// The cards of the old card ring into /rc, once (k2/chargertest/report_card_move.hpp). True: card saves may run.
+static_assert(report_card::kWork + report_card::kMoveIndex + 3 <= scratch::kSize, "the move's index fits the arena past the store's work");
+bool move_cards() {
+    const scratch::Lease lease("fs.cards");   // k2-plain: scratch owner tag
+    report_card::hw::store().settle();
+    if (g_fs.exists(report_card::kMovedMarker)) return true;
+    report_card::RingMove m;
+    GrowEnv env;
+    if (fsgrow::old_cards(env)) {   // an older layout's ring: read in place, the run may stay closed
+        g_cards.scan();
+        m = report_card::move_ring(g_cards, report_card::hw::store(),
+                                   {scratch::arena() + report_card::kWork, scratch::kSize - report_card::kWork});
+    }
+    K2LOG("[FS] card ring move: %u cards -> %d", m.cards, int(m.err));
+    if (m.err != report_card::Err::Ok) return false;
+    const std::uint8_t one = '1';
+    return g_fs.write_file(report_card::kMovedMarker, {&one, 1}) == Err::Ok;
+}
+}  // namespace
+
+void open_stores() {
+    packstore::set_hooks(ms_clock, log_save);
+    if (!g_fs.ready()) return;
+    const emlib::Library::Moved m = emlib::Library(g_fs).migrate();
+    if (m.files != 0 || m.err != packstore::Err::Ok)
+        K2LOG("[FS] packed %u cable files: %s", m.files, packstore::err_name(m.err));
+    const bool moved = move_cards();
+    report_card::hw::open(moved);
+    if (moved && g_storage.rings == Rings::CardsPending) grow();   // the old card sectors may go now
+}
+
 fsgrow::ReclaimResult reclaim(bool confirm) {
     GrowEnv env;
-    const fsgrow::ReclaimResult r = fsgrow::reclaim(g_fs, env, confirm);
+    const fsgrow::ReclaimResult r = fsgrow::reclaim(g_fs, env, confirm, g_fs.exists(report_card::kMovedMarker));
     K2LOG("[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u", confirm ? "" : K2_P(" (dry run)"), unsigned(r.outcome), unsigned(r.addr),
           unsigned(r.sectors));
     return r;
+}
+
+fsmaint::Check check() {
+    const scratch::Lease lease("fs.check");   // k2-plain: scratch owner tag
+    const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
+    const fsmaint::Check c = fsmaint::check(g_fs, report_card::hw::store().db(), emlib::Library(g_fs).db(), work);
+    K2LOG("[FS] check: ok=%u used=%u/%u floor=%u cards=%u/%u bad=%u cables=%u/%u bad=%u", c.ok, c.used, c.total, c.floor_ok,
+          c.card.records, c.card.files, c.card.bad, c.emk.records, c.emk.files, c.emk.bad);
+    return c;
+}
+
+fsmaint::Scrub scrub() {
+    const scratch::Lease lease("fs.scrub");   // k2-plain: scratch owner tag
+    const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
+    emlib::Library lib(g_fs);
+    const fsmaint::Scrub s = fsmaint::scrub(g_fs, report_card::hw::store().db(), lib.db(), work);
+    report_card::hw::store().invalidate();   // the card index points into files the repack moved
+    K2LOG("[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u", s.ok, s.erased, s.merged, s.dups, s.tmps, s.used,
+          s.total);
+    return s;
 }
 
 }  // namespace k2::fs

@@ -19,19 +19,19 @@ std::uint16_t emlib_rd(std::uint32_t a) {
     return 0xFFFF;
 }
 
-// The grown volume: blocks 0..89 where they always were, blocks 90..144 in the blank run 0x080E4000..0x080FF7FF
+// The grown volume: blocks 0..65 in the base range, blocks 66..120 in the blank run 0x080E4000..0x080FF7FF
 // (55 sectors: 0x1B800 bytes).
 void test_grow_block_map() {
-    CHECK_EQ(flash::kFsBlocks, 90u);
-    CHECK_EQ(flash::kFsGrownBlocks, 145u);
+    CHECK_EQ(flash::kFsBlocks, 66u);
+    CHECK_EQ(flash::kFsGrownBlocks, 121u);
     CHECK_EQ(flash::kFsRunBase, 0x080E4000u);
     CHECK_EQ(flash::kFsRunEnd, 0x080FF800u);
-    CHECK_EQ(flash::fs_block_addr(0), 0x080B3000u);
-    CHECK_EQ(flash::fs_block_addr(89), 0x080DF800u);
-    CHECK_EQ(flash::fs_block_addr(90), 0x080E4000u);
-    CHECK_EQ(flash::fs_block_addr(91), 0x080E4800u);
-    CHECK_EQ(flash::fs_block_addr(144), 0x080FF000u);
-    CHECK_EQ(flash::fs_block_addr(145), 0u);             // past the end: no address
+    CHECK_EQ(flash::fs_block_addr(0), 0x080BF000u);
+    CHECK_EQ(flash::fs_block_addr(65), 0x080DF800u);
+    CHECK_EQ(flash::fs_block_addr(66), 0x080E4000u);
+    CHECK_EQ(flash::fs_block_addr(67), 0x080E4800u);
+    CHECK_EQ(flash::fs_block_addr(120), 0x080FF000u);
+    CHECK_EQ(flash::fs_block_addr(121), 0u);             // past the end: no address
     for (std::uint32_t i = 0; i < flash::kFsGrownBlocks; i++) {
         const std::uint32_t a = flash::fs_block_addr(i);
         CHECK_EQ(a % flash::kSectorSize, 0u);
@@ -71,19 +71,22 @@ void test_run_guard() {
     CHECK_EQ(flash::erase_allowed(0x080FF800, emlib_rd), 0);
 }
 
-// The ring layout of the run: littlefs keeps blocks 0..110 (the first 21 run sectors), the report-card ring and the Black
-// Box ring share the other 34 sectors up to the kept top page. The rings are run sectors, so the run's guard covers them:
-// writable once the run is open on proof, never before, and never the kept pages around them.
+// The ring layout of the run: littlefs keeps blocks 0..104 (the first 39 run sectors), the debug ring the other 16 sectors
+// up to the kept top page. The ring is run sectors, so the run's guard covers it: writable once the run is open on proof,
+// never before, and never the kept pages around it. The older layouts: the card ring from 0x080EE800 (22 sectors, now
+// blocks 87..108), the Black Box ring from 0x080F9800 (12, the debug ring's top).
 void test_ring_layout() {
-    CHECK_EQ(flash::kFsVolumeBlocks, 111u);
-    CHECK_EQ(flash::kCardRingBase, 0x080EE800u);
-    CHECK_EQ(flash::kCardRingBase, flash::fs_block_addr(flash::kFsVolumeBlocks));
-    CHECK_EQ(flash::kCardRingSectors, 22u);
-    CHECK_EQ(flash::kBbRingBase, 0x080F9800u);
-    CHECK_EQ(flash::kBbRingSectors, 12u);
+    CHECK_EQ(flash::kFsVolumeBlocks, 105u);
+    CHECK_EQ(flash::kOldCardRingBase, 0x080EE800u);
+    CHECK_EQ(flash::kOldCardRingBase, flash::fs_block_addr(87));
+    CHECK_EQ(flash::kOldCardRingSectors, 22u);
+    CHECK_EQ(flash::kBbRingBase, 0x080F7800u);
+    CHECK_EQ(flash::kBbRingBase, flash::fs_block_addr(flash::kFsVolumeBlocks));
+    CHECK_EQ(flash::kBbRingSectors, 16u);
     CHECK_EQ(flash::kBbRingBase + flash::kBbRingSectors * flash::kSectorSize, 0x080FF800u);   // up to the kept top page
-    CHECK_EQ(flash::kFsVolumeBlocks + flash::kCardRingSectors + flash::kBbRingSectors, flash::kFsGrownBlocks);
-    for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize) {
+    CHECK_EQ(flash::kBbRingBase + flash::kBbRingOldCardSectors * flash::kSectorSize, 0x080F9800u);   // the old Black Box ring's base
+    CHECK_EQ(flash::kFsVolumeBlocks + flash::kBbRingSectors, flash::kFsGrownBlocks);
+    for (std::uint32_t a = flash::kOldCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize) {
         CHECK_EQ(flash::fs_run_sector(a), 1);
         CHECK_EQ(flash::erase_allowed(a, blank_rd), 0);
         CHECK_EQ(flash::erase_allowed(a, blank_rd, true), 1);
@@ -108,11 +111,11 @@ int main() {
     CHECK_EQ(flashmap::kEmLegacyBase, 0x080FC000u);
     CHECK_EQ(flash::kStoreEnd, 0x08100000u);
     CHECK_EQ(flashmap::regions_ok(), 1);
-    // The littlefs region: 90 blocks of 2 KB ending exactly where the native device storage starts, 180 KB.
-    CHECK_EQ(flash::kFsBase, 0x080B3000u);
+    // The littlefs region: 66 blocks of 2 KB ending exactly where the native device storage starts, 132 KB.
+    CHECK_EQ(flash::kFsBase, 0x080BF000u);
     CHECK_EQ(flash::kFsEnd, 0x080E0000u);
     CHECK_EQ(flash::kNativeBase, 0x080E0000u);
-    CHECK_EQ((flash::kFsEnd - flash::kFsBase) / flash::kSectorSize, 90u);
+    CHECK_EQ((flash::kFsEnd - flash::kFsBase) / flash::kSectorSize, 66u);
     CHECK_EQ(flash::store_sector_allowed(flash::kFsBase), 1);
     CHECK_EQ(flash::store_sector_allowed(flash::kFsEnd - flash::kSectorSize), 1);
     CHECK_EQ(flash::store_allowed(flash::kFsBase - 2, 2), 0);        // application space below it

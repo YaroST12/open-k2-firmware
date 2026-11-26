@@ -32,10 +32,11 @@
  *               0 = none of it (the default while flash is short): the remote answers UnknownCmd, the Bench has no Loop probe row.
  *                   The host tests pass -DK2_LOOPPROBE=1; `make K2_LOOPPROBE=1` builds the tool in.
  *
- * K2_TWIN  1 = Device twins (TwinPage, twin_hw, /twin flash library, remote Cmd::Twin, shell `twin` commands) are built in.
- *          0 = none of it (the default): remote answers UnknownCmd, shell answers "unsupported", Device place has no Twins row.
+ * K2_TWIN  1 = Device twins (TwinPage, twin_hw, /twin flash library, remote Cmd::Twin, shell `twin` commands) are built in
+ *              (the Makefile default).
+ *          0 = none of it: remote answers UnknownCmd, shell answers "unsupported", Device place has no Twins row.
  *              Inline interrogation (pd_interrogate, fusb302::interrogate_*) stays built in for the Device place.
- *              The host tests pass -DK2_TWIN=1; `make K2_TWIN=1` builds Device twins back in.
+ *              The host tests pass -DK2_TWIN=1; `make K2_TWIN=0` leaves Device twins out.
  *
  * K2_OPPO_PROBE 1 = the OPPO charger-protocol lab probe (docs/ROADMAP.md, lab docs): the probe sequencer (pd/oppo_probe), the
  *                   shell commands `pd oppo-probe` / `pd oppo-power`, the remote command 0x4D (OPPO_PROBE), the [OPPO] log lines,

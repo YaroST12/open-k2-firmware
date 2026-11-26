@@ -782,6 +782,20 @@
   "785": "[CABLE] presence: cable gone (%s), the read is LAST\n",
   "786": "[CABLE] presence: cable gone, the read is LAST (idle cc2=%u)\n",
   "787": "[FS] card/BB storage off: %s 0x%08X%s",
-  "788": "[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u"
+  "788": "[FS] reclaim%s: outcome=%u addr=0x%08X sectors=%u",
+  "789": "[FS] write %s %u ms erases=%u bytes=%u",
+  "790": "[FS] packed %u cable files: %s",
+  "791": "[CARD] write refused: %d\n",
+  "792": "[CARD] boot merge of a staged card -> %d\n",
+  "793": "[CARD] merged the run's card -> %d\n",
+  "794": "[FS] card ring move: %u cards -> %d",
+  "795": "[RING] debug ring: live=%u blank=%u dirty=%u",
+  "796": "[FS] %u blocks, the move into the debug-ring layout waits",
+  "797": "[FS] debug ring off: %s 0x%08X%s",
+  "798": "[FS] card ring freed: %u sectors erased, volume %u blocks: %s",
+  "799": "[FS] card ring freed: %u sectors erased",
+  "800": "[TCAP] saved seq=%u run=%u step=%u %u ms erases=%u\n",
+  "801": "[FS] check: ok=%u used=%u/%u floor=%u cards=%u/%u bad=%u cables=%u/%u bad=%u",
+  "802": "[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u"
  }
 }

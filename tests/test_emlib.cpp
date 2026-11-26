@@ -4,6 +4,7 @@
 // models NOR flash and can lose power at any program or erase.
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -34,6 +35,18 @@ std::vector<std::uint16_t> seqs(const emlib::Library& l) {
     std::array<std::uint16_t, emlib::kCapacity + 1> s{};
     const unsigned n = l.list(s);
     return {s.begin(), s.begin() + n};
+}
+
+// The stored record of cable seq (empty when none).
+std::vector<std::uint8_t> raw(emlib::Library& l, std::uint16_t seq) {
+    std::array<std::uint8_t, 1024> b{};
+    std::array<std::uint8_t, packstore::kWork> w{};
+    std::size_t n = 0;
+    return l.db().get(seq, b, n, w) == packstore::Err::Ok ? std::vector<std::uint8_t>(b.begin(), b.begin() + n) : std::vector<std::uint8_t>{};
+}
+void put_raw(emlib::Library& l, std::uint16_t seq, std::span<const std::uint8_t> d) {
+    std::array<std::uint8_t, packstore::kWork> w{};
+    l.db().put(seq, d, w);
 }
 
 }  // namespace
@@ -157,7 +170,8 @@ static void test_save_list_get() {
     emlib::Library l2(v.f);                                // state lives in the volume only
     CHECK_EQ(l2.count(), 3u);
     CHECK_EQ(l2.save(cable(4)).seq, 4);
-    CHECK_EQ(v.f.exists("/emk/0004.emk") ? 1 : 0, 1);
+    CHECK_EQ(raw(l2, 4).size(), emlib::kFileSize);
+    CHECK_EQ(v.f.exists("/emk/00.pk") ? 1 : 0, 1);                       // one packed file holds them all
 }
 
 static void test_duplicate_and_invalid() {
@@ -280,9 +294,7 @@ static void test_quirks_roundtrip() {
     const emlib::Result r = l.save(cable(1), q);
     CHECK_EQ(int(r.err), int(emlib::Err::Ok));
     CHECK_EQ(r.seq, 1);
-    std::size_t sz = 0;
-    CHECK_EQ(int(v.f.size_of("/emk/0001.emk", sz)), int(fs::Err::Ok));
-    CHECK_EQ(sz, emlib::kFileSize + emk_quirk::block_size(1));
+    CHECK_EQ(raw(l, 1).size(), emlib::kFileSize + emk_quirk::block_size(1));
     emlib::Entry e;
     CHECK_EQ(l.get(1, e) ? 1 : 0, 1);
     CHECK_STR(e.name.data(), "0x7FF0-USB4G3-100W");
@@ -294,8 +306,7 @@ static void test_quirks_roundtrip() {
 
     // no quirks: the old file form, and get_quirks answers an empty table
     CHECK_EQ(l.save(cable(2)).seq, 2);
-    CHECK_EQ(int(v.f.size_of("/emk/0002.emk", sz)), int(fs::Err::Ok));
-    CHECK_EQ(sz, emlib::kFileSize);
+    CHECK_EQ(raw(l, 2).size(), emlib::kFileSize);
     CHECK_EQ(l.get_quirks(2, back) ? 1 : 0, 1);
     CHECK_EQ(back.empty() ? 1 : 0, 1);
     CHECK_EQ(l.get_quirks(9, back) ? 1 : 0, 0);
@@ -344,20 +355,96 @@ static void test_quirks_corrupt_block() {
     Vol v;
     emlib::Library l(v.f);
     l.save(cable(1), oppo_quirks());
-    std::array<std::uint8_t, 256> b{};
-    std::size_t n = 0;
-    CHECK_EQ(int(v.f.read_file("/emk/0001.emk", b, n)), int(fs::Err::Ok));
-    // a bad row (SOP mask 0) in a well-sized file: the cable still loads, the quirks do not
+    std::vector<std::uint8_t> b = raw(l, 1);
+    CHECK_EQ(b.size() > emlib::kFileSize, 1);
+    // a bad row (SOP mask 0) in a well-sized record: the cable still loads, the quirks do not
     b[emlib::kFileSize + emk_quirk::kBlockHeader] = 0;
-    v.f.write_file("/emk/0001.emk", std::span<const std::uint8_t>(b.data(), n));
+    put_raw(l, 1, b);
     emlib::Entry e;
     emk_quirk::Quirks q;
     CHECK_EQ(l.get(1, e) ? 1 : 0, 1);
     CHECK_EQ(l.get_quirks(1, q) ? 1 : 0, 0);
-    // a K2E2 file whose size matches no block is not listed
+    // a K2E2 record whose size matches no block is not listed
     const std::array<std::uint8_t, emlib::kFileSize + 5> odd{};
-    v.f.write_file("/emk/0007.emk", odd);
+    put_raw(l, 7, odd);
     CHECK_EQ(l.count(), 1u);
+}
+
+// The one-file-per-cable layout of older builds packs at boot, cut anywhere: every cable stays, each old file goes once
+// its record is in.
+static void test_migrate_old_files() {
+    Vol src;
+    emlib::Library ls(src.f);
+    std::vector<std::vector<std::uint8_t>> img;
+    for (unsigned i = 1; i <= 20; i++) {
+        ls.save(cable(i), i % 3 == 0 ? oppo_quirks() : emk_quirk::Quirks{});
+        img.push_back(raw(ls, std::uint16_t(i)));
+    }
+    Vol base;
+    base.f.mkdir("/emk");
+    for (unsigned i = 1; i <= 20; i++) {
+        char p[16];
+        std::snprintf(p, sizeof p, "/emk/%04u.emk", i);
+        base.f.write_file(p, img[i - 1]);
+    }
+    int ops = 0;
+    {
+        k2test::RamDisk d = base.d;
+        fs::Fs f(d, kBlocks);
+        f.mount();
+        emlib::Library l(f);
+        d.reset_counters();
+        const emlib::Library::Moved m = l.migrate();
+        ops = d.ops_done();
+        CHECK_EQ(m.files, 20u);
+        CHECK_EQ(int(m.err), int(packstore::Err::Ok));
+        CHECK_EQ(l.count(), 20u);
+        for (unsigned i = 1; i <= 20; i++) CHECK_COND(raw(l, std::uint16_t(i)) == img[i - 1]);
+        CHECK_EQ(f.exists("/emk/0001.emk") ? 1 : 0, 0);
+        CHECK_EQ(l.migrate().files, 0u);                       // once
+    }
+    unsigned bad = 0;
+    for (int cut = 0; cut < ops; cut += 3) {
+        k2test::RamDisk d = base.d;
+        {
+            fs::Fs f(d, kBlocks);
+            f.mount();
+            d.cut_after(cut);
+            emlib::Library(f).migrate();
+        }
+        d.revive();
+        fs::Fs g(d, kBlocks);
+        g.mount();
+        emlib::Library l(g);
+        l.migrate();
+        bool ok = l.count() == 20;
+        for (unsigned i = 1; i <= 20 && ok; i++) ok = raw(l, std::uint16_t(i)) == img[i - 1];
+        if (!ok && bad++ < 3) std::printf("  migrate: cut at %d of %d loses a cable\n", cut, ops);
+    }
+    CHECK_EQ(bad, 0u);
+}
+
+// A full library of old files packs in a dozen file writes: the boot cost (cost model of tests/ramdisk.hpp).
+static void test_migrate_cost_at_capacity() {
+    Vol src;
+    emlib::Library ls(src.f);
+    Vol base;
+    base.f.mkdir("/emk");
+    for (unsigned i = 1; i <= emlib::kCapacity; i++) {
+        ls.save(cable(i));
+        char p[16];
+        std::snprintf(p, sizeof p, "/emk/%04u.emk", i);
+        base.f.write_file(p, raw(ls, std::uint16_t(i)));
+    }
+    const std::uint32_t before = base.f.used_blocks();
+    emlib::Library l(base.f);
+    base.d.reset_counters();
+    const emlib::Library::Moved m = l.migrate();
+    std::printf("[emlib] migrate %u cables: %.0f ms (erases=%llu hw=%llu), blocks %u -> %u\n", m.files, base.d.cost_ms(),
+                (unsigned long long)base.d.erases, (unsigned long long)base.d.halfwords, before, base.f.used_blocks());
+    CHECK_EQ(m.files, unsigned(emlib::kCapacity));
+    CHECK_EQ(l.count(), unsigned(emlib::kCapacity));
+    CHECK_COND(base.d.cost_ms() < 10000);
 }
 
 // Power lost after every operation of a save, delete or rename: no earlier cable is ever lost.
@@ -388,8 +475,8 @@ static void test_power_loss() {
             d.revive();
             fs::Fs g(d, kBlocks);
             CHECK_EQ(g.mount() == fs::Err::Ok ? 1 : 0, 1);
-            g.clean_tmp("/emk");
             emlib::Library after(g);
+            after.migrate();                                    // the boot: settles the store
             const auto now = seqs(after);
             for (std::uint16_t s : before) {
                 if (scenario == 1 && s == before[5]) continue;
@@ -427,6 +514,8 @@ int main() {
     test_quirks_roundtrip();
     test_quirks_dedup_rename_migration();
     test_quirks_corrupt_block();
+    test_migrate_old_files();
+    test_migrate_cost_at_capacity();
     test_power_loss();
     return test_report("test_emlib");
 }

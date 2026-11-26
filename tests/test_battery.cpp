@@ -514,12 +514,13 @@ void test_service_writes_at_boundaries() {
     Record r;
     CHECK_EQ(store::load(v.fs, 1, r), false);
     v.disk.reset_counters();
-    t = serve(s, t, 600'000, 5000, 1000);                     // ten minutes measuring: progress saves
-    CHECK_EQ(store::load(v.fs, 1, r), true);
+    t = serve(s, t, 600'000, 5000, 1000);                     // ten minutes measuring: progress saves (the live file)
+    CHECK_EQ(store::load_live(v.fs, r), true);
     CHECK_EQ(int(r.state), int(RunState::Measuring));
     t = serve(s, t, 61'000, 5000, 0, false);                   // the end rule closes it; a charger test owns the flash
     CHECK_EQ(int(s.rec().state()), int(State::Done));
-    CHECK_EQ(store::load(v.fs, 1, r), true);
+    CHECK_EQ(store::load(v.fs, 1, r), false);
+    CHECK_EQ(store::load_live(v.fs, r), true);
     CHECK_EQ(int(r.state), int(RunState::Measuring));
     t = serve(s, t, 1000, 5000, 0);                            // allowed again: the record is written
     CHECK_EQ(store::load(v.fs, 1, r), true);
@@ -720,7 +721,7 @@ void test_service_save_cadence() {
     s.start(Mode::Charge, Wiring::SamePort, true);
     std::uint32_t t = serve(s, 0, 30'000, 5000, 1000);
     Record r;
-    CHECK_EQ(store::load(v.fs, 1, r), true);
+    CHECK_EQ(store::load_live(v.fs, r), true);
     CHECK_EQ(int(r.state), int(RunState::Measuring));
     CHECK_COND(r.ph[0].secs >= 18 && r.ph[0].secs <= 29);
     v.disk.reset_counters();
@@ -736,10 +737,88 @@ void test_service_save_cadence() {
     CHECK_EQ(v.disk.progs + v.disk.erases, 0u);
     t = serve(s, t, 1000, 5000, 1000);                       // allowed again: the late save at once
     CHECK_COND(v.disk.progs > 0);
-    CHECK_EQ(store::load(v.fs, 1, r), true);
+    CHECK_EQ(store::load_live(v.fs, r), true);
     CHECK_COND(r.ph[0].secs + 2 >= s.rec().phase(0).ms / 1000u);
     // the run's file stays one inline entry of the /bt pair: the root pair and the /bt pair, no data block, no split
     CHECK_EQ(v.fs.used_blocks(), 4u);
+}
+
+// The progress saves go to the live file (store::kLive) only: the run's own file in the store is written at the phase end,
+// and the live file goes then. The kept runs are never rewritten while a phase measures.
+void test_service_progress_in_the_live_file() {
+    Vol v;
+    Service::Checkpoint ck{};
+    Service s;
+    s.boot(&v.fs, &ck, false);
+    s.start(Mode::Charge, Wiring::SamePort, true);
+    std::uint32_t t = serve(s, 0, 60'000, 5000, 1000);
+    Record r;
+    CHECK_EQ(store::load(v.fs, 1, r), false);                // no store file while the phase measures
+    CHECK_EQ(store::load_live(v.fs, r), true);
+    CHECK_EQ(r.id, 1);
+    CHECK_EQ(int(r.state), int(RunState::Measuring));
+    CHECK_EQ(store::next_id(v.fs), 2);                       // the live run's id is taken
+    std::uint16_t ids[4];
+    CHECK_EQ(store::list(v.fs, ids, 4), 0);                  // and it is not a kept run yet
+    s.rec().finish();
+    t = serve(s, t, 1000, 5000, 0);
+    CHECK_EQ(store::load(v.fs, 1, r), true);
+    CHECK_EQ(int(r.state), int(RunState::Done));
+    CHECK_EQ(store::load_live(v.fs, r), false);
+    CHECK_EQ(v.fs.exists(store::kLive), false);
+    (void)t;
+}
+
+// A cut after the phase end's kept file and before the live file went: the stale Measuring live record of the same run must
+// not reopen the finished run; the boot drops it.
+void test_service_cut_between_done_and_live_drop() {
+    Vol v;
+    {
+        Service::Checkpoint ck{};
+        Service s;
+        s.boot(&v.fs, &ck, false);
+        s.start(Mode::Charge, Wiring::SamePort, true);
+        serve(s, 0, 30'000, 5000, 1000);                     // progress in the live file
+    }
+    Record live;
+    CHECK_EQ(store::load_live(v.fs, live), true);
+    Record done = done_record(1);
+    CHECK_EQ(store::save(v.fs, done), true);                  // the kept file written, the drop cut off
+    Service::Checkpoint ck{};
+    Service s;
+    CHECK_EQ(int(s.boot(&v.fs, &ck, false)), int(Service::Boot::Nothing));
+    CHECK_EQ(int(s.rec().state()), int(State::Idle));
+    CHECK_EQ(v.fs.exists(store::kLive), false);
+    CHECK_EQ(store::next_id(v.fs), 2);
+}
+
+// A volume down to the journal floor refuses the run's new file and says so (storage_full), never silently; freed room
+// lets the retry through.
+void test_service_storage_full_at_the_floor() {
+    Vol v;
+    std::array<std::uint8_t, 4096> blk{};
+    blk.fill(0x5A);
+    for (int i = 0; v.fs.keeps_floor() && i < 32; i++) {
+        char p[16];
+        std::snprintf(p, sizeof p, "/fill%d", i);
+        CHECK_EQ(int(v.fs.write_file(p, blk)), int(k2::fs::Err::Ok));
+    }
+    CHECK_EQ(v.fs.keeps_floor(), false);
+    Service::Checkpoint ck{};
+    Service s;
+    s.boot(&v.fs, &ck, false);
+    s.start(Mode::Charge, Wiring::SamePort, true);
+    std::uint32_t t = serve(s, 0, 30'000, 5000, 1000);
+    CHECK_EQ(s.write_failed(), true);
+    CHECK_EQ(s.storage_full(), true);
+    CHECK_EQ(v.fs.exists(store::kLive), false);
+    v.fs.remove("/fill0");
+    v.fs.remove("/fill1");
+    t = serve(s, t, 11'000, 5000, 1000);                     // the retry after 10 s
+    CHECK_EQ(s.write_failed(), false);
+    CHECK_EQ(s.storage_full(), false);
+    CHECK_EQ(v.fs.exists(store::kLive), true);
+    (void)t;
 }
 
 // A cold boot mid-phase resumes the same phase from the last save: the totals within kSaveMs of the cut, the direction kept
@@ -823,7 +902,7 @@ void test_service_warm_prefers_checkpoint() {
         live = s.rec().phase(0).uj_in;
     }
     Record r;
-    CHECK_EQ(store::load(v.fs, 1, r), true);
+    CHECK_EQ(store::load_live(v.fs, r), true);
     Service s;
     CHECK_EQ(int(s.boot(&v.fs, &ck, true)), int(Service::Boot::ResumedRam));
     CHECK_COND(s.rec().phase(0).uj_in + 5'000'000 >= live);   // within the checkpoint's second
@@ -958,9 +1037,9 @@ void test_service_unreadable_progress() {
     }
     std::uint8_t b[kRecordBytes];
     std::size_t n = 0;
-    CHECK_EQ(int(v.fs.read_file(store::path_of(1).data(), b, n)), int(k2::fs::Err::Ok));
+    CHECK_EQ(int(v.fs.read_file(store::kLive, b, n)), int(k2::fs::Err::Ok));
     b[30] ^= 0x40;
-    CHECK_EQ(int(v.fs.write_file(store::path_of(1).data(), {b, n})), int(k2::fs::Err::Ok));
+    CHECK_EQ(int(v.fs.write_file(store::kLive, {b, n})), int(k2::fs::Err::Ok));
     {
         Service s;
         CHECK_EQ(int(s.boot(&v.fs, &ck, false)), int(Service::Boot::Nothing));
@@ -1028,6 +1107,10 @@ void test_store_migrates_root_runs() {
     CHECK_EQ(store::list(v.fs, ids, 8), 4);                    // the migration deletes nothing: the next new run prunes
     CHECK_EQ(int(s.start(Mode::Charge, Wiring::SamePort, true)), int(Recorder::Start::Ok));
     t = serve(s, t, 30'000, 5000, 1000);
+    CHECK_EQ(store::list(v.fs, ids, 8), 4);                    // run 7 measures in the live file: the prune waits for its end
+    CHECK_EQ(store::next_id(v.fs), 8);
+    s.rec().finish();
+    t = serve(s, t, 1000, 5000, 0);
     CHECK_EQ(store::list(v.fs, ids, 8), store::kKeep);
     CHECK_EQ(ids[0], 7);
 }
@@ -1519,6 +1602,9 @@ int main() {
     test_service_empty_run_not_saved();
     test_service_no_volume();
     test_service_save_cadence();
+    test_service_progress_in_the_live_file();
+    test_service_storage_full_at_the_floor();
+    test_service_cut_between_done_and_live_drop();
     test_service_cold_resume();
     test_service_repeated_cold_boots();
     test_service_warm_prefers_checkpoint();

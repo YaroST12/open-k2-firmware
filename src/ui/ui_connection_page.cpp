@@ -492,7 +492,7 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     const std::string_view sv = op_.view();
     if (view_ != View::Actions && sv == "Device read") return;
     const FooterTone tone = (sv == "Cable saved" || sv == "Device read" || sv == "Rescanned (rebooted)") ? FooterTone::Ok
-                          : (sv == "Flash error" || sv == "Library full" || sv == "Failed to read") ? FooterTone::Error
+                          : (sv == "Flash error" || sv == "Library full" || sv == "Storage full" || sv == "Failed to read") ? FooterTone::Error
                           : (sv == "Power K2 via USB port" || sv == "OK again: resets link") ? FooterTone::Caution
                           : FooterTone::Info;
     ctx_.toast.show(tone, sv, now_ms, ms);
@@ -618,7 +618,7 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         const emlib::Result r = storage::lib_save_current();
         set_op(r.err == emlib::Err::Ok ? (r.existed ? K2_P("Already saved") : K2_P("Cable saved"))
                : r.err == emlib::Err::Exists ? K2_P("Already saved")
-               : r.err == emlib::Err::Full ? K2_P("Library full")
+               : r.err == emlib::Err::Full ? (storage::volume_full() ? K2_P("Storage full") : K2_P("Library full"))
                : r.err == emlib::Err::Invalid ? K2_P("No cable read") : K2_P("Flash error"), now_ms);
         break;
     }
@@ -690,7 +690,7 @@ void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contr
         else if (r.unchanged) t.show(FooterTone::Info, K2_PSV("Already known"), now_ms);
         else t.show(FooterTone::Ok, r.existed ? K2_PSV("Twin updated") : K2_PSV("Twin learned"), now_ms);
     } else if (how == twin_hw::Learn::Store) {
-        t.show(FooterTone::Error, r.err == twin::Err::Full ? K2_PSV("Library full") : K2_PSV("Twin not stored"), now_ms);
+        t.show(FooterTone::Error, r.err == twin::Err::Full ? K2_PSV("Library full") : r.err == twin::Err::Floor ? K2_PSV("Storage full") : K2_PSV("Twin not stored"), now_ms);
     } else {
         t.show(FooterTone::Caution, K2_PSV("Nothing to learn from"), now_ms);
     }

@@ -1978,11 +1978,11 @@ static void test_loop_probe() {
     check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});
 }
 
-// MEMORY (0x36): the memstat snapshot on the wire, 52 bytes little endian; a payload is BadLength.
+// MEMORY (0x36): the memstat snapshot on the wire, 58 bytes little endian; a payload is BadLength.
 static void test_memory() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x36, 1, {}), r), 1);
-    check_header(r, 0x36, 1, Status::Ok, 52);
+    check_header(r, 0x36, 1, Status::Ok, 58);
     check_bytes(r, kRspHeader, {
         0x00, 0x80, 0x01, 0x00,       // ram_total 98304
         0x00, 0x10, 0x01, 0x00,       // ram_static 0x11000
@@ -1998,7 +1998,11 @@ static void test_memory() {
         0x00, 0x08,                   // fs_block_bytes 2048
         0x03,                         // flags: fs_valid + ok
         0x01,                         // rings: off, run not free
-        0x00, 0x50, 0x0E, 0x08});     // at 0x080E5000
+        0x00, 0x50, 0x0E, 0x08,       // at 0x080E5000
+        0x2C, 0x01,                   // slowest save 300 ms
+        0x03,                         // 3 erases
+        0x01,                         // in the card store
+        0x00, 0x30});                 // 12288 bytes
     CHECK_EQ(run(f, request(0x36, 2, {0}), r), 1);
     check_header(r, 0x36, 2, Status::BadLength, 0);
 }
@@ -3109,7 +3113,7 @@ static void test_store() {
     check_header(r, 0x60, 3, Status::BadArg, 0);
     CHECK_EQ(f.store_calls, 0);
     // unknown op, bare list with a stray byte, empty payload
-    CHECK_EQ(run(f, request(0x60, 9, {5}), r), 1);
+    CHECK_EQ(run(f, request(0x60, 9, {7}), r), 1);
     check_header(r, 0x60, 9, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 10, {0, 0}), r), 1);
     check_header(r, 0x60, 10, Status::BadLength, 0);
@@ -3133,7 +3137,32 @@ static void test_store() {
     CHECK_EQ(run(f, request(0x60, 16, {4, 1}), r), 1);
     check_header(r, 0x60, 16, Status::Busy, 0);
     CHECK_EQ(f.reclaim_calls, 0);
+    // check: [6] read-only, also while the ports are busy; [ok, floor_ok, used u16, total u16, card x5, emk x5]
+    CHECK_EQ(run(f, request(0x60, 17, {6}), r), 1);
+    check_header(r, 0x60, 17, Status::Ok, 16);
+    check_bytes(r, kRspHeader, {1, 1, 40, 0, 105, 0, 3, 30, 0, 0, 1, 2, 12, 0, 0, 1});   // per store: files, records u16, bad, blocks
+    CHECK_EQ(run(f, request(0x60, 18, {6, 0}), r), 1);
+    check_header(r, 0x60, 18, Status::BadLength, 0);
+    // scrub: [5] writes flash, Busy while the ports are busy; [ok, erased u16, merged, dups, tmps, used u16, total u16]
+    CHECK_EQ(f.scrub_calls, 0);
+    CHECK_EQ(run(f, request(0x60, 19, {5}), r), 1);
+    check_header(r, 0x60, 19, Status::Busy, 0);
+    CHECK_EQ(f.scrub_calls, 0);
     f.ports_busy_value = false;
+    CHECK_EQ(run(f, request(0x60, 20, {5}), r), 1);
+    check_header(r, 0x60, 20, Status::Ok, 10);
+    check_bytes(r, kRspHeader, {1, 4, 0, 2, 1, 0, 38, 0, 105, 0});
+    CHECK_EQ(f.scrub_calls, 1);
+    CHECK_EQ(run(f, request(0x60, 21, {5, 1}), r), 1);
+    check_header(r, 0x60, 21, Status::BadLength, 0);
+    // the scratch arena leased (a stream between two passes): both answer Busy, the backend is never called
+    f.fs_busy_value = true;
+    CHECK_EQ(run(f, request(0x60, 22, {6}), r), 1);
+    check_header(r, 0x60, 22, Status::Busy, 0);
+    CHECK_EQ(run(f, request(0x60, 23, {5}), r), 1);
+    check_header(r, 0x60, 23, Status::Busy, 0);
+    CHECK_EQ(f.scrub_calls, 1);
+    f.fs_busy_value = false;
 }
 
 static void test_charger_test_wire() {

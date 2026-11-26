@@ -270,6 +270,20 @@ struct Fake {
         calls++; reclaim_calls++; reclaim_confirm = confirm;
         return {uint8_t(confirm ? 0 : 1), 19, 0x080E5000};
     }
+    FsCheckInfo fs_check() {
+        calls++;
+        FsCheckInfo c; c.ok = true; c.floor_ok = true; c.used = 40; c.total = 105;
+        c.card = {3, 0, 1, 30}; c.emk = {2, 0, 1, 12};
+        return c;
+    }
+    bool fs_busy_value = false;
+    bool fs_busy() const { return fs_busy_value; }
+    int scrub_calls = 0;
+    FsScrubInfo fs_scrub() {
+        calls++; scrub_calls++;
+        FsScrubInfo s; s.ok = true; s.erased = 4; s.merged = 2; s.dups = 1; s.tmps = 0; s.used = 38; s.total = 105;
+        return s;
+    }
     FcInfo fc_info() {
         FcInfo i; i.state = 2; i.proto = 1; i.fail = 0; i.scan_flags = 1; i.scan_step = 3;
         i.target_mv = 9000; i.vbus_mv = 8950; i.num_results = 2;
@@ -287,6 +301,7 @@ struct Fake {
         s.msp_size = 1344; s.msp_low = 0x0201; s.fs_blocks = 146; s.fs_used = 0x0102; s.image_bytes = 0xA5000;
         s.flash_bytes = 0xB0000 + 0x1234; s.fs_block_bytes = 2048; s.fs_valid = true; s.ok = true;
         s.rings = 1; s.rings_addr = 0x080E5000;
+        s.save_ms = 300; s.save_erases = 3; s.save_store = 1; s.save_bytes = 12288;
         return s;
     }
     PowerSnapshot power_state = [] { PowerSnapshot s; s.state = 1; s.force = 2; s.bright_now = 30; s.bright = 100; s.dim_bright = 30;

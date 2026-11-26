@@ -60,6 +60,9 @@ var K2Term = (function () {
           var v = P.memoryView(await k.memory());
           return v.rows.map(function (r) { return r.label + ": " + r.value; }).concat([v.footer]).join("\n");
         } },
+      { name: "fs-check", args: "", help: "file system: blocks used, the journal floor, records per store", run: function (k) { return k.fsCheck(); } },
+      { name: "fs-scrub", args: "", help: "repack the card and cable stores, erase dirty free blocks", drives: true,
+        run: function (k) { return k.fsScrub(); } },
       { name: "power", args: "", help: "display and idle power settings", run: function (k) { return k.power(); } },
       { name: "match", args: "", help: "does the sink's request match the caps", run: function (k) { return k.match(); } },
       { name: "pd-status", args: "", help: "the held PD contract", run: function (k) { return k.pdStatus(); } },

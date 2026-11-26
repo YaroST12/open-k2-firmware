@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Transition capture store (k2/pd/transcap_store.hpp) on a RAM disk that can lose power at any operation.
+// Transition capture store (k2/pd/transcap_store.hpp) in the debug ring, on a RAM flash that can lose power at any program
+// or erase, beside Black Box captures.
 #include <memory>
 #include <vector>
 
+#include "k2/core/bbstore.hpp"
 #include "k2/pd/transcap_store.hpp"
-#include "ramdisk.hpp"
+#include "ramflash.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -13,16 +15,15 @@ using namespace k2::transcap;
 using Rec = Recorder<1920, 64>;
 
 struct Vol {
-    k2test::RamDisk disk{96};
-    std::unique_ptr<fs::Fs> fs;
+    k2test::RamFlash flash;
+    std::unique_ptr<ringlog::Ring> ring;
     std::unique_ptr<Store> s;
     Vol() { reboot(); }
     void reboot() {
         s.reset();
-        fs = std::make_unique<fs::Fs>(disk, 96);
-        bool fm = false;
-        fs->mount_or_format(fm);
-        s = std::make_unique<Store>(*fs);
+        ring = std::make_unique<ringlog::Ring>(flash, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
+        ring->scan();
+        s = std::make_unique<Store>(*ring);
     }
 };
 
@@ -47,10 +48,17 @@ static std::vector<std::uint8_t> read_all(Store& s, std::uint32_t seq) {
     std::array<std::uint8_t, 100> b;
     for (std::uint32_t off = 0;; off += 100) {
         std::size_t n = 0;
-        if (s.read(seq, off, b, n) != fs::Err::Ok || n == 0) break;
+        if (s.read(seq, off, b, n) != Err::Ok || n == 0) break;
         out.insert(out.end(), b.begin(), b.begin() + n);
     }
     return out;
+}
+
+static bool decodes(const std::vector<std::uint8_t>& bytes, std::size_t samples) {
+    std::vector<Sample> sm(1920);
+    std::vector<Marker> mk(64);
+    Decoded d;
+    return decode(bytes, sm, mk, d) && d.n_samples == samples;
 }
 
 static void test_meta_pack_roundtrip() {
@@ -75,7 +83,7 @@ static void test_save_list_find_and_read_back() {
     Vol v;
     const Rec r = trace(1);
     std::uint32_t seq = 0;
-    CHECK_EQ(int(v.s->save(r, 42, 7, seq)), int(fs::Err::Ok));
+    CHECK_EQ(int(v.s->save(r, 42, 7, seq)), int(Err::Ok));
     CHECK_EQ(seq, 1);
     std::array<Meta, 8> l;
     CHECK_EQ(v.s->list(l), 1);
@@ -87,9 +95,10 @@ static void test_save_list_find_and_read_back() {
     // The stored stream decodes to the same capture, also after a reboot.
     v.reboot();
     const auto bytes = read_all(*v.s, seq);
-    std::size_t sz = 0;
-    CHECK_EQ(int(v.s->size(seq, sz)), int(fs::Err::Ok));
+    std::uint32_t sz = 0;
+    CHECK_EQ(v.s->size(seq, sz), true);
     CHECK_EQ(sz, bytes.size());
+    CHECK_COND(bytes.size() > ringlog::kMaxPayload);   // more than one chunk
     std::vector<Sample> sm(1920);
     std::vector<Marker> mk(64);
     Decoded d;
@@ -100,17 +109,22 @@ static void test_save_list_find_and_read_back() {
     CHECK_EQ(int(d.reason), int(Reason::ShutOff));
 }
 
-static void test_oldest_dropped_beyond_the_bound() {
+// The ring is full after a few captures: each new one erases the oldest sectors. The newest kMaxStored are listed, each
+// whole; the dropped ones read as absent.
+static void test_newest_replaces_oldest() {
     Vol v;
     std::uint32_t seq = 0;
-    for (unsigned i = 0; i < kMaxStored + 3; i++) CHECK_EQ(int(v.s->save(trace(i), 100 + i, std::uint16_t(i), seq)), int(fs::Err::Ok));
+    for (unsigned i = 0; i < 12; i++) CHECK_EQ(int(v.s->save(trace(i), 100 + i, std::uint16_t(i), seq)), int(Err::Ok));
+    CHECK_COND(v.s->erased() > 0);
     std::array<Meta, 16> l;
     const std::size_t n = v.s->list(l);
     CHECK_EQ(n, kMaxStored);
-    CHECK_EQ(l[0].seq, kMaxStored + 3);           // newest first
-    CHECK_EQ(l[n - 1].seq, 4);                    // seqs 1..3 are gone
-    CHECK_EQ(read_all(*v.s, 1).size(), 0u);       // their data files too
-    CHECK_EQ(read_all(*v.s, 4).size() > 0, true);
+    CHECK_EQ(l[0].seq, 12u);   // newest first
+    for (std::size_t i = 0; i < n; i++) CHECK_EQ(decodes(read_all(*v.s, l[i].seq), 1200), true);
+    CHECK_EQ(read_all(*v.s, 1).size(), 0u);
+    Meta m;
+    CHECK_EQ(v.s->get(1, m), false);
+    CHECK_EQ(v.ring->dirty(), 0u);
 }
 
 static void test_clear() {
@@ -118,9 +132,14 @@ static void test_clear() {
     std::uint32_t seq = 0;
     v.s->save(trace(1), 1, 1, seq);
     v.s->save(trace(2), 1, 2, seq);
-    v.s->clear();
+    CHECK_EQ(int(v.s->clear()), int(Err::Ok));
     std::array<Meta, 8> l;
     CHECK_EQ(v.s->list(l), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list(l), 0);
+    v.s->save(trace(3), 1, 3, seq);
+    CHECK_EQ(seq, 3);
+    CHECK_EQ(v.s->list(l), 1);
 }
 
 static void test_sequence_continues_after_reboot() {
@@ -132,49 +151,65 @@ static void test_sequence_continues_after_reboot() {
     CHECK_EQ(seq, 2);
 }
 
-// Power cut at every program/erase of a save: the store is consistent afterwards, holds the old captures
-// and either the new one complete or not at all; the next save works.
+// Black Box captures and transition captures share the ring: both are found after a save, and the Black Box reader skips
+// the capture records.
+static void test_shares_the_ring_with_the_black_box() {
+    Vol v;
+    bbstore::Ring bb(*v.ring);
+    bb.mount();
+    std::vector<std::uint8_t> raw(900, 0x11), scratch(lz::bound(900));
+    CHECK_EQ(int(bb.append({1, 0, 5}, raw, scratch)), int(bbstore::Err::Ok));
+    std::uint32_t seq = 0;
+    CHECK_EQ(int(v.s->save(trace(1), 9, 2, seq)), int(Err::Ok));
+    CHECK_EQ(int(bb.append({2, 0, 6}, raw, scratch)), int(bbstore::Err::Ok));
+    v.reboot();
+    bbstore::Ring bb2(*v.ring);
+    bb2.mount();
+    CHECK_EQ(bb2.stats().entries, 2);
+    Meta m;
+    CHECK_EQ(v.s->find(9, 2, m), true);
+    CHECK_EQ(decodes(read_all(*v.s, m.seq), 1200), true);
+}
+
+// Power cut at every program and erase of a save onto a full ring: afterwards the store lists only whole captures, the
+// new one complete or not at all, and the next save works.
 static void test_power_cut_sweep() {
-    // A reference run, to count the operations of one save onto a volume that already holds two captures.
+    const auto fill = [](Vol& v) {
+        std::uint32_t seq = 0;
+        for (unsigned i = 0; i < 7; i++) v.s->save(trace(i), 1, std::uint16_t(i), seq);
+    };
     int total = 0;
     {
         Vol v;
+        fill(v);
+        const int o0 = v.flash.ops();
         std::uint32_t seq = 0;
-        v.s->save(trace(1), 1, 1, seq);
-        v.s->save(trace(2), 1, 2, seq);
-        v.disk.reset_counters();
-        v.s->save(trace(3), 1, 3, seq);
-        total = v.disk.ops_done();
+        CHECK_EQ(int(v.s->save(trace(20), 1, 20, seq)), int(Err::Ok));
+        total = v.flash.ops() - o0;
     }
     CHECK_EQ(total > 4, true);
     int complete = 0, absent = 0;
     for (int cut = 0; cut <= total; cut += 1) {
         Vol v;
+        fill(v);
         std::uint32_t seq = 0;
-        v.s->save(trace(1), 1, 1, seq);
-        v.s->save(trace(2), 1, 2, seq);
-        v.disk.cut_after(cut);
-        v.s->save(trace(3), 1, 3, seq);
-        v.disk.revive();
+        v.flash.cut_after(cut);
+        v.s->save(trace(20), 1, 20, seq);
+        v.flash.revive();
         v.reboot();
         std::array<Meta, 16> l;
         const std::size_t n = v.s->list(l);
-        bool have3 = false;
-        for (std::size_t i = 0; i < n; i++) if (l[i].step == 3) have3 = true;
-        CHECK_EQ(n >= 2 && n <= 3, true);
-        if (have3) {
-            // a listed capture always has a whole, decodable data file
-            const auto bytes = read_all(*v.s, l[0].seq);
-            std::vector<Sample> sm(1920);
-            std::vector<Marker> mk(64);
-            Decoded d;
-            CHECK_EQ(decode(bytes, sm, mk, d), true);
-            ++complete;
-        } else ++absent;
+        CHECK_COND(n >= 1);
+        bool have = false;
+        for (std::size_t i = 0; i < n; i++) {
+            CHECK_EQ(decodes(read_all(*v.s, l[i].seq), 1200), true);   // a listed capture is always whole
+            have |= l[i].step == 20;
+        }
+        (have ? complete : absent)++;
         std::uint32_t s2 = 0;
-        CHECK_EQ(int(v.s->save(trace(4), 1, 4, s2)), int(fs::Err::Ok));   // the volume is still usable
-        std::array<Meta, 16> l2;
-        CHECK_EQ(v.s->list(l2) <= kMaxStored, true);
+        CHECK_EQ(int(v.s->save(trace(21), 1, 21, s2)), int(Err::Ok));   // the ring is still usable
+        Meta m;
+        CHECK_EQ(v.s->find(1, 21, m), true);
     }
     CHECK_EQ(complete > 0 && absent > 0, true);
 }
@@ -182,9 +217,10 @@ static void test_power_cut_sweep() {
 int main() {
     test_meta_pack_roundtrip();
     test_save_list_find_and_read_back();
-    test_oldest_dropped_beyond_the_bound();
+    test_newest_replaces_oldest();
     test_clear();
     test_sequence_continues_after_reboot();
+    test_shares_the_ring_with_the_black_box();
     test_power_cut_sweep();
     return test_report("test_transcap_store");
 }

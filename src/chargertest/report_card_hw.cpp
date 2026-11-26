@@ -1,60 +1,118 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Report card store bound to the real flash, see k2/chargertest/report_card_hw.hpp.
+// Report card store bound to the real volume, see k2/chargertest/report_card_hw.hpp.
 #include "k2/core/log.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 
+#include <array>
+
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/chargertest/session_store.hpp"
+#include "k2/core/scratch.hpp"
 #include "k2/drivers/systick.hpp"
-#include "k2/drivers/usb.hpp"
 #include "k2/core/version.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::report_card::hw {
 namespace {
-Store g_store(fs::card_ring());
+static_assert(kWork <= scratch::kSize, "the card store's work area is in the scratch arena");
+std::span<std::uint8_t> arena() { return {scratch::arena(), kWork}; }
+Store g_store(fs::instance(), arena);
 std::uint32_t g_gen = 0;
-std::uint32_t g_erase_ms = 0;
-bool g_erased = false;
-constexpr std::uint32_t kEraseGapMs = 1000;   // between two maintenance erases (each stops the main loop ~35 ms)
+bool g_ready = false;
+bool g_full = false;   // a merge refused for room: no retry (and no log line) each pass until the volume frees
+bool g_quiet = true;   // the main loop's last may_write: a rename or delete waits for it (no database write mid-run)
 Err written(Err e) {
     if (e == Err::Ok) ++g_gen;
-    else if (e == Err::Full || e == Err::Flash) K2LOG("[CARD] write refused: %s (blank=%u dirty=%u)\n", e == Err::Full ? K2_P("ring full, waits for maintenance") : K2_P("no ring"),
-               fs::card_ring().blank(), fs::card_ring().dirty());
+    else K2LOG("[CARD] write refused: %d\n", int(e));
     return e;
 }
+// Every call leases the arena; one that finds it held (a ripple stream between two loop passes) reads as no card.
+#define K2_CARD_LEASE(tag, busy)        \
+    if (scratch::held()) return busy;   \
+    const scratch::Lease lease(tag)
 }  // namespace
 
-void poll(bool may_erase) {
-    if (!may_erase || !fs::rings_ready() || !g_store.needs_maintenance()) return;
-    const std::uint32_t now = systick::millis();
-    if (g_erased && now - g_erase_ms < kEraseGapMs) return;
-    g_erase_ms = now;
-    g_erased = true;
-    const bool ok = g_store.maintain(true);
-    K2LOG("[CARD] ring maintenance: %s blank=%u dirty=%u live=%u\n", ok ? K2_P("erased") : K2_P("nothing erased"), fs::card_ring().blank(),
-          fs::card_ring().dirty(), fs::card_ring().live());
+std::span<std::uint8_t> work() { return arena(); }
+Store& store() { return g_store; }
+bool ready() { return g_ready; }
+bool full() { return g_full; }
+
+void open(bool ready) {
+    g_ready = ready;
+    g_store.invalidate();
+    if (!ready) return;
+    K2_CARD_LEASE("card.open", );   // k2-plain: scratch owner tag
+    if (g_store.staged()) K2LOG("[CARD] boot merge of a staged card -> %d\n", int(g_store.merge()));
 }
 
-std::size_t list(std::span<Card> out) { return g_store.list(out); }
-std::size_t numbers(std::span<std::uint16_t> out) { return g_store.numbers(out); }
+void poll(bool may_write) {
+    g_quiet = may_write;
+    if (!may_write || !g_ready) return;
+    if (g_full && !fs::instance().keeps_floor()) return;
+    K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
+    if (!g_store.staged()) { g_full = false; return; }
+    const Err e = g_store.merge();
+    g_full = e == Err::Full;
+    K2LOG("[CARD] merged the run's card -> %d\n", int(e));
+    if (e == Err::Ok) ++g_gen;
+}
+
+std::size_t list(std::span<Card> out) {
+    K2_CARD_LEASE("card.list", 0);   // k2-plain: scratch owner tag
+    return g_store.list(out);
+}
+std::size_t numbers(std::span<std::uint16_t> out) {
+    K2_CARD_LEASE("card.numbers", 0);   // k2-plain: scratch owner tag
+    return g_store.numbers(out);
+}
 std::uint32_t generation() { return g_gen; }
-bool find(std::uint32_t fp, Card& c) { return g_store.find(fp, c); }
-bool get(std::uint16_t card_no, Card& c) { return g_store.get(card_no, c); }
-std::span<const std::uint8_t> ext(std::uint16_t card_no) { return g_store.ext(card_no); }
+bool find(std::uint32_t fp, Card& c) {
+    K2_CARD_LEASE("card.find", false);   // k2-plain: scratch owner tag
+    return g_store.find(fp, c);
+}
+bool get(std::uint16_t card_no, Card& c) {
+    K2_CARD_LEASE("card.get", false);   // k2-plain: scratch owner tag
+    return g_store.get(card_no, c);
+}
+std::span<const std::uint8_t> ext(std::uint16_t card_no) {
+    static std::array<std::uint8_t, deep::kMaxBlob> buf;   // the share view packs it after the lease is gone
+    K2_CARD_LEASE("card.ext", {});   // k2-plain: scratch owner tag
+    return g_store.ext(card_no, buf);
+}
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {   // the caller owns the previous Card: no second one on this stack
-    const Err e = g_store.put(c, prev, had, blk);
+    if (g_ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
+    Err e = Err::Flash;
+    if (g_ready) {
+        const scratch::Lease lease("card.put");   // k2-plain: scratch owner tag
+        e = g_store.stage(c, prev, had, blk);
+    }
     K2LOG("[CARD] save #%u fp=%08x runs=%u times=%u -> %d\n", unsigned(c.card_no), unsigned(c.id.fp), unsigned(c.runs), unsigned(c.times), int(e));
-    return written(e);   // Full: the run's card is lost (the ring's spare is kept blank while idle, so only a ring that never idled)
+    return written(e);
 }
 Err put(Card& c) {
     Card prev;
     bool had = false;
     return put(c, prev, had);
 }
-Err rename(std::uint16_t card_no, std::string_view name) { return written(g_store.rename(card_no, name)); }
-Err remove(std::uint16_t card_no) { return written(g_store.remove(card_no)); }
+Err rename(std::uint16_t card_no, std::string_view name) {
+    if (!g_ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE("card.rename", written(Err::Flash));   // k2-plain: scratch owner tag
+    return written(g_store.rename(card_no, name));
+}
+Err remove(std::uint16_t card_no) {
+    if (!g_ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE("card.remove", written(Err::Flash));   // k2-plain: scratch owner tag
+    return written(g_store.remove(card_no));
+}
+Info info() {
+    Info i;
+    K2_CARD_LEASE("card.info", i);   // k2-plain: scratch owner tag
+    i.cards = std::uint16_t(g_store.count());
+    i.staged = g_store.staged();
+    i.blocks = std::uint16_t(g_store.db().blocks());
+    return i;
+}
 Context context() {
     Context c;
     c.fw = fw_hash(kGitHash);

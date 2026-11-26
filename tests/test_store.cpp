@@ -121,7 +121,7 @@ static void test_guarded_erase_and_program() {
     s.stuck = true;
     CHECK_EQ(static_cast<int>(flash::store_program_guarded(s, flash::kFsBase, data)), static_cast<int>(flash::Status::VerifyFailed));
     FakeStoreFlash e;
-    e.mem[0x800 + 0x100] = 0x00;                                     // second volume sector not blank
+    e.mem[flash::kFsBase - FakeStoreFlash::kBase + 0x800 + 0x100] = 0x00;   // second volume sector not blank
     e.stuck = true;
     CHECK_EQ(static_cast<int>(flash::store_erase_guarded(e, flash::kFsBase + 0x800)), static_cast<int>(flash::Status::VerifyFailed));
 

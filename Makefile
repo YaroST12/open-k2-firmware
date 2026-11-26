@@ -45,8 +45,9 @@ K2_PDSPEC ?= 1
 # K2_LOOPPROBE=1 builds Tools > Loop probe in (the HID-cable loop probe: its page, session, stored result and the remote command
 # 0x57; docs/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
 K2_LOOPPROBE ?= 0
-# K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 0.
-K2_TWIN ?= 0
+# K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 1
+# (fits since the app region grew to 750 KB); K2_TWIN=0 drops it.
+K2_TWIN ?= 1
 # K2_OPPO_PROBE=1 builds the OPPO charger-protocol lab probe in: the probe sequencer (src/pd/oppo_probe.cpp), the shell commands
 # `pd oppo-probe` / `pd oppo-power`, the remote command 0x4D, the [OPPO] logs, the sink-initiated DR_Swap and the FUSB302
 # data-role plumbing. Off by default (a lab tool: flash); the image without it is the one without the branch. The host tests of
@@ -568,7 +569,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/ui/kit.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/home_model.cpp $(SRC_DIR)/ui/home_cell.cpp $(SRC_DIR)/ui/home_proto.cpp $(SRC_DIR)/ui/home_cards.cpp $(SRC_DIR)/ui/ui_home.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card.cpp $(SRC_DIR)/chargertest/report_card_store.cpp $(SRC_DIR)/chargertest/charger_journal_core.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card_json.cpp $(SRC_DIR)/chargertest/result_layout.cpp $(SRC_DIR)/chargertest/step_label.cpp $(SRC_DIR)/core/fs.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/chargertest/sweep.cpp $(SRC_DIR)/chargertest/report_card_deep.cpp $(SRC_DIR)/core/ringlog.cpp $(SRC_DIR)/core/fs_migrate.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/chargertest/sweep.cpp $(SRC_DIR)/chargertest/report_card_deep.cpp $(SRC_DIR)/core/ringlog.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/charger_test.cpp $(SRC_DIR)/ui/ui_charger_test.cpp $(SRC_DIR)/ui/ui_cable_list.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/qr.cpp $(SRC_DIR)/ui/qrview.cpp $(SRC_DIR)/core/bootinfo.cpp $(SRC_DIR)/ui/bootscreen.cpp $(SRC_DIR)/ui/qrshare.cpp $(SRC_DIR)/ui/qrshare_records.cpp $(SRC_DIR)/ui/qrshare_link.cpp $(SRC_DIR)/ui/ui_share.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_twin.cpp $(SRC_DIR)/ui/ui_places.cpp
@@ -592,6 +593,8 @@ TEST_CXX_LIB  += $(SRC_DIR)/ui/kit_hot.cpp $(SRC_DIR)/ui/ui_graphs_hot.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pdspec/engine.cpp $(SRC_DIR)/pdstress/engine.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/oem_watts.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/mi_unlock.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card_move.cpp
 TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 
 # Every library source is compiled once into $(HOST_DIR)/obj/<set>/<path>.o (with -MMD -MP

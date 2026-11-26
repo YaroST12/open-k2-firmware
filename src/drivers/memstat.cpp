@@ -5,6 +5,9 @@
 // needs no lock; readers (UI, remote, shell) run in the same loop and copy it.
 #include "k2/core/memstat.hpp"
 
+#include <cstring>
+
+#include "k2/core/packstore.hpp"
 #include "k2/drivers/fs_flash.hpp"
 
 extern "C" {
@@ -52,6 +55,14 @@ void poll(std::uint32_t now_ms, bool may_walk) {
     const fs::Storage st = fs::storage();
     g.rings = static_cast<std::uint8_t>(st.rings);
     g.rings_addr = st.addr;
+    const packstore::Slowest& sl = packstore::slowest();
+    if (sl.tag) {
+        const auto sat = [](std::uint32_t v, std::uint32_t max) { return v > max ? max : v; };
+        g.save_ms = static_cast<std::uint16_t>(sat(sl.cost.ms, 0xFFFF));
+        g.save_erases = static_cast<std::uint8_t>(sat(sl.cost.erases, 0xFF));
+        g.save_bytes = static_cast<std::uint16_t>(sat(sl.cost.bytes, 0xFFFF));
+        g.save_store = std::strcmp(sl.tag, "card") == 0 ? 1 : std::strcmp(sl.tag, "emk") == 0 ? 2 : 3;
+    }
     g.fs_blocks = f.block_count();
     g.fs_block_bytes = static_cast<std::uint16_t>(fs::kBlockSize);
     if (f.used_known()) {

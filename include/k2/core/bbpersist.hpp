@@ -178,6 +178,12 @@ public:
         }
     }
 
+    // Another user of the ring erased sectors: the counts follow.
+    void ring_changed() {
+        ring_.recount();
+        refresh();
+    }
+
     Status status() const {
         Status s = st_;
         s.idle = pdtrace::idle();
@@ -236,6 +242,7 @@ void init();
 void poll(bool may_erase);   // saves, then one maintenance erase when allowed (Persister::maintain)
 void hold_run();
 void make_room();   // logs what it dropped
+void ring_changed();   // the transition captures erased ring sectors
 Status status();
 
 }  // namespace k2::bbpersist

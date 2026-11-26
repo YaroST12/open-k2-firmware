@@ -229,7 +229,13 @@ int list(fs::Fs &f, std::uint16_t *ids, int max);
 bool load(fs::Fs &f, std::uint16_t id, Record &r);
 bool save(fs::Fs &f, const Record &r);
 void prune(fs::Fs &f, int keep);      // removes the oldest beyond `keep`
-std::uint16_t next_id(fs::Fs &f);
+std::uint16_t next_id(fs::Fs &f);   // past the kept runs and the live file's run
+// The measuring phase's progress saves go to their own file: the kept runs' files are written only at a phase boundary,
+// when the live file goes. list() never counts it (no digits).
+inline constexpr const char *kLive = "/bt/live.rec";   // k2-plain: fs path
+bool save_live(fs::Fs &f, const Record &r);
+bool load_live(fs::Fs &f, Record &r);
+void drop_live(fs::Fs &f);
 }  // namespace store
 
 // ---- the service: the recorder, its record on flash and its SRAM checkpoint ----------------------------------------------
@@ -264,13 +270,15 @@ public:
     Wiring &wiring() { return wiring_; }       // the next run's wiring
     fs::Fs *volume() const { return fs_; }
     bool write_failed() const { return failed_; }
+    bool storage_full() const { return failed_ && full_; }   // the failed write would have cut into fs::kJournalFloor
     // The run ended empty (Recorder::empty): it is not written (a file an older firmware left goes) and waits for no write.
     bool discarded() const { return rec_.state() == State::Done && rec_.empty(); }
 
 private:
     void checkpoint();
     bool stale(const Recorder &r) const;   // boot: a running checkpoint of a run flash holds as Done
-    bool flush();                 // writes the record (and prunes before a new file); false on a failed write
+    // writes the record (and prunes before a new file), or only the live file for a progress save; false on a failed write
+    bool flush(bool progress = false);
     fs::Fs *fs_ = nullptr;
     Checkpoint *ckpt_ = nullptr;
     Recorder rec_{};
@@ -279,6 +287,7 @@ private:
     std::uint32_t ckpt_ms_ = 0, retry_ms_ = 0, save_ms_ = 0;
     bool save_set_ = false;       // save_ms_ holds the next progress save of the measuring phase
     bool failed_ = false;
+    bool full_ = false;           // the last flush refused at the journal floor
     bool may_write_ = true;       // the last poll's permission: a start flushes an unwritten earlier run only when allowed
     State ckpt_state_ = State::Idle;   // the run's state the checkpoint holds: a change is checkpointed at the next poll
 };

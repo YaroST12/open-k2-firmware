@@ -17,7 +17,7 @@ ENTRY(Reset_Handler)
 
 MEMORY
 {
-  FLASH (rx)  : ORIGIN = 0x08003800, LENGTH = 702K  /* ends 0x080B3000: littlefs region (k2/drivers/flash.hpp) sits above the code */
+  FLASH (rx)  : ORIGIN = 0x08003800, LENGTH = 750K  /* ends 0x080BF000: littlefs region (k2/drivers/flash.hpp) sits above the code */
   RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 96K
 }
 

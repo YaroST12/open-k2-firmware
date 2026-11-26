@@ -1189,6 +1189,20 @@ static void test_self_powered_run_is_on_the_card() {
         CHECK_EQ((c.cable.flags & report_card::kCableSelfPowered) != 0, self != 0);
     }
 }
+// A card save that finds the scratch arena held (a stream between two loop passes) is retried on the next tick, not lost.
+namespace k2::report_card::hw { extern int k2_stub_card_busy; }
+static void test_card_save_retried_when_scratch_held() {
+    fixture(); stub_cards_reset();
+    report_card::hw::k2_stub_card_busy = 2;
+    Ui ui; open(ui); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    for (int i = 0; i < 5; ++i) ui.tick(t += 100);
+    CHECK_EQ(report_card::hw::k2_stub_card_busy, 0);
+    std::array<uint16_t, 8> nums{};
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+}
 // The driver's cable reading is per session (every unit attach and source Hard Reset drops it); the run keeps what it read, so the
 // card names the cable the charger's own SOP' query was answered by even when the run ends in a session that never read one.
 static void test_a_cable_read_once_stays_with_the_run() {
@@ -7066,7 +7080,7 @@ int main() {
     test_depth_row_cycles_and_shows_on_review();
     test_preset_counts_follow_the_depth();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_a_cable_read_once_stays_with_the_run();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run();
     test_pps_wire_headroom_note();
     test_first_menu_and_pd_bundles();
     test_tests_step_presets();

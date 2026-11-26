@@ -1,42 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Report card store (k2/chargertest/report_card_store.hpp) on the report-card ring log of a RAM flash that can lose power at
-// any program or erase.
+// Report card store (k2/chargertest/report_card_store.hpp) on a littlefs RAM disk that can lose power at any program or
+// erase, and the boot's move of the cards of the old card ring (k2/chargertest/report_card_move.hpp) on a RAM flash.
 #include <algorithm>
 #include <cstring>
 #include <memory>
 #include <vector>
 
 #include "k2/chargertest/report_card_delta.hpp"
+#include "k2/chargertest/report_card_move.hpp"
 #include "k2/chargertest/report_card_store.hpp"
+#include "ramdisk.hpp"
 #include "ramflash.hpp"
 #include "test_util.h"
 
 using namespace k2;
 namespace rc = k2::report_card;
 
-// The card ring on a RAM flash; reboot() rescans it with a fresh ring and store (no RAM state survives). idle() runs the
-// maintenance the main loop runs while nothing is busy, until it has nothing left to do.
+static std::array<std::uint8_t, rc::kWork> g_work;
+static std::span<std::uint8_t> work() { return g_work; }
+
+// The store as the tests call it: ext() into a buffer of its own.
+struct Store : rc::Store {
+    using rc::Store::Store;
+    std::array<std::uint8_t, rc::deep::kMaxBlob> buf;
+    std::span<const std::uint8_t> ext(std::uint16_t no) { return rc::Store::ext(no, buf); }
+};
+
+// The volume on a RAM disk; reboot() mounts it again with a fresh store (no RAM state survives) and, like the boot, moves
+// the cards of the old ring (`ring`, on its own RAM flash) when old records were written since the last move.
 struct Vol {
-    k2test::RamFlash disk;
+    static constexpr std::uint32_t kBlocks = 64;
+    k2test::RamDisk disk{kBlocks};
+    std::unique_ptr<fs::Fs> f;
+    std::unique_ptr<Store> s;
+    k2test::RamFlash old;
     std::unique_ptr<ringlog::Ring> ring;
-    std::unique_ptr<rc::Store> s;
-    unsigned reserve = rc::kRingReserve, sectors = flash::kCardRingSectors;
-    explicit Vol(unsigned r = rc::kRingReserve, unsigned n = flash::kCardRingSectors) : reserve(r), sectors(n) { reboot(); }
+    bool moved = true;
+    rc::RingMove last_move;
+    Vol() {
+        ring = std::make_unique<ringlog::Ring>(old, flash::kOldCardRingBase, flash::kOldCardRingSectors, flash::kCardRingKind);
+        ring->scan();
+        reboot();
+    }
     void reboot() {
         s.reset();
-        ring = std::make_unique<ringlog::Ring>(disk, flash::kCardRingBase, sectors, rc::kRingKind, reserve);
-        ring->scan();
-        s = std::make_unique<rc::Store>(*ring);
+        f = std::make_unique<fs::Fs>(disk, kBlocks);
+        bool fm = false;
+        f->mount_or_format(fm);
+        s = std::make_unique<Store>(*f, work);
+        s->settle();
+        if (!moved) {
+            std::vector<std::uint8_t> idx(rc::kMoveIndex + 4);   // at an odd offset, as the device's arena past kWork
+            last_move = rc::move_ring(*ring, *s, std::span(idx).subspan(1));
+            moved = last_move.err == rc::Err::Ok;
+        }
     }
-    unsigned idle() {
-        unsigned n = 0;
-        while (s->maintain(true)) ++n;
-        return n;
-    }
-    rc::Err put(rc::Card& c) { idle(); return s->put(c); }
+    void idle() { s->merge(); }
+    rc::Err put(rc::Card& c) { return s->put(c); }
 };
-using Store = rc::Store;
 
 static rc::Card card(uint32_t fp, int pass = 1, int fail = 0, unsigned max_mv = 9000) {
     rc::Card c;
@@ -165,9 +187,10 @@ static void test_forty_cards_and_capacity() {
 }
 
 // A card record as an older firmware framed it: the stamp, then the record with a `payload` byte payload and format byte
-// `format` (its CRC right after the payload), zero-padded to the record size. The ring keeps such a card until its next
-// save rewrites it in the current format.
+// `format` (its CRC right after the payload), zero-padded to the record size, in the old card ring: the next reboot moves it
+// into the store, which keeps it as it is until its next save rewrites it in the current format.
 static void write_old_card(Vol& v, const rc::Card& c, unsigned payload, unsigned format, std::uint32_t stamp) {
+    v.moved = false;
     std::array<std::uint8_t, rc::kMaxRecord> rec{};
     rc::encode_card(rec, c);
     std::array<std::uint8_t, rc::kRecBytes> b{};
@@ -179,11 +202,12 @@ static void write_old_card(Vol& v, const rc::Card& c, unsigned payload, unsigned
     rc::detail::put16(&f[4 + payload], ringlog::crc16(0xFFFF, {f, 4 + payload}));
     CHECK_EQ(v.ring->append(rc::kRecCard, b), 1);
 }
-// The format byte of the newest record of fp in the ring.
+// The format byte of the stored record of fp.
 static unsigned stored_format(Vol& v, std::uint32_t fp) {
     unsigned fmt = 0;
-    v.ring->each([&](const ringlog::Record& r) {
-        if (r.type == rc::kRecCard && rc::detail::get32(r.data + 4 + 4) == fp) fmt = r.data[4 + 4 + 33];
+    std::array<std::uint8_t, packstore::kWork> w;
+    v.s->db().each(w, [&](std::uint16_t, std::span<const std::uint8_t> r) {
+        if (rc::detail::get32(r.data() + 8) == fp) fmt = r[8 + 33];
         return true;
     });
     return fmt;
@@ -427,22 +451,15 @@ static void test_power_cut_everywhere() {
     }
 }
 
-// Live card records in the ring (the latest per fingerprint, not deleted), counted from the raw records.
+// Card records in the store, counted from the raw records.
 static unsigned live_records(Vol& v) {
-    std::vector<std::uint32_t> fps;
-    v.ring->each([&](const ringlog::Record& r) {
-        const std::uint32_t fp = r.type == rc::kRecCard ? rc::detail::get32(r.data + 8) : rc::detail::get32(r.data);
-        auto it = std::find(fps.begin(), fps.end(), fp);
-        if (r.type == rc::kRecGone) { if (it != fps.end()) fps.erase(it); }
-        else if (it == fps.end()) fps.push_back(fp);
-        return true;
-    });
-    return unsigned(fps.size());
+    std::array<std::uint8_t, packstore::kWork> w;
+    return v.s->db().each(w, [](std::uint16_t, std::span<const std::uint8_t>) { return true; });
 }
 
-// More live cards than kMaxCards (a power cut between a save of a new charger and the tombstone of the oldest, or records
-// written raw). The newest 64 by stamp are listed whatever the record order: here the stamps fall with the order, so an
-// index that kept the first 64 records would keep the oldest cards. Reading never writes anything.
+// More live cards than kMaxCards in the old ring (a power cut between a save of a new charger and the tombstone of the
+// oldest, or records written raw). The move takes the newest 64 by stamp whatever the record order: here the stamps fall
+// with the order, so an index that kept the first 64 records would keep the oldest cards. Reading never writes anything.
 static constexpr unsigned kOver = rc::kMaxCards + 5;
 static void write_over_cap(Vol& v) {
     for (unsigned i = 0; i < kOver; ++i) {
@@ -455,7 +472,7 @@ static void test_over_cap_lists_the_newest_by_stamp() {
     Vol v;
     write_over_cap(v);
     v.reboot();
-    const int ops0 = v.disk.ops();
+    const int ops0 = v.disk.ops_done();
     const auto got = all(*v.s);
     CHECK_EQ(got.size(), std::size_t(rc::kMaxCards));
     if (!got.empty()) {
@@ -465,12 +482,12 @@ static void test_over_cap_lists_the_newest_by_stamp() {
     rc::Card g;
     CHECK_EQ(v.s->find(0x10000000u, g), 1);
     CHECK_EQ(v.s->find(0x10000000u + kOver - 1, g), 0);
-    CHECK_EQ(v.disk.ops(), ops0);                                          // listing writes nothing
-    CHECK_EQ(live_records(v), kOver);
+    CHECK_EQ(v.disk.ops_done(), ops0);                                     // listing writes nothing
+    CHECK_EQ(live_records(v), rc::kMaxCards);                              // the move left the 5 oldest behind
+    CHECK_EQ(v.last_move.cards, rc::kMaxCards);
 }
 
-// A save of a new charger with more live cards than the cap: the oldest listed card gets its tombstone, and the cards the
-// index left out are not carried forward when their sector goes, so the ring converges to kMaxCards live cards.
+// Saves on top of a full store: every new charger removes the card with the lowest stamp, the store stays at kMaxCards.
 static void test_save_over_cap_ends_at_the_cap() {
     Vol v;
     write_over_cap(v);
@@ -507,7 +524,7 @@ static void test_duplicate_numbers_newer_keeps_it() {
     write_old_card(v, b, 250, 10, 20);
     write_old_card(v, c, 250, 10, 15);
     v.reboot();
-    const int ops0 = v.disk.ops();
+    const int ops0 = v.disk.ops_done();
     rc::Card g;
     CHECK_EQ(v.s->get(5, g), 1);
     CHECK_EQ(g.id.fp, 0xB2u);
@@ -521,7 +538,7 @@ static void test_duplicate_numbers_newer_keeps_it() {
     std::array<std::uint16_t, 4> nums{};
     CHECK_EQ(v.s->numbers(nums), 3u);
     CHECK_EQ(nums[0], 5); CHECK_EQ(nums[1], 7); CHECK_EQ(nums[2], 8);
-    CHECK_EQ(v.disk.ops(), ops0);                            // no write at indexing
+    CHECK_EQ(v.disk.ops_done(), ops0);                            // no write at indexing
     v.reboot();                                              // stable across reboots before any save
     CHECK_EQ(v.s->get(8, g), 1);
     CHECK_EQ(g.id.fp, 0xA1u);
@@ -550,7 +567,7 @@ static void test_duplicate_number_stays_with_the_current_format() {
     write_old_card(v, cur, 250, rc::kFormat, 20);
     write_old_card(v, c, 250, rc::kFormat, 15);
     v.reboot();
-    const int ops0 = v.disk.ops();
+    const int ops0 = v.disk.ops_done();
     rc::Card g;
     CHECK_EQ(v.s->get(5, g), 1);
     CHECK_EQ(g.id.fp, 0xB2u);
@@ -560,108 +577,7 @@ static void test_duplicate_number_stays_with_the_current_format() {
     std::array<std::uint16_t, 4> nums{};
     CHECK_EQ(v.s->numbers(nums), 3u);
     CHECK_EQ(nums[0], 8); CHECK_EQ(nums[1], 5); CHECK_EQ(nums[2], 7);   // the list order stays by stamp
-    CHECK_EQ(v.disk.ops(), ops0);
-}
-
-// Many rotations of the ring with 64 chargers: maintenance carries the live cards forward, so all 64 survive every wrap,
-// with their names (a rename appended long ago is carried as the card it is) and their order.
-static void test_gc_keeps_every_card_across_rotations() {
-    Vol v;
-    for (unsigned i = 0; i < rc::kMaxCards; ++i) { rc::Card c = card(0x2000 + i, 1 + i % 4); CHECK_EQ(int(v.put(c)), int(rc::Err::Ok)); }
-    CHECK_EQ(int(v.s->rename(1, "First one")), int(rc::Err::Ok));
-    const std::uint64_t erases0 = v.disk.erases;
-    for (int k = 0; k < 400; ++k) {                       // re-tests of eight chargers only: the other cards must be carried
-        rc::Card c = card(0x2000 + 10 + k % 8, 1 + k % 5, k % 2);
-        CHECK_EQ(int(v.put(c)), int(rc::Err::Ok));
-    }
-    CHECK_EQ(v.disk.erases > erases0 + 2 * flash::kCardRingSectors, 1);   // the ring went round more than twice
-    v.reboot();
-    const auto got = all(*v.s);
-    CHECK_EQ(got.size(), std::size_t(rc::kMaxCards));
-    rc::Card g;
-    for (unsigned i = 0; i < rc::kMaxCards; ++i) CHECK_EQ(v.s->find(0x2000 + i, g), 1);
-    CHECK_EQ(v.s->get(1, g), 1);
-    CHECK_EQ(g.id.fp, 0x2000u);
-    CHECK_STR(g.name, "First one");
-    for (const auto& c : got) {                          // numbers stay unique
-        unsigned same = 0;
-        for (const auto& d : got) same += d.card_no == c.card_no;
-        CHECK_EQ(same, 1u);
-    }
-}
-
-// A deleted card stays deleted through any number of wraps: its tombstone may be erased only with or after the records
-// it kills, and the dead card is never carried forward.
-static void test_tombstone_survives_gc() {
-    Vol v;
-    for (unsigned i = 0; i < 20; ++i) { rc::Card c = card(0x3000 + i); CHECK_EQ(int(v.put(c)), int(rc::Err::Ok)); }
-    CHECK_EQ(int(v.s->remove(3)), int(rc::Err::Ok));      // card 3 = 0x3002
-    for (int k = 0; k < 300; ++k) {
-        rc::Card c = card(0x3000 + 10 + k % 4, 1 + k % 5);
-        CHECK_EQ(int(v.put(c)), int(rc::Err::Ok));
-        if (k % 37 == 0) {
-            v.reboot();
-            rc::Card g;
-            CHECK_EQ(v.s->find(0x3002, g), 0);
-            CHECK_EQ(v.s->count(), 19u);
-        }
-    }
-    v.reboot();
-    rc::Card g;
-    CHECK_EQ(v.s->find(0x3002, g), 0);
-    CHECK_EQ(v.s->find(0x3001, g), 1);
-    CHECK_EQ(v.s->count(), 19u);
-    CHECK_EQ(live_records(v), 19u);
-}
-
-// No erase without maintenance: a put on a ring with no blank sector left fails with Full and erases nothing; the next
-// idle maintenance makes room and the save then goes through.
-static void test_full_ring_refuses_without_erase() {
-    Vol v;
-    int k = 0;
-    rc::Err e = rc::Err::Ok;
-    const std::uint64_t erases0 = v.disk.erases;
-    for (; k < 500 && e == rc::Err::Ok; ++k) { rc::Card c = card(0x4000 + k % 6, 1 + k % 5); e = v.s->put(c); }
-    CHECK_EQ(int(e), int(rc::Err::Full));
-    CHECK_EQ(v.disk.erases, erases0);                     // put never erases
-    CHECK_EQ(k > int(7 * (flash::kCardRingSectors - rc::kRingReserve)) - 2, 1);   // every sector but the reserve was used
-    CHECK_EQ(v.s->needs_maintenance(), 1);
-    CHECK_EQ(v.s->maintain(false), 0);                    // busy: no erase
-    CHECK_EQ(v.disk.erases, erases0);
-    CHECK_EQ(v.idle() > 0u, 1);
-    CHECK_EQ(v.s->needs_maintenance(), 0);
-    rc::Card c = card(0x4000, 3);
-    CHECK_EQ(int(v.s->put(c)), int(rc::Err::Ok));
-    v.reboot();
-    CHECK_EQ(v.s->count(), 6u);
-}
-
-// Power cut at every program and erase of a maintenance pass over a full ring of 64 cards: after a reboot every card is
-// still listed once, and the next maintenance finishes the job.
-static void test_power_cut_during_maintenance() {
-    for (int cut = 0;; ++cut) {
-        Vol v;
-        for (unsigned i = 0; i < rc::kMaxCards; ++i) { rc::Card c = card(0x5000 + i, 1 + i % 4); v.put(c); }
-        for (int k = 0;; ++k) {                           // re-tests until no blank sector is left
-            rc::Card c = card(0x5000 + k % 3, 1 + k % 5);
-            if (v.s->put(c) != rc::Err::Ok) break;
-        }
-        v.disk.cut_after(cut);
-        v.idle();
-        const bool lost = v.disk.dead();
-        v.disk.revive();
-        v.reboot();
-        CHECK_EQ(v.s->count(), std::size_t(rc::kMaxCards));
-        rc::Card g;
-        for (unsigned i = 0; i < rc::kMaxCards; ++i) CHECK_EQ(v.s->find(0x5000 + i, g), 1);
-        v.idle();
-        CHECK_EQ(v.s->needs_maintenance(), 0);
-        rc::Card n = card(0x5001, 5);
-        CHECK_EQ(int(v.s->put(n)), int(rc::Err::Ok));
-        v.reboot();
-        CHECK_EQ(v.s->count(), std::size_t(rc::kMaxCards));
-        if (!lost) break;
-    }
+    CHECK_EQ(v.disk.ops_done(), ops0);
 }
 
 // A long random mix of new chargers, re-tests, renames and deletes over a pool larger than the cap, with maintenance
@@ -713,53 +629,6 @@ static void test_random_ops_match_a_model() {
     CHECK_EQ(v.s->count(), model.size());
     rc::Card g;
     for (const M& m : model) CHECK_EQ(v.s->find(m.fp, g), 1);
-}
-
-// A deleted card's tombstone sits in a middle sector, its card record in the oldest one. A power cut in a maintenance
-// pass of the full ring leaves too little room to carry the oldest sector forward, so the store gives back the middle
-// sector instead and must carry the tombstone with it: the card stays deleted, every other card stays listed.
-static void test_tombstone_carried_out_of_a_middle_sector() {
-    int middle = 0;
-    for (int cut = 0;; ++cut) {
-        // The geometry this case was built on (14 sectors, a reserve of 2): one cut then uses up the slack and reaches the
-        // middle-sector path of victim(). The shipped ring (22 sectors, reserve 4) needs three such cuts in a row; the
-        // path is the same code either way.
-        Vol v(2, 14);                                   // no maintenance until the ring is full: put() straight to the store
-        for (unsigned i = 0; i < 7; ++i) { rc::Card c = card(0x6000 + i); v.s->put(c); }       // sector 0: A..G
-        rc::Card h = card(0x6007);
-        v.s->put(h);                                                                           // sector 1: H
-        rc::Card g;
-        CHECK_EQ(v.s->find(0x6000, g), 1);
-        CHECK_EQ(int(v.s->remove(g.card_no)), int(rc::Err::Ok));                               // A's tombstone, sector 1
-        for (int k = 0; k < 6; ++k) { rc::Card c = card(0x6007, 1 + k % 6, 0, 5000); v.s->put(c); }   // H re-tests, sector 1
-        for (unsigned i = 8; i < 64; ++i) { rc::Card c = card(0x6100 + i); v.s->put(c); }
-        h = card(0x6007, 3, 1);
-        v.s->put(h);                                                     // sector 1 now carries the tombstone only
-        for (unsigned k = 0;; ++k) {                                     // re-tests spread over the sectors, to the reserve
-            rc::Card c = card(0x6108 + (k * 7 + k / 8) % 56, 1 + int(k % 6), 1);
-            if (v.s->put(c) != rc::Err::Ok) break;
-        }
-        CHECK_EQ(v.ring->blank(), v.reserve);
-        const std::uint32_t tail = v.ring->tail();
-        v.disk.cut_after(cut);
-        v.idle();
-        const bool lost = v.disk.dead();
-        v.disk.revive();
-        v.reboot();
-        CHECK_EQ(v.s->find(0x6000, g), 0);
-        CHECK_EQ(v.s->count(), 63u);
-        v.s->maintain(true);
-        if (v.ring->state(1) == ringlog::Sec::Blank && v.ring->tail() == tail) ++middle;   // gave back sector 1 first
-        v.reboot();
-        CHECK_EQ(v.s->find(0x6000, g), 0);
-        v.idle();
-        v.reboot();
-        CHECK_EQ(v.s->find(0x6000, g), 0);
-        CHECK_EQ(v.s->count(), 63u);
-        CHECK_EQ(v.s->needs_maintenance(), 0);
-        if (!lost) break;
-    }
-    CHECK_EQ(middle > 0, 1);
 }
 
 // ---- Deep blocks beside the card ----
@@ -882,8 +751,7 @@ static void test_deep_blocks_are_capped_by_maintenance() {
     Vol v;
     for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
         rc::Card c = card(0x8000 + i, 1 + i % 4);
-        CHECK_EQ(int(put_deep(v, c, blk(i, rc::deep::kMaxBits))), int(rc::Err::Ok));
-    }
+        CHECK_EQ(int(put_deep(v, c, blk(i, rc::deep::kMaxBits))), int(rc::Err::Ok));    }
     v.idle();
     v.reboot();
     CHECK_EQ(all(*v.s).size(), size_t(rc::kMaxCards));
@@ -897,9 +765,8 @@ static void test_deep_blocks_are_capped_by_maintenance() {
         if (i < rc::kMaxDeep) CHECK_EQ(has, 1);             // the newest keep it, whole and byte for byte
         if (i < rc::kMaxDeep) CHECK_EQ(same(v.s->ext(nums[i]), blk(rc::kMaxCards - unsigned(i), rc::deep::kMaxBits)), 1);
     }
-    CHECK_EQ(with < rc::kMaxCards, 1);                      // the ring ran out of room for 64 worst-case blocks: older ones lost theirs
-    CHECK_EQ(with >= rc::kMaxDeep, 1);                      // the trim is lazy (maintenance sheds blocks only for room): the newest 12 are sure
-    // rounds of saves and maintenance: the ring keeps going
+    CHECK_EQ(with, rc::kMaxDeep);                           // every save trims: only the newest 12 keep a block
+    // more rounds of saves: the store keeps going
     for (unsigned k = 0; k < 150; ++k) {
         rc::Card c = card(0x8000 + 1 + (k * 7) % 80, 1 + k % 5, k % 2);
         CHECK_EQ(int(put_deep(v, c, blk(100 + k, rc::deep::kMaxBits))), int(rc::Err::Ok));
@@ -910,46 +777,227 @@ static void test_deep_blocks_are_capped_by_maintenance() {
     CHECK_EQ(all(*v.s).size() >= 60u, 1);
 }
 
-// A Deep block of odd length makes an odd record. Maintenance carries it forward whole (one of the newest blocks), so the
-// ring keeps taking saves round after round.
-static void test_odd_records_are_carried_forward() {
+// ---- The run file and the merge ----
+
+// A staged card reads like a stored one (list, number, run count) before its merge; the merge moves it into the database
+// and drops the run file; a reboot in between keeps it staged.
+static void test_stage_then_merge() {
     Vol v;
-    const auto b = blk(1, 200);
-    CHECK_EQ(b.size() % 2, 1u);
-    rc::Card a = card(0x9000, 2);
-    CHECK_EQ(int(put_deep(v, a, b)), int(rc::Err::Ok));   // in the tail sector, the only card with a block
-    for (unsigned k = 0; k < 300; ++k) {
-        rc::Card c = card(0x9100 + k % 40, 1 + k % 5, k % 2);
-        CHECK_EQ(int(v.put(c)), int(rc::Err::Ok));
-    }
-    v.idle();
-    CHECK_EQ(v.s->needs_maintenance(), 0);
+    rc::Card a = card(0x1111, 2);
+    CHECK_EQ(int(v.put(a)), int(rc::Err::Ok));
+    rc::Card r = card(0x1111, 3), prev;
+    bool had = false;
+    CHECK_EQ(int(v.s->stage(r, prev, had)), int(rc::Err::Ok));
+    CHECK_EQ(had, 1);
+    CHECK_EQ(r.card_no, a.card_no); CHECK_EQ(r.runs, 2);
+    CHECK_EQ(v.s->staged(), 1);
+    CHECK_EQ(v.f->exists(rc::kRunPath), 1);
+    CHECK_EQ(live_records(v), 1u);                       // the database still holds the first run only
     v.reboot();
-    CHECK_EQ(same(v.s->ext(a.card_no), b), 1);
-    CHECK_EQ(all(*v.s).size(), 41u);
+    CHECK_EQ(v.s->staged(), 1);
+    rc::Card g;
+    CHECK_EQ(v.s->find(0x1111, g), 1);
+    CHECK_EQ(g.runs, 2);
+    CHECK_EQ(all(*v.s).size(), 1u);
+    rc::Card n = card(0x2222), p2;                       // a new charger staged: one more card, number 2
+    CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+    CHECK_EQ(int(v.s->stage(n, p2, had)), int(rc::Err::Ok));
+    CHECK_EQ(had, 0); CHECK_EQ(n.card_no, 2);
+    CHECK_EQ(all(*v.s).size(), 2u);
+    CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+    CHECK_EQ(v.s->staged(), 0);
+    CHECK_EQ(v.f->exists(rc::kRunPath), 0);
+    v.reboot();
+    CHECK_EQ(all(*v.s).size(), 2u);
+    CHECK_EQ(v.s->find(0x1111, g), 1); CHECK_EQ(g.runs, 2);
+    CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));       // nothing staged: nothing to do
 }
 
-// No room for the block: the card is saved without it. Plain cards fill the ring up to its reserve; then the head sector holds a
-// card but not a card with the worst block.
-static void test_deep_block_dropped_when_full() {
-    Vol v;
-    const auto b = blk(5, rc::deep::kMaxBits);
-    const std::uint32_t need = ringlog::record_bytes(std::uint32_t(rc::kRecBytes + b.size()));
-    unsigned k = 0;
-    for (; k < 400; ++k) {
-        if (v.ring->blank() <= rc::kRingReserve && v.ring->head_free() >= ringlog::record_bytes(rc::kRecBytes) && v.ring->head_free() < need) break;
-        rc::Card c = card(0x4000 + k % 6, 1 + k % 5);
-        CHECK_EQ(int(v.s->put(c)), int(rc::Err::Ok));
+// A power cut at every program and erase of a merge: after a reboot the card is either still staged or in the database,
+// never lost and never listed twice; the next merge finishes.
+static void test_merge_power_cut_everywhere() {
+    for (int cut = 0;; ++cut) {
+        Vol v;
+        for (unsigned i = 0; i < 20; ++i) { rc::Card c = card(0x100 + i); v.put(c); }
+        rc::Card r = card(0x105, 4), prev;
+        bool had = false;
+        v.s->stage(r, prev, had);
+        v.disk.cut_after(cut);
+        v.s->merge();
+        const bool lost = v.disk.dead();
+        v.disk.revive();
+        v.reboot();
+        CHECK_EQ(all(*v.s).size(), 20u);
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x105, g), 1);
+        CHECK_EQ(g.runs, 2);
+        CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+        CHECK_EQ(v.s->staged(), 0);
+        v.reboot();
+        CHECK_EQ(v.s->find(0x105, g), 1);
+        CHECK_EQ(g.runs, 2);
+        CHECK_EQ(all(*v.s).size(), 20u);
+        if (!lost) break;
     }
-    CHECK_EQ(k < 400, 1);
-    rc::Card d = card(0x4100, 2);
-    rc::Card prev; bool had = false;
-    CHECK_EQ(int(v.s->put(d, prev, had, b)), int(rc::Err::Ok));   // saved, without the block
-    CHECK_EQ(v.s->ext(d.card_no).size(), 0u);
-    CHECK_EQ(all(*v.s)[0].id.fp, d.id.fp);
+}
+
+// Two runs end without a quiet link between them: the second stage merges the first card before it takes the run file.
+static void test_second_stage_merges_the_first() {
+    Vol v;
+    rc::Card a = card(0xA1, 2), b = card(0xB2, 3), prev;
+    bool had = false;
+    CHECK_EQ(int(v.s->stage(a, prev, had)), int(rc::Err::Ok));
+    CHECK_EQ(int(v.s->stage(b, prev, had)), int(rc::Err::Ok));
+    CHECK_EQ(b.card_no, 2);
+    CHECK_EQ(live_records(v), 1u);
+    v.reboot();
+    CHECK_EQ(all(*v.s).size(), 2u);
+    CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+    v.reboot();
+    rc::Card g;
+    CHECK_EQ(v.s->get(1, g) && g.id.fp == 0xA1, 1);
+    CHECK_EQ(v.s->get(2, g) && g.id.fp == 0xB2, 1);
+}
+
+// A plain card re-tested as a Deep one in a full file: the record moves to another file (two writes). A power cut at every
+// program and erase leaves the old card or the new one, listed once, and the boot's settle() drops a second copy.
+static void test_grow_out_of_its_file_power_cut() {
+    const auto setup = [](Vol& v) { for (unsigned i = 0; i < 4; ++i) { rc::Card c = card(0x500 + i, 2); v.put(c); } };   // one full file
+    for (int cut = 0;; ++cut) {
+        Vol v;
+        setup(v);
+        v.disk.cut_after(cut);
+        rc::Card r = card(0x501, 5), prev;
+        bool had = false;
+        v.s->put(r, prev, had, blk(9, rc::deep::kMaxBits));
+        const bool lost = v.disk.dead();
+        v.disk.revive();
+        v.reboot();
+        CHECK_EQ(all(*v.s).size(), 4u);
+        CHECK_EQ(live_records(v), 4u);
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x501, g), 1);
+        CHECK_EQ(g.group[4].verdict == rc::GV::Pass ? same(v.s->ext(g.card_no), blk(9, rc::deep::kMaxBits)) : v.s->ext(g.card_no).empty(), 1);
+        if (!lost) break;
+    }
+}
+
+// ---- The move from the old card ring ----
+
+// Tombstones and re-saves in the ring: the move takes the latest record of every live charger, renamed cards included.
+static void test_move_replays_the_ring() {
+    Vol v;
+    rc::Card a = card(0xA1); a.card_no = 1; a.runs = 1;
+    rc::Card b = card(0xB2); b.card_no = 2; b.runs = 1;
+    write_old_card(v, a, 250, rc::kFormat, 1);
+    write_old_card(v, b, 250, rc::kFormat, 2);
+    a.runs = 2; rc::set_name(a, "Bench");
+    write_old_card(v, a, 250, rc::kFormat, 3);
+    std::array<std::uint8_t, 4> gone{};
+    rc::detail::put32(gone.data(), 0xB2);
+    CHECK_EQ(v.ring->append(rc::kRecGone, gone), 1);
+    v.reboot();
+    CHECK_EQ(v.last_move.cards, 1u);
+    CHECK_EQ(all(*v.s).size(), 1u);
+    rc::Card g;
+    CHECK_EQ(v.s->get(1, g), 1);
+    CHECK_EQ(g.runs, 2); CHECK_STR(g.name, "Bench");
+    rc::Card n = card(0xC3);                             // new cards number on from the moved ones
+    CHECK_EQ(int(v.put(n)), int(rc::Err::Ok));
+    CHECK_EQ(n.card_no, 2);
+}
+
+// Deep blocks through the move: the newest kMaxDeep cards keep theirs byte for byte, older ones arrive without it.
+static void test_move_caps_deep_blocks() {
+    Vol v;
+    v.moved = false;
+    for (unsigned i = 1; i <= 20; ++i) {
+        rc::Card c = card(0x8000 + i, 2);
+        c.card_no = std::uint16_t(i); c.runs = 1;
+        std::vector<std::uint8_t> rec(rc::kRecBytes);
+        rc::detail::put32(rec.data(), i);
+        rc::encode_card(std::span(rec).subspan(4), c);
+        const auto b = blk(i, 300);
+        rec.insert(rec.end(), b.begin(), b.end());
+        CHECK_EQ(v.ring->append(rc::kRecCard, std::span<const std::uint8_t>(rec).first(rec.size() & ~std::size_t(1)),
+                                std::span<const std::uint8_t>(rec).subspan(rec.size() & ~std::size_t(1))), 1);
+    }
+    v.reboot();
+    CHECK_EQ(v.last_move.cards, 20u);
+    unsigned with = 0;
+    for (unsigned i = 1; i <= 20; ++i) {
+        const auto e = v.s->ext(std::uint16_t(i));
+        with += !e.empty();
+        if (i > 20 - rc::kMaxDeep) CHECK_EQ(same(e, blk(i, 300)), 1);
+    }
+    CHECK_EQ(with, rc::kMaxDeep);
+}
+
+// A power cut at every program and erase of the move: run again at the next boot, it ends with every card moved once.
+static void test_move_power_cut_everywhere() {
+    for (int cut = 0;; ++cut) {
+        Vol v;
+        for (unsigned i = 1; i <= 30; ++i) {
+            rc::Card c = card(0x3000 + i, 1 + i % 3);
+            c.card_no = std::uint16_t(i); c.runs = 1;
+            write_old_card(v, c, 250, rc::kFormat, i);
+        }
+        v.disk.cut_after(cut);
+        v.reboot();
+        const bool lost = v.disk.dead();
+        v.disk.revive();
+        CHECK_EQ(v.moved, lost ? v.moved : true);
+        v.reboot();                                      // a cut move runs again
+        CHECK_EQ(v.moved, 1);
+        CHECK_EQ(all(*v.s).size(), 30u);
+        CHECK_EQ(live_records(v), 30u);
+        rc::Card g;
+        for (unsigned i = 1; i <= 30; ++i) CHECK_EQ(v.s->get(std::uint16_t(i), g) && g.id.fp == 0x3000 + i, 1);
+        if (!lost) break;
+    }
+}
+
+// What the worst card writes hold the main loop for (cost model of tests/ramdisk.hpp), printed for the budget: a new Deep
+// card at the cap (its save, the eviction of the oldest card, the trim of the 13th block: three rewrites in one call) and
+// the boot's ring move of 27 and of 64 cards (one save each).
+static void test_costs() {
+    Vol v;
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x8000 + i, 1 + i % 4);
+        if (i > rc::kMaxCards - rc::kMaxDeep) put_deep(v, c, blk(i, rc::deep::kMaxBits));
+        else v.put(c);
+    }
+    double worst = 0;
+    for (unsigned k = 0; k < 8; ++k) {
+        rc::Card c = card(0x9000 + k, 3);
+        v.disk.reset_counters();
+        CHECK_EQ(int(put_deep(v, c, blk(50 + k, rc::deep::kMaxBits))), int(rc::Err::Ok));
+        worst = std::max(worst, v.disk.cost_ms());
+    }
+    std::printf("  cost: new Deep card at the cap (save + evict + trim): worst %.0f ms\n", worst);
+    for (const unsigned n : {27u, 64u}) {
+        Vol m;
+        for (unsigned i = 1; i <= n; ++i) {
+            rc::Card c = card(0x3000 + i, 1 + i % 3);
+            c.card_no = std::uint16_t(i); c.runs = 1;
+            write_old_card(m, c, 250, rc::kFormat, i);
+        }
+        m.disk.reset_counters();
+        m.reboot();
+        CHECK_EQ(m.last_move.cards, n);
+        std::printf("  cost: ring move of %u cards at boot: %.0f ms, %u erases\n", n, m.disk.cost_ms(), unsigned(m.disk.erases));
+    }
 }
 
 int main() {
+    test_costs();
+    test_stage_then_merge();
+    test_merge_power_cut_everywhere();
+    test_second_stage_merges_the_first();
+    test_grow_out_of_its_file_power_cut();
+    test_move_replays_the_ring();
+    test_move_caps_deep_blocks();
+    test_move_power_cut_everywhere();
     test_empty_and_first_put();
     test_retest_replaces_and_keeps_name();
     test_rename_keeps_order();
@@ -971,17 +1019,10 @@ int main() {
     test_save_over_cap_ends_at_the_cap();
     test_duplicate_numbers_newer_keeps_it();
     test_duplicate_number_stays_with_the_current_format();
-    test_gc_keeps_every_card_across_rotations();
-    test_tombstone_survives_gc();
-    test_full_ring_refuses_without_erase();
-    test_power_cut_during_maintenance();
     test_random_ops_match_a_model();
-    test_tombstone_carried_out_of_a_middle_sector();
     test_deep_block_round_trip();
     test_deep_block_follows_rename_and_repeat();
     test_deep_blocks_are_capped_by_maintenance();
-    test_deep_block_dropped_when_full();
-    test_odd_records_are_carried_forward();
     test_xiaomi_section_joins_the_repeat_check();
     return test_report("test_report_card_store");
 }

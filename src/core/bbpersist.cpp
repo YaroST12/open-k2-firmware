@@ -47,6 +47,7 @@ void make_room() {
     if (g_p.status().erases != e0)
         K2LOG("[BB] made room: %u captures dropped, free=%u\n", n, static_cast<unsigned>(g_p.status().free_bytes));
 }
+void ring_changed() { g_p.ring_changed(); }
 Status status() { return g_p.status(); }
 
 }  // namespace k2::bbpersist

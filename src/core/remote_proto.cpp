@@ -732,6 +732,20 @@ size_t encode_memory(std::span<uint8_t> out, const MemorySnapshot &s) {
     w.u16(s.fs_block_bytes);
     w.u8(static_cast<uint8_t>((s.fs_valid ? 1 : 0) | (s.ok ? 2 : 0)));
     w.u8(s.rings); w.u32(s.rings_addr);
+    w.u16(s.save_ms); w.u8(s.save_erases); w.u8(s.save_store); w.u16(s.save_bytes);
+    return w.size();
+}
+
+size_t encode_fs_check(std::span<uint8_t> out, const FsCheckInfo &c) {
+    Writer w(out);
+    w.u8(c.ok ? 1 : 0); w.u8(c.floor_ok ? 1 : 0); w.u16(c.used); w.u16(c.total);
+    for (const fsmaint::StoreCheck &s : {c.card, c.emk}) { w.u8(s.files); w.u16(s.records); w.u8(s.bad); w.u8(s.blocks); }
+    return w.size();
+}
+
+size_t encode_fs_scrub(std::span<uint8_t> out, const FsScrubInfo &s) {
+    Writer w(out);
+    w.u8(s.ok ? 1 : 0); w.u16(s.erased); w.u8(s.merged); w.u8(s.dups); w.u8(s.tmps); w.u16(s.used); w.u16(s.total);
     return w.size();
 }
 

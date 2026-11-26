@@ -4,6 +4,7 @@
 #include "k2/core/log.hpp"
 #include "k2/pd/transcap.hpp"
 
+#include "k2/core/bbpersist.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/mode_ram.hpp"
@@ -35,8 +36,9 @@ std::uint32_t g_keep_run;
 std::uint16_t g_keep_step;
 std::uint32_t g_saved_seq;
 
+// In the debug ring beside the Black Box (empty until fs::rings_ready()).
 Store& store() {
-    static Store s(fs::instance());
+    static Store s(fs::bb_ring());
     return s;
 }
 
@@ -79,12 +81,16 @@ void note_freeze() {
 
 std::uint32_t save_frozen(std::uint32_t run_id, std::uint16_t step) {
     std::uint32_t seq = 0;
-    const fs::Err e = store().save(g_rec, run_id, step, seq);
-    if (e != fs::Err::Ok) {
+    const unsigned erased = store().erased();
+    const std::uint32_t t0 = systick::millis();
+    const Err e = store().save(g_rec, run_id, step, seq);
+    if (store().erased() != erased) bbpersist::ring_changed();   // older Black Box captures made room
+    if (e != Err::Ok) {
         K2LOG("[TCAP] save failed err=%d\n", int(e));
         return 0;
     }
-    K2LOG("[TCAP] saved seq=%u run=%u step=%u\n", unsigned(seq), unsigned(run_id), unsigned(step));
+    K2LOG("[TCAP] saved seq=%u run=%u step=%u %u ms erases=%u\n", unsigned(seq), unsigned(run_id), unsigned(step),
+          unsigned(systick::millis() - t0), store().erased() - erased);
     g_saved_seq = seq;
     return seq;
 }
@@ -264,7 +270,7 @@ bool find_stored(std::uint32_t run_id, std::uint16_t step, Meta& m) { return sto
 bool get_stored(std::uint32_t seq, Meta& m) { return store().get(seq, m); }
 std::size_t read_stored(std::uint32_t seq, std::uint32_t off, std::span<std::uint8_t> out) {
     std::size_t n = 0;
-    if (store().read(seq, off, out, n) != fs::Err::Ok) return 0;
+    if (store().read(seq, off, out, n) != Err::Ok) return 0;
     return n;
 }
 void clear_stored() { store().clear(); }

@@ -231,7 +231,9 @@
 //                                    bytes (BadLength), wrong magic or kind > 2 BadArg.
 //   0x36 MEMORY      req -            rsp ram_total(4) ram_static(4) psp_size(4) psp_now(4) psp_low(4) msp_size(4) msp_low(4)
 //                                    fs_blocks(4) fs_used(4) image_bytes(4) flash_bytes(4) fs_block_bytes(2) flags(1) rings(1)
-//                                    rings_addr(4), 52 bytes, all LE (older firmware: 47, no rings fields)
+//                                    rings_addr(4) save_ms(2) save_erases(1) save_store(1) save_bytes(2), 58 bytes, all LE
+//                                    (older firmware: 47 without the rings fields, 52 without the save fields). save_*: the
+//                                    slowest store save since boot, store 0 none, 1 cards, 2 saved cables, 3 another.
 //                                    The memory readout (k2/core/memstat.hpp), read-only, valid in every mode. RAM: the application
 //                                    (PSP) stack psp_size with psp_now (free bytes under the stack pointer at the last poll) and psp_low
 //                                    (free bytes at its deepest excursion since boot, from the painted-stack scan); the interrupt (MSP)
@@ -577,6 +579,7 @@
 #include <string_view>
 #include "k2/battery/battery_wire.hpp"
 #include "k2/core/bootinfo.hpp"
+#include "k2/core/fs_maint.hpp"
 #include "k2/core/build_config.h"
 #include "k2/core/lease.hpp"
 #include "k2/core/memstat.hpp"
@@ -836,6 +839,13 @@ struct ReclaimInfo {
     uint8_t outcome = 0, sectors = 0;
     uint32_t addr = 0;
 };
+// Op 5 scrub (k2/core/fs_maint.hpp scrub(): both stores repacked, dirty free blocks erased; Busy while the ports are busy)
+// rsp [ok, erased u16, merged, dups, tmps, used u16, total u16]: 10 bytes. Op 6 check, read-only (any time):
+// rsp [ok, floor_ok, used u16, total u16, then cards and saved cables: files, records u16, bad, blocks]: 16 bytes.
+constexpr uint8_t kStoreScrub = 5, kStoreCheck = 6;
+using FsScrubInfo = fsmaint::Scrub;
+using FsCheckInfo = fsmaint::Check;
+constexpr size_t kFsScrubBytes = 10, kFsCheckBytes = 16;
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
 // src/core/remote.cpp checks against these. Delete needs the trailing 1; rename takes a 1..20 byte name.
 inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCardsDelete = 3;
@@ -1443,7 +1453,7 @@ struct UsbLinkSnapshot {
 };
 // MEMORY payload: the memstat::Snapshot on the wire (see the 0x36 block above).
 using MemorySnapshot = memstat::Snapshot;
-constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4;
+constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4 + 6;
 static_assert(kMemoryPayload <= kMaxRspPayload);
 // POWER (0x37): the idle state on the wire and the set request (see the 0x37 block above).
 struct PowerSnapshot {
@@ -1526,7 +1536,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
-    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim)},
+    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim, kStoreScrub)},
     {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete)},
     {Cmd::EmLib, ShellKind::Ops, shell_ops(kEmSave, kEmDelete, kEmRename, kEmSpoof, kEmLearn)},
     {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline)},
@@ -1667,6 +1677,8 @@ size_t encode_pd_trigger(std::span<uint8_t> out, const PdTriggerSnapshot &s);
 size_t encode_match(std::span<uint8_t> out, const MatchSnapshot &s);
 size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s);
 size_t encode_memory(std::span<uint8_t> out, const MemorySnapshot &s);
+size_t encode_fs_check(std::span<uint8_t> out, const FsCheckInfo &c);
+size_t encode_fs_scrub(std::span<uint8_t> out, const FsScrubInfo &s);
 size_t encode_power(std::span<uint8_t> out, const PowerSnapshot &s);
 size_t encode_identify_progress(std::span<uint8_t> out, const IdentifyProgress &p);
 size_t encode_reread(std::span<uint8_t> out, const RereadInfo &i);
@@ -2620,6 +2632,15 @@ template <Backend B>
                 f.buf[1] = i.sectors;
                 wr32(f.buf + 2, i.addr);
                 return reply_ok(f, 6);
+            }
+        }
+        if constexpr (requires { backend.fs_check(); backend.fs_scrub(); backend.fs_busy(); }) {
+            if (p[0] == kStoreCheck || p[0] == kStoreScrub) {
+                if (p.size() != 1) return reply_bad_len(f);
+                if (backend.fs_busy()) return reply_status(f, Status::Busy);   // the stores' work area is leased (a stream)
+                if (p[0] == kStoreCheck) return reply_ok(f, encode_fs_check(f.span(), backend.fs_check()));
+                if (backend.ports_busy()) return reply_status(f, Status::Busy);
+                return reply_ok(f, encode_fs_scrub(f.span(), backend.fs_scrub()));
             }
         }
         if (p[0] != kStoreList && p[0] != kStoreSaveEmarker && p[0] != kStoreSaveLog) return reply_bad_arg(f);

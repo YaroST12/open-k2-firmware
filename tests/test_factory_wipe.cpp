@@ -79,16 +79,16 @@ static_assert(factory_wipe::Env<FakeEnv>);
 }  // namespace
 
 static void test_sector_list() {
-    CHECK_EQ(factory_wipe::kFsSectors, 90u);
+    CHECK_EQ(factory_wipe::kFsSectors, 66u);
     CHECK_EQ(factory_wipe::kLegacySectors, 56u);        // candidates: 0x080E4000..0x08100000 = 112 KB
-    CHECK_EQ(factory_wipe::kMaxSectors, 146u);
-    CHECK_EQ(factory_wipe::fs_sector_addr(0), 0x080B3000u);
-    CHECK_EQ(factory_wipe::fs_sector_addr(89), 0x080DF800u);   // last littlefs sector, right below the native area
-    CHECK_EQ(factory_wipe::fs_sector_addr(90), 0u);            // past the end: no address
+    CHECK_EQ(factory_wipe::kMaxSectors, 122u);
+    CHECK_EQ(factory_wipe::fs_sector_addr(0), 0x080BF000u);
+    CHECK_EQ(factory_wipe::fs_sector_addr(65), 0x080DF800u);   // last littlefs sector, right below the native area
+    CHECK_EQ(factory_wipe::fs_sector_addr(66), 0u);            // past the end: no address
     for (unsigned i = 0; i < factory_wipe::kFsSectors; i++) {
         const std::uint32_t a = factory_wipe::fs_sector_addr(i);
         CHECK_EQ(a % 0x800, 0u);
-        CHECK_EQ(a >= 0x080B3000u && a < 0x080E0000u, 1);   // never the native area, the bootloader or the application
+        CHECK_EQ(a >= 0x080BF000u && a < 0x080E0000u, 1);   // never the native area, the bootloader or the application
         CHECK_EQ(flash::store_sector_allowed(a), 1);        // the existing guard accepts every one of them
     }
     // Nothing of the native pages is erasable without a proof, whatever the list says.
@@ -101,25 +101,25 @@ static void test_clean_run_erases_the_volume_and_our_pages_only() {
     const std::vector<std::uint8_t> before = env.flash.range(0x080E0000, 0x08100000);
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
-    CHECK_EQ(r.sectors, 95u);                           // 90 volume sectors + log (2), usb cfg, Black Box, e-marker library
-    CHECK_EQ(r.erased, 95u);
-    CHECK_EQ(r.verified, 95u);
+    CHECK_EQ(r.sectors, 71u);                           // 66 volume sectors + log (2), usb cfg, Black Box, e-marker library
+    CHECK_EQ(r.erased, 71u);
+    CHECK_EQ(r.verified, 71u);
     CHECK_EQ(r.failed, 0u);
     CHECK_EQ(r.first_fail, 0u);
     CHECK_EQ(static_cast<int>(r.status), static_cast<int>(flash::Status::Ok));
     CHECK_EQ(env.unmounts, 1);
     CHECK_EQ(env.backups, 1);
-    CHECK_EQ(env.flash.erased.size(), 95u);
-    CHECK_EQ(env.flash.erased.front(), 0x080B3000u);
+    CHECK_EQ(env.flash.erased.size(), 71u);
+    CHECK_EQ(env.flash.erased.front(), 0x080BF000u);
     // The legacy pages go last, descending: the log's second sector before the sector that proves it.
     const std::vector<std::uint32_t> tail(env.flash.erased.end() - 5, env.flash.erased.end());
     CHECK_EQ(tail == std::vector<std::uint32_t>({0x080FC800, 0x080E8000, 0x080E6000, 0x080E4800, 0x080E4000}), 1);
     // order: unmount, then all erases, then all blank checks, then the backup registers
-    CHECK_EQ(env.events.size(), 1u + 95 + 95 + 1);
+    CHECK_EQ(env.events.size(), 1u + 71 + 71 + 1);
     CHECK_EQ(env.events.front(), 0);
     CHECK_EQ(env.events.back(), 3);
-    for (std::size_t i = 1; i <= 95; i++) CHECK_EQ(env.events[i], 1);
-    for (std::size_t i = 96; i <= 190; i++) CHECK_EQ(env.events[i], 2);
+    for (std::size_t i = 1; i <= 71; i++) CHECK_EQ(env.events[i], 1);
+    for (std::size_t i = 72; i <= 142; i++) CHECK_EQ(env.events[i], 2);
     // The whole volume is 0xFF; the native area and every legacy page that is not ours are byte for byte unchanged.
     for (std::uint32_t a = flash::kFsBase; a < flash::kFsEnd; a++) CHECK_EQ(env.flash.mem[a - flash::kFsBase], 0xFF);
     const std::vector<std::uint8_t> after = env.flash.range(0x080E0000, 0x08100000);
@@ -136,9 +136,9 @@ static void test_fresh_unit_loses_only_the_volume() {
     const std::vector<std::uint8_t> before = env.flash.range(0x080E0000, 0x08100000);
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
-    CHECK_EQ(r.sectors, 90u);
-    CHECK_EQ(r.erased, 90u);
-    CHECK_EQ(env.flash.erased.size(), 90u);
+    CHECK_EQ(r.sectors, 66u);
+    CHECK_EQ(r.erased, 66u);
+    CHECK_EQ(env.flash.erased.size(), 66u);
     for (std::uint32_t a : env.flash.erased) CHECK_EQ(a >= flash::kFsBase && a < flash::kFsEnd, 1);
     CHECK_EQ(env.flash.range(0x080E0000, 0x08100000) == before, 1);
 }
@@ -149,7 +149,7 @@ static void test_erase_failure_stops() {
     env.flash.fail_at = factory_wipe::fs_sector_addr(10);
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::EraseFailed));
-    CHECK_EQ(r.sectors, 95u);
+    CHECK_EQ(r.sectors, 71u);
     CHECK_EQ(r.erased, 10u);                               // the ten before the failing one
     CHECK_EQ(r.first_fail, factory_wipe::fs_sector_addr(10));
     CHECK_EQ(static_cast<int>(r.status), static_cast<int>(flash::Status::ProgramError));
@@ -165,7 +165,7 @@ static void test_legacy_erase_failure_stops() {
     env.flash.fail_at = 0x080E8000;
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::EraseFailed));
-    CHECK_EQ(r.erased, 91u);                               // the volume and the e-marker sector before it
+    CHECK_EQ(r.erased, 67u);                              // the volume and the e-marker sector before it
     CHECK_EQ(r.first_fail, 0x080E8000u);
     CHECK_EQ(env.backups, 0);
 }
@@ -174,12 +174,12 @@ static void test_verify_failure_is_reported() {
     FakeEnv env;
     // A sector whose erase reports Ok but keeps its data: the guarded erase reads it back itself and
     // answers VerifyFailed, which stops the run as an erase failure.
-    env.flash.stuck = {factory_wipe::fs_sector_addr(80)};
+    env.flash.stuck = {factory_wipe::fs_sector_addr(60)};
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::EraseFailed));
     CHECK_EQ(static_cast<int>(r.status), static_cast<int>(flash::Status::VerifyFailed));
-    CHECK_EQ(r.erased, 80u);
-    CHECK_EQ(r.first_fail, factory_wipe::fs_sector_addr(80));
+    CHECK_EQ(r.erased, 60u);
+    CHECK_EQ(r.first_fail, factory_wipe::fs_sector_addr(60));
     CHECK_EQ(env.backups, 0);
 }
 
@@ -199,29 +199,29 @@ static_assert(factory_wipe::Env<TrustingEnv>);
 static void test_verify_pass_catches_a_lying_erase() {
     TrustingEnv env;
     env.flash.stage_old_stores();
-    env.flash.stuck = {factory_wipe::fs_sector_addr(70), 0x080E8000};
+    env.flash.stuck = {factory_wipe::fs_sector_addr(50), 0x080E8000};
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::VerifyFailed));
-    CHECK_EQ(r.sectors, 95u);
-    CHECK_EQ(r.erased, 95u);
-    CHECK_EQ(r.verified, 93u);
+    CHECK_EQ(r.sectors, 71u);
+    CHECK_EQ(r.erased, 71u);
+    CHECK_EQ(r.verified, 69u);
     CHECK_EQ(r.failed, 2u);
-    CHECK_EQ(r.first_fail, factory_wipe::fs_sector_addr(70));
+    CHECK_EQ(r.first_fail, factory_wipe::fs_sector_addr(50));
     CHECK_EQ(env.backups, 0);                              // no DFU path after a failed verify
     // Even a trusting controller was only ever asked about the volume and our own pages.
     for (std::uint32_t a : env.flash.erased)
         CHECK_EQ((a >= flash::kFsBase && a < flash::kFsEnd) || a == 0x080E4000 || a == 0x080E4800 || a == 0x080E6000 || a == 0x080E8000 || a == 0x080FC800, 1);
 }
 
-// A grown unit (run open: the 111-block volume plus the report-card and Black Box rings, or a 145-block volume): the wipe
-// erases the 90 sectors and the 55 sectors of the run, ascending, and nothing else, so both rings go with the volume.
+// A grown unit (run open: the 105-block volume plus the debug ring): the wipe erases the 66 sectors and the 55 sectors of
+// the run, ascending, and nothing else, so the ring goes with the volume.
 // A littlefs block in the run that happens to start like one of our old stores is not listed twice; the original-data
 // pages and the two kept pages stay byte for byte.
 static void test_grown_volume_wipes_the_run_too() {
     FakeEnv env;
     env.run_open = true;
     env.flash.put(0x080E8000, {'K', '2', 'B', 'B'});            // a volume block that looks like a Black Box sector
-    env.flash.put(flash::kCardRingBase, {'K', 'R', 'C', 1});    // a card ring sector
+    env.flash.put(flash::kOldCardRingBase, {'K', 'R', 'C', 1});   // an old card ring sector
     env.flash.put(flash::kBbRingBase + (flash::kBbRingSectors - 1) * flash::kSectorSize + 40, {1, 2, 3, 4});   // the last BB sector
     env.flash.put(0x080E3800, {0, 0, 0, 0});                    // the old e-marker record page
     env.flash.put(0x080FF800, {0x5A, 0, 0, 0xA5});              // the unknown top page
@@ -229,14 +229,14 @@ static void test_grown_volume_wipes_the_run_too() {
     const std::vector<std::uint8_t> top = env.flash.range(0x080FF800, 0x08100000);
     const factory_wipe::Result r = factory_wipe::run(env, true);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
-    CHECK_EQ(r.sectors, 145u);
-    CHECK_EQ(r.erased, 145u);
-    CHECK_EQ(r.verified, 145u);
-    CHECK_EQ(env.flash.erased.size(), 145u);
-    for (std::uint32_t i = 0; i < 145; i++) CHECK_EQ(env.flash.erased[i], flash::fs_block_addr(i));
+    CHECK_EQ(r.sectors, 121u);
+    CHECK_EQ(r.erased, 121u);
+    CHECK_EQ(r.verified, 121u);
+    CHECK_EQ(env.flash.erased.size(), 121u);
+    for (std::uint32_t i = 0; i < 121; i++) CHECK_EQ(env.flash.erased[i], flash::fs_block_addr(i));
     for (std::uint32_t a = flash::kFsRunBase; a < flash::kFsRunEnd; a++) CHECK_EQ(env.flash.mem[a - flash::kFsBase], 0xFF);
-    for (std::uint32_t s = 0; s < flash::kRingSectors; s++)   // both rings: card ring then Black Box ring, all erased
-        CHECK_EQ(env.flash.erased[flash::kFsVolumeBlocks + s], flash::kCardRingBase + s * flash::kSectorSize);
+    for (std::uint32_t s = 0; s < flash::kRingSectors; s++)   // the debug ring, all erased
+        CHECK_EQ(env.flash.erased[flash::kFsVolumeBlocks + s], flash::kBbRingBase + s * flash::kSectorSize);
     CHECK_EQ(env.flash.range(0x080E0000, 0x080E4000) == native, 1);
     CHECK_EQ(env.flash.range(0x080FF800, 0x08100000) == top, 1);
     CHECK_EQ(env.backups, 1);
@@ -250,7 +250,7 @@ static void test_kept_top_page_is_never_listed() {
     env.flash.put(0x080FF800, {'K', '2', 'E', 'L'});
     const factory_wipe::Result r = factory_wipe::run(env);
     CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
-    CHECK_EQ(r.sectors, 91u);
+    CHECK_EQ(r.sectors, 67u);
     CHECK_EQ(env.flash.erased.back(), 0x080FF000u);
     for (std::uint32_t a : env.flash.erased) CHECK_EQ(a == 0x080FF800u, 0);
     CHECK_EQ(env.flash.read(0x080FF800), 0x324B);
@@ -266,20 +266,28 @@ static void put_ring_header(FakeFlash& f, std::uint32_t addr, std::uint8_t kind,
 }
 
 // The run as an earlier grown layout left it, on a boot whose volume did not mount as grown: the blocks of the volume part
-// (here foreign-looking), ring sectors blank or ours.
-static void stage_orphan_run(FakeFlash& f) {
-    for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize)
+// (here foreign-looking), ring sectors blank or ours. `old`: the card-ring layout (card ring from 0x080EE800, Black Box
+// ring from 0x080F9800), else the debug ring.
+static void stage_orphan_run(FakeFlash& f, bool old = true) {
+    for (std::uint32_t a = flash::kOldCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize)
         std::memset(&f.mem[a - FakeFlash::kBase], 0xFF, flash::kSectorSize);
-    put_ring_header(f, flash::kCardRingBase, flash::kCardRingKind, 1);
-    put_ring_header(f, flash::kCardRingBase + flash::kSectorSize, flash::kCardRingKind, 2);
-    put_ring_header(f, flash::kBbRingBase + 4 * flash::kSectorSize, flash::kBbRingKind, 9);
+    if (old) {
+        put_ring_header(f, flash::kOldCardRingBase, flash::kCardRingKind, 1);
+        put_ring_header(f, flash::kOldCardRingBase + flash::kSectorSize, flash::kCardRingKind, 2);
+        put_ring_header(f, flash::kBbRingBase + 8 * flash::kSectorSize, flash::kBbRingKind, 9);
+    } else {
+        f.mem[flash::kOldCardRingBase + 100 - FakeFlash::kBase] = 0x12;   // a volume block
+        put_ring_header(f, flash::kBbRingBase, flash::kBbRingKind, 1);
+        put_ring_header(f, flash::kBbRingBase + 3 * flash::kSectorSize, flash::kBbRingKind, 4);
+    }
 }
 
-// Not grown this boot, but the run's ring sectors are ours: the run goes with the volume (volume part and rings), through
-// the guard opened by the proof; the original-data and kept pages stay byte for byte.
+// Not grown this boot, but the run's ring sectors are ours (either layout): the run goes with the volume (volume part and
+// rings), through the guard opened by the proof; the original-data and kept pages stay byte for byte.
 static void test_our_rings_wipe_the_run_without_a_grown_boot() {
+  for (const bool old : {true, false}) {
     FakeEnv env;
-    stage_orphan_run(env.flash);
+    stage_orphan_run(env.flash, old);
     const std::vector<std::uint8_t> native = env.flash.range(0x080E0000, flash::kFsRunBase);
     const std::vector<std::uint8_t> top = env.flash.range(flash::kFsRunEnd, 0x08100000);
     const factory_wipe::Result r = factory_wipe::run(env, false);
@@ -291,6 +299,7 @@ static void test_our_rings_wipe_the_run_without_a_grown_boot() {
     CHECK_EQ(env.flash.range(0x080E0000, flash::kFsRunBase) == native, 1);
     CHECK_EQ(env.flash.range(flash::kFsRunEnd, 0x08100000) == top, 1);
     CHECK_EQ(env.backups, 1);
+  }
 }
 
 // No proof the rings are ours (all blank, or one foreign ring sector beside our headers): the run stays foreign ground.
@@ -300,12 +309,12 @@ static void test_run_without_ring_proof_stays() {
         stage_orphan_run(env.flash);
         if (foreign) env.flash.put(flash::kBbRingBase + 7 * flash::kSectorSize + 100, {0x12});
         else
-            for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize)
+            for (std::uint32_t a = flash::kOldCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize)
                 std::memset(&env.flash.mem[a - FakeFlash::kBase], 0xFF, flash::kSectorSize);
         const std::vector<std::uint8_t> run = env.flash.range(flash::kFsRunBase, flash::kFsRunEnd);
         const factory_wipe::Result r = factory_wipe::run(env, false);
         CHECK_EQ(static_cast<int>(r.err), static_cast<int>(factory_wipe::Err::Ok));
-        CHECK_EQ(r.sectors, 90u);
+        CHECK_EQ(r.sectors, 66u);
         CHECK_EQ(env.run_open, 0);
         CHECK_EQ(env.flash.range(flash::kFsRunBase, flash::kFsRunEnd) == run, 1);
     }

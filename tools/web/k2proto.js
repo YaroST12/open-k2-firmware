@@ -14,6 +14,7 @@ var K2Proto = (function () {
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
               GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
+              STORE: 0x60,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
   var STATUS_NAMES = ["ok", "unknown command", "bad length", "bad argument", "busy", "needs confirmation"];
@@ -676,6 +677,21 @@ var K2Proto = (function () {
     var f = m.fs_free * 100;
     return f < m.fs_blocks * MEM_FS_ERROR_PCT ? "error" : f < m.fs_blocks * MEM_FS_CAUTION_PCT ? "caution" : "ok";
   }
+  // Store ops 5 scrub / 6 check (remote_proto.hpp kStoreScrub / kStoreCheck, k2_remote.py `fs scrub` / `fs check`).
+  var STORE_OP_SCRUB = 5, STORE_OP_CHECK = 6;
+  function fsStore(p, v, i) { return { files: p[i], records: v.getUint16(i + 1, true), bad: p[i + 3], blocks: p[i + 4] }; }
+  function decodeFsCheck(p) {
+    need(p, 16, "fs check");
+    var v = dv(p);
+    return { ok: !!p[0], floor_ok: !!p[1], used: v.getUint16(2, true), total: v.getUint16(4, true),
+      card_store: fsStore(p, v, 6), cable_store: fsStore(p, v, 11) };
+  }
+  function decodeFsScrub(p) {
+    need(p, 10, "fs scrub");
+    var v = dv(p);
+    return { ok: !!p[0], erased: v.getUint16(1, true), merged: p[3], dups: p[4], tmps: p[5], used: v.getUint16(6, true),
+      total: v.getUint16(8, true) };
+  }
   function decodeMemory(p) {
     need(p, 47, "memory");
     var v = dv(p), m = {};
@@ -688,8 +704,11 @@ var K2Proto = (function () {
     m.image_free = Math.max(m.flash_bytes - m.image_bytes, 0);
     m.level = memoryLevel(m);
     // card / Black Box storage (k2::fs::Rings), absent on older firmware
-    m.rings = p.length >= 52 ? name(["on", "run-not-free", "legacy-pending", "off"], p[47]) : null;
+    m.rings = p.length >= 52 ? name(["on", "run-not-free", "legacy-pending", "off", "cards-pending"], p[47]) : null;
     m.rings_addr = p.length >= 52 ? v.getUint32(48, true) : 0;
+    // the slowest store save since boot (memstat save_*), absent on older firmware and before the first save
+    m.slowest_save = p.length >= 58 && p[55] ? { ms: v.getUint16(52, true), erases: p[54],
+      store: name(["none", "cards", "saved cables", "other"], p[55]), bytes: v.getUint16(56, true) } : null;
     return m;
   }
   // POWER (0x37): state, force, bright_now, bright, dim_bright (u8), dim_after_s, off_after_s (u16), hclk_div, force_div, blocked, panel,
@@ -1271,6 +1290,11 @@ var K2Proto = (function () {
     return decodePdTrigger((await this.link.call(CMD.PD_ATTACH, payload)).payload);
   };
   K2Remote.prototype.memory = async function () { return decodeMemory((await this.link.call(CMD.MEMORY)).payload); };
+  K2Remote.prototype.fsCheck = async function () { return decodeFsCheck((await this.link.call(CMD.STORE, [STORE_OP_CHECK])).payload); };
+  // the repack runs inside the request: seconds on a full volume
+  K2Remote.prototype.fsScrub = async function () {
+    return decodeFsScrub((await this.link.call(CMD.STORE, [STORE_OP_SCRUB], { timeoutMs: 15000 })).payload);
+  };
   K2Remote.prototype.power = async function (o) { return decodePower((await this.link.call(CMD.POWER, powerSetBytes(o || {}))).payload); };
   K2Remote.prototype.match = async function () { return decodeMatch((await this.link.call(CMD.PD_MATCH)).payload); };
   K2Remote.prototype.pdStatus = async function () { return decodePdTrigger((await this.link.call(CMD.PD_TRIGGER_STATUS)).payload); };
@@ -2451,7 +2475,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodePower: decodePower, powerSetBytes: powerSetBytes, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,

@@ -1,41 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Report card store: the newest card per charger, as records of the report-card ring log on raw flash
-// (k2/core/ringlog.hpp, 22 sectors at flash::kCardRingBase). Pure logic over a ringlog::Ring, host-tested by
-// tests/test_report_card_store.cpp on a RAM flash that can lose power at any program or erase.
+// Report card store: the newest card per charger, records of the packed store in /rc (k2/core/packstore.hpp) keyed by
+// the card number. Pure logic over k2::fs::Fs, host-tested by tests/test_report_card_store.cpp on a RAM disk that can
+// lose power at any program or erase.
 //
-// Records (ring type byte):
-//   kRecCard  stamp u32, then the card as k2/chargertest/report_card.hpp frames it (4 byte header, kPayload, CRC16):
-//             260 bytes, 274 with the ring's framing, 7 to a sector. A Deep card may carry its Deep block (the spec summary,
-//             the SVOOC ceiling and the per-range sweep graphs, k2/chargertest/report_card_deep.hpp, at most 412 bytes) after
-//             the card: 260 + the block, 2 to a sector at the most. The block is what the share link carries; it never
-//             enters the 256 byte card, so every reader of the card is unchanged.
-//   kRecGone  fp u32: the charger's card was deleted (tombstone)
-// The latest record of a fingerprint wins: a save, a re-test, a repeat or a rename appends a new kRecCard (a rename keeps
-// the old stamp, so the card keeps its place), a delete appends a kRecGone. The stamp is a counter that grows with every
-// save: newest card = highest stamp. kMaxCards = 64 live cards; saving a new charger when full appends the new card, then a
-// kRecGone for the one with the lowest stamp. More live cards than that (a power cut between the two): the index keeps the
-// 64 highest stamps, the rest are never listed and are not carried forward. Two cards with one number: a current-format
-// card keeps it over an older-format one, then the higher stamp; the other is shown with one above the highest number in
-// use, written only by its own next save (renumber()).
-// A run whose results are identical to the stored card (same_results(), rule in report_card.hpp) is not stored as a
-// second copy: the stored card gets its repeat count (times) and the time of the latest repeat, with a new stamp.
-//
-// No write here erases: an append that finds no room fails (Err::Full). maintain() makes the room, one sector erase per
-// call, and only when the caller says erasing is fine now (no charger test, no PD Stress run, a quiet PD link): it erases
-// a dirty sector, or, when fewer than kSpare sectors are blank, copies the live cards of one sector to the head (into the
-// reserve if need be) and erases it. That sector is the oldest one when its cards fit the free room with one blank sector
-// to spare, else the one with the fewest bytes to carry (then its tombstones go along too, see keep()). A power cut
-// anywhere leaves the old record or the new one: a copy cut short is a torn record the scan skips, or a torn record
-// header that closes the sector it was written into (the spare blank sector is where the next pass goes), a finished
-// copy and its original are the same card. Two cuts in a row inside passes of a full ring can leave no room at all:
-// saves are refused then (Err::Full, logged) until a factory wipe.
-// Deep blocks: a rename or a repeat carries the block along (a repeat that brings a new one replaces it); a re-test without
-// one drops it. The kMaxDeep newest blocks are never shed: maintain() carries an older card forward without its block, so
-// the blocks give way to the cards when the ring needs room (12 blocks and 52 plain cards are 22 KB of the 34 KB the ring
-// keeps in use, so that always fits); a save that finds no room for its block is retried without it (the card matters more).
-// The in-RAM index (fingerprint, stamp, record address, number per card, 1 KB) is built on the first use and kept
-// up to date by every write of this object.
+// Record: stamp u32, then the card as k2/chargertest/report_card.hpp frames it (4 byte header, kPayload, CRC16): 260 bytes.
+// A Deep card may carry its Deep block (the spec summary, the SVOOC ceiling and the per-range sweep graphs,
+// k2/chargertest/report_card_deep.hpp) after the card: 260 + the block. The bytes are those of the report-card ring of older
+// builds, so its records move over unchanged (adopt()). The stamp is a counter that grows with every save: newest card =
+// highest stamp. A save, a re-test, a repeat replace the card's record with a new stamp; a rename keeps the stamp (the card
+// keeps its place). kMaxCards = 64: saving a new charger when full removes the card with the lowest stamp after the save.
+// Only the kMaxDeep newest Deep cards keep their block: a save that makes one more drops the oldest one's block (the card
+// stays). A run whose results are identical to the stored card (same_results(), rule in report_card.hpp) is not stored as
+// a second copy: the stored card gets its repeat count (times) and the time of the latest repeat, with a new stamp.
+// A charger test's card is first staged (stage()): the store works out its number, name and run count and writes the
+// record to its own file /rc.run (no database write while a run or a tool owns the link). merge() later moves it into the
+// database (the database first, then the run file goes; a merge that runs twice writes the same bytes). The staged card
+// reads like a stored one meanwhile; a boot merges a leftover run file.
+// The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -46,31 +28,28 @@
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
-#include "k2/core/ringlog.hpp"
-#include "k2/drivers/flash.hpp"
+#include "k2/core/fs.hpp"
+#include "k2/core/packstore.hpp"
 
 namespace k2::report_card {
 
 inline constexpr unsigned kMaxCards = 64;
-inline constexpr std::uint8_t kRingKind = flash::kCardRingKind;            // the ring's sector kind byte
-inline constexpr std::uint8_t kRecCard = 1, kRecGone = 2;
 inline constexpr std::size_t kRecBytes = 4 + kMaxRecord;                   // stamp + framed card: 260 (+ the Deep block when it has one)
+inline constexpr std::size_t kMaxRec = kRecBytes + deep::kMaxBlob;
 inline constexpr unsigned kMaxDeep = 12;                                    // cards that keep their Deep block (the newest)
-// Blank sectors only maintain() writes: one to carry cards forward into, the rest it never fills, because a power cut that
-// tears a record header closes the sector being written (see ringlog.hpp) and the next pass needs somewhere to go. Four, so
-// three cuts in a row inside carries of a full ring still leave room (two cuts could exhaust a reserve of 2; user,
-// 2026-11-12: bigger reserve).
-inline constexpr unsigned kRingReserve = 4;
-inline constexpr unsigned kSpare = kRingReserve + 1;                        // blank sectors maintain() keeps when it may
-static_assert(kRecBytes <= ringlog::kMaxPayload);
-static_assert(ringlog::per_sector(kRecBytes) == 7, "seven cards to a sector");
-static_assert(kRecBytes + deep::kMaxBlob <= ringlog::kMaxPayload, "a card with its worst Deep block is one record");
+inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
+inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
+// The work area a Store needs: the packed store's file buffer, then one record.
+inline constexpr std::size_t kWork = packstore::kWork + kMaxRec;
+static_assert(kMaxRec <= packstore::kMaxData, "a card with its worst Deep block is one record");
 
-enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full };
+enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full, Busy };   // Busy: the scratch arena is held, retry
 
 class Store {
 public:
-    explicit Store(ringlog::Ring& r) : ring_(r) {}
+    // `work`: hands out kWork bytes the store may use during a call (the device: the scratch arena under the caller's lease).
+    using Work = std::span<std::uint8_t> (*)();
+    Store(fs::Fs& f, Work work) : fs_(f), work_(work), db_(f, kDir, "card", packstore::kJournalFloor) {}
 
     // Newest first. Returns the number of cards written to out (at most out.size()).
     std::size_t list(std::span<Card> out) const;
@@ -79,86 +58,63 @@ public:
     bool find(std::uint32_t fp, Card& c) const;
     bool get(std::uint16_t card_no, Card& c) const;
     std::size_t count() const;
-    // Saves a finished run: keeps the number, user name and run count of an earlier card of the same
-    // charger (see inherit()). c comes back with card_no/runs/name filled in.
+    // Saves a finished run straight into the database: keeps the number, user name and run count of an earlier card of
+    // the same charger (see inherit()). c comes back with card_no/runs/name filled in.
     Err put(Card& c);
-    // The Deep block stored with card `card_no` (a view of the mapped flash: use it before the next write or maintenance),
-    // empty when the card has none.
-    std::span<const std::uint8_t> ext(std::uint16_t card_no) const;
-    // The same save with the caller's buffer for the card it replaces: prev holds the stored card of the same
-    // charger when `had` comes back true (read before the write, never modified by it), so a caller that wants
-    // that card for a delta does not read it a second time or keep a second Card on the stack beside this frame.
-    // `blk`: the run's Deep block (report_card::deep::build), empty for a run without one; see the header for what
-    // becomes of it on a repeat.
+    // The same save with the caller's buffer for the card it replaces: prev holds the stored card of the same charger when
+    // `had` comes back true. `blk`: the run's Deep block (report_card::deep::build), empty for a run without one.
     Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
+    // put() into the run file instead of the database (see the header); merge() moves it. A card still staged from an
+    // earlier run is merged first.
+    Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
+    bool staged() const;
+    // The staged card into the database, then the run file goes. Ok when there was none.
+    Err merge();
+    // The Deep block stored with card `card_no` copied into `buf` (>= deep::kMaxBlob bytes): the bytes it holds, empty when
+    // the card has none.
+    std::span<const std::uint8_t> ext(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     Err rename(std::uint16_t card_no, std::string_view name);
     Err remove(std::uint16_t card_no);
-
-    // One maintenance step (see the header); `may_erase`: no charger test, no PD Stress run, a quiet link. Returns true
-    // when it erased a sector.
-    bool maintain(bool may_erase);
-    // Blank sectors short of kSpare, or a dirty sector: maintain() has work.
-    bool needs_maintenance() const;
-    // Forget the index: the ring was rescanned or erased underneath (the factory wipe).
+    // A ring record of an older build (stamp, framed card, Deep block) as card `card_no`, skipped when the database holds
+    // that number already (a move cut short). Records are packed into whole new files (one write per file, not per card);
+    // adopt_end() writes the last one. Nothing else may run on the store between the first adopt() and adopt_end().
+    Err adopt(std::uint16_t card_no, std::span<const std::uint8_t> rec);
+    Err adopt_end();
+    // Forget the index: the files changed underneath (the factory wipe, a migration).
     void invalidate() { valid_ = false; }
+    // Boot, before any save: the packed store's settle() (a move cut short, .tmp leftovers).
+    packstore::Scrub settle();
+    packstore::Store& db() { return db_; }
 
 private:
-    // current: kFormat; deep: the record carries a Deep block
-    struct Ent { std::uint32_t fp, stamp, at; std::uint16_t card_no; bool current, deep; };
-    struct Order { std::array<std::uint8_t, kMaxCards> at; unsigned n = 0; };
+    // deep: the record carries a Deep block; staged: the record is the run file's
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, staged; };
+    struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
-    ringlog::Ring& ring_;
-    mutable std::array<Ent, kMaxCards> idx_;
-    mutable unsigned n_ K2_BSS_INIT(0);
-    mutable bool valid_ K2_BSS_INIT(false);
+    fs::Fs& fs_;
+    Work work_;
+    mutable packstore::Store db_;
+    mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
+    mutable unsigned n_ = 0;
+    mutable bool valid_ = false;
+    std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
 
+    std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
+    std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
     int by_fp(std::uint32_t fp) const;
-
-    // What maintain() carries forward out of a sector it erases: a card the index points at (returns its index entry),
-    // and, out of any sector but the oldest, the tombstone of a charger with no card now (kGone), since an older record
-    // of that charger may sit in an older sector. Anything else is dropped (kDrop).
-    static constexpr int kDrop = -2, kGone = -1;
-    // A card record: the stamp and the card, then nothing or a whole Deep block.
-    static bool is_card(const ringlog::Record& r);
-    // Whether card `i` keeps its Deep block when carried forward: only the kMaxDeep newest of those that have one.
-    bool block_kept(int i) const;
-    // The bytes of record `r` (index entry `i`, see keep()) that maintain() carries forward.
-    std::size_t carried(const ringlog::Record& r, int i) const;
-    int keep(const ringlog::Record& r, bool tail) const;
-    // Whether what sector `s` carries forward fits the head's rest and the blank sectors (the reserve too), records
-    // packed in order as append() packs them; `slack`: one blank sector left untouched, the room for the next pass when
-    // a power cut closes the sector this one writes.
-    bool fits(std::uint32_t s, bool slack, std::uint32_t& need) const;
-    // The sector maintain() gives back: the oldest live one when its cards fit with slack, else the one that carries the
-    // fewest bytes and fits with slack, else (after a power cut used the slack) the same without slack; 0 when none
-    // fits. The head is never one.
-    std::uint32_t victim() const;
-    unsigned lowest() const;
-    static const std::uint8_t* record_of(const std::uint8_t* payload) { return payload + 4; }
-
-    bool load(const Ent& e, Card& c) const;
-    // The payload of the card record at `at` (mapped flash) and its length, p == nullptr when it is not one any more.
-    struct View { const std::uint8_t* p = nullptr; std::size_t len = 0; };
-    View ring_view(std::uint32_t at) const;
-    std::span<const std::uint8_t> ext_of(const Ent& e) const;
-
-    // Builds the index from the whole ring, oldest record first: the latest record per fingerprint, tombstones remove.
-    void ensure() const;
-    // One card record into the index: replaces the fingerprint's entry; while the index is full the lowest stamp of the
-    // index and the new card is left out. noinline: the decoded Card lives on this frame only.
-    [[gnu::noinline]] void index_card(const ringlog::Record& r) const;
-    void drop_ent(std::uint32_t fp) const;
-    // Two cards with one card number (an older build handed the number out again while it could not read an older-format
-    // card): a current-format card keeps it over an older-format one, then the newer stamp wins; the other card is shown
-    // with one above the highest number in use. In RAM only: the card's next save stores it (load() hands the number out).
-    void renumber() const;
-    // Indexes into idx_, newest first (insertion sort, 64 entries at most).
+    int by_no(std::uint16_t no) const;
+    unsigned lowest(bool deep_only) const;
     Order order() const;
-
-    // `blk` may be a view of the card's own old record (a rename, a repeat): the old record stays on flash until a sector
-    // erase, which only maintain() does.
-    [[gnu::noinline]] Err write(const Card& c, std::uint32_t stamp, std::span<const std::uint8_t> blk = {});
-    Err gone(std::uint32_t fp);
+    // Reads the record of e into rec_buf(); its length (0 when it does not read).
+    std::size_t raw(const Ent& e) const;
+    bool load(const Ent& e, Card& c) const;
+    // One record (stamp, card, block) into the index; noinline: the decoded Card lives on this frame only.
+    [[gnu::noinline]] bool index(std::span<const std::uint8_t> rec, bool staged, std::uint16_t key) const;
+    void ensure() const;
+    // Works out the save (number, runs, name, repeat) and builds its record in rec_buf(); returns its length (0: Invalid).
+    [[gnu::noinline]] std::size_t prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk);
+    // The record in rec_buf()[0, n) into the database, then the cap and the Deep-block cap.
+    Err commit(std::uint16_t key, std::size_t n);
 };
 
 }  // namespace k2::report_card

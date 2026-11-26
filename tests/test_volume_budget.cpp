@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Volume budget (docs/ARCHITECTURE.md "Volume budget"): what every store of the littlefs volume costs at its cap, and what
-// the two ring logs beside it hold. Each littlefs store is filled alone on a large RAM disk (so none runs out) and must stay
+// the debug ring beside it holds. Each littlefs store is filled alone on a large RAM disk (so none runs out) and must stay
 // within its row of the table below, the same numbers as the document: a store that grows goes red here first. Then every
-// store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 111 blocks), in the order the device fills it,
-// and the journal of the largest plan must still fit. The report cards and the Black Box live in their own rings
-// (k2/core/ringlog.hpp): their rows are filled through their own classes on a RAM flash.
+// store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 105 blocks), in the order the device fills it,
+// and the journal of the largest plan must still fit. The cables and report cards are packed stores
+// (k2/core/packstore.hpp), filled through their own classes; the Black Box lives in the debug ring (k2/core/ringlog.hpp).
 //
 // Files of stores whose records need a whole subsystem to build (e-marker library, twins, transition captures, loop probe,
 // PD stress journal and saved results, the small settings files, the log snapshot) are written at their real paths with their real sizes
@@ -25,7 +25,6 @@
 #include "k2/drivers/flash.hpp"
 #include "k2/loopprobe/loop_probe.hpp"
 #include "k2/pd/emlib.hpp"
-#include "k2/pd/transcap_store.hpp"
 #include "k2/pdstress/journal.hpp"
 #include "k2/pdstress/pdstress_store.hpp"
 #include "k2/twin/library.hpp"
@@ -42,14 +41,13 @@ namespace {
 
 // The small records stay inline (no data block of their own, docs/ARCHITECTURE.md "Volume budget").
 static_assert(twin::kMaxFileBytes <= fs::kInlineMax);
-static_assert(transcap::kMetaBytes <= fs::kInlineMax);
 static_assert(rdintent::kSize <= fs::kInlineMax);
 static_assert(emlib::kFileSize <= fs::kInlineMax);
 
-constexpr std::uint32_t kBase = flash::kFsBlocks;           // 90: the volume before it grows
-constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 111: the volume of the ring layout
+constexpr std::uint32_t kBase = flash::kFsBlocks;           // 66: the volume before it grows
+constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 105: the volume of the debug-ring layout
 constexpr std::uint32_t kLarge = 512;                       // one store alone, never out of room
-static_assert(kBase == 90 && kVolume == 111);
+static_assert(kBase == 66 && kVolume == 105);
 
 struct Vol {
     std::uint32_t blocks;
@@ -102,30 +100,34 @@ bool fill_twin(fs::Fs& f) {
     }
     return true;
 }
+// Saved cables: records of the packed store in /emk (k2/core/packstore.hpp), one put per cable as a save writes them.
 bool fill_emk_sized(fs::Fs& f, std::size_t size) {
     if (f.mkdir(emlib::kDir) != fs::Err::Ok) return false;
+    emlib::Library lib(f);
+    std::vector<std::uint8_t> rec(size), work(packstore::kWork);
     for (unsigned i = 1; i <= emlib::kCapacity; ++i) {
-        char p[24];
-        std::snprintf(p, sizeof p, "/emk/%04u.emk", i);
-        if (put_file(f, p, size, std::uint8_t(i)) != fs::Err::Ok) return false;
+        for (std::size_t k = 0; k < size; ++k) rec[k] = std::uint8_t(k * 7 + i);
+        const packstore::Err e = lib.db().put(std::uint16_t(i), rec, work);
+        if (e == packstore::Err::Full && size == emlib::kMaxFileSize && i > 64) return true;
+        if (e != packstore::Err::Ok) return false;
     }
     return true;
 }
 bool fill_emk(fs::Fs& f) { return fill_emk_sized(f, emlib::kFileSize); }             // 98 B: a cable without a quirk block
-bool fill_emk_quirks(fs::Fs& f) { return fill_emk_sized(f, emlib::kMaxFileSize); }   // 517 B: every cable with a full quirk block
-// Transition captures: kMaxStored + 1 pairs (a save writes the new pair before it prunes the oldest). The .tcd is the delta
-// stream of a noisy 1920-sample ring, taken as 6 KB (3 data blocks); a quiet capture is much smaller.
-constexpr std::size_t kTcdBytes = 6 * 1024;
-bool fill_tcap(fs::Fs& f) {
-    if (f.mkdir(transcap::kDir) != fs::Err::Ok) return false;
-    for (unsigned i = 1; i <= transcap::kMaxStored + 1; ++i) {
-        char p[32];
-        std::snprintf(p, sizeof p, "/tcap/%08x.tcd", i);
-        if (put_file(f, p, kTcdBytes, std::uint8_t(i)) != fs::Err::Ok) return false;
-        std::snprintf(p, sizeof p, "/tcap/%08x.tci", i);
-        if (put_file(f, p, transcap::kMetaBytes, std::uint8_t(i)) != fs::Err::Ok) return false;
-    }
-    return true;
+// 517 B: every cable with a full quirk block. Two to a 1280 B file, 32 files: the store is Full at 64 such cables (open:
+// a 64-file mask would hold 128).
+bool fill_emk_quirks(fs::Fs& f) { return fill_emk_sized(f, emlib::kMaxFileSize); }
+// Report cards: kMaxCards cards in the packed store /rc, then re-tests of each (records move between files as they grow).
+rc::Card card(std::uint32_t fp, unsigned variant);
+std::span<std::uint8_t> card_work();
+bool fill_rc(fs::Fs& f) {
+    rc::Store s(f, card_work);
+    for (unsigned k = 0; k < 2; ++k)
+        for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+            rc::Card c = card(i * 2654435761u | 1u, k);
+            if (s.put(c) != rc::Err::Ok) return false;
+        }
+    return s.count() == rc::kMaxCards;
 }
 // The battery recorder's runs: a run's record (250 B, inline) per file in /bt, the newest store::kKeep (3) kept, written
 // through the store the way a device writes them (the oldest pruned before a new file): the directory's own pair, 2 blocks.
@@ -183,11 +185,11 @@ const Row kRows[] = {
     {"/ps/run.rec", fill_ps, 3, true},
     {"/ps results (8 x 1376 B + 1 in flight)", fill_psr, 11, true},
     {"/twin (12 x 129 B)", fill_twin, 4},
-    {"/tcap (4 + 1 in flight)", fill_tcap, 24},
-    {"/emk (140 x 98 B)", fill_emk, 54},
+    {"/emk (140 x 98 B, packed)", fill_emk, 14},
+    {"/rc (64 cards, packed)", fill_rc, 18},
     {"/jr (largest plan)", fill_journal, 7},
 };
-constexpr Row kEmkQuirks{"/emk (140 x 517 B, every quirk block full)", fill_emk_quirks, 152};
+constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};
 constexpr std::uint32_t kSuperblock = 2;
 
 std::uint32_t measure(const Row& r) {
@@ -208,7 +210,7 @@ void test_battery_runs_and_the_real_root() {
     namespace bt = k2::battery;
     const auto real_root = [](fs::Fs& f) {
         fill_settings(f);
-        for (const char* d : {"/lp", "/ps", "/twin", "/tcap", "/emk", "/jr"}) f.mkdir(d);
+        for (const char* d : {"/lp", "/ps", "/twin", "/emk", "/jr"}) f.mkdir(d);
         fill_log(f);
     };
     std::uint32_t now = 0, before = 0, root_only = 0;
@@ -262,16 +264,15 @@ const Row* all_stores_on(std::uint32_t blocks, std::uint32_t& free, bool pdstres
 }
 
 // The volume of the ring layout holds every littlefs store at its cap (typical e-marker files), the journal of the largest
-// plan last, with room to spare; the 90-block base volume does not (pinned: the reason the layout needs the run). The default
-// build has no PD Stress. A K2_PDSTRESS=1 (lab) build with every store at its cap is 2 blocks short since the battery runs
-// took their own pair (2026-11-24, open decision): only the largest charger journal, filled last, does not fit.
+// plan last, with 8 blocks to spare. The default build has no PD Stress; a K2_PDSTRESS=1 (lab) build fits too. With the
+// cables and cards packed and the transition captures in the debug ring, the 66-block base volume (a unit whose run is
+// not proven free) holds them all as well, with less to spare.
 void test_all_stores_on_one_volume() {
     std::uint32_t free = 0;
     CHECK_EQ(all_stores_on(kVolume, free) == nullptr, 1);
     CHECK_EQ(free >= 8, 1);
-    const Row* ps = all_stores_on(kVolume, free, true);
-    CHECK_COND(ps == nullptr || ps == &kRows[std::size(kRows) - 1]);
-    CHECK_EQ(all_stores_on(kBase, free) != nullptr, 1);
+    CHECK_EQ(all_stores_on(kVolume, free, true) == nullptr, 1);
+    CHECK_EQ(all_stores_on(kBase, free) == nullptr, 1);
 }
 
 // ---- the rings --------------------------------------------------------------------------------------------------------
@@ -283,33 +284,35 @@ rc::Card card(std::uint32_t fp, unsigned variant) {
     return c;
 }
 
-// The card ring: kMaxCards cards, then 400 re-tests of random cards with new results and idle maintenance between them (the
-// steady state of a used device). Every card stays listed, and the live cards take 10 of the 22 sectors at most when
-// compact (7 to a sector).
-void test_card_ring_budget() {
-    k2test::RamFlash disk;
-    ringlog::Ring ring(disk, flash::kCardRingBase, flash::kCardRingSectors, rc::kRingKind, rc::kRingReserve);
-    ring.scan();
-    rc::Store s(ring);
+// The card store (/rc, k2/chargertest/report_card_store.hpp): kMaxCards cards, then 400 re-tests of random cards with new
+// results (the steady state of a used device). Every card stays listed, the files take about one block per four cards,
+// and no save holds the main loop much past 250 ms (cost model of tests/ramdisk.hpp).
+std::array<std::uint8_t, rc::kWork> g_card_work;
+std::span<std::uint8_t> card_work() { return g_card_work; }
+void test_card_store_budget() {
+    k2test::RamDisk disk{kVolume};
+    fs::Fs f(disk, kVolume);
+    bool fm = false;
+    f.mount_or_format(fm);
+    rc::Store s(f, card_work);
     std::mt19937 rng(11);
     std::vector<std::uint32_t> fps;
     for (unsigned i = 0; i < rc::kMaxCards; ++i) fps.push_back(rng() | 1u);
     unsigned refused = 0;
+    double worst = 0;
     const auto put = [&](rc::Card& c) {
-        while (s.maintain(true)) {}
+        disk.reset_counters();
         if (s.put(c) != rc::Err::Ok) ++refused;
+        worst = std::max(worst, disk.cost_ms());
     };
     for (unsigned i = 0; i < rc::kMaxCards; ++i) { rc::Card c = card(fps[i], 0); put(c); }
     for (unsigned k = 1; k <= 400; ++k) { rc::Card c = card(fps[rng() % fps.size()], k); put(c); }
-    while (s.maintain(true)) {}
     CHECK_EQ(refused, 0u);
     CHECK_EQ(s.count(), std::size_t(rc::kMaxCards));
-    constexpr unsigned kCompact = (rc::kMaxCards + 6) / 7;
-    std::printf("[budget] card ring: %u cards, %u sectors live, %u blank of %u (compact: %u sectors), %llu erases for 464 saves\n",
-                unsigned(s.count()), ring.live(), ring.blank(), flash::kCardRingSectors, kCompact, (unsigned long long)disk.erases);
-    CHECK_EQ(kCompact, 10u);
-    CHECK_EQ(kCompact + rc::kSpare <= flash::kCardRingSectors, 1);
-    CHECK_EQ(ring.blank() >= rc::kSpare, 1);
+    const std::uint32_t blocks = s.db().blocks();
+    std::printf("[budget] card store: %u cards in %u blocks, worst save %.0f ms\n", unsigned(s.count()), unsigned(blocks), worst);
+    CHECK_EQ(blocks <= (rc::kMaxCards * (rc::kRecBytes + packstore::kOverhead) + packstore::kFileMax - 1) / packstore::kFileMax + 4, 1);
+    CHECK_EQ(worst < 300.0, 1);
 }
 
 // The Black Box ring: captures of a typical size (two to a sector) fill more than the 32 a boot lists; incompressible ones
@@ -348,7 +351,7 @@ int main() {
     test_each_store_within_its_budget();
     test_battery_runs_and_the_real_root();
     test_all_stores_on_one_volume();
-    test_card_ring_budget();
+    test_card_store_budget();
     test_bb_ring_budget();
     return test_report("test_volume_budget");
 }

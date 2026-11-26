@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Packed record store (see include/k2/core/packstore.hpp).
+#include "k2/core/packstore.hpp"
+
+#include <array>
+#include <cstring>
+
+#include "k2/core/ringlog.hpp"
+#include "k2/core/strpack.hpp"
+
+namespace k2::packstore {
+
+namespace {
+
+Clock g_clock = nullptr;
+Saved g_saved = nullptr;
+Slowest g_slowest;
+
+std::uint32_t now() { return g_clock ? g_clock() : 0; }
+std::uint16_t le16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
+void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
+bool newer(std::uint8_t a, std::uint8_t b) { return std::int8_t(std::uint8_t(a - b)) > 0; }
+
+// One parsed record of a file image.
+struct Rec {
+    std::size_t off, size;   // the whole framed record
+    std::uint16_t key;
+    std::uint8_t gen, src;
+    bool ok;                 // CRC matches
+    std::span<const std::uint8_t> data;
+};
+
+// Walks the records of a file image; v(rec) returns false to stop. A record running past the image ends the walk
+// (counted in `bad`).
+template <class V>
+void walk(std::span<const std::uint8_t> img, V&& v, unsigned* bad = nullptr) {
+    std::size_t off = 0;
+    while (off + kOverhead <= img.size()) {
+        const std::uint8_t* p = &img[off];
+        const std::size_t len = le16(p + 2);
+        if (off + kOverhead + len > img.size()) break;
+        const std::uint16_t crc = ringlog::crc16(0xFFFF, {p, kHeader + len});
+        Rec r{off, kOverhead + len, le16(p), p[4], p[5], crc == le16(p + kHeader + len), {p + kHeader, len}};
+        if (!r.ok && bad) ++*bad;
+        if (!v(r)) return;
+        off += r.size;
+    }
+    if (off != img.size() && bad) ++*bad;
+}
+
+// Sets the src byte of the record at p (framed, size bytes) and its CRC.
+void restamp(std::uint8_t* p, std::size_t size, std::uint8_t src) {
+    p[5] = src;
+    put16(p + size - kCrc, ringlog::crc16(0xFFFF, {p, size - kCrc}));
+}
+
+// Removes the record [off, off + size) from an image of n bytes; returns the new size.
+std::size_t cut(std::span<std::uint8_t> img, std::size_t n, std::size_t off, std::size_t size) {
+    std::memmove(&img[off], &img[off + size], n - off - size);
+    return n - size;
+}
+
+// Clears every src mark of an image (all moves before this boot's settle() are resolved).
+void unmark(std::span<std::uint8_t> img, std::size_t n) {
+    walk(img.first(n), [&](const Rec& r) {
+        if (r.ok && r.src != kNoSrc) restamp(&img[r.off], r.size, kNoSrc);
+        return true;
+    });
+}
+
+}  // namespace
+
+const char* err_name(Err e) {
+    switch (e) {
+    case Err::Ok: return "ok";
+    case Err::NotFound: return K2_P("not found");
+    case Err::Full: return K2_P("full");
+    case Err::Floor: return K2_P("journal floor");
+    case Err::TooBig: return K2_P("too big");
+    case Err::Flash: return K2_P("flash error");
+    }
+    return "?";
+}
+
+const Slowest& slowest() { return g_slowest; }
+void set_hooks(Clock c, Saved s) {
+    g_clock = c;
+    g_saved = s;
+}
+
+std::size_t frame(std::span<std::uint8_t> out, std::uint16_t key, std::uint8_t gen, std::uint8_t src, std::span<const std::uint8_t> data) {
+    const std::size_t n = kOverhead + data.size();
+    if (out.size() < n || data.size() > kMaxData) return 0;
+    put16(&out[0], key);
+    put16(&out[2], std::uint16_t(data.size()));
+    out[4] = gen;
+    out[5] = src;
+    if (!data.empty()) std::memmove(&out[kHeader], data.data(), data.size());
+    put16(&out[kHeader + data.size()], ringlog::crc16(0xFFFF, out.first(kHeader + data.size())));
+    return n;
+}
+
+void Store::path(unsigned i, char (&p)[fs::kPathMax]) const {
+    const std::size_t d = std::strlen(dir_);
+    std::memcpy(p, dir_, d);
+    p[d] = '/';
+    p[d + 1] = char('0' + i / 10);
+    p[d + 2] = char('0' + i % 10);
+    std::memcpy(p + d + 3, ".pk", 4);
+}
+
+Store::Dir Store::scan() const {
+    Dir d;
+    fs_.list(dir_, [&](const fs::Info& i) {
+        if (i.dir || std::strlen(i.name) != 5 || std::memcmp(i.name + 2, ".pk", 3) != 0) return true;
+        if (i.name[0] < '0' || i.name[0] > '9' || i.name[1] < '0' || i.name[1] > '9') return true;
+        const unsigned k = unsigned(i.name[0] - '0') * 10 + unsigned(i.name[1] - '0');
+        if (k < kMaxFiles) {
+            d.mask |= 1u << k;
+            d.size[k] = std::uint16_t(i.size > 0xFFFF ? 0xFFFF : i.size);
+        }
+        return true;
+    });
+    return d;
+}
+
+bool Store::load(unsigned i, std::span<std::uint8_t> work, std::size_t& n) const {
+    char p[fs::kPathMax];
+    path(i, p);
+    n = 0;
+    if (fs_.read_file(p, work, n) == fs::Err::Ok) return true;
+    n = 0;
+    return false;
+}
+
+unsigned Store::each_raw(std::span<std::uint8_t> work, Visit v, void* ctx) const {
+    const Dir d = scan();
+    unsigned seen = 0;
+    bool go = true;
+    for (unsigned i = 0; i < kMaxFiles && go; ++i) {
+        std::size_t n;
+        if (!(d.mask >> i & 1) || !load(i, work, n)) continue;
+        walk(work.first(n), [&](const Rec& r) {
+            if (!r.ok) return true;
+            ++seen;
+            return go = v(ctx, r.key, r.data);
+        });
+    }
+    return seen;
+}
+
+Err Store::get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const {
+    Err e = Err::NotFound;
+    n = 0;
+    each(work, [&](std::uint16_t k, std::span<const std::uint8_t> d) {
+        if (k != key) return true;
+        n = d.size();
+        if (d.size() > out.size()) {
+            e = Err::TooBig;
+        } else {
+            std::memcpy(out.data(), d.data(), d.size());
+            e = Err::Ok;
+        }
+        return false;
+    });
+    return e;
+}
+
+Store::Hit Store::find(std::uint16_t key, const Dir& d, std::span<std::uint8_t> work) const {
+    Hit h;
+    for (unsigned i = 0; i < kMaxFiles && h.file < 0; ++i) {
+        std::size_t n;
+        if (!(d.mask >> i & 1) || !load(i, work, n)) continue;
+        walk(work.first(n), [&](const Rec& r) {
+            if (!r.ok || r.key != key) return true;
+            h = {int(i), r.off, r.size, r.gen, n};
+            return false;
+        });
+    }
+    return h;
+}
+
+void Store::begin() {
+    t0_ = now();
+    e0_ = fs_.erase_count();
+    b0_ = fs_.prog_bytes();
+}
+
+void Store::end() {
+    last_ = {now() - t0_, fs_.erase_count() - e0_, fs_.prog_bytes() - b0_};
+    if (g_slowest.tag == nullptr || last_.ms > g_slowest.cost.ms) g_slowest = {last_, tag_};
+    if (g_saved) g_saved(tag_, last_);
+}
+
+Err Store::commit(unsigned i, std::span<const std::uint8_t> bytes) {
+    char p[fs::kPathMax];
+    path(i, p);
+    fs::Err e;
+    if (bytes.empty()) {
+        e = fs_.remove(p);
+        if (e == fs::Err::NotFound) e = fs::Err::Ok;
+    } else {
+        e = fs_.mkdir(dir_);
+        if (e == fs::Err::Ok) e = fs_.write_file(p, bytes);
+    }
+    return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+}
+
+bool Store::floor_ok() { return fs_.keeps_floor(floor_); }
+
+Err Store::drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::uint8_t> work) {
+    std::size_t n;
+    if (!load(i, work, n)) return Err::Ok;
+    Rec hit{};
+    bool found = false;
+    walk(work.first(n), [&](const Rec& r) {
+        if (!r.ok || r.key != key || newer(r.gen, gen)) return true;
+        hit = r;
+        found = true;
+        return false;
+    });
+    if (!found) return Err::NotFound;
+    n = cut(work, n, hit.off, hit.size);
+    return commit(i, work.first(n));
+}
+
+Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work) {
+    if (data.size() > kMaxData) return Err::TooBig;
+    if (work.size() < kWork) return Err::TooBig;
+    if (!settled_) settle(work);
+    begin();
+    Dir d;
+    Hit h;
+    const std::size_t rec = kOverhead + data.size();
+    int dst = -1;
+    for (;;) {
+        d = scan();
+        h = find(key, d, work);           // work holds file h.file when found
+        const bool grows = h.file < 0 || rec > h.len;
+        if (grows && !floor_ok()) return Err::Floor;
+        // In place: the file that has it, when the new record fits there.
+        if (h.file >= 0 && h.n - h.len + rec <= kFileMax) {
+            std::size_t n = cut(work, h.n, h.off, h.len);
+            unmark(work, n);
+            n += frame(work.subspan(n), key, std::uint8_t(h.gen + 1), kNoSrc, data);
+            const Err e = commit(unsigned(h.file), work.first(n));
+            if (e == Err::Ok) end();
+            return e;
+        }
+        // Elsewhere: the fullest other file it fits, else the first free name.
+        for (unsigned i = 0; i < kMaxFiles; ++i) {
+            if (!(d.mask >> i & 1) || int(i) == h.file || d.size[i] + rec > kFileMax) continue;
+            if (dst < 0 || d.size[i] > d.size[dst]) dst = int(i);
+        }
+        for (unsigned i = 0; i < kMaxFiles && dst < 0; ++i)
+            if (!(d.mask >> i & 1)) dst = int(i);
+        if (dst >= 0) break;
+        // Every name taken: merge the two smallest files that fit one (it frees a name), then look again.
+        if (const Err e = merge_one(work); e != Err::Ok) return e == Err::NotFound ? Err::Full : e;
+    }
+    std::size_t n = 0;
+    if (d.mask >> dst & 1) load(unsigned(dst), work, n);
+    unmark(work, n);
+    n += frame(work.subspan(n), key, std::uint8_t(h.file >= 0 ? h.gen + 1 : 0), h.file >= 0 ? std::uint8_t(h.file) : kNoSrc, data);
+    Err e = commit(unsigned(dst), work.first(n));
+    if (e == Err::Ok && h.file >= 0 && (e = drop(unsigned(h.file), key, h.gen, work)) != Err::Ok) settled_ = false;   // two copies now
+    if (e == Err::Ok) end();
+    return e;
+}
+
+Err Store::remove(std::uint16_t key, std::span<std::uint8_t> work) {
+    if (!settled_) settle(work);
+    begin();
+    const Dir d = scan();
+    const Hit h = find(key, d, work);
+    if (h.file < 0) return Err::NotFound;
+    std::size_t n = cut(work, h.n, h.off, h.len);
+    unmark(work, n);
+    const Err e = commit(unsigned(h.file), work.first(n));
+    if (e == Err::Ok) end();
+    return e;
+}
+
+Err Store::add_file(std::span<const std::uint8_t> image) {
+    if (image.empty() || image.size() > kFileMax) return Err::TooBig;
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (d.mask >> i & 1) continue;
+        begin();
+        const Err e = commit(i, image);
+        if (e == Err::Ok) end();
+        return e;
+    }
+    return Err::Full;
+}
+
+Err Store::clear() {
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i)
+        if (d.mask >> i & 1)
+            if (const Err e = commit(i, {}); e != Err::Ok) return e;
+    return Err::Ok;
+}
+
+Stats Store::stats(std::span<std::uint8_t> work) const {
+    Stats s;
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        std::size_t n;
+        if (!(d.mask >> i & 1)) continue;
+        ++s.files;
+        s.bytes += d.size[i];
+        s.blocks += d.size[i] > fs::kInlineMax;
+        if (!load(i, work, n)) {
+            ++s.bad;
+            continue;
+        }
+        walk(work.first(n), [&](const Rec& r) {
+            s.records += r.ok;
+            return true;
+        }, &s.bad);
+    }
+    return s;
+}
+
+Scrub Store::settle(std::span<std::uint8_t> work) {
+    Scrub s;
+    settled_ = true;
+    fs_.list(dir_, [&](const fs::Info& i) {
+        const std::size_t l = std::strlen(i.name);
+        s.tmps += !i.dir && l > 4 && std::memcmp(i.name + l - 4, ".tmp", 4) == 0;
+        return true;
+    });
+    if (s.tmps) fs_.clean_tmp(dir_);
+    // The copies a move left: a record marked with its source file, whose source still holds the key at a gen not newer.
+    struct Mark { std::uint16_t key; std::uint8_t gen, src; };
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        // In batches: drop() reuses the work buffer, so file i is read again for the next batch.
+        for (unsigned skip = 0, k = 1; k != 0; skip += k) {
+            std::array<Mark, 8> m;
+            unsigned seen = 0;
+            std::size_t n;
+            k = 0;
+            if (!load(i, work, n)) break;
+            walk(work.first(n), [&](const Rec& r) {
+                if (!r.ok || r.src >= kMaxFiles || r.src == i || seen++ < skip) return true;
+                m[k++] = {r.key, r.gen, r.src};
+                return k < m.size();
+            });
+            for (unsigned j = 0; j < k; ++j) {
+                if (!(d.mask >> m[j].src & 1)) continue;
+                const Err e = drop(m[j].src, m[j].key, m[j].gen, work);
+                if (e == Err::Ok) ++s.dups;
+                else if (e != Err::NotFound) s.err = e;
+            }
+        }
+    }
+    if (s.err != Err::Ok) settled_ = false;
+    return s;
+}
+
+Err Store::merge_one(std::span<std::uint8_t> work) {
+    const Dir d = scan();
+    int a = -1, b = -1;
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        for (unsigned j = i + 1; j < kMaxFiles; ++j) {
+            if (!(d.mask >> j & 1) || d.size[i] + d.size[j] > kFileMax) continue;
+            if (a < 0 || d.size[i] + d.size[j] < d.size[a] + d.size[b]) {
+                a = int(i);
+                b = int(j);
+            }
+        }
+    }
+    if (a < 0) return Err::NotFound;
+    std::size_t na, nb;
+    if (!load(unsigned(a), work, na) || !load(unsigned(b), work.subspan(na), nb)) return Err::Flash;
+    unmark(work, na);
+    walk(work.subspan(na, nb), [&](const Rec& r) {
+        if (r.ok) restamp(&work[na + r.off], r.size, std::uint8_t(b));
+        return true;
+    });
+    if (const Err e = commit(unsigned(a), work.first(na + nb)); e != Err::Ok) return e;
+    if (const Err e = commit(unsigned(b), {}); e != Err::Ok) {
+        settled_ = false;   // two copies now
+        return e;
+    }
+    return Err::Ok;
+}
+
+Scrub Store::scrub(std::span<std::uint8_t> work) {
+    Scrub s = settle(work);
+    if (s.err != Err::Ok) return s;
+    for (;;) {
+        begin();
+        const Err e = merge_one(work);
+        if (e == Err::NotFound) return s;
+        if ((s.err = e) != Err::Ok) return s;
+        end();
+        ++s.merged;
+    }
+}
+
+std::uint32_t Store::blocks() const {
+    const Dir d = scan();
+    std::uint32_t n = 0;
+    for (unsigned i = 0; i < kMaxFiles; ++i) n += (d.mask >> i & 1) && d.size[i] > fs::kInlineMax;
+    return n;
+}
+
+}  // namespace k2::packstore

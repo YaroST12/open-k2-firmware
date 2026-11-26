@@ -36,6 +36,10 @@ inline constexpr std::uint32_t kInlineMax = kCache < kBlockSize / 8 ? kCache : k
 inline constexpr std::size_t kPathMax = 48;
 
 enum class Err : std::uint8_t { Ok, NotFound, NoSpace, Corrupt, Io, Invalid, TooBig, Exists, NotReady };
+
+// The free blocks every other store leaves: the largest charger-test journal (/jr), so a run can always start (pinned by
+// tests/test_volume_budget.cpp). A save that would cut into it refuses with a "Storage full" error.
+inline constexpr std::uint32_t kJournalFloor = 7;
 const char* err_name(Err e);
 
 // Block device seam. Return 0 on success, kIoFail or kIoCorrupt (a bad block: littlefs relocates it).
@@ -58,15 +62,12 @@ struct Info {
 class Fs {
 public:
     // `block_count`: the size a plain format() gives. `grown_blocks` (0 = none): the one larger size the volume may grow
-    // to (grow()). `wide_blocks` (0 = none): an older, larger size that still mounts (so it can be emptied above
-    // grown_blocks and shrunk, k2/core/fs_migrate.hpp) but is never formatted or grown to. The device must answer every
-    // block below the largest.
-    Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks = 0, std::uint32_t wide_blocks = 0);
+    // to (grow()). The device must answer every block below the larger.
+    Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks = 0);
     Fs(const Fs&) = delete;
     Fs& operator=(const Fs&) = delete;
 
-    // Mounts a volume whose superblock says block_count, grown_blocks or wide_blocks; any other size is Err::Invalid
-    // (not mounted).
+    // Mounts a volume whose superblock says block_count or grown_blocks; any other size is Err::Invalid (not mounted).
     Err mount();
     // Formats at `blocks` (0 = block_count; otherwise block_count or grown_blocks).
     Err format(std::uint32_t blocks = 0);
@@ -107,32 +108,26 @@ public:
     // The mounted volume's size (block_count or grown_blocks); block_count while not mounted.
     std::uint32_t block_count() const { return mounted_ ? std::uint32_t(lfs_.block_count) : blocks_; }
     bool grown() const { return grown_ > blocks_ && block_count() == grown_; }
-    // Mounted at the older, wider size (wide_blocks): it waits to be shrunk to grown_blocks.
-    bool wide() const { return mounted_ && wide_ != 0 && block_count() == wide_; }
     // Grows the mounted volume to grown_blocks (one superblock commit, atomic: a power cut leaves the old size or the
     // new one). The caller proves first that the new blocks hold nothing that is not ours. A failed commit unmounts
     // and remounts, so the in-memory size never runs ahead of the superblock.
     Err grow();
-    // From now on a program or an erase of a block at or above `block` answers as a bad block, so littlefs writes what it
-    // was about to put there into another block (0 = off). k2/core/fs_migrate.hpp rewrites a wide volume under a fence at
-    // grown_blocks until nothing above it is in use, then shrink()s it.
-    void fence(std::uint32_t block) { fence_ = block; }
-    // Blocks in use at or above `block` (a walk of the whole tree; ~0u when the walk fails).
-    std::uint32_t used_from(std::uint32_t block);
-    // Rewrites every metadata pair into its other block (lfs_fs_gc with the smallest compaction threshold); under a fence a
-    // pair whose other block lies above it moves to a new block. Two rounds move both blocks of every pair below the fence.
+    // Rewrites every metadata pair into its other block (lfs_fs_gc with the smallest compaction threshold).
     Err compact();
     // Non-destructive free-block scrub: makes metadata consistent, traverses all in-use blocks, and cleanly erases any
     // unallocated block that is not all 0xFF (such as a page left partially erased by a power cut).
     Err scrub_free_blocks(std::uint32_t& erased);
-    // Shrinks a mounted wide volume to grown_blocks (one superblock commit, atomic) and remounts it. Err::Exists while a
-    // block at or above grown_blocks is still in use (nothing changes then).
-    Err shrink();
     // Blocks in use. The first call after a change walks the whole tree (every metadata block, tens of ms on a full volume);
     // later calls answer from memory until a write, append, remove, rename, mkdir, format or remount through this object.
     std::uint32_t used_blocks();
+    // True when one more block still leaves `floor` free (always true for 0).
+    bool keeps_floor(std::uint32_t floor = kJournalFloor);
     // True while used_blocks() answers from memory (no walk): a caller that must never walk asks this first.
     bool used_known() const { return mounted_ && used_known_; }
+
+    // Erases and programmed bytes through this volume since boot (wrapping): a save's cost is the difference.
+    std::uint32_t erase_count() const { return erases_; }
+    std::uint32_t prog_bytes() const { return prog_bytes_; }
 
     lfs_t& raw() { return lfs_; }
 
@@ -148,11 +143,11 @@ private:
     BlockDevice& dev_;
     std::uint32_t blocks_;
     std::uint32_t grown_;
-    std::uint32_t wide_;
-    std::uint32_t fence_ K2_BSS_INIT(0);
     bool mounted_ K2_BSS_INIT(false);
     bool used_known_ K2_BSS_INIT(false);
     std::uint32_t used_ K2_BSS_INIT(0);
+    std::uint32_t erases_ K2_BSS_INIT(0);
+    std::uint32_t prog_bytes_ K2_BSS_INIT(0);
     lfs_t lfs_ K2_BSS_ZERO;
     lfs_config cfg_ K2_BSS_ZERO;
     lfs_file_config fcfg_ K2_BSS_ZERO;

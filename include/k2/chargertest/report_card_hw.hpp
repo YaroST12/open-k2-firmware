@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Report card store bound to the real flash (src/chargertest/report_card_hw.cpp): the report-card ring log
-// (k2::fs::card_ring()). Every call runs from the main loop (never from an ISR); a save is one ring record (no erase).
+// Report card store bound to the real volume (src/chargertest/report_card_hw.cpp): the packed store in /rc
+// (k2/chargertest/report_card_store.hpp). Every call runs from the main loop (never from an ISR) and leases the scratch arena
+// for the store's work area. Saves are refused until open() (the boot moved the cards of an older ring layout over).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +11,7 @@
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_store.hpp"
+#include "k2/core/packstore.hpp"
 
 namespace k2::report_card::hw {
 
@@ -19,13 +21,29 @@ std::uint32_t generation();                      // bumped by every successful w
 bool find(std::uint32_t fp, Card& c);
 bool get(std::uint16_t card_no, Card& c);
 Err put(Card& c);                                // see Store::put
-Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});   // same, with the caller's buffer for the card it replaces and a Deep run's block (Store::put)
-std::span<const std::uint8_t> ext(std::uint16_t card_no);   // the Deep block stored with a card (mapped flash, use it at once), empty when none
+// A finished run's card: staged into its run file (Store::stage), merged into the database by poll() once the link is
+// quiet. prev/had: the card it replaces; blk: a Deep run's block. Busy: the scratch arena is held, the caller retries.
+Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
+// The Deep block stored with a card (a copy, valid until the next ext call), empty when none.
+std::span<const std::uint8_t> ext(std::uint16_t card_no);
 Err rename(std::uint16_t card_no, std::string_view name);
 Err remove(std::uint16_t card_no);
 Context context();                               // firmware hash, boot counter and uptime for a new card
-// Main loop: one maintenance erase of the ring when it needs one and `may_erase` (no charger test, no PD Stress run, a
-// quiet PD link), at most one per second (Store::maintain).
-void poll(bool may_erase);
+// Main loop: merges a staged card when `may_write` (no charger test, no PD Stress run, a quiet PD link) and the scratch
+// arena is free.
+void poll(bool may_write);
+// Boot (k2::fs::open_stores): saves allowed from now on (`ready`), a leftover run file merged.
+void open(bool ready);
+bool ready();
+bool full();   // the staged card waits: its merge was refused for room
+// The memory readout: cards and the volume blocks their files take, a staged card waiting.
+struct Info {
+    std::uint16_t cards = 0, blocks = 0;
+    bool staged = false;
+};
+Info info();
+// The store itself, for the remote scrub/check ops (under the caller's lease) and the ring move at boot.
+Store& store();
+std::span<std::uint8_t> work();
 
 }  // namespace k2::report_card::hw

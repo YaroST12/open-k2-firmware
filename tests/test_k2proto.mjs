@@ -2381,6 +2381,25 @@ test("memory: the 52-byte payload carries the card/BB storage state", () => {
   assert.equal(m.rings_addr, 0x080E5000);
 });
 
+test("memory: the 58-byte payload carries the slowest save", () => {
+  const m = P.decodeMemory(Uint8Array.from([...MEMORY, 0x01, 0x00, 0x50, 0x0E, 0x08, 0x2C, 0x01, 0x03, 0x01, 0x00, 0x30]));
+  assert.deepEqual(m.slowest_save, { ms: 300, erases: 3, store: "cards", bytes: 12288 });
+  assert.equal(P.decodeMemory(Uint8Array.from([...MEMORY, 0, 0, 0, 0, 0])).slowest_save, null, "52 bytes: older firmware");
+  assert.equal(P.decodeMemory(Uint8Array.from([...MEMORY, ...new Array(11).fill(0)])).slowest_save, null, "no save yet");
+});
+
+// Store ops 5 (scrub) and 6 (check): the same vectors as tests/test_remote_proto.cpp and tests/test_k2_remote_fs.py.
+test("fs check / fs scrub: decode", () => {
+  assert.equal(P.CMD.STORE, 0x60);
+  assert.deepEqual([P.STORE_OP_SCRUB, P.STORE_OP_CHECK], [5, 6]);
+  const c = P.decodeFsCheck(Uint8Array.from([1, 1, 40, 0, 105, 0, 3, 30, 0, 0, 1, 2, 12, 0, 0, 1]));
+  assert.deepEqual(c, { ok: true, floor_ok: true, used: 40, total: 105,
+    card_store: { files: 3, records: 30, bad: 0, blocks: 1 }, cable_store: { files: 2, records: 12, bad: 0, blocks: 1 } });
+  const s = P.decodeFsScrub(Uint8Array.from([1, 4, 0, 2, 1, 0, 38, 0, 105, 0]));
+  assert.deepEqual(s, { ok: true, erased: 4, merged: 2, dups: 1, tmps: 0, used: 38, total: 105 });
+  assert.throws(() => P.decodeFsCheck(Uint8Array.from([1, 1, 40])));
+});
+
 test("memory: only the file storage warns, under 20 % and 10 % free; unknown until the firmware has polled", () => {
   // 146 blocks: 30 free is 20.5 % (fine), 29 is 19.9 % (caution), 15 is 10.3 % (caution), 14 is 9.6 % (error)
   const free = (n, low = 7400) => P.decodeMemory(memWith(low, 3, { 32: 146 - n })).level;
