@@ -734,6 +734,9 @@ static_assert(cmd_ids_unique(), "two remote commands share one request id");
 // The dispatcher and Remote::action both ask this one function.
 constexpr uint8_t kActionFcScan = 4;
 constexpr bool action_needs_confirm(uint8_t id) { return id == kActionFcScan; }
+// 7 TwinSave (K2_TWIN, Link > Sink "Save as twin"): saves the device record the K2 holds; with none it asks the device inline,
+// which resets the link: without the confirm byte that answers NeedConfirm (Remote::action), never a reset.
+constexpr uint8_t kActionTwinSave = 7;
 
 constexpr uint8_t kPdFlagConfirm = 1 << 0;
 // Lab-only (k2_remote `pd request --over-load`, never the UI / WebHID / charger test): lift the inline

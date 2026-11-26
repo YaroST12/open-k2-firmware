@@ -1523,6 +1523,9 @@ class ActivePd(unittest.TestCase):
         a = kr.build_parser().parse_args(["identify-device", "--confirm"])
         self.assertTrue(a.confirm)
         self.assertEqual(kr.ACTIONS["identify"], 6)
+        self.assertEqual(kr.ACTIONS["twin-save"], 7)   # remote::kActionTwinSave
+        a = kr.build_parser().parse_args(["action", "twin-save", "--confirm"])
+        self.assertEqual((a.name, a.confirm), ("twin-save", True))
         a = kr.build_parser().parse_args(["pd", "attach"])
         self.assertEqual((a.pd_cmd, a.mv, a.ma, a.confirm), ("attach", 5000, 0, False))
         a = kr.build_parser().parse_args(["pd", "attach", "12000", "--confirm"])
