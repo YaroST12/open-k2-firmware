@@ -101,6 +101,8 @@ struct GrowEnv {
         return true;
     }
     void open_run() { flash::open_fs_run(); }
+    const std::uint8_t* view(std::uint32_t a) { return flash::store_view(a); }
+    bool erase(std::uint32_t a) { return flash::store_erase(a) == flash::Status::Ok; }
 };
 
 }  // namespace

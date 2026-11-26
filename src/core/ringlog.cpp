@@ -14,10 +14,6 @@ std::uint32_t get32(const std::uint8_t* p) {
 void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
 void put32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; i++) p[i] = std::uint8_t(v >> (8 * i)); }
 
-bool header_ok(const std::uint8_t* p, std::uint8_t kind) {
-    return get16(p) == kSectorMagic && p[2] == kind && p[3] == kVersion && get16(p + 8) == crc16(0xFFFF, {p, 8});
-}
-
 }  // namespace
 
 bool Ring::blank_range(std::uint32_t addr, std::uint32_t len) const {

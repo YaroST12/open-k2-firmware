@@ -11,6 +11,7 @@
 
 #include "k2/core/fs.hpp"
 #include "k2/core/fs_grow.hpp"
+#include "k2/core/ringlog.hpp"
 #include "k2/drivers/flash.hpp"
 #include "ramdisk.hpp"
 #include "test_util.h"
@@ -147,8 +148,52 @@ struct Env {
         return true;
     }
     void open_run() { d.open = true; ++opens; }
+    const std::uint8_t* view(std::uint32_t a) { return &d.at(a); }
+    bool erase(std::uint32_t sector) {
+        if (!d.open) { ++d.violations; return false; }
+        ++erases;
+        std::memset(&d.at(sector), 0xFF, flash::kSectorSize);
+        return true;
+    }
+    int erases = 0;
 };
 static_assert(fsgrow::Env<Env>);
+
+// The rings' own seam over the same image (what fs_flash's FlashIo is on the device), unguarded: it stages old records.
+struct RunIo final : ringlog::Io {
+    GuardedDisk& d;
+    explicit RunIo(GuardedDisk& g) : d(g) {}
+    const std::uint8_t* view(std::uint32_t a) override { return &d.at(a); }
+    bool program(std::uint32_t a, std::span<const std::uint8_t> p) override { std::memcpy(&d.at(a), p.data(), p.size()); return true; }
+    bool erase_sector(std::uint32_t a) override { std::memset(&d.at(a), 0xFF, flash::kSectorSize); return true; }
+};
+
+// Records of an earlier grown layout left in both rings: 3 card records (two sectors), 2 Black Box records.
+void stage_rings(GuardedDisk& d) {
+    RunIo io(d);
+    ringlog::Ring cards(io, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
+    ringlog::Ring bb(io, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
+    cards.scan();
+    bb.scan();
+    const std::uint8_t rec[1500] = {7};
+    for (int i = 0; i < 3; ++i) CHECK_EQ(cards.append(1, rec), 1);
+    for (int i = 0; i < 2; ++i) CHECK_EQ(bb.append(1, {rec, 64}), 1);
+}
+
+// The rings as the next boot scans them: the records of each, nothing dirty.
+void check_rings(GuardedDisk& d, unsigned card_recs, unsigned bb_recs) {
+    RunIo io(d);
+    ringlog::Ring cards(io, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
+    ringlog::Ring bb(io, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
+    cards.scan();
+    bb.scan();
+    unsigned nc = 0, nb = 0;
+    cards.each([&](const ringlog::Record&) { ++nc; return true; });
+    bb.each([&](const ringlog::Record&) { ++nb; return true; });
+    CHECK_EQ(nc, card_recs);
+    CHECK_EQ(nb, bb_recs);
+    CHECK_EQ(cards.dirty() + bb.dirty(), 0u);
+}
 
 // A 90-block volume as the device has it today: the legacy wipe done, a few files. `churn` rewrites of a small root
 // file fill the superblock pair to different levels, so the grow's commit appends, compacts or splits it.
@@ -237,6 +282,67 @@ void test_no_grow_before_the_legacy_wipe() {
     CHECK_EQ(int(fsgrow::grow(f, env).outcome), int(fsgrow::Outcome::LegacyPending));
     CHECK_EQ(f.block_count(), kBase);
     CHECK_EQ(env.opens, 0);
+}
+
+// The rings' sectors of an earlier grown layout are ours: a valid header of the ring's own kind does not block the grow,
+// and the rings scan with their old records after it. Anything else in a ring sector still blocks.
+void test_our_rings_do_not_block_the_grow() {
+    {
+        GuardedDisk d;
+        make_base_volume(d);
+        stage_rings(d);
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        CHECK_EQ(fsgrow::mount(f, env, formatted) == fs::Err::Ok, 1);
+        const fsgrow::Result r = fsgrow::grow(f, env);
+        CHECK_EQ(int(r.outcome), int(fsgrow::Outcome::Grown));
+        CHECK_EQ(f.block_count(), kGrown);
+        check_files(f);
+        check_rings(d, 3, 2);
+        CHECK_EQ(d.violations, 0);
+    }
+    const std::uint32_t blank_card = flash::kCardRingBase + 5 * flash::kSectorSize;
+    {   // a foreign byte in a blank ring sector
+        GuardedDisk d;
+        make_base_volume(d);
+        stage_rings(d);
+        d.at(blank_card + 3) = 0x5A;
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        fsgrow::mount(f, env, formatted);
+        const fsgrow::Result r = fsgrow::grow(f, env);
+        CHECK_EQ(int(r.outcome), int(fsgrow::Outcome::NotBlank));
+        CHECK_EQ(r.addr, blank_card);
+        CHECK_EQ(env.opens, 0);
+    }
+    {   // a Black Box header in the card ring is not the card ring's own
+        GuardedDisk d;
+        make_base_volume(d);
+        RunIo io(d);
+        ringlog::Ring wrong(io, blank_card, 1, flash::kBbRingKind);
+        wrong.scan();
+        CHECK_EQ(wrong.append(1, {reinterpret_cast<const std::uint8_t*>("ab"), 2}), 1);
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = true;
+        fsgrow::mount(f, env, formatted);
+        const fsgrow::Result r = fsgrow::grow(f, env);
+        CHECK_EQ(int(r.outcome), int(fsgrow::Outcome::NotBlank));
+        CHECK_EQ(r.addr, blank_card);
+    }
+    {   // a fresh format over our own rings takes the grown size and keeps them
+        GuardedDisk d;
+        stage_rings(d);
+        fs::Fs f(d, kBase, kGrown);
+        Env env{d};
+        bool formatted = false;
+        CHECK_EQ(fsgrow::mount(f, env, formatted) == fs::Err::Ok, 1);
+        CHECK_EQ(formatted, 1);
+        CHECK_EQ(f.block_count(), kGrown);
+        check_rings(d, 3, 2);
+    }
 }
 
 // A fresh format (nothing mounts) takes 111 blocks only on a blank run (the ring logs' sectors included), and then needs
@@ -404,6 +510,7 @@ int main() {
     test_blank_run_grows();
     test_data_in_the_run_blocks_the_grow();
     test_no_grow_before_the_legacy_wipe();
+    test_our_rings_do_not_block_the_grow();
     test_fresh_format_size_follows_the_proof();
     test_wide_volume_opens_the_run();
     test_intent_resumes_over_our_own_leftovers();

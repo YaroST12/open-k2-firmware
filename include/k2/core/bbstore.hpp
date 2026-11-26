@@ -27,11 +27,12 @@
 
 #include "k2/core/lz.hpp"
 #include "k2/core/ringlog.hpp"
+#include "k2/drivers/flash.hpp"
 
 namespace k2::bbstore {
 
 inline constexpr unsigned kMaxEntries = 16;   // the 12-sector ring holds about 22 typical captures, 11 at worst
-inline constexpr std::uint8_t kRingKind = 'B';
+inline constexpr std::uint8_t kRingKind = flash::kBbRingKind;
 inline constexpr std::uint8_t kRecCapture = 1;
 inline constexpr std::uint32_t kHeader = 12;
 inline constexpr std::uint32_t kMaxPacked = ringlog::kMaxPayload - kHeader;   // 2010: one record fills a sector
