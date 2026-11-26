@@ -19,6 +19,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Verified on hardware
 
+- **PD Limit one-screen overview + Cut choice** (k2/limitui, merged b304a2ec; verified 2026-11-26 on 1.3.0-93-b304a2ec, 100 W charger 5/9/12/15 V 3 A, 20 V 5 A, PPS 3.3-11 V 5 A -> K2 inline -> laptop; runs/limitui-hw/qa). Overview badges match the charger, Apply `5 PDO+PPS 100W`; Fixed to 15 V dims 20 V, PPS struck `cut by Fixed`, tail `4 PDO 45W`; Confirm opens on Cut `drop PPS` / `4 PDO, 45W peak`, OK -> `keep 20V 0.25A` / `5 PDO+PPS, 55W peak`. Armed keep: status `cut keep 0.25A`, forged pos 5 0x00064019 (20 V 0.25 A), pos 6 PPS unchanged, laptop requested pos 4 (15 V 45 W), 0 rejects, VBUS 15.13 V. Armed drop: `forged list 1: 4 objects`, VBUS 15.13 V. Off: back to 19.7 V. Back mid-edit restores the row. Back-to-back CONFIRM presses work (the 5 s window is by design). Stack low 15128 B, no reboot.
 - **Rings come up again** (k2/ringfix, merged 8502d936; verified 2026-11-26 on 1.3.0-81-8502d936, K2 inline charger -> K2 -> laptop). Before: `memory` said `card/BB storage: off, run not free at 0x080E5000`, Cards and Black Box showed "Storage off" (runs/ringfix-hw/off-*.png). `fs reclaim` dry run: 19 sectors; `--confirm` erased them; after a reboot `files ... of 111 blocks`, `card/BB storage: on`, 27 old cards listed. A light CT updated card #8 (runs=3); Black Box captures reloaded after a reboot. Cause of the dead end (2026-11-22 backups): stock 5.8 erased 0x080C6800 + 0x080E4000/4800, then a factory wipe on an ungrown boot erased only the 90 base sectors; fixed by the content-based wipe.
 - PD Limit wizard fixes (`k2/limitfix`, 2026-11-26, K2 1.3.0-65-7e85c7d7, charger -> K2 inline -> laptop, no caps seen; runs/limit-verify):
   Tools PD Limit row tail `Off` / amber `9V` when armed (chevron gone); step 1 rows read `no caps` with no caps known (Review & Apply keeps
@@ -100,20 +101,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
-- **PD Limit wizard: open items** (2026-11-26, 1.3.0-65-7e85c7d7, 100 W charger 5/9/12/15/20 V + PPS 3.3-11 V 5 A -> K2 inline -> laptop;
-  runs/limit-verify 10-18). (1) PPS left at `Max` is dropped from the forged offer when Fixed is limited to 15 V: Review `Result 4 PDO 45W`,
-  forged = 4 fixed PDOs, no PPS (step 1 tail also `45W`, not 55 W). Decide: intended or bug. (2) The CONFIRM window expired when the second
-  press came a few seconds later (screenshot + status read between presses): check the window length against the `OK again` toast.
-  (3) Under the 15 V limit the laptop held 15.13 V at 0 mA (it charged ~12 W at 20 V before and after); a laptop that will not charge
-  below 20 V, not a K2 fault, but the wizard gives no hint. Still unchecked: Black Box grouping (no captures), landscape. `pd-limit status`
-  has no per-tech draft readout (the Tools tail shows `9V` for a 9V/0.25A limit).
-  k2/limitui (2026-11-26, host tests and renders only, runs/limitui/png; not verified on hardware): the wizard is one overview of badge
-  rows (Fixed / PPS / SPR AVS, Apply tail `4 PDO 65W`) with volts then amps edits and a Confirm screen (CONFIRM / OFF tickets).
-  (1) is by design of the cut (the list ends at the first object over the limit, so a PPS after 20 V goes with it): the PPS row now shows
-  it struck, `cut by Fixed`; decide: keep it, or keep 20 V clamped to let PPS through. (2) not reproduced on the host (window = toast =
-  5 s, a 3 s tick + screenshot test holds it). (3) peak W comes from the one forge the arm uses. `pd-limit status` prints the per-kind
-  config (new op 4). Fixed is no longer settable Off from the UI (shell only). Open: in landscape the struck PPS label under a
-  wrapped six-PDO Fixed row renders without its strike (runs/limitui/png/limit_confirm_tall_r1).
+- **PD Limit: open items** (2026-11-26, after the k2/limitui verify on 1.3.0-93; runs/limitui-hw/qa). (a) Landscape not checked: `k2_remote` has no rotation setter (every page/feature should be shell-reachable; add one), and the host render shows the struck PPS label under a wrapped six-PDO Fixed row without its strike in landscape (runs/limitui/png/limit_confirm_tall_r1); with the Cut row the tallest list may clip CONFIRM in landscape. (b) Under a 15 V limit the laptop holds 15.13 V at 0 mA (charges at 20 V): a sink that will not charge below 20 V, no hint on screen. (c) `[LIM] armed: limit 0 mW` logged with no watt cap set (per-kind limits only). (d) The Cut choice resets to `drop` once the limit is off. (e) Black Box grouping still unchecked.
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
   dimmed Open, OK still opens `tools/spoof`. User 2026-11-26: Spoof stays dimmed as it is.
 
