@@ -1985,6 +1985,269 @@ void set_sop_prime_hook(SopPrimeHook hook) {
     if (g_active_cc != 0) write_sw1();
 }
 
+namespace detail {
+
+void rebase_far_sink() {
+    g_requests_base = g_engine.contract.requests;
+    g_req_seen = g_engine.contract.requests;
+    g_req_last_ms = 0;
+    g_req_period_ms = 0;
+    g_down_prev = g_inline;
+}
+
+void apply_rd() {
+    if (g_active_cc == 0) { wr(kSwitches0, idle_rd()); return; }
+    g_wake_attach = false;
+    const bool down = downstream_now();
+    std::uint8_t lines = pd::rd_lines(g_pin_rd, g_rd_op, down, g_active_cc);
+    if (g_rd_start) lines |= pd::key_rd_lines(emkra::run_rd_lines(g_ra, down, g_active_cc), g_pin_rd, g_active_cc);
+    if (g_lh) lines = 0;
+    std::uint8_t vconn = 0;
+    if (g_vconn_applied) {
+        const std::uint8_t other_bit = g_active_cc == 1 ? 2 : 1;
+        if (!(lines & other_bit)) vconn = g_active_cc == 1 ? kVconnCc2 : kVconnCc1;
+    }
+    wr(kSwitches0, std::uint8_t(((lines & 1) ? kPdwn1 : 0) | ((lines & 2) ? kPdwn2 : 0)) | phy::sw0_measure(g_active_cc) | vconn);
+}
+
+void configure_passive() {
+    g_crc_on = false;
+    g_tx_allowed = false;
+    g_hr_tool_armed = false;
+    g_rd_op = false;
+    g_crc.reset();
+    g_rd_gate.reset();
+    g_contract_linger.reset();
+    for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
+    if (g_active_cc == 0) wr(kSwitches0, idle_rd());
+    else apply_rd();
+    clear_irqs();
+}
+
+void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, bool seek_move) {
+    set_cc_mask(pd::self_power_mask(c.mask, pinned));
+    cc_switches(false, cc_mask());
+    const int i = c.line - 1;
+    g_active_cc = std::uint8_t(c.line);
+    const bool by_wake = g_idle_wake.line() != 0;
+    g_idle_wake.on_attach(c.line);
+    if (!seek_move) {
+        rdseek().reset(g_idle_wake.enabled());
+        g_linefb.reset();
+        g_rxhunt.reset();
+        g_seek_passive = !pinned && (rd_both & (kPdwn1 | kPdwn2)) == 0;
+    }
+    if (pinned || seek_move) apply_rd();
+    else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));
+    g_wake_attach = by_wake && !pinned && !seek_move;
+    delay_ms(2);
+    std::uint8_t status0 = 0;
+    rd(kStatus0, status0);
+    g_session.attach();
+    g_detach.reset();
+    g_attach_ms = systick::millis();
+    rebase_far_sink();
+    g_pd_traffic = false;
+    g_pd_seen_attach = false;
+    g_engine.reset_sink();
+    g_bc_max = std::uint8_t(status0 & 3);
+    g_vbus_mv = -1;
+    write_sw1();
+    wr(kReset, kPdReset);
+    flush_fifos();
+    clear_irqs();
+    g_hr_latched = false;
+    K2LOG("[FUSB302] Active CC detected: CC%d (switches 0x%X: PC14 %s, PC15 %s)\n", c.line, c.mask,
+                 (c.mask & 1) ? K2_P("closed") : "open", (c.mask & 2) ? K2_P("closed") : "open");
+    pdtrace::cc(pdtrace::CcEvent::Attach, std::uint8_t(c.line), status0);
+}
+
+void detect_cc_orientation() {
+    wr(kMeasure, kMdac210mV);
+    const std::uint8_t rd_both = idle_rd();
+    std::array<pd::CcSample, 6> samples{};
+    int n = 0;
+    const bool pinned = g_pin_rd != 0;
+    bool sweep = pinned;
+    std::uint8_t pin_line = 0;
+    for (const std::uint8_t mask : pd::kCcScanMasks) {
+        if (n == 2 && pinned) {
+            pin_line = pd::pinned_live_line(g_pin_rd, {samples.data(), 2});
+            sweep = pin_line == 0 && pd::sweep_needed({samples.data(), 2});
+        }
+        if (!sweep && mask != 3) { samples[n++] = {mask, 1, false, 0}; samples[n++] = {mask, 2, false, 0}; continue; }
+        cc_switches(false, mask);
+        for (int line = 1; line <= 2; line++) {
+            wr(kSwitches0, rd_both | (line == 1 ? kMeasCc1 : kMeasCc2));
+            delay_ms(2);
+            std::uint8_t status0 = 0;
+            rd(kStatus0, status0);
+            bool comp = (status0 & kComp) != 0;
+            if (comp && !pinned) {
+                wr(kMeasure, kMdacVconnMv);
+                delay_ms(1);
+                std::uint8_t hi = 0;
+                rd(kStatus0, hi);
+                if (hi & kComp) comp = false;
+                wr(kMeasure, kMdac210mV);
+            }
+            samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
+        }
+    }
+    const std::uint8_t held = g_idle_wake.line();
+    pd::CcChoice c = pd::choose_cc_forced(samples, g_force_cc != 0 ? g_force_cc : pin_line != 0 ? pin_line : held);
+    if (!pinned && g_force_cc == 0 && held == 0) {
+        const std::uint8_t rd_line = pd::rd_window_line(g_cc1_mv, g_cc2_mv);
+        if (rd_line != 0 && rd_line != c.line) {
+            const pd::CcChoice alt = pd::choose_cc_forced(samples, rd_line);
+            if (alt.found) {
+                K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
+                          int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(c.line));
+                c = alt;
+            }
+        }
+    }
+    static std::uint32_t last_sig = 0xFFFFFFFFu;
+    std::uint32_t sig = c.found ? (1u << 16 | std::uint32_t(c.mask) << 8 | c.line) : 0;
+    for (const pd::CcSample& x : samples) sig = sig * 5 + (x.comp ? 1u + x.bc_lvl : 0u);
+    if (sig != last_sig) {
+        last_sig = sig;
+        char lv[6][2] = {};
+        for (int i = 0; i < 6; i++) { lv[i][0] = samples[i].comp ? char('0' + samples[i].bc_lvl) : '-'; }
+        K2LOG("[PD] CC scan sw=3:%s/%s sw=1:%s/%s sw=2:%s/%s (CC1/CC2 BC_LVL) -> %s\n", lv[0], lv[1], lv[2], lv[3],
+                     lv[4], lv[5], c.found ? "live" : "none");
+    }
+    g_scan_samples = samples;
+    g_scan_sample_n = unsigned(n);
+    if (c.found) {
+        apply_cc_choice(c, pinned, rd_both);
+        return;
+    }
+    g_active_cc = 0;
+    set_cc_mask(3);
+    cc_switches(false, cc_mask());
+    wr(kSwitches0, rd_both);
+}
+
+bool ra_rule_ok() { return (g_sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_ra && !g_lh; }
+
+void cc_window_recheck() {
+    if (g_active_cc == 0 || g_pd_traffic || g_force_cc != 0 || g_pin_rd != 0) return;
+    if (rdseek().moves() != 0 || g_linefb.moves() != 0) return;
+    const std::uint32_t now = systick::millis();
+    if (now - g_cc_recheck_at < kCcRecheckMinMs) return;
+    g_cc_recheck_at = now;
+    const bool ra = ra_rule_ok();
+    std::uint8_t rd_line = g_rxhunt.moves() == 0 ? pd::rd_window_override(g_cc1_mv, g_cc2_mv, g_active_cc, ra)
+                           : ra                  ? pd::ra_rule_line(g_cc1_mv, g_cc2_mv)
+                                                 : std::uint8_t(0);
+    if (rd_line == g_active_cc) rd_line = 0;
+    if (rd_line == 0) return;
+    pd::CcChoice alt = pd::choose_cc_forced({g_scan_samples.data(), g_scan_sample_n}, rd_line);
+    if (!alt.found) {
+        std::uint8_t sw0 = 0;
+        rd(kSwitches0, sw0);
+        wr(kMeasure, kMdac210mV);
+        std::array<pd::CcSample, 2> mini{};
+        cc_switches(false, cc_mask());
+        for (int line = 1; line <= 2; line++) {
+            wr(kSwitches0, std::uint8_t(idle_rd() | (line == 1 ? kMeasCc1 : kMeasCc2)));
+            delay_ms(2);
+            std::uint8_t status0 = 0;
+            rd(kStatus0, status0);
+            mini[line - 1] = {cc_mask(), std::uint8_t(line), (status0 & kComp) != 0, std::uint8_t(status0 & 3)};
+        }
+        alt = pd::choose_cc_forced(mini, rd_line);
+        if (!alt.found) { wr(kSwitches0, sw0); return; }
+    }
+    K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
+              int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(g_active_cc));
+    apply_cc_choice(alt, false, idle_rd());
+}
+
+bool set_rd_for_run(bool on, bool keep_scan) {
+    if (on && g_inline) return false;
+    if (!on && !keep_scan) self_power_restore();
+    if (g_rd_start == on) return true;
+    g_rd_start = on;
+    if (!on && !keep_scan) g_scanned_valid = false;
+    if (on) g_start_requested = false;
+    else if (g_start_requested) { g_start_requested = false; sink().release(systick::millis()); }
+    apply_rd();
+    usb::log(on ? K2_P("[PD] Run start: Rd presented\n") : keep_scan ? K2_P("[PD] Run start: Rd paused\n") : K2_P("[PD] Run start over: Rd off\n"));
+    return true;
+}
+
+void detach_reset(std::uint8_t status0) {
+    pdtrace::cc(pdtrace::CcEvent::Detach, g_active_cc, status0);
+    g_scan_pace.scanned(systick::millis());
+    if (g_ra && !emkra::survives_detach(g_ra_run)) {
+        g_ra = false;
+        K2LOG("[EMKRA] off (detach)\n");
+    }
+    pins::cc_vconn_gnd.write(g_ra);
+    g_vconn_applied = false;
+    g_vconn.reset(pd::VconnWhy::Abort);
+    if (iq_running()) iq().abort(pd::IqWhy::Detached, systick::millis());
+    if (g_iq_inited) iq().on_hard_reset(systick::millis());
+    if (g_lim_on) lim().on_detach();
+    wr(kReset, kPdReset);
+    rebase_far_sink();
+    if (g_detach.reason() == pd::DetachReason::Sink && g_lab_pin) {
+        g_lab_pin = false;
+        g_rd_inherited = false;
+        set_boot_pin(0);
+        g_pin_rd = 0;
+        K2LOG("[PIN] lab pin cleared (the far end detached)\n");
+    }
+    wr(kSwitches0, downstream_now() ? std::uint8_t(0) : g_pin_rd);
+    g_rd_op = false;
+    g_wake_attach = false;
+    g_cc_sink_mv = -1;
+    g_active_cc = 0;
+    g_bc_max = 0;
+    set_cc_mask(3);
+    g_vbus_mv = -1;
+    rdseek().reset(g_idle_wake.enabled());
+    g_idle_wake.reset();
+    g_linefb.reset();
+    g_rxhunt.reset();
+    g_seek_passive = false;
+    g_detach.reset();
+    sink().detach();
+    g_prep.abort();
+    ident_wait_refuse();
+    ident().abort(pd::IdWhy::Detached);
+    probe().abort();
+    reread().abort();
+    g_getcap_armed = false;
+    g_getcap_force = false;
+    g_msg_id = 0;
+    g_engine.reset_cable();
+    g_answered = {};
+    g_cable_full = {};
+    g_read_info = {};
+    g_pull_down = raclass::PullDown::NotProbed;
+    g_engine.reset_sink();
+    g_engine.reset_source();
+    g_new_source = true;
+    g_caps_acked = false;
+    g_session.detach();
+    g_engine.sink = {};
+#if K2_HOST_REPORT
+    if (LoopHost* const l = g_lh) {
+        g_lh = nullptr;
+        g_lh_dfp = false;
+        l->on_detach(systick::millis());
+    }
+#endif
+    configure_passive();
+    flush_fifos();
+    g_rd_hold.cancel();
+}
+
+}  // namespace detail
+
 void rd_glitch_begin() {
     wr(kSwitches0, 0);
     K2LOG("[PD] rd glitch: Rd off (ra=%d)\n", int(g_ra));

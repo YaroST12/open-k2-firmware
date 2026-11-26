@@ -275,8 +275,8 @@ class PageBase : public PageIf {
 public:
     kit::OppRailSpec opp_rail() const override;
 protected:
-    PageBase(UiContext &c, Page id, rail::Title title) : ctx_(c), id_(id), title_(title) {}
-    PageBase(UiContext &c, Page id, rail::Title title, Icon icon) : ctx_(c), id_(id), title_(title), has_icon_(true), icon_(icon) {}
+    PageBase(UiContext &c, Page id, rail::Title title);
+    PageBase(UiContext &c, Page id, rail::Title title, Icon icon);
     bool is_menu() const { return id_ == Page::Count; }
     void title_bar();
     // Right end of the top chrome bar: the compact V x A readout, the LAST pill when stale,

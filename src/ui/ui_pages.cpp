@@ -44,6 +44,10 @@
 
 namespace k2 {
 
+[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title) : ctx_(c), id_(id), title_(title) {}
+[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title, Icon icon)
+    : ctx_(c), id_(id), title_(title), has_icon_(true), icon_(icon) {}
+
 namespace {
 
 // Whole volts without a decimal, otherwise one decimal: 5, 20, 3.3, 9.5.

@@ -159,12 +159,43 @@ pd::IqStep g_iq_step{};
 bool g_iq_inited = false;
 bool g_lim_inited = false;
 bool g_lim_on = false;
+std::uint32_t g_requests_base = 0;
+std::uint32_t g_req_seen = 0;       // contract.requests at the last Request handled
+std::uint32_t g_req_last_ms = 0;    // when that Request was decoded (0 = none this attach)
+pd::ScanPace g_scan_pace;           // when the unattached CC scan runs (pd_scanpace.hpp)
+bool g_seek_passive = false;
+std::int32_t g_cc1_mv = -1, g_cc2_mv = -1;  // latest ADC net levels from sink_cc(); -1 = unknown
+std::uint8_t g_sw0 = 0;          // the last SWITCHES0 written: whether the K2 itself pulls a CC line down (PDWN1/PDWN2)
+std::array<pd::CcSample, 6> g_scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
+unsigned g_scan_sample_n = 0;
+std::uint32_t g_cc_recheck_at = 0;   // rate limit of the Rd-window re-check (kCcRecheckMinMs)
+bool g_down_prev = false;
+pd::ContractLinger g_contract_linger;   // a contract nobody holds times out after kSinkIdleLingerMs
 #if K2_HOST_REPORT
 LoopHost* g_lh = nullptr;
 bool g_lh_dfp = false;
 bool g_lh_idle = false;
 #endif
 }  // namespace detail
+
+using detail::g_cc1_mv;
+using detail::g_cc2_mv;
+using detail::g_contract_linger;
+using detail::g_down_prev;
+using detail::g_lh;
+using detail::g_lh_dfp;
+using detail::g_req_last_ms;
+using detail::g_req_seen;
+using detail::g_requests_base;
+using detail::g_rxhunt;
+using detail::g_scan_pace;
+using detail::g_scan_sample_n;
+using detail::g_scan_samples;
+using detail::g_seek_passive;
+using detail::g_sw0;
+using detail::apply_cc_choice;
+using detail::cc_window_recheck;
+using detail::rebase_far_sink;
 
 namespace {
 
@@ -174,28 +205,12 @@ constexpr std::uint8_t kIntHardSent = 1u << 3;
 // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
 // was lost, and the Request that followed went out on a link the source had already torn down).
 std::uint8_t g_cc_mask_x;   // stored XOR 3 so .bss zero means PC14|PC15 closed outside VCONN scans
-std::uint32_t g_requests_base = 0;
-std::uint32_t g_req_seen = 0;       // contract.requests at the last Request handled
-std::uint32_t g_req_last_ms = 0;    // when that Request was decoded (0 = none this attach)
-pd::ScanPace g_scan_pace;           // when the unattached CC scan runs (pd_scanpace.hpp)
 // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the wrong
 // one. `g_seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
 alignas(pd::RdSeek) std::uint8_t g_rdseek_raw[sizeof(pd::RdSeek)];
 bool g_rdseek_inited;
-bool g_seek_passive = false;
 pd::RxStamp g_rxstamp;        // the same ISR's microsecond timestamp: the arrival time of the frame service() reads next
 std::uint32_t g_tx_start_us = 0;   // micros() right after the last transmit() wrote TX_START (the Request latency's start)
-std::int32_t g_cc1_mv = -1, g_cc2_mv = -1;  // latest ADC net levels from sink_cc(); -1 = unknown
-std::uint8_t g_sw0 = 0;          // the last SWITCHES0 written: whether the K2 itself pulls a CC line down (PDWN1/PDWN2)
-std::array<pd::CcSample, 6> g_scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
-unsigned g_scan_sample_n = 0;
-std::uint32_t g_cc_recheck_at = 0;   // rate limit of the Rd-window re-check (kCcRecheckMinMs)
-constexpr std::uint32_t kCcRecheckMinMs = 40;   // caps follow the sink's Rd by ~100 ms: the re-pick must land first
-pd::ContractLinger g_contract_linger;   // a contract nobody holds times out after kSinkIdleLingerMs
-#if !K2_HOST_REPORT
-constexpr LoopHost* g_lh = nullptr;
-constexpr bool g_lh_dfp = false;
-#endif
 pd::CapsLogGate g_caps_log;        // keeps a repeating source's caps from flooding the K2LOG ring
 alignas(pd::Sink) std::uint8_t g_sink_raw[sizeof(pd::Sink)];    // transmit-side state machines are pure too; this file only sends their messages
 bool g_sink_inited;
@@ -540,20 +555,6 @@ K2_HOT void sync_role() { if (g_active_cc != 0 && dfp_now() != g_sw1_dfp) write_
 inline void sync_role() {}
 #endif
 
-void configure_passive() {
-    g_crc_on = false;
-    g_tx_allowed = false;
-    g_hr_tool_armed = false;
-    g_rd_op = false;
-    g_crc.reset();
-    g_rd_gate.reset();
-    g_contract_linger.reset();
-    for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
-    if (g_active_cc == 0) wr(kSwitches0, idle_rd());
-    else apply_rd();
-    clear_irqs();
-}
-
 }  // namespace detail
 
 namespace {
@@ -579,9 +580,6 @@ void update_crc(bool crc_busy, bool rd_busy) {
 
 }  // namespace
 
-// The Ra rule (pd::ra_rule_line) reads the nets as the far ends drive them: only with no Rd, VCONN or Ra mode of the K2's own.
-bool ra_rule_ok() { return (g_sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_ra && !g_lh; }
-
 namespace detail {
 
 std::uint8_t idle_rd() {
@@ -594,236 +592,12 @@ std::uint8_t idle_rd() {
 }
 
 bool inline_now() { return g_inline; }
-
-}  // namespace detail
-
-namespace {
-bool g_down_prev = false;       // downstream_now() at the last downstream_edge()
-void rebase_far_sink() {        // a new attach or a detach: no other sink's Request is on record any more
-    g_requests_base = g_engine.contract.requests;
-    g_req_seen = g_engine.contract.requests;
-    g_req_last_ms = 0;
-    g_req_period_ms = 0;
-    g_down_prev = g_inline;     // the far-sink part is now false; a still-latched inline is no new edge
-}
-}  // namespace
-
-namespace detail {
 bool downstream_now() { return (g_inline && !g_lh) || far_sink_seen(); }
-}  // namespace detail
-
-namespace {
-bool sole_sink() { return !downstream_now(); }
-}  // namespace
-
-namespace detail {
-void apply_rd() {
-    if (g_active_cc == 0) { wr(kSwitches0, idle_rd()); return; }
-    g_wake_attach = false;
-    const bool down = downstream_now();
-    std::uint8_t lines = pd::rd_lines(g_pin_rd, g_rd_op, down, g_active_cc);
-    if (g_rd_start) lines |= pd::key_rd_lines(emkra::run_rd_lines(g_ra, down, g_active_cc), g_pin_rd, g_active_cc);
-    if (g_lh) lines = 0;
-    std::uint8_t vconn = 0;
-    if (g_vconn_applied) {
-        const std::uint8_t other_bit = g_active_cc == 1 ? 2 : 1;
-        if (!(lines & other_bit)) vconn = g_active_cc == 1 ? kVconnCc2 : kVconnCc1;
-    }
-    wr(kSwitches0, std::uint8_t(((lines & 1) ? kPdwn1 : 0) | ((lines & 2) ? kPdwn2 : 0)) | phy::sw0_measure(g_active_cc) | vconn);
-}
-}  // namespace detail
-
-namespace {
-
-// ---- CC orientation ----
-
-// The attach half of a CC choice, shared by the scan (detect_cc_orientation) and the Rd-window re-check
-// (cc_window_recheck): route the chosen line to the chip, measure it, and reset the PD session exactly as
-// on a fresh attach (switches, SWITCHES0 measure bit, SWITCHES1 via write_sw1(), chip PD reset, FIFOs).
-// `seek_move`: the Rd seek's move to the other line (pd_rdseek.hpp): the Rd the policy gives follows the line like a pinned one
-// (one line only, apply_rd), and the seek's budget and "picked passively" mark carry over instead of starting again.
-void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, bool seek_move = false) {
-    set_cc_mask(pd::self_power_mask(c.mask, pinned));   // pinned: both closed, the Rd must reach the connector
-    cc_switches(false, cc_mask());
-    const int i = c.line - 1;
-    g_active_cc = std::uint8_t(c.line);
-    const bool by_wake = g_idle_wake.line() != 0;   // the scan read this line under the wake's own Rd
-    g_idle_wake.on_attach(c.line);   // an attach during an idle Rd hold: the no-Rp detach stays off inside the dwell window
-    if (!seek_move) {
-        rdseek().reset(g_idle_wake.enabled());   // setting off: the open readings go with the attach, as before the idle wake
-        g_linefb.reset();                        // a fresh attach: the direct-plug schedule starts again (a fallback move keeps it)
-        g_rxhunt.reset();
-        g_seek_passive = !pinned && (rd_both & (kPdwn1 | kPdwn2)) == 0;   // no Rd on any line while the scan read: the pick is unverified
-    }
-    if (pinned || seek_move) apply_rd();   // the pinned Rd follows the active line (pd::rd_lines)
-    else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));
-    g_wake_attach = by_wake && !pinned && !seek_move;   // set after apply_rd() above, which would clear it
-    delay_ms(2);
-    std::uint8_t status0 = 0;
-    rd(kStatus0, status0);
-    g_session.attach();
-    g_detach.reset();
-    g_attach_ms = systick::millis();
-    rebase_far_sink();
-    g_pd_traffic = false;
-    g_pd_seen_attach = false;
-    g_engine.reset_sink();   // the sniffed Sink_Capabilities and control messages belong to the previous partner
-    g_bc_max = std::uint8_t(status0 & 3);
-    g_vbus_mv = -1;  // a stale reading of the previous partner must not count
-    write_sw1();
-    // New attach: the PD logic and FIFOs still hold the previous partner's state, so
-    // reset them or the first Source_Capabilities of this partner can be lost.
-    wr(kReset, kPdReset);
-    flush_fifos();
-    clear_irqs();
-    g_hr_latched = false;   // the previous partner's Hard Reset is not this one's
-    K2LOG("[FUSB302] Active CC detected: CC%d (switches 0x%X: PC14 %s, PC15 %s)\n", c.line, c.mask,
-                 (c.mask & 1) ? K2_P("closed") : "open", (c.mask & 2) ? K2_P("closed") : "open");
-    pdtrace::cc(pdtrace::CcEvent::Attach, std::uint8_t(c.line), status0);
-}
-
-}  // namespace
-
-namespace detail {
-// Measure CC1 then CC2 against the ~210 mV MDAC threshold: the line that sees the source's
-// Rp is the active one. Routes BMC receive and transmit to it.
-void detect_cc_orientation() {
-    wr(kMeasure, kMdac210mV);
-
-    // Every switch setting x every FUSB302 line, both Rd on: the top male port and the bottom female
-    // port reach the chip through different switches, so one fixed routing can miss a charger.
-    const std::uint8_t rd_both = idle_rd();
-    std::array<pd::CcSample, 6> samples{};
-    int n = 0;
-    // Plain (passive) boot keeps both CC switches closed: opening one while a
-    // host and a dock attach through the K2 broke their USB3 setup (2026-11-03, mask 0x1 -> USB2).
-    // A pinned (self-powered) boot sweeps, but only when the closed pair cannot name one live line: opening a switch opens the
-    // Rd the charger holds VBUS for (pd::sweep_needed).
-    // A key mode whose pinned line sees the Rp never sweeps and never leaves that line (pd::pinned_live_line).
-    const bool pinned = g_pin_rd != 0;
-    bool sweep = pinned;
-    std::uint8_t pin_line = 0;
-    for (const std::uint8_t mask : pd::kCcScanMasks) {
-        if (n == 2 && pinned) {
-            pin_line = pd::pinned_live_line(g_pin_rd, {samples.data(), 2});
-            sweep = pin_line == 0 && pd::sweep_needed({samples.data(), 2});
-        }
-        if (!sweep && mask != 3) { samples[n++] = {mask, 1, false, 0}; samples[n++] = {mask, 2, false, 0}; continue; }
-        cc_switches(false, mask);
-        for (int line = 1; line <= 2; line++) {
-            wr(kSwitches0, rd_both | (line == 1 ? kMeasCc1 : kMeasCc2));
-            delay_ms(2);
-            std::uint8_t status0 = 0;
-            rd(kStatus0, status0);
-            bool comp = (status0 & kComp) != 0;
-            // Passive: a line above ~2.6 V is VCONN (or an unloaded Rp), not the Rp-over-Rd CC line.
-            // Taking it as active ends in a false "no Rp" detach and a chip reset mid-attach.
-            if (comp && !pinned) {
-                wr(kMeasure, kMdacVconnMv);
-                delay_ms(1);
-                std::uint8_t hi = 0;
-                rd(kStatus0, hi);
-                if (hi & kComp) comp = false;
-                wr(kMeasure, kMdac210mV);
-            }
-            samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
-        }
-    }
-    // An idle wake hold owns one line (our single Rd sits on it for the dwell): only that line may attach. The other line is
-    // measured with no Rd on it, where the board's CC2 bias net idles at ~1.7 V - the level of a 3 A Rp over a sink's Rd - and
-    // reads comparator-true with nothing behind it; taking it clears the hold and leaves the sleeping source unasked
-    // (bench 2026-11-10, runs/2026-11-10-merge2-hw/wake2). The Rp of the awake held line shows over our Rd and attaches here.
-    const std::uint8_t held = g_idle_wake.line();
-    pd::CcChoice c = pd::choose_cc_forced(samples, g_force_cc != 0 ? g_force_cc : pin_line != 0 ? pin_line : held);
-    // Cross-check the comparator choice against the ADC net levels (Ui feeds sink_cc() every tick):
-    // the live wire is the one net inside the Rd window, an open Rp (~3.3 V) must never win. A pinned
-    // boot (g_pin_rd / pinned_live_line) and a forced debug line (g_force_cc) are explicit choices and
-    // are not overridden. The rescan right after a detach (pd::ScanPace) (poll() -> detach_reset() -> this function)
-    // lands here again with the fresh levels, so a VBUS collapse mid-negotiation cannot leave a wrong
-    // line latched from a bad first sample.
-    if (!pinned && g_force_cc == 0 && held == 0) {   // a hold's line is explicit too: the ADC window must not move it
-        const std::uint8_t rd_line = pd::rd_window_line(g_cc1_mv, g_cc2_mv);   // the Ra rule waits for cc_window_recheck()
-        if (rd_line != 0 && rd_line != c.line) {
-            const pd::CcChoice alt = pd::choose_cc_forced(samples, rd_line);
-            if (alt.found) {
-                K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
-                          int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(c.line));
-                c = alt;
-            }
-        }
-    }
-
-    // [PD] one line per scan result change: switch mask, per-line level (-: no Rp) for each setting.
-    static std::uint32_t last_sig = 0xFFFFFFFFu;
-    std::uint32_t sig = c.found ? (1u << 16 | std::uint32_t(c.mask) << 8 | c.line) : 0;
-    for (const pd::CcSample& x : samples) sig = sig * 5 + (x.comp ? 1u + x.bc_lvl : 0u);
-    if (sig != last_sig) {
-        last_sig = sig;
-        char lv[6][2] = {};
-        for (int i = 0; i < 6; i++) { lv[i][0] = samples[i].comp ? char('0' + samples[i].bc_lvl) : '-'; }
-        K2LOG("[PD] CC scan sw=3:%s/%s sw=1:%s/%s sw=2:%s/%s (CC1/CC2 BC_LVL) -> %s\n", lv[0], lv[1], lv[2], lv[3],
-                     lv[4], lv[5], c.found ? "live" : "none");
-    }
-
-    g_scan_samples = samples;
-    g_scan_sample_n = unsigned(n);
-    if (c.found) {
-        apply_cc_choice(c, pinned, rd_both);
-        return;
-    }
-    g_active_cc = 0;  // nothing attached yet: keep both Rd pull-downs, both switches closed
-    set_cc_mask(3);
-    cc_switches(false, cc_mask());
-    wr(kSwitches0, rd_both);
-}
 
 }  // namespace detail
 
 namespace {
-
-// Cold boot: the attach scan runs about 1 s after reset, before the UI has fed sink_cc() any ADC levels,
-// so its Rd-window cross-check saw -1/-1 and could not override a wrongly latched line (an open Rp net
-// won the comparator tie). Re-run the cross-check whenever fresh levels arrive while a line is attached
-// and no PD message has been decoded on it yet, rate-limited. Passive: comparator reads only, unless the
-// levels name another line. A forced debug line (g_force_cc) and a pinned self-power boot are explicit
-// choices and are never overridden; PD traffic already decoded on the attached line ends the re-check.
-void cc_window_recheck() {
-    if (g_active_cc == 0 || g_pd_traffic || g_force_cc != 0 || g_pin_rd != 0) return;
-    if (rdseek().moves() != 0) return;   // the Rd seek found the line by the Rp itself: the ADC levels do not overrule that
-    if (g_linefb.moves() != 0) return;   // a direct plug: both lines read high by design, the fallback chose the line
-    const std::uint32_t now = systick::millis();
-    if (now - g_cc_recheck_at < kCcRecheckMinMs) return;
-    g_cc_recheck_at = now;
-    // After a hunt move only the Ra rule may re-pick: the hunt never leaves a line that rule names, so the two cannot ping-pong.
-    const bool ra = ra_rule_ok();
-    std::uint8_t rd_line = g_rxhunt.moves() == 0 ? pd::rd_window_override(g_cc1_mv, g_cc2_mv, g_active_cc, ra)
-                           : ra                  ? pd::ra_rule_line(g_cc1_mv, g_cc2_mv)
-                                                 : std::uint8_t(0);
-    if (rd_line == g_active_cc) rd_line = 0;
-    if (rd_line == 0) return;
-    pd::CcChoice alt = pd::choose_cc_forced({g_scan_samples.data(), g_scan_sample_n}, rd_line);
-    if (!alt.found) {
-        // The last scan's samples do not name the line (the comparator never saw it): a fresh mini-scan
-        // over the current routing, both lines measured against the 210 mV threshold.
-        std::uint8_t sw0 = 0;
-        rd(kSwitches0, sw0);
-        wr(kMeasure, kMdac210mV);
-        std::array<pd::CcSample, 2> mini{};
-        cc_switches(false, cc_mask());
-        for (int line = 1; line <= 2; line++) {
-            wr(kSwitches0, std::uint8_t(idle_rd() | (line == 1 ? kMeasCc1 : kMeasCc2)));
-            delay_ms(2);
-            std::uint8_t status0 = 0;
-            rd(kStatus0, status0);
-            mini[line - 1] = {cc_mask(), std::uint8_t(line), (status0 & kComp) != 0, std::uint8_t(status0 & 3)};
-        }
-        alt = pd::choose_cc_forced(mini, rd_line);
-        if (!alt.found) { wr(kSwitches0, sw0); return; }   // the line is not there: leave the chip as it was
-    }
-    K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
-              int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(g_active_cc));
-    apply_cc_choice(alt, false, idle_rd());
-}
+bool sole_sink() { return !detail::downstream_now(); }
 
 // The Rd seek (k2/pd/pd_rdseek.hpp): our Rd sits on a line a Rd-less scan picked and no Rp answers it. The source may show its Rp only
 // on the other line (an Anker splitter behind a 140 W charger, hardware 2026-11-09). The single Rd moves there, the way a real sink's
@@ -1095,21 +869,6 @@ void handle_frame_entry(pd::Sop sop, std::uint16_t header, std::span<const std::
 
 bool inline_mode() { return inline_now(); }
 bool sink_downstream() { return downstream_now(); }
-
-namespace detail {
-bool set_rd_for_run(bool on, bool keep_scan) {
-    if (on && g_inline) return false;   // the sink's Rd must stay alone on the line
-    if (!on && !keep_scan) self_power_restore();   // the run is over: the boot-mode Rd pin comes back
-    if (g_rd_start == on) return true;
-    g_rd_start = on;
-    if (!on && !keep_scan) g_scanned_valid = false;
-    if (on) g_start_requested = false;
-    else if (g_start_requested) { g_start_requested = false; sink().release(systick::millis()); }   // back to the 5 V we asked for
-    apply_rd();
-    usb::log(on ? K2_P("[PD] Run start: Rd presented\n") : keep_scan ? K2_P("[PD] Run start: Rd paused\n") : K2_P("[PD] Run start over: Rd off\n"));
-    return true;
-}
-}  // namespace detail
 
 namespace {
 
@@ -1394,94 +1153,6 @@ void clear_source() {
     g_engine.reset_source();
     g_new_source = true;
 }
-
-namespace detail {
-
-// Partner gone: RESET=PD_RESET, then SWITCHES0 (0, or the pinned boot's Rd), then the whole passive profile
-// again (configure_passive() rewrites it in full) and a fresh start for every protocol engine.
-void detach_reset(std::uint8_t status0) {
-    pdtrace::cc(pdtrace::CcEvent::Detach, g_active_cc, status0);
-    // No scan ran while attached: the period restarts here, so the next scan is kScanPeriodMs away (the old 25-poll cadence
-    // gave 0..500 ms by chance). Only the no-Rp detach in poll() kicks it sooner, after this.
-    g_scan_pace.scanned(systick::millis());
-    if (g_ra && !emkra::survives_detach(g_ra_run)) {
-        g_ra = false;
-        K2LOG("[EMKRA] off (detach)\n");
-    }
-    pins::cc_vconn_gnd.write(g_ra);   // VCONN off before anything else changes (the Ra mode keeps PC13 high)
-    g_vconn_applied = false;
-    g_vconn.reset(pd::VconnWhy::Abort);
-    if (iq_running()) iq().abort(pd::IqWhy::Detached, systick::millis());   // nobody left to ask or to reset
-    if (g_iq_inited) iq().on_hard_reset(systick::millis());   // the sniffed list and contract were the old link's: no seed from them
-    if (g_lim_on) lim().on_detach();
-    // No SW_RES, on a plain or a pinned boot alike: it restores the chip's power-on SWITCHES0 (0x03, Rd on both
-    // lines) until the next write - through the closed CC switches a pinned boot's source would see the Debug
-    // Accessory pair for ~0.13 ms, and on a plain boot a host and a dock negotiating through the K2 can see it.
-    // PD_RESET leaves SWITCHES0 alone; the write below and configure_passive() put everything back.
-    wr(kReset, kPdReset);
-    // A far sink belongs to one attach (g_requests_base moves on). The inline latch is the Link's: it holds it through a VBUS gap and
-    // clears it with set_inline(false), so a detach never clears it nor writes the pin's Rd back under it (hardware 2026-11-09: that
-    // write and the clear made a hub-powered K2 flap, Rd -> Request -> load -> inline -> VBUS collapse -> detach -> Rd again).
-    rebase_far_sink();
-    // A lab pin (pd-reread --pin) ends with the far end's detach: the next attach must be passive, so the
-    // pin and its mark go now (a warm reset would otherwise re-inherit the lab pin). A boot / comeback pin
-    // is not a lab pin: it keeps its Rd and its mark (it is what powers the K2; the /rd.rec comeback is untouched).
-    if (g_detach.reason() == pd::DetachReason::Sink && g_lab_pin) {
-        g_lab_pin = false;
-        g_rd_inherited = false;
-        set_boot_pin(0);
-        g_pin_rd = 0;   // SWITCHES0 is written just below (downstream_now() or the now-empty pin)
-        K2LOG("[PIN] lab pin cleared (the far end detached)\n");
-    }
-    wr(kSwitches0, downstream_now() ? std::uint8_t(0) : g_pin_rd);
-    g_rd_op = false;
-    g_wake_attach = false;
-    g_cc_sink_mv = -1;
-    g_active_cc = 0;
-    g_bc_max = 0;
-    set_cc_mask(3);  // the next scan tries every routing again
-    g_vbus_mv = -1;
-    rdseek().reset(g_idle_wake.enabled());   // the next attach decides again whether its line was picked without Rd (the open readings stay only while the idle wake needs them)
-    g_idle_wake.reset();   // back to idle: the wake re-decides from the fresh open readings
-    g_linefb.reset();      // a detach ends the direct-plug schedule with the attach it belonged to
-    g_rxhunt.reset();
-    g_seek_passive = false;
-    g_detach.reset();
-    sink().detach();
-    g_prep.abort();
-    ident_wait_refuse();   // an armed alone-Identify wait dies with the attach: refuse, hand the line back
-    ident().abort(pd::IdWhy::Detached);
-    probe().abort();
-    reread().abort();
-    g_getcap_armed = false;
-    g_getcap_force = false;
-    g_msg_id = 0;
-    g_engine.reset_cable();  // the next sniff must not report the old cable as heard
-    g_answered = {};
-    g_cable_full = {};
-    g_read_info = {};
-    g_pull_down = raclass::PullDown::NotProbed;
-    g_engine.reset_sink();
-    g_engine.reset_source();  // the offers go with the partner: nothing of charger A may serve charger B
-    g_new_source = true;
-    g_caps_acked = false;
-    g_session.detach();
-    g_engine.sink = {};
-#if K2_HOST_REPORT
-    if (LoopHost* const l = g_lh) {   // the session dies with the attach
-        g_lh = nullptr;
-        g_lh_dfp = false;
-        l->on_detach(systick::millis());
-    }
-#endif
-    configure_passive();
-    flush_fifos();
-    // No Rd hold: plain boot has no Rd to hold off, and a pinned boot mode needs its Rd back at once (a cheap
-    // charger never turns VBUS on without it, hardware 2026-11-01). The hold only delayed the next scan.
-    g_rd_hold.cancel();
-}
-
-}  // namespace detail
 
 // The START wait loop blocks the main loop, so poll()'s 2 Hz scan never runs inside it. Without this the charger's Rp
 // is noticed only after the wait, and the caps it sends meanwhile get no Request (Lenovo C135, hardware 2026-11-03:

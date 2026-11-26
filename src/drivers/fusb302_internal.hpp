@@ -22,6 +22,7 @@
 #include "k2/pd/pd_probe.hpp"
 #include "k2/pd/pd_rdseek.hpp"
 #include "k2/pd/pd_reread.hpp"
+#include "k2/pd/pd_scanpace.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/pd_vconn.hpp"
 
@@ -130,10 +131,24 @@ extern std::uint8_t g_iq_closed;
 extern bool g_iq_inited;
 extern bool g_lim_inited;
 extern bool g_lim_on;   // the PD limiter is armed, has a stop to report or its list is still the sink's: the hot paths feed it then
+extern pd::RxHunt g_rxhunt;
+extern pd::ScanPace g_scan_pace;
+extern pd::ContractLinger g_contract_linger;
+extern std::uint8_t g_sw0;
+extern std::int32_t g_cc1_mv, g_cc2_mv;
+extern bool g_seek_passive;
+extern std::uint32_t g_requests_base, g_req_seen, g_req_last_ms, g_cc_recheck_at;
+extern bool g_down_prev;
+extern std::array<pd::CcSample, 6> g_scan_samples;
+extern unsigned g_scan_sample_n;
+inline constexpr std::uint32_t kCcRecheckMinMs = 40;
 #if K2_HOST_REPORT
 extern LoopHost* g_lh;
 extern bool g_lh_dfp;
 extern bool g_lh_idle;
+#else
+inline constexpr LoopHost* g_lh = nullptr;
+inline constexpr bool g_lh_dfp = false;
 #endif
 
 std::uint8_t cc_mask();
@@ -173,7 +188,10 @@ void apply_rd();
 std::uint8_t idle_rd();
 bool inline_now();
 bool downstream_now();
+void rebase_far_sink();
+void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, bool seek_move = false);
 void detect_cc_orientation();
+void cc_window_recheck();
 void log_pdo(int n, const pd::Pdo& p);
 void log_epr_info(pd::EprInfo s);
 void log_ext(unsigned type);

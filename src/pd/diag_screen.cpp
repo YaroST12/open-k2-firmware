@@ -21,65 +21,54 @@ constexpr std::uint16_t kSvidDp = 0xFF01;
 std::uint32_t un(std::int32_t v) { return v < 0 ? 0 : std::uint32_t(v); }
 
 // The fixed label of a finding (<= kLabelChars): the same words every time, the numbers go to the note.
+// Dynamic labels (OverDraw, Draw, SwapRefused, ModeNak) keep nullptr in kLabels and format below.
+constexpr const char* kLabels[] = {
+    K2_P("Power short"),      K2_P("Mismatch flagged"), K2_P("No mismatch flag"), nullptr,
+    K2_P("Pinned at limit"),  nullptr,                  K2_P("Draw reduced"),     K2_P("5V contract only"),
+    K2_P("Contract unseen"),  K2_P("No contract"),      K2_P("K2 is the sink"),   K2_P("Hard reset"),
+    K2_P("Soft reset"),       K2_P("Re-attached"),      K2_P("Request rejected"), K2_P("Answered Wait"),
+    K2_P("Many Requests"),    K2_P("No Accept"),        K2_P("Accept late"),      K2_P("No PS_RDY"),
+    K2_P("PS_RDY late"),      K2_P("Offer unanswered"), K2_P("VBUS low"),         K2_P("VBUS high"),
+    K2_P("VBUS lost"),        K2_P("Input cuts out"),   K2_P("Sustained over"),   K2_P("No GoodCRC"),
+    K2_P("Retries"),          K2_P("K2 send failed"),   K2_P("Garbled frames"),   nullptr,
+    nullptr,                  K2_P("Enter_USB NAK"),    K2_P("EPR entry failed"), K2_P("Cable caps 3A"),
+    K2_P("VDM repeats"),      K2_P("Cable silent"),     K2_P("Capture gap"),
+};
+static_assert(std::size(kLabels) == static_cast<std::size_t>(Code::CaptureGap) + 1);
+
 const char* label(const Finding& f) {
+    if (const char* s = kLabels[static_cast<std::size_t>(f.code)]) return s;
     switch (f.code) {
-    case Code::PowerShort: return K2_P("Power short");
-    case Code::MismatchFlag: return K2_P("Mismatch flagged");
-    case Code::NoMismatchFlag: return K2_P("No mismatch flag");
-    case Code::OverDraw: return (f.d & 3) == 3 ? K2_P("Over: drop+reset") : f.d & 1 ? K2_P("Over, VBUS fell") : f.d & 2 ? K2_P("Over, hard reset")
-                                                                                                         : K2_P("Over contract");
-    case Code::Pinned: return K2_P("Pinned at limit");
-    case Code::Draw: return nullptr;   // "Draw 26W": built in row()
-    case Code::DrawReduced: return K2_P("Draw reduced");
-    case Code::FiveVoltOnly: return K2_P("5V contract only");
-    case Code::ContractUnseen: return K2_P("Contract unseen");
-    case Code::NoContract: return K2_P("No contract");
-    case Code::ActiveSink: return K2_P("K2 is the sink");
-    case Code::HardReset: return K2_P("Hard reset");
-    case Code::SoftReset: return K2_P("Soft reset");
-    case Code::Reattach: return K2_P("Re-attached");
-    case Code::Rejected: return K2_P("Request rejected");
-    case Code::WaitLoop: return K2_P("Answered Wait");
-    case Code::ManyRequests: return K2_P("Many Requests");
-    case Code::NoAccept: return K2_P("No Accept");
-    case Code::LateAccept: return K2_P("Accept late");
-    case Code::NoPsRdy: return K2_P("No PS_RDY");
-    case Code::LatePsRdy: return K2_P("PS_RDY late");
-    case Code::CapsUnanswered: return K2_P("Offer unanswered");
-    case Code::VbusLow: return K2_P("VBUS low");
-    case Code::VbusHigh: return K2_P("VBUS high");
-    case Code::VbusLost: return K2_P("VBUS lost");
-    case Code::InputCuts: return K2_P("Input cuts out");
-    case Code::OverSustained: return K2_P("Sustained over");
-    case Code::NoGoodCrc: return K2_P("No GoodCRC");
-    case Code::Retries: return K2_P("Retries");
-    case Code::TxFail: return K2_P("K2 send failed");
-    case Code::RxBad: return K2_P("Garbled frames");
+    case Code::OverDraw:
+        return (f.d & 3) == 3 ? K2_P("Over: drop+reset") : f.d & 1 ? K2_P("Over, VBUS fell")
+                                                         : f.d & 2 ? K2_P("Over, hard reset")
+                                                                   : K2_P("Over contract");
     case Code::SwapRefused:
         if (f.a == 1) return f.b ? K2_P("Won't take power") : K2_P("Won't give power");
         return f.a == 2 ? K2_P("DR_Swap refused") : f.a == 4 ? K2_P("VCONN refused") : K2_P("FR_Swap refused");
-    case Code::ModeNak: return f.a & 1 ? K2_P("DP mode refused") : f.a & 2 ? K2_P("TBT mode refused") : K2_P("Mode refused");
-    case Code::EnterUsbRefused: return K2_P("Enter_USB NAK");
-    case Code::EprFailed: return K2_P("EPR entry failed");
-    case Code::CableCap: return K2_P("Cable caps 3A");
-    case Code::VdmLoop: return K2_P("VDM repeats");
-    case Code::CableSilent: return K2_P("Cable silent");
-    case Code::CaptureGap: return K2_P("Capture gap");
+    case Code::ModeNak:
+        return f.a & 1 ? K2_P("DP mode refused") : f.a & 2 ? K2_P("TBT mode refused") : K2_P("Mode refused");
+    default: return "?";
     }
-    return "?";
+}
+
+constexpr std::uint32_t code_lo(Code c) { return unsigned(c) < 32 ? (1u << unsigned(c)) : 0u; }
+constexpr std::uint32_t code_hi(Code c) { return unsigned(c) >= 32 ? (1u << (unsigned(c) - 32)) : 0u; }
+constexpr bool has_code(std::uint32_t lo, std::uint32_t hi, Code c) {
+    const unsigned i = unsigned(c);
+    return (((i < 32 ? lo : hi) >> (i & 31)) & 1u) != 0;
 }
 
 // Findings whose t_ms is the moment the event happened (the tail shows it). The others carry the contract's or the
 // Request's time, or none: a tail there would read as "it happened at 0:00".
 bool timed(Code c) {
-    switch (c) {
-    case Code::MismatchFlag: case Code::OverDraw: case Code::DrawReduced: case Code::HardReset: case Code::SoftReset:
-    case Code::Reattach: case Code::Rejected: case Code::NoAccept: case Code::NoPsRdy: case Code::VbusLow:
-    case Code::VbusHigh: case Code::VbusLost: case Code::InputCuts: case Code::OverSustained: case Code::SwapRefused:
-    case Code::ModeNak:
-        return true;
-    default: return false;
-    }
+    constexpr std::uint32_t kLo =
+        code_lo(Code::MismatchFlag) | code_lo(Code::OverDraw) | code_lo(Code::DrawReduced) | code_lo(Code::HardReset) |
+        code_lo(Code::SoftReset) | code_lo(Code::Reattach) | code_lo(Code::Rejected) | code_lo(Code::NoAccept) |
+        code_lo(Code::NoPsRdy) | code_lo(Code::VbusLow) | code_lo(Code::VbusHigh) | code_lo(Code::VbusLost) |
+        code_lo(Code::InputCuts) | code_lo(Code::OverSustained) | code_lo(Code::SwapRefused);
+    constexpr std::uint32_t kHi = code_hi(Code::ModeNak);
+    return has_code(kLo, kHi, c);
 }
 
 // The tail time, <= kTailChars: m:ss below an hour, then "1h05m" / "12h05m", from 100 h whole hours.
@@ -91,27 +80,19 @@ void tail_clock(Out& o, std::uint32_t ms) {
 }
 
 const char* vdm_cmd(std::uint32_t key) {   // <= 17 characters
+    static constexpr const char* kBasic[] = {
+        K2_P("Discover_Identity"), K2_P("Discover_SVIDs"), K2_P("Discover_Modes"),
+        K2_P("Enter_Mode"),        K2_P("Exit_Mode"),      K2_P("Attention"),
+    };
     const unsigned cmd = key & 0x1F, svid = key >> 8;
-    switch (cmd) {
-    case 1: return K2_P("Discover_Identity");
-    case 2: return K2_P("Discover_SVIDs");
-    case 3: return K2_P("Discover_Modes");
-    case 4: return K2_P("Enter_Mode");
-    case 5: return K2_P("Exit_Mode");
-    case 6: return K2_P("Attention");
-    case 16: return svid == kSvidDp ? K2_P("DP Status") : K2_P("VDM 16");
-    case 17: return svid == kSvidDp ? K2_P("DP Configure") : K2_P("VDM 17");
-    default: return K2_P("VDM request");
-    }
+    if (cmd >= 1 && cmd <= std::size(kBasic)) return kBasic[cmd - 1];
+    if (cmd == 16) return svid == kSvidDp ? K2_P("DP Status") : K2_P("VDM 16");
+    if (cmd == 17) return svid == kSvidDp ? K2_P("DP Configure") : K2_P("VDM 17");
+    return K2_P("VDM request");
 }
 const char* vdm_answer(std::uint32_t a) {
-    switch (a) {
-    case 1: return "ACK";
-    case 2: return "NAK";
-    case 3: return "BUSY";
-    case 4: return "Not_Supported";   // k2-plain: strlen measured (VdmLoop note)
-    default: return "no answer";   // k2-plain: strlen measured
-    }
+    static constexpr const char* kAns[] = {"ACK", "NAK", "BUSY", "Not_Supported"};   // k2-plain: strlen measured (VdmLoop note)
+    return (a >= 1 && a <= std::size(kAns)) ? kAns[a - 1] : "no answer";             // k2-plain: strlen measured
 }
 
 // The count: "3 times" (the tail shows the first time, so the note does not repeat it).
@@ -295,20 +276,14 @@ Sev worst(const Report& r) {
 bool names_top_finding(const Report& r) { return !r.empty && !r.no_pd && r.n && r.f[0].sev <= Sev::Warn; }
 
 bool is_event(Code c) {
-    switch (c) {   // no default: a new code must be classed here (-Wswitch)
-    case Code::OverDraw: case Code::OverSustained: case Code::InputCuts: case Code::HardReset: case Code::SoftReset:
-    case Code::Reattach: case Code::Rejected: case Code::WaitLoop: case Code::ManyRequests: case Code::NoAccept:
-    case Code::LateAccept: case Code::NoPsRdy: case Code::LatePsRdy: case Code::VbusLow: case Code::VbusHigh:
-    case Code::VbusLost: case Code::NoGoodCrc: case Code::Retries: case Code::TxFail: case Code::RxBad: case Code::ModeNak:
-    case Code::EnterUsbRefused: case Code::EprFailed:
-        return true;
-    case Code::PowerShort: case Code::MismatchFlag: case Code::NoMismatchFlag: case Code::Pinned: case Code::Draw:
-    case Code::DrawReduced: case Code::FiveVoltOnly: case Code::ContractUnseen: case Code::NoContract: case Code::ActiveSink:
-    case Code::CapsUnanswered: case Code::SwapRefused: case Code::CableCap: case Code::VdmLoop: case Code::CableSilent:
-    case Code::CaptureGap:
-        return false;
-    }
-    return false;
+    constexpr std::uint32_t kLo =
+        code_lo(Code::OverDraw) | code_lo(Code::OverSustained) | code_lo(Code::InputCuts) | code_lo(Code::HardReset) |
+        code_lo(Code::SoftReset) | code_lo(Code::Reattach) | code_lo(Code::Rejected) | code_lo(Code::WaitLoop) |
+        code_lo(Code::ManyRequests) | code_lo(Code::NoAccept) | code_lo(Code::LateAccept) | code_lo(Code::NoPsRdy) |
+        code_lo(Code::LatePsRdy) | code_lo(Code::VbusLow) | code_lo(Code::VbusHigh) | code_lo(Code::VbusLost) |
+        code_lo(Code::NoGoodCrc) | code_lo(Code::Retries) | code_lo(Code::TxFail) | code_lo(Code::RxBad);
+    constexpr std::uint32_t kHi = code_hi(Code::ModeNak) | code_hi(Code::EnterUsbRefused) | code_hi(Code::EprFailed);
+    return has_code(kLo, kHi, c);
 }
 
 void word(const Report& r, std::span<char> out, Sev& sev, std::uint16_t hide) {
@@ -325,13 +300,10 @@ void word(const Report& r, std::span<char> out, Sev& sev, std::uint16_t hide) {
         o.s(w.label.data());
         return;
     }
-    switch (r.power) {
-    case kPowerUnseen: o.s(K2_P("Contract unseen")); break;
-    case kPowerNone: o.s(K2_P("No contract")); break;
-    case kPowerActive: o.s(K2_P("K2 is the sink")); break;
-    case kPowerUnknown: o.s(K2_P("Link healthy")); break;
-    default: o.s(K2_P("Healthy")); break;
-    }
+    static constexpr const char* kPow[] = {
+        K2_P("Link healthy"), K2_P("Contract unseen"), K2_P("No contract"), K2_P("K2 is the sink"),
+    };
+    o.s((r.power >= kPowerUnknown && r.power <= kPowerActive) ? kPow[r.power - kPowerUnknown] : K2_P("Healthy"));
 }
 
 }  // namespace k2::pd::diag::screen
