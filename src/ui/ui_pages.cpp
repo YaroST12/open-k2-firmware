@@ -262,6 +262,33 @@ bool PageBase::scroll_event(ListView &lv, Event e, uint32_t now_ms) {
     return true;
 }
 
+void PageBase::pick_list_init(kit::RowList::RowFn fn, int n, int cur) {
+    title_bar();
+    ctx_.rows.init(ctx_.content, kit::kBodyY, fn, this);
+    ctx_.rows.set_count(n);
+    ctx_.rows.select(cur);
+}
+
+void PageBase::pick_list_reshow(int n, int cur) {
+    if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
+    title_bar();
+    ctx_.rows.set_count(n);
+    ctx_.rows.select(cur);
+}
+
+void PageBase::pick_list_draw(int cur) {
+    title_badge(false);
+    ctx_.rows.select(cur);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
+}
+
+bool PageBase::pick_list_step(Event e, int &cur, int n) {
+    if (e.button != Button::Plus && e.button != Button::Minus) return false;
+    cur = std::clamp(cur + (e.button == Button::Plus ? 1 : -1), 0, n - 1);
+    pick_list_draw(cur);
+    return true;
+}
+
 Strip PageBase::base_labels() const {
     return nav_strip();   // modal menus too: short [+] / [-] scroll or step, BACK leaves
 }
@@ -2529,20 +2556,12 @@ void HomeBoxesPage::show(View v) {
     if (v == View::PickBox) {
         pick_ = static_cast<int>(ctx_.keep.home_boxes[static_cast<std::size_t>(sel_)]);
     }
-    if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
-    title_bar();
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    pick_list_reshow(count(), cur());
     invalidate();
     update(ctx_.now);
 }
 
-void HomeBoxesPage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
-}
+void HomeBoxesPage::draw_static() { pick_list_init(row_fn, count(), cur()); }
 
 void HomeBoxesPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     static constexpr const char *kTitles[kRows] = {K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset defaults")};
@@ -2566,19 +2585,11 @@ void HomeBoxesPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     }
 }
 
-void HomeBoxesPage::update(uint32_t) {
-    title_badge(false);
-    ctx_.rows.select(cur());
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
+void HomeBoxesPage::update(uint32_t) { pick_list_draw(cur()); }
 
 bool HomeBoxesPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
-    if (e.button == Button::Plus || e.button == Button::Minus) {
-        cur() = std::clamp(cur() + (e.button == Button::Plus ? 1 : -1), 0, count() - 1);
-        update(ctx_.now);
-        return true;
-    }
+    if (pick_list_step(e, cur(), count())) return true;
     if (e.button == Button::Ok) {
         auto boxes = ctx_.keep.home_boxes;
         if (view_ == View::List) {
@@ -2630,19 +2641,13 @@ void DisplayPage::show(View v) {
     } else {
         title_ = rail::kDisplay;
     }
-    if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
-    title_bar();
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    pick_list_reshow(count(), cur());
     invalidate();
     update(ctx_.now);
 }
 
 void DisplayPage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(count());
-    ctx_.rows.select(cur());
+    pick_list_init(row_fn, count(), cur());
     foot_.invalidate();
 }
 
@@ -2671,11 +2676,7 @@ void DisplayPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     }
 }
 
-void DisplayPage::update(uint32_t) {
-    title_badge(false);
-    ctx_.rows.select(cur());
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
+void DisplayPage::update(uint32_t) { pick_list_draw(cur()); }
 
 bool DisplayPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
@@ -2693,11 +2694,7 @@ bool DisplayPage::on_event(Event e) {
         }
         return false;
     }
-    if (e.button == Button::Plus || e.button == Button::Minus) {
-        cur() = std::clamp(cur() + (e.button == Button::Plus ? 1 : -1), 0, count() - 1);
-        update(ctx_.now);
-        return true;
-    }
+    if (pick_list_step(e, cur(), count())) return true;
     if (e.button == Button::Ok) {
         if (view_ == View::List) {
             show(sel_ == 0 ? View::Adjust : sel_ == 1 ? View::PickDim : View::PickOff);

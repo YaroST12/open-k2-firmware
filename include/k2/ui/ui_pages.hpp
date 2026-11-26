@@ -282,6 +282,11 @@ protected:
     void title_badge(bool last);
     // Short [+] / [-] scroll `lv` down / up one row; declined when the list does not overflow.
     bool scroll_event(ListView &lv, Event e, uint32_t now_ms = 0);
+    // Shared settings pick list on ctx_.rows: init, repaint after a view change, draw, [+]/[-] clamp step.
+    void pick_list_init(kit::RowList::RowFn fn, int n, int cur);
+    void pick_list_reshow(int n, int cur);
+    void pick_list_draw(int cur);
+    bool pick_list_step(Event e, int &cur, int n);
     Strip base_labels() const;
 
     UiContext &ctx_;
