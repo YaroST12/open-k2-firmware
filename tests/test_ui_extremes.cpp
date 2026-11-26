@@ -283,8 +283,8 @@ static void test_trigger_ranges() {
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        // The widest AVS row: text from x28, the power at the right edge (x166..198), on the focused row (y2..28).
-        check_text(ui, 28, 8, 198, 27, kSmall, "AVS 25.5-51.1V", kText, kFocusT);
+        // The widest AVS row: text from x8 (an unmarked list), the power at the right edge (x166..198), on the focused row (y2..28).
+        check_text(ui, 8, 8, 198, 27, kSmall, "AVS 25.5-51.1V", kText, kFocusT);
         check_text(ui, 166, 8, 198, 27, kSmall, "255W", kWatt, kFocusT, 0, true);
         parity(ui, 1300);
     }
