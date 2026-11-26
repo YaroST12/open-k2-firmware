@@ -497,16 +497,24 @@ remote::IdentitySnapshot Remote::identity() {
     // After an alone-Identify's release the detach cleared the live VDM record: fall back to the identity
     // the Identify collected, while it is still current (the phone still on the port).
     const pd::Identity &id = v.identity.valid ? v.identity : (fusb302::identify_current() ? fusb302::identify_identity() : v.identity);
+    const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
+    const bool from_id = id.valid && pd::real_vid(id.vid);
     s.flags = (c.epr ? remote::kIdFlagEpr : 0) | (c.epr_partial ? remote::kIdFlagEprPartial : 0) |
               (v.cuktech ? remote::kIdFlagCuktech : 0) | (v.xiaomi ? remote::kIdFlagXiaomi : 0);
-    s.valid = id.valid;
-    s.vid = id.vid;
-    s.pid = id.pid;
-    s.bcd = id.bcd;
+    s.valid = vp.valid();
+    s.vid = vp.vid;
+    s.pid = vp.pid;
+    s.bcd = from_id ? id.bcd : 0;
     s.num_svids = v.num_svids > remote::kMaxIdSvids ? remote::kMaxIdSvids : v.num_svids;
     for (unsigned i = 0; i < s.num_svids; i++) s.svids[i] = v.svids[i];
-    s.vendor = id.vendor.view();
-    s.model = sv(id.model);
+    if (from_id) {
+        s.vendor = id.vendor.view();
+        s.model = sv(id.model);
+    } else if (vp.valid()) {
+        static pd::VendorName fallback_vendor;
+        fallback_vendor = pd::vendor_find(vp.vid);
+        s.vendor = fallback_vendor.view();
+    }
     return s;
 }
 

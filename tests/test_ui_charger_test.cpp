@@ -7104,5 +7104,29 @@ int main() {
     test_open_dpdm_lines_read_one_cause();
     test_xiaomi_unit_scenes();
     test_transient_current_spike_does_not_abort_run();
+    {
+        // capture_identity() must keep already-decoded ext.mfr / ext.caps_ext VID/PID and caps_ext.pdp_w
+        // even when VDM identity is placeholder FFFF:FFFF and no new probe ran.
+        fixture(); stub_cards_reset();
+        g_stub.probe_ok = false;
+        g_stub.vdm.identity.valid = true;
+        g_stub.vdm.identity.vid = 0xFFFF;
+        g_stub.vdm.identity.pid = 0xFFFF;
+        g_stub.ext.caps_ext.valid = true;
+        g_stub.ext.caps_ext.vid = 0x2717;
+        g_stub.ext.caps_ext.pid = 0x4321;
+        g_stub.ext.caps_ext.pdp_w = 67;
+        Ui ui; open(ui); only_vivo_review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        for (uint32_t t = 1500; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        std::array<uint16_t, 8> nums{};
+        const size_t n = report_card::hw::numbers(nums);
+        report_card::Card c;
+        CHECK_EQ(n && report_card::hw::get(nums[0], c), true);
+        CHECK_EQ(c.id.vid, 0x2717);
+        CHECK_EQ(c.id.pid, 0x4321);
+        CHECK_EQ(c.id.pdp_w, 67);
+    }
     return test_report("test_ui_charger_test");
 }

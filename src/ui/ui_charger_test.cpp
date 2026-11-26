@@ -909,8 +909,10 @@ void ChargerTestSession::capture_identity() {
     const size_t n = std::min<size_t>(caps.num_pdos, raw.size());
     for (size_t i = 0; i < n; ++i) raw[i] = caps.pdos[i].raw;
     card_id_.fp = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
-    // Without the probe (resumed run, no answer yet): a Discover Identity the K2 already saw, and the power from the PDOs.
-    const auto r = pd::probe_result({}, fusb302::vdm(), fusb302::ext(), caps);
+    // Accept any already-decoded identity, Manufacturer_Info, or Source_Cap_Extended (e.g. from an earlier survey or sniff).
+    pd::ProbeStatus st;
+    st.ok_mask = pd::probe_bit(pd::ProbeStep::MfrInfo) | pd::probe_bit(pd::ProbeStep::CapsExt);
+    const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), caps);
     card_id_.vid = r.vid; card_id_.pid = r.pid; card_id_.pdp_w = r.pdp_w;
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved

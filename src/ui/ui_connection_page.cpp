@@ -1002,10 +1002,11 @@ void put_tag(StrBuf<28> &v, std::string_view tag) {
         v.put_char(' ').put(tag);
 }
 
-// Appends a Manufacturer_Info row (name clipped to kValCells, or VID:PID fallback).
+// Appends a Manufacturer_Info row (VID:PID alongside name clipped to kValCells, or VID:PID alone).
 void put_mfr_row(Rows &R, const char *key, const pd::ManufacturerInfo &mfr) {
     if (mfr.name[0]) {
         StrBuf<28> &v = R.add(key, kText);
+        if (pd::real_vid(mfr.vid)) v.put_hex(mfr.vid, 4).put_char(':').put_hex(mfr.pid, 4).put_char(' ');
         for (std::size_t i = 0; i < sizeof mfr.name && mfr.name[i] && v.view().size() < static_cast<std::size_t>(kValCells); i++)
             v.put_char(mfr.name[i]);
     } else if (mfr.vid || mfr.pid) {
@@ -1069,8 +1070,11 @@ void put_line(Rows &R, const offers::Line &l) {
                      conn::sv_word(survey::state().entry(pd::SvField::EprList)), kValCells, emit);
         if (r.request_seen) put_request(R.add("Used", kOk), r, caps);
     }
-    if (id.valid) put_id(R.add("ID"), id.vid, id.pid, id.vendor.c_str());
-    else {   // the row says why it is empty: not asked yet (Refresh reads it), asking, no answer, not supported...
+    const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
+    if (vp.valid()) {
+        const pd::VendorName vn = (id.valid && pd::real_vid(id.vid)) ? id.vendor : pd::vendor_find(vp.vid);
+        put_id(R.add("ID"), vp.vid, vp.pid, vn.c_str());
+    } else {   // the row says why it is empty: not asked yet (Refresh reads it), asking, no answer, not supported...
         const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
         R.add("ID", kFaint).put(w[0] ? w : K2_P("Unknown"));
     }
@@ -1567,17 +1571,15 @@ void word_row(Rows &R, const char *key, pd::SvField f) {
     } else word_row(R, "Caps", pd::SvField::Caps);
 
     const pd::ManufacturerInfo &mi = fusb302::ext().mfr;
-    if (mi.valid && mi.name[0]) {
-        StrBuf<28> &v = R.add("Mfr", kText);
-        for (std::size_t i = 0; i < sizeof mi.name && mi.name[i] && v.view().size() < static_cast<std::size_t>(kValCells); i++) v.put_char(mi.name[i]);
-    } else if (mi.valid) {
-        put_id(R.add("Mfr", kText), mi.vid, mi.pid, nullptr);
-    } else word_row(R, "Mfr", pd::SvField::MfrInfo);
+    if (mi.valid && (mi.name[0] || mi.vid || mi.pid)) put_mfr_row(R, "Mfr", mi);
+    else if (mi.valid) put_id(R.add("Mfr", kText), mi.vid, mi.pid, nullptr);
+    else word_row(R, "Mfr", pd::SvField::MfrInfo);
 
-    // The headline shows the rating; a row only when the source has a separate EPR one.
+    // The headline shows the rating; a row only when the source has a separate EPR one or a real VID.
     const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
     if (ce.valid) {
         if (ce.epr_pdp_w) R.add("Ext", kText).put("PDP ").put_u32(ce.pdp_w).put(K2_P("W EPR ")).put_u32(ce.epr_pdp_w).put_char('W');
+        if (pd::real_vid(ce.vid)) put_id(R.add(ce.epr_pdp_w ? K2_P("Ext ID") : "Ext", kText), ce.vid, ce.pid, pd::vendor_find(ce.vid).c_str());
     } else word_row(R, "Ext", pd::SvField::CapsExt);
 
     const pd::VdmInfo &vdm = fusb302::vdm();
@@ -1597,12 +1599,12 @@ uint32_t survey_sig(bool more) {
     const pd::SourceCaps &epr = fusb302::epr_info_list();
     const pd::SourceCaps &kept = held::shown_caps();
     struct S {
-        uint16_t mfr_vid, mfr_pid;
+        uint16_t mfr_vid, mfr_pid, caps_vid, caps_pid;
         uint8_t more, running, ran, resolved, planned;
         uint8_t mfr_valid, caps_valid, pdp_w, epr_pdp_w;
         uint8_t epr_valid, epr_num, showing_held, kept_valid, kept_num;
     } s{
-        ex.mfr.vid, ex.mfr.pid,
+        ex.mfr.vid, ex.mfr.pid, ex.caps_ext.vid, ex.caps_ext.pid,
         uint8_t(more), uint8_t(sv.running()), uint8_t(sv.ran()), uint8_t(sv.resolved()), uint8_t(sv.planned()),
         uint8_t(ex.mfr.valid), uint8_t(ex.caps_ext.valid), ex.caps_ext.pdp_w, ex.caps_ext.epr_pdp_w,
         uint8_t(epr.valid), epr.num_pdos, uint8_t(held::showing_held()), uint8_t(kept.valid), kept.num_pdos,
