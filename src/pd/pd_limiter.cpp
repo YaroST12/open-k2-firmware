@@ -90,6 +90,15 @@ bool keeps(const Pdo& p, const LimConfig& cfg) {
     }
 }
 
+// An APDO the limit keeps sits behind position i (only fixed objects may stand between): worth keeping the cut objects for.
+bool apdo_after(std::span<const std::uint32_t> real, std::size_t i, const LimConfig& cfg) {
+    for (std::size_t j = i + 1; j < real.size() && real[j] != 0; j++) {
+        if ((real[j] >> 30) == 3) return keeps(decode_pdo(real[j]), cfg);
+        if ((real[j] >> 30) != 0) return false;
+    }
+    return false;
+}
+
 }  // namespace
 
 bool lim_config_valid(const LimConfig& c) {
@@ -102,7 +111,7 @@ bool lim_config_valid(const LimConfig& c) {
 void lim_pack(const LimConfig& c, std::span<std::uint8_t, kLimPackBytes> out) {
     const LimTech* t[3] = {&c.fixed, &c.pps, &c.avs};
     std::uint16_t h[8];
-    out[0] = 0;
+    out[0] = c.keep_cut ? 0x08u : 0u;
     for (unsigned i = 0; i < 3; i++) {
         out[0] |= std::uint8_t(t[i]->enabled << i);
         h[2 * i] = t[i]->max_mv;
@@ -117,7 +126,8 @@ void lim_pack(const LimConfig& c, std::span<std::uint8_t, kLimPackBytes> out) {
 }
 
 bool lim_unpack(std::span<const std::uint8_t, kLimPackBytes> in, LimConfig& c) {
-    if (in[0] & ~0x07u) return false;
+    if (in[0] & ~0x0Fu) return false;
+    c.keep_cut = (in[0] & 0x08u) != 0;
     std::uint16_t h[8];
     for (unsigned i = 0; i < 8; i++) h[i] = std::uint16_t(in[1 + 2 * i] | (in[2 + 2 * i] << 8));
     LimTech* t[3] = {&c.fixed, &c.pps, &c.avs};
@@ -357,7 +367,8 @@ std::size_t forge_caps(std::span<const std::uint32_t> real, const LimConfig& cfg
             }
             w = clamp10(w, 0, cap_ma);
         } else if (!keeps(p, cfg)) {
-            break;
+            if (!cfg.keep_cut || (w >> 30) != 0 || !apdo_after(real.first(n), i, cfg)) break;
+            w = clamp10(w, 0, kLimStepMa);   // kept for the APDO behind it, at one current step
         } else {
             switch (w >> 30) {
                 case 0:   // Fixed

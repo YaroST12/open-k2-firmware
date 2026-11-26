@@ -14,8 +14,8 @@ inline constexpr int kSlots = 14;   // kToolSlots (ui_tools.hpp); Loop probe and
 
 // Row names. A row is the 12 px icon, the name at x28, and the tail (at most 6 characters, 48 px) at the right: 130 px.
 inline constexpr const char *kNames[kSlots] = {K2_P("FC trigger"), K2_P("PD trigger"),   K2_P("Spoof"),        K2_P("Cable R"), K2_P("Charger ID"),
-                                               K2_P("Cable read"), K2_P("Device ID"),    K2_P("Black Box"),    K2_P("PD diagnosis"), K2_P("Report cards"),
-                                               "Diag",       K2_P("Device twins"), K2_P("Loop probe"),   K2_P("PD Stress")};
+                                               K2_P("Cable read"), K2_P("Device ID"),    K2_P("Black Box"),    K2_P("PD diagnosis"), K2_P("Charger results"),
+                                               "Diag",       K2_P("Twins"), K2_P("Loop probe"),   K2_P("PD Stress")};
 static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than its row");
 
 // The focused row's note: what the tool needs, port-neutral (never says which port).
@@ -42,18 +42,17 @@ inline constexpr const char *kSomeReadyTail = K2_P(" tools ready");
 inline constexpr const char *kFooters[] = {kLoadAttached, kLiveSink, kNoPd, kNoPm, kAllReady, K2_P("14 of 14 tools ready")};
 static_assert(all_fit_p(kFooters, kSmallAdvPx, 27 * kSmallAdvPx), "a Tools footer is over 27 characters");
 
-// PD Limit: second Tools row (after PD Request), its 4-step wizard and their results. A note is at most 29 cells; a toast 30.
+// PD Limit: second Tools row (after PD Request), its overview, edits and Confirm. A note is at most 29 cells; a toast 30.
 inline constexpr std::string_view kLimName = K2_PSV("PD Limit");
-inline constexpr const char *kLimOff = "Off", *kLimOn = "On", *kLimMax = "Max";
-inline constexpr std::string_view kLimFixed = K2_PSV("Fixed"), kLimPps = "PPS", kLimAvs = K2_PSV("SPR AVS"), kLimApply = K2_PSV("Review & Apply");
+inline constexpr const char *kLimOff = "Off";
+inline constexpr std::string_view kLimFixed = K2_PSV("Fixed"), kLimPps = "PPS", kLimAvs = K2_PSV("SPR AVS");
 inline constexpr std::string_view kLimNoteOff = K2_PSV("limits PD Fixed, PPS or AVS");   // the row with no limit set
-inline constexpr std::string_view kLimNoteNone = K2_PSV("no limit, every offer shown");  // when turning off
 inline constexpr const char *kLimNoteAbove = K2_P("limit active: ");              // then e.g. "9V3A" / "27W"
 inline constexpr std::string_view kLimNotePps = K2_PSV("PPS 0.5V range and amps");
 inline constexpr std::string_view kLimNoteAvs = K2_PSV("SPR AVS 15/20V and amps");
 inline constexpr std::string_view kLimNoteApply = K2_PSV("review and arm PD limit");
 inline constexpr std::string_view kLimNoteNoOffer = K2_PSV("not offered by charger");
-inline constexpr std::string_view kLimNotes[] = {kLimNoteOff, kLimNoteNone, kLimNotePps, kLimNoteAvs, kLimNoteApply,
+inline constexpr std::string_view kLimNotes[] = {kLimNoteOff, kLimNotePps, kLimNoteAvs, kLimNoteApply,
                                                  kLimNoteNoOffer};
 static_assert(all_fit_p(kLimNotes, kLabelAdv, kit::kNoteMaxPx), "a PD limit note is wider than its line");
 static_assert(fits_px_p(kLabelAdv, kLimNoteAbove, kit::kNoteMaxPx - 5 * static_cast<int>(kLabelAdv)), "the PD limit note plus label is over its line");
@@ -85,6 +84,18 @@ inline constexpr std::string_view kLimToasts[] = {kLimToastNoOffers, kLimToastNo
                                                   kLimToastSelfPowered, kLimToastRetry, kLimToastNoLink, kLimToastNoFit,
                                                   kLimToastChargerRefuses};
 static_assert(fits_px_p(kLabelAdv, kLimNoteReset, kit::kNoteMaxPx), "the reset row note is wider than its line");
+// The overview's grid: row labels in the 54 px label strip (S12), the hint line under the grid (a note), the Confirm tickets.
+inline constexpr std::string_view kLimRowApply = K2_PSV("Apply"), kLimRowLink = K2_PSV("Link"), kLimRowCut = "Cut";
+inline constexpr std::string_view kLimGridLabels[] = {kLimFixed, kLimPps, kLimAvs, kLimRowApply, kLimRowLink, kLimRowCut};
+static_assert(all_fit_p(kLimGridLabels, kLabelAdv, kit::kResultLabelW - 6), "a PD limit row label is wider than the label strip");
+inline constexpr std::string_view kLimHintVolts = K2_PSV("top volts kept, OK: amps");
+inline constexpr std::string_view kLimHintOff = K2_PSV("left out of the offer");
+inline constexpr std::string_view kLimHintAmps = K2_PSV("amps for the kept offers");
+inline constexpr std::string_view kLimHintCut = K2_PSV("an earlier cut ends the list");
+inline constexpr std::string_view kLimHints[] = {kLimHintVolts, kLimHintOff, kLimHintAmps, kLimHintCut};
+static_assert(all_fit_p(kLimHints, kLabelAdv, kit::kNoteMaxPx), "a PD limit hint is wider than its line");
+inline constexpr std::string_view kLimGo = K2_PSV("CONFIRM"), kLimGoOff = "OFF", kLimGoLive = K2_PSV("resets link");
+inline constexpr const char *kLimClosesIn = K2_P("closes in ");   // then "5s"
 static_assert(all_fit_p(kLimToasts, kLabelAdv, kToastTextPx), "a PD limit result is wider than the toast");
 
 }  // namespace k2::text::tools

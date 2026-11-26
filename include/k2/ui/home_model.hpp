@@ -134,6 +134,8 @@ constexpr DecSplit split_decimal(std::string_view s) {
 int fmt_elapsed(std::span<char> out, uint32_t secs);
 // A level without a unit letter and without trailing zeros, two decimals at most: "20", "3.3", "9.25".
 int fmt_level(std::span<char> out, uint32_t milli);
+// A rating or setting, as compact as possible, then `unit` (0 = none): "20V", "3.25A", "3.3V".
+void put_level(StrBufBase &s, uint32_t milli, char unit);
 
 // ---- protocol row ------------------------------------------------------------------------------
 enum class ProtoKind : uint8_t { None, PdFixed, PdEpr, Pps, Avs, Qc2, Qc3, Fcp, Scp, Ufcs, Svooc, TypeC, Dcp, Unknown, Detecting };
@@ -159,10 +161,6 @@ struct ProtoText {
 void format_proto(const ProtoInfo &p, ProtoText &out);
 // The protocol row's value is at most this many characters (it ends before the elapsed time and the PC-link icon after it).
 inline constexpr int kProtoChars = 14;
-// An armed PD limit follows a PD contract's value: "9V3A lim27W". PD kinds only. When the whole would pass kProtoChars the
-// trailing current or power part goes first ("3.3-21V lim100W" -> "3.3-21 lim100W"), so the limit always shows.
-void format_limit(ProtoText &out, ProtoKind kind, std::string_view label);
-void format_limit(ProtoText &out, ProtoKind kind, uint32_t watts);
 // Row 2 when VBUS is dark (Mode::Idle): surfaces the waiting classifier without changing Mode::Stale.
 void format_idle_wait(raguard::WaitKind wait, ProtoText &out);
 

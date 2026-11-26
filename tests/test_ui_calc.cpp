@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdint.h>
 #include "k2/ui/ui_calc.hpp"
+#include "k2/ui/trunc.hpp"
 
 using namespace k2;
 
@@ -358,7 +359,8 @@ static void test_strbuf() {
     h.put("0x").put_hex(0xAB, 4).put_char(' ').put_u32(42, 5).put_char(' ').put_hms(3661);
     CHECK_STR(h.c_str(), "0x00AB    42 1:01:01");
 
-    // Overflow truncates and stays terminated; later puts are no-ops.
+    // Overflow truncates and stays terminated; later puts are no-ops (cut on purpose here).
+    K2_TRUNC_PAUSE;
     StrBuf<6> t;
     t.put("abcdefgh").put("zz");
     CHECK_STR(t.c_str(), "abcde");

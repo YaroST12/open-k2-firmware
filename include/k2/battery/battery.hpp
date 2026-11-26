@@ -232,7 +232,7 @@ void prune(fs::Fs &f, int keep);      // removes the oldest beyond `keep`
 std::uint16_t next_id(fs::Fs &f);   // past the kept runs and the live file's run
 // The measuring phase's progress saves go to their own file: the kept runs' files are written only at a phase boundary,
 // when the live file goes. list() never counts it (no digits).
-inline constexpr const char *kLive = "/bt/live.rec";
+inline constexpr const char *kLive = "/bt/live.rec";   // k2-plain: fs path
 bool save_live(fs::Fs &f, const Record &r);
 bool load_live(fs::Fs &f, Record &r);
 void drop_live(fs::Fs &f);

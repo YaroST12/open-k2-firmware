@@ -200,7 +200,7 @@ void DetailPage::paint_flow(bool live, power::Flow flow) {
     flow_sig_ = sig;
     static constexpr const char *kArrow[4] = {"\xE2\x86\x91", "\xE2\x86\x90", "\xE2\x86\x93", "\xE2\x86\x92"};   // up left down right
     char buf[16];
-    std::string_view s = "--";
+    std::string_view s = "none";   // no direction decided: a dim word, never "--"
     if (sig != 0x80) {
         const bool fwd = flow == power::Flow::Forward;
         StrBuf<16> t;
@@ -212,7 +212,7 @@ void DetailPage::paint_flow(bool live, power::Flow flow) {
     const int16_t w = static_cast<int16_t>(text_width(kSmall, s));
     const int16_t box = static_cast<int16_t>(p.chars * kSmall.adv);
     if (box > w) gfx_fill(ctx_.content, p.x, p.y, static_cast<int16_t>(box - w), kSmall.height, kBg);
-    gfx_text(ctx_.content, kSmall, static_cast<int16_t>(p.x + box - w), p.y, s, sig == 0x80 ? kFaint : kText, kBg);
+    gfx_text(ctx_.content, kSmall, static_cast<int16_t>(p.x + box - w), p.y, s, sig == 0x80 ? kDim : kText, kBg);
 }
 
 void DetailPage::update(uint32_t now_ms) {
@@ -246,7 +246,7 @@ void DetailPage::update(uint32_t now_ms) {
         StrBuf<13> ct;
         home_contract_short(ctr, ctx_.fc, vbus ? pm.vbus_mv : 0, ct);
         const bool none = ct.view().empty();
-        if (!put(SContract, none ? "--" : ct.view(), none ? kFaint : live_col)) return;
+        if (!put(SContract, none ? "no PD" : ct.view(), none ? kDim : live_col)) return;   // k2-plain: a 5-char dim word for an empty field
     }
 
     // Max: the largest offer of the attached source ("100W").
@@ -259,7 +259,7 @@ void DetailPage::update(uint32_t now_ms) {
             s.put_u32((mw + 500) / 1000).put("W");
             if (!put(SMaxW, s.view(), live_col)) return;
         } else {
-            if (!put(SMaxW, "--", kFaint)) return;
+            if (!put(SMaxW, "n/a", kDim)) return;
         }
     }
 
@@ -271,9 +271,9 @@ void DetailPage::update(uint32_t now_ms) {
             s.put_u32(em.max_current_a).put_char('A');
             if (em.max_power_w) s.put_char(' ').put_u32(em.max_power_w).put_char('W');
         } else {
-            s.put("--");
+            s.put("none");
         }
-        if (!put(SCable, s.view(), em.valid ? live_col : kFaint)) return;
+        if (!put(SCable, s.view(), em.valid ? live_col : kDim)) return;
     }
 
     {   // The lines, one cell each. They are measured whether or not VBUS is up (a waiting charger shows its Rp with VBUS dark).
@@ -292,7 +292,7 @@ void DetailPage::update(uint32_t now_ms) {
         if (!put(SUsb, ub.data(), ul.conf == usblink::Confidence::Negotiated ? kText
                                 : ul.conf == usblink::Confidence::Advertised ? kDim : kFaint)) return;
         const usblink::AltState as = usblink::format_alt(ul, ab, false);
-        if (!put(SAlt, as == usblink::AltState::None ? "--" : ab.data(), as == usblink::AltState::Entered ? kText : as == usblink::AltState::Advertised ? kDim : kFaint)) return;
+        if (!put(SAlt, as == usblink::AltState::None ? "none" : ab.data(), as == usblink::AltState::Entered ? kText : as == usblink::AltState::Advertised || as == usblink::AltState::None ? kDim : kFaint)) return;
     }
 
     {   // Energy and charge, each with its unit.
@@ -313,26 +313,26 @@ void DetailPage::update(uint32_t now_ms) {
         std::string_view ts = tmp.view();
         if (ts.substr(0, 3) == "MCU") ts.remove_prefix(3);
         const bool none = ts.empty() || ts == " --" || ts == "--";
-        if (!put(STemp, none ? "--" : ts, none ? kFaint : kText)) return;
+        if (!put(STemp, none ? "n/a" : ts, none ? kDim : kText)) return;
     }
 
-    {   // Fast chg: the passive D+/D- verdict; R: the load resistance ("--" without a load).
+    {   // Fast chg: the passive D+/D- verdict; R: the load resistance ("open" without a load).
         s.clear();
         if (ctx_.fc != fastcharge::Protocol::NoInput && ctx_.fc != fastcharge::Protocol::NoQuick &&
             ctx_.fc != fastcharge::Protocol::Pending)
             s.put(fastcharge::short_name(ctx_.fc));
         const bool none = s.view().empty();
-        if (!put(SFc, none ? "--" : s.view(), none || !live ? kFaint : kText)) return;
+        if (!put(SFc, none ? "none" : s.view(), none ? kDim : !live ? kFaint : kText)) return;
         if (live && pm.current_ma) {
             char r[16];
             const int n = fmt_ohms(r, pm.vbus_mv, pm.current_ma);
             std::string_view rv = pg::trim_left({r, static_cast<size_t>(n)});
             s.clear();
             s.put(rv);
-            if (rv != "--") s.put_char('R');
-            if (!put(SOhm, s.view(), rv == "--" ? kFaint : kText)) return;
+            if (rv == "--") { s.clear(); s.put("open"); } else s.put_char('R');
+            if (!put(SOhm, s.view(), rv == "--" ? kDim : kText)) return;
         } else {
-            if (!put(SOhm, "--", kFaint)) return;
+            if (!put(SOhm, "open", kDim)) return;
         }
     }
 

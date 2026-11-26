@@ -444,7 +444,7 @@ void test_the_tools_row_opens_the_page() {
     int row = 0;
     const ConnectionPage &cp = ui.connection_page();
     char dec[32];
-    while (row < cp.item_count() && strpack::unpack(cp.item(row).label, dec) != "Stress test") ++row;
+    while (row < cp.item_count() && strpack::unpack(cp.item(row).label, dec) != "PD Stress") ++row;
     CHECK_EQ(row < cp.item_count(), true);
     presses(ui, Button::Plus, row);
     press(ui, Button::Ok);

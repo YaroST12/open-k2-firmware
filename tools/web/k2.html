@@ -397,8 +397,8 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div id="saved"></div>
   </section>
 
-  <section class="card k-pan" id="c-cards" data-page="cables" aria-label="Charger report cards">
-    <h2 class="k-h">Report cards <span class="k-sub" id="rc-count"></span></h2>
+  <section class="card k-pan" id="c-cards" data-page="cables" aria-label="Charger results">
+    <h2 class="k-h">Charger results <span class="k-sub" id="rc-count"></span></h2>
     <div id="cards"></div>
   </section>
 
@@ -5060,9 +5060,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       run: async function () { K.spoof = await S.k2.emSpoof("off"); return "Spoof off."; } },
     svdel: { arm: true, what: function () { var c = selectedSaved(); return "delete " + (c ? c.name : "the saved cable"); },
       run: async function () { await S.k2.emDelete(Number(K.selSaved)); K.saved = await S.k2.emList(); K.selSaved = null; return "Deleted."; } },
-    cdrename: { arm: false, what: function () { return "rename the report card"; },
+    cdrename: { arm: false, what: function () { return "rename the charger result"; },
       run: async function () { await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.cards = await S.k2.cardsList(); K.ren.card = null; return "Renamed."; } },
-    cddel: { arm: true, what: function () { var c = selectedCard(); return "delete report card #" + (c ? c.no : "?"); },
+    cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?"); },
       run: async function () { await S.k2.cardsDelete(Number(K.selCard)); K.cards = await S.k2.cardsList(); K.selCard = null; return "Deleted."; } },
     learn: { arm: true, what: function () { return "learn the cable (the bottom port powers it and asks what a source asks)"; },
       run: async function () {
@@ -5312,8 +5312,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedCard(), none = sel ? false : "Select a card";
-    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Report cards" })
-                           : noteHtml("No report cards yet. A charger test writes one.");
+    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
+                           : noteHtml("No charger results yet. A charger test writes one.");
     if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
     return h + actions(acell("cdrename", "RENAME", none), acell("cddel", "DELETE", none));
   }

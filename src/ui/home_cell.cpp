@@ -89,8 +89,6 @@ bool arrow_hit(uint8_t aux, int x, int y) {
     case 1: return up_hit(n - 1 - y, x);        // left: the tip at small x
     case 2: return up_hit(n - 1 - x, n - 1 - y);
     case 3: return up_hit(y, n - 1 - x);        // right
-    case kDashV: return x >= 9 && x <= 12 && y >= 5 && y <= 16;
-    case kDashH: return y >= 9 && y <= 12 && x >= 5 && x <= 16;
     default: return false;
     }
 }

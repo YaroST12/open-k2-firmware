@@ -65,7 +65,7 @@ CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]
 CMD_APPLE_READ = 0x4A      # lab-only Apple charger readout (SVID 0x05AC): [1] arm + re-request the current contract, [0, part] header (part 0) or one field (1..6)
 CMD_STOP = 0x4B            # no payload, no confirm: cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof -> [active mask, vbus_mv i32, fc_release_busy]
 CMD_OPPO_PROBE = 0x4D      # lab-only OPPO / OnePlus probe (SVID 0x22D9): [0, part] status, [1, flags, steps, 4 x u32] start, [2] stop, [3, flags, mv u16, ma u16] request an advertised point
-CMD_PD_LIMIT = 0x4E       # PD limiter (inline): [0] status, [1, limit_mw u32] arm, [2] off -> 48-byte status (k2/pd/pd_limiter.hpp)
+CMD_PD_LIMIT = 0x4E       # PD limiter (inline): [0] status, [1, limit_mw u32] arm, [2] off, [3, cfg] arm per kind -> 48-byte status; [4] config (k2/pd/pd_limiter.hpp)
 CMD_LEASE = 0x4C           # host dead-man lease: [0] status, [1, seconds u16] set the length (0 = default 30 s, max 600) -> [armed, left_s u16, length_s u16, ended]
 CMD_DFU_ENTER = 0x30      # clear the app marker and reset into the bootloader
 CMD_DEBUG_FAULT = 0x31    # debug: provoke a CPU fault to exercise the [FAULT] handler
@@ -4381,7 +4381,7 @@ LIM_STATES = ["off", "armed", "negotiating", "pending", "injected", "limited"]
 LIM_WHYS = ["none", "turned off", "detached", "EPR is not covered", "too many lists", "the charger resets", "the sink resets",
             "the sink ignores it", "not on this charger", "the charger refuses re-offers"]
 LIM_REFUSALS = ["none", "limit outside 5..100 W", "another feature is running"]
-LIM_OP_STATUS, LIM_OP_ARM, LIM_OP_OFF, LIM_OP_ARM_CFG = 0, 1, 2, 3
+LIM_OP_STATUS, LIM_OP_ARM, LIM_OP_OFF, LIM_OP_ARM_CFG, LIM_OP_CONFIG = 0, 1, 2, 3, 4
 
 
 def _parse_tech_limit(spec, *, avs=False):
@@ -4432,6 +4432,23 @@ def decode_pd_limit(p):
             "forged": [u32(20 + 4 * i) for i in range(n)]}
 
 
+def decode_pd_limit_config(p):
+    """op 4: pd::lim_pack form, flags (1 Fixed, 2 PPS, 4 AVS) then V/A per kind as u16 mV/mA (0 = Max), limit_mw u32."""
+    _need(p, 17, "pd-limit config")
+    u16 = lambda o: p[o] | p[o + 1] << 8
+    tech = lambda bit, o: {"enabled": bool(p[0] & bit), "max_mv": u16(o), "max_ma": u16(o + 2)}
+    return {"fixed": tech(1, 1), "pps": tech(2, 5), "avs": tech(4, 9), "limit_mw": u16(13) | u16(15) << 16,
+            "keep_cut": bool(p[0] & 8)}
+
+
+def _tech_text(t):
+    if not t["enabled"]:
+        return "off"
+    v = f"{t['max_mv'] / 1000:g}V" if t["max_mv"] else "Max V"
+    i = f"{t['max_ma'] / 1000:g}A" if t["max_ma"] else "Max A"
+    return f"{v}/{i}"
+
+
 def cmd_pd_limit(link, a):
     """pd-limit <watts>|off|status|[set --fixed .. --pps .. --avs .. --watts ..]."""
     fixed_s = getattr(a, "fixed", None)
@@ -4467,13 +4484,20 @@ def cmd_pd_limit(link, a):
                 raise SystemExit("pd-limit: --watts is 5..100 W")
         if mw == 0 and fx == (True, 0, 0) and pp == (True, 0, 0) and av == (True, 0, 0):
             raise SystemExit("pd-limit: no limit specified")
-        flags = (1 if fx[0] else 0) | (2 if pp[0] else 0) | (4 if av[0] else 0)
+        flags = (1 if fx[0] else 0) | (2 if pp[0] else 0) | (4 if av[0] else 0) | (8 if getattr(a, "keep_cut_low", False) else 0)
         payload = (bytes([LIM_OP_ARM_CFG, flags])
                    + fx[1].to_bytes(2, "little") + fx[2].to_bytes(2, "little")
                    + pp[1].to_bytes(2, "little") + pp[2].to_bytes(2, "little")
                    + av[1].to_bytes(2, "little") + av[2].to_bytes(2, "little")
                    + mw.to_bytes(4, "little"))
-    return {"pd_limit": decode_pd_limit(link.call(CMD_PD_LIMIT, payload).payload)}
+    s = decode_pd_limit(link.call(CMD_PD_LIMIT, payload).payload)
+    if payload[0] == LIM_OP_STATUS and s["state"] != "off":
+        try:   # firmware before op 4 answers BadArg: the status alone then
+            s["config"] = decode_pd_limit_config(link.call(CMD_PD_LIMIT, bytes([LIM_OP_CONFIG])).payload)
+        except RemoteError as e:
+            if e.status != STATUS_BAD_ARG:
+                raise
+    return {"pd_limit": s}
 
 
 def render_pd_limit(r):
@@ -4482,6 +4506,10 @@ def render_pd_limit(r):
     # Off keeps the last arm's numbers on the K2: the limit is none then. A per-tech limit (Max V/A) has no watt ceiling.
     limit = "limit none" if s["state"] == "off" else f"limit {s['limit_mw'] / 1000:g} W" if s["limit_mw"] else "no watt cap"
     lines = [head + f", {limit}, {s['injections']} lists, {s['rejects']} rejected, {s['ignores']} ignored"]
+    if "config" in s:
+        c = s["config"]
+        cut = "keep 0.25A" if c["keep_cut"] else "drop"
+        lines.append(f"  fixed {_tech_text(c['fixed'])}, pps {_tech_text(c['pps'])}, avs {_tech_text(c['avs'])}, cut {cut}")
     if s["req_pos"]:
         lines.append(f"  sink Request pos {s['req_pos']}: {s['req_mw'] / 1000:g} W (RDO 0x{s['req_rdo']:08X})")
     lines += [f"  forged pos {i + 1}: PDO 0x{x:08X}" for i, x in enumerate(s["forged"])]
@@ -6587,6 +6615,8 @@ def build_parser():
     spl.add_argument("--fixed", default=None, help="Fixed limit: off | <V>V | <A>A | <V>V/<A>A (0.1 A steps)")
     spl.add_argument("--pps", default=None, help="PPS limit: off | <V>V | <A>A | <V>V/<A>A (e.g. 11V/3A)")
     spl.add_argument("--avs", default=None, help="SPR AVS limit: off | 15V | 20V | <A>A | 15V/<A>A")
+    spl.add_argument("--keep-cut-low", action="store_true",
+                     help="keep fixed objects over the limit at 0.25 A when an APDO follows (else the list ends there)")
     spl.add_argument("--watts", type=float, default=None, help="optional overall watt cap 5..100")
     # ---- PD Stress (docs/PD_SPEC_CHECK.md): parser ----
     sps = sub.add_parser("pd-stress", help="PD Stress: renegotiation stress run on the attached charger (inside the PD rules, "

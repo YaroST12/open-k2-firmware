@@ -35,29 +35,9 @@ int put_level(std::span<char> out, int n, uint32_t mv, bool whole_only) {
     return put_char(out, n, 'V');
 }
 
-constexpr Card kDeck[] = {Card::Peak, Card::Drop, Card::Cable, Card::Lines, Card::Battery};
-constexpr int kDeckN = static_cast<int>(sizeof(kDeck) / sizeof(kDeck[0]));
-
-int deck_index(Card c) {
-    for (int i = 0; i < kDeckN; i++)
-        if (kDeck[i] == c) return i;
-    return 0;
-}
-bool has(CardMask ok, Card c) { return (ok & card_bit(c)) != 0; }
-
-// The deck card after `cur` that has data and is not `avoid`; Card::Count when there is none.
-Card next_card(Card cur, Card avoid, CardMask ok) {
-    const int at = deck_index(cur);
-    for (int i = 1; i <= kDeckN; i++) {
-        const Card c = kDeck[(at + i) % kDeckN];
-        if (c != avoid && has(ok, c)) return c;
-    }
-    return Card::Count;
-}
-
 // The index of the last step at or before `t` of a step train starting at `off` and repeating every dwell (0 = none yet).
 uint32_t step_index(uint32_t t, uint32_t off) {
-    return t < off ? 0 : (t - off) / CardCycler::kDwellMs + 1;
+    return t < off ? 0 : (t - off) / BoxCycler::kDwellMs + 1;
 }
 
 }  // namespace
@@ -144,56 +124,15 @@ Drop drop_of(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, int32_t
     return {DropState::Value, idle_mv > vbus_mv ? static_cast<uint32_t>(idle_mv - vbus_mv) : 0u};
 }
 
-void CardCycler::reset() { *this = CardCycler{}; }
-
-void CardCycler::settle(CardMask ok) {
-    if (!has(ok, top_)) {
-        const Card c = next_card(top_, energy_ ? Card::Count : bot_, ok);
-        if (c != Card::Count) top_ = c;
-    }
-    if (!energy_ && (!has(ok, bot_) || bot_ == top_)) {
-        const Card c = next_card(bot_, top_, ok);
-        if (c == Card::Count) energy_ = true;   // nothing else to show: Wh / Ah keep the cell
-        else bot_ = c;
-    }
+uint32_t drop_mv(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, uint32_t level_mv, int32_t vbus_mv,
+                 int32_t ibus_ma) {
+    const Drop d = drop_of(live, has_idle, idle_mv, idle_ma, vbus_mv, ibus_ma);
+    if (d.state == DropState::Value) return d.mv;
+    if (!live || ibus_ma <= 50) return 0;
+    const int32_t ref_mv = has_idle ? idle_mv : static_cast<int32_t>(level_mv);
+    return ref_mv > vbus_mv ? static_cast<uint32_t>(ref_mv - vbus_mv) : 0u;
 }
 
-void CardCycler::tick(uint32_t now_ms, bool live, CardMask ok) {
-    if (!live) {
-        live_ = primed_ = forced_ = false;
-        return;
-    }
-    uint32_t dt = primed_ ? now_ms - last_ms_ : 0;
-    if (dt > kMaxStepMs) dt = kMaxStepMs;
-    last_ms_ = now_ms;
-    primed_ = live_ = true;
-    const uint32_t old = act_ms_;
-    act_ms_ += dt;
-    if (step_index(act_ms_, kDwellMs / 2) != step_index(old, kDwellMs / 2)) {
-        energy_ = !energy_;
-        if (!energy_) {
-            const Card c = next_card(bot_, top_, ok);
-            if (c == Card::Count) energy_ = true;
-            else bot_ = c;
-        }
-    }
-    if (step_index(act_ms_, kDwellMs) != step_index(old, kDwellMs) && !forced_) {   // an attention card holds the cell
-        const Card c = next_card(top_, energy_ ? Card::Count : bot_, ok);
-        if (c != Card::Count) top_ = c;
-    }
-    settle(ok);
-}
-
-void CardCycler::force_top(Card c, CardMask ok) {
-    if (c == Card::Count) {   // released: the card stays until the next dwell, without the dot
-        forced_ = false;
-        return;
-    }
-    if (!live_ || c == Card::Energy || !has(ok, c)) return;
-    top_ = c;
-    forced_ = true;
-    settle(ok);
-}
 
 namespace {
 constexpr int prio(Card c) { return c == Card::Drop ? 3 : c == Card::Lines ? 2 : c == Card::Peak ? 1 : 0; }
@@ -323,7 +262,7 @@ void BoxCycler::tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxC
     if (!live) {
         live_ = primed_ = false;
         attn_slot_ = -1;
-        for (bool &g : glow_on_) g = false;
+        for (bool &g : dot_on_) g = false;
         // When idle/stale, give each Rotating slot a deterministic unpinned default from the deck.
         BoxMask used = pinned;
         for (int i = 0; i < kBoxCount; i++) {
@@ -343,7 +282,7 @@ void BoxCycler::tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxC
 
     if (attn_slot_ >= 0 && static_cast<int32_t>(now_ms - attn_until_) >= 0) attn_slot_ = -1;
     for (int i = 0; i < kBoxCount; i++)
-        if (glow_on_[i] && now_ms - glow_start_[i] >= kGlowMs) glow_on_[i] = false;
+        if (dot_on_[i] && now_ms - dot_start_[i] >= kDwellMs) dot_on_[i] = false;
 
     // Step rotating slots (staggered by kDwellMs / 3 so only one changes at a time).
     BoxMask used = pinned;
@@ -369,15 +308,15 @@ void BoxCycler::tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxC
 
 void BoxCycler::trigger_attention(uint32_t now_ms, BoxKind metric, const std::array<BoxKind, kBoxCount> &cfg, BoxMask ok) {
     if (!live_ || metric == BoxKind::Off || metric == BoxKind::Rotating) return;
-    // 1. If already pinned in a box, glow that box directly.
+    // 1. If already pinned in a box, mark that box directly.
     for (int i = 0; i < kBoxCount; i++) {
         if (cfg[i] == metric) {
-            glow_on_[i] = true;
-            glow_start_[i] = now_ms;
+            dot_on_[i] = true;
+            dot_start_[i] = now_ms;
             return;
         }
     }
-    // 2. Otherwise pull into the first Rotating slot (when data is present) and glow it.
+    // 2. Otherwise pull into the first Rotating slot (when data is present) and mark it.
     if ((ok & box_bit(metric)) == 0) return;
     for (int i = 0; i < kBoxCount; i++) {
         if (cfg[i] == BoxKind::Rotating) {
@@ -385,20 +324,15 @@ void BoxCycler::trigger_attention(uint32_t now_ms, BoxKind metric, const std::ar
             attn_slot_ = static_cast<int8_t>(i);
             attn_metric_ = metric;
             attn_until_ = now_ms + kDwellMs;
-            glow_on_[i] = true;
-            glow_start_[i] = now_ms;
+            dot_on_[i] = true;
+            dot_start_[i] = now_ms;
             return;
         }
     }
 }
 
-uint8_t BoxCycler::glow_level(int i, uint32_t now_ms) const {
-    if (i < 0 || i >= kBoxCount || !glow_on_[i]) return 0;
-    const uint32_t el = now_ms - glow_start_[i];
-    if (el >= kGlowMs) return 0;
-    const uint32_t rem = kGlowMs - el;
-    const uint32_t step = (rem * kGlowSteps + kGlowMs - 1) / kGlowMs;
-    return static_cast<uint8_t>(step > kGlowSteps ? kGlowSteps : step);
+bool BoxCycler::attn_dot(int i, uint32_t now_ms) const {
+    return i >= 0 && i < kBoxCount && dot_on_[i] && now_ms - dot_start_[i] < kDwellMs;
 }
 
 }  // namespace k2::home

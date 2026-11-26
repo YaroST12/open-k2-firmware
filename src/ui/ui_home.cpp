@@ -47,8 +47,7 @@ static_assert(hm::kSubX0[0] + 35 + kDigitChars * 12 - 1 <= hm::kSubX1[0] - 15, "
 // ---- 3 configurable boxes (y128..193, 74x66 each) ----------------------------------------------
 constexpr int16_t kBoxPadL = 4, kBoxPadR = 4;
 constexpr int16_t kBoxDecDx = 34;                     // shared decimal column inside each 74 px box
-// 6-step fading cyan border palette (0x07FF -> 0x0145) over 3 s (500 ms per step).
-constexpr uint16_t kGlowColors[hm::BoxCycler::kGlowSteps] = {0x0145, 0x028A, 0x03EF, 0x0534, 0x069A, 0x07FF};
+constexpr int16_t kAttnDot = 5;                       // the kit running dot (charger test, battery run)
 
 // ---- info block ----------------------------------------------------------------------------------
 constexpr int16_t kInfoRow1Top = 201, kInfoRow2Top = 223;
@@ -126,16 +125,9 @@ uint32_t sig_items(uint32_t h, std::span<const hm::Item> items) {
     return h;
 }
 
-// Effective drop voltage (mV) for the Home DROP box: prefer cable_r::Meter's measured idle reference
-// whenever current is flowing (even < 1 A step), and fall back to the settled contract level (sag_level_mv)
-// when no idle reference was captured (e.g. plugged in under load or PD negotiated while under load).
 uint32_t effective_drop_mv(bool live, const cable_r::Meter &cable, uint32_t sag_level_mv,
                            int32_t v_mv, int32_t a_ma) {
-    const hm::Drop d = hm::drop_of(live, cable.has_idle(), cable.idle_mv(), cable.idle_ma(), v_mv, a_ma);
-    if (d.state == hm::DropState::Value) return d.mv;
-    if (!live || a_ma <= 50) return 0;
-    const int32_t ref_mv = cable.has_idle() ? cable.idle_mv() : static_cast<int32_t>(sag_level_mv);
-    return ref_mv > v_mv ? static_cast<uint32_t>(ref_mv - v_mv) : 0u;
+    return hm::drop_mv(live, cable.has_idle(), cable.idle_mv(), cable.idle_ma(), sag_level_mv, v_mv, a_ma);
 }
 
 }  // namespace
@@ -339,13 +331,8 @@ struct HomePage::QtyHead {
 };
 
 namespace {
-// Format a compact peak/max value without trailing zeros ("20", "20.05", "3.4", "68.5", "100").
-[[gnu::noinline]] void put_compact_val(StrBuf<20> &out, uint32_t milli, char unit) {
-    char tmp[12];
-    const int n = hm::fmt_level(tmp, milli);
-    out.put({tmp, static_cast<size_t>(n)}).put_char(unit);
-}
-
+// A compact peak/max value without trailing zeros ("20V", "20.05V", "3.4A").
+void put_compact_val(StrBuf<20> &out, uint32_t milli, char unit) { hm::put_level(out, milli, unit); }
 }  // namespace
 
 // At most 4 head items: the warning triangle and the alarm line (or the letter W/V/A), then the pill's plate and
@@ -656,10 +643,10 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
         it[n++] = hm::fill(hm::bar_tick_x(qc.bg), static_cast<int16_t>(qc.bg.y - 2), 1, hm::kBarH + 4, tc);
         qc.bar_sig = mix_u32(mix_u32(mix_u32(1, static_cast<uint32_t>(fw)), fc), tc);
     }
-    if (hero && shown) {
-        const bool dash = flow_ == power::Flow::Idle;
-        const uint8_t aux = dash ? hm::dash_dir(ctx_.rotation) : hm::arrow_dir(flow_ == power::Flow::Forward, ctx_.rotation);
-        const uint16_t ac = over ? kAlarmInk : dash ? kFaint : live ? kFlow : kStale;
+    // An undecided direction leaves the arrow slot empty: a dash there read as a minus sign.
+    if (hero && shown && flow_ != power::Flow::Idle) {
+        const uint8_t aux = hm::arrow_dir(flow_ == power::Flow::Forward, ctx_.rotation);
+        const uint16_t ac = over ? kAlarmInk : live ? kFlow : kStale;
         it[n++] = hm::arrow(qc.ax, qc.ay, aux, ac, qc.abox);
         qc.arrow_sig = mix_u32(mix_u32(1, aux), ac);
     }
@@ -691,14 +678,14 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
 
 // ---- 3 configurable 74x66 boxes (y128..193) --------------------------------------------------
 // One compositor cell per box; boxes 0 and 1 own their right 1 px vertical divider (x74, x149).
-// A metric swap or glow step repaints the whole box; a value change repaints only its zone.
+// A metric swap or the attention dot repaints the whole box; a value change repaints only its zone.
 
 void HomePage::paint_box(int bi, const Frame &f) {
     const hm::Mode m = f.mode;
     const bool live = m == hm::Mode::Live, shown = live || m == hm::Mode::Stale;
     const hm::BoxCycler &cy = ctx_.keep.boxes;
     const hm::BoxKind box = cy.shown(bi);
-    const uint8_t glow = cy.glow_level(bi, f.now);
+    const bool dot = cy.attn_dot(bi, f.now);
     const int16_t x0 = hm::kBoxX0[bi], x1 = hm::kBoxX1[bi];
     const int16_t cell_x1 = bi < 2 ? hm::kBoxVRuleX[bi] : x1;
     const int16_t y0 = hm::kBoxY0, y1 = hm::kBoxY1;
@@ -740,7 +727,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     zone_start[0] = n;
     const unsigned bi_kind = static_cast<unsigned>(box);
     if (bi_kind < static_cast<unsigned>(hm::BoxKind::Count) && kBoxTitles[bi_kind][0]) {
-        push_text(kLabelFont, static_cast<int16_t>(x0 + kBoxPadL), static_cast<int16_t>(y0 + 4), kBoxTitles[bi_kind], glow > 1 ? kAccent : kDim);
+        push_text(kLabelFont, static_cast<int16_t>(x0 + kBoxPadL), static_cast<int16_t>(y0 + 4), kBoxTitles[bi_kind], kDim);
     }
 
     StrBuf<20> sb[2];
@@ -753,19 +740,17 @@ void HomePage::paint_box(int bi, const Frame &f) {
         const bool is_pd = p.kind == hm::ProtoKind::PdFixed || p.kind == hm::ProtoKind::PdEpr ||
                            p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs;
         if (shown && is_pd) {
-            if (p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs) {
-                if (p.lo_mv && p.hi_mv && p.lo_mv != p.hi_mv) {
-                    put_compact_val(sb[0], p.lo_mv, '-');
-                    put_compact_val(sb[0], p.hi_mv, 'V');
-                } else {
-                    put_compact_val(sb[0], p.hi_mv ? p.hi_mv : p.mv, 'V');
-                }
-                if (p.kind == hm::ProtoKind::Avs && p.mw) sb[0].put_char(' ').put_u32((p.mw + 500) / 1000).put_char('W');
-                else if (p.ma) { sb[0].put_char(' '); put_compact_val(sb[0], p.ma, 'A'); }
-            } else {
-                put_compact_val(sb[0], p.max_mv ? p.max_mv : p.mv, 'V');
-                if (p.ma) { sb[0].put_char(' '); put_compact_val(sb[0], p.ma, 'A'); }
+            // the charger's top level in the protocol row's own format ("20V5A", "3.3-21V 5A")
+            hm::ProtoInfo top = p;
+            if (p.kind == hm::ProtoKind::PdFixed || p.kind == hm::ProtoKind::PdEpr) {
+                top.mv = p.max_mv ? p.max_mv : p.mv;
+                top.measured = false;
+            } else if (!p.lo_mv || !p.hi_mv) {
+                top.lo_mv = top.hi_mv = p.hi_mv ? p.hi_mv : p.mv;
             }
+            hm::ProtoText pt;
+            hm::format_proto(top, pt);
+            sb[0].put(pt.value.view());
             fit_right(0, sb[0].view(), ink);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             hm::ProtoText pt;
@@ -775,12 +760,12 @@ void HomePage::paint_box(int bi, const Frame &f) {
                 sb[0].put_char(' ').put(pt.value.view());
             fit_right(0, sb[0].view(), kDim);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "no PD", kDim);   // k2-plain: a 5-char dim word for an empty field
         }
         break;
     }
     case hm::BoxKind::Energy:
-        if (m == hm::Mode::NoMeter) { right(kSmall, 21, "--", kFaint); }
+        if (m == hm::Mode::NoMeter) { right(kSmall, 21, "n/a", kDim); }
         else {
             const int32_t mwh = ctx_.meter.mwh();
             if (mwh >= 100000) { char t[12]; sb[0].put({t, static_cast<size_t>(hm::fmt_energy(t, mwh))}); }
@@ -793,7 +778,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
             sb[0].put_fixed(static_cast<int32_t>(card_.drop.mv), 2);
             dec_row(0, sb[0].view(), "V", ink);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "none", kDim);
         }
         break;
     case hm::BoxKind::Cable: {
@@ -802,17 +787,17 @@ void HomePage::paint_box(int bi, const Frame &f) {
             StrBuf<8> s0, s1;
             emarker_amps_text(em, s0);
             emarker_volts_text(em, s1);
-            sb[0].put(s0.view()).put_char(' ').put(s1.view());
+            sb[0].put(s1.view()).put_char(' ').put(s0.view());   // volts first, as everywhere else
             right(kSmall, 21, sb[0].view(), ink);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "none", kDim);
         }
         break;
     }
     case hm::BoxKind::Cc:
     case hm::BoxKind::Dpdm: {
         const int32_t mv = card_.lines[box == hm::BoxKind::Cc ? 0 : 2];
-        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 21, "--", kFaint);
+        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 21, "n/a", kDim);
         else { sb[0].put_fixed(mv, 2); dec_row(0, sb[0].view(), "V", live ? kInk : kDim); }
         break;
     }
@@ -823,7 +808,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
         const pd::BatteryStatus &bst = ext.battery_status.valid ? ext.battery_status : iq.battery_status;
         const int soc = pd::battery_soc_pct(bat, bst);
         if (soc >= 0) { sb[0].put_u32(static_cast<uint32_t>(soc)).put_char('%'); right(kSmall, 21, sb[0].view(), bst.charging == 0 ? kOk : ink); }
-        else right(kSmall, 21, "--", kFaint);
+        else right(kSmall, 21, "n/a", kDim);
         break;
     }
     case hm::BoxKind::LoadR:
@@ -832,7 +817,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
             if (mohm < 1000000u) { sb[0].put_fixed(static_cast<int32_t>(mohm), 2); dec_row(0, sb[0].view(), "R", kInk); }
             else right(kSmall, 21, ">1kR", kDim);
         } else {
-            right(kSmall, 21, "--", kFaint);
+            right(kSmall, 21, "open", kDim);
         }
         break;
     default: break;
@@ -859,8 +844,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
         break;
     }
     case hm::BoxKind::Energy:
-        if (m == hm::Mode::NoMeter) { right(kSmall, 43, "--", kFaint); }
-        else {
+        if (m != hm::Mode::NoMeter) {   // no meter: row 1 carries the word
             const int32_t mah = ctx_.meter.mah();
             if (mah >= 100000) { char t[12]; sb[1].put({t, static_cast<size_t>(hm::fmt_energy(t, mah))}); }
             else sb[1].put_fixed(mah, 2);
@@ -871,8 +855,6 @@ void HomePage::paint_box(int bi, const Frame &f) {
         if (card_.has_sag && card_.sag_bp > 0 && card_.sag_level_mv > 0) {
             sb[1].put_fixed(static_cast<int32_t>(card_.sag_bp * 10u), 2);
             dec_row(1, sb[1].view(), "%", kDim);
-        } else {
-            right(kSmall, 43, "--", kFaint);
         }
         break;
     case hm::BoxKind::Cable: {
@@ -883,8 +865,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     case hm::BoxKind::Cc:
     case hm::BoxKind::Dpdm: {
         const int32_t mv = card_.lines[box == hm::BoxKind::Cc ? 1 : 3];
-        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 43, "--", kFaint);
-        else { sb[1].put_fixed(mv, 2); dec_row(1, sb[1].view(), "V", live ? kInk : kDim); }
+        if (mv >= 0 && m != hm::Mode::Stale && m != hm::Mode::NoMeter) { sb[1].put_fixed(mv, 2); dec_row(1, sb[1].view(), "V", live ? kInk : kDim); }
         break;
     }
     case hm::BoxKind::Battery: {
@@ -899,16 +880,8 @@ void HomePage::paint_box(int bi, const Frame &f) {
     default: break;
     }
 
-    // 2 px fading cyan attention border (6 steps over 3 s)
-    if (glow > 0) {
-        const uint16_t gc = kGlowColors[glow - 1];
-        const int16_t bw = static_cast<int16_t>(x1 - x0 + 1);
-        const int16_t bh = static_cast<int16_t>(y1 - y0 + 1);
-        it[n++] = hm::fill(x0, y0, bw, 2, gc);
-        it[n++] = hm::fill(x0, static_cast<int16_t>(y1 - 1), bw, 2, gc);
-        it[n++] = hm::fill(x0, y0, 2, bh, gc);
-        it[n++] = hm::fill(static_cast<int16_t>(x1 - 1), y0, 2, bh, gc);
-    }
+    // Attention: the kit running dot against the box's top-right corner, steady for kDwellMs.
+    if (dot) it[n++] = hm::fill(static_cast<int16_t>(x1 + 1 - kAttnDot),static_cast<int16_t>(y0 + 1), kAttnDot, kAttnDot, kFocus);
 
     hm::Cell cell;
     cell.geom = {y0, y1, y0, y0};
@@ -918,7 +891,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     cell.items = std::span<const hm::Item>(it, static_cast<size_t>(n));
     zone_start[3] = n;
     uint32_t base = mix_u32(mix_u32(static_cast<uint32_t>(box)), static_cast<uint32_t>(m));
-    base = mix_u32(mix_u32(base, glow), ctx_.rotation & 3u);
+    base = mix_u32(mix_u32(base, dot ? 1u : 0u), ctx_.rotation & 3u);
     commit_zoned_cell(3 + bi, base, mix_init(), cell, zone_start, zy, 3,
                       box_valid_[bi], box_sig_[bi], slice_box_[bi],
                       x0, y0, cell_x1, y1, &box_base_[bi]);
@@ -960,9 +933,10 @@ void HomePage::paint_info(const Frame &f) {
 
     // Row 1 (y201): graph window length (regular font_16 at x=4) + compact link/protocol summary at x=52 + elapsed + PC-link icon.
     hm::ProtoText pt;
+    StrBuf<12> lim;   // "LIM 27W" pill after the protocol, when a PD limit is armed
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
-        pt.value.put(starting ? K2_P("Power meter starting") : K2_P("Power meter not found"));
+        pt.value.put(starting ? K2_P("Powah metah startin") : K2_P("No power meter"));   // the first is on purpose
     } else if (m == hm::Mode::Idle) {
         hm::format_idle_wait(ctx_.ui->link().wait_kind(), pt);
     } else {
@@ -975,13 +949,9 @@ void HomePage::paint_info(const Frame &f) {
             pt.value.put(pt.tag.view());
             const uint8_t cc = fusb302::active_cc();
             if (cc == 1 || cc == 2) pt.value.put(" CC").put_char(static_cast<char>('0' + cc));
-            if (live) {
+            if (live) {   // the armed PD limit: the amber pill Link shows too (the K2 is altering the offer)
                 const pd::LimStatus &ls = fusb302::limit_status();
-                if (ls.state != pd::LimState::Off) {
-                    char lb[pd::kLimLabelMax + 1]{};
-                    const std::size_t ln = pd::lim_label(ls.cfg, lb);
-                    pt.value.put(" lim").put({lb, ln});
-                }
+                if (ls.state != pd::LimState::Off) put_lim_chip(lim, ls.cfg);
             }
         } else if (!pt.tag.view().empty()) {
             // Non-PD: show tag + short value ("QC2 9V", "Type-C 3A")
@@ -1008,7 +978,7 @@ void HomePage::paint_info(const Frame &f) {
     const uint16_t diag_ink = diag_fill == kError ? kErrInk : kSpotInk;
     const std::string_view role = m == hm::Mode::NoMeter ? "" : fusb302::self_powered() ? "SNK" : "PAS";
 
-    hm::Item it[11];
+    hm::Item it[13];
     int n = 0;
     int zone_start[4];
     auto add = [&](const hm::Item &item) {
@@ -1020,14 +990,23 @@ void HomePage::paint_info(const Frame &f) {
     // Regular font_16 window length at x=4, aligned with Diag below.
     if (m != hm::Mode::NoMeter) add(hm::text(kSmall, hm::kInfoTagX, kRowTop[0], trend::label(window_), kDim));
     add(hm::text(kSmall, m == hm::Mode::NoMeter ? hm::kInfoTagX : hm::kInfoValX, kRowTop[0], pt.value.view(), vcol));
-    zone_start[1] = n;
-    {
-        const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;
-        add(hm::text(kSmall, static_cast<int16_t>(kElX + pad * kSmall.adv), kRowTop[0], {el, eln}, kDim));
+    const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;
+    const int16_t el_x = static_cast<int16_t>(kElX + pad * kSmall.adv);
+    int val_end = hm::kInfoValX + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx);
+    if (!lim.view().empty()) {   // the kit chip's look (font 12, 4 px pad, kChipH) in the compositor's items
+        const int16_t bx = static_cast<int16_t>(val_end + 6);
+        const int16_t bw = static_cast<int16_t>(badge_text_bounds(kLabelFont, lim.view()).w + 8);
+        const int16_t by = static_cast<int16_t>(kRowTop[0] + (kSmall.height - kit::kChipH) / 2);
+        if (bx + bw <= el_x - 4) {
+            add(hm::fill(bx, by, bw, kit::kChipH, kCautionT));
+            add(hm::badge_text(kLabelFont, bx, by, bw, kit::kChipH, lim.view(), kCaution));
+            val_end = bx + bw;
+        }
     }
+    zone_start[1] = n;
+    add(hm::text(kSmall, el_x, kRowTop[0], {el, eln}, kDim));
     if (const pclink::State pcs = ctx_.ui->pc_link();
-        pcs != pclink::State::None && !ctx_.ui->uses_opp_rail() &&
-        hm::kInfoValX + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx) <= kLinkX - 2)
+        pcs != pclink::State::None && !ctx_.ui->uses_opp_rail() && val_end <= kLinkX - 2)
         add(hm::link(kLinkX, kRowTop[0], static_cast<uint8_t>(pcs), pcs == pclink::State::Power ? kDim : kText, kFocus));
     zone_start[2] = n;
     if (diag_fill != kBg) add(hm::fill(0, static_cast<int16_t>(kRowTop[1] - 1), hm::kW, static_cast<int16_t>(240 - kRowTop[1] + 1), diag_fill));

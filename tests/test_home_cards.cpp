@@ -139,142 +139,7 @@ static void test_card_texts() {
     fmt_drop(b, 0); CHECK_STR(b, "0.000V");
 }
 
-// ---- cycler ----------------------------------------------------------------------------------
 
-constexpr CardMask kAll = card_bit(Card::Peak) | card_bit(Card::Drop) | card_bit(Card::Cable) | card_bit(Card::Lines);
-
-// Runs the cycler at 100 ms steps from `t` to `t_end` (exclusive), checking the invariants on every step.
-static uint32_t run(CardCycler &c, uint32_t t, uint32_t t_end, bool live, CardMask ok) {
-    for (; t < t_end; t += 100) {
-        c.tick(t, live, ok);
-        CHECK_COND(c.top() != Card::Energy);                        // the upper cell never shows Wh / Ah
-        CHECK_COND(c.top() != c.bottom());                          // never the same card twice
-    }
-    return t;
-}
-
-static void test_cycler_dwell_and_offset() {
-    CardCycler c;
-    c.reset();
-    c.tick(1000, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));
-    CHECK_EQ(ci(c.bottom()), ci(Card::Energy));
-    // The lower cell moves first, half a dwell in; the upper one at the full dwell; only one cell changes at a time.
-    uint32_t t = run(c, 1100, 1000 + 2400, true, kAll);
-    CHECK_EQ(ci(c.bottom()), ci(Card::Energy));
-    t = run(c, t, 1000 + 2600, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));
-    CHECK_EQ(ci(c.bottom()), ci(Card::Cable));                      // next after its start (Drop), skipping the top's card
-    t = run(c, t, 1000 + 4900, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));
-    t = run(c, t, 1000 + 5100, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Drop));                          // dwell 5 s
-    CHECK_EQ(ci(c.bottom()), ci(Card::Cable));
-    t = run(c, t, 1000 + 7600, true, kAll);
-    CHECK_EQ(ci(c.bottom()), ci(Card::Energy));                     // every other turn of the lower cell is Wh / Ah
-    t = run(c, t, 1000 + 10100, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Cable));                         // Wh / Ah below: the top may take any card
-    t = run(c, t, 1000 + 12600, true, kAll);
-    CHECK_EQ(ci(c.bottom()), ci(Card::Lines));                      // Cable is on top: skipped
-    t = run(c, t, 1000 + 15100, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));                          // Lines is below: skipped
-    // Over a long run every deck card shows in each cell, and the lower one is Wh / Ah half the time.
-    int top_seen[5] = {}, bot_seen[5] = {}, energy = 0, turns = 0;
-    for (uint32_t end = t + 60000; t < end; t += 100) {
-        c.tick(t, true, kAll);
-        CHECK_COND(c.top() != c.bottom());
-        top_seen[ci(c.top())]++;
-        bot_seen[ci(c.bottom())]++;
-        energy += c.bottom() == Card::Energy ? 1 : 0;
-        turns++;
-    }
-    CHECK_EQ(top_seen[ci(Card::Energy)], 0);
-    for (Card k : {Card::Peak, Card::Drop, Card::Cable, Card::Lines}) {
-        CHECK_COND(top_seen[ci(k)] > 0);
-        CHECK_COND(bot_seen[ci(k)] > 0);
-    }
-    CHECK_COND(energy * 2 >= turns - 60 && energy * 2 <= turns + 60);
-}
-
-static void test_cycler_skips_cards_without_data() {
-    CardCycler c;
-    c.reset();
-    const CardMask ok = card_bit(Card::Peak) | card_bit(Card::Lines);   // no drop or sag yet, no e-marker
-    uint32_t t = run(c, 0, 60000, true, ok);
-    (void)t;
-    // Only Peak and Lines exist: the cells trade them and never show the others.
-    CardCycler d;
-    d.reset();
-    for (uint32_t s = 0; s < 60000; s += 100) {
-        d.tick(s, true, ok);
-        CHECK_COND(d.top() == Card::Peak || d.top() == Card::Lines);
-        CHECK_COND(d.bottom() == Card::Energy || d.bottom() == Card::Peak || d.bottom() == Card::Lines);
-    }
-    // A card that loses its data mid-dwell leaves at once.
-    CardCycler e;
-    e.reset();
-    run(e, 0, 5100, true, kAll);
-    CHECK_EQ(ci(e.top()), ci(Card::Drop));
-    e.tick(5200, true, kAll & ~card_bit(Card::Drop));
-    CHECK_COND(e.top() != Card::Drop);
-    CHECK_COND(e.top() != e.bottom());
-}
-
-static void test_cycler_freeze_and_reset() {
-    CardCycler c;
-    c.reset();
-    uint32_t t = run(c, 0, 7600, true, kAll);
-    const Card top = c.top(), bot = c.bottom();
-    CHECK_COND(top != Card::Peak || bot != Card::Energy);
-    // Stale or idle: cycling stops, the cells show PEAK above Wh / Ah.
-    t = run(c, t, t + 20000, false, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));
-    CHECK_EQ(ci(c.bottom()), ci(Card::Energy));
-    // Back live without a reset: the deck resumes where it stopped; the gap does not count toward the dwell.
-    c.tick(t, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(top));
-    CHECK_EQ(ci(c.bottom()), ci(bot));
-    // A stalled loop does not skip cards: one late tick moves at most one cell.
-    c.tick(t + 30000, true, kAll);
-    const bool moved_top = c.top() != top, moved_bot = c.bottom() != bot;
-    CHECK_COND(!(moved_top && moved_bot));
-    // Reset (attach, long OK): the phase starts over.
-    c.reset();
-    c.tick(t + 40000, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));
-    CHECK_EQ(ci(c.bottom()), ci(Card::Energy));
-    c.tick(t + 42400, true, kAll);
-    CHECK_EQ(ci(c.bottom()), ci(Card::Energy));
-}
-
-static void test_cycler_force_seam() {
-    CardCycler c;
-    c.reset();
-    uint32_t t = run(c, 0, 2600, true, kAll);
-    CHECK_EQ(ci(c.bottom()), ci(Card::Cable));
-    CHECK_EQ(c.forced() ? 1 : 0, 0);
-    c.force_top(Card::Cable, kAll);                    // the attention seam: a card takes the upper cell
-    CHECK_EQ(ci(c.top()), ci(Card::Cable));
-    CHECK_EQ(c.forced() ? 1 : 0, 1);
-    CHECK_COND(c.bottom() != Card::Cable);             // the lower cell moves off it
-    CHECK_COND(c.bottom() != Card::Energy);
-    c.force_top(Card::Energy, kAll);                   // never Wh / Ah on top
-    CHECK_EQ(ci(c.top()), ci(Card::Cable));
-    // The forced card holds through the upper cell's dwells until released; then the mark goes and the deck moves on.
-    t = run(c, t, 12000, true, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Cable));
-    CHECK_EQ(c.forced() ? 1 : 0, 1);
-    c.force_top(Card::Count, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Cable));            // released: the card stays until the next dwell
-    CHECK_EQ(c.forced() ? 1 : 0, 0);
-    t = run(c, t, t + 5100, true, kAll);
-    CHECK_COND(c.top() != Card::Cable);
-    // Not live: no forcing.
-    c.tick(t, false, kAll);
-    c.force_top(Card::Lines, kAll);
-    CHECK_EQ(ci(c.top()), ci(Card::Peak));
-    CHECK_EQ(c.forced() ? 1 : 0, 0);
-}
 
 // DROP: the cable_r two-point idea on the live reading: the idle reference, then at least 1 A more.
 static void test_drop_state() {
@@ -286,6 +151,12 @@ static void test_drop_state() {
     CHECK_EQ(static_cast<int>(d.state), static_cast<int>(S::Value));
     CHECK_EQ(d.mv, 123u);
     CHECK_EQ(drop_of(true, true, 20000, 100, 20050, 2000).mv, 0u);  // a rise is no drop: 0, never a sign
+    // The Home DROP box value: the two-point drop, else the idle or settled level minus VBUS once current flows.
+    CHECK_EQ(drop_mv(true, true, 20000, 100, 0, 19877, 1100), 123u);
+    CHECK_EQ(drop_mv(true, true, 20000, 100, 0, 19950, 500), 50u);     // under the step: idle reference
+    CHECK_EQ(drop_mv(true, false, 0, 0, 20000, 19900, 500), 100u);     // no idle: the settled level
+    CHECK_EQ(drop_mv(true, false, 0, 0, 20000, 19900, 50), 0u);        // no current
+    CHECK_EQ(drop_mv(false, true, 20000, 100, 0, 19877, 1100), 0u);    // not live
     // Every text of the card fits its 74 px (font 16: 9 characters; font 12: 12).
     char t[12];
     CHECK_EQ(fmt_drop(t, 9999) <= 9, 1);
@@ -400,10 +271,6 @@ int main() {
     test_sag_level();
     test_peaks_and_sag();
     test_card_texts();
-    test_cycler_dwell_and_offset();
-    test_cycler_skips_cards_without_data();
-    test_cycler_freeze_and_reset();
-    test_cycler_force_seam();
     test_attention();
     return test_report("test_home_cards");
 }

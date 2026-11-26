@@ -1474,22 +1474,23 @@ static void test_option_c_active_states() {
         CHECK_EQ(count_col(e.s.x, e.s.x + e.s.w, e.s.y, e.s.y + e.s.h, kFocusFill), 0);
     }
 
-    // 2. draw_opp_slot active masthead (solid cyan + black ink + black separator) vs inactive (charcoal + grey ink + rule).
+    // 2. draw_opp_slot active masthead (navy kBar + 1 px kFocus border + light ink) vs inactive (charcoal + grey ink + rule).
     const Surface mast{0, 0, 16, 64};
     kit::OppCell cell{};
     cell.masthead = true;
     cell.active = true;
     cell.value = "CHARGER";
-    cell.value_color = kSpotInk;
+    cell.value_color = kText;
     cell.dot_count = 3;
     cell.dot_cur = 1;
     lcd::fill(kBase);
     kit::draw_opp_slot(mast, PanelEdge::Left, TextDir::Cw, 0, cell);
-    CHECK_EQ(px(1, 1), kAccent);
-    CHECK_EQ(px(15, 1), kAccent);
-    CHECK_EQ(px(1, 63), kBg);
-    CHECK_EQ(count_col(0, 16, 0, 64, kSpotInk) > 0, true);
-    CHECK_EQ(count_col(0, 16, 0, 64, kFocusFill) > 0, true);
+    CHECK_EQ(px(1, 1), kBar);
+    CHECK_EQ(px(0, 1), kFocus);
+    CHECK_EQ(px(15, 1), kFocus);
+    CHECK_EQ(px(1, 63), kFocus);
+    CHECK_EQ(px(1, 0), kFocus);
+    CHECK_EQ(count_col(0, 16, 0, 64, kText) > 0, true);
 
     cell.active = false;
     cell.value_color = kInk2;
@@ -1508,12 +1509,12 @@ static void test_option_c_active_states() {
 
     // The same masthead read bottom-to-top is the mirror image: its end rule is on the top row, the text starts at the bottom.
     cell.active = true;
-    cell.value_color = kSpotInk;
+    cell.value_color = kText;
     cell.dot_count = 3;
     lcd::fill(kBase);
     kit::draw_opp_slot(mast, PanelEdge::Right, TextDir::Ccw, 0, cell);
-    CHECK_EQ(px(8, 0), kBg);
-    CHECK_EQ(px(8, 63), kAccent);
+    CHECK_EQ(px(8, 1), kBar);
+    CHECK_EQ(px(8, 63), kFocus);
     CHECK_EQ(px(0, 8), kAccent);   // the content-facing divider is on the Right edge's left side
 
 }

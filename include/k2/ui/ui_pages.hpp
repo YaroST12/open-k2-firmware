@@ -115,7 +115,7 @@ struct UiContext {
         trend::Window home_window K2_BSS_INIT(trend::Window::S10);   // Home: the trend window OK short cycles (S10 = 0)
         home::Qty home_hero K2_BSS_INIT(home::Qty::W);               // Home: the hero quantity Long Back cycles (uiprefs, restored at boot; W = 0)
         std::array<home::BoxKind, home::kBoxCount> home_boxes = home::kDefaultBoxes;   // Settings > Home boxes (uiprefs, restored at boot)
-        home::BoxCycler boxes;                            // Home: the 3 configurable 74x66 boxes + 3s fading cyan glow
+        home::BoxCycler boxes;                            // Home: the 3 configurable 74x66 boxes + attention dot
         home::Attention attention;                        // Home: what is changing now, drives box highlight/pull
         home::DiagDwell diag_dwell;                       // Home: when row 1 first showed each event finding
         uint8_t long_back K2_BSS_INIT(0);                // Settings: the ring position long Back jumps to (ring::Pos; Home = 0; uiprefs)
@@ -282,6 +282,11 @@ protected:
     void title_badge(bool last);
     // Short [+] / [-] scroll `lv` down / up one row; declined when the list does not overflow.
     bool scroll_event(ListView &lv, Event e, uint32_t now_ms = 0);
+    // Shared settings pick list on ctx_.rows: init, repaint after a view change, draw, [+]/[-] clamp step.
+    void pick_list_init(kit::RowList::RowFn fn, int n, int cur);
+    void pick_list_reshow(int n, int cur);
+    void pick_list_draw(int cur);
+    bool pick_list_step(Event e, int &cur, int n);
     Strip base_labels() const;
 
     UiContext &ctx_;
@@ -1016,6 +1021,9 @@ private:
     bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
+    // The page's readings into a TabData (ui_connection_page.cpp, opaque here); in_use = the link's inline mode.
+    [[gnu::noinline]] void fill_tab_data(void *tab_data, const MatchResult &r, const pd::SourceCaps &caps,
+                                         std::span<const uint32_t> sink) const;
     [[gnu::noinline]] bool paint_no_pd_body(const MatchResult &r, bool redraw);
     [[gnu::noinline]] bool paint_no_pd_locked(const char *line, uint32_t rp_ma);
     // The no-PD gate (ROADMAP 2026-11-10, Row C): the Sink tab on any no-PD verdict with a device on the line, the Source tab
@@ -1072,7 +1080,7 @@ private:
     raguard::PeakWindow guard_;            // CC peaks for the topology (passive reads only)
     uint32_t guard_t_ = 0;
     bool guard_primed_ = false;
-    StrBuf<24> op_;                        // last action message, shown in the status bar until op_until_
+    StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
     uint32_t op_until_ = 0;
     uint32_t sig_ = 0;
     bool sig_valid_ = false;
@@ -1371,13 +1379,15 @@ public:
     static constexpr int kHomeBoxesRow = 9 + kScreenshotRows;
     static constexpr int kDisplayRow = 10 + kScreenshotRows;
     static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
-    static constexpr int16_t kIdHeadY = 3, kIdLineY = 24, kIdDashY = 41, kListY = 44;   // identity y0..43, the list under it
+    // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
+    static constexpr int16_t kListY = 64;
+    static constexpr int16_t kIdLineY = 44;   // the uptime/USB line's own slice from here (text at +3 = the kit's line_y)
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);   // reads the live settings: no value cache
     void paint_identity();
     bool share_boot_info();
     int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
-    Elem foot_, id_;
+    Elem foot_, id_, line_;
     uint8_t static_step_ = 0;
     uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
     uint8_t sweep_depth_ = 1;             // Sweep depth: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
@@ -1480,35 +1490,34 @@ public:
     bool on_event(Event e) override;
     Strip labels() const override;
     kit::OppRailSpec opp_rail() const override;
-    void invalidate() override { ctx_.rows.invalidate(); custom_sig_ = 0; }
-    ListState list_state() const { return (view_ == View::List || view_ == View::Protocols) ? ctx_.rows.state() : ListState{}; }
+    void invalidate() override { ctx_.rows.invalidate(); lim_inval(); }
+    ListState list_state() const { return view_ == View::List ? ctx_.rows.state() : ListState{}; }
     int selected() const { return sel_; }
-    // 4-step PD Limit wizard: Protocols -> StepV (voltage) -> StepA (amperage) -> Review (Apply / Off / Reset).
-    enum class View : uint8_t { List, Protocols, StepV, StepA, Review };   // zero = List
+    // PD Limit (src/ui/ui_limit.cpp): one overview of badge rows (Fixed, PPS, SPR AVS, Apply[, Reset link]) edited in place
+    // (OK: volts, OK: amps, OK: back; BACK cancels the edit), then Confirm (the CONFIRM / OFF tickets, the live-link second press).
+    enum class View : uint8_t { List, Limit, Confirm };   // zero = List
+    enum class Edit : uint8_t { None, Volts, Amps };
     View view() const { return view_; }
+    Edit edit() const { return edit_; }
+    int limit_focus() const { return view_ == View::Confirm ? csel_ : lrow_; }
+    const pd::LimConfig &draft() const { return draft_; }
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     void show(View v);
-    void build_picks();
     int rows() const;
-    int proto_count() const { return 4 + int(!has_caps_); }   // Fixed, PPS, SPR AVS, Review & Apply[, Reset link]
-    int count() const {
-        return view_ == View::List ? rows() : view_ == View::Protocols ? proto_count() : view_ == View::Review ? 2 : step_count();
-    }
-    int &cur() { return view_ == View::List ? sel_ : view_ == View::Protocols ? pick_ : view_ == View::Review ? review_sel_ : step_idx_; }
-    pd::LimTech &cur_tech() { return tech_idx_ == 0 ? draft_.fixed : tech_idx_ == 1 ? draft_.pps : draft_.avs; }
-    const pd::LimTech &cur_tech() const { return tech_idx_ == 0 ? draft_.fixed : tech_idx_ == 1 ? draft_.pps : draft_.avs; }
-    uint16_t tech_max_ma() const;
-    void open_amps();
-    void pps_bounds(uint16_t &lo, uint16_t &hi) const;
-    int step_count() const;
-    int32_t step_val(int index) const;   // StepV: -1 = Off, 0 = Max, >0 = mV; StepA: 0 = Max, >0 = mA
-    void fmt_step_val(int32_t v, bool is_v, StrBufBase &out) const;
-    void fmt_tech_summary(const pd::LimTech &t, StrBufBase &out) const;
-    void fmt_forged_summary(StrBufBase &out, uint32_t &peak_w) const;
-    void limit_row(int index, bool focused, kit::RowSpec &out) const;
-    void paint_stepper();
-    void paint_review();
+    void list_limit_row(bool focused, kit::RowSpec &out) const;
+    // the limit editor
+    bool lim_caps() const;
+    int lim_rows() const { return 4 + int(!lim_caps()); }   // Fixed, PPS, SPR AVS, Apply[, Reset link]
+    pd::LimTech &tech(int t) { return t == 0 ? draft_.fixed : t == 1 ? draft_.pps : draft_.avs; }
+    void lim_inval();
+    void lim_paint();
+    int16_t lim_grid(int16_t y, bool overview);   // the badge rows from y; returns the y under them
+    bool lim_event(Button b);
+    Strip lim_labels() const;
+    void edit_open(Edit e);
+    void edit_commit();
+    void reset_link();
     bool apply_limit(bool off);
     void limit_edge();
     bool confirmed_for(uint32_t key) const { return confirm_until_ != 0 && confirm_key_ == key && int32_t(confirm_until_ - ctx_.now) > 0; }
@@ -1516,21 +1525,21 @@ private:
     void drop_confirm();   // the window ends: its "OK again" toast goes with it
     int &sel_;
     View view_ = View::List;
-    uint8_t tech_idx_ = 0;       // 0 Fixed, 1 PPS, 2 SPR AVS
-    int pick_ = 0;
-    int step_idx_ = 0;
-    int review_sel_ = 0;
-    uint32_t custom_sig_ = 0;
-    bool has_caps_ = false;
-    bool has_pps_ = false, has_avs_ = false;
-    uint8_t nfixed_ = 0;
-    uint16_t fixed_mvs_[pd::kMaxPdos]{};
-    uint16_t fixed_max_ma_ = 0, pps_min_mv_ = 0, pps_max_mv_ = 0, pps_max_ma_ = 0, avs_max_ma_ = 0;
-    uint16_t pend_mv_ = 0;       // the voltage picked in StepV, committed with StepA
-    uint16_t amp_offer_ma_ = 0;  // StepA ceiling: the offer current at pend_mv_
+    Edit edit_ = Edit::None;
+    uint8_t lrow_ = 0;           // overview focus: 0 Fixed, 1 PPS, 2 SPR AVS, 3 Apply, 4 Reset link
+    uint8_t csel_ = 0;           // Confirm focus: 0 CONFIRM, 1 OFF
+    int step_ = 0;               // the edit's step index
+    uint16_t pend_mv_ = 0;       // the voltage the amps edit is for (0 = Max)
+    uint16_t amp_offer_ = 0;     // the amps edit's ceiling
+    pd::LimConfig saved_{};      // the draft before the edit (BACK restores it)
     pd::LimConfig draft_{};
     uint32_t confirm_until_ = 0, confirm_key_ = 0;   // 0 = Off, 1 = Apply, 0xFFFFFFFF = Reset link
     pd::LimState seen_ = pd::LimState::Off;   // for the one-shot give-up result
+    static constexpr int kLimSegs = 8;        // painted grid segments (a Fixed row may take two)
+    uint32_t seg_sig_[kLimSegs]{};
+    uint32_t act_sig_ = 0;
+    int16_t lim_end_ = -1;                    // the bottom of the last paint (-1: lay the ground)
+    kit::ActionCell go_, off_;
     mutable StrBuf<12> tail_;
     mutable StrBuf<30> note_;
 };

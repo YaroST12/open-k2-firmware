@@ -658,7 +658,7 @@ enum class Cmd : uint8_t {
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
     Stop = 0x4B,            // no payload, no confirm (the safe direction): cancel a charger test, stop FC with the measured 5 V release, release PD, disarm a spoof -> [active mask (k2/core/stop.hpp), vbus_mv i32 LE, fc_release_busy]
     OppoProbe = 0x4D,       // lab-only OPPO / OnePlus probe (SVID 0x22D9, k2/pd/oppo_probe.hpp): [0, part] status, [1, flags, steps, 4 x u32 challenge] start, [2] stop -> encode_oppo part; [3, flags, mv u16, ma u16] request an advertised point -> [err, why, pos, mv u16, ma u16]; a refusal carries its pd::oppo::Refusal
-    PdLimit = 0x4E,         // PD limiter (k2/pd/pd_limiter.hpp), inline: [0] status, [1, limit_mw u32 LE] arm, [2] off -> encode_pd_limit; a refusal carries its pd::LimRefusal
+    PdLimit = 0x4E,         // PD limiter (k2/pd/pd_limiter.hpp), inline: [0] status, [1, limit_mw u32 LE] arm, [2] off, [3, lim_pack] arm per kind -> encode_pd_limit; [4] the armed config (lim_pack); a refusal carries its pd::LimRefusal
     Lease = 0x4C,           // [0] status, or [1, seconds u16 LE] set the length (0 = default 30 s, max 600) -> [armed, left_s u16 LE, length_s u16 LE, ended] (k2/core/lease.hpp)
     DebugFault = 0x31,  // debug: provoke a CPU fault, needs kFaultMagic + kind
     Fc = 0x32,          // active fast-charge trigger, see the layout above
@@ -1533,7 +1533,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::CableR, ShellKind::Ops, shell_ops(kCableReset, kCablePassive, kCableKelvin)},
     {Cmd::IdentifyDevice, ShellKind::Ops, ~uint32_t{1}}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::AppleRead, ShellKind::Ops, ~uint32_t{1}}, {Cmd::OppoProbe, ShellKind::Ops, ~uint32_t{1}},
-    {Cmd::PdLimit, ShellKind::Ops, ~uint32_t{1}}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
+    {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
     {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim, kStoreScrub)},
@@ -1612,6 +1612,7 @@ struct AppleReadResult { Status status = Status::Ok; uint8_t refusal = 0; AppleR
 
 // PD limiter (Cmd::PdLimit). The view points at the driver's own status (never copied).
 constexpr uint8_t kLimitStatus = 0, kLimitArm = 1, kLimitOff = 2, kLimitArmCfg = 3;
+constexpr uint8_t kLimitConfig = 4;   // reply: the armed config in pd::lim_pack's form (the no-limit default while off)
 constexpr size_t kLimitCfgBytes = 1 + pd::kLimPackBytes;   // op, then pd::lim_pack's form
 constexpr size_t kLimitRspBytes = 20 + 4 * 7;   // 7 bytes of state, limit / request mW and RDO as u32, then seven forged PDO slots
 static_assert(kLimitRspBytes <= kMaxRspPayload);
@@ -2308,9 +2309,15 @@ template <Backend B>
     case Cmd::PdLimit: {
         if (p.empty()) return reply_bad_len(f);
         const uint8_t op = p[0];
-        if (op > kLimitArmCfg) return reply_bad_arg(f);
+        if (op > kLimitConfig) return reply_bad_arg(f);
         const size_t want_len = op == kLimitArm ? 5u : op == kLimitArmCfg ? kLimitCfgBytes : 1u;
         if (p.size() != want_len) return reply_bad_len(f);
+        if (op == kLimitConfig) {
+            const LimitView v = backend.pd_limit(kLimitStatus, pd::LimConfig{});
+            if (v.status != Status::Ok) return reply_byte(f, v.status, v.refusal);
+            pd::lim_pack(v.s->state != pd::LimState::Off ? v.s->cfg : pd::LimConfig{}, f.span().first<pd::kLimPackBytes>());
+            return reply_ok(f, pd::kLimPackBytes);
+        }
         pd::LimConfig cfg{};
         if (op == kLimitArm) {
             const uint32_t mw = rd32(&p[1]);

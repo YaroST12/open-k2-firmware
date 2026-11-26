@@ -226,14 +226,15 @@ int main() {
     render(ui, t, "autorotate_2");   // the second choice selected
     // Settings > Display: the Settings row with its summary, the list, the brightness adjust mode and both pick lists.
     ui.goto_page(uint8_t(Page::Settings), t + 100);
-    for (int i = 0; i < SettingsPage::kRows; i++) { ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100; }   // to the top
-    for (int i = 0; i < SettingsPage::kDisplayRow - 1; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
-    render(ui, t, "settings_homeboxes");   // OK reads Open
-    ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "settings_display");
-    ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100;   // the row above Display: Long Back, with its note
-    render(ui, t, "settings_longback");
-    ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100;   // Sweep depth (the 200 mV default), all four rotations
+    // Rows by SettingsPage constant, from the top, so a new row cannot shift a frame.
+    auto go_row = [&](int r) {
+        for (int i = 0; i < SettingsPage::kRows; i++) { ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100; }
+        for (int i = 0; i < r; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
+    };
+    go_row(SettingsPage::kHomeBoxesRow); render(ui, t, "settings_homeboxes");   // OK reads Open
+    go_row(SettingsPage::kDisplayRow); render(ui, t, "settings_display");
+    go_row(SettingsPage::kHomeBoxesRow - 1); render(ui, t, "settings_longback");   // Long Back, with its note
+    go_row(SettingsPage::kSweepRow);   // Sweep depth (the 200 mV default), all four rotations
     for (uint8_t rot = 0; rot < 4; ++rot) {
         char nm[32];
         ui.set_rotation(rot, t); t += 200;
@@ -250,7 +251,7 @@ int main() {
     }
     ui.set_rotation(rot_pages(), t); t += 200;
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // back to the 200 mV default
-    ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100;   // the Huawei/Samsung switch (shown here, the host default), all four rotations
+    go_row(SettingsPage::kUnitsRow);   // the Huawei/Samsung switch (shown here, the host default), all four rotations
     for (uint8_t rot = 0; rot < 4; ++rot) {
         char nm[32];
         ui.set_rotation(rot, t); t += 200;
@@ -260,8 +261,11 @@ int main() {
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();   // the fresh K2's default
     render(ui, t, "settings_units_off");
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
-    ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
-    ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
+    go_row(SettingsPage::kHomeBoxesRow);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
+    render(ui, t, "homeboxes");
+    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
+    go_row(SettingsPage::kDisplayRow);
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
     render(ui, t, "display");
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;

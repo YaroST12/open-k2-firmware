@@ -326,23 +326,53 @@ void draw_dashed(const Surface &s, int16_t x0, int16_t x1, int16_t y, uint16_t i
 constexpr int16_t kIdY = kBelowBar, kIdHeadY = kIdY + 2, kIdLineY = kIdY + 30, kIdDashY = kIdY + 44;
 constexpr int16_t kPlaceListY = kIdY + 46;
 struct Ident {
-    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last };   // Last: the LAST pill of a past session's read
-    struct Chip { StrBuf<12> t; Kind k = Solid; };
+    // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R);
+    // Plain: a normal state as dim text, no pill (pills are for exceptions)
+    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain };
+    struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
+    const char *tag = "";   // optional overline in font 12 above the headline (a Link slice: CHARGER, CABLE, DEVICE)
     StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
     bool dim = false;
+    bool focused = false;     // focus ground, bar and drill chevron
+    bool warn = false;        // caution ground and bar (not focused)
+    bool line2_warn = false;  // the second line in caution ink
     Chip chip[3];
     int n = 0;
-    StrBuf<36> line;
+    StrBuf<40> line;
+    StrBuf<40> line2;   // optional second line (a Link slice)
     void add(std::string_view t, Kind k) {
-        if (n >= 3) return;
+        if (n >= 3 || t.empty()) return;
+        chip[n].t.clear();
         chip[n].t.put(t);
         chip[n++].k = k;
+    }
+    // A past session's data: the words stay, the exception colours and chips go, a LAST pill ends the row.
+    void make_stale() {
+        n = 0;
+        add("LAST", Last);
+        dim = true;
+        warn = false;
+        line2_warn = false;
     }
 };
 constexpr std::size_t kIdLineCells = 32;   // font 12 cells of the identity line; text past it is dropped whole by the caller
 static_assert(8 + kIdLineCells * 6 <= 208 - 4, "the identity line's 32 cells of font 12 fit beside a place list's scroll lane");
-// Paints the band when its content hash moved from `sig` (or `full`); sig is updated.
-bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr);
+// Appends `seg` to an identity line only when the whole line stays within kIdLineCells of font 12; false = left out whole.
+bool id_line_put(StrBufBase &line, std::string_view seg);
+// Where the block sits: the place band (y22, dashed rule under it) or a Link slice (a top rule, `lead` ground rows above).
+struct IdentLayout {
+    enum Top : uint8_t { NoTop, GroundTop, RuleTop };
+    int16_t y, h;
+    Top top = NoTop;      // the block's first row: none, ground colour or a kRule hairline (focus colour when focused)
+    bool dash = true;     // the dashed rule on the block's second last row, ground on its last
+    int16_t lead = 0;     // ground rows painted above y
+};
+inline constexpr IdentLayout kIdBand{kIdY, static_cast<int16_t>(kPlaceListY - kIdY)};
+// Paints the block when its content hash moved from `sig` (or `full`); sig is updated.
+bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr,
+                    const IdentLayout &l = kIdBand);
+// The identity block's closing rows at dy: the dashed rule, then a ground row.
+void ident_dash(const Surface &c, int16_t dy);
 // Initialises n value cells (white on kBg) at the layout's value box of each row.
 // `chars` (optional, n entries) narrows each cell to its own worst-case width; a right-aligned cell keeps the layout's right
 // edge (value_x + value_chars * advance), so a repaint never reaches a long key to its left.
@@ -454,6 +484,8 @@ struct CellRect {
 // not touched as long as its ink stays off the rim (mark_hits_label; the grid's cells clear it: tests/test_kit.cpp).
 void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under = kBg);
 bool mark_hits_label(const CellRect &cell, std::string_view label, bool sweep = false);
+// Cell i of n in a row whose verdict part starts at y and is vh tall (24 in a row with currents): for a mark over one cell.
+CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i);
 // One row at y (h from result_row_h). Every pixel of the row is streamed exactly once, so repainting it needs no erase.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
                      bool focus = false, bool section = false);

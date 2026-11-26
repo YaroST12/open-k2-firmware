@@ -81,37 +81,16 @@ int fmt_drop(std::span<char> out, uint32_t drop_mv);
 enum class DropState : uint8_t { None, NoIdle, NeedLoad, Value };
 struct Drop { DropState state = DropState::None; uint32_t mv = 0; };
 Drop drop_of(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, int32_t vbus_mv, int32_t ibus_ma);
+// The Home DROP box value: drop_of's two-point drop, else (current above 50 mA) the idle reference or, without one,
+// the settled contract level `level_mv`, minus VBUS. 0 when not live or rising.
+uint32_t drop_mv(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, uint32_t level_mv, int32_t vbus_mv,
+                 int32_t ibus_ma);
 
-// ---- card cycler -------------------------------------------------------------------------------
-// The two right-column cells. The deck is PEAK, DROP (+ SAG), CABLE, LINES; ENERGY (Wh / Ah) is the lower cell's
-// every other turn and never shows above. The upper cell steps every kDwellMs, the lower one half a dwell later, so
-// only one cell changes at a time; a cell never shows the other's card; a card without data is skipped (and leaves at
-// once when it loses its data). The clock runs only while live and counts at most kMaxStepMs per tick, so a stalled
-// loop moves one cell at most. Not live: PEAK above Wh / Ah, frozen.
+// ---- cards -------------------------------------------------------------------------------------
+// The Home cards the attention picks from (Attention below); the boxes cycle through BoxCycler.
 enum class Card : uint8_t { Energy, Peak, Drop, Cable, Lines, Battery, Count };
 using CardMask = uint8_t;
 constexpr CardMask card_bit(Card c) { return static_cast<CardMask>(1u << static_cast<unsigned>(c)); }
-
-class CardCycler {
-public:
-    static constexpr uint32_t kDwellMs = 5000, kMaxStepMs = 1000;
-    void reset();
-    void tick(uint32_t now_ms, bool live, CardMask ok);
-    // The attention seam (Attention below): put `c` in the upper cell now (live only, never ENERGY, only a card with
-    // data). It holds, the upper cell's dwell steps paused, until force_top(Card::Count) releases it; forced() is true
-    // until then, so the painter draws the attention dot. On release the card stays until the next dwell.
-    void force_top(Card c, CardMask ok);
-    Card top() const { return live_ ? top_ : Card::Peak; }
-    Card bottom() const { return !live_ || energy_ ? Card::Energy : bot_; }
-    bool forced() const { return live_ && forced_; }
-private:
-    void settle(CardMask ok);
-    Card top_ = Card::Peak, bot_ = Card::Drop;
-    // The one instance is UiContext::Remembered::cards in the .bss global Ui. The non-zero defaults above stay; the
-    // zero ones are elided on ARM (reset() value-initialises: zero first, then the non-zero defaults).
-    bool energy_ = true, live_ K2_BSS_ZERO, primed_ K2_BSS_ZERO, forced_ K2_BSS_ZERO;
-    uint32_t act_ms_ K2_BSS_ZERO, last_ms_ K2_BSS_ZERO;
-};
 
 // ---- attention ---------------------------------------------------------------------------------
 // What is changing right now, for the upper card cell (CardCycler::force_top, with the dot). Every kStepMs each input is
@@ -175,26 +154,24 @@ const char *box_note(BoxKind b);         // Settings note: "Cycles unpinned metr
 class BoxCycler {
 public:
     static constexpr uint32_t kDwellMs = 5000, kMaxStepMs = 1000;
-    static constexpr uint32_t kGlowMs = 3000;
-    static constexpr uint8_t kGlowSteps = 6;   // 6 discrete 500 ms steps (low SPI traffic)
 
     void reset();
     void tick(uint32_t now_ms, bool live, const std::array<BoxKind, kBoxCount> &cfg, BoxMask ok);
-    // Highlight `metric` (from Attention): if pinned in box i, glows box i; else pulls it into the
-    // first Rotating box (if it has data) and glows it for kGlowMs.
+    // Highlight `metric` (from Attention): if pinned in box i, marks box i; else pulls it into the
+    // first Rotating box (if it has data) and marks it, for kDwellMs.
     void trigger_attention(uint32_t now_ms, BoxKind metric, const std::array<BoxKind, kBoxCount> &cfg, BoxMask ok);
     BoxKind shown(int i) const { return shown_[i]; }
     bool is_rotating(int i) const { return rotating_[i]; }
-    // 0 = no border, 1..kGlowSteps = fading cyan border intensity (kGlowSteps = brightest).
-    uint8_t glow_level(int i, uint32_t now_ms) const;
+    // Box i carries the kit running dot (attention, held kDwellMs).
+    bool attn_dot(int i, uint32_t now_ms) const;
 
 private:
     BoxKind shown_[kBoxCount] = {BoxKind::Pd, BoxKind::Energy, BoxKind::Drop};
     bool rotating_[kBoxCount] = {false, false, true};
     bool live_ K2_BSS_ZERO, primed_ K2_BSS_ZERO;
     uint32_t act_ms_ K2_BSS_ZERO, last_ms_ K2_BSS_ZERO;
-    uint32_t glow_start_[kBoxCount] K2_BSS_ZERO;
-    bool glow_on_[kBoxCount] K2_BSS_ZERO;
+    uint32_t dot_start_[kBoxCount] K2_BSS_ZERO;
+    bool dot_on_[kBoxCount] K2_BSS_ZERO;
     int8_t attn_slot_ = -1;
     BoxKind attn_metric_ = BoxKind::Off;
     uint32_t attn_until_ K2_BSS_ZERO;

@@ -10,7 +10,7 @@
 namespace k2 {
 
 void rp_text(StrBuf<24> &s, bool have, std::uint8_t active_cc, int32_t cc1, int32_t cc2) {
-    if (!have) { s.put("--"); return; }
+    if (!have) { s.put("n/a"); return; }   // empty fields: a short dim word, never "--"
     // The live Rp-over-Rd wire is the one the PD engine listens on; name that wire even when it is
     // the lower-voltage one. Without an active line, fall back to the higher-voltage wire.
     const bool second = active_cc == 2 || (active_cc != 1 && cc2 > cc1);
@@ -24,15 +24,15 @@ void rp_text(StrBuf<24> &s, bool have, std::uint8_t active_cc, int32_t cc1, int3
 }
 
 void mcu_text(StrBuf<24> &s, bool valid, int32_t d) {
-    if (!valid) { s.put("--"); return; }
+    if (!valid) { s.put("n/a"); return; }
     const int32_t whole = d >= 0 ? (d + 5) / 10 : -((-d + 5) / 10);
-    s.put_fixed(whole * 1000, 0).put("\xC2\xB0" "C");
+    s.put_fixed(whole * 1000, 0).put_char('C');   // plain C, as every other temperature
 }
 
 namespace {
 // Indexed by fastcharge::Protocol.
 constexpr const char *kDpDmWords[] = {
-    "--", "--", "none", K2_P("DCP short"), K2_P("QC3.0"), K2_P("QC2.0 5V"), K2_P("QC2.0 9V"), K2_P("QC2.0 12V"), K2_P("QC2.0 20V"), K2_P("AFC/FCP"), "SCP",
+    "n/a", "n/a", "none", K2_P("DCP short"), K2_P("QC3.0"), K2_P("QC2.0 5V"), K2_P("QC2.0 9V"), K2_P("QC2.0 12V"), K2_P("QC2.0 20V"), K2_P("AFC/FCP"), "SCP",
     K2_P("Apple 2.4A"), K2_P("Apple 2.1A"), K2_P("Apple 1.0A"), K2_P("USB2.0"), K2_P("USB1.1"), K2_P("Samsung 2A"), "VOOC", K2_P("SVOOC"),
     "none", "none", "none", K2_P("USB data"), "none"};
 static_assert(std::size(kDpDmWords) == static_cast<std::size_t>(fastcharge::Protocol::PdLikely) + 1);
@@ -42,7 +42,7 @@ static_assert(all_fit_p(kDpDmWords, 8, 12 * 8), "the Lines value cell holds 12 c
 DpDmWord dpdm_word(fastcharge::Protocol p) {
     using fastcharge::Protocol;
     const auto i = static_cast<std::size_t>(p);
-    if (i >= std::size(kDpDmWords)) return {"--", true};
+    if (i >= std::size(kDpDmWords)) return {"n/a", true};
     const bool dim = p == Protocol::Pending || p == Protocol::NoInput || p == Protocol::NoQuick || p == Protocol::Usb2Hi ||
                      p == Protocol::Usb11Low || p == Protocol::UsbData || kDpDmWords[i][0] == 'n';
     return {kDpDmWords[i], dim};

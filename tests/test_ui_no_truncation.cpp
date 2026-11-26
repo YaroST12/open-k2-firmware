@@ -547,27 +547,27 @@ void walk_limit(Ui &ui, int rot, const Scenario &sc) {
     ui.context().keep.tools_sel = 0;
     press(Button::Plus);   // PD Limit (row 1, right after PD Request)
     draw_for_a_while(ui, "limit-tools-row", rot, sc.name);
-    press(Button::Ok);     // Step 1: Protocols
-    draw_for_a_while(ui, "limit-protocols", rot, sc.name);
-    for (int i = 0; i < 4; ++i) { press(Button::Plus); draw_for_a_while(ui, "limit-protocols", rot, sc.name); }
-    // Back to Fixed (row 0), open Step 2 (Voltage neighbor tape + PDO chips) and Step 3 (Amperage)
+    press(Button::Ok);     // the overview
+    draw_for_a_while(ui, "limit-overview", rot, sc.name);
+    for (int i = 0; i < 4; ++i) { press(Button::Plus); draw_for_a_while(ui, "limit-overview", rot, sc.name); }
+    // Back to Fixed (row 0), its volts edit, then its amps edit
     for (int i = 0; i < 4; ++i) press(Button::Minus);
-    press(Button::Ok);     // Step 2: Fixed Voltage
+    press(Button::Ok);     // Fixed volts
     draw_for_a_while(ui, "limit-fixed-v", rot, sc.name);
     press(Button::Minus);  // step down from Max
     draw_for_a_while(ui, "limit-fixed-v", rot, sc.name);
-    press(Button::Ok);     // Step 3: Fixed Amperage
+    press(Button::Ok);     // Fixed amps
     draw_for_a_while(ui, "limit-fixed-a", rot, sc.name);
     press(Button::Minus);
     draw_for_a_while(ui, "limit-fixed-a", rot, sc.name);
-    press(Button::Ok);     // back to Protocols
-    // Step 4: Review & Apply / Reset
+    press(Button::Ok);     // back to the overview
+    // Apply -> Confirm: CONFIRM, then OFF (a limit is armed)
     for (int i = 0; i < 3; ++i) press(Button::Plus);
-    press(Button::Ok);     // Review
-    draw_for_a_while(ui, "limit-review", rot, sc.name);
-    press(Button::Plus);   // Turn off / Reset button
-    draw_for_a_while(ui, "limit-review", rot, sc.name);
-    press(Button::Back);   // Protocols
+    press(Button::Ok);     // Confirm
+    draw_for_a_while(ui, "limit-confirm", rot, sc.name);
+    press(Button::Plus);   // OFF
+    draw_for_a_while(ui, "limit-confirm", rot, sc.name);
+    press(Button::Back);   // the overview
     press(Button::Back);   // Tools
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
     press(Button::Back);   // Home -> the ring view; Plus walks to LINK, OK enters it
@@ -997,8 +997,29 @@ void test_whos_attached() {
 
 }  // namespace
 
+// Home with no power meter, inside its grace window and past it: both protocol-row texts, every rotation.
+// Its own clock, below the walk's (the grace window counts from boot).
+void test_home_no_meter() {
+    apply(kScenarios[0]);
+    g_stub.pm_online = false;
+    for (int rot = 0; rot < 4; ++rot) {
+        static Ui ui;
+        uint32_t t = 100;
+        ui.init(t);
+        ui.set_rotation(static_cast<uint8_t>(rot), t);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), t);
+        for (uint32_t end : {home::kMeterGraceMs - 1000, home::kMeterGraceMs + 3000}) {
+            enter("home no-meter", rot, end < home::kMeterGraceMs ? "starting" : "not-found");
+            for (; t < end; t += 150) ui.tick(t);
+            for (int i = 0; i < 20; ++i) ui.tick(t);
+            trunc::settled();
+        }
+    }
+}
+
 int main() {
     overlap_enable();   // draw_for_a_while() checks each settled frame: overlapping text fails the run
+    test_home_no_meter();
     test_whos_attached();
     test_reason_words();
     test_reach_words();
