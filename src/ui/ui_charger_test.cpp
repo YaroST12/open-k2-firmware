@@ -969,6 +969,8 @@ void ChargerTestSession::capture_identity() {
     report_card::Card prev;
     bool had = false;
     const auto err = report_card::hw::put(card_, prev, had, blk);
+    card_retry_ = err == report_card::Err::Busy;
+    card_retry_blk_ = static_cast<uint16_t>(blk.size());
     if (err != report_card::Err::Ok) { K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
     card_no_ = card_.card_no;
     std::memcpy(card_name_, card_.name, std::min(sizeof card_name_ - 1, sizeof card_.name)); card_name_[sizeof card_name_ - 1] = 0;
@@ -1087,6 +1089,7 @@ void ChargerTestSession::wait_abort() {
 }
 void ChargerTestSession::runner_tick(uint32_t now) { runner_.poll(input(now), fusb302::caps()); }
 void ChargerTestSession::poll(uint32_t now) {
+    if (card_retry_) save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(card_retry_blk_));
     // The run owns the line in every phase, the unit cycle's Rd-off / VBUS-dark gaps included: the idle wake (a sleeping-port
     // helper) must never read them as a sleeping port (bench 2026-11-10: every PD row "no PD after re-attach" with the setting on).
     // Derived each tick, so no path out of a run can leave it set; release_run() clears it at once.

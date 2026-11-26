@@ -1308,7 +1308,9 @@ std::span<const std::uint8_t> ext(std::uint16_t no) {
     return g_cf->store.ext(no, buf);
 }
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
+int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
+    if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
     const Err e = g_cf->store.put(c, prev, had, blk);
     if (e == Err::Ok) ++g_card_gen;
     return e;

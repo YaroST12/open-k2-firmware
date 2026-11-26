@@ -77,8 +77,9 @@ std::span<const std::uint8_t> ext(std::uint16_t card_no) {
     return g_store.ext(card_no, buf);
 }
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {   // the caller owns the previous Card: no second one on this stack
+    if (g_ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
-    if (g_ready && !scratch::held()) {
+    if (g_ready) {
         const scratch::Lease lease("card.put");   // k2-plain: scratch owner tag
         e = g_store.stage(c, prev, had, blk);
     }

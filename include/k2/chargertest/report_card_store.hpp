@@ -43,7 +43,7 @@ inline constexpr const char* kRunPath = "/rc.run";                          // k
 inline constexpr std::size_t kWork = packstore::kWork + kMaxRec;
 static_assert(kMaxRec <= packstore::kMaxData, "a card with its worst Deep block is one record");
 
-enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full };
+enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full, Busy };   // Busy: the scratch arena is held, retry
 
 class Store {
 public:

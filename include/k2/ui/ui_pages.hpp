@@ -596,6 +596,9 @@ private:
     Proposal confirm_proposal_;
     uint16_t card_no_ K2_BSS_INIT(0), delta_runs_ K2_BSS_INIT(0);   // saved card number (0 = none), runs before this one
     bool card_off_ K2_BSS_INIT(false);   // the run's card was not saved: card storage is off (k2::fs::rings_ready)
+    // The save found the scratch arena held: poll() retries with card_ and the share buffer's first card_retry_blk_ bytes.
+    bool card_retry_ K2_BSS_INIT(false);
+    uint16_t card_retry_blk_ K2_BSS_INIT(0);
     char card_name_[24];       // saved card name of this run, the Results heading
     char mfr_[13];             // Manufacturer_Info name from the source probe, only used to name the card
     char run_cable_name_[ctcable::kNameLen];

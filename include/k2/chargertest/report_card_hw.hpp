@@ -22,7 +22,7 @@ bool find(std::uint32_t fp, Card& c);
 bool get(std::uint16_t card_no, Card& c);
 Err put(Card& c);                                // see Store::put
 // A finished run's card: staged into its run file (Store::stage), merged into the database by poll() once the link is
-// quiet. prev/had: the card it replaces; blk: a Deep run's block.
+// quiet. prev/had: the card it replaces; blk: a Deep run's block. Busy: the scratch arena is held, the caller retries.
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
 // The Deep block stored with a card (a copy, valid until the next ext call), empty when none.
 std::span<const std::uint8_t> ext(std::uint16_t card_no);
