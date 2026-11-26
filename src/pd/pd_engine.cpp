@@ -133,6 +133,7 @@ K2_HOT void Engine::on_request(std::uint16_t header, std::span<const std::uint8_
     contract.ready = false;
     contract.accepted = false;
     contract.rejected = false;
+    contract.epr = (header & 0x1F) == 0x09;
     contract.pos = std::uint8_t(pos);
     contract.rdo = rdo;
     contract.requests++;

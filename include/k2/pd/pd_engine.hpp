@@ -57,6 +57,7 @@ struct Contract {
     std::uint8_t flags = 0;   // kRdo* bits of the latest RDO
     bool accepted = false;    // Accept seen after the latest Request
     bool rejected = false;    // Reject or Wait seen after the latest Request
+    bool epr = false;         // latest Request used EPR_Request (0x09) rather than SPR Request (0x02)
     std::uint32_t requests = 0;  // sink Requests decoded since boot (never cleared by reset_source)
 };
 

@@ -51,7 +51,7 @@ static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider tha
 
 // ---- no PD this attach: the band, one line, then the measured rows ---------------------------------------------------
 inline constexpr const char *kNoPd = K2_P("NO PD");
-inline constexpr const char *kNoPdNeverL = K2_P("Source never offered PD");      // Source tab, and a sink whose source never offered
+inline constexpr const char *kNoPdNeverL = K2_P("No PD offers seen");            // Source tab, and a sink when no PD offers were seen
 inline constexpr const char *kNoPdUnansweredL = K2_P("PD offers went unanswered");  // Sink tab: the device took power, never talked
 inline constexpr const char *kNoPdLines[] = {kNoPdNeverL, kNoPdUnansweredL};
 static_assert(all_fit_p(kNoPdLines, 8, kLinePx), "a no-PD line is wider than 26 cells");

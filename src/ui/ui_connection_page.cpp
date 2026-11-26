@@ -1535,11 +1535,15 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     }
     if (r.request_seen) {
         put_request(R.add(K2_P("Request"), kAmp), r, *d.caps);
+        const pd::Contract &ct = fusb302::contract();
         StrBuf<28> &st = R.add(K2_P("State"), kDim);
-        st.put(request_state_name(fusb302::contract()));
+        st.put(request_state_name(ct));
         StrBuf<32> fl;
         const std::size_t room = st.view().size() + 2 < static_cast<std::size_t>(kValCells) ? kValCells - st.view().size() - 2 : 0;
-        rdo_flags_text(fusb302::contract().flags, room, fl);
+        // RDO bit 22 (kRdoFEpr) advertises sink EPR capability even on SPR requests; only show "EPR" on an EPR contract.
+        const bool epr_contract = d.caps->valid ? d.caps->epr : ct.epr;
+        const uint8_t flags = epr_contract ? ct.flags : static_cast<uint8_t>(ct.flags & ~pd::kRdoFEpr);
+        rdo_flags_text(flags, room, fl);
         if (!fl.view().empty()) st.put(", ").put(fl.view());
     } else {
         R.add(K2_P("Request"), kFaint).put(K2_P("None seen"));
@@ -2848,7 +2852,7 @@ void ConnectionPage::update(uint32_t now_ms) {
         uint8_t ct_valid, ct_ready, ct_acc, ct_rej, ct_pos, ct_flags;
         uint8_t sniff_valid, sniff_n, id_cur, id_num, pd_traffic, pin_rd, has_analog;
         uint8_t vdm_num_modes, vdm_cuk, vdm_mi, vdm_mi_cmd;
-        uint8_t ap_valid, ap_why, ap_reads, ap_ok, pad0, pad1;
+        uint8_t ap_valid, ap_why, ap_reads, ap_ok, ct_epr, pad1;
     } cs{
         vooc_, held::live_offer_mw(), static_cast<uint32_t>(cable_mohm), fusb302::session(), fc_,
         uint32_t(dp_), uint32_t(dm_), uint32_t(cc1_), uint32_t(cc2_), uint32_t(vbus_),
@@ -2868,7 +2872,7 @@ void ConnectionPage::update(uint32_t now_ms) {
         uint8_t(sniffed.valid), sniffed.n, uint8_t(fusb302::identify_current()),
         idst.num_sink_pdos, uint8_t(fusb302::pd_traffic()), fusb302::pin_rd(), uint8_t(ctx_.analog.has_value()),
         vdm.num_modes, uint8_t(vdm.cuktech), uint8_t(vdm.xiaomi), vdm.xiaomi_cmd,
-        uint8_t(ap.valid), uint8_t(ap.why), ap.reads, ap.ok, 0, 0,
+        uint8_t(ap.valid), uint8_t(ap.why), ap.reads, ap.ok, uint8_t(ct.epr), 0,
     };
     uint32_t c = mix_pod(cs);
     if (shown_caps.valid) {
