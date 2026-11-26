@@ -2877,7 +2877,13 @@ bool ToolsPage::on_event(Event e) {
     if (e.button != Button::Ok) return false;
     if (sel_ == kLimitRow) {
         const pd::LimStatus &s = fusb302::limit_status();
-        draft_ = s.state != pd::LimState::Off ? s.cfg : pd::LimConfig{};
+        if (s.state != pd::LimState::Off) {
+            draft_ = s.cfg;
+            ctx_.keep.lim_keep_cut = s.cfg.keep_cut;
+        } else {
+            draft_ = pd::LimConfig{};
+            draft_.keep_cut = ctx_.keep.lim_keep_cut;
+        }
         lrow_ = 0;
         show(View::Limit);
         if (!lim_caps()) ctx_.toast.show(FooterTone::Info, text::tools::kLimToastNoOffers, ctx_.now);

@@ -1170,7 +1170,12 @@ pd::LimRefusal limit_arm(const pd::LimConfig& cfg, const pd::LimFacts& outside, 
     g_lim_logged_inj = 0;
     g_lim_logged_rdo = 0;
     g_lim_logged_ref = 0;
-    K2LOG("[LIM] t=%u armed: limit %u mW\n", unsigned(systick::millis()), unsigned(cfg.limit_mw));
+    if (cfg.limit_mw) K2LOG("[LIM] t=%u armed: limit %u mW\n", unsigned(systick::millis()), unsigned(cfg.limit_mw));
+    else {
+        char lb[pd::kLimLabelMax + 1]{};
+        pd::lim_label(cfg, lb);
+        K2LOG("[LIM] t=%u armed: %s\n", unsigned(systick::millis()), lb);
+    }
     return r;
 }
 

@@ -52,7 +52,7 @@ void show_lim_toast(Toast &toast, const LimToast &t, uint32_t now) {
     if (!t.msg.empty()) toast.show(t.tone, t.msg, now, t.dwell_ms ? t.dwell_ms : kToastDefaultMs);
 }
 
-constexpr int16_t kHintH = 16, kSumH = 22, kTicketMaxH = 64, kTicketMinH = 40, kOffTicketW = 80;
+constexpr int16_t kHintH = 16, kSumH = 22, kTicketMaxH = 64, kOffTicketW = 80;
 
 }  // namespace
 
@@ -73,8 +73,12 @@ int16_t ToolsPage::lim_grid(int16_t y, bool overview) {
     const auto p = shown_pdos();
     const limrows::Offer o = limrows::offer_of(p);
     const limrows::Forged f = limrows::forge(p, draft_);
-    int seg = 0;
     for (int t = 0; t < limrows::kTechs; t++) {
+        int seg = t == 0 ? 0 : t + 1;
+        if (!overview && !limrows::offered(o, Tech(t))) {
+            seg_sig_[seg] = 0;
+            continue;
+        }
         limrows::Row r;
         limrows::row_of(o, Tech(t), draft_, f, r);
         kit::ResultCell cells[limrows::kMaxCells];
@@ -109,7 +113,6 @@ int16_t ToolsPage::lim_grid(int16_t y, bool overview) {
             }
             y = static_cast<int16_t>(y + h);
         }
-        if (t == 0 && seg < 2) seg = 2;   // PPS and SPR AVS keep their slots whatever the Fixed row takes
     }
     return y;
 }
@@ -166,7 +169,7 @@ void ToolsPage::lim_paint() {
         const bool armed = fusb302::limit_status().state != pd::LimState::Off;
         const int16_t sum_h = f.can_keep ? static_cast<int16_t>(kit::kResultRowHCur + kit::kResultSectionH) : kSumH;
         const int16_t ty = static_cast<int16_t>(y + sum_h);
-        const int16_t th = static_cast<int16_t>(std::clamp<int>(c.h - ty - 2, kTicketMinH, kTicketMaxH));
+        const int16_t th = static_cast<int16_t>(std::min<int>(std::max<int>(0, c.h - ty - 2), kTicketMaxH));
         const int16_t gw = armed ? static_cast<int16_t>(c.w - kOffTicketW) : c.w;
         char ch[limrows::kChoiceMax + 1]{};
         const std::string_view cv(ch, f.can_keep ? limrows::choice(p, draft_, draft_.keep_cut, ch) : 0);
@@ -269,6 +272,7 @@ bool ToolsPage::lim_event(Button b) {
             csel_ = order[at];
         } else if (b == Button::Ok && csel_ == 2) {
             draft_.keep_cut = !draft_.keep_cut;   // the other answer to the cut
+            ctx_.keep.lim_keep_cut = draft_.keep_cut;
             drop_confirm();
         } else if (b == Button::Ok) {
             if (!apply_limit(csel_ == 1)) {

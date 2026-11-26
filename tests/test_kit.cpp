@@ -592,6 +592,37 @@ static void test_skip_strike() {
     CHECK_EQ(kit::strike_px(Verdict::Pending, "12V", 34, 22), 0);
 }
 
+// In landscape (208x240 -> 240x208), 32 of 240 logical rows are dropped by Y scaling; a 1 px strike must still land on
+// the panel across the native glyphs in both draw_verdict(Skip) and draw_struck_text.
+static void test_skip_strike_in_landscape() {
+    using kit::Verdict;
+    const Surface s{0, 0, 208, 240};
+    const Rect land{0, 16, 240, 208};
+    for (int16_t y = 60; y < 90; ++y) {
+        ContentViewport viewport(land, 208, 240);
+        lcd::fill(kBase);
+        kit::draw_verdict(s, 55, y, 152, 24, Verdict::Skip, "3.3-21V", kBg);
+        const int16_t tw = static_cast<int16_t>(text_width(kSmall, "3.3-21V"));
+        const int16_t hx = static_cast<int16_t>(55 + (152 - tw) / 2);
+        const int16_t hy = static_cast<int16_t>(y + (24 - kSmall.height) / 2);
+        const Rect n = ContentViewport::native_rect({hx, hy, tw, kSmall.height});
+        const Glyph *gx = find_glyph(kSmall, 'x');
+        const int xh = gx ? gx->top : kSmall.ascent * 2 / 3;
+        const int sy = n.y + kSmall.ascent - 1 - xh / 2;
+        CHECK_EQ(px(n.x - 1, sy), kDim);
+        CHECK_EQ(px(n.x + n.w, sy), kDim);
+
+        lcd::fill(kBase);
+        kit::draw_struck_text(s, kLabelFont, 20, y, "PD fixed", kDim, kBg);
+        const Rect sn = ContentViewport::native_rect({20, y, static_cast<int16_t>(text_width(kLabelFont, "PD fixed")), kLabelFont.height});
+        const Glyph *sgx = find_glyph(kLabelFont, 'x');
+        const int sxh = sgx ? sgx->top : kLabelFont.ascent * 2 / 3;
+        const int ssy = sn.y + kLabelFont.ascent - 1 - sxh / 2;
+        CHECK_EQ(px(sn.x - 1, ssy), kDim);
+        CHECK_EQ(px(sn.x + sn.w, ssy), kDim);
+    }
+}
+
 static void test_alert_band() {
     lcd::fill(kBase);
     kit::draw_alert_band(kSurf, 30, false, "CAUTION");
@@ -1863,6 +1894,7 @@ int main() {
     test_verdict_cell();
     test_sweep_mark();
     test_skip_strike();
+    test_skip_strike_in_landscape();
     test_alert_band();
     test_action_cell();
     test_progress_bar();
