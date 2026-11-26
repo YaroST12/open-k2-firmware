@@ -549,15 +549,21 @@ static void test_charger_results_opener() {
     for (uint32_t ts = 700002; ui.painting(); ts += 2) ui.tick(ts);
     CHECK(ui.menu() == Menu::Share);
     CHECK(ui.share().type() == qs::Type::Card);
-    CHECK_EQ(int(ui.share().parts()), 1);
     std::array<report_card::Card, 1> cards{};
     CHECK_EQ(int(report_card::hw::list(cards)), 1);
     std::array<std::uint8_t, rec::kMaxCard> want{};
     const std::size_t wl = rec::card(cards[0], want);
-    std::array<std::uint8_t, 600> got{};
+    std::array<std::uint8_t, rc::kMaxStepsStore> sbuf{};
+    const auto sb = report_card::hw::steps_blob(cards[0].card_no, sbuf);
+    const auto ext = report_card::hw::ext(cards[0].card_no);
     CHECK(ui.share().link());
-    std::array<std::uint8_t, rec::kMaxCard> exp{};
-    const std::size_t en = link_payload(ui, want.data(), wl, exp);
+    std::array<std::uint8_t, rec::kMaxCardDeepV2> exp{};
+    const std::size_t en = ui.share().v2()
+                               ? qs::records::pack_v2(qs::Type::Card, {want.data(), wl}, exp, ext, sb)
+                               : link_payload(ui, want.data(), wl, exp);
+    CHECK(en > 0);
+    CHECK_EQ(int(ui.share().parts()), int(qs::part_count(en)));
+    std::array<std::uint8_t, 600> got{};
     CHECK_EQ(int(read_link(ui, got)), int(en));
     CHECK(std::memcmp(got.data(), exp.data(), en) == 0);
     ui.on_button(Button::Ok, ButtonEvent::Short, 700050);    // the K2 data code
@@ -1033,6 +1039,102 @@ static void test_busy_and_erase() {
     CHECK_EQ(int(ui.menu_depth()), 0);
 }
 
+// Compares the kLineH-row band starting at panel row `y` against `qrview::draw_line_in(..., expected)` without changing g_panel.
+static void check_panel_line(int y, const char* expected) {
+    static std::array<std::uint16_t, 240 * 240> saved;
+    std::copy(g_panel, g_panel + 240 * 240, saved.begin());
+    lcd::fill(qrview::kWhite);
+    qrview::draw_line_in(qrview::Area{}, y, expected);
+    const int row0 = y * 240;
+    const int row1 = (y + qrview::kLineH) * 240;
+    CHECK(std::equal(saved.begin() + row0, saved.begin() + row1, g_panel + row0));
+    std::copy(saved.begin(), saved.end(), g_panel);
+}
+
+// A record that spans 2 K2 data parts yet fits one link QR (#2c. card / cable link): link mode shows a plain caption with
+// no "1/2" suffix, whereas K2 data mode shows "1/2" / "2/2" in both the code caption and the info view.
+static void test_multipart_link_vs_data_caption(uint8_t rotation) {
+    const auto old = g_stub;
+    g_stub = {};
+    static Ui ui;
+    ui.init(1000);
+    ui.set_rotation(rotation, 1000);
+    ui.tick(1100);
+
+    // 1. Multi-part #2c. report card (v2 record > 336 B so parts() == 2, <= 659 B so link() == true).
+    rc::Card c{};
+    c.id = {0x1A2B3C4D, 0x0B05, 0x1234};
+    c.num_pdos = 5; c.spec_rev = 2; c.boots = 4; c.fw = 0x0FF2C610; c.uptime_s = 300;
+    c.group[0] = {rc::GV::Pass, 20000, 0, 0};
+    rc::set_name(c, "Anker 735");
+    const std::size_t wl = rec::card(c, ui.share_buffer());
+    CHECK(wl > 0);
+    std::array<charger_test::Step, 55> steps{};
+    for (std::size_t i = 0; i < steps.size(); i++) {
+        steps[i].algorithm = charger_test::Algorithm::Pd3Fixed;
+        steps[i].group = charger_test::Group::Pd;
+        steps[i].pos = static_cast<std::uint8_t>(1 + (i % 7));
+        steps[i].mv = static_cast<std::uint16_t>(5000 + (i % 15) * 1000 + (i / 15) * 100);
+        steps[i].verdict = (i % 3 == 0) ? charger_test::Verdict::Fail : charger_test::Verdict::Pass;
+        steps[i].measured_mv = steps[i].mv;
+        steps[i].ma = static_cast<std::uint16_t>(3000 + (i % 4) * 500);
+    }
+    std::array<std::uint8_t, rc::steps::kMaxBlob> sbuf{};
+    const std::size_t sn = rc::steps::encode(steps, sbuf);
+    CHECK(sn > 240);
+    CHECK(ui.open_share(qs::Type::Card, qrshare::kSchemaCard, "Anker 735", wl, 2000, {},
+                        std::span<const std::uint8_t>(sbuf.data(), sn)));
+    for (uint32_t ts = 2002; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(ui.share().v2());
+    CHECK_EQ(int(ui.share().parts()), 2);
+    CHECK(ui.share().link());
+    CHECK(ui.share().caption_shown());
+    check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan: full results");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2200);
+    CHECK(ui.share().info());
+    check_panel_line(16, "Anker 735");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2300);
+    CHECK(!ui.share().info());
+
+    // Switch to K2 data mode: part 1 info shows "1/2", part 2 code caption and info show "2/2".
+    ui.on_button(Button::Ok, ButtonEvent::Short, 2400);
+    for (uint32_t ts = 2402; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(!ui.share().link());
+    CHECK_EQ(int(ui.share().index()), 0);
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2500);
+    check_panel_line(16, "Anker 735 1/2");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2600);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 2700);
+    for (uint32_t ts = 2702; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK_EQ(int(ui.share().index()), 1);
+    CHECK(ui.share().caption_shown());
+    check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Anker 735 2/2");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2800);
+    check_panel_line(16, "Anker 735 2/2");
+    ui.on_button(Button::Back, ButtonEvent::Short, 2900);
+    ui.on_button(Button::Back, ButtonEvent::Short, 3000);
+    CHECK_EQ(int(ui.menu_depth()), 0);
+
+    // 2. Multi-part Emarker record (340 B -> 2 K2 parts, single link): link caption has no "1/2", K2 part 2 shows "2/2".
+    fill_record(ui, 340);
+    CHECK(ui.open_share(qs::Type::Emarker, 1, "Cable", 340, 4000));
+    for (uint32_t ts = 4002; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK_EQ(int(ui.share().parts()), 2);
+    CHECK(ui.share().link());
+    CHECK(ui.share().caption_shown());
+    check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan: cable details");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 4200);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 4300);
+    for (uint32_t ts = 4302; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(!ui.share().link());
+    CHECK_EQ(int(ui.share().index()), 1);
+    CHECK(ui.share().caption_shown());
+    check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Cable 2/2");
+    ui.on_button(Button::Back, ButtonEvent::Short, 4400);
+    CHECK_EQ(int(ui.menu_depth()), 0);
+    g_stub = old;
+}
+
 int main() {
     for (uint8_t r = 0; r < 4; r++) test_full_screen_centred(r);
     test_look_constants();
@@ -1049,5 +1151,6 @@ int main() {
     test_pd_opener();
     test_charger_results_opener();
     test_log_opener();
+    for (uint8_t r = 0; r < 4; r++) test_multipart_link_vs_data_caption(r);
     return test_report("test_ui_share");
 }

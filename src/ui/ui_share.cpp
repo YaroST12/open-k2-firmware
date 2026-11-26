@@ -188,7 +188,7 @@ void SharePage::paint(bool clear) {
     if (!caption_shown_) return;
 
     char tail[12];
-    const std::size_t tl = parts() > 1 ? fmt::format(tail, K2_P(" %u/%u"), index_ + 1, parts()) : 0;
+    const std::size_t tl = parts() > 1 && !link_ ? fmt::format(tail, K2_P(" %u/%u"), index_ + 1, parts()) : 0;
     char text[qrview::kCells + 1];
     const std::size_t cells = std::min<std::size_t>(qrview::kCells, static_cast<std::size_t>(a.w / 6));
     const std::string_view shown = link_ ? link_caption(type()) : title();
