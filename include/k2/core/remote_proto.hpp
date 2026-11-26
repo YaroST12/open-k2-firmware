@@ -231,7 +231,9 @@
 //                                    bytes (BadLength), wrong magic or kind > 2 BadArg.
 //   0x36 MEMORY      req -            rsp ram_total(4) ram_static(4) psp_size(4) psp_now(4) psp_low(4) msp_size(4) msp_low(4)
 //                                    fs_blocks(4) fs_used(4) image_bytes(4) flash_bytes(4) fs_block_bytes(2) flags(1) rings(1)
-//                                    rings_addr(4), 52 bytes, all LE (older firmware: 47, no rings fields)
+//                                    rings_addr(4) save_ms(2) save_erases(1) save_store(1) save_bytes(2), 58 bytes, all LE
+//                                    (older firmware: 47 without the rings fields, 52 without the save fields). save_*: the
+//                                    slowest store save since boot, store 0 none, 1 cards, 2 saved cables, 3 another.
 //                                    The memory readout (k2/core/memstat.hpp), read-only, valid in every mode. RAM: the application
 //                                    (PSP) stack psp_size with psp_now (free bytes under the stack pointer at the last poll) and psp_low
 //                                    (free bytes at its deepest excursion since boot, from the painted-stack scan); the interrupt (MSP)
@@ -1443,7 +1445,7 @@ struct UsbLinkSnapshot {
 };
 // MEMORY payload: the memstat::Snapshot on the wire (see the 0x36 block above).
 using MemorySnapshot = memstat::Snapshot;
-constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4;
+constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4 + 6;
 static_assert(kMemoryPayload <= kMaxRspPayload);
 // POWER (0x37): the idle state on the wire and the set request (see the 0x37 block above).
 struct PowerSnapshot {

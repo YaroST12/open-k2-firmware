@@ -53,6 +53,12 @@ struct Snapshot {
     bool ok = false;                   // the poll has run once: the other fields mean something
     std::uint8_t rings = 0;            // card / Black Box storage: k2::fs::Rings (0 on, 1 run not free, 2 legacy wipe pending, 3 off)
     std::uint32_t rings_addr = 0;      // rings 1: the first run sector the grow proof refused
+    // The slowest store save since boot (packstore::slowest): its ms, sector erases, bytes (saturated) and store
+    // (0 none yet, 1 cards /rc, 2 saved cables /emk, 3 another).
+    std::uint16_t save_ms = 0;
+    std::uint8_t save_erases = 0;
+    std::uint8_t save_store = 0;
+    std::uint16_t save_bytes = 0;
     bool operator==(const Snapshot&) const = default;
 };
 

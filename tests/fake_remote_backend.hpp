@@ -287,6 +287,7 @@ struct Fake {
         s.msp_size = 1344; s.msp_low = 0x0201; s.fs_blocks = 146; s.fs_used = 0x0102; s.image_bytes = 0xA5000;
         s.flash_bytes = 0xB0000 + 0x1234; s.fs_block_bytes = 2048; s.fs_valid = true; s.ok = true;
         s.rings = 1; s.rings_addr = 0x080E5000;
+        s.save_ms = 300; s.save_erases = 3; s.save_store = 1; s.save_bytes = 12288;
         return s;
     }
     PowerSnapshot power_state = [] { PowerSnapshot s; s.state = 1; s.force = 2; s.bright_now = 30; s.bright = 100; s.dim_bright = 30;

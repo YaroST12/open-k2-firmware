@@ -1978,11 +1978,11 @@ static void test_loop_probe() {
     check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});
 }
 
-// MEMORY (0x36): the memstat snapshot on the wire, 52 bytes little endian; a payload is BadLength.
+// MEMORY (0x36): the memstat snapshot on the wire, 58 bytes little endian; a payload is BadLength.
 static void test_memory() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x36, 1, {}), r), 1);
-    check_header(r, 0x36, 1, Status::Ok, 52);
+    check_header(r, 0x36, 1, Status::Ok, 58);
     check_bytes(r, kRspHeader, {
         0x00, 0x80, 0x01, 0x00,       // ram_total 98304
         0x00, 0x10, 0x01, 0x00,       // ram_static 0x11000
@@ -1998,7 +1998,11 @@ static void test_memory() {
         0x00, 0x08,                   // fs_block_bytes 2048
         0x03,                         // flags: fs_valid + ok
         0x01,                         // rings: off, run not free
-        0x00, 0x50, 0x0E, 0x08});     // at 0x080E5000
+        0x00, 0x50, 0x0E, 0x08,       // at 0x080E5000
+        0x2C, 0x01,                   // slowest save 300 ms
+        0x03,                         // 3 erases
+        0x01,                         // in the card store
+        0x00, 0x30});                 // 12288 bytes
     CHECK_EQ(run(f, request(0x36, 2, {0}), r), 1);
     check_header(r, 0x36, 2, Status::BadLength, 0);
 }

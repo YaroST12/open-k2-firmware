@@ -69,6 +69,19 @@ class Memory(unittest.TestCase):
         self.assertIsNone(r["fs_free"])
         self.assertIn("not measured", kr.render("memory", r))
 
+    def test_slowest_save(self):
+        # 58 bytes: the rings fields, then the slowest save (tests/test_remote_proto.cpp test_memory's tail)
+        p = PAYLOAD + bytes([0x01, 0x00, 0x50, 0x0E, 0x08, 0x2C, 0x01, 0x03, 0x01, 0x00, 0x30])
+        r = kr.decode_memory(p)
+        self.assertEqual(r["slowest_save"], {"ms": 300, "erases": 3, "store": "cards", "bytes": 12288})
+        self.assertIn("slowest save   300 ms (cards, 3 erases, 12.0 KB)", kr.render("memory", r))
+        old = kr.decode_memory(PAYLOAD + bytes(5))                                    # older firmware
+        self.assertIsNone(old["slowest_save"])
+        self.assertNotIn("slowest save", kr.render("memory", old))
+        none = kr.decode_memory(PAYLOAD + bytes(11))
+        self.assertIsNone(none["slowest_save"])                                       # no save since boot
+        self.assertIn("slowest save   none since boot", kr.render("memory", none))
+
     def test_short_payload(self):
         with self.assertRaises(kr.FrameError):
             kr.decode_memory(PAYLOAD[:-1])

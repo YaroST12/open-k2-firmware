@@ -1069,7 +1069,15 @@ def decode_memory(p):
     if len(p) >= MEMORY_PAYLOAD + 5:
         r["rings"] = _name_of(RINGS_STATES, p[47])
         r["rings_addr"] = int.from_bytes(p[48:52], "little")
+    # The slowest store save since boot, 6 more bytes; None on older firmware or before the first save.
+    r["slowest_save"], r["save_reported"] = None, len(p) >= MEMORY_PAYLOAD + 11
+    if r["save_reported"] and p[55]:
+        r["slowest_save"] = {"ms": int.from_bytes(p[52:54], "little"), "erases": p[54],
+                             "store": _name_of(SAVE_STORES, p[55]), "bytes": int.from_bytes(p[56:58], "little")}
     return r
+
+
+SAVE_STORES = ("none", "cards", "saved cables", "other")   # memstat::Snapshot::save_store
 
 
 RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off", "cards-pending")   # k2::fs::Rings
@@ -1199,6 +1207,11 @@ def render_memory(r):
     else:
         lines.append(f"files          {r['fs_blocks']} blocks, usage not measured yet")
     lines.append(f"firmware image {kb(r['image_bytes'])} of {kb(r['flash_bytes'])} ({kb(r['image_free'])} free)")
+    s = r.get("slowest_save")
+    if s:
+        lines.append(f"slowest save   {s['ms']} ms ({s['store']}, {s['erases']} erases, {kb(s['bytes'])})")
+    elif r.get("save_reported"):
+        lines.append("slowest save   none since boot")
     if r.get("rings") is not None:
         lines.append(render_rings(r))
     return "\n".join(lines)

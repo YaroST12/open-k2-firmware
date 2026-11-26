@@ -1308,6 +1308,9 @@ var K2Proto = (function () {
     // card / Black Box storage (k2::fs::Rings), absent on older firmware
     m.rings = p.length >= 52 ? name(["on", "run-not-free", "legacy-pending", "off", "cards-pending"], p[47]) : null;
     m.rings_addr = p.length >= 52 ? v.getUint32(48, true) : 0;
+    // the slowest store save since boot (memstat save_*), absent on older firmware and before the first save
+    m.slowest_save = p.length >= 58 && p[55] ? { ms: v.getUint16(52, true), erases: p[54],
+      store: name(["none", "cards", "saved cables", "other"], p[55]), bytes: v.getUint16(56, true) } : null;
     return m;
   }
   // POWER (0x37): state, force, bright_now, bright, dim_bright (u8), dim_after_s, off_after_s (u16), hclk_div, force_div, blocked, panel,
