@@ -616,8 +616,6 @@ struct Fake final : ct::Env {
     // after probe_answer_ms, 2 = it ignores the probe (the page never reports it done).
     int probe_mode = 0, probe_starts = 0, probe_stops = 0;
     uint32_t probe_at = 0, probe_answer_ms = 100, probe_stop_at = 0; bool probing = false;
-    // The driver's view: probe_done = state != Running, so a probe not started yet (Idle) reads as done.
-    bool probe_idle_done = false;
     bool probe_identity(bool on) override {
         if (on) { ++probe_starts; probe_at = in.now; probing = probe_mode != 0; return probe_mode != 0; }
         ++probe_stops; probe_stop_at = in.now; probing = false; return false;
@@ -765,7 +763,8 @@ struct Fake final : ct::Env {
             if (latched) { in.vbus_mv = 0; caps.valid = false; in.pd.state = pd::SinkState::Idle; in.pd.held = false; in.pd.mv = 5000; }
             if (low_until) { if (in.now < low_until) in.vbus_mv = gone ? 0 : 4450; else { low_until = 0; in.vbus_mv = 5000; if (late_session_ms) late_session_at = in.now + late_session_ms; } }
             if (late_session_at && in.now >= late_session_at) { late_session_at = 0; ++in.session; }
-            in.probe_done = probing ? probe_mode == 1 && in.now - probe_at >= probe_answer_ms : probe_idle_done;
+            // As the driver reads it (state != Running): a probe not started yet reads as done.
+            in.probe_done = probing ? probe_mode == 1 && in.now - probe_at >= probe_answer_ms : true;
             if (in.pd.epr_info == pd::EprInfo::Pending && in.now >= info_at) {
                 in.pd.epr_info = info_mode == 1 ? pd::EprInfo::Got : info_mode == 2 ? pd::EprInfo::Refused : pd::EprInfo::Timeout;
                 if (info_mode == 1) info_shown = info_list;
@@ -1585,7 +1584,7 @@ static void test_source_probe_only_in_a_pd_contract_and_once() {
 // The input is read before the poll that starts the probe, so it still says the idle probe is done: the runner must not
 // end the probe in the tick that started it (every run's card had vid 0: the probe never sent a frame).
 static void test_source_probe_not_ended_in_the_tick_it_starts() {
-    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.probe_idle_done = true; ct::Runner r(f);
+    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
     f.tick(r, 60000);
     CHECK_EQ(r.state(), ct::State::Done);
