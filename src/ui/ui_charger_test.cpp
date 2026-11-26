@@ -381,7 +381,8 @@ bool ChargerTestSession::probe_identity(bool on) {
             K2LOG("[CT] offer still below the claim after the cable read: %u W of %u W\n", unsigned(best), unsigned(source_claim_w()));
     }
     if (card_id_.fp != 0) {
-        card_id_.vid = r.vid; card_id_.pid = r.pid; card_id_.pdp_w = r.pdp_w;
+        if (r.vid != 0) { card_id_.vid = r.vid; card_id_.pid = r.pid; }   // an unanswered probe keeps what capture_identity found
+        card_id_.pdp_w = r.pdp_w;
         std::memcpy(mfr_, r.mfr, sizeof mfr_);
     }
     K2LOG("[PROBE] card id vid=%04X pid=%04X pdp=%uW mfr=\"%s\" ok=%u skipped=%u\n", unsigned(r.vid), unsigned(r.pid),
