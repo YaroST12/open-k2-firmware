@@ -546,18 +546,18 @@ def decode_steps(blob: bytes):
         return v - (1 << n) if (v & (1 << (n - 1))) else v
 
     def group_of(a):
-        if a in (1, 2): return 1   # Qc2, Qc2ClassB -> Qc2
-        if a in (3, 4): return 2   # Qc3, Qc3ClassB -> Qc3
-        if a == 5: return 3        # Qc3Plus
-        if a == 6: return 4        # Afc
-        if a == 7: return 5        # Fcp
-        if a == 8: return 6        # Scp
-        if a == 9: return 7        # Vooc
-        if a == 10: return 8       # SuperVooc
-        if a == 11: return 9       # SuperVooc65
-        if a == 12: return 10      # Ufcs
-        if a == 13: return 11      # Vivo
-        return 0                   # Pd
+        if a in (5, 20): return 1   # Qc2, Qc2ClassB -> Qc2
+        if a in (6, 21): return 2   # Qc3, Qc3ClassB -> Qc3
+        if a == 7: return 3         # Qc3Plus
+        if a == 8: return 4         # Afc
+        if a == 9: return 5         # Fcp
+        if a == 10: return 6        # Scp
+        if a == 11: return 7        # Vooc
+        if a == 12: return 8        # SuperVooc
+        if a == 13: return 9        # SuperVooc65
+        if a == 14: return 10       # Ufcs
+        if a == 15: return 11       # Vivo
+        return 0                    # Pd
 
     if get(3) != 1:
         return None
