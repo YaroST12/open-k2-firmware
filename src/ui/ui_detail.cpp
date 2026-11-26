@@ -246,7 +246,7 @@ void DetailPage::update(uint32_t now_ms) {
         StrBuf<13> ct;
         home_contract_short(ctr, ctx_.fc, vbus ? pm.vbus_mv : 0, ct);
         const bool none = ct.view().empty();
-        if (!put(SContract, none ? "no PD" : ct.view(), none ? kDim : live_col)) return;   // empty: a dim word, never "--"
+        if (!put(SContract, none ? "no PD" : ct.view(), none ? kDim : live_col)) return;   // k2-plain: a 5-char dim word for an empty field
     }
 
     // Max: the largest offer of the attached source ("100W").

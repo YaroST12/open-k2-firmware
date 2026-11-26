@@ -760,7 +760,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
                 sb[0].put_char(' ').put(pt.value.view());
             fit_right(0, sb[0].view(), kDim);
         } else {
-            right(kSmall, 21, "no PD", kDim);   // empty fields: a short dim word, never "--"
+            right(kSmall, 21, "no PD", kDim);   // k2-plain: a 5-char dim word for an empty field
         }
         break;
     }
