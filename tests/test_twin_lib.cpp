@@ -826,9 +826,9 @@ static void test_codec_v3() {
     c[ext_at] = std::uint8_t(kSinkExtBytes + 1);
     recrc(c, n);
     CHECK_EQ(int(decode({c.data(), n}, seq, u)) != int(Dec::Ok), true);
-    // a version 4 record is refused, never guessed
+    // a newer version record is refused, never guessed
     n = encode(big, 4, c);
-    c[3] = 4;
+    c[3] = kVersionMax + 1;
     recrc(c, n);
     CHECK_EQ(int(decode({c.data(), n}, seq, u)), int(Dec::Version));
 
@@ -997,7 +997,80 @@ static void test_save_from() {
     CHECK_EQ(int(save_from(true, false, false, false)), int(S::Identify));
 }
 
+// How a twin was learned is stamped by the learner and kept in the record (version 4), never inferred from what it holds.
+static void test_learned_method() {
+    std::array<std::uint8_t, kMaxFileBytes> b{};
+    std::uint8_t seq = 0;
+    Twin t, u;
+    CHECK_EQ(from_identify(identity_of(0x18D1, 0x4EE1, 2u << 27), done_with_caps({0x3601912C}), 2, t) ? 1 : 0, 1);
+    CHECK_EQ(int(t.method), int(Method::Alone));
+    pd::VdmInfo vdm;
+    const std::uint32_t rdo = (2u << 28) | (100u << 10) | 300u;
+    CHECK_EQ(from_sniffed(contract_at(2, rdo), source_with({0x0A01912C, 0x0002D12C}), vdm, pd::SinkCapsSeen{}, t) ? 1 : 0, 1);
+    CHECK_EQ(int(t.method), int(Method::Sniff));
+    pd::IqStatus st;
+    st.phase = pd::IqPhase::Done;
+    st.rev = 2;
+    st.num_sink_pdos = 1;
+    st.sink_pdos = {0x0001912C};
+    st.revision = 0x32100000u;
+    CHECK_EQ(from_interrogated(st, t) ? 1 : 0, 1);
+    CHECK_EQ(int(t.method), int(Method::Asked));
+
+    // each method round-trips; a record with one is version 4 and keeps pd_rev
+    for (Method m : {Method::Alone, Method::Sniff, Method::Asked}) {
+        Twin p = pixel("M");
+        p.method = m;
+        const std::size_t n = encode(p, 1, b);
+        CHECK_EQ(b[3], kVersion4);
+        CHECK_EQ(int(decode({b.data(), n}, seq, u)), int(Dec::Ok));
+        CHECK_EQ(int(u.method), int(m));
+        CHECK_EQ(u.pd_rev, p.pd_rev);
+    }
+    // a sniff that also caught a Revision stays a sniff (the old inference called it "inline asked")
+    Twin s = pixel("S");
+    s.method = Method::Sniff;
+    s.revision = 0x32100000u;
+    std::size_t n = encode(s, 1, b);
+    CHECK_EQ(int(decode({b.data(), n}, seq, u)), int(Dec::Ok));
+    CHECK_EQ(int(u.method), int(Method::Sniff));
+    // the shared vector of tests/test_twin_proto.py: version 4, a sniff with a Revision, number 6
+    constexpr std::uint8_t kV4[] = {0x4b,0x32,0x54,0x04,0x06,0x19,0,0,0,0,0,0,0x22,0x02,'C','a','n','o','n',0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0x2c,0x91,0x01,0x00,0x2c,0xb1,0x04,0x00,0x2c,0xb1,0x44,0x43,0x2c,0xb1,0x04,0x00,0x00,0x00,0x10,0x32,0x04,0x01,0x02,
+        0x03,0x04,0x52,0x38};
+    CHECK_EQ(int(decode({kV4, sizeof kV4}, seq, u)), int(Dec::Ok));
+    CHECK_EQ(int(u.method), int(Method::Sniff));
+    CHECK_EQ(u.pd_rev, 2);
+    CHECK_EQ(int(encode(u, 6, b)), int(sizeof kV4));
+    CHECK_EQ(std::memcmp(b.data(), kV4, sizeof kV4), 0);
+    // an old record (no method): not recorded, and it stays byte-identical
+    Twin o = pixel("Old");
+    n = encode(o, 1, b);
+    CHECK_EQ(b[3], kVersion1);
+    CHECK_EQ(int(decode({b.data(), n}, seq, u)), int(Dec::Ok));
+    CHECK_EQ(int(u.method), int(Method::None));
+    // method bits in an older version are damage
+    Twin d = pixel("D");
+    d.method = Method::Asked;
+    n = encode(d, 1, b);
+    b[3] = kVersion3;
+    const std::uint16_t c = bbstore::crc16(0xFFFF, {b.data(), n - 2});
+    b[n - 2] = std::uint8_t(c);
+    b[n - 1] = std::uint8_t(c >> 8);
+    CHECK_EQ(int(decode({b.data(), n}, seq, u)), int(Dec::Invalid));
+    // merge: the newest learner names it; an unstamped observation keeps the old method
+    Twin sv = pixel("Sv");
+    sv.method = Method::Asked;
+    Twin in = pixel("In");
+    merge(sv, in);
+    CHECK_EQ(int(sv.method), int(Method::Asked));
+    in.method = Method::Sniff;
+    merge(sv, in);
+    CHECK_EQ(int(sv.method), int(Method::Sniff));
+}
+
 int main() {
+    test_learned_method();
     test_learn_path();
     test_save_from();
     test_from_interrogated();

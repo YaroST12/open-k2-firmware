@@ -178,6 +178,16 @@ void test_no_charger_and_empty() {
     CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
     CHECK_EQ(int(plain_of(ui, 0).marker), int(kit::Marker::None));   // nothing to predict: no marker
     CHECK_STR(note_of(ui, 0).c_str(), "no charger to predict from");
+    // the detail with no charger: dim words, never "--" (user decision 2.9/2.10)
+    open_twin(ui, 0);
+    CHECK_STR(std::string(ui.twin_page().info_left(0)).c_str(), "none");
+    CHECK_STR(std::string(ui.twin_page().empty_word(1)).c_str(), "none");
+    CHECK_STR(std::string(ui.twin_page().empty_word(3)).c_str(), "no charger");
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(ui.twin_page().info_left(i).find("--") == std::string_view::npos, true);
+        CHECK_EQ(ui.twin_page().info_right(i).find("--") == std::string_view::npos, true);
+    }
+    press(ui, Button::Back);
 
     reset();                                     // no twin at all: only the Learn row
     Ui &ui2 = open_page();
@@ -260,14 +270,21 @@ void test_details_page() {
     CHECK_STR(text_of(ui, 0).c_str(), "Device 65W");
     std::string all;
     for (int i = 0; i < ui.twin_page().list_state().count; i++) all += tail_of(ui, i) + ";";   // keys are packed (K2_P): tails only
-    CHECK_EQ(all.find(";5V 3A;5-20V 3.2A;4, Fixed;20V 3.25A;20V 3.25A;") != std::string::npos, true);
+    CHECK_EQ(all.find(";4, Fixed;20V 3.25A;20V 3.25A;") != std::string::npos, true);
+    CHECK_EQ(all.find("5V 3A") == std::string::npos, true);   // the sink PDOs are the grid's: "PD 5V/3A", "Var 5-20V/3.2A"
+    CHECK_EQ(ui.twin_page().details_grid(), 2);
+    CHECK_EQ(ui.twin_page().details_grid_view().visible(), 2);   // both grid lines on screen, the rows under them
     CHECK_STR(label(ui, Button::Ok), "");
-    const int max = ui.twin_page().list_state().max_offset();
-    CHECK_EQ(max > 0, true);
+    const int max = ui.twin_page().details_max();
+    CHECK_EQ(max >= 2, true);   // at least the two grid lines scroll off
     for (int i = 0; i < max + 2; i++) press(ui, Button::Plus);
     step(ui, 50);
     CHECK_EQ(ui.twin_page().details_first(), max);      // clamped at the last row
-    CHECK_EQ(ui.twin_page().list_state().offset, max);
+    CHECK_EQ(ui.twin_page().list_state().offset, max - 2);   // past the grid the rows own the body
+    for (int i = 0; i < max; i++) press(ui, Button::Minus);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().details_first(), 0);
+    CHECK_EQ(ui.twin_page().list_state().offset, 0);
     press(ui, Button::Back);
     step(ui, 50);
     CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 0);

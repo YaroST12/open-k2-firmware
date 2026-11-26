@@ -56,6 +56,9 @@ struct Observed {
 // range were offered (k2/twin/learn.hpp from_sniffed). None = never seen choosing between them (the policy's default applies).
 enum class KindPref : std::uint8_t { None, Pps, Fixed };
 
+// How the twin was last learned, stamped by the learner (k2/twin/learn.hpp). None = an old record that did not store it.
+enum class Method : std::uint8_t { None, Alone, Sniff, Asked };
+
 struct Twin {
     std::array<char, kNameMax + 1> name{};
     std::uint16_t vid = 0, pid = 0;  // 0 = not read
@@ -67,6 +70,7 @@ struct Twin {
     std::uint32_t rdo = 0, rdo_pdo = 0;
     Declared decl;   // USB data, declared (device alone)
     Observed obs;    // USB data, observed (sniffed inline)
+    Method method = Method::None;     // Identify alone, inline sniff or inline interrogation (record version 4)
     KindPref pref = KindPref::None;   // the kind it chose when it had both (flag bits of the record, k2/twin/library.hpp)
     // PD 3 answers read by an inline interrogation (k2/pd/pd_interrogate.hpp), raw: the Revision data object (0 = not read)
     // and the Sink_Capabilities_Extended data block (sink_ext_len bytes, 0 = not read).

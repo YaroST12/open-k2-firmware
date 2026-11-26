@@ -95,9 +95,8 @@ void test_rows_sparse() {
     CHECK_EQ(int(r.flags & kFText) != 0, 1);
     CHECK_STR(rows_of(t).c_str(),
               "=Device 65W;"
-              "Learned=inline sniff|R;PD=rev 3.x;"
+              "Learned=not recorded|R|D;PD=rev 3.x;"
               "VID:PID=not asked|R|D;"
-              "Fixed=5V 3A|R;Var=5-20V 3.2A;"
               "Position=4, Fixed|R;Asked=20V 3.25A;Against=20V 3.25A;");
 }
 
@@ -112,20 +111,63 @@ void test_rows_full() {
     t.revision = 0x31100000u;                        // an inline interrogation's Revision answer: PD 3.1, version 1.0
     t.decl.n_svids = 2;
     t.decl.svids = {0xFF01, 0x8087};
+    t.method = twin::Method::Sniff;                  // learned by a sniff that also caught a Revision: still a sniff
     const std::string all = rows_of(t);
-    CHECK_EQ(all.find("Learned=inline asked|R;PD=rev 3.1 v1.0;") != std::string::npos, true);
+    CHECK_EQ(all.find("Learned=inline sniff|R;PD=rev 3.1 v1.0;") != std::string::npos, true);
+    t.method = twin::Method::Asked;
+    CHECK_EQ(rows_of(t).find("Learned=inline asked|R;") != std::string::npos, true);
+    t.method = twin::Method::Alone;
+    CHECK_EQ(rows_of(t).find("Learned=device alone|R;") != std::string::npos, true);
     CHECK_EQ(all.find("VID:PID=18D1:4EE7|R;=GOOGLE;UFP=peripheral;") != std::string::npos, true);
-    CHECK_EQ(all.find("PPS=3.3-11V 5A;") != std::string::npos, true);
+    CHECK_EQ(all.find("PPS=") == std::string::npos, true);   // the sink PDOs are the grid's (test_grid), not rows
     CHECK_EQ(all.find("Position=2, Fixed|R;Asked=9V 3A;Max=3.25A;Against=9V 3A;") != std::string::npos, true);
     CHECK_EQ(all.find("SVIDs=FF01 8087|R;") != std::string::npos, true);
-    // An odd variable range does not fit beside its key: the rating takes a row of its own, nothing is cut.
-    t.pdos[t.num_pdos++] = kVarOdd;
-    CHECK_EQ(rows_of(t).find("Var=4.75-21.5V;=3.25A;") != std::string::npos, true);
+    // no sink PDOs: one dim row says so; a Higher Capability 5 V level: the Needs row
+    twin::Twin e;
+    CHECK_EQ(rows_of(e).find("Sink caps=not asked|R|D;") != std::string::npos, true);
+    e.pdos[e.num_pdos++] = kFix5v3a | twin::kPdoHigherCapability;
+    CHECK_EQ(rows_of(e).find("Needs=more than 5V|R;") != std::string::npos, true);
+}
+
+// The sink PDOs as the charger results' ResultGrid: "^" a section rule, the label strip, then each cell as volts/current.
+std::string grid_of(const twin::Twin &t) {
+    std::string all;
+    GridText txt;
+    kit::ResultRowSpec r;
+    const int n = grid_row(t, -1, r, txt);
+    for (int i = 0; i < n; i++) {
+        r = {};
+        CHECK_EQ(grid_row(t, i, r, txt), n);
+        if (r.section) all += "^";
+        all += std::string(r.label) + "|";
+        for (int c = 0; c < r.n; c++) {
+            CHECK_EQ(int(r.cells[c].verdict), int(kit::Verdict::Noted));   // a capability, never a verdict
+            all += std::string(r.cells[c].label) + "/" + std::string(r.cells[c].current) + " ";
+        }
+        all += ";";
+    }
+    return all;
+}
+
+void test_grid() {
+    twin::Twin t;
+    CHECK_STR(grid_of(t).c_str(), "");   // no sink PDOs: no grid (the rows say "not asked")
+    // Seven fixed levels: five cells, then a continuation line without a label; equal currents share the bracket text.
+    for (uint32_t mv : {5000u, 9000u, 12000u, 15000u, 20000u, 28000u, 36000u})
+        t.pdos[t.num_pdos++] = ((mv / 50) << 10) | (mv <= 15000 ? 300u : 500u);
+    CHECK_STR(grid_of(t).c_str(), "PD|5V/3A 9V/3A 12V/3A 15V/3A 20V/5A ;|28V/5A 36V/5A ;");
+    // Ranges: a line per kind, two to a line, the kind on the strip, a rule above each kind.
+    twin::Twin r = sparse();   // 5V 3A, var 5-20V 3.2A
+    r.pdos[r.num_pdos++] = kPps;
+    r.pdos[r.num_pdos++] = kBat5to20;
+    r.pdos[r.num_pdos++] = kVarOdd;
+    CHECK_STR(grid_of(r).c_str(), "PD|5V/3A ;^PPS|3.3-11V/5A ;^Var|5-20V/3.2A 4.75-21.5V/3.25A ;^Bat|5-20V/60W ;");
 }
 
 }  // namespace
 
 int main() {
+    test_grid();
     test_pdo_words();
     test_range_cell();
     test_wrap();

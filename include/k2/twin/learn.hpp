@@ -116,6 +116,7 @@ inline bool from_identify(const pd::Identity& id, const pd::IdStatus& st, std::u
     }
     out.decl.n_modes = std::uint8_t(nm);
     out.pd_rev = pd_rev;
+    out.method = Method::Alone;
     out.num_pdos = std::uint8_t(std::min<std::size_t>(st.num_sink_pdos, kMaxSinkPdos));
     for (std::size_t i = 0; i < out.num_pdos; ++i) out.pdos[i] = st.sink_pdos[i];
     return true;
@@ -154,6 +155,7 @@ inline bool from_sniffed(const pd::Contract& c, const pd::SourceCaps& caps, cons
     out.rdo_pdo = caps.pdos[c.pos - 1].raw;
     if (out.rdo_pdo == 0) return false;
     out.pref = kind_choice(c.pos, caps);
+    out.method = Method::Sniff;
     if (vdm.identity.valid) {
         out.vid = vdm.identity.vid;
         out.pid = vdm.identity.pid;
@@ -193,6 +195,7 @@ inline bool from_interrogated(const pd::IqStatus& st, Twin& out) {
     }
     out.decl.n_modes = std::uint8_t(nm);
     out.pd_rev = c.ready && c.dev_rev != 0 ? c.dev_rev : st.rev;
+    out.method = Method::Asked;
     out.num_pdos = std::uint8_t(std::min<std::size_t>(st.num_sink_pdos, kMaxSinkPdos));
     for (std::size_t i = 0; i < out.num_pdos; ++i) out.pdos[i] = st.sink_pdos[i];
     if (c.ready && c.rdo != 0 && c.src_pdo != 0) {
@@ -265,6 +268,7 @@ inline void merge(Twin& saved, const Twin& in) {
         saved.rdo = in.rdo;
         saved.rdo_pdo = in.rdo_pdo;
     }
+    if (in.method != Method::None) saved.method = in.method;   // the newest learner names it
     if (in.pref != KindPref::None) saved.pref = in.pref;   // the latest choice between the kinds wins; none seen keeps the old one
     if (in.decl.any()) saved.decl = in.decl;   // a device that answered no USB words leaves the saved block alone
     if (in.obs.valid) saved.obs = in.obs;

@@ -120,7 +120,7 @@ void apply(const Scenario &sc) {
         twin::Twin &w = g_stub.twins[stub_twin_add("WWWWWWWWWWWWWWWWWWWWWWWW",
                                                    {0x3601912Cu, (2u << 30) | (430u << 20) | (95u << 10) | 325u,
                                                     (1u << 30) | (430u << 20) | (95u << 10) | 1023u, 0xC0DC3264u,
-                                                    0xD0DC3264u | (1u << 28)},
+                                                    0xD0DC3264u | (1u << 28), (375u << 10) | 495u, (270u << 10) | 325u},
                                                    0xFFFF, 0xFFFF) - 1].second;
         w.pd_rev = 2;
         w.id_hi = (3u << 4) | 3u;
