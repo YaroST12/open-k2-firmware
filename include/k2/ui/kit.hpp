@@ -454,6 +454,8 @@ struct CellRect {
 // not touched as long as its ink stays off the rim (mark_hits_label; the grid's cells clear it: tests/test_kit.cpp).
 void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under = kBg);
 bool mark_hits_label(const CellRect &cell, std::string_view label, bool sweep = false);
+// Cell i of n in a row whose verdict part starts at y and is vh tall (24 in a row with currents): for a mark over one cell.
+CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i);
 // One row at y (h from result_row_h). Every pixel of the row is streamed exactly once, so repainting it needs no erase.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
                      bool focus = false, bool section = false);

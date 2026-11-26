@@ -62,6 +62,8 @@ struct LimTech {
 struct LimConfig {
     LimTech fixed{}, pps{}, avs{};
     std::uint32_t limit_mw = 0;   // 0 = no overall watt ceiling
+    // A fixed object over the limit with an APDO behind it stays at kLimStepMa instead of ending the list (pack flag bit 3).
+    bool keep_cut = false;
     constexpr bool operator==(const LimConfig&) const = default;
 };
 
