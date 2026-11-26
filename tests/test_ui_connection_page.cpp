@@ -4172,6 +4172,15 @@ static void test_sink_twin_save_row() {
         CHECK_EQ(int(cp(ui).item(3).act), int(conn::Act::TwinSave));
         CHECK_EQ(cp(ui).item(3).enabled, true);
         CHECK_EQ(int(cp(ui).item(4).act), int(conn::Act::Bench));   // the place's Twins tool stays after it
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // armed: the confirm toast over the focused row
+        for (int r = 0; r < 4; r++) {
+            ui.set_rotation(r, t += 50);
+            settle(ui, t);
+            char name[48];
+            std::snprintf(name, sizeof name, "k2_twinsave_armed_rot%d", r);
+            dump_panel(name);
+        }
+        ui.set_rotation(0, t += 50);
     }
 }
 
@@ -4222,6 +4231,21 @@ static void test_sink_twin_save_asks_after_confirm() {
         for (int i = 0; i < 3; i++) ui.tick(t += 100);
         CHECK_STR(ui.context().toast.view().data(), "Device did not answer");
         CHECK_EQ(int(g_stub.twins.size()), 0);
+    }
+    {   // armed: OK reads Confirm; running: Back reads Stop and stops it, nothing saved
+        Ui &ui = sink_actions_at_twin_save(true, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_STR(ok_label(ui), "Confirm");
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        g_stub.twin_iq_status.phase = pd::IqPhase::Ask;
+        ui.tick(t += 100);
+        CHECK_STR(ui.labels().b[static_cast<int>(Button::Back)].shrt, "Stop");
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.twin_iq_cancels, 1);
+        CHECK_STR(ui.context().toast.view().data(), "Stopped. Link reset");
+        for (int i = 0; i < 3; i++) ui.tick(t += 100);
+        CHECK_EQ(int(g_stub.twins.size()), 0);
+        CHECK_EQ(int(ui.menu()), int(Menu::Connection));        // Back stopped the run, it did not leave the page
     }
     {   // the arm lapses when the focus moves: one OK on Ask device must not reset the link
         Ui &ui = sink_actions_at_twin_save(true, t);

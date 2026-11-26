@@ -131,6 +131,7 @@ void ConnectionPage::enter() {
     id_asked_ = false;
     iq_asked_ = false;
     iq_armed_until_ = 0;
+    ts_disarm();
     reset_armed_until_ = 0;
     sig_valid_ = false;
     match_valid_ = false;
@@ -156,6 +157,7 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
+    ts_disarm();
     em_read_pending_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(focus);
@@ -174,6 +176,7 @@ void ConnectionPage::lock(conn::Tab t) {
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
+    ts_disarm();
     em_read_pending_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(t);
@@ -212,6 +215,7 @@ void ConnectionPage::enter_overview(conn::Tab t) {
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
+    ts_disarm();
     em_read_pending_ = false;
     const bench::Place p = conn::place_of(t);
     title_ = rail::place(static_cast<unsigned>(p));
@@ -223,6 +227,7 @@ void ConnectionPage::enter_actions() {
     view_ = View::Actions;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
+    ts_disarm();
     actions_gap_cleared_ = false;
     const bench::Place p = conn::place_of(tab_);
     title_ = rail::place(static_cast<unsigned>(p));
@@ -242,6 +247,7 @@ void ConnectionPage::enter_spec() {
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
+    ts_disarm();
     em_read_pending_ = false;
     const bench::Place p = conn::place_of(tab_);
     title_ = rail::place(static_cast<unsigned>(p));
@@ -265,6 +271,7 @@ void ConnectionPage::leave() {
     if (iq_asked_ && fusb302::interrogate_running()) fusb302::interrogate_abort();
     iq_asked_ = false;
     iq_armed_until_ = 0;
+    ts_disarm();
 #if K2_TWIN
     if (ts_wait_) twin_hw::inline_cancel();   // a stopped run saves nothing
     ts_wait_ = false;
@@ -673,6 +680,8 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
 
 #if K2_TWIN
 namespace {
+// The longest toasts below fill the 25-cell pill exactly: a longer one would be cut.
+static_assert(sizeof("Learned. Contract changed") - 1 <= kFooterCells && sizeof("Charger resets when asked") - 1 <= kFooterCells);
 // The learn copy of docs/UI_SYSTEM.md section 9 for what a save stored, or why it stored nothing.
 void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contract_changed, uint32_t now_ms) {
     if (how == twin_hw::Learn::Ok) {
@@ -841,7 +850,7 @@ void ConnectionPage::cable_presence(uint32_t now_ms) {
     g.free = true;
     if (cablepres::clear(g))   // the costlier owners only once the cheap guards hold
         g.free = ctx_.ui->auto_read_block() == pd::SvWhy::None && !ctx_.em_scanning && ctx_.em_listen_until == 0 &&
-                 !em_read_pending_ && !id_asked_ && !iq_asked_ && !survey::running();
+                 !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() && !survey::running();
     const cablepres::Act act = presence_.step(g, fusb302::cable_answered().orientation == 1, now_ms);
     if (act == cablepres::Act::None) return;
     const bool look = act == cablepres::Act::Look;

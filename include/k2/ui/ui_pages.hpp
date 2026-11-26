@@ -970,7 +970,7 @@ public:
     bool spec_mode() const { return view_ == View::Spec; }
     // The page is what the ring view shows of it as it stands: 3-slice Overview, nothing of its own in flight.
     bool ring_rest() const {
-        return view_ == View::Overview && !em_read_pending_ && !id_asked_ && !iq_asked_ &&
+        return view_ == View::Overview && !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() &&
                !(reset_armed_until_ && int32_t(reset_armed_until_ - ctx_.now) > 0) &&
                !(op_until_ && int32_t(op_until_ - ctx_.now) > 0);
     }
@@ -1056,6 +1056,11 @@ private:
     bool ts_wait_ = false;                 // "Save as twin" started an inline run: its result is said when it ends
     void twin_save(uint32_t now_ms);
     void twin_save_end(uint32_t now_ms);
+    bool ts_busy() const { return ts_wait_; }
+    void ts_disarm() { ts_armed_until_ = 0; }
+#else
+    bool ts_busy() const { return false; }
+    void ts_disarm() {}
 #endif
     std::array<conn::Item, conn::kMaxItems> items_{};
     int n_items_ = 0;
