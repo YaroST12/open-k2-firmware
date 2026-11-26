@@ -424,6 +424,29 @@ static void test_migrate_old_files() {
     CHECK_EQ(bad, 0u);
 }
 
+// A full library of old files packs in a dozen file writes: the boot cost (cost model of tests/ramdisk.hpp).
+static void test_migrate_cost_at_capacity() {
+    Vol src;
+    emlib::Library ls(src.f);
+    Vol base;
+    base.f.mkdir("/emk");
+    for (unsigned i = 1; i <= emlib::kCapacity; i++) {
+        ls.save(cable(i));
+        char p[16];
+        std::snprintf(p, sizeof p, "/emk/%04u.emk", i);
+        base.f.write_file(p, raw(ls, std::uint16_t(i)));
+    }
+    const std::uint32_t before = base.f.used_blocks();
+    emlib::Library l(base.f);
+    base.d.reset_counters();
+    const emlib::Library::Moved m = l.migrate();
+    std::printf("[emlib] migrate %u cables: %.0f ms (erases=%llu hw=%llu), blocks %u -> %u\n", m.files, base.d.cost_ms(),
+                (unsigned long long)base.d.erases, (unsigned long long)base.d.halfwords, before, base.f.used_blocks());
+    CHECK_EQ(m.files, unsigned(emlib::kCapacity));
+    CHECK_EQ(l.count(), unsigned(emlib::kCapacity));
+    CHECK_COND(base.d.cost_ms() < 10000);
+}
+
 // Power lost after every operation of a save, delete or rename: no earlier cable is ever lost.
 static void test_power_loss() {
     Vol base;
@@ -492,6 +515,7 @@ int main() {
     test_quirks_dedup_rename_migration();
     test_quirks_corrupt_block();
     test_migrate_old_files();
+    test_migrate_cost_at_capacity();
     test_power_loss();
     return test_report("test_emlib");
 }

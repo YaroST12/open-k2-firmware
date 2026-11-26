@@ -85,6 +85,9 @@ public:
     // Saves (adds or replaces) record `key`. Full: kMaxFiles files and none has room. TooBig: over kMaxData.
     Err put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
     Err remove(std::uint16_t key, std::span<std::uint8_t> work);
+    // Bulk import (a migration): `image` is records framed by frame() (at most kFileMax bytes) whose keys the store does not
+    // hold yet; written as one new file. No floor.
+    Err add_file(std::span<const std::uint8_t> image);
     // Removes every file of the store.
     Err clear();
     // Read-only: counts records, files and bad records.

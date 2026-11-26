@@ -221,7 +221,7 @@ void test_bad_crc_is_counted() {
 }
 
 // What saves cost at the stores' caps (printed for docs/ARCHITECTURE.md "Volume budget"); the worst stays under ~280 ms.
-struct Worst { double ms = 0; const char* what = ""; };
+struct Worst { double ms = 0; const char* what = ""; double move = 0; };
 void cost_case(const char* store, unsigned cap, std::size_t len, Worst& w) {
     Vol v;
     ps::Store s(v.f, "/db", store);
@@ -236,6 +236,10 @@ void cost_case(const char* store, unsigned cap, std::size_t len, Worst& w) {
     v.disk.reset_counters();
     s.put(std::uint16_t(cap), rec(std::uint16_t(cap), 1, len), v.work);   // a save into a full file
     full = v.disk.cost_ms();
+    // a record that outgrows its full file (a re-test that gains a Deep block): written elsewhere, then dropped from its own
+    v.disk.reset_counters();
+    s.put(1, rec(1, 2, len + 412 < ps::kMaxData ? len + 412 : ps::kMaxData), v.work);
+    const double move = v.disk.cost_ms();
     for (unsigned k = 1; k <= cap; k += 2) {
         v.disk.reset_counters();
         s.remove(std::uint16_t(k), v.work);
@@ -245,10 +249,15 @@ void cost_case(const char* store, unsigned cap, std::size_t len, Worst& w) {
     const ps::Scrub r = s.scrub(v.work);
     scrub = v.disk.cost_ms();
     const ps::Stats st = s.stats(v.work);
-    std::printf("cost %-6s cap=%3u len=%3zu: first=%.0f ms  worst fill=%.0f ms  full file=%.0f ms  worst delete=%.0f ms  scrub=%.0f ms (%u merges)  "
-                "after: %u files %u blocks\n", store, cap, len, first, worst, full, del, scrub, r.merged, st.files, st.blocks);
+    std::printf("cost %-6s cap=%3u len=%3zu: first=%.0f ms  worst fill=%.0f ms  full file=%.0f ms  move=%.0f ms  worst delete=%.0f ms  "
+                "scrub=%.0f ms (%u merges)  after: %u files %u blocks\n", store, cap, len, first, worst, full, move, del, scrub, r.merged,
+                st.files, st.blocks);
     for (const double m : {first, worst, full, del})
-        if (m > w.ms) w = {m, store};
+        if (m > w.ms) {
+            w.ms = m;
+            w.what = store;
+        }
+    if (move > w.move) w.move = move;
 }
 
 void test_cost_model() {
@@ -257,8 +266,9 @@ void test_cost_model() {
     cost_case("card", 64, 264, w);         // stamp + framed card
     cost_case("deep", 12, 264 + 412, w);   // a Deep card with its worst block
     cost_case("twin", 12, 129, w);
-    std::printf("worst single save: %.0f ms (%s)\n", w.ms, w.what);
+    std::printf("worst single save: %.0f ms (%s); worst move (two file writes): %.0f ms\n", w.ms, w.what, w.move);
     CHECK_COND(w.ms < 250);
+    CHECK_COND(w.move < 500);
 }
 
 }  // namespace

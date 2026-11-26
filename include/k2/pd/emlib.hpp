@@ -113,11 +113,14 @@ public:
         unsigned files = 0;
         packstore::Err err = packstore::Err::Ok;
     };
-    // Boot: packs the one-file-per-cable files of older builds into the store, each removed once its record is
-    // committed (a cut between leaves both; the next boot writes the same record again). Then settles the store.
+    // Boot: packs the one-file-per-cable files of older builds into the store, a whole packed file per commit, then
+    // removes the files it holds. A cut between leaves both: the next boot finds the cable in the store and only removes
+    // its file. A file that reads but is not a cable record is removed; one that does not read is kept. Settles first.
     Moved migrate() {
         Moved m;
         const scratch::Lease lease("emlib.migrate");   // k2-plain: scratch owner tag
+        auto& s = scratch();
+        db_.settle(s.work);
         All old;
         unsigned n = 0;
         fs_.list(kDir, [&](const fs::Info& i) {
@@ -125,16 +128,36 @@ public:
             if (!i.dir && parse_name(i.name, q) && n < old.size()) old[n++] = q;
             return true;
         });
-        packstore::Store raw(fs_, kDir, "emk");      // no floor: the move frees more than it takes
-        auto& s = scratch();
-        raw.settle(s.work);
-        for (unsigned i = 0; i < n && m.err == packstore::Err::Ok; i++) {
-            char path[kPathLen];
-            make_path(old[i], path);
-            std::size_t len = 0;
-            const bool ok = fs_.read_file(path, s.file, len) == fs::Err::Ok && valid_image(old[i], {s.file.data(), len});
-            if (ok) m.err = raw.put(old[i], {s.file.data(), len}, s.work);
-            if (m.err == packstore::Err::Ok && fs_.remove(path) == fs::Err::Ok) m.files++;
+        if (n == 0) return m;
+        n = sort_unique(old, n);
+        All have;
+        const unsigned h = list_in(have);
+        const auto drop_old = [&](unsigned from, unsigned to) {
+            for (unsigned k = from; k < to; k++) {
+                char path[kPathLen];
+                make_path(old[k], path);
+                if (fs_.remove(path) == fs::Err::Ok) m.files++;
+            }
+        };
+        unsigned first = 0, len = 0;   // old[first..i) are framed into work[0..len) or already in the store
+        for (unsigned i = 0; i <= n && m.err == packstore::Err::Ok; i++) {
+            std::size_t sz = 0;
+            bool in = false;
+            if (i < n) {
+                char path[kPathLen];
+                make_path(old[i], path);
+                const fs::Err e = fs_.read_file(path, s.file, sz);
+                if (e != fs::Err::Ok && e != fs::Err::TooBig) { old[i] = 0; continue; }   // unreadable: kept
+                in = e == fs::Err::Ok && valid_image(old[i], {s.file.data(), sz});
+                for (unsigned k = 0; k < h && in; k++) in = have[k] != old[i];   // already packed: only the file goes
+            }
+            if (i == n || (in && len + packstore::kOverhead + sz > packstore::kFileMax)) {
+                if (len != 0) m.err = db_.add_file({s.work.data(), len});
+                if (m.err == packstore::Err::Ok) drop_old(first, i);
+                first = i;
+                len = 0;
+            }
+            if (in) len += unsigned(packstore::frame(std::span<std::uint8_t>(s.work).subspan(len), old[i], 0, packstore::kNoSrc, {s.file.data(), sz}));
         }
         return m;
     }

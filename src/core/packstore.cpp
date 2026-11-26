@@ -280,6 +280,19 @@ Err Store::remove(std::uint16_t key, std::span<std::uint8_t> work) {
     return e;
 }
 
+Err Store::add_file(std::span<const std::uint8_t> image) {
+    if (image.empty() || image.size() > kFileMax) return Err::TooBig;
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (d.mask >> i & 1) continue;
+        begin();
+        const Err e = commit(i, image);
+        if (e == Err::Ok) end();
+        return e;
+    }
+    return Err::Full;
+}
+
 Err Store::clear() {
     const Dir d = scan();
     for (unsigned i = 0; i < kMaxFiles; ++i)
