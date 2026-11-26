@@ -1564,6 +1564,7 @@ public:
     int px() const { return px_; }
     int quiet() const { return quiet_; }
     int modules() const { return n_; }                    // modules per side of the code drawn, 0 = none
+    unsigned encodes() const { return encodes_; }         // codes built since the page was opened
     std::size_t link_len() const { return link_len_; }    // the link length the code carries
     // Rebuilds the link text cleanly (the encode workspace is transient in scratch during paint()).
     std::size_t link_text(std::span<char> out) const { return qrtest::build_link(version_, px_, out); }
@@ -1572,6 +1573,12 @@ private:
     void paint();
     std::size_t link_len_ = 0;
     int version_ = 0, px_ = 0, quiet_ = 0, n_ = 0;
+    unsigned encodes_ = 0;
+    // The symbol the last paint left in the scratch arena: reused while no other lease came in between (scratch::epoch), so
+    // a screenshot's 240 one-row strips encode once. code_n_ 0: none.
+    std::uint32_t code_epoch_ = 0;
+    std::uint16_t code_key_ = 0;
+    std::uint8_t code_n_ = 0;
     bool painted_ = false;
 };
 

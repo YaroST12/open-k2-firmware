@@ -2997,6 +2997,8 @@ void QrTestPage::enter() {
     quiet_ = r.quiet;
     n_ = 0;
     link_len_ = 0;
+    encodes_ = 0;
+    code_n_ = 0;   // a new request: nothing in the arena is ours
     painted_ = false;
 }
 
@@ -3021,10 +3023,20 @@ void QrTestPage::paint() {
     static_assert(sizeof(PaintWork) <= scratch::kSize, "qrtest paint fits the scratch arena");
     scratch::Lease lease("qrtest");   // k2-plain: scratch owner tag
     auto &pw = scratch::as<PaintWork>();
-    link_len_ = qrtest::build_link(version_, px_, std::span<char>(reinterpret_cast<char*>(pw.temp), qrtest::kWsBufLen));
-    n_ = link_len_ != 0 && version_ >= qrtest::kVersionMin && version_ <= qrtest::kMaxShownVersion
-             ? qr::encode_placed(pw.code, pw.temp, link_len_, version_)
-             : 0;
+    const std::uint16_t key = static_cast<std::uint16_t>((version_ << 8) | (px_ & 0xFF));
+    const bool kept = code_n_ != 0 && code_key_ == key && scratch::epoch() == code_epoch_ + 1;
+    if (kept) {
+        n_ = code_n_;
+    } else {
+        link_len_ = qrtest::build_link(version_, px_, std::span<char>(reinterpret_cast<char*>(pw.temp), qrtest::kWsBufLen));
+        n_ = link_len_ != 0 && version_ >= qrtest::kVersionMin && version_ <= qrtest::kMaxShownVersion
+                 ? qr::encode_placed(pw.code, pw.temp, link_len_, version_)
+                 : 0;
+        encodes_++;
+    }
+    code_epoch_ = scratch::epoch();
+    code_key_ = key;
+    code_n_ = static_cast<std::uint8_t>(n_ > 0 && n_ < 256 ? n_ : 0);
     lcd::fill(qrview::kWhite);   // the whole panel, button strip included (erase pass: to the background)
     if (n_ != 0)
         qrview::draw_code_raw_in(qrview::Area{}, pw.code, n_, 0, px_, pw.line, quiet_, px_);

@@ -364,6 +364,47 @@ static void test_strip_stays_hidden_and_code_centred() {
     }
 }
 
+// A screenshot of a scratch page renders 240 one-row strips: QrTestPage must reuse the symbol in the scratch arena across
+// strips instead of re-encoding 240 times, and re-encode at most once when another lease came in between.
+static void test_capture_encodes_once() {
+    Ui &ui = fresh_ui();
+    ui.tick(1000);
+    ui.context().qrtest = {11, 3, 4};
+    CHECK(ui.push_menu(Menu::QrTest, 1100));
+    for (uint32_t ts = 1102; ui.painting(); ts += 2) ui.tick(ts);
+    const QrTestPage &pg = ui.qrtest_page();
+    CHECK_EQ(pg.encodes(), 1u);
+
+    ui.capture_state_begin();
+    for (int strip = 0; strip < 240; strip++) ui.render_for_capture(1200);
+    ui.capture_state_end();
+    CHECK_EQ(pg.encodes(), 1u);
+
+    std::array<char, 400> lb{};
+    CHECK_EQ(int(pg.link_text(lb)), 321);
+    const std::string want(lb.data(), 321);
+    const qrview::Plan p = qrview::plan_in(qrview::Area{}, 61, 0, 3, 4, 3);
+    const qrdec::Result r1 = qrdec::decode(61, [&](int x, int y) {
+        const int px = p.x0 + (x + 4) * 3 + 1, py = p.y0 + (y + 4) * 3 + 1;
+        return g_panel[py * 240 + px] == 0x0000;
+    });
+    CHECK(r1.ok);
+    CHECK(r1.text == want);
+
+    // An intervening scratch lease invalidates the cached arena bytes; the next capture encodes once on strip 0 and reuses.
+    { scratch::Lease other("other"); }
+    ui.capture_state_begin();
+    for (int strip = 0; strip < 240; strip++) ui.render_for_capture(1300);
+    ui.capture_state_end();
+    CHECK_EQ(pg.encodes(), 2u);
+    const qrdec::Result r2 = qrdec::decode(61, [&](int x, int y) {
+        const int px = p.x0 + (x + 4) * 3 + 1, py = p.y0 + (y + 4) * 3 + 1;
+        return g_panel[py * 240 + px] == 0x0000;
+    });
+    CHECK(r2.ok);
+    CHECK(r2.text == want);
+}
+
 int main() {
     test_capacity_table();
     test_fit_row();
@@ -373,5 +414,6 @@ int main() {
     test_encode_at_version();
     test_page();
     test_strip_stays_hidden_and_code_centred();
+    test_capture_encodes_once();
     return test_report("test_ui_qrtest");
 }
