@@ -151,6 +151,9 @@ def decode_record(raw):
         at += 4
     if ext:
         out["sink_ext"] = raw[at + 1:at + 1 + raw[at]].hex()
+    # How it was learned, by the evidence held (the K2's Details page says the same).
+    out["learned"] = ("inline asked" if out["revision"] or out["sink_ext"] else
+                      "inline sniff" if out["request"] else "device alone")
     return out
 
 

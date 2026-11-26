@@ -112,6 +112,8 @@ class Record(unittest.TestCase):
         self.assertEqual(r["revision"], 0x32100000)
         self.assertEqual(r["sink_ext"], "01020304")
         self.assertEqual(r["bytes"], 65)
+        self.assertEqual(r["learned"], "inline asked")
+        self.assertEqual(tp.decode_record(PIXEL)["learned"], "device alone")
         # a version 1 record says it read neither
         self.assertIsNone(tp.decode_record(PIXEL)["revision"])
         self.assertIsNone(tp.decode_record(PIXEL)["sink_ext"])

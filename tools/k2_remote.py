@@ -3276,8 +3276,8 @@ def render_twin(r):
                          f"{_twin_flags(t):28} {t['bytes']} B" for t in r["list"])
     if k == "show":
         t = r["record"]
-        lines = [f"twin {t['seq']}: {t['name']}  {t['vid']:04X}:{t['pid']:04X}  id header 0x{t['id_hi']:04X}  PD rev {t['pd_rev']}  "
-                 f"({t['bytes']} bytes, format {t['version']})"]
+        lines = [f"twin {t['seq']}: {t['name']}  {t['vid']:04X}:{t['pid']:04X}  id header 0x{t['id_hi']:04X}  PD rev {({1: '2.0', 2: '3.x'}).get(t['pd_rev'], t['pd_rev'])}  "
+                 f"({t['bytes']} bytes, format {t['version']})", f"  learned: {t['learned']}"]
         lines += [f"  sink PDO {i + 1}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(t["pdos"])]
         if not t["pdos"]:
             lines.append("  no sink PDOs (made from a sniffed Request: the live proof speaks the K2's own capabilities)")
