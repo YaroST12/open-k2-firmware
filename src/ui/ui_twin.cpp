@@ -135,7 +135,7 @@ void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
 }
 
 // One facts row of the InfoBlock (20 px): the charger's fact left-aligned, the device's right-aligned. Both take font 16, or both
-// font 12 when either is wider than its half, so a row never mixes sizes. "--" (nothing known) is faint.
+// font 12 when either is wider than its half, so a row never mixes sizes. "none" (nothing known) is dim.
 void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_view r) {
     const bool big = text_width(kSmall, l) <= kLeftRoom && text_width(kSmall, r) <= kRightRoom;
     const Font &f = big ? kSmall : kLabelFont;
@@ -143,11 +143,11 @@ void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_vie
     char lb[kFitBuf], rb[kFitBuf];
     if (!l.empty()) {
         const std::string_view t = fit_data(f, l, kLeftRoom, lb);
-        gfx_text(s, f, kLeft, ty, t, l == "--" ? kFaint : l == "none" ? kDim : kText, kBg);
+        gfx_text(s, f, kLeft, ty, t, l == "none" ? kDim : kText, kBg);
     }
     if (!r.empty()) {
         const std::string_view t = fit_data(f, r, kRightRoom, rb);
-        gfx_text(s, f, static_cast<int16_t>(kRight - text_width(f, t)), ty, t, r == "--" ? kFaint : r.ends_with(" none") ? kDim : kText, kBg);
+        gfx_text(s, f, static_cast<int16_t>(kRight - text_width(f, t)), ty, t, r == "none" || r.ends_with(" none") ? kDim : kText, kBg);
     }
 }
 
@@ -862,10 +862,15 @@ void TwinPage::build_info(const twin::Twin &det) {
         }
     }
     if (phi) range(pps, "PPS ", plo, phi, pma);
-    if (fixed.view().empty()) fixed.put(dev_src_ ? "none" : "--");    // nothing known: faint "--"; a device source: dim "none"
-    if (wfixed.view().empty()) wfixed.put("--");
+    if (fixed.view().empty()) fixed.put("none");    // no charger listing (or a device as the source): dim, never "--"
+    if (wfixed.view().empty()) wfixed.put("none");
     add(fixed, wfixed);
     if (!pps.view().empty() || !wpps.view().empty()) add(pps, wpps);
+}
+
+std::string_view TwinPage::empty_word(int line) const {
+    if (line != 3) return "none";
+    return dev_src_ || !have_caps_ ? "no charger" : "no match";   // a listing the policy found nothing in
 }
 
 int16_t TwinPage::line_h(int i) const {
@@ -915,7 +920,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;
         // Both numbers wear the prediction's grade (gets against wants: full, 60 % and over, below); with no prediction yet
         // gets is a faint "--" and wants stays neutral. No contract and 5 V only grade red.
-        uint16_t ink = kFaint, want_ink = kText;
+        uint16_t ink = kDim, want_ink = kText;
         if (e && e->have) {
             ink = grade_ink(e->out, det_pdos_ ? det_want_mw_ : e->out.want_mw);   // a Request-only twin: against what it asked
             want_ink = det_pdos_ ? ink : kText;
@@ -930,13 +935,13 @@ void TwinPage::paint_line(int i, int16_t y) {
         const int16_t gx = static_cast<int16_t>(kLeft + text_width(kLabelFont, word) + 4);
         StrBuf<8> v;
         if (have) put_w(v, e->out.mw);
-        else v.put(dev_src_ ? "none" : "--");
+        else v.put(empty_word(1));
         gfx_text(s, kMid, gx, vy, v.view(), ink, kBg);
         v.clear();
         // No sink PDOs learned: what the device wants is unknown, never "0W". Its live draw stands there instead.
         const bool unknown = det_pdos_ == 0;
         if (!unknown) put_w(v, det_want_mw_);
-        else if (draw_mw_ == kNoDraw) v.put("--");
+        else if (draw_mw_ == kNoDraw) { v.put("none"); want_ink = kDim; }
         else if (draw_mw_ < 10000) v.put_fixed(static_cast<int32_t>(draw_mw_), 1).put_char('W');
         else put_w(v, draw_mw_);
         const char *rword = unknown ? "draws" : "wants";
@@ -957,8 +962,8 @@ void TwinPage::paint_line(int i, int16_t y) {
     }
     case 3: {   // "12V3A" (volts, amps in their colours) and what limits it
         paint_split(s, y, kContractH);
-        if (!have) {   // a device as the source: a dim word, there is no charger to compare
-            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), dev_src_ ? "no charger" : "--", dev_src_ ? kDim : kFaint, kBg);
+        if (!have) {   // no prediction: a dim word, never "--"
+            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), empty_word(3), kDim, kBg);
             return;
         }
         StrBuf<12> v, a;

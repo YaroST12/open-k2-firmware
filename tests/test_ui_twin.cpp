@@ -178,6 +178,16 @@ void test_no_charger_and_empty() {
     CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
     CHECK_EQ(int(plain_of(ui, 0).marker), int(kit::Marker::None));   // nothing to predict: no marker
     CHECK_STR(note_of(ui, 0).c_str(), "no charger to predict from");
+    // the detail with no charger: dim words, never "--" (user decision 2.9/2.10)
+    open_twin(ui, 0);
+    CHECK_STR(std::string(ui.twin_page().info_left(0)).c_str(), "none");
+    CHECK_STR(std::string(ui.twin_page().empty_word(1)).c_str(), "none");
+    CHECK_STR(std::string(ui.twin_page().empty_word(3)).c_str(), "no charger");
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(ui.twin_page().info_left(i).find("--") == std::string_view::npos, true);
+        CHECK_EQ(ui.twin_page().info_right(i).find("--") == std::string_view::npos, true);
+    }
+    press(ui, Button::Back);
 
     reset();                                     // no twin at all: only the Learn row
     Ui &ui2 = open_page();
