@@ -398,7 +398,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </section>
 
   <section class="card k-pan" id="c-cards" data-page="cables" aria-label="Charger report cards">
-    <h2 class="k-h">Report cards <span class="k-sub" id="rc-count"></span></h2>
+    <h2 class="k-h">Charger results <span class="k-sub" id="rc-count"></span></h2>
     <div id="cards"></div>
   </section>
 
@@ -5285,7 +5285,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedCard(), none = sel ? false : "Select a card";
-    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Report cards" })
+    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
                            : noteHtml("No report cards yet. A charger test writes one.");
     if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
     return h + actions(acell("cdrename", "RENAME", none), acell("cddel", "DELETE", none));

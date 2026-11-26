@@ -316,13 +316,13 @@ static void test_page() {
 
 static void test_tools_hub_lists_cards() {
     CHECK_EQ(kToolCount, 14);   // Device twins, the Loop probe, then PD Stress (tests/test_ui_tools.cpp)
-    CHECK_STR(tool_name(11), "Device twins");
+    CHECK_STR(tool_name(11), "Twins");
     CHECK_EQ(tool_menu(11) == Menu::Twin, 1);
     CHECK_EQ(int(tool_readiness(11, SetupState{}, false).level), int(ToolLevel::Ready));
     CHECK_EQ(k2::strpack::cells_rt(tool_hint(11)) <= 24 && std::strlen(tool_hint(11)) > 0, 1);
     CHECK_STR(tool_name(8), "PD diagnosis");
     CHECK_EQ(tool_menu(8) == Menu::Diagnosis, 1);
-    CHECK_STR(tool_name(9), "Report cards");
+    CHECK_STR(tool_name(9), "Charger results");
     CHECK_EQ(tool_menu(9) == Menu::Cards, 1);
     CHECK_EQ(tool_menu(2) == Menu::Spoof, 1);
     CHECK_EQ(tool_menu(10) == Menu::Diag, 1);
