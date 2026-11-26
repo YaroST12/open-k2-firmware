@@ -105,6 +105,11 @@ Err remove(std::uint16_t card_no) {
     K2_CARD_LEASE("card.remove", written(Err::Flash));   // k2-plain: scratch owner tag
     return written(g_store.remove(card_no));
 }
+Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
+    if (!g_ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE("card.set_id", written(Err::Flash));   // k2-plain: scratch owner tag
+    return written(g_store.set_id(card_no, vid, pid));
+}
 Info info() {
     Info i;
     K2_CARD_LEASE("card.info", i);   // k2-plain: scratch owner tag

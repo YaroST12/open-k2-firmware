@@ -91,6 +91,14 @@ class Cards(unittest.TestCase):
         with self.assertRaises(kr.FcRefused):
             run(["cards", "rename", "3", ""], [])
 
+    def test_set_id(self):
+        r, l = run(["cards", "set-id", "3", "--vid", "0x2B01", "--pid", "0x0042"], [bytes([0, 3, 0])] + chunks())
+        self.assertEqual(l.sent[0], (0x62, bytes([4, 3, 0, 0x01, 0x2B, 0x42, 0x00])))
+        self.assertIn("charger id", kr.render("cards", r))
+        for bad in ("0", "0xFFFF"):
+            with self.assertRaises(kr.FcRefused):
+                run(["cards", "set-id", "3", "--vid", bad, "--pid", "1"], [])
+
     def test_delete_needs_confirm(self):
         with self.assertRaises(kr.FcRefused):
             run(["cards", "delete", "3"], [])

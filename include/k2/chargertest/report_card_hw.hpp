@@ -28,6 +28,7 @@ Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
 std::span<const std::uint8_t> ext(std::uint16_t card_no);
 Err rename(std::uint16_t card_no, std::string_view name);
 Err remove(std::uint16_t card_no);
+Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);   // Store::set_id
 Context context();                               // firmware hash, boot counter and uptime for a new card
 // Main loop: merges a staged card when `may_write` (no charger test, no PD Stress run, a quiet PD link) and the scratch
 // arena is free.

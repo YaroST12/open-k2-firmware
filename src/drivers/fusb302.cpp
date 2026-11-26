@@ -1340,7 +1340,8 @@ K2_HOT void active_tick() {
                         int(!g_rx_nonempty), unsigned(now - g_last_rx_ms), int(inline_now()), int(ident().status().step));
         }
     }
-    if (probe_running()) {   // ticked before the idle gate so its deadline holds on a busy line
+    // ticked before the idle gate so its deadline holds on a busy line; the log also when the last answer (RX) ended it
+    if (probe_running() || g_probe_log_pending) {
         const bool idle = !sent && sink_quiet && line_idle(now);
         probe().tick(now, idle);
         const bool tx = idle && probe().take_tx(m);

@@ -74,6 +74,9 @@ public:
     // the card has none.
     std::span<const std::uint8_t> ext(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     Err rename(std::uint16_t card_no, std::string_view name);
+    // Fills the charger VID/PID of a card saved without one (backfill from logs); Invalid when the card already has one
+    // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
+    Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);
     Err remove(std::uint16_t card_no);
     // A ring record of an older build (stamp, framed card, Deep block) as card `card_no`, skipped when the database holds
     // that number already (a move cut short). Records are packed into whole new files (one write per file, not per card);
