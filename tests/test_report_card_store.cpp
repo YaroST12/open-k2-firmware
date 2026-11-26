@@ -910,6 +910,25 @@ static void test_deep_blocks_are_capped_by_maintenance() {
     CHECK_EQ(all(*v.s).size() >= 60u, 1);
 }
 
+// A Deep block of odd length makes an odd record. Maintenance carries it forward whole (one of the newest blocks), so the
+// ring keeps taking saves round after round.
+static void test_odd_records_are_carried_forward() {
+    Vol v;
+    const auto b = blk(1, 200);
+    CHECK_EQ(b.size() % 2, 1u);
+    rc::Card a = card(0x9000, 2);
+    CHECK_EQ(int(put_deep(v, a, b)), int(rc::Err::Ok));   // in the tail sector, the only card with a block
+    for (unsigned k = 0; k < 300; ++k) {
+        rc::Card c = card(0x9100 + k % 40, 1 + k % 5, k % 2);
+        CHECK_EQ(int(v.put(c)), int(rc::Err::Ok));
+    }
+    v.idle();
+    CHECK_EQ(v.s->needs_maintenance(), 0);
+    v.reboot();
+    CHECK_EQ(same(v.s->ext(a.card_no), b), 1);
+    CHECK_EQ(all(*v.s).size(), 41u);
+}
+
 // No room for the block: the card is saved without it. Plain cards fill the ring up to its reserve; then the head sector holds a
 // card but not a card with the worst block.
 static void test_deep_block_dropped_when_full() {
@@ -962,6 +981,7 @@ int main() {
     test_deep_block_follows_rename_and_repeat();
     test_deep_blocks_are_capped_by_maintenance();
     test_deep_block_dropped_when_full();
+    test_odd_records_are_carried_forward();
     test_xiaomi_section_joins_the_repeat_check();
     return test_report("test_report_card_store");
 }
