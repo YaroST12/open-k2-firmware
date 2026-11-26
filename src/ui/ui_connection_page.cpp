@@ -1806,8 +1806,10 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         const pd::Identity &vid = fusb302::vdm().identity;
         if (vid.valid) put_line_id(id.line, vid.vid, vid.pid, vid.vendor.c_str());
         else {
+            // Mid-line: the field word reads lower case ("ID not asked"), not as a sentence start.
             const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
-            id.line.put(w[0] ? w : K2_P("Unknown"));
+            if (!w[0]) w = K2_P("Unknown");
+            id.line.put_char(static_cast<char>(w[0] >= 'A' && w[0] <= 'Z' ? w[0] + 32 : w[0])).put(w + 1);
         }
         return;
     }
