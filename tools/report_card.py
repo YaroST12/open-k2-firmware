@@ -580,9 +580,9 @@ def decode_steps(blob: bytes):
             pdo = 0
             if grp == 0:
                 pos_v = get(4)
-                cont = get(1)
-                avs = get(1)
-                hunt = get(1)
+            cont = get(1)
+            avs = get(1)
+            hunt = get(1)
             if grp in (0, 10) and wb:
                 wi = get(wb)
                 pdo = words[wi - 1] if 0 < wi <= nw else 0

@@ -165,6 +165,17 @@ class Cards(unittest.TestCase):
         r, _ = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks())
         self.assertNotIn("rebalanced", kr.render("cards", r))            # a card without the count says nothing
 
+    def test_steps_render(self):
+        self.assertEqual(kr.render("cards", {"cards": "steps", "no": 8, "steps": None}),
+                         "card 8: no per-step results")
+        text = kr.render("cards", {"cards": "steps", "no": 29, "steps": [
+            {"group": 0, "alg": 1, "mv": 5000, "measured_mv": 5084, "ma": 3000, "verdict": 2},
+            {"group": 10, "alg": 12, "mv": 9000, "measured_mv": 0, "ma": 0, "verdict": 4},
+        ]})
+        self.assertIn("card 29: 2 steps", text)
+        self.assertIn("5000mV (meas 5084mV) 3000mA PASS", text)
+        self.assertIn("9000mV (meas 0mV) 0mA SKIP", text)
+
 
 if __name__ == "__main__":
     unittest.main()

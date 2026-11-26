@@ -103,7 +103,7 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
         for (unsigned i = 0; i < nw && s.pdo; ++i)
             if (words[i] == s.pdo) widx = i + 1;
         if (s.ma % 10 || s.ma > 10230 || s.tries > 7 || s.pos > 15) return 0;
-        if ((!has_pos(s.group) && (s.pos || s.continuous || s.avs || s.hunt)) || (!has_word(s.group) && s.pdo)) return 0;
+        if ((!has_pos(s.group) && s.pos) || (!has_word(s.group) && s.pdo)) return 0;
 
         const bool k = prev && same_key(*prev, s);
         w.put(k ? 1u : 0u, 1);
@@ -112,12 +112,10 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
             const bool g = s.group != group_of(s.algorithm);
             w.put(g ? 1u : 0u, 1);
             if (g) w.put(unsigned(s.group), 4);
-            if (has_pos(s.group)) {
-                w.put(s.pos, 4);
-                w.put(s.continuous ? 1u : 0u, 1);
-                w.put(s.avs ? 1u : 0u, 1);
-                w.put(s.hunt ? 1u : 0u, 1);
-            }
+            if (has_pos(s.group)) w.put(s.pos, 4);
+            w.put(s.continuous ? 1u : 0u, 1);
+            w.put(s.avs ? 1u : 0u, 1);
+            w.put(s.hunt ? 1u : 0u, 1);
             if (has_word(s.group) && wb) w.put(widx, wb);
         }
 
@@ -189,12 +187,10 @@ std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out) 
         } else {
             s.algorithm = ct::Algorithm(r.get(5));
             s.group = r.get(1) ? ct::Group(r.get(4)) : group_of(s.algorithm);
-            if (has_pos(s.group)) {
-                s.pos = std::uint8_t(r.get(4));
-                s.continuous = r.get(1) != 0;
-                s.avs = r.get(1) != 0;
-                s.hunt = r.get(1) != 0;
-            }
+            if (has_pos(s.group)) s.pos = std::uint8_t(r.get(4));
+            s.continuous = r.get(1) != 0;
+            s.avs = r.get(1) != 0;
+            s.hunt = r.get(1) != 0;
             if (has_word(s.group) && wb) {
                 const unsigned wi = r.get(wb);
                 s.pdo = wi && wi <= nw ? words[wi - 1] : 0;

@@ -6033,6 +6033,15 @@ def _render(name, r):
             return f"deleted card {r['no']}"
         if k == "set-id":
             return f"card {r['no']} charger id {r['card']['vid']:04X}:{r['card']['pid']:04X} ({r['card']['name']})"
+        if k == "steps":
+            steps = r["steps"]
+            if steps is None:
+                return f"card {r['no']}: no per-step results"
+            lines = [f"card {r['no']}: {len(steps)} steps"]
+            for i, s in enumerate(steps):
+                v = {2: "PASS", 3: "FAIL", 4: "SKIP"}.get(s["verdict"], str(s["verdict"]))
+                lines.append(f"  [{i:2}] g={s['group']} a={s['alg']} {s['mv']}mV (meas {s['measured_mv']}mV) {s['ma']}mA {v}")
+            return "\n".join(lines)
         return f"card {r['no']} is now {r['card']['name']}"
     if r.get("emlib"):
         k = r["emlib"]

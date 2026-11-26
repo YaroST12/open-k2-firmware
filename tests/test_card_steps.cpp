@@ -125,8 +125,50 @@ static void test_qr_single_code_fit() {
     measure("realistic-112", stepsfx::realistic_112());
 }
 
+static void test_non_pd_continuous_light_run() {
+    // Real Light CT runs emit continuous=true on multi-step non-PD sequences (ufcs, qc2, qc3, qc3+).
+    std::vector<ct::Step> steps;
+    auto push = [&](ct::Group g, ct::Algorithm a, uint16_t mv, uint16_t meas, uint16_t ma,
+                    ct::Verdict v, ct::Reason r, uint8_t detail, uint8_t tries, bool cont, uint32_t pdo = 0) {
+        ct::Step s{};
+        s.group = g; s.algorithm = a; s.mv = mv; s.measured_mv = meas; s.ma = ma;
+        s.verdict = v; s.reason = r; s.detail = detail; s.tries = tries;
+        s.continuous = cont; s.pdo = pdo;
+        steps.push_back(s);
+    };
+    push(ct::Group::Vooc, ct::Algorithm::Vooc, 5000, 5084, 0, ct::Verdict::Skip, ct::Reason::Request, 13, 2, false);
+    push(ct::Group::SuperVooc, ct::Algorithm::SuperVooc, 5000, 5084, 0, ct::Verdict::Skip, ct::Reason::Request, 13, 2, false);
+    push(ct::Group::SuperVooc65, ct::Algorithm::SuperVooc65, 5000, 5084, 0, ct::Verdict::Skip, ct::Reason::Request, 13, 2, false);
+    push(ct::Group::Vivo, ct::Algorithm::Vivo, 5000, 5086, 0, ct::Verdict::Skip, ct::Reason::Request, 7, 0, false);
+    push(ct::Group::Vivo, ct::Algorithm::Vivo, 9000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, false);
+    push(ct::Group::Pd, ct::Algorithm::Pd3Fixed, 5000, 0, 3000, ct::Verdict::Skip, ct::Reason::None, 0, 0, false, 0x0801912C);
+    steps.back().pos = 1;
+    push(ct::Group::Ufcs, ct::Algorithm::Ufcs, 5000, 5084, 0, ct::Verdict::Skip, ct::Reason::Request, 6, 0, false);
+    push(ct::Group::Ufcs, ct::Algorithm::Ufcs, 9000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, true);
+    push(ct::Group::Ufcs, ct::Algorithm::Ufcs, 12000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, true);
+    push(ct::Group::Qc2, ct::Algorithm::Qc2, 5000, 5085, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, false);
+    push(ct::Group::Qc2, ct::Algorithm::Qc2, 9000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, true);
+    push(ct::Group::Qc2, ct::Algorithm::Qc2ClassB, 20000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, true);
+    push(ct::Group::Qc3, ct::Algorithm::Qc3, 5000, 4981, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, false);
+    push(ct::Group::Qc3, ct::Algorithm::Qc3, 9000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, true);
+    push(ct::Group::Qc3Plus, ct::Algorithm::Qc3Plus, 5000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, false);
+    push(ct::Group::Qc3Plus, ct::Algorithm::Qc3Plus, 9000, 0, 0, ct::Verdict::Skip, ct::Reason::None, 0, 0, true);
+    check_round_trip(steps);
+    check_same_grid(steps);
+
+    const auto sblob = enc(steps);
+    report_card::Card c = report_card::build(steps, {}, {}, {.fp = 0x0152F8AB, .pdp_w = 60},
+                                             {.fw = 0x117C6731, .boots = 1, .uptime_s = 10}, ct::State::Done, ct::Reason::None);
+    std::array<uint8_t, report_card::kMaxRecord> v1{};
+    const size_t v1n = report_card::encode_card(v1, c);
+    std::array<uint8_t, qrshare::records::kMaxCardDeepV2> v2{};
+    const size_t v2n = qrshare::records::pack_v2(qrshare::Type::Card, {v1.data(), v1n}, v2, {}, sblob);
+    CHECK_EQ(v2n > 0 && v2n <= qrshare::link::kMaxRecord, true);
+}
+
 int main() {
     test_round_trips();
+    test_non_pd_continuous_light_run();
     test_empty_and_malformed();
     test_qr_single_code_fit();
     print_sizes();

@@ -151,6 +151,10 @@ def git_matches(ping_git, head):
     """(ok, dirty) for the git string of PING (`git describe --always --dirty`) against rev-parse --short."""
     dirty = ping_git.endswith("-dirty")
     base = ping_git[:-6] if dirty else ping_git
+    if "-g" in base:
+        base = base.rsplit("-g", 1)[1]
+    elif base.startswith("g") and len(base) > 1:
+        base = base[1:]
     return bool(base) and (head.startswith(base) or base.startswith(head)), dirty
 
 
