@@ -134,6 +134,8 @@ constexpr DecSplit split_decimal(std::string_view s) {
 int fmt_elapsed(std::span<char> out, uint32_t secs);
 // A level without a unit letter and without trailing zeros, two decimals at most: "20", "3.3", "9.25".
 int fmt_level(std::span<char> out, uint32_t milli);
+// A rating or setting, as compact as possible, then `unit` (0 = none): "20V", "3.25A", "3.3V".
+void put_level(StrBufBase &s, uint32_t milli, char unit);
 
 // ---- protocol row ------------------------------------------------------------------------------
 enum class ProtoKind : uint8_t { None, PdFixed, PdEpr, Pps, Avs, Qc2, Qc3, Fcp, Scp, Ufcs, Svooc, TypeC, Dcp, Unknown, Detecting };

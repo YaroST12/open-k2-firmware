@@ -339,13 +339,8 @@ struct HomePage::QtyHead {
 };
 
 namespace {
-// Format a compact peak/max value without trailing zeros ("20", "20.05", "3.4", "68.5", "100").
-[[gnu::noinline]] void put_compact_val(StrBuf<20> &out, uint32_t milli, char unit) {
-    char tmp[12];
-    const int n = hm::fmt_level(tmp, milli);
-    out.put({tmp, static_cast<size_t>(n)}).put_char(unit);
-}
-
+// A compact peak/max value without trailing zeros ("20V", "20.05V", "3.4A").
+void put_compact_val(StrBuf<20> &out, uint32_t milli, char unit) { hm::put_level(out, milli, unit); }
 }  // namespace
 
 // At most 4 head items: the warning triangle and the alarm line (or the letter W/V/A), then the pill's plate and
@@ -753,19 +748,17 @@ void HomePage::paint_box(int bi, const Frame &f) {
         const bool is_pd = p.kind == hm::ProtoKind::PdFixed || p.kind == hm::ProtoKind::PdEpr ||
                            p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs;
         if (shown && is_pd) {
-            if (p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs) {
-                if (p.lo_mv && p.hi_mv && p.lo_mv != p.hi_mv) {
-                    put_compact_val(sb[0], p.lo_mv, '-');
-                    put_compact_val(sb[0], p.hi_mv, 'V');
-                } else {
-                    put_compact_val(sb[0], p.hi_mv ? p.hi_mv : p.mv, 'V');
-                }
-                if (p.kind == hm::ProtoKind::Avs && p.mw) sb[0].put_char(' ').put_u32((p.mw + 500) / 1000).put_char('W');
-                else if (p.ma) { sb[0].put_char(' '); put_compact_val(sb[0], p.ma, 'A'); }
-            } else {
-                put_compact_val(sb[0], p.max_mv ? p.max_mv : p.mv, 'V');
-                if (p.ma) { sb[0].put_char(' '); put_compact_val(sb[0], p.ma, 'A'); }
+            // the charger's top level in the protocol row's own format ("20V5A", "3.3-21V 5A")
+            hm::ProtoInfo top = p;
+            if (p.kind == hm::ProtoKind::PdFixed || p.kind == hm::ProtoKind::PdEpr) {
+                top.mv = p.max_mv ? p.max_mv : p.mv;
+                top.measured = false;
+            } else if (!p.lo_mv || !p.hi_mv) {
+                top.lo_mv = top.hi_mv = p.hi_mv ? p.hi_mv : p.mv;
             }
+            hm::ProtoText pt;
+            hm::format_proto(top, pt);
+            sb[0].put(pt.value.view());
             fit_right(0, sb[0].view(), ink);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             hm::ProtoText pt;

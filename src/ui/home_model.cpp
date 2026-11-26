@@ -82,14 +82,16 @@ int fmt_level(std::span<char> out, uint32_t milli) {
     return put_text(out, s.view());
 }
 
-namespace {
-
-void level(StrBuf<20> &s, uint32_t milli, char unit) {
+void put_level(StrBufBase &s, uint32_t milli, char unit) {
     char t[12];
     const int n = fmt_level(t, milli);
     s.put({t, static_cast<size_t>(n)});
     if (unit) s.put_char(unit);
 }
+
+namespace {
+
+void level(StrBuf<20> &s, uint32_t milli, char unit) { put_level(s, milli, unit); }
 // A live reading at 0.1 resolution, always one decimal: "9.0", "10.0".
 void tenths(StrBuf<20> &s, uint32_t milli, char unit) {
     const uint32_t t = (milli + 50) / 100;
