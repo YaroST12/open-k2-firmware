@@ -95,7 +95,7 @@ void test_rows_sparse() {
     CHECK_EQ(int(r.flags & kFText) != 0, 1);
     CHECK_STR(rows_of(t).c_str(),
               "=Device 65W;"
-              "Learned=inline sniff|R;PD=rev 3.x;"
+              "Learned=not recorded|R|D;PD=rev 3.x;"
               "VID:PID=not asked|R|D;"
               "Fixed=5V 3A|R;Var=5-20V 3.2A;"
               "Position=4, Fixed|R;Asked=20V 3.25A;Against=20V 3.25A;");
@@ -112,8 +112,13 @@ void test_rows_full() {
     t.revision = 0x31100000u;                        // an inline interrogation's Revision answer: PD 3.1, version 1.0
     t.decl.n_svids = 2;
     t.decl.svids = {0xFF01, 0x8087};
+    t.method = twin::Method::Sniff;                  // learned by a sniff that also caught a Revision: still a sniff
     const std::string all = rows_of(t);
-    CHECK_EQ(all.find("Learned=inline asked|R;PD=rev 3.1 v1.0;") != std::string::npos, true);
+    CHECK_EQ(all.find("Learned=inline sniff|R;PD=rev 3.1 v1.0;") != std::string::npos, true);
+    t.method = twin::Method::Asked;
+    CHECK_EQ(rows_of(t).find("Learned=inline asked|R;") != std::string::npos, true);
+    t.method = twin::Method::Alone;
+    CHECK_EQ(rows_of(t).find("Learned=device alone|R;") != std::string::npos, true);
     CHECK_EQ(all.find("VID:PID=18D1:4EE7|R;=GOOGLE;UFP=peripheral;") != std::string::npos, true);
     CHECK_EQ(all.find("PPS=3.3-11V 5A;") != std::string::npos, true);
     CHECK_EQ(all.find("Position=2, Fixed|R;Asked=9V 3A;Max=3.25A;Against=9V 3A;") != std::string::npos, true);

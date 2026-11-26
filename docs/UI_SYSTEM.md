@@ -1393,7 +1393,7 @@ Sections are split by 2 px rules:
 | section | rows |
 |---|---|
 | name | the name (`fit_data`, external data) |
-| how | `Learned` `inline asked` / `inline sniff` / `device alone` (by the evidence held); `PD` `rev 3.1 v1.0`, else `rev 3.x` / `rev 2.0` / dim `not read` |
+| how | `Learned` `inline asked` / `inline sniff` / `device alone`, as the learner stored it (record version 4), dim `not recorded` for an older record; `PD` `rev 3.1 v1.0`, else `rev 3.x` / `rev 2.0` / dim `not read` |
 | identity | `VID:PID` `18D1:4EE7` (dim `not asked`), the vendor on a key-less row, `UFP` / `DFP` product types |
 | sink caps | every sink PDO: `Fixed 5V 3A`, `Var 5-20V 3.2A`, `PPS 3.3-11V 5A`; dim `Sink caps not asked`; `Needs more than 5V` |
 | Request | `Position 4, Fixed`, `Asked 20V 3.25A`, `Max` when it differs, `Against 20V 3.25A` |

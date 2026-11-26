@@ -112,8 +112,7 @@ class Record(unittest.TestCase):
         self.assertEqual(r["revision"], 0x32100000)
         self.assertEqual(r["sink_ext"], "01020304")
         self.assertEqual(r["bytes"], 65)
-        self.assertEqual(r["learned"], "inline asked")
-        self.assertEqual(tp.decode_record(PIXEL)["learned"], "device alone")
+        self.assertEqual(r["learned"], "not recorded")   # a version 3 record stored no method
         # a version 1 record says it read neither
         self.assertIsNone(tp.decode_record(PIXEL)["revision"])
         self.assertIsNone(tp.decode_record(PIXEL)["sink_ext"])
@@ -127,12 +126,35 @@ class Record(unittest.TestCase):
         with self.assertRaisesRegex(tp.BadRecord, "invalid"):
             tp.decode_record(bytes(z) + le16(tp.crc16(bytes(z))))
         with self.assertRaisesRegex(tp.BadRecord, "version"):
-            tp.decode_record(raw[:3] + bytes([4]) + raw[4:])
+            tp.decode_record(raw[:3] + bytes([5]) + raw[4:])
 
     def test_sink_pdo_text(self):
         self.assertEqual(tp.pdo_text(0x0001912C), "5.0 V 3.0 A")
         self.assertEqual(tp.pdo_text(0x0002D12C), "9.0 V 3.0 A")
         self.assertEqual(tp.pdo_text(0xC8DC212C), "PPS 3.3-11.0 V 2.2 A")
+
+    def test_version4_stored_method(self):
+        # The firmware encoder's version 4 record (tests/test_twin_lib.cpp kV4): the Canon twin above, learned by a sniff that
+        # also caught a Revision. The method sits in bits 5:4 of the pd_rev byte; the evidence no longer decides it.
+        raw = bytes.fromhex("4b3254040619000000000000220243616e6f6e000000000000000000000000000000000000002c9101002cb104002cb14443"
+                            "2cb104000000103204010203045238")
+        r = tp.decode_record(raw)
+        self.assertEqual((r["version"], r["pd_rev"], r["learned"]), (4, 2, "inline sniff"))
+        for bits, word in ((0x12, "device alone"), (0x32, "inline asked")):
+            b = bytearray(raw[:-2])
+            b[12] = bits
+            self.assertEqual(tp.decode_record(bytes(b) + le16(tp.crc16(bytes(b))))["learned"], word)
+        # older records stored no method: never a guess
+        self.assertEqual(tp.decode_record(PIXEL)["learned"], "not recorded")
+        # method bits in a version 3 record are damage
+        b = bytearray(raw[:-2])
+        b[3] = 3
+        with self.assertRaisesRegex(tp.BadRecord, "invalid"):
+            tp.decode_record(bytes(b) + le16(tp.crc16(bytes(b))))
+        # the kind preference bits (flag b5/b6) read in version 3 and 4
+        b = bytearray(raw[:-2])
+        b[5] |= 32
+        self.assertEqual(tp.decode_record(bytes(b) + le16(tp.crc16(bytes(b))))["learned"], "inline sniff")
 
 
 class Responses(unittest.TestCase):

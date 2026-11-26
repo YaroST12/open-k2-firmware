@@ -47,8 +47,12 @@ HEADER_BYTES = 38
 OBS_BYTES = 18
 FLAG_REQUEST, FLAG_DECLARED, FLAG_OBSERVED, FLAG_REVISION, FLAG_SINK_EXT = 1, 2, 4, 8, 16
 SINK_EXT_BYTES = 24
+FLAG_PREF_PPS, FLAG_PREF_FIXED = 32, 64
 KNOWN_FLAGS = {1: FLAG_REQUEST, 2: FLAG_REQUEST | FLAG_DECLARED | FLAG_OBSERVED,
-               3: FLAG_REQUEST | FLAG_DECLARED | FLAG_OBSERVED | FLAG_REVISION | FLAG_SINK_EXT}
+               3: FLAG_REQUEST | FLAG_DECLARED | FLAG_OBSERVED | FLAG_REVISION | FLAG_SINK_EXT | FLAG_PREF_PPS | FLAG_PREF_FIXED}
+KNOWN_FLAGS[4] = KNOWN_FLAGS[3]
+# Version 4: how it was learned, bits 5:4 of the pd_rev byte (twin.hpp Method); 0 = an older record that did not store it.
+METHOD_NAMES = ["not recorded", "device alone", "inline sniff", "inline asked"]
 
 
 class TwinError(Exception):
@@ -93,7 +97,8 @@ def decode_record(raw):
         raise BadRecord("record short")
     flags = raw[5]
     n_pdos = raw[13]
-    if flags & ~KNOWN_FLAGS[version] or n_pdos > MAX_SINK_PDOS:
+    if (flags & ~KNOWN_FLAGS[version] or n_pdos > MAX_SINK_PDOS or (flags & 96) == 96 or
+            raw[12] & ~(0x33 if version == 4 else 0x03)):
         raise BadRecord("record invalid")
     req, decl, obs = bool(flags & FLAG_REQUEST), bool(flags & FLAG_DECLARED), bool(flags & FLAG_OBSERVED)
     rev, ext = bool(flags & FLAG_REVISION), bool(flags & FLAG_SINK_EXT)
@@ -122,7 +127,7 @@ def decode_record(raw):
     if crc16(raw[:-2]) != _u16(raw, total - 2):
         raise BadRecord("record crc")
     out = {"version": version, "seq": raw[4], "name": raw[14:14 + NAME_MAX].split(b"\0", 1)[0].decode("ascii", errors="replace"),
-           "vid": _u16(raw, 6), "pid": _u16(raw, 8), "id_hi": _u16(raw, 10), "pd_rev": raw[12],
+           "vid": _u16(raw, 6), "pid": _u16(raw, 8), "id_hi": _u16(raw, 10), "pd_rev": raw[12] & 3,
            "pdos": [_u32(raw, HEADER_BYTES + 4 * i) for i in range(n_pdos)], "request": None, "declared": None, "observed": None,
            "revision": None, "sink_ext": None, "bytes": len(raw), "raw": raw.hex()}
     at = HEADER_BYTES + 4 * n_pdos
@@ -151,9 +156,7 @@ def decode_record(raw):
         at += 4
     if ext:
         out["sink_ext"] = raw[at + 1:at + 1 + raw[at]].hex()
-    # How it was learned, by the evidence held (the K2's Details page says the same).
-    out["learned"] = ("inline asked" if out["revision"] or out["sink_ext"] else
-                      "inline sniff" if out["request"] else "device alone")
+    out["learned"] = METHOD_NAMES[raw[12] >> 4]   # as the learner stored it (the K2's Details page says the same)
     return out
 
 

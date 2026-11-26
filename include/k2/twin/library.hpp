@@ -35,6 +35,9 @@
 //     A flag bit above b6 is damage, and so is b3 to b6 in a version 1 or 2 record. A record still never exceeds 129 bytes
 //     (kMaxFileBytes, the volume budget): the writer leaves the extended block out, then the Revision, when they would not fit.
 //     Only a twin that also carries a full declared and observed block loses them; a phone with three sink PDOs and a Request keeps both (89 bytes).
+// Version 4 is version 3 plus how the twin was learned (twin.hpp Method) in bits 5:4 of the pd_rev byte (+12): 1 Identify alone,
+//     2 inline sniff, 3 inline interrogation. Written only when a method is set, so an old twin re-saves byte-identical. Any
+//     pd_rev bit above b1 in a version 1-3 record, or above b5 in a version 4 one, is damage. No size change.
 // A record whose version byte is newer than this build knows is refused, never guessed at (and never overwritten by a
 // list or a count). A save or rename replaces the file atomically (littlefs commit + rename): a power cut leaves the old
 // twin or the new one.
@@ -61,8 +64,10 @@ inline constexpr unsigned kCapacity = 12;
 inline constexpr std::uint8_t kVersion1 = 1;
 inline constexpr std::uint8_t kVersion2 = 2;
 inline constexpr std::uint8_t kVersion3 = 3;
-inline constexpr std::uint8_t kVersionMax = kVersion3;   // the newest layout this build reads
-inline constexpr std::size_t kOffSeq = 4, kOffFlags = 5, kOffNumPdos = 13, kOffName = 14;
+inline constexpr std::uint8_t kVersion4 = 4;
+inline constexpr std::uint8_t kVersionMax = kVersion4;   // the newest layout this build reads
+inline constexpr std::size_t kOffSeq = 4, kOffFlags = 5, kOffPdRev = 12, kOffNumPdos = 13, kOffName = 14;
+inline constexpr std::uint8_t kPdRevMask = 3, kMethodShift = 4;   // the pd_rev byte: revision b1:0, version 4 method b5:4
 inline constexpr std::size_t kHeaderBytes = kOffName + kNameMax;                        // 38
 inline constexpr std::size_t kMaxV1Bytes = kHeaderBytes + kMaxSinkPdos * 4 + 8 + 2;     // 76
 inline constexpr std::size_t kMinFileBytes = kHeaderBytes + 2;
@@ -117,13 +122,14 @@ inline std::size_t encode(const Twin& t, std::uint8_t seq, std::span<std::uint8_
     if (out.size() < len) return 0;
     detail::Wr w{out.data()};
     w.u8('K'); w.u8('2'); w.u8('T');
-    w.u8((rev || ext || pref) ? kVersion3 : (decl || obs) ? kVersion2 : kVersion1);
+    const bool how = t.method != Method::None;
+    w.u8(how ? kVersion4 : (rev || ext || pref) ? kVersion3 : (decl || obs) ? kVersion2 : kVersion1);
     w.u8(seq);
     w.u8(std::uint8_t((req ? kFlagRequest : 0) | (decl ? kFlagDeclared : 0) | (obs ? kFlagObserved : 0) |
                       (rev ? kFlagRevision : 0) | (ext ? kFlagSinkExt : 0) |
                       (t.pref == KindPref::Pps ? kFlagPrefPps : t.pref == KindPref::Fixed ? kFlagPrefFixed : 0)));
     w.u16(t.vid); w.u16(t.pid); w.u16(t.id_hi);
-    w.u8(t.pd_rev); w.u8(t.num_pdos);
+    w.u8(std::uint8_t((t.pd_rev & kPdRevMask) | (std::uint8_t(t.method) << kMethodShift))); w.u8(t.num_pdos);
     std::memset(w.p, 0, kNameMax);
     for (std::size_t i = 0; i < kNameMax && t.name[i] != 0; ++i) w.p[i] = std::uint8_t(t.name[i]);
     w.p += kNameMax;
@@ -157,13 +163,15 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
     if (b[0] != 'K' || b[1] != '2' || b[2] != 'T') return Dec::Magic;
     if (b[3] == 0 || b[3] > kVersionMax) return Dec::Version;
     if (in.size() < kMinFileBytes) return Dec::Short;
-    static constexpr std::uint8_t kKnown[3] = {
+    static constexpr std::uint8_t kKnown[4] = {
         kFlagRequest,
         kFlagRequest | kFlagDeclared | kFlagObserved,
         kFlagRequest | kFlagDeclared | kFlagObserved | kFlagRevision | kFlagSinkExt | kFlagPrefPps | kFlagPrefFixed,
+        kFlagRequest | kFlagDeclared | kFlagObserved | kFlagRevision | kFlagSinkExt | kFlagPrefPps | kFlagPrefFixed,
     };
     const std::uint8_t fl = b[kOffFlags];
-    if ((fl & ~kKnown[b[3] - 1]) != 0 || b[kOffNumPdos] > kMaxSinkPdos ||
+    const std::uint8_t rev_known = b[3] == kVersion4 ? std::uint8_t(kPdRevMask | (3u << kMethodShift)) : kPdRevMask;
+    if ((fl & ~kKnown[b[3] - 1]) != 0 || b[kOffNumPdos] > kMaxSinkPdos || (b[kOffPdRev] & ~rev_known) != 0 ||
         (fl & (kFlagPrefPps | kFlagPrefFixed)) == (kFlagPrefPps | kFlagPrefFixed)) return Dec::Invalid;
     const bool req = fl & kFlagRequest, decl = fl & kFlagDeclared, obs = fl & kFlagObserved,
                rev = fl & kFlagRevision, ext = fl & kFlagSinkExt;
@@ -190,7 +198,10 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
     if (!emlib::name_valid(t.name.data())) return Dec::Invalid;
     r.p = b + 6;
     t.vid = r.u16(); t.pid = r.u16(); t.id_hi = r.u16();
-    t.pd_rev = r.u8(); t.num_pdos = r.u8();
+    const std::uint8_t pr = r.u8();
+    t.pd_rev = pr & kPdRevMask;
+    t.method = Method(pr >> kMethodShift);
+    t.num_pdos = r.u8();
     t.pref = (fl & kFlagPrefPps) ? KindPref::Pps : (fl & kFlagPrefFixed) ? KindPref::Fixed : KindPref::None;
     r.p = b + kHeaderBytes;
     for (std::size_t i = 0; i < t.num_pdos; ++i) t.pdos[i] = r.u32();

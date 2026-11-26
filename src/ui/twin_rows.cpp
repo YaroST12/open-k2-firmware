@@ -107,9 +107,14 @@ int row(const twin::Twin &t, int index, Row &out) {
     Emit e{index, 0, out};
     if (e.next("", kFText)) out.val.put(std::string_view(t.name.data()));
 
-    // How it was learned, by the evidence the record holds: interrogation answers, a sniffed Request, else the device alone.
+    // How it was learned, as the learner stored it; an old record says so instead of guessing.
     e.section();
-    e.put(K2_P("Learned"), t.revision || t.sink_ext_len ? K2_P("inline asked") : t.has_request() ? K2_P("inline sniff") : K2_P("device alone"));
+    switch (t.method) {
+    case twin::Method::Alone: e.put(K2_P("Learned"), K2_P("device alone")); break;
+    case twin::Method::Sniff: e.put(K2_P("Learned"), K2_P("inline sniff")); break;
+    case twin::Method::Asked: e.put(K2_P("Learned"), K2_P("inline asked")); break;
+    default: e.put(K2_P("Learned"), K2_P("not recorded"), kFDim); break;
+    }
     StrBuf<32> v;
     if (t.revision) {   // Revision data object: 31:28 revision major, 27:24 minor, 23:20 version major, 19:16 minor
         v.put("rev ").put_u32(t.revision >> 28).put_char('.').put_u32((t.revision >> 24) & 15u);
