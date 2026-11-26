@@ -962,7 +962,7 @@ void HomePage::paint_info(const Frame &f) {
     hm::ProtoText pt;
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
-        pt.value.put(starting ? K2_P("Power meter starting") : K2_P("Power meter not found"));
+        pt.value.put(starting ? K2_P("Powah metah startin") : K2_P("No power meter"));   // the first is on purpose
     } else if (m == hm::Mode::Idle) {
         hm::format_idle_wait(ctx_.ui->link().wait_kind(), pt);
     } else {

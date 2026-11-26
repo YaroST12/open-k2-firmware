@@ -125,7 +125,7 @@ void ConnectionPage::enter() {
     wake_.reset();
     presence_.reset();
     wake_asleep_ = asleep_run_ = false;
-    op_ = StrBuf<24>();
+    op_.clear();
     op_until_ = 0;
     em_read_pending_ = false;
     id_asked_ = false;
@@ -264,7 +264,7 @@ void ConnectionPage::leave() {
     ctx_.keep.link_tab = static_cast<uint8_t>(tab_);
     presence_.reset();   // leaving the page stops the pulses
     if (view_ == View::Actions) ctx_.rows.detach();
-    op_ = StrBuf<24>();
+    op_.clear();
     op_until_ = 0;
     em_read_pending_ = false;
     id_asked_ = false;
@@ -484,7 +484,7 @@ bool ConnectionPage::on_event(Event e) {
 }
 
 void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
-    op_ = StrBuf<24>();
+    op_.clear();
     op_.put(text);
     op_until_ = now_ms + ms;
     if (op_until_ == 0) op_until_ = 1;
@@ -1796,7 +1796,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         if (sm.epr) id.add("EPR", Ident::Outline);
         add_pps_avs(id, sm.pps, sm.avs);
         if (r.request_seen) {
-            StrBuf<12> t;
+            StrBuf<13> t;   // "21.12V 3.25A"
             put_va(t, r.want_mv, r.want_ma);
             id.add(t.view(), Ident::Volt);
         }

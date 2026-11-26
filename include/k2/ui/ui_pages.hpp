@@ -1069,7 +1069,7 @@ private:
     raguard::PeakWindow guard_;            // CC peaks for the topology (passive reads only)
     uint32_t guard_t_ = 0;
     bool guard_primed_ = false;
-    StrBuf<24> op_;                        // last action message, shown in the status bar until op_until_
+    StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
     uint32_t op_until_ = 0;
     uint32_t sig_ = 0;
     bool sig_valid_ = false;

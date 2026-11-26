@@ -1542,7 +1542,7 @@ static void test_contract_text() {
     c.pos = 5; c.mv = 9100; c.op_ma = 2500; c.ready = false;
     contract_text(c, t);
     CHECK_EQ(t.view().size() <= 24, 1);
-    CHECK_STR(std::string(t.view()).c_str(), "Contract PDO5 9.1V 2.5A");
+    CHECK_STR(std::string(t.view()).c_str(), "PDO5 9.1V 2.5A ..");   // no room for the prefix: the pending mark stays
 }
 
 static void open_pd_trigger(Ui &ui, uint32_t t) {

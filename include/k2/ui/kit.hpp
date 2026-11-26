@@ -327,7 +327,7 @@ constexpr int16_t kIdY = kBelowBar, kIdHeadY = kIdY + 2, kIdLineY = kIdY + 30, k
 constexpr int16_t kPlaceListY = kIdY + 46;
 struct Ident {
     enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last };   // Last: the LAST pill of a past session's read
-    struct Chip { StrBuf<12> t; Kind k = Solid; };
+    struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
     bool dim = false;
     Chip chip[3];

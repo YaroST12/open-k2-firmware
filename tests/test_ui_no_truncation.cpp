@@ -997,8 +997,29 @@ void test_whos_attached() {
 
 }  // namespace
 
+// Home with no power meter, inside its grace window and past it: both protocol-row texts, every rotation.
+// Its own clock, below the walk's (the grace window counts from boot).
+void test_home_no_meter() {
+    apply(kScenarios[0]);
+    g_stub.pm_online = false;
+    for (int rot = 0; rot < 4; ++rot) {
+        static Ui ui;
+        uint32_t t = 100;
+        ui.init(t);
+        ui.set_rotation(static_cast<uint8_t>(rot), t);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), t);
+        for (uint32_t end : {home::kMeterGraceMs - 1000, home::kMeterGraceMs + 3000}) {
+            enter("home no-meter", rot, end < home::kMeterGraceMs ? "starting" : "not-found");
+            for (; t < end; t += 150) ui.tick(t);
+            for (int i = 0; i < 20; ++i) ui.tick(t);
+            trunc::settled();
+        }
+    }
+}
+
 int main() {
     overlap_enable();   // draw_for_a_while() checks each settled frame: overlapping text fails the run
+    test_home_no_meter();
     test_whos_attached();
     test_reason_words();
     test_reach_words();

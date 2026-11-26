@@ -357,7 +357,7 @@ void contract_text(const pd::Contract &c, StrBuf<24> &out) {
     if (c.op_ma % 1000 == 0) t.put_u32(c.op_ma / 1000); else t.put_fixed(c.op_ma, 3 - 2, 0);
     t.put_char('A');
     if (!c.ready) t.put(" ..");
-    if (t.view().size() + 9 <= kContentChars) out.put(K2_P("Contract "));
+    if (t.view().size() + 9 <= std::min<std::size_t>(kContentChars, 23)) out.put(K2_P("Contract "));   // 23: out's room
     out.put(t.view());
 }
 
