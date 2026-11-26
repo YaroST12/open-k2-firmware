@@ -494,6 +494,14 @@ static void test_decode_rdo() {
     CHECK_EQ(r.mv, 0);
     CHECK_EQ(r.op_ma, 3000);
     CHECK_EQ(int(r.kind), int(PdoType::Unknown));
+    // Battery PDO: 250 mW power fields, not 10 mA current
+    const Pdo bat = decode_pdo(0x40019028);  // Battery 5 V..10 V, 40 * 250 mW = 10 W
+    r = decode_rdo((2u << 28) | (20u << 10) | 40u, &bat);
+    CHECK_EQ(int(r.kind), int(PdoType::Battery));
+    CHECK_EQ(r.op_mw, 5000u);
+    CHECK_EQ(r.max_mw, 10000u);
+    CHECK_EQ(r.op_ma, 0);
+    CHECK_EQ(r.max_ma, 0);
 }
 
 int main() {

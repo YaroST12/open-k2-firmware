@@ -26,6 +26,10 @@ K2_HOT Rdo decode_rdo(std::uint32_t raw, const Pdo* pdo) {
         r.mv = std::uint16_t(((raw >> 9) & 0xFFF) * (pdo->type == PdoType::Avs ? 25 : 20));
         r.op_ma = std::uint16_t((raw & 0x7F) * 50);
         r.max_ma = r.op_ma;
+    } else if (pdo && pdo->type == PdoType::Battery) {
+        r.mv = pdo->max_mv;
+        r.op_mw = ((raw >> 10) & 0x3FFu) * 250u;
+        r.max_mw = (raw & 0x3FFu) * 250u;
     } else {
         r.mv = pdo ? pdo->max_mv : 0;
         r.op_ma = std::uint16_t(((raw >> 10) & 0x3FF) * 10);

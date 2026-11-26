@@ -124,7 +124,7 @@ struct Plan {
     std::uint32_t pdo = 0;     // the PDO the RDO refers to (EPR_Request carries a copy)
     std::uint16_t mv = 0, ma = 0;  // effective values after clamping
     PdoType type = PdoType::Unknown;
-    bool needs_epr = false;    // position >= 8 or an AVS PDO
+    bool needs_epr = false;    // position >= 8 (EPR PDO)
 };
 
 // Validate `c` against `caps` and build the RDO. `cap_mv` = highest voltage allowed (0 or below

@@ -197,6 +197,7 @@ int main() {
         CHECK_EQ(out[6], spr_avs(2500, 0));
         CHECK_COND(request_complies(rq_avs(7, 15000, 2500), charger, {out, 7}, avs15));
         CHECK_COND(!request_complies(rq_avs(7, 20000, 2000), charger, {out, 7}, avs15));
+        CHECK_COND(!request_complies(rq_avs(7, 5000, 2000), charger, {out, 7}, avs15));
 
         LimConfig avs20{};
         avs20.avs = {true, 20000, 3200};

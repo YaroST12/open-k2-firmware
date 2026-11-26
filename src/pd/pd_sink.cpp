@@ -236,7 +236,7 @@ K2_HOT std::array<std::uint8_t, 24> make_skedb() {
 // ---- Sink ----
 
 void Sink::update_rev() {
-    if (caps_ && caps_->valid) rev_ = caps_->spec_rev == 2 ? 2 : 1;
+    if (caps_ && caps_->valid) rev_ = caps_->spec_rev >= 2 ? 2 : 1;
 }
 
 // One out-of-line copy: the TxMsg copy inlined at its ~20 callers cost about 0.7 KB.
@@ -715,6 +715,14 @@ void Sink::set_hv_lock(bool on, std::uint32_t now) {
 // the list unanswered while the charger test planned its next row, Hard Reset 31 ms after the last chunk). Without
 // `answer` (trigger() while already in EPR mode) nothing is waiting for an answer: the Request is sink-initiated.
 K2_HOT void Sink::proceed_after_epr_caps(std::uint32_t now, bool answer) {
+    if (release_pending_) {
+        release_pending_ = false;
+        if (answer) { begin_abort(SinkResult::Ok, now); return; }
+        fail(SinkResult::Ok, SinkState::Ready);
+        next_epr_ka_ = now + kEprKeepAliveMs;
+        st_.epr_ka_at = now;
+        return;
+    }
     if (want_.pos == 0) {  // only the list was wanted
         st_.result = SinkResult::Ok;
         st_.held = false;
@@ -811,9 +819,15 @@ K2_HOT void Sink::verify_vbus(std::uint32_t now) {
 K2_HOT void Sink::release(std::uint32_t now) {
     resume_ = false;   // the user let go: a Hard Reset's pending "ask for 5 V again" goes with the hold
     if (st_.state == SinkState::Aborting) return;
+    if (st_.state == SinkState::EprEntering && deferred_ == Deferred::EprEnter && !tx_pending_) {
+        deferred_ = Deferred::None;
+        st_.held = false;  // EPR_Mode(Enter) never went on the wire: cancel cleanly
+        st_.state = contract_ ? SinkState::Ready : SinkState::Idle;
+        return;
+    }
     if (st_.state == SinkState::EprEntering || st_.state == SinkState::EprWaitCaps) {
-        st_.held = false;  // no voltage change was made: just stop waiting
-        st_.state = st_.epr_mode ? SinkState::Ready : SinkState::Idle;
+        st_.held = false;  // EPR_Mode(Enter) is in flight or EPR_Source_Capabilities is coming: defer release until caps arrive
+        release_pending_ = true;
         return;
     }
     if (!st_.held && !contract_ && st_.state == SinkState::Idle) return;  // already at 5 V
@@ -1137,8 +1151,9 @@ K2_HOT void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std:
                     exit.header = make_header(kDataEprMode, 1, rev_);
                     exit.len = 4;
                     exit.data[3] = kEprExit;
+                    tx_retries_ = 0;
+                    retx_pending_ = false;
                     queue(exit);
-                    st_.epr_mode = false;
                 }
             }
             break;
@@ -1260,6 +1275,7 @@ K2_HOT void Sink::on_tx_result(bool ok, std::uint32_t now) {
     if (ok) {
         tx_retries_ = 0;
         if (!ext && (type == kDataRequest || type == kDataEprRequest)) { st_.req_us = start_us; st_.accept_us = 0; st_.ps_rdy_us = 0; }
+        if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) st_.epr_mode = false;
         if (!ext && type == kCtlGetPpsStatus && last_tx_.len == 0) pps_.ask_us = start_us;
         return;
     }
@@ -1272,6 +1288,8 @@ K2_HOT void Sink::on_tx_result(bool ok, std::uint32_t now) {
         return;
     }
     if (st_.state == SinkState::Aborting) do_hard_reset(abort_result_, SinkState::Failed);
+    else if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit)
+        do_hard_reset(SinkResult::TxFailed, SinkState::Failed);
     else fail(SinkResult::TxFailed, st_.epr_mode || contract_ ? SinkState::Ready : SinkState::Idle);
 }
 
@@ -1449,9 +1467,9 @@ K2_HOT void Sink::tick(std::uint32_t now) {
             break;
         case SinkState::Ready:
 #if K2_OPPO_PROBE
-            if (tx_pending_ || vbus_external_ || ams_open()) break;   // an external VBUS owner / a lab AMS: nothing of our own
+            if (tx_pending_ || retx_pending_ || vbus_external_ || ams_open()) break;   // an external VBUS owner / a lab AMS: nothing of our own
 #else
-            if (tx_pending_ || vbus_external_) break;   // an external VBUS owner: no verify, no keep-alive, nothing of our own
+            if (tx_pending_ || retx_pending_ || vbus_external_) break;   // an external VBUS owner: no verify, no keep-alive, nothing of our own
 #endif
             if (verify_) { verify_vbus(now); break; }
             if (ka_silence_ != KaSilence::Off && due(ka_silence_until_)) ka_silence_ = KaSilence::Off;   // the bound

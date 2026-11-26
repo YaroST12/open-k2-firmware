@@ -74,7 +74,7 @@ int main() {
         CHECK_EQ(r.caps.spec_rev, wire);
         CHECK_EQ(r.sink.trigger({1, 5000, 1000}, r.now), Err::Ok);
         r.pump();
-        CHECK_EQ((r.sent.back().header >> 6) & 3, wire == 2 ? 2 : 1);
+        CHECK_EQ((r.sent.back().header >> 6) & 3, wire >= 2 ? 2 : 1);
     }
     {
         SourceCaps c = make_caps();
@@ -1971,7 +1971,7 @@ int main() {
         CHECK_EQ(r.last_type(), kDataRequest);
         CHECK_EQ((r.last_rdo() >> 28) & 7, 1);
     }
-    {   // The lock edge while the EPR entry is under way: the entry is dropped.
+    {   // The lock edge while the EPR entry is under way: completes EPR with PDO 1 and exits cleanly.
         Rig r;
         r.caps = make_caps(true);
         CHECK_EQ(r.sink.trigger({1, 0, 0}, r.now), Err::Ok);
@@ -1980,8 +1980,18 @@ int main() {
         r.pump();
         CHECK_COND(r.sink.status().state == SinkState::EprEntering);
         r.sink.set_hv_lock(true, r.now);
-        CHECK_COND(r.sink.status().state != SinkState::EprEntering && r.sink.status().state != SinkState::EprWaitCaps);
         CHECK_COND(!r.sink.status().held);
+        r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+        r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+        r.epr_caps_done();
+        CHECK_EQ(r.last_type(), kDataEprRequest);
+        CHECK_EQ(r.last_rdo() >> 28, 1u);
+        r.accept_and_ready();
+        CHECK_EQ(r.last_type(), kDataEprMode);
+        CHECK_EQ(r.sent.back().data[3], kEprExit);
+        CHECK_COND(!r.sink.status().epr_mode);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().mv), 5000);
     }
     {   // A re-announce while locked, contract at 5 V held by nobody: answered with PDO 1, never a level above 5 V.
         Rig r;
@@ -2110,6 +2120,111 @@ int main() {
         t.sink.silence_keepalive(KaSilence::Pps, t.now);
         t.sink.trigger({6, 9200, 2000}, t.now);
         CHECK_COND(t.sink.keepalive_silence() == KaSilence::Off);
+    }
+    // ---- Fix 1: Sink::release() during EprEntering / EprWaitCaps ----
+    {   // Release during EprEntering (EPR_Mode(Enter) already sent): completes EPR entry with PDO 1 and exits cleanly.
+        Rig r;
+        r.caps = make_caps(true);
+        CHECK_EQ(int(r.sink.trigger({1, 0, 0}, r.now)), int(Err::Ok));
+        r.pump(); r.accept_and_ready();
+        CHECK_EQ(int(r.sink.trigger({8, 0, 0}, r.now)), int(Err::Ok));
+        r.pump();
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::EprEntering));
+        r.sink.release(r.now);
+        CHECK_EQ(r.sink.status().held, false);
+        r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+        r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::EprWaitCaps));
+        CHECK_EQ(r.sink.status().epr_mode, true);
+        r.epr_caps_done();
+        CHECK_EQ(r.last_type(), kDataEprRequest);
+        CHECK_EQ(r.last_rdo() >> 28, 1u);
+        r.accept_and_ready();
+        CHECK_EQ(r.last_type(), kDataEprMode);
+        CHECK_EQ(r.sent.back().data[3], kEprExit);
+        CHECK_EQ(r.sink.status().epr_mode, false);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().mv), 5000);
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+    }
+    {   // Release during EprWaitCaps: answers EPR_Source_Capabilities with PDO 1 and exits EPR cleanly.
+        Rig r;
+        r.caps = make_caps(true);
+        CHECK_EQ(int(r.sink.trigger({8, 0, 0}, r.now)), int(Err::Ok));
+        r.pump();
+        r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+        r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::EprWaitCaps));
+        r.sink.release(r.now);
+        CHECK_EQ(r.sink.status().held, false);
+        r.epr_caps_done();
+        CHECK_EQ(r.last_type(), kDataEprRequest);
+        CHECK_EQ(r.last_rdo() >> 28, 1u);
+        r.accept_and_ready();
+        CHECK_EQ(r.last_type(), kDataEprMode);
+        CHECK_EQ(r.sent.back().data[3], kEprExit);
+        CHECK_EQ(r.sink.status().epr_mode, false);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().mv), 5000);
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+    }
+    {   // Release during deferred EprEntering (EPR_Mode(Enter) not yet on wire): cancels immediately.
+        Rig r;
+        r.caps = make_caps(true);
+        r.sink.on_rp(kRpTxOk, r.now);
+        r.sink.on_rp(kRpTxNg, r.now);
+        CHECK_EQ(int(r.sink.trigger({8, 0, 0}, r.now)), int(Err::Ok));
+        r.pump();
+        CHECK_EQ(r.sent.size(), 0u);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::EprEntering));
+        r.sink.release(r.now);
+        CHECK_EQ(r.sink.status().held, false);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Idle));
+        r.sink.on_rp(kRpTxOk, r.now);
+        r.run(100);
+        CHECK_EQ(r.sent.size(), 0u);
+    }
+    // ---- Fix 2: EPR_Mode(Exit) TX failure does not desync epr_mode and triggers Hard Reset ----
+    {
+        Rig r;
+        r.caps = make_caps(true);
+        r.sink.trigger({9, 21700, 5000}, r.now); r.pump();
+        r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+        r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+        r.epr_caps_done(); r.accept_and_ready();
+        r.sink.release(r.now); r.pump();
+        r.ctl(kCtlAccept);
+        r.sink.on_message(Sop::Sop, make_header(kCtlPsRdy, 0, 2) | (1u << 8), {}, r.now);
+        TxMsg m;
+        CHECK_COND(r.sink.take_tx(m));
+        CHECK_EQ(m.header & 0x1F, kDataEprMode);
+        CHECK_EQ(m.data[3], kEprExit);
+        CHECK_EQ(r.sink.status().epr_mode, true);  // not cleared before GoodCRC
+        r.sink.on_tx_result(false, r.now);
+        for (int i = 0; i < kMaxTxRetries; i++) {
+            r.now += 50;
+            r.sink.tick(r.now);
+            CHECK_COND(r.sink.take_tx(m));
+            CHECK_EQ(m.header & 0x1F, kDataEprMode);
+            CHECK_EQ(m.data[3], kEprExit);
+            CHECK_EQ(r.sink.status().epr_mode, true);
+            r.sink.on_tx_result(false, r.now);
+        }
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Failed));
+        CHECK_EQ(int(r.sink.status().result), int(SinkResult::TxFailed));
+        CHECK_EQ(r.sink.status().epr_mode, false);
+        CHECK_EQ(int(r.sink.status().hard_resets), 1);
+        CHECK_COND(r.sink.take_tx(m));
+        CHECK_COND(m.hard_reset);
+    }
+    // ---- Fix 3: update_rev() treats reserved spec_rev == 3 as PD 3.x (>= 2) ----
+    {
+        Rig r;
+        r.caps.valid = true;
+        r.caps.spec_rev = 3;
+        CHECK_EQ(int(r.sink.trigger({1, 0, 0}, r.now)), int(Err::Ok));
+        r.pump();
+        CHECK_EQ((r.sent.back().header >> 6) & 3u, 2u);
     }
     return test_report("test_pd_sink");
 }

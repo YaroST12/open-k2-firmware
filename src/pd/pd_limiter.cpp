@@ -332,7 +332,7 @@ bool request_complies(std::uint32_t rdo, std::span<const std::uint32_t> real_pdo
             if (r.mv < fp.min_mv || r.mv > fp.max_mv || r.op_ma > fp.max_ma) return false;
         } else if (fp.type == PdoType::Avs) {
             const std::uint16_t lim_ma = current_limit_ma(fp, r.mv);
-            if (r.mv > fp.max_mv || lim_ma == 0 || r.op_ma > lim_ma) return false;
+            if (r.mv < fp.min_mv || r.mv > fp.max_mv || lim_ma == 0 || r.op_ma > lim_ma) return false;
         } else {
             const std::uint16_t req_ma = (r.flags & kRdoFGiveBack) ? r.op_ma : std::max(r.op_ma, r.max_ma);
             if (req_ma > fp.max_ma) return false;

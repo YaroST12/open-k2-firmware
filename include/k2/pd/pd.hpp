@@ -92,12 +92,14 @@ struct Rdo {
     std::uint8_t pos = 0;                 // 1-based object position
     PdoType kind = PdoType::Unknown;      // of the PDO it points at; Unknown when that PDO was not seen
     std::uint16_t mv = 0;                 // fixed: the PDO voltage when known; PPS/AVS: the requested voltage
-    std::uint16_t op_ma = 0, max_ma = 0;  // PPS/AVS: max_ma == op_ma
+    std::uint16_t op_ma = 0, max_ma = 0;  // PPS/AVS: max_ma == op_ma; Battery: 0
+    std::uint32_t op_mw = 0, max_mw = 0;  // Battery: operating / maximum power in mW; 0 otherwise
     std::uint8_t flags = 0;
 };
 // `pdo` is the offer at rdo.pos (nullptr when unknown). Bits: 27 give-back, 26 capability mismatch,
 // 25 USB communications capable, 24 no USB suspend, 22 EPR capable; fixed/variable 19:10 operating and
-// 9:0 maximum current in 10 mA; PPS/AVS 20:9 output voltage (20 / 25 mV), 6:0 operating current (50 mA).
+// 9:0 maximum current in 10 mA; Battery 19:10 operating and 9:0 maximum power in 250 mW; PPS/AVS 20:9
+// output voltage (20 / 25 mV), 6:0 operating current (50 mA).
 Rdo decode_rdo(std::uint32_t raw, const Pdo* pdo);
 
 // Decode one 32-bit Power Data Object.
