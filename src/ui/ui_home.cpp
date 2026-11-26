@@ -953,6 +953,7 @@ void HomePage::paint_info(const Frame &f) {
 
     // Row 1 (y201): graph window length (regular font_16 at x=4) + compact link/protocol summary at x=52 + elapsed + PC-link icon.
     hm::ProtoText pt;
+    StrBuf<12> lim;   // "LIM 27W" pill after the protocol, when a PD limit is armed
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
         pt.value.put(starting ? K2_P("Powah metah startin") : K2_P("No power meter"));   // the first is on purpose
@@ -968,13 +969,9 @@ void HomePage::paint_info(const Frame &f) {
             pt.value.put(pt.tag.view());
             const uint8_t cc = fusb302::active_cc();
             if (cc == 1 || cc == 2) pt.value.put(" CC").put_char(static_cast<char>('0' + cc));
-            if (live) {
+            if (live) {   // the armed PD limit: the amber pill Link shows too (the K2 is altering the offer)
                 const pd::LimStatus &ls = fusb302::limit_status();
-                if (ls.state != pd::LimState::Off) {
-                    char lb[pd::kLimLabelMax + 1]{};
-                    const std::size_t ln = pd::lim_label(ls.cfg, lb);
-                    pt.value.put(" lim").put({lb, ln});
-                }
+                if (ls.state != pd::LimState::Off) put_lim_chip(lim, ls.cfg);
             }
         } else if (!pt.tag.view().empty()) {
             // Non-PD: show tag + short value ("QC2 9V", "Type-C 3A")
@@ -1001,7 +998,7 @@ void HomePage::paint_info(const Frame &f) {
     const uint16_t diag_ink = diag_fill == kError ? kErrInk : kSpotInk;
     const std::string_view role = m == hm::Mode::NoMeter ? "" : fusb302::self_powered() ? "SNK" : "PAS";
 
-    hm::Item it[11];
+    hm::Item it[13];
     int n = 0;
     int zone_start[4];
     auto add = [&](const hm::Item &item) {
@@ -1013,14 +1010,23 @@ void HomePage::paint_info(const Frame &f) {
     // Regular font_16 window length at x=4, aligned with Diag below.
     if (m != hm::Mode::NoMeter) add(hm::text(kSmall, hm::kInfoTagX, kRowTop[0], trend::label(window_), kDim));
     add(hm::text(kSmall, m == hm::Mode::NoMeter ? hm::kInfoTagX : hm::kInfoValX, kRowTop[0], pt.value.view(), vcol));
-    zone_start[1] = n;
-    {
-        const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;
-        add(hm::text(kSmall, static_cast<int16_t>(kElX + pad * kSmall.adv), kRowTop[0], {el, eln}, kDim));
+    const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;
+    const int16_t el_x = static_cast<int16_t>(kElX + pad * kSmall.adv);
+    int val_end = hm::kInfoValX + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx);
+    if (!lim.view().empty()) {   // the kit chip's look (font 12, 4 px pad, kChipH) in the compositor's items
+        const int16_t bx = static_cast<int16_t>(val_end + 6);
+        const int16_t bw = static_cast<int16_t>(badge_text_bounds(kLabelFont, lim.view()).w + 8);
+        const int16_t by = static_cast<int16_t>(kRowTop[0] + (kSmall.height - kit::kChipH) / 2);
+        if (bx + bw <= el_x - 4) {
+            add(hm::fill(bx, by, bw, kit::kChipH, kCautionT));
+            add(hm::badge_text(kLabelFont, bx, by, bw, kit::kChipH, lim.view(), kCaution));
+            val_end = bx + bw;
+        }
     }
+    zone_start[1] = n;
+    add(hm::text(kSmall, el_x, kRowTop[0], {el, eln}, kDim));
     if (const pclink::State pcs = ctx_.ui->pc_link();
-        pcs != pclink::State::None && !ctx_.ui->uses_opp_rail() &&
-        hm::kInfoValX + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx) <= kLinkX - 2)
+        pcs != pclink::State::None && !ctx_.ui->uses_opp_rail() && val_end <= kLinkX - 2)
         add(hm::link(kLinkX, kRowTop[0], static_cast<uint8_t>(pcs), pcs == pclink::State::Power ? kDim : kText, kFocus));
     zone_start[2] = n;
     if (diag_fill != kBg) add(hm::fill(0, static_cast<int16_t>(kRowTop[1] - 1), hm::kW, static_cast<int16_t>(240 - kRowTop[1] + 1), diag_fill));

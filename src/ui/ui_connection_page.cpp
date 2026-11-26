@@ -2028,10 +2028,8 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
     const MatchResult &r = *d.r;
     // First, so the 3-chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
     if (const pd::LimStatus &ls = fusb302::limit_status(); ls.state != pd::LimState::Off) {
-        char lb[pd::kLimLabelMax + 1]{};
-        const std::size_t ln = pd::lim_label(ls.cfg, lb);
         StrBuf<12> lim;
-        lim.put("LIM ").put(std::string_view{lb, ln});
+        put_lim_chip(lim, ls.cfg);
         sl.add(lim.view(), Ident::Warn);
     }
     if (r.caps_seen) {

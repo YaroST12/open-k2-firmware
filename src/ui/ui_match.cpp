@@ -52,6 +52,12 @@ void put_v(StrBufBase &s, uint32_t mv) {
     else s.put_fixed(int32_t(mv), 3);
 }
 
+void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg) {
+    char lb[pd::kLimLabelMax + 1]{};
+    const std::size_t ln = pd::lim_label(cfg, lb);
+    s.put("LIM ").put(std::string_view{lb, ln});
+}
+
 void typec_row_text(std::int32_t vbus_mv, std::uint32_t typec_ma, StrBuf<28> &out) {
     out.clear();
     if (vbus_mv >= 1000) {

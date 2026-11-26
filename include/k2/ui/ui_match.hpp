@@ -11,6 +11,7 @@
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_engine.hpp"
 #include "k2/pd/pd_identify.hpp"
+#include "k2/pd/pd_limiter.hpp"
 #include "k2/ui/ui_calc.hpp"
 
 namespace k2 {
@@ -20,6 +21,8 @@ enum class Tri : uint8_t { Unknown, No, Yes };
 // Fixed-point append helpers shared by the Connection page rows: "3A", "1.5A", "0.5A" / "5V", "20.2V".
 void put_a(StrBufBase &s, uint32_t ma);   // "3A", "1.5A", "3.25A"
 void put_v(StrBufBase &s, uint32_t mv);
+// The armed PD limit's pill word ("LIM 27W", "LIM 9V3A"), the same on Link and Home.
+void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg);
 
 struct MatchInput {
     const pd::SourceCaps &caps;
