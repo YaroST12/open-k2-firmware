@@ -3984,8 +3984,8 @@ static void test_measured_dwell_and_plan_capacity() {
     CHECK_EQ(preview.total, 111); CHECK_EQ(mr.steps().size(), preview.total);   // + the Xiaomi chain row
     CHECK_EQ(mr.steps().size() <= ct::kMaxSteps, true);
     // Rows are laid out in the unit order: the vendor modes first (FCP first), the PD rows in the middle (Vivo before them), the
-    // standard protocols behind them: the plan's tail is the last UFCS row, the last PD row sits before the QC rows.
-    CHECK_EQ(mr.steps().back().group, ct::Group::Ufcs);
+    // standard protocols behind them: the plan's tail is the last QC3+ row, the last PD row sits before the standard protocols.
+    CHECK_EQ(mr.steps().back().group, ct::Group::Qc3Plus);
     CHECK_EQ(mr.steps().front().group, ct::Group::Fcp);
     size_t last_pd = 0, first_qc = mr.steps().size();
     for (size_t n = 0; n < mr.steps().size(); ++n) {
@@ -6218,7 +6218,7 @@ static void test_default_unit_order_is_vendor_modes_then_pd_then_legacy() {
     Fake f; ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, ct::Options{.selected = ~0u}, f.in, true), ct::Reason::None);
     const ct::Unit want[] = {ct::Unit::Fcp, ct::Unit::Scp, ct::Unit::Afc, ct::Unit::Vooc, ct::Unit::SuperVooc, ct::Unit::SuperVooc65,
-                             ct::Unit::Vivo, ct::Unit::Pd, ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus, ct::Unit::Ufcs, ct::Unit::PdLow};
+                             ct::Unit::Vivo, ct::Unit::Pd, ct::Unit::Ufcs, ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus, ct::Unit::PdLow};
     const auto got = r.unit_order();
     CHECK_EQ(got.size(), std::size(want));
     for (size_t n = 0; n < got.size() && n < std::size(want); ++n) CHECK_EQ(int(got[n]), int(want[n]));
@@ -6227,7 +6227,7 @@ static void test_default_unit_order_is_vendor_modes_then_pd_then_legacy() {
     Fake g; ct::Runner s(g);
     const uint32_t some = ct::bit(A::Qc2) | ct::bit(A::Pd3Fixed) | ct::bit(A::Vooc) | ct::bit(A::Fcp) | ct::bit(A::Ufcs);
     CHECK_EQ(s.start(g.caps, ct::Options{.selected = some}, g.in, true), ct::Reason::None);
-    const ct::Unit want2[] = {ct::Unit::Fcp, ct::Unit::Vooc, ct::Unit::Pd, ct::Unit::Qc2, ct::Unit::Ufcs, ct::Unit::PdLow};
+    const ct::Unit want2[] = {ct::Unit::Fcp, ct::Unit::Vooc, ct::Unit::Pd, ct::Unit::Ufcs, ct::Unit::Qc2, ct::Unit::PdLow};
     CHECK_EQ(s.unit_order().size(), std::size(want2));
     for (size_t n = 0; n < s.unit_order().size() && n < std::size(want2); ++n) CHECK_EQ(int(s.unit_order()[n]), int(want2[n]));
     CHECK_EQ(rows_in_unit_order(s), true);
@@ -6249,11 +6249,11 @@ static void test_default_order_runs_vendor_modes_before_pd_before_legacy() {
     }
     CHECK_EQ(int(r.state()), int(ct::State::Done));
     const ct::Unit want[] = {ct::Unit::Fcp, ct::Unit::Scp, ct::Unit::Afc, ct::Unit::Vooc, ct::Unit::SuperVooc, ct::Unit::SuperVooc65,
-                             ct::Unit::Vivo, ct::Unit::Pd, ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus, ct::Unit::Ufcs};
+                             ct::Unit::Vivo, ct::Unit::Pd, ct::Unit::Ufcs, ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus};
     // (the fake source has no PPS/AVS step below 5 V, so PdLow itself only appears for a list that has such rows)
     CHECK_EQ(order.size(), std::size(want));
     for (size_t n = 0; n < order.size() && n < std::size(want); ++n) CHECK_EQ(int(order[n]), int(want[n]));
-    CHECK_EQ(int(order.back()), int(ct::Unit::Ufcs));   // the run ends on a Legacy unit: the closing detach and Pd attach follow it
+    CHECK_EQ(int(order.back()), int(ct::Unit::Qc3Plus));   // the run ends on a Legacy unit: the closing detach and Pd attach follow it
     CHECK_EQ(seq_of(f).substr(seq_of(f).size() - 2) == "DP", true);
     f.tick(r, 3000);
     CHECK_EQ(f.in.vbus_mv, 5000);

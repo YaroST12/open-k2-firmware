@@ -80,6 +80,10 @@ bool afc_fcp_levels(const Ring& ring, int bdp, int bdm) {
 
 Protocol band_5v(const Ring& ring, int bdp, int bdm, int dp_mv, int dm_mv, bool cc_source_no_pd, bool dcp_proof) {
     if (bdp == 1 && high(bdm)) return Protocol::Qc3;
+    // A full-speed device idles with its D+ pull-up read through the divider at about 0.7..1.0 V and
+    // D- near 0. The charger-driven 0.6 V of FCP/AFC reads below that window. Scoped to 5 V so 9 V / 12 V
+    // AFC/FCP with D+ ~700-750 mV is not masked as USB DATA.
+    if (bdp == 1 && bdm == 0 && dp_mv >= kDataIdleMinMv && dp_mv <= kDataIdleMaxMv) return Protocol::UsbData;
     if (afc_fcp_levels(ring, bdp, bdm)) return Protocol::AfcFcp;   // passive: QC2.0 5 V needs an active trigger
     if (bdp == 1 && bdm == 4) return Protocol::Scp;
     if (bdp == 2 && bdm == 2) return Protocol::Apple24;
@@ -92,11 +96,11 @@ Protocol band_5v(const Ring& ring, int bdp, int bdm, int dp_mv, int dm_mv, bool 
     // An equal pair that steps together is a divider following the supply, never data (SteadyPair, equal_pair_moving).
     if (equal_pair_moving(ring)) return Protocol::NoQuick;
     // Tail of the 5 V band: a data host on CC (default-USB Rp, no PD contract) owns the pair. An A-to-C cable puts that
-    // Rp in the plug for any USB-A charger port, so a steady equal pair outside the bias window is no data and goes on to
-    // the DCP rule (hardware 2026-11-11: a charger port at 2.0 / 2.0 V read USB DATA). The bias window stays ambiguous.
+    // Rp in the plug for any USB-A charger port, so a steady equal pair outside the bias window or a quiet pair is no
+    // data and goes on to the DCP rule (hardware 2026-11-11: a charger port at 2.0 / 2.0 V read USB DATA).
     if (cc_source_no_pd) {
         const SteadyPair p = steady_pair(ring);
-        if (!(p.equal && p.steady && !p.bias)) return Protocol::UsbData;
+        if (!((p.equal && p.steady && !p.bias) || p.quiet)) return Protocol::UsbData;
     }
     // Only a short that stayed put over the whole window is a dedicated charger; activity on the
     // pair (pulse train or mix) is a data link, and anything else is simply no handshake.
@@ -185,9 +189,6 @@ Protocol classify(const Ring& ring, int dp_mv, int dm_mv, int vbus_mv, bool pd_a
         return Protocol::Pd;   // kBand5VMax = 5500 = above vSafe5V
     const int bdp = bucket(ring.dp);
     const int bdm = bucket(ring.dm);
-    // A full-speed device idles with its D+ pull-up read through the divider at about 0.7..1.0 V and
-    // D- near 0. The charger-driven 0.6 V of FCP/AFC reads below that window.
-    if (bdp == 1 && bdm == 0 && dp_mv >= kDataIdleMinMv && dp_mv <= kDataIdleMaxMv) return Protocol::UsbData;
     if (vbus_mv < kBand5VMax) return band_5v(ring, bdp, bdm, dp_mv, dm_mv, cc_source_no_pd, dcp_proof);
     if (vbus_mv < kBand7VMax) return band_low_voltage(bdp, bdm);
     if (vbus_mv <= kBand9VMax) return band_9v(ring, bdp, bdm);
@@ -341,7 +342,7 @@ DcpCheck dcp_check_result(int ref_dm_mv, int probed_dm_mv) {
 bool dcp_check_allowed(const DcpCheckGate& g, const Ring& ring) {
     if (g.done_this_attach) return false;
     if (g.vbus_mv < kVbusPresentMv || g.vbus_mv >= kBand5VMax) return false;   // the 5 V band only
-    if (!g.not_inline || g.pd_seen || g.pd_likely || g.cc_source_no_pd) return false;
+    if (!g.not_inline || g.pd_seen || g.pd_likely) return false;
     if (!g.engine_idle || !g.lines_free) return false;
     return quiet_pair(ring);
 }

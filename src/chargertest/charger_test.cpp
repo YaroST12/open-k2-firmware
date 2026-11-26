@@ -487,10 +487,10 @@ bool class_a_only(const Step& s, std::span<const Step> steps) {
 }
 // The default order is the company-family order of the wizard (docs/CHARGER_TEST_FLOW.md): the OEM vendor fast modes first
 // (Huawei / Honor: FCP, SCP; Samsung: AFC; OPPO / OnePlus / vivo: VOOC, SVOOC, SVOOC65, VIVO), then USB PD (its rows end with the
-// Xiaomi Mi 6A hunts), then the legacy / standard D+/D- protocols (QC2, QC3, QC3+, UFCS), and the risky low PPS/AVS rows last of
+// Xiaomi Mi 6A hunts), then the legacy / standard D+/D- protocols (UFCS, QC2, QC3, QC3+), and the risky low PPS/AVS rows last of
 // all. The order within each family is kept.
 constexpr Unit kDefaultUnits[] = {Unit::Fcp, Unit::Scp, Unit::Afc, Unit::Vooc, Unit::SuperVooc, Unit::SuperVooc65, Unit::Vivo,
-                                  Unit::Pd, Unit::Qc2, Unit::Qc3, Unit::Qc3Plus, Unit::Ufcs, Unit::PdLow};
+                                  Unit::Pd, Unit::Ufcs, Unit::Qc2, Unit::Qc3, Unit::Qc3Plus, Unit::PdLow};
 bool has_unit(const UnitList& l, Unit u) { for (size_t n = 0; n < l.n; ++n) if (l.u[n] == u) return true; return false; }
 // The execution order: the list without duplicates (empty = the default order), PdLow never before Pd (its rows are the risky tail).
 // A unit takes part when one of its algorithms is selected (Pd and PdLow both follow the PD algorithms).

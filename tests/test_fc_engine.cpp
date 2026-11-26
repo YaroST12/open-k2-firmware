@@ -272,7 +272,10 @@ static void qc3_class_b() {
     CHECK(c.vbus_mv() >= 4700 && c.vbus_mv() <= 5150);
     e.stop(); c.run(e, 1000);
     CHECK(e.start(Proto::Qc3Plus, 20000, true) == Fail::None);
-    CHECK(e.target_mv() == 12000);
+    CHECK(e.target_mv() == 20000);
+    c.run(e, 20000);
+    CHECK(e.state() == State::Active);
+    CHECK(c.vbus_mv() >= 19700 && c.vbus_mv() <= 20150);
 }
 
 static void qc3_class_a_cannot_reach_20v() {
@@ -1777,6 +1780,33 @@ static void state_log_words() {
     CHECK(is(log_name(State::Negotiating, Fail::None), "negotiating"));
 }
 
+static void qc3_step_not_learned_on_zero_move_or_unsettled() {
+    // 1. adv == 0 on a probe batch must not latch qc3_learned_ (subsequent batch stays capped at kQc3ProbePulses == 4).
+    {
+        FakeCharger c;
+        c.qc3_max_mv = 5000;   // ignores every up-pulse (adv == 0)
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+        c.run(e, 6000);
+        CHECK(c.qc3_batches.size() >= 2);
+        for (const auto& b : c.qc3_batches) CHECK(b.n <= 4);
+    }
+    // 2. Small batch (n < kQc3BatchPulses) on a slow-slewing charger settles cleanly and does not corrupt qc3_step_mv_.
+    {
+        FakeCharger c;
+        c.qc3_delay_ms = 200;
+        c.slew_mv_per_s = 1000;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 5400, true) == Fail::None);   // 2 pulses (< kQc3BatchPulses == 4)
+        c.run(e, 6000);
+        CHECK(e.state() == State::Active);
+        CHECK(e.set_target(9000, true) == Fail::None);
+        c.run(e, 10000);
+        CHECK(e.state() == State::Active);
+        CHECK(c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);
+    }
+}
+
 int main() {
     hv_lock_guard();
     state_log_words();
@@ -1868,6 +1898,7 @@ int main() {
     vooc_silent_session_fits_the_derived_budget();
     svooc_silent_no_answer();
     vooc_overvoltage_aborts();
+    qc3_step_not_learned_on_zero_move_or_unsettled();
     std::printf("test_fc_engine: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

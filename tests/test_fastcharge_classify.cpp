@@ -202,7 +202,7 @@ static void test_pd_likely() {
     Ring part;
     part.push(820, 1);
     CHECK_EQ(classify(part, 820, 1, 8898, false, true), Protocol::PdLikely);   // no window needed
-    CHECK_EQ(classify(r, 820, 1, 8898, false, false), Protocol::UsbData);
+    CHECK_EQ(classify(r, 820, 1, 8898, false, false), Protocol::AfcFcp);
     CHECK_STR(name(Protocol::PdLikely), "PD?");
     CHECK_STR(short_name(Protocol::PdLikely), "PD?");
 }
@@ -210,9 +210,9 @@ static void test_pd_likely() {
 static void test_pd_and_usb_data() {
     Ring r;
     for (int i = 0; i < 50; i++) r.push(819, 1);
-    CHECK_EQ(classify(r, 819, 1, 8900), Protocol::UsbData);
+    CHECK_EQ(classify(r, 819, 1, 8900), Protocol::AfcFcp);
     CHECK_EQ(classify(r, 819, 1, 5000), Protocol::UsbData);
-    CHECK_EQ(classify(r, 819, 1, 12000), Protocol::UsbData);
+    CHECK_EQ(classify(r, 819, 1, 12000), Protocol::AfcFcp);
     CHECK_EQ(classify(r, 819, 1, 8900, true), Protocol::Pd);          // a PD contract wins
     CHECK_EQ(classify(r, 819, 1, 3000, true), Protocol::NoInput);     // no VBUS is still no input
     Ring part;                                                         // window not full yet
@@ -225,7 +225,8 @@ static void test_pd_and_usb_data() {
     // A charger-driven 0.6 V on D+ (below the data pull-up window) is still AFC/FCP.
     CHECK_EQ(run(600, 0, 9000), Protocol::AfcFcp);
     CHECK_EQ(run(650, 20, 5000), Protocol::AfcFcp);
-    CHECK_EQ(run(1000, 0, 9000), Protocol::UsbData);                   // 1.0 V: pull-up window edge
+    CHECK_EQ(run(1000, 0, 5000), Protocol::UsbData);                   // 1.0 V: pull-up window edge at 5 V
+    CHECK_EQ(run(1000, 0, 9000), Protocol::AfcFcp);                    // 9 V: data-idle window is 5 V only
     CHECK_EQ(run(1090, 0, 9000), Protocol::AfcFcp);                    // above the window: unchanged
     CHECK_STR(name(Protocol::UsbData), "USB DATA");
     CHECK_STR(short_name(Protocol::UsbData), "USB DATA");
@@ -265,9 +266,9 @@ static void test_dcp_needs_stability() {
     CHECK_EQ(run(3300, 3300, 5000), Protocol::Dcp5V);
     CHECK_EQ(run(3300, 3200, 5000), Protocol::Dcp5V);
     CHECK_EQ(run(600, 600, 5000), Protocol::NoQuick);
-    // A default-USB data host on CC (Rp attached, no PD contract): the pair is data even when
-    // the levels are equal or unrecognisable - never a dedicated charger.
-    CHECK_EQ(classify(steady, 590, 590, 5000, false, false, true), Protocol::UsbData);
+    // A default-USB data host on CC (Rp attached, no PD contract): non-quiet pairs are data;
+    // quiet pairs (A-to-C cable 56k Rp on a USB-A charger) stay NO QUICK until proven DCP.
+    CHECK_EQ(classify(steady, 590, 590, 5000, false, false, true), Protocol::NoQuick);
     CHECK_EQ(classify(traffic, 590, 590, 5000, false, false, true), Protocol::UsbData);
     Ring unknown;
     for (int i = 0; i < 50; i++) unknown.push(1500, 600);
@@ -299,8 +300,8 @@ static void test_silent_pd_contract_above_vsafe5_reads_pd() {
     // Band edge: only above 5.5 V (vSafe5V max itself is still the old reading).
     CHECK_EQ(classify(mtk, 0, 0, 5500, false, false, true), Protocol::PdPe);
     CHECK_EQ(classify(mtk, 0, 0, 5501, false, false, true), Protocol::Pd);
-    // At 5 V the rule does not apply (a default-USB host on CC is data there).
-    CHECK_EQ(classify(mtk, 0, 0, 5000, false, false, true), Protocol::UsbData);
+    // At 5 V a quiet 0/0 pair is exempted for A-to-C DCP detection (NO QUICK until dcp_proof).
+    CHECK_EQ(classify(mtk, 0, 0, 5000, false, false, true), Protocol::NoQuick);
     // A decoded contract or a likely one still wins.
     CHECK_EQ(classify(mtk, 0, 0, 9000, true, false, true), Protocol::Pd);
     CHECK_EQ(classify(px, 820, 1, 8898, false, true, true), Protocol::PdLikely);
@@ -368,10 +369,10 @@ static void test_bias_pair_is_not_a_dcp() {
     CHECK_EQ(run(450, 450, 5000), Protocol::Dcp5V);
     CHECK_EQ(run(2000, 2000, 5000), Protocol::Dcp5V);    // Apple 0.5 A divider: still unclassified here (no enum value)
     CHECK_EQ(run(3300, 3300, 5000), Protocol::Dcp5V);
-    // A data host on CC still reads USB DATA, never NO QUICK.
+    // A quiet bias pair with cc_source_no_pd (e.g. A-to-C 56k Rp) stays NO QUICK until active DCP proof.
     Ring bias;
     for (int i = 0; i < 50; i++) bias.push(653, 653);
-    CHECK_EQ(classify(bias, 653, 653, 5000, false, false, true), Protocol::UsbData);
+    CHECK_EQ(classify(bias, 653, 653, 5000, false, false, true), Protocol::NoQuick);
 }
 
 // 1b: the bias pair is not a handshake, and a ring read before it is full is never a handshake (clear()
@@ -437,8 +438,8 @@ static void test_active_dcp_check() {
     for (int i = 0; i < 50; i++) bias.push(592, 591);
     CHECK_EQ(classify(bias, 592, 591, 5000), Protocol::NoQuick);
     CHECK_EQ(classify(bias, 592, 591, 5000, false, false, false, true, true), Protocol::Dcp5V);
-    // The proof never overrides a data host, a PD contract, or a pair that is not steady.
-    CHECK_EQ(classify(bias, 592, 591, 5000, false, false, true, true, true), Protocol::UsbData);
+    // An A-to-C cable (cc_source_no_pd) still allows DCP proof on a quiet pair, while PD or moving pairs win.
+    CHECK_EQ(classify(bias, 592, 591, 5000, false, false, true, true, true), Protocol::Dcp5V);
     CHECK_EQ(classify(bias, 592, 591, 5000, true, false, false, true, true), Protocol::Pd);
     Ring moving;
     for (int i = 0; i < 50; i++) moving.push((i & 1) ? 2030 : 590, 590);
@@ -471,7 +472,7 @@ static void test_active_dcp_check() {
     x = g; x.pd_likely = true;
     CHECK_EQ(dcp_check_allowed(x, bias), false);
     x = g; x.cc_source_no_pd = true;
-    CHECK_EQ(dcp_check_allowed(x, bias), false);
+    CHECK_EQ(dcp_check_allowed(x, bias), true);                  // A-to-C cable 56k Rp still allows active check on quiet pair
     x = g; x.engine_idle = false;
     CHECK_EQ(dcp_check_allowed(x, bias), false);
     x = g; x.lines_free = false;
@@ -504,8 +505,8 @@ static void test_floating_short_needs_the_active_check() {
     CHECK_EQ(int(classify(low, 130, 110, 5000)), int(Protocol::NoQuick));
     CHECK_EQ(int(classify(floating, 0, 0, 5000, false, false, false, true, true)), int(Protocol::Dcp5V));
     CHECK_EQ(int(classify(low, 130, 110, 5000, false, false, false, true, true)), int(Protocol::Dcp5V));
-    // The proof never overrides a data host or a PD contract, and never turns a split pair into a DCP.
-    CHECK_EQ(int(classify(floating, 0, 0, 5000, false, false, true, true, true)), int(Protocol::UsbData));
+    // An A-to-C cable (cc_source_no_pd) still allows DCP proof on a quiet floating pair; PD still wins.
+    CHECK_EQ(int(classify(floating, 0, 0, 5000, false, false, true, true, true)), int(Protocol::Dcp5V));
     CHECK_EQ(int(classify(floating, 0, 0, 5000, true, false, false, true, true)), int(Protocol::Pd));
     CHECK_EQ(int(classify(split, 0, 600, 5000, false, false, false, true, true)), int(Protocol::NoQuick));
     DcpCheckGate g;
@@ -590,8 +591,8 @@ static void test_equal_low_pair_is_not_afc_fcp() {
     Ring fcp;
     for (int i = 0; i < 50; i++) fcp.push(600, 0);
     CHECK_EQ(handshake_pattern(fcp, 600, 0), true);
-    // A data host on CC still owns an equal low pair.
-    CHECK_EQ(int(classify(eq, 420, 387, 5116, false, false, true)), int(Protocol::UsbData));
+    // Quiet equal low pair with cc_source_no_pd stays NO QUICK until active DCP proof.
+    CHECK_EQ(int(classify(eq, 420, 387, 5116, false, false, true)), int(Protocol::NoQuick));
 }
 
 // A sagging or cut output (the CUKTECH port cuts VBUS every ~6.5 s with no load): the lines follow the supply down and
@@ -732,7 +733,7 @@ static void test_equal_pair_is_not_a_data_host_but_real_data_is() {
     CHECK_EQ(int(classify(r, 1950, 1954, 5000, false, false, true)), int(Protocol::Dcp5V));
     Ring b;
     for (int i = 0; i < 50; i++) b.push(600, 600);
-    CHECK_EQ(int(classify(b, 600, 600, 5000, false, false, true)), int(Protocol::UsbData));
+    CHECK_EQ(int(classify(b, 600, 600, 5000, false, false, true)), int(Protocol::NoQuick));
     CHECK_EQ(int(classify(b, 600, 600, 5000)), int(Protocol::NoQuick));
     // A level toggling sample by sample on both lines is signalling, not a step.
     Ring t;
@@ -755,12 +756,37 @@ static void test_equal_pair_is_not_a_data_host_but_real_data_is() {
     Ring se0;
     for (int i = 0; i < 50; i++) se0.push(0, 0);
     CHECK_EQ(equal_pair_moving(se0), false);
-    CHECK_EQ(int(classify(se0, 0, 0, 5000, false, false, true)), int(Protocol::UsbData));
+    CHECK_EQ(int(classify(se0, 0, 0, 5000, false, false, true)), int(Protocol::NoQuick));
     // Mostly-apart lines are data even if a few samples happen to be equal.
     Ring mix;
     for (int i = 0; i < 50; i++) mix.push((i % 5 == 0) ? 1000 : 3000, (i % 5 == 0) ? 1000 : 0);
     CHECK_EQ(equal_pair_moving(mix), false);
     CHECK_EQ(int(classify(mix, 3000, 0, 5000, false, false, true)), int(Protocol::UsbData));
+}
+
+static void test_a_to_c_dcp_and_data_idle_band() {
+    // 1. A-to-C cable (56k Rp sets cc_source_no_pd = true): quiet pair allows active DCP check and classifies DCP 5V when proven.
+    Ring bias;
+    for (int i = 0; i < 50; i++) bias.push(600, 600);
+    Ring zero;
+    for (int i = 0; i < 50; i++) zero.push(0, 0);
+    DcpCheckGate g;
+    g.vbus_mv = 5000; g.not_inline = true; g.engine_idle = true; g.lines_free = true; g.cc_source_no_pd = true;
+    CHECK_EQ(dcp_check_allowed(g, bias), true);
+    CHECK_EQ(dcp_check_allowed(g, zero), true);
+    CHECK_EQ(classify(bias, 600, 600, 5000, false, false, true, true, false), Protocol::NoQuick);
+    CHECK_EQ(classify(bias, 600, 600, 5000, false, false, true, true, true), Protocol::Dcp5V);
+    CHECK_EQ(classify(zero, 0, 0, 5000, false, false, true, true, true), Protocol::Dcp5V);
+    // Non-quiet data activity on CC host still reads USB DATA and blocks DCP check.
+    Ring traffic;
+    for (int i = 0; i < 50; i++) traffic.push((i & 1) ? 2030 : 590, 590);
+    CHECK_EQ(dcp_check_allowed(g, traffic), false);
+    CHECK_EQ(classify(traffic, 590, 590, 5000, false, false, true, true, true), Protocol::UsbData);
+
+    // 2. Data-idle window (700..1000 mV) is 5 V band only: 9 V / 12 V AFC/FCP with D+ ~700-750 mV, D- ~0 V is not masked as UsbData.
+    CHECK_EQ(run(720, 0, 5000), Protocol::UsbData);
+    CHECK_EQ(run(720, 0, 9000), Protocol::AfcFcp);
+    CHECK_EQ(run(750, 10, 12000), Protocol::AfcFcp);
 }
 
 int main() {
@@ -789,5 +815,6 @@ int main() {
     test_active_dcp_check();
     test_floating_short_needs_the_active_check();
     test_floating_lines_are_not_a_protocol();
+    test_a_to_c_dcp_and_data_idle_band();
     return test_report("test_fastcharge_classify");
 }
