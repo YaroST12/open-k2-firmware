@@ -775,5 +775,17 @@ int main() {
         CHECK_EQ(lim_avs_offer_ma(a, 0), 3250);      // the 15 V-only object's Max is its 15 V current
         CHECK_EQ(lim_avs_offer_ma(std::span<const Pdo>(a + 2, 2), 0), 0);
     }
+    {
+        // Hardware 2026-11-26: Fixed capped at 15 V with PPS left at Max forged 4 PDOs and no PPS. Positions are kept (the charger
+        // reads the Request against its real list), so the 20 V object at position 5 ends the list and the PPS at 6 goes with it.
+        // Pinned on purpose: keeping PPS would need position 5 kept as 20 V (no voltage cap) or a placeholder (never offered).
+        LimConfig c{};
+        c.fixed.max_mv = 15000;
+        std::uint32_t f[7]{};
+        CHECK_EQ(forge_caps(kCaps, c, f), 4u);
+        CHECK_EQ(f[3], fixed(15000, 3000));
+        c.fixed.max_mv = 20000;   // nothing above the cut: the PPS stays
+        CHECK_EQ(forge_caps(kCaps, c, f), 6u);
+    }
     return test_report("test_pd_limiter");
 }
