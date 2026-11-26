@@ -564,6 +564,8 @@ int bracket_holes(const Surface &s, int16_t y, int n, int i, int j, std::string_
 }
 }  // namespace
 
+CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i) { return verdict_cell_rect(s, y, vh, n, i); }
+
 // Every pixel of the row is streamed once (the row tiles into the label strip, the rule, the volt cells with their gap
 // columns, the bracket band and the closing line), so a repaint needs no erase and costs the row's area, not twice it.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,

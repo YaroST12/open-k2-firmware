@@ -1465,35 +1465,34 @@ public:
     bool on_event(Event e) override;
     Strip labels() const override;
     kit::OppRailSpec opp_rail() const override;
-    void invalidate() override { ctx_.rows.invalidate(); custom_sig_ = 0; }
-    ListState list_state() const { return (view_ == View::List || view_ == View::Protocols) ? ctx_.rows.state() : ListState{}; }
+    void invalidate() override { ctx_.rows.invalidate(); lim_inval(); }
+    ListState list_state() const { return view_ == View::List ? ctx_.rows.state() : ListState{}; }
     int selected() const { return sel_; }
-    // 4-step PD Limit wizard: Protocols -> StepV (voltage) -> StepA (amperage) -> Review (Apply / Off / Reset).
-    enum class View : uint8_t { List, Protocols, StepV, StepA, Review };   // zero = List
+    // PD Limit (src/ui/ui_limit.cpp): one overview of badge rows (Fixed, PPS, SPR AVS, Apply[, Reset link]) edited in place
+    // (OK: volts, OK: amps, OK: back; BACK cancels the edit), then Confirm (the CONFIRM / OFF tickets, the live-link second press).
+    enum class View : uint8_t { List, Limit, Confirm };   // zero = List
+    enum class Edit : uint8_t { None, Volts, Amps };
     View view() const { return view_; }
+    Edit edit() const { return edit_; }
+    int limit_focus() const { return view_ == View::Confirm ? csel_ : lrow_; }
+    const pd::LimConfig &draft() const { return draft_; }
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     void show(View v);
-    void build_picks();
     int rows() const;
-    int proto_count() const { return 4 + int(!has_caps_); }   // Fixed, PPS, SPR AVS, Review & Apply[, Reset link]
-    int count() const {
-        return view_ == View::List ? rows() : view_ == View::Protocols ? proto_count() : view_ == View::Review ? 2 : step_count();
-    }
-    int &cur() { return view_ == View::List ? sel_ : view_ == View::Protocols ? pick_ : view_ == View::Review ? review_sel_ : step_idx_; }
-    pd::LimTech &cur_tech() { return tech_idx_ == 0 ? draft_.fixed : tech_idx_ == 1 ? draft_.pps : draft_.avs; }
-    const pd::LimTech &cur_tech() const { return tech_idx_ == 0 ? draft_.fixed : tech_idx_ == 1 ? draft_.pps : draft_.avs; }
-    uint16_t tech_max_ma() const;
-    void open_amps();
-    void pps_bounds(uint16_t &lo, uint16_t &hi) const;
-    int step_count() const;
-    int32_t step_val(int index) const;   // StepV: -1 = Off, 0 = Max, >0 = mV; StepA: 0 = Max, >0 = mA
-    void fmt_step_val(int32_t v, bool is_v, StrBufBase &out) const;
-    void fmt_tech_summary(const pd::LimTech &t, StrBufBase &out) const;
-    void fmt_forged_summary(StrBufBase &out, uint32_t &peak_w) const;
-    void limit_row(int index, bool focused, kit::RowSpec &out) const;
-    void paint_stepper();
-    void paint_review();
+    void list_limit_row(bool focused, kit::RowSpec &out) const;
+    // the limit editor
+    bool lim_caps() const;
+    int lim_rows() const { return 4 + int(!lim_caps()); }   // Fixed, PPS, SPR AVS, Apply[, Reset link]
+    pd::LimTech &tech(int t) { return t == 0 ? draft_.fixed : t == 1 ? draft_.pps : draft_.avs; }
+    void lim_inval();
+    void lim_paint();
+    int16_t lim_grid(int16_t y, bool overview);   // the badge rows from y; returns the y under them
+    bool lim_event(Button b);
+    Strip lim_labels() const;
+    void edit_open(Edit e);
+    void edit_commit();
+    void reset_link();
     bool apply_limit(bool off);
     void limit_edge();
     bool confirmed_for(uint32_t key) const { return confirm_until_ != 0 && confirm_key_ == key && int32_t(confirm_until_ - ctx_.now) > 0; }
@@ -1501,21 +1500,21 @@ private:
     void drop_confirm();   // the window ends: its "OK again" toast goes with it
     int &sel_;
     View view_ = View::List;
-    uint8_t tech_idx_ = 0;       // 0 Fixed, 1 PPS, 2 SPR AVS
-    int pick_ = 0;
-    int step_idx_ = 0;
-    int review_sel_ = 0;
-    uint32_t custom_sig_ = 0;
-    bool has_caps_ = false;
-    bool has_pps_ = false, has_avs_ = false;
-    uint8_t nfixed_ = 0;
-    uint16_t fixed_mvs_[pd::kMaxPdos]{};
-    uint16_t fixed_max_ma_ = 0, pps_min_mv_ = 0, pps_max_mv_ = 0, pps_max_ma_ = 0, avs_max_ma_ = 0;
-    uint16_t pend_mv_ = 0;       // the voltage picked in StepV, committed with StepA
-    uint16_t amp_offer_ma_ = 0;  // StepA ceiling: the offer current at pend_mv_
+    Edit edit_ = Edit::None;
+    uint8_t lrow_ = 0;           // overview focus: 0 Fixed, 1 PPS, 2 SPR AVS, 3 Apply, 4 Reset link
+    uint8_t csel_ = 0;           // Confirm focus: 0 CONFIRM, 1 OFF
+    int step_ = 0;               // the edit's step index
+    uint16_t pend_mv_ = 0;       // the voltage the amps edit is for (0 = Max)
+    uint16_t amp_offer_ = 0;     // the amps edit's ceiling
+    pd::LimConfig saved_{};      // the draft before the edit (BACK restores it)
     pd::LimConfig draft_{};
     uint32_t confirm_until_ = 0, confirm_key_ = 0;   // 0 = Off, 1 = Apply, 0xFFFFFFFF = Reset link
     pd::LimState seen_ = pd::LimState::Off;   // for the one-shot give-up result
+    static constexpr int kLimSegs = 8;        // painted grid segments (a Fixed row may take two)
+    uint32_t seg_sig_[kLimSegs]{};
+    uint32_t act_sig_ = 0;
+    int16_t lim_end_ = -1;                    // the bottom of the last paint (-1: lay the ground)
+    kit::ActionCell go_, off_;
     mutable StrBuf<12> tail_;
     mutable StrBuf<30> note_;
 };
