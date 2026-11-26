@@ -1909,7 +1909,10 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.memory = async function () { return decodeMemory((await this.link.call(CMD.MEMORY)).payload); };
   K2Remote.prototype.fsCheck = async function () { return decodeFsCheck((await this.link.call(CMD.STORE, [STORE_OP_CHECK])).payload); };
-  K2Remote.prototype.fsScrub = async function () { return decodeFsScrub((await this.link.call(CMD.STORE, [STORE_OP_SCRUB])).payload); };
+  // the repack runs inside the request: seconds on a full volume
+  K2Remote.prototype.fsScrub = async function () {
+    return decodeFsScrub((await this.link.call(CMD.STORE, [STORE_OP_SCRUB], { timeoutMs: 15000 })).payload);
+  };
   K2Remote.prototype.power = async function (o) { return decodePower((await this.link.call(CMD.POWER, powerSetBytes(o || {}))).payload); };
   K2Remote.prototype.match = async function () { return decodeMatch((await this.link.call(CMD.PD_MATCH)).payload); };
   K2Remote.prototype.pdStatus = async function () { return decodePdTrigger((await this.link.call(CMD.PD_TRIGGER_STATUS)).payload); };

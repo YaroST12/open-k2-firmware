@@ -251,6 +251,7 @@ fsmaint::Scrub scrub() {
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     emlib::Library lib(g_fs);
     const fsmaint::Scrub s = fsmaint::scrub(g_fs, report_card::hw::store().db(), lib.db(), work);
+    report_card::hw::store().invalidate();   // the card index points into files the repack moved
     K2LOG("[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u", s.ok, s.erased, s.merged, s.dups, s.tmps, s.used,
           s.total);
     return s;

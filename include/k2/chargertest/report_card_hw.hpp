@@ -35,6 +35,7 @@ void poll(bool may_write);
 // Boot (k2::fs::open_stores): saves allowed from now on (`ready`), a leftover run file merged.
 void open(bool ready);
 bool ready();
+bool full();   // the staged card waits: its merge was refused for room
 // The memory readout: cards and the volume blocks their files take, a staged card waiting.
 struct Info {
     std::uint16_t cards = 0, blocks = 0;

@@ -3136,6 +3136,14 @@ static void test_store() {
     CHECK_EQ(f.scrub_calls, 1);
     CHECK_EQ(run(f, request(0x60, 21, {5, 1}), r), 1);
     check_header(r, 0x60, 21, Status::BadLength, 0);
+    // the scratch arena leased (a stream between two passes): both answer Busy, the backend is never called
+    f.fs_busy_value = true;
+    CHECK_EQ(run(f, request(0x60, 22, {6}), r), 1);
+    check_header(r, 0x60, 22, Status::Busy, 0);
+    CHECK_EQ(run(f, request(0x60, 23, {5}), r), 1);
+    check_header(r, 0x60, 23, Status::Busy, 0);
+    CHECK_EQ(f.scrub_calls, 1);
+    f.fs_busy_value = false;
 }
 
 static void test_charger_test_wire() {

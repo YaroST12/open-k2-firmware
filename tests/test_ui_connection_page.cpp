@@ -4201,6 +4201,10 @@ static void test_sink_twin_save_direct() {
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     CHECK_STR(ui.context().toast.view().data(), "Library full");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
+    g_stub.twin_learned.store.err = twin::Err::Floor;            // the volume at the journal floor
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    CHECK_STR(ui.context().toast.view().data(), "Storage full");
+    CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
 }
 
 static void test_sink_twin_save_asks_after_confirm() {

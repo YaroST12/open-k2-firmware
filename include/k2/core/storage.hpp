@@ -35,6 +35,8 @@ Result save_log();                // RAM log ring -> flash snapshot
 // idempotent: the same cable (and quirks) answers existed = true; quirks are the clone's extra e-marker replies
 emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks = {});
 emlib::Result lib_save_current();                   // the cable identity held by fusb302; Err::Invalid when none
+// The volume is down to fs::kJournalFloor: a save that answered Full was refused for storage, not for the library's cap.
+bool volume_full();
 unsigned lib_list(std::span<std::uint16_t> out);    // numbers in ascending order
 bool lib_get(std::uint16_t seq, emlib::Entry& out);
 bool lib_get(std::uint16_t seq, emlib::Entry& out, emk_quirk::Quirks& quirks);   // + the quirk table (empty when none)

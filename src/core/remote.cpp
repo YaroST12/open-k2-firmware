@@ -1362,6 +1362,7 @@ remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
     return {uint8_t(r.outcome), r.sectors, r.addr};
 }
 
+bool Remote::fs_busy() const { return scratch::held(); }
 remote::FsScrubInfo Remote::fs_scrub() { return fs::scrub(); }
 remote::FsCheckInfo Remote::fs_check() { return fs::check(); }
 

@@ -411,6 +411,8 @@ emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks
     g_stub.lib.push_back(e);
     return {emlib::Err::Ok, e.seq, false};
 }
+bool k2_stub_volume_full = false;   // a test sets it: the volume is down to the journal floor
+bool volume_full() { return k2_stub_volume_full; }
 emlib::Result lib_save_current() {
     const pd::Emarker& em = g_stub.em;
     if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2))
@@ -1320,6 +1322,7 @@ Err remove(std::uint16_t no) { const Err e = g_cf->store.remove(no); if (e == Er
 Context context() { return {.fw = 0x0FF2C610, .boots = 4, .uptime_s = g_stub.ms / 1000}; }
 void poll(bool) {}
 bool ready() { return !k2_stub_rings_off; }
+bool full() { return false; }
 }  // namespace k2::report_card::hw
 
 namespace k2::fs {

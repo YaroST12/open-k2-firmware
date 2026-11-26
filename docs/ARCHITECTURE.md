@@ -882,7 +882,7 @@ Files on the volume (compact binary records, each starts with a magic that carri
 | `/.rcmv` | `fs` | marker: the cards of the older card ring were moved into `/rc` (the grow may erase that ring) |
 | `/bt/live.rec` | `battery` | the measuring phase's progress, rewritten every 10 s; merged into `/bt/<id>.rec` at the phase end and removed |
 
-Packed stores (`/rc`, `/emk`) refuse a save that would leave fewer than `fs::kJournalFloor` (7) blocks free, the largest `/jr`; twins and battery runs refuse a new file the same way (`Fs::keeps_floor`). The pages say "Storage full", the log `[CARD] write refused` / `[BATT] record write failed`. Every packed save logs `[FS] write <store> <ms> erases=<n> bytes=<n>`; the slowest since boot is in `k2_remote memory`.
+Packed stores (`/rc`, `/emk`) refuse a save that would leave fewer than `fs::kJournalFloor` (7) blocks free, the largest `/jr`; twins and battery runs refuse a new file the same way (`Fs::keeps_floor`). Cables, twins and battery runs say "Storage full", the charger-test results "Card waits: storage full" (the merge retries only once the volume frees); the log `[CARD] write refused` / `[BATT] record write failed`. Every packed save logs `[FS] write <store> <ms> erases=<n> bytes=<n>`; the slowest since boot is in `k2_remote memory`.
 
 #### Ring logs
 
@@ -912,7 +912,7 @@ What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/te
 | `/emk`, quirk blocks | 64 cables of 517 B (every quirk block full): 32 files of 2 cables, the store is Full after that | 34 |
 | `/rc` | 64 cards, packed, written twice over (re-tests) | 18 |
 | `/jr` | the largest plan (`kMaxSteps` rows over all five sections, every small record written) | 7 |
-| **Sum** | 2 + 63 (worst emk, PD Stress included) | **65 of 105** |
+| **Sum** | 2 + 83 (quirk-block emk, PD Stress included) | **85 of 105** |
 
 Measured by the test: every store at its cap at once, in device order, fits 105 blocks with 54 free (the test asks for at least 8), 42 free with the PD Stress stores too, and the 66-block base with 15 free. The packed stores and twins keep `fs::kJournalFloor` (7) blocks free for the largest `/jr`.
 

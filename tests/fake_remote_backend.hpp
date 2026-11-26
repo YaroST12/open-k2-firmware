@@ -276,6 +276,8 @@ struct Fake {
         c.card = {3, 0, 1, 30}; c.emk = {2, 0, 1, 12};
         return c;
     }
+    bool fs_busy_value = false;
+    bool fs_busy() const { return fs_busy_value; }
     int scrub_calls = 0;
     FsScrubInfo fs_scrub() {
         calls++; scrub_calls++;

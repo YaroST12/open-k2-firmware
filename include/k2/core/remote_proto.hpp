@@ -2627,9 +2627,10 @@ template <Backend B>
                 return reply_ok(f, 6);
             }
         }
-        if constexpr (requires { backend.fs_check(); backend.fs_scrub(); }) {
+        if constexpr (requires { backend.fs_check(); backend.fs_scrub(); backend.fs_busy(); }) {
             if (p[0] == kStoreCheck || p[0] == kStoreScrub) {
                 if (p.size() != 1) return reply_bad_len(f);
+                if (backend.fs_busy()) return reply_status(f, Status::Busy);   // the stores' work area is leased (a stream)
                 if (p[0] == kStoreCheck) return reply_ok(f, encode_fs_check(f.span(), backend.fs_check()));
                 if (backend.ports_busy()) return reply_status(f, Status::Busy);
                 return reply_ok(f, encode_fs_scrub(f.span(), backend.fs_scrub()));

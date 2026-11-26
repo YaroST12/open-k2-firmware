@@ -769,6 +769,29 @@ void test_service_progress_in_the_live_file() {
     (void)t;
 }
 
+// A cut after the phase end's kept file and before the live file went: the stale Measuring live record of the same run must
+// not reopen the finished run; the boot drops it.
+void test_service_cut_between_done_and_live_drop() {
+    Vol v;
+    {
+        Service::Checkpoint ck{};
+        Service s;
+        s.boot(&v.fs, &ck, false);
+        s.start(Mode::Charge, Wiring::SamePort, true);
+        serve(s, 0, 30'000, 5000, 1000);                     // progress in the live file
+    }
+    Record live;
+    CHECK_EQ(store::load_live(v.fs, live), true);
+    Record done = done_record(1);
+    CHECK_EQ(store::save(v.fs, done), true);                  // the kept file written, the drop cut off
+    Service::Checkpoint ck{};
+    Service s;
+    CHECK_EQ(int(s.boot(&v.fs, &ck, false)), int(Service::Boot::Nothing));
+    CHECK_EQ(int(s.rec().state()), int(State::Idle));
+    CHECK_EQ(v.fs.exists(store::kLive), false);
+    CHECK_EQ(store::next_id(v.fs), 2);
+}
+
 // A volume down to the journal floor refuses the run's new file and says so (storage_full), never silently; freed room
 // lets the retry through.
 void test_service_storage_full_at_the_floor() {
@@ -1581,6 +1604,7 @@ int main() {
     test_service_save_cadence();
     test_service_progress_in_the_live_file();
     test_service_storage_full_at_the_floor();
+    test_service_cut_between_done_and_live_drop();
     test_service_cold_resume();
     test_service_repeated_cold_boots();
     test_service_warm_prefers_checkpoint();

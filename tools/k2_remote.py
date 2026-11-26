@@ -1102,6 +1102,7 @@ RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legac
                     "cards-pending")   # fsgrow::Reclaim
 STORE_OP_RECLAIM = 4
 STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
+FS_SCRUB_TIMEOUT_S = 15.0
 
 
 def _fs_store(p, i):
@@ -1116,7 +1117,13 @@ def cmd_fs(link, a):
         return {"action": "check", "ok": bool(p[0]), "floor_ok": bool(p[1]), "used": int.from_bytes(p[2:4], "little"),
                 "total": int.from_bytes(p[4:6], "little"), "card_store": _fs_store(p, 6), "cable_store": _fs_store(p, 11)}
     if a.fs_cmd == "scrub":
-        p = link.call(CMD_STORE, bytes([STORE_OP_SCRUB])).payload
+        # The repack runs inside the request: seconds on a full volume (two file writes per merge, free-block erases).
+        saved, link.timeout_s = getattr(link, "timeout_s", None), max(getattr(link, "timeout_s", 0) or 0, FS_SCRUB_TIMEOUT_S)
+        try:
+            p = link.call(CMD_STORE, bytes([STORE_OP_SCRUB])).payload
+        finally:
+            if saved is not None:
+                link.timeout_s = saved
         _need(p, 10, "fs scrub")
         return {"action": "scrub", "ok": bool(p[0]), "erased": int.from_bytes(p[1:3], "little"), "merged": p[3],
                 "dups": p[4], "tmps": p[5], "used": int.from_bytes(p[6:8], "little"),

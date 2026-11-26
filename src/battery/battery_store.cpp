@@ -161,7 +161,12 @@ Service::Boot Service::boot(fs::Fs *f, Checkpoint *ckpt, bool warm) {
     Record r;
     store::list(*fs_, &id, 1);
     Record live;   // a measuring phase's progress, newer than the kept run it continues
-    if (store::load_live(*fs_, live) && live.id >= id && live.state != RunState::Done) r = live;
+    bool use_live = store::load_live(*fs_, live) && live.id >= id && live.state != RunState::Done;
+    if (use_live && live.id == id && store::load(*fs_, id, r) && r.state == RunState::Done) {
+        store::drop_live(*fs_);   // a cut after the end's kept file, before the live file went: the run is over
+        use_live = false;
+    }
+    if (use_live) r = live;
     else if (id == 0 || !store::load(*fs_, id, r) || r.state == RunState::Done) return Boot::Nothing;
     if (!rec_.restore(r)) return Boot::Nothing;
     cfg_ = rec_.config();
@@ -191,7 +196,7 @@ bool Service::flush(bool progress) {
         if (full_) return false;
     }
     if (!store::save(*fs_, r)) return false;
-    store::drop_live(*fs_);   // after the kept file: a cut between the two resumes from either
+    store::drop_live(*fs_);   // after the kept file: a cut between the two leaves both, boot() drops a stale live file
     rec_.clean();
     return true;
 }

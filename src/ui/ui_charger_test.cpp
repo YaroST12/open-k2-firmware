@@ -971,7 +971,7 @@ void ChargerTestSession::capture_identity() {
     const auto err = report_card::hw::put(card_, prev, had, blk);
     card_retry_ = err == report_card::Err::Busy;
     card_retry_blk_ = static_cast<uint16_t>(blk.size());
-    if (err != report_card::Err::Ok) { K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
+    if (err != report_card::Err::Ok) { if (!card_retry_) K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
     card_no_ = card_.card_no;
     std::memcpy(card_name_, card_.name, std::min(sizeof card_name_ - 1, sizeof card_.name)); card_name_[sizeof card_name_ - 1] = 0;
     if (had) { delta_n_ = report_card::delta(prev, card_, delta_); delta_runs_ = prev.runs; }
@@ -2377,6 +2377,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         }
         if (s_.picked()) return put_counts(f, s_.result_label_, c);
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
+        if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
         const bool show_caution = !c.fail && c.caution;
         f.put_u32(c.total).put(K2_P(" steps, ")).put_u32(show_caution ? c.caution : c.fail).put(show_caution ? K2_P(" caution") : K2_P(" failed"));
         return c.fail || c.caution ? FooterTone::Caution : FooterTone::Info;

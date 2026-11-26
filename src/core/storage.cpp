@@ -129,6 +129,8 @@ emlib::Result lib_save_current() {
     return lib_save(emrec::make({em.raw_vdos.data(), 5}, em.spec_rev));
 }
 
+bool volume_full() { return !fs::instance().keeps_floor(); }
+
 unsigned lib_list(std::span<std::uint16_t> out) { return emlib::Library(fs::instance()).list(out); }
 
 bool lib_get(std::uint16_t seq, emlib::Entry& out) { return emlib::Library(fs::instance()).get(seq, out); }

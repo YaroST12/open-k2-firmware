@@ -20,6 +20,7 @@ std::span<std::uint8_t> arena() { return {scratch::arena(), kWork}; }
 Store g_store(fs::instance(), arena);
 std::uint32_t g_gen = 0;
 bool g_ready = false;
+bool g_full = false;   // a merge refused for room: no retry (and no log line) each pass until the volume frees
 bool g_quiet = true;   // the main loop's last may_write: a rename or delete waits for it (no database write mid-run)
 Err written(Err e) {
     if (e == Err::Ok) ++g_gen;
@@ -35,6 +36,7 @@ Err written(Err e) {
 std::span<std::uint8_t> work() { return arena(); }
 Store& store() { return g_store; }
 bool ready() { return g_ready; }
+bool full() { return g_full; }
 
 void open(bool ready) {
     g_ready = ready;
@@ -47,9 +49,11 @@ void open(bool ready) {
 void poll(bool may_write) {
     g_quiet = may_write;
     if (!may_write || !g_ready) return;
+    if (g_full && !fs::instance().keeps_floor()) return;
     K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
-    if (!g_store.staged()) return;
+    if (!g_store.staged()) { g_full = false; return; }
     const Err e = g_store.merge();
+    g_full = e == Err::Full;
     K2LOG("[CARD] merged the run's card -> %d\n", int(e));
     if (e == Err::Ok) ++g_gen;
 }
