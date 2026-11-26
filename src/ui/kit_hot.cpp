@@ -231,8 +231,9 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
     const bool rev = opp_reversed(opp_edge, dir);   // high-end -> low-end placement along the rail (Left bottom-up, Bottom right-to-left)
     const bool text_rev = vertical && rev;          // horizontal text always runs left-to-right even when cells run right-to-left
     const bool active_mast = cell.masthead && cell.active;
-    const uint16_t bg = active_mast ? kAccent : kBg2;
-    const uint16_t border_col = active_mast ? kAccent : kRule;
+    // The active title cell: navy kBar with a 1 px kFocus border and light text (the standard masthead).
+    const uint16_t bg = active_mast ? kBar : kBg2;
+    const uint16_t border_col = active_mast ? kFocus : kRule;
     const int16_t along = vertical ? s.h : s.w;
     const int16_t fh = static_cast<int16_t>(kLabelFont.height);
     // at() maps cell progression [u, u + len) along the rail; text_rev only mirrors inner item order inside vertical Ccw cells.
@@ -246,7 +247,7 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
         body.x = opp_edge == PanelEdge::Left ? 0 : 1;
         body.w = static_cast<int16_t>(s.w - 1);
         if (cell.masthead) {
-            gfx_fill(s, body.x, at(along - 1, 1), body.w, 1, active_mast ? kBg : kRule);
+            gfx_fill(s, body.x, at(along - 1, 1), body.w, 1, active_mast ? kFocus : kRule);
             body.h = static_cast<int16_t>(s.h - 1);
             if (rev) body.y = 1;
         } else if (slot > 1) {
@@ -263,7 +264,7 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
         body.y = opp_edge == PanelEdge::Top ? 0 : 1;
         body.h = static_cast<int16_t>(s.h - 1);
         if (cell.masthead) {
-            gfx_fill(s, at(along - 1, 1), body.y, 1, body.h, active_mast ? kBg : kRule);
+            gfx_fill(s, at(along - 1, 1), body.y, 1, body.h, active_mast ? kFocus : kRule);
             body.w = static_cast<int16_t>(s.w - 1);
             if (rev) body.x = 1;
         } else if (slot > 1) {
@@ -336,6 +337,12 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
         holes[nh++] = link_box;
     }
     fill_except(s, body, holes, nh, bg);
+    if (active_mast) {   // close the border on the bezel side and the rail's end (divider and end rule are already kFocus)
+        gfx_fill(s, 0, 0, s.w, 1, kFocus);
+        gfx_fill(s, 0, static_cast<int16_t>(s.h - 1), s.w, 1, kFocus);
+        gfx_fill(s, 0, 0, 1, s.h, kFocus);
+        gfx_fill(s, static_cast<int16_t>(s.w - 1), 0, 1, s.h, kFocus);
+    }
     if (linked) paint_link_icon(s, link_box, cell.link, bg, cell.link == pclink::State::Power ? kInk2 : kInk, kFocus);
     if (cell.spot) gfx_fill(s, spot_box.x, spot_box.y, spot_box.w, spot_box.h, cell.spot);
     if (tag_w > 0) {
@@ -349,8 +356,7 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
     if (dots > 0) {
         // Fill the 2 px gaps between dots inside the single dot-group hole, then paint the 3x3 dots.
         for (uint8_t i = 0; i < dots; i++) {
-            const uint16_t dot_col = active_mast ? (i == cell.dot_cur ? kSpotInk : kFocusFill)
-                                                 : (i == cell.dot_cur ? kFocus : kInk3);
+            const uint16_t dot_col = i == cell.dot_cur ? kFocus : kInk3;
             gfx_fill(s, dot_box[i].x, dot_box[i].y, 3, 3, dot_col);
             if (i + 1 < dots) {
                 if (vertical) {
