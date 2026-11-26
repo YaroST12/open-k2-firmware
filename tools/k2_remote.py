@@ -1073,7 +1073,7 @@ def decode_memory(p):
 
 
 RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off")   # k2::fs::Rings
-CARD_RING_BASE = 0x080EE800   # flash::kCardRingBase: below it the run is the volume part, which `fs reclaim` frees
+RING_BASE = 0x080F7800   # flash::kRingBase: below it the run is the volume part, which `fs reclaim` frees
 
 
 def render_rings(r):
@@ -1081,7 +1081,7 @@ def render_rings(r):
     if s == "on":
         return "card/BB storage: on"
     if s == "run-not-free":
-        hint = ", run `fs reclaim`" if r["rings_addr"] < CARD_RING_BASE else ""
+        hint = ", run `fs reclaim`" if r["rings_addr"] < RING_BASE else ""
         return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}{hint}"
     if s == "legacy-pending":
         return "card/BB storage: off, legacy wipe pending"

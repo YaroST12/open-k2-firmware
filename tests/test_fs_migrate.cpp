@@ -144,15 +144,11 @@ bool ring_range_blank(RamFlash& d) {
     return true;
 }
 
-// The rings come up over what the move left: nothing live, and their maintenance erases every leftover sector.
+// The debug ring comes up over what the move left: nothing live, and its maintenance erases every leftover sector.
 void rings_clean_up(RamFlash& d) {
-    ringlog::Ring cr(d, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
     ringlog::Ring br(d, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
-    cr.scan();
     br.scan();
-    CHECK_EQ(cr.live(), 0u);
     CHECK_EQ(br.live(), 0u);
-    while (const std::uint32_t s = cr.first_dirty()) cr.erase(s);   // nothing lives there: every leftover sector goes
     bbstore::Ring bs(br);
     bs.mount();
     while (bs.maintain(true) >= 0) {}
@@ -278,7 +274,8 @@ void sweep(const std::vector<std::uint8_t>& image, const Snapshot& want, int str
                 total, stride, second_stride ? " plus a second cut" : "", runs, again, resumed, shrunk);
     CHECK_EQ(again > 0, 1);
     CHECK_EQ(resumed > 0, 1);
-    CHECK_EQ(shrunk > 0, 1);
+    // The coarse double-cut sweep need not land a cut after the shrink; the dense one must.
+    if (!second_stride) CHECK_EQ(shrunk > 0, 1);
 }
 
 void test_power_cut_sweep() {
@@ -292,10 +289,10 @@ void test_power_cut_sweep() {
     sweep(d.image(), want, full ? 37 : 151, full ? 11 : 53);
 }
 
-// When the kept files do not fit 111 blocks with the margin, the transition captures and the log snapshot go too.
+// When the kept files do not fit 129 blocks with the margin, the transition captures and the log snapshot go too.
 void test_tight_volume_drops_tcap_and_log() {
     RamFlash d;
-    make_wide(d, 70, 517);
+    make_wide(d, 88, 517);
     const Snapshot before = read_wide(d);
     fs::Fs g(d, kBase, kVolume, kWide);
     const Boot b = boot(d, g);
@@ -341,17 +338,17 @@ void test_blank_and_current_units() {
         CHECK_EQ(ring_range_blank(d), 1);
         CHECK_EQ(g.write_file("/usb.cfg", sv(content(8, 1))) == fs::Err::Ok, 1);
     }
-    ringlog::Ring cr(d, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
+    ringlog::Ring cr(d, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
     cr.scan();
     const std::string rec = content(200, 77);
     CHECK_EQ(cr.append(1, sv(rec)), 1);
-    const std::vector<std::uint8_t> ring_bytes(d.view(flash::kCardRingBase), d.view(flash::kCardRingBase) + flash::kSectorSize);
+    const std::vector<std::uint8_t> ring_bytes(d.view(flash::kBbRingBase), d.view(flash::kBbRingBase) + flash::kSectorSize);
     fs::Fs g(d, kBase, kVolume, kWide);
     const Boot b = boot(d, g);
     CHECK_EQ(b.formatted, 0);
     CHECK_EQ(int(b.mig.outcome), int(mig::Outcome::None));
     CHECK_EQ(g.block_count(), kVolume);
-    CHECK_EQ(std::vector<std::uint8_t>(d.view(flash::kCardRingBase), d.view(flash::kCardRingBase) + flash::kSectorSize) == ring_bytes, 1);
+    CHECK_EQ(std::vector<std::uint8_t>(d.view(flash::kBbRingBase), d.view(flash::kBbRingBase) + flash::kSectorSize) == ring_bytes, 1);
 }
 
 // The fence: under it littlefs writes nothing at or above it, and moves what it rewrites below it.

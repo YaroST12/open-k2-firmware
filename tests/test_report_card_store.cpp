@@ -39,7 +39,7 @@ struct Vol {
     bool moved = true;
     rc::RingMove last_move;
     Vol() {
-        ring = std::make_unique<ringlog::Ring>(old, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
+        ring = std::make_unique<ringlog::Ring>(old, flash::kOldCardRingBase, flash::kOldCardRingSectors, flash::kCardRingKind);
         ring->scan();
         reboot();
     }

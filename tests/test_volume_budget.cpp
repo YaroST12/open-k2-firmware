@@ -47,9 +47,9 @@ static_assert(rdintent::kSize <= fs::kInlineMax);
 static_assert(emlib::kFileSize <= fs::kInlineMax);
 
 constexpr std::uint32_t kBase = flash::kFsBlocks;           // 90: the volume before it grows
-constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 111: the volume of the ring layout
+constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 129: the volume of the debug-ring layout
 constexpr std::uint32_t kLarge = 512;                       // one store alone, never out of room
-static_assert(kBase == 90 && kVolume == 111);
+static_assert(kBase == 90 && kVolume == 129);
 
 struct Vol {
     std::uint32_t blocks;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for growing the littlefs volume from 90 to 111 blocks (k2::fs::Fs::grow, k2/core/fs_grow.hpp): a volume
+// Host tests for growing the littlefs volume from 90 to 129 blocks (k2::fs::Fs::grow, k2/core/fs_grow.hpp): a volume
 // mounts at either size, grows only on proof, survives a power cut at any program or erase of the grow, and a fresh
-// format takes the grown size only when the run is proven blank. The rest of the run (blocks 111..144) belongs to the ring
-// logs: the volume never writes there. A wide volume (145 blocks, the layout before the rings) still mounts and opens the
-// run so k2/core/fs_migrate.hpp can shrink it.
+// format takes the grown size only when the run is proven blank. The rest of the run (blocks 129..144) belongs to the
+// debug ring: the volume never writes there. A wide volume (145 blocks, the layout before the rings) still mounts and opens
+// the run so k2/core/fs_migrate.hpp can shrink it; a mid one (111, the card-ring layout) mounts, opens the run and grows.
 #include <array>
 #include <cstring>
 #include <string>
@@ -24,7 +24,8 @@ using k2test::RamDisk;
 namespace {
 
 constexpr std::uint32_t kBase = flash::kFsBlocks;        // 90
-constexpr std::uint32_t kGrown = flash::kFsVolumeBlocks; // 111
+constexpr std::uint32_t kGrown = flash::kFsVolumeBlocks; // 129
+constexpr std::uint32_t kMid = flash::kFsMidBlocks;      // 111: the card-ring layout
 constexpr std::uint32_t kWide = flash::kFsGrownBlocks;   // 145: the whole run, the layout before the ring logs
 
 std::span<const std::uint8_t> sv(const std::string& s) { return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()}; }
@@ -116,6 +117,41 @@ void test_wide_volume_mounts_for_the_move() {
     CHECK_COND(slurp(g, "/a") == std::string(3000, 'w'));
 }
 
+// A mid volume (111 blocks, the card-ring layout) mounts on an Fs that names the mid size, reports mid() and neither
+// grown() nor wide(), grows to 129 with its files, and a power cut at any program or erase of that grow leaves 111 or 129
+// blocks with the same files.
+void test_mid_volume_mounts_and_grows() {
+    int ops = 0;
+    for (int cut = -1;; ++cut) {
+        RamDisk d(kWide);
+        {
+            fs::Fs f(d, kBase, kMid);
+            CHECK_EQ(f.format(kMid) == fs::Err::Ok, 1);
+            CHECK_EQ(f.mount() == fs::Err::Ok, 1);
+            CHECK_EQ(f.write_file("/a", sv(std::string(3000, 'm'))) == fs::Err::Ok, 1);
+        }
+        fs::Fs narrow(d, kBase, kGrown);
+        CHECK_EQ(narrow.mount() == fs::Err::Ok, 0);
+        fs::Fs g(d, kBase, kGrown, kWide, kMid);
+        CHECK_EQ(g.mount() == fs::Err::Ok, 1);
+        CHECK_EQ(g.mid(), 1);
+        CHECK_EQ(g.grown() || g.wide(), 0);
+        d.reset_counters();
+        d.cut_after(cut);
+        g.grow();
+        const bool lost = d.dead();
+        if (cut < 0) ops = d.ops_done();
+        d.revive();
+        g.unmount();
+        CHECK_EQ(g.mount() == fs::Err::Ok, 1);
+        CHECK_EQ(g.block_count() == kMid || g.block_count() == kGrown, 1);
+        if (cut < 0) CHECK_EQ(g.grown(), 1);
+        CHECK_COND(slurp(g, "/a") == std::string(3000, 'm'));
+        if (cut >= 0 && (!lost || cut > ops)) break;
+    }
+    CHECK_COND(ops > 0);
+}
+
 // ---- The boot sequence (k2/core/fs_grow.hpp) ------------------------------------------------------------------------
 
 // The RAM disk behind the flash guard: a program or erase of a run block (90..144) before the run is open is refused
@@ -170,31 +206,25 @@ struct RunIo final : ringlog::Io {
     bool erase_sector(std::uint32_t a) override { std::memset(&d.at(a), 0xFF, flash::kSectorSize); return true; }
 };
 
-// Records of an earlier grown layout left in both rings: 3 card records (two sectors), 2 Black Box records.
+// Records of an earlier grown layout left in the debug ring: 3 large ones (three sectors), 2 small ones.
 void stage_rings(GuardedDisk& d) {
     RunIo io(d);
-    ringlog::Ring cards(io, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
     ringlog::Ring bb(io, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
-    cards.scan();
     bb.scan();
     const std::uint8_t rec[1500] = {7};
-    for (int i = 0; i < 3; ++i) CHECK_EQ(cards.append(1, rec), 1);
+    for (int i = 0; i < 3; ++i) CHECK_EQ(bb.append(1, rec), 1);
     for (int i = 0; i < 2; ++i) CHECK_EQ(bb.append(1, {rec, 64}), 1);
 }
 
-// The rings as the next boot scans them: the records of each, nothing dirty.
-void check_rings(GuardedDisk& d, unsigned card_recs, unsigned bb_recs) {
+// The ring as the next boot scans it: its records (large + small), nothing dirty.
+void check_rings(GuardedDisk& d, unsigned large, unsigned small) {
     RunIo io(d);
-    ringlog::Ring cards(io, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);
     ringlog::Ring bb(io, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
-    cards.scan();
     bb.scan();
-    unsigned nc = 0, nb = 0;
-    cards.each([&](const ringlog::Record&) { ++nc; return true; });
+    unsigned nb = 0;
     bb.each([&](const ringlog::Record&) { ++nb; return true; });
-    CHECK_EQ(nc, card_recs);
-    CHECK_EQ(nb, bb_recs);
-    CHECK_EQ(cards.dirty() + bb.dirty(), 0u);
+    CHECK_EQ(nb, large + small);
+    CHECK_EQ(bb.dirty(), 0u);
 }
 
 // A 90-block volume as the device has it today: the legacy wipe done, a few files. `churn` rewrites of a small root
@@ -304,7 +334,7 @@ void test_our_rings_do_not_block_the_grow() {
         check_rings(d, 3, 2);
         CHECK_EQ(d.violations, 0);
     }
-    const std::uint32_t blank_card = flash::kCardRingBase + 5 * flash::kSectorSize;
+    const std::uint32_t blank_card = flash::kBbRingBase + 10 * flash::kSectorSize;   // a blank debug-ring sector
     {   // a foreign byte in a blank ring sector
         GuardedDisk d;
         make_base_volume(d);
@@ -319,11 +349,11 @@ void test_our_rings_do_not_block_the_grow() {
         CHECK_EQ(r.addr, blank_card);
         CHECK_EQ(env.opens, 0);
     }
-    {   // a Black Box header in the card ring is not the card ring's own
+    {   // a card-ring header in the debug ring is not the debug ring's own
         GuardedDisk d;
         make_base_volume(d);
         RunIo io(d);
-        ringlog::Ring wrong(io, blank_card, 1, flash::kBbRingKind);
+        ringlog::Ring wrong(io, blank_card, 1, flash::kCardRingKind);
         wrong.scan();
         CHECK_EQ(wrong.append(1, {reinterpret_cast<const std::uint8_t*>("ab"), 2}), 1);
         fs::Fs f(d, kBase, kGrown);
@@ -357,7 +387,7 @@ void test_reclaim_frees_the_volume_part() {
     const std::uint32_t a0 = flash::fs_block_addr(flash::kFsBlocks + 2), a1 = flash::fs_block_addr(flash::kFsVolumeBlocks - 1);
     d.at(a0 + 9) = 0x01;
     d.at(a1) = 0x02;
-    const std::vector<std::uint8_t> rings(&d.at(flash::kCardRingBase), &d.at(flash::kCardRingBase) + flash::kRingSectors * flash::kSectorSize);
+    const std::vector<std::uint8_t> rings(&d.at(flash::kBbRingBase), &d.at(flash::kBbRingBase) + flash::kRingSectors * flash::kSectorSize);
     const std::vector<std::uint8_t> base(d.ram.image().begin(), d.ram.image().begin() + kBase * fs::kBlockSize);
     {
         fs::Fs f(d, kBase, kGrown);
@@ -379,7 +409,7 @@ void test_reclaim_frees_the_volume_part() {
         CHECK_EQ(env.erases, 2);
         CHECK_EQ(fsgrow::first_not_free(env), 0u);
         CHECK_EQ(int(fsgrow::reclaim(f, env, true).outcome), int(fsgrow::Reclaim::NotNeeded));   // nothing left to erase
-        CHECK_EQ(std::equal(rings.begin(), rings.end(), &d.at(flash::kCardRingBase)), 1);
+        CHECK_EQ(std::equal(rings.begin(), rings.end(), &d.at(flash::kBbRingBase)), 1);
         CHECK_EQ(std::equal(base.begin(), base.end(), d.ram.image().begin()), 1);
         CHECK_EQ(d.violations, 0);
     }
@@ -603,6 +633,7 @@ int main() {
     test_fs_refuses_a_foreign_block_count();
     test_grown_volume_uses_the_new_blocks();
     test_wide_volume_mounts_for_the_move();
+    test_mid_volume_mounts_and_grows();
     test_blank_run_grows();
     test_data_in_the_run_blocks_the_grow();
     test_no_grow_before_the_legacy_wipe();

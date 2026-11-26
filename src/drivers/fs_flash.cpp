@@ -80,21 +80,23 @@ public:
 };
 
 FlashDevice g_dev;
-Fs g_fs(g_dev, kFlashBlocks, kGrownBlocks, kWideBlocks);
+Fs g_fs(g_dev, kFlashBlocks, kGrownBlocks, kWideBlocks, kMidBlocks);
 bool g_formatted = false;
 FlashIo g_io;
-ringlog::Ring g_cards(g_io, flash::kCardRingBase, flash::kCardRingSectors, flash::kCardRingKind);   // read only: the move into /rc
+// The card ring of the layout before (a volume of kMidBlocks): read once, by the move of its cards into /rc.
+ringlog::Ring g_cards(g_io, flash::kOldCardRingBase, flash::kOldCardRingSectors, flash::kCardRingKind);
 ringlog::Ring g_bb(g_io, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
 bool g_rings = false;
 Storage g_storage;
 
+// The debug ring once the volume has its full size and the run is open; on the layout before, only the old card ring.
 void init_rings() {
-    if (g_rings || !g_fs.ready() || !g_fs.grown() || !flash::fs_run_open()) return;
-    g_cards.scan();
+    if (g_rings || !g_fs.ready() || !flash::fs_run_open()) return;
+    if (g_fs.mid() && !g_cards.scanned()) g_cards.scan();
+    if (!g_fs.grown()) return;
     g_bb.scan();
     g_rings = true;
-    K2LOG("[RING] cards: live=%u blank=%u dirty=%u  bb: live=%u blank=%u dirty=%u", g_cards.live(), g_cards.blank(), g_cards.dirty(),
-          g_bb.live(), g_bb.blank(), g_bb.dirty());
+    K2LOG("[RING] debug ring: live=%u blank=%u dirty=%u", g_bb.live(), g_bb.blank(), g_bb.dirty());
 }
 
 // The real flash for the grow sequence: memory-mapped blank check, the guard's run switch.
@@ -115,7 +117,6 @@ Fs& instance() { return g_fs; }
 bool formatted_at_boot() { return g_formatted; }
 bool grown() { return flash::fs_run_open(); }
 bool legacy_done() { return g_fs.exists(fsgrow::kLegacyMarker); }
-ringlog::Ring& card_ring() { return g_cards; }
 ringlog::Ring& bb_ring() { return g_bb; }
 bool rings_ready() { return g_rings; }
 
@@ -186,7 +187,7 @@ void grow() {
               r.resumed ? K2_P(" (resumed after a cut)") : "", unsigned(g_fs.used_blocks()));
         break;
     case fsgrow::Outcome::AlreadyGrown:
-        if (g_fs.wide()) K2LOG("[FS] %u blocks, the move into the ring layout waits: rings off", unsigned(g_fs.block_count()));
+        if (!g_fs.grown()) K2LOG("[FS] %u blocks, the move into the debug-ring layout waits", unsigned(g_fs.block_count()));
         break;
     case fsgrow::Outcome::NotBlank:
         K2LOG("[FS] grow skipped: 0x%08X not blank", unsigned(r.addr));
@@ -201,12 +202,12 @@ void grow() {
         break;
     }
     init_rings();
-    g_storage = {g_rings ? Rings::On : r.outcome == fsgrow::Outcome::NotBlank ? Rings::NotFree
+    g_storage = {g_rings || g_fs.mid() ? Rings::On : r.outcome == fsgrow::Outcome::NotBlank ? Rings::NotFree
                  : r.outcome == fsgrow::Outcome::LegacyPending ? Rings::LegacyPending : Rings::Off, r.addr};
-    if (!g_rings)   // every boot while off: cards and Black Box captures are not saved
-        K2LOG("[FS] card/BB storage off: %s 0x%08X%s", g_storage.rings == Rings::NotFree ? K2_P("run not free at") : K2_P("state"),
+    if (g_storage.rings != Rings::On)   // every boot while off: Black Box and PD transition captures are not saved
+        K2LOG("[FS] debug ring off: %s 0x%08X%s", g_storage.rings == Rings::NotFree ? K2_P("run not free at") : K2_P("state"),
               unsigned(g_storage.rings == Rings::NotFree ? r.addr : unsigned(g_storage.rings)),
-              g_storage.rings == Rings::NotFree && r.addr < flash::kCardRingBase ? K2_P(", run fs reclaim") : "");
+              g_storage.rings == Rings::NotFree && r.addr < flash::kBbRingBase ? K2_P(", run fs reclaim") : "");
 }
 
 Storage storage() { return g_storage; }
@@ -223,13 +224,27 @@ bool move_cards() {
     report_card::hw::store().settle();
     if (g_fs.exists(report_card::kMovedMarker)) return true;
     report_card::RingMove m;
-    if (g_rings)
+    if (g_cards.scanned())   // the layout before only: no other has a card ring
         m = report_card::move_ring(g_cards, report_card::hw::store(),
                                    {scratch::arena() + report_card::kWork, scratch::kSize - report_card::kWork});
     K2LOG("[FS] card ring move: %u cards -> %d", m.cards, int(m.err));
     if (m.err != report_card::Err::Ok) return false;
     const std::uint8_t one = '1';
     return g_fs.write_file(report_card::kMovedMarker, {&one, 1}) == Err::Ok;
+}
+// The layout before, its cards moved (the marker): every old card-ring sector erased, then the volume grows to its full
+// size (one superblock commit). A cut anywhere repeats the erases at the next boot; after the grow the volume is not mid.
+void free_card_ring() {
+    GrowEnv env;
+    unsigned erased = 0;
+    for (unsigned i = 0; i < flash::kOldCardRingSectors; ++i) {
+        const std::uint32_t a = flash::kOldCardRingBase + i * flash::kSectorSize;
+        if (env.blank(a)) continue;
+        if (!env.erase(a)) return;
+        ++erased;
+    }
+    const Err e = g_fs.grow();
+    K2LOG("[FS] card ring freed: %u sectors erased, volume %u blocks: %s", erased, unsigned(g_fs.block_count()), err_name(e));
 }
 }  // namespace
 
@@ -239,7 +254,13 @@ void open_stores() {
     const emlib::Library::Moved m = emlib::Library(g_fs).migrate();
     if (m.files != 0 || m.err != packstore::Err::Ok)
         K2LOG("[FS] packed %u cable files: %s", m.files, packstore::err_name(m.err));
-    report_card::hw::open(move_cards());
+    const bool moved = move_cards();
+    if (moved && g_fs.mid()) {
+        free_card_ring();
+        init_rings();
+    }
+    if (!g_rings && g_storage.rings == Rings::On) g_storage.rings = Rings::Off;   // the layout before, not moved on yet
+    report_card::hw::open(moved);
 }
 
 fsgrow::ReclaimResult reclaim(bool confirm) {

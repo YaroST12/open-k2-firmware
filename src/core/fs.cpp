@@ -81,9 +81,10 @@ int Fs::io_erase(const lfs_config* c, lfs_block_t b) {
     return f.fence_ && b >= f.fence_ ? kIoCorrupt : f.dev_.erase(b);
 }
 
-Fs::Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks, std::uint32_t wide_blocks)
+Fs::Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks, std::uint32_t wide_blocks, std::uint32_t mid_blocks)
     : dev_(dev), blocks_(block_count), grown_(grown_blocks > block_count ? grown_blocks : 0),
-      wide_(wide_blocks > block_count && wide_blocks != grown_ ? wide_blocks : 0) {
+      wide_(wide_blocks > block_count && wide_blocks != grown_ ? wide_blocks : 0),
+      mid_(mid_blocks > block_count && mid_blocks < grown_ ? mid_blocks : 0) {
     cfg_.context = this;
     cfg_.read = io_read;
     cfg_.prog = io_prog;
@@ -111,7 +112,7 @@ Err Fs::mount() {
     // the grown one, then the wide one.
     cfg_.block_count = blocks_;
     int r = lfs_mount(&lfs_, &cfg_);
-    for (const std::uint32_t n : {grown_, wide_}) {
+    for (const std::uint32_t n : {grown_, wide_, mid_}) {
         if (r != LFS_ERR_INVAL || n == 0) continue;
         cfg_.block_count = n;
         r = lfs_mount(&lfs_, &cfg_);

@@ -61,7 +61,9 @@ public:
     // to (grow()). `wide_blocks` (0 = none): an older, larger size that still mounts (so it can be emptied above
     // grown_blocks and shrunk, k2/core/fs_migrate.hpp) but is never formatted or grown to. The device must answer every
     // block below the largest.
-    Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks = 0, std::uint32_t wide_blocks = 0);
+    // `mid_blocks` (0 = none): an older size between the two that mounts and grows to grown_blocks (grow()).
+    Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks = 0, std::uint32_t wide_blocks = 0,
+       std::uint32_t mid_blocks = 0);
     Fs(const Fs&) = delete;
     Fs& operator=(const Fs&) = delete;
 
@@ -109,6 +111,8 @@ public:
     bool grown() const { return grown_ > blocks_ && block_count() == grown_; }
     // Mounted at the older, wider size (wide_blocks): it waits to be shrunk to grown_blocks.
     bool wide() const { return mounted_ && wide_ != 0 && block_count() == wide_; }
+    // Mounted at the older, mid size (mid_blocks): it waits to grow to grown_blocks.
+    bool mid() const { return mounted_ && mid_ != 0 && block_count() == mid_; }
     // Grows the mounted volume to grown_blocks (one superblock commit, atomic: a power cut leaves the old size or the
     // new one). The caller proves first that the new blocks hold nothing that is not ours. A failed commit unmounts
     // and remounts, so the in-memory size never runs ahead of the superblock.
@@ -153,6 +157,7 @@ private:
     std::uint32_t blocks_;
     std::uint32_t grown_;
     std::uint32_t wide_;
+    std::uint32_t mid_;
     std::uint32_t fence_ K2_BSS_INIT(0);
     bool mounted_ K2_BSS_INIT(false);
     bool used_known_ K2_BSS_INIT(false);

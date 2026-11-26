@@ -157,23 +157,30 @@ static_assert(fs_block_map_ok(), "every block is a sector of its own, outside th
 
 // ---- The ring layout of the run ----------------------------------------------------------------
 //
-// littlefs keeps blocks 0..kFsVolumeBlocks-1 (the base range and the first 21 run sectors). The rest of the run holds two
-// append-only ring logs on raw sectors (k2/core/ringlog.hpp), so neither store can take the other's room or the volume's:
-//   report cards  kCardRingBase  22 sectors (44 KB)   64 live cards are 10 sectors, the rest is room to carry them forward
-//                                                     and a 4-sector reserve against power cuts during a carry
-//   Black Box     kBbRingBase    12 sectors (24 KB)   about 2 captures a sector (user, 2026-11-12: least important store)
-// The ring sectors are run sectors: the run's guard covers them (open on proof, never the kept pages). An older unit
-// whose volume grew to all 145 blocks migrates into this layout at boot (k2/core/fs_migrate.hpp).
-inline constexpr std::uint32_t kFsVolumeBlocks = 111;
-inline constexpr unsigned kCardRingSectors = 22;
-inline constexpr unsigned kBbRingSectors = 12;
-inline constexpr std::uint32_t kCardRingBase = fs_block_addr(kFsVolumeBlocks);                    // 0x080EE800
-inline constexpr std::uint32_t kBbRingBase = kCardRingBase + kCardRingSectors * kSectorSize;      // 0x080F9800
-inline constexpr std::uint32_t kRingBase = kCardRingBase;
+// littlefs keeps blocks 0..kFsVolumeBlocks-1 (the base range and the first 39 run sectors): every store lives there as
+// files, the small ones packed (k2/core/packstore.hpp). The top 16 sectors of the run are the one debug ring, an
+// append-only ring log on raw sectors (k2/core/ringlog.hpp) for the Black Box captures and the PD transition captures:
+// newest replaces oldest, and it never takes the volume's room. Its kind byte is the Black Box ring's of the layout before,
+// so the captures of the old 12-sector ring (its top 12 sectors) scan again.
+// The layout before (kFsMidBlocks): a volume of 111 blocks, the report-card ring (22 sectors at kOldCardRingBase) and a
+// Black Box ring of 12. Its cards move into the volume at boot, then those sectors are erased and the volume grows to 129
+// (src/drivers/fs_flash.cpp). An older unit whose volume grew to all 145 blocks shrinks straight to 129
+// (k2/core/fs_migrate.hpp).
+inline constexpr std::uint32_t kFsVolumeBlocks = 129;
+inline constexpr std::uint32_t kFsMidBlocks = 111;
+inline constexpr unsigned kOldCardRingSectors = 22;
+inline constexpr std::uint32_t kOldCardRingBase = fs_block_addr(kFsMidBlocks);                    // 0x080EE800
+inline constexpr unsigned kBbRingSectors = 16;
+inline constexpr std::uint32_t kBbRingBase = fs_block_addr(kFsVolumeBlocks);                      // 0x080F7800
+inline constexpr std::uint32_t kRingBase = kBbRingBase;
 inline constexpr std::uint8_t kCardRingKind = 'C', kBbRingKind = 'B';                            // ringlog sector kind bytes
-inline constexpr unsigned kRingSectors = kCardRingSectors + kBbRingSectors;                       // 34
-static_assert(kFsVolumeBlocks > kFsBlocks && kFsVolumeBlocks + kRingSectors == kFsGrownBlocks, "the rings take the rest of the run");
-static_assert(kBbRingBase + kBbRingSectors * kSectorSize == kFsRunEnd, "the Black Box ring ends below the kept top page");
+inline constexpr unsigned kRingSectors = kBbRingSectors;
+// The sectors of the debug ring that were the old card ring's top: not scanned until the cards moved out of them.
+inline constexpr unsigned kBbRingOldCardSectors = (kOldCardRingBase + kOldCardRingSectors * kSectorSize - kBbRingBase) / kSectorSize;   // 4
+static_assert(kFsVolumeBlocks > kFsMidBlocks && kFsVolumeBlocks + kRingSectors == kFsGrownBlocks, "the debug ring takes the rest of the run");
+static_assert(kBbRingBase + kBbRingSectors * kSectorSize == kFsRunEnd, "the debug ring ends below the kept top page");
+static_assert(kOldCardRingBase + kOldCardRingSectors * kSectorSize == 0x080F9800 && kBbRingOldCardSectors == 4,
+              "the old Black Box ring (12 sectors from 0x080F9800) is the debug ring's top");
 
 // A sector of the run (whether the run is open is the caller's business).
 constexpr bool fs_run_sector(std::uint32_t addr) {

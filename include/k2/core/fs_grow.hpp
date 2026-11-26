@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Growing the littlefs volume from flash::kFsBlocks (90) to flash::kFsVolumeBlocks (111) into the run
-// 0x080E4000..0x080FF7FF (k2/drivers/flash.hpp), only on proof. The rest of the run (blocks 111..144) holds the report-card
-// and Black Box ring logs (k2/core/ringlog.hpp); the proof covers it too: a ring sector must read blank or carry a valid
-// header of that ring's own kind (records of an earlier grown layout stay and scan again after the grow). Pure
+// Growing the littlefs volume from flash::kFsBlocks (90) to flash::kFsVolumeBlocks (129) into the run
+// 0x080E4000..0x080FF7FF (k2/drivers/flash.hpp), only on proof. The rest of the run (blocks 129..144) holds the debug ring
+// (k2/core/ringlog.hpp); the proof covers it too: a ring sector must read blank or carry a valid header of the ring's
+// kind (records of an earlier grown layout stay and scan again after the grow). Pure
 // sequence over k2::fs::Fs and a small environment, host-tested on a RAM disk with power cuts (tests/test_fs_grow.cpp);
 // the real environment is in src/drivers/fs_flash.cpp.
 //
-// mount(): mounts a volume of any size the Fs knows. A grown one (111) or a wide one (145, the layout before the rings,
-// shrunk to 111 by k2/core/fs_migrate.hpp) opens the run (its blocks are ours: only a proven grow or a proven blank
-// format ever wrote such a superblock). When nothing mounts, the format takes 111 blocks only if every page of the run
+// mount(): mounts a volume of any size the Fs knows. A grown one (129), a mid one (111, the card-ring layout, grown by
+// k2::fs::open_stores once its cards moved) or a wide one (145, shrunk to 129 by k2/core/fs_migrate.hpp) opens the run (its
+// blocks are ours: only a proven grow or a proven blank
+// format ever wrote such a superblock). When nothing mounts, the format takes 129 blocks only if every page of the run
 // reads blank (the run opened first), and writes the legacy marker: a blank run holds none of our old raw stores, and the
 // only legacy candidate outside it is the kept top page. Otherwise the format takes 90 blocks.
 //
 // grow(), once per boot after the legacy import and wipe (k2::fs::wipe_legacy):
-//   1. the volume already has 111 blocks (or 145, its shrink pending): open the run, drop a leftover intent, done
+//   1. the volume already has 129 blocks (or 111 / 145, its move pending): open the run, drop a leftover intent, done
 //      (AlreadyGrown)
 //   2. no legacy marker: the run may still hold our old raw stores, wait for the wipe (LegacyPending)
 //   3. no intent yet: every page of the run must read blank, else stop and name the first page that does not
@@ -23,7 +24,7 @@
 // A power cut before the intent leaves the run untouched; after it, the next boot finds the intent and grows without
 // asking the run again, since the only writes there since the proof were the grow's own (the grow's commit may compact
 // the superblock pair into new blocks of the run before the cut). The superblock commit is atomic, so every boot sees
-// 90 or 111 blocks and the same files, never a format.
+// 90 or 129 blocks and the same files, never a format.
 #pragma once
 #include <concepts>
 #include <cstdint>
@@ -47,9 +48,7 @@ concept Env = requires(E& e, std::uint32_t addr) {
 };
 
 // The ring kind a run sector belongs to; 0 for the volume part (blocks kFsBlocks..kFsVolumeBlocks-1).
-constexpr std::uint8_t ring_kind(std::uint32_t a) {
-    return a >= flash::kBbRingBase ? flash::kBbRingKind : a >= flash::kCardRingBase ? flash::kCardRingKind : 0;
-}
+constexpr std::uint8_t ring_kind(std::uint32_t a) { return a >= flash::kBbRingBase ? flash::kBbRingKind : 0; }
 
 // The first run sector in blocks [from, to) the proof does not accept, 0 when none: blank, or a ring sector with a valid
 // header of its own ring.
@@ -68,7 +67,7 @@ template <Env E>
 fs::Err mount(fs::Fs& f, E& e, bool& formatted) {
     formatted = false;
     if (f.mount() == fs::Err::Ok) {
-        if (f.grown() || f.wide()) e.open_run();
+        if (f.grown() || f.wide() || f.mid()) e.open_run();
         return fs::Err::Ok;
     }
     formatted = true;
@@ -96,7 +95,8 @@ template <Env E>
 Result grow(fs::Fs& f, E& e) {
     Result r;
     if (!f.ready()) return r;
-    if (f.grown() || f.wide()) {   // wide: an older grown volume whose move into the ring layout waits (fs_migrate.hpp)
+    // wide / mid: an older grown volume whose move into this layout waits (fs_migrate.hpp; mid: k2::fs::open_stores)
+    if (f.grown() || f.wide() || f.mid()) {
         e.open_run();
         if (f.exists(kIntent)) f.remove(kIntent);
         r.outcome = Outcome::AlreadyGrown;
@@ -150,7 +150,7 @@ ReclaimResult reclaim(fs::Fs& f, E& e, bool confirm) {
     ReclaimResult r;
     if (!f.ready()) return r;
     r.outcome = Reclaim::NotNeeded;
-    if (f.grown() || f.wide()) return r;
+    if (f.grown() || f.wide() || f.mid()) return r;
     if (!f.exists(kLegacyMarker)) {
         r.outcome = Reclaim::LegacyPending;
         return r;

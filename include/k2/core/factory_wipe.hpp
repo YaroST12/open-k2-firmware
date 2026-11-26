@@ -35,8 +35,8 @@ inline constexpr std::uint32_t kMaxSectors = kFsSectors + kLegacySectors;       
 static_assert(kMaxSectors <= 0xFFFF, "the counts travel as u16");
 static_assert(flash::kFsGrownBlocks <= kMaxSectors, "a grown volume fits the same bound");
 static_assert(flash::fs_block_addr(flash::kFsGrownBlocks - 1) + flash::kSectorSize == flash::kBbRingBase + flash::kBbRingSectors * flash::kSectorSize &&
-                  flash::fs_block_addr(flash::kFsVolumeBlocks) == flash::kCardRingBase,
-              "the wipe of a grown unit (blocks 0..144) covers both rings");
+                  flash::fs_block_addr(flash::kFsVolumeBlocks) == flash::kBbRingBase,
+              "the wipe of a grown unit (blocks 0..144) covers the debug ring");
 static_assert(kLegacySectors <= 64, "the proven legacy sectors fit one 64-bit mask");
 
 // Address of file system sector i (ascending); 0 past the end.
@@ -72,18 +72,20 @@ concept Env = requires(E& e, const E& ce, std::uint32_t addr) {
 };
 
 // The ring part of the run is ours whatever this boot mounted: at least one sector carries a valid header of its own ring
-// and every other ring sector reads blank. Read through read16 before anything is erased.
+// and every other ring sector reads blank, in this layout (the debug ring) or the one before (the card ring, then the
+// Black Box ring from 0x080F9800). Read through read16 before anything is erased.
 template <Env E>
-bool rings_ours(const E& e) {
+bool rings_ours_from(const E& e, std::uint32_t base) {
     bool any = false;
-    for (std::uint32_t a = flash::kCardRingBase; a < flash::kFsRunEnd; a += flash::kSectorSize) {
+    for (std::uint32_t a = base; a < flash::kFsRunEnd; a += flash::kSectorSize) {
         std::uint8_t h[ringlog::kSectorHeader];
         for (std::uint32_t k = 0; k < sizeof h; k += 2) {
             const std::uint16_t v = e.read16(a + k);
             h[k] = std::uint8_t(v);
             h[k + 1] = std::uint8_t(v >> 8);
         }
-        if (ringlog::header_ok(h, a >= flash::kBbRingBase ? flash::kBbRingKind : flash::kCardRingKind)) {
+        const bool card = a < flash::kOldCardRingBase + flash::kOldCardRingSectors * flash::kSectorSize;
+        if (ringlog::header_ok(h, base == flash::kOldCardRingBase && card ? flash::kCardRingKind : flash::kBbRingKind)) {
             any = true;
             continue;
         }
@@ -91,6 +93,10 @@ bool rings_ours(const E& e) {
             if (e.read16(a + k) != 0xFFFF) return false;
     }
     return any;
+}
+template <Env E>
+bool rings_ours(const E& e) {
+    return rings_ours_from(e, flash::kBbRingBase) || rings_ours_from(e, flash::kOldCardRingBase);
 }
 
 // `grown`: the flash guard has the run open (a volume grown into it, k2/core/fs_grow.hpp, with the report-card and Black
