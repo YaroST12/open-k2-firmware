@@ -10,7 +10,9 @@
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_store.hpp"
+#include "k2/chargertest/result_layout.hpp"
 #include "k2/ui/kit.hpp"
+#include "k2/ui/result_grid_row.hpp"
 #include "k2/ui/ui_calc.hpp"
 #include "k2/ui/ui_elem.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -174,8 +176,14 @@ private:
     StrBuf<24> note_;
     uint32_t note_until_ = 0;
     Elem foot_;                     // the footer band
-    CardGrid grid_data_;            // the open card's grid lines (cards_grid), built by load_cur
+    CardGrid grid_data_;            // the open card's summary grid lines (cards_grid), when no steps are stored
     UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
+    std::array<charger_test::Step, charger_test::kMaxSteps> steps_{};
+    std::size_t steps_n_ = 0;       // > 0 when per-step results are stored for cur_
+    result_layout::CompactGrid compact_{};
+    std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_{};
+    std::size_t compact_line_n_ = 0;
+    GridRowBuf grid_buf_{};
     kit::ResultGrid grid_;
     // What the visible list rows draw, slot index % kRowSlots, keyed by card number: a paint (and each screenshot strip)
     // reads no card. Cleared by refresh() and by a store write (generation).

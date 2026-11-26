@@ -322,10 +322,10 @@ def _crc16(data):
     return c
 
 
-def decode_card(rec, blob=None):
+def decode_card(rec, blob=None, steps_blob=None):
     # A stored card: 0xA6, type, payload length, 0, payload, CRC. The payload grew with the formats (v5 178, v6 190, v7 196); the
     # length byte says which, and report_card.decode() accepts the lengths of every format. `blob` is the Deep block of a v11
-    # link (expand_card_v2 returns it); it is decoded into out["deep"].
+    # link (expand_card_v2_all returns it); it is decoded into out["deep"]. `steps_blob` is decoded into out["steps"].
     if len(rec) < 6 or rec[0] != 0xA6 or len(rec) != rec[2] + 6:
         raise QrError("report card record is not a stored card (0xA6, length byte, payload, CRC)")
     ln = int.from_bytes(rec[2:3], "little")
@@ -344,6 +344,10 @@ def decode_card(rec, blob=None):
     out["_store_crc_ok"] = ok
     if blob is not None:
         out["deep"] = report_card.decode_deep(blob, out.get("ranges", ()))
+    if steps_blob is not None:
+        dec_steps = report_card.decode_steps(steps_blob)
+        if dec_steps is not None:
+            out["steps"] = dec_steps
     return out
 
 
@@ -493,12 +497,13 @@ def expand_card_v2(b: bytes) -> bytes:
 
 
 def expand_card_v2_deep(b: bytes):
-    """A schema v2 card record -> (the 256-byte v1 record in format 11, the Deep block or None).
-    A v2 record packed before the rebalanced varint existed ends at the CRC: the varint is then absent and reads 0;
-    likewise the v9 spread presence bit and the v10 sweep presence bit. The run's level byte follows only on a Light or
-    Deep card (Medium writes nothing), read when at least a byte is left before the CRC. A Deep card's level byte is followed
-    (v11) by the Deep block when 24 more bits remain: a presence bit, a u12 bit count, then that many bits (the blob form of
-    report_card.decode_deep: u16 LE count + bytes)."""
+    """A schema v2 card record -> (the 256-byte v1 record in current format, the Deep block or None)."""
+    rec, blob, _ = expand_card_v2_all(b)
+    return rec, blob
+
+
+def expand_card_v2_all(b: bytes):
+    """A schema v2 card record -> (the 256-byte v1 record, the Deep block or None, the Steps block or None)."""
     r = BitR(b)
     if r.get(8) != 2:
         raise QrError("not a schema v2 record")
@@ -602,16 +607,25 @@ def expand_card_v2_deep(b: bytes):
     if len(b) * 8 - r.pos >= 24:   # the run's level (v8 spare byte 197), a whole byte: the CRC's padding is at most 7 bits
         rec[p + 197] = r.get(8)
     blob = None
-    if len(b) * 8 - r.pos >= 24 and r.get(1):   # v11: the Deep block (Deep cards only; the CRC's padding is at most 7 bits)
-        nbits = r.get(12)
-        raw = [r.get(1) for _ in range(nbits)]
-        data = bytearray((nbits + 7) // 8)
-        for i, bit in enumerate(raw):
-            data[i >> 3] |= bit << (i & 7)
-        blob = bytes([nbits & 0xFF, nbits >> 8]) + bytes(data)
+    steps_blob = None
+    if len(b) * 8 - r.pos >= 24:
+        if r.get(1):   # v11: the Deep block (Deep cards only; the CRC's padding is at most 7 bits)
+            nbits = r.get(12)
+            raw = [r.get(1) for _ in range(nbits)]
+            data = bytearray((nbits + 7) // 8)
+            for i, bit in enumerate(raw):
+                data[i >> 3] |= bit << (i & 7)
+            blob = bytes([nbits & 0xFF, nbits >> 8]) + bytes(data)
+        if len(b) * 8 - r.pos >= 24 and r.get(1):   # v14: the per-step block
+            snbits = r.get(13)
+            raw = [r.get(1) for _ in range(snbits)]
+            data = bytearray((snbits + 7) // 8)
+            for i, bit in enumerate(raw):
+                data[i >> 3] |= bit << (i & 7)
+            steps_blob = bytes([snbits & 0xFF, snbits >> 8]) + bytes(data)
     rec[254] = r.get(8)      # the v1 record's CRC-16, carried so the integrity check is unchanged
     rec[255] = r.get(8)
-    return bytes(rec), blob
+    return bytes(rec), blob, steps_blob
 
 
 def expand_emk_v2(b: bytes) -> bytes:
@@ -663,7 +677,7 @@ def expand_emk_v2(b: bytes) -> bytes:
 
 
 def decode_card_v2(rec: bytes):
-    return decode_card(*expand_card_v2_deep(rec))
+    return decode_card(*expand_card_v2_all(rec))
 
 
 def decode_emarker_v2(rec: bytes):

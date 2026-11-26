@@ -24,6 +24,8 @@ std::size_t render_json(const Card& c, std::span<char> out);
 // "deep": "<base64url, no padding>" (tools/report_card.py decode_deep and docs/site/r/card.js read it). A block that is empty or
 // not whole is left out, then this is render_json(c, out). The buffer needs kJsonDeepMax with a worst-case block.
 std::size_t render_json(const Card& c, std::span<const std::uint8_t> deep, std::span<char> out);
+// Same with optional per-step results appended as "steps": [...] when non-empty.
+std::size_t render_json(const Card& c, std::span<const std::uint8_t> deep, std::span<const ct::Step> steps, std::span<char> out);
 
 // The same card as compact Markdown for SUMMARY.MD on the USB drive (the style of tools/charger_summary.py,
 // summarize_card): a header, a verdict line, then one line per group that ran, the skipped groups on one line and

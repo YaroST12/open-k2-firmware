@@ -28,6 +28,7 @@
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
+#include "k2/chargertest/report_card_steps.hpp"
 #include "k2/core/fs.hpp"
 #include "k2/core/packstore.hpp"
 
@@ -37,10 +38,15 @@ inline constexpr unsigned kMaxCards = 64;
 inline constexpr std::size_t kRecBytes = 4 + kMaxRecord;                   // stamp + framed card: 260 (+ the Deep block when it has one)
 inline constexpr std::size_t kMaxRec = kRecBytes + deep::kMaxBlob;
 inline constexpr unsigned kMaxDeep = 12;                                    // cards that keep their Deep block (the newest)
+inline constexpr unsigned kMaxStepCards = 16;                               // cards that keep their per-step record (the newest)
+inline constexpr std::uint16_t kStepKeyBit = 0x8000u;                       // packstore key for a card's steps record: card_no | 0x8000
+inline constexpr std::size_t kMaxStepsStore = steps::kMaxBlob < packstore::kMaxData ? steps::kMaxBlob : packstore::kMaxData;
 inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
 inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
-// The work area a Store needs: the packed store's file buffer, then one record.
-inline constexpr std::size_t kWork = packstore::kWork + kMaxRec;
+inline constexpr const char* kStepsRunPath = "/rc.stp";                     // k2-plain: fs path
+// The work area a Store needs: the packed store's file buffer, then one record (or one steps record).
+inline constexpr std::size_t kWorkBuf = kMaxRec > kMaxStepsStore ? kMaxRec : kMaxStepsStore;
+inline constexpr std::size_t kWork = packstore::kWork + kWorkBuf;
 static_assert(kMaxRec <= packstore::kMaxData, "a card with its worst Deep block is one record");
 
 enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full, Busy };   // Busy: the scratch arena is held, retry
@@ -63,16 +69,23 @@ public:
     Err put(Card& c);
     // The same save with the caller's buffer for the card it replaces: prev holds the stored card of the same charger when
     // `had` comes back true. `blk`: the run's Deep block (report_card::deep::build), empty for a run without one.
-    Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
+    // `steps_list`: the run's step list, encoded and stored under card_no | 0x8000 when non-empty and within kMaxStepsStore.
+    Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {});
     // put() into the run file instead of the database (see the header); merge() moves it. A card still staged from an
     // earlier run is merged first.
-    Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {});
+    Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {});
     bool staged() const;
     // The staged card into the database, then the run file goes. Ok when there was none.
     Err merge();
     // The Deep block stored with card `card_no` copied into `buf` (>= deep::kMaxBlob bytes): the bytes it holds, empty when
     // the card has none.
     std::span<const std::uint8_t> ext(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
+    // The encoded steps blob of `card_no` copied into `buf` (>= kMaxStepsStore bytes): empty when none.
+    std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
+    // Decodes the steps of `card_no` into `out`; returns step count (0 when none).
+    std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out) const;
+    // Copies `chunk` (of `chunk_sz` bytes) of `card_no`'s steps blob into `out`; sets `n_out` to copied bytes.
+    Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const;
     Err rename(std::uint16_t card_no, std::string_view name);
     // Fills the charger VID/PID of a card saved without one (backfill from logs); Invalid when the card already has one
     // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
@@ -90,8 +103,8 @@ public:
     packstore::Store& db() { return db_; }
 
 private:
-    // deep: the record carries a Deep block; staged: the record is the run file's
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, staged; };
+    // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged; };
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -103,10 +116,10 @@ private:
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
-    std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
+    std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kWorkBuf); }
     int by_fp(std::uint32_t fp) const;
     int by_no(std::uint16_t no) const;
-    unsigned lowest(bool deep_only) const;
+    unsigned lowest(bool deep_only, bool steps_only = false) const;
     Order order() const;
     // Reads the record of e into rec_buf(); its length (0 when it does not read).
     std::size_t raw(const Ent& e) const;
@@ -118,6 +131,8 @@ private:
     [[gnu::noinline]] std::size_t prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk);
     // The record in rec_buf()[0, n) into the database, then the cap and the Deep-block cap.
     Err commit(std::uint16_t key, std::size_t n);
+    // Commits the steps blob in rec_buf()[0, n) under key | kStepKeyBit and enforces kMaxStepCards.
+    Err commit_steps(std::uint16_t card_no, std::size_t n);
 };
 
 }  // namespace k2::report_card

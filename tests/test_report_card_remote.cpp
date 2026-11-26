@@ -35,6 +35,9 @@ struct Api {
     rc::Err rename(uint16_t n, std::string_view v) { return s.rename(n, v); }
     rc::Err remove(uint16_t n) { return s.remove(n); }
     rc::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return s.set_id(n, v, p); }
+    rc::Err steps_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
+        return s.steps_chunk(n, chunk, chunk_sz, out, n_out);
+    }
 };
 
 static std::vector<uint8_t> call(Api& api, std::vector<uint8_t> req) {
@@ -136,7 +139,33 @@ static void test_set_id() {
     CHECK_EQ(call(api, {rr::kSetId, 4, 0, 0x17, 0x27, 0, 0})[0], int(rc::Err::NotFound));
 }
 
+static void test_steps_chunks() {
+    FakeFlash f; Store s(f); Api api{s};
+    rc::Card c = card(7), prev;
+    bool had = false;
+    std::array<rc::ct::Step, 3> st{};
+    st[0].algorithm = rc::ct::Algorithm::Pd3Fixed; st[0].group = rc::ct::Group::Pd; st[0].pos = 1;
+    st[0].mv = 5000; st[0].measured_mv = 5020; st[0].ma = 3000; st[0].verdict = rc::ct::Verdict::Pass;
+    st[1] = st[0]; st[1].pos = 2; st[1].mv = 9000; st[1].measured_mv = 9010;
+    st[2].algorithm = rc::ct::Algorithm::Qc2; st[2].group = rc::ct::Group::Qc2;
+    st[2].mv = 9000; st[2].measured_mv = 9020; st[2].verdict = rc::ct::Verdict::Pass;
+    CHECK_EQ(int(s.put(c, prev, had, {}, st)), int(rc::Err::Ok));
+    std::vector<uint8_t> blob;
+    for (uint8_t k = 0;; ++k) {
+        auto r = call(api, {rr::kSteps, 1, 0, k});
+        CHECK_EQ(r[0], 0);
+        CHECK_EQ(r[1], k);
+        blob.insert(blob.end(), r.begin() + 2, r.end());
+        if (r.size() - 2 < rr::kChunk) break;
+    }
+    std::array<rc::ct::Step, 4> dec{};
+    CHECK_EQ(rc::steps::decode(blob, dec), 3u);
+    for (size_t i = 0; i < 3; ++i) CHECK_EQ(rc::steps::same(st[i], dec[i]), true);
+    CHECK_EQ(call(api, {rr::kSteps, 99, 0, 0})[0], int(rc::Err::NotFound));
+}
+
 int main() {
+    test_steps_chunks();
     test_set_id();
     test_list_newest_first();
     test_list_pages();

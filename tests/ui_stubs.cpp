@@ -1317,11 +1317,18 @@ std::span<const std::uint8_t> ext(std::uint16_t no) {
     if (scratch::held()) return {};
     return g_cf->store.ext(no, buf);
 }
+std::span<const std::uint8_t> steps_blob(std::uint16_t no, std::span<std::uint8_t> buf) {
+    if (scratch::held()) return {};
+    return g_cf->store.steps_blob(no, buf);
+}
+std::size_t steps(std::uint16_t no, std::span<ct::Step> out) {
+    return scratch::held() ? 0 : g_cf->store.steps(no, out);
+}
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
 int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
-Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
+Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {
     if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
-    const Err e = g_cf->store.put(c, prev, had, blk);
+    const Err e = g_cf->store.put(c, prev, had, blk, steps_list);
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }

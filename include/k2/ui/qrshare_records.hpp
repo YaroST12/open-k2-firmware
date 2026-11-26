@@ -55,6 +55,7 @@
 #include "k2/pd/pd.hpp"
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
+#include "k2/chargertest/report_card_steps.hpp"
 #include "k2/ui/qrshare.hpp"
 
 namespace k2::qrshare::records {
@@ -104,7 +105,10 @@ bool valid_v1(Type type, std::span<const std::uint8_t> rec);
 // `ext` (a card only) is the Deep block of the card (report_card::deep::build / the store's ext view, length prefix included):
 // appended to the stream when the card carries a level byte and the block is whole; anything else is left out. It must not alias
 // `out` (the v2 record of a Deep card is longer than its v1 record).
-std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext = {});
+// `steps_blk` (a card only) is the per-step block (report_card::steps::encode, length prefix included): appended after the Deep
+// block when the whole record fits one code (kMaxCardDeepV2); left out otherwise. Must not alias `out`.
+std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext = {},
+                    std::span<const std::uint8_t> steps_blk = {});
 // The same, packing `rec` into its own front: the share record buffer holds the v2 record afterwards. Returns the new length.
 // (No block: a Deep card with one packs with pack_v2 into a buffer longer than the v1 record.)
 std::size_t pack_v2_in_place(Type type, std::span<std::uint8_t> rec);

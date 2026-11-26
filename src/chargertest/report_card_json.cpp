@@ -133,25 +133,55 @@ std::size_t render_json(const Card& c, std::span<char> out) {
 }
 
 std::size_t render_json(const Card& c, std::span<const std::uint8_t> deep, std::span<char> out) {
-    const std::size_t n = render_json(c, out);
+    return render_json(c, deep, {}, out);
+}
+
+std::size_t render_json(const Card& c, std::span<const std::uint8_t> deep, std::span<const ct::Step> steps, std::span<char> out) {
+    std::size_t n = render_json(c, out);
     constexpr char kKey[] = ",\"deep\":\"";  // k2-plain: copied byte by byte, sizeof
     const std::size_t chars = (deep.size() * 4 + 2) / 3;
-    if (!deep::blob_valid(deep) || n == 0 || n + sizeof kKey + chars + 2 > out.size() || out[n - 1] != '}') return n;   // out of room: the card alone
-    char* p = out.data() + n - 1;   // over the closing brace
-    for (const char ch : kKey) if (ch) *p++ = ch;
-    static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";  // k2-plain: indexed per digit
-    for (std::size_t i = 0; i < deep.size(); i += 3) {
-        const unsigned left = unsigned(deep.size() - i);
-        const std::uint32_t v = std::uint32_t(deep[i]) << 16 | (left > 1 ? std::uint32_t(deep[i + 1]) << 8 : 0u) | (left > 2 ? deep[i + 2] : 0u);
-        *p++ = kAlphabet[v >> 18];
-        *p++ = kAlphabet[v >> 12 & 63];
-        if (left > 1) *p++ = kAlphabet[v >> 6 & 63];
-        if (left > 2) *p++ = kAlphabet[v & 63];
+    if (deep::blob_valid(deep) && n != 0 && n + sizeof kKey + chars + 2 <= out.size() && out[n - 1] == '}') {
+        char* p = out.data() + n - 1;   // over the closing brace
+        for (const char ch : kKey) if (ch) *p++ = ch;
+        static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";  // k2-plain: indexed per digit
+        for (std::size_t i = 0; i < deep.size(); i += 3) {
+            const unsigned left = unsigned(deep.size() - i);
+            const std::uint32_t v = std::uint32_t(deep[i]) << 16 | (left > 1 ? std::uint32_t(deep[i + 1]) << 8 : 0u) | (left > 2 ? deep[i + 2] : 0u);
+            *p++ = kAlphabet[v >> 18];
+            *p++ = kAlphabet[v >> 12 & 63];
+            if (left > 1) *p++ = kAlphabet[v >> 6 & 63];
+            if (left > 2) *p++ = kAlphabet[v & 63];
+        }
+        *p++ = '"';
+        *p++ = '}';
+        *p = '\0';
+        n = std::size_t(p - out.data());
     }
-    *p++ = '"';
-    *p++ = '}';
-    *p = '\0';
-    return std::size_t(p - out.data());
+    if (!steps.empty() && n != 0 && out[n - 1] == '}' && n + 16 <= out.size()) {
+        TextBuf t(out.subspan(n - 1));
+        t.put_raw(K2_PSV(",\"steps\":["));
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            const ct::Step& s = steps[i];
+            const unsigned flags = (s.continuous ? 1u : 0u) | (s.avs ? 2u : 0u) | (s.hunt ? 4u : 0u);
+            K2_TPUT(t, "%s{\"alg\":%u,\"group\":%u,\"pos\":%u,\"verdict\":%u,\"reason\":%u,\"detail\":%u,\"tries\":%u,"
+                       "\"mv\":%u,\"measured_mv\":%u,\"ma\":%u,\"flags\":%u,\"pdo\":%u}",
+                    i ? "," : "", unsigned(s.algorithm), unsigned(s.group), unsigned(s.pos), unsigned(s.verdict),
+                    unsigned(s.reason), unsigned(s.detail), unsigned(s.tries), unsigned(s.mv), unsigned(s.measured_mv),
+                    unsigned(s.ma), flags, unsigned(s.pdo));
+        }
+        t.put("]");
+        if (!t.truncated()) {
+            const std::size_t end = n - 1 + t.size();
+            if (end + 1 < out.size()) {
+                out[end] = '}';
+                out[end + 1] = '\0';
+                return end + 1;
+            }
+        }
+        out[n - 1] = '}';
+        out[n] = '\0';
+    }
+    return n;
 }
 
 namespace {

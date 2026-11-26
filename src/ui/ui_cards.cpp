@@ -11,6 +11,7 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/step_label.hpp"
 #include "k2/drivers/fs_flash.hpp"
+#include "k2/core/scratch.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -693,6 +694,8 @@ void CardsPage::drop_caches() {
     note_no_ = 0;
     cur_no_ = 0;
     grid_no_ = 0;
+    steps_n_ = 0;
+    compact_line_n_ = 0;
     cache_gen_ = rc::hw::generation();
 }
 
@@ -700,7 +703,9 @@ void CardsPage::check_gen() {
     if (rc::hw::generation() != cache_gen_) drop_caches();
 }
 
-int CardsPage::rows() const { return std::max<int>(grid_data_.units, 1); }
+int CardsPage::rows() const {
+    return steps_n_ > 0 ? std::max<int>(int(compact_line_n_), 1) : std::max<int>(grid_data_.units, 1);
+}
 
 // Reads only when the selection moved or the store changed; a refused read (arena held) leaves the last card shown.
 void CardsPage::load_cur() {
@@ -713,7 +718,22 @@ void CardsPage::load_cur() {
     grid_no_ = cur_no_;
     mi_.clear();
     cards_mi_text(rc::deep::read_mi(rc::hw::ext(cur_.card_no)), mi_);
-    cards_grid(cur_, !mi_.view().empty(), ctx_.content.w, grid_data_);
+    steps_n_ = rc::hw::steps(cur_.card_no, steps_);
+    compact_line_n_ = 0;
+    if (steps_n_ > 0) {
+        result_layout::OemNotes oem;
+        oem.vendor = result_layout::vendor_oem_name(cur_.id.vid);
+        char justification[48] = {};
+        if (const auto label = rc::qc_label(cur_); label != rc::QcLabel::None) {
+            rc::qc_label_justification(cur_, justification, sizeof justification);
+            oem.qc_label = rc::qc_label_name(label);
+            oem.qc_why = justification;
+        }
+        compact_line_n_ = result_layout::build_compact(compact_, result_layout::kGridMetrics, compact_lines_,
+                                                       std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
+    } else {
+        cards_grid(cur_, !mi_.view().empty(), ctx_.content.w, grid_data_);
+    }
 }
 
 // The shown card as a share record, then the share view.
@@ -722,7 +742,16 @@ void CardsPage::share_cur() {
     StrBuf<24> title;
     cards_title_text(cur_, title);
     const std::size_t len = qrshare::records::card(cur_, ctx_.ui->share_buffer());
-    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now, rc::hw::ext(cur_.card_no));
+    const auto ext = rc::hw::ext(cur_.card_no);
+    if (steps_n_ > 0 && !scratch::held()) {
+        const scratch::Lease lease("card.share");   // k2-plain: scratch owner tag
+        static_assert(rc::steps::kMaxBlob <= scratch::kSize, "steps blob fits scratch arena");
+        const std::span<std::uint8_t> sbuf(scratch::arena(), rc::steps::kMaxBlob);
+        const std::size_t sn = rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf);
+        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now, ext, sbuf.first(sn));
+        return;
+    }
+    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now, ext);
 }
 
 void CardsPage::enter() {
@@ -954,9 +983,23 @@ void CardsPage::paint_head(kit::Verdict v, std::string_view title, std::string_v
     else put_line(c, kLabelFont, 8, 44, c.w - 16, sub, kDim, kBg);
 }
 
-// One line of the open card's grid; the cells view grid_data_ (built by load_cur), no store read per row.
+// One line of the open card's grid; when steps are stored, delegates to the shared Results grid painter.
 void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
+    if (p.steps_n_ > 0) {
+        const GridRowArgs ga{p.compact_,
+                             std::span<const result_layout::CompactLine>(p.compact_lines_.data(), p.compact_line_n_),
+                             std::span<const charger_test::Step>(p.steps_.data(), p.steps_n_),
+                             {},
+                             nullptr,
+                             false,
+                             false,
+                             true,
+                             -1,
+                             p.row_};
+        build_grid_row(ga, index, p.grid_buf_, out);
+        return;
+    }
     out = {};
     if (index < 0 || index >= p.grid_data_.lines) return;
     const GridLine &ln = p.grid_data_.line[index];
@@ -973,9 +1016,14 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
 
 // The focused unit's lines on screen (its first line kept when the unit is taller than the window), then the changed rows.
 void CardsPage::paint_grid() {
-    grid_.set_count(grid_data_.lines);
-    grid_.show(grid_data_.last_line(row_));
-    grid_.show(grid_data_.first_line(row_));
+    if (steps_n_ > 0) {
+        grid_.set_count(int(compact_line_n_));
+        grid_.show(row_);
+    } else {
+        grid_.set_count(grid_data_.lines);
+        grid_.show(grid_data_.last_line(row_));
+        grid_.show(grid_data_.first_line(row_));
+    }
     PaintBudget *const pbg = ctx_.budget;
     const int room = pbg ? (pbg->spent == 0 ? (1 << 30) : pbg->left()) : (1 << 30);
     const int drawn = grid_.draw_some(room, -1, pbg && pbg->spent != 0);
@@ -998,7 +1046,7 @@ void CardsPage::paint_detail() {
     paint_grid();
 }
 
-[[gnu::noinline]] static void paint_group_rows(const Surface &c, const CardSheet &sh) {
+[[gnu::noinline]] static void paint_group_rows(const Surface &c, const CardSheet &sh, bool has_steps) {
     int16_t y = kDY;
     for (unsigned i = 0; i < sh.n; ++i) {
         const SheetRow &r = sh.row[i];
@@ -1022,7 +1070,8 @@ void CardsPage::paint_detail() {
         y = int16_t(y + r.height());
     }
     gfx_fill(c, 0, y, c.w, 1, kRule);
-    if (y + 14 <= kFooterY) put_line(c, kLabelFont, 8, int16_t(y + 4), c.w - 16, K2_PSV("Per-step results are not stored"), kFaint, kBg);
+    if (!has_steps && y + 14 <= kFooterY)
+        put_line(c, kLabelFont, 8, int16_t(y + 4), c.w - 16, K2_PSV("Per-step results are not stored"), kFaint, kBg);
 }
 
 // Sub-screen of the focused row: every value the card stores for that protocol group or range.
@@ -1031,14 +1080,48 @@ void CardsPage::paint_group() {
     load_cur();
     const rc::Card &cd = cur_;
     row_ = std::clamp(row_, 0, rows() - 1);
-    const Sel sel = sel_at(cd, row_);
+    const bool has_steps = steps_n_ > 0;
+    bool notes = false;
+    Sel sel{};
+    if (has_steps && row_ < int(compact_line_n_)) {
+        const auto ln = compact_lines_[static_cast<size_t>(row_)];
+        const auto &r = compact_.rows[ln.row()];
+        if (r.kind == result_layout::CompactKind::Pd) {
+            result_layout::RowTokens rt;
+            result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
+            for (int k = 0; k < ln.count() && !sel.range; ++k) {
+                const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
+                if (tk.kind) {
+                    for (unsigned i = 0; i < cd.n_ranges && i < rc::kMaxRanges; ++i)
+                        if (cd.range[i].pos == tk.mv) { sel = {true, i}; break; }
+                }
+            }
+        } else if (r.kind == result_layout::CompactKind::Legacy || r.kind == result_layout::CompactKind::Levels ||
+                   r.kind == result_layout::CompactKind::NoQc3Plus) {
+            using A = charger_test::Algorithm;
+            const A raw_alg = static_cast<A>(r.algo);
+            const A alg = raw_alg == A::Qc2ClassB ? A::Qc2
+                        : raw_alg == A::Qc3ClassB ? A::Qc3
+                        : (raw_alg == A::SuperVooc || raw_alg == A::SuperVooc65) ? A::Vooc
+                        : raw_alg;
+            bool matched = false;
+            for (unsigned g = 0; g < rc::kGroups; ++g)
+                if (kGroupAlg[g] == alg) { sel = {false, g}; matched = true; break; }
+            notes = !matched;
+        } else {
+            notes = true;
+        }
+    } else {
+        notes = is_notes(cd, row_);
+        sel = sel_at(cd, row_);
+    }
     StrBuf<24> head;
     cards_title_text(cd, head);
-    if (is_notes(cd, row_)) {   // the facts that are not a protocol's result
+    if (notes) {   // the facts that are not a protocol's result
         paint_head(kit::Verdict::None, K2_PSV("Notes"), head.view(), false, true);
         CardSheet sh;
         cards_notes_sheet(cd, mi_.view(), sh);
-        paint_group_rows(c, sh);
+        paint_group_rows(c, sh, has_steps);
         return;
     }
     StrBuf<32> title;
@@ -1057,7 +1140,7 @@ void CardsPage::paint_group() {
     {
         CardSheet sh;
         cards_sheet(cd, sel.range, sel.idx, sh);
-        paint_group_rows(c, sh);
+        paint_group_rows(c, sh, has_steps);
     }
 }
 

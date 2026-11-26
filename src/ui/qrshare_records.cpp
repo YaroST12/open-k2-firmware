@@ -101,7 +101,8 @@ bool valid_v1(Type type, std::span<const std::uint8_t> rec) {
 // The card record (204 B with v8, 202 B with v7) -> the v2 record. The payload is copied to a local first, so `out` may
 // alias `in` (the varints can run the write pointer a few bytes ahead of the read pointer); an older, shorter record is
 // zero-padded, so its v8 byte reads 0.
-static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext) {
+static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext,
+                                std::span<const std::uint8_t> steps_blk) {
     std::array<std::uint8_t, rc::kPayload> pl{};
     std::memcpy(pl.data(), rec.data() + 4, std::min<std::size_t>(rc::kPayload, rec.size() > 4 ? rec.size() - 4 : 0));
     const std::uint16_t crc16 = rc::detail::get16(rec.data() + rc::kMaxRecord - 2);
@@ -218,18 +219,32 @@ static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std
     // format 12: a Medium card with a block (its Xiaomi section) writes the level byte too (0), so the block has its place behind it
     // A block that would push the record past one code (kMaxCardDeepV2: the v11 worst Deep card fits; a block that also carries the
     // Xiaomi section at its worst may not) is left out whole: the card alone, as for a block that is not whole.
-    const bool fits = rc::deep::blob_valid(ext) &&
-                      w.bits() + 8 + kDeepExtHead + rc::deep::blob_bits(ext) + 16 <= std::min(out.size(), kMaxCardDeepV2) * 8;
-    const bool has_block = p[33] >= 12 && fits;
-    const bool has_level = p[33] >= 8 && (p[rc::off::kV8 + 1] != 0 || has_block);
+    const unsigned cap_bits = unsigned(std::min(out.size(), kMaxCardDeepV2)) * 8u;
+    const bool valid_deep = rc::deep::blob_valid(ext);
+    const unsigned deep_bits = valid_deep ? (1u + 12u + rc::deep::blob_bits(ext)) : 1u;
+    const bool valid_steps = rc::steps::blob_valid(steps_blk);
+    const unsigned steps_bits = valid_steps ? (1u + 13u + rc::steps::blob_bits(steps_blk)) : 0u;
+    const bool want_deep = valid_deep && (p[33] >= 12 || (p[33] >= 8 && p[rc::off::kV8 + 1] == 2));
+    const bool deep_fits = want_deep && w.bits() + 8u + deep_bits + 16u <= cap_bits;
+    const unsigned after_deep = w.bits() + 8u + (deep_fits ? deep_bits : 1u);
+    const bool steps_fits = valid_steps && after_deep + steps_bits + 16u <= cap_bits;
+    const bool has_level = p[33] >= 8 && (p[rc::off::kV8 + 1] != 0 || deep_fits || steps_fits);
     if (has_level) w.put(p[rc::off::kV8 + 1], 8);
-    // format 11: the Deep block after the level byte (a block is whole, or it is left out): presence bit, u12 bit count, the bits.
-    // Format 12: any card's block (a Deep card's parts and / or the Xiaomi section)
-    if (has_level && (p[rc::off::kV8 + 1] == 2 || has_block) && fits) {
-        const unsigned nbits = rc::deep::blob_bits(ext);
-        w.put(1, 1);
-        w.put(nbits, 12);
-        for (unsigned i = 0; i < nbits; i += 8) w.put(ext[2 + i / 8], std::min(8u, nbits - i));
+    if (has_level && (deep_fits || steps_fits)) {
+        if (deep_fits) {
+            const unsigned nbits = rc::deep::blob_bits(ext);
+            w.put(1, 1);
+            w.put(nbits, 12);
+            for (unsigned i = 0; i < nbits; i += 8) w.put(ext[2 + i / 8], std::min(8u, nbits - i));
+        } else {
+            w.put(0, 1);
+        }
+        if (steps_fits) {
+            const unsigned snbits = rc::steps::blob_bits(steps_blk);
+            w.put(1, 1);
+            w.put(snbits, 13);
+            for (unsigned i = 0; i < snbits; i += 8) w.put(steps_blk[2 + i / 8], std::min(8u, snbits - i));
+        }
     }
     w.put(crc16, 16);                           // the v1 record's CRC-16: the integrity check is unchanged
     return w.finish();
@@ -287,9 +302,10 @@ static std::size_t pack_emk_v2(std::span<const std::uint8_t> rec, std::span<std:
     return w.finish();
 }
 
-std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext) {
+std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext,
+                    std::span<const std::uint8_t> steps_blk) {
     if (!valid_v1(type, in)) return 0;
-    if (type == Type::Card) return pack_card_v2(in, out, ext);
+    if (type == Type::Card) return pack_card_v2(in, out, ext, steps_blk);
     return pack_emk_v2(in, out);
 }
 

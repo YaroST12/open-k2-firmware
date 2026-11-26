@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Lossless proof, grid-identity proof, and size / QR-fit measurements for report_card_steps.
+#include "test_util.h"
+#include "card_steps_fixture.h"
+#include "k2/chargertest/report_card.hpp"
+#include "k2/chargertest/report_card_steps.hpp"
+#include "k2/chargertest/report_card_store.hpp"
+#include "k2/chargertest/result_layout.hpp"
+#include "k2/core/packstore.hpp"
+#include "k2/ui/qr.hpp"
+#include "k2/ui/qrshare_link.hpp"
+#include "k2/ui/qrshare_records.hpp"
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace k2;
+namespace ct = charger_test;
+namespace rl = result_layout;
+namespace cs = report_card::steps;
+
+static std::vector<uint8_t> enc(const std::vector<ct::Step>& s) {
+    std::vector<uint8_t> b(cs::kMaxBlob);
+    b.resize(cs::encode(s, b));
+    return b;
+}
+static std::vector<ct::Step> dec(const std::vector<uint8_t>& b) {
+    std::vector<ct::Step> s(ct::kMaxSteps);
+    s.resize(cs::decode(b, s));
+    return s;
+}
+
+static void check_round_trip(const std::vector<ct::Step>& in) {
+    const auto b = enc(in);
+    CHECK_EQ(b.empty(), false);
+    const auto out = dec(b);
+    CHECK_EQ(out.size(), in.size());
+    for (size_t i = 0; i < in.size() && i < out.size(); ++i) CHECK_EQ(cs::same(in[i], out[i]), true);
+}
+
+static void check_same_grid(const std::vector<ct::Step>& in) {
+    const auto out = dec(enc(in));
+    static rl::CompactGrid ga, gb;
+    std::array<rl::CompactLine, rl::kMaxLines> la{}, lb{};
+    const size_t na = rl::build_compact(ga, rl::kGridMetrics, la, in), nb = rl::build_compact(gb, rl::kGridMetrics, lb, out);
+    CHECK_EQ(na, nb);
+    CHECK_EQ(ga.row_count, gb.row_count);
+    for (size_t i = 0; i < na && i < nb; ++i) CHECK_EQ(la[i].raw, lb[i].raw);
+    CHECK_EQ(std::memcmp(ga.rows.data(), gb.rows.data(), sizeof ga.rows), 0);
+    CHECK_EQ(std::memcmp(ga.pool.data(), gb.pool.data(), sizeof ga.pool), 0);
+    for (size_t r = 0; r < ga.row_count; ++r) {
+        rl::RowTokens ta, tb;
+        rl::row_tokens(ga, r, in, {}, ta);
+        rl::row_tokens(gb, r, out, {}, tb);
+        CHECK_EQ(ta.count, tb.count);
+        for (unsigned k = 0; k < ta.count && k < tb.count; ++k) {
+            const rl::Token &a = ta.toks[k], &b = tb.toks[k];
+            CHECK_EQ(std::strcmp(a.text, b.text), 0);
+            CHECK_EQ(int(a.tone), int(b.tone));
+            CHECK_EQ(a.chip == b.chip && a.glue == b.glue && a.kind == b.kind && a.mv == b.mv && a.sweep == b.sweep, true);
+        }
+        CHECK_EQ(std::strcmp(ta.label, tb.label), 0);
+    }
+}
+
+static void test_round_trips() {
+    check_round_trip(stepsfx::example_100w());
+    check_same_grid(stepsfx::example_100w());
+    check_round_trip(stepsfx::pd_only_65w());
+    check_same_grid(stepsfx::pd_only_65w());
+    check_round_trip(stepsfx::realistic_112());
+    check_same_grid(stepsfx::realistic_112());
+    check_round_trip(stepsfx::worst());
+}
+
+static void test_empty_and_malformed() {
+    std::array<ct::Step, 4> o{};
+    CHECK_EQ(cs::decode({}, o), 0u);
+    const uint8_t bad[3] = {9, 0, 0xFF};
+    CHECK_EQ(cs::decode(bad, o), 0u);
+}
+
+static void print_sizes() {
+    const size_t pd = enc(stepsfx::pd_only_65w()).size();
+    const size_t ex = enc(stepsfx::example_100w()).size();
+    const size_t r112 = enc(stepsfx::realistic_112()).size();
+    const size_t wc = enc(stepsfx::worst()).size();
+    std::vector<ct::Step> rep;
+    const auto ex_rows = stepsfx::example_100w();
+    while (rep.size() < ct::kMaxSteps) rep.push_back(ex_rows[rep.size() % ex_rows.size()]);
+    const size_t rep112 = enc(rep).size();
+    std::printf("[sizes] pd-only (7): %zu B | example (26): %zu B | realistic-112: %zu B | repeated-112: %zu B | worst (112): %zu B\n",
+                pd, ex, r112, rep112, wc);
+    std::printf("[sizes] QR link max record: %zu B (v21 level L = %zu chars)\n",
+                qrshare::link::kMaxRecord, qrshare::link::kQrBytes);
+}
+
+static void test_qr_single_code_fit() {
+    auto measure = [](const char* label, const std::vector<ct::Step>& steps) {
+        const auto sblob = enc(steps);
+        report_card::Card c = report_card::build(steps, {}, {}, {.fp = 0x12345678, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 100},
+                                                 {.fw = 0x01020304, .boots = 1, .uptime_s = 10}, ct::State::Done, ct::Reason::None);
+        std::array<uint8_t, report_card::kMaxRecord> v1{};
+        const size_t v1n = report_card::encode_card(v1, c);
+        std::array<uint8_t, qrshare::records::kMaxCardDeepV2> v2{};
+        const size_t v2n = qrshare::records::pack_v2(qrshare::Type::Card, {v1.data(), v1n}, v2, {}, sblob);
+        CHECK_EQ(v2n > 0, true);
+        CHECK_EQ(v2n <= qrshare::link::kMaxRecord, true);
+        std::array<char, qrshare::link::kMaxText + 1> link{};
+        const size_t ln = qrshare::link::encode_v2(qrshare::Type::Card, {v2.data(), v2n}, link);
+        CHECK_EQ(ln > 0, true);
+        CHECK_EQ(ln <= qrshare::link::kQrBytes, true);
+        std::array<uint8_t, qr::buf_len_for(qrshare::link::kMaxVersion)> qcode{}, qtemp{};
+        std::memcpy(qtemp.data(), link.data(), ln);
+        const int mods = qr::encode_placed(qcode.data(), qtemp.data(), ln, qrshare::link::kMaxVersion);
+        CHECK_EQ(mods > 0, true);
+        const int ver = (mods - 17) / 4;
+        CHECK_EQ(ver <= qrshare::link::kMaxVersion, true);
+        std::printf("[qr-fit] %-14s: steps=%3zu (%3zu B) -> v2_rec=%3zu B, link=%3zu chars, QR v%d (<= v%d)\n",
+                    label, steps.size(), sblob.size(), v2n, ln, ver, qrshare::link::kMaxVersion);
+    };
+    measure("pd-only", stepsfx::pd_only_65w());
+    measure("example-26", stepsfx::example_100w());
+    measure("realistic-112", stepsfx::realistic_112());
+}
+
+int main() {
+    test_round_trips();
+    test_empty_and_malformed();
+    test_qr_single_code_fit();
+    print_sizes();
+    return test_report("card_steps");
+}

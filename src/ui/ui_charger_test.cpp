@@ -970,7 +970,7 @@ void ChargerTestSession::capture_identity() {
 [[gnu::noinline]] void ChargerTestSession::save_card_store(std::span<const uint8_t> blk) {
     report_card::Card prev;
     bool had = false;
-    const auto err = report_card::hw::put(card_, prev, had, blk);
+    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps());
     card_retry_ = err == report_card::Err::Busy;
     card_retry_blk_ = static_cast<uint16_t>(blk.size());
     if (err != report_card::Err::Ok) { if (!card_retry_) K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
@@ -2139,16 +2139,6 @@ void ChargerTestPage::announce(const char* words) {
 }
 
 // The footer of the stage (no key names: the strip says what the keys do). Returns its tone; a message takes it on every stage.
-// A range's spec word as a verdict cell: a caution (an inferred limit exceeded) reads amber, nothing judged a dim "-".
-static kit::Verdict range_verdict(specsec::RangeTone t) {
-    switch (t) {
-        case specsec::RangeTone::Pass: return kit::Verdict::Pass;
-        case specsec::RangeTone::Caution: return kit::Verdict::Partial;
-        case specsec::RangeTone::Fail: return kit::Verdict::Fail;
-        case specsec::RangeTone::None: break;
-    }
-    return kit::Verdict::None;
-}
 // The footer of a PD spec check (a Results row or its detail page): what the cell says in words, the verdict's tone.
 [[gnu::noinline]] static FooterTone spec_footer(StrBuf<32>& f, int check, const specsec::Cell& c, bool detail) {
     const char* name = spectext::label(static_cast<pdspec::Check>(check));
@@ -2686,11 +2676,6 @@ constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, 76, 16, Align:
 }
 template <size_t N>
 inline void put_clip(char (&dst)[N], std::string_view s) { put_clip_n(dst, N, s); }
-// The head line of a row whose section differs from the line above opens with a 2 px rule.
-bool section_break(const result_layout::CompactGrid &l, std::span<const result_layout::CompactLine> lines, size_t i) {
-    if (i == 0 || !lines[i].head()) return false;
-    return result_layout::row_section(l, lines[i].row()) != result_layout::row_section(l, lines[i - 1].row());
-}
 // The row-relative token of `rt` that the step in flight stands for: a range or sweep step, the still-pending chip of its
 // (kind, PDO slot), none when that chip is not there; any other step, the still-pending chip of its level, else the first
 // still-pending chip of the row. -1 = none.
@@ -3286,9 +3271,9 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
         } else {
             StrBuf<12> t;
             t.put_u32(static_cast<uint32_t>(s_.delta_n_)).put(K2_P(" changed"));
-            put_clip(cell_txt_[0][0], t.view());
+            put_clip(grid_buf_.txt[0][0], t.view());
             out.label = K2_PSV("Changes");
-            out.cells[0] = {kit::Verdict::None, cell_txt_[0][0], {}};
+            out.cells[0] = {kit::Verdict::None, grid_buf_.txt[0][0], {}};
             out.section = spec_n() > 0;
         }
         out.n = 1;
@@ -3298,64 +3283,24 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     const auto ln = lines_[static_cast<size_t>(index)];
     const size_t r_idx = ln.row();
     const auto &row = layout_.rows[r_idx];
-    if (ln.head() || header) {   // the Steps header repeats the label on a block's continuation line
-        char dec[sizeof cell_lbl_];
-        put_clip(cell_lbl_, strpack::unpack(result_layout::row_label(layout_, r_idx), dec));
-        out.label = cell_lbl_;
+    int running = -1;
+    if (!results && !header) {
+        result_layout::RowTokens rt;
+        result_layout::row_tokens(layout_, r_idx, s_.runner_.steps(), s_.runner_.sweep_view(), rt);
+        running = running_token(rt, row, s_.runner_);
     }
-    result_layout::RowTokens rt;
-    result_layout::row_tokens(layout_, r_idx, s_.runner_.steps(), s_.runner_.sweep_view(), rt);
-    const int running = results || header ? -1 : running_token(rt, row, s_.runner_);
-    // Layout B (a Deep run with its spec stage): a range line reads "PPS | 3.3-21V 5A | spec", the kind as its label, the range's
-    // spec word in a cell of its own. Not while running: the stage has not judged anything yet.
     const bool spec_b = (results || header) && s_.runner_.evidence().spec.shown();
-    uint8_t range_kind = 0, range_pos = 0;
-    int n = 0;
-    for (int k = 0; k < ln.count() && n < kit::kResultMaxCells; ++k) {
-        const size_t ti = static_cast<size_t>(ln.first() + k);
-        const auto &tk = rt.toks[ti];
-        if (tk.glue) continue;
-        std::string_view volts = tk.text, cur;
-        if (tk.chip) {
-            const size_t sp = volts.find(' ');
-            if (sp != std::string_view::npos) { cur = volts.substr(sp + 1); volts = volts.substr(0, sp); }
-        }
-        if (tk.kind && spec_b) {
-            put_clip(cell_txt_[n][0], volts);
-            range_kind = tk.kind;
-            range_pos = static_cast<uint8_t>(tk.mv);
-        } else if (tk.kind) {   // a PD range chip: "PPS 5-11V", "AVS 15-28V"
-            StrBuf<14> w;
-            w.put(result_layout::kind_word(tk.kind)).put_char(' ').put(volts);
-            put_clip(cell_txt_[n][0], w.view());
-        } else {
-            put_clip(cell_txt_[n][0], volts);
-        }
-        out.cells[n].label = cell_txt_[n][0];
-        if (!cur.empty()) {
-            put_clip(cell_txt_[n][1], cur);
-            out.cells[n].current = cell_txt_[n][1];
-        }
-        out.cells[n].verdict = static_cast<int>(ti) == running ? kit::Verdict::Running : tone_verdict(tk.tone);
-        out.cells[n].sweep = tk.sweep;
-        ++n;
-    }
-    bool range_rule = false;   // a 2 px rule above the block's first range line
-    if (range_kind && !header && index > 0 && lines_[static_cast<size_t>(index) - 1].row() == r_idx) {
-        const auto pl = lines_[static_cast<size_t>(index) - 1];
-        range_rule = true;
-        for (int k = pl.first(); k < pl.first() + pl.count(); ++k) range_rule &= rt.toks[static_cast<size_t>(k)].kind == 0;
-    }
-    if (range_kind && n < kit::kResultMaxCells) {
-        strpack::assign_sv(out.label, result_layout::kind_word(range_kind));
-        const specsec::Apdo *p = s_.runner_.spec_apdo().find(range_pos);
-        const specsec::RangeSpec rs = p ? specsec::range_spec(*p) : specsec::RangeSpec{};
-        out.cells[n++] = {range_verdict(rs.tone), specsec::range_word(rs), {}};
-    }
-    out.n = static_cast<uint8_t>(n);
-    out.focus = results && s_.selection_ >= 0 && s_.selection_ < static_cast<int>(line_n_) &&
-                (row.kind == result_layout::CompactKind::Pd ? s_.selection_ == index : lines_[static_cast<size_t>(s_.selection_)].row() == r_idx);
-    out.section = range_rule || (!header && section_break(layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), static_cast<size_t>(index)));
+    const GridRowArgs ga{layout_,
+                         std::span<const result_layout::CompactLine>(lines_.data(), line_n_),
+                         s_.runner_.steps(),
+                         s_.runner_.sweep_view(),
+                         &s_.runner_.spec_apdo(),
+                         spec_b,
+                         header,
+                         results,
+                         running,
+                         s_.selection_};
+    build_grid_row(ga, index, grid_buf_, out);
 }
 
 void ChargerTestPage::paint_results() {
@@ -3636,8 +3581,16 @@ void ChargerTestPage::share_card() {
     report_card::Card card;
     if (!report_card::hw::get(s_.card_no_, card)) return;
     const std::size_t len = qrshare::records::card(card, ctx_.ui->share_buffer());
-    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now,
-                        report_card::hw::ext(s_.card_no_));
+    const auto ext = report_card::hw::ext(s_.card_no_);
+    if (!s_.runner_.steps().empty() && !scratch::held()) {
+        const scratch::Lease lease("ct.share");   // k2-plain: scratch owner tag
+        const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
+        const std::size_t sn = report_card::steps::encode(s_.runner_.steps(), sbuf);
+        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now,
+                            ext, sbuf.first(sn));
+        return;
+    }
+    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now, ext);
 }
 
 void ChargerTestPage::draw_static() {

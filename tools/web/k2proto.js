@@ -1145,6 +1145,22 @@ var K2Proto = (function () {
     }
     return out;
   };
+  K2Remote.prototype.cardsSteps = async function (no) {
+    var raw = [], k = 0;
+    for (;;) {
+      var p = (await this.link.call(CMD.CARDS, [5, no & 255, (no >> 8) & 255, k])).payload;
+      need(p, 1, "cards steps");
+      if (p[0]) return k === 0 ? null : new Uint8Array(raw);
+      need(p, 2, "cards steps");
+      raw = raw.concat(Array.prototype.slice.call(p, 2));
+      if (raw.length >= 2) {
+        var nbits = raw[0] | (raw[1] << 8);
+        if (raw.length >= 2 + ((nbits + 7) >> 3)) return new Uint8Array(raw.slice(0, 2 + ((nbits + 7) >> 3)));
+      }
+      if (p.length - 2 < 48) return new Uint8Array(raw);
+      k++;
+    }
+  };
   // target: "status" | "off" | saved-cable id | "builtin:N" (a built-in cable, N 0..4: generic, EPR 50V, Xiaomi 6A, 3 = retired alias of 4, OnePlus)
   K2Remote.prototype.emSpoof = async function (target) {
     var bi = typeof target === "string" ? /^builtin:(\d+)$/.exec(target) : null;

@@ -397,7 +397,20 @@ static void test_summary_folds_the_vooc_family() {
     CHECK_EQ(j.find("\"SVOOC65\":") != std::string::npos, true);   // the export keeps every group
 }
 
+static void test_json_steps() {
+    rc::Card c{};
+    c.id.fp = 0x11223344; c.card_no = 1; c.runs = 1; c.state = ct::State::Done;
+    std::array<ct::Step, 1> st{};
+    st[0].algorithm = ct::Algorithm::Pd3Fixed; st[0].group = ct::Group::Pd; st[0].pos = 1;
+    st[0].mv = 5000; st[0].measured_mv = 5020; st[0].ma = 3000; st[0].verdict = ct::Verdict::Pass;
+    std::array<char, rc::kJsonMax + 512> jb{};
+    const std::string j(jb.data(), rc::render_json(c, {}, st, jb));
+    CHECK_EQ(j.find("\"steps\":[{\"alg\":") != std::string::npos, true);
+    CHECK_EQ(j.back(), '}');
+}
+
 int main() {
+    test_json_steps();
     test_deep_block_renders();
     test_level_renders();
     test_repeat_renders();
