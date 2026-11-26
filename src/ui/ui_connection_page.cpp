@@ -2550,13 +2550,13 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
 
 void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     static constexpr const char *kNotes[] = {
-        K2_P("read chip, open its details"),
-        K2_P("save read to library"),
-        K2_P("view or arm saved clones"),
-        K2_P("spoof e-marker to charger"),
-        K2_P("identify attached device"),
+        K2_P("Read chip, open its details"),
+        K2_P("Save read to library"),
+        K2_P("View or arm saved clones"),
+        K2_P("Spoof e-marker to charger"),
+        K2_P("Identify attached device"),
 #if K2_TWIN
-        K2_P("store device in twins"),
+        K2_P("Store device in twins"),
 #endif
     };
     static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "an action note is wider than the note box");

@@ -455,6 +455,12 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     std::string_view note_v;
     if (hi && r.h > kRowH && !sp.note.empty()) {
         note_v = sp.data ? fit_data(kLabelFont, sp.note, kNoteMaxPx, nbuf) : fit_text(kLabelFont, sp.note, kNoteMaxPx, nbuf);
+        // Notes read in sentence case: composed notes start with a mid-sentence word, so the painter capitalises.
+        if (note_v[0] >= 'a' && note_v[0] <= 'z' && note_v.size() <= sizeof nbuf) {
+            if (note_v.data() != nbuf) std::copy(note_v.begin(), note_v.end(), nbuf);
+            nbuf[0] = static_cast<char>(note_v[0] - 32);
+            note_v = {nbuf, note_v.size()};
+        }
         hole(kTextX, static_cast<int16_t>(y + kNoteDy), text_width(kLabelFont, note_v), kLabelFont.height);
     }
 

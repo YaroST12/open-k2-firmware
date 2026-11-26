@@ -772,7 +772,7 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 ### 6.3 Row copy
 
 - **Row text.** A name. Sentence case. No verb unless the row is an action (`Start anyway`).
-- **Note.** Lower case start, no full stop, at most 31 characters. It says what the row means or why it is in
+- **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. It says what the row means or why it is in
   its state: `Everything, QC Class B 20V too`, `FAIL: timeout`.
 - **Tail.** A number with no label when the column is obvious (`15`), else a value (`5.0V`), else a short word.
 - **Upper case** only for the alert word, the verdict word, the action verb and pills.
