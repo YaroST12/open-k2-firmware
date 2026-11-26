@@ -65,7 +65,7 @@ CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]
 CMD_APPLE_READ = 0x4A      # lab-only Apple charger readout (SVID 0x05AC): [1] arm + re-request the current contract, [0, part] header (part 0) or one field (1..6)
 CMD_STOP = 0x4B            # no payload, no confirm: cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof -> [active mask, vbus_mv i32, fc_release_busy]
 CMD_OPPO_PROBE = 0x4D      # lab-only OPPO / OnePlus probe (SVID 0x22D9): [0, part] status, [1, flags, steps, 4 x u32] start, [2] stop, [3, flags, mv u16, ma u16] request an advertised point
-CMD_PD_LIMIT = 0x4E       # PD limiter (inline): [0] status, [1, limit_mw u32] arm, [2] off -> 48-byte status (k2/pd/pd_limiter.hpp)
+CMD_PD_LIMIT = 0x4E       # PD limiter (inline): [0] status, [1, limit_mw u32] arm, [2] off, [3, cfg] arm per kind -> 48-byte status; [4] config (k2/pd/pd_limiter.hpp)
 CMD_LEASE = 0x4C           # host dead-man lease: [0] status, [1, seconds u16] set the length (0 = default 30 s, max 600) -> [armed, left_s u16, length_s u16, ended]
 CMD_DFU_ENTER = 0x30      # clear the app marker and reset into the bootloader
 CMD_DEBUG_FAULT = 0x31    # debug: provoke a CPU fault to exercise the [FAULT] handler
@@ -4386,8 +4386,9 @@ def cmd_pd_limit(link, a):
     if payload[0] == LIM_OP_STATUS and s["state"] != "off":
         try:   # firmware before op 4 answers BadArg: the status alone then
             s["config"] = decode_pd_limit_config(link.call(CMD_PD_LIMIT, bytes([LIM_OP_CONFIG])).payload)
-        except RemoteError:
-            pass
+        except RemoteError as e:
+            if e.status != STATUS_BAD_ARG:
+                raise
     return {"pd_limit": s}
 
 

@@ -654,7 +654,7 @@ enum class Cmd : uint8_t {
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
     Stop = 0x4B,            // no payload, no confirm (the safe direction): cancel a charger test, stop FC with the measured 5 V release, release PD, disarm a spoof -> [active mask (k2/core/stop.hpp), vbus_mv i32 LE, fc_release_busy]
     OppoProbe = 0x4D,       // lab-only OPPO / OnePlus probe (SVID 0x22D9, k2/pd/oppo_probe.hpp): [0, part] status, [1, flags, steps, 4 x u32 challenge] start, [2] stop -> encode_oppo part; [3, flags, mv u16, ma u16] request an advertised point -> [err, why, pos, mv u16, ma u16]; a refusal carries its pd::oppo::Refusal
-    PdLimit = 0x4E,         // PD limiter (k2/pd/pd_limiter.hpp), inline: [0] status, [1, limit_mw u32 LE] arm, [2] off -> encode_pd_limit; a refusal carries its pd::LimRefusal
+    PdLimit = 0x4E,         // PD limiter (k2/pd/pd_limiter.hpp), inline: [0] status, [1, limit_mw u32 LE] arm, [2] off, [3, lim_pack] arm per kind -> encode_pd_limit; [4] the armed config (lim_pack); a refusal carries its pd::LimRefusal
     Lease = 0x4C,           // [0] status, or [1, seconds u16 LE] set the length (0 = default 30 s, max 600) -> [armed, left_s u16 LE, length_s u16 LE, ended] (k2/core/lease.hpp)
     DebugFault = 0x31,  // debug: provoke a CPU fault, needs kFaultMagic + kind
     Fc = 0x32,          // active fast-charge trigger, see the layout above
@@ -1512,7 +1512,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::CableR, ShellKind::Ops, shell_ops(kCableReset, kCablePassive, kCableKelvin)},
     {Cmd::IdentifyDevice, ShellKind::Ops, ~uint32_t{1}}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::AppleRead, ShellKind::Ops, ~uint32_t{1}}, {Cmd::OppoProbe, ShellKind::Ops, ~uint32_t{1}},
-    {Cmd::PdLimit, ShellKind::Ops, ~uint32_t{1}}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
+    {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
     {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog)},
