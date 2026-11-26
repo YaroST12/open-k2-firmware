@@ -162,16 +162,25 @@ void ToolsPage::lim_paint() {
         }
     } else {
         // Confirm: the offer and its peak, then CONFIRM (and OFF while a limit is armed) side by side.
+        // A Fixed cut that drops an APDO asks which: the "Cut" row (OK changes it) carries the choice and the offer under it.
         const bool armed = fusb302::limit_status().state != pd::LimState::Off;
-        const int16_t ty = static_cast<int16_t>(y + kSumH);
+        const int16_t sum_h = f.can_keep ? static_cast<int16_t>(kit::kResultRowHCur + kit::kResultSectionH) : kSumH;
+        const int16_t ty = static_cast<int16_t>(y + sum_h);
         const int16_t th = static_cast<int16_t>(std::clamp<int>(c.h - ty - 2, kTicketMinH, kTicketMaxH));
         const int16_t gw = armed ? static_cast<int16_t>(c.w - kOffTicketW) : c.w;
-        const uint32_t sig = mix(mix_u32(mix_init(), static_cast<uint32_t>(y) | (uint32_t(th) << 10) | (uint32_t(armed) << 18) |
-                                                         (uint32_t(c.w) << 19)), sv) | 1u;
+        char ch[limrows::kChoiceMax + 1]{};
+        const std::string_view cv(ch, f.can_keep ? limrows::choice(p, draft_, draft_.keep_cut, ch) : 0);
+        const uint32_t sig = mix(mix(mix_u32(mix_init(), static_cast<uint32_t>(y) | (uint32_t(th) << 10) | (uint32_t(armed) << 18) |
+                                                             (uint32_t(c.w) << 19) | (uint32_t(csel_ == 2) << 31)), sv), cv) | 1u;
         if (act_sig_ != sig) {
             act_sig_ = sig;
-            gfx_fill(c, 0, y, c.w, kSumH, kBg);
-            gfx_text(c, kSmall, 6, static_cast<int16_t>(y + 3), sv, kText, kBg);
+            if (f.can_keep) {
+                const kit::ResultCell cut{kit::Verdict::Noted, cv, sv};
+                kit::draw_result_row(c, y, sum_h, tx::kLimRowCut, &cut, 1, csel_ == 2, true);
+            } else {
+                gfx_fill(c, 0, y, c.w, kSumH, kBg);
+                gfx_text(c, kSmall, 6, static_cast<int16_t>(y + 3), sv, kText, kBg);
+            }
             go_.init({c.x, c.y, gw, c.h}, ty, th);
             off_.init({static_cast<int16_t>(c.x + gw), c.y, static_cast<int16_t>(c.w - gw), c.h}, ty, th);
         }
@@ -247,10 +256,20 @@ void ToolsPage::reset_link() {
 bool ToolsPage::lim_event(Button b) {
     const bool armed = fusb302::limit_status().state != pd::LimState::Off;
     if (view_ == View::Confirm) {
+        // Focus order: the Cut row (when asked), CONFIRM, OFF (while armed).
+        uint8_t order[3], n = 0;
+        if (limrows::forge(shown_pdos(), draft_).can_keep) order[n++] = 2;
+        order[n++] = 0;
+        if (armed) order[n++] = 1;
         if (b == Button::Plus || b == Button::Minus) {
-            const uint8_t to = b == Button::Plus && armed ? 1 : 0;
-            if (to != csel_) drop_confirm();   // another ticket is another question
-            csel_ = to;
+            int at = 0;
+            while (at < n - 1 && order[at] != csel_) at++;
+            at = std::clamp(at + (b == Button::Plus ? 1 : -1), 0, n - 1);
+            if (order[at] != csel_) drop_confirm();   // another ticket is another question
+            csel_ = order[at];
+        } else if (b == Button::Ok && csel_ == 2) {
+            draft_.keep_cut = !draft_.keep_cut;   // the other answer to the cut
+            drop_confirm();
         } else if (b == Button::Ok) {
             if (!apply_limit(csel_ == 1)) {
                 show(View::List);
@@ -298,7 +317,7 @@ bool ToolsPage::lim_event(Button b) {
             if (!pd::lim_config_active(draft_) && !armed) {
                 ctx_.toast.show(FooterTone::Caution, tx::kLimToastNoLimit, ctx_.now);
             } else {
-                csel_ = 0;
+                csel_ = limrows::forge(shown_pdos(), draft_).can_keep ? 2 : 0;   // the cut question first
                 show(View::Confirm);
                 return true;
             }
@@ -327,8 +346,11 @@ Strip ToolsPage::lim_labels() const {
     }
     if (view_ == View::Confirm) {
         const bool armed = fusb302::limit_status().state != pd::LimState::Off;
-        Strip l = list_strip(base_labels(), csel_, armed ? 2 : 1);
-        l[Button::Ok] = csel_ == 0 ? (confirmed_for(1u) ? sl::Confirm : sl::Apply) : (confirmed_for(0u) ? sl::Confirm : sl::Off);
+        const bool cut = limrows::forge(shown_pdos(), draft_).can_keep;
+        const int at = csel_ == 2 ? 0 : csel_ + cut;   // position in Cut, CONFIRM, OFF
+        Strip l = list_strip(base_labels(), at, (armed ? 2 : 1) + cut);
+        if (csel_ == 2) l[Button::Ok] = sl::Change;
+        else l[Button::Ok] = csel_ == 0 ? (confirmed_for(1u) ? sl::Confirm : sl::Apply) : (confirmed_for(0u) ? sl::Confirm : sl::Off);
         return l;
     }
     Strip l = list_strip(base_labels(), lrow_, lim_rows());

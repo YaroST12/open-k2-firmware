@@ -2690,6 +2690,49 @@ static void test_pd_limit_va_lists() {
     CHECK_EQ(g_stub.lim_arm_cfg.avs.max_ma, 2250u);
 }
 
+// User 2026-11-26: a Fixed cut that drops the PPS is asked on Confirm: "drop PPS" (the default) or "keep 20V 0.25A".
+static void test_pd_limit_cut_choice() {
+    Ui &ui = fresh_ui();
+    g_stub.caps = {};
+    g_stub.caps.valid = true; g_stub.caps.num_pdos = 6; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1;
+    const uint32_t w[6] = {(5000u / 50) << 10 | 300u, (9000u / 50) << 10 | 300u, (12000u / 50) << 10 | 300u,
+                           (15000u / 50) << 10 | 300u, (20000u / 50) << 10 | 500u,
+                           0xC0000000u | (110u << 17) | (33u << 8) | 100u};
+    for (int i = 0; i < 6; i++) g_stub.caps.pdos[i] = pd::decode_pdo(w[i]);
+    uint32_t t = open_limit_row(ui, 20000);
+    ui.debug_link(true, t);
+    const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
+    key(Button::Ok);
+    key(Button::Ok);                                          // Fixed volts: 5, 9, 12, 15, Max
+    key(Button::Minus);                                       // 15V
+    key(Button::Ok);
+    key(Button::Ok);
+    key(Button::Plus, 3);
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    key(Button::Ok);                                          // Confirm opens on the Cut row
+    settle(ui, t);
+    CHECK_STR(label(ui, Button::Ok), "Change");
+    key(Button::Ok);                                          // keep instead
+    settle(ui, t);
+    trunc::set_text_hook(nullptr);
+    int drop_n = 0, keep_n = 0, peak_keep = 0;
+    for (const Drawn &d : g_drawn) {
+        drop_n += d.text == "drop PPS";
+        keep_n += d.text == "keep 20V 0.25A";
+        peak_keep += d.text == "5 PDO+PPS, 55W peak";
+    }
+    CHECK_COND(drop_n >= 1 && keep_n >= 1 && peak_keep >= 1);
+    if (!(drop_n && keep_n && peak_keep)) for (const Drawn &d : g_drawn) printf("  drawn y=%d \"%s\"\n", d.y, d.text.c_str());
+    key(Button::Plus);                                        // CONFIRM
+    CHECK_STR(label(ui, Button::Ok), "Apply");
+    key(Button::Ok);
+    CHECK_EQ(g_stub.lim_arms, 1);
+    CHECK_EQ(g_stub.lim_arm_cfg.keep_cut, true);
+    CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 15000u);
+    g_stub.caps = {};
+}
+
 static void test_pd_limit_back_stays_on_tools() {
     Ui &ui = fresh_ui();
     set_caps_65w();
@@ -3341,6 +3384,13 @@ static void test_pd_limit_renders() {
             press(u4, b, ButtonEvent::Short, t += 10);
         t = settle(u4, t);
         dump_panel("pps_cut", rot);
+        u4.debug_link(true, t);
+        for (Button b : {Button::Plus, Button::Plus, Button::Ok}) press(u4, b, ButtonEvent::Short, t += 10);
+        t = settle(u4, t);
+        dump_panel("confirm_cut", rot);
+        press(u4, Button::Ok, ButtonEvent::Short, t += 10);
+        t = settle(u4, t);
+        dump_panel("confirm_keep", rot);
         // The tallest grid: six Fixed (two 40 px rows) and a PPS, on Confirm.
         Ui &u5 = fresh_ui();
         u5.set_rotation(uint8_t(rot), 19000);
@@ -3434,6 +3484,7 @@ int main() {
     test_pd_limit_list_tail();
     test_pd_limit_va_lists();
     test_pd_limit_100w_levels();
+    test_pd_limit_cut_choice();
     test_pd_limit_back_stays_on_tools();
     test_pd_limit_refusals_toast();
     test_pd_limit_no_offers();

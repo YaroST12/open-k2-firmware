@@ -143,12 +143,62 @@ Offer offer_of(std::span<const pd::Pdo> pdos) {
 
 bool offered(const Offer &o, Tech t) { return t == Tech::Fixed || (t == Tech::Pps ? o.pps : o.avs); }
 
-Forged forge(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg) {
-    Forged f;
-    std::array<std::uint32_t, 7> raw{}, out{};
+namespace {
+using Words = std::array<std::uint32_t, 7>;
+std::size_t forge_words(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg, Words &out) {
+    Words raw{};
     const std::size_t rn = std::min(pdos.size(), raw.size());
     for (std::size_t i = 0; i < rn; i++) raw[i] = pdos[i].raw;
-    const std::size_t fn = pd::forge_caps({raw.data(), rn}, cfg, out);
+    return pd::forge_caps({raw.data(), rn}, cfg, out);
+}
+pd::LimConfig with_keep(pd::LimConfig c, bool keep) {
+    c.keep_cut = keep;
+    return c;
+}
+}  // namespace
+
+std::size_t choice(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg, bool keep, std::span<char> out) {
+    Out s{out.first(std::min(out.size(), kChoiceMax))};
+    const Forged d = forge(pdos, with_keep(cfg, false)), k = forge(pdos, with_keep(cfg, true));
+    if (keep) {   // the fixed objects only the keep forge carries: positions d.nfx .. k.nfx-1 of the fixed run
+        s.str(K2_P("keep "));
+        Words w{};
+        const std::size_t n = forge_words(pdos, with_keep(cfg, true), w);
+        std::uint16_t lo = 0, hi = 0;
+        for (std::size_t i = 0, fx = 0; i < n; i++) {
+            if (kind_of(pdos[i].type) != Tech::Fixed) continue;
+            if (fx++ >= d.nfx) {
+                lo = lo ? lo : pdos[i].max_mv;
+                hi = pdos[i].max_mv;
+            }
+        }
+        if (lo != hi) {
+            s.volts(lo, false);
+            s.ch('-');
+        }
+        s.volts(hi, true);
+        s.ch(' ');
+        s.amps(pd::kLimStepMa);
+    } else {
+        s.str(K2_P("drop "));
+        const bool pps = k.pps && !d.pps, avs = k.avs && !d.avs;
+        if (pps) s.str("PPS");
+        if (pps && avs) s.ch('+');
+        if (avs) s.str("AVS");
+    }
+    return s.n;
+}
+
+Forged forge(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg) {
+    Forged f;
+    Words out{};
+    const std::size_t rn = std::min(pdos.size(), out.size());
+    const std::size_t fn = forge_words(pdos, cfg, out);
+    if (rn) {
+        Words other{};
+        const std::size_t on = forge_words(pdos, with_keep(cfg, !cfg.keep_cut), other);
+        f.can_keep = (cfg.keep_cut ? fn > on : on > fn);
+    }
     for (std::size_t i = 0; i < fn; i++) {
         const pd::Pdo p = pd::decode_pdo(out[i]);
         const Tech k = kind_of(p.type);
@@ -183,6 +233,10 @@ void row_of(const Offer &o, Tech t, const pd::LimConfig &cfg, const Forged &f, R
                               (cfg.limit_mw && o.caps && i > 0 && std::uint32_t(o.fx_mv[i]) * o.fx_ma[i] / 1000u > cfg.limit_mw);
             c.badge = !lt.enabled ? Badge::Off : over ? Badge::Over : Badge::Kept;
             if (c.badge == Badge::Kept) put_cur(c, o.fx_ma[i], lt.max_ma, o.caps);
+            else if (over && cfg.keep_cut && i < f.nfx) {   // kept past the cut for an APDO, at one step
+                c.badge = Badge::Kept;
+                put_cur(c, pd::kLimStepMa, 0, true);
+            }
         }
         return;
     }

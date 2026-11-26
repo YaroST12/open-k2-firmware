@@ -36,8 +36,13 @@ struct Forged {
     std::uint32_t peak_mw = 0;   // the highest object's power (the watt ceiling applied)
     Tech cut_by = Tech::Fixed;   // the kind of the first real object the list ends before
     bool cut = false;
+    bool can_keep = false;       // keep_cut saves an APDO the plain cut drops: the confirm asks which
 };
 Forged forge(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg);
+
+// The confirm's cut choice, as a verdict cell label: "drop PPS" (or AVS, PPS+AVS) / "keep 20V 0.25A" (the cut fixed range).
+inline constexpr std::size_t kChoiceMax = 18;
+std::size_t choice(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg, bool keep, std::span<char> out);
 
 enum class Badge : std::uint8_t { Kept, Over, Off, Dropped, None };   // None: the lone "not offered" cell
 inline constexpr int kMaxCells = 7;

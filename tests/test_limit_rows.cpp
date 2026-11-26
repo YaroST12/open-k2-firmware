@@ -85,6 +85,38 @@ void test_fixed_cut_drops_pps() {
     CHECK_STR(sum(o, f, true).c_str(), "4 PDO, 45W peak");
 }
 
+std::string pick(std::span<const pd::Pdo> p, const pd::LimConfig &c, bool keep) {
+    char b[kChoiceMax + 1]{};
+    return std::string(b, choice(p, c, keep, b));
+}
+
+// User 2026-11-26: the confirm asks per apply: drop the PPS, or keep 20 V at one current step so the PPS keeps its place.
+void test_keep_cut_choice() {
+    const auto p = caps100();
+    const Offer o = offer_of(p);
+    pd::LimConfig c{};
+    c.fixed.max_mv = 15000;
+    CHECK_EQ(forge(p, c).can_keep, true);
+    CHECK_STR(pick(p, c, false).c_str(), "drop PPS");
+    CHECK_STR(pick(p, c, true).c_str(), "keep 20V 0.25A");
+    c.keep_cut = true;
+    const Forged f = forge(p, c);
+    CHECK_EQ(f.can_keep, true);
+    CHECK_EQ(int(f.nfx), 5);
+    CHECK_EQ(f.pps, true);
+    Row r;
+    row_of(o, Tech::Fixed, c, f, r);
+    CHECK_STR(cells(r).c_str(), "5V:3A:K 9V:3A:K 12V:3A:K 15V:3A:K 20V:0.25A:K");
+    row_of(o, Tech::Pps, c, f, r);
+    CHECK_STR(cells(r).c_str(), "3.3-11V:5A:K");
+    CHECK_STR(sum(o, f, true).c_str(), "5 PDO+PPS, 55W peak");
+    c = {};
+    c.fixed.max_mv = 9000;   // 12, 15 and 20 V all kept low
+    CHECK_STR(pick(p, c, true).c_str(), "keep 12-20V 0.25A");
+    c.fixed.max_mv = 20000;  // nothing cut: no question
+    CHECK_EQ(forge(p, c).can_keep, false);
+}
+
 void test_pps_cut_and_amps() {
     const auto p = caps100();
     const Offer o = offer_of(p);
@@ -201,6 +233,7 @@ void test_text() {
 int main() {
     test_offer();
     test_fixed_cut_drops_pps();
+    test_keep_cut_choice();
     test_pps_cut_and_amps();
     test_unlimited_peak();
     test_avs_rows();

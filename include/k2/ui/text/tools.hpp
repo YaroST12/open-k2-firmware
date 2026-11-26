@@ -85,8 +85,8 @@ inline constexpr std::string_view kLimToasts[] = {kLimToastNoOffers, kLimToastNo
                                                   kLimToastChargerRefuses};
 static_assert(fits_px_p(kLabelAdv, kLimNoteReset, kit::kNoteMaxPx), "the reset row note is wider than its line");
 // The overview's grid: row labels in the 54 px label strip (S12), the hint line under the grid (a note), the Confirm tickets.
-inline constexpr std::string_view kLimRowApply = K2_PSV("Apply"), kLimRowLink = K2_PSV("Link");
-inline constexpr std::string_view kLimGridLabels[] = {kLimFixed, kLimPps, kLimAvs, kLimRowApply, kLimRowLink};
+inline constexpr std::string_view kLimRowApply = K2_PSV("Apply"), kLimRowLink = K2_PSV("Link"), kLimRowCut = "Cut";
+inline constexpr std::string_view kLimGridLabels[] = {kLimFixed, kLimPps, kLimAvs, kLimRowApply, kLimRowLink, kLimRowCut};
 static_assert(all_fit_p(kLimGridLabels, kLabelAdv, kit::kResultLabelW - 6), "a PD limit row label is wider than the label strip");
 inline constexpr std::string_view kLimHintVolts = K2_PSV("top volts kept, OK: amps");
 inline constexpr std::string_view kLimHintOff = K2_PSV("left out of the offer");
