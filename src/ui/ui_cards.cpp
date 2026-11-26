@@ -467,9 +467,15 @@ void sheet_verdict(CardSheet &s, tone::Tone t, const char *word) {
     const bool ho_bad = c.handover == charger_test::HandoverOutcome::Fault || c.handover == charger_test::HandoverOutcome::Reboot;
     sheet_add(out, K2_P("Handover"), ho_bad ? kError : c.handover != charger_test::HandoverOutcome::NotTried ? kText : kDim,
               pg::stash_str(out.note, sizeof out.note, ho.view()));
-    if (rc::qc_label_text(c, out.text[0], sizeof out.text[0])) { out.texts = 1; sheet_add(out, "QC", kText, out.text[0]); }
+    // Each fact owns a text slot (a packed OPPO note decodes into the next free one): no slot is written twice.
+    auto own = [&](auto fill, const char *key, uint16_t ink) {
+        if (out.texts >= std::size(out.text)) return;
+        char *t = out.text[out.texts];
+        if (fill(t, sizeof out.text[0])) { ++out.texts; sheet_add(out, key, ink, t); }
+    };
+    own([&](char *t, std::size_t n) { return rc::qc_label_text(c, t, n) != 0; }, "QC", kText);
     if (const char *note = rc::oppo_note(c)) sheet_add(out, "OPPO", kDim, note);
-    if (rc::scp_note(c, out.text[1], sizeof out.text[1])) { out.texts = 2; sheet_add(out, "SCP", kDim, out.text[1]); }
+    own([&](char *t, std::size_t n) { return rc::scp_note(c, t, n); }, "SCP", kDim);
     if (!mi.empty())
         if (SheetRow *r = sheet_add(out, K2_P("Xiaomi"), kText, {})) { r->line[0] = mi; r->marked = true; }
 }

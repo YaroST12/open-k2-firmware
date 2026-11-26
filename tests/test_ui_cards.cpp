@@ -711,8 +711,34 @@ static void test_grid_cells() {
     }
 }
 
+// Notes: every fact keeps its own text (the OPPO note decodes into a slot the SCP note must not reuse), one row per counted note.
+static void test_notes_sheet() {
+    rc::Card c = cardfx::grid_mix();
+    c.src_flags = uint8_t(rc::kSrcOppoSvid | (45u << 1));   // OPPO SVID listed, SCP cap 2.25 A
+    c.handover = ct::HandoverOutcome::FellBack; c.handover_ds = 32;
+    CardSheet sh;
+    cards_notes_sheet(c, "55W\x01", sh);
+    CardGrid g;
+    cards_grid(c, true, 208, g);
+    UnitCells cells;
+    cards_unit_cells(c, true, g.units - 1, 208, cells);
+    char want[16];
+    std::snprintf(want, sizeof want, "%u notes", sh.n);
+    CHECK_STR(cells[0].label, want);
+    CHECK_EQ(int(sh.n), 4);   // Handover, OPPO, SCP, Xiaomi
+    std::string all;
+    for (unsigned i = 0; i < sh.n; ++i) {
+        CHECK_EQ(sh.row[i].lines > 0, true);
+        for (unsigned k = 0; k < sh.row[i].lines; ++k) all += std::string(sh.row[i].line[k]) + "|";
+    }
+    CHECK_EQ(all.find("OPPO SVID") != std::string::npos, true);
+    CHECK_EQ(all.find("SCP cap") != std::string::npos, true);
+    CHECK_EQ(all.find("fell back") != std::string::npos, true);
+}
+
 int main() {
     test_grid_cells();
+    test_notes_sheet();
     test_text();
     test_page();
     test_tools_hub_lists_cards();
