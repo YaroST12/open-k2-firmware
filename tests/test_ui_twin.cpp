@@ -237,6 +237,18 @@ void apple_charger() {
         g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
 }
 
+// The device column shows a variable (or battery) sink PDO in the range row, like PPS: "5V" then "var 5-20V 3.2A".
+void test_device_column_shows_variable() {
+    reset();
+    stub_twin_add("Device 65W", {0x0001912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u});
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    CHECK_STR(std::string(ui.twin_page().info_right(0)).c_str(), "5V");
+    CHECK_STR(std::string(ui.twin_page().info_right(1)).c_str(), "var 5-20V 3.2A");
+    CHECK_STR(std::string(ui.twin_page().info_left(1)).c_str(), "PPS 5-20V 3A");
+    press(ui, Button::Back);
+}
+
 void test_source_column_lists_fixed_levels() {
     reset();
     add_three();
@@ -926,6 +938,7 @@ int main() {
     test_detail_opens_and_closes();
     test_delete_confirm();
     test_source_column_lists_fixed_levels();
+    test_device_column_shows_variable();
     test_arm_confirm_run();
     test_reject_is_a_fail();
     test_arm_expires_and_moves();

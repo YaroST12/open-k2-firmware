@@ -15,6 +15,7 @@
 #include "k2/twin/usbdata.hpp"
 #include "k2/ui/home_model.hpp"
 #include "k2/ui/text.hpp"
+#include "k2/ui/twin_rows.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_elem.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -753,17 +754,19 @@ void TwinPage::build_info(const twin::Twin &det) {
         b.put_char(' ');
         put_level(b, ma, 'A');
     };
-    // Right column, wants: the device's sink PDOs.
+    // Right column, wants: the device's sink PDOs. The range row takes its PPS range, else its first variable or battery one.
     StrBuf<24> wfixed, wpps, fixed, pps;
+    pd::Pdo wr{};
     for (std::size_t i = 0; i < det.num_pdos && i < det.pdos.size(); i++) {
         const pd::Pdo p = pd::decode_pdo(det.pdos[i]);
         if (p.type == pd::PdoType::Fixed) {
             if (wfixed.view().size()) wfixed.put_char(' ');
             put_level(wfixed, p.max_mv, 'V');
-        } else if (p.type == pd::PdoType::Pps && wpps.view().empty()) {
-            range(wpps, "PPS ", p.min_mv, p.max_mv, p.max_ma);
+        } else if (wr.type == pd::PdoType::Unknown || (p.type == pd::PdoType::Pps && wr.type != pd::PdoType::Pps)) {
+            wr = p;
         }
     }
+    if (wr.type != pd::PdoType::Unknown) twin_rows::put_range(wpps, wr, static_cast<std::size_t>(kRightRoom / kLabelAdv));   // font 12 at worst
     // Left column, offer: the charger's list now.
     const pd::SourceCaps &caps = pd::active_caps();
     uint32_t lo = 0, hi = 0, ma = 0, mw = 0, plo = 0, phi = 0, pma = 0, nfixed = 0;
