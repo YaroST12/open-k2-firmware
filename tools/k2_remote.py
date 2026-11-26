@@ -1101,17 +1101,52 @@ def render_rings(r):
 RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed",
                     "cards-pending")   # fsgrow::Reclaim
 STORE_OP_RECLAIM = 4
+STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
+
+
+def _fs_store(p, i):
+    return {"files": p[i], "records": int.from_bytes(p[i + 1:i + 3], "little"), "bad": p[i + 3], "blocks": p[i + 4]}
 
 
 def cmd_fs(link, a):
-    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm)."""
+    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm). Op 5 scrub, op 6 check."""
+    if a.fs_cmd == "check":
+        p = link.call(CMD_STORE, bytes([STORE_OP_CHECK])).payload
+        _need(p, 16, "fs check")
+        return {"action": "check", "ok": bool(p[0]), "floor_ok": bool(p[1]), "used": int.from_bytes(p[2:4], "little"),
+                "total": int.from_bytes(p[4:6], "little"), "card_store": _fs_store(p, 6), "cable_store": _fs_store(p, 11)}
+    if a.fs_cmd == "scrub":
+        p = link.call(CMD_STORE, bytes([STORE_OP_SCRUB])).payload
+        _need(p, 10, "fs scrub")
+        return {"action": "scrub", "ok": bool(p[0]), "erased": int.from_bytes(p[1:3], "little"), "merged": p[3],
+                "dups": p[4], "tmps": p[5], "used": int.from_bytes(p[6:8], "little"),
+                "total": int.from_bytes(p[8:10], "little")}
     p = link.call(CMD_STORE, bytes([STORE_OP_RECLAIM, 1] if a.confirm else [STORE_OP_RECLAIM])).payload
     _need(p, 6, "fs reclaim")
     return {"action": "reclaim", "outcome": _name_of(RECLAIM_OUTCOMES, p[0]), "sectors": p[1],
             "addr": int.from_bytes(p[2:6], "little")}
 
 
+def _plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
 def render_fs(r):
+    if r["action"] == "check":
+        lines = [f"check: {'ok' if r['ok'] else 'FAILED'}, {r['used']} of {r['total']} blocks used"
+                 + ("" if r["floor_ok"] else " (storage full: saves refused, the charger-test journal keeps its room)")]
+        for label, s in (("cards", r["card_store"]), ("saved cables", r["cable_store"])):
+            bad = f", {s['bad']} bad" if s["bad"] else ""
+            lines.append(f"{label:<14} {s['records']} in {_plural(s['files'], 'file', 'files')}, "
+                         f"{_plural(s['blocks'], 'block', 'blocks')}{bad}")
+        return "\n".join(lines)
+    if r["action"] == "scrub":
+        parts = [f"{r['erased']} free blocks erased", _plural(r["merged"], "file merged", "files merged")]
+        if r["dups"]:
+            parts.append(_plural(r["dups"], "stale copy dropped", "stale copies dropped"))
+        if r["tmps"]:
+            parts.append(_plural(r["tmps"], "leftover removed", "leftovers removed"))
+        return f"scrub: {'ok' if r['ok'] else 'FAILED'}, {', '.join(parts)}; {r['used']} of {r['total']} blocks used"
     o, n, a = r["outcome"], r["sectors"], r["addr"]
     return {"erased": f"reclaim: erased {n} sectors from 0x{a:08X}; reboot the K2 to grow the volume and turn card/BB storage on",
             "would-erase": f"reclaim: would erase {n} sectors from 0x{a:08X} (the volume part of the run; cards and Black Box "
@@ -6391,6 +6426,8 @@ def build_parser():
     sfr = sfsc.add_parser("reclaim", help="free the volume part of the run when foreign data blocks the grow (card/BB storage "
                           "off); without --confirm it only reports what it would erase")
     sfr.add_argument("--confirm", action="store_true", help="erase (the volume part only; rings and kept pages stay)")
+    sfsc.add_parser("check", help="read-only: blocks used, the journal floor, records / files / bad records per store")
+    sfsc.add_parser("scrub", help="repack the card and saved-cable stores and erase dirty free blocks (refused during a test)")
     sdf = sub.add_parser("dfu", help="reset into the bootloader (clears the app marker)")
     sdf.add_argument("--confirm", action="store_true", required=True,
                      help="required: the K2 stays in DFU until it is flashed again")

@@ -237,4 +237,23 @@ fsgrow::ReclaimResult reclaim(bool confirm) {
     return r;
 }
 
+fsmaint::Check check() {
+    const scratch::Lease lease("fs.check");   // k2-plain: scratch owner tag
+    const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
+    const fsmaint::Check c = fsmaint::check(g_fs, report_card::hw::store().db(), emlib::Library(g_fs).db(), work);
+    K2LOG("[FS] check: ok=%u used=%u/%u floor=%u cards=%u/%u bad=%u cables=%u/%u bad=%u", c.ok, c.used, c.total, c.floor_ok,
+          c.card.records, c.card.files, c.card.bad, c.emk.records, c.emk.files, c.emk.bad);
+    return c;
+}
+
+fsmaint::Scrub scrub() {
+    const scratch::Lease lease("fs.scrub");   // k2-plain: scratch owner tag
+    const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
+    emlib::Library lib(g_fs);
+    const fsmaint::Scrub s = fsmaint::scrub(g_fs, report_card::hw::store().db(), lib.db(), work);
+    K2LOG("[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u", s.ok, s.erased, s.merged, s.dups, s.tmps, s.used,
+          s.total);
+    return s;
+}
+
 }  // namespace k2::fs

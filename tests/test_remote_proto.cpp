@@ -3094,7 +3094,7 @@ static void test_store() {
     check_header(r, 0x60, 3, Status::BadArg, 0);
     CHECK_EQ(f.store_calls, 0);
     // unknown op, bare list with a stray byte, empty payload
-    CHECK_EQ(run(f, request(0x60, 9, {5}), r), 1);
+    CHECK_EQ(run(f, request(0x60, 9, {7}), r), 1);
     check_header(r, 0x60, 9, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 10, {0, 0}), r), 1);
     check_header(r, 0x60, 10, Status::BadLength, 0);
@@ -3118,7 +3118,24 @@ static void test_store() {
     CHECK_EQ(run(f, request(0x60, 16, {4, 1}), r), 1);
     check_header(r, 0x60, 16, Status::Busy, 0);
     CHECK_EQ(f.reclaim_calls, 0);
+    // check: [6] read-only, also while the ports are busy; [ok, floor_ok, used u16, total u16, card x5, emk x5]
+    CHECK_EQ(run(f, request(0x60, 17, {6}), r), 1);
+    check_header(r, 0x60, 17, Status::Ok, 16);
+    check_bytes(r, kRspHeader, {1, 1, 40, 0, 105, 0, 3, 30, 0, 0, 1, 2, 12, 0, 0, 1});   // per store: files, records u16, bad, blocks
+    CHECK_EQ(run(f, request(0x60, 18, {6, 0}), r), 1);
+    check_header(r, 0x60, 18, Status::BadLength, 0);
+    // scrub: [5] writes flash, Busy while the ports are busy; [ok, erased u16, merged, dups, tmps, used u16, total u16]
+    CHECK_EQ(f.scrub_calls, 0);
+    CHECK_EQ(run(f, request(0x60, 19, {5}), r), 1);
+    check_header(r, 0x60, 19, Status::Busy, 0);
+    CHECK_EQ(f.scrub_calls, 0);
     f.ports_busy_value = false;
+    CHECK_EQ(run(f, request(0x60, 20, {5}), r), 1);
+    check_header(r, 0x60, 20, Status::Ok, 10);
+    check_bytes(r, kRspHeader, {1, 4, 0, 2, 1, 0, 38, 0, 105, 0});
+    CHECK_EQ(f.scrub_calls, 1);
+    CHECK_EQ(run(f, request(0x60, 21, {5, 1}), r), 1);
+    check_header(r, 0x60, 21, Status::BadLength, 0);
 }
 
 static void test_charger_test_wire() {

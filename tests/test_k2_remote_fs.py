@@ -69,5 +69,39 @@ class Reclaim(unittest.TestCase):
         self.assertIn("0x080FA000", kr.render("fs", r))
 
 
+# The same vectors as tests/test_remote_proto.cpp (Store ops 5 and 6).
+CHECK = bytes([1, 1, 40, 0, 105, 0, 3, 30, 0, 0, 1, 2, 12, 0, 0, 1])
+SCRUB = bytes([1, 4, 0, 2, 1, 0, 38, 0, 105, 0])
+
+
+class CheckScrub(Reclaim):
+    def test_check(self):
+        sent, r = self.call(["fs", "check"], CHECK)
+        self.assertEqual(sent[:6], bytes([0xA5, 0x4B, 0x60, 1, 1, 6]))
+        self.assertEqual(r["action"], "check")
+        self.assertTrue(r["ok"] and r["floor_ok"])
+        self.assertEqual((r["used"], r["total"]), (40, 105))
+        self.assertEqual(r["card_store"], {"files": 3, "records": 30, "bad": 0, "blocks": 1})
+        self.assertEqual(r["cable_store"], {"files": 2, "records": 12, "bad": 0, "blocks": 1})
+        text = kr.render("fs", r)
+        self.assertIn("check: ok, 40 of 105 blocks used", text)
+        self.assertIn("cards          30 in 3 files", text)
+        self.assertNotIn("bad", text)
+
+    def test_check_flags_bad_records_and_the_floor(self):
+        p = bytearray(CHECK)
+        p[1], p[9] = 0, 2
+        text = kr.render("fs", self.call(["fs", "check"], bytes(p))[1])
+        self.assertIn("storage full", text)
+        self.assertIn("2 bad", text)
+
+    def test_scrub(self):
+        sent, r = self.call(["fs", "scrub"], SCRUB)
+        self.assertEqual(sent[:6], bytes([0xA5, 0x4B, 0x60, 1, 1, 5]))
+        self.assertEqual((r["action"], r["ok"], r["erased"], r["merged"], r["dups"], r["tmps"]), ("scrub", True, 4, 2, 1, 0))
+        self.assertIn("scrub: ok, 4 free blocks erased, 2 files merged, 1 stale copy dropped; 38 of 105 blocks used",
+                      kr.render("fs", r))
+
+
 if __name__ == "__main__":
     unittest.main()

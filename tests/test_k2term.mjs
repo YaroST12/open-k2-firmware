@@ -28,8 +28,8 @@ test("every command has a k2_remote-style name, help and a handler; names are un
   for (const n of ["state", "pdos", "emarker", "identity", "memory", "page", "press", "stop"]) assert.ok(names.includes(n), n);
 });
 
-test("only press, page, stop and action drive the K2", () => {
-  assert.deepEqual(table.filter((c) => c.drives).map((c) => c.name).sort(), ["action", "page", "press", "stop"]);
+test("only press, page, stop, action and fs-scrub drive the K2", () => {
+  assert.deepEqual(table.filter((c) => c.drives).map((c) => c.name).sort(), ["action", "fs-scrub", "page", "press", "stop"]);
 });
 
 test("parse: empty, help, unknown, watch rules", () => {

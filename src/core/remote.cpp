@@ -1362,6 +1362,9 @@ remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
     return {uint8_t(r.outcome), r.sectors, r.addr};
 }
 
+remote::FsScrubInfo Remote::fs_scrub() { return fs::scrub(); }
+remote::FsCheckInfo Remote::fs_check() { return fs::check(); }
+
 remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     storage::Result r;
     switch (op) {

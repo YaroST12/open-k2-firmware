@@ -736,6 +736,19 @@ size_t encode_memory(std::span<uint8_t> out, const MemorySnapshot &s) {
     return w.size();
 }
 
+size_t encode_fs_check(std::span<uint8_t> out, const FsCheckInfo &c) {
+    Writer w(out);
+    w.u8(c.ok ? 1 : 0); w.u8(c.floor_ok ? 1 : 0); w.u16(c.used); w.u16(c.total);
+    for (const fsmaint::StoreCheck &s : {c.card, c.emk}) { w.u8(s.files); w.u16(s.records); w.u8(s.bad); w.u8(s.blocks); }
+    return w.size();
+}
+
+size_t encode_fs_scrub(std::span<uint8_t> out, const FsScrubInfo &s) {
+    Writer w(out);
+    w.u8(s.ok ? 1 : 0); w.u16(s.erased); w.u8(s.merged); w.u8(s.dups); w.u8(s.tmps); w.u16(s.used); w.u16(s.total);
+    return w.size();
+}
+
 size_t encode_power(std::span<uint8_t> out, const PowerSnapshot &s) {
     Writer w(out);
     w.u8(s.state); w.u8(s.force); w.u8(s.bright_now); w.u8(s.bright); w.u8(s.dim_bright);

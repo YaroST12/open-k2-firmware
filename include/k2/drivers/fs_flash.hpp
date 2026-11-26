@@ -11,6 +11,7 @@
 #pragma once
 #include "k2/core/fs.hpp"
 #include "k2/core/fs_grow.hpp"
+#include "k2/core/fs_maint.hpp"
 #include "k2/core/ringlog.hpp"
 #include "k2/drivers/flash.hpp"
 
@@ -60,5 +61,8 @@ struct Storage {
 Storage storage();
 // The reclaim op (k2/core/fs_grow.hpp reclaim()): without `confirm` it only counts. Erased: reboot to grow.
 fsgrow::ReclaimResult reclaim(bool confirm);
+// fs check (read-only) and fs scrub (repacks the card and saved-cable stores, erases dirty free blocks), k2/core/fs_maint.hpp.
+fsmaint::Check check();
+fsmaint::Scrub scrub();
 
 }  // namespace k2::fs
