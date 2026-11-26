@@ -438,14 +438,15 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
     if (tw > 0) gfx_text(c, kLabelFont, 8, tag_y, id.tag, tag_col, ground);
     if (id.focused) draw_drill(c, kTailX, static_cast<int16_t>(l.y + 11), inv ? kOnFocus : kFocusBar);
     if (hw > 0) gfx_text(c, kMid, 8, head_y, id.head.view(), head_col, ground);
-    static constexpr struct { uint16_t fill, ink; } kChipCols[7] = {
+    static constexpr struct { uint16_t fill, ink; } kChipCols[8] = {
         {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
-        {kCautionT, kCaution}, {kBg2, kInk},
+        {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
     };
     for (int i = 0; i < shown; i++) {
         const Ident::Chip &ch = id.chip[i];
         const auto &cc = kChipCols[ch.k];
-        if (ch.k == Ident::Outline) draw_chip_frame(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, ground);
+        if (ch.k == Ident::Plain) draw_chip(c, cx[i], chip_y, ch.t.view(), ground, inv ? kOnFocusDim : cc.ink, 0, ground);
+        else if (ch.k == Ident::Outline) draw_chip_frame(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, ground);
         else draw_chip(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, 0, ground);
     }
     if (lw > 0) gfx_text(c, kLabelFont, 8, line_y, line_v, line_col, ground);

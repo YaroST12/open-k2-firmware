@@ -1792,14 +1792,14 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         const pd::SourceCaps &caps = *d.caps;
         const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
         id.head.put_u32(offers::hero_w(ce.valid, ce.pdp_w, ce.epr_pdp_w, r.src_max_mw)).put_char('W');
-        if (caps.spec_rev == 1 || caps.spec_rev == 2) id.add(pd::wire_revision_name(caps.spec_rev), Ident::Solid);
+        if (caps.spec_rev == 1 || caps.spec_rev == 2) id.add(pd::wire_revision_name(caps.spec_rev), Ident::Plain);
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Outline);
         add_pps_avs(id, sm.pps, sm.avs);
         if (r.request_seen) {
             StrBuf<13> t;   // "21.12V 3.25A"
             put_va(t, r.want_mv, r.want_ma);
-            id.add(t.view(), Ident::Volt);
+            id.add(t.view(), Ident::Plain);
         }
         const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         id.line.put_u32(uint32_t(n_offers)).put(n_offers == 1 ? K2_P(" offer, ID ") : K2_P(" offers, ID "));
@@ -1880,7 +1880,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         put_va(id.head, r.want_mv, r.want_ma);
         const pd::Contract &ct = fusb302::contract();
         const char *st = request_state_name(ct);
-        if (st[0]) id.add(st, ct.ready ? Ident::Ok : Ident::Outline);
+        if (st[0]) id.add(st, ct.ready ? Ident::Plain : Ident::Outline);
         const pd::Pdo *p = r.want_pos > 0 && r.want_pos <= d.caps->num_pdos ? &d.caps->pdos[r.want_pos - 1] : nullptr;
         StrBuf<12> o;
         o.put(p && p->type == pd::PdoType::Pps ? "PPS" : p && p->type == pd::PdoType::Avs ? "AVS" : "PDO").put_u32(uint32_t(r.want_pos));
@@ -2055,9 +2055,9 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
             sl.add("3A?", Ident::Warn);
         } else if (caps.epr) {
             epr_chip = !d.stale_charger;   // a LAST slice loses its chips, so the line keeps EPR then
-            sl.add(K2_P("PD3.1"), Ident::Solid);
+            sl.add(K2_P("PD3.1"), Ident::Plain);
         } else if (caps.spec_rev == 1 || caps.spec_rev == 2) {
-            sl.add(pd::wire_revision_name(caps.spec_rev), Ident::Solid);
+            sl.add(pd::wire_revision_name(caps.spec_rev), Ident::Plain);
         }
         if (best_mv > 0 && best_ma > 0) put_va(sl.line, best_mv, best_ma);
         const pd::Identity &vid = fusb302::vdm().identity;
@@ -2250,7 +2250,7 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
     } else {
         sl.head.put(K2_P("Not read"));
         if (!f.inline_sink && f.vbus_mv >= 0 && f.vbus_mv < raguard::kVbusAttachedMv) {
-            sl.add(K2_P("VCONN OK"), Ident::Ok);
+            sl.add(K2_P("VCONN OK"), Ident::Plain);
             sl.line.put(K2_P("No VBUS"));
         } else if (f.inline_sink) {
             sl.line.put(K2_P("Inline link"));
@@ -2275,7 +2275,7 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
         else if (mv > 0 || ma > 0) put_va(sl.head, mv, ma);
         else sl.head.put(K2_P("Request"));
         const pd::Contract &ct = fusb302::contract();
-        if (ct.ready) sl.add("OK", Ident::Ok);
+        if (ct.ready) sl.add("OK", Ident::Plain);
         if (mv > 0 && ma > 0) {
             put_va(sl.line, mv, ma);
             if (r.src_max_mw > 0) {

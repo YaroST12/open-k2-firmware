@@ -326,8 +326,9 @@ void draw_dashed(const Surface &s, int16_t x0, int16_t x1, int16_t y, uint16_t i
 constexpr int16_t kIdY = kBelowBar, kIdHeadY = kIdY + 2, kIdLineY = kIdY + 30, kIdDashY = kIdY + 44;
 constexpr int16_t kPlaceListY = kIdY + 46;
 struct Ident {
-    // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R)
-    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral };
+    // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R);
+    // Plain: a normal state as dim text, no pill (pills are for exceptions)
+    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain };
     struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     const char *tag = "";   // optional overline in font 12 above the headline (a Link slice: CHARGER, CABLE, DEVICE)
     StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
