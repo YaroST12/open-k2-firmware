@@ -336,13 +336,13 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
         link_box = vertical ? Box{ac, oa, kLinkIconPx, kLinkIconPx} : Box{oa, ac, kLinkIconPx, kLinkIconPx};
         holes[nh++] = link_box;
     }
-    fill_except(s, body, holes, nh, bg);
-    if (active_mast) {   // close the border on the bezel side and the rail's end (divider and end rule are already kFocus)
-        gfx_fill(s, 0, 0, s.w, 1, kFocus);
-        gfx_fill(s, 0, static_cast<int16_t>(s.h - 1), s.w, 1, kFocus);
-        gfx_fill(s, 0, 0, 1, s.h, kFocus);
-        gfx_fill(s, static_cast<int16_t>(s.w - 1), 0, 1, s.h, kFocus);
+    if (active_mast) {   // close the border where the body meets the cell's edge (divider and end rule are already kFocus)
+        if (body.x == 0) { gfx_fill(s, 0, body.y, 1, body.h, kFocus); body.x = 1; body.w--; }
+        if (body.x + body.w == s.w) { gfx_fill(s, static_cast<int16_t>(s.w - 1), body.y, 1, body.h, kFocus); body.w--; }
+        if (body.y == 0) { gfx_fill(s, body.x, 0, body.w, 1, kFocus); body.y = 1; body.h--; }
+        if (body.y + body.h == s.h) { gfx_fill(s, body.x, static_cast<int16_t>(s.h - 1), body.w, 1, kFocus); body.h--; }
     }
+    fill_except(s, body, holes, nh, bg);
     if (linked) paint_link_icon(s, link_box, cell.link, bg, cell.link == pclink::State::Power ? kInk2 : kInk, kFocus);
     if (cell.spot) gfx_fill(s, spot_box.x, spot_box.y, spot_box.w, spot_box.h, cell.spot);
     if (tag_w > 0) {
