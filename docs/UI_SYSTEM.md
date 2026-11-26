@@ -1203,7 +1203,8 @@ Gets and wants block:
   x136 **(system default: the words are font-12 labels, the values font 24, because a close-up primary value is at
   least 24 px)**.
 - No charger: a dim `gets none`, an empty bar, contract a dim `no charger`, no limit text (user decision 2.9/2.10: an
-  empty field is a dim word, never `--`). A listing the policy finds nothing in: contract a dim `no match`. No sink PDOs
+  empty field is a dim word, never `--`). A charger on the plug that has not offered: contract a dim `not offered`; a listing the policy finds nothing in: a dim
+  `no contract`. No sink PDOs
   and no live draw: a dim `draws none`.
 - A device as the source (a dual-role phone alone powering the K2: PDO1 sets Dual-Role Power and USB Communications,
   not inline; `pd::source_is_device`): its 5 V is no charger's offer, so nothing is predicted (`twin_hw::predict`
@@ -1397,10 +1398,17 @@ Sections are split by 2 px rules:
 | name | the name (`fit_data`, external data) |
 | how | `Learned` `inline asked` / `inline sniff` / `device alone`, as the learner stored it (record version 4), dim `not recorded` for an older record; `PD` `rev 3.1 v1.0`, else `rev 3.x` / `rev 2.0` / dim `not read` |
 | identity | `VID:PID` `18D1:4EE7` (dim `not asked`), the vendor on a key-less row, `UFP` / `DFP` product types |
-| sink caps | every sink PDO: `Fixed 5V 3A`, `Var 5-20V 3.2A`, `PPS 3.3-11V 5A`; dim `Sink caps not asked`; `Needs more than 5V` |
+| sink caps | dim `Sink caps not asked` with none; `Needs more than 5V` (the PDOs themselves are the grid above) |
 | Request | `Position 4, Fixed`, `Asked 20V 3.25A`, `Max` when it differs, `Against 20V 3.25A` |
 | modes | `SVIDs FF01 8087`, `Mode SVID VDO` |
 
+- The sink PDOs open the page as the charger results' ResultGrid (`twin_rows::grid_row`, `test_twin_rows`): label strip
+  `PD` with the fixed levels five to a line (`5V 9V 15V` over a `3A` bracket per run of equal current), then a line per
+  range kind (`PPS`, `AVS`, `Var`, `Bat`), two ranges to a line (`3.3-11V` over `5A`; AVS and Bat brackets in W), a 2 px
+  rule above each kind. Every cell is `Noted` (the listed-not-measured look): a capability, never a pass/fail fill.
+- One scroll index runs over the grid lines, then the rows: while it is inside the grid, the grid starts at that line and
+  the rows follow under it; past it the rows own the body. The grid is never pinned (seven levels fill a landscape body).
+- Options not taken: tinting the level a prediction or proof picks, outlining the Request's level. Request stays rows.
 - Units wear the unit colours (`RowSpec::tail_units`, `kit::unit_run`); placeholders are dim words, never `--`.
 - A value too long beside its key wraps to a key-less row (`twin_rows::wrap`): nothing is cut in any rotation
   (`test_ui_no_truncation` walk `twin-details`).

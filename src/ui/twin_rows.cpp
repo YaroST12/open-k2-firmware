@@ -103,6 +103,45 @@ std::size_t wrap(std::string_view text, std::size_t max) {
     return max;
 }
 
+int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &txt) {
+    struct Kind { pd::PdoType type; const char *label; std::uint8_t per_line; };
+    static constexpr Kind kKinds[] = {{pd::PdoType::Fixed, "PD", kit::kResultMaxCells}, {pd::PdoType::Pps, "PPS", 2},
+                                      {pd::PdoType::Avs, "AVS", 2}, {pd::PdoType::Variable, "Var", 2},
+                                      {pd::PdoType::Battery, "Bat", 2}};
+    const std::size_t np = std::min<std::size_t>(t.num_pdos, t.pdos.size());
+    int line = 0;
+    for (const Kind &k : kKinds) {
+        int in_kind = 0;   // PDOs of this kind so far
+        for (std::size_t i = 0; i < np; i++) {
+            const pd::Pdo p = pd::decode_pdo(t.pdos[i]);
+            if (p.type != k.type) continue;
+            const int cell = in_kind % k.per_line;
+            if (cell == 0) line++;
+            const bool mine = line - 1 == index;
+            if (mine) {
+                if (cell == 0) {
+                    out = {};
+                    if (in_kind == 0) {
+                        out.label = k.label;
+                        out.section = line > 1;
+                    }
+                }
+                StrBuf<12> &v = txt.v[static_cast<std::size_t>(cell)], &a = txt.a[static_cast<std::size_t>(cell)];
+                v.clear();
+                a.clear();
+                if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
+                else range_v(v, p);
+                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.put_u32((p.max_mw + 500) / 1000).put_char('W');
+                else home::put_level(a, p.max_ma, 'A');
+                out.cells[cell] = {kit::Verdict::Noted, v.view(), a.view()};
+                out.n = static_cast<uint8_t>(cell + 1);
+            }
+            in_kind++;
+        }
+    }
+    return line;
+}
+
 int row(const twin::Twin &t, int index, Row &out) {
     Emit e{index, 0, out};
     if (e.next("", kFText)) out.val.put(std::string_view(t.name.data()));
@@ -134,13 +173,7 @@ int row(const twin::Twin &t, int index, Row &out) {
     if (const char *w = ufp_word(t.ufp_type())) e.put("UFP", w);
     if (const char *w = dfp_word(t.dfp_type())) e.put("DFP", w);
 
-    e.section();
-    for (std::size_t i = 0; i < t.num_pdos && i < t.pdos.size(); i++) {
-        const pd::Pdo p = pd::decode_pdo(t.pdos[i]);
-        v.clear();
-        put_pdo(v, p);
-        e.lines(tag(p.type), v.view(), kFUnits);   // an odd range ("4.75-21.5V 3.25A") takes a second row
-    }
+    e.section();   // the sink PDOs themselves are the grid's (grid_row)
     if (t.num_pdos == 0) e.put(K2_P("Sink caps"), K2_P("not asked"), kFDim);
     else if (pd::decode_pdo(t.pdos[0]).type == pd::PdoType::Fixed && (t.pdos[0] & twin::kPdoHigherCapability))
         e.put(K2_P("Needs"), K2_P("more than 5V"), kFUnits);

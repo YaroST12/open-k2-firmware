@@ -178,11 +178,7 @@ void TwinPage::draw_static() {
     has_icon_ = !detail_;
     title_bar();
     if (details_) {
-        kit::RowList::clear_body_around(ctx_.content);
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(-1);   // read-only: no focus, PLUS / MINUS move the window
-        ctx_.rows.raw().set_offset(dfirst_);
+        det_sig_ = 0;   // update() lays the grid and the rows out and paints them
     } else if (detail_) {
         pg::clear_body(ctx_.content, kit::kBelowBar);
         det_sig_ = 0;
@@ -416,6 +412,47 @@ void TwinPage::build_details_row(int index, kit::RowSpec &out) {
     out.tail = drow_.val.view();
     out.tail_color = (drow_.flags & twin_rows::kFDim) ? kDim : kText;
     out.tail_units = (drow_.flags & twin_rows::kFUnits) != 0;
+}
+
+void TwinPage::grid_fn(void *self, int index, kit::ResultRowSpec &out) {
+    auto *p = static_cast<TwinPage *>(self);
+    twin_rows::grid_row(p->det_, index, out, p->gtxt_);
+}
+
+// One scroll index over the grid lines, then the rows: inside the grid, the grid starts at that line and the rows follow under
+// it from their top; past it, the rows own the body. The grid is never pinned: a seven-level twin's grid can fill the body.
+void TwinPage::layout_details() {
+    const Surface &s = ctx_.content;
+    kit::ResultRowSpec r;
+    dgrid_n_ = twin_rows::grid_row(det_, -1, r, gtxt_);
+    ctx_.rows.init(s, kit::kBodyY, &TwinPage::row_fn, this);
+    ctx_.rows.set_count(details_rows());
+    ctx_.rows.select(-1);   // read-only: no focus, PLUS / MINUS move the window
+    ctx_.rows.raw().set_offset(0);
+    dmax_ = dgrid_n_ + ctx_.rows.state().max_offset();
+    dfirst_ = std::clamp(dfirst_, 0, dmax_);   // a shorter record (reload) pulls the window back
+    drows_y_ = kit::kBodyY;
+    if (dfirst_ < dgrid_n_) {
+        int y = kit::kBodyY;
+        for (int i = dfirst_; i < dgrid_n_; i++) {
+            twin_rows::grid_row(det_, i, r, gtxt_);
+            if (i == dfirst_) r.section = false;
+            y += kit::result_row_h(r);
+        }
+        // Rows only when one fits under the grid; else the grid takes the body to the bottom.
+        const bool rows_fit = y <= kFooterY - kit::kRowH - kit::kFocusExtra;
+        drows_y_ = static_cast<int16_t>(rows_fit ? y : kFooterY);
+        dgrid_.init(s, kit::kBodyY, drows_y_, &TwinPage::grid_fn, this);
+        dgrid_.set_count(dgrid_n_);
+        dgrid_.set_first(dfirst_);
+        if (rows_fit) {
+            ctx_.rows.init(s, drows_y_, &TwinPage::row_fn, this);
+            ctx_.rows.select(-1);
+        }
+    } else {
+        ctx_.rows.raw().set_offset(dfirst_ - dgrid_n_);
+    }
+    ctx_.rows.invalidate();
 }
 
 void TwinPage::show_details(bool on) {
@@ -870,7 +907,8 @@ void TwinPage::build_info(const twin::Twin &det) {
 
 std::string_view TwinPage::empty_word(int line) const {
     if (line != 3) return "none";
-    return dev_src_ || !have_caps_ ? "no charger" : "no match";   // a listing the policy found nothing in
+    if (have_caps_ && !dev_src_) return "no contract";        // the list's word for Kind::None
+    return wake_ok_ && !dev_src_ ? "not offered" : "no charger";   // a charger waiting on the plug is not "no charger"
 }
 
 int16_t TwinPage::line_h(int i) const {
@@ -919,7 +957,7 @@ void TwinPage::paint_line(int i, int16_t y) {
     case 1: {   // "gets 36W" ... "wants 55W": font 12 words on the font 24 values' baseline
         const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;
         // Both numbers wear the prediction's grade (gets against wants: full, 60 % and over, below); with no prediction yet
-        // gets is a faint "--" and wants stays neutral. No contract and 5 V only grade red.
+        // gets is a dim "none" and wants stays neutral. No contract and 5 V only grade red.
         uint16_t ink = kDim, want_ink = kText;
         if (e && e->have) {
             ink = grade_ink(e->out, det_pdos_ ? det_want_mw_ : e->out.want_mw);   // a Request-only twin: against what it asked
@@ -1122,7 +1160,10 @@ bool TwinPage::on_event(Event e) {
     case Button::Plus:
     case Button::Minus:
         if (details_) {
-            dfirst_ = std::clamp(dfirst_ + (e.button == Button::Plus ? 1 : -1), 0, ctx_.rows.state().max_offset());
+            const int was = dfirst_;
+            dfirst_ = std::clamp(dfirst_ + (e.button == Button::Plus ? 1 : -1), 0, dmax_);
+            if (std::min(was, dfirst_) < dgrid_n_) det_sig_ = 0;   // the grid moves: lay out again
+            else ctx_.rows.raw().set_offset(dfirst_ - dgrid_n_);   // the rows alone scroll
             update(ctx_.now);
             return true;
         }
@@ -1164,7 +1205,7 @@ bool TwinPage::on_event(Event e) {
 }
 
 Strip TwinPage::labels() const {
-    if (details_) return list_strip(base_labels(), dfirst_, ctx_.rows.state().max_offset() + 1);   // OK blank: nothing to act on
+    if (details_) return list_strip(base_labels(), dfirst_, dmax_ + 1);   // OK blank: nothing to act on
     Strip l = list_strip(base_labels(), detail_ ? act_ : sel_, detail_ ? kActions : list_last() + 1);
     sl::Id ok = sl::None;
     if (running() || learn_wait_ || iq_wait_) {
@@ -1224,11 +1265,13 @@ void TwinPage::update(uint32_t now_ms) {
         foot_.valid = true;
     }
     if (details_) {
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(-1);
-        ctx_.rows.raw().set_offset(dfirst_);
-        dfirst_ = ctx_.rows.state().offset;   // a shorter record (reload) pulls the window back
-        ctx_.rows.draw(now_ms, ctx_.budget);
+        if (det_sig_ == 0) {   // opened, scrolled, reloaded or under a new pill: lay out again over a clean body
+            pg::clear_body(ctx_.content, kit::kBelowBar);
+            layout_details();
+            det_sig_ = 1;
+        }
+        if (dfirst_ < dgrid_n_) dgrid_.draw();
+        if (drows_y_ < kFooterY) ctx_.rows.draw(now_ms, ctx_.budget);
     } else if (detail_) {
         paint_detail(now_ms);
     } else {

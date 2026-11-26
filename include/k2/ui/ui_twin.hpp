@@ -51,7 +51,10 @@ public:
     int cursor() const { return sel_; }
     bool in_detail() const { return detail_; }
     bool in_details() const { return details_; }     // the read-only Details page over the detail
-    int details_first() const { return dfirst_; }     // Details rows scrolled off the top
+    int details_first() const { return dfirst_; }     // Details scroll index (grid lines, then rows) off the top
+    int details_max() const { return dmax_; }         // ... its last value
+    int details_grid() const { return dgrid_n_; }     // the sink PDO grid's lines
+    const kit::ResultGrid &details_grid_view() const { return dgrid_; }
     int action() const { return act_; }            // the focused action row of the detail (kActDetails .. kActDelete)
     int first_line() const { return first_; }      // detail lines scrolled off the top
     bool armed() const { return arm_ != Arm::None; }
@@ -161,6 +164,14 @@ private:
     int dfirst_ = 0;                                         // its first shown row (PLUS / MINUS scroll)
     twin::Twin det_{};                                       // the open twin's record, read once on open and on reload()
     twin_rows::Row drow_;                                    // the Details row row_fn is building (RowSpec views point into it)
+    // The Details page scrolls one index over two bands: the sink PDO grid lines first, then the rows (dfirst_ counts both).
+    kit::ResultGrid dgrid_;
+    twin_rows::GridText gtxt_;                               // the grid line grid_fn is building
+    int dgrid_n_ = 0;                                        // grid lines of det_
+    int dmax_ = 0;                                           // the last scroll index (grid lines + the rows' own range)
+    int16_t drows_y_ = kit::kBodyY;                          // where the rows start (under the grid while it shows)
+    static void grid_fn(void *ctx, int index, kit::ResultRowSpec &out);
+    void layout_details();                                   // places the grid and the rows for dfirst_
     uint32_t vbus_sig_ = 0;                                  // proof box VBUS signature (0 = unpainted)
     uint32_t vbus_next_ = 0;
     uint32_t draw_mw_ = 0;                                   // the live draw of a twin with no sink PDOs, as last painted (milliwatts)

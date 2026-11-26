@@ -4,9 +4,11 @@
 // range cell of the detail's facts rows, and the read-only Details page as key / value rows (docs/UI_SYSTEM.md 9.2, 9.10).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 
+#include "k2/ui/kit.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/twin/twin.hpp"
 #include "k2/ui/ui_calc.hpp"
@@ -21,6 +23,15 @@ const char *tag(pd::PdoType t);
 // A range PDO as one facts cell: "var 5-20V 3.2A", "bat 5-20V 60W", "PPS 3.3-11V 5A". The rating goes when the cell would
 // pass `max_cells` characters, so the range itself always shows.
 void put_range(StrBufBase &b, const pd::Pdo &p, std::size_t max_cells);
+
+// The sink PDOs on the Details page as the charger results' ResultGrid (docs/UI_SYSTEM.md 9.10): "PD" fixed levels five to a
+// line ("5V" over a "3A" bracket per run of equal current), then a line per range kind ("PPS", "AVS", "Var", "Bat") with two
+// ranges to a line, a section rule above each kind. Every cell is Noted: a capability the device listed, not a verdict.
+struct GridText {
+    std::array<StrBuf<12>, kit::kResultMaxCells> v, a;   // the cells' views point here
+};
+// Fills grid line `index` (when it exists; `out` views live in `txt`) and returns the number of lines (0: no sink PDOs).
+int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &txt);
 
 // One row of the Details page: `key` dim on the left (empty: a continuation or the name row), `val` right-aligned.
 inline constexpr std::uint8_t kFRule = 1;    // a 2 px section rule above the row

@@ -270,14 +270,21 @@ void test_details_page() {
     CHECK_STR(text_of(ui, 0).c_str(), "Device 65W");
     std::string all;
     for (int i = 0; i < ui.twin_page().list_state().count; i++) all += tail_of(ui, i) + ";";   // keys are packed (K2_P): tails only
-    CHECK_EQ(all.find(";5V 3A;5-20V 3.2A;4, Fixed;20V 3.25A;20V 3.25A;") != std::string::npos, true);
+    CHECK_EQ(all.find(";4, Fixed;20V 3.25A;20V 3.25A;") != std::string::npos, true);
+    CHECK_EQ(all.find("5V 3A") == std::string::npos, true);   // the sink PDOs are the grid's: "PD 5V/3A", "Var 5-20V/3.2A"
+    CHECK_EQ(ui.twin_page().details_grid(), 2);
+    CHECK_EQ(ui.twin_page().details_grid_view().visible(), 2);   // both grid lines on screen, the rows under them
     CHECK_STR(label(ui, Button::Ok), "");
-    const int max = ui.twin_page().list_state().max_offset();
-    CHECK_EQ(max > 0, true);
+    const int max = ui.twin_page().details_max();
+    CHECK_EQ(max >= 2, true);   // at least the two grid lines scroll off
     for (int i = 0; i < max + 2; i++) press(ui, Button::Plus);
     step(ui, 50);
     CHECK_EQ(ui.twin_page().details_first(), max);      // clamped at the last row
-    CHECK_EQ(ui.twin_page().list_state().offset, max);
+    CHECK_EQ(ui.twin_page().list_state().offset, max - 2);   // past the grid the rows own the body
+    for (int i = 0; i < max; i++) press(ui, Button::Minus);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().details_first(), 0);
+    CHECK_EQ(ui.twin_page().list_state().offset, 0);
     press(ui, Button::Back);
     step(ui, 50);
     CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 0);
