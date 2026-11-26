@@ -963,8 +963,21 @@ static void test_learn_path() {
     CHECK_EQ(int(learn_path(false, false, false, true)), int(P::NoPower));       // a device with no charger, not a phone alone
 }
 
+// OK on Link > Sink "Save as twin": what the K2 holds of this attach's device is saved as it is, else the device is asked inline.
+static void test_save_from() {
+    using S = SaveFrom;
+    // identify_current, iq_current, sniffed (identity + Sink_Capabilities + contract), inline_link
+    CHECK_EQ(int(save_from(true, true, true, true)), int(S::Identify));        // the fullest record wins
+    CHECK_EQ(int(save_from(false, true, true, true)), int(S::Interrogated));
+    CHECK_EQ(int(save_from(false, false, true, true)), int(S::Sniffed));
+    CHECK_EQ(int(save_from(false, false, false, true)), int(S::Ask));           // inline, nothing in hand: reset and ask
+    CHECK_EQ(int(save_from(false, false, false, false)), int(S::Nothing));      // not inline: nothing to ask on this link
+    CHECK_EQ(int(save_from(true, false, false, false)), int(S::Identify));
+}
+
 int main() {
     test_learn_path();
+    test_save_from();
     test_from_interrogated();
     test_codec_v3();
     test_same_device();

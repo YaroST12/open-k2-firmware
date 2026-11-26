@@ -183,7 +183,8 @@ STATUS_NAMES = {0: "ok", 1: "unknown command", 2: "bad length", 3: "bad argument
                 5: "needs --confirm: this raises the output above 5 V or drives D+/D-"}
 
 BUTTONS = {"back": 0, "minus": 1, "ok": 2, "plus": 3}
-ACTIONS = {"pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6}
+ACTIONS = {"pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
+           "twin-save": 7}   # Link > Sink "Save as twin" (K2_TWIN); asking the device inline resets the link: --confirm
 # Actions the firmware refuses without the confirm byte (remote::action_needs_confirm): they raise VBUS above 5 V.
 ACTIONS_NEED_CONFIRM = ("fc-scan",)
 SOPS = {"sop": 0, "sop1": 1, "sop2": 2}
@@ -6142,7 +6143,8 @@ def build_parser():
     sa.add_argument("name", choices=sorted(ACTIONS))
     sa.add_argument("--confirm", action="store_true",
                     help="required for " + ", ".join(ACTIONS_NEED_CONFIRM) + " (the QC scan raises the output above 5 V and drives D+/D-); "
-                         "refused with need-confirm without it. No other action takes it")
+                         "refused with need-confirm without it. twin-save takes it to reset the link and ask the device "
+                         "when no record of it is held")
     _add_lease_args(sa)   # only fc-scan arms the lease
     spd = sub.add_parser("pd", help="active PD: request a contract, reset, release, status")
     spds = spd.add_subparsers(dest="pd_cmd", required=True)

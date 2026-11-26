@@ -4127,7 +4127,140 @@ static void test_overview_slices_facts_only() {
 #endif
 }
 
+// Sink "Save as twin" (row 3, after Ask device): dimmed with no device; inline it saves what the K2 holds at once, else the first
+// OK arms (the run resets the link), the second asks the device and the end of the run says what was stored.
+static Ui &sink_actions_at_twin_save(bool inl, uint32_t &t) {
+    Ui &ui = fresh_ui();
+    stub_twin_reset();
+    t = 20000;
+    if (inl) {   // a PD device behind a listing charger
+        make_inline(ui, t);
+        g_stub.pm_online = true;
+        g_stub.pd_seen_attach = true;
+        g_stub.ol_facts.far_pd_message = true;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    }
+    for (int i = 0; i < 20; i++) ui.tick(t += 100);
+    ui.goto_page(kConnTabAlias + 2, t += 100);                  // Sink Spec
+    settle(ui, t);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // Spec -> Actions
+    for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);   // row 3
+    return ui;
+}
+
+static twin::Twin phone_twin() {
+    twin::Twin tw;
+    tw.vid = 0x18D1;
+    tw.pdos[tw.num_pdos++] = 0x3601912Cu;
+    return tw;
+}
+
+static void test_sink_twin_save_row() {
+    uint32_t t = 0;
+    {
+        Ui &ui = sink_actions_at_twin_save(false, t);
+        CHECK_EQ(int(cp(ui).item(3).act), int(conn::Act::TwinSave));
+        CHECK_STR(cp(ui).item(3).label, "Save as twin");
+        CHECK_EQ(cp(ui).item(3).enabled, false);                // no device behind the K2
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.twin_saves, 0);
+    }
+    {
+        Ui &ui = sink_actions_at_twin_save(true, t);
+        CHECK_EQ(int(cp(ui).item(3).act), int(conn::Act::TwinSave));
+        CHECK_EQ(cp(ui).item(3).enabled, true);
+        CHECK_EQ(int(cp(ui).item(4).act), int(conn::Act::Bench));   // the place's Twins tool stays after it
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // armed: the confirm toast over the focused row
+        for (int r = 0; r < 4; r++) {
+            ui.set_rotation(r, t += 50);
+            settle(ui, t);
+            char name[48];
+            std::snprintf(name, sizeof name, "k2_twinsave_armed_rot%d", r);
+            dump_panel(name);
+        }
+        ui.set_rotation(0, t += 50);
+    }
+}
+
+static void test_sink_twin_save_direct() {
+    uint32_t t = 0;
+    Ui &ui = sink_actions_at_twin_save(true, t);
+    g_stub.twin_held = true;
+    g_stub.twin_learned.how = twin_hw::Learn::Ok;
+    g_stub.twin_learned.twin = phone_twin();
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    CHECK_EQ(g_stub.twin_saves, 1);
+    CHECK_EQ(g_stub.twin_iq_starts, 0);                         // no reset: the record was in hand
+    CHECK_EQ(int(g_stub.twins.size()), 1);
+    CHECK_STR(ui.context().toast.view().data(), "Twin learned");
+    CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Ok));
+    g_stub.twin_learned.how = twin_hw::Learn::Store;
+    g_stub.twin_learned.store.err = twin::Err::Full;
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    CHECK_STR(ui.context().toast.view().data(), "Library full");
+    CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
+}
+
+static void test_sink_twin_save_asks_after_confirm() {
+    uint32_t t = 0;
+    {
+        Ui &ui = sink_actions_at_twin_save(true, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.twin_iq_starts, 0);
+        CHECK_STR(ui.context().toast.view().data(), "Resets the link. Confirm");
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.twin_iq_starts, 1);
+        CHECK_EQ(g_stub.twin_iq_confirmed ? 1 : 0, 1);
+        g_stub.twin_iq_status.phase = pd::IqPhase::Ask;
+        ui.tick(t += 100);
+        g_stub.twin_iq_learned.how = twin_hw::Learn::Ok;
+        g_stub.twin_iq_learned.twin = phone_twin();
+        g_stub.twin_iq_status.phase = pd::IqPhase::Done;
+        for (int i = 0; i < 3; i++) ui.tick(t += 100);
+        CHECK_EQ(int(g_stub.twins.size()), 1);
+        CHECK_STR(ui.context().toast.view().data(), "Twin learned");
+    }
+    {   // the device never answered
+        Ui &ui = sink_actions_at_twin_save(true, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        g_stub.twin_iq_learned.how = twin_hw::Learn::NoContract;
+        g_stub.twin_iq_status.phase = pd::IqPhase::Done;
+        for (int i = 0; i < 3; i++) ui.tick(t += 100);
+        CHECK_STR(ui.context().toast.view().data(), "Device did not answer");
+        CHECK_EQ(int(g_stub.twins.size()), 0);
+    }
+    {   // armed: OK reads Confirm; running: Back reads Stop and stops it, nothing saved
+        Ui &ui = sink_actions_at_twin_save(true, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_STR(ok_label(ui), "Confirm");
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        g_stub.twin_iq_status.phase = pd::IqPhase::Ask;
+        ui.tick(t += 100);
+        CHECK_STR(ui.labels().b[static_cast<int>(Button::Back)].shrt, "Stop");
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.twin_iq_cancels, 1);
+        CHECK_STR(ui.context().toast.view().data(), "Stopped. Link reset");
+        for (int i = 0; i < 3; i++) ui.tick(t += 100);
+        CHECK_EQ(int(g_stub.twins.size()), 0);
+        CHECK_EQ(int(ui.menu()), int(Menu::Connection));        // Back stopped the run, it did not leave the page
+    }
+    {   // the arm lapses when the focus moves: one OK on Ask device must not reset the link
+        Ui &ui = sink_actions_at_twin_save(true, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.twin_iq_starts, 0);
+    }
+}
+
 int main() {
+    test_sink_twin_save_row();
+    test_sink_twin_save_direct();
+    test_sink_twin_save_asks_after_confirm();
     test_source_tab_hero_follows_the_pdp();
     test_source_tab_offer_groups_bank();
     test_source_tab_offer_groups_epr();

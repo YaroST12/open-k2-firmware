@@ -105,5 +105,21 @@ void inline_cancel();      // BACK / `stop`: the run ends (its final reset still
 bool inline_running();       // the run, or its learning, is not over
 const InlineLearn& inline_learn();
 const pd::IqStatus& inline_status();
+// Any interrogation start (the Link page's Ask device too) notes its attach session: only that attach's answers are saved.
+void mark_interrogated();
+// Learns from the latest finished interrogation's answers (how = NoContract when it read nothing).
+Learned learn_from_interrogated(std::string_view name, bool save = true);
+
+// ---- Link > Sink "Save as twin" (the remote `action twin-save` and the page share it) ----
+struct SaveOut {
+    enum class What : std::uint8_t { Saved, Asking, NeedConfirm, Refused, Nothing };
+    What what = What::Nothing;
+    Learn how = Learn::NotReady;                   // Saved: what the learner said
+    twin::Result store{};
+    pd::IqRefusal refusal = pd::IqRefusal::None;   // Refused: why the interrogation did not start
+};
+// Saves what the K2 holds of this attach's device (twin::save_from), else starts the inline interrogation (needs `confirmed`;
+// inline_poll saves its result).
+SaveOut save_held(const LiveCtx& ctx, bool confirmed);
 
 }  // namespace k2::twin_hw
