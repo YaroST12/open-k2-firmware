@@ -846,6 +846,9 @@ constexpr uint8_t kStoreScrub = 5, kStoreCheck = 6;
 using FsScrubInfo = fsmaint::Scrub;
 using FsCheckInfo = fsmaint::Check;
 constexpr size_t kFsScrubBytes = 10, kFsCheckBytes = 16;
+// Op 7 put (k2/core/fs_put.hpp, `k2_remote fs restore`): [7, 0] begin, [7, 1, off u32, bytes] chunk, [7, 2, total u32, path]
+// commit. rsp [err] (k2::fsput::Err). Busy while a run or tool owns the link or the stores' work area is leased.
+constexpr uint8_t kStorePut = 7, kPutBegin = 0, kPutChunk = 1, kPutCommit = 2;
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
 // src/core/remote.cpp checks against these. Delete needs the trailing 1; rename takes a 1..20 byte name.
 inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCardsDelete = 3;
@@ -2641,6 +2644,15 @@ template <Backend B>
                 if (p[0] == kStoreCheck) return reply_ok(f, encode_fs_check(f.span(), backend.fs_check()));
                 if (backend.ports_busy()) return reply_status(f, Status::Busy);
                 return reply_ok(f, encode_fs_scrub(f.span(), backend.fs_scrub()));
+            }
+        }
+        if constexpr (requires { backend.fs_put(p); }) {
+            if (p[0] == kStorePut) {
+                if (p.size() < 2) return reply_bad_len(f);
+                if (p[1] > kPutCommit) return reply_bad_arg(f);
+                if (p[1] != kPutBegin && p.size() < 7) return reply_bad_len(f);
+                if (backend.ports_busy() || backend.fs_busy()) return reply_status(f, Status::Busy);
+                return reply_byte(f, Status::Ok, backend.fs_put(p));
             }
         }
         if (p[0] != kStoreList && p[0] != kStoreSaveEmarker && p[0] != kStoreSaveLog) return reply_bad_arg(f);

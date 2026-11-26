@@ -3113,7 +3113,7 @@ static void test_store() {
     check_header(r, 0x60, 3, Status::BadArg, 0);
     CHECK_EQ(f.store_calls, 0);
     // unknown op, bare list with a stray byte, empty payload
-    CHECK_EQ(run(f, request(0x60, 9, {7}), r), 1);
+    CHECK_EQ(run(f, request(0x60, 9, {8}), r), 1);
     check_header(r, 0x60, 9, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 10, {0, 0}), r), 1);
     check_header(r, 0x60, 10, Status::BadLength, 0);
@@ -3163,6 +3163,27 @@ static void test_store() {
     check_header(r, 0x60, 23, Status::Busy, 0);
     CHECK_EQ(f.scrub_calls, 1);
     f.fs_busy_value = false;
+    // put (op 7): [7, 0] begin, [7, 1, off u32, data] chunk, [7, 2, total u32, path] commit; rsp [fsput::Err]
+    CHECK_EQ(run(f, request(0x60, 24, {7, 0}), r), 1);
+    check_header(r, 0x60, 24, Status::Ok, 1);
+    check_bytes(r, kRspHeader, {0});
+    CHECK_EQ(run(f, request(0x60, 25, {7, 2, 3, 0, 0, 0, '/', 'r', 'd', '.', 'r', 'e', 'c'}), r), 1);
+    check_header(r, 0x60, 25, Status::Ok, 1);
+    CHECK_EQ(f.put_calls, 2);
+    CHECK_EQ(f.put_last, 2);
+    CHECK_EQ(run(f, request(0x60, 26, {7, 1, 0, 0}), r), 1);   // a chunk without its offset
+    check_header(r, 0x60, 26, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x60, 27, {7, 3, 0, 0, 0, 0}), r), 1);
+    check_header(r, 0x60, 27, Status::BadArg, 0);
+    f.ports_busy_value = true;   // a run owns the link: refused, the volume untouched
+    CHECK_EQ(run(f, request(0x60, 28, {7, 0}), r), 1);
+    check_header(r, 0x60, 28, Status::Busy, 0);
+    f.ports_busy_value = false;
+    f.fs_busy_value = true;
+    CHECK_EQ(run(f, request(0x60, 29, {7, 1, 0, 0, 0, 0, 9}), r), 1);
+    check_header(r, 0x60, 29, Status::Busy, 0);
+    f.fs_busy_value = false;
+    CHECK_EQ(f.put_calls, 2);
 }
 
 static void test_charger_test_wire() {

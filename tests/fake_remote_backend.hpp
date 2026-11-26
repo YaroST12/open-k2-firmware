@@ -278,6 +278,8 @@ struct Fake {
     }
     bool fs_busy_value = false;
     bool fs_busy() const { return fs_busy_value; }
+    int put_calls = 0, put_last = -1;   // Store op 7: calls and the last sub-op
+    uint8_t fs_put(std::span<const uint8_t> p) { calls++; put_calls++; put_last = p[1]; return 0; }
     int scrub_calls = 0;
     FsScrubInfo fs_scrub() {
         calls++; scrub_calls++;

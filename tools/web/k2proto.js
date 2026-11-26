@@ -679,6 +679,7 @@ var K2Proto = (function () {
   }
   // Store ops 5 scrub / 6 check (remote_proto.hpp kStoreScrub / kStoreCheck, k2_remote.py `fs scrub` / `fs check`).
   var STORE_OP_SCRUB = 5, STORE_OP_CHECK = 6;
+  var STORE_OP_PUT = 7, PUT_ERRS = ["ok", "refused", "offset", "size", "exists", "fs"];   // k2/core/fs_put.hpp
   function fsStore(p, v, i) { return { files: p[i], records: v.getUint16(i + 1, true), bad: p[i + 3], blocks: p[i + 4] }; }
   function decodeFsCheck(p) {
     need(p, 16, "fs check");
@@ -1294,6 +1295,16 @@ var K2Proto = (function () {
   // the repack runs inside the request: seconds on a full volume
   K2Remote.prototype.fsScrub = async function () {
     return decodeFsScrub((await this.link.call(CMD.STORE, [STORE_OP_SCRUB], { timeoutMs: 15000 })).payload);
+  };
+  // Store op 7: begin, 53-byte chunks at their offset, commit [total u32, path]; resolves to the fsput::Err name.
+  K2Remote.prototype.fsPut = async function (path, bytes) {
+    var self = this;
+    async function op(p) { var r = (await self.link.call(CMD.STORE, [STORE_OP_PUT].concat(p))).payload; return PUT_ERRS[r[0]] || ("err " + r[0]); }
+    var le32 = function (v) { return [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255]; };
+    var r = await op([0]);
+    for (var off = 0; r === "ok" && off < bytes.length; off += 53) r = await op([1].concat(le32(off), Array.from(bytes.slice(off, off + 53))));
+    if (r !== "ok") return r;
+    return op([2].concat(le32(bytes.length), Array.from(new TextEncoder().encode(path))));
   };
   K2Remote.prototype.power = async function (o) { return decodePower((await this.link.call(CMD.POWER, powerSetBytes(o || {}))).payload); };
   K2Remote.prototype.match = async function () { return decodeMatch((await this.link.call(CMD.PD_MATCH)).payload); };

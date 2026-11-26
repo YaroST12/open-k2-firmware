@@ -1103,6 +1103,60 @@ RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legac
 STORE_OP_RECLAIM = 4
 STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
 FS_SCRUB_TIMEOUT_S = 15.0
+STORE_OP_PUT, PUT_BEGIN, PUT_CHUNK, PUT_COMMIT = 7, 0, 1, 2   # remote_proto.hpp kStorePut (k2/core/fs_put.hpp)
+PUT_ERRS = ("ok", "refused", "offset", "size", "exists", "fs")   # k2::fsput::Err
+PUT_CHUNK_BYTES = 53                                              # 59-byte request payload - [7, 1, off u32]
+PUT_MAX = 8192
+PUT_FILES = ("/usb.cfg", "/prefs.cfg", "/cable.cfg", "/idle.cfg", "/rd.rec")   # fsput::allowed() mirrored
+PUT_DIRS = ("/emk/", "/rc/", "/twin/", "/bt/", "/lp/", "/ps/")
+PUT_SKIP = ("/bt/live.rec", "/ps/run.rec")
+
+
+def put_allowed(path):
+    if path in PUT_FILES:
+        return True
+    if path in PUT_SKIP:
+        return False
+    for d in PUT_DIRS:
+        if path.startswith(d):
+            name = path[len(d):]
+            return (bool(name) and len(name) <= 40 and len(path) < 48 and "/" not in name and not name.startswith(".")
+                    and not name.endswith(".tmp"))
+    return False
+
+
+def fs_put(link, data, path):
+    """Store op 7: stages `data` in chunks, then renames it over `path` on the K2. Returns the fsput::Err name."""
+    def op(payload):
+        p = link.call(CMD_STORE, bytes([STORE_OP_PUT]) + payload).payload
+        _need(p, 1, "fs put")
+        return PUT_ERRS[p[0]] if p[0] < len(PUT_ERRS) else f"err {p[0]}"
+    if len(data) > PUT_MAX:
+        return "size"
+    r = op(bytes([PUT_BEGIN]))
+    for off in range(0, len(data), PUT_CHUNK_BYTES):
+        if r != "ok":
+            return r
+        r = op(bytes([PUT_CHUNK]) + off.to_bytes(4, "little") + data[off:off + PUT_CHUNK_BYTES])
+    if r != "ok":
+        return r
+    return op(bytes([PUT_COMMIT]) + len(data).to_bytes(4, "little") + path.encode())
+
+
+def fs_restore(link, root):
+    """Walks <root>/manifest.json (tools/fs_carry.py) and puts every allowlisted file; one row per file."""
+    with open(os.path.join(root, "manifest.json")) as f:
+        man = json.load(f)
+    rows = []
+    for e in man["files"]:
+        path = e["path"]
+        if not put_allowed(path):
+            rows.append({"path": path, "result": "skipped (not restorable)"})
+            continue
+        with open(os.path.join(root, "files", path.lstrip("/")), "rb") as f:
+            data = f.read()
+        rows.append({"path": path, "bytes": len(data), "result": fs_put(link, data, path)})
+    return rows
 
 
 def _fs_store(p, i):
@@ -1111,6 +1165,15 @@ def _fs_store(p, i):
 
 def cmd_fs(link, a):
     """Store op 4: frees the volume part of the run for the grow (dry run without --confirm). Op 5 scrub, op 6 check."""
+    if a.fs_cmd == "put":
+        with open(a.local, "rb") as f:
+            return {"action": "put", "rows": [{"path": a.path, "bytes": os.path.getsize(a.local), "result": fs_put(link, f.read(), a.path)}]}
+    if a.fs_cmd == "restore":
+        rows = fs_restore(link, a.dir)
+        rebooted = not a.no_reboot and any(r["result"] == "ok" for r in rows)
+        if rebooted:   # settings and stores load at boot; the boot also packs old per-cable files
+            link.call(CMD_REBOOT)
+        return {"action": "restore", "rows": rows, "reboot": rebooted}
     if a.fs_cmd == "check":
         p = link.call(CMD_STORE, bytes([STORE_OP_CHECK])).payload
         _need(p, 16, "fs check")
@@ -1139,6 +1202,11 @@ def _plural(n, one, many):
 
 
 def render_fs(r):
+    if r["action"] in ("put", "restore"):
+        lines = [f"{x['path']:<24} {str(x['bytes']) + ' B' if 'bytes' in x else '':>7}  {x['result']}" for x in r["rows"]]
+        ok = sum(x["result"] == "ok" for x in r["rows"])
+        lines.append(f"{ok} of {len(r['rows'])} files written" + ("; the K2 reboots to load them" if r.get("reboot") else ""))
+        return "\n".join(lines)
     if r["action"] == "check":
         lines = [f"check: {'ok' if r['ok'] else 'FAILED'}, {r['used']} of {r['total']} blocks used"
                  + ("" if r["floor_ok"] else " (storage full: saves refused, the charger-test journal keeps its room)")]
@@ -6463,6 +6531,12 @@ def build_parser():
     sfr.add_argument("--confirm", action="store_true", help="erase (the volume part only; rings and kept pages stay)")
     sfsc.add_parser("check", help="read-only: blocks used, the journal floor, records / files / bad records per store")
     sfsc.add_parser("scrub", help="repack the card and saved-cable stores and erase dirty free blocks (refused during a test)")
+    sfp = sfsc.add_parser("put", help="write one local file into the volume (restorable store paths only, refused during a test)")
+    sfp.add_argument("local")
+    sfp.add_argument("path", help="volume path, e.g. /prefs.cfg or /emk/0001.emk")
+    sfo = sfsc.add_parser("restore", help="write back an older volume extracted by tools/fs_carry.py (its manifest), then reboot")
+    sfo.add_argument("dir", help="the extract directory (manifest.json + files/)")
+    sfo.add_argument("--no-reboot", action="store_true", help="leave the K2 running (it loads the files at the next boot)")
     sdf = sub.add_parser("dfu", help="reset into the bootloader (clears the app marker)")
     sdf.add_argument("--confirm", action="store_true", required=True,
                      help="required: the K2 stays in DFU until it is flashed again")
