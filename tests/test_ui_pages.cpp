@@ -763,19 +763,19 @@ static void test_lines_rows() {
     CHECK_STR(text_of(1, some, fastcharge::Protocol::Dcp5V).c_str(), "D-   598mV");
     CHECK_STR(text_of(2, some, fastcharge::Protocol::Dcp5V).c_str(), "CC1  1650mV");
     CHECK_STR(text_of(3, some, fastcharge::Protocol::Dcp5V).c_str(), "CC2  12mV");
-    CHECK_STR(text_of(4, some, fastcharge::Protocol::Dcp5V).c_str(), "AUX  8.865 V");
+    CHECK_STR(text_of(4, some, fastcharge::Protocol::Dcp5V).c_str(), "AUX  8.865V");
     // MCU die sensor row, then the board NTC row (no exposed channel tracks it: always n/a).
     r.mcu = {371, true, false};
     const std::optional<adc::Reading> hot = r;
-    CHECK_STR(text_of(5, hot, fastcharge::Protocol::Dcp5V).c_str(), "MCU  37.1 C uncal");
+    CHECK_STR(text_of(5, hot, fastcharge::Protocol::Dcp5V).c_str(), "MCU  37.1C uncal");
     CHECK_STR(text_of(6, hot, fastcharge::Protocol::Dcp5V).c_str(), "BRD  n/a (no sensor)");
     r.temp = {0, false, false};
     CHECK_STR(text_of(6, r, fastcharge::Protocol::Dcp5V).c_str(), "BRD  n/a (no sensor)");
     r.mcu = {-35, true, true};
-    CHECK_STR(text_of(5, r, fastcharge::Protocol::Pd).c_str(), "MCU  -3.5 C");
+    CHECK_STR(text_of(5, r, fastcharge::Protocol::Pd).c_str(), "MCU  -3.5C");
     r.mcu = {0, false, false};
     CHECK_STR(text_of(5, r, fastcharge::Protocol::Pd).c_str(), "MCU  --");
-    CHECK_STR(text_of(7, some, fastcharge::Protocol::Dcp5V).c_str(), "VREF 1489 3.30 V");
+    CHECK_STR(text_of(7, some, fastcharge::Protocol::Dcp5V).c_str(), "VREF 1489 3.30V");
     CHECK_STR(text_of(8, some, fastcharge::Protocol::Dcp5V).c_str(), "FC   DCP 5V");
     // No reading yet: dashes, the verdict still shows.
     CHECK_STR(text_of(0, std::nullopt, fastcharge::Protocol::Pending).c_str(), "D+   --");

@@ -54,11 +54,11 @@ static void test_rp() {
 
 static void test_mcu() {
     StrBuf<24> s;
-    mcu_text(s, true, 324);  CHECK_STR(s.c_str(), "32\xC2\xB0" "C");
+    mcu_text(s, true, 324);  CHECK_STR(s.c_str(), "32C");
     StrBuf<24> t;
-    mcu_text(t, true, 325);  CHECK_STR(t.c_str(), "33\xC2\xB0" "C");
+    mcu_text(t, true, 325);  CHECK_STR(t.c_str(), "33C");
     StrBuf<24> u;
-    mcu_text(u, true, -35);  CHECK_STR(u.c_str(), "-4\xC2\xB0" "C");
+    mcu_text(u, true, -35);  CHECK_STR(u.c_str(), "-4C");
     StrBuf<24> w;
     mcu_text(w, false, 300); CHECK_STR(w.c_str(), "--");
 }

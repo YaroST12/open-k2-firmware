@@ -138,12 +138,12 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     case 3: mv_row(K2_P("CC2  "), r ? r->cc2_mv : 0); break;
     case 4:
         s.put(K2_P("AUX  "));
-        if (r) s.put_fixed(r->aux_mv, 3).put(" V"); else s.put("--");
+        if (r) s.put_fixed(r->aux_mv, 3).put("V"); else s.put("--");
         break;
     case 5:
         s.put(K2_P("MCU  "));
         if (r && r->mcu.valid) {
-            s.put_fixed(r->mcu.deci_c * 100, 1).put(" C");
+            s.put_fixed(r->mcu.deci_c * 100, 1).put("C");
             if (!r->mcu.calibrated) s.put(K2_P(" uncal"));
         } else {
             s.put("--");
@@ -154,7 +154,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
         break;
     case 7:
         s.put(K2_P("VREF "));
-        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put(" V"); else s.put("--");
+        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put("V"); else s.put("--");
         break;
     default:
         s.put(K2_P("FC   ")).put(fastcharge::name(p));
