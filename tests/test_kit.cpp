@@ -825,6 +825,16 @@ static void test_result_row() {
     kit::draw_result_row(kSurf, 100, 26, "Huawei", lone, 1);
     CHECK_EQ(ink_in(61, 224, 100, 125, kBg) > 0, 1);
     CHECK_EQ(px(100, 110) == kError, 0);
+
+    // A fitted label column (Running's unit row): the label reads from x6, the cells start right after the column.
+    lcd::fill(kBase);
+    kit::draw_result_row(kSurf, 100, 26, "QC2", vc, 4, false, false, 30);   // 6 + 3 x 6 + 6
+    CHECK_EQ(ink_in(0, 6, 100, 125, kBg), 0);           // nothing left of x6
+    CHECK_EQ(ink_in(6, 24, 100, 125, kBg) > 0, 1);      // the label
+    CHECK_EQ(px(30, 110), kBg);                         // the column's gap
+    CHECK_EQ(px(31, 102), kOkT);                        // the first cell starts at x31
+    CHECK_EQ(kit::result_cell_rect(kSurf, 100, 25, 4, 0, 30).x, 31);
+    CHECK_EQ(kit::result_cell_rect(kSurf, 100, 25, 4, 3, 30).x + kit::result_cell_rect(kSurf, 100, 25, 4, 3, 30).w, 223);   // to the right edge
 }
 
 // A redraw is bus time: a verdict cell and a result row stream every pixel of their box exactly once (no wipe followed by a

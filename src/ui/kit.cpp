@@ -619,21 +619,23 @@ void ProgressBar::set(int done, int total) {
 // ---- ResultGrid ----------------------------------------------------------------------------------------------------------
 namespace {
 // Cell i of n: first column and one past the last (a 1 px gap separates neighbours; the right edge stays clear).
-int16_t cell_x0(const Surface &s, int n, int i) {
-    const int span = s.w - (kResultLabelW + 1);
-    return static_cast<int16_t>(kResultLabelW + 1 + (span * i * 2 + n) / (2 * n));
+// lw: the label column's width (ResultRowSpec::label_w; 0 = kResultLabelW); the 1 px gap after it starts the cells.
+int16_t cell_x0(const Surface &s, int n, int i, int16_t lw) {
+    if (!lw) lw = kResultLabelW;
+    const int span = s.w - (lw + 1);
+    return static_cast<int16_t>(lw + 1 + (span * i * 2 + n) / (2 * n));
 }
 
 // Verdict cell i of n in a row whose cell part starts at y and is vh tall (the 1 px gap column after it is not part of the box).
-CellRect verdict_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i) {
-    const int16_t x0 = cell_x0(s, n, i), x1 = static_cast<int16_t>(cell_x0(s, n, i + 1) - 1);
+CellRect verdict_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i, int16_t lw) {
+    const int16_t x0 = cell_x0(s, n, i, lw), x1 = static_cast<int16_t>(cell_x0(s, n, i + 1, lw) - 1);
     return {x0, y, static_cast<int16_t>(x1 - x0), vh};
 }
 
 // The bracket of one run of cells that share a current, under their volt cells: the current text centred, a line either side
 // of it with a tick at each end. The boxes are what the caller leaves unpainted when it wipes the run's column.
-int bracket_holes(const Surface &s, int16_t y, int n, int i, int j, std::string_view cur, Box (&holes)[5]) {
-    const int16_t gx0 = static_cast<int16_t>(cell_x0(s, n, i) + 2), gx1 = static_cast<int16_t>(cell_x0(s, n, j + 1) - 4);
+int bracket_holes(const Surface &s, int16_t y, int n, int i, int j, std::string_view cur, Box (&holes)[5], int16_t lw) {
+    const int16_t gx0 = static_cast<int16_t>(cell_x0(s, n, i, lw) + 2), gx1 = static_cast<int16_t>(cell_x0(s, n, j + 1, lw) - 4);
     const int16_t gx = static_cast<int16_t>((gx0 + gx1) / 2), by = static_cast<int16_t>(y + 31);
     const int tw = text_width(kLabelFont, cur);
     holes[0] = {static_cast<int16_t>(gx - tw / 2), static_cast<int16_t>(y + 25), static_cast<int16_t>(tw), kLabelFont.height};
@@ -647,12 +649,13 @@ int bracket_holes(const Surface &s, int16_t y, int n, int i, int j, std::string_
 }
 }  // namespace
 
-CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i) { return verdict_cell_rect(s, y, vh, n, i); }
+CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i, int16_t label_w) { return verdict_cell_rect(s, y, vh, n, i, label_w); }
 
 // Every pixel of the row is streamed once (the row tiles into the label strip, the rule, the volt cells with their gap
 // columns, the bracket band and the closing line), so a repaint needs no erase and costs the row's area, not twice it.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus, bool section) {
+                     bool focus, bool section, int16_t label_w) {
+    const int16_t lw = label_w ? label_w : kResultLabelW;
     if (section) {
         gfx_fill(s, 0, y, s.w, kResultSectionH, kRule);
         y = static_cast<int16_t>(y + kResultSectionH);
@@ -662,24 +665,25 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     gfx_fill(s, 0, static_cast<int16_t>(y + body), s.w, 1, kBg);
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
-    const std::string_view lab = fit_text(kLabelFont, row_label, kResultLabelW - 6, buf);
-    const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, lab));
-    const Box lab_box{static_cast<int16_t>(kResultLabelW - 3 - lw), static_cast<int16_t>(y + (h - kLabelFont.height) / 2), lw, kLabelFont.height};
+    const std::string_view lab = fit_text(kLabelFont, row_label, lw - 6, buf);
+    const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, lab));
+    const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw);   // a fitted column reads from the body edge
+    const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};
     // Focus is inversion: the label cell is a focus block (Classic: its tint behind the 3 px bar).
     const int16_t bar = focus && kFocusBar ? 3 : 0;
     if (bar) gfx_fill(s, 0, y, bar, body, kFocusBar);
-    fill_except(s, {bar, y, static_cast<int16_t>(kResultLabelW - bar), body}, &lab_box, 1, focus ? kFocusFill : kBg);
+    fill_except(s, {bar, y, static_cast<int16_t>(lw - bar), body}, &lab_box, 1, focus ? kFocusFill : kBg);
     gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, focus ? kOnFocus : kDim, focus ? kFocusFill : kBg);
-    gfx_fill(s, kResultLabelW, y, 1, body, kBg);   // Fieldbook: white space between the label strip and the cells
+    gfx_fill(s, lw, y, 1, body, kBg);   // Fieldbook: white space between the label strip and the cells
     if (n <= 0) {
-        gfx_fill(s, kResultLabelW + 1, y, static_cast<int16_t>(s.w - kResultLabelW - 1), body, kBg);
+        gfx_fill(s, static_cast<int16_t>(lw + 1), y, static_cast<int16_t>(s.w - lw - 1), body, kBg);
         return;
     }
     bool two = false;
     for (int i = 0; i < n; i++) two = two || !cells[i].current.empty();
     const int16_t vh = two ? 24 : body;
     for (int i = 0; i < n; i++) {
-        const CellRect cr = verdict_cell_rect(s, y, vh, n, i);
+        const CellRect cr = verdict_cell_rect(s, y, vh, n, i, label_w);
         draw_verdict(s, cr.x, cr.y, cr.w, cr.h, cells[i].verdict, cells[i].label, kBg, cells[i].sweep);
         gfx_fill(s, static_cast<int16_t>(cr.x + cr.w), y, 1, vh, kBg);   // the gap column between neighbours
     }
@@ -689,12 +693,12 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     for (int i = 0; i < n;) {
         int j = i;
         while (j + 1 < n && cells[j + 1].current == cells[i].current) j++;
-        const int16_t zx = cell_x0(s, n, i), zw = static_cast<int16_t>(cell_x0(s, n, j + 1) - zx);
+        const int16_t zx = cell_x0(s, n, i, label_w), zw = static_cast<int16_t>(cell_x0(s, n, j + 1, label_w) - zx);
         if (cells[i].current.empty()) {
             gfx_fill(s, zx, zy, zw, zh, kBg);
         } else {
             Box holes[5];
-            const int nh = bracket_holes(s, y, n, i, j, cells[i].current, holes);
+            const int nh = bracket_holes(s, y, n, i, j, cells[i].current, holes, label_w);
             fill_except(s, {zx, zy, zw, zh}, holes, nh, kBg);
             gfx_text(s, kLabelFont, holes[0].x, holes[0].y, cells[i].current, focus ? kInk : kDim, kBg);
             for (int k = 1; k < nh; k++) gfx_fill(s, holes[k].x, holes[k].y, holes[k].w, holes[k].h, kInk3);
@@ -720,6 +724,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     uint32_t k = mix_u32(static_cast<uint32_t>(r.n) | (static_cast<uint32_t>(r.section) << 4) |
                                          (static_cast<uint32_t>(r.focus) << 5) | (static_cast<uint32_t>(y) << 8) |
                                          (with_cur ? static_cast<uint32_t>(h) << 20 : 0u));
+    k = mix_u32(k, static_cast<uint32_t>(r.label_w));
     k = mix(k, r.label);
     for (int i = 0; i < r.n; i++) {
         k = mix(k, r.cells[i].label);
@@ -749,7 +754,7 @@ int row_overlay_px(const Surface &s, const ResultRowSpec &r, int16_t h, unsigned
     int px = 0;
     for (int k = 0; k < r.n; k++) {
         if (!((only >> k) & 1)) continue;
-        const int16_t cw = verdict_cell_rect(s, 0, vh, r.n, k).w;
+        const int16_t cw = verdict_cell_rect(s, 0, vh, r.n, k, r.label_w).w;
         px += strike_px(r.cells[k].verdict, r.cells[k].label, cw, vh);
         px += mark_px(r.cells[k].verdict, !r.cells[k].label.empty(), cw, vh);
     }
@@ -875,7 +880,7 @@ int ResultGrid::sync_dots() {
             const int16_t cy = static_cast<int16_t>(yy + (r.section ? kResultSectionH : 0)), vh = verdict_part_h(r, h);
             for (int k = 0; k < r.n; k++) {
                 if (r.cells[k].verdict != Verdict::Running || r.cells[k].label.empty()) continue;
-                want = verdict_cell_rect(surf_, cy, vh, r.n, k);
+                want = verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w);
                 want_hit = mark_hits_label(want, r.cells[k].label, r.cells[k].sweep);
                 wslot = slot; wk = k; have = true;
             }
@@ -935,23 +940,23 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
                 if (!valid_[slot] || sig_[slot] != sh) {
                     const int cost = surf_.w * h + row_overlay_px(surf_, r, h, ~0u);
                     if (fits_budget(cost)) {
-                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section);
+                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w);
                         spent += cost;
                         sig_[slot] = sh; vd_[slot] = vd; core_[slot] = row_core(r, yy); valid_[slot] = true;
                         if (dot_on_ && dot_cell_.y >= yy && dot_cell_.y < yy + h) dot_on_ = false;   // the row covers the whole width
                         for (int k = 0; k < r.n; k++)
                             if (r.cells[k].verdict == Verdict::Running)
-                                note_dot(verdict_cell_rect(surf_, cy, vh, r.n, k), true, r.cells[k], slot, k);
+                                note_dot(verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w), true, r.cells[k], slot, k);
                     }
                 } else if (vd_[slot] != vd) {
                     const unsigned chg = changed_cells(vd_[slot], vd, r.n);
                     int cost = row_overlay_px(surf_, r, h, chg);
                     for (int k = 0; k < r.n; k++)
-                        if ((chg >> k) & 1) cost += verdict_cell_rect(surf_, cy, vh, r.n, k).w * vh;
+                        if ((chg >> k) & 1) cost += verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w).w * vh;
                     if (fits_budget(cost)) {
                         for (int k = 0; k < r.n; k++) {
                             if (!((chg >> k) & 1)) continue;
-                            const CellRect cr = verdict_cell_rect(surf_, cy, vh, r.n, k);
+                            const CellRect cr = verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w);
                             draw_verdict(surf_, cr.x, cr.y, cr.w, cr.h, r.cells[k].verdict, r.cells[k].label, kBg, r.cells[k].sweep);
                             note_dot(cr, r.cells[k].verdict == Verdict::Running, r.cells[k], slot, k);
                         }

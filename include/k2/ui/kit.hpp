@@ -478,6 +478,7 @@ struct ResultRowSpec {
     uint8_t n = 0;
     bool section = false;       // 2 px rule above
     bool focus = false;         // the unit under the cursor
+    int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
 };
 constexpr int16_t result_row_h(const ResultRowSpec &r) {
     bool cur = false;
@@ -494,10 +495,10 @@ struct CellRect {
 void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under = kBg);
 bool mark_hits_label(const CellRect &cell, std::string_view label, bool sweep = false);
 // Cell i of n in a row whose verdict part starts at y and is vh tall (24 in a row with currents): for a mark over one cell.
-CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i);
+CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i, int16_t label_w = 0);
 // One row at y (h from result_row_h). Every pixel of the row is streamed exactly once, so repainting it needs no erase.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus = false, bool section = false);
+                     bool focus = false, bool section = false, int16_t label_w = 0);
 
 // The scrolling body: rows of different heights from `first`, only whole rows draw. Each visible slot has a signature, so a
 // repaint writes the rows that changed and nothing else (the grid repaints between steps, never inside one).
