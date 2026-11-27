@@ -735,10 +735,17 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
 }
 uint32_t row_shape(const ResultRowSpec &r, int16_t y, int16_t h) { return row_hash(r, y, h, true); }
 uint32_t row_core(const ResultRowSpec &r, int16_t y) { return row_hash(r, y, 0, false); }
-// The cells' verdicts, 3 bits each (7 values, at most 5 cells). Same shape and other verdicts: only those cells repaint.
+// The cells' verdicts as base-kVerdictCount digits, cell 0 lowest: 9^5 fits the slot's 16 bits where 4 bits a cell would not. Same
+// shape and other verdicts: only those cells repaint.
+constexpr uint32_t vd_pow(int k) { return k ? kVerdictCount * vd_pow(k - 1) : 1u; }
+static_assert(vd_pow(kResultMaxCells) - 1 <= 0xFFFFu, "a row's verdicts fit ResultGrid::vd_");
+constexpr uint16_t kVdPow[kResultMaxCells] = {vd_pow(0), vd_pow(1), vd_pow(2), vd_pow(3), vd_pow(4)};
+static_assert(kResultMaxCells == 5, "kVdPow has a power per cell");
+unsigned vd_cell(uint16_t vd, int k) { return vd / kVdPow[k] % kVerdictCount; }
+uint16_t vd_with(uint16_t vd, int k, unsigned v) { return static_cast<uint16_t>(vd + (v - vd_cell(vd, k)) * kVdPow[k]); }
 uint16_t row_verdicts(const ResultRowSpec &r) {
     uint16_t v = 0;
-    for (int i = 0; i < r.n; i++) v = static_cast<uint16_t>(v | (static_cast<uint16_t>(r.cells[i].verdict) << (3 * i)));
+    for (int i = 0; i < r.n; i++) v = static_cast<uint16_t>(v + static_cast<unsigned>(r.cells[i].verdict) * kVdPow[i]);
     return v;
 }
 // Height of the verdict part of a row of total height h (the volts of a two-line row, else the whole body).
@@ -764,7 +771,7 @@ int row_overlay_px(const Surface &s, const ResultRowSpec &r, int16_t h, unsigned
 unsigned changed_cells(uint16_t a, uint16_t b, int n) {
     unsigned m = 0;
     for (int k = 0; k < n; k++)
-        if (((a ^ b) >> (3 * k)) & 7) m |= 1u << k;
+        if (vd_cell(a, k) != vd_cell(b, k)) m |= 1u << k;
     return m;
 }
 int16_t grid_row(ResultGrid::RowFn fn, void *ctx, int first, int i, ResultRowSpec &r) {
@@ -871,7 +878,7 @@ int ResultGrid::sync_dots() {
     }
     const unsigned run = static_cast<unsigned>(Verdict::Running), pend = static_cast<unsigned>(Verdict::Pending);
     auto set_vd = [&](int s, int k, unsigned v) {
-        vd_[s] = static_cast<uint16_t>((vd_[s] & ~(7u << (3 * k))) | (v << (3 * k)));
+        vd_[s] = vd_with(vd_[s], k, v);
     };
     // 2. The old dot leaves, wherever it is on screen. Its cell reads Pending until draw_some paints the verdict it has now.
     if (dot_on_ && !(have && want.x == dot_cell_.x && want.y == dot_cell_.y)) {
@@ -880,7 +887,7 @@ int ResultGrid::sync_dots() {
         } else {
             draw_run_mark(surf_, dot_cell_, false);
             spent += run_mark_px(dot_cell_.w, dot_cell_.h);
-            const unsigned was = (vd_[dot_slot_] >> (3 * dot_k_)) & 7u;
+            const unsigned was = vd_cell(vd_[dot_slot_], dot_k_);
             if (valid_[dot_slot_] && was == run) set_vd(dot_slot_, dot_k_, pend);
             // A framed finished cell (a passed PD level) the rows moved on from before draw_some repainted it: the wipe left the
             // ground colour on its fill, so its row repaints.
@@ -896,7 +903,7 @@ int ResultGrid::sync_dots() {
         dot_on_ = true; dot_cell_ = want; dot_slot_ = wslot; dot_k_ = wk; dot_hit_ = want_hit;
         // A pending cell has the Running look once its rim is on; any other (a passed PD level the spec stage frames) still shows its
         // old verdict, so draw_some repaints it as the rows say (the same pixels a full repaint gives).
-        if (((vd_[wslot] >> (3 * wk)) & 7u) == pend) set_vd(wslot, wk, run);
+        if (vd_cell(vd_[wslot], wk) == pend) set_vd(wslot, wk, run);
     }
     return spent;
 }

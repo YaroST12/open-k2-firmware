@@ -134,6 +134,7 @@ void paint_texts(const Surface &s, Box ground, const TextRun *runs, int n, uint1
 // listed, measured nothing and failed nothing (a Light run's advertised level, a level it did not ask for, a card group that
 // answered at 5 V). Never green, never struck. Appended last: the values travel in RowSpec::state.
 enum class Verdict : uint8_t { Pending, Running, Pass, Fail, None, Skip, Stopped, Partial, Noted };
+constexpr unsigned kVerdictCount = static_cast<unsigned>(Verdict::Noted) + 1;   // name the last value: ResultGrid packs cells base this
 constexpr int16_t kPartialBarH = 2;   // the bar of a labelled Partial cell
 constexpr int16_t kNotedBarW = 2;     // the bar of a labelled Noted cell
 constexpr int16_t kRunFrame = 2;      // the Running cell's outline: this many px along each edge, inside the cell
@@ -546,7 +547,7 @@ private:
     int count_ = 0, first_ = 0, vis_ = 0;
     int16_t end_y_ = -1;        // where the last drawn row ended
     uint32_t sig_[kMaxSlots] = {};      // the shape of the row painted in each slot (everything but the verdicts)
-    uint16_t vd_[kMaxSlots] = {};       // ... and its cells' verdicts, 3 bits each
+    uint16_t vd_[kMaxSlots] = {};       // ... and its cells' verdicts, base-9 digits (kit.cpp row_verdicts)
     uint32_t core_[kMaxSlots] = {};     // the place and cells of the row (sig_ without its height and currents): where a dot goes
     bool valid_[kMaxSlots] = {};
     bool pending_ = false;
