@@ -117,9 +117,6 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   measured move that misses its band calls `go()` (src/pdspec/engine.cpp, PpsNext), which re-arms `allowed_mv_` from the snapshot's
   new contract (3.3 V) while VBUS is still near 10.4 V, so the guard (+10 % +1 V, 3 polls) trips. Candidate: keep the higher of
   `allowed_mv_` and the new level until VBUS is in band. `test_a_spec_point_is_judged_once_settled` ramps only its fall and drop phases.
-- **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
-  oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
-  Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
 - **UI QA leftovers 2026-11-26** (1.3.0-128, runs/uikit-hw/qa): Detail and Lines rail title cells are grey (ring view pages), not navy + cyan like the place pages: decide whether 2.18 covers them (2.18 is pinned for the user's visual review). The Numbers/Detail rail keeps `R --` in one telemetry slot. After a flash mid-contract the Link page says `Source never offered PD` at 19.7 V (Type-C) and `pd-rescan` did not recover the caps: wording fixed in `e96dc4b4` (`k2/fix-pd-sink-ui`, host-tested, not verified on hardware) to `No PD offers seen` (`include/k2/ui/text/connection.hpp`, `test_ui_connection_page` across 4 rotations); `pd-rescan` cap recovery stays open.
 - **PD Limit: open items** (2026-11-26, after the k2/limitui verify on 1.3.0-93; runs/limitui-hw/qa). Fixed in `bcf3b23e` (`k2/fix-pd-limit`): (d) Cut choice persists in `UiContext::Remembered::lim_keep_cut` across off/on cycles (**verified on hardware** `1.3.0-211-417890e5`, `runs/hw-bugfix-sweep/limit-confirm-persisted.png`); host-tested, not yet verified on hardware: (a) landscape strike-through (`kit::draw_strike()`) and tallest Confirm + Cut layout (`test_kit`, `test_ui_pages`) and (c) `[LIM] t=%u armed: %s` logging `pd::lim_label()` when `limit_mw == 0` (`fusb302_cold.cpp`, `tools/logdb.json` id 803, `test_fusb302_scan`). Still open: (a) `k2_remote` rotation setter; (b) under a 15 V limit the laptop holds 15.13 V at 0 mA (charges at 20 V), no hint on screen; (e) Black Box grouping still unchecked.
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
@@ -1501,6 +1498,16 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **Running: whole render = panel, ladder rezoom diff** (`k2/running-exact`, 560d3bcc..c0e6a43f on 3fd323b9, 2026-11-28; host
+  tests and ARM build only, **not HW verified**). Fixes the "Running panel differs from a whole render mid-run" bug
+  (ct.t40 / t50 / t60): a whole render took a fresh reading and dimmed the error (the page kept its 2 Hz model in paint
+  caches; now held across `invalidate()`), and the grid outline on a finished cell left its green fill (`sync_dots`).
+  `exactness_check` covers `ct.t*` (red 3 of 18 before). A rezoom keeps its row diff through needle moves: a fixed PD spec
+  point 7985 -> 1443 px of ladder paint, a row 11015 -> 5710 px. Census ct.* -11.6 % px (all scenarios 6.70 M -> 6.48 M).
+  Text +360 B, bss +64 B (g_ui). Check on K2: a Deep run's spec stage (the framed cell in the Running look); a mid-step
+  screenshot shows a judged Δ (a newer reading on a due beat is fine) and the next one no dim Δ; a mid-run rotation;
+  heartbeat `stack_free` after the run. Seen on host, unchanged by this branch: a sweep point that moves in the latch's tick
+  pairs the new point with the last reading (red Δ for one beat).
 - **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
   **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
   cause. Fields, Home qty digits and `kit::Ladder` send only what changed (`glyph_change_box`, Ladder column and rezoom
@@ -1539,7 +1546,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   (limit, one ladder scale per APDO); a frame on a passed cell repaints it (incremental = full repaint); the host harness holds a
   spec point (slow output ramp, late Accept) so fixed points get the row checks, and spec renders show one point per kind in all
   four rotations. Interludes frame no cell on every tick (the framed probe cell did not reproduce on the host: test only). Text
-  +184 B, bss 0 vs 3fd323b9. Still open: a fixed PD spec point repaints the whole ladder. Check on K2: a Deep run through the
+  +184 B, bss 0 vs 3fd323b9. A fixed spec point repainting the whole ladder: fixed in 85bd9936 (`k2/running-exact`, not HW verified). Check on K2: a Deep run through the
   spec stage (no red Δ / bound / needle while a 28 -> 5 V fall settles, green after), a Custom run with PPS off (spec PPS points
   read `NA max`, ladder still), the probe's cells unframed.
 

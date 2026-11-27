@@ -1218,6 +1218,28 @@ static void test_result_grid_frame_on_passed_cells() {
     }
 }
 
+// The outline lands on a cell that was finished (the PD spec stage frames a level the run passed): the sync draws the outline
+// only, so the cell's verdict must still repaint (its fill leaves for the Running look) and the pixels equal a fresh paint.
+static void test_result_grid_dot_lands_on_a_finished_cell() {
+    DotModel m;
+    m.rows = 2; m.n[0] = 5; m.n[1] = 3; m.run = 6;
+    kit::ResultGrid g;
+    lcd::fill(kBase);
+    g.init(kSurf, 100, 222, dot_fn, &m);
+    g.set_count(m.rows);
+    g.draw();
+    m.run = 2;                                         // a Pass cell is under test again
+    g.sync_dots();
+    g.draw_some(1 << 20);
+    const auto got = snap();
+    lcd::fill(kBase);
+    kit::ResultGrid f;
+    f.init(kSurf, 100, 222, dot_fn, &m);
+    f.set_count(m.rows);
+    f.draw();
+    CHECK_EQ(changed_in(got, snap(), 0, 240), 0);
+}
+
 // A field lays out cells, not bytes: the two-byte degree sign takes one cell, so a right-aligned reading ends on the field's
 // last cell (the Lines VREF row ended a cell short), a changed digit repaints one cell, and a shorter left-aligned text
 // leaves nothing behind.
@@ -1874,6 +1896,58 @@ void test_ladder() {
     CHECK_COND(lad.paint(1 << 20) > 0);
     CHECK_COND(!lad.pending());
     CHECK_EQ(lad.paint(1 << 20), 0);
+    // the page's order on a new row: the new zoom, then the needle, painted in budget slices while the needle moves on. The zoom
+    // still diffs against what the panel holds (the needle does not throw that away) and lands on a whole repaint's pixels.
+    lad.needle(9100, kVolt);
+    lad.paint(1 << 20);
+    kit::LadderModel z = moved;
+    z.lo_mv = 9000; z.hi_mv = 12000; z.band_lo = 9975; z.band_hi = 11025; z.mv[0] = 10500;
+    lad.set(z);
+    lad.needle(9600, kVolt);
+    int zoom_px = lad.paint(1500);
+    for (int tick = 0; tick < 50 && lad.pending(); ++tick) {
+        lad.set(z);
+        lad.needle(9600 + 150 * (tick + 1), kVolt);
+        zoom_px += lad.paint(1500);
+    }
+    CHECK_COND(!lad.pending());
+    const auto rezoomed = snap();
+    lad.invalidate();
+    const int whole = lad.paint(1 << 20);
+    CHECK_COND(snap() == rezoomed);
+    CHECK_COND(zoom_px < whole / 2);
+}
+// Any order of models, needles and budget slices settles on the pixels of a whole repaint (the diff never trusts a row the
+// panel no longer shows as the snapshot has it).
+void test_ladder_settles_exact() {
+    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+    constexpr kit::LadderGeom g{4, 34, 13, 2, 7, 14, 7, 14, 2, 0, 30, 3};
+    kit::Ladder lad;
+    lad.bind(kSurf, 0, 28, 66, 210, g);
+    uint32_t seed = 12345;
+    const auto rnd = [&](int n) { seed = seed * 1103515245u + 12345u; return static_cast<int>((seed >> 16) % static_cast<uint32_t>(n)); };
+    kit::LadderModel m;
+    m.dec = 1;
+    for (int round = 0; round < 400; ++round) {
+        if (rnd(4) == 0) {   // a new scale, or the same one with a moved band and tick
+            const int lo = 4000 + 500 * rnd(20);
+            if (rnd(2)) { m.lo_mv = lo; m.hi_mv = lo + 1000 + 500 * rnd(6); }
+            const int span = m.hi_mv - m.lo_mv;
+            m.band_lo = m.lo_mv + rnd(span); m.band_hi = m.band_lo + rnd(span / 2);
+            m.n = rnd(3);
+            for (int k = 0; k < m.n; ++k) { m.mv[k] = static_cast<uint16_t>(m.lo_mv + rnd(span)); m.ink[k] = k ? kOk : kFocus; }
+        }
+        lad.set(m);
+        lad.needle(rnd(5) ? m.lo_mv + rnd(m.hi_mv - m.lo_mv + 1) : -1, rnd(3) ? kVolt : kError);
+        lad.paint(rnd(3) ? 100 + rnd(3000) : 1 << 20);
+        if (rnd(8) == 0) {   // settle and compare with a whole repaint
+            while (lad.pending()) lad.paint(1 << 20);
+            const auto inc = snap();
+            lad.invalidate();
+            lad.paint(1 << 20);
+            CHECK_EQ(changed_in(inc, snap(), 0, 240), 0);
+        }
+    }
 }
 // The box shrinks (portrait 210 rows to a landscape mapping's 182) with rows still dirty: the rows past the new height are no
 // longer the ladder's, so a full paint leaves nothing pending.
@@ -1894,6 +1968,7 @@ void test_ladder_shrinks_with_dirty_rows() {
 int main() {
     test_ladder();
     test_ladder_shrinks_with_dirty_rows();
+    test_ladder_settles_exact();
     test_unit_runs();
     test_chip_tail_erase();
     test_leader_dots_native();
@@ -1913,6 +1988,7 @@ int main() {
     test_result_grid_sync_dots();
     test_result_grid_sync_dots_while_rows_change_shape();
     test_result_grid_frame_on_passed_cells();
+    test_result_grid_dot_lands_on_a_finished_cell();
     test_hero();
     test_hero_tail();
     test_tables();

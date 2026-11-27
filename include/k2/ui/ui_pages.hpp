@@ -651,6 +651,14 @@ private:
 };
 
 struct PaintSlice;   // ui_charger_test.cpp: one update's share of the page budget
+// What Running's window line and ladder judge against (ui_charger_test.cpp window_of), latched on the hero's beat with the runner
+// state it was judged in. judge: the reading may be judged against it.
+struct RunWindow {
+    int target = 0;
+    charger_test::PassBand b{};
+    bool offsets = false, judge = false, moving = false;
+    uint8_t state = 0;
+};
 // The charger test, painted half: built when the page comes on screen, destroyed when it leaves. Everything here is a repaint
 // cache or the layout of the stored run; the state lives in the ChargerTestSession it reads through the references below.
 // (The shared UI kit, docs/UI_DESIGN.md "Charger test": one painter per stage, each in its own small frame.)
@@ -797,9 +805,13 @@ private:
     Elem body_;                            // the static part of a dense stage (laid_)
     uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
     uint32_t grid_key_ = 0;                // Running: the runner revision / step the grid was built for
-    uint32_t hero_ms_ = 0;                 // when the hero last painted (Running while quiet: 2 Hz)
+    // Running's display model: what the hero, the window line and the ladder show, taken on the hero's beat. invalidate() keeps it
+    // (a whole render, a screenshot, repaints the same reading and judges nothing anew); entering Running drops it.
+    uint32_t step_key_ = 0;                // Running: the runner revision / step the model was last reset for
+    uint32_t hero_ms_ = 0;                 // when the hero last took a reading (Running while quiet: 2 Hz)
     int32_t hero_mv_ = -1;                 // Running: the reading the hero shows (the error, the bounds and the needle read it too)
     bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
+    bool hero_fine_ = false;               // Running: ... and is shown to the mV (a walk or sweep row)
     uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/UI_DESIGN.md)
@@ -820,7 +832,9 @@ private:
     uint32_t lad_key_ = 0;
     int32_t lad_base_ = -1;
     uint32_t window_ms_ = 0;               // when the window line last repainted in flight
-    bool window_due_ = true;               // repaint it on the next tick whatever the clock (a new step, a new phase)
+    bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
+    bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
+    RunWindow win_{};                      // the latched window
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
     int unit_line_ = 0;                    // Running: the grid line of the unit under test

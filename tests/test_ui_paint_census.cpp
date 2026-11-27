@@ -79,9 +79,7 @@ void exactness_check(Ui &ui, const char *label) {
             if (std::FILE *f = std::fopen(path, "wb")) { std::fwrite(oracle::g_img, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
     }
-    // Mid-run Running frames (ct.t*) already differ from a whole render at k2/integ 0299bed3 (the delta line and, right after a
-    // new request, the hero and window line): reported, not failed here; a redraw scheme must leave the same EXACT lines.
-    if (std::strncmp(label, "ct.t", 4) != 0) CHECK_EQ(diff, 0u);
+    CHECK_EQ(diff, 0u);   // mid-run Running frames (ct.t*) too: a whole render paints what the panel holds, throttled readouts included
     if (was_on) lcd_census_enable(true);
 }
 // The meter's wander in mV (K2_CENSUS_JITTER, default 20): how many hero digits move per update follows it.

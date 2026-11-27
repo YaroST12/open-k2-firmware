@@ -606,7 +606,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Scale | a fixed step: its window x ~2.4 each side (`runview::ladder_scale`); a walk: `runview::walk_scale` (2 quanta past either end), re-anchored once on the measured base; a sweep, and a PPS / AVS point of the PD spec stage: the whole range (`runview::sweep_range_scale`); a fixed spec point and the probe's vSafe5V baseline: as a fixed step; the SVOOC ceiling: the VOOC range. A new scale only on a new row or interlude, a walk start, the walk's base, or a new fixed level of the PD spec stage (`Ladder::rescales`) |
 | Marks | the pass window as a bracket (`kOkT` fill, `kOk` end rules); a fixed step one `kFocus` tick; a walk six ticks (passed `kOk`, current `kFocus`, pending `kInk3`) at its levels; a sweep one `kFocus` tick at the set point with its `±kErrOkMv` bracket; VOOC and the SVOOC ceiling the range bracket only; a PD spec level its tick and vSrcNew (±5 %) bracket; the identity probe and a spec reset point the vSafe5V baseline (4.75 - 5.00 - 5.50, never judged): no empty ladder. Labels 1 decimal (a walk: `runview::target_decimals`), dropped when closer than 12 px to the one below; the scale's ends labelled at the axis' top and bottom to 10 mV ("8.28", user 2026-11-27; `ladder_end_top`), a mark's label within 12 px of an end dropped; end labels repaint only on a new scale |
 | Needle | VBUS in `kVolt`, `kError` when judged (holding, walking past its base, sweeping, a PD spec level point once settled the way a row does: `Runner::spec_settled`) and out of the window; clamped to the axis ends |
-| Repaints | dirty rows only (a row bitmap): a needle move costs its old and new rows of the scale column; a new scale the whole box over several ticks of the page budget |
+| Repaints | dirty rows only (a row bitmap), each sending only the columns whose ink differs from what the panel shows: a needle move costs its old and new rows of the scale column; a new scale (a new row, a new fixed spec level) diffs every row against the old one, plus the labels that moved, over several ticks of the page budget (a row a cut-short pass already painted repaints whole); the whole box only for the first scale, new decimals, or after `bind` / `invalidate` |
 | Pure logic | `include/k2/ui/run_view.hpp` (scales, bounds, side), `kit::ladder_row` / `ladder_label_tops`; tests `test_run_view`, `test_kit` |
 
 ### 5.14 InfoBlock: `kit::draw_info_row`
@@ -691,6 +691,7 @@ both mappings by `static_assert`).
 
 - PLUS and MINUS do nothing (blank labels). Strip: `Stop` on OK. No toasts and no footer.
 - Digits and the window line repaint on a change, at most twice a second during a step; a new step or phase at once. The ladder repaints the rows that moved.
+- The reading, the window it is judged against and the ladder's model are taken on that beat and held by the page (`hero_mv_`, `win_`); a whole render (a screenshot, a rotation) repaints what is held and takes a reading only when the beat is due, as the panel would, so it equals the panel (`test_ui_paint_census` checks every 10 s of a Deep run) and the panel after it keeps a judged Δ. The running cell's outline on a finished cell (a PD spec point) repaints the cell in the Running look.
 
 **Live result grid.** `results_end.png`, `b_ct_results_sel.png`
 
