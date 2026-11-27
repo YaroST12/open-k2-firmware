@@ -119,15 +119,12 @@ SECTIONS
     *(.text.qrcodegen_* .text._ZN2k22qr13encode_placed*)
     *(.text.appendBitsToBuffer .text.appendBitsToBuffer.* .text.addEccAndInterleave .text.addEccAndInterleave.*)
     *(.text.getNumDataCodewords .text.getNumDataCodewords.* .text.getNumRawDataModules .text.getNumRawDataModules.*)
-    *(.text.calcReedSolomonGenerator .text.calcReedSolomonGenerator.* .text.calcReedSolomonRemainder .text.calcReedSolomonRemainder.*)
     *(.text.finiteFieldMultiply .text.finiteFieldMultiply.* .text.initializeFunctionModules .text.initializeFunctionModules.*)
     *(.text.drawWhiteFunctionModules .text.drawWhiteFunctionModules.* .text.drawFormatBits .text.drawFormatBits.*)
     *(.text.getAlignmentPatternPositions .text.getAlignmentPatternPositions.* .text.fillRectangle .text.fillRectangle.*)
     *(.text.drawCodewords .text.drawCodewords.* .text.applyMask .text.applyMask.*)
-    *(.text.getPenaltyScore .text.getPenaltyScore.* .text.addRunToHistory .text.addRunToHistory.*)
     *(.text.hasFinderLikePattern .text.hasFinderLikePattern.* .text.getModule .text.getModule.*)
     *(.text.setModule .text.setModule.* .text.setModuleBounded .text.setModuleBounded.*)
-    *(.text.getBit .text.getBit.* .text.calcSegmentBitLength .text.calcSegmentBitLength.*)
     *(.text.getTotalBits .text.getTotalBits.* .text.numCharCountBits .text.numCharCountBits.*)
     *(.rodata.ECC_CODEWORDS_PER_BLOCK .rodata.ECC_CODEWORDS_PER_BLOCK.* .rodata.NUM_ERROR_CORRECTION_BLOCKS .rodata.NUM_ERROR_CORRECTION_BLOCKS.*)
     /* Hot entry points of mostly-cold modules (keeps cold helpers under -Oz COLD_SIZE_FLAGS) */
@@ -138,19 +135,23 @@ SECTIONS
     *(.rodata._ZN2k29kIconBitsE*)
     *(.rodata._ZN2k27font_12E* .rodata._ZN2k27font_16E* .rodata._ZN2k27font_24E* .rodata._ZN2k27font_48E* .rodata._ZN2k27font_64E*)
     *(.rodata._ZN2k212_GLOBAL__N_1L6bitmapE* .rodata._ZN2k212_GLOBAL__N_1L6glyphsE*)
-    /* Real-time PD link/limiter/passive, compression, sweep, formatting, DSP, and UI kit primitives. A lambda's section
-     * is its enclosing function's name behind _ZZ (_ZZN / _ZZNK) and does not inherit the pin: each prefix is pinned
-     * in both forms (gate step "hot" lists lambdas of hot-block functions that land past the window). */
-    *(.text._ZN2k22pd4Link* .text._ZNK2k22pd4Link* .text._ZN2k22pd7Passive* .text._ZNK2k22pd7Passive*)
-    *(.text._ZZN2k22pd4Link* .text._ZZNK2k22pd4Link* .text._ZZN2k22pd7Passive* .text._ZZNK2k22pd7Passive*)
+    /* Real-time PD link/sink/limiter/passive/interrogate/reread, FUSB302 service, fastcharge protocols, compression, sweep, formatting, DSP, and UI kit primitives. */
+    *(.text._ZN2k22pd4Link* .text._ZNK2k22pd4Link* .text._ZN2k22pd4Sink* .text._ZNK2k22pd4Sink* .text._ZN2k22pd7Passive* .text._ZNK2k22pd7Passive*)
     *(.text._ZN2k22pd7Limiter* .text._ZNK2k22pd7Limiter* .text._ZZN2k22pd7Limiter* .text._ZZNK2k22pd7Limiter*)
+    *(.text._ZN2k22pd11Interrogate10on_message* .text._ZN2k22pd11Interrogate4tick* .text._ZN2k22pd11Interrogate13on_hard_reset* .text._ZN2k22pd11Interrogate14attempt_failed* .text._ZN2k22pd11Interrogate4stop* .text._ZN2k22pd11Interrogate10modes_next* .text._ZN2k22pd11Interrogate5close*)
+    *(.text._ZN2k22pd6Reread4tick* .text._ZN2k22pd6Reread10query_done* .text._ZN2k22pd6Reread9step_done* .text._ZN2k22pd12AppleReadout6on_vdm* .text._ZN2k22pd12AppleReadout4tick*)
+    *(.text._ZN2k27fusb3026detail21detect_cc_orientation* .text._ZN2k27fusb3026detail12detach_reset* .text._ZN2k27fusb3026detail17cc_window_recheck* .text._ZN2k27fusb3026detail13ident_service* .text._ZN2k27fusb3026detail15apply_cc_choice* .text._ZN2k27fusb3026detail13request_inner* .text._ZN2k27fusb3026detail11listen_tick* .text._ZN2k27fusb3026detail17configure_passive* .text._ZN2k27fusb3026detail8apply_rd* .text._ZN2k27fusb3026detail19reread_housekeeping* .text._ZN2k27fusb3026detail9iq_report* .text._ZN2k27fusb3026detail10lim_report* .text._ZN2k27fusb3028usb_link* .text._ZN2k27fusb3029cc_detach* .text._ZN2k27fusb30212sink_request* .text._ZN2k27fusb30216epr_info_request*)
+    *(.text._ZN2k22fc6Engine* .text._ZZN2k22fc6Engine*)
+    *(.text._ZN2k24ufcs* .text._ZZN2k24ufcs* .rodata._ZN2k24ufcs7kFieldsE*)
+    *(.text._ZN2k22qc* .text._ZZN2k22qc* .text._ZN2k23afc* .text._ZN2k24accp*)
+    *(.text._ZN2k23adc9summarize* .text._ZN2k25power7abs_sat*)
     *(.text._ZN2k22lz* .text._ZZN2k22lz* .text._ZN2k27ctsweep* .text._ZNK2k27ctsweep* .text._ZZN2k27ctsweep* .text._ZZNK2k27ctsweep*)
     /* Cold-file callees of the sweep line and the PD decoders (selftest sweep_sum, pd_codec): the packed-string reader with
      * its pair table, the vendor and SVID names of a parsed e-marker */
     *(.text._ZN2k27strpack* .text._ZNK2k27strpack* .text._ZZN2k27strpack* .rodata._ZN2k27strpack5table5kPairE*)
     *(.text._ZN2k22pd11vendor_name* .text._ZN2k22pd9svid_name* .text._ZN2k22pd10VendorNameC*)
     *(.text._ZN2k210StrBufBase* .text._ZN2k27mix_u32* .text._ZN2k23mixE* .text._ZN2k22pg8mix_cstr* .text._ZN2k22pg8mix_u32s* .text._ZN2k22pg8mix_u16s* .text._ZN2k22pg9mix_bytes* .text._ZN2k27fmt_fit* .text._ZN2k27fmt_u32* .text._ZN2k29fmt_fixed* .text._ZN2k213fmt_abs_fixed*)
-    *(.text._ZN2k210fastcharge* .text._ZN2k27dpsniff* .text._ZN2k26fctrig4poll* .text._ZN2k27battery* .text._ZN2k26ripple*)
+    *(.text._ZN2k210fastcharge* .text._ZN2k27dpsniff* .text._ZN2k26fctrig4poll* .text._ZN2k26fctrig5start* .text._ZN2k26fctrig10set_target* .text._ZN2k26fctrig8ufcs_set* .text._ZN2k26fctrig10scan_start* .text._ZN2k27battery* .text._ZN2k26ripple*)
     *(.text._ZZN2k210fastcharge* .text._ZZN2k27dpsniff* .text._ZZN2k26fctrig4poll* .text._ZZN2k27battery* .text._ZZN2k26ripple*)
     *(.text._ZN2k23lcd* .text._ZN2k23kit* .text._ZNK2k23kit* .text._ZZN2k23lcd* .text._ZZN2k23kit* .text._ZZNK2k23kit*)
     /* Live screen update/paint paths and bezel layout helpers */
