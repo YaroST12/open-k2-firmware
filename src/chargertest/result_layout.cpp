@@ -393,22 +393,39 @@ void tag(TokenBuf& b, const ct::Step& x) {
         }
 }
 // The plan runs the fixed levels from the top voltage down, the grid reads them left to right ascending: chips go out in
-// (voltage, plan index) order, one selection pass per chip (at most kMaxSteps steps, no scratch array). `algs` = the algorithms
-// whose levels share the run (ct::kPdFixedAlgorithms). `fold`: an EPR level that was skipped (cable, refused, over the monitor
-// cap) has no chip; a listed one (a Light run) keeps its pass look. The reasons stay on the block's Steps page.
-[[gnu::noinline]] void fixed_row(TokenBuf& b, std::span<const ct::Step> s, uint32_t algs, bool fold) {
-    uint32_t done = 0;   // the sort key of the chip emitted last; keys are unique and start above 0
+// (voltage, plan index) order, one selection pass per chip (at most kMaxSteps steps, no scratch array) over the levels of every
+// fixed PD algorithm (ct::kPdFixedAlgorithms). `fold`: an EPR level that was skipped (cable, refused, over the monitor
+// cap) has no chip; a listed one (a Light run) keeps its pass look. It sits on the "Skipped" row (collapsed_pick).
+bool fixed_chip(const ct::Step& x, bool fold) {
+    if (!(ct::kPdFixedAlgorithms >> unsigned(x.algorithm) & 1) || !x.mv || x.hunt) return false;   // a Xiaomi row step is a row of its own (probe_row)
+    return !(fold && x.algorithm == A::Epr && x.verdict == ct::Verdict::Skip && !noted(x));
+}
+uint32_t fixed_key(const ct::Step& x, size_t i) { return (uint32_t(x.mv) << 10) | uint32_t(i); }
+// A PD step a chip of the block stands for: a fixed level (fixed_chip) or a step of an APDO with a range chip (`ranges`).
+bool on_chip(const ct::Step& x, uint16_t ranges, bool fold) {
+    if (kind_of(x.algorithm) && x.pdo && x.pos < 16 && (ranges >> x.pos & 1)) return true;
+    return fixed_chip(x, fold);
+}
+// A PD step of the folded Results block (fold on) that no chip stands for: it sits on the "Skipped" row (collapsed_pick).
+bool chipless(const ct::Step& x, uint16_t ranges) {
+    return !x.hunt && ct::group(x.algorithm) == ct::Group::Pd && !on_chip(x, ranges, true);
+}
+// The fixed chip after sort key `done` (0: the first): its key, or 0 when there is none. Keys are unique and start above 0.
+[[gnu::noinline]] uint32_t next_fixed(std::span<const ct::Step> s, bool fold, uint32_t done, const ct::Step** out = nullptr) {
+    uint32_t best = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (!fixed_chip(s[i], fold)) continue;
+        const uint32_t key = fixed_key(s[i], i);
+        if (key > done && (!best || key < best)) { best = key; if (out) *out = &s[i]; }
+    }
+    return best;
+}
+[[gnu::noinline]] void fixed_row(TokenBuf& b, std::span<const ct::Step> s, bool fold) {
+    uint32_t done = 0;   // the sort key of the chip emitted last
     for (;;) {
         const ct::Step* next = nullptr;
-        uint32_t best = UINT32_MAX;
-        for (size_t i = 0; i < s.size(); ++i) {
-            const auto& x = s[i];
-            if (!(algs >> unsigned(x.algorithm) & 1) || !x.mv || x.hunt) continue;   // a Xiaomi row step is a row of its own (probe_row)
-            if (fold && x.algorithm == A::Epr && x.verdict == ct::Verdict::Skip && !noted(x)) continue;
-            const uint32_t key = (uint32_t(x.mv) << 10) | uint32_t(i);
-            if (key > done && key < best) { best = key; next = &x; }
-        }
-        if (!next) return;
+        const uint32_t best = next_fixed(s, fold, done, &next);
+        if (!best) return;
         done = best;
         Token* k = b.token(true, tone(*next));
         if (!k) return;
@@ -474,7 +491,7 @@ unsigned tone_rank(Tone t) {
 // The PD block: the fixed levels of every PD algorithm ascending, then the PPS ranges, the SPR AVS ranges and the EPR AVS ranges, one chip
 // per APDO in plan order. A kind the source never offered has no chip (its steps carry no PDO).
 [[gnu::noinline]] void pd_row(TokenBuf& b, std::span<const ct::Step> s, const ctsweep::View& v, bool fold) {
-    fixed_row(b, s, ct::kPdFixedAlgorithms, fold);
+    fixed_row(b, s, fold);
     for (const A a : {A::Pps, A::SprAvs, A::EprAvs}) {
         uint32_t seen = 0;   // PDO slots already looked at
         for (const auto& x : s) {
@@ -776,7 +793,9 @@ namespace {
     if (facts_done) return;
     facts_done = true;
     if (oem.mi_auth && !any_probe) { header(b, oem, Section::Xiaomi); mi_auth_row(b, oem, mi_shown); }
-    if (!(oem.qc_label || oem.vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.rebalanced)) return;
+    // A Xiaomi row (the auth chain, or the "Mi Turbo" fact) already names the vendor: no second "OEM Xiaomi" row.
+    const char* vendor = oem.vendor && (any_probe || oem.mi_auth) && std::strcmp(oem.vendor, K2_P("Xiaomi")) == 0 ? nullptr : oem.vendor;
+    if (!(oem.qc_label || vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.rebalanced)) return;
     header(b, oem, Section::OemPd);
     if (oem.rebalanced) {
         b.begin(CompactKind::Fact, K2_P("SOURCE"), Tone::Caution, A::Count);
@@ -796,11 +815,40 @@ namespace {
         b.phrase(name.substr(sp), Tone::Dim, false);
         b.phrase_cstr(oem.qc_why, Tone::Dim, true);
     }
-    if (oem.vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(oem.vendor, Tone::Dim, false); }
+    if (vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(vendor, Tone::Dim, false); }
     if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase(K2_PSV("SVID 0x22D9 (discovery only)"), Tone::Dim, false); }
     if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
     if (oem.vooc_ident) { b.begin(CompactKind::Fact, K2_PSV("VOOC id"), Tone::Dim, A::Count); b.phrase_cstr(oem.vooc_ident, Tone::Dim, false); }
     if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
+}
+
+// The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that
+// shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
+// row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
+[[gnu::noinline]] void collapsed_words(TokenBuf& b, std::span<const ct::Step> steps, uint32_t mask, bool rest, Tone t) {
+    bool said[unsigned(A::Count)] = {};
+    bool vooc = false;   // the VOOC family folds as one word, its family's ("VOOC"), never three versions
+    for (const auto& s : steps) {
+        if (s.hunt || is_revision(s.algorithm)) continue;
+        const unsigned a = unsigned(s.algorithm);
+        if (a < 32 && (mask >> a & 1) && !said[a]) {
+            said[a] = true;
+            if (const char* w = fold_word(s.algorithm, vooc)) b.word(w, t);
+        }
+    }
+    if (!rest) return;
+    const uint16_t ranges = range_positions(steps);
+    const char* words[8] = {};   // the grid's short words, each once: SPR and EPR AVS both read "AVS"
+    size_t n = 0;
+    for (const auto& s : steps) {
+        if (!chipless(s, ranges)) continue;
+        const char* w = kind_of(s.algorithm) ? kind_word(kind_of(s.algorithm)) : is_revision(s.algorithm) ? "PD" : display_name(s.algorithm);
+        bool dup = false;
+        for (size_t i = 0; i < n && !dup; ++i) dup = std::strcmp(words[i], w) == 0;
+        if (dup || n == std::size(words)) continue;
+        words[n++] = w;
+        b.word(w, t);
+    }
 }
 
 // The VOOC family as level rows (OemNotes::vooc_watts): "VOOC" then "SVOOC", one row per run of equal words in the level table.
@@ -862,7 +910,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         s.begin(CompactKind::Fact, K2_P("Mi Turbo"), Tone::Pass, A::Count);
         s.word(K2_P("auth ok"), Tone::Dim);
     };
-    bool facts_done = false, vooc_done = false;
+    bool facts_done = false, vooc_done = false, pd_chips = false;
     for (size_t at = 0; at < key_n;) {
         size_t end = at + 1;
         while (end < key_n && section_of_key(keys[end]) == section_of_key(keys[at])) ++end;
@@ -894,7 +942,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 if (b.open_tok_count() == 0) {
                     b.drop_open();
                     (pd_absent(steps) ? absent : skipped)[unsigned(a)] = true;
-                }
+                } else pd_chips = true;
                 continue;
             }
             if (oem.fold && is_lines_open_unit(steps, a)) { open[unsigned(a)] = true; continue; }
@@ -921,20 +969,23 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         at = end;
     }
     emit_facts(b, oem, any_probe, facts_done, header, mi_auth_row, mi_shown);
+    // The PD steps no chip stands for (skipped EPR levels, placeholders of a kind not offered) join the "Skipped" row (slot 1).
+    bool rest = false;
+    if (oem.fold && pd_chips) {
+        const uint16_t ranges = range_positions(steps);
+        for (const auto& s : steps) rest |= chipless(s, ranges);
+    }
     auto collapsed = [&](const bool (&set)[unsigned(A::Count)], const char* label, Tone t, uint16_t slot) {
         uint32_t mask = 0;
         for (size_t i = 0; i < key_n; ++i)
             if (!keys[i].probe && set[unsigned(keys[i].a)]) mask |= 1u << unsigned(keys[i].a);
-        if (!mask) return;
+        const bool r = slot == 1 && rest;
+        if (!mask && !r) return;
         if (b.g) b.g->collapsed_masks[slot] = mask;
         b.begin(CompactKind::Collapsed, label, t, A::Count, slot);
-        bool said[unsigned(A::Count)] = {};
-        bool vooc = false;   // the VOOC family folds as one word, its family's ("VOOC"), never three versions
-        for (size_t i = 0; i < key_n; ++i)
-            if (!keys[i].probe && set[unsigned(keys[i].a)] && !said[unsigned(keys[i].a)]) {
-                said[unsigned(keys[i].a)] = true;
-                if (const char* w = fold_word(keys[i].a, vooc)) b.word(w, t);
-            }
+        b.levels(r, 0);   // CompactRow::first: the row also lists the chipless PD steps
+        TokenBuf tb = b.buf();
+        collapsed_words(tb, steps, mask, r, t);
     };
     collapsed(absent, K2_P("No reply"), Tone::Dim, 0);
     collapsed(skipped, K2_P("Skipped"), Tone::Caution, 1);
@@ -1027,22 +1078,69 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
             tb.word(std::string_view(g.pool.data() + ft.off, ft.len()), ft.tone());
         }
         break;
-    case CompactKind::Collapsed: {
-        const uint32_t mask = g.collapsed_masks[cr.mv];
-        const Tone t = cr.mv ? Tone::Caution : Tone::Dim;
-        bool said[unsigned(A::Count)] = {};
-        bool vooc = false;
-        for (const auto& s : steps) {
-            if (s.hunt || is_revision(s.algorithm)) continue;
-            const unsigned a = unsigned(s.algorithm);
-            if ((mask & (1u << a)) && !said[a]) {
-                said[a] = true;
-                if (const char* w = fold_word(s.algorithm, vooc)) tb.word(w, t);
-            }
+    case CompactKind::Collapsed: collapsed_words(tb, steps, g.collapsed_masks[cr.mv], cr.first != 0, cr.mv ? Tone::Caution : Tone::Dim); break;
+    }
+}
+
+LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const ct::Step> s, bool fold) {
+    LinePick p;
+    p.fold = fold;
+    unsigned before = 0, on = 0;   // fixed chips before the line, on it
+    for (unsigned k = 0; k < row.count; ++k) {
+        const Token& t = row.toks[k];
+        const bool here = k >= line.first() && k < unsigned(line.first()) + line.count();
+        if (t.kind) {
+            if (t.mv < 16) p.ranges = uint16_t(p.ranges | 1u << t.mv);
+            if (here) p.pos = uint8_t(t.mv);
+        } else if (t.chip && t.mv) {
+            before += k < line.first();
+            on += here;
         }
-        break;
     }
+    uint32_t key = 0;
+    for (unsigned n = 0; on && n < before + on; ++n) {   // the chips come out in fixed_row's order: walk to the line's first and last
+        key = next_fixed(s, fold, key);
+        if (!key) break;
+        if (n == before) p.lo = key;
+        p.hi = key;
     }
+    return p;
+}
+bool line_has(const LinePick& p, std::span<const ct::Step> s, size_t i) {
+    if (i >= s.size()) return false;
+    const ct::Step& x = s[i];
+    if (x.hunt) return false;
+    if (unsigned(x.algorithm) < 32 && (p.units >> unsigned(x.algorithm) & 1)) return true;   // a unit the folded row names
+    if (ct::group(x.algorithm) != ct::Group::Pd) return false;
+    if (p.pd) return true;   // the PD block folded as one word
+    if (on_chip(x, p.ranges, p.fold)) {
+        if (kind_of(x.algorithm)) return x.pos == p.pos;   // an APDO's steps and sweep
+        const uint32_t k = fixed_key(x, i);
+        return p.lo && p.lo <= k && k <= p.hi;
+    }
+    return p.rest;
+}
+
+LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const ct::Step> s) {
+    LinePick p;
+    if (row >= g.row_count || g.rows[row].kind != CompactKind::Collapsed) return p;
+    const CompactRow& cr = g.rows[row];
+    p.units = g.collapsed_masks[cr.mv];
+    for (unsigned a = 0; a < unsigned(A::Count); ++a) {
+        if (!(p.units >> a & 1)) continue;
+        p.pd |= ct::group(static_cast<A>(a)) == ct::Group::Pd;   // the PD block folded as one word
+        if (is_vooc(static_cast<A>(a)))   // the VOOC family folds as its lead's one word: the row opens all three units
+            for (const A v : {A::Vooc, A::SuperVooc, A::SuperVooc65}) p.units |= 1u << unsigned(v);
+    }
+    if (cr.first) { p.rest = p.fold = true; p.ranges = range_positions(s); }   // the PD steps no chip stands for
+    return p;
+}
+const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
+    if (p.pos)
+        for (const auto& x : s)
+            if (kind_of(x.algorithm) && x.pdo && !x.hunt && x.pos == p.pos)
+                return x.algorithm == A::EprAvs ? K2_P("EPR AVS") : kind_word(kind_of(x.algorithm));
+    return "PD";
 }
 
 bool row_has(const Row& r, const ct::Step& s) {

@@ -560,8 +560,8 @@ static void test_a_skipped_sweep_leaves_no_mark_and_no_verdict() {
     CHECK_STR(sweep_chips(l, 7).c_str(), "5-21V 3.2A cable");
     CHECK_EQ(l.cuts, 0);
 }
-// Opening the PD block lists every PD step: fixed levels, both APDOs' range steps and their sweep parts, in ONE Steps page; no other
-// row owns a PD step, and the block owns no step of another family.
+// The PD block row owns every PD step (row_has: the Running follow, the Results footer): fixed levels, both APDOs' range steps and their
+// sweep parts; no other row owns a PD step, and the block owns no step of another family. Its Steps pages open per line (line_has).
 static void test_the_pd_block_owns_every_pd_step_and_the_sweeps() {
     auto s = baseus();
     s.push_back(sweep_step(A::Pps, 7, 3248763456u, V::Pass)); s.back().mv = 5000;
@@ -589,6 +589,84 @@ static void test_the_pd_block_owns_every_pd_step_and_the_sweeps() {
         cowners += rl::row_has(g.rows[i], hi);
     }
     CHECK_EQ(cowners, 1u);
+}
+// A line of the PD block opens the steps behind its own chips (line_pick / line_has): a range line its APDO with its sweep, a fixed line
+// exactly its levels. The PD steps no chip shows (a folded EPR level, a kind not offered) sit on the "Skipped" row with the skipped
+// units (collapsed_pick); every PD step sits on exactly one line.
+static void test_a_pd_line_owns_the_steps_behind_its_chips() {
+    auto s = baseus();
+    s.push_back(sweep_step(A::Pps, 7, 3248763456u, V::Pass));
+    s.push_back(step(A::Epr, 28000, V::Pass, 8));
+    s.push_back(step(A::Epr, 36000, V::Skip, 9, 0, ct::Reason::CableLimit));   // folded: no chip
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s);
+    std::vector<rl::LinePick> picks;
+    std::vector<std::string> words;
+    for (size_t k = 0; k < n; ++k) {
+        const auto& cr = g.rows[lines[k].row()];
+        if (cr.kind != rl::CompactKind::Pd) continue;
+        rl::RowTokens rt; rl::row_tokens(g, lines[k].row(), s, {}, rt);
+        picks.push_back(rl::line_pick(rt, lines[k], s, cr.mv & 1u));
+        std::string w;
+        for (unsigned i = lines[k].first(); i < unsigned(lines[k].first()) + lines[k].count(); ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
+        words.push_back(w);
+    }
+    CHECK_EQ(picks.size(), 4u);   // 5 9 12 15 20 | 28 | PPS 6 | PPS 7
+    if (picks.size() != 4) return;
+    CHECK_STR(words[1].c_str(), "28V");
+    const auto owned = [&](size_t line) {
+        std::string out;
+        for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(picks[line], s, i)) out += std::to_string(i) + " ";
+        return out;
+    };
+    CHECK_STR(owned(0).c_str(), "0 1 2 3 4 ");              // the five levels alone
+    CHECK_STR(owned(1).c_str(), "22 ");                     // 28 V alone
+    CHECK_STR(owned(2).c_str(), "7 8 9 10 11 ");            // PPS #6: its five range steps
+    CHECK_STR(owned(3).c_str(), "12 13 14 21 ");            // PPS #7: its range steps and its sweep
+    // the Skipped row: QC2 and QC3 (PD active), then the Epr / SPR AVS / EPR AVS placeholders and the folded 36 V
+    size_t skipped = n;
+    for (size_t k = 0; k < n; ++k)
+        if (g.rows[lines[k].row()].kind == rl::CompactKind::Collapsed && g.rows[lines[k].row()].mv == 1) skipped = k;
+    CHECK_EQ(skipped < n, true);
+    if (skipped == n) return;
+    picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
+    CHECK_STR(owned(4).c_str(), "5 6 15 16 17 23 ");
+    {
+        rl::RowTokens rt; rl::row_tokens(g, lines[skipped].row(), s, {}, rt);
+        std::string w;
+        for (unsigned i = 0; i < rt.count; ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
+        CHECK_STR(w.c_str(), "QC2 QC3 EPR AVS");
+    }
+    for (size_t i = 0; i < s.size(); ++i) {
+        size_t lines_of = 0;
+        for (size_t k = 0; k < picks.size(); ++k) lines_of += rl::line_has(picks[k], s, i);
+        CHECK_EQ(lines_of, s[i].group == ct::Group::Pd || s[i].algorithm == A::Qc2 || s[i].algorithm == A::Qc3 ? 1u : 0u);
+    }
+    CHECK_STR(rl::line_word(picks[0], s), "PD");
+    CHECK_STR(rl::line_word(picks[2], s), "PPS");
+    CHECK_EQ(rl::line_has(rl::LinePick{}, s, 0), false);   // all zero: no step
+}
+// Two fixed algorithms at one level are two chips (fixed_row): a line break between them splits the level, and each line owns its own.
+static void test_a_level_split_across_lines_stays_with_its_chip() {
+    std::vector<ct::Step> s;
+    for (A a : {A::Pd3Fixed, A::Pd2Fixed})
+        for (unsigned mv : {5000u, 9000u, 15000u, 20000u}) s.push_back(step(a, mv, V::Pass, 1));
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s);
+    std::vector<std::string> owned;
+    for (size_t k = 0; k < n; ++k) {
+        const auto& cr = g.rows[lines[k].row()];
+        if (cr.kind != rl::CompactKind::Pd) continue;
+        rl::RowTokens rt; rl::row_tokens(g, lines[k].row(), s, {}, rt);
+        const auto p = rl::line_pick(rt, lines[k], s, cr.mv & 1u);
+        std::string o;
+        for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(p, s, i)) o += std::to_string(i) + " ";
+        owned.push_back(o);
+    }
+    CHECK_EQ(owned.size(), 2u);   // 5 5 9 9 15 | 15 20 20
+    if (owned.size() != 2) return;
+    CHECK_STR(owned[0].c_str(), "0 1 2 4 5 ");
+    CHECK_STR(owned[1].c_str(), "3 6 7 ");
 }
 // The compact grid regenerates a row's tokens on demand (row_tokens): the merged chip keeps its mark and verdict there, and the
 // label of a range row never reads "Sweep".
@@ -1012,7 +1090,7 @@ static void test_cable_limited_epr_rows_fold_instead_of_showing_a_bare_label() {
     rl::Layout l; rl::build(l, s);
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "EPR AVS") == nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");   // the EPR check lives on the PD block's Steps page
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR AVS");   // the EPR check lives on the Skipped row's Steps page
     for (size_t r = 0; r < l.row_count; ++r) if (!l.rows[r].header) CHECK_EQ(l.rows[r].count > 0, true);   // no row is a label alone
     std::array<rl::Line, rl::kMaxLines> lines;
     const size_t n = rl::wrap(l, rl::Metrics{}, lines);
@@ -1104,7 +1182,7 @@ static void test_absent_protocols_fold_into_one_row() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
     CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP UFCS");   // the words follow the plan's order (here: the fixture's)
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
-    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR AVS");   // then the PD placeholders no chip shows
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "QC2") == nullptr, true);
@@ -1852,6 +1930,17 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
     rl::Layout l;
     rl::build(l, s, n);
     CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "VOOC FCP");
+    {   // the row opens every unit it names: the whole VOOC family behind its one word, and FCP
+        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+        const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+        std::string owned;
+        for (size_t k = 0; k < ln; ++k) {
+            if (g.rows[lines[k].row()].kind != rl::CompactKind::Collapsed || !lines[k].head()) continue;
+            const auto p = rl::collapsed_pick(g, lines[k].row(), s);
+            for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(p, s, i)) owned += std::to_string(i) + " ";
+        }
+        CHECK_STR(owned.c_str(), "0 1 2 3 ");
+    }
     {   // only SVOOC65 planned: the family's word all the same
         std::vector<ct::Step> o = {s[2], s[3]};
         rl::Layout v;
@@ -2048,6 +2137,8 @@ int main() {
     test_the_merged_chip_is_the_worst_of_its_steps_and_its_sweep();
     test_a_skipped_sweep_leaves_no_mark_and_no_verdict();
     test_the_pd_block_owns_every_pd_step_and_the_sweeps();
+    test_a_pd_line_owns_the_steps_behind_its_chips();
+    test_a_level_split_across_lines_stays_with_its_chip();
     test_a_compact_row_regenerates_the_merged_chip_with_its_mark();
     test_the_sweep_mark_widens_the_chip_by_its_gap_and_glyph();
     test_a_sweep_chip_takes_its_tone_from_the_sweep();

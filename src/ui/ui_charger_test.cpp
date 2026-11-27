@@ -215,12 +215,19 @@ void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
 struct Counts {
     unsigned pass = 0, fail = 0, skip = 0, caution = 0, listed = 0, adv = 0, total = 0;   // listed, adv: a Light run's listing (also in skip)
 };
-// The steps of the picked grid row (`row`, result_layout::row_has) and of one protocol family (`f`); no row, no family: all of them.
-Counts counts(const ct::Runner& runner, const result_layout::CompactRow* row = nullptr, int f = -1) {
+// The Steps page's one filter: a PD line the steps behind its chips (`line`, result_layout::line_has), else the picked grid row (`row`,
+// result_layout::row_has) and one protocol family (`f`); no line, no row, no family: every step.
+bool listed(std::span<const ct::Step> steps, size_t n, const result_layout::CompactRow* row, int f, const result_layout::LinePick* line) {
+    if (line) return result_layout::line_has(*line, steps, n);
+    return (!row || result_layout::row_has(*row, steps[n])) && (f < 0 || family(steps[n]) == f);
+}
+Counts counts(const ct::Runner& runner, const result_layout::CompactRow* row = nullptr, int f = -1, const result_layout::LinePick* line = nullptr) {
     Counts out;
     const auto view = runner.sweep_view();
-    for (const auto& s : runner.steps()) {
-        if ((row && !result_layout::row_has(*row, s)) || (f >= 0 && family(s) != f)) continue;
+    const auto steps = runner.steps();
+    for (size_t n = 0; n < steps.size(); ++n) {
+        const auto& s = steps[n];
+        if (!listed(steps, n, row, f, line)) continue;
         ++out.total;
         const bool caution = result_layout::caution(s, view);
         out.caution += caution;
@@ -1321,15 +1328,14 @@ const specsec::Apdo *ChargerTestPage::spec_range() const {
     if (s_.stage_ != Stage::Steps || !s_.spec_range_ || !s_.runner_.evidence().spec.shown()) return nullptr;
     return s_.runner_.spec_apdo().find(s_.spec_range_);
 }
-uint8_t ChargerTestPage::line_range_pos(int line) const {
-    if (line < 0 || static_cast<size_t>(line) >= line_n_) return 0;
+result_layout::LinePick ChargerTestPage::pick_line(int line) const {
+    if (line < 0 || static_cast<size_t>(line) >= line_n_) return {};
     const auto ln = lines_[static_cast<size_t>(line)];
-    if (layout_.rows[ln.row()].kind != result_layout::CompactKind::Pd) return 0;
+    const auto& row = layout_.rows[ln.row()];
+    if (row.kind != result_layout::CompactKind::Pd) return {};
     result_layout::RowTokens rt;
     result_layout::row_tokens(layout_, ln.row(), s_.runner_.steps(), s_.runner_.sweep_view(), rt);
-    for (int k = ln.first(); k < ln.first() + ln.count(); ++k)
-        if (rt.toks[static_cast<size_t>(k)].kind) return static_cast<uint8_t>(rt.toks[static_cast<size_t>(k)].mv);
-    return 0;
+    return result_layout::line_pick(rt, ln, s_.runner_.steps(), row.mv & 1u);
 }
 int ChargerTestPage::range_spec_n() const {
     const specsec::Apdo *p = spec_range();
@@ -1810,15 +1816,16 @@ A ChargerTestSession::algorithm_at(int row) const {
 const result_layout::CompactRow* ChargerTestSession::picked() const {
     return result_family_ == kFamPd || result_family_ == kFamXiaomi ? &result_row_ : nullptr;
 }
-bool ChargerTestSession::shows(const ct::Step& s) const {
-    const auto* row = picked();
-    return row ? result_layout::row_has(*row, s) : result_family_ < 0 || family(s) == result_family_;
+const result_layout::LinePick* ChargerTestSession::picked_line() const {
+    return (result_family_ == kFamPd && result_row_.kind == result_layout::CompactKind::Pd) ||
+                   result_row_.kind == result_layout::CompactKind::Collapsed ? &result_line_ : nullptr;
 }
+bool ChargerTestSession::shows(size_t index) const { return listed(runner_.steps(), index, picked(), result_family_, picked_line()); }
 int ChargerTestSession::step_index(int row) const {
     if (stage_ == Stage::Running) return row;
     const auto steps = runner_.steps();
     for (size_t n = 0; n < steps.size(); ++n) {
-        if (!shows(steps[n])) continue;
+        if (!shows(n)) continue;
         if (!row--) return static_cast<int>(n);
     }
     return -1;
@@ -1951,7 +1958,7 @@ int ChargerTestPage::row_count() const {
     case Stage::Running: return static_cast<int>(s_.runner_.steps().size());
     case Stage::Results: return delta_row() + (s_.delta_n_ ? 1 : 0);
     case Stage::Changes: return static_cast<int>(s_.delta_n_);
-    case Stage::Steps: return static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_).total) + range_spec_n();
+    case Stage::Steps: return static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total) + range_spec_n();
 #if K2_SPECROWS
     case Stage::SpecDetail: return spec_list_.n >= 2 ? spec_list_.n : 0;   // the open check's transitions; the summary table has no rows
 #else
@@ -2189,7 +2196,11 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
     const bool has_pts = rw && rw->sum.points;
     if (has_pts && put_fold_footer(f, rw)) return FooterTone::Caution;
     if (!has_pts && lost) { f.put(K2_P("sweep failed")); return FooterTone::Caution; }   // no recorded point at all
-    if (wl) { f.put(std::string_view(wk, wl)); return FooterTone::Caution; }
+    if (wl) {
+        if (f.size() + wl > result_layout::kFooterChars) f.clear();   // the kind word goes before the caution words are cut
+        f.put(std::string_view(wk, wl));
+        return FooterTone::Caution;
+    }
     if (spec_bad && !lost) { f.clear(); spectext::range_footer(f, *sp, rs); return FooterTone::Caution; }
     if (has_pts && (lost || rc.tone == result_layout::Tone::Pass)) {   // both 5 V parts
         char v[12] = {};
@@ -2317,8 +2328,11 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         const auto &row = layout_.rows[r_idx];
         const char *lbl = result_layout::row_label(layout_, r_idx);
         if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 2) { f.put(kLinesOpenFooter); return FooterTone::Caution; }
-        if (row.kind == result_layout::CompactKind::Header || row.kind == result_layout::CompactKind::Fact ||
-            row.kind == result_layout::CompactKind::Collapsed) {
+        if (row.kind == result_layout::CompactKind::Collapsed) {   // the counts its Steps page lists
+            const auto pick = result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps());
+            return put_counts(f, lbl, counts(s_.runner_, nullptr, -1, &pick));
+        }
+        if (row.kind == result_layout::CompactKind::Header || row.kind == result_layout::CompactKind::Fact) {
             f.put(lbl).put(K2_P(": see steps"));
             return tone;
         }
@@ -2326,23 +2340,20 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             f.put(result_layout::levels_footer(row, lbl).view());
             return tone;
         }
-        A algo = static_cast<A>(row.algo);
-        uint8_t pos = 0;
-        bool range = false;
-        if (row.kind == result_layout::CompactKind::Pd) {
+        if (row.kind == result_layout::CompactKind::Pd) {   // a PD line: its own steps, named by its kind ("PPS: ", "PD: ")
             result_layout::RowTokens rt;
             result_layout::row_tokens(layout_, r_idx, s_.runner_.steps(), s_.runner_.sweep_view(), rt);
-            const auto ln = lines_[static_cast<size_t>(s_.selection_)];
-            for (int k = ln.first(); k < ln.first() + ln.count() && !range; ++k) {
-                const auto &tk = rt.toks[static_cast<size_t>(k)];
-                if (!tk.kind) continue;
-                range = true;
-                f.put(result_layout::kind_word(tk.kind)).put(": ");
-                algo = static_cast<A>(result_layout::kind_algorithm(tk.kind));
-                pos = static_cast<uint8_t>(tk.mv);
+            const auto pick = result_layout::line_pick(rt, lines_[static_cast<size_t>(s_.selection_)], s_.runner_.steps(), row.mv & 1u);
+            const char *word = result_layout::line_word(pick, s_.runner_.steps());
+            if (pick.pos) {   // a range line: how far it reached
+                A algo = A::Count;
+                for (const auto &y : s_.runner_.steps())
+                    if (y.pos == pick.pos && y.pdo && result_layout::kind_of(y.algorithm)) { algo = y.algorithm; break; }
+                f.put(word).put(": ");
+                return range_footer(f, s_.runner_, algo, pick.pos);
             }
+            return put_counts(f, word, counts(s_.runner_, nullptr, -1, &pick));
         }
-        if (range) return range_footer(f, s_.runner_, algo, pos);
         return put_counts(f, lbl, counts(s_.runner_, &row));
     }
     case Stage::SpecDetail: {
@@ -2359,13 +2370,13 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         return spec_footer(f, static_cast<int>(chk), cell, true);
     }
     case Stage::Steps: {
-        const auto c = counts(s_.runner_, s_.picked(), s_.result_family_);
+        const auto c = counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line());
         if (const specsec::Apdo *p = spec_range(); p && s_.selection_ >= static_cast<int>(c.total)) {
             const size_t slot = specsec::slot_at(p->avs, static_cast<size_t>(s_.selection_) - c.total);
             const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
             if (chk != pdspec::Check::Count) return spec_footer(f, static_cast<int>(chk), specsec::slot_cell(s_.runner_.evidence().spec, *p, slot), false);
         }
-        if (s_.picked()) return put_counts(f, s_.result_label_, c);
+        if (s_.picked() || s_.picked_line()) return put_counts(f, s_.result_label_, c);
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
         if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
         const bool show_caution = !c.fail && c.caution;
@@ -2545,7 +2556,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     case Stage::Steps: {
         const int si = step_index(index);
         if (const specsec::Apdo *p = si < 0 ? spec_range() : nullptr) {   // a range's spec checks follow its steps: marker, check, worst value
-            const int k = index - static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_).total);
+            const int k = index - static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total);
             const size_t slot = specsec::slot_at(p->avs, static_cast<size_t>(std::max(k, 0)));
             const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
             if (k >= 0 && chk != pdspec::Check::Count) {
@@ -3952,10 +3963,15 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             if (fam != -2) {
                 results_row_ = s_.selection_;
                 s_.result_family_ = fam;
-                s_.spec_range_ = line_range_pos(s_.selection_);
-                s_.result_row_ = row;   // a PD row opens its own steps (a range, a level family, a sweep), the others their family
+                const size_t r_idx = lines_[static_cast<size_t>(s_.selection_)].row();
+                // a PD line opens the steps behind its chips (a range with its sweep, fixed levels), a folded row its units
+                s_.result_line_ = row.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps())
+                                                                                     : pick_line(s_.selection_);
+                s_.spec_range_ = s_.result_line_.pos;           // ... and a range line its spec checks
+                s_.result_row_ = row;   // the Xiaomi row its hunt steps, the others their family
                 char dec[sizeof s_.result_label_];
-                const std::string_view lbl = strpack::unpack(result_layout::row_label(layout_, lines_[static_cast<size_t>(s_.selection_)].row()), dec);
+                const std::string_view lbl = strpack::unpack(row.kind == result_layout::CompactKind::Pd ? result_layout::line_word(s_.result_line_, s_.runner_.steps())
+                                                                                                       : result_layout::row_label(layout_, r_idx), dec);
                 std::memset(s_.result_label_, 0, sizeof s_.result_label_);
                 std::memcpy(s_.result_label_, lbl.data(), std::min(lbl.size(), sizeof s_.result_label_ - 1));
                 set_stage(Stage::Steps);
@@ -3968,7 +3984,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             s_.detail_row_ = s_.selection_;
             set_stage(Stage::Detail);
         } else if (const specsec::Apdo *p = spec_range()) {   // a range's spec check: its summary, BACK returns here
-            const int k = s_.selection_ - static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_).total);
+            const int k = s_.selection_ - static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total);
             if (k >= 0 && k < range_spec_n()) {
                 s_.spec_pos_ = p->pos;
                 s_.spec_slot_ = static_cast<uint8_t>(specsec::slot_at(p->avs, static_cast<size_t>(k)));
