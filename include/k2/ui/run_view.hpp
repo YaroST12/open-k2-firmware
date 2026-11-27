@@ -36,8 +36,13 @@ struct Scale {
 };
 Scale step_scale(int target_mv, charger_test::PassBand b);
 Scale sweep_scale(int hi_mv);
-// The row of mv in a graph of h rows (0 = top), clamped to the graph.
+// A step walk zooms to its own path: anchor (its base) .. kStepWalkCount quanta above, two quanta either side, so each level is a
+// stair of ~14 rows. walk_fits: the path measured from base (a quantum of slack each side) stays on the scale; else re-anchor.
+Scale walk_scale(int anchor_mv, unsigned step_mv);
+bool walk_fits(Scale s, int base_mv, int step_mv);
+// The row of mv in a graph of h rows (0 = top), clamped to the graph; mv_at_row is its inverse (a row's middle).
 int row_of(int mv, Scale s, int h);
+int mv_at_row(int row, Scale s, int h);
 // The band's rows top..bottom (inclusive), at least kBandMinRows tall around its middle.
 inline constexpr int kBandMinRows = 3;
 struct Rows { int top = 0, bottom = -1; };
@@ -60,6 +65,8 @@ void put_clock(StrBufBase &out, uint32_t secs);   // m:ss
 
 // The word top-left of the graph: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.
 const char *phase_word(charger_test::State st, charger_test::Interlude il, bool sweep);
+// The same, but a step walk in flight reads "Walk n/5": the quanta moved so far out of kStepWalkCount (0 = at its base).
+void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, const charger_test::WalkLive &w);
 inline constexpr int kPhaseCells = 10;      // "Charger ID"
 
 }  // namespace k2::runview

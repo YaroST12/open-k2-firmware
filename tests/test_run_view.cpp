@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Host tests for the Running view's pure part (k2/ui/run_view.hpp): limit, labels, scale, sweep columns, strip, phase word.
+#include <cstdlib>
 #include <string>
 
 #include "k2/ui/run_view.hpp"
@@ -113,7 +114,34 @@ static void test_phase_words_fit() {
         for (const bool sw : {false, true}) CHECK_EQ(text_cells(runview::phase_word(S(s), ct::Interlude::None, sw)) <= runview::kPhaseCells, true);
 }
 
+// The step walk: the phase names the level moved to out of kStepWalkCount; the graph zooms to the walk's span, a quantum's stair
+// at least 10 rows tall, and re-anchors on the measured base only when the measured path would leave it.
+static void test_walk_phase_and_scale() {
+    using S = ct::State;
+    ct::WalkLive w{true, 3, 8060, 20, 8040};
+    CHECK_STR(text([&](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, false, w); }).c_str(), "Walk 3/5");
+    w.n = 0;
+    CHECK_STR(text([&](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, false, w); }).c_str(), "Walk 0/5");
+    w.n = uint8_t(ct::kStepWalkCount);
+    CHECK_EQ(text_cells(text([&](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, false, w); })) <= size_t(runview::kPhaseCells), true);
+    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, false, {}); }).c_str(), "Hold");
+    for (const unsigned q : {ct::kStepMv, ct::kAvsStepMv}) {
+        const runview::Scale sc = runview::walk_scale(8000, q);
+        constexpr int H = 126;
+        CHECK_EQ(runview::row_of(8000, sc, H) - runview::row_of(8000 + int(q), sc, H) >= 10, true);   // one quantum is a visible stair
+        CHECK_EQ(runview::row_of(8000 + int(ct::kStepWalkCount * q), sc, H) > 0, true);                 // the last level is not clamped
+        CHECK_EQ(runview::row_of(8000, sc, H) < H - 1, true);
+        CHECK_EQ(runview::walk_fits(sc, 8000 + int(q), int(q)), true);            // a source a quantum high stays on the scale
+        CHECK_EQ(runview::walk_fits(sc, 8000 + 3 * int(q), int(q)), false);       // three quanta off: re-anchor on the measured base
+        CHECK_EQ(runview::walk_fits(sc, 8000 - 3 * int(q), int(q)), false);
+        // a row's millivolts come back within half a row
+        for (const int mv : {8000, 8000 + int(q), 8000 + 4 * int(q)})
+            CHECK_EQ(std::abs(runview::mv_at_row(runview::row_of(mv, sc, H), sc, H) - mv) * (H - 1) <= (sc.hi_mv - sc.lo_mv), true);
+    }
+}
+
 int main() {
+    test_walk_phase_and_scale();
     test_limit_is_what_the_charger_announced();
     test_target_and_error_words();
     test_scale_rows_and_sweep_columns();

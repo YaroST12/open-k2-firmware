@@ -92,12 +92,24 @@ Scale step_scale(int target_mv, ct::PassBand b) {
     lo = std::max(lo, 0);
     return {lo, std::max(hi, lo + 1000)};
 }
+Scale walk_scale(int anchor_mv, unsigned step_mv) {
+    const int q = static_cast<int>(step_mv);
+    return {std::max(anchor_mv - 2 * q, 0), anchor_mv + (static_cast<int>(ct::kStepWalkCount) + 2) * q};
+}
+bool walk_fits(Scale s, int base_mv, int step_mv) {
+    return base_mv - step_mv >= s.lo_mv && base_mv + (static_cast<int>(ct::kStepWalkCount) + 1) * step_mv <= s.hi_mv;
+}
 Scale sweep_scale(int hi_mv) { return {0, std::max(hi_mv * 108 / 100, 1000)}; }
 
 int row_of(int mv, Scale s, int h) {
     const int span = std::max(s.hi_mv - s.lo_mv, 1);
     const int v = std::clamp(mv, s.lo_mv, s.hi_mv) - s.lo_mv;
     return std::clamp((h - 1) - (v * (h - 1) + span / 2) / span, 0, h - 1);
+}
+
+int mv_at_row(int row, Scale s, int h) {
+    const int span = std::max(s.hi_mv - s.lo_mv, 1), d = std::max(h - 1, 1);
+    return s.lo_mv + ((h - 1 - std::clamp(row, 0, h - 1)) * span + d / 2) / d;
 }
 
 Rows band_rows(int lo_mv, int hi_mv, Scale s, int h) {
@@ -163,6 +175,11 @@ const char *phase_word(ct::State st, ct::Interlude il, bool sweep) {
     case ct::State::Idle: break;
     }
     return "";
+}
+
+void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w) {
+    if (!w.active || il != ct::Interlude::None) { out.put(phase_word(st, il, sweep)); return; }
+    out.put(K2_P("Walk ")).put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
 }
 
 }  // namespace k2::runview
