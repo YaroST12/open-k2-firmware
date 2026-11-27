@@ -657,6 +657,8 @@ public:
     using Proposal = ChargerTestSession::Proposal;
     ChargerTestPage(UiContext& c, ChargerTestSession& s);
     ~ChargerTestPage() { s_.bind_view(nullptr); }
+    unsigned ladder_rescales() const { return ladder_.rescales(); }   // host tests
+    void toast_erased(int16_t band_y);   // Ui wiped the toast band from band_y down: what this page had there paints again
     void enter() override { s_.enter(); }
     void draw_static() override;
     void update(uint32_t now_ms) override;
@@ -676,21 +678,20 @@ public:
     void describe(ChargerTestSession::View& v);   // the page's half of the view: the list's row count and the footer's words
     // The paint budget of a Running update (every 100 ms) while a step is in flight (Runner::quiet()). Pixels are the measure:
     // the panel streams ~2.13 us per pixel plus ~15 us per window, and lcd.cpp services USB, FUSB302 and the UFCS handshake
-    // once 1 ms has passed since the last round (lcd::kServiceUs, elapsed time) inside a stream. The items (strip, clock, hero,
-    // readout, graph labels and columns) share kFlightPx (~13 ms); the unit row, the one item that can exceed it, paints alone on
-    // a tick where nothing else did, up to kFlightRowPx (a 208 x 42 px row plus the strike-throughs of its Skip cells,
-    // kit::kStrikeRowMaxPx, plus a Running cell's outline, kit::kMarkRowMaxPx, ~21 ms). Between steps there is no cap.
+    // once 1 ms has passed since the last round (lcd::kServiceUs, elapsed time) inside a stream. The items (strip, clock, chip,
+    // phase line, hero, window line, ladder rows and labels) share kFlightPx (~13 ms); a ladder that rescales paints over several
+    // ticks. The cells row paints alone on a tick where nothing else did, up to kFlightRowPx (the verdict grid's tallest row, a
+    // 208 x 42 px Results row, plus the strike-throughs of its Skip cells, kit::kStrikeRowMaxPx, plus a Running cell's outline,
+    // kit::kMarkRowMaxPx, ~21 ms: Running's 141 x 26 px rows stay well inside it). Between steps there is no cap.
     static constexpr int kFlightPx = 9200;
-    // The one tick that may paint more: the start of a row whose engine times its own handshake. The session (not the update)
-    // paints the unit row naming the window, kAnnouncePx, before the engine starts; the screen is still for the next >= 1 s anyway
-    // (Runner::paint_blocked). Counted against nothing else.
     static constexpr int kFlightRowPx = 208 * 42 + kit::kStrikeRowMaxPx + kit::kMarkRowMaxPx;
-    static constexpr int kAnnouncePx = kFlightRowPx;
+    // The one tick that may paint more: the start of a row whose engine times its own handshake. The session (not the update)
+    // paints the chip naming the window (run_layout.hpp kRightW x kChipH), kAnnouncePx, before the engine starts; the screen is
+    // still for the next >= 1 s anyway (Runner::paint_blocked). Counted against nothing else.
+    static constexpr int kAnnouncePx = 132 * 24;
     static constexpr int kHeroPx = 5000;         // the 4-digit 48 px readout (4 x 24 x 48) plus its unit
-    static constexpr int kHeroTailPx = 4 * 12 * 24;   // Running's mV tail: up to 4 font-24 cells (kit::HeroTail)
-    static constexpr int kColPx = 126 + 48;      // one graph column: its rows plus the windows of its colour runs
-    static constexpr uint32_t kHeroMs = 500;     // the hero and the graph's labels repaint at most this often in flight (2 Hz)
-    static constexpr uint32_t kSampleMs = 100;   // the graph's first sample period (it doubles each time the graph fills)
+    static constexpr int kHeroTailPx = 3 * 12 * 24;   // Running's mV tail: up to 3 font-24 cells (kit::HeroTail: "43V")
+    static constexpr uint32_t kHeroMs = 500;     // the hero and the window line repaint at most this often in flight (2 Hz)
 private:
     ChargerTestSession& s_;
     // Session operations a press or a painter asks for.
@@ -740,18 +741,16 @@ private:
 #endif
     [[gnu::noinline]] void paint_resume();
     [[gnu::noinline]] void paint_hero(bool full, int16_t x, int16_t y, uint8_t chars, int32_t vbus_mv, uint16_t color);
-    // Running (run_layout.hpp): the rules, the bar and the unit row's grid, every item dirty.
+    // Running (run_layout.hpp): the rules, the bar, the ladder and the cells grid on the right column, every item dirty.
     [[gnu::noinline]] void lay_running();
-    // Running's step graph: the model takes a sample every update, painting or not (sample_graph); the painter repaints the
-    // columns it left dirty and the labels on their plates (paint_graph), under the budget.
-    void sample_graph(uint32_t now);
-    void reset_graph(uint32_t key);
-    [[gnu::noinline]] void paint_graph(PaintSlice &bg);
-    [[gnu::noinline]] void graph_labels(int32_t vbus, PaintSlice &bg);
-    void graph_column(int x);
-    int graph_y(int x) const;
-    void walk_track();          // a walk's level and measured base into the graph (sample_graph)   // the trace's row in column x, -1 = none
-    void unit_row(kit::ResultRowSpec &);   // Running's one grid row: the unit under test, or the stage's name
+    // Running's ladder: what it shows for the row in flight (a new scale only when the row changes or a walk re-anchors), and
+    // the needle; painted under the budget (kit::Ladder).
+    [[gnu::noinline]] void ladder_update(int32_t vbus, bool judged_out);
+    // Running's window line (min ... set ... max, the error under the set) and the step chip, each on its own caches.
+    [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg);   // false: the budget left a part for the next tick
+    [[gnu::noinline]] void paint_chip(PaintSlice &bg);
+    void chip_text(StrBufBase &out);       // the step under test as the unit row named it, or the stage (handshake, interlude)
+    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);
     // Build the grid's layout and lines into layout_ / lines_. Results: once per entry of the stage, from the stored run and
@@ -787,7 +786,6 @@ private:
     kit::ResultGrid grid_;                 // Running and Results: the verdict grid
     Field hero_;                           // Waiting and Running: the live VBUS digits
     kit::HeroTail hero_tail_;              // Running: the hero's mV tail on screen (walk and sweep rows)
-    uint8_t lim_cells_ = 0;                // Running: the limit line's cells on screen
     Elem foot_;                            // footer cache (draw_footer_cached)
     Elem body_;                            // the static part of a dense stage (laid_)
     uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
@@ -806,56 +804,18 @@ private:
     uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
     uint8_t detail_step_ = 0;
     bool laid_ = false;                   // the stage's static part is on screen
-    // Running's step graph (run_layout.hpp). Time mode: ys holds one sample per period_ms, cw px apart (8 px at first, halved each
-    // time the graph fills, then every other sample dropped and the period doubled). A sweep: x is the setpoint, ys one row per
-    // column. Rows count from the graph's top, 0xFF = no reading. dirty: the columns still to paint, one bit each (a range would
-    // restart at every new sample and never reach the right edge under the budget).
-    struct Graph {
-        uint32_t key = 0;                  // the run and step it draws, 0 = none
-        uint32_t last_ms = 0;              // the last sample
-        uint32_t period_ms = kSampleMs;
-        uint8_t cw = 8, n = 0;             // px per sample, samples held (time mode)
-        bool sweep = false, holding = false;
-        uint8_t state = 0xFF;              // the runner state the labels were last due for (a phase change repaints them at once)
-        int16_t hold_k = -1;               // the sample the step entered Hold at (the dashed tick), -1 = none
-        int16_t sw_last = -1;              // a sweep: the last column sampled
-        uint32_t dirty[7] = {};
-        int16_t band_t = 0, band_b = -1, centre = -1;   // time mode: the pass band's rows and its dashed centre, -1 = none
-        uint16_t sw_lo = 0, sw_hi = 0;     // a sweep's setpoint range
-        int32_t target = 0, lo = 0, hi = -1;   // the window the labels name (Runner::band_now), hi < lo = none
-        int32_t sc_lo = 0, sc_hi = 1;      // the volt scale (runview::Scale)
-        bool centred = true;
-        // A step walk (time mode, zoomed to runview::walk_scale): no band, the dashed centre follows the level asked at each sample.
-        // wl: the sample each new level's Request was first seen at (base, kStepWalkCount moves, one re-base); walk_base: the
-        // measured base the scale was last checked against.
-        bool walk = false;
-        uint8_t walk_n = 0xFF, wl_n = 0;
-        int32_t walk_base = -1;
-        struct Level { int16_t k; uint16_t mv; } wl[charger_test::kStepWalkCount + 3];
-        int walk_set(int x) const {   // the level asked at column x (time mode)
-            const int k = x / cw;
-            int mv = wl[0].mv;
-            for (int i = 1; i < wl_n && wl[i].k <= k; ++i) mv = wl[i].mv;
-            return mv;
-        }
-        uint8_t ys[208];
-        void mark(int a, int b) {
-            for (int x = a < 0 ? 0 : a; x <= b && x < 208; ++x) dirty[x >> 5] |= 1u << (x & 31);
-        }
-        int next() const {   // the leftmost dirty column, -1 = none
-            for (int i = 0; i < 7; ++i)
-                if (dirty[i]) return i * 32 + __builtin_ctz(dirty[i]);
-            return -1;
-        }
-    };
-    Graph graph_{};
-    // The graph's labels on their plates (run_layout.hpp kPlateH): the phase word, Retry N, the target and window, the error.
-    struct Plate { int16_t x = 0, y = 0, w = 0; uint32_t sig = 0; };
-    Plate plates_[4]{};
-    uint32_t label_ms_ = 0;                // when the labels last repainted in flight
-    bool labels_due_ = true;               // repaint them on the next tick whatever the clock (a new step)
+    // Running's ladder (kit::Ladder) and what chose its scale: the row it zooms on, and a walk's measured base it was checked against.
+    kit::Ladder ladder_;
+    int16_t rule_from_ = -1;   // Running's column rule to paint again from this row (a toast's erase), -1 = intact
+    uint32_t lad_key_ = 0;
+    int32_t lad_base_ = -1;
+    uint32_t window_ms_ = 0;               // when the window line last repainted in flight
+    bool window_due_ = true;               // repaint it on the next tick whatever the clock (a new step, a new phase)
+    uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
     int unit_line_ = 0;                    // Running: the grid line of the unit under test
+    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid (a walk: kWalkRows rows of its own)
+    bool walk_cells_ = false;
 };
 
 // The Home protocol row's source: the one derive_proto call site. Home paints from it on every live frame, and the

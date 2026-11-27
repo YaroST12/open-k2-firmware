@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for the Running view's pure part (k2/ui/run_view.hpp): limit, labels, scale, sweep columns, strip, phase word.
+// Host tests for the Running view's pure part (k2/ui/run_view.hpp): limit, error, window line, ladder scales, strip, phase word.
 #include <cstdlib>
 #include <string>
 
+#include "k2/ui/kit.hpp"
 #include "k2/ui/run_layout.hpp"
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/trunc.hpp"
@@ -47,16 +48,7 @@ static void test_limit_is_what_the_charger_announced() {
     CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {}); }).c_str(), "?A max");
 }
 
-static void test_target_and_error_words() {
-    const auto tgt = [](int t, ct::PassBand b) { return text([&](StrBufBase &o) { runview::put_target(o, t, b); }); };
-    CHECK_STR(tgt(12000, {11400, 12600}).c_str(), "\xe2\x97\x8e" "12V\xc2\xb1" "0.6");
-    CHECK_STR(tgt(28000, {26600, 29400}).c_str(), "\xe2\x97\x8e" "28V\xc2\xb1" "1.4");
-    CHECK_STR(tgt(5000, {4750, 5500}).c_str(), "\xe2\x97\x8e" "5V+0.5-0.25");
-    CHECK_STR(tgt(15370, {15270, 15470}).c_str(), "\xe2\x97\x8e" "15.37V\xc2\xb1" "0.1");
-    CHECK_STR(tgt(10000, {4250, 12100, false}).c_str(), "4.25-12.1V");
-    const std::string longest = tgt(20940, {20940 - 1047, 20940 + 2094});
-    CHECK_STR(longest.c_str(), "\xe2\x97\x8e" "20.94V+2.09-1.05");
-    CHECK_EQ(text_cells(longest) <= runview::kTargetCells, true);
+static void test_error_words() {
     const auto err = [](int e) { return text([&](StrBufBase &o) { runview::put_err(o, e); }); };
     CHECK_STR(err(-12).c_str(), "\xce\x94-12mV");
     CHECK_STR(err(4).c_str(), "\xce\x94+4mV");
@@ -67,21 +59,61 @@ static void test_target_and_error_words() {
     CHECK_EQ(text_cells(err(-12344)) <= runview::kErrCells, true);
 }
 
-static void test_scale_rows_and_sweep_columns() {
-    const runview::Scale s = runview::step_scale(12000, {11400, 12600});
-    CHECK_EQ(s.lo_mv, 6600); CHECK_EQ(s.hi_mv, 14400);
-    CHECK_EQ(runview::row_of(14400, s, 100), 0);
-    CHECK_EQ(runview::row_of(6600, s, 100), 99);
-    CHECK_EQ(runview::row_of(30000, s, 100), 0);     // clamped
-    CHECK_EQ(runview::row_of(0, s, 100), 99);
-    const runview::Scale v = runview::step_scale(10000, {4250, 12100, false});   // a band higher than 120 % of the level: it still fits
-    CHECK_EQ(v.hi_mv > 12100, true); CHECK_EQ(v.lo_mv < 4250, true);
-    const auto r = runview::band_rows(15300, 15500, runview::sweep_scale(21000), 120);   // 200 mV of 22.7 V: still 3 rows
-    CHECK_EQ(r.bottom - r.top + 1 >= runview::kBandMinRows, true);
-    CHECK_EQ(runview::col_of(3300, 3300, 21000, 208), 0);
-    CHECK_EQ(runview::col_of(21000, 3300, 21000, 208), 207);
-    CHECK_EQ(runview::col_of(25000, 3300, 21000, 208), 207);
-    for (int c = 0; c < 208; ++c) CHECK_EQ(runview::col_of(runview::set_at(c, 3300, 21000, 208), 3300, 21000, 208), c);
+// min ... set ... max: absolute on a fixed-voltage row, offsets from the set on PPS / AVS, the bounds alone on a range with no target.
+static void test_window_line_words() {
+    using A = ct::Algorithm;
+    const auto line = [](int t, ct::PassBand b, bool off) {
+        runview::Bounds bd;
+        runview::put_bounds(bd, t, b, off);
+        return std::string(bd.lo.view()) + "|" + std::string(bd.set.view()) + "|" + std::string(bd.hi.view());
+    };
+    CHECK_STR(line(9000, {8700, 9150}, false).c_str(), "8.70|9.00|9.15");
+    CHECK_STR(line(20000, {19000, 21000}, false).c_str(), "19.00|20.00|21.00");
+    CHECK_STR(line(14400, {12960, 14650}, true).c_str(), "-1.44|14.40|+0.25");
+    CHECK_STR(line(27900, {26500, 29300}, true).c_str(), "-1.40|27.90|+1.40");
+    CHECK_STR(line(7240, {7140, 7340}, true).c_str(), "-0.10|7.24|+0.10");
+    CHECK_STR(line(10000, {4250, 12100, false}, false).c_str(), "4.25||12.10");   // VOOC: a range, no set
+    CHECK_STR(line(9000, {0, -1}, false).c_str(), "||");                           // no window: nothing
+    CHECK_STR(line(3300, {3140, 21000}, true).c_str(), "-0.16|3.30|+17.70");       // a PPS row asked down keeps the ceiling
+    CHECK_EQ(text_cells(line(3300, {3140, 21000}, true)) <= size_t(runlay::kBoundCells * 2 + runlay::kSetCells + 2), true);
+    for (const auto *s : {"+17.70", "47.50"}) CHECK_EQ(text_cells(s) <= size_t(runlay::kBoundCells), true);
+    CHECK_EQ(runview::bounds_as_offsets(pd_step(A::Pps, 0, 9000)), true);
+    CHECK_EQ(runview::bounds_as_offsets(pd_step(A::SprAvs, 0, 15000)), true);
+    CHECK_EQ(runview::bounds_as_offsets(pd_step(A::EprAvs, 0, 28000)), true);
+    CHECK_EQ(runview::bounds_as_offsets(pd_step(A::Pd3Fixed, 0, 9000)), false);
+    ct::Step qc; qc.group = ct::Group::Qc3; qc.algorithm = A::Qc3; qc.mv = 9000;
+    CHECK_EQ(runview::bounds_as_offsets(qc), false);
+    // the crossed bound, and the judged rule: a sweep or a walk with its base moves, a fixed row once it holds
+    CHECK_EQ(runview::side(8600, {8700, 9150}), -1);
+    CHECK_EQ(runview::side(9150, {8700, 9150}), 0);
+    CHECK_EQ(runview::side(9151, {8700, 9150}), 1);
+    CHECK_EQ(runview::judged(9000, ct::State::Requesting, false), false);
+    CHECK_EQ(runview::judged(9000, ct::State::Holding, false), true);
+    CHECK_EQ(runview::judged(9000, ct::State::Requesting, true), true);
+    CHECK_EQ(runview::judged(-1, ct::State::Holding, true), false);
+}
+
+// The ladder's zoom: a fixed row 2.4 x its window each side of the target, a range with no target and a quarter of it each side,
+// a sweep its whole point range.
+static void test_ladder_scales() {
+    runview::Scale s = runview::ladder_scale(20000, {19000, 21000});
+    CHECK_EQ(s.lo_mv, 17600); CHECK_EQ(s.hi_mv, 22400);
+    s = runview::ladder_scale(9000, {8700, 9150});   // uneven: each side its own
+    CHECK_EQ(s.lo_mv, 8280); CHECK_EQ(s.hi_mv, 9360);
+    s = runview::ladder_scale(10000, {4250, 12100, false});
+    CHECK_EQ(s.lo_mv < 4250 && s.hi_mv > 12100, true);
+    s = runview::ladder_scale(5000, {4990, 5010});   // a hair-thin window: at least 200 mV
+    CHECK_EQ(s.hi_mv - s.lo_mv >= 200, true); CHECK_EQ(s.lo_mv < 5000 && s.hi_mv > 5000, true);
+    s = runview::ladder_scale(9000, {0, -1});
+    CHECK_EQ(s.lo_mv, 8100); CHECK_EQ(s.hi_mv, 9900);
+    s = runview::sweep_range_scale(3300, 21000);
+    CHECK_EQ(s.lo_mv < 3300 && s.hi_mv > 21000, true);
+    CHECK_EQ(runview::sweep_range_scale(5000, 5100).lo_mv, 4800);
+    // the kit's rows over it: top = hi, bottom = lo, clamped
+    CHECK_EQ(kit::ladder_row(22400, 17600, 22400, 100), 0);
+    CHECK_EQ(kit::ladder_row(17600, 17600, 22400, 100), 99);
+    CHECK_EQ(kit::ladder_row(30000, 17600, 22400, 100), 0);
+    CHECK_EQ(kit::ladder_row(0, 17600, 22400, 100), 99);
 }
 
 // The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts, a clock past 99 minutes.
@@ -115,8 +147,8 @@ static void test_phase_words_fit() {
         for (const bool sw : {false, true}) CHECK_EQ(text_cells(runview::phase_word(S(s), ct::Interlude::None, sw)) <= runview::kPhaseCells, true);
 }
 
-// The step walk: the phase names the level moved to out of kStepWalkCount; the graph zooms to the walk's span, a quantum's stair
-// at least 10 rows tall, and re-anchors on the measured base only when the measured path would leave it.
+// The step walk: the phase names the level moved to out of kStepWalkCount; the ladder zooms to the walk's span (a quantum at least
+// 20 native rows on the portrait ladder) and re-anchors on the measured base only when the measured path would leave it.
 static void test_walk_phase_and_scale() {
     using S = ct::State;
     ct::WalkLive w{true, 3, 8060, 20, 8040};
@@ -128,58 +160,34 @@ static void test_walk_phase_and_scale() {
     CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, false, {}); }).c_str(), "Hold");
     for (const unsigned q : {ct::kStepMv, ct::kAvsStepMv}) {
         const runview::Scale sc = runview::walk_scale(8000, q);
-        constexpr int H = 126;
-        CHECK_EQ(runview::row_of(8000, sc, H) - runview::row_of(8000 + int(q), sc, H) >= 10, true);   // one quantum is a visible stair
-        CHECK_EQ(runview::row_of(8000 + int(ct::kStepWalkCount * q), sc, H) > 0, true);                 // the last level is not clamped
-        CHECK_EQ(runview::row_of(8000, sc, H) < H - 1, true);
+        for (const int H : {int(runlay::kLadderH), int(runlay::kLadderH) * 208 / 240}) {
+            const auto row = [&](int mv) { return kit::ladder_row(mv, sc.lo_mv, sc.hi_mv, H); };
+            CHECK_EQ(row(8000) - row(8000 + int(q)) >= 20, true);             // one quantum: room for a label per level
+            CHECK_EQ(row(8000 + int(ct::kStepWalkCount * q)) > 0, true);       // the last level is not clamped
+            CHECK_EQ(row(8000) < H - 1, true);
+        }
         CHECK_EQ(runview::walk_fits(sc, 8000 + int(q), int(q)), true);            // a source a quantum high stays on the scale
         CHECK_EQ(runview::walk_fits(sc, 8000 + 3 * int(q), int(q)), false);       // three quanta off: re-anchor on the measured base
         CHECK_EQ(runview::walk_fits(sc, 8000 - 3 * int(q), int(q)), false);
-        // a row's millivolts come back within half a row
-        for (const int mv : {8000, 8000 + int(q), 8000 + 4 * int(q)})
-            CHECK_EQ(std::abs(runview::mv_at_row(runview::row_of(mv, sc, H), sc, H) - mv) * (H - 1) <= (sc.hi_mv - sc.lo_mv), true);
     }
 }
 
-// A walk's target reads at the step's resolution (user 2026-11-27): PPS (20 mV) always 2 decimals, AVS (100 mV) 1 on a whole
-// 100 mV level, else 2; "◎7.2V" never stood still across a 20 mV walk again.
+// A walk's levels read at the step's resolution (user 2026-11-27): PPS (20 mV) always 2 decimals, AVS (100 mV) 1 on a whole
+// 100 mV level, else 2, so the ladder's labels never repeat across a 20 mV walk.
 static void test_walk_target_resolution() {
     CHECK_EQ(runview::target_decimals(7200, ct::kStepMv), 2);
     CHECK_EQ(runview::target_decimals(7240, ct::kStepMv), 2);
     CHECK_EQ(runview::target_decimals(15300, ct::kAvsStepMv), 1);
     CHECK_EQ(runview::target_decimals(15340, ct::kAvsStepMv), 2);
-    const auto tgt = [](int t, ct::PassBand b, int dec) { return text([&](StrBufBase &o) { runview::put_target(o, t, b, dec); }); };
-    CHECK_STR(tgt(7200, {6840, 7560}, 2).c_str(), "\xe2\x97\x8e" "7.20V\xc2\xb1" "0.36");
-    CHECK_STR(tgt(7240, {6880, 7600}, 2).c_str(), "\xe2\x97\x8e" "7.24V\xc2\xb1" "0.36");
-    CHECK_STR(tgt(20000, {19000, 21000}, 1).c_str(), "\xe2\x97\x8e" "20.0V\xc2\xb1" "1");
-    CHECK_STR(tgt(12000, {11400, 12600}, 0).c_str(), "\xe2\x97\x8e" "12V\xc2\xb1" "0.6");   // 0: as exact as the value
-    CHECK_EQ(text_cells(tgt(20980, {20980 - 1049, 20980 + 2098}, 2)) <= size_t(runview::kTargetCells), true);
-}
-
-// The hero's mV tail (walk and sweep rows) only where the limit line leaves room for it in both mappings: a 1-digit tail + "V"
-// beside any limit, a 2-digit one beside "5A max" and "140W max", never beside "3.25A max".
-static void test_hero_tail_fits_beside_the_limit() {
-    CHECK_EQ(runlay::tail_fits(2, 9), true);
-    CHECK_EQ(runlay::tail_fits(3, 6), true);
-    CHECK_EQ(runlay::tail_fits(3, 8), true);
-    CHECK_EQ(runlay::tail_fits(3, 9), false);
-    // a fine row at 10 V and above with "5A max" on screen, then one with "3.25A max": the tail goes, then the limit paints
-    CHECK_EQ(runlay::tail_cells(6, 6, 6), 3);              // "20.043" beside "5A max"
-    CHECK_EQ(runlay::limit_may_paint(3, 9), false);        // "3.25A max" waits for that tail
-    CHECK_EQ(runlay::tail_cells(6, 6, 9), 0);              // ... which the hero drops at once (it clears the limit to come)
-    CHECK_EQ(runlay::limit_may_paint(0, 9), true);
-    CHECK_EQ(runlay::tail_cells(6, 9, 6), 0);              // back to "5A max": the tail waits until the narrower limit is painted
-    CHECK_EQ(runlay::tail_cells(5, 9, 9), 2);              // "7.253" beside "3.25A max"
-    CHECK_EQ(runlay::tail_cells(4, 6, 6), 0);              // a plain reading ("20.0", "--" too)
 }
 
 int main() {
     test_walk_phase_and_scale();
     test_walk_target_resolution();
-    test_hero_tail_fits_beside_the_limit();
     test_limit_is_what_the_charger_announced();
-    test_target_and_error_words();
-    test_scale_rows_and_sweep_columns();
+    test_error_words();
+    test_window_line_words();
+    test_ladder_scales();
     test_strip_always_fits();
     test_phase_words_fit();
     return test_report("test_run_view");

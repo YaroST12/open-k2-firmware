@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The charger-test Running view's stack in the 208 x 240 body, as constants the page and its tests share. Four sections, each
-// edge to edge, top to bottom:
+// The charger-test Running view's layout in the 208 x 240 body ("ladder", lab runs/running-view/blank-lab.html concept 6b), as
+// constants the page and its tests share. Under the run strip the body splits in two columns at a 1 px rule (x66):
 //   Run strip : "done/total", the pass / fail / skip counters, the clock (y3), the progress bar as its rule (y22..24, 3 px).
-//   Unit row  : the unit under test, one grid row with a fitted label column (y26..65), a 2 px rule (y66).
-//   Readout   : the live VBUS hero (48 px, x6, y74), the mode badge (y74) and the limit line (y92) right-aligned, a 2 px rule (y112).
-//   Step graph: y114 to the body's bottom edge, rail to rail, no frame.
+//   Ladder    : x0..65, y28..237: a vertical volts axis zoomed on the step (kit::Ladder): the pass window as a bracket, the
+//               target tick(s), the live VBUS needle, 12 px volt labels left of the scale.
+//   Right     : x72..204: the step chip (y30..53), the phase word and the limit (y58), the VBUS hero (y74), a 2 px rule (y112),
+//               min ... set ... max (y120), the error under the set (y140), a 2 px rule (y160), the unit's levels as verdict
+//               cells (a ResultGrid on the column, y162..239: three 26 px rows).
 // In the landscape rotations the 208 x 240 content is drawn into 240 x 208: a fill is stretched (13/15 in y), a glyph cell keeps
-// its native height and only its origin moves, so a box below a text cell needs room for the cell's native rows. The boxes are
-// listed with that flag and proven apart in both mappings below.
+// its native height and only its origin moves. The boxes are listed with that flag and proven apart in both mappings below.
+// The ladder paints in panel pixels (its own rows), so its 1 px rules survive the squeeze.
 #pragma once
 #include <cstdint>
 
@@ -16,40 +18,35 @@ namespace k2::runlay {
 
 inline constexpr int16_t kW = 208, kH = 240;
 inline constexpr int16_t kStripY = 3, kBarY = 22, kBarH = 3;
-inline constexpr int16_t kUnitY = 26, kUnitH = 40, kRule1Y = kUnitY + kUnitH;   // 66
-inline constexpr int16_t kHeroY = 74, kHeroChars = 4, kHeroRight = 6 + kHeroChars * 24;   // digits x6..101, "V" after them
-inline constexpr int16_t kBadgeY = 74, kLimitY = 92;
-inline constexpr int16_t kRule2Y = 112, kGraphY = kRule2Y + 2, kGraphH = kH - kGraphY;   // 114, 126 rows
-inline constexpr int16_t kMargin = 6;   // text keeps 6 px from the body's edges
-// Graph labels: the phase word at its top-left; the target above the band and the error under it, right-aligned, clamped
-// between kLabelTop and kLabelBottom (graph rows: the top of a 12 px cell).
-inline constexpr int16_t kLabelTop = 2, kLabelBottom = kGraphH - 15, kLabelH = 12;
-// A label stands on a plate of kPlateH graph rows the columns paint around: 12 rows of text and the rows a squeezed rotation
-// still maps a native 12 px cell onto (14 x 13/15 >= 12), so no column fill ever lands on a label in any rotation.
-inline constexpr int16_t kPlateH = 14;
-static_assert(kPlateH * 208 / 240 >= kLabelH, "a plate covers a native label cell in landscape");
+inline constexpr int16_t kMargin = 6;   // the run strip's text keeps 6 px from the body's edges
+// The column rule and the two columns.
+inline constexpr int16_t kColRuleX = 66, kColRuleY = kBarY + kBarH;          // x66, y25 to the bottom edge
+inline constexpr int16_t kLadderX = 0, kLadderY = 28, kLadderW = kColRuleX, kLadderH = kH - 2 - kLadderY;   // y28..237
+inline constexpr int16_t kRightX = 72, kRightEnd = 204, kRightW = kRightEnd - kRightX;   // text x72..203
+inline constexpr int16_t kSubX = kColRuleX + 1, kSubW = kW - kSubX;          // the right column's surface (rules, the cells)
+inline constexpr int16_t kChipY = 30, kChipH = 24;                            // the step chip: a running cell, font 16 inside
+inline constexpr int16_t kPhaseY = 58;                                        // the phase word left, the limit right (font 12)
+inline constexpr int16_t kHeroY = 74, kHeroChars = 4, kHeroRight = kRightX + kHeroChars * 24;   // digits x72..167
+inline constexpr int16_t kRule2Y = 112;
+inline constexpr int16_t kSetY = kRule2Y + 8, kBoundY = kSetY + 3;           // set font 16 (y120), bounds font 12 (y123)
+inline constexpr int16_t kErrY = kSetY + 20;                                  // the error, font 16, centred under the set (y140)
+inline constexpr int16_t kRule3Y = kErrY + 20, kCellsY = kRule3Y + 2;        // y160, the cells y162..239
+inline constexpr int16_t kSetCells = 6, kBoundCells = 6, kErrCells = 8;      // "+17.70" (a PPS hold asked down), "Δ-12.34V"
+inline constexpr int16_t kLeaderGap = 3;                                      // px between a bound or the set and its leader
+inline constexpr int16_t kTailCellsMax = 3;                                   // the hero's mV tail: "43" + "V" (20.043V)
+inline constexpr int16_t kPhaseCells = 10, kLimitCells = 9;                   // "Charger ID", "3.25A max"
 
-// A walk or sweep row's hero (kit::HeroTail): the mV digits past the 4 cells, then the unit, run on in font 24 (12 px cells)
-// right behind the digit box, at native offsets from its mapped origin, on the unit's row. The limit line (right-aligned font-16
-// cells ending at kW - kMargin) must start past them in both mappings, else the hero stays plain.
-inline constexpr int16_t kTailAdv = 12, kLimitAdv = 8;
-constexpr bool tail_fits(int cells, int limit_cells) {
-    for (const int ext : {208, 240}) {
-        const int end = kMargin * ext / kW + kHeroChars * 24 + cells * kTailAdv;
-        if (end > (kW - kMargin - limit_cells * kLimitAdv) * ext / kW) return false;
-    }
-    return true;
-}
-// The tail cells (digits + unit) for a fine reading of `len` characters, 0 = plain: they must clear both the limit on screen
-// (`shown` cells) and the one to come (`want`), so a limit that waits for the tail to go is never waited on by the tail.
-constexpr int tail_cells(int len, int shown, int want) {
-    const int n = len > kHeroChars ? len - kHeroChars + 1 : 0;
-    return n && tail_fits(n, shown > want ? shown : want) ? n : 0;
-}
-// The limit line paints once the tail on screen (`tail` cells, 0 = plain) clears it.
-constexpr bool limit_may_paint(int tail, int want) { return !tail || tail_fits(tail, want); }
-// The tail's 24 px cells (top = the 48 px digits' ascent 30 minus font 24's 19) end above rule 2 in both mappings.
-static_assert(kHeroY + 30 - 19 + 24 <= kRule2Y && (kHeroY + 30 - 19) * 208 / kH + 24 <= kRule2Y * 208 / kH, "the hero tail reaches rule 2");
+// The ladder's parts in native px from its box's left edge (kit::LadderGeom): the labels (font 12, five cells: "20.94"), then
+// the scale column. The user tunes these (2026-11-27): a narrow green bracket, a long needle that never reads as a minus sign
+// beside the hero.
+inline constexpr int16_t kLadLabelX = 4, kLadScaleX = 34;
+inline constexpr int16_t kLadAxisX = 13, kLadAxisW = 2;          // the axis line, kRule
+inline constexpr int16_t kLadBracketX = 10, kLadBracketW = 8;    // the pass window: kOkT fill, kOk top and bottom rules
+inline constexpr int16_t kLadTickX = 5, kLadTickW = 18, kLadTickH = 2;
+inline constexpr int16_t kLadNeedleX = 0, kLadNeedleW = 30, kLadNeedleH = 3;   // the live VBUS, kVolt (kError judged out)
+static_assert(kLadLabelX + 5 * 6 <= kLadScaleX, "a five-cell label reaches the scale");
+static_assert(kLadScaleX + kLadNeedleX + kLadNeedleW <= kLadderW - 2, "the needle reaches the column rule");
+static_assert(kLadBracketW < kLadTickW && kLadTickW < kLadNeedleW, "bracket narrower than a tick, the needle the longest");
 
 // Results: the counts band (y0..23) and its rule, the best-line row, a 2 px rule, then the grid takes the rest of the body.
 // Resume: the status line (y2..25) and its three rows; Refuse: the alert band at y2, two lines, then the two choices.
@@ -66,18 +63,26 @@ struct Box {
     const char *name;
     int16_t x, y, w, h;
     bool glyphs;
+    uint8_t item = 0;   // boxes of one painted item (the chip and its text, the hero and its tail) share a non-zero id
 };
+inline constexpr int16_t kBoundsW = kRightW;   // the min ... set ... max line, its leaders included
 // k2-plain-begin: box tags named in layout test messages
 inline constexpr Box kBoxes[] = {
     {"strip", 0, kStripY, kW, 16, true},
     {"bar", 0, kBarY, kW, kBarH, false},
-    {"unit row", 0, kUnitY, kW, kUnitH, false},
-    {"rule 1", 0, kRule1Y, kW, 2, false},
-    {"hero", kMargin, kHeroY, kHeroChars * 24 + 3 + 12, 30, true},
-    {"badge", kW - kMargin - 26, kBadgeY, 26, 14, true},
-    {"limit", kW - kMargin - 9 * 8, kLimitY, 9 * 8, 16, true},
-    {"rule 2", 0, kRule2Y, kW, 2, false},
-    {"graph", 0, kGraphY, kW, kGraphH, false},
+    {"ladder", kLadderX, kLadderY, kLadderW, kLadderH, false},
+    {"column rule", kColRuleX, kColRuleY, 1, kH - kColRuleY, false},
+    {"chip", kRightX, kChipY, kRightW, kChipH, false, 1},
+    {"chip text", kRightX + 2, kChipY + (kChipH - 16) / 2, kRightW - 4, 16, true, 1},
+    {"phase", kRightX, kPhaseY, kPhaseCells * 6, 12, true},
+    {"limit", kRightEnd - kLimitCells * 6, kPhaseY, kLimitCells * 6, 12, true},
+    {"hero", kRightX, kHeroY, kHeroChars * 24 + 3 + 12, 30, true, 2},
+    {"hero tail", kHeroRight, kHeroY + 30 - 19, kTailCellsMax * 12, 24, true, 2},
+    {"rule 2", kSubX, kRule2Y, kSubW, 2, false},
+    {"bounds", kRightX, kSetY, kBoundsW, 16, true},
+    {"error", kRightX + (kRightW - kErrCells * 8) / 2, kErrY, kErrCells * 8, 16, true},
+    {"rule 3", kSubX, kRule3Y, kSubW, 2, false},
+    {"cells", kSubX, kCellsY, kSubW, kH - kCellsY, false},
 };
 // k2-plain-end
 inline constexpr int kBoxCount = sizeof(kBoxes) / sizeof(kBoxes[0]);
@@ -95,12 +100,13 @@ constexpr bool overlap(const Box &a, const Box &b, int ext_w, int ext_h) { retur
 constexpr bool stack_clear(int ext_w, int ext_h) {
     for (int i = 0; i < kBoxCount; ++i)
         for (int j = i + 1; j < kBoxCount; ++j)
-            if (overlap(kBoxes[i], kBoxes[j], ext_w, ext_h)) return false;
+            if (!(kBoxes[i].item && kBoxes[i].item == kBoxes[j].item) && overlap(kBoxes[i], kBoxes[j], ext_w, ext_h)) return false;
     return true;
 }
 static_assert(stack_clear(208, 240), "Running: two boxes overlap in portrait");
 static_assert(stack_clear(240, 208), "Running: two boxes overlap in landscape");
-// The graph's labels stay inside it in both mappings: a 12 px cell at the lowest clamp ends on the panel's last row.
-static_assert((kGraphY + kLabelBottom) * 208 / kH + kLabelH <= 208 && kGraphY + kLabelBottom + kPlateH <= kH, "a graph label leaves the body");
+// The chip's text stays inside its 2 px rim in both mappings; the hero and its tail stay in the body.
+static_assert(painted(kBoxes[5], 240, 208).y1 <= (kChipY + kChipH - 2) * 208 / kH, "the chip text reaches the rim in landscape");
+static_assert(painted(kBoxes[9], 208, 240).x1 <= kW && painted(kBoxes[9], 240, 208).x1 <= 240, "the hero tail leaves the body");
 
 }  // namespace k2::runlay

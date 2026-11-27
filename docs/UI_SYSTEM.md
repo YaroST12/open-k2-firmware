@@ -590,25 +590,24 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 |---|---|
 | Purpose | The one live value of a walk-by screen |
 | Geometry | font 48 digits right-aligned in a fixed box; unit in font 24 on the baseline, 3 px behind |
-| Running | digits x6..101, top y74, 4 characters, `V` after them; `kVolt`. A walk or sweep row reads to the mV (`kit::HeroTail`, user 2026-11-27): the first 4 characters at 48 px, the rest in font 24 on the baseline right behind the box (native cell offsets, so no landscape drift), `V` last: `7.25`+`3V`, `20.0`+`43V`. Only where the limit line leaves room in both mappings (`runlay::tail_fits`): a 2-digit tail never sits beside `3.25A max` (the hero stays plain) and abuts `140W max` |
+| Running | digits x72..167, top y74, 4 characters, `V` after them; `kVolt`. A walk or sweep row reads to the mV (`kit::HeroTail`, user 2026-11-27): the first 4 characters at 48 px, the rest in font 24 on the baseline right behind the box (native cell offsets, so no landscape drift), `V` last: `7.25`+`3V`, `20.0`+`43V`. The limit sits on the phase line above, so the tail always has room |
 | Waiting | right edge x170, top y34, 5 characters, overline `VBUS` in font 12 at x6, y26 |
 | Colours | `kVolt` when up; `kCaution` between 0.5 V and the start threshold; `kFaint` at 0 |
 | Format | 2 decimals below 10 V, 1 above; `--` when unknown |
 | Repaints | changed characters only, at most 4 times a second |
 | Seen in | `running_hold_in_rot0.png`, `start_waiting.png` |
 
-### 5.13 StepGraph (Running): `ChargerTestPage::paint_graph`
+### 5.13 Ladder (Running): `kit::Ladder`
 
 | | |
 |---|---|
-| Purpose | VBUS of the step under test against the verdict's window |
-| Geometry | y114 to the body's bottom (126 rows), edge to edge, no frame. Labels stand on 14-row plates the columns paint around |
-| Trace | VBUS in `kVolt`, at least 2 rows. Hold steps: time on x, sampled every 100 ms; a full graph halves its column width, then halves its sampling (up to 60 s). Sweeps: the setpoint on x. A PPS/AVS step walk zooms to its own path (`runview::walk_scale`: base -2 .. +7 quanta, ~14 rows a quantum), re-anchored once on the measured base if the source sits too far off |
-| Band | the step's pass window (`Runner::band_now`) as `kOkT` rows with a dashed `kOk` centre line; in a sweep it climbs with the setpoint (`ctsweep::kErrOkMv`), the planned path included; in a step walk no band (user 2026-11-27), only the dashed centre following the level asked at each sample (a stair) |
-| Labels | phase word top-left (`kDim`; `Walk n/5` in a step walk, n = quanta moved, 0 at the base); `Retry N` under it (`kCaution`, PD only); `◎<target>V±<window>` above the band and `Δ<err>` under it, right-aligned; `kOk` inside the window, `kError` outside, `kDim` before the step holds. Δ shows only while holding, sweeping or walking; a walk's target is the level its Request asks, at its quantum (`runview::target_decimals`: PPS `◎7.20V`, AVS `◎12.3V` on a whole 100 mV level, else 2 decimals). An asymmetric window reads `+a-b` |
-| Hold tick | a dashed `kDim` column at Request → Hold |
-| Repaints | dirty columns only (a per-column bitmap), under the page's paint budget; a label moves by erasing its old plate at once |
-| Pure logic | `include/k2/ui/run_view.hpp` (scales, rows, columns, label text), `tests/test_run_view.cpp` |
+| Purpose | VBUS of the step under test against the verdict's window, on a vertical volts axis |
+| Geometry | the left column x0..65, y28..237, 1 px `kRule` column rule at x66. Widths in `run_layout.hpp` (`kLad*`): labels x4 (5 cells, font 12), scale x34, axis 2 px, bracket 8 px, ticks 18 x 2 px, needle 30 x 3 px. Paints in panel pixels (`ContentViewport::Pause`), so 1 px rules keep their row in landscape |
+| Scale | a fixed step: its window x ~2.4 each side (`runview::ladder_scale`); a walk: `runview::walk_scale` (2 quanta past either end), re-anchored once on the measured base; a sweep: its whole range (`runview::sweep_range_scale`); an interlude: up to the plan's top. A new scale only on a new row, a walk start or the walk's base (`Ladder::rescales`) |
+| Marks | the pass window as a bracket (`kOkT` fill, `kOk` end rules); a fixed step one `kFocus` tick; a walk six ticks (passed `kOk`, current `kFocus`, pending `kInk3`) at its levels; a sweep one `kFocus` tick at the set point with its `±kErrOkMv` bracket; VOOC the range bracket only. Labels 1 decimal (a walk: `runview::target_decimals`), dropped when closer than 12 px to the one below |
+| Needle | VBUS in `kVolt`, `kError` when judged (holding, walking past its base, sweeping) and out of the window; clamped to the axis ends |
+| Repaints | dirty rows only (a row bitmap): a needle move costs its old and new rows of the scale column; a new scale the whole box over several ticks of the page budget |
+| Pure logic | `include/k2/ui/run_view.hpp` (scales, bounds, side), `kit::ladder_row` / `ladder_label_tops`; tests `test_run_view`, `test_kit` |
 
 ### 5.14 InfoBlock: `kit::draw_info_row`
 
@@ -670,23 +669,28 @@ them should move them into the kit first.
 - The footer gives a cause only when the lines prove it. Strip: `Cancel` on OK.
 
 **Live run.** `running_<state>_rot<r>.png` (`K2_DUMP=dir host-build/test_ui_charger_test`: hold in and out of the window,
-PPS and AVS sweep, handshake, spec, ceiling, probe, watts, no rating, no reply; four rotations)
+PPS and AVS sweep, PPS / AVS walks below and above 10 V, QC3, handshake, spec, ceiling, probe, watts, no rating, no reply; four rotations)
 
-Only the unit under test. Four sections, edge to edge, full-width rules; text keeps 6 px from the edges. Geometry in
-`include/k2/ui/run_layout.hpp` (`runlay`), proven apart in both mappings by `static_assert`.
+Only the unit under test: the run strip over two columns split by a 1 px rule at x66, the Ladder (5.13) left and the
+reading right (lab concept 6b, "ladder"). Geometry in `include/k2/ui/run_layout.hpp` (`runlay`, `kBoxes` proven apart in
+both mappings by `static_assert`).
 
 | y | part |
 |---|---|
 | 3 | `done/total` font 16 at x6; pass / fail / skip counters (glyph + number; `kOk`, `kError` or `kCaution` when only capped, `kDim`; a 0 is dim); clock `m:ss` right-aligned to x202 |
 | 22..24 | ProgressBar as the strip's rule, full width |
-| 26..65 | unit row: the protocol label (font 12, `kDim`, fitted column at x6) and the unit's verdict cells (ResultGrid painter, the Running outline on the step). A handshake, the spec stage, the SVOOC ceiling and the identity probe show their name in one lone cell instead |
-| 66..67 | 2 px rule |
-| 74..103 | VBUS hero (HeroReadout, x6); `REG` / `SWP` badge right-aligned at y74; the limit line at y92 right-aligned, its box as wide as its text: `NA max` (`kAmp`), else `NW max` (`kWatt`), else `?A max` (`kDim`), only what the charger announced |
-| 112..113 | 2 px rule |
-| 114..239 | StepGraph (5.13) |
+| 28..237, x0..65 | Ladder (5.13) |
+| 30..53, x72..203 | step chip: the step's name (`PD 9V`, `PPS 3.3-11V`, `QC3 5V`; a handshake, the spec stage, the SVOOC ceiling and the identity probe name the stage), font 16 (12 when long), `kDim` in a Running rim |
+| 58 | phase line, font 12: the phase word left (`Hold`, `Walk n/5`, `Sweep`; `Retry N` in `kCaution` while a PD retry requests), the announced limit right: `NA max` (`kAmp`), `NW max` (`kWatt`), `?A max` (`kDim`) |
+| 74..103 | VBUS hero (5.12) |
+| 112..113 | 2 px rule (right column) |
+| 120 | window line: `min ── set ── max`, the set font 16 `kText` centred, the bounds font 12 at the column edges with 1 px `kOk` leaders. Fixed rows: absolute volts (`8.55 ── 9.00 ── 9.45`); PPS / AVS rows and walks: offsets (`-0.36 ── 7.20 ── +0.36`); VOOC: the range alone. The crossed bound turns `kError` (`runview::put_bounds`, `side`) |
+| 140 | `Δerr` centred under the set, font 16: `kOk` inside, `kError` outside, a `kFaint` `Δ` until judged |
+| 160..161 | 2 px rule (right column) |
+| 162..239 | the unit's levels as volt-only ResultGrid rows on the right column (26 px, up to 5 cells a row, no label column, no current bracket): the running cell outlined, passed `kOkT`, skipped struck, pending `kFaint`. A walk: `+0`..`+5` in two rows of three. Blank during an interlude |
 
 - PLUS and MINUS do nothing (blank labels). Strip: `Stop` on OK. No toasts and no footer.
-- Digits repaint on a change of value, at most twice a second during a step.
+- Digits and the window line repaint on a change, at most twice a second during a step; a new step or phase at once. The ladder repaints the rows that moved.
 
 **Live result grid.** `results_end.png`, `b_ct_results_sel.png`
 

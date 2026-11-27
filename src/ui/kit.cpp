@@ -1019,4 +1019,184 @@ void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &
     tail.n = static_cast<uint8_t>(n);
 }
 
+// ---- Ladder ---------------------------------------------------------------------------------------------------------------
+void ladder_label_tops(const LadderModel &m, int h, int tick_h, int16_t (&top)[kLadderMarks]) {
+    int last = -1000;
+    for (int i = 0; i < kLadderMarks; ++i) {
+        top[i] = -1;
+        if (i >= m.n) continue;
+        const int c = ladder_row(m.mv[i], m.lo_mv, m.hi_mv, h) + tick_h / 2;
+        const int t = std::clamp(c - kLabelFont.height / 2, 0, std::max(h - kLabelFont.height, 0));
+        if (last - t < kLabelFont.height && t - last < kLabelFont.height) continue;   // too close to the label below it
+        top[i] = static_cast<int16_t>(t);
+        last = t;
+    }
+}
+
+void Ladder::bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const LadderGeom &g) {
+    surf_ = s; x_ = x; y_ = y; w_ = w; h_ = h; g_ = g;
+    nat_ = {};
+    scaled_ = false;
+    for (auto &l : lab_sig_) l = 0;
+    sync_size();
+}
+void Ladder::sync_size() {
+    const Rect r = ContentViewport::mapped_rect({static_cast<int16_t>(surf_.x + x_), static_cast<int16_t>(surf_.y + y_), w_, h_});
+    if (r.x == nat_.x && r.y == nat_.y && r.w == nat_.w && r.h == nat_.h) return;
+    nat_ = r;
+    mark_all();
+}
+void Ladder::mark_all() {
+    full_ = true;
+    for (auto &l : lab_sig_) l = 0;
+    mark(0, nat_.h - 1);
+}
+void Ladder::mark(int a, int b) {
+    for (int r = std::max(a, 0); r <= b && r < nat_.h && r < 256; ++r) dirty_[r >> 5] |= 1u << (r & 31);
+}
+int Ladder::tick_top(int mv) const {
+    return std::clamp(ladder_row(mv, m_.lo_mv, m_.hi_mv, nat_.h) - g_.tick_h / 2, 0, std::max(nat_.h - g_.tick_h, 0));
+}
+int Ladder::needle_top() const {
+    if (needle_mv_ < 0) return -1;
+    return std::clamp(ladder_row(needle_mv_, m_.lo_mv, m_.hi_mv, nat_.h) - g_.needle_h / 2, 0, std::max(nat_.h - g_.needle_h, 0));
+}
+void Ladder::bracket_rows(int &a, int &b) const {
+    a = 0; b = -1;
+    if (m_.band_hi < m_.band_lo) return;
+    a = ladder_row(m_.band_hi, m_.lo_mv, m_.hi_mv, nat_.h);
+    b = ladder_row(m_.band_lo, m_.lo_mv, m_.hi_mv, nat_.h);
+    if (b - a < 2) {   // at least one tinted row between the rules
+        a = std::clamp((a + b) / 2 - 1, 0, std::max(nat_.h - 3, 0));
+        b = a + 2;
+    }
+}
+void Ladder::set(const LadderModel &m) {
+    if (!scaled_ || m.lo_mv != m_.lo_mv || m.hi_mv != m_.hi_mv || m.dec != m_.dec) {
+        if (scaled_) ++rescales_;
+        scaled_ = true;
+        m_ = m;
+        mark_all();
+        return;
+    }
+    // the old rows of what moves, then the new ones
+    int a0, b0, a1, b1;
+    bracket_rows(a0, b0);
+    const LadderModel old = m_;
+    m_ = m;
+    bracket_rows(a1, b1);
+    if (a0 != a1 || b0 != b1) {
+        mark(std::min(a0, a1), std::max(a0, a1));
+        mark(std::min(b0, b1), std::max(b0, b1));
+        if (b0 < a0) mark(a1, b1);
+        if (b1 < a1) mark(a0, b0);
+    }
+    for (int i = 0; i < kLadderMarks; ++i) {
+        const bool was = i < old.n, is = i < m.n;
+        if (was == is && (!is || (old.mv[i] == m.mv[i] && old.ink[i] == m.ink[i]))) continue;
+        if (was) { const int t = std::clamp(ladder_row(old.mv[i], old.lo_mv, old.hi_mv, nat_.h) - g_.tick_h / 2, 0, std::max(nat_.h - g_.tick_h, 0)); mark(t, t + g_.tick_h - 1); }
+        if (is) { const int t = tick_top(m.mv[i]); mark(t, t + g_.tick_h - 1); }
+    }
+}
+void Ladder::needle(int mv, uint16_t ink) {
+    const int t0 = needle_top();
+    needle_mv_ = mv < 0 ? -1 : mv;
+    const int t1 = needle_top();
+    if (t0 == t1 && (ink == needle_ink_ || t1 < 0)) { needle_ink_ = ink; return; }
+    needle_ink_ = ink;
+    if (t0 >= 0) mark(t0, t0 + g_.needle_h - 1);
+    if (t1 >= 0) mark(t1, t1 + g_.needle_h - 1);
+}
+bool Ladder::pending() const {
+    for (const uint32_t d : dirty_) if (d) return true;
+    return full_;
+}
+// One row's content: which parts cross it (a band of equal rows paints as one set of fills).
+uint32_t Ladder::row_key(int r) const {
+    const int nt = needle_top();
+    uint32_t k = nt >= 0 && r >= nt && r < nt + g_.needle_h ? 1u : 0u;
+    int a, b;
+    bracket_rows(a, b);
+    if (b >= a && r >= a && r <= b) k |= r == a || r == b ? 4u : 2u;
+    for (int i = 0; i < m_.n; ++i) {
+        const int t = tick_top(m_.mv[i]);
+        if (r >= t && r < t + g_.tick_h) k = (k & 7u) | (static_cast<uint32_t>(i) + 1u) << 3;   // the later mark (above) wins
+    }
+    return k;
+}
+uint16_t Ladder::ink_at(int sx, int r) const {
+    const uint32_t k = row_key(r);
+    const auto in = [sx](int x, int w) { return sx >= x && sx < x + w; };
+    if ((k & 1u) && in(g_.needle_x, g_.needle_w)) return needle_ink_;
+    if ((k >> 3) && in(g_.tick_x, g_.tick_w)) return m_.ink[(k >> 3) - 1];
+    if ((k & 4u) && in(g_.bracket_x, g_.bracket_w)) return kOk;
+    if ((k & 2u) && in(g_.bracket_x, g_.bracket_w)) return kOkT;
+    if (in(g_.axis_x, g_.axis_w)) return kRule;
+    return kBg;
+}
+int Ladder::paint(int budget_px) {
+    sync_size();
+    if (nat_.w <= 0 || nat_.h <= 0) return 0;
+    ContentViewport::Pause unscaled;   // panel pixels: a 1 px rule keeps its row in every rotation
+    const Surface ps{nat_.x, nat_.y, nat_.w, nat_.h};
+    const int x0 = full_ ? 0 : g_.scale_x, wp = nat_.w - x0;
+    int spent = 0;
+    for (int r = 0; r < nat_.h;) {
+        if (!(dirty_[r >> 5] & (1u << (r & 31)))) { ++r; continue; }
+        const uint32_t key = row_key(r);
+        int e = r + 1;
+        while (e < nat_.h && (dirty_[e >> 5] & (1u << (e & 31))) && row_key(e) == key) ++e;
+        const int afford = (budget_px - spent) / std::max(wp, 1);
+        if (afford <= 0) return spent;
+        e = std::min(e, r + afford);
+        const int16_t hh = static_cast<int16_t>(e - r);
+        for (int x = x0; x < nat_.w;) {   // runs of one ink across the band
+            const uint16_t ink = x < g_.scale_x ? kBg : ink_at(x - g_.scale_x, r);
+            int xe = x + 1;
+            while (xe < nat_.w && (xe < g_.scale_x ? kBg : ink_at(xe - g_.scale_x, r)) == ink) ++xe;
+            gfx_fill(ps, static_cast<int16_t>(x), static_cast<int16_t>(r), static_cast<int16_t>(xe - x), hh, ink);
+            x = xe;
+        }
+        for (int k = r; k < e; ++k) dirty_[k >> 5] &= ~(1u << (k & 31));
+        if (!x0)   // the label column went with the rows: a label in them is gone
+            for (int i = 0; i < kLadderMarks; ++i)
+                if (lab_sig_[i] && lab_top_[i] < e && lab_top_[i] + kLabelFont.height > r) lab_sig_[i] = 0;
+        spent += hh * wp;
+        r = e;
+    }
+    // the labels, once the rows under them are down
+    int16_t top[kLadderMarks];
+    ladder_label_tops(m_, nat_.h, g_.tick_h, top);
+    constexpr int kCells = 5, kLabelPx = kCells * 6 * 12;
+    uint32_t want[kLadderMarks];
+    uint16_t ink[kLadderMarks];
+    for (int i = 0; i < kLadderMarks; ++i) {
+        ink[i] = i < m_.n && m_.ink[i] == kFaint ? kFaint : kDim;
+        want[i] = top[i] < 0 ? 0u : ((static_cast<uint32_t>(m_.mv[i]) | static_cast<uint32_t>(ink[i]) << 16) ^ (static_cast<uint32_t>(top[i]) * 2654435761u)) | 1u;
+    }
+    // first the labels that leave their place go (so none erases a neighbour drawn this pass), then the new ones
+    for (int i = 0; i < kLadderMarks; ++i) {
+        if (!lab_sig_[i] || want[i] == lab_sig_[i] || (want[i] && lab_top_[i] == top[i])) continue;
+        if (spent + kLabelPx > budget_px) return spent;
+        gfx_text(ps, kLabelFont, g_.label_x, lab_top_[i], "     ", kBg, kBg);   // k2-plain: the old label's cells
+        lab_sig_[i] = 0;
+        spent += kLabelPx;
+    }
+    for (int i = 0; i < kLadderMarks; ++i) {
+        if (want[i] == lab_sig_[i]) continue;
+        if (spent + kLabelPx > budget_px) return spent;
+        StrBuf<12> t;
+        t.put_fixed(m_.mv[i], m_.dec);
+        StrBuf<12> line;
+        for (int k = static_cast<int>(t.size()); k < kCells; ++k) line.put_char(' ');
+        line.put(t.view());
+        gfx_text(ps, kLabelFont, g_.label_x, top[i], line.view(), ink[i], kBg);
+        lab_sig_[i] = want[i];
+        lab_top_[i] = top[i];
+        spent += kLabelPx;
+    }
+    full_ = false;
+    return spent;
+}
+
 }  // namespace k2::kit

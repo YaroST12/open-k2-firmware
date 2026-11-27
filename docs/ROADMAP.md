@@ -1489,6 +1489,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **Running view: the ladder layout** (`k2/running-view`, 2026-11-27; host tests and ARM build only, **not HW verified**).
+  Lab concept 6b: the run strip, then a volts ladder left (`kit::Ladder`: zoomed scale, pass bracket, target / walk ticks,
+  VBUS needle, `kError` when judged out) and the reading right (step chip, phase + limit line, 48 px hero with the mV tail on
+  walk / sweep rows, `min ── set ── max` absolute on fixed rows and offsets on PPS / AVS, `Δerr`, the unit's levels as
+  cells, a walk as `+0`..`+5`). Replaces the step graph, the full-width unit row, the REG/SWP badge and the limit line
+  below the hero (UI_SYSTEM 5.13, "Live run"). Text +1804 B, bss -192 B vs 753bbdd8. Open: a sweep's ladder spans the
+  whole sweep range (no rescale mid-row), so its ±100 mV bracket is a sliver. Check on K2 in 4 rotations: a Medium run on
+  the IQ4 (fixed holds: bracket, tick, needle, bounds, Δ green), a Deep run with PPS / AVS walks (ticks climb, cells
+  `+0`..`+5`) and sweeps, a QC3 unit, a source held out of its window (needle, bound and Δ red), a toast ending on
+  Running (ladder and column rule intact); digits at most twice a second, `stack_free` in the heartbeat.
+
 - **Running view: the PPS/AVS step walk shows its level** (`k2/running-view`, e55b48a9 + a24c0144, 2026-11-27; host tests and ARM build only,
   **not HW verified**). Phase word `Walk n/5`, `◎` target and `Δ` follow the walk's Request (`Runner::walk_live`, `band_now` at
   the walk level; dim until the walk's base is recorded), the graph zooms to the walk span so each quantum is a ~14-row stair, back to the normal scale on the next row.

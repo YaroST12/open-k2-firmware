@@ -1750,7 +1750,76 @@ void test_unit_runs() {
     CHECK_STR(runs_of("USB 3.2 Gen2").c_str(), "[USB 3.2 Gen2]");   // no unit letter: one plain run
 }
 
+namespace {
+// The Running ladder (portrait, no viewport): the bracket, the tick and the needle land on their rows; a needle move repaints
+// only the rows it left and entered; a small budget spreads the first paint over calls; a label one row from the next drops;
+// the same scale is no rescale, a new one is.
+void test_ladder() {
+    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+    constexpr kit::LadderGeom g{4, 34, 13, 2, 10, 8, 5, 18, 2, 0, 30, 3};
+    constexpr int16_t X = 0, Y = 28, Wd = 66, H = 210;
+    kit::Ladder lad;
+    lad.bind(kSurf, X, Y, Wd, H, g);
+    kit::LadderModel m;
+    m.lo_mv = 8000; m.hi_mv = 10000; m.band_lo = 8550; m.band_hi = 9450; m.n = 1; m.dec = 1; m.mv[0] = 9000; m.ink[0] = kFocus;
+    lad.set(m);
+    lad.needle(9300, kVolt);
+    int spent = 0, calls = 0;
+    while (lad.pending() && calls < 100) { spent += lad.paint(1500); ++calls; }
+    CHECK_COND(!lad.pending());
+    CHECK_COND(calls > 1);                                 // the whole box does not fit one 1500 px slice
+    CHECK_COND(spent >= Wd * H);
+    CHECK_EQ(lad.rescales(), 0u);
+    const int bx = X + g.scale_x + g.bracket_x + 1, tx = X + g.scale_x + g.tick_x, nx = X + g.scale_x + g.needle_x + 1;
+    int blo = -1, bhi = -1;
+    for (int y = Y; y < Y + H; ++y)
+        if (px(bx, y) == kOkT || px(bx, y) == kOk) { if (blo < 0) blo = y; bhi = y; }
+    CHECK_COND(blo >= 0);
+    CHECK_COND(std::abs(blo - (Y + kit::ladder_row(9450, 8000, 10000, H))) <= 1);
+    CHECK_COND(std::abs(bhi - (Y + kit::ladder_row(8550, 8000, 10000, H))) <= 1);
+    int tick = -1, needle = -1;
+    for (int y = Y; y < Y + H; ++y) {
+        if (tick < 0 && px(tx, y) == kFocus) tick = y;
+        if (needle < 0 && px(nx, y) == kVolt) needle = y;
+    }
+    CHECK_COND(std::abs(tick - (Y + kit::ladder_row(9000, 8000, 10000, H))) <= 1);
+    CHECK_COND(std::abs(needle - (Y + kit::ladder_row(9300, 8000, 10000, H))) <= 2);
+    CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y, Y + H, kBg) > 0);   // the 9.0 label
+    // a needle move: only the old and the new needle rows change
+    const auto before = snap();
+    lad.needle(9100, kVolt);
+    const int px_move = lad.paint(1 << 20);
+    const auto after = snap();
+    int lo = 240, hi = -1;
+    for (int y = 0; y < 240; ++y)
+        for (int x = 0; x < 240; ++x)
+            if (before[y * 240 + x] != after[y * 240 + x]) { lo = std::min(lo, y); hi = std::max(hi, y); }
+    CHECK_COND(px_move > 0 && px_move <= 2 * (g.needle_h + 2) * (Wd - g.scale_x));
+    CHECK_COND(lo >= Y + kit::ladder_row(9300, 8000, 10000, H) - 3 && hi <= Y + kit::ladder_row(9100, 8000, 10000, H) + 3);
+    CHECK_EQ(lad.paint(1 << 20), 0);                  // nothing left to paint
+    // the same scale is no rescale; a new one is, and repaints the box
+    lad.set(m);
+    CHECK_EQ(lad.rescales(), 0u);
+    m.hi_mv = 11000;
+    lad.set(m);
+    CHECK_EQ(lad.rescales(), 1u);
+    CHECK_COND(lad.pending());
+    CHECK_COND(lad.paint(1 << 20) >= Wd * H);
+    // two marks one row apart: the second label drops
+    kit::LadderModel two = m;
+    two.n = 2; two.mv[0] = 9000; two.mv[1] = 9005; two.ink[1] = kOk;
+    int16_t tops[kit::kLadderMarks];
+    kit::ladder_label_tops(two, H, g.tick_h, tops);
+    CHECK_COND(tops[0] >= 0 || tops[1] >= 0);
+    CHECK_COND(tops[0] < 0 || tops[1] < 0);
+    two.mv[1] = 10000;                                // far apart: both stay
+    kit::ladder_label_tops(two, H, g.tick_h, tops);
+    CHECK_COND(tops[0] >= 0 && tops[1] >= 0);
+}
+} // namespace
+
 int main() {
+    test_ladder();
     test_unit_runs();
     test_chip_tail_erase();
     test_leader_dots_native();

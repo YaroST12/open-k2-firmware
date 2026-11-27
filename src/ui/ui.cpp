@@ -332,8 +332,8 @@ void Ui::draw_rotation_notice(uint32_t now_ms) {
 bool Ui::restore_under_toast() {
     ctx_.toast.drop_erase();
     ctx_.toast.drawn = false;
-    if (depth_ == 0 && page_ == Page::ChargerTest) {   // its grid keeps the band clean itself
-        erase_toast(ctx_.content);
+    if (depth_ == 0 && page_ == Page::ChargerTest) {   // it repaints what it had in the band itself
+        top_as<ChargerTestPage>().toast_erased(erase_toast(ctx_.content));
         return false;
     }
     toast_clear_pending_ = true;
