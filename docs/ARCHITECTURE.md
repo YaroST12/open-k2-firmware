@@ -145,7 +145,7 @@ RAM is 96 KB at 0x20000000 (`link.ld`); never touch SRAM above it. Layout, low t
 | `.bss` | everything else: 71 496 B in the shipping build (`K2_WEBUSB=1 K2_PDSPEC=1`) at 8090d079. It holds the scratch arena (`k2::scratch`, 3432 B, owned by core) and the `Ui` object (21 952 B, which carries the page arena and `share_rec_`) |
 | `.stack_guard` | 128 B no-access MPU region (`_sguard`..`_eguard`, 128-aligned) right above `.bss` (`end`/`_end` symbols for newlib's `_sbrk`) |
 | PSP stack | `_eguard`..`_psp_top`, the remainder above `.bss` (7744 B on the shipping build at 8090d079: every `.bss` byte comes out of it; `make gate` prints the current figure): thread mode (main loop, UI, drivers), grows down from `_psp_top` |
-| `.msp_stack` | `_psp_top`..`_estack` = 0x20018000, 1344 B: exceptions (ISRs) and the `[FAULT]` handler; MSP starts at `_estack` |
+| `.msp_stack` | `_psp_top`..`_estack` = 0x20018000, 1664 B: exceptions (nested ISRs) and the `[FAULT]` handler on top of them; MSP starts at `_estack` |
 
 The numbers come from `arm-none-eabi-objdump -h build/open_k2.elf` on one build and drift with every
 commit; read them from your own build, do not copy them.
@@ -172,7 +172,7 @@ figure exceeds the real RAM use: at 8090d079 it reports 114264 B = `.bss` 71496 
 
 **Stack layout.** Memory above `.bss` is, from low to high: the MPU guard (`_sguard`..`_eguard`, 128 B), the PSP
 stack (`_eguard`..`_psp_top`, the application) and the MSP stack (`.msp_stack`, `_psp_top`..`_estack`,
-1344 B). `Reset_Handler` (a naked trampoline in `src/drivers/startup.cpp`) sets PSP = `_psp_top`, switches thread mode to it
+1664 B). `Reset_Handler` (a naked trampoline in `src/drivers/startup.cpp`) sets PSP = `_psp_top`, switches thread mode to it
 and calls `k2_reset_main`; ISRs and the `[FAULT]` handler therefore run on the MSP, a stack the overflow cannot have
 damaged. An exception taken from thread mode stacks its 104-byte frame (FP included) on the PSP.
 

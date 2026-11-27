@@ -301,11 +301,11 @@ SECTIONS
      *   .msp_stack    _psp_top.._estack: exceptions (ISRs, [FAULT] handler); MSP starts at _estack, so a fault
      *                 taken after the application stack overflowed still has a stack of its own
      * The gate (tools/gate.py) checks the PSP stack (_psp_top - _eguard) against the worst call depth and
-     * .msp_stack against the deepest ISR / fault path. */
+     * .msp_stack against the nested ISRs plus the fault path taken inside them. */
   PROVIDE ( end = _ebss );
   PROVIDE ( _end = _ebss );
 
-  _msp_size = 1344;
+  _msp_size = 1664;
   _psp_top = _estack - _msp_size;
 
   .stack_guard (NOLOAD) : ALIGN(128)

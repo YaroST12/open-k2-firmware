@@ -6,7 +6,8 @@
   1 build   docker build as the host uid, -Werror on our sources only
   2 invariants  section addresses and the four unmangled symbols the bootloader needs
   3 stack   link layout + worst call depth (tools/stack_depth.py: main loop incl. the deepest page path, nested
-            ISRs across priority tiers, the [FAULT] handler) must fit the PSP / MSP stacks with margin
+            ISRs across the priority tiers read from the source, the [FAULT] handler on top of them) must fit the
+            PSP / MSP stacks with margin; fails on a priority write it cannot map or a handler with no tier
   4 map     no malloc / operator new / __cxa_ / 64-bit divmod linked
   5 hot     the hot block (K2_HOT code and K2_HOT_DATA, link.ld __hot_start..__hot_end) ends inside the zero-wait
             flash window (below 0x08040000); prints its size and headroom; fails on a lambda of a hot-block function
@@ -51,7 +52,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import perf_gate  # noqa: E402
-from stack_depth import EXC_FRAME, MAIN_ROOT, Graph, analyze, ci_files, load_text, nested_isr_depth  # noqa: E402
+from stack_depth import EXC_FRAME, MAIN_ROOT, Graph, analyze, check_tiers, ci_files, load_text, source_tiers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "open-k2-builder:latest"
@@ -61,7 +62,7 @@ SIZE_WARN_PCT = 5.0
 RAM_TOP = 0x20018000          # 96 KB mapped (never touch SRAM above it)
 MIN_STACK_BYTES = 8192        # coarse floor: .bss end to RAM top (guard + PSP + MSP); the depth check below is the real one
 STACK_MARGIN = 1024           # PSP bytes left over after the worst main-loop path plus one exception frame
-MSP_MARGIN = 64               # MSP bytes left over after the deepest ISR or the [FAULT] handler
+MSP_MARGIN = 64               # MSP bytes left over after the nested ISRs plus a fault taken inside them
 
 REQUIRED_SECTIONS = {".isr_vector": 0x08003800, ".meta_version": 0x08004000, ".meta_model": 0x08004010,
                      ".meta_commit": 0x08004400, ".text": 0x08004404}
@@ -116,14 +117,15 @@ STACK_SYMBOLS = ("_ebss", "_sguard", "_eguard", "_psp_top", "_estack")
 def check_stack(sym, main_depth, isr_depth, fault_depth):
     """The stack budget, from the link layout (`nm` symbols) and the worst call depths of
     tools/stack_depth.py (main_depth: main loop incl. the deepest page path, without the exception frame;
-    isr_depth: deepest ISR incl. its frame; fault_depth: the [FAULT] handler).
+    isr_depth: the nested ISRs incl. their frames; fault_depth: the [FAULT] handler, without its frame).
 
     Layout: .bss | MPU guard (_sguard.._eguard, no-access) | PSP stack (_eguard.._psp_top, thread mode) |
     MSP stack (_psp_top.._estack, exceptions and the fault handler). Errors:
       - the layout symbols are missing, the guard is not a valid MPU region, the pieces are out of order
       - fewer than MIN_STACK_BYTES between the end of .bss and the top of RAM (coarse floor)
       - PSP stack < main_depth + exception frame + STACK_MARGIN
-      - MSP stack < max(isr_depth, fault_depth) + MSP_MARGIN"""
+      - MSP stack < isr_depth + exception frame + fault_depth + MSP_MARGIN: a fault taken inside the nested
+        handlers stacks its frame and runs the [FAULT] handler on top of them (the handler does not reset MSP)"""
     missing = [s for s in STACK_SYMBOLS if s not in sym]
     if missing:
         return [f"stack layout symbols missing from the link: {', '.join(missing)}"]
@@ -147,10 +149,11 @@ def check_stack(sym, main_depth, isr_depth, fault_depth):
         errs.append(f"PSP stack {psp} B < worst main-loop depth {main_depth} + exception frame {EXC_FRAME} + "
                     f"margin {STACK_MARGIN} = {need} B (short by {need - psp}): shrink the frames on the path "
                     f"printed by `python3 tools/stack_depth.py`, or .bss")
-    need = max(isr_depth, fault_depth) + MSP_MARGIN
+    need = isr_depth + EXC_FRAME + fault_depth + MSP_MARGIN
     if msp < need:
-        errs.append(f"MSP stack {msp} B < nested ISR {isr_depth} / [FAULT] handler {fault_depth} + margin "
-                    f"{MSP_MARGIN} = {need} B: grow _msp_size in link.ld or shrink the handler path")
+        errs.append(f"MSP stack {msp} B < nested ISR {isr_depth} + fault frame {EXC_FRAME} + [FAULT] handler "
+                    f"{fault_depth} + margin {MSP_MARGIN} = {need} B (short by {need - msp}): grow _msp_size in link.ld "
+                    f"or shrink the handler path")
     return errs
 
 
@@ -330,8 +333,9 @@ FAULT_ROOT = "k2_fault_main"
 
 
 def stack_depths(root=ROOT, build="build"):
-    """(main depth, ISR depth, fault depth, unresolved functions on the worst main path) from the .ci call
-    graphs of the last build (tools/stack_depth.py: page virtuals and callbacks are followed)."""
+    """(main depth, nested ISR depth, fault depth, unresolved functions on the worst main path, interrupt tier errors)
+    from the .ci call graphs of the last build (tools/stack_depth.py: page virtuals and callbacks are followed) and the
+    priority writes of the source (stack_depth.irq_tiers)."""
     files = ci_files([root / build / "cg"], root / build)
     if not files:
         raise GateError(f"no .ci call-graph files under {build}/: build with the -fcallgraph-info flags of the Makefile")
@@ -339,20 +343,21 @@ def stack_depths(root=ROOT, build="build"):
     for r in (MAIN_ROOT, FAULT_ROOT):
         if r not in g.frame:
             raise GateError(f"{r} is missing from the call graph, so the depth analysis cannot run")
-    res = analyze(g)
+    tiers, vectored, tier_errs = source_tiers(root)
+    res = analyze(g, tiers=tiers)
     main, chain = res["main"]
-    isr = nested_isr_depth(res["isr"])
-    return main, isr, g.worst(FAULT_ROOT)[0], [g.dm.get(n, n) for n in chain if n in g.unresolved]
+    tier_errs = tier_errs + check_tiers(g, tiers, vectored)
+    return main, res["isr_nested"], g.worst(FAULT_ROOT)[0], [g.dm.get(n, n) for n in chain if n in g.unresolved], tier_errs
 
 
 def step_stack(build="build"):
     sym = parse_symbols(docker_tool("arm-none-eabi-nm", f"{build}/open_k2.elf"))
-    main, isr, fault, lower = stack_depths(ROOT, build)
+    main, isr, fault, lower, tier_errs = stack_depths(ROOT, build)
     if sym.get("_ebss"):
         print(f"  free RAM above .bss {RAM_TOP - sym['_ebss']} B (floor {MIN_STACK_BYTES} B)")
     print(f"  main loop {main} B, nested ISR {isr} B, [FAULT] handler {fault} B "
           f"(python3 tools/stack_depth.py shows the path)")
-    errs = check_stack(sym, main, isr, fault)
+    errs = check_stack(sym, main, isr, fault) + [f"interrupt tiers: {e}" for e in tier_errs]
     if lower:
         errs.append("the worst main-loop path has indirect calls the analysis cannot resolve, so its depth is only "
                     "a lower bound: add a RESOLVE rule in tools/stack_depth.py for " + "; ".join(lower))

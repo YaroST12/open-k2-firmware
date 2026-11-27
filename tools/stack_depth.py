@@ -35,7 +35,8 @@ situation (the charger-test page on screen for a whole run, nobody pressing: onl
 on_event); --via REGEX keeps only chains through a function, to name the deepest one under a given step.
 
 Functions without a frame record (libc, assembly) count as 0 bytes. The exception entry frame is added
-for every ISR (EXC_FRAME), nested ISRs are summed (the priority order is not read, so this is pessimistic).
+for every ISR (EXC_FRAME); the deepest handler of each preemption tier is summed (irq_tiers reads the tiers from the
+priority writes, check_tiers lists what the model cannot account for).
 """
 import argparse
 import pathlib
@@ -49,17 +50,25 @@ STACK = re.compile(r'\\n(\d+) bytes \((static|dynamic|dynamic,bounded)\)')
 
 EXC_FRAME = 104        # 8 core words + 17 FP words (S0-S15, FPSCR) + the reserved word and alignment: the worst case
 MAIN_ROOT = "k2_reset_main"   # Reset_Handler is a naked asm trampoline that switches to PSP and calls this
-# Handlers that run on the MSP (everything the vector table points at that does work).
-ISR_ROOTS = ("SysTick_Handler", "USB_LP_CAN1_RX0_IRQHandler", "USB_HP_CAN1_TX_IRQHandler",
-             "USBWakeUp_IRQHandler", "EXTI2_IRQHandler", "EXTI9_5_IRQHandler",
-             "EXTI15_10_IRQHandler", "TMR7_GLOBAL_IRQHandler")
+REPO = pathlib.Path(__file__).resolve().parent.parent
 
-# Preemption priority tiers (PRIGROUP=0): lower numeric priority preempts higher; same-tier IRQs never nest.
-ISR_TIERS = (
-    (0, ("EXTI15_10_IRQHandler", "TMR7_GLOBAL_IRQHandler", "EXTI2_IRQHandler", "EXTI9_5_IRQHandler")),
-    (4, ("USB_HP_CAN1_TX_IRQHandler", "USB_LP_CAN1_RX0_IRQHandler", "USBWakeUp_IRQHandler")),
-    (8, ("SysTick_Handler",)),
-)
+# The ISR roots and their preemption tiers are read from the source (irq_tiers): the priority writes give handler ->
+# priority (IRQn name -> number from the IRQn header, number -> handler from the vector table). Lower numeric priority
+# preempts higher; handlers of one tier never nest.
+IRQN_HEADER = "include/at32f403a_407.h"    # IRQn_Type, and the priority helpers themselves (not scanned)
+VECTOR_TABLE = "src/drivers/startup.cpp"
+SYSTICK = -1                               # SysTick's IRQn; its vector is slot 14
+NOT_TIERED = ("nullptr", "Reset_Handler", "Default_Handler", "NMI_Handler", "HardFault_Handler", "MemManage_Handler",
+              "BusFault_Handler", "UsageFault_Handler")   # the [FAULT] handler has its own budget (gate.py)
+# Anything that sets an interrupt priority or the grouping; only the literal calls below map to a tier.
+PRIORITY_WRITE = re.compile(r"NVIC_SetPriority|k2_set_systick_priority|k2_set_priority_grouping|K2_NVIC_IPR|K2_SCB_SHPR"
+                            r"|NVIC->IP|\bSHPR\s*\[[^]]*\]\s*(?:=|\|=|&=)|\bIPR?\s*\[[^]]*\]\s*=")
+NVIC_PRIO = re.compile(r"\bNVIC_SetPriority\(\s*(\w+)\s*,\s*(\d+)u?\s*\);")
+SYSTICK_PRIO = re.compile(r"\bk2_set_systick_priority\(\s*(\d+)u?\s*\);")
+GROUPING = re.compile(r"\bk2_set_priority_grouping\(\s*(\d+)u?\s*\);")
+# Readers of the SysTick time base. One that preempts SysTick_Handler between its entry (pending bit cleared) and
+# g_millis++ reads the old ms with a reloaded VAL: 1 ms behind.
+TIMEBASE = re.compile(r"^k2::systick::(sample|micros|ticks)\(")
 
 # Dispatch classes and how many of one kind may be nested on a chain.
 LIMITS = {
@@ -403,19 +412,107 @@ class Graph:
         return lines
 
 
-def nested_isr_depth(isr_map, tiers=ISR_TIERS):
-    """Worst-case nested MSP depth across priority tiers: sum of max depth per tier."""
+def irq_tiers(sources, irqn_header, vectors):
+    """Preemption tiers from source text. sources: {path: text} of the files that may write a priority (not the IRQn
+    header, which defines the helpers); irqn_header: the IRQn_Type enum; vectors: the vector table source.
+    Returns (tiers, vectored, errors): tiers ((priority, handlers), ...) highest first; vectored, the handlers the
+    table names that need a tier; errors, writes that map to no handler or tier."""
+    irqn = {n: int(v) for n, v in re.findall(r"^\s*(\w+_IRQn)\s*=\s*(\d+)", irqn_header, re.M)}
+    vec = {int(n): h for n, h in re.findall(r"v\[kExceptions - 1 \+ (\d+)\]\s*=\s*(\w+);", vectors)}
+    m = re.search(r"v\[14\]\s*=\s*(\w+);", vectors)
+    if m:
+        vec[SYSTICK] = m.group(1)
+    vectored = sorted({h for h in re.findall(r"\bv\[[^]]+\]\s*=\s*(\w+);", vectors) if h not in NOT_TIERED})
+    prio, errs = {}, []
+    for path, text in sorted(sources.items()):
+        for n, line in enumerate(text.splitlines(), 1):
+            code = line.split("//", 1)[0]
+            if not PRIORITY_WRITE.search(code):
+                continue
+            where, h, p = f"{path}:{n}", None, None
+            if m := NVIC_PRIO.search(code):
+                num = irqn.get(m.group(1))
+                if num is None:
+                    errs.append(f"{where}: {m.group(1)} is not in the IRQn_Type enum of {IRQN_HEADER}")
+                elif num not in vec:
+                    errs.append(f"{where}: IRQ {num} ({m.group(1)}) has no handler in the vector table {VECTOR_TABLE}")
+                else:
+                    h, p = vec[num], int(m.group(2))
+            elif m := SYSTICK_PRIO.search(code):
+                h, p = vec.get(SYSTICK, "SysTick_Handler"), int(m.group(1))
+            elif m := GROUPING.search(code):
+                if int(m.group(1)) > 3:   # 4 implemented bits [7:4]: PRIGROUP 0..3 keeps them all preemption bits
+                    errs.append(f"{where}: PRIGROUP {m.group(1)} makes sub-priorities, the tiers assume none")
+            else:
+                errs.append(f"{where}: interrupt priority write the gate cannot map to a tier: {line.strip()}")
+            if h is None:
+                continue
+            if p > 15:
+                errs.append(f"{where}: priority {p} of {h} is past the 4 implemented bits")
+            elif h in prio and prio[h] != p:
+                errs.append(f"{where}: {h} set to priority {p}, elsewhere {prio[h]}")
+            else:
+                prio[h] = p
+    tiers = tuple((p, tuple(sorted(h for h, q in prio.items() if q == p))) for p in sorted(set(prio.values())))
+    return tiers, vectored, errs
+
+
+def source_tiers(root=REPO):
+    """irq_tiers() of the tree under root (src/ and include/, third-party code left out)."""
+    root = pathlib.Path(root)
+    srcs = {p.relative_to(root).as_posix(): p.read_text(errors="replace")
+            for d in ("src", "include") for p in sorted((root / d).rglob("*"))
+            if p.suffix in (".cpp", ".hpp", ".h", ".c") and "third_party" not in p.parts
+            and p.relative_to(root).as_posix() != IRQN_HEADER}
+    return irq_tiers(srcs, (root / IRQN_HEADER).read_text(errors="replace"),
+                     (root / VECTOR_TABLE).read_text(errors="replace"))
+
+
+def reaches(g, root, pattern):
+    """Whether a function matching pattern (demangled) is reachable from root over direct and resolved calls."""
+    seen, todo = set(), [root]
+    while todo:
+        n = todo.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        if pattern.search(g.dm.get(n, n)):
+            return True
+        todo += [t for t in g.direct.get(n, ()) if t != "__indirect_call"] + [c[0] for c in g.indirect.get(n, ())]
+    return False
+
+
+def check_tiers(g, tiers, vectored):
+    """The tier model against the call graph: a tiered handler the graph lacks (it would count 0 B), a defined handler
+    with no priority write, a time-base reader that can preempt SysTick_Handler (TIMEBASE)."""
+    prio = {h: p for p, hs in tiers for h in hs}
+    have = [h for h in vectored if h in g.frame or h in g.direct]
+    errs = [f"{h} has a priority but no call-graph entry (its stack would count 0 B)" for h in sorted(prio)
+            if h not in g.frame and h not in g.direct]
+    errs += [f"{h} is in the vector table with no priority write (src/core/main.cpp)" for h in have if h not in prio]
+    st = prio.get("SysTick_Handler")
+    if st is not None:
+        errs += [f"{h} (priority {p}) reads the SysTick time base and preempts SysTick_Handler (priority {st}): "
+                 f"micros() can read 1 ms behind" for h, p in sorted(prio.items()) if p < st and reaches(g, h, TIMEBASE)]
+    return errs
+
+
+def nested_isr_depth(isr_map, tiers=None):
+    """Worst-case nested MSP depth across priority tiers: sum of max depth per tier (tiers: source_tiers() by default)."""
+    tiers = source_tiers()[0] if tiers is None else tiers
     return sum(max((isr_map[h][0] for h in handlers if h in isr_map), default=0) for _, handlers in tiers)
 
 
-def analyze(g, main_root=MAIN_ROOT, isrs=ISR_ROOTS):
-    """The numbers the gate checks: main-loop depth, per-ISR depth (each with the exception frame)."""
+def analyze(g, main_root=MAIN_ROOT, isrs=None, tiers=None):
+    """The numbers the gate checks: main-loop depth, per-ISR depth (each with the exception frame). isrs: every
+    tiered handler by default."""
+    tiers = source_tiers()[0] if tiers is None else tiers
     out = {"main": g.worst(main_root), "isr": {}}
-    for r in isrs:
+    for r in ([h for _, hs in tiers for h in hs] if isrs is None else isrs):
         if r in g.frame or r in g.direct:
             d, chain = g.worst(r)
             out["isr"][r] = (d + EXC_FRAME, chain)
-    out["isr_nested"] = nested_isr_depth(out["isr"])
+    out["isr_nested"] = nested_isr_depth(out["isr"], tiers)
     return out
 
 
@@ -424,7 +521,7 @@ def main():
     ap.add_argument("--cg", action="append", default=[], help="directory of LTO .ci files (default build/cg)")
     ap.add_argument("--build", default="build", help="build dir; its non-LTO .ci files are read too")
     ap.add_argument("--root", default=MAIN_ROOT)
-    ap.add_argument("--isr", default=",".join(ISR_ROOTS))
+    ap.add_argument("--isr", default="", help="ISR roots, comma-separated (default: every tiered handler)")
     ap.add_argument("--top", type=int, default=60)
     ap.add_argument("--no-resolve", action="store_true")
     ap.add_argument("--via", help="only chains through a function matching this regex (demangled name)")
@@ -443,6 +540,7 @@ def main():
         return 2
     g = Graph(*load_text(p.read_text(errors="replace") for p in files), resolve=not a.no_resolve,
               page=a.page, events=not a.no_events, via=a.via)
+    tiers, vectored, tier_errs = source_tiers()
     if a.via:
         r = g.worst(a.root)
         if r is None:
@@ -450,9 +548,9 @@ def main():
             return 1
         res = {"main": r, "isr": {}}
         g.via = None
-        res["isr"] = analyze(g, a.root, [x for x in a.isr.split(",") if x])["isr"]
+        res["isr"] = analyze(g, a.root, [x for x in a.isr.split(",") if x] or None, tiers)["isr"]
     else:
-        res = analyze(g, a.root, [r for r in a.isr.split(",") if r])
+        res = analyze(g, a.root, [r for r in a.isr.split(",") if r] or None, tiers)
     d, chain = res["main"]
     what = ", ".join(x for x in (a.scenario and f"scenario {a.scenario}", a.page and f"page {a.page}",
                                  a.no_events and "no on_event", a.via and f"via /{a.via}/") if x)
@@ -462,7 +560,10 @@ def main():
         print(f"{r}: {dd} bytes with the exception frame")
         if dd - EXC_FRAME > 64:
             print("\n".join(g.describe(ch, a.top)))
+    print("tiers:", "; ".join(f"{p}: {', '.join(hs)}" for p, hs in tiers))
     print(f"ISR sum (nested across tiers): {res['isr_nested']} bytes")
+    for e in tier_errs + check_tiers(g, tiers, vectored):
+        print("TIER ERROR:", e)
     dyn = sorted(g.dm.get(n, n) for n, k in g.kind.items() if k != "static")
     if dyn:
         print("dynamic frames:", "; ".join(dyn))
