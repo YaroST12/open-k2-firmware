@@ -625,11 +625,23 @@ private:
     void sync_size();
     void mark(int a, int b);
     void mark_all();
-    uint32_t row_key(int r) const;
-    uint16_t ink_at(int sx, int r) const;
-    void bracket_rows(int &a, int &b) const;
-    int tick_top(int mv) const;
-    int needle_top() const;
+    // What a row shows is a function of the model and the needle; `shown_` is what the panel holds where no row is dirty, so a
+    // dirty row repaints only the columns whose ink differs between the two (the needle's own columns, a tick's, a rule's).
+    struct View {
+        LadderModel m{};
+        int needle_mv = -1;
+        uint16_t needle_ink = 0;
+    };
+    View view() const { return {m_, needle_mv_, needle_ink_}; }
+    uint32_t row_key(const View &v, int r) const;
+    uint16_t ink_at(const View &v, uint32_t key, int sx) const;
+    void bracket_rows(const LadderModel &m, int &a, int &b) const;
+    void bracket_rows(int &a, int &b) const { bracket_rows(m_, a, b); }
+    int tick_top(const LadderModel &m, int mv) const;
+    int tick_top(int mv) const { return tick_top(m_, mv); }
+    int needle_top(const LadderModel &m, int mv) const;
+    int needle_top() const { return needle_top(m_, needle_mv_); }
+    void touch();                   // the model moves: a pass cut short by the budget leaves rows the snapshot no longer knows
     Surface surf_{};
     int16_t x_ = 0, y_ = 0, w_ = 0, h_ = 0;
     LadderGeom g_{};
@@ -638,6 +650,9 @@ private:
     int needle_mv_ = -1;
     uint16_t needle_ink_ = 0;
     uint32_t dirty_[8] = {};        // native rows still to paint
+    View shown_{};                  // what the panel shows on every row that is not dirty (valid when exact_)
+    bool exact_ = false;            // shown_ holds: dirty rows repaint only their changed columns
+    bool relabel_ = false;          // the model moved since the labels were last brought in line (pending until they are)
     bool full_ = true;              // the label column paints with the rows, the labels after them (bind, a new scale)
     bool scaled_ = false;           // a scale was set since bind (the next different one counts as a rescale)
     bool labels_due_ = false;       // the budget refused a label after the rows were down: still pending()

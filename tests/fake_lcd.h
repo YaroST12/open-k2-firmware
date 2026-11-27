@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #pragma once
 #include <stdint.h>
+#include <cstdio>
 #include "k2/drivers/lcd.hpp"
 inline constexpr int LCD_WIDTH = k2::lcd::kWidth, LCD_HEIGHT = k2::lcd::kHeight;
 extern uint16_t g_panel[LCD_WIDTH * LCD_HEIGHT];
@@ -30,6 +31,18 @@ const uint8_t *lcd_meter_writes();   // per pixel (240*240, y * 240 + x): writes
 // What was written to one pixel row span more than once: rows y0..y1-1, x0..x1-1.
 unsigned lcd_meter_rewritten(int x0, int y0, int x1, int y1);   // sum over the area of (writes - 1) for pixels written twice or more
 void lcd_meter_trace_dump(const char *label);   // K2_OVERDRAW_TRACE=1: print and clear the rewrite call stacks
+
+// Paint census (tests/test_ui_paint_census.cpp, tools/paint_census.py): every panel pixel sent while it is on is booked to the
+// current label and the call stack of its stream window: sent, same (the panel pixel already held that colour: wire time spent
+// for nothing), churn (the pixel was already written in this frame: erase-then-draw, overlapping fills), erase (erase-replay
+// mode), clear (lcd::fill / clear_strip), fill (stream_fill rather than rendered pixels), windows, dead (windows whose every
+// pixel was "same"). lcd_census_frame() closes a frame (one tick or one input) and books its net change: the pixels that differ
+// from the panel at the previous frame end, the floor any redraw scheme can reach.
+void lcd_census_enable(bool on);
+bool lcd_census_on();
+void lcd_census_label(const char *label);   // must outlive the run (a string literal)
+void lcd_census_frame();
+void lcd_census_dump(std::FILE *out);       // CENSUS / FRAMES lines (stack offsets into the binary), then clears
 
 // Optional paint timing, off (nullptr) for every test but the world replay (tests/test_world_replay.cpp). When set, the fake
 // spends virtual time the way src/drivers/lcd.cpp does on the panel: runs of kDmaMinPixels or more go out by "DMA" (a fill

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/text.hpp"
+#include <algorithm>
 
 #include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
@@ -95,6 +96,21 @@ K2_HOT const Glyph *find_glyph(const Font &f, uint32_t cp) {
     if (g) return g;
     g_missing_glyphs++;
     return lookup(f, '?');
+}
+
+K2_HOT bool glyph_change_box(const Font &f, uint32_t was, uint32_t now, CellBox &box) {
+    bool any = false;
+    for (const uint32_t cp : {was, now}) {
+        const Glyph *g = find_glyph(f, cp);
+        if (!g || !g->w || !g->h) continue;
+        const int x0 = std::max<int>(g->left, 0), y0 = std::max<int>(f.ascent - g->top, 0);
+        const int x1 = std::min<int>(g->left + g->w - 1, f.adv - 1), y1 = std::min<int>(f.ascent - g->top + g->h - 1, f.height - 1);
+        if (!any) box = {static_cast<int16_t>(x0), static_cast<int16_t>(y0), static_cast<int16_t>(x1), static_cast<int16_t>(y1)};
+        else box = {static_cast<int16_t>(std::min<int>(box.x0, x0)), static_cast<int16_t>(std::min<int>(box.y0, y0)),
+                    static_cast<int16_t>(std::max<int>(box.x1, x1)), static_cast<int16_t>(std::max<int>(box.y1, y1))};
+        any = true;
+    }
+    return any && box.x0 <= box.x1 && box.y0 <= box.y1;
 }
 
 K2_HOT int text_width(const Font &f, std::string_view s) {

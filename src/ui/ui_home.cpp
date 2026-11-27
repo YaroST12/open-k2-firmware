@@ -20,6 +20,7 @@
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_emarker.hpp"
 #include "k2/ui/ui_style.hpp"
+#include "k2/ui/ui_viewport.hpp"
 
 namespace k2 {
 
@@ -578,9 +579,29 @@ struct HomePage::QtyCommit {
         }
     }
     if (qc.digits_changed) {
-        const int cost = static_cast<int>(qc.px1 - qc.px0 + 1) * qc.drows;
+        // Each changed digit only inside its glyph_change_box: the sweep and the ground under the rest of the cell are what the
+        // panel shows already. Not under a stretch (a landscape squeeze composes the cell per panel pixel around native glyphs).
+        const hm::DigitField &d = hd_[si], &p = qc.prev_hd;
+        CellBox box[8];
+        bool hit[8] = {};
+        const bool damage = p.valid && p.font == d.font && p.x == d.x && p.chars == d.chars && !ContentViewport::scaled();
+        int cost = damage ? 0 : static_cast<int>(qc.px1 - qc.px0 + 1) * qc.drows;
+        for (int i = 0; damage && i < d.chars; ++i) {
+            hit[i] = p.cur[i] != d.cur[i] &&
+                     glyph_change_box(*d.font, static_cast<unsigned char>(p.cur[i]), static_cast<unsigned char>(d.cur[i]), box[i]);
+            if (hit[i]) cost += (box[i].x1 - box[i].x0 + 1) * (box[i].y1 - box[i].y0 + 1);
+        }
         if (bg_budget && !bg_budget->admit(cost, true)) { abort_delta(); return; }
-        hm::paint(cell, qc.px0, qc.dtop, qc.px1, static_cast<int16_t>(qc.dtop + qc.drows - 1));
+        if (!damage) {
+            hm::paint(cell, qc.px0, qc.dtop, qc.px1, static_cast<int16_t>(qc.dtop + qc.drows - 1));
+            return;
+        }
+        for (int i = 0; i < d.chars; ++i) {
+            if (!hit[i]) continue;
+            const int16_t cx = static_cast<int16_t>(d.x + i * d.font->adv);
+            hm::paint(cell, static_cast<int16_t>(cx + box[i].x0), static_cast<int16_t>(qc.dtop + box[i].y0),
+                      static_cast<int16_t>(cx + box[i].x1), static_cast<int16_t>(qc.dtop + box[i].y1));
+        }
     }
 }
 
