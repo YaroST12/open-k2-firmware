@@ -1143,22 +1143,6 @@ def fs_put(link, data, path):
     return op(bytes([PUT_COMMIT]) + len(data).to_bytes(4, "little") + path.encode())
 
 
-def fs_restore(link, root):
-    """Walks <root>/manifest.json (tools/fs_carry.py) and puts every allowlisted file; one row per file."""
-    with open(os.path.join(root, "manifest.json")) as f:
-        man = json.load(f)
-    rows = []
-    for e in man["files"]:
-        path = e["path"]
-        if not put_allowed(path):
-            rows.append({"path": path, "result": "skipped (not restorable)"})
-            continue
-        with open(os.path.join(root, "files", path.lstrip("/")), "rb") as f:
-            data = f.read()
-        rows.append({"path": path, "bytes": len(data), "result": fs_put(link, data, path)})
-    return rows
-
-
 def _fs_store(p, i):
     return {"files": p[i], "records": int.from_bytes(p[i + 1:i + 3], "little"), "bad": p[i + 3], "blocks": p[i + 4]}
 
@@ -1168,12 +1152,6 @@ def cmd_fs(link, a):
     if a.fs_cmd == "put":
         with open(a.local, "rb") as f:
             return {"action": "put", "rows": [{"path": a.path, "bytes": os.path.getsize(a.local), "result": fs_put(link, f.read(), a.path)}]}
-    if a.fs_cmd == "restore":
-        rows = fs_restore(link, a.dir)
-        rebooted = not a.no_reboot and any(r["result"] == "ok" for r in rows)
-        if rebooted:   # settings and stores load at boot; the boot also packs old per-cable files
-            link.call(CMD_REBOOT)
-        return {"action": "restore", "rows": rows, "reboot": rebooted}
     if a.fs_cmd == "check":
         p = link.call(CMD_STORE, bytes([STORE_OP_CHECK])).payload
         _need(p, 16, "fs check")
@@ -1202,10 +1180,10 @@ def _plural(n, one, many):
 
 
 def render_fs(r):
-    if r["action"] in ("put", "restore"):
+    if r["action"] == "put":
         lines = [f"{x['path']:<24} {str(x['bytes']) + ' B' if 'bytes' in x else '':>7}  {x['result']}" for x in r["rows"]]
         ok = sum(x["result"] == "ok" for x in r["rows"])
-        lines.append(f"{ok} of {len(r['rows'])} files written" + ("; the K2 reboots to load them" if r.get("reboot") else ""))
+        lines.append(f"{ok} of {len(r['rows'])} files written")
         return "\n".join(lines)
     if r["action"] == "check":
         lines = [f"check: {'ok' if r['ok'] else 'FAILED'}, {r['used']} of {r['total']} blocks used"
@@ -6578,16 +6556,13 @@ def build_parser():
     sfp = sfsc.add_parser("put", help="write one local file into the volume (restorable store paths only, refused during a test)")
     sfp.add_argument("local")
     sfp.add_argument("path", help="volume path, e.g. /prefs.cfg or /emk/0001.emk")
-    sfo = sfsc.add_parser("restore", help="write back an older volume extracted by tools/fs_carry.py (its manifest), then reboot")
-    sfo.add_argument("dir", help="the extract directory (manifest.json + files/)")
-    sfo.add_argument("--no-reboot", action="store_true", help="leave the K2 running (it loads the files at the next boot)")
     sdf = sub.add_parser("dfu", help="reset into the bootloader (clears the app marker)")
     sdf.add_argument("--confirm", action="store_true", required=True,
                      help="required: the K2 stays in DFU until it is flashed again")
     sdf.add_argument("--reset", choices=["sys", "iwdg"], default="sys",
                      help="reset type: sys = SYSRESETREQ (default), iwdg = watchdog reset")
-    sfd = sub.add_parser("flash-dump", help="read-only dump of the native device storage "
-                         "(0x080E0000..0x08100000) through the app, twice, to DIR/native_nvram.bin")
+    sfd = sub.add_parser("flash-dump", help="read-only dump of 0x080E0000..0x08100000 through the app, twice, to "
+                         "DIR/native_nvram.bin (builds before the 0x080CB000 layout; on it that area is our volume)")
     sfd.add_argument("outdir", metavar="DIR", help="output directory (keep it outside the repo)")
     sub.add_parser("bootinfo", help="how THIS boot decided its mode (PLUS/OK key, Rd pin, move, SWITCHES0 readbacks, first-seconds "
                    "samples); read-only RAM; --json carries qr_text, the text the LCD shows as a QR code in a key-mode boot")
