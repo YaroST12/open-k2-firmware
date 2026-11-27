@@ -48,26 +48,36 @@ def ours_over(img):
 
 
 class FakeBoot:
-    def __init__(self, image, refuse_from=None, refuse_style="silent", fwid=None):
+    """refuse: a predicate on the sector address (or refuse_from: every address from there up). An "error" refusal
+    is a cmd 1 frame: like the real Protocol it surfaces in the drain of the NEXT call, before that call sends."""
+
+    def __init__(self, image, refuse_from=None, refuse_style="silent", fwid=None, refuse=None):
         self.image = bytearray(image)
-        self.refuse_from = refuse_from
+        self.refuse = refuse or (lambda a: refuse_from is not None and a >= refuse_from)
         self.refuse_style = refuse_style
+        self.pending = False
         self.ops = []
         if fwid:
             o = kf.APP_START + kf.FWID_OFFSET - kf.FLASH_START
             self.image[o:o + len(fwid)] = fwid
 
+    def _drain(self):
+        if self.pending:
+            self.pending = False
+            raise kf.ProtocolError("Device reported error before next request")
+
     def _refused(self, addr):
-        if self.refuse_from is not None and addr >= self.refuse_from:
-            if self.refuse_style == "error":
-                raise kf.ProtocolError("Device rejected request: 00")
+        if self.refuse(addr - addr % kf.SECTOR_SIZE):
+            self.pending = self.refuse_style == "error"
             return True
         return False
 
     def command(self, command, payload=b""):
+        self._drain()
         self.ops.append(("cmd", command))
 
     def read_memory(self, address, size):
+        self._drain()
         o = address - kf.FLASH_START
         return bytes(self.image[o:o + size])
 
@@ -75,6 +85,7 @@ class FakeBoot:
         return self.read_memory(address, 4)
 
     def erase_sector(self, address):
+        self._drain()
         self.ops.append(("erase", address))
         if self._refused(address):
             return
@@ -82,6 +93,7 @@ class FakeBoot:
         self.image[o:o + kf.SECTOR_SIZE] = b"\xff" * kf.SECTOR_SIZE
 
     def write_memory(self, address, data):
+        self._drain()
         self.ops.append(("write", address, len(data)))
         if self._refused(address):
             return
@@ -233,8 +245,27 @@ class Restore(unittest.TestCase):
         rows = restore(boot, self.nb)
         by = {r["addr"]: r for r in rows}
         self.assertEqual(by[0x080E0000]["result"], "restored")
+        self.assertEqual(by[0x080E2800]["result"], "restored")   # the last sector below the limit
         self.assertEqual(by[0x080E3000]["result"], "refused")
-        self.assertIn("native-erase", by[0x080E3000]["detail"])
+        self.assertEqual(by[0x080E3800]["result"], "refused")
+
+    def test_an_error_frame_does_not_cost_the_next_sector(self):
+        # the frame for 0x080E3000 surfaces on the call for 0x080E3800: that sector is tried again and restored
+        boot = FakeBoot(ours_over(self.orig), refuse=lambda a: a == 0x080E3000, refuse_style="error")
+        rows = restore(boot, self.nb)
+        by = {r["addr"]: r["result"] for r in rows}
+        self.assertEqual(by[0x080E3000], "refused")
+        self.assertEqual(by[0x080E3800], "restored")
+        self.assertEqual(by[0x080E4000], "restored")
+        self.assertEqual(bytes(boot.image[NV + 0x3800:NV + 0x4000]), bytes(self.orig[NV + 0x3800:NV + 0x4000]))
+
+    def test_an_error_frame_on_the_last_sector_does_not_spoil_the_read_back(self):
+        last = kf.NVRAM_START + 0x8000 - kf.SECTOR_SIZE          # the last sector that differs
+        boot = FakeBoot(ours_over(self.orig), refuse=lambda a: a == last, refuse_style="error")
+        rows = restore(boot, self.nb)
+        by = {r["addr"]: r["result"] for r in rows}
+        self.assertEqual(by[last], "refused")
+        self.assertEqual(sum(r == "restored" for r in by.values()), 15)
 
     def test_the_installed_firmware_must_not_be_ours(self):
         boot = FakeBoot(ours_over(self.orig), fwid=b"K2FW1.3.0-228\x00")

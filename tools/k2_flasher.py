@@ -900,6 +900,7 @@ class K2Updater:
                 return rows
 
             failed = {}
+            at = [None]                     # the sector in hand, for the message of a fatal error
 
             def phase(name, fn):
                 self._stage(name, 0, len(todo))
@@ -907,16 +908,24 @@ class K2Updater:
                 for i, addr in enumerate(todo, 1):
                     if addr in failed:
                         continue
-                    try:
-                        fn(addr)
-                    except ProtocolError as exc:   # an error frame: note it, resync, go on with the next sector
-                        failed[addr] = f"{name}: {exc}"
-                        with contextlib.suppress(ProtocolError):
-                            self.protocol.command(3)
-                            self.protocol.command(5)
+                    at[0] = addr
+                    # erase/write send no reply: a refusal frame surfaces in the drain of the NEXT call, before it
+                    # sends, so resync and try this sector once more; the read-back decides per sector
+                    for attempt in range(2):
+                        try:
+                            fn(addr)
+                            break
+                        except ProtocolError as exc:
+                            if attempt:
+                                failed[addr] = f"{name}: {exc}"
+                            with contextlib.suppress(ProtocolError):
+                                self.protocol.command(3)
+                                self.protocol.command(5)
                     self._stage(name, i, len(todo))
-                with contextlib.suppress(ProtocolError):
-                    self.protocol.command(4)
+                for _ in range(2):                         # a refusal of the last sector surfaces here first
+                    with contextlib.suppress(ProtocolError):
+                        self.protocol.command(4)
+                        break
 
             def write(addr):
                 want = plan[addr]
@@ -931,11 +940,16 @@ class K2Updater:
             by_addr = {r["addr"]: r for r in rows}
             for i, addr in enumerate(todo, 1):
                 row = by_addr[addr]
-                try:
-                    have = self.protocol.read_memory(addr, READ_CHUNK) + self.protocol.read_memory(addr + READ_CHUNK,
-                                                                                                   READ_CHUNK)
-                except ProtocolError as exc:
-                    row.update(result="refused", detail=f"read-back: {exc}")
+                have, err = None, None
+                for _ in range(2):                         # a late error frame can surface on the first read
+                    try:
+                        have = self.protocol.read_memory(addr, READ_CHUNK) + self.protocol.read_memory(
+                            addr + READ_CHUNK, READ_CHUNK)
+                        break
+                    except ProtocolError as exc:
+                        err = exc
+                if have is None:
+                    row.update(result="refused", detail=f"read-back: {err}")
                     continue
                 if have == plan[addr]:
                     row["result"] = "restored"
@@ -945,7 +959,8 @@ class K2Updater:
                 self._stage("native-verify", i, len(todo))
             return rows
         except (OSError, ProtocolError) as exc:
-            raise UpgradeError(self.stage, str(exc)) from exc
+            where = f" (sector 0x{at[0]:08X})" if "at" in locals() and at[0] is not None else ""
+            raise UpgradeError(self.stage, f"{exc}{where}") from exc
 
     def flash(self, fw: Firmware, auto_reboot: bool = True) -> Identity:
         if self.used:
