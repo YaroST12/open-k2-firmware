@@ -15,8 +15,6 @@
 #include <cstdint>
 #include <span>
 
-#include "k2/drivers/flash.hpp"
-
 namespace k2::flash {
 
 inline constexpr std::uint32_t kBootloaderEnd = 0x08003800;  // the bootloader owns everything below
