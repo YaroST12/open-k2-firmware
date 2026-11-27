@@ -5306,7 +5306,9 @@ static uint32_t grid_labels_hash() {   // the step chip: what the run names
 // (ceiling) or the next unit's first row (probe window). The header names what the K2 is doing, under the family of the last
 // finished row, with no target, dot or gauge band.
 static void vooc_detects(int proto);
-static void test_interludes_name_their_own_activity() {
+// rot: the run's rotation; the checks read rotation 0 (K2_DUMP runs 1..3 too, for their renders: a probe is one short window per
+// run, so each rotation gets a run of its own rather than a rotation cycled mid-stage).
+static void interludes_in_rotation(uint8_t rot) {
     fixture();
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
@@ -5314,7 +5316,7 @@ static void test_interludes_name_their_own_activity() {
     g_stub.caps.num_pdos = 9;
     for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
     g_stub.svooc_n_asks = 0;   // the adapter never judges: the ceiling stage runs to its time cap, many ticks long (an instant one is a tick)
-    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     g_stub.fc_start_hook = vooc_detects;
@@ -5352,18 +5354,24 @@ static void test_interludes_name_their_own_activity() {
         settle(now);
         if (r.interlude() != il || ui.painting()) continue;
         ++seen[unsigned(il)];
-        check(il);
-        // the window holds for the whole interlude: the row labels do not move between its settled ticks
-        if (last != int(il)) window_hash[unsigned(il)] = grid_labels_hash();
-        else bad_window += grid_labels_hash() != window_hash[unsigned(il)];
-        if (last != int(il) && std::getenv("K2_DUMP")) {   // the four rotations, then the same words again after the repaint
-            for (uint8_t rot = 0; rot < 4; ++rot) {
-                ui.set_rotation(rot, now += 100); tick(now += 100);
-                settle(now);
+        if (rot) {   // a render run: the first settled frame of each stage, in this run's rotation
+            if (last != int(il) && std::getenv("K2_DUMP")) {
                 char nm[40];
                 std::snprintf(nm, sizeof nm, "interlude_%s_rot%u", il == ct::Interlude::Ceiling ? "ceiling" : "probe", unsigned(rot));
                 dump_screen(nm);
             }
+            last = int(il);
+            continue;
+        }
+        check(il);
+        // the window holds for the whole interlude: the row labels do not move between its settled ticks
+        if (last != int(il)) window_hash[unsigned(il)] = grid_labels_hash();
+        else bad_window += grid_labels_hash() != window_hash[unsigned(il)];
+        if (last != int(il) && std::getenv("K2_DUMP")) {   // the render, then a trip through the other rotations: the same words after it
+            char nm[40];
+            std::snprintf(nm, sizeof nm, "interlude_%s_rot0", il == ct::Interlude::Ceiling ? "ceiling" : "probe");
+            dump_screen(nm);
+            for (uint8_t q = 1; q < 4; ++q) { ui.set_rotation(q, now += 100); tick(now += 100); settle(now); }
             ui.set_rotation(0, now += 100); tick(now += 100);
             settle(now);
             if (r.interlude() == il && !ui.painting()) { ++rot_checked; const unsigned before = bad_name + bad_dot + bad_band; check(il); bad_rot += bad_name + bad_dot + bad_band != before; }
@@ -5371,6 +5379,7 @@ static void test_interludes_name_their_own_activity() {
         last = int(il);
     }
     g_stub.fc_start_hook = nullptr;
+    if (rot) return;
     CHECK_EQ(seen[unsigned(ct::Interlude::Ceiling)] > 0, true);   // both stages ran, or the checks prove nothing
     CHECK_EQ(seen[unsigned(ct::Interlude::Probe)] > 0, true);
     CHECK_EQ(bad_name, 0u);
@@ -5381,14 +5390,22 @@ static void test_interludes_name_their_own_activity() {
     CHECK_EQ(bad_rot, 0u);
     (void)rot_checked;
 }
+static void test_interludes_name_their_own_activity() { interludes_in_rotation(0); }
+// rot: the run's rotation. The checks read rotation 0; K2_DUMP runs 1..3 as well, each dumping the first settled point of a kind in
+// its own rotation (a point is gone before four rotations could repaint around it).
+static void spec_stage_in_rotation(uint8_t rot);
 static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
+    spec_stage_in_rotation(0);
+    if (std::getenv("K2_DUMP")) for (uint8_t rot = 1; rot < 4; ++rot) spec_stage_in_rotation(rot);
+}
+static void spec_stage_in_rotation(uint8_t rot) {
     fixture();
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
     g_stub.caps.num_pdos = 9;
     for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
-    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
@@ -5401,15 +5418,10 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
     ct::SpecPoint last_pt{}; uint32_t pt_since = 0;
     unsigned dumped = 0;   // K2_DUMP: one PPS, one AVS and one fixed point, in the four rotations
     bool was_spec = false; unsigned left_checked = 0, bad_left = 0;
-    auto dump_rots = [&](const char* nm0, uint32_t& t) {
-        for (uint8_t rot = 0; rot < 4; ++rot) {
-            ui.set_rotation(rot, t += 100); ui.tick(t += 100);
-            for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 20);
-            char nm[40];
-            std::snprintf(nm, sizeof nm, "spec_stage_%s_rot%u", nm0, unsigned(rot));
-            dump_screen(nm);
-        }
-        ui.set_rotation(0, t += 100); ui.tick(t += 100);
+    auto dump_one = [&](const char* nm0) {
+        char nm[40];
+        std::snprintf(nm, sizeof nm, "spec_stage_%s_rot%u", nm0, unsigned(rot));
+        dump_screen(nm);
     };
     uint32_t prev_hash = 0; uint64_t prev_chip = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
@@ -5433,6 +5445,14 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         for (int i = 0; i < 40 && ui.painting(); ++i) tick(now += 20);   // the budgeted cells and a new level's ladder settle
         const ct::SpecPoint p = r.spec_point();
         if (r.state() != ct::State::Spec || ui.painting() || p.what != before.what || p.pos != before.pos || p.mv != before.mv) { prev_chip = 0; continue; }
+        if (rot) {   // a render run: the first settled point of each kind, in this run's rotation
+            const bool lvl = p.what != ct::SpecWhat::None && p.what != ct::SpecWhat::HardReset && p.mv;
+            const unsigned kind = !lvl ? (p.what == ct::SpecWhat::HardReset ? 4u : 0u)
+                                : p.what == ct::SpecWhat::Avs && p.pos >= 8 ? 5u : p.what == ct::SpecWhat::Fixed && p.mv > 20000 ? 6u : unsigned(p.what);
+            static const char* const kName[] = {"none", "fixed", "pps", "avs", "reset", "avs_epr", "fixed_epr"};
+            if (kind && std::getenv("K2_DUMP") && !(dumped & 1u << kind)) { dumped |= 1u << kind; dump_one(kName[kind]); }
+            continue;
+        }
         ++checked;
         const bool level = p.what != ct::SpecWhat::None && p.what != ct::SpecWhat::HardReset && p.mv;
         const auto name = step_label::spec_label(p);
@@ -5450,7 +5470,7 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         const uint32_t h = grid_hash();
         if (!level) {
             prev_chip = 0;
-            if (std::getenv("K2_DUMP") && p.what == ct::SpecWhat::HardReset && !(dumped & 1u << 4)) { dumped |= 1u << 4; dump_screen("spec_stage_reset_rot0"); }   // this tick only: the reset is over before four rotations settle
+            if (std::getenv("K2_DUMP") && p.what == ct::SpecWhat::HardReset && !(dumped & 1u << 4)) { dumped |= 1u << 4; dump_one("reset"); }
             continue;
         }
         ++levels; pps_seen += p.what == ct::SpecWhat::Pps; avs_seen += p.what == ct::SpecWhat::Avs;
@@ -5472,12 +5492,6 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
             bad_window += !err;
             ++window_checked;
             window_fixed += p.what == ct::SpecWhat::Fixed;
-            if (bad_window && bad_window < 6 && std::getenv("K2_SPECDBG"))
-                std::printf("  spec win: what %d pos %u mv %u set %d lo %d hi %d ticks %zu err %d [%s|%s|%s]\n", int(p.what), unsigned(p.pos), unsigned(p.mv),
-                            text_at(kSmall, runlay::kRightX + (runlay::kRightW - sw) / 2, runlay::kSetY, bd.set.view(), kText),
-                            bound_shows(bd.lo.view(), false, kDim) || bound_shows(bd.lo.view(), false, kError),
-                            bound_shows(bd.hi.view(), true, kDim) || bound_shows(bd.hi.view(), true, kError), ladder_ticks(kFocus).size(), err,
-                            std::string(bd.lo.view()).c_str(), std::string(bd.set.view()).c_str(), std::string(bd.hi.view()).c_str());
         }
         epr_avs_seen += p.what == ct::SpecWhat::Avs && p.pos >= 8; epr_fixed_seen += p.what == ct::SpecWhat::Fixed && p.mv > 20000;
         // a point named differently is a different unit row (the stage cell names it)
@@ -5490,10 +5504,10 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         if (const unsigned bit = 1u << kind; std::getenv("K2_DUMP") && !(dumped & bit)) {
             dumped |= bit;
             static const char* const kName[] = {"none", "fixed", "pps", "avs", "reset", "avs_epr", "fixed_epr"};
-            dump_rots(kName[kind], now);
-            prev_chip = 0;
+            dump_one(kName[kind]);
         }
     }
+    if (rot) return;
     CHECK_EQ(checked > 60, true);
     CHECK_EQ(pps_seen > 5, true); CHECK_EQ(avs_seen > 0, true); CHECK_EQ(epr_avs_seen > 0, true); CHECK_EQ(epr_fixed_any > 0, true);   // the stage reached the programmable levels, or the check proves nothing
     CHECK_EQ(left_checked > 0, true); CHECK_EQ(bad_left, 0u);
@@ -5505,6 +5519,7 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
     CHECK_EQ(window_checked > 100, true); CHECK_EQ(window_fixed > 0, true);
     CHECK_EQ(bad_window, 0u);
     CHECK_EQ(same_view_new_chip, 0u);
+    if (std::getenv("K2_DUMP")) std::printf("[spec-stage] renders kept: fixed %d pps %d avs %d (mask 0x%02x)\n", !!(dumped & 2u), !!(dumped & 4u), !!(dumped & 8u), dumped);
     std::printf("[spec-stage] %u ticks checked, %u level points (%u PPS, %u AVS, %u EPR AVS, %u EPR fixed, %u reached), window line checked on %u (%u fixed)\n", checked, levels, pps_seen, avs_seen, epr_avs_seen, epr_fixed_seen, epr_fixed_any, window_checked, window_fixed);
 }
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
@@ -7799,6 +7814,7 @@ int main() {
     test_the_window_line_on_real_rows();
     test_vooc_running_window_is_the_range(); test_the_running_dot_follows_the_qc2_level();
     test_interludes_name_their_own_activity();
+    if (std::getenv("K2_DUMP")) for (uint8_t rot = 1; rot < 4; ++rot) interludes_in_rotation(rot);
     test_the_spec_stage_shows_the_engines_point_not_the_next_unit();
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
     test_the_fine_hero_across_10v_repaints_at_most_twice_a_second();
