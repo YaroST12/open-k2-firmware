@@ -1195,7 +1195,7 @@ int Ladder::paint(int budget_px) {
         if (want[i] == lab_sig_[i]) continue;
         if (spent + kLabelPx > budget_px) { labels_due_ = true; return spent; }
         StrBuf<12> t;
-        t.put_fixed(val[i], m_.dec);
+        t.put_fixed(val[i], i < kLadderMarks ? m_.dec : 2);   // the scale's ends to 10 mV ("8.28"): they are rarely round
         StrBuf<12> line;
         for (int k = static_cast<int>(t.size()); k < kCells; ++k) line.put_char(' ');
         line.put(t.view());

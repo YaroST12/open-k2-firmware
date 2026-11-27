@@ -5815,7 +5815,7 @@ static void ladder_rescales_by_row(int offset) {
         ++ticks;
         if (const kit::LadderModel *m = ui.charger_test_ladder(); m && !ui.painting()) {   // the scale's ends, labelled at the axis' ends
             const auto end_label = [&](int mv, int top) {
-                StrBuf<12> v; v.put_fixed(std::max(mv, 0), m->dec);
+                StrBuf<12> v; v.put_fixed(std::max(mv, 0), 2);   // the ends to 10 mV (user, 2026-11-27): a scale end is rarely round
                 StrBuf<12> l; for (size_t k = v.size(); k < 5; ++k) l.put_char(' ');
                 l.put(v.view());
                 return text_at(kLabelFont, runlay::kLadderX + runlay::kLadLabelX, runlay::kLadderY + top, l.view(), kDim);
