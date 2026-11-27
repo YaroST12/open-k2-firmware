@@ -744,7 +744,7 @@ static void test_kv_and_info() {
     CHECK_EQ(px(100, 70), kBase);
 }
 
-// ---- wave 2: ResultGrid, PassBandGauge, HeroReadout --------------------------------------------------------------------------
+// ---- wave 2: ResultGrid, HeroReadout --------------------------------------------------------------------------
 static void test_result_row() {
     using kit::ResultCell;
     using kit::Verdict;
@@ -1152,8 +1152,8 @@ static void test_result_grid_sync_dots() {
         CHECK_EQ(spent > 0 && spent < 224 * 26 / 2, true);
         const int rim = one_rim(100, 222);
         CHECK_EQ(g.row_y(want) >= 0 ? rim > 0 : rim == 0, true);
-        // 2. then what the page does: the window follows, the rows and cells paint
-        g.anchor_bottom(want);
+        // 2. then the window scrolls to the row, the rows and cells paint
+        g.show(want);
         g.draw_some(1 << 20);
         CHECK_EQ(one_rim(100, 222) > 0, true);
         const auto got = snap();
@@ -1187,162 +1187,10 @@ static void test_result_grid_sync_dots_while_rows_change_shape() {
         const int on = one_rim(100, 222);
         CHECK_EQ(on >= 0, true);                                                 // never a second outline, in the stale rows
         CHECK_EQ(on == 0 && g.row_y(want) >= 0 && g.row_y(want) + 26 <= 222, false);   // and one when its row is on screen
-        g.anchor_bottom(want);
+        g.show(want);
         g.draw_some(1 << 20);
         CHECK_EQ(one_rim(100, 222) > 0, true);
     }
-}
-
-// anchor_bottom: the window ends on the row, scrolling counts pixels (rows of 26 / 40 px, a 2 px rule above row 3), it needs no
-// blank above, and it scrolls back up for an earlier row (the result depends on the index alone).
-static void test_result_grid_anchor_bottom() {
-    GridModel m;
-    m.n = 8;
-    for (int i = 0; i < 8; i++) m.heights_cur[i] = i % 2;   // 26 40 26 42 26 40 26 40 px: the window is 122 px
-    kit::ResultGrid g;
-    lcd::fill(kBase);
-    g.init(kSurf, 100, 222, grid_fn, &m);
-    g.set_count(m.n);
-    struct { int index, first; } cases[] = {{0, 0}, {2, 0}, {3, 1}, {4, 2}, {5, 3}, {6, 4}, {7, 5}, {2, 0}, {7, 5}};
-    for (const auto &c : cases) {
-        g.anchor_bottom(c.index);
-        CHECK_EQ(g.first(), c.first);
-        g.draw();
-        const int y = g.row_y(c.index);
-        CHECK_EQ(y >= 100, true);                         // visible, whole
-        CHECK_EQ(y + (c.index % 2 ? 40 : 26) + (c.index == 3 ? 2 : 0) <= 222, true);   // never below the window
-    }
-    g.anchor_bottom(7);
-    g.draw();
-    // The last visible row is the one under test whenever the rows above it fill the window.
-    CHECK_EQ(g.visible() > 0, true);
-    CHECK_EQ(g.first() + g.visible() - 1, 7);
-    g.anchor_bottom(99);                                  // out of range: unchanged
-    CHECK_EQ(g.first(), 5);
-}
-
-static void test_pass_band() {
-    // Scale 0..30 V over x6..216 (w 210): 7 px per volt; window for 20 V = 19..21 V, the needle at 20 V.
-    lcd::fill(kBase);
-    const int np = kit::draw_pass_band(kSurf, 6, 100, 210, 20000, 20000, 30000);
-    CHECK_EQ(np, 6 + 140);
-    CHECK_EQ(px(np, 100), kText);                       // needle: 2 px wide, full 12 px tall
-    CHECK_EQ(px(np + 1, 111), kText);
-    CHECK_EQ(px(np + 2, 105), kOk);                     // inside the window core
-    CHECK_EQ(px(np - 20, 105), kRule);                  // track outside it
-    CHECK_EQ(px(np - 20, 100), kBg);                    // 12 px strip, the track is 4 px in the middle
-    CHECK_EQ(px(6 + 133, 103), kOkT);                   // window starts at 19 V = x139: tint 8 px high
-    CHECK_EQ(px(6 + 132, 103), kBg);
-    CHECK_EQ(px(100, 99), kBase);                       // nothing above or below the strip
-    CHECK_EQ(px(100, 112), kBase);
-    // Moving the needle repaints only the two old and the two new columns.
-    auto before = snap();
-    const int np2 = kit::draw_pass_band(kSurf, 6, 100, 210, 5000, 20000, 30000, np);
-    CHECK_EQ(np2, 6 + 35);
-    int cols = 0;
-    for (int x = 0; x < 240; x++) {
-        bool any = false;
-        for (int y = 96; y < 116; y++) any = any || g_panel[y * 240 + x] != before[y * 240 + x];
-        cols += any;
-    }
-    CHECK_EQ(cols <= 4, 1);
-    CHECK_EQ(px(np, 100), kBg);                         // the old needle is gone
-    CHECK_EQ(px(np, 105), kOk);                         // and its column shows the window again
-    CHECK_EQ(px(np2, 100), kText);
-    // One scale for the run (0..22 V): the window moves with the target. 5 V +-5 % is x51..x56, 6 columns: no widening.
-    lcd::fill(kBase);
-    kit::draw_pass_band(kSurf, 6, 100, 210, 0, 5000, 22000);
-    const int mid5 = 6 + 210 * 5000 / 22000;            // x53
-    int ok5 = 0;
-    for (int x = 0; x < 240; x++) ok5 += px(x, 105) == kOk;
-    CHECK_EQ(ok5, 6);
-    CHECK_EQ(px(mid5, 105), kOk);
-    // 3 V on a 36 V (EPR) scale: +-5 % is x22..x24, 3 columns, widened to kPassBandMinW centred on the target (x23).
-    lcd::fill(kBase);
-    kit::draw_pass_band(kSurf, 6, 100, 210, 0, 3000, 36000);
-    int ok3 = 0;
-    for (int x = 0; x < 240; x++) ok3 += px(x, 105) == kOk;
-    CHECK_EQ(ok3, kit::kPassBandMinW);
-    CHECK_EQ(px(6 + 210 * 3000 / 36000, 105), kOk);
-    lcd::fill(kBase);
-    kit::draw_pass_band(kSurf, 6, 100, 210, 0, 20000, 22000);
-    CHECK_EQ(px(mid5, 105), kRule);                     // the 20 V window is elsewhere
-    CHECK_EQ(px(6 + 210 * 20000 / 22000, 105), kOk);
-    // Unchanged needle: nothing is written.
-    before = snap();
-    CHECK_EQ(kit::draw_pass_band(kSurf, 6, 100, 210, 5000, 20000, 30000, np2), np2);
-    CHECK_EQ(changed_in(before, snap(), 0, 240), 0);
-    // Out of scale values clamp onto the track.
-    lcd::fill(kBase);
-    CHECK_EQ(kit::draw_pass_band(kSurf, 6, 100, 210, 99000, 20000, 30000), 6 + 208);
-    CHECK_EQ(kit::draw_pass_band(kSurf, 6, 100, 210, -5, 20000, 30000), 6);
-}
-
-// The sweep row's gauge: the swept range as two dotted lines (the APDO's min and max), a marker for the setpoint that moves along
-// it, the white needle for VBUS. Scale 0..30 V over x6..216 (7 px per volt), strip at y100.
-static void test_range_gauge() {
-    const auto g = kit::range_geom(6, 210, 20000, 12000, 3300, 21000, 30000);
-    CHECK_EQ(g.lo, 6 + 23);        // 3.3 V
-    CHECK_EQ(g.hi, 6 + 147);       // 21 V
-    CHECK_EQ(g.mark, 6 + 84);      // the 12 V setpoint, mid-range
-    CHECK_EQ(g.needle, 6 + 140);
-    // the marker's 6 px cap stays inside the strip at both ends of the scale
-    CHECK_EQ(kit::range_geom(6, 210, 0, 0, 0, 30000, 30000).mark, 6 + 2);
-    CHECK_EQ(kit::range_geom(6, 210, 0, 30000, 0, 30000, 30000).mark, 6 + 210 - 4);
-    CHECK_EQ(kit::range_geom(6, 210, 99000, 12000, 3300, 21000, 30000).needle, 6 + 208);   // the needle clamps like the pass band's
-    CHECK_EQ(kit::range_geom(6, 210, -5, 12000, 3300, 21000, 30000).needle, 6);
-
-    lcd::fill(kBase);
-    const auto pos = kit::draw_range_gauge(kSurf, 6, 100, 210, 20000, 12000, 3300, 21000, 30000);
-    CHECK_EQ(pos.mark, g.mark); CHECK_EQ(pos.needle, g.needle);
-    // dotted lines at the range's min and max: 2 px wide, 2 rows on / 2 off, 12 px tall
-    for (const int x : {int(g.lo), int(g.lo) + 1, int(g.hi) - 1, int(g.hi)}) {
-        CHECK_EQ(px(x, 100), kOk); CHECK_EQ(px(x, 101), kOk);
-        CHECK_EQ(px(x, 102), kBg); CHECK_EQ(px(x, 103), kBg);
-        CHECK_EQ(px(x, 104), kOk); CHECK_EQ(px(x, 105), kOk);
-        CHECK_EQ(px(x, 106), kRule); CHECK_EQ(px(x, 107), kRule);   // the gap rows show the track under the line
-        CHECK_EQ(px(x, 108), kOk); CHECK_EQ(px(x, 109), kOk);
-        CHECK_EQ(px(x, 110), kBg); CHECK_EQ(px(x, 111), kBg);
-    }
-    CHECK_EQ(px(g.lo - 1, 100), kBg);                    // nothing left of the min line but the plain track
-    CHECK_EQ(px(g.lo - 1, 105), kRule);
-    CHECK_EQ(px(g.hi + 1, 105), kRule);
-    CHECK_EQ(px(10, 105), kRule); CHECK_EQ(px(10, 101), kBg);
-    CHECK_EQ(px(210, 105), kRule);
-    // the range between the lines is tinted (8 px high), the strip is 12 px
-    CHECK_EQ(px(60, 103), kOkT); CHECK_EQ(px(60, 108), kOkT);
-    CHECK_EQ(px(60, 100), kBg); CHECK_EQ(px(60, 111), kBg);
-    // the setpoint marker: a 6 px cap on the strip's top and bottom edges, the tint between them
-    CHECK_EQ(px(g.mark, 100), kFocus); CHECK_EQ(px(g.mark - 2, 102), kFocus); CHECK_EQ(px(g.mark + 3, 100), kFocus);
-    CHECK_EQ(px(g.mark - 3, 100), kBg); CHECK_EQ(px(g.mark + 4, 100), kBg);
-    CHECK_EQ(px(g.mark, 111), kFocus); CHECK_EQ(px(g.mark, 109), kFocus);
-    CHECK_EQ(px(g.mark, 105), kOkT);
-    // the needle: 2 px, the full height, drawn over everything
-    CHECK_EQ(px(g.needle, 100), kText); CHECK_EQ(px(g.needle + 1, 111), kText); CHECK_EQ(px(g.needle, 105), kText);
-    CHECK_EQ(px(100, 99), kBase); CHECK_EQ(px(100, 112), kBase);   // nothing above or below the strip
-
-    // Moving the setpoint repaints only the old and the new marker columns (6 px each); the old one is gone.
-    const auto before = snap();
-    const auto next = kit::draw_range_gauge(kSurf, 6, 100, 210, 20000, 15000, 3300, 21000, 30000, pos);
-    CHECK_EQ(next.mark, 6 + 105); CHECK_EQ(next.needle, pos.needle);
-    CHECK_EQ(px(g.mark, 100), kBg); CHECK_EQ(px(g.mark, 111), kBg); CHECK_EQ(px(g.mark, 105), kOkT);
-    CHECK_EQ(px(next.mark, 100), kFocus); CHECK_EQ(px(next.mark, 111), kFocus);
-    int cols = 0;
-    for (int x = 0; x < 240; x++) {
-        bool any = false;
-        for (int y = 96; y < 116; y++) any = any || g_panel[y * 240 + x] != before[y * 240 + x];
-        cols += any;
-    }
-    CHECK_EQ(cols <= 12, 1);
-    // Moving the needle through the marker's place repaints the marker over the track, the needle on top.
-    const auto n2 = kit::draw_range_gauge(kSurf, 6, 100, 210, 15000, 15000, 3300, 21000, 30000, next);
-    CHECK_EQ(n2.needle, 6 + 105);
-    CHECK_EQ(px(n2.needle, 100), kText); CHECK_EQ(px(n2.needle - 2, 100), kFocus);   // the cap's edge beside the needle
-    CHECK_EQ(px(next.needle, 105), kOkT);                                             // the old needle column is the tinted range again
-    // An unchanged reading writes nothing.
-    const auto still = snap();
-    kit::draw_range_gauge(kSurf, 6, 100, 210, 15000, 15000, 3300, 21000, 30000, n2);
-    CHECK_EQ(changed_in(still, snap(), 0, 240), 0);
 }
 
 // A field lays out cells, not bytes: the two-byte degree sign takes one cell, so a right-aligned reading ends on the field's
@@ -1883,9 +1731,6 @@ int main() {
     test_result_grid_budgeted();
     test_result_grid_sync_dots();
     test_result_grid_sync_dots_while_rows_change_shape();
-    test_result_grid_anchor_bottom();
-    test_pass_band();
-    test_range_gauge();
     test_hero();
     test_tables();
     test_progress_rule();

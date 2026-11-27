@@ -3773,7 +3773,6 @@ void ChargerTestPage::update(uint32_t now) {
     case Stage::Resume: paint_resume(); break;
     default: paint_list(); break;
     }
-    if (s_.stage_ == Stage::Running) return;   // its footer is one of paint_running's budgeted items
 }
 
 bool ChargerTestPage::on_event(Event e) {

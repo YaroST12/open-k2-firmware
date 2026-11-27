@@ -805,24 +805,6 @@ void ResultGrid::show(int index, int lead) {
     }
 }
 
-void ResultGrid::anchor_bottom(int index) {
-    if (index < 0 || index >= count_) return;
-    const int avail = bottom_ - y_;
-    // Window f..index costs sum(h) minus the section rule of its first row; it only grows as f falls, so walk f down from index.
-    int sum = 0, f = index;
-    for (int i = index; i >= 0; i--) {
-        ResultRowSpec r;
-        fn_(ctx_, i, r);
-        const int h = result_row_h(r);
-        const int sec = r.section ? kResultSectionH : 0;
-        if (i < index && sum + h - sec > avail) break;   // i would be first: its own rule drops
-        sum += h;
-        f = i;
-        if (i == index && h - sec > avail) break;
-    }
-    first_ = f;
-}
-
 int ResultGrid::row_y(int index) const {
     int16_t yy = y_;
     for (int i = first_; i < count_; i++) {
@@ -983,103 +965,6 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
 }
 
 void ResultGrid::draw() { draw_some(1 << 30); }
-
-// ---- PassBandGauge & RangeGauge ------------------------------------------------------------------------------------------
-namespace {
-struct StripCols {
-    int16_t c0, c1;
-    void fill(const Surface &s, int16_t y, int a, int b, int row, int rows, uint16_t col) const {
-        a = std::max<int>(a, c0);
-        b = std::min<int>(b, c1);
-        if (b > a) gfx_fill(s, static_cast<int16_t>(a), static_cast<int16_t>(y + row),
-                            static_cast<int16_t>(b - a), static_cast<int16_t>(rows), col);
-    }
-};
-
-// Clamps [c0, c1) to [x, x + w) and paints the strip's ground and 4 px rule track.
-bool strip_base(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t c0, int16_t c1, StripCols &out) {
-    if (c0 < x) c0 = x;
-    if (c1 > x + w) c1 = static_cast<int16_t>(x + w);
-    if (c1 <= c0) return false;
-    out = {c0, c1};
-    gfx_fill(s, c0, y, static_cast<int16_t>(c1 - c0), kPassBandH, kBg);
-    gfx_fill(s, c0, static_cast<int16_t>(y + 4), static_cast<int16_t>(c1 - c0), 4, kRule);
-    return true;
-}
-
-// Paints columns [c0, c1) of the pass-band strip.
-void gauge_cols(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t lo, int16_t hi, int16_t c0, int16_t c1) {
-    StripCols sc;
-    if (!strip_base(s, x, y, w, c0, c1, sc)) return;
-    sc.fill(s, y, lo, hi + 1, 2, 8, kOkT);
-    sc.fill(s, y, lo, hi + 1, 4, 4, kOk);
-}
-
-// Paints columns [c0, c1) of the range strip: ground and track, the dotted end lines, the tint between them, the setpoint
-// marker's caps, then the needle over everything. Every part clips to the columns, so any column interval repaints whole.
-void range_cols(const Surface &s, int16_t x, int16_t y, int16_t w, const RangeGeom &g, int16_t c0, int16_t c1) {
-    StripCols sc;
-    if (!strip_base(s, x, y, w, c0, c1, sc)) return;
-    sc.fill(s, y, g.lo + 2, g.hi - 1, 2, 8, kOkT);          // the tint between the lines (rows 2..9, over the track too)
-    for (const int a : {int(g.lo), int(g.hi) - 1})         // the lines: 2 px wide, 2 rows on / 2 off (rows 0,1 4,5 8,9)
-        for (const int r : {0, 4, 8}) sc.fill(s, y, a, a + 2, r, 2, kOk);
-    sc.fill(s, y, g.mark - 2, g.mark + 4, 0, 3, kFocus);   // the marker: a cap on the top and bottom edges
-    sc.fill(s, y, g.mark - 2, g.mark + 4, 9, 3, kFocus);
-    sc.fill(s, y, g.needle, g.needle + 2, 0, kPassBandH, kText);
-}
-}  // namespace
-
-int draw_pass_band(const Surface &s, int16_t x, int16_t y, int16_t w, int32_t value, int32_t target, int32_t full, int prev_px) {
-    if (full <= 0) full = 1;
-    auto at = [&](int32_t v) { return static_cast<int16_t>(x + math::mul_div_i32(w, v, full)); };
-    int16_t lo = at(math::mul_div_i32(target, 95, 100)), hi = at(math::mul_div_i32(target, 105, 100));
-    if (hi - lo < kPassBandMinW - 1) {   // a low target on a wide scale: keep the window visible, centred on the target
-        const int16_t mid = at(target);
-        lo = static_cast<int16_t>(mid - (kPassBandMinW - 1) / 2);
-        hi = static_cast<int16_t>(lo + kPassBandMinW - 1);
-    }
-    int16_t np = at(value < 0 ? 0 : value);
-    if (np < x) np = x;
-    if (np > x + w - 2) np = static_cast<int16_t>(x + w - 2);
-    if (prev_px < 0) {
-        gauge_cols(s, x, y, w, lo, hi, x, static_cast<int16_t>(x + w));
-    } else if (prev_px == np) {
-        return np;
-    } else {
-        gauge_cols(s, x, y, w, lo, hi, static_cast<int16_t>(prev_px), static_cast<int16_t>(prev_px + 2));
-    }
-    gfx_fill(s, np, y, 2, kPassBandH, kText);
-    return np;
-}
-
-RangeGeom range_geom(int16_t x, int16_t w, int32_t value, int32_t set, int32_t lo, int32_t hi, int32_t full) {
-    if (full <= 0) full = 1;
-    auto at = [&](int32_t v) { return static_cast<int16_t>(x + math::mul_div_i32(w, std::max<int32_t>(v, 0), full)); };
-    RangeGeom g;
-    g.lo = std::clamp<int16_t>(at(lo), x, static_cast<int16_t>(x + w - 2));
-    g.hi = std::clamp<int16_t>(at(hi), static_cast<int16_t>(g.lo + 1), static_cast<int16_t>(x + w - 1));
-    g.mark = std::clamp<int16_t>(at(set), static_cast<int16_t>(x + 2), static_cast<int16_t>(x + w - 4));   // the 6 px cap stays on the strip
-    g.needle = std::clamp<int16_t>(at(value), x, static_cast<int16_t>(x + w - 2));
-    return g;
-}
-
-RangePos draw_range_gauge(const Surface &s, int16_t x, int16_t y, int16_t w, int32_t value, int32_t set, int32_t lo, int32_t hi,
-                          int32_t full, RangePos prev) {
-    const RangeGeom g = range_geom(x, w, value, set, lo, hi, full);
-    if (prev.needle < 0 || prev.mark < 0) {
-        range_cols(s, x, y, w, g, x, static_cast<int16_t>(x + w));
-    } else {
-        if (prev.mark != g.mark) {   // the old marker's columns and the new one's (the tint or track shows again where it was)
-            range_cols(s, x, y, w, g, static_cast<int16_t>(prev.mark - 2), static_cast<int16_t>(prev.mark + 4));
-            range_cols(s, x, y, w, g, static_cast<int16_t>(g.mark - 2), static_cast<int16_t>(g.mark + 4));
-        }
-        if (prev.needle != g.needle) {
-            range_cols(s, x, y, w, g, prev.needle, static_cast<int16_t>(prev.needle + 2));
-            range_cols(s, x, y, w, g, g.needle, static_cast<int16_t>(g.needle + 2));
-        }
-    }
-    return {g.mark, g.needle};
-}
 
 // ---- HeroReadout ---------------------------------------------------------------------------------------------------------
 void draw_hero(const Surface &s, Field &digits, const HeroSpec &h, std::string_view value, bool full) {

@@ -513,10 +513,6 @@ public:
     int count() const { return count_; }
     // Scrolls (in whole rows, by pixel height) until `index` is fully visible; `lead` rows above it stay visible when they fit.
     void show(int index, int lead = 0);
-    // Scrolls so the window ends on `index`: the least scroll (counted in pixels, the rows differ in height) that shows it, so
-    // the rows above it stay on screen as long as they fit. While everything up to `index` fits, first() is 0 (no blank
-    // above). Unlike show() it also scrolls back up, so the result depends only on `index`.
-    void anchor_bottom(int index);
     int first() const { return first_; }
     void set_first(int i) { first_ = i < 0 ? 0 : i; }
     void draw();
@@ -560,29 +556,6 @@ private:
     int dot_slot_ = 0, dot_k_ = 0;      // ... of this slot's row, cell k
     void note_dot(const CellRect &cell, bool running, const ResultCell &c, int slot, int k);
 };
-
-// ---- PassBandGauge -------------------------------------------------------------------------------------------------------
-// A 12 px tall strip at (x, y), w wide: 4 px kRule track in the middle, the kOk window of +-5 % around `target` (kOkT 8 px
-// high with a kOk 4 px core) and a 2 px white needle at `value` on a 0..`full` scale (all in the same unit). The window is at
-// least kPassBandMinW px wide, centred on the target, so a low target on a wide scale stays visible. Pass the same `full`
-// for a whole run so the window moves with the target. Returns the needle's x (relative to the surface). With `prev_px`
-// (the value last returned) only the old and new 2 px needle columns repaint; -1 paints the whole strip.
-constexpr int16_t kPassBandH = 12;
-constexpr int16_t kPassBandMinW = 5;
-int draw_pass_band(const Surface &s, int16_t x, int16_t y, int16_t w, int32_t value, int32_t target, int32_t full,
-                   int prev_px = -1);
-
-// ---- RangeGauge ----------------------------------------------------------------------------------------------------------
-// The gauge of a programmable sweep row: the same 12 px strip and 0..`full` scale as the PassBandGauge, but the window is the
-// whole swept range [lo, hi] (two dotted 2 px lines, 2 on / 2 off, with the kOkT tint between them) and a small kFocus marker
-// (a 6 px cap on the strip's top and bottom edges) shows the setpoint `set`, moving along the range point by point. The 2 px
-// white needle shows `value`. range_geom is the pure geometry; draw_range_gauge paints. With `prev` (the last return) only the
-// old and new marker and needle columns repaint; a negative needle paints the whole strip.
-struct RangeGeom { int16_t lo, hi, mark, needle; };   // x of the left line, the right line, the marker centre, the needle (surface px)
-struct RangePos { int16_t mark = -1, needle = -1; };
-RangeGeom range_geom(int16_t x, int16_t w, int32_t value, int32_t set, int32_t lo, int32_t hi, int32_t full);
-RangePos draw_range_gauge(const Surface &s, int16_t x, int16_t y, int16_t w, int32_t value, int32_t set, int32_t lo, int32_t hi,
-                          int32_t full, RangePos prev = {});
 
 // ---- HeroReadout ---------------------------------------------------------------------------------------------------------
 // 48 / 64 px digits right-aligned in a `chars`-wide Field box whose RIGHT edge is `x`, with the unit in S24 on the digits'

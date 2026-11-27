@@ -119,7 +119,7 @@ RESOLVE = [
     (r"^(Reset_Handler|k2_reset_main)$", r"^_GLOBAL__sub_I_", ("init", "*empty")),  # the static constructors (may be none)
     (r"k2::ListView::", r"^k2::kit::RowList::(draw_row_cb|row_sig_cb)\(", ("listview",)),
     # ResultGrid's row-spec callback fn_ (grid_.init(..., &Page::result_row_fn, this)); the call site shows up
-    # in the page's paint methods too when anchor_bottom/draw_some are inlined into them.
+    # in the page's paint methods too when show/draw_some are inlined into them.
     (r"k2::kit::ResultGrid::|k2::\w+Page::", r"k2::\w+Page::result_row_fn\(", ("row",)),
     (r"^lfs_", r"k2::fs::.*cb_(read|prog|erase|sync)", ("lfs",)),
     # The charger-test session's poll pumps the journal (and saves the card when the run ends) into littlefs;
