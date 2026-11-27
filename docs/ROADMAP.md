@@ -1487,6 +1487,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **SysTick stamp race fix, gate-derived IRQ tiers, fault-on-nested MSP accounting** (`k2/irqfix`, 2026-11-27; host tests only, **not HW verified**)
+  - **SysTick in tier 0 (`beff440e`)**: an `EXTI15_10` INT_N `systick::micros()` stamp that preempted SysTick between entry and `g_millis++` read 1 ms behind (pdtrace RX stamps). SysTick now shares prio 0 with the protocol IRQs; `sample()`/`micros()` unchanged (byte-identical); SysTick blocks tier 0 for ~50 cycles. Nested ISR stack 824 -> 692 B.
+  - **Gate derives tiers (`94dda604`)**: `tools/stack_depth.py` `irq_tiers` reads the priority writes (IRQn enum + vector table); the stack step fails on an unmappable priority write, an untiered vectored handler, a tiered handler missing from the call graph, or a time-base reader that can preempt SysTick.
+  - **Fault on nested ISRs (`7adc8778`)**: MSP needs nested ISRs + fault frame + `[FAULT]` path (692 + 104 + 804 + 64 B); `_msp_size` 1344 -> 1664 B, PSP 12096 -> 11776 B (3912 B free after the worst path).
+  - HW to check: `k2_remote.py memory` `msp_size=1664`, `msp_low`/`psp_low` sane after a PD + USB session; PD trace RX stamps never step back ~1000 us against neighbouring entries.
+
 - **Twin UI flicker fix, unproved compat icons, `packstore` twin migration, Saved Reports header fix & `K2_NET` gate removal** (`k2/twin-packstore-fix`, 2026-11-27; **inline HW verified** on `1.3.0-227-638ebde7`, `Icon::Bolt` compat icon colors host-tested only until charger-only attach):
   - **Twin UI flicker fix & compat icons (`k2/twin-flicker` `78c8c8ca`)**: Fixed Twin UI flicker and added green/amber/red `Icon::Bolt` unproved compat icons (`include/k2/ui/ui_twin.hpp`, `src/ui/ui_twin.cpp`, `tests/test_ui_twin.cpp`).
   - **`packstore` audit & `twin::Library` migration (`k2/packstore-twins` `a56c0587`)**: Audited `packstore` and migrated `twin::Library` onto `packstore` (`/twin/NN.pk`; `include/k2/twin/library.hpp`, `include/k2/core/fs_maint.hpp`, `src/drivers/fs_flash.cpp`, `tests/test_packstore.cpp`, `tests/test_twin_lib.cpp`, `tests/test_volume_budget.cpp`, `tools/logdb.json`).
