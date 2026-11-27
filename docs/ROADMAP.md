@@ -1496,6 +1496,10 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Validate on K2 in 4 rotations: a Medium run on the IQ4 (fixed holds: band, Δ green, tick at Hold), a Deep run with PPS and
   AVS sweeps (band climbs, trace follows), a legacy unit's handshake (stage cell), the spec stage, a charger without a rating
   (`?A max`); digits change at most twice a second, no flicker in the graph, `stack_free` in the heartbeat.
+- **START after a finished run: the run's leftover 5 V contract no longer refuses the Ra** (`k2/start-ra`, 2026-11-27; host tests and ARM build only, **not verified on hardware**)
+  - Cause: `release_run()` drops the run's Rd, but the driver keeps the unheld Ready contract for `pd::kSinkIdleLingerMs` (30 s). `ra_set(true)` counted it as a foreign contract (`emkra::check`: contract, no own hold), so a spoof START inside those 30 s read "Ra refused: contract live"; after 30 s the contract is gone and START works. Device and remote START share `confirmed_start()` and fail alike in the host tests; why the remote START passed on the bench is not proven (most likely it came after the linger). k2/running-view does not touch this path.
+  - Fix: the charger test marks its run's end (`fusb302::run_left_mark`, cleared by the next run's Rd, a user Request or a detach); `pd::run_left_hold` joins the Ra's own holds, like a re-read's leftover. Other tools' ends (PD Stress, PD Spec, twin) set no mark.
+  - HW to check: a spoof run to Done, then within 30 s Review OK OK: Waiting then Running with `[EMKRA] on`; START after 30 s still works; `pd attach` + `pd release` after a run, then START: still refused.
 
 - **SysTick stamp race fix, gate-derived IRQ tiers, fault-on-nested MSP accounting** (`k2/irqfix`, 2026-11-27; host tests only, **not HW verified**)
   - **SysTick in tier 0 (`beff440e`)**: an `EXTI15_10` INT_N `systick::micros()` stamp that preempted SysTick between entry and `g_millis++` read 1 ms behind (pdtrace RX stamps). SysTick now shares prio 0 with the protocol IRQs; `sample()`/`micros()` unchanged (byte-identical); SysTick blocks tier 0 for ~50 cycles. Nested ISR stack 824 -> 692 B.

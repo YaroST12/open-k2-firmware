@@ -1065,7 +1065,7 @@ bool ra_set(bool on) {
     c.inline_sink = inline_now();
     c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
     c.self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || reread_own_hold() ||
-                  pd::auto_own_hold(sink().status());
+                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_run_left_contract);
     c.busy = ident_running() || probe_running() || reread_running() || g_prep.active();
     c.pinned_rd = g_pin_rd;
     c.vconn = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;
@@ -1690,6 +1690,7 @@ void unit_hold(bool legacy) {
     usb::log(legacy ? K2_P("[PD] Unit hold: PD-silent, Rd kept\n") : K2_P("[PD] Unit hold: Soft_Reset, Rd kept\n"));
 }
 bool rd_for_run(bool on) {
+    if (on) g_run_left_contract = false;   // a new owner of the line; run_left_mark() is the charger test's end alone
     listen_lost();
     g_reread_owns_rd = false; g_ident_owns_rd = false;
     g_reread_made_contract = false;
@@ -1699,6 +1700,7 @@ bool rd_for_run(bool on) {
     }
     return set_rd_for_run(on, false);
 }
+void run_left_mark() { g_run_left_contract = true; }
 void rd_for_run_pause() { listen_lost(); g_reread_owns_rd = false; g_ident_owns_rd = false; g_reread_made_contract = false; set_rd_for_run(false, true); }
 bool rd_for_run_on() { return g_rd_start; }
 
@@ -1831,7 +1833,7 @@ pd::OverLoadFacts over_load_facts() {
 pd::Err sink_request(const pd::Choice& c, bool confirmed, bool over_load) {
     (void)confirmed;
     const pd::Err e = request_inner(c, over_load);
-    if (e == pd::Err::Ok) reread_take_over();
+    if (e == pd::Err::Ok) { reread_take_over(); g_run_left_contract = false; }   // a user Request: the contract is theirs now
     return e;
 }
 void sink_release() {
@@ -2202,6 +2204,7 @@ void detach_reset(std::uint8_t status0) {
     }
     wr(kSwitches0, downstream_now() ? std::uint8_t(0) : g_pin_rd);
     g_rd_op = false;
+    g_run_left_contract = false;
     g_wake_attach = false;
     g_cc_sink_mv = -1;
     g_active_cc = 0;

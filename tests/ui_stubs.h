@@ -127,6 +127,10 @@ struct StubState {
     int rd_run_changes = 0;
     int rd_pauses = 0;       // rd_for_run_pause(): Rd off that keeps the scanned cable
     bool ra_on = false, ra_refuse = false;   // fusb302::ra_set(): the Ra mode, and a forced refusal
+    // model_ra: ra_set judges `sink` with the driver's rule (emkra::check; the own holds incl. pd::run_left_hold), run_left being
+    // the driver's mark: set by run_left_mark() at a run's end, cleared by the next run's Rd.
+    bool model_ra = false, run_left = false;
+    k2::emkra::Refuse ra_why = k2::emkra::Refuse::None;
     int ra_ons = 0, ra_offs = 0;             // ra_set(true) / (false) that changed the mode
     int ra_owned = 0;                        // ra_run_own() calls that found the Ra mode on (a run took it over)
     // The Rd comeback (k2/core/rd_comeback.hpp) and the planned re-attach's Rd gap (fusb302::rd_glitch_begin/end).

@@ -6363,6 +6363,58 @@ static void test_remote_start_is_the_devices_start() {
         CHECK_EQ(ui.charger_test_busy(), false); CHECK_EQ(ui.charger_test_stage(), 4); nothing_armed_stub();
     }
 }
+// A finished spoof run leaves its 5 V contract on the link (the driver's 30 s linger; hardware 2026-11-27, Baseus 140W, Done ->
+// Results, then START refused "Ra refused: contract live"). START from the device (Review, OK twice) and from the remote both take
+// it over: the Ra goes on and the run starts. The stub judges the Ra with the driver's rule over the leftover contract.
+static uint32_t finished_spoof_run(Ui& ui) {
+    fixture(); g_stub.model_ra = true; g_stub.vbus_ceiling_mv = 36000; boot_home(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+    CHECK_EQ(ui.charger_test_start(true, 1200).result == RemoteStart::Result::Accepted, true);
+    uint32_t t = 1200;
+    for (; t <= 2100 && !ui.charger_test_busy(); t += 20) ui.tick(t);
+    CHECK_EQ(ui.charger_test_busy(), true); CHECK_EQ(g_stub.ra_ons, 1);
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    ui.tick(t); ui.tick(t + 200); t += 300;
+    CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
+    CHECK_EQ(ui.charger_test_stage(), 6);             // Results
+    CHECK_EQ(g_stub.ra_on, false); CHECK_EQ(g_stub.rd_run, false);
+    // the leftover: Ready at PDO 1, 5 V, not held (what the driver keeps for its linger after the run's release)
+    CHECK_EQ(int(g_stub.sink.state), int(pd::SinkState::Ready));
+    CHECK_EQ(int(g_stub.sink.pos), 1); CHECK_EQ(g_stub.sink.held, false);
+    return t;
+}
+static void started_again(Ui& ui) {
+    CHECK_EQ(g_stub.ra_ons, 2); CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::None));
+    CHECK_EQ(ui.charger_test_stage() == kRunningStage || ui.charger_test_stage() == kWaitStage, true);
+}
+static void test_start_after_a_finished_run_takes_its_contract_over() {
+    { // the device: Results -> BACK to the presets -> Cable -> Review, OK twice
+        Ui ui; uint32_t t = finished_spoof_run(ui);
+        press(ui, Button::Back, t); settle(ui, t);
+        cable(ui, t); pick_row(ui, kBuiltinRow + 1, t);
+        CHECK_EQ(ui.charger_test_stage(), 4);
+        press(ui, Button::Ok, t + 100); press(ui, Button::Ok, t + 200);
+        ui.tick(t + 300);
+        started_again(ui);
+    }
+    { // the remote: START with the selection kept, confirmed once the guard's window is full
+        Ui ui; uint32_t t = finished_spoof_run(ui);
+        CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
+        ticks(ui, t, t + 1000);
+        started_again(ui);
+    }
+    { // a user's own trigger after the run (pd attach, then pd release) is not the run's: still refused, nothing started
+        Ui ui; uint32_t t = finished_spoof_run(ui);
+        g_stub.run_left = false;                     // the driver clears the mark on a user Request
+        CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
+        ticks(ui, t, t + 1000);
+        CHECK_EQ(g_stub.ra_ons, 1); CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::Contract));
+        CHECK_EQ(ui.charger_test_stage(), 4);
+    }
+}
 // "Do not disturb the connection": a load behind the K2 (the inline latch) means nothing new transmits, whatever the level.
 static void inline_now() { g_stub.pm_online = true; g_stub.pm.vbus_mv = 3000; g_stub.pm.current_ma = 500; }   // a live sink on a part-way VBUS: the ticks latch the link
 static void test_inline_at_entry_touches_nothing() {
@@ -7119,7 +7171,7 @@ int main() {
     test_skip_results_and_deselection(); test_navigation_and_stop_controls();
     test_start_waits_for_the_caps();
     test_decisions_use_the_unaveraged_vbus();
-    test_remote_start_is_the_devices_start(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
+    test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
     test_vooc_family_results_read_watts_levels();
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();

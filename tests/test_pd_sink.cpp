@@ -1896,6 +1896,22 @@ int main() {
         CHECK_COND(user_hold(r.sink.status()));
         CHECK_COND(!auto_own_hold(r.sink.status()));
     }
+    {   // a finished run's leftover 5 V contract (released, not held) is the K2's own only while the driver says the run left it
+        SinkStatus s{};
+        s.state = SinkState::Ready; s.pos = 1; s.mv = 5000;
+        CHECK_COND(run_left_hold(s, true));
+        CHECK_COND(!run_left_hold(s, false));            // a user's `pd release` leaves the same shape: not the run's
+        SinkStatus h = s; h.held = true;
+        CHECK_COND(!run_left_hold(h, true));             // held by a trigger: a user's contract
+        h.auto_hold = true;
+        CHECK_COND(run_left_hold(h, true));              // the driver's own PDO 1 answer is not a user hold
+        SinkStatus v = s; v.pos = 2; v.mv = 9000;
+        CHECK_COND(!run_left_hold(v, true));             // above 5 V
+        SinkStatus e = s; e.epr_mode = true;
+        CHECK_COND(!run_left_hold(e, true));
+        SinkStatus t = s; t.state = SinkState::Requesting;
+        CHECK_COND(!run_left_hold(t, true));             // a negotiation in flight
+    }
     {   // a refused answer leaves the mark alone; a failed attempt clears held and the mark
         Rig r;
         CHECK_EQ(r.sink.trigger({2, 0, 0}, r.now), Err::Ok);
