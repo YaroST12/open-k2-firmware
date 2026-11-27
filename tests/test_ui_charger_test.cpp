@@ -5634,7 +5634,9 @@ static void test_the_fine_hero_across_10v_repaints_at_most_twice_a_second() {
             const uint32_t d = digits_hash();
             if (key != drow) { drow = key; dlast = 0; }
             else if (dprev && d != dprev) {
-                if (dlast) dworst = std::min(dworst, now - dlast); dlast = now; ++dchanges;
+                if (dlast) dworst = std::min(dworst, now - dlast);
+                dlast = now;
+                ++dchanges;
             }
             dprev = d;
         }
