@@ -1523,9 +1523,10 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   3.2 or later; with 3.1 or no answer it is a note (grid "PDO ord", footer "note, R3.2 rule", detail "Note"). No RMDO from the run ->
   one Get_Revision before the stage's first family. Card format 15 (forms 29 / 30), journal section 115 B (old records load), rows
   file unchanged; tools, web and site decode it (`docs/PD_SPEC_CHECK.md` "PDO order", `docs/QR_SHARE.md` format 15). Renders:
-  runs/pdo-order/png/pdo_order_*.png. Text +1812 B, bss +52 B. Check on K2: a Deep run on the UGREEN X865 (PPS + SPR AVS): the "PDO
+  runs/pdo-order/png/pdo_order_*.png. Text +1812 B, bss +52 B vs 7f4c1169. Check on K2: a Deep run on the UGREEN X865 (PPS + SPR AVS): the "PDO
   ord" cell is Fail when its RMDO says 3.2 or later, else Note, or in order when its AVS comes first; at most one Get_Revision in
-  the Black Box, before the first spec family; the card link and `ct_start.py` summary carry the cell.
+  the Black Box, before the first spec family; the card link and `ct_start.py` summary carry the cell; no Soft or Hard Reset after the Get_Revision
+  (`source_reset`); heartbeat `stack_free` during the stage; a card and Last results saved before the flash still open.
 
 - **Running: whole render = panel, ladder rezoom diff** (`k2/running-exact`, 560d3bcc..c0e6a43f on 3fd323b9, 2026-11-28; host
   tests and ARM build only, **not HW verified**). Fixes the "Running panel differs from a whole render mid-run" bug
@@ -1814,7 +1815,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   page and its Ui binding compile-checked only until the next full test run; `docs/PD_SPEC_CHECK.md`). No-load
   conformance pass: fixed-level pairs up and down, PPS 20 mV steps, PPS and EPR keep-alive timeouts, Hard Reset and detach
   recovery, 21 checks judged against named spec limits, pass / fail / skip and a penalty score (0 = ideal); remote 0x5A,
-  `k2_remote pd-spec`, `tools/pd_spec.py`. The polite part (Transitions, PPS / AVS, source reset: 27 checks) also runs as the
+  `k2_remote pd-spec`, `tools/pd_spec.py`. The polite part (Transitions, PPS / AVS, source reset, PDO order: 28 checks) also runs as the
   stage of a Deep charger test (right after its PD unit) and fills a "PD spec" section of its results grid (k2/spec-in-deep, built only, host-tested;
   the Tools page is gone). Validate that on hardware with a Deep run (`ct_start.py --level deep`): the section appears, VBUS ends
   at 5 V, no Hard Reset in the Black Box. Validate
