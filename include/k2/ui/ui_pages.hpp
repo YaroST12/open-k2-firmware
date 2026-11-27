@@ -791,6 +791,9 @@ private:
     uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
     uint32_t grid_key_ = 0;                // Running: the runner revision / step the grid was built for
     uint32_t hero_ms_ = 0;                 // when the hero last painted (Running while quiet: 2 Hz)
+    int32_t hero_mv_ = -1;                 // Running: the reading the hero shows (the error, the bounds and the needle read it too)
+    bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
+    uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/UI_DESIGN.md)
     StrBuf<16> row_tail_;

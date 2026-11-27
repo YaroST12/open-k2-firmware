@@ -2920,6 +2920,8 @@ void ChargerTestPage::lay_running() {
     hero_sig_ = 0;
     hero_ms_ = 0;
     hero_tail_.n = 0;  // on an erased body: no tail
+    hero_mv_ = -1;
+    hero_stale_ = true;
     grid_key_ = 0;     // and the cells are rebuilt
 }
 
@@ -3260,6 +3262,8 @@ void ChargerTestPage::paint_running(uint32_t now) {
         grid_.set_count(walk_cells_ ? kWalkRows : n);
         grid_.show(walk_cells_ ? 0 : unit_line_ - first);
         window_due_ = true;
+        hero_stale_ = true;   // the next beat repaints the hero even on the same reading: the error waits for it
+        level_ms_ = now;
     }
     if (hs_ && !fctrig::paint_critical()) hs_ = nullptr;   // the handshake window is over: the chip names the step again
     {
@@ -3268,16 +3272,14 @@ void ChargerTestPage::paint_running(uint32_t now) {
         else bg.spent += dot_px;
     }
     const uint8_t rs = static_cast<uint8_t>(static_cast<uint8_t>(r.state()) | (walk.active ? (walk.n + 1u) << 4 : 0u));
-    if (rs != run_state_) {   // a new phase or walk level: the window line and the error change at once
+    if (rs != run_state_) {   // a new phase or walk level: the window line at once, the error on the hero's next beat
         run_state_ = rs;
         window_due_ = true;
+        hero_stale_ = true;
+        level_ms_ = now;
     }
-    // 1. the chip and the window line (a new step's target belongs on screen in the tick the step starts)
+    // 1. the chip
     paint_chip(bg);
-    if (window_due_ || !flight || now - window_ms_ >= kHeroMs) {
-        window_ms_ = now;
-        window_due_ = !paint_window(vbus, bg);   // a line the budget refused stays due: the new target lands on the next tick
-    }
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
@@ -3335,22 +3337,32 @@ void ChargerTestPage::paint_running(uint32_t now) {
         const int tail = static_cast<int>(ht.view().size()) > runlay::kHeroChars ? static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1 : 0;
         const bool shape = tail != hero_tail_.n;
         const uint32_t hsig = pg::mix_str(ht.view()) | 1u;
-        if (hsig != hero_sig_ && (!flight || now - hero_ms_ >= kHeroMs) &&
+        if ((hsig != hero_sig_ || (hero_stale_ && now != level_ms_)) && (!flight || now - hero_ms_ >= kHeroMs) &&
             bg.admit(hero_color_ != kVolt || shape ? kHeroPx + kHeroTailPx : 2000 + (tail ? kHeroTailPx : 0))) {
             hero_ms_ = now;
             hero_sig_ = hsig;
+            hero_mv_ = vbus;
+            hero_stale_ = now == level_ms_;   // a reading taken in the tick the Request went out is the old level's
+            window_due_ = true;
             kit::draw_hero(c, hero_, hero_tail_, kit::HeroSpec{&kBig, runlay::kHeroRight, runlay::kHeroY, runlay::kHeroChars, kVolt, "V"},
                            ht.view(), hero_color_ != kVolt);
             hero_color_ = kVolt;
         }
     }
-    // 5. the ladder: its model every tick, its dirty rows and labels with what the budget leaves
-    {
+    // 5. the window line and the ladder's model on the hero's beat (a new step, phase or level at once): the error, the crossed
+    // bound and the needle all read the value the hero shows, so the screen never disagrees with itself
+    if (window_due_ || !flight || now - window_ms_ >= kHeroMs) {
+        window_ms_ = now;
+        const int32_t shown = hero_stale_ ? -1 : hero_mv_;   // a reading from before this step or level judges nothing
+        window_due_ = !paint_window(shown, bg);   // a line the budget refused stays due: the new target lands on the next tick
         const bool moving = live.active || (walk.active && walk.base_mv >= 0);
         const ct::PassBand b = live.active ? ct::PassBand{live.set_mv - static_cast<int>(ctsweep::kErrOkMv), live.set_mv + static_cast<int>(ctsweep::kErrOkMv), true}
                              : st && il == ct::Interlude::None ? r.band_now() : ct::PassBand{};
-        const bool out = b.hi >= b.lo && (!live.active || live.set_mv) && runview::judged(vbus, r.state(), moving) && runview::side(vbus, b) != 0;
-        ladder_update(vbus, out);
+        const bool out = b.hi >= b.lo && (!live.active || live.set_mv) && runview::judged(shown, r.state(), moving) && runview::side(shown, b) != 0;
+        ladder_update(hero_mv_, out);
+    }
+    // 6. the ladder's dirty rows and labels with what the budget leaves
+    {
         const int room = pbg ? pbg->left() : 1 << 30;   // no budget (a capture, a host frame): the whole box, nobody would come back for it
         if (room > 0) {
             const int px = ladder_.paint(room);
@@ -3359,7 +3371,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
         }
         if (pbg && ladder_.pending()) pbg->defer();
     }
-    // 6. the cells: their share of what is left (a whole row when the tick is fresh)
+    // 7. the cells: their share of what is left (a whole row when the tick is fresh)
     if (pbg) {
         draw_grid_slice(grid_, pbg);
     } else {

@@ -4982,7 +4982,7 @@ static void window_and_dot_move_together(bool fail_legacy) {
             if (held >= 2) {   // held: the error green inside the window, red outside (the hold repaints the window at once)
                 const int v = g_stub.pm.vbus_mv;
                 const uint16_t ink = v >= band.lo && v <= band.hi ? kOk : kError;
-                ++err_checked; err_wrong += !err_shows(err.view(), ink);
+                if (!err_shows("\xce\x94", kFaint)) { ++err_checked; err_wrong += !err_shows(err.view(), ink); }   // after the hero's beat
             }
             else if (r.state() == ct::State::Requesting) err_wrong += err_shows(err.view(), kOk) || err_shows(err.view(), kError);
         }
@@ -5371,6 +5371,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
     unsigned banded = 0, tails = 0, want_tails = 0, after_band = 0;
     unsigned early_checked = 0, early_bad = 0;
     unsigned walks = 0, levels = 0, bad_phase = 0, bad_target = 0, flat = 0, after_bad = 0, after_checked = 0, bad_cells = 0, bad_passed = 0;
+    unsigned err_checked = 0, bad_err = 0;
     int prev_top = -1, prev_n = -1, prev_q = 0;
     bool in_walk = false;
     unsigned dumped = 0;   // bit 0: a PPS walk below 10 V, bit 1: one from 10 V, bit 2: an AVS walk
@@ -5417,6 +5418,27 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
             ++want_tails;   // the hero runs on to the mV on every walk level
             tails += tail_ink();
             bad_cells += !walk_cells_ok(w2.n);
+            {   // the error reads the hero: the reading swings 35 / 45 mV over the level, the error names the one the hero shows
+                bool any = false, agree = false;
+                for (const int off : {35, 45}) {
+                    StrBuf<16> e; runview::put_err(e, off);
+                    if (!err_shows(e.view(), kOk)) continue;
+                    any = true;
+                    StrBuf<16> hv; hv.put_fixed(w2.set_mv + off, 3);
+                    StrBuf<16> other; other.put_fixed(w2.set_mv + (off == 35 ? 45 : 35), 3);
+                    const std::string_view big = std::string_view(hv.view()).substr(0, 4), obig = std::string_view(other.view()).substr(0, 4);
+                    agree = big == obig || text_at(kBig, runlay::kHeroRight - 4 * kBig.adv, runlay::kHeroY, big, kVolt);
+                }
+                if (!any && err_shows("\xce\x94", kFaint)) continue;   // the level is newer than the hero's last beat: no error yet
+                ++err_checked;
+                bad_err += !any || !agree;
+                if (!any || !agree) {
+                    int seen = 9999; uint16_t sink = 0;
+                    for (int o = -200; o <= 200 && seen == 9999; ++o)
+                        for (const uint16_t ik : {kOk, kError}) { StrBuf<16> e; runview::put_err(e, o); if (err_shows(e.view(), ik)) { seen = o; sink = ik; } }
+                    std::printf("  walk error: level %u set %d any %d agree %d vbus %d shows %d ink %04x base %d state %d\n", unsigned(w2.n), w2.set_mv, any, agree, g_stub.pm.vbus_mv, seen, sink, r.walk_live().base_mv, int(r.state()));
+                }
+            }
             bad_passed += ladder_ticks(kOk).size() != w2.n;
             const int top = trace_top();
             if (prev_n >= 1 && int(w.n) == prev_n + 1 && prev_top >= 0 && top >= 0 && prev_top - top < 8) {
@@ -5443,6 +5465,8 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
     CHECK_EQ(after_checked > 0, true); CHECK_EQ(after_bad, 0u);
     std::printf("[walk] rot %u: levels with a band %u, hero tail as expected %u/%u (%u with a tail), after-walk rows with a band %u/%u\n",
                 unsigned(rot), banded, tails, levels, want_tails, after_band, after_checked);
+    std::printf("[walk] rot %u: error = hero - set on %u levels, %u wrong\n", unsigned(rot), err_checked, bad_err);
+    if (!rot) { CHECK_EQ(err_checked > 0, true); CHECK_EQ(bad_err, 0u); }
     if (!rot) { CHECK_EQ(banded, levels); CHECK_EQ(tails, levels); CHECK_EQ(bad_cells, 0u); CHECK_EQ(bad_passed, 0u); CHECK_EQ(after_band > 0, true); }
     if (!rot) { CHECK_EQ(early_checked > 0, true); CHECK_EQ(early_bad, 0u); }
     return walks;
@@ -5476,8 +5500,7 @@ static void ladder_rescales_by_row(int offset) {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
         if (ui.charger_test_stage() != kRunningStage || r.steps().empty()) { prev_key = 0; continue; }
         const ct::WalkLive w2 = r.walk_live();
-        const uint64_t key = uint64_t(r.index()) << 32 | uint64_t(r.interlude()) << 24 | uint64_t(r.revision() & 0xFFFF) << 4 |
-                             (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) | (r.sweep_live().active ? 8u : 0u);
+        const uint64_t key = uint64_t(r.index()) << 32 | uint64_t(r.interlude()) << 24 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) | (r.sweep_live().active ? 8u : 0u);
         const unsigned rs = ui.charger_test_ladder_rescales();
         ++ticks;
         if (key != prev_key) ++keys;
@@ -5506,7 +5529,7 @@ static void window_on_real_rows(int offset) {
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
     unsigned fixed = 0, prog = 0, bad = 0, held = 0;
-    size_t prev = ~size_t(0);
+    size_t prev = ~size_t(0), done_at = ~size_t(0);
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
@@ -5521,7 +5544,9 @@ static void window_on_real_rows(int offset) {
         held = r.state() == ct::State::Holding && r.index() == prev ? held + 1 : 0;
         prev = r.index();
         const ct::PassBand b = r.band_now();
-        if (held != 2 || !st.mv || b.hi < b.lo || !b.centred || ui.painting()) continue;
+        if (held < 2 || done_at == r.index() || !st.mv || b.hi < b.lo || !b.centred || ui.painting()) continue;
+        if (err_shows("\xce\x94", kFaint) && held < 10) continue;   // the error waits for the hero's beat on the new step
+        done_at = r.index();
         const bool offs = runview::bounds_as_offsets(st);
         runview::Bounds bd; runview::put_bounds(bd, int(st.mv), b, offs);
         const int v = g_stub.pm.vbus_mv, sd = runview::side(v, b);
@@ -5581,6 +5606,18 @@ static void test_the_fine_hero_across_10v_repaints_at_most_twice_a_second() {
             for (int x = runlay::kRightX; x < runlay::kRightEnd; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
         return h;
     };
+    // the digits beside it: the ladder's labels and the window line (set, bounds, error)
+    const auto digits_hash = [] {
+        uint32_t h = 2166136261u;
+        for (int y = runlay::kLadderY; y < runlay::kLadderY + runlay::kLadderH; ++y)
+            for (int x = runlay::kLadderX; x < runlay::kLadderX + runlay::kLadScaleX; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
+        for (int y = runlay::kSetY; y < runlay::kRule3Y; ++y)
+            for (int x = runlay::kRightX; x < runlay::kRightEnd; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
+        return h;
+    };
+    uint32_t dlast = 0, dprev = 0, dworst = ~0u;
+    unsigned dchanges = 0;
+    size_t drow = ~size_t(0);
     auto last_req = g_stub.requests;
     uint32_t last_change = 0, prev = 0, worst = ~0u;
     unsigned changes = 0, fine_ticks = 0;
@@ -5592,6 +5629,15 @@ static void test_the_fine_hero_across_10v_repaints_at_most_twice_a_second() {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
         if (ui.charger_test_stage() != kRunningStage || !r.quiet() || !fine) { prev = 0; continue; }
         ++fine_ticks;
+        if (!ui.painting()) {   // settled frames within one row and phase (a new step, phase or level repaints at once, by design)
+            const size_t key = r.index() << 8 | size_t(r.state()) << 4 | r.walk_live().n;
+            const uint32_t d = digits_hash();
+            if (key != drow) { drow = key; dlast = 0; }
+            else if (dprev && d != dprev) {
+                if (dlast) dworst = std::min(dworst, now - dlast); dlast = now; ++dchanges;
+            }
+            dprev = d;
+        }
         const uint32_t h = hero_hash();
         if (prev && h != prev) {
             if (last_change) worst = std::min(worst, now - last_change);
@@ -5599,7 +5645,9 @@ static void test_the_fine_hero_across_10v_repaints_at_most_twice_a_second() {
         }
         prev = h;
     }
-    std::printf("[flight] fine hero across 10 V: %u ticks, %u repaints, closest two %u ms apart\n", fine_ticks, changes, worst);
+    std::printf("[flight] fine hero across 10 V: %u ticks, %u repaints, closest two %u ms apart; labels + window line %u repaints, closest %u ms\n", fine_ticks, changes, worst, dchanges, dworst);
+    CHECK_EQ(dchanges > 3, true);
+    CHECK_EQ(dworst >= ChargerTestPage::kHeroMs, true);
     CHECK_EQ(fine_ticks > 20, true);
     CHECK_EQ(changes > 3, true);
     CHECK_EQ(worst >= ChargerTestPage::kHeroMs, true);
@@ -6743,6 +6791,44 @@ static void vooc_watts_run(Ui& ui, uint32_t& t, ct::Level level, uint8_t rot, ui
     ui.tick(t); t += 200; ui.tick(t); t += 200;
     settle(ui, t);
 }
+// The VOOC family asks for no voltage: its Running window line names the range alone (absolute bounds, no set), no error, and
+// the ladder shows the bracket with no tick. K2_DUMP: running_vooc_rot<r>.
+static void test_vooc_running_window_is_the_range() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        if (rot && !std::getenv("K2_DUMP")) break;
+        Ui ui;
+        six_pdo_fixture();
+        constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Vooc), uint8_t(ct::Unit::SuperVooc), uint8_t(ct::Unit::SuperVooc65), uint8_t(ct::Unit::Pd)};
+        open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050);
+        CHECK_EQ(ui.charger_test_set_units(kUnits), true);
+        review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        g_stub.fc_start_hook = vooc_detects;
+        unsigned checked = 0, bad = 0;
+        bool dumped = false;
+        for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) {
+            ui.tick(t);
+            const auto& r = ui.charger_test_results();
+            if (ui.charger_test_stage() != kRunningStage || r.steps().empty() || r.index() >= r.steps().size() || r.interlude() != ct::Interlude::None) continue;
+            const ct::PassBand b = r.band_now();
+            if (b.centred || b.hi < b.lo || ui.painting()) continue;
+            if (!dumped && std::getenv("K2_DUMP")) { dumped = true; char nm[40]; std::snprintf(nm, sizeof nm, "running_vooc_rot%u", unsigned(rot)); dump_screen(nm); }
+            if (rot) continue;
+            runview::Bounds bd; runview::put_bounds(bd, int(r.steps()[r.index()].mv), b, false);
+            ++checked;
+            const bool lo = bound_shows(bd.lo.view(), false, kDim) || bound_shows(bd.lo.view(), false, kError);
+            const bool hi = bound_shows(bd.hi.view(), true, kDim) || bound_shows(bd.hi.view(), true, kError);
+            bad += !lo || !hi || !bd.set.empty() || !err_shows("", kFaint) || !ladder_ticks(kFocus).empty() || ladder_band().first < 0;
+        }
+        g_stub.fc_start_hook = nullptr;
+        g_stub.fc_status_fail = g_stub.fc_status_ident = 0;
+        if (!rot) {
+            std::printf("[vooc] range window on %u ticks, %u wrong\n", checked, bad);
+            CHECK_EQ(checked > 0, true);
+            CHECK_EQ(bad, 0u);
+        }
+    }
+}
 // A charger that never clocked after either wake: the family rows are skips ("no answer"), not fails; the grid folds them into
 // "No reply" and the Detail footer reads the phrase. The renders cover all four rotations.
 static void test_vooc_family_silent_reads_no_answer() {
@@ -7313,7 +7399,8 @@ int main() {
     test_a_handshake_window_says_why_the_screen_is_still(); test_the_running_screen_keeps_updating_through_a_qc_handshake();
     test_the_graph_label_and_the_dot_follow_the_step();
     test_the_ladder_rescales_only_at_a_row_change();
-    test_the_window_line_on_real_rows(); test_the_running_dot_follows_the_qc2_level();
+    test_the_window_line_on_real_rows();
+    test_vooc_running_window_is_the_range(); test_the_running_dot_follows_the_qc2_level();
     test_interludes_name_their_own_activity();
     test_the_spec_stage_shows_the_engines_point_not_the_next_unit();
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
