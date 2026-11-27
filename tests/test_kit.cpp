@@ -1804,7 +1804,15 @@ void test_ladder() {
     lad.set(m);
     CHECK_EQ(lad.rescales(), 1u);
     CHECK_COND(lad.pending());
+    // a new zoom repaints only what differs from the old one (the panel still holds it), and lands on the same pixels as a whole
+    // repaint of the new scale
+    const int px_zoom = lad.paint(1 << 20);
+    const auto zoomed = snap();
+    CHECK_COND(px_zoom > 0 && px_zoom < Wd * H);
+    CHECK_COND(!lad.pending());
+    lad.invalidate();
     CHECK_COND(lad.paint(1 << 20) >= Wd * H);
+    CHECK_COND(snap() == zoomed);
     // two marks one row apart: the second label drops
     kit::LadderModel two = m;
     two.n = 2; two.mv[0] = 9000; two.mv[1] = 9005; two.ink[1] = kOk;
