@@ -8,8 +8,8 @@
 //              EPR, "AVS 15-28V"), coloured by the worst of the range's steps and its deep sweep; a small "S" beside the volts
 //              says a sweep ran on that APDO (Token::sweep). Each range chip has a line to itself (Token::kind says PPS / AVS;
 //              the word is drawn, never stored in the text). A kind the source never offered has no chip: no "None" rows.
-//              Skipped EPR levels (cable, refused, over the monitor cap) have no chip in the Results grid (OemNotes::fold): the
-//              reasons live on the block's Steps page. The sweep has no chip of its own.
+//              Skipped EPR levels (cable, refused, over the monitor cap) have no chip in the Results grid (OemNotes::fold): they and the
+//              placeholders of a kind not offered join the "Skipped" row, whose Steps page gives the reasons. The sweep has no chip of its own.
 //   Legacy:    one chip per distinct target voltage ("9V"), so QC3 up and down steps collapse; SCP adds its limit ("10V 2.25A").
 //   Xiaomi:    one row "Xiaomi" for the unit (the hunt steps): a chip per mode the chain unlocked, by the watts of
 //              its new level ("55W"), no auth chip; with none, one "auth" chip: passed (finished, nothing went up) or skipped
@@ -193,7 +193,7 @@ void build(Layout&, std::span<const charger_test::Step>, const OemNotes& = {}, c
 // Does step `s` belong to layout row `r`? The Xiaomi row owns the hunt steps; the PD block every PD step (fixed, PPS, AVS, sweeps,
 // the revision rows of a Custom run); any other protocol row the protocol's steps.
 bool row_has(const Row& r, const charger_test::Step& s);
-// Appends a fact row of plain words after the protocol rows (a collapsed row: its OK opens the whole step list).
+// Appends a fact row of plain words after the protocol rows (its OK opens the whole step list).
 // Dropped when the layout is full.
 void add_note(Layout&, const char* label, Tone, std::initializer_list<const char*> words);
 // The Results summary card: the best passing mode of each protocol family, as words with volts and amps.
@@ -293,21 +293,27 @@ bool row_has(const CompactRow&, const charger_test::Step&);
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);
 void row_tokens(const CompactGrid&, size_t row, std::span<const charger_test::Step>, const ctsweep::View&, RowTokens& out);
-// One line of the PD block as its Steps page opens it: the steps behind that line's chips (a range line: its APDO's range steps and sweep
-// parts; a fixed line: its levels), and on the block's head line also the PD steps no chip stands for (an EPR level the fold dropped, a
-// placeholder of a kind not offered, a revision row), so every PD step sits on exactly one line. Taken when the line opens (Steps
-// opens only after the run). All zero: no step.
+// What a Results line's Steps page lists, taken when the line opens (Steps opens only after the run). A PD line: the steps behind
+// its chips (a range line its APDO's range steps and sweep parts, a fixed line exactly its levels). A folded row ("No reply",
+// "Skipped", "No D+/D-"): the units it names, and on "Skipped" also the PD steps no chip stands for (an EPR level the fold dropped,
+// a placeholder of a kind not offered, a revision row), so every PD step sits on exactly one line. All zero: no step.
 struct LinePick {
     uint32_t lo = 0, hi = 0;   // the sort keys (level << 10 | plan index) of the line's first and last fixed chip: lo > hi or 0, none
-    uint16_t ranges = 0;       // the row's APDO slots that have a range chip (bit = PDO position)
+    uint32_t units = 0;        // a folded row: its units (bit = Algorithm)
+    uint16_t ranges = 0;       // the APDO slots that have a range chip (bit = PDO position)
     uint8_t pos = 0;           // the line's range chip: its APDO slot (0: none)
-    bool rest = false;         // the head line
+    bool rest = false;         // the PD steps no chip stands for
     bool fold = false;         // the row's fold (CompactRow::mv bit 0): which EPR levels have a chip
+    bool pd = false;           // a folded row that names the whole PD block
 };
 // `row` = row_tokens() of the PD block, `line` one of its lines.
 LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const charger_test::Step>, bool fold);
-// Does plan step `index` sit on the picked line? The steps must be the ones line_pick() read.
+// A folded row (CompactKind::Collapsed) of `g`; all zero for any other row.
+LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const charger_test::Step>);
+// Does plan step `index` sit on the picked line? The steps must be the ones the pick read.
 bool line_has(const LinePick&, std::span<const charger_test::Step>, size_t index);
+// The kind word of a PD line's footer on Results and on its Steps page: "PPS", "AVS", "EPR AVS" for a range line, "PD" otherwise.
+const char* line_word(const LinePick&, std::span<const charger_test::Step>);
 // A level row's Results footer (at most kFooterChars): "<label>: up to 120W claimed" (the top claimed level; "20W claimed" for a
 // one-level row), "<label>: 50-120W not reached" (the ladder ran, no level claimed), "<label>: 50-120W not tested". The label
 // goes when the words would not fit beside it. Empty for any other row kind.

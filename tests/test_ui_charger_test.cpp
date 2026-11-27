@@ -1728,9 +1728,12 @@ static void test_the_results_grid_carries_the_pdspec_section() {
     CHECK_EQ(ui.charger_test_stage(), 6);
     CHECK_EQ(ui.charger_test_cursor(), units + int(specsec::kCells) - 1);   // the cursor is where it was
     // Every row and detail page of every kind draws whole (the truncation walk fails the run on any cut).
+    int unit_stops = 0;   // presses from the top to the first check: a wrapped unit row's later lines are skipped
+    top(ui, t);
+    while (ui.charger_test_cursor() < units && unit_stops < units) { press(ui, Button::Plus, t); ++unit_stops; }
     for (int row = units; row < units + int(specsec::kCells); ++row) {
         top(ui, t);
-        for (int i = 0; i < row; ++i) press(ui, Button::Plus, t);
+        for (int i = 0; i < row - units + unit_stops; ++i) press(ui, Button::Plus, t);
         ui.tick(t += 100); calm();
         CHECK_EQ(ui.charger_test_cursor(), row);
         if (row == units) dump_screen("spec_results_first");   // K2_DUMP: the first spec row, the unit rows scrolled off
@@ -1871,7 +1874,7 @@ static void test_layout_b_range_lines_carry_their_spec_word() {
     top(ui, t); go(Button::Minus); go(Button::Plus, epr_press);
     const auto rc = result_layout::reach(run.steps(), ct::Algorithm::EprAvs, 9);
     StrBuf<32> reach;
-    reach.put("AVS: ").put(result_layout::reach_footer(rc).c_str());
+    reach.put("EPR AVS: ").put(result_layout::reach_footer(rc).c_str());   // the EPR AVS line names its kind
     CHECK_COND(rc.tone != result_layout::Tone::Pass);
     CHECK_EQ(footer_shows(reach.view(), kCaution), true);
 }
@@ -2132,15 +2135,33 @@ static std::vector<bool> line_lists(std::span<const ct::Step> steps, const ctswe
     std::vector<bool> out(steps.size(), false);
     if (line < 0 || size_t(line) >= n) return out;
     const auto& cr = g.rows[ln[size_t(line)].row()];
-    const bool pd = cr.kind == result_layout::CompactKind::Pd;
+    const bool pd = cr.kind == result_layout::CompactKind::Pd, folded = cr.kind == result_layout::CompactKind::Collapsed;
     result_layout::LinePick p;
     if (pd) {
         result_layout::RowTokens rt;
         result_layout::row_tokens(g, ln[size_t(line)].row(), steps, view, rt);
         p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u);
-    }
-    for (size_t i = 0; i < steps.size(); ++i) out[i] = pd ? result_layout::line_has(p, steps, i) : result_layout::row_has(cr, steps[i]);
+    } else if (folded) p = result_layout::collapsed_pick(g, ln[size_t(line)].row(), steps);
+    for (size_t i = 0; i < steps.size(); ++i) out[i] = pd || folded ? result_layout::line_has(p, steps, i) : result_layout::row_has(cr, steps[i]);
     return out;
+}
+// The word a Results line's footer and its Steps page's footer start with: a PD line's kind ("PPS", "AVS", "EPR AVS", "PD"), else the
+// row's label. Built from the finished run the way the page builds its grid.
+static std::string line_label(std::span<const ct::Step> steps, const ctsweep::View& view, int line) {
+    result_layout::CompactGrid g;
+    std::array<result_layout::CompactLine, result_layout::kMaxLines> ln;
+    result_layout::OemNotes oem; oem.headers = false;
+    const size_t n = result_layout::build_compact(g, result_layout::kGridMetrics, ln, steps, oem, view);
+    if (line < 0 || size_t(line) >= n) return {};
+    const auto& cr = g.rows[ln[size_t(line)].row()];
+    char dec[24];
+    if (cr.kind == result_layout::CompactKind::Pd) {
+        result_layout::RowTokens rt;
+        result_layout::row_tokens(g, ln[size_t(line)].row(), steps, view, rt);
+        const auto p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u);
+        return std::string(strpack::unpack(result_layout::line_word(p, steps), dec));
+    }
+    return std::string(strpack::unpack(result_layout::row_label(g, ln[size_t(line)].row()), dec));
 }
 struct FamilyPick {
     int line = -1;
@@ -2265,7 +2286,8 @@ static void test_family_steps_scenes() {
             }
             CHECK_EQ(unsigned(ui.list_state().count), want);
             if (want < steps.size()) CHECK_EQ(ui.list_state().count < int(steps.size()), true);
-            const auto foot = result_layout::family_footer(row.label, tally);
+            const std::string word = line_label(steps, view, k);
+            const auto foot = result_layout::family_footer(word.c_str(), tally);
             const uint16_t tone = tally.fail || tally.caution ? kCaution : tally.pass || tally.listed ? kOk : kText;
             if (rot == 0) CHECK_EQ(footer_shows(foot.view(), tone), true);   // the footer helper reads the panel as it is at rotation 0
             char name[64];
@@ -2276,6 +2298,7 @@ static void test_family_steps_scenes() {
                 while (first > 0 && !ln[size_t(first)].head) --first;
                 int h = 0, n = 0;
                 if (row.pd) { first = k; h = line_h(ln[size_t(k)]); n = 2; }   // the PD block's header is the opened line alone
+                if (word == "Skipped" || word == "No reply") n = 2;   // a folded row has no header
                 while (n < 2 && first + n < int(line_n) && ln[size_t(first + n)].row == ln[size_t(first)].row && (n == 0 || !ln[size_t(first + n)].head)) h += line_h(ln[size_t(first + n++)]);
                 int y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
@@ -2444,7 +2467,7 @@ static void test_a_voltage_fold_reads_as_a_caution() {
     CHECK_EQ(ui.charger_test_stage(), 7);
     CHECK_EQ(unsigned(ui.list_state().count), pps.count);
     top(ui, t); calm();
-    CHECK_EQ(view_says(ui, result_layout::family_footer("PD", pps.tally).view()), true);
+    CHECK_EQ(view_says(ui, result_layout::family_footer("PPS", pps.tally).view()), true);   // the line's kind names its footer
     {   // scroll to the first caution row of the list and keep that screen for the design review
         for (int k = 0; k < pps.first_caution; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
         dump_screen("fold_steps");
@@ -2540,7 +2563,7 @@ static void caution_scene(const char* label, ct::Algorithm algo, ct::Reason reas
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 7);
     top(ui, t); calm();
-    CHECK_EQ(view_says(ui, result_layout::family_footer("PD", fam.tally).view()), true);
+    CHECK_EQ(view_says(ui, result_layout::family_footer(fam.algo == uint8_t(ct::Algorithm::EprAvs) ? "EPR AVS" : label, fam.tally).view()), true);
     for (int k = 0; k < fam.first_caution; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }   // the focused row opens its note
     std::snprintf(scene, sizeof scene, "%s_steps", tag);
     all_rotations(scene);
@@ -2615,7 +2638,7 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
     CHECK_EQ(ui.charger_test_stage(), 7);
     CHECK_EQ(unsigned(ui.list_state().count), sw.count);
     top(ui, t); calm();
-    CHECK_EQ(view_says(ui, result_layout::family_footer("PD", sw.tally).view()), true);
+    CHECK_EQ(view_says(ui, result_layout::family_footer("PPS", sw.tally).view()), true);
 }
 // A sweep part that failed (the source was lost mid-sweep) paints the merged chip red; the Results footer of that row must then speak
 // of the sweep in the caution tone, never of the range's reach alone ("PPS: 3.3-11V reached" in green under a red chip): the
@@ -2848,7 +2871,7 @@ static void test_step_label_gallery() {
         // A grid row's footer counts the listing apart from the results; a listed range reads "advertised" in the Ok
         // tone (the source has it, nothing was asked), never a shortfall in amber.
         ui.set_rotation(0, t); top(ui, t); settle(ui, t);   // the text checks read rotation 0's panel
-        CHECK_EQ(footer_shows("PD: 7 listed, 2 skip", kOk), true);   // one PD block: the fixed chips (the 5 V one too) and both PPS ranges, none asked
+        CHECK_EQ(footer_shows("PD: 4 listed", kOk), true);   // the head line counts its own chips (5, 9, 15, 20 V), none asked
         bool avs = false;
         for (int n = 0; n < 12 && !avs; ++n) {
             avs = view_says(ui, "AVS: advertised");
@@ -2941,15 +2964,20 @@ static void test_pd_block_scenes() {
     }
 }
 // A line of the Results PD block opens the steps behind its own chips (user, 2026-11-27: "PPS 5-21V" listed every PD step): a range
-// line its APDO's range steps and sweep parts, a fixed line its levels; the head line also the block steps no chip stands for (a folded
-// EPR level, a placeholder). Over a real run every PD step sits on exactly one line. K2_DUMP writes the Steps page of each line kind.
+// line its APDO's range steps and sweep parts, a fixed line exactly its levels. The block steps no chip stands for (a folded EPR level,
+// a placeholder) sit on the "Skipped" row. Over a real run every PD step sits on exactly one line, and a line's footer reads the same
+// on Results and on its Steps page, named by the line's kind. K2_DUMP writes the Steps page of each line kind and the Skipped row.
 static void test_a_pd_line_opens_its_own_steps() {
     const uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
-    for (const bool epr : {true, false}) for (uint8_t rot = 0; rot < 4; ++rot) {
+    // 0: an EPR source on an EPR cable (every PD step has a chip), 1: SPR (the EPR / EPR AVS placeholders), 2: the EPR source on a
+    // 20 V cable (the EPR levels skipped for the cable)
+    for (const int mode : {0, 1, 2}) for (uint8_t rot = 0; rot < 4; ++rot) {
+        const bool epr = mode != 1;
+        const char* tag = mode == 0 ? "epr" : mode == 1 ? "spr" : "cable";
         fixture();
         g_stub.caps.spec_rev = 2; g_stub.caps.epr = epr;
         g_stub.vbus_ceiling_mv = 36000;   // a converter that follows every request: clean renders
-        if (epr) g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+        if (epr) g_stub.cable_limits = {.max_mv = mode == 2 ? 20000u : 50000u, .max_ma = 5000, .observed = true};
         g_stub.caps.num_pdos = 9;
         for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(offer[i]);
         Ui ui;
@@ -2962,18 +2990,47 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(ui.charger_test_stage(), 6);
         const auto steps = ui.charger_test_results().steps();
         std::vector<int> owners(steps.size(), 0);
-        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0;
+        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0, skipped_rows = 0;
         unsigned dumped = 0;
         for (unsigned k = 0; k < 40; ++k) {
             top(ui, t); move(ui, k, t); settle(ui, t);
             if (ui.charger_test_cursor() != k) break;   // past the last line
+            const std::string results_foot(ui.context().toast.view());   // the line's footer on Results
             press(ui, Button::Ok, t); settle(ui, t);
             if (ui.charger_test_stage() != 7) continue;
+            const std::string steps_foot(ui.context().toast.view());     // ... and on its Steps page
             std::vector<size_t> listed;
             for (int r = 0; r < int(ct::kMaxSteps); ++r) {
                 const int i = ui.charger_test_step_index(r);
                 if (i < 0) break;
                 listed.push_back(size_t(i));
+            }
+            if (results_foot.starts_with("Skipped:")) {   // the folded row: the PD steps no chip stands for, each with its reason
+                ++skipped_rows;
+                CHECK_STR(steps_foot.c_str(), results_foot.c_str());
+                for (size_t i : listed) {
+                    CHECK_EQ(int(steps[i].verdict), int(ct::Verdict::Skip));
+                    if (steps[i].group == ct::Group::Pd && !steps[i].hunt) ++owners[i];
+                }
+                if (!(dumped & 1u << 5)) {
+                    dumped |= 1u << 5;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped", tag, unsigned(rot));
+                    dump_panel(name);
+                    if (!listed.empty()) {   // the first skipped step's Detail: its reason
+                        press(ui, Button::Ok, t); settle(ui, t);
+                        CHECK_EQ(ui.charger_test_stage(), 8);
+                        std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped_detail", tag, unsigned(rot));
+                        dump_panel(name);
+                        press(ui, Button::Back, t); settle(ui, t);
+                    }
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped_results", tag, unsigned(rot));
+                    press(ui, Button::Back, t); settle(ui, t);
+                    dump_panel(name);
+                    continue;
+                }
+                press(ui, Button::Back, t); settle(ui, t);
+                continue;
             }
             const bool pd = !listed.empty() && std::all_of(listed.begin(), listed.end(), [&](size_t i) {
                 return steps[i].group == ct::Group::Pd && !steps[i].hunt; });
@@ -2996,7 +3053,18 @@ static void test_a_pd_line_opens_its_own_steps() {
                     size_t whole = 0;
                     for (const auto& s : steps) whole += s.algorithm == alg && s.pos == pos && s.pdo && !s.hunt;
                     CHECK_EQ(listed.size(), whole);
-                } else ++fixed_lines;
+                    // both footers name the line's kind; the Results one says how far the range reached, the Steps one counts it
+                    const std::string word = std::string(alg == A::Pps ? "PPS" : alg == A::SprAvs ? "AVS" : "EPR AVS") + ": ";
+                    CHECK_EQ(results_foot.starts_with(word), true);
+                    CHECK_EQ(steps_foot.starts_with(word), true);
+                } else {
+                    ++fixed_lines;
+                    for (size_t i : listed)   // exactly its chips: a fixed level that has one, never a skipped EPR level or a placeholder
+                        CHECK_EQ((ct::kPdFixedAlgorithms & ct::bit(steps[i].algorithm)) && steps[i].mv &&
+                                 !(steps[i].algorithm == A::Epr && steps[i].verdict == ct::Verdict::Skip), true);
+                    CHECK_EQ(results_foot.starts_with("PD: "), true);
+                    CHECK_STR(steps_foot.c_str(), results_foot.c_str());   // the same counts on both pages
+                }
                 bool has_epr = false;
                 for (size_t i : listed) has_epr |= steps[i].algorithm == A::Epr && steps[i].verdict != ct::Verdict::Skip;
                 epr_lines += has_epr;
@@ -3006,9 +3074,9 @@ static void test_a_pd_line_opens_its_own_steps() {
                 if (!(dumped & bit)) {
                     dumped |= bit;
                     char name[64];
-                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_%s", epr ? "epr" : "spr", unsigned(rot), scene);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_%s", tag, unsigned(rot), scene);
                     dump_panel(name);
-                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_%s_results", epr ? "epr" : "spr", unsigned(rot), scene);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_%s_results", tag, unsigned(rot), scene);
                     press(ui, Button::Back, t); settle(ui, t);
                     dump_panel(name);
                     continue;
@@ -3020,7 +3088,8 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(pd_lines >= 4u, true);
         CHECK_EQ(range_lines >= 3u, true);   // two PPS and the SPR AVS APDO (and the EPR AVS one with the EPR cable)
         CHECK_EQ(fixed_lines >= 1u, true);
-        if (epr) CHECK_EQ(epr_lines, 1u);
+        CHECK_EQ(epr_lines, mode == 0 ? 1u : 0u);
+        CHECK_EQ(skipped_rows, mode == 0 ? 0u : 1u);   // the placeholders of kinds not offered, the EPR levels over the cable
         size_t pd_steps = 0, once = 0;
         for (size_t i = 0; i < steps.size(); ++i) {
             if (steps[i].group != ct::Group::Pd || steps[i].hunt) continue;

@@ -591,8 +591,8 @@ static void test_the_pd_block_owns_every_pd_step_and_the_sweeps() {
     CHECK_EQ(cowners, 1u);
 }
 // A line of the PD block opens the steps behind its own chips (line_pick / line_has): a range line its APDO with its sweep, a fixed line
-// its levels, the head line also the PD steps no chip shows (a folded EPR level, a kind not offered); every PD step sits on exactly one
-// line and no other step on any.
+// exactly its levels. The PD steps no chip shows (a folded EPR level, a kind not offered) sit on the "Skipped" row with the skipped
+// units (collapsed_pick); every PD step sits on exactly one line.
 static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     auto s = baseus();
     s.push_back(sweep_step(A::Pps, 7, 3248763456u, V::Pass));
@@ -619,15 +619,31 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
         for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(picks[line], s, i)) out += std::to_string(i) + " ";
         return out;
     };
-    CHECK_STR(owned(0).c_str(), "0 1 2 3 4 5 6 15 23 ");    // the five levels, then the Epr / SPR AVS / EPR AVS placeholders, the folded 36 V
+    CHECK_STR(owned(0).c_str(), "0 1 2 3 4 ");              // the five levels alone
     CHECK_STR(owned(1).c_str(), "22 ");                     // 28 V alone
     CHECK_STR(owned(2).c_str(), "7 8 9 10 11 ");            // PPS #6: its five range steps
     CHECK_STR(owned(3).c_str(), "12 13 14 21 ");            // PPS #7: its range steps and its sweep
+    // the Skipped row: QC2 and QC3 (PD active), then the Epr / SPR AVS / EPR AVS placeholders and the folded 36 V
+    size_t skipped = n;
+    for (size_t k = 0; k < n; ++k)
+        if (g.rows[lines[k].row()].kind == rl::CompactKind::Collapsed && g.rows[lines[k].row()].mv == 1) skipped = k;
+    CHECK_EQ(skipped < n, true);
+    if (skipped == n) return;
+    picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
+    CHECK_STR(owned(4).c_str(), "5 6 15 16 17 23 ");
+    {
+        rl::RowTokens rt; rl::row_tokens(g, lines[skipped].row(), s, {}, rt);
+        std::string w;
+        for (unsigned i = 0; i < rt.count; ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
+        CHECK_STR(w.c_str(), "QC2 QC3 EPR AVS");
+    }
     for (size_t i = 0; i < s.size(); ++i) {
         size_t lines_of = 0;
         for (size_t k = 0; k < picks.size(); ++k) lines_of += rl::line_has(picks[k], s, i);
-        CHECK_EQ(lines_of, s[i].group == ct::Group::Pd ? 1u : 0u);
+        CHECK_EQ(lines_of, s[i].group == ct::Group::Pd || s[i].algorithm == A::Qc2 || s[i].algorithm == A::Qc3 ? 1u : 0u);
     }
+    CHECK_STR(rl::line_word(picks[0], s), "PD");
+    CHECK_STR(rl::line_word(picks[2], s), "PPS");
     CHECK_EQ(rl::line_has(rl::LinePick{}, s, 0), false);   // all zero: no step
 }
 // Two fixed algorithms at one level are two chips (fixed_row): a line break between them splits the level, and each line owns its own.
@@ -1074,7 +1090,7 @@ static void test_cable_limited_epr_rows_fold_instead_of_showing_a_bare_label() {
     rl::Layout l; rl::build(l, s);
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "EPR AVS") == nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");   // the EPR check lives on the PD block's Steps page
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR AVS");   // the EPR check lives on the Skipped row's Steps page
     for (size_t r = 0; r < l.row_count; ++r) if (!l.rows[r].header) CHECK_EQ(l.rows[r].count > 0, true);   // no row is a label alone
     std::array<rl::Line, rl::kMaxLines> lines;
     const size_t n = rl::wrap(l, rl::Metrics{}, lines);
@@ -1166,7 +1182,7 @@ static void test_absent_protocols_fold_into_one_row() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
     CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP UFCS");   // the words follow the plan's order (here: the fixture's)
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
-    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR AVS");   // then the PD placeholders no chip shows
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "QC2") == nullptr, true);

@@ -1814,7 +1814,8 @@ const result_layout::CompactRow* ChargerTestSession::picked() const {
     return result_family_ == kFamPd || result_family_ == kFamXiaomi ? &result_row_ : nullptr;
 }
 const result_layout::LinePick* ChargerTestSession::picked_line() const {
-    return result_family_ == kFamPd && result_row_.kind == result_layout::CompactKind::Pd ? &result_line_ : nullptr;
+    return (result_family_ == kFamPd && result_row_.kind == result_layout::CompactKind::Pd) ||
+                   result_row_.kind == result_layout::CompactKind::Collapsed ? &result_line_ : nullptr;
 }
 bool ChargerTestSession::shows(size_t index) const { return listed(runner_.steps(), index, picked(), result_family_, picked_line()); }
 int ChargerTestSession::step_index(int row) const {
@@ -2327,8 +2328,11 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         const auto &row = layout_.rows[r_idx];
         const char *lbl = result_layout::row_label(layout_, r_idx);
         if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 2) { f.put(kLinesOpenFooter); return FooterTone::Caution; }
-        if (row.kind == result_layout::CompactKind::Header || row.kind == result_layout::CompactKind::Fact ||
-            row.kind == result_layout::CompactKind::Collapsed) {
+        if (row.kind == result_layout::CompactKind::Collapsed) {   // the counts its Steps page lists
+            const auto pick = result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps());
+            return put_counts(f, lbl, counts(s_.runner_, nullptr, -1, &pick));
+        }
+        if (row.kind == result_layout::CompactKind::Header || row.kind == result_layout::CompactKind::Fact) {
             f.put(lbl).put(K2_P(": see steps"));
             return tone;
         }
@@ -2336,23 +2340,20 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             f.put(result_layout::levels_footer(row, lbl).view());
             return tone;
         }
-        A algo = static_cast<A>(row.algo);
-        uint8_t pos = 0;
-        bool range = false;
-        if (row.kind == result_layout::CompactKind::Pd) {
+        if (row.kind == result_layout::CompactKind::Pd) {   // a PD line: its own steps, named by its kind ("PPS: ", "PD: ")
             result_layout::RowTokens rt;
             result_layout::row_tokens(layout_, r_idx, s_.runner_.steps(), s_.runner_.sweep_view(), rt);
-            const auto ln = lines_[static_cast<size_t>(s_.selection_)];
-            for (int k = ln.first(); k < ln.first() + ln.count() && !range; ++k) {
-                const auto &tk = rt.toks[static_cast<size_t>(k)];
-                if (!tk.kind) continue;
-                range = true;
-                f.put(result_layout::kind_word(tk.kind)).put(": ");
-                algo = static_cast<A>(result_layout::kind_algorithm(tk.kind));
-                pos = static_cast<uint8_t>(tk.mv);
+            const auto pick = result_layout::line_pick(rt, lines_[static_cast<size_t>(s_.selection_)], s_.runner_.steps(), row.mv & 1u);
+            const char *word = result_layout::line_word(pick, s_.runner_.steps());
+            if (pick.pos) {   // a range line: how far it reached
+                A algo = A::Count;
+                for (const auto &y : s_.runner_.steps())
+                    if (y.pos == pick.pos && y.pdo && result_layout::kind_of(y.algorithm)) { algo = y.algorithm; break; }
+                f.put(word).put(": ");
+                return range_footer(f, s_.runner_, algo, pick.pos);
             }
+            return put_counts(f, word, counts(s_.runner_, nullptr, -1, &pick));
         }
-        if (range) return range_footer(f, s_.runner_, algo, pos);
         return put_counts(f, lbl, counts(s_.runner_, &row));
     }
     case Stage::SpecDetail: {
@@ -2375,7 +2376,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
             if (chk != pdspec::Check::Count) return spec_footer(f, static_cast<int>(chk), specsec::slot_cell(s_.runner_.evidence().spec, *p, slot), false);
         }
-        if (s_.picked()) return put_counts(f, s_.result_label_, c);
+        if (s_.picked() || s_.picked_line()) return put_counts(f, s_.result_label_, c);
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
         if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
         const bool show_caution = !c.fail && c.caution;
@@ -3834,11 +3835,15 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             if (fam != -2) {
                 results_row_ = s_.selection_;
                 s_.result_family_ = fam;
-                s_.result_line_ = pick_line(s_.selection_);   // a PD line opens the steps behind its chips (a range with its sweep, fixed levels)
+                const size_t r_idx = lines_[static_cast<size_t>(s_.selection_)].row();
+                // a PD line opens the steps behind its chips (a range with its sweep, fixed levels), a folded row its units
+                s_.result_line_ = row.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps())
+                                                                                     : pick_line(s_.selection_);
                 s_.spec_range_ = s_.result_line_.pos;           // ... and a range line its spec checks
                 s_.result_row_ = row;   // the Xiaomi row its hunt steps, the others their family
                 char dec[sizeof s_.result_label_];
-                const std::string_view lbl = strpack::unpack(result_layout::row_label(layout_, lines_[static_cast<size_t>(s_.selection_)].row()), dec);
+                const std::string_view lbl = strpack::unpack(row.kind == result_layout::CompactKind::Pd ? result_layout::line_word(s_.result_line_, s_.runner_.steps())
+                                                                                                       : result_layout::row_label(layout_, r_idx), dec);
                 std::memset(s_.result_label_, 0, sizeof s_.result_label_);
                 std::memcpy(s_.result_label_, lbl.data(), std::min(lbl.size(), sizeof s_.result_label_ - 1));
                 set_stage(Stage::Steps);

@@ -574,14 +574,15 @@ private:
     // spec_back_steps_: BACK returns to the Steps row it came from.
     uint8_t spec_range_ K2_BSS_INIT(0), spec_pos_ K2_BSS_INIT(0), spec_slot_ K2_BSS_INIT(0);
     bool spec_back_steps_ K2_BSS_INIT(false);
-    // The Steps page opened from a PD Results line lists the steps behind that line's chips (result_line_, result_layout::line_has),
-    // the Xiaomi row its hunt steps (picked(): result_layout::row_has on this copy of the row); any other row lists its protocol family
-    // (result_family_, -1 = all).
+    // The Steps page opened from a PD Results line lists the steps behind that line's chips, a folded row ("Skipped") its units and
+    // the PD steps no chip shows (result_line_, result_layout::line_has), the Xiaomi row its hunt steps (picked():
+    // result_layout::row_has on this copy of the row); any other row lists its protocol family (result_family_, -1 = all).
+    // result_label_ starts the Steps footer: a PD line's kind ("PPS"), else the row's label.
     result_layout::CompactRow result_row_ K2_BSS_ZERO;
     result_layout::LinePick result_line_ K2_BSS_ZERO;
     char result_label_[10] K2_BSS_ZERO;
     const result_layout::CompactRow* picked() const;   // result_row_ while the Steps page lists a PD or Xiaomi row, else nullptr
-    const result_layout::LinePick* picked_line() const;   // result_line_ while it lists a PD line, else nullptr
+    const result_layout::LinePick* picked_line() const;   // result_line_ while it lists a PD line or a folded row, else nullptr
     bool shows(size_t index) const;   // the Steps page lists plan step `index`
     // The identity the next START presents lives in ctx_.cables (the list Tools -> Spoof shares), not here.
     ctcable::Choice run_cable_ K2_BSS_ZERO;        // the identity of the current / last run
