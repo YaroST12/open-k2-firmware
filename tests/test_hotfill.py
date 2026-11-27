@@ -27,6 +27,8 @@ MAP = """
  .text._ZZ3hotvENKUlvE_clEv
                 0x080046d0       0x10 /tmp/cc1.ltrans0.ltrans.o
  .text.zero     0x080046e0        0x0 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k23foo4pollEv
+                0x080046e0      0x200 /tmp/cc1.ltrans0.ltrans.o
 .preinit_array  0x08014404        0x0
  .text.notme    0x08014404       0x10 x.o
 """
@@ -42,9 +44,10 @@ NM = """08004434 T __hot_start
 08004680 00000040 T __udivsi3
 080046c0 00000010 t far
 080046d0 00000010 t _ZZ3hotvENKUlvE_clEv
+080046e0 00000200 T _ZN2k23foo4pollEv
 """
 
-EDGES = {"_Z3hotv": {"big", "small", "shared", "_ZN2k27systick8delay_usEm", "main", "__udivsi3"},
+EDGES = {"_Z3hotv": {"big", "small", "shared", "_ZN2k27systick8delay_usEm", "main", "__udivsi3", "_ZN2k23foo4pollEv"},
          "small": {"shared", "far"}, "big": {"shared"}}
 
 
@@ -71,9 +74,19 @@ class Rank(unittest.TestCase):
 
     def test_order_lambda_first_then_distance_fanin_size_class(self):
         order = [s[0] for _, s in self.ranked()]
-        # distance 1, one caller each: size classes 0x10 < 0x20 < 0x40 < 0x100; "far" is at distance 2
-        self.assertEqual(order, [".text._ZZ3hotvENKUlvE_clEv", ".text.small", ".text.shared", ".text", ".text.big",
-                                 ".text.far"])
+        # distance 1: the poll entry point first, then callees of the K2_HOT-marked _Z3hotv by size class
+        # (0x10 < 0x20 < 0x40 < 0x100); "far" is at distance 2
+        self.assertEqual(order, [".text._ZZ3hotvENKUlvE_clEv", ".text._ZN2k23foo4pollEv", ".text.small", ".text.shared",
+                                 ".text", ".text.big", ".text.far"])
+
+    def test_code_an_interrupt_reaches_joins_level_zero(self):
+        funcs, syms = h.parse_nm(NM)
+        secs = sorted(h.parse_map(MAP), key=lambda s: (s[1], s[0]))
+        r = h.rank(secs, funcs, syms, dict(EDGES, SysTick_Handler={"small"}))
+        # all it reaches (small calls far and shared), by size class then name; then distance 1 as before
+        self.assertEqual([(k[0], s[0]) for k, s in r[:5]],
+                         [(0, ".text._ZZ3hotvENKUlvE_clEv"), (0, ".text.far"), (0, ".text.small"), (0, ".text.shared"),
+                          (1, ".text._ZN2k23foo4pollEv")])
 
     def test_delay_startup_and_hot_sections_are_never_listed(self):
         names = {s[0] for _, s in self.ranked()}
@@ -86,8 +99,8 @@ class Rank(unittest.TestCase):
         sel, total = h.select(r, 0x10)
         self.assertEqual([k[0] for k, _ in sel], [0])          # the lambda level alone covers 16 B
         sel, total = h.select(r, 0x11)
-        self.assertEqual([k[0] for k, _ in sel], [0, 1, 1, 1, 1])
-        self.assertEqual(total, 0x10 + 0x10 + 0x20 + 0x40 + 0x100)
+        self.assertEqual([k[0] for k, _ in sel], [0, 1, 1, 1, 1, 1])
+        self.assertEqual(total, 0x10 + 0x200 + 0x10 + 0x20 + 0x40 + 0x100)
         self.assertEqual(len(h.select(r, 10 ** 6)[0]), len(r))
 
 

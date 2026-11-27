@@ -12,9 +12,11 @@ the window (no error: the fill is never gated). The list holds whole rank levels
 room left after the hot block; the rest of the cold code keeps the link order (--sort-section=alignment packs it).
 
 Rank, from the first link's map, "nm -S -n" and the GCC call graph (-fcallgraph-info, tools/stack_depth.py):
-  0  lambdas of hot-block functions (gate step "hot" fails when one lies past the window)
-  1+ the call distance from the hot block (direct calls), then the number of callers one step closer (more first),
-     then the size class (bit length: smaller first), then the name
+  0  lambdas of hot-block functions (gate step "hot" fails when one lies past the window), then cold code the
+     interrupt handlers reach (tools/stack_depth.py ISR_ROOTS, direct calls: interrupt latency)
+  1+ the call distance from the hot block (direct calls); within a distance: poll / tick / service / on_message entry
+     points first, then callees of K2_HOT-marked functions (.text.hot.*, the hand-picked set rather than the bulk name
+     pins), then the number of callers one step closer (more first), the size class (bit length: smaller first), the name
 No key reads an address outside the hot block or an exact size, so the list depends only on the code, not on where the
 first link put the cold functions, and small edits keep it unchanged (the Makefile then links once).
 Never listed: systick::delay_us/_ms (busy loop timed at wait-state speed) and .text.startup/.unlikely/.exit.
@@ -27,9 +29,10 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from gate import slow_hot_lambdas  # noqa: E402
-from stack_depth import ci_files, load_text  # noqa: E402
+from stack_depth import ISR_ROOTS, ci_files, load_text  # noqa: E402
 
 DENY = re.compile(r"^_ZN2k27systick8delay_(us|ms)E")
+ENTRY = re.compile(r"(4poll|4tick|7service|10on_message)E")     # per-tick / per-message entry points (mangled)
 COLD_PREFIX = (".text.startup", ".text.unlikely", ".text.exit")
 ARCHIVE = re.compile(r"(?:.*/)?(lib[^/()]+\.a)\(([^()]+)\)$")
 
@@ -93,6 +96,11 @@ def rank(sections, funcs, syms, edges):
         return sections[i] if i >= 0 and sections[i][1] <= addr < sections[i][1] + sections[i][2] else None
 
     hot = {n for a, _, n in funcs if hot_start <= a < hot_end}
+    marked = set()
+    for a, _, n in funcs:
+        sec = section_of(a) if hot_start <= a < hot_end else None
+        if sec and sec[0].startswith(".text.hot."):
+            marked.add(n)
     dist = dict.fromkeys(hot, 0)
     frontier = sorted(hot)
     while frontier:
@@ -103,11 +111,19 @@ def rank(sections, funcs, syms, edges):
                     dist[t] = dist[f] + 1
                     nxt.append(t)
         frontier = nxt
-    callers = {}
+    isr, todo = set(ISR_ROOTS), list(ISR_ROOTS)
+    while todo:
+        for t in edges.get(todo.pop(), ()):
+            if t not in isr:
+                isr.add(t)
+                todo.append(t)
+    callers, from_marked = {}, set()
     for f, ts in edges.items():
         for t in ts:
             if f in dist and t in dist and dist[f] == dist[t] - 1:
                 callers[t] = callers.get(t, 0) + 1
+            if f in marked:
+                from_marked.add(t)
     nm3 = "\n".join(f"{a:08x} t {n}" for a, _, n in funcs)     # the gate reads "nm" without sizes
     lambdas = {n for _, n in slow_hot_lambdas(nm3, hot_start, hot_end, lo=hot_end)}
     best = {}
@@ -118,9 +134,12 @@ def rank(sections, funcs, syms, edges):
         if sec is None or not sec[0].startswith(".text") or sec[0].startswith(COLD_PREFIX):
             continue
         if n.split(".")[0] in lambdas:
-            key = (0, 0, 0, n)
+            key = (0, -2, 0, 0, n)
+        elif n in isr:
+            key = (0, -1, 0, size.bit_length(), n)
         elif n in dist:
-            key = (dist[n], -callers.get(n, 0), size.bit_length(), n)
+            prio = 2 if ENTRY.search(n) else 1 if n in from_marked else 0
+            key = (dist[n], -prio, -callers.get(n, 0), size.bit_length(), n)
         else:
             continue
         best[sec] = min(best.get(sec, key), key)
