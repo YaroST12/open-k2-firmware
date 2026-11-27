@@ -103,6 +103,7 @@ extern bool g_probe_log_pending;
 extern bool g_reread_log_pending;
 extern bool g_reread_owns_rd;
 extern bool g_reread_made_contract;
+extern bool g_run_left_contract;
 extern std::uint32_t g_reread_release_at;
 extern std::uint8_t g_force_cc;
 extern SopPrimeHook g_sop_prime_hook;

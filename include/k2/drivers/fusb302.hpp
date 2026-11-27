@@ -459,6 +459,9 @@ bool reread_abort();
 // PDO 1 5 V contract inside its linger). A charger-test START and the spoof arming take it over like the self-hold
 // instead of refusing "tool busy" / "Ra refused: contract".
 bool reread_own_hold();
+// A charger-test run has ended (after its rd_for_run(false)): the 5 V contract it leaves for the linger is the K2's own, so the
+// next START's Ra takes it over (pd::run_left_hold). Cleared by the next run's Rd, a user Request or a detach.
+void run_left_mark();
 // Another owner takes the contract (and the Rd) a pd-reread attach made: from here the attach is that owner's, and the
 // re-read's own release timer ([REREAD] attach released) never fires on it. Called by every tool that starts talking on the
 // link after a re-read: sink_request itself (`pd attach`, `pd request`, the identity and unit paths), a PD Stress run start, a

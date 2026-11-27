@@ -132,6 +132,7 @@ bool g_probe_log_pending;
 bool g_reread_log_pending;
 bool g_reread_owns_rd = false;
 bool g_reread_made_contract = false;
+bool g_run_left_contract = false;   // pd::run_left_hold: the 5 V contract on the link is a finished run's leftover
 std::uint32_t g_reread_release_at = 0;
 std::uint8_t g_force_cc = 0;
 SopPrimeHook g_sop_prime_hook = nullptr;

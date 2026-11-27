@@ -2253,6 +2253,85 @@ void clean_up_rd_tests() {
 }
 void spoof_hook_on() { fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {}); }
 
+// A finished charger-test run leaves its own 5 V contract on the link for the 30 s linger (hardware 2026-11-27, Baseus 140W: Done
+// -> Results, then START on the device refused "Ra refused: contract live"). The run's end marks it (run_left_mark) and the next
+// START's Ra takes it over, like a re-read's leftover. A user's `pd attach` / `pd release` after it, or another tool's end
+// (rd_for_run(false) with no mark: PD Stress, twin), still refuses.
+void ready_on_fresh_caps() {
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    for (int i = 0; i < 5; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::active_cc() != 0, true);
+    g_txfifo.clear();
+    send_caps_5v_9v(0);
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);
+    push_frame(0xE0, ctl_msg(3, 1), {});
+    push_frame(0xE0, ctl_msg(6, 2), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+}
+void test_ra_takes_over_a_finished_runs_leftover_contract() {
+    start_attach_to_ready();                 // the run's Rd and its PDO 1 answer
+    trigger_9v();                            // a step above 5 V
+    release_to_5v();                         // the run returns to 5 V (not held)
+    fusb302::rd_for_run(false);              // release_run(): the run is over
+    fusb302::run_left_mark();
+    fusb302::rd_for_run(false);              // START's own release_run() keeps the mark
+    settle_ms(2000);                         // Results -> Review on the device
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));   // the contract is still live (the linger)
+    CHECK_EQ(fusb302::ra_set(true), true);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::None));
+    clean_up_rd_tests();
+
+    start_attach_to_ready();                 // the same leftover, then the user's own `pd attach 9 V` and `pd release` on it:
+    fusb302::rd_for_run(false);              // the 5 V contract is the user's now, not the run's
+    fusb302::run_left_mark();
+    trigger_9v();
+    release_to_5v();
+    settle_ms(2000);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::ra_set(true), false);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
+    clean_up_rd_tests();
+
+    start_attach_to_ready();                 // another tool's end (PD Stress, twin): no mark, still refused
+    trigger_9v();
+    release_to_5v();
+    fusb302::rd_for_run(false);
+    settle_ms(2000);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::ra_set(true), false);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
+    clean_up_rd_tests();
+}
+// The bench shape: the run owned the Ra and cycled its units (unit_detach / unit_attach set the Rd directly). After the take-over
+// the next run's Rd and caps reach a contract again.
+void test_ra_take_over_after_a_spoofed_run_with_unit_cycles() {
+    reread_style_boot();
+    CHECK_EQ(fusb302::ra_set(true), true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    fusb302::ra_run_own();
+    g_reg[0x40] = 0x20;
+    ready_on_fresh_caps();
+    fusb302::unit_detach();                  // the next unit
+    settle_ms(400);
+    g_usb.clear();
+    fusb302::unit_attach(false);
+    ready_on_fresh_caps();
+    trigger_9v();                            // the unit's step above 5 V, then the run's release back to 5 V
+    release_to_5v();
+    fusb302::rd_for_run(false);              // release_run(): Ra mode and Rd off
+    fusb302::run_left_mark();
+    CHECK_EQ(fusb302::ra_active(), false);
+    settle_ms(2000);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::ra_set(true), true);   // the next START
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_usb.clear();
+    ready_on_fresh_caps();                   // the new run's contract on CC2
+    CHECK_EQ(fusb302::ra_active(), true);
+    clean_up_rd_tests();
+}
 // The armed spoof with nobody sinking: Auto-CRC on (SOP' needs the GoodCRC), Rd never. Before: Auto-CRC demand was Rd demand.
 void test_armed_spoof_alone_never_presents_rd() {
     passive_attach();
@@ -5753,6 +5832,8 @@ int main() {
     test_tx_holds_another_frame_from_the_rx_fifo_for_service();
     test_ra_mode_holds_pc13_high_with_rd_on_cc2_only();
     test_ra_mode_refusals_and_explicit_off();
+    test_ra_takes_over_a_finished_runs_leftover_contract();
+    test_ra_take_over_after_a_spoofed_run_with_unit_cycles();
     test_ra_run_release_keeps_ra_until_a_real_detach();
     test_unit_detach_drops_rd_with_the_spoof_armed();
     test_armed_spoof_alone_never_presents_rd();

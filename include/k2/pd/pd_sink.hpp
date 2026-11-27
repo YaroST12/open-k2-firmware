@@ -301,6 +301,11 @@ constexpr bool user_hold(const SinkStatus& s) { return s.held && !s.auto_hold; }
 constexpr bool auto_own_hold(const SinkStatus& s) {
     return s.held && s.auto_hold && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
 }
+// A finished charger-test run's own 5 V contract, left on the link for the linger after its Rd went (`run_left`: the driver's
+// mark, set at the run's end, cleared by the next run's Rd, a user Request or a detach). The next START takes it over like the self-hold (hardware 2026-11-27).
+constexpr bool run_left_hold(const SinkStatus& s, bool run_left) {
+    return run_left && !user_hold(s) && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
+}
 
 // What the sink saw of the Xiaomi (SVID 0x2717) chain and what its last Request met, kept for the charger test's "hunt evidence"
 // (docs/CHARGER_TEST_FLOW.md): a refused 6 A request is explained from it, not guessed. Times are the sink's `now` stamps; 0 =

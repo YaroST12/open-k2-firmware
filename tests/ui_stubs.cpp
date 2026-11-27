@@ -139,15 +139,25 @@ pd::OverLoadFacts over_load_facts() { return g_stub.ol_facts; }
 void legacy_only(bool) {}
 bool ra_set(bool on) {
     if (on == g_stub.ra_on) return true;
+    if (on && g_stub.model_ra) {
+        const pd::SinkStatus& s = g_stub.sink;
+        emkra::Ctx c;
+        c.inline_sink = g_stub.inl;
+        c.contract = s.state != pd::SinkState::Idle && s.state != pd::SinkState::Failed;
+        c.self_hold = pd::auto_own_hold(s) || pd::run_left_hold(s, g_stub.run_left);
+        g_stub.ra_why = emkra::check(c);
+        if (g_stub.ra_why != emkra::Refuse::None) return false;
+    }
     if (on && (g_stub.ra_refuse || g_stub.inl)) return false;
     g_stub.ra_on = on; (on ? g_stub.ra_ons : g_stub.ra_offs)++;
     g_stub.force_line = on ? 2 : g_stub.force_line;   // like the firmware: the attach scan is forced to CC2, only set_force_line(0) frees it
     return true;
 }
 bool ra_active() { return g_stub.ra_on; }
-emkra::Refuse ra_refusal() { return g_stub.inl ? emkra::Refuse::Inline : g_stub.ra_refuse ? emkra::Refuse::Contract : emkra::Refuse::None; }
+emkra::Refuse ra_refusal() { return g_stub.model_ra ? g_stub.ra_why : g_stub.inl ? emkra::Refuse::Inline : g_stub.ra_refuse ? emkra::Refuse::Contract : emkra::Refuse::None; }
 void ra_run_own() { if (g_stub.ra_on) g_stub.ra_owned++; }   // a run takes the Ra mode over (it survives the unit detaches)
 void ra_run_release() {}
+void run_left_mark() { g_stub.run_left = true; }
 void set_force_line(std::uint8_t line) { g_stub.force_line = line; }
 void set_idle_wake(bool on) { g_stub.idle_wake = on; }
 bool idle_wake() { return g_stub.idle_wake; }
@@ -166,6 +176,7 @@ static void set_rd(bool on) {
 }
 bool rd_for_run(bool on) {
     if (on && g_stub.inl) return false;
+    if (on) g_stub.run_left = false;
     if (!on) ra_set(false);   // the Ra mode goes with the run, as in src/drivers/fusb302.cpp
     set_rd(on);
     return true;

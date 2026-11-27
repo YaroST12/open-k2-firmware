@@ -1196,6 +1196,7 @@ void ChargerTestSession::poll(uint32_t now) {
         if (runner_.state() == ct::State::Done || runner_.state() == ct::State::Stopped) {
             emit_end(now);
             release_run();   // the run is over: passive again (Ra mode and the dialog's spoof end with it)
+            fusb302::run_left_mark();   // its 5 V contract lingers: the next START may take it over
             transcap::disarm_if_armed(); transcap::release_unkept();
             freeze_facts();   // the Results grid is the run's, whatever the source does after this
             set_stage(Stage::Results);
@@ -1239,8 +1240,10 @@ void ChargerTestSession::cancel() {
     if (resume_pending_ && resume_rd_) return;   // a page change keeps the resume's Rd: the resume goes on in the background, only BACK on its page ends it
     const auto before = runner_.state();
     runner_.cancel(input(ctx_.now)); invalidate_confirmation();
-    if (runner_.state() != before && (runner_.state() == ct::State::Done || runner_.state() == ct::State::Stopped)) emit_end(ctx_.now);
+    const bool ended = runner_.state() != before && (runner_.state() == ct::State::Done || runner_.state() == ct::State::Stopped);
+    if (ended) emit_end(ctx_.now);
     release_run();
+    if (ended) fusb302::run_left_mark();
     transcap::disarm_if_armed(); transcap::release_unkept();
 }
 // The run is over (Done or Stopped): how it ended and how many rows got a verdict, for the live stream.
