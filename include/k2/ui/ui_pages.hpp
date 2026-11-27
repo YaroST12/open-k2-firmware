@@ -403,6 +403,7 @@ public:
     bool confirm_reattach() const { return confirm_reattach_; }
     uint8_t run_guard() const { return run_guard_; }
     int cursor() const { return selection_; }
+    int listed_step(int row) const { return step_index(row); }   // the test seam: the plan index a Steps row shows (-1: none)
     void invalidate_confirmation();
     void emit_end(uint32_t now);   // run event for a run that just ended (live debug stream)
     void bind_view(ChargerTestPage* v) { view_ = v; }   // the painted half registers itself while it exists
@@ -573,12 +574,15 @@ private:
     // spec_back_steps_: BACK returns to the Steps row it came from.
     uint8_t spec_range_ K2_BSS_INIT(0), spec_pos_ K2_BSS_INIT(0), spec_slot_ K2_BSS_INIT(0);
     bool spec_back_steps_ K2_BSS_INIT(false);
-    // The Steps page opened from a PD Results row lists that row's steps only (picked(): result_layout::row_has on this copy of the
-    // row, its range or fixed levels); any other row lists its protocol family (result_family_, -1 = all).
+    // The Steps page opened from a PD Results line lists the steps behind that line's chips (result_line_, result_layout::line_has),
+    // the Xiaomi row its hunt steps (picked(): result_layout::row_has on this copy of the row); any other row lists its protocol family
+    // (result_family_, -1 = all).
     result_layout::CompactRow result_row_ K2_BSS_ZERO;
+    result_layout::LinePick result_line_ K2_BSS_ZERO;
     char result_label_[10] K2_BSS_ZERO;
-    const result_layout::CompactRow* picked() const;   // result_row_ while the Steps page lists a PD row, else nullptr
-    bool shows(const charger_test::Step&) const;
+    const result_layout::CompactRow* picked() const;   // result_row_ while the Steps page lists a PD or Xiaomi row, else nullptr
+    const result_layout::LinePick* picked_line() const;   // result_line_ while it lists a PD line, else nullptr
+    bool shows(size_t index) const;   // the Steps page lists plan step `index`
     // The identity the next START presents lives in ctx_.cables (the list Tools -> Spoof shares), not here.
     ctcable::Choice run_cable_ K2_BSS_ZERO;        // the identity of the current / last run
     ctcable::Facts run_facts_ K2_BSS_ZERO;         // its VID / PID / limits, for the report card
@@ -770,7 +774,7 @@ private:
     bool spec_open(pdspec::Check &c, specsec::Cell &cell) const;
     const specsec::Apdo *spec_range() const;   // the Steps page's range, when it has spec checks to list
     int range_spec_n() const;                  // ... and how many (0 = none)
-    uint8_t line_range_pos(int line) const;    // the APDO position of a Results line's range chip (0 = not a range line)
+    [[gnu::noinline]] result_layout::LinePick pick_line(int line) const;   // what a Results PD line opens (all zero: not a PD line)
     int delta_row() const { return static_cast<int>(line_n_) + spec_n(); }   // the Changes pseudo-row, when there is one
     void build_results();      // chips layout of the stored run (k2/chargertest/result_layout.hpp), wrapped into display lines
     // The summary line of Results: the best passing mode per protocol family of the stored run ("PD 20V 3A  QC3 12V").

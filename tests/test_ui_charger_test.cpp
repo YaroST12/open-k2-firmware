@@ -2122,6 +2122,26 @@ static void family_offer() {
 }
 // The Results line of the first row called `label`, and what its Steps page must say: how many steps it lists, their tally and the
 // place of the first caution among them. -1 line when no such row. Built from the finished run the way the page builds its grid.
+// The steps a Results line's Steps page lists, as the page picks them: a PD line the steps behind its chips (result_layout::line_pick),
+// any other line its row's (row_has). Built from the finished run the way the page builds its grid.
+static std::vector<bool> line_lists(std::span<const ct::Step> steps, const ctsweep::View& view, int line) {
+    result_layout::CompactGrid g;
+    std::array<result_layout::CompactLine, result_layout::kMaxLines> ln;
+    result_layout::OemNotes oem; oem.headers = false;
+    const size_t n = result_layout::build_compact(g, result_layout::kGridMetrics, ln, steps, oem, view);
+    std::vector<bool> out(steps.size(), false);
+    if (line < 0 || size_t(line) >= n) return out;
+    const auto& cr = g.rows[ln[size_t(line)].row()];
+    const bool pd = cr.kind == result_layout::CompactKind::Pd;
+    result_layout::LinePick p;
+    if (pd) {
+        result_layout::RowTokens rt;
+        result_layout::row_tokens(g, ln[size_t(line)].row(), steps, view, rt);
+        p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u);
+    }
+    for (size_t i = 0; i < steps.size(); ++i) out[i] = pd ? result_layout::line_has(p, steps, i) : result_layout::row_has(cr, steps[i]);
+    return out;
+}
 struct FamilyPick {
     int line = -1;
     unsigned count = 0;
@@ -2152,8 +2172,10 @@ static FamilyPick pick_family(Ui& ui, const char* label) {
     if (pick.line < 0) return pick;
     const auto& row = layout.rows[ln[size_t(pick.line)].row];
     if (!pick.algo) { pick.algo = uint8_t(row.algorithm); pick.pos = row.pos; }
-    for (const auto& s : steps) {
-        if (!result_layout::row_has(row, s)) continue;
+    const auto lists = line_lists(steps, view, pick.line);
+    for (size_t i = 0; i < steps.size(); ++i) {
+        const auto& s = steps[i];
+        if (!lists[i]) continue;
         const bool caution = result_layout::caution(s, view);
         if (caution && pick.first_caution < 0) pick.first_caution = int(pick.count);
         ++pick.count;
@@ -2218,11 +2240,13 @@ static void test_family_steps_scenes() {
             press(ui, Button::Ok, t); calm();
             CHECK_EQ(ui.charger_test_stage(), 7);
             if (ui.charger_test_stage() != 7) { press(ui, Button::Back, t); calm(); continue; }
-            // Only this row's steps: its own range, level family or sweep, not the whole protocol family.
+            // Only this line's steps: its own range with its sweep, its levels, not the whole protocol family.
             unsigned want = 0, swept = 0, ranged = 0;
             result_layout::FamilyTally tally;
-            for (const auto& s : steps) {
-                if (!result_layout::row_has(row, s)) continue;
+            const auto lists = line_lists(steps, view, k);
+            for (size_t i = 0; i < steps.size(); ++i) {
+                const auto& s = steps[i];
+                if (!lists[i]) continue;
                 ++want;
                 (ct::is_sweep(s) ? swept : ranged) += 1;
                 const bool caution = result_layout::caution(s, view);
@@ -2234,7 +2258,7 @@ static void test_family_steps_scenes() {
             }
             CHECK_EQ(want > 0, true);
             bool marked = false;
-            for (size_t i = row.first; i < size_t(row.first) + row.count; ++i) marked = marked || layout.tokens[i].sweep;
+            for (size_t i = ln[size_t(k)].first; i < size_t(ln[size_t(k)].first) + ln[size_t(k)].count; ++i) marked = marked || layout.tokens[i].sweep;
             if (marked) {
                 CHECK_EQ(swept >= 1, true);   // a chip marked S: its Steps page lists the sweep beside the range steps
                 CHECK_EQ(ranged >= 1, true);
@@ -2276,12 +2300,13 @@ static void test_family_steps_scenes() {
         }
     }
 }
-// A family with more steps than the room under its grid header (the PPS ranges of the run: seven steps): the page scrolls its list
+// A line with more steps than the room under its grid header (a PPS range with its deep sweep): the page scrolls its list
 // under the fixed header, at the four rotations; the header stays and the list's last step is reachable.
 static void test_a_long_family_list_scrolls_under_its_header() {
     family_offer();
     Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    ui.charger_test_set_sweep(true);
     review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
@@ -2898,9 +2923,9 @@ static void test_pd_block_scenes() {
             const auto& steps = ui.charger_test_results().steps();
             if (steps.empty() || steps[0].group != ct::Group::Pd) { press(ui, Button::Back, t); continue; }
             shot("steps");
-            unsigned at = 0;   // the EPR entry: where the reason for a skipped or refused level reads
-            for (size_t j = 0; j < steps.size() && steps[j].group == ct::Group::Pd; ++j)
-                if (steps[j].algorithm == ct::Algorithm::Epr) { at = unsigned(j); break; }
+            unsigned at = 0;   // the EPR entry of the line's list: where the reason for a skipped or refused level reads
+            for (int r = 0, j; (j = ui.charger_test_step_index(r)) >= 0; ++r)
+                if (steps[size_t(j)].algorithm == ct::Algorithm::Epr) { at = unsigned(r); break; }
             if (at) {
                 top(ui, t); move(ui, at, t); shot("eprstep");
                 press(ui, Button::Ok, t);
@@ -2913,6 +2938,96 @@ static void test_pd_block_scenes() {
         CHECK_EQ(ui.charger_test_stage(), 6);
         top(ui, t); settle(ui, t);   // the cursor on a label-less line of the block
         for (unsigned k = 1; k < 4; ++k) { top(ui, t); move(ui, k, t); shot(k == 1 ? "cont1" : k == 2 ? "cont2" : "cont3"); }
+    }
+}
+// A line of the Results PD block opens the steps behind its own chips (user, 2026-11-27: "PPS 5-21V" listed every PD step): a range
+// line its APDO's range steps and sweep parts, a fixed line its levels; the head line also the block steps no chip stands for (a folded
+// EPR level, a placeholder). Over a real run every PD step sits on exactly one line. K2_DUMP writes the Steps page of each line kind.
+static void test_a_pd_line_opens_its_own_steps() {
+    const uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    for (const bool epr : {true, false}) for (uint8_t rot = 0; rot < 4; ++rot) {
+        fixture();
+        g_stub.caps.spec_rev = 2; g_stub.caps.epr = epr;
+        g_stub.vbus_ceiling_mv = 36000;   // a converter that follows every request: clean renders
+        if (epr) g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+        g_stub.caps.num_pdos = 9;
+        for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(offer[i]);
+        Ui ui;
+        open(ui); ui.set_rotation(rot, 1100);
+        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        CHECK_EQ(ui.charger_test_stage(), 4);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        uint32_t t = 1500;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        const auto steps = ui.charger_test_results().steps();
+        std::vector<int> owners(steps.size(), 0);
+        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0;
+        unsigned dumped = 0;
+        for (unsigned k = 0; k < 40; ++k) {
+            top(ui, t); move(ui, k, t); settle(ui, t);
+            if (ui.charger_test_cursor() != k) break;   // past the last line
+            press(ui, Button::Ok, t); settle(ui, t);
+            if (ui.charger_test_stage() != 7) continue;
+            std::vector<size_t> listed;
+            for (int r = 0; r < int(ct::kMaxSteps); ++r) {
+                const int i = ui.charger_test_step_index(r);
+                if (i < 0) break;
+                listed.push_back(size_t(i));
+            }
+            const bool pd = !listed.empty() && std::all_of(listed.begin(), listed.end(), [&](size_t i) {
+                return steps[i].group == ct::Group::Pd && !steps[i].hunt; });
+            if (pd) {
+                ++pd_lines;
+                for (size_t i : listed) ++owners[i];
+                // a range line: one APDO, and all of it (its range steps and its sweep parts)
+                int pos = -1; A alg = A::Count; bool fixed = false, mixed = false;
+                for (size_t i : listed) {
+                    const A a = steps[i].algorithm;
+                    if ((a == A::Pps || a == A::SprAvs || a == A::EprAvs) && steps[i].pdo) {
+                        if (pos < 0) { pos = steps[i].pos; alg = a; }
+                        mixed |= steps[i].pos != pos || a != alg;
+                    } else fixed |= (ct::kPdFixedAlgorithms & ct::bit(a)) && steps[i].mv;
+                }
+                CHECK_EQ(mixed, false);
+                if (pos >= 0) {
+                    CHECK_EQ(fixed, false);   // a range line holds no fixed level
+                    ++range_lines;
+                    size_t whole = 0;
+                    for (const auto& s : steps) whole += s.algorithm == alg && s.pos == pos && s.pdo && !s.hunt;
+                    CHECK_EQ(listed.size(), whole);
+                } else ++fixed_lines;
+                bool has_epr = false;
+                for (size_t i : listed) has_epr |= steps[i].algorithm == A::Epr && steps[i].verdict != ct::Verdict::Skip;
+                epr_lines += has_epr;
+                // the renders: a PPS line, an AVS line, a fixed line and the EPR one
+                const char* scene = pos >= 0 ? (alg == A::Pps ? "pps" : alg == A::SprAvs ? "avs" : "epravs") : has_epr ? "epr" : "fixed";
+                const unsigned bit = 1u << (pos < 0 ? (has_epr ? 3 : 4) : alg == A::Pps ? 0 : alg == A::SprAvs ? 1 : 2);
+                if (!(dumped & bit)) {
+                    dumped |= bit;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_%s", epr ? "epr" : "spr", unsigned(rot), scene);
+                    dump_panel(name);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_%s_results", epr ? "epr" : "spr", unsigned(rot), scene);
+                    press(ui, Button::Back, t); settle(ui, t);
+                    dump_panel(name);
+                    continue;
+                }
+            }
+            press(ui, Button::Back, t); settle(ui, t);
+            CHECK_EQ(ui.charger_test_stage(), 6);
+        }
+        CHECK_EQ(pd_lines >= 4u, true);
+        CHECK_EQ(range_lines >= 3u, true);   // two PPS and the SPR AVS APDO (and the EPR AVS one with the EPR cable)
+        CHECK_EQ(fixed_lines >= 1u, true);
+        if (epr) CHECK_EQ(epr_lines, 1u);
+        size_t pd_steps = 0, once = 0;
+        for (size_t i = 0; i < steps.size(); ++i) {
+            if (steps[i].group != ct::Group::Pd || steps[i].hunt) continue;
+            ++pd_steps;
+            once += owners[i] == 1;
+        }
+        CHECK_EQ(once, pd_steps);   // every PD step on exactly one line
     }
 }
 // An answer under what the offer proves (Revision 3.1 beside an SPR AVS APDO, which is 3.2): the headline leads with the offer's version
@@ -7046,6 +7161,7 @@ int main() {
     test_setup_lists_dim_at_ends();
     test_step_label_gallery();
     test_pd_block_scenes();
+    test_a_pd_line_opens_its_own_steps();
     test_readme_frames();
     test_ufcs_results_and_detail_show_the_mode_current();
     test_results_best_line_names_the_best_modes();

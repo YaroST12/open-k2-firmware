@@ -590,6 +590,46 @@ static void test_the_pd_block_owns_every_pd_step_and_the_sweeps() {
     }
     CHECK_EQ(cowners, 1u);
 }
+// A line of the PD block opens the steps behind its own chips (line_pick / line_has): a range line its APDO with its sweep, a fixed line
+// its levels, the head line also the PD steps no chip shows (a folded EPR level, a kind not offered); every PD step sits on exactly one
+// line and no other step on any.
+static void test_a_pd_line_owns_the_steps_behind_its_chips() {
+    auto s = baseus();
+    s.push_back(sweep_step(A::Pps, 7, 3248763456u, V::Pass));
+    s.push_back(step(A::Epr, 28000, V::Pass, 8));
+    s.push_back(step(A::Epr, 36000, V::Skip, 9, 0, ct::Reason::CableLimit));   // folded: no chip
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s);
+    std::vector<rl::LinePick> picks;
+    std::vector<std::string> words;
+    for (size_t k = 0; k < n; ++k) {
+        const auto& cr = g.rows[lines[k].row()];
+        if (cr.kind != rl::CompactKind::Pd) continue;
+        rl::RowTokens rt; rl::row_tokens(g, lines[k].row(), s, {}, rt);
+        picks.push_back(rl::line_pick(rt, lines[k], s, cr.mv & 1u));
+        std::string w;
+        for (unsigned i = lines[k].first(); i < unsigned(lines[k].first()) + lines[k].count(); ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
+        words.push_back(w);
+    }
+    CHECK_EQ(picks.size(), 4u);   // 5 9 12 15 20 | 28 | PPS 6 | PPS 7
+    if (picks.size() != 4) return;
+    CHECK_STR(words[1].c_str(), "28V");
+    const auto owned = [&](size_t line) {
+        std::string out;
+        for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(picks[line], s, i)) out += std::to_string(i) + " ";
+        return out;
+    };
+    CHECK_STR(owned(0).c_str(), "0 1 2 3 4 5 6 15 23 ");    // the five levels, then the Epr / SPR AVS / EPR AVS placeholders, the folded 36 V
+    CHECK_STR(owned(1).c_str(), "22 ");                     // 28 V alone
+    CHECK_STR(owned(2).c_str(), "7 8 9 10 11 ");            // PPS #6: its five range steps
+    CHECK_STR(owned(3).c_str(), "12 13 14 21 ");            // PPS #7: its range steps and its sweep
+    for (size_t i = 0; i < s.size(); ++i) {
+        size_t lines_of = 0;
+        for (size_t k = 0; k < picks.size(); ++k) lines_of += rl::line_has(picks[k], s, i);
+        CHECK_EQ(lines_of, s[i].group == ct::Group::Pd ? 1u : 0u);
+    }
+    CHECK_EQ(rl::line_has(rl::LinePick{}, s, 0), false);   // all zero: no step
+}
 // The compact grid regenerates a row's tokens on demand (row_tokens): the merged chip keeps its mark and verdict there, and the
 // label of a range row never reads "Sweep".
 static void test_a_compact_row_regenerates_the_merged_chip_with_its_mark() {
@@ -2048,6 +2088,7 @@ int main() {
     test_the_merged_chip_is_the_worst_of_its_steps_and_its_sweep();
     test_a_skipped_sweep_leaves_no_mark_and_no_verdict();
     test_the_pd_block_owns_every_pd_step_and_the_sweeps();
+    test_a_pd_line_owns_the_steps_behind_its_chips();
     test_a_compact_row_regenerates_the_merged_chip_with_its_mark();
     test_the_sweep_mark_widens_the_chip_by_its_gap_and_glyph();
     test_a_sweep_chip_takes_its_tone_from_the_sweep();

@@ -393,22 +393,30 @@ void tag(TokenBuf& b, const ct::Step& x) {
         }
 }
 // The plan runs the fixed levels from the top voltage down, the grid reads them left to right ascending: chips go out in
-// (voltage, plan index) order, one selection pass per chip (at most kMaxSteps steps, no scratch array). `algs` = the algorithms
-// whose levels share the run (ct::kPdFixedAlgorithms). `fold`: an EPR level that was skipped (cable, refused, over the monitor
+// (voltage, plan index) order, one selection pass per chip (at most kMaxSteps steps, no scratch array) over the levels of every
+// fixed PD algorithm (ct::kPdFixedAlgorithms). `fold`: an EPR level that was skipped (cable, refused, over the monitor
 // cap) has no chip; a listed one (a Light run) keeps its pass look. The reasons stay on the block's Steps page.
-[[gnu::noinline]] void fixed_row(TokenBuf& b, std::span<const ct::Step> s, uint32_t algs, bool fold) {
-    uint32_t done = 0;   // the sort key of the chip emitted last; keys are unique and start above 0
+bool fixed_chip(const ct::Step& x, bool fold) {
+    if (!(ct::kPdFixedAlgorithms >> unsigned(x.algorithm) & 1) || !x.mv || x.hunt) return false;   // a Xiaomi row step is a row of its own (probe_row)
+    return !(fold && x.algorithm == A::Epr && x.verdict == ct::Verdict::Skip && !noted(x));
+}
+uint32_t fixed_key(const ct::Step& x, size_t i) { return (uint32_t(x.mv) << 10) | uint32_t(i); }
+// The fixed chip after sort key `done` (0: the first): its key, or 0 when there is none. Keys are unique and start above 0.
+[[gnu::noinline]] uint32_t next_fixed(std::span<const ct::Step> s, bool fold, uint32_t done, const ct::Step** out = nullptr) {
+    uint32_t best = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (!fixed_chip(s[i], fold)) continue;
+        const uint32_t key = fixed_key(s[i], i);
+        if (key > done && (!best || key < best)) { best = key; if (out) *out = &s[i]; }
+    }
+    return best;
+}
+[[gnu::noinline]] void fixed_row(TokenBuf& b, std::span<const ct::Step> s, bool fold) {
+    uint32_t done = 0;   // the sort key of the chip emitted last
     for (;;) {
         const ct::Step* next = nullptr;
-        uint32_t best = UINT32_MAX;
-        for (size_t i = 0; i < s.size(); ++i) {
-            const auto& x = s[i];
-            if (!(algs >> unsigned(x.algorithm) & 1) || !x.mv || x.hunt) continue;   // a Xiaomi row step is a row of its own (probe_row)
-            if (fold && x.algorithm == A::Epr && x.verdict == ct::Verdict::Skip && !noted(x)) continue;
-            const uint32_t key = (uint32_t(x.mv) << 10) | uint32_t(i);
-            if (key > done && key < best) { best = key; next = &x; }
-        }
-        if (!next) return;
+        const uint32_t best = next_fixed(s, fold, done, &next);
+        if (!best) return;
         done = best;
         Token* k = b.token(true, tone(*next));
         if (!k) return;
@@ -474,7 +482,7 @@ unsigned tone_rank(Tone t) {
 // The PD block: the fixed levels of every PD algorithm ascending, then the PPS ranges, the SPR AVS ranges and the EPR AVS ranges, one chip
 // per APDO in plan order. A kind the source never offered has no chip (its steps carry no PDO).
 [[gnu::noinline]] void pd_row(TokenBuf& b, std::span<const ct::Step> s, const ctsweep::View& v, bool fold) {
-    fixed_row(b, s, ct::kPdFixedAlgorithms, fold);
+    fixed_row(b, s, fold);
     for (const A a : {A::Pps, A::SprAvs, A::EprAvs}) {
         uint32_t seen = 0;   // PDO slots already looked at
         for (const auto& x : s) {
@@ -1043,6 +1051,43 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
         break;
     }
     }
+}
+
+LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const ct::Step> s, bool fold) {
+    LinePick p;
+    p.fold = fold;
+    p.rest = line.head();
+    unsigned before = 0, on = 0;   // fixed chips before the line, on it
+    for (unsigned k = 0; k < row.count; ++k) {
+        const Token& t = row.toks[k];
+        const bool here = k >= line.first() && k < unsigned(line.first()) + line.count();
+        if (t.kind) {
+            if (t.mv < 16) p.ranges = uint16_t(p.ranges | 1u << t.mv);
+            if (here) p.pos = uint8_t(t.mv);
+        } else if (t.chip && t.mv) {
+            before += k < line.first();
+            on += here;
+        }
+    }
+    uint32_t key = 0;
+    for (unsigned n = 0; on && n < before + on; ++n) {   // the chips come out in fixed_row's order: walk to the line's first and last
+        key = next_fixed(s, fold, key);
+        if (!key) break;
+        if (n == before) p.lo = key;
+        p.hi = key;
+    }
+    return p;
+}
+bool line_has(const LinePick& p, std::span<const ct::Step> s, size_t i) {
+    if (i >= s.size()) return false;
+    const ct::Step& x = s[i];
+    if (x.hunt || ct::group(x.algorithm) != ct::Group::Pd) return false;
+    if (kind_of(x.algorithm) && x.pdo && x.pos < 16 && (p.ranges >> x.pos & 1)) return x.pos == p.pos;   // an APDO's steps and sweep
+    if (fixed_chip(x, p.fold)) {
+        const uint32_t k = fixed_key(x, i);
+        return p.lo && p.lo <= k && k <= p.hi;
+    }
+    return p.rest;
 }
 
 bool row_has(const Row& r, const ct::Step& s) {

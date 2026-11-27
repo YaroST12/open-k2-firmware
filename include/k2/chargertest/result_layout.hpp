@@ -293,6 +293,21 @@ bool row_has(const CompactRow&, const charger_test::Step&);
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);
 void row_tokens(const CompactGrid&, size_t row, std::span<const charger_test::Step>, const ctsweep::View&, RowTokens& out);
+// One line of the PD block as its Steps page opens it: the steps behind that line's chips (a range line: its APDO's range steps and sweep
+// parts; a fixed line: its levels), and on the block's head line also the PD steps no chip stands for (an EPR level the fold dropped, a
+// placeholder of a kind not offered, a revision row), so every PD step sits on exactly one line. A value taken when the line opens, so
+// a rotation's re-wrap does not move it. All zero: no step.
+struct LinePick {
+    uint32_t lo = 0, hi = 0;   // the sort keys (level << 10 | plan index) of the line's first and last fixed chip: lo > hi or 0, none
+    uint16_t ranges = 0;       // the row's APDO slots that have a range chip (bit = PDO position)
+    uint8_t pos = 0;           // the line's range chip: its APDO slot (0: none)
+    bool rest = false;         // the head line
+    bool fold = false;         // the row's fold (CompactRow::mv bit 0): which EPR levels have a chip
+};
+// `row` = row_tokens() of the PD block, `line` one of its lines.
+LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const charger_test::Step>, bool fold);
+// Does plan step `index` sit on the picked line? The steps must be the ones line_pick() read.
+bool line_has(const LinePick&, std::span<const charger_test::Step>, size_t index);
 // A level row's Results footer (at most kFooterChars): "<label>: up to 120W claimed" (the top claimed level; "20W claimed" for a
 // one-level row), "<label>: 50-120W not reached" (the ladder ran, no level claimed), "<label>: 50-120W not tested". The label
 // goes when the words would not fit beside it. Empty for any other row kind.
