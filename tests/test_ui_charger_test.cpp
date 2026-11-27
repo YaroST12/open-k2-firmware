@@ -328,6 +328,7 @@ constexpr int kSavedRoom = kit::kTailX - 40 - 8 - kit::kTextX;   // a saved clon
 constexpr int kNoTailRoom = kTwinContentW - ListView::kBarW - kit::kTextX;   // a row with no rating column and no tail: up to the scroll lane
 constexpr int kNextPillRoom = kit::kTailX - pill_width(text_cells("NEXT")) - kit::kTailGap - kit::kTextX;   // room beside a NEXT pill
 static void check_text_at(const Font& font, int y, std::string_view text, uint16_t color, uint16_t bg, int x0 = kit::kTextX) {
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
     gfx_text(kContent0, font, x0, y, text, color, bg);
@@ -392,6 +393,7 @@ static void check_row_pill(int row, std::string_view tag, uint16_t color, uint16
     const int16_t px0 = static_cast<int16_t>(kit::kTailX - pw);
     const int y = row_top(row, open, y0);
     const int16_t py = static_cast<int16_t>(y + 1 + (kit::kRowH - 1 - kPillH) / 2);
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
     gfx_fill(kContent0, px0, py, pw, kPillH, tint);
@@ -849,6 +851,7 @@ static void test_armed_marker_is_shared_with_tools_spoof() {
 }
 // The footer message line (what a refused START says) as the panel shows it.
 static bool footer_says(std::string_view text, uint16_t color) {
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     // Option B: the message is the floating toast pill over the bottom of the content surface. Draw the same pill on a copy
     // of the panel and compare the whole panel: identical means the pill (frame, fill, words) is already there.
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
@@ -1080,6 +1083,7 @@ static void test_self_powered_review_note() {
 constexpr int kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
 // The START ticket as the kit draws it with the hint under it: compared over the cell's rows on a copy of the panel.
 static bool start_cell_says(std::string_view hint) {
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> keep;
     std::copy_n(g_panel, keep.size(), keep.begin());
     kit::ActionCell ref;
@@ -2094,6 +2098,7 @@ static void test_a_deep_run_lists_its_transitions_from_the_engine() {
 // The Running header's counter beside the bar: executed rows done of executed rows (result_layout::run_progress), the numbers the
 // bar draws. A plan-time skip (a level the K2's own ceiling cannot reach) is no work: it is in neither number.
 static bool counter_says(std::string_view text) {
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
     gfx_text(kContent0, kSmall, runlay::kMargin, runlay::kStripY, text, kText, kBg);
@@ -2752,6 +2757,7 @@ static void test_steps_rows_show_whole_labels() {
             for (int yy = y; yy < y + kSmall.height; ++yy)
                 for (int x = kit::kTextX; x < kit::kTextX + w; ++x) seen.push_back(PANEL[yy * LCD_WIDTH + x] != bg);
             if (std::count(seen.begin(), seen.end(), 1) == 0) continue;   // a blank row below the last step
+            const OverlapProbe probe;   // draws each label to compare: invisible to the overlap guard
             std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> keep;
             std::copy_n(g_panel, keep.size(), keep.begin());
             bool matched = false;
@@ -4838,6 +4844,7 @@ static unsigned run_bar_px() {
 }
 // One text painted over the screen the way the page paints it, compared, undone: does the screen show it there, in that ink?
 static bool text_at(const Font& f, int x, int y, std::string_view t, uint16_t ink) {
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
     k2::ContentViewport::Pause direct;   // called from inside a tick too (an engine's start), where a viewport may be mapping
@@ -4851,6 +4858,7 @@ static bool text_at(const Font& f, int x, int y, std::string_view t, uint16_t in
 }
 // Does the step chip name `words` (a stage, a step)? Painted the way the page paints it, inside its rim.
 static bool chip_says(std::string_view words) {
+    const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
     {
@@ -5594,6 +5602,17 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
     };
     unsigned banded = 0, tails = 0, want_tails = 0, after_band = 0;
     unsigned early_checked = 0, early_bad = 0;
+    // dump (the make rule's K2_DUMP): every walk level and the first row after each walk is a checked frame in this rotation, so a
+    // plain <-> fine hero switch (the 48 px cells, the font-24 tail, the unit's place) that leaves ink behind fails the run
+    unsigned frames = 0;
+    char frame_ctx[48];
+    const auto frame_check = [&](const char* what) {
+        if (!dump) return;
+        std::snprintf(frame_ctx, sizeof frame_ctx, "walk_%s_rot%u_%s", pps21 == 0xC1A42164 ? "pps5a" : "pps325", unsigned(rot), what);
+        k2::trunc::context(frame_ctx);
+        k2::trunc::settled();
+        ++frames;
+    };
     unsigned walks = 0, levels = 0, bad_phase = 0, bad_target = 0, flat = 0, after_bad = 0, after_checked = 0, bad_cells = 0, bad_passed = 0;
     unsigned err_checked = 0, bad_err = 0;
     int prev_top = -1, prev_n = -1, prev_q = 0;
@@ -5607,6 +5626,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
         if (!w.active) {
             if (in_walk) {   // the row after the walk: its graph names no walk level
                 for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
+                frame_check("after");
                 ++after_checked;
                 after_band += !rot && band_px() != 0;
                 if (!rot) for (unsigned n = 0; n <= ct::kStepWalkCount; ++n) {
@@ -5632,6 +5652,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
         const ct::WalkLive w2 = r.walk_live();
         if (!w2.active || w2.n != w.n) { prev_n = -1; continue; }
         for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
+        frame_check("level");
         ++levels;
         if (!rot) {
             StrBuf<16> p; p.put("Walk ").put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
@@ -5690,6 +5711,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164
     std::printf("[walk] rot %u: levels with a band %u, hero tail as expected %u/%u (%u with a tail), after-walk rows with a band %u/%u\n",
                 unsigned(rot), banded, tails, levels, want_tails, after_band, after_checked);
     std::printf("[walk] rot %u: error = hero - set on %u levels, %u wrong\n", unsigned(rot), err_checked, bad_err);
+    if (dump) { std::printf("[walk] rot %u: %u frames checked for overlaps\n", unsigned(rot), frames); CHECK_EQ(frames >= levels + after_checked, true); }
     if (!rot) { CHECK_EQ(err_checked > 0, true); CHECK_EQ(bad_err, 0u); }
     if (!rot) { CHECK_EQ(banded, levels); CHECK_EQ(tails, levels); CHECK_EQ(bad_cells, 0u); CHECK_EQ(bad_passed, 0u); CHECK_EQ(after_band > 0, true); }
     if (!rot) { CHECK_EQ(early_checked > 0, true); CHECK_EQ(early_bad, 0u); }

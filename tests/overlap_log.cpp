@@ -123,6 +123,12 @@ void overlap_reset() {
     std::fill(std::begin(g_lcd_owner), std::end(g_lcd_owner), 0u);
 }
 
+OverlapProbe::OverlapProbe() : panel_(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT), owner_(std::begin(g_lcd_owner), std::end(g_lcd_owner)) {}
+OverlapProbe::~OverlapProbe() {
+    std::copy(panel_.begin(), panel_.end(), g_panel);
+    std::copy(owner_.begin(), owner_.end(), g_lcd_owner);
+}
+
 void overlap_enable() {
     trunc::set_text_hook(on_text);
     trunc::set_frame_hook(check_frame);

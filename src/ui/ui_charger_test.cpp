@@ -3299,7 +3299,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     const Counts all = counts(r);
     const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
-    const runview::Strip sl = runview::strip_layout(work.done, work.total, n, secs, c.w);
+    const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
     const kit::Verdict fail_v = !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail;
     uint32_t ssig = mix_u32(mix_u32(work.done, work.total), (uint32_t(sl.tier) << 16) | uint16_t(sl.clock_x));
     for (unsigned v : n) ssig = mix_u32(ssig, v);
@@ -3308,7 +3308,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     if (ssig != cell_sig_[0] && bg.admit(c.w * 18 + 900)) {
         cell_sig_[0] = ssig;
         cell_sig_[1] = 0;   // the clock paints again where the layout puts it
-        gfx_fill(c, 0, runlay::kStripY, sl.clock_x, 18, kBg);
+        gfx_fill(c, 0, runlay::kStripY, c.w, 18, kBg);   // the clock's box too: a tier change moves it and changes its font
         t.put_u32(work.done).put_char('/').put_u32(work.total);
         gfx_text(c, kSmall, runlay::kMargin, runlay::kStripY, t.view(), kText, kBg);
         static constexpr kit::Verdict kGlyph[3] = {kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Skip};
@@ -3323,8 +3323,9 @@ void ChargerTestPage::paint_running(uint32_t now) {
     }
     t.clear();
     runview::put_clock(t, secs);
-    put_line(c, sl.tier >= 2 ? kLabelFont : kSmall, sl.clock_x, static_cast<int16_t>(runlay::kStripY + (sl.tier >= 2 ? 3 : 0)), t.view(), kDim,
-             static_cast<unsigned>(t.view().size()), cell_sig_[1], false, false, &bg);
+    if (ssig == cell_sig_[0])   // never at a layout the strip has not laid (and erased) yet
+        put_line(c, sl.tier >= 2 ? kLabelFont : kSmall, sl.clock_x, static_cast<int16_t>(runlay::kStripY + (sl.tier >= 2 ? 3 : 0)), t.view(), kDim,
+                 runview::kClockCells, cell_sig_[1], true, false, &bg);
     if (bg.admit(prog_.cost(static_cast<int>(work.done), static_cast<int>(work.total)))) prog_.set(static_cast<int>(work.done), static_cast<int>(work.total));
     // 3. the phase line: what the run is doing (a PD retry names its try) left, the limit the charger announced right
     {
