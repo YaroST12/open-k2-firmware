@@ -47,10 +47,10 @@ struct Font {
     uint8_t  zmax;     // zero-run limit of this font's pixel coding (1..15), see Glyph
 };
 
-/* 12 px, 102 glyphs, advance 6, ascent 9, descent 3 */
+/* 12 px, 105 glyphs, advance 6, ascent 9, descent 3 */
 extern const Font font_12;
 
-/* 16 px, 103 glyphs, advance 8, ascent 12, descent 4 */
+/* 16 px, 106 glyphs, advance 8, ascent 12, descent 4 */
 extern const Font font_16;
 
 /* 24 px, 103 glyphs, advance 12, ascent 19, descent 5 */

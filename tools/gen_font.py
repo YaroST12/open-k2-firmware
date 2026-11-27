@@ -50,6 +50,10 @@ EXTRA = ["°", "·", "×", "Ω", "←", "↑", "→", "↓"]
 # Glyph sets: 12 px (panel labels, pills, footers), 16 px and 24 px (body, headings).
 SET_12 = ASCII + ["·", "°", "×", "Ω", "↑", "→", "↓"]   # → for the ramp labels ("PPS 11→8V")
 SET_16 = ASCII + EXTRA
+SET_24 = SET_16
+# plus-minus, delta, target: the Running graph's window and error labels ("◎28V±1.4", "Δ-12mV")
+SET_12 += ["±", "Δ", "◎"]
+SET_16 = SET_16 + ["±", "Δ", "◎"]
 # Big meter digits only: units are drawn in the 24 px font, so the set stays at digits, '.', '-', ' '.
 SET_48 = list("0123456789.- ")
 # Home hero digits (VBUS / IBUS, 5 characters = 160 px): the same set at 64 px.
@@ -59,7 +63,7 @@ SET_64 = SET_48
 FONTS = [
     ("font_12", 12, SET_12, "spleen-12"),
     ("font_16", 16, SET_16, "spleen-16"),
-    ("font_24", 24, SET_16, "spleen-24"),
+    ("font_24", 24, SET_24, "spleen-24"),
     ("font_48", 48, SET_48, "spleen-48"),
 ]
 
@@ -313,7 +317,7 @@ def encode_font(f):
 # Per role: (digit advance in px that the UI layout assumes, maximum line height). The line height is
 # ascent + descent over the glyph set; the 48 px role is digits only, so its cap is the digit height.
 ROLES = {12: (6, 12), 16: (8, 16), 24: (12, 24), 48: (24, 32), 64: (32, 40)}
-ROLE_CHARS = {12: SET_12, 16: SET_16, 24: SET_16, 48: SET_48, 64: SET_64}
+ROLE_CHARS = {12: SET_12, 16: SET_16, 24: SET_24, 48: SET_48, 64: SET_64}
 ROLE_ORDER = (12, 16, 24, 48, 64)
 DIGIT_ROLES = (48, 64)   # digits-only roles: the height cap is the digit height above the baseline
 # Weight axis per role: small text is a touch heavier so thin stems keep their contrast on the panel.
@@ -328,8 +332,9 @@ WHITE_POINT = 0.9      # rasteriser coverage that already counts as full ink: a 
                        # 0.85..0.95 and must still reach the pure foreground colour, not a shade of it
 HINT = "light"        # FreeType light auto-hinter: snaps stems and the baseline to whole pixels vertically
 BORROWED = "←↑→↓"      # glyphs Atkinson Mono lacks, rasterised from BORROW_TTF at the same cell width
+DRAWN = "◎"           # glyphs neither face has in the wanted shape: drawn here (draw_target)
 PARAMS = repr((ROLES, {r: "".join(c) for r, c in ROLE_CHARS.items()}, ROLE_WGHT, MAX_OVERSHOOT, GAMMA, HINT,
-               BORROWED, LINE_BOX, WHITE_POINT))
+               BORROWED, LINE_BOX, WHITE_POINT, DRAWN))
 
 
 class Outline:
@@ -421,6 +426,27 @@ def fit_cell(w, left, rows, adv):
     return w - cut_l - cut_r, left + cut_l, keep, max((max(r) for r in lost if r), default=0)
 
 
+def draw_target(adv, cap):
+    """The target mark: a ring one cell wide with a centre dot, centred on the digit height (cap = digit top above
+    the baseline), 4x supersampled. Returns (w, h, left, top, level rows)."""
+    d, ss = adv, 4
+    r_out, r_in, r_dot = d / 2.0, d / 2.0 - max(1.0, d / 7.0), max(0.75, d / 7.0)
+    top = int(round(cap / 2.0 + d / 2.0))
+    rows = []
+    for y in range(d):
+        row = []
+        for x in range(d):
+            hit = 0
+            for sy in range(ss):
+                for sx in range(ss):
+                    px, py = x + (sx + 0.5) / ss - d / 2.0, y + (sy + 0.5) / ss - d / 2.0
+                    rr = (px * px + py * py) ** 0.5
+                    hit += r_in <= rr <= r_out or rr <= r_dot
+            row.append(hit * 255 // (ss * ss))
+        rows.append(row)
+    return crop_levels(to_levels(rows), 0, top)
+
+
 def build_outline_font(role, main, borrow):
     """One role of the Atkinson set -> font dict of uncompressed levels (see levels_font; encode_font codes
     it). `main` is the face pinned at the role's weight, `borrow` the face the BORROWED glyphs come from."""
@@ -435,6 +461,10 @@ def build_outline_font(role, main, borrow):
     for ch in chars:
         if ch == " ":
             ink.append((ch, 0, 0, 0, 0, []))
+            continue
+        if ch in DRAWN:
+            main.set_size(ppem)
+            ink.append((ch,) + draw_target(adv, main.load("0")[2]))
             continue
         src, size = (main, ppem) if main.has(ch) else (borrow, borrow_ppem)
         if src is borrow:

@@ -4,8 +4,8 @@
 # tests/test_font_decode.cpp decodes the shipped tables against.
 # font <px> <count> <adv> <ascent> <descent> <height> ppem <p> wght <w> borrowed <cp,..|->
 # glyph <codepoint> <w> <h> <left> <top>, then h rows
-# Input stamp effb3bbba40697e3
-font 12 102 6 9 3 12 ppem 9.8 wght 500 borrowed 8593,8594,8595
+# Input stamp ff7d01a2db7e36cb
+font 12 105 6 9 3 12 ppem 9.8 wght 500 borrowed 8593,8594,8595
 glyph 32 0 0 0 0
 glyph 33 2 7 2 7
 9C
@@ -702,6 +702,12 @@ glyph 176 4 3 1 7
 1BC3
 6859
 1BC3
+glyph 177 6 5 0 5
+007A00
+6EFFE8
+007A00
+004500
+6FFFF9
 glyph 183 2 2 2 4
 79
 AD
@@ -711,6 +717,14 @@ BC9D1
 0EF20
 9DBC1
 82081
+glyph 916 6 7 0 7
+00CE00
+01FE40
+06CA90
+0B75D0
+0F20F2
+5D00B8
+AFFFFD
 glyph 937 6 7 0 7
 08FFA1
 6D21B9
@@ -745,7 +759,14 @@ glyph 8595 6 8 0 8
 7A3D3D
 0ACEE5
 008E40
-font 16 103 8 12 4 16 ppem 12.9 wght 450 borrowed 8592,8593,8594,8595
+glyph 9678 6 6 0 6
+0AFFA0
+AB22BA
+F2992F
+F2992F
+AB22BA
+0AFFA0
+font 16 106 8 12 4 16 ppem 12.9 wght 450 borrowed 8592,8593,8594,8595
 glyph 32 0 0 0 0
 glyph 33 2 9 3 9
 BD
@@ -1640,6 +1661,14 @@ glyph 176 4 4 2 9
 B53D
 B63D
 3DE5
+glyph 177 8 7 0 7
+0009B000
+0009B000
+2FFFFFF5
+033AC331
+0009B000
+14444441
+2FFFFFF5
 glyph 183 3 3 3 5
 110
 DF1
@@ -1652,6 +1681,17 @@ glyph 215 6 7 1 7
 0AFDC1
 8F32EA
 240024
+glyph 916 8 10 0 10
+000DF000
+002FF500
+007DCA00
+00C97E00
+01F42F30
+05F00E80
+0AB009C0
+0E7005F1
+3F5444F6
+8FFFFFFB
 glyph 937 8 10 0 10
 01AFFC20
 0CD54BE1
@@ -1706,6 +1746,15 @@ glyph 8595 8 11 0 10
 00BFFF50
 0009F400
 00001000
+glyph 9678 8 8 0 8
+04CFFC40
+4FA55AF4
+CA0220AC
+F52FF25F
+F52FF25F
+CA0220AC
+4FA55AF4
+04CFFC40
 font 24 103 12 19 5 24 ppem 19.3 wght 400 borrowed 8592,8593,8594,8595
 glyph 32 0 0 0 0
 glyph 33 4 13 4 13
