@@ -5502,7 +5502,8 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
 }
 // The PD spec stage judges a level point once it has settled the way a row does (Runner::spec_settled): never while an unloaded output
 // is still falling to it, green once it has held its band, red once a point that stays out of its band passes the row's Requesting
-// timeout. The harness ramps VBUS like an unloaded output (kRampMvPerS, the stub's own jumps undone) and holds a point by answering its
+// timeout. The harness ramps VBUS like an unloaded output (kRampMvPerS, the stub's own jumps undone) through the whole stage, every
+// kind (the engine's guard holds the old level while a PPS fall comes down), and holds a point by answering its
 // Request late (the engine waits for the Accept; the sink's contract is already Ready), so a fixed point stays on screen long enough to
 // check it like a row: the window is its level +- vSrcNew, the PDO's cell framed, the limit shown, the error judged. K2_DUMP: the first
 // held point of each kind in all four rotations, spec_stage_<kind>_rot<r> (one point per kind, the same one in every rotation).
@@ -5532,7 +5533,6 @@ static void test_a_spec_point_is_judged_once_settled() {
     auto last_req = g_stub.requests;
     int32_t vbus = 5000, target = 5000, offset = 0;   // the source's output, the level it goes to, how far it stays off the level asked
     bool hold = false, held = false;        // hold: the next Request is answered late; held: one is waiting for its answer
-    bool ramp = true;                       // the slow output (the fall and the drop); the other points jump like the stub's converter
     uint32_t last_t = 1400, asked_at = 0;   // asked_at: a Request the next tick answers (the loop may hold it first)
     const auto tick = [&](uint32_t t) {
         if (asked_at) {
@@ -5548,7 +5548,7 @@ static void test_a_spec_point_is_judged_once_settled() {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; asked_at = t; }
         if (spec) {   // the output ramps to it instead
             const int32_t step = int32_t(kRampMvPerS * int64_t(t - last_t) / 1000);
-            vbus = !ramp ? want : want > vbus ? std::min(want, vbus + step) : std::max(want, vbus - step);
+            vbus = want > vbus ? std::min(want, vbus + step) : std::max(want, vbus - step);
             g_stub.pm.vbus_mv = g_stub.pm_fast_mv = vbus;
         } else {
             vbus = target = g_stub.pm.vbus_mv;
@@ -5644,9 +5644,6 @@ static void test_a_spec_point_is_judged_once_settled() {
             }
             if (hold) answer(now);
             offset = 0;
-            // The other kinds jump: with the slow output through the PPS series the engine stops on Overvoltage (a measured 11 -> 3.3 V
-            // move that misses its band re-arms the guard from the new contract while VBUS still falls; ROADMAP Current bugs).
-            ramp = false;
             phase = Kinds;
             continue;
         }
@@ -5654,8 +5651,8 @@ static void test_a_spec_point_is_judged_once_settled() {
             const unsigned bit = p.what == ct::SpecWhat::Avs ? (p.pos >= 8 ? 8u : 4u) : p.what == ct::SpecWhat::Pps ? 2u : p.mv > 20000 ? 16u : 1u;
             if (!(dumped & bit)) {
                 hold = true;
-                const uint32_t t0 = now;
-                while (now - t0 < 4000 && !r.spec_settled() && same(r.spec_point(), p)) tick(now += 20);
+                const uint32_t t0 = now, ramp_ms = uint32_t(std::abs(int32_t(p.mv) - from_mv) * 1000 / kRampMvPerS);   // the slow output's way there
+                while (now - t0 < ramp_ms + 4000 && !r.spec_settled() && same(r.spec_point(), p)) tick(now += 20);
                 CHECK_EQ(held, true);
                 if (r.spec_settled() && same(r.spec_point(), p)) {
                     for (int i = 0; i < 40; ++i) tick(now += 20);   // the hero's next beat carries the judged reading

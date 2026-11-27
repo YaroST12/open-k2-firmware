@@ -1125,6 +1125,55 @@ void pps_overshoot_fails_low_levels() {
 
 // An unloaded source that falls at 20 mV/ms: the down slam (7.7 V) takes 390 ms, past tPpsSrcTransLarge, and a 500 mV step down
 // 30 ms, past tPpsSrcTransSmall; the run waits for each level before the next move, so the later moves stay clean.
+// An unloaded PPS output falling at 6 V/s: the 11 -> 3.3 V slam misses its band inside the capture and the next move waits for VBUS
+// (go()). The overvoltage guard keeps the old level (11 V) while VBUS comes down, so the run ends Done, the whole stage too. A
+// genuine overshoot above the old level on the way down still stops at once; an output that never comes down stops once the
+// bounded fall hold (kSettleMaxMs) has run out.
+void slow_pps_fall_keeps_the_old_guard() {
+    for (const bool all : {false, true}) {
+        Sim m;
+        if (all) typical(m); else m.list({fixed(5000), pps(3300, 11000)});
+        m.fall = 6;
+        m.early_psrdy_ms = 20;   // the source's PS_RDY once its converter is set, VBUS still on its way (the contract moves first)
+        Engine e(m);
+        CHECK_COND(e.start(0, all ? 0xFF : bit(Family::Pps)) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        if (e.stop() != Stop::Done) std::printf("  slow fall (%s): stop=%d t=%u\n", all ? "all" : "pps", int(e.stop()), unsigned(m.t));
+    }
+    // After the 11 -> 3.3 V contract, VBUS still near 11 V: (0) it jumps to 14 V, above 11 V + 10 % + 1 V: stopped within the guard's
+    // polls; (1) it stays flat there: the window reads it settled off its level, the next step's guard stops it; (2) it falls at 1 V/s
+    // (never settled in the window) and stalls in the Settle that follows: the old level is held for kSettleMaxMs, then stopped.
+    for (const int kind : {0, 1, 2}) {
+        Sim m;
+        m.list({fixed(5000), pps(3300, 11000)});
+        m.fall = 6;
+        m.early_psrdy_ms = 20;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Pps)) == StartResult::Ok);
+        std::uint32_t at = 0, stopped = 0;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (!at && m.s.pos == 2 && m.s.mv == 3300 && m.v > 9000) {
+                at = t;
+                if (kind == 0) m.v = m.vt = 14000;
+                if (kind == 1) m.vt = m.v;
+                if (kind == 2) m.rate = 1;
+            }
+            if (at && !stopped && e.stop() != Stop::None) stopped = t;
+            if (kind == 2 && at && !stopped && t - at > 1000) m.ramp_at = t + 2;   // stalled until the stop (the restore then falls)
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Overvoltage);
+        CHECK_COND(at != 0);
+        const std::uint32_t after_ms = stopped - at;
+        if (kind == 0) CHECK_COND(after_ms <= 5);
+        if (kind == 1) CHECK_COND(after_ms > 5 && after_ms <= kPostLargeUs / 1000 + 500);
+        if (kind == 2) CHECK_COND(after_ms > kSettleMaxMs && after_ms <= kSettleMaxMs + 2000);
+        std::printf("  fall guard (%d): stop=%d %u ms after\n", kind, int(e.stop()), unsigned(after_ms));
+    }
+}
+
 void slow_pps_fall_fails_the_band() {
     Sim m;
     m.list({fixed(5000), pps(3300, 11000)});
@@ -1717,6 +1766,7 @@ int main() {
     pps_status_answers();
     pps_overshoot_fails_low_levels();
     slow_pps_fall_fails_the_band();
+    slow_pps_fall_keeps_the_old_guard();
     avs_sweep_and_caps_note();
     full_20mv_sweep_option();
     pps_ps_rdy_wire_allowance();
