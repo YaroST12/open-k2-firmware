@@ -3020,7 +3020,7 @@ void ChargerTestPage::reset_graph(uint32_t key) {
     }
     g.sc_lo = sc.lo_mv;
     g.sc_hi = sc.hi_mv;
-    if (!g.sweep && g.hi >= g.lo) {
+    if (!g.sweep && g.hi >= g.lo && g.centred) {   // a VOOC row asks for nothing (4.25-12.1 V passes): no band to aim at
         const runview::Rows rw = runview::band_rows(g.lo, g.hi, sc, runlay::kGraphH);
         g.band_t = static_cast<int16_t>(rw.top);
         g.band_b = static_cast<int16_t>(rw.bottom);
