@@ -133,8 +133,6 @@ void open_stores() {
     init_rings();
 }
 
-ReclaimResult reclaim(bool) { return {}; }
-
 fsmaint::Check check() {
     const scratch::Lease lease("fs.check");   // k2-plain: scratch owner tag
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);

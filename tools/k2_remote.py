@@ -1081,16 +1081,14 @@ SAVE_STORES = ("none", "cards", "saved cables", "other")   # memstat::Snapshot::
 
 
 RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off", "cards-pending")   # k2::fs::Rings
-RING_BASE = 0x080F7800   # flash::kRingBase: below it the run is the volume part, which `fs reclaim` frees
 
 
 def render_rings(r):
     s = r["rings"]
     if s == "on":
         return "card/BB storage: on"
-    if s == "run-not-free":
-        hint = ", run `fs reclaim`" if r["rings_addr"] < RING_BASE else ""
-        return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}{hint}"
+    if s == "run-not-free":   # 1, 2, 4: firmware before the 0x080CB000 volume
+        return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}"
     if s == "legacy-pending":
         return "card/BB storage: off, legacy wipe pending"
     if s == "cards-pending":
@@ -1098,9 +1096,6 @@ def render_rings(r):
     return "card/BB storage: off"
 
 
-RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed",
-                    "cards-pending")   # fsgrow::Reclaim
-STORE_OP_RECLAIM = 4
 STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
 FS_SCRUB_TIMEOUT_S = 15.0
 STORE_OP_PUT, PUT_BEGIN, PUT_CHUNK, PUT_COMMIT = 7, 0, 1, 2   # remote_proto.hpp kStorePut (k2/core/fs_put.hpp)
@@ -1148,7 +1143,7 @@ def _fs_store(p, i):
 
 
 def cmd_fs(link, a):
-    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm). Op 5 scrub, op 6 check."""
+    """Store op 5 scrub, op 6 check, op 7 put (op 4 reclaim is retired)."""
     if a.fs_cmd == "put":
         with open(a.local, "rb") as f:
             return {"action": "put", "rows": [{"path": a.path, "bytes": os.path.getsize(a.local), "result": fs_put(link, f.read(), a.path)}]}
@@ -1169,10 +1164,6 @@ def cmd_fs(link, a):
         return {"action": "scrub", "ok": bool(p[0]), "erased": int.from_bytes(p[1:3], "little"), "merged": p[3],
                 "dups": p[4], "tmps": p[5], "used": int.from_bytes(p[6:8], "little"),
                 "total": int.from_bytes(p[8:10], "little")}
-    p = link.call(CMD_STORE, bytes([STORE_OP_RECLAIM, 1] if a.confirm else [STORE_OP_RECLAIM])).payload
-    _need(p, 6, "fs reclaim")
-    return {"action": "reclaim", "outcome": _name_of(RECLAIM_OUTCOMES, p[0]), "sectors": p[1],
-            "addr": int.from_bytes(p[2:6], "little")}
 
 
 def _plural(n, one, many):
@@ -1200,16 +1191,6 @@ def render_fs(r):
         if r["tmps"]:
             parts.append(_plural(r["tmps"], "leftover removed", "leftovers removed"))
         return f"scrub: {'ok' if r['ok'] else 'FAILED'}, {', '.join(parts)}; {r['used']} of {r['total']} blocks used"
-    o, n, a = r["outcome"], r["sectors"], r["addr"]
-    return {"erased": f"reclaim: erased {n} sectors from 0x{a:08X}; reboot the K2 to grow the volume and turn card/BB storage on",
-            "would-erase": f"reclaim: would erase {n} sectors from 0x{a:08X} (the volume part of the run; cards and Black Box "
-                           "records stay); run again with --confirm",
-            "not-needed": "reclaim: nothing to do (the volume is grown or the run is free)",
-            "not-mounted": "reclaim: the file system is not mounted",
-            "legacy-pending": "reclaim: refused, the legacy wipe has not run yet",
-            "ring-not-ours": f"reclaim: refused, ring sector 0x{a:08X} holds data that is not ours (an erase of the volume part "
-                             "would not help)",
-            "erase-failed": f"reclaim: erase failed at 0x{a:08X} after {n} sectors; run it again"}.get(o, f"reclaim: {o}")
 
 
 def cmd_memory(link, a):
@@ -6548,9 +6529,6 @@ def build_parser():
     sub.add_parser("reboot", help="reset the K2")
     sfs = sub.add_parser("fs", help="file system maintenance")
     sfsc = sfs.add_subparsers(dest="fs_cmd", required=True)
-    sfr = sfsc.add_parser("reclaim", help="free the volume part of the run when foreign data blocks the grow (card/BB storage "
-                          "off); without --confirm it only reports what it would erase")
-    sfr.add_argument("--confirm", action="store_true", help="erase (the volume part only; rings and kept pages stay)")
     sfsc.add_parser("check", help="read-only: blocks used, the journal floor, records / files / bad records per store")
     sfsc.add_parser("scrub", help="repack the card and saved-cable stores and erase dirty free blocks (refused during a test)")
     sfp = sfsc.add_parser("put", help="write one local file into the volume (restorable store paths only, refused during a test)")

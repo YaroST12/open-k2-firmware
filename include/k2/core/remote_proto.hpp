@@ -832,13 +832,7 @@ static_assert(kSvoocAsksHeader + kSvoocAskBytes * svooc::kAsksMax <= kMaxRspPayl
 // native]; err is k2::store::Err (0 = Ok), count the saved cables, slot the new cable number (low byte).
 constexpr uint8_t kStoreList = 0, kStoreSaveEmarker = 1, kStoreSaveLog = 3;
 constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4;
-// Op 4 reclaim (k2/core/fs_grow.hpp reclaim()): [4] counts only, [4, 1] erases (the user's confirm; Busy while the ports
-// are busy). rsp [outcome (fsgrow::Reclaim), sectors, addr u32]: 6 bytes. Erased: reboot to grow.
-constexpr uint8_t kStoreReclaim = 4;
-struct ReclaimInfo {
-    uint8_t outcome = 0, sectors = 0;
-    uint32_t addr = 0;
-};
+// Op 4 (reclaim, freed the run for the old volume grow) is retired with the single 0x080CB000 volume: it answers BadArg.
 // Op 5 scrub (k2/core/fs_maint.hpp scrub(): both stores repacked, dirty free blocks erased; Busy while the ports are busy)
 // rsp [ok, erased u16, merged, dups, tmps, used u16, total u16]: 10 bytes. Op 6 check, read-only (any time):
 // rsp [ok, floor_ok, used u16, total u16, then cards and saved cables: files, records u16, bad, blocks]: 16 bytes.
@@ -1541,7 +1535,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
-    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim, kStoreScrub)},
+    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreScrub)},
     {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete, kCardsSetId)},
     {Cmd::EmLib, ShellKind::Ops, shell_ops(kEmSave, kEmDelete, kEmRename, kEmSpoof, kEmLearn)},
     {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline)},
@@ -2627,18 +2621,6 @@ template <Backend B>
     switch (cmd) {
     case Cmd::Store:
         if (p.empty()) return reply_bad_len(f);
-        if constexpr (requires { backend.fs_reclaim(true); }) {
-            if (p[0] == kStoreReclaim) {
-                if (p.size() > 2) return reply_bad_len(f);
-                if (p.size() == 2 && p[1] != 1) return reply_bad_arg(f);
-                if (p.size() == 2 && backend.ports_busy()) return reply_status(f, Status::Busy);
-                const ReclaimInfo i = backend.fs_reclaim(p.size() == 2);
-                f.buf[0] = i.outcome;
-                f.buf[1] = i.sectors;
-                wr32(f.buf + 2, i.addr);
-                return reply_ok(f, 6);
-            }
-        }
         if constexpr (requires { backend.fs_check(); backend.fs_scrub(); backend.fs_busy(); }) {
             if (p[0] == kStoreCheck || p[0] == kStoreScrub) {
                 if (p.size() != 1) return reply_bad_len(f);

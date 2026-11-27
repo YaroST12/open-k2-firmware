@@ -264,12 +264,6 @@ struct Fake {
         StoreInfo i; i.err = 0; i.count = 3; i.flags = 5; i.slot = 2; i.log_len = 0x0102; i.bank = 2; i.native = 4;
         return i;
     }
-    int reclaim_calls = 0;
-    bool reclaim_confirm = false;
-    ReclaimInfo fs_reclaim(bool confirm) {
-        calls++; reclaim_calls++; reclaim_confirm = confirm;
-        return {uint8_t(confirm ? 0 : 1), 19, 0x080E5000};
-    }
     FsCheckInfo fs_check() {
         calls++;
         FsCheckInfo c; c.ok = true; c.floor_ok = true; c.used = 40; c.total = 105;

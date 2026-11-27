@@ -3120,23 +3120,13 @@ static void test_store() {
     CHECK_EQ(run(f, request(0x60, 11, {}), r), 1);
     check_header(r, 0x60, 11, Status::BadLength, 0);
     CHECK_EQ(f.store_calls, 0);
-    // reclaim: [4] counts, [4, 1] erases; [outcome, sectors, addr u32]
+    // op 4 (reclaim of the old grow) is retired: BadArg in every shape, the backend is never called
     CHECK_EQ(run(f, request(0x60, 12, {4}), r), 1);
-    check_header(r, 0x60, 12, Status::Ok, 6);
-    check_bytes(r, kRspHeader, {1, 19, 0x00, 0x50, 0x0E, 0x08});
-    CHECK_EQ(f.reclaim_confirm, 0);
+    check_header(r, 0x60, 12, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 13, {4, 1}), r), 1);
-    check_header(r, 0x60, 13, Status::Ok, 6);
-    CHECK_EQ(f.reclaim_confirm, 1);
-    CHECK_EQ(run(f, request(0x60, 14, {4, 2}), r), 1);
-    check_header(r, 0x60, 14, Status::BadArg, 0);
-    CHECK_EQ(run(f, request(0x60, 15, {4, 1, 0}), r), 1);
-    check_header(r, 0x60, 15, Status::BadLength, 0);
+    check_header(r, 0x60, 13, Status::BadArg, 0);
+    CHECK_EQ(f.store_calls, 0);
     f.ports_busy_value = true;
-    f.reclaim_calls = 0;
-    CHECK_EQ(run(f, request(0x60, 16, {4, 1}), r), 1);
-    check_header(r, 0x60, 16, Status::Busy, 0);
-    CHECK_EQ(f.reclaim_calls, 0);
     // check: [6] read-only, also while the ports are busy; [ok, floor_ok, used u16, total u16, card x5, emk x5]
     CHECK_EQ(run(f, request(0x60, 17, {6}), r), 1);
     check_header(r, 0x60, 17, Status::Ok, 16);
