@@ -111,7 +111,22 @@ test("Firmware.parse refuses an image whose erase span reaches the native data a
   assert.equal(last + B.SECTOR_SIZE, B.NVRAM_START);
   assert.throws(() => make(limit + 4), /native data area/);
   assert.ok(B.FS_START < B.NVRAM_START && B.FS_START > B.APP_START);
-  assert.equal(B.FS_START, 0x080BF000);
+  assert.equal(B.FS_START, 0x080CB000);
+});
+
+// FS_START must follow the firmware's flash map: the linker script's FLASH end, flash.hpp kFsBase and the Python
+// flasher all name the same address.
+test("FS_START matches link.ld, include/k2/drivers/flash.hpp and tools/k2_flasher.py", () => {
+  const read = (p) => readFileSync(path.join(here, "..", p), "utf8");
+  const ld = read("link.ld").match(/FLASH \(rx\)\s*:\s*ORIGIN = (0x[0-9A-Fa-f]+), LENGTH = (\d+)K/);
+  assert.ok(ld, "link.ld FLASH line");
+  assert.equal(Number(ld[1]) + Number(ld[2]) * 1024, B.FS_START);
+  const hpp = read("include/k2/drivers/flash.hpp").match(/kFsBase = (0x[0-9A-Fa-f]+)/);
+  assert.ok(hpp, "flash.hpp kFsBase");
+  assert.equal(Number(hpp[1]), B.FS_START);
+  const py = read("tools/k2_flasher.py").match(/^FS_START = (0x[0-9A-Fa-f]+)/m);
+  assert.ok(py, "k2_flasher.py FS_START");
+  assert.equal(Number(py[1]), B.FS_START);
 });
 
 test("Firmware.load auto-detects a raw .bin by its vector table", () => {
@@ -324,7 +339,7 @@ test("backup() reads the app area twice, splits it and builds a flashable recove
   // the used littlefs volume (non-0xFF up to NVRAM_START) must not lengthen it: it ends by FS_START
   assert.ok(B.APP_START + fw.source.length <= B.FS_START);
   assert.equal(r.app[B.NVRAM_START - B.APP_START - 1], 0x6C);   // the volume is in app.bin, just not in the container
-  assert.equal(r.manifest.recovery_range, "0x08003800-0x080BF000");
+  assert.equal(r.manifest.recovery_range, "0x08003800-0x080CB000");
   assert.equal(JSON.parse(r.manifestText).recovery_file, r.recoveryName);
 });
 
