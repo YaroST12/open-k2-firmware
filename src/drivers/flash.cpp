@@ -87,7 +87,7 @@ struct RealFlash {
 //
 // The AT32F403A 1 MB parts are laid out like the STM32F10x XL: a second register set for the
 // upper 512 KB (UNLOCK2 0x44, STS2 0x4C, CTRL2 0x50, ADDR2 0x54, same bit positions as bank 1).
-// The store region (0x080B3000..) is in that upper half. This register layout is inferred
+// The store region (0x080CB000..) is in that upper half. This register layout is inferred
 // (not checked against a datasheet), so the first successful
 // access remembers which register set worked: bank 2 is tried first for addresses >= 0x08080000
 // and, if the sector does not change, once more through the bank 1 registers. g_store_bank tells

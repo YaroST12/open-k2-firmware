@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // E-marker library: any number of saved cables (up to kCapacity), records of the packed store in /emk
 // (k2/core/packstore.hpp, keyed by the cable number). Pure logic over k2::fs::Fs, host-tested by tests/test_emlib.cpp
-// on a RAM disk that can lose power at any operation. It never touches the native pages 0x080E3000 (single
-// copied-e-marker slot) and 0x080E3800 (native 10-slot library). Older builds kept one file per cable
+// on a RAM disk that can lose power at any operation. It never addresses the native pages 0x080E3000 (single
+// copied-e-marker slot) and 0x080E3800 (native 10-slot library) itself; the volume covers them. Older builds kept one file per cable
 // (/emk/NNNN.emk, the same bytes as the record); migrate() packs them at boot.
 //
 // Record of cable NNNN (the cable number 1..9999, stays the same through renames), 98 bytes:

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Native e-marker pages: read-only access to the single copied-e-marker slot and the 10-slot
-// library already on the unit. Nothing here ever writes; saved cables live in k2/pd/emlib.hpp on the littlefs volume.
+// library of the original device storage. Nothing here writes; saved cables live in k2/pd/emlib.hpp on the littlefs
+// volume. The volume (0x080CB000..) covers these pages, so after its first format they hold volume blocks, not native records; tools/k2_flasher.py restore-native puts the originals back from a backup.
 // Templated over a view() seam so tests/test_store.cpp runs it over a fake flash; src/store.cpp binds the
 // real one.
 //
-//   0x080E3000  1 sector   native single copied-e-marker slot: READ ONLY, outside every writable range
-//   0x080E3800  1 sector   native e-marker library: READ ONLY (listed on the drive as NATIVE/)
+//   0x080E3000  1 sector   native single copied-e-marker slot: read here, inside the volume
+//   0x080E3800  1 sector   native e-marker library: read here (listed on the drive as NATIVE/), inside the volume
 #pragma once
 #include <array>
 #include <cstdint>

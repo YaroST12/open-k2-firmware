@@ -66,7 +66,7 @@ checked against the code or hardware when this was written.
    default; it runs last, just before the loop, and with the link off `usb::park` resets and gates the core the
    bootloader left, powers its PHY down and keeps PA11/PA12 driven low: the host sees an empty port), `msc::init` (drive), `shell_hw::init`, `http_server::init` (Net, K2_NET=1 builds), a 50 ms delay, the `[BOOT]` /
    `[RST]` lines, `fusb302::init`, `boottrace::report_previous`, `session::init`,
-   `uiprefs::stored` + `fs::wipe_legacy` + `fs::grow` (scans the rings), `bbpersist::init`, `adc::log_raw`, `fastcharge::init`, `Ui::init`,
+   `uiprefs::stored`, `bbpersist::init`, `adc::log_raw`, `fastcharge::init`, `Ui::init`,
    accelerometer init, then the LCD idle hook and the loop. The PD half of this (the Rd decision of a reset, the
    self-powered comeback, the bring-up loop) is `bootpd::early(keys, warm)` right after `i2c::init` and
    `bootpd::late(early)` where `fusb302::init` runs (`src/core/boot_pd.cpp`), so the host world replay boots its
@@ -118,8 +118,8 @@ ISRs (vector table in `src/drivers/startup.cpp`): SysTick (`systick::tick` and h
 | 0x080F7800..0x080FF800 | 32 KB | debug ring, 16 sectors (`flash::kBbRingBase`..`kRingEnd`): Black Box captures and transition captures (`ringlog`) |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner (`flash::kKeptPages[0]`): refused by every erase and program |
 
-`k2::flash` refuses every erase/program outside `[0x080CB000, 0x080FF800)` (except the DFU marker allow-list at `0x08004010`), and `include/k2/drivers/flash_map.hpp` `static_assert`s that the three regions (`littlefs`, `debug ring`, `kept top page`) are sector-aligned, ordered, contiguous, and disjoint.
-disjoint and that the pre-existing device storage stays out of every writable range (`tests/test_flash_map.cpp`).
+`k2::flash` refuses every erase/program outside `[0x080CB000, 0x080FF800)` (except the DFU marker allow-list at `0x08004010`), and `include/k2/drivers/flash_map.hpp` `static_assert`s that the three regions (`littlefs`, `debug ring`, `kept top page`) are sector-aligned, ordered, contiguous and disjoint (`tests/test_flash_map.cpp`).
+The volume covers the native pages 0x080E0000..0x080E3FFF of the original device storage; the full backup keeps them and `k2_flasher.py restore-native` writes them back (README "Going back to the original firmware").
 File layout of the littlefs volume: section "Flash map" below.
 
 Read-only access to the pre-existing device storage: `tools/k2_flasher.py backup` (bootloader read, full by default) and the app
@@ -502,7 +502,7 @@ Reuse these before writing a new one. Headers under `include/k2/<group>/` unless
 * Unattended runs send no trigger, Identify, DFU-failure path or fault test and do nothing that changes
   VBUS. Hardware validation only through `make smoke`. One owner of the K2: tools take the flock in
   `tools/k2_lock.py`. Flash only committed builds (a `-dirty` image fails `tools/hw_smoke.py`).
-* The bootloader region (below 0x08003800), the info page and the native e-marker pages are never written.
+* The bootloader region (below 0x08003800), the info page and the kept top page 0x080FF800 are never written.
   SRAM above the mapped 96 KB is never touched.
 
 **Build, test, gate**
@@ -816,18 +816,14 @@ Because the layout is rebuilt after a save or erase (`storage::generation()` -> 
 
 ### Flash map
 
-App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `third_party/littlefs`, options in `include/k2/core/lfs_cfg.h`: no malloc, no asserts, 256 B cache, 16 B lookahead, 2 KB blocks) and one append-only ring log on raw sectors, the debug ring for the Black Box and transition captures ("Ring logs" below). `k2::fs` (`k2/core/fs.hpp`) is the thin wrapper (atomic whole-file write = tmp file + rename, append, list, read, remove, mkdir); `k2/drivers/fs_flash.hpp` binds it to the real flash and mounts it at boot (a mount failure formats the volume, logs `[FS] mounted (formatted)` and carries on). `k2::flash` guards every erase and program: the volume's first 66 blocks are erasable and programmable; the run 0x080E4000..0x080FF800 (volume blocks 66..104 and the debug ring) joins them only once `fs::grow()` has proven it blank (or the mount found a grown volume); before that a legacy-range page is erasable only when `legacy::ours()` proves it carries one of our old store signatures, and is never programmed; the kept pages 0x080E3800 and 0x080FF800 and everything else (bootloader, info page 0x08003000, application, the native pages 0x080E0000..0x080E4000) are refused before a register is touched. The DFU marker allow-list is separate and unchanged.
+App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `third_party/littlefs`, options in `include/k2/core/lfs_cfg.h`: no malloc, no asserts, 256 B cache, 16 B lookahead, 2 KB blocks) and one append-only ring log on raw sectors, the debug ring for the Black Box and transition captures ("Ring logs" below). `k2::fs` (`k2/core/fs.hpp`) is the thin wrapper (atomic whole-file write = tmp file + rename, append, list, read, remove, mkdir); `k2/drivers/fs_flash.hpp` binds it to the real flash and mounts it at boot (a mount failure formats the volume, logs `[FS] mounted (formatted)` and carries on). `k2::flash` guards every erase and program: the volume and the debug ring, 0x080CB000..0x080FF800, are erasable and programmable; the kept top page 0x080FF800 and everything else (bootloader, info page 0x08003000, application) are refused before a register is touched. The DFU marker allow-list is separate and unchanged.
 
 | Address | Size | Use |
 | :--- | :--- | :--- |
 | 0x08000000..0x08003800 | 14 KB | bootloader, info page 0x08003000 (never touched) |
-| 0x08003800..0x080BF000 | 750 KB | application (vector table 0x08003800, meta 0x08004000, code from 0x08004404; the linker script ends it at 0x080BF000) |
-| 0x080BF000..0x080E0000 | 132 KB | littlefs volume: blocks 0..65 of 2 KB (`flash::kFsBase`..`kFsEnd`) |
-| 0x080E0000..0x080E3000 | 12 KB | native user settings and related pages (read-only, never erased or written) |
-| 0x080E3000 | 2 KB | native single copied-e-marker slot (read-only, never erased or written) |
-| 0x080E3800 | 2 KB | native 10-slot e-marker library, a kept page (read-only; shown as `NATIVE/LIBRARY.BIN` and `LIBRARY.TXT` on the drive) |
-| 0x080E4000..0x080FF800 | 110 KB | the run: legacy raw stores of earlier firmware (`flash::kStoreBase` up): read for the one-time import of the USB link and UI preference pages, then each page whose own old signature is proven is erased by `fs::wipe_legacy()` (marker `/.legacy`); once all 55 pages read blank, the ring layout (`fs::grow()`, section 2.3): |
-| 0x080E4000..0x080F7800 | 78 KB | littlefs blocks 66..104 (`flash::kFsVolumeBlocks` = 105) |
+| 0x08003800..0x080CB000 | 798 KB | application (vector table 0x08003800, meta 0x08004000, code from 0x08004404; the linker script ends it at 0x080CB000) |
+| 0x080CB000..0x080F7800 | 178 KB | littlefs volume: blocks 0..88 of 2 KB (`flash::kFsBase`..`kFsEnd`, `kFsVolumeBlocks` = 89) |
+| (0x080E0000..0x080E4000) | 16 KB | inside the volume: the native settings (0x080E0000), single copied-e-marker slot (0x080E3000) and 10-slot library (0x080E3800) of the original device storage. The first format overwrites them; `k2_flasher.py restore-native` puts them back from a full backup before going back to the original firmware. `NATIVE/` on the drive shows the library page only while it still holds one |
 | 0x080F7800..0x080FF800 | 32 KB | debug ring, 16 sectors, kind 'B' (`flash::kBbRingBase`): Black Box and transition captures |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner: never erased or written |
 
@@ -842,7 +838,6 @@ Files on the volume (compact binary records, each starts with a magic that carri
 | `/log.txt` | `storage` | the log snapshot (newest 512 B of the log ring, `kLogKeep`), RAM mirror for the drive |
 | `/jr/*.rec` | `charger_journal` | the running charger test: `h.rec` (header, written last), `sNNN.rec` (step results, replaced in place), `ph.rec` (phase), `rs.rec` (resume count), `mt.rec` (run meta: unit order, `unattended` flag = self-supplied run: key-mode boot or `power_source::bus_powered()`, cable identity kind and seq), `at.rec` (power losses of the unit the marker names; the record key is the unit number), `fin.rec`; each one CRC-framed record (0xA5, type, length, 0, payload, CRC-16), at most about 104 files of 36 B. Power-loss policy: a reboot always resumes, in every power mode, once VBUS has been steady 500 ms; BACK held at power-up drops the run. A unit may cost `kRebootBudget` (3) losses: losses 1 and 2 ask the same row again, the 3rd skips the unit's remaining rows ("rebooted 3x", `Reason::RebootLimit`) and the next unit runs; after 16 resumes a run is not offered again. The card carries the resume count (cable block byte 14, shown as "resumed N" in the card footer) |
 | `/rd.rec` | `rdintent` / `rdcomeback` | the persistent Rd intent marker (`k2/core/rd_intent.hpp`, pure record code; `k2/core/rd_comeback.hpp` is the boot glue): a session record (a self-powered or pinned run) or a planned re-attach record (written by `begin_reattach` before the charger test's one deliberate Rd glitch, read back and checked for pin 2). A boot that finds it keeps Rd from the first instruction and raises PC13 (Ra on CC1); the judge releases it after 500 ms with no Rp and gives up after 1500 ms |
-| `/.legacy` | `fs` | marker: the legacy raw pages were wiped; the legacy imports never run again and the volume may grow |
 | `/.grow` | `fsgrow` | intent: the run was proven ours and the grow to 105 blocks is under way; present only across a power cut in the grow |
 | `/rc/NN.pk` | `report_card_store` | the report cards, packed records (`k2/core/packstore.hpp`, up to 32 files of 2 KB), up to 64 cards; `/rc.run` stages a finished run's card until the link is quiet. `/emk/NN.pk` packs the saved cables the same way |
 | `/.rcmv` | `fs` | marker: the cards of the older card ring were moved into `/rc` (the grow may erase that ring) |
@@ -867,7 +862,7 @@ What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/te
 | Store | At its cap | Blocks |
 | :--- | :--- | ---: |
 | superblock | the root metadata pair | 2 |
-| settings | `/usb.cfg`, `/cable.cfg`, `/prefs.cfg` (8 B each), `/rd.rec` (10 B), `/.legacy` (1 B), inline in the root pair | 0 |
+| settings | `/usb.cfg`, `/cable.cfg`, `/prefs.cfg` (8 B each), `/rd.rec` (10 B), inline in the root pair | 0 |
 | `/log.txt` | 512 B | 1 |
 | `/lp/last.rec` | the loop probe record (`loopprobe::kFileBytes`) | 3 |
 | `/bt/<id>.rec`, `/bt/live.rec` | the battery recorder's newest 3 runs (`battery::store::kKeep`), 250 B each, inline in the `/bt` directory's own pair; the measuring phase rewrites only `live.rec` every 10 s (the kept runs are written at a phase end) | 2 |
@@ -900,7 +895,7 @@ Rules for a new store or record:
 
 RAM: littlefs state and its 256 B caches are static (`bss` +1.5 KB with the 2 KB Black Box read buffer), no heap. Stack: the deepest littlefs path (rename, orphaning commit, relocating commit, compact, traverse) uses about 0.9 KB, the largest caller frame (`emlib::Library::save`) about 0.7 KB.
 
-The legacy ranges are described in `include/k2/drivers/flash_map.hpp`, which static_asserts at compile time that the regions are sector aligned, in ascending order, disjoint, that the erasable ones lie inside the volume or the legacy range and that the native pages stay outside both, plus the run and the two kept pages next to that table and their tie to `flash::fs_block_addr()` (checked again by `tests/test_flash_map.cpp`).
+The regions are described in `include/k2/drivers/flash_map.hpp` (littlefs, debug ring, kept top page), which static_asserts at compile time that they are sector aligned, ordered, contiguous and disjoint (checked again by `tests/test_flash_map.cpp`).
 
 Black Box persistence (`k2/core/bbpersist.hpp`): a finished capture is written once into the Black Box ring, only when the link has been quiet for 300 ms (a program stalls the main loop for a few ms), and not at all after 10 minutes without PD traffic or VBUS change (`pdtrace::idle()`). A save never erases; the ring's maintenance erases one sector at most per pause, only when erasing is fine (see "Ring logs"). At boot the newest three entries are reloaded into the RAM capture slots (shown as "saved" in the list); older ones stay in flash and count toward the used/free figure in the list footer. Nothing wipes the ring from the UI or remote (the factory wipe does).
 
@@ -1001,10 +996,9 @@ the app. `k2::dfu::enter()` clears the K200 word (0x08004010 and
 - `FACTORY_WIPE` (0x33, payload `WIPE` [+ reset byte 0 sys / 1 iwdg]; BadLength unless 4 or 5 bytes, BadArg for a
   wrong magic or reset > 1; not offered over HTTP), `k2_remote.py factory-wipe --confirm`: erases everything this
   firmware owns and enters the bootloader (`k2/core/factory_wipe.hpp`, pure sequence over an Env seam, host-tested). Order: unmount littlefs,
-  build the mask of legacy pages that carry our own old signature (before any erase), erase the 90 sectors of the
-  volume (0x080B3000..0x080E0000) ascending and then those legacy pages descending (so the proof of a log tail
-  survives its head) through the guarded `flash::store_erase`; every other page of the native area is not in the
-  list and the guard refuses it. Read every listed sector back as 0xFF, zero this firmware's backup registers DR22..DR37
+  erase the 105 sectors of the volume and the debug ring (0x080CB000..0x080FF800) ascending through the guarded
+  `flash::store_erase` (the native pages inside that range are left erased; `k2_flasher.py restore-native` puts them
+  back); the kept top page is not in the list and the guard refuses it. Read every listed sector back as 0xFF, zero this firmware's backup registers DR22..DR37
   (`session::wipe()`; DR1..DR3 / DR11..DR18 and the boot trace's stay), then queue the same DFU entry as
   DFU_ENTER (`dfu_now()`), so the app never boots again and cannot re-format the volume. The reply (14 bytes: err,
   sectors, erased, verified, failed u16 each, first_fail u32, flash status) is sent before the DFU entry and only
@@ -1012,9 +1006,9 @@ the app. `k2::dfu::enter()` clears the K200 word (0x08004010 and
   clearing, no DFU, the K2 stays in the app (volume unmounted until the next boot formats it); the CLI exits 6.
 - `FLASH_DUMP` (0x34, request addr u32 LE + len u8, response addr, len, data; len 1..48, window inside
   0x080E0000..0x08100000 else BadArg, BadLength unless 5 bytes; read only, offered over HTTP),
-  `k2_remote.py flash-dump DIR`: reads the device-storage area through the app twice, compares
-  both passes and writes `DIR/native_storage.bin`. For a unit whose bootloader refuses reads above
-  0x080E3000.
+  `k2_remote.py flash-dump DIR`: reads 0x080E0000..0x08100000 through the app twice, compares
+  both passes and writes `DIR/native_nvram.bin`. Meant for a unit on a build before the 0x080CB000 layout whose
+  bootloader refuses reads above 0x080E3000; on this layout that area is the volume.
 - Flasher states: `--auto-dfu` tells "app answering" (ping answered) from "hung" (the device enumerates
   as the app but ping times out): hung means replug in DFU, with a hint to check the log for `[FAULT]`.
 - Deaf bootloader (reverse-engineered on hardware, 2026-11-14): the bootloader re-arms its OUT endpoint only

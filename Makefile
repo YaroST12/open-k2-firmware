@@ -46,7 +46,7 @@ K2_PDSPEC ?= 1
 # 0x57; docs/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
 K2_LOOPPROBE ?= 0
 # K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 1
-# (fits since the app region grew to 750 KB); K2_TWIN=0 drops it.
+# (fits since the app region grew to 750 KB, now 798 KB); K2_TWIN=0 drops it.
 K2_TWIN ?= 1
 # K2_OPPO_PROBE=1 builds the OPPO charger-protocol lab probe in: the probe sequencer (src/pd/oppo_probe.cpp), the shell commands
 # `pd oppo-probe` / `pd oppo-power`, the remote command 0x4D, the [OPPO] logs, the sink-initiated DR_Swap and the FUSB302

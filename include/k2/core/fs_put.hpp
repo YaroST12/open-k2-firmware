@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// fs put: restores one file of an older volume (tools/fs_carry.py, `k2_remote fs restore`) into the volume. The bytes go
+// fs put: writes one host file (`k2_remote fs put`) into the volume. The bytes go
 // into a staging file in request-sized chunks; the commit renames it over the target, so a power cut leaves the old file
 // or the new one. Only store paths that are safe to restore are accepted; files of a store directory are never replaced,
 // root settings files are. The firmware reads what it restores at the next boot (the boot packs old per-cable files).

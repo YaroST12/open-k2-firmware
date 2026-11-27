@@ -6070,8 +6070,8 @@ def _render(name, r):
         return render_power(r)
     if name == "factory-wipe":
         return (f"factory wipe done: {r['sectors']} sectors erased and verified blank "
-                f"({r['verified']} verified; the volume plus any pages carrying our own old signature, "
-                "the native area is never touched), the K2's own backup registers cleared. The K2 now enters DFU "
+                f"({r['verified']} verified; the volume and debug ring 0x080CB000..0x080FF800, the native pages in it "
+                "left erased: k2_flasher.py restore-native puts them back), the K2's own backup registers cleared. The K2 now enters DFU "
                 "without booting the app again. Flash the next container now: "
                 "python3 tools/k2_flasher.py flash FILE.k2 (no --auto-dfu; it is already in DFU).")
     if name == "fault":
@@ -6545,8 +6545,8 @@ def build_parser():
     sub.add_parser("bootinfo", help="how THIS boot decided its mode (PLUS/OK key, Rd pin, move, SWITCHES0 readbacks, first-seconds "
                    "samples); read-only RAM; --json carries qr_text, the text the LCD shows as a QR code in a key-mode boot")
     sfw = sub.add_parser("factory-wipe", help="prepare for the factory firmware: erase the file system and the "
-                         "legacy pages that carry our own signature, clear our backup registers, then enter DFU "
-                         "(no reboot into the app; the native data area is never touched)")
+                         "debug ring (0x080CB000..0x080FF800), clear our backup registers, then enter DFU "
+                         "(no reboot into the app; k2_flasher.py restore-native puts the native pages back)")
     sfw.add_argument("--confirm", action="store_true", required=True,
                      help="required: our saved data on the K2 is erased and the K2 stays in DFU")
     sfw.add_argument("--reset", choices=["sys", "iwdg"], default="sys",

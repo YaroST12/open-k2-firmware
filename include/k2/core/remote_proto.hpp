@@ -194,10 +194,9 @@
 //   0x33 FACTORY_WIPE req magic(4) = 57 49 50 45 ("WIPE", u32 0x45504957) [reset(1)]
 //                                    rsp err(1) sectors(2) erased(2) verified(2) failed(2) first_fail(4) status(1)
 //                                    Wipes this firmware's flash data (k2/core/factory_wipe.hpp): unmounts the
-//                                    file system, erases every 2 KB sector of the littlefs volume (90 sectors) and
-//                                    only those pages of the legacy range that carry the signature of one of our old
-//                                    stores (sectors = volume + those); the native storage pages are never
-//                                    touched. Reads them all back, clears
+//                                    file system, erases every 2 KB sector of the littlefs volume and the debug ring
+//                                    (0x080CB000..0x080FF800, 105 sectors; it covers the native pages, which
+//                                    k2_flasher.py restore-native puts back). Reads them all back, clears
 //                                    this firmware's backup registers, then enters DFU exactly like DFU_ENTER (reset:
 //                                    0 sys / 1 iwdg). The reply is sent first (it takes a few seconds: the host
 //                                    must wait). err 0 = wiped and verified, the DFU entry follows; 1 = an erase
@@ -210,8 +209,8 @@
 //                                    Read-only window into the pre-existing device storage,
 //                                    0x080E0000..0x08100000 (kFlashDumpBase/End), len 1..48 (kFlashDumpMax). The
 //                                    data is read straight from the memory-mapped flash; nothing is erased,
-//                                    programmed or confirmed. For dumping a unit that has never run this
-//                                    firmware when the bootloader does not serve that area (tools/k2_remote.py flash-dump). BadLength unless the
+//                                    programmed or confirmed. On the 0x080CB000 layout that area is the volume;
+//                                    the dump was meant for a unit before it, when the bootloader does not serve that area (tools/k2_remote.py flash-dump). BadLength unless the
 //                                    payload is exactly 5 bytes; BadArg for len 0 or > 48 or a window outside the area.
 //   0x35 BOOT_INFO   req part(1) off(2)   rsp part(1) off(2) total(2) n(1) data(n)
 //                                    How THIS boot decided its mode (k2/core/bootinfo.hpp), RAM only, read-only, valid in every mode.
@@ -840,7 +839,7 @@ constexpr uint8_t kStoreScrub = 5, kStoreCheck = 6;
 using FsScrubInfo = fsmaint::Scrub;
 using FsCheckInfo = fsmaint::Check;
 constexpr size_t kFsScrubBytes = 10, kFsCheckBytes = 16;
-// Op 7 put (k2/core/fs_put.hpp, `k2_remote fs restore`): [7, 0] begin, [7, 1, off u32, bytes] chunk, [7, 2, total u32, path]
+// Op 7 put (k2/core/fs_put.hpp, `k2_remote fs put`): [7, 0] begin, [7, 1, off u32, bytes] chunk, [7, 2, total u32, path]
 // commit. rsp [err] (k2::fsput::Err). Busy while a run or tool owns the link or the stores' work area is leased.
 constexpr uint8_t kStorePut = 7, kPutBegin = 0, kPutChunk = 1, kPutCommit = 2;
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
