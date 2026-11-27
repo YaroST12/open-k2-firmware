@@ -556,7 +556,7 @@ the pick that was made.
 Back is always `Back` and retreats one level: Group -> Custom -> Tests, Cable -> Tests (cursor on the preset in force),
 Review -> Cable (cursor on the identity in force), Results -> Tests. Running (5), Results (6), Steps (7), Detail (8),
 Resume (9), Changes (10), Refuse (12) and Waiting (13) keep their numbers; their top bar carries no step count. They
-are on the kit too: the Running stage is a hero readout (the step in flight, VBUS and target) over a pass-band gauge, the
+are on the kit too: the Running stage is a volts ladder beside a hero readout (the unit under test, VBUS and its window), the
 Steps and Changes lists are kit rows with a verdict marker, Detail is a fixed six-row table, Waiting a hero readout with
 a timeout bar.
 
@@ -886,11 +886,11 @@ grid has no blit). Between steps the worst tick (a unit boundary that shifts the
 While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is capped per tick instead of silenced
 (the old rule, commit 9cc1696, froze the screen for whole rows):
 
-- `kFlightPx` = 6 000 px (about 13 ms at 2.13 us/px) shared by hero + needle (about 4 Hz), the clock, the progress bar, the
-  step texts and the footer (when they change) and the gauge strip (once per target). The step dot (below) is charged to
-  the same budget but never gated by it.
-- `kFlightRowPx` = 224 x 42 + `kStrikeRowMaxPx` + `kDotRowMaxPx` px (about 20 ms): one grid row, alone, on a tick where
-  nothing else painted.
+- `kFlightPx` = 9 200 px (about 20 ms at 2.13 us/px) shared by the chip, the run strip and its clock, the progress bar, the
+  phase line, the hero (2 Hz), the window line and the ladder's dirty rows and labels (a new scale paints over several
+  ticks). The step outline (below) is charged to the same budget but never gated by it.
+- `kFlightRowPx` = 208 x 42 + `kStrikeRowMaxPx` + `kMarkRowMaxPx` px (about 20 ms): one row of the cells, alone, on a tick
+  where nothing else painted.
   `ResultGrid::draw_some` paints the running row first and defers the rest (`pending()`).
 - `lcd.cpp` services USB, the FUSB302, the UFCS handshake and the QC handshake (`fctrig::service_hs()`) once 1 ms
   has passed since the last round (elapsed time, checked inside DMA waits and after every stream call, carried across
@@ -903,24 +903,20 @@ While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is
   The hook does not serve the other engine windows: `Engine::paint_critical()` stays true for the FCP handshake (its
   drop starts the register script, run by `poll()`), the SCP wake (HsbBias .. HsbFinish: 190, 322/190/87/50 and 38 ms
   pulses, tolerance not measured), VOOC listening (15 ms receive slices), UFCS open and the vivo UART phases.
-  `Runner::paint_blocked(fctrig::paint_critical())` is true there and the tick paints nothing; a footer line names the
+  `Runner::paint_blocked(fctrig::paint_critical())` is true there and the tick paints nothing; the step chip names the
   window (`FCP: handshake`, `SCP: handshake`, `VOOC: listening`, `UFCS: handshake`, `VIVO: handshake`), painted in the tick
   before the engine starts (`ChargerTestPage::kAnnouncePx`, the one paint the flight budget does not count) and replaced
-  by the step's own footer when the window ends. The SCP reset (HsbReset, a 1 s wait at 0 V) is no window.
-- The verdict grid follows the step, anchored to the bottom (`ResultGrid::anchor_bottom`): the window's bottom edge sits
-  on the row of the step that started, the finished rows stay above it, and scrolling counts pixels because the rows
-  differ in height. Early in a run, with too few finished rows to fill the window, the window stays at the top (no empty
-  space above). The result is within a tick or two, a row at a time. PLUS / MINUS scroll it by hand; the follow resumes
-  5 s after the last press or at the next step. Caveat: while the window is scrolled (first row > 0) the slack under the
-  running row is less than the height of the row above it, so a smaller row after it can still be fully visible.
+  by the step's own name when the window ends. The SCP reset (HsbReset, a 1 s wait at 0 V) is no window.
+- The cells under the window line are the unit under test only (its levels as volt-only verdict cells, a step walk as
+  `+0`..`+5`): no follow and no scrolling, PLUS / MINUS do nothing on Running. The finished units are on Results.
 - The cell under test keeps its Pending look and carries a solid `kFocus` dot, 5 x 5 px (`kRunDotPx` = 25 px), against
   the top-right corner of the cell, clear of the label ink. The dot is steady: it does not blink, so nothing repaints
   while a step runs. It is a shape on a plain cell, so it tells the cell from Pass, Fail, Partial, Skip (strike) and None
   without relying on colour alone.
-- The gauge band and the dot are one pair, painted in the same tick when the step changes (the gauge strip is item 1 of
-  `paint_running`, the layout rebuild and `ResultGrid::sync_dots` item 1b, before the hero, the texts and the grid rows).
-  `sync_dots` erases the old dot and paints the new one with no budget gate (25 px each, or a cell's worth when the dot
-  would touch the label); the row scroll and the row repaints that follow may lag by a tick or two. When the new cell is
+- The mark moves in the tick the step changes: the cells' rebuild and `ResultGrid::sync_dots` come first in
+  `paint_running`, before the chip, the strip, the hero, the window line and the ladder.
+  `sync_dots` erases the old mark and paints the new one with no budget gate (or a cell's worth when the mark
+  would touch the label); the row repaints that follow may lag by a tick or two. When the new cell is
   not on screen yet the dot paints as soon as its row does. The chip of the step in flight is found by its level
   (`Token::mv`), because a legacy chip merges the up and down steps of one level and stays pending until the last of them.
 - Each step's end line carries the longest main-loop gap and the longest UI-tick gap during the step, what painting cost
