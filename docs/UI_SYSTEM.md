@@ -569,7 +569,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | OEM level row (Results, VOOC family) | the detection chip, then one chip per power level by its watts (`SVOOC 65W`, cell `SVOOC` over the bracket `65W`). A level is never a pass: `claimed` is `Noted` (framed), `not reached` is none (dim), `not tested` is skip (struck). Footer: `up to 120W claimed` (`docs/CHARGER_TEST_FLOW.md`, OEM power levels) |
 | Focus (Results) | the label strip turns `kFocusT` with the 3 px bar; label and bracket text turn `kFocus` |
 | Scroll | by pixels, whole rows only, up to 8 rows on screen |
-| Follow (Running) | the window's bottom sits on the row of the step in flight (`anchor_bottom`). PLUS and MINUS scroll by hand; the follow resumes after 5 s or on the next step |
+| Running | one row: the unit under test, its label in a column fitted to the label (`ResultRowSpec::label_w`). No follow, no scrolling |
 | Repaints | a row when its shape changes; single cells when only verdicts change; the running outline alone (`sync_dots`) |
 | Seen in | `flight_step15.png`, `flight_deep_scrolled.png`, `results_end.png`, `results_scrolled2.png`, `fold_results.png` (merged PPS chip) |
 | Report card (Tools > Charger results, open card) | the same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row: `PD` (the highest SPR level that passed, the first fixed target that failed, one cell per EPR level), each range (`3.3-11V` over its current, the `S` mark when a sweep is stored, then `caps 19.4V` / `at 13V`), each tested legacy protocol (top level passed, first target failed; `no reply` when it never answered), then `Notes` (Handover, QC label, OPPO/SCP notes, Xiaomi). PLUS/MINUS move the unit focus and scroll; OK opens the unit's sheet. A card keeps no per-step results: no fixed-level ladder and no per-level currents |
@@ -579,7 +579,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | | |
 |---|---|
 | Purpose | Steps done of total. The Running view counts rows the run executes (`result_layout::run_progress`: Pass and Fail over every row that is not a Skip), so plan-time skips are not work and a fresh run reads empty |
-| Geometry | 3 px tall. Running: x6, y44, 212 px |
+| Geometry | 3 px tall. Running: the run strip's rule, x0, y22, 208 px (edge to edge) |
 | Colours | `kRule` track, `kFocus` fill |
 | Repaints | only the span that changed, between steps |
 | Seen in | `b_ct_running.png`, `ufcs_cuktech_running.png` |
@@ -590,25 +590,25 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 |---|---|
 | Purpose | The one live value of a walk-by screen |
 | Geometry | font 48 digits right-aligned in a fixed box; unit in font 24 on the baseline, 3 px behind |
-| Running | right edge x196, top y54, 4 characters (a sweep row: the signed error, 3 characters, right edge x90, top y72; see Live run, sweep row) |
+| Running | digits x6..101, top y74, 4 characters, `V` after them; `kVolt` |
 | Waiting | right edge x170, top y34, 5 characters, overline `VBUS` in font 12 at x6, y26 |
 | Colours | `kVolt` when up; `kCaution` between 0.5 V and the start threshold; `kFaint` at 0 |
 | Format | 2 decimals below 10 V, 1 above; `--` when unknown |
 | Repaints | changed characters only, at most 4 times a second |
 | Seen in | `b_ct_running.png`, `start_waiting.png` |
 
-### 5.13 PassBandGauge and RangeGauge: `kit::draw_pass_band`, `draw_range_gauge`
+### 5.13 StepGraph (Running): `ChargerTestPage::paint_graph`
 
 | | |
 |---|---|
-| Purpose | Where the reading sits against the step's target |
-| Geometry | 12 px strip at x6, y98, 210 px. 4 px `kRule` track in the middle |
-| Pass band | `kOk` core 4 px in a `kOkT` window 8 px, +-5 % of the target, at least 5 px wide |
-| Needle | 2 px white, full strip height |
-| Scale | one per run: 0 to 110 % of the plan's top target |
-| Range (sweeps) | two dotted `kOk` lines at the range ends, `kOkT` between, a 6 px `kFocus` cap at the setpoint; on a sweep row the strip sits at y116 (not y98) |
-| Repaints | the old and new needle columns; the whole strip once per target (2520 px) |
-| Seen in | `b_ct_running.png`, `ufcs_cuktech_running.png` |
+| Purpose | VBUS of the step under test against the verdict's window |
+| Geometry | y114 to the body's bottom (126 rows), edge to edge, no frame. Labels stand on 14-row plates the columns paint around |
+| Trace | VBUS in `kVolt`, at least 2 rows. Hold steps: time on x, sampled every 100 ms; a full graph halves its column width, then halves its sampling (up to 60 s). Sweeps: the setpoint on x |
+| Band | the step's pass window (`Runner::band_now`) as `kOkT` rows with a dashed `kOk` centre line; in a sweep it climbs with the setpoint (`ctsweep::kErrOkMv`), the planned path included |
+| Labels | phase word top-left (`kDim`); `Retry N` under it (`kCaution`, PD only); `◎<target>V±<window>` above the band and `Δ<err>` under it, right-aligned; `kOk` inside the window, `kError` outside, `kDim` before the step holds. Δ shows only while holding or sweeping. An asymmetric window reads `+a-b` |
+| Hold tick | a dashed `kDim` column at Request → Hold |
+| Repaints | dirty columns only (a per-column bitmap), under the page's paint budget; a label moves by erasing its old plate at once |
+| Pure logic | `include/k2/ui/run_view.hpp` (scales, rows, columns, label text), `tests/test_run_view.cpp` |
 
 ### 5.14 InfoBlock: `kit::draw_info_row`
 
@@ -669,50 +669,24 @@ them should move them into the kit first.
 - Hero, the line cells, a draining timeout bar, a checklist.
 - The footer gives a cause only when the lines prove it. Strip: `Cancel` on OK.
 
-**Live run.** `b_ct_running.png`, `flight_step15.png`
+**Live run.** `running_<state>_rot<r>.png` (`K2_DUMP=dir host-build/test_ui_charger_test`: hold in and out of the window,
+PPS and AVS sweep, handshake, spec, ceiling, probe, watts, no rating, no reply; four rotations)
+
+Only the unit under test. Four sections, edge to edge, full-width rules; text keeps 6 px from the edges. Geometry in
+`include/k2/ui/run_layout.hpp` (`runlay`), proven apart in both mappings by `static_assert`.
 
 | y | part |
 |---|---|
-| 25 | `n/N steps` font 16 at x6; elapsed `m:ss` font 16 `kDim` right-aligned to x218 |
-| 44..46 | ProgressBar |
-| 52 | family, font 12 `kDim`, x6 |
-| 68 | step name, font 16, x6, 11 characters |
-| 54..83 | hero, right edge x196 |
-| 88 | `target 5V`, font 12 `kDim`, x6 |
-| 98..109 | gauge |
+| 3 | `done/total` font 16 at x6; pass / fail / skip counters (glyph + number; `kOk`, `kError` or `kCaution` when only capped, `kDim`; a 0 is dim); clock `m:ss` right-aligned to x202 |
+| 22..24 | ProgressBar as the strip's rule, full width |
+| 26..65 | unit row: the protocol label (font 12, `kDim`, fitted column at x6) and the unit's verdict cells (ResultGrid painter, the Running outline on the step). A handshake, the spec stage, the SVOOC ceiling and the identity probe show their name in one lone cell instead |
+| 66..67 | 2 px rule |
+| 74..103 | VBUS hero (HeroReadout, x6); `REG` / `SWP` badge right-aligned at y74; the limit line at y92 right-aligned: `NA max` (`kAmp`), else `NW max` (`kWatt`), else `?A max` (`kDim`), only what the charger announced |
 | 112..113 | 2 px rule |
-| 114..221 | ResultGrid, following the step |
+| 114..239 | StepGraph (5.13) |
 
-- The step name has its own line. It never shares a row with the hero.
-- Footer: `<unit>: step i of n`. Strip: `Stop` on OK.
-
-**Live run, sweep row (PPS, AVS)**. The signed ERROR is the hero (user decision 2026-11-16). Geometry and numbers live in
-`include/k2/ui/run_layout.hpp` (`kSweepRun`, the `runlay` constants), the formatting in `include/k2/ui/sweep_hero.hpp`;
-`tests/test_ui_sweep_live.cpp` checks every box below in 4 rotations.
-
-| y | part |
-|---|---|
-| 25, 44..46 | as above |
-| 48 | step name font 16 at x6; family font 12 `kDim` at x122 |
-| 65 | `act` label (12 px, `kDim`, x120), the act value in font 24 (`kVolt`, x144, 6 characters, right-aligned on the point), unit `V` in font 12 |
-| 72..101 | ERROR hero: up to three digits of font 48, right edge x90; unit `mV` (24 px, on the digits' baseline, x93); the sign in font 24 just left of the first digit, 4 px below the hero's top (`kSignDy`), `kSignGap` 3 px clear of the digit cell |
-| 90 | `set` label, the set value in font 24 (`kText`, x144), unit `V`: stacked under act, both on the decimal point |
-| 116..127 | gauge (range gauge, cap at the setpoint) |
-| 130..131 | 2 px rule |
-| 132..221 | ResultGrid |
-
-- Colour by size of the error: `kOk` up to 100 mV, `kCaution` up to 300 mV, `kError` above (`chargertest::kErrOkMv`,
-  `kErrCautionMv`). The sign is the hero's colour. Zero reads `0` with no sign.
-- Format: below 1000 mV the digits are mV; from 1000 mV the hero turns to volts (`1.2` with unit `V`, whole volts from
-  10 V, capped at 99). Font 48 has no `+`, so the sign is drawn in font 24 (a '+' glyph in font 48 would cost flash and a
-  4-cell hero with its unit and the act / set block does not fit in 224 px).
-- Repaints: the hero is a `Field` (char-diff) updated at most twice a second; a change of colour repaints the whole field
-  (and the sign cell); the act and set values are Fields of their own.
-- No overlap in any rotation: in landscape (240 x 224) a text cell keeps its native height while the fill under it is
-  squeezed, so a box under a text cell needs a gap of at least h / 14 rows. `runlay::sweep_clear` is a `static_assert`
-  for both mappings and the host test walks the pixels. (The earlier 3-decimal VBUS hero with a `set / err` line under it lost its
-  last ink row in rot 1 and 3 this way.)
-- Outside a sweep row the Running screen is unchanged (the 4-character VBUS hero).
+- PLUS and MINUS do nothing (blank labels). Strip: `Stop` on OK. No toasts and no footer.
+- Digits repaint on a change of value, at most twice a second during a step.
 
 **Live result grid.** `results_end.png`, `b_ct_results_sel.png`
 

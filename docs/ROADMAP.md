@@ -1484,8 +1484,18 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   hardware the Sweep row shows one chip that goes green, amber or red when the sweep closes.
   Superseded (k2/pps-merge, built and host-tested only): the Sweep row is gone; the APDO's range chip and its sweep are ONE chip
   (worst verdict, small dim "S" mark), on Running and Results; the Steps view lists both. Hardware check pending.
+  Superseded on Running (k2/running-view, 8e85d357): the sweep shows in the step graph (band following the setpoint, `Δ` error);
+  the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+
+- **Charger-test Running view: the unit under test only** (`k2/running-view`, 8e85d357 + 0807587f, 2026-11-27; host tests and
+  ARM build only, **not HW verified**). Run strip (done/total, pass/fail/skip, clock, progress rule), the unit row (stage name
+  for handshakes, spec, ceiling, probe), the VBUS hero with REG/SWP and the announced limit, and a step graph (trace, pass band,
+  `◎target±window`, `Δerr`, Hold tick, `Retry N`). No grid follow, no PLUS/MINUS scroll, no toasts. Text +1156 B, bss +264 B.
+  Validate on K2 in 4 rotations: a Medium run on the IQ4 (fixed holds: band, Δ green, tick at Hold), a Deep run with PPS and
+  AVS sweeps (band climbs, trace follows), a legacy unit's handshake (stage cell), the spec stage, a charger without a rating
+  (`?A max`); digits change at most twice a second, no flicker in the graph, `stack_free` in the heartbeat.
 
 - **SysTick stamp race fix, gate-derived IRQ tiers, fault-on-nested MSP accounting** (`k2/irqfix`, 2026-11-27; host tests only, **not HW verified**)
   - **SysTick in tier 0 (`beff440e`)**: an `EXTI15_10` INT_N `systick::micros()` stamp that preempted SysTick between entry and `g_millis++` read 1 ms behind (pdtrace RX stamps). SysTick now shares prio 0 with the protocol IRQs; `sample()`/`micros()` unchanged (byte-identical); SysTick blocks tier 0 for ~50 cycles. Nested ISR stack 824 -> 692 B.

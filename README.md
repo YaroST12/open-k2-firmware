@@ -207,10 +207,9 @@ In builds made with `K2_PDSPEC=1` (the default build does not have it) a Deep ch
 The host tests draw each page to a 240x240 buffer. With `K2_DUMP=<dir>` set, the UI test programs write the frames, and `tools/panel2png.py <dir> <out> --scale 2` turns them into PNG files (480x480). Host builds only; no firmware build or K2 is needed:
 
 ```bash
-make host-build/test_ui_mockup host-build/test_ui_charger_test \
-     host-build/test_ui_sweep_live host-build/test_ui_graphs
+make host-build/test_ui_mockup host-build/test_ui_charger_test host-build/test_ui_graphs
 mkdir -p runs/shots runs/png
-for t in mockup charger_test sweep_live graphs; do K2_DUMP=runs/shots ./host-build/test_ui_$t; done
+for t in mockup charger_test graphs; do K2_DUMP=runs/shots ./host-build/test_ui_$t; done
 python3 tools/panel2png.py runs/shots runs/png --scale 2
 ```
 
@@ -222,7 +221,7 @@ Each picture is one frame of `runs/png` (the `k2_` prefix and the `.panel` suffi
 | `place-battery`, `place-battery-charging`, `place-battery-done` | `mock_readme_place_battery`, `_charging`, `_done` | `test_ui_mockup` |
 | `place-charger`, `place-device`, `place-cable`, `usblink`, `ct-tests` | `mock_place_charger`, `_device`, `_cable`, `mock_usblink`, `mock_ct_setup` | `test_ui_mockup` |
 | `ct-review`, `ct-confirm`, `ct-running`, `ct-results`, `ct-steps`, `ct-detail`, `ct-light` | `readme_ct_review`, `_confirm`, `_running`, `_results`, `_steps`, `_detail`, `_light` | `test_ui_charger_test` |
-| `sweep-running` | `sweep_pps_rot3` | `test_ui_sweep_live` |
+| `sweep-running` | `running_sweep_pps_rot3` | `test_ui_charger_test` |
 | `graphs` | `mock_graphs_pps_r3` | `test_ui_graphs` |
 
 The `readme_*` frames exist for this section: they are taken at rotation 3 (the strip at the bottom) after ticking the UI until it stops painting, because the stock gallery frames of the same pages are taken mid-paint or with a charger the stub's converter cannot follow (red failures). The Home, Bench, Numbers, Lines and Battery frames carry the stand-in live session (a healthy Black Box report, CC1 1.65 V with D+/D- at 0 V, the MCU temperature, the PD verdict), so no row says "no session" or "--" beside a live contract. The charger-test frames use an EPR charger the stub's converter follows up to 36 V, run at Medium (Light for `ct-light`).
