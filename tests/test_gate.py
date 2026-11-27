@@ -41,7 +41,7 @@ NM_STACK = """20015f4c B _ebss
 class StackBudget(unittest.TestCase):
     SYM = g.parse_symbols(NM_STACK)      # the branch layout: 128 B guard, PSP 6848 B, MSP 1344 B
 
-    def check(self, main=5472, isr=304, fault=1224, **sym):
+    def check(self, main=5472, isr=304, fault=800, **sym):
         return g.check_stack({**self.SYM, **sym}, main, isr, fault)
 
     def test_parse_symbols(self):
@@ -66,9 +66,18 @@ class StackBudget(unittest.TestCase):
         self.assertIn("PSP stack 6848", errs[0])
 
     def test_msp_margin(self):
-        self.assertEqual(self.check(fault=1344 - 64), [])
-        self.assertEqual(len(self.check(fault=1344 - 64 + 1)), 1)
+        # MSP 1344 B: nested ISRs + the fault's frame + the [FAULT] handler + 64 B margin
+        self.assertEqual(self.check(fault=1344 - 64 - 104 - 304), [])
+        errs = self.check(fault=1344 - 64 - 104 - 304 + 1)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("short by 1", errs[0])
         self.assertEqual(len(self.check(isr=1400)), 1)
+
+    def test_fault_inside_the_nested_isrs_needs_the_sum(self):
+        # 2026-11-27 numbers: 692 B nested ISRs and an 804 B fault path each fit 1344 B alone, not stacked
+        errs = self.check(isr=692, fault=804)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("short by 320", errs[0])
 
     def test_old_layout_fails(self):
         # beb4c04: 2300 B left above .bss, no split stacks, no guard symbols

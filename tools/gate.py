@@ -6,7 +6,7 @@
   1 build   docker build as the host uid, -Werror on our sources only
   2 invariants  section addresses and the four unmangled symbols the bootloader needs
   3 stack   link layout + worst call depth (tools/stack_depth.py: main loop incl. the deepest page path, nested
-            ISRs across the priority tiers read from the source, the [FAULT] handler) must fit the
+            ISRs across the priority tiers read from the source, the [FAULT] handler on top of them) must fit the
             PSP / MSP stacks with margin; fails on a priority write it cannot map or a handler with no tier
   4 map     no malloc / operator new / __cxa_ / 64-bit divmod linked
   5 hot     the hot block (K2_HOT code and K2_HOT_DATA, link.ld __hot_start..__hot_end) ends inside the zero-wait
@@ -62,7 +62,7 @@ SIZE_WARN_PCT = 5.0
 RAM_TOP = 0x20018000          # 96 KB mapped (never touch SRAM above it)
 MIN_STACK_BYTES = 8192        # coarse floor: .bss end to RAM top (guard + PSP + MSP); the depth check below is the real one
 STACK_MARGIN = 1024           # PSP bytes left over after the worst main-loop path plus one exception frame
-MSP_MARGIN = 64               # MSP bytes left over after the deepest ISR or the [FAULT] handler
+MSP_MARGIN = 64               # MSP bytes left over after the nested ISRs plus a fault taken inside them
 
 REQUIRED_SECTIONS = {".isr_vector": 0x08003800, ".meta_version": 0x08004000, ".meta_model": 0x08004010,
                      ".meta_commit": 0x08004400, ".text": 0x08004404}
@@ -117,14 +117,15 @@ STACK_SYMBOLS = ("_ebss", "_sguard", "_eguard", "_psp_top", "_estack")
 def check_stack(sym, main_depth, isr_depth, fault_depth):
     """The stack budget, from the link layout (`nm` symbols) and the worst call depths of
     tools/stack_depth.py (main_depth: main loop incl. the deepest page path, without the exception frame;
-    isr_depth: deepest ISR incl. its frame; fault_depth: the [FAULT] handler).
+    isr_depth: the nested ISRs incl. their frames; fault_depth: the [FAULT] handler, without its frame).
 
     Layout: .bss | MPU guard (_sguard.._eguard, no-access) | PSP stack (_eguard.._psp_top, thread mode) |
     MSP stack (_psp_top.._estack, exceptions and the fault handler). Errors:
       - the layout symbols are missing, the guard is not a valid MPU region, the pieces are out of order
       - fewer than MIN_STACK_BYTES between the end of .bss and the top of RAM (coarse floor)
       - PSP stack < main_depth + exception frame + STACK_MARGIN
-      - MSP stack < max(isr_depth, fault_depth) + MSP_MARGIN"""
+      - MSP stack < isr_depth + exception frame + fault_depth + MSP_MARGIN: a fault taken inside the nested
+        handlers stacks its frame and runs the [FAULT] handler on top of them (the handler does not reset MSP)"""
     missing = [s for s in STACK_SYMBOLS if s not in sym]
     if missing:
         return [f"stack layout symbols missing from the link: {', '.join(missing)}"]
@@ -148,10 +149,11 @@ def check_stack(sym, main_depth, isr_depth, fault_depth):
         errs.append(f"PSP stack {psp} B < worst main-loop depth {main_depth} + exception frame {EXC_FRAME} + "
                     f"margin {STACK_MARGIN} = {need} B (short by {need - psp}): shrink the frames on the path "
                     f"printed by `python3 tools/stack_depth.py`, or .bss")
-    need = max(isr_depth, fault_depth) + MSP_MARGIN
+    need = isr_depth + EXC_FRAME + fault_depth + MSP_MARGIN
     if msp < need:
-        errs.append(f"MSP stack {msp} B < nested ISR {isr_depth} / [FAULT] handler {fault_depth} + margin "
-                    f"{MSP_MARGIN} = {need} B: grow _msp_size in link.ld or shrink the handler path")
+        errs.append(f"MSP stack {msp} B < nested ISR {isr_depth} + fault frame {EXC_FRAME} + [FAULT] handler "
+                    f"{fault_depth} + margin {MSP_MARGIN} = {need} B (short by {need - msp}): grow _msp_size in link.ld "
+                    f"or shrink the handler path")
     return errs
 
 
