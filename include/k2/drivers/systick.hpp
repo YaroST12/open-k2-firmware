@@ -60,8 +60,8 @@ void set_delay_hook(void (*hook)());
 // capture's poll, so the FUSB302's blocking CC scan (about 17 ms, twice a second) leaves no hole in
 // the 1 kHz timeline. Same rule: it must not call delay_ms().
 void set_wait_hook(void (*hook)());
-// Runs in the SysTick interrupt every millisecond (k2::load's hard timeout). Must be short and
-// must not touch anything but its own registers.
+// Runs in the SysTick interrupt every millisecond (k2::load's hard timeout). Must be short (SysTick shares the top
+// preemption tier, so it delays the protocol ISRs) and must not touch anything but its own registers.
 void set_tick_hook(void (*hook)());
 void delay_us(std::uint32_t us);
 void delay_ms(std::uint32_t ms);
