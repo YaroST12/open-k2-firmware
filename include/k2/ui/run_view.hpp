@@ -24,7 +24,9 @@ inline constexpr int kLimitCells = 9;       // "3.25A max", "140W max"
 
 // The graph's labels. Target: "◎12V±0.6", an uneven window "◎5V+0.5-0.25" (above, then below), a band with no target
 // "4.25-12.1V". Error (reading - target): "Δ-12mV" under 1 V, else "Δ+1.98V" (10 mV steps). Window values in 10 mV.
-void put_target(StrBufBase &out, int target_mv, charger_test::PassBand b);
+// dec: the target's decimals (a step walk's level at its quantum, target_decimals), 0 = as exact as the value.
+void put_target(StrBufBase &out, int target_mv, charger_test::PassBand b, int dec = 0);
+int target_decimals(int set_mv, unsigned step_mv);   // PPS 20 mV: 2; AVS 100 mV: 1 on a whole 100 mV level, else 2
 void put_err(StrBufBase &out, int err_mv);
 inline constexpr int kTargetCells = 17;     // "◎20.94V+2.09-1.05": a PPS down-step at the top of an APDO
 inline constexpr int kErrCells = 8;         // "Δ-12.34V"

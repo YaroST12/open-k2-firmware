@@ -51,7 +51,9 @@ void put_limit(StrBufBase &out, Limit l) {
     out.put(K2_P(" max"));
 }
 
-void put_target(StrBufBase &out, int target_mv, ct::PassBand b) {
+int target_decimals(int set_mv, unsigned step_mv) { return step_mv < 100 || set_mv % 100 ? 2 : 1; }
+
+void put_target(StrBufBase &out, int target_mv, ct::PassBand b, int dec) {
     if (!b.centred) {
         pg::put_exact_unit(out, static_cast<uint32_t>(round10(b.lo)));
         out.put_char('-');
@@ -59,7 +61,8 @@ void put_target(StrBufBase &out, int target_mv, ct::PassBand b) {
         return;
     }
     out.put("\xe2\x97\x8e");   // the target mark
-    pg::put_exact_unit(out, static_cast<uint32_t>(std::max(target_mv, 0)), 'V');
+    if (dec) out.put_fixed(std::max(target_mv, 0), dec).put_char('V');
+    else pg::put_exact_unit(out, static_cast<uint32_t>(std::max(target_mv, 0)), 'V');
     const int up = round10(b.hi - target_mv), dn = round10(target_mv - b.lo);
     if (up == dn) {
         out.put("\xc2\xb1");

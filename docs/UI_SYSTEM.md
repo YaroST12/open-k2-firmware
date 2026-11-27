@@ -590,7 +590,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 |---|---|
 | Purpose | The one live value of a walk-by screen |
 | Geometry | font 48 digits right-aligned in a fixed box; unit in font 24 on the baseline, 3 px behind |
-| Running | digits x6..101, top y74, 4 characters, `V` after them; `kVolt` |
+| Running | digits x6..101, top y74, 4 characters, `V` after them; `kVolt`. A walk or sweep row reads to the mV (`kit::HeroTail`, user 2026-11-27): the first 4 characters at 48 px, the rest in font 24 on the baseline right behind the box (native cell offsets, so no landscape drift), `V` last: `7.25`+`3V`, `20.0`+`43V`. Only where the limit line leaves room in both mappings (`runlay::tail_fits`): a 2-digit tail never sits beside `3.25A max` (the hero stays plain) and abuts `140W max` |
 | Waiting | right edge x170, top y34, 5 characters, overline `VBUS` in font 12 at x6, y26 |
 | Colours | `kVolt` when up; `kCaution` between 0.5 V and the start threshold; `kFaint` at 0 |
 | Format | 2 decimals below 10 V, 1 above; `--` when unknown |
@@ -604,8 +604,8 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Purpose | VBUS of the step under test against the verdict's window |
 | Geometry | y114 to the body's bottom (126 rows), edge to edge, no frame. Labels stand on 14-row plates the columns paint around |
 | Trace | VBUS in `kVolt`, at least 2 rows. Hold steps: time on x, sampled every 100 ms; a full graph halves its column width, then halves its sampling (up to 60 s). Sweeps: the setpoint on x. A PPS/AVS step walk zooms to its own path (`runview::walk_scale`: base -2 .. +7 quanta, ~14 rows a quantum), re-anchored once on the measured base if the source sits too far off |
-| Band | the step's pass window (`Runner::band_now`) as `kOkT` rows with a dashed `kOk` centre line; in a sweep it climbs with the setpoint (`ctsweep::kErrOkMv`), the planned path included; in a step walk band and centre follow the level asked at each sample (a stair) |
-| Labels | phase word top-left (`kDim`; `Walk n/5` in a step walk, n = quanta moved, 0 at the base); `Retry N` under it (`kCaution`, PD only); `◎<target>V±<window>` above the band and `Δ<err>` under it, right-aligned; `kOk` inside the window, `kError` outside, `kDim` before the step holds. Δ shows only while holding, sweeping or walking; a walk's target is the level its Request asks. An asymmetric window reads `+a-b` |
+| Band | the step's pass window (`Runner::band_now`) as `kOkT` rows with a dashed `kOk` centre line; in a sweep it climbs with the setpoint (`ctsweep::kErrOkMv`), the planned path included; in a step walk no band (user 2026-11-27), only the dashed centre following the level asked at each sample (a stair) |
+| Labels | phase word top-left (`kDim`; `Walk n/5` in a step walk, n = quanta moved, 0 at the base); `Retry N` under it (`kCaution`, PD only); `◎<target>V±<window>` above the band and `Δ<err>` under it, right-aligned; `kOk` inside the window, `kError` outside, `kDim` before the step holds. Δ shows only while holding, sweeping or walking; a walk's target is the level its Request asks, at its quantum (`runview::target_decimals`: PPS `◎7.20V`, AVS `◎12.3V` on a whole 100 mV level, else 2 decimals). An asymmetric window reads `+a-b` |
 | Hold tick | a dashed `kDim` column at Request → Hold |
 | Repaints | dirty columns only (a per-column bitmap), under the page's paint budget; a label moves by erasing its old plate at once |
 | Pure logic | `include/k2/ui/run_view.hpp` (scales, rows, columns, label text), `tests/test_run_view.cpp` |
@@ -681,7 +681,7 @@ Only the unit under test. Four sections, edge to edge, full-width rules; text ke
 | 22..24 | ProgressBar as the strip's rule, full width |
 | 26..65 | unit row: the protocol label (font 12, `kDim`, fitted column at x6) and the unit's verdict cells (ResultGrid painter, the Running outline on the step). A handshake, the spec stage, the SVOOC ceiling and the identity probe show their name in one lone cell instead |
 | 66..67 | 2 px rule |
-| 74..103 | VBUS hero (HeroReadout, x6); `REG` / `SWP` badge right-aligned at y74; the limit line at y92 right-aligned: `NA max` (`kAmp`), else `NW max` (`kWatt`), else `?A max` (`kDim`), only what the charger announced |
+| 74..103 | VBUS hero (HeroReadout, x6); `REG` / `SWP` badge right-aligned at y74; the limit line at y92 right-aligned, its box as wide as its text: `NA max` (`kAmp`), else `NW max` (`kWatt`), else `?A max` (`kDim`), only what the charger announced |
 | 112..113 | 2 px rule |
 | 114..239 | StepGraph (5.13) |
 

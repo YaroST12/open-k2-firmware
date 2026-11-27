@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "k2/ui/run_layout.hpp"
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/trunc.hpp"
 #include "test_util.h"
@@ -140,8 +141,34 @@ static void test_walk_phase_and_scale() {
     }
 }
 
+// A walk's target reads at the step's resolution (user 2026-11-27): PPS (20 mV) always 2 decimals, AVS (100 mV) 1 on a whole
+// 100 mV level, else 2; "◎7.2V" never stood still across a 20 mV walk again.
+static void test_walk_target_resolution() {
+    CHECK_EQ(runview::target_decimals(7200, ct::kStepMv), 2);
+    CHECK_EQ(runview::target_decimals(7240, ct::kStepMv), 2);
+    CHECK_EQ(runview::target_decimals(15300, ct::kAvsStepMv), 1);
+    CHECK_EQ(runview::target_decimals(15340, ct::kAvsStepMv), 2);
+    const auto tgt = [](int t, ct::PassBand b, int dec) { return text([&](StrBufBase &o) { runview::put_target(o, t, b, dec); }); };
+    CHECK_STR(tgt(7200, {6840, 7560}, 2).c_str(), "\xe2\x97\x8e" "7.20V\xc2\xb1" "0.36");
+    CHECK_STR(tgt(7240, {6880, 7600}, 2).c_str(), "\xe2\x97\x8e" "7.24V\xc2\xb1" "0.36");
+    CHECK_STR(tgt(20000, {19000, 21000}, 1).c_str(), "\xe2\x97\x8e" "20.0V\xc2\xb1" "1");
+    CHECK_STR(tgt(12000, {11400, 12600}, 0).c_str(), "\xe2\x97\x8e" "12V\xc2\xb1" "0.6");   // 0: as exact as the value
+    CHECK_EQ(text_cells(tgt(20980, {20980 - 1049, 20980 + 2098}, 2)) <= size_t(runview::kTargetCells), true);
+}
+
+// The hero's mV tail (walk and sweep rows) only where the limit line leaves room for it in both mappings: a 1-digit tail + "V"
+// beside any limit, a 2-digit one beside "5A max" and "140W max", never beside "3.25A max".
+static void test_hero_tail_fits_beside_the_limit() {
+    CHECK_EQ(runlay::tail_fits(2, 9), true);
+    CHECK_EQ(runlay::tail_fits(3, 6), true);
+    CHECK_EQ(runlay::tail_fits(3, 8), true);
+    CHECK_EQ(runlay::tail_fits(3, 9), false);
+}
+
 int main() {
     test_walk_phase_and_scale();
+    test_walk_target_resolution();
+    test_hero_tail_fits_beside_the_limit();
     test_limit_is_what_the_charger_announced();
     test_target_and_error_words();
     test_scale_rows_and_sweep_columns();

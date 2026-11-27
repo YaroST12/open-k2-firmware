@@ -2791,8 +2791,8 @@ using Budget = PaintSlice;
     if (!right) for (size_t i = 0; i < pad; ++i) line.put_char(' ');
     gfx_text(c, f, x, y, line.view(), color, kBg);
 }
-// The hero reading: 2 decimals below 10 V, 1 above; an unknown reading is two dashes. A sweep row's (`fine`) is every mV, so its
-// six cells keep the point in the third whether the volts have one digit or two (" 5.000", "20.050").
+// The hero reading: 2 decimals below 10 V, 1 above; an unknown reading is two dashes. `fine` is every mV ("7.253", "20.043"):
+// Running's walk and sweep rows show its first 4 cells at 48 px and the rest in font 24 (kit::HeroTail).
 void hero_text(StrBuf<12> &b, int32_t mv, bool fine) {
     if (mv < 0) { b.put("--"); return; }
     b.put_fixed(mv, fine ? 3 : mv < 10000 ? 2 : 1);
@@ -2898,6 +2898,8 @@ void ChargerTestPage::lay_running() {
     hero_color_ = 0;   // the next hero paints whole, at once
     hero_sig_ = 0;
     hero_ms_ = 0;
+    hero_tail_.n = 0;  // on an erased body: no tail, no limit cells
+    lim_cells_ = 0;
     grid_key_ = 0;     // and the unit row is rebuilt
 }
 
@@ -3018,8 +3020,6 @@ void ChargerTestPage::reset_graph(uint32_t key) {
         g.lo = b.lo;
         g.hi = b.hi;
         g.centred = b.centred;
-        g.lo_off = static_cast<int16_t>(w.set_mv - b.lo);
-        g.hi_off = static_cast<int16_t>(b.hi - w.set_mv);
         sc = runview::walk_scale(w.base_mv >= 0 ? w.base_mv : w.set_mv - w.n * w.step_mv, w.step_mv);
     } else if (st && r.interlude() == ct::Interlude::None) {
         const ct::PassBand b = r.band_now();
@@ -3141,12 +3141,8 @@ void ChargerTestPage::graph_column(int x) {
         bt = rw.top;
         bb = rw.bottom;
         cr = runview::row_of(set, sc, H);
-    } else if (g.walk) {   // the band and centre of the level asked when this column was sampled: a stair
-        const int set = g.walk_set(x);
-        const runview::Rows rw = runview::band_rows(set - g.lo_off, set + g.hi_off, sc, H);
-        bt = rw.top;
-        bb = rw.bottom;
-        cr = g.centred ? runview::row_of(set, sc, H) : -1;
+    } else if (g.walk) {   // the centre of the level asked when this column was sampled, a stair; no band (user 2026-11-27)
+        cr = g.centred ? runview::row_of(g.walk_set(x), sc, H) : -1;
     }
     const int a = graph_y(x), b = graph_y(x - 1);
     int t0 = H, t1 = -1;
@@ -3219,7 +3215,7 @@ void ChargerTestPage::graph_labels(int32_t vbus, PaintSlice &bg) {
         const bool judged = vbus >= 0 && (moving || r.state() == ct::State::Holding);
         const bool in = vbus >= lo && vbus <= hi;
         ink[2] = ink[3] = !judged ? kDim : in ? kOk : kError;
-        runview::put_target(txt[2], target, ct::PassBand{lo, hi, g.centred});
+        runview::put_target(txt[2], target, ct::PassBand{lo, hi, g.centred}, g.walk && walk.active ? runview::target_decimals(walk.set_mv, walk.step_mv) : 0);
         const int16_t w2 = static_cast<int16_t>(text_cells(txt[2].view()) * kLabelAdv);
         want[2] = {static_cast<int16_t>(runlay::kW - runlay::kMargin - w2), 0, w2};
         const bool err = g.centred && target > 0 && vbus >= 0 && (moving || r.state() == ct::State::Holding);
@@ -3363,15 +3359,46 @@ void ChargerTestPage::paint_running(uint32_t now) {
     put_line(c, sl.tier >= 2 ? kLabelFont : kSmall, sl.clock_x, static_cast<int16_t>(runlay::kStripY + (sl.tier >= 2 ? 3 : 0)), t.view(), kDim,
              static_cast<unsigned>(t.view().size()), cell_sig_[1], false, false, &bg);
     if (bg.admit(prog_.cost(static_cast<int>(work.done), static_cast<int>(work.total)))) prog_.set(static_cast<int>(work.done), static_cast<int>(work.total));
-    // 3. the readout: VBUS (2 Hz in flight), the mode badge, the limit line
+    // 3. the readout: the limit line, VBUS (2 Hz in flight; a walk or sweep row to the mV, its tail in font 24 where the limit
+    // leaves room, runlay::tail_fits), the mode badge. The tail on screen always clears the limit on screen: a limit waits for a
+    // tail in its way to go, and a tail comes only beside the limit already painted.
+    {
+        t.clear();
+        const runview::Limit lim = st ? runview::limit_of(*st) : runview::Limit{};
+        if (st) runview::put_limit(t, lim);
+        const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
+        const int cells = static_cast<int>(text_cells(t.view()));
+        const uint32_t lsig = mix_u32(mix_u32(pg::mix_str(t.view()), lc), static_cast<uint32_t>(cells)) | 1u;
+        const auto x_of = [](int n) { return static_cast<int16_t>(runlay::kW - runlay::kMargin - n * kSmall.adv); };
+        if (lsig != cell_sig_[2] && (!hero_tail_.n || runlay::tail_fits(hero_tail_.n, cells)) &&
+            bg.admit((cells + lim_cells_) * kSmall.adv * kSmall.height)) {
+            K2_FIELD_SCOPE(0x4C494Du);   // one field: its old box blanked, the new one painted
+            // the box is as wide as its text; another width blanks the old box first (in landscape the right edges differ)
+            if (lim_cells_ && lim_cells_ != cells) gfx_text(c, kSmall, x_of(lim_cells_), runlay::kLimitY, std::string_view("         ", std::min<size_t>(lim_cells_, 9)), lc, kBg);   // k2-plain: blanks
+            uint32_t once = 0;
+            put_line(c, kSmall, x_of(cells), runlay::kLimitY, t.view(), lc, static_cast<unsigned>(cells), once, true);
+            cell_sig_[2] = lsig;
+            lim_cells_ = static_cast<uint8_t>(cells);
+        }
+    }
     {
         StrBuf<12> ht;
-        hero_text(ht, vbus, false);
+        const bool fine = live.active || r.walk_live().active;
+        hero_text(ht, vbus, fine);
+        if (fine && ht.view().size() > size_t(runlay::kHeroChars) &&
+            !runlay::tail_fits(static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1, lim_cells_)) {
+            ht.clear();
+            hero_text(ht, vbus, false);
+        }
+        const int tail = ht.view().size() > size_t(runlay::kHeroChars) ? static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1 : 0;
+        const bool shape = tail != hero_tail_.n;   // the tail comes, goes or moves the unit: at once, not at the 2 Hz pace
         const uint32_t hsig = pg::mix_str(ht.view()) | 1u;
-        if (hsig != hero_sig_ && (!flight || now - hero_ms_ >= kHeroMs) && bg.admit(hero_color_ != kVolt ? kHeroPx : 2000)) {
+        if (hsig != hero_sig_ && (!flight || shape || now - hero_ms_ >= kHeroMs) &&
+            bg.admit(hero_color_ != kVolt || shape ? kHeroPx + kHeroTailPx : 2000 + (tail ? kHeroTailPx : 0))) {
             hero_ms_ = now;
             hero_sig_ = hsig;
-            paint_hero(hero_color_ != kVolt, runlay::kHeroRight, runlay::kHeroY, runlay::kHeroChars, vbus, kVolt);
+            kit::draw_hero(c, hero_, hero_tail_, kit::HeroSpec{&kBig, runlay::kHeroRight, runlay::kHeroY, runlay::kHeroChars, kVolt, "V"},
+                           ht.view(), hero_color_ != kVolt);
             hero_color_ = kVolt;
         }
     }
@@ -3384,12 +3411,6 @@ void ChargerTestPage::paint_running(uint32_t now) {
             if (*mode) kit::draw_chip_frame(c, bx, runlay::kBadgeY, mode, kDim, kText, kBg);
             else kit::erase_chips(c, bx, runlay::kBadgeY, 26, kBg);
         }
-        t.clear();
-        const runview::Limit lim = st ? runview::limit_of(*st) : runview::Limit{};
-        if (st) runview::put_limit(t, lim);
-        const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
-        put_line(c, kSmall, static_cast<int16_t>(runlay::kW - runlay::kMargin - runview::kLimitCells * kSmallAdvPx), runlay::kLimitY, t.view(), lc,
-                 runview::kLimitCells, cell_sig_[2], true, false, &bg);
     }
     // 4. the unit row: its share of what is left (a whole row when the tick is fresh)
     grid_.set_count(1);

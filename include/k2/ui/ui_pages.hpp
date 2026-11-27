@@ -687,6 +687,7 @@ public:
     static constexpr int kFlightRowPx = 208 * 42 + kit::kStrikeRowMaxPx + kit::kMarkRowMaxPx;
     static constexpr int kAnnouncePx = kFlightRowPx;
     static constexpr int kHeroPx = 5000;         // the 4-digit 48 px readout (4 x 24 x 48) plus its unit
+    static constexpr int kHeroTailPx = 4 * 12 * 24;   // Running's mV tail: up to 4 font-24 cells (kit::HeroTail)
     static constexpr int kColPx = 126 + 48;      // one graph column: its rows plus the windows of its colour runs
     static constexpr uint32_t kHeroMs = 500;     // the hero and the graph's labels repaint at most this often in flight (2 Hz)
     static constexpr uint32_t kSampleMs = 100;   // the graph's first sample period (it doubles each time the graph fills)
@@ -785,6 +786,8 @@ private:
     kit::ProgressBar prog_;                // Running: steps done of all
     kit::ResultGrid grid_;                 // Running and Results: the verdict grid
     Field hero_;                           // Waiting and Running: the live VBUS digits
+    kit::HeroTail hero_tail_;              // Running: the hero's mV tail on screen (walk and sweep rows)
+    uint8_t lim_cells_ = 0;                // Running: the limit line's cells on screen
     Elem foot_;                            // footer cache (draw_footer_cached)
     Elem body_;                            // the static part of a dense stage (laid_)
     uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
@@ -822,12 +825,11 @@ private:
         int32_t target = 0, lo = 0, hi = -1;   // the window the labels name (Runner::band_now), hi < lo = none
         int32_t sc_lo = 0, sc_hi = 1;      // the volt scale (runview::Scale)
         bool centred = true;
-        // A step walk (time mode, zoomed to runview::walk_scale): the band and centre follow the level asked at each sample. wl: the
-        // sample each new level's Request was first seen at (base, kStepWalkCount moves, one re-base); lo_off / hi_off: the band
-        // around a level (Runner::band_now); walk_base: the measured base the scale was last checked against.
+        // A step walk (time mode, zoomed to runview::walk_scale): no band, the dashed centre follows the level asked at each sample.
+        // wl: the sample each new level's Request was first seen at (base, kStepWalkCount moves, one re-base); walk_base: the
+        // measured base the scale was last checked against.
         bool walk = false;
         uint8_t walk_n = 0xFF, wl_n = 0;
-        int16_t lo_off = 0, hi_off = 0;
         int32_t walk_base = -1;
         struct Level { int16_t k; uint16_t mv; } wl[charger_test::kStepWalkCount + 3];
         int walk_set(int x) const {   // the level asked at column x (time mode)

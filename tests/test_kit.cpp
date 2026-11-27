@@ -1273,6 +1273,44 @@ static void test_hero() {
     CHECK_EQ(changed_in(same, snap(), 0, 240), 0);
 }
 
+// The fine hero: the mV digits past the box and the unit run on in font 24 behind it; only changed tail cells repaint, a cell
+// count change moves the unit, and a plain value erases the tail and puts the unit back at its place.
+static void test_hero_tail() {
+    Field f;
+    kit::HeroTail t;
+    kit::HeroSpec h;
+    h.digits = &kBig;
+    h.x = 102; h.y = 54; h.chars = 4; h.color = kVolt; h.unit = "V";
+    const int ty = 54 + kBig.ascent - kMid.ascent;
+    lcd::fill(kBg);
+    kit::draw_hero(kSurf, f, t, h, "7.253", true);
+    CHECK_EQ(int(t.n), 2);
+    CHECK_EQ(ink_in(6, 102, 54, 84, kBg) > 0, 1);         // "7.25"
+    CHECK_EQ(ink_in(102, 114, ty, ty + 24, kBg) > 0, 1);   // "3"
+    CHECK_EQ(ink_in(114, 126, ty, ty + 24, kBg) > 0, 1);   // "V"
+    CHECK_EQ(ink_in(126, 240, 54, 90, kBg), 0);
+    const auto cols = [](const std::vector<uint16_t> &a, int x0, int x1) {
+        int n = 0;
+        for (int y = 0; y < 240; y++)
+            for (int x = x0; x < x1; x++) n += a[y * 240 + x] != g_panel[y * 240 + x];
+        return n;
+    };
+    const auto before = snap();
+    kit::draw_hero(kSurf, f, t, h, "7.254");               // one tail cell
+    CHECK_EQ(cols(before, 0, 102), 0);
+    CHECK_EQ(cols(before, 102, 114) > 0, true);
+    CHECK_EQ(cols(before, 114, 240), 0);
+    kit::draw_hero(kSurf, f, t, h, "20.043");              // two tail digits: the unit moves one cell on
+    CHECK_EQ(int(t.n), 3);
+    CHECK_EQ(ink_in(126, 138, ty, ty + 24, kBg) > 0, 1);
+    CHECK_EQ(ink_in(138, 240, 54, 90, kBg), 0);
+    kit::draw_hero(kSurf, f, t, h, "20.0");                // plain again: the tail goes, the unit sits 3 px behind the box
+    CHECK_EQ(int(t.n), 0);
+    CHECK_EQ(ink_in(102, 105, 54, 90, kBg), 0);
+    CHECK_EQ(ink_in(105, 117, ty, ty + 24, kBg) > 0, 1);
+    CHECK_EQ(ink_in(117, 240, 54, 90, kBg), 0);
+}
+
 namespace {
 struct ColModel { bool pill = false; };
 void col_fn(void *ctx, int i, bool, kit::RowSpec &out) {
@@ -1732,6 +1770,7 @@ int main() {
     test_result_grid_sync_dots();
     test_result_grid_sync_dots_while_rows_change_shape();
     test_hero();
+    test_hero_tail();
     test_tables();
     test_progress_rule();
     test_row_list_geometry();

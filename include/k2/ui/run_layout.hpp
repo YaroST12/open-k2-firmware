@@ -29,6 +29,20 @@ inline constexpr int16_t kLabelTop = 2, kLabelBottom = kGraphH - 15, kLabelH = 1
 inline constexpr int16_t kPlateH = 14;
 static_assert(kPlateH * 208 / 240 >= kLabelH, "a plate covers a native label cell in landscape");
 
+// A walk or sweep row's hero (kit::HeroTail): the mV digits past the 4 cells, then the unit, run on in font 24 (12 px cells)
+// right behind the digit box, at native offsets from its mapped origin, on the unit's row. The limit line (right-aligned font-16
+// cells ending at kW - kMargin) must start past them in both mappings, else the hero stays plain.
+inline constexpr int16_t kTailAdv = 12, kLimitAdv = 8;
+constexpr bool tail_fits(int cells, int limit_cells) {
+    for (const int ext : {208, 240}) {
+        const int end = kMargin * ext / kW + kHeroChars * 24 + cells * kTailAdv;
+        if (end > (kW - kMargin - limit_cells * kLimitAdv) * ext / kW) return false;
+    }
+    return true;
+}
+// The tail's 24 px cells (top = the 48 px digits' ascent 30 minus font 24's 19) end above rule 2 in both mappings.
+static_assert(kHeroY + 30 - 19 + 24 <= kRule2Y && (kHeroY + 30 - 19) * 208 / kH + 24 <= kRule2Y * 208 / kH, "the hero tail reaches rule 2");
+
 // Results: the counts band (y0..23) and its rule, the best-line row, a 2 px rule, then the grid takes the rest of the body.
 // Resume: the status line (y2..25) and its three rows; Refuse: the alert band at y2, two lines, then the two choices.
 inline constexpr int16_t kResumeY = 2, kResumeRowsY = 30, kRefuseRowsY = 90;

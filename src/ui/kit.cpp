@@ -977,4 +977,46 @@ void draw_hero(const Surface &s, Field &digits, const HeroSpec &h, std::string_v
     digits.draw(value);
 }
 
+void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &h, std::string_view value, bool full) {
+    const Font &f = *h.digits;
+    const int16_t fx = static_cast<int16_t>(h.x - h.chars * f.adv), off = static_cast<int16_t>(h.chars * f.adv);
+    const int16_t ty = top_for_baseline(kMid, static_cast<int16_t>(h.y + f.ascent));
+    const std::string_view big = value.substr(0, std::min<size_t>(value.size(), h.chars)), rest = value.substr(big.size());
+    [[maybe_unused]] const unsigned key = 0x7A11u ^ static_cast<unsigned>((s.x + fx) * 257 + s.y + ty);   // the tail cells: one field
+    if (rest.empty()) {   // plain: the tail cells go, then the unit at its own place
+        if (tail.n) {
+            K2_FIELD_SCOPE(key);
+            gfx_text(s, kMid, fx, ty, std::string_view("    ", tail.n), h.color, kBg, off);
+            tail.n = 0;
+            full = true;
+        }
+        draw_hero(s, digits, h, value, full);
+        return;
+    }
+    char next[sizeof tail.cur];
+    int n = 0;
+    for (const char ch : rest) if (n < int(sizeof next)) next[n++] = ch;
+    for (const char ch : h.unit) if (n < int(sizeof next)) next[n++] = ch;
+    if (full || !tail.n) {
+        if (!tail.n && !h.unit.empty())   // the plain unit's place, which the tail does not cover in every mapping
+            gfx_text(s, kMid, static_cast<int16_t>(h.x + 3), ty, std::string_view("    ", h.unit.size()), h.color, kBg);
+        digits.init(s, f, fx, h.y, h.chars, Align::Right, h.color, kBg);
+    }
+    digits.draw(big);
+    const int m = std::max<int>(n, tail.n);
+    for (int i = n; i < m; ++i) next[i] = ' ';
+    int first = 0, last = m - 1;
+    if (!full && tail.n) {
+        while (first <= last && first < tail.n && next[first] == tail.cur[first]) ++first;
+        while (last >= first && last < tail.n && next[last] == tail.cur[last]) --last;
+    }
+    if (first <= last) {
+        K2_FIELD_SCOPE(key);   // after digits.draw: a Field's own scope ends at its return
+        gfx_text(s, kMid, fx, ty, std::string_view(next + first, static_cast<size_t>(last - first + 1)), h.color, kBg,
+                 static_cast<int16_t>(off + first * kMid.adv));
+    }
+    std::copy(next, next + n, tail.cur);
+    tail.n = static_cast<uint8_t>(n);
+}
+
 }  // namespace k2::kit

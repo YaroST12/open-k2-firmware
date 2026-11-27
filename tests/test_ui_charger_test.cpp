@@ -5298,9 +5298,10 @@ static void running_states_in(uint8_t rot, bool no_reply) {
 // lands 40 mV above every walk level and swings +-5 mV (never steady: each level waits the full kWalkSteadyTimeoutMs, as on the
 // bench). Each level: the phase reads "Walk n/5", the target label names the level asked, and the zoomed trace climbs a stair of
 // at least 8 rows per quantum; the next row's graph reads no walk. rot: the rotation; dump: K2_DUMP name of the level-3 frame.
-static unsigned walk_view_in(uint8_t rot, bool dump) {
+// pps21: the 3.3-21V APDO (5A; 3.25A puts "3.25A max" beside a 2-digit hero tail, which stays plain: runlay::tail_fits).
+static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164) {
     fixture();
-    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    const uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, pps21, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
     g_stub.caps.num_pdos = 9;
@@ -5344,11 +5345,26 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
         std::copy(actual.begin(), actual.end(), g_panel);
         return diff == 0;
     };
+    // the pass band's tint in the graph (rotation 0 only); a walk shows none
+    const auto band_px = [] {
+        unsigned n = 0;
+        for (int y = runlay::kGraphY; y < 240; ++y)
+            for (int x = 0; x < 208; ++x) n += PANEL[y * LCD_WIDTH + x] == kOkT;
+        return n;
+    };
+    const auto tail_ink = [] {
+        const int ty = runlay::kHeroY + kBig.ascent - kMid.ascent;
+        for (int y = ty; y < ty + kMid.height; ++y)
+            for (int x = 118; x < 125; ++x)
+                if (PANEL[y * LCD_WIDTH + x] != kBg) return true;
+        return false;
+    };
+    unsigned banded = 0, tails = 0, want_tails = 0, after_band = 0;
     unsigned early_checked = 0, early_bad = 0;
     unsigned walks = 0, levels = 0, bad_phase = 0, bad_target = 0, flat = 0, after_bad = 0, after_checked = 0;
     int prev_top = -1, prev_n = -1, prev_q = 0;
     bool in_walk = false;
-    unsigned dumped = 0;   // bit 0: a PPS walk, bit 1: an AVS walk
+    unsigned dumped = 0;   // bit 0: a PPS walk below 10 V, bit 1: one from 10 V, bit 2: an AVS walk
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         tick(now);
         const auto& r = ui.charger_test_results();
@@ -5358,6 +5374,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
             if (in_walk) {   // the row after the walk: its graph names no walk level
                 for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
                 ++after_checked;
+                after_band += !rot && band_px() != 0;
                 if (!rot) for (unsigned n = 0; n <= ct::kStepWalkCount; ++n) {
                     StrBuf<16> p; p.put("Walk ").put_u32(n).put_char('/').put_u32(ct::kStepWalkCount);
                     after_bad += phase_shows(p.view());
@@ -5371,7 +5388,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
             tick(now += 100);
             if (!rot && r.walk_live().base_mv < 0) {
                 ++early_checked;
-                StrBuf<24> tgt; runview::put_target(tgt, r.walk_live().set_mv, r.band_now());
+                StrBuf<24> tgt; runview::put_target(tgt, r.walk_live().set_mv, r.band_now(), runview::target_decimals(r.walk_live().set_mv, r.walk_live().step_mv));
                 early_bad += !graph_label_shows(tgt.view(), kDim);
             }
         }
@@ -5386,8 +5403,16 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
         if (!rot) {
             StrBuf<16> p; p.put("Walk ").put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
             bad_phase += !phase_shows(p.view());
-            StrBuf<24> tgt; runview::put_target(tgt, w2.set_mv, r.band_now());
+            StrBuf<24> tgt; runview::put_target(tgt, w2.set_mv, r.band_now(), runview::target_decimals(w2.set_mv, w2.step_mv));
             bad_target += !graph_label_shows(tgt.view());
+            banded += band_px() != 0;
+            // the hero runs on to the mV: the tail cell x114..125 has ink (the plain "V" ends at x117)
+            {
+                StrBuf<16> lim; runview::put_limit(lim, runview::limit_of(r.steps()[r.index()]));
+                const bool want = runlay::tail_fits(g_stub.pm.vbus_mv >= 10000 ? 3 : 2, int(text_cells(lim.view())));
+                want_tails += want;
+                tails += tail_ink() == want;
+            }
             const int top = trace_top();
             if (prev_n >= 1 && int(w.n) == prev_n + 1 && prev_top >= 0 && top >= 0 && prev_top - top < 8) {
                 ++flat;
@@ -5396,10 +5421,12 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
             prev_top = top;
         }
         prev_n = int(w.n); prev_q = w.step_mv;
-        const unsigned kind = w.step_mv == ct::kStepMv ? 1u : 2u;
+        // PPS below 10 V, PPS from 10 V, SPR AVS, EPR AVS (a watts limit)
+        const unsigned kind = w.step_mv == ct::kStepMv ? (w.set_mv < 10000 ? 1u : 2u)
+                            : runview::limit_of(r.steps()[r.index()]).kind == runview::LimitKind::Watts ? 8u : 4u;
         if (dump && w.n == 3 && !(dumped & kind) && std::getenv("K2_DUMP")) {
             dumped |= kind;
-            char nm[40]; std::snprintf(nm, sizeof nm, "running_walk_%s_rot%u", kind == 1u ? "pps" : "avs", unsigned(rot));
+            char nm[40]; std::snprintf(nm, sizeof nm, "running_walk_%s_rot%u", kind == 1u ? "pps" : kind == 2u ? (pps21 == 0xC1A42164 ? "pps10" : "pps10_325") : kind == 4u ? "avs" : "avs140", unsigned(rot));
             dump_screen(nm);
         }
     }
@@ -5409,13 +5436,16 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
     CHECK_EQ(walks > 0, true); CHECK_EQ(levels >= 4 * walks, true);
     CHECK_EQ(bad_phase, 0u); CHECK_EQ(bad_target, 0u); CHECK_EQ(flat, 0u);
     CHECK_EQ(after_checked > 0, true); CHECK_EQ(after_bad, 0u);
+    std::printf("[walk] rot %u: levels with a band %u, hero tail as expected %u/%u (%u with a tail), after-walk rows with a band %u/%u\n",
+                unsigned(rot), banded, tails, levels, want_tails, after_band, after_checked);
+    if (!rot) { CHECK_EQ(banded, 0u); CHECK_EQ(tails, levels); CHECK_EQ(want_tails > 0, true); CHECK_EQ(after_band > 0, true); }
     if (!rot) { CHECK_EQ(early_checked > 0, true); CHECK_EQ(early_bad, 0u); }
     return walks;
 }
-static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, false); }
+static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, false); walk_view_in(0, false, 0xC1A42141); }
 static void test_running_walk_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
-    for (uint8_t rot = 0; rot < 4; ++rot) walk_view_in(rot, true);
+    for (uint8_t rot = 0; rot < 4; ++rot) { walk_view_in(rot, true); walk_view_in(rot, true, 0xC1A42141); }
 }
 static void test_running_states_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;

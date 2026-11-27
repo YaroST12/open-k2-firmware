@@ -569,5 +569,13 @@ struct HeroSpec {
     std::string_view unit;
 };
 void draw_hero(const Surface &s, Field &digits, const HeroSpec &h, std::string_view value, bool full = false);
+// The fine hero (Running's walk and sweep rows): what `value` holds past the `chars` cells ("20.0" + "43") runs on in S24 on
+// the digits' baseline, right behind the box at native cell offsets, the unit last; `tail` keeps those cells for the char diff.
+// A value that fits the box is the plain hero (the tail cells erased first).
+struct HeroTail {
+    char cur[4] = {};
+    uint8_t n = 0;   // cells on screen (digits + unit), 0 = plain
+};
+void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &h, std::string_view value, bool full = false);
 
 }  // namespace k2::kit
