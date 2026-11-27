@@ -3092,7 +3092,7 @@ int ChargerTestPage::graph_y(int x) const {
 }
 
 // One graph column in runs of one colour, top to bottom, around the label plates: the trace (kVolt, at least 2 rows so a
-// squeezed rotation keeps it), the dashed centre, the pass band (kOkT), the dashed Hold tick, the ground.
+// squeezed rotation keeps it), the dashed centre, the dashed Hold tick, the pass band (kOkT), the ground.
 void ChargerTestPage::graph_column(int x) {
     const Graph &g = graph_;
     const Surface &c = ctx_.content;
@@ -3119,8 +3119,8 @@ void ChargerTestPage::graph_column(int x) {
     const auto ink = [&](int y) -> uint16_t {
         if (y >= t0 && y <= t1) return kVolt;
         if (dash && cr >= 0 && y >= cr && y < cr + cth) return kOk;
+        if (tick && y % (kit::kDashOn + kit::kDashOff) < kit::kDashOn) return kDim;   // the tick crosses the band
         if (y >= bt && y <= bb) return kOkT;
-        if (tick && y % (kit::kDashOn + kit::kDashOff) < kit::kDashOn) return kDim;
         return kBg;
     };
     const auto plate_end = [&](int y) {   // the row after the plate covering (x, y), or y
