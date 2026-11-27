@@ -8,6 +8,7 @@
 #include "k2/fastcharge/accp.hpp"
 #include "k2/pd/link_guard.hpp"
 #include "k2/pd/pd_link.hpp"
+#include "k2/pd/pd_spec_timing.hpp"
 #include "k2/fastcharge/qc.hpp"
 #include <algorithm>
 #include <bit>
@@ -2508,9 +2509,24 @@ bool Runner::begin_spec(const Input& in) {
     K2LOG("[CT] spec start\n");
     return true;
 }
-void Runner::poll_spec(const Input& in) {
+void Runner::poll_spec(const Input& in, uint32_t gap) {
+    const SpecPoint was = spec_pt_;
     spec_pt_ = in.spec_pt;
-    if (spec_pt_.what == SpecWhat::Fixed || spec_pt_.what == SpecWhat::Pps || spec_pt_.what == SpecWhat::Avs) spec_hold_ = spec_pt_;
+    const bool level = spec_pt_.what == SpecWhat::Fixed || spec_pt_.what == SpecWhat::Pps || spec_pt_.what == SpecWhat::Avs;
+    if (level) {
+        const int mv = spec_pt_.mv, band = static_cast<int>(pd::spec::band_mv(spec_pt_.mv));
+        // A new level starts its settle (phase_ms_ and stable_ are the row's, unused in the stage), but a move along a series that keeps
+        // the old level inside the new band does not: the series is judged at every point once settled, like a sweep.
+        if (was.what != spec_pt_.what || was.pos != spec_pt_.pos || std::abs(int(was.mv) - mv) > band) {
+            spec_settled_ = false; stable_ = false; phase_ms_ = in.now;
+        }
+        const bool ready = in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == spec_pt_.pos && in.pd.mv == spec_pt_.mv;
+        const bool banded = in.vbus_mv >= 0 && std::abs(in.vbus_mv - mv) <= band;
+        if (stable_tick(ready && banded, in.now, gap, 500u) || in.now - phase_ms_ >= kRequestTimeoutMs) spec_settled_ = true;
+        spec_hold_ = spec_pt_;
+    } else {
+        spec_settled_ = false;   // a reset point or none: the vSafe5V baseline, never judged
+    }
     if (!spec_stopping_) {
         if (!in.spec_running) { end_spec(in, specsec::End::Done); return; }
         const Reason fault = base_fault(in);
@@ -3041,7 +3057,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             finish(in, Verdict::Fail, Reason::Capped);
             return;
         }
-        const uint32_t timeout = s.group == Group::Qc2 ? fc::kQc2TransitionMs + 3000 : 12000;
+        const uint32_t timeout = s.group == Group::Qc2 ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
         const bool stuck_at_12v = is_class_b_peak(s) && in.now - phase_ms_ >= kClassAStuckMs &&
                                   peak_lo_mv_ >= kClassAStuckLoMv && peak_hi_mv_ <= kClassAStuckHiMv;
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
@@ -3124,7 +3140,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         return;
     }
     if (state_ == State::Ceiling) { poll_ceiling(in); return; }
-    if (state_ == State::Spec) { poll_spec(in); return; }
+    if (state_ == State::Spec) { poll_spec(in, gap); return; }
     bool offers_changed = false, legacy_pending = false, tail_seen = false, tail_wait = false;
     const bool dark = in.vbus_mv >= 0 && in.vbus_mv < 1000;
     if (caps.valid || dark) caps_gone_ms_ = in.now; else if (!caps_gone_ms_) caps_gone_ms_ = in.now;

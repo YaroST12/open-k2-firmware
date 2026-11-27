@@ -9358,6 +9358,46 @@ static void test_spec_stage_names_the_engines_point() {
     CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 60000), true);
     CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::None));          // outside the stage there is none
 }
+// The Running page judges a spec level point only once it has settled the way a row does (Runner::spec_settled): the contract Ready on
+// the point's level and VBUS in its band (vSrcNew) for the row's 500 ms, or the row's Requesting timeout passed. A new level starts its
+// settle again; a 20 mV move along a PPS series (the old level inside the new band) keeps it, like a sweep; a reset point never settles.
+static void test_spec_point_settles_like_a_row() {
+    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells();
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::kDefaultAlgorithms, {ct::Unit::Pd, ct::Unit::Qc2}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    f.spec_pt = {ct::SpecWhat::Fixed, 1, 5000};
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
+    CHECK_EQ(r.spec_settled(), false);
+    const auto contract = [&](uint8_t pos, uint16_t mv) {
+        f.in.pd.state = pd::SinkState::Ready; f.in.pd.result = pd::SinkResult::Ok; f.in.pd.pos = pos; f.in.pd.mv = mv;
+    };
+    // 20 -> 15 V, still falling after the PS_RDY: never settled on the way down
+    f.spec_pt = {ct::SpecWhat::Fixed, 3, 15000}; contract(3, 15000);
+    for (int mv = 20000; mv > 15800; mv -= 200) { f.spec_level_mv = mv; f.tick(r, 100); CHECK_EQ(r.spec_settled(), false); }
+    f.spec_level_mv = 15100;   // in the band: 500 ms of it, then settled
+    f.tick(r, 300); CHECK_EQ(r.spec_settled(), false);
+    f.tick(r, 400); CHECK_EQ(r.spec_settled(), true);
+    f.spec_level_mv = 17000; f.tick(r, 100); CHECK_EQ(r.spec_settled(), true);   // latched: once settled, a reading out of band is judged red
+    // a new level: its own settle, even with VBUS already in its band (the contract is still the old level's)
+    f.spec_pt = {ct::SpecWhat::Pps, 5, 3300}; f.spec_level_mv = 3300;
+    f.tick(r, 700); CHECK_EQ(r.spec_settled(), false);
+    contract(5, 3300); f.tick(r, 700); CHECK_EQ(r.spec_settled(), true);
+    // a 20 mV step of the series keeps it; a jump to another part of the APDO starts again
+    f.spec_pt = {ct::SpecWhat::Pps, 5, 3320}; f.tick(r, 20); CHECK_EQ(r.spec_settled(), true);
+    f.spec_pt = {ct::SpecWhat::Pps, 5, 7040}; f.tick(r, 20); CHECK_EQ(r.spec_settled(), false);
+    // a source that stays out of the band: judged once the row's Requesting timeout has passed
+    f.spec_pt = {ct::SpecWhat::Fixed, 2, 9000}; contract(2, 9000); f.spec_level_mv = 7000;
+    f.tick(r, ct::kRequestTimeoutMs - 200); CHECK_EQ(r.spec_settled(), false);
+    f.tick(r, 400); CHECK_EQ(r.spec_settled(), true);
+    // a reset point: the vSafe5V baseline, never judged
+    f.spec_pt = {ct::SpecWhat::HardReset, 0, 0}; f.spec_level_mv = 5000;
+    f.tick(r, 1000); CHECK_EQ(r.spec_settled(), false);
+    f.spec_pt = {};
+    f.spec_run_ms = 1;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 60000), true);
+    CHECK_EQ(r.spec_settled(), false);
+}
 // What the Running page rests its grid window on while no plan row is in flight (an interlude: the identity probe, the SVOOC ceiling,
 // the PD spec stage). The plan's index already sits on the next unit in the probe and the spec stage, so the window stays on the
 // last row done there; in the spec stage it stays on the last level the engine was on, so a Hard Reset point does not jump it.
@@ -9973,7 +10013,7 @@ int main() {
     test_epr_spoof_identity_tests_epr_and_avs(); test_epr_capable_list_never_gives_epr_rows_not_offered(); test_epr_spoof_identity_at_light_makes_no_requests();
     test_a_resumed_light_run_stays_light();
     test_the_page_names_the_run_level();
-    test_spec_stage_runs_once_in_a_deep_pd_unit(); test_spec_stage_names_the_engines_point(); test_window_holds_on_the_last_level_across_a_hard_reset_point(); test_window_of_a_hard_reset_first_stays_on_the_last_row_done(); test_the_identity_probe_window_is_an_interlude(); test_the_svooc_ceiling_stage_is_an_interlude(); test_spec_stage_is_deep_only(); test_spec_refusal_is_recorded_and_the_run_goes_on(); test_spec_cancel_ends_in_order();
+    test_spec_stage_runs_once_in_a_deep_pd_unit(); test_spec_stage_names_the_engines_point(); test_spec_point_settles_like_a_row(); test_window_holds_on_the_last_level_across_a_hard_reset_point(); test_window_of_a_hard_reset_first_stays_on_the_last_row_done(); test_the_identity_probe_window_is_an_interlude(); test_the_svooc_ceiling_stage_is_an_interlude(); test_spec_stage_is_deep_only(); test_spec_refusal_is_recorded_and_the_run_goes_on(); test_spec_cancel_ends_in_order();
     test_spec_leaves_the_source_at_5v_before_the_detach(); test_spec_watchdog_bounds_a_stuck_engine(); test_spec_runner_guard_stops_the_engine();
     test_spec_resumed_run_never_repeats_the_stage(); test_spec_preview_counts_the_stage();
     test_deep_run_feeds_its_moves_to_the_spec_section(); test_deep_run_feeds_its_epr_avs_moves(); test_feeding_the_spec_section_changes_no_verdict(); test_no_spec_feed_without_a_stage();

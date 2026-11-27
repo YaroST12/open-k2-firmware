@@ -488,6 +488,8 @@ struct Input {
 };
 // The runner waits for the source probe at most this long, so a charger that ignores it costs the run under 1 s.
 inline constexpr uint32_t kProbeMaxMs = 1000;
+// A row (and a PD spec level point) waits this long for its level before it is judged as it stands (a Requesting timeout).
+inline constexpr uint32_t kRequestTimeoutMs = 12000;
 inline constexpr uint32_t kCapsReturnMs = 8000;   // how long an invalid cap list (hard reset, re-announce) is tolerated
 // Restart rules for a mid-run re-announce (user decision 2026-11-09): after any new list (Source_Capabilities, or a
 // complete EPR_Source_Capabilities outside the K2's own EPR entry/exit) no Request is sent until the list has been
@@ -951,6 +953,9 @@ public:
     Step window_step() const;
     // The point the PD spec stage's engine is on: none outside the stage. Not a plan change (no revision bump, no journal write).
     SpecPoint spec_point() const { return state_ == State::Spec ? spec_pt_ : SpecPoint{}; }
+    // The level point may be judged: it settled the way a row does (the contract Ready on its level and VBUS in its band, vSrcNew, for
+    // the row's 500 ms, or the row's 12 s Requesting timeout passed). A small move along a PPS / AVS series keeps it (a sweep's rule).
+    bool spec_settled() const { return state_ == State::Spec && spec_settled_; }
     std::span<const Step> steps() const { return {steps_.data(), count_}; }
     uint32_t hold_left_ms(uint32_t now) const;
     // The pass window of the row in flight with the rail it is asked from (pass_band), at the level the Request out asks (a walk
@@ -1078,9 +1083,10 @@ private:
     // poll_spec(). One stage per run; a resumed run never repeats it (its result is journaled).
     bool spec_wanted() const;
     bool begin_spec(const Input&);   // false = the stage did not start (refused): the run goes on
-    [[gnu::noinline]] void poll_spec(const Input&);
+    [[gnu::noinline]] void poll_spec(const Input&, uint32_t gap);
     void end_spec(const Input&, specsec::End);
     bool spec_pending_ K2_BSS_INIT(false), spec_done_ K2_BSS_INIT(false), spec_stopping_ K2_BSS_INIT(false), spec_fault_ K2_BSS_INIT(false);
+    bool spec_settled_ K2_BSS_INIT(false);   // the level point has settled the way a row does (spec_settled())
     SpecPoint spec_pt_ K2_BSS_ZERO, spec_hold_ K2_BSS_ZERO;   // spec_hold_: the last level point of the stage
     uint32_t spec_ms_ K2_BSS_INIT(0), spec_stop_ms_ K2_BSS_INIT(0);
     Env& env_;
