@@ -108,6 +108,10 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **Home hero never finishes a repaint during a PPS ramp** (2026-11-28, host, present on 32fbb9d0): in `test_ui_flow_trend`
+  Ramp (5 V to 20 V, 100 mV per 100 ms tick) `ui.painting()` stays true on all 150 frames and the unsettled hero shows a
+  half-painted value (2.090 W for 56.7 W, runs/trend-fix/png/before/flow_ramp.png). Likely the whole-cell slice restarting on
+  each sweep-scale change (`sweep_epoch_` in the cell base); unconfirmed. Check on hardware with a PPS ramp.
 - **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
   oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
   Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
@@ -1498,6 +1502,9 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   diff): -9.5 % px over the scripted runs (Detail -59 %, Running -19..-31 %, Home -16 %), same settled panels.
   Check on hardware: Home, Detail and a Running Deep run show no stale glyph fragments. Next, in order: rail slots, Home
   zoned cells, ListView row diff, charger-test Running fields, coverage-aware erase on page switch, landscape.
+  `test_ui_flow_trend` Ramp failure after the merge (k2/trend-fix): a test artefact, it counted the panel mid-slice
+  (`painting()` true in base too; W line 44 px base vs 8 px, 96 px in both once settled; all 450 settled frames identical
+  across 32fbb9d0 / 3fd323b9). The test now settles before each read.
 - **Running view: the ladder layout** (`k2/running-view`, 6dd9cb28 + e7395751, 2026-11-27; host tests and ARM build only, **not HW verified**).
   Lab concept 6b: the run strip, then a volts ladder left (`kit::Ladder`: zoomed scale, pass bracket, target / walk ticks,
   VBUS needle, `kError` when judged out) and the reading right (step chip, phase + limit line, 48 px hero with the mV tail on

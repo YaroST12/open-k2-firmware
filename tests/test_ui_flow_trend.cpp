@@ -41,6 +41,7 @@ static double ratio(uint16_t a, uint16_t b) {
 
 // ---- driving the face ----------------------------------------------------------------------------
 static uint32_t g_t = 100000;
+static Ui *g_ui = nullptr;
 
 static Ui &fresh_ui() {
     static Ui ui;
@@ -51,6 +52,7 @@ static Ui &fresh_ui() {
     ui.init(g_stub.ms);
     ui.set_rotation(0, g_t);
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
+    g_ui = &ui;
     return ui;
 }
 
@@ -113,7 +115,15 @@ static void feed(Scene s, int f) {
     }
 }
 
+// A whole-cell repaint is sliced across ticks under the paint budget (Ramp restarts one nearly every frame), so a sample taken
+// at a tick boundary can read a half-painted cell; finish the pending paint at the same instant before reading the panel.
+static void settle() {
+    for (int i = 0; i < 64 && g_ui->painting(); ++i) g_ui->tick(g_t);
+    CHECK_EQ(int(g_ui->painting()), 0);
+}
+
 static void dump(const char *scene) {
+    settle();
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
     char p[256];
