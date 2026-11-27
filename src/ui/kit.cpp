@@ -889,7 +889,9 @@ int ResultGrid::sync_dots() {
         draw_run_mark(surf_, want, true);
         spent += run_mark_px(want.w, want.h);
         dot_on_ = true; dot_cell_ = want; dot_slot_ = wslot; dot_k_ = wk; dot_hit_ = want_hit;
-        set_vd(wslot, wk, run);
+        // A pending cell has the Running look once its rim is on; any other (a passed PD level the spec stage frames) still shows its
+        // old verdict, so draw_some repaints it as the rows say (the same pixels a full repaint gives).
+        if (((vd_[wslot] >> (3 * wk)) & 7u) == pend) set_vd(wslot, wk, run);
     }
     return spent;
 }

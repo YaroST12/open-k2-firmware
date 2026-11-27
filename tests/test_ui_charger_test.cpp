@@ -5321,9 +5321,15 @@ static void interludes_in_rotation(uint8_t rot) {
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     g_stub.fc_start_hook = vooc_detects;
     auto last_req = g_stub.requests;
+    unsigned framed = 0, il_ticks = 0;   // every tick of an interlude, settled or not: no level cell framed (UI_SYSTEM 5.13, no level is asked)
     auto tick = [&](uint32_t t) {
         ui.tick(t);
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
+        const ct::Interlude il = ui.charger_test_results().interlude();
+        if (!rot && (il == ct::Interlude::Probe || il == ct::Interlude::Ceiling) && ui.charger_test_stage() == kRunningStage) {
+            ++il_ticks;
+            framed += !running_dots().empty();
+        }
     };
     const auto settle = [&](uint32_t& t) { for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20); };
     unsigned seen[4] = {}, bad_name = 0, bad_counter = 0, bad_dot = 0, bad_band = 0;
@@ -5388,24 +5394,20 @@ static void interludes_in_rotation(uint8_t rot) {
     CHECK_EQ(bad_band, 0u);
     CHECK_EQ(bad_window, 0u);
     CHECK_EQ(bad_rot, 0u);
+    CHECK_EQ(il_ticks > 20, true); CHECK_EQ(framed, 0u);
     (void)rot_checked;
 }
 static void test_interludes_name_their_own_activity() { interludes_in_rotation(0); }
-// rot: the run's rotation. The checks read rotation 0; K2_DUMP runs 1..3 as well, each dumping the first settled point of a kind in
-// its own rotation (a point is gone before four rotations could repaint around it).
-static void spec_stage_in_rotation(uint8_t rot);
+// The checks read rotation 0; the renders of the points in four rotations come from test_a_spec_point_is_judged_once_settled, which
+// holds each point while the rotations repaint around it.
 static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
-    spec_stage_in_rotation(0);
-    if (std::getenv("K2_DUMP")) for (uint8_t rot = 1; rot < 4; ++rot) spec_stage_in_rotation(rot);
-}
-static void spec_stage_in_rotation(uint8_t rot) {
     fixture();
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
     g_stub.caps.num_pdos = 9;
     for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
-    Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
@@ -5416,13 +5418,7 @@ static void spec_stage_in_rotation(uint8_t rot) {
     unsigned checked = 0, bad_name = 0, bad_counter = 0, double_dots = 0, same_view_new_chip = 0, levels = 0, pps_seen = 0, avs_seen = 0, no_band = 0, epr_avs_seen = 0, epr_fixed_seen = 0;
     unsigned bad_phase = 0, bad_window = 0, epr_fixed_any = 0, window_checked = 0, window_fixed = 0;
     ct::SpecPoint last_pt{}; uint32_t pt_since = 0;
-    unsigned dumped = 0;   // K2_DUMP: one PPS, one AVS and one fixed point, in the four rotations
     bool was_spec = false; unsigned left_checked = 0, bad_left = 0;
-    auto dump_one = [&](const char* nm0) {
-        char nm[40];
-        std::snprintf(nm, sizeof nm, "spec_stage_%s_rot%u", nm0, unsigned(rot));
-        dump_screen(nm);
-    };
     uint32_t prev_hash = 0; uint64_t prev_chip = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         tick(now);
@@ -5445,14 +5441,6 @@ static void spec_stage_in_rotation(uint8_t rot) {
         for (int i = 0; i < 40 && ui.painting(); ++i) tick(now += 20);   // the budgeted cells and a new level's ladder settle
         const ct::SpecPoint p = r.spec_point();
         if (r.state() != ct::State::Spec || ui.painting() || p.what != before.what || p.pos != before.pos || p.mv != before.mv) { prev_chip = 0; continue; }
-        if (rot) {   // a render run: the first settled point of each kind, in this run's rotation
-            const bool lvl = p.what != ct::SpecWhat::None && p.what != ct::SpecWhat::HardReset && p.mv;
-            const unsigned kind = !lvl ? (p.what == ct::SpecWhat::HardReset ? 4u : 0u)
-                                : p.what == ct::SpecWhat::Avs && p.pos >= 8 ? 5u : p.what == ct::SpecWhat::Fixed && p.mv > 20000 ? 6u : unsigned(p.what);
-            static const char* const kName[] = {"none", "fixed", "pps", "avs", "reset", "avs_epr", "fixed_epr"};
-            if (kind && std::getenv("K2_DUMP") && !(dumped & 1u << kind)) { dumped |= 1u << kind; dump_one(kName[kind]); }
-            continue;
-        }
         ++checked;
         const bool level = p.what != ct::SpecWhat::None && p.what != ct::SpecWhat::HardReset && p.mv;
         const auto name = step_label::spec_label(p);
@@ -5470,7 +5458,6 @@ static void spec_stage_in_rotation(uint8_t rot) {
         const uint32_t h = grid_hash();
         if (!level) {
             prev_chip = 0;
-            if (std::getenv("K2_DUMP") && p.what == ct::SpecWhat::HardReset && !(dumped & 1u << 4)) { dumped |= 1u << 4; dump_one("reset"); }
             continue;
         }
         ++levels; pps_seen += p.what == ct::SpecWhat::Pps; avs_seen += p.what == ct::SpecWhat::Avs;
@@ -5499,15 +5486,7 @@ static void spec_stage_in_rotation(uint8_t rot) {
         for (const char ch : name.view()) chip = (chip ^ uint8_t(ch)) * 1099511628211ull;
         if (prev_chip && chip != prev_chip && h == prev_hash) ++same_view_new_chip;
         prev_chip = chip; prev_hash = h;
-        const bool epr_avs = p.what == ct::SpecWhat::Avs && p.pos >= 8, epr_fix = p.what == ct::SpecWhat::Fixed && p.mv > 20000;
-        const unsigned kind = epr_avs ? 5u : epr_fix ? 6u : unsigned(p.what);
-        if (const unsigned bit = 1u << kind; std::getenv("K2_DUMP") && !(dumped & bit)) {
-            dumped |= bit;
-            static const char* const kName[] = {"none", "fixed", "pps", "avs", "reset", "avs_epr", "fixed_epr"};
-            dump_one(kName[kind]);
-        }
     }
-    if (rot) return;
     CHECK_EQ(checked > 60, true);
     CHECK_EQ(pps_seen > 5, true); CHECK_EQ(avs_seen > 0, true); CHECK_EQ(epr_avs_seen > 0, true); CHECK_EQ(epr_fixed_any > 0, true);   // the stage reached the programmable levels, or the check proves nothing
     CHECK_EQ(left_checked > 0, true); CHECK_EQ(bad_left, 0u);
@@ -5519,8 +5498,240 @@ static void spec_stage_in_rotation(uint8_t rot) {
     CHECK_EQ(window_checked > 100, true); CHECK_EQ(window_fixed > 0, true);
     CHECK_EQ(bad_window, 0u);
     CHECK_EQ(same_view_new_chip, 0u);
-    if (std::getenv("K2_DUMP")) std::printf("[spec-stage] renders kept: fixed %d pps %d avs %d (mask 0x%02x)\n", !!(dumped & 2u), !!(dumped & 4u), !!(dumped & 8u), dumped);
     std::printf("[spec-stage] %u ticks checked, %u level points (%u PPS, %u AVS, %u EPR AVS, %u EPR fixed, %u reached), window line checked on %u (%u fixed)\n", checked, levels, pps_seen, avs_seen, epr_avs_seen, epr_fixed_seen, epr_fixed_any, window_checked, window_fixed);
+}
+// The PD spec stage judges a level point once it has settled the way a row does (Runner::spec_settled): never while an unloaded output
+// is still falling to it, green once it has held its band, red once a point that stays out of its band passes the row's Requesting
+// timeout. The harness ramps VBUS like an unloaded output (kRampMvPerS, the stub's own jumps undone) and holds a point by answering its
+// Request late (the engine waits for the Accept; the sink's contract is already Ready), so a fixed point stays on screen long enough to
+// check it like a row: the window is its level +- vSrcNew, the PDO's cell framed, the limit shown, the error judged. K2_DUMP: the first
+// held point of each kind in all four rotations, spec_stage_<kind>_rot<r> (one point per kind, the same one in every rotation).
+static unsigned ink_px(int x0, int y0, int x1, int y1, uint16_t ink) {
+    unsigned n = 0;
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) n += PANEL[y * LCD_WIDTH + x] == ink;
+    return n;
+}
+// kError in the ladder (needle) or on the window line and the error under it (rotation 0).
+static unsigned window_red() {
+    return ink_px(runlay::kLadderX, runlay::kLadderY, runlay::kLadderX + runlay::kLadderW, runlay::kLadderY + runlay::kLadderH, kError) +
+           ink_px(runlay::kRightX, runlay::kSetY, runlay::kRightEnd, runlay::kErrY + kSmall.height, kError);
+}
+static void test_a_spec_point_is_judged_once_settled() {
+    fixture();
+    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
+    g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+    g_stub.caps.num_pdos = 9;
+    for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    const auto& r = ui.charger_test_results();
+    constexpr int32_t kRampMvPerS = 6000;   // an unloaded output falling through its bleeder (a 28 -> 5 V fall takes ~4 s)
+    auto last_req = g_stub.requests;
+    int32_t vbus = 5000, target = 5000, offset = 0;   // the source's output, the level it goes to, how far it stays off the level asked
+    bool hold = false, held = false;        // hold: the next Request is answered late; held: one is waiting for its answer
+    bool ramp = true;                       // the slow output (the fall and the drop); the other points jump like the stub's converter
+    uint32_t last_t = 1400, asked_at = 0;   // asked_at: a Request the next tick answers (the loop may hold it first)
+    const auto tick = [&](uint32_t t) {
+        if (asked_at) {
+            if (hold) held = true;
+            else { g_stub.sink.accept_at = asked_at; g_stub.sink.ps_rdy_at = asked_at + 5; }
+            asked_at = 0;
+        }
+        const bool spec = r.state() == ct::State::Spec;
+        if (spec) { g_stub.pm.vbus_mv = g_stub.pm_fast_mv = vbus; g_stub.pm_fast_set = true; }
+        ui.tick(t);
+        if (g_stub.pm.vbus_mv != vbus) target = g_stub.pm.vbus_mv;   // the stub's converter jumped (a Request, a release)
+        const int32_t want = target + (spec ? offset : 0);
+        if (g_stub.requests != last_req) { last_req = g_stub.requests; asked_at = t; }
+        if (spec) {   // the output ramps to it instead
+            const int32_t step = int32_t(kRampMvPerS * int64_t(t - last_t) / 1000);
+            vbus = !ramp ? want : want > vbus ? std::min(want, vbus + step) : std::max(want, vbus - step);
+            g_stub.pm.vbus_mv = g_stub.pm_fast_mv = vbus;
+        } else {
+            vbus = target = g_stub.pm.vbus_mv;
+        }
+        last_t = t;
+    };
+    const auto answer = [&](uint32_t t) { hold = held = false; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; };
+    const auto same = [](const ct::SpecPoint& a, const ct::SpecPoint& b) { return a.what == b.what && a.pos == b.pos && a.mv == b.mv; };
+    // A held, settled point read like a row: set and absolute / offset bounds, the error judged, the PDO's cell framed, the limit.
+    unsigned bad_row = 0, rows_checked = 0;
+    const auto check_row = [&](const ct::SpecPoint& p) {
+        ++rows_checked;
+        ct::Step s = ct::spec_step(p);
+        s.pdo = g_stub.caps.pdos[p.pos - 1].raw;
+        const int t = p.mv, m = int(pd::spec::band_mv(p.mv));
+        runview::Bounds bd;
+        runview::put_bounds(bd, t, {t - m, t + m, true}, runview::bounds_as_offsets(s));
+        bad_row += !set_shows(bd.set.view());
+        bad_row += !bound_shows(bd.lo.view(), false, kDim) || !bound_shows(bd.hi.view(), true, kDim);
+        StrBuf<16> e;
+        runview::put_err(e, vbus - t);
+        bad_row += !err_shows(e.view(), kOk);
+        bad_row += running_dots().size() != 1;   // the point's own cell, framed
+        StrBuf<16> lim, line;
+        const runview::Limit l = runview::limit_of(s);
+        runview::put_limit(lim, l);
+        for (int k = int(text_cells(lim.view())); k < runlay::kLimitCells; ++k) line.put_char(' ');
+        line.put(lim.view());
+        bad_row += l.kind == runview::LimitKind::None ||
+                   !text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, line.view(), l.kind == runview::LimitKind::Amps ? kAmp : kWatt);
+    };
+    const auto settle = [&](uint32_t& t) { for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20); };
+    // The held point through the other rotations and back to rotation 0: the chip and the cells read the same after the full repaint as
+    // they did painted bit by bit (the framed cell of a passed level too). K2_DUMP: each rotation's frame (the same point, judged).
+    unsigned dumped = 0, bad_repaint = 0;
+    const auto round_trip = [&](const char* kind, uint32_t& t) {
+        const uint32_t h = grid_hash();
+        const bool dump = std::getenv("K2_DUMP") != nullptr;
+        for (uint8_t rot = 0; rot < (dump ? 4 : 2); ++rot) {
+            if (rot) { ui.set_rotation(rot, t += 20); tick(t += 20); }
+            settle(t);
+            char nm[48]; std::snprintf(nm, sizeof nm, "spec_stage_%s_rot%u", kind, unsigned(rot));
+            if (dump) dump_screen(nm);
+        }
+        ui.set_rotation(0, t += 20); tick(t += 20); settle(t);
+        bad_repaint += grid_hash() != h;
+    };
+    enum Phase { Fall, Drop, Kinds, Done } phase = Fall;
+    ct::SpecPoint prev{}, cur{};
+    unsigned bad_fall = 0, fall_ticks = 0, bad_out = 0, out_red = 0, fall_seen = 0, out_seen = 0;
+    int32_t from_mv = 5000;
+    for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy() && phase != Done; now += 20) {
+        tick(now);
+        if (r.state() != ct::State::Spec || ui.charger_test_stage() != kRunningStage) continue;
+        const ct::SpecPoint p = r.spec_point();
+        const bool fresh = !same(p, cur);   // a new point: its Request went out in this tick and waits for its answer (asked_at)
+        if (fresh) { prev = cur; cur = p; from_mv = vbus; }
+        const bool level = p.mv && (p.what == ct::SpecWhat::Fixed || p.what == ct::SpecWhat::Pps || p.what == ct::SpecWhat::Avs);
+        if (!level) continue;
+        if (phase == Fall && fresh && p.what == ct::SpecWhat::Fixed && from_mv - int32_t(p.mv) >= 10000) {
+            // 1. a slow fall (20 -> 5 V, 28 -> 9 V, ...): held, nothing red on the way down; once it has held its band, green, like a row
+            hold = true;
+            ++fall_seen;
+            const uint32_t t0 = now;
+            while (now - t0 < 8000 && !r.spec_settled() && same(r.spec_point(), p)) {
+                tick(now += 20);
+                ++fall_ticks;
+                if (!ui.painting()) bad_fall += window_red() != 0;
+            }
+            CHECK_EQ(r.spec_settled(), true);
+            CHECK_EQ(same(r.spec_point(), p), true);
+            CHECK_COND(now - t0 >= uint32_t((from_mv - int32_t(p.mv) - int32_t(pd::spec::band_mv(p.mv))) * 1000 / kRampMvPerS));   // not before VBUS got there
+            for (int i = 0; i < 40; ++i) tick(now += 20);   // the hero's next beat carries the judged reading
+            settle(now);
+            check_row(p);
+            CHECK_EQ(window_red(), 0u);
+            answer(now);
+            phase = Drop;
+            continue;
+        }
+        if (phase == Drop && fresh && p.what == ct::SpecWhat::Fixed) {
+            // 2. a source that stays 3 V below the level: nothing red until the row's timeout, then the bound, the error and the needle
+            hold = true;
+            offset = -3000;   // outside vSrcNew (5 %) and the engine's own band at any level the stage asks
+            ++out_seen;
+            const uint32_t t0 = now;
+            while (now - t0 < ct::kRequestTimeoutMs + 1500 && same(r.spec_point(), p)) {
+                tick(now += 20);
+                if (held && now - t0 >= 2000) answer(now);   // the engine goes on following the level live
+                if (ui.painting()) continue;
+                if (now - t0 < ct::kRequestTimeoutMs) bad_out += window_red() != 0;
+                else if (now - t0 >= ct::kRequestTimeoutMs + 600) out_red += window_red() != 0;
+            }
+            if (hold) answer(now);
+            offset = 0;
+            ramp = false;
+            phase = Kinds;
+            continue;
+        }
+        if (phase == Kinds && fresh) {   // 3. the first point of each other kind, held and settled, for its four renders and the row checks
+            const unsigned bit = p.what == ct::SpecWhat::Avs ? (p.pos >= 8 ? 8u : 4u) : p.what == ct::SpecWhat::Pps ? 2u : p.mv > 20000 ? 16u : 1u;
+            if (!(dumped & bit)) {
+                hold = true;
+                const uint32_t t0 = now;
+                while (now - t0 < 4000 && !r.spec_settled() && same(r.spec_point(), p)) tick(now += 20);
+                CHECK_EQ(held, true);
+                if (r.spec_settled() && same(r.spec_point(), p)) {
+                    for (int i = 0; i < 40; ++i) tick(now += 20);   // the hero's next beat carries the judged reading
+                    settle(now);
+                    check_row(p);
+                    dumped |= bit;
+                    static const char* const kName[] = {"fixed", "pps", "avs", "avs_epr", "fixed_epr"};
+                    round_trip(kName[std::countr_zero(bit)], now);
+                }
+                answer(now);
+            }
+            if ((dumped & 0x1Fu) == 0x1Fu) phase = Done;
+        }
+    }
+    std::printf("[spec-settle] fall: %u ticks, %u red; out of band: %u red before the timeout, %u after; rows checked %u (kinds 0x%02x), %u repaints differ\n",
+                fall_ticks, bad_fall, bad_out, out_red, rows_checked, dumped, bad_repaint);
+    CHECK_EQ(fall_seen, 1u); CHECK_EQ(out_seen, 1u);
+    CHECK_EQ(fall_ticks > 50, true);   // the fall took a while, or it proves nothing
+    CHECK_EQ(bad_fall, 0u);
+    CHECK_EQ(bad_out, 0u);
+    CHECK_EQ(out_red > 0, true);
+    CHECK_EQ(dumped, 0x1Fu);   // a fixed, a PPS, an SPR AVS, an EPR AVS and an EPR fixed point
+    CHECK_EQ(bad_row, 0u);
+    CHECK_EQ(bad_repaint, 0u);
+}
+// The PD spec stage walks every APDO of the list, also one the plan has no row for (PPS not picked): the point takes its PDO from the
+// source's list, so the limit reads the APDO's current (never "?A max") and the ladder keeps the APDO's range for the whole series (one
+// scale per APDO, not one per 20 mV point).
+static void test_spec_points_without_pps_rows_take_the_apdo() {
+    fixture();
+    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
+    g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+    g_stub.caps.num_pdos = 9;
+    for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    custom(ui); open_group(ui, kFamPd); move(ui, 1); press(ui, Button::Ok);   // the USB PD family's second entry, PPS, off
+    CHECK_EQ(ui.charger_test_selection() & ct::kPpsAlgorithms, 0);
+    press(ui, Button::Back); settle(ui);
+    custom_done_review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    const auto& r = ui.charger_test_results();
+    auto last_req = g_stub.requests;
+    unsigned pps_rows = 0, points = 0, bad_limit = 0, rescaled = 0, series = 0;
+    ct::SpecPoint cur{};
+    unsigned rs0 = 0;
+    for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 20) {
+        ui.tick(now);
+        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
+        if (r.state() != ct::State::Spec || ui.charger_test_stage() != kRunningStage) continue;
+        const ct::SpecPoint p = r.spec_point();
+        if (p.what != ct::SpecWhat::Pps || !p.mv || (p.pos == cur.pos && p.mv == cur.mv && p.what == cur.what)) continue;
+        for (int i = 0; i < 8 && ui.painting(); ++i) ui.tick(now += 20);   // the point's own frame (the ladder's model is set on it)
+        const ct::SpecPoint q = r.spec_point();
+        if (q.what != p.what || q.pos != p.pos || q.mv != p.mv) continue;
+        const unsigned rs = ui.charger_test_ladder_rescales();
+        if (cur.what == ct::SpecWhat::Pps && cur.pos == p.pos) { ++series; rescaled += rs != rs0; }
+        cur = p; rs0 = rs;
+        ++points;
+        // the limit: the APDO's current from the list, in its ink
+        ct::Step s = ct::spec_step(p);
+        s.pdo = g_stub.caps.pdos[p.pos - 1].raw;
+        const runview::Limit l = runview::limit_of(s);
+        StrBuf<16> lim, line;
+        runview::put_limit(lim, l);
+        for (int k = int(text_cells(lim.view())); k < runlay::kLimitCells; ++k) line.put_char(' ');
+        line.put(lim.view());
+        bad_limit += l.kind != runview::LimitKind::Amps ||
+                     !text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, line.view(), kAmp);
+    }
+    for (const ct::Step& s : r.steps()) pps_rows += s.group == ct::Group::Pd && (ct::kPpsAlgorithms & ct::bit(s.algorithm)) != 0;
+    std::printf("[spec-apdo] %u PPS points (%u in a series), %u rescales in a series, %u bad limits, %u PPS rows planned\n", points, series, rescaled, bad_limit, pps_rows);
+    CHECK_EQ(pps_rows, 0u);           // the plan has no PPS / AVS row: the stage is the only one to ask the APDOs
+    CHECK_EQ(points > 20, true);      // the stage walked a PPS series, or the checks prove nothing
+    CHECK_EQ(series > 20, true);
+    CHECK_EQ(bad_limit, 0u);
+    CHECK_EQ(rescaled, 0u);
 }
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
@@ -5549,16 +5760,20 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     if (no_reply) g_stub.fc_start_fail = static_cast<int>(k2::fc::Fail::NoResponse);
     int offset = 0;
     auto last_req = g_stub.requests;
+    uint32_t asked_at = 0;   // a Request the next tick answers, unless the spec scene holds it (its point then stays for the render)
+    bool hold = false;
     const auto tick = [&](uint32_t t) {
+        if (asked_at && !hold) { g_stub.sink.accept_at = asked_at; g_stub.sink.ps_rdy_at = asked_at + 5; asked_at = 0; }
         const auto& r = ui.charger_test_results();
         const ctsweep::Live live = r.sweep_live();
         if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
         else if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
                  (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
             g_stub.pm.vbus_mv = r.steps()[r.index()].mv + offset;
+        else if (r.interlude() == ct::Interlude::Spec && r.spec_point().mv) g_stub.pm.vbus_mv = r.spec_point().mv + 30;   // the stage's level
         else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;   // the source drops its output on a detach
         ui.tick(t);
-        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
+        if (g_stub.requests != last_req) { last_req = g_stub.requests; asked_at = t; }
     };
     unsigned done = 0;   // a bit per scene
     const auto scene = [&](unsigned bit, const char* name, uint32_t& t) {
@@ -5581,7 +5796,14 @@ static void running_states_in(uint8_t rot, bool no_reply) {
             if (st.group != ct::Group::Pd && result_layout::run_progress(r.steps()).done > 3) scene(1u, "no_reply", now);
             continue;
         }
-        if (il == ct::Interlude::Spec && r.spec_point().mv) scene(1u << 1, "spec", now);
+        if (il == ct::Interlude::Spec && r.spec_point().mv && !(done & 1u << 1)) {
+            // the stage's first level point in every rotation: held (its Request answered late) until it has settled and been judged
+            hold = true;
+            for (int i = 0; i < 150 && !r.spec_settled(); ++i) tick(now += 20);
+            for (int i = 0; i < 40; ++i) tick(now += 20);   // the hero's next beat carries the judged reading
+            if (r.spec_settled()) scene(1u << 1, "spec", now);
+            hold = false;
+        }
         else if (il == ct::Interlude::Ceiling) scene(1u << 2, "ceiling", now);
         else if (il == ct::Interlude::Probe) scene(1u << 3, "probe", now);
         else if (il != ct::Interlude::None) continue;
@@ -7811,6 +8033,8 @@ int main() {
     test_a_handshake_window_says_why_the_screen_is_still(); test_the_running_screen_keeps_updating_through_a_qc_handshake();
     test_the_graph_label_and_the_dot_follow_the_step();
     test_the_ladder_rescales_only_at_a_row_change();
+    test_a_spec_point_is_judged_once_settled();
+    test_spec_points_without_pps_rows_take_the_apdo();
     test_the_window_line_on_real_rows();
     test_vooc_running_window_is_the_range(); test_the_running_dot_follows_the_qc2_level();
     test_interludes_name_their_own_activity();
