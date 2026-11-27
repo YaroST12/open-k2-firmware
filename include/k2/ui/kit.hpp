@@ -585,7 +585,8 @@ void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &
 // (lo_mv, hi_mv) labelled at the axis' bottom and top (a mark's label closer than a line to an end label is dropped). It paints in
 // panel pixels (ContentViewport::Pause) on the mapped box, so a 1 px rule keeps its row when a landscape rotation squeezes the
 // content. Rows are repainted only where something moved: a needle move costs its old and new rows of the scale column, a
-// new scale (rescales()) the whole box, label column included, under the caller's budget, over several ticks if need be.
+// new scale (rescales()) the columns of every row that differ plus the labels that moved (the whole box, label column included,
+// after bind() or invalidate()), under the caller's budget, over several ticks if need be.
 struct LadderGeom {   // native px from the box's left edge; the parts' x and w are from scale_x
     int16_t label_x, scale_x, axis_x, axis_w, bracket_x, bracket_w, tick_x, tick_w, tick_h, needle_x, needle_w, needle_h;
 };
@@ -641,7 +642,6 @@ private:
     int tick_top(int mv) const { return tick_top(m_, mv); }
     int needle_top(const LadderModel &m, int mv) const;
     int needle_top() const { return needle_top(m_, needle_mv_); }
-    void touch();                   // the model moves: a pass cut short by the budget leaves rows the snapshot no longer knows
     Surface surf_{};
     int16_t x_ = 0, y_ = 0, w_ = 0, h_ = 0;
     LadderGeom g_{};
@@ -650,6 +650,7 @@ private:
     int needle_mv_ = -1;
     uint16_t needle_ink_ = 0;
     uint32_t dirty_[8] = {};        // native rows still to paint
+    uint32_t blind_[8] = {};        // rows painted since shown_ was taken (a pass the budget cut short): they show a later model
     View shown_{};                  // what the panel shows on every row that is not dirty (valid when exact_)
     bool exact_ = false;            // shown_ holds: dirty rows repaint only their changed columns
     bool relabel_ = false;          // the model moved since the labels were last brought in line (pending until they are)

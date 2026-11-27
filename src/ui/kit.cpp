@@ -1067,10 +1067,6 @@ int Ladder::needle_top(const LadderModel &m, int mv) const {
     if (mv < 0) return -1;
     return std::clamp(ladder_row(mv, m.lo_mv, m.hi_mv, nat_.h) - g_.needle_h / 2, 0, std::max(nat_.h - g_.needle_h, 0));
 }
-void Ladder::touch() {
-    for (const uint32_t d : dirty_) if (d) { exact_ = false; return; }   // rows still dirty: some show the old model, some the new
-    if (full_) exact_ = false;
-}
 void Ladder::bracket_rows(const LadderModel &m, int &a, int &b) const {
     a = 0; b = -1;
     if (m.band_hi < m.band_lo) return;
@@ -1082,14 +1078,15 @@ void Ladder::bracket_rows(const LadderModel &m, int &a, int &b) const {
     }
 }
 void Ladder::set(const LadderModel &m) {
-    if (!scaled_ || m.lo_mv != m_.lo_mv || m.hi_mv != m_.hi_mv || m.dec != m_.dec) {
+    const bool same = m.lo_mv == m_.lo_mv && m.hi_mv == m_.hi_mv && m.dec == m_.dec;
+    if (!scaled_ && same && m_.hi_mv > m_.lo_mv) scaled_ = true;   // bind() kept the model: its scale is no new one
+    if (!scaled_ || !same) {
         if (scaled_) ++rescales_;
         // A new zoom on a known panel (same decimals): every scale row goes dirty, but the rows still diff against what they show
         // (most of the scale is axis and ground either way), and the labels move by their own signatures (the label column holds
         // nothing else). Otherwise (the first scale, new decimals, a box the panel lost) the whole box repaints.
-        bool clean = !full_;
-        for (const uint32_t d : dirty_) clean = clean && !d;
-        const bool rezoom = scaled_ && m.dec == m_.dec && exact_ && clean;
+        // Rows still dirty are fine: they show shown_, or are blind and repaint whole.
+        const bool rezoom = scaled_ && m.dec == m_.dec && exact_ && !full_;
         scaled_ = true;
         m_ = m;
         if (rezoom) mark(0, nat_.h - 1);
@@ -1097,7 +1094,6 @@ void Ladder::set(const LadderModel &m) {
         relabel_ = true;
         return;
     }
-    touch();
     relabel_ = true;   // a mark's label may move or go
     // the old rows of what moves, then the new ones
     int a0, b0, a1, b1;
@@ -1119,7 +1115,6 @@ void Ladder::set(const LadderModel &m) {
     }
 }
 void Ladder::needle(int mv, uint16_t ink) {
-    touch();
     const int t0 = needle_top();
     needle_mv_ = mv < 0 ? -1 : mv;
     const int t1 = needle_top();
@@ -1161,13 +1156,15 @@ int Ladder::paint(int budget_px) {
     const Surface ps{nat_.x, nat_.y, nat_.w, nat_.h};
     const int x0 = full_ ? 0 : g_.scale_x, wp = nat_.w - x0;
     const View now = view();
-    const bool diff = exact_ && !full_;   // the old ink of every dirty row is known: only changed columns go out
+    // A dirty row's old ink is known where it still shows shown_ (not blind): only its changed columns go out.
+    const auto bit = [](const uint32_t *b, int r) { return (b[r >> 5] >> (r & 31)) & 1u; };
     int spent = 0;
     for (int r = 0; r < nat_.h;) {
-        if (!(dirty_[r >> 5] & (1u << (r & 31)))) { ++r; continue; }
+        if (!bit(dirty_, r)) { ++r; continue; }
+        const bool diff = exact_ && !full_ && !bit(blind_, r);
         const uint32_t key = row_key(now, r), was = diff ? row_key(shown_, r) : 0;
         int e = r + 1;
-        while (e < nat_.h && (dirty_[e >> 5] & (1u << (e & 31))) && row_key(now, e) == key && (!diff || row_key(shown_, e) == was)) ++e;
+        while (e < nat_.h && bit(dirty_, e) && bit(blind_, e) == bit(blind_, r) && row_key(now, e) == key && (!diff || row_key(shown_, e) == was)) ++e;
         const int afford = (budget_px - spent) / std::max(wp, 1);
         if (afford <= 0) return spent;
         e = std::min(e, r + afford);
@@ -1184,7 +1181,7 @@ int Ladder::paint(int budget_px) {
             sent += (xe - x) * hh;
             x = xe;
         }
-        for (int k = r; k < e; ++k) dirty_[k >> 5] &= ~(1u << (k & 31));
+        for (int k = r; k < e; ++k) { dirty_[k >> 5] &= ~(1u << (k & 31)); blind_[k >> 5] |= 1u << (k & 31); }
         if (!x0)   // the label column went with the rows: a label in them is gone
             for (int i = 0; i < kLabels; ++i)
                 if (lab_sig_[i] && lab_top_[i] < e && lab_top_[i] + kLabelFont.height > r) lab_sig_[i] = 0;
@@ -1193,6 +1190,7 @@ int Ladder::paint(int budget_px) {
     }
     shown_ = now;    // every row is down: the panel shows the model
     exact_ = true;
+    for (auto &b : blind_) b = 0;
     // the labels, once the rows under them are down
     int16_t marks[kLadderMarks], top[kLabels];
     ladder_label_tops(m_, nat_.h, g_.tick_h, marks);
