@@ -884,12 +884,13 @@ int ResultGrid::sync_dots() {
         }
         dot_on_ = false;
     }
-    // 3. The new dot arrives.
+    // 3. The new dot arrives. Only a Pending cell is then the Running look; any other fill (a finished level the PD spec stage
+    // frames) keeps its verdict on record, so draw_some repaints the cell.
     if (have && !dot_on_) {
         draw_run_mark(surf_, want, true);
         spent += run_mark_px(want.w, want.h);
         dot_on_ = true; dot_cell_ = want; dot_slot_ = wslot; dot_k_ = wk; dot_hit_ = want_hit;
-        set_vd(wslot, wk, run);
+        if (((vd_[wslot] >> (3 * wk)) & 7u) == pend) set_vd(wslot, wk, run);
     }
     return spent;
 }

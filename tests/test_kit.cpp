@@ -1193,6 +1193,28 @@ static void test_result_grid_sync_dots_while_rows_change_shape() {
     }
 }
 
+// The outline lands on a cell that was finished (the PD spec stage frames a level the run passed): the sync draws the outline
+// only, so the cell's verdict must still repaint (its fill leaves for the Running look) and the pixels equal a fresh paint.
+static void test_result_grid_dot_lands_on_a_finished_cell() {
+    DotModel m;
+    m.rows = 2; m.n[0] = 5; m.n[1] = 3; m.run = 6;
+    kit::ResultGrid g;
+    lcd::fill(kBase);
+    g.init(kSurf, 100, 222, dot_fn, &m);
+    g.set_count(m.rows);
+    g.draw();
+    m.run = 2;                                         // a Pass cell is under test again
+    g.sync_dots();
+    g.draw_some(1 << 20);
+    const auto got = snap();
+    lcd::fill(kBase);
+    kit::ResultGrid f;
+    f.init(kSurf, 100, 222, dot_fn, &m);
+    f.set_count(m.rows);
+    f.draw();
+    CHECK_EQ(changed_in(got, snap(), 0, 240), 0);
+}
+
 // A field lays out cells, not bytes: the two-byte degree sign takes one cell, so a right-aligned reading ends on the field's
 // last cell (the Lines VREF row ended a cell short), a changed digit repaints one cell, and a shorter left-aligned text
 // leaves nothing behind.
@@ -1887,6 +1909,7 @@ int main() {
     test_result_grid_budgeted();
     test_result_grid_sync_dots();
     test_result_grid_sync_dots_while_rows_change_shape();
+    test_result_grid_dot_lands_on_a_finished_cell();
     test_hero();
     test_hero_tail();
     test_tables();
