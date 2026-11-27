@@ -54,7 +54,7 @@ constexpr const char* kNames[] = {
 #endif
     "readout_fmt", "fpu_sqrt", "one_euro", "blend565",
     "text_aa", "text_big", "gfx_fill", "mem_ops", "fmt_line", "pd_codec", "pd_sink", "pdtrace_ring",
-    "qr_encode", "lz_pack", "sweep_sum", "rd_fast", "rd_slow", "ws_fast", "ws_slow",
+    "qr_encode", "lz_pack", "sweep_sum", "fc_classify", "ufcs_codec", "fc_proto", "rd_fast", "rd_slow", "ws_fast", "ws_slow",
 };
 
 // The line of a check: "  [PASS] name ... sum=0xXXXXXXXX  cyc=N zw=Z". Returns the text after the tag, or "" when absent.
@@ -118,8 +118,8 @@ int main() {
         {"readout_fmt", "2E7FF5D7"}, {"blend565", "2B0E04E3"}, {"text_aa", "447FE66E"},    {"text_big", "3C2A04BF"},
         {"gfx_fill", "041E7430"},    {"mem_ops", "8B0882C5"},  {"fmt_line", "0F171019"},   {"pd_codec", "DBF8DC4D"},
         {"pd_sink", "5FEDCFA6"},     {"pdtrace_ring", "D2BDBEB5"}, {"ws_fast", "7B1CE946"}, {"ws_slow", "7B1CE946"},
-        {"qr_encode", "E5CB2E43"},   {"lz_pack", "F2BAA2E3"},  {"sweep_sum", "487AC9D5"},  {"rd_fast", "901113A5"},
-        {"rd_slow", "901113A5"},
+        {"qr_encode", "E5CB2E43"},   {"lz_pack", "F2BAA2E3"},  {"sweep_sum", "487AC9D5"},  {"fc_classify", "7A603C47"},
+        {"ufcs_codec", "25E70D1C"},  {"fc_proto", "DEC308FF"}, {"rd_fast", "901113A5"},    {"rd_slow", "901113A5"},
     };
     for (const Gold& g : kGold) CHECK_COND(sum_of(line_of(report, g.name)) == g.sum);
     {

@@ -238,7 +238,7 @@ void log_raw() {
     K2LOG("[ADC] raw ch5=%d ch6=%d ch7=%d ch16=%d ch17=%d\n", r[5], r[6], r[7], r[8], r[9]);
 }
 
-std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::uint8_t sample_code) {
+K2_HOT std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::uint8_t sample_code) {
     if (!g_ready || g_released) return 0;
     if (sample_code > 7) sample_code = 7;
     stop();

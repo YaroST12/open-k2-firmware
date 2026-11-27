@@ -29,6 +29,11 @@
 #include "k2/drivers/adc_calc.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/power_calc.hpp"
+#include "k2/fastcharge/accp.hpp"
+#include "k2/fastcharge/afc.hpp"
+#include "k2/fastcharge/fastcharge_classify.hpp"
+#include "k2/fastcharge/qc.hpp"
+#include "k2/fastcharge/ufcs.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/pd_vdm.hpp"
@@ -1243,6 +1248,151 @@ K2_HOT bool check_sweep_sum(Out& o) {
     return s.points == kN && s.peak_at_mv == 19900 && s.fold_from_mv == 20000 && s.fold_mv == 19420 && n > 0;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Charging-protocol hot paths: passive D+/D- classifier, UFCS frame codec/cap picker, and ACCP/QC/AFC protocol math.
+
+K2_HOT bool check_fc_classify(Out& o) {
+    bool ok = true;
+    std::uint32_t acc = kFnvBasis;
+
+    struct Vec {
+        int dp_mv, dm_mv, vbus_mv;
+        bool pd, dcp_proof;
+        fastcharge::Protocol want;
+    };
+    static constexpr Vec kVecs[] = {
+        {2700, 2700, 5000, false, false, fastcharge::Protocol::Apple24},
+        {3300, 600, 9000, false, false, fastcharge::Protocol::Qc2_9V},
+        {3300, 3300, 20000, false, false, fastcharge::Protocol::Qc2_20V},
+        {600, 600, 5000, false, true, fastcharge::Protocol::Dcp5V},
+        {800, 0, 9000, true, false, fastcharge::Protocol::Pd},
+        {0, 0, 3000, false, false, fastcharge::Protocol::NoInput},
+    };
+    fastcharge::Ring ring;
+    for (const Vec& v : kVecs) {
+        ring.clear();
+        const int dp = keep(v.dp_mv);
+        const int dm = keep(v.dm_mv);
+        for (std::size_t i = 0; i < fastcharge::kRingSize; ++i) ring.push(dp, dm);
+        const int b_dp = fastcharge::bucket(ring.dp);
+        const int b_dm = fastcharge::bucket(ring.dm);
+        const fastcharge::Protocol p =
+            fastcharge::classify(ring, dp, dm, keep(v.vbus_mv), v.pd, false, false, true, v.dcp_proof, false);
+        ok = ok && p == v.want;
+        const bool hs = fastcharge::handshake_pattern(ring, dp, dm);
+        acc = fnv_step(acc, static_cast<std::uint32_t>(b_dp));
+        acc = fnv_step(acc, static_cast<std::uint32_t>(b_dm));
+        acc = fnv_step(acc, static_cast<std::uint32_t>(p));
+        acc = fnv_step(acc, static_cast<std::uint32_t>(hs));
+    }
+
+    ok = ok && fastcharge::dcp_check_result(keep(600), 100) == fastcharge::DcpCheck::Shorted;
+    ok = ok && fastcharge::dcp_check_result(keep(600), 580) == fastcharge::DcpCheck::Open;
+    ok = ok && fastcharge::dcp_check_result(keep(200), 100) == fastcharge::DcpCheck::Invalid;
+    fastcharge::DcpCheckGate gate{5000, true, false, false, false, true, true, false};
+    ok = ok && fastcharge::dcp_check_allowed(gate, ring);
+    acc = fnv_step(acc, static_cast<std::uint32_t>(fastcharge::dcp_check_result(keep(620), 120)));
+
+    touch(o, &fastcharge::bucket);
+    touch(o, &fastcharge::classify);
+    touch(o, &fastcharge::handshake_pattern);
+    touch(o, &fastcharge::dcp_check_result);
+    touch(o, &fastcharge::dcp_check_allowed);
+    o.crc = acc;
+    return ok;
+}
+
+K2_HOT bool check_ufcs_codec(Out& o) {
+    bool ok = true;
+    std::uint32_t acc = kFnvBasis;
+
+    std::uint8_t buf[ufcs::kFrameMax]{};
+    const std::size_t cn = ufcs::encode_control(buf, ufcs::kCtlGetOutputCap, keep<std::uint8_t>(3));
+    ok = ok && cn == 5 && buf[0] == ufcs::kSync;
+    ufcs::Frame f{};
+    std::size_t used = 0;
+    ufcs::Why why = ufcs::Why::Overflow;
+    ok = ok && ufcs::decode(std::span<const std::uint8_t>(buf, cn), f, used, &why) == ufcs::Parse::Ok;
+    ok = ok && !f.data && f.cmd == ufcs::kCtlGetOutputCap && f.id == 3 && used == 5 && why == ufcs::Why::None;
+    acc = fnv_step(acc, ufcs::frame_crc(std::span<const std::uint8_t>(buf, 4), ufcs::kDefaultTuner));
+
+    // Encode a 2-mode Output_Capabilities payload: mode 1 (5..11 V, 3 A), mode 2 (5..20 V, 2.5 A).
+    const std::uint8_t caps_payload[16] = {
+        0x10, 0x04, 0x4C, 0x01, 0xF4, 0x01, 0x2C, 0x64,   // pos 1, step_ma=10, step_mv=10, 5000..11000 mV, 1000..3000 mA
+        0x22, 0x07, 0xD0, 0x01, 0xF4, 0x00, 0xFA, 0x32,   // pos 2, step_ma=20, step_mv=10, 5000..20000 mV, 500..2500 mA
+    };
+    const std::size_t dn = ufcs::encode_data(buf, ufcs::kDataOutputCap, caps_payload, keep<std::uint8_t>(5));
+    ok = ok && dn == 22;
+    ok = ok && ufcs::decode(std::span<const std::uint8_t>(buf, dn), f, used, &why) == ufcs::Parse::Ok;
+    ok = ok && f.data && f.cmd == ufcs::kDataOutputCap && f.id == 5 && f.payload.size() == 16;
+
+    ufcs::Cap caps[ufcs::kMaxCaps]{};
+    const std::size_t n_caps = ufcs::decode_caps(f.payload, caps);
+    ok = ok && n_caps == 2 && caps[0].max_mv == 11000 && caps[1].max_mv == 20000;
+    ufcs::Pick pick{};
+    ok = ok && ufcs::pick(std::span<const ufcs::Cap>(caps, n_caps), keep(9000), 20000, pick, 2000);
+    ok = ok && pick.pos == 1 && pick.mv == 9000 && pick.ma == 2000;
+    acc = fnv_step(acc, static_cast<std::uint32_t>(pick.pos));
+    acc = fnv_step(acc, static_cast<std::uint32_t>(pick.mv));
+    acc = fnv_step(acc, static_cast<std::uint32_t>(pick.ma));
+
+    ok = ok && ufcs::pick(std::span<const ufcs::Cap>(caps, n_caps), keep(15000), 20000, pick, 2000);
+    ok = ok && pick.pos == 2 && pick.mv == 15000 && pick.ma == 2000;
+    acc = fnv_step(acc, static_cast<std::uint32_t>(pick.pos));
+    acc = fnv_step(acc, static_cast<std::uint32_t>(pick.mv));
+
+    touch(o, &ufcs::encode_control);
+    touch(o, &ufcs::encode_data);
+    touch(o, &ufcs::decode);
+    touch(o, &ufcs::decode_caps);
+    touch(o, &ufcs::pick);
+    touch(o, &ufcs::frame_crc);
+    o.crc = acc;
+    return ok;
+}
+
+K2_HOT bool check_fc_proto(Out& o) {
+    bool ok = true;
+    std::uint32_t acc = kFnvBasis;
+
+    const auto rf = accp::read_frame(keep<std::uint8_t>(accp::kRegFcpCaps));
+    const auto wf = accp::write_frame(keep<std::uint8_t>(accp::kRegFcpVout), 90);
+    const std::uint8_t rx_ok[3] = {accp::kAck, 0x5Au, accp::crc8(std::array<std::uint8_t, 2>{accp::kAck, 0x5Au})};
+    const auto parsed = accp::parse_read(rx_ok);
+    ok = ok && rf[0] == accp::kCmdRead && wf[0] == accp::kCmdWrite && parsed == 0x5Au;
+    acc = fnv_step(acc, rf[2]);
+    acc = fnv_step(acc, wf[3]);
+    acc = fnv_step(acc, *parsed);
+
+    // SCP caps block: min 3.4 V (34*100 -> 0x80|34 = 0xA2), max 11 V (11*1000 -> 0xC0|11 = 0xCB),
+    // min_ma 1000 (10*100 -> 0x80|10 = 0x8A), max_ma 4000 (4*1000 -> 0xC0|4 = 0xC4).
+    const std::array<std::uint8_t, 8> scp_raw = {0, 0, 0xA2, 0xCB, 0x8A, 0xC4, 0, 0};
+    const accp::ScpCaps sc = accp::scp_caps_decode(scp_raw);
+    ok = ok && sc.valid && sc.min_mv == 3400 && sc.max_mv == 11000 && sc.min_ma == 1000 && sc.max_ma == 4000;
+    acc = fnv_step(acc, static_cast<std::uint32_t>(sc.max_mv));
+    acc = fnv_step(acc, static_cast<std::uint32_t>(sc.max_ma));
+
+    const auto q9 = qc::qc2_levels(keep(9000));
+    const int p_up = qc::pulses_for(qc::Mode::Qc3, keep(1400));
+    const auto afc9 = afc::afc_byte(keep(9000));
+    const auto fcp9 = accp::fcp_vout_code(keep(9000));
+    ok = ok && q9.has_value() && q9->dp == fc::Drive::V3p3 && p_up == 7 && afc9 == 0x46u && fcp9 == 90u;
+    acc = fnv_step(acc, static_cast<std::uint32_t>(p_up));
+    acc = fnv_step(acc, *afc9);
+    acc = fnv_step(acc, *fcp9);
+
+    touch(o, &accp::crc8);
+    touch(o, &accp::read_frame);
+    touch(o, &accp::write_frame);
+    touch(o, &accp::parse_read);
+    touch(o, &accp::scp_caps_decode);
+    touch(o, &qc::qc2_levels);
+    touch(o, &qc::pulses_for);
+    touch(o, &afc::afc_byte);
+    o.crc = acc;
+    return ok;
+}
+
 // Data-read canary: the same 256 B table read byte by byte (the way a glyph decode reads a font bitmap) from the zero-wait
 // window (K2_HOT_DATA) and from the far end of flash, 16 passes (4096 reads, as the 1 KB table had in 4). Identical sums; the cycle
 // ratio is what a data read from slow flash costs, the question for font tables and other K2_HOT_DATA candidates.
@@ -1359,6 +1509,9 @@ K2_HOT bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"qr_encode", check_qr_encode, 0xE5CB2E43u, false},
         {"lz_pack", check_lz_pack, 0xF2BAA2E3u, false},
         {"sweep_sum", check_sweep_sum, 0x487AC9D5u, false},
+        {"fc_classify", check_fc_classify, 0x7A603C47u, false},
+        {"ufcs_codec", check_ufcs_codec, 0x25E70D1Cu, false},
+        {"fc_proto", check_fc_proto, 0xDEC308FFu, false},
         {"rd_fast", check_rd_fast, 0x901113A5u, false},
         {"rd_slow", check_rd_slow, 0x901113A5u, false},
 #if K2_SELFTEST_TUFIFO
