@@ -2829,8 +2829,9 @@ int plan_top_mv(std::span<const ct::Step> steps) {
     for (const auto &s : steps) top = std::max<int>(top, s.mv);
     return top;
 }
-// What Running's window line and ladder show outside a sweep or a walk: a row's band; the PD spec stage's level point and the band
-// its check grades (vSrcNew, +-5 %); the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
+// What Running's window line and ladder show: a sweep's set point and its +-kErrOkMv window (none between points), judged at every
+// point; a walk level's band, judged once its base is recorded; a row's band; the PD spec stage's level point and the band its
+// check grades (vSrcNew, +-5 %); the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
 // (the identity probe, a spec reset point, the run's start), never judged. judge: the reading may be judged against it.
 struct Win {
     int target = 0;
@@ -2839,6 +2840,11 @@ struct Win {
 };
 Win window_of(const ct::Runner &r, const ct::Step *st) {
     const ct::Interlude il = r.interlude();
+    if (const ctsweep::Live live = r.sweep_live(); live.active) {
+        const int t = live.set_mv, m = static_cast<int>(ctsweep::kErrOkMv);
+        return {t, t ? ct::PassBand{t - m, t + m, true} : ct::PassBand{}, true, true, true};
+    }
+    if (const ct::WalkLive w = r.walk_live(); w.active) return {w.set_mv, r.band_now(), true, true, w.base_mv >= 0};
     if (st && il == ct::Interlude::None) return {static_cast<int>(st->mv), r.band_now(), runview::bounds_as_offsets(*st), true, false};
     if (st && il == ct::Interlude::Spec && st->mv) {
         const int t = st->mv, m = static_cast<int>(pd::spec::band_mv(st->mv));
@@ -3089,15 +3095,7 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     m = {};
     m.lo_mv = sc.lo_mv;
     m.hi_mv = sc.hi_mv;
-    if (live.active) {   // the set point's tick and its window move along the sweep's own range
-        if (live.set_mv) {
-            m.band_lo = live.set_mv - static_cast<int>(ctsweep::kErrOkMv);
-            m.band_hi = live.set_mv + static_cast<int>(ctsweep::kErrOkMv);
-            m.mv[0] = live.set_mv;
-            m.ink[0] = kFocus;
-            m.n = 1;
-        }
-    } else if (w.active) {   // the walk's six levels: passed, the one asked, the ones to come
+    if (w.active) {   // the walk's six levels: passed, the one asked, the ones to come
         m.band_lo = b.lo;
         m.band_hi = b.hi;
         m.dec = static_cast<uint8_t>(runview::target_decimals(w.set_mv, w.step_mv));
@@ -3106,7 +3104,7 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
             m.mv[k] = static_cast<uint16_t>(std::max(0, w.set_mv + (k - w.n) * w.step_mv));
             m.ink[k] = k < w.n ? kOk : k == w.n ? kFocus : kFaint;
         }
-    } else if (b.hi >= b.lo) {   // a range with no target (VOOC) is a bracket alone
+    } else if (b.hi >= b.lo) {   // a sweep's set point moves along its range; a range with no target (VOOC) is a bracket alone
         m.band_lo = b.lo;
         m.band_hi = b.hi;
         if (b.centred && wn.target > 0) {
@@ -3180,39 +3178,19 @@ void ChargerTestPage::announce(const char* words) {
 // The window line: min ... set ... max (absolute bounds on a fixed-voltage row, offsets from the set on PPS / AVS rows, the
 // bounds alone on a range with no target), the crossed bound red once judged; the error under the set (green inside, red
 // outside, a dim mark before the reading is judged).
-bool ChargerTestPage::paint_window(int32_t vbus, PaintSlice &bg) {
+bool ChargerTestPage::paint_window(int32_t vbus, PaintSlice &bg, bool &out) {
     const ct::Runner &r = s_.runner_;
     const Surface &c = ctx_.content;
-    const ctsweep::Live live = r.sweep_live();
-    const ct::WalkLive w = r.walk_live();
     ct::Step pt;
-    const ct::Step *st = shown_step(r, pt);
-    int target = 0;
-    ct::PassBand b{};
-    bool offsets = true, moving = false, judge = true;
-    if (live.active) {
-        if (live.set_mv) {
-            target = live.set_mv;
-            b = {target - static_cast<int>(ctsweep::kErrOkMv), target + static_cast<int>(ctsweep::kErrOkMv), true};
-        }
-        moving = true;
-    } else if (w.active) {
-        target = w.set_mv;
-        b = r.band_now();
-        moving = w.base_mv >= 0;
-    } else {
-        const Win wn = window_of(r, st);
-        target = wn.target;
-        b = wn.b;
-        offsets = wn.offsets;
-        moving = wn.moving;
-        judge = wn.judge;
-    }
+    const Win wn = window_of(r, shown_step(r, pt));
+    const int target = wn.target;
+    const ct::PassBand b = wn.b;
     runview::Bounds bd;
-    runview::put_bounds(bd, target, b, offsets);
+    runview::put_bounds(bd, target, b, wn.offsets);
     const bool band = b.hi >= b.lo;
-    const bool judged = band && judge && runview::judged(vbus, r.state(), moving);
+    const bool judged = band && wn.judge && runview::judged(vbus, r.state(), wn.moving);
     const int side = judged ? runview::side(vbus, b) : 0;
+    out = side != 0;
     const uint16_t lo_ink = side < 0 ? kError : kDim, hi_ink = side > 0 ? kError : kDim;
     uint32_t sig = mix_u32(mix_u32(pg::mix_str(bd.lo.view()), pg::mix_str(bd.set.view())), pg::mix_str(bd.hi.view()));
     sig = mix_u32(sig, static_cast<uint32_t>(lo_ink) << 16 | hi_ink) | 1u;
@@ -3404,13 +3382,8 @@ void ChargerTestPage::paint_running(uint32_t now) {
     if (window_due_ || !flight || now - window_ms_ >= kHeroMs) {
         window_ms_ = now;
         const int32_t shown = hero_stale_ ? -1 : hero_mv_;   // a reading from before this step or level judges nothing
-        window_due_ = !paint_window(shown, bg);   // a line the budget refused stays due: the new target lands on the next tick
-        const Win wn = window_of(r, st);
-        const bool moving = live.active || (walk.active && walk.base_mv >= 0) || wn.moving;
-        const ct::PassBand b = live.active ? ct::PassBand{live.set_mv - static_cast<int>(ctsweep::kErrOkMv), live.set_mv + static_cast<int>(ctsweep::kErrOkMv), true}
-                             : walk.active ? r.band_now() : wn.b;
-        const bool judge = live.active || walk.active || wn.judge;
-        const bool out = judge && b.hi >= b.lo && (!live.active || live.set_mv) && runview::judged(shown, r.state(), moving) && runview::side(shown, b) != 0;
+        bool out = false;   // judged outside the window: the needle turns red with the crossed bound
+        window_due_ = !paint_window(shown, bg, out);   // a line the budget refused stays due: the new target lands on the next tick
         ladder_update(hero_mv_, out);
     }
     // 6. the ladder's dirty rows and labels with what the budget leaves

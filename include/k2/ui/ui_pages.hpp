@@ -753,7 +753,8 @@ private:
     // the needle; painted under the budget (kit::Ladder).
     [[gnu::noinline]] void ladder_update(int32_t vbus, bool judged_out);
     // Running's window line (min ... set ... max, the error under the set) and the step chip, each on its own caches.
-    [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg);   // false: the budget left a part for the next tick
+    // false: the budget left a part for the next tick; out: the reading is judged and outside the window
+    [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg, bool &out);
     [[gnu::noinline]] void paint_chip(PaintSlice &bg);
     void chip_text(StrBufBase &out);       // the step under test as the unit row named it, or the stage (handshake, interlude)
     void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
