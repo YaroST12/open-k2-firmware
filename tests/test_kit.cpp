@@ -1090,7 +1090,7 @@ static void test_result_grid_budgeted() {
     CHECK_EQ(g3.pending(), true);
     CHECK_EQ(px(100, 166 + 5) != kBase, 1);             // row 2 (y166..) painted
     CHECK_EQ(px(100, 100 + 5), kBase);                  // row 0 waits
-    // A Partial cell goes through the delta path like any verdict (3 bits per cell hold it): the pixels equal a whole repaint,
+    // A Partial cell goes through the delta path like any verdict (the base-9 cell memory holds it): the pixels equal a whole repaint,
     // the bar included, and what it costs is the cell, not the row.
     GridModel mp;
     mp.n = 8;

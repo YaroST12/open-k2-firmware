@@ -1129,6 +1129,7 @@ void pps_overshoot_fails_low_levels() {
 // (go()). The overvoltage guard keeps the old level (11 V) while VBUS comes down, so the run ends Done, the whole stage too. A
 // genuine overshoot above the old level on the way down still stops at once; an output that never comes down stops once the
 // bounded fall hold (kSettleMaxMs) has run out.
+void baseus140(Sim& m);
 void slow_pps_fall_keeps_the_old_guard() {
     for (const bool all : {false, true}) {
         Sim m;
@@ -1141,6 +1142,18 @@ void slow_pps_fall_keeps_the_old_guard() {
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
         if (e.stop() != Stop::Done) std::printf("  slow fall (%s): stop=%d t=%u\n", all ? "all" : "pps", int(e.stop()), unsigned(m.t));
+    }
+    {   // the same 6 V/s fall on a real EPR list, every family, the EPR AVS window too
+        Sim m;
+        baseus140(m);
+        m.fall = 6;
+        m.early_psrdy_ms = 20;
+        Engine e(m);
+        CHECK_COND(e.start(0, 0xFF, kOptEprAvs, std::uint16_t(1u << 5 | 1u << 6 | 1u << 9)) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        if (e.stop() != Stop::Done) std::printf("  slow fall (epr avs): stop=%d t=%u\n", int(e.stop()), unsigned(m.t));
     }
     // After the 11 -> 3.3 V contract, VBUS still near 11 V: (0) it jumps to 14 V, above 11 V + 10 % + 1 V: stopped within the guard's
     // polls; (1) it stays flat there: the window reads it settled off its level, the next step's guard stops it; (2) it falls at 1 V/s

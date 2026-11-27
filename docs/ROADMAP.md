@@ -1504,8 +1504,9 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   (`test_pdspec_engine` slow_pps_fall_keeps_the_old_guard); `test_a_spec_point_is_judged_once_settled` ramps VBUS through the
   whole stage. The runner's own guards (OverCap, CableLimit) are absolute ceilings, no per-step re-arm. (2) `kit::ResultGrid`
   stored each cell's verdict in 3 bits: Noted (8) read back as Pending and a verdict-only change to Noted could paint nothing;
-  now base-9 digits in the same 16 bits (`test_kit` all verdict pairs). Check on hardware: a Deep run on an unloaded PPS charger
-  (Anker IQ4) passes the PPS series of the spec stage without an Overvoltage stop.
+  now base-9 digits in the same 16 bits (`test_kit` all verdict pairs). Check on hardware: a Deep run with no load on a charger whose
+  PPS output falls slowly when unloaded passes the PPS series of the spec stage without an Overvoltage stop. Behaviour change: any
+  setup level whose VBUS stays over its guard after the 12 s Settle now ends the run on Overvoltage.
 
 - **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
   **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
