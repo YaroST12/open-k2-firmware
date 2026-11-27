@@ -43,19 +43,23 @@ static void test_programmable_and_legacy_windows() {
     CHECK_EQ(b.hi, pd::programmable_ceiling_mv(9000));
 }
 
-// The verdict's own check is the band: in_band agrees with [lo, hi] at every mV around each window.
+// The verdict judges on the band's edges, both inclusive, at literal numbers (in_pass_band is pass_band's bounds: comparing the
+// two proves nothing). from 3000: a programmable row asked up.
 static void test_band_is_the_verdict() {
     using G = ct::Group; using A = ct::Algorithm;
-    const ct::Step shapes[] = {step(G::Pd, A::Pd3Fixed, 9000), step(G::Pd, A::Pd2Fixed, 5000), step(G::Qc2, A::Qc2, 12000),
-                               step(G::Qc2, A::Qc2, 5000), step(G::Qc3, A::Qc3, 7200), step(G::Qc3Plus, A::Qc3Plus, 5000),
-                               step(G::Pd, A::Pps, 5900), step(G::Pd, A::SprAvs, 15000), step(G::Scp, A::Scp, 10000),
-                               step(G::Ufcs, A::Ufcs, 20000), step(G::SuperVooc, A::SuperVooc, 10000)};
-    for (const auto &s : shapes)
-        for (const int from : {0, 3000, 25000})
-            for (int mv = 0; mv <= 26000; mv += 10) {
-                const auto b = ct::pass_band(s, from, 5000);
-                CHECK_EQ(ct::in_pass_band(s, mv, from, 5000), mv >= b.lo && mv <= b.hi);
-            }
+    struct Case { ct::Step s; int lo, hi; };
+    const Case cases[] = {{step(G::Pd, A::Pd3Fixed, 9000), 8550, 9450},      {step(G::Pd, A::Pd2Fixed, 5000), 4750, 5500},
+                          {step(G::Qc2, A::Qc2, 12000), 11760, 12360},       {step(G::Qc2, A::Qc2, 5000), 4750, 5500},
+                          {step(G::Qc3, A::Qc3, 7200), 6900, 7350},          {step(G::Qc3Plus, A::Qc3Plus, 5000), 4750, 5500},
+                          {step(G::Pd, A::Pps, 5900), 5605, 6195},           {step(G::Pd, A::SprAvs, 15000), 14250, 15750},
+                          {step(G::Scp, A::Scp, 10000), 9500, 10500},        {step(G::Scp, A::Scp, 5000), 4750, 5500},
+                          {step(G::Ufcs, A::Ufcs, 20000), 19000, 21000},     {step(G::SuperVooc, A::SuperVooc, 10000), 4250, 12100}};
+    for (const auto &c : cases) {
+        CHECK_EQ(ct::in_pass_band(c.s, c.lo, 3000), true);
+        CHECK_EQ(ct::in_pass_band(c.s, c.hi, 3000), true);
+        CHECK_EQ(ct::in_pass_band(c.s, c.lo - 1, 3000), false);
+        CHECK_EQ(ct::in_pass_band(c.s, c.hi + 1, 3000), false);
+    }
 }
 
 int main() {
