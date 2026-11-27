@@ -419,38 +419,34 @@ Reason refusal(Options o, Input in, bool busy, bool confirmed) {
         in.vbus_mv < 0 || in.cap_mv < 5000 ? Reason::NoMonitor : cable_mv(in) < 5000 ? Reason::CableLimit :
         in.vbus_mv < 1000 ? Reason::NoSource : Reason::None;
 }
-// A legacy row that asks a voltage of the charger (AFC, FCP, SCP, UFCS, vivo): pattern legacy-row-wide-band. A 5 V row is the vSafe5V
-// window (a 5 V charger idles at 5.1-5.2 V). Any other level is +-5 % of it, 150 mV at least. A level below the one the rail
-// starts from (`prev_mv`) gets the unloaded ceiling above instead (target + max(10 %, 600 mV), the programmable rule): an
-// unloaded output cannot sink down, it stops somewhere above the request.
-bool legacy_band(int level, int prev_mv, int mv) {
-    if (level == 5000) return safe5(mv);
-    const int tol = std::max(150, level / 20);
-    return mv >= level - tol && mv <= (level < prev_mv ? pd::programmable_ceiling_mv(level) : level + tol);
-}
-// from_mv: VBUS when the level was asked (0 = unknown). A programmable row asked to go DOWN (from above its level) keeps the wide unloaded
-// ceiling, an unloaded source cannot sink; a row asked to go UP (or to stay) is judged on the same +-5 % / 100 mV as a fixed level.
-// prev_mv: the level a legacy row's rail starts from (legacy_band above); the two hints are independent.
-bool in_band(const Step& s, int mv, int from_mv = 0, int prev_mv = 5000) {
-    if (s.group == Group::Qc2 && s.mv == 5000) return safe5(mv);   // a 5 V charger reads 5.1 V: not a 2 % miss
-    // An unloaded charger reads 2-3 % high (a bank: 9.20 V for 9 V, 5.16 V for 5 V); -2 % / +3 % around the level.
-    if (s.group == Group::Qc2) return (mv - int(s.mv)) * 100 >= -int(s.mv) * 2 && (mv - int(s.mv)) * 100 <= int(s.mv) * 3;
-    // QC3 / QC3+: the loop aims below the level and an overshoot is the risk, so the band is -300 / +150 mV (a 5 V row is the vSafe5V window).
-    if (s.group == Group::Qc3 || s.group == Group::Qc3Plus) return s.mv == 5000 ? safe5(mv) : qc::in_pass_band(mv, int(s.mv));
-    // VOOC rows ask for nothing: the adapter raises VBUS itself after the accepted cable check (the engine is Active
-    // only then), anywhere from 5 V up to the 12 V it is released at.
-    if (s.group == Group::Vooc || s.group == Group::SuperVooc || s.group == Group::SuperVooc65)
-        return mv >= 4250 && mv <= 12100;
-    if (s.mv == 5000 && (s.algorithm == Algorithm::Pd2Fixed || s.algorithm == Algorithm::Pd3Fixed))
-        return safe5(mv);
+}  // namespace
+// QC2: an unloaded charger reads 2-3 % high, -2 % / +3 % (a 5 V level: the vSafe5V window, a 5 V charger reads 5.1 V). QC3 / QC3+:
+// the loop aims below the level and an overshoot is the risk, -300 / +150 mV. VOOC rows ask for nothing: the adapter raises VBUS
+// itself, anywhere from 5 V up to the 12 V it is released at. PPS / AVS: +-5 % (100 mV at least); asked DOWN, an unloaded source
+// cannot sink, so the ceiling is the wide unloaded one. A legacy row (AFC, FCP, SCP, UFCS, vivo; pattern legacy-row-wide-band):
+// +-5 %, 150 mV at least, and below the level its rail starts from (prev_mv) the same unloaded ceiling.
+PassBand pass_band(const Step& s, int from_mv, int prev_mv) {
+    const int t = int(s.mv);
+    const PassBand safe{pd::kVSafe5MinMv, pd::kVSafe5MaxMv};
+    if (s.group == Group::Qc2) return t == 5000 ? safe : PassBand{t - 2 * t / 100, t + 3 * t / 100};
+    if (s.group == Group::Qc3 || s.group == Group::Qc3Plus) return t == 5000 ? safe : PassBand{t - qc::kBandBelowMv, t + qc::kBandAboveMv};
+    if (s.group == Group::Vooc || s.group == Group::SuperVooc || s.group == Group::SuperVooc65) return {4250, 12100, false};
+    if (t == 5000 && (s.algorithm == Algorithm::Pd2Fixed || s.algorithm == Algorithm::Pd3Fixed)) return safe;
     if (s.algorithm == Algorithm::Pps || s.algorithm == Algorithm::SprAvs || s.algorithm == Algorithm::EprAvs) {
-        const int margin = std::max(100, int(s.mv) / 20);
-        const bool down = from_mv > int(s.mv);   // an unloaded source cannot sink down: only a down-step gets the wide ceiling
-        return mv >= int(s.mv) - margin && mv <= (down || from_mv <= 0 ? pd::programmable_ceiling_mv(int(s.mv)) : int(s.mv) + margin);
+        const int margin = std::max(100, t / 20);
+        const bool down = from_mv > t;
+        return {t - margin, down || from_mv <= 0 ? int(pd::programmable_ceiling_mv(t)) : t + margin};
     }
-    if (s.group == Group::Pd) return std::abs(mv - int(s.mv)) <= std::max(100, int(s.mv) / 20);
-    return legacy_band(int(s.mv), prev_mv, mv);
+    if (s.group == Group::Pd) { const int m = std::max(100, t / 20); return {t - m, t + m}; }
+    if (t == 5000) return safe;
+    const int tol = std::max(150, t / 20);
+    return {t - tol, t < prev_mv ? int(pd::programmable_ceiling_mv(t)) : t + tol};
 }
+bool in_pass_band(const Step& s, int mv, int from_mv, int prev_mv) {
+    const PassBand b = pass_band(s, from_mv, prev_mv);
+    return mv >= b.lo && mv <= b.hi;
+}
+namespace {
 // A fixed PD row above 5 V (SPR or EPR): its band is judged on the VbusMean average (pattern burst-mode-ripple-at-20v).
 // 5 V rows keep the per-sample vSafe5V window, PPS / AVS keep their own one-sided band, QC / legacy rows are untouched.
 bool averages_band(const Step& s) {
@@ -1339,18 +1335,22 @@ static int rail_start_mv(std::span<const Step> steps, size_t index) {
     }
     return 5000;
 }
+PassBand Runner::band_now() const {
+    if (index_ >= count_) return {};
+    return pass_band(steps_[index_], from_mv_, rail_start_mv({steps_.data(), count_}, index_));
+}
 bool Runner::band_ok(const Step& s, const Input& in, uint32_t gap) {
     if (!averages_band(s)) {
         // The SCP 4.5 V row sits below the 5 V an unloaded output stays at, so VBUS alone cannot prove it: the adapter's own readback
         // must agree with the request whenever the session has read it.
         if (s.group == Group::Scp && s.mv == 4500 && in.fc_adapter_mv > 0 && std::abs(in.fc_adapter_mv - 4500) > 150) return false;
-        return in_band(s, in.vbus_mv, from_mv_, rail_start_mv({steps_.data(), count_}, index_));
+        return in_pass_band(s, in.vbus_mv, from_mv_, rail_start_mv({steps_.data(), count_}, index_));
     }
     if (gap > 250) band_.clear();   // missing samples cannot be averaged across
     const int level = int(s.mv);
     if (in.vbus_mv < 0 || std::abs(in.vbus_mv - level) * 100 > level * int(kBandGrossPct)) { band_.clear(); return false; }
     band_.add(in.vbus_mv, gap);
-    return in_band(s, band_.mean());
+    return in_pass_band(s, band_.mean());
 }
 // pattern output-capped-below-advertised: follow the output of a programmable row whose contract is live (see kPlateauMs).
 // The steady level is tracked whatever it is: capped() reads it only above kCappedFloorMv, floored() only for a low row.
@@ -2179,7 +2179,7 @@ int Runner::level_mv(const Step& s) const { return is_step_walk(s) ? walk_mv_ : 
 void Runner::note_ps_rdy(const Input& in, const Step& s) {
     Step at = s;
     at.mv = uint16_t(level_mv(s));
-    if (!in_band(at, in.vbus_mv, from_mv_)) row_timing_ |= PsRdyOutOfBand;
+    if (!in_pass_band(at, in.vbus_mv, from_mv_)) row_timing_ |= PsRdyOutOfBand;
     if (in.pd.ps_rdy_inferred) { row_timing_ |= PsRdyInferred; return; }
     if (!in.pd.accept_at || in.pd.ps_rdy_at < in.pd.accept_at) return;   // no stamps (a Ready from before this exchange): nothing measured
     const uint32_t ms = in.pd.ps_rdy_at - in.pd.accept_at;

@@ -405,6 +405,12 @@ constexpr const Step* reached_epr_avs(std::span<const Step> steps) {
     return nullptr;
 }
 constexpr bool is_mi_mode(const Step& s) { return s.group == Group::Pd && s.hunt && s.pos != 0; }
+// The window a row's VBUS is judged in, as bounds (mV, both inclusive): what in_pass_band checks and the Running graph draws.
+// from_mv: VBUS when the level was asked (0 = unknown; a programmable row asked down keeps the unloaded ceiling); prev_mv: the
+// level a legacy row's rail starts from. centred = false: a range with no target (the VOOC family asks for nothing).
+struct PassBand { int lo = 0, hi = -1; bool centred = true; };
+PassBand pass_band(const Step& s, int from_mv = 0, int prev_mv = 5000);
+bool in_pass_band(const Step& s, int mv, int from_mv = 0, int prev_mv = 5000);
 // Which part of its APDO a sweep row covers: below ctsweep::kSplitMv (the PdLow row) or from it up. The row's mv is its first
 // setpoint until it closes and the setpoint of its peak after; both stay on the row's side of the split.
 constexpr bool sweep_low(const Step& s) { return s.mv && s.mv < ctsweep::kSplitMv; }
@@ -937,6 +943,8 @@ public:
     SpecPoint spec_point() const { return state_ == State::Spec ? spec_pt_ : SpecPoint{}; }
     std::span<const Step> steps() const { return {steps_.data(), count_}; }
     uint32_t hold_left_ms(uint32_t now) const;
+    // The pass window of the row in flight with the rail it is asked from (pass_band); empty (lo > hi) with no row.
+    PassBand band_now() const;
     // The Xiaomi unit: the chain outcome (mi_unlock::chain_code; 0 = the chain row has not run) and the modes it unlocked (before
     // and after PDO word, slot), latched by the chain row. mi_mode: the mode a mode row tests (by its slot), null for any other row.
     uint8_t mi_chain() const { return evidence_.mi_chain; }
