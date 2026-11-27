@@ -1647,6 +1647,10 @@ void ChargerTestPage::on_stage(bool entering) {
     grid_ = kit::ResultGrid{};
     if (!entering && (!ctx_.blank || laid)) clear_y_ = kit::kBelowBar;
     if (s_.stage_ == Stage::Results) build_results();
+    if (s_.stage_ == Stage::Running) {   // a new run: no reading, no window, no scale yet
+        step_key_ = 0; hero_ms_ = 0; hero_mv_ = -1; hero_stale_ = true;
+        run_state_ = 0xFF; window_due_ = true; lad_key_ = 0; lad_base_ = -1;
+    }
 #if K2_SPECROWS
     if (s_.stage_ == Stage::SpecDetail) spec_list_load(s_.detail_index_);
 #endif
@@ -2844,11 +2848,7 @@ int plan_top_mv(std::span<const ct::Step> steps) {
 // point; a walk level's band, judged once its base is recorded; a row's band; the PD spec stage's level point and the band its
 // check grades (vSrcNew, +-5 %); the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
 // (the identity probe, a spec reset point, the run's start), never judged. judge: the reading may be judged against it.
-struct Win {
-    int target = 0;
-    ct::PassBand b{};
-    bool offsets = false, judge = false, moving = false;
-};
+using Win = RunWindow;
 Win window_of(const ct::Runner &r, const ct::Step *st) {
     const ct::Interlude il = r.interlude();
     if (const ctsweep::Live live = r.sweep_live(); live.active) {
@@ -2965,18 +2965,12 @@ void ChargerTestPage::lay_running() {
     gfx_fill(sub, 0, runlay::kRule3Y, sub.w, 2, kRule);
     grid_.init(sub, runlay::kCellsY, static_cast<int16_t>(c.h), &ChargerTestPage::result_row_fn, this);   // every row dirty again
     grid_.set_count(0);
-    ladder_.bind(c, runlay::kLadderX, runlay::kLadderY, runlay::kLadderW, runlay::kLadderH, kLadderGeom);
-    lad_key_ = 0;
-    lad_base_ = -1;
+    ladder_.bind(c, runlay::kLadderX, runlay::kLadderY, runlay::kLadderW, runlay::kLadderH, kLadderGeom);   // keeps its model
     rule_from_ = -1;
-    window_due_ = true;
-    run_state_ = 0xFF;
-    hero_color_ = 0;   // the next hero paints whole, at once
+    window_paint_ = true;
+    hero_color_ = 0;   // the next hero paints whole, at once, the reading it holds
     hero_sig_ = 0;
-    hero_ms_ = 0;
     hero_tail_.n = 0;  // on an erased body: no tail
-    hero_mv_ = -1;
-    hero_stale_ = true;
     grid_key_ = 0;     // and the cells are rebuilt
 }
 
@@ -3080,7 +3074,7 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const ct::WalkLive w = r.walk_live();
     ct::Step pt;
     const ct::Step *st = shown_step(r, pt);
-    const Win wn = window_of(r, st);
+    const Win &wn = win_;   // latched with this model
     const ct::PassBand b = wn.b;
     // A programmable spec point moves along its APDO like a sweep: the axis spans the APDO's range, the set point and its window
     // move. A fixed one zooms on its level like a row.
@@ -3190,16 +3184,14 @@ void ChargerTestPage::announce(const char* words) {
 // bounds alone on a range with no target), the crossed bound red once judged; the error under the set (green inside, red
 // outside, a dim mark before the reading is judged).
 bool ChargerTestPage::paint_window(int32_t vbus, PaintSlice &bg, bool &out) {
-    const ct::Runner &r = s_.runner_;
     const Surface &c = ctx_.content;
-    ct::Step pt;
-    const Win wn = window_of(r, shown_step(r, pt));
+    const Win &wn = win_;
     const int target = wn.target;
     const ct::PassBand b = wn.b;
     runview::Bounds bd;
     runview::put_bounds(bd, target, b, wn.offsets);
     const bool band = b.hi >= b.lo;
-    const bool judged = band && wn.judge && runview::judged(vbus, r.state(), wn.moving);
+    const bool judged = band && wn.judge && runview::judged(vbus, static_cast<ct::State>(wn.state), wn.moving);
     const int side = judged ? runview::side(vbus, b) : 0;
     out = side != 0;
     const uint16_t lo_ink = side < 0 ? kError : kDim, hi_ink = side > 0 ? kError : kDim;
@@ -3281,6 +3273,12 @@ void ChargerTestPage::paint_running(uint32_t now) {
                           : il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il)
                                                       : static_cast<uint32_t>(r.index());
     const uint32_t key = mix_u32(mix_u32(mix_u32(r.revision()), at_key), walk.active ? 2u : 1u) | 1u;
+    if (key != step_key_) {   // the model's, not the paint's: a relaid page (a screenshot) judges nothing anew
+        step_key_ = key;
+        window_due_ = true;
+        hero_stale_ = true;   // the next beat repaints the hero even on the same reading: the error waits for it
+        level_ms_ = now;
+    }
     if (key != grid_key_) {
         grid_key_ = key;
         build_grid(true);
@@ -3298,9 +3296,6 @@ void ChargerTestPage::paint_running(uint32_t now) {
         unit_n_ = static_cast<uint8_t>(n);
         grid_.set_count(walk_cells_ ? kWalkRows : n);
         grid_.show(walk_cells_ ? 0 : unit_line_ - first);
-        window_due_ = true;
-        hero_stale_ = true;   // the next beat repaints the hero even on the same reading: the error waits for it
-        level_ms_ = now;
     }
     if (hs_ && !fctrig::paint_critical()) hs_ = nullptr;   // the handshake window is over: the chip names the step again
     {
@@ -3369,33 +3364,49 @@ void ChargerTestPage::paint_running(uint32_t now) {
         put_line(c, kLabelFont, static_cast<int16_t>(runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv), runlay::kPhaseY, t.view(), lc,
                  runlay::kLimitCells, cell_sig_[2], true, false, &bg);
     }
-    // 4. VBUS (2 Hz in flight): a walk or sweep row to the mV, its tail in font 24 behind the 48 px cells
+    // 4. VBUS (2 Hz in flight): a walk or sweep row to the mV, its tail in font 24 behind the 48 px cells. A new reading is taken on
+    // the clock alone (never because the stage was relaid); otherwise the hero paints the reading it holds.
+    const bool quiet = r.quiet();
     {
-        StrBuf<12> ht;
-        hero_text(ht, vbus, live.active || walk.active);
-        const int tail = static_cast<int>(ht.view().size()) > runlay::kHeroChars ? static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1 : 0;
+        const bool fine = live.active || walk.active;
+        StrBuf<12> ht, held;
+        hero_text(ht, vbus, fine);
+        hero_text(held, hero_mv_, hero_fine_);   // as it was taken: a walk or sweep starting changes the digits on the next beat
+        const bool due = hero_ms_ == 0 || (now != hero_ms_ && (!quiet || now - hero_ms_ >= kHeroMs));
+        const bool take = due && (ht.view() != held.view() || fine != hero_fine_ || (hero_stale_ && now != level_ms_));
+        const std::string_view shown = take ? ht.view() : held.view();
+        const int tail = static_cast<int>(shown.size()) > runlay::kHeroChars ? static_cast<int>(shown.size()) - runlay::kHeroChars + 1 : 0;
         const bool shape = tail != hero_tail_.n;
-        const uint32_t hsig = pg::mix_str(ht.view()) | 1u;
-        if ((hsig != hero_sig_ || (hero_stale_ && now != level_ms_)) && (!flight || now - hero_ms_ >= kHeroMs) &&
-            bg.admit(hero_color_ != kVolt || shape ? kHeroPx + kHeroTailPx : 2000 + (tail ? kHeroTailPx : 0))) {
-            hero_ms_ = now;
+        const uint32_t hsig = pg::mix_str(shown) | 1u;
+        if ((take || hsig != hero_sig_) && bg.admit(hero_color_ != kVolt || shape ? kHeroPx + kHeroTailPx : 2000 + (tail ? kHeroTailPx : 0))) {
+            if (take) {
+                hero_ms_ = now;
+                hero_mv_ = vbus;
+                hero_fine_ = fine;
+                hero_stale_ = now == level_ms_;   // a reading taken in the tick the Request went out is the old level's
+                window_due_ = true;
+            }
             hero_sig_ = hsig;
-            hero_mv_ = vbus;
-            hero_stale_ = now == level_ms_;   // a reading taken in the tick the Request went out is the old level's
-            window_due_ = true;
             kit::draw_hero(c, hero_, hero_tail_, kit::HeroSpec{&kBig, runlay::kHeroRight, runlay::kHeroY, runlay::kHeroChars, kVolt, "V"},
-                           ht.view(), hero_color_ != kVolt);
+                           shown, hero_color_ != kVolt);
             hero_color_ = kVolt;
         }
     }
-    // 5. the window line and the ladder's model on the hero's beat (a new step, phase or level at once): the error, the crossed
-    // bound and the needle all read the value the hero shows, so the screen never disagrees with itself
-    if (window_due_ || !flight || now - window_ms_ >= kHeroMs) {
+    // 5. the window line and the ladder's model, latched on the hero's beat (a new step, phase or level at once): the error, the
+    // crossed bound and the needle all read the value the hero shows, so the screen never disagrees with itself. A relaid stage
+    // paints the latch again.
+    const bool latch = window_due_ || !quiet || now - window_ms_ >= kHeroMs;
+    if (latch) {
         window_ms_ = now;
+        window_due_ = false;
+        win_ = window_of(r, st);
+        win_.state = static_cast<uint8_t>(r.state());
+    }
+    if (latch || window_paint_) {
         const int32_t shown = hero_stale_ ? -1 : hero_mv_;   // a reading from before this step or level judges nothing
         bool out = false;   // judged outside the window: the needle turns red with the crossed bound
-        window_due_ = !paint_window(shown, bg, out);   // a line the budget refused stays due: the new target lands on the next tick
-        ladder_update(hero_mv_, out);
+        window_paint_ = !paint_window(shown, bg, out);   // a line the budget refused paints on the next tick
+        if (latch) ladder_update(hero_mv_, out);
     }
     // 6. the ladder's dirty rows and labels with what the budget leaves
     {
@@ -4106,7 +4117,6 @@ void ChargerTestPage::invalidate() {
     body_.invalidate();
     std::fill(std::begin(cell_sig_), std::end(cell_sig_), 0u);
     laid_ = false;
-    hero_ms_ = 0;
     grid_key_ = 0;
     foot_sig_ = 0;
     hero_sig_ = 0;
