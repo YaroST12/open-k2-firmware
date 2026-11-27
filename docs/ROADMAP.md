@@ -112,11 +112,6 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   Ramp (5 V to 20 V, 100 mV per 100 ms tick) `ui.painting()` stays true on all 150 frames and the unsettled hero shows a
   half-painted value (2.090 W for 56.7 W, runs/trend-fix/png/before/flow_ramp.png). Likely the whole-cell slice restarting on
   each sweep-scale change (`sweep_epoch_` in the cell base); unconfirmed. Check on hardware with a PPS ramp.
-- **PD spec engine: Overvoltage stop on a slow PPS fall** (2026-11-28, host only, not HW verified): with VBUS following at 6 V/s
-  (an unloaded output) through the whole spec stage, the PPS series stops on Overvoltage after the 11 -> 3.3 V move. Reading: a
-  measured move that misses its band calls `go()` (src/pdspec/engine.cpp, PpsNext), which re-arms `allowed_mv_` from the snapshot's
-  new contract (3.3 V) while VBUS is still near 10.4 V, so the guard (+10 % +1 V, 3 polls) trips. Candidate: keep the higher of
-  `allowed_mv_` and the new level until VBUS is in band. `test_a_spec_point_is_judged_once_settled` ramps only its fall and drop phases.
 - **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
   oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
   Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
@@ -1500,6 +1495,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+
+- **PD spec engine: no Overvoltage stop on a slow PPS fall; ResultGrid keeps Noted** (`k2/spec-ov-verdict`, 90f60b37 and
+  468d21f8 on 56377760, 2026-11-28; host tests and ARM build only, **not HW verified**). (1) A measured PPS move that misses its
+  band in the capture window (VBUS falling at 6 V/s, unloaded) re-armed the guard from the new contract (3.3 V) while VBUS was
+  near 10.4 V: the guard now keeps the move's old level until Settle sees the new band; a Settle timeout (12 s) with VBUS still
+  over the level's guard is the Overvoltage stop. A jump above the old level + 10 % + 1 V still stops within the guard's polls
+  (`test_pdspec_engine` slow_pps_fall_keeps_the_old_guard); `test_a_spec_point_is_judged_once_settled` ramps VBUS through the
+  whole stage. The runner's own guards (OverCap, CableLimit) are absolute ceilings, no per-step re-arm. (2) `kit::ResultGrid`
+  stored each cell's verdict in 3 bits: Noted (8) read back as Pending and a verdict-only change to Noted could paint nothing;
+  now base-9 digits in the same 16 bits (`test_kit` all verdict pairs). Check on hardware: a Deep run on an unloaded PPS charger
+  (Anker IQ4) passes the PPS series of the spec stage without an Overvoltage stop.
 
 - **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
   **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
