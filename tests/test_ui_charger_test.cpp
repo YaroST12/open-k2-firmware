@@ -4904,11 +4904,12 @@ static void test_the_unit_row_shows_the_step_under_test() {
 }
 // Does the graph show the label `text` right-aligned at the body's 6 px margin, in kOk or kError, on any row? Only the label's rows
 // are drawn over and put back, so a scan stays cheap.
-static bool graph_label_shows(std::string_view text) {
+static bool graph_label_shows(std::string_view text, uint16_t only = 0) {   // only: the one ink that counts (0 = any)
     const int w = int(text_cells(text)) * int(kLabelFont.adv), x = 208 - runlay::kMargin - w;
     std::array<uint16_t, LCD_WIDTH * 16> keep;
     for (int y = runlay::kGraphY; y + kLabelFont.height <= 240; ++y)
         for (const uint16_t ink : {kOk, kError, kDim}) {   // dim until the step holds
+            if (only && ink != only) continue;
             std::copy_n(g_panel + y * LCD_WIDTH, LCD_WIDTH * kLabelFont.height, keep.begin());
             gfx_text(kContent0, kLabelFont, x, y, text, ink, kBg);
             unsigned diff = 0;
@@ -4957,7 +4958,14 @@ static void graph_and_dot_move_together(bool fail_legacy) {
             for (int k = int(text_cells(err.view())); k < runview::kErrCells; ++k) padded.put_char(' ');
             padded.put(err.view());
             const bool shown = graph_label_shows(padded.view());
-            if (held >= 2) { ++err_checked; err_wrong += !shown; }
+            if (held >= 2) {   // held: both labels green inside the window, red outside
+                const int v = g_stub.pm.vbus_mv;
+                const uint16_t ink = v >= band.lo && v <= band.hi ? kOk : kError;
+                StrBuf<24> target;
+                runview::put_target(target, mv, band);
+                ++err_checked;
+                err_wrong += !graph_label_shows(padded.view(), ink) || !graph_label_shows(target.view(), ink);
+            }
             else if (r.state() == ct::State::Requesting) err_wrong += shown;
         }
         prev_idx = at; prev_mv = mv;
