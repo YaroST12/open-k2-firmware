@@ -405,6 +405,20 @@ class HotBlock(unittest.TestCase):
         self.assertIn("_ZZN2k27cable_r8fmt_mohmESt4spanIcLj4294967295EEmENKUlmE_clEm", errs[0])
         self.assertIn("_ZZZN2k27cable_r8fmt_mohm", errs[0])     # nested: its enclosing lambda belongs in the block
 
+    def test_fill_is_reported_never_failed(self):
+        info, errs = g.check_hot(NM_HOT.replace("0801694c T __hot_end", "0801694c T __hot_end\n0801694c T __hot_fill_start\n"
+                                                "08050000 T __hot_fill_end\n080b0000 T _etext"))
+        self.assertEqual(errs, [])
+        self.assertIn("zero-wait fill 169652 B (65536 B more past the window)", info[1])
+        self.assertIn("100.0 %", info[1])
+        self.assertEqual(len(info), 2)
+        info, errs = g.check_hot(NM_HOT.replace("0801694c T __hot_end", "0801694c T __hot_end\n0801694c T __hot_fill_start\n"
+                                                "08030000 T __hot_fill_end\n080b0000 T _etext"))
+        self.assertEqual(errs, [])
+        self.assertIn("unranked 65536 B, free 0 B", info[1])
+        self.assertIn("WARNING (info only): 65536 B", info[2])
+        self.assertIn("WARNING (info only): no zero-wait fill", g.check_hot(NM_HOT)[0][1])
+
     def test_lambdas_of_cold_functions_and_placed_lambdas_pass(self):
         nm = NM_HOT + """08005000 T _ZN2k27ctsweep9summarizeESt4spanIKsLj4294967295EEjS3_j
 08005100 t _ZZN2k27ctsweep9summarizeESt4spanIKsLj4294967295EEjS3_jENKUljE0_clEj

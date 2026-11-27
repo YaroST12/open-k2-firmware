@@ -173,6 +173,15 @@ SECTIONS
     . = ALIGN(4);
     __hot_end = .;
 
+    /* Zero-wait fill: the rest of the window takes the cold functions the hot block calls, best first, as ranked by
+     * tools/hotfill.py into $(BUILD_DIR)/hotfill.ld (Makefile link rule). Not part of the hot block and not asserted:
+     * what does not fit runs on past 0x08040000. tools/gate.py (step "hot") reports how much of the window it fills. */
+    __hot_fill_start = .;
+    /* K2_HOT_FILL_BEGIN: dropped with the hot block for K2_HOT_BLOCK=0 builds */
+    INCLUDE hotfill.ld
+    /* K2_HOT_FILL_END */
+    __hot_fill_end = .;
+
     *(.text)
     *(.text*)
     *(.rodata)

@@ -10,7 +10,8 @@
   4 map     no malloc / operator new / __cxa_ / 64-bit divmod linked
   5 hot     the hot block (K2_HOT code and K2_HOT_DATA, link.ld __hot_start..__hot_end) ends inside the zero-wait
             flash window (below 0x08040000); prints its size and headroom; fails on a lambda of a hot-block function
-            that landed past the window (pins and K2_HOT do not carry over to lambdas); SKIPPED with K2_HOT_BLOCK=0
+            that landed past the window (pins and K2_HOT do not carry over to lambdas); SKIPPED with K2_HOT_BLOCK=0.
+            Also prints, as info only, how much of the window the ranked fill (tools/hotfill.py) covers
   6 ids     remote command ids unique across remote_proto.hpp, k2_remote.py, k2proto.js
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
@@ -179,15 +180,16 @@ def check_hot(nm_text):
     sym = {}
     for line in nm_text.splitlines():
         f = line.split()
-        if len(f) == 3 and f[2] in ("__hot_start", "__hot_end"):
+        if len(f) == 3 and f[2] in ("__hot_start", "__hot_end", "__hot_fill_start", "__hot_fill_end", "_etext"):
             sym[f[2]] = int(f[0], 16)
-    if len(sym) != 2:
+    if "__hot_start" not in sym or "__hot_end" not in sym:
         return [], ["__hot_start / __hot_end missing from the ELF (link.ld hot block)"]
     size, room = sym["__hot_end"] - sym["__hot_start"], FAST_FLASH_END - sym["__hot_end"]
     info = [f"  hot block {size} B (0x{sym['__hot_start']:08x}..0x{sym['__hot_end']:08x}), "
             f"{room} B left in the zero-wait window (ends 0x{FAST_FLASH_END:08x})"]
     errs = [f"hot block ends at 0x{sym['__hot_end']:08x}, past the zero-wait flash window "
             f"(0x{FAST_FLASH_END:08x}): trim the K2_HOT set"] if room < 0 else []
+    info += fill_info(sym)
     slow = slow_hot_lambdas(nm_text, sym["__hot_start"], sym["__hot_end"])
     if slow:
         errs.append(f"{len(slow)} lambdas of hot-block functions lie past 0x{FAST_FLASH_END:08x} (mark them K2_HOT "
@@ -196,7 +198,25 @@ def check_hot(nm_text):
     return info, errs
 
 
-def slow_hot_lambdas(nm_text, hot_start, hot_end):
+def fill_info(sym):
+    """Info lines on the zero-wait fill (link.ld __hot_fill_start..__hot_fill_end, ranked by tools/hotfill.py): how much
+    of the window after the hot block holds ranked code. Never an error: a short fill only warns."""
+    start, end = sym.get("__hot_fill_start"), sym.get("__hot_fill_end")
+    if start is None or end is None:
+        return ["  WARNING (info only): no zero-wait fill in this image (link.ld __hot_fill_start / __hot_fill_end)"]
+    window = FAST_FLASH_END - sym["__hot_start"]
+    fill = max(0, min(end, FAST_FLASH_END) - start)
+    free = max(0, FAST_FLASH_END - sym.get("_etext", FAST_FLASH_END))
+    other = max(0, FAST_FLASH_END - max(end, start) - free)
+    placed = sym["__hot_end"] - sym["__hot_start"] + fill
+    lines = [f"  zero-wait fill {fill} B ({max(0, end - FAST_FLASH_END)} B more past the window); hot block + fill "
+             f"{100 * placed / window:.1f} % of the {window} B window, unranked {other} B, free {free} B"]
+    if other or free:
+        lines.append(f"  WARNING (info only): {other + free} B of the zero-wait window hold no hot or ranked code")
+    return lines
+
+
+def slow_hot_lambdas(nm_text, hot_start, hot_end, lo=FAST_FLASH_END):
     """Lambdas and local-class methods (`_ZZ<encoding>EUl...` / `EN...`) whose enclosing function `_Z<encoding>` sits
     in the hot block but which themselves lie in slow flash: a K2_HOT or link.ld pin does not carry over to them.
     Function-local statics (`E<len><name>`) are data, not counted. Nested lambdas count when their enclosing lambda
@@ -207,7 +227,7 @@ def slow_hot_lambdas(nm_text, hot_start, hot_end):
         if len(f) == 3 and f[1] in "tTwW" and f[2].startswith("_Z"):
             funcs.append((int(f[0], 16), f[2].split(".")[0]))     # drop .isra/.constprop/.lto_priv suffixes
     hot = {n for a, n in funcs if hot_start <= a < hot_end}
-    lambdas = [(a, n) for a, n in funcs if n.startswith("_ZZ") and FAST_FLASH_END <= a < 0x08100000]
+    lambdas = [(a, n) for a, n in funcs if n.startswith("_ZZ") and lo <= a < 0x08100000]
     slow, grown = {}, True
     while grown:              # fixpoint: a flagged lambda encloses its own nested lambdas
         grown = False
