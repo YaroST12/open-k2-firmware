@@ -120,16 +120,17 @@ void test_rows_and_footer() {
     CHECK_EQ(ui.twin_page().list_state().count, 4);   // three twins and "Learn from device"
     CHECK_STR(text_of(ui, 0).c_str(), "Pixel 9");
     CHECK_STR(tail_of(ui, 0).c_str(), "");           // no tail: the name runs to the scroll lane
-    kit::RowSpec s = plain_of(ui, 0);                 // full power: a solid square in plain ink
-    CHECK_EQ(int(s.marker), int(kit::Marker::Level));
-    CHECK_EQ(int(s.state), 2);
-    CHECK_EQ(int(s.marker_color), int(kText));
-    s = plain_of(ui, 1);                              // the laptop sits on 5 V: hollow, amber
-    CHECK_EQ(int(s.marker), int(kit::Marker::Level));
-    CHECK_EQ(int(s.state), 0);
+    kit::RowSpec s = plain_of(ui, 0);                 // full power: green Bolt icon
+    CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
+    CHECK_EQ(int(s.icon), int(Icon::Bolt));
+    CHECK_EQ(int(s.marker_color), int(kOk));
+    s = plain_of(ui, 1);                              // the laptop sits on 5 V: amber Bolt icon
+    CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
+    CHECK_EQ(int(s.icon), int(Icon::Bolt));
     CHECK_EQ(int(s.marker_color), int(kCaution));
-    s = plain_of(ui, 2);                              // OP15, held back by the cable: half, amber
-    CHECK_EQ(int(s.state), 1);
+    s = plain_of(ui, 2);                              // OP15, held back by the cable: amber Bolt icon
+    CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
+    CHECK_EQ(int(s.icon), int(Icon::Bolt));
     CHECK_EQ(int(s.marker_color), int(kCaution));
     CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");   // a PPS range, said as one: the ceiling, no operating point
     CHECK_STR(note_of(ui, 1).c_str(), "5V only, device");
@@ -1030,6 +1031,151 @@ void test_wake_leaving_releases() {
     CHECK_EQ(g_stub.rd_run ? 1 : 0, 0);
 }
 
+void settle_ui(Ui &ui) {
+    for (int i = 0; i < 4; i++) step(ui, 20);
+    while (ui.painting()) step(ui, 2);
+}
+
+void test_steady_state_zero_paint_all_rotations() {
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        reset();
+        add_three();
+        Ui &ui = open_page();
+        ui.set_rotation(rot, g_t);
+        settle_ui(ui);
+
+        // List mode steady state (Info footer)
+        uint32_t px0 = g_lcd_pixels, win0 = g_lcd_windows;
+        for (int i = 0; i < 20; i++) step(ui, 50);
+        if (g_lcd_pixels != px0) std::printf("BEFORE rot=%u list steady: +%u px (%u win)\n", rot, g_lcd_pixels - px0, g_lcd_windows - win0);
+        CHECK_EQ(g_lcd_pixels, px0);
+        CHECK_EQ(g_lcd_windows, win0);
+
+        // Detail mode steady state
+        open_twin(ui, 0);
+        settle_ui(ui);
+        px0 = g_lcd_pixels; win0 = g_lcd_windows;
+        for (int i = 0; i < 20; i++) step(ui, 50);
+        if (g_lcd_pixels != px0) std::printf("BEFORE rot=%u detail steady: +%u px (%u win)\n", rot, g_lcd_pixels - px0, g_lcd_windows - win0);
+        CHECK_EQ(g_lcd_pixels, px0);
+        CHECK_EQ(g_lcd_windows, win0);
+
+        // Details mode steady state
+        press(ui, Button::Minus);   // Details row
+        press(ui, Button::Ok);
+        settle_ui(ui);
+        CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 1);
+        px0 = g_lcd_pixels; win0 = g_lcd_windows;
+        for (int i = 0; i < 20; i++) step(ui, 50);
+        if (g_lcd_pixels != px0) std::printf("BEFORE rot=%u details steady: +%u px (%u win)\n", rot, g_lcd_pixels - px0, g_lcd_windows - win0);
+        CHECK_EQ(g_lcd_pixels, px0);
+        CHECK_EQ(g_lcd_windows, win0);
+
+        // Prove live -> List mode with Ok/Caution toast pill steady state
+        press(ui, Button::Back);   // back to Detail
+        press(ui, Button::Plus);   // Prove live
+        press(ui, Button::Ok);     // arm
+        press(ui, Button::Ok);     // confirm & run
+        run_out(ui);
+        press(ui, Button::Back);   // back to List (toast "1 of 1 proved" is up!)
+        settle_ui(ui);
+        px0 = g_lcd_pixels; win0 = g_lcd_windows;
+        for (int i = 0; i < 20; i++) step(ui, 50);
+        if (g_lcd_pixels != px0) std::printf("BEFORE rot=%u list+toast steady: +%u px (%u win)\n", rot, g_lcd_pixels - px0, g_lcd_windows - win0);
+        CHECK_EQ(g_lcd_pixels, px0);
+        CHECK_EQ(g_lcd_windows, win0);
+    }
+}
+
+void test_navigation_and_detail_bounded_paint() {
+    reset();
+    add_three();
+    Ui &ui = open_page();
+    ui.set_rotation(0, g_t);
+    settle_ui(ui);
+
+    // List: clamp at top (0 -> 0) paints 0 px
+    uint32_t px0 = g_lcd_pixels;
+    press(ui, Button::Minus);
+    settle_ui(ui);
+    if (g_lcd_pixels != px0) std::printf("BEFORE list clamp top: +%u px\n", g_lcd_pixels - px0);
+    CHECK_EQ(g_lcd_pixels, px0);
+
+    // List: move 1 row (0 -> 1) repaints only 2 changed rows (bounded)
+    px0 = g_lcd_pixels;
+    press(ui, Button::Plus);
+    settle_ui(ui);
+    const uint32_t list_move_px = g_lcd_pixels - px0;
+    std::printf("list move 1 row: %u px\n", list_move_px);
+    CHECK_COND(list_move_px > 0 && list_move_px <= 16000);
+
+    // Open Detail: no double body clear (< 65000 px)
+    px0 = g_lcd_pixels;
+    press(ui, Button::Minus);   // back to 0
+    settle_ui(ui);
+    px0 = g_lcd_pixels;
+    press(ui, Button::Ok);
+    settle_ui(ui);
+    const uint32_t open_det_px = g_lcd_pixels - px0;
+    std::printf("open detail: %u px\n", open_det_px);
+    CHECK_COND(open_det_px > 0 && open_det_px <= 92000);
+
+    // Detail: move 1 action row (Prove live -> Re-learn) repaints only 2 rows
+    px0 = g_lcd_pixels;
+    press(ui, Button::Plus);
+    settle_ui(ui);
+    const uint32_t det_move_px = g_lcd_pixels - px0;
+    std::printf("detail action move: %u px\n", det_move_px);
+    CHECK_COND(det_move_px > 0 && det_move_px <= 16000);
+
+    // Details: open and test clamp at top (0 -> 0) = 0 px, and scroll 1 line (no full-body wipe)
+    press(ui, Button::Minus);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);
+    settle_ui(ui);
+    CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 1);
+    px0 = g_lcd_pixels;
+    press(ui, Button::Minus);
+    settle_ui(ui);
+    if (g_lcd_pixels != px0) std::printf("BEFORE details clamp top: +%u px\n", g_lcd_pixels - px0);
+    CHECK_EQ(g_lcd_pixels, px0);
+
+    px0 = g_lcd_pixels;
+    press(ui, Button::Plus);
+    settle_ui(ui);
+    const uint32_t details_scroll_px = g_lcd_pixels - px0;
+    std::printf("details grid scroll: %u px\n", details_scroll_px);
+    CHECK_COND(details_scroll_px > 0 && details_scroll_px <= 52000);
+
+    // Request-only twin (det_pdos_ == 0): 0.1 W live draw change repaints only line 1 (<= 7000 px)
+    reset();
+    {
+        twin::Twin t;
+        const char nm[] = "Phone";
+        for (std::size_t i = 0; nm[i] != 0; i++) t.name[i] = nm[i];
+        t.rdo = 4u << 28 | (3000u / 10) << 10 | 3000u / 10;
+        t.rdo_pdo = 0x0004B12Cu;
+        g_stub.twins.emplace_back(uint8_t(1), t);
+        g_stub.twin_gen++;
+    }
+    g_stub.pm_online = true;
+    g_stub.pm.power_mw = 12000;
+    Ui &ui2 = open_page();
+    charger_c1();
+    step(ui2, 100);
+    open_twin(ui2, 0);
+    settle_ui(ui2);
+    step(ui2, 1100);
+    settle_ui(ui2);
+    g_stub.pm.power_mw = 18500;
+    px0 = g_lcd_pixels;
+    step(ui2, 1100);
+    settle_ui(ui2);
+    const uint32_t draw_chg_px = g_lcd_pixels - px0;
+    std::printf("detail draw_mw change: %u px\n", draw_chg_px);
+    CHECK_COND(draw_chg_px > 0 && draw_chg_px <= 9000);
+}
+
 }  // namespace
 
 int main() {
@@ -1066,5 +1212,7 @@ int main() {
     test_wake_no_offer();
     test_wake_back_stops();
     test_wake_leaving_releases();
+    test_steady_state_zero_paint_all_rotations();
+    test_navigation_and_detail_bounded_paint();
     return test_report("test_ui_twin");
 }

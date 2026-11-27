@@ -146,6 +146,7 @@ private:
     uint32_t note_until_ = 0;
     StrBuf<40> row_note_;                                    // the row row_fn is building (RowSpec views point into it)
     Elem foot_;                                              // footer element cache (draw_footer_cached)
+    bool toast_drawn_ = false;                               // floating toast pill is currently on screen
 
     // ---- detail ----
     bool detail_ = false;
@@ -175,6 +176,7 @@ private:
     uint32_t vbus_sig_ = 0;                                  // proof box VBUS signature (0 = unpainted)
     uint32_t vbus_next_ = 0;
     uint32_t draw_mw_ = 0;                                   // the live draw of a twin with no sink PDOs, as last painted (milliwatts)
+    uint32_t draw_sig_mw_ = 0xFFFFFFFFu;                     // draw_mw_ last painted on line 1
     uint32_t draw_next_ = 0;                                 // next time the draw is sampled for the body's repaint signature
     uint32_t step_sig_ = 0;                                  // proof box Step/Asked signature (0 = unpainted)
 };

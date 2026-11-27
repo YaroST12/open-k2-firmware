@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "k2/core/paint_meter.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd_link.hpp"
@@ -180,7 +181,6 @@ void TwinPage::draw_static() {
     if (details_) {
         det_sig_ = 0;   // update() lays the grid and the rows out and paints them
     } else if (detail_) {
-        pg::clear_body(ctx_.content, kit::kBelowBar);
         det_sig_ = 0;
         draw_next_ = 0;   // sample the live draw at once
         cell_.invalidate();
@@ -196,6 +196,7 @@ void TwinPage::draw_static() {
 
 void TwinPage::invalidate() {
     foot_.invalidate();
+    toast_drawn_ = false;
     ctx_.rows.invalidate();
     det_sig_ = 0;
     cell_.invalidate();
@@ -224,6 +225,7 @@ void TwinPage::enter() {
     has_icon_ = true;
     reload();
     invalidate();
+    ctx_.rows.restart();
     ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
     ctx_.rows.set_count(rows());
     ctx_.rows.select(sel_);
@@ -378,13 +380,14 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
         out.marker = kit::Marker::Verdict;
         out.state = static_cast<uint8_t>(cell);
     } else if (e.have && e.out.kind == twin::Kind::None) {
-        out.marker = kit::Marker::Verdict;            // no contract: the dim dash
-        out.state = static_cast<uint8_t>(kit::Verdict::None);
+        out.marker = kit::Marker::Icon;
+        out.icon = Icon::Bolt;
+        out.marker_color = kError;
     } else if (e.have) {
-        out.marker = kit::Marker::Level;
+        out.marker = kit::Marker::Icon;
+        out.icon = Icon::Bolt;
         const bool full = present::is_full(e.out);
-        out.state = e.out.kind == twin::Kind::FiveV ? 0 : full ? 2 : 1;
-        out.marker_color = full && e.out.kind != twin::Kind::FiveV ? kText : kCaution;
+        out.marker_color = full && e.out.kind != twin::Kind::FiveV ? kOk : kCaution;
     }
     if (!focused) return;
     entry_note(e, this_running, row_note_);
@@ -1047,7 +1050,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         sig = mix_u32(sig, (static_cast<uint32_t>(hide_proof_) << 1) | static_cast<uint32_t>(wake_ok_));
         sig = mix_u32(sig, gen_ ^ (stamp_ << 1));
         if (e) sig = mix_u32(sig, static_cast<uint32_t>(twin_hw::live().slot(e->seq).verdict) + 1);
-        // A twin with no sink PDOs shows the live draw instead of "wants": sampled once a second, in 0.1 W steps, so the body
+        // A twin with no sink PDOs shows the live draw instead of "wants": sampled once a second, in 0.1 W steps, so line 1
         // repaints only when the figure moves.
         if (e && det_pdos_ == 0) {
             if (draw_next_ == 0 || static_cast<int32_t>(now_ms - draw_next_) >= 0) {
@@ -1056,13 +1059,13 @@ void TwinPage::paint_detail(uint32_t now_ms) {
                 const int32_t p = ctx_.pm.power_mw < 0 ? -ctx_.pm.power_mw : ctx_.pm.power_mw;
                 draw_mw_ = ctx_.pm_online ? static_cast<uint32_t>((p + 50) / 100) * 100u : kNoDraw;
             }
-            sig = mix_u32(sig, draw_mw_ + 7u);
         }
     }
     if (sig == 0) sig = 1;
     const Surface &s = ctx_.content;
     if (sig != det_sig_) {
         det_sig_ = sig;
+        draw_sig_mw_ = draw_mw_;
         int16_t y = kit::kBodyY;
         gfx_fill(s, 0, kit::kBelowBar, s.w, static_cast<int16_t>(box_y_ - kit::kBelowBar), kBg);
         for (int i = first_; i < line_count(); i++) {
@@ -1079,6 +1082,15 @@ void TwinPage::paint_detail(uint32_t now_ms) {
             ctx_.rows.init(s, box_y_, &TwinPage::row_fn, this);
             ctx_.rows.restart();
             ctx_.rows.invalidate();
+        }
+    } else if (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_) {
+        draw_sig_mw_ = draw_mw_;
+        if (first_ <= 1) {
+            const int16_t y1 = static_cast<int16_t>(kit::kBodyY + (first_ == 0 ? line_h(0) : 0));
+            if (y1 + kGetsH <= box_y_) {
+                gfx_fill(s, 0, y1, s.w, kGetsH, kBg);
+                paint_line(1, y1);
+            }
         }
     }
     if (arm_ != Arm::None) {
@@ -1162,8 +1174,17 @@ bool TwinPage::on_event(Event e) {
         if (details_) {
             const int was = dfirst_;
             dfirst_ = std::clamp(dfirst_ + (e.button == Button::Plus ? 1 : -1), 0, dmax_);
-            if (std::min(was, dfirst_) < dgrid_n_) det_sig_ = 0;   // the grid moves: lay out again
-            else ctx_.rows.raw().set_offset(dfirst_ - dgrid_n_);   // the rows alone scroll
+            if (dfirst_ == was) return true;
+            if (std::min(was, dfirst_) < dgrid_n_) {
+                const int16_t prev_drows_y = drows_y_;
+                layout_details();
+                if (drows_y_ < kFooterY && drows_y_ != prev_drows_y) {
+                    const int16_t end = kit::list_end(drows_y_);
+                    if (end < kFooterY) gfx_fill(ctx_.content, 0, end, ctx_.content.w, static_cast<int16_t>(kFooterY - end), kBg);
+                }
+            } else {
+                ctx_.rows.raw().set_offset(dfirst_ - dgrid_n_);   // the rows alone scroll
+            }
             update(ctx_.now);
             return true;
         }
@@ -1253,17 +1274,22 @@ void TwinPage::update(uint32_t now_ms) {
     }
     // The floating pill is drawn without erasing: when its text or tone changes the old one is cleared and the body repaints.
     compose_footer();
+    const bool has_toast = foot_tone_ != FooterTone::Info && !foot_text_.view().empty();
+    bool foot_changed = false;
     {
         uint32_t sg = mix_u32(static_cast<uint32_t>(foot_tone_) * 31u + 1u);
         sg = mix(sg, foot_text_.view());
-        if (foot_.valid && foot_.needs(sg)) {
+        foot_changed = !foot_.valid || foot_.needs(sg);
+        if (toast_drawn_ && (foot_changed || !has_toast)) {
             draw_footer(ctx_.content, FooterTone::Info, {});   // clears the band the old pill sat in
+            toast_drawn_ = false;
             ctx_.rows.invalidate();
             det_sig_ = 0;
         }
         foot_.sig = sg;
         foot_.valid = true;
     }
+    const uint32_t px0 = paint::meter.px_count();
     if (details_) {
         if (det_sig_ == 0) {   // opened, scrolled, reloaded or under a new pill: lay out again over a clean body
             pg::clear_body(ctx_.content, kit::kBelowBar);
@@ -1280,8 +1306,11 @@ void TwinPage::update(uint32_t now_ms) {
         ctx_.rows.select(sel_);
         ctx_.rows.draw(now_ms, ctx_.budget);
     }
-    if (foot_tone_ != FooterTone::Info && !foot_text_.view().empty())
+    const bool body_hit = paint::meter.px_count() != px0 && paint::meter.watch_hit();
+    if (has_toast && (!toast_drawn_ || foot_changed || body_hit)) {
         draw_toast(ctx_.content, foot_tone_, foot_text_.view());
+        toast_drawn_ = true;
+    }
 }
 
 }  // namespace k2
