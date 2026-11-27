@@ -163,6 +163,14 @@ static void test_hero_tail_fits_beside_the_limit() {
     CHECK_EQ(runlay::tail_fits(3, 6), true);
     CHECK_EQ(runlay::tail_fits(3, 8), true);
     CHECK_EQ(runlay::tail_fits(3, 9), false);
+    // a fine row at 10 V and above with "5A max" on screen, then one with "3.25A max": the tail goes, then the limit paints
+    CHECK_EQ(runlay::tail_cells(6, 6, 6), 3);              // "20.043" beside "5A max"
+    CHECK_EQ(runlay::limit_may_paint(3, 9), false);        // "3.25A max" waits for that tail
+    CHECK_EQ(runlay::tail_cells(6, 6, 9), 0);              // ... which the hero drops at once (it clears the limit to come)
+    CHECK_EQ(runlay::limit_may_paint(0, 9), true);
+    CHECK_EQ(runlay::tail_cells(6, 9, 6), 0);              // back to "5A max": the tail waits until the narrower limit is painted
+    CHECK_EQ(runlay::tail_cells(5, 9, 9), 2);              // "7.253" beside "3.25A max"
+    CHECK_EQ(runlay::tail_cells(4, 6, 6), 0);              // a plain reading ("20.0", "--" too)
 }
 
 int main() {

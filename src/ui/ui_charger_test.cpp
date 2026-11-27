@@ -3361,16 +3361,18 @@ void ChargerTestPage::paint_running(uint32_t now) {
     if (bg.admit(prog_.cost(static_cast<int>(work.done), static_cast<int>(work.total)))) prog_.set(static_cast<int>(work.done), static_cast<int>(work.total));
     // 3. the readout: the limit line, VBUS (2 Hz in flight; a walk or sweep row to the mV, its tail in font 24 where the limit
     // leaves room, runlay::tail_fits), the mode badge. The tail on screen always clears the limit on screen: a limit waits for a
-    // tail in its way to go, and a tail comes only beside the limit already painted.
+    // tail in its way to go (which then goes at once), and a tail comes only beside both the limit painted and the one to come.
+    int want_cells = 0;
     {
         t.clear();
         const runview::Limit lim = st ? runview::limit_of(*st) : runview::Limit{};
         if (st) runview::put_limit(t, lim);
         const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
         const int cells = static_cast<int>(text_cells(t.view()));
+        want_cells = cells;
         const uint32_t lsig = mix_u32(mix_u32(pg::mix_str(t.view()), lc), static_cast<uint32_t>(cells)) | 1u;
         const auto x_of = [](int n) { return static_cast<int16_t>(runlay::kW - runlay::kMargin - n * kSmall.adv); };
-        if (lsig != cell_sig_[2] && (!hero_tail_.n || runlay::tail_fits(hero_tail_.n, cells)) &&
+        if (lsig != cell_sig_[2] && runlay::limit_may_paint(hero_tail_.n, cells) &&
             bg.admit((cells + lim_cells_) * kSmall.adv * kSmall.height)) {
             K2_FIELD_SCOPE(0x4C494Du);   // one field: its old box blanked, the new one painted
             // the box is as wide as its text; another width blanks the old box first (in landscape the right edges differ)
@@ -3385,15 +3387,15 @@ void ChargerTestPage::paint_running(uint32_t now) {
         StrBuf<12> ht;
         const bool fine = live.active || r.walk_live().active;
         hero_text(ht, vbus, fine);
-        if (fine && ht.view().size() > size_t(runlay::kHeroChars) &&
-            !runlay::tail_fits(static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1, lim_cells_)) {
+        const int tail = fine ? runlay::tail_cells(static_cast<int>(ht.view().size()), lim_cells_, want_cells) : 0;
+        if (fine && !tail) {
             ht.clear();
             hero_text(ht, vbus, false);
         }
-        const int tail = ht.view().size() > size_t(runlay::kHeroChars) ? static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1 : 0;
-        const bool shape = tail != hero_tail_.n;   // the tail comes, goes or moves the unit: at once, not at the 2 Hz pace
+        const bool shape = tail != hero_tail_.n;
+        const bool blocking = !runlay::limit_may_paint(hero_tail_.n, want_cells);   // the limit waits on this tail: it goes at once
         const uint32_t hsig = pg::mix_str(ht.view()) | 1u;
-        if (hsig != hero_sig_ && (!flight || shape || now - hero_ms_ >= kHeroMs) &&
+        if (hsig != hero_sig_ && (!flight || blocking || now - hero_ms_ >= kHeroMs) &&
             bg.admit(hero_color_ != kVolt || shape ? kHeroPx + kHeroTailPx : 2000 + (tail ? kHeroTailPx : 0))) {
             hero_ms_ = now;
             hero_sig_ = hsig;

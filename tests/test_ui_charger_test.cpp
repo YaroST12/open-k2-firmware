@@ -5470,6 +5470,45 @@ static void test_plus_and_minus_leave_running_as_it_is() {
     CHECK_EQ(presses, 6u);
     CHECK_EQ(moved, 0u);
 }
+// A walk or sweep row's hero (to the mV) still repaints at most twice a second, also with a reading that flickers across 10 V
+// (a 2-cell tail one tick, a 3-cell one the next).
+static void test_the_fine_hero_across_10v_repaints_at_most_twice_a_second() {
+    fixture();
+    const uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164};
+    g_stub.caps.num_pdos = 6;
+    for (unsigned i = 0; i < 6; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+    Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    const auto hero_hash = [] {
+        uint32_t h = 2166136261u;
+        for (int y = runlay::kHeroY; y < runlay::kRule2Y; ++y)
+            for (int x = runlay::kMargin; x < runlay::kHeroRight + 4 * runlay::kTailAdv; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
+        return h;
+    };
+    auto last_req = g_stub.requests;
+    uint32_t last_change = 0, prev = 0, worst = ~0u;
+    unsigned changes = 0, fine_ticks = 0;
+    for (uint32_t now = 1500; now <= 1200000 && ui.charger_test_busy() && fine_ticks < 600; now += 100) {
+        const auto& r = ui.charger_test_results();
+        const bool fine = r.walk_live().active || r.sweep_live().active;
+        g_stub.pm.vbus_mv = fine ? 9990 + int(now / 100 % 2) * 20 : 5000;   // "9.990" / "10.010"
+        ui.tick(now);
+        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
+        if (ui.charger_test_stage() != kRunningStage || !r.quiet() || !fine) { prev = 0; continue; }
+        ++fine_ticks;
+        const uint32_t h = hero_hash();
+        if (prev && h != prev) {
+            if (last_change) worst = std::min(worst, now - last_change);
+            last_change = now; ++changes;
+        }
+        prev = h;
+    }
+    std::printf("[flight] fine hero across 10 V: %u ticks, %u repaints, closest two %u ms apart\n", fine_ticks, changes, worst);
+    CHECK_EQ(fine_ticks > 20, true);
+    CHECK_EQ(changes > 3, true);
+    CHECK_EQ(worst >= ChargerTestPage::kHeroMs, true);
+}
 // The VBUS digits repaint at most twice a second while a step is in flight (the reading flickers every tick here).
 static void test_the_hero_repaints_at_most_twice_a_second() {
     Ui ui; start_all_run(ui);
@@ -7181,6 +7220,7 @@ int main() {
     test_interludes_name_their_own_activity();
     test_the_spec_stage_shows_the_engines_point_not_the_next_unit();
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
+    test_the_fine_hero_across_10v_repaints_at_most_twice_a_second();
     test_running_states_in_four_rotations();
     test_the_step_walk_reads_its_level_on_running(); test_running_walk_in_four_rotations();
     test_resume_self_and_bus_powered_present_no_rd();

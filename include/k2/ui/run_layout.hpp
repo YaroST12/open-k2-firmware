@@ -40,6 +40,14 @@ constexpr bool tail_fits(int cells, int limit_cells) {
     }
     return true;
 }
+// The tail cells (digits + unit) for a fine reading of `len` characters, 0 = plain: they must clear both the limit on screen
+// (`shown` cells) and the one to come (`want`), so a limit that waits for the tail to go is never waited on by the tail.
+constexpr int tail_cells(int len, int shown, int want) {
+    const int n = len > kHeroChars ? len - kHeroChars + 1 : 0;
+    return n && tail_fits(n, shown > want ? shown : want) ? n : 0;
+}
+// The limit line paints once the tail on screen (`tail` cells, 0 = plain) clears it.
+constexpr bool limit_may_paint(int tail, int want) { return !tail || tail_fits(tail, want); }
 // The tail's 24 px cells (top = the 48 px digits' ascent 30 minus font 24's 19) end above rule 2 in both mappings.
 static_assert(kHeroY + 30 - 19 + 24 <= kRule2Y && (kHeroY + 30 - 19) * 208 / kH + 24 <= kRule2Y * 208 / kH, "the hero tail reaches rule 2");
 
