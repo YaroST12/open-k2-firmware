@@ -658,6 +658,7 @@ public:
     ChargerTestPage(UiContext& c, ChargerTestSession& s);
     ~ChargerTestPage() { s_.bind_view(nullptr); }
     unsigned ladder_rescales() const { return ladder_.rescales(); }   // host tests
+    const kit::LadderModel &ladder_model() const { return ladder_.model(); }
     void toast_erased(int16_t band_y);   // Ui wiped the toast band from band_y down: what this page had there paints again
     void enter() override { s_.enter(); }
     void draw_static() override;

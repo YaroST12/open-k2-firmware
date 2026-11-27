@@ -4679,12 +4679,18 @@ static std::pair<int, int> ladder_band() {
     }
     return {lo, hi};
 }
-// The rows of the ladder's ticks in one ink (their left ends, clear of the bracket and the axis), top first.
+// The rows of the ladder's ticks in one ink (their left ends), top first. A tick spans the bracket, so a lone kOk row is the
+// bracket's rule, not a tick (a tick is kLadTickH rows).
 static std::vector<int> ladder_ticks(uint16_t ink) {
     std::vector<int> out;
     const int x = runlay::kLadderX + runlay::kLadScaleX + runlay::kLadTickX;
-    for (int y = runlay::kLadderY; y < runlay::kLadderY + runlay::kLadderH; ++y)
-        if (PANEL[y * LCD_WIDTH + x] == ink && (out.empty() || out.back() != y - 1)) out.push_back(y);
+    for (int y = runlay::kLadderY; y < runlay::kLadderY + runlay::kLadderH;) {
+        if (PANEL[y * LCD_WIDTH + x] != ink) { ++y; continue; }
+        int e = y;
+        while (e < runlay::kLadderY + runlay::kLadderH && PANEL[e * LCD_WIDTH + x] == ink) ++e;
+        if (e - y >= runlay::kLadTickH) out.push_back(y);
+        y = e;
+    }
     return out;
 }
 static std::string_view handshake_words(int proto);   // below: the words the unit row names a handshake window with
@@ -5107,7 +5113,10 @@ static void test_interludes_name_their_own_activity() {
         bad_name += !chip_says(name.view());     // the unit row's lone cell names the stage
         bad_counter += !counter_says(want.view());
         bad_dot += running_dots().size() != 0 || running_dots(runlay::kRightX, runlay::kChipY, runlay::kChipY + runlay::kChipH).size() != 1;   // the chip's rim, no cell's
-        bad_band += ladder_band().first >= 0;         // a trace with no window: the stage has no target
+        // no empty ladder: the probe shows the vSafe5V baseline (4.75 ... 5.00 ... 5.50), the SVOOC ceiling its family's range
+        bad_band += ladder_band().first < 0;
+        bad_band += il == ct::Interlude::Probe ? !bound_shows("4.75", false, kDim) || !bound_shows("5.50", true, kDim) || !text_at(kSmall, runlay::kRightX + (runlay::kRightW - 4 * kSmall.adv) / 2, runlay::kSetY, "5.00", kText)
+                                               : !bound_shows("4.25", false, kDim) || !bound_shows("12.10", true, kDim);
     };
     int last = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
@@ -5163,7 +5172,9 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         ui.tick(t);
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }   // the sink answers each Request
     };
-    unsigned checked = 0, bad_name = 0, bad_counter = 0, double_dots = 0, same_view_new_chip = 0, levels = 0, pps_seen = 0, avs_seen = 0, band_on_spec = 0, epr_avs_seen = 0, epr_fixed_seen = 0;
+    unsigned checked = 0, bad_name = 0, bad_counter = 0, double_dots = 0, same_view_new_chip = 0, levels = 0, pps_seen = 0, avs_seen = 0, no_band = 0, epr_avs_seen = 0, epr_fixed_seen = 0;
+    unsigned bad_phase = 0, bad_window = 0, epr_fixed_any = 0, window_checked = 0, window_fixed = 0;
+    ct::SpecPoint last_pt{}; uint32_t pt_since = 0;
     unsigned dumped = 0;   // K2_DUMP: one PPS, one AVS and one fixed point, in the four rotations
     bool was_spec = false; unsigned left_checked = 0, bad_left = 0;
     auto dump_rots = [&](const char* nm0, uint32_t& t) {
@@ -5193,7 +5204,9 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         if (r.state() != ct::State::Spec || ui.charger_test_stage() != kRunningStage || r.steps().empty()) { prev_chip = 0; continue; }
         was_spec = true;
         const ct::SpecPoint before = r.spec_point();
-        for (int i = 0; i < 8 && ui.painting(); ++i) tick(now += 20);   // the budgeted cells settle
+        const bool eprf = before.what == ct::SpecWhat::Fixed && before.mv > 20000;
+        epr_fixed_any += eprf;
+        for (int i = 0; i < 40 && ui.painting(); ++i) tick(now += 20);   // the budgeted cells and a new level's ladder settle
         const ct::SpecPoint p = r.spec_point();
         if (r.state() != ct::State::Spec || ui.painting() || p.what != before.what || p.pos != before.pos || p.mv != before.mv) { prev_chip = 0; continue; }
         ++checked;
@@ -5205,7 +5218,11 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         want.put_u32(work.done).put_char('/').put_u32(work.total);
         bad_counter += !counter_says(want.view());
         double_dots += running_dots().size() > 1;
-        band_on_spec += ladder_band().first >= 0;   // the stage's graph is the trace alone
+        no_band += ladder_band().first < 0;   // no empty ladder: a level's band, a reset's vSafe5V baseline
+        if (p.items) {   // "Spec n/N": the engine's item in its family
+            StrBuf<16> ph; ph.put("Spec ").put_u32(std::min<unsigned>(p.item + 1u, p.items)).put_char('/').put_u32(p.items);
+            bad_phase += !text_at(kLabelFont, runlay::kRightX, runlay::kPhaseY, ph.view(), kDim);
+        }
         const uint32_t h = grid_hash();
         if (!level) {
             prev_chip = 0;
@@ -5213,6 +5230,31 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
             continue;
         }
         ++levels; pps_seen += p.what == ct::SpecWhat::Pps; avs_seen += p.what == ct::SpecWhat::Avs;
+        if (p.what != last_pt.what || p.pos != last_pt.pos || p.mv != last_pt.mv) { last_pt = p; pt_since = now; }
+        if (p.what == ct::SpecWhat::Fixed || now - pt_since >= 600) {   // a fixed level is a new row: its line paints at once   // set, bounds (absolute on a fixed level, offsets on PPS / AVS), the tick and a Δ, like a row,
+                                       // once the hero's beat (kHeroMs) has moved the window line to the point
+            const ct::Step s = ct::spec_step(p);
+            const int t = p.mv, m = int(pd::spec::band_mv(p.mv));
+            runview::Bounds bd;
+            runview::put_bounds(bd, t, {t - m, t + m, true}, runview::bounds_as_offsets(s));
+            const int sw = int(text_width(kSmall, bd.set.view()));
+            bad_window += !text_at(kSmall, runlay::kRightX + (runlay::kRightW - sw) / 2, runlay::kSetY, bd.set.view(), kText);
+            bad_window += !(bound_shows(bd.lo.view(), false, kDim) || bound_shows(bd.lo.view(), false, kError));
+            bad_window += !(bound_shows(bd.hi.view(), true, kDim) || bound_shows(bd.hi.view(), true, kError));
+            bad_window += ladder_ticks(kFocus).size() > 1;   // one tick (the needle covers it when VBUS sits on it)
+            bool err = false;
+            for (int y = runlay::kErrY; y < runlay::kErrY + kSmall.height && !err; ++y)
+                for (int x = runlay::kRightX; x < runlay::kRightEnd && !err; ++x) err = PANEL[y * LCD_WIDTH + x] != kBg;
+            bad_window += !err;
+            ++window_checked;
+            window_fixed += p.what == ct::SpecWhat::Fixed;
+            if (bad_window && bad_window < 6 && std::getenv("K2_SPECDBG"))
+                std::printf("  spec win: what %d pos %u mv %u set %d lo %d hi %d ticks %zu err %d [%s|%s|%s]\n", int(p.what), unsigned(p.pos), unsigned(p.mv),
+                            text_at(kSmall, runlay::kRightX + (runlay::kRightW - sw) / 2, runlay::kSetY, bd.set.view(), kText),
+                            bound_shows(bd.lo.view(), false, kDim) || bound_shows(bd.lo.view(), false, kError),
+                            bound_shows(bd.hi.view(), true, kDim) || bound_shows(bd.hi.view(), true, kError), ladder_ticks(kFocus).size(), err,
+                            std::string(bd.lo.view()).c_str(), std::string(bd.set.view()).c_str(), std::string(bd.hi.view()).c_str());
+        }
         epr_avs_seen += p.what == ct::SpecWhat::Avs && p.pos >= 8; epr_fixed_seen += p.what == ct::SpecWhat::Fixed && p.mv > 20000;
         // a point named differently is a different unit row (the stage cell names it)
         uint64_t chip = 1469598103934665603ull;
@@ -5221,7 +5263,7 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         prev_chip = chip; prev_hash = h;
         const bool epr_avs = p.what == ct::SpecWhat::Avs && p.pos >= 8, epr_fix = p.what == ct::SpecWhat::Fixed && p.mv > 20000;
         const unsigned kind = epr_avs ? 5u : epr_fix ? 6u : unsigned(p.what);
-        if (const unsigned bit = 1u << kind; std::getenv("K2_DUMP") && !(dumped & bit) && (p.what != ct::SpecWhat::Fixed || p.mv == 9000 || epr_fix)) {
+        if (const unsigned bit = 1u << kind; std::getenv("K2_DUMP") && !(dumped & bit)) {
             dumped |= bit;
             static const char* const kName[] = {"none", "fixed", "pps", "avs", "reset", "avs_epr", "fixed_epr"};
             dump_rots(kName[kind], now);
@@ -5229,14 +5271,17 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         }
     }
     CHECK_EQ(checked > 60, true);
-    CHECK_EQ(pps_seen > 5, true); CHECK_EQ(avs_seen > 0, true); CHECK_EQ(epr_avs_seen > 0, true); CHECK_EQ(epr_fixed_seen > 0, true);   // the stage reached the programmable levels, or the check proves nothing
+    CHECK_EQ(pps_seen > 5, true); CHECK_EQ(avs_seen > 0, true); CHECK_EQ(epr_avs_seen > 0, true); CHECK_EQ(epr_fixed_any > 0, true);   // the stage reached the programmable levels, or the check proves nothing
     CHECK_EQ(left_checked > 0, true); CHECK_EQ(bad_left, 0u);
     CHECK_EQ(bad_name, 0u);
     CHECK_EQ(bad_counter, 0u);
     CHECK_EQ(double_dots, 0u);
-    CHECK_EQ(band_on_spec, 0u);
+    CHECK_EQ(no_band, 0u);
+    CHECK_EQ(bad_phase, 0u);
+    CHECK_EQ(window_checked > 100, true); CHECK_EQ(window_fixed > 0, true);
+    CHECK_EQ(bad_window, 0u);
     CHECK_EQ(same_view_new_chip, 0u);
-    std::printf("[spec-stage] %u ticks checked, %u level points (%u PPS, %u AVS, %u EPR AVS, %u EPR fixed)\n", checked, levels, pps_seen, avs_seen, epr_avs_seen, epr_fixed_seen);
+    std::printf("[spec-stage] %u ticks checked, %u level points (%u PPS, %u AVS, %u EPR AVS, %u EPR fixed, %u reached), window line checked on %u (%u fixed)\n", checked, levels, pps_seen, avs_seen, epr_avs_seen, epr_fixed_seen, epr_fixed_any, window_checked, window_fixed);
 }
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
@@ -5507,7 +5552,7 @@ static void ladder_rescales_by_row(int offset) {
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
     uint64_t prev_key = 0;
-    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0;
+    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         const ct::WalkLive w = r.walk_live();
@@ -5522,9 +5567,29 @@ static void ladder_rescales_by_row(int offset) {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
         if (ui.charger_test_stage() != kRunningStage || r.steps().empty()) { prev_key = 0; continue; }
         const ct::WalkLive w2 = r.walk_live();
-        const uint64_t key = uint64_t(r.index()) << 32 | uint64_t(r.interlude()) << 24 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) | (r.sweep_live().active ? 8u : 0u);
+        // a spec point is a row of its own: a fixed level by its level, a programmable one by its APDO (the axis spans its range)
+        const ct::SpecPoint sp = r.spec_point();
+        const bool lv = sp.what == ct::SpecWhat::Fixed || sp.what == ct::SpecWhat::Pps || sp.what == ct::SpecWhat::Avs;
+        const uint64_t spk = lv ? uint64_t(sp.pos) << 16 | (sp.what == ct::SpecWhat::Fixed ? sp.mv : 0u) : 0u;
+        const uint64_t key = uint64_t(r.index()) << 48 | spk << 8 | uint64_t(r.interlude()) << 4 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) | (r.sweep_live().active ? 8u : 0u);
         const unsigned rs = ui.charger_test_ladder_rescales();
         ++ticks;
+        if (const kit::LadderModel *m = ui.charger_test_ladder(); m && !ui.painting()) {   // the scale's ends, labelled at the axis' ends
+            const auto end_label = [&](int mv, int top) {
+                StrBuf<12> v; v.put_fixed(std::max(mv, 0), m->dec);
+                StrBuf<12> l; for (size_t k = v.size(); k < 5; ++k) l.put_char(' ');
+                l.put(v.view());
+                return text_at(kLabelFont, runlay::kLadderX + runlay::kLadLabelX, runlay::kLadderY + top, l.view(), kDim);
+            };
+            ++ends_checked;
+            bad_ends += !end_label(m->hi_mv, kit::ladder_end_top(runlay::kLadderH, true)) || !end_label(m->lo_mv, kit::ladder_end_top(runlay::kLadderH, false));
+            int16_t tops[kit::kLadderMarks];   // the marks' labels keep a line clear of both ends, in the portrait and the landscape height
+            for (const int h : {int(runlay::kLadderH), int(runlay::kLadderH) * 208 / 240}) {
+                kit::ladder_label_tops(*m, h, runlay::kLadTickH, tops);
+                for (const int16_t t : tops)
+                    if (t >= 0) bad_ends += t < kit::ladder_end_top(h, true) + kLabelFont.height || t + kLabelFont.height > kit::ladder_end_top(h, false);
+            }
+        }
         if (key != prev_key) ++keys;
         else within += rs != prev_rescales;
         prev_key = key; prev_rescales = rs;
@@ -5534,6 +5599,9 @@ static void ladder_rescales_by_row(int offset) {
     CHECK_EQ(prev_rescales > 5, true);
     CHECK_EQ(prev_rescales <= keys, true);
     CHECK_EQ(within, 0u);
+    std::printf("[ladder] offset %d: end labels checked on %u ticks, %u wrong\n", offset, ends_checked, bad_ends);
+    CHECK_EQ(ends_checked > 100, true);
+    CHECK_EQ(bad_ends, 0u);
 }
 static void test_the_ladder_rescales_only_at_a_row_change() { ladder_rescales_by_row(0); ladder_rescales_by_row(-1500); }
 // The window line on real Deep rows: a fixed row's bounds are absolute volts ("8.55" ... "9.45"), a PPS / AVS row's are offsets

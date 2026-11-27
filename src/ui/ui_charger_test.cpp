@@ -26,6 +26,7 @@
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_link.hpp"
+#include "k2/pd/pd_spec_timing.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/drivers/systick.hpp"
@@ -310,7 +311,8 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
         const auto pt = ctx_.ui->pd_spec().engine()->point();   // for the page: the plan's index sits on the next unit in the stage
         using K = pdspec::Engine::Point::Kind;
         in.spec_pt = {pt.kind == K::Fixed ? ct::SpecWhat::Fixed : pt.kind == K::Pps ? ct::SpecWhat::Pps : pt.kind == K::Avs ? ct::SpecWhat::Avs :
-                      pt.kind == K::Reset ? ct::SpecWhat::HardReset : ct::SpecWhat::None, pt.pos, pt.mv};
+                      pt.kind == K::Reset ? ct::SpecWhat::HardReset : ct::SpecWhat::None, pt.pos, pt.mv,
+                      ctx_.ui->pd_spec().engine()->item(), ctx_.ui->pd_spec().engine()->items()};
     } else {
         in.spec_pt = {};
     }
@@ -2708,9 +2710,13 @@ const ct::Step *shown_step(const ct::Runner &runner, ct::Step &scratch) {
     const auto &steps = runner.steps();
     if (steps.empty()) return nullptr;
     switch (runner.interlude()) {
-    case ct::Interlude::Spec:
-        scratch = ct::spec_step(runner.spec_point());
+    case ct::Interlude::Spec: {
+        const ct::SpecPoint sp = runner.spec_point();
+        scratch = ct::spec_step(sp);
+        for (const ct::Step &s : steps)   // the PDO word of the plan row at the point's position (the limit, the sweep's range)
+            if (s.group == ct::Group::Pd && !s.hunt && s.pos == sp.pos && s.pdo) { scratch.pdo = s.pdo; break; }
         return &scratch;
+    }
     case ct::Interlude::Probe: return nullptr;
     case ct::Interlude::Ceiling:
         scratch = runner.window_step();
@@ -2811,6 +2817,27 @@ int plan_top_mv(std::span<const ct::Step> steps) {
     int top = 6000;
     for (const auto &s : steps) top = std::max<int>(top, s.mv);
     return top;
+}
+// What Running's window line and ladder show outside a sweep or a walk: a row's band; the PD spec stage's level point and the band
+// its check grades (vSrcNew, +-5 %); the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
+// (the identity probe, a spec reset point, the run's start), never judged. judge: the reading may be judged against it.
+struct Win {
+    int target = 0;
+    ct::PassBand b{};
+    bool offsets = false, judge = false, moving = false;
+};
+Win window_of(const ct::Runner &r, const ct::Step *st) {
+    const ct::Interlude il = r.interlude();
+    if (st && il == ct::Interlude::None) return {static_cast<int>(st->mv), r.band_now(), runview::bounds_as_offsets(*st), true, false};
+    if (st && il == ct::Interlude::Spec && st->mv) {
+        const int t = st->mv, m = static_cast<int>(pd::spec::band_mv(st->mv));
+        return {t, {t - m, t + m, true}, runview::bounds_as_offsets(*st), true, true};
+    }
+    if (st && il == ct::Interlude::Ceiling) {
+        const ct::PassBand b = ct::pass_band(*st);
+        if (!b.centred) return {0, b, false, false, false};
+    }
+    return {5000, {pd::kVSafe5MinMv, pd::kVSafe5MaxMv, true}, false, false, false};
 }
 }  // namespace
 
@@ -3025,10 +3052,16 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const ct::WalkLive w = r.walk_live();
     ct::Step pt;
     const ct::Step *st = shown_step(r, pt);
-    const bool row = st && r.interlude() == ct::Interlude::None;
-    const ct::PassBand b = row ? r.band_now() : ct::PassBand{};
+    const Win wn = window_of(r, st);
+    const ct::PassBand b = wn.b;
+    // A programmable spec point moves along its APDO like a sweep: the axis spans the APDO's range, the set point and its window
+    // move. A fixed one zooms on its level like a row.
+    const bool spec = r.interlude() == ct::Interlude::Spec && st && st->mv;
+    const pd::Pdo apdo = spec && st->pdo && st->algorithm != ct::Algorithm::Pd3Fixed && st->algorithm != ct::Algorithm::Epr ? pd::decode_pdo(st->pdo) : pd::Pdo{};
+    const bool range = apdo.max_mv > apdo.min_mv;
     kit::LadderModel m = ladder_.model();
-    const uint32_t key = ladder_key(r);
+    uint32_t key = ladder_key(r);
+    if (spec) key = mix_u32(mix_u32(key, st->pos), range ? 0u : st->mv) | 1u;
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
         lad_key_ = key;
@@ -3036,7 +3069,8 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
         sc = runview::sweep_scale(plan_top_mv(r.steps()));
         if (live.active) sc = runview::sweep_range_scale(live.lo_mv, live.hi_mv);
         else if (w.active) sc = runview::walk_scale(w.base_mv >= 0 ? w.base_mv : w.set_mv - w.n * w.step_mv, w.step_mv);
-        else if (row && b.hi >= b.lo) sc = runview::ladder_scale(st->mv, b);
+        else if (range) sc = runview::sweep_range_scale(static_cast<int>(apdo.min_mv), static_cast<int>(apdo.max_mv));
+        else if (b.hi >= b.lo) sc = runview::ladder_scale(wn.target, b);
     } else if (w.active && w.base_mv >= 0 && w.base_mv != lad_base_) {   // the base the walk measured: re-anchor once if it left
         lad_base_ = w.base_mv;
         if (!runview::walk_fits(sc, w.base_mv, w.step_mv)) sc = runview::walk_scale(w.base_mv, w.step_mv);
@@ -3061,11 +3095,11 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
             m.mv[k] = static_cast<uint16_t>(std::max(0, w.set_mv + (k - w.n) * w.step_mv));
             m.ink[k] = k < w.n ? kOk : k == w.n ? kFocus : kFaint;
         }
-    } else if (row && b.hi >= b.lo) {   // a range with no target (VOOC) is a bracket alone
+    } else if (b.hi >= b.lo) {   // a range with no target (VOOC) is a bracket alone
         m.band_lo = b.lo;
         m.band_hi = b.hi;
-        if (b.centred) {
-            m.mv[0] = static_cast<uint16_t>(st->mv);
+        if (b.centred && wn.target > 0) {
+            m.mv[0] = static_cast<uint16_t>(wn.target);
             m.ink[0] = kFocus;
             m.n = 1;
         }
@@ -3144,7 +3178,7 @@ bool ChargerTestPage::paint_window(int32_t vbus, PaintSlice &bg) {
     const ct::Step *st = shown_step(r, pt);
     int target = 0;
     ct::PassBand b{};
-    bool offsets = true, moving = false;
+    bool offsets = true, moving = false, judge = true;
     if (live.active) {
         if (live.set_mv) {
             target = live.set_mv;
@@ -3155,15 +3189,18 @@ bool ChargerTestPage::paint_window(int32_t vbus, PaintSlice &bg) {
         target = w.set_mv;
         b = r.band_now();
         moving = w.base_mv >= 0;
-    } else if (st && r.interlude() == ct::Interlude::None) {
-        target = st->mv;
-        b = r.band_now();
-        offsets = runview::bounds_as_offsets(*st);
+    } else {
+        const Win wn = window_of(r, st);
+        target = wn.target;
+        b = wn.b;
+        offsets = wn.offsets;
+        moving = wn.moving;
+        judge = wn.judge;
     }
     runview::Bounds bd;
     runview::put_bounds(bd, target, b, offsets);
     const bool band = b.hi >= b.lo;
-    const bool judged = band && runview::judged(vbus, r.state(), moving);
+    const bool judged = band && judge && runview::judged(vbus, r.state(), moving);
     const int side = judged ? runview::side(vbus, b) : 0;
     const uint16_t lo_ink = side < 0 ? kError : kDim, hi_ink = side > 0 ? kError : kDim;
     uint32_t sig = mix_u32(mix_u32(pg::mix_str(bd.lo.view()), pg::mix_str(bd.set.view())), pg::mix_str(bd.hi.view()));
@@ -3250,7 +3287,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
         unit_line_ = line_n_ ? follow_line(layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r) : 0;
         walk_cells_ = walk.active && il == ct::Interlude::None;
         int first = 0, n = 0;
-        if (line_n_ && !steps.empty() && il == ct::Interlude::None) {   // the unit's lines: every line of the running line's row
+        if (line_n_ && !steps.empty()) {   // the unit's lines: every line of the running line's row (an interlude: the row it rests on)
             const uint8_t row = lines_[static_cast<size_t>(unit_line_)].row();
             first = unit_line_;
             while (first > 0 && lines_[static_cast<size_t>(first - 1)].row() == row) --first;
@@ -3321,12 +3358,13 @@ void ChargerTestPage::paint_running(uint32_t now) {
             t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
             pc = kCaution;
         } else {
-            runview::put_phase(t, r.state(), il, live.active, walk);
+            runview::put_phase(t, r.state(), il, live.active, walk, sp);
         }
         put_line(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
         t.clear();
-        const runview::Limit lim = st && il == ct::Interlude::None ? runview::limit_of(*st) : runview::Limit{};
-        if (st && il == ct::Interlude::None) runview::put_limit(t, lim);
+        const bool limited = st && (il == ct::Interlude::None || (il == ct::Interlude::Spec && st->mv));   // a spec level: its PDO's
+        const runview::Limit lim = limited ? runview::limit_of(*st) : runview::Limit{};
+        if (limited) runview::put_limit(t, lim);
         const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
         put_line(c, kLabelFont, static_cast<int16_t>(runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv), runlay::kPhaseY, t.view(), lc,
                  runlay::kLimitCells, cell_sig_[2], true, false, &bg);
@@ -3356,10 +3394,12 @@ void ChargerTestPage::paint_running(uint32_t now) {
         window_ms_ = now;
         const int32_t shown = hero_stale_ ? -1 : hero_mv_;   // a reading from before this step or level judges nothing
         window_due_ = !paint_window(shown, bg);   // a line the budget refused stays due: the new target lands on the next tick
-        const bool moving = live.active || (walk.active && walk.base_mv >= 0);
+        const Win wn = window_of(r, st);
+        const bool moving = live.active || (walk.active && walk.base_mv >= 0) || wn.moving;
         const ct::PassBand b = live.active ? ct::PassBand{live.set_mv - static_cast<int>(ctsweep::kErrOkMv), live.set_mv + static_cast<int>(ctsweep::kErrOkMv), true}
-                             : st && il == ct::Interlude::None ? r.band_now() : ct::PassBand{};
-        const bool out = b.hi >= b.lo && (!live.active || live.set_mv) && runview::judged(shown, r.state(), moving) && runview::side(shown, b) != 0;
+                             : walk.active ? r.band_now() : wn.b;
+        const bool judge = live.active || walk.active || wn.judge;
+        const bool out = judge && b.hi >= b.lo && (!live.active || live.set_mv) && runview::judged(shown, r.state(), moving) && runview::side(shown, b) != 0;
         ladder_update(hero_mv_, out);
     }
     // 6. the ladder's dirty rows and labels with what the budget leaves

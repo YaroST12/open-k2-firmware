@@ -1756,7 +1756,7 @@ namespace {
 // the same scale is no rescale, a new one is.
 void test_ladder() {
     std::fill(std::begin(g_panel), std::end(g_panel), kBase);
-    constexpr kit::LadderGeom g{4, 34, 13, 2, 10, 8, 5, 18, 2, 0, 30, 3};
+    constexpr kit::LadderGeom g{4, 34, 13, 2, 7, 14, 7, 14, 2, 0, 30, 3};
     constexpr int16_t X = 0, Y = 28, Wd = 66, H = 210;
     kit::Ladder lad;
     lad.bind(kSurf, X, Y, Wd, H, g);
@@ -1815,6 +1815,21 @@ void test_ladder() {
     two.mv[1] = 10000;                                // far apart: both stay
     kit::ladder_label_tops(two, H, g.tick_h, tops);
     CHECK_COND(tops[0] >= 0 && tops[1] >= 0);
+    // the scale's ends are labelled at the axis' ends; a mark's label within a line of one drops (in both heights)
+    for (const int h : {int(H), int(H) * 208 / 240}) {
+        kit::LadderModel ends = m;   // 8.0 .. 11.0 V
+        ends.n = 3; ends.mv[0] = 8050; ends.mv[1] = 9500; ends.mv[2] = 10950;
+        kit::ladder_label_tops(ends, h, g.tick_h, tops);
+        CHECK_COND(tops[0] < 0 && tops[1] >= 0 && tops[2] < 0);
+        CHECK_EQ(kit::ladder_end_top(h, true), 0);
+        CHECK_EQ(kit::ladder_end_top(h, false), h - kLabelFont.height);
+    }
+    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+    lad.bind(kSurf, X, Y, Wd, H, g);
+    lad.set(m);
+    lad.paint(1 << 20);
+    CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y, Y + kLabelFont.height, kBg) > 0);                 // "11.0" at the top
+    CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y + H - kLabelFont.height, Y + H, kBg) > 0);         // " 8.0" at the bottom
 }
 } // namespace
 
