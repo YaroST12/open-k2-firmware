@@ -57,6 +57,13 @@ int render_row(const Font &f, std::string_view s, int row, const uint16_t (&lut)
 int render_row_span(const Font &f, std::string_view s, int row, const uint16_t (&lut)[16],
                     uint16_t *out, int x0, int count);
 
+// Render rows [row0, row1) of `s` (clipped to `px` pixels wide) and invoke `emit(row_pixels, px, ctx)`
+// for each row. Caches glyph pointers and RLE decoder state across rows so UTF-8 decoding, glyph lookup,
+// and 8-row group skipping happen once per string instead of per row.
+using RowEmitFn = void (*)(const uint16_t *row, int px, void *ctx);
+void render_rows_fast(const Font &f, std::string_view s, int row0, int row1, int px,
+                      const uint16_t (&lut)[16], RowEmitFn emit, void *ctx);
+
 // ---- Text rotated by 90 degrees, streamed transposed -----------------------------------------
 // A rotated line occupies a window line_h wide and text_w tall (screen pixels). The window is
 // streamed row by row (sy = 0..text_w-1), each row holding line_h pixels (sx = 0..line_h-1).

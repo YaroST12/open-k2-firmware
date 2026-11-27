@@ -44,8 +44,8 @@ namespace {
 // the whole decoder state: a byte pointer, the nibble phase and the run being handed out, so a
 // row is decoded in one pass with no buffer.
 struct Pix {
-    const uint8_t *p;
-    uint8_t zmax;
+    const uint8_t *p = nullptr;
+    uint8_t zmax = 0;
     bool lo = false;     // the next nibble is the low one of *p
     uint8_t lvl = 0;     // level of the current run
     uint8_t left = 0;    // pixels of the current run not handed out yet
@@ -164,6 +164,75 @@ K2_HOT int render_row_span(const Font &f, std::string_view s, int row, const uin
 K2_HOT int render_row(const Font &f, std::string_view s, int row, const uint16_t (&lut)[16],
                uint16_t *out, int max_px) {
     return render_row_span(f, s, row, lut, out, 0, max_px);
+}
+
+namespace {
+constexpr int kFastMaxChars = 40;
+constexpr int kFastMaxPx = 240;
+const Glyph *g_fast_glyphs[kFastMaxChars];
+Pix g_fast_pix[kFastMaxChars];
+uint16_t g_fast_line[kFastMaxPx];
+bool g_fast_busy = false;
+
+[[gnu::noinline]] void render_rows_slow(const Font &f, std::string_view s, int row0, int row1, int px,
+                                        const uint16_t (&lut)[16], RowEmitFn emit, void *ctx) {
+    constexpr int kChunk = 80;
+    uint16_t line[kChunk];
+    for (int r = row0; r < row1; r++) {
+        for (int x0 = 0; x0 < px; x0 += kChunk) {
+            const int n = render_row_span(f, s, r, lut, line, x0, kChunk < px - x0 ? kChunk : px - x0);
+            if (n <= 0) break;
+            emit(line, n, ctx);
+        }
+    }
+}
+}  // namespace
+
+K2_HOT void render_rows_fast(const Font &f, std::string_view s, int row0, int row1, int px,
+                             const uint16_t (&lut)[16], RowEmitFn emit, void *ctx) {
+    if (g_fast_busy || px <= 0 || px > kFastMaxPx || f.adv <= 0) {
+        render_rows_slow(f, s, row0, row1, px, lut, emit, ctx);
+        return;
+    }
+    int n_chars = 0;
+    int pen = 0;
+    for (size_t i = 0; i < s.size() && pen < px;) {
+        if (n_chars >= kFastMaxChars) {
+            render_rows_slow(f, s, row0, row1, px, lut, emit, ctx);
+            return;
+        }
+        g_fast_glyphs[n_chars++] = find_glyph(f, next_codepoint(s, i));
+        pen += f.adv;
+    }
+    const int render_px = pen < px ? pen : px;
+    g_fast_busy = true;
+    for (int r = row0; r < row1; r++) {
+        for (int x = 0; x < render_px; x++) g_fast_line[x] = lut[0];
+        for (int c = 0; c < n_chars; c++) {
+            const Glyph *g = g_fast_glyphs[c];
+            if (!g) continue;
+            const int gy = r - (f.ascent - g->top);
+            if (gy < 0 || gy >= g->h) continue;
+            const int cpen = c * f.adv;
+            const int gx0 = -cpen - g->left > 0 ? -cpen - g->left : 0;
+            const int gx1 = render_px - cpen - g->left < g->w ? render_px - cpen - g->left : g->w;
+            if (gx0 >= gx1) continue;
+            Pix &p = g_fast_pix[c];
+            if (r == row0 || (gy & 7) == 0) {
+                p = open_at(f, *g, gx0, gy);
+            } else if (gx0 > 0) {
+                p.skip(gx0);
+            }
+            uint16_t *dst = g_fast_line + (cpen + g->left);
+            for (int gx = gx0; gx < gx1; gx++) {
+                const uint8_t l = p.next();
+                if (l) dst[gx] = lut[l];
+            }
+            if (gx1 < g->w) p.skip(g->w - gx1);
+        }
+        emit(g_fast_line, render_px, ctx);
+    }
+    g_fast_busy = false;
 }
 
 K2_HOT int render_column(const Font &f, std::string_view s, int col, const uint16_t (&lut)[16], uint16_t *out) {

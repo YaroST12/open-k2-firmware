@@ -343,8 +343,49 @@ static void test_row_span_matches_row() {
     CHECK_COND(same);
 }
 
+static void test_render_rows_fast() {
+    uint16_t lut[16];
+    make_blend_lut(0xFFFF, 0x001F, lut);
+    struct Collect {
+        std::vector<uint16_t> pixels;
+        int rows = 0;
+        int width = 0;
+    };
+    auto emit = [](const uint16_t *row, int px, void *ctx) {
+        auto *c = static_cast<Collect *>(ctx);
+        if (c->rows == 0) c->width = px;
+        CHECK_EQ(px, c->width);
+        c->pixels.insert(c->pixels.end(), row, row + px);
+        c->rows++;
+    };
+    struct Case { const Font *f; std::string_view s; int row0; int row1; int px; };
+    const Case cases[] = {
+        {&font_16, "20.00V 5.00A", 0, font_16.height, text_width(font_16, "20.00V 5.00A")},
+        {&font_16, "PD 3.1\xC2\xB0\xCE\xA9\xE2\x86\x92", 3, font_16.height - 2, 95},
+        {&font_12, "PPS 11\xE2\x86\x92" "8V", 0, font_12.height, 240},
+        {&font_12, "012345678901234567890123456789012345678901234", 0, font_12.height, 240},
+    };
+    for (const auto &tc : cases) {
+        Collect fast;
+        render_rows_fast(*tc.f, tc.s, tc.row0, tc.row1, tc.px, lut, emit, &fast);
+        CHECK_EQ(fast.rows, tc.row1 - tc.row0);
+        const int expect_w = text_width(*tc.f, tc.s) < tc.px ? text_width(*tc.f, tc.s) : tc.px;
+        CHECK_EQ(fast.width, expect_w);
+        std::vector<uint16_t> ref(static_cast<size_t>(expect_w));
+        for (int r = tc.row0; r < tc.row1; r++) {
+            const int n = render_row_span(*tc.f, tc.s, r, lut, ref.data(), 0, expect_w);
+            CHECK_EQ(n, expect_w);
+            const size_t off = static_cast<size_t>(r - tc.row0) * static_cast<size_t>(expect_w);
+            for (int x = 0; x < expect_w; x++) {
+                CHECK_EQ(fast.pixels[off + static_cast<size_t>(x)], ref[static_cast<size_t>(x)]);
+            }
+        }
+    }
+}
+
 int main() {
     test_row_span_matches_row();
+    test_render_rows_fast();
     test_missing_glyph_count();
     test_rot_source_corners();
     test_rotated_matches_bitmap();

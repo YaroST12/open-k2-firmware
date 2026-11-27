@@ -266,8 +266,9 @@ K2_HOT void push_pixel(std::uint16_t c) { spi_write16(c); }
 //  - stream_end leaves the frame open (CS low, 16-bit frames, the last transfer running); whatever touches SPI3, DC or CS
 //    next closes it first (close_frame: dma_wait, BF clear, CS high, 8-bit frames).
 // dma_wait() is where usb::service() and the idle hook keep running while the CPU has nothing else to do.
-constexpr std::uint32_t kPingPx = 256;   // a text chunk is 80 px, a band row at most 240: one copy per call
+constexpr std::uint32_t kPingPx = 512;   // 2 x 1 KB ping-pong: batches small text/column runs into full DMA bursts
 std::uint16_t g_ping[2][kPingPx];
+std::uint32_t g_ping_used;               // pixels staged in g_ping[g_ping_next] awaiting DMA or stream_end
 unsigned g_ping_next;                    // the buffer the next run is copied into (the other one may be on the wire)
 bool g_win_pending;                      // stream_begin recorded a window that is not on the wire yet
 std::uint16_t g_win[4];
@@ -351,26 +352,44 @@ K2_HOT void dma_fill(std::uint32_t count) {
     }
 }
 
-// A pixel run through the ping-pong buffers: each piece is copied while the previous transfer is still on the wire, then
-// started; the last piece stays in flight.
-K2_HOT void dma_pixels(const std::uint16_t* src, std::uint32_t count) {
-    while (count) {
-        const std::uint32_t n = count < kPingPx ? count : kPingPx;
-        std::uint16_t* buf = g_ping[g_ping_next];
+// Flush any pixels staged in g_ping[g_ping_next] via DMA (if >= kDmaMinPixels) or polled.
+K2_HOT void flush_ping() {
+    const std::uint32_t n = g_ping_used;
+    if (n == 0) return;
+    g_ping_used = 0;
+    std::uint16_t* const buf = g_ping[g_ping_next];
+    if (kLcdDma && g_dma_ok && use_dma(n)) {
         g_ping_next ^= 1u;
-        std::copy(src, src + n, buf);   // never the buffer on the wire: one transfer in flight, the other buffer's
         dma_wait();
-        if (!g_dma_ok) {   // stalled (now or before): the rest goes out polled
-            for (std::uint32_t i = 0; i < count; i++) push_pixel(src[i]);
+        if (!g_dma_ok) {   // stalled before: finish polled
+            for (std::uint32_t i = 0; i < n; i++) push_pixel(buf[i]);
+            stream_service();
             return;
         }
         dma_start(buf, n);
+        return;
+    }
+    dma_wait();
+    for (std::uint32_t i = 0; i < n; i++) push_pixel(buf[i]);
+    stream_service();
+}
+
+// Batch a pixel run into the staging ping-pong buffer, launching a DMA transfer each time a buffer fills.
+K2_HOT void buffer_pixels(const std::uint16_t* src, std::uint32_t count) {
+    while (count) {
+        const std::uint32_t room = kPingPx - g_ping_used;
+        const std::uint32_t n = count < room ? count : room;
+        std::copy(src, src + n, g_ping[g_ping_next] + g_ping_used);
+        g_ping_used += n;
         src += n;
         count -= n;
+        if (g_ping_used == kPingPx) flush_ping();
     }
+    if (g_ping_used) stream_service();
 }
 
 K2_HOT void close_frame() {
+    flush_ping();
     dma_wait();
     if (!g_frame_open) return;
     spi_wait_idle();     // BF clear: the last frame has left the shift register before CS rises
@@ -561,10 +580,11 @@ K2_HOT void stream_pixels(std::span<const std::uint16_t> px) {
     if (g_erase) return stream_fill(0, static_cast<std::uint32_t>(px.size()));
     if (px.empty()) return;
     open_window();
-    if (kLcdDma && g_dma_ok && use_dma(static_cast<std::uint32_t>(px.size()))) {
-        dma_pixels(px.data(), static_cast<std::uint32_t>(px.size()));   // left in flight; services inside its waits
+    if (kLcdDma && g_dma_ok) {
+        buffer_pixels(px.data(), static_cast<std::uint32_t>(px.size()));
         return;
     }
+    flush_ping();
     dma_wait();   // the previous run or fill may still be on the wire
     for (std::uint16_t c : px) push_pixel(c);
     stream_service();
@@ -577,6 +597,7 @@ K2_HOT void stream_fill(std::uint16_t color, std::uint32_t count) {
     if (g_erase) color = 0;
     if (count == 0) return;
     open_window();
+    flush_ping();
     if (kLcdDma && g_dma_ok && use_dma(count)) {
         dma_wait();                 // the source word is shared: the previous fill must be done
         g_fill_word = color;
@@ -595,6 +616,7 @@ K2_HOT void stream_fill(std::uint16_t color, std::uint32_t count) {
 K2_HOT void stream_end() {
     if (g_sink) return;  // the panel CS was never asserted
     if (g_drop) { g_drop = false; return; }
+    flush_ping();        // kick off any staged pixels via DMA while leaving the frame open
     // A window that got no pixels never went on the wire; otherwise the frame stays open, its last transfer running, until
     // the next window or command closes it (close_frame).
     g_win_pending = false;

@@ -11,7 +11,37 @@
 
 namespace k2 {
 
-namespace { constexpr int kMaxLineH = 32; }
+namespace {
+constexpr int kMaxLineH = 32;
+constexpr int kBlendCacheSize = 4;
+struct BlendCacheEntry {
+    uint16_t fg = 0;
+    uint16_t bg = 0;
+    bool valid = false;
+    uint16_t lut[16]{};
+};
+BlendCacheEntry g_blend_cache[kBlendCacheSize];
+uint8_t g_blend_next = 0;
+
+K2_HOT const uint16_t (&cached_blend_lut(uint16_t fg, uint16_t bg))[16] {
+    for (int i = 0; i < kBlendCacheSize; i++) {
+        if (g_blend_cache[i].valid && g_blend_cache[i].fg == fg && g_blend_cache[i].bg == bg) {
+            return g_blend_cache[i].lut;
+        }
+    }
+    BlendCacheEntry &e = g_blend_cache[g_blend_next];
+    g_blend_next = static_cast<uint8_t>((g_blend_next + 1) & (kBlendCacheSize - 1));
+    e.fg = fg;
+    e.bg = bg;
+    e.valid = true;
+    make_blend_lut(fg, bg, e.lut);
+    return e.lut;
+}
+
+K2_HOT void emit_lcd_row(const uint16_t *row, int n, void *) {
+    lcd::stream_pixels({row, static_cast<std::size_t>(n)});
+}
+}  // namespace
 
 K2_HOT void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
     if (x < 0) { w = static_cast<int16_t>(w + x); x = 0; }
@@ -73,22 +103,11 @@ K2_HOT void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std:
         cr1 = cr0 + static_cast<int>(band_h);
     }
 
-    uint16_t lut[16];
-    make_blend_lut(fg, bg, lut);
-    // A row is rendered and streamed in windows of kChunk pixels: consecutive stream_pixels calls continue the
-    // open window, so a full-width row buffer (480 B of every paint's stack) is not needed.
-    constexpr int kChunk = 80;
-    uint16_t line[kChunk];
+    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
 
     lcd::stream_begin(static_cast<uint16_t>(native.x), static_cast<uint16_t>(native.y + cr0),
                      static_cast<uint16_t>(native.x + px - 1), static_cast<uint16_t>(native.y + cr1 - 1));
-    for (int r = cr0; r < cr1; r++) {
-        for (int x0 = 0; x0 < px; x0 += kChunk) {
-            const int n = render_row_span(f, text, r, lut, line, x0, kChunk < px - x0 ? kChunk : px - x0);
-            if (n <= 0) break;
-            lcd::stream_pixels({line, static_cast<std::size_t>(n)});
-        }
-    }
+    render_rows_fast(f, text, cr0, cr1, px, lut, emit_lcd_row, nullptr);
     lcd::stream_end();
     K2_TEXT_DRAWN(f, text, s.x + x, s.y + y, native.x, native.y, px, rows, -1);
 }
@@ -111,8 +130,7 @@ K2_HOT void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, 
         sy0 = static_cast<int>(band_y) - (s.y + y);
         sy1 = sy0 + static_cast<int>(band_h);
     }
-    uint16_t lut[16];
-    make_blend_lut(fg, bg, lut);
+    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
     uint16_t col[kMaxLineH];
 
     lcd::stream_begin(static_cast<uint16_t>(s.x + x), static_cast<uint16_t>(s.y + y + sy0),
