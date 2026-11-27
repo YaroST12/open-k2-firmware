@@ -312,6 +312,9 @@ LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<cons
 LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const charger_test::Step>);
 // Does plan step `index` sit on the picked line? The steps must be the ones the pick read.
 bool line_has(const LinePick&, std::span<const charger_test::Step>, size_t index);
+// The algorithm of a PD line's range chip (the APDO at LinePick::pos; a Xiaomi mode row on the same slot is not it); Algorithm::Count: no
+// range line.
+charger_test::Algorithm line_algorithm(const LinePick&, std::span<const charger_test::Step>);
 // The kind word of a PD line's footer on Results and on its Steps page: "PPS", "AVS", "EPR AVS" for a range line, "PD" otherwise.
 const char* line_word(const LinePick&, std::span<const charger_test::Step>);
 // A level row's Results footer (at most kFooterChars): "<label>: up to 120W claimed" (the top claimed level; "20W claimed" for a

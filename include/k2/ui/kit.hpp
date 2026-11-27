@@ -640,6 +640,7 @@ private:
     uint32_t dirty_[8] = {};        // native rows still to paint
     bool full_ = true;              // the label column paints with the rows, the labels after them (bind, a new scale)
     bool scaled_ = false;           // a scale was set since bind (the next different one counts as a rescale)
+    bool labels_due_ = false;       // the budget refused a label after the rows were down: still pending()
     static constexpr int kLabels = kLadderMarks + 2;   // the marks', then the bottom and the top end's
     int16_t lab_top_[kLabels] = {};
     uint32_t lab_sig_[kLabels] = {};

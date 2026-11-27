@@ -1052,6 +1052,7 @@ void Ladder::sync_size() {
 void Ladder::mark_all() {
     full_ = true;
     for (auto &l : lab_sig_) l = 0;
+    for (auto &d : dirty_) d = 0;   // rows past a box that shrank (a rotation) are no longer ours: pending() would never clear
     mark(0, nat_.h - 1);
 }
 void Ladder::mark(int a, int b) {
@@ -1112,7 +1113,7 @@ void Ladder::needle(int mv, uint16_t ink) {
 }
 bool Ladder::pending() const {
     for (const uint32_t d : dirty_) if (d) return true;
-    return full_;
+    return full_ || labels_due_;
 }
 // One row's content: which parts cross it (a band of equal rows paints as one set of fills).
 uint32_t Ladder::row_key(int r) const {
@@ -1185,14 +1186,14 @@ int Ladder::paint(int budget_px) {
     // first the labels that leave their place go (so none erases a neighbour drawn this pass), then the new ones
     for (int i = 0; i < kLabels; ++i) {
         if (!lab_sig_[i] || want[i] == lab_sig_[i] || (want[i] && lab_top_[i] == top[i])) continue;
-        if (spent + kLabelPx > budget_px) return spent;
+        if (spent + kLabelPx > budget_px) { labels_due_ = true; return spent; }
         gfx_text(ps, kLabelFont, g_.label_x, lab_top_[i], "     ", kBg, kBg);   // k2-plain: the old label's cells
         lab_sig_[i] = 0;
         spent += kLabelPx;
     }
     for (int i = 0; i < kLabels; ++i) {
         if (want[i] == lab_sig_[i]) continue;
-        if (spent + kLabelPx > budget_px) return spent;
+        if (spent + kLabelPx > budget_px) { labels_due_ = true; return spent; }
         StrBuf<12> t;
         t.put_fixed(val[i], m_.dec);
         StrBuf<12> line;
@@ -1203,7 +1204,7 @@ int Ladder::paint(int budget_px) {
         lab_top_[i] = top[i];
         spent += kLabelPx;
     }
-    full_ = false;
+    full_ = labels_due_ = false;
     return spent;
 }
 

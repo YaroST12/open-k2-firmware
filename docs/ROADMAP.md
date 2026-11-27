@@ -1506,6 +1506,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   point framed; a PPS / AVS point's axis spans its APDO); the identity probe and a spec reset point the vSafe5V baseline
   (never judged); the SVOOC ceiling the VOOC range bracket. Text +648 B, bss +16 B vs bd0d2878. Check on K2: a Deep run
   through the spec stage and the probe, the OnePlus brick with the ceiling stage, end labels in 4 rotations.
+  Review (`k2/review-fable`, 5c197204 .. 4f3840aa, 2026-11-27; host tests and ARM build only, **not HW verified**):
+  `Ladder::pending` counts a label the budget refused and forgets rows past a box that shrank (a rotation mid-repaint
+  deferred on every tick); one `window_of` for the window line, the needle's ink and the ladder; `line_algorithm` for
+  a Results range line; the pass-band test at literal edges; the Running docs. Text -112 B, bss 0 vs 0299bed3. Still open:
+  a fixed PD spec point repaints the whole ladder; the probe's cells show the last row's cell; a spec point is judged from
+  the hero's first beat (a slow 28 -> 5 V fall can flash red); rot1-3 spec / probe renders show other points.
 
 - **Running view: the PPS/AVS step walk shows its level** (`k2/running-view`, e55b48a9 + a24c0144, 2026-11-27; host tests and ARM build only,
   **not HW verified**). Superseded on screen by the ladder layout above (graph, `◎`, `tail_fits` gone; `walk_live`, the walk

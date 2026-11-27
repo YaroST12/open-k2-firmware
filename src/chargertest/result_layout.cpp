@@ -1135,12 +1135,15 @@ LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const ct::St
     if (cr.first) { p.rest = p.fold = true; p.ranges = range_positions(s); }   // the PD steps no chip stands for
     return p;
 }
-const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
+A line_algorithm(const LinePick& p, std::span<const ct::Step> s) {
     if (p.pos)
         for (const auto& x : s)
-            if (kind_of(x.algorithm) && x.pdo && !x.hunt && x.pos == p.pos)
-                return x.algorithm == A::EprAvs ? K2_P("EPR AVS") : kind_word(kind_of(x.algorithm));
-    return "PD";
+            if (kind_of(x.algorithm) && x.pdo && !x.hunt && x.pos == p.pos) return x.algorithm;
+    return A::Count;
+}
+const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
+    const A a = line_algorithm(p, s);
+    return a == A::Count ? "PD" : a == A::EprAvs ? K2_P("EPR AVS") : kind_word(kind_of(a));
 }
 
 bool row_has(const Row& r, const ct::Step& s) {

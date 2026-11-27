@@ -677,7 +677,7 @@ public:
     // Repaint hooks the session calls while this page is alive.
     void on_stage(bool entering);          // the stage changed: wipe the body (not while entering), drop the caches
     void on_message() { foot_.invalidate(); foot_sig_ = 0; }
-    void announce(const char* words);      // a handshake window is about to open: its footer line, painted now (Running only)
+    void announce(const char* words);      // a handshake window is about to open: the chip names it, painted now (Running only)
     void on_confirmation_dropped();        // the confirm window ended: the footer and START cell show it again
     void on_cable_changed();               // the Cable choice moved from outside: repaint it
     ListState list_state() const;
@@ -685,7 +685,7 @@ public:
     // The paint budget of a Running update (every 100 ms) while a step is in flight (Runner::quiet()). Pixels are the measure:
     // the panel streams ~2.13 us per pixel plus ~15 us per window, and lcd.cpp services USB, FUSB302 and the UFCS handshake
     // once 1 ms has passed since the last round (lcd::kServiceUs, elapsed time) inside a stream. The items (strip, clock, chip,
-    // phase line, hero, window line, ladder rows and labels) share kFlightPx (~13 ms); a ladder that rescales paints over several
+    // phase line, hero, window line, ladder rows and labels) share kFlightPx (~20 ms); a ladder that rescales paints over several
     // ticks. The cells row paints alone on a tick where nothing else did, up to kFlightRowPx (the verdict grid's tallest row, a
     // 208 x 42 px Results row, plus the strike-throughs of its Skip cells, kit::kStrikeRowMaxPx, plus a Running cell's outline,
     // kit::kMarkRowMaxPx, ~21 ms: Running's 141 x 26 px rows stay well inside it). Between steps there is no cap.
@@ -753,7 +753,8 @@ private:
     // the needle; painted under the budget (kit::Ladder).
     [[gnu::noinline]] void ladder_update(int32_t vbus, bool judged_out);
     // Running's window line (min ... set ... max, the error under the set) and the step chip, each on its own caches.
-    [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg);   // false: the budget left a part for the next tick
+    // false: the budget left a part for the next tick; out: the reading is judged and outside the window
+    [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg, bool &out);
     [[gnu::noinline]] void paint_chip(PaintSlice &bg);
     void chip_text(StrBufBase &out);       // the step under test as the unit row named it, or the stage (handshake, interlude)
     void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
@@ -804,7 +805,7 @@ private:
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/UI_DESIGN.md)
     StrBuf<16> row_tail_;
     StrBuf<48> row_note_;
-    uint32_t foot_sig_ = 0;                // Running: the footer (tone + text) last painted; 0 = not drawn
+    uint32_t foot_sig_ = 0;                // the footer (tone + text) last shown as a toast; 0 = not drawn
     uint32_t hero_sig_ = 0;                // Waiting: the cached VBUS + color signature; 0 = not drawn
     uint16_t hero_color_ = 0;              // the hero's colour on screen, 0 = not drawn
     int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)

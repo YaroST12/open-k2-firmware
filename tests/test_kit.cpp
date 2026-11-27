@@ -1830,11 +1830,37 @@ void test_ladder() {
     lad.paint(1 << 20);
     CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y, Y + kLabelFont.height, kBg) > 0);                 // "11.0" at the top
     CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y + H - kLabelFont.height, Y + H, kBg) > 0);         // " 8.0" at the bottom
+    // a mark moves and the budget covers its rows but not its label: the ladder is still pending, the label lands on the next call
+    CHECK_COND(!lad.pending());
+    kit::LadderModel moved = m;
+    moved.mv[0] = 10000;
+    lad.set(moved);
+    const int rows_px = lad.paint(200);               // 4 tick rows x 32 px; a label's erase or draw is 360 px
+    CHECK_COND(rows_px > 0 && rows_px <= 200);
+    CHECK_COND(lad.pending());
+    CHECK_COND(lad.paint(1 << 20) > 0);
+    CHECK_COND(!lad.pending());
+    CHECK_EQ(lad.paint(1 << 20), 0);
+}
+// The box shrinks (portrait 210 rows to a landscape mapping's 182) with rows still dirty: the rows past the new height are no
+// longer the ladder's, so a full paint leaves nothing pending.
+void test_ladder_shrinks_with_dirty_rows() {
+    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+    constexpr kit::LadderGeom g{4, 34, 13, 2, 7, 14, 7, 14, 2, 0, 30, 3};
+    kit::Ladder lad;
+    lad.bind(kSurf, 0, 28, 66, 210, g);               // every row dirty, none painted
+    kit::LadderModel m;
+    m.lo_mv = 8000; m.hi_mv = 10000; m.n = 1; m.mv[0] = 9000; m.ink[0] = kFocus;
+    lad.set(m);
+    ContentViewport viewport({0, 16, 240, 208}, 208, 240);
+    CHECK_COND(lad.paint(1 << 20) > 0);
+    CHECK_COND(!lad.pending());
 }
 } // namespace
 
 int main() {
     test_ladder();
+    test_ladder_shrinks_with_dirty_rows();
     test_unit_runs();
     test_chip_tail_erase();
     test_leader_dots_native();
