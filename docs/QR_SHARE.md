@@ -154,6 +154,15 @@ range. A run with no range measured keeps form 27, the format 12 layout. The wor
 `tools/report_card.py` (`spec.split`, `spec.ranges` with pos, kind, tone, word and cells), `docs/site/r/deep.js` (the same keys) and
 `card.js` (one "PPS PDO #5" row per range in "PD spec check", the split block's failures moved to it); a format 12 reader cannot read the card
 (a version '2' link fails its CRC there, a version '1' record reads as newer). Golden block: `tests/fixtures/deep_form28.hex` (`test_report_card_deep`).
+
+### Card format 15: the PDO order cell
+
+Format 15 (2026-11-28) adds the 28th spec cell, `pdo_order` (`docs/PD_SPEC_CHECK.md`, "PDO order"), coded as the other cells. The cell
+count u5 picks the form: 27 = 27 cells, 28 = 27 cells + ranges (formats 11 to 14), 29 = 28 cells, 30 = 28 cells + ranges. A failed or
+noted cell's worst value is the finding bits, its where the PDO position and the source revision. The worst blob is 3853 bits = 484 B
+(`kMaxBits`, `kMaxBlob`). Forms 27 and 28 still read, with `pdo_order` absent. Readers: `tools/report_card.py`, `docs/site/r/deep.js`
+(`orderText`) and `card.js` (the failed row reads "AVS after PPS at PDO 5, rev 3.2"), `tools/charger_summary.py`. Golden blocks:
+`tests/fixtures/deep_form30.hex`; the format 14 link stays in `tests/fixtures/qrshare_v14.tsv`.
  in the same ring record (a Deep record is about 672 to
   692 B: two per flash sector against seven for a plain card). The 12 newest blocks are kept; an older card is carried forward without
   its block (`maintain()`), and a save retries without the block when the ring is full, so a block never costs a card. The remote

@@ -108,6 +108,12 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **Results grid may keep a stale partial row after an incremental paint** (2026-11-28, host, unconfirmed): on k2/pdo-order, while
+  the stub answered Get_Revision with Busy (the spec stage started 3 s later), `test_ui_paint_census` scenario `ct.results` ended
+  307 px off a whole render, in the grid's partly visible last row. With the stub answering Ok (timing as before) it is exact, so
+  the fix was in the stub, not the page; the incremental path that missed the row is not found. Reproduce: make
+  `request_revision()` in tests/ui_stubs.cpp return `pd::Err::Busy` and run the census.
+
 - **Home hero never finishes a repaint during a PPS ramp** (2026-11-28, host, present on 32fbb9d0): in `test_ui_flow_trend`
   Ramp (5 V to 20 V, 100 mV per 100 ms tick, one paint pass per tick) `ui.painting()` stayed true on all 150 frames and the
   hero kept its frame-2 reading (2.090 W for 56.7 W). Cause: not a restarting slice; the hero's delta paint went head, arrow,
@@ -1511,6 +1517,16 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **PD spec: PDO order check** (`k2/pdo-order`, 1ffc1225 on 7f4c1169, 2026-11-28; host tests and ARM build only, **not HW
+  verified**). New Deep spec cell `pdo_order` (weight 3): the Source_Capabilities order of USB PD R3.2 6.4.1.1 / 6.5.18 (5 V first,
+  type and voltage order, one AVS, no duplicates, the EPR layout). The SPR AVS listed after a PPS fails only when the source reports Revision
+  3.2 or later; with 3.1 or no answer it is a note (grid "PDO ord", footer "note, R3.2 rule", detail "Note"). No RMDO from the run ->
+  one Get_Revision before the stage's first family. Card format 15 (forms 29 / 30), journal section 115 B (old records load), rows
+  file unchanged; tools, web and site decode it (`docs/PD_SPEC_CHECK.md` "PDO order", `docs/QR_SHARE.md` format 15). Renders:
+  runs/pdo-order/png/pdo_order_*.png. Text +1812 B, bss +52 B. Check on K2: a Deep run on the UGREEN X865 (PPS + SPR AVS): the "PDO
+  ord" cell is Fail when its RMDO says 3.2 or later, else Note, or in order when its AVS comes first; at most one Get_Revision in
+  the Black Box, before the first spec family; the card link and `ct_start.py` summary carry the cell.
+
 - **Running: whole render = panel, ladder rezoom diff** (`k2/running-exact`, 560d3bcc..c0e6a43f on 3fd323b9, 2026-11-28; host
   tests and ARM build only, **not HW verified**). Fixes the "Running panel differs from a whole render mid-run" bug
   (ct.t40 / t50 / t60): a whole render took a fresh reading and dimmed the error (the page kept its 2 Hz model in paint
@@ -1927,7 +1943,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 | PD trigger (Request, PPS/AVS voltage, voltage-cap safety) | done | verified (lone charger) | `pd_sink` | HV |
 | PD limiter: forged Source_Capabilities clamped to P, inline | done (shell + Tools/LINK/Home UI, UI not verified on hardware) | verified 2026-11-23: Anker 100W -> K2 -> Xiaomi 55W bank, `pd-limit 10` mid-contract: 6 clamped PDOs sent, bank re-requested PDO3 15 V 0.66 A (9.9 W) 9 ms later, charger Accept + PS_RDY, no reset (runs/link-ui-2026-11-23/limiter2) | `pd_limiter`, `fusb302` | inline TX |
 | PPS step-down of a running contract | done | partial: small steps verified, a direct 21 V to 13 V step aborts at the +10 % guard | `pd_sink` | HV |
-| PD Spec Check: no-load conformance of the attached charger, 21 checks against named spec limits, score 0 = ideal; its polite 27 checks are a Deep charger-test section (`docs/PD_SPEC_CHECK.md`) | done, opt-in (`K2_PDSPEC=1`) | not verified (engine, protocol, tools and the Deep section host-tested; see Not verified) | `k2::pdspec`, `PdSpecSession`, `specsec` | HV |
+| PD Spec Check: no-load conformance of the attached charger, 21 checks against named spec limits, score 0 = ideal; its polite 28 checks (with the PDO order) are a Deep charger-test section (`docs/PD_SPEC_CHECK.md`) | done, opt-in (`K2_PDSPEC=1`) | not verified (engine, protocol, tools and the Deep section host-tested; see Not verified) | `k2::pdspec`, `PdSpecSession`, `specsec` | HV |
 | Identify (identity, SVIDs, modes, sink caps) | done (an action of the Connection page) | verified (Pixel) | `pd_identify` | |
 | Connection page (`6 LINK`, reworked 2026-11-22) & `7 TOOLS` menu (`k2/link-ui-polish`): 10-stop ring (`1 HOME`..`6 LINK`..`7 TOOLS`..`10 K2`) with full-height 3-slice Overview (`CHARGER` / `CABLE` / `SINK`, consistent `W` hero + `W`/`V`/`A` including live inline power when attached mid-session, Direct Slice Focus, no permanent footer, provenance chips, bottleneck highlight, Cable `mΩ`) -> Slice Actions (merged `Read again` into pinned top `Reset & re-read` section handling mid-session inline 2-press Hard Reset, standalone K2-owned sink Hard Reset, and passive rescan + survey) -> Spec sheet; restored `7 TOOLS` (`Menu::Tools`, wire-ID compatible) with `Request voltage` and `Fast charge` moved to the top; backed by 800 ms offer settle gate + high-water offer latch (`pd_held`) and 600 ms debounced port sense | done (host tests & ARM `-Werror` build green) | not verified on hardware | `ui_connection_page`, `ui_connection`, `ui_ring`, `ui_tools`, `ui_pages`, `pd_held`, `held` | inline Hard Reset (2-press confirm, refused when bus-powered); follow-ups on `k2/link-source-tag` (not verified on hardware): S/P provenance letter fce4c350, no SELF with an inline phone e873a4ef, a new attach drops the last session a4331da9, stale slices with a LAST pill fdd119a8, PD3.x chip bdc9e463; 2026-11-23: the S/P letter and the LIVE/INLINE chips are dropped from the Overview (exceptions only, data and remote keep the source) |
 | Pixel replug after Identify | open | not verified | `pd_link`, `pd_identify` | |

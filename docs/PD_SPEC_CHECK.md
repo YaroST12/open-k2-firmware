@@ -92,6 +92,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
 | `pps_track`, `avs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
 | `source_reset` | Hard Resets from the source that were not due | 0 |
+| `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order") |
 
 A check is judged per measurement and aggregated: count, fails, and the worst value with the limit it was judged against and where it
 came from (the PDO pair; for a programmable check the APDO, the step size, the direction and the level asked for, "APDO 5 500 mV down
@@ -110,7 +111,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 |---|---|
 | 1 | `accept_time` `src_start` `pps_status_time` `pps_settle` (unverified for now: 0) |
 | 2 | `ps_rdy_time` `rise_time` `fall_time` `pps_accuracy` `pps_band` `pps_ps_rdy` `pps_transient` `avs_accuracy` `avs_band` `avs_ps_rdy` `avs_transient` `hr_caps` `reattach_caps` `pps_track` `avs_track` |
-| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` |
+| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` |
 | 5 | `pps_keepalive` `epr_keepalive` `hr_safe0v` `detach_safe0v` |
 | 10 | `reattach` |
 | 20 | `source_reset` |
@@ -180,6 +181,22 @@ on hardware so far.
 **Caps note** (advisory, no verdict, no score): the run reads the capabilities and names the programmable mix, "PPS without AVS:
 allowed before PD R3.3", "PPS + AVS present", "AVS without PPS" or "no PPS, no AVS". It is printed with the result and carried in
 the blob.
+
+**PDO order** (`pdo_order`, weight 3; `pdo_order()` in `plan.hpp`, a pure function over the two lists). Rules of USB PD R3.2
+6.4.1.1 / 6.5.18: vSafe5V fixed first; the type order fixed, battery, variable, SPR AVS, PPS; fixed and PPS by ascending maximum voltage, battery
+and variable by ascending minimum; no duplicate object and at most one SPR AVS; in the EPR list, the EPR objects from position 8 with the SPR part zero-filled up to
+it, fixed 28 / 36 / 48 V ascending, then at most one EPR AVS. The check's value is the finding bits (`kOrd*` in `result.hpp`: AVS
+after PPS 1, vSafe5V not first 2, type out of order 4, voltage out of order 8, duplicate 16, EPR part 32; 0 = in order), `a` the
+first PDO position at fault, `b` the source's revision (major << 4 | minor, 0 = not known). The SPR part of an EPR list is not
+compared with the SPR list itself.
+
+The SPR AVS after a PPS is legal before R3.2, so the revision decides: from 3.2 on it fails; with 3.1 or no answer it is a note (verdict
+unverified, no penalty; the device's footer reads "PDO ord: note, R3.2 rule", the detail's verdict "Note"). The source's RMDO from
+the run is reused; when there is none, the list has a PD 3 header and that finding is the one in question, the stage sends one Get_Revision before its first family
+(`Ph::Revision`: a Busy sink retried for `kBusyMs`, `kRevisionMs` = 300 ms for the answer; Not_Supported or silence = not known).
+Every other finding is a plain fail. The journal's section record grew to 115 B (detail 224 B); records of 111 / 216 B from older
+builds still load, with `pdo_order` skipped ("no data"). The rows file (`K2_SPECROWS=1`) keeps its 27-cell header: the new cell has
+no rows.
 
 **Time budget.** The run caps itself at 20 minutes. The PPS/AVS family is the long one: a move costs its Request round trip plus its
 capture window (300 / 700 ms), so a 3.3-11 V PPS window takes 60 moves at 20 mV (three windows), 154 at 100 mV, 32 at 500 mV and 2
@@ -266,7 +283,7 @@ in the plan's steps; the Running footer reads "PD spec ..." while it goes.
 It is a polite, no-load conformance run: nothing in it lies to the charger or asks above what the charger advertised.
 
 - **Runs:** the Transitions family (fixed level pairs, up and down) and PPS / AVS (sweeps and slams inside each advertised APDO range),
-  plus the Source reset observer (it only watches). The engine families mask is `0x03`. The result is 27 checks (`specsec::kOrder`).
+  plus the Source reset observer (it only watches). The engine families mask is `0x03`. The result is 28 checks (`specsec::kOrder`; `pdo_order` is the 28th).
 - **One pass per APDO** (`docs/agents/prog-unify.md`): before the stage, the run's own PPS / AVS moves feed the engine. Each 100 mV
   deep-sweep point after the first (PPS class 1, AVS class 0), each step-walk level after the base (class 0) and each range row that
   moves within its APDO (judged as a slam) is captured and judged by the same per-move judge (`pdspec/prog_judge.hpp`,
@@ -301,7 +318,7 @@ It is a polite, no-load conformance run: nothing in it lies to the charger or as
   134-byte record per range (`/jr/sa1..4.rec`, `specsec::to_apdo_wire`); formats 3 to 5 still load, with no range cells. A third file, `/jr/spt.rec`
   keeps one 10-byte row per judged transition or pass (up to `specsec::kRowsMax` = 392; the later rows are not kept),
   so the device's detail page lists them (see `docs/CHARGER_TEST_FLOW.md`, "PD spec section"); **only in `K2_SPECROWS=1` builds**; a format 4 journal has none and shows the summary. The report card
-  carries the 27 cells (format 11) and, from format 13, each range's word and slot verdicts (see `docs/QR_SHARE.md`). The remote reads the section with `0x0B [6, off]`, the detail with `[7, off]`, in `K2_SPECROWS=1` builds the rows with `[8, off16]` (BadLength otherwise; `encode_charger_test_spec`), and each range with `[9, off16]` (the reply of `[8]`; the data is a count byte, n in bits 0..3, bit 4 / 5 = the PPS / AVS block split, then one `to_apdo_wire` record per range: position, a byte of avs bit 0, tone bits 1-2, group bits 3-4, then 11 slots of 12 bytes); `ct_start.py` and the `k2_remote` charger-test
+  carries the 27 cells (format 11; 28 with `pdo_order` from format 15) and, from format 13, each range's word and slot verdicts (see `docs/QR_SHARE.md`). The remote reads the section with `0x0B [6, off]`, the detail with `[7, off]`, in `K2_SPECROWS=1` builds the rows with `[8, off16]` (BadLength otherwise; `encode_charger_test_spec`), and each range with `[9, off16]` (the reply of `[8]`; the data is a count byte, n in bits 0..3, bit 4 / 5 = the PPS / AVS block split, then one `to_apdo_wire` record per range: position, a byte of avs bit 0, tone bits 1-2, group bits 3-4, then 11 slots of 12 bytes); `ct_start.py` and the `k2_remote` charger-test
   export carry it in their summary and files; the web charger-test grid draws it (`tools/web/ctgrid.js`).
 - **Owner:** while the stage runs the charger test is the owner (`BusyWhy::TestRunning`, which wins over `BusyWhy::PdSpec`); `PdSpecSession`
   stays out of the way of the standalone owner checks. `BusyWhy::PdSpec` (12) is the standalone run's.
@@ -341,7 +358,7 @@ score u16, elapsed s u16, blob length u16.
 
 The result blob (`result.hpp`, magic `PSC2`): a 16-byte header (state, stop, transition and pass record counts, score, elapsed,
 flags, then byte 13 the number of checks, byte 14 the caps note, byte 15 the options: bit 0 full 20 mV sweep), one 20-byte check
-aggregate per check (36 now; verdict, skip reason, where, count, fails, worst, low and high limit), 32 bytes of timer numbers (PPS and
+aggregate per check (37 now; verdict, skip reason, where, count, fails, worst, low and high limit), 32 bytes of timer numbers (PPS and
 EPR timeout, the Hard Reset and detach times), then one 20-byte record per fixed transition (Accept, PS_RDY, start and band times,
 VBUS at PS_RDY, peak, final, sample gap, flags) and one 28-byte record per programmable pass (`PassRec`, at most 16: APDO, class with
 bit 7 for AVS, moves, window, worst band / PS_RDY / out-of-band times in 0.1 ms, worst level error, monotonic delta and overshoot in mV,
