@@ -96,6 +96,13 @@ class StackBudget(unittest.TestCase):
         self.assertTrue(any("top of the mapped RAM" in e for e in self.check(_estack=0x20018100)))
 
 
+THREE_TIERS = (
+    (0, ("EXTI15_10_IRQHandler", "TMR7_GLOBAL_IRQHandler", "EXTI2_IRQHandler", "EXTI9_5_IRQHandler")),
+    (4, ("USB_HP_CAN1_TX_IRQHandler", "USB_LP_CAN1_RX0_IRQHandler", "USBWakeUp_IRQHandler")),
+    (8, ("SysTick_Handler",)),
+)
+
+
 class NestedIsrDepth(unittest.TestCase):
     def test_sum_of_max_per_tier(self):
         import stack_depth as sd
@@ -109,12 +116,105 @@ class NestedIsrDepth(unittest.TestCase):
             "USBWakeUp_IRQHandler": (104, []),
             "SysTick_Handler": (132, []),
         }
-        self.assertEqual(sd.nested_isr_depth(isr_map), 388 + 304 + 132)
+        self.assertEqual(sd.nested_isr_depth(isr_map, THREE_TIERS), 388 + 304 + 132)
+        # the tree's own tiers: SysTick shares tier 0
+        self.assertEqual(sd.nested_isr_depth(isr_map), 388 + 304)
 
     def test_missing_tier_or_handler(self):
         import stack_depth as sd
-        self.assertEqual(sd.nested_isr_depth({"SysTick_Handler": (132, [])}), 132)
-        self.assertEqual(sd.nested_isr_depth({}), 0)
+        self.assertEqual(sd.nested_isr_depth({"SysTick_Handler": (132, [])}, THREE_TIERS), 132)
+        self.assertEqual(sd.nested_isr_depth({}, THREE_TIERS), 0)
+
+
+IRQN = """typedef enum {
+    EXTI2_IRQn            = 8,
+    USBFS_L_CAN1_RX0_IRQn = 20,
+    EXTI15_10_IRQn        = 40,
+    TMR7_GLOBAL_IRQn      = 55,
+} IRQn_Type;
+"""
+VECTORS = """    v.fill(Default_Handler);
+    v[0] = Reset_Handler;
+    v[2] = HardFault_Handler;
+    v[13] = PendSV_Handler;
+    v[14] = SysTick_Handler;
+    v[kExceptions - 1 + 20] = USB_LP_CAN1_RX0_IRQHandler;  // IRQ 20
+    v[kExceptions - 1 + 8] = EXTI2_IRQHandler;
+    v[kExceptions - 1 + 40] = EXTI15_10_IRQHandler;
+"""
+
+
+class IrqTiers(unittest.TestCase):
+    def tiers(self, text):
+        import stack_depth as sd
+        return sd.irq_tiers({"src/core/main.cpp": text}, IRQN, VECTORS)
+
+    def test_writes_map_through_the_irq_number_to_the_handler(self):
+        tiers, vectored, errs = self.tiers("k2_set_priority_grouping(0);\nNVIC_SetPriority(EXTI15_10_IRQn, 0);\n"
+                                           "NVIC_SetPriority(USBFS_L_CAN1_RX0_IRQn, 4u);\nk2_set_systick_priority(0);\n"
+                                           "// NVIC_SetPriority(EXTI2_IRQn, 9); a comment is no write\n")
+        self.assertEqual(errs, [])
+        self.assertEqual(tiers, ((0, ("EXTI15_10_IRQHandler", "SysTick_Handler")), (4, ("USB_LP_CAN1_RX0_IRQHandler",))))
+        self.assertEqual(vectored, ["EXTI15_10_IRQHandler", "EXTI2_IRQHandler", "PendSV_Handler", "SysTick_Handler",
+                                    "USB_LP_CAN1_RX0_IRQHandler"])
+
+    def test_writes_it_cannot_map_fail(self):
+        _, _, errs = self.tiers("NVIC_SetPriority(USB_IRQn, 1);\nNVIC_SetPriority(TMR7_GLOBAL_IRQn, 1);\n"
+                                "NVIC_SetPriority(EXTI2_IRQn, kTier);\nreg::nvic().IP[19] = 0x40;\n"
+                                "K2_SCB_SHPR3 = 0;\nk2_set_priority_grouping(5);\nNVIC_SetPriority(EXTI2_IRQn, 16);\n")
+        self.assertEqual([e.split(":")[1] for e in errs], ["1", "2", "3", "4", "5", "6", "7"])
+        self.assertIn("not in the IRQn_Type enum", errs[0])
+        self.assertIn("no handler in the vector table", errs[1])
+        self.assertIn("cannot map", errs[2])
+        self.assertIn("sub-priorities", errs[5])
+        self.assertIn("4 implemented bits", errs[6])
+
+    def test_two_priorities_for_one_handler_fail(self):
+        tiers, _, errs = self.tiers("NVIC_SetPriority(EXTI2_IRQn, 0);\nNVIC_SetPriority(EXTI2_IRQn, 4);\n")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("elsewhere 0", errs[0])
+
+    def test_the_tree_parses_and_the_timebase_reader_shares_systicks_tier(self):
+        import stack_depth as sd
+        tiers, vectored, errs = sd.source_tiers()
+        self.assertEqual(errs, [])
+        prio = {h: p for p, hs in tiers for h in hs}
+        self.assertEqual(prio["SysTick_Handler"], prio["EXTI15_10_IRQHandler"])   # the INT_N micros() stamp
+        self.assertEqual(sorted(h for h in vectored if h not in prio), ["DebugMon_Handler", "PendSV_Handler",
+                                                                          "SVC_Handler"])
+
+
+class CheckTiers(unittest.TestCase):
+    @staticmethod
+    def graph(direct, indirect=None):
+        from types import SimpleNamespace
+        return SimpleNamespace(frame={n: 8 for n in direct}, direct=direct, indirect=indirect or {}, dm={})
+
+    def test_clean(self):
+        import stack_depth as sd
+        g = self.graph({"SysTick_Handler": ["k2::systick::tick()"], "EXTI15_10_IRQHandler": ["k2::systick::micros()"],
+                        "k2::systick::micros()": [], "k2::systick::tick()": []})
+        self.assertEqual(sd.check_tiers(g, ((0, ("EXTI15_10_IRQHandler", "SysTick_Handler")),),
+                                        ["EXTI15_10_IRQHandler", "SVC_Handler", "SysTick_Handler"]), [])
+
+    def test_missing_handler_and_untiered_handler_fail(self):
+        import stack_depth as sd
+        g = self.graph({"SysTick_Handler": [], "EXTI2_IRQHandler": []})
+        errs = sd.check_tiers(g, ((0, ("SysTick_Handler", "TMR7_GLOBAL_IRQHandler")),),
+                              ["EXTI2_IRQHandler", "SysTick_Handler", "TMR7_GLOBAL_IRQHandler"])
+        self.assertEqual(len(errs), 2)
+        self.assertIn("TMR7_GLOBAL_IRQHandler has a priority but no call-graph entry", errs[0])
+        self.assertIn("EXTI2_IRQHandler is in the vector table with no priority write", errs[1])
+
+    def test_a_timebase_reader_that_preempts_systick_fails(self):
+        import stack_depth as sd
+        g = self.graph({"SysTick_Handler": [], "EXTI15_10_IRQHandler": ["__indirect_call"], "k2::hook()": ["k2::systick::sample()"],
+                        "k2::systick::sample()": [], "USB_LP_CAN1_RX0_IRQHandler": []},
+                       {"EXTI15_10_IRQHandler": [("k2::hook()", (), "")]})
+        tiers = ((0, ("EXTI15_10_IRQHandler",)), (4, ("USB_LP_CAN1_RX0_IRQHandler",)), (8, ("SysTick_Handler",)))
+        errs = sd.check_tiers(g, tiers, [])
+        self.assertEqual(len(errs), 1)
+        self.assertIn("EXTI15_10_IRQHandler (priority 0) reads the SysTick time base", errs[0])
 
 
 class Invariants(unittest.TestCase):
