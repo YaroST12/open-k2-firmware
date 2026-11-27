@@ -116,21 +116,23 @@ static void test_ladder_scales() {
     CHECK_EQ(kit::ladder_row(0, 17600, 22400, 100), 99);
 }
 
-// The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts, a clock past 99 minutes.
+// The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts, the clock's fixed box.
 static void test_strip_always_fits() {
     const unsigned total = unsigned(ct::kMaxSteps);
     unsigned worst = 0;
     for (unsigned p = 0; p <= total; p += 7)
         for (unsigned f = 0; p + f <= total; f += 9) {
             const unsigned n[3] = {p, f, total - p - f};
-            for (const uint32_t secs : {0u, 599u, 5999u, 59999u}) {
-                const auto st = runview::strip_layout(total, total, n, secs, 208);
-                CHECK_EQ(st.fits, true);
-                worst = st.tier > worst ? st.tier : worst;
-            }
+            const auto st = runview::strip_layout(total, total, n, 208);
+            CHECK_EQ(st.fits, true);
+            worst = st.tier > worst ? st.tier : worst;
         }
     const unsigned small[3] = {12, 1, 3};
-    CHECK_EQ(int(runview::strip_layout(16, 45, small, 83, 208).tier), 0);   // a usual run: everything in font 16
+    CHECK_EQ(int(runview::strip_layout(16, 45, small, 208).tier), 0);   // a usual run: everything in font 16
+    // the clock's box is fixed at the widest clock ("9:59" -> "10:00" never moves it: a mapped landscape would leave an edge)
+    CHECK_EQ(runview::strip_layout(16, 45, small, 208).clock_x, 208 - 6 - runview::kClockCells * 8);
+    CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 59999); }).c_str(), "999:59");
+    CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 99999); }).c_str(), "999:59");
     CHECK_EQ(worst >= 1, true);
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 83); }).c_str(), "1:23");
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 6000); }).c_str(), "100:00");

@@ -123,14 +123,14 @@ void put_bounds(Bounds &out, int target_mv, ct::PassBand b, bool offsets) {
 int side(int mv, ct::PassBand b) { return mv < b.lo ? -1 : mv > b.hi ? 1 : 0; }
 
 void put_clock(StrBufBase &out, uint32_t secs) {
+    secs = std::min<uint32_t>(secs, kClockMaxS);   // the field holds "999:59"
     out.put_u32(secs / 60).put_char(':');
     if (secs % 60 < 10) out.put_char('0');
     out.put_u32(secs % 60);
 }
 
-Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], uint32_t secs, int w) {
+Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w) {
     const int lead = 6 + (digits(done) + 1 + digits(total)) * 8;
-    const int clock_cells = digits(secs / 60) + 3;
     Strip st;
     for (uint8_t tier = 0; tier < 3; ++tier) {
         const int adv = tier ? 6 : 8, gap = tier ? 4 : 8, clock_adv = tier == 2 ? 6 : 8;
@@ -141,7 +141,7 @@ Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], uint32
             x += 14 + digits(n[i]) * adv + gap;
         }
         st.tier = tier;
-        st.clock_x = static_cast<int16_t>(w - 6 - clock_cells * clock_adv);
+        st.clock_x = static_cast<int16_t>(w - 6 - kClockCells * clock_adv);
         st.fits = x - gap + 6 <= st.clock_x;
         if (st.fits) break;
     }

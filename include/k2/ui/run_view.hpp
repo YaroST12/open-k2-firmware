@@ -62,15 +62,18 @@ constexpr bool judged(int vbus_mv, charger_test::State st, bool moving) {
 }
 
 // The run strip: "done/total" (font 16, x6), the pass / fail / skip counters (a 12 px verdict glyph, then the number) and the clock
-// right-aligned at w - 6. A wide strip drops the counters' numbers, then the clock, to the 12 px font (tier 1, 2).
+// right-aligned at w - 6 in a fixed kClockCells box (it never moves as it grows: a mapped landscape would leave the old clock's edge).
+// A wide strip drops the counters' numbers, then the clock, to the 12 px font (tier 1, 2).
 struct Strip {
     uint8_t tier = 0;                // 0: all font 16; 1: counter numbers font 12; 2: the clock too
     int16_t glyph_x[3] = {}, num_x[3] = {};
-    int16_t clock_x = 0;             // left edge of the right-aligned clock
+    int16_t clock_x = 0;             // left edge of the clock's box
     bool fits = false;
 };
-Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], uint32_t secs, int w);
-void put_clock(StrBufBase &out, uint32_t secs);   // m:ss
+inline constexpr int kClockCells = 6;               // "999:59"
+inline constexpr uint32_t kClockMaxS = 999 * 60 + 59;
+Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w);
+void put_clock(StrBufBase &out, uint32_t secs);   // m:ss, at most 999:59
 
 // The phase line's word: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.
 const char *phase_word(charger_test::State st, charger_test::Interlude il, bool sweep);
