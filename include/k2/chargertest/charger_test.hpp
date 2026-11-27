@@ -850,6 +850,15 @@ private:
     unsigned n_ K2_BSS_INIT(0);
 };
 
+// The step-walk row in flight, as the Running view reads it (Runner::walk_live): the levels moved so far (0 = the base, up to
+// kStepWalkCount), the target of the Request out, the quantum, and VBUS recorded at the base (-1 until it is).
+struct WalkLive {
+    bool active = false;
+    uint8_t n = 0;
+    uint16_t set_mv = 0, step_mv = 0;
+    int base_mv = -1;
+};
+
 class Runner {
 public:
     explicit Runner(Env& env) : env_(env) {}
@@ -943,7 +952,8 @@ public:
     SpecPoint spec_point() const { return state_ == State::Spec ? spec_pt_ : SpecPoint{}; }
     std::span<const Step> steps() const { return {steps_.data(), count_}; }
     uint32_t hold_left_ms(uint32_t now) const;
-    // The pass window of the row in flight with the rail it is asked from (pass_band); empty (lo > hi) with no row.
+    // The pass window of the row in flight with the rail it is asked from (pass_band), at the level the Request out asks (a walk
+    // level's, as band_ok judges it); empty (lo > hi) with no row.
     PassBand band_now() const;
     // The Xiaomi unit: the chain outcome (mi_unlock::chain_code; 0 = the chain row has not run) and the modes it unlocked (before
     // and after PDO word, slot), latched by the chain row. mi_mode: the mode a mode row tests (by its slot), null for any other row.
@@ -963,6 +973,10 @@ public:
         return {sweep_err_.data(), sweep_err_.size()};
     }
     // The sweep row under test, live: its point range, the setpoint in flight and the last recorded point (the Running view).
+    WalkLive walk_live() const {
+        if (index_ >= count_ || steps_[index_].verdict != Verdict::Running || !is_step_walk(steps_[index_])) return {};
+        return {true, walk_n_, walk_mv_, uint16_t(walk_step_mv(steps_[index_].algorithm)), walk_base_mv_};
+    }
     ctsweep::Live sweep_live() const {
         ctsweep::Live l;
         if (index_ >= count_ || steps_[index_].verdict != Verdict::Running || !is_sweep(steps_[index_]) || sweep_hi_ < sweep_lo_) return l;

@@ -569,5 +569,76 @@ struct HeroSpec {
     std::string_view unit;
 };
 void draw_hero(const Surface &s, Field &digits, const HeroSpec &h, std::string_view value, bool full = false);
+// The fine hero (Running's walk and sweep rows): what `value` holds past the `chars` cells ("20.0" + "43") runs on in S24 on
+// the digits' baseline, right behind the box at native cell offsets, the unit last; `tail` keeps those cells for the char diff.
+// A value that fits the box is the plain hero (the tail cells erased first).
+struct HeroTail {
+    char cur[4] = {};
+    uint8_t n = 0;   // cells on screen (digits + unit), 0 = plain
+};
+void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &h, std::string_view value, bool full = false);
+
+// ---- Ladder ------------------------------------------------------------------------------------------------------------
+// The charger test's Running volts axis (run_layout.hpp): a vertical scale zoomed on the step, the pass window as a bracket
+// (kOkT fill, kOk top and bottom rules), the target tick(s) (2 px, each its own ink), the live VBUS as a horizontal needle, and
+// font-12 volt labels left of the scale (a label closer than one text line to the one below it is dropped). It paints in
+// panel pixels (ContentViewport::Pause) on the mapped box, so a 1 px rule keeps its row when a landscape rotation squeezes the
+// content. Rows are repainted only where something moved: a needle move costs its old and new rows of the scale column, a
+// new scale (rescales()) the whole box, label column included, under the caller's budget, over several ticks if need be.
+struct LadderGeom {   // native px from the box's left edge; the parts' x and w are from scale_x
+    int16_t label_x, scale_x, axis_x, axis_w, bracket_x, bracket_w, tick_x, tick_w, tick_h, needle_x, needle_w, needle_h;
+};
+constexpr int kLadderMarks = 6;
+struct LadderModel {
+    int lo_mv = 0, hi_mv = 1;       // the scale: bottom .. top
+    int band_lo = 0, band_hi = -1;  // the bracket; hi < lo = none
+    uint8_t n = 0, dec = 1;         // marks, ascending in mV; the labels' decimals
+    uint16_t mv[kLadderMarks] = {};
+    uint16_t ink[kLadderMarks] = {};
+};
+// The row of mv on an axis h rows tall (0 = top, hi_mv), clamped to it.
+constexpr int ladder_row(int mv, int lo_mv, int hi_mv, int h) {
+    const int span = hi_mv > lo_mv ? hi_mv - lo_mv : 1;
+    const int v = (mv < lo_mv ? lo_mv : mv > hi_mv ? hi_mv : mv) - lo_mv;
+    const int r = (h - 1) - (v * (h - 1) + span / 2) / span;
+    return r < 0 ? 0 : r > h - 1 ? h - 1 : r;
+}
+// The labels' tops on an axis h rows tall, in the marks' order (-1 = dropped: closer than the font's height to the last kept).
+void ladder_label_tops(const LadderModel &m, int h, int tick_h, int16_t (&top)[kLadderMarks]);
+class Ladder {
+public:
+    // The box in logical coordinates of s; everything repaints (labels included).
+    void bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const LadderGeom &g);
+    void set(const LadderModel &m);       // what the scale shows: the rows that changed go dirty; a new scale, all of them
+    void needle(int mv, uint16_t ink);    // the live reading, -1 = none
+    int paint(int budget_px);             // the dirty rows, then the labels, within budget_px; returns the pixels painted
+    bool pending() const;
+    void invalidate() { mark_all(); }     // something else painted over the box (a toast's erase): all of it again
+    unsigned rescales() const { return rescales_; }
+    const LadderModel &model() const { return m_; }
+
+private:
+    void sync_size();
+    void mark(int a, int b);
+    void mark_all();
+    uint32_t row_key(int r) const;
+    uint16_t ink_at(int sx, int r) const;
+    void bracket_rows(int &a, int &b) const;
+    int tick_top(int mv) const;
+    int needle_top() const;
+    Surface surf_{};
+    int16_t x_ = 0, y_ = 0, w_ = 0, h_ = 0;
+    LadderGeom g_{};
+    LadderModel m_{};
+    Rect nat_{};                    // the mapped box the rows count in
+    int needle_mv_ = -1;
+    uint16_t needle_ink_ = 0;
+    uint32_t dirty_[8] = {};        // native rows still to paint
+    bool full_ = true;              // the label column paints with the rows, the labels after them (bind, a new scale)
+    bool scaled_ = false;           // a scale was set since bind (the next different one counts as a rescale)
+    int16_t lab_top_[kLadderMarks] = {};
+    uint32_t lab_sig_[kLadderMarks] = {};
+    unsigned rescales_ = 0;
+};
 
 }  // namespace k2::kit

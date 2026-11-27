@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The charger-test Running view's pure part (tests/test_run_view.cpp): the limit line the charger announced, the step graph's
-// labels (target and window, error), its volt scale and sweep columns, the run strip's layout and the phase word. Values in,
-// text and pixels out; the painting is ChargerTestPage::paint_running.
+// The charger-test Running view's pure part (tests/test_run_view.cpp): the limit the charger announced, the ladder's zoom, the
+// min ... set ... max line and the error, the judged rule, the run strip's layout and the phase word. Values in, text and
+// scales out; the painting is ChargerTestPage::paint_running (layout: run_layout.hpp).
 #pragma once
 #include <cstdint>
 
@@ -22,30 +22,44 @@ Limit limit_of(const charger_test::Step &s);
 void put_limit(StrBufBase &out, Limit l);   // "5A max", "3.25A max", "140W max", "?A max"
 inline constexpr int kLimitCells = 9;       // "3.25A max", "140W max"
 
-// The graph's labels. Target: "◎12V±0.6", an uneven window "◎5V+0.5-0.25" (above, then below), a band with no target
-// "4.25-12.1V". Error (reading - target): "Δ-12mV" under 1 V, else "Δ+1.98V" (10 mV steps). Window values in 10 mV.
-void put_target(StrBufBase &out, int target_mv, charger_test::PassBand b);
+// The error (reading - target): "Δ-12mV" under 1 V, else "Δ+1.98V" (10 mV steps).
 void put_err(StrBufBase &out, int err_mv);
-inline constexpr int kTargetCells = 17;     // "◎20.94V+2.09-1.05": a PPS down-step at the top of an APDO
 inline constexpr int kErrCells = 8;         // "Δ-12.34V"
+// A step walk's level at its quantum (the ladder's labels): PPS 20 mV: 2 decimals; AVS 100 mV: 1 on a whole 100 mV level, else 2.
+int target_decimals(int set_mv, unsigned step_mv);
 
-// The volt scale of a graph: rows from hi_mv (top) to lo_mv (bottom). A step with a target spans 55 % .. 120 % of it, stretched
-// to hold its band; a sweep 0 .. 108 % of its top.
+// The ladder's volt scale (kit::Ladder): from lo_mv (bottom) to hi_mv (top). Chosen when a row starts (a walk re-anchors once,
+// walk_fits), never per tick: a rescale repaints the whole ladder.
 struct Scale {
     int lo_mv = 0, hi_mv = 1;
 };
-Scale step_scale(int target_mv, charger_test::PassBand b);
+// A row with a target: 2.4 x its window each side of the target (at least 200 mV in all). A range with no target (centred =
+// false, the VOOC family): the range and a quarter of it each side. No window: the target +- 10 %.
+Scale ladder_scale(int target_mv, charger_test::PassBand b);
+// A sweep: its whole point range, a twentieth (at least 200 mV) each side; the set point's tick and window move, the axis does not.
+Scale sweep_range_scale(int lo_mv, int hi_mv);
+// No row to zoom on (an interlude, a handshake): 0 .. 108 % of the plan's top.
 Scale sweep_scale(int hi_mv);
-// The row of mv in a graph of h rows (0 = top), clamped to the graph.
-int row_of(int mv, Scale s, int h);
-// The band's rows top..bottom (inclusive), at least kBandMinRows tall around its middle.
-inline constexpr int kBandMinRows = 3;
-struct Rows { int top = 0, bottom = -1; };
-Rows band_rows(int lo_mv, int hi_mv, Scale s, int h);
+// A step walk zooms to its own path: anchor (its base) .. kStepWalkCount quanta above, two quanta either side. walk_fits: the path
+// measured from base (a quantum of slack each side) stays on the scale; else re-anchor.
+Scale walk_scale(int anchor_mv, unsigned step_mv);
+bool walk_fits(Scale s, int base_mv, int step_mv);
 
-// A sweep's x axis is its setpoint: column c of w stands for set_at(c); a setpoint lands in col_of(). lo < hi.
-int col_of(int set_mv, int lo_mv, int hi_mv, int w);
-int set_at(int col, int lo_mv, int hi_mv, int w);
+// The window line under the hero: min ... set ... max. Fixed-voltage rows read absolute bounds ("8.70", "9.00", "9.15"); PPS / AVS
+// rows (holds, walks, sweeps) offsets from the set ("-1.44", "14.40", "+0.25"). A range with no target (VOOC) reads its bounds and
+// no set. Volts to 10 mV.
+bool bounds_as_offsets(const charger_test::Step &s);
+struct Bounds {
+    StrBuf<8> lo, set, hi;   // set empty: no target
+};
+void put_bounds(Bounds &out, int target_mv, charger_test::PassBand b, bool offsets);
+// Where a reading sits against the window: -1 below, 0 inside, +1 above (the crossed bound turns red once judged).
+int side(int mv, charger_test::PassBand b);
+// A reading is judged once the charger should be there: a sweep at every point, a walk once its base is recorded (moving), a
+// fixed step once it holds. A baseline or a Request in flight is not a miss.
+constexpr bool judged(int vbus_mv, charger_test::State st, bool moving) {
+    return vbus_mv >= 0 && (moving || st == charger_test::State::Holding);
+}
 
 // The run strip: "done/total" (font 16, x6), the pass / fail / skip counters (a 12 px verdict glyph, then the number) and the clock
 // right-aligned at w - 6. A wide strip drops the counters' numbers, then the clock, to the 12 px font (tier 1, 2).
@@ -58,8 +72,10 @@ struct Strip {
 Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], uint32_t secs, int w);
 void put_clock(StrBufBase &out, uint32_t secs);   // m:ss
 
-// The word top-left of the graph: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.
+// The phase line's word: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.
 const char *phase_word(charger_test::State st, charger_test::Interlude il, bool sweep);
+// The same, but a step walk in flight reads "Walk n/5": the quanta moved so far out of kStepWalkCount (0 = at its base).
+void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, const charger_test::WalkLive &w);
 inline constexpr int kPhaseCells = 10;      // "Charger ID"
 
 }  // namespace k2::runview

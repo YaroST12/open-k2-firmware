@@ -51,26 +51,7 @@ void put_limit(StrBufBase &out, Limit l) {
     out.put(K2_P(" max"));
 }
 
-void put_target(StrBufBase &out, int target_mv, ct::PassBand b) {
-    if (!b.centred) {
-        pg::put_exact_unit(out, static_cast<uint32_t>(round10(b.lo)));
-        out.put_char('-');
-        pg::put_exact_unit(out, static_cast<uint32_t>(round10(b.hi)), 'V');
-        return;
-    }
-    out.put("\xe2\x97\x8e");   // the target mark
-    pg::put_exact_unit(out, static_cast<uint32_t>(std::max(target_mv, 0)), 'V');
-    const int up = round10(b.hi - target_mv), dn = round10(target_mv - b.lo);
-    if (up == dn) {
-        out.put("\xc2\xb1");
-        pg::put_exact_unit(out, static_cast<uint32_t>(std::max(up, 0)));
-        return;
-    }
-    out.put_char('+');
-    pg::put_exact_unit(out, static_cast<uint32_t>(std::max(up, 0)));
-    out.put_char('-');
-    pg::put_exact_unit(out, static_cast<uint32_t>(std::max(dn, 0)));
-}
+int target_decimals(int set_mv, unsigned step_mv) { return step_mv < 100 || set_mv % 100 ? 2 : 1; }
 
 void put_err(StrBufBase &out, int err_mv) {
     out.put("\xce\x94");
@@ -81,44 +62,65 @@ void put_err(StrBufBase &out, int err_mv) {
     else out.put_fixed(round10(a), 2).put_char('V');
 }
 
-Scale step_scale(int target_mv, ct::PassBand b) {
-    const bool band = b.lo <= b.hi;
-    const int margin = std::max(target_mv / 20, band ? (b.hi - b.lo) / 10 : 0);
-    int lo = target_mv * 55 / 100, hi = target_mv * 120 / 100;
-    if (band) {
-        lo = std::min(lo, b.lo - margin);
-        hi = std::max(hi, b.hi + margin);
+Scale ladder_scale(int target_mv, ct::PassBand b) {
+    int lo, hi;
+    if (b.hi < b.lo) {
+        lo = target_mv - target_mv / 10;
+        hi = target_mv + target_mv / 10;
+    } else if (!b.centred) {
+        lo = b.lo - (b.hi - b.lo) / 4;
+        hi = b.hi + (b.hi - b.lo) / 4;
+    } else {
+        lo = target_mv - (target_mv - b.lo) * 12 / 5;
+        hi = target_mv + (b.hi - target_mv) * 12 / 5;
+    }
+    if (hi - lo < 200) {
+        const int mid = (lo + hi) / 2;
+        lo = mid - 100;
+        hi = mid + 100;
     }
     lo = std::max(lo, 0);
-    return {lo, std::max(hi, lo + 1000)};
+    return {lo, std::max(hi, lo + 200)};
+}
+Scale sweep_range_scale(int lo_mv, int hi_mv) {
+    const int m = std::max(200, (hi_mv - lo_mv) / 20);
+    return {std::max(lo_mv - m, 0), hi_mv + m};
+}
+Scale walk_scale(int anchor_mv, unsigned step_mv) {
+    const int q = static_cast<int>(step_mv);
+    return {std::max(anchor_mv - 2 * q, 0), anchor_mv + (static_cast<int>(ct::kStepWalkCount) + 2) * q};
+}
+bool walk_fits(Scale s, int base_mv, int step_mv) {
+    return base_mv - step_mv >= s.lo_mv && base_mv + (static_cast<int>(ct::kStepWalkCount) + 1) * step_mv <= s.hi_mv;
 }
 Scale sweep_scale(int hi_mv) { return {0, std::max(hi_mv * 108 / 100, 1000)}; }
 
-int row_of(int mv, Scale s, int h) {
-    const int span = std::max(s.hi_mv - s.lo_mv, 1);
-    const int v = std::clamp(mv, s.lo_mv, s.hi_mv) - s.lo_mv;
-    return std::clamp((h - 1) - (v * (h - 1) + span / 2) / span, 0, h - 1);
+bool bounds_as_offsets(const ct::Step &s) {
+    return s.algorithm == ct::Algorithm::Pps || s.algorithm == ct::Algorithm::SprAvs || s.algorithm == ct::Algorithm::EprAvs;
 }
 
-Rows band_rows(int lo_mv, int hi_mv, Scale s, int h) {
-    Rows r{row_of(hi_mv, s, h), row_of(lo_mv, s, h)};
-    if (r.bottom - r.top + 1 < kBandMinRows) {
-        const int mid = (r.top + r.bottom) / 2;
-        r.top = std::max(mid - kBandMinRows / 2, 0);
-        r.bottom = std::min(r.top + kBandMinRows - 1, h - 1);
+void put_bounds(Bounds &out, int target_mv, ct::PassBand b, bool offsets) {
+    out.lo.clear();
+    out.set.clear();
+    out.hi.clear();
+    if (b.hi < b.lo) return;
+    if (!b.centred || target_mv <= 0) {   // a range with no target: its bounds as they are
+        out.lo.put_fixed(round10(std::max(b.lo, 0)), 2);
+        out.hi.put_fixed(round10(std::max(b.hi, 0)), 2);
+        return;
     }
-    return r;
+    out.set.put_fixed(round10(target_mv), 2);
+    if (!offsets) {
+        out.lo.put_fixed(round10(std::max(b.lo, 0)), 2);
+        out.hi.put_fixed(round10(b.hi), 2);
+        return;
+    }
+    const int dn = round10(std::max(target_mv - b.lo, 0)), up = round10(std::max(b.hi - target_mv, 0));
+    out.lo.put_char('-').put_fixed(dn, 2);
+    out.hi.put_char('+').put_fixed(up, 2);
 }
 
-int col_of(int set_mv, int lo_mv, int hi_mv, int w) {
-    const int span = std::max(hi_mv - lo_mv, 1);
-    const int v = std::clamp(set_mv, lo_mv, hi_mv) - lo_mv;
-    return std::clamp((v * (w - 1) + span / 2) / span, 0, w - 1);
-}
-int set_at(int col, int lo_mv, int hi_mv, int w) {
-    if (w <= 1) return lo_mv;
-    return lo_mv + (col * (hi_mv - lo_mv) + (w - 1) / 2) / (w - 1);
-}
+int side(int mv, ct::PassBand b) { return mv < b.lo ? -1 : mv > b.hi ? 1 : 0; }
 
 void put_clock(StrBufBase &out, uint32_t secs) {
     out.put_u32(secs / 60).put_char(':');
@@ -163,6 +165,11 @@ const char *phase_word(ct::State st, ct::Interlude il, bool sweep) {
     case ct::State::Idle: break;
     }
     return "";
+}
+
+void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w) {
+    if (!w.active || il != ct::Interlude::None) { out.put(phase_word(st, il, sweep)); return; }
+    out.put(K2_P("Walk ")).put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
 }
 
 }  // namespace k2::runview

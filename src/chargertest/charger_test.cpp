@@ -1337,7 +1337,9 @@ static int rail_start_mv(std::span<const Step> steps, size_t index) {
 }
 PassBand Runner::band_now() const {
     if (index_ >= count_) return {};
-    return pass_band(steps_[index_], from_mv_, rail_start_mv({steps_.data(), count_}, index_));
+    Step s = steps_[index_];
+    if (is_step_walk(s)) s.mv = walk_mv_;
+    return pass_band(s, from_mv_, rail_start_mv({steps_.data(), count_}, index_));
 }
 bool Runner::band_ok(const Step& s, const Input& in, uint32_t gap) {
     if (!averages_band(s)) {
