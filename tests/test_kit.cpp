@@ -998,6 +998,50 @@ static void test_result_grid() {
     CHECK_EQ(g.first(), 0);
 }
 
+// All nine verdicts round-trip through the grid's per-cell verdict memory: a verdict-only repaint from any verdict to any other, on
+// a middle cell and on the fifth, beside cells that are Noted (the last value), paints what a whole repaint paints. (3 bits a cell
+// read Noted back as Pending and spilled its high bit into the next cell: a Pending -> Noted change on cell 4 painted nothing.)
+struct VerdictRow {
+    kit::Verdict v[kit::kResultMaxCells] = {};
+};
+static void verdict_row_fn(void *ctx, int, kit::ResultRowSpec &out) {
+    const auto *m = static_cast<const VerdictRow *>(ctx);
+    static constexpr const char *kLabel[kit::kResultMaxCells] = {"5V", "9V", "12V", "15V", "20V"};
+    out.label = "Row";
+    out.n = kit::kResultMaxCells;
+    for (int k = 0; k < kit::kResultMaxCells; k++) out.cells[k] = {m->v[k], kLabel[k], ""};
+}
+static void test_result_grid_all_verdicts_round_trip() {
+    constexpr int kVerdicts = int(kit::kVerdictCount);
+    unsigned bad = 0, painted_none = 0;
+    for (const int cell : {2, 4}) {
+        for (int a = 0; a < kVerdicts; a++) {
+            for (int b = 0; b < kVerdicts; b++) {
+                if (a == b) continue;
+                VerdictRow m;
+                for (auto &v : m.v) v = kit::Verdict::Noted;
+                m.v[cell] = kit::Verdict(a);
+                lcd::fill(kBase);
+                kit::ResultGrid g;
+                g.init(kSurf, 100, 222, verdict_row_fn, &m);
+                g.set_count(1);
+                g.draw();
+                m.v[cell] = kit::Verdict(b);
+                painted_none += g.draw_some(1 << 20) == 0;
+                const auto delta = snap();
+                lcd::fill(kBase);
+                kit::ResultGrid whole;
+                whole.init(kSurf, 100, 222, verdict_row_fn, &m);
+                whole.set_count(1);
+                whole.draw();
+                bad += changed_in(delta, snap(), 0, 240) != 0;
+            }
+        }
+    }
+    CHECK_EQ(painted_none, 0u);
+    CHECK_EQ(bad, 0u);
+}
+
 // draw_some: pieces of at most a budget, a verdict-only change repaints just its cells, `prefer` goes first.
 static void test_result_grid_budgeted() {
     GridModel m;
@@ -1046,7 +1090,7 @@ static void test_result_grid_budgeted() {
     CHECK_EQ(g3.pending(), true);
     CHECK_EQ(px(100, 166 + 5) != kBase, 1);             // row 2 (y166..) painted
     CHECK_EQ(px(100, 100 + 5), kBase);                  // row 0 waits
-    // A Partial cell goes through the delta path like any verdict (3 bits per cell hold it): the pixels equal a whole repaint,
+    // A Partial cell goes through the delta path like any verdict (the base-9 cell memory holds it): the pixels equal a whole repaint,
     // the bar included, and what it costs is the cell, not the row.
     GridModel mp;
     mp.n = 8;
@@ -1985,6 +2029,7 @@ int main() {
     test_result_rows_cover_their_box_when_scaled();
     test_result_grid();
     test_result_grid_budgeted();
+    test_result_grid_all_verdicts_round_trip();
     test_result_grid_sync_dots();
     test_result_grid_sync_dots_while_rows_change_shape();
     test_result_grid_frame_on_passed_cells();

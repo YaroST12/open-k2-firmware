@@ -390,7 +390,14 @@ void Engine::measure_done(const Snapshot& s, std::uint32_t now) {
         judge_move({tgt_pos_, prog().kind == ProgKind::Avs, cls_, from_mv_, tgt_mv_}, o, e, s, slot ? *slot : scratch);
         // Not inside the new band by the end of the window (an unloaded fall can be slow): the next move starts once VBUS is there, and
         // its monotonic check has no level to compare with.
-        if (!o.band.seen && !o.settled) { prev_valid_ = false; go(tgt_pos_, tgt_mv_, After::PpsNext, now); return; }
+        // The contract is already the new level while VBUS still falls from the old one: the guard keeps the old level until Settle
+        // sees the new band, or its kSettleMaxMs runs out (then VBUS still over the new level's limit is the overvoltage stop).
+        if (!o.band.seen && !o.settled) {
+            prev_valid_ = false;
+            go(tgt_pos_, tgt_mv_, After::PpsNext, now);
+            if (from_mv_ > allowed_mv_) allowed_mv_ = from_mv_;
+            return;
+        }
         prog_next(now);
         return;
     }
@@ -858,7 +865,7 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (s.vbus_mv > std::int32_t(pd::overcap_abort_mv(env_->cap_mv()))) { finish(Stop::Overvoltage, now); return false; }
     const std::int32_t allowed = (ph_ == Ph::Settle || ph_ == Ph::Goto || ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand)
                                      ? allowed_mv_ : top_mv_;
-    if (s.vbus_mv > allowed + allowed / 10 + 1000) {
+    if (s.vbus_mv > ov_limit_mv(allowed)) {
         if (++ov_polls_ >= kOvPolls) { finish(Stop::Overvoltage, now); return false; }
     } else {
         ov_polls_ = 0;
@@ -928,7 +935,12 @@ void Engine::poll(std::uint32_t now) {
                 return;
             }
             band_since_ = 0;
-            if (now - phase_t_ > kSettleMaxMs) { env_->on_note(K2_P("level not settled")); after(s, now); }
+            if (now - phase_t_ > kSettleMaxMs) {
+                // Still over the level's own guard (a fall that never came down, the old level held for it until now): overvoltage.
+                if (s.vbus_mv > ov_limit_mv(level_mv(tgt_pos_, tgt_mv_))) { finish(Stop::Overvoltage, now); return; }
+                env_->on_note(K2_P("level not settled"));
+                after(s, now);
+            }
             return;
         case Ph::Measure: {
             if (!sent_) { (void)send(now); return; }

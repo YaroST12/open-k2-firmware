@@ -18,6 +18,7 @@ Risk marks: **HV** = can raise or hold a voltage above 5 V; **FLASH** = writes f
 Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under `third_party/` are C).
 
 ## Verified on hardware
+- **Running ladder2, draw protocol, spec settle / slow-fall guard** (2026-11-28, 1.3.0-329-152cfc36, UGREEN ISMARTWARE 65 W 2FE6:0000 straight on the K2, no load, runs/2026-11-28-ugreen-qa). Deep run 42 pass / 0 fail / 18 skip, card 3 (60 steps). Running: end labels 2 decimals at the axis ends (10.08/7.92, 21.80/4.20), no overlap, no empty ladder, no stale glyph fragments over 50 screenshots; "Spec n/N" per family; framed passed PD cell dim. Spec stage end done, no Overvoltage after the PPS 11 -> 3.3 V fall (24 pass, 1 fail: PPS PS_RDY 31.0 / 35.9 ms vs 27 ms). memory: stack low 7416 B free, irq 1432 B. User watched a second Deep run: no red flash on the 20 -> 5 V spec moves. Home under a power bank load (15.07 V, 0.33 A, inline): hero 4.986 / 4.911 W tracks state 5.00 / 4.93 W, Max/Peak line live (runs/2026-11-28-home-load); OnePlus 15 charging inline over PPS 3.3-11 V 4 A, the phone ramping 7.06 -> 7.35 V at ~25 W: hero (V and W modes, two rotations) tracks the readings, Max/Peak and the PD request cell (7.78 -> 7.98 V 3.5 A) live, no frozen value (runs/2026-11-28-home-op15). Seen: the progress total went N/53 -> N/52 at the spec stage.
 
 - **`k2/bugfix-sweep` on Anker IQ3 (`1.3.0-211-417890e5`)** (2026-11-26, `417890e5`, K2 on Anker IQ3 60 W `5/9/15/20 V 3 A` + `PPS 3.3-16 V 3 A` with `inline: false`, `runs/hw-bugfix-sweep`). Verified: flash with backup (`runs/k2-backup-20261126T182913Z`); `hw_smoke.py --no-flash` **15/15 PASS** (65 log lines 0 `[FAULT]`, INA226 / VDD `3307 mV` / MCU `51.2 C`, 7 page screenshots, presses, fake PDOs); `SharePage` on Card #4 (`card4-qr-link.png` shows `"Scan: full results"` with no `1/2`, while `card4-qr-k2.png` shows `"XIAOMI 100W 1/2"`); `QrTestPage` (`qrtest 18 2`, `qrtest.png` `25,470 B`); `pd-limit` `(d)` Cut choice `keep 20V 0.25A` persists across `pd-limit off` and UI re-entry (`limit-confirm-keep.png`, `limit-confirm-persisted.png`, `CONFIRM` unclipped); `charger-sweep-depth phone` + `charger-level deep` on Anker IQ3 completed `49/49` steps (`Card #23 ANKER 60W`, `fp=1295E188`, `291A:0000`, `runs=2`, `PPS 3.3-16V 3A` whole range `err +61/+79/+127 mV`, peak `16.2 V` at `16.0 V`, `cards steps 23` plain + JSON); `memory` `stack low 10064 B free` of `14016 B` (`13608 B` now, `irq stack low 1152 B`, `static RAM 80.9/96.0 KB`, `firmware 745.8/750.0 KB`, `slowest save 116 ms`). Not exercised in this run: `Sink sheet Ready, EPR` (no EPR charger / inline sink), live `"No PD offers seen"` (Anker IQ3 offers PD), `pd-limit` `(a)` landscape rotation & `(c)` `[LIM]` log line, and discharged 2S phone `13.0->13.1 V` capture.
 - **Report cards VID/PID capture & screenshot readback** (fixed `2e6e67da`, `e844e8de`, `84538956`; verified 2026-11-26 on `1.3.0-199-ad1386e6`, `runs/hw-deep-140w` and `hw_smoke.py`). Charger VID/PID is stored on cards (`2717:0000` on Card #4) and Cards list/Detail/Group screenshots render cleanly without starving the scratch arena.
@@ -113,7 +114,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   307 px off a whole render, in the grid's partly visible last row. With the stub answering Ok (timing as before) it is exact, so
   the fix was in the stub, not the page; the incremental path that missed the row is not found. Reproduce: make
   `request_revision()` in tests/ui_stubs.cpp return `pd::Err::Busy` and run the census.
-
+- **LCD washed out grey on this K2** (2026-11-28, 1.3.0-329, user): the panel went grey / washed out; pressing a corner of the display changes it, it came back by itself. No display / backlight code changed in that batch: reads as hardware (panel flex or connector). Watch for it; screenshots cannot show it.
 - **Home hero never finishes a repaint during a PPS ramp** (2026-11-28, host, present on 32fbb9d0): in `test_ui_flow_trend`
   Ramp (5 V to 20 V, 100 mV per 100 ms tick, one paint pass per tick) `ui.painting()` stayed true on all 150 frames and the
   hero kept its frame-2 reading (2.090 W for 56.7 W). Cause: not a restarting slice; the hero's delta paint went head, arrow,
@@ -128,14 +129,6 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   above, holding the feed until `painting()` drained still left 905 px off a whole render (rot 0, x 128..223 y 48..61, the hero
   trend). Suspect `commit_qty_cell`'s strip catch-up: `steps = (cur - first + n) % n` drops whole laps when the unpainted
   lag reaches the sweep width. Not reproduced after the fix (held renders exact); a sweep part starved for >= 110 steps would.
-- **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
-  oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
-  Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
-- **PD spec engine: Overvoltage stop on a slow PPS fall** (2026-11-28, host only, not HW verified): with VBUS following at 6 V/s
-  (an unloaded output) through the whole spec stage, the PPS series stops on Overvoltage after the 11 -> 3.3 V move. Reading: a
-  measured move that misses its band calls `go()` (src/pdspec/engine.cpp, PpsNext), which re-arms `allowed_mv_` from the snapshot's
-  new contract (3.3 V) while VBUS is still near 10.4 V, so the guard (+10 % +1 V, 3 polls) trips. Candidate: keep the higher of
-  `allowed_mv_` and the new level until VBUS is in band. `test_a_spec_point_is_judged_once_settled` ramps only its fall and drop phases.
 - **UI QA leftovers 2026-11-26** (1.3.0-128, runs/uikit-hw/qa): Detail and Lines rail title cells are grey (ring view pages), not navy + cyan like the place pages: decide whether 2.18 covers them (2.18 is pinned for the user's visual review). The Numbers/Detail rail keeps `R --` in one telemetry slot. After a flash mid-contract the Link page says `Source never offered PD` at 19.7 V (Type-C) and `pd-rescan` did not recover the caps: wording fixed in `e96dc4b4` (`k2/fix-pd-sink-ui`, host-tested, not verified on hardware) to `No PD offers seen` (`include/k2/ui/text/connection.hpp`, `test_ui_connection_page` across 4 rotations); `pd-rescan` cap recovery stays open.
 - **PD Limit: open items** (2026-11-26, after the k2/limitui verify on 1.3.0-93; runs/limitui-hw/qa). Fixed in `bcf3b23e` (`k2/fix-pd-limit`): (d) Cut choice persists in `UiContext::Remembered::lim_keep_cut` across off/on cycles (**verified on hardware** `1.3.0-211-417890e5`, `runs/hw-bugfix-sweep/limit-confirm-persisted.png`); host-tested, not yet verified on hardware: (a) landscape strike-through (`kit::draw_strike()`) and tallest Confirm + Cut layout (`test_kit`, `test_ui_pages`) and (c) `[LIM] t=%u armed: %s` logging `pd::lim_label()` when `limit_mw == 0` (`fusb302_cold.cpp`, `tools/logdb.json` id 803, `test_fusb302_scan`). Still open: (a) `k2_remote` rotation setter; (b) under a 15 V limit the laptop holds 15.13 V at 0 mA (charges at 20 V), no hint on screen; (e) Black Box grouping still unchecked.
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
@@ -1538,6 +1531,18 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   screenshot shows a judged Δ (a newer reading on a due beat is fine) and the next one no dim Δ; a mid-run rotation;
   heartbeat `stack_free` after the run. Seen on host, unchanged by this branch: a sweep point that moves in the latch's tick
   pairs the new point with the last reading (red Δ for one beat).
+- **PD spec engine: no Overvoltage stop on a slow PPS fall; ResultGrid keeps Noted** (`k2/spec-ov-verdict`, 90f60b37 and
+  468d21f8 on 56377760, 2026-11-28; host tests and ARM build only, **not HW verified**). (1) A measured PPS move that misses its
+  band in the capture window (VBUS falling at 6 V/s, unloaded) re-armed the guard from the new contract (3.3 V) while VBUS was
+  near 10.4 V: the guard now keeps the move's old level until Settle sees the new band; a Settle timeout (12 s) with VBUS still
+  over the level's guard is the Overvoltage stop. A jump above the old level + 10 % + 1 V still stops within the guard's polls
+  (`test_pdspec_engine` slow_pps_fall_keeps_the_old_guard); `test_a_spec_point_is_judged_once_settled` ramps VBUS through the
+  whole stage. The runner's own guards (OverCap, CableLimit) are absolute ceilings, no per-step re-arm. (2) `kit::ResultGrid`
+  stored each cell's verdict in 3 bits: Noted (8) read back as Pending and a verdict-only change to Noted could paint nothing;
+  now base-9 digits in the same 16 bits (`test_kit` all verdict pairs). Check on hardware: a Deep run with no load on a charger whose
+  PPS output falls slowly when unloaded passes the PPS series of the spec stage without an Overvoltage stop. Behaviour change: any
+  setup level whose VBUS stays over its guard after the 12 s Settle now ends the run on Overvoltage.
+
 - **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
   **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
   cause. Fields, Home qty digits and `kit::Ladder` send only what changed (`glyph_change_box`, Ladder column and rezoom

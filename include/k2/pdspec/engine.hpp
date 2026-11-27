@@ -205,6 +205,8 @@ inline constexpr std::uint32_t kPostLargeEprUs = 1100000;   // ... an EPR AVS on
 inline constexpr std::int32_t kLoadAbortMa = 100;
 inline constexpr std::uint8_t kLoadPolls = 5;
 inline constexpr std::uint8_t kOvPolls = 3;
+// The step guard: VBUS over a level + 10 % + 1 V for kOvPolls polls is an overvoltage stop (an overshoot spike stays a measurement).
+constexpr std::int32_t ov_limit_mv(std::int32_t level_mv) { return level_mv + level_mv / 10 + 1000; }
 inline constexpr std::int32_t kMonoAllowMv = 8;          // a 20 mV step may read this much the wrong way (monitor noise)
 inline constexpr std::int32_t kRestoreMaxMv = 5500;      // a 5 V restore is confirmed at or under this
 inline constexpr std::uint32_t kSuspectAcceptUs = 300;   // an edge-stamp Accept faster than this is not credible
