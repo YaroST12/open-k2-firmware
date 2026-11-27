@@ -24,6 +24,8 @@ K2_HOT Rect ContentViewport::native_rect(Rect source, int cell_offset) {
             static_cast<int16_t>(std::min<int>(source.h, d.y + d.h - y))};
 }
 
+K2_HOT bool ContentViewport::to_panel() { return (active ? active->previous_ : lcd::get_sink()) == nullptr; }
+
 K2_HOT bool ContentViewport::stretched() { return active && lcd::get_sink() != active->previous_; }
 
 K2_HOT bool ContentViewport::scaled() {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/gfx.hpp"
+#include <algorithm>
 #include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/blend.hpp"
@@ -40,6 +41,13 @@ K2_HOT const uint16_t (&cached_blend_lut(uint16_t fg, uint16_t bg))[16] {
 
 K2_HOT void emit_lcd_row(const uint16_t *row, int n, void *) {
     lcd::stream_pixels({row, static_cast<std::size_t>(n)});
+}
+
+// Columns [c0, c0 + n) of each rendered row: the damage box of one field cell.
+struct Slice { int c0, n; };
+K2_HOT void emit_lcd_slice(const uint16_t *row, int, void *ctx) {
+    const Slice &sl = *static_cast<const Slice *>(ctx);
+    lcd::stream_pixels({row + sl.c0, static_cast<std::size_t>(sl.n)});
 }
 }  // namespace
 
@@ -144,6 +152,45 @@ K2_HOT void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, 
 }
 
 namespace {
+// The ink box of an ASCII key's glyph in its cell (inclusive cell pixels, rows from the line-box top), or false for a key
+// with no ink (a space) or no ASCII glyph. The fonts keep every glyph inside its advance cell, so outside this box the cell is
+// background whatever the key.
+struct Box { int x0, y0, x1, y1; };
+K2_HOT bool ink_box(const Font &f, char key, Box &b) {
+    if (static_cast<unsigned char>(key) >= 0x80) return false;
+    const Glyph *g = find_glyph(f, static_cast<unsigned char>(key));
+    if (!g || !g->w || !g->h) return false;
+    b = {g->left, f.ascent - g->top, g->left + g->w - 1, f.ascent - g->top + g->h - 1};
+    return true;
+}
+
+// Text damage of one changed cell: only the union of the old and the new glyph's ink boxes can differ (same font, colours and
+// place; every other pixel of the cell is background in both), so only that box is rendered and sent. Digit pairs: 47 % of a
+// 24 px cell, 72 % of a 48 px one (runs/draw-protocol/glyphstat.cpp). Same panel mapping as gfx_text with the cell offset.
+K2_HOT void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, int cell, char was, char now,
+                              uint16_t fg, uint16_t bg) {
+    Box a{}, b{};
+    const bool ha = ink_box(f, was, a), hb = ink_box(f, now, b);
+    if (!ha && !hb) return;   // two inkless keys (a space for a fold of the same glyph): nothing to send
+    Box u = ha ? a : b;
+    if (ha && hb) u = {std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1), std::max(a.y1, b.y1)};
+    const int rows = std::min<int>(f.height, s.h - y);
+    const Rect native = ContentViewport::native_rect(
+        {static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), static_cast<int16_t>(f.adv), static_cast<int16_t>(rows)},
+        cell * f.adv);
+    u.x0 = std::max(u.x0, 0); u.y0 = std::max(u.y0, 0);
+    u.x1 = std::min<int>(u.x1, native.w - 1); u.y1 = std::min<int>(u.y1, native.h - 1);
+    if (u.x0 > u.x1 || u.y0 > u.y1) return;
+    ContentViewport::Pause unscaled_glyphs;
+    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
+    Slice sl{u.x0, u.x1 - u.x0 + 1};
+    lcd::stream_begin(static_cast<uint16_t>(native.x + u.x0), static_cast<uint16_t>(native.y + u.y0),
+                      static_cast<uint16_t>(native.x + u.x1), static_cast<uint16_t>(native.y + u.y1));
+    render_rows_fast(f, std::string_view(&now, 1), u.y0, u.y1 + 1, f.adv, lut, emit_lcd_slice, &sl);
+    lcd::stream_end();
+    K2_TEXT_DRAWN(f, std::string_view(&now, 1), s.x + x + cell * f.adv, s.y + y, native.x, native.y, f.adv, rows, -1);
+}
+
 // One diff key per cell: ASCII as is, a wider glyph folded into 0x80..0xFF (the fonts' few, the arrows and the degree sign,
 // fold apart).
 K2_HOT char cell_key(uint32_t cp) { return static_cast<char>(cp < 0x80 ? cp : 0x80 | ((cp ^ (cp >> 7)) & 0x7F)); }
@@ -180,9 +227,20 @@ K2_HOT void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y
         while (last >= first && next[last] == cur[last]) last--;
         if (first > last) return;                       // nothing changed
     }
-    for (int i = 0; i < chars; i++) cur[i] = next[i];
+    // A valid ASCII field that fits its surface, drawn to the panel: only the changed cells, each only where its glyphs differ.
+    // A capture sink or the erase replay redraws whole (their pass owns every pixel), as does a wider glyph (folded key).
+    bool damage = valid && x >= 0 && y >= 0 && x + chars * f.adv <= s.w && y < s.h && ContentViewport::to_panel() && !lcd::get_erase();
+    for (int i = first; damage && i <= last; i++)
+        damage = static_cast<unsigned char>(cur[i]) < 0x80 && static_cast<unsigned char>(next[i]) < 0x80;
+    char was[FieldBase::kMaxChars];
+    for (int i = 0; i < chars; i++) { was[i] = cur[i]; cur[i] = next[i]; }
     valid = true;
     K2_FIELD_SCOPE(static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(&f)) * 31u + static_cast<unsigned>((s.x + x) * 257 + s.y + y));
+    if (damage) {
+        for (int i = first; i <= last; i++)
+            if (was[i] != next[i]) paint_cell_damage(s, f, x, y, i, was[i], next[i], fg, bg);
+        return;
+    }
     if (ascii) {
         gfx_text(s, f, x, y,
                  std::string_view(next + first, static_cast<size_t>(last - first + 1)), fg, bg,

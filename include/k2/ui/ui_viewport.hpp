@@ -35,6 +35,9 @@ public:
     // compose a stretched rectangle pixel by pixel in panel space (home_cell paint()).
     static int source_x(int panel_x);
     static int source_y(int panel_y);
+    // True when what is drawn now lands on the panel itself: no capture sink under the viewport (or under nothing). Retained
+    // damage paints (a field sending only its changed glyph boxes) only hold against what the panel shows.
+    static bool to_panel();
     // Panel-space band of the underlying sink (unwraps an active ContentViewport if needed).
     static bool panel_band(uint16_t& first, uint16_t& last);
 
