@@ -1,2 +1,2 @@
 # arm-none-eabi-size of build/open_k2.elf (one image, all USB modes); update with `python3 tools/gate.py --update-baseline`
-text=755764 data=4 bss=107516
+text=756516 data=4 bss=109656
