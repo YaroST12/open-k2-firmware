@@ -3025,7 +3025,7 @@ static void test_a_pd_line_opens_its_own_steps() {
         fixture();
         g_stub.caps.spec_rev = 2; g_stub.caps.epr = epr;
         g_stub.vbus_ceiling_mv = 36000;   // a converter that follows every request: clean renders
-        if (epr) g_stub.cable_limits = {.max_mv = mode == 2 ? 20000u : 50000u, .max_ma = 5000, .observed = true};
+        if (epr) g_stub.cable_limits = {.max_mv = static_cast<std::uint16_t>(mode == 2 ? 20000 : 50000), .max_ma = 5000, .observed = true};
         g_stub.caps.num_pdos = 9;
         for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(offer[i]);
         Ui ui;
