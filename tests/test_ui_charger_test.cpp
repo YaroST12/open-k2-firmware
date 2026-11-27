@@ -5309,12 +5309,14 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
-    unsigned swing = 0;
+    unsigned swing = 0, lag = 0;
     const auto tick = [&](uint32_t t) {
         const auto& r = ui.charger_test_results();
         const ct::WalkLive w = r.walk_live();
         const ctsweep::Live live = r.sweep_live();
-        if (w.active) g_stub.pm.vbus_mv = w.set_mv + 40 + ((++swing & 1) ? 5 : -5);
+        lag = w.active ? lag + 1 : 0;
+        if (w.active && lag <= 4) {}   // the output still on the previous row's level: the base is not reached yet
+        else if (w.active) g_stub.pm.vbus_mv = w.set_mv + 40 + ((++swing & 1) ? 5 : -5);
         else if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
         else if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
                  (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
@@ -5342,6 +5344,7 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
         std::copy(actual.begin(), actual.end(), g_panel);
         return diff == 0;
     };
+    unsigned early_checked = 0, early_bad = 0;
     unsigned walks = 0, levels = 0, bad_phase = 0, bad_target = 0, flat = 0, after_bad = 0, after_checked = 0;
     int prev_top = -1, prev_n = -1, prev_q = 0;
     bool in_walk = false;
@@ -5363,7 +5366,15 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
             }
             continue;
         }
-        if (!in_walk) ++walks;
+        if (!in_walk) {   // the walk's first tick, VBUS still on the last row: no verdict ink before the base is there
+            ++walks;
+            tick(now += 100);
+            if (!rot && r.walk_live().base_mv < 0) {
+                ++early_checked;
+                StrBuf<24> tgt; runview::put_target(tgt, r.walk_live().set_mv, r.band_now());
+                early_bad += !graph_label_shows(tgt.view(), kDim);
+            }
+        }
         in_walk = true;
         if (int(w.n) == prev_n) continue;
         // a new level: let the tick that asked it settle (labels at once, the new columns under the budget), then read it
@@ -5392,11 +5403,13 @@ static unsigned walk_view_in(uint8_t rot, bool dump) {
             dump_screen(nm);
         }
     }
+    std::printf("[walk] early labels %u/%u wrong\n", early_bad, early_checked);
     std::printf("[walk] rot %u: %u walks, %u levels read, phase wrong %u, target wrong %u, flat stairs %u, after-walk %u/%u wrong\n",
                 unsigned(rot), walks, levels, bad_phase, bad_target, flat, after_bad, after_checked);
     CHECK_EQ(walks > 0, true); CHECK_EQ(levels >= 4 * walks, true);
     CHECK_EQ(bad_phase, 0u); CHECK_EQ(bad_target, 0u); CHECK_EQ(flat, 0u);
     CHECK_EQ(after_checked > 0, true); CHECK_EQ(after_bad, 0u);
+    if (!rot) { CHECK_EQ(early_checked > 0, true); CHECK_EQ(early_bad, 0u); }
     return walks;
 }
 static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, false); }

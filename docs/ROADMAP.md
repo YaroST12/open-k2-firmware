@@ -1489,9 +1489,9 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
-- **Running view: the PPS/AVS step walk shows its level** (`k2/running-view`, 2026-11-27; host tests and ARM build only,
+- **Running view: the PPS/AVS step walk shows its level** (`k2/running-view`, e55b48a9 + a24c0144, 2026-11-27; host tests and ARM build only,
   **not HW verified**). Phase word `Walk n/5`, `◎` target and `Δ` follow the walk's Request (`Runner::walk_live`, `band_now` at
-  the walk level), the graph zooms to the walk span so each quantum is a ~14-row stair, back to the normal scale on the next row.
+  the walk level; dim until the walk's base is recorded), the graph zooms to the walk span so each quantum is a ~14-row stair, back to the normal scale on the next row.
   Hero mV digits during walk/sweep: open (does not fit beside the limit line; question to the user). Check on K2: a Deep run's
   PPS and AVS walks (Baseus 140W), the stair climbs, `Walk 1/5`..`5/5`, no full-graph repaint per level.
 

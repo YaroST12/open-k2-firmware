@@ -3211,8 +3211,8 @@ void ChargerTestPage::graph_labels(int32_t vbus, PaintSlice &bg) {
         lo = b.lo;
         hi = b.hi;
     }
-    // a sweep or walk is judged at every level it asks; a fixed step once it holds
-    const bool moving = g.sweep || (g.walk && walk.active);
+    // a sweep is judged at every point, a walk once its base is recorded (VBUS left the last row), a fixed step once it holds
+    const bool moving = g.sweep || (g.walk && walk.active && walk.base_mv >= 0);
     const bool band = hi >= lo && (!g.sweep || target > 0);
     if (band) {
         // judged only once the charger should be there: a baseline or a request in flight is not a miss
