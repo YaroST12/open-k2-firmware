@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <string>
+#include <utility>
 #include <dlfcn.h>
 #include <execinfo.h>
 
@@ -42,8 +44,72 @@ std::map<Stack, TraceCount> g_trace;
 Stack g_stack{};
 bool g_trace_on = std::getenv("K2_OVERDRAW_TRACE") != nullptr;
 
+// Paint census (lcd_census_*, tests/fake_lcd.h): per (label, call stack of the stream window), what its pixels did to the panel.
+// bbox / rows: what a window would cost if only the bounding box of its changed pixels, or only its changed rows (full window
+// width), went out: the ceilings of a per-window diff rectangle and of a row-skipping stream.
+struct CensusCount {
+    unsigned long long sent = 0, same = 0, churn = 0, erase = 0, clear = 0, fill = 0, windows = 0, dead = 0, bbox = 0, rows = 0;
+};
+// tile8 / tile16: px of the 8x8 / 16x16 tiles holding a net change (the floor of a tile-hash scheme), runs16: their horizontal runs
+// (one window each).
+struct FrameCount {
+    unsigned long long frames = 0, sent = 0, net = 0, max_sent = 0, max_net = 0, windows = 0, tile8 = 0, tile16 = 0, runs16 = 0;
+    std::uint32_t hash = 2166136261u;   // FNV-1a over the panel at every frame end: two schemes that show the same frames match
+};
+bool g_census_on;
+const char *g_census_label = "-";
+std::map<std::pair<std::string, Stack>, CensusCount> g_census;
+std::map<std::string, FrameCount> g_census_frames;
+CensusCount *g_cwin;                           // the open window's row
+unsigned long long g_cwin_sent, g_cwin_same;   // the open window's pixels, and those that left the panel pixel as it was
+unsigned g_cwin_w, g_cwin_x0 = ~0u, g_cwin_y0 = ~0u, g_cwin_x1, g_cwin_y1;   // its width, and the box of its changed pixels
+std::uint8_t g_cwin_row[LCD_HEIGHT];                                           // rows of it with a changed pixel
+unsigned long long g_frame_sent, g_frame_windows;
+std::uint8_t g_frame_writes[LCD_WIDTH * LCD_HEIGHT];
+uint16_t g_frame_start[LCD_WIDTH * LCD_HEIGHT];
+
+void census_close_window() {
+    if (g_cwin && g_cwin_sent && g_cwin_same == g_cwin_sent) ++g_cwin->dead;
+    if (g_cwin && g_cwin_x0 <= g_cwin_x1) {
+        g_cwin->bbox += static_cast<unsigned long long>(g_cwin_x1 - g_cwin_x0 + 1) * (g_cwin_y1 - g_cwin_y0 + 1);
+        for (unsigned y = g_cwin_y0; y <= g_cwin_y1; ++y) if (g_cwin_row[y]) { g_cwin->rows += g_cwin_w; g_cwin_row[y] = 0; }
+    }
+    g_cwin = nullptr;
+    g_cwin_sent = g_cwin_same = 0;
+    g_cwin_x0 = g_cwin_y0 = ~0u;
+    g_cwin_x1 = g_cwin_y1 = 0;
+}
+// `count` pixels from the write pointer (as meter_write walks it), before the panel RAM takes them. px == nullptr: a fill of `color`.
+void census_write(std::uint32_t count, const std::uint16_t *px, std::uint16_t color, bool clearing) {
+    if (!g_census_on || !g_cwin) return;
+    CensusCount &c = *g_cwin;
+    c.sent += count;
+    if (g_erase) c.erase += count;
+    if (clearing) c.clear += count;
+    if (!px) c.fill += count;
+    g_cwin_sent += count;
+    g_frame_sent += count;
+    unsigned cx = g_cx, cy = g_cy;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (cx < unsigned(LCD_WIDTH) && cy < unsigned(LCD_HEIGHT)) {
+            const unsigned at = cy * LCD_WIDTH + cx;
+            const std::uint16_t v = g_erase ? 0 : px ? px[i] : color;
+            if (g_panel[at] == v) { ++c.same; ++g_cwin_same; }
+            else {
+                g_cwin_x0 = std::min(g_cwin_x0, cx); g_cwin_x1 = std::max(g_cwin_x1, cx);
+                g_cwin_y0 = std::min(g_cwin_y0, cy); g_cwin_y1 = std::max(g_cwin_y1, cy);
+                g_cwin_row[cy] = 1;
+            }
+            if (g_frame_writes[at]) ++c.churn;
+            if (g_frame_writes[at] < 255) ++g_frame_writes[at];
+        }
+        if (++cx > g_wx1) { cx = g_wx0; if (++cy > g_wy1) cy = g_wy0; }
+    }
+}
+
 // Counts `count` pixels written from the write pointer, which wraps inside the window.
-void meter_write(std::uint32_t count) {
+void meter_write(std::uint32_t count, const std::uint16_t *px = nullptr, std::uint16_t color = 0) {
+    census_write(count, px, color, g_clearing);
     if (g_clearing) {   // not metered, but the clear still owns the pixels it wrote
         for (; count; --count) {
             if (g_cx < unsigned(LCD_WIDTH) && g_cy < unsigned(LCD_HEIGHT)) g_lcd_owner[g_cy * LCD_WIDTH + g_cx] = g_lcd_windows;
@@ -164,7 +230,14 @@ void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uin
     ensure_panel();
     g_panel_sink.window(x0, y0, x1, y1);
     g_wx0 = g_cx = x0; g_wy0 = g_cy = y0; g_wx1 = x1; g_wy1 = y1;
-    if (g_trace_on) { g_stack.fill(nullptr); backtrace(g_stack.data(), kFrames); }
+    if (g_trace_on || g_census_on) { g_stack.fill(nullptr); backtrace(g_stack.data(), kFrames); }
+    if (g_census_on) {
+        census_close_window();
+        g_cwin = &g_census[{g_census_label, g_stack}];
+        ++g_cwin->windows;
+        ++g_frame_windows;
+        g_cwin_w = g_wx1 - g_wx0 + 1;
+    }
 }
 
 void stream_pixels(std::span<const std::uint16_t> px) {
@@ -176,7 +249,7 @@ void stream_pixels(std::span<const std::uint16_t> px) {
     }
     if (g_lcd_timing) t_pixels(static_cast<std::uint32_t>(px.size()), g_erase);
     g_lcd_pixels += static_cast<unsigned>(px.size());
-    meter_write(static_cast<std::uint32_t>(px.size()));
+    meter_write(static_cast<std::uint32_t>(px.size()), px.data());
     if (g_erase) {
         static const std::uint16_t black[64] = {};
         for (std::size_t i = 0; i < px.size(); i += 64)
@@ -195,7 +268,7 @@ void stream_fill(std::uint16_t color, std::uint32_t count) {
     }
     if (g_lcd_timing) t_fill(count);
     g_lcd_pixels += count;
-    meter_write(count);
+    meter_write(count, nullptr, color);
     if (g_erase) color = 0;
     g_panel_sink.fill(color, count);
 }
@@ -282,4 +355,75 @@ void lcd_meter_trace_dump(const char *label) {
         std::printf("\n");
     }
     g_trace.clear();
+}
+
+// ---- paint census ----
+void lcd_census_enable(bool on) {
+    g_census_on = on;
+    if (on) {
+        std::copy(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT, g_frame_start);
+        std::fill(g_frame_writes, g_frame_writes + sizeof g_frame_writes, std::uint8_t{0});
+        g_frame_sent = g_frame_windows = 0;
+    }
+    census_close_window();
+}
+bool lcd_census_on() { return g_census_on; }
+void lcd_census_label(const char *label) { census_close_window(); g_census_label = label; }
+void lcd_census_frame() {
+    if (!g_census_on) return;
+    census_close_window();
+    unsigned long long net = 0, tile8 = 0, tile16 = 0, runs16 = 0;
+    for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) net += g_panel[i] != g_frame_start[i];
+    auto tile_dirty = [](int tx, int ty, int n) {
+        for (int y = ty * n; y < ty * n + n; ++y)
+            for (int x = tx * n; x < tx * n + n; ++x)
+                if (g_panel[y * LCD_WIDTH + x] != g_frame_start[y * LCD_WIDTH + x]) return true;
+        return false;
+    };
+    if (net) {
+        for (int ty = 0; ty < LCD_HEIGHT / 8; ++ty)
+            for (int tx = 0; tx < LCD_WIDTH / 8; ++tx) tile8 += tile_dirty(tx, ty, 8) ? 64 : 0;
+        for (int ty = 0; ty < LCD_HEIGHT / 16; ++ty) {
+            bool prev = false;
+            for (int tx = 0; tx < LCD_WIDTH / 16; ++tx) {
+                const bool d = tile_dirty(tx, ty, 16);
+                tile16 += d ? 256 : 0;
+                runs16 += d && !prev;
+                prev = d;
+            }
+        }
+    }
+    if (g_frame_sent || net) {
+        FrameCount &f = g_census_frames[g_census_label];
+        ++f.frames;
+        f.sent += g_frame_sent;
+        f.net += net;
+        f.windows += g_frame_windows;
+        f.max_sent = std::max(f.max_sent, g_frame_sent);
+        f.max_net = std::max(f.max_net, net);
+        f.tile8 += tile8; f.tile16 += tile16; f.runs16 += runs16;
+        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) f.hash = (f.hash ^ g_panel[i]) * 16777619u;
+    }
+    std::copy(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT, g_frame_start);
+    std::fill(g_frame_writes, g_frame_writes + sizeof g_frame_writes, std::uint8_t{0});
+    g_frame_sent = g_frame_windows = 0;
+}
+void lcd_census_dump(std::FILE *out) {
+    lcd_census_frame();
+    for (const auto &[key, c] : g_census) {
+        if (!c.sent) continue;
+        std::fprintf(out, "CENSUS %s sent=%llu same=%llu churn=%llu erase=%llu clear=%llu fill=%llu windows=%llu dead=%llu bbox=%llu rows=%llu",
+                     key.first.c_str(), c.sent, c.same, c.churn, c.erase, c.clear, c.fill, c.windows, c.dead, c.bbox, c.rows);
+        for (void *a : key.second) {
+            Dl_info info;
+            if (!a || !dladdr(a, &info)) break;
+            std::fprintf(out, " %lx", static_cast<unsigned long>(static_cast<char *>(a) - static_cast<char *>(info.dli_fbase)));
+        }
+        std::fprintf(out, "\n");
+    }
+    for (const auto &[label, f] : g_census_frames)
+        std::fprintf(out, "FRAMES %s frames=%llu sent=%llu net=%llu windows=%llu max_sent=%llu max_net=%llu tile8=%llu tile16=%llu runs16=%llu hash=%u\n",
+                     label.c_str(), f.frames, f.sent, f.net, f.windows, f.max_sent, f.max_net, f.tile8, f.tile16, f.runs16, unsigned(f.hash));
+    g_census.clear();
+    g_census_frames.clear();
 }
