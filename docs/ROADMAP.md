@@ -108,6 +108,11 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **PD spec engine: Overvoltage stop on a slow PPS fall** (2026-11-28, host only, not HW verified): with VBUS following at 6 V/s
+  (an unloaded output) through the whole spec stage, the PPS series stops on Overvoltage after the 11 -> 3.3 V move. Reading: a
+  measured move that misses its band calls `go()` (src/pdspec/engine.cpp, PpsNext), which re-arms `allowed_mv_` from the snapshot's
+  new contract (3.3 V) while VBUS is still near 10.4 V, so the guard (+10 % +1 V, 3 polls) trips. Candidate: keep the higher of
+  `allowed_mv_` and the new level until VBUS is in band. `test_a_spec_point_is_judged_once_settled` ramps only its fall and drop phases.
 - **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
   oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
   Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).

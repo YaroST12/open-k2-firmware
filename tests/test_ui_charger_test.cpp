@@ -5644,6 +5644,8 @@ static void test_a_spec_point_is_judged_once_settled() {
             }
             if (hold) answer(now);
             offset = 0;
+            // The other kinds jump: with the slow output through the PPS series the engine stops on Overvoltage (a measured 11 -> 3.3 V
+            // move that misses its band re-arms the guard from the new contract while VBUS still falls; ROADMAP Current bugs).
             ramp = false;
             phase = Kinds;
             continue;

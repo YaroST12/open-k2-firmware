@@ -880,7 +880,11 @@ int ResultGrid::sync_dots() {
         } else {
             draw_run_mark(surf_, dot_cell_, false);
             spent += run_mark_px(dot_cell_.w, dot_cell_.h);
-            if (valid_[dot_slot_] && ((vd_[dot_slot_] >> (3 * dot_k_)) & 7u) == run) set_vd(dot_slot_, dot_k_, pend);
+            const unsigned was = (vd_[dot_slot_] >> (3 * dot_k_)) & 7u;
+            if (valid_[dot_slot_] && was == run) set_vd(dot_slot_, dot_k_, pend);
+            // A framed finished cell (a passed PD level) the rows moved on from before draw_some repainted it: the wipe left the
+            // ground colour on its fill, so its row repaints.
+            else if (was != pend) valid_[dot_slot_] = false;
         }
         dot_on_ = false;
     }
