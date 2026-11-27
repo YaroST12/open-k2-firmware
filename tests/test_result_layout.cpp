@@ -590,6 +590,22 @@ static void test_the_pd_block_owns_every_pd_step_and_the_sweeps() {
     }
     CHECK_EQ(cowners, 1u);
 }
+// A Xiaomi mode row (a hunt step: PPS algorithm, the slot of the mode it tests) ahead of the PD block never names a range line: the
+// line at that slot is its APDO's kind.
+static void test_a_range_line_is_its_apdo_not_a_xiaomi_mode() {
+    ct::Step mi;
+    mi.group = ct::Group::Pd; mi.algorithm = A::Pps; mi.hunt = true; mi.pos = 6; mi.pdo = 0x1; mi.mv = 11000;
+    ct::Step avs;
+    avs.group = ct::Group::Pd; avs.algorithm = A::SprAvs; avs.pos = 6; avs.pdo = 0x2; avs.mv = 15000;
+    const std::vector<ct::Step> s{mi, avs};
+    rl::LinePick p;
+    p.pos = 6;
+    CHECK_EQ(int(rl::line_algorithm(p, s)), int(A::SprAvs));
+    CHECK_STR(rl::line_word(p, s), "AVS");
+    p.pos = 0;
+    CHECK_EQ(int(rl::line_algorithm(p, s)), int(A::Count));
+    CHECK_STR(rl::line_word(p, s), "PD");
+}
 // A line of the PD block opens the steps behind its own chips (line_pick / line_has): a range line its APDO with its sweep, a fixed line
 // exactly its levels. The PD steps no chip shows (a folded EPR level, a kind not offered) sit on the "Skipped" row with the skipped
 // units (collapsed_pick); every PD step sits on exactly one line.
@@ -2138,6 +2154,7 @@ int main() {
     test_a_skipped_sweep_leaves_no_mark_and_no_verdict();
     test_the_pd_block_owns_every_pd_step_and_the_sweeps();
     test_a_pd_line_owns_the_steps_behind_its_chips();
+    test_a_range_line_is_its_apdo_not_a_xiaomi_mode();
     test_a_level_split_across_lines_stays_with_its_chip();
     test_a_compact_row_regenerates_the_merged_chip_with_its_mark();
     test_the_sweep_mark_widens_the_chip_by_its_gap_and_glyph();

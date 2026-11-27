@@ -2356,11 +2356,8 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             const auto pick = result_layout::line_pick(rt, lines_[static_cast<size_t>(s_.selection_)], s_.runner_.steps(), row.mv & 1u);
             const char *word = result_layout::line_word(pick, s_.runner_.steps());
             if (pick.pos) {   // a range line: how far it reached
-                A algo = A::Count;
-                for (const auto &y : s_.runner_.steps())
-                    if (y.pos == pick.pos && y.pdo && result_layout::kind_of(y.algorithm)) { algo = y.algorithm; break; }
                 f.put(word).put(": ");
-                return range_footer(f, s_.runner_, algo, pick.pos);
+                return range_footer(f, s_.runner_, result_layout::line_algorithm(pick, s_.runner_.steps()), pick.pos);
             }
             return put_counts(f, word, counts(s_.runner_, nullptr, -1, &pick));
         }
