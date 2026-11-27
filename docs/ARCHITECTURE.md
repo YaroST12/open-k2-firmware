@@ -627,7 +627,7 @@ One namespace per subsystem, headers in `include/k2/<group>/`, sources in `src/<
 | `k2::pd_rescan`, `pd_ccscan`, `pd_emarker_plan` | Rescan policy, CC pin choice, e-marker mode (Vconn or Sniff) | `pd`, `fusb302` |
 | `k2::pdtrace`, `pdtrace_link`, `pdtrace_view` | Black Box: RAM ring of binary records, trigger-frozen captures, remote 0x70, link summary text | `fusb302`, `power` |
 | `k2::bbstore`, `bbpersist`, `lz` | Black Box flash ring (pure sector/entry layout), quiet-link writer, LZ4 codec | `flash`, `pdtrace` |
-| `k2::emlib`, `emrec`, `emname`, `emjson` | E-marker library (files in /emk), 66-byte record codec, auto names, JSON for the drive. Files are K2E1 (98 bytes: the 66-byte record) or K2E2 (the same 98-byte head with magic K2E2 followed by the quirk block of `emk_quirk`); old K2E1 files still load with no rows, firmware older than K2E2 skips K2E2 files. Native pages stay read-only | `store`, `flash` |
+| `k2::emlib`, `emrec`, `emname`, `emjson` | E-marker library (files in /emk), 66-byte record codec, auto names, JSON for the drive. Files are K2E1 (98 bytes: the 66-byte record) or K2E2 (the same 98-byte head with magic K2E2 followed by the quirk block of `emk_quirk`); old K2E1 files still load with no rows, firmware older than K2E2 skips K2E2 files. Native pages are only read (they lie inside the volume) | `store`, `flash` |
 | `k2::usbcfg`, `usb_pma` | Stored USB link setting (/usb.cfg on the littlefs volume) and the packet-memory budget per mode | `flash`, `usb` |
 | `k2::session`, `session_store` | PD session record kept in backup registers across resets (see "Session record") | `pd_identify` |
 | `k2::bootmode` | Self-powered boot modes (PLUS / OK held at reset): Rd on CC2 / CC1 | `fusb302`, `buttons` |
@@ -808,7 +808,7 @@ The K2 shows up as a read-only 8 MB FAT16 drive ("K2 DRIVE") next to the HID log
 | `STATUS.TXT` | live V / A / W, source caps, cable, rendered at read time (fixed 1024 bytes) |
 | `LOG.TXT` | recent USB log text from a 3 KB ring (fixed 3072 bytes); fed even when HID logging is off |
 | `SAVEDLOG.TXT` | the log snapshot saved to flash (only when one exists) |
-| `NATIVE/LIBRARY.BIN`, `LIBRARY.TXT` | the native library page (0x080E3800) raw and decoded, only when the unit has one; read-only |
+| `NATIVE/LIBRARY.BIN`, `LIBRARY.TXT` | the native library page (0x080E3800) raw and decoded, only while that page still holds one (the volume covers it); read-only |
 | `CABLES/<name>.JSN` | one JSON file per saved cable of the e-marker library (spec `docs/EMARKER_JSON.md`); 8.3 short name plus a VFAT long name that follows the user name, so renaming a cable renames the file; long names are not stored, `Drive::lfn` renders them from the library entry when the host reads the directory (the table keeps one 16-bit cable number per file) |
 | `RIPPLE.CSV`, `BLACKBOX/` | placeholders for later waves |
 

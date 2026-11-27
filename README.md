@@ -407,11 +407,13 @@ not (see "Going back to the original firmware").
 
 1. Pick the full backup made before this firmware's 0x080CB000 layout first ran (the backup that the first
    flash onto it made). `restore-native` refuses a backup whose `flash.bin` already holds this layout's volume.
-2. `python3 tools/k2_flasher.py flash ORIGINAL.k2 --auto-dfu --restore-native <backup dir or K2_BACKUP_*.zip>`
-   (ORIGINAL.k2: the original firmware, for example the `K2_RECOVERY_*.k2` of a backup taken while it ran).
-   After the usual backup it writes 0x080E0000..0x08100000 back, per 2 KB sector and only where the flash
-   differs, reads each one back, then flashes the image. It refuses an image of this firmware.
-3. If the original firmware is already on the unit: hold MINUS while plugging in, then
+2. `python3 tools/k2_remote.py factory-wipe --confirm` (below): erases this firmware's volume and debug ring,
+   so none of its data stays below 0x080E0000 either, and leaves the K2 in the bootloader.
+3. Straight away, without replugging: `python3 tools/k2_flasher.py flash ORIGINAL.k2 --restore-native <backup dir
+   or K2_BACKUP_*.zip>` (ORIGINAL.k2: the original firmware, for example the `K2_RECOVERY_*.k2` of a backup taken
+   while it ran). After the usual backup it writes 0x080E0000..0x08100000 back, per 2 KB sector and only where
+   the flash differs, reads each one back, then flashes the image. It refuses an image of this firmware.
+4. If the original firmware is already on the unit: hold MINUS while plugging in, then
    `python3 tools/k2_flasher.py restore-native <backup>` (it reboots when done).
 
 Any sector the bootloader does not take is listed by page (settings, e-marker slot, e-marker library) and stops

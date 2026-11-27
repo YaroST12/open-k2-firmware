@@ -30,8 +30,8 @@ Flash layout: the bootloader owns `0x08000000..0x08003800`; the application is l
 The area `0x080E0000..0x08100000` holds data that was on the unit before this firmware: settings and e-marker
 records. Since c1b80557 this firmware's volume (`0x080CB000..0x080F7800`) and debug ring (`..0x080FF800`) run over
 it, so its first boot formats over those pages. The full backup taken before that is what puts them back
-(`k2_flasher.py restore-native` / `flash ORIGINAL.k2 --restore-native <backup>`, README "Going back to the
-original firmware"). Before flashing anything onto a new unit:
+(`k2_remote.py factory-wipe --confirm`, then `k2_flasher.py flash ORIGINAL.k2 --restore-native <backup>`; README
+"Going back to the original firmware"). Before flashing anything onto a new unit:
 
 1. Put the K2 in DFU (hold MINUS while plugging in USB), then `python3 tools/k2_flasher.py probe` must report a
    confirmed K2.
