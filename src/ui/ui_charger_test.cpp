@@ -2740,6 +2740,17 @@ int running_token(const result_layout::RowTokens &rt, const result_layout::Compa
     if (!result_layout::row_has(row, steps[runner.index()])) return -1;   // a Xiaomi step has a row of its own
     return pending_chip(rt, steps[runner.index()]);
 }
+// The row an interlude's window rests on (Runner::window_step), but the identity probe, which follows the Pd unit, rests on the
+// unit's fixed levels: its last row done can be the Xiaomi chain ("auth"), which is not the PD cells.
+ct::Step probe_rest(const ct::Runner &runner) {
+    const auto &steps = runner.steps();
+    if (runner.interlude() == ct::Interlude::Probe)
+        for (size_t i = std::min(runner.index(), steps.size()); i-- > 0;)
+            if (steps[i].group == ct::Group::Pd && !steps[i].hunt &&
+                (steps[i].algorithm == ct::Algorithm::Pd2Fixed || steps[i].algorithm == ct::Algorithm::Pd3Fixed || steps[i].algorithm == ct::Algorithm::Epr))
+                return steps[i];
+    return runner.window_step();
+}
 // The grid line the step `index` belongs to, known as soon as the runner moves to it.
 int follow_line(const result_layout::CompactGrid &l, std::span<const result_layout::CompactLine> lines, const ct::Runner &runner) {
     const auto &steps = runner.steps();
@@ -2748,7 +2759,7 @@ int follow_line(const result_layout::CompactGrid &l, std::span<const result_layo
     // sit after a finished row): a chip of any tone, never a jump to the next unit.
     const bool spec = runner.interlude() != ct::Interlude::None;
     ct::Step pt;
-    const ct::Step &now = spec ? (pt = runner.window_step()) : *shown_step(runner, pt);
+    const ct::Step &now = spec ? (pt = probe_rest(runner)) : *shown_step(runner, pt);
     int head = 0;
     result_layout::RowTokens rt;
     bool built = false;
