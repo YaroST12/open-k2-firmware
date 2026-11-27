@@ -1487,6 +1487,10 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **Twin UI flicker fix, unproved compat icons & `packstore` twin migration** (`k2/twin-packstore-fix`, 2026-11-27; host tests and ARM build only, **not verified** on hardware until flashed):
+  - **Twin UI flicker fix & compat icons (`k2/twin-flicker` `78c8c8ca`)**: Fixed Twin UI flicker and added green/amber/red `Icon::Bolt` unproved compat icons (`include/k2/ui/ui_twin.hpp`, `src/ui/ui_twin.cpp`, `tests/test_ui_twin.cpp`).
+  - **`packstore` audit & `twin::Library` migration (`k2/packstore-twins` `a56c0587`)**: Audited `packstore` and migrated `twin::Library` onto `packstore` (`/twin/NN.pk`; `include/k2/twin/library.hpp`, `include/k2/core/fs_maint.hpp`, `src/drivers/fs_flash.cpp`, `tests/test_packstore.cpp`, `tests/test_twin_lib.cpp`, `tests/test_volume_budget.cpp`, `tools/logdb.json`).
+
 - **Architecture cleanup: 798 KB app flash, unified LittleFS, 3-tier IRQs, hot-block expansion, LCD/UI RAM-for-perf** (`k2/arch-cleanup`, 2026-11-27; **inline HW verified** on `1.3.0-222-15e0ea75`, active non-inline charger-test PD/QC/UFCS/SCP sweeps still pending):
   - **Lightweight `gate` + `hard-gate` split (`7a2b0a04`)**: `make gate` runs the core 10-step verification loop; `make hard-gate` runs `K2_NET=1`/`K2_SPECROWS=1` builds and `test-specrows`; dropped obsolete `check_64bit` (covered by `check_map`).
   - **798 KB app flash & unified 89-block LittleFS (`c1b80557`)**: Expanded app ceiling in `link.ld` to `0x080CB000` (798 KB); unified LittleFS to 89 blocks (`0x080CB000..0x080F7800`) + 32 KB debug ring (`0x080F7800..0x080FF800`), keeping the top page (`0x080FF800..0x08100000`); removed legacy flash migration/growth/proof-scanning (`legacy_proof`, `legacy_wipe`, `fs_grow`, `report_card_move`, `fs_carry`, `lfs_dump`).
