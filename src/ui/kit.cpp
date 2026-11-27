@@ -1020,14 +1020,17 @@ void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &
 }
 
 // ---- Ladder ---------------------------------------------------------------------------------------------------------------
+int ladder_end_top(int h, bool top) { return top ? 0 : std::max(h - kLabelFont.height, 0); }
 void ladder_label_tops(const LadderModel &m, int h, int tick_h, int16_t (&top)[kLadderMarks]) {
     int last = -1000;
+    const int lh = kLabelFont.height, e0 = ladder_end_top(h, true), e1 = ladder_end_top(h, false);
     for (int i = 0; i < kLadderMarks; ++i) {
         top[i] = -1;
         if (i >= m.n) continue;
         const int c = ladder_row(m.mv[i], m.lo_mv, m.hi_mv, h) + tick_h / 2;
         const int t = std::clamp(c - kLabelFont.height / 2, 0, std::max(h - kLabelFont.height, 0));
-        if (last - t < kLabelFont.height && t - last < kLabelFont.height) continue;   // too close to the label below it
+        if (last - t < lh && t - last < lh) continue;   // too close to the label below it
+        if (std::abs(t - e0) < lh || std::abs(t - e1) < lh) continue;   // an end label wins
         top[i] = static_cast<int16_t>(t);
         last = t;
     }
@@ -1159,34 +1162,39 @@ int Ladder::paint(int budget_px) {
         }
         for (int k = r; k < e; ++k) dirty_[k >> 5] &= ~(1u << (k & 31));
         if (!x0)   // the label column went with the rows: a label in them is gone
-            for (int i = 0; i < kLadderMarks; ++i)
+            for (int i = 0; i < kLabels; ++i)
                 if (lab_sig_[i] && lab_top_[i] < e && lab_top_[i] + kLabelFont.height > r) lab_sig_[i] = 0;
         spent += hh * wp;
         r = e;
     }
     // the labels, once the rows under them are down
-    int16_t top[kLadderMarks];
-    ladder_label_tops(m_, nat_.h, g_.tick_h, top);
+    int16_t marks[kLadderMarks], top[kLabels];
+    ladder_label_tops(m_, nat_.h, g_.tick_h, marks);
+    std::copy(std::begin(marks), std::end(marks), top);
+    top[kLadderMarks] = static_cast<int16_t>(ladder_end_top(nat_.h, false));
+    top[kLadderMarks + 1] = static_cast<int16_t>(ladder_end_top(nat_.h, true));
     constexpr int kCells = 5, kLabelPx = kCells * 6 * 12;
-    uint32_t want[kLadderMarks];
-    uint16_t ink[kLadderMarks];
-    for (int i = 0; i < kLadderMarks; ++i) {
+    uint32_t want[kLabels];
+    uint16_t ink[kLabels];
+    uint16_t val[kLabels];
+    for (int i = 0; i < kLabels; ++i) {
+        val[i] = i < kLadderMarks ? m_.mv[i] : static_cast<uint16_t>(std::max(i == kLadderMarks ? m_.lo_mv : m_.hi_mv, 0));
         ink[i] = i < m_.n && m_.ink[i] == kFaint ? kFaint : kDim;
-        want[i] = top[i] < 0 ? 0u : ((static_cast<uint32_t>(m_.mv[i]) | static_cast<uint32_t>(ink[i]) << 16) ^ (static_cast<uint32_t>(top[i]) * 2654435761u)) | 1u;
+        want[i] = top[i] < 0 ? 0u : ((static_cast<uint32_t>(val[i]) | static_cast<uint32_t>(ink[i]) << 16) ^ (static_cast<uint32_t>(top[i]) * 2654435761u)) | 1u;
     }
     // first the labels that leave their place go (so none erases a neighbour drawn this pass), then the new ones
-    for (int i = 0; i < kLadderMarks; ++i) {
+    for (int i = 0; i < kLabels; ++i) {
         if (!lab_sig_[i] || want[i] == lab_sig_[i] || (want[i] && lab_top_[i] == top[i])) continue;
         if (spent + kLabelPx > budget_px) return spent;
         gfx_text(ps, kLabelFont, g_.label_x, lab_top_[i], "     ", kBg, kBg);   // k2-plain: the old label's cells
         lab_sig_[i] = 0;
         spent += kLabelPx;
     }
-    for (int i = 0; i < kLadderMarks; ++i) {
+    for (int i = 0; i < kLabels; ++i) {
         if (want[i] == lab_sig_[i]) continue;
         if (spent + kLabelPx > budget_px) return spent;
         StrBuf<12> t;
-        t.put_fixed(m_.mv[i], m_.dec);
+        t.put_fixed(val[i], m_.dec);
         StrBuf<12> line;
         for (int k = static_cast<int>(t.size()); k < kCells; ++k) line.put_char(' ');
         line.put(t.view());

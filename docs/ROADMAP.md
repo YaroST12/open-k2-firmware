@@ -1489,10 +1489,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
-- **Running view: the ladder layout** (`k2/running-view`, 6dd9cb28 + [commit-msg] Reminder: ensure Co-authored-by names the real model making this commit:
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-size-track: no snapshot (built dirty and the tree is still dirty)
-e7395751, 2026-11-27; host tests and ARM build only, **not HW verified**).
+- **Running view: the ladder layout** (`k2/running-view`, 6dd9cb28 + e7395751, 2026-11-27; host tests and ARM build only, **not HW verified**).
   Lab concept 6b: the run strip, then a volts ladder left (`kit::Ladder`: zoomed scale, pass bracket, target / walk ticks,
   VBUS needle, `kError` when judged out) and the reading right (step chip, phase + limit line, 48 px hero with the mV tail on
   walk / sweep rows, `min ── set ── max` absolute on fixed rows and offsets on PPS / AVS, `Δerr`, the unit's levels as
@@ -1503,6 +1500,12 @@ e7395751, 2026-11-27; host tests and ARM build only, **not HW verified**).
   the IQ4 (fixed holds: bracket, tick, needle, bounds, Δ green), a Deep run with PPS / AVS walks (ticks climb, cells
   `+0`..`+5`) and sweeps, a QC3 unit, a source held out of its window (needle, bound and Δ red), a toast ending on
   Running (ladder and column rule intact); digits at most twice a second, `stack_free` in the heartbeat.
+  Follow-up (ladder2, 2026-11-27; host tests and ARM build only, **not HW verified**): the scale's ends labelled at the
+  axis' top and bottom (a tick label within 12 px of one drops); tick and bracket both 14 px; the PD spec stage shows its
+  point like a row (vSrcNew ±5 % bracket, set / bounds / Δ, `Spec n/N` per family, the PDO's limit, the PD cells with the
+  point framed; a PPS / AVS point's axis spans its APDO); the identity probe and a spec reset point the vSafe5V baseline
+  (never judged); the SVOOC ceiling the VOOC range bracket. Text +648 B, bss +16 B vs bd0d2878. Check on K2: a Deep run
+  through the spec stage and the probe, the OnePlus brick with the ceiling stage, end labels in 4 rotations.
 
 - **Running view: the PPS/AVS step walk shows its level** (`k2/running-view`, e55b48a9 + a24c0144, 2026-11-27; host tests and ARM build only,
   **not HW verified**). Superseded on screen by the ladder layout above (graph, `◎`, `tail_fits` gone; `walk_live`, the walk

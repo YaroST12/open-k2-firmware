@@ -367,6 +367,7 @@ struct SpecPoint {
     SpecWhat what = SpecWhat::None;
     uint8_t pos = 0;
     uint16_t mv = 0;
+    uint8_t item = 0, items = 0;   // the engine's item in its family and the family's count (the phase line's "Spec n/N")
 };
 // A stage that is no plan row: the identity probe after the first Pd unit, the SVOOC ceiling, the PD spec stage. The page, the remote
 // and the run log name what the stage is doing instead of the plan row the index stands on.

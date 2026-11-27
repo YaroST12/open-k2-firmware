@@ -37,16 +37,17 @@ inline constexpr int16_t kTailCellsMax = 3;                                   //
 inline constexpr int16_t kPhaseCells = 10, kLimitCells = 9;                   // "Charger ID", "3.25A max"
 
 // The ladder's parts in native px from its box's left edge (kit::LadderGeom): the labels (font 12, five cells: "20.94"), then
-// the scale column. The user tunes these (2026-11-27): a narrow green bracket, a long needle that never reads as a minus sign
-// beside the hero.
+// the scale column. The user tunes these (2026-11-27): the tick spans the green bracket, a long needle that never reads as a minus
+// sign beside the hero.
 inline constexpr int16_t kLadLabelX = 4, kLadScaleX = 34;
 inline constexpr int16_t kLadAxisX = 13, kLadAxisW = 2;          // the axis line, kRule
-inline constexpr int16_t kLadBracketX = 10, kLadBracketW = 8;    // the pass window: kOkT fill, kOk top and bottom rules
-inline constexpr int16_t kLadTickX = 5, kLadTickW = 18, kLadTickH = 2;
+inline constexpr int16_t kLadBracketX = 7, kLadBracketW = 14;    // the pass window: kOkT fill, kOk top and bottom rules
+inline constexpr int16_t kLadTickX = 7, kLadTickW = 14, kLadTickH = 2;   // spans the bracket exactly
 inline constexpr int16_t kLadNeedleX = 0, kLadNeedleW = 30, kLadNeedleH = 3;   // the live VBUS, kVolt (kError judged out)
 static_assert(kLadLabelX + 5 * 6 <= kLadScaleX, "a five-cell label reaches the scale");
 static_assert(kLadScaleX + kLadNeedleX + kLadNeedleW <= kLadderW - 2, "the needle reaches the column rule");
-static_assert(kLadBracketW < kLadTickW && kLadTickW < kLadNeedleW, "bracket narrower than a tick, the needle the longest");
+static_assert(kLadBracketW <= kLadTickW && kLadTickW < kLadNeedleW, "the bracket no wider than a tick, the needle the longest");
+static_assert(kLadAxisX * 2 + kLadAxisW == kLadBracketX * 2 + kLadBracketW, "the axis centred under the bracket");
 
 // Results: the counts band (y0..23) and its rule, the best-line row, a 2 px rule, then the grid takes the rest of the body.
 // Resume: the status line (y2..25) and its three rows; Refuse: the alert band at y2, two lines, then the two choices.

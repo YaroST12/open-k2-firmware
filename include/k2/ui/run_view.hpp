@@ -77,8 +77,10 @@ void put_clock(StrBufBase &out, uint32_t secs);   // m:ss, at most 999:59
 
 // The phase line's word: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.
 const char *phase_word(charger_test::State st, charger_test::Interlude il, bool sweep);
-// The same, but a step walk in flight reads "Walk n/5": the quanta moved so far out of kStepWalkCount (0 = at its base).
-void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, const charger_test::WalkLive &w);
+// The same, but a step walk in flight reads "Walk n/5": the quanta moved so far out of kStepWalkCount (0 = at its base), and the PD
+// spec stage "Spec n/N": the engine's item in its family (the count restarts with every family).
+void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, const charger_test::WalkLive &w,
+               const charger_test::SpecPoint &sp = {});
 inline constexpr int kPhaseCells = 10;      // "Charger ID"
 
 }  // namespace k2::runview

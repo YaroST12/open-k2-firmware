@@ -343,6 +343,10 @@ public:
     unsigned charger_test_ladder_rescales() const {
         return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->ladder_rescales() : 0;
     }
+    // Host tests: what Running's ladder shows (nullptr off the page).
+    const kit::LadderModel *charger_test_ladder() const {
+        return page_ == Page::ChargerTest && !depth_ ? &static_cast<const ChargerTestPage *>(pages_.at(0))->ladder_model() : nullptr;
+    }
     const charger_test::Runner& charger_test_results() const { return charger_test_.results(); }
     // The draft selection on the wire (Cmd::ChargerTest schema 2): the algorithm mask, with bit 31 = the PPS deep
     // sweep on, bit 30 = the AVS deep sweep on and bits 28..29 = the level (Options fields, not algorithm bits; all were

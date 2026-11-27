@@ -6,6 +6,7 @@
 
 #include "k2/chargertest/step_label.hpp"
 #include "k2/pd/pd.hpp"
+#include "k2/pdspec/plan.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui_pages.hpp"
 
@@ -167,7 +168,12 @@ const char *phase_word(ct::State st, ct::Interlude il, bool sweep) {
     return "";
 }
 
-void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w) {
+static_assert(pdspec::kMaxWalk - 1 < 100 && pdspec::kMaxProg * pdspec::kClasses < 100, "a spec family's count is two digits: \"Spec 56/56\" fits");
+void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w, const ct::SpecPoint &sp) {
+    if (il == ct::Interlude::Spec && sp.items) {   // at most kMaxWalk - 1 transitions: two digits ("Spec 56/56")
+        out.put(K2_P("Spec ")).put_u32(std::min<unsigned>(sp.item + 1u, sp.items)).put_char('/').put_u32(sp.items);
+        return;
+    }
     if (!w.active || il != ct::Interlude::None) { out.put(phase_word(st, il, sweep)); return; }
     out.put(K2_P("Walk ")).put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
 }
