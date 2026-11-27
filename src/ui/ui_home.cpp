@@ -329,6 +329,7 @@ struct HomePage::QtyHead {
     StrBuf<12> ptxt;
     StrBuf<20> mtxt;
     StrBuf<20> atxt;
+    int16_t mx0 = 0, mx1 = 0;   // the Max/Peak text's columns (mx0 > mx1: none): a change of it alone repaints only there
 };
 
 namespace {
@@ -431,8 +432,10 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
                                m == hm::Mode::Stale ? kStale : label_col);
         }
     }
+    h.mx0 = static_cast<int16_t>(right_x + 1 - 6 * static_cast<int>(mtxt.view().size()));
+    h.mx1 = right_x;
     head = mix_u32(mix_u32(head, static_cast<uint32_t>(al)), static_cast<uint32_t>(pill));
-    return pg::mix_str(pg::mix_str(pg::mix_str(head, ptxt.view()), mtxt.view()), atxt.view());
+    return pg::mix_str(pg::mix_str(head, ptxt.view()), atxt.view());   // the Max/Peak text has its own signature
 }
 
 bool HomePage::paint_cell_sliced(int slot_id, uint32_t base_sig, const home::Cell &cell,
@@ -468,7 +471,10 @@ bool HomePage::paint_cell_sliced(int slot_id, uint32_t base_sig, const home::Cel
 }
 
 struct HomePage::QtyCommit {
-    uint32_t base, head, arrow_sig, bar_sig;
+    uint32_t base, head, arrow_sig, bar_sig, htext;
+    std::string_view htxt;   // the Max/Peak text
+    int16_t hx0, hx1;        // its columns
+    uint8_t fw;         // the contract bar's fill width (bar_sig holds its colours)
     int16_t x0, x1, cell_x1, top, cell_bottom, sweep_x0;
     int16_t t0, t1;
     int16_t ax, ay, abox;
@@ -523,6 +529,8 @@ struct HomePage::QtyCommit {
             slice_parts_[si][0] = qc.head;
             slice_parts_[si][1] = qc.arrow_sig;
             slice_parts_[si][2] = qc.bar_sig;
+            slice_parts_[si][3] = qc.htext;
+            slice_fw_[si] = qc.fw;
         } else if (qc.digits_changed) {
             slice_dirty_ |= static_cast<uint8_t>(1u << si);
         }
@@ -531,53 +539,24 @@ struct HomePage::QtyCommit {
         sig[1] = slice_parts_[si][0];
         sig[2] = slice_parts_[si][1];
         sig[3] = slice_parts_[si][2];
+        sig[4] = slice_parts_[si][3];
+        // The head text and the bar fill were painted whenever their slice ran, maybe newer than the snapshot: their next change
+        // repaints the whole part, the narrow repaints below need the painted extent.
+        head_ok_ &= static_cast<uint8_t>(~(1u << si));
+        bar_ok_ &= static_cast<uint8_t>(~(1u << si));
+        bar_fw_[si] = slice_fw_[si];
         cell_valid_[si] = true;
         if (slice_dirty_ & (1u << si)) {
             slice_dirty_ &= static_cast<uint8_t>(~(1u << si));
             hd_[si].invalidate();
         }
-        if (!qc.digits_changed && sig[1] == qc.head && sig[2] == qc.arrow_sig && sig[3] == qc.bar_sig &&
+        if (!qc.digits_changed && sig[1] == qc.head && sig[2] == qc.arrow_sig && sig[3] == qc.bar_sig && sig[4] == qc.htext &&
+            bar_fw_[si] == qc.fw &&
             (!qc.sweep || painted_cursor_[si] == static_cast<int8_t>(sw_[si].cursor)))
             return;
     }
-    auto abort_delta = [&]() {
-        if (qc.digits_changed) hd_[si] = qc.prev_hd;
-    };
-    if (sig[1] != qc.head) {
-        const int16_t hx0 = si == 0 ? 4 : qc.x0;
-        const int cost = static_cast<int>(qc.x1 - hx0 + 1) * 19;
-        if (bg_budget && !bg_budget->admit(cost, true)) { abort_delta(); return; }
-        sig[1] = qc.head;
-        hm::paint(cell, hx0, qc.top, qc.x1, static_cast<int16_t>(qc.top + 18));
-    }
-    if (sig[2] != qc.arrow_sig) {
-        const int cost = qc.abox * qc.abox;
-        if (bg_budget && !bg_budget->admit(cost, true)) { abort_delta(); return; }
-        sig[2] = qc.arrow_sig;
-        hm::paint(cell, qc.ax, qc.ay, static_cast<int16_t>(qc.ax + qc.abox - 1), static_cast<int16_t>(qc.ay + qc.abox - 1));
-    }
-    if (sig[3] != qc.bar_sig) {
-        const int cost = static_cast<int>(qc.bg.x1 - qc.bg.x0 + 1) * (hm::kBarH + 4);
-        if (bg_budget && !bg_budget->admit(cost, true)) { abort_delta(); return; }
-        sig[3] = qc.bar_sig;
-        hm::paint(cell, qc.bg.x0, static_cast<int16_t>(qc.bg.y - 2), qc.bg.x1, static_cast<int16_t>(qc.bg.y + hm::kBarH + 1));
-    }
-    if (qc.sweep) {
-        const int cur = static_cast<int>(sw_[si].cursor);
-        if (painted_cursor_[si] < 0) painted_cursor_[si] = static_cast<int8_t>(cur);
-        else if (painted_cursor_[si] != cur) {
-            const int first = painted_cursor_[si];
-            const int steps = (cur - first + sw_[si].n) % sw_[si].n;
-            const hm::Strip st = hm::strip_of(first, steps, sw_[si].n, qc.sweep_x0);
-            int cost = 0;
-            for (int i = 0; i < st.n; i++)
-                cost += static_cast<int>(st.r[i].x1 - st.r[i].x0 + 1) * (qc.t1 - qc.t0 + 1);
-            if (bg_budget && !bg_budget->admit(cost, true)) { abort_delta(); return; }
-            for (int i = 0; i < st.n; i++)
-                hm::paint(cell, st.r[i].x0, qc.t0, st.r[i].x1, qc.t1);
-            painted_cursor_[si] = static_cast<int8_t>(cur);
-        }
-    }
+    // The digits first: they are the reading. The head, arrow, bar and sweep that a refusal leaves behind keep their old
+    // signatures and follow on a later pass; painted digits are never rolled back.
     if (qc.digits_changed) {
         // Each changed digit only inside its glyph_change_box: the sweep and the ground under the rest of the cell are what the
         // panel shows already. Not under a stretch (a landscape squeeze composes the cell per panel pixel around native glyphs).
@@ -591,16 +570,76 @@ struct HomePage::QtyCommit {
                      glyph_change_box(*d.font, static_cast<unsigned char>(p.cur[i]), static_cast<unsigned char>(d.cur[i]), box[i]);
             if (hit[i]) cost += (box[i].x1 - box[i].x0 + 1) * (box[i].y1 - box[i].y0 + 1);
         }
-        if (bg_budget && !bg_budget->admit(cost, true)) { abort_delta(); return; }
-        if (!damage) {
-            hm::paint(cell, qc.px0, qc.dtop, qc.px1, static_cast<int16_t>(qc.dtop + qc.drows - 1));
-            return;
-        }
-        for (int i = 0; i < d.chars; ++i) {
+        if (bg_budget && !bg_budget->admit(cost, true)) { hd_[si] = qc.prev_hd; return; }   // refused: retried as changed
+        if (!damage) hm::paint(cell, qc.px0, qc.dtop, qc.px1, static_cast<int16_t>(qc.dtop + qc.drows - 1));
+        for (int i = 0; damage && i < d.chars; ++i) {
             if (!hit[i]) continue;
             const int16_t cx = static_cast<int16_t>(d.x + i * d.font->adv);
             hm::paint(cell, static_cast<int16_t>(cx + box[i].x0), static_cast<int16_t>(qc.dtop + box[i].y0),
                       static_cast<int16_t>(cx + box[i].x1), static_cast<int16_t>(qc.dtop + box[i].y1));
+        }
+    }
+    if (sig[1] != qc.head || sig[4] != qc.htext) {
+        // The head line whole, or only the columns the Max/Peak text covers now or did (a peak climbing on a ramp).
+        int16_t hx0 = si == 0 ? 4 : qc.x0, hx1 = qc.x1;
+        const std::string_view now = qc.htxt;
+        if (sig[1] == qc.head && (head_ok_ & (1u << si))) {
+            int a = std::min<int>(head_x_[si], qc.hx0), b = qc.hx1;
+            if (head_x_[si] == qc.hx0) {   // same length: the columns of the changed characters
+                const char *was = head_txt_[si];
+                size_t i = 0, j = now.size();
+                while (i < j && was[i] == now[i]) i++;
+                while (j > i && was[j - 1] == now[j - 1]) j--;
+                a = qc.hx0 + 6 * static_cast<int>(i);
+                b = qc.hx0 + 6 * static_cast<int>(j) - 1;
+            }
+            hx0 = std::max(hx0, static_cast<int16_t>(a - 1));
+            hx1 = std::min(hx1, static_cast<int16_t>(b + 1));
+        }
+        const int cost = static_cast<int>(hx1 - hx0 + 1) * 19;
+        if (bg_budget && !bg_budget->admit(cost, true)) return;
+        sig[1] = qc.head;
+        sig[4] = qc.htext;
+        head_x_[si] = static_cast<uint8_t>(qc.hx0);
+        std::copy(now.begin(), now.end(), head_txt_[si]);
+        head_ok_ |= static_cast<uint8_t>(1u << si);
+        if (hx1 >= hx0) hm::paint(cell, hx0, qc.top, hx1, static_cast<int16_t>(qc.top + 18));
+    }
+    if (sig[2] != qc.arrow_sig) {
+        const int cost = qc.abox * qc.abox;
+        if (bg_budget && !bg_budget->admit(cost, true)) return;
+        sig[2] = qc.arrow_sig;
+        hm::paint(cell, qc.ax, qc.ay, static_cast<int16_t>(qc.ax + qc.abox - 1), static_cast<int16_t>(qc.ay + qc.abox - 1));
+    }
+    if (sig[3] != qc.bar_sig || (bar_fw_[si] != qc.fw && !(bar_ok_ & (1u << si)))) {
+        const int cost = static_cast<int>(qc.bg.x1 - qc.bg.x0 + 1) * (hm::kBarH + 4);
+        if (bg_budget && !bg_budget->admit(cost, true)) return;
+        sig[3] = qc.bar_sig;
+        bar_fw_[si] = qc.fw;
+        bar_ok_ |= static_cast<uint8_t>(1u << si);
+        hm::paint(cell, qc.bg.x0, static_cast<int16_t>(qc.bg.y - 2), qc.bg.x1, static_cast<int16_t>(qc.bg.y + hm::kBarH + 1));
+    } else if (bar_fw_[si] != qc.fw) {   // only the fill moved: the columns between its old and new end
+        const int16_t bx0 = std::max(qc.bg.x0, static_cast<int16_t>(qc.bg.x0 + std::min<int>(bar_fw_[si], qc.fw) - 1));
+        const int16_t bx1 = std::min(qc.bg.x1, static_cast<int16_t>(qc.bg.x0 + std::max<int>(bar_fw_[si], qc.fw)));
+        const int cost = static_cast<int>(bx1 - bx0 + 1) * hm::kBarH;
+        if (bg_budget && !bg_budget->admit(cost, true)) return;
+        bar_fw_[si] = qc.fw;
+        hm::paint(cell, bx0, qc.bg.y, bx1, static_cast<int16_t>(qc.bg.y + hm::kBarH - 1));
+    }
+    if (qc.sweep) {
+        const int cur = static_cast<int>(sw_[si].cursor);
+        if (painted_cursor_[si] < 0) painted_cursor_[si] = static_cast<int8_t>(cur);
+        else if (painted_cursor_[si] != cur) {
+            const int first = painted_cursor_[si];
+            const int steps = (cur - first + sw_[si].n) % sw_[si].n;
+            const hm::Strip st = hm::strip_of(first, steps, sw_[si].n, qc.sweep_x0);
+            int cost = 0;
+            for (int i = 0; i < st.n; i++)
+                cost += static_cast<int>(st.r[i].x1 - st.r[i].x0 + 1) * (qc.t1 - qc.t0 + 1);
+            if (bg_budget && !bg_budget->admit(cost, true)) return;
+            for (int i = 0; i < st.n; i++)
+                hm::paint(cell, st.r[i].x0, qc.t0, st.r[i].x1, qc.t1);
+            painted_cursor_[si] = static_cast<int8_t>(cur);
         }
     }
 }
@@ -649,6 +688,10 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
         if (si == 1) it[n++] = hm::fill(hm::kSubVRuleX, s.top, 1, static_cast<int16_t>(s.bottom - s.top + 1), kRule);
     }
     qc.head = qty_head(si, q, f, texts, it, n);
+    qc.htext = pg::mix_str(mix_init(), texts.mtxt.view());
+    qc.htxt = texts.mtxt.view();
+    qc.hx0 = texts.mx0;
+    qc.hx1 = texts.mx1;
 
     // Unit, bar, arrow, digits.
     if (hero) it[n++] = hm::text(kMid, kHeroUnitX, kHeroUnitTop, qty_unit(q), ink);
@@ -662,7 +705,8 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
         it[n++] = hm::fill(qc.bg.x0, qc.bg.y, static_cast<int16_t>(hm::bar_track(qc.bg)), hm::kBarH, track);
         if (fw > 0) it[n++] = hm::fill(qc.bg.x0, qc.bg.y, static_cast<int16_t>(fw), hm::kBarH, fc);
         it[n++] = hm::fill(hm::bar_tick_x(qc.bg), static_cast<int16_t>(qc.bg.y - 2), 1, hm::kBarH + 4, tc);
-        qc.bar_sig = mix_u32(mix_u32(mix_u32(1, static_cast<uint32_t>(fw)), fc), tc);
+        qc.bar_sig = mix_u32(mix_u32(1, fc), tc);
+        qc.fw = static_cast<uint8_t>(fw);
     }
     // An undecided direction leaves the arrow slot empty: a dash there read as a minus sign.
     if (hero && shown && flow_ != power::Flow::Idle) {
@@ -1130,16 +1174,16 @@ void HomePage::update(uint32_t now_ms) {
     for (int k = 0; k < 7; ++k) {
         if (slice_y_[k] >= 0) { start = k; break; }
     }
+    int deferred = -1;
     for (int off = 0; off < 7; ++off) {
         const int s = (start + off) % 7;
         if (s < 3) paint_qty(s, q[s], f);
         else if (s < 6) paint_box(s - 3, f);
         else paint_info(f);
-        if (ctx_.budget && ctx_.budget->more) {
-            rr_slot_ = static_cast<uint8_t>(slice_y_[s] >= 0 ? s : (s + 1) % 7);
-            return;
-        }
+        // The surfaces after a deferred one still get what is left of the pass: a small change fits where a big one did not.
+        if (ctx_.budget && ctx_.budget->more && deferred < 0) deferred = s;
     }
+    if (deferred >= 0) rr_slot_ = static_cast<uint8_t>(deferred);   // it opens the next pass (its first item always fits)
 }
 
 }  // namespace k2
