@@ -9,10 +9,8 @@
 
 #include "card_steps_fixture.h"
 #include "k2/chargertest/report_card_delta.hpp"
-#include "k2/chargertest/report_card_move.hpp"
 #include "k2/chargertest/report_card_store.hpp"
 #include "ramdisk.hpp"
-#include "ramflash.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -35,15 +33,7 @@ struct Vol {
     k2test::RamDisk disk{kBlocks};
     std::unique_ptr<fs::Fs> f;
     std::unique_ptr<Store> s;
-    k2test::RamFlash old;
-    std::unique_ptr<ringlog::Ring> ring;
-    bool moved = true;
-    rc::RingMove last_move;
-    Vol() {
-        ring = std::make_unique<ringlog::Ring>(old, flash::kOldCardRingBase, flash::kOldCardRingSectors, flash::kCardRingKind);
-        ring->scan();
-        reboot();
-    }
+    Vol() { reboot(); }
     void reboot() {
         s.reset();
         f = std::make_unique<fs::Fs>(disk, kBlocks);
@@ -51,11 +41,6 @@ struct Vol {
         f->mount_or_format(fm);
         s = std::make_unique<Store>(*f, work);
         s->settle();
-        if (!moved) {
-            std::vector<std::uint8_t> idx(rc::kMoveIndex + 4);   // at an odd offset, as the device's arena past kWork
-            last_move = rc::move_ring(*ring, *s, std::span(idx).subspan(1));
-            moved = last_move.err == rc::Err::Ok;
-        }
     }
     void idle() { s->merge(); }
     rc::Err put(rc::Card& c) { return s->put(c); }
@@ -215,62 +200,6 @@ static void test_forty_cards_and_capacity() {
     CHECK_EQ(vol.s->find(0x1003, g), 0);             // the tombstones hold across a reboot
 }
 
-// A card record as an older firmware framed it: the stamp, then the record with a `payload` byte payload and format byte
-// `format` (its CRC right after the payload), zero-padded to the record size, in the old card ring: the next reboot moves it
-// into the store, which keeps it as it is until its next save rewrites it in the current format.
-static void write_old_card(Vol& v, const rc::Card& c, unsigned payload, unsigned format, std::uint32_t stamp) {
-    v.moved = false;
-    std::array<std::uint8_t, rc::kMaxRecord> rec{};
-    rc::encode_card(rec, c);
-    std::array<std::uint8_t, rc::kRecBytes> b{};
-    rc::detail::put32(&b[0], stamp);
-    std::uint8_t* f = &b[4];
-    f[0] = rec[0]; f[1] = rec[1]; f[2] = std::uint8_t(payload); f[3] = 0;
-    std::memcpy(&f[4], &rec[4], payload);
-    f[4 + 33] = std::uint8_t(format);
-    rc::detail::put16(&f[4 + payload], ringlog::crc16(0xFFFF, {f, 4 + payload}));
-    CHECK_EQ(v.ring->append(rc::kRecCard, b), 1);
-}
-// The format byte of the stored record of fp.
-static unsigned stored_format(Vol& v, std::uint32_t fp) {
-    unsigned fmt = 0;
-    std::array<std::uint8_t, packstore::kWork> w;
-    v.s->db().each(w, [&](std::uint16_t, std::span<const std::uint8_t> r) {
-        if (rc::detail::get32(r.data() + 8) == fp) fmt = r[8 + 33];
-        return true;
-    });
-    return fmt;
-}
-
-// A v5 card (the 178 byte payload of the firmware before the UFCS modes): it lists and loads (no modes, format raised to
-// the current one), and the next run of that charger stores it in the current format.
-static void test_v5_file_loads_and_resaves_as_v6() {
-    Vol v;
-    rc::Card c = card(0x5151, 2, 1, 20000);
-    c.card_no = 7; c.runs = 3;
-    rc::set_name(c, "Old five");
-    write_old_card(v, c, 178, 5, 9);
-    v.reboot();
-    CHECK_EQ(all(*v.s).size(), 1u);
-    rc::Card g;
-    CHECK_EQ(v.s->find(0x5151, g), 1);
-    CHECK_EQ(g.card_no, 7); CHECK_EQ(g.runs, 3); CHECK_STR(g.name, "Old five");
-    CHECK_EQ(g.group[0].max_mv, 20000u);
-    CHECK_EQ(g.format, unsigned(rc::kFormat));                    // migrated in memory
-    CHECK_EQ(rc::ufcs_modes(g), 0u);
-    CHECK_EQ(g.times, 1u);
-    // A fresh run of the same charger carries modes and is stored as a current file.
-    rc::Card n = card(0x5151, 2, 0, 20000);
-    n.ufcs[0] = {50, 200, 3000};
-    CHECK_EQ(int(v.s->put(n)), int(rc::Err::Ok));
-    CHECK_EQ(n.card_no, 7); CHECK_EQ(n.runs, 4);
-    CHECK_EQ(stored_format(v, 0x5151), unsigned(rc::kFormat));
-    v.reboot();
-    CHECK_EQ(v.s->find(0x5151, g), 1);
-    CHECK_EQ(rc::ufcs_modes(g), 1u);
-    CHECK_EQ(g.ufcs[0].hi_dv, 200u); CHECK_EQ(g.ufcs[0].ma, 3000u);
-}
-
 // Re-running a charger with exactly the results the stored card already holds stores no second copy: the stored card (its rows,
 // its boot and uptime) stays, its run count and its repeat counter grow, and the newest repeat's time is recorded. put() hands
 // back that merged card, so the delta against the previous card is empty.
@@ -392,59 +321,6 @@ static void test_repeat_counters_saturate() {
     CHECK_EQ(g.runs, 301u);
 }
 
-// A v6 card file (204 bytes: its CRC where the repeat block now starts) loads unchanged, as a card run once, and an identical
-// run on top of it is a repeat that rewrites the file as v7 (210 bytes).
-static void test_v6_file_loads_unchanged_and_takes_a_repeat() {
-    Vol v;
-    rc::Card c = card(0x6161, 2, 1, 20000);
-    c.card_no = 5; c.runs = 4; c.boots = 3; c.uptime_s = 1234;
-    c.ufcs[0] = {50, 200, 3000};
-    rc::set_name(c, "Old six");
-    write_old_card(v, c, 190, 6, 11);
-    v.reboot();
-    rc::Card g;
-    CHECK_EQ(v.s->find(0x6161, g), 1);
-    CHECK_EQ(g.card_no, 5); CHECK_EQ(g.runs, 4); CHECK_STR(g.name, "Old six");
-    CHECK_EQ(g.boots, 3u); CHECK_EQ(g.uptime_s, 1234u);
-    CHECK_EQ(g.group[0].max_mv, 20000u); CHECK_EQ(int(g.group[6].verdict), int(rc::GV::Fail));
-    CHECK_EQ(rc::ufcs_modes(g), 1u); CHECK_EQ(g.ufcs[0].ma, 3000u);
-    CHECK_EQ(g.times, 1u); CHECK_EQ(g.last_boots, 0u); CHECK_EQ(g.last_uptime_s, 0u);   // the old CRC is not a repeat block
-    CHECK_EQ(g.format, unsigned(rc::kFormat));
-    // An identical run (same rows, same UFCS modes) on top of it is the second time.
-    rc::Card n = card(0x6161, 2, 1, 20000);
-    n.ufcs[0] = {50, 200, 3000}; n.boots = 6; n.uptime_s = 50;
-    CHECK_EQ(int(v.s->put(n)), int(rc::Err::Ok));
-    CHECK_EQ(n.times, 2u); CHECK_EQ(n.runs, 5); CHECK_EQ(n.last_boots, 6u); CHECK_EQ(n.boots, 3u);
-    CHECK_EQ(stored_format(v, 0x6161), unsigned(rc::kFormat));
-}
-
-// Every card format a firmware ever framed loads from a ring record: v3 (144 byte payload) up to v11 (250).
-static void test_every_older_file_size_loads() {
-    struct Old { unsigned payload, format, file; };
-    constexpr Old olds[] = {{144, 3, 158}, {162, 4, 176}, {178, 5, 192}, {190, 6, 204}, {196, 7, 210}, {198, 8, 212}, {214, 9, 228}, {250, 10, 264}, {250, 11, 264}};
-    Vol v;
-    std::uint32_t stamp = 1;
-    for (const Old& o : olds) {
-        rc::Card c = card(0xA000 + o.format, 2, 1, 15000);
-        c.card_no = std::uint16_t(o.format); c.runs = 2;
-        rc::set_name(c, "Old card");
-        write_old_card(v, c, o.payload, o.format, stamp++);
-    }
-    v.reboot();
-    const auto got = all(*v.s);
-    CHECK_EQ(got.size(), std::size(olds));
-    for (const Old& o : olds) {
-        rc::Card g;
-        const bool found = v.s->find(0xA000 + o.format, g);
-        if (!found) std::printf("  format %u (%u B file) not listed\n", o.format, o.file);
-        CHECK_EQ(found, 1);
-        CHECK_EQ(g.card_no, o.format); CHECK_EQ(g.runs, 2); CHECK_STR(g.name, "Old card");
-        CHECK_EQ(g.group[0].max_mv, 15000u);
-    }
-    CHECK_EQ(got.front().id.fp, 0xA000u + 11);   // stamp order: the newest file first
-    CHECK_EQ(got.back().id.fp, 0xA000u + 3);
-}
-
 // Power cut at every program/erase of a save (new card, re-test, rename, delete): after a reboot the store
 // lists a consistent set, the old state or the new one, and keeps accepting saves.
 static void test_power_cut_everywhere() {
@@ -486,41 +362,13 @@ static unsigned live_records(Vol& v) {
     return v.s->db().each(w, [](std::uint16_t, std::span<const std::uint8_t>) { return true; });
 }
 
-// More live cards than kMaxCards in the old ring (a power cut between a save of a new charger and the tombstone of the
-// oldest, or records written raw). The move takes the newest 64 by stamp whatever the record order: here the stamps fall
-// with the order, so an index that kept the first 64 records would keep the oldest cards. Reading never writes anything.
-static constexpr unsigned kOver = rc::kMaxCards + 5;
-static void write_over_cap(Vol& v) {
-    for (unsigned i = 0; i < kOver; ++i) {
-        rc::Card c = card(0x10000000u + i, 1 + i % 3);
-        c.card_no = std::uint16_t(i + 1); c.runs = 1;
-        write_old_card(v, c, 250, 10, 1000 - i);       // the first record is the newest card
-    }
-}
-static void test_over_cap_lists_the_newest_by_stamp() {
-    Vol v;
-    write_over_cap(v);
-    v.reboot();
-    const int ops0 = v.disk.ops_done();
-    const auto got = all(*v.s);
-    CHECK_EQ(got.size(), std::size_t(rc::kMaxCards));
-    if (!got.empty()) {
-        CHECK_EQ(got.front().id.fp, 0x10000000u);                          // the newest card is listed first
-        CHECK_EQ(got.back().id.fp, 0x10000000u + rc::kMaxCards - 1);       // the 5 oldest are not listed
-    }
-    rc::Card g;
-    CHECK_EQ(v.s->find(0x10000000u, g), 1);
-    CHECK_EQ(v.s->find(0x10000000u + kOver - 1, g), 0);
-    CHECK_EQ(v.disk.ops_done(), ops0);                                     // listing writes nothing
-    CHECK_EQ(live_records(v), rc::kMaxCards);                              // the move left the 5 oldest behind
-    CHECK_EQ(v.last_move.cards, rc::kMaxCards);
-}
-
 // Saves on top of a full store: every new charger removes the card with the lowest stamp, the store stays at kMaxCards.
 static void test_save_over_cap_ends_at_the_cap() {
     Vol v;
-    write_over_cap(v);
-    v.reboot();
+    for (unsigned i = rc::kMaxCards; i-- > 0;) {
+        rc::Card c = card(0x10000000u + i, 1 + i % 3);
+        CHECK_EQ(int(v.put(c)), int(rc::Err::Ok));
+    }
     rc::Card n = card(0x7E57, 2);
     CHECK_EQ(int(v.put(n)), int(rc::Err::Ok));
     for (int k = 0; k < 120; ++k) { rc::Card r = card(0x10000000u + k % 8, 1 + k % 5); CHECK_EQ(int(v.put(r)), int(rc::Err::Ok)); }
@@ -542,73 +390,6 @@ static void test_save_over_cap_ends_at_the_cap() {
 }
 
 // Two files with the same card number (ids were handed out again while older files were invisible). The newer card
-// keeps the number; the older one shows the next free number (one above the highest in use), from the index alone:
-// nothing is written until that card's own next save, which stores the new number.
-static void test_duplicate_numbers_newer_keeps_it() {
-    Vol v;
-    rc::Card a = card(0xA1, 1); a.card_no = 5; a.runs = 1; rc::set_name(a, "Older five");
-    rc::Card b = card(0xB2, 2); b.card_no = 5; b.runs = 1; rc::set_name(b, "Newer five");
-    rc::Card c = card(0xC3, 3); c.card_no = 7; c.runs = 1;
-    write_old_card(v, a, 250, 10, 10);
-    write_old_card(v, b, 250, 10, 20);
-    write_old_card(v, c, 250, 10, 15);
-    v.reboot();
-    const int ops0 = v.disk.ops_done();
-    rc::Card g;
-    CHECK_EQ(v.s->get(5, g), 1);
-    CHECK_EQ(g.id.fp, 0xB2u);
-    CHECK_EQ(v.s->get(8, g), 1);
-    CHECK_EQ(g.id.fp, 0xA1u);
-    CHECK_EQ(g.card_no, 8);                                 // the loaded card carries the number it is shown with
-    CHECK_STR(g.name, "Older five");
-    const auto got = all(*v.s);
-    CHECK_EQ(got.size(), 3u);
-    for (const auto& x : got) if (x.id.fp == 0xA1) CHECK_EQ(x.card_no, 8);
-    std::array<std::uint16_t, 4> nums{};
-    CHECK_EQ(v.s->numbers(nums), 3u);
-    CHECK_EQ(nums[0], 5); CHECK_EQ(nums[1], 7); CHECK_EQ(nums[2], 8);
-    CHECK_EQ(v.disk.ops_done(), ops0);                            // no write at indexing
-    v.reboot();                                              // stable across reboots before any save
-    CHECK_EQ(v.s->get(8, g), 1);
-    CHECK_EQ(g.id.fp, 0xA1u);
-    // A re-test of the older card stores its new number; it is now the newest, and keeps 8.
-    rc::Card r = card(0xA1, 4);
-    CHECK_EQ(int(v.s->put(r)), int(rc::Err::Ok));
-    CHECK_EQ(r.card_no, 8);
-    v.reboot();
-    CHECK_EQ(v.s->get(8, g), 1);
-    CHECK_EQ(g.id.fp, 0xA1u);
-    CHECK_EQ(g.runs, 2);
-    CHECK_EQ(v.s->get(5, g), 1);
-    CHECK_EQ(g.id.fp, 0xB2u);
-}
-
-// The case that made the duplicates on hardware: a v8 card file an older build could not read kept its number 5 while
-// the number went to a new v11 card. The invisible card's stamp can sit above the v11 card's (stamps were handed out
-// from the cards the build could see), so the stamp alone would move the number the user has seen away from the v11
-// card. A current-format file keeps its number over an older-format one; the stamp decides only between equals.
-static void test_duplicate_number_stays_with_the_current_format() {
-    Vol v;
-    rc::Card old8 = card(0xA1, 1); old8.card_no = 5; old8.runs = 1; rc::set_name(old8, "Invisible v8");
-    rc::Card cur = card(0xB2, 2); cur.card_no = 5; cur.runs = 1; rc::set_name(cur, "Current v11");
-    rc::Card c = card(0xC3, 3); c.card_no = 7; c.runs = 1;
-    write_old_card(v, old8, 198, 8, 30);                    // the higher stamp
-    write_old_card(v, cur, 250, rc::kFormat, 20);
-    write_old_card(v, c, 250, rc::kFormat, 15);
-    v.reboot();
-    const int ops0 = v.disk.ops_done();
-    rc::Card g;
-    CHECK_EQ(v.s->get(5, g), 1);
-    CHECK_EQ(g.id.fp, 0xB2u);
-    CHECK_EQ(v.s->get(8, g), 1);
-    CHECK_EQ(g.id.fp, 0xA1u);
-    CHECK_STR(g.name, "Invisible v8");
-    std::array<std::uint16_t, 4> nums{};
-    CHECK_EQ(v.s->numbers(nums), 3u);
-    CHECK_EQ(nums[0], 8); CHECK_EQ(nums[1], 5); CHECK_EQ(nums[2], 7);   // the list order stays by stamp
-    CHECK_EQ(v.disk.ops_done(), ops0);
-}
-
 // A long random mix of new chargers, re-tests, renames and deletes over a pool larger than the cap, with maintenance
 // sometimes skipped (the ring runs full and the store must pick a sector other than the oldest to give back) and reboots
 // between: the store lists exactly the cards of a plain model, newest first. A tombstone carried forward out of a middle
@@ -911,84 +692,6 @@ static void test_grow_out_of_its_file_power_cut() {
     }
 }
 
-// ---- The move from the old card ring ----
-
-// Tombstones and re-saves in the ring: the move takes the latest record of every live charger, renamed cards included.
-static void test_move_replays_the_ring() {
-    Vol v;
-    rc::Card a = card(0xA1); a.card_no = 1; a.runs = 1;
-    rc::Card b = card(0xB2); b.card_no = 2; b.runs = 1;
-    write_old_card(v, a, 250, rc::kFormat, 1);
-    write_old_card(v, b, 250, rc::kFormat, 2);
-    a.runs = 2; rc::set_name(a, "Bench");
-    write_old_card(v, a, 250, rc::kFormat, 3);
-    std::array<std::uint8_t, 4> gone{};
-    rc::detail::put32(gone.data(), 0xB2);
-    CHECK_EQ(v.ring->append(rc::kRecGone, gone), 1);
-    v.reboot();
-    CHECK_EQ(v.last_move.cards, 1u);
-    CHECK_EQ(all(*v.s).size(), 1u);
-    rc::Card g;
-    CHECK_EQ(v.s->get(1, g), 1);
-    CHECK_EQ(g.runs, 2); CHECK_STR(g.name, "Bench");
-    rc::Card n = card(0xC3);                             // new cards number on from the moved ones
-    CHECK_EQ(int(v.put(n)), int(rc::Err::Ok));
-    CHECK_EQ(n.card_no, 2);
-}
-
-// Deep blocks through the move: the newest kMaxDeep cards keep theirs byte for byte, older ones arrive without it.
-static void test_move_caps_deep_blocks() {
-    Vol v;
-    v.moved = false;
-    for (unsigned i = 1; i <= 20; ++i) {
-        rc::Card c = card(0x8000 + i, 2);
-        c.card_no = std::uint16_t(i); c.runs = 1;
-        std::vector<std::uint8_t> rec(rc::kRecBytes);
-        rc::detail::put32(rec.data(), i);
-        rc::encode_card(std::span(rec).subspan(4), c);
-        const auto b = blk(i, 300);
-        rec.insert(rec.end(), b.begin(), b.end());
-        CHECK_EQ(v.ring->append(rc::kRecCard, std::span<const std::uint8_t>(rec).first(rec.size() & ~std::size_t(1)),
-                                std::span<const std::uint8_t>(rec).subspan(rec.size() & ~std::size_t(1))), 1);
-    }
-    v.reboot();
-    CHECK_EQ(v.last_move.cards, 20u);
-    unsigned with = 0;
-    for (unsigned i = 1; i <= 20; ++i) {
-        const auto e = v.s->ext(std::uint16_t(i));
-        with += !e.empty();
-        if (i > 20 - rc::kMaxDeep) CHECK_EQ(same(e, blk(i, 300)), 1);
-    }
-    CHECK_EQ(with, rc::kMaxDeep);
-}
-
-// A power cut at every program and erase of the move: run again at the next boot, it ends with every card moved once.
-static void test_move_power_cut_everywhere() {
-    for (int cut = 0;; ++cut) {
-        Vol v;
-        for (unsigned i = 1; i <= 30; ++i) {
-            rc::Card c = card(0x3000 + i, 1 + i % 3);
-            c.card_no = std::uint16_t(i); c.runs = 1;
-            write_old_card(v, c, 250, rc::kFormat, i);
-        }
-        v.disk.cut_after(cut);
-        v.reboot();
-        const bool lost = v.disk.dead();
-        v.disk.revive();
-        CHECK_EQ(v.moved, lost ? v.moved : true);
-        v.reboot();                                      // a cut move runs again
-        CHECK_EQ(v.moved, 1);
-        CHECK_EQ(all(*v.s).size(), 30u);
-        CHECK_EQ(live_records(v), 30u);
-        rc::Card g;
-        for (unsigned i = 1; i <= 30; ++i) CHECK_EQ(v.s->get(std::uint16_t(i), g) && g.id.fp == 0x3000 + i, 1);
-        if (!lost) break;
-    }
-}
-
-// What the worst card writes hold the main loop for (cost model of tests/ramdisk.hpp), printed for the budget: a new Deep
-// card at the cap (its save, the eviction of the oldest card, the trim of the 13th block: three rewrites in one call) and
-// the boot's ring move of 27 and of 64 cards (one save each).
 static void test_costs() {
     Vol v;
     for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
@@ -1004,18 +707,6 @@ static void test_costs() {
         worst = std::max(worst, v.disk.cost_ms());
     }
     std::printf("  cost: new Deep card at the cap (save + evict + trim): worst %.0f ms\n", worst);
-    for (const unsigned n : {27u, 64u}) {
-        Vol m;
-        for (unsigned i = 1; i <= n; ++i) {
-            rc::Card c = card(0x3000 + i, 1 + i % 3);
-            c.card_no = std::uint16_t(i); c.runs = 1;
-            write_old_card(m, c, 250, rc::kFormat, i);
-        }
-        m.disk.reset_counters();
-        m.reboot();
-        CHECK_EQ(m.last_move.cards, n);
-        std::printf("  cost: ring move of %u cards at boot: %.0f ms, %u erases\n", n, m.disk.cost_ms(), unsigned(m.disk.erases));
-    }
 }
 
 static void test_steps_lifecycle() {
@@ -1080,9 +771,6 @@ int main() {
     test_merge_power_cut_everywhere();
     test_second_stage_merges_the_first();
     test_grow_out_of_its_file_power_cut();
-    test_move_replays_the_ring();
-    test_move_caps_deep_blocks();
-    test_move_power_cut_everywhere();
     test_empty_and_first_put();
     test_retest_replaces_and_keeps_name();
     test_rename_keeps_order();
@@ -1090,20 +778,14 @@ int main() {
     test_numbers_are_newest_first();
     test_retests_keep_run_counts();
     test_forty_cards_and_capacity();
-    test_v5_file_loads_and_resaves_as_v6();
     test_identical_run_is_counted_not_stored();
     test_repeat_moves_the_card_to_the_front();
     test_different_run_is_stored_and_resets_the_counter();
     test_noise_within_the_stored_resolution_is_a_repeat();
     test_repeat_keeps_the_name_and_learns_the_identity();
     test_repeat_counters_saturate();
-    test_v6_file_loads_unchanged_and_takes_a_repeat();
     test_power_cut_everywhere();
-    test_every_older_file_size_loads();
-    test_over_cap_lists_the_newest_by_stamp();
     test_save_over_cap_ends_at_the_cap();
-    test_duplicate_numbers_newer_keeps_it();
-    test_duplicate_number_stays_with_the_current_format();
     test_random_ops_match_a_model();
     test_deep_block_round_trip();
     test_deep_block_follows_rename_and_repeat();

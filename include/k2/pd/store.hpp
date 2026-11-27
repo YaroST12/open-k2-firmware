@@ -101,44 +101,11 @@ class Store {
 public:
     explicit Store(Hw& hw) : hw_(hw) {}
 
-    Brief brief() const {
-        Brief b;
-        const std::uint8_t* lib = hw_.view(kLibraryAddr);
-        const std::span<const std::uint8_t> page{lib, flash::kSectorSize};
-        if (!emrec::library_valid(page)) b.library_foreign = !blank(kLibraryAddr);
-        if (b.library_foreign) {
-            b.library_page = page;
-            b.native_count = static_cast<std::uint8_t>(emrec::native_library_count(page));
-        }
-        b.has_single = emrec::valid({hw_.view(kSingleAddr), emrec::kRecordSize});
-        return b;
-    }
-
-    Info load() const {
-        Info i;
-        const std::uint8_t* lib = hw_.view(kLibraryAddr);
-        if (!emrec::decode_library({lib, flash::kSectorSize}, i.lib)) i.library_foreign = !blank(kLibraryAddr);
-        if (i.library_foreign) {
-            i.library_page = {lib, flash::kSectorSize};
-            i.has_native = emrec::parse_native_library(i.library_page, i.native);
-        }
-        const std::uint8_t* one = hw_.view(kSingleAddr);
-        if (emrec::valid({one, emrec::kRecordSize})) {
-            i.has_single = true;
-            std::memcpy(i.single.data(), one, emrec::kRecordSize);
-        }
-        return i;
-    }
+    Brief brief() const { return {}; }
+    Info load() const { return {}; }
 
 private:
     Hw& hw_;
-
-    bool blank(std::uint32_t addr) const {
-        const std::uint8_t* p = hw_.view(addr);
-        for (std::uint32_t k = 0; k < flash::kSectorSize; k++)
-            if (p[k] != 0xFF) return false;
-        return true;
-    }
 };
 
 // ---- Real flash (src/store.cpp) -------------------------------------------------------------

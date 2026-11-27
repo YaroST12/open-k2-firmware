@@ -587,7 +587,6 @@ TEST_CXX_LIB  += $(SRC_DIR)/pdspec/engine.cpp $(SRC_DIR)/pdstress/engine.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/oem_watts.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/mi_unlock.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card_move.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/twin_rows.cpp
 TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 

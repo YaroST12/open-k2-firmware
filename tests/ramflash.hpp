@@ -19,7 +19,7 @@ namespace k2test {
 
 class RamFlash final : public k2::fs::BlockDevice, public k2::ringlog::Io {
 public:
-    static constexpr std::uint32_t kSectors = k2::flash::kFsGrownBlocks;   // 145
+    static constexpr std::uint32_t kSectors = k2::flash::kFsBlocks + k2::flash::kRingSectors;   // 105
     static constexpr std::uint32_t kSize = k2::flash::kSectorSize;
 
     RamFlash() : mem_(std::size_t(kSectors) * kSize, 0xFF) {}
@@ -75,8 +75,7 @@ private:
 
     static long index(std::uint32_t addr) {
         using namespace k2::flash;
-        if (addr >= kFsBase && addr < kFsEnd) return long((addr - kFsBase) / kSize);
-        if (addr >= kFsRunBase && addr < kFsRunEnd) return long(kFsBlocks + (addr - kFsRunBase) / kSize);
+        if (addr >= kFsBase && addr < kRingEnd) return long((addr - kFsBase) / kSize);
         return -1;
     }
     bool prog_at(std::size_t at, const std::uint8_t* s, std::uint32_t n) {

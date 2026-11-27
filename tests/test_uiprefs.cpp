@@ -310,11 +310,6 @@ void test_legacy_units_bit() {
     CHECK_EQ(uiprefs::load(v.f).legacy_units, 0);
     CHECK_EQ(uiprefs::legacy_units_shown, 1);   // the runtime flag defaults to shown; main() sets it from the prefs (hidden by default)
 }
-void test_legacy_page_is_outside_the_volume() {
-    CHECK_EQ(flash::store_sector_allowed(uiprefs::kLegacyAddr), 0);   // no static grant: erasable only with our signature on it
-    CHECK_EQ(flash::legacy_candidate(uiprefs::kLegacyAddr), 1);
-    CHECK_EQ(uiprefs::kLegacyAddr % flash::kSectorSize, 0u);
-}
 }  // namespace
 
 int main() {
@@ -332,6 +327,5 @@ int main() {
     test_long_back_byte();
     test_sweep_depth_bits();
     test_legacy_units_bit();
-    test_legacy_page_is_outside_the_volume();
     return test_report("test_uiprefs");
 }

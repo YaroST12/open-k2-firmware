@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FLASH_LO, FLASH_HI = 0x08000000, 0x08100000
 RAM_LO, RAM_HI = 0x20000000, 0x20020000
 HOT_END = 0x08040000            # zero-wait window
-APP_END = 0x080BF000           # link.ld: littlefs starts here
+APP_END = 0x080CB000           # link.ld: littlefs starts here
 WORKSPACE = "/workspace/"
 SCHEMA = 1
 

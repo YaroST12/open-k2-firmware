@@ -214,7 +214,7 @@ class RecoveryImage(unittest.TestCase):
         manifest, files = run_backup(FakeProtocol(make_image()), full=False)
         # the image the container carries ends at the volume (the test image has no trailing 0xFF to trim)
         self.assertEqual(len(self.recovery(files).app), kf.FS_START - kf.APP_START)
-        self.assertEqual(manifest["recovery_range"], "0x08003800-0x080BF000")
+        self.assertEqual(manifest["recovery_range"], "0x08003800-0x080CB000")
 
 
 class NativeAreaGuard(unittest.TestCase):

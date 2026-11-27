@@ -94,9 +94,7 @@ std::size_t render_status(void*, std::span<char> out) {
 std::size_t render_log(void*, std::span<char> out) { return usb::log_text(out); }
 
 void load_store() {
-    const store::Brief i = storage::brief();
     g_drive->set_saved_log(storage::saved_log());
-    g_drive->set_native_page(i.library_page);
     std::array<std::uint16_t, emlib::kCapacity> seqs;
     const unsigned n = storage::lib_list(seqs);
     g_drive->set_cables(std::span<const std::uint16_t>(seqs.data(), n));

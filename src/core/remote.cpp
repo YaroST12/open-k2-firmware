@@ -1062,18 +1062,16 @@ struct WipeEnv {
         return true;
     }
     void clear_backup() { session::wipe(); pinmark::write(0); }   // the pin mark too: the next boot must not inherit an Rd
-    void open_run() { flash::open_fs_run(); }
 };
 
 }  // namespace
 
 remote::FactoryWipeInfo Remote::factory_wipe(uint8_t reset_mode) {
     if (ui_.charger_test_busy()) K2LOG("[WIPE] note: a charger test was running\n");
-    const bool grown = fs::grown();          // the run is part of the volume this boot: it goes too
-    K2LOG("[WIPE] factory wipe: %u volume sectors + our own legacy pages, reset=%s\n",
-          static_cast<unsigned>(grown ? flash::kFsGrownBlocks : factory_wipe::kFsSectors), reset_mode == 1 ? "iwdg" : "sys");
+    K2LOG("[WIPE] factory wipe: %u sectors, reset=%s\n",
+          static_cast<unsigned>(factory_wipe::kFsSectors), reset_mode == 1 ? "iwdg" : "sys");
     WipeEnv env;
-    const factory_wipe::Result r = factory_wipe::run(env, grown);
+    const factory_wipe::Result r = factory_wipe::run(env);
     remote::FactoryWipeInfo i;
     i.err = static_cast<uint8_t>(r.err);
     i.sectors = r.sectors; i.erased = r.erased; i.verified = r.verified; i.failed = r.failed;
@@ -1367,7 +1365,7 @@ remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t fl
 }
 
 remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
-    const fsgrow::ReclaimResult r = fs::reclaim(confirm);
+    const fs::ReclaimResult r = fs::reclaim(confirm);
     return {uint8_t(r.outcome), r.sectors, r.addr};
 }
 

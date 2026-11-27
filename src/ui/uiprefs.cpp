@@ -12,28 +12,7 @@
 #include "k2/drivers/usb.hpp"
 
 namespace k2::uiprefs {
-namespace {
-
-bool g_imported = false;
-
-// One-time import of the pre-littlefs raw page: a valid record there becomes /prefs.cfg.
-void import_legacy(fs::Fs& f) {
-    if (g_imported) return;
-    g_imported = true;
-    if (f.exists(kPath) || fs::legacy_done()) return;   // after the wipe the page may be a volume block (grown volume)
-    std::array<std::uint8_t, 8> r{};
-    std::memcpy(r.data(), flash::store_view(kLegacyAddr), r.size());
-    if (std::memcmp(r.data(), kMagic.data(), kMagic.size()) != 0) return;
-    if (decode(r).qc_after_pd) f.write_file(kPath, r);
-}
-
-}  // namespace
-
-Prefs stored() {
-    fs::Fs& f = fs::instance();
-    import_legacy(f);
-    return load(f);
-}
+Prefs stored() { return load(fs::instance()); }
 
 bool set(Prefs p) {
     const bool ok = save(fs::instance(), p);

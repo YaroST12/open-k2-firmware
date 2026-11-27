@@ -55,7 +55,7 @@ APP_LIMIT = APP_START + SECTOR_SIZE * SECTOR_COUNT   # 0x080E3000: end of what t
 FLASH_END = 0x08100000                               # end of the 1 MB flash
 NVRAM_START = 0x080E0000                             # the native device storage (settings, e-marker records, assets)
 READ_CHUNK = 1024
-FS_START = 0x080BF000                               # our littlefs volume (link.ld FLASH ends here)
+FS_START = 0x080CB000                               # our littlefs volume (link.ld FLASH ends here)
 MAX_CONTAINER = NVRAM_START - APP_START              # erase runs in 2 KB sectors from APP_START over the container length
 SIG_OFFSET = 2064                                    # 0x08004010: the model signature word the bootloader checks
 K200 = b"K200"
@@ -1199,31 +1199,12 @@ def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True
         if manifest.get("backup_kind") != "full":
             print("Flashing goes on: the device storage part of the backup is missing.", file=out)
         print(f"Backup ZIP: {backup_zip_path(backup_dir, manifest)}\n", file=out)
-        carry_old_volume(fw, Path(backup_dir), out)
     return updater.flash(fw, auto_reboot=auto_reboot)
 
 
 def carry_old_volume(fw, backup_dir, out=None):
-    """An image reaching the old volume's base (0x080B3000) overwrites it: extract it from the backup first
-    (tools/fs_carry.py) so `k2_remote fs restore` can write it back. Returns the extract dir, None when nothing to carry."""
-    out = out if out is not None else sys.stdout
-    import fs_carry
-    flash_bin = backup_dir / "flash.bin"
-    if not fs_carry.needs_carry(getattr(fw, "erase_addresses", ())) or not flash_bin.exists():
-        return None
-    dest = backup_dir / "fs"
-    try:
-        man = fs_carry.extract(flash_bin, dest)
-    except fs_carry.NoVolume:
-        return None
-    except (OSError, RuntimeError) as exc:   # the flash goes on: flash.bin still holds the volume
-        print(f"WARNING: could not extract the old settings volume ({exc}); later: "
-              f"python3 tools/fs_carry.py {backup_dir}", file=out)
-        return None
-    print("This image overwrites the old settings volume. Extracted it first:", file=out)
-    print(fs_carry.summary(man, dest), file=out)
-    print(f"After the K2 boots, restore it with: {fs_carry.restore_command(dest)}\n", file=out)
-    return dest
+    """Kept as a no-op stub for backwards compatibility."""
+    return None
 
 
 def restore_after_boot(dest, tries=20, out=None):

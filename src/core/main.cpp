@@ -206,9 +206,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
         k2::uiprefs::legacy_units_shown = prefs.legacy_units;   // Settings > Huawei/Samsung tests: hidden by default
         g_ui.charger_test_legacy_changed();
     }
-    k2::fs::wipe_legacy();                  // ... then the pre-littlefs raw pages are erased, once (marker /.legacy)
-    k2::fs::grow();                         // ... and only then may the volume grow into the run they lived in (blank proof); scans the rings
-    k2::fs::open_stores();                  // the packed stores: older one-file-per-record layouts packed, cut moves settled
+    k2::fs::open_stores();                  // packed stores + debug ring scan
     k2::eekeep::spoof_restore();            // the spoof the user armed before this boot (a comeback's run identity wins)
     k2::bbpersist::init();                  // black box: its ring is scanned now; reload the newest captures
     k2::battery::hw::init(warm_reset);      // battery recorder: a warm reset resumes its run, a cold boot closes a cut one

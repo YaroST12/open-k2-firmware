@@ -16,7 +16,7 @@ using k2test::RamFlash;
 
 namespace {
 
-constexpr std::uint32_t kBase = flash::kFsRunBase;   // any sectors of the run
+constexpr std::uint32_t kBase = flash::kRingBase;   // debug ring sectors
 constexpr std::uint8_t kKind = 'T';
 
 std::vector<std::uint8_t> payload(unsigned n, unsigned salt) {

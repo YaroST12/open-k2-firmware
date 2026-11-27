@@ -113,46 +113,12 @@ ISRs (vector table in `src/drivers/startup.cpp`): SysTick (`systick::tick` and h
 | Address | Size | Use |
 | :--- | :--- | :--- |
 | 0x08000000..0x08003800 | 14 KB | bootloader (+ info page 0x08003000): never touched |
-| 0x08003800..0x080BF000 | 750 KB | application (`link.ld` `FLASH`): `.isr_vector` 0x08003800, `.meta_version` 0x08004000, `.meta_model` ("K200") 0x08004010, `.meta_commit` 0x08004400, `.text` from 0x08004404 |
-| 0x080BF000..0x080E0000 | 132 KB | littlefs volume, blocks 0..65 of 2 KB (`flash::kFsBase`..`kFsEnd`); always erasable and programmable. Until 2026-11-26 the base was 0x080B3000 (90 blocks): a volume of that layout no longer mounts and is formatted at first boot |
-| 0x080E0000..0x080E4000 | 16 KB | data that was on the unit before this firmware (settings 0x080E0000, e-marker records 0x080E3000, the kept record page 0x080E3800): never erased, never programmed, only read |
-| 0x080E3800 | 2 KB | kept page (`flash::kKeptPages[0]`): refused by every erase and program, whatever it holds |
-| 0x080E4000..0x080FF800 | 110 KB | the run (`flash::kFsRunBase`..`kFsRunEnd`, 55 pages): first the legacy raw stores of earlier firmware (USB config 0x080E6000, UI prefs, cards, Black Box ring, journal, e-marker library), imported once and erased by `fs::wipe_legacy()` page by page only if the page carries one of our old store signatures (`include/k2/core/legacy_proof.hpp`); then, once every page of the run reads blank, the ring layout below (`fs::grow()`). Writable only after that proof (`flash::open_fs_run()`) |
-| 0x080E4000..0x080F7800 | 78 KB | in the run: littlefs blocks 66..104 (`flash::kFsVolumeBlocks` = 105) |
-| 0x080F7800..0x080FF800 | 32 KB | in the run: the debug ring, 16 sectors (`flash::kBbRingBase`): Black Box captures and transition captures (section "Ring logs" below). Report cards live in the volume (`/rc`); the older card ring at 0x080EE800 (22 sectors, `flash::kOldCardRingBase`) is read once, moved and erased |
-| 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner (`flash::kKeptPages[1]`): refused by every erase and program, even with one of our old signatures on it |
+| 0x08003800..0x080CB000 | 798 KB | application (`link.ld` `FLASH`): `.isr_vector` 0x08003800, `.meta_version` 0x08004000, `.meta_model` ("K200") 0x08004010, `.meta_commit` 0x08004400, `.text` from 0x08004404 |
+| 0x080CB000..0x080F7800 | 178 KB | littlefs volume, 89 contiguous blocks of 2 KB (`flash::kFsBase`..`kFsEnd`); always erasable and programmable. Older layouts format on first boot |
+| 0x080F7800..0x080FF800 | 32 KB | debug ring, 16 sectors (`flash::kBbRingBase`..`kRingEnd`): Black Box captures and transition captures (`ringlog`) |
+| 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner (`flash::kKeptPages[0]`): refused by every erase and program |
 
-`k2::flash` refuses every erase/program outside these rules before a register is touched: the two kept
-pages are refused first, always; a program is accepted only inside the volume (blocks 0..65, plus the run
-once it is open: volume blocks 66..104 and the debug ring), an erase only there or on a legacy page that
-`legacy::ours()` proves to be ours (magic and, for the journal, record CRCs; a blank page is never ours).
-The run flag is set only by the blank proof or by a mount that finds a 105-block superblock, and
-stays set until reset. The block map is
-`flash::fs_block_addr()` (constexpr, static_asserted): block i < 66 sits at `kFsBase + i * 2 KB`, block
-66 + j at `kFsRunBase + j * 2 KB`, so the volume jumps over the native pages 0x080E0000..0x080E4000.
-The DFU marker word has its own allow-list. The factory-wipe command (0x33) follows the same rule and
-covers all 55 run sectors when the run is open. A volume of an older layout (base 0x080B3000) has its
-superblock under the application now: nothing mounts and the volume is formatted (`[FS] mounted (formatted)`).
-
-Growing the volume (`include/k2/core/fs_grow.hpp`, called from `fs::grow()` after `fs::wipe_legacy()`
-at boot): the mount tries 66 blocks, then 105; any other count formats. A fresh format takes 105 blocks
-only when every run sector is blank or a debug-ring sector, and then writes `/.legacy` at once; otherwise
-it takes 66 and the grow decides on the next boots. A grow needs `/.legacy` (the legacy imports and the
-wipe are done), then the proof that every run sector is blank, a debug-ring sector or an old card-ring
-sector. Old cards wait for their move into `/rc` (`[FS] card ring move: N cards -> err`, marker `/.rcmv`):
-until then the grow answers CardsPending. It then writes the intent file `/.grow`, opens the run, erases
-the old card sectors, runs `lfs_fs_grow` to 105 (one superblock commit) and removes `/.grow`. A power cut
-leaves either the 66-block superblock (the next boot finds `/.grow` and resumes without the proof) or the
-105-block one, never a format. Logs: `[FS] grown 66 -> 105 blocks used=N` (with "(resumed after a cut)"),
-`[FS] card ring freed: N sectors erased`, `[FS] grow skipped: 0x080XXXXX not blank` (the first page that
-is not ours; the line repeats every boot, `fs reclaim` frees the volume part), `[FS] grow skipped: legacy
-wipe pending`. On 66 blocks the debug ring is read but not written. Host test: `tests/test_fs_grow.cpp`
-(old layouts, the card move, cuts in the grow and in the reclaim).
-
-Layout history, for reading old logs: the base volume was 90 blocks at 0x080B3000 with a 111-block grow
-(rings for cards and the Black Box in the run), before that a 129/145-block volume over the whole run.
-The move from 145 blocks (`fs_migrate`) and the 87-block step are gone: those units format at first boot.
-`include/k2/drivers/flash_map.hpp` lists every region and `static_assert`s that they are sector aligned, ordered,
+`k2::flash` refuses every erase/program outside `[0x080CB000, 0x080FF800)` (except the DFU marker allow-list at `0x08004010`), and `include/k2/drivers/flash_map.hpp` `static_assert`s that the three regions (`littlefs`, `debug ring`, `kept top page`) are sector-aligned, ordered, contiguous, and disjoint.
 disjoint and that the pre-existing device storage stays out of every writable range (`tests/test_flash_map.cpp`).
 File layout of the littlefs volume: section "Flash map" below.
 

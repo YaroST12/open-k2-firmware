@@ -44,10 +44,10 @@ static_assert(twin::kMaxFileBytes <= fs::kInlineMax);
 static_assert(rdintent::kSize <= fs::kInlineMax);
 static_assert(emlib::kFileSize <= fs::kInlineMax);
 
-constexpr std::uint32_t kBase = flash::kFsBlocks;           // 66: the volume before it grows
-constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 105: the volume of the debug-ring layout
+constexpr std::uint32_t kBase = flash::kFsBlocks;           // 89: unified littlefs volume
+constexpr std::uint32_t kVolume = flash::kFsVolumeBlocks;   // 89: unified littlefs volume
 constexpr std::uint32_t kLarge = 512;                       // one store alone, never out of room
-static_assert(kBase == 66 && kVolume == 105);
+static_assert(kBase == 89 && kVolume == 89);
 
 struct Vol {
     std::uint32_t blocks;
