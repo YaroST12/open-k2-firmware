@@ -1126,8 +1126,12 @@ LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const ct::St
     if (row >= g.row_count || g.rows[row].kind != CompactKind::Collapsed) return p;
     const CompactRow& cr = g.rows[row];
     p.units = g.collapsed_masks[cr.mv];
-    for (unsigned a = 0; a < unsigned(A::Count); ++a)
-        if (p.units >> a & 1) p.pd |= ct::group(static_cast<A>(a)) == ct::Group::Pd;
+    for (unsigned a = 0; a < unsigned(A::Count); ++a) {
+        if (!(p.units >> a & 1)) continue;
+        p.pd |= ct::group(static_cast<A>(a)) == ct::Group::Pd;   // the PD block folded as one word
+        if (is_vooc(static_cast<A>(a)))   // the VOOC family folds as its lead's one word: the row opens all three units
+            for (const A v : {A::Vooc, A::SuperVooc, A::SuperVooc65}) p.units |= 1u << unsigned(v);
+    }
     if (cr.first) { p.rest = p.fold = true; p.ranges = range_positions(s); }   // the PD steps no chip stands for
     return p;
 }

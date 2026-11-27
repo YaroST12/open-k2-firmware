@@ -1930,6 +1930,17 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
     rl::Layout l;
     rl::build(l, s, n);
     CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "VOOC FCP");
+    {   // the row opens every unit it names: the whole VOOC family behind its one word, and FCP
+        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+        const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+        std::string owned;
+        for (size_t k = 0; k < ln; ++k) {
+            if (g.rows[lines[k].row()].kind != rl::CompactKind::Collapsed || !lines[k].head()) continue;
+            const auto p = rl::collapsed_pick(g, lines[k].row(), s);
+            for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(p, s, i)) owned += std::to_string(i) + " ";
+        }
+        CHECK_STR(owned.c_str(), "0 1 2 3 ");
+    }
     {   // only SVOOC65 planned: the family's word all the same
         std::vector<ct::Step> o = {s[2], s[3]};
         rl::Layout v;

@@ -2200,7 +2200,11 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
     const bool has_pts = rw && rw->sum.points;
     if (has_pts && put_fold_footer(f, rw)) return FooterTone::Caution;
     if (!has_pts && lost) { f.put(K2_P("sweep failed")); return FooterTone::Caution; }   // no recorded point at all
-    if (wl) { f.put(std::string_view(wk, wl)); return FooterTone::Caution; }
+    if (wl) {
+        if (f.size() + wl > result_layout::kFooterChars) f.clear();   // the kind word goes before the caution words are cut
+        f.put(std::string_view(wk, wl));
+        return FooterTone::Caution;
+    }
     if (spec_bad && !lost) { f.clear(); spectext::range_footer(f, *sp, rs); return FooterTone::Caution; }
     if (has_pts && (lost || rc.tone == result_layout::Tone::Pass)) {   // both 5 V parts
         char v[12] = {};

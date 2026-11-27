@@ -2974,6 +2974,35 @@ static void test_pd_block_scenes() {
         for (unsigned k = 1; k < 4; ++k) { top(ui, t); move(ui, k, t); shot(k == 1 ? "cont1" : k == 2 ? "cont2" : "cont3"); }
     }
 }
+// Over a default run (every unit planned, the silent ones folded into "No reply" / "Skipped"), every plan step sits on the Steps page of
+// at least one Results line: a folded row opens all its units (the VOOC family's three, folded as one word), never a part of them.
+static void test_every_step_is_on_some_results_line() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto steps = ui.charger_test_results().steps();
+    std::vector<unsigned> seen(steps.size(), 0);
+    bool vooc_planned = false;
+    for (const auto& s : steps) vooc_planned |= s.algorithm == A::SuperVooc;
+    CHECK_EQ(vooc_planned, true);   // the default plan runs the VOOC family, or the fold check below proves nothing
+    for (unsigned k = 0; k < 40; ++k) {
+        top(ui, t); move(ui, k, t); settle(ui, t);
+        if (ui.charger_test_cursor() != k) break;
+        press(ui, Button::Ok, t); settle(ui, t);
+        if (ui.charger_test_stage() != 7) continue;
+        std::vector<size_t> listed;
+        for (int r = 0; r < int(ct::kMaxSteps); ++r) {
+            const int i = ui.charger_test_step_index(r);
+            if (i < 0) break;
+            listed.push_back(size_t(i));
+        }
+        if (listed.size() < steps.size()) for (size_t i : listed) ++seen[i];   // a fact row opens every step: it proves nothing
+        press(ui, Button::Back, t); settle(ui, t);
+    }
+    for (size_t i = 0; i < steps.size(); ++i) {
+        if (!seen[i]) std::fprintf(stderr, "  step %zu (algorithm %u) on no line\n", i, unsigned(steps[i].algorithm));
+        CHECK_EQ(seen[i] > 0, true);
+    }
+}
 // A line of the Results PD block opens the steps behind its own chips (user, 2026-11-27: "PPS 5-21V" listed every PD step): a range
 // line its APDO's range steps and sweep parts, a fixed line exactly its levels. The block steps no chip stands for (a folded EPR level,
 // a placeholder) sit on the "Skipped" row. Over a real run every PD step sits on exactly one line, and a line's footer reads the same
@@ -6973,13 +7002,13 @@ static void test_xiaomi_unit_scenes() {
             for (int k = 0; k < line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
             char name[48]; std::snprintf(name, sizeof name, "mi_%s_rot%u", c.name, unsigned(rot));
             dump_screen(name);
-            if (rot == 3 && line >= 0) {
+            if (line >= 0) {   // the row's Steps and its first mode's Detail, every rotation
                 press(ui, Button::Ok); ui.tick(t += 100); calm();
-                std::snprintf(name, sizeof name, "mi_%s_steps", c.name); dump_screen(name);
+                std::snprintf(name, sizeof name, "mi_%s_steps_rot%u", c.name, unsigned(rot)); dump_screen(name);
                 if (ui.charger_test_stage() == 7) {
                     if (ui.list_state().count > 1) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
                     press(ui, Button::Ok); ui.tick(t += 100); calm();
-                    std::snprintf(name, sizeof name, "mi_%s_detail", c.name); dump_screen(name);
+                    std::snprintf(name, sizeof name, "mi_%s_detail_rot%u", c.name, unsigned(rot)); dump_screen(name);
                     press(ui, Button::Back); ui.tick(t += 100); calm();
                 }
                 press(ui, Button::Back); ui.tick(t += 100); calm();
@@ -7271,6 +7300,7 @@ int main() {
     test_step_label_gallery();
     test_pd_block_scenes();
     test_a_pd_line_opens_its_own_steps();
+    test_every_step_is_on_some_results_line();
     test_readme_frames();
     test_ufcs_results_and_detail_show_the_mode_current();
     test_results_best_line_names_the_best_modes();
