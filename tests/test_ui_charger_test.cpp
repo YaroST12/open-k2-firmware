@@ -1520,12 +1520,23 @@ static void finished_results(Ui& ui, uint32_t& t) {
 // The Results grid is the run's: what the live link says after the run ended (the Xiaomi SVID gone, the Mi auth lost, a source
 // unplugged) must not change its lines, its cursor bounds or the Steps a press opens.
 static void test_results_grid_is_frozen_at_run_end() {
+    // A run with no PD unit: no Xiaomi row (the auth chain is a PD step), so the Mi Turbo fact is a row of its own. On a PD run
+    // the Xiaomi row already names the vendor and these facts add no line.
+    static constexpr uint8_t kUfcsOnly[] = {uint8_t(ct::Unit::Ufcs)};
+    const auto finished = [](Ui& u, uint32_t& t) {
+        open(u); CHECK_EQ(u.charger_test_set_units(kUfcsOnly), true); review(u);
+        start_press(u, 1300); press(u, Button::Ok, 1400);
+        for (t = 1500; t <= 900000 && u.charger_test_busy(); t += 100) u.tick(t);
+        CHECK_EQ(u.charger_test_stage(), 6);
+        u.tick(t); t += 200; u.tick(t); t += 200;
+        settle(u, t);
+    };
     six_pdo_fixture(); Ui plain; uint32_t t;
-    finished_results(plain, t);
+    finished(plain, t);
     const int plain_lines = plain.list_state().count;
     six_pdo_fixture(); g_stub.vdm.xiaomi = true; g_stub.sink.xiaomi_authed = true;
     Ui ui;
-    finished_results(ui, t);
+    finished(ui, t);
     const int xiaomi_lines = ui.list_state().count;
     CHECK_EQ(xiaomi_lines != plain_lines, true);   // the facts do change the grid, or the checks below prove nothing
     g_stub.vdm.xiaomi = false; g_stub.sink.xiaomi_authed = false;   // the charger goes away
@@ -6864,6 +6875,9 @@ static const MiCase kMiCases[] = {
               {0x0A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000641F4, 0xC8DC3278, 0xC9903278}, 7, true, true, 0x0A, 2, 6000},
     {"nosvid", {0x0A01912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0, 0},
                {0x0A01912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0, 0}, 5, false, false, 0, 0},
+    // the SVID heard (the vendor fact "Xiaomi"), the auth never completed: the chain is skipped
+    {"noauth", {0x0A01912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0, 0},
+               {0x0A01912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0, 0}, 5, true, false, 0, 0},
 };
 static void mi_case_fixture(const MiCase& c) {
     fixture();
@@ -6872,6 +6886,7 @@ static void mi_case_fixture(const MiCase& c) {
     g_stub.cable_limits.max_mv = 20000; g_stub.cable_limits.max_ma = c.cable_ma; g_stub.cable_limits.observed = true;   // a read cable
     g_stub.vbus_ceiling_mv = 21000;   // every PD level the source offers comes (a clean run)
     g_stub.sink.xiaomi_svid = g_stub.mi_svid = c.svid; g_stub.sink.xiaomi_authed = g_stub.mi_authed = c.authed;
+    g_stub.vdm.xiaomi = c.svid;   // the SVID heard on the wire: the page's vendor fact reads "Xiaomi"
     if (c.authed) {
         auto& x = g_stub.mi_xm;
         x.authed = true; x.reannounced = true; x.last_step = c.finish; x.finish = c.finish;
@@ -6910,9 +6925,34 @@ static void test_xiaomi_unit_scenes() {
                 for (unsigned k = l.rows[i].first; k < unsigned(l.rows[i].first) + l.rows[i].count; ++k) { if (!g.empty()) g += ' '; g += l.tokens[k].text; }
             }
             const std::string_view n = c.name;
-            CHECK_STR(g.c_str(), n == "bank" ? "55W" : n == "fh22" ? "auth" : n == "nosvid" ? "auth" : n == "cuk" ? "66W cable 120W cable" : "66W 120W");
+            CHECK_STR(g.c_str(), n == "bank" ? "55W" : n == "fh22" || n == "nosvid" || n == "noauth" ? "auth" : n == "cuk" ? "66W cable 120W cable" : "66W 120W");
             if (n == "fh22") CHECK_EQ(int(first), int(result_layout::Tone::Pass));
-            if (n == "nosvid") CHECK_EQ(int(first), int(result_layout::Tone::Skip));
+            if (n == "nosvid" || n == "noauth") CHECK_EQ(int(first), int(result_layout::Tone::Skip));
+        }
+        {   // one Xiaomi entry on the grid the page builds: the vendor fact (the SVID heard, or a Xiaomi VID) adds no "OEM Xiaomi" row
+            const auto steps = ui.charger_test_results().steps();
+            result_layout::CompactGrid g;
+            std::array<result_layout::CompactLine, result_layout::kMaxLines> ln;
+            result_layout::OemNotes oem; oem.headers = false;
+            oem.vendor = K2_P("Xiaomi"); oem.mi_auth = c.authed;
+            result_layout::build_compact(g, result_layout::kGridMetrics, ln, steps, oem, ui.charger_test_results().sweep_view());
+            unsigned mi = 0, oem_rows = 0;
+            for (size_t r = 0; r < g.row_count; ++r) {
+                char dec[24];
+                const std::string_view lbl = strpack::unpack(result_layout::row_label(g, r), dec);
+                mi += lbl == "Xiaomi" || lbl == "Mi Turbo";
+                oem_rows += lbl == "OEM";
+            }
+            CHECK_EQ(mi, 1u);
+            CHECK_EQ(oem_rows, 0u);
+            oem.vendor = K2_P("Lenovo");   // another vendor keeps its row
+            result_layout::build_compact(g, result_layout::kGridMetrics, ln, steps, oem, ui.charger_test_results().sweep_view());
+            oem_rows = 0;
+            for (size_t r = 0; r < g.row_count; ++r) {
+                char dec[24];
+                oem_rows += strpack::unpack(result_layout::row_label(g, r), dec) == "OEM";
+            }
+            CHECK_EQ(oem_rows, 1u);
         }
         unsigned modes = 0, cable_skips = 0, tested = 0;
         for (const auto& s : ui.charger_test_results().steps()) {

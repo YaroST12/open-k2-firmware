@@ -793,7 +793,9 @@ namespace {
     if (facts_done) return;
     facts_done = true;
     if (oem.mi_auth && !any_probe) { header(b, oem, Section::Xiaomi); mi_auth_row(b, oem, mi_shown); }
-    if (!(oem.qc_label || oem.vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.rebalanced)) return;
+    // A Xiaomi row (the auth chain, or the "Mi Turbo" fact) already names the vendor: no second "OEM Xiaomi" row.
+    const char* vendor = oem.vendor && (any_probe || oem.mi_auth) && std::strcmp(oem.vendor, K2_P("Xiaomi")) == 0 ? nullptr : oem.vendor;
+    if (!(oem.qc_label || vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.rebalanced)) return;
     header(b, oem, Section::OemPd);
     if (oem.rebalanced) {
         b.begin(CompactKind::Fact, K2_P("SOURCE"), Tone::Caution, A::Count);
@@ -813,7 +815,7 @@ namespace {
         b.phrase(name.substr(sp), Tone::Dim, false);
         b.phrase_cstr(oem.qc_why, Tone::Dim, true);
     }
-    if (oem.vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(oem.vendor, Tone::Dim, false); }
+    if (vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(vendor, Tone::Dim, false); }
     if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase(K2_PSV("SVID 0x22D9 (discovery only)"), Tone::Dim, false); }
     if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
     if (oem.vooc_ident) { b.begin(CompactKind::Fact, K2_PSV("VOOC id"), Tone::Dim, A::Count); b.phrase_cstr(oem.vooc_ident, Tone::Dim, false); }
