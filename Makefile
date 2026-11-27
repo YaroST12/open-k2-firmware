@@ -7,12 +7,14 @@ CXX     = clang++
 OBJCOPY = llvm-objcopy
 OBJDUMP = llvm-objdump
 SIZE    = llvm-size
+NM      = llvm-nm
 else
 CC      = arm-none-eabi-gcc
 CXX     = arm-none-eabi-g++
 OBJCOPY = arm-none-eabi-objcopy
 OBJDUMP = arm-none-eabi-objdump
 SIZE    = arm-none-eabi-size
+NM      = arm-none-eabi-nm
 endif
 PYTHON  = python3
 
@@ -282,6 +284,8 @@ LDLIBS   =
 endif
 LDFLAGS += -Wl,--wrap=sqrtf -Wl,--wrap=__aeabi_ldivmod -Wl,--wrap=__aeabi_uldivmod
 LDFLAGS += -Wl,-Map=$(BUILD_DIR)/$(TARGET).map
+# Zero-wait fill: link.ld INCLUDEs $(BUILD_DIR)/hotfill.ld (tools/hotfill.py) right after the hot block.
+LDFLAGS += -L$(BUILD_DIR)
 
 # Link-time optimisation. The USB Net overlay (link.ld .mode_net) selects its .bss by object
 # file name, which LTO's ltrans partitions would not keep, so the Net-only objects stay non-LTO.
@@ -485,12 +489,28 @@ $(BUILD_DIR)/lwip/%.o: $(LWIP_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR)
 -include $(OBJS:.o=.d)
 
 $(BUILD_DIR)/link_nohot.ld: link.ld | $(BUILD_DIR)
-	@sed '/K2_HOT_BLOCK_BEGIN/,/K2_HOT_BLOCK_END/d' $< > $@
+	@sed -e '/K2_HOT_BLOCK_BEGIN/,/K2_HOT_BLOCK_END/d' -e '/K2_HOT_FILL_BEGIN/,/K2_HOT_FILL_END/d' $< > $@
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld $(CFG_STAMP)
+# The zero-wait window past the hot block is filled with the cold code the hot block calls, ranked by
+# tools/hotfill.py from this link's call graph into $(HOTFILL_LD). The list depends on the code only, not on
+# placement, so the link is repeated only when the list changed (a clean tree links twice). Never gated: what does not
+# fit runs on past the window. GCC only (the ranking reads its -fcallgraph-info files); K2_HOT_BLOCK=0 has no fill.
+HOTFILL_LD = $(BUILD_DIR)/hotfill.ld
+HOTFILL = $(if $(filter 1,$(CLANG)),0,$(K2_HOT_BLOCK))
+
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/hotfill.py $(CFG_STAMP)
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
-	@$(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@
+	@touch $(HOTFILL_LD)
+	@$(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@.tmp
+ifeq ($(HOTFILL),1)
+	@$(NM) -S -n $@.tmp > $(BUILD_DIR)/hotfill.nm
+	@$(PYTHON) tools/hotfill.py --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/hotfill.nm --cg $(CG_DIR) -o $(HOTFILL_LD).new
+	@if cmp -s $(HOTFILL_LD).new $(HOTFILL_LD); then rm -f $(HOTFILL_LD).new; else mv $(HOTFILL_LD).new $(HOTFILL_LD) \
+	  && echo "  LD    $@ (zero-wait fill list changed: second link)" && rm -f $(CG_DIR)/*.ci \
+	  && $(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@.tmp; fi
+endif
+	@mv $@.tmp $@
 	@$(SIZE) $@
 
 $(BUILD_DIR)/$(TARGET).bin: $(BUILD_DIR)/$(TARGET).elf
