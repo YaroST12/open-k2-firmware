@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Twin library: up to kCapacity saved device twins, one file each in the /twin directory of the littlefs volume
-// (k2/core/fs.hpp), the same pattern as the saved cables (k2/pd/emlib.hpp). Pure logic over k2::fs::Fs, host-tested by
-// tests/test_twin_lib.cpp on a RAM disk that can lose power at any operation.
+// Twin library: up to kCapacity saved device twins, packed into /twin/NN.pk via k2::packstore::Store (keyed by the twin
+// number 01..kCapacity, which stays the same through renames), the same pattern as the saved cables (k2/pd/emlib.hpp).
+// Pure logic over k2::fs::Fs, host-tested by tests/test_twin_lib.cpp on a RAM disk that can lose power at any operation.
 //
-// File /twin/NN.twn (NN = the twin number 01..kCapacity, stays the same through renames). All words little endian.
+// Record format (key = seq 1..kCapacity). All words little endian.
 // Version 1:
 //     +0  "K2T"      magic
 //     +3  version    1
@@ -39,9 +39,8 @@
 //     2 inline sniff, 3 inline interrogation. Written only when a method is set, so an old twin re-saves byte-identical. Any
 //     pd_rev bit above b1 in a version 1-3 record, or above b5 in a version 4 one, is damage. No size change.
 // A record whose version byte is newer than this build knows is refused, never guessed at (and never overwritten by a
-// list or a count). A save or rename replaces the file atomically (littlefs commit + rename): a power cut leaves the old
-// twin or the new one.
-// The library keeps no state of its own and takes no scratch arena: a record is at most kMaxFileBytes (158) and lives on the stack.
+// list or a count). A save or rename replaces the record atomically via packstore: a power cut leaves the old twin or the
+// new one. The library uses the shared main-loop scratch arena (k2/core/scratch.hpp) for the packstore work buffer.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -52,6 +51,8 @@
 
 #include "k2/core/bbstore.hpp"
 #include "k2/core/fs.hpp"
+#include "k2/core/packstore.hpp"
+#include "k2/core/scratch.hpp"
 #include "k2/pd/emlib.hpp"
 #include "k2/pd/usb_link.hpp"
 #include "k2/twin/learn.hpp"
@@ -256,20 +257,72 @@ struct Result {
 
 class Library {
 public:
-    explicit Library(fs::Fs& f) : fs_(f) {}
+    explicit Library(fs::Fs& f) : fs_(f), db_(f, kDir, "twin", packstore::kJournalFloor) {}
 
-    // Twin numbers in ascending order into `out`; returns how many (at most out.size()). A file counts by its name and
+    // Twin numbers in ascending order into `out`; returns how many (at most out.size()). A record counts by its key and
     // size alone: a damaged or newer-version record still takes its number (get() says it cannot be read).
     unsigned list(std::span<std::uint8_t> out) const {
+        const scratch::Lease lease("twin.list");   // k2-plain: scratch owner tag
+        return list_in(out);
+    }
+
+    struct Moved {
+        unsigned files = 0;
+        packstore::Err err = packstore::Err::Ok;
+    };
+    // Boot: packs the one-file-per-twin files of older builds (/twin/NN.twn) into the store, a whole packed file per
+    // commit, then removes the files it holds. A cut between leaves both: the next boot finds the twin in the store and
+    // only removes its file. A file that reads but is not a valid twin record is removed; one that does not read is kept.
+    Moved migrate() {
+        Moved m;
+        const scratch::Lease lease("twin.migrate");   // k2-plain: scratch owner tag
+        auto& s = scratch();
+        db_.settle(s.work);
+        All old;
         unsigned n = 0;
         fs_.list(kDir, [&](const fs::Info& i) {
             std::uint8_t q;
-            if (i.dir || i.size < kMinFileBytes || i.size > kMaxFileBytes || !parse_name(i.name, q)) return true;
-            if (n < out.size()) out[n++] = q;
-            return n < out.size();
+            if (!i.dir && parse_name(i.name, q) && n < old.size()) old[n++] = q;
+            return true;
         });
-        return n;
+        if (n == 0) return m;
+        n = sort_unique(old, n);
+        All have;
+        const unsigned h = list_in(have);
+        const auto drop_old = [&](unsigned from, unsigned to) {
+            for (unsigned k = from; k < to; k++) {
+                if (old[k] == 0) continue;
+                char path[kPathLen];
+                make_path(old[k], path);
+                if (fs_.remove(path) == fs::Err::Ok) m.files++;
+            }
+        };
+        unsigned first = 0, len = 0;   // old[first..i) are framed into work[0..len) or already in the store
+        for (unsigned i = 0; i <= n && m.err == packstore::Err::Ok; i++) {
+            std::size_t sz = 0;
+            bool in = false;
+            if (i < n) {
+                char path[kPathLen];
+                make_path(old[i], path);
+                const fs::Err e = fs_.read_file(path, s.file, sz);
+                if (e != fs::Err::Ok && e != fs::Err::TooBig) { old[i] = 0; continue; }   // unreadable: kept
+                Twin t;
+                std::uint8_t got = 0;
+                in = e == fs::Err::Ok && decode({s.file.data(), sz}, got, t) == Dec::Ok && got == old[i];
+                for (unsigned k = 0; k < h && in; k++) in = have[k] != old[i];   // already packed: only the file goes
+            }
+            if (i == n || (in && len + packstore::kOverhead + sz > packstore::kFileMax)) {
+                if (len != 0) m.err = db_.add_file({s.work.data(), len});
+                if (m.err == packstore::Err::Ok) drop_old(first, i);
+                first = i;
+                len = 0;
+            }
+            if (in) len += unsigned(packstore::frame(std::span<std::uint8_t>(s.work).subspan(len), old[i], 0, packstore::kNoSrc, {s.file.data(), sz}));
+        }
+        return m;
     }
+
+    packstore::Store& db() { return db_; }
 
     unsigned count() const {
         All all;
@@ -278,21 +331,19 @@ public:
 
     // False when the twin is missing, damaged, or written by a newer build.
     bool get(std::uint8_t seq, Twin& out) const {
-        std::array<std::uint8_t, kMaxFileBytes> b;
-        std::size_t n = 0;
-        if (!read_raw(seq, b, n)) return false;
-        std::uint8_t got = 0;
-        return decode({b.data(), n}, got, out) == Dec::Ok && got == seq;
+        const scratch::Lease lease("twin.get");   // k2-plain: scratch owner tag
+        return get_in(seq, out);
     }
 
     // The number of the twin of this device (same VID and PID); 0 when none, and always 0 for a twin with no VID.
     std::uint8_t find(std::uint16_t vid, std::uint16_t pid) const {
         if (vid == 0) return 0;
+        const scratch::Lease lease("twin.find");   // k2-plain: scratch owner tag
         All all;
-        const unsigned n = list(all);
+        const unsigned n = list_in(all);
         for (unsigned i = 0; i < n; i++) {
             Twin t;
-            if (get(all[i], t) && t.vid == vid && t.pid == pid) return all[i];
+            if (get_in(all[i], t) && t.vid == vid && t.pid == pid) return all[i];
         }
         return 0;
     }
@@ -303,54 +354,53 @@ public:
     Result save(const Twin& in) {
         Result r;
         if (in.num_pdos > kMaxSinkPdos || (in.name[0] != 0 && !emlib::name_valid(in.name.data()))) { r.err = Err::Invalid; return r; }
+        const scratch::Lease lease("twin.save");   // k2-plain: scratch owner tag
         All all;
-        const unsigned n = list(all);
-        {
-            for (unsigned i = 0; i < n; i++) {
-                Twin cur;
-                if (!get(all[i], cur) || !same_device(cur, in)) continue;
-                r.seq = all[i];
-                r.existed = true;
-                Twin merged = cur;
-                merge(merged, in);
-                // A name still in the auto form of the days Variable / Battery sink PDOs did not count ("Lenovo 15W" for a
-                // 65 W laptop) takes the corrected watts; a name the user typed, or an auto name that is still right, stays.
-                if (want_w(cur) != legacy_want_w(cur) && name_is_legacy_auto(cur)) merged.name = unique_name(auto_name(merged), all, n);
-                std::array<std::uint8_t, kMaxFileBytes> a{}, b{};
-                const std::size_t la = encode(cur, r.seq, a), lb = encode(merged, r.seq, b);
-                if (la == lb && std::memcmp(a.data(), b.data(), la) == 0) { r.unchanged = true; return r; }
-                r.err = store(r.seq, merged);
-                return r;
-            }
+        const unsigned n = list_in(all);
+        for (unsigned i = 0; i < n; i++) {
+            Twin cur;
+            if (!get_in(all[i], cur) || !same_device(cur, in)) continue;
+            r.seq = all[i];
+            r.existed = true;
+            Twin merged = cur;
+            merge(merged, in);
+            // A name still in the auto form of the days Variable / Battery sink PDOs did not count ("Lenovo 15W" for a
+            // 65 W laptop) takes the corrected watts; a name the user typed, or an auto name that is still right, stays.
+            if (want_w(cur) != legacy_want_w(cur) && name_is_legacy_auto(cur)) merged.name = unique_name_in(auto_name(merged), all, n);
+            std::array<std::uint8_t, kMaxFileBytes> a{}, b{};
+            const std::size_t la = encode(cur, r.seq, a), lb = encode(merged, r.seq, b);
+            if (la == lb && std::memcmp(a.data(), b.data(), la) == 0) { r.unchanged = true; return r; }
+            r.err = store_in(r.seq, merged);
+            return r;
         }
         if (n >= kCapacity) { r.err = Err::Full; return r; }
         r.seq = next_seq(all, n);
         Twin fresh = in;
-        fresh.name = unique_name(in.name[0] != 0 ? in.name : auto_name(in), all, n);
-        r.err = store(r.seq, fresh);
+        fresh.name = unique_name_in(in.name[0] != 0 ? in.name : auto_name(in), all, n);
+        r.err = store_in(r.seq, fresh);
         return r;
     }
 
     Err remove(std::uint8_t seq) {
         if (seq == 0 || seq > kCapacity) return Err::NotFound;
-        char path[kPathLen];
-        make_path(seq, path);
-        const fs::Err e = fs_.remove(path);
-        return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NotFound ? Err::NotFound : Err::Flash;
+        const scratch::Lease lease("twin.remove");   // k2-plain: scratch owner tag
+        const packstore::Err e = db_.remove(seq, scratch().work);
+        return e == packstore::Err::Ok ? Err::Ok : e == packstore::Err::NotFound ? Err::NotFound : Err::Flash;
     }
 
     // Gives the twin a new name (emlib::name_valid, not used by another twin, compared ignoring case).
     Err rename(std::uint8_t seq, std::string_view name) {
         if (!emlib::name_valid(name)) return Err::Invalid;
+        const scratch::Lease lease("twin.rename");   // k2-plain: scratch owner tag
         Twin cur;
-        if (!get(seq, cur)) return Err::NotFound;
+        if (!get_in(seq, cur)) return Err::NotFound;
         if (std::string_view(cur.name.data()) == name) return Err::Ok;
         All all;
-        const unsigned n = list(all);
-        if (name_taken(name, seq, all, n)) return Err::Exists;
+        const unsigned n = list_in(all);
+        if (name_taken_in(name, seq, all, n)) return Err::Exists;
         cur.name = {};
         std::memcpy(cur.name.data(), name.data(), name.size());
-        return store(seq, cur);
+        return store_in(seq, cur);
     }
 
 private:
@@ -358,6 +408,13 @@ private:
     static constexpr std::size_t kPathLen = 16;   // "/twin/00.twn"
 
     fs::Fs& fs_;
+    mutable packstore::Store db_;
+
+    struct Scratch {
+        std::array<std::uint8_t, kMaxFileBytes> file;
+        std::array<std::uint8_t, packstore::kWork> work;
+    };
+    static Scratch& scratch() { return scratch::as<Scratch>(); }
 
     static void make_path(std::uint8_t seq, char (&p)[kPathLen]) {
         std::memcpy(p, "/twin/00.twn", 13);
@@ -372,24 +429,44 @@ private:
         return v >= 1 && v <= kCapacity;
     }
 
-    bool read_raw(std::uint8_t seq, std::array<std::uint8_t, kMaxFileBytes>& b, std::size_t& n) const {
-        if (seq == 0 || seq > kCapacity) return false;
-        char path[kPathLen];
-        make_path(seq, path);
-        n = 0;
-        return fs_.read_file(path, b, n) == fs::Err::Ok;
+    static unsigned sort_unique(All& all, unsigned n) {
+        for (unsigned i = 1; i < n; i++)
+            for (unsigned j = i; j > 0 && all[j - 1] > all[j]; j--) std::swap(all[j - 1], all[j]);
+        unsigned m = 0;
+        for (unsigned i = 0; i < n; i++)
+            if (m == 0 || all[m - 1] != all[i]) all[m++] = all[i];
+        return m;
     }
 
-    Err store(std::uint8_t seq, const Twin& t) {
-        std::array<std::uint8_t, kMaxFileBytes> b{};
-        const std::size_t n = encode(t, seq, b);
+    unsigned list_in(std::span<std::uint8_t> out) const {
+        All all;
+        unsigned n = 0;
+        db_.each(scratch().work, [&](std::uint16_t key, std::span<const std::uint8_t> img) {
+            if (key >= 1 && key <= kCapacity && img.size() >= kMinFileBytes && img.size() <= kMaxFileBytes && n < all.size())
+                all[n++] = std::uint8_t(key);
+            return true;
+        });
+        n = sort_unique(all, n);
+        const unsigned k = n < unsigned(out.size()) ? n : unsigned(out.size());
+        for (unsigned i = 0; i < k; i++) out[i] = all[i];
+        return k;
+    }
+
+    bool get_in(std::uint8_t seq, Twin& out) const {
+        if (seq == 0 || seq > kCapacity) return false;
+        auto& s = scratch();
+        std::size_t n = 0;
+        if (db_.get(seq, s.file, n, s.work) != packstore::Err::Ok) return false;
+        std::uint8_t got = 0;
+        return decode({s.file.data(), n}, got, out) == Dec::Ok && got == seq;
+    }
+
+    Err store_in(std::uint8_t seq, const Twin& t) {
+        auto& s = scratch();
+        const std::size_t n = encode(t, seq, s.file);
         if (n == 0) return Err::Invalid;
-        if (fs_.mkdir(kDir) != fs::Err::Ok) return Err::Flash;
-        char path[kPathLen];
-        make_path(seq, path);
-        if (!fs_.exists(path) && !fs_.keeps_floor()) return Err::Floor;   // a new twin never takes the journal's room
-        const fs::Err e = fs_.write_file(path, std::span<const std::uint8_t>(b.data(), n));
-        return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+        const packstore::Err e = db_.put(seq, std::span<const std::uint8_t>(s.file.data(), n), s.work);
+        return e == packstore::Err::Ok ? Err::Ok : e == packstore::Err::Floor ? Err::Floor : e == packstore::Err::Full ? Err::Full : e == packstore::Err::TooBig ? Err::Invalid : Err::Flash;
     }
 
     // The lowest number not in use (list() is ascending): the numbers stay dense.
@@ -402,10 +479,10 @@ private:
     static char lower(char c) { return (c >= 'A' && c <= 'Z') ? char(c + 32) : c; }
 
     // True when another twin carries `name` (ignoring case).
-    bool name_taken(std::string_view name, std::uint8_t except, const All& all, unsigned n) const {
+    bool name_taken_in(std::string_view name, std::uint8_t except, const All& all, unsigned n) const {
         for (unsigned i = 0; i < n; i++) {
             Twin e;
-            if (all[i] == except || !get(all[i], e)) continue;
+            if (all[i] == except || !get_in(all[i], e)) continue;
             const std::string_view other(e.name.data());
             if (other.size() != name.size()) continue;
             bool same = true;
@@ -416,7 +493,7 @@ private:
     }
 
     // `base`, then "base 2", "base 3" ... (cut so the suffix fits) until no other twin carries it.
-    std::array<char, kNameMax + 1> unique_name(const std::array<char, kNameMax + 1>& base, const All& all, unsigned n) const {
+    std::array<char, kNameMax + 1> unique_name_in(const std::array<char, kNameMax + 1>& base, const All& all, unsigned n) const {
         const std::size_t blen = std::strlen(base.data());
         for (unsigned ord = 1;; ord++) {
             std::array<char, kNameMax + 1> name{};
@@ -435,7 +512,7 @@ private:
                 std::memcpy(name.data(), base.data(), keep);
                 std::memcpy(name.data() + keep, suf, sl);
             }
-            if (!name_taken(name.data(), 0, all, n) || ord >= 99) return name;
+            if (!name_taken_in(name.data(), 0, all, n) || ord >= 99) return name;
         }
     }
 };

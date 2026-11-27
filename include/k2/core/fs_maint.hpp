@@ -51,13 +51,15 @@ inline Check check(fs::Fs& f, const packstore::Store& card, const packstore::Sto
     return c;
 }
 
-// Repacks both stores (merges files while two fit one, drops stale copies and .tmp leftovers), then erases the dirty
+// Repacks the packed stores (merges files while two fit one, drops stale copies and .tmp leftovers), then erases the dirty
 // free blocks. Writes flash: the caller keeps it off a running test.
-inline Scrub scrub(fs::Fs& f, packstore::Store& card, packstore::Store& emk, std::span<std::uint8_t> work) {
+inline Scrub scrub(fs::Fs& f, packstore::Store& card, packstore::Store& emk, std::span<std::uint8_t> work,
+                   packstore::Store* twin = nullptr) {
     Scrub s;
     if (!f.ready()) return s;
     bool ok = true;
-    for (packstore::Store* st : {&card, &emk}) {
+    for (packstore::Store* st : {&card, &emk, twin}) {
+        if (!st) continue;
         const packstore::Scrub r = st->scrub(work);
         ok = ok && r.err == packstore::Err::Ok;
         s.merged = detail::u8(s.merged + r.merged);

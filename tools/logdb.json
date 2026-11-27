@@ -799,6 +799,7 @@
   "802": "[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u",
   "803": "[LIM] t=%u armed: %s\n",
   "804": "[WIPE] factory wipe: %u sectors, reset=%s\n",
-  "805": "[FS] format failed: %s"
+  "805": "[FS] format failed: %s",
+  "806": "[FS] packed %u twin files: %s"
  }
 }

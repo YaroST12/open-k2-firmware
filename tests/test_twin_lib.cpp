@@ -191,11 +191,14 @@ static void test_library_basic() {
     CHECK_EQ(l2.find(0x18D1, 0x4EE1), 1);
     CHECK_EQ(l2.find(0x1234, 0x5678), 0);
     CHECK_EQ(l2.find(0, 0), 0);
-    // the file is at /twin/NN.twn, its size within the layout bound
-    CHECK_EQ(v.f.exists("/twin/01.twn") ? 1 : 0, 1);
-    std::size_t sz = 0;
-    v.f.size_of("/twin/01.twn", sz);
-    CHECK_EQ(sz, kHeaderBytes + 3 * 4 + 2);
+    // both twins pack into /twin/00.pk (inline, 0 data blocks)
+    CHECK_EQ(v.f.exists("/twin/00.pk") ? 1 : 0, 1);
+    std::array<std::uint8_t, packstore::kWork> work{};
+    const packstore::Stats st = l.db().stats(work);
+    CHECK_EQ(st.files, 1u);
+    CHECK_EQ(st.records, 2u);
+    CHECK_EQ(st.blocks, 0u);
+    CHECK_EQ(st.bytes, 2u * (kHeaderBytes + 3 * 4 + 2 + packstore::kOverhead));
     // an invalid twin (a name that breaks the rule, too many PDOs) is not saved
     Twin bad = pixel("bad/name");
     CHECK_EQ(int(l.save(bad).err), int(Err::Invalid));
@@ -275,29 +278,32 @@ static void test_library_damaged_and_foreign() {
     Twin t2 = pixel("b");
     t2.vid = 0x05AC;
     l.save(t2);
-    // a damaged file does not load (get fails) and does not stop the others
+    // a damaged record does not load (get fails) and does not stop the others
     std::array<std::uint8_t, kMaxFileBytes> raw{};
+    std::array<std::uint8_t, packstore::kWork> work{};
     std::size_t n = 0;
-    v.f.read_file("/twin/01.twn", raw, n);
+    CHECK_EQ(int(l.db().get(1, raw, n, work)), int(packstore::Err::Ok));
     raw[20] ^= 0xFF;
-    v.f.write_file("/twin/01.twn", {raw.data(), n});
+    CHECK_EQ(int(l.db().put(1, {raw.data(), n}, work)), int(packstore::Err::Ok));
     Twin t;
     CHECK_EQ(l.get(1, t) ? 1 : 0, 0);
     CHECK_EQ(l.get(2, t) ? 1 : 0, 1);
     // a record from a future build is left alone: not loaded, not overwritten by a list or a count
-    v.f.read_file("/twin/02.twn", raw, n);
+    CHECK_EQ(int(l.db().get(2, raw, n, work)), int(packstore::Err::Ok));
     raw[3] = 9;
     const std::uint16_t crc = bbstore::crc16(0xFFFF, {raw.data(), n - 2});
     raw[n - 2] = std::uint8_t(crc);
     raw[n - 1] = std::uint8_t(crc >> 8);
-    v.f.write_file("/twin/02.twn", {raw.data(), n});
+    CHECK_EQ(int(l.db().put(2, {raw.data(), n}, work)), int(packstore::Err::Ok));
     CHECK_EQ(l.get(2, t) ? 1 : 0, 0);
     CHECK_EQ(l.count(), 2u);
-    // foreign files in the directory are ignored
+    // foreign files and out-of-range keys in the directory are ignored
     const std::array<std::uint8_t, 4> junk{1, 2, 3, 4};
     v.f.write_file("/twin/notes.txt", junk);
     v.f.write_file("/twin/00.twn", junk);
     v.f.write_file("/twin/13.twn", junk);
+    l.db().put(0, junk, work);
+    l.db().put(13, junk, work);
     CHECK_EQ(l.count(), 2u);
 }
 
@@ -332,6 +338,112 @@ static void test_library_power_loss() {
         }
         CHECK_EQ(total >= 1, 1);
     }
+}
+
+// Small twins reuse /twin/00.pk (0 blocks while inline, 1 block up to kFileMax) until overflow, then allocate /twin/01.pk.
+static void test_packs_into_one_block_and_overflow() {
+    std::array<std::uint8_t, packstore::kWork> work{};
+    {
+        Vol v;
+        Library l(v.f);
+        // 12 typical 52 B twins (60 B framed each = 720 B total) pack into 1 file (/twin/00.pk) and 1 data block
+        for (unsigned i = 0; i < kCapacity; i++) {
+            Twin t = pixel();
+            t.vid = std::uint16_t(0x1000 + i);
+            CHECK_EQ(int(l.save(t).err), int(Err::Ok));
+        }
+        const packstore::Stats st = l.db().stats(work);
+        CHECK_EQ(st.records, kCapacity);
+        CHECK_EQ(st.files, 1u);
+        CHECK_EQ(st.blocks, 1u);
+    }
+    {
+        Vol v;
+        Library l(v.f);
+        // 12 max-size (129 B -> 137 B framed) twins: 9 fit in /twin/00.pk (1233 B <= 1280 B), 10th overflows to /twin/01.pk
+        for (unsigned i = 0; i < kCapacity; i++) {
+            Twin t = pixel();
+            t.vid = std::uint16_t(0x2000 + i);
+            t.num_pdos = kMaxSinkPdos;
+            t.rdo = 0x1104B12Cu;
+            t.rdo_pdo = 0x00019096u;
+            t.decl.n_pt = 2; t.decl.pt[0] = 1; t.decl.pt[1] = 2;
+            t.decl.n_svids = kMaxDeclSvids;
+            for (std::size_t k = 0; k < kMaxDeclSvids; k++) t.decl.svids[k] = std::uint16_t(0xFF00 + k);
+            t.decl.n_modes = kMaxDeclModes;
+            for (std::size_t k = 0; k < kMaxDeclModes; k++) { t.decl.mode_svid[k] = 0xFF01; t.decl.mode_vdo[k] = 0x12345678u; }
+            t.obs.valid = true;
+            t.obs.partner_vid = 0x1234;
+            CHECK_EQ(int(l.save(t).err), int(Err::Ok));
+            const packstore::Stats st = l.db().stats(work);
+            CHECK_EQ(st.files, i < 9 ? 1u : 2u);
+        }
+        const packstore::Stats st = l.db().stats(work);
+        CHECK_EQ(st.records, kCapacity);
+        CHECK_EQ(st.files, 2u);
+        CHECK_EQ(st.blocks, 2u);
+    }
+}
+
+// Legacy /twin/NN.twn files migrate into packstore on boot and survive power cuts at any operation.
+static void test_migrate_old_files() {
+    Vol src;
+    Library ls(src.f);
+    std::vector<std::vector<std::uint8_t>> imgs;
+    for (unsigned i = 0; i < kCapacity; i++) {
+        Twin t = pixel();
+        t.vid = std::uint16_t(0x3000 + i);
+        const Result r = ls.save(t);
+        CHECK_EQ(int(r.err), int(Err::Ok));
+        std::array<std::uint8_t, kMaxFileBytes> raw{};
+        std::array<std::uint8_t, packstore::kWork> work{};
+        std::size_t n = 0;
+        CHECK_EQ(int(ls.db().get(r.seq, raw, n, work)), int(packstore::Err::Ok));
+        imgs.emplace_back(raw.data(), raw.data() + n);
+    }
+    Vol base;
+    base.f.mkdir("/twin");
+    for (unsigned i = 1; i <= kCapacity; i++) {
+        char p[16];
+        std::snprintf(p, sizeof p, "/twin/%02u.twn", i);
+        CHECK_EQ(int(base.f.write_file(p, imgs[i - 1])), int(k2::fs::Err::Ok));
+    }
+    int ops = 0;
+    {
+        k2test::RamDisk d = base.d;
+        k2::fs::Fs f(d, kBlocks);
+        f.mount();
+        Library l(f);
+        d.reset_counters();
+        const Library::Moved m = l.migrate();
+        ops = d.ops_done();
+        CHECK_EQ(m.files, kCapacity);
+        CHECK_EQ(int(m.err), int(packstore::Err::Ok));
+        CHECK_EQ(l.count(), kCapacity);
+        CHECK_EQ(f.exists("/twin/01.twn") ? 1 : 0, 0);
+        CHECK_EQ(l.migrate().files, 0u);
+    }
+    unsigned bad = 0;
+    for (int cut = 0; cut <= ops; cut += 2) {
+        k2test::RamDisk d = base.d;
+        {
+            k2::fs::Fs f(d, kBlocks);
+            f.mount();
+            d.cut_after(cut);
+            Library(f).migrate();
+        }
+        d.revive();
+        k2::fs::Fs g(d, kBlocks);
+        g.mount();
+        Library l(g);
+        l.migrate();
+        if (l.count() != kCapacity) ++bad;
+        for (unsigned i = 1; i <= kCapacity; i++) {
+            Twin t;
+            if (!l.get(std::uint8_t(i), t) || t.vid != std::uint16_t(0x3000 + i - 1)) ++bad;
+        }
+    }
+    CHECK_EQ(bad, 0u);
 }
 
 // ---- learning ----
@@ -1085,6 +1197,8 @@ int main() {
     test_library_capacity_delete_rename();
     test_library_damaged_and_foreign();
     test_library_power_loss();
+    test_packs_into_one_block_and_overflow();
+    test_migrate_old_files();
     test_auto_name();
     test_auto_name_fits_every_brand();
     test_auto_name_counts_variable_pdos();
