@@ -51,7 +51,15 @@ EXC_FRAME = 104        # 8 core words + 17 FP words (S0-S15, FPSCR) + the reserv
 MAIN_ROOT = "k2_reset_main"   # Reset_Handler is a naked asm trampoline that switches to PSP and calls this
 # Handlers that run on the MSP (everything the vector table points at that does work).
 ISR_ROOTS = ("SysTick_Handler", "USB_LP_CAN1_RX0_IRQHandler", "USB_HP_CAN1_TX_IRQHandler",
-             "EXTI2_IRQHandler", "EXTI9_5_IRQHandler", "EXTI15_10_IRQHandler")
+             "USBWakeUp_IRQHandler", "EXTI2_IRQHandler", "EXTI9_5_IRQHandler",
+             "EXTI15_10_IRQHandler", "TMR7_GLOBAL_IRQHandler")
+
+# Preemption priority tiers (PRIGROUP=0): lower numeric priority preempts higher; same-tier IRQs never nest.
+ISR_TIERS = (
+    (0, ("EXTI15_10_IRQHandler", "TMR7_GLOBAL_IRQHandler", "EXTI2_IRQHandler", "EXTI9_5_IRQHandler")),
+    (4, ("USB_HP_CAN1_TX_IRQHandler", "USB_LP_CAN1_RX0_IRQHandler", "USBWakeUp_IRQHandler")),
+    (8, ("SysTick_Handler",)),
+)
 
 # Dispatch classes and how many of one kind may be nested on a chain.
 LIMITS = {
@@ -395,6 +403,11 @@ class Graph:
         return lines
 
 
+def nested_isr_depth(isr_map, tiers=ISR_TIERS):
+    """Worst-case nested MSP depth across priority tiers: sum of max depth per tier."""
+    return sum(max((isr_map[h][0] for h in handlers if h in isr_map), default=0) for _, handlers in tiers)
+
+
 def analyze(g, main_root=MAIN_ROOT, isrs=ISR_ROOTS):
     """The numbers the gate checks: main-loop depth, per-ISR depth (each with the exception frame)."""
     out = {"main": g.worst(main_root), "isr": {}}
@@ -402,6 +415,7 @@ def analyze(g, main_root=MAIN_ROOT, isrs=ISR_ROOTS):
         if r in g.frame or r in g.direct:
             d, chain = g.worst(r)
             out["isr"][r] = (d + EXC_FRAME, chain)
+    out["isr_nested"] = nested_isr_depth(out["isr"])
     return out
 
 
@@ -444,13 +458,11 @@ def main():
                                  a.no_events and "no on_event", a.via and f"via /{a.via}/") if x)
     print(f"{a.root}: {d} bytes (main loop{', ' + what if what else ''})")
     print("\n".join(g.describe(chain, a.top)))
-    tot = 0
     for r, (dd, ch) in sorted(res["isr"].items()):
-        tot += dd
         print(f"{r}: {dd} bytes with the exception frame")
         if dd - EXC_FRAME > 64:
             print("\n".join(g.describe(ch, a.top)))
-    print(f"ISR sum (nested, pessimistic): {tot} bytes")
+    print(f"ISR sum (nested across tiers): {res['isr_nested']} bytes")
     dyn = sorted(g.dm.get(n, n) for n, k in g.kind.items() if k != "static")
     if dyn:
         print("dynamic frames:", "; ".join(dyn))

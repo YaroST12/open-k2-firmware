@@ -5,8 +5,8 @@
 
   1 build   docker build as the host uid, -Werror on our sources only
   2 invariants  section addresses and the four unmangled symbols the bootloader needs
-  3 stack   link layout + worst call depth (tools/stack_depth.py: main loop incl. the deepest page path, ISRs,
-            the [FAULT] handler) must fit the PSP / MSP stacks with margin; no interrupt priorities set
+  3 stack   link layout + worst call depth (tools/stack_depth.py: main loop incl. the deepest page path, nested
+            ISRs across priority tiers, the [FAULT] handler) must fit the PSP / MSP stacks with margin
   4 map     no malloc / operator new / __cxa_ / 64-bit divmod linked
   5 hot     the hot block (K2_HOT code and K2_HOT_DATA, link.ld __hot_start..__hot_end) ends inside the zero-wait
             flash window (below 0x08040000); prints its size and headroom; fails on a lambda of a hot-block function
@@ -51,7 +51,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import perf_gate  # noqa: E402
-from stack_depth import EXC_FRAME, MAIN_ROOT, Graph, analyze, ci_files, load_text  # noqa: E402
+from stack_depth import EXC_FRAME, MAIN_ROOT, Graph, analyze, ci_files, load_text, nested_isr_depth  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "open-k2-builder:latest"
@@ -149,20 +149,9 @@ def check_stack(sym, main_depth, isr_depth, fault_depth):
                     f"printed by `python3 tools/stack_depth.py`, or .bss")
     need = max(isr_depth, fault_depth) + MSP_MARGIN
     if msp < need:
-        errs.append(f"MSP stack {msp} B < worst ISR {isr_depth} / [FAULT] handler {fault_depth} + margin "
+        errs.append(f"MSP stack {msp} B < nested ISR {isr_depth} / [FAULT] handler {fault_depth} + margin "
                     f"{MSP_MARGIN} = {need} B: grow _msp_size in link.ld or shrink the handler path")
     return errs
-
-
-# Everything runs at the reset priority, so no interrupt nests and the MSP only has to hold one ISR. A source
-# that sets priorities invalidates the depth analysis: fail so the analysis (and this check) get updated.
-PRIORITY_WRITE = re.compile(r"NVIC_SetPriority|NVIC->IP|\bSHPR\s*\[[^]]*\]\s*(?:=|\|=)|\bIPR?\s*\[[^]]*\]\s*=")
-
-
-def check_no_priorities(files):
-    """files: {path: text}. The lines that write an interrupt priority."""
-    return [f"{p}:{n}: {line.strip()}" for p, text in sorted(files.items())
-            for n, line in enumerate(text.splitlines(), 1) if PRIORITY_WRITE.search(line)]
 
 
 def check_map(text):
@@ -352,7 +341,7 @@ def stack_depths(root=ROOT, build="build"):
             raise GateError(f"{r} is missing from the call graph, so the depth analysis cannot run")
     res = analyze(g)
     main, chain = res["main"]
-    isr = max((d for d, _ in res["isr"].values()), default=0)
+    isr = nested_isr_depth(res["isr"])
     return main, isr, g.worst(FAULT_ROOT)[0], [g.dm.get(n, n) for n in chain if n in g.unresolved]
 
 
@@ -361,17 +350,12 @@ def step_stack(build="build"):
     main, isr, fault, lower = stack_depths(ROOT, build)
     if sym.get("_ebss"):
         print(f"  free RAM above .bss {RAM_TOP - sym['_ebss']} B (floor {MIN_STACK_BYTES} B)")
-    print(f"  main loop {main} B, deepest ISR {isr} B, [FAULT] handler {fault} B "
+    print(f"  main loop {main} B, nested ISR {isr} B, [FAULT] handler {fault} B "
           f"(python3 tools/stack_depth.py shows the path)")
     errs = check_stack(sym, main, isr, fault)
     if lower:
         errs.append("the worst main-loop path has indirect calls the analysis cannot resolve, so its depth is only "
                     "a lower bound: add a RESOLVE rule in tools/stack_depth.py for " + "; ".join(lower))
-    srcs = {str(p.relative_to(ROOT)): p.read_text(errors="replace")
-            for d in ("src", "include") for p in sorted((ROOT / d).rglob("*")) if p.suffix in (".cpp", ".hpp", ".h", ".c")
-            and "third_party" not in p.parts and p.name != "at32f403a_407.h"}
-    errs += [f"interrupt priority written (the ISR depth analysis assumes no nesting): {s}"
-             for s in check_no_priorities(srcs)]
     if errs:
         raise GateError("stack budget:\n  " + "\n  ".join(errs))
     if sym.get("_psp_top") and sym.get("_eguard"):

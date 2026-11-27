@@ -96,16 +96,25 @@ class StackBudget(unittest.TestCase):
         self.assertTrue(any("top of the mapped RAM" in e for e in self.check(_estack=0x20018100)))
 
 
-class NoPriorities(unittest.TestCase):
-    def test_reports_priority_writes(self):
-        files = {"src/a.cpp": "NVIC_SetPriority(USB_IRQn, 1);\nint x = 3;\n",
-                 "src/b.cpp": "reg::nvic().IP[19] = 0x40;\n   SHPR[2] |= 1;\n",
-                 "src/c.cpp": "nvic().ISER[0] = 1u << 3;\nscb().SHCSR |= 1;\n"}
-        hits = g.check_no_priorities(files)
-        self.assertEqual([h.split(":")[0] + ":" + h.split(":")[1] for h in hits], ["src/a.cpp:1", "src/b.cpp:1", "src/b.cpp:2"])
+class NestedIsrDepth(unittest.TestCase):
+    def test_sum_of_max_per_tier(self):
+        import stack_depth as sd
+        isr_map = {
+            "EXTI2_IRQHandler": (388, []),
+            "EXTI9_5_IRQHandler": (388, []),
+            "EXTI15_10_IRQHandler": (156, []),
+            "TMR7_GLOBAL_IRQHandler": (104, []),
+            "USB_LP_CAN1_RX0_IRQHandler": (304, []),
+            "USB_HP_CAN1_TX_IRQHandler": (304, []),
+            "USBWakeUp_IRQHandler": (104, []),
+            "SysTick_Handler": (132, []),
+        }
+        self.assertEqual(sd.nested_isr_depth(isr_map), 388 + 304 + 132)
 
-    def test_clean_sources(self):
-        self.assertEqual(g.check_no_priorities({"src/x.cpp": "nvic().ICER[0] = 1;\n"}), [])
+    def test_missing_tier_or_handler(self):
+        import stack_depth as sd
+        self.assertEqual(sd.nested_isr_depth({"SysTick_Handler": (132, [])}), 132)
+        self.assertEqual(sd.nested_isr_depth({}), 0)
 
 
 class Invariants(unittest.TestCase):

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Open-K2 firmware entry: hardware bring-up, button sampling, and the periodic service loop.
 #include <cstdint>
+#include "at32f403a_407.h"
 #include "k2/battery/battery_hw.hpp"
 #include "k2/core/build_config.h"
 #include "k2/drivers/buttons.hpp"
@@ -149,6 +150,16 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     k2::usb::hold_detached();               // SE0 on the HID port until usb::init() can answer (k2/drivers/usb.hpp)
     k2::crm::init();
     k2::systick::init();
+    // 3-tier preemption (PRIGROUP=0): Tier 0 protocol/timer IRQs > Tier 1 USB > Tier 2 SysTick.
+    k2_set_priority_grouping(0);
+    NVIC_SetPriority(EXTI15_10_IRQn, 0);
+    NVIC_SetPriority(TMR7_GLOBAL_IRQn, 0);
+    NVIC_SetPriority(EXTI2_IRQn, 0);
+    NVIC_SetPriority(EXTI9_5_IRQn, 0);
+    NVIC_SetPriority(USBFS_H_CAN1_TX_IRQn, 4);
+    NVIC_SetPriority(USBFS_L_CAN1_RX0_IRQn, 4);
+    NVIC_SetPriority(USBFSWakeUp_IRQn, 4);
+    k2_set_systick_priority(8);
     k2::i2c::init();
     // The Rd decision of this reset and, on a comeback, the PD service before the slow init (k2/core/boot_pd.hpp).
     const bool warm_reset = k2::sysreset::warm(k2::sysreset::reset_flags());
