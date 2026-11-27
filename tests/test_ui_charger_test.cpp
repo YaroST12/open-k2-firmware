@@ -5294,6 +5294,116 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     if (no_reply) CHECK_EQ(done, 1u);
     else CHECK_EQ(done & 0x0FEu, 0x0FEu);   // every scene but the two the offer may not have (watts, no rating) came up
 }
+// The step walk on Running (hardware 2026-11-27: a 14 s walk looked frozen at "Hold", "◎8V", 1 px stairs). A Deep run whose source
+// lands 40 mV above every walk level and swings +-5 mV (never steady: each level waits the full kWalkSteadyTimeoutMs, as on the
+// bench). Each level: the phase reads "Walk n/5", the target label names the level asked, and the zoomed trace climbs a stair of
+// at least 8 rows per quantum; the next row's graph reads no walk. rot: the rotation; dump: K2_DUMP name of the level-3 frame.
+static unsigned walk_view_in(uint8_t rot, bool dump) {
+    fixture();
+    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
+    g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+    g_stub.caps.num_pdos = 9;
+    for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+    Ui ui; ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    auto last_req = g_stub.requests;
+    unsigned swing = 0;
+    const auto tick = [&](uint32_t t) {
+        const auto& r = ui.charger_test_results();
+        const ct::WalkLive w = r.walk_live();
+        const ctsweep::Live live = r.sweep_live();
+        if (w.active) g_stub.pm.vbus_mv = w.set_mv + 40 + ((++swing & 1) ? 5 : -5);
+        else if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
+        else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;
+        ui.tick(t);
+        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
+    };
+    // the top row of the trace (kVolt) in the rightmost graph column that has one, -1 = none (rotation 0 only)
+    const auto trace_top = [] {
+        for (int x = 207; x >= 0; --x)
+            for (int y = runlay::kGraphY; y < 240; ++y)
+                if (PANEL[y * LCD_WIDTH + kOx + x] == kVolt) return y;
+        return -1;
+    };
+    const auto phase_shows = [](std::string_view words) {
+        std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
+        std::copy_n(g_panel, actual.size(), actual.begin());
+        const int y = runlay::kGraphY + runlay::kLabelTop;
+        gfx_text(kContent0, kLabelFont, runlay::kMargin, int16_t(y), words, kDim, kBg);
+        unsigned diff = 0;
+        for (int yy = y; yy < y + kLabelFont.height; ++yy)
+            for (int x = runlay::kMargin; x < runlay::kMargin + text_width(kLabelFont, words); ++x)
+                diff += actual[yy * LCD_WIDTH + kOx + x] != PANEL[yy * LCD_WIDTH + x];
+        std::copy(actual.begin(), actual.end(), g_panel);
+        return diff == 0;
+    };
+    unsigned walks = 0, levels = 0, bad_phase = 0, bad_target = 0, flat = 0, after_bad = 0, after_checked = 0;
+    int prev_top = -1, prev_n = -1, prev_q = 0;
+    bool in_walk = false;
+    unsigned dumped = 0;   // bit 0: a PPS walk, bit 1: an AVS walk
+    for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
+        tick(now);
+        const auto& r = ui.charger_test_results();
+        if (ui.charger_test_stage() != kRunningStage || r.steps().empty() || r.interlude() != ct::Interlude::None) continue;
+        const ct::WalkLive w = r.walk_live();
+        if (!w.active) {
+            if (in_walk) {   // the row after the walk: its graph names no walk level
+                for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
+                ++after_checked;
+                if (!rot) for (unsigned n = 0; n <= ct::kStepWalkCount; ++n) {
+                    StrBuf<16> p; p.put("Walk ").put_u32(n).put_char('/').put_u32(ct::kStepWalkCount);
+                    after_bad += phase_shows(p.view());
+                }
+                in_walk = false; prev_n = -1; prev_top = -1;
+            }
+            continue;
+        }
+        if (!in_walk) ++walks;
+        in_walk = true;
+        if (int(w.n) == prev_n) continue;
+        // a new level: let the tick that asked it settle (labels at once, the new columns under the budget), then read it
+        for (int i = 0; i < 3; ++i) tick(now += 100);
+        const ct::WalkLive w2 = r.walk_live();
+        if (!w2.active || w2.n != w.n) { prev_n = -1; continue; }
+        for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
+        ++levels;
+        if (!rot) {
+            StrBuf<16> p; p.put("Walk ").put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
+            bad_phase += !phase_shows(p.view());
+            StrBuf<24> tgt; runview::put_target(tgt, w2.set_mv, r.band_now());
+            bad_target += !graph_label_shows(tgt.view());
+            const int top = trace_top();
+            if (prev_n >= 1 && int(w.n) == prev_n + 1 && prev_top >= 0 && top >= 0 && prev_top - top < 8) {
+                ++flat;
+                std::printf("  flat stair: level %d -> %u, rows %d -> %d (q %d)\n", prev_n, unsigned(w.n), prev_top, top, prev_q);
+            }
+            prev_top = top;
+        }
+        prev_n = int(w.n); prev_q = w.step_mv;
+        const unsigned kind = w.step_mv == ct::kStepMv ? 1u : 2u;
+        if (dump && w.n == 3 && !(dumped & kind) && std::getenv("K2_DUMP")) {
+            dumped |= kind;
+            char nm[40]; std::snprintf(nm, sizeof nm, "running_walk_%s_rot%u", kind == 1u ? "pps" : "avs", unsigned(rot));
+            dump_screen(nm);
+        }
+    }
+    std::printf("[walk] rot %u: %u walks, %u levels read, phase wrong %u, target wrong %u, flat stairs %u, after-walk %u/%u wrong\n",
+                unsigned(rot), walks, levels, bad_phase, bad_target, flat, after_bad, after_checked);
+    CHECK_EQ(walks > 0, true); CHECK_EQ(levels >= 4 * walks, true);
+    CHECK_EQ(bad_phase, 0u); CHECK_EQ(bad_target, 0u); CHECK_EQ(flat, 0u);
+    CHECK_EQ(after_checked > 0, true); CHECK_EQ(after_bad, 0u);
+    return walks;
+}
+static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, false); }
+static void test_running_walk_in_four_rotations() {
+    if (!std::getenv("K2_DUMP")) return;
+    for (uint8_t rot = 0; rot < 4; ++rot) walk_view_in(rot, true);
+}
 static void test_running_states_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
     g_hs_dumped = 0;
@@ -7029,6 +7139,7 @@ int main() {
     test_the_spec_stage_shows_the_engines_point_not_the_next_unit();
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
     test_running_states_in_four_rotations();
+    test_the_step_walk_reads_its_level_on_running(); test_running_walk_in_four_rotations();
     test_resume_self_and_bus_powered_present_no_rd();
     test_resume_host_powered_refusals();
     test_resume_host_powered_identity_follows_the_guard();

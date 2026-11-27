@@ -2990,7 +2990,7 @@ void ChargerTestPage::paint_waiting(uint32_t now) {
 static uint32_t graph_key(const ct::Runner &r) {
     const ct::Interlude il = r.interlude();
     const uint32_t at = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
-    return mix_u32(mix_u32(r.run_id(), at), r.sweep_live().active ? 2u : 1u) | 1u;
+    return mix_u32(mix_u32(r.run_id(), at), (r.sweep_live().active ? 2u : 1u) | (r.walk_live().active ? 4u : 0u)) | 1u;
 }
 
 void ChargerTestPage::reset_graph(uint32_t key) {
@@ -3008,6 +3008,19 @@ void ChargerTestPage::reset_graph(uint32_t key) {
         g.sw_lo = live.lo_mv;
         g.sw_hi = std::max<uint16_t>(live.hi_mv, static_cast<uint16_t>(live.lo_mv + 1));
         sc = runview::sweep_scale(g.sw_hi + ctsweep::kErrOkMv);
+    } else if (const ct::WalkLive w = r.walk_live(); w.active) {   // zoomed to the walk's own path, from its base
+        const ct::PassBand b = r.band_now();
+        g.walk = true;
+        g.walk_base = w.base_mv;
+        g.wl[0] = {0, w.set_mv};
+        g.wl_n = 1;
+        g.target = w.set_mv;
+        g.lo = b.lo;
+        g.hi = b.hi;
+        g.centred = b.centred;
+        g.lo_off = static_cast<int16_t>(w.set_mv - b.lo);
+        g.hi_off = static_cast<int16_t>(b.hi - w.set_mv);
+        sc = runview::walk_scale(w.base_mv >= 0 ? w.base_mv : w.set_mv - w.n * w.step_mv, w.step_mv);
     } else if (st && r.interlude() == ct::Interlude::None) {
         const ct::PassBand b = r.band_now();
         if (b.hi >= b.lo) {
@@ -3020,7 +3033,7 @@ void ChargerTestPage::reset_graph(uint32_t key) {
     }
     g.sc_lo = sc.lo_mv;
     g.sc_hi = sc.hi_mv;
-    if (!g.sweep && g.hi >= g.lo && g.centred) {   // a VOOC row asks for nothing (4.25-12.1 V passes): no band to aim at
+    if (!g.sweep && !g.walk && g.hi >= g.lo && g.centred) {   // a VOOC row asks for nothing (4.25-12.1 V passes): no band to aim at
         const runview::Rows rw = runview::band_rows(g.lo, g.hi, sc, runlay::kGraphH);
         g.band_t = static_cast<int16_t>(rw.top);
         g.band_b = static_cast<int16_t>(rw.bottom);
@@ -3041,6 +3054,7 @@ void ChargerTestPage::sample_graph(uint32_t now) {
         g.state = static_cast<uint8_t>(r.state());
         labels_due_ = true;
     }
+    if (g.walk) walk_track();
     if (g.n && now - g.last_ms < g.period_ms) return;
     g.last_ms = now;
     const int32_t vbus = ctx_.pm_online ? ctx_.pm.vbus_mv : -1;
@@ -3069,6 +3083,7 @@ void ChargerTestPage::sample_graph(uint32_t now) {
             g.n = static_cast<uint8_t>((g.n + 1) / 2);
             g.period_ms = std::min<uint32_t>(g.period_ms * 2, 60000);
             if (g.hold_k >= 0) g.hold_k = static_cast<int16_t>(g.hold_k / 2);
+            for (int i = 1; i < g.wl_n; ++i) g.wl[i].k = static_cast<int16_t>(g.wl[i].k / 2);
         }
         g.mark(0, runlay::kW - 1);
     }
@@ -3078,6 +3093,27 @@ void ChargerTestPage::sample_graph(uint32_t now) {
     const int k = g.n++;
     g.ys[k] = y;
     g.mark(k ? (k - 1) * g.cw + 1 : 0, k * g.cw);
+}
+
+// The walk's level moves (the labels follow at once; the next samples carry the new level) and its measured base: a base the scale
+// cannot hold the walk from re-anchors it once, the trace moved onto the new rows (a full repaint, at most once per base).
+void ChargerTestPage::walk_track() {
+    Graph &g = graph_;
+    const ct::WalkLive w = s_.runner_.walk_live();
+    if (!w.active) return;
+    if (w.n != g.walk_n) { g.walk_n = w.n; labels_due_ = true; }
+    if (w.set_mv != g.wl[g.wl_n - 1].mv && g.wl_n < std::size(g.wl)) g.wl[g.wl_n++] = {static_cast<int16_t>(g.n), w.set_mv};
+    if (w.base_mv < 0 || w.base_mv == g.walk_base) return;
+    g.walk_base = w.base_mv;
+    const runview::Scale old{g.sc_lo, g.sc_hi};
+    if (runview::walk_fits(old, w.base_mv, w.step_mv)) return;
+    const runview::Scale sc = runview::walk_scale(w.base_mv, w.step_mv);
+    for (int i = 0; i < g.n; ++i)
+        if (g.ys[i] != 0xFF) g.ys[i] = static_cast<uint8_t>(runview::row_of(runview::mv_at_row(g.ys[i], old, runlay::kGraphH), sc, runlay::kGraphH));
+    g.sc_lo = sc.lo_mv;
+    g.sc_hi = sc.hi_mv;
+    g.mark(0, runlay::kW - 1);
+    labels_due_ = true;
 }
 
 int ChargerTestPage::graph_y(int x) const {
@@ -3105,6 +3141,12 @@ void ChargerTestPage::graph_column(int x) {
         bt = rw.top;
         bb = rw.bottom;
         cr = runview::row_of(set, sc, H);
+    } else if (g.walk) {   // the band and centre of the level asked when this column was sampled: a stair
+        const int set = g.walk_set(x);
+        const runview::Rows rw = runview::band_rows(set - g.lo_off, set + g.hi_off, sc, H);
+        bt = rw.top;
+        bb = rw.bottom;
+        cr = g.centred ? runview::row_of(set, sc, H) : -1;
     }
     const int a = graph_y(x), b = graph_y(x - 1);
     int t0 = H, t1 = -1;
@@ -3151,7 +3193,8 @@ void ChargerTestPage::graph_labels(int32_t vbus, PaintSlice &bg) {
     StrBuf<24> txt[4];
     uint16_t ink[4] = {kDim, kCaution, kOk, kOk};
     Plate want[4]{};
-    txt[0].put(runview::phase_word(r.state(), r.interlude(), g.sweep));
+    const ct::WalkLive walk = r.walk_live();
+    runview::put_phase(txt[0], r.state(), r.interlude(), g.sweep, walk);
     want[0] = {runlay::kMargin, runlay::kLabelTop, static_cast<int16_t>(runview::kPhaseCells * kLabelAdv)};
     if (st && r.interlude() == ct::Interlude::None && st->group == ct::Group::Pd && st->tries > 1) {
         txt[1].put(K2_P("Retry ")).put_u32(st->tries - 1u);
@@ -3162,17 +3205,24 @@ void ChargerTestPage::graph_labels(int32_t vbus, PaintSlice &bg) {
         target = live.set_mv;
         lo = target - ctsweep::kErrOkMv;
         hi = target + ctsweep::kErrOkMv;
+    } else if (g.walk && walk.active) {   // the window band_ok judges this level by
+        const ct::PassBand b = r.band_now();
+        target = walk.set_mv;
+        lo = b.lo;
+        hi = b.hi;
     }
+    // a sweep or walk is judged at every level it asks; a fixed step once it holds
+    const bool moving = g.sweep || (g.walk && walk.active);
     const bool band = hi >= lo && (!g.sweep || target > 0);
     if (band) {
         // judged only once the charger should be there: a baseline or a request in flight is not a miss
-        const bool judged = vbus >= 0 && (g.sweep || r.state() == ct::State::Holding);
+        const bool judged = vbus >= 0 && (moving || r.state() == ct::State::Holding);
         const bool in = vbus >= lo && vbus <= hi;
         ink[2] = ink[3] = !judged ? kDim : in ? kOk : kError;
         runview::put_target(txt[2], target, ct::PassBand{lo, hi, g.centred});
         const int16_t w2 = static_cast<int16_t>(text_cells(txt[2].view()) * kLabelAdv);
         want[2] = {static_cast<int16_t>(runlay::kW - runlay::kMargin - w2), 0, w2};
-        const bool err = g.centred && target > 0 && vbus >= 0 && (g.sweep || r.state() == ct::State::Holding);
+        const bool err = g.centred && target > 0 && vbus >= 0 && (moving || r.state() == ct::State::Holding);
         if (err) {
             runview::put_err(txt[3], vbus - target);
             const int16_t w3 = static_cast<int16_t>(runview::kErrCells * kLabelAdv);
@@ -3189,6 +3239,10 @@ void ChargerTestPage::graph_labels(int32_t vbus, PaintSlice &bg) {
                                                runview::set_at(x1, g.sw_lo, g.sw_hi, runlay::kW) + ctsweep::kErrOkMv, sc, runlay::kGraphH);
             bt = std::min(ra.top, rb.top);
             bb = std::max(ra.bottom, rb.bottom);
+        } else if (g.walk) {
+            const runview::Rows rw = runview::band_rows(lo, hi, sc, runlay::kGraphH);
+            bt = rw.top;
+            bb = rw.bottom;
         }
         int ty = std::clamp(bt - runlay::kPlateH, int(runlay::kLabelTop), int(runlay::kLabelBottom));
         int ey = std::clamp(bb + 2, int(runlay::kLabelTop), int(runlay::kLabelBottom));

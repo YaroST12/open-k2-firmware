@@ -603,9 +603,9 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 |---|---|
 | Purpose | VBUS of the step under test against the verdict's window |
 | Geometry | y114 to the body's bottom (126 rows), edge to edge, no frame. Labels stand on 14-row plates the columns paint around |
-| Trace | VBUS in `kVolt`, at least 2 rows. Hold steps: time on x, sampled every 100 ms; a full graph halves its column width, then halves its sampling (up to 60 s). Sweeps: the setpoint on x |
-| Band | the step's pass window (`Runner::band_now`) as `kOkT` rows with a dashed `kOk` centre line; in a sweep it climbs with the setpoint (`ctsweep::kErrOkMv`), the planned path included |
-| Labels | phase word top-left (`kDim`); `Retry N` under it (`kCaution`, PD only); `◎<target>V±<window>` above the band and `Δ<err>` under it, right-aligned; `kOk` inside the window, `kError` outside, `kDim` before the step holds. Δ shows only while holding or sweeping. An asymmetric window reads `+a-b` |
+| Trace | VBUS in `kVolt`, at least 2 rows. Hold steps: time on x, sampled every 100 ms; a full graph halves its column width, then halves its sampling (up to 60 s). Sweeps: the setpoint on x. A PPS/AVS step walk zooms to its own path (`runview::walk_scale`: base -2 .. +7 quanta, ~14 rows a quantum), re-anchored once on the measured base if the source sits too far off |
+| Band | the step's pass window (`Runner::band_now`) as `kOkT` rows with a dashed `kOk` centre line; in a sweep it climbs with the setpoint (`ctsweep::kErrOkMv`), the planned path included; in a step walk band and centre follow the level asked at each sample (a stair) |
+| Labels | phase word top-left (`kDim`; `Walk n/5` in a step walk, n = quanta moved, 0 at the base); `Retry N` under it (`kCaution`, PD only); `◎<target>V±<window>` above the band and `Δ<err>` under it, right-aligned; `kOk` inside the window, `kError` outside, `kDim` before the step holds. Δ shows only while holding, sweeping or walking; a walk's target is the level its Request asks. An asymmetric window reads `+a-b` |
 | Hold tick | a dashed `kDim` column at Request → Hold |
 | Repaints | dirty columns only (a per-column bitmap), under the page's paint budget; a label moves by erasing its old plate at once |
 | Pure logic | `include/k2/ui/run_view.hpp` (scales, rows, columns, label text), `tests/test_run_view.cpp` |

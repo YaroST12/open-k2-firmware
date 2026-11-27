@@ -748,7 +748,8 @@ private:
     [[gnu::noinline]] void paint_graph(PaintSlice &bg);
     [[gnu::noinline]] void graph_labels(int32_t vbus, PaintSlice &bg);
     void graph_column(int x);
-    int graph_y(int x) const;   // the trace's row in column x, -1 = none
+    int graph_y(int x) const;
+    void walk_track();          // a walk's level and measured base into the graph (sample_graph)   // the trace's row in column x, -1 = none
     void unit_row(kit::ResultRowSpec &);   // Running's one grid row: the unit under test, or the stage's name
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);
@@ -821,6 +822,20 @@ private:
         int32_t target = 0, lo = 0, hi = -1;   // the window the labels name (Runner::band_now), hi < lo = none
         int32_t sc_lo = 0, sc_hi = 1;      // the volt scale (runview::Scale)
         bool centred = true;
+        // A step walk (time mode, zoomed to runview::walk_scale): the band and centre follow the level asked at each sample. wl: the
+        // sample each new level's Request was first seen at (base, kStepWalkCount moves, one re-base); lo_off / hi_off: the band
+        // around a level (Runner::band_now); walk_base: the measured base the scale was last checked against.
+        bool walk = false;
+        uint8_t walk_n = 0xFF, wl_n = 0;
+        int16_t lo_off = 0, hi_off = 0;
+        int32_t walk_base = -1;
+        struct Level { int16_t k; uint16_t mv; } wl[charger_test::kStepWalkCount + 3];
+        int walk_set(int x) const {   // the level asked at column x (time mode)
+            const int k = x / cw;
+            int mv = wl[0].mv;
+            for (int i = 1; i < wl_n && wl[i].k <= k; ++i) mv = wl[i].mv;
+            return mv;
+        }
         uint8_t ys[208];
         void mark(int a, int b) {
             for (int x = a < 0 ? 0 : a; x <= b && x < 208; ++x) dirty[x >> 5] |= 1u << (x & 31);
