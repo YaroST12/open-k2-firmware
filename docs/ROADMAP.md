@@ -108,6 +108,9 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
+  oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
+  Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
 - **UI QA leftovers 2026-11-26** (1.3.0-128, runs/uikit-hw/qa): Detail and Lines rail title cells are grey (ring view pages), not navy + cyan like the place pages: decide whether 2.18 covers them (2.18 is pinned for the user's visual review). The Numbers/Detail rail keeps `R --` in one telemetry slot. After a flash mid-contract the Link page says `Source never offered PD` at 19.7 V (Type-C) and `pd-rescan` did not recover the caps: wording fixed in `e96dc4b4` (`k2/fix-pd-sink-ui`, host-tested, not verified on hardware) to `No PD offers seen` (`include/k2/ui/text/connection.hpp`, `test_ui_connection_page` across 4 rotations); `pd-rescan` cap recovery stays open.
 - **PD Limit: open items** (2026-11-26, after the k2/limitui verify on 1.3.0-93; runs/limitui-hw/qa). Fixed in `bcf3b23e` (`k2/fix-pd-limit`): (d) Cut choice persists in `UiContext::Remembered::lim_keep_cut` across off/on cycles (**verified on hardware** `1.3.0-211-417890e5`, `runs/hw-bugfix-sweep/limit-confirm-persisted.png`); host-tested, not yet verified on hardware: (a) landscape strike-through (`kit::draw_strike()`) and tallest Confirm + Cut layout (`test_kit`, `test_ui_pages`) and (c) `[LIM] t=%u armed: %s` logging `pd::lim_label()` when `limit_mw == 0` (`fusb302_cold.cpp`, `tools/logdb.json` id 803, `test_fusb302_scan`). Still open: (a) `k2_remote` rotation setter; (b) under a 15 V limit the laptop holds 15.13 V at 0 mA (charges at 20 V), no hint on screen; (e) Black Box grouping still unchecked.
 - **Tools: OK opens a tool whose Open label is dimmed** (2026-11-26, 1.3.0-56; pre-existing, same in 114a3145). Spoof shows `load` and a
@@ -1489,6 +1492,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
+  **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
+  cause. Fields, Home qty digits and `kit::Ladder` send only what changed (`glyph_change_box`, Ladder column and rezoom
+  diff): -9.5 % px over the scripted runs (Detail -59 %, Running -19..-31 %, Home -16 %), same settled panels.
+  Check on hardware: Home, Detail and a Running Deep run show no stale glyph fragments. Next, in order: rail slots, Home
+  zoned cells, ListView row diff, charger-test Running fields, coverage-aware erase on page switch, landscape.
 - **Running view: the ladder layout** (`k2/running-view`, 6dd9cb28 + e7395751, 2026-11-27; host tests and ARM build only, **not HW verified**).
   Lab concept 6b: the run strip, then a volts ladder left (`kit::Ladder`: zoomed scale, pass bracket, target / walk ticks,
   VBUS needle, `kError` when judged out) and the reading right (step chip, phase + limit line, 48 px hero with the mV tail on
