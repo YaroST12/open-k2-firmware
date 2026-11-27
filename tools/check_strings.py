@@ -19,8 +19,122 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_64bit import NUM_RX, iter_source_files, strip_cxx  # noqa: E402
+SCAN_DIRS = ("include/k2", "src")
+SCAN_EXTS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
+RAW_STR_PREFIX_RX = re.compile(r'(?:u8|[uUL])?R"([^\s()\\]{0,16})\(')
+STR_PREFIX_RX = re.compile(r'(?:u8|[uUL])?"')
+CHAR_PREFIX_RX = re.compile(r"(?:u8|[uUL])?'")
+IDENT_RX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+NUM_RX = re.compile(r"[0-9](?:'[0-9A-Za-z_]|[0-9A-Za-z_.])*")
+
+
+def _blank_preserving_newlines(s: str) -> str:
+    return "".join("\n" if ch == "\n" else " " for ch in s)
+
+
+def strip_cxx(text: str, *, strip_literals: bool = True) -> str:
+    """Return `text` with C/C++ comments (and optionally string/char literals) blanked out."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            start = i
+            i += 2
+            while i < n:
+                if text[i] == "\n":
+                    if i > start and text[i - 1] == "\\":
+                        i += 1
+                        continue
+                    if i >= 2 and text[i - 1] == "\r" and text[i - 2] == "\\":
+                        i += 1
+                        continue
+                    break
+                i += 1
+            out.append(_blank_preserving_newlines(text[start:i]))
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            end = n if end == -1 else end + 2
+            out.append(_blank_preserving_newlines(text[i:end]))
+            i = end
+            continue
+        if ch in ("R", "u", "U", "L"):
+            m = RAW_STR_PREFIX_RX.match(text, i)
+            if m:
+                close_seq = f"){m.group(1)}\""
+                end = text.find(close_seq, m.end())
+                end = n if end == -1 else end + len(close_seq)
+                seg = text[i:end]
+                out.append(_blank_preserving_newlines(seg) if strip_literals else seg)
+                i = end
+                continue
+        if ch in ('"', "u", "U", "L"):
+            m = STR_PREFIX_RX.match(text, i)
+            if m:
+                j = m.end()
+                while j < n:
+                    if text[j] == "\\":
+                        j += 2
+                    elif text[j] == '"':
+                        j += 1
+                        break
+                    else:
+                        j += 1
+                seg = text[i:j]
+                out.append(_blank_preserving_newlines(seg) if strip_literals else seg)
+                i = j
+                continue
+        if ch in ("'", "u", "U", "L"):
+            m = CHAR_PREFIX_RX.match(text, i)
+            if m:
+                j = m.end()
+                while j < n:
+                    if text[j] == "\\":
+                        j += 2
+                    elif text[j] == "'":
+                        j += 1
+                        break
+                    elif text[j] == "\n":
+                        break
+                    else:
+                        j += 1
+                seg = text[i:j]
+                out.append(_blank_preserving_newlines(seg) if strip_literals else seg)
+                i = j
+                continue
+        if ch.isalpha() or ch == "_":
+            m = IDENT_RX.match(text, i)
+            assert m is not None
+            out.append(m.group(0))
+            i = m.end()
+            continue
+        if ch.isdigit():
+            m = NUM_RX.match(text, i)
+            assert m is not None
+            out.append(m.group(0))
+            i = m.end()
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def iter_source_files(root: Path) -> list[Path]:
+    files: list[Path] = []
+    for rel_dir in SCAN_DIRS:
+        base = root / rel_dir
+        if not base.is_dir():
+            continue
+        for p in base.rglob("*"):
+            if not p.is_file() or p.suffix not in SCAN_EXTS:
+                continue
+            if "third_party" in p.relative_to(root).parts:
+                continue
+            files.append(p)
+    files.sort(key=lambda p: p.relative_to(root).as_posix())
+    return files
 
 ROOT = Path(__file__).resolve().parent.parent
 MIN_LEN = 5

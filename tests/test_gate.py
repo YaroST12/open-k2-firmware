@@ -267,9 +267,9 @@ class SanitizeStep(unittest.TestCase):
         self.assertEqual(len(errs), 1)
         self.assertIn("runtime error", errs[0])
 
-    def test_strings_guard_runs_after_the_64bit_guard(self):
+    def test_strings_guard_runs_after_ids_and_before_tests(self):
         names = [fn.__name__ for _, fn in g.STEPS]
-        self.assertEqual(names.index("step_strings"), names.index("step_64bit") + 1)
+        self.assertEqual(names.index("step_strings"), names.index("step_ids") + 1)
         self.assertLess(names.index("step_strings"), names.index("step_tests"))
 
     def test_strings_guard_fails_on_the_checker_findings(self):
@@ -286,13 +286,13 @@ class SanitizeStep(unittest.TestCase):
         self.assertIn("tools/check_strings.py", calls[0])
         self.assertIn("src/x.cpp:3", str(e.exception))
 
-    def test_gate_runs_both_compilers_by_default(self):
+    def test_gate_runs_clang_by_default(self):
         names = [fn.__name__ for _, fn in g.STEPS]
         self.assertIn("step_sanitize", names)
         self.assertLess(names.index("step_tests"), names.index("step_sanitize"))
         self.assertLess(names.index("step_sanitize"), names.index("step_size"))
-        self.assertNotIn("step_static", names)          # --static is the slow report-only set
-        self.assertEqual(g.SANITIZE_PASSES, ("gcc", "clang"))
+        self.assertNotIn("step_static", names)          # --static / --hard is the slow report-only set
+        self.assertEqual(g.SANITIZE_PASSES, ("clang",))
 
     def _step(self, logs):
         """step_sanitize with static_check.sh faked: `logs` maps pass name -> log text (None: no log written)."""
@@ -310,19 +310,17 @@ class SanitizeStep(unittest.TestCase):
             finally:
                 g.ROOT, g.run = old
 
-    def test_step_passes_when_both_logs_are_clean(self):
-        self._step({"gcc": self.clean("gcc"), "clang": self.clean("clang")})
+    def test_step_passes_when_clang_log_is_clean(self):
+        self._step({"clang": self.clean("clang")})
 
-    def test_step_fails_on_a_clang_only_report(self):
+    def test_step_fails_on_a_clang_report(self):
         with self.assertRaises(g.GateError) as cm:
-            self._step({"gcc": self.clean("gcc"),
-                        "clang": "tests/t.cpp:5:1: runtime error: implicit conversion\n" + self.clean("clang")})
+            self._step({"clang": "tests/t.cpp:5:1: runtime error: implicit conversion\n" + self.clean("clang")})
         self.assertIn("[clang]", str(cm.exception))
-        self.assertNotIn("[gcc]", str(cm.exception))
 
     def test_step_fails_when_a_log_is_missing(self):
         with self.assertRaises(g.GateError) as cm:
-            self._step({"gcc": self.clean("gcc"), "clang": None})
+            self._step({"clang": None})
         self.assertIn("[clang]", str(cm.exception))
 
     def test_script_runs_both_compilers_in_docker_and_all_leaves_sanitizers_out(self):

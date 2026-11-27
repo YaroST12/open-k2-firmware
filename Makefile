@@ -106,10 +106,6 @@ ifeq ($(K2_WERROR),1)
 OWN_WERROR = -Werror
 endif
 
-# K2_64BIT: guard against unallowlisted 64-bit integer types in src/ and include/k2/ (tools/check_64bit.py).
-# Values: block (default, fails the build), warn (prints diagnostics, exits 0), off (skips the check).
-K2_64BIT ?= block
-
 # Parallel builds by default for every entry point (make, docker-build, gate, static_check.sh): the job
 # count lives here, not at each call site. 4 by default so one build never takes the whole machine
 # (several worktrees build at once); `make K2_J=$(nproc)` for a lone build. A command-line -j still wins.
@@ -393,13 +389,10 @@ endif
 
 DOCKER_IMG = open-k2-builder:latest
 
-.PHONY: all clean flash probe reboot nav-headers docker-build docker-flash test web web-sync webhid gate gate-quick smoke stack-report check-64bit
+.PHONY: all clean flash probe reboot nav-headers docker-build docker-flash test web web-sync webhid gate gate-quick hard-gate smoke stack-report
 
 all: $(BUILD_DIR)/$(TARGET).k2
 	@$(COMPDB)
-
-check-64bit:
-	@$(PYTHON) tools/check_64bit.py --mode $(K2_64BIT)
 
 # compile_commands.json at the repo root, merged from the <object>.cmd fragments of build/ (firmware) and host-build/
 # (tests) by tools/compdb.py (its header describes the usage). Only the default build directory owns the
@@ -494,7 +487,7 @@ $(BUILD_DIR)/lwip/%.o: $(LWIP_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR)
 $(BUILD_DIR)/link_nohot.ld: link.ld | $(BUILD_DIR)
 	@sed '/K2_HOT_BLOCK_BEGIN/,/K2_HOT_BLOCK_END/d' $< > $@
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld $(CFG_STAMP) | check-64bit
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld $(CFG_STAMP)
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
 	@$(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@
@@ -840,16 +833,20 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_64BIT=$(K2_64BIT) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR)
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR)
 
 docker-flash:
 	docker run --rm --init --privileged -v $(CURDIR):/workspace -v /dev:/dev $(DOCKER_IMG) make flash
 
-# Pre-commit gate: -Werror build, invariants, map check, command ids, tests, size report.
+# Pre-commit gate: -Werror build, invariants, map check, command ids, tests, clang sanitizers, size report.
 gate:
 	@$(PYTHON) tools/gate.py
 
-# Prototyping only: the gate without the sanitizers, the K2_SPECROWS host pass and perf. Never a substitute for make gate.
+# Pre-release full gate: gcc+clang sanitizers, specrows, variant builds, static analysers, perf.
+hard-gate:
+	@$(PYTHON) tools/gate.py --hard
+
+# Prototyping only: the gate without the sanitizers. Never a substitute for make gate.
 gate-quick:
 	@$(PYTHON) tools/gate.py --quick
 

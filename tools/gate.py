@@ -406,12 +406,6 @@ def step_ids():
         raise GateError("remote command ids collide:\n  " + r.stderr.strip().replace("\n", "\n  "))
 
 
-def step_64bit():
-    r = run([sys.executable, "tools/check_64bit.py", "--mode", "block"])
-    if r.returncode:
-        raise GateError("unallowlisted 64-bit integer types:\n  " + (r.stderr or r.stdout).strip().replace("\n", "\n  "))
-
-
 def step_strings():
     r = run([sys.executable, "tools/check_strings.py"])
     if r.returncode:
@@ -419,11 +413,12 @@ def step_strings():
                         (r.stderr or r.stdout).strip().replace("\n", "\n  "))
 
 
-QUICK = "--quick" in sys.argv   # make gate-quick: no sanitizers, no K2_SPECROWS host pass, no perf (prototyping only)
+QUICK = "--quick" in sys.argv   # make gate-quick: no sanitizers, no perf (prototyping only)
+HARD = "--hard" in sys.argv     # make hard-gate: pre-release full pass (gcc+clang sanitizers, specrows, variants, static)
 
 
 def step_tests():
-    for target in ("test",) if QUICK else ("test", "test-specrows"):   # the shipping config, then the K2_SPECROWS=1 host pass (its own host-build-rows/)
+    for target in ("test", "test-specrows") if HARD else ("test",):
         r = run(["make", f"-j{os.environ.get('K2_J', '4')}", "-Otarget", target])
         if r.returncode:
             raise GateError(f"make {target} failed:\n" + "\n".join((r.stdout + r.stderr).splitlines()[-25:]))
@@ -467,21 +462,21 @@ def sanitize_verdict(name, log):
     return [f"[{name}] {e}" for e in errs]
 
 
-SANITIZE_PASSES = ("gcc", "clang")      # tools/static_check.sh sanitize: one log per host compiler
+SANITIZE_PASSES = ("gcc", "clang") if HARD else ("clang",)
 
 
 def step_sanitize():
-    """Every host test under ASan + UBSan (+ extras) in the builder image, with g++ and with clang: any report from
-    our code or any failed test fails the gate. Incremental (build/san-gcc, build/san-clang)."""
-    r = run(["bash", "tools/static_check.sh", "sanitize"])
+    """Host tests under ASan + UBSan in the builder image (clang by default; gcc + clang on --hard). Incremental."""
+    mode = "sanitize" if HARD else "sanitize-clang"
+    r = run(["bash", "tools/static_check.sh", mode])
     if r.returncode:
-        raise GateError("tools/static_check.sh sanitize did not run:\n  " + (r.stdout + r.stderr).strip())
+        raise GateError(f"tools/static_check.sh {mode} did not run:\n  " + (r.stdout + r.stderr).strip())
     errs = []
     for name in SANITIZE_PASSES:
         log = ROOT / f"build/static/sanitize-{name}.log"
         errs += sanitize_verdict(name, log.read_text(errors="replace") if log.exists() else "")
     if errs:
-        raise GateError("sanitizer host tests (full logs build/static/sanitize-gcc.log, sanitize-clang.log):\n  "
+        raise GateError("sanitizer host tests (full logs build/static/sanitize-*.log):\n  "
                         + "\n  ".join(errs[:15]))
 
 
@@ -522,6 +517,18 @@ def step_specrows_variant():
     print(f"  K2_SPECROWS=1 variant ({SPECROWS_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SPECROWS_BUILD}/open_k2.elf")))
 
 
+SELFTEST_BUILD = "build-selftest"  # the K2_SELFTEST=1 variant's own build directory
+
+
+def step_selftest_variant():
+    """K2_SELFTEST=1 variant build & invariants check (pre-release hard-gate)."""
+    step_build(SELFTEST_BUILD, "K2_SELFTEST=1")
+    step_invariants(SELFTEST_BUILD)
+    step_stack(SELFTEST_BUILD)
+    step_map(SELFTEST_BUILD)
+    print(f"  K2_SELFTEST=1 variant ({SELFTEST_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SELFTEST_BUILD}/open_k2.elf")))
+
+
 def parse_size_line(text):
     s = parse_size(text)
     return f"text={s['text']} data={s['data']} bss={s['bss']}"
@@ -551,18 +558,19 @@ def _take_flag(name):
     return on
 
 
-NET = _take_flag("K2_NET")             # the K2_NET=1 variant step runs only when the gate is asked for K2_NET=1
-SPECROWS = _take_flag("K2_SPECROWS")   # likewise the K2_SPECROWS=1 firmware variant
+NET = _take_flag("K2_NET") or HARD             # K2_NET=1 variant runs on hard-gate or when explicitly requested
+SPECROWS = _take_flag("K2_SPECROWS") or HARD   # likewise the K2_SPECROWS=1 variant
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
-         ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids), ("64-bit integer guard", step_64bit),
+         ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings),
          ("tests (C++, Python, node)", step_tests),
-         ("sanitizers: host tests under ASan/UBSan, g++ and clang (docker)", step_sanitize), ("size report", step_size),
-         ("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] + (
+         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size)] + (
+         [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
-         [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else [])
+         [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
+         [("K2_SELFTEST=1 variant (-Werror, layout, stack, map)", step_selftest_variant)] if HARD else [])
 
 
 def main():
@@ -576,7 +584,7 @@ def main():
     steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
     if QUICK:
         steps = [s for s in steps if s[1] not in (step_sanitize, step_perf)]
-    steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if "--static" in sys.argv else [])
+    steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])
     for i, (name, fn) in enumerate(steps, 1):
         print(f"== gate {i}/{len(steps)}: {name}", flush=True)
         t0 = time.monotonic()

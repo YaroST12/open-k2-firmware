@@ -95,13 +95,26 @@ run_sanitize() {
     wait
 }
 
+run_sanitize_one() {
+    trap stop_sanitize INT TERM HUP
+    local base="-fsanitize=address,undefined,float-divide-by-zero,float-cast-overflow"
+    if [ "$1" = "gcc" ]; then
+        sanitize_pass gcc g++ gcc "$base"
+    else
+        sanitize_pass clang clang++ clang \
+            "$base,local-bounds,implicit-integer-sign-change -fsanitize-ignorelist=tools/sanitize_ignorelist.txt"
+    fi
+}
+
 case "$what" in
     tidy) run_tidy ;;
     gcc) run_gcc ;;
     cppcheck) run_cppcheck ;;
     sanitize) run_sanitize ;;
+    sanitize-clang) run_sanitize_one clang ;;
+    sanitize-gcc) run_sanitize_one gcc ;;
     all) run_tidy & run_gcc & run_cppcheck & wait ;;
-    *) echo "usage: $0 [tidy|gcc|cppcheck|sanitize|all]" >&2; exit 2 ;;
+    *) echo "usage: $0 [tidy|gcc|cppcheck|sanitize|sanitize-clang|sanitize-gcc|all]" >&2; exit 2 ;;
 esac
 
 {
