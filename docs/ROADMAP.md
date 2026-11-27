@@ -1495,8 +1495,10 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   caches; now held across `invalidate()`), and the grid outline on a finished cell left its green fill (`sync_dots`).
   `exactness_check` covers `ct.t*` (red 3 of 18 before). A rezoom keeps its row diff through needle moves: a fixed PD spec
   point 7985 -> 1443 px of ladder paint, a row 11015 -> 5710 px. Census ct.* -11.6 % px (all scenarios 6.70 M -> 6.48 M).
-  Text +360 B, bss +64 B. Check on K2: a Deep run's spec stage (the framed cell in the Running look), screenshots mid-step
-  keep the hero and Δ the panel shows and leave no dim Δ behind.
+  Text +360 B, bss +64 B (g_ui). Check on K2: a Deep run's spec stage (the framed cell in the Running look); a mid-step
+  screenshot shows a judged Δ (a newer reading on a due beat is fine) and the next one no dim Δ; a mid-run rotation;
+  heartbeat `stack_free` after the run. Seen on host, unchanged by this branch: a sweep point that moves in the latch's tick
+  pairs the new point with the last reading (red Δ for one beat).
 - **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
   **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
   cause. Fields, Home qty digits and `kit::Ladder` send only what changed (`glyph_change_box`, Ladder column and rezoom

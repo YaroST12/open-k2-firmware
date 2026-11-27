@@ -691,7 +691,7 @@ both mappings by `static_assert`).
 
 - PLUS and MINUS do nothing (blank labels). Strip: `Stop` on OK. No toasts and no footer.
 - Digits and the window line repaint on a change, at most twice a second during a step; a new step or phase at once. The ladder repaints the rows that moved.
-- The reading, the window it is judged against and the ladder's model are taken on that beat and held by the page (`hero_mv_`, `win_`); a whole render (a screenshot, a rotation) repaints what is held and takes nothing new, so it equals the panel (`test_ui_paint_census` checks every 10 s of a Deep run). The running cell's outline on a finished cell (a PD spec point) repaints the cell in the Running look.
+- The reading, the window it is judged against and the ladder's model are taken on that beat and held by the page (`hero_mv_`, `win_`); a whole render (a screenshot, a rotation) repaints what is held and takes a reading only when the beat is due, as the panel would, so it equals the panel (`test_ui_paint_census` checks every 10 s of a Deep run) and the panel after it keeps a judged Δ. The running cell's outline on a finished cell (a PD spec point) repaints the cell in the Running look.
 
 **Live result grid.** `results_end.png`, `b_ct_results_sel.png`
 
