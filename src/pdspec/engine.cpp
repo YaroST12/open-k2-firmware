@@ -24,6 +24,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     full20_ = (opts & kOptFull20) != 0;
     covered_ = covered;
     note_ = pdspec::caps_note(env_->caps());
+    order_ = pdo_order(env_->caps(), env_->epr_list());
     hr0_ = s.source_hard_resets;
     caps0_ = s.caps_rx;
     for (std::uint8_t k = 0; k < L_.n_fixed; ++k) {
@@ -36,6 +37,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
     mask_ = families ? families : kAllFamilies;
+    // AVS after PPS is judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
+    phase_t_ = now_ms;
+    if ((order_.bits & kOrdAvsPps) && !env_->source_revision().valid && env_->caps().spec_rev >= 2) ph_ = Ph::Revision;
+    else judge_order();
     return StartResult::Ok;
 }
 
@@ -804,6 +809,22 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
     }
 }
 
+// The one Get_Revision of the PDO order check: retried while the sink is busy, then its answer awaited; judged on what came (no RMDO
+// keeps AVS after PPS a note).
+void Engine::revision_poll(std::uint32_t now) {
+    if (!env_->source_revision().valid) {
+        if (!rev_sent_) {
+            const pd::Err e = env_->ask_revision();
+            if (e == pd::Err::Ok) { rev_sent_ = true; phase_t_ = now; return; }
+            if (e == pd::Err::Busy && now - phase_t_ <= kBusyMs) return;
+        } else if (now - phase_t_ <= kRevisionMs) {
+            return;
+        }
+    }
+    judge_order();
+    ph_ = Ph::FamStart;
+}
+
 // ---- the end ----
 
 void Engine::finish(Stop why, std::uint32_t now) {
@@ -821,6 +842,7 @@ void Engine::finish(Stop why, std::uint32_t now) {
         const bool picked = (mask_ >> f & 1) != 0;
         skip_family(Family(f), !picked ? Skip::NotSelected : f < cur ? Skip::NoData : f == cur ? Skip::Stopped : Skip::NotReached);
     }
+    if (agg(Check::PdoOrder).n == 0) judge_order();   // stopped while the revision was asked
     meas(Check::SourceReset, {std::int32_t(src_resets_), 0, 0, 0, 0, 0});
     env_->release();
     ph_ = Ph::Finishing;
@@ -928,6 +950,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::ResetWatch: reset_watch(s, now); return;
         case Ph::DetachGap: detach_gap(s, now); return;
         case Ph::Recover: recover(s, now); return;
+        case Ph::Revision: revision_poll(now); return;
         case Ph::Restore:
         case Ph::Finishing:
         case Ph::Done: return;

@@ -30,7 +30,7 @@ inline constexpr char kCheckShort[][8] = {
     "Accept",  "PS_RDY",  "VBUS go", "Rdy hi",  "Rdy low", "Rise",    "Fall",    "Oversh",  "Level",   "PPS mon", "PPS lvl",
     "PPS set", "PPS t/o", "EPR t/o", "HR 0V",   "HR off",  "HR on",   "HR caps", "Detach",  "Re-att",  "Src rst", "PPS bnd",
     "PPS rdy", "PPS ovs", "PPS tr",  "PPS st",  "Stat t",  "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy", "AVS ovs", "AVS tr",
-    "Re-caps", "PPS trk", "AVS trk",
+    "Re-caps", "PPS trk", "AVS trk", "PDO ord",
 };
 // k2-plain-end
 static_assert(std::size(kCheckShort) == sc::kChecks, "one grid label per check");
@@ -81,8 +81,17 @@ inline void put_limit(StrBufBase& s, const sc::CheckDef& d, const specsec::Cell&
     put_limit(s, d, specsec::dequantize_limit(d.unit, c.lo, false), specsec::dequantize_limit(d.unit, c.hi, true));
 }
 
+// The PDO order check reads in words (its finding, the PDO, the revision it was judged on), not as a number.
+constexpr bool is_order(int check) { return check == static_cast<int>(sc::Check::PdoOrder); }
+
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
+    if (is_order(k)) {   // a = the PDO, b = the source's Revision (major << 4 | minor, 0 = no answer)
+        if (!a) { s.put(K2_P("the source")); return false; }
+        s.put("PDO ").put_u32(a);
+        if (b) s.put(K2_P(", rev ")).put_u32(b >> 4u).put_char('.').put_u32(b & 15u);
+        return true;
+    }
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
     if (fixed_walk && b < 16) {
         s.put("PDO ").put_u32(a).put(" to ").put_u32(b);
@@ -108,6 +117,11 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
     const sc::Unit u = sc::kDefs[static_cast<std::size_t>(check)].unit;
     text.clear();
     shown = {};
+    if (is_order(check) && c.measured()) {
+        text.put(sc::order_name(c.value));
+        shown = text.view();
+        return c.verdict() == sc::Verdict::Fail ? kit::Verdict::Fail : c.verdict() == sc::Verdict::Pass ? kit::Verdict::Pass : kit::Verdict::None;
+    }
     switch (c.verdict()) {
         case sc::Verdict::Skip: shown = sc::skip_name(c.skip()); return kit::Verdict::Skip;
         case sc::Verdict::Pending: return kit::Verdict::Pending;
@@ -133,6 +147,11 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
     const sc::Verdict v = c.verdict();
     const bool measured = c.measured();
     const bool judged = v == sc::Verdict::Pass || v == sc::Verdict::Fail;
+    if (is_order(check) && measured) {   // the finding, and the rule: AVS after PPS is judged only on a reported R3.2
+        if (row == 0 && v == sc::Verdict::Unverified) { s.put(K2_P("Note")); return; }
+        if (row == 1) { s.put(sc::order_name(c.value)); return; }
+        if (row == 2 && c.detailed()) { s.put(c.hi ? K2_P("AVS: fail if R3.2") : K2_P("spec order")); return; }
+    }
     switch (row) {
         case 0:
             switch (v) {

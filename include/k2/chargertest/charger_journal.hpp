@@ -99,6 +99,7 @@ inline constexpr std::size_t kOrderBytes = charger_test::kMaxSteps;   // the pla
 inline constexpr std::size_t kHeaderPayload = kHeaderBase + kOrderBytes, kPhasePayload = 10, kFinishPayload = 2, kResumePayload = 2;
 inline constexpr std::size_t kMetaPayload = 24, kAttemptPayload = 4;
 inline constexpr std::size_t kSpecPayload = (specsec::kWireBytes + 1) & ~std::size_t(1);   // the wire form, padded to an even length
+inline constexpr std::size_t kSpecPayloadV1 = (specsec::kWireBytesV1 + 1) & ~std::size_t(1);   // ... written before the PDO order cell
 inline constexpr std::size_t kSpecDetailPayload = specsec::kDetailBytes;                      // 8 bytes per cell, already even
 inline constexpr std::size_t kSpecApdoPayload = specsec::kApdoWireBytes;                     // one range, already even
 inline constexpr std::size_t kRecordOverhead = 6;

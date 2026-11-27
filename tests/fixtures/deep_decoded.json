@@ -513,13 +513,19 @@
     "label": "Source reset",
     "unit": "count",
     "verdict": "pending"
+   },
+   {
+    "key": "pdo_order",
+    "label": "PDO order",
+    "unit": "count",
+    "verdict": "pending"
    }
   ],
   "end": "done",
   "tally": {
    "fail": 1,
    "pass": 1,
-   "pending": 23,
+   "pending": 24,
    "skip": 1,
    "unverified": 1
   },

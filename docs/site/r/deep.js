@@ -11,16 +11,17 @@
 // same headers); tests/test_k2_qr.py runs this file and compares them with what tools/pdspec_blob.py parses from the headers.
 // Logic only, no DOM: view.js draws plot(). Loaded by the page as a script (window.K2Deep, before card.js) and by Node.
 var K2Deep = (function () {
-  var MAX_BITS = 3813;        // report_card::deep::kMaxBits (3811 before the step tail, 3638 before format 13's ranges, 3274 before the Xiaomi section)
+  var MAX_BITS = 3853;        // report_card::deep::kMaxBits (3813 before the PDO order cell, 3811 before the step tail, 3638 before format 13's ranges, 3274 before the Xiaomi section)
   var DEPTHS = ["100 mV", "200 mV", "Phone", "20 mV"];   // ctsweep::Depth order: the step tail's names
   var MAX_RANGES = 4;
   var BUCKETS = 32;           // report_card::deep::kBuckets
   var NEVER = 99999999;       // pdspec::kNever: an event that never came
   var UNSEEN = -4096;         // the unseen value of the 13-bit signed cell
-  var SPEC_CELLS = 27;
+  var SPEC_CELLS = 27;        // specsec::kCellsV1: the cells of forms 27 / 28 (format 15's forms 29 / 30 add the PDO order)
+  var FORMS = {27: [27, false], 28: [27, true], 29: [28, false], 30: [28, true]};   // form -> [cells, each range's word follows]
 
   // [key, label, unit, where the worst value came from]: 0 = a transition (PDO pair, or an APDO move when b is a level), 1 = an
-  // APDO move, 2 = a PDO or the source. Grid order (specsec::kOrder).
+  // APDO move, 2 = a PDO or the source, 3 = the PDO that broke the order and the source's PD revision. Grid order (specsec::kOrder).
   var CELLS = [
     ["accept_time", "Accept", "us", 0],
     ["ps_rdy_time", "PS_RDY time", "us", 0],
@@ -48,8 +49,12 @@ var K2Deep = (function () {
     ["avs_overshoot", "AVS overshoot", "mv", 1],
     ["avs_transient", "AVS transient", "us", 1],
     ["avs_track", "AVS tracking", "mv", 1],
-    ["source_reset", "Source reset", "count", 2]
+    ["source_reset", "Source reset", "count", 2],
+    ["pdo_order", "PDO order", "count", 3]
   ];
+  // The PDO order finding (pdspec::order_name): the first word whose bit is set, else ORDER_OK.
+  var ORDER_WORDS = [[2, "5V not first"], [4, "type order"], [8, "voltage order"], [16, "duplicate PDO"], [32, "EPR layout"], [1, "AVS after PPS"]];
+  var ORDER_OK = "in order";
   // A range's slots (specsec::kApdoPps / kApdoAvs): [key, label], null = a slot that kind does not have.
   var APDO = {
     pps: [["pps_accuracy", "PPS accuracy"], ["pps_monotonic", "PPS monotonic"], ["pps_track", "PPS tracking"], ["pps_status", "PPS_Status"],
@@ -191,7 +196,13 @@ var K2Deep = (function () {
   }
 
   // Where the worst value came from (pdspec_blob.py fmt_at, version 2 with no pass list).
+  function orderText(bits) {
+    for (var i = 0; i < ORDER_WORDS.length; i++) if (bits & ORDER_WORDS[i][0]) return ORDER_WORDS[i][1];
+    return ORDER_OK;
+  }
+
   function fmtAt(cls, key, a, b) {
+    if (cls === 3) return !a ? "the source" : "PDO " + a + (b ? ", rev " + (b >> 4) + "." + (b & 15) : "");
     if (cls === 0 && b < 16) return "PDO " + a + " to " + b;
     if (cls === 2) return a ? "PDO " + a : "the source";
     var kind = cls === 0 || key.indexOf("avs_") !== 0 ? "pps" : "avs";
@@ -217,12 +228,10 @@ var K2Deep = (function () {
       out.svooc = sv;
     }
     if (hasSpec) {
-      var send = r.get(3), swhy = r.get(6), unconfirmed = r.get(1), ncells = r.get(5);
-      var withRanges = ncells === SPEC_CELLS + 1;   // form 28 (format 13): each range's word follows the cells
-      if (withRanges) ncells--;
-      if (ncells !== SPEC_CELLS || send >= ENDS.length) throw fail("Deep spec section does not match this decoder's check list");
-      var endName = ENDS[send], cells = [];
-      CELLS.forEach(function (d) {
+      var send = r.get(3), swhy = r.get(6), unconfirmed = r.get(1), form = FORMS[r.get(5)];
+      if (!form || send >= ENDS.length) throw fail("Deep spec section does not match this decoder's check list");
+      var withRanges = form[1], endName = ENDS[send], cells = [];
+      CELLS.slice(0, form[0]).forEach(function (d) {
         var vi = r.get(3);
         if (vi >= VERDICTS.length) throw fail("Deep spec verdict out of range");
         var name = VERDICTS[vi];
@@ -236,7 +245,7 @@ var K2Deep = (function () {
           } else {
             var v = STEPS[d[2]] ? raw * STEPS[d[2]] : raw;
             cell.value = v;
-            cell.value_text = d[0] === "pps_status" ? psText(v) : fmtValue(d[2], v);
+            cell.value_text = d[0] === "pps_status" ? psText(v) : d[0] === "pdo_order" ? orderText(v) : fmtValue(d[2], v);
             if (Math.abs(raw) >= 4094) cell.saturated = true;
           }
           if (name === "fail") {
@@ -330,10 +339,10 @@ var K2Deep = (function () {
       worst_at_mv: g.lo_mv + Math.round((worst + 0.5) * per - 0.5) * g.step_mv};
   }
 
-  return {decode: decode, plot: plot, rangeWord: rangeWord, summary: summary, fmtValue: fmtValue, fmtAt: fmtAt, psText: psText, pdoText: pdoText, NEVER: NEVER,
+  return {decode: decode, plot: plot, rangeWord: rangeWord, summary: summary, fmtValue: fmtValue, fmtAt: fmtAt, psText: psText, pdoText: pdoText, orderText: orderText, NEVER: NEVER,
     tables: {CELLS: CELLS, ENDS: ENDS, VERDICTS: VERDICTS, SKIPS: SKIPS, STOPS: STOPS, STARTS: STARTS, STEPS: STEPS, PLAN: PLAN,
       SVOOC_ENDS: SVOOC_ENDS, SVOOC_ABORTS: SVOOC_ABORTS, SVOOC_REFUSALS: SVOOC_REFUSALS, MAX_BITS: MAX_BITS, BUCKETS: BUCKETS, DEPTHS: DEPTHS, CT_VERDICTS: CT_VERDICTS,
-      APDO: APDO, RANGE_TONES: RANGE_TONES, GROUPS: GROUPS}};
+      APDO: APDO, RANGE_TONES: RANGE_TONES, GROUPS: GROUPS, ORDER_WORDS: ORDER_WORDS, ORDER_OK: ORDER_OK, SPEC_CELLS: SPEC_CELLS}};
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2Deep;

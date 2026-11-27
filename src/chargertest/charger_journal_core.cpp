@@ -185,10 +185,14 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         r.attempt_index = detail::get16(p.data()); r.attempts = p[2];
         break;
     case Type::Spec:
-        if (r.found && p.size() == kSpecPayload && p[specsec::kWireBytes] == 0) specsec::from_wire(p.data(), specsec::kWireBytes, r.evidence.spec);
+        if (r.found) {
+            const std::size_t wb = p.size() == kSpecPayload ? specsec::kWireBytes : p.size() == kSpecPayloadV1 ? specsec::kWireBytesV1 : 0;
+            if (wb && p[wb] == 0) specsec::from_wire(p.data(), wb, r.evidence.spec);
+        }
         break;
     case Type::SpecDetail:
-        if (r.found && r.evidence.spec.end != specsec::End::NotRun && p.size() == kSpecDetailPayload) specsec::from_detail_wire(p.data(), p.size(), r.evidence.spec);
+        if (r.found && r.evidence.spec.end != specsec::End::NotRun && (p.size() == kSpecDetailPayload || p.size() == specsec::kDetailBytesV1))
+            specsec::from_detail_wire(p.data(), p.size(), r.evidence.spec);
         break;
     case Type::SpecApdo:   // read after sp.rec: a range without a spec result is not shown
         if (r.found && r.evidence.spec.end != specsec::End::NotRun && p.size() == kSpecApdoPayload) specsec::from_apdo_wire(p.data(), p.size(), r.spec_apdo);

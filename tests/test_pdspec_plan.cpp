@@ -3,6 +3,8 @@
 // PD Spec Check plan (k2/pdspec/plan.hpp): the levels a list offers, the walk over every ordered pair of fixed levels, the PPS points.
 #include <array>
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include "k2/pdspec/plan.hpp"
@@ -291,6 +293,150 @@ void cover_passes() {
     CHECK_EQ(int(cover_moves(window(3300, 11000))), 6 + 10 + 2);
 }
 
+// ---- the PDO order: lists from raw words, as the decoders build them ----
+std::uint32_t wf(std::uint32_t mv, std::uint32_t ma, std::uint32_t flags = 0) { return flags | (mv / 50) << 10 | ma / 10; }
+std::uint32_t wpps(std::uint32_t lo, std::uint32_t hi, std::uint32_t ma) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; }
+std::uint32_t wsavs(std::uint32_t ma15, std::uint32_t ma20) { return 0xE0000000u | (ma15 / 10) << 10 | ma20 / 10; }
+std::uint32_t weavs(std::uint32_t lo, std::uint32_t hi, std::uint32_t w) { return 0xD0000000u | (hi / 100) << 17 | (lo / 100) << 8 | w; }
+std::uint32_t wbat(std::uint32_t lo, std::uint32_t hi, std::uint32_t mw) { return 0x40000000u | (hi / 50) << 20 | (lo / 50) << 10 | mw / 250; }
+std::uint32_t wvar(std::uint32_t lo, std::uint32_t hi, std::uint32_t ma) { return 0x80000000u | (hi / 50) << 20 | (lo / 50) << 10 | ma / 10; }
+pd::SourceCaps spr(std::initializer_list<std::uint32_t> w) {
+    std::array<std::uint8_t, 28> p{};
+    std::size_t n = 0;
+    for (const std::uint32_t v : w) { for (int b = 0; b < 4; ++b) p[4 * n + b] = std::uint8_t(v >> (8 * b)); ++n; }
+    pd::SourceCaps c;
+    pd::decode_source_caps(c, std::uint16_t(0x01A1 | n << 12), std::span<const std::uint8_t>(p.data(), 4 * n), 1);
+    return c;
+}
+pd::SourceCaps epr(std::initializer_list<std::uint32_t> w) {   // the EPR engine's fill: every word decoded, zeros included
+    pd::SourceCaps c;
+    for (const std::uint32_t v : w) c.pdos[c.num_pdos++] = pd::decode_pdo(v);
+    c.valid = c.epr = true;
+    c.spec_rev = 2;
+    return c;
+}
+std::string_view txt(const char* s) {   // K2_P-packed names: compare their text
+    static char b[2][64];
+    static unsigned i;
+    return strpack::unpack(s, b[i++ & 1]);
+}
+pd::Revision rev(std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; }
+// The verdict of one judged order measurement, as the result shows it.
+Verdict order_verdict(const Order& o, const pd::Revision& r) {
+    Agg a;
+    a.add(def(Check::PdoOrder).kind, order_meas(o, r));
+    return verdict(Check::PdoOrder, a);
+}
+
+void pdo_order_sbs_avs_after_pps() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26);
+    // The 100 W charger of the report: 5/9/12/15 V 3 A, 20 V 5 A, PPS 5-11 V 5 A at 6, SPR AVS 9-20 V 3 A at 7.
+    const auto sbs = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wsavs(3000, 3000)});
+    const Order o = pdo_order(sbs);
+    CHECK_EQ(o.bits, kOrdAvsPps);
+    CHECK_EQ(int(o.pos), 7);
+    CHECK_EQ(int(order_verdict(o, rev(3, 2))), int(Verdict::Fail));
+    CHECK_EQ(int(order_verdict(o, rev(3, 3))), int(Verdict::Fail));
+    CHECK_EQ(int(order_verdict(o, rev(3, 1))), int(Verdict::Unverified));   // a note, not a verdict
+    CHECK_EQ(int(order_verdict(o, pd::Revision{})), int(Verdict::Unverified));
+    const Meas m = order_meas(o, rev(3, 1));
+    CHECK_EQ(int(m.b), 0x31);
+    CHECK_EQ(m.hi, kOrdAvsPps);
+    CHECK_EQ(order_meas(o, rev(3, 2)).hi, 0);
+    CHECK_COND(txt(order_name(o.bits)) == "AVS after PPS");
+    // The same list in the specification's order passes, whatever the revision.
+    const auto good = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 3000), wpps(5000, 11000, 5000)});
+    CHECK_EQ(pdo_order(good).bits, 0);
+    CHECK_EQ(int(pdo_order(good).pos), 0);
+    CHECK_EQ(int(order_verdict(pdo_order(good), rev(3, 2))), int(Verdict::Pass));
+    CHECK_EQ(int(order_verdict(pdo_order(good), pd::Revision{})), int(Verdict::Pass));
+    // Battery and variable between fixed and the APDOs, each by minimum voltage.
+    CHECK_EQ(pdo_order(spr({k5, wf(9000, 3000), wbat(5000, 12000, 20000), wbat(9000, 21000, 20000), wvar(5000, 12000, 2000),
+                            wvar(5000, 15000, 2000), wpps(3300, 11000, 3000)})).bits, 0);
+    // A note and a judged finding: the judged one names the cell and fails without a revision.
+    const Order both = pdo_order(spr({k5, wf(12000, 3000), wf(9000, 3000), wpps(5000, 11000, 3000), wsavs(3000, 0)}));
+    CHECK_EQ(both.bits, kOrdAvsPps | kOrdVolt);
+    CHECK_EQ(int(both.pos), 3);
+    CHECK_EQ(int(order_verdict(both, pd::Revision{})), int(Verdict::Fail));
+    CHECK_COND(txt(order_name(both.bits)) == "voltage order");
+}
+
+void pdo_order_findings() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26);
+    // Fixed out of order.
+    Order o = pdo_order(spr({k5, wf(15000, 3000), wf(9000, 3000), wf(20000, 3000)}));
+    CHECK_EQ(o.bits, kOrdVolt);
+    CHECK_EQ(int(o.pos), 3);
+    CHECK_EQ(int(order_verdict(o, pd::Revision{})), int(Verdict::Fail));
+    // vSafe5V not first: 9 V at 1, 5 V at 2.
+    o = pdo_order(spr({wf(9000, 3000), k5, wf(12000, 3000)}));
+    CHECK_COND((o.bits & kOrdFirst) != 0);
+    CHECK_EQ(int(o.pos), 1);
+    CHECK_COND(txt(order_name(o.bits)) == "5V not first");
+    // PDO 1 an APDO.
+    CHECK_COND((pdo_order(spr({wpps(3300, 11000, 3000)})).bits & kOrdFirst) != 0);
+    // The same type and voltage twice: fixed (adjacent and apart), PPS.
+    o = pdo_order(spr({k5, wf(9000, 2000), wf(9000, 3000)}));
+    CHECK_EQ(o.bits, kOrdDup);
+    CHECK_EQ(int(o.pos), 3);
+    CHECK_EQ(pdo_order(spr({k5, wf(5000, 1500)})).bits, kOrdDup);
+    CHECK_EQ(pdo_order(spr({k5, wf(9000, 3000), wpps(3300, 11000, 3000), wpps(3300, 11000, 5000)})).bits, kOrdDup);
+    CHECK_EQ(pdo_order(spr({k5, wsavs(3000, 3000), wsavs(3000, 2000)})).bits, kOrdDup);   // one SPR AVS APDO only
+    // PPS by maximum voltage: 3.3-21 V before 3.3-11 V.
+    o = pdo_order(spr({k5, wf(9000, 3000), wpps(3300, 21000, 3000), wpps(3300, 11000, 5000)}));
+    CHECK_EQ(o.bits, kOrdVolt);
+    CHECK_EQ(int(o.pos), 4);
+    // PPS sorted by maximum, not minimum: 5-11 V after 3.3-11 V's ... 3.3-16 V after 5-11 V is fine.
+    CHECK_EQ(pdo_order(spr({k5, wpps(5000, 11000, 3000), wpps(3300, 16000, 3000)})).bits, 0);
+    // A type out of the order: fixed after a PPS, variable before battery.
+    o = pdo_order(spr({k5, wpps(3300, 11000, 3000), wf(9000, 3000)}));
+    CHECK_EQ(o.bits, kOrdType);
+    CHECK_EQ(int(o.pos), 3);
+    CHECK_EQ(pdo_order(spr({k5, wvar(5000, 12000, 2000), wbat(5000, 12000, 20000)})).bits, kOrdType);
+    // An EPR AVS APDO or a zero object in an SPR list.
+    CHECK_EQ(pdo_order(spr({k5, weavs(15000, 28000, 140)})).bits, kOrdType);
+    CHECK_EQ(pdo_order(spr({k5, 0u, wf(9000, 3000)})).bits, kOrdType);
+    // Nothing judged on no list.
+    CHECK_EQ(pdo_order(pd::SourceCaps{}).bits, 0);
+}
+
+void pdo_order_epr() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26 | 1u << 23);
+    const std::uint32_t eavs = weavs(15000, 28000, 140);
+    // 5/9/15/20 V, zero-filled to 7, 28 V at 8, the EPR AVS at 9.
+    const auto good = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000), eavs});
+    CHECK_EQ(pdo_order(good).bits, 0);
+    CHECK_EQ(pdo_order(epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000), wf(36000, 5000),
+                            wf(48000, 5000), weavs(15000, 48000, 240)})).bits, 0);
+    CHECK_EQ(pdo_order(epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 3000),
+                            wpps(5000, 21000, 5000), wf(28000, 5000), eavs})).bits, 0);   // 7 SPR objects: nothing to fill
+    // The SPR part's own order counts in the EPR list as well.
+    CHECK_EQ(pdo_order(epr({k5, wf(15000, 3000), wf(9000, 3000), 0, 0, 0, 0, wf(28000, 5000), eavs})).bits, kOrdVolt);
+    // Not zero-filled: the EPR objects straight after the SPR part.
+    Order o = pdo_order(epr({k5, wf(9000, 3000), wf(20000, 5000), wf(28000, 5000), eavs}));
+    CHECK_EQ(o.bits, kOrdEpr);
+    CHECK_EQ(int(o.pos), 4);
+    // An object after the zero fill inside 1..7.
+    CHECK_EQ(pdo_order(epr({k5, wf(9000, 3000), 0, wf(20000, 5000), 0, 0, 0, wf(28000, 5000), eavs})).bits, kOrdEpr);
+    // EPR fixed out of order, the AVS before a fixed level, two EPR AVS, no EPR AVS, an SPR object from 8.
+    o = pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wf(36000, 5000), wf(28000, 5000), eavs}));
+    CHECK_EQ(o.bits, kOrdEpr);
+    CHECK_EQ(int(o.pos), 9);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, eavs, wf(28000, 5000)})).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wf(28000, 5000), eavs, eavs})).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wf(28000, 5000)})).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wpps(3300, 21000, 5000), eavs})).bits, kOrdEpr);
+    // The EPR list beside a live SPR list (the informational EPR_Get_Source_Cap answer): both are checked.
+    const auto spr_ok = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    CHECK_EQ(pdo_order(spr_ok, &good).bits, 0);
+    const auto bad = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), wf(28000, 5000), eavs});
+    CHECK_EQ(pdo_order(spr_ok, &bad).bits, kOrdEpr);
+    // A partial EPR list (chunks missing) is not judged.
+    auto part = bad;
+    part.epr_partial = true;
+    CHECK_EQ(pdo_order(spr_ok, &part).bits, 0);
+}
+
 // The family's measured moves: the time budget of a run is about this many capture windows.
 void family_moves() {
     const Levels L = scan(caps({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(3300, 11000)}), 36000, false);
@@ -315,5 +461,8 @@ int main() {
     family_moves();
     cover_passes();
     epr_avs_window();
+    pdo_order_sbs_avs_after_pps();
+    pdo_order_findings();
+    pdo_order_epr();
     return test_report("test_pdspec_plan");
 }

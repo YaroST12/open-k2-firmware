@@ -51,6 +51,8 @@ int main() {
     agg[std::size_t(Check::PpsBand)].add(Kind::Max, Meas{3700, 0, 0, 275000, 0xA5, 50});
     agg[std::size_t(Check::Overshoot)].skip = Skip::None;
     agg[std::size_t(Check::Overshoot)].add(Kind::Range, Meas{21300, 0, -kOpenLimit, 21500, 2, 3});
+    agg[std::size_t(Check::PdoOrder)].skip = Skip::None;   // AVS after PPS from an R3.1 source: a note (passes under hi 1, unverified)
+    agg[std::size_t(Check::PdoOrder)].add(Kind::Max, Meas{kOrdAvsPps, 0, 0, kOrdAvsPps, 7, 0x31});
     BlobHead h;
     h.state = 2; h.stop = 1; h.n_trans = 1; h.n_pass = 2;
     h.score = score(agg); h.elapsed_s = 321; h.flags = 1; h.caps_note = CapsNote::PpsNoAvs; h.opts = kOptFull20;
@@ -116,12 +118,14 @@ def build_and_run(src, tag):
 class Tables(unittest.TestCase):
     def test_parsed_tables(self):
         t = pb.load_tables()
-        self.assertEqual(len(t["checks"]), 36)
+        self.assertEqual(len(t["checks"]), 37)
         self.assertEqual(t["checks"][0]["key"], "accept_time")
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["key"], "source_reset")   # PSC1 blobs end here; the new checks are appended
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["weight"], 20)
-        self.assertEqual(t["checks"][-2:][0]["key"], "pps_track")
-        self.assertEqual(t["checks"][-1]["key"], "avs_track")
+        self.assertEqual(t["checks"][-3]["key"], "pps_track")
+        self.assertEqual(t["checks"][-2]["key"], "avs_track")
+        self.assertEqual(t["checks"][-1]["key"], "pdo_order")
+        self.assertEqual((pb.order_text(0), pb.order_text(1), pb.order_text(1 | 4)), ("in order", "AVS after PPS", "type order"))
         self.assertEqual(t["skips"][0], "-")
         self.assertEqual(t["skips"][-1], "no AVS")
         self.assertEqual(t["verdicts"], ["pending", "pass", "fail", "skip", "unverified"])
@@ -166,7 +170,7 @@ class Decode(unittest.TestCase):
         # PS_RDY early 3 x 1 fail + HR off time 3 x 1 fail
         self.assertEqual(r["score"], 6)
         self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
-        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 30, "unverified": 1})
+        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 30, "unverified": 2})
         self.assertEqual((r["version"], r["caps_note"], r["full20"]), (2, "PPS without AVS: allowed before PD R3.3", True))
 
     def test_checks(self):
@@ -193,6 +197,11 @@ class Decode(unittest.TestCase):
         self.assertEqual(pb.fmt_at(k.index("accept_time"), mv), "APDO 6 100 mV down to 10.6 V")
         self.assertEqual(pb.fmt_at(k.index("accept_time"), {"key": "accept_time", "a": 0x93, "b": 180},
                                    passes=[{"pos": 3, "kind": "avs"}]), "APDO 3 500 mV down to 18.0 V")
+        o = self.check("pdo_order")   # AVS after PPS, the source on R3.1: a note (unverified), no penalty
+        self.assertEqual((o["verdict"], o["worst"], o["hi"], o["penalty"]), ("unverified", 1, 1, 0))
+        self.assertEqual(pb.fmt_at(k.index("pdo_order"), o), "PDO 7, rev 3.1")
+        self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0}), "the source")
+        self.assertEqual(pb.fmt_limit(o), "AVS: fail if R3.2")
 
     def test_timers_and_records(self):
         t = self.r["timers"]
@@ -225,7 +234,9 @@ class Decode(unittest.TestCase):
         self.assertIn("worst 12.5 ms", text)
         self.assertIn("pps_keepalive   skip       no PPS", text)
         self.assertIn("pps_settle      unverified worst 40.0 ms", text)
-        self.assertIn("unverified 1", text)
+        self.assertIn("unverified 2", text)
+        self.assertIn("pdo_order       unverified worst AVS after PPS", text)
+        self.assertIn("at PDO 7, rev 3.1", text)
         self.assertIn("caps note (advisory, no verdict): PPS without AVS: allowed before PD R3.3", text)
         self.assertIn("20 mV over the whole window", text)
         self.assertIn("     5 pps  500 mV    3300..11000 mV   770", text)
@@ -237,7 +248,7 @@ class Decode(unittest.TestCase):
     def test_psc1_blob_still_decodes(self):
         # A blob from before the sweep passes: magic PSC1, 21 checks, the 14-byte PPS points, bytes 13..15 zero.
         b = self.blob
-        t_off = pb.HEADER + 36 * pb.AGG
+        t_off = pb.HEADER + len(pb.load_tables()["checks"]) * pb.AGG
         head = bytearray(b[:pb.HEADER])
         head[0:4] = b"PSC1"
         head[7] = 1

@@ -59,7 +59,7 @@ EPR_DETAILS = {136: "EPR: entry refused", 137: "EPR: source rejects cable", 138:
                153: "EPR offered; entry: unable now", 154: "EPR offered; entry: 5V PDO lacks EPR bit",
                155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"}
-FORMAT = 14   # payload byte 33: 14 = per-step record keyed card_no | 0x8000 (no payload change), 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record
+FORMAT = 15   # payload byte 33: 15 = the block's spec part may carry the PDO order cell (forms 29 / 30), 14 = per-step record keyed card_no | 0x8000 (no payload change), 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record
              # 2 = byte 54 pdp_w and byte 55 flags (bit0 name_auto),
              # 3 = range lo bits 9..15 = APDO max current (50 mA), flags bits 1..7 = highest fixed PDO current (50 mA),
              # 4 = per-EPR-level verdicts (3 entries of 6 bytes: u16 dv + 4-byte group packing),
@@ -75,7 +75,7 @@ class BadCard(ValueError):
 
 
 # ---- the Deep block (format 11): include/k2/chargertest/report_card_deep.hpp, tests/test_report_card_py.py compares the name tables ----
-DEEP_MAX_BITS = 3813   # report_card::deep::kMaxBits (3811 before the step tail, 3638 before the format 13 ranges, 3274 without the Xiaomi section)
+DEEP_MAX_BITS = 3853   # report_card::deep::kMaxBits (3813 before the PDO order cell, 3811 before the step tail, 3638 before the format 13 ranges, 3274 without the Xiaomi section)
 DEEP_DEPTHS = ((100, "100 mV"), (200, "200 mV"), (20, "Phone"), (20, "20 mV"))   # ctsweep::Depth order: the step tail's names
 VERDICTS = ["pending", "running", "pass", "fail", "skip"]   # charger_test::Verdict, the Xiaomi section's verdict field
 MI_BEFORE_LOST = 0xFFFFFFFF   # deep::kBeforeLost: the PDO before the chain is not known (the run resumed)
@@ -136,15 +136,16 @@ def decode_deep(blob, ranges=()):
     if has_spec:
         import pdspec_blob as pb   # parses the firmware headers: imported here so a card without a spec section needs none of it
         s, t = pb.section_tables(), pb.load_tables()
-        end, why, unconfirmed, ncells = r.get(3), r.get(6), r.get(1), r.get(5)
-        with_ranges = ncells == len(s["cells"]) + 1   # form 28 (format 13): each range's word follows the cells
-        if with_ranges:
-            ncells -= 1
-        if ncells != len(s["cells"]) or end >= len(s["ends"]):
+        end, why, unconfirmed, form = r.get(3), r.get(6), r.get(1), r.get(5)
+        # the form: the cells it carries and whether each range's word follows them (format 13: form 28; format 15 adds the PDO
+        # order cell: form 29, 30 with the ranges)
+        v1, v2 = s["cells_v1"], len(s["cells"])
+        ncells, with_ranges = {v1: (v1, False), v1 + 1: (v1, True), v1 + 2: (v2, False), v1 + 3: (v2, True)}.get(form, (0, False))
+        if v2 != v1 + 1 or not ncells or end >= len(s["ends"]):
             raise BadCard("Deep spec section does not match this decoder's check list")
         end_name = s["ends"][end]
         cells = []
-        for i, d in enumerate(s["cells"]):
+        for i, d in enumerate(s["cells"][:ncells]):
             vi = r.get(3)
             if vi >= len(t["verdicts"]):
                 raise BadCard("Deep spec verdict out of range")
@@ -160,7 +161,7 @@ def decode_deep(blob, ranges=()):
                 else:
                     v = raw * s["steps"][d["unit"]] if d["unit"] in s["steps"] else raw
                     cell["value"] = v
-                    cell["value_text"] = pb.ps_text(v) if d["key"] == "pps_status" else pb.fmt_value(d["unit"], v)
+                    cell["value_text"] = pb.cell_text(d["key"], d["unit"], v)
                     if abs(raw) >= 4094:
                         cell["saturated"] = True
                 if name == "fail":

@@ -31,7 +31,7 @@ constexpr bool spec_section_matches_engine() {
         bool owned = false;
         for (std::size_t f = 0; f < sc::kFamilies; ++f)
             owned = owned || ((specsec::kFamilyMask >> f & 1u) && sc::owns(static_cast<sc::Family>(f), static_cast<sc::Check>(k)));
-        if (static_cast<sc::Check>(k) == sc::Check::SourceReset) owned = true;
+        if (static_cast<sc::Check>(k) == sc::Check::SourceReset || static_cast<sc::Check>(k) == sc::Check::PdoOrder) owned = true;
         if (listed != owned) return false;
     }
     return true;
@@ -102,6 +102,14 @@ void PdSpecSession::keepalive_silence(sc::Silence s) { fusb302::sink_keepalive_s
 
 pd::Err PdSpecSession::ask_pps_status() {
     return fusb302::request_pps_status();   // no log line: the Black Box shows the message
+}
+
+pd::Revision PdSpecSession::source_revision() { return fusb302::source_revision(); }
+pd::Err PdSpecSession::ask_revision() { return fusb302::request_revision(); }
+// The informational EPR list, only when the charger test already heard it whole (never asked for here).
+const pd::SourceCaps* PdSpecSession::epr_list() {
+    const pd::SourceCaps& e = fusb302::epr_info_list();
+    return e.valid && e.num_pdos > 7 ? &e : nullptr;
 }
 
 // The capture: a fresh recording, triggered at once with the step's own post window, so it freezes on its own once the window is

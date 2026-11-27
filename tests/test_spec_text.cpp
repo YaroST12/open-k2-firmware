@@ -243,6 +243,10 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
         std::uint16_t col = 0;
         spectext::detail_value(2, check, back.cells[i], lim, col);
         spectext::put_limit(ref, sc::kDefs[static_cast<std::size_t>(check)], a.lo, a.hi);
+        if (spectext::is_order(check)) {   // the PDO order's limit is its rule set in words
+            ref.clear();
+            ref.put(a.hi ? "AVS: fail if R3.2" : "spec order");
+        }
         CHECK_COND(lim.view() == ref.view());
         spectext::detail_value(3, check, back.cells[i], cnt, col);
         CHECK_COND(cnt.view() == StrBuf<20>().put_u32(a.n).view());

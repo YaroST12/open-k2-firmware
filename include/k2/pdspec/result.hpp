@@ -58,6 +58,7 @@ enum class Check : std::uint8_t {
     ReattachCaps,   // Rd back: the first Source_Capabilities within tFirstSourceCap of vSafe5V
     PpsTrack,       // an upward step where VBUS falls behind the request (a fold, or a break): pd::track_behind <= track_limit
     AvsTrack,       // ... and the AVS counterpart
+    PdoOrder,       // the Source_Capabilities PDO order (kOrd* bits below; USB PD R3.2 6.4.1.1, 6.5.18), judged once at the start
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -126,6 +127,7 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
     {K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
     {K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
+    {K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note
 }};
 
 // PpsStatus fault bits (the check's value; 0 = a clean answer). No-load expectations of the PD CTS (SRC3.7#2).
@@ -135,6 +137,25 @@ inline constexpr std::int32_t kPsVoltage = 4;        // Output Voltage neither 0
 inline constexpr std::int32_t kPsCurrent = 8;        // Output Current neither 0x00..0x03 nor 0xFF at no load
 inline constexpr std::int32_t kPsOmf = 16;           // OMF set: current limit mode at no load
 inline constexpr std::int32_t kPsFlags = 32;         // reserved flag bits (bit 0, bits 4..7) set, or PTF = 2 / 3
+
+// PdoOrder finding bits (the check's value; 0 = in order). kOrdAvsPps is a R3.2 rule: below a reported R3.2 it stays a note (hi =
+// kOrdAvsPps, so a value of 1 alone passes the Max limit and reads Unverified). The others are Shalls since R3.0: a plain fail.
+inline constexpr std::int32_t kOrdAvsPps = 1;   // the SPR AVS APDO after a PPS APDO (6.4.1.1 item 5)
+inline constexpr std::int32_t kOrdFirst = 2;    // PDO 1 is not the vSafe5V Fixed Supply
+inline constexpr std::int32_t kOrdType = 4;     // a PDO out of the type order: fixed, battery, variable, SPR AVS, PPS (or none of them)
+inline constexpr std::int32_t kOrdVolt = 8;     // a type out of voltage order (fixed and PPS by maximum, battery and variable by minimum)
+inline constexpr std::int32_t kOrdDup = 16;     // two PDOs of the same type and voltage, or a second SPR AVS APDO
+inline constexpr std::int32_t kOrdEpr = 32;     // EPR list: the SPR part not zero-filled to 7, or not fixed 28/36/48 V ascending from 8, then one EPR AVS
+// The finding a value names first (the judged ones before the note): the grid cell and the detail's Worst.
+constexpr const char* order_name(std::int32_t bits) {
+    if (bits & kOrdFirst) return K2_P("5V not first");
+    if (bits & kOrdType) return K2_P("type order");
+    if (bits & kOrdVolt) return K2_P("voltage order");
+    if (bits & kOrdDup) return K2_P("duplicate PDO");
+    if (bits & kOrdEpr) return K2_P("EPR layout");
+    if (bits & kOrdAvsPps) return K2_P("AVS after PPS");
+    return K2_P("in order");
+}
 
 // The caps note (advisory, never a verdict): PPS without AVS is allowed before PD R3.3.
 enum class CapsNote : std::uint8_t { None, PpsNoAvs, PpsAvs, AvsOnly };
@@ -249,11 +270,13 @@ struct Agg {
     }
     Verdict verdict() const { return n == 0 ? Verdict::Skip : fails ? Verdict::Fail : Verdict::Pass; }   // judged as if sourced
 };
-static_assert(sizeof(Agg) == 20, "36 of these live in RAM for the whole run");
+static_assert(sizeof(Agg) == 20, "kChecks of these live in RAM for the whole run");
 
-// The verdict the result shows: an inferred limit never passes or fails a charger (the count over it stays in fails).
+// The verdict the result shows: an inferred limit never passes or fails a charger (the count over it stays in fails); a PDO order
+// that passed with its note bit set (AVS after PPS below R3.2) is a note, not a pass.
 constexpr Verdict verdict(Check c, const Agg& a) {
     const Verdict v = a.verdict();
+    if (c == Check::PdoOrder && v == Verdict::Pass && a.worst != 0) return Verdict::Unverified;
     return def(c).inferred && v != Verdict::Skip ? Verdict::Unverified : v;
 }
 

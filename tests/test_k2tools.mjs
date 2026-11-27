@@ -221,7 +221,7 @@ test("pdspec: a PSC2 blob decodes to the header, checks, timers, transitions and
   assert.deepEqual([r.version, r.state, r.stop, r.score, r.elapsed_s, r.release_unconfirmed], [2, "finished", "done", 700, 95, true]);
   assert.deepEqual([r.caps_note, r.full20], ["PPS without AVS: allowed before PD R3.3", true]);
   assert.equal(r.checks.length, n);
-  assert.equal(n, 36);
+  assert.equal(n, 37);
   assert.deepEqual([r.checks[0].key, r.checks[0].verdict, r.checks[0].worst, r.checks[0].hi], ["accept_time", "pass", 20000, 25000]);
   assert.deepEqual([r.checks[1].verdict, r.checks[1].fails, r.checks[1].penalty], ["fail", 1, 2]);   // ps_rdy_time weight 2
   assert.deepEqual([r.checks[11].verdict, r.checks[11].penalty], ["unverified", 0]);                 // inferred: no penalty
@@ -353,9 +353,24 @@ test("charger spec section: decodes the firmware's own bytes like the Python too
   assert.deepEqual(s.cells.map((c) => ({ key: c.key, label: c.label, unit: c.unit, verdict: c.verdict, skip: c.skip, fails: c.fails, value: c.value, value_text: c.value_text })),
                    want.cells);
   assert.equal(s.cells[0].short, "Accept");
-  assert.throws(() => P.decodeChargerSpecSection(specWire.subarray(1)), /expected 111/);
+  assert.throws(() => P.decodeChargerSpecSection(specWire.subarray(1)), /expected 115/);
   const bad = Uint8Array.from(specWire); bad[0] = 9;
   assert.throws(() => P.decodeChargerSpecSection(bad), /not a PD spec section/);
+});
+
+test("charger spec section: the PDO order reads as words, and a record from before it still decodes", () => {
+  const s = P.decodeChargerSpecSection(specWire, specDetail);
+  const o = s.cells[27];
+  assert.deepEqual([o.key, o.short, o.verdict, o.value_text, o.limit_text, o.at_text], ["pdo_order", "PDO ord", "fail", "AVS after PPS", "spec order", "PDO 7, rev 3.2"]);
+  const old = P.decodeChargerSpecSection(specWire.subarray(0, 111), specDetail.subarray(0, 216));
+  assert.deepEqual(old.cells.slice(0, 27), s.cells.slice(0, 27));
+  assert.deepEqual([old.cells[27].verdict, old.cells[27].skip, old.cells[27].count], ["skip", "no data", 0]);
+  // the words are the firmware's (result.hpp kOrd* bits and order_name)
+  const res = readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8");
+  const bits = Object.fromEntries([...res.matchAll(/kOrd(\w+) = (\d+)/g)].map((m) => [m[1], +m[2]]));
+  const body = /order_name\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(res)[1];
+  assert.deepEqual(P.PDSPEC_ORDER_WORDS, [...body.matchAll(/bits & kOrd(\w+)\) return K2_P\("([^"]*)"\)/g)].map((m) => [bits[m[1]], m[2]]));
+  assert.equal(P.PDSPEC_ORDER_OK, [...body.matchAll(/return K2_P\("([^"]*)"\);/g)].pop()[1]);
 });
 
 test("charger spec section: the detail form decodes like the Python tool (limit, count, place)", () => {
@@ -367,9 +382,9 @@ test("charger spec section: the detail form decodes like the Python tool (limit,
   assert.equal(s.cells[1].count, 300);
   assert.equal(P.decodeChargerSpecSection(specWire).detailed, false);   // the first form alone: no detail keys
   assert.equal(P.decodeChargerSpecSection(specWire).cells[0].count, undefined);
-  assert.throws(() => P.decodeChargerSpecSection(specWire, specDetail.subarray(1)), /expected 216/);
+  assert.throws(() => P.decodeChargerSpecSection(specWire, specDetail.subarray(1)), /expected 224/);
   // a measured cell with no count (a journal from before the detail record) keeps nothing
-  const blank = P.decodeChargerSpecSection(specWire, new Uint8Array(216));
+  const blank = P.decodeChargerSpecSection(specWire, new Uint8Array(224));
   assert.equal(blank.detailed, false);
   assert.ok(blank.cells.every((c) => c.limit_text === null));
 });
@@ -388,7 +403,8 @@ test("charger spec section: summary lines name each range's word, and a split ki
 
 test("charger spec section: summary lines", () => {
   const lines = P.specLines(P.decodeChargerSpecSection(specWire));
-  assert.match(lines[0], /^PD spec: 2 pass, 1 fail, 1 skip, 1 unverified, 22 not judged$/);
+  assert.match(lines[0], /^PD spec: 2 pass, 2 fail, 1 skip, 1 unverified, 22 not judged$/);
+  assert.ok(lines.includes("  PDO order: FAIL, AVS after PPS"), lines.join("\n"));
   assert.ok(lines.some((l) => /FAIL, worst 40\.0 ms, 3 over/.test(l)));
   assert.ok(lines.some((l) => /skipped, no PPS/.test(l)));
   assert.ok(lines.some((l) => /WARNING: the end-of-run return to 5 V was not confirmed/.test(l)));
@@ -439,7 +455,7 @@ test("charger spec section: read in 48-byte chunks, 0x0B [6, off] then the detai
   const { remote, sent } = rig(specChunks(0x01020304, specWire, specDetail));
   const s = await remote.chargerSpecSection(0x01020304);
   assert.deepEqual(sent.map(body), [[6, 0], [6, 48], [6, 96], [7, 0], [7, 48], [7, 96], [7, 144], [7, 192], [9, 0, 0]]);
-  assert.equal(s.cells.length, 27);
+  assert.equal(s.cells.length, 28);
   assert.equal(s.cells[1].value_text, "40.0 ms");
   assert.equal(s.cells[1].count, 300);
   assert.equal(s.cells[0].limit_text, "<= 25.0 ms");

@@ -359,6 +359,10 @@ public:
     // A Get_PPS_Status (control message 20) in a PPS contract, under the same one-negotiation-at-a-time gates as request_source_caps.
     // The answer lands in pps_answer(); a refusal or a silence never resets anything.
     Err request_pps_status(std::uint32_t now);
+    // A Get_Revision (the PD Spec Check's PDO order rule needs the source's revision) under the same gates; PD 3 only (BadChoice on a
+    // PD 2.0 list). Nothing waits for the answer here: the passive decoder keeps the RMDO (fusb302::source_revision()), and a
+    // Not_Supported from a PD 3.0 source changes nothing.
+    Err request_revision(std::uint32_t now);
     // Lab-only Apple charger readout (SVID 0x05AC), off by default: while unarmed the Discover SVIDs ACK stays exactly
     // [0x2717]. Arming adds 0x05AC to our SVIDs ACK and triggers a re-request of the current contract (request_source_caps),
     // never a different voltage; the source then runs its 0x05AC discovery. Refused like the other lab ops: inline,
@@ -532,6 +536,7 @@ private:
     void answer_vdm(std::uint32_t word);    // a one-object VDM (a NAK)
     void answer_epr_sink_caps();
     void answer_revision();
+    Err ask_gate(std::uint32_t now);        // request_pps_status / request_revision: may a question go now
 #if K2_OPPO_PROBE
     // DR_Swap and the OPPO probe (request_dr_swap, oppo_start)
     void queue_dr_swap(bool to_dfp, std::uint32_t now);

@@ -54,6 +54,9 @@ int main() {
     r.cells[1].n = 300; r.cells[1].a = 4; r.cells[1].b = 2;
     r.cells[3].lo = quantize_limit(unit(3), 0); r.cells[3].hi = quantize_limit(unit(3), 1000);
     r.cells[3].n = 7;
+    // The PDO order (the last cell): AVS after PPS from an R3.2 source fails; the place is the object and the revision.
+    r.cells[27] = make_cell(sc::Verdict::Fail, sc::Skip::None, 1, quantize(unit(27), sc::kOrdAvsPps));
+    r.cells[27].lo = 0; r.cells[27].hi = 0; r.cells[27].n = 1; r.cells[27].a = 7; r.cells[27].b = 0x32;
     // The per-transition rows file: cell 1 (a us check) lists two fixed transitions, cell 20 a programmable pass.
     {
         std::array<std::uint16_t, kCells> counts{}; std::array<std::uint8_t, kCells> worst{};
@@ -131,7 +134,7 @@ class Decode(unittest.TestCase):
         self.assertEqual(t["wire_bytes"], int(self.fw["size"][0]))
         self.assertEqual(t["detail_bytes"], int(self.fw["detailsize"][0]))
         self.assertEqual([c["key"] for c in t["cells"]], self.fw["order"][0].split())
-        self.assertEqual(len(t["cells"]), 27)
+        self.assertEqual((len(t["cells"]), t["cells_v1"]), (28, 27))
         self.assertEqual((t["steps"]["us"], t["steps"]["mv"], t["steps"]["ms"]), tuple(int(x) for x in self.fw["steps"][0].split()))
         self.assertEqual(t["unseen"], int(self.fw["unseen"][0]))
 
@@ -156,9 +159,21 @@ class Decode(unittest.TestCase):
 
     def test_header(self):
         s = self.sec
-        self.assertEqual((s["end"], s["unconfirmed"], len(s["cells"])), ("done", True, 27))
+        self.assertEqual((s["end"], s["unconfirmed"], len(s["cells"])), ("done", True, 28))
         self.assertEqual([c["key"] for c in s["cells"]], self.fw["order"][0].split())
-        self.assertEqual(s["tally"], {"pass": 2, "fail": 1, "skip": 1, "unverified": 1, "pending": 22})
+        self.assertEqual(s["tally"], {"pass": 2, "fail": 2, "skip": 1, "unverified": 1, "pending": 22})
+
+    def test_the_pdo_order_cell_reads_as_words(self):
+        o = self.full["cells"][27]
+        self.assertEqual((o["key"], o["verdict"], o["value_text"]), ("pdo_order", "fail", "AVS after PPS"))
+        self.assertEqual((o["count"], o["limit_text"], o["at_text"]), (1, "spec order", "PDO 7, rev 3.2"))
+
+    def test_a_record_from_before_the_pdo_order_still_decodes(self):
+        t = pb.section_tables()
+        old = pb.decode_section(self.blob[:t["wire_bytes_v1"]], self.detail[:t["detail_bytes_v1"]])
+        self.assertEqual(len(old["cells"]), 28)
+        self.assertEqual(old["cells"][:27], self.full["cells"][:27])
+        self.assertEqual((old["cells"][27]["verdict"], old["cells"][27]["skip"], old["cells"][27]["count"]), ("skip", "no data", 0))
 
     def test_cells(self):
         c = self.sec["cells"]
@@ -428,7 +443,9 @@ class Summary(unittest.TestCase):
 
     def test_header_failures_and_unverified(self):
         text = "\n".join(self.lines(self.sec))
-        self.assertIn("PD spec: 2 pass, 1 fail, 1 skip, 1 unverified", text)
+        self.assertIn("PD spec: 2 pass, 2 fail, 1 skip, 1 unverified", text)
+        self.assertIn("PDO order: FAIL, AVS after PPS\n", text)
+        self.assertIn("PDO order: FAIL, AVS after PPS at PDO 7, rev 3.2", "\n".join(self.lines(self.full)))
         self.assertIn("return to 5 V was not confirmed", text)
         fail = pb.section_tables()["cells"][1]["label"]
         self.assertIn(f"{fail}: FAIL", text)

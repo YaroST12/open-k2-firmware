@@ -75,7 +75,11 @@ static_assert(kOrder[15] == sc::Check::PpsTransient && kOrder[16] == sc::Check::
               "has_list names the cells by index");
 
 // ---- the file --------------------------------------------------------------------------------------------------------------------
-inline constexpr std::size_t kRowsHdr = 8 + 2 * kCells + kCells + 1;   // magic, run id, counts, worst indices, pad (even)
+// The header counts the first kCellsV1 cells: the cells appended after them (the PDO order) list no rows, so files stay SPT1.
+inline constexpr std::size_t kRowsCells = kCellsV1;
+static_assert([] { for (std::size_t c = kRowsCells; c < kCells; ++c) if (has_list(c)) return false; return true; }(),
+              "a cell past the header's lists no rows");
+inline constexpr std::size_t kRowsHdr = 8 + 2 * kRowsCells + kRowsCells + 1;   // magic, run id, counts, worst indices, pad (even)
 static_assert(kRowsHdr % 2 == 0);
 // The most rows one run can list: every record of a full pool is a transition with 7 checks (the pool holds fewer passes, 6 rows each).
 inline constexpr std::size_t kRowsMax = (pdspec::kPoolBytes / sizeof(pdspec::TransRec)) * 7;
@@ -88,15 +92,15 @@ inline void rows_put_header(std::uint8_t* d, std::uint32_t run_id, const std::ar
                             const std::array<std::uint8_t, kCells>& worst) {
     for (std::size_t i = 0; i < 4; ++i) d[i] = kRowsMagic[i];
     for (std::size_t i = 0; i < 4; ++i) d[4 + i] = static_cast<std::uint8_t>(run_id >> (8 * i));
-    for (std::size_t i = 0; i < kCells; ++i) {
+    for (std::size_t i = 0; i < kRowsCells; ++i) {
         d[8 + 2 * i] = static_cast<std::uint8_t>(counts[i]);
         d[9 + 2 * i] = static_cast<std::uint8_t>(counts[i] >> 8);
-        d[8 + 2 * kCells + i] = worst[i];
+        d[8 + 2 * kRowsCells + i] = worst[i];
     }
     d[kRowsHdr - 1] = 0;
 }
 
-// The index a file's header makes: where the rows of each cell start. Small (27 counts and worst indices), so the page keeps one.
+// The index a file's header makes: where the rows of each cell start. Small (a count and a worst index per cell), so the page keeps one.
 struct RowsIndex {
     std::array<std::uint16_t, kCells> n{};
     std::array<std::uint16_t, kCells> start{};   // the first row of the cell in the file's row order
@@ -118,9 +122,9 @@ inline bool rows_parse(const std::uint8_t* hdr, std::size_t file_size, std::uint
     if (id != run_id) return false;
     std::size_t sum = 0;
     for (std::size_t i = 0; i < kCells; ++i) {
-        ix.n[i] = static_cast<std::uint16_t>(hdr[8 + 2 * i] | hdr[9 + 2 * i] << 8);
+        ix.n[i] = i < kRowsCells ? static_cast<std::uint16_t>(hdr[8 + 2 * i] | hdr[9 + 2 * i] << 8) : 0;
         ix.start[i] = static_cast<std::uint16_t>(sum);
-        ix.w[i] = hdr[8 + 2 * kCells + i];
+        ix.w[i] = i < kRowsCells ? hdr[8 + 2 * kRowsCells + i] : 0;
         sum += ix.n[i];
         if (ix.n[i] && ix.w[i] >= ix.n[i]) return false;
     }

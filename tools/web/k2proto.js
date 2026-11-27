@@ -1731,7 +1731,8 @@ var K2Proto = (function () {
     ["pps_transient", "PPS transient", "max", "us", 2], ["pps_status", "PPS_Status", "max", "count", 3], ["pps_status_time", "PPS_Status t", "max", "us", 1],
     ["avs_monotonic", "AVS monotonic", "min", "mv", 3], ["avs_accuracy", "AVS accuracy", "range", "mv", 2], ["avs_band", "AVS in band", "max", "us", 2],
     ["avs_ps_rdy", "AVS PS_RDY", "max", "us", 2], ["avs_overshoot", "AVS overshoot", "range", "mv", 3], ["avs_transient", "AVS transient", "max", "us", 2],
-    ["reattach_caps", "Reattach caps", "max", "ms", 2], ["pps_track", "PPS tracking", "max", "mv", 2], ["avs_track", "AVS tracking", "max", "mv", 2]
+    ["reattach_caps", "Reattach caps", "max", "ms", 2], ["pps_track", "PPS tracking", "max", "mv", 2], ["avs_track", "AVS tracking", "max", "mv", 2],
+    ["pdo_order", "PDO order", "max", "count", 3]
   ].map(function (r) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], inferred: !!r[5] }; });
   var PDSPEC_PSC1_CHECKS = 21, PDSPEC_PASS_AVS = 0x80;
   var PDSPEC_NEVER = 99999999, PDSPEC_OPEN = 1000000;
@@ -1750,6 +1751,21 @@ var K2Proto = (function () {
   // The PPS_Status fault bits as words ("clean" for none).
   function pdSpecPsText(bits) {
     return PDSPEC_PS_BITS.filter(function (f) { return bits & f[0]; }).map(function (f) { return f[1]; }).join(", ") || "clean";
+  }
+  // The PDO order finding (result.hpp kOrd* bits, order_name): the first word whose bit is set, else "in order".
+  var PDSPEC_ORDER_WORDS = [[2, "5V not first"], [4, "type order"], [8, "voltage order"], [16, "duplicate PDO"], [32, "EPR layout"], [1, "AVS after PPS"]];
+  var PDSPEC_ORDER_OK = "in order";
+  function pdSpecOrderText(bits) {
+    for (var i = 0; i < PDSPEC_ORDER_WORDS.length; i++) if (bits & PDSPEC_ORDER_WORDS[i][0]) return PDSPEC_ORDER_WORDS[i][1];
+    return PDSPEC_ORDER_OK;
+  }
+  // A cell's worst value as the K2 words it: PPS_Status bits and the PDO order finding as words, the rest by unit.
+  function pdSpecCellText(key, unit, v) {
+    if (v !== null && v !== undefined && v < PDSPEC_NEVER) {
+      if (key === "pps_status") return pdSpecPsText(v);
+      if (key === "pdo_order") return pdSpecOrderText(v);
+    }
+    return pdSpecValue(unit, v);
   }
   function pdSpecStepText(kind, cls) { return cls >= 3 ? "slams" : PDSPEC_STEPS[kind][cls] + " mV"; }
   // The blob (tools/pdspec_blob.py is the reference): magic "PSC1" or "PSC2", a 16 byte header, one 20 byte aggregate per check, 32 bytes
@@ -1816,6 +1832,7 @@ var K2Proto = (function () {
     return String(v);
   }
   function pdSpecLimit(c) {
+    if (c.key === "pdo_order") return c.hi ? "AVS: fail if R3.2" : "spec order";   // the rule set (spectext::detail_value)
     if (c.kind === "max" || (c.kind === "range" && c.lo <= -PDSPEC_OPEN)) return "<= " + pdSpecValue(c.unit, c.hi);
     if (c.kind === "min" || (c.kind === "range" && c.hi >= PDSPEC_OPEN)) return ">= " + pdSpecValue(c.unit, c.lo);
     return pdSpecValue(c.unit, c.lo) + " .. " + pdSpecValue(c.unit, c.hi);
@@ -1826,9 +1843,11 @@ var K2Proto = (function () {
   function pdSpecAt(c, k, version, passes) {
     version = version || 2;
     var keys = PDSPEC_CHECKS.map(function (d) { return d.key; });
+    if (c.key === "pdo_order") return !c.a ? "the source" : "PDO " + c.a + (c.b ? ", rev " + (c.b >> 4) + "." + (c.b & 15) : "");   // the PD revision
     var walk = k < keys.indexOf("pps_monotonic"), sharedProg = version >= 2 && walk && c.b >= 16;
     if (walk && !sharedProg) return "PDO " + c.a + " to " + c.b;
-    var prog = sharedProg || k < keys.indexOf("pps_keepalive") || (k >= keys.indexOf("pps_band") && k <= keys.indexOf("avs_transient")) || k >= keys.indexOf("pps_track");
+    var prog = sharedProg || k < keys.indexOf("pps_keepalive") || (k >= keys.indexOf("pps_band") && k <= keys.indexOf("avs_transient")) ||
+      (k >= keys.indexOf("pps_track") && k <= keys.indexOf("avs_track"));
     if (prog && version === 1) return "APDO " + c.a + ", point " + c.b;
     if (prog) {
       var kind = /^avs_/.test(c.key) ? "avs" : "pps";
@@ -1874,15 +1893,16 @@ var K2Proto = (function () {
   var CT_SPEC_ORDER = ["accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
                        "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
                        "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient",
-                       "avs_track", "source_reset"];
+                       "avs_track", "source_reset", "pdo_order"];
   var CT_SPEC_SHORT = { accept_time: "Accept", ps_rdy_time: "PS_RDY", src_start: "VBUS go", ps_rdy_early: "Rdy hi", ps_rdy_low: "Rdy low",
                         rise_time: "Rise", fall_time: "Fall", overshoot: "Oversh", accuracy: "Level", pps_monotonic: "PPS mon",
                         pps_accuracy: "PPS lvl", pps_settle: "PPS set", pps_band: "PPS bnd", pps_ps_rdy: "PPS rdy", pps_overshoot: "PPS ovs",
                         pps_transient: "PPS tr", pps_status: "PPS st", pps_status_time: "Stat t", pps_track: "PPS trk",
                         avs_monotonic: "AVS mon", avs_accuracy: "AVS lvl", avs_band: "AVS bnd", avs_ps_rdy: "AVS rdy", avs_overshoot: "AVS ovs",
-                        avs_transient: "AVS tr", avs_track: "AVS trk", source_reset: "Src rst" };
+                        avs_transient: "AVS tr", avs_track: "AVS trk", source_reset: "Src rst", pdo_order: "PDO ord" };
   var CT_SPEC_SECTION_AT = { pps_monotonic: 1, avs_monotonic: 1, source_reset: 1 };
   var CT_SPEC_WIRE = 3 + 4 * CT_SPEC_ORDER.length;
+  var CT_SPEC_CELLS_V1 = 27;   // specsec::kCellsV1: a record from before the PDO order loads, that cell read as skipped, no data
   // The detail form (0x0B [7, off], specsec::to_detail_wire): per check limit lo and hi (int16, the value's quantisation, 32767 = the
   // open side), the count (u16), a and b (the place of the worst value); 8 x 27 bytes. A journal from before it reads count 0.
   var CT_SPEC_DETAIL_REQ = 7, CT_SPEC_DETAIL_WIRE = 8 * CT_SPEC_ORDER.length;
@@ -1894,7 +1914,7 @@ var K2Proto = (function () {
     var side = function (raw, high) { return raw === CT_SPEC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : raw * step; };
     var lo = side(s16(detail, o), false), hi = side(s16(detail, o + 2), true);
     var k = PDSPEC_CHECKS.indexOf(d);
-    return { count: n, limit: [lo, hi], limit_text: pdSpecLimit({ kind: d.kind, unit: d.unit, lo: lo, hi: hi }),
+    return { count: n, limit: [lo, hi], limit_text: pdSpecLimit({ key: d.key, kind: d.kind, unit: d.unit, lo: lo, hi: hi }),
              at_text: pdSpecAt({ key: d.key, a: detail[o + 6], b: detail[o + 7] }, k) };
   }
   // Each range's own cells (0x0B [9, off16], specsec::to_apdo_wire; tools/pdspec_blob.py decode_ranges): a count byte (n in bits 0..3, the
@@ -1917,7 +1937,7 @@ var K2Proto = (function () {
       var verdict = PDSPEC_VERDICTS[code], measured = verdict !== "pending" && verdict !== "skip", raw = s16(r, o + 2);
       var value = !measured ? null : raw === CT_SPEC_UNSEEN ? PDSPEC_NEVER : raw * CT_SPEC_STEP[d.unit];
       var cell = { key: key, label: d.label, unit: d.unit, verdict: verdict, fails: r[o + 1], value: value,
-                   value_text: value === null ? "-" : key === "pps_status" && value < PDSPEC_NEVER ? pdSpecPsText(value) : pdSpecValue(d.unit, value) };
+                   value_text: value === null ? "-" : pdSpecCellText(key, d.unit, value) };
       var detail = Uint8Array.from(r.subarray(o + 4, o + 12)), x = ctSpecDetail(d, measured, detail, 0);
       cell.count = x.count; cell.limit = x.limit; cell.limit_text = x.limit_text; cell.at_text = x.at_text;
       cells.push(cell);
@@ -1933,8 +1953,18 @@ var K2Proto = (function () {
     return { split: { pps: !!((b[0] >> 4) & 1), avs: !!((b[0] >> 5) & 1) }, ranges: ranges };
   }
   function decodeChargerSpecSection(b, detail) {
-    if (b.length !== CT_SPEC_WIRE) throw new FrameError("PD spec section is " + b.length + " bytes, expected " + CT_SPEC_WIRE);
-    if (detail && detail.length !== CT_SPEC_DETAIL_WIRE) throw new FrameError("PD spec detail is " + detail.length + " bytes, expected " + CT_SPEC_DETAIL_WIRE);
+    var oldWire = 3 + 4 * CT_SPEC_CELLS_V1, oldDetail = 8 * CT_SPEC_CELLS_V1;
+    if (b.length !== CT_SPEC_WIRE && b.length !== oldWire) throw new FrameError("PD spec section is " + b.length + " bytes, expected " + CT_SPEC_WIRE);
+    if (detail && detail.length !== CT_SPEC_DETAIL_WIRE && detail.length !== oldDetail) {
+      throw new FrameError("PD spec detail is " + detail.length + " bytes, expected " + CT_SPEC_DETAIL_WIRE);
+    }
+    if (b.length < CT_SPEC_WIRE) {   // the cells past an older record: skipped, no data (as the firmware loads it)
+      var wb = new Uint8Array(CT_SPEC_WIRE);
+      wb.set(b);
+      for (var j = CT_SPEC_CELLS_V1; j < CT_SPEC_ORDER.length; j++) wb[3 + 4 * j] = PDSPEC_VERDICTS.indexOf("skip") | PDSPEC_SKIPS.indexOf("no data") << 3;
+      b = wb;
+    }
+    if (detail && detail.length < CT_SPEC_DETAIL_WIRE) { var wd = new Uint8Array(CT_SPEC_DETAIL_WIRE); wd.set(detail); detail = wd; }
     if (b[0] >= CT_SPEC_ENDS.length || (b[2] & ~1)) throw new FrameError("not a PD spec section (end or flags out of range)");
     var end = CT_SPEC_ENDS[b[0]], why = null;
     if (end === "cancelled" || end === "fault") why = name(PDSPEC_STOPS, b[1]);
@@ -1946,7 +1976,7 @@ var K2Proto = (function () {
       if (verdict === undefined || skip >= PDSPEC_SKIPS.length) throw new FrameError("PD spec section cell " + i + " has an unknown verdict or skip reason");
       var measured = verdict !== "pending" && verdict !== "skip";
       var value = !measured ? null : raw === CT_SPEC_UNSEEN ? PDSPEC_NEVER : raw * CT_SPEC_STEP[d.unit];
-      var text = value === null ? "-" : key === "pps_status" && value < PDSPEC_NEVER ? pdSpecPsText(value) : pdSpecValue(d.unit, value);
+      var text = value === null ? "-" : pdSpecCellText(key, d.unit, value);
       tally[verdict]++;
       var cell = { key: key, label: d.label, short: CT_SPEC_SHORT[key], unit: d.unit, verdict: verdict, skip: verdict === "skip" ? PDSPEC_SKIPS[skip] : null,
                    fails: b[o + 1], value: value, value_text: text, section: i === 0 || !!CT_SPEC_SECTION_AT[key] };
@@ -1968,6 +1998,12 @@ var K2Proto = (function () {
       (sp.end !== "done" ? " · " + sp.end + (sp.why ? " (" + sp.why + ")" : "") : "");
     var out = [head], skips = {}, order = [], hidden = {};
     function cellLine(c, indent) {
+      if (c.key === "pdo_order") {   // a finding in words (tools/charger_summary.py _spec_cell_lines)
+        var at = c.at_text ? " at " + c.at_text : "";
+        if (c.verdict === "fail") out.push(indent + c.label + ": FAIL, " + c.value_text + at);
+        else if (c.verdict === "unverified") out.push(indent + c.label + ": note, " + c.value_text + at + " (a fail from PD R3.2 on)");
+        return;
+      }
       var kept = c.limit_text ? " (limit " + c.limit_text + ", " + c.count + " measured)" : "";   // the detail form, when the device kept it
       if (c.verdict === "fail") out.push(indent + c.label + ": FAIL, worst " + c.value_text + ", " + c.fails + " over" + kept);
       else if (c.verdict === "unverified") out.push(indent + c.label + ": unverified (a K2 figure, no spec limit), worst " + c.value_text + kept);
@@ -2512,7 +2548,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, specLines: specLines
   };

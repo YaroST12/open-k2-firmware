@@ -27,16 +27,18 @@ namespace sc = pdspec;
 // False in the default image: the engine glue is not linked, a Deep run has no spec section and its Review is unchanged.
 inline constexpr bool kBuilt = K2_PDSPEC != 0;
 
-// The checks of the Deep run in the grid's order: transitions, PPS, AVS, the observer. The Result keeps one Cell per entry.
+// The checks of the Deep run in the grid's order: transitions, PPS, AVS, the observer and the PDO order (judged at the start). The Result keeps one Cell per entry.
 using C = sc::Check;
 inline constexpr std::array kOrder{
     C::AcceptTime,   C::PsRdyTime,    C::SrcStart,     C::PsRdyEarly,   C::PsRdyLow,      C::RiseTime,     C::FallTime,
     C::Overshoot,    C::Accuracy,     C::PpsMonotonic, C::PpsAccuracy,  C::PpsSettle,     C::PpsBand,      C::PpsPsRdy,
     C::PpsOvershoot, C::PpsTransient, C::PpsStatus,    C::PpsStatusTime, C::PpsTrack,     C::AvsMonotonic, C::AvsAccuracy,
-    C::AvsBand,      C::AvsPsRdy,     C::AvsOvershoot, C::AvsTransient, C::AvsTrack,      C::SourceReset,
+    C::AvsBand,      C::AvsPsRdy,     C::AvsOvershoot, C::AvsTransient, C::AvsTrack,      C::SourceReset,  C::PdoOrder,
 };
 inline constexpr std::size_t kCells = kOrder.size();
-static_assert(kCells == 27, "the Deep spec section judges 27 checks");
+static_assert(kCells == 28, "the Deep spec section judges 28 checks");
+// The cells of a record written before the PDO order check (appended last): such a record still loads, its PdoOrder cell reads "no data".
+inline constexpr std::size_t kCellsV1 = 27;
 // The engine families a Deep run selects (a bit per pdspec::Family: Transitions = 0, Pps = 1; the glue asserts the mapping).
 inline constexpr std::uint8_t kFamilyMask = 0x03;
 
@@ -158,7 +160,7 @@ constexpr Result all_skipped(End e, std::uint8_t why, sc::Skip reason) {
 
 // The wire form (the journal record /jr/sp.rec and the remote read 0x0B [6, off]): end, why, flags, then code, fails and the value
 // (little endian) per cell. The detail (limits, count, place) is a second form below: both carry a one-byte total and offset.
-inline constexpr std::size_t kWireBytes = 3 + 4 * kCells;
+inline constexpr std::size_t kWireBytes = 3 + 4 * kCells, kWireBytesV1 = 3 + 4 * kCellsV1;
 constexpr void to_wire(const Result& r, std::array<std::uint8_t, kWireBytes>& w) {
     w[0] = static_cast<std::uint8_t>(r.end); w[1] = r.why; w[2] = r.unconfirmed ? 1 : 0;
     for (std::size_t i = 0; i < kCells; ++i) {
@@ -167,12 +169,14 @@ constexpr void to_wire(const Result& r, std::array<std::uint8_t, kWireBytes>& w)
         w[5 + 4 * i] = static_cast<std::uint8_t>(v & 0xFF); w[6 + 4 * i] = static_cast<std::uint8_t>(v >> 8);
     }
 }
-// False = not a record of this version (a short or damaged one): the result stays NotRun.
+// False = not a record of this version (a short or damaged one): the result stays NotRun. A record of kCellsV1 cells loads with the
+// later cells "no data".
 constexpr bool from_wire(const std::uint8_t* w, std::size_t n, Result& r) {
-    if (n != kWireBytes || w[0] > kEndMax || (w[2] & ~1u)) return false;
+    if ((n != kWireBytes && n != kWireBytesV1) || w[0] > kEndMax || (w[2] & ~1u)) return false;
     Result o;
     o.end = static_cast<End>(w[0]); o.why = w[1]; o.unconfirmed = (w[2] & 1u) != 0;
-    for (std::size_t i = 0; i < kCells; ++i) {
+    for (std::size_t i = kCellsV1; i < kCells; ++i) o.cells[i] = make_cell(sc::Verdict::Skip, sc::Skip::NoData, 0);
+    for (std::size_t i = 0; i < (n - 3) / 4; ++i) {
         o.cells[i] = {w[3 + 4 * i], w[4 + 4 * i], static_cast<std::int16_t>(static_cast<std::uint16_t>(w[5 + 4 * i] | (w[6 + 4 * i] << 8)))};
         if (static_cast<unsigned>(o.cells[i].verdict()) > static_cast<unsigned>(sc::Verdict::Unverified) ||
             static_cast<unsigned>(o.cells[i].skip()) > static_cast<unsigned>(sc::Skip::NoAvs))
@@ -185,7 +189,7 @@ constexpr bool from_wire(const std::uint8_t* w, std::size_t n, Result& r) {
 // The detail wire form (the journal record /jr/spd.rec and the remote read 0x0B [7, off]): per cell lo, hi, n (little endian), a, b.
 // Apart from the first form so that a record written before it still loads (its cells read n = 0) and each form stays inside the
 // one-byte total, offset and record length.
-inline constexpr std::size_t kDetailBytes = 8 * kCells;
+inline constexpr std::size_t kDetailBytes = 8 * kCells, kDetailBytesV1 = 8 * kCellsV1;
 constexpr void to_detail_wire(const Result& r, std::array<std::uint8_t, kDetailBytes>& w) {
     for (std::size_t i = 0; i < kCells; ++i) {
         const Cell& c = r.cells[i];
@@ -199,8 +203,8 @@ constexpr void to_detail_wire(const Result& r, std::array<std::uint8_t, kDetailB
 }
 // Folds the detail into a result that already holds its cells (from_wire first). False = not a record of this form: nothing changes.
 constexpr bool from_detail_wire(const std::uint8_t* w, std::size_t n, Result& r) {
-    if (n != kDetailBytes) return false;
-    for (std::size_t i = 0; i < kCells; ++i) {
+    if (n != kDetailBytes && n != kDetailBytesV1) return false;
+    for (std::size_t i = 0; i < n / 8; ++i) {
         const std::uint8_t* p = w + 8 * i;
         Cell& c = r.cells[i];
         c.lo = static_cast<std::int16_t>(static_cast<std::uint16_t>(p[0] | (p[1] << 8)));
