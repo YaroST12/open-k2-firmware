@@ -898,7 +898,11 @@ private:
     uint32_t sweep_scale_ = 0;
     uint16_t sweep_epoch_ = 0;                        // bumped on a reload: the cells repaint whole
     home::DigitField hd_[3];                          // per slot
-    uint32_t cell_sig_[3][4] = {};                    // per slot: base, head, arrow, bar signatures
+    uint32_t cell_sig_[3][5] = {};                    // per slot: base, head, arrow, bar colours, Max/Peak text signatures
+    uint8_t head_x_[3] = {};                          // per slot: the Max/Peak text's first column as painted
+    char head_txt_[3][20] = {};                       // per slot: that text (its length from head_x_)
+    uint8_t bar_fw_[3] = {};                          // per slot: the contract bar's fill width as painted
+    uint8_t head_ok_ = 0, bar_ok_ = 0;                // per slot bit: head_x_ / head_txt_, bar_fw_ hold what the panel shows
     bool cell_valid_[3] = {false, false, false};
     uint32_t box_base_[3] = {};                       // per box cell: kind, mode, glow, rotation
     uint32_t box_sig_[3][3] = {};                     // per box cell: zone signatures (label, row1, row2)
@@ -909,7 +913,8 @@ private:
     int8_t painted_cursor_[3] = {-1, -1, -1};
     uint8_t slice_dirty_ = 0;
     uint8_t rr_slot_ = 0;                             // round-robin cursor across 7 home surfaces (prevents starvation)
-    uint32_t slice_parts_[3][3] = {};                 // head, arrow, bar signatures when qty slice started
+    uint32_t slice_parts_[3][4] = {};                 // head, arrow, bar, Max/Peak text signatures when qty slice started
+    uint8_t slice_fw_[3] = {};                        // bar_fw_ when qty slice started
     uint32_t slice_box_[3][3] = {};                   // zone signatures when box slice started
     uint32_t slice_info_[3] = {};                     // zone signatures when info slice started
 };
