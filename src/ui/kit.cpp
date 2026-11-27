@@ -665,7 +665,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     gfx_fill(s, 0, static_cast<int16_t>(y + body), s.w, 1, kBg);
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
-    const std::string_view lab = fit_text(kLabelFont, row_label, lw - 6, buf);
+    const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6, buf);
     const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, lab));
     const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw);   // a fitted column reads from the body edge
     const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};

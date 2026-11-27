@@ -32,6 +32,8 @@
 #include "k2/ui/blend.hpp"
 #include "k2/ui/spec_text.hpp"
 #include "k2/ui/run_layout.hpp"
+#include "k2/ui/run_view.hpp"
+#include "k2/ui/ui_viewport.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -2080,9 +2082,9 @@ static void test_a_deep_run_lists_its_transitions_from_the_engine() {
 static bool counter_says(std::string_view text) {
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
-    gfx_text(kContent0, kSmall, 6, 4, text, kText, kBg);
+    gfx_text(kContent0, kSmall, runlay::kMargin, runlay::kStripY, text, kText, kBg);
     unsigned diff = 0;
-    for (int y = 4; y < 4 + kSmall.height; ++y)
+    for (int y = runlay::kStripY; y < runlay::kStripY + kSmall.height; ++y)
         for (int x = 6; x < 6 + text_width(kSmall, text); ++x) diff += actual[y * LCD_WIDTH + kOx + x] != PANEL[y * LCD_WIDTH + x];
     std::copy(actual.begin(), actual.end(), g_panel);
     return diff == 0;
@@ -2102,7 +2104,7 @@ static void test_the_running_counter_counts_executed_rows_like_the_bar() {
         const auto work = result_layout::run_progress(steps);
         skips_seen += std::count_if(steps.begin(), steps.end(), [](const ct::Step& s) { return s.verdict == ct::Verdict::Skip; }) != 0;
         StrBuf<16> want;
-        want.put_u32(work.done).put_char('/').put_u32(work.total).put(" steps");
+        want.put_u32(work.done).put_char('/').put_u32(work.total);
         CHECK_EQ(counter_says(want.view()), true);
         ++checked;
     }
@@ -4583,11 +4585,12 @@ static void start_all_run(Ui& ui) {
     ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
 }
-constexpr int kGridTop = 94, kGridBottom = kFooterY, kGridCellsX = 55;   // the verdict grid's rows, and where its cells start
+static void dump_screen(const char* name);
+constexpr int kGridTop = runlay::kUnitY, kGridBottom = runlay::kRule1Y;   // Running's unit row
 // The Running cell's outline: a kRunFrame px kFocus rim along the cell's edge. (kFocus is also the amps cyan, so a pixel is not
 // enough: text never makes a solid corner whose top and left edges both run 10 px, 2 px deep.) The top-left corners of every
-// such rim in the grid window, in reading order.
-static std::vector<std::pair<int, int>> running_dots(int x0 = kGridCellsX, int y0 = kGridTop, int y1 = kGridBottom) {
+// such rim in the unit row, in reading order.
+static std::vector<std::pair<int, int>> running_dots(int x0 = 0, int y0 = kGridTop, int y1 = kGridBottom) {
     std::vector<std::pair<int, int>> out;
     constexpr int t = k2::kit::kRunFrame, run = 10;
     auto on = [](int x, int y) { return x >= 0 && y >= 0 && PANEL[y * LCD_WIDTH + x] == kFocus; };
@@ -4601,46 +4604,42 @@ static std::vector<std::pair<int, int>> running_dots(int x0 = kGridCellsX, int y
         }
     return out;
 }
-// Is a Running cell (the one with the outline) on screen in the grid window?
+// Is a Running cell (the one with the outline) on screen in the unit row?
 static bool running_cell_visible() { return !running_dots().empty(); }
-// The running cell's rows in the grid: the rim starts on the cell's top edge, the cell is a verdict cell high (25 px at most).
-// False = not on screen.
-static bool running_cell_rows(int& top, int& bottom) {
-    const auto dots = running_dots();
-    if (dots.empty()) return false;
-    top = dots.front().second; bottom = top + 25;
-    return true;
-}
-// The Running bar's filled pixels (kFocus on its middle line, x6..217): how far the run has come.
+// The progress bar's filled pixels (kFocus on its middle line, the full width): how far the run has come.
 static unsigned run_bar_px() {
     unsigned n = 0;
-    for (int x = 6; x < 202; ++x) n += PANEL[25 * LCD_WIDTH + x] == kFocus;
+    for (int x = 0; x < 208; ++x) n += PANEL[(runlay::kBarY + 1) * LCD_WIDTH + x] == kFocus;
     return n;
 }
-// How many pixels above `y` in the grid wear the Pending ink (a chip that has not run yet). The current brackets are drawn in
-// the same ink: their 1 px lines (12 px or longer) and the 3 px ticks above the line ends are not a chip's, so they do not count.
-static unsigned pending_ink_above(int y) {
-    unsigned n = 0;
-    auto faint = [](int x, int yy) { return x >= 0 && x < LCD_WIDTH && yy < LCD_HEIGHT && PANEL[yy * LCD_WIDTH + x] == kFaint; };
-    auto in_line = [&](int x, int yy) {
-        int a = x, b = x;
-        while (faint(a - 1, yy)) --a;
-        while (faint(b + 1, yy)) ++b;
-        return faint(x, yy) && b - a >= 11;
-    };
-    for (int yy = kGridTop; yy < y && yy < kGridBottom; ++yy)
-        for (int x = kGridCellsX; x < 224; ++x) {
-            if (!faint(x, yy) || in_line(x, yy)) continue;
-            bool tick = false;
-            for (int k = 1; k <= 3 && faint(x, yy + k - 1) && !tick; ++k) tick = in_line(x, yy + k);
-            n += !tick;
-        }
-    return n;
+// Does the unit row show the lone cell naming a stage (a handshake, an interlude)? Painted the way the grid paints it, compared, undone.
+static bool unit_row_says(std::string_view words) {
+    std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
+    std::copy_n(g_panel, actual.size(), actual.begin());
+    const k2::kit::ResultCell cell{k2::kit::Verdict::Running, words, {}};
+    k2::ContentViewport::Pause direct;   // called from inside a tick too (an engine's start), where a viewport may be mapping
+    k2::kit::draw_result_row(kContent0, runlay::kUnitY, k2::kit::kResultRowH, "", &cell, 1, false, false, k2::kit::kResultLabelMinW);
+    // inside the outline only: the grid lays its rim by its own path (ResultGrid::sync_dots)
+    constexpr int f = k2::kit::kRunFrame + 1;
+    unsigned diff = 0;
+    for (int y = runlay::kUnitY + f; y < runlay::kUnitY + k2::kit::kResultRowH - 1 - f; ++y)
+        for (int x = runlay::kMargin + f; x < 208 - f; ++x) diff += actual[y * LCD_WIDTH + kOx + x] != PANEL[y * LCD_WIDTH + x];
+    std::copy(actual.begin(), actual.end(), g_panel);
+    return diff == 0;
 }
-static std::string_view handshake_words(int proto);   // below: the footer line a handshake row announces
-// In flight a tick paints at most the budget: kFlightPx for the items together, kFlightRowPx for one grid row on an otherwise
+// The step graph's pass band in a column clear of the labels: its first and last kOkT / kOk row, -1 = none.
+static std::pair<int, int> graph_band(int x = 3) {
+    int lo = -1, hi = -1;
+    for (int y = runlay::kGraphY; y < 240; ++y) {
+        const uint16_t p = PANEL[y * LCD_WIDTH + x];
+        if (p == kOkT || p == kOk) { if (lo < 0) lo = y; hi = y; }
+    }
+    return {lo, hi};
+}
+static std::string_view handshake_words(int proto);   // below: the words the unit row names a handshake window with
+// In flight a tick paints at most the budget: kFlightPx for the items together, kFlightRowPx for the unit row on an otherwise
 // idle tick. Between steps (no step in flight) there is no cap. The one exception is the tick that starts a handshake row: it
-// also paints the footer line naming the window (kAnnouncePx), which is not counted here.
+// also paints the unit row naming the window (kAnnouncePx), which is not counted here.
 static void test_a_row_in_flight_paints_inside_the_budget() {
     Ui ui; start_all_run(ui);
     uint32_t now = 1500; unsigned flight_ticks = 0, max_px = 0, settled_ticks = 0, max_settled_px = 0;
@@ -4648,7 +4647,7 @@ static void test_a_row_in_flight_paints_inside_the_budget() {
     for (; now <= 60000 && ui.charger_test_busy(); now += 100) {
         const unsigned px0 = g_lcd_pixels, starts0 = static_cast<unsigned>(g_stub.fc_starts);
         ui.tick(now);
-        // the tick that starts a handshake row also paints its footer line (ChargerTestPage::kAnnouncePx), once
+        // the tick that starts a handshake row also paints the unit row naming it (ChargerTestPage::kAnnouncePx), once
         const unsigned total = g_lcd_pixels - px0;
         const unsigned announce = static_cast<unsigned>(g_stub.fc_starts) != starts0 && !handshake_words(g_stub.fc_proto).empty() ? ChargerTestPage::kAnnouncePx : 0;
         const unsigned px = total > announce ? total - announce : 0;
@@ -4678,13 +4677,12 @@ static void test_a_row_in_an_engine_window_paints_nothing() {
         const auto starts0 = g_stub.fc_starts;
         ui.tick(now);
         if (ui.charger_test_stage() != kRunningStage || !ui.charger_test_results().quiet()) continue;
-        // The tick that starts a handshake row paints its footer line (kAnnouncePx) before the engine starts: the forced window
-        // here opens ahead of the start, which a real engine window never does.
+        // The tick that starts a handshake row paints the unit row naming it (kAnnouncePx) before the engine starts: the forced
+        // window here opens ahead of the start, which a real engine window never does.
         const unsigned announce = g_stub.fc_starts != starts0 && !handshake_words(g_stub.fc_proto).empty() ? ChargerTestPage::kAnnouncePx : 0;
         if (g_stub.fc_critical) {
             ++blocked;
-            const unsigned toast_clear = announce ? 0u : 208u * static_cast<unsigned>(kToastH);
-            CHECK_EQ(g_lcd_pixels - px0 <= announce + toast_clear, true);
+            CHECK_EQ(g_lcd_pixels - px0 <= announce, true);
         }
         else free_px_ticks += g_lcd_pixels != px0;
     }
@@ -4790,7 +4788,8 @@ static void count_words_at_start(int proto) {
     const auto w = handshake_words(proto);
     if (w.empty()) return;
     ++g_start_calls;
-    g_start_with_words += footer_shows(w);
+    g_start_with_words += unit_row_says(w);
+
 }
 static void test_a_handshake_window_says_why_the_screen_is_still() {
     Ui ui; start_all_run(ui);
@@ -4809,9 +4808,9 @@ static void test_a_handshake_window_says_why_the_screen_is_still() {
         }
         if (g_stub.fc_critical && quiet && !words.empty()) {
             if (now - opened >= 800) { g_stub.fc_critical = false; closed = now; }   // the window ends
-            else { ++in_window; with_words += footer_shows(words); }
+            else { ++in_window; with_words += unit_row_says(words); }
         } else if (closed && quiet && r.index() == row && !words.empty() && now - closed <= 500 && now > closed) {
-            ++after; after_gone += !footer_shows(words);   // the window is over: the footer is the step's own again
+            ++after; after_gone += !unit_row_says(words);   // the window is over: the row names the unit again
         }
     }
     g_stub.fc_critical = false; g_stub.fc_open_on_start = false; g_stub.fc_start_hook = nullptr;
@@ -4871,99 +4870,110 @@ static void test_a_light_run_bar_starts_empty_and_only_fills() {
     CHECK_EQ(ticks_running > 0, true);
     CHECK_EQ(grew, true);
 }
-static void test_the_running_grid_follows_the_step() {
+// Running shows the unit under test only: its row is the one line of the grid, with the step's cell outlined a few ticks after
+// every step starts (the outline moves at once; a new unit's row is one budgeted paint), and the bar starts empty.
+static void test_the_unit_row_shows_the_step_under_test() {
     Ui ui; start_all_run(ui);
-    uint32_t now = 1500; size_t seen_idx = ~size_t(0); unsigned since = 0, steps_followed = 0, worst_lag = 0, lag = 0, missed = 0;
+    uint32_t now = 1500; size_t seen_idx = ~size_t(0); unsigned steps_followed = 0, worst_lag = 0, lag = 0, missed = 0, double_dots = 0;
     bool waiting = false, early_done = false, mid_done = false;
-    unsigned pending_above = 0, rows_above = 0;
     for (; now <= 400000 && ui.charger_test_busy(); now += 100) {
         ui.tick(now);
         const auto& r = ui.charger_test_results();
         if (ui.charger_test_stage() != kRunningStage) continue;
-        if (r.index() != seen_idx) { seen_idx = r.index(); since = 0; lag = 0; waiting = true; }
-        ++since;
+        if (r.index() != seen_idx) { seen_idx = r.index(); lag = 0; waiting = true; }
+        double_dots += running_dots().size() > 1;
         if (!waiting || !r.quiet()) continue;   // follow what a step in flight shows
-        int top = 0, bottom = 0;
-        if (running_cell_rows(top, bottom)) {
+        if (running_cell_visible()) {
             waiting = false; ++steps_followed; worst_lag = std::max(worst_lag, lag);
             char name[24]; std::snprintf(name, sizeof name, "flight_step%02zu", r.index());
-            dump_screen(name);   // K2_DUMP: the grid on the step under test, for the design review
-            // Anchored to the bottom: the row under test ends at or above the window's bottom edge, and the rows above it are
-            // finished ones (no Pending chip). Early on the window sits at the top, so the rows below may still be pending.
-            CHECK_EQ(bottom <= kGridBottom, true);
-            if (pending_ink_above(top)) ++pending_above;
+            dump_screen(name);   // K2_DUMP: the unit row on the step under test, for the design review
             const unsigned total = static_cast<unsigned>(r.steps().size());
             if (!early_done) { CHECK_EQ(run_bar_px(), 0u); dump_screen("follow_early"); early_done = true; }   // the first executed row: the bar starts empty
             if (!mid_done && r.index() >= total / 2) { dump_screen("follow_mid"); mid_done = true; }
-            if (r.index() + 6 >= total) dump_screen("follow_end");   // the last one followed wins
-            if (top > kGridTop + 60) ++rows_above;   // the window holds finished rows above the running row
         }
-        else if (++lag > 8) { ++missed; waiting = false; }   // a budgeted row at a time: never more than 8 ticks
+        else if (++lag > 8) { ++missed; waiting = false; }   // one budgeted row: never more than 8 ticks
     }
     // A step whose chip the layout merged into one already decided (the same volts at another current) has no cell of its own to
     // light: its row is on screen all the same. Those are the rare ones.
     for (unsigned k = 0; k < 5; ++k) ui.tick(now += 100);
     for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(now += 20);
     dump_screen("results_end");   // K2_DUMP: the finished run's Results grid, the skipped units struck out
-    if (ui.charger_test_stage() == 6) {
-        for (int k = 0; k < 5; ++k) {
-            move(ui, 3, now += 100); ui.tick(now += 100); ui.tick(now += 100);
-            for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(now += 20);
-            char name[32]; std::snprintf(name, sizeof name, "results_scrolled%d", k);
-            dump_screen(name);
-        }
-    }
     CHECK_EQ(steps_followed > 5, true); CHECK_EQ(missed * 4 <= steps_followed, true);
-    CHECK_EQ(rows_above > 5, true);                    // after the start the window is full of finished rows above the running one
-    CHECK_EQ(pending_above * 10 <= steps_followed, true);   // ... and what is above it is finished (the odd out-of-order row aside)
-    std::printf("[flight] grid followed %u steps (%u without a cell of their own), worst lag %u ticks, %u with finished rows above, %u with a pending chip above\n",
-                steps_followed, missed, worst_lag, rows_above, pending_above);
+    CHECK_EQ(double_dots, 0u);
+    std::printf("[flight] unit row on %u steps (%u without a cell of their own), worst lag %u ticks\n", steps_followed, missed, worst_lag);
 }
-// The gauge's green window as painted: the first and last x of a kOk pixel in its strip (the needle and the track are other colours).
-static std::pair<int, int> gauge_band() {
-    int lo = -1, hi = -1;
-    for (int x = 0; x < 208; ++x)
-        for (int y = 78; y < 78 + k2::kit::kPassBandH; ++y)
-            if (PANEL[y * LCD_WIDTH + x] == kOk) { if (lo < 0) lo = x; hi = x; break; }
-    return {lo, hi};
+// Does the graph show the label `text` right-aligned at the body's 6 px margin, in kOk or kError, on any row? Only the label's rows
+// are drawn over and put back, so a scan stays cheap.
+static bool graph_label_shows(std::string_view text) {
+    const int w = int(text_cells(text)) * int(kLabelFont.adv), x = 208 - runlay::kMargin - w;
+    std::array<uint16_t, LCD_WIDTH * 16> keep;
+    for (int y = runlay::kGraphY; y + kLabelFont.height <= 240; ++y)
+        for (const uint16_t ink : {kOk, kError, kDim}) {   // dim until the step holds
+            std::copy_n(g_panel + y * LCD_WIDTH, LCD_WIDTH * kLabelFont.height, keep.begin());
+            gfx_text(kContent0, kLabelFont, x, y, text, ink, kBg);
+            unsigned diff = 0;
+            for (int yy = 0; yy < kLabelFont.height; ++yy)
+                for (int xx = x; xx < x + w; ++xx) diff += keep[yy * LCD_WIDTH + kOx + xx] != PANEL[(y + yy) * LCD_WIDTH + xx];
+            std::copy_n(keep.begin(), LCD_WIDTH * kLabelFont.height, g_panel + y * LCD_WIDTH);
+            if (!diff) return true;
+        }
+    return false;
 }
-// The pair the user watches: the gauge's target window and the Running cell's dot. On every step that moves the target, both move
-// in the tick the step changes (the dot may only stay where it was when neither the old nor the new cell is on screen), and the
-// grid never shows two dots, in a run whose rows all pass and in one whose legacy units all fail.
-static void gauge_and_dot_move_together(bool fail_legacy) {
+// The pair the user watches: the graph's target label and the unit row's outline. On every step that moves the target the label
+// names the new target within three ticks (a new graph), and the row never shows two outlines; the error label shows only
+// while the step holds. In a run whose rows all pass and in one whose legacy units all fail.
+static void graph_and_dot_move_together(bool fail_legacy) {
     Ui ui; start_all_run(ui);
     if (fail_legacy) g_stub.fc_start_fail = static_cast<int>(k2::fc::Fail::NoResponse);
     uint32_t now = 1500; size_t prev_idx = ~size_t(0); int prev_mv = -1;
-    std::pair<int, int> prev_band{-2, -2}; std::vector<std::pair<int, int>> prev_dots;
-    unsigned moves = 0, band_stale = 0, band_unlaid = 0, dot_stale = 0, double_dots = 0, off_screen = 0, ticks = 0;
+    unsigned moves = 0, label_late = 0, double_dots = 0, ticks = 0, err_checked = 0, err_wrong = 0, lag = 0, held = 0;
+    bool want_label = false;
+    StrBuf<24> label;
     for (; now <= 400000 && ui.charger_test_busy(); now += 100) {
         ui.tick(now);
         const auto& r = ui.charger_test_results();
-        if (ui.charger_test_stage() != kRunningStage || r.steps().empty()) { prev_idx = ~size_t(0); continue; }
+        if (ui.charger_test_stage() != kRunningStage || r.steps().empty() || r.interlude() != ct::Interlude::None) { prev_idx = ~size_t(0); want_label = false; continue; }
         const size_t at = std::min(r.index(), r.steps().size() - 1);
-        const int mv = static_cast<int>(r.steps()[at].mv);
-        const auto band = gauge_band();
-        const auto dots = running_dots();
+        const auto& st = r.steps()[at];
+        const int mv = static_cast<int>(st.mv);
         ++ticks;
-        if (dots.size() > 1) ++double_dots;   // the dot is on the running cell only
-        if (prev_idx != ~size_t(0) && at != prev_idx && mv != prev_mv) {
-            ++moves;
-            if (band == prev_band) { if (band.first < 0) ++band_unlaid; else ++band_stale; }
-            if (dots == prev_dots) { if (dots.empty()) ++off_screen; else ++dot_stale; }
+        double_dots += running_dots().size() > 1;
+        const ct::PassBand band = r.band_now();
+        if (prev_idx != ~size_t(0) && at != prev_idx && mv != prev_mv && mv > 0 && band.hi >= band.lo && !r.sweep_live().active) {
+            ++moves; want_label = true; lag = 0;
+            label.clear();
+            runview::put_target(label, mv, band);
         }
-        prev_idx = at; prev_mv = mv; prev_band = band; prev_dots = dots;
+        if (want_label && at == prev_idx) {
+            if (graph_label_shows(label.view())) want_label = false;
+            else if (++lag >= 3) { ++label_late; want_label = false; }
+        }
+        // the error: under a centred window, only while the step holds (a tick into the hold: the phase change repaints the labels)
+        held = r.state() == ct::State::Holding && at == prev_idx ? held + 1 : 0;
+        if (!want_label && band.hi >= band.lo && band.centred && mv > 0 && !r.sweep_live().active && r.quiet()) {
+            StrBuf<24> err;
+            runview::put_err(err, g_stub.pm.vbus_mv - mv);
+            StrBuf<24> padded;
+            for (int k = int(text_cells(err.view())); k < runview::kErrCells; ++k) padded.put_char(' ');
+            padded.put(err.view());
+            const bool shown = graph_label_shows(padded.view());
+            if (held >= 2) { ++err_checked; err_wrong += !shown; }
+            else if (r.state() == ct::State::Requesting) err_wrong += shown;
+        }
+        prev_idx = at; prev_mv = mv;
     }
     g_stub.fc_start_fail = 0;
-    CHECK_EQ(ticks > 20, true); CHECK_EQ(moves - band_unlaid > 10, true);
-    CHECK_EQ(band_stale, 0u);
-    CHECK_EQ(dot_stale, 0u);
+    CHECK_EQ(ticks > 20, true); CHECK_EQ(moves > 5, true);
+    CHECK_EQ(label_late, 0u);
     CHECK_EQ(double_dots, 0u);
-    std::printf("[flight] gauge+dot (%s): %u ticks, %u target changes, %u stale bands, %u stale dots, %u with the cell off screen, %u double dots\n",
-                fail_legacy ? "legacy fails" : "all pass", ticks, moves, band_stale, dot_stale, off_screen, double_dots);
+    CHECK_EQ(err_wrong, 0u);
+    if (!fail_legacy) CHECK_EQ(err_checked > 5, true);
+    std::printf("[flight] graph+dot (%s): %u ticks, %u target changes, %u late labels, %u double dots, error checked %u, wrong %u\n",
+                fail_legacy ? "legacy fails" : "all pass", ticks, moves, label_late, double_dots, err_checked, err_wrong);
 }
-static void test_the_gauge_band_and_the_dot_move_in_the_same_tick() {
-    gauge_and_dot_move_together(false);
-    gauge_and_dot_move_together(true);
+static void test_the_graph_label_and_the_dot_follow_the_step() {
+    graph_and_dot_move_together(false);
+    graph_and_dot_move_together(true);
 }
 // Hardware 2026-11-21: in a Deep run the QC2 unit's dot sat on its first (5 V) cell while the 9 V and 12 V steps ran. The dot is on
 // the cell of the level under test, at every level of the plan (Medium and Deep alike).
@@ -4996,8 +5006,9 @@ static void running_dot_follows_the_qc2_level(ct::Level level) {
         if (cell == n) continue;
         const auto dots = running_dots();
         if (dots.empty()) { ++none; continue; }
-        const int span = 208 - kGridCellsX;   // the cells run from the label column to the scroll gutter
-        const int want_x = kGridCellsX + (span * int(cell) * 2 + int(n)) / (2 * int(n));
+        // the cells run from the fitted label column ("QC2": 6 + 3 cells + 6) to the body's right edge
+        const int lw = 2 * runlay::kMargin + 3 * int(kLabelFont.adv);
+        const int want_x = k2::kit::result_cell_rect(kContent0, runlay::kUnitY, 24, int(n), int(cell), static_cast<int16_t>(lw)).x;
         ++checked; seen_mv |= 1u << (st.mv / 1000 - 1);
         if (dots.size() != 1 || dots[0].first != want_x) ++wrong;
     }
@@ -5011,17 +5022,6 @@ static void test_the_running_dot_follows_the_qc2_level() {
     running_dot_follows_the_qc2_level(ct::Level::Medium);
     running_dot_follows_the_qc2_level(ct::Level::Deep);
 }
-// Does the panel show `text` in `font` at (x, y) of the content area (the cells counter_says compares, for any header text)?
-static bool header_says(const Font& font, int x, int y, std::string_view text, uint16_t color) {
-    std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
-    std::copy_n(g_panel, actual.size(), actual.begin());
-    gfx_text(kContent0, font, x, y, text, color, kBg);
-    unsigned diff = 0;
-    for (int yy = y; yy < y + font.height; ++yy)
-        for (int xx = x; xx < x + text_width(font, text); ++xx) diff += actual[yy * LCD_WIDTH + kOx + xx] != PANEL[yy * LCD_WIDTH + xx];
-    std::copy(actual.begin(), actual.end(), g_panel);
-    return diff == 0;
-}
 static uint32_t grid_hash() {
     uint32_t h = 2166136261u;
     for (int y = kGridTop; y < kGridBottom; ++y)
@@ -5031,10 +5031,10 @@ static uint32_t grid_hash() {
 // Hardware 2026-11-23 (Baseus 140W): while the PD spec stage swept PPS / AVS the header read "QC2 5V, target 5V" and the outline sat on
 // the QC2 5 V chip, because the plan's index already stands on the next unit there. Inside the stage the header names the engine's
 // point, the outline is on that level's chip (none for a reset), the gauge target follows it, and the counter holds still.
-static uint32_t grid_labels_hash() {   // the row labels: the window's position, with no dots or outlines
+static uint32_t grid_labels_hash() {   // the unit row's label column (x0..5 under a lone cell, the label otherwise)
     uint32_t h = 2166136261u;
     for (int y = kGridTop; y < kGridBottom; ++y)
-        for (int x = 0; x < kGridCellsX; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
+        for (int x = 0; x < 30; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
     return h;
 }
 // The SuperVOOC ceiling stage and the identity-probe window sit between two units, with the plan's index on the finished row
@@ -5059,26 +5059,20 @@ static void test_interludes_name_their_own_activity() {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
     };
     const auto settle = [&](uint32_t& t) { for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20); };
-    unsigned seen[4] = {}, bad_name = 0, bad_family = 0, bad_target = 0, bad_counter = 0, bad_dot = 0, bad_band = 0;
+    unsigned seen[4] = {}, bad_name = 0, bad_counter = 0, bad_dot = 0, bad_band = 0;
     unsigned bad_window = 0, bad_rot = 0, rot_checked = 0;
     uint32_t window_hash[4] = {};
     // Everything one settled tick of the interlude must show.
     const auto check = [&](ct::Interlude il) {
         const auto& r = ui.charger_test_results();
         const auto name = step_label::interlude_label(il, r.spec_point());
-        const int y = runlay::kPlainRun.name_y;
-        const bool name_ok = runlay::name_small(int(name.len)) ? header_says(kLabelFont, runlay::kLeftX, y + kSmall.ascent - kLabelFont.ascent, name.view(), kText)
-                                                                : header_says(kSmall, runlay::kLeftX, y, name.view(), kText);
-        const char* const fam = il == ct::Interlude::Ceiling ? "OPPO/vivo" : "         ";   // the probe is nobody's row: no family
         const auto work = result_layout::run_progress(r.steps());
         StrBuf<16> want;
-        want.put_u32(work.done).put_char('/').put_u32(work.total).put(" steps");
-        bad_name += !name_ok;
-        bad_family += !header_says(kLabelFont, runlay::kLeftX, 32, fam, kDim);
-        bad_target += !header_says(kLabelFont, runlay::kLeftX, 68, "             ", kDim);
+        want.put_u32(work.done).put_char('/').put_u32(work.total);
+        bad_name += !unit_row_says(name.view());     // the unit row's lone cell names the stage
         bad_counter += !counter_says(want.view());
-        bad_dot += !running_dots().empty();
-        bad_band += gauge_band().first >= 0;
+        bad_dot += running_dots().size() != 1;       // its outline, and no unit chip's
+        bad_band += graph_band().first >= 0;         // a trace with no window: the stage has no target
     };
     int last = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
@@ -5104,7 +5098,7 @@ static void test_interludes_name_their_own_activity() {
             }
             ui.set_rotation(0, now += 100); tick(now += 100);
             settle(now);
-            if (r.interlude() == il && !ui.painting()) { ++rot_checked; const unsigned before = bad_name + bad_family + bad_target + bad_dot; check(il); bad_rot += bad_name + bad_family + bad_target + bad_dot != before; }
+            if (r.interlude() == il && !ui.painting()) { ++rot_checked; const unsigned before = bad_name + bad_dot + bad_band; check(il); bad_rot += bad_name + bad_dot + bad_band != before; }
         }
         last = int(il);
     }
@@ -5112,8 +5106,6 @@ static void test_interludes_name_their_own_activity() {
     CHECK_EQ(seen[unsigned(ct::Interlude::Ceiling)] > 0, true);   // both stages ran, or the checks prove nothing
     CHECK_EQ(seen[unsigned(ct::Interlude::Probe)] > 0, true);
     CHECK_EQ(bad_name, 0u);
-    CHECK_EQ(bad_family, 0u);
-    CHECK_EQ(bad_target, 0u);
     CHECK_EQ(bad_counter, 0u);
     CHECK_EQ(bad_dot, 0u);
     CHECK_EQ(bad_band, 0u);
@@ -5136,7 +5128,7 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         ui.tick(t);
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }   // the sink answers each Request
     };
-    unsigned checked = 0, bad_name = 0, bad_target = 0, bad_counter = 0, double_dots = 0, dot_on_reset = 0, no_dot = 0, same_view_new_chip = 0, levels = 0, pps_seen = 0, avs_seen = 0, band_on_reset = 0, epr_avs_seen = 0, epr_fixed_seen = 0;
+    unsigned checked = 0, bad_name = 0, bad_counter = 0, double_dots = 0, same_view_new_chip = 0, levels = 0, pps_seen = 0, avs_seen = 0, band_on_spec = 0, epr_avs_seen = 0, epr_fixed_seen = 0;
     unsigned dumped = 0;   // K2_DUMP: one PPS, one AVS and one fixed point, in the four rotations
     bool was_spec = false; unsigned left_checked = 0, bad_left = 0;
     auto dump_rots = [&](const char* nm0, uint32_t& t) {
@@ -5149,7 +5141,7 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         }
         ui.set_rotation(0, t += 100); ui.tick(t += 100);
     };
-    uint32_t prev_hash = 0; uint64_t prev_chip = 0; int fixed_band[2] = {-1, -1}; int fixed_prev_mv = 0; unsigned band_order_bad = 0;
+    uint32_t prev_hash = 0; uint64_t prev_chip = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         tick(now);
         const auto& r = ui.charger_test_results();
@@ -5158,8 +5150,7 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
             for (int i = 0; i < 8 && ui.painting(); ++i) tick(now += 20);
             if (r.state() != ct::State::Spec && !ui.painting()) {
                 ++left_checked;
-                const auto& st = r.steps()[std::min(r.index(), r.steps().size() - 1)];
-                bad_left += !header_says(kSmall, runlay::kLeftX, runlay::kPlainRun.name_y, step_label::label(st).view(), kText);
+                bad_left += unit_row_says(step_label::spec_label(r.spec_point()).view());   // no stage cell any more
                 bad_left += running_dots().size() > 1;
                 was_spec = false;
             }
@@ -5173,37 +5164,26 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
         ++checked;
         const bool level = p.what != ct::SpecWhat::None && p.what != ct::SpecWhat::HardReset && p.mv;
         const auto name = step_label::spec_label(p);
-        bad_name += !header_says(kSmall, runlay::kLeftX, runlay::kPlainRun.name_y, name.view(), kText);
-        StrBuf<24> tgt;
-        if (level) { tgt.put("target "); pg::put_volts_trim(tgt, p.mv); tgt.put_char('V'); }
-        else tgt.put("             ");
-        bad_target += !header_says(kLabelFont, runlay::kLeftX, 68, tgt.view(), kDim);
+        bad_name += !unit_row_says(name.view());
         const auto work = result_layout::run_progress(r.steps());
         StrBuf<16> want;
-        want.put_u32(work.done).put_char('/').put_u32(work.total).put(" steps");
+        want.put_u32(work.done).put_char('/').put_u32(work.total);
         bad_counter += !counter_says(want.view());
-        const auto dots = running_dots();
-        const auto band = gauge_band();
-        double_dots += dots.size() > 1;
+        double_dots += running_dots().size() > 1;
+        band_on_spec += graph_band().first >= 0;   // the stage's graph is the trace alone
+        const uint32_t h = grid_hash();
         if (!level) {
-            dot_on_reset += !dots.empty(); band_on_reset += band.first >= 0; prev_chip = 0;
+            prev_chip = 0;
             if (std::getenv("K2_DUMP") && p.what == ct::SpecWhat::HardReset && !(dumped & 1u << 4)) { dumped |= 1u << 4; dump_screen("spec_stage_reset_rot0"); }   // this tick only: the reset is over before four rotations settle
             continue;
         }
         ++levels; pps_seen += p.what == ct::SpecWhat::Pps; avs_seen += p.what == ct::SpecWhat::Avs;
         epr_avs_seen += p.what == ct::SpecWhat::Avs && p.pos >= 8; epr_fixed_seen += p.what == ct::SpecWhat::Fixed && p.mv > 20000;
-        no_dot += dots.empty();
-        // a different level's chip is a different picture of the grid (the outline moved, or the window followed it)
-        const uint64_t chip = uint64_t(p.what) << 40 | uint64_t(p.what == ct::SpecWhat::Fixed ? p.mv : p.pos) << 8 | 1u;
-        const uint32_t h = grid_hash();
+        // a point named differently is a different unit row (the stage cell names it)
+        uint64_t chip = 1469598103934665603ull;
+        for (const char ch : name.view()) chip = (chip ^ uint8_t(ch)) * 1099511628211ull;
         if (prev_chip && chip != prev_chip && h == prev_hash) ++same_view_new_chip;
         prev_chip = chip; prev_hash = h;
-        if (p.what == ct::SpecWhat::Fixed && p.mv <= 20000) {   // the gauge window follows the level (SPR fixed levels, ascending)
-            const int slot = p.mv == 9000 ? 0 : p.mv == 20000 ? 1 : -1;
-            if (slot >= 0) fixed_band[slot] = band.first;
-            if (p.mv > fixed_prev_mv && fixed_prev_mv && band.first < 0) ++band_order_bad;
-            fixed_prev_mv = p.mv;
-        }
         const bool epr_avs = p.what == ct::SpecWhat::Avs && p.pos >= 8, epr_fix = p.what == ct::SpecWhat::Fixed && p.mv > 20000;
         const unsigned kind = epr_avs ? 5u : epr_fix ? 6u : unsigned(p.what);
         if (const unsigned bit = 1u << kind; std::getenv("K2_DUMP") && !(dumped & bit) && (p.what != ct::SpecWhat::Fixed || p.mv == 9000 || epr_fix)) {
@@ -5217,111 +5197,146 @@ static void test_the_spec_stage_shows_the_engines_point_not_the_next_unit() {
     CHECK_EQ(pps_seen > 5, true); CHECK_EQ(avs_seen > 0, true); CHECK_EQ(epr_avs_seen > 0, true); CHECK_EQ(epr_fixed_seen > 0, true);   // the stage reached the programmable levels, or the check proves nothing
     CHECK_EQ(left_checked > 0, true); CHECK_EQ(bad_left, 0u);
     CHECK_EQ(bad_name, 0u);
-    CHECK_EQ(bad_target, 0u);
     CHECK_EQ(bad_counter, 0u);
     CHECK_EQ(double_dots, 0u);
-    CHECK_EQ(dot_on_reset, 0u);
-    CHECK_EQ(band_on_reset, 0u);
-    CHECK_EQ(no_dot, 0u);
+    CHECK_EQ(band_on_spec, 0u);
     CHECK_EQ(same_view_new_chip, 0u);
-    CHECK_EQ(band_order_bad, 0u);
-    CHECK_EQ(fixed_band[0] >= 0 && fixed_band[1] > fixed_band[0], true);   // 9 V and 20 V read at their own places on the strip
     std::printf("[spec-stage] %u ticks checked, %u level points (%u PPS, %u AVS, %u EPR AVS, %u EPR fixed)\n", checked, levels, pps_seen, avs_seen, epr_avs_seen, epr_fixed_seen);
 }
-// Hardware 2026-11-23: a Hard Reset point has no chip, so the grid window fell to the head of the PD row, then jumped back to the
-// level after it. The reset keeps the window where the level before it had it (Runner::window_step; the runner test has the red
-// case: this stub's only reset follows the 5 V level, which already sits on the head line). Ten offers make the PD row two lines.
-static void test_a_hard_reset_point_keeps_the_window_of_the_level_before() {
+// K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
+// a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
+// no rating, and a charger that answers no handshake. The source follows each request (the hold-out scene asks 1.5 V below it).
+static unsigned g_hs_rot = 0, g_hs_dumped = 0;
+static void dump_handshake_at_start(int proto) {
+    vooc_detects(proto);
+    if (handshake_words(proto).empty() || (g_hs_dumped >> g_hs_rot & 1u)) return;
+    g_hs_dumped |= 1u << g_hs_rot;
+    char nm[48]; std::snprintf(nm, sizeof nm, "running_handshake_rot%u", g_hs_rot);
+    dump_screen(nm);
+}
+static void running_states_in(uint8_t rot, bool no_reply) {
     fixture();
-    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0x000B41F4, 0xD230968C};
+    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
-    g_stub.caps.num_pdos = 10;
-    for (unsigned i = 0; i < 10; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
-    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    g_stub.caps.num_pdos = 9;
+    for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+    g_stub.svooc_n_asks = 0;
+    Ui ui; ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    g_hs_rot = rot;
+    g_stub.fc_start_hook = dump_handshake_at_start;
+    if (no_reply) g_stub.fc_start_fail = static_cast<int>(k2::fc::Fail::NoResponse);
+    int offset = 0;
     auto last_req = g_stub.requests;
-    auto tick = [&](uint32_t t) {
+    const auto tick = [&](uint32_t t) {
+        const auto& r = ui.charger_test_results();
+        const ctsweep::Live live = r.sweep_live();
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv + offset;
+        else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;   // the source drops its output on a detach
         ui.tick(t);
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
     };
-    unsigned resets = 0, jumped = 0, moved = 0;
-    uint32_t level_labels = 0;
+    unsigned done = 0;   // a bit per scene
+    const auto scene = [&](unsigned bit, const char* name, uint32_t& t) {
+        if (done & bit) return;
+        for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20);
+        if (ui.painting()) return;
+        done |= bit;
+        char nm[48]; std::snprintf(nm, sizeof nm, "running_%s_rot%u", name, unsigned(rot));
+        dump_screen(nm);
+    };
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         tick(now);
         const auto& r = ui.charger_test_results();
-        if (r.state() != ct::State::Spec || ui.charger_test_stage() != kRunningStage) { level_labels = 0; continue; }
-        const ct::SpecPoint before = r.spec_point();
-        for (int i = 0; i < 8 && ui.painting(); ++i) tick(now += 20);
-        const ct::SpecPoint p = r.spec_point();
-        if (r.state() != ct::State::Spec || ui.painting() || p.what != before.what || p.pos != before.pos || p.mv != before.mv) { level_labels = 0; continue; }
-        const uint32_t labels = grid_labels_hash();
-        if (p.what == ct::SpecWhat::HardReset) {
-            if (level_labels) { ++resets; jumped += labels != level_labels; }
-        } else if (p.what != ct::SpecWhat::None && p.mv) {
-            moved += level_labels && labels != level_labels;
-            level_labels = labels;
-        }
-    }
-    CHECK_EQ(resets > 0, true);
-    CHECK_EQ(moved > 0, true);   // the window followed the levels, or a held window proves nothing
-    CHECK_EQ(jumped, 0u);
-    std::printf("[spec-stage] hard reset window: %u resets, %u window moves between levels\n", resets, moved);
-}
-// A charger that answers no handshake fails every legacy unit at its first step. Those rows stay where the plan put them, so the
-// running row still has the finished ones above it (hardware 2026-11-08, FH22: the failed rows fell to a trailing "No reply"
-// row, the running SVOOC row sat at the top of the window with only pending rows below it).
-static void test_failed_units_stay_above_the_running_row() {
-    Ui ui; start_all_run(ui);
-    g_stub.fc_start_fail = static_cast<int>(k2::fc::Fail::NoResponse);
-    uint32_t now = 1500; unsigned followed = 0, deep = 0, at_top = 0; size_t last_dumped = ~size_t(0);
-    for (; now <= 400000 && ui.charger_test_busy(); now += 100) {
-        ui.tick(now);
-        const auto& r = ui.charger_test_results();
-        if (ui.charger_test_stage() != kRunningStage || !r.quiet() || r.steps().empty()) continue;
-        const size_t at = std::min(r.index(), r.steps().size() - 1);
-        if (r.steps()[at].algorithm == r.steps()[0].algorithm) continue;   // the plan's first row has nothing above it
-        int top = 0, bottom = 0;
-        if (!running_cell_rows(top, bottom)) continue;
-        ++followed;
-        if (r.index() >= 8) ++deep;
-        if (top <= kGridTop + 4) ++at_top;   // the running row heads the window: nothing finished above it
-        if (r.index() != last_dumped && followed <= 400) { last_dumped = r.index(); char nm[40]; std::snprintf(nm, sizeof nm, "failed_units_step%02zu", r.index()); dump_screen(nm); }
-    }
-    CHECK_EQ(followed > 10, true); CHECK_EQ(deep > 5, true);
-    CHECK_EQ(at_top, 0u);
-    std::printf("[flight] failed units: %u steps followed, %u with the running row at the top of the window\n", followed, at_top);
-}
-// PLUS / MINUS scroll the grid by hand; the follow resumes 5 s later or at the next step, whichever comes first.
-static void test_a_manual_scroll_of_the_running_grid_holds_then_resumes() {
-    Ui ui; start_all_run(ui);
-    uint32_t now = 1500; bool pressed = false; uint32_t t_press = 0; size_t step_press = 0, last_step = 0;
-    unsigned held_ticks = 0, wait = 0, by_step = 0, by_timeout = 0, presses = 0;
-    for (; now <= 200000 && ui.charger_test_busy() && !(by_step && by_timeout); now += 100) {
-        ui.tick(now);
-        const auto& r = ui.charger_test_results();
-        if (ui.charger_test_stage() != kRunningStage || !r.quiet()) continue;
-        if (!pressed) {
-            if (r.index() < 12 || r.index() <= last_step || !running_cell_visible()) continue;   // a step well down the grid, followed on screen
-            if (!presses) dump_screen("flight_deep_followed");   // K2_DUMP: far down the list the window still shows the running row
-            for (int i = 0; i < 40; ++i) press(ui, Button::Minus, now);    // scroll to the top
-            pressed = true; t_press = now; step_press = r.index(); wait = 0; ++presses;
-            ui.tick(now += 100);
-            if (presses == 1) dump_screen("flight_deep_scrolled");   // K2_DUMP: the user's scroll, held
-            CHECK_EQ(running_cell_visible(), false);               // the user's scroll is respected at once
+        if (ui.charger_test_stage() != kRunningStage || r.steps().empty()) continue;
+        const ct::Interlude il = r.interlude();
+        const ctsweep::Live live = r.sweep_live();
+        const ct::Step& st = r.steps()[std::min(r.index(), r.steps().size() - 1)];
+        const runview::Limit lim = runview::limit_of(st);
+        if (no_reply) {
+            if (st.group != ct::Group::Pd && result_layout::run_progress(r.steps()).done > 3) scene(1u, "no_reply", now);
             continue;
         }
-        if (r.index() == step_press && now - t_press < 5000) {   // inside the hold: the window stays where the user put it
-            CHECK_EQ(running_cell_visible(), false); ++held_ticks;
-        } else if (running_cell_visible()) {
-            (r.index() == step_press ? by_timeout : by_step)++;   // the 5 s timeout or the next step brought the follow back
-            pressed = false; last_step = r.index();
-        } else if (++wait > 8) { CHECK_EQ(running_cell_visible(), true); pressed = false; last_step = r.index(); }
+        if (il == ct::Interlude::Spec && r.spec_point().mv) scene(1u << 1, "spec", now);
+        else if (il == ct::Interlude::Ceiling) scene(1u << 2, "ceiling", now);
+        else if (il == ct::Interlude::Probe) scene(1u << 3, "probe", now);
+        else if (il != ct::Interlude::None) continue;
+        else if (live.active && live.n >= 12) scene(st.algorithm == A::Pps ? 1u << 4 : 1u << 5, st.algorithm == A::Pps ? "sweep_pps" : "sweep_avs", now);
+        else if (live.active) continue;
+        else if (r.state() == ct::State::Holding && st.group == ct::Group::Pd && st.mv == 9000 && !(done & 1u << 6)) {
+            for (int i = 0; i < 4; ++i) tick(now += 100);   // a few samples into the hold
+            if (r.state() == ct::State::Holding) scene(1u << 6, "hold_in", now);
+            offset = -1500;   // the next hold asks 1.5 V below the target
+        } else if (offset && r.state() == ct::State::Holding && st.group == ct::Group::Pd && !(done & 1u << 7)) {
+            for (int i = 0; i < 4; ++i) tick(now += 100);
+            if (r.state() == ct::State::Holding) { scene(1u << 7, "hold_out", now); offset = 0; }
+        }
+        if (il == ct::Interlude::None && !live.active && r.state() == ct::State::Holding) {
+            if (lim.kind == runview::LimitKind::Watts) scene(1u << 8, "watts", now);
+            if (lim.kind == runview::LimitKind::None && st.mv) scene(1u << 9, "no_rating", now);
+        }
     }
-    CHECK_EQ(presses > 0, true); CHECK_EQ(held_ticks > 0, true);
-    CHECK_EQ(by_step + by_timeout > 0, true);
-    std::printf("[flight] manual scroll: %u presses, held %u ticks, resumed %u by the next step, %u by the 5 s timeout\n", presses, held_ticks, by_step, by_timeout);
+    g_stub.fc_start_hook = nullptr; g_stub.fc_start_fail = 0;
+    std::printf("[running-states] rot %u%s: scenes 0x%03x\n", unsigned(rot), no_reply ? " no reply" : "", done);
+    if (no_reply) CHECK_EQ(done, 1u);
+    else CHECK_EQ(done & 0x0FEu, 0x0FEu);   // every scene but the two the offer may not have (watts, no rating) came up
+}
+static void test_running_states_in_four_rotations() {
+    if (!std::getenv("K2_DUMP")) return;
+    g_hs_dumped = 0;
+    for (uint8_t rot = 0; rot < 4; ++rot) { running_states_in(rot, false); running_states_in(rot, true); }
+}
+// Running has nothing to scroll: + and - change nothing on screen (the strip shows them blank).
+static void test_plus_and_minus_leave_running_as_it_is() {
+    Ui ui; start_all_run(ui);
+    unsigned presses = 0, moved = 0;
+    for (uint32_t now = 1500; now <= 200000 && ui.charger_test_busy() && presses < 6; now += 100) {
+        ui.tick(now);
+        const auto& r = ui.charger_test_results();
+        if (ui.charger_test_stage() != kRunningStage || !r.quiet() || r.index() < 6 || ui.painting()) continue;
+        const uint32_t before = grid_hash();
+        press(ui, presses % 2 ? Button::Plus : Button::Minus, now);
+        moved += grid_hash() != before && r.quiet();
+        CHECK_EQ(ui.charger_test_stage(), kRunningStage);
+        ++presses;
+        now += 3000;
+    }
+    CHECK_EQ(presses, 6u);
+    CHECK_EQ(moved, 0u);
+}
+// The VBUS digits repaint at most twice a second while a step is in flight (the reading flickers every tick here).
+static void test_the_hero_repaints_at_most_twice_a_second() {
+    Ui ui; start_all_run(ui);
+    const auto hero_hash = [] {
+        uint32_t h = 2166136261u;
+        for (int y = runlay::kHeroY; y < runlay::kHeroY + 30; ++y)
+            for (int x = runlay::kMargin; x < runlay::kHeroRight; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
+        return h;
+    };
+    uint32_t last_change = 0, prev = 0, worst = ~0u;
+    unsigned changes = 0;
+    const int base = g_stub.pm.vbus_mv;
+    for (uint32_t now = 1500; now <= 60000 && ui.charger_test_busy(); now += 100) {
+        g_stub.pm.vbus_mv = base + int(now / 100 % 2) * 130;
+        ui.tick(now);
+        const auto& r = ui.charger_test_results();
+        if (ui.charger_test_stage() != kRunningStage || !r.quiet()) { prev = 0; continue; }
+        const uint32_t h = hero_hash();
+        if (prev && h != prev) {
+            if (last_change) worst = std::min(worst, now - last_change);
+            last_change = now; ++changes;
+        }
+        prev = h;
+    }
+    g_stub.pm.vbus_mv = base;
+    CHECK_EQ(changes > 10, true);
+    CHECK_EQ(worst >= ChargerTestPage::kHeroMs, true);
+    std::printf("[flight] hero: %u repaints, closest two %u ms apart\n", changes, worst);
 }
 // ---- the resume on a K2 that nothing but the host powers: a USB-C source never turns VBUS on without an Rd ----
 // A plain HID-powered boot is passive (no Rd), so the Resume stage presents it the way START does, then resumes once VBUS has
@@ -6998,14 +7013,14 @@ int main() {
     test_a_final_stop_closes_the_journal_before_it_skips();
     test_a_row_in_flight_writes_no_journal_record(); test_a_row_in_flight_paints_inside_the_budget();
     test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever(); test_a_cancel_during_the_plan_leaves_no_run(); test_a_replan_is_polled_and_done_before_the_first_phase_marker();
-    test_a_row_in_an_engine_window_paints_nothing(); test_the_running_grid_follows_the_step(); test_a_light_run_bar_starts_empty_and_only_fills();
+    test_a_row_in_an_engine_window_paints_nothing(); test_the_unit_row_shows_the_step_under_test(); test_a_light_run_bar_starts_empty_and_only_fills();
     test_the_gap_line_names_the_blocked_window(); test_a_started_row_that_ends_as_a_skip_still_logs_its_gap();
     test_a_handshake_window_says_why_the_screen_is_still(); test_the_running_screen_keeps_updating_through_a_qc_handshake();
-    test_failed_units_stay_above_the_running_row(); test_the_gauge_band_and_the_dot_move_in_the_same_tick(); test_the_running_dot_follows_the_qc2_level();
+    test_the_graph_label_and_the_dot_follow_the_step(); test_the_running_dot_follows_the_qc2_level();
     test_interludes_name_their_own_activity();
-    test_a_hard_reset_point_keeps_the_window_of_the_level_before();
     test_the_spec_stage_shows_the_engines_point_not_the_next_unit();
-    test_a_manual_scroll_of_the_running_grid_holds_then_resumes();
+    test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
+    test_running_states_in_four_rotations();
     test_resume_self_and_bus_powered_present_no_rd();
     test_resume_host_powered_refusals();
     test_resume_host_powered_identity_follows_the_guard();

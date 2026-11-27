@@ -456,15 +456,16 @@ private:
 // the reason as the cell label. The focused unit lights the label strip (kFocusT, 3 px kFocus bar, kFocus label).
 constexpr int kResultMaxCells = 5;
 constexpr int16_t kResultLabelW = 54;                       // label strip, x0..53, rule at x54 (208 px canvas -> 5 cells x 30 px)
+constexpr int16_t kResultLabelMinW = 5;                     // the narrowest fitted column (ResultRowSpec::label_w): cells from x6
 // Worst case of strike_px in one 208 px grid row: a strike never exceeds its own cell and the cells tile what is right of the
 // rule, so all five struck at once is the cell span (the headroom the page's one-row budget adds, ui_pages.hpp kFlightRowPx).
-constexpr int kStrikeRowMaxPx = 208 - kResultLabelW - 1;
+constexpr int kStrikeRowMaxPx = 208 - kResultLabelMinW - 1;
 constexpr int16_t kSweepGap = 6;                           // the fixed gap between a chip's label and its "S" mark: one 12 px advance
 constexpr int16_t kSweepMarkW = 12;                        // the "S" mark group: kSweepGap + one 6 px label glyph (ctx: result_layout cell_width)
 constexpr int16_t kResultRowH = 26, kResultRowHCur = 40;    // volt-only and with-current row heights
 // Worst case of the outlines in one row: the running step is one cell (a row never wears two), at most the whole span right
 // of the rule and the tallest verdict part (a volt-only row under a section rule: 26 - 1).
-constexpr int kMarkRowMaxPx = run_mark_px(208 - kResultLabelW - 1, kResultRowH - 1);
+constexpr int kMarkRowMaxPx = run_mark_px(208 - kResultLabelMinW - 1, kResultRowH - 1);
 constexpr int16_t kResultSectionH = 2;                      // the rule above a family's first row
 struct ResultCell {
     Verdict verdict = Verdict::Pending;
