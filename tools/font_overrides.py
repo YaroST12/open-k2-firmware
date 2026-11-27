@@ -7,7 +7,7 @@ as wide as the font's advance. The art follows Spleen's own cap height and strok
 
 Spleen 6x12 (ascent 9, descent 3) lacks the ohm sign and the arrows: the firmware needs ohm and the
 vertical flow arrows at 12 px. Spleen 12x24 (ascent 19, descent 5) lacks ohm and all four arrows.
-Spleen 8x16 and 16x32 carry every glyph the firmware uses.
+Both lack Δ and ◎ (error and target marks); Spleen 8x16 needs only those two, 16x32 carries every glyph.
 """
 
 OMEGA_24 = [
@@ -122,6 +122,36 @@ RIGHT_24 = [row[::-1] for row in LEFT_24]
 
 OVERRIDES = {
     "spleen-12": {
+        # U+0394 Greek capital delta (error): a triangle on the cap rows
+        0x394: [
+            "......",
+            "..#...",
+            "..#...",
+            ".#.#..",
+            ".#.#..",
+            "#...#.",
+            "#...#.",
+            "#...#.",
+            "#####.",
+            "......",
+            "......",
+            "......",
+        ],
+        # U+25CE bullseye (target): a ring with a centre dot
+        0x25CE: [
+            "......",
+            "......",
+            ".###..",
+            "#...#.",
+            "#.#.#.",
+            "#...#.",
+            ".###..",
+            "......",
+            "......",
+            "......",
+            "......",
+            "......",
+        ],
         # U+03A9 Greek capital omega (ohm): a round head over two feet, cap rows 1..8
         0x3A9: [
             "......",
@@ -184,6 +214,46 @@ OVERRIDES = {
         ],
     },
     # 12x24: cap rows 4..18, 2 px stems
+    "spleen-16": {
+        # U+0394 Greek capital delta (error), Spleen's 2 px strokes on cap rows 2..11
+        0x394: [
+            "........",
+            "........",
+            "...##...",
+            "...##...",
+            "..####..",
+            "..#..#..",
+            ".##..##.",
+            ".##..##.",
+            "##....##",
+            "##....##",
+            "########",
+            "########",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+        # U+25CE bullseye (target): a ring with a centre dot
+        0x25CE: [
+            "........",
+            "........",
+            "........",
+            "..####..",
+            ".##..##.",
+            "##....##",
+            "##.##.##",
+            "##.##.##",
+            "##....##",
+            ".##..##.",
+            "..####..",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+    },
     "spleen-24": {
         0x3A9: OMEGA_24,
         0x2190: LEFT_24,
