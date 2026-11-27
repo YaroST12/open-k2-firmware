@@ -120,6 +120,28 @@ void test_packs_many_records() {
     for (const auto& [k, d] : m2) CHECK_COND(k % 2 == 0 && d == rec(k, 0, 98));
 }
 
+// Small records reuse /db/00.pk (0 blocks while inline, 1 block up to kFileMax) until the next record would overflow
+// kFileMax, only then allocating /db/01.pk.
+void test_reuses_existing_file_until_overflow() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    // 120 B payload -> 128 B framed; 10 records = 1280 B (exact kFileMax fit in 00.pk)
+    for (std::uint16_t k = 1; k <= 10; ++k) {
+        CHECK_EQ(int(s.put(k, rec(k, 0, 120), v.work)), int(ps::Err::Ok));
+        const ps::Stats st = s.stats(v.work);
+        CHECK_EQ(st.files, 1u);
+        CHECK_EQ(st.blocks, k <= 2 ? 0u : 1u);   // 256 B <= kInlineMax: inline; 384..1280 B: 1 block
+    }
+    // 11th record would make 00.pk 1408 B > kFileMax: allocates 01.pk
+    CHECK_EQ(int(s.put(11, rec(11, 0, 120), v.work)), int(ps::Err::Ok));
+    const ps::Stats st2 = s.stats(v.work);
+    CHECK_EQ(st2.files, 2u);
+    CHECK_EQ(st2.blocks, 1u);   // 01.pk is 128 B (inline, 0 data blocks)
+    // A smaller record (50 B -> 58 B) packs into 01.pk (the only file with room), not 02.pk
+    CHECK_EQ(int(s.put(12, rec(12, 0, 50), v.work)), int(ps::Err::Ok));
+    CHECK_EQ(s.stats(v.work).files, 2u);
+}
+
 // A save that would leave fewer free blocks than the floor is refused; a delete never is.
 void test_floor_refuses_saves() {
     Vol v;
@@ -296,6 +318,7 @@ int main() {
     test_one_block_holds_a_block_sized_file();
     test_round_trip_replace_remove();
     test_packs_many_records();
+    test_reuses_existing_file_until_overflow();
     test_floor_refuses_saves();
     test_full_is_an_error();
     test_power_cuts();

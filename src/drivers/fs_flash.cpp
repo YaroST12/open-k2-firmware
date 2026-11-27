@@ -13,6 +13,7 @@
 #include "k2/drivers/systick.hpp"
 #include "k2/core/packstore.hpp"
 #include "k2/pd/emlib.hpp"
+#include "k2/twin/library.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
@@ -125,6 +126,9 @@ void open_stores() {
     const emlib::Library::Moved m = emlib::Library(g_fs).migrate();
     if (m.files != 0 || m.err != packstore::Err::Ok)
         K2LOG("[FS] packed %u cable files: %s", m.files, packstore::err_name(m.err));
+    const twin::Library::Moved tm = twin::Library(g_fs).migrate();
+    if (tm.files != 0 || tm.err != packstore::Err::Ok)
+        K2LOG("[FS] packed %u twin files: %s", tm.files, packstore::err_name(tm.err));
     report_card::hw::open(true);
     init_rings();
 }
@@ -144,7 +148,8 @@ fsmaint::Scrub scrub() {
     const scratch::Lease lease("fs.scrub");   // k2-plain: scratch owner tag
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     emlib::Library lib(g_fs);
-    const fsmaint::Scrub s = fsmaint::scrub(g_fs, report_card::hw::store().db(), lib.db(), work);
+    twin::Library tlib(g_fs);
+    const fsmaint::Scrub s = fsmaint::scrub(g_fs, report_card::hw::store().db(), lib.db(), work, &tlib.db());
     report_card::hw::store().invalidate();   // the card index points into files the repack moved
     K2LOG("[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u", s.ok, s.erased, s.merged, s.dups, s.tmps, s.used,
           s.total);

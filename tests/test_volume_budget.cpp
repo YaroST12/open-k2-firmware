@@ -93,10 +93,11 @@ bool fill_psr(fs::Fs& f) {
 }
 bool fill_twin(fs::Fs& f) {
     if (f.mkdir(twin::kDir) != fs::Err::Ok) return false;
+    twin::Library lib(f);
+    std::vector<std::uint8_t> rec(twin::kMaxFileBytes), work(packstore::kWork);
     for (unsigned i = 1; i <= twin::kCapacity; ++i) {
-        char p[24];
-        std::snprintf(p, sizeof p, "/twin/%02u.twn", i);
-        if (put_file(f, p, twin::kMaxFileBytes, std::uint8_t(i)) != fs::Err::Ok) return false;
+        for (std::size_t k = 0; k < rec.size(); ++k) rec[k] = std::uint8_t(k * 7 + i);
+        if (lib.db().put(std::uint16_t(i), rec, work) != packstore::Err::Ok) return false;
     }
     return true;
 }
