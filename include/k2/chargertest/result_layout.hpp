@@ -295,8 +295,8 @@ const char* row_label(const CompactGrid&, size_t row);
 void row_tokens(const CompactGrid&, size_t row, std::span<const charger_test::Step>, const ctsweep::View&, RowTokens& out);
 // One line of the PD block as its Steps page opens it: the steps behind that line's chips (a range line: its APDO's range steps and sweep
 // parts; a fixed line: its levels), and on the block's head line also the PD steps no chip stands for (an EPR level the fold dropped, a
-// placeholder of a kind not offered, a revision row), so every PD step sits on exactly one line. A value taken when the line opens, so
-// a rotation's re-wrap does not move it. All zero: no step.
+// placeholder of a kind not offered, a revision row), so every PD step sits on exactly one line. Taken when the line opens (Steps
+// opens only after the run). All zero: no step.
 struct LinePick {
     uint32_t lo = 0, hi = 0;   // the sort keys (level << 10 | plan index) of the line's first and last fixed chip: lo > hi or 0, none
     uint16_t ranges = 0;       // the row's APDO slots that have a range chip (bit = PDO position)

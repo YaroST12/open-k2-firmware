@@ -395,7 +395,7 @@ void tag(TokenBuf& b, const ct::Step& x) {
 // The plan runs the fixed levels from the top voltage down, the grid reads them left to right ascending: chips go out in
 // (voltage, plan index) order, one selection pass per chip (at most kMaxSteps steps, no scratch array) over the levels of every
 // fixed PD algorithm (ct::kPdFixedAlgorithms). `fold`: an EPR level that was skipped (cable, refused, over the monitor
-// cap) has no chip; a listed one (a Light run) keeps its pass look. The reasons stay on the block's Steps page.
+// cap) has no chip; a listed one (a Light run) keeps its pass look. The reasons stay on the Steps page of the block's head line (line_has).
 bool fixed_chip(const ct::Step& x, bool fold) {
     if (!(ct::kPdFixedAlgorithms >> unsigned(x.algorithm) & 1) || !x.mv || x.hunt) return false;   // a Xiaomi row step is a row of its own (probe_row)
     return !(fold && x.algorithm == A::Epr && x.verdict == ct::Verdict::Skip && !noted(x));

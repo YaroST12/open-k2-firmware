@@ -560,8 +560,8 @@ static void test_a_skipped_sweep_leaves_no_mark_and_no_verdict() {
     CHECK_STR(sweep_chips(l, 7).c_str(), "5-21V 3.2A cable");
     CHECK_EQ(l.cuts, 0);
 }
-// Opening the PD block lists every PD step: fixed levels, both APDOs' range steps and their sweep parts, in ONE Steps page; no other
-// row owns a PD step, and the block owns no step of another family.
+// The PD block row owns every PD step (row_has: the Running follow, the Results footer): fixed levels, both APDOs' range steps and their
+// sweep parts; no other row owns a PD step, and the block owns no step of another family. Its Steps pages open per line (line_has).
 static void test_the_pd_block_owns_every_pd_step_and_the_sweeps() {
     auto s = baseus();
     s.push_back(sweep_step(A::Pps, 7, 3248763456u, V::Pass)); s.back().mv = 5000;
@@ -629,6 +629,28 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
         CHECK_EQ(lines_of, s[i].group == ct::Group::Pd ? 1u : 0u);
     }
     CHECK_EQ(rl::line_has(rl::LinePick{}, s, 0), false);   // all zero: no step
+}
+// Two fixed algorithms at one level are two chips (fixed_row): a line break between them splits the level, and each line owns its own.
+static void test_a_level_split_across_lines_stays_with_its_chip() {
+    std::vector<ct::Step> s;
+    for (A a : {A::Pd3Fixed, A::Pd2Fixed})
+        for (unsigned mv : {5000u, 9000u, 15000u, 20000u}) s.push_back(step(a, mv, V::Pass, 1));
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s);
+    std::vector<std::string> owned;
+    for (size_t k = 0; k < n; ++k) {
+        const auto& cr = g.rows[lines[k].row()];
+        if (cr.kind != rl::CompactKind::Pd) continue;
+        rl::RowTokens rt; rl::row_tokens(g, lines[k].row(), s, {}, rt);
+        const auto p = rl::line_pick(rt, lines[k], s, cr.mv & 1u);
+        std::string o;
+        for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(p, s, i)) o += std::to_string(i) + " ";
+        owned.push_back(o);
+    }
+    CHECK_EQ(owned.size(), 2u);   // 5 5 9 9 15 | 15 20 20
+    if (owned.size() != 2) return;
+    CHECK_STR(owned[0].c_str(), "0 1 2 4 5 ");
+    CHECK_STR(owned[1].c_str(), "3 6 7 ");
 }
 // The compact grid regenerates a row's tokens on demand (row_tokens): the merged chip keeps its mark and verdict there, and the
 // label of a range row never reads "Sweep".
@@ -2089,6 +2111,7 @@ int main() {
     test_a_skipped_sweep_leaves_no_mark_and_no_verdict();
     test_the_pd_block_owns_every_pd_step_and_the_sweeps();
     test_a_pd_line_owns_the_steps_behind_its_chips();
+    test_a_level_split_across_lines_stays_with_its_chip();
     test_a_compact_row_regenerates_the_merged_chip_with_its_mark();
     test_the_sweep_mark_widens_the_chip_by_its_gap_and_glyph();
     test_a_sweep_chip_takes_its_tone_from_the_sweep();
