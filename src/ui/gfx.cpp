@@ -152,28 +152,13 @@ K2_HOT void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, 
 }
 
 namespace {
-// The ink box of an ASCII key's glyph in its cell (inclusive cell pixels, rows from the line-box top), or false for a key
-// with no ink (a space) or no ASCII glyph. The fonts keep every glyph inside its advance cell, so outside this box the cell is
-// background whatever the key.
-struct Box { int x0, y0, x1, y1; };
-K2_HOT bool ink_box(const Font &f, char key, Box &b) {
-    if (static_cast<unsigned char>(key) >= 0x80) return false;
-    const Glyph *g = find_glyph(f, static_cast<unsigned char>(key));
-    if (!g || !g->w || !g->h) return false;
-    b = {g->left, f.ascent - g->top, g->left + g->w - 1, f.ascent - g->top + g->h - 1};
-    return true;
-}
-
-// Text damage of one changed cell: only the union of the old and the new glyph's ink boxes can differ (same font, colours and
-// place; every other pixel of the cell is background in both), so only that box is rendered and sent. Digit pairs: 47 % of a
-// 24 px cell, 72 % of a 48 px one (runs/draw-protocol/glyphstat.cpp). Same panel mapping as gfx_text with the cell offset.
+// One changed cell of a field: only its glyph_change_box (text.hpp) is rendered and sent, at the panel place gfx_text gives the
+// cell (the cell offset keeps the advance native in every rotation).
 K2_HOT void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, int cell, char was, char now,
                               uint16_t fg, uint16_t bg) {
-    Box a{}, b{};
-    const bool ha = ink_box(f, was, a), hb = ink_box(f, now, b);
-    if (!ha && !hb) return;   // two inkless keys (a space for a fold of the same glyph): nothing to send
-    Box u = ha ? a : b;
-    if (ha && hb) u = {std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1), std::max(a.y1, b.y1)};
+    CellBox b{};
+    if (!glyph_change_box(f, static_cast<unsigned char>(was), static_cast<unsigned char>(now), b)) return;   // two inkless keys
+    struct { int x0, y0, x1, y1; } u{b.x0, b.y0, b.x1, b.y1};
     const int rows = std::min<int>(f.height, s.h - y);
     const Rect native = ContentViewport::native_rect(
         {static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), static_cast<int16_t>(f.adv), static_cast<int16_t>(rows)},

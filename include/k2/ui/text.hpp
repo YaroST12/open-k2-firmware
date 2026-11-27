@@ -24,6 +24,14 @@ extern uint32_t g_missing_glyphs;
 // Glyph for a code point, falling back to '?'; nullptr when the font has neither.
 const Glyph *find_glyph(const Font &f, uint32_t cp);
 
+// Text damage: the pixels of a monospace cell that can differ when its code point changes from `was` to `now` (same font,
+// colours, place and ground). Every glyph lies inside its advance cell, so outside the union of the two ink boxes the cell is
+// ground either way. The box is in cell pixels (x from the cell's left, y from the line-box top, inclusive); false when neither
+// glyph has ink. Font metadata only (no decode); for digit pairs it is 47 % of a 24 px cell and 72 % of a 48 px one, and equals
+// the exact box of the differing pixels (runs/draw-protocol/glyphstat.cpp).
+struct CellBox { int16_t x0, y0, x1, y1; };
+bool glyph_change_box(const Font &f, uint32_t was, uint32_t now, CellBox &box);
+
 // Width in pixels of the string (monospace: code points x advance).
 int text_width(const Font &f, std::string_view s);
 

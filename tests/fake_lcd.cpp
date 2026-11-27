@@ -402,7 +402,11 @@ void lcd_census_frame() {
         f.max_sent = std::max(f.max_sent, g_frame_sent);
         f.max_net = std::max(f.max_net, net);
         f.tile8 += tile8; f.tile16 += tile16; f.runs16 += runs16;
-        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) f.hash = (f.hash ^ g_panel[i]) * 16777619u;
+        std::uint32_t h = 2166136261u;
+        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) h = (h ^ g_panel[i]) * 16777619u;
+        f.hash = (f.hash ^ h) * 16777619u;
+        static const bool each = std::getenv("K2_CENSUS_FRAMEHASH") != nullptr;
+        if (each) std::printf("FH %s %llu %08x %llu\n", g_census_label, f.frames, unsigned(h), g_frame_sent);
     }
     std::copy(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT, g_frame_start);
     std::fill(g_frame_writes, g_frame_writes + sizeof g_frame_writes, std::uint8_t{0});
