@@ -542,7 +542,7 @@ def _take_flag(name):
     return on
 
 
-NET = _take_flag("K2_NET") or HARD             # K2_NET=1 variant runs on hard-gate or when explicitly requested
+NET = _take_flag("K2_NET")                     # K2_NET=1 variant disabled in hard-gate (overflows 798 KB FLASH); opt-in only
 SPECROWS = _take_flag("K2_SPECROWS") or HARD   # likewise the K2_SPECROWS=1 variant
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),

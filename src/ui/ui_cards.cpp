@@ -722,6 +722,7 @@ void CardsPage::load_cur() {
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
         result_layout::OemNotes oem;
+        oem.headers = false;
         oem.vendor = result_layout::vendor_oem_name(cur_.id.vid);
         char justification[48] = {};
         if (const auto label = rc::qc_label(cur_); label != rc::QcLabel::None) {
