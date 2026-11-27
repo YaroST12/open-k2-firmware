@@ -109,9 +109,19 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 ## Current bugs
 
 - **Home hero never finishes a repaint during a PPS ramp** (2026-11-28, host, present on 32fbb9d0): in `test_ui_flow_trend`
-  Ramp (5 V to 20 V, 100 mV per 100 ms tick) `ui.painting()` stays true on all 150 frames and the unsettled hero shows a
-  half-painted value (2.090 W for 56.7 W, runs/trend-fix/png/before/flow_ramp.png). Likely the whole-cell slice restarting on
-  each sweep-scale change (`sweep_epoch_` in the cell base); unconfirmed. Check on hardware with a PPS ramp.
+  Ramp (5 V to 20 V, 100 mV per 100 ms tick, one paint pass per tick) `ui.painting()` stayed true on all 150 frames and the
+  hero kept its frame-2 reading (2.090 W for 56.7 W). Cause: not a restarting slice; the hero's delta paint went head, arrow,
+  bar, sweep, digits and stopped at the first refusal, the Max/Peak head line (4180 px of the 4500 px pass) changed every tick
+  and the digits were never reached. Fixed in `6ce8a684` (k2/hero-starve): digits first, Max/Peak and contract bar repaint only
+  what changed, the deferred surface opens the next pass. Host: painting drains within 2 (rot 0) / 4 (rot 1) frames, hero lag
+  <= 3 / 5 frames, panel exact after a hold (runs/hero-starve/png/flow_ramp_sheet.png). Not verified on hardware (with
+  paint_more passes between ticks base already drained on 65 of 150 frames at one extra pass, so the device likely saw a
+  lagging, not frozen, hero). Verify: a PPS ramp (`k2_remote` PPS steps) on Home, rotations 0 and 1, hero tracks the meter,
+  heartbeat `stack_free` (paint_qty frame 976 -> 1000 B).
+- **Home sweep strip may lose a lap after a long paint lag** (2026-11-28, host, unconfirmed): on 32fbb9d0, after the starved ramp
+  above, holding the feed until `painting()` drained still left 905 px off a whole render (rot 0, x 128..223 y 48..61, the hero
+  trend). Suspect `commit_qty_cell`'s strip catch-up: `steps = (cur - first + n) % n` drops whole laps when the unpainted
+  lag reaches the sweep width. Not reproduced after the fix (held renders exact); a sweep part starved for >= 110 steps would.
 - **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
   oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
   Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
