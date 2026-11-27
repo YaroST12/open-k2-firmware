@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // On-device storage actions: save the decoded e-marker into the library, save the RAM log, and
-// list what is stored. The native e-marker pages (0x080E3000, 0x080E3800) are only ever read.
+// list what is stored. The native e-marker pages (0x080E3000, 0x080E3800) are only read here (the volume covers them).
 // Wraps k2::store over the real flash; every call that writes is an explicit
 // request (remote `store ...`), nothing here runs on its own. The drive (msc.cpp) polls
 // generation() and rebuilds its volume when it changed.

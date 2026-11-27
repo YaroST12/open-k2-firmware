@@ -17,6 +17,7 @@ import unittest
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
@@ -374,10 +375,10 @@ class StubUpdater:
 
 
 class FlashWithBackup(unittest.TestCase):
-    def go(self, updater, no_backup=False):
+    def go(self, updater, no_backup=False, fw="fw"):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as d:
-            result = kf.flash_with_backup(updater, "fw", Path(d) / "bk", no_backup=no_backup, auto_reboot=True, out=out)
+            result = kf.flash_with_backup(updater, fw, Path(d) / "bk", no_backup=no_backup, auto_reboot=True, out=out)
         return result, out.getvalue()
 
     def test_the_backup_comes_first_then_the_flash(self):
@@ -401,12 +402,24 @@ class FlashWithBackup(unittest.TestCase):
         self.assertEqual([c[0] for c in u.calls], ["backup"])
         self.assertIn("nothing was erased", str(ctx.exception))
 
-    def test_a_partial_backup_warns_and_the_flash_goes_on(self):
-        u = StubUpdater({"complete": False, "backup_kind": "partial",
-                         "last_readable_address": "0x080E2FFF", "refused_at": "0x080E3000"})
-        _, text = self.go(u)
+    PARTIAL = {"complete": False, "backup_kind": "partial", "last_readable_address": "0x080E2FFF",
+               "refused_at": "0x080E3000"}
+
+    def test_a_partial_backup_warns_and_another_firmware_is_flashed(self):
+        u = StubUpdater(self.PARTIAL)
+        _, text = self.go(u, fw=SimpleNamespace(app=b"\xff" * 4096))   # no K2FW record: not this firmware
         self.assertEqual([c[0] for c in u.calls], ["backup", "flash"])
         self.assertIn("device storage", text)
+
+    def test_a_partial_backup_stops_a_flash_of_this_firmware(self):
+        # its volume runs over the native area the partial backup lacks
+        app = bytearray(b"\xff" * 4096)
+        app[kf.FWID_OFFSET:kf.FWID_OFFSET + 12] = b"K2FW1.3.0-1\x00"
+        u = StubUpdater(self.PARTIAL)
+        with self.assertRaises(kf.UpgradeError) as ctx:
+            self.go(u, fw=SimpleNamespace(app=bytes(app)))
+        self.assertEqual([c[0] for c in u.calls], ["backup"])
+        self.assertIn("nothing was erased", str(ctx.exception))
 
 
 if __name__ == "__main__":

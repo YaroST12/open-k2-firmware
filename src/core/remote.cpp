@@ -1364,11 +1364,6 @@ remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t fl
     return f == fctrig::Fail::Busy ? remote::Status::Busy : remote::Status::BadArg;
 }
 
-remote::ReclaimInfo Remote::fs_reclaim(bool confirm) {
-    const fs::ReclaimResult r = fs::reclaim(confirm);
-    return {uint8_t(r.outcome), r.sectors, r.addr};
-}
-
 bool Remote::fs_busy() const { return scratch::held(); }
 remote::FsScrubInfo Remote::fs_scrub() { return fs::scrub(); }
 remote::FsCheckInfo Remote::fs_check() { return fs::check(); }

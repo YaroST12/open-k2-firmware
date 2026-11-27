@@ -46,7 +46,7 @@ K2_PDSPEC ?= 1
 # 0x57; docs/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
 K2_LOOPPROBE ?= 0
 # K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 1
-# (fits since the app region grew to 750 KB); K2_TWIN=0 drops it.
+# (fits since the app region grew to 750 KB, now 798 KB); K2_TWIN=0 drops it.
 K2_TWIN ?= 1
 # K2_OPPO_PROBE=1 builds the OPPO charger-protocol lab probe in: the probe sequencer (src/pd/oppo_probe.cpp), the shell commands
 # `pd oppo-probe` / `pd oppo-power`, the remote command 0x4D, the [OPPO] logs, the sink-initiated DR_Swap and the FUSB302
@@ -765,11 +765,6 @@ web:
 # k2.html embeds tools/web/k2proto.js; run this after editing the protocol file.
 web-sync:
 	@python3 tools/web/sync_proto.py
-
-# Host reader of an older layout's littlefs volume in a flasher backup (tools/fs_carry.py builds it on demand).
-host-build/lfs_dump: tools/lfs_dump.c $(LFS_SRCS) include/k2/core/lfs_cfg.h
-	@mkdir -p host-build
-	$(HOST_CC) -O2 -w -I$(INC_DIR) -I$(LFS_DIR) -include k2/core/lfs_cfg.h tools/lfs_dump.c $(LFS_SRCS) -o $@
 
 # WebHID firmware flasher (webhid-flasher/index.html): staged with tools/web/k2proto.js next to it, the
 # layout .github/workflows/pages.yml publishes; nothing is tracked twice.

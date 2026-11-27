@@ -14,8 +14,6 @@
 
 namespace k2::usbcfg {
 
-static void import_legacy(fs::Fs&) {}
-
 #if !K2_NET
 // This build has no network function (K2_NET=0): a stored HID+Net record runs as the rest of it. The record
 // stays on flash untouched, so a K2_NET=1 build reads it again.
@@ -43,7 +41,6 @@ static Setting g_stored{};
 
 void init() {
     fs::Fs& f = fs::instance();
-    import_legacy(f);
 #if !K2_NET
     note_net_dropped(f);
 #endif

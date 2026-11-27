@@ -1081,16 +1081,14 @@ SAVE_STORES = ("none", "cards", "saved cables", "other")   # memstat::Snapshot::
 
 
 RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off", "cards-pending")   # k2::fs::Rings
-RING_BASE = 0x080F7800   # flash::kRingBase: below it the run is the volume part, which `fs reclaim` frees
 
 
 def render_rings(r):
     s = r["rings"]
     if s == "on":
         return "card/BB storage: on"
-    if s == "run-not-free":
-        hint = ", run `fs reclaim`" if r["rings_addr"] < RING_BASE else ""
-        return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}{hint}"
+    if s == "run-not-free":   # 1, 2, 4: firmware before the 0x080CB000 volume
+        return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}"
     if s == "legacy-pending":
         return "card/BB storage: off, legacy wipe pending"
     if s == "cards-pending":
@@ -1098,9 +1096,6 @@ def render_rings(r):
     return "card/BB storage: off"
 
 
-RECLAIM_OUTCOMES = ("erased", "would-erase", "not-needed", "not-mounted", "legacy-pending", "ring-not-ours", "erase-failed",
-                    "cards-pending")   # fsgrow::Reclaim
-STORE_OP_RECLAIM = 4
 STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
 FS_SCRUB_TIMEOUT_S = 15.0
 STORE_OP_PUT, PUT_BEGIN, PUT_CHUNK, PUT_COMMIT = 7, 0, 1, 2   # remote_proto.hpp kStorePut (k2/core/fs_put.hpp)
@@ -1143,37 +1138,15 @@ def fs_put(link, data, path):
     return op(bytes([PUT_COMMIT]) + len(data).to_bytes(4, "little") + path.encode())
 
 
-def fs_restore(link, root):
-    """Walks <root>/manifest.json (tools/fs_carry.py) and puts every allowlisted file; one row per file."""
-    with open(os.path.join(root, "manifest.json")) as f:
-        man = json.load(f)
-    rows = []
-    for e in man["files"]:
-        path = e["path"]
-        if not put_allowed(path):
-            rows.append({"path": path, "result": "skipped (not restorable)"})
-            continue
-        with open(os.path.join(root, "files", path.lstrip("/")), "rb") as f:
-            data = f.read()
-        rows.append({"path": path, "bytes": len(data), "result": fs_put(link, data, path)})
-    return rows
-
-
 def _fs_store(p, i):
     return {"files": p[i], "records": int.from_bytes(p[i + 1:i + 3], "little"), "bad": p[i + 3], "blocks": p[i + 4]}
 
 
 def cmd_fs(link, a):
-    """Store op 4: frees the volume part of the run for the grow (dry run without --confirm). Op 5 scrub, op 6 check."""
+    """Store op 5 scrub, op 6 check, op 7 put (op 4 reclaim is retired)."""
     if a.fs_cmd == "put":
         with open(a.local, "rb") as f:
             return {"action": "put", "rows": [{"path": a.path, "bytes": os.path.getsize(a.local), "result": fs_put(link, f.read(), a.path)}]}
-    if a.fs_cmd == "restore":
-        rows = fs_restore(link, a.dir)
-        rebooted = not a.no_reboot and any(r["result"] == "ok" for r in rows)
-        if rebooted:   # settings and stores load at boot; the boot also packs old per-cable files
-            link.call(CMD_REBOOT)
-        return {"action": "restore", "rows": rows, "reboot": rebooted}
     if a.fs_cmd == "check":
         p = link.call(CMD_STORE, bytes([STORE_OP_CHECK])).payload
         _need(p, 16, "fs check")
@@ -1191,10 +1164,6 @@ def cmd_fs(link, a):
         return {"action": "scrub", "ok": bool(p[0]), "erased": int.from_bytes(p[1:3], "little"), "merged": p[3],
                 "dups": p[4], "tmps": p[5], "used": int.from_bytes(p[6:8], "little"),
                 "total": int.from_bytes(p[8:10], "little")}
-    p = link.call(CMD_STORE, bytes([STORE_OP_RECLAIM, 1] if a.confirm else [STORE_OP_RECLAIM])).payload
-    _need(p, 6, "fs reclaim")
-    return {"action": "reclaim", "outcome": _name_of(RECLAIM_OUTCOMES, p[0]), "sectors": p[1],
-            "addr": int.from_bytes(p[2:6], "little")}
 
 
 def _plural(n, one, many):
@@ -1202,10 +1171,10 @@ def _plural(n, one, many):
 
 
 def render_fs(r):
-    if r["action"] in ("put", "restore"):
+    if r["action"] == "put":
         lines = [f"{x['path']:<24} {str(x['bytes']) + ' B' if 'bytes' in x else '':>7}  {x['result']}" for x in r["rows"]]
         ok = sum(x["result"] == "ok" for x in r["rows"])
-        lines.append(f"{ok} of {len(r['rows'])} files written" + ("; the K2 reboots to load them" if r.get("reboot") else ""))
+        lines.append(f"{ok} of {len(r['rows'])} files written")
         return "\n".join(lines)
     if r["action"] == "check":
         lines = [f"check: {'ok' if r['ok'] else 'FAILED'}, {r['used']} of {r['total']} blocks used"
@@ -1222,16 +1191,6 @@ def render_fs(r):
         if r["tmps"]:
             parts.append(_plural(r["tmps"], "leftover removed", "leftovers removed"))
         return f"scrub: {'ok' if r['ok'] else 'FAILED'}, {', '.join(parts)}; {r['used']} of {r['total']} blocks used"
-    o, n, a = r["outcome"], r["sectors"], r["addr"]
-    return {"erased": f"reclaim: erased {n} sectors from 0x{a:08X}; reboot the K2 to grow the volume and turn card/BB storage on",
-            "would-erase": f"reclaim: would erase {n} sectors from 0x{a:08X} (the volume part of the run; cards and Black Box "
-                           "records stay); run again with --confirm",
-            "not-needed": "reclaim: nothing to do (the volume is grown or the run is free)",
-            "not-mounted": "reclaim: the file system is not mounted",
-            "legacy-pending": "reclaim: refused, the legacy wipe has not run yet",
-            "ring-not-ours": f"reclaim: refused, ring sector 0x{a:08X} holds data that is not ours (an erase of the volume part "
-                             "would not help)",
-            "erase-failed": f"reclaim: erase failed at 0x{a:08X} after {n} sectors; run it again"}.get(o, f"reclaim: {o}")
 
 
 def cmd_memory(link, a):
@@ -6111,8 +6070,8 @@ def _render(name, r):
         return render_power(r)
     if name == "factory-wipe":
         return (f"factory wipe done: {r['sectors']} sectors erased and verified blank "
-                f"({r['verified']} verified; the volume plus any pages carrying our own old signature, "
-                "the native area is never touched), the K2's own backup registers cleared. The K2 now enters DFU "
+                f"({r['verified']} verified; the volume and debug ring 0x080CB000..0x080FF800, the native pages in it "
+                "left erased: k2_flasher.py restore-native puts them back), the K2's own backup registers cleared. The K2 now enters DFU "
                 "without booting the app again. Flash the next container now: "
                 "python3 tools/k2_flasher.py flash FILE.k2 (no --auto-dfu; it is already in DFU).")
     if name == "fault":
@@ -6570,30 +6529,24 @@ def build_parser():
     sub.add_parser("reboot", help="reset the K2")
     sfs = sub.add_parser("fs", help="file system maintenance")
     sfsc = sfs.add_subparsers(dest="fs_cmd", required=True)
-    sfr = sfsc.add_parser("reclaim", help="free the volume part of the run when foreign data blocks the grow (card/BB storage "
-                          "off); without --confirm it only reports what it would erase")
-    sfr.add_argument("--confirm", action="store_true", help="erase (the volume part only; rings and kept pages stay)")
     sfsc.add_parser("check", help="read-only: blocks used, the journal floor, records / files / bad records per store")
     sfsc.add_parser("scrub", help="repack the card and saved-cable stores and erase dirty free blocks (refused during a test)")
     sfp = sfsc.add_parser("put", help="write one local file into the volume (restorable store paths only, refused during a test)")
     sfp.add_argument("local")
     sfp.add_argument("path", help="volume path, e.g. /prefs.cfg or /emk/0001.emk")
-    sfo = sfsc.add_parser("restore", help="write back an older volume extracted by tools/fs_carry.py (its manifest), then reboot")
-    sfo.add_argument("dir", help="the extract directory (manifest.json + files/)")
-    sfo.add_argument("--no-reboot", action="store_true", help="leave the K2 running (it loads the files at the next boot)")
     sdf = sub.add_parser("dfu", help="reset into the bootloader (clears the app marker)")
     sdf.add_argument("--confirm", action="store_true", required=True,
                      help="required: the K2 stays in DFU until it is flashed again")
     sdf.add_argument("--reset", choices=["sys", "iwdg"], default="sys",
                      help="reset type: sys = SYSRESETREQ (default), iwdg = watchdog reset")
-    sfd = sub.add_parser("flash-dump", help="read-only dump of the native device storage "
-                         "(0x080E0000..0x08100000) through the app, twice, to DIR/native_nvram.bin")
+    sfd = sub.add_parser("flash-dump", help="read-only dump of 0x080E0000..0x08100000 through the app, twice, to "
+                         "DIR/native_nvram.bin (builds before the 0x080CB000 layout; on it that area is our volume)")
     sfd.add_argument("outdir", metavar="DIR", help="output directory (keep it outside the repo)")
     sub.add_parser("bootinfo", help="how THIS boot decided its mode (PLUS/OK key, Rd pin, move, SWITCHES0 readbacks, first-seconds "
                    "samples); read-only RAM; --json carries qr_text, the text the LCD shows as a QR code in a key-mode boot")
     sfw = sub.add_parser("factory-wipe", help="prepare for the factory firmware: erase the file system and the "
-                         "legacy pages that carry our own signature, clear our backup registers, then enter DFU "
-                         "(no reboot into the app; the native data area is never touched)")
+                         "debug ring (0x080CB000..0x080FF800), clear our backup registers, then enter DFU "
+                         "(no reboot into the app; k2_flasher.py restore-native puts the native pages back)")
     sfw.add_argument("--confirm", action="store_true", required=True,
                      help="required: our saved data on the K2 is erased and the K2 stays in DFU")
     sfw.add_argument("--reset", choices=["sys", "iwdg"], default="sys",

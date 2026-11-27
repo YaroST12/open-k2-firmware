@@ -334,10 +334,10 @@ The K2 enumerates as a composite device: the HID logger (unchanged) plus a read-
 
 - `README.TXT`, `STATUS.TXT` (live V/A/W, source caps, cable), `LOG.TXT` (recent log lines)
 - `CABLES/<name>.JSN`: one JSON file per saved cable (see `docs/EMARKER_JSON.md`); manage them with `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
-- `NATIVE/` (only when the unit has a native e-marker library): `LIBRARY.BIN` (the raw 2 KB page at 0x080E3800) and `LIBRARY.TXT` (header, checksum, one line per record). Read-only.
+- `NATIVE/` (only when the unit has a native e-marker library; the volume covers that page, so after its first format there is none): `LIBRARY.BIN` (the raw 2 KB page at 0x080E3800) and `LIBRARY.TXT` (header, checksum, one line per record). Read-only.
 - `SAVEDLOG.TXT` after `store save-log`, plus `RIPPLE.CSV` and `BLACKBOX/` placeholders
 
-Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The native pages at 0x080E3000/0x080E3800 are never written. Flash is written only by these commands. After a save, unplug and re-plug (or re-mount) the drive to see the new files. Details: `docs/ARCHITECTURE.md`, section "USB drive (MSC), flash store and FAT synthesis".
+Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. After a save, unplug and re-plug (or re-mount) the drive to see the new files. Details: `docs/ARCHITECTURE.md`, section "USB drive (MSC), flash store and FAT synthesis".
 
 ---
 
@@ -353,9 +353,9 @@ Click **Connect** and pick the K2. On Linux the hidraw node needs the udev rule 
 
 ### WebHID flasher (GitHub Pages)
 
-`webhid-flasher/index.html` is a standalone firmware flasher over WebHID — no Python, no DFU button dance: pick a `.k2`/`.bin` file, press **Flash firmware**. If the app is running it is sent into the bootloader via `DFU_ENTER` first (press **Connect** again once the K2 re-enumerates as `WITRN.K2`); a K2 already in DFU (MINUS held while plugging in) is flashed directly. Same flow as `k2_flasher.py flash`: erase, write, read-back verify, commit marker, reboot. The page refuses any image whose erase span would reach the device-storage area (nothing above 0x080E0000 is ever erased or written); an image that reaches the littlefs volume (0x080B3000 and up) is flashed with a note, and the K2 formats a new volume at the next boot. A flash that stops half way leaves the commit marker clear, so the K2 stays in the bootloader and the next attempt starts over.
+`webhid-flasher/index.html` is a standalone firmware flasher over WebHID — no Python, no DFU button dance: pick a `.k2`/`.bin` file, press **Flash firmware**. If the app is running it is sent into the bootloader via `DFU_ENTER` first (press **Connect** again once the K2 re-enumerates as `WITRN.K2`); a K2 already in DFU (MINUS held while plugging in) is flashed directly. Same flow as `k2_flasher.py flash`: erase, write, read-back verify, commit marker, reboot. The page refuses any image whose erase span would reach the device-storage area (a flash never erases above 0x080E0000); an image that reaches the littlefs volume (0x080CB000 and up) is flashed with a note, and the K2 formats a new volume at the next boot. A flash that stops half way leaves the commit marker clear, so the K2 stays in the bootloader and the next attempt starts over.
 
-**Backup and restore.** The backup is full by default: the whole 1 MB (0x08000000..0x08100000), read twice and compared. The box **Back up this K2 first (full backup)** is ticked every time the page loads; with it ticked, **Flash** (file or release) makes the backup first, downloads it, then flashes, in one click. Unticking it shows a warning: the flash erases the firmware that is on the K2 now, and without a backup it cannot be brought back. **Back up the K2** makes a backup without flashing (the K2 goes into the bootloader the same way as for a flash). The download is one ZIP, `K2_BACKUP_<version>_<UTC time>.zip`, with `K2_RECOVERY_<version>.k2` (the file to keep), `flash.bin`, `app.bin`, `bootloader.bin`, `native_nvram.bin` and `manifest.json`; the same files are also offered one by one under "Individual files". To restore, pick the ZIP (or the `.k2` inside it) as the firmware file, or press **Restore this backup** right after the backup. The recovery image stops before the littlefs volume (0x080B3000), so restoring puts the firmware back and leaves the volume untouched. The native data area (0x080E0000, settings and e-marker records) is saved in `native_nvram.bin` but is never restored by the page. `manifest.json` has `backup_kind` (`full`, `app-only` or `partial`) and the SHA-256 of `native_nvram.bin`. If the bootloader refuses reads above 0x080E3000 the backup is marked `partial` and the page says that the device-storage part is missing. The advanced option "application area only" reads 0x08000000..0x080E3000 and says so in the result. The Python flasher does the same: `k2_flasher.py backup <folder>` is full and writes the ZIP next to the folder (`--app-only` for the application area only; `--full` is accepted and changes nothing), and `k2_flasher.py flash` makes a full backup into `runs/k2-backup-<UTC time>` (or `--backup-dir`) first unless `--no-backup` is given.
+**Backup and restore.** The backup is full by default: the whole 1 MB (0x08000000..0x08100000), read twice and compared. The box **Back up this K2 first (full backup)** is ticked every time the page loads; with it ticked, **Flash** (file or release) makes the backup first, downloads it, then flashes, in one click. Unticking it shows a warning: the flash erases the firmware that is on the K2 now, and without a backup it cannot be brought back. **Back up the K2** makes a backup without flashing (the K2 goes into the bootloader the same way as for a flash). The download is one ZIP, `K2_BACKUP_<version>_<UTC time>.zip`, with `K2_RECOVERY_<version>.k2` (the file to keep), `flash.bin`, `app.bin`, `bootloader.bin`, `native_nvram.bin` and `manifest.json`; the same files are also offered one by one under "Individual files". To restore, pick the ZIP (or the `.k2` inside it) as the firmware file, or press **Restore this backup** right after the backup. The recovery image stops before the littlefs volume (0x080CB000), so restoring puts the firmware back and leaves the volume untouched. The native data area (0x080E0000, settings and e-marker records) is saved in `native_nvram.bin` but is not restored by the page; `k2_flasher.py restore-native` writes it back (see "Going back to the original firmware"). `manifest.json` has `backup_kind` (`full`, `app-only` or `partial`) and the SHA-256 of `native_nvram.bin`. If the bootloader refuses reads above 0x080E3000 the backup is marked `partial` and the page says that the device-storage part is missing. The advanced option "application area only" reads 0x08000000..0x080E3000 and says so in the result. The Python flasher does the same: `k2_flasher.py backup <folder>` is full and writes the ZIP next to the folder (`--app-only` for the application area only; `--full` is accepted and changes nothing), and `k2_flasher.py flash` makes a full backup into `runs/k2-backup-<UTC time>` (or `--backup-dir`) first unless `--no-backup` is given.
 
 ```bash
 make webhid   # stages the page with tools/web/k2proto.js under build/webhid/ and serves it on http://localhost:8765/
@@ -387,35 +387,50 @@ opened. Format and golden tests: `docs/QR_SHARE.md`, `tests/test_cardpage.mjs`. 
 
 ### First contact with a new K2 (do this before flashing anything)
 
-The area 0x080E0000..0x080FFEFF holds data that was on the unit before this firmware: settings, e-marker
-records, assets. This firmware never erases or programs it (the volume ends at 0x080E0000; the only
-erasable page there is an old raw store of ours, proven by its own signature), but copy it out first so it
-can always be restored:
+The area 0x080E0000..0x08100000 holds data that was on the unit before this firmware: settings and e-marker
+records. This firmware's littlefs volume (0x080CB000..0x080F7800) and debug ring (..0x080FF800) run over it, so
+its first boot formats over those pages. Keep a full backup taken before that: it is what puts them back when
+you go back to the original firmware.
 
 1. Put the K2 in DFU (hold MINUS while plugging in USB), then `python3 tools/k2_flasher.py probe`.
-2. `python3 tools/k2_flasher.py backup /path/outside/the/repo/k2-dump` (full by default). It reads
-   0x08000000..0x08100000 twice and compares. Exit 3 means the bootloader refused above some address; the
-   readable part is saved and `manifest.json` names `last_readable_address`.
-3. Only if the dump is partial: `python3 tools/k2_flasher.py flash build/open_k2.k2` (safe: no wipe, no
-   format of the device-storage area), enable USB HID in Settings > USB Link, replug (left port needs a C-to-A cable),
-   then `python3 tools/k2_remote.py flash-dump /path/outside/the/repo/k2-dump`.
+2. `python3 tools/k2_flasher.py backup /path/outside/the/repo/k2-dump` (full by default; every `flash` also
+   backs up first). It reads 0x08000000..0x08100000 twice and compares. Exit 3 means the bootloader refused
+   above some address; the readable part is saved and `manifest.json` names `last_readable_address`.
+3. If the dump is partial, do not flash this firmware: the native area would be lost. `k2_flasher.py flash`
+   refuses this firmware after a partial backup (`--no-backup` overrides); the web page does not check.
 4. Store the dump outside the repo, then flash and use this firmware normally.
 
-Whether the bootloader reads above 0x080E3000 is unverified.
+Reads up to 0x08100000 are verified (complete full backups); whether the bootloader writes above 0x080E0000 is
+not (see "Going back to the original firmware").
+
+### Going back to the original firmware
+
+1. Pick the full backup made before this firmware's 0x080CB000 layout first ran (the backup that the first
+   flash onto it made). `restore-native` refuses a backup whose `flash.bin` already holds this layout's volume.
+2. `python3 tools/k2_remote.py factory-wipe --confirm` (below): erases this firmware's volume and debug ring,
+   so none of its data stays below 0x080E0000 either, and leaves the K2 in the bootloader.
+3. Straight away, without replugging: `python3 tools/k2_flasher.py flash ORIGINAL.k2 --restore-native <backup dir
+   or K2_BACKUP_*.zip>` (ORIGINAL.k2: the original firmware, for example the `K2_RECOVERY_*.k2` of a backup taken
+   while it ran). After the usual backup it writes 0x080E0000..0x08100000 back, per 2 KB sector and only where
+   the flash differs, reads each one back, then flashes the image. It refuses an image of this firmware.
+4. If the original firmware is already on the unit: hold MINUS while plugging in, then
+   `python3 tools/k2_flasher.py restore-native <backup>` (it reboots when done).
+
+Any sector the bootloader does not take is listed by page (settings, e-marker slot, e-marker library) and stops
+the flash, leaving the K2 in the bootloader.
 
 ### Erase this firmware's data and leave the app
 
-`factory-wipe` removes everything this firmware keeps in flash (the littlefs volume at
-0x080B3000..0x080E0000 and, on units that ran older builds, legacy stores above 0x080E4000) and leaves the K2
-in the bootloader, ready for another `.k2` container:
+`factory-wipe` removes everything this firmware keeps in flash (the littlefs volume and debug ring,
+0x080CB000..0x080FF800) and leaves the K2 in the bootloader, ready for another `.k2` container:
 
 1. Flash this firmware (`make flash`) and enable USB HID in Settings > USB Link, so the remote works.
-2. `python3 tools/k2_remote.py factory-wipe --confirm`. The K2 unmounts the volume, erases its 90 sectors and
-   the legacy pages that carry our own old signature (the rest of 0x080E0000.., the bootloader and
-   the info page are never touched), reads every erased one back
-   as 0xFF, clears its own backup registers (DR22..DR37) and enters DFU without booting the app
+2. `python3 tools/k2_remote.py factory-wipe --confirm`. The K2 unmounts the volume, erases its 105 sectors
+   (the bootloader, the info page and the kept top page 0x080FF800 are never touched), reads every erased one
+   back as 0xFF, clears its own backup registers (DR22..DR37) and enters DFU without booting the app
    again. The command prints the sector counts and exits 0; on any erase or verify failure it exits 6, the
-   K2 stays in the app and does not enter DFU.
+   K2 stays in the app and does not enter DFU. The native pages inside that range are left erased; put them
+   back with `restore-native` (above).
 3. While the K2 is in DFU, flash the next container with `python3 tools/k2_flasher.py flash <file.k2>` (no
    `--auto-dfu`). Do not replug the K2 before this step: the app marker is already cleared, so it stays in
    DFU either way.

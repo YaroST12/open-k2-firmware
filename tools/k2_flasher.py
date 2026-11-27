@@ -22,7 +22,6 @@ import importlib
 import json
 import math
 import os
-import subprocess
 from pathlib import Path
 import struct
 import sys
@@ -431,6 +430,109 @@ def recovery_app(app: bytes):
     return app[:SIG_OFFSET] + K200 + app[SIG_OFFSET + 4:], True
 
 
+# --- Native data area restore (going back to the original firmware) ---
+# Our littlefs volume (FS_START..0x080F7800) and debug ring (..0x080FF800) run over the native data area
+# NVRAM_START..FLASH_END. restore-native writes it back from a backup taken before this layout ran, per 2 KB
+# sector, only where the flash differs.
+LFS_MAGIC = b"littlefs"                              # littlefs v2 superblock name, at offset 8 of block 0 or 1
+NATIVE_PAGES = ((0x080E0000, "settings"), (0x080E3000, "e-marker slot"), (0x080E3800, "e-marker library"),
+                (0x080E4000, "native data"))
+
+
+def native_page_name(addr):
+    return next(name for start, name in reversed(NATIVE_PAGES) if addr >= start)
+
+
+def holds_new_volume(flash):
+    """True when a flash image (from FLASH_START) has our littlefs superblock at FS_START: the firmware that ran
+    before that backup already used the native area for its volume, so its 0x080E0000.. is ours, not native."""
+    for block in (FS_START, FS_START + SECTOR_SIZE):
+        o = block - FLASH_START + 8
+        if flash[o:o + len(LFS_MAGIC)] == LFS_MAGIC:
+            return True
+    return False
+
+
+def is_our_firmware(app):
+    """Our builds carry the "K2FW" version record (FWID_OFFSET); the original firmware does not."""
+    return fwid_text(app[FWID_OFFSET:FWID_OFFSET + FWID_SIZE]) is not None
+
+
+@dataclass(frozen=True)
+class NativeBackup:
+    """The native area of a backup: data from NVRAM_START, possibly shorter than NVRAM_START..FLASH_END."""
+    data: bytes
+    source: str
+
+    @property
+    def end(self):
+        return NVRAM_START + len(self.data)
+
+    def plan(self):
+        """{sector address: wanted 2 KB} for every sector the backup covers whole; the rest is left alone."""
+        return {a: self.data[a - NVRAM_START:a - NVRAM_START + SECTOR_SIZE]
+                for a in range(NVRAM_START, self.end - SECTOR_SIZE + 1, SECTOR_SIZE)}
+
+    def uncovered(self):
+        first = NVRAM_START + len(self.data) // SECTOR_SIZE * SECTOR_SIZE
+        return list(range(first, FLASH_END, SECTOR_SIZE))
+
+
+def load_native_backup(src, any_backup=False):
+    """The native area of a backup directory or K2_BACKUP_*.zip: flash.bin (checked against the manifest's
+    SHA-256, refused when it holds our 0x080CB000 volume) or else native_nvram.bin (only with any_backup: a dump
+    of the native area alone cannot show which layout wrote it)."""
+    src = Path(src)
+    if src.is_dir():
+        files = {p.name: p.read_bytes() for p in src.iterdir()
+                 if p.name in ("flash.bin", "native_nvram.bin", "manifest.json")}
+    else:
+        with zipfile.ZipFile(src) as z:
+            files = {n: z.read(n) for n in z.namelist() if n in ("flash.bin", "native_nvram.bin", "manifest.json")}
+    manifest = json.loads(files["manifest.json"]) if "manifest.json" in files else {}
+
+    def checked(name, key):
+        data = files[name]
+        want = manifest.get(key)
+        if want and hashlib.sha256(data).hexdigest() != want:
+            raise ValueError(f"{name} in {src} does not match the SHA-256 in its manifest.json")
+        return data
+
+    if "flash.bin" in files:
+        flash = checked("flash.bin", "flash_sha256")
+        if holds_new_volume(flash) and not any_backup:
+            raise ValueError(
+                f"{src} was taken after this firmware's 0x{FS_START:08X} volume ran: its 0x{NVRAM_START:08X}.. "
+                "holds our volume, not the native data. Use a backup made before (any_backup overrides)")
+        native = flash[NVRAM_START - FLASH_START:]
+    elif "native_nvram.bin" in files:
+        if not any_backup:
+            raise ValueError(f"{src} has native_nvram.bin but no flash.bin, so it cannot be checked for our volume "
+                             "(any_backup overrides)")
+        native = checked("native_nvram.bin", "native_nvram_sha256")
+    else:
+        raise ValueError(f"{src} has neither flash.bin nor native_nvram.bin")
+    native = native[:FLASH_END - NVRAM_START]
+    if len(native) < SECTOR_SIZE:
+        raise ValueError(f"{src} ends below 0x{NVRAM_START + SECTOR_SIZE:08X}: no native sector to restore")
+    return NativeBackup(native, str(src))
+
+
+def native_summary(rows, backup):
+    """One line per sector that is not already right, then the totals."""
+    lines = []
+    for r in rows:
+        if r["result"] != "same":
+            lines.append(f"  0x{r['addr']:08X} {native_page_name(r['addr']):<16} {r['result']}"
+                         + (f" ({r['detail']})" if r.get("detail") else ""))
+    count = {k: sum(r["result"] == k for r in rows) for k in ("same", "restored", "refused")}
+    lines.append(f"native area: {count['restored']} sectors restored, {count['same']} already right, "
+                 f"{count['refused']} refused")
+    if backup.uncovered():
+        lines.append(f"not in the backup, left as they are: 0x{backup.uncovered()[0]:08X}..0x{FLASH_END:08X}")
+    return "\n".join(lines)
+
+
 # --- Firmware Container Management ---
 @dataclass(frozen=True)
 class Firmware:
@@ -762,6 +864,104 @@ class K2Updater:
         except (OSError, ProtocolError, ValueError) as exc:
             raise UpgradeError(self.stage, str(exc)) from exc
 
+    def restore_native(self, backup: NativeBackup, check_installed: bool = True) -> list:
+        """Writes the native area back from a backup, sector by sector, where the flash differs.
+
+        Same session shape as flash(): cmd 5, erases, cmd 4; cmd 5, writes, cmd 4; then a read-back of every
+        sector it touched. Rows: {"addr", "result": same | restored | refused, "detail"}; refused means the
+        read-back does not match (the bootloader is only known to read above APP_LIMIT, not to write there).
+        check_installed refuses when the installed app is ours: its next boot would format over the area.
+        """
+        plan = backup.plan()
+        for addr, want in plan.items():   # a hard clamp: nothing outside the native area, whole sectors only
+            if not (NVRAM_START <= addr < FLASH_END and addr % SECTOR_SIZE == 0 and len(want) == SECTOR_SIZE):
+                raise ValueError(f"native restore outside 0x{NVRAM_START:08X}..0x{FLASH_END:08X}: 0x{addr:08X}")
+        try:
+            ident = self._identify()
+            if not ident.confirmed_k2:
+                raise ProtocolError(f"Connected hardware not confirmed as K2: {ident.boot_strings!r}")
+            if check_installed:
+                record = self.protocol.read_memory(APP_START + FWID_OFFSET, FWID_SIZE)
+                if fwid_text(record) is not None:
+                    raise ValueError(f"the installed firmware is this one ({fwid_text(record)}): its next boot "
+                                     "would format over the native area. Flash the original firmware with "
+                                     "flash --restore-native instead")
+
+            rows, todo = [], []
+            self._stage("native-read", 0, len(plan))
+            for i, (addr, want) in enumerate(plan.items(), 1):
+                have = self.protocol.read_memory(addr, READ_CHUNK) + self.protocol.read_memory(addr + READ_CHUNK,
+                                                                                               READ_CHUNK)
+                rows.append({"addr": addr, "result": "same" if have == want else "pending"})
+                if have != want:
+                    todo.append(addr)
+                self._stage("native-read", i, len(plan))
+            if not todo:
+                return rows
+
+            failed = {}
+            at = [None]                     # the sector in hand, for the message of a fatal error
+
+            def phase(name, fn):
+                self._stage(name, 0, len(todo))
+                self.protocol.command(5)
+                for i, addr in enumerate(todo, 1):
+                    if addr in failed:
+                        continue
+                    at[0] = addr
+                    # erase/write send no reply: a refusal frame surfaces in the drain of the NEXT call, before it
+                    # sends, so resync and try this sector once more; the read-back decides per sector
+                    for attempt in range(2):
+                        try:
+                            fn(addr)
+                            break
+                        except ProtocolError as exc:
+                            if attempt:
+                                failed[addr] = f"{name}: {exc}"
+                            with contextlib.suppress(ProtocolError):
+                                self.protocol.command(3)
+                                self.protocol.command(5)
+                    self._stage(name, i, len(todo))
+                for _ in range(2):                         # a refusal of the last sector surfaces here first
+                    with contextlib.suppress(ProtocolError):
+                        self.protocol.command(4)
+                        break
+
+            def write(addr):
+                want = plan[addr]
+                for o in range(0, SECTOR_SIZE, READ_CHUNK):
+                    if want[o:o + READ_CHUNK] != b"\xff" * READ_CHUNK:   # an erased sector already reads 0xFF
+                        self.protocol.write_memory(addr + o, want[o:o + READ_CHUNK])
+
+            phase("native-erase", self.protocol.erase_sector)
+            phase("native-write", write)
+
+            self._stage("native-verify", 0, len(todo))
+            by_addr = {r["addr"]: r for r in rows}
+            for i, addr in enumerate(todo, 1):
+                row = by_addr[addr]
+                have, err = None, None
+                for _ in range(2):                         # a late error frame can surface on the first read
+                    try:
+                        have = self.protocol.read_memory(addr, READ_CHUNK) + self.protocol.read_memory(
+                            addr + READ_CHUNK, READ_CHUNK)
+                        break
+                    except ProtocolError as exc:
+                        err = exc
+                if have is None:
+                    row.update(result="refused", detail=f"read-back: {err}")
+                    continue
+                if have == plan[addr]:
+                    row["result"] = "restored"
+                else:
+                    bad = next(j for j, (a, b) in enumerate(zip(have, plan[addr])) if a != b)
+                    row.update(result="refused", detail=failed.get(addr, f"reads back different at 0x{addr + bad:08X}"))
+                self._stage("native-verify", i, len(todo))
+            return rows
+        except (OSError, ProtocolError) as exc:
+            where = f" (sector 0x{at[0]:08X})" if "at" in locals() and at[0] is not None else ""
+            raise UpgradeError(self.stage, f"{exc}{where}") from exc
+
     def flash(self, fw: Firmware, auto_reboot: bool = True) -> Identity:
         if self.used:
             raise UpgradeError(self.stage, "Session already consumed")
@@ -910,7 +1110,7 @@ def classify_enumeration(devs):
 
 def app_running_message(devs, command, auto_dfu):
     """Hint for bootloader-only commands issued while the app runs (USB strings, no traffic), else None."""
-    if command not in ("probe", "backup", "flash") or auto_dfu:
+    if command not in ("probe", "backup", "flash", "restore-native") or auto_dfu:
         return None
     if classify_enumeration(devs) != "app":
         return None
@@ -1171,17 +1371,20 @@ def backup_summary(manifest):
         "\nPARTIAL backup: the device storage part is missing. The bootloader refused the read at "
         f"{manifest['refused_at']}; the last readable address is {manifest['last_readable_address']}.\n"
         "Everything it served was read twice and compared. The rest of the native area has NOT been saved.\n"
-        "Next: flash our app (it never erases or programs above 0x080E0000 except its own old pages), then run\n"
+        "This firmware's volume runs over 0x080E0000..0x080FF800: do not flash it before that area is saved.\n"
+        "A unit that still runs an older build can dump it through the app:\n"
         "  python3 tools/k2_remote.py flash-dump <outdir>\n"
-        "to read 0x080E0000..0x08100000 from the running app, and keep both dumps outside the repo."
+        "Keep both dumps outside the repo."
     )
 
 
-def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True, out=None):
+def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True, out=None, native=None):
     """Step 0 of every flash: a full backup into backup_dir, then the flash on the same session.
 
-    A failed backup stops here, before anything is erased. A partial or app-only backup is reported and the
-    flash goes on (the flasher never writes above the application area). no_backup=True skips the backup.
+    A failed backup stops here, before anything is erased. A partial backup stops a flash of this firmware (its
+    volume would run over the native area the backup lacks); another image goes on. no_backup=True skips the
+    backup. native (a NativeBackup) is written back to the native area after the backup and before the flash,
+    for going back to the original firmware; any sector it cannot restore stops the flash.
     """
     out = out if out is not None else sys.stdout
     if no_backup:
@@ -1196,27 +1399,21 @@ def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True
             raise UpgradeError(stage, f"the backup comes first and it failed, so nothing was erased or "
                                       f"written: {exc}") from exc
         print(backup_summary(manifest), file=out)
-        if manifest.get("backup_kind") != "full":
-            print("Flashing goes on: the device storage part of the backup is missing.", file=out)
         print(f"Backup ZIP: {backup_zip_path(backup_dir, manifest)}\n", file=out)
+        if manifest.get("backup_kind") != "full":
+            if is_our_firmware(fw.app):
+                raise UpgradeError("backup", "the device storage part of the backup is missing and this firmware's "
+                                             "volume runs over it, so nothing was erased or written (--no-backup "
+                                             "flashes anyway)")
+            print("Flashing goes on: the device storage part of the backup is missing.", file=out)
+    if native is not None:
+        print(f"Writing the native area back from {native.source}", file=out)
+        rows = updater.restore_native(native, check_installed=False)
+        print(native_summary(rows, native), file=out)
+        if any(r["result"] == "refused" for r in rows):
+            raise UpgradeError("native-restore", "the bootloader did not take every native sector, so the firmware "
+                                                 "was not flashed; the K2 stays in the bootloader")
     return updater.flash(fw, auto_reboot=auto_reboot)
-
-
-def carry_old_volume(fw, backup_dir, out=None):
-    """Kept as a no-op stub for backwards compatibility."""
-    return None
-
-
-def restore_after_boot(dest, tries=20, out=None):
-    """Runs `k2_remote fs restore dest` once the app answers (the flasher's --restore)."""
-    out = out if out is not None else sys.stdout
-    remote = [sys.executable, str(Path(__file__).resolve().parent / "k2_remote.py")]
-    for _ in range(tries):
-        time.sleep(2.0)
-        if subprocess.run(remote + ["fs", "check"], capture_output=True, env=k2_lock.child_env()).returncode == 0:
-            return subprocess.run(remote + ["fs", "restore", str(dest)], env=k2_lock.child_env()).returncode
-    print(f"the app did not answer; restore later with: {' '.join(remote[1:])} fs restore {dest}", file=out)
-    return 1
 
 
 def build_parser():
@@ -1264,14 +1461,28 @@ def build_parser():
     p_flash.add_argument("--backup-dir", help="where the pre-flash backup goes (default: runs/k2-backup-<UTC time>); "
                                               "the K2_BACKUP_*.zip lands next to it")
     p_flash.add_argument("--no-reboot", action="store_true", help="Do not reboot device after commit")
-    p_flash.add_argument("--restore", action="store_true",
-                         help="when the image overwrote an older settings volume, write it back once the app answers")
+    p_flash.add_argument("--restore-native", metavar="BACKUP",
+                         help="for going back to the original firmware: before the flash, write the native data area "
+                              "(0x080E0000..0x08100000) back from BACKUP, a backup directory or K2_BACKUP_*.zip made "
+                              "before this firmware's 0x080CB000 layout ran (refused for an image of this firmware)")
+    p_flash.add_argument("--any-backup", action="store_true",
+                         help="with --restore-native: skip the check that BACKUP predates this layout")
     p_flash.add_argument("--monitor", action="store_true", help="Immediately monitor device logs after flashing")
     p_flash.add_argument("--timeout", type=float, default=0, help="Stop monitoring after N seconds (0 for indefinite)")
     p_flash.add_argument("--auto-dfu", action="store_true",
                          help="If the app is running, ask it to enter the bootloader first (no button needed)")
     p_flash.add_argument("--dfu-reset", choices=["sys", "iwdg"], default="sys",
                          help="With --auto-dfu: how the app resets into the bootloader (default sys)")
+
+    # restore-native
+    p_native = subparsers.add_parser(
+        "restore-native", help="write the native data area (0x080E0000..0x08100000) back from a backup, on a K2 in "
+                               "the bootloader with the original firmware installed, then reboot")
+    p_native.add_argument("backup", help="backup directory or K2_BACKUP_*.zip made before this firmware's "
+                                         "0x080CB000 layout ran")
+    p_native.add_argument("--any-backup", action="store_true", help="skip the check that BACKUP predates this layout")
+    p_native.add_argument("--no-reboot", action="store_true", help="stay in the bootloader afterwards")
+    p_native.add_argument("--path", help="Target device path")
 
     # reboot
     p_reboot = subparsers.add_parser("reboot", help="Reboot K2 out of DFU mode into meter mode")
@@ -1328,7 +1539,19 @@ def run(args, log):
             sys.exit(1)
         return
 
-    if args.command in ("probe", "backup", "flash") and not (args.command == "flash" and args.auto_dfu):
+    native = None
+    if getattr(args, "restore_native", None) or args.command == "restore-native":
+        try:
+            native = load_native_backup(args.restore_native if args.command == "flash" else args.backup,
+                                        any_backup=args.any_backup)
+            if args.command == "flash" and is_our_firmware(Firmware.load(args.file).app):
+                raise ValueError("--restore-native is for going back to the original firmware; this image is this "
+                                 "firmware, whose next boot formats its volume over the native area")
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            print(f"Native restore refused: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    if args.command in ("probe", "backup", "flash", "restore-native") and not (args.command == "flash" and args.auto_dfu):
         try:
             msg = app_running_message(enumerate_all(), args.command, False)
         except Exception:
@@ -1385,14 +1608,9 @@ def run(args, log):
             print(f"Package: v{fw.version} (released {fw.date_str}), {len(fw.app)} bytes, {len(fw.erase_addresses)} sectors")
             print(f"Programming K2 at {transport.path.decode('latin1', errors='replace')}...")
             bdir = Path(args.backup_dir) if args.backup_dir else default_backup_dir()
-            ident = flash_with_backup(updater, fw, bdir, no_backup=args.no_backup, auto_reboot=not args.no_reboot)
+            ident = flash_with_backup(updater, fw, bdir, no_backup=args.no_backup, auto_reboot=not args.no_reboot,
+                                      native=native)
             print(f"\nFlashing completed and verified! {upgrade_line(ident.current_version, fw.version)}")
-            carried = bdir / "fs"
-            if args.restore and not args.no_reboot and (carried / "manifest.json").exists():
-                transport.close()
-                print("\nWaiting for the app to restore the old settings volume...")
-                if restore_after_boot(carried):
-                    sys.exit(1)
 
             if args.monitor and not args.no_reboot:
                 transport.close()
@@ -1412,6 +1630,16 @@ def run(args, log):
                                 print(text, end='', flush=True)
                 finally:
                     mon_transport.close()
+
+        elif args.command == "restore-native":
+            print(f"Writing the native area back from {native.source}")
+            rows = updater.restore_native(native)
+            print(native_summary(rows, native))
+            if any(r["result"] == "refused" for r in rows):
+                sys.exit(1)
+            if not args.no_reboot:
+                proto.command(23)
+                print("Device rebooted.")
 
         elif args.command == "reboot":
             print(f"Sending reboot command to K2 at {transport.path.decode('latin1', errors='replace')}...")

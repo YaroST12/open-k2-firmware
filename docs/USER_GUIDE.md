@@ -676,10 +676,10 @@ The browser dashboard `tools/web/k2.html` (run `make web`, open http://localhost
 
 What is saved and what is restored:
 
-- The **recovery image** holds the firmware and stops before the volume this firmware uses for its own data (starts at 0x080B3000). Restoring puts the firmware back and leaves that data alone.
-- The device's **native data area** (settings and e-marker records, 0x080E0000) is saved in `native_nvram.bin` but **never restored** by the page.
+- The **recovery image** holds the firmware and stops before the volume this firmware uses for its own data (starts at 0x080CB000). Restoring puts the firmware back and leaves that data alone.
+- The device's **native data area** (settings and e-marker records, 0x080E0000..0x08100000) is saved in `native_nvram.bin` and `flash.bin`. This firmware's volume runs over it, so its first boot formats over those pages. The page does not write them back; the Python flasher does, when you go back to the original firmware (below).
 - `manifest.json` has `backup_kind` (`full`, `app-only` or `partial`) and the SHA-256 of `native_nvram.bin`.
-- If the bootloader refuses reads above 0x080E3000, the backup is marked **partial**: everything it served was read twice and compared, and the page and the command line say that the device-storage part is missing. The flash still goes on, because the flashers never write above the application area.
+- If the bootloader refuses reads above 0x080E3000, the backup is marked **partial**: everything it served was read twice and compared, and the page and the command line say that the device-storage part is missing. The web page still flashes; `k2_flasher.py flash` refuses to flash this firmware then, because its volume would run over the part that is missing (`--no-backup` overrides).
 - The advanced option "application area only" (Python: `--app-only`) reads 0x08000000..0x080E3000 and says so in the result.
 
 **The K2 shows a WRONG APP or does not boot, or stays in the bootloader:**
@@ -690,9 +690,11 @@ What is saved and what is restored:
 
 The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware or by the flashers.
 
+**Going back to the original firmware:** keep the full backup made before this firmware's 0x080CB000 layout first ran (the one the first flash onto it made). Run `python3 tools/k2_remote.py factory-wipe --confirm` (it leaves the K2 in the bootloader), then straight away `python3 tools/k2_flasher.py flash ORIGINAL.k2 --restore-native <that backup folder or ZIP>` writes 0x080E0000..0x08100000 back (only the 2 KB sectors that differ, each read back) and then flashes the original firmware. If the original firmware is already on the K2, hold **MINUS** while plugging in and run `python3 tools/k2_flasher.py restore-native <backup>`. A backup taken after this layout ran is refused (its native area holds our volume). A sector the bootloader does not take is listed and stops the flash. Not yet checked on hardware: whether the bootloader writes above 0x080E0000.
+
 ## Erase this firmware's data
 
-`python3 tools/k2_remote.py factory-wipe --confirm` (needs HID on) erases this firmware's volume and its legacy pages, reads them back as erased, and leaves the K2 in the bootloader for another `.k2`. It exits non-zero and stays in the app if any erase fails. It does not touch the bootloader or the native data area. Flash the next image straight away; do not replug first.
+`python3 tools/k2_remote.py factory-wipe --confirm` (needs HID on) erases this firmware's volume and debug ring (0x080CB000..0x080FF800), reads them back as erased, and leaves the K2 in the bootloader for another `.k2`. It exits non-zero and stays in the app if any erase fails. It does not touch the bootloader; the native pages inside that range are left erased (`restore-native` puts them back). Flash the next image straight away; do not replug first.
 
 ## Where things are stored
 

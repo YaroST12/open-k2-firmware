@@ -5,17 +5,14 @@
 // and the stop rules (tests/test_factory_wipe.cpp). The real environment is in src/core/remote.cpp
 // (remote command FACTORY_WIPE, tools/k2_remote.py factory-wipe).
 //
-// What is erased: every 2 KB sector of the littlefs volume (k2::flash kFsBase..kFsEnd, 90 sectors; on a grown volume
-// also the run kFsRunBase..kFsRunEnd, 55 more), plus the sectors of the legacy raw-store range (kStoreBase..kStoreEnd,
-// 56 candidates, outside the run when grown) that carry the signature of one of our old stores
-// (k2/core/legacy_proof.hpp). The device storage area (0x080E0000 up) is never touched except for those pages: unknown
-// content stays, byte for byte, and the two kept pages (flash::kKeptPages) are never listed. The bootloader, the
-// 0x08003000 info page and the application are not in the list, and k2::flash refuses them anyway.
+// What is erased: every 2 KB sector of the littlefs volume and the debug ring (k2::flash kFsBase..kRingEnd,
+// 0x080CB000..0x080FF800, 105 sectors). That range covers the native pages 0x080E0000..0x080E3FFF; the original
+// device storage is put back from a backup with tools/k2_flasher.py restore-native, not here. The kept top page
+// (flash::kKeptPages), the bootloader, the 0x08003000 info page and the application are not in the list, and
+// k2::flash refuses them anyway.
 //
-// Order: unmount the volume (nothing writes after the erase), pick the legacy sectors that are ours (before
-// the first erase, since erasing a page can remove the proof of another), erase the volume ascending and then
-// the legacy sectors descending through the guarded store erase, read every listed sector back (all 0xFF),
-// then clear this firmware's backup registers. The first failing erase stops the run; a failed verify is
+// Order: unmount the volume (nothing writes after the erase), erase the sectors ascending through the guarded
+// store erase, read every sector back (all 0xFF), then clear this firmware's backup registers. The first failing erase stops the run; a failed verify is
 // reported with the count and the first bad sector. In both cases the backup registers stay and the caller
 // must NOT enter DFU.
 #pragma once

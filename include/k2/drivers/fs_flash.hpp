@@ -22,19 +22,13 @@ bool rings_ready();
 
 void open_stores();
 
-enum class Rings : std::uint8_t { On, NotFree, LegacyPending, Off, CardsPending };
+enum class Rings : std::uint8_t { On = 0, Off = 3 };   // MEMORY rings byte; 1, 2, 4 were states of the old grow
 struct Storage {
     Rings rings = Rings::Off;
     std::uint32_t addr = 0;
 };
 Storage storage();
 
-struct ReclaimResult {
-    std::uint8_t outcome = 0;
-    std::uint8_t sectors = 0;
-    std::uint32_t addr = 0;
-};
-ReclaimResult reclaim(bool confirm);
 fsmaint::Check check();
 fsmaint::Scrub scrub();
 

@@ -27,22 +27,21 @@ Flash layout: the bootloader owns `0x08000000..0x08003800`; the application is l
 
 ## First contact with a new K2 (read before the first flash)
 
-The area `0x080E0000..0x08100000` holds data that was on the unit before this firmware: settings, e-marker
-records, assets. This firmware never erases or programs it, except for legacy pages that carry this project's own
-old signature. Before flashing anything onto a new unit:
+The area `0x080E0000..0x08100000` holds data that was on the unit before this firmware: settings and e-marker
+records. Since c1b80557 this firmware's volume (`0x080CB000..0x080F7800`) and debug ring (`..0x080FF800`) run over
+it, so its first boot formats over those pages. The full backup taken before that is what puts them back
+(`k2_remote.py factory-wipe --confirm`, then `k2_flasher.py flash ORIGINAL.k2 --restore-native <backup>`; README
+"Going back to the original firmware"). Before flashing anything onto a new unit:
 
 1. Put the K2 in DFU (hold MINUS while plugging in USB), then `python3 tools/k2_flasher.py probe` must report a
    confirmed K2.
 2. `python3 tools/k2_flasher.py backup <DIR outside the repo>` (full by default; `flash` also backs up first unless `--no-backup`). Exit 0 = the whole 1 MB was read twice and
    compared. Exit 3 = the bootloader refused above some address (`manifest.json`: `last_readable_address`,
-   `refused_at`): the dump is partial.
-3. If partial: `python3 tools/k2_flasher.py flash build/open_k2.k2` (this firmware never writes that area, so it
-   is safe before the dump), enable USB HID in Tools > USB link, replug (left port, C-to-A cable), then
-   `python3 tools/k2_remote.py flash-dump <DIR outside the repo>` (writes the device-storage dump, two passes
-   compared).
-4. Keep the dump safe (copy it off the machine). Only then use the firmware normally.
+   `refused_at`): the dump is partial, and `flash` refuses this firmware after it.
+3. Keep the dump safe (copy it off the machine). Only then use the firmware normally.
 
-Whether the bootloader serves reads above 0x080E3000 is unverified, hence step 3.
+Reads up to 0x08100000 are proven by complete full backups; whether the bootloader erases and writes above
+0x080E0000 (`restore-native`) is not yet checked on hardware.
 
 ## How to work
 

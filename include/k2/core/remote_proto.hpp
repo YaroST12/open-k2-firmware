@@ -194,10 +194,9 @@
 //   0x33 FACTORY_WIPE req magic(4) = 57 49 50 45 ("WIPE", u32 0x45504957) [reset(1)]
 //                                    rsp err(1) sectors(2) erased(2) verified(2) failed(2) first_fail(4) status(1)
 //                                    Wipes this firmware's flash data (k2/core/factory_wipe.hpp): unmounts the
-//                                    file system, erases every 2 KB sector of the littlefs volume (90 sectors) and
-//                                    only those pages of the legacy range that carry the signature of one of our old
-//                                    stores (sectors = volume + those); the native storage pages are never
-//                                    touched. Reads them all back, clears
+//                                    file system, erases every 2 KB sector of the littlefs volume and the debug ring
+//                                    (0x080CB000..0x080FF800, 105 sectors; it covers the native pages, which
+//                                    k2_flasher.py restore-native puts back). Reads them all back, clears
 //                                    this firmware's backup registers, then enters DFU exactly like DFU_ENTER (reset:
 //                                    0 sys / 1 iwdg). The reply is sent first (it takes a few seconds: the host
 //                                    must wait). err 0 = wiped and verified, the DFU entry follows; 1 = an erase
@@ -210,8 +209,8 @@
 //                                    Read-only window into the pre-existing device storage,
 //                                    0x080E0000..0x08100000 (kFlashDumpBase/End), len 1..48 (kFlashDumpMax). The
 //                                    data is read straight from the memory-mapped flash; nothing is erased,
-//                                    programmed or confirmed. For dumping a unit that has never run this
-//                                    firmware when the bootloader does not serve that area (tools/k2_remote.py flash-dump). BadLength unless the
+//                                    programmed or confirmed. On the 0x080CB000 layout that area is the volume;
+//                                    the dump was meant for a unit before it, when the bootloader does not serve that area (tools/k2_remote.py flash-dump). BadLength unless the
 //                                    payload is exactly 5 bytes; BadArg for len 0 or > 48 or a window outside the area.
 //   0x35 BOOT_INFO   req part(1) off(2)   rsp part(1) off(2) total(2) n(1) data(n)
 //                                    How THIS boot decided its mode (k2/core/bootinfo.hpp), RAM only, read-only, valid in every mode.
@@ -832,13 +831,7 @@ static_assert(kSvoocAsksHeader + kSvoocAskBytes * svooc::kAsksMax <= kMaxRspPayl
 // native]; err is k2::store::Err (0 = Ok), count the saved cables, slot the new cable number (low byte).
 constexpr uint8_t kStoreList = 0, kStoreSaveEmarker = 1, kStoreSaveLog = 3;
 constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4;
-// Op 4 reclaim (k2/core/fs_grow.hpp reclaim()): [4] counts only, [4, 1] erases (the user's confirm; Busy while the ports
-// are busy). rsp [outcome (fsgrow::Reclaim), sectors, addr u32]: 6 bytes. Erased: reboot to grow.
-constexpr uint8_t kStoreReclaim = 4;
-struct ReclaimInfo {
-    uint8_t outcome = 0, sectors = 0;
-    uint32_t addr = 0;
-};
+// Op 4 (reclaim, freed the run for the old volume grow) is retired with the single 0x080CB000 volume: it answers BadArg.
 // Op 5 scrub (k2/core/fs_maint.hpp scrub(): both stores repacked, dirty free blocks erased; Busy while the ports are busy)
 // rsp [ok, erased u16, merged, dups, tmps, used u16, total u16]: 10 bytes. Op 6 check, read-only (any time):
 // rsp [ok, floor_ok, used u16, total u16, then cards and saved cables: files, records u16, bad, blocks]: 16 bytes.
@@ -846,7 +839,7 @@ constexpr uint8_t kStoreScrub = 5, kStoreCheck = 6;
 using FsScrubInfo = fsmaint::Scrub;
 using FsCheckInfo = fsmaint::Check;
 constexpr size_t kFsScrubBytes = 10, kFsCheckBytes = 16;
-// Op 7 put (k2/core/fs_put.hpp, `k2_remote fs restore`): [7, 0] begin, [7, 1, off u32, bytes] chunk, [7, 2, total u32, path]
+// Op 7 put (k2/core/fs_put.hpp, `k2_remote fs put`): [7, 0] begin, [7, 1, off u32, bytes] chunk, [7, 2, total u32, path]
 // commit. rsp [err] (k2::fsput::Err). Busy while a run or tool owns the link or the stores' work area is leased.
 constexpr uint8_t kStorePut = 7, kPutBegin = 0, kPutChunk = 1, kPutCommit = 2;
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
@@ -1541,7 +1534,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::DebugEprInfo, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugEeprom, ShellKind::Ops, shell_ops(2, 3)},
-    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreReclaim, kStoreScrub)},
+    {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreScrub)},
     {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete, kCardsSetId)},
     {Cmd::EmLib, ShellKind::Ops, shell_ops(kEmSave, kEmDelete, kEmRename, kEmSpoof, kEmLearn)},
     {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline)},
@@ -2627,18 +2620,6 @@ template <Backend B>
     switch (cmd) {
     case Cmd::Store:
         if (p.empty()) return reply_bad_len(f);
-        if constexpr (requires { backend.fs_reclaim(true); }) {
-            if (p[0] == kStoreReclaim) {
-                if (p.size() > 2) return reply_bad_len(f);
-                if (p.size() == 2 && p[1] != 1) return reply_bad_arg(f);
-                if (p.size() == 2 && backend.ports_busy()) return reply_status(f, Status::Busy);
-                const ReclaimInfo i = backend.fs_reclaim(p.size() == 2);
-                f.buf[0] = i.outcome;
-                f.buf[1] = i.sectors;
-                wr32(f.buf + 2, i.addr);
-                return reply_ok(f, 6);
-            }
-        }
         if constexpr (requires { backend.fs_check(); backend.fs_scrub(); backend.fs_busy(); }) {
             if (p[0] == kStoreCheck || p[0] == kStoreScrub) {
                 if (p.size() != 1) return reply_bad_len(f);
