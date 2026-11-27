@@ -13,7 +13,7 @@ room left after the hot block; the rest of the cold code keeps the link order (-
 
 Rank, from the first link's map, "nm -S -n" and the GCC call graph (-fcallgraph-info, tools/stack_depth.py):
   0  lambdas of hot-block functions (gate step "hot" fails when one lies past the window), then cold code the
-     interrupt handlers reach (tools/stack_depth.py ISR_ROOTS, direct calls: interrupt latency)
+     interrupt handlers reach (tools/stack_depth.py source_tiers, direct calls: interrupt latency)
   1+ the call distance from the hot block (direct calls); within a distance: poll / tick / service / on_message entry
      points first, then callees of K2_HOT-marked functions (.text.hot.*, the hand-picked set rather than the bulk name
      pins), then the number of callers one step closer (more first), the size class (bit length: smaller first), the name
@@ -29,7 +29,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from gate import slow_hot_lambdas  # noqa: E402
-from stack_depth import ISR_ROOTS, ci_files, load_text  # noqa: E402
+from stack_depth import ci_files, load_text, source_tiers  # noqa: E402
 
 DENY = re.compile(r"^_ZN2k27systick8delay_(us|ms)E")
 ENTRY = re.compile(r"(4poll|4tick|7service|10on_message)E")     # per-tick / per-message entry points (mangled)
@@ -111,7 +111,8 @@ def rank(sections, funcs, syms, edges):
                     dist[t] = dist[f] + 1
                     nxt.append(t)
         frontier = nxt
-    isr, todo = set(ISR_ROOTS), list(ISR_ROOTS)
+    roots = sorted(h for _, hs in source_tiers()[0] for h in hs)    # the handlers with a priority write
+    isr, todo = set(roots), list(roots)
     while todo:
         for t in edges.get(todo.pop(), ()):
             if t not in isr:
