@@ -880,7 +880,11 @@ int ResultGrid::sync_dots() {
         } else {
             draw_run_mark(surf_, dot_cell_, false);
             spent += run_mark_px(dot_cell_.w, dot_cell_.h);
-            if (valid_[dot_slot_] && ((vd_[dot_slot_] >> (3 * dot_k_)) & 7u) == run) set_vd(dot_slot_, dot_k_, pend);
+            const unsigned was = (vd_[dot_slot_] >> (3 * dot_k_)) & 7u;
+            if (valid_[dot_slot_] && was == run) set_vd(dot_slot_, dot_k_, pend);
+            // A framed finished cell (a passed PD level) the rows moved on from before draw_some repainted it: the wipe left the
+            // ground colour on its fill, so its row repaints.
+            else if (was != pend) valid_[dot_slot_] = false;
         }
         dot_on_ = false;
     }
@@ -889,7 +893,9 @@ int ResultGrid::sync_dots() {
         draw_run_mark(surf_, want, true);
         spent += run_mark_px(want.w, want.h);
         dot_on_ = true; dot_cell_ = want; dot_slot_ = wslot; dot_k_ = wk; dot_hit_ = want_hit;
-        set_vd(wslot, wk, run);
+        // A pending cell has the Running look once its rim is on; any other (a passed PD level the spec stage frames) still shows its
+        // old verdict, so draw_some repaints it as the rows say (the same pixels a full repaint gives).
+        if (((vd_[wslot] >> (3 * wk)) & 7u) == pend) set_vd(wslot, wk, run);
     }
     return spent;
 }

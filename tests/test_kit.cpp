@@ -1108,6 +1108,7 @@ struct DotModel {
     uint8_t n[16] = {};
     int run = 0;
     bool cur = false;   // a finished cell shows its current (its row grows taller: the shape changes, not the core)
+    int frame = -1;     // this cell reads Running whatever its verdict (the spec stage framing a passed PD level)
     int cell0(int row) const { int c = 0; for (int i = 0; i < row; i++) c += n[i]; return c; }
 };
 void dot_fn(void *ctx, int i, kit::ResultRowSpec &out) {
@@ -1119,7 +1120,7 @@ void dot_fn(void *ctx, int i, kit::ResultRowSpec &out) {
     const int base = m->cell0(i);
     for (int k = 0; k < out.n; k++) {
         const int g = base + k;
-        out.cells[k] = {g < m->run ? kit::Verdict::Pass : g == m->run ? kit::Verdict::Running : kit::Verdict::Pending, kLabels[(g + k) % 5], m->cur && g < m->run ? "1.5A" : ""};
+        out.cells[k] = {g == m->frame ? kit::Verdict::Running : g < m->run ? kit::Verdict::Pass : g == m->run ? kit::Verdict::Running : kit::Verdict::Pending, kLabels[(g + k) % 5], m->cur && g < m->run ? "1.5A" : ""};
     }
 }
 }  // namespace
@@ -1190,6 +1191,30 @@ static void test_result_grid_sync_dots_while_rows_change_shape() {
         g.show(want);
         g.draw_some(1 << 20);
         CHECK_EQ(one_rim(100, 222) > 0, true);
+    }
+}
+
+// The frame lands on finished (passed) cells and leaves them, with or without a draw_some between the moves: once the frame is
+// gone and draw_some has run, the pixels equal a fresh paint (the frame's wipe never leaves the ground colour on a green fill).
+static void test_result_grid_frame_on_passed_cells() {
+    DotModel m;
+    m.rows = 3; m.run = 100;   // every cell passed
+    for (int i = 0; i < 3; i++) m.n[i] = 4;
+    for (int between = 0; between < 2; between++) {
+        kit::ResultGrid g;
+        lcd::fill(kBase);
+        m.frame = -1;
+        g.init(kSurf, 100, 222, dot_fn, &m);
+        g.set_count(m.rows);
+        g.draw();
+        const auto fresh = snap();
+        for (int f : {1, 6, 2, -1}) {
+            m.frame = f;
+            g.sync_dots();
+            if (between) g.draw_some(1 << 20);
+        }
+        g.draw_some(1 << 20);
+        CHECK_EQ(changed_in(snap(), fresh, 0, 240), 0);
     }
 }
 
@@ -1887,6 +1912,7 @@ int main() {
     test_result_grid_budgeted();
     test_result_grid_sync_dots();
     test_result_grid_sync_dots_while_rows_change_shape();
+    test_result_grid_frame_on_passed_cells();
     test_hero();
     test_hero_tail();
     test_tables();

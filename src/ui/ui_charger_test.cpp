@@ -2726,6 +2726,8 @@ const ct::Step *shown_step(const ct::Runner &runner, ct::Step &scratch) {
         scratch = ct::spec_step(sp);
         for (const ct::Step &s : steps)   // the PDO word of the plan row at the point's position (the limit, the sweep's range)
             if (s.group == ct::Group::Pd && !s.hunt && s.pos == sp.pos && s.pdo) { scratch.pdo = s.pdo; break; }
+        // No such row (PPS not picked, yet the stage walks its APDO): the word from the list the engine takes its levels from
+        if (const auto &caps = fusb302::caps(); !scratch.pdo && sp.pos && sp.pos <= caps.num_pdos) scratch.pdo = caps.pdos[sp.pos - 1u].raw;
         return &scratch;
     }
     case ct::Interlude::Probe: return nullptr;
@@ -2857,9 +2859,9 @@ Win window_of(const ct::Runner &r, const ct::Step *st) {
     }
     if (const ct::WalkLive w = r.walk_live(); w.active) return {w.set_mv, r.band_now(), true, true, w.base_mv >= 0};
     if (st && il == ct::Interlude::None) return {static_cast<int>(st->mv), r.band_now(), runview::bounds_as_offsets(*st), true, false};
-    if (st && il == ct::Interlude::Spec && st->mv) {
+    if (st && il == ct::Interlude::Spec && st->mv) {   // judged once the point has settled the way a row does (Runner::spec_settled)
         const int t = st->mv, m = static_cast<int>(pd::spec::band_mv(st->mv));
-        return {t, {t - m, t + m, true}, runview::bounds_as_offsets(*st), true, true};
+        return {t, {t - m, t + m, true}, runview::bounds_as_offsets(*st), true, r.spec_settled()};
     }
     if (st && il == ct::Interlude::Ceiling) {
         const ct::PassBand b = ct::pass_band(*st);

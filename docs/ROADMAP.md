@@ -112,6 +112,11 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   Ramp (5 V to 20 V, 100 mV per 100 ms tick) `ui.painting()` stays true on all 150 frames and the unsettled hero shows a
   half-painted value (2.090 W for 56.7 W, runs/trend-fix/png/before/flow_ramp.png). Likely the whole-cell slice restarting on
   each sweep-scale change (`sweep_epoch_` in the cell base); unconfirmed. Check on hardware with a PPS ramp.
+- **PD spec engine: Overvoltage stop on a slow PPS fall** (2026-11-28, host only, not HW verified): with VBUS following at 6 V/s
+  (an unloaded output) through the whole spec stage, the PPS series stops on Overvoltage after the 11 -> 3.3 V move. Reading: a
+  measured move that misses its band calls `go()` (src/pdspec/engine.cpp, PpsNext), which re-arms `allowed_mv_` from the snapshot's
+  new contract (3.3 V) while VBUS is still near 10.4 V, so the guard (+10 % +1 V, 3 polls) trips. Candidate: keep the higher of
+  `allowed_mv_` and the new level until VBUS is in band. `test_a_spec_point_is_judged_once_settled` ramps only its fall and drop phases.
 - **Running panel differs from a whole render mid-run** (2026-11-27, host, present on 0299bed3): `test_ui_paint_census`
   oracle check at ct.t40 (1367 px) and ct.t50 (202 px), on 32fbb9d0 also ct.t60 (609 px, x 125..153 y 164..184): the delta line and the hero / window line just after a request.
   Settles later; reported, not failed (`exactness_check` skips `ct.t` labels).
@@ -1528,6 +1533,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   a Results range line; the pass-band test at literal edges; the Running docs. Text -112 B, bss 0 vs 0299bed3. Still open:
   a fixed PD spec point repaints the whole ladder; the probe's cells show the last row's cell; a spec point is judged from
   the hero's first beat (a slow 28 -> 5 V fall can flash red); rot1-3 spec / probe renders show other points.
+  Follow-up (`k2/spec-probe-fixes`, 98c4b448 + 8651bc47, 2026-11-28; host tests and ARM build only, **not HW verified**): a spec
+  level point is judged once settled like a row (`Runner::spec_settled`: contract Ready on its level + VBUS in vSrcNew for 500 ms,
+  or the 12 s Requesting timeout; a 20 mV series step keeps it); a spec point with no plan row takes its PDO from the source list
+  (limit, one ladder scale per APDO); a frame on a passed cell repaints it (incremental = full repaint); the host harness holds a
+  spec point (slow output ramp, late Accept) so fixed points get the row checks, and spec renders show one point per kind in all
+  four rotations. Interludes frame no cell on every tick (the framed probe cell did not reproduce on the host: test only). Text
+  +184 B, bss 0 vs 3fd323b9. Still open: a fixed PD spec point repaints the whole ladder. Check on K2: a Deep run through the
+  spec stage (no red Δ / bound / needle while a 28 -> 5 V fall settles, green after), a Custom run with PPS off (spec PPS points
+  read `NA max`, ladder still), the probe's cells unframed.
 
 - **Running view: the PPS/AVS step walk shows its level** (`k2/running-view`, e55b48a9 + a24c0144, 2026-11-27; host tests and ARM build only,
   **not HW verified**). Superseded on screen by the ladder layout above (graph, `◎`, `tail_fits` gone; `walk_live`, the walk
