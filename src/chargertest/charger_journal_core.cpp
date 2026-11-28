@@ -139,36 +139,6 @@ std::size_t encode_attempt(std::span<std::uint8_t> out, std::size_t idx, std::ui
     return finish_record(out, Type::Attempt, kAttemptPayload);
 }
 
-std::size_t encode_spec(std::span<std::uint8_t> out, const specsec::Result& s) {
-    std::array<std::uint8_t, specsec::kWireBytes> w{};
-    specsec::to_wire(s, w);
-    std::uint8_t* p = out.data() + 4;
-    std::memset(p, 0, kSpecPayload);
-    std::memcpy(p, w.data(), w.size());
-    return finish_record(out, Type::Spec, kSpecPayload);
-}
-
-std::size_t encode_spec_detail(std::span<std::uint8_t> out, const specsec::Result& s) {
-    std::array<std::uint8_t, specsec::kDetailBytes> w{};
-    specsec::to_detail_wire(s, w);
-    std::memcpy(out.data() + 4, w.data(), w.size());
-    return finish_record(out, Type::SpecDetail, kSpecDetailPayload);
-}
-
-std::size_t encode_spec_detail_tail(std::span<std::uint8_t> out, const specsec::Result& s) {
-    std::array<std::uint8_t, specsec::kDetailTailBytes> w{};
-    specsec::to_detail_tail_wire(s, w);
-    std::memcpy(out.data() + 4, w.data(), w.size());
-    return finish_record(out, Type::SpecDetailTail, specsec::kDetailTailBytes);
-}
-
-std::size_t encode_spec_apdo(std::span<std::uint8_t> out, const specsec::Apdo& a) {
-    std::array<std::uint8_t, specsec::kApdoWireBytes> w{};
-    specsec::to_apdo_wire(a, w);
-    std::memcpy(out.data() + 4, w.data(), w.size());
-    return finish_record(out, Type::SpecApdo, kSpecApdoPayload);
-}
-
 void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
     using namespace charger_test;
     switch (t) {
@@ -190,8 +160,6 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
     case Type::Attempt:
         if (!r.found || p.size() != kAttemptPayload) return;
         r.attempt_index = detail::get16(p.data()); r.attempts = p[2];
-        break;
-    case Type::Spec: case Type::SpecDetail: case Type::SpecDetailTail: case Type::SpecApdo:   // the PD spec stage left the charger test: old records are skipped
         break;
     case Type::Finish:
         if (r.found) { r.unfinished = false; r.phase = Phase::None; }
@@ -251,7 +219,7 @@ Journal::Journal(fs::Fs& f) : fs_(f) { forget(); }
 
 void Journal::replay(Replay& r) const {
     reset(r);
-    std::array<std::uint8_t, kReadRecord> b{};
+    std::array<std::uint8_t, kMaxRecord> b{};
     std::size_t n = 0;
     const fs::Err he = fs_.read_file(kHeaderPath, b, n);
     if (he != fs::Err::Ok) {
@@ -278,9 +246,7 @@ void Journal::replay(Replay& r) const {
     if (r.phase != Phase::None && r.phase_index < r.count)
         for (std::size_t k = 0; k < r.count; ++k) if (si.order[k] == r.phase_index) { r.phase_index = k; break; }
     detail::apply_order({r.steps.data(), r.count}, si.order.data());
-    static constexpr const char* const kSmallPaths[] = {"/jr/rs.rec", "/jr/at.rec", "/jr/sp.rec", "/jr/spd.rec", "/jr/spx.rec", // k2-plain: fs path
-                                                        "/jr/sa1.rec", "/jr/sa2.rec", "/jr/sa3.rec", "/jr/sa4.rec", "/jr/fin.rec"}; // k2-plain: fs path
-    static_assert(specsec::Apdos{}.r.size() == 4, "one range file per Apdos entry");
+    static constexpr const char* const kSmallPaths[] = {"/jr/rs.rec", "/jr/at.rec", "/jr/fin.rec"}; // k2-plain: fs path
     for (const char* path : kSmallPaths) read_small(path, b, r);
     conclude(r);
 }
@@ -584,7 +550,7 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
 }
 
 [[gnu::noinline]] void Journal::replay_phase(Replay& r, const std::array<std::size_t, kSections>& base, const SectionInfo& si,
-                                             std::array<std::uint8_t, kReadRecord>& b) const {
+                                             std::array<std::uint8_t, kMaxRecord>& b) const {
     std::size_t n = 0;
     if (fs_.read_file("/jr/ph.rec", b, n) != fs::Err::Ok || n < 4) return; // k2-plain: fs path
     scan({b.data(), n}, [&](Type t, std::span<const std::uint8_t> p) {
@@ -604,7 +570,7 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
     });
 }
 
-bool Journal::read_small(const char* path, std::array<std::uint8_t, kReadRecord>& b, Replay& r) const {
+bool Journal::read_small(const char* path, std::array<std::uint8_t, kMaxRecord>& b, Replay& r) const {
     std::size_t n = 0;
     if (fs_.read_file(path, b, n) != fs::Err::Ok || n < 4) return false;
     bool any = false;
