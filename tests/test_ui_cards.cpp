@@ -18,6 +18,9 @@
 #include "ui_stubs.h"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/text.hpp"
+#include "k2/ui/trunc.hpp"
+#include "k2/core/scratch.hpp"
+#include <optional>
 
 using namespace k2;
 namespace rc = report_card;
@@ -461,6 +464,54 @@ static void test_spec_with_steps() {
     CHECK_EQ(p.row(), 0);
     ui.on_button(Button::Minus, ButtonEvent::Short, 72000);
     ui.tick(72050);
+    stub_cards_reset();
+}
+
+// The section header on the FIRST paint after scrolling into it reads the card's tally, never the empty "0P" (stale spec_no_).
+static std::string g_cap;
+static void on_cap(const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_cap.append(s); g_cap.push_back('\n'); }
+static void test_spec_header_first_paint() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    const auto steps = stepsfx::example_100w();
+    ct::Evidence ev;
+    ev.wire_rev = 3; ev.num_pdos = 6; ev.flags = ct::PpsOffer; ev.cable_mv = 50000; ev.cable_ma = 5000;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0x6B8A1F3C, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 100},
+                           {.fw = 0x0FCB3128, .boots = 41, .uptime_s = 905}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "Stepped");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    rc::Card seed = c;
+    CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+    for (const int round : {0, 1}) {
+        Ui &ui = open_cards(80000 + round * 5000);
+        CardsPage &p = *ui.cards_page();
+        uint32_t t = 80200 + round * 5000;
+        ui.tick(t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        ui.tick(t += 50);
+        CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+        g_cap.clear();
+        trunc::set_text_hook(on_cap);
+        {
+            // Round 0: the scroll lands while the arena is held (a screenshot streams): nothing may paint a tally of 0.
+            std::optional<scratch::Lease> held;
+            if (round == 0) held.emplace("test.shot");
+            for (int i = 0; i < 80 && p.mode() == CardsPage::Mode::Detail; i++) {
+                ui.on_button(Button::Plus, ButtonEvent::Short, t += 10);
+                ui.tick(t += 5);
+            }
+            CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+            for (int i = 0; i < 4; i++) ui.tick(t += 50);
+            if (round == 0) CHECK_EQ(g_cap.find("PD SPEC  0P") == std::string::npos, true);
+        }
+        for (int i = 0; i < 6; i++) ui.tick(t += 50);   // released: the section fills in without another key
+        trunc::set_text_hook(nullptr);
+        CHECK_EQ(g_cap.find("PD SPEC  30P") != std::string::npos, true);   // the first paint after the scroll
+        CHECK_EQ(g_cap.find("PD SPEC  0P") == std::string::npos, true);
+    }
     stub_cards_reset();
 }
 
@@ -935,6 +986,7 @@ int main() {
     test_page();
     test_spec_section_page();
     test_spec_with_steps();
+    test_spec_header_first_paint();
     test_tools_hub_lists_cards();
     test_sheet_wrap();
     test_sheet_never_overflows();

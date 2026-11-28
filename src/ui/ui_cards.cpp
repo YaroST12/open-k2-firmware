@@ -1169,6 +1169,8 @@ void CardsPage::paint_spec() {
     const Surface &c = ctx_.content;
     if (nums_[idx_] != grid_no_) load_cur();   // not when the section holds the steps' room: load_cur would read them over it
     load_spec(cur_no_);
+    // A held scratch arena (a screenshot's strips) refuses the read: draw nothing rather than "0P" with empty rows, and rebuild next tick.
+    if (!spec_no_ && scratch::held()) { content_sig_ ^= 1u; return; }
     row_ = std::clamp(row_, 0, int(specsec::kToolCells) - 1);
     unsigned n[3] = {};
     if (spec_no_) cards_spec_counts(spec_w(), n);
