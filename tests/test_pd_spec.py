@@ -105,7 +105,7 @@ int main() {
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
     std::printf("const %ld %ld %u\n", long(kNever), long(kOpenLimit), unsigned(kBlobHeader));
     std::printf("fam %u %u %u\n", unsigned(kFamAll), unsigned(kFamNew), unsigned(kFamCaps));
-    for (int i = 0; i <= int(kCableVendor); i++) std::printf("cable %d\n", i);
+    for (int i = 0; i <= int(kCableRefused); i++) std::printf("cable %d\n", i);
 }
 """
 
@@ -361,6 +361,23 @@ class Reboot(unittest.TestCase):
         self.assertEqual(pd_spec.poll_state(run, 90000, 800), "reboot")            # uptime went back
         self.assertEqual(pd_spec.poll_state({"state": "idle"}, 1000, 3000), "reboot")   # a run never reads idle once started
         self.assertEqual(pd_spec.poll_state(run, None, 3000), "running")
+        # The START's wait for the charger is a run in progress; a refusal after it reads idle with the start byte that says no.
+        self.assertEqual(pd_spec.poll_state({"state": "waiting", "start": "ok"}, 1000, 3000), "running")
+        self.assertEqual(pd_spec.poll_state({"state": "idle", "start": "no PD source"}, 1000, 3000), "refused")
+        self.assertEqual(pd_spec.poll_state({"state": "idle", "start": "ok"}, 1000, 3000), "reboot")
+
+    def test_status_waiting_flag(self):
+        p = bytearray(17)
+        p[10] = 2
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["state"], st["start"]), ("waiting", "ok"))
+        self.assertIn("waiting for the charger", kr.render_pdspec({"pdspec": st}))
+        p[0] = 1
+        self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "running")   # the flag only reads on an idle block
+        p[10] = 0
+        p[0] = 0
+        p[2] = 2
+        self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "idle")
 
     def test_family_times(self):
         seen = [("Transitions", 0), ("PPS/AVS", 40), ("PPS timeout", 400), ("Detach", 430)]

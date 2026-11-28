@@ -289,9 +289,16 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(g_stub.ra_at_first_rd, 1);   // the Ra went on before the Rd edge
     CHECK_EQ(g_stub.rd_run, true);
     CHECK_EQ(g_stub.run_owner, true);
+    {   // the remote sees the wait: Idle with bit1 (a poll that read plain Idle would call it a reboot)
+        const PdSpecSession::Status w = s.status(g_now);
+        CHECK_EQ(int(w.state), int(PdSpecSession::State::Idle));
+        CHECK_EQ(int(w.flags), 2);
+        CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
+    }
     run(ui, 4000);
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), true);
+    CHECK_EQ(int(s.status(g_now).flags & 2), 0);
     CHECK_EQ(g_stub.ra_on, true);   // the run keeps the identity
     s.cancel();
     finish(ui);

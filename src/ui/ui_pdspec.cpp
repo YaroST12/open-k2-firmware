@@ -509,6 +509,7 @@ std::uint16_t PdSpecSession::blob_len() const {
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
     s.start = last_start_;
+    if (waiting_) { s.flags = 2; return s; }   // the wait is no run, and the result of an earlier one is not this START's
     if (!started()) return s;
     const sc::Engine& e = *engine_;
     s.state = e.running() ? State::Running : State::Finished;

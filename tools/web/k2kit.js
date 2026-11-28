@@ -441,6 +441,7 @@ var K2Kit = (function () {
   // The status block (k2proto decodePdSpecStatus) as one footer line and its tone.
   function specProgress(st) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
+    if (st.state === "waiting") return { tone: "info", text: "Waiting for the charger." };
     if (st.state === "running") {
       return { tone: "info", text: "Running: " + st.family + ", " + st.item + " of " + st.items + ", " + clock(st.elapsed_s) + ", " + st.fails + " failed." };
     }

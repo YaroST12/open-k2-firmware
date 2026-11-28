@@ -95,7 +95,7 @@ public:
         std::uint8_t start = 0;                // pdspec::StartResult of the last start() call
         std::uint8_t family = 0, item = 0, items = 0, families = 0;
         std::uint8_t fails = 0, passes = 0, skips = 0;
-        std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed
+        std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed; bit1: waiting for the charger (state reads Idle)
         std::uint16_t score = 0, elapsed_s = 0, blob_len = 0;
     };
     Status status(std::uint32_t now_ms) const;

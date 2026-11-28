@@ -40,7 +40,7 @@ FAM_BITS = [(0x1, "fixed", "Fixed steps"), (0x2, "pps", "PPS walk"), (0x4, "pps-
             (0x1000, "r33", "Caps R3.3")]
 FAM_NEW = 0x8000        # pdspec::kFamNew
 FAM_ALL = 0x9FFF        # pdspec::kFamAll
-CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor"]   # pdspec kCable*: Unset, Off, A3, A5, Epr, Vendor
+CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"]   # pdspec kCable*: Unset, Off, A3, A5, Epr, Vendor, Refused (spoof not presented)
 STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the status block and the blob header)
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}

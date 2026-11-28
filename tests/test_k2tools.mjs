@@ -158,6 +158,10 @@ test("pdspec: the 17-byte status block", () => {
   assert.deepEqual([s.fails, s.passes, s.skips, s.release_unconfirmed, s.score, s.elapsed_s, s.blob_len], [3, 12, 1, true, 300, 90, 832]);
   assert.equal(s.families_text, "Transitions, PPS/AVS, PPS timeout, EPR timeout, Hard Reset, Detach");
   assert.throws(() => P.decodePdSpecStatus(new Uint8Array(16)), /too short/);
+  // bit1 of flags on an idle block: the START is waiting for the charger (reads "waiting", not a reboot)
+  const w = P.decodePdSpecStatus(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]));
+  assert.equal(w.state, "waiting");
+  assert.equal(P.decodePdSpecStatus(Uint8Array.from([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0])).state, "running");
 });
 
 test("pdspec: start needs confirm, sends op families flags; stop and status are single ops", async () => {
@@ -279,8 +283,8 @@ test("pdspec: the family, cable and tool tables are the firmware's own", () => {
   const m = /kFamFixed = 1, kFamPps = 2, kFamPpsTimeout = 4, kFamEprTimeout = 8, kFamReset = 16, kFamDetach = 32,\s*kFamAvs = 64, kFamEprAvs = 128, kFamCaps = 0x1F00, kFamNew = 0x8000;/.exec(res);
   assert.ok(m, "the kFam constants moved: update PDSPEC_FAM_BITS");
   assert.deepEqual(P.PDSPEC_FAM_BITS.map((f) => f[0]), [1, 2, 4, 8, 16, 32, 64, 128, 0x100, 0x200, 0x400, 0x800, 0x1000]);
-  assert.match(res, /kCableUnset = 0, kCableOff = 1, kCable3A = 2, kCable5A = 3, kCableEpr = 4, kCableVendor = 5;/);
-  assert.equal(P.PDSPEC_CABLES.length, 6);
+  assert.match(res, /kCableUnset = 0, kCableOff = 1, kCable3A = 2, kCable5A = 3, kCableEpr = 4, kCableVendor = 5, kCableRefused = 6;/);
+  assert.equal(P.PDSPEC_CABLES.length, 7);
   const tool = readFileSync(path.join(here, "../include/k2/chargertest/spec_tool.hpp"), "utf8").replace(/\/\/[^\n]*/g, "");
   const camel = (k) => k.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
   const enumOf = Object.fromEntries(P.PDSPEC_CHECKS.map((c) => [c.key, camel(c.key).replace(/^Eavs/, "EAvs").replace("Src", "Src").replace("Safe0v", "Safe0V").replace("Ps", "Ps")]));

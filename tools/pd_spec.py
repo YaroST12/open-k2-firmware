@@ -48,11 +48,14 @@ def load_saved(path):
 
 def poll_state(st, up_prev, up_now):
     """What one poll says about the run: "reboot" when the K2's uptime went back or it reads idle after a start (a reboot comes back
-    as a plain passive boot with no run and no result), "running", or "ended"."""
+    as a plain passive boot with no run and no result), "running" (also the START's wait for the charger), "refused" (idle with a
+    start byte that says no: the wait gave up) or "ended"."""
     if up_prev is not None and up_now is not None and up_now < up_prev:
         return "reboot"
+    if st["state"] == "waiting":
+        return "running"
     if st["state"] == "idle":
-        return "reboot"
+        return "reboot" if st.get("start", "ok") == "ok" else "refused"
     return "running" if st["state"] == "running" else "ended"
 
 
@@ -132,7 +135,7 @@ def cmd_run(a):
             link = kr.RemoteLink(kr.open_transport(a.path), 1.0)
             up = up0 = kr.cmd_ping(link, None)["uptime_ms"]
             st = kr.pdspec_status(link)
-            if st["state"] == "running":
+            if st["state"] in ("running", "waiting"):
                 print("a run is already in progress; `pd_spec.py stop` ends it", file=sys.stderr)
                 return 2
             link.tap = frames.append
@@ -143,7 +146,7 @@ def cmd_run(a):
                 return 2 if "busy" in str(e).lower() else 3
             finally:
                 link.tap = None
-            if st["start"] != "ok" or st["state"] != "running":
+            if st["start"] != "ok" or st["state"] not in ("running", "waiting"):
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3
             print(f"started: {st['families_text']}", file=sys.stderr)
@@ -170,6 +173,9 @@ def cmd_run(a):
                 continue
             how = poll_state(st, up, up_now)
             up = up_now
+            if how == "refused":
+                print(f"start refused: {st['start']}", file=sys.stderr)
+                return 3
             if how == "reboot":
                 print(f"K2 REBOOTED during the run (uptime {up_now / 1000:.1f} s, {time.monotonic() - t0:.0f} s after the start at "
                       f"uptime {up0 / 1000:.1f} s): the result is lost; stop and investigate", file=sys.stderr)
