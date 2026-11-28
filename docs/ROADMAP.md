@@ -109,7 +109,6 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   set: the sink answers a re-announce in Requesting / Transition only while held (tSenderResponse Hard Reset otherwise).
 
 ## Current bugs
-- **PD Spec Review reads "Charger none yet" after a run** (2026-11-29, 1.3.0-401): the Charger row is empty after a finished run, although the source caps are still known (num_pdos 6). Before the first run it shows "PD 20V3A".
 
 - **Results grid may keep a stale partial row after an incremental paint** (2026-11-28, host, unconfirmed): on k2/pdo-order, while
   the stub answered Get_Revision with Busy (the spec stage started 3 s later; that stage is gone since `k2/pdspec-tool`, re-check the stale-row case on a Deep run without it), `test_ui_paint_census` scenario `ct.results` ended
