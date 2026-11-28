@@ -5739,9 +5739,14 @@ static void test_spec_points_without_pps_rows_take_the_apdo() {
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
 // no rating, and a charger that answers no handshake. The source follows each request (the hold-out scene asks 1.5 V below it).
-static unsigned g_hs_rot = 0, g_hs_dumped = 0;
+static unsigned g_hs_rot = 0, g_hs_dumped = 0, g_ufcs_dumped = 0;
 static void dump_handshake_at_start(int proto) {
     vooc_detects(proto);
+    if (proto == int(k2::fc::Proto::Ufcs) && !(g_ufcs_dumped >> g_hs_rot & 1u)) {   // the UFCS window: its chip, no pill over the body
+        g_ufcs_dumped |= 1u << g_hs_rot;
+        char nm[48]; std::snprintf(nm, sizeof nm, "running_ufcs_window_rot%u", g_hs_rot);
+        dump_screen(nm);
+    }
     if (handshake_words(proto).empty() || (g_hs_dumped >> g_hs_rot & 1u)) return;
     g_hs_dumped |= 1u << g_hs_rot;
     char nm[48]; std::snprintf(nm, sizeof nm, "running_handshake_rot%u", g_hs_rot);
