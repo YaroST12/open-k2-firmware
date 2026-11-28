@@ -189,6 +189,14 @@ static void test_detail_rows() {
     s.clear();
     spectext::detail_value(0, 9, skip, s, col);
     CHECK_COND(s.view() == "Skip");
+    // Skip and pending: every value reads dim, the Count "0" and the not-judged rows included.
+    for (const specsec::Cell &nj : {skip, cell_of(sc::Verdict::Pending, 0, 0)}) {
+        for (int row = 0; row <= 6; row++) {
+            s.clear(); col = 0;
+            spectext::detail_value(row, 9, nj, s, col);
+            CHECK_EQ(int(col), int(kDim));
+        }
+    }
     // An inferred limit is reported, never judged: Unverified.
     s.clear();
     spectext::detail_value(0, static_cast<int>(sc::Check::PpsSettle), cell_of(sc::Verdict::Unverified, 0, 40), s, col);

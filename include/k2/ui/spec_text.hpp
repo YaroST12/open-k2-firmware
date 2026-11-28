@@ -215,9 +215,9 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
                 const std::int32_t soft = is_caps(check) ? sc::caps_soft(static_cast<sc::Check>(check)) : 0;
                 if ((c.value & soft) && (c.value & ~soft)) s.put(K2_P(", 1 note"));
             }
-            else { s.put(measured ? "-" : "0"); if (measured) color = kDim; }
+            else { s.put(measured ? "-" : "0"); color = kDim; }   // a skipped or not-yet-seen check counts nothing: dim like its siblings
             return;
-        case 4: s.put_u32(c.fails); color = c.fails && judged ? kCaution : kText; return;
+        case 4: s.put_u32(c.fails); color = c.fails && judged ? kCaution : judged ? kText : kDim; return;
         case 5:
             if (!measured) { s.put("none"); color = kDim; return; }
             if (!c.detailed()) { s.put("-"); color = kDim; return; }
@@ -226,7 +226,7 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
         case 6: {
             const std::uint32_t pts = judged ? static_cast<std::uint32_t>(d.weight) * c.fails : 0;
             s.put_u32(pts);
-            color = pts ? kCaution : kText;
+            color = pts ? kCaution : judged ? kText : kDim;
             return;
         }
         default: return;
