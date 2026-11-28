@@ -820,7 +820,7 @@ pseudo-row, `Changes` (`N changed`), follows the units when the run saw the sour
 ### PD spec section (retired from the Deep run)
 
 The Deep run has no spec stage any more: `State::Spec`, the stage's Running ladder rows, its grid section and `spec_planned` are gone, and
-the Deep preset's step count is the Pd, sweep and range steps only. The 41 PD spec checks are the **Tools > PD Spec** page
+the Deep preset no longer counts a spec stage in its steps. The 41 PD spec checks are the **Tools > PD Spec** page
 (`docs/PD_SPEC_CHECK.md`; `PdSpecSession` + `PdSpecPage`), which runs them on a charger the same way: Review, Waiting, Running, Results, Detail.
 Its results go on the same charger card in their own section ("PD SPEC", the card's section header; the list tail reads T, S or T+S for a
 charger test, a spec run or both) and Charger results shows the section. A run's journal no longer records spec rows: journal format 6 skips an

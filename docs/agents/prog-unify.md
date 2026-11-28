@@ -1,6 +1,6 @@
 # Prog-unify: one pass over each PPS / AVS APDO in a Deep run
 
-Status: implemented on branch k2/prog-unify (2026-11-19); layout B, the cover pass and EPR AVS on k2/prog-unify-b (see "Follow-up").
+Status: **historical since 2026-11-28**: the Deep run's spec stage this describes was retired (the checks are Tools > PD Spec, `k2/pdspec-tool`); the charger test's own PPS / AVS passes stand. Was: implemented on branch k2/prog-unify (2026-11-19); layout B, the cover pass and EPR AVS on k2/prog-unify-b (see "Follow-up").
 Goal (user, 2026-11-19): a Deep charger-test run touches each PPS / AVS APDO once.
 
 ## Today

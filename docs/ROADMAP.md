@@ -110,7 +110,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 ## Current bugs
 
 - **Results grid may keep a stale partial row after an incremental paint** (2026-11-28, host, unconfirmed): on k2/pdo-order, while
-  the stub answered Get_Revision with Busy (the spec stage started 3 s later), `test_ui_paint_census` scenario `ct.results` ended
+  the stub answered Get_Revision with Busy (the spec stage started 3 s later; that stage is gone since `k2/pdspec-tool`, re-check the stale-row case on a Deep run without it), `test_ui_paint_census` scenario `ct.results` ended
   307 px off a whole render, in the grid's partly visible last row. With the stub answering Ok (timing as before) it is exact, so
   the fix was in the stub, not the page; the incremental path that missed the row is not found. Reproduce: make
   `request_revision()` in tests/ui_stubs.cpp return `pd::Err::Busy` and run the census.
@@ -1525,7 +1525,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   gets one. Deep no longer runs a spec stage (`State::Spec`, its Running rows, grid section, journal spec records and the
   `0x0B` spec forms 6 / 7 / 9 / 11, and 8 under SPECROWS, which now answer total 0); remote 0x5A and the `k2_remote` spec commands read the tool.
   A self-powered K2 is refused (`StartResult::SelfPowered`). Also 52816df8: an optional fixed voltage fails from a reported R3.2. Text / data / bss vs
-  143c5f13: 775344 / 4 / 110476 before, 775172 / 4 / 109460 after (text -172 B, bss -1016 B; peak +10976 B at the page commit, paid back by the stage's removal).
+  143c5f13: 775344 / 4 / 110476 before, 775172 / 4 / 109460 after (text -172 B, bss -1016 B; peak +10976 B at the card-section commit d7382559, paid back by the stage's removal in b232701e / 412f08fa).
   Packed-text bug found by the renders (a cell cut K2_P text at its packed length: "Fixed st"), fixed in 09d8bde1 with a pixel test. Renders:
   runs/pdspec-tool/png/ (`pdspec_*_r0..3`, `cards_spec_*`, `sheet_portrait.png`, `sheet_landscape.png`). Provisional picks (user reviews):
   R3.3 rules in Caps, Lab family names, no Families page, grouping B (no Steps stage), min / elapsed / max for the keep-alive and reset
@@ -1541,7 +1541,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   3.2 or later; with 3.1 or no answer it is a note (grid "PDO ord", footer "note, R3.2 rule", detail "Note"). No RMDO from the run ->
   one Get_Revision before the stage's first family. Card format 15 (forms 29 / 30), journal section 115 B (old records load), rows
   file unchanged; tools, web and site decode it (`docs/PD_SPEC_CHECK.md` "PDO order", `docs/QR_SHARE.md` format 15). Renders:
-  runs/pdo-order/png/pdo_order_*.png. Text +1812 B, bss +52 B vs 7f4c1169. Check on K2: a Deep run on the UGREEN X865 (PPS + SPR AVS): the "PDO
+  runs/pdo-order/png/pdo_order_*.png. Text +1812 B, bss +52 B vs 7f4c1169. Check on K2 (now Tools > PD Spec, the Deep stage is gone; the card section replaces the grid cell): a PD Spec run on the UGREEN X865 (PPS + SPR AVS): the "PDO
   ord" cell is Fail when its RMDO says 3.2 or later, else Note, or in order when its AVS comes first; at most one Get_Revision in
   the Black Box, before the first spec family; the card link and `ct_start.py` summary carry the cell; no Soft or Hard Reset after the Get_Revision
   (`source_reset`); heartbeat `stack_free` during the stage; a card and Last results saved before the flash still open.
@@ -1557,7 +1557,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   readings: 100 W GaN brick Fixed NOTE "12V optional" PDO 3, AVS FAIL "15-20V want 5A" PDO 7, PPS FAIL "9V Prog barred" PDO 6;
   UGREEN X865 PPS "9V Prog barred" PDO 5 (rest fit); Anker IQ3 PPS "15V Prog barred" PDO 5; 140 W EPR: Fixed NOTE "12V optional",
   PPS "9V Prog barred", EPR fits. Also: packstore `cut()` no longer indexes one past a full 1280 B image (host assert only). Renders:
-  runs/pdo-order/png/caps_avs_*.png. Text +3044 B, bss +148 B vs 22454a4c. Check on K2: Deep runs on the UGREEN X865 and the Anker
+  runs/pdo-order/png/caps_avs_*.png. Text +3044 B, bss +148 B vs 22454a4c. Check on K2 (now Tools > PD Spec): runs on the UGREEN X865 and the Anker
   IQ3: the four cells read as above (Note when the source says R3.1), the detail Limit names the PDP basis, `ct_start.py` summary and
   the card link carry the words; a card and a journal saved by 1.3.0-336 still open; heartbeat `stack_free` during the stage.
 - **PD spec: USB PD R3.3 caps rules** (`k2/pd-r33`, c4e2bfc4 + b7d8c068 + b9d647ae on a46ce384, 2026-11-28; host tests and ARM build only, **not HW verified**).
@@ -1579,7 +1579,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   caches; now held across `invalidate()`), and the grid outline on a finished cell left its green fill (`sync_dots`).
   `exactness_check` covers `ct.t*` (red 3 of 18 before). A rezoom keeps its row diff through needle moves: a fixed PD spec
   point 7985 -> 1443 px of ladder paint, a row 11015 -> 5710 px. Census ct.* -11.6 % px (all scenarios 6.70 M -> 6.48 M).
-  Text +360 B, bss +64 B (g_ui). Check on K2: a Deep run's spec stage (the framed cell in the Running look); a mid-step
+  Text +360 B, bss +64 B (g_ui). Check on K2: (moot since `k2/pdspec-tool`: the Deep spec stage is gone) a Deep run's spec stage (the framed cell in the Running look); a mid-step
   screenshot shows a judged Δ (a newer reading on a due beat is fine) and the next one no dim Δ; a mid-run rotation;
   heartbeat `stack_free` after the run. Seen on host, unchanged by this branch: a sweep point that moves in the latch's tick
   pairs the new point with the last reading (red Δ for one beat).
@@ -1886,8 +1886,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   `k2_remote pd attach` before each run): (1) `pd_spec.py run --charger NAME --confirm` twice; `k2_remote ping` uptime covers each run
   (no reboot); every family ends at 5 V (`[PDSPEC] item` lines, VBUS back at 5 V after each); the second run's verdicts
   agree with the first's; (2) a run with only Transitions, BACK on the K2 mid-run -> footer `Stopped`, VBUS at 5 V,
-  remaining checks `run stopped` / `not reached`; (3) a K2 powered by the charger is refused (`K2 runs on this
-  charger`); (4) no PPS / no EPR -> those families skip with `no PPS` / `no EPR`; (5) heartbeat `stack_free` not lower
+  remaining checks `run stopped` / `not reached`; (3) a K2 powered by the charger is refused (the page: `K2 powered by charger`, START dim); (4) no PPS / no EPR -> those families skip with `no PPS` / `no EPR`; (5) heartbeat `stack_free` not lower
   than before; (6) screenshots of Results and Detail in all four rotations show no clipped text; (7) the saved blobs
   become host fixtures under `tests/fixtures/pdspec/`.
 - **PD Stress page** (Tools > PD Stress, k2/pdstress-ui, built and host-tested only; `docs/UI_DESIGN.md` 4.5). Setup

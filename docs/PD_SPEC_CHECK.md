@@ -335,7 +335,7 @@ and leaves VBUS at 0 V, and a second run needs `pd attach` again (hardware 2026-
 ## Use
 
 On the K2 the checks are **Tools > PD Spec**. The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
-slams, the keep-alive silences, the K2's Hard Reset and the detach gap. It needs a PD source on the port and no load; a K2 powered by the
+slams, the keep-alive silences, the K2's Hard Reset and the detach gap. START waits for the charger to show its PD source caps (the Waiting page) and the port must carry no load; a K2 powered by the
 charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tooling below (`pd_spec.py`, `k2_remote pd-spec`, the web Spec check page)
 starts the same run.
 
@@ -352,8 +352,7 @@ Running rows, its grid section and the journal's spec rows are gone; see `docs/C
   (the transition walk), PPS, AVS, Timeout (the PPS and EPR keep-alives), Reset (the observer, the K2's Hard Reset, the detach). A cell is a
   `specsec::Cell` (verdict, fail count, worst value, limit, count, place), so `spec_text.hpp` words it the same way everywhere.
 - **Card:** a Done run's section goes on the charger's card (`report_card::hw::put_spec`; `kToolWireBytes` a blob; a
-  Stopped or refused run is not saved). A charger with no card gets one from the identity the run brings; only the newest `kMaxSpecCards`
-  such cards are kept. The card's section header reads "PD SPEC" beside "CHARGER TEST", the list tail T, S or T+S, and Charger results
+  Stopped or refused run is not saved). A charger with no card gets one from the identity the run brings; only the `kMaxSpecCards` newest cards keep a PD SPEC section, and a card's removal or eviction takes its section along. The card's section header reads "PD SPEC" beside "CHARGER TEST", the list tail T, S or T+S, and Charger results
   shows the section from the same grid painters.
 - **Remote:** `Cmd::PdSpec` (0x5A) starts, reads and stops the run (the `k2_remote pd-spec` forms); `BusyWhy::PdSpec` (12) names it as the owner
   of the port, so the charger test, PD Stress and the page's own START refuse while it goes on. The charger-test `0x0B` spec forms (6, 7, 9, 11, and
