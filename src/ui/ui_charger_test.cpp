@@ -209,6 +209,8 @@ constexpr std::string_view kLinesOpenFooter = "Open: flip or data cable";   // k
 static_assert(kLinesOpenFooter.size() <= static_cast<size_t>(kFooterCells), "the lines-open footer is wider than the footer line");
 constexpr std::string_view kNotOfferedFooter = "Not offered by charger";   // k2-plain: size() checked below; the "No offer" row, never a skip
 static_assert(kNotOfferedFooter.size() <= static_cast<size_t>(kFooterCells), "the not-offered footer is wider than the footer line");
+// The footer pill paints font 12 in the 208 px body less 24 px: kFooterChars (27, the reach + counts bound) fits it (30 cells).
+static_assert(result_layout::kFooterChars * kLabelAdv <= 208 - 24, "a kFooterChars footer is wider than the footer pill");
 const char* detail_name(const ct::Step& s) { return ct::reason_words(s); }
 // A skipped or never-run step measured nothing worth showing: the voltage it carries is the source's idle level, not a reading.
 bool measured_shown(const ct::Step& s) {
