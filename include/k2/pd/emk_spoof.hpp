@@ -151,5 +151,6 @@ struct MiAuthCfg {
 inline constexpr MiAuthCfg kMiAuthDefault{.on = true, .key = 7, .trailing = 0, .half = 0, .reply = 1, .payload = 0};
 void set_mi_auth(const MiAuthCfg& c);
 MiAuthCfg mi_auth();
+std::uint32_t mi_answered();   // cable-auth challenges answered since arm() (replies() also counts identity / row / policy answers)
 
 }  // namespace k2::emk_spoof

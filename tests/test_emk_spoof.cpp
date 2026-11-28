@@ -371,8 +371,17 @@ static void test_mi_cable_auth_follows_the_vid() {
     sent.clear();
     CHECK_EQ(emk_spoof::arm(rec_clone), emk_spoof::Err::Ok);
     hook(0x528F, {ch, 20});
-    CHECK_EQ(sent.size(), 1); CHECK_EQ(emk_spoof::replies(), 1);
+    CHECK_EQ(sent.size(), 1); CHECK_EQ(emk_spoof::replies(), 1); CHECK_EQ(emk_spoof::mi_answered(), 1);
     emk_spoof::disarm();
+    {   // the outcome counts challenges only: a Discover Identity answer is a reply, not an auth
+        const std::uint8_t di[4] = {0x01, 0xA0, 0x00, 0xFF};
+        CHECK_EQ(emk_spoof::arm(emrec::builtin_cable(emrec::kXiaomi6aId)), emk_spoof::Err::Ok);
+        hook(0x108F, {di, 4});
+        CHECK_EQ(emk_spoof::replies(), 1); CHECK_EQ(emk_spoof::mi_answered(), 0);
+        hook(0x528F, {ch, 20});
+        CHECK_EQ(emk_spoof::replies(), 2); CHECK_EQ(emk_spoof::mi_answered(), 1);
+        emk_spoof::disarm();
+    }
     for (const emrec::Record& r : {emrec::builtin_cable(emrec::kOnePlusId), sample(2)}) {
         sent.clear();
         CHECK_EQ(emk_spoof::arm(r), emk_spoof::Err::Ok);
