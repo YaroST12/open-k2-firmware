@@ -1520,6 +1520,20 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   ord" cell is Fail when its RMDO says 3.2 or later, else Note, or in order when its AVS comes first; at most one Get_Revision in
   the Black Box, before the first spec family; the card link and `ct_start.py` summary carry the cell; no Soft or Hard Reset after the Get_Revision
   (`source_reset`); heartbeat `stack_free` during the stage; a card and Last results saved before the flash still open.
+- **PD spec: caps power rules** (`k2/pdo-order`, 00bcc98d + cfa1230e on 22454a4c, 2026-11-28; host tests and ARM build only, **not HW
+  verified**). Four Deep spec cells after the PDO order, weight 3 each, gated like it (fail from a reported R3.2, else a note):
+  `pdp_fixed` (Table 3.1-3.3 fixed set per PDP), `pdp_avs` (SPR AVS beside 15 V, max 15 / 20 V, currents = the fixed PDOs'),
+  `pdp_pps` (Table 3.4 Prog per PDP, RoundDown current, 5 A cable), `pdp_epr` (20 V 5 A at 100 W, a PPS source keeps 20 V fixed and
+  Prog, EPR AVS PDP). PDP from the SCEDB when read, else the largest PDO (detail Limit "PDP 100W, ext" / "PDOs"). Grid "Fix PDP" /
+  "AVS PDP" / "PPS PDP" / "EPR PDP", the cell names the finding and the want ("15-20V want 5A"), At "PDO 7". 32 cells: journal detail
+  split into spd.rec + spx.rec (remote 0x0B [11]), card format 16 (form 31 + cell count; notes keep their place); old journals,
+  cards and firmware still read. 12 V fixed reads as not allowed at any PDP (`docs/PD_SPEC_CHECK.md` "Caps power rules"). Host
+  readings: 100 W GaN brick Fixed FAIL "12V not allowed" PDO 3, AVS FAIL "15-20V want 5A" PDO 7, PPS FAIL "9V Prog barred" PDO 6;
+  UGREEN X865 PPS "9V Prog barred" PDO 5 (rest fit); Anker IQ3 PPS "15V Prog barred" PDO 5; 140 W EPR: Fixed "12V not allowed",
+  PPS "9V Prog barred", EPR fits. Also: packstore `cut()` no longer indexes one past a full 1280 B image (host assert only). Renders:
+  runs/pdo-order/png/caps_avs_*.png. Text +3044 B, bss +148 B vs 22454a4c. Check on K2: Deep runs on the UGREEN X865 and the Anker
+  IQ3: the four cells read as above (Note when the source says R3.1), the detail Limit names the PDP basis, `ct_start.py` summary and
+  the card link carry the words; a card and a journal saved by 1.3.0-336 still open; heartbeat `stack_free` during the stage.
 
 - **Running: whole render = panel, ladder rezoom diff** (`k2/running-exact`, 560d3bcc..c0e6a43f on 3fd323b9, 2026-11-28; host
   tests and ARM build only, **not HW verified**). Fixes the "Running panel differs from a whole render mid-run" bug
@@ -1820,7 +1834,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   page and its Ui binding compile-checked only until the next full test run; `docs/PD_SPEC_CHECK.md`). No-load
   conformance pass: fixed-level pairs up and down, PPS 20 mV steps, PPS and EPR keep-alive timeouts, Hard Reset and detach
   recovery, 21 checks judged against named spec limits, pass / fail / skip and a penalty score (0 = ideal); remote 0x5A,
-  `k2_remote pd-spec`, `tools/pd_spec.py`. The polite part (Transitions, PPS / AVS, source reset, PDO order: 28 checks) also runs as the
+  `k2_remote pd-spec`, `tools/pd_spec.py`. The polite part (Transitions, PPS / AVS, source reset, PDO order, caps power rules: 32 checks) also runs as the
   stage of a Deep charger test (right after its PD unit) and fills a "PD spec" section of its results grid (k2/spec-in-deep, built only, host-tested;
   the Tools page is gone). Validate that on hardware with a Deep run (`ct_start.py --level deep`): the section appears, VBUS ends
   at 5 V, no Hard Reset in the Black Box. Validate
@@ -1949,7 +1963,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 | PD trigger (Request, PPS/AVS voltage, voltage-cap safety) | done | verified (lone charger) | `pd_sink` | HV |
 | PD limiter: forged Source_Capabilities clamped to P, inline | done (shell + Tools/LINK/Home UI, UI not verified on hardware) | verified 2026-11-23: Anker 100W -> K2 -> Xiaomi 55W bank, `pd-limit 10` mid-contract: 6 clamped PDOs sent, bank re-requested PDO3 15 V 0.66 A (9.9 W) 9 ms later, charger Accept + PS_RDY, no reset (runs/link-ui-2026-11-23/limiter2) | `pd_limiter`, `fusb302` | inline TX |
 | PPS step-down of a running contract | done | partial: small steps verified, a direct 21 V to 13 V step aborts at the +10 % guard | `pd_sink` | HV |
-| PD Spec Check: no-load conformance of the attached charger, 21 checks against named spec limits, score 0 = ideal; its polite 28 checks (with the PDO order) are a Deep charger-test section (`docs/PD_SPEC_CHECK.md`) | done, opt-in (`K2_PDSPEC=1`) | not verified (engine, protocol, tools and the Deep section host-tested; see Not verified) | `k2::pdspec`, `PdSpecSession`, `specsec` | HV |
+| PD Spec Check: no-load conformance of the attached charger, 21 checks against named spec limits, score 0 = ideal; its polite 32 checks (with the PDO order and the caps power rules) are a Deep charger-test section (`docs/PD_SPEC_CHECK.md`) | done, opt-in (`K2_PDSPEC=1`) | not verified (engine, protocol, tools and the Deep section host-tested; see Not verified) | `k2::pdspec`, `PdSpecSession`, `specsec` | HV |
 | Identify (identity, SVIDs, modes, sink caps) | done (an action of the Connection page) | verified (Pixel) | `pd_identify` | |
 | Connection page (`6 LINK`, reworked 2026-11-22) & `7 TOOLS` menu (`k2/link-ui-polish`): 10-stop ring (`1 HOME`..`6 LINK`..`7 TOOLS`..`10 K2`) with full-height 3-slice Overview (`CHARGER` / `CABLE` / `SINK`, consistent `W` hero + `W`/`V`/`A` including live inline power when attached mid-session, Direct Slice Focus, no permanent footer, provenance chips, bottleneck highlight, Cable `mΩ`) -> Slice Actions (merged `Read again` into pinned top `Reset & re-read` section handling mid-session inline 2-press Hard Reset, standalone K2-owned sink Hard Reset, and passive rescan + survey) -> Spec sheet; restored `7 TOOLS` (`Menu::Tools`, wire-ID compatible) with `Request voltage` and `Fast charge` moved to the top; backed by 800 ms offer settle gate + high-water offer latch (`pd_held`) and 600 ms debounced port sense | done (host tests & ARM `-Werror` build green) | not verified on hardware | `ui_connection_page`, `ui_connection`, `ui_ring`, `ui_tools`, `ui_pages`, `pd_held`, `held` | inline Hard Reset (2-press confirm, refused when bus-powered); follow-ups on `k2/link-source-tag` (not verified on hardware): S/P provenance letter fce4c350, no SELF with an inline phone e873a4ef, a new attach drops the last session a4331da9, stale slices with a LAST pill fdd119a8, PD3.x chip bdc9e463; 2026-11-23: the S/P letter and the LIVE/INLINE chips are dropped from the Overview (exceptions only, data and remote keep the source) |
 | Pixel replug after Identify | open | not verified | `pd_link`, `pd_identify` | |
