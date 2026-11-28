@@ -353,6 +353,45 @@ static void test_mi_cable_auth_reply() {
     emk_spoof::set_mi_auth(emk_spoof::kMiAuthDefault);
 }
 
+// Any identity that carries the Xiaomi VID (0x2717) answers the challenge - the built-in 6A and a saved clone of it with other VDOs
+// (cert stat, product, cable VDO) alike - and a non-Xiaomi VID (OnePlus, the sample) never does.
+static void test_mi_cable_auth_follows_the_vid() {
+    inline_mode = false; send_ok = true;
+    emk_spoof::set_mi_auth(emk_spoof::kMiAuthDefault);
+    const std::uint32_t w[5] = {0x27170104u, 0x11223344u, 0x55667788u, 0x99AABBCCu, 0xDDEEFF00u};
+    std::uint8_t ch[20];
+    for (unsigned i = 0; i < 5; i++)
+        for (int b = 0; b < 4; b++) ch[4 * i + b] = std::uint8_t(w[i] >> (8 * b));
+    const std::uint32_t clone[5] = {0xFF00A041, 0x1C002717, 0x00000123, 0x00010000, 0x00082052};   // Xiaomi VID, not the built-in
+    const emrec::Record rec_clone = emrec::make(clone, 2);
+    CHECK_COND(!(rec_clone == emrec::builtin_cable(emrec::kXiaomi6aId)));
+    CHECK_EQ(emrec::vendor_id(rec_clone), 0x2717);
+    CHECK_EQ(emrec::vendor_id(emrec::builtin_cable(emrec::kXiaomi6aId)), 0x2717);
+    CHECK_COND(emrec::vendor_id(emrec::builtin_cable(emrec::kOnePlusId)) != 0x2717);
+    sent.clear();
+    CHECK_EQ(emk_spoof::arm(rec_clone), emk_spoof::Err::Ok);
+    hook(0x528F, {ch, 20});
+    CHECK_EQ(sent.size(), 1); CHECK_EQ(emk_spoof::replies(), 1); CHECK_EQ(emk_spoof::mi_answered(), 1);
+    emk_spoof::disarm();
+    {   // the outcome counts challenges only: a Discover Identity answer is a reply, not an auth
+        const std::uint8_t di[4] = {0x01, 0xA0, 0x00, 0xFF};
+        CHECK_EQ(emk_spoof::arm(emrec::builtin_cable(emrec::kXiaomi6aId)), emk_spoof::Err::Ok);
+        hook(0x108F, {di, 4});
+        CHECK_EQ(emk_spoof::replies(), 1); CHECK_EQ(emk_spoof::mi_answered(), 0);
+        hook(0x528F, {ch, 20});
+        CHECK_EQ(emk_spoof::replies(), 2); CHECK_EQ(emk_spoof::mi_answered(), 1);
+        emk_spoof::disarm();
+    }
+    for (const emrec::Record& r : {emrec::builtin_cable(emrec::kOnePlusId), sample(2)}) {
+        sent.clear();
+        CHECK_EQ(emk_spoof::arm(r), emk_spoof::Err::Ok);
+        hook(0x528F, {ch, 20});
+        CHECK_EQ(emk_spoof::replies(), 0);
+        for (const auto& f : sent) CHECK_COND(f.size() < 11 || (std::uint32_t(f[7]) | (std::uint32_t(f[8]) << 8) | (std::uint32_t(f[9]) << 16) | (std::uint32_t(f[10]) << 24)) >> 16 != 0x2717u);
+        emk_spoof::disarm();
+    }
+}
+
 // Boot state: the cable-side answer is on with the default shape (key 7, trailing 0, digest half 0, mirrored reply, digest).
 static void test_mi_auth_boot_default() {
     const emk_spoof::MiAuthCfg c = emk_spoof::mi_auth();
@@ -431,5 +470,6 @@ int main() {
     test_run_scoped_arm();
     test_mi_cable_auth_reply();
     test_xiaomi_6a_answers_the_cable_challenge();
+    test_mi_cable_auth_follows_the_vid();
     return test_report("test_emk_spoof");
 }

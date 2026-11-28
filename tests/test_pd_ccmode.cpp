@@ -150,6 +150,19 @@ int main() {
         CHECK(!self_hold_wanted(3, false, false));    // a stale pair is no pin (never both lines)
         CHECK(kSelfHoldMa >= 500 && kSelfHoldMa <= 1000);   // modest operating current, the RDO max stays the PDO's
     }
+    {   // the Rd-off gap: one timer, one length
+        CHECK(kRdOffGapMs == 1000);
+        RdGap g;
+        CHECK(!g.active() && !g.over(5000));
+        g.begin(5000);
+        CHECK(g.active() && !g.over(5999) && g.over(6000) && g.over(9000));
+        g.cancel();
+        CHECK(!g.active() && !g.over(9000));
+        g.begin(0xFFFFFF00u);                          // wraps with the clock
+        CHECK(!g.over(0xFFFFFFFFu) && !g.over(0x2E7u) && g.over(0x2E8u));
+        g.arm();                                       // no clock at hand: counted from the first look
+        CHECK(g.active() && !g.over(100) && !g.over(1099) && g.over(1100));
+    }
     std::printf("test_pd_ccmode: %d checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;
 }

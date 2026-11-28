@@ -588,6 +588,7 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;   // the charger went away
     g_stub.model_units = false;   // an attach no longer brings VBUS back
     run(ui, 20000);
+    run(ui, 1100);   // the give-up's Rd-off gap
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
     const PdSpecSession::Status st = s.status(g_now);
@@ -830,6 +831,7 @@ void test_dark_source_gives_up_and_is_reattached_plainly() {
     CHECK_EQ(g_stub.rescan_requests, 0);
     CHECK_EQ(ui.wake_source(), false);     // the page's own wake stays refused during the wait
     run(ui, 20000);
+    run(ui, 1100);   // the give-up's Rd-off gap
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.rescan_requests, 0);
@@ -861,6 +863,11 @@ void test_back_in_a_dark_wait_reattaches_plainly() {
     CHECK_EQ(g_stub.pm.vbus_mv, 0);
     s.cancel();
     CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(g_stub.unit_attaches, 0);     // the Rd stays off for the gap (kRdOffGapMs), whatever the page does meanwhile
+    CHECK_EQ(g_stub.rd_run, false);
+    run(ui, 900);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    run(ui, 200);
     CHECK_EQ(g_stub.unit_attaches, 1);
     CHECK_EQ(g_stub.pm.vbus_mv, 5000);
     CHECK_EQ(g_stub.ra_on, false);
@@ -870,6 +877,39 @@ void test_back_in_a_dark_wait_reattaches_plainly() {
     CHECK_EQ(g_stub.force_line, 0);
     CHECK_EQ(g_stub.ra_run, false);
     CHECK_EQ(ui.pdspec_active(), false);
+}
+
+// The give-up's Rd-off gap is the shared one and belongs to nobody's page: a START inside it takes the line (the gap's attach never
+// fires on top of it), and so does a load latched inside it (an inline K2 never presents Rd on its own).
+void test_dark_gap_yields_to_a_new_owner_and_to_inline() {
+    for (int why = 0; why < 2; why++) {
+        warm_fixture();
+        g_stub.ra_dark = true;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, 500);
+        s.cancel();
+        CHECK_EQ(g_stub.unit_attaches, 0);
+        run(ui, 400);
+        if (why == 0) {
+            CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // another START inside the gap
+            CHECK_EQ(g_stub.rd_run, true);
+            const int attaches = g_stub.unit_attaches;
+            run(ui, 300);                                                              // the first gap would end here
+            CHECK_EQ(g_stub.unit_attaches, attaches);
+            s.cancel();
+        } else {
+            g_stub.inl = true; g_stub.link_inline = true; g_stub.pm.vbus_mv = 3000; g_stub.pm.current_ma = 500;   // a live sink: the link latches it
+            run(ui, 1500);
+            CHECK_EQ(g_stub.unit_attaches, 0);
+            CHECK_EQ(g_stub.rd_run, false);
+            g_stub.inl = false; g_stub.link_inline = false; g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0;
+            run(ui, 1500);
+            CHECK_EQ(g_stub.unit_attaches, 0);   // the episode is spent: nothing fires late
+        }
+    }
 }
 
 // A cold START (nothing was attached, the K2 darkened nothing) gets no wake, and its give-up stays as it was: Rd off.
@@ -912,6 +952,7 @@ int main() {
     test_warm_wait_up_give_up_keeps_the_rd_and_the_contract();
     test_dark_source_gives_up_and_is_reattached_plainly();
     test_back_in_a_dark_wait_reattaches_plainly();
+    test_dark_gap_yields_to_a_new_owner_and_to_inline();
     test_cold_wait_has_no_wake();
     return test_report("test_ui_pdspec_session");
 }

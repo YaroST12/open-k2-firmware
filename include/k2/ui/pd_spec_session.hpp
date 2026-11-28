@@ -156,9 +156,10 @@ private:
     void cable_real(std::uint8_t id);   // the physical cable's e-marker when one was read, else a 3 A / 20 V one, under this id
     bool spoofed() const { return cable_id_ >= pdspec::kCable5A && cable_id_ <= pdspec::kCableVendor; }   // an identity this tool presented
     void drop_cable();      // the spoof this tool armed goes off again
-    void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back
+    void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back (after the Rd-off gap)
+    void dark_gap_poll(std::uint32_t now);
     // The warm START's way back for a source the Ra blink left dark (a power bank), bounded to one plain wake and one Hard Reset: Gap =
-    // Ra and Rd off for kStartWakeGapMs, Plain = the Rd as `pd attach` presents it until the 5 V contract is back, Cable = the Ra armed
+    // Ra and Rd off for kRdOffGapMs, Plain = the Rd as `pd attach` presents it until the 5 V contract is back, Cable = the Ra armed
     // on the attached source and a Hard Reset sent, the source's SOP' request is awaited. None = the ordinary wait.
     enum class Wake : std::uint8_t { None, Gap, Plain, Cable };
     void wake_plain(std::uint32_t now);
@@ -194,7 +195,8 @@ private:
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.
     std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
     bool cable_own_ K2_BSS_ZERO;
-    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_slow_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);
+    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_slow_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);   // wait_pause_until_: the cable-read window
+    pd::RdGap gap_;   // the Rd-off gap before a plain attach: the retry's, the plain wake's, and a dark give-up's (it outlives the wait)
     pd::VbusWait wait_;
     Save save_ K2_BSS_INIT(Save::None);
     std::uint16_t card_no_ K2_BSS_INIT(0);
