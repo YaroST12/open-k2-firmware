@@ -1080,8 +1080,6 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
                              std::span<const result_layout::CompactLine>(p.compact_lines_.data(), p.compact_line_n_),
                              std::span<const charger_test::Step>(p.steps_.data(), p.steps_n_),
                              {},
-                             nullptr,
-                             false,
                              false,
                              true,
                              -1,

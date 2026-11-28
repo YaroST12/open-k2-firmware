@@ -5,7 +5,6 @@
 #include <span>
 
 #include "k2/chargertest/result_layout.hpp"
-#include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/sweep.hpp"
 #include "k2/ui/kit.hpp"
 
@@ -21,8 +20,6 @@ struct GridRowArgs {
     std::span<const result_layout::CompactLine> lines;
     std::span<const charger_test::Step> steps;
     ctsweep::View sweep_view{};
-    const specsec::Apdos *spec_apdo = nullptr;
-    bool spec_b = false;
     bool header = false;
     bool show_focus = true;
     int running_token = -1;

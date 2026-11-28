@@ -1624,17 +1624,6 @@ remote::Status Remote::pdspec_start(const remote::PdSpecStart &) { return remote
 void Remote::pdspec_stop() {}
 size_t Remote::pdspec_read(uint16_t, std::span<uint8_t>) { return 0; }
 #endif
-// Each range's spec cells are the charger test's (the Deep run's PD spec section).
-const specsec::Apdos& Remote::charger_test_spec_apdo() { return ui_.charger_test_results().spec_apdo(); }
-uint8_t Remote::charger_test_spec_split() {
-    const auto& r = ui_.charger_test_results();
-    return specsec::split_bits(specsec::split(r.evidence().spec, r.spec_apdo(), result_layout::range_positions(r.steps())));
-}
-#if K2_SPECROWS
-// The spec rows file is the charger test's (the Deep run's PD spec section): the session answers.
-uint16_t Remote::spec_rows_len() { return ui_.charger_test_spec_rows_len(); }
-size_t Remote::spec_rows_read(uint16_t off, std::span<uint8_t> out) { return ui_.charger_test_spec_rows_read(off, out); }
-#endif
 // ---- end PD Spec Check ----
 
 #if K2_LOOPPROBE

@@ -68,9 +68,6 @@
 namespace k2 {
 
 class Ui;
-#if K2_SPECROWS
-namespace specsec { struct Row; }
-#endif
 
 // State every page reads; owned by Ui, filled in its tick().
 struct UiContext {
@@ -332,7 +329,7 @@ public:
     // 1 Start, skip spoof (this run without the identity; the stored pick stays). BACK returns to Review.
     // Waiting = START's wait for the charger after the Rd went on (VBUS, then the caps): driven by poll(), never blocks;
     // BACK or OK cancels it.
-    enum class Stage : uint8_t { Algorithms, Group, Cable, Identity, Review, Running, Results, Steps, Detail, Resume, Changes, Ask, Refuse, Waiting, Custom, SpecDetail };
+    enum class Stage : uint8_t { Algorithms, Group, Cable, Identity, Review, Running, Results, Steps, Detail, Resume, Changes, Ask, Refuse, Waiting, Custom };
     using Proposal = std::array<uint32_t, pd::kMaxPdos + 24>;
     explicit ChargerTestSession(UiContext& c) : ctx_(c), runner_(*this) {
 #ifndef __arm__
@@ -541,15 +538,7 @@ private:
     void decide_reattach();
     charger_journal::RunMeta arm_meta_ K2_BSS_ZERO;
     void journal_pump(uint32_t now);        // one file at most per call; there is no drain
-    void pump_journal();                    // hw::pump (K2_SPECROWS: with the spec rows' source, the engine while it is this run's)
-#if K2_SPECROWS
-public:
-    // The spec rows file of the run in hand, as the journal writes it (specsec::kRowsHdr + rows): its size (0 = none, or not this run's)
-    // and a piece of it, from the engine while it holds this run's records, else from the journal. The remote reads it in chunks.
-    uint16_t spec_rows_len() const;
-    size_t spec_rows_read(uint16_t off, std::span<uint8_t> out) const;
-private:
-#endif
+    void pump_journal();                    // hw::pump
     void arm_step(uint32_t now);
     void arm_abort();
     ctcable::Choice resume_cable_ K2_BSS_ZERO;     // the journaled identity of that run, re-armed by reapply_cable()
@@ -568,11 +557,6 @@ private:
     uint32_t run_t0_ K2_BSS_INIT(0);                  // when the run entered Running (the m:ss on screen)
     StrBuf<32> message_;
     int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ = -1, detail_index_ K2_BSS_INIT(0), detail_row_ K2_BSS_INIT(0);
-    // Layout B: the Steps page of a range line lists the range's spec checks after its steps (spec_range_: the APDO's position, 0 =
-    // none). SpecDetail shows a merged cell (spec_pos_ 0, detail_index_ = its kOrder index) or slot spec_slot_ of range spec_pos_;
-    // spec_back_steps_: BACK returns to the Steps row it came from.
-    uint8_t spec_range_ K2_BSS_INIT(0), spec_pos_ K2_BSS_INIT(0), spec_slot_ K2_BSS_INIT(0);
-    bool spec_back_steps_ K2_BSS_INIT(false);
     // The Steps page opened from a PD Results line lists the steps behind that line's chips, a folded row ("Skipped") its units and
     // the PD steps no chip shows (result_line_, result_layout::line_has), the Xiaomi row its hunt steps (picked():
     // result_layout::row_has on this copy of the row); any other row lists its protocol family (result_family_, -1 = all).
@@ -740,18 +724,6 @@ private:
     [[gnu::noinline]] void paint_running(uint32_t now);
     [[gnu::noinline]] void paint_results();
     [[gnu::noinline]] void paint_detail();
-    [[gnu::noinline]] void paint_spec_detail();    // one PD spec check: its seven summary rows (K2_SPECROWS: a list of its transitions first)
-#if K2_SPECROWS
-    // The open check's per-transition rows: how many, where they start in the journal's file, the worst one, how many fail. Taken when the
-    // stage opens (on_stage); n < 2 (one measurement, none, or no rows file) keeps the summary table.
-    struct SpecList { uint16_t n = 0, first = 0, fails = 0; uint8_t worst = 0; };
-    SpecList spec_list_{};
-    void spec_list_load(int k);
-    bool spec_list_row(int i, specsec::Row& r) const;   // specsec::Row: chargertest/spec_rows.hpp (included by the .cpp)
-    bool spec_list_on() const { return s_.stage_ == Stage::SpecDetail && spec_list_.n >= 2; }
-#else
-    static constexpr bool spec_list_on() { return false; }
-#endif
     [[gnu::noinline]] void paint_resume();
     [[gnu::noinline]] void paint_hero(bool full, int16_t x, int16_t y, uint8_t chars, int32_t vbus_mv, uint16_t color);
     // Running (run_layout.hpp): the rules, the bar, the ladder and the cells grid on the right column, every item dirty.
@@ -773,16 +745,8 @@ private:
     [[gnu::noinline]] void draw_capture(const k2::transcap::Meta&);   // VBUS thumbnail of the step's stored transition capture
     int last_row() const;          // the last row the cursor may rest on
     int row_count() const;
-    // The PD spec section (Deep runs, K2_PDSPEC): rows after the unit rows in the Results grid, then the Changes row.
-    int spec_n() const;            // rows shown (0 = no section)
-    // Layout B: which merged rows the range lines replace (computed with the grid), the cell of shown row k, the open check.
-    specsec::Split split_{};
-    size_t spec_cell(int k) const;
-    bool spec_open(pdspec::Check &c, specsec::Cell &cell) const;
-    const specsec::Apdo *spec_range() const;   // the Steps page's range, when it has spec checks to list
-    int range_spec_n() const;                  // ... and how many (0 = none)
     [[gnu::noinline]] result_layout::LinePick pick_line(int line) const;   // what a Results PD line opens (all zero: not a PD line)
-    int delta_row() const { return static_cast<int>(line_n_) + spec_n(); }   // the Changes pseudo-row, when there is one
+    int delta_row() const { return static_cast<int>(line_n_); }   // the Changes pseudo-row, when there is one
     void build_results();      // chips layout of the stored run (k2/chargertest/result_layout.hpp), wrapped into display lines
     // The summary line of Results: the best passing mode per protocol family of the stored run ("PD 20V 3A  QC3 12V").
     void compose_best();
@@ -821,7 +785,6 @@ private:
     uint16_t hero_color_ = 0;              // the hero's colour on screen, 0 = not drawn
     int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)
     GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
-    StrBuf<24> spec_txt_;                  // ... and a PD spec row's wide cell ("-327.66V, 255 fail")
     uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
     uint8_t detail_step_ = 0;
     bool laid_ = false;                   // the stage's static part is on screen

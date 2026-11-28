@@ -155,9 +155,14 @@ unsigned mi_watts(const MiMode& m);
 // Builds the block of a finished run: for a Deep card the spec section, the SVOOC ceiling stage and the error graph of each range of
 // `c` that has a sweep, from the runner's evidence and sweep record; for any card the Xiaomi section when the run's chain row ran.
 // Returns the blob's length (0 when there is nothing to carry; then `out` is untouched). `out` needs kMaxBlob bytes.
-// `apdo`: each PPS / AVS range's spec cells (the Runner's spec_apdo; null or empty = the spec part without ranges, form kCells).
+// The block carries no spec part: the PD spec stage left the charger test (it has its own card section). The decoder still reads the
+// part, so old cards open.
 // `depth`: the step the run's sweeps ran at; anything but Step100 is written as the tail when a sweep is carried.
 std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
-                  const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100);
+                  ctsweep::Depth depth = ctsweep::Depth::Step100);
+// Tests only (nothing in the firmware calls it, the linker drops it): the same block with a spec part, to exercise the decoder.
+// `apdo`: each PPS / AVS range's spec cells (null or empty = the spec part without ranges, form kCells).
+std::size_t build_with_spec(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
+                            const specsec::Result& spec, const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100);
 
 }  // namespace k2::report_card::deep

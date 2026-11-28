@@ -148,7 +148,17 @@ static rc::Card deep_card(unsigned ranges) {
 static Bytes run_build(const rc::Card& c, const ct::Evidence& ev, const Sweep& s, std::span<const ct::Step> steps = {},
                        const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100) {
     Bytes out(dp::kMaxBlob, 0xEE);
-    const std::size_t n = dp::build(c, steps, ev, s.view(), out, apdo, depth);
+    const std::size_t n = dp::build(c, steps, ev, s.view(), out, depth);   // the firmware's writer: no spec part, whatever apdo says
+    (void)apdo;
+    out.resize(n);
+    return out;
+}
+// The evidence plus a spec result (the run no longer carries one): the decoder's coverage goes through build_with_spec.
+struct SpecEv : ct::Evidence { specsec::Result spec; };
+static Bytes run_build(const rc::Card& c, const SpecEv& ev, const Sweep& s, std::span<const ct::Step> steps = {},
+                       const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100) {
+    Bytes out(dp::kMaxBlob, 0xEE);
+    const std::size_t n = dp::build_with_spec(c, steps, ev, s.view(), out, ev.spec, apdo, depth);
     out.resize(n);
     return out;
 }
@@ -291,7 +301,7 @@ static void test_ranges_map_by_algorithm_and_slot() {
 // ---- spec and svooc ----
 
 static void test_spec_and_svooc_blocks() {
-    ct::Evidence ev{};
+    SpecEv ev{};
     ev.spec.end = specsec::End::Done;
     ev.spec.why = 0;
     ev.spec.unconfirmed = true;
@@ -343,7 +353,7 @@ static void test_worst_case_is_the_budget() {
     rc::Card c = deep_card(4);
     Sweep s;
     for (unsigned p = 1; p <= 4; ++p) s.row(p, 10000, 25900, 160, [](unsigned i) { return int(i % 7) * 11 - 30; });
-    ct::Evidence ev{};
+    SpecEv ev{};
     ev.spec.end = specsec::End::Done;
     for (auto& cell : ev.spec.cells) { cell = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 255, -4000); cell.a = 255; cell.b = 255; }
     ev.svooc_end = 7; ev.svooc_word = 255; ev.svooc_vmax_mv = 51100; ev.svooc_stop_ms = 60000;
@@ -373,7 +383,7 @@ static void test_worst_case_is_the_budget() {
 // ranges form 29; v13 / v14 wrote 28 and 27 with 27 cells). read_mi skips the ranges to the Xiaomi tail, in either layout.
 static void test_spec_ranges() {
     const Sweep none;
-    ct::Evidence ev{};
+    SpecEv ev{};
     ev.spec.end = specsec::End::Done;
     specsec::Apdos ap;
     ap.add(sc::Check::PpsBand, {100000, 0, 0, 275000, std::uint8_t(5 | 1 << 4), 50});
@@ -423,7 +433,7 @@ static void test_spec_ranges() {
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].b, 9u);
     CHECK_EQ(dp::read_mi(sb).n, 1u);   // the K2's own skip (skip_to_tail) steps over the note's place to the tail
     {   // The R3.3 PPS words ride the same value bits: "no SPR AVS" (4) failed, "no AVS yet" (8) a note; no format change.
-        ct::Evidence e2 = ev;
+        SpecEv e2 = ev;
         for (const int bits : {4, 8}) {
             specsec::Cell& pc = e2.spec.cells[specsec::cell_index(sc::Check::PdpPps)];
             pc = specsec::make_cell(bits == 4 ? sc::Verdict::Fail : sc::Verdict::Unverified, sc::Skip::None, bits == 4 ? 1 : 0,
@@ -517,7 +527,7 @@ static void test_xiaomi_section() {
     rc::Card dc = deep_card(1);
     Sweep s;
     s.row(1, 3300, 21000, 60, [](unsigned i) { return int(i % 5) - 2; });
-    ct::Evidence dev = ev;
+    SpecEv dev; static_cast<ct::Evidence&>(dev) = ev;
     dev.svooc_end = 2;
     dev.spec.end = specsec::End::Done;
     for (auto& cell : dev.spec.cells) cell = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 3, -40);
