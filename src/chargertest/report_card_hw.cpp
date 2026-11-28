@@ -115,6 +115,7 @@ Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
     return written(e);
 }
+bool writable() { return g_ready && g_quiet && !scratch::held(); }
 bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag
     return g_store.has_spec(card_no);

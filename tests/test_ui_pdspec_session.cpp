@@ -9,13 +9,18 @@
 #include <memory>
 #include <string_view>
 
+#include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/spec_section.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/ui.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
 using namespace k2;
 namespace sc = pdspec;
+
+namespace k2::report_card::hw { extern int k2_stub_spec_busy; }
+using k2::report_card::hw::k2_stub_spec_busy;
 
 namespace {
 
@@ -313,7 +318,53 @@ void test_moves_fed_before_the_stage() {
 
 }  // namespace
 
+// A Done standalone run puts its section on the charger's card (a card the test never made is created); a stopped run saves nothing; a
+// store that cannot write yet is asked again.
+void test_the_result_goes_on_the_card() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::uint8_t one = 1u << int(sc::Family::Transitions);
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);   // the fixture source has no PPS: this run ends at once, every check skipped
+    // Cancelled: nothing saved.
+    CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
+    run(ui, 3000);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::list({&c, 1}), size_t(0));
+    // Done, with the store busy for a few passes first.
+    k2_stub_spec_busy = 5;
+    CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
+    CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+    run(ui, 200);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(k2_stub_spec_busy, 0);
+    const report_card::Identity id = live_card_identity();
+    CHECK_EQ(id.fp != 0, true);
+    CHECK_EQ(report_card::hw::find(id.fp, c), true);
+    CHECK_EQ(c.card_no, s.card_no());
+    CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
+    std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
+    CHECK_EQ(report_card::hw::spec_blob(c.card_no, buf), report_card::kMaxSpecStore);
+    std::array<std::uint8_t, specsec::kToolWireBytes> want{};
+    specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed());
+    CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
+    // A second run replaces the section on the same card.
+    CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
+    for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
+    run(ui, 200);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(c.card_no, s.card_no());
+}
+
 int main() {
+    test_the_result_goes_on_the_card();
     test_start_in_test();
     test_start_alone();
     test_capture_takes_over_only_what_nobody_waits_for();

@@ -42,6 +42,8 @@ inline constexpr const char* kPdSpecFooters[] = {
 };
 static_assert(all_fit_p(kPdSpecFooters, 8, 220), "a PD Spec Check footer is wider than the footer band");
 
+inline constexpr std::uint32_t kSaveGiveUpMs = 60000;
+
 class PdSpecSession final : private pdspec::Env {
 public:
     explicit PdSpecSession(UiContext& c) : ctx_(c) {}
@@ -87,6 +89,13 @@ public:
     };
     Status status(std::uint32_t now_ms) const;
 
+    // The finished run's section on the charger's card (report_card::hw::put_spec): a Done run is saved from poll() once the card store
+    // may write (the link quiet; tried for kSaveGiveUpMs), a stopped or faulted one is not (its cells are partial). Pending = waiting for
+    // the store, Saved, Failed = refused or gave up. None = no run to save (or the result is gone).
+    enum class Save : std::uint8_t { None, Pending, Saved, Failed };
+    Save save() const { return save_; }
+    std::uint16_t card_no() const { return card_no_; }   // the card the section is on, once Saved
+
     // The line for the footer of the page that is up; nullptr when no run goes on. Info tone.
     const char* footer() const { return foot_.c_str()[0] ? foot_.c_str() : nullptr; }
     const char* busy_reason() const { return running() ? K2_P("PD Spec: stop it") : nullptr; }
@@ -131,6 +140,7 @@ private:
     void feed_note(bool judged);
     bool self_supplied() const;
     void update_footer();
+    [[gnu::noinline]] void try_save(std::uint32_t now_ms);
 
     UiContext& ctx_;
     std::span<std::uint8_t> pool_ K2_BSS_ZERO;     // borrowed from ChargerTestSession when standalone (!test_run_)
@@ -140,6 +150,9 @@ private:
     bool cancel_asked_ K2_BSS_INIT(false);
     bool test_run_ K2_BSS_INIT(false);              // the engine's run is the charger test's (start_in_test)
     std::uint8_t last_start_ K2_BSS_INIT(0);        // pdspec::StartResult of the last start() call
+    Save save_ K2_BSS_INIT(Save::None);
+    std::uint16_t card_no_ K2_BSS_INIT(0);
+    std::uint32_t save_t_ K2_BSS_INIT(0);           // when the run ended (the give-up clock)
     std::uint8_t foot_fam_ = 0xFF, foot_item_ = 0xFF, foot_items_ = 0xFF, foot_kind_ = 0xFF;
     StrBuf<28> foot_;
     // The moves of a Deep run before its stage (test_move): the one in flight, and per APDO position the sweep points offered and

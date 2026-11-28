@@ -224,8 +224,7 @@ Err Store::remove(std::uint16_t card_no) {
 }
 
 Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
-    specsec::ToolResult check;
-    if (seed.id.fp == 0 || blob.size() != kMaxSpecStore || !specsec::from_wire(blob.data(), blob.size(), check)) return Err::Invalid;
+    if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
     ensure();
     int i = by_fp(seed.id.fp);
     if (i < 0) {
@@ -235,6 +234,7 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     }
     const std::uint16_t no = idx_[unsigned(i)].card_no;
     if (no >= kSpecKeyBit) return Err::Invalid;
+    seed.card_no = no;
     std::memcpy(steps_buf().data(), blob.data(), blob.size());
     return commit_spec(no, blob.size());
 }
@@ -250,8 +250,7 @@ std::span<const std::uint8_t> Store::spec_blob(std::uint16_t card_no, std::span<
     const int i = by_no(card_no);
     if (i < 0 || !idx_[unsigned(i)].spec) return {};
     std::size_t n = 0;
-    specsec::ToolResult r;
-    if (db_.get(std::uint16_t(card_no | kSpecKeyBit), buf, n, pack_work()) == packstore::Err::Ok && specsec::from_wire(buf.data(), n, r))
+    if (db_.get(std::uint16_t(card_no | kSpecKeyBit), buf, n, pack_work()) == packstore::Err::Ok && specsec::wire_valid(buf.data(), n))
         return buf.first(n);
     return {};
 }
@@ -356,8 +355,7 @@ void Store::ensure() const {
             return true;
         }
         if (key & kSpecKeyBit) {
-            specsec::ToolResult r;
-            if (n_specs < spec_nos.size() && specsec::from_wire(rec.data(), rec.size(), r)) spec_nos[n_specs++] = std::uint16_t(key & ~kSpecKeyBit);
+            if (n_specs < spec_nos.size() && specsec::wire_valid(rec.data(), rec.size())) spec_nos[n_specs++] = std::uint16_t(key & ~kSpecKeyBit);
             return true;
         }
         index(rec, false, key);

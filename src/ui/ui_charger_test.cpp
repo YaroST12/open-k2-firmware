@@ -924,20 +924,27 @@ void ChargerTestSession::abandon_run() {
     freeze_facts();
     set_stage(Stage::Results);
 }
-void ChargerTestSession::capture_identity() {
-    card_id_ = {}; card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
-    facts_ = {};   // a new run: its facts freeze when it ends
+report_card::Identity live_card_identity(std::span<char> mfr) {
+    report_card::Identity id;
+    if (!mfr.empty()) mfr[0] = 0;
     const auto& caps = fusb302::caps();
-    if (!caps.valid || caps.num_pdos == 0) return;   // no PD source caps: nothing to recognise the charger by
+    if (!caps.valid || caps.num_pdos == 0) return id;   // no PD source caps: nothing to recognise the charger by
     std::array<uint32_t, pd::kMaxPdos> raw{};
     const size_t n = std::min<size_t>(caps.num_pdos, raw.size());
     for (size_t i = 0; i < n; ++i) raw[i] = caps.pdos[i].raw;
-    card_id_.fp = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
+    id.fp = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
     // Accept any already-decoded identity, Manufacturer_Info, or Source_Cap_Extended (e.g. from an earlier survey or sniff).
     pd::ProbeStatus st;
     st.ok_mask = pd::probe_bit(pd::ProbeStep::MfrInfo) | pd::probe_bit(pd::ProbeStep::CapsExt);
     const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), caps);
-    card_id_.vid = r.vid; card_id_.pid = r.pid; card_id_.pdp_w = r.pdp_w;
+    id.vid = r.vid; id.pid = r.pid; id.pdp_w = r.pdp_w;
+    if (mfr.size() >= sizeof r.mfr) std::memcpy(mfr.data(), r.mfr, sizeof r.mfr);
+    return id;
+}
+void ChargerTestSession::capture_identity() {
+    card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
+    facts_ = {};   // a new run: its facts freeze when it ends
+    card_id_ = live_card_identity();
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.

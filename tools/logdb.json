@@ -801,6 +801,7 @@
   "804": "[WIPE] factory wipe: %u sectors, reset=%s\n",
   "805": "[FS] format failed: %s",
   "806": "[FS] packed %u twin files: %s",
-  "807": "[CARD] spec section fp=%08x -> %d\n"
+  "807": "[CARD] spec section fp=%08x -> %d\n",
+  "808": "[PDSPEC] card save gave up\n"
  }
 }

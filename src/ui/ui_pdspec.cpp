@@ -6,7 +6,9 @@
 #include <algorithm>
 
 #include "k2/core/log.hpp"
+#include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/spec_section.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/power_monitor.hpp"
@@ -184,6 +186,8 @@ void PdSpecSession::on_finish(sc::Stop why) {
     // per check, for the flash budget of the K2_PDSPEC build.
     K2LOG("[PDSPEC] finish %s score=%u elapsed_ms=%u restore=%s\n", sc::stop_name(why), unsigned(e.score()),
           unsigned(e.elapsed_ms(0)), e.release_unconfirmed() ? K2_P("unconfirmed") : "5V");
+    save_ = !test_run_ && why == sc::Stop::Done ? Save::Pending : Save::None;
+    save_t_ = systick::millis();
     capture_stop();
     rd_off(false);   // the engine already put the Rd back; this only closes a gap the session still thinks open
     // Every end of a run comes through here, after the 5 V release. The run gives the line back the way the charger test does: the
@@ -293,6 +297,7 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
     }
     pool_ = pool;
     if (!keep) engine_.emplace(static_cast<sc::Env&>(*this));
+    save_ = Save::None;
     test_run_ = in_test;
     fed_run_ = 0;
     feed_.pending = false;
@@ -337,11 +342,36 @@ void PdSpecSession::yield_record() {
     if (engine_ && !test_run_ && !engine_->running()) {
         engine_.reset();
         pool_ = {};
+        if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
     }
+}
+
+// The finished run's section into the charger's card. The wire is built from the engine's aggregates into this frame (495 B) beside
+// the seed card, so nothing is kept between tries; a store that cannot write yet (link busy, arena held) is asked again next pass.
+void PdSpecSession::try_save(std::uint32_t now_ms) {
+    if (!engine_ || test_run_) { save_ = Save::None; return; }
+    if (now_ms - save_t_ > kSaveGiveUpMs) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return; }
+    if (!report_card::hw::writable()) return;
+    report_card::Card seed;   // out of line: the zeroed arrays
+    char mfr[13];
+    seed.id = live_card_identity(mfr);
+    if (seed.id.fp == 0) { save_ = Save::Failed; return; }   // the caps went (a detach): no charger to name
+    const auto& caps = fusb302::caps();
+    seed.num_pdos = caps.num_pdos;
+    const report_card::Context cx = report_card::hw::context();
+    seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
+    report_card::set_auto_name(seed, mfr);
+    std::array<std::uint8_t, specsec::kToolWireBytes> w;
+    specsec::wire_from_aggs(w, engine_->agg(), specsec::End::Done, 0, engine_->release_unconfirmed());
+    const report_card::Err e = report_card::hw::put_spec(seed, w);
+    if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
+    save_ = e == report_card::Err::Ok ? Save::Saved : Save::Failed;
+    if (e == report_card::Err::Ok) card_no_ = seed.card_no;
 }
 
 void PdSpecSession::poll(std::uint32_t now_ms) {
     if (feed_.pending) feed_take(now_ms);
+    if (save_ == Save::Pending && !running()) try_save(now_ms);
     if (engine_ && !test_run_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
     if (running()) {
         if (!ctx_.pm_online || loopguard::locked()) cancel();   // no VBUS to judge by / the HID-cable loop 5 V lock

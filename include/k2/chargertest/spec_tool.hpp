@@ -105,37 +105,53 @@ constexpr void fill_from_aggs(ToolResult& r, const std::array<sc::Agg, sc::kChec
 
 // The wire form (the card's spec record): end, why, flags, then per cell code, fails, value, lo, hi, n (little endian), a, b.
 inline constexpr std::size_t kToolCellBytes = 12, kToolWireBytes = 3 + kToolCellBytes * kToolCells;
-constexpr void to_wire(const ToolResult& r, std::array<std::uint8_t, kToolWireBytes>& w) {
-    w[0] = static_cast<std::uint8_t>(r.end); w[1] = r.why; w[2] = r.unconfirmed ? 1 : 0;
-    const auto put16 = [&](std::size_t at, std::uint16_t v) { w[at] = static_cast<std::uint8_t>(v & 0xFF); w[at + 1] = static_cast<std::uint8_t>(v >> 8); };
-    for (std::size_t i = 0; i < kToolCells; ++i) {
-        const Cell& c = r.cells[i];
-        const std::size_t o = 3 + kToolCellBytes * i;
-        w[o] = c.code; w[o + 1] = c.fails;
-        put16(o + 2, static_cast<std::uint16_t>(c.value)); put16(o + 4, static_cast<std::uint16_t>(c.lo));
-        put16(o + 6, static_cast<std::uint16_t>(c.hi)); put16(o + 8, c.n);
-        w[o + 10] = c.a; w[o + 11] = c.b;
-    }
+constexpr void put_head(std::array<std::uint8_t, kToolWireBytes>& w, End e, std::uint8_t why, bool unconfirmed) {
+    w[0] = static_cast<std::uint8_t>(e); w[1] = why; w[2] = unconfirmed ? 1 : 0;
 }
-// False = not a record of this form (a short, long or damaged one): `r` stays as it was.
-constexpr bool from_wire(const std::uint8_t* w, std::size_t n, ToolResult& r) {
-    if (n != kToolWireBytes || w[0] > kEndMax || (w[2] & ~1u)) return false;
-    ToolResult o;
-    o.end = static_cast<End>(w[0]); o.why = w[1]; o.unconfirmed = (w[2] & 1u) != 0;
+constexpr void put_cell(std::array<std::uint8_t, kToolWireBytes>& w, std::size_t i, const Cell& c) {
+    const auto put16 = [&](std::size_t at, std::uint16_t v) { w[at] = static_cast<std::uint8_t>(v & 0xFF); w[at + 1] = static_cast<std::uint8_t>(v >> 8); };
+    const std::size_t o = 3 + kToolCellBytes * i;
+    w[o] = c.code; w[o + 1] = c.fails;
+    put16(o + 2, static_cast<std::uint16_t>(c.value)); put16(o + 4, static_cast<std::uint16_t>(c.lo));
+    put16(o + 6, static_cast<std::uint16_t>(c.hi)); put16(o + 8, c.n);
+    w[o + 10] = c.a; w[o + 11] = c.b;
+}
+constexpr void to_wire(const ToolResult& r, std::array<std::uint8_t, kToolWireBytes>& w) {
+    put_head(w, r.end, r.why, r.unconfirmed);
+    for (std::size_t i = 0; i < kToolCells; ++i) put_cell(w, i, r.cells[i]);
+}
+// The wire form straight from the engine's aggregates (no ToolResult on the caller's stack).
+constexpr void wire_from_aggs(std::array<std::uint8_t, kToolWireBytes>& w, const std::array<sc::Agg, sc::kChecks>& agg, End e, std::uint8_t why,
+                              bool unconfirmed) {
+    put_head(w, e, why, unconfirmed);
+    for (std::size_t i = 0; i < kToolCells; ++i) put_cell(w, i, cell_of(kToolOrder[i], agg[static_cast<std::size_t>(kToolOrder[i])]));
+}
+constexpr Cell get_cell(const std::uint8_t* w, std::size_t i) {
+    const std::size_t p = 3 + kToolCellBytes * i;
     const auto get16 = [&](std::size_t at) { return static_cast<std::uint16_t>(w[at] | (w[at + 1] << 8)); };
+    Cell c;
+    c.code = w[p]; c.fails = w[p + 1];
+    c.value = static_cast<std::int16_t>(get16(p + 2)); c.lo = static_cast<std::int16_t>(get16(p + 4));
+    c.hi = static_cast<std::int16_t>(get16(p + 6)); c.n = get16(p + 8);
+    c.a = w[p + 10]; c.b = w[p + 11];
+    return c;
+}
+// Whether the bytes are a record of this form (the length, the end, the flags, every cell's verdict and skip), without decoding it.
+constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
+    if (n != kToolWireBytes || w[0] > kEndMax || (w[2] & ~1u)) return false;
     for (std::size_t i = 0; i < kToolCells; ++i) {
-        const std::size_t p = 3 + kToolCellBytes * i;
-        Cell c;
-        c.code = w[p]; c.fails = w[p + 1];
-        c.value = static_cast<std::int16_t>(get16(p + 2)); c.lo = static_cast<std::int16_t>(get16(p + 4));
-        c.hi = static_cast<std::int16_t>(get16(p + 6)); c.n = get16(p + 8);
-        c.a = w[p + 10]; c.b = w[p + 11];
+        const Cell c = get_cell(w, i);
         if (static_cast<unsigned>(c.verdict()) > static_cast<unsigned>(sc::Verdict::Unverified) ||
             static_cast<unsigned>(c.skip()) > static_cast<unsigned>(sc::Skip::NoAvs))
             return false;
-        o.cells[i] = c;
     }
-    r = o;
+    return true;
+}
+// False = not a record of this form (a short, long or damaged one): `r` stays as it was.
+constexpr bool from_wire(const std::uint8_t* w, std::size_t n, ToolResult& r) {
+    if (!wire_valid(w, n)) return false;
+    r.end = static_cast<End>(w[0]); r.why = w[1]; r.unconfirmed = (w[2] & 1u) != 0;
+    for (std::size_t i = 0; i < kToolCells; ++i) r.cells[i] = get_cell(w, i);
     return true;
 }
 

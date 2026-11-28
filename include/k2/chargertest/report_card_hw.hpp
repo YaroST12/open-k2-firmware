@@ -36,6 +36,7 @@ Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz,
 // charger test or tool owns the link (poll's `may_write`; Flash) and while the scratch arena is held (Busy: retry).
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
 bool has_spec(std::uint16_t card_no);
+bool writable();   // put_spec would be tried now: the volume is open, the link quiet (poll's `may_write`), the arena free (no log line, no write)
 // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, 0 when none.
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
 Err rename(std::uint16_t card_no, std::string_view name);

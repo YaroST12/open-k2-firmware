@@ -67,6 +67,11 @@ void wire_round_trips() {
     CHECK_COND(specsec::from_wire(w.data(), w.size(), back));
     CHECK_COND(back.same(r));
     CHECK_EQ(int(back.why), 9);
+    // The wire straight from the aggregates is the same bytes.
+    std::array<std::uint8_t, specsec::kToolWireBytes> w2{};
+    specsec::wire_from_aggs(w2, agg, specsec::End::Cancelled, 9, false);
+    CHECK_COND(w2 == w);
+    CHECK_COND(specsec::wire_valid(w.data(), w.size()));
     // Damage: a short record, an unknown end, an unknown verdict, an unknown flag.
     specsec::ToolResult keep = back;
     CHECK_COND(!specsec::from_wire(w.data(), w.size() - 1, keep));
