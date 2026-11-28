@@ -77,6 +77,7 @@ inline constexpr std::uint16_t kLostMv = 3500;          // VBUS below this with 
 inline constexpr std::uint16_t kUpMv = 5500;            // VBUS above this: a contract above 5 V is up
 inline constexpr std::uint16_t kDrawMa = 50;            // below this the device is not drawing
 inline constexpr std::uint16_t kDropFromMa = 500;       // a draw drop counts from a level at least this high
+// Pinned: fixed/variable/battery contracts only; a PPS/AVS sink riding its limit is current-limit mode, not counted.
 inline constexpr unsigned kPinPermille = 950;           // draw at or above this share of the contract current: pinned
 inline constexpr unsigned kPinSharePct = 50;            // ... for at least this share of the contract time
 // Draw above the contract: IBUS over the RDO current by more than 5 % plus the monitor's offset (the INA226 shunt

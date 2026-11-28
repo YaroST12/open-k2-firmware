@@ -1139,6 +1139,48 @@ void test_k2_release_is_not_a_cut_out() {
 const std::vector<std::uint32_t> kPpsCaps{fixed(5000, 3000), fixed(9000, 3000), 3u << 30 | 110u << 17 | 50u << 8 | 100u};
 constexpr std::uint32_t pps_rdo(unsigned pos, unsigned mv, unsigned ma) { return pos << 28 | (mv / 20) << 9 | ma / 50; }
 
+// A PPS sink riding its current limit (OnePlus 15 at 8.58 V 4 A) is current-limit mode: no Pinned.
+void test_pps_pinned_is_quiet() {
+    Trace t;
+    t.cc(true);
+    t.contract(kPpsCaps, pps_rdo(3, 8580, 4000));
+    t.hold(8580, 3950, 20000);
+    Run run;
+    run.go(t);
+    EXPECT_NO(run, Code::Pinned);
+    EXPECT_NO(run, Code::OverDraw);
+}
+
+// Over-draw on PPS is still reported.
+void test_pps_over_draw_still_warns() {
+    Trace t;
+    t.cc(true);
+    t.contract(kPpsCaps, pps_rdo(3, 8580, 3000));
+    t.hold(8580, 3000, 5000);
+    t.hold(8580, 3600, 8000);
+    t.hold(8580, 3000, 3000);
+    Run run;
+    run.go(t);
+    EXPECT_CODE(run, Code::OverDraw, Sev::Warn);
+    EXPECT_NO(run, Code::Pinned);
+}
+
+// Each contract by its own type: PPS time never counts as pinned, a fixed contract after it still does.
+void test_pps_then_fixed_pinned() {
+    Trace t;
+    t.cc(true);
+    t.contract(kPpsCaps, pps_rdo(3, 8580, 3000));
+    t.hold(8580, 2950, 10000);
+    Run quiet;
+    quiet.go(t);
+    t.contract(kPpsCaps, rdo(2, 3000, 3000));
+    t.hold(9000, 2950, 30000);
+    Run run;
+    run.go(t);
+    EXPECT_NO(quiet, Code::Pinned);
+    EXPECT_CODE(run, Code::Pinned, Sev::Warn);
+}
+
 void k2_reread_contract(Trace& t) {
     t.cc(true);
     t.rx(true, false, Source_Cap, kPpsCaps);
@@ -1851,6 +1893,9 @@ int main() {
     test_need_from_skedb();
     test_mismatch_flag();
     test_pinned();
+    test_pps_pinned_is_quiet();
+    test_pps_over_draw_still_warns();
+    test_pps_then_fixed_pinned();
     test_over_draw_warn();
     test_over_draw_within_margin_is_quiet();
     test_over_draw_brief_is_quiet();

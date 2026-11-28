@@ -254,7 +254,8 @@ void Analyzer::hold_to(std::uint32_t ms) {
     if (s.contract && ms - s.contract_ms > kSettleMs) {
         s.cobs_ms += dt;
         acc(s.cmj, cmj_frac_, std::uint64_t(mw) * dt);
-        if (s.c_ma && ma * 1000 >= std::uint32_t(s.c_ma) * kPinPermille) s.pin_ms += dt;
+        // a PPS/AVS sink riding its current limit is current-limit mode, not a pinned draw
+        if (s.c_ma && !s.pps && ma * 1000 >= std::uint32_t(s.c_ma) * kPinPermille) s.pin_ms += dt;
         if (s.c_ma && ma > over_limit_ma(s.c_ma)) s.over_ms += dt;
         sustain(dt, ma);
     } else {
