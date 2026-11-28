@@ -436,6 +436,24 @@ class DeepBlob(unittest.TestCase):
         self.assertEqual(len(spec["ranges"]), 2)
         self._same_on_the_web_page(blob, d)
 
+    def test_form_31_carries_the_caps_rule_cells(self):
+        # tests/fixtures/deep_form31.hex (tests/test_report_card_deep.cpp, test_spec_ranges): format 16's form 31 with 32 cells; the AVS
+        # rule failed (15-20 V wants 5 A at PDO 7), the PPS rule a note that keeps its place (9 V Prog barred at PDO 6); deep.js the same.
+        with open(os.path.join(HERE, "fixtures", "deep_form31.hex")) as f:
+            blob = bytes.fromhex(f.read().strip())
+        d = report_card.decode_deep(blob, [])
+        spec = d["spec"]
+        self.assertEqual(len(spec["cells"]), 32)
+        by = {c["key"]: c for c in spec["cells"]}
+        a, p = by["pdp_avs"], by["pdp_pps"]
+        self.assertEqual((a["verdict"], a["value_text"], a["at_text"], a["fails"]), ("fail", "15-20V want 5A", "PDO 7", 1))
+        self.assertEqual((p["verdict"], p["value_text"], p["at_text"]), ("unverified", "9V Prog barred", "PDO 6"))
+        self.assertNotIn("fails", p)
+        self.assertEqual((by["pdo_order"]["verdict"], by["pdo_order"]["at_text"]), ("fail", "PDO 7, rev 3.2"))
+        self.assertEqual(len(spec["ranges"]), 2)             # the ranges after the cells: the note's 16 bits were read
+        self.assertEqual(len(d["xiaomi"]["modes"]), 1)        # and the tail after them
+        self._same_on_the_web_page(blob, d)
+
     def _same_on_the_web_page(self, blob, d):
         import shutil
         import subprocess

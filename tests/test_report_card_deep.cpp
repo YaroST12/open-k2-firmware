@@ -421,6 +421,7 @@ static void test_spec_ranges() {
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpAvs)].b, 100u);
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].a, 6u);
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].b, 9u);
+    CHECK_EQ(dp::read_mi(sb).n, 1u);   // the K2's own skip (skip_to_tail) steps over the note's place to the tail
     // The golden form 31 block for the tool readers (tests/test_k2_qr.py, deep.js); K2_DEEP_WRITE=1 rewrites it.
     std::string hex;
     for (const auto x : sb) { char h[3]; std::snprintf(h, sizeof h, "%02x", x); hex += h; }

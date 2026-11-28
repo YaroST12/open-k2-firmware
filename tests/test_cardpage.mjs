@@ -496,6 +496,18 @@ test("format 15: a failed PDO order reads as its finding and place (tests/fixtur
   assert.deepEqual([ord.value, ord.tone], ["AVS after PPS at PDO 7, rev 3.2", "fail"]);
 });
 
+test("format 16: the caps rules read as their finding and PDO, a note too (tests/fixtures/deep_form31.hex)", () => {
+  const card = K2Card.parseLink(deepLink).card;
+  card.deep = K2Deep.decode(fromHex(readFileSync(new URL("./fixtures/deep_form31.hex", import.meta.url), "utf8").trim()), []);
+  assert.equal(card.deep.spec.cells.length, 32);
+  const note = card.deep.spec.cells.find((c) => c.key === "pdp_pps");
+  assert.deepEqual([note.verdict, note.value_text, note.at_text], ["unverified", "9V Prog barred", "PDO 6"]);
+  assert.equal(card.deep.spec.ranges.length, 2);
+  const spec = K2Card.sections(card).find((x) => x.title === "Deep run details").groups[0];
+  const avs = spec.rows.find((r) => r.label === "AVS per PDP");
+  assert.deepEqual([avs.value, avs.tone], ["15-20V want 5A at PDO 7", "fail"]);
+});
+
 test("a card without a block shows no Deep section, and a Deep card is the same card plus the block", () => {
   const plain = K2Card.parseLink(BASE + "2c." + toB64url(qrshare.card_v2)).card;
   assert.equal(plain.deep, undefined);
