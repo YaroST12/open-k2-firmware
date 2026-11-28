@@ -150,7 +150,7 @@ void note(const Report& r, const Finding& f, Out& o) {
         break;
     case Code::VbusLost:   // the source cut out: CC stayed attached
         if (f.c && f.b * 1000 > f.c * 1050) { o.s(K2_P("CC kept, drew ")); o.amps(f.b); o.s(" on "); o.amps(f.c); }
-        else o.s(K2_P("CC still attached"));
+        else o.s(K2_P("CC kept attached"));
         break;
     case Code::InputCuts: o.s(K2_P("0mA in ")); o.u(un(f.a)); o.s(" of "); o.u(un(f.b)); o.s(K2_P(" windows")); break;
     case Code::OverSustained:   // "3.89A on 3.25A, 83% of 20s"
@@ -159,7 +159,7 @@ void note(const Report& r, const Finding& f, Out& o) {
     case Code::NoGoodCrc: times(o, f); o.s(K2_P(" on SOP, not acknowledged")); break;
     case Code::Retries: times(o, f); o.s(K2_P(" on SOP, message resent")); break;
     case Code::TxFail: times(o, f); o.s(K2_P(", no GoodCRC to K2 on SOP")); break;
-    case Code::RxBad: times(o, f); o.s(K2_P(", K2 receive error")); break;
+    case Code::RxBad: times(o, f); o.s(K2_P(", could not be decoded")); break;
     case Code::SwapRefused:
         if (f.a == 1) {   // the partner's answer by its message name: "Reject; source at 20V" / "no answer; stays sink"
             const unsigned t = un(f.c);
@@ -181,7 +181,7 @@ void note(const Report& r, const Finding& f, Out& o) {
         break;
     }
     case Code::CableSilent: o.s(K2_P("SOP' Discover_Identity ")); o.u(un(f.b)); o.c('x'); break;   // b: the requests, a: frames
-    case Code::CaptureGap: times(o, f); o.s(K2_P(", K2 missed them; link OK")); break;
+    case Code::CaptureGap: times(o, f); o.s(K2_P(", K2 missed, not the link")); break;
     }
 }
 
@@ -190,9 +190,9 @@ unsigned healthy_count(const Report& r) {
     return unsigned(r.quiet_contract && r.quiet_link) + unsigned(r.quiet_quality && r.band_checked) + unsigned(r.quiet_roles);
 }
 
-void lanes_note(const Report& r, Out& o) {   // "not seen; PD: USB4 TBT DP-D"
+void lanes_note(const Report& r, Out& o) {   // "PD agreed: USB4 TBT DP pin D" (the K2 never sees the lanes themselves)
     const auto& l = r.lanes;
-    o.s(K2_P("not seen; PD: "));
+    o.s(K2_P("PD agreed: "));
     bool any = false;
     auto sep = [&] { if (any) o.c(' '); any = true; };
     if (l.eusb) { sep(); o.s(l.usb_mode == 2 ? "USB4" : l.usb_mode == 1 ? "USB3" : "USB2"); }
@@ -200,7 +200,7 @@ void lanes_note(const Report& r, Out& o) {   // "not seen; PD: USB4 TBT DP-D"
     if (l.dp) {
         sep();
         if (!l.eusb && !l.tbt && !l.dp_pin) o.s(K2_P("DP alt mode"));
-        else { o.s("DP"); if (l.dp_pin) { o.s(l.eusb || l.tbt ? "-" : K2_P(" pin ")); o.c(l.dp_pin); } }
+        else { o.s("DP"); if (l.dp_pin) { o.s(K2_P(" pin ")); o.c(l.dp_pin); } }
     }
     if (!any) o.s(K2_P("no alt mode"));
 }

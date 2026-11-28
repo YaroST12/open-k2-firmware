@@ -1281,7 +1281,7 @@ static constexpr const char* const kStrs[] = {
     K2_P("no Accept, Reject or Wait, first at "), K2_P("Source_Capabilities "), K2_P("x, no GoodCRC, no Request"),
     K2_P("0 mA in "), " of ", K2_P(" windows from "), K2_P("; VBUS stayed up: the device let go"),
     K2_P("the partner did not acknowledge these messages"), K2_P("the same message sent again"),
-    K2_P("no GoodCRC from the partner on SOP"), K2_P("unknown FIFO token; the K2 dropped the frame"),
+    K2_P("no GoodCRC from the partner on SOP"), K2_P("unknown FIFO token; the frame was dropped"),
     K2_P("not accepted by the partner"), K2_P("EPR_Mode Enter Failed: "),
     K2_P("e-marker says 3 A, the device asks up to "), K2_P("answered "), K2_P("; harmless to power"),
     K2_P("Discover_Identity "), "x (",
@@ -1557,7 +1557,7 @@ void note(const Report& r, const Finding& f, Out& o) {
         if (f.c & 0xFFFF) { o.s(K2_P("; offer ")); o.amps(f.c & 0xFFFF); }
         break;
     case Code::VbusLost:
-        o.s(kStrs[S_at]); o.clock(f.t_ms); o.s(K2_P(", CC still attached"));
+        o.s(kStrs[S_at]); o.clock(f.t_ms); o.s(K2_P(", CC kept attached"));
         if (f.c && f.b * 1000 > f.c * 1050) { o.s(K2_P("; drew ")); o.amps(f.b); o.s(kStrs[S_on]); o.amps(f.c); o.s(K2_P(": over-current signature")); }
         break;
     case Code::SwapRefused:

@@ -5136,7 +5136,7 @@ DG_STATES = ["none", "open", "last"]
 DG_SEV = ["fail", "warn", "info", "ok"]
 DG_LINK = ["healthy", "degraded", "unstable"]
 DG_KIND = ["verdict", "title", "note", "healthy", "lanes"]
-DG_POWER = ["", "power short", "power OK", "need not known", "contract not observed", "no contract made",
+DG_POWER = ["", "power short", "power OK", "need not known", "contract missed", "no contract made",
             "K2 is the sink", "no PD", "draw over contract"]
 DG_GROUP = ["power", "contract", "quality", "link", "roles"]
 

@@ -1036,7 +1036,7 @@ void test_vbus_lost_is_a_cut_out() {
     Run run;
     run.go(t);
     EXPECT_CODE(run, Code::VbusLost, Sev::Fail);
-    CHECK_COND(run.has_line("CC still attached; drew 3.3 A on 3 A: over-current signature"));
+    CHECK_COND(run.has_line("CC kept attached; drew 3.3 A on 3 A: over-current signature"));
 }
 
 // VBUS falls, then CC detaches within kUnplugMs: an unplug, not a cut-out.
@@ -1661,8 +1661,8 @@ void test_copy_counts_and_codes() {
         {Code::NoGoodCrc, 4, 0, "No GoodCRC", "4x on SOP, not acknowledged", "No GoodCRC on SOP 4x", "the partner did not acknowledge these messages"},
         {Code::Retries, 7, 0, "Retries", "7x on SOP, message resent", "Retries on SOP 7x", "the same message sent again"},
         {Code::TxFail, 3, 0, "K2 send failed", "3x, no GoodCRC to K2 on SOP", "K2 send failed 3x", "no GoodCRC from the partner on SOP"},
-        {Code::RxBad, 2, 0, "Frames dropped", "2x, K2 receive error", "Frames dropped 2x", "unknown FIFO token; the K2 dropped the frame"},
-        {Code::CaptureGap, 3, 0, "Messages missed", "3x, K2 missed them; link OK", "Messages missed 3x", "shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"},
+        {Code::RxBad, 2, 0, "Frames dropped", "2x, could not be decoded", "Frames dropped 2x", "unknown FIFO token; the frame was dropped"},
+        {Code::CaptureGap, 3, 0, "Messages missed", "3x, K2 missed, not the link", "Messages missed 3x", "shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"},
         {Code::CableSilent, 9, 3, "Cable silent", "SOP' Discover_Identity 3x", "Cable plug never answered on SOP'", "Discover_Identity 3x (9 frames with retries); no cable chip on this leg"},
         {Code::ContractUnseen, 20000, 1, "Contract missed", "made before K2, VBUS 20V", "Contract missed: made before the K2 attached", "VBUS 20 V when the K2 saw it"},
         {Code::NoContract, 5000, 0, "No contract made", "no Accept+PS_RDY, VBUS 5V", "No contract made, VBUS 5 V", "an offer on this leg, no Accept and PS_RDY after it"},
@@ -1674,6 +1674,7 @@ void test_copy_counts_and_codes() {
         {Code::EprFailed, 4, 0, "EPR entry failed", "source unable now, retry", "EPR entry failed", "EPR_Mode Enter Failed: source unable now, retry"},
         {Code::EprFailed, 5, 0, "EPR entry failed", "no EPR Capable bit in PDO", "EPR entry failed", "EPR_Mode Enter Failed: no EPR Capable bit in PDO"},
         {Code::EprFailed, 9, 0, "EPR entry failed", "invalid reason 9", "EPR entry failed", "EPR_Mode Enter Failed: invalid reason 9"},
+        {Code::VbusHigh, 21400, 20000, "VBUS high", "21.4V on 20V +7%", "VBUS rose to 21.4 V on a 20 V contract", "at 2:07"},
         {Code::CableCap, 5000, 0, "Cable limit 3A", "e-marker 3A, needs 5A", "Cable limits the offer to 3 A", "e-marker says 3 A, the device asks up to 5 A"},
     };
     for (const auto& c : cases) {
@@ -1750,7 +1751,7 @@ void test_screen_case1() {
     CHECK_COND(quiet);
     CHECK_COND(s.rows.back().lanes);
     CHECK_STR(s.rows.back().label.data(), "Data lanes");
-    CHECK_STR(s.rows.back().note.data(), "not seen; PD: DP alt mode");
+    CHECK_STR(s.rows.back().note.data(), "PD agreed: DP alt mode");
     char v[40];
     screen::verdict(run.r, v);
     CHECK_STR(v, "Link OK, power short");
@@ -1826,7 +1827,7 @@ void test_screen_worst_case_fits() {
         {Code::NoAccept, 255, 0, 0, 0}, {Code::LateAccept, 65535, 0, 0, 0}, {Code::NoPsRdy, 255, 0, 0, 0},
         {Code::LatePsRdy, 65535, 1, 0, 0}, {Code::CapsUnanswered, 65535, 0, 0, 0},
         {Code::VbusLow, 10050, 28450, 12340, 0}, {Code::VbusLow, 4500, 28450, 12340, 0},
-        {Code::VbusHigh, 28450, 28450, 0, 0},
+        {Code::VbusHigh, 28450, 28450, 0, 0}, {Code::VbusHigh, 28450, 5000, 0, 0},
         {Code::VbusLost, 255, 65535, 3250, 0}, {Code::VbusLost, 255, 1000, 3250, 0},
         {Code::InputCuts, 65535, 65535, 0, 0},
         {Code::OverSustained, 12340, 3250, 5000 | 100 << 16, 35'999'000},
