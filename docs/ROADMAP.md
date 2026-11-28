@@ -1538,7 +1538,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   runs/pdo-order/png/caps_avs_*.png. Text +3044 B, bss +148 B vs 22454a4c. Check on K2: Deep runs on the UGREEN X865 and the Anker
   IQ3: the four cells read as above (Note when the source says R3.1), the detail Limit names the PDP basis, `ct_start.py` summary and
   the card link carry the words; a card and a journal saved by 1.3.0-336 still open; heartbeat `stack_free` during the stage.
-- **PD spec: USB PD R3.3 caps rules** (`k2/pd-r33`, on a46ce384, 2026-11-28; host tests and ARM build only, **not HW verified**).
+- **PD spec: USB PD R3.3 caps rules** (`k2/pd-r33`, c4e2bfc4 + b7d8c068 + b9d647ae on a46ce384, 2026-11-28; host tests and ARM build only, **not HW verified**).
   Caps words carry the first revision they fail on (`CapsWord::rev`; footer "PPS PDP: note, R3.3 rule", tools "(a fail from PD R3.3
   on)"). New `pdp_pps` bits: 4 "no SPR AVS" (R3.3 3.2.5.2 item 2: a fail from a reported R3.3 once the live caps came after the
   K2's SKEDB with the AVS bit, `pd::Sink::caps_after_skedb()`) and 8 "no AVS yet" (before that: the source may defer its AVS, 3.2.4
@@ -1546,7 +1546,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Prog at 45 W, Table 3.5 lower Progs (9 V above 45 W, 15 V at 60 W and up) not judged, PPS current on the Reported PDP too, 15 / 20 V
   fixed at a Present PDP of 15-27 W not judged, an EPR list with no EPR object in order. RMDO 3.3 decodes as "3.3" (pd_ext, card,
   remote, web were generic already). No card or journal format change (old ones load). Renders: runs/pd-r33/png/caps_pps_*.png.
-  Text +672 B, bss +0 vs a46ce384 (+7600 / +264 vs 3fd323b9). Check on K2: a Deep run on a PPS-only charger that reports R3.3 (none on
+  Text +668 B, bss +0 vs a46ce384 (+7596 / +264 vs 3fd323b9); 40300 B flash left. An EPR layout finding and a PPS list without AVS now send the one Get_Revision at stage start. Check on K2: a Deep run on a PPS-only charger that reports R3.3 (none on
   the bench yet): "PPS PDP" reads "no SPR AVS" (fail) when it re-sent caps after the K2's SKEDB, "no AVS yet" otherwise; on an R3.2
   PPS-only charger the cell stays "fits PDP" and the caps note names the PPS-without-AVS mix; UGREEN X865 on R3.3 would no longer read
   "9V Prog barred".
