@@ -391,7 +391,7 @@ bool ChargerTestSession::probe_identity(bool on) {
             K2LOG("[CT] offer still below the claim after the cable read: %u W of %u W\n", unsigned(best), unsigned(source_claim_w()));
     }
     if (card_id_.fp != 0) {
-        if (r.vid != 0) { card_id_.vid = r.vid; card_id_.pid = r.pid; }   // an unanswered probe keeps what capture_identity found
+        if (r.vid != 0) { card_id_.vid = r.vid; card_id_.pid = r.pid; card_id_.sid = live_sid(r.vid, r.pid); }   // an unanswered probe keeps what capture_identity found
         card_id_.pdp_w = r.pdp_w;
         std::memcpy(mfr_, r.mfr, sizeof mfr_);
     }
@@ -836,6 +836,17 @@ void ChargerTestSession::abandon_run() {
     freeze_facts();
     set_stage(Stage::Results);
 }
+std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid) {
+    bool weak = false;
+    (void)pd::vendor_find(vid, &weak);
+    const auto& e = fusb302::ext().caps_ext;
+    return report_card::stable_id(vid, pid, e.valid ? e.xid : 0u, weak);
+}
+report_card::ListTag live_list(std::uint8_t cls) {
+    const auto& caps = fusb302::caps();
+    if (!caps.valid) return {};
+    return report_card::make_list(std::span<const pd::Pdo>(&caps.pdos[0], caps.num_pdos), caps.num_pdos, cls);
+}
 report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;
     if (!mfr.empty()) mfr[0] = 0;
@@ -852,6 +863,7 @@ report_card::Identity live_card_identity(std::span<char> mfr) {
     st.ok_mask = pd::probe_bit(pd::ProbeStep::MfrInfo) | pd::probe_bit(pd::ProbeStep::CapsExt);
     const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), caps);
     id.vid = r.vid; id.pid = r.pid; id.pdp_w = r.pdp_w;
+    id.sid = live_sid(r.vid, r.pid);
     if (mfr.size() >= sizeof r.mfr) std::memcpy(mfr.data(), r.mfr, sizeof r.mfr);
     return id;
 }
@@ -859,6 +871,7 @@ void ChargerTestSession::capture_identity() {
     card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
     facts_ = {};   // a new run: its facts freeze when it ends
     card_id_ = live_card_identity();
+    list_ = live_list(0);
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.
@@ -896,6 +909,8 @@ void ChargerTestSession::capture_identity() {
     if (runner_.reattach_count()) cable.flags |= report_card::kCableReattach;   // the run went through the planned re-attach (its reboot is not a resume)
     // A fresh card per run (the fields build_into does not set: name, card_no, runs, ...); the NSDMI values
     // (format, times) come back through the default constructor.
+    list_.cls = report_card::cable_class(cable);
+    card_id_.list = list_.n != 0 ? &list_ : nullptr;
     card_ = report_card::Card{};
     report_card::build_into(card_, runner_.steps(), runner_.evidence(), runner_.handover(), card_id_,
                             report_card::hw::context(), runner_.state(), runner_.reason(), cable, runner_.resumed(),

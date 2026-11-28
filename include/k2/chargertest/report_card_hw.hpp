@@ -17,6 +17,10 @@ namespace k2::report_card::hw {
 
 std::size_t list(std::span<Card> out);          // newest first
 std::size_t numbers(std::span<std::uint16_t> out);   // card numbers, newest first
+std::size_t all_numbers(std::span<std::uint16_t> out);   // every entry: the groups' other lists too (Store::all_numbers)
+bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t);   // Store::list_of
+std::size_t group(std::uint16_t card_no, std::span<std::uint16_t> out);   // Store::group
+bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t);   // Store::last_list: the START warning compares against it
 std::uint32_t generation();                      // bumped by every successful write (the USB drive re-lists on it)
 bool find(std::uint32_t fp, Card& c);
 bool get(std::uint16_t card_no, Card& c);

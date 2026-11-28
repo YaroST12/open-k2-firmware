@@ -167,6 +167,7 @@ void PdSpecSession::cable_real(std::uint8_t id) {
         cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50, 255));
         cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
     }
+    cable_cls_ = cable_ma50_ * 50u > report_card::kClampMa ? report_card::kClsFiveA : report_card::kClsPlain;
 }
 void PdSpecSession::present_cable(bool may_detach) {
     if (cable_own_ && cable_id_) return;   // the cold START armed it before the Rd went on
@@ -196,6 +197,9 @@ void PdSpecSession::present_cable(bool may_detach) {
     cable_id_ = pick == sc::kPick5A ? sc::kCable5A : pick == sc::kPickEpr ? sc::kCableEpr : sc::kCableVendor;
     cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_ma / 50, 255));
     cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_mv / 1000, 255));
+    cable_cls_ = c.kind == ctcable::Kind::Builtin && c.seq == 2 ? report_card::kClsXiaomi
+               : c.kind == ctcable::Kind::Builtin && c.seq == 4 ? report_card::kClsOnePlus
+               : cable_ma50_ * 50u > report_card::kClampMa ? report_card::kClsFiveA : report_card::kClsPlain;
 }
 // The run's own claims on the line go: the Ra mode it owned and the spoof it armed, the run ownership of one the user armed, and the
 // forced attach line the Ra mode set (ra_set(false) leaves it, as the charger test's end frees it too): left on CC2 a charger
@@ -618,10 +622,12 @@ void PdSpecSession::note_identity(bool first) {
     const report_card::Identity live = live_card_identity(mfr);
     if (first) {
         id_ = live;
+        list_ = live_list(cable_cls_);
+        id_.list = list_.n != 0 ? &list_ : nullptr;
         std::memcpy(mfr_, mfr, sizeof mfr_);
         num_pdos_ = fusb302::caps().num_pdos;
     } else if (id_.fp != 0 && live.vid != 0) {   // the start's fingerprint stays (the flags have moved since); only the vendor it lacked comes in
-        id_.vid = live.vid; id_.pid = live.pid; id_.pdp_w = live.pdp_w;
+        id_.vid = live.vid; id_.pid = live.pid; id_.pdp_w = live.pdp_w; id_.sid = live.sid;
         std::memcpy(mfr_, mfr, sizeof mfr_);
     }
 }
@@ -633,6 +639,7 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     if (now_ms - save_t_ > kSaveGiveUpMs) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return; }
     if (!report_card::hw::writable()) return;
     report_card::Card seed;   // out of line: the zeroed arrays
+    list_.cls = cable_cls_;
     seed.id = id_;
     if (seed.id.fp == 0) { save_ = Save::Failed; return; }
     seed.num_pdos = num_pdos_;
