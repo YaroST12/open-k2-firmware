@@ -227,6 +227,9 @@ Reach reach(std::span<const charger_test::Step>, charger_test::Algorithm, int po
 // "reached 5-21V", "max 13V of 21V", "none reached", "not run", "advertised" (a Light run's listing), "needs load" (or "needs load >13V" after some levels passed:
 // the highest that did), "floor at 5V" (a low edge the source cannot reach), "folds to 19.4V" (a level passed on the folded side of a sweep's fold). Levels at 0.1 V.
 step_label::Text reach_footer(const Reach&);
+// A range line's Results footer (user, 2026-11-28): its reach, then the counts of the line's steps ("PPS: 3.3-11V, 38/39 pass"); the
+// counts go when they do not fit kFooterChars beside the reach (the reach wins). `line` is the footer so far ("PPS: 3.3-11V").
+step_label::Text with_counts(std::string_view line, unsigned pass, unsigned total);
 // A Results row's footer and its Steps page's footer, "<row label>: n pass, m caution": the counts of the steps one row owns, the
 // non-zero ones in the order pass, fail, caution, listed (a Light run's listing), skip; "no steps" when all are 0. The label goes
 // when a count would not fit kFooterChars (the UI's footer band, kFooterCells) beside it; the first count that still does not fit ends the line.

@@ -864,6 +864,15 @@ static void test_reach_says_what_the_source_delivered() {
 }
 // pattern pps-off-at-no-load: a range whose levels ended "needs load" never reads "not run" (that word is for a range nothing ran
 // on): the Results footer says why. Some levels passed first: the footer keeps the highest one that did.
+// A range line's footer: the reach first, then "pass/total pass" when both fit the 27-cell band; else the reach alone.
+static void test_range_footer_counts_follow_the_reach() {
+    CHECK_STR(rl::with_counts("PPS: 3.3-11V", 38, 39).c_str(), "PPS: 3.3-11V, 38/39 pass");
+    CHECK_STR(rl::with_counts("AVS: 9-15V", 3, 3).c_str(), "AVS: 9-15V, 3/3 pass");
+    CHECK_STR(rl::with_counts("EPR AVS: max 26V of 28V", 123, 456).c_str(), "EPR AVS: max 26V of 28V");   // the reach wins
+    CHECK_STR(rl::with_counts("PPS: peak 11.0V@11.0V", 38, 39).c_str(), "PPS: peak 11.0V@11.0V");
+    CHECK_EQ(rl::with_counts("PPS: 3.3-21V", 999, 999).len <= rl::kFooterChars, true);
+    CHECK_STR(rl::with_counts("PPS: 3.3-21V", 0, 0).c_str(), "PPS: 3.3-21V");   // no steps: no counts
+}
 static void test_reach_footer_says_needs_load_not_not_run() {
     const uint32_t pdo = 3248763456u;   // PPS 5-21V, slot 7
     for (const A a : {A::Pps, A::SprAvs, A::EprAvs}) {
@@ -2169,6 +2178,7 @@ int main() {
     test_a_legacy_chip_with_a_pass_and_a_fail_is_amber();
     test_reach_says_what_the_source_delivered();
     test_reach_footer_says_needs_load_not_not_run();
+    test_range_footer_counts_follow_the_reach();
     test_family_footer_words();
     test_family_footer_fits_the_band();
     test_reach_footer_names_the_floor();

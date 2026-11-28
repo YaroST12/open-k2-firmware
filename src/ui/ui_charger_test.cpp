@@ -2183,7 +2183,16 @@ static bool put_fold_footer(StrBufBase &f, const std::optional<ctsweep::RowView>
     return true;
 }
 
-static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, uint8_t pos) {
+// The reach, then the line's counts when both fit (result_layout::with_counts; user, 2026-11-28): "PPS: 3.3-11V, 38/39 pass".
+static FooterTone counted(StrBuf<32> &f, const Counts &c, FooterTone tone) {
+    const bool ran = c.pass || c.fail || c.caution;   // a listed or never-run range has nothing to count
+    const auto t = result_layout::with_counts(f.view(), c.pass + c.caution, ran ? c.total - c.listed : 0u);   // a caution passed its level
+    const bool shown = t.len > f.size();
+    f.clear();
+    f.put(t.view());
+    return shown && (c.fail || c.caution) && tone == FooterTone::Ok ? FooterTone::Caution : tone;
+}
+static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, uint8_t pos, const Counts &cnt) {
     const auto rc = result_layout::reach(runner.steps(), algo, pos);   // one line per APDO: its own reach
     // The APDO's deep sweep is part of this row: a fold it found takes the whole footer ("folds to 19.4V above 19.9V"), a lost
     // source or a clean range with a sweep names the sweep's peak; a range that fell short says how far (the full summary is the [SWEEP] log line).
@@ -2216,12 +2225,13 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         f.put(K2_P("peak "));
         f.put(std::string_view(v, ctsweep::format_mv(rw->sum.peak_mv, v))).put("V@");
         f.put(std::string_view(v, ctsweep::format_mv(rw->sum.peak_at_mv, v))).put_char('V');
-        return lost || dev ? FooterTone::Caution : FooterTone::Ok;
+        return counted(f, cnt, lost || dev ? FooterTone::Caution : FooterTone::Ok);
     }
-    f.put(result_layout::reach_footer(rc).c_str());
     using result_layout::Tone;
-    return rc.tone == Tone::Pass ? FooterTone::Ok : rc.tone == Tone::Partial || rc.tone == Tone::Fail ? FooterTone::Caution
-                                                                                                        : FooterTone::Info;
+    // a range that reached its whole span reads the span ("3.3-11V"), any other its words ("max 13V of 21V")
+    f.put(rc.tone == Tone::Pass && rc.lo_mv ? result_layout::reach_span(rc).c_str() : result_layout::reach_footer(rc).c_str());
+    return counted(f, cnt, rc.tone == Tone::Pass ? FooterTone::Ok : rc.tone == Tone::Partial || rc.tone == Tone::Fail ? FooterTone::Caution
+                                                                                                                       : FooterTone::Info);
 }
 
 #if K2_SPECROWS
@@ -2356,7 +2366,8 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             const char *word = result_layout::line_word(pick, s_.runner_.steps());
             if (pick.pos) {   // a range line: how far it reached
                 f.put(word).put(": ");
-                return range_footer(f, s_.runner_, result_layout::line_algorithm(pick, s_.runner_.steps()), pick.pos);
+                return range_footer(f, s_.runner_, result_layout::line_algorithm(pick, s_.runner_.steps()), pick.pos,
+                                    counts(s_.runner_, nullptr, -1, &pick));
             }
             return put_counts(f, word, counts(s_.runner_, nullptr, -1, &pick));
         }

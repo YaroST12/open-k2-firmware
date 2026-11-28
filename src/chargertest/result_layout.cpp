@@ -691,6 +691,18 @@ step_label::Text reach_footer(const Reach& r) {
     return t;
 }
 
+step_label::Text with_counts(std::string_view line, unsigned pass, unsigned total) {
+    step_label::Text t;
+    step_label::TextOut o{t};
+    o.put(line);
+    if (!total) return t;
+    unsigned digits = 0;
+    for (unsigned v : {pass, total}) do { ++digits; v /= 10; } while (v);
+    if (line.size() + 2 + digits + 1 + 5 > kFooterChars) return t;   // ", " p "/" t " pass"
+    o.put(", "); o.num(pass); o.put('/'); o.num(total); o.put(K2_P(" pass"));
+    return t;
+}
+
 step_label::Text family_footer(const char* label, const FamilyTally& c) {
     static constexpr const char* kWords[5] = {" pass", " fail", " caution", " listed", " skip"};  // k2-plain: strlen sizes the footer fit
     const unsigned n[5] = {c.pass, c.fail, c.caution, c.listed, c.skip};

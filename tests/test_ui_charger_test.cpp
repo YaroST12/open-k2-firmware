@@ -3105,6 +3105,12 @@ static void test_a_pd_line_opens_its_own_steps() {
                     const std::string word = std::string(alg == A::Pps ? "PPS" : alg == A::SprAvs ? "AVS" : "EPR AVS") + ": ";
                     CHECK_EQ(results_foot.starts_with(word), true);
                     CHECK_EQ(steps_foot.starts_with(word), true);
+                    // user, 2026-11-28: the reach first ("3.3-11V", no "reached"), then "n/m pass" whenever both fit the 27 cells
+                    unsigned np = 0, nl = 0;
+                    for (size_t i : listed) { np += steps[i].verdict == ct::Verdict::Pass; nl += steps[i].reason == ct::Reason::Advertised; }
+                    const std::string cnt = ", " + std::to_string(np) + "/" + std::to_string(listed.size() - nl) + " pass";
+                    CHECK_EQ(results_foot.find("reached") == std::string::npos, true);
+                    CHECK_EQ(results_foot.ends_with(cnt) || results_foot.size() + cnt.size() > 27 || np == 0, true);
                 } else {
                     ++fixed_lines;
                     for (size_t i : listed)   // exactly its chips: a fixed level that has one, never a skipped EPR level or a placeholder
