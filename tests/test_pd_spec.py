@@ -26,6 +26,7 @@ HAVE_GXX = shutil.which("g++") is not None
 DUMP_CPP = r"""
 #include <array>
 #include <cstdio>
+#include "k2/pdspec/engine.hpp"
 #include "k2/pdspec/result.hpp"
 using namespace k2::pdspec;
 int main() {
@@ -79,6 +80,20 @@ int main() {
         off += n;
     }
     std::printf("\n%u\n", unsigned(h.score));
+    // the same run stopped by a changed source list: a PPS PDO swapped for an AVS one at item 3 of 8 (Transitions), 12.5 s in
+    CapsChange c;
+    c.why = ChgWhy::Voltage; c.pos = 3; c.family = std::uint8_t(0); c.item = 2; c.items = 8; c.at_ms = 12500;
+    c.old_raw[0] = 0x0001912C; c.old_raw[1] = 0x0002D12C; c.old_raw[2] = 0xC8DC213C;
+    c.new_raw[0] = 0x0001912C; c.new_raw[1] = 0x0002D12C; c.new_raw[2] = 0x0004B12C; c.new_raw[3] = 0x9F40B4C8;
+    h.stop = std::uint8_t(Stop::CapsChanged);
+    const BlobReader rc(h, agg, t, tr, pp, &c);
+    for (std::size_t off = 0; off < rc.size();) {
+        const std::size_t n = rc.read(off, std::span<std::uint8_t>(b));
+        if (!n) break;
+        for (std::size_t k = 0; k < n; k++) std::printf("%02x", b[k]);
+        off += n;
+    }
+    std::printf("\n");
 }
 """
 
@@ -101,6 +116,8 @@ int main() {
     for (int k = 0; k < 2; k++)
         for (int c = 0; c < 3; c++) std::printf("step %d\n", int(step_mv(k ? ProgKind::Avs : ProgKind::Pps, std::uint8_t(c))));
     for (int i = 0; i <= int(Stop::CapsChanged); i++) std::printf("stop %s\n", d(stop_name(Stop(i))));
+    for (int i = 0; i <= int(ChgWhy::NeverSettled); i++) std::printf("chg %s\n", d(chg_name(ChgWhy(i))));
+    for (int i = 0; i <= int(k2::pd::CapsFault::BadRange); i++) std::printf("fault %s\n", d(k2::pd::caps_fault_name(k2::pd::CapsFault(i))));
     for (int i = 0; i <= int(StartResult::BadCaps); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
     std::printf("const %ld %ld %u\n", long(kNever), long(kOpenLimit), unsigned(kBlobHeader));
@@ -162,6 +179,8 @@ class Tables(unittest.TestCase):
         self.assertEqual(by["stop"], t["stops"])
         self.assertEqual(by["start"], t["starts"])
         self.assertEqual(by["family"], t["families"])
+        self.assertEqual(by["chg"], t["chg_whys"])
+        self.assertEqual(by["fault"], t["caps_faults"])
         self.assertEqual(by["note"], t["caps_notes"])
         self.assertEqual([int(s) for s in by["step"]], t["steps"]["pps"] + t["steps"]["avs"])
         self.assertEqual(by["const"], [f"{pb.NEVER} {pb.OPEN} {pb.HEADER3}"])
@@ -173,13 +192,40 @@ class Tables(unittest.TestCase):
 class Decode(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        hexline, score = build_and_run(DUMP_CPP, "dump").split()
+        hexline, score, chg_hex = build_and_run(DUMP_CPP, "dump").split()
         cls.blob = bytes.fromhex(hexline)
+        cls.chg_blob = bytes.fromhex(chg_hex)
         cls.fw_score = int(score)
         cls.r = pb.decode_blob(cls.blob)
 
     def check(self, key):
         return next(c for c in self.r["checks"] if c["key"] == key)
+
+    def test_pdo_words(self):   # tests/test_k2tools.mjs holds the same table for k2proto.js pdSpecPdoText
+        from report_card import pdo_text
+        for w, t in [(0x0001912C, "PD 5V 3A"), (0x0008C1F4, "EPR 28V 5A"), (0xC0DC213C, "PPS 3.3-11V 3A"), (0xE00001F4, "AVS 9-20V 5A"),
+                     (0xE004B000, "AVS 9-15V 3A"), (0xD230968C, "AVS 15-28V 5A"), (0x9F40B4C8, "PDO 0x9F40B4C8")]:
+            self.assertEqual(pdo_text(w), t)
+
+    def test_list_change_trailer(self):
+        self.assertIsNone(self.r["caps_change"])   # a finished run is byte for byte what it was: no trailer, flag byte 0
+        self.assertEqual(self.blob[23], 0)
+        self.assertEqual(len(self.chg_blob), len(self.blob) + pb.CHANGE)
+        self.assertEqual(self.chg_blob[23], 1)
+        r = pb.decode_blob(self.chg_blob)
+        self.assertEqual(r["stop"], "source list changed")
+        c = r["caps_change"]
+        self.assertEqual((c["why"], c["fault"], c["pos"], c["epr"], c["family"], c["item"], c["items"], c["at_ms"]),
+                         ("voltage", None, 3, False, "Transitions", 2, 8, 12500))
+        self.assertEqual(c["old"], [0x0001912C, 0x0002D12C, 0xC8DC213C, 0, 0, 0, 0])
+        self.assertEqual(c["new"][:4], [0x0001912C, 0x0002D12C, 0x0004B12C, 0x9F40B4C8])
+        text = pb.render_text(r)
+        self.assertIn("source list changed: voltage at PDO 3; 12500 ms into the run, Transitions 3/8", text)
+        self.assertIn("  run list: 1: PD 5V 3A; 2: PD 9V 3A; 3: ", text)   # the old list in the Xiaomi section's words
+        self.assertIn("  new list: 1: PD 5V 3A;", text)
+        self.assertNotIn("source list changed", pb.render_text(self.r))
+        with self.assertRaises(ValueError):   # the flag says a trailer follows: a blob cut inside it is refused
+            pb.decode_blob(self.chg_blob[:-1])
 
     def test_header(self):
         r = self.r

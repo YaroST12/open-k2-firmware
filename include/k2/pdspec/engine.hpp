@@ -87,9 +87,9 @@ struct Snapshot {
 };
 
 enum class Stop : std::uint8_t { None, Done, Cancelled, Overvoltage, Load, NoRecovery, Stuck, NoPd, Inline, Timeout, CapsChanged };
-// What the run did about a Source_Capabilities it could not stand on (Env::on_caps): refused at START, planned again from a newer one
-// before the first request, or stopped on one that was corrupt or moved a level after it.
-enum class CapsEv : std::uint8_t { Refused, Replanned, Stopped };
+// What the run did about a Source_Capabilities it could not stand on (Env::on_caps): refused at START. A run that stops on the list
+// later says so through Engine::caps_change() (result.hpp CapsChange).
+enum class CapsEv : std::uint8_t { Refused };
 // The guard that fired for a Stop::Overvoltage: site 1 = over the monitor ceiling + 5 %, 2 = over the step's limit for kOvPolls polls,
 // 3 = a level that never settled below its limit; phase = the engine's phase then; the VBUS and the limit it was judged against.
 struct OvWhere { std::uint8_t site = 0, phase = 0; std::uint16_t vbus_mv = 0, limit_mv = 0; };
@@ -208,6 +208,8 @@ public:
     virtual void on_item(Family, std::uint8_t /*idx*/, std::uint8_t /*total*/) {}
     virtual void on_note(const char*) {}
     virtual void on_caps(CapsEv, pd::CapsFault, std::uint8_t /*pos of the first bad PDO*/) {}
+    // The source's list settled (a window: START, and every re-attach): how many Source_Capabilities it sent in it and how long it took.
+    virtual void on_settle(std::uint8_t /*lists*/, std::uint16_t /*ms*/) {}
     virtual void on_finish(Stop) {}
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
@@ -244,6 +246,9 @@ inline constexpr std::uint32_t kSceMs = 150;
 inline constexpr std::uint32_t kEprListMs = 2000;          // EPR_Get_Source_Cap -> the whole list (the sink's own window is 1.5 s)
 inline constexpr std::uint8_t kSceAttempts = 3;
 inline constexpr std::uint32_t kMaxRunMs = 1200000;      // 20 min
+// The settle window after START and every re-attach: the source's list unchanged this long is the list the run plans and judges on,
+// and a list that never holds still that long inside kCapsSettleMaxMs is a stop.
+inline constexpr std::uint32_t kCapsSettleMs = 1000, kCapsSettleMaxMs = 5000;
 inline constexpr std::uint32_t kPostFixedUs = 1500000;   // capture window after a fixed step's Request
 inline constexpr std::uint32_t kPostStepUs = 300000;     // ... after a small programmable step's Request
 // ... after a large one (a slam, an AVS step over 1 V): the 275 / 325 ms limit plus the 50 ms tail the level is read from, with room
@@ -282,6 +287,8 @@ public:
     Stop stop() const { return stop_; }
     // Which guard ended a Stop::Overvoltage run (site 0 = none), for the log line: see OvWhere.
     const OvWhere& ov_where() const { return ov_; }
+    // The list change that ended a Stop::CapsChanged run (null for any other end): the run's list, the one that differs, where.
+    const CapsChange* caps_change() const { return chg_.why != ChgWhy::None ? &chg_ : nullptr; }
     bool release_unconfirmed() const { return release_unconfirmed_; }
     Family family() const { return fam_; }
     std::uint8_t item() const { return item_; }
@@ -343,7 +350,8 @@ private:
         FamStart, Goto, Settle, Measure, Frozen, LiveBand, Status, KaWait, ResetWatch, DetachGap, Recover, Restore, Finishing, Done,
         Epr,       // before that: the source's EPR list (EPR_Get_Source_Cap) for a source that flags EPR behind an EPR cable
         Revision,  // before the first family: the source's answer to the one Get_Revision the PDO order needs
-        Sce        // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
+        Sce,       // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
+        CapsWait   // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family };
     struct Lat { bool acc = false, rdy = false, never = false, rdy_bad = false; std::uint32_t acc_us = 0, rdy_us = 0; };
@@ -372,8 +380,13 @@ private:
     void finish(Stop why, std::uint32_t now);
     bool guards(const Snapshot& s, std::uint32_t now);
     void note_ov(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv);
-    void plan(std::uint32_t caps_rx);              // L_, the walk, the note, the order and the level guard, from the live list
-    bool caps_moved(std::uint32_t caps_rx, std::uint32_t now);   // a new Source_Capabilities: re-plan, tolerate or stop (false = stopped)
+    void plan();                                   // L_, the walk, the note, the order, the level guard and the run's list, from the live list
+    bool caps_moved(std::uint32_t caps_rx, std::uint32_t now);   // a new Source_Capabilities outside a window: tolerate or stop (false = stopped)
+    bool list_ok(std::uint32_t now);               // the live list against the run's: corrupt or changed stops (false = stopped)
+    ChgWhy list_diff(const pd::SourceCaps& c, std::uint8_t& pos) const;
+    void stop_list(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now);
+    void caps_wait_begin(std::uint32_t now, bool reset);
+    void caps_wait(const Snapshot& s, std::uint32_t now);
     Lat latencies(const Edges& e, const Snapshot& s, Check rdy_c, std::int32_t rdy_lim_us, std::uint8_t a, std::uint8_t b);
     void after(const Snapshot& s, std::uint32_t now);
     void refused(std::uint32_t now);
@@ -403,9 +416,7 @@ private:
     void sce_poll(std::uint32_t now);
     void epr_poll(std::uint32_t now);
     void begin_epr(std::uint32_t now);     // after the SCEDB: the EPR list when it is wanted, then begin_order
-    bool epr_list_ok(std::uint32_t now);
-    void note_ma(const pd::SourceCaps& c);   // false = a corrupt EPR list stopped the run
-    void rescan_epr_avs();                 // the EPR list is in: its EPR AVS APDO becomes a window
+    bool epr_list_ok(std::uint32_t now);   // false = a corrupt EPR list stopped the run
     void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);
     std::uint8_t node(std::size_t i) const { return L_.fixed[walk_.node[i]]; }
@@ -435,11 +446,15 @@ private:
     std::uint8_t bad_ = 0;              // walk nodes the source refused (bit per node): pairs with them are left out
     std::int32_t allowed_mv_ = 5000;    // the highest level the step in flight may show (the overvoltage guard)
     std::int32_t top_mv_ = 5000;        // the highest level of the run (the guard between steps: resets, recovery)
-    // What the plan stands on: the list's signature (whole / voltage structure), the Source_Capabilities count it was read at, and
-    // whether the findings are still to be made (judge_order) and no request sent: a newer list then re-plans; after it, a level that moved stops the run.
-    std::uint32_t plan_sig_ = 0, plan_vsig_ = 0, plan_rx_ = 0;
-    std::uint16_t plan_ma_[7] = {};   // each SPR PDO's current at the plan: a list that offers less later stops the run
-    bool plan_open_ = true;
+    // The run's list: the first seven PDO words of the settled list the plan stands on (0 = no object). A list that differs later,
+    // other than by more current, stops the run (list_diff). seen_rx_ = the Source_Capabilities count the guard judged last.
+    std::uint32_t run_[7] = {};
+    std::uint32_t seen_rx_ = 0;
+    CapsChange chg_{};
+    // The settle window: start, last change of the list (its content), the list's signature and count, the lists heard in it.
+    std::uint32_t cw_t0_ = 0, cw_last_ = 0, cw_sig_ = 0, cw_rx_ = 0;
+    std::uint8_t cw_lists_ = 0;
+    bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
 #if K2_SPECROWS
     std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]
 #endif

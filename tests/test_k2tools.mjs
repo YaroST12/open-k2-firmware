@@ -330,6 +330,31 @@ test("pdspec: a PSC1 blob (21 checks, PPS points) still decodes", () => {
   assert.deepEqual([r.pps[0].pos, r.pps[0].set_mv, r.pps[0].worst_err_mv, r.pps[0].min_delta_mv, r.pps[0].max_settle_ms], [2, 9000, -2, -20, 3.5]);
 });
 
+test("pdspec: a PDO reads in the words of report_card.pdo_text (tests/test_pd_spec.py holds the same table)", () => {
+  const cases = [[0x0001912C, "PD 5V 3A"], [0x0008C1F4, "EPR 28V 5A"], [0xC0DC213C, "PPS 3.3-11V 3A"], [0xE00001F4, "AVS 9-20V 5A"],
+                 [0xE004B000, "AVS 9-15V 3A"], [0xD230968C, "AVS 15-28V 5A"], [0x9F40B4C8, "PDO 0x9F40B4C8"]];
+  for (const [w, t] of cases) assert.equal(P.pdSpecPdoText(w), t);
+  assert.equal(P.pdSpecListText([0x0001912C, 0, 0xE00001F4, 0, 0, 0, 0], false), "1: PD 5V 3A; 3: AVS 9-20V 5A");
+  assert.equal(P.pdSpecListText([0x0008C1F4, 0, 0, 0, 0, 0, 0], true), "8: EPR 28V 5A");
+  assert.equal(P.pdSpecListText([0, 0, 0, 0, 0, 0, 0], false), "empty");
+});
+
+test("pdspec: a stop 'source list changed' blob carries the list-change trailer", () => {
+  const { blob } = makeBlob(3);
+  assert.equal(P.decodePdSpecBlob(blob).caps_change, null);   // header byte 23 = 0: no trailer
+  const le = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+  const old = [0x0001912C, 0x0002D12C, 0xC8DC213C, 0, 0, 0, 0], nw = [0x0001912C, 0x0002D12C, 0x0004B12C, 0x9F40B4C8, 0, 0, 0];
+  const trailer = [2, 0, 3, 0, 0, 2, 8, 0, ...le(12500), ...old.flatMap(le), ...nw.flatMap(le)];
+  const whole = Uint8Array.from([...blob, ...trailer]);
+  whole[23] = 1;
+  whole[5] = 10;
+  const r = P.decodePdSpecBlob(whole);
+  assert.equal(r.stop, "source list changed");
+  assert.deepEqual({ ...r.caps_change }, { why: "voltage", fault: null, pos: 3, epr: false, family: "Transitions", item: 2, items: 8, at_ms: 12500, old, "new": nw });
+  assert.throws(() => P.decodePdSpecBlob(whole.slice(0, whole.length - 1)), /trailer/);
+  assert.equal(P.decodePdSpecBlob(Uint8Array.from([...blob, ...trailer])).caps_change, null);   // the flag, not the length, says so
+});
+
 test("pdspec: a blob with a wrong magic or a short body is refused", () => {
   assert.throws(() => P.decodePdSpecBlob(Uint8Array.from(Array.from("XXXX00000000000000"), (c) => c.charCodeAt(0))), /PSC1 \/ PSC2 \/ PSC3/);
   const { blob } = makeBlob();
@@ -422,6 +447,11 @@ test("pdspec: the check table is the firmware's own (result.hpp kDefs and engine
   assert.deepEqual(P.PDSPEC_STOPS, cases("stop_name", "Stop"));
   assert.deepEqual(P.PDSPEC_STARTS, cases("start_name", "StartResult"));
   assert.deepEqual(P.PDSPEC_FAMILIES, cases("family_name", "Family"));
+  const sane = readFileSync(path.join(here, "../include/k2/pd/caps_sane.hpp"), "utf8");
+  const sbody = /const char\* caps_fault_name\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(sane)[1];
+  assert.deepEqual(P.PDSPEC_FAULTS, [...sbody.matchAll(/case CapsFault::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].map((m) => m[1]));
+  const cbody = /const char\* chg_name\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(res)[1];
+  assert.deepEqual(P.PDSPEC_CHG, [...cbody.matchAll(/case ChgWhy::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].map((m) => m[1]));
   // the skip reasons and caps notes (result.hpp) and the step sizes per class (plan.hpp)
   const rcases = (fn, en) => {
     const body = new RegExp("const char\\* " + fn + "\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\}").exec(res)[1];

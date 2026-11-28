@@ -2342,6 +2342,9 @@ var K2Proto = (function () {
   var PDSPEC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
                       "no PD contract", "link inline", "run time cap", "source list changed"];
   var PDSPEC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"];
+  // The list-change trailer of a "source list changed" stop (result.hpp chg_name, caps_sane.hpp caps_fault_name; the tests compare both)
+  var PDSPEC_CHG = ["none", "corrupt", "voltage", "less current", "PDO added", "PDO removed", "never settled"];
+  var PDSPEC_FAULTS = ["ok", "empty", "pdo1", "fixed-v", "zero-a", "over-a", "range"];
   var PDSPEC_SKIPS = ["-", "not offered", "one fixed level", "no PPS", "no EPR", "no EPR proof", "capture busy", "level refused",
                       "run stopped", "not reached", "self-powered", "no data", "not selected", "no AVS", "no SCE"];
   var PDSPEC_VERDICTS = ["pending", "pass", "fail", "skip", "unverified"];
@@ -2420,6 +2423,25 @@ var K2Proto = (function () {
   var PDSPEC_NEVER = 99999999, PDSPEC_OPEN = 1000000;
   var PDSPEC_TR_FLAGS = [[1, "epr"], [2, "live band"], [4, "refused"], [8, "no capture"], [16, "suspect stamp"]];
   function pdSpecName(t, i) { return i < t.length ? t[i] : "#" + i; }
+  // A PDO list as "1: PD 5V 3A; 2: PPS 3.3-11V 3A" (tools/report_card.py pdo_text, step_label.pdo_range: the tests lock both to the same words);
+  // an EPR list's words are its positions 8-11.
+  function pdSpecPdoText(w) {
+    w = w >>> 0;
+    var milli = function (v) {
+      var f = Math.floor(v % 1000 / 10);
+      return String(Math.floor(v / 1000)) + (f ? "." + (f < 10 ? "0" + f : String(f)).replace(/0+$/, "") : "");
+    }, range = function (lo, hi, ma) { return milli(lo) + "-" + milli(hi) + "V" + (ma ? " " + milli(ma) + "A" : ""); };
+    var kind = w >>> 30, sub = w >>> 28 & 3;
+    if (kind === 0) { var mv = (w >>> 10 & 0x3FF) * 50; return (mv > 20000 ? "EPR " : "PD ") + milli(mv) + "V " + milli((w & 0x3FF) * 10) + "A"; }
+    if (kind !== 3) return "PDO 0x" + ("0000000" + w.toString(16).toUpperCase()).slice(-8);
+    if (sub === 0) return "PPS " + range((w >>> 8 & 0xFF) * 100, (w >>> 17 & 0xFF) * 100, (w & 0x7F) * 50);
+    if (sub === 1) { var hi = (w >>> 17 & 0x1FF) * 100; return "AVS " + range((w >>> 8 & 0xFF) * 100, hi, hi ? Math.floor((w & 0xFF) * 1000000 / hi) : 0); }
+    if (sub === 2) { var v20 = w & 0x3FF; return "AVS " + range(9000, v20 ? 20000 : 15000, (v20 || (w >>> 10 & 0x3FF)) * 10); }
+    return "AVS ";
+  }
+  function pdSpecListText(words, epr) {
+    return words.map(function (w, i) { return w ? (i + (epr ? 8 : 1)) + ": " + pdSpecPdoText(w) : ""; }).filter(Boolean).join("; ") || "empty";
+  }
   function decodePdSpecStatus(p) {
     need(p, 17, "pd spec status");
     var fams = PDSPEC_FAMILIES.filter(function (f, i) { return p[6] >> i & 1; });
@@ -2598,9 +2620,17 @@ var K2Proto = (function () {
                     fails: { band: b[o + 20], ps_rdy: b[o + 21], monotonic: b[o + 22], accuracy: b[o + 23], overshoot: b[o + 24], transient: b[o + 25] },
                     status: st, status_text: kind === "pps" ? pdSpecPsText(st) : null, track: !!b[o + 27] });
     }
+    var caps_change = null;   // PSC3 header byte 23 = 1: a 68 byte trailer (pdspec::CapsChange) ends the blob
+    if (version >= 3 && b[23] === 1) {
+      if (b.length < o + 68) throw new FrameError("PD Spec Check blob is " + b.length + " bytes, its list-change trailer needs " + (o + 68));
+      var words = function (at) { var l = []; for (var k = 0; k < 7; k++) l.push(rd32(b, at + 4 * k)); return l; };
+      caps_change = { why: pdSpecName(PDSPEC_CHG, b[o]), fault: b[o + 1] ? pdSpecName(PDSPEC_FAULTS, b[o + 1]) : null, pos: b[o + 2], epr: !!(b[o + 3] & 1),
+                      family: pdSpecName(PDSPEC_FAMILIES, b[o + 4]), item: b[o + 5], items: b[o + 6], at_ms: rd32(b, o + 8),
+                      old: words(o + 12), "new": words(o + 40) };
+    }
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
-    return { version: version, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
+    return { version: version, caps_change: caps_change, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
@@ -3408,8 +3438,8 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
   };
@@ -3803,6 +3833,13 @@ var K2Kit = (function () {
       { label: "Time", value: b.elapsed_s + " s" }
     ];
     if (b.caps_note) head.push({ label: "Caps note", value: b.caps_note });
+    if (b.caps_change) {   // the source list changed: why, when and where in the run, the run's list and the one that replaced it
+      var cc = b.caps_change;
+      head.push({ label: "List changed", level: "caution", value: cc.why + (cc.fault ? " (" + cc.fault + ")" : "") + (cc.pos ? " at PDO " + cc.pos : "") + ", " +
+                 (cc.at_ms / 1000).toFixed(1) + " s in, " + cc.family + (cc.items ? " " + (cc.item + 1) + "/" + cc.items : "") },
+                { label: "Run list", value: p.pdSpecListText(cc.old, false) },
+                { label: "New list" + (cc.epr ? " (EPR)" : ""), value: p.pdSpecListText(cc["new"], cc.epr) });
+    }
     if (b.passes && b.passes.length) head.push({ label: "PPS 20 mV", value: b.full20 ? "whole window" : "three 10-step windows" });
     // PSC3: what the run judged (families, the cable it presented, the revision the source reported) and one line per group
     if (b.meta) {

@@ -151,12 +151,22 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   `k2_remote`, `pd_spec.py` and the web page show as "waiting". A run's end, an unplug included, frees the forced attach line (`set_force_line(0)`)
   and its Ra claim; a spoof armed from Tools stays armed. An overvoltage stop logs `[PDSPEC] overV site= ph= vbus= limit=` (site 1 monitor
   ceiling, 2 the step's limit for several polls, 3 a level that never settled).
-- **Source list guard** (`k2/pdspec-capsguard`). A list no source can offer (PDO 1 not 5 V, a fixed object outside 5-20 V in the SPR slots or 28-48 V in the EPR
-  slots, a bad PPS / AVS / variable range, 0 A, over 6 A: `pd/caps_sane.hpp`) is never planned from: START refuses it (`bad source list`, retry), and a run
-  that meets one stops ("source list changed", `Stop::CapsChanged`). A newer list while the run still waits for the SCEDB, EPR list or revision makes a new plan; after the findings are made, a level that moved
-  stops the run, more current alone does not (less does: the findings were judged on the higher one). The EPR list (its own store) gets the same check at START and when it arrives. Caps findings stay on the final list. `[PDSPEC] caps refused|replanned|stopped: <why> pdo=N` names each case
-  (`<why>`: empty, pdo1, fixed-v, zero-a, over-a, range). The cause was a Source_Capabilities read out of the RX FIFO before its last byte arrived; the
-  driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
+- **Source list settle window and list-change stop** (`k2/pdspec-capsguard`, `k2/pdspec-relist`). A source may send its list again after the first one: the UGREEN Nexode Air sends 6 PDOs,
+  then 7 (AVS added) about 390 ms after START, and again around the Detach re-attach (`runs/pdspec-ugreen`). The run therefore plans on a *settled* list.
+  - **Settle window** (`Ph::CapsWait`): after START (after the cable, SCEDB and EPR list stages) and after every Hard Reset or re-attach (keep-alive Hard Reset, Detach, the Hard Reset
+    run unit, a lost contract that recovers) the engine waits until the list has been unchanged for 1000 ms (`kCapsSettleMs`; the cap is `kCapsSettleMaxMs` = 5 s; the quiet timer
+    restarts when the list's content changes, a list sent again unchanged does not). Lists inside the window are normal and never a finding. The plan, the findings and every limit come from the settled list.
+    A window that sees the line drop goes back to the recovery wait (its own time bound still applies). A list that never settles ends the run, "source list changed", why "never settled".
+  - **After the window**: the run's list is the settled one. A later valid list is compared slot by slot: the same voltages with the same or more current continue silently (Xiaomi 5 -> 6 A); less current,
+    a voltage or type change, or a PDO added or removed stops the run (`Stop::CapsChanged`, "source list changed"). After a Hard Reset or re-attach the new settled list is compared with the run's list the same way.
+  - **A corrupt list** (`pd/caps_sane.hpp`: PDO 1 not 5 V, a fixed object outside 5-20 V in the SPR slots or 28-48 V in the EPR slots, a bad PPS / AVS / variable range, 0 A, over 6 A) is never planned from or judged
+    against: START refuses it (`bad source list`, retry); one that stays corrupt after the window, or arrives later, stops with the same wording (why "corrupt", the fault named). The EPR list (its own store) gets the same checks.
+  - **The record** (blob "PSC3", header byte 23 = 1, a 68-byte trailer after the pass records, only for this stop): why, fault, PDO position, EPR flag, family and item, when (ms into the run), the run's list (7 raw PDOs)
+    and the new list (7 raw PDOs; an EPR list: its positions 8-11). `pd-spec result` (`k2_remote.py`, `tools/pdspec_blob.py`) prints it as three lines; the web viewer shows "List changed", "Run list", "New list" rows. Every
+    other blob is byte for byte what it was. The card / QR record only saves finished runs, so it is not affected (no wire bump).
+  - **Logs**: `[PDSPEC] caps settle: N lists, M ms` (N = lists that arrived inside the window, so a clean charger logs `0 lists, 0 ms`; M = ms from the window's start to the last change of the list), `[PDSPEC] caps refused: <why> pdo=N` (START), `[PDSPEC] caps changed: <why> pdo=N fault=<f> at_ms=T`
+    (`<why>`: corrupt, voltage, less current, PDO added, PDO removed, never settled; fault: empty, pdo1, fixed-v, zero-a, over-a, range). The cause of the corrupt lists the guard was first built for was a
+    Source_Capabilities read out of the RX FIFO before its last byte arrived; the driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
   An unanswered list reads "no EPR".
 - **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"): it runs when the source offers EPR AVS and an EPR cable is presented.

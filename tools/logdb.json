@@ -828,6 +828,9 @@
   "831": "[EMK] cable-auth outcome: %u answered\n",
   "832": "[PDSPEC] caps %s: %s pdo=%u\n",
   "833": "[PD] rx CRC bad, frame dropped: header 0x%04X, %u objects (%u so far%s)\n",
-  "834": "[PD] rx frame good but CRC_CHK clear after %u ms (%u so far)\n"
+  "834": "[PD] rx frame good but CRC_CHK clear after %u ms (%u so far)\n",
+  "835": "[PDSPEC] caps refused: %s pdo=%u\n",
+  "836": "[PDSPEC] caps settle: %u lists, %u ms\n",
+  "837": "[PDSPEC] caps changed: %s pdo=%u fault=%s at_ms=%u\n"
  }
 }

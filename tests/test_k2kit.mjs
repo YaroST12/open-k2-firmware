@@ -420,6 +420,17 @@ test("specResultHtml: the grid follows the device's order, the PPS/AVS checks ri
     "EAVS monotone", "EAVS accuracy", "EAVS in band", "EAVS PS_RDY", "EAVS overshot", "EAVS transit", "EAVS tracking"]);
 });
 
+test("specResultHtml: a stop 'source list changed' shows why, when and both lists", () => {
+  const b = specBlob({ version: 3, stop: "source list changed", caps_change: { why: "voltage", fault: null, pos: 3, epr: false, family: "Transitions", item: 2, items: 8,
+    at_ms: 12500, old: [0x0001912C, 0x0002D12C, 0, 0, 0, 0, 0], "new": [0x0001912C, 0x0002D12C, 0x0004B12C, 0, 0, 0, 0xE00001F4] } });
+  const html = K.specResultHtml(b, P);
+  assert.match(html, /voltage at PDO 3, 12\.5 s in, Transitions 3\/8/);
+  assert.match(html, /1: PD 5V 3A; 2: PD 9V 3A</);
+  assert.match(html, /1: PD 5V 3A; 2: PD 9V 3A; 3: PD 15V 3A; 7: AVS 9-20V 5A</);
+  assert.match(html, /Stopped early: source list changed/);
+  assert.doesNotMatch(K.specResultHtml(specBlob({ version: 3 }), P), /List changed/);
+});
+
 test("specResultHtml: one line per programmable pass with band, PS_RDY, level and PPS_Status cells", () => {
   const pass = (o) => Object.assign({ pos: 6, kind: "pps", class: 1, step: "100 mV", lo_mv: 3300, hi_mv: 11000, steps: 154, band_ms: 2.1,
     psrdy_ms: 30.9, worst_err_mv: 17, min_delta_mv: 98, over_mv: -140, out_ms: 0,

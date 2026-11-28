@@ -427,7 +427,9 @@ struct Sim final : Env {
     StepOut capture_step(const StepIn& in) override { return analyze_step(view(), in); }
     void capture_stop() override { cap_on = false; }
     void on_note(const char*) override { ++notes; }
-    std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused / re-planned / stopped on
+    std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused at START
+    std::vector<std::pair<int, int>> settles;            // Env::on_settle: (lists heard, ms to the last change) of every window
+    void on_settle(std::uint8_t n, std::uint16_t ms) override { settles.push_back({n, ms}); }
     void on_caps(CapsEv e, pd::CapsFault f, std::uint8_t) override { cev.push_back({e, f}); }
     int cev_count(CapsEv e) const { int n = 0; for (const auto& x : cev) n += x.first == e; return n; }
     void on_finish(Stop st) override { finished = true; stop = st; }
@@ -1106,9 +1108,14 @@ void start_refusals() {
 
 // A Source_Capabilities read out of the FUSB302 FIFO before its last byte arrived decodes to PDOs no source offers (UGREEN Nexode Air
 // 65 W, 2026-11-28: a 0-2 V AVS, a 40.9 V fixed object in the SPR list, 0 A). The run plans and judges from the list only when it is
-// sane, and re-plans or stops on a later one.
+// sane (see the settle window below).
 pd::Pdo raw_pdo(std::uint32_t raw) { return pd::decode_pdo(raw); }
 const pd::Pdo kBadAvs = raw_pdo(0xD0000000u | (20u << 17) | 90u), kBadFixed = raw_pdo(818u << 10);
+
+// The run's list is the one the source's list settled on (kCapsSettleMs unchanged); lists inside the window are normal. After it a list that
+// differs (a level, less current, an object added or gone, a corrupt one) ends the run: the old and the new list, and where, are kept.
+const std::initializer_list<pd::Pdo> kList6 = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), pps(3300, 16000)};
+const std::initializer_list<pd::Pdo> kList7 = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), pps(3300, 16000), avs(9000, 20000)};
 
 void caps_guard() {
     {   // A corrupt list at START: refused, nothing planned or asked.
@@ -1122,76 +1129,80 @@ void caps_guard() {
         m.list({fixed(5000), fixed(9000)});   // the same source's next, clean announce
         CHECK_COND(e.start(1) == StartResult::Ok);
     }
-    // The plan stays open while the source's SCEDB is awaited (Get_Source_Cap_Extended unanswered once: kSceMs of waiting at the sink's
-    // PD 3 list), until the findings are made; the first list is replaced in that window.
-    const auto slow_sce = [](Sim& m) { m.c.spec_rev = 2; m.sce_can = true; m.sce_answer_w = 65; m.sce_lose = 1; };
-    {   // A list that changes before the first request: planned again from the latest (two levels, never the 20 V of the first).
+    int levels7 = 0;
+    {   // The reference: the 7-object list from the start.
         Sim m;
-        typical(m);
-        slow_sce(m);
+        m.list(kList7);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        levels7 = int(e.levels().n_prog);
+        CHECK_COND(levels7 >= 3);
+        CHECK_COND(e.caps_change() == nullptr);
+        CHECK_EQ(int(m.settles.size()) >= 1, 1);
+    }
+    {   // UGREEN: six objects, the seventh (AVS) about 390 ms after START, inside the window: planned on the seven, completes.
+        Sim m;
+        m.list(kList6);
         Engine e(m);
         CHECK_COND(e.start(0) == StartResult::Ok);
         bool swapped = false;
         drive(m, e, 3600000, [&](std::uint32_t t) {
-            if (t == 2 && !swapped) {
-                CHECK_EQ(m.requests, 0);
-                m.list({fixed(5000), fixed(9000)});
-                slow_sce(m);
-                ++m.s.caps_rx;
-                swapped = true;
-            }
+            if (t == 390) { CHECK_EQ(m.requests, 0); m.list(kList7); ++m.s.caps_rx; swapped = true; }
         });
         CHECK_COND(swapped);
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
-        CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
-        CHECK_COND(m.max_req_mv <= 9000);
+        CHECK_COND(e.caps_change() == nullptr);
+        CHECK_EQ(int(e.levels().n_prog), levels7);
+        CHECK_EQ(int(m.settles[0].first), 1);
+        CHECK_COND(m.settles[0].second >= 380 && m.settles[0].second <= 400);
     }
-    for (const int mode : {0, 1, 2}) {   // Findings stay on the final list: the PDO order is judged on the list that replaced the first.
-        // 0: bad order -> good (Pass); 1: good -> bad (Fail); 2: the findings were already made (no SCE wait) and a level-moving list arrives
-        // before the first request: stopped, never a request from the old plan.
+    {   // The same around the Detach family's re-attach: the first list of the re-attach has six objects, the seventh follows 400 ms later;
+        // the settled list is the run's (seven), so the run goes on.
         Sim m;
-        const std::initializer_list<pd::Pdo> good = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)};
-        const std::initializer_list<pd::Pdo> bad = {fixed(5000), fixed(15000), fixed(9000), fixed(20000), pps(3300, 11000)};   // 15 V before 9 V
-        m.list(mode == 0 ? bad : good);
-        if (mode != 2) slow_sce(m);
+        m.list(kList6);
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamAll) == StartResult::Ok);
+        std::uint32_t t_caps = 0;
+        bool swapped = false, six_sent = false;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 390) { m.list(kList7); ++m.s.caps_rx; }
+            if (e.family() == Family::Detach && !six_sent && (m.rs == Sim::Rs::Dark || m.rs == Sim::Rs::Rising)) m.list(kList6);
+            if (e.family() == Family::Detach && m.rs == Sim::Rs::Caps && !t_caps) { t_caps = t; six_sent = true; }
+            if (t_caps && !swapped && t >= t_caps + 400) { m.list(kList7); ++m.s.caps_rx; swapped = true; }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(e.caps_change() == nullptr);
+    }
+    {   // After a Hard Reset the settled list has an object the run's list has not: stop, "PDO added", old and new recorded.
+        Sim m;
+        m.list(kList6);
         Engine e(m);
         CHECK_COND(e.start(0) == StartResult::Ok);
         bool swapped = false;
-        drive(m, e, 3600000, [&](std::uint32_t t) {
-            if (t == 2 && !swapped) {
-                CHECK_EQ(m.requests, 0);
-                m.list(mode == 0 ? good : bad);
-                if (mode != 2) slow_sce(m);
-                ++m.s.caps_rx;
-                swapped = true;
-            }
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (e.family() == Family::HardReset && m.rs == Sim::Rs::Rising && !swapped) { m.list(kList7); swapped = true; }
         });
         CHECK_COND(swapped);
-        check_safe_end(m, e);
-        if (mode == 2) {
-            CHECK_COND(e.stop() == Stop::CapsChanged);
-            CHECK_EQ(m.requests, 0);
-            continue;
-        }
-        CHECK_COND(e.stop() == Stop::Done);
-        CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
-        CHECK_COND(verdict(e, Check::PdoOrder) == (mode == 1 ? Verdict::Fail : Verdict::Pass));
-    }
-    {   // A corrupt list in the same window: stopped before any request.
-        Sim m;
-        typical(m);
-        Engine e(m);
-        CHECK_COND(e.start(0) == StartResult::Ok);
-        drive(m, e, 3600000, [&](std::uint32_t t) {
-            if (t == 2) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); ++m.s.caps_rx; }
-        });
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::CapsChanged);
-        CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
-        CHECK_EQ(m.requests, 0);
+        const CapsChange* c = e.caps_change();
+        CHECK_COND(c != nullptr);
+        if (c) {
+            CHECK_COND(c->why == ChgWhy::Added);
+            CHECK_EQ(int(c->pos), 7);
+            CHECK_EQ(int(c->family), int(Family::HardReset));
+            CHECK_EQ(c->old_raw[6], 0u);
+            CHECK_EQ(c->new_raw[6], kList7.begin()[6].raw);
+            CHECK_EQ(c->old_raw[2], kList6.begin()[2].raw);
+            CHECK_COND(c->at_ms > 0);
+        }
     }
-    {   // A level moved after the first request: stop. More current alone is tolerated (the Xiaomi 5 -> 6 A after the cable answers).
+    {   // A level moved after the window (an object's voltage): stop, with the old and the new object and where.
         Sim m;
         typical(m);
         Engine e(m);
@@ -1200,10 +1211,40 @@ void caps_guard() {
         drive(m, e, 3600000, [&](std::uint32_t) {
             if (m.requests >= 2 && !swapped) { m.list({fixed(5000), fixed(9000), fixed(12000), fixed(20000), pps(3300, 11000)}); ++m.s.caps_rx; swapped = true; }
         });
+        CHECK_COND(swapped);
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::CapsChanged);
+        const CapsChange* c = e.caps_change();
+        CHECK_COND(c != nullptr);
+        if (c) {
+            CHECK_COND(c->why == ChgWhy::Voltage);
+            CHECK_EQ(int(c->pos), 3);
+            CHECK_EQ(c->old_raw[2], fixed(15000).raw);
+            CHECK_EQ(c->new_raw[2], fixed(12000).raw);
+            CHECK_COND(!c->epr);
+            CHECK_COND(c->at_ms > 1000);
+        }
     }
-    for (const unsigned ma10 : {200u, 400u}) {   // less current after the findings stops the run, more is tolerated
+    for (const int why : {0, 1}) {   // An object gone / one added mid-run
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) {
+                if (why == 0) m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)});
+                else m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_COND(e.caps_change() && e.caps_change()->why == (why == 0 ? ChgWhy::Removed : ChgWhy::Added));
+        CHECK_COND(e.caps_change() && e.caps_change()->pos == (why == 0 ? 5 : 6));
+    }
+    for (const unsigned ma10 : {200u, 400u}) {   // less current stops the run, more (the Xiaomi 3 -> 5 A, same voltages) goes on silently
         Sim m;
         typical(m);
         Engine e(m);
@@ -1222,11 +1263,123 @@ void caps_guard() {
         check_safe_end(m, e);
         if (ma10 < 300) {
             CHECK_COND(e.stop() == Stop::CapsChanged);
-            CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+            CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::Less && e.caps_change()->pos == 2);
         } else {
             CHECK_COND(e.stop() == Stop::Done);
-            CHECK_EQ(m.cev_count(CapsEv::Stopped), 0);
+            CHECK_COND(e.caps_change() == nullptr);
         }
+    }
+    {   // The same list sent again mid-run (the counter moves, the objects do not): nothing.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) { ++m.s.caps_rx; swapped = true; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+    }
+    {   // A corrupt list that stays: the settled list is corrupt, stop before any request, the bad list is the new one.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); ++m.s.caps_rx; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_EQ(m.requests, 0);
+        const CapsChange* c = e.caps_change();
+        CHECK_COND(c != nullptr);
+        if (c) {
+            CHECK_COND(c->why == ChgWhy::Corrupt);
+            CHECK_COND(c->fault != 0 && c->pos == 3);
+            CHECK_EQ(c->new_raw[2], kBadAvs.raw);
+            CHECK_EQ(c->old_raw[2], fixed(15000).raw);
+        }
+    }
+    {   // A corrupt list that a clean one replaces inside the window is normal.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 100) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); ++m.s.caps_rx; }
+            if (t == 400) { typical(m); ++m.s.caps_rx; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(int(m.settles[0].first), 2);
+    }
+    {   // A corrupt list mid-run.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); ++m.s.caps_rx; swapped = true; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::Corrupt);
+    }
+    {   // A list that never settles (it changes every 300 ms): stopped when the cap is reached, no request sent.
+        Sim m;
+        m.list(kList6);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool odd = false;
+        const std::uint32_t end = drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t % 300 == 0) { m.list(odd ? kList6 : kList7); odd = !odd; ++m.s.caps_rx; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_EQ(m.requests, 0);
+        CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::NeverSettled);
+        CHECK_COND(end >= kCapsSettleMaxMs && end < kCapsSettleMaxMs + 1000);
+    }
+    {   // Findings are made on the settled list: the PDO order is judged on the list that replaced the first (bad -> good, good -> bad).
+        for (const int mode : {0, 1}) {
+            Sim m;
+            const std::initializer_list<pd::Pdo> good = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)};
+            const std::initializer_list<pd::Pdo> bad = {fixed(5000), fixed(15000), fixed(9000), fixed(20000), pps(3300, 11000)};   // 15 V before 9 V
+            m.list(mode == 0 ? bad : good);
+            Engine e(m);
+            CHECK_COND(e.start(0) == StartResult::Ok);
+            bool swapped = false;
+            drive(m, e, 3600000, [&](std::uint32_t t) {
+                if (t == 2 && !swapped) { CHECK_EQ(m.requests, 0); m.list(mode == 0 ? good : bad); ++m.s.caps_rx; swapped = true; }
+            });
+            CHECK_COND(swapped);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::Done);
+            CHECK_COND(verdict(e, Check::PdoOrder) == (mode == 1 ? Verdict::Fail : Verdict::Pass));
+        }
+    }
+    {   // A list that changes while the SCEDB is awaited (Get_Source_Cap_Extended unanswered once): planned on the latest.
+        Sim m;
+        typical(m);
+        m.c.spec_rev = 2; m.sce_can = true; m.sce_answer_w = 65; m.sce_lose = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2 && !swapped) {
+                CHECK_EQ(m.requests, 0);
+                m.list({fixed(5000), fixed(9000)});
+                m.c.spec_rev = 2; m.sce_can = true; m.sce_answer_w = 65; m.sce_lose = 1;
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(m.max_req_mv <= 9000);
     }
     {   // The Hard Reset family's re-announce comes back corrupt (the Xiaomi 55 W bank stopped "VBUS over the limit" there, 2026-11-29):
         // a stop on the list, never a limit derived from it.
@@ -1242,6 +1395,7 @@ void caps_guard() {
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::CapsChanged);
         CHECK_COND(e.stop() != Stop::Overvoltage);
+        CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::Corrupt);
     }
     for (const bool at_start : {false, true}) {   // A corrupt EPR list (a store of its own: the SPR counter never moves for it): refused at START, else stops the run.
         Sim m;
@@ -1268,10 +1422,10 @@ void caps_guard() {
             CHECK_COND(m.el != nullptr);   // the engine asked for it itself
             check_safe_end(m, e);
             CHECK_COND(e.stop() == Stop::CapsChanged);
-            CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+            CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::Corrupt && e.caps_change()->epr);
         }
     }
-    {   // The same family with the clean re-announce runs to Done (the guard costs a normal run nothing).
+    {   // A clean run: one window at START (no list heard in it), no change record.
         Sim m;
         typical(m);
         Engine e(m);
@@ -1279,6 +1433,8 @@ void caps_guard() {
         drive(m, e);
         CHECK_COND(e.stop() == Stop::Done);
         CHECK_EQ(m.cev.size(), std::size_t(0));
+        CHECK_COND(e.caps_change() == nullptr);
+        CHECK_COND(!m.settles.empty() && m.settles[0].first == 0);
     }
 }
 

@@ -32,8 +32,9 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
     full20_ = (opts & kOptFull20) != 0;
-    plan_open_ = true;
-    plan(s.caps_rx);
+    plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
+    seen_rx_ = s.caps_rx;
+    chg_ = {};
     hr0_ = s.source_hard_resets;
     caps0_ = s.caps_rx;
     fam_ = Family::Transitions;
@@ -52,9 +53,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     return StartResult::Ok;
 }
 
-// The plan from the live list: the levels, the walk, the PDO-order facts and the level guard. START makes it; a newer list before the
-// first request makes it again (top_mv_ starts over: a guard raised by a list that was replaced stays no part of the new one).
-void Engine::plan(std::uint32_t caps_rx) {
+// The plan from the live list: the levels, the walk, the PDO-order facts and the level guard, and the run's list. START makes it for the
+// guards of the stages before the window, the window's end makes it again from the settled list (top_mv_ starts over: a guard raised by a
+// list that was replaced stays no part of the new one).
+void Engine::plan() {
     const pd::SourceCaps& c = env_->caps();
     pd::Pdo ea{};
     const std::uint8_t ea_pos = (mask_ & kFamEprAvs) ? env_->epr_avs(ea) : 0;
@@ -70,42 +72,109 @@ void Engine::plan(std::uint32_t caps_rx) {
         if (pdo(L_.fixed[k]).max_mv > top_mv_) top_mv_ = pdo(L_.fixed[k]).max_mv;
     }
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
-    plan_sig_ = pd::caps_sig(c, true);
-    plan_vsig_ = pd::caps_sig(c, false);
-    plan_rx_ = caps_rx;
-    note_ma(c);
+    for (std::size_t i = 0; i < 7; ++i) run_[i] = i < c.num_pdos ? c.pdos[i].raw : 0;
 }
 
-void Engine::note_ma(const pd::SourceCaps& c) {
-    for (std::size_t i = 0; i < 7; ++i) plan_ma_[i] = i < c.num_pdos ? c.pdos[i].max_ma : 0;
+// The live list against the run's, object by object. Same voltages with more current (or other bits of the object) is no change (the
+// live list carries the current, the limits are voltages); a level that moved, less current, an object added or one gone is.
+// pos = the 1-based position of the first object that differs.
+ChgWhy Engine::list_diff(const pd::SourceCaps& c, std::uint8_t& pos) const {
+    for (std::size_t i = 0; i < 7; ++i) {
+        const std::uint32_t a = run_[i], b = i < c.num_pdos ? c.pdos[i].raw : 0;
+        if (a == b) continue;
+        pos = static_cast<std::uint8_t>(i + 1);
+        if (!b) return ChgWhy::Removed;
+        if (!a) return ChgWhy::Added;
+        const pd::Pdo o = pd::decode_pdo(a);
+        const pd::Pdo& n = c.pdos[i];
+        if (o.type != n.type || o.min_mv != n.min_mv || o.max_mv != n.max_mv) return ChgWhy::Voltage;
+        if (n.max_ma < o.max_ma) return ChgWhy::Less;
+    }
+    pos = 0;
+    return ChgWhy::None;
 }
 
-// A Source_Capabilities arrived (the sink's count moved). A corrupt one, or one that moves a level after the first request, stops the
-// run (the limits and the levels it asks for stand on the list it planned from: a stop is safe, a guess is not). Before the first
-// request a changed list is planned again. A current-only change after the findings: more current is tolerated (the live list carries
-// it, the limits are voltages), less stops the run (the findings were judged on the higher one).
-bool Engine::caps_moved(std::uint32_t caps_rx, std::uint32_t now) {
-    plan_rx_ = caps_rx;
+// The run ends on a list it cannot stand on: the run's list, the new one, and where the run was, kept for the result.
+void Engine::stop_list(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now) {
+    chg_ = {};
+    chg_.why = why;
+    chg_.fault = fault;
+    chg_.pos = pos;
+    chg_.epr = epr;
+    chg_.family = static_cast<std::uint8_t>(fam_);
+    chg_.item = item_;
+    chg_.items = items_;
+    chg_.at_ms = now - t0_;
+    for (std::size_t i = 0; i < 7; ++i) {
+        chg_.old_raw[i] = run_[i];
+        const std::size_t j = epr ? 7 + i : i;
+        chg_.new_raw[i] = j < pd::kMaxPdos ? nw.pdos[j].raw : 0;
+    }
+    finish(Stop::CapsChanged, now);
+}
+
+bool Engine::list_ok(std::uint32_t now) {
     const pd::SourceCaps& c = env_->caps();
-    const pd::CapsCheck k = pd::caps_check(c);
-    const bool vmoved = pd::caps_sig(c, false) != plan_vsig_;
-    bool less = false;
-    if (!plan_open_)
-        for (std::size_t i = 0; i < 7 && i < c.num_pdos; ++i) if (c.pdos[i].max_ma < plan_ma_[i]) less = true;
-    if (!k.ok() || (!plan_open_ && (vmoved || less))) {
-        env_->on_caps(CapsEv::Stopped, k.fault, k.pos);
-        finish(Stop::CapsChanged, now);
+    if (const pd::CapsCheck k = pd::caps_check(c); !k.ok()) {
+        stop_list(ChgWhy::Corrupt, c, static_cast<std::uint8_t>(k.fault), k.pos, false, now);
         return false;
     }
-    if (pd::caps_sig(c, true) == plan_sig_) return true;
-    if (plan_open_) {
-        plan(caps_rx);
-        env_->on_caps(CapsEv::Replanned, pd::CapsFault::None, 0);
-    } else {
-        plan_sig_ = pd::caps_sig(c, true);
-        note_ma(c);
+    std::uint8_t pos = 0;
+    if (const ChgWhy w = list_diff(c, pos); w != ChgWhy::None) {
+        stop_list(w, c, 0, pos, false, now);
+        return false;
     }
     return true;
+}
+
+// A Source_Capabilities arrived outside a settle window: a list the run can stand on goes on silently, any other ends the run (the
+// limits and the levels it asks for stand on the list it planned from: a stop is safe, a guess is not).
+bool Engine::caps_moved(std::uint32_t caps_rx, std::uint32_t now) {
+    seen_rx_ = caps_rx;
+    return list_ok(now);
+}
+
+// The settle window: the source may send more than one list (an AVS added after the sink's capabilities were read, again after a
+// re-attach). Opened after START's stages and after every re-attach; ends when the list has not changed for kCapsSettleMs. At START the
+// settled list is the run's; after a re-attach it is compared with it.
+void Engine::caps_wait_begin(std::uint32_t now, bool reset) {
+    cw_reset_ = reset;
+    cw_t0_ = cw_last_ = now;
+    cw_lists_ = 0;
+    cw_sig_ = pd::caps_sig(env_->caps(), true);
+    cw_rx_ = env_->snapshot().caps_rx;
+    ph_ = Ph::CapsWait;
+}
+
+void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
+    // A re-attach window needs the contract back: a line that dropped again is a recover of its own.
+    if (cw_reset_ && !(s.attached && s.state == pd::SinkState::Ready && s.pos == 1 && s.vbus_mv >= pd::spec::kVSafe5VMinMv)) {
+        ph_ = Ph::Recover;
+        asked_ = false;
+        return;
+    }
+    if (s.caps_rx != cw_rx_) {
+        cw_rx_ = s.caps_rx;
+        if (cw_lists_ < 255) ++cw_lists_;
+    }
+    if (const std::uint32_t sig = pd::caps_sig(env_->caps(), true); sig != cw_sig_) { cw_sig_ = sig; cw_last_ = now; }
+    if (now - cw_last_ < kCapsSettleMs) {
+        if (now - cw_t0_ >= kCapsSettleMaxMs) stop_list(ChgWhy::NeverSettled, env_->caps(), 0, 0, false, now);
+        return;
+    }
+    env_->on_settle(cw_lists_, static_cast<std::uint16_t>(cw_last_ - cw_t0_));
+    seen_rx_ = s.caps_rx;
+    if (cw_reset_) {
+        if (list_ok(now) && epr_list_ok(now)) next_family();
+        return;
+    }
+    if (const pd::CapsCheck k = pd::caps_check(env_->caps()); !k.ok()) {
+        stop_list(ChgWhy::Corrupt, env_->caps(), static_cast<std::uint8_t>(k.fault), k.pos, false, now);
+        return;
+    }
+    if (!epr_list_ok(now)) return;
+    plan();
+    begin_order(now);
 }
 
 // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
@@ -178,7 +247,6 @@ bool Engine::send(std::uint32_t now) {
     c.mv = tgt_mv_;
     const pd::Err e = env_->request(c);
     if (e == pd::Err::Ok) {
-        plan_open_ = false;
         sent_ = true;
         left_ready_ = false;
         send_t0_ = now;
@@ -890,7 +958,7 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
             rd_back_ = 0;
         }
         hr0_ = s.source_hard_resets;
-        next_family();
+        caps_wait_begin(now, true);   // the source's list settles before the next family
         return;
     }
     // Back with a contract that is not 5 V (the sink re-asked an older level), or with capabilities and no contract after a while: ask
@@ -925,7 +993,6 @@ CapsRules Engine::caps_rules_now() {
 }
 
 void Engine::judge_order() {
-    plan_open_ = false;   // the findings are made on this list (and the first level is picked from it next): a list that moves a level now stops the run
     const pd::Revision rev = env_->source_revision();
     heard_rev_ = rev.valid ? static_cast<std::uint8_t>(rev.rev_major << 4 | (rev.rev_minor & 15)) : env_->caps().spec_rev >= 2 ? 0x30 : env_->caps().spec_rev == 1 ? 0x20 : 0;
     // R3.3 relaxed the EPR layout: judged again on that answer (only then, and only while the caps still hold).
@@ -980,11 +1047,7 @@ void Engine::begin_epr(std::uint32_t now) {
         phase_t_ = now;
         return;
     }
-    if (env_->epr_list()) {
-        if (!epr_list_ok(now)) return;
-        rescan_epr_avs();
-    }
-    begin_order(now);
+    caps_wait_begin(now, false);
 }
 
 // The EPR list is a store of its own (the SPR counter does not move for it): a corrupt one is checked where it is first used, and a
@@ -994,8 +1057,7 @@ bool Engine::epr_list_ok(std::uint32_t now) {
     if (!el) return true;
     const pd::CapsCheck k = pd::caps_check(*el);
     if (k.ok()) return true;
-    env_->on_caps(CapsEv::Stopped, k.fault, k.pos);
-    finish(Stop::CapsChanged, now);
+    stop_list(ChgWhy::Corrupt, *el, static_cast<std::uint8_t>(k.fault), k.pos, true, now);
     return false;
 }
 
@@ -1009,18 +1071,7 @@ void Engine::epr_poll(std::uint32_t now) {
             return;
         }
     }
-    if (!epr_list_ok(now)) return;
-    rescan_epr_avs();
-    begin_order(now);
-}
-
-void Engine::rescan_epr_avs() {
-    if (!(mask_ & kFamEprAvs)) return;
-    pd::Pdo ea{};
-    const std::uint8_t pos = env_->epr_avs(ea);
-    if (!pos) return;
-    L_ = scan(env_->caps(), env_->cap_mv(), env_->epr_proof(), kHostFloorMv, &ea, pos);
-    for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
+    caps_wait_begin(now, false);
 }
 
 // The one Get_Revision of the PDO order check: retried while the sink is busy, then its answer awaited; judged on what came (no RMDO
@@ -1072,7 +1123,10 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (cancel_) { finish(Stop::Cancelled, now); return false; }
     if (now - t0_ > kMaxRunMs) { finish(Stop::Timeout, now); return false; }
     if (s.inline_link) { finish(Stop::Inline, now); return false; }
-    if (s.caps_rx != plan_rx_ && !caps_moved(s.caps_rx, now)) return false;
+    // A new list outside the windows (and the reset phases a window follows) is judged against the run's.
+    if (s.caps_rx != seen_rx_ && ph_ != Ph::Sce && ph_ != Ph::Epr && ph_ != Ph::CapsWait && ph_ != Ph::KaWait && ph_ != Ph::ResetWatch &&
+        ph_ != Ph::DetachGap && ph_ != Ph::Recover && !caps_moved(s.caps_rx, now))
+        return false;
     // Over the monitor ceiling + 5 % at once; over the step's own highest level + 10 % + 1 V for kOvPolls polls in a row (an overshoot
     // spike is a measurement, not a reason to stop).
     if (s.vbus_mv > std::int32_t(pd::overcap_abort_mv(env_->cap_mv()))) {
@@ -1096,7 +1150,8 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (s.source_hard_resets != hr0_ && ph_ != Ph::KaWait) {
         hr0_ = s.source_hard_resets;
         ++src_resets_;
-        if (ph_ != Ph::Recover) { lost(s, now); return false; }
+        if (ph_ == Ph::CapsWait && cw_reset_) { ph_ = Ph::Recover; asked_ = false; }   // the window starts over after the reset
+        else if (ph_ != Ph::Recover) { lost(s, now); return false; }
     }
     return true;
 }
@@ -1128,7 +1183,8 @@ void Engine::poll(std::uint32_t now) {
     if (!guards(s, now)) return;
     track_gap(now);   // the run's longest poll gap: every live-timed value carries it as its uncertainty
     if (s.state != pd::SinkState::Ready) left_ready_ = true;
-    const bool expect_dark = ph_ == Ph::KaWait || ph_ == Ph::ResetWatch || ph_ == Ph::DetachGap || ph_ == Ph::Recover;
+    const bool expect_dark = ph_ == Ph::KaWait || ph_ == Ph::ResetWatch || ph_ == Ph::DetachGap || ph_ == Ph::Recover ||
+                             (ph_ == Ph::CapsWait && cw_reset_);
     if (!s.attached && !expect_dark) { lost(s, now); return; }
     switch (ph_) {
         case Ph::FamStart: begin_family(now); return;
@@ -1186,6 +1242,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::Revision: revision_poll(now); return;
         case Ph::Sce: sce_poll(now); return;
         case Ph::Epr: epr_poll(now); return;
+        case Ph::CapsWait: caps_wait(s, now); return;
         case Ph::Restore:
         case Ph::Finishing:
         case Ph::Done: return;
