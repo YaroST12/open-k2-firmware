@@ -388,7 +388,9 @@ K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
     uint32_t h = mix_u32(static_cast<uint32_t>(r.marker) | (static_cast<uint32_t>(r.state) << 4) |
                        (static_cast<uint32_t>(r.icon) << 8) | (static_cast<uint32_t>(r.chevron) << 16) |
                        (static_cast<uint32_t>(focused) << 17) |
-                       (static_cast<uint32_t>(r.section_before) << 19) | (static_cast<uint32_t>(r.tail_units) << 20));
+                       (static_cast<uint32_t>(r.section_before) << 19) | (static_cast<uint32_t>(r.tail_units) << 20) |
+                       (static_cast<uint32_t>(r.tail_icons) << 21) | (static_cast<uint32_t>(r.tail_icon[0]) << 22) |
+                       (static_cast<uint32_t>(r.tail_icon[1]) << 26));
     h = mix_u32(h, r.marker_color | (static_cast<uint32_t>(r.text_color) << 16));
     h = mix_u32(h, r.tail_color | (static_cast<uint32_t>(r.tail_tint) << 16));
     h = mix(h, r.text);
@@ -427,14 +429,19 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         const int col2w = sp.col2.empty() ? 0 : text_width(kSmall, sp.col2) + kTailGap;
         if (tx + text_width(kSmall, sp.text) + col2w + kTailGap + tw > kTailX) tail = {};
     }
-    int right = sp.chevron || !tail.empty() ? kTailX : s.w - ListView::kBarW;
+    int right = sp.tail_icons ? kTailIconX0 - 4 : sp.chevron || !tail.empty() ? kTailX : s.w - ListView::kBarW;
     char buf[kFitBuf], tbuf[kFitBuf], cbuf[kFitBuf], nbuf[kFitBuf];
-    Box holes[5];
+    Box holes[6];
     int nh = 0;
     const auto hole = [&](int16_t hx, int16_t hy, int w, int h) {
         holes[nh++] = {hx, hy, static_cast<int16_t>(w), static_cast<int16_t>(h)};
     };
     if (sp.marker != Marker::None) hole(kMarkX, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
+    if (sp.tail_icons) {
+        hole(kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
+        hole(kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
+        tail = {};
+    }
     std::string_view tail_v;
     int16_t tail_x = 0;
     int pill_w = 0;
@@ -482,6 +489,10 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
                 holes, nh, bg);
 
     draw_marker(s, kMarkX, static_cast<int16_t>(y + 7), sp, bg);
+    if (sp.tail_icons) {
+        draw_verdict(s, kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[0]), {}, bg);
+        draw_verdict(s, kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[1]), {}, bg);
+    }
     if (sp.chevron) {
         draw_drill(s, kTailX, static_cast<int16_t>(y + 1 + (kRowH - 1) / 2), sp.tail_color);
     } else if (pill_w) {

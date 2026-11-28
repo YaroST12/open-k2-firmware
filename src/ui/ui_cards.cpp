@@ -166,26 +166,6 @@ void put_repeat(StrBuf<32> &out, const rc::Card &c, size_t room) {
 
 }  // namespace
 
-// The open list row's note: the name and the boot counter, 30 cells at most. A repeated card shows the boot of its latest repeat
-// instead ("x3 boot 9"): that is when it was last seen, and the first boot is in the card's detail footer.
-void cards_note_text(const rc::Card &c, StrBuf<32> &out) {
-    constexpr size_t kNoteCells = 30;
-    StrBuf<24> t;
-    cards_title_text(c, t);
-    out.put(t.view());
-    if (c.times <= 1) { out.put(K2_P("  boot ")).put_u32(std::min<uint32_t>(c.boots, 999)); return; }
-    const size_t room = kNoteCells - t.view().size();
-    StrBuf<32> tail;
-    for (int form = 0; form < 3; ++form) {   // "  x3 boot 9", "  x3 b9", "  x3"
-        tail.clear();
-        tail.put("  x").put_u32(c.times);
-        if (form == 0) tail.put(K2_P(" boot ")).put_u32(std::min<uint32_t>(c.last_boots, 999));
-        else if (form == 1) tail.put(" b").put_u32(std::min<uint32_t>(c.last_boots, 999));
-        if (tail.view().size() <= room) break;
-    }
-    out.put(tail.view());
-}
-
 void cards_range_text(const rc::Range &r, StrBuf<32> &out) {
     out.put_u32(r.lo_dv / 10);
     if (r.lo_dv % 10) out.put_char('.').put_u32(r.lo_dv % 10);
@@ -235,14 +215,6 @@ void cards_pd_why_text(const rc::GroupResult &r, StrBuf<24> &out) {
     else out.put(K2_P("see detail"));   // "source shut off (needs replug)" is 30 cells: the detail screen spells it out, nothing is cut
 }
 
-void cards_summary_text(const rc::Card &c, StrBuf<12> &out) {
-    const tone::Counts n = tone::counts(c);
-    if (!n.pass && !n.partial && !n.fail) return;
-    out.put_u32(std::min(n.pass, 99u)).put_char('P');
-    if (n.partial) out.put_char(' ').put_u32(std::min(n.partial, 99u)).put_char('~');
-    if (n.fail) out.put_char(' ').put_u32(std::min(n.fail, 99u)).put_char('F');
-}
-
 // A card holds test results when a group or range was judged (a card a PD Spec run made has none).
 bool cards_has_test(const rc::Card &c) {
     const tone::Counts n = tone::counts(c);
@@ -261,15 +233,43 @@ void cards_spec_counts(const std::uint8_t *w, unsigned (&n)[3]) {
     }
 }
 
-void cards_spec_note_text(const rc::Card &c, const unsigned (&n)[3], StrBuf<32> &out) {
+unsigned cards_spec_unverified(const std::uint8_t *w) {
+    unsigned n = 0;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) n += specsec::get_cell(w, i).verdict() == pdspec::Verdict::Unverified;
+    return n;
+}
+
+// The two list-row icons, T (charger test) then S (PD Spec): grey = that kind never ran on the card, red any fail, amber any
+// caution (a capped test row; a spec check left unverified), else green. Skips alone never make one amber.
+void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::uint8_t (&icon)[2]) {
+    icon[0] = icon[1] = std::uint8_t(kit::Verdict::None);
     if (cards_has_test(c)) {
-        StrBuf<12> t;
-        cards_summary_text(c, t);
-        out.put("T ").put(t.view()).put("  ");
+        const tone::Counts n = tone::counts(c);
+        icon[0] = std::uint8_t(n.fail ? kit::Verdict::Fail : n.partial ? kit::Verdict::Partial : kit::Verdict::Pass);
     }
-    out.put("S ").put_u32(n[0]).put_char('P');
-    if (n[1]) out.put_char(' ').put_u32(n[1]).put_char('F');
-    if (n[2]) out.put_char(' ').put_u32(n[2]).put("sk");
+    if (spec_wire) {
+        unsigned n[3];
+        cards_spec_counts(spec_wire, n);
+        icon[1] = std::uint8_t(n[1] ? kit::Verdict::Fail : cards_spec_unverified(spec_wire) ? kit::Verdict::Partial : kit::Verdict::Pass);
+    }
+}
+
+// The focused row's note: "T: 5/0/0  S: 25/2/18" (pass/fail/skip; a missing section is left out). A caution counts as a pass.
+void cards_tally_note_text(const rc::Card &c, const unsigned (*spec)[3], StrBuf<32> &out) {
+    const auto put3 = [&](const unsigned (&n)[3]) {
+        out.put_u32(std::min(n[0], 999u)).put_char('/').put_u32(std::min(n[1], 999u)).put_char('/').put_u32(std::min(n[2], 999u));
+    };
+    if (cards_has_test(c)) {
+        const tone::Counts t = tone::counts(c);
+        const unsigned n[3] = {t.pass + t.partial, t.fail, t.grey};
+        out.put("T: ");
+        put3(n);
+    }
+    if (spec) {
+        if (out.view().size()) out.put("  ");
+        out.put("S: ");
+        put3(*spec);
+    }
 }
 
 // The verdict of a card with a section: the worse of the test's tone and the section's (a failed check is a fail).
@@ -1006,7 +1006,7 @@ void CardsPage::paint_empty() {
     if (note_.view().size()) draw_footer_cached(c, FooterTone::Info, note_.view(), foot_);
 }
 
-// One saved charger: the verdict cell, the name, "5P 2F" (checks passed, failed); the open row adds the full name and boots.
+// One saved charger: the name, then the T and S icons at the right; the open row's note is the pass/fail/skip tallies.
 void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     out = kit::RowSpec{};
@@ -1023,40 +1023,30 @@ void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
             p.cur_no_ = no;
         }
         const rc::Card &cd = p.cur_;
-        StrBuf<12> t;
         unsigned sn[3] = {};
         const bool has_spec = rc::hw::has_spec(no);
         const bool spec = has_spec && p.load_spec(no);
         if (has_spec && !spec) return;   // the section is not readable now: draw nothing, cache nothing
-        tone::Tone tn = tone::card(cd);
-        if (spec) {   // a card with a PD Spec section: its sections as letters, the tallies in the note
-            cards_spec_counts(p.spec_w(), sn);
-            const bool test = cards_has_test(cd);
-            t.put(test ? "T+S" : "S");
-            tn = spec_tone(cd, test, sn);
-        } else {
-            cards_summary_text(cd, t);
-        }
-        pg::stash_str(rc_.tail, sizeof rc_.tail, t.view());
-        rc_.state = uint8_t(to_kit(tn));
+        if (spec) cards_spec_counts(p.spec_w(), sn);
+        std::uint8_t icon[2];
+        cards_tail_icons(cd, spec ? p.spec_w() : nullptr, icon);
+        rc_.icon[0] = icon[0];
+        rc_.icon[1] = icon[1];
         StrBuf<24> title;
         cards_title_text(cd, title);
-        const int avail = 162 - int(t.view().size()) * int(kSmall.adv) + (t.view().empty() ? 8 : 0);   // x28 .. the tail's left gap
         char fitted[kFitBuf];
-        pg::stash_str(rc_.text, sizeof rc_.text, fit_text_mid(kSmall, title.view(), avail, fitted));
+        pg::stash_str(rc_.text, sizeof rc_.text, fit_text_mid(kSmall, title.view(), kit::kTailIconX0 - 4 - kit::kMarkX, fitted));
         rc_.no = no;
         if (focused) {
             StrBuf<32> note;
-            if (spec) cards_spec_note_text(cd, sn, note);
-            else cards_note_text(cd, note);
+            cards_tally_note_text(cd, spec ? &sn : nullptr, note);
             pg::stash_str(p.note_text_, sizeof p.note_text_, note.view());
             p.note_no_ = no;
         }
     }
-    out.marker = kit::Marker::Verdict;
-    out.state = rc_.state;
-    out.tail = rc_.tail;
-    out.tail_color = kDim;
+    out.tail_icons = true;
+    out.tail_icon[0] = rc_.icon[0];
+    out.tail_icon[1] = rc_.icon[1];
     out.data = true;
     out.text = rc_.text;
     if (focused) out.note = p.note_text_;
