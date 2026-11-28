@@ -124,9 +124,28 @@ constexpr bool start_wait_vbus_due(std::uint32_t now, std::uint32_t last_ms, std
 }
 
 inline constexpr std::uint32_t kStartWakeAfterMs = 1500;   // a PD Spec wait that took the source dark (the warm re-attach) wakes it once if VBUS is still down this long after
-inline constexpr std::uint32_t kStartWakeGapMs = 1000;     // the plain wake's Ra and Rd off: a source that went dark needs a clean detach before it sees a sink again (the wait's retry gap)
+inline constexpr std::uint32_t kRdOffGapMs = 1000;        // every Rd-off before an Rd attach: a source that went dark needs a clean detach before it sees a sink again (the wait's retry, the plain wake, a dark give-up)
 inline constexpr std::uint32_t kStartCableReadMs = 4000;   // after the Hard Reset that shows the presented cable: how long the source gets to send its SOP' Discover Identity
 inline constexpr std::uint32_t kStartVbusAttachedWaitMs = 10000;  // a charger is attached (Rp seen) but still silent: C135 after a hard reset at the Rd, 2026-11-03
+
+// The Rd-off gap as one timer: begin(now) when the Rd goes off, over(now) once kRdOffGapMs have passed, cancel() when anything else takes the
+// line or the attach is no longer wanted. arm() is begin() for a caller with no clock at hand: the gap counts from the next over() call.
+class RdGap {
+public:
+    void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; }
+    void arm() { st_ = St::Lazy; }
+    void cancel() { st_ = St::Idle; }
+    bool active() const { return st_ != St::Idle; }
+    bool over(std::uint32_t now) {
+        if (st_ == St::Lazy) begin(now);
+        return st_ == St::Run && static_cast<std::int32_t>(now - until_) >= 0;
+    }
+
+private:
+    enum class St : std::uint8_t { Idle, Lazy, Run };
+    St st_ K2_BSS_INIT(St::Idle);
+    std::uint32_t until_ K2_BSS_INIT(0);
+};
 
 // Wait for the source after Rd went on: VBUS up (kStartVbusMv), then the Source_Capabilities (the run's confirmation
 // proposal and its Request need them: caps arriving after the wait re-arm the confirm window, hardware 2026-11-03 run 6).

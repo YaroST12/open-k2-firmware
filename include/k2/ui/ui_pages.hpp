@@ -575,7 +575,7 @@ private:
     uint32_t wait_t0_ K2_BSS_INIT(0);               // when the press began the wait (the elapsed time on screen and in the log)
     uint32_t wait_slow_ K2_BSS_INIT(0);             // the last attach scan (every pd::kStartWaitSlowMs)
     waitplus::PlusWatch plus_watch_;     // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
-    uint32_t wait_pause_until_ K2_BSS_INIT(0);      // the 1 s Rd-off between the two attempts ends here
+    pd::RdGap wait_gap_;                            // the Rd-off between the two attempts
     raguard::PeakWindow guard_;          // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
     uint32_t guard_t_ K2_BSS_INIT(0);               // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);

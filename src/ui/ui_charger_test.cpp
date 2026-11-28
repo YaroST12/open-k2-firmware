@@ -992,8 +992,9 @@ void ChargerTestSession::wait_step(uint32_t now) {
 // Waiting while the wait goes on (also during the retry's Rd-off); anything else = the wait is over (Ready or TimedOut).
 pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {
     using State = pd::VbusWait::State;
-    if (wait_paused_) {   // the 1 s Rd-off of the retry: the source sees a clean detach
-        if (static_cast<int32_t>(now - wait_pause_until_) < 0) return State::Waiting;
+    if (wait_paused_) {   // the Rd-off gap of the retry: the source sees a clean detach
+        if (!wait_gap_.over(now)) return State::Waiting;
+        wait_gap_.cancel();
         wait_paused_ = false;
         if (!fusb302::rd_for_run(true)) return wait_.state();   // refused: the wait ends with the state it had
         wait_ = pd::VbusWait();
@@ -1010,7 +1011,7 @@ pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {
         K2LOG("[TEST] START: no VBUS after Rd, re-presenting Rd once\n");
         fusb302::rd_for_run_pause();   // not rd_for_run(false): that forgets the cable scanned in start_begin()
         wait_retry_ = wait_paused_ = true;
-        wait_pause_until_ = now + 1000;
+        wait_gap_.begin(now);
         return State::Waiting;
     }
     return state;

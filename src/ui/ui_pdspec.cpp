@@ -313,6 +313,7 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
     wait_t0_ = now_ms;
     wait_slow_ = now_ms - pd::kStartWaitSlowMs;   // the first attach scan is due at once
     wait_retry_ = wait_paused_ = wait_woken_ = wait_hr_ = false;
+    gap_.cancel();   // a give-up's pending re-attach is over: this START owns the line
     wake_ = Wake::None;
     wait_blink_ = !cold;   // the Ra mode just detached a live source: some (power banks) stay dark until woken
     wait_total_ = fusb302::caps().active_cc ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
@@ -337,11 +338,24 @@ void PdSpecSession::wait_abort() {
 
 // The warm re-attach took a live source dark and a wait that ended (gave up, BACK) never saw it come back: leave the K2 as `pd attach`
 // leaves a dark port, one plain Rd and no Ra (the run's claims are already gone), so the source wakes. Rd off left both CCs at the
-// source's Rp and the source dark (hardware 2026-11-28). A source that is back, a cold wait and a load (inline) change nothing.
+// source's Rp and the source dark (hardware 2026-11-28). The Rd is off already (the caller's rd_for_run(false)): the attach follows after
+// the shared Rd-off gap (dark_gap_poll), as the plain wake and the retry do. A source that is back, a cold wait and a load (inline)
+// change nothing.
 void PdSpecSession::reattach_if_dark() {
     const bool dark = wait_blink_ && !ctx_.inline_mode && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv;
     wait_blink_ = false;
-    if (!dark) return;
+    gap_.cancel();   // a retry's or a wake's gap ended with the wait
+    if (dark) gap_.arm();
+}
+
+// The gap of reattach_if_dark is over (poll, whatever page is open): the attach goes out unless the line has another owner by now (a
+// START, the charger test, a twin wake, `pd attach`: any Rd on), a load latched, or the source came back by itself.
+void PdSpecSession::dark_gap_poll(std::uint32_t now) {
+    if (!gap_.over(now)) return;
+    gap_.cancel();
+    const bool free = !ctx_.inline_mode && !fusb302::rd_for_run_on() && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv &&
+                      !ctx_.ui->charger_test_busy() && !ctx_.ui->pdstress_active();
+    if (!free) return;
     K2LOG("[PDSPEC] source left dark: plain Rd attach\n");
     fusb302::unit_attach(false);
 }
@@ -355,9 +369,9 @@ void PdSpecSession::wake_plain(std::uint32_t now) {
     fusb302::set_force_line(0);
     fusb302::rd_for_run_pause();
     wake_ = Wake::Gap;
-    wait_pause_until_ = now + pd::kStartWakeGapMs;
+    gap_.begin(now);
     wait_t0_ = now;
-    wait_total_ = pd::kStartWakeGapMs;
+    wait_total_ = pd::kRdOffGapMs;
 }
 
 // The wait's clock again from `now`: a fresh VBUS wait, the attach scan due at once.
@@ -435,15 +449,17 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         st = State::Idle;
     } else {
         if (wake_ == Wake::Gap) {     // the plain wake's gap: the source sees a clean detach, then the Rd as `pd attach` presents it
-            if (static_cast<std::int32_t>(now - wait_pause_until_) < 0) return;
+            if (!gap_.over(now)) return;
+            gap_.cancel();
             fusb302::unit_attach(false);
             wake_ = Wake::Plain;
             wait_restart(now);
             return;
         }
         if (wake_ == Wake::Cable && !cable_read_poll(now)) return;
-        if (wait_paused_) {           // the retry's 1 s Rd-off: the source sees a clean detach
-            if (static_cast<std::int32_t>(now - wait_pause_until_) < 0) return;
+        if (wait_paused_) {           // the retry's Rd-off gap: the source sees a clean detach
+            if (!gap_.over(now)) return;
+            gap_.cancel();
             wait_paused_ = false;
             if (fusb302::rd_for_run(true)) {
                 wait_ = pd::VbusWait();
@@ -475,7 +491,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             if (st == State::TimedOut && !wait_retry_) {   // a charger that reset right after the Rd gets one more attach
                 fusb302::rd_for_run_pause();
                 wait_retry_ = wait_paused_ = true;
-                wait_pause_until_ = now + 1000;
+                gap_.begin(now);
                 return;
             }
         } else {
@@ -530,6 +546,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     const auto rec = ctx_.ui->charger_test_record();
     if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
     pool_ = pool;
+    gap_.cancel();
     present_cable(false);
     engine_.emplace(static_cast<sc::Env&>(*this));
     save_ = Save::None;
@@ -622,6 +639,7 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
 void PdSpecSession::poll(std::uint32_t now_ms) {
     if (save_ == Save::Pending && !running()) try_save(now_ms);
     if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
+    if (!waiting_ && gap_.active()) dark_gap_poll(now_ms);
     if (waiting_) wait_poll(now_ms);
     if (running()) {
         if (!ctx_.pm_online || loopguard::locked()) cancel();   // no VBUS to judge by / the HID-cable loop 5 V lock
