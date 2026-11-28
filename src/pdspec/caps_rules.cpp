@@ -59,7 +59,7 @@ void fixed_set(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::
         if (c.pdos[i].max_ma < want) hit(f, 2, i + 1, amps50(want));
     }
     // Not allowed: a required voltage below its PDP (Table 3.1 "-"), a fail. An optional one above 9 V, above the top required one, or on
-    // an EPR source (3.2.5.1 items 1, 3, 5) is a fail from a reported R3.2 (user, 2026-11-28), a note below it or with no Revision heard.
+    // an EPR source (3.2.5.1 items 1, 3, 5) is out of spec but good to have: a note (user, 2026-11-29).
     // Fixed above 20 V belongs to the order check.
     for (std::size_t i = 1; i < k; ++i) {
         const pd::Pdo& d = c.pdos[i];
@@ -114,7 +114,7 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
         if (r33 && ((v == 9 && pmax > 45000) || (v == 15 && pmax >= 60000))) continue;
         const bool allowed = v == 9 ? pmax > 15000 && (r33 ? pmax <= 45000 : pmax < 45000) : v == 15 ? pmax > 27000 && pmax < 60000
                                                                                                     : pmax > 45000;
-        if (!allowed) { hit(f, 1, i + 1, v); continue; }
+        if (!allowed) { hit(f, v == 9 ? 32 : 1, i + 1, v); continue; }   // the 9 V Prog (Table 3.4 / 3.5) is a note, the others a fail
         // R3.3 bases the current on the Port Reported PDP (the largest fixed PDO, whole watts): either basis passes there.
         // R3.3 Table 3.5 (Guaranteed PDP under the Max PDP, unknown here) divides in every row, so the Reported basis does too.
         Bounds b = pps_bounds(v, v == 9 ? pmax < 27000 : v == 15 ? pmax < 45000 : true, pmax, cable5);
@@ -171,6 +171,25 @@ void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, boo
     }
 }
 
+// The presented cable: an offer above its current is a fail whatever revision the source speaks (the cable cannot carry it). The SPR
+// objects of the live list, the AVS APDO's currents, the PPS APDOs and the EPR objects of the EPR list. An EPR flag on a cable that
+// cannot take 5 A is a note (the source may offer EPR to a cable it cannot know).
+void cable_limit(const pd::SourceCaps& c, std::size_t k, const pd::SourceCaps* e, const CapsIn& in, std::array<CapsFind, kCapsChecks>& f) {
+    const std::uint32_t lim = in.cable_ma;
+    for (std::size_t i = 0; i < k; ++i) {
+        const pd::Pdo& d = c.pdos[i];
+        if (d.type == pd::PdoType::Fixed && d.max_ma > lim) hit(f[0], 32, i + 1, amps50(d.max_ma));
+        else if (d.type == pd::PdoType::Pps && d.max_ma > lim) hit(f[2], 64, i + 1, amps50(d.max_ma));
+        else if (d.type == pd::PdoType::Avs && (d.raw >> 28) == 0xE && ((d.raw >> 10 & 0x3FFu) * 10u > lim || (d.raw & 0x3FFu) * 10u > lim))
+            hit(f[1], 32, i + 1, amps50(std::max((d.raw >> 10 & 0x3FFu) * 10u, (d.raw & 0x3FFu) * 10u)));
+    }
+    if (e && e->valid)
+        for (std::size_t i = 7, n = count_of(*e); i < n; ++i)
+            if (e->pdos[i].type == pd::PdoType::Fixed && e->pdos[i].max_ma > lim) hit(f[3], 64, i + 1, amps50(e->pdos[i].max_ma));
+    const bool epr_flag = k && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw >> 23 & 1u);
+    if (epr_flag && lim <= 3000) hit(f[3], 32, 0, 0);
+}
+
 }  // namespace
 
 CapsRules caps_rules(const CapsIn& in) {
@@ -190,15 +209,28 @@ CapsRules caps_rules(const CapsIn& in) {
     r.pdp_ext = in.pdp_w != 0;
     r.sce_lost = in.sce_lost && !r.pdp_ext && !in.epr_pdp_w;
     const bool epr_src = k && c->pdos[0].type == pd::PdoType::Fixed && (c->pdos[0].raw >> 23 & 1u);   // PDO 1: EPR Capable
+    // A PD 3 source that never answered Get_Source_Cap_Extended (or refused it): no PDP, so no PDP rule is judged.
+    const pd::SourceCaps* e = in.epr ? in.epr : c->epr ? c : nullptr;
+    // The cable rules need no PDP: with the SCEDB lost they still judge, and a rule with no finding reads "no SCE".
+    if (r.sce_lost) {
+        if (in.cable_id) cable_limit(*c, k, e, in, r.f);
+        for (CapsFind& f : r.f) f.skip = f.bits ? Skip::None : Skip::NoSce;
+        return r;
+    }
     for (CapsFind& f : r.f) f.skip = Skip::None;
     // The rules R3.3 relaxed apply only on a reported R3.3; with no Revision heard the stricter set stands (every finding a note then).
     const bool r33 = rev_at_least(in.rev, 0x33);
     fixed_set(*c, k, pmax, present, epr_src, in.cable5, r33, r.f[0]);
     spr_avs(*c, k, pmax, r.f[1]);
     pps(*c, k, pmax, present, in.cable5, r33, in.skedb, r.f[2]);
-    const pd::SourceCaps* e = in.epr ? in.epr : c->epr ? c : nullptr;
     if (!e || !e->valid || e->epr_partial || !(e->epr || count_of(*e) > 7)) r.f[3].skip = Skip::NoEpr;
     else epr_caps(*e, r.f[2].skip == Skip::None, in.epr_pdp_w, !in.cable5 && pmax > 60000 && !above_3a(*c) && !above_3a(*e), r.f[3]);
+    if (in.cable_id) {
+        const bool skipped[kCapsChecks] = {false, r.f[1].skip != Skip::None, r.f[2].skip != Skip::None, r.f[3].skip != Skip::None};
+        cable_limit(*c, k, e && e->valid && !e->epr_partial ? e : nullptr, in, r.f);
+        for (std::size_t i = 0; i < kCapsChecks; ++i)
+            if (skipped[i] && r.f[i].bits) r.f[i].skip = Skip::None;
+    }
     return r;
 }
 
@@ -209,11 +241,15 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     const Check c = Check(std::size_t(Check::PdpFixed) + i);
     const std::int32_t soft = caps_soft(c);
     std::int32_t notes = soft;
-    for (const CapsWord& w : kCapsWords)
-        if (w.check == c && w.rev && !rev_at_least(rev, w.rev)) notes |= w.bit;
-    // Without the SCEDB the PDP is a lower bound (the PDOs'), so a pass or a fail on it proves nothing: every bit, and the pass, a note.
-    const std::int32_t hi = r.sce_lost ? kCapsNote : (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
-    return {f.bits | (r.sce_lost ? kCapsNoSce : 0), 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.sce_lost ? 0x200 : 0), hi, f.a, f.b};
+    std::int32_t hard = 0;
+    for (const CapsWord& w : kCapsWords) {
+        if (w.check != c) continue;
+        if (caps_hard(w)) hard |= w.bit;
+        else if (w.rev && !rev_at_least(rev, w.rev)) notes |= w.bit;
+    }
+    // A hard bit (the cable limit) fails at every revision; the other findings read as notes below R3.2.
+    const std::int32_t hi = (f.bits & hard) || (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
+    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), hi, f.a, f.b};
 }
 
 }  // namespace k2::pdspec

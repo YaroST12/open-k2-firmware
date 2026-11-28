@@ -358,6 +358,21 @@ function specBlob(over) {
     caps_note: null, full20: false }, over || {});
 }
 
+test("specResultHtml: a PSC3 result shows the families, cable, revision and one line per group", () => {
+  const b = specBlob({ version: 3 });
+  b.meta = { families: 0x9FFF, families_text: "all", cable: 3, cable_ma: 5000, cable_mv: 20000, cable_text: "5 A (5 A, 20 V)", revision: 0x32, revision_text: "3.2", notes: 2 };
+  const fail = b.checks.find((c) => c.key === "pdp_fixed");
+  Object.assign(fail, { verdict: "fail", fails: 1, penalty: 3, worst: 2 });
+  b.groups = P.pdSpecGroups(b.checks);
+  const html = K.specResultHtml(b, P);
+  assert.match(html, /Families/);
+  assert.match(html, /5 A \(5 A, 20 V\)/);
+  assert.match(html, /Source revision/);
+  assert.match(html, /EPR AVS/);
+  assert.match(html, /Caps[\s\S]*1 fail[\s\S]*worst Fixed per PDP/);
+  assert.doesNotMatch(K.specResultHtml(specBlob(), P), /Source revision/, "an old blob has no meta");
+});
+
 test("specResultHtml: the head is a KvTable, one grid line per check, a rule where the family changes", () => {
   const html = K.specResultHtml(specBlob(), P);
   assert.match(html, /class="k-kv/);
@@ -401,7 +416,8 @@ test("specResultHtml: the grid follows the device's order, the PPS/AVS checks ri
   assert.deepEqual(labels.slice(12, 18), ["PPS in band", "PPS PS_RDY", "PPS overshoot", "PPS transient", "PPS_Status", "PPS_Status t"]);
   assert.deepEqual([labels[18], labels[19], labels[25]], ["PPS tracking", "AVS monotonic", "AVS tracking"]);
   assert.deepEqual(labels.slice(26), ["PPS timeout", "EPR timeout", "HR to 0 V", "HR off time", "HR turn-on", "HR caps", "Detach to 0 V",
-    "Re-attach", "Reattach caps", "Source reset", "PDO order", "Fixed per PDP", "AVS per PDP", "PPS per PDP", "EPR per PDP"]);
+    "Re-attach", "Reattach caps", "Source reset", "PDO order", "Fixed per PDP", "AVS per PDP", "PPS per PDP", "EPR per PDP",
+    "EAVS monotone", "EAVS accuracy", "EAVS in band", "EAVS PS_RDY", "EAVS overshot", "EAVS transit", "EAVS tracking"]);
 });
 
 test("specResultHtml: one line per programmable pass with band, PS_RDY, level and PPS_Status cells", () => {

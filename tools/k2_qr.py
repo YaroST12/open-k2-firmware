@@ -33,7 +33,7 @@ import pd_trace  # noqa: E402
 import report_card  # noqa: E402
 
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
-TYPES = {1: "BI", 2: "EMK", 3: "PDC", 4: "CARD", 5: "ID", 6: "LOG", 7: "LOOP", 8: "BATT"}
+TYPES = {1: "BI", 2: "EMK", 3: "PDC", 4: "CARD", 5: "ID", 6: "LOG", 7: "LOOP", 8: "BATT", 9: "PDS"}
 TAGS = {v: k for k, v in TYPES.items()}
 PACKED = 0x80   # bit 7 of the type byte: the record is an LZ4 block (inflated after the parts are joined)
 MAX_UNPACKED = 1 << 16
@@ -456,8 +456,17 @@ def decode_battery(rec):
         raise QrError(str(e))
 
 
+def decode_pdspec(rec):
+    """A PDS record: one PD Spec run, the verdict, worst value and counts of every check, the revision heard and the cable (tools/pdspec_blob.py)."""
+    import pdspec_blob
+    try:
+        return pdspec_blob.decode_tool_record(rec)
+    except (ValueError, KeyError, IndexError, struct.error) as e:
+        raise QrError(str(e))
+
+
 DECODERS = {"BI": decode_boot, "ID": decode_identity, "EMK": decode_emarker, "PDC": decode_pdcaps, "CARD": decode_card,
-            "LOG": decode_log, "LOOP": decode_loop, "BATT": decode_battery}
+            "LOG": decode_log, "LOOP": decode_loop, "BATT": decode_battery, "PDS": decode_pdspec}
 
 
 # ---- schema v2: the bit-packed link records (the twin of k2/ui/qrshare_records.hpp pack_v2) ----

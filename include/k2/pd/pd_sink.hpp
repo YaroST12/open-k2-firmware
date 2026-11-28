@@ -286,6 +286,7 @@ struct SinkStatus {
     // (a Wait or Reject counts whatever the state), and Source_Capabilities inside a contract that our own Get_Source_Cap / Soft_Reset
     // did not ask for.
     std::uint16_t waits_rx = 0, rejects_rx = 0, soft_resets_rx = 0, caps_unsolicited = 0;
+    std::uint16_t sce_refusals = 0;      // Not_Supported answers to our Get_Source_Cap_Extended (the PD Spec Check stops asking at the first)
     std::uint32_t hard_resets = 0;       // Hard Resets the K2 SENT (do_hard_reset on the wire): the K2-must-not-send checks and the UI read this
     std::uint32_t source_hard_resets = 0;  // Hard Resets the SOURCE sent (on_hard_reset_rx); the charger test counts both as "the link was reset"
     std::uint8_t epr_fail = 0;  // Data field of the last EPR_Mode Enter_Failed (epr_fail_name); 0 after a new Enter
@@ -581,6 +582,7 @@ private:
     bool retry_pending_ = false;
     bool epr_get_sent_ = false;
     bool resume_ = false;       // a source hard reset dropped a contract; re-request on the next caps
+    bool sce_ask_ = false;      // our Get_Source_Cap_Extended is the last ask: a Not_Supported answers it (SinkStatus::sce_refusals)
     bool get_cap_sent_ = false; // our Get_Source_Cap is out: the next Source_Capabilities answers it (not unsolicited in EPR mode)
     bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
     std::uint32_t refresh_deadline_ = 0;

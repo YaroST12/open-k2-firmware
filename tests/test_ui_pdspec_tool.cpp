@@ -3,6 +3,8 @@
 // Tools > PD Spec, the page (src/ui/ui_pdspec_page.cpp) through the real Ui, the real PdSpecSession and engine over the stub converter
 // (tests/ui_stubs.cpp): Review arms and starts, Waiting and Running follow the session, BACK stops, Results lists a row per check,
 // Detail opens one, a result is closed once and the page opens on Review again.
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -10,7 +12,9 @@
 #include <string>
 #include <string_view>
 
+#include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
+#include "k2/ui/qrshare.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pdspec_page.hpp"
@@ -131,15 +135,13 @@ void test_back_disarms_first() {
     CHECK_EQ(int(ui.menu()) != int(Menu::PdSpec), true);
 }
 
-void test_self_powered_refuses_at_once() {
+void test_self_powered_arms_like_any_other() {
     fixture();
     g_stub.self_powered = true;
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecPage &p = open(ui);
     press(ui, Button::Ok);
-    CHECK_EQ(p.armed(), false);
-    CHECK_STR(foot(ui).c_str(), "K2 powered by charger");
-    CHECK_EQ(ui.pd_spec().active(), false);
+    CHECK_EQ(p.armed(), true);   // no refusal: the run skips what cuts VBUS (user, 2026-11-29)
 }
 
 void test_start_follow_stop() {
@@ -180,7 +182,7 @@ void test_rows_cover_every_check() {
         CHECK_EQ(r.focus, i == p.result_selected());
         if (r.section) sections++;
     }
-    CHECK_EQ(sections, 5);                          // six groups, a rule above all but the first
+    CHECK_EQ(sections, 6);                          // seven groups, a rule above all but the first
 }
 
 void test_results_navigation_and_detail() {
@@ -205,6 +207,53 @@ void test_results_navigation_and_detail() {
     CHECK_EQ(p.result_selected(), 3);               // back on the check it was on
     for (int i = 0; i < PdSpecPage::kRows + 3; i++) press(ui, Button::Plus);
     CHECK_EQ(p.result_selected(), PdSpecPage::kRows - 1);
+}
+
+// Long OK on Results opens the Share view with the run as a PD Spec record (the header from the session, the cells walked to the last
+// byte); a short OK still opens Detail.
+void test_long_ok_shares_the_result() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    run_to_results(ui);
+    CHECK_EQ(int(p.stage()), int(Stage::Results));
+    press(ui, Button::Ok, ButtonEvent::Long);
+    run(ui, 100);
+    CHECK_COND(ui.menu() == Menu::Share);
+    if (ui.menu() != Menu::Share) return;
+    const SharePage *sp = &ui.share();
+    CHECK_EQ(int(sp->type()), int(qrshare::Type::PdSpec));
+    CHECK_EQ(int(sp->schema()), int(qrshare::kSchemaPdSpec));
+    // The page holds the record as the opener built it, LZ4-packed when that saved a quarter: rebuild it for the walk.
+    std::array<std::uint8_t, 600> raw{};
+    const std::size_t n = ui.pd_spec().share_record(raw);
+    const std::span<const std::uint8_t> rec{raw.data(), n};
+    CHECK_EQ(sp->packed() ? sp->record().size() < n : std::equal(rec.begin(), rec.end(), sp->record().begin(), sp->record().end()), true);
+    CHECK_EQ(rec.size() > 11, true);
+    CHECK_EQ(int(rec[0]), 2);                                         // the record version
+    CHECK_EQ(int(rec[1] & 0x7F), int(specsec::End::Cancelled));       // BACK stopped the run
+    CHECK_EQ(int(rec[2]), int(ui.pd_spec().engine()->stop()));        // why: the stop code of a cut run
+    CHECK_EQ(int(rec[3] | rec[4] << 8), int(ui.pd_spec().engine()->fam_mask()));
+    CHECK_EQ(int(rec[8]), int(ui.pd_spec().engine()->heard_rev()));
+    CHECK_EQ(int(rec[10]), int(specsec::kToolCells));
+    // Walk the cells: every measured one carries fails, a presence byte and the values it names.
+    std::size_t o = 11;
+    const auto leb = [&] { while (o < rec.size() && (rec[o] & 0x80)) ++o; ++o; };
+    for (std::size_t i = 0; i < specsec::kToolCells && o < rec.size(); i++) {
+        const specsec::Cell c{.code = rec[o++]};
+        if (!c.measured()) continue;
+        ++o;                                                            // fails
+        const std::uint8_t pres = rec[o++];
+        for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();           // value, lo, hi
+        if (pres >> 3 & 1) leb();                                       // count
+        o += (pres >> 4 & 1) + (pres >> 5 & 1);                         // a, b
+    }
+    CHECK_EQ(o, rec.size());
+    // A short OK on the result still opens Detail.
+    ui.pop_menu(g_now);
+    run(ui, 100);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Detail));
 }
 
 // BACK on Results closes the result; leaving and coming back opens Review, not the same result again.
@@ -367,10 +416,11 @@ int main() {
     test_opens_on_review();
     test_arm_and_window();
     test_back_disarms_first();
-    test_self_powered_refuses_at_once();
+    test_self_powered_arms_like_any_other();
     test_start_follow_stop();
     test_rows_cover_every_check();
     test_results_navigation_and_detail();
+    test_long_ok_shares_the_result();
     test_close_result_once();
     test_run_from_elsewhere();
     test_refuses_while_busy();

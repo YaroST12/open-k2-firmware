@@ -121,6 +121,31 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 | 10 | `reattach` |
 | 20 | `source_reset` |
 
+## 1.4.0: families, cable, notes, result versions
+
+- **Families** (`kFam*` in `result.hpp`, a u16 mask, all on by default, bit 15 marks the new form; a mask without it is the old 6-bit unit mask and
+  runs every caps family): Fixed 1, PPS 2, PPS timeout 4, EPR timeout 8, Hard Reset 16, Detach 32, AVS 64, EPR AVS 128, and one caps family per PD
+  revision R2.0 / R3.0 / R3.1 / R3.2 / R3.3 (0x100 to 0x1000). A caps rule runs for the revisions selected; the PDO order is judged when any caps
+  family is. A family left out reads "not selected".
+- **SCE is final.** A PD 3 source that does not answer Get_Source_Cap_Extended (Not_Supported or silence) has no SCE: its PDP rules read SKIP
+  "no SCE" and PD 2.0 is judged on the PDOs.
+- **Notes.** An offer out of spec but good to have is a note, never a fail: "<what> out of spec (R3.x)". Notes are counted apart (the group
+  summary's `note`, the result's `notes`).
+- **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger
+  test's spoof list. Off or 3 A: an offer above 3 A is a fail (`# over cable`); an EPR flag behind such a cable is a note. The cable
+  caps the PDP "wanted" currents. A physical e-marker the K2 read still counts.
+- **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
+  An unanswered list reads "no EPR".
+- **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS"): it runs when the source offers EPR AVS and an EPR cable is presented.
+- **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered" (the run goes on with the rest).
+  Surviving the reset and resuming them is specified work (ROADMAP).
+- **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7). The blob is `PSC3`
+  (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v2 (587 B, v1 = 495 B
+  still reads), the card's PD SPEC section keeps its layout and old cards show unchanged. Per group the decoders give the counts, penalty
+  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check.
+- **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
+  `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
+
 ## Measurement
 
 Each fixed step and each measured programmable move arms the transition capture (`k2::transcap`, the 1 kHz VBUS ring with the PD edge

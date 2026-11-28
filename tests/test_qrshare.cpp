@@ -115,6 +115,8 @@ static void test_text() {
     CHECK(type_from_tag("LOOP", t) && t == Type::LoopProbe);
     CHECK(tag(Type::Battery) == "BATT");
     CHECK(type_from_tag("BATT", t) && t == Type::Battery);
+    CHECK(tag(Type::PdSpec) == "PDS");
+    CHECK(type_from_tag("PDS", t) && t == Type::PdSpec);
 
     char out[kTextBuf];
     CHECK_EQ(encode_part(Type::BootInfo, 1, {}, 0, out), 0u);                       // empty record

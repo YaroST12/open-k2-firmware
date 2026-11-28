@@ -381,6 +381,7 @@ struct Sim final : Env {
     // Source_Capabilities_Extended: sce_can = Get_Source_Cap_Extended can be asked (off = the Env's default refusal), Busy refusals first,
     // the first sce_lose asks get no answer, then the PDP sce_answer_w is heard at once; sce_ask_rev = the revision asks made before the last one.
     bool sce_can = false;
+    bool sce_refuse = false;   // the source answers Not_Supported (counted in the snapshot): the ask is final
     pd::Err refuse = pd::Err::BadChoice;   // what a Sim that cannot ask answers (the Env default: nothing to ask)
     int sce_asks = 0, sce_busy = 0, sce_lose = 0, sce_ask_rev = -1, sce_ask_reqs = -1;
     std::uint8_t sce_answer_w = 0;
@@ -390,7 +391,8 @@ struct Sim final : Env {
         ++sce_asks;
         sce_ask_rev = rev_asks;
         sce_ask_reqs = requests;
-        if (sce_asks > sce_lose) pdp_w = sce_answer_w;
+        if (sce_refuse) ++s.sce_refusals;
+        else if (sce_asks > sce_lose) pdp_w = sce_answer_w;
         return pd::Err::Ok;
     }
     pd::Err ask_pps_status() override {
@@ -924,7 +926,7 @@ void epr_level_and_keepalive() {
     p.c = m.c;
     p.proof = true;
     Engine e(p);
-    CHECK_COND(e.start(0) == StartResult::Ok);
+    CHECK_COND(e.start(0, kFamAll & ~kFamEprAvs) == StartResult::Ok);   // the EPR AVS walk is its own family (its own test below)
     drive(p, e);
     check_safe_end(p, e);
     CHECK_COND(e.stop() == Stop::Done);
@@ -1026,11 +1028,28 @@ void family_selection() {
     CHECK_EQ(m.max_req_mv, 20000);   // the top fixed level the reset is made from
 }
 
+// A self-powered K2 runs the walks and skips the families that cut VBUS, with the reason.
+void self_powered_run() {
+    Sim m;
+    typical(m);
+    m.self = true;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    for (const Check c : {Check::PpsKeepAlive, Check::HrSafe0V, Check::HrCaps, Check::DetachSafe0V, Check::Reattach, Check::ReattachCaps}) {
+        CHECK_COND(verdict(e, c) == Verdict::Skip);
+        CHECK_COND(e.agg(c).skip == Skip::SelfPowered);
+    }
+    CHECK_COND(verdict(e, Check::PdoOrder) != Verdict::Skip);   // the moves ran
+    CHECK_EQ(int(e.score()), 0);
+}
+
 void start_refusals() {
     Sim a;
     typical(a);
     a.self = true;
-    CHECK_COND(Engine(a).start(0) == StartResult::SelfPowered);
+    CHECK_COND(Engine(a).start(0) == StartResult::Ok);   // a self-powered K2 runs now (user, 2026-11-29); the VBUS cutters are skipped
     Sim b;
     typical(b);
     b.inl = true;
@@ -1341,8 +1360,8 @@ void caps_on_a_cable_that_stops_at_3a() {
         Engine e(m);
         CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
         drive(m, e);
-        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);
-        CHECK_EQ(e.agg(Check::PdpPps).worst, c5 ? 1 | 2 : 1);
+        CHECK_COND(verdict(e, Check::PdpPps) == (c5 ? Verdict::Fail : Verdict::Unverified));   // the 9 V Prog is a note
+        CHECK_EQ(e.agg(Check::PdpPps).worst, c5 ? 32 | 2 : 32);
         CHECK_COND(verdict(e, Check::PdpEpr) == (c5 ? Verdict::Fail : Verdict::Pass));
         CHECK_EQ(e.agg(Check::PdpEpr).worst, c5 ? 2 | 8 : 0);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
@@ -1373,18 +1392,19 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(e.agg(Check::PdoOrder).worst, kOrdAvsPps);
         CHECK_EQ(int(e.agg(Check::PdoOrder).a), 7);
         CHECK_EQ(int(e.agg(Check::PdoOrder).b), 0x32);
-        // The caps power rules on the same revision: 12 V optional (a fail on R3.2), a 9 V Prog at 60 W; the AVS matches its fixed PDOs, no EPR.
-        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Fail);
+        // The caps power rules on the same revision: 12 V optional and a 9 V Prog at 60 W (both out of spec: notes); the AVS matches its fixed PDOs, no EPR.
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
         CHECK_EQ(e.agg(Check::PdpFixed).worst, 8);
         CHECK_EQ(int(e.agg(Check::PdpFixed).a), 3);
         CHECK_EQ(int(e.agg(Check::PdpFixed).b), 12);
         CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
         CHECK_COND(verdict(e, Check::PdpAvs) == Verdict::Pass);
-        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Unverified);
+        CHECK_EQ(e.agg(Check::PdpPps).worst, 32);
         CHECK_EQ(int(e.agg(Check::PdpPps).a), 6);
         CHECK_COND(verdict(e, Check::PdpEpr) == Verdict::Skip);
         CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
-        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpFixed).weight + def(Check::PdpPps).weight));
+        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight));   // the notes cost nothing
     }
     for (const bool answers : {true, false}) {   // R3.1, or no answer: a note
         Sim m;
@@ -1451,7 +1471,7 @@ void pdo_order_on_the_source_revision() {
         drive(m, e);
         CHECK_EQ(m.rev_asks, 1);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
-        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Fail);   // 12 V optional: a fail on a reported R3.2
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);   // 12 V optional: out of spec, a note
         CHECK_COND(e.agg(Check::PdpAvs).skip == Skip::NoAvs);
         CHECK_COND(e.agg(Check::PdpPps).skip == Skip::NoPps);
     }
@@ -1496,7 +1516,16 @@ void caps_rules_ask_the_scedb() {
             CHECK_EQ(e.agg(c).worst & kCapsNoSce, 0);
         }
     }
-    {   // Never heard: three asks, then "no SCE" on every rule that applies; the findings stay as notes (the 60 W PDP of the PDOs is no verdict)
+    // A PD3 source with no SCEDB: the four PDP rules skip with "no SCE" (user, 2026-11-29), no verdict on a PDP made of the PDOs.
+    const auto no_sce = [](const Engine& e) {
+        for (const Check c : {Check::PdpFixed, Check::PdpAvs, Check::PdpPps, Check::PdpEpr}) {
+            CHECK_COND(verdict(e, c) == Verdict::Skip);
+            CHECK_COND(e.agg(c).skip == Skip::NoSce);
+        }
+        CHECK_EQ(int(e.score()), 0);
+    };
+    {   // Never heard: three asks, then "no SCE" on every rule
+        Sim m0;
         Sim m;
         xiaomi(m);
         m.sce_lose = 99;
@@ -1506,16 +1535,18 @@ void caps_rules_ask_the_scedb() {
         CHECK_COND(e.stop() == Stop::Done);
         CHECK_EQ(m.sce_asks, int(kSceAttempts));
         CHECK_EQ(m.sce_ask_rev, 0);
-        for (const Check c : {Check::PdpFixed, Check::PdpPps}) {
-            CHECK_COND(verdict(e, c) == Verdict::Unverified);
-            CHECK_COND((e.agg(c).worst & kCapsNoSce) != 0);
-            CHECK_EQ(e.agg(c).lo, 60 | 0x200);
-            CHECK_EQ(e.agg(c).hi, kCapsNote);
-        }
-        CHECK_COND((e.agg(Check::PdpPps).worst & 1) != 0);   // the "9V Prog barred" finding of the 60 W reading is still named, as a note
-        CHECK_COND(e.agg(Check::PdpAvs).skip == Skip::NoAvs);
-        CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
-        CHECK_EQ(int(e.score()), 0);
+        no_sce(e);
+    }
+    {   // Not_Supported: final at once, one ask, no waiting for more
+        Sim m;
+        xiaomi(m);
+        m.sce_refuse = true;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.sce_asks, 1);
+        no_sce(e);
     }
     {   // The sink is busy for a while: the ask is made when it frees up, still one answer
         Sim m;
@@ -1535,7 +1566,7 @@ void caps_rules_ask_the_scedb() {
         CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
         drive(m, e);
         CHECK_EQ(m.sce_asks, 0);
-        CHECK_COND((e.agg(Check::PdpFixed).worst & kCapsNoSce) != 0);
+        no_sce(e);
     }
     {   // Heard already (the survey read it): no ask
         Sim m;
@@ -1576,8 +1607,7 @@ void caps_rules_ask_the_scedb() {
         CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
         drive(m, e);
         CHECK_EQ(m.sce_asks, 0);
-        CHECK_COND((e.agg(Check::PdpFixed).worst & kCapsNoSce) != 0);
-        CHECK_EQ(e.agg(Check::PdpFixed).lo, 60 | 0x200);
+        no_sce(e);
     }
     {   // Cancelled while the SCEDB is awaited: judged at the stop as "no SCE"
         Sim m;
@@ -1589,7 +1619,7 @@ void caps_rules_ask_the_scedb() {
         e.cancel();
         drive(m, e);
         CHECK_COND(e.stop() == Stop::Cancelled);
-        CHECK_COND((e.agg(Check::PdpFixed).worst & kCapsNoSce) != 0);
+        CHECK_COND(e.agg(Check::PdpFixed).skip == Skip::NoSce);
     }
 }
 
@@ -1872,12 +1902,13 @@ void epr_avs_window_in_a_deep_run() {
     CHECK_COND(at9 > 0);
     CHECK_COND(epr);
     CHECK_EQ(m.max_req_mv, 28000);
-    CHECK_COND(verdict(e, Check::AvsAccuracy) == Verdict::Pass);
-    CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 260 + 52 + 26 + 2);
+    CHECK_COND(verdict(e, Check::EAvsAccuracy) == Verdict::Pass);   // the EPR window files under its own checks
+    CHECK_EQ(int(e.agg(Check::EAvsAccuracy).n), 260 + 52 + 26 + 2);
+    CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 0);
     CHECK_EQ(int(e.score()), 0);
     int avs_n = 0, off = 0;
     for (const auto& [c, x] : m.apdo) {
-        if (!avs_check(c)) continue;
+        if (!eavs_check(c)) continue;
         ++avs_n;
         off += (x.a & 15u) != 9u;
     }
@@ -1925,7 +1956,7 @@ void epr_avs_stage_on_the_real_list() {
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_EQ(items, 3 * int(kClasses));
-    for (const Check c : {Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsPsRdy, Check::AcceptTime}) {
+    for (const Check c : {Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsPsRdy, Check::AcceptTime}) {
         CHECK_COND(e.agg(c).n > 0);
         CHECK_COND(verdict(e, c) == Verdict::Pass);
     }
@@ -1946,7 +1977,7 @@ void stamps_lost_without_a_capture() {
         drive(m, e, 3600000, [](std::uint32_t) {});
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
-        for (const Check c : {Check::AvsPsRdy, Check::PpsPsRdy, Check::AcceptTime}) {
+        for (const Check c : {Check::EAvsPsRdy, Check::PpsPsRdy, Check::AcceptTime}) {
             const Agg& a = e.agg(c);
             CHECK_COND(a.n > 0);
             CHECK_EQ(int(a.fails), 0);
@@ -1986,6 +2017,7 @@ int main() {
     stops();
     family_selection();
     start_refusals();
+    self_powered_run();
     cancel_anywhere_ends_safe();
     slow_detach_fails_the_type_c_limits();
     item_counter_never_passes_its_total();

@@ -341,9 +341,10 @@ var K2Kit = (function () {
                     "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
                     "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot",
                     "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach",
-                    "reattach_caps", "source_reset", "pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
+                    "reattach_caps", "source_reset", "pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr",
+                    "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track"];
   var SPEC_SECTIONS = { accept_time: "Transitions", pps_monotonic: "PPS", avs_monotonic: "AVS", pps_keepalive: "Timeouts", hr_safe0v: "Hard Reset",
-                        detach_safe0v: "Detach", source_reset: "Source" };
+                        detach_safe0v: "Detach", source_reset: "Source", eavs_monotonic: "EPR AVS" };
   var SPEC_CELL = { pass: "pass", fail: "fail", skip: "skip", pending: "pending", unverified: "unverified" };
   function specRank(key) { var i = SPEC_ORDER.indexOf(key); return i < 0 ? SPEC_ORDER.length : i; }
   function msText(v) { return v === null || v === undefined ? "not seen" : v.toFixed(1) + " ms"; }
@@ -384,6 +385,17 @@ var K2Kit = (function () {
     ];
     if (b.caps_note) head.push({ label: "Caps note", value: b.caps_note });
     if (b.passes && b.passes.length) head.push({ label: "PPS 20 mV", value: b.full20 ? "whole window" : "three 10-step windows" });
+    // PSC3: what the run judged (families, the cable it presented, the revision the source reported) and one line per group
+    if (b.meta) {
+      head.push({ label: "Families", value: b.meta.families_text }, { label: "Cable", value: b.meta.cable_text },
+                { label: "Source revision", value: b.meta.revision_text });
+      if (b.meta.notes) head.push({ label: "Notes", value: String(b.meta.notes) });
+    }
+    (b.groups || []).forEach(function (g) {
+      if (g.pass + g.fail + g.notes + g.unverified === 0) return;   // a group that never ran
+      head.push({ label: g.group, value: g.pass + " pass, " + g.fail + " fail" + (g.notes ? ", " + g.notes + " note" + (g.notes > 1 ? "s" : "") : "") +
+                 (g.worst ? "; worst " + g.worst.label + " " + g.worst.text : ""), level: g.fail ? "caution" : undefined });
+    });
     var parts = [], tone = "ok";
     var raise = function (x) { if (x === "error" || (x === "caution" && tone !== "error") || (x === "info" && tone === "ok")) tone = x; };
     if (running) { parts.push("Check running."); raise("info"); }

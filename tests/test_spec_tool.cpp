@@ -17,7 +17,8 @@ void order_covers_every_check_once() {
     for (int n : seen) CHECK_EQ(n, 1);
     // The Deep section's checks stay a subset (its wire is untouched).
     for (C c : specsec::kOrder) CHECK_COND(specsec::tool_index(c) < specsec::kToolCells);
-    CHECK_EQ(int(specsec::kToolCells), 41);
+    CHECK_EQ(int(specsec::kToolCells), 48);
+    CHECK_EQ(int(specsec::kToolCellsV1), 41);
 }
 
 void groups_follow_the_order() {
@@ -30,6 +31,8 @@ void groups_follow_the_order() {
     CHECK_EQ(int(specsec::tool_group(specsec::tool_index(C::PpsKeepAlive))), int(specsec::ToolGroup::Timeout));
     CHECK_EQ(int(specsec::tool_group(specsec::tool_index(C::SourceReset))), int(specsec::ToolGroup::Reset));
     CHECK_EQ(int(specsec::tool_group(specsec::tool_index(C::ReattachCaps))), int(specsec::ToolGroup::Reset));
+    CHECK_EQ(int(specsec::tool_group(specsec::tool_index(C::EAvsMonotonic))), int(specsec::ToolGroup::EprAvs));
+    CHECK_EQ(int(specsec::tool_group(specsec::tool_index(C::EAvsTrack))), int(specsec::ToolGroup::EprAvs));
     CHECK_EQ(int(specsec::tool_group(specsec::kToolCells)), int(specsec::ToolGroup::Count));
     CHECK_EQ(int(specsec::tool_group_first(specsec::ToolGroup::Pps)), 14);
 }

@@ -67,10 +67,6 @@ void test_start_alone() {
     CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.requests, 0);
     g_stub.caps.valid = true;
-    g_stub.self_powered = true;
-    CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::SelfPowered));
-    CHECK_EQ(int(s.status(g_now).start), int(sc::StartResult::SelfPowered));
-    g_stub.self_powered = false;
     g_stub.ext.caps_ext.valid = true;   // the source's SCEDB is read (the run asks for it when it is not)
     CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
     run(ui, 200);
@@ -113,7 +109,7 @@ void test_start_alone() {
     CHECK_EQ(st.blob_len, int(sc::blob_len(e->trans().size(), e->passes().size())));
     std::array<std::uint8_t, 4> magic{};
     CHECK_EQ(s.result_read(0, magic), size_t(4));
-    CHECK_EQ(magic[0], 'P'); CHECK_EQ(magic[3], '2');
+    CHECK_EQ(magic[0], 'P'); CHECK_EQ(magic[3], '3');
 }
 
 // A source whose SCEDB nobody read is asked for it by the run itself (Get_Source_Cap_Extended, a few times), then the run goes on;
@@ -202,16 +198,44 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
     CHECK_EQ(report_card::hw::spec_blob(c.card_no, buf), report_card::kMaxSpecStore);
-    std::array<std::uint8_t, specsec::kToolWireBytes> want{};
-    specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed());
-    CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
     // The stored section reads back through the decoder the card page, remote and QR use: the run's end, and every check's verdict.
     specsec::ToolResult back{};
     CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
+    CHECK_EQ(int(back.meta.ver), 2);
+    CHECK_EQ(int(back.meta.families), int(s.engine()->fam_mask()));   // the run's family mask and heard revision ride in the trailer
+    CHECK_EQ(int(back.meta.rev), int(s.engine()->heard_rev()));
+    std::array<std::uint8_t, specsec::kToolWireBytes> want{};
+    specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), back.meta);
+    CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
     std::array<std::uint8_t, specsec::kToolWireBytes> again{};
     specsec::to_wire(back, again);
     CHECK_COND(again == want);
+    // The share record of the same run: end Done, no stop reason, the same meta, and one cell code per stored cell in the tool's order.
+    std::array<std::uint8_t, 700> share{};
+    const std::size_t sn = s.share_record(share);
+    CHECK_EQ(sn > 11, true);
+    CHECK_EQ(int(share[0]), int(back.meta.ver));
+    CHECK_EQ(int(share[1] & 0x7F), int(specsec::End::Done));
+    CHECK_EQ(int(share[2]), 0);
+    CHECK_EQ(int(share[3] | share[4] << 8), int(back.meta.families));
+    CHECK_EQ(int(share[10]), int(specsec::kToolCells));
+    {
+        std::size_t o = 11;
+        const auto leb = [&] { while (o < sn && (share[o] & 0x80)) ++o; ++o; };
+        for (std::size_t i = 0; i < specsec::kToolCells && o < sn; i++) {
+            const specsec::Cell c = back.cells[i];
+            CHECK_EQ(int(share[o]), int(c.code));
+            ++o;
+            if (!c.measured()) continue;
+            CHECK_EQ(int(share[o++]), int(c.fails));
+            const std::uint8_t pres = share[o++];
+            for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();
+            if (pres >> 3 & 1) leb();
+            o += (pres >> 4 & 1) + (pres >> 5 & 1);
+        }
+        CHECK_EQ(o, sn);
+    }
     // A second run replaces the section on the same card.
     CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
@@ -221,7 +245,22 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(c.card_no, s.card_no());
 }
 
+// A K2 powered by the charger is no longer refused: the run starts and goes on (the VBUS cutters skip in the engine).
+void test_self_powered_runs() {
+    fixture();
+    g_stub.self_powered = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+    run(ui, 1000);
+    CHECK_EQ(s.running(), true);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(s.running(), false);
+}
+
 int main() {
+    test_self_powered_runs();
     test_the_result_goes_on_the_card();
     test_start_alone();
     test_the_run_asks_for_the_scedb();

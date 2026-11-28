@@ -388,4 +388,30 @@ std::size_t log(std::string_view git, std::uint32_t now_ms, std::uint32_t base_m
     return head + entries;
 }
 
+std::size_t pdspec(const specsec::ToolMeta& m, specsec::End end, std::uint8_t why, bool unconfirmed, std::size_t n_cells, CellAt at,
+                   const void* ctx, std::span<std::uint8_t> out) {
+    std::size_t o = 0;
+    bool ok = n_cells <= specsec::kToolCells;
+    const auto put = [&](std::uint8_t v) { if (o < out.size()) out[o] = v; else ok = false; ++o; };
+    const auto leb = [&](std::uint32_t v) { while (v >= 0x80) { put(static_cast<std::uint8_t>(v | 0x80)); v >>= 7; } put(static_cast<std::uint8_t>(v)); };
+    const auto zig = [&](std::int16_t v) { leb(static_cast<std::uint32_t>((v << 1) ^ (v >> 15)) & 0xFFFFu); };
+    put(m.ver); put(static_cast<std::uint8_t>(static_cast<unsigned>(end) | (unconfirmed ? 0x80u : 0u))); put(why);
+    put(static_cast<std::uint8_t>(m.families & 0xFF)); put(static_cast<std::uint8_t>(m.families >> 8));
+    put(m.cable_id); put(m.cable_ma50); put(m.cable_mv1000); put(m.rev); put(m.notes); put(static_cast<std::uint8_t>(n_cells));
+    for (std::size_t i = 0; ok && i < n_cells; ++i) {
+        const specsec::Cell c = at(ctx, i);
+        put(c.code);
+        if (!c.measured()) continue;
+        put(c.fails);
+        put(static_cast<std::uint8_t>((c.value != 0) | (c.lo != 0) << 1 | (c.hi != 0) << 2 | (c.n != 0) << 3 | (c.a != 0) << 4 | (c.b != 0) << 5));
+        if (c.value != 0) zig(c.value);
+        if (c.lo != 0) zig(c.lo);
+        if (c.hi != 0) zig(c.hi);
+        if (c.n != 0) leb(c.n);
+        if (c.a != 0) put(c.a);
+        if (c.b != 0) put(c.b);
+    }
+    return ok ? o : 0;
+}
+
 }  // namespace k2::qrshare::records

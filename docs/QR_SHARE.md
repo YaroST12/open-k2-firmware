@@ -45,6 +45,7 @@ per module with one text line under the box.
 | 5 | ID | firmware identity: `fw=1.0 g=<git> p=<proto>` |
 | 6 | LOG | the newest K2LOG entries, binary (see Log record) |
 | 7 | LOOP | the HID-cable loop probe result, binary (see Loop probe record) |
+| 9 | PDS | a PD Spec run, compact binary (see PD Spec record) |
 
 Bit 7 of the type byte (`0x80`, `kPackedFlag`) is the **LZ4 flag**: the record is an LZ4 block (`k2/core/lz.hpp`), not the raw
 bytes. The part's `record_len` and `record_crc` are those of the packed block, so a reader assembles the parts first and inflates
@@ -262,6 +263,21 @@ Unpacked it is two parts. The share view packs it like any record when LZ4 saves
 rows does (the host fixture of `tests/test_ui_loop_probe.cpp` packs 399 to 203 B, one part), a run of varied readings may not.
 The LZ4 flag in the type byte tells the decoder either way. `tools/k2_qr.py decode` prints every
 field with its unit in the key name (`tools/loop_probe_rec.py`, the same decoder `k2_remote.py loop-probe` uses on the file).
+
+### PD Spec record
+
+One Tools > PD Spec run (`docs/PD_SPEC_CHECK.md`), schema 1, built by `qrshare::records::pdspec()` from the engine's result. Long OK on the Results
+page opens the share view. Bytes, little endian:
+
+| Field | Layout |
+|---|---|
+| head (11 B) | `ver` u8 (2; 1 = a run of the 41-cell tool), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `n_cells` u8 (41 or 48) |
+| cell, per `n_cells`, in the tool's grid order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A pending or skipped cell ends here. Else `fails` u8, `present` u8 (bit0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b), then each present field: value, lo, hi as zigzag LEB128 of the i16 (the worst value and the limit, quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
+
+A cell the record has no entry for (a 41-cell record has none for the EPR AVS family) reads pending. The penalty is not carried: it is the
+check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). There is no link form (no kind letter) for this type yet. `tools/k2_qr.py decode` prints the verdicts, the worst values,
+the per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`; the web twin is `decodePdSpecRecord` in
+`tools/web/k2proto.js`, held against the same golden bytes, `tests/fixtures/qrshare.tsv` rows `pdspec`, `pdspec_v1`).
 
 ## Measured capacity per part
 

@@ -43,14 +43,15 @@ enum class Type : std::uint8_t {
     Log = 6,         // the newest binary log entries (k2/core/binlog.hpp), see qrshare_records.hpp
     LoopProbe = 7,   // the HID-cable loop probe result (k2/loopprobe/loop_probe.hpp encode(), 399 bytes)
     Battery = 8,     // one battery recorder run (k2/battery/battery.hpp encode(), 250 bytes)
-    // 9..127 are free; bit 7 of the byte is kPackedFlag
+    PdSpec = 9,      // one PD Spec run, compact (qrshare_records.hpp pdspec())
+    // 10..127 are free; bit 7 of the byte is kPackedFlag
 };
 
 inline constexpr std::uint8_t kSchemaBootInfo = 1, kSchemaEmarker = 1, kSchemaPdCaps = 1, kSchemaCard = 1, kSchemaIdentity = 1,
-                              kSchemaLog = 1, kSchemaLoop = 1, kSchemaBattery = 1;
+                              kSchemaLog = 1, kSchemaLoop = 1, kSchemaBattery = 1, kSchemaPdSpec = 1;
 inline constexpr std::uint8_t kPackedFlag = 0x80;
 
-std::string_view tag(Type t);                          // "BI", "EMK", "PDC", "CARD", "ID", "LOG", "LOOP", "BATT"; "" for a type this build does not know
+std::string_view tag(Type t);                          // "BI", "EMK", "PDC", "CARD", "ID", "LOG", "LOOP", "BATT", "PDS"; "" for a type this build does not know
 bool type_from_tag(std::string_view tag, Type& out);
 
 inline constexpr std::size_t kHeaderLen = 12;

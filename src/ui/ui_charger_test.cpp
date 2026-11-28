@@ -1309,15 +1309,14 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
     char name[emlib::kNameMax + 1] = {};
     // Callers drop the run's own arming first (release_run / identity), so an identity still armed for `c` is the user's
     // (Tools -> Spoof): it is presented, not owned, and the run's end must not disarm it.
-    const bool already = ctx_.cables.armed_choice() == c;
-    const auto r = ctx_.cables.arm(c, facts, name);   // the one arming path (Tools -> Spoof uses it too)
+    bool already = false, ra_ok = false;
+    const auto r = ctx_.cables.present(c, facts, name, already, ra_ok);   // the one arming path (Tools -> Spoof and the PD Spec use it too)
     if (r != CableIdentityList::ArmErr::Ok) {
         message(r == CableIdentityList::ArmErr::Gone ? K2_P("Saved clone gone")
                 : r == CableIdentityList::ArmErr::Inline ? K2_P("Live sink: unplug load") : K2_P("Bad saved record"));
         return false;
     }
-    if (!fusb302::ra_set(true)) {
-        if (!already) ctx_.cables.disarm();
+    if (!ra_ok) {
         message(emkra::refuse_footer(fusb302::ra_refusal()));   // the reason: a contract, a tool, a pin, a live sink
         return false;
     }

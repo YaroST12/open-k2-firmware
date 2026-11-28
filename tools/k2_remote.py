@@ -142,14 +142,21 @@ PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
-PSC_FAMILY_MASK = 0x3F    # a bit per k2::pdspec::Family; 0 = all
+PSC_FAMILY_MASK = 0x9FFF  # pdspec::kFamAll: the run units, the AVS and EPR AVS walks, one caps family per PD revision, bit 15 = new form; 0 = all
+PSC_UNIT_MASK = 0x3F     # the status block's u8 bits: one per k2::pdspec::Family (run unit)
+# pdspec kFam*, low bit first (tools/pdspec_blob.py FAM_BITS is the reference): short names of --families
+PSC_FAM_BITS = [("fixed", 0x1), ("pps", 0x2), ("pps-timeout", 0x4), ("epr-timeout", 0x8), ("reset", 0x10), ("detach", 0x20),
+                ("avs", 0x40), ("epr-avs", 0x80), ("r20", 0x100), ("r30", 0x200), ("r31", 0x400), ("r32", 0x800), ("r33", 0x1000)]
+PSC_FAM_GROUPS = {"caps": 0x1F00, "transitions": 0x1, "timeouts": 0x4 | 0x8, "hard-reset": 0x10 | 0x20, "pps-avs": 0x2 | 0x40,
+                  "sweeps": 0x2 | 0x40 | 0x80}
+PSC_CABLES = {"default": 0, "off": 1, "3a": 2, "5a": 3, "epr": 4}   # pdspec kPick*; 16 + n = built-in vendor identity n, 64 + n = saved clone n
 PSC_STATES = ["idle", "running", "finished"]
 # Same order as k2::pdspec::StartResult / Stop / Family (include/k2/pdspec/engine.hpp); tests/test_pd_spec.py checks the sync.
 PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running"]
 PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
              "no PD contract", "link inline", "run time cap"]
 PSC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"]
-PSC_FAMILY_ALIASES = {"pps-steps": "pps-avs", "pps": "pps-avs", "avs": "pps-avs"}   # older names of the programmable sweep
+PSC_FAMILY_ALIASES = {"pps-steps": "pps"}   # older names of the PPS walk
 # ---- end PD Spec Check constants ----
 # ---- Loop probe (docs/LOOP_PROBE.md): constants ----
 CMD_LOOP_PROBE = 0x57     # loop probe: the stored result file /lp/last.rec, chunked read only (k2/loopprobe/loop_probe_hw.hpp)
@@ -4688,7 +4695,8 @@ def decode_pdspec_status(p):
 
 
 def parse_families(text):
-    """A family mask from "all", a number (0x3f) or a comma list of names or indices (transitions,pps,hard-reset)."""
+    """A family mask from "all", a number (0x9fff) or a comma list of names (fixed, pps, avs, epr-avs, pps-timeout, epr-timeout, reset,
+    detach, r20 .. r33, and the groups caps, transitions, timeouts, hard-reset, sweeps). 0 = all. A name list sets bit 15 (the new form)."""
     if text is None or text == "all":
         return 0
     try:
@@ -4697,25 +4705,48 @@ def parse_families(text):
         v = None
     if v is not None:
         if v & ~PSC_FAMILY_MASK:
-            raise SystemExit(f"--families: 0x{v:x} has bits beyond the six families (0x{PSC_FAMILY_MASK:x})")
+            raise SystemExit(f"--families: 0x{v:x} has bits beyond the families (0x{PSC_FAMILY_MASK:x})")
         return v
     norm = lambda s: s.strip().lower().replace(" ", "-").replace("_", "-").replace("/", "-")
-    keys = [norm(f) for f in PSC_FAMILIES]
-    mask = 0
+    bits = dict(PSC_FAM_BITS)
+    mask = 0x8000
     for part in text.split(","):
         k = norm(part)
         k = PSC_FAMILY_ALIASES.get(k, k)
-        if k not in keys:
-            raise SystemExit(f"--families: unknown family {part!r}; families: " + ", ".join(keys))
-        mask |= 1 << keys.index(k)
+        if k in PSC_FAM_GROUPS:
+            mask |= PSC_FAM_GROUPS[k]
+        elif k in bits:
+            mask |= bits[k]
+        else:
+            raise SystemExit(f"--families: unknown family {part!r}; families: " + ", ".join(list(bits) + list(PSC_FAM_GROUPS)))
     return mask
+
+
+def parse_pdspec_cable(text):
+    """The presented cable: off, 3a, 5a, epr (default), vendor:N (built-in vendor identity N of the Cable list) or saved:N (saved clone
+    N), or the raw pick number (pdspec kPick*)."""
+    if text is None:
+        return 0
+    t = text.strip().lower()
+    if t in PSC_CABLES:
+        return PSC_CABLES[t]
+    for name, base in (("vendor:", 16), ("saved:", 64)):
+        if t.startswith(name) and t[len(name):].isdigit():
+            return base + int(t[len(name):])
+    try:
+        v = int(t, 0)
+    except ValueError:
+        raise SystemExit(f"--cable: unknown cable {text!r}; use off, 3a, 5a, epr, vendor:N, saved:N")
+    if not 0 <= v <= 255:
+        raise SystemExit("--cable: pick out of range")
+    return v
 
 
 def pdspec_status(link):
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_STATUS])).payload)
 
 
-def pdspec_start(link, families=0, confirm=False, full20=False):
+def pdspec_start(link, families=0, confirm=False, full20=False, cable=0):
     """Start a run over the families in the mask (0 = all). The charger is stepped through its levels, Hard Reset and detached
     (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window."""
     if not confirm:
@@ -4723,7 +4754,9 @@ def pdspec_start(link, families=0, confirm=False, full20=False):
     if families & ~PSC_FAMILY_MASK:
         raise SystemExit(f"pd-spec start: family mask 0x{families:x} out of range")
     flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0)
-    return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families, flags])).payload)
+    if families < 0x100 and not cable:   # the first form: op, u8 unit mask, flags (a unit mask runs every caps family)
+        return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families, flags])).payload)
+    return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families & 0xFF, flags, families >> 8, cable])).payload)
 
 
 def pdspec_stop(link):
@@ -4770,7 +4803,7 @@ def cmd_pd_spec(link, a):
     if c == "status":
         return {"pdspec": pdspec_status(link)}
     if c == "start":
-        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full)}
+        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable))}
     if c == "stop":
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
@@ -6744,8 +6777,11 @@ def build_parser():
     spcst = spcs.add_parser("start", help="start a run (needs --confirm)")
     spcst.add_argument("--confirm", action="store_true", help="required: the charger is stepped, Hard Reset and detached; "
                        "nothing is on the output")
-    spcst.add_argument("--families", default="all", help="all (default), a mask (0x3f) or a comma list: transitions, pps-avs, "
-                       "pps-timeout, epr-timeout, hard-reset, detach")
+    spcst.add_argument("--families", default="all", help="all (default), a mask (0x9fff) or a comma list: fixed, pps, avs, epr-avs, "
+                       "pps-timeout, epr-timeout, reset, detach, r20 r30 r31 r32 r33 (caps rules per PD revision); groups: caps, "
+                       "timeouts, hard-reset, sweeps")
+    spcst.add_argument("--cable", default="epr", help="the cable presented to the source: off, 3a, 5a, epr (default), vendor:N, "
+                       "saved:N (the Cable list's spoofs); a cable under 5 A makes an offer above its limit a fail")
     spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three "
                        "10-step windows; the full sweep takes far longer)")
     spcs.add_parser("status", help="state, family and item, pass/fail/skip so far, score")

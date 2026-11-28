@@ -71,6 +71,7 @@ struct Snapshot {
     std::uint32_t accept_at = 0, ps_rdy_at = 0;               // the sink's ms stamps
     std::uint32_t hard_resets = 0, source_hard_resets = 0;    // K2-sent / source-sent
     std::uint16_t rejects_rx = 0, waits_rx = 0;               // Reject / Wait received, saturating counts
+    std::uint16_t sce_refusals = 0;                           // Not_Supported answers to Get_Source_Cap_Extended (saturating count)
     std::uint32_t epr_ka_at = 0;                              // the sink's ms stamp of its last EPR_KeepAlive (0 = none yet)
     std::uint32_t caps_rx = 0;
     // The sink's last Get_PPS_Status (pd::Sink::request_pps_status): its state, a sequence number bumped when an ask ends, the ask's
@@ -120,7 +121,20 @@ using Silence = pd::KaSilence;
 
 enum class Family : std::uint8_t { Transitions, Pps, PpsKeepAlive, EprKeepAlive, HardReset, Detach, Count };
 inline constexpr std::size_t kFamilies = static_cast<std::size_t>(Family::Count);
-inline constexpr std::uint8_t kAllFamilies = (1u << kFamilies) - 1;
+inline constexpr std::uint8_t kAllFamilies = (1u << kFamilies) - 1;   // the run units (the low bits of the family mask, result.hpp kFam*)
+// The family-mask bits that select a run unit: the sweep runs when any of its windows (PPS, AVS, EPR AVS) is selected.
+constexpr std::uint16_t unit_bits(Family f) {
+    switch (f) {
+        case Family::Transitions: return kFamFixed;
+        case Family::Pps: return kFamPps | kFamAvs | kFamEprAvs;
+        case Family::PpsKeepAlive: return kFamPpsTimeout;
+        case Family::EprKeepAlive: return kFamEprTimeout;
+        case Family::HardReset: return kFamReset;
+        case Family::Detach: return kFamDetach;
+        case Family::Count: break;
+    }
+    return 0;
+}
 constexpr const char* family_name(Family f) {
     switch (f) {
         case Family::Transitions: return K2_P("Transitions");
@@ -160,7 +174,14 @@ public:
     // does a PD 2.0 source: no SCEDB to ask for). The stage asks until it is heard, a few times (kSceAttempts).
     virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
     virtual pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
+    // One EPR_Get_Source_Cap through the sink's guards (Ok = queued; BadChoice = PDO 1 has no EPR bit, nothing to ask; the default refuses)
+    // and whether its answer is still awaited. The stage asks it when the source flags EPR and the cable is an EPR one.
+    virtual pd::Err ask_epr_list() { return pd::Err::BadChoice; }
+    virtual bool epr_list_pending() { return false; }
     virtual bool cable_5a() { return false; }
+    // The cable the source saw: the PD Spec's choice (an armed spoof, or Off) joined with the e-marker the K2 read; id 0 = no choice (the
+    // cable rules stay off, cable_5a() is the only cable fact).
+    virtual Cable cable() { return {}; }
     // The live Source_Capabilities came after the K2 answered the source's Get_Sink_Cap_Extended with its SKEDB (AVS bit set) on this
     // attach: an R3.3 source has no reason left to defer its SPR AVS APDO (USB PD R3.3 3.2.4 item 3).
     virtual bool caps_after_skedb() { return false; }
@@ -209,6 +230,7 @@ inline constexpr std::uint32_t kRevisionMs = 300;        // Get_Revision -> its 
 // message is not retried by the protocol layer (GoodCRC retries are 7.31.1's nRetryCount), so the stage asks again: 150 ms = the 50 ms
 // tSenderResponse plus the sink's own queue and the poll pace, kSceAttempts times at most.
 inline constexpr std::uint32_t kSceMs = 150;
+inline constexpr std::uint32_t kEprListMs = 2000;          // EPR_Get_Source_Cap -> the whole list (the sink's own window is 1.5 s)
 inline constexpr std::uint8_t kSceAttempts = 3;
 inline constexpr std::uint32_t kMaxRunMs = 1200000;      // 20 min
 inline constexpr std::uint32_t kPostFixedUs = 1500000;   // capture window after a fixed step's Request
@@ -237,9 +259,10 @@ public:
     // One engine per run: the session emplaces a fresh one for every start (no reset path that could leave a field behind).
     explicit Engine(Env& env) : env_(&env), pool_(env.record_pool()) {}
 
-    // families: a bit per Family (1 << Family), 0 = all of them. The ones left out read "not selected". opts: kOptFull20 sweeps the
-    // whole window at 20 mV (else three 10-step windows); kOptEprAvs adds the EPR AVS window (plan.hpp scan).
-    StartResult start(std::uint32_t now_ms, std::uint8_t families = 0, std::uint8_t opts = 0);
+    // families: the family mask (result.hpp kFam*; 0 = all of them, a mask without kFamNew is an old one: fam_normal). The ones left out
+    // read "not selected". opts: kOptFull20 sweeps the whole window at 20 mV (else three 10-step windows); kOptEprAvs adds the EPR AVS
+    // window (plan.hpp scan).
+    StartResult start(std::uint32_t now_ms, std::uint16_t families = 0, std::uint8_t opts = 0);
     void cancel() { if (running_ && !finishing_) cancel_ = true; }
     void poll(std::uint32_t now_ms);
 
@@ -275,7 +298,22 @@ public:
         return 0;
     }
 #endif
-    std::uint8_t families() const { return mask_; }
+    // The run units selected (a bit per Family, the status and the page's bar), and the whole family mask in force.
+    std::uint8_t families() const {
+        std::uint8_t m = 0;
+        for (std::size_t f = 0; f < kFamilies; ++f) if (mask_ & unit_bits(Family(f))) m = static_cast<std::uint8_t>(m | 1u << f);
+        return m;
+    }
+    std::uint16_t fam_mask() const { return mask_; }
+    // The caps findings that passed as a note (a pass with a finding bit, caps_meas), and the PD revision heard (2, 3; 0 = none).
+    std::uint8_t notes() const {
+        unsigned n = 0;
+        for (std::size_t c = static_cast<std::size_t>(Check::PdpFixed); c <= static_cast<std::size_t>(Check::PdpEpr); ++c)
+            if (agg_[c].n && !agg_[c].fails && agg_[c].worst) ++n;
+        return static_cast<std::uint8_t>(n);
+    }
+    std::uint8_t heard_rev() const { return heard_rev_; }
+    Cable cable() const { return cable_; }
     // The level the run is asking for now (pos = its PDO position, mv = the level), or the reset families; for the charger test page.
     struct Point { enum class Kind : std::uint8_t { None, Fixed, Pps, Avs, Reset } kind = Kind::None; std::uint8_t pos = 0; std::uint16_t mv = 0; };
     Point point() const {
@@ -290,6 +328,7 @@ public:
 private:
     enum class Ph : std::uint8_t {
         FamStart, Goto, Settle, Measure, Frozen, LiveBand, Status, KaWait, ResetWatch, DetachGap, Recover, Restore, Finishing, Done,
+        Epr,       // before that: the source's EPR list (EPR_Get_Source_Cap) for a source that flags EPR behind an EPR cable
         Revision,  // before the first family: the source's answer to the one Get_Revision the PDO order needs
         Sce        // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
     };
@@ -329,6 +368,10 @@ private:
     void detach_gap(const Snapshot& s, std::uint32_t now);
     void recover(const Snapshot& s, std::uint32_t now);
     const Prog& prog() const;
+    bool win_epr(const Prog& p) const { return p.kind == ProgKind::Avs && epr_pos(p.pos) != 0; }
+    // Whether the window's family is selected (PPS / AVS / EPR AVS walk); win_next() steps w_ to the next selected one.
+    bool win_sel(const Prog& p) const { return (mask_ & (p.kind == ProgKind::Pps ? kFamPps : win_epr(p) ? kFamEprAvs : kFamAvs)) != 0; }
+    bool win_next() { while (++w_ < L_.n_prog) if (win_sel(L_.prog[w_])) return true; return false; }
     void pass_begin(std::uint32_t now);
     void prog_next(std::uint32_t now);
     void pass_end(std::uint32_t now);
@@ -342,6 +385,9 @@ private:
     void judge_order();   // the PDO order and the caps power rules, on the revision known by now
     void revision_poll(std::uint32_t now);
     void sce_poll(std::uint32_t now);
+    void epr_poll(std::uint32_t now);
+    void begin_epr(std::uint32_t now);     // after the SCEDB: the EPR list when it is wanted, then begin_order
+    void rescan_epr_avs();                 // the EPR list is in: its EPR AVS APDO becomes a window
     void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);
     std::uint8_t node(std::size_t i) const { return L_.fixed[walk_.node[i]]; }
@@ -355,7 +401,9 @@ private:
     Levels L_{};
     Walk walk_{};
     Family fam_ = Family::Transitions;
-    std::uint8_t mask_ = kAllFamilies;
+    std::uint16_t mask_ = kFamAll;
+    std::uint8_t heard_rev_ = 0;        // the PD revision heard, major << 4 | minor (0x20, 0x30 .. 0x33; 0 = not heard)
+    Cable cable_{};                     // the cable the source saw (Env::cable at the start)
     Ph ph_ = Ph::FamStart;
     After after_ = After::Family;
     std::uint8_t item_ = 0, items_ = 0;
@@ -395,8 +443,11 @@ private:
     CapsNote note_ = CapsNote::None;
     Order order_{};                     // start(): the PDO order findings, judged once the revision is known
     bool rev_sent_ = false;
+    bool epr_sent_ = false;             // EPR_Get_Source_Cap queued (the stage's one ask)
     bool sce_tried_ = false;            // Get_Source_Cap_Extended was asked for (or could not get through): a SCEDB not heard by then is lost
     std::uint8_t sce_sent_ = 0;         // asks made (kSceAttempts at most)
+    std::uint16_t sce0_ = 0;            // Snapshot::sce_refusals at the start: a rise is the source's Not_Supported, final
+    bool self_ = false;                 // the K2 runs on the charger's VBUS: the checks that cut it are skipped
     std::uint32_t sce_due_ = 0;         // the next ask is due then (the last one's answer window ends)
     // Timers.
     ResetTrack track_{};
@@ -433,7 +484,7 @@ private:
 constexpr bool owns(Family f, Check c) {
     switch (f) {
         case Family::Transitions: return c <= Check::Accuracy;
-        case Family::Pps: return (c >= Check::PpsMonotonic && c <= Check::PpsSettle) || (c >= Check::PpsBand && c <= Check::AvsTransient) || c == Check::PpsTrack || c == Check::AvsTrack;
+        case Family::Pps: return (c >= Check::PpsMonotonic && c <= Check::PpsSettle) || (c >= Check::PpsBand && c <= Check::AvsTransient) || c == Check::PpsTrack || c == Check::AvsTrack || eavs_check(c);
         case Family::PpsKeepAlive: return c == Check::PpsKeepAlive;
         case Family::EprKeepAlive: return c == Check::EprKeepAlive;
         case Family::HardReset: return c >= Check::HrSafe0V && c <= Check::HrCaps;

@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -164,13 +165,15 @@ test("pdspec: start needs confirm, sends op families flags; stop and status are 
   const { remote, sent } = rig((f) => [rsp(0x5A, f[3], 0, st)]);
   await assert.rejects(() => remote.pdSpecStart(0x05, false), /confirm/);
   assert.equal(sent.length, 0);
-  await assert.rejects(() => remote.pdSpecStart(0x40, true), /families/);
+  await assert.rejects(() => remote.pdSpecStart(0x2000, true), /families/);
   await remote.pdSpecStart(0x05, true);
   await remote.pdSpecStart(0, true);
   await remote.pdSpecStart(0x02, true, true);      // PPS 20 mV over the whole window: flags bit 1 (kPdSpecFlagFull20)
+  await remote.pdSpecStart(0x9FFF, true, false, 3);   // the wide form: families lo, flags, families hi, cable
+  await remote.pdSpecStart(0, true, false, 2);
   await remote.pdSpecStop();
   await remote.pdSpecStatus();
-  assert.deepEqual(sent.map(body), [[1, 5, 1], [1, 0, 1], [1, 2, 3], [3], [0]]);
+  assert.deepEqual(sent.map(body), [[1, 5, 1], [1, 0, 1], [1, 2, 3], [1, 0xFF, 1, 0x9F, 3], [1, 0, 1, 0, 2], [3], [0]]);
 });
 
 test("pdspec: start reports a refusal that rides in the status block", async () => {
@@ -183,12 +186,14 @@ test("pdspec: start reports a refusal that rides in the status block", async () 
 // (n_checks, caps note and options in the header, 28-byte programmable passes).
 const u16 = (v) => [v & 255, (v >> 8) & 255];
 function makeBlob(version = 2) {
-  const T = version === 1 ? P.PDSPEC_CHECKS.slice(0, 21) : P.PDSPEC_CHECKS, n = T.length;
+  const T = version === 1 ? P.PDSPEC_CHECKS.slice(0, 21) : version === 2 ? P.PDSPEC_CHECKS.slice(0, 41) : P.PDSPEC_CHECKS, n = T.length;
   const out = [];
   const i32 = (v) => le32(v | 0);
   const nRec = version === 1 ? 1 : 3;
   out.push(...Array.from("PSC" + version, (c) => c.charCodeAt(0)), 2, 1, 1, nRec, ...u16(700), ...u16(95), 1,
     version === 1 ? 0 : n, version === 1 ? 0 : 1, version === 1 ? 0 : 1);
+  // PSC3: families 0x9FFF (all), cable EPR 50V 5A, revision 3.2, 2 notes, one spare byte
+  if (version === 3) out.push(...u16(0x9FFF), 4, 100, 50, 0x32, 2, 0);
   T.forEach((d, k) => {
     const verdict = k === 0 ? 1 : k === 1 ? 2 : k === 11 ? 4 : 3;       // pass, fail, unverified, skip
     const skip = verdict === 3 ? 3 : 0;
@@ -245,6 +250,53 @@ test("pdspec: a PSC2 blob decodes to the header, checks, timers, transitions and
   assert.deepEqual([slams.fails.band, slams.fails.transient], [1, 1]);
 });
 
+test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one summary per group", () => {
+  const { blob, n } = makeBlob(3);
+  assert.equal(n, 48);
+  const r = P.decodePdSpecBlob(blob);
+  assert.deepEqual([r.version, r.checks.length, r.passes.length, r.caps_note, r.full20], [3, 48, 3, "PPS without AVS: allowed before PD R3.3", true]);
+  assert.deepEqual(r.meta, { families: 0x9FFF, families_text: "all", cable: 4, cable_ma: 5000, cable_mv: 50000, cable_text: "EPR 50V 5A (5 A, 50 V)",
+                             revision: 0x32, revision_text: "3.2", notes: 2 });
+  assert.deepEqual(r.checks[47].key, "eavs_track");
+  assert.equal(r.groups.length, 7);
+  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"]);
+  // the fixture marks accept_time (Fixed) a pass, ps_rdy_time (Fixed) a fail, pps_settle (PPS) unverified; the rest skip
+  const [caps, fixed, pps] = r.groups;
+  assert.deepEqual([caps.pass, caps.fail, caps.skip, caps.notes, caps.worst], [0, 0, 5, 0, null]);
+  assert.deepEqual([fixed.pass, fixed.fail, fixed.penalty, fixed.fails_total, fixed.worst.key], [1, 1, 2, 1, "ps_rdy_time"]);
+  assert.equal(pps.unverified, 1);
+  assert.equal(r.groups.reduce((s, g) => s + g.pass + g.fail + g.skip + g.unverified, 0), 48);
+  // an EPR AVS check names its APDO move like an AVS one
+  assert.equal(P.pdSpecAt({ key: "eavs_band", a: 0x96, b: 106 }, 41, 3, r.passes), "APDO 6 500 mV down to 10.6 V");
+  // a mask without bit 15 is an old unit mask: PPS carried AVS, every caps family ran
+  assert.equal(P.pdSpecFamText(0x3F), "all");
+  assert.equal(P.pdSpecFamText(0x8001), "Fixed steps");
+  assert.equal(P.pdSpecFamText(0x8000 | 0xC0), "AVS walk, EPR AVS walk");
+});
+
+test("pdspec: the family, cable and tool tables are the firmware's own", () => {
+  const res = readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8");
+  const m = /kFamFixed = 1, kFamPps = 2, kFamPpsTimeout = 4, kFamEprTimeout = 8, kFamReset = 16, kFamDetach = 32,\s*kFamAvs = 64, kFamEprAvs = 128, kFamCaps = 0x1F00, kFamNew = 0x8000;/.exec(res);
+  assert.ok(m, "the kFam constants moved: update PDSPEC_FAM_BITS");
+  assert.deepEqual(P.PDSPEC_FAM_BITS.map((f) => f[0]), [1, 2, 4, 8, 16, 32, 64, 128, 0x100, 0x200, 0x400, 0x800, 0x1000]);
+  assert.match(res, /kCableUnset = 0, kCableOff = 1, kCable3A = 2, kCable5A = 3, kCableEpr = 4, kCableVendor = 5;/);
+  assert.equal(P.PDSPEC_CABLES.length, 6);
+  const tool = readFileSync(path.join(here, "../include/k2/chargertest/spec_tool.hpp"), "utf8").replace(/\/\/[^\n]*/g, "");
+  const camel = (k) => k.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+  const enumOf = Object.fromEntries(P.PDSPEC_CHECKS.map((c) => [c.key, camel(c.key).replace(/^Eavs/, "EAvs").replace("Src", "Src").replace("Safe0v", "Safe0V").replace("Ps", "Ps")]));
+  const order = /kToolOrder\{([\s\S]*?)\};/.exec(tool)[1].match(/C::(\w+)/g).map((s) => s.slice(3));
+  assert.equal(order.length, P.PDSPEC_TOOL_ORDER.length);
+  assert.deepEqual(P.PDSPEC_TOOL_ORDER.map((k) => enumOf[k].toLowerCase()), order.map((e) => e.toLowerCase()));
+  assert.deepEqual(P.PDSPEC_TOOL_SIZES, /kToolGroupSize\{([^}]*)\}/.exec(tool)[1].split(",").map(Number));
+  assert.deepEqual(P.PDSPEC_TOOL_GROUPS, [...tool.matchAll(/case ToolGroup::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].map((x) => x[1]));
+});
+
+test("pdspec: a PSC2 blob saved before the families (the gold fixture) still decodes", () => {
+  const gold = Uint8Array.from(Buffer.from(readFileSync(path.join(here, "fixtures/pdspec/psc2_gold.hex"), "utf8").replace(/\s+/g, ""), "hex"));
+  const r = P.decodePdSpecBlob(gold);
+  assert.deepEqual([r.version, r.meta, r.groups, r.checks.length], [2, null, null, 41]);
+});
+
 test("pdspec: a PSC1 blob (21 checks, PPS points) still decodes", () => {
   const { blob } = makeBlob(1);
   const r = P.decodePdSpecBlob(blob);
@@ -253,13 +305,13 @@ test("pdspec: a PSC1 blob (21 checks, PPS points) still decodes", () => {
 });
 
 test("pdspec: a blob with a wrong magic or a short body is refused", () => {
-  assert.throws(() => P.decodePdSpecBlob(Uint8Array.from(Array.from("XXXX00000000000000"), (c) => c.charCodeAt(0))), /PSC1 \/ PSC2/);
+  assert.throws(() => P.decodePdSpecBlob(Uint8Array.from(Array.from("XXXX00000000000000"), (c) => c.charCodeAt(0))), /PSC1 \/ PSC2 \/ PSC3/);
   const { blob } = makeBlob();
   assert.throws(() => P.decodePdSpecBlob(blob.slice(0, blob.length - 1)), /bytes/);
 });
 
 test("pdspec: pdSpecRead gathers the chunks until the blob is whole", async () => {
-  const { blob } = makeBlob();
+  const { blob } = makeBlob(3);
   const { remote, sent } = rig((f) => {
     const off = f[6] | f[7] << 8, n = Math.min(48, blob.length - off);
     return [rsp(0x5A, f[3], 0, [off & 255, off >> 8, blob.length & 255, blob.length >> 8, n, ...blob.slice(off, off + n)])];
@@ -268,6 +320,34 @@ test("pdspec: pdSpecRead gathers the chunks until the blob is whole", async () =
   assert.equal(r.checks.length, P.PDSPEC_CHECKS.length);
   assert.equal(sent.length, Math.ceil(blob.length / 48));
   assert.deepEqual(body(sent[1]), [2, 48, 0]);
+});
+
+// The PD Spec QR record (tests/fixtures/qrshare.tsv rows pdspec / pdspec_v1, the firmware's own bytes): the web decode against the host one.
+const qrFix = Object.fromEntries(readFileSync(path.join(here, "fixtures/qrshare.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#"))
+  .map((l) => l.split("\t")).map((c) => [c[0], c[3]]));
+const havePy = spawnSync("python3", ["-I", "-c", "pass"]).status === 0;
+for (const name of ["pdspec", "pdspec_v1"]) {
+  test(`pdspec: the QR record ${name} decodes on the web like on the host`, { skip: !havePy }, () => {
+    const py = spawnSync("python3", ["-I", "-c",
+      "import sys, json; sys.path.insert(0, sys.argv[1]); import pdspec_blob as p; print(json.dumps(p.decode_tool_record(bytes.fromhex(sys.argv[2]))))",
+      path.join(here, "../tools"), qrFix[name]], { encoding: "utf8" });
+    assert.equal(py.status, 0, py.stderr);
+    const want = JSON.parse(py.stdout), got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix[name], "hex")));
+    assert.deepEqual([got.version, got.end, got.why, got.unconfirmed], [want.version, want.end, want.why, want.unconfirmed]);
+    assert.deepEqual(got.meta, want.meta);
+    assert.deepEqual(got.tally, want.tally);
+    const pick = (c) => ({ key: c.key, verdict: c.verdict, skip: c.skip, n: c.n, fails: c.fails, penalty: c.penalty, worst: c.worst, lo: c.lo, hi: c.hi, a: c.a, b: c.b });
+    assert.deepEqual(got.checks.map(pick), want.checks.map(pick));
+    assert.deepEqual(got.groups.map((g) => [g.group, g.pass, g.fail, g.skip, g.notes, g.penalty]), want.groups.map((g) => [g.group, g.pass, g.fail, g.skip, g.notes, g.penalty]));
+    assert.equal(got.checks.length, 48);
+  });
+}
+test("pdspec: a cut or padded QR record is refused", () => {
+  const rec = Uint8Array.from(Buffer.from(qrFix.pdspec, "hex"));
+  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, 10)), /bytes/);
+  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
+  assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
+  assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([9, ...rec.slice(1)])), /not a PD Spec record/);
 });
 
 test("pdspec: formatting of a check's value, limit and origin", () => {
@@ -380,13 +460,14 @@ test("charger spec section: the PDO order reads as words, and a record from befo
   // the caps words are the firmware's (result.hpp kCapsWords, kCapsPass)
   const words = /kCapsWords\{([\s\S]*?)\n\};/.exec(readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8"))[1];
   const camelKey = Object.fromEntries(P.PDSPEC_CHECKS.map((c) => [c.key.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(""), c.key]));
-  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\),\s*(0x[0-9A-Fa-f]+|0)\}/g)]
-    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4], Number(m[5])]);
+  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\),\s*(0x[0-9A-Fa-f]+|0)(?:,\s*(true))?\}/g)]
+    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4], Number(m[5]), ...(m[6] ? [true] : [])]);
   assert.deepEqual(P.PDSPEC_CAPS_WORDS, fromHpp);
   // a note names the revision its finding fails from (spectext::put_note)
   assert.deepEqual([P.pdSpecNoteText("pdp_pps", 4), P.pdSpecNoteText("pdp_pps", 1 | 4), P.pdSpecNoteText("pdp_pps", 8), P.pdSpecNoteText("pdo_order", 1)],
                    ["a fail from PD R3.3 on", "a fail from PD R3.2 on", "a note at every revision", "a fail from PD R3.2 on"]);
-  assert.equal(P.pdSpecNoteText("pdp_fixed", 8), "a fail from PD R3.2 on");
+  assert.equal(P.pdSpecNoteText("pdp_fixed", 2), "a fail from PD R3.2 on");
+  assert.deepEqual([P.pdSpecNoteText("pdp_fixed", 8), P.pdSpecNoteText("pdp_pps", 32)], ["a note at every revision", "a note at every revision"]);   // out of spec: a note
   assert.equal(P.pdSpecNoteText("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound");
   assert.equal(P.pdSpecCapsText("pdp_avs", 16, 0), "no SCE");
   assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["max I want 3.25A", "max I want 2.2A", P.PDSPEC_CAPS_PASS]);
