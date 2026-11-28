@@ -5784,6 +5784,7 @@ static void running_states_in(uint8_t rot, bool no_reply) {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; asked_at = t; }
     };
     unsigned done = 0;   // a bit per scene
+    unsigned unrated = 0, unrated_bad = 0;   // settled frames of a step with no announced limit; those whose limit cell shows ink
     const auto scene = [&](unsigned bit, const char* name, uint32_t& t) {
         if (done & bit) return;
         for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20);
@@ -5833,9 +5834,18 @@ static void running_states_in(uint8_t rot, bool no_reply) {
             if (lim.kind == runview::LimitKind::Watts) scene(1u << 8, "watts", now);
             if (lim.kind == runview::LimitKind::None && st.mv) scene(1u << 9, "no_rating", now);
         }
+        // No placeholder for an absent limit (k2-micro-gui): a step with none (a UFCS / FCP / vendor 5 V baseline) leaves the cell
+        // blank. Pixel compare in rotation 0 (text_at maps rotation 0); the other rotations are the K2_DUMP renders.
+        if (rot == 0 && il == ct::Interlude::None && !live.active && lim.kind == runview::LimitKind::None && !ui.painting()) {
+            ++unrated;
+            unrated_bad += !text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, "         ", kDim);
+        }
     }
     g_stub.fc_start_hook = nullptr; g_stub.fc_start_fail = 0;
-    std::printf("[running-states] rot %u%s: scenes 0x%03x\n", unsigned(rot), no_reply ? " no reply" : "", done);
+    std::printf("[running-states] rot %u%s: scenes 0x%03x, %u unrated frames, %u with a limit placeholder\n", unsigned(rot), no_reply ? " no reply" : "", done,
+                unrated, unrated_bad);
+    if (rot == 0 && !no_reply) CHECK_EQ(unrated > 0, true);
+    CHECK_EQ(unrated_bad, 0u);
     if (no_reply) CHECK_EQ(done, 1u);
     else CHECK_EQ(done & 0x4FEu, 0x4FEu);   // every scene but the two the offer may not have (watts, no rating) came up
 }
@@ -6125,6 +6135,10 @@ static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, fa
 static void test_running_walk_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
     for (uint8_t rot = 0; rot < 4; ++rot) { walk_view_in(rot, true); walk_view_in(rot, true, 0xC1A42141); }
+}
+// Without K2_DUMP: the rotation-0 walk alone, for its pixel checks (the limit cell of a step with no announced limit stays blank).
+static void test_running_states_checks() {
+    if (!std::getenv("K2_DUMP")) running_states_in(0, false);
 }
 static void test_running_states_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
@@ -8051,6 +8065,7 @@ int main() {
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
     test_the_fine_hero_across_10v_repaints_at_most_twice_a_second();
     test_running_states_in_four_rotations();
+    test_running_states_checks();
     test_the_step_walk_reads_its_level_on_running(); test_running_walk_in_four_rotations();
     test_resume_self_and_bus_powered_present_no_rd();
     test_resume_host_powered_refusals();

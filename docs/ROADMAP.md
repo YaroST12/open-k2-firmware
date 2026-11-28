@@ -1505,6 +1505,8 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **Running: no `?A max` placeholder** (2026-11-28, `k2/tidy-140`): a step with no announced limit (UFCS / FCP / vendor 5 V baseline, any non-PD hold) leaves the limit cell blank; `put_limit` emits nothing for `None`. Host-tested (`test_run_view`, `test_ui_charger_test` pixel check over a Deep run, renders in 4 rotations `runs/tidy-140/png`), not HW verified. Verify: a Deep run, the FCP / UFCS 5 V hold shows only the phase word.
+
 - **Diag copy pass** (2026-11-28, `k2/diag-polish`, 315f53c6 + follow-up): every Diag finding line (screen label + note, full title + note, Home word, verdicts) reworded: PD spec names kept, counts "3x", one word per thing ("missed" = the K2 did not see it: "Contract missed", "Messages missed"), EPR Enter Failed reasons decoded (USB PD R3.2 6.4.9 Table 6.28, own wording) instead of "reason N"; swap labels "PR_Swap refused" etc., "Frames dropped" (was "Garbled frames"), "Cable limit 3A", "USB mode refused". Before/after table in `runs/diag-polish/table.md`. Text -80 B vs 469862b5. `k2_remote` diagnose "power" name follows: "contract missed". Host-tested (`test_pd_diag`, `test_ui_diagnosis`, `test_ui_no_truncation`, `test_pd_trace_diagnose.py`), not HW verified. Verify: Diag page and Home word with any finding in rot 0/1; `k2_remote diagnose` lines.
 
 - **Diag: no Pinned on PPS/AVS** (2026-11-28, `k2/diag-pps-pin`): "Pinned at limit" fired for a OnePlus 15 on PPS 8.58 V 4 A drawing 3.85-4.0 A (current-limit mode, normal). Pinned time now counts only on fixed/variable/battery contracts, each contract by its own type (`src/pd/diag.cpp`); OverDraw/OverSustained unchanged. Host-tested (`test_pd_diag`), not HW verified. Verify: OnePlus 15 on PPS for 20 s+, Diag shows no Pinned.
@@ -1597,7 +1599,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   `◎target±window`, `Δerr`, Hold tick, `Retry N`). No grid follow, no PLUS/MINUS scroll, no toasts. Text +1156 B, bss +264 B.
   Validate on K2 in 4 rotations: a Medium run on the IQ4 (fixed holds: band, Δ green, tick at Hold), a Deep run with PPS and
   AVS sweeps (band climbs, trace follows), a legacy unit's handshake (stage cell), the spec stage, a charger without a rating
-  (`?A max`); digits change at most twice a second, no flicker in the graph, `stack_free` in the heartbeat.
+  (limit left blank, k2/tidy-140); digits change at most twice a second, no flicker in the graph, `stack_free` in the heartbeat.
 - **START after a finished run: the run's leftover 5 V contract no longer refuses the Ra** (`k2/start-ra`, 2026-11-27; host tests and ARM build only, **not verified on hardware**)
   - Cause: `release_run()` drops the run's Rd, but the driver keeps the unheld Ready contract for `pd::kSinkIdleLingerMs` (30 s). `ra_set(true)` counted it as a foreign contract (`emkra::check`: contract, no own hold), so a spoof START inside those 30 s read "Ra refused: contract live"; after 30 s the contract is gone and START works. Device and remote START share `confirmed_start()` and fail alike in the host tests; why the remote START passed on the bench is not proven (most likely it came after the linger). k2/running-view does not touch this path.
   - Fix: the charger test marks its run's end (`fusb302::run_left_mark`, cleared by the next run's Rd, a user Request or a detach); `pd::run_left_hold` joins the Ra's own holds, like a re-read's leftover. Other tools' ends (PD Stress, PD Spec, twin) set no mark.

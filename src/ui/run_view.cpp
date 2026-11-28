@@ -46,9 +46,9 @@ Limit limit_of(const ct::Step &s) {
 }
 
 void put_limit(StrBufBase &out, Limit l) {
+    if (l.kind == LimitKind::None) return;   // no placeholder for an absent value: the phase line shows only the phase
     if (l.kind == LimitKind::Amps) pg::put_exact_unit(out, l.value, 'A');
-    else if (l.kind == LimitKind::Watts) out.put_u32(l.value).put_char('W');
-    else out.put(K2_P("?A"));
+    else out.put_u32(l.value).put_char('W');
     out.put(K2_P(" max"));
 }
 
