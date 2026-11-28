@@ -259,7 +259,120 @@ void test_self_powered_runs() {
     CHECK_EQ(s.running(), false);
 }
 
+// The result's cable id (blob byte 18) once the run is over.
+std::uint8_t blob_cable(PdSpecSession &s) {
+    std::array<std::uint8_t, 1> b{};
+    s.result_read(18, b);
+    return b[0];
+}
+// A charger already attached on a host-powered K2 (the K2's own 5 V contract): the Ra driver detaches it the way the real one does.
+void warm_fixture() {
+    fixture();
+    g_stub.model_ra = g_stub.ra_detach = true;
+    g_stub.sink.held = g_stub.sink.auto_hold = true;
+    g_stub.ext.caps_ext.valid = true;
+}
+constexpr std::uint16_t kTrans = 1u << int(sc::Family::Transitions);
+
+// START with the source already attached and a spoof picked: the K2 re-attaches with the Ra mode on, so the charger reads the presented
+// cable fresh (the charger test's way: Ra before the Rd edge), waits for the caps, then runs; the result records the cable.
+void test_warm_start_presents_the_cable() {
+    warm_fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(s.running(), false);
+    CHECK_EQ(g_stub.ra_detaches, 1);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(g_stub.ra_at_first_rd, 1);   // the Ra went on before the Rd edge
+    CHECK_EQ(g_stub.rd_run, true);
+    CHECK_EQ(g_stub.run_owner, true);
+    run(ui, 4000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_on, true);   // the run keeps the identity
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableEpr);
+    CHECK_EQ(g_stub.ra_on, false);   // and gives it back with the Rd
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(emk_spoof::active(), false);
+}
+
+// BACK in that wait puts everything back: the Rd, the Ra mode and the spoof, and nothing starts.
+void test_warm_wait_abort_gives_back() {
+    warm_fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.waiting(), true);
+    s.cancel();
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), false);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(emk_spoof::active(), false);
+}
+
+// Off and 3 A present nothing: a warm source stays attached and the run starts at once, as before.
+void test_warm_start_without_a_spoof_is_unchanged() {
+    for (const std::uint8_t pick : {sc::kPickOff, sc::kPick3A}) {
+        warm_fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(pick);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        CHECK_EQ(s.waiting(), false);
+        CHECK_EQ(s.running(), true);
+        CHECK_EQ(g_stub.ra_detaches, 0);
+        CHECK_EQ(g_stub.ra_ons, 0);
+        s.cancel();
+        finish(ui);
+        CHECK_EQ(blob_cable(s), pick == sc::kPickOff ? sc::kCableOff : sc::kCable3A);
+    }
+}
+
+// A refused Ra mode (a live sink, a tool on the line) keeps today's start: the source stays, the run goes on, the cable is unknown.
+void test_warm_start_refused_ra_keeps_the_run() {
+    warm_fixture();
+    g_stub.ra_refuse = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_detaches, 0);
+    CHECK_EQ(g_stub.ra_on, false);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableUnset);
+}
+
+// A K2 powered by the charger would die in a re-attach: it keeps today's start (no detach, the run goes on).
+void test_warm_start_self_powered_does_not_detach() {
+    warm_fixture();
+    g_stub.self_powered = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(g_stub.ra_detaches, 0);
+    s.cancel();
+    finish(ui);
+}
+
 int main() {
+    test_warm_start_presents_the_cable();
+    test_warm_wait_abort_gives_back();
+    test_warm_start_without_a_spoof_is_unchanged();
+    test_warm_start_refused_ra_keeps_the_run();
+    test_warm_start_self_powered_does_not_detach();
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
     test_start_alone();

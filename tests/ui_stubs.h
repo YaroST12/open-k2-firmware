@@ -129,6 +129,11 @@ struct StubState {
     // model_ra: ra_set judges `sink` with the driver's rule (emkra::check; the own holds incl. pd::run_left_hold), run_left being
     // the driver's mark: set by run_left_mark() at a run's end, cleared by the next run's Rd.
     bool model_ra = false, run_left = false;
+    // ra_detach (with model_ra): ra_set(true) on an attached partner (caps.active_cc != 0, no pin) detaches it as the driver does
+    // (detach_reset: caps, contract and VBUS gone); the source is back at the next rd_for_run(true), caps and 5 V contract as before.
+    bool ra_detach = false, ra_back = false;
+    int ra_detaches = 0;
+    k2::pd::SourceCaps ra_held_caps{};
     k2::emkra::Refuse ra_why = k2::emkra::Refuse::None;
     int ra_ons = 0, ra_offs = 0;             // ra_set(true) / (false) that changed the mode
     int ra_owned = 0;                        // ra_run_own() calls that found the Ra mode on (a run took it over)
