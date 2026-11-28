@@ -577,8 +577,13 @@ void PdSpecPage::update(uint32_t now_ms) {
 // ---- input --------------------------------------------------------------------------------------------------------------------------
 
 bool PdSpecPage::on_review(Event e) {
-    if (e.button != Button::Ok) return false;   // BACK: the Ui pops the page
     PdSpecSession &ss = session();
+    if (e.button != Button::Ok) {
+        // Kit rule (ActionCell): any other key only disarms; BACK with nothing armed leaves (the Ui pops the page).
+        const bool armed = confirm_until_ != 0 && static_cast<int32_t>(ctx_.now - confirm_until_) < 0;
+        confirm_until_ = 0;
+        return armed;
+    }
     if (confirm_until_ != 0 && static_cast<int32_t>(ctx_.now - confirm_until_) < 0) {
         confirm_until_ = 0;
         start_run();
