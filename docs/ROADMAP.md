@@ -1582,6 +1582,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Not reproduced: the warm `--cable vendor:2` run that stopped "VBUS over the limit" before the Hard Reset family (full-run host test with a vendor pick passes); an overvoltage stop now logs
   `[PDSPEC] overV site= ph= vbus= limit= cable=` to name the guard. Check on K2: Xiaomi 55 W bank, `pd-spec start --confirm --cable vendor:2` warm on the top port and `--cable epr` with the real
   EPR cable on the bottom port; replug after an unplug mid-run and read a contract without a reboot.
+- **PD Spec: share record fails, card identity** (`k2/pdspec-record`: 2f10420f 35f4b00d; host tests and ARM build only, **not HW verified**; Xiaomi 55 W bank, 1.3.0-442; text +212 B, bss +48 B vs 613020be).
+  (1) The share record kept a check's fails in a u8: 624 fails read 255 and the decoded penalty / score came out short. Record ver 3 carries them as LEB128 from the engine's u16 (`docs/QR_SHARE.md`;
+  ver 1 / 2 still decode; `pdspec_blob.py`, `k2proto.js`, the dashboard). The card's stored wire stays ver 2 (u8-saturated), so the Cards page and Detail still show 255 at most.
+  (2) The first run made "(unnamed) 0000:0000 45 W" beside the charger test's "ZIMI 50W": the identity was read at the save, after the run's resets (VDM / SCEDB info gone) and with PDO0's DRD bit
+  moved (the bank lists it both ways: fp 92BFCF7E without flags, 47FED6E8 with only DRD). Now the run takes the identity at START (vendor added once heard), `Identity::fp_alt` (DRD toggled)
+  lets `Store::put_spec` join the card by either fingerprint, and a charger with no card gets one named like a charger-test card. Later runs replace the section on the card (store test; `runs`
+  is not bumped by a section). The Cards page reads the section after a restart (session test); the PD Spec page itself still starts empty ("Charger none yet", no result) after a restart.
+  Open: the charger test and `fingerprint()` still see the two DRD forms as two chargers (a Deep run on the other form makes a second card); PD Spec page showing the last card result.
+  Check on K2: Xiaomi 55 W bank with a ZIMI card from the charger test: a PD Spec run adds its section to that card (Cards list tail T+S, no new card); `pd-spec result` penalty and score equal the screen's.
 - **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
   two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
   Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the
