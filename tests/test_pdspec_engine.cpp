@@ -979,6 +979,8 @@ void stops() {
         CHECK_COND(e.start(0) == StartResult::Ok);
         drive(m, e, 60000);
         CHECK_COND(e.stop() == Stop::Overvoltage);
+        CHECK_COND(e.ov_where().site >= 1 && e.ov_where().site <= 3);   // the guard that fired is recorded, with the VBUS it saw
+        CHECK_COND(e.ov_where().vbus_mv > e.ov_where().limit_mv && e.ov_where().limit_mv > 0);
         CHECK_COND(m.finished && m.sil == Silence::Off && !m.rd_is_off && !m.cap_on && m.releases >= 1);
     }
     {   // A load on the output.
@@ -1273,6 +1275,8 @@ void slow_pps_fall_keeps_the_old_guard() {
         if (kind == 0) CHECK_COND(after_ms <= 5);
         if (kind == 1) CHECK_COND(after_ms > 5 && after_ms <= kPostLargeUs / 1000 + 500);
         if (kind == 2) CHECK_COND(after_ms > kSettleMaxMs && after_ms <= kSettleMaxMs + 2000);
+        CHECK_COND(e.ov_where().site != 0 && e.ov_where().vbus_mv > e.ov_where().limit_mv);
+        CHECK_COND(kind != 2 || e.ov_where().site == 3);
         std::printf("  fall guard (%d): stop=%d %u ms after\n", kind, int(e.stop()), unsigned(after_ms));
     }
 }

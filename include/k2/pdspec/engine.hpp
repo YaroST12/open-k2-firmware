@@ -86,6 +86,10 @@ struct Snapshot {
 };
 
 enum class Stop : std::uint8_t { None, Done, Cancelled, Overvoltage, Load, NoRecovery, Stuck, NoPd, Inline, Timeout };
+// The guard that fired for a Stop::Overvoltage: site 1 = over the monitor ceiling + 5 %, 2 = over the step's limit for kOvPolls polls,
+// 3 = a level that never settled below its limit; phase = the engine's phase then; the VBUS and the limit it was judged against.
+struct OvWhere { std::uint8_t site = 0, phase = 0; std::uint16_t vbus_mv = 0, limit_mv = 0; };
+
 constexpr const char* stop_name(Stop s) {
     switch (s) {
         case Stop::None: return K2_P("running");
@@ -269,6 +273,8 @@ public:
     bool running() const { return running_; }
     bool finished() const { return !running_ && stop_ != Stop::None; }
     Stop stop() const { return stop_; }
+    // Which guard ended a Stop::Overvoltage run (site 0 = none), for the log line: see OvWhere.
+    const OvWhere& ov_where() const { return ov_; }
     bool release_unconfirmed() const { return release_unconfirmed_; }
     Family family() const { return fam_; }
     std::uint8_t item() const { return item_; }
@@ -358,6 +364,7 @@ private:
     void restore(std::uint32_t now);
     void finish(Stop why, std::uint32_t now);
     bool guards(const Snapshot& s, std::uint32_t now);
+    void note_ov(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv);
     Lat latencies(const Edges& e, const Snapshot& s, Check rdy_c, std::int32_t rdy_lim_us, std::uint8_t a, std::uint8_t b);
     void after(const Snapshot& s, std::uint32_t now);
     void refused(std::uint32_t now);
@@ -421,6 +428,7 @@ private:
     std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]
 #endif
     std::uint8_t ov_polls_ = 0;
+    OvWhere ov_{};
     // The measurement in flight.
     std::uint32_t from_us_ = 0;
     std::int32_t from_mv_ = 0;

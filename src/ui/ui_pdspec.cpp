@@ -261,6 +261,11 @@ void PdSpecSession::on_finish(sc::Stop why) {
     // per check, for the flash budget of the K2_PDSPEC build.
     K2LOG("[PDSPEC] finish %s score=%u elapsed_ms=%u restore=%s\n", sc::stop_name(why), unsigned(e.score()),
           unsigned(e.elapsed_ms(0)), e.release_unconfirmed() ? K2_P("unconfirmed") : "5V");
+    if (why == sc::Stop::Overvoltage) {   // which guard fired (a hardware stop before the Hard Reset family was never reproduced)
+        const sc::OvWhere& o = e.ov_where();
+        K2LOG("[PDSPEC] overV site=%u ph=%u vbus=%u limit=%u cable=%u\n", unsigned(o.site), unsigned(o.phase), unsigned(o.vbus_mv),
+              unsigned(o.limit_mv), unsigned(cable_id_));
+    }
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
     save_t_ = systick::millis();
     capture_stop();

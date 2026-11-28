@@ -989,17 +989,26 @@ void Engine::finish(Stop why, std::uint32_t now) {
     phase_t_ = now;
 }
 
+void Engine::note_ov(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv) {
+    const auto u16 = [](std::int32_t v) { return std::uint16_t(v < 0 ? 0 : v > 65535 ? 65535 : v); };
+    ov_ = {site, std::uint8_t(ph_), u16(vbus_mv), u16(limit_mv)};
+}
+
 bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (cancel_) { finish(Stop::Cancelled, now); return false; }
     if (now - t0_ > kMaxRunMs) { finish(Stop::Timeout, now); return false; }
     if (s.inline_link) { finish(Stop::Inline, now); return false; }
     // Over the monitor ceiling + 5 % at once; over the step's own highest level + 10 % + 1 V for kOvPolls polls in a row (an overshoot
     // spike is a measurement, not a reason to stop).
-    if (s.vbus_mv > std::int32_t(pd::overcap_abort_mv(env_->cap_mv()))) { finish(Stop::Overvoltage, now); return false; }
+    if (s.vbus_mv > std::int32_t(pd::overcap_abort_mv(env_->cap_mv()))) {
+        note_ov(1, s.vbus_mv, std::int32_t(pd::overcap_abort_mv(env_->cap_mv())));
+        finish(Stop::Overvoltage, now);
+        return false;
+    }
     const std::int32_t allowed = (ph_ == Ph::Settle || ph_ == Ph::Goto || ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand)
                                      ? allowed_mv_ : top_mv_;
     if (s.vbus_mv > ov_limit_mv(allowed)) {
-        if (++ov_polls_ >= kOvPolls) { finish(Stop::Overvoltage, now); return false; }
+        if (++ov_polls_ >= kOvPolls) { note_ov(2, s.vbus_mv, ov_limit_mv(allowed)); finish(Stop::Overvoltage, now); return false; }
     } else {
         ov_polls_ = 0;
     }
@@ -1070,7 +1079,11 @@ void Engine::poll(std::uint32_t now) {
             band_since_ = 0;
             if (now - phase_t_ > kSettleMaxMs) {
                 // Still over the level's own guard (a fall that never came down, the old level held for it until now): overvoltage.
-                if (s.vbus_mv > ov_limit_mv(level_mv(tgt_pos_, tgt_mv_))) { finish(Stop::Overvoltage, now); return; }
+                if (s.vbus_mv > ov_limit_mv(level_mv(tgt_pos_, tgt_mv_))) {
+                    note_ov(3, s.vbus_mv, ov_limit_mv(level_mv(tgt_pos_, tgt_mv_)));
+                    finish(Stop::Overvoltage, now);
+                    return;
+                }
                 env_->on_note(K2_P("level not settled"));
                 after(s, now);
             }
