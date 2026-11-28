@@ -270,6 +270,11 @@ struct CapsIn {
     pd::Revision rev{};
     bool skedb = false;
     bool sce_lost = false;   // the SCEDB was asked for and never came: pdp_w / epr_pdp_w are 0 for that, not because the source has none
+    // The presented cable (the Env's cable choice; cable_id 0 = none chosen, no cable rule): the limit its e-marker states and whether
+    // it is EPR-rated. An offer above the limit is a fail at every revision, an EPR flag on a cable without 5 A a note.
+    std::uint8_t cable_id = 0;
+    std::uint16_t cable_ma = 3000;
+    bool cable_epr = false;
 };
 // One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
 // (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).

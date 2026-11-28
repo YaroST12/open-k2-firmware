@@ -30,7 +30,8 @@ inline constexpr char kCheckShort[][8] = {
     "Accept",  "PS_RDY",  "VBUS go", "Rdy hi",  "Rdy low", "Rise",    "Fall",    "Oversh",  "Level",   "PPS mon", "PPS lvl",
     "PPS set", "PPS t/o", "EPR t/o", "HR 0V",   "HR off",  "HR on",   "HR caps", "Detach",  "Re-att",  "Src rst", "PPS bnd",
     "PPS rdy", "PPS ovs", "PPS tr",  "PPS st",  "Stat t",  "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy", "AVS ovs", "AVS tr",
-    "Re-caps", "PPS trk", "AVS trk", "PDO ord", "Fix PDP", "AVS PDP", "PPS PDP", "EPR PDP",
+    "Re-caps", "PPS trk", "AVS trk", "PDO ord", "Fix PDP", "AVS PDP", "PPS PDP", "EPR PDP", "EAV mon", "EAV lvl", "EAV bnd", "EAV rdy",
+    "EAV ovs", "EAV tr",  "EAV trk",
 };
 // k2-plain-end
 static_assert(std::size(kCheckShort) == sc::kChecks, "one grid label per check");

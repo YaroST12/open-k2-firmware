@@ -926,7 +926,7 @@ void epr_level_and_keepalive() {
     p.c = m.c;
     p.proof = true;
     Engine e(p);
-    CHECK_COND(e.start(0) == StartResult::Ok);
+    CHECK_COND(e.start(0, kFamAll & ~kFamEprAvs) == StartResult::Ok);   // the EPR AVS walk is its own family (its own test below)
     drive(p, e);
     check_safe_end(p, e);
     CHECK_COND(e.stop() == Stop::Done);
@@ -1902,12 +1902,13 @@ void epr_avs_window_in_a_deep_run() {
     CHECK_COND(at9 > 0);
     CHECK_COND(epr);
     CHECK_EQ(m.max_req_mv, 28000);
-    CHECK_COND(verdict(e, Check::AvsAccuracy) == Verdict::Pass);
-    CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 260 + 52 + 26 + 2);
+    CHECK_COND(verdict(e, Check::EAvsAccuracy) == Verdict::Pass);   // the EPR window files under its own checks
+    CHECK_EQ(int(e.agg(Check::EAvsAccuracy).n), 260 + 52 + 26 + 2);
+    CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 0);
     CHECK_EQ(int(e.score()), 0);
     int avs_n = 0, off = 0;
     for (const auto& [c, x] : m.apdo) {
-        if (!avs_check(c)) continue;
+        if (!eavs_check(c)) continue;
         ++avs_n;
         off += (x.a & 15u) != 9u;
     }
@@ -1955,7 +1956,7 @@ void epr_avs_stage_on_the_real_list() {
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_EQ(items, 3 * int(kClasses));
-    for (const Check c : {Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsPsRdy, Check::AcceptTime}) {
+    for (const Check c : {Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsPsRdy, Check::AcceptTime}) {
         CHECK_COND(e.agg(c).n > 0);
         CHECK_COND(verdict(e, c) == Verdict::Pass);
     }
@@ -1976,7 +1977,7 @@ void stamps_lost_without_a_capture() {
         drive(m, e, 3600000, [](std::uint32_t) {});
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
-        for (const Check c : {Check::AvsPsRdy, Check::PpsPsRdy, Check::AcceptTime}) {
+        for (const Check c : {Check::EAvsPsRdy, Check::PpsPsRdy, Check::AcceptTime}) {
             const Agg& a = e.agg(c);
             CHECK_COND(a.n > 0);
             CHECK_EQ(int(a.fails), 0);

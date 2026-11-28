@@ -1919,6 +1919,20 @@ static void test_pd_spec() {
     CHECK_EQ(run(f, request(0x5A, 9, {1, 0}), r), 1);
     check_header(r, 0x5A, 9, Status::BadLength, 0);
     CHECK_EQ(f.pc_starts.size(), size_t(4));
+    // the 1.4 form: the u16 family mask (kFamNew in the high byte) and the cable pick; the old 3-byte form keeps the default cable
+    CHECK_EQ(run(f, request(0x5A, 13, {1, 0xC3, kPdFlagConfirm, 0x9F, 4}), r), 1);
+    check_header(r, 0x5A, 13, Status::Ok, 17);
+    CHECK_EQ(f.pc_starts.size(), size_t(5));
+    CHECK_EQ(f.pc_starts.back().families, 0x9FC3); CHECK_EQ(f.pc_starts.back().cable, 4);
+    CHECK_EQ(f.pc_starts[3].cable, 0);
+    CHECK_EQ(run(f, request(0x5A, 14, {1, 0, kPdFlagConfirm, 0, 0}), r), 1);   // all families, the default cable
+    check_header(r, 0x5A, 14, Status::Ok, 17);
+    CHECK_EQ(f.pc_starts.back().families, 0);
+    CHECK_EQ(run(f, request(0x5A, 15, {1, 0, kPdFlagConfirm, 0x60, 0}), r), 1);   // a bit past the last family
+    check_header(r, 0x5A, 15, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x5A, 16, {1, 0, kPdFlagConfirm, 0}), r), 1);
+    check_header(r, 0x5A, 16, Status::BadLength, 0);
+    CHECK_EQ(f.pc_starts.size(), size_t(6));
     // stop reaches the backend even while the ports are busy
     f.ports_busy_value = true;
     CHECK_EQ(run(f, request(0x5A, 10, {3}), r), 1);

@@ -47,13 +47,17 @@ class PdSpecSession final : private pdspec::Env {
 public:
     explicit PdSpecSession(UiContext& c) : ctx_(c) {}
 
-    // Starts a run of the families in `families` (a bit per pdspec::Family, 0 = all) with the options in `opts` (pdspec::kOptFull20);
+    // Starts a run of the families in `families` (the family mask, pdspec kFam*; 0 = all) with the options in `opts` (pdspec::kOptFull20);
     // the caller has done any confirming. Ok = running; anything else = refused, nothing changed (a previous result stays).
-    pdspec::StartResult start(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
+    pdspec::StartResult start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
     // The tool's START. A charger already up (caps read) is start(); with nothing on the line it presents the Rd and waits for VBUS and
     // the caps as the charger test's Waiting does (waiting() until the run starts or the wait gave up; last_start() then names why),
     // then starts. Ok = running or waiting. cancel() / wait_abort() end a wait with nothing started: the Rd goes back.
-    pdspec::StartResult start_waiting(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
+    pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
+    // The cable the next run presents (pdspec::kPick*: Off, 3 A, 5 A, EPR, a vendor's identity; 0 = EPR). A spoof choice is armed through
+    // the charger test's own path (CableIdentityList::present) at the START and taken off at the end of the run.
+    void set_cable(std::uint8_t pick) { cable_pick_ = pick; }
+    std::uint8_t cable_pick() const { return cable_pick_; }
     bool waiting() const { return waiting_; }
     void wait_abort();
     std::uint32_t wait_total_ms() const { return wait_total_; }
@@ -122,10 +126,14 @@ private:
     pd::Revision source_revision() override;
     pd::Err ask_revision() override;
     const pd::SourceCaps* epr_list() override;
+    pd::Err ask_epr_list() override;
+    bool epr_list_pending() override;
+    std::uint8_t epr_avs(pd::Pdo& out) override;
     std::uint8_t ext_pdp_w(bool epr) override;
     bool sce_heard() override;
     pd::Err ask_sce() override;
     bool cable_5a() override;
+    pdspec::Cable cable() override;
     bool caps_after_skedb() override;
     bool capture_start(std::uint32_t post_us) override;
     bool capture_frozen() override;
@@ -137,7 +145,9 @@ private:
     void on_note(const char* why) override;
     void on_finish(pdspec::Stop why) override;
 
-    pdspec::StartResult start_run(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts);
+    pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);
+    void present_cable();   // the picked cable as the source will see it (arms the spoof); cable_id_ 0 = nothing known
+    void drop_cable();      // the spoof this tool armed goes off again
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
@@ -153,7 +163,11 @@ private:
     std::uint16_t run_no_ K2_BSS_INIT(0);
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
-    std::uint8_t wait_families_ K2_BSS_INIT(0), wait_opts_ K2_BSS_INIT(0);
+    std::uint16_t wait_families_ K2_BSS_INIT(0);
+    std::uint8_t wait_opts_ K2_BSS_INIT(0);
+    // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.
+    std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
+    bool cable_own_ K2_BSS_ZERO;
     std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_slow_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);
     pd::VbusWait wait_;
     Save save_ K2_BSS_INIT(Save::None);

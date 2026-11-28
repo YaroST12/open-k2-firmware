@@ -14,8 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PD_DIR = ROOT / "include" / "k2" / "pdspec"
 
-MAGICS = (b"PSC1", b"PSC2")   # PSC1: 21 checks and 14-byte PPS points; PSC2: n_checks in the header, 28-byte sweep passes
-HEADER = 16
+MAGICS = (b"PSC1", b"PSC2", b"PSC3")   # PSC1: 21 checks and 14-byte PPS points; PSC2: n_checks in the header, 28-byte sweep passes; PSC3: 24-byte header (families, cable, revision, notes)
+HEADER = 16             # the PSC1 / PSC2 header
+HEADER3 = 24            # pdspec::kBlobHeader (PSC3)
 AGG = 20
 TIMERS = 32
 TRANS = 20
@@ -31,6 +32,15 @@ SEC_DETAIL_CELL = 8           # specsec::kDetailBytes = 8 per cell: limit lo(2) 
 APDO_CELL = 12                # specsec::kApdoCellBytes: a range's slot, code fails value lo hi n a b
 NOT_SEEN16 = 0xFFFF
 NOT_SEEN32 = 0xFFFFFFFF
+# pdspec kFam*: the family mask bits in order (the run units, the sweep's AVS and EPR AVS windows, one caps rules family per PD revision).
+# A mask without bit 15 (kFamNew) is an old u8 unit mask. CLI: the short names of --families.
+FAM_BITS = [(0x1, "fixed", "Fixed steps"), (0x2, "pps", "PPS walk"), (0x4, "pps-timeout", "PPS timeout"), (0x8, "epr-timeout", "EPR timeout"),
+            (0x10, "reset", "Hard Reset"), (0x20, "detach", "Detach"), (0x40, "avs", "AVS walk"), (0x80, "epr-avs", "EPR AVS walk"),
+            (0x100, "r20", "Caps R2.0"), (0x200, "r30", "Caps R3.0"), (0x400, "r31", "Caps R3.1"), (0x800, "r32", "Caps R3.2"),
+            (0x1000, "r33", "Caps R3.3")]
+FAM_NEW = 0x8000        # pdspec::kFamNew
+FAM_ALL = 0x9FFF        # pdspec::kFamAll
+CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor"]   # pdspec kCable*: Unset, Off, A3, A5, Epr, Vendor
 STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the status block and the blob header)
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
@@ -345,6 +355,66 @@ def _name(lst, i):
     return lst[i] if 0 <= i < len(lst) else f"#{i}"
 
 
+def fam_mask_text(mask):
+    """The u16 family mask in words: every family, or the names of the selected ones."""
+    if not mask & FAM_NEW:
+        mask |= 0x1F00 | FAM_NEW | (0xC0 if mask & 2 else 0)   # an old unit mask judged every caps family; its PPS bit carried AVS (and EPR AVS)
+    if mask & FAM_ALL == FAM_ALL:
+        return "all"
+    return ", ".join(n for bit, _, n in FAM_BITS if mask & bit) or "none"
+
+
+def rev_text(rev):
+    """The revision the source reported (major << 4 | minor): "3.2", or "not heard"."""
+    return f"{rev >> 4}.{rev & 15}" if rev else "not heard"
+
+
+def cable_text(cid, ma50, mv1000):
+    name = CABLES[cid] if cid < len(CABLES) else f"cable#{cid}"
+    return name if not cid else f"{name} ({ma50 * 50 / 1000:g} A, {mv1000} V)"
+
+
+def tool_tables():
+    """The PD Spec tool's cell order and groups (include/k2/chargertest/spec_tool.hpp): the checks of its cells in order, the group
+    sizes and the group names (the order the card, the QR share and the K2's Results grid use)."""
+    if "tool" in _cache:
+        return _cache["tool"]
+    text = (ROOT / "include" / "k2" / "chargertest" / "spec_tool.hpp").read_text()
+    clean = _strip_comments(text)
+    order = re.findall(r"C::(\w+)", re.search(r"kToolOrder\{(.*?)\};", clean, re.S).group(1))
+    sizes = [int(x) for x in re.search(r"kToolGroupSize\{([^}]*)\}", clean).group(1).split(",")]
+    body = re.search(r"tool_group_name\([^)]*\)\s*\{(.*?)\n\}", text, re.S).group(1)
+    names = re.findall(r"case ToolGroup::(\w+):\s*return\s*" + _LIT + ";", body)
+    by_enum = {d["enum"]: d["key"] for d in load_tables()["checks"]}
+    out = {"order": [by_enum[n] for n in order], "sizes": sizes, "groups": [n for _, n in names],
+           "caps": sizes[0], "v1": int(re.search(r"kChecksV41\s*=\s*(\d+)", _read("result.hpp")).group(1))}
+    if sum(sizes) != len(order) or len(out["groups"]) != len(sizes):
+        raise ValueError("spec_tool.hpp: the tool groups do not cover the order")
+    _cache["tool"] = out
+    return out
+
+
+def group_summary(checks):
+    """One line per tool group (family) of a decoded blob's checks: the counts, the penalty and the worst finding (the failing check
+    with the largest penalty, then the first one). A caps check that passed with a finding is a note, counted apart."""
+    tt = tool_tables()
+    by_key = {c["key"]: c for c in checks}
+    out, at = [], 0
+    for g, size in enumerate(tt["sizes"]):
+        cells = [by_key[k] for k in tt["order"][at:at + size] if k in by_key]
+        notes = [c for c in cells[:tt["caps"] - at if at < tt["caps"] else 0] if c["verdict"] == "pass" and c["worst"]]
+        fails = [c for c in cells if c["verdict"] == "fail"]
+        worst = max(fails, key=lambda c: (c["penalty"], c["fails"]), default=None)
+        out.append({"group": tt["groups"][g], "pass": sum(c["verdict"] == "pass" for c in cells),
+                    "fail": len(fails), "skip": sum(c["verdict"] == "skip" for c in cells),
+                    "unverified": sum(c["verdict"] == "unverified" for c in cells), "notes": len(notes),
+                    "penalty": sum(c["penalty"] for c in cells), "fails_total": sum(c["fails"] for c in fails),
+                    "worst": None if worst is None else {"key": worst["key"], "label": worst["label"],
+                                                         "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"))}})
+        at += size
+    return out
+
+
 def families_text(mask):
     fams = load_tables()["families"]
     picked = [f for i, f in enumerate(fams) if mask >> i & 1]
@@ -375,8 +445,16 @@ def decode_blob(b):
     t = load_tables()
     b = bytes(b)
     if len(b) < HEADER or b[:4] not in MAGICS:
-        raise ValueError("not a PD Spec Check blob (magic PSC1 / PSC2)")
+        raise ValueError("not a PD Spec Check blob (magic PSC1 / PSC2 / PSC3)")
     version = int(b[3:4].decode())
+    hdr = HEADER3 if version >= 3 else HEADER
+    if len(b) < hdr:
+        raise ValueError(f"PD Spec Check blob is {len(b)} bytes, its header needs {hdr}")
+    meta = None
+    if version >= 3:
+        fams, cid, ma50, mv1000, rev, notes = struct.unpack_from("<HBBBBB", b, 16)
+        meta = {"families": fams, "families_text": fam_mask_text(fams), "cable": cid, "cable_ma": ma50 * 50, "cable_mv": mv1000 * 1000,
+                "cable_text": cable_text(cid, ma50, mv1000), "revision": rev, "revision_text": rev_text(rev), "notes": notes}
     state, stop, n_trans, n_pps = b[4], b[5], b[6], b[7]
     score, elapsed_s = struct.unpack_from("<HH", b, 8)
     flags = b[12]
@@ -386,18 +464,18 @@ def decode_blob(b):
     caps_note = None if version == 1 else _name(t["caps_notes"], b[14])
     opts = 0 if version == 1 else b[15]
     rec = PPS if version == 1 else PASS
-    total = HEADER + n_checks * AGG + TIMERS + n_trans * TRANS + n_pps * rec
+    total = hdr + n_checks * AGG + TIMERS + n_trans * TRANS + n_pps * rec
     if len(b) < total:
         raise ValueError(f"PD Spec Check blob is {len(b)} bytes, its header needs {total}")
     checks = []
     for k, d in enumerate(t["checks"][:n_checks]):
-        o = HEADER + k * AGG
+        o = hdr + k * AGG
         verdict, skip, a, bb, n, fails, worst, lo, hi = struct.unpack_from("<BBBBHHiii", b, o)
         checks.append({"key": d["key"], "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"],
                        "verdict": _name(t["verdicts"], verdict), "skip": _name(t["skips"], skip) if skip else None,
                        "n": n, "fails": fails, "penalty": 0 if d["inferred"] else d["weight"] * fails,   # inferred: unverified
                        "worst": None if not n else worst, "lo": lo, "hi": hi, "a": a, "b": bb})
-    o = HEADER + n_checks * AGG
+    o = hdr + n_checks * AGG
     w = struct.unpack_from("<8I", b, o)
     timers = {"pps_ka_ms": _t32(w[0]), "epr_ka_ms": _t32(w[1]),
               "hr_from_mv": w[2] & 0xFFFF, "hr_off_ms": _t16(w[2] >> 16), "hr_dark_ms": _t16(w[3] & 0xFFFF),
@@ -418,7 +496,7 @@ def decode_blob(b):
         pps.append({"pos": pos, "steps": steps, "mono_fails": mono, "acc_fails": acc, "set_mv": set_mv, "worst_err_mv": err,
                     "min_delta_mv": dmin, "max_delta_mv": dmax, "max_settle_ms": settle / 10.0})
     t01 = lambda v: None if v == NOT_SEEN16 else v / 10.0
-    for i in range(n_pps if version == 2 else 0):
+    for i in range(n_pps if version >= 2 else 0):
         (pos, cls, steps, lo, hi, band, psrdy, err, dmin, over, out, f_band, f_psrdy, f_mono, f_acc, f_over, f_out, status,
          track) = struct.unpack_from("<BBHHHHHhhhHBBBBBBBB", b, o + i * PASS)
         kind = "avs" if cls & PASS_AVS else "pps"
@@ -432,7 +510,8 @@ def decode_blob(b):
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
     return {"version": version, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
-            "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes}
+            "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
+            "groups": group_summary(checks) if version >= 3 else None}
 
 
 def fmt_value(unit, v):
@@ -543,6 +622,13 @@ def render_text(r):
     lines = [f"PD Spec Check {r['state']}: {r['stop']}; {r['elapsed_s']} s",
              f"score {r['score']} (penalty, 0 = ideal; weights provisional, see docs/PD_SPEC_CHECK.md)  "
              f"pass {tl['pass']}  fail {tl['fail']}  skip {tl['skip']}  unverified {tl['unverified']}"]
+    m = r.get("meta")
+    if m:
+        lines.append(f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}")
+    for g in r.get("groups") or []:
+        w = g["worst"]
+        lines.append(f"  {g['group']:<8} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
+                     + (f" worst {w['label']}: {w['text']}" if w else ""))
     if r.get("caps_note"):
         lines.append(f"caps note (advisory, no verdict): {r['caps_note']}")
     if r["release_unconfirmed"]:

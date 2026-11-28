@@ -109,7 +109,7 @@ void test_start_alone() {
     CHECK_EQ(st.blob_len, int(sc::blob_len(e->trans().size(), e->passes().size())));
     std::array<std::uint8_t, 4> magic{};
     CHECK_EQ(s.result_read(0, magic), size_t(4));
-    CHECK_EQ(magic[0], 'P'); CHECK_EQ(magic[3], '2');
+    CHECK_EQ(magic[0], 'P'); CHECK_EQ(magic[3], '3');
 }
 
 // A source whose SCEDB nobody read is asked for it by the run itself (Get_Source_Cap_Extended, a few times), then the run goes on;
@@ -198,13 +198,16 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
     CHECK_EQ(report_card::hw::spec_blob(c.card_no, buf), report_card::kMaxSpecStore);
-    std::array<std::uint8_t, specsec::kToolWireBytes> want{};
-    specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed());
-    CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
     // The stored section reads back through the decoder the card page, remote and QR use: the run's end, and every check's verdict.
     specsec::ToolResult back{};
     CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
+    CHECK_EQ(int(back.meta.ver), 2);
+    CHECK_EQ(int(back.meta.families), int(s.engine()->fam_mask()));   // the run's family mask and heard revision ride in the trailer
+    CHECK_EQ(int(back.meta.rev), int(s.engine()->heard_rev()));
+    std::array<std::uint8_t, specsec::kToolWireBytes> want{};
+    specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), back.meta);
+    CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
     std::array<std::uint8_t, specsec::kToolWireBytes> again{};
     specsec::to_wire(back, again);
     CHECK_COND(again == want);

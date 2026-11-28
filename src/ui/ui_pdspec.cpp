@@ -35,6 +35,8 @@ constexpr bool spec_section_matches_engine() {
         bool owned = false;
         for (std::size_t f = 0; f < sc::kFamilies; ++f)
             owned = owned || ((specsec::kFamilyMask >> f & 1u) && sc::owns(static_cast<sc::Family>(f), static_cast<sc::Check>(k)));
+        // The EPR AVS walk is the PD Spec tool's alone (the Deep section's wire is frozen), the same as the caps rules.
+        if (sc::eavs_check(static_cast<sc::Check>(k))) continue;
         if (static_cast<sc::Check>(k) == sc::Check::SourceReset || sc::word_check(static_cast<sc::Check>(k))) owned = true;
         if (listed != owned) return false;
     }
@@ -85,8 +87,10 @@ sc::Snapshot PdSpecSession::snapshot() {
 
 const pd::SourceCaps& PdSpecSession::caps() { return fusb302::caps(); }
 
-// The cable proof for the EPR levels: an e-marker read that says 5 A and above 20 V (the spoof does not count: it is our own answer).
+// The cable proof for the EPR levels: an e-marker read that says 5 A and above 20 V, or the spoof this tool presented as an EPR cable (the
+// user's choice: the PD Spec's default cable is the EPR one, so its own answer counts here).
 bool PdSpecSession::epr_proof() {
+    if (cable_id_ >= sc::kCable5A && emk_spoof::active()) return cable_v_ > 20 && cable_ma50_ >= 100;
     const auto& p = fusb302::physical_cable();
     return p.observed && p.max_mv > 20000 && p.max_ma >= 5000;
 }
@@ -116,6 +120,16 @@ const pd::SourceCaps* PdSpecSession::epr_list() {
     return e.valid && e.num_pdos > 7 ? &e : nullptr;
 }
 
+pd::Err PdSpecSession::ask_epr_list() { return fusb302::epr_info_request(); }
+bool PdSpecSession::epr_list_pending() { return fusb302::sink_status().epr_info == pd::EprInfo::Pending; }
+// The EPR AVS APDO of the heard EPR list (position 8 and up): the EPR AVS walk's window.
+std::uint8_t PdSpecSession::epr_avs(pd::Pdo& out) {
+    const pd::SourceCaps* e = epr_list();
+    for (std::size_t k = 7; e && k < e->num_pdos; ++k)
+        if (e->pdos[k].type == pd::PdoType::Avs) { out = e->pdos[k]; return static_cast<std::uint8_t>(k + 1); }
+    return 0;
+}
+
 // The caps power rules: the SCEDB PDP when the source answered one, and a 5 A cable as the source saw it (an e-marker read on the wire,
 // or the armed spoof's identity).
 std::uint8_t PdSpecSession::ext_pdp_w(bool epr) {
@@ -128,6 +142,60 @@ bool PdSpecSession::caps_after_skedb() { return fusb302::caps_after_skedb(); }
 bool PdSpecSession::cable_5a() {
     const auto& p = fusb302::physical_cable();
     return (p.observed && p.max_ma >= 5000) || (emk_spoof::active() && ctcable::facts(emk_spoof::scratch_record()).max_ma >= 5000);
+}
+sc::Cable PdSpecSession::cable() {
+    sc::Cable c;
+    c.id = cable_id_;
+    c.max_ma = static_cast<std::uint16_t>(cable_ma50_ * 50);
+    c.max_mv = static_cast<std::uint16_t>(cable_v_ * 1000);
+    return c;
+}
+
+// The picked cable as the source will see it. Off and 3 A present nothing: the source sees the physical cable (its e-marker read when
+// there is one, else a 3 A one). A spoof is armed as the charger test arms its identity (CableIdentityList::present: the record, then the
+// Ra mode) and taken off again when the run ends; one the Ra mode refuses (a contract, a tool, a live sink) leaves the cable unknown
+// (cable_id_ 0): no cable rule judges what nobody presented. A source already attached has read the cable (or not) before this: on a
+// warm START the spoof only reaches the source's next look.
+void PdSpecSession::present_cable() {
+    if (cable_own_ && cable_id_) return;   // the cold START armed it before the Rd went on
+    const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
+    cable_id_ = sc::kCableUnset;
+    cable_ma50_ = 60; cable_v_ = 20;
+    if (pick == sc::kPickOff || pick == sc::kPick3A) {
+        const auto& p = fusb302::physical_cable();
+        cable_id_ = pick == sc::kPickOff ? sc::kCableOff : sc::kCable3A;
+        if (p.observed) {
+            cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50, 255));
+            cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
+        }
+        return;
+    }
+    ctcable::Choice c{ctcable::Kind::Builtin, 0};
+    if (pick == sc::kPick5A) c.seq = 0;
+    else if (pick == sc::kPickEpr) c.seq = 1;
+    else if (pick >= sc::kPickSaved) c = {ctcable::Kind::Saved, static_cast<std::uint16_t>(pick - sc::kPickSaved)};
+    else c.seq = static_cast<std::uint16_t>(pick - sc::kPickBuiltin);
+    if (!ctcable::valid(c)) return;
+    ctcable::Facts f{};
+    char name[emlib::kNameMax + 1] = {};
+    bool already = false, ra_ok = false;
+    const auto r = ctx_.cables.present(c, f, name, already, ra_ok);
+    if (r != CableIdentityList::ArmErr::Ok || !ra_ok) {
+        K2LOG("[PDSPEC] cable not presented: %u\n", unsigned(ra_ok ? unsigned(r) : 9u));
+        return;
+    }
+    cable_own_ = !already;
+    fusb302::ra_run_own();   // the Ra mode survives the run's Hard Reset and re-attach (the twin does the same)
+    cable_id_ = pick == sc::kPick5A ? sc::kCable5A : pick == sc::kPickEpr ? sc::kCableEpr : sc::kCableVendor;
+    cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_ma / 50, 255));
+    cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_mv / 1000, 255));
+}
+void PdSpecSession::drop_cable() {
+    if (cable_own_) {
+        fusb302::ra_set(false);
+        ctx_.cables.disarm();
+    }
+    cable_own_ = false;
 }
 
 // The capture: a fresh recording, triggered at once with the step's own post window, so it freezes on its own once the window is
@@ -190,11 +258,12 @@ void PdSpecSession::on_finish(sc::Stop why) {
     // sleeping-port wake may act again, and the run's Rd goes off (sink_release keeps the 5 V contract for its linger first).
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
+    drop_cable();
 }
 
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
-sc::StartResult PdSpecSession::start(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts) {
+sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20));
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
@@ -202,14 +271,15 @@ sc::StartResult PdSpecSession::start(std::uint8_t families, std::uint32_t now_ms
 
 // The tool's START: a cold charger needs the K2's Rd before it turns VBUS on, so START presents it and waits (the charger test's
 // Waiting, poll() carries it); a charger that is up, or anything that refuses, is start() at once.
-sc::StartResult PdSpecSession::start_waiting(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts) {
+sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (waiting_) return sc::StartResult::Running;
     const bool cold = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy() && !fusb302::caps().valid &&
                       !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
     if (!cold) return start(families, now_ms, opts);
     // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
     if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
-    if (!fusb302::rd_for_run(true)) { last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
+    present_cable();   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
+    if (!fusb302::rd_for_run(true)) { drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
     wait_ = pd::VbusWait();
     wait_.begin(now_ms);
     wait_t0_ = now_ms;
@@ -230,6 +300,7 @@ void PdSpecSession::wait_abort() {
     wait_ = pd::VbusWait();
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
+    drop_cable();
 }
 
 namespace {
@@ -282,10 +353,11 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     if (r != sc::StartResult::Ok) {
         fusb302::set_run_owner(false);
         fusb302::rd_for_run(false);
+        drop_cable();
     }
 }
 
-sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts) {
+sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (running()) return sc::StartResult::Running;
     if (!ctx_.pm_online) return sc::StartResult::NoMonitor;
     // Refuse before the previous result is replaced: the engine's own checks come after the emplace.
@@ -300,6 +372,7 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
     const auto rec = ctx_.ui->charger_test_record();
     if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
     pool_ = pool;
+    present_cable();
     engine_.emplace(static_cast<sc::Env&>(*this));
     save_ = Save::None;
     cancel_asked_ = false;
@@ -310,6 +383,7 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
         engine_.reset();
         pool_ = {};
+        drop_cable();
     } else {
         run_no_++;
         const sc::Levels& L = engine_->levels();
@@ -346,6 +420,13 @@ void PdSpecSession::yield_record() {
     }
 }
 
+// The wire (587 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
+[[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta) {
+    std::array<std::uint8_t, specsec::kToolWireBytes> w;
+    specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
+    return report_card::hw::put_spec(seed, w);
+}
+
 // The finished run's section into the charger's card. The wire is built from the engine's aggregates into this frame (495 B) beside
 // the seed card, so nothing is kept between tries; a store that cannot write yet (link busy, arena held) is asked again next pass.
 void PdSpecSession::try_save(std::uint32_t now_ms) {
@@ -361,9 +442,8 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     const report_card::Context cx = report_card::hw::context();
     seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
     report_card::set_auto_name(seed, mfr);
-    std::array<std::uint8_t, specsec::kToolWireBytes> w;
-    specsec::wire_from_aggs(w, engine_->agg(), specsec::End::Done, 0, engine_->release_unconfirmed());
-    const report_card::Err e = report_card::hw::put_spec(seed, w);
+    const specsec::ToolMeta meta{engine_->fam_mask(), cable_id_, cable_ma50_, cable_v_, engine_->heard_rev(), 0, 2};
+    const report_card::Err e = put_wire(seed, *engine_, meta);
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Failed;
     if (e == report_card::Err::Ok) card_no_ = seed.card_no;
@@ -427,6 +507,10 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     h.score = e.score();
     h.elapsed_s = static_cast<std::uint16_t>(std::min<std::uint32_t>(e.elapsed_ms(systick::millis()) / 1000, 0xFFFF));
     h.flags = e.release_unconfirmed() ? 1 : 0;
+    h.families = e.fam_mask();
+    h.cable = e.cable();
+    h.rev = e.heard_rev();
+    h.notes = e.notes();
     const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes());
     return r.read(off, out);
 }

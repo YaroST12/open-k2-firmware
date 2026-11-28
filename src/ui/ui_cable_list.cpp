@@ -13,6 +13,7 @@
 #include "k2/pd/emk_quirk.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/core/storage.hpp"
+#include "k2/drivers/fusb302.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/trunc.hpp"
@@ -234,6 +235,20 @@ __attribute__((noinline)) CableIdentityList::ArmErr CableIdentityList::arm(ctcab
     put_label(name, e.name.data());
     note_armed(c, name);
     return ArmErr::Ok;
+}
+
+__attribute__((noinline)) CableIdentityList::ArmErr CableIdentityList::present(ctcable::Choice c, ctcable::Facts& facts,
+                                                                            char (&name)[emlib::kNameMax + 1], bool& already, bool& ra_ok) {
+    c = ctcable::canonical(c);
+    already = armed_choice() == c;
+    ra_ok = true;
+    const ArmErr r = arm(c, facts, name);
+    if (r != ArmErr::Ok) return r;
+    if (!fusb302::ra_set(true)) {
+        if (!already) disarm();
+        ra_ok = false;
+    }
+    return r;
 }
 
 void CableIdentityList::note_armed(ctcable::Choice c, const char* name) {

@@ -178,7 +178,7 @@ void test_rows_cover_every_check() {
         CHECK_EQ(r.focus, i == p.result_selected());
         if (r.section) sections++;
     }
-    CHECK_EQ(sections, 5);                          // six groups, a rule above all but the first
+    CHECK_EQ(sections, 6);                          // seven groups, a rule above all but the first
 }
 
 void test_results_navigation_and_detail() {

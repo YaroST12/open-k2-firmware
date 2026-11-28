@@ -141,7 +141,7 @@ void blob_layout() {
     std::vector<std::uint8_t> b(r.size());
     CHECK_EQ(int(r.read(0, b)), int(b.size()));
     CHECK_EQ(int(b[0]), int('P'));
-    CHECK_EQ(int(b[3]), int('2'));
+    CHECK_EQ(int(b[3]), int('3'));
     CHECK_EQ(int(b[7]), 1);
     CHECK_EQ(int(b[8] | b[9] << 8), 0x1234);
     CHECK_EQ(int(b[13]), int(kChecks));

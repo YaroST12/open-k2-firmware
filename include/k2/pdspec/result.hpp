@@ -64,6 +64,14 @@ enum class Check : std::uint8_t {
     PdpAvs,         // the SPR AVS APDO against the 15 V / 20 V fixed PDOs (Table 3.1, 6.4.1.3.10)
     PdpPps,         // the PPS APDOs per Port PDP (3.2.5.2 Table 3.4)
     PdpEpr,         // EPR mode caps (3.2.5.3 items 4 and 6, Table 3.6 EPR AVS PDP)
+    // Appended in PSC3: the EPR AVS APDO's walk (the AVS checks above judged on the EPR window, which has its own family).
+    EAvsMonotonic,
+    EAvsAccuracy,
+    EAvsBand,
+    EAvsPsRdy,
+    EAvsOvershoot,
+    EAvsTransient,
+    EAvsTrack,
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -75,6 +83,9 @@ inline constexpr std::int32_t kNever = 99999999;   // a value for an event that 
 enum class Unit : std::uint8_t { Us, Ms, Mv, Count };
 // The PSC1 blob's checks (the first 21 of the table below).
 inline constexpr std::size_t kChecksPsc1 = 21;
+
+// The checks of PSC2 and ToolResult v1 (every check before the EPR AVS ones).
+inline constexpr std::size_t kChecksV41 = 41;
 
 // The key names a check in the host tools (pdspec_blob.py reads the keys from this table, host builds print them). The firmware shows
 // and logs the label only, so on the K2 the key is dropped at compile time (34 strings and a pointer per check of flash).
@@ -139,7 +150,15 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {K2_P("pdp_avs"), K2_P("AVS per PDP"), Kind::Max, Unit::Count, 3},
     {K2_P("pdp_pps"), K2_P("PPS per PDP"), Kind::Max, Unit::Count, 3},
     {K2_P("pdp_epr"), K2_P("EPR per PDP"), Kind::Max, Unit::Count, 3},
+    {K2_P("eavs_monotonic"), K2_P("EAVS monotone"), Kind::Min, Unit::Mv, 3},
+    {K2_P("eavs_accuracy"), K2_P("EAVS accuracy"), Kind::Range, Unit::Mv, 2},
+    {K2_P("eavs_band"), K2_P("EAVS in band"), Kind::Max, Unit::Us, 2},
+    {K2_P("eavs_ps_rdy"), K2_P("EAVS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {K2_P("eavs_overshoot"), K2_P("EAVS overshot"), Kind::Range, Unit::Mv, 3},
+    {K2_P("eavs_transient"), K2_P("EAVS transit"), Kind::Max, Unit::Us, 2},
+    {K2_P("eavs_track"), K2_P("EAVS tracking"), Kind::Max, Unit::Mv, 2},
 }};
+static_assert(kDefs.size() == kChecks);
 
 // PpsStatus fault bits (the check's value; 0 = a clean answer). No-load expectations of the PD CTS (SRC3.7#2).
 inline constexpr std::int32_t kPsNotSupported = 1;   // Not_Supported instead of PPS_Status (Get_PPS_Status is required of a PPS source)
@@ -192,11 +211,13 @@ inline constexpr std::array kCapsWords{
     // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source): a note
     CapsWord{Check::PdpFixed, 8, 'V', K2_P("# out of spec"), 0x32, true},
     CapsWord{Check::PdpFixed, 16, 0, K2_P("no SCE"), 0},                  // no Source_Capabilities_Extended: the PDOs' PDP is a bound, every finding a note
+    CapsWord{Check::PdpFixed, 32, 'A', K2_P("# over cable"), 0x20},       // a fixed offer above the presented cable's current (a cable never carried more)
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
     CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #"), 0x32},         // the 9-15 V current = the 15 V fixed PDO's
     CapsWord{Check::PdpAvs, 8, 'A', K2_P("15-20V want #"), 0x32},        // the 15-20 V current = the 20 V fixed PDO's
     CapsWord{Check::PdpAvs, 16, 0, K2_P("no SCE"), 0},
+    CapsWord{Check::PdpAvs, 32, 'A', K2_P("# over cable"), 0x20},
     CapsWord{Check::PdpPps, 1, 'V', K2_P("# Prog barred"), 0x32},         // a Prog the Max PDP does not allow (Table 3.4 "-")
     CapsWord{Check::PdpPps, 2, 'A', K2_P("max I want #"), 0x32},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A
     // R3.3 3.2.5.2 item 2: PPS needs the SPR AVS APDO. A fail only once the source read the K2's Sink_Capabilities_Extended (AVS bit)
@@ -205,12 +226,21 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpPps, 8, 0, K2_P("no AVS yet"), 0},
     CapsWord{Check::PdpPps, 16, 0, K2_P("no SCE"), 0},
     CapsWord{Check::PdpPps, 32, 0, K2_P("9V out of spec"), 0x32, true},   // R3.2 Table 3.4 / R3.3 Table 3.5: a note
+    CapsWord{Check::PdpPps, 64, 'A', K2_P("# over cable"), 0x20},
     CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed"), 0x32},            // the EPR caps drop the 20 V fixed PDO a PPS source keeps (item 6)
     CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A"), 0x32},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (item 4)
     CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog"), 0x32},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
     CapsWord{Check::PdpEpr, 8, 'W', K2_P("AVS PDP want #"), 0x32},       // the EPR AVS PDP field against the top EPR fixed PDO (Table 3.6)
     CapsWord{Check::PdpEpr, 16, 0, K2_P("no SCE"), 0},
+    CapsWord{Check::PdpEpr, 32, 0, K2_P("EPR, 3A cable"), 0x32, true},   // EPR Capable on a source that saw no 5 A cable: a note
+    CapsWord{Check::PdpEpr, 64, 'A', K2_P("# over cable"), 0x20},
 };
+// The revision a word's rule comes from (the families of the caps rules, one per revision that introduced them): R2.0 .. R3.3 by rev, a
+// soft word (rev 0) with the R3.2 rules it annotates.
+inline constexpr std::size_t kCapsRevs = 5;
+constexpr std::size_t caps_rev_index(std::uint8_t rev) { return rev >= 0x33 ? 4 : rev == 0x32 || rev == 0 ? 3 : rev == 0x31 ? 2 : rev == 0x30 ? 1 : 0; }
+// A word that fails at every revision (a Shall since R2.0): its bit is never softened by an old or missing Revision answer.
+constexpr bool caps_hard(const CapsWord& w) { return w.rev && w.rev <= 0x20 && !w.note; }
 // The bits that read a note at every revision (rev 0 or a note word: the highest of their check, so any other bit still fails it).
 constexpr std::int32_t caps_soft(Check c) {
     std::int32_t m = 0;
@@ -241,8 +271,22 @@ constexpr const char* caps_note_name(CapsNote n) {
     return "?";
 }
 
-// The programmable checks that belong to the AVS APDO (the rest of the Pps family is PPS).
+// The programmable checks that belong to the AVS APDO (the rest of the Pps family is PPS), and to the EPR AVS APDO.
 constexpr bool avs_check(Check c) { return (c >= Check::AvsMonotonic && c <= Check::AvsTransient) || c == Check::AvsTrack; }
+constexpr bool eavs_check(Check c) { return c >= Check::EAvsMonotonic && c <= Check::EAvsTrack; }
+// The EPR counterpart of an AVS check (the engine files an EPR AVS window's measurement there).
+constexpr Check eavs_of(Check c) {
+    switch (c) {
+        case Check::AvsMonotonic: return Check::EAvsMonotonic;
+        case Check::AvsAccuracy: return Check::EAvsAccuracy;
+        case Check::AvsBand: return Check::EAvsBand;
+        case Check::AvsPsRdy: return Check::EAvsPsRdy;
+        case Check::AvsOvershoot: return Check::EAvsOvershoot;
+        case Check::AvsTransient: return Check::EAvsTransient;
+        case Check::AvsTrack: return Check::EAvsTrack;
+        default: return c;
+    }
+}
 
 constexpr const CheckDef& def(Check c) { return kDefs[static_cast<std::size_t>(c)]; }
 
@@ -427,17 +471,54 @@ struct Timers {
 };
 
 // ---- the blob ----------------------------------------------------------------------------------------------------------------------
-// Little endian. Header (16): magic "PSC2" | state u8 | stop u8 | n_trans u8 | n_pass u8 | score u16 | elapsed_s u16 | flags u8 |
-// n_checks u8 | caps_note u8 | opts u8. Then n_checks x 20 (verdict u8, skip u8, a u8, b u8, n u16, fails u16, worst i32, lo i32, hi i32),
+// Little endian. Header (24): magic "PSC3" | state u8 | stop u8 | n_trans u8 | n_pass u8 | score u16 | elapsed_s u16 | flags u8 |
+// n_checks u8 | caps_note u8 | opts u8 | families u16 | cable id u8 | cable max_ma / 50 u8 | cable max_mv / 1000 u8 | revision u8 | notes u8 |
+// zero. (PSC2: the first 16 bytes with magic "PSC2", 41 checks.) Then n_checks x 20 (verdict u8, skip u8, a u8, b u8, n u16, fails u16, worst i32, lo i32, hi i32),
 // Timers (32), n_trans x TransRec (20), n_pass x PassRec (28). (PSC1, before the programmable sweep: 21 checks, bytes 13..15 zero and
 // 14-byte PPS point records; tools/pdspec_blob.py reads both.)
 // The "where" of a programmable check's worst value (Agg a / b): a = APDO position | class << 4 | down << 7, b = the target / 100 mV.
-inline constexpr std::size_t kBlobHeader = 16, kAggBytes = 20, kTimerBytes = 32;
+inline constexpr std::size_t kBlobHeader = 24, kAggBytes = 20, kTimerBytes = 32;
 inline constexpr std::size_t kMaxTrans = 60;   // the walk of 8 nodes (56) plus room
 inline constexpr std::size_t kMaxPass = 16;    // kMaxProg windows x kClasses
 inline constexpr std::size_t kMaxBlob = kBlobHeader + kChecks * kAggBytes + kTimerBytes + kMaxTrans * kTransBytes + kMaxPass * kPassBytes;
 inline constexpr std::uint8_t kOptFull20 = 1;  // opts: the 20 mV class swept the whole window (else three 10-step windows)
 inline constexpr std::uint8_t kOptEprAvs = 2;  // opts: the EPR AVS APDO the run met (Env::epr_avs) is a window too; not kept in opts()
+
+// The family mask: what a run judged (an engine input, kept in the result). Bits 0..5 are the run units of the first masks (a fixed
+// transition walk, the programmable sweep, the PPS and EPR timeouts, the K2 Hard Reset, the detach gap); the sweep's AVS and EPR AVS
+// windows and the caps rules of each PD revision have bits of their own. A mask without kFamNew is an old one (all windows, all caps
+// rules, whatever its low bits select); 0 selects everything.
+inline constexpr std::uint16_t kFamFixed = 1, kFamPps = 2, kFamPpsTimeout = 4, kFamEprTimeout = 8, kFamReset = 16, kFamDetach = 32,
+                               kFamAvs = 64, kFamEprAvs = 128, kFamCaps = 0x1F00, kFamNew = 0x8000;
+inline constexpr std::uint16_t kFamTimeouts = kFamPpsTimeout | kFamEprTimeout, kFamHardReset = kFamReset | kFamDetach;
+inline constexpr std::uint16_t kFamAll = kFamNew | kFamCaps | 0xFF;
+constexpr std::uint16_t fam_caps_bit(std::size_t rev_index) { return static_cast<std::uint16_t>(0x100u << rev_index); }
+// The bits of a check's words whose revision family is selected (the family mask, kFamCaps): 0 = none of the check's words is.
+constexpr std::int32_t caps_sel_bits(Check c, std::uint16_t mask) {
+    std::int32_t m = 0;
+    for (const CapsWord& w : kCapsWords)
+        if (w.check == c && (mask & fam_caps_bit(caps_rev_index(w.rev)))) m |= w.bit;
+    return m;
+}
+constexpr std::uint16_t fam_normal(std::uint16_t m) {
+    if (!m) return kFamAll;
+    if (m & kFamNew) return m;
+    if (m & kFamPps) m |= kFamAvs;   // the EPR AVS walk was an option then (kOptEprAvs adds it): it stays one for an old mask
+    return static_cast<std::uint16_t>(m | kFamCaps | kFamNew);
+}
+
+// The cable the source saw (the PD Spec's choice and what it states): id 0 = none chosen (an old result), 1 Off, 2 3 A, 3 5 A, 4 EPR,
+// 5 a vendor's spoof; the limits are the e-marker's (whole 50 mA / whole volts on the wire).
+inline constexpr std::uint8_t kCableUnset = 0, kCableOff = 1, kCable3A = 2, kCable5A = 3, kCableEpr = 4, kCableVendor = 5;
+// The cable choice as the remote and the tool state it (one byte): 0 = the default (EPR), 1 Off, 2 3 A, 3 5 A (built-in identity 0), 4 EPR
+// (built-in 1), kPickBuiltin + id a built-in vendor identity, kPickSaved + seq a saved clone.
+inline constexpr std::uint8_t kPickDefault = 0, kPickOff = 1, kPick3A = 2, kPick5A = 3, kPickEpr = 4, kPickBuiltin = 16, kPickSaved = 64;
+struct Cable {
+    std::uint8_t id = kCableUnset;
+    std::uint16_t max_ma = 3000, max_mv = 20000;
+    constexpr bool a5() const { return max_ma >= 5000; }
+    constexpr bool epr() const { return max_mv > 20000 && max_ma >= 5000; }
+};
 
 struct BlobHead {
     std::uint8_t state = 0, stop = 0, n_trans = 0, n_pass = 0;
@@ -445,6 +526,10 @@ struct BlobHead {
     std::uint8_t flags = 0;
     CapsNote caps_note = CapsNote::None;
     std::uint8_t opts = 0;
+    std::uint16_t families = kFamAll;   // PSC3: the family mask the run judged
+    Cable cable{};                      // PSC3: the cable presented
+    std::uint8_t rev = 0;               // PSC3: the revision the source reported (major << 4 | minor; 0 = none heard)
+    std::uint8_t notes = 0;             // PSC3: the checks that read a note
 };
 
 constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass) {
@@ -468,14 +553,21 @@ private:
     std::uint8_t at(std::size_t o) const {
         if (o < kBlobHeader) {
             switch (o) {
-                case 0: return 'P'; case 1: return 'S'; case 2: return 'C'; case 3: return '2';
+                case 0: return 'P'; case 1: return 'S'; case 2: return 'C'; case 3: return '3';
                 case 4: return h_.state; case 5: return h_.stop; case 6: return h_.n_trans; case 7: return h_.n_pass;
                 case 8: case 9: return le(h_.score, o - 8);
                 case 10: case 11: return le(h_.elapsed_s, o - 10);
                 case 12: return h_.flags;
                 case 13: return std::uint8_t(kChecks);
                 case 14: return std::uint8_t(h_.caps_note);
-                default: return h_.opts;
+                case 15: return h_.opts;
+                case 16: case 17: return le(h_.families, o - 16);
+                case 18: return h_.cable.id;
+                case 19: return std::uint8_t(h_.cable.max_ma / 50);
+                case 20: return std::uint8_t(h_.cable.max_mv / 1000);
+                case 21: return h_.rev;
+                case 22: return h_.notes;
+                default: return 0;
             }
         }
         o -= kBlobHeader;

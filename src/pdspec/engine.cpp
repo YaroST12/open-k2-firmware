@@ -6,7 +6,7 @@
 
 namespace k2::pdspec {
 
-StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint8_t opts) {
+StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uint8_t opts) {
     if (running_) return StartResult::Running;
     const Snapshot s = env_->snapshot();
     if (s.inline_link) return StartResult::Inline;
@@ -15,9 +15,13 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     t0_ = now_ms;
     n_tr_ = 0;
     n_pass_ = 0;
+    heard_rev_ = 0;
     pool_ = env_->record_pool();
+    mask_ = fam_normal(families);
+    if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
+    cable_ = env_->cable();
     pd::Pdo ea{};
-    const std::uint8_t ea_pos = (opts & kOptEprAvs) ? env_->epr_avs(ea) : 0;
+    const std::uint8_t ea_pos = ((opts & kOptEprAvs) || (mask_ & kFamEprAvs)) ? env_->epr_avs(ea) : 0;
     L_ = scan(env_->caps(), env_->cap_mv(), env_->epr_proof(), kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
     walk_ = make_walk(L_.n_fixed);
     full20_ = (opts & kOptFull20) != 0;
@@ -34,7 +38,6 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
-    mask_ = families ? families : kAllFamilies;
     // The caps power rules read the source's own PDP: Get_Source_Cap_Extended is asked until it is heard (a PD 3 list only), before the
     // revision question below, which the PDP-derived findings can add.
     phase_t_ = now_ms;
@@ -43,8 +46,9 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     sce0_ = s.sce_refusals;
     self_ = s.self_powered;
     sce_due_ = now_ms;
+    epr_sent_ = false;
     if (!env_->sce_heard() && env_->caps().spec_rev >= 2) ph_ = Ph::Sce;
-    else begin_order(now_ms);
+    else begin_epr(now_ms);
     return StartResult::Ok;
 }
 
@@ -66,6 +70,7 @@ void Engine::begin_order(std::uint32_t now) {
 // judgement, the bracket counted), so the per-transition rows (chargertest/spec_rows.hpp) agree with the check's cell. A programmable
 // move's goes to Env::on_apdo as well.
 void Engine::meas(Check c, const Meas& m) {
+    if (fam_ == Family::Pps && w_ < L_.n_prog && win_epr(prog())) c = eavs_of(c);   // an EPR AVS window files under its own checks
     [[maybe_unused]] const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m);
 #if K2_SPECROWS
     if (const std::uint8_t b = tr_bit(c)) {
@@ -195,7 +200,7 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
 void Engine::restore(std::uint32_t now) { go(1, 0, After::Family, now); }
 
 void Engine::begin_family(std::uint32_t now) {
-    if (fam_ != Family::Count && !(mask_ >> static_cast<std::uint8_t>(fam_) & 1)) {
+    if (fam_ != Family::Count && !(mask_ & unit_bits(fam_))) {
         skip_family(fam_, Skip::NotSelected);
         next_family();
         return;
@@ -214,17 +219,33 @@ void Engine::begin_family(std::uint32_t now) {
             measure_begin(now);
             return;
         case Family::Pps: {
-            bool pps = false, avs = false;
-            for (std::uint8_t k = 0; k < L_.n_prog; ++k) (L_.prog[k].kind == ProgKind::Avs ? avs : pps) = true;
-            for (std::size_t k = 0; k < kChecks; ++k)
-                if (owns(fam_, Check(k))) {
-                    if (avs_check(Check(k)) && !avs) skip(Check(k), Skip::NoAvs);
-                    if (!avs_check(Check(k)) && !pps) skip(Check(k), Skip::NoPps);
+            // A kind with no window reads its reason; a kind not selected reads "not selected" (the finish() sweep of the families).
+            bool pps = false, avs = false, eavs = false;
+            for (std::uint8_t k = 0; k < L_.n_prog; ++k) {
+                if (!win_sel(L_.prog[k])) continue;
+                (L_.prog[k].kind == ProgKind::Pps ? pps : win_epr(L_.prog[k]) ? eavs : avs) = true;
+            }
+            const bool epr_cable = cable_.id ? cable_.epr() : env_->epr_proof();
+            for (std::size_t k = 0; k < kChecks; ++k) {
+                if (!owns(fam_, Check(k))) continue;
+                const Check c = Check(k);
+                if (eavs_check(c)) {
+                    if (!(mask_ & kFamEprAvs)) skip(c, Skip::NotSelected);
+                    else if (!eavs) skip(c, epr_cable ? Skip::NoAvs : Skip::NoEprProof);
+                } else if (avs_check(c)) {
+                    if (!(mask_ & kFamAvs)) skip(c, Skip::NotSelected);
+                    else if (!avs) skip(c, Skip::NoAvs);
+                } else if (!(mask_ & kFamPps)) {
+                    skip(c, Skip::NotSelected);
+                } else if (!pps) {
+                    skip(c, Skip::NoPps);
                 }
-            if (L_.n_prog == 0) { next_family(); return; }
+            }
+            if (!pps && !avs && !eavs) { next_family(); return; }
             items_ = 0;
-            for (w_ = 0; w_ < L_.n_prog; ++w_) items_ = static_cast<std::uint8_t>(items_ + kClasses);
+            for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + kClasses);
             w_ = 0;
+            if (!win_sel(prog()) && !win_next()) { next_family(); return; }
             cls_ = 0;
             env_->on_item(fam_, 0, items_);
             go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now);
@@ -577,12 +598,13 @@ void Engine::pass_end(std::uint32_t now) {
     if (item_ < items_) env_->on_item(fam_, item_, items_);   // the next pass's number; none after the last
     if (++cls_ < kClasses) { pass_begin(now); return; }    // the pass ended at the window's minimum: the next class starts there
     cls_ = 0;
-    if (++w_ < L_.n_prog) { go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now); return; }
+    if (win_next()) { go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now); return; }
     restore(now);
 }
 
 // The checks the meter feeds (a busy capture skips them).
 std::array<Check, 6> Engine::prog_checks_meter() const {
+    if (win_epr(prog())) return {Check::EAvsMonotonic, Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsTransient, Check::EAvsTrack};
     if (prog().kind == ProgKind::Avs) return {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsTransient, Check::AvsTrack};
     return {Check::PpsMonotonic, Check::PpsAccuracy, cls_ == 0 ? Check::PpsSettle : Check::PpsBand, Check::PpsOvershoot, Check::PpsTransient, Check::PpsTrack};
 }
@@ -830,20 +852,39 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
 }
 
 CapsRules Engine::caps_rules_now() {
-    return caps_rules({&env_->caps(), env_->epr_list(), env_->ext_pdp_w(false), env_->ext_pdp_w(true), env_->cable_5a(),
-                       env_->source_revision(), env_->caps_after_skedb(), sce_tried_ && !env_->sce_heard()});
+    CapsIn in;
+    in.caps = &env_->caps();
+    in.epr = env_->epr_list();
+    in.pdp_w = env_->ext_pdp_w(false);
+    in.epr_pdp_w = env_->ext_pdp_w(true);
+    in.cable5 = cable_.id ? cable_.a5() : env_->cable_5a();
+    in.cable_id = cable_.id;
+    in.cable_ma = cable_.max_ma;
+    in.cable_epr = cable_.epr();
+    in.rev = env_->source_revision();
+    in.skedb = env_->caps_after_skedb();
+    in.sce_lost = sce_tried_ && !env_->sce_heard();
+    return caps_rules(in);
 }
 
 void Engine::judge_order() {
     const pd::Revision rev = env_->source_revision();
+    heard_rev_ = rev.valid ? static_cast<std::uint8_t>(rev.rev_major << 4 | (rev.rev_minor & 15)) : env_->caps().spec_rev >= 2 ? 0x30 : env_->caps().spec_rev == 1 ? 0x20 : 0;
     // R3.3 relaxed the EPR layout: judged again on that answer (only then, and only while the caps still hold).
     if (rev_at_least(rev, 0x33) && env_->caps().valid) order_ = pdo_order(env_->caps(), env_->epr_list(), true);
+    if (!(mask_ & kFamCaps)) {   // no revision's rules selected
+        skip(Check::PdoOrder, Skip::NotSelected);
+        for (std::size_t i = 0; i < kCapsChecks; ++i) skip(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), Skip::NotSelected);
+        return;
+    }
     meas(Check::PdoOrder, order_meas(order_, rev));
-    const CapsRules r = caps_rules_now();
+    CapsRules r = caps_rules_now();
     for (std::size_t i = 0; i < kCapsChecks; ++i) {
         const Check c = static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i);
-        if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
-        else meas(c, caps_meas(r, i, rev));
+        const std::int32_t sel = caps_sel_bits(c, mask_);
+        if (!sel) skip(c, Skip::NotSelected);
+        else if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
+        else { r.f[i].bits &= sel; meas(c, caps_meas(r, i, rev)); }   // a family left out hides its findings
     }
 }
 
@@ -854,7 +895,7 @@ void Engine::judge_order() {
 void Engine::sce_poll(std::uint32_t now) {
     if (!env_->sce_heard()) {
         // Not_Supported is the source's final answer: no more asks, "no SCE" at once.
-        if (sce_sent_ && env_->snapshot().sce_refusals != sce0_) { begin_order(now); return; }
+        if (sce_sent_ && env_->snapshot().sce_refusals != sce0_) { begin_epr(now); return; }
         if (!due(now, sce_due_)) return;   // the last ask's answer window is open
         if (sce_sent_ < kSceAttempts) {
             const pd::Err e = env_->ask_sce();
@@ -867,7 +908,45 @@ void Engine::sce_poll(std::uint32_t now) {
             }
         }
     }
+    begin_epr(now);
+}
+
+// The source's EPR list, asked once when the caps rules or the EPR AVS walk need it: the source flags EPR (PDO 1) and an EPR cable is
+// presented, and no list was heard on this attach. A Busy sink is retried for kBusyMs; kEprListMs awaits the answer. What is heard (or
+// not) is what the rules judge: no list = "no EPR".
+void Engine::begin_epr(std::uint32_t now) {
+    const pd::SourceCaps& c = env_->caps();
+    const bool flags = c.valid && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw >> 23 & 1u);
+    if ((mask_ & (kFamCaps | kFamEprAvs)) && flags && !env_->epr_list() && env_->epr_proof()) {
+        ph_ = Ph::Epr;
+        phase_t_ = now;
+        return;
+    }
+    if (env_->epr_list()) rescan_epr_avs();
     begin_order(now);
+}
+
+void Engine::epr_poll(std::uint32_t now) {
+    if (!env_->epr_list()) {
+        if (!epr_sent_) {
+            const pd::Err e = env_->ask_epr_list();
+            if (e == pd::Err::Ok) { epr_sent_ = true; phase_t_ = now; return; }
+            if (e == pd::Err::Busy && now - phase_t_ <= kBusyMs) return;
+        } else if (env_->epr_list_pending() && now - phase_t_ <= kEprListMs) {
+            return;
+        }
+    }
+    rescan_epr_avs();
+    begin_order(now);
+}
+
+void Engine::rescan_epr_avs() {
+    if (!(mask_ & kFamEprAvs)) return;
+    pd::Pdo ea{};
+    const std::uint8_t pos = env_->epr_avs(ea);
+    if (!pos) return;
+    L_ = scan(env_->caps(), env_->cap_mv(), env_->epr_proof(), kHostFloorMv, &ea, pos);
+    for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
 }
 
 // The one Get_Revision of the PDO order check: retried while the sink is busy, then its answer awaited; judged on what came (no RMDO
@@ -900,7 +979,7 @@ void Engine::finish(Stop why, std::uint32_t now) {
     // data.
     for (std::size_t f = 0; f < kFamilies; ++f) {
         const auto cur = static_cast<std::size_t>(fam_);
-        const bool picked = (mask_ >> f & 1) != 0;
+        const bool picked = (mask_ & unit_bits(Family(f))) != 0;
         skip_family(Family(f), !picked ? Skip::NotSelected : f < cur ? Skip::NoData : f == cur ? Skip::Stopped : Skip::NotReached);
     }
     if (agg(Check::PdoOrder).n == 0) judge_order();   // stopped while the revision was asked
@@ -1018,6 +1097,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::Recover: recover(s, now); return;
         case Ph::Revision: revision_poll(now); return;
         case Ph::Sce: sce_poll(now); return;
+        case Ph::Epr: epr_poll(now); return;
         case Ph::Restore:
         case Ph::Finishing:
         case Ph::Done: return;

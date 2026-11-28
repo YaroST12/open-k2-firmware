@@ -443,7 +443,11 @@
 //                                    0 = ideal) elapsed_s(2) blob_len(2).
 //                                    op 0 status: rsp the status block.
 //                                    op 1 start, args families(1: a bit per pdspec::Family, 0 = all) flags(1: bit0 confirm,
-//                                      required). rsp the status block. NeedConfirm without the flag, BadArg for an unknown family
+//                                      required) [families_hi(1) cable(1)]. The 5-byte form selects the 1.4 families (the u16 mask
+//                                      pdspec kFam*, kFamNew in the high byte: Fixed, PPS, timeouts, reset, detach, AVS, EPR AVS, one
+//                                      caps family per PD revision; 0 = all) and the cable the run presents (pdspec kPick*: 0 = the
+//                                      default EPR cable, 1 Off, 2 3 A, 3 5 A, 4 EPR, 16 + id a built-in identity, 64 + seq a saved
+//                                      clone); the 3-byte form is the old unit mask and the default cable. rsp the status block. NeedConfirm without the flag, BadArg for an unknown family
 //                                      bit or flag bit, Busy when another tool owns the ports; any other refusal (no source list,
 //                                      inline, self-powered K2, ...) is Ok with the StartResult in `start`.
 //                                    op 2 read, args off(2): rsp off(2) total(2) n(1) data(n), n <= kPdSpecChunk (48). The result
@@ -964,6 +968,8 @@ static_assert(5 + kPdStressChunk <= kMaxRspPayload);
 // PD_SPEC op codes (first payload byte of Cmd::PdSpec); the read reply header is off(2) total(2) n(1).
 constexpr uint8_t kPdSpecStatus = 0, kPdSpecStart = 1, kPdSpecRead = 2, kPdSpecStop = 3;
 constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 17, kPdSpecStartArgs = 3;   // start payload: op families flags
+constexpr size_t kPdSpecStartArgsX = 5;                  // the 1.4 form: op families flags families_hi cable
+constexpr uint16_t kPdSpecFamilyMaskX = 0x9FFF;          // pdspec::kFamAll (checked where the engine is seen)
 constexpr uint8_t kPdSpecFlagFull20 = 1 << 1;         // PPS 20 mV over the whole APDO window (pdspec::kOptFull20), not three windows
 constexpr uint8_t kPdSpecFlagMask = kPdFlagConfirm | kPdSpecFlagFull20;   // the start flags this protocol knows
 constexpr uint8_t kPdSpecFamilyMask = 0x3F;           // pdspec::kAllFamilies (six families; checked where the engine is seen)
@@ -1339,8 +1345,9 @@ struct PdSpecInfo {
     uint16_t blob_len = 0;              // bytes the read op serves
 };
 struct PdSpecStart {
-    uint8_t families = 0;               // a bit per pdspec::Family, 0 = all
+    uint16_t families = 0;              // the family mask (pdspec kFam*; a plain unit mask when below 0x100), 0 = all
     uint8_t flags = 0;
+    uint8_t cable = 0;                  // the cable the run presents (pdspec kPick*), 0 = the default
 };
 // ---- end PD Spec Check ----
 struct LabResult {
@@ -2775,9 +2782,11 @@ template <Backend B>
             backend.pdspec_stop();
             break;
         case kPdSpecStart: {
-            if (p.size() != kPdSpecStartArgs) return reply_bad_len(f);
-            const PdSpecStart s{p[1], p[2]};
-            if ((s.families & ~kPdSpecFamilyMask) || (s.flags & ~kPdSpecFlagMask)) return reply_bad_arg(f);
+            if (p.size() != kPdSpecStartArgs && p.size() != kPdSpecStartArgsX) return reply_bad_len(f);
+            PdSpecStart s{p[1], p[2]};
+            const bool x = p.size() == kPdSpecStartArgsX;
+            if (x) { s.families = static_cast<uint16_t>(s.families | p[3] << 8); s.cable = p[4]; }
+            if ((s.families & ~(x ? kPdSpecFamilyMaskX : uint16_t{kPdSpecFamilyMask})) || (s.flags & ~kPdSpecFlagMask)) return reply_bad_arg(f);
             if (!(s.flags & kPdFlagConfirm)) return reply_need_confirm(f);
             const Status st = backend.pdspec_start(s);
             if (st != Status::Ok) return reply_status(f, st);
