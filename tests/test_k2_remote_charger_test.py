@@ -692,7 +692,7 @@ class ChargerCable(unittest.TestCase):
             kr.charger_cable(self.CableLink(self.reply(3, 0, 0, 0, "")))
 
     def test_stage_names_include_the_dialog(self):
-        self.assertEqual(kr.TEST_STAGES[10:], ["changes", "ask", "refuse", "waiting", "custom", "specdetail"])
+        self.assertEqual(kr.TEST_STAGES[10:], ["changes", "ask", "refuse", "waiting", "custom"])
 
 
 class ChargerHunt(unittest.TestCase):
