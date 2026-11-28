@@ -46,8 +46,6 @@ static void row_fn(void* self, int index, kit::ResultRowSpec& out) {
                          std::span<const result_layout::CompactLine>(g.lines.data(), g.line_n),
                          g.steps,
                          {},
-                         nullptr,
-                         false,
                          false,
                          true,
                          -1,

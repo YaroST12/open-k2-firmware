@@ -14,6 +14,7 @@
 #include "overlap_log.h"
 #include "k2/battery/battery_hw.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/idle_hw.hpp"
 #include "ui_stubs.h"
 #include "ui_nav.h"
@@ -44,6 +45,7 @@ namespace ct = charger_test;
 namespace {
 
 uint32_t g_t = 10000;   // the stub clock this test drives
+int g_spec_results = 0;   // walks whose PD Spec run reached its Results
 int g_ps_results = 0;   // walks whose PD Stress run reached its Results (the walk must cover them, not only the refusals)
 
 struct Scenario {
@@ -173,7 +175,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
     }
     static const char *const kMenuNames[] = {"trigger", "emarker", "pd-trigger", "cable-r", "black-box", "spoof", "usb-link",
                                              "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loop-probe",
-                                             "pd-stress", "diagnosis", "battery", "memory", "display", "tools", "home-boxes"};
+                                             "pd-stress", "diagnosis", "battery", "memory", "display", "tools", "home-boxes", "pd-spec"};
     static_assert(std::size(kMenuNames) == static_cast<std::size_t>(Menu::Count), "a menu without a name here is walked under another's label");
     for (uint8_t m = 0; m < static_cast<uint8_t>(Menu::Count); ++m) {
         enter(kMenuNames[m], rot, sc.name);
@@ -265,6 +267,29 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
             step(Button::Ok, "ps-saved");
             ui.context().keep.pdstress.sel = PdStressPage::kSavedRow0;
             step(Button::Ok, "ps-saved-result");
+        }
+    }
+    // PD Spec: Review, the armed confirm, the wait or the run, a stop, then the results and a check's detail.
+    if (ui.push_menu(Menu::PdSpec, g_t)) {
+        auto step = [&](Button b, const char *what) {
+            ui.on_button(b, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, what, rot, sc.name);
+        };
+        draw_for_a_while(ui, "spec-review", rot, sc.name);
+        step(Button::Ok, "spec-armed");
+        step(Button::Ok, "spec-started");                                        // Waiting or Running (or the refusal footer)
+        for (int i = 0; i < 10; ++i) { g_t += 500; ui.tick(g_t); }
+        draw_for_a_while(ui, "spec-running", rot, sc.name);
+        step(Button::Back, "spec-stopping");
+        for (int i = 0; i < 60 && ui.pd_spec().active(); ++i) { g_t += 500; ui.tick(g_t); }
+        draw_for_a_while(ui, "spec-results", rot, sc.name);
+        if (ui.pd_spec_page() && ui.pd_spec_page()->stage() == PdSpecPage::Stage::Results) {
+            g_spec_results++;
+            for (int i = 0; i < PdSpecPage::kRows; ++i) step(Button::Plus, "spec-result-rows");
+            for (int i = 0; i < PdSpecPage::kRows; ++i) step(Button::Minus, "spec-result-rows");
+            step(Button::Ok, "spec-detail");
+            for (int i = 0; i < PdSpecPage::kRows; ++i) step(Button::Plus, "spec-detail-rows");
+            step(Button::Back, "spec-results");
         }
     }
     g_stub.pm.current_ma = amps_before;
@@ -708,6 +733,61 @@ void test_long_cable_names() {
     trunc::context("");
 }
 
+// The PD SPEC section of a card: the list rows (T+S, S), Detail's header, every check row focused in turn. Every kind of cell (pass, fail with a
+// value, skip, unverified, pending) so the grid's value text is generated for all of them.
+void test_card_spec_screens() {
+    apply({"idle", 0, false, false, false});
+    stub_cards_reset();
+    namespace rc = report_card;
+    namespace sc = pdspec;
+    specsec::ToolResult r;
+    r.end = specsec::End::Done;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        const sc::Verdict v = i % 5 == 0 ? sc::Verdict::Pass : i % 5 == 1 ? sc::Verdict::Fail : i % 5 == 2 ? sc::Verdict::Skip
+                            : i % 5 == 3 ? sc::Verdict::Unverified : sc::Verdict::Pending;
+        r.cells[i] = specsec::make_cell(v, v == sc::Verdict::Skip ? sc::Skip::NoPps : sc::Skip::None, v == sc::Verdict::Fail ? 3 : 0, std::int16_t(i * 37));
+        r.cells[i].n = std::uint16_t(i + 1);
+    }
+    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
+    specsec::to_wire(r, w);
+    rc::Card a = cardfx::fh22_full();
+    rc::set_name(a, "Both sections charger");
+    CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
+    rc::Card seed = a;
+    CHECK_EQ(int(rc::hw::put_spec(seed, w)), int(rc::Err::Ok));
+    rc::Card s{};
+    s.id = {0x44444444, 0x0B05, 0x1234};
+    s.num_pdos = 4;
+    CHECK_EQ(int(rc::hw::put_spec(s, w)), int(rc::Err::Ok));
+    static Ui ui;
+    for (int rot = 0; rot < 4; ++rot) {
+        g_t += 1000;
+        ui.init(g_t);
+        ui.set_rotation(static_cast<uint8_t>(rot), g_t);
+        auto press = [&](Button bt) { g_t += 150; ui.on_button(bt, ButtonEvent::Short, g_t); ui.tick(g_t + 50); g_t += 50; };
+        ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
+        ui.push_menu(Menu::Cards, g_t);
+        draw_for_a_while(ui, "cards-list-spec", rot, "cards");
+        press(Button::Ok);   // the spec-only card opens on its section
+        draw_for_a_while(ui, "card-spec-only", rot, "cards");
+        for (std::size_t row = 0; row < specsec::kToolCells; ++row) {
+            press(Button::Plus);
+            draw_for_a_while(ui, "card-spec-row", rot, "cards");
+        }
+        press(Button::Back);
+        press(Button::Plus);   // the card with both sections
+        draw_for_a_while(ui, "cards-list-spec", rot, "cards");
+        press(Button::Ok);
+        draw_for_a_while(ui, "card-both-test", rot, "cards");
+        for (int i = 0; i < 20; ++i) press(Button::Plus);   // down through the units into the section
+        draw_for_a_while(ui, "card-both-spec", rot, "cards");
+        press(Button::Back);
+        ui.on_button(Button::Back, ButtonEvent::Short, g_t);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
+    }
+    stub_cards_reset();
+}
+
 // Tools -> Report cards over real cards: the list, the open card with every row focused in turn, and every row's detail screen.
 // (2026-11-08: the FH22 card's "PD fixed" row drew "capped ..." through fit_data, which only counts; the walk had no card.)
 // The card text is generated by the firmware, so it goes through fit_text and a cut fails here; only the saved name is data.
@@ -1122,7 +1202,9 @@ int main() {
     test_resume_words();
     test_long_cable_names();
     test_card_screens();
+    test_card_spec_screens();
     test_walk();
     CHECK_EQ(g_ps_results > 0, true);
+    CHECK_EQ(g_spec_results > 0, true);
     return test_report("test_ui_no_truncation");
 }

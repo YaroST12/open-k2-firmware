@@ -52,6 +52,14 @@ Readiness pd_stress(const SetupState &st, bool pm_online) {
     return {};
 }
 
+// PD Spec grades the charger's own behaviour with nothing on the output and reads VBUS and IBUS from the power monitor. A cold
+// charger is no blocker: its Waiting stage wakes it, so unlike PD Stress there is no PD-source check here.
+Readiness pd_spec(const SetupState &st, bool pm_online) {
+    if (st.inline_mode) return {ToolLevel::Blocked, kTagLoad, kLoadAttached};
+    if (!pm_online) return {ToolLevel::Blocked, kTagNoPm, kNoPm};
+    return {};
+}
+
 struct ToolRule {
     ToolHurt hurt;
     Readiness (*check)(const SetupState &, bool pm_online);
@@ -72,6 +80,7 @@ constexpr ToolRule kRules[kToolSlots] = {
     {ToolHurt::Nothing, always_ready},   // 11 Device twins (the live proof refuses a live sink itself)
     {ToolHurt::Nothing, cable_r},        // 12 Loop probe (every reading comes from the power monitor; it refuses above 5.5 V itself)
     {ToolHurt::Load, pd_stress},         // 13 PD Stress
+    {ToolHurt::Load, pd_spec},           // 14 PD Spec
 };
 
 }  // namespace
@@ -93,7 +102,7 @@ using K = ActKind;
 constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 
 // Tool slots (ui_tools.hpp / text/tools.hpp): 0 FC trigger, 1 PD trigger, 2 Spoof, 3 Cable R, 4 Charger ID, 5 Cable read,
-// 6 Device ID, 7 Black Box, 8 PD diagnosis, 9 Report cards, 10 Diag, 11 Device twins, 12 Loop probe, 13 PD Stress.
+// 6 Device ID, 7 Black Box, 8 PD diagnosis, 9 Report cards, 10 Diag, 11 Device twins, 12 Loop probe, 13 PD Stress, 14 PD Spec.
 // Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
 constexpr Act kCharger[] = {
@@ -118,6 +127,9 @@ constexpr Act kTools[] = {
 #endif
 #if K2_PDSTRESS
     {K2_P("PD Stress"), K::Tool, 13, nullptr},
+#endif
+#if K2_PDSPEC
+    {K2_P("PD Spec"), K::Tool, 14, nullptr},
 #endif
 };
 constexpr Act kCable[] = {

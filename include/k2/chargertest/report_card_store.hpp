@@ -17,6 +17,10 @@
 // record to its own file /rc.run (no database write while a run or a tool owns the link). merge() later moves it into the
 // database (the database first, then the run file goes; a merge that runs twice writes the same bytes). The staged card
 // reads like a stored one meanwhile; a boot merges a leftover run file.
+// The PD Spec tool's result is its own section of the card: a record card_no | kSpecKeyBit (specsec::ToolResult on the wire,
+// kMaxSpecStore bytes) beside the card, replaced by every tool run of that charger and independent of the charger test's saves.
+// A tool run of a charger without a card makes one from the identity it brings (put_spec). Only the kMaxSpecCards newest cards
+// keep it; a card's removal or eviction takes it along. Card numbers stay below kSpecKeyBit.
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 #pragma once
 #include <array>
@@ -29,6 +33,7 @@
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_steps.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/fs.hpp"
 #include "k2/core/packstore.hpp"
 
@@ -41,6 +46,10 @@ inline constexpr unsigned kMaxDeep = 12;                                    // c
 inline constexpr unsigned kMaxStepCards = 16;                               // cards that keep their per-step record (the newest)
 inline constexpr std::uint16_t kStepKeyBit = 0x8000u;                       // packstore key for a card's steps record: card_no | 0x8000
 inline constexpr std::size_t kMaxStepsStore = steps::kMaxBlob < packstore::kMaxData ? steps::kMaxBlob : packstore::kMaxData;
+inline constexpr std::uint16_t kSpecKeyBit = 0x4000u;                       // packstore key for a card's PD Spec section: card_no | 0x4000
+inline constexpr unsigned kMaxSpecCards = 8;                                // cards that keep the PD Spec section (the newest)
+inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;
+static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
 inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
 inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
 inline constexpr const char* kStepsRunPath = "/rc.stp";                     // k2-plain: fs path
@@ -87,6 +96,12 @@ public:
     std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out) const;
     // Copies `chunk` (of `chunk_sz` bytes) of `card_no`'s steps blob into `out`; sets `n_out` to copied bytes.
     Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const;
+    // The PD Spec section of the charger `seed.id.fp` names: `blob` (specsec::to_wire of a ToolResult) replaces the one stored with its
+    // card. A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
+    Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
+    bool has_spec(std::uint16_t card_no) const;
+    // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
+    std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     Err rename(std::uint16_t card_no, std::string_view name);
     // Fills the charger VID/PID of a card saved without one (backfill from logs); Invalid when the card already has one
     // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
@@ -104,8 +119,9 @@ public:
     packstore::Store& db() { return db_; }
 
 private:
-    // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged; };
+    // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
+    // spec: has a card_no | 0x4000 record
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec; };
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -121,7 +137,7 @@ private:
     std::span<std::uint8_t> steps_buf() const { return work_().subspan(packstore::kWork, kMaxStepsStore); }
     int by_fp(std::uint32_t fp) const;
     int by_no(std::uint16_t no) const;
-    unsigned lowest(bool deep_only, bool steps_only = false) const;
+    unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false) const;
     Order order() const;
     // Reads the record of e into rec_buf(); its length (0 when it does not read).
     std::size_t raw(const Ent& e) const;
@@ -135,6 +151,8 @@ private:
     Err commit(std::uint16_t key, std::size_t n);
     // Commits the steps blob in rec_buf()[0, n) under key | kStepKeyBit and enforces kMaxStepCards.
     Err commit_steps(std::uint16_t card_no, std::size_t n);
+    // Commits the section in steps_buf()[0, n) under card_no | kSpecKeyBit and enforces kMaxSpecCards.
+    Err commit_spec(std::uint16_t card_no, std::size_t n);
 };
 
 }  // namespace k2::report_card

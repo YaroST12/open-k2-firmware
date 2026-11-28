@@ -241,7 +241,9 @@ test("charger-test state words match the firmware names and k2_remote.py", () =>
   const remote = Array.from(py[1].matchAll(/"([^"]+)"/g), (m) => m[1]);
   assert.deepEqual(P.TEST_STATES, remote);
   assert.equal(P.TEST_STATES[9], firmware[9].toLowerCase());
-  assert.deepEqual(P.CARD_STATES, firmware.slice(0, P.CARD_STATES.length));
+  // the decoder keeps the retired "PD spec" state, which an older card may name
+  const card = P.CARD_STATES.at(-1) === "PD spec" ? P.CARD_STATES.slice(0, -1) : P.CARD_STATES;
+  assert.deepEqual(card, firmware.slice(0, card.length));
 });
 test("charger-test every firmware stage decodes", () => {
   P.TEST_STAGES.forEach((name, stage) => {

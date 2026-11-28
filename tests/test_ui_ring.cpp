@@ -83,7 +83,7 @@ int main() {
     // Tool pages belong to the place that opens them; Share and the QR test follow the page they sit on.
     CHECK(owner(Page::Lines, Menu::Trigger, 0) == Pos::Tools && owner(Page::Lines, Menu::PdTrigger, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::Tools, 0) == Pos::Tools);
-    CHECK(owner(Page::Lines, Menu::Cards, 0) == Pos::Link && owner(Page::Lines, Menu::PdStress, 0) == Pos::Link);
+    CHECK(owner(Page::Lines, Menu::Cards, 0) == Pos::Link && owner(Page::Lines, Menu::PdStress, 0) == Pos::Link && owner(Page::Lines, Menu::PdSpec, 0) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Emarker, 0) == Pos::Link && owner(Page::Lines, Menu::CableR, 0) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Spoof, 0) == Pos::Link && owner(Page::Lines, Menu::LoopProbe, 0) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Twin, 0) == Pos::Link);

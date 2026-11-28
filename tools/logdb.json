@@ -804,6 +804,9 @@
   "807": "[PD] VCONN OVRTEMP: PD chip overtemp, VCONN off\n",
   "808": "[PD] VCONN OCP: VCONN overcurrent, VCONN off\n",
   "809": "[FUSB] bus=%s nack=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u\n",
-  "810": "[FUSB302] I2C fast timing failed its check, slow timing in use\n"
+  "810": "[FUSB302] I2C fast timing failed its check, slow timing in use\n",
+  "811": "[CARD] spec section fp=%08x -> %d\n",
+  "812": "[PDSPEC] wait over: VBUS %d mV (%s)\n",
+  "813": "[PDSPEC] card save gave up\n"
  }
 }

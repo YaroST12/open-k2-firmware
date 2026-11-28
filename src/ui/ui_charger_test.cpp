@@ -3,7 +3,6 @@
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_setup_page.hpp"
-#include "k2/ui/spec_text.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/ui/ui_style.hpp"
@@ -26,7 +25,6 @@
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_link.hpp"
-#include "k2/pd/pd_spec_timing.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/drivers/systick.hpp"
@@ -117,14 +115,13 @@ static_assert(all_fit_p(kPresetNames, kSmallAdvPx, kit::kTailX - kit::kTextX - 3
 constexpr const char* kReattachConfirm = K2_P("Press again, K2 blinks once");
 static_assert(fits_px_p(kSmallAdvPx, kReattachConfirm, 216), "the re-attach confirmation is wider than the footer");
 // Depth row's note on Tests (charger_test::Level order: Medium, Light, Deep).
-// A build with the PD spec stage (K2_PDSPEC) says so on Deep; the default image has no such stage and keeps the old words.
 constexpr const char *kLevelItems[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};
 constexpr int level_segment(ct::Level l) { return l == ct::Level::Light ? 0 : l == ct::Level::Medium ? 1 : 2; }
 static_assert(level_segment(ct::next_level(ct::Level::Light)) == 1 && level_segment(ct::next_level(ct::Level::Medium)) == 2 &&
               level_segment(ct::next_level(ct::Level::Deep)) == 0, "OK steps the level to the right and wraps");
 static_assert(all_fit_p(kLevelItems, kSmallAdvPx, 18 * kSmallAdvPx), "a Level word is wider than its value cell");
 constexpr const char *kLevelNotes[ct::kLevelCount] = {K2_P("Tests each advertised voltage"), K2_P("Checks what charger offers"),
-                                                       specsec::kBuilt ? K2_P("Sweeps, accuracy & PD spec") : K2_P("Sweeps & voltage accuracy")};
+                                                       K2_P("Sweeps & voltage accuracy")};
 static_assert(all_fit_p(kLevelNotes, kLabelAdv, kit::kNoteMaxPx), "a level note is wider than the row note");
 const char *level_note(ct::Level l) { return kLevelNotes[unsigned(l) < ct::kLevelCount ? unsigned(l) : 0]; }
 // A row whose engine times its own pulses stops the screen for the length of the handshake (the engine window the LCD idle hook
@@ -313,18 +310,6 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     { const auto d = fastcharge::dcp_lines(); in.lines = d == fastcharge::DcpCheck::Open ? ct::Lines::Open : d == fastcharge::DcpCheck::Shorted ? ct::Lines::Short : ct::Lines::Unknown; }
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
-#if K2_PDSPEC
-    in.spec_running = ctx_.ui->pd_spec().running();   // the engine's own run (the stage ends when it has finished and released)
-    if (in.spec_running) {
-        const auto pt = ctx_.ui->pd_spec().engine()->point();   // for the page: the plan's index sits on the next unit in the stage
-        using K = pdspec::Engine::Point::Kind;
-        in.spec_pt = {pt.kind == K::Fixed ? ct::SpecWhat::Fixed : pt.kind == K::Pps ? ct::SpecWhat::Pps : pt.kind == K::Avs ? ct::SpecWhat::Avs :
-                      pt.kind == K::Reset ? ct::SpecWhat::HardReset : ct::SpecWhat::None, pt.pos, pt.mv,
-                      ctx_.ui->pd_spec().engine()->item(), ctx_.ui->pd_spec().engine()->items()};
-    } else {
-        in.spec_pt = {};
-    }
-#endif
     // D+/D- free for the ceiling stage (only the release before it waits on this).
     if (runner_.state() == ct::State::Releasing) in.lines_free = svooc_trig::lines_free();
     // The SVOOC ceiling stage's view of the trigger (the snapshot is a copy: only while that stage is the state).
@@ -429,59 +414,6 @@ uint8_t ChargerTestSession::ceiling_start() {
     return static_cast<uint8_t>(svooc_trig::start(true, false, svooc_ceiling::kCapS, false, p));
 }
 void ChargerTestSession::ceiling_stop() { svooc_trig::stop(); }
-// The PD spec stage (include/k2/chargertest/spec_section.hpp): the pdspec engine runs inside this test (PdSpecSession::start_in_test:
-// the test keeps the ports, the Rd and the run-owner flag) and Ui::poll ticks it after this session's poll.
-uint8_t ChargerTestSession::spec_start() {
-#if K2_PDSPEC
-    // An EPR AVS APDO the run reached (in EPR mode, with its cable) is a window of the stage too: the live list lost it at EPR exit.
-    if (const ct::Step* s = ct::reached_epr_avs(runner_.steps())) {
-        const pd::Pdo d = pd::decode_pdo(s->pdo);
-        return static_cast<uint8_t>(ctx_.ui->pd_spec().start_in_test(ctx_.now, runner_.run_id(), &d, s->pos));
-    }
-    return static_cast<uint8_t>(ctx_.ui->pd_spec().start_in_test(ctx_.now, runner_.run_id()));
-#else
-    return 255;
-#endif
-}
-void ChargerTestSession::spec_stop() {
-#if K2_PDSPEC
-    ctx_.ui->pd_spec().cancel();
-#endif
-}
-void ChargerTestSession::spec_collect(specsec::Result& r) {
-#if K2_PDSPEC
-    const pdspec::Engine* e = ctx_.ui->pd_spec().engine_for_test();
-    if (!e) return;
-    const pdspec::Stop st = e->stop();
-    specsec::fill_from_aggs(r, e->agg(), st == pdspec::Stop::Done ? specsec::End::Done : st == pdspec::Stop::Cancelled || st == pdspec::Stop::None ? specsec::End::Cancelled : specsec::End::Fault,
-                            static_cast<uint8_t>(st), e->release_unconfirmed());
-#else
-    (void)r;
-#endif
-}
-bool ChargerTestSession::spec_move(const pdspec::ProgMove& mv, uint8_t flags) {
-#if K2_PDSPEC
-    return ctx_.ui->pd_spec().test_move(runner_.run_id(), mv, flags, ctx_.now);
-#else
-    (void)mv; (void)flags;
-    return false;
-#endif
-}
-bool ChargerTestSession::spec_feeding() {
-#if K2_PDSPEC
-    return ctx_.ui->pd_spec().feeding();
-#else
-    return false;
-#endif
-}
-// The stage's result is final: noted for the journal (one small record, written by journal_pump behind the rows and the header, on the
-// same write gate), so a reboot after the stage resumes with the section on the grid.
-void ChargerTestSession::spec_done(const specsec::Result&) {
-#if K2_SPECROWS
-    spec_live_run_ = runner_.run_id();   // the engine still holds the records behind the result: the detail page lists them from there
-#endif
-    if (journal_active_ && !journal_closed_) charger_journal::hw::note_spec(&runner_.spec_apdo());
-}
 // The Deep transition check: the row's own request armed the recorder (request_pd); the hold's start freezes it kPostMs on, so it
 // holds the Accept, the ramp and the first of the hold. Not over a capture an earlier event of this row already froze.
 static_assert(transcap::kPostUs == ct::progcheck::kPostMs * 1000, "the runner's hold timing assumes the recorder's post window");
@@ -594,29 +526,10 @@ void ChargerTestSession::journal_pump(uint32_t now) {
     }
     pump_journal();
 }
-#if K2_PDSPEC && K2_SPECROWS
-namespace {
-struct SpecRowsCtx { const pdspec::Engine* e; uint32_t run; };
-void spec_rows_fill(void* p, size_t off, std::span<uint8_t> out) {
-    const auto* c = static_cast<const SpecRowsCtx*>(p);
-    specsec::rows_fill(*c->e, c->run, off, out.data(), out.size());
-}
-static_assert(specsec::kRowsMaxFile <= charger_journal::kSpecRowsMax, "the journal's rows file ceiling holds the engine's cap");
-}
-#endif
-// The journal's pump (K2_SPECROWS: with the spec rows' source): the engine while it still holds this run's records (a rows file is the
-// engine's projection written once, behind the spec record; nothing is computed unless the journal writes it).
+// The journal's pump: the rows and the header in pieces.
 void ChargerTestSession::pump_journal() {
     namespace cj = charger_journal;
-#if K2_PDSPEC && K2_SPECROWS
-    const pdspec::Engine* e = spec_live_run_ && spec_live_run_ == runner_.run_id() ? ctx_.ui->pd_spec().engine_for_test() : nullptr;
-    SpecRowsCtx c{e, runner_.run_id()};
-    // No transitions, no file: a header alone would only cost a flash write and a stale-file drop.
-    const cj::SpecRowsSource src{e && specsec::rows_total(*e) ? specsec::rows_file_size(*e) : 0, &spec_rows_fill, &c};
-    cj::hw::pump(runner_.run_id(), journal_options(), runner_.evidence(), runner_.steps(), &src);
-#else
     cj::hw::pump(runner_.run_id(), journal_options(), runner_.evidence(), runner_.steps());
-#endif
 }
 // The run's journal: rows and header in pieces (hw::pump), one per tick on a quiet link, the Runner held in its Baseline so that
 // the first above-5 V request (and the phase marker ahead of it) comes after the header. Then the meta record, one more tick.
@@ -793,7 +706,6 @@ bool ChargerTestSession::boot_load(bool cancel) {
         const bool planned = rdcomeback::planned_reattach();
         runner_.restore(r.options, r.evidence, r.run_id, std::span<const ct::Step>(r.steps.data(), r.count),
                         r.phase, r.phase_index, r.resumed, r.attempt_index, r.attempts, planned);
-        runner_.spec_apdo_restore(r.spec_apdo);
         if (planned) K2LOG("[TEST] planned re-attach boot: the resume is not counted as a power loss\n");
         resume_pending_ = runner_.resumable() && !cancel;
         auto_resume_ = resume_pending_;   // every interrupted run resumes by itself once VBUS has been steady (BACK at boot cancels)
@@ -924,20 +836,27 @@ void ChargerTestSession::abandon_run() {
     freeze_facts();
     set_stage(Stage::Results);
 }
-void ChargerTestSession::capture_identity() {
-    card_id_ = {}; card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
-    facts_ = {};   // a new run: its facts freeze when it ends
+report_card::Identity live_card_identity(std::span<char> mfr) {
+    report_card::Identity id;
+    if (!mfr.empty()) mfr[0] = 0;
     const auto& caps = fusb302::caps();
-    if (!caps.valid || caps.num_pdos == 0) return;   // no PD source caps: nothing to recognise the charger by
+    if (!caps.valid || caps.num_pdos == 0) return id;   // no PD source caps: nothing to recognise the charger by
     std::array<uint32_t, pd::kMaxPdos> raw{};
     const size_t n = std::min<size_t>(caps.num_pdos, raw.size());
     for (size_t i = 0; i < n; ++i) raw[i] = caps.pdos[i].raw;
-    card_id_.fp = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
+    id.fp = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
     // Accept any already-decoded identity, Manufacturer_Info, or Source_Cap_Extended (e.g. from an earlier survey or sniff).
     pd::ProbeStatus st;
     st.ok_mask = pd::probe_bit(pd::ProbeStep::MfrInfo) | pd::probe_bit(pd::ProbeStep::CapsExt);
     const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), caps);
-    card_id_.vid = r.vid; card_id_.pid = r.pid; card_id_.pdp_w = r.pdp_w;
+    id.vid = r.vid; id.pid = r.pid; id.pdp_w = r.pdp_w;
+    if (mfr.size() >= sizeof r.mfr) std::memcpy(mfr.data(), r.mfr, sizeof r.mfr);
+    return id;
+}
+void ChargerTestSession::capture_identity() {
+    card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
+    facts_ = {};   // a new run: its facts freeze when it ends
+    card_id_ = live_card_identity();
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.
@@ -986,7 +905,7 @@ void ChargerTestSession::capture_identity() {
     // the card and the share link carries it.
     static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob, "build() needs the whole worst-case block");
     const std::size_t blk = report_card::deep::build(card_, runner_.steps(), runner_.evidence(), runner_.sweep_view(), ctx_.ui->share_buffer(),
-                                                       &runner_.spec_apdo(), runner_.sweep_depth());
+                                                       runner_.sweep_depth());
     save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(blk));
 }
 // save_card's tail, on its own frame: it holds the charger's previous Card (292 B) that save_card used to keep
@@ -1214,7 +1133,6 @@ void ChargerTestSession::poll(uint32_t now) {
         case ct::State::Detach:     K2LOG("[TEST] Detach charger %s\n", reason_name); break;
         case ct::State::Attach:     K2LOG("[TEST] Initializing... %s\n", reason_name); break;
         case ct::State::Ceiling:    K2LOG("[TEST] SVOOC ceiling %s\n", reason_name); break;
-        case ct::State::Spec:       K2LOG("[TEST] PD spec %s\n", reason_name); break;
         }
         if (runner_.state() == ct::State::Done) save_card();
         if (runner_.state() == ct::State::Done || runner_.state() == ct::State::Stopped) {
@@ -1324,28 +1242,6 @@ raguard::Topology ChargerTestSession::guard_topology(uint32_t now, bool log) {
     return t;
 }
 int ChargerTestPage::last_row() const { return std::max(0, row_count() - 1); }
-int ChargerTestPage::spec_n() const { return s_.runner_.evidence().spec.shown() ? static_cast<int>(specsec::shown_n(split_)) : 0; }
-size_t ChargerTestPage::spec_cell(int k) const { return k < 0 ? specsec::kCells : specsec::shown_cell(split_, static_cast<size_t>(k)); }
-// The one way SpecDetail reads its check: false = nothing to show (no stage, a cell out of range, a range the run no longer holds).
-bool ChargerTestPage::spec_open(pdspec::Check &c, specsec::Cell &cell) const {
-    const specsec::Result &r = s_.runner_.evidence().spec;
-    if (!r.shown()) return false;
-    if (s_.spec_pos_) {
-        const specsec::Apdo *p = s_.runner_.spec_apdo().find(s_.spec_pos_);
-        c = p ? specsec::apdo_check(p->avs, s_.spec_slot_) : pdspec::Check::Count;
-        if (c == pdspec::Check::Count) return false;
-        cell = specsec::slot_cell(r, *p, s_.spec_slot_);
-        return true;
-    }
-    if (s_.detail_index_ < 0 || s_.detail_index_ >= static_cast<int>(specsec::kCells)) return false;
-    c = specsec::kOrder[static_cast<size_t>(s_.detail_index_)];
-    cell = r.cells[static_cast<size_t>(s_.detail_index_)];
-    return true;
-}
-const specsec::Apdo *ChargerTestPage::spec_range() const {
-    if (s_.stage_ != Stage::Steps || !s_.spec_range_ || !s_.runner_.evidence().spec.shown()) return nullptr;
-    return s_.runner_.spec_apdo().find(s_.spec_range_);
-}
 result_layout::LinePick ChargerTestPage::pick_line(int line) const {
     if (line < 0 || static_cast<size_t>(line) >= line_n_) return {};
     const auto ln = lines_[static_cast<size_t>(line)];
@@ -1354,10 +1250,6 @@ result_layout::LinePick ChargerTestPage::pick_line(int line) const {
     result_layout::RowTokens rt;
     result_layout::row_tokens(layout_, ln.row(), s_.runner_.steps(), s_.runner_.sweep_view(), rt);
     return result_layout::line_pick(rt, ln, s_.runner_.steps(), row.mv & 1u);
-}
-int ChargerTestPage::range_spec_n() const {
-    const specsec::Apdo *p = spec_range();
-    return p ? static_cast<int>(specsec::slot_n(p->avs)) : 0;
 }
 bool ChargerTestSession::confirm_live() const {
     return confirming_ && static_cast<int32_t>(ctx_.now - confirm_until_) < 0 && proposal(input(ctx_.now)) == confirm_proposal_;
@@ -1652,89 +1544,7 @@ void ChargerTestPage::on_stage(bool entering) {
         step_key_ = 0; hero_ms_ = 0; hero_mv_ = -1; hero_stale_ = true;
         run_state_ = 0xFF; window_due_ = true; lad_key_ = 0; lad_base_ = -1;
     }
-#if K2_SPECROWS
-    if (s_.stage_ == Stage::SpecDetail) spec_list_load(s_.detail_index_);
-#endif
 }
-#if K2_SPECROWS
-// The spec rows file of the run in hand for the remote: the engine's projection while it holds this run's records, else the journal's
-// file (its header must name this run). 0 = none. Both sources give the same bytes (rows_fill writes what the journal stores).
-// The journal's rows file when its header names `run`: its size and the parsed index. 0 = none.
-static size_t journal_rows_index(uint32_t run, specsec::RowsIndex &ix) {
-    const size_t size = charger_journal::hw::spec_rows_size();
-    uint8_t hdr[specsec::kRowsHdr];
-    if (size < specsec::kRowsHdr || size > 0xFFFFu || !charger_journal::hw::spec_rows_read(0, hdr) || !specsec::rows_parse(hdr, size, run, ix)) return 0;
-    return size;
-}
-uint16_t ChargerTestSession::spec_rows_len() const {
-    if (!runner_.evidence().spec.shown()) return 0;
-#if K2_PDSPEC
-    if (spec_live_run_ && spec_live_run_ == runner_.run_id())
-        if (const pdspec::Engine *e = ctx_.ui->pd_spec().engine_for_test()) return specsec::rows_total(*e) ? static_cast<uint16_t>(specsec::rows_file_size(*e)) : 0;
-#endif
-    specsec::RowsIndex ix;
-    return static_cast<uint16_t>(journal_rows_index(runner_.run_id(), ix));
-}
-size_t ChargerTestSession::spec_rows_read(uint16_t off, std::span<uint8_t> out) const {
-    const size_t total = spec_rows_len();
-    if (off >= total || out.empty()) return 0;
-    const size_t n = std::min<size_t>(out.size(), total - off);
-#if K2_PDSPEC
-    if (spec_live_run_ && spec_live_run_ == runner_.run_id())
-        if (const pdspec::Engine *e = ctx_.ui->pd_spec().engine_for_test()) {
-            specsec::rows_fill(*e, runner_.run_id(), off, out.data(), n);
-            return n;
-        }
-#endif
-    return charger_journal::hw::spec_rows_read(off, out.first(n)) ? n : 0;
-}
-// The rows of check `k` (a cell index) for the detail list: from the engine while it holds this run's records, else from the journal's
-// rows file (the run's id must match). Fewer than two rows, a verdict that is not pass or fail, or no source: no list, the summary shows.
-[[gnu::noinline]] void ChargerTestPage::spec_list_load(int k) {
-    spec_list_ = {};
-    if (s_.spec_pos_ || k < 0 || k >= static_cast<int>(specsec::kCells)) return;   // a range's slot: its summary table only
-    const pdspec::Verdict v = s_.runner_.evidence().spec.cells[static_cast<size_t>(k)].verdict();
-    if (v != pdspec::Verdict::Pass && v != pdspec::Verdict::Fail) return;
-    if (!specsec::has_list(static_cast<size_t>(k))) return;
-#if K2_PDSPEC
-    if (s_.spec_live_run_ && s_.spec_live_run_ == s_.runner_.run_id()) {
-        if (const pdspec::Engine *e = ctx_.ui->pd_spec().engine_for_test()) {
-            spec_list_.n = static_cast<uint16_t>(specsec::row_count(*e, static_cast<size_t>(k)));
-            spec_list_.worst = static_cast<uint8_t>(specsec::worst_row(*e, static_cast<size_t>(k)));
-            spec_list_.live = true;
-        }
-    }
-#endif
-    if (!spec_list_.live) {
-        specsec::RowsIndex ix;
-        if (!journal_rows_index(s_.runner_.run_id(), ix)) return;
-        spec_list_.n = static_cast<uint16_t>(ix.count(static_cast<size_t>(k)));
-        spec_list_.first = static_cast<uint16_t>(ix.first(static_cast<size_t>(k)));
-        spec_list_.worst = static_cast<uint8_t>(ix.worst(static_cast<size_t>(k)));
-    }
-    for (int i = 0; i < spec_list_.n; ++i) {
-        specsec::Row r;
-        if (spec_list_row(i, r) && (r.flags & specsec::kRowFail)) ++spec_list_.fails;
-    }
-    // A verdict that says fail but whose rows show none (a pass pool that overflowed; the documented gap) keeps the summary: a band that
-    // reads PASS over a failed check would lie.
-    if ((v == pdspec::Verdict::Fail) != (spec_list_.fails != 0)) spec_list_ = {};
-}
-bool ChargerTestPage::spec_list_row(int i, specsec::Row &r) const {
-    const int k = s_.detail_index_;
-    if (i < 0 || i >= spec_list_.n || k < 0) return false;
-#if K2_PDSPEC
-    if (spec_list_.live) {
-        const pdspec::Engine *e = ctx_.ui->pd_spec().engine_for_test();
-        return e && specsec::row_at(*e, static_cast<size_t>(k), static_cast<size_t>(i), r);
-    }
-#endif
-    uint8_t d[specsec::kRowBytes];
-    if (!charger_journal::hw::spec_rows_read(static_cast<uint32_t>(specsec::kRowsHdr + (spec_list_.first + static_cast<size_t>(i)) * specsec::kRowBytes), d)) return false;
-    specsec::row_decode(d, r);
-    return true;
-}
-#endif
 void ChargerTestPage::on_confirmation_dropped() { foot_.invalidate(); action_.invalidate(); }
 void ChargerTestPage::on_cable_changed() { ctx_.ui->refresh(ctx_.now); }
 void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
@@ -1783,7 +1593,6 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
         oem.qc_why = justification;   // build() copies the words into tokens inside this scope
     }
     line_n_ = result_layout::build_compact(layout_, kGridMetrics, lines_, s_.runner_.steps(), oem, s_.runner_.sweep_view());
-    split_ = specsec::split(ev.spec, s_.runner_.spec_apdo(), result_layout::range_positions(s_.runner_.steps()));
     // build_compact() counts a row label or word it had to shorten: the gate fails on it like on any other cut.
     if (note_cuts && layout_.cuts) K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results grid label or word", layout_.cuts);   // k2-plain: host truncation note
 }
@@ -1892,7 +1701,7 @@ void ChargerTestSession::update_preset_counts(const ct::Input& in) {
     const auto& caps = fusb302::caps();
     uint32_t key = mix_init();
     const uint32_t w[] = {
-        uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep, options_.spec,
+        uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep,
         in.cap_mv, in.cable_mv, in.cable_ma, in.cable_observed, in.pd.xiaomi_svid,
         in.spoof_on, in.spoof_mv, in.spoof_ma, legacy_hidden(),
         caps.valid, caps.num_pdos,
@@ -1980,12 +1789,7 @@ int ChargerTestPage::row_count() const {
     case Stage::Running: return static_cast<int>(s_.runner_.steps().size());
     case Stage::Results: return delta_row() + (s_.delta_n_ ? 1 : 0);
     case Stage::Changes: return static_cast<int>(s_.delta_n_);
-    case Stage::Steps: return static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total) + range_spec_n();
-#if K2_SPECROWS
-    case Stage::SpecDetail: return spec_list_.n >= 2 ? spec_list_.n : 0;   // the open check's transitions; the summary table has no rows
-#else
-    case Stage::SpecDetail:   // the summary table has no rows
-#endif
+    case Stage::Steps: return static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total);
     case Stage::Detail: return 0;
     case Stage::Resume: return 3;
     case Stage::Identity: case Stage::Ask: return 0;   // retired, never entered
@@ -2126,7 +1930,7 @@ kit::OppRailSpec ChargerTestPage::opp_rail() const {
         return {rail::kResult, 0, 0, kit::OppTelemetry::Vaw};
     if (st == Stage::Steps)   // the strip's and the footer's name for the list
         return {rail::kSteps, 0, 0, kit::OppTelemetry::Vaw};
-    if (st == Stage::Detail || st == Stage::SpecDetail)
+    if (st == Stage::Detail)
         return {rail::kDetail, 0, 0, kit::OppTelemetry::Vaw};
     return {rail::kTest, 0, 0, kit::OppTelemetry::Vaw};
 }
@@ -2160,26 +1964,6 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
 }
 
 // The footer of the stage (no key names: the strip says what the keys do). Returns its tone; a message takes it on every stage.
-// The footer of a PD spec check (a Results row or its detail page): what the cell says in words, the verdict's tone.
-[[gnu::noinline]] static FooterTone spec_footer(StrBuf<32>& f, int check, const specsec::Cell& c, bool detail) {
-    const char* name = spectext::label(static_cast<pdspec::Check>(check));
-    const pdspec::Verdict v = c.verdict();
-    if (v == pdspec::Verdict::Skip) { f.put(pdspec::skip_name(c.skip())); return FooterTone::Info; }
-    if (!detail) f.put(name).put(": ");
-    if (spectext::is_order(check) && c.measured()) {   // the finding in words; a rule below its revision is a note
-        v == pdspec::Verdict::Unverified ? spectext::put_note(f, check, c.value, c.b) : spectext::put_word(f, check, c.value, c.b);
-        return c.fails ? FooterTone::Caution : v == pdspec::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
-    }
-    if (v == pdspec::Verdict::Pending || v == pdspec::Verdict::Unverified) {
-        f.put(v == pdspec::Verdict::Pending ? K2_P("not judged") : K2_P("limit unverified"));
-        return FooterTone::Info;
-    }
-    if (c.fails) f.put(K2_P("fail ")).put_u32(c.fails);
-    else f.put("pass");
-    if (detail && c.detailed()) f.put(c.fails ? " of " : ", ").put_u32(c.n).put(K2_P(" measured"));
-    return c.fails ? FooterTone::Caution : FooterTone::Ok;
-}
-
 static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     f.put_u32(a).put(" of ").put_u32(b).put(tail);
 }
@@ -2216,11 +2000,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
     char wk[28] = {};
     const auto* walk = result_layout::step_caution(runner.steps(), algo, pos);   // a step walk the source did not follow at its quantum
     const size_t wl = walk ? ct::caution_text(*walk, wk) : 0;
-    // Layout B: the range's own words come first (a fold, a walk, a lost source, a range it did not reach); on a range that
-    // passed, a spec word that is not a pass names its check, in the tone the spec rows use
-    const specsec::Apdo *sp = runner.evidence().spec.shown() ? runner.spec_apdo().find(pos) : nullptr;
-    const specsec::RangeSpec rs = sp ? specsec::range_spec(*sp) : specsec::RangeSpec{};
-    const bool spec_bad = rc.tone == result_layout::Tone::Pass && (rs.tone == specsec::RangeTone::Fail || rs.tone == specsec::RangeTone::Caution);
     const auto rw = runner.sweep_view().apdo(static_cast<uint8_t>(algo), pos);
     const bool has_pts = rw && rw->sum.points;
     if (has_pts && put_fold_footer(f, rw)) return FooterTone::Caution;
@@ -2230,7 +2009,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         f.put(std::string_view(wk, wl));
         return FooterTone::Caution;
     }
-    if (spec_bad && !lost) { f.clear(); spectext::range_footer(f, *sp, rs); return FooterTone::Caution; }
     if (has_pts && (lost || rc.tone == result_layout::Tone::Pass)) {   // both 5 V parts
         char v[12] = {};
         f.put(K2_P("peak "));
@@ -2244,27 +2022,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
     return counted(f, cnt, rc.tone == Tone::Pass ? FooterTone::Ok : rc.tone == Tone::Partial || rc.tone == Tone::Fail ? FooterTone::Caution
                                                                                                                        : FooterTone::Info);
 }
-
-#if K2_SPECROWS
-[[gnu::noinline]] static FooterTone spec_detail_footer(StrBuf<32> &f, const specsec::Row &r) {
-    const bool fail = (r.flags & specsec::kRowFail) != 0;
-    StrBuf<24> name, val, margin;
-    spectext::put_row_name(r, name);
-    spectext::put_row_value(r, val);
-    if (fail) spectext::put_row_tail(r, margin);
-    // "worst 9→12V: 540ms +40ms" in as much of it as the line holds (27 cells): the margin goes first, then the value
-    StrBuf<48> g;
-    for (int part = 2; part >= 0; --part) {
-        g.clear();
-        g.put(K2_P("worst ")).put(name.view());
-        if (part >= 1 && !val.view().empty()) g.put(": ").put(val.view());
-        if (part >= 2 && !margin.view().empty()) g.put_char(' ').put(margin.view());
-        if (text_cells(g.view()) <= 27) break;
-    }
-    f.put(g.view());
-    return fail ? FooterTone::Error : FooterTone::Ok;
-}
-#endif
 
 [[gnu::noinline]] FooterTone ChargerTestPage::footer_line(StrBuf<32> &f) {
     if (!s_.message_.view().empty()) {
@@ -2337,7 +2094,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         if (s_.runner_.state() == ct::State::Unsafe) { msg = K2_P("Unplug; verify measured 5V"); tone = FooterTone::Error; }
         else if (s_.runner_.reason() != ct::Reason::None) { msg = ct::refusal_words(s_.runner_.reason()); tone = FooterTone::Caution; }
         else if (steps.empty()) msg = K2_P("Starting");
-        else if (s_.runner_.state() == ct::State::Spec) msg = K2_P("PD spec checks");
         else if (s_.fc_words_ && fctrig::paint_critical()) msg = s_.fc_words_;
         if (msg) break;
         unsigned i, n;
@@ -2349,11 +2105,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
     }
     case Stage::Results: {
         if (s_.selection_ >= delta_row()) { msg = K2_P("Compare with the last card"); break; }
-        if (s_.selection_ >= static_cast<int>(line_n_)) {
-            const size_t ci = spec_cell(s_.selection_ - static_cast<int>(line_n_));
-            if (ci >= specsec::kCells) return tone;
-            return spec_footer(f, static_cast<int>(specsec::kOrder[ci]), s_.runner_.evidence().spec.cells[ci], false);
-        }
         const size_t r_idx = lines_[static_cast<size_t>(s_.selection_)].row();
         const auto &row = layout_.rows[r_idx];
         const char *lbl = result_layout::row_label(layout_, r_idx);
@@ -2385,26 +2136,8 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         }
         return put_counts(f, lbl, counts(s_.runner_, &row));
     }
-    case Stage::SpecDetail: {
-        pdspec::Check chk;
-        specsec::Cell cell;
-        if (!spec_open(chk, cell)) { msg = K2_P("No result"); break; }
-#if K2_SPECROWS
-        if (spec_list_on()) {
-            specsec::Row r;
-            if (!spec_list_row(spec_list_.worst, r)) { msg = K2_P("worst: no row"); break; }
-            return spec_detail_footer(f, r);
-        }
-#endif
-        return spec_footer(f, static_cast<int>(chk), cell, true);
-    }
     case Stage::Steps: {
         const auto c = counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line());
-        if (const specsec::Apdo *p = spec_range(); p && s_.selection_ >= static_cast<int>(c.total)) {
-            const size_t slot = specsec::slot_at(p->avs, static_cast<size_t>(s_.selection_) - c.total);
-            const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
-            if (chk != pdspec::Check::Count) return spec_footer(f, static_cast<int>(chk), specsec::slot_cell(s_.runner_.evidence().spec, *p, slot), false);
-        }
         if (const auto *pl = s_.picked_line(); pl && pl->none) { f.put(kNotOfferedFooter); return FooterTone::Info; }   // as its Results row
         if (s_.picked() || s_.picked_line()) return put_counts(f, s_.result_label_, c);
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
@@ -2566,42 +2299,8 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         }
         break;
     }
-#if K2_SPECROWS
-    case Stage::SpecDetail: {   // one transition of the open check: marker, the pair, the value, the margin (red when it fails)
-        specsec::Row r;
-        if (!spec_list_row(index, r)) { out.text = "-"sv; out.text_color = kDim; break; }
-        const bool fail = (r.flags & specsec::kRowFail) != 0, prog = (r.flags & specsec::kRowProg) != 0;
-        out.marker = kit::Marker::Verdict;
-        out.state = static_cast<uint8_t>(fail ? kit::Verdict::Fail : kit::Verdict::Pass);
-        spectext::put_row_name(r, row_text_);
-        // A fixed transition: the value at the second column, the margin at the tail. A programmable pass has a long name, so its tail
-        // is the one number that matters: the steps that failed, else the worst error.
-        if (prog && fail) spectext::put_row_tail(r, row_tail_);
-        else if (prog) spectext::put_row_value(r, row_tail_);
-        else { spectext::put_row_value(r, row_note_); out.col2 = row_note_.view(); spectext::put_row_tail(r, row_tail_); }
-        out.tail_color = fail ? kError : kDim;
-        break;
-    }
-#endif
     case Stage::Steps: {
         const int si = step_index(index);
-        if (const specsec::Apdo *p = si < 0 ? spec_range() : nullptr) {   // a range's spec checks follow its steps: marker, check, worst value
-            const int k = index - static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total);
-            const size_t slot = specsec::slot_at(p->avs, static_cast<size_t>(std::max(k, 0)));
-            const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
-            if (k >= 0 && chk != pdspec::Check::Count) {
-                const specsec::Cell cell = specsec::slot_cell(s_.runner_.evidence().spec, *p, slot);
-                std::string_view shown;
-                out.marker = kit::Marker::Verdict;
-                out.state = static_cast<uint8_t>(spectext::cell_view(static_cast<int>(chk), cell, spec_txt_, shown));
-                row_text_.put(spectext::label(chk));
-                out.data = true;
-                spectext::slot_tail(static_cast<int>(chk), cell, row_tail_);
-                out.tail_color = cell.fails && cell.verdict() == pdspec::Verdict::Fail ? kError : kDim;
-                if (focused) { spectext::slot_note(static_cast<int>(chk), cell, row_note_); out.note = row_note_.view(); }
-                break;
-            }
-        }
         if (si < 0) { out.text = K2_PSV("No selected steps"); out.text_color = kDim; break; }
         const auto &steps = s_.runner_.steps();
         const auto &s = steps[static_cast<size_t>(si)];
@@ -2641,11 +2340,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
 // two lines; the PD block shows the line that was opened); any other unit, and every other list, has no header and the list takes the whole body.
 void ChargerTestPage::paint_list() {
     if (!laid_) {
-#if K2_SPECROWS
-        int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : s_.stage_ == Stage::SpecDetail ? 58 : kit::kBodyY;
-#else
         int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : kit::kBodyY;
-#endif
         hdr_n_ = 0;
         if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 && static_cast<size_t>(results_row_) < line_n_) {
             size_t first = static_cast<size_t>(results_row_);
@@ -2723,8 +2418,8 @@ inline void put_clip(char (&dst)[N], std::string_view s) { put_clip_n(dst, N, s)
 // The row-relative token of `rt` that the step in flight stands for: a range or sweep step, the still-pending chip of its
 // (kind, PDO slot), none when that chip is not there; any other step, the still-pending chip of its level, else the first
 // still-pending chip of the row. -1 = none.
-// `spec`: the step is the PD spec stage's point, whose row has long been judged: a chip of any tone matches, and a point with no chip
-// of its own (a reset) matches none.
+// `spec`: the step is an interlude's point (identity probe, SVOOC ceiling), whose row has long been judged: a chip of any tone matches,
+// and a point with no chip of its own matches none.
 int pending_chip(const result_layout::RowTokens &rt, const ct::Step &st, bool spec = false) {
     const uint8_t kind = result_layout::kind_of(st.algorithm);
     int first = -1;
@@ -2741,23 +2436,12 @@ int pending_chip(const result_layout::RowTokens &rt, const ct::Step &st, bool sp
     }
     return first;
 }
-// The step the Running page names. In the PD spec stage the plan's index already stands on the next unit's first row, so the page
-// reads the engine's own point there (hardware 2026-11-23: the header and the outline named QC2 5 V through a PPS / AVS sweep).
-// The SuperVOOC ceiling stage is no step either: it keeps the family of the last finished row and carries no target. The identity
+// The step the Running page names. The SuperVOOC ceiling stage is no step either: it keeps the family of the last finished row and carries no target. The identity
 // probe is nobody's row (the last finished one can be another family's): no step, so no family label. nullptr = no step.
 const ct::Step *shown_step(const ct::Runner &runner, ct::Step &scratch) {
     const auto &steps = runner.steps();
     if (steps.empty()) return nullptr;
     switch (runner.interlude()) {
-    case ct::Interlude::Spec: {
-        const ct::SpecPoint sp = runner.spec_point();
-        scratch = ct::spec_step(sp);
-        for (const ct::Step &s : steps)   // the PDO word of the plan row at the point's position (the limit, the sweep's range)
-            if (s.group == ct::Group::Pd && !s.hunt && s.pos == sp.pos && s.pdo) { scratch.pdo = s.pdo; break; }
-        // No such row (PPS not picked, yet the stage walks its APDO): the word from the list the engine takes its levels from
-        if (const auto &caps = fusb302::caps(); !scratch.pdo && sp.pos && sp.pos <= caps.num_pdos) scratch.pdo = caps.pdos[sp.pos - 1u].raw;
-        return &scratch;
-    }
     case ct::Interlude::Probe: return nullptr;
     case ct::Interlude::Ceiling:
         scratch = runner.window_step();
@@ -2770,11 +2454,6 @@ const ct::Step *shown_step(const ct::Runner &runner, ct::Step &scratch) {
 // The step dot's row-relative token: the step the runner is on, Pending or Running, so the dot moves in the tick the index does.
 int running_token(const result_layout::RowTokens &rt, const result_layout::CompactRow &row, const ct::Runner &runner) {
     const auto &steps = runner.steps();
-    if (runner.interlude() == ct::Interlude::Spec) {
-        ct::Step pt;
-        const ct::Step *st = shown_step(runner, pt);
-        return st && result_layout::row_has(row, *st) ? pending_chip(rt, *st, true) : -1;
-    }
     if (runner.interlude() != ct::Interlude::None || runner.index() >= steps.size()) return -1;   // no step is under test
     const ct::Verdict v = steps[runner.index()].verdict;
     if (v != ct::Verdict::Running && v != ct::Verdict::Pending) return -1;
@@ -2883,10 +2562,6 @@ Win window_of(const ct::Runner &r, const ct::Step *st) {
     }
     if (const ct::WalkLive w = r.walk_live(); w.active) return {w.set_mv, r.band_now(), true, true, w.base_mv >= 0};
     if (st && il == ct::Interlude::None) return {static_cast<int>(st->mv), r.band_now(), runview::bounds_as_offsets(*st), true, false};
-    if (st && il == ct::Interlude::Spec && st->mv) {   // judged once the point has settled the way a row does (Runner::spec_settled)
-        const int t = st->mv, m = static_cast<int>(pd::spec::band_mv(st->mv));
-        return {t, {t - m, t + m, true}, runview::bounds_as_offsets(*st), true, r.spec_settled()};
-    }
     if (st && il == ct::Interlude::Ceiling) {
         const ct::PassBand b = ct::pass_band(*st);
         if (!b.centred) return {0, b, false, false, false};
@@ -2918,7 +2593,7 @@ void ChargerTestPage::paint_review() {
     }
     StrBuf<48> buf;
     // the PD spec stage's checks (Deep, K2_PDSPEC) are tests too
-    buf.put_u32(s_.summary_.runnable + s_.summary_.spec_checks).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
+    buf.put_u32(s_.summary_.runnable).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
     buf.clear();
     buf.put(kLevelItems[level_segment(s_.options_.level)]);
@@ -3098,19 +2773,13 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const ct::Runner &r = s_.runner_;
     const ctsweep::Live live = r.sweep_live();
     const ct::WalkLive w = r.walk_live();
-    ct::Step pt;
-    const ct::Step *st = shown_step(r, pt);
     const Win &wn = win_;   // latched with this model
     const ct::PassBand b = wn.b;
-    // A sweep point and a programmable spec point zoom on their set point like a fixed row (user, 2026-11-28: the +-100 mV bracket
-    // stays readable); the range position is the phase line's. Each point is a scale of its own, painted as the rezoom diff.
-    const bool spec = r.interlude() == ct::Interlude::Spec && st && st->mv;
-    const pd::Pdo apdo = spec && st->pdo && st->algorithm != ct::Algorithm::Pd3Fixed && st->algorithm != ct::Algorithm::Epr ? pd::decode_pdo(st->pdo) : pd::Pdo{};
-    const bool range = apdo.max_mv > apdo.min_mv;
+    // A sweep point zooms on its set point like a fixed row (user, 2026-11-28: the +-100 mV bracket stays readable); each point is a
+    // scale of its own, painted as the rezoom diff.
     kit::LadderModel m = ladder_.model();
     uint32_t key = ladder_key(r);
-    if (spec) key = mix_u32(mix_u32(key, st->pos), static_cast<uint32_t>(wn.target)) | 1u;   // the latched level the scale is built from
-    else if (live.active) key = mix_u32(key, static_cast<uint32_t>(wn.target)) | 1u;
+    if (live.active) key = mix_u32(key, static_cast<uint32_t>(wn.target)) | 1u;
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
         lad_key_ = key;
@@ -3138,7 +2807,7 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     } else if (b.hi >= b.lo) {   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a bracket alone
         m.band_lo = b.lo;
         m.band_hi = b.hi;
-        if (live.active || range) m.dec = 2;   // 20 mV points and an 11.02 V top: one decimals setting for the whole row
+        if (live.active) m.dec = 2;   // 20 mV points and an 11.02 V top: one decimals setting for the whole row
         if (b.centred && wn.target > 0) {
             m.mv[0] = static_cast<uint16_t>(wn.target);
             m.ink[0] = kFocus;
@@ -3156,15 +2825,15 @@ void ChargerTestPage::chip_text(StrBufBase &out) {
     const ct::Interlude il = r.interlude();
     if (hs_) { out.put(hs_); return; }
     if (r.steps().empty()) { out.put(K2_P("Starting")); return; }
-    if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il, r.spec_point()).view()); return; }
+    if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return; }
     if (line_n_ == 0) return;
     const int line = std::clamp(unit_line_, 0, static_cast<int>(line_n_) - 1);
     const auto ln = lines_[static_cast<size_t>(line)];
     result_layout::RowTokens rt;
     result_layout::row_tokens(layout_, ln.row(), r.steps(), r.sweep_view(), rt);
     const int tk = running_token(rt, layout_.rows[ln.row()], r);
-    const GridRowArgs ga{layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r.steps(), r.sweep_view(), nullptr,
-                         false, true, false, tk, -1};
+    const GridRowArgs ga{layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r.steps(), r.sweep_view(),
+                         true, false, tk, -1};
     kit::ResultRowSpec rs;
     build_grid_row(ga, line, grid_buf_, rs);
     std::string_view cell;
@@ -3295,10 +2964,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     const ct::WalkLive walk = r.walk_live();
     const int32_t vbus = ctx_.pm_online ? ctx_.pm.vbus_mv : -1;
     // the cells follow the runner (rebuilt only when its revision, step or walk moved); the outline moves at once
-    const ct::SpecPoint sp = r.spec_point();
-    const uint32_t at_key = il == ct::Interlude::Spec ? mix_u32(static_cast<uint32_t>(sp.what) + 1u, sp.what == ct::SpecWhat::Fixed ? sp.mv : sp.pos) | 0x80000000u
-                          : il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il)
-                                                      : static_cast<uint32_t>(r.index());
+    const uint32_t at_key = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
     const uint32_t key = mix_u32(mix_u32(mix_u32(r.revision()), at_key), walk.active ? 2u : 1u) | 1u;
     if (key != step_key_) {   // the model's, not the paint's: a relaid page (a screenshot) judges nothing anew
         step_key_ = key;
@@ -3380,11 +3046,11 @@ void ChargerTestPage::paint_running(uint32_t now) {
             t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
             pc = kCaution;
         } else {
-            runview::put_phase(t, r.state(), il, live.active, walk, sp, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
+            runview::put_phase(t, r.state(), il, live.active, walk, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
         }
         put_line(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
         t.clear();
-        const bool limited = st && (il == ct::Interlude::None || (il == ct::Interlude::Spec && st->mv));   // a spec level: its PDO's
+        const bool limited = st && il == ct::Interlude::None;
         const runview::Limit lim = limited ? runview::limit_of(*st) : runview::Limit{};
         if (limited) runview::put_limit(t, lim);
         const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
@@ -3480,8 +3146,6 @@ void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
                          std::span<const result_layout::CompactLine>(lines_.data(), line_n_),
                          r.steps(),
                          r.sweep_view(),
-                         nullptr,
-                         false,
                          false,   // no label: the chip names the unit
                          false,   // no focus
                          running_token(rt, layout_.rows[ln.row()], r),
@@ -3506,35 +3170,19 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     if (header) index += hdr_first_;
     const bool results = s_.stage_ == Stage::Results;
     if (index >= static_cast<int>(line_n_)) {
-        if (index < delta_row()) {   // a PD spec check: one wide cell, the number it measured
-            const int k = index - static_cast<int>(line_n_);
-            const size_t ci = spec_cell(k);
-            if (ci >= specsec::kCells) return;
-            const size_t ck = static_cast<size_t>(specsec::kOrder[ci]);
-            std::string_view shown;
-            const kit::Verdict v = spectext::cell_view(static_cast<int>(ck), s_.runner_.evidence().spec.cells[ci], spec_txt_, shown);
-            strpack::assign_sv(out.label, spectext::label(static_cast<pdspec::Check>(ck)));
-            out.cells[0] = {v, shown, {}};
-            out.section = specsec::section_start(ci) || k == 0;
-        } else {
-            StrBuf<12> t;
-            t.put_u32(static_cast<uint32_t>(s_.delta_n_)).put(K2_P(" changed"));
-            put_clip(grid_buf_.txt[0][0], t.view());
-            out.label = K2_PSV("Changes");
-            out.cells[0] = {kit::Verdict::None, grid_buf_.txt[0][0], {}};
-            out.section = spec_n() > 0;
-        }
+        StrBuf<12> t;
+        t.put_u32(static_cast<uint32_t>(s_.delta_n_)).put(K2_P(" changed"));
+        put_clip(grid_buf_.txt[0][0], t.view());
+        out.label = K2_PSV("Changes");
+        out.cells[0] = {kit::Verdict::None, grid_buf_.txt[0][0], {}};
         out.n = 1;
         out.focus = results && s_.selection_ == index;
         return;
     }
-    const bool spec_b = (results || header) && s_.runner_.evidence().spec.shown();
     const GridRowArgs ga{layout_,
                          std::span<const result_layout::CompactLine>(lines_.data(), line_n_),
                          s_.runner_.steps(),
                          s_.runner_.sweep_view(),
-                         &s_.runner_.spec_apdo(),
-                         spec_b,
                          header,
                          results,
                          -1,
@@ -3757,45 +3405,6 @@ void ChargerTestPage::paint_detail() {
     }
 }
 
-// One PD spec check's detail: the seven rows the old Spec page showed (verdict, worst, limit, count, fails, place, penalty) in a
-// KvTable from the body top. The limit, the count and the place are what the cell kept (a restored cell from an old journal reads "-").
-// K2_SPECROWS builds list the check's transitions instead when it has two or more (a band, then one row each).
-void ChargerTestPage::paint_spec_detail() {
-#if K2_SPECROWS
-    if (spec_list_on()) {   // the check's transitions: the verdict band, then one row each (PLUS / MINUS scroll)
-        if (detail_step_ == 0) {
-            const Surface &c = ctx_.content;
-            if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 36, true)) return;
-            const bool fail = spec_list_.fails != 0;
-            StrBuf<20> cnt;
-            if (fail) cnt.put_u32(spec_list_.fails).put(" of ").put_u32(spec_list_.n).put(K2_P(" fail"));
-            else cnt.put_u32(spec_list_.n).put(K2_P(" within limit"));
-            draw_band(c, fail ? kit::Verdict::Fail : kit::Verdict::Pass, fail ? "FAIL" : "PASS", false, cnt.view());
-            detail_step_ = 1;
-        }
-        paint_list();
-        return;
-    }
-#endif
-    if (laid_) return;
-    pdspec::Check chk;
-    specsec::Cell cell;
-    if (!spec_open(chk, cell)) { laid_ = true; return; }
-    constexpr kit::KvLayout kSpecDet{kit::kBodyY, kit::kRowH, 6, nullptr, nullptr, kit::kKvValueX, 18, Align::Left};
-    PaintBudget *const pbg = ctx_.budget;
-    while (detail_step_ < spectext::kDetailRows) {
-        if (pbg && !pbg->admit(2800, true)) return;
-        StrBuf<20> v;
-        uint16_t color = kText;
-        spectext::detail_value(detail_step_, static_cast<int>(chk), cell, v, color);
-        std::string_view key;
-        strpack::assign_sv(key, spectext::kDetailKeys[detail_step_]);
-        kit::kv_row(ctx_.content, kSpecDet, kit::kv_row_y(kSpecDet, detail_step_), key, v.view(), color);
-        ++detail_step_;
-    }
-    laid_ = true;
-}
-
 void ChargerTestPage::paint_resume() {
     const Surface &c = ctx_.content;
     PaintBudget *const pbg = ctx_.budget;
@@ -3881,7 +3490,6 @@ void ChargerTestPage::update(uint32_t now) {
     case Stage::Running: paint_running(now); break;
     case Stage::Results: paint_results(); break;
     case Stage::Detail: paint_detail(); break;
-    case Stage::SpecDetail: paint_spec_detail(); break;
     case Stage::Resume: paint_resume(); break;
     default: paint_list(); break;
     }
@@ -3896,7 +3504,7 @@ bool ChargerTestPage::on_event(Event e) {
     if (s_.stage_ == Stage::Running && (e.button == Button::Plus || e.button == Button::Minus)) return true;
     const bool long_ok = e.press == Press::Long && e.button == Button::Ok;
     // Long OK on the Results / Detail is Share: the run's report card as QR (a card exists once the run is saved).
-    if (long_ok && (s_.stage_ == Stage::Results || s_.stage_ == Stage::Detail || s_.stage_ == Stage::SpecDetail) && !s_.runner_.busy() && s_.card_no_ != 0) {
+    if (long_ok && (s_.stage_ == Stage::Results || s_.stage_ == Stage::Detail) && !s_.runner_.busy() && s_.card_no_ != 0) {
         share_card();
         return true;
     }
@@ -3939,7 +3547,6 @@ bool ChargerTestPage::on_event(Event e) {
         case Stage::Steps: set_stage(Stage::Results, results_row_); break;
         case Stage::Detail: set_stage(Stage::Steps, s_.detail_row_); break;
         case Stage::Changes: set_stage(Stage::Results, delta_row()); break;
-        case Stage::SpecDetail: set_stage(s_.spec_back_steps_ ? Stage::Steps : Stage::Results, s_.detail_row_); break;
         default: set_stage(Stage::Algorithms, kPresetFirst); break;
         }
         update(ctx_.now);
@@ -3952,7 +3559,7 @@ bool ChargerTestPage::on_event(Event e) {
             update(ctx_.now);
             return true;
         }
-        if (s_.stage_ == Stage::Detail || (s_.stage_ == Stage::SpecDetail && !spec_list_on())) return true;
+        if (s_.stage_ == Stage::Detail) return true;
         const int dir = e.button == Button::Plus ? 1 : -1;
         if (s_.stage_ == Stage::Results) {   // the cursor steps unit by unit: a wrapped row's later lines are skipped (the PD block's lines are not)
             int i = s_.selection_ + dir;
@@ -4040,16 +3647,9 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         }
         break;
     case Stage::Changes: set_stage(Stage::Results, delta_row()); break;
-    case Stage::SpecDetail: set_stage(s_.spec_back_steps_ ? Stage::Steps : Stage::Results, s_.detail_row_); break;
     case Stage::Results:
         if (s_.selection_ >= delta_row()) {
             if (s_.delta_n_) set_stage(Stage::Changes);
-        } else if (s_.selection_ >= static_cast<int>(line_n_)) {   // a PD spec check opens its detail
-            s_.detail_index_ = static_cast<int>(spec_cell(s_.selection_ - static_cast<int>(line_n_)));
-            s_.detail_row_ = s_.selection_;
-            s_.spec_pos_ = 0;
-            s_.spec_back_steps_ = false;
-            set_stage(Stage::SpecDetail);
         } else {
             int fam = -2;
             const auto &row = layout_.rows[lines_[static_cast<size_t>(s_.selection_)].row()];
@@ -4065,7 +3665,6 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
                 // a PD line opens the steps behind its chips (a range with its sweep, fixed levels), a folded row its units
                 s_.result_line_ = row.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps())
                                                                                      : pick_line(s_.selection_);
-                s_.spec_range_ = s_.result_line_.pos;           // ... and a range line its spec checks
                 s_.result_row_ = row;   // the Xiaomi row its hunt steps, the others their family
                 char dec[sizeof s_.result_label_];
                 const std::string_view lbl = strpack::unpack(row.kind == result_layout::CompactKind::Pd ? result_layout::line_word(s_.result_line_, s_.runner_.steps())
@@ -4081,15 +3680,6 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             s_.detail_index_ = index;
             s_.detail_row_ = s_.selection_;
             set_stage(Stage::Detail);
-        } else if (const specsec::Apdo *p = spec_range()) {   // a range's spec check: its summary, BACK returns here
-            const int k = s_.selection_ - static_cast<int>(counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line()).total);
-            if (k >= 0 && k < range_spec_n()) {
-                s_.spec_pos_ = p->pos;
-                s_.spec_slot_ = static_cast<uint8_t>(specsec::slot_at(p->avs, static_cast<size_t>(k)));
-                s_.spec_back_steps_ = true;
-                s_.detail_row_ = s_.selection_;
-                set_stage(Stage::SpecDetail);
-            }
         }
         break;
     case Stage::Detail: set_stage(Stage::Steps, s_.detail_row_); break;
@@ -4114,15 +3704,11 @@ Strip ChargerTestPage::labels() const {
         case Stage::Waiting: break;   // BACK reads Stop
         case Stage::Results:
             ok = s_.selection_ >= delta_row() ? (s_.card_no_ != 0 ? sl::DiffShare : sl::Diff)
-               : s_.selection_ >= static_cast<int>(line_n_) ? (s_.card_no_ != 0 ? sl::OpenShare : sl::Open)
-                                                            : (s_.card_no_ != 0 ? sl::StepsShare : sl::Steps);
+               : (s_.card_no_ != 0 ? sl::StepsShare : sl::Steps);
             break;
         case Stage::Changes: ok = sl::View; break;
         case Stage::Steps: ok = sl::Open; break;
         case Stage::Detail: ok = s_.card_no_ != 0 ? sl::StepsShare : sl::Steps; break;
-        case Stage::SpecDetail:
-            ok = s_.spec_back_steps_ ? (s_.card_no_ != 0 ? sl::StepsShare : sl::Steps) : (s_.card_no_ != 0 ? sl::ResultsShare : sl::Results);
-            break;
         case Stage::Resume: ok = sl::Resume; break;
         case Stage::Running: ok = sl::View; break;
         default: break;   // Identity / Ask are retired
@@ -4130,7 +3716,7 @@ Strip ChargerTestPage::labels() const {
     }
     Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
     if (s_.stage_ != Stage::Running && s_.stage_ != Stage::Results) l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
-    if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Detail || (s_.stage_ == Stage::SpecDetail && !spec_list_on()) || s_.stage_ == Stage::Waiting ||
+    if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Detail || s_.stage_ == Stage::Waiting ||
         s_.stage_ == Stage::Running) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;
         l[Button::Plus] = sl::None;

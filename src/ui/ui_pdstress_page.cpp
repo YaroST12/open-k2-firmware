@@ -9,6 +9,7 @@
 #include "k2/core/scratch.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pdstress/pdstress_store_hw.hpp"
+#include "k2/ui/charger_line.hpp"
 #include "k2/ui/home_model.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -195,33 +196,6 @@ std::size_t saved_reader(void *ctx, std::size_t off, std::span<std::uint8_t> out
 void live_fill(void *ctx, std::size_t off, std::span<std::uint8_t> out) {
     const std::size_t n = static_cast<const PdStressSession *>(ctx)->result_read(off, out);
     std::fill(out.begin() + static_cast<std::ptrdiff_t>(n), out.end(), std::uint8_t{0});
-}
-
-// The source list in one line: the highest fixed level with its current, then the widest PPS range's top ("PD 20V5A PPS 21V").
-template <std::size_t N>
-void put_charger(StrBuf<N> &s, const pd::SourceCaps &caps) {
-    const pd::Pdo *fixed = nullptr, *pps = nullptr;
-    for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) {
-        const pd::Pdo &p = caps.pdos[i];
-        if (p.type == pd::PdoType::Fixed && (!fixed || p.max_mv > fixed->max_mv)) fixed = &p;
-        if (p.type == pd::PdoType::Pps && (!pps || p.max_mv > pps->max_mv)) pps = &p;
-    }
-    char t[12];
-    StrBuf<24> line;
-    if (fixed) {
-        line.put("PD ").put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_mv))}).put_char('V');
-        line.put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_ma))}).put_char('A');
-    }
-    if (pps) {
-        if (fixed) line.put_char(' ');
-        line.put("PPS ").put({t, static_cast<std::size_t>(home::fmt_level(t, pps->max_mv))}).put_char('V');
-    }
-    if (line.view().size() > kReviewKv.value_chars && fixed) {   // a 3.25 A level and a PPS range: the current goes
-        line.clear();
-        line.put("PD ").put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_mv))}).put_char('V');
-        if (pps) line.put(" PPS ").put({t, static_cast<std::size_t>(home::fmt_level(t, pps->max_mv))}).put_char('V');
-    }
-    s.put(line.view());
 }
 
 }  // namespace
@@ -582,7 +556,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
     put_kv(kReviewKv, 2, 2, kPaceNames[std::min<unsigned>(k.pace, 2)], kText, 0, spent, kUnbounded);
     t.clear();
     const pd::SourceCaps &caps = fusb302::caps();
-    if (caps.valid) put_charger(t, caps);
+    if (caps.valid) put_charger_line(t, caps, kReviewKv.value_chars);
     put_kv(kReviewKv, 3, 3, t.view().empty() ? std::string_view{kFooters[kNoCaps]} : t.view(), t.view().empty() ? kDim : kText, 0, spent,
            kUnbounded);
     t.clear();

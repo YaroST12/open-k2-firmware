@@ -31,6 +31,9 @@
 #if K2_PDSTRESS
 #include "k2/ui/ui_pdstress_page.hpp"
 #endif
+#if K2_PDSPEC
+#include "k2/ui/ui_pdspec_page.hpp"
+#endif
 #include "k2/ui/ui_diagnosis.hpp"
 #include "k2/ui/ui_battery.hpp"
 #include "k2/ui/ui_connection.hpp"
@@ -97,6 +100,9 @@ inline constexpr std::size_t kLongestMenuChain =
 #if K2_PDSTRESS
               arena_bytes<ConnectionPage, PdStressPage>(),
 #endif
+#if K2_PDSPEC
+              arena_bytes<ConnectionPage, PdSpecPage>(),
+#endif
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, BlackBoxPage, SharePage>(), arena_bytes<BlackBoxPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
@@ -112,6 +118,9 @@ inline constexpr std::size_t kLongestMenuChain =
 #endif
 #if K2_PDSTRESS
               , arena_bytes<ToolsPage, PdStressPage>()
+#endif
+#if K2_PDSPEC
+              , arena_bytes<ToolsPage, PdSpecPage>()
 #endif
               });
 inline constexpr std::size_t kLongestChain = kLargestBase + kLongestMenuChain;   // the deepest rotation page + the deepest menus
@@ -270,6 +279,10 @@ public:
     // The PD Stress page while Menu::PdStress is on the stack, else nullptr (host tests).
 #if K2_PDSTRESS
     PdStressPage *pd_stress_page() const { return find<PdStressPage>(Menu::PdStress); }
+#if K2_PDSPEC
+    CardsPage *cards_page() const { return find<CardsPage>(Menu::Cards); }   // host tests
+    PdSpecPage *pd_spec_page() const { return find<PdSpecPage>(Menu::PdSpec); }   // the PD Spec page while Menu::PdSpec is on the stack (host tests)
+#endif
 #endif
     // The open PD diagnosis page (host tests); it exists only while Menu::Diagnosis is on the stack.
     const DiagnosisPage &diagnosis_page() const { return *find<DiagnosisPage>(Menu::Diagnosis); }
@@ -380,12 +393,6 @@ public:
         return true;
     }
     uint8_t charger_test_svooc_cap() const { return static_cast<uint8_t>(charger_test_.svooc_cap()); }
-    void charger_test_spec_apdo(pdspec::Check c, const pdspec::Meas& m) { charger_test_.spec_apdo(c, m); }
-    void charger_test_spec_apdo_clear() { charger_test_.spec_apdo_clear(); }
-#if K2_SPECROWS
-    uint16_t charger_test_spec_rows_len() const { return charger_test_.spec_rows_len(); }
-    size_t charger_test_spec_rows_read(uint16_t off, std::span<uint8_t> out) const { return charger_test_.spec_rows_read(off, out); }
-#endif
     uint8_t charger_test_cursor() const { return static_cast<uint8_t>(charger_test_.cursor()); }
     uint8_t charger_test_stage() const { return static_cast<uint8_t>(charger_test_.stage()); }
     int charger_test_step_index(int row) const { return charger_test_.listed_step(row); }

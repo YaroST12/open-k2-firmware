@@ -193,11 +193,14 @@ MiSection read_mi(std::span<const std::uint8_t> blob) {
     return r.bad ? MiSection{} : m;
 }
 
-std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
-                  const specsec::Apdos* apdo, ctsweep::Depth depth) {
+// One writer for both entry points: the firmware's build() never carries a spec part (the PD spec stage left the charger test), the
+// tests' build_with_spec() does, so the decoder keeps its coverage. The spec branch of the first is compiled out.
+template <bool WithSpec>
+static std::size_t build_impl(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
+                              const specsec::Result* spec, const specsec::Apdos* apdo, ctsweep::Depth depth) {
     if (out.size() < kMaxBlob) return 0;
     const bool deep = c.level == ct::Level::Deep;
-    const bool has_spec = deep && ev.spec.end != specsec::End::NotRun, has_sv = deep && ev.svooc_end != 0;
+    const bool has_spec = WithSpec && deep && spec && spec->end != specsec::End::NotRun, has_sv = deep && ev.svooc_end != 0;
     const ctsweep::RowView* lo[kMaxRanges] = {};
     const ctsweep::RowView* hi[kMaxRanges] = {};
     unsigned mask = 0;
@@ -220,8 +223,8 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
         w.put(std::min<unsigned>(ev.svooc_vmax_mv / 100u, 511), 9);
         w.put(std::min<unsigned>(ev.svooc_stop_ms / 100u, 1023), 10);
     }
-    if (has_spec) {
-        const specsec::Result& r = ev.spec;
+    if constexpr (WithSpec) if (has_spec) {
+        const specsec::Result& r = *spec;
         w.put(static_cast<unsigned>(r.end), 3);
         w.put(std::min<unsigned>(r.why, 63), 6);
         w.put(r.unconfirmed, 1);
@@ -274,6 +277,16 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
     out[0] = static_cast<std::uint8_t>(w.pos & 0xFFu);
     out[1] = static_cast<std::uint8_t>(w.pos >> 8);
     return 2u + (w.pos + 7u) / 8u;
+}
+
+std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
+                  ctsweep::Depth depth) {
+    return build_impl<false>(c, steps, ev, sweep, out, nullptr, nullptr, depth);
+}
+
+std::size_t build_with_spec(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
+                            const specsec::Result& spec, const specsec::Apdos* apdo, ctsweep::Depth depth) {
+    return build_impl<true>(c, steps, ev, sweep, out, &spec, apdo, depth);
 }
 
 }  // namespace k2::report_card::deep

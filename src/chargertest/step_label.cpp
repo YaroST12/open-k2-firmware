@@ -111,18 +111,7 @@ Text params(const ct::Step& s, const ct::Step* prev) {
     return t;
 }
 
-Text spec_label(const ct::SpecPoint& p) {
-    if (p.what == ct::SpecWhat::HardReset || p.what == ct::SpecWhat::None || !p.mv) {
-        Text t;
-        Out o{t};
-        o.put(p.what == ct::SpecWhat::HardReset ? K2_P("Hard Reset") : K2_P("PD spec"));
-        return t;
-    }
-    return label(ct::spec_step(p));
-}
-
-Text interlude_label(ct::Interlude i, const ct::SpecPoint& p) {
-    if (i == ct::Interlude::Spec) return spec_label(p);
+Text interlude_label(ct::Interlude i) {
     Text t;
     Out o{t};
     o.put(i == ct::Interlude::Probe ? K2_P("Charger ID") : i == ct::Interlude::Ceiling ? K2_P("SVOOC ceiling") : "");

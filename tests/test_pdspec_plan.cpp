@@ -468,7 +468,7 @@ void caps_rules_sbs() {
     const CapsRules r = caps_rules({&sbs, nullptr, 0, 0, false});
     CHECK_EQ(int(r.pdp_w), 100);
     CHECK_COND(!r.pdp_ext);
-    check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): a note
+    check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): a fail from R3.2
     check_find(r.f[1], 8, 7, 100);    // AVS 15-20 V 3 A, the 20 V fixed PDO says 5 A
     check_find(r.f[2], 1, 6, 9);      // a 9 V Prog at 100 W (Table 3.4 "-")
     CHECK_EQ(int(r.f[3].skip), int(Skip::NoEpr));
@@ -479,7 +479,7 @@ void caps_rules_sbs() {
     CHECK_COND(caps_word(Check::PdpEpr, 0) == nullptr);
     // Revision gating like the PDO order: a fail from a reported R3.2 on, else a note.
     for (std::size_t i = 0; i < 3; ++i) {
-        CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(i == 0 ? Verdict::Unverified : Verdict::Fail));   // an optional voltage: a note
+        CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(Verdict::Fail));   // an optional voltage too (user, 2026-11-28)
         CHECK_EQ(int(caps_verdict(r, i, rev(3, 1))), int(Verdict::Unverified));
         CHECK_EQ(int(caps_verdict(r, i, pd::Revision{})), int(Verdict::Unverified));
     }
@@ -487,8 +487,11 @@ void caps_rules_sbs() {
     CHECK_EQ(m.lo, 100);
     CHECK_EQ(m.hi, 0);
     CHECK_EQ(caps_meas(r, 1, rev(3, 1)).hi, kCapsNote);
-    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8);
-    // The optional note never hides a judged bit of the same check: 2 | 8 and 4 fail on R3.2, both bits kept, a note below it.
+    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 0);
+    CHECK_EQ(caps_meas(r, 0, rev(3, 1)).hi, kCapsNote);
+    CHECK_EQ(caps_meas(r, 0, pd::Revision{}).hi, kCapsNote);
+    CHECK_EQ(caps_soft(Check::PdpFixed), 0);
+    // Bits together: 2 | 8 and 4 fail on R3.2, both bits kept, a note below it.
     for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
         CapsRules x = r;
         x.f[0].bits = bits;
@@ -590,7 +593,7 @@ void caps_rules_epr() {
     const auto e = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000),
                         wf(28000, 5000), weavs(15000, 28000, 140)});
     CapsRules r = caps_rules({&s, &e, 100, 140, true});
-    check_find(r.f[0], 8, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5): a note
+    check_find(r.f[0], 8, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5): a fail from R3.2
     CHECK_EQ(int(r.f[1].skip), int(Skip::NoAvs));
     check_find(r.f[2], 1, 6, 9);
     check_find(r.f[3], 0, 0, 0);
@@ -669,12 +672,12 @@ void caps_rules_r33() {
     const auto g45 = spr({k5, wf(9000, 2220), wsavs(0, 0), wpps(5000, 11000, 2200)});
     CHECK_EQ(with(g45, rev(3, 2), false, 40).f[2].bits, 2);   // Table 3.4: at least 3 A at 27-45 W
     CHECK_EQ(with(g45, rev(3, 3), false, 40).f[2].bits, 0);
-    // Decision 2 (R3.1 10.2.3.1): an optional 12 V on an EPR-capable source is a note, R3.1 included.
+    // An optional 12 V on an EPR-capable source (R3.1 10.2.3.1, R3.2 3.2.5.1 item 5): a note below R3.2, a fail from it.
     const auto e12 = spr({wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000)});
     r = with(e12, rev(3, 1));
     check_find(r.f[0], 8, 3, 12);
     CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Unverified));
-    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 3))), int(Verdict::Unverified));
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 3))), int(Verdict::Fail));
 }
 
 // R3.3 6.5.18: an EPR source with no EPR object (20 V only, 3.2.5.3) needs no padding and no EPR AVS; with an EPR PDO the AVS stays due.

@@ -145,7 +145,7 @@ static void test_phase_words_fit() {
     CHECK_STR(runview::phase_word(S::Holding, ct::Interlude::None, true), "Sweep");
     CHECK_STR(runview::phase_word(S::Releasing, ct::Interlude::None, false), "Release");
     CHECK_STR(runview::phase_word(S::Baseline, ct::Interlude::Probe, false), "Charger ID");
-    for (int s = 0; s <= int(S::Spec); ++s)
+    for (int s = 0; s <= int(S::Ceiling); ++s)
         for (const bool sw : {false, true}) CHECK_EQ(text_cells(runview::phase_word(S(s), ct::Interlude::None, sw)) <= runview::kPhaseCells, true);
 }
 
@@ -167,9 +167,9 @@ static void test_walk_phase_and_scale() {
     CHECK_EQ(runview::sweep_pct(5000, 5000, 5000), 100);
     CHECK_EQ(runview::sweep_pct(5000, 11000, 0), -1);
     CHECK_EQ(runview::sweep_pct(5000, 11000, 12000), 100);
-    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, true, {}, {}, 53); }).c_str(), "Sweep 53%");
-    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, {}, {}, -1); }).c_str(), "Sweep");
-    CHECK_EQ(text_cells(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, {}, {}, 100); })) <= size_t(runview::kPhaseCells), true);
+    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, true, {}, 53); }).c_str(), "Sweep 53%");
+    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, {}, -1); }).c_str(), "Sweep");
+    CHECK_EQ(text_cells(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, {}, 100); })) <= size_t(runview::kPhaseCells), true);
     {   // the zoomed window keeps the set point and its +-100 mV bracket in the middle, whatever the point
         const ct::PassBand b{7300, 7500, true};
         const runview::Scale z = runview::ladder_scale(7400, b);

@@ -1,11 +1,11 @@
 # PD Spec Check
 
-**Opt-in build: `K2_PDSPEC=1`** (`make docker-build K2_PDSPEC=1`, `make gate K2_PDSPEC=1`; off by default because of the flash
-budget, `include/k2/core/build_config.h`). The host tests always build it.
+**Build: `K2_PDSPEC=1`** (the default since 2026-11-19; `make docker-build K2_PDSPEC=0` leaves it out, `include/k2/core/build_config.h`). The
+host tests always build it.
 
-**Second opt-in: `K2_SPECROWS=1`** (needs `K2_PDSPEC=1`; off by default since 2026-11-17) adds the per-transition list described under
-"Deep run" (the engine's rows, the list detail page, the journal's `/jr/spt.rec`, the remote `0x0B [8]` form). Without it each check's
-detail page is the summary table. The host tests run both ways (`make test`, `make test-specrows`).
+**Opt-in: `K2_SPECROWS=1`** (needs `K2_PDSPEC=1`; off by default since 2026-11-17) adds the engine's per-transition rows and the remote `0x0B [8]`
+form. The Tools > PD Spec page does not read the rows (its Detail is the summary table), so the form now answers total 0. The host tests
+run both ways (`make test`, `make test-specrows`).
 
 PD Spec Check runs a no-load conformance pass over the attached PD charger: it steps the charger through every pair of its fixed levels,
 up and down, sweeps its PPS and SPR AVS outputs (PPS 20 / 100 / 500 mV steps, AVS 100 / 500 / 1000 mV, then the slams from the
@@ -16,9 +16,10 @@ counted events; PD Spec Check is polite and judges every measurement against a n
 
 Source of truth: `include/k2/pdspec/` (`plan.hpp` the levels and the walk, `analyze.hpp` the capture analysis, `engine.hpp` the
 state machine over an `Env` seam, `result.hpp` the checks, limits, weights and the result blob), the limits in
-`include/k2/pd/pd_spec_timing.hpp`, the session glue `include/k2/ui/pd_spec_session.hpp` + `src/ui/ui_pdspec.cpp`, the Deep charger-test section
-`include/k2/chargertest/spec_section.hpp`, the host side `tools/pd_spec.py`, `tools/pdspec_blob.py` and `k2_remote pd-spec`. There is no
-spec-check page on the K2 any more (removed 2026-11-16): the checks run as a stage of a Deep charger test, right after its PD unit ("Deep run" below).
+`include/k2/pd/pd_spec_timing.hpp`, the session glue `include/k2/ui/pd_spec_session.hpp` + `src/ui/ui_pdspec.cpp`, the tool's check list and card section
+`include/k2/chargertest/spec_tool.hpp` + `spec_section.hpp`, the page `include/k2/ui/ui_pdspec_page.hpp` + `src/ui/ui_pdspec_page.cpp`, the host side
+`tools/pd_spec.py`, `tools/pdspec_blob.py` and `k2_remote pd-spec`. On the K2 the checks are **Tools > PD Spec** (its own page since
+2026-11-28; "Use" below). The charger test's Deep level no longer runs them.
 
 ## What it is and is not
 
@@ -143,7 +144,7 @@ measured on every move.
 ### Programmable sweep
 
 The windows come from the source's SPR PPS and SPR AVS APDOs (`plan.hpp` `Prog`, at most 4; the standalone run sweeps no EPR AVS,
-a Deep run adds the one it reached, see "Deep run"). Each window
+the Deep spec stage that added the EPR AVS one is gone). Each window
 runs four passes, each from the window's minimum up to its maximum and back down to the minimum (`Sweep`):
 
 | Pass (class) | PPS | AVS |
@@ -213,8 +214,8 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
   PDP / 20 up to 3 A, 5 A only with a 5 A cable and not from an EPR source in SPR mode, so a >3 A 20 V offer limited by the cable is
   not a fail); a Table 3.1 voltage the Max PDP has no place for (`20V not allowed`, e.g. 20 V at 45 W or less): a fail from an R3.2
   source. An optional voltage (one not in Table 3.1) above 9 V, above the top required voltage, or from an EPR-capable source
-  (3.2.5.1 items 1, 3 and 5) reads `12V optional`: **a note at every revision** (user decision 2026-11-28: item 1 reads as a note),
-  never a fail. A judged bit beside it still fails the check and names the cell; the detail's Count then reads `1, 1 note`.
+  (3.2.5.1 items 1, 3 and 5) reads `12V optional`: **a fail from a reported R3.2** (user decision 2026-11-28, replacing "a note at every revision"), a note
+  below R3.2 or with no Revision heard. It is a caps finding, so it asks the Revision like the others.
 - `pdp_avs`: `no 15V fixed`, `max V want 20V` (15 V up to 45 W, else 20 V; the 15-20 V current field is 0 when the maximum is 15 V),
   `9-15V want 3A` / `15-20V want 5A` (the fixed PDO's current). No SPR AVS: skipped ("no AVS").
 - `pdp_pps`: `9V Prog barred` (9 V Prog only between 15 and 45 W, 15 V between 27 and 60 W, 20 V above 45 W; the Prog is the APDO's
@@ -226,7 +227,7 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
 
 Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above); the lowest bit set names the cell
 (the grid, the detail's Worst, the footer), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
-whole watts). No bit set reads `fits PDP`. The optional-voltage bit (8, `caps_soft`) is the highest of `pdp_fixed`: on R3.2 it alone
+whole watts). No bit set reads `fits PDP`. A word with rev 0 (`caps_soft`: only `pdp_pps` bit 8 now) is the highest bit of its check: it alone
 gives hi = 8 (value <= hi passes, a note), any other bit gives hi = 0. Each word names the first revision that makes it a fail (`CapsWord::rev`; 0 = a note at every revision, `caps_soft`): from a
 source reporting that revision or later a finding fails, else it is a note (unverified, no penalty; the footer names the word's own
 revision, "AVS PDP: note, R3.2 rule", "PPS PDP: note, R3.3 rule"; host tools: "(a fail from PD R3.3 on)", "(a note at every
@@ -245,7 +246,7 @@ revision)"). They take part in the one Get_Revision the order check may send; a 
   current passes on either basis, the Max PDP or the Port Reported PDP (Table 3.4 note 1, the largest fixed PDO in whole watts); a
   missing 15 V / 20 V fixed PDO at a Present PDP of 15-27 W is not judged (Table 3.2 note 4: required of an EPS only); an EPR list with
   no EPR object at all is in order (6.5.18 items 2-3, 3.2.5.3: a 100 W EPR source may stay at 20 V).
-- Optional fixed voltages stay a note at every revision (R3.2 3.2.5.1; R3.1 10.2.3.1 already bars them on an EPR source).
+- Optional fixed voltages fail from a reported R3.2 (3.2.5.1; R3.1 10.2.3.1 already bars them on an EPR source), a note below it.
 - Not judged (candidates): SPR AVS required of every EPS (Table 3.1 note 3; the K2 cannot tell an EPS from the caps), the Fixed
   PDO power order (3.2.1 item 2, a R3.2 rule not yet checked), the first caps' 5 V current against Rp (3.2.1 item 5), the periodic
   Source_Capabilities of the Update Capabilities ECN, tSrcTransition and the transition-requirement ECNs (timing), Source_Info PDP
@@ -254,9 +255,9 @@ revision)"). They take part in the one Get_Revision the order check may send; a 
 judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
 
 Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS
-5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V optional` (PDO 3, note), `9V Prog barred` (PDO 6), `15-20V want 5A` (PDO 7). UGREEN 65 W
+5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V optional` (PDO 3, a fail from R3.2), `9V Prog barred` (PDO 6), `15-20V want 5A` (PDO 7). UGREEN 65 W
 (SCEDB 65 W): fixed and AVS fit, `9V Prog barred` (PDO 5). Anker 60 W (PPS 3.3-16 V 3 A): `15V Prog barred` (PDO 5). A 140 W EPR
-brick (5/9/12/15 V, 20 V 5 A, PPS 5-11 / 5-21 V 5 A, EPR 28 V 5 A, EPR AVS 140 W): `12V optional` (an EPR source, note), `9V Prog
+brick (5/9/12/15 V, 20 V 5 A, PPS 5-11 / 5-21 V 5 A, EPR 28 V 5 A, EPR AVS 140 W): `12V optional` (an EPR source, a fail from R3.2), `9V Prog
 barred`, EPR caps fit.
 
 The section record grew to 131 B (32 cells); the detail is split: `/jr/spd.rec` keeps the first 28 cells (224 B, remote `0x0B [7, off]`),
@@ -333,59 +334,31 @@ and leaves VBUS at 0 V, and a second run needs `pd attach` again (hardware 2026-
 
 ## Use
 
-On the K2 the checks are part of the charger test's **Deep** level (a K2_PDSPEC build; the default image has no spec stage and its Deep
-run is unchanged). The full six-family run, with the keep-alive, Hard Reset and detach checks, is the standalone tooling below
-(`pd_spec.py`, `k2_remote pd-spec`, the web Spec check page).
+On the K2 the checks are **Tools > PD Spec**. The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
+slams, the keep-alive silences, the K2's Hard Reset and the detach gap. START waits for the charger to show its PD source caps (the Waiting page) and the port must carry no load; a K2 powered by the
+charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tooling below (`pd_spec.py`, `k2_remote pd-spec`, the web Spec check page)
+starts the same run.
 
-### Deep run
+The charger test's Deep level no longer runs the checks (until 2026-11-28 it ran a polite 32-check stage after its PD unit; the stage, its
+Running rows, its grid section and the journal's spec rows are gone; see `docs/CHARGER_TEST_FLOW.md`).
 
-Light, Medium and Deep stay the three levels. A Deep run runs the engine once more, right after its PD unit (its contract back at a settled 5 V, the charger asked who it is, before the unit's detach; `State::Spec` in the charger-test
-`Runner`, `Env::spec_start / spec_stop / spec_collect / spec_done`; the session glue is `ChargerTestSession` in
-`src/ui/ui_charger_test.cpp`, which drives `PdSpecSession::start_in_test()`). The Review page of a Deep run names the stage and counts it
-in the plan's steps; the Running footer reads "PD spec ..." while it goes.
-
-It is a polite, no-load conformance run: nothing in it lies to the charger or asks above what the charger advertised.
-
-- **Runs:** the Transitions family (fixed level pairs, up and down) and PPS / AVS (sweeps and slams inside each advertised APDO range),
-  plus the Source reset observer (it only watches). The engine families mask is `0x03`. The result is 32 checks (`specsec::kOrder`; `pdo_order` is the 28th, the caps power rules 29-32).
-- **One pass per APDO** (`docs/agents/prog-unify.md`): before the stage, the run's own PPS / AVS moves feed the engine. Each 100 mV
-  deep-sweep point after the first (PPS class 1, AVS class 0), each step-walk level after the base (class 0) and each range row that
-  moves within its APDO (judged as a slam) is captured and judged by the same per-move judge (`pdspec/prog_judge.hpp`,
-  `Engine::judge_test_move`) into the same aggregates. An SPR window whose sweep was handed over whole (3 of 4 points judged) runs
-  only its cover pass, its slams and Get_PPS_Status asks in the stage; any other window runs its full passes. Not fed: the sweep's
-  part below 5 V (it runs after the stage), a K2 powered by the charger. The standalone `pd-spec` runs are unchanged (SPR windows only).
-- **Cover pass** (`plan.hpp` `make_cover_sweep`, 2026-11-19): a covered window judges again what the sweep cannot give: three large
-  steps up from the minimum and back down (500 mV PPS, 1 V AVS: down-steps, the vPpsSmallStep / vAvsSmallStep boundary), then five
-  resolution steps onto each end (20 mV PPS, 100 mV AVS; down onto the minimum, up onto the maximum), then the slams. Engine Sim,
-  whole stage: IQ4 20.4 -> 26.3 s, FH22 34.2 -> 46.3 s, Xiaomi bank 11.4 -> 17.3 s.
-- **EPR AVS** (`kOptEprAvs`, `Env::epr_avs`): a Deep run hands its EPR AVS moves over like SPR ones and gives the stage the EPR AVS
-  APDO it reached (the live list is the SPR one once the run left EPR mode). The stage judges it as one more AVS window, only with the
-  cable proof, capped at the monitor ceiling (36 V device), inside EPR mode with the sink's keep-alives. Limits as SPR AVS (vAvsNew
-  +-5 %, vAvsValid +-0.5 V, 100 mV resolution, tAvsSrcTransSmall 50 ms for steps up to 1 V); a larger step uses tSrcTransReq EPR,
-  760 ms (`kAvsLargeStepEprMs`). Its cells are the `avs_*` ones. Sim, Baseus 140 W shape (EPR AVS 15-28 V), both windows covered:
-  38.3 -> 47.1 s.
-- **Per range** (`Env::on_apdo`, `specsec::Apdos`): every PPS / AVS measurement is also kept per APDO, 11 slots a range (8 for AVS:
-  no status, settle or status time), each with verdict, fails, worst value, limit, count and place. A range's word is its worst slot:
-  "spec" (all passed), "-" (nothing judged) or the family of the worst failure ("level", "timing", "shape"; tone Caution or Fail).
-- **Left out, on purpose:** PPS keep-alive and EPR keep-alive (the source Hard Resets by design), Hard Reset (the K2's own) and Detach
-  (Rd off). They stay in the standalone tooling.
-- **Session:** `start_in_test()` runs on the live link the test already owns: no foreign-busy check, no Rd take-over, no give-back, no
-  footer of its own. The standalone `start()` (the remote `pd-spec` command) keeps all of those.
-- **Results grid:** the section follows the units, one VerdictCell per check, rules above the PPS block, the AVS block and the
-  observer. A cell's detail page shows the worst value, the limit, the count, the place and the verdict (all kept in the cell, live or resumed). A stage that did not run (no PD unit, a stop, a refusal) leaves the section out.
-  **Layout B** (user, 2026-11-19): on Results each PPS / AVS range line reads `PPS | 3.3-21V 5A | shape`, the kind as its label and
-  the range's word in a cell of its own. A kind's merged block (PPS, AVS) leaves the section when every measured range of that kind has
-  a line (`specsec::split`); Transitions and the observer always stay. The range's Steps page lists its spec checks after its steps
-  (worst value, then limit and count on the open row); OK opens the check's detail, BACK returns to the row.
-- **Record:** the journal keeps it (`Type::Spec`, `/jr/sp.rec`, written once when the stage ends) and the cells' limit, count and place (`Type::SpecDetail`,
-  `/jr/spd.rec`, behind it; journal format 5; a format 3 journal still loads, with "-" for those). Journal format 6 adds one
-  134-byte record per range (`/jr/sa1..4.rec`, `specsec::to_apdo_wire`); formats 3 to 5 still load, with no range cells. A third file, `/jr/spt.rec`
-  keeps one 10-byte row per judged transition or pass (up to `specsec::kRowsMax` = 392; the later rows are not kept),
-  so the device's detail page lists them (see `docs/CHARGER_TEST_FLOW.md`, "PD spec section"); **only in `K2_SPECROWS=1` builds**; a format 4 journal has none and shows the summary. The report card
-  carries the 27 cells (format 11; 28 with `pdo_order` from format 15; 32 with the caps power rules from format 16) and, from format 13, each range's word and slot verdicts (see `docs/QR_SHARE.md`). The remote reads the section with `0x0B [6, off]`, the detail with `[7, off]` (the first 28 cells) and `[11, off]` (the rest), in `K2_SPECROWS=1` builds the rows with `[8, off16]` (BadLength otherwise; `encode_charger_test_spec`), and each range with `[9, off16]` (the reply of `[8]`; the data is a count byte, n in bits 0..3, bit 4 / 5 = the PPS / AVS block split, then one `to_apdo_wire` record per range: position, a byte of avs bit 0, tone bits 1-2, group bits 3-4, then 11 slots of 12 bytes); `ct_start.py` and the `k2_remote` charger-test
-  export carry it in their summary and files; the web charger-test grid draws it (`tools/web/ctgrid.js`).
-- **Owner:** while the stage runs the charger test is the owner (`BusyWhy::TestRunning`, which wins over `BusyWhy::PdSpec`); `PdSpecSession`
-  stays out of the way of the standalone owner checks. `BusyWhy::PdSpec` (12) is the standalone run's.
+- **Pages** (`PdSpecPage`, kit parts only; `docs/UI_SYSTEM.md` 7.4): Review (a KvTable: Charger, Checks, Output; START with the two-press
+  confirm) -> Waiting (the Rd is on, VBUS at 48 px, the give-up clock and a three-line checklist; BACK gives up) -> Running (family and item over
+  a ProgressBar, pass / fail / skip counters, VBUS at 48 px with a word for the keep-alive and reset families, the item's min / elapsed / max;
+  BACK reads Stop) -> Results (the counters and a ResultGrid, one row per check with its worst value) -> Detail (the verdict band, worst value,
+  limit, count and place; the strip steps through the checks). Leaving the page while it waits gives up the wait; a run in flight goes on
+  (`PdSpecSession` is resident in `Ui`) and every other page shows the one-line footer.
+- **Checks:** 41, in six groups (`specsec::kToolOrder`, `kToolGroupSize` 5 / 9 / 10 / 7 / 2 / 8): Caps (the PDO order, the R3.3 power rules), Fixed
+  (the transition walk), PPS, AVS, Timeout (the PPS and EPR keep-alives), Reset (the observer, the K2's Hard Reset, the detach). A cell is a
+  `specsec::Cell` (verdict, fail count, worst value, limit, count, place), so `spec_text.hpp` words it the same way everywhere.
+- **Card:** a Done run's section goes on the charger's card (`report_card::hw::put_spec`; `kToolWireBytes` a blob; a
+  Stopped or refused run is not saved). A charger with no card gets one from the identity the run brings; only the `kMaxSpecCards` newest cards keep a PD SPEC section, and a card's removal or eviction takes its section along. The card's section header reads "PD SPEC" beside "CHARGER TEST", the list tail T, S or T+S, and Charger results
+  shows the section from the same grid painters.
+- **Remote:** `Cmd::PdSpec` (0x5A) starts, reads and stops the run (the `k2_remote pd-spec` forms); `BusyWhy::PdSpec` (12) names it as the owner
+  of the port, so the charger test, PD Stress and the page's own START refuse while it goes on. The charger-test `0x0B` spec forms (6, 7, 9, 11, and
+  8 under `K2_SPECROWS`) answer total 0; clients keep the legacy readers and the "PD spec" card state for old cards.
+- **Still true of the engine, not of the page:** the cover pass, `Engine::judge_test_move`, `kOptEprAvs` and the `build_with_spec` branch of the
+  Deep block exist for the host tests and the old journals; the linker drops what nothing calls.
 
 While a standalone run (the remote `pd-spec start`) goes on, any other page shows a one-line footer ("PD Spec: Transitions 12/56", "PD Spec: PPS/AVS 3/16"), and the session block names the owner
 (`BusyWhy::PdSpec`, 12; `pd-spec` in `k2_remote` and the web page). The dead-man lease leaves a run alone (`Ui::run_busy`): a host
@@ -604,7 +577,7 @@ ops 0 status, 1 start, 2 read result (48-byte chunks), 3 stop. Start needs the c
 A run started on the attach of a lab `pd-reread` (the usual way to get a contract on a brick before the run) takes that attach over
 (`fusb302::reread_take_over()` in `start_run`): the re-read's 30 s release timer is cancelled and the Rd and contract belong to the run.
 The release never fires while a run owns the line, so a run cannot be cut by it (hardware 2026-11-11 saw it at a Soft_Reset step). From the
-start (and from a resume) the run presents its own Rd (`fusb302::rd_for_run(true)`, as the Deep spec stage and a charger-test START do): a run
+start (and from a resume) the run presents its own Rd (`fusb302::rd_for_run(true)`, as a charger-test START does): a run
 started on a contract that was still up had Rd only through the sink's demand, which a source Hard Reset ends with the contract, so the
 Rd went 300 ms later and the source never came back. At the end (`on_finish`) the run gives that Rd back.
 

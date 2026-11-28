@@ -435,59 +435,13 @@ struct Fake final : ct::Env {
         } else if (ceil_end_ms && t >= ceil_end_ms) { in.svooc.running = false; in.svooc.abort = ceil_abort; }
         else { in.svooc.running = true; in.svooc.abort = 0; }
     }
-    // The PD spec stage (spec_section.hpp): a scripted pdspec engine. spec_engine = false is a build without it (spec_start 255);
-    // spec_refuse is the engine's StartResult refusal. Started, it holds VBUS at spec_level_mv and ends by itself after
-    // spec_run_ms (0 = it runs until stopped); after spec_stop it still runs spec_exit_ms (its orderly return to 5 V), then ends.
-    // spec_leave_hot: it ends with VBUS still at spec_level_mv (the return to 5 V is the Runner's to do). spec_collect hands back
-    // spec_result. detach_vbus is the VBUS the last detach() saw.
-    bool spec_engine = false, spec_leave_hot = false, spec_on = false; uint8_t spec_refuse = 0;
-    int spec_starts = 0, spec_stops = 0, spec_collects = 0, spec_level_mv = 20000, detach_vbus = -1, pd_at_spec_start = 0, pd_at_spec_end = 0;
-    uint32_t spec_run_ms = 20000, spec_exit_ms = 500, spec_t0 = 0, spec_stop_t = 0, spec_started_at = 0;
-    specsec::Result spec_result;
-    ct::SpecPoint spec_pt;   // what the scripted engine says it is on (Input::spec_pt) while it runs
-    uint8_t spec_start() override {
-        ++spec_starts; spec_started_at = in.now; pd_at_spec_start = pd_requests;
-        if (!spec_engine) return 255;
-        if (spec_refuse) return spec_refuse;
-        spec_on = true; spec_t0 = in.now; spec_stop_t = 0; in.spec_running = true;
-        return 0;
-    }
-    void spec_stop() override { ++spec_stops; if (spec_on && !spec_stop_t) spec_stop_t = in.now; }
-    void spec_collect(specsec::Result& r) override { ++spec_collects; r = spec_result; }
+    // detach_vbus is the VBUS the last detach() saw.
+    int detach_vbus = -1;
     // The Deep PPS / AVS transition check (prog_check.hpp): prog_arm = a capture is available; prog_flags = what the take finds.
     bool prog_arm = false; uint8_t prog_flags = 0; int prog_begins = 0, prog_takes = 0;
     std::vector<ct::Step> prog_rows;   // the row of each begin
     bool prog_begin(const ct::Step& s) override { ++prog_begins; prog_rows.push_back(s); return prog_arm; }
     uint8_t prog_take(const ct::Step&) override { ++prog_takes; return prog_flags; }
-    // The Deep run's own PPS / AVS moves handed to the PD spec section before its stage (spec_move): spec_feed = the session takes
-    // them (a capture was recording); each take keeps spec_feeding() true for spec_feed_polls polls.
-    struct Fed { pdspec::ProgMove mv; uint8_t flags; uint32_t at; bool in_spec; };
-    std::vector<Fed> fed;
-    bool spec_feed = false; int spec_feed_polls = 1, spec_feed_left = 0, spec_feed_waits = 0;
-    bool spec_move(const pdspec::ProgMove& mv, uint8_t flags) override {
-        fed.push_back({mv, flags, in.now, spec_on});
-        if (!spec_feed) return false;
-        spec_feed_left = spec_feed_polls;
-        return true;
-    }
-    bool spec_feeding() override {
-        if (spec_feed_left <= 0) return false;
-        --spec_feed_left; ++spec_feed_waits;
-        return true;
-    }
-    void spec_tick() {
-        if (!spec_on) return;
-        if ((spec_stop_t && in.now - spec_stop_t >= spec_exit_ms) || (spec_run_ms && in.now - spec_t0 >= spec_run_ms)) {
-            spec_on = false; in.spec_running = false; pd_at_spec_end = pd_requests;
-            in.vbus_mv = spec_leave_hot ? spec_level_mv : 5000;
-            if (!spec_leave_hot) in.pd.mv = 5000;
-            in.spec_pt = {};
-            return;
-        }
-        in.spec_running = true;
-        in.spec_pt = spec_pt;
-        if (!spec_stop_t) in.vbus_mv = spec_level_mv;
-    }
     // Journal hooks: what the UI Env does, so a test can cut the run anywhere and reboot into the journal.
     cj::Journal* jr = nullptr;
     const ct::Runner* rn = nullptr;
@@ -808,7 +762,6 @@ struct Fake final : ct::Env {
             if (noise_mv && before > 1000) bump = (((in.now / 100) % 2) != 0) != (noise_flip && (pd_requests & 1)) ? noise_mv : -noise_mv;
             in.vbus_mv += bump;
             ceil_tick();
-            spec_tick();
             r.poll(in, caps);
             if (bump && in.vbus_mv == before + bump) in.vbus_mv = before;
             min_vbus = std::min(min_vbus, in.vbus_mv);
@@ -1037,11 +990,11 @@ static void test_planned_tests_scale_with_depth() {
         CHECK_EQ(all_n[0] < all_n[1] && all_n[1] < all_n[2], true);
         CHECK_EQ(all_n[1] > pd_n[1], true);
     }
-    // A real list is counted as the Review counts it: the rows that run, plus the spec stage's checks.
+    // A real list is counted as the Review counts it: the rows that run.
     for (const auto l : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
         const auto o = ct::with_level({.selected = kPdAll}, l);
         const auto pv = ct::Runner::preview(f.caps, o, f.in);
-        CHECK_EQ(ct::planned_tests(f.caps, o, f.in), unsigned(pv.runnable) + pv.spec_checks);
+        CHECK_EQ(ct::planned_tests(f.caps, o, f.in), unsigned(pv.runnable));
     }
     // No list: the nominal one, which is a typical SPR charger's.
     const auto o = ct::with_level({.selected = kPdAll}, ct::Level::Medium);
@@ -9299,164 +9252,9 @@ static void test_epr_spoof_identity_at_light_makes_no_requests() {
     CHECK_EQ(f.fc_requests, 0);
     for (const auto& c : f.choices) { CHECK_EQ(c.pos, 1); CHECK_EQ(c.mv, 5000); CHECK_EQ(c.hunt, false); }
 }
-// ---- The PD spec stage (spec_section.hpp) of a Deep run ------------------------------------------------------------------
-// The pdspec engine runs the no-load conformance checks on the Pd unit's link, at the end of the Pd unit, once its contract is back
-// at 5 V and the charger's identity was asked. The Runner starts it through Env::spec_start, waits for Input::spec_running to drop,
-// reads the result through Env::spec_collect and brings the source back to 5 V before the unit's detach.
-static ct::Options spec_opts(ct::Level lv = ct::Level::Deep) { return ct::with_level(with_units(ct::kDefaultAlgorithms, {ct::Unit::Pd}), lv); }
-static specsec::Result spec_cells(specsec::End end = specsec::End::Done) {
-    specsec::Result r; r.end = end;
-    for (size_t i = 0; i < specsec::kCells; ++i)
-        r.cells[i] = i % 5 == 0 ? specsec::make_cell(pdspec::Verdict::Fail, pdspec::Skip::None, 2) : specsec::make_cell(pdspec::Verdict::Pass, pdspec::Skip::None, 0);
-    return r;
-}
-static void test_spec_stage_runs_once_in_a_deep_pd_unit() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    CHECK_EQ(r.busy(), true);                    // the stage is part of the run
-    CHECK_EQ(r.quiet(), true);                   // the engine's wire is timed: no journal flash write, no heavy paint
-    CHECK_EQ(f.spec_starts, 1); CHECK_EQ(f.spec_stops, 0);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
-    CHECK_EQ(f.spec_starts, 1);                  // once per run
-    CHECK_EQ(f.spec_collects, 1);
-    CHECK_EQ(f.spec_stops, 0);                   // it ended by itself
-    CHECK_EQ(int(r.evidence().spec.end), int(specsec::End::Done));
-    CHECK_EQ(r.evidence().spec.same(f.spec_result), true);
-    CHECK_EQ(f.pd_at_spec_end, f.pd_at_spec_start);   // the Runner asks no PDO itself in the stage (the engine's levels are its own)
-    CHECK_EQ(f.detach_vbus, 5000);               // the unit's detach comes at 5 V
-    for (const auto& s : r.steps()) CHECK_EQ(s.verdict == ct::Verdict::Pending || s.verdict == ct::Verdict::Running, false);
-}
-// Hardware 2026-11-23: inside the stage the page named the next unit's first row (QC2 5 V), because the plan's index already sits
-// there. The Runner now says what the engine is on (Input::spec_pt), inside the stage only; no row and no counter moves with it.
-static void test_spec_stage_names_the_engines_point() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    const auto o = ct::with_level(with_units(ct::kDefaultAlgorithms, {ct::Unit::Pd, ct::Unit::Qc2}), ct::Level::Deep);
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::None));
-    f.spec_pt = {ct::SpecWhat::Pps, 6, 8000};   // set before the stage so a stale point of an earlier stage cannot pass
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    f.tick(r, 100);
-    CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::Pps));
-    CHECK_EQ(int(r.spec_point().pos), 6); CHECK_EQ(int(r.spec_point().mv), 8000);
-    const auto work = result_layout::run_progress(r.steps());
-    const auto rev = r.revision();
-    f.spec_pt = {ct::SpecWhat::Avs, 9, 21000};
-    f.tick(r, 100);
-    CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::Avs));
-    CHECK_EQ(int(r.spec_point().pos), 9); CHECK_EQ(int(r.spec_point().mv), 21000);
-    f.spec_pt = {ct::SpecWhat::HardReset, 0, 0};
-    f.tick(r, 100);
-    CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::HardReset));
-    const auto after = result_layout::run_progress(r.steps());
-    CHECK_EQ(after.done, work.done); CHECK_EQ(after.total, work.total);   // the work counter holds still in the stage
-    CHECK_EQ(r.revision(), rev);                                          // a point is not a plan change: no journal write, no grid rebuild
-    f.spec_pt = {};
-    f.spec_run_ms = 1;
-    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 60000), true);
-    CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::None));          // outside the stage there is none
-}
-// The Running page judges a spec level point only once it has settled the way a row does (Runner::spec_settled): the contract Ready on
-// the point's level and VBUS in its band (vSrcNew) for the row's 500 ms, or the row's Requesting timeout passed. A new level starts its
-// settle again; a 20 mV move along a PPS series (the old level inside the new band) keeps it, like a sweep; a reset point never settles.
-static void test_spec_point_settles_like_a_row() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    const auto o = ct::with_level(with_units(ct::kDefaultAlgorithms, {ct::Unit::Pd, ct::Unit::Qc2}), ct::Level::Deep);
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.spec_pt = {ct::SpecWhat::Fixed, 1, 5000};
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    CHECK_EQ(r.spec_settled(), false);
-    const auto contract = [&](uint8_t pos, uint16_t mv) {
-        f.in.pd.state = pd::SinkState::Ready; f.in.pd.result = pd::SinkResult::Ok; f.in.pd.pos = pos; f.in.pd.mv = mv;
-    };
-    // 20 -> 15 V, still falling after the PS_RDY: never settled on the way down
-    f.spec_pt = {ct::SpecWhat::Fixed, 3, 15000}; contract(3, 15000);
-    for (int mv = 20000; mv > 15800; mv -= 200) { f.spec_level_mv = mv; f.tick(r, 100); CHECK_EQ(r.spec_settled(), false); }
-    f.spec_level_mv = 15100;   // in the band: 500 ms of it, then settled
-    f.tick(r, 300); CHECK_EQ(r.spec_settled(), false);
-    f.tick(r, 400); CHECK_EQ(r.spec_settled(), true);
-    f.spec_level_mv = 17000; f.tick(r, 100); CHECK_EQ(r.spec_settled(), true);   // latched: once settled, a reading out of band is judged red
-    // a new level: its own settle, even with VBUS already in its band (the contract is still the old level's)
-    f.spec_pt = {ct::SpecWhat::Pps, 5, 3300}; f.spec_level_mv = 3300;
-    f.tick(r, 700); CHECK_EQ(r.spec_settled(), false);
-    contract(5, 3300); f.tick(r, 700); CHECK_EQ(r.spec_settled(), true);
-    // a 20 mV step of the series keeps it; a jump to another part of the APDO starts again
-    f.spec_pt = {ct::SpecWhat::Pps, 5, 3320}; f.tick(r, 20); CHECK_EQ(r.spec_settled(), true);
-    f.spec_pt = {ct::SpecWhat::Pps, 5, 7040}; f.tick(r, 20); CHECK_EQ(r.spec_settled(), false);
-    // a source that stays out of the band: judged once the row's Requesting timeout has passed
-    f.spec_pt = {ct::SpecWhat::Fixed, 2, 9000}; contract(2, 9000); f.spec_level_mv = 7000;
-    f.tick(r, ct::kRequestTimeoutMs - 200); CHECK_EQ(r.spec_settled(), false);
-    f.tick(r, 400); CHECK_EQ(r.spec_settled(), true);
-    // a reset point: the vSafe5V baseline, never judged
-    f.spec_pt = {ct::SpecWhat::HardReset, 0, 0}; f.spec_level_mv = 5000;
-    f.tick(r, 1000); CHECK_EQ(r.spec_settled(), false);
-    f.spec_pt = {};
-    f.spec_run_ms = 1;
-    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 60000), true);
-    CHECK_EQ(r.spec_settled(), false);
-}
-// What the Running page rests its grid window on while no plan row is in flight (an interlude: the identity probe, the SVOOC ceiling,
-// the PD spec stage). The plan's index already sits on the next unit in the probe and the spec stage, so the window stays on the
-// last row done there; in the spec stage it stays on the last level the engine was on, so a Hard Reset point does not jump it.
-static const ct::Options& two_units_deep() {
-    static const ct::Options o = ct::with_level(with_units(ct::kDefaultAlgorithms, {ct::Unit::Pd, ct::Unit::Qc2}), ct::Level::Deep);
-    return o;
-}
-static void test_window_holds_on_the_last_level_across_a_hard_reset_point() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, two_units_deep(), f.in, true), ct::Reason::None);
-    CHECK_EQ(int(r.interlude()), int(ct::Interlude::None));
-    f.spec_pt = {ct::SpecWhat::Pps, 6, 8000};
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    f.tick(r, 100);
-    CHECK_EQ(int(r.interlude()), int(ct::Interlude::Spec));
-    const size_t last_pd = r.index() - 1;   // the stage starts with the index on the next unit's first row
-    CHECK_EQ(r.steps()[r.index()].algorithm == ct::Algorithm::Qc2, true);
-    CHECK_EQ(int(r.window_step().algorithm), int(ct::Algorithm::Pps)); CHECK_EQ(int(r.window_step().pos), 6); CHECK_EQ(int(r.window_step().mv), 8000);
-    f.spec_pt = {ct::SpecWhat::Avs, 9, 21000};
-    f.tick(r, 100);
-    CHECK_EQ(int(r.window_step().algorithm), int(ct::Algorithm::EprAvs)); CHECK_EQ(int(r.window_step().mv), 21000);
-    {   // the remote reads the same point and words (0x0B [10]), while its `current` is still the next unit's row
-        const auto snap = remote::charger_test_snapshot(r);
-        CHECK_EQ(int(snap.interlude), int(ct::Interlude::Spec));
-        CHECK_EQ(int(snap.spec_pt.what), int(ct::SpecWhat::Avs)); CHECK_EQ(int(snap.spec_pt.mv), 21000);
-        uint8_t b[remote::kMaxRspPayload];
-        const size_t n = remote::encode_charger_test_now(b, snap);
-        CHECK_EQ(n, remote::kChargerTestNowFixed + 7);
-        CHECK_EQ(std::string_view(reinterpret_cast<const char*>(b) + remote::kChargerTestNowFixed, 7) == "AVS 21V", true);
-    }
-    f.spec_pt = {ct::SpecWhat::HardReset, 0, 0};
-    f.tick(r, 100);
-    CHECK_EQ(int(r.spec_point().what), int(ct::SpecWhat::HardReset));
-    CHECK_EQ(int(r.window_step().algorithm), int(ct::Algorithm::EprAvs));   // held: the last level, not a step of the plan
-    CHECK_EQ(int(r.window_step().pos), 9); CHECK_EQ(int(r.window_step().mv), 21000);
-    f.spec_pt = {ct::SpecWhat::None, 0, 0};
-    f.tick(r, 100);
-    CHECK_EQ(int(r.window_step().mv), 21000);   // between two points, too
-    (void)last_pd;
-}
-static void test_window_of_a_hard_reset_first_stays_on_the_last_row_done() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, two_units_deep(), f.in, true), ct::Reason::None);
-    f.spec_pt = {ct::SpecWhat::HardReset, 0, 0};
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    f.tick(r, 100);
-    const ct::Step w = r.window_step();
-    const ct::Step& last = r.steps()[r.index() - 1];
-    CHECK_EQ(int(w.algorithm), int(last.algorithm)); CHECK_EQ(int(w.mv), int(last.mv)); CHECK_EQ(int(w.pos), int(last.pos));
-    CHECK_EQ(int(w.group), int(ct::Group::Pd)); CHECK_EQ(int(last.verdict) != int(ct::Verdict::Pending), true);
-    // a second stage never inherits the first one's level
-    f.spec_pt = {ct::SpecWhat::Pps, 6, 8000}; f.tick(r, 100);
-    f.spec_run_ms = 1; f.spec_pt = {};
-    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 60000), true);
-    CHECK_EQ(int(r.interlude()), int(ct::Interlude::None));
-    CHECK_EQ(int(r.window_step().algorithm), int(r.steps()[std::min(r.index(), r.steps().size() - 1)].algorithm));
-}
+// ---- Interludes (identity probe, SVOOC ceiling) ----------------------------------------------------------------------------------
+// What the Running page rests its grid window on while no plan row is in flight. The plan's index already sits on the next unit in
+// the probe, so the window stays on the last row done there.
 static void test_the_identity_probe_window_is_an_interlude() {
     Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 2; ct::Runner r(f);   // 2 = the charger ignores the probe: the window runs to its cap
     const auto o = with_units(ct::kDefaultAlgorithms, {ct::Unit::Pd, ct::Unit::Qc2});
@@ -9479,261 +9277,6 @@ static void test_the_svooc_ceiling_stage_is_an_interlude() {
     CHECK_EQ(int(r.window_step().group), int(done.group)); CHECK_EQ(done.verdict == ct::Verdict::Pass, true);
     CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 120000), true);
     CHECK_EQ(int(r.interlude()), int(ct::Interlude::None));
-}
-// The stage is Deep only, and needs a build with the engine: Light and Medium never start it, a build without the engine (the
-// Env's default answer) records nothing and shows no section.
-static void test_spec_stage_is_deep_only() {
-    for (const auto lv : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
-        Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_result = spec_cells();
-        ct::Runner r(f);
-        CHECK_EQ(r.start(f.caps, spec_opts(lv), f.in, true), ct::Reason::None);
-        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
-        CHECK_EQ(f.spec_starts, lv == ct::Level::Deep ? 1 : 0);
-        CHECK_EQ(r.evidence().spec.shown(), lv == ct::Level::Deep);
-    }
-    Fake f; f.caps = level_caps(); f.spec_engine = false;   // spec_start answers 255
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
-    CHECK_EQ(f.spec_starts, 1); CHECK_EQ(f.spec_collects, 0);
-    CHECK_EQ(int(r.evidence().spec.end), int(specsec::End::NotRun));
-    // A legacy-only run has no Pd unit: no stage
-    Fake g; g.caps = {}; g.spec_engine = true;
-    ct::Runner q(g);
-    CHECK_EQ(q.start(g.caps, ct::with_level({.selected = ct::bit(A::Qc2)}, ct::Level::Deep), g.in, true), ct::Reason::None);
-    run_until(g, q, [&] { return q.state() == ct::State::Done; }, 400000);
-    CHECK_EQ(g.spec_starts, 0);
-}
-// The engine refuses (no list, an inline load, ...): the section reads skipped with the refusal, the run goes on and detaches.
-static void test_spec_refusal_is_recorded_and_the_run_goes_on() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_refuse = 2;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
-    CHECK_EQ(f.spec_starts, 1); CHECK_EQ(f.spec_collects, 0);
-    CHECK_EQ(int(r.evidence().spec.end), int(specsec::End::Refused));
-    CHECK_EQ(int(r.evidence().spec.why), 2);
-    for (const auto& c : r.evidence().spec.cells) CHECK_EQ(int(c.verdict()), int(pdspec::Verdict::Skip));
-    CHECK_EQ(r.evidence().spec.shown(), true);
-}
-// A cancel in the middle asks the engine to end in order and waits for it: the source is released to 5 V, the result is kept
-// as Cancelled, the run is Stopped.
-static void test_spec_cancel_ends_in_order() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells(specsec::End::Cancelled);
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    f.tick(r, 3000);
-    CHECK_EQ(f.in.vbus_mv, 20000);
-    r.cancel(f.in);
-    CHECK_EQ(f.spec_stops, 1);                   // the engine was asked, once
-    CHECK_EQ(r.busy(), true);                    // and the run waits for its orderly end
-    CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 60000), true);
-    CHECK_EQ(int(r.state()), int(ct::State::Stopped));
-    CHECK_EQ(int(r.reason()), int(ct::Reason::Cancelled));
-    CHECK_EQ(int(r.evidence().spec.end), int(specsec::End::Cancelled));
-    CHECK_EQ(f.spec_collects, 1);
-    CHECK_EQ(f.in.vbus_mv, 5000);
-}
-// The engine ends (or is stopped) with the source still at its last level: the Runner releases it to 5 V and only then detaches.
-static void test_spec_leaves_the_source_at_5v_before_the_detach() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_leave_hot = true; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    const int releases = f.releases;
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
-    CHECK_EQ(f.releases > releases, true);       // the release went out
-    CHECK_EQ(f.detach_vbus, 5000);               // before the Rd went off
-}
-// An engine that never ends is bounded by the Runner: it is asked to stop, then abandoned after the grace, and the run goes on.
-static void test_spec_watchdog_bounds_a_stuck_engine() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_exit_ms = 1000000; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    const uint32_t t0 = f.in.now;
-    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 2000000), true);
-    CHECK_EQ(f.in.now - t0 >= specsec::kMaxMs, true);
-    CHECK_EQ(f.in.now - t0 <= specsec::kMaxMs + specsec::kStopGraceMs + 3000, true);
-    CHECK_EQ(f.spec_stops, 1);
-    CHECK_EQ(int(r.evidence().spec.end), int(specsec::End::Fault));
-}
-// The run's other guards reach into the stage: a lost monitor stops the engine and ends the stage as a fault.
-static void test_spec_runner_guard_stops_the_engine() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0; f.spec_result = spec_cells();
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    f.in.inline_load = true;
-    CHECK_EQ(run_until(f, r, [&] { return f.spec_stops == 1; }, 5000), true);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Spec; }, 60000), true);
-    CHECK_EQ(int(r.evidence().spec.end), int(specsec::End::Fault));
-}
-// A power loss inside the stage: the resumed run never repeats it (restore() keeps what was journaled and marks it done).
-static void test_spec_resumed_run_never_repeats_the_stage() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_run_ms = 0;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Spec; }, 400000), true);
-    // the power goes here: every row is done, the stage was running. The journal gives the rows back; the stage is not repeated.
-    Fake g; g.caps = level_caps(); g.spec_engine = true;
-    ct::Runner q(g);
-    std::vector<ct::Step> rows(r.steps().begin(), r.steps().end());
-    ct::Evidence ev = r.evidence(); ev.spec = spec_cells();
-    q.restore(spec_opts(), ev, r.run_id(), {rows.data(), rows.size()}, ct::Phase::None, 0, 1, SIZE_MAX, 0, false);
-    CHECK_EQ(q.evidence().spec.same(ev.spec), true);
-    run_until(g, q, [&] { return !q.busy() && q.state() != ct::State::Idle; }, 400000);
-    CHECK_EQ(g.spec_starts, 0);
-    CHECK_EQ(q.evidence().spec.same(ev.spec), true);
-}
-// The preview names the stage: Deep on a PD charger adds its checks and its time; Light and Medium add nothing.
-// prog_unify: a Deep run hands its own PPS / AVS moves to the PD spec section before the stage (every 100 mV sweep point after the
-// first, every step-walk level after the base, every range row that moves within its APDO), so the section sweeps no APDO twice.
-static void test_deep_run_feeds_its_moves_to_the_spec_section() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_result = spec_cells(); f.spec_feed = true; f.prog_arm = true;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
-    CHECK_EQ(f.spec_starts, 1);
-    std::array<unsigned, 8> sweep{}, last{}, first{};
-    unsigned walk = 0, range = 0;
-    for (const auto& m : f.fed) {
-        CHECK_EQ(m.in_spec, false);
-        CHECK_COND(m.mv.pos >= 1 && m.mv.pos <= 7);
-        if (m.flags & pdspec::kMoveSweep) {
-            ++sweep[m.mv.pos];
-            CHECK_EQ(m.mv.to_mv - m.mv.from_mv, 100);
-            CHECK_EQ(int(m.mv.cls), m.mv.avs ? 0 : 1);
-            if (!(m.flags & pdspec::kMoveChain)) ++first[m.mv.pos];
-            if (m.flags & pdspec::kMoveLast) ++last[m.mv.pos];
-        } else if (m.mv.cls == pdspec::kSlam) {
-            ++range;
-            CHECK_EQ(int(m.flags), 0);
-            // From the set point the APDO's previous row left (a move from a fixed level or another APDO is not one of these).
-            size_t k = 0;
-            while (k < f.req_times.size() && f.req_times[k] <= m.at) ++k;
-            CHECK_COND(k >= 2);
-            if (k >= 2) { CHECK_EQ(int(f.choices[k - 2].pos), int(m.mv.pos)); CHECK_EQ(int(f.choices[k - 2].mv), int(m.mv.from_mv)); }
-        } else {
-            ++walk;
-            CHECK_EQ(int(m.mv.cls), 0);
-            CHECK_EQ(m.mv.to_mv - m.mv.from_mv, m.mv.avs ? 100 : 20);
-        }
-    }
-    // One sweep part above 5 V per APDO, every point after the first: chained after its first move, the last one marked.
-    unsigned rows = 0;
-    for (const auto& rw : r.sweep_view().rows) {
-        if (rw.lo_mv < ctsweep::kSplitMv) continue;
-        ++rows;
-        CHECK_EQ(sweep[rw.pos], unsigned(rw.n) - 1);
-        CHECK_EQ(first[rw.pos], 1u);
-        CHECK_EQ(last[rw.pos], 1u);
-    }
-    CHECK_EQ(rows, 3u);
-    CHECK_EQ(walk, 15u);   // two PPS walks and one AVS walk, five moves each
-    CHECK_COND(range >= 3);
-    CHECK_EQ(f.spec_feed_waits > 0, true);
-}
-// The EPR AVS gap (2026-11-19): a Deep run on a charger whose AVS is EPR hands that APDO's moves (position 10, inside EPR mode) to the
-// section like the SPR ones, never above the ceiling.
-static void test_deep_run_feeds_its_epr_avs_moves() {
-    Fake f; f.caps = level_caps(true); f.spec_engine = true; f.spec_result = spec_cells(); f.spec_feed = true; f.prog_arm = true;
-    f.epr_caps = f.caps; f.epr_caps.epr = true; f.epr_caps.num_pdos = 10;
-    f.epr_caps.pdos[7] = pd::decode_pdo((560u << 10) | 300);
-    f.epr_caps.pdos[8] = pd::decode_pdo((720u << 10) | 300);   // 36 V
-    f.epr_caps.pdos[9] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);   // EPR AVS 15..48 V
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 1800000), true);
-    unsigned epr = 0, last = 0;
-    for (const auto& m : f.fed) {
-        if (m.mv.pos < 8) continue;
-        ++epr;
-        CHECK_EQ(int(m.mv.pos), 10);
-        CHECK_EQ(m.mv.avs, true);
-        CHECK_EQ(m.mv.to_mv <= 36000 && m.mv.to_mv >= 15000, true);
-        last += (m.flags & pdspec::kMoveLast) != 0;
-    }
-    CHECK_EQ(epr > 0, true);
-    CHECK_EQ(last >= 1, true);   // its sweep was handed over whole: the stage covers the window
-    // The stage gets the APDO from the run's rows; a run whose EPR AVS rows all skipped (no EPR cable) hands none over.
-    const ct::Step* ea = ct::reached_epr_avs(r.steps());
-    CHECK_EQ(ea != nullptr, true);
-    if (ea) { CHECK_EQ(int(ea->pos), 10); CHECK_EQ(pd::decode_pdo(ea->pdo).type == pd::PdoType::Avs, true); }
-    Fake g; g.caps = f.caps; g.epr_caps = f.epr_caps; g.spec_engine = true; g.spec_result = spec_cells(); g.in.cable_ma = 3000;
-    ct::Runner q(g);
-    CHECK_EQ(q.start(g.caps, spec_opts(), g.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(g, q, [&] { return q.state() == ct::State::Done; }, 1800000), true);
-    CHECK_EQ(ct::reached_epr_avs(q.steps()) == nullptr, true);
-}
-// The handover waits for the section (one poll per move here, three below) and changes no verdict.
-static void test_feeding_the_spec_section_changes_no_verdict() {
-    Fake plain; plain.caps = level_caps(); plain.spec_engine = true; plain.spec_result = spec_cells(); plain.prog_arm = true;
-    ct::Runner rp(plain);
-    CHECK_EQ(rp.start(plain.caps, spec_opts(), plain.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(plain, rp, [&] { return rp.state() == ct::State::Done; }, 900000), true);
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_result = spec_cells(); f.spec_feed = true; f.spec_feed_polls = 3; f.prog_arm = true;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, spec_opts(), f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
-    CHECK_EQ(verdicts_of(r) == verdicts_of(rp), true);
-    CHECK_EQ(plain.fed.size(), f.fed.size());   // offered all the same; the plain session took none (no wait)
-    CHECK_EQ(plain.spec_feed_waits, 0);
-    CHECK_EQ(f.spec_feed_waits, int(f.fed.size()) * 3);
-}
-// Nothing is handed over when no stage follows: a Medium run, a K2 powered by the charger under test.
-static void test_no_spec_feed_without_a_stage() {
-    Fake m; m.caps = level_caps(); m.spec_engine = true; m.spec_feed = true;
-    ct::Runner rm(m);
-    CHECK_EQ(rm.start(m.caps, spec_opts(ct::Level::Medium), m.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(m, rm, [&] { return rm.state() == ct::State::Done; }, 900000), true);
-    CHECK_EQ(m.fed.size(), size_t(0));
-    Fake s; s.caps = level_caps(); s.spec_engine = true; s.spec_feed = true; s.in.self_powered = true;
-    ct::Runner rs(s);
-    CHECK_EQ(rs.start(s.caps, spec_opts(), s.in, true), ct::Reason::None);
-    run_until(s, rs, [&] { return rs.state() == ct::State::Done; }, 900000);
-    CHECK_EQ(s.fed.size(), size_t(0));
-}
-// Step20 has no >= 100 mV sweep moves, so it must not feed a lone 20 mV last move tagged kMoveSweep | kMoveLast (which would mark cls=1 covered).
-static void test_step20_does_not_mark_coarse_sweep_covered() {
-    Fake f; f.caps = level_caps(); f.spec_engine = true; f.spec_result = spec_cells(); f.spec_feed = true; f.prog_arm = true;
-    ct::Options o = spec_opts();
-    o.sweep_depth = ctsweep::Depth::Step20;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 1200000), true);
-    unsigned pps_sweep_fed = 0;
-    for (const auto& m : f.fed)
-        if (!m.mv.avs && (m.flags & pdspec::kMoveSweep)) ++pps_sweep_fed;
-    CHECK_EQ(pps_sweep_fed, 0u);
-}
-static void test_spec_preview_counts_the_stage() {
-    Fake f; f.caps = level_caps();
-    const auto pv = [&](ct::Level l) { return ct::Runner::preview(f.caps, spec_opts(l), f.in); };
-    CHECK_EQ(unsigned(pv(ct::Level::Light).spec_checks), 0u); CHECK_EQ(unsigned(pv(ct::Level::Medium).spec_checks), 0u);
-    CHECK_EQ(unsigned(pv(ct::Level::Deep).spec_checks), unsigned(specsec::kBuilt ? specsec::kCells : 0));
-    const auto plain = ct::Runner::preview(f.caps, [&] { auto o = spec_opts(); o.spec = false; return o; }(), f.in);
-    CHECK_EQ(unsigned(plain.spec_checks), 0u);
-    // prog_unify: the stage's share follows the list: the fixed walk, then per programmable window its slams and status asks (the
-    // run sweeps it itself) or the engine's own passes (a window the run does not sweep).
-    const pdspec::Levels L = pdspec::scan(f.caps, f.in.cap_mv, false);
-    CHECK_EQ(unsigned(L.n_prog), 3u);
-    const uint32_t swept = specsec::estimate_ms(L, true, true);
-    // prog_unify-b: a swept window adds its cover's moves (the slams and asks stay in kCoveredWindowMs).
-    CHECK_EQ(specsec::covered_window_ms(L.prog[0]), specsec::kCoveredWindowMs + (pdspec::cover_moves(L.prog[0]) - 2) * specsec::kProgMoveMs);
-    uint32_t covers = 0, pps_covers = 0;
-    for (size_t w = 0; w < L.n_prog; ++w) {
-        covers += specsec::covered_window_ms(L.prog[w]);
-        if (L.prog[w].kind == pdspec::ProgKind::Pps) pps_covers += specsec::covered_window_ms(L.prog[w]);
-    }
-    CHECK_EQ(swept, uint32_t(L.n_fixed * (L.n_fixed - 1)) * specsec::kTransitionMs + covers);
-    pdspec::Levels pps = L;   // the two PPS windows alone
-    pps.n_prog = 0;
-    for (size_t w = 0; w < L.n_prog; ++w) if (L.prog[w].kind == pdspec::ProgKind::Pps) pps.prog[pps.n_prog++] = L.prog[w];
-    CHECK_EQ(unsigned(pps.n_prog), 2u);
-    CHECK_EQ(specsec::estimate_ms(L, false, true), swept - pps_covers + pdspec::family_moves(pps, false) * specsec::kProgMoveMs);
-    CHECK_EQ(pv(ct::Level::Deep).estimate_ms, plain.estimate_ms + (specsec::kBuilt ? swept : 0));
 }
 // A Light run resumed after a power loss is replanned Light (the level rides in the journal meta) and still asks only 5 V.
 // The schema-2 page says which level the run in hand ran at: run_selected bits 28..29 (the draft's own level is in the draft
@@ -9981,7 +9524,8 @@ int main() {
     test_a_fold_the_sweep_finds_is_a_caution_on_the_apdos_rows(); test_a_fold_never_softens_a_capped_row(); test_an_avs_fold_marks_the_fixed_row_inside_the_band(); test_the_fh22_list_cautions_pdo6_and_pdo7(); test_pps_deep_sweep_records_every_point_and_the_fold_back(); test_pps_deep_sweep_stops_at_the_first_lost_source(); test_pps_deep_sweep_is_opt_in();
     test_sweep_live_follows_the_row_in_flight(); test_sweep_live_is_idle_without_a_sweep_row();
     test_sweep_depth_200_skips_cells_and_keeps_the_top(); test_sweep_depth_200_catches_the_fh22_fold_and_locates_it(); test_sweep_depth_phone_runs_the_windows_at_20mv(); test_sweep_point_time_is_short_when_vbus_is_steady();
-    test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none(); test_off_grid_20mv_points_contribute_to_summary(); test_step20_does_not_mark_coarse_sweep_covered();
+    test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none(); test_off_grid_20mv_points_contribute_to_summary();
+    test_the_identity_probe_window_is_an_interlude(); test_the_svooc_ceiling_stage_is_an_interlude();
     test_claim_sweep_record_lends_the_point_buffer();
     test_avs_deep_sweep_plans_and_runs_per_spr_avs_apdo(); test_avs_deep_sweep_epr_capped_at_the_monitor_ceiling();
     test_pps_step_walk_passes_a_noisy_step_and_fails_a_short_sum();
@@ -10013,10 +9557,6 @@ int main() {
     test_epr_spoof_identity_tests_epr_and_avs(); test_epr_capable_list_never_gives_epr_rows_not_offered(); test_epr_spoof_identity_at_light_makes_no_requests();
     test_a_resumed_light_run_stays_light();
     test_the_page_names_the_run_level();
-    test_spec_stage_runs_once_in_a_deep_pd_unit(); test_spec_stage_names_the_engines_point(); test_spec_point_settles_like_a_row(); test_window_holds_on_the_last_level_across_a_hard_reset_point(); test_window_of_a_hard_reset_first_stays_on_the_last_row_done(); test_the_identity_probe_window_is_an_interlude(); test_the_svooc_ceiling_stage_is_an_interlude(); test_spec_stage_is_deep_only(); test_spec_refusal_is_recorded_and_the_run_goes_on(); test_spec_cancel_ends_in_order();
-    test_spec_leaves_the_source_at_5v_before_the_detach(); test_spec_watchdog_bounds_a_stuck_engine(); test_spec_runner_guard_stops_the_engine();
-    test_spec_resumed_run_never_repeats_the_stage(); test_spec_preview_counts_the_stage();
-    test_deep_run_feeds_its_moves_to_the_spec_section(); test_deep_run_feeds_its_epr_avs_moves(); test_feeding_the_spec_section_changes_no_verdict(); test_no_spec_feed_without_a_stage();
     test_pps_full_current_row_follows_a_spoofed_5a_identity(); test_pps_full_current_row_follows_a_reannounced_current();
     return test_report("test_charger_test");
 }

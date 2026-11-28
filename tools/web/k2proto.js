@@ -46,7 +46,7 @@ var K2Proto = (function () {
   var ID_STEPS = ["identity", "svids", "modes", "sink-cap", "status", "revision", "done"];
   // Rotation pages 0..6; while a submenu is open GET_STATE.page is 7 + index into MENUS (include/k2/ui/ui_types.hpp).
   var PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"];
-  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes"];
+  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec"];
   var SETTINGS_MENUS = ["usblink", "autorotate", "memory", "display"];
   function pageName(i) {
     if (i < PAGES.length) return PAGES[i];
@@ -84,7 +84,7 @@ var K2Proto = (function () {
                          "pd3.0-revision", "pd3.1-revision", "pd3.2-revision", "epr-avs", "qc2b", "qc3b"];
   var TEST_ALGORITHM_GROUPS = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2];
   var TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", "results", "steps", "detail",
-                     "resume", "changes", "ask", "refuse", "waiting", "custom", "specdetail"];
+                     "resume", "changes", "ask", "refuse", "waiting", "custom"];
   var TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
                      "svooc ceiling", "pd spec"];
   // charger_test::Unit in enum order (the wire value is the index), the device's labels, and kDefaultUnits: the order a run takes
@@ -1780,7 +1780,7 @@ var K2Proto = (function () {
   // value, none reads PDSPEC_CAPS_PASS.
   var PDSPEC_CAPS_WORDS = [
     ["pdp_fixed", 1, "V", "no # fixed", 0x32], ["pdp_fixed", 2, "A", "max I want #", 0x32], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
-    ["pdp_fixed", 8, "V", "# optional", 0],
+    ["pdp_fixed", 8, "V", "# optional", 0x32],
     ["pdp_avs", 1, "", "no 15V fixed", 0x32], ["pdp_avs", 2, "V", "max V want #", 0x32], ["pdp_avs", 4, "A", "9-15V want #", 0x32],
     ["pdp_avs", 8, "A", "15-20V want #", 0x32],
     ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "max I want #", 0x32], ["pdp_pps", 4, "", "no SPR AVS", 0x33],

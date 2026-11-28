@@ -3321,22 +3321,10 @@ static void test_charger_test_now_wire() {
     check_bytes(r, 6, {0, 0, 0, 0, 0});
 
     using IL = k2::charger_test::Interlude;
-    using SW = k2::charger_test::SpecWhat;
-    f.test_results.interlude = uint8_t(IL::Spec); f.test_results.spec_pt = {SW::Pps, 2, 8020};
-    CHECK_EQ(run(f, request(0x0B, 41, {10}), r), 1);
-    check_header(r, 0x0B, 41, Status::Ok, 5 + 9);
-    check_bytes(r, 6, {3, uint8_t(SW::Pps), 2, 0x54, 0x1F});   // interlude what pos mv(8020)
-    const std::string_view pps = "PPS 8.02V";
-    for (size_t i = 0; i < pps.size(); ++i) CHECK_EQ(r[11 + i], uint8_t(pps[i]));
-
-    f.test_results.spec_pt = {SW::HardReset, 0, 0};
-    CHECK_EQ(run(f, request(0x0B, 42, {10}), r), 1);
-    check_header(r, 0x0B, 42, Status::Ok, 5 + 10);
-    CHECK_EQ(r[6 + 1], uint8_t(SW::HardReset));
-
-    f.test_results.interlude = uint8_t(IL::Ceiling); f.test_results.spec_pt = {};
+    f.test_results.interlude = uint8_t(IL::Ceiling);
     CHECK_EQ(run(f, request(0x0B, 43, {10}), r), 1);
     check_header(r, 0x0B, 43, Status::Ok, 5 + 13);
+    check_bytes(r, 6, {uint8_t(IL::Ceiling), 0, 0, 0, 0});   // interlude, then the retired what / pos / mv (the wire keeps their bytes: zero)
     const std::string_view cap = "SVOOC ceiling";
     for (size_t i = 0; i < cap.size(); ++i) CHECK_EQ(r[11 + i], uint8_t(cap[i]));
 
@@ -3393,152 +3381,38 @@ static void test_charger_test_view_wire() {
     check_header(r, 0x0B, 36, Status::Ok, 15);
 }
 
-// The PD spec section of a Deep run, `0x0B req [6, off]`: the result's wire form (3 + 4 x 27 = 111 bytes, the journal's record)
-// in chunks of at most 48, behind run_id(4) total(1) off(1) n(1). total 0 = the run has no spec section (a default image, a
-// Light or Medium run, a stage that never began). A read, never moves anything; the other forms of 0x0B keep their answers.
-static void test_charger_test_spec_wire() {
-    namespace ss = k2::specsec;
+// The PD spec section left the charger test (Tools > PD Spec, Cmd 0x5A): `0x0B req [6|7|11, off]` keeps its layout and answers
+// run_id(4) total(1) off(1) n(1) with total 0 (no section) for every run; the ranges form [9, off_lo, off_hi] and, on a K2_SPECROWS build,
+// the rows form [8, ...] answer total 0 the same way. An offset past 0 is BadArg, a wrong length BadLength; the view form is untouched.
+static void test_charger_test_spec_forms_retired() {
     Fake f; Frame r;
     f.test_results.run_id = 0x01020304;
-    CHECK_EQ(run(f, request(0x0B, 40, {6, 0}), r), 1);
-    check_header(r, 0x0B, 40, Status::Ok, 7);
-    check_bytes(r, 6, {4, 3, 2, 1, 0, 0, 0});   // run_id, total 0, off 0, n 0
-
-    ss::Result& s = f.test_results.evidence.spec;
-    s.end = ss::End::Done; s.why = 0; s.unconfirmed = true;
-    for (size_t i = 0; i < ss::kCells; ++i) s.cells[i] = {static_cast<uint8_t>(i), static_cast<uint8_t>(100 + i), static_cast<int16_t>(-1000 + int(i))};
-    std::array<uint8_t, ss::kWireBytes> wire{};
-    ss::to_wire(s, wire);
-    std::vector<uint8_t> got;
-    for (unsigned off = 0; off < wire.size();) {
-        CHECK_EQ(run(f, request(0x0B, 41, {6, uint8_t(off)}), r), 1);
-        const uint8_t n = r[12];
-        CHECK_EQ(r[5], uint8_t(7 + n));
-        CHECK_EQ(r[10], uint8_t(wire.size()));   // total
-        CHECK_EQ(r[11], uint8_t(off));
-        CHECK(n > 0 && n <= 48);
-        if (n == 0 || n > 48) break;   // red-state guard: never loops on a reply that does not advance
-        for (unsigned i = 0; i < n; ++i) got.push_back(r[13 + i]);
-        off += n;
+    for (const uint8_t form : {uint8_t(6), uint8_t(7), uint8_t(11)}) {
+        CHECK_EQ(run(f, request(0x0B, 40, {form, 0}), r), 1);
+        check_header(r, 0x0B, 40, Status::Ok, 7);
+        check_bytes(r, 6, {4, 3, 2, 1, 0, 0, 0});   // run_id, total 0, off 0, n 0
+        CHECK_EQ(run(f, request(0x0B, 41, {form, 1}), r), 1);
+        check_header(r, 0x0B, 41, Status::BadArg, 0);
     }
-    CHECK_EQ(got.size(), wire.size());
-    CHECK(std::equal(got.begin(), got.end(), wire.begin()));
-    CHECK_EQ(run(f, request(0x0B, 42, {6, uint8_t(wire.size())}), r), 1);   // past the end: an empty chunk, not an error
-    check_header(r, 0x0B, 42, Status::Ok, 7);
-    CHECK_EQ(run(f, request(0x0B, 43, {6, uint8_t(wire.size() + 1)}), r), 1);
-    check_header(r, 0x0B, 43, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x0B, 44, {6}), r), 1);
     check_header(r, 0x0B, 44, Status::BadArg, 0);   // one byte: an unknown form, as any other
     CHECK_EQ(run(f, request(0x0B, 45, {3}), r), 1);   // the view form is untouched
     check_header(r, 0x0B, 45, Status::Ok, 30);
-
-    // The detail form, [7, off]: limit lo/hi, count, a, b per check (8 x 27 = 216 bytes), the same chunks and rules.
-    f.test_results.evidence.spec.cells[3].lo = 20; f.test_results.evidence.spec.cells[3].hi = 5200;
-    f.test_results.evidence.spec.cells[3].n = 300; f.test_results.evidence.spec.cells[3].a = 7; f.test_results.evidence.spec.cells[3].b = 9;
-    std::array<uint8_t, ss::kDetailBytes> dwire{};
-    ss::to_detail_wire(s, dwire);
-    std::vector<uint8_t> dgot;
-    for (unsigned off = 0; off < dwire.size();) {
-        CHECK_EQ(run(f, request(0x0B, 46, {7, uint8_t(off)}), r), 1);
-        const uint8_t n = r[12];
-        CHECK_EQ(r[10], uint8_t(dwire.size()));
-        CHECK_EQ(r[11], uint8_t(off));
-        CHECK(n > 0 && n <= 48);
-        if (n == 0 || n > 48) break;
-        for (unsigned i = 0; i < n; ++i) dgot.push_back(r[13 + i]);
-        off += n;
-    }
-    CHECK_EQ(dgot.size(), dwire.size());
-    CHECK(std::equal(dgot.begin(), dgot.end(), dwire.begin()));
-    CHECK_EQ(int(dgot[8 * 3 + 4]), 300 & 255);   // cell 3's count, little endian
-    CHECK_EQ(int(dgot[8 * 3 + 5]), 300 >> 8);
-    CHECK_EQ(run(f, request(0x0B, 47, {7, uint8_t(dwire.size() + 1)}), r), 1);
-    check_header(r, 0x0B, 47, Status::BadArg, 0);
-    f.test_results.evidence.spec = {};
-    CHECK_EQ(run(f, request(0x0B, 48, {7, 0}), r), 1);   // no section: total 0, as the first form
-    check_header(r, 0x0B, 48, Status::Ok, 7);
-    check_bytes(r, 6, {4, 3, 2, 1, 0, 0, 0});
-}
-
-#if !K2_SPECROWS
-// A build without K2_SPECROWS has no rows form: `0x0B req [8, off_lo, off_hi]` is the older firmware's answer (BadLength), and the
-// summary form next to it is untouched.
-static void test_charger_test_spec_rows_form_is_absent() {
-    Fake f; Frame r;
-    CHECK_EQ(run(f, request(0x0B, 50, {8, 0, 0}), r), 1);
-    check_header(r, 0x0B, 50, Status::BadLength, 0);
-    CHECK_EQ(run(f, request(0x0B, 51, {6, 0}), r), 1);
-    check_header(r, 0x0B, 51, Status::Ok, 7);
-}
-#else
-// The spec rows file, `0x0B req [8, off_lo, off_hi]`: the journal's file byte for byte in chunks of at most 48 behind
-// run_id(4) total(2) off(2) n(1); total 0 = none; the offset is 16 bit because the file is up to about 4 KB.
-static void test_charger_test_spec_rows_wire() {
-    Fake f; Frame r;
-    f.test_results.run_id = 0x01020304;
-    CHECK_EQ(run(f, request(0x0B, 50, {8, 0, 0}), r), 1);
-    check_header(r, 0x0B, 50, Status::Ok, 9);
-    check_bytes(r, 6, {4, 3, 2, 1, 0, 0, 0, 0, 0});   // run_id, total 0, off 0, n 0
-    for (size_t i = 0; i < 1000; ++i) f.sr_file.push_back(uint8_t(i * 13 + 5));
-    std::vector<uint8_t> got;
-    for (unsigned off = 0; off < f.sr_file.size();) {
-        CHECK_EQ(run(f, request(0x0B, 51, {8, uint8_t(off), uint8_t(off >> 8)}), r), 1);
-        const uint8_t n = r[14];
-        CHECK_EQ(r[5], uint8_t(9 + n));
-        CHECK_EQ(int(r[10] | r[11] << 8), 1000);   // total
-        CHECK_EQ(int(r[12] | r[13] << 8), int(off));
-        CHECK(n > 0 && n <= 48);
-        if (n == 0 || n > 48) break;
-        for (unsigned i = 0; i < n; ++i) got.push_back(r[15 + i]);
-        off += n;
-    }
-    CHECK(got == f.sr_file);
-    CHECK_EQ(run(f, request(0x0B, 52, {8, uint8_t(1000), uint8_t(1000 >> 8)}), r), 1);   // at the end: an empty chunk
-    check_header(r, 0x0B, 52, Status::Ok, 9);
-    CHECK_EQ(run(f, request(0x0B, 53, {8, uint8_t(1001), uint8_t(1001 >> 8)}), r), 1);
-    check_header(r, 0x0B, 53, Status::BadArg, 0);
-    CHECK_EQ(run(f, request(0x0B, 54, {8, 0}), r), 1);      // two bytes: the older request length is no rows request
-    check_header(r, 0x0B, 54, Status::BadLength, 0);
-    CHECK_EQ(run(f, request(0x0B, 55, {6, 0}), r), 1);      // the summary form is untouched
-    check_header(r, 0x0B, 55, Status::Ok, 7);
-}
-#endif
-
-// prog_unify-b: each PPS / AVS range's spec cells, `0x0B req [9, off_lo, off_hi]`: the stream (count, then specsec::to_apdo_wire per
-// range) in chunks of at most 48 behind run_id(4) total(2) off(2) n(1); total 0 = no range measured (or an older run).
-static void test_charger_test_spec_apdo_wire() {
-    namespace ss = k2::specsec;
-    Fake f; Frame r;
-    f.test_results.run_id = 0x01020304;
     CHECK_EQ(run(f, request(0x0B, 60, {9, 0, 0}), r), 1);
     check_header(r, 0x0B, 60, Status::Ok, 9);
     check_bytes(r, 6, {4, 3, 2, 1, 0, 0, 0, 0, 0});
-    f.spec_apdo.add(k2::pdspec::Check::PpsBand, {300000, 0, 0, 275000, uint8_t(5 | 1 << 4), 50});
-    f.spec_apdo.add(k2::pdspec::Check::AvsAccuracy, {15200, 0, 14700, 15300, uint8_t(7 | 2 << 4), 150});
-    f.spec_split = ss::split_bits({true, false});   // the K2 grid's split rides on the count byte
-    const size_t total = ss::apdo_stream_size(f.spec_apdo);
-    CHECK_EQ(total, size_t(1 + 2 * ss::kApdoWireBytes));
-    std::vector<uint8_t> got;
-    for (unsigned off = 0; off < total;) {
-        CHECK_EQ(run(f, request(0x0B, 61, {9, uint8_t(off), uint8_t(off >> 8)}), r), 1);
-        const uint8_t n = r[14];
-        CHECK_EQ(r[5], uint8_t(9 + n));
-        CHECK_EQ(int(r[10] | r[11] << 8), int(total));
-        CHECK_EQ(int(r[12] | r[13] << 8), int(off));
-        CHECK(n > 0 && n <= 48);
-        if (n == 0 || n > 48) break;
-        for (unsigned i = 0; i < n; ++i) got.push_back(r[15 + i]);
-        off += n;
-    }
-    CHECK_EQ(got.size(), total);
-    bool same = got.size() == total;
-    for (size_t i = 0; same && i < total; ++i) same = got[i] == ss::apdo_stream_byte(f.spec_apdo, i, f.spec_split);
-    CHECK(same);
-    CHECK_EQ(got.empty() ? -1 : int(got[0]), 2 | 1 << 4);
-    CHECK_EQ(run(f, request(0x0B, 62, {9, uint8_t(total + 1), uint8_t((total + 1) >> 8)}), r), 1);
-    check_header(r, 0x0B, 62, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x0B, 61, {9, 1, 0}), r), 1);
+    check_header(r, 0x0B, 61, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x0B, 63, {9, 0}), r), 1);      // two bytes: not this request
     check_header(r, 0x0B, 63, Status::BadLength, 0);
+#if K2_SPECROWS
+    CHECK_EQ(run(f, request(0x0B, 50, {8, 0, 0}), r), 1);
+    check_header(r, 0x0B, 50, Status::Ok, 9);
+    check_bytes(r, 6, {4, 3, 2, 1, 0, 0, 0, 0, 0});
+#else
+    CHECK_EQ(run(f, request(0x0B, 50, {8, 0, 0}), r), 1);   // a build without K2_SPECROWS has no rows form: the older answer
+    check_header(r, 0x0B, 50, Status::BadLength, 0);
+#endif
 }
 
 // QA 2026-11-10 row B item 2 (red): a deep-sweep row goes over the wire with the sweep flag set (row flags bit 5)
@@ -4175,13 +4049,7 @@ int main() {
     test_charger_level();
     test_charger_sweep_depth();
     test_charger_svooc_cap();
-    test_charger_test_wire(); test_charger_test_now_wire(); test_charger_test_view_wire(); test_charger_test_spec_wire();
-#if K2_SPECROWS
-    test_charger_test_spec_rows_wire();
-#else
-    test_charger_test_spec_rows_form_is_absent();
-#endif
-    test_charger_test_spec_apdo_wire();
+    test_charger_test_wire(); test_charger_test_now_wire(); test_charger_test_view_wire(); test_charger_test_spec_forms_retired();
      test_sweep_row_wire_carries_points(); test_sweep_row_that_never_ran_carries_zero_points(); test_folded_pass_reason_over_both_schemas();
     test_identify_refusal_wire_mapping();
     test_pd_attach_wire();

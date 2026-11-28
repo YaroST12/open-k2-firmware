@@ -208,7 +208,6 @@ const char *step_label(const Ui &ui) {
     switch (r.interlude()) {
     case ct::Interlude::Probe: return "ct.probe";
     case ct::Interlude::Ceiling: return "ct.ceiling";
-    case ct::Interlude::Spec: return "ct.spec";
     default: break;
     }
     if (r.index() >= r.steps().size()) return "ct.other";

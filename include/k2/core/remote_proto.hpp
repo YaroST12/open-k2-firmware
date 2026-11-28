@@ -133,8 +133,8 @@
 //                                    page is not on screen. Timers saturate at 65535.
 //                                    NOW, req 10 (one byte; BadArg on firmware without it): rsp interlude(1) what(1) pos(1)
 //                                    mv(2), then the Running header's name (0..13 chars). Inside an interlude (1 identity
-//                                    probe, 2 SVOOC ceiling, 3 PD spec stage) `current` is the next unit's row: this is the
-//                                    screen's own words and, for 3, its point (what: SpecWhat, pos, mv). 0 = a row runs.
+//                                    probe, 2 SVOOC ceiling; 3 was the retired PD spec stage) `current` is the next unit's row:
+//                                    this is the screen's own words. what, pos and mv are reserved (0). 0 = a row runs.
 //                                    START, req 4 flags(1): the device's own START after its confirmation (the same code path
 //                                    as the second OK on Review: preview / preflight, the Ra guard, the identity, the Rd and
 //                                    the Waiting stage; nothing is bypassed). It opens the charger-test page on Review with the
@@ -1039,13 +1039,12 @@ struct ChargerTestSnapshot {
     ctsweep::View sweep{}; // the finished sweep rows; a sweep row's wire detail byte is its recorded point count
     charger_test::Level level = charger_test::Level::Medium;   // the run in hand's level (wire: run_selected bits 28..29)
     uint8_t interlude = 0;           // charger_test::Interlude: what the K2 does between two rows (the screen's name, not index())
-    charger_test::SpecPoint spec_pt{};   // the PD spec stage's own point (Interlude::Spec)
 };
 inline ChargerTestSnapshot charger_test_snapshot(const charger_test::Runner& r,
                                                  uint32_t configured = charger_test::kAllAlgorithms, uint8_t stage = 0, uint8_t cursor = 0) {
     return {r.run_id(), r.revision(), static_cast<uint8_t>(r.state()),
             static_cast<uint8_t>(r.reason()), static_cast<uint8_t>(r.index()), r.steps(), r.evidence(), configured, stage, cursor,
-            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.spec_point()};
+            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude())};
 }
 constexpr uint8_t kChargerTestSchema = 1;
 constexpr size_t kChargerTestHeader = 15, kChargerTestRow = 16, kChargerTestPage = 2;
@@ -1097,8 +1096,8 @@ size_t encode_charger_test_view(std::span<uint8_t> out, const ChargerTestView&);
 // `0x0B req [4, flags]` START and `[5]` CANCEL (see the command table above).
 constexpr uint8_t kChargerTestStartReq = 4, kChargerTestCancelReq = 5;
 // `0x0B req [10]`: what the Running screen names right now. `current` (index) is the next unit's first row inside an interlude (the
-// identity probe, the SVOOC ceiling, the PD spec stage), so the reader needs the interlude's own words. rsp interlude(1)
-// (charger_test::Interlude, 0 = a row is running) what(1) (SpecWhat) pos(1) mv(2) then the name, the rest of the frame (at most
+// identity probe, the SVOOC ceiling), so the reader needs the interlude's own words. rsp interlude(1)
+// (charger_test::Interlude, 0 = a row is running) what(1) pos(1) mv(2) (reserved, 0: the retired PD spec stage's point) then the name, the rest of the frame (at most
 // step_label::kInterludeCells characters; empty for 0). An older firmware answers BadArg: the reader keeps the index.
 constexpr uint8_t kChargerTestNowReq = 10;
 constexpr size_t kChargerTestNowFixed = 5;
@@ -1120,8 +1119,6 @@ constexpr uint8_t kChargerTestSpecApdoReq = 9;
 constexpr uint8_t kChargerTestSpecDetailTailReq = 11;
 constexpr size_t kCtSpecChunk = 48, kCtSpecHeader = 7;
 static_assert(kCtSpecHeader + kCtSpecChunk <= kMaxRspPayload && kCtSpecRowsHeader + kCtSpecChunk <= kMaxRspPayload);
-static_assert(specsec::kWireBytes <= 255 && specsec::kDetailBytes <= 255 && specsec::kDetailTailBytes <= 255, "total and off are one byte");
-size_t charger_test_spec_total(const ChargerTestSnapshot&, uint8_t form);   // 0 = no spec section
 size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapshot&, uint8_t form, uint8_t off);
 constexpr uint8_t kCtStartConfirm = 1u << 0,    // required: the START raises the output
                   kCtStartAllTests = 1u << 1;   // the "All tests" preset before the START (ct_start.py's pick)
@@ -1887,12 +1884,6 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.ufcs_op(u8) } -> std::same_as<Status>;                           // kUfcsReset / kUfcsProbe / kUfcsStop
     { b.ufcs_read(uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // blob bytes from off, returns how many
     { b.pdstress_info() } -> std::same_as<PdStressInfo>;                  // PD Stress status block
-#if K2_SPECROWS
-    { b.spec_rows_len() } -> std::same_as<uint16_t>;                     // bytes of the spec rows file of the run in hand, 0 = none
-    { b.spec_rows_read(uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // file bytes from off, returns how many
-#endif
-    { b.charger_test_spec_apdo() } -> std::same_as<const specsec::Apdos&>;   // each range's spec cells of the run in hand
-    { b.charger_test_spec_split() } -> std::same_as<uint8_t>;   // specsec::split_bits: which merged kinds the Results grid replaced
     { b.loopprobe_len() } -> std::same_as<uint16_t>;                      // bytes of the stored loop probe file, 0 = none
     { b.loopprobe_read(uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // file bytes from off, returns how many
     { b.hostreport_len() } -> std::same_as<uint16_t>;                     // bytes of the stored Host report file, 0 = none
@@ -2198,28 +2189,18 @@ template <Backend B>
         if (p.size() == 1 && p[0] == kChargerTestCancelReq) return reply_ok_byte(f, backend.charger_test_cancel());
         if (p.size() == 1 && p[0] == kChargerTestNowReq) return reply_ok(f, encode_charger_test_now(f.span(), backend.charger_test_results()));
         if (p.size() == 2 && (p[0] == kChargerTestSpecReq || p[0] == kChargerTestSpecDetailReq || p[0] == kChargerTestSpecDetailTailReq)) {
-            const auto s = backend.charger_test_results();
-            if (p[1] > charger_test_spec_total(s, p[0])) return reply_bad_arg(f);
-            return reply_ok(f, encode_charger_test_spec(f.span(), s, p[0], p[1]));
+            if (p[1] > 0) return reply_bad_arg(f);   // retired with the PD spec stage: a run has no section (total 0)
+            return reply_ok(f, encode_charger_test_spec(f.span(), backend.charger_test_results(), p[0], p[1]));
         }
-        if (p.size() == 3 && p[0] == kChargerTestSpecApdoReq) {
-            const specsec::Apdos& a = backend.charger_test_spec_apdo();
-            const uint16_t off = rd16(&p[1]);
-            struct Ctx { const specsec::Apdos *a; uint8_t split; } ctx{&a, off == 0 ? backend.charger_test_spec_split() : uint8_t(0)};
-            return reply_spec_read(f, backend.charger_test_results().run_id, off,
-                static_cast<uint16_t>(specsec::apdo_stream_size(a)),
-                [](void *c, uint16_t o, std::span<uint8_t> d) -> size_t {
-                    auto *x = static_cast<Ctx *>(c);
-                    for (size_t i = 0; i < d.size(); ++i) d[i] = specsec::apdo_stream_byte(*x->a, o + i, x->split);
-                    return d.size();
-                }, &ctx);
-        }
+        // The ranges form (9) and the rows form (8) are retired with the PD spec stage: a run has none (total 0), the PD Spec tool's
+        // blob (Cmd 0x5A) has them all.
+        if (p.size() == 3 && (p[0] == kChargerTestSpecApdoReq
 #if K2_SPECROWS
-        if (p.size() == 3 && p[0] == kChargerTestSpecRowsReq) {
-            return reply_spec_read(f, backend.charger_test_results().run_id, rd16(&p[1]), backend.spec_rows_len(),
-                [](void *c, uint16_t o, std::span<uint8_t> d) { return static_cast<B *>(c)->spec_rows_read(o, d); }, &backend);
-        }
+                              || p[0] == kChargerTestSpecRowsReq
 #endif
+                              )) {
+            return reply_spec_read(f, backend.charger_test_results().run_id, rd16(&p[1]), 0, nullptr, nullptr);
+        }
         if (!p.empty() && p.size() != 1 && p.size() != 9 && p.size() != 10) return reply_bad_len(f);
         if (p.size() == 1 && p[0] == kChargerTestViewReq) return reply_ok(f, encode_charger_test_view(f.span(), backend.charger_test_view()));
         const bool modern = p.size() == 1 || p.size() == 10;

@@ -15,6 +15,8 @@
 //   /jr/rs.rec      Resume  (a resumed run, counted; the planned re-attach's reboot is not written as a resume)
 //   /jr/mt.rec      Meta    (unit order, unattended flag, cable identity of the run)
 //   /jr/at.rec      Attempt (which unit lost power how many times)
+// The PD spec records below (sp, spd, spx, spt, sa1..sa4) are no longer written (the stage left the charger test); a journal that holds
+// them still loads, the records are skipped and the next arm sweeps the files. The encoders stay for tests that build such a journal.
 //   /jr/sp.rec      Spec    (the PD spec stage's result: end, why, the cells; written once, when the stage ends)
 //   /jr/spd.rec     SpecDetail (the cells' limit, count and place; written right behind sp.rec. A journal without it still loads:
 //                   those cells read n = 0 and the detail page shows "-". The record is additive and sp.rec is unchanged)
@@ -72,10 +74,6 @@ namespace k2::charger_journal {
 inline constexpr std::uint8_t kMagic = 0xA5;
 inline constexpr const char* kDir = "/jr";
 inline constexpr const char* kHeaderPath = "/jr/h.rec"; // k2-plain: fs path
-#if K2_SPECROWS
-inline constexpr const char* kSpecRowsPath = "/jr/spt.rec"; // k2-plain: fs path
-inline constexpr std::size_t kSpecRowsMax = 4096;   // the rows file's ceiling (specsec::kRowsMaxFile is 4010; ui_charger_test.cpp static_asserts it fits)
-#endif
 inline constexpr std::uint8_t kFormat = 6;       // 6: each range's spec cells in /jr/sa<n>.rec (5: per-transition rows in /jr/spt.rec, 4: cell limit, count, place in /jr/spd.rec)
 inline constexpr std::uint8_t kMinFormat = 3;    // a format 3 to 5 journal (no sa, spt or spd records) still loads: its detail shows the summary
 
@@ -84,12 +82,6 @@ enum class Type : std::uint8_t { Header = 1, Step = 2, Phase = 3, Finish = 4, Re
                                  SpecDetailTail = 11 };
 using Phase = charger_test::Phase;
 enum class Err : std::uint8_t { Ok, TooBig, Flash, Broken };
-
-#if K2_SPECROWS
-// The bytes of the spec rows file (specsec::rows_fill), handed to the pump by whoever still holds the engine: the journal stores them
-// and never interprets them. size 0 = no rows (the file is removed).
-struct SpecRowsSource { std::size_t size = 0; fs::Fs::Fill fill = nullptr; void* ctx = nullptr; };
-#endif
 
 enum class Section : std::uint8_t { Pd, Pps, Qc, Oem, Ext };
 inline constexpr std::size_t kSections = 5;
@@ -156,7 +148,6 @@ struct Replay {
     std::uint32_t run_id = 0;
     charger_test::Options options{};
     charger_test::Evidence evidence{};
-    specsec::Apdos spec_apdo{};         // each range's spec cells (format 6; none with no spec result)
     std::array<charger_test::Step, charger_test::kMaxSteps> steps{};   // the plan's order (the order the header carries, from the planner's step list)
     std::size_t count = 0;
     std::uint8_t resumed = 0;
@@ -291,20 +282,13 @@ public:
     // is on flash are rewritten, and the header after them - also when only the plan's ORDER moved (a re-announce re-placing a
     // row, a dropped hunt): the header names the order, so it is rewritten too. Costs a hash pass, no flash.
     void note_plan(std::span<const charger_test::Step> steps);
-    // The PD spec stage ended: Evidence::spec is written by a later pump() (one small record, behind any section or header write),
-    // then each range of `apdo` (it must outlive the writes: the Runner's own).
-    void note_spec(const specsec::Apdos* apdo = nullptr);
     // The journal now mirrors a run read back at boot (its sections are on flash as read): later changes are written as changes.
     void adopt(const Replay& r);
     // A journal in the old layout is dropped at boot (the header only; the next arm sweeps the rest).
     void discard_old();
 
     Err pump(std::uint32_t run_id, const charger_test::Options& o, const charger_test::Evidence& e,
-             std::span<const charger_test::Step> steps
-#if K2_SPECROWS
-             , const SpecRowsSource* rows = nullptr
-#endif
-             );
+             std::span<const charger_test::Step> steps);
     Err begin(std::uint32_t run_id, const charger_test::Options& o, const charger_test::Evidence& e,
               std::span<const charger_test::Step> steps);
     // pump() until nothing is left (or a write failed).
@@ -317,21 +301,7 @@ public:
     // The loss counter of a unit: count interruptions charged to unit `idx` (the third one skips the rest of the unit,
     // charger_test::kRebootBudget).
     Err attempt(std::size_t idx, std::uint8_t count);
-    // The PD spec stage's result (it is final when the stage ends; a resumed run shows it and never repeats the stage).
-    Err spec(const specsec::Result& s);
-    // The detail of the same result (limit, count and place per cell): its own file, written by the pump right behind sp.rec.
-    Err spec_detail(const specsec::Result& s);
-    // One range's spec cells (idx = its place in Apdos, the file /jr/sa<idx + 1>.rec).
-    Err spec_apdo(std::size_t idx, const specsec::Apdo& a);
-#if K2_SPECROWS
-    // The per-transition rows of the spec result (specsec::rows_fill): their own file, written by the pump right behind spd.rec from the
-    // source the caller hands the pump. No source or no rows (size 0) writes nothing and removes a file left by an earlier run. The file
-    // is read back by the detail page, never replayed (the format stays 5 for a journal without it: the page shows the summary).
-    Err spec_rows(const SpecRowsSource* src);
-    // The size of the rows file on flash (0 = none) and a piece of it.
-    std::size_t spec_rows_size() const { std::size_t n = 0; return fs_.size_of(kSpecRowsPath, n) == fs::Err::Ok ? n : 0; }
-    fs::Err spec_rows_read(std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n) const { return fs_.read_at(kSpecRowsPath, off, out, n); }
-#endif
+
     // Closes the run: the next boot does not resume it, whatever its rows say. Tried even after an earlier write failed (broken_):
     // a lost record must not keep a run that ended open for ever (it would come back on every boot).
     Err finish(std::uint8_t state, std::uint8_t reason);
@@ -340,7 +310,7 @@ private:
     static constexpr std::uint16_t kUnknown = 0xFFFF;
     enum class Stage : std::uint8_t { Idle, Mkdir, DropHeader, Sweep, Sections, Header, Late };
     static constexpr std::uint8_t bit(Section s) { return std::uint8_t(1u << unsigned(s)); }
-    static constexpr std::uint8_t kSectionMask = 0x1F, kOrderBit = 0x20, kSpecBit = 0x40, kSpecDetailBit = 0x80;   // dirty_ bits: one per section, "the header's plan order is stale", "the spec result is to be written", "and its detail"
+    static constexpr std::uint8_t kSectionMask = 0x1F, kOrderBit = 0x20;   // dirty_ bits: one per section, "the header's plan order is stale"
     bool live() const { return armed_ || stage_ != Stage::Idle; }
     void forget();
     // The header names the section files as they were last written, and the plan order as it was last written.
@@ -348,11 +318,7 @@ private:
 
     // One write at rest: the first section to rewrite, else the header that names what the section files hold.
     Err flush(std::uint32_t run_id, const charger_test::Options& o, const charger_test::Evidence& e,
-              std::span<const charger_test::Step> steps
-#if K2_SPECROWS
-              , const SpecRowsSource* rows
-#endif
-              );
+              std::span<const charger_test::Step> steps);
     void clear_dirty();
     // Writes the first section marked dirty (one file); `did` = a section was handled.
     Err write_dirty(std::span<const charger_test::Step> steps, bool& did);
@@ -406,14 +372,6 @@ private:
     Stage stage_ K2_BSS_INIT(Stage::Idle);
     std::size_t cur_ K2_BSS_INIT(0);
     std::uint8_t dirty_ K2_BSS_INIT(0);                       // sections whose file is to be rewritten (bit per Section)
-    std::uint8_t apdo_dirty_ K2_BSS_INIT(0);                  // a bit per range of *apdo_ still to write
-    const specsec::Apdos* apdo_ K2_BSS_INIT(nullptr);
-#if K2_SPECROWS
-    bool rows_dirty_ K2_BSS_INIT(false);                      // the spec rows (/jr/spt.rec) are to be written, from the source the pump is given
-    bool rows_pending() const { return rows_dirty_; }
-#else
-    static constexpr bool rows_pending() { return false; }
-#endif
     std::uint8_t plan_dirty_ K2_BSS_INIT(0);                  // the subset of dirty_ whose rows or layout changed (not only a verdict)
     std::array<std::uint16_t, kSections> srows_ K2_BSS_ZERO, hrows_ K2_BSS_ZERO;   // row count of each section file / as the header names it
     std::array<std::uint32_t, kSections> ssig_ K2_BSS_ZERO, hsig_ K2_BSS_ZERO;     // layout hash of each section file / as the header names it

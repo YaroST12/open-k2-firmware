@@ -59,7 +59,8 @@ void fixed_set(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::
         if (c.pdos[i].max_ma < want) hit(f, 2, i + 1, amps50(want));
     }
     // Not allowed: a required voltage below its PDP (Table 3.1 "-"), a fail. An optional one above 9 V, above the top required one, or on
-    // an EPR source (3.2.5.1 items 1, 3, 5) is a note at every revision (user, 2026-11-28). Fixed above 20 V belongs to the order check.
+    // an EPR source (3.2.5.1 items 1, 3, 5) is a fail from a reported R3.2 (user, 2026-11-28), a note below it or with no Revision heard.
+    // Fixed above 20 V belongs to the order check.
     for (std::size_t i = 1; i < k; ++i) {
         const pd::Pdo& d = c.pdos[i];
         if (d.type != pd::PdoType::Fixed || d.max_mv > 20000) continue;

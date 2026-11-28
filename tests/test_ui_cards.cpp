@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "card_fixtures.h"
+#include "card_steps_fixture.h"
 #include "fake_lcd.h"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "test_util.h"
@@ -315,8 +316,156 @@ static void test_page() {
     stub_cards_reset();
 }
 
+// ---- the PD Spec section on a card ----------------------------------------------------------------------------------------------------
+
+namespace sc = pdspec;
+// A section with p passes, f fails and s skips from the front of kToolOrder; the rest pending.
+static std::array<uint8_t, specsec::kToolWireBytes> spec_wire(unsigned p, unsigned f, unsigned s) {
+    specsec::ToolResult r;
+    r.end = specsec::End::Done;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        const sc::Verdict v = i < p ? sc::Verdict::Pass : i < p + f ? sc::Verdict::Fail : i < p + f + s ? sc::Verdict::Skip : sc::Verdict::Pending;
+        r.cells[i] = specsec::make_cell(v, v == sc::Verdict::Skip ? sc::Skip::NoPps : sc::Skip::None, v == sc::Verdict::Fail ? 1 : 0);
+    }
+    std::array<uint8_t, specsec::kToolWireBytes> w{};
+    specsec::to_wire(r, w);
+    return w;
+}
+
+static void test_spec_text() {
+    const auto w = spec_wire(30, 2, 5);
+    unsigned n[3];
+    cards_spec_counts(w.data(), n);
+    CHECK_EQ(n[0], 30u); CHECK_EQ(n[1], 2u); CHECK_EQ(n[2], 5u);
+    rc::Card c = make_card(0x1A2B3C4D, "Anker 735");
+    CHECK_EQ(cards_has_test(c), true);
+    StrBuf<32> s;
+    cards_spec_note_text(c, n, s);
+    CHECK_STR(s.view().data(), "T 3P 1~  S 30P 2F 5sk");   // make_card: the PD fixed group, QC2 and a range pass; QC3 fails
+    unsigned only[3] = {41, 0, 0};
+    c = rc::Card{};
+    CHECK_EQ(cards_has_test(c), false);
+    s.clear(); cards_spec_note_text(c, only, s);
+    CHECK_STR(s.view().data(), "S 41P");
+    unsigned worst[3] = {99, 99, 99};
+    c = make_card(1, "x");
+    s.clear(); cards_spec_note_text(c, worst, s);
+    CHECK_EQ(s.view().size() <= 30, true);
+}
+
+static void test_spec_section_page() {
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::Card a = make_card(0x11111111, "Both"), d = make_card(0x33333333, "Only test");
+    CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
+    CHECK_EQ(int(rc::hw::put(d)), int(rc::Err::Ok));
+    rc::Card seed_a = make_card(0x11111111, "Both");
+    CHECK_EQ(int(rc::hw::put_spec(seed_a, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+    rc::Card seed_s{};
+    seed_s.id = {0x22222222, 0x0B05, 0x5678};
+    seed_s.num_pdos = 3;
+    CHECK_EQ(int(rc::hw::put_spec(seed_s, spec_wire(41, 0, 0))), int(rc::Err::Ok));
+    CHECK_EQ(rc::hw::has_spec(seed_a.card_no), true);
+    CHECK_EQ(rc::hw::has_spec(seed_s.card_no), true);
+    Ui &ui = open_cards(60000);
+    CardsPage &p = *ui.cards_page();
+    // newest first: the spec-only card (0x22, made by the section), the test-only card (0x33), the one with both (0x11)
+    CHECK_EQ(p.count(), 3);
+    ui.tick(60200);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 60400);
+    ui.tick(60450);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));       // nothing to show in Detail: the section opens
+    CHECK_STR(label(ui, Button::Back), "Back/Del");
+    ui.on_button(Button::Minus, ButtonEvent::Short, 60500);    // no test section above it
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    CHECK_EQ(p.row(), 0);
+    for (int i = 0; i < 60; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, 60600 + i * 10); ui.tick(60605 + i * 10); }
+    CHECK_EQ(p.row(), int(specsec::kToolCells) - 1);           // the last check stops
+    ui.on_button(Button::Ok, ButtonEvent::Short, 61300);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    ui.on_button(Button::Back, ButtonEvent::Long, 61400);      // delete asks first, cancelling comes back to the section
+    ui.tick(61450);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Confirm));
+    ui.on_button(Button::Back, ButtonEvent::Short, 61500);
+    ui.tick(61550);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    ui.on_button(Button::Back, ButtonEvent::Short, 61600);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
+    ui.on_button(Button::Plus, ButtonEvent::Short, 61700);     // the test-only card, then the card with both
+    ui.on_button(Button::Plus, ButtonEvent::Short, 61710);
+    ui.tick(61750);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 61800);
+    ui.tick(61850);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    const int last = p.row();
+    CHECK_EQ(last, 0);
+    for (int i = 0; i < 20 && p.mode() == CardsPage::Mode::Detail; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, 61900 + i * 10); ui.tick(61905 + i * 10); }
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));       // down past the last unit
+    CHECK_EQ(p.row(), 0);
+    ui.on_button(Button::Minus, ButtonEvent::Short, 62300);    // and back up into the test section's last unit
+    ui.tick(62350);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    CHECK_EQ(p.row() > 0, true);
+    ui.on_button(Button::Back, ButtonEvent::Short, 62400);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
+    ui.on_button(Button::Minus, ButtonEvent::Short, 62500);    // the test-only card
+    ui.on_button(Button::Ok, ButtonEvent::Short, 62600);       // a card without a section is as before
+    ui.tick(62650);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    for (int i = 0; i < 40; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 62700 + i * 10);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));     // the last unit stops
+    stub_cards_reset();
+}
+
+// A card with stored steps and a section: the section reads into the steps' room, so going back to Detail reads the steps again.
+static void test_spec_with_steps() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    const auto steps = stepsfx::example_100w();
+    ct::Evidence ev;
+    ev.wire_rev = 3; ev.num_pdos = 6; ev.flags = ct::PpsOffer; ev.cable_mv = 50000; ev.cable_ma = 5000;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0x6B8A1F3C, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 100},
+                           {.fw = 0x0FCB3128, .boots = 41, .uptime_s = 905}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "Stepped");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    rc::Card seed = c;
+    CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+    Ui &ui = open_cards(70000);
+    CardsPage &p = *ui.cards_page();
+    ui.tick(70200);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 70400);
+    ui.tick(70450);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    int last = -1;
+    for (int i = 0; i < 80 && p.mode() == CardsPage::Mode::Detail; i++) {
+        last = p.row();
+        ui.on_button(Button::Plus, ButtonEvent::Short, 70500 + i * 10);
+        ui.tick(70505 + i * 10);
+    }
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    CHECK_EQ(last > 0, true);
+    for (int i = 0; i < 5; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, 71500 + i * 10); ui.tick(71505 + i * 10); }
+    CHECK_EQ(p.row(), 5);
+    for (int i = 0; i < 6; i++) { ui.on_button(Button::Minus, ButtonEvent::Short, 71600 + i * 10); ui.tick(71605 + i * 10); }
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    CHECK_EQ(p.row(), last);                                    // the same last unit: the steps were read back
+    ui.on_button(Button::Back, ButtonEvent::Short, 71800);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
+    ui.tick(71850);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 71900);        // after the list read the section for the row tail
+    ui.tick(71950);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    CHECK_EQ(p.row(), 0);
+    ui.on_button(Button::Minus, ButtonEvent::Short, 72000);
+    ui.tick(72050);
+    stub_cards_reset();
+}
+
 static void test_tools_hub_lists_cards() {
-    CHECK_EQ(kToolCount, 14);   // Device twins, the Loop probe, then PD Stress (tests/test_ui_tools.cpp)
+    CHECK_EQ(kToolCount, 15);   // Device twins, the Loop probe, PD Stress, then PD Spec (tests/test_ui_tools.cpp)
     CHECK_STR(tool_name(11), "Twins");
     CHECK_EQ(tool_menu(11) == Menu::Twin, 1);
     CHECK_EQ(int(tool_readiness(11, SetupState{}, false).level), int(ToolLevel::Ready));
@@ -640,6 +789,48 @@ static void test_dump_renders() {
         std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f);
         std::fclose(f);
     }
+    // A card with steps and a PD SPEC section, and one made by the tool alone: the list tails, the section, in portrait and landscape.
+    for (uint8_t rot : {uint8_t(0), uint8_t(3)}) {
+        stub_cards_reset();
+        const auto steps = stepsfx::example_100w();
+        ct::Evidence ev;
+        ev.wire_rev = 3; ev.num_pdos = 6; ev.flags = ct::PpsOffer; ev.cable_mv = 50000; ev.cable_ma = 5000;
+        rc::Card c = rc::build(steps, ev, {}, {.fp = 0x6B8A1F3C, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 100},
+                               {.fw = 0x0FCB3128, .boots = 41, .uptime_s = 905}, ct::State::Done, ct::Reason::None);
+        std::strcpy(c.name, "Stepped");
+        rc::Card prev;
+        bool had = false;
+        CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+        rc::Card seed = c;
+        CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+        rc::Card only{};
+        only.id = {0x22222222, 0x0B05, 0x5678};
+        only.num_pdos = 3;
+        CHECK_EQ(int(rc::hw::put_spec(only, spec_wire(41, 0, 0))), int(rc::Err::Ok));
+        Ui &uis = open_cards(100000 + rot * 1000);
+        uint32_t ts = 100100 + rot * 1000;
+        uis.set_rotation(rot, ts);
+        const auto shots = [&](const char *name) {
+            uis.tick(ts += 200); uis.tick(ts += 200);
+            for (int more = 0; more < 40 && uis.painting(); ++more) uis.tick(ts += 20);
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_%s_r%u.panel", dir, name, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        };
+        const auto presss = [&](Button b) { uis.on_button(b, ButtonEvent::Short, ts += 150); uis.tick(ts += 50); };
+        shots("spec_list");
+        presss(Button::Ok);                                  // the spec-only card (newest) opens on its section
+        shots("spec_only");
+        for (int i = 0; i < 12; i++) presss(Button::Plus);
+        shots("spec_only_scrolled");
+        presss(Button::Back);
+        presss(Button::Plus);                                // the card with both
+        presss(Button::Ok);
+        for (int i = 0; i < 80 && uis.cards_page()->mode() == CardsPage::Mode::Detail; i++) presss(Button::Plus);
+        shots("spec_after_test");
+        presss(Button::Plus);
+        shots("spec_second_row");
+    }
     stub_cards_reset();
 }
 
@@ -740,7 +931,10 @@ int main() {
     test_grid_cells();
     test_notes_sheet();
     test_text();
+    test_spec_text();
     test_page();
+    test_spec_section_page();
+    test_spec_with_steps();
     test_tools_hub_lists_cards();
     test_sheet_wrap();
     test_sheet_never_overflows();

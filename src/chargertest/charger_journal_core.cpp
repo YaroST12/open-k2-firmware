@@ -191,22 +191,7 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         if (!r.found || p.size() != kAttemptPayload) return;
         r.attempt_index = detail::get16(p.data()); r.attempts = p[2];
         break;
-    case Type::Spec:
-        if (r.found) {
-            const std::size_t wb = p.size() == kSpecPayload ? specsec::kWireBytes : p.size() == kSpecPayloadV1 ? specsec::kWireBytesV1
-                                 : p.size() == kSpecPayloadV2 ? specsec::kWireBytesV2 : 0;
-            if (wb && p[wb] == 0) specsec::from_wire(p.data(), wb, r.evidence.spec);
-        }
-        break;
-    case Type::SpecDetail:
-        if (r.found && r.evidence.spec.end != specsec::End::NotRun && (p.size() == kSpecDetailPayload || p.size() == specsec::kDetailBytesV1))
-            specsec::from_detail_wire(p.data(), p.size(), r.evidence.spec);
-        break;
-    case Type::SpecDetailTail:
-        if (r.found && r.evidence.spec.end != specsec::End::NotRun) specsec::from_detail_tail_wire(p.data(), p.size(), r.evidence.spec);
-        break;
-    case Type::SpecApdo:   // read after sp.rec: a range without a spec result is not shown
-        if (r.found && r.evidence.spec.end != specsec::End::NotRun && p.size() == kSpecApdoPayload) specsec::from_apdo_wire(p.data(), p.size(), r.spec_apdo);
+    case Type::Spec: case Type::SpecDetail: case Type::SpecDetailTail: case Type::SpecApdo:   // the PD spec stage left the charger test: old records are skipped
         break;
     case Type::Finish:
         if (r.found) { r.unfinished = false; r.phase = Phase::None; }
@@ -309,7 +294,7 @@ void Journal::start_arm() {
 }
 
 void Journal::cancel() { stage_ = Stage::Idle; clear_dirty(); }
-bool Journal::pending() const { return !broken_ && (stage_ != Stage::Idle || dirty_ != 0 || apdo_dirty_ != 0 || rows_pending() || header_stale()); }
+bool Journal::pending() const { return !broken_ && (stage_ != Stage::Idle || dirty_ != 0 || header_stale()); }
 bool Journal::plan_pending() const { return !broken_ && (stage_ != Stage::Idle || plan_dirty_ != 0 || header_stale()); }
 
 void Journal::note(std::span<const charger_test::Step> steps, std::size_t idx) {
@@ -328,16 +313,6 @@ void Journal::note_plan(std::span<const charger_test::Step> steps) {
         dirty_ |= kOrderBit, plan_dirty_ |= kOrderBit;
 }
 
-void Journal::note_spec(const specsec::Apdos* apdo) {
-    if (!live()) return;
-    dirty_ |= kSpecBit | kSpecDetailBit;
-    apdo_ = apdo;
-    apdo_dirty_ = apdo ? static_cast<std::uint8_t>((1u << apdo->n) - 1u) : 0;
-#if K2_SPECROWS
-    rows_dirty_ = true;
-#endif
-}
-
 void Journal::adopt(const Replay& r) {
     forget();
     const std::span<const charger_test::Step> all(r.steps.data(), r.count);
@@ -352,17 +327,9 @@ void Journal::adopt(const Replay& r) {
 void Journal::discard_old() { drop(kHeaderPath); }
 
 Err Journal::pump(std::uint32_t run_id, const charger_test::Options& o, const charger_test::Evidence& e,
-                  std::span<const charger_test::Step> steps
-#if K2_SPECROWS
-                  , const SpecRowsSource* rows
-#endif
-                  ) {
+                  std::span<const charger_test::Step> steps) {
     if (steps.size() > charger_test::kMaxSteps) { stage_ = Stage::Idle; clear_dirty(); return Err::TooBig; }
-#if K2_SPECROWS
-    if (stage_ == Stage::Idle) return flush(run_id, o, e, steps, rows);
-#else
     if (stage_ == Stage::Idle) return flush(run_id, o, e, steps);
-#endif
     char p[fs::kPathMax];
     for (int budget = kLookups; budget > 0; --budget) {
         bool wrote = false;
@@ -439,35 +406,6 @@ Err Journal::attempt(std::size_t idx, std::uint8_t count) {
     return put("/jr/at.rec", {buf.data(), encode_attempt(buf, idx, count)}); // k2-plain: fs path
 }
 
-Err Journal::spec(const specsec::Result& s) {
-    std::array<std::uint8_t, kMaxRecord> buf;
-    return put("/jr/sp.rec", {buf.data(), encode_spec(buf, s)}); // k2-plain: fs path
-}
-
-Err Journal::spec_detail(const specsec::Result& s) {
-    std::array<std::uint8_t, kSpecDetailRecord> buf;
-    if (const Err e = put("/jr/spd.rec", {buf.data(), encode_spec_detail(buf, s)}); e != Err::Ok) return e; // k2-plain: fs path
-    return put("/jr/spx.rec", {buf.data(), encode_spec_detail_tail(buf, s)}); // k2-plain: fs path
-}
-
-Err Journal::spec_apdo(std::size_t idx, const specsec::Apdo& a) {
-    std::array<std::uint8_t, kMaxRecord> buf;
-    char path[] = "/jr/sa1.rec"; // k2-plain: fs path
-    path[6] = static_cast<char>('1' + idx);
-    return put(path, {buf.data(), encode_spec_apdo(buf, a)});
-}
-
-#if K2_SPECROWS
-Err Journal::spec_rows(const SpecRowsSource* src) {
-    if (broken_) return Err::Broken;
-    if (!src || !src->size || !src->fill) { bool gone = false; return drop(kSpecRowsPath, &gone) ? Err::Ok : fail(); }
-    if (src->size > kSpecRowsMax) return Err::TooBig;
-    if (const fs::Err m = fs_.mkdir(kDir); m != fs::Err::Ok) return fail(m);
-    const fs::Err w = fs_.write_chunks(kSpecRowsPath, src->size, src->fill, src->ctx);
-    return w == fs::Err::Ok ? Err::Ok : fail(w);
-}
-#endif
-
 Err Journal::finish(std::uint8_t state, std::uint8_t reason) {
     broken_ = false;
     std::array<std::uint8_t, kMaxRecord> buf;
@@ -489,25 +427,11 @@ bool Journal::header_stale() const {
 }
 
 Err Journal::flush(std::uint32_t run_id, const charger_test::Options& o, const charger_test::Evidence& e,
-                   std::span<const charger_test::Step> steps
-#if K2_SPECROWS
-                   , const SpecRowsSource* rows
-#endif
-                   ) {
+                   std::span<const charger_test::Step> steps) {
     if (broken_) { clear_dirty(); return Err::Broken; }
     bool did = false;
     Err x = write_dirty(steps, did);
     if (x == Err::Ok && !did && header_stale()) x = write_header(run_id, o, e, steps);
-    else if (x == Err::Ok && !did && (dirty_ & kSpecBit)) { dirty_ &= std::uint8_t(~kSpecBit); x = spec(e.spec); }
-    else if (x == Err::Ok && !did && (dirty_ & kSpecDetailBit)) { dirty_ &= std::uint8_t(~kSpecDetailBit); x = spec_detail(e.spec); }
-    else if (x == Err::Ok && !did && apdo_dirty_ && apdo_) {
-        const std::size_t i = static_cast<std::size_t>(__builtin_ctz(apdo_dirty_));
-        apdo_dirty_ &= static_cast<std::uint8_t>(~(1u << i));
-        x = spec_apdo(i, apdo_->r[i]);
-    }
-#if K2_SPECROWS
-    else if (x == Err::Ok && !did && rows_dirty_) { rows_dirty_ = false; x = spec_rows(rows); }
-#endif
     if (x != Err::Ok) clear_dirty();   // nothing more is tried on a failed volume
     return x;
 }
@@ -707,10 +631,7 @@ bool Journal::stale(char (&path)[fs::kPathMax]) {
 
 Err Journal::stop(Err e) { stage_ = Stage::Idle; clear_dirty(); return e; }
 void Journal::clear_dirty() {
-    dirty_ = plan_dirty_ = apdo_dirty_ = 0;
-#if K2_SPECROWS
-    rows_dirty_ = false;
-#endif
+    dirty_ = plan_dirty_ = 0;
 }
 
 bool Journal::drop(const char* path, bool* removed) {

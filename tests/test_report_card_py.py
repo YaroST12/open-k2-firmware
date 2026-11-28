@@ -192,7 +192,9 @@ def _cpp_table(fn_marker):
     ("const char* name(State s)", report_card.STATES),
 ])
 def test_name_tables_match_charger_test_cpp(marker, table):
-    assert _cpp_table(marker) == table
+    cpp = _cpp_table(marker)
+    # the decoder keeps the retired "PD spec" state, which an older card's journal may name
+    assert cpp == (table[:-1] if table is report_card.STATES and table[-1] == "PD spec" else table)
 
 
 def _enum_names(header, name):

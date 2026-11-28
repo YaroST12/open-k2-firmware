@@ -482,8 +482,8 @@ static void test_meta_and_attempt_roundtrip() {
     CHECK_EQ(r.has_meta, false); CHECK_EQ(r.attempts, 0); CHECK_EQ(r.options.units.n, 0);
     (void)j;
 }
-// The PD spec stage's result is one small record (/jr/sp.rec): it survives a reboot into the resumed run's evidence, a damaged one
-// leaves the stage NotRun, and the next run's arm sweeps it away with the other records.
+// A journal written while the PD spec stage ran in the charger test holds spec records (sp, spd, spx, sa1). The stage left the
+// charger test: replay skips them (the run still resumes, verdicts intact) and the next run's arm sweeps the files away.
 static specsec::Result spec_result() {
     specsec::Result s;
     s.end = specsec::End::Done; s.why = 0; s.unconfirmed = true;
@@ -492,315 +492,39 @@ static specsec::Result spec_result() {
                       i % 4 == 0 ? specsec::kUnseen : int16_t(int(i) * 53 + 7), uint16_t(300 * i + 1), uint8_t(0x90 + i), uint8_t(i * 7)};
     return s;
 }
-// The same result as a journal written before the detail record held it: the cells without limit, count and place.
-static specsec::Result spec_result_without_detail() {
-    specsec::Result s = spec_result();
-    for (auto& c : s.cells) { c.lo = c.hi = 0; c.n = 0; c.a = c.b = 0; }
-    return s;
+static bool has_file(Vol& v, const char* path) {
+    std::array<uint8_t, cj::kReadRecord> b{};
+    std::size_t n = 0;
+    return int(v.fs->read_file(path, b, n)) == 0;
 }
-static void test_the_spec_result_rides_in_its_own_record() {
+static void test_an_old_journal_with_spec_records_still_restores() {
     Vol v; cj::Replay r;
-    arm(v, plan(6));
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::NotRun));   // an older run, or a run without the stage
+    auto p4 = plan(4);
+    arm(v, p4);
     const specsec::Result s = spec_result();
-    CHECK_EQ(int(v.j->spec(s)), 0);
-    CHECK_EQ(int(v.j->spec_detail(s)), 0);
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(r.found, true);
-    CHECK_EQ(r.evidence.spec.same(s), true);   // the limit, the count and the place included: what the live run showed
-    CHECK_EQ(r.evidence.spec.unconfirmed, true);
-    CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::Done));
-    // A newer write replaces the older.
-    specsec::Result t = s; t.end = specsec::End::Cancelled; t.unconfirmed = false;
-    CHECK_EQ(int(v.j->spec(t)), 0);
-    CHECK_EQ(int(v.j->spec_detail(t)), 0);
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::Cancelled)); CHECK_EQ(r.evidence.spec.unconfirmed, false);
-    // The record does not grow the header or any section: the plan's files stay as they were.
-    CHECK_EQ(r.count, 6u);
-    // The next run starts clean.
-    arm(v, plan(3), 2); v.j->replay(r);
-    CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::NotRun));
-}
-static void test_a_damaged_spec_record_reads_as_not_run() {
-    for (size_t cut = 0; cut < 120; cut += 7) {
-        Vol v; cj::Replay r;
-        arm(v, plan(4));
-        std::array<uint8_t, cj::kMaxRecord> buf{};
-        const size_t n = cj::encode_spec(buf, spec_result());
-        buf[8 + cut % 100] ^= 0x5A;                                   // a flipped bit inside the payload: the CRC fails
-        CHECK_EQ(int(v.fs->write_file("/jr/sp.rec", std::span<const uint8_t>(buf.data(), n))), 0);
-        v.reboot(); v.j->replay(r);
-        CHECK_EQ(r.found, true); CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::NotRun));
-    }
-}
-// A journal written before the detail record (sp.rec alone) still loads: verdicts, fails and worst values, no limit, count or place.
-static void test_a_journal_without_the_detail_record_still_loads() {
-    Vol v; cj::Replay r;
-    arm(v, plan(4));
-    CHECK_EQ(int(v.j->spec(spec_result())), 0);
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(r.found, true);
-    CHECK_EQ(r.evidence.spec.same(spec_result_without_detail()), true);
-    for (const auto& c : r.evidence.spec.cells) CHECK_EQ(c.detailed(), false);
-}
-// A damaged detail record, or one with no sp.rec behind it, changes nothing: the stage reads what sp.rec says, or stays NotRun.
-// A format 3 journal (the header byte 3, no spd.rec) resumes on this firmware; its cells read "-". The next header this firmware
-// writes says 4; a format byte above ours is still dropped.
-static void test_a_format_3_journal_resumes_with_no_detail() {
-    Vol v; cj::Replay r;
-    arm(v, plan(4));
-    CHECK_EQ(int(v.j->spec(spec_result())), 0);
-    std::array<uint8_t, cj::kMaxRecord> b{};
-    std::size_t n = 0;
-    CHECK_EQ(int(v.fs->read_file(cj::kHeaderPath, b, n)), 0);
-    CHECK_EQ(b[4 + 8], cj::kFormat);
-    b[4 + 8] = 3;
-    std::uint16_t crc = bbstore::crc16(0xFFFF, {b.data(), n - 2});
-    b[n - 2] = uint8_t(crc); b[n - 1] = uint8_t(crc >> 8);
-    v.fs->write_file(cj::kHeaderPath, {b.data(), n});
+    std::array<uint8_t, cj::kReadRecord> b{};
+    std::size_t n = cj::encode_spec(b, s);
+    CHECK_EQ(int(v.fs->write_file("/jr/sp.rec", std::span<const uint8_t>(b.data(), n))), 0);
+    n = cj::encode_spec_detail(b, s);
+    CHECK_EQ(int(v.fs->write_file("/jr/spd.rec", std::span<const uint8_t>(b.data(), n))), 0);
+    n = cj::encode_spec_detail_tail(b, s);
+    CHECK_EQ(int(v.fs->write_file("/jr/spx.rec", std::span<const uint8_t>(b.data(), n))), 0);
+    specsec::Apdo a; a.pos = 5; a.avs = false;
+    n = cj::encode_spec_apdo(b, a);
+    CHECK_EQ(int(v.fs->write_file("/jr/sa1.rec", std::span<const uint8_t>(b.data(), n))), 0);
     v.reboot(); v.j->replay(r);
     CHECK_EQ(r.found, true); CHECK_EQ(int(r.problem), int(cj::Problem::None));
-    CHECK_EQ(r.evidence.spec.same(spec_result_without_detail()), true);
-    for (const auto& c : r.evidence.spec.cells) CHECK_EQ(c.detailed(), false);
-    b[4 + 8] = cj::kFormat + 1;                                     // newer than ours: dropped
-    crc = bbstore::crc16(0xFFFF, {b.data(), n - 2});
-    b[n - 2] = uint8_t(crc); b[n - 1] = uint8_t(crc >> 8);
-    v.fs->write_file(cj::kHeaderPath, {b.data(), n});
-    v.j->replay(r);
-    CHECK_EQ(r.found, false); CHECK_EQ(int(r.problem), int(cj::Problem::OldFormat));
-}
-// A format 4 journal (the spec detail, no rows file) replays as it is; the header this firmware writes says 5.
-static void test_a_format_4_journal_still_loads_and_has_no_rows() {
-    Vol v; cj::Replay r;
-    arm(v, plan(4));
-    CHECK_EQ(int(v.j->spec(spec_result())), 0);
-    CHECK_EQ(int(v.j->spec_detail(spec_result())), 0);
-    std::array<uint8_t, cj::kMaxRecord> b{};
-    std::size_t n = 0;
-    CHECK_EQ(int(v.fs->read_file(cj::kHeaderPath, b, n)), 0);
-    CHECK_EQ(b[4 + 8], cj::kFormat);
-    b[4 + 8] = 4;
-    const std::uint16_t crc = bbstore::crc16(0xFFFF, {b.data(), n - 2});
-    b[n - 2] = uint8_t(crc); b[n - 1] = uint8_t(crc >> 8);
-    v.fs->write_file(cj::kHeaderPath, {b.data(), n});
+    // The next run starts clean: the old spec files are gone.
+    CHECK_EQ(has_file(v, "/jr/sp.rec"), true);
+    arm(v, plan(3), 2);
+    CHECK_EQ(has_file(v, "/jr/sp.rec"), false); CHECK_EQ(has_file(v, "/jr/spd.rec"), false);
+    CHECK_EQ(has_file(v, "/jr/spx.rec"), false); CHECK_EQ(has_file(v, "/jr/sa1.rec"), false);
+    // A damaged one is skipped just the same.
+    arm(v, p4);
+    n = cj::encode_spec(b, s); b[8] ^= 0x5A;
+    CHECK_EQ(int(v.fs->write_file("/jr/sp.rec", std::span<const uint8_t>(b.data(), n))), 0);
     v.reboot(); v.j->replay(r);
     CHECK_EQ(r.found, true); CHECK_EQ(int(r.problem), int(cj::Problem::None));
-    CHECK_EQ(r.evidence.spec.same(spec_result()), true);
-    CHECK_EQ(int(r.spec_apdo.n), 0);   // no range records: the grid keeps the merged section
-#if K2_SPECROWS
-    CHECK_EQ(v.j->spec_rows_size(), size_t(0));
-#endif
-}
-#if K2_SPECROWS
-// The rows file: a source's bytes land in /jr/spt.rec through write_chunks and read back in pieces; size 0 removes it; a source past
-// kSpecRowsMax is refused (TooBig) and leaves the file as it was.
-struct RowsSrc { std::vector<uint8_t> data; };
-static void rows_fill(void* ctx, std::size_t off, std::span<uint8_t> out) {
-    const auto& d = static_cast<RowsSrc*>(ctx)->data;
-    for (std::size_t i = 0; i < out.size(); ++i) out[i] = d[off + i];
-}
-static void test_the_spec_rows_file_is_written_read_dropped_and_bounded() {
-    Vol v;
-    arm(v, plan(4));
-    RowsSrc s; for (std::size_t i = 0; i < 1000; ++i) s.data.push_back(uint8_t(i * 7 + 3));
-    CHECK_EQ(v.j->spec_rows_size(), size_t(0));
-    const cj::SpecRowsSource src{s.data.size(), &rows_fill, &s};
-    CHECK_EQ(int(v.j->spec_rows(&src)), 0);
-    CHECK_EQ(v.j->spec_rows_size(), size_t(1000));
-    std::array<uint8_t, 48> piece{};
-    for (std::size_t off = 0; off < 1000; off += 48) {
-        std::size_t n = 0;
-        CHECK_EQ(int(v.j->spec_rows_read(uint32_t(off), piece, n)), 0);
-        CHECK_EQ(n, std::min<std::size_t>(48, 1000 - off));
-        for (std::size_t i = 0; i < n; ++i) CHECK_EQ(piece[i], s.data[off + i]);
-    }
-    v.reboot();                                                   // it is on flash, not in a cache
-    CHECK_EQ(v.j->spec_rows_size(), size_t(1000));
-    // Past the cap: refused, the earlier file stays.
-    RowsSrc big; big.data.assign(cj::kSpecRowsMax + 1, 0xAA);
-    const cj::SpecRowsSource bs{big.data.size(), &rows_fill, &big};
-    CHECK_EQ(int(v.j->spec_rows(&bs)), int(cj::Err::TooBig));
-    CHECK_EQ(v.j->spec_rows_size(), size_t(1000));
-    // The cap itself is accepted.
-    big.data.assign(cj::kSpecRowsMax, 0x55);
-    const cj::SpecRowsSource at{big.data.size(), &rows_fill, &big};
-    CHECK_EQ(int(v.j->spec_rows(&at)), 0);
-    CHECK_EQ(v.j->spec_rows_size(), cj::kSpecRowsMax);
-    // Size 0 (no transitions) or no source removes it.
-    const cj::SpecRowsSource none{0, &rows_fill, &s};
-    CHECK_EQ(int(v.j->spec_rows(&none)), 0);
-    CHECK_EQ(v.j->spec_rows_size(), size_t(0));
-    CHECK_EQ(int(v.j->spec_rows(&src)), 0);
-    CHECK_EQ(int(v.j->spec_rows(nullptr)), 0);
-    CHECK_EQ(v.j->spec_rows_size(), size_t(0));
-}
-// The pump writes the rows file behind the spec records from the source it is given, once, and a noted spec result is pending until it has.
-static void test_a_pump_writes_the_rows_behind_the_spec_records() {
-    Vol v; auto p4 = plan(4);
-    arm(v, p4);
-    ct::Evidence ev = evidence();
-    ev.spec = spec_result();
-    RowsSrc s; for (std::size_t i = 0; i < 90 + 20; ++i) s.data.push_back(uint8_t(i));
-    const cj::SpecRowsSource src{s.data.size(), &rows_fill, &s};
-    v.j->note_spec();
-    int pumps = 0;
-    while (v.j->pending() && pumps < 8) { CHECK_EQ(int(v.j->pump(kRun, kOpt, ev, p4, &src)), 0); ++pumps; }
-    CHECK_EQ(v.j->pending(), false);
-    CHECK_EQ(v.j->spec_rows_size(), s.data.size());
-    CHECK_EQ(pumps <= 4, true);                                   // sp.rec, spd.rec, spt.rec: one file per pump
-    // A power cut at any operation of the rows write leaves either no file or a whole one, never half of one.
-    for (std::size_t cut = 1; cut < 40; ++cut) {
-        Vol w; arm(w, p4); w.j->note_spec();
-        w.disk.cut_after(int(cut));
-        for (int i = 0; i < 8 && w.j->pending(); ++i) w.j->pump(kRun, kOpt, ev, p4, &src);
-        w.reboot();
-        const std::size_t sz = w.j->spec_rows_size();
-        CHECK_EQ(sz == 0 || sz == s.data.size(), true);
-    }
-}
-#else
-// A build without K2_SPECROWS: a noted spec result is written as sp.rec and spd.rec only, and no rows file ever appears.
-static void test_a_pump_without_rows_writes_only_the_spec_records() {
-    Vol v; auto p4 = plan(4);
-    arm(v, p4);
-    ct::Evidence ev = evidence();
-    ev.spec = spec_result();
-    v.j->note_spec();
-    int pumps = 0;
-    while (v.j->pending() && pumps < 8) { CHECK_EQ(int(v.j->pump(kRun, kOpt, ev, p4)), 0); ++pumps; }
-    CHECK_EQ(v.j->pending(), false);
-    CHECK_EQ(pumps <= 3, true);                                   // sp.rec, spd.rec: one file per pump
-    std::array<uint8_t, cj::kMaxRecord> b{};
-    std::size_t n = 0;
-    CHECK_EQ(int(v.fs->read_file("/jr/sp.rec", b, n)), 0);
-    std::array<uint8_t, cj::kSpecDetailRecord> d{};
-    n = 0;
-    CHECK_EQ(int(v.fs->read_file("/jr/spd.rec", d, n)), 0);
-    n = 0;
-    CHECK_EQ(v.fs->read_file("/jr/spt.rec", b, n) != fs::Err::Ok, true);
-}
-#endif
-static void test_a_damaged_or_orphaned_detail_record_is_ignored() {
-    for (size_t cut = 0; cut < 150; cut += 13) {
-        Vol v; cj::Replay r;
-        arm(v, plan(4));
-        CHECK_EQ(int(v.j->spec(spec_result())), 0);
-        std::array<uint8_t, cj::kSpecDetailRecord> buf{};
-        const size_t n = cj::encode_spec_detail(buf, spec_result());
-        buf[4 + cut % 200] ^= 0x5A;
-        CHECK_EQ(int(v.fs->write_file("/jr/spd.rec", std::span<const uint8_t>(buf.data(), n))), 0);
-        v.reboot(); v.j->replay(r);
-        CHECK_EQ(r.evidence.spec.same(spec_result_without_detail()), true);
-    }
-    Vol v; cj::Replay r;
-    arm(v, plan(4));
-    CHECK_EQ(int(v.j->spec_detail(spec_result())), 0);
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(r.found, true); CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::NotRun));
-    CHECK_EQ(r.evidence.spec.cells[3].detailed(), false);
-}
-// prog_unify-b (format 6): each PPS / AVS range's own spec cells ride in a record of their own (/jr/sa1.rec ..), written by the pump
-// behind the spec records; a damaged one drops that range only, ranges without a spec result are ignored, the next arm sweeps them.
-static specsec::Apdos spec_apdos() {
-    specsec::Apdos a;
-    a.add(pdspec::Check::PpsBand, {300000, 0, 0, 275000, uint8_t(5 | 1 << 4), 50});
-    a.add(pdspec::Check::PpsAccuracy, {9180, 0, 8800, 9200, uint8_t(5 | 2 << 4), 92});
-    a.add(pdspec::Check::AvsOvershoot, {20900, 0, -pdspec::kOpenLimit, 20500, uint8_t(7 | 3 << 4), 205});
-    return a;
-}
-static void test_the_ranges_ride_in_their_own_records() {
-    Vol v; cj::Replay r;
-    auto p4 = plan(4);
-    arm(v, p4);
-    ct::Evidence ev = evidence();
-    ev.spec = spec_result();
-    const specsec::Apdos a = spec_apdos();
-    v.j->note_spec(&a);
-    int pumps = 0;
-    while (v.j->pending() && pumps < 10) { CHECK_EQ(int(v.j->pump(kRun, kOpt, ev, p4)), 0); ++pumps; }
-    CHECK_EQ(v.j->pending(), false);
-    CHECK_EQ(pumps <= 5, true);                                   // sp, spd, (spt,) sa1, sa2: one file per pump
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(r.found, true);
-    CHECK_EQ(int(r.spec_apdo.n), 2);
-    CHECK_EQ(int(r.spec_apdo.r[0].pos), 5); CHECK_EQ(int(r.spec_apdo.r[1].pos), 7);
-    CHECK_EQ(r.spec_apdo.r[0].cells == a.r[0].cells && r.spec_apdo.r[1].cells == a.r[1].cells && r.spec_apdo.r[1].avs, true);
-    // A damaged range record: that range is gone, the other stays.
-    std::array<uint8_t, cj::kMaxRecord> b{};
-    std::size_t n = 0;
-    CHECK_EQ(int(v.fs->read_file("/jr/sa1.rec", b, n)), 0);
-    CHECK_EQ(n, cj::kRecordOverhead + specsec::kApdoWireBytes);
-    b[20] ^= 0x5A;
-    v.fs->write_file("/jr/sa1.rec", {b.data(), n});
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(int(r.spec_apdo.n), 1); CHECK_EQ(int(r.spec_apdo.r[0].pos), 7);
-    // No spec result behind them: not shown.
-    v.fs->remove("/jr/sp.rec");
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(int(r.spec_apdo.n), 0);
-    // The next run starts clean.
-    arm(v, plan(3), 2); v.j->replay(r);
-    CHECK_EQ(int(r.spec_apdo.n), 0);
-    CHECK_EQ(v.fs->exists("/jr/sa2.rec"), false);
-}
-static void test_the_spec_record_is_even_and_fits() {
-    std::array<uint8_t, cj::kMaxRecord> buf{};
-    const size_t n = cj::encode_spec(buf, spec_result());
-    CHECK_EQ(n, cj::kRecordOverhead + cj::kSpecPayload); CHECK_EQ(buf[2] % 2, 0);
-    CHECK_EQ(cj::kSpecPayload >= specsec::kWireBytes, true);
-    std::array<uint8_t, cj::kSpecDetailRecord> d{};
-    CHECK_EQ(cj::encode_spec_detail(d, spec_result()), cj::kRecordOverhead + cj::kSpecDetailPayload); CHECK_EQ(d[2] % 2, 0);
-}
-// A journal written before the PDO order cell: the spec record of 27 cells (111 B + 1 pad) and its 216 B detail still load, the
-// 28th cell reads Skip "no data".
-static void test_a_spec_record_of_27_cells_still_loads() {
-    Vol v; cj::Replay r;
-    auto p4 = plan(4);
-    arm(v, p4);
-    ct::Evidence ev = evidence();
-    ev.spec = spec_result();
-    v.j->note_spec();
-    int pumps = 0;
-    while (v.j->pending() && pumps < 10) { CHECK_EQ(int(v.j->pump(kRun, kOpt, ev, p4)), 0); ++pumps; }
-    std::array<uint8_t, specsec::kWireBytes> w{};
-    specsec::to_wire(ev.spec, w);
-    std::array<uint8_t, cj::kMaxRecord> b{};
-    std::copy_n(w.begin(), specsec::kWireBytesV1, b.begin() + 4);
-    v.fs->write_file("/jr/sp.rec", {b.data(), cj::finish_record(b, cj::Type::Spec, cj::kSpecPayloadV1)});
-    std::array<uint8_t, specsec::kDetailBytes> dw{};
-    specsec::to_detail_wire(ev.spec, dw);
-    std::array<uint8_t, cj::kSpecDetailRecord> d{};
-    std::copy_n(dw.begin(), specsec::kDetailBytesV1, d.begin() + 4);
-    v.fs->write_file("/jr/spd.rec", {d.data(), cj::finish_record(d, cj::Type::SpecDetail, specsec::kDetailBytesV1)});
-    v.fs->remove("/jr/spx.rec");   // that journal had no detail tail
-    v.reboot(); v.j->replay(r);
-    specsec::Result want = ev.spec;
-    for (std::size_t k = specsec::kCellsV1; k < specsec::kCells; ++k) want.cells[k] = specsec::make_cell(pdspec::Verdict::Skip, pdspec::Skip::NoData, 0);
-    CHECK_EQ(r.evidence.spec.same(want), true);
-    CHECK_EQ(int(r.evidence.spec.cells[specsec::kCellsV1].n), 0);
-    CHECK_EQ(int(r.evidence.spec.cells[specsec::kCellsV1 - 1].n), int(ev.spec.cells[specsec::kCellsV1 - 1].n));
-}
-// The polled path the page uses: note_spec marks it, pending() holds the next above-5 V request back, and one pump writes the record
-// from the evidence (behind any section or header write), then nothing is pending.
-static void test_a_noted_spec_result_is_written_by_a_pump() {
-    Vol v; cj::Replay r;
-    auto p4 = plan(4);
-    arm(v, p4);
-    ct::Evidence ev = evidence();
-    ev.spec = spec_result();
-    CHECK_EQ(v.j->pending(), false);
-    v.j->note_spec();
-    CHECK_EQ(v.j->pending(), true); CHECK_EQ(v.j->plan_pending(), false);   // a result, not the plan's shape
-    v.j->note(p4, 1);                                                       // a verdict behind it: the section goes first
-    CHECK_EQ(int(v.j->pump(kRun, kOpt, ev, p4)), 0); CHECK_EQ(v.j->pending(), true);
-    v.reboot(); v.j->replay(r); CHECK_EQ(int(r.evidence.spec.end), int(specsec::End::NotRun));   // not on flash yet
-    v.j->adopt(r);                         // the boot path: the journal mirrors the run it read back
-    v.j->note_spec(); v.j->note(p4, 1);
-    CHECK_EQ(int(v.j->settle(kRun, kOpt, ev, p4)), 0);
-    CHECK_EQ(v.j->pending(), false);
-    v.reboot(); v.j->replay(r); CHECK_EQ(r.evidence.spec.same(ev.spec), true);
 }
 // The run's level rides in the meta byte p[1] bits 3..4 (user decision 2026-11-15): a resumed Light run is replanned Light, never as
 // Medium; a meta written before the level existed (bits 3..4 zero) reads Medium.
@@ -1361,16 +1085,6 @@ int main() {
     test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth();
     test_meta_and_attempt_power_cut(); test_an_ended_run_is_not_resumable(); test_finish_cut_at_every_operation();
     test_finish_is_tried_after_a_failed_write(); test_resume_gate();
-    test_the_spec_result_rides_in_its_own_record(); test_a_damaged_spec_record_reads_as_not_run(); test_the_spec_record_is_even_and_fits();
-    test_the_ranges_ride_in_their_own_records();
-    test_a_journal_without_the_detail_record_still_loads(); test_a_damaged_or_orphaned_detail_record_is_ignored();
-    test_a_noted_spec_result_is_written_by_a_pump(); test_a_spec_record_of_27_cells_still_loads(); test_a_format_3_journal_resumes_with_no_detail();
-    test_a_format_4_journal_still_loads_and_has_no_rows();
-#if K2_SPECROWS
-    test_the_spec_rows_file_is_written_read_dropped_and_bounded();
-    test_a_pump_writes_the_rows_behind_the_spec_records();
-#else
-    test_a_pump_without_rows_writes_only_the_spec_records();
-#endif
+    test_an_old_journal_with_spec_records_still_restores();
     return test_report("test_charger_journal");
 }

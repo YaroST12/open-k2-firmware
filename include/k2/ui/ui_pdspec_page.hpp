@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Tools -> PD Spec: the painted half of the charger-vs-PD-spec tool. The run itself lives in PdSpecSession (resident in Ui), so a run
+// goes on while the page is closed; this page starts it, follows it and shows the result. No settings: every run does every family.
+//
+// Stages (kit components only, docs/UI_DESIGN.md):
+//   Review   a KvTable (Charger, Checks, Output) and the START ActionCell with the two-press confirm. START calls
+//            PdSpecSession::start_waiting(); a refusal lands in the footer (a self-powered K2 reads START dim).
+//   Waiting  the Rd is on and the K2 waits for VBUS and the source caps (the charger test's Waiting): VBUS at 48 px, the give-up clock
+//            and a three-line checklist. BACK gives up (the Rd goes back).
+//   Running  family and item over a ProgressBar, the pass / fail / skip counters, VBUS at 48 px with a word for the keep-alive and reset
+//            families, and the item's min / max / time. BACK stops the run.
+//   Results  the three counters and a ResultGrid with one row per check (its worst value). OK opens Detail.
+//   Detail   the check's verdict band and its worst value, limit, count and place; the strip steps through the checks.
+// What must outlive the page (which result was closed) lives in UiContext::keep.pdspec.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+#include "k2/chargertest/spec_tool.hpp"
+#include "k2/ui/kit.hpp"
+#include "k2/ui/ui_pages.hpp"
+
+namespace k2 {
+
+class PdSpecSession;
+
+class PdSpecPage final : public PageBase {
+public:
+    enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail };
+
+    static constexpr int kRows = static_cast<int>(specsec::kToolCells);
+    // Running paints at most kRunBudgetPx a tick after its layout (docs/UI_DESIGN.md paint budgets).
+    static constexpr int kRunBudgetPx = 6000;
+
+    explicit PdSpecPage(UiContext &c);
+    void draw_static() override;
+    void update(uint32_t now_ms) override;
+    bool on_event(Event e) override;
+    Strip labels() const override;
+    void invalidate() override;
+    void enter() override;
+    void leave() override;
+
+    // What the page shows now (host tests and the remote's view of it).
+    Stage stage() const { return stage_; }
+    std::string_view footer() const { return foot_text_.view(); }
+    bool armed() const { return confirm_until_ != 0; }
+    int result_selected() const { return res_sel_; }
+    unsigned tally(int i) const { return tally_[static_cast<std::size_t>(i)]; }   // pass, fail, skip
+    int detail_check() const { return res_sel_; }
+    // The rows as the ResultGrid gets them (the tests read them the same way).
+    void result_row(int index, kit::ResultRowSpec &out);
+
+private:
+    PdSpecSession &session() const;
+    void go(Stage s);
+    void say(std::string_view text, uint16_t color);
+    void compose_footer(uint32_t now_ms);
+    bool start_run();
+    void count();                                  // the pass / fail / skip counters of the engine's result
+    specsec::Cell cell_at(int i) const;            // the cell of kToolOrder[i] (pending without an engine)
+    void track(uint32_t now_ms);                   // Running: the item's min / max and its clock
+
+    [[gnu::noinline]] void paint_review(uint32_t now_ms);
+    [[gnu::noinline]] void paint_waiting(uint32_t now_ms);
+    [[gnu::noinline]] void paint_running(uint32_t now_ms);
+    [[gnu::noinline]] void paint_results();
+    [[gnu::noinline]] void paint_detail();
+    void paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap);
+    void put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
+                K2_TRUNC_DECL);
+
+    bool on_review(Event e);
+    bool on_results(Event e);
+    bool on_detail(Event e);
+
+    static void result_row_fn(void *ctx, int index, kit::ResultRowSpec &out);
+
+    Stage stage_ = Stage::Review;
+    bool laid_ = false;                  // the stage's static part is on screen
+    uint32_t confirm_until_ = 0;
+    uint32_t hero_ms_ = 0;               // the last VBUS repaint (4 Hz)
+    uint16_t hero_color_ = 0;
+    bool foot_shown_ = false;            // a Caution / Error footer is on screen (its end repaints the stage)
+    uint32_t clock_s_ = 0xFFFFFFFF;      // Running: the elapsed second last painted
+    int res_sel_ = 0;                    // Results: the grid's row; Detail: the open check
+    std::array<uint16_t, 3> tally_{};    // pass, fail, skip
+    uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
+    // Running: the item in flight and what VBUS did in it.
+    uint8_t item_fam_ = 0xFF, item_no_ = 0xFF;
+    uint32_t item_t0_ = 0;
+    int32_t vmin_ = 0, vmax_ = 0;
+
+    StrBuf<28> note_;                    // a refusal for a moment
+    uint16_t note_color_ = 0;
+    uint32_t note_until_ = 0;
+    StrBuf<28> foot_text_;
+    FooterTone foot_tone_ = FooterTone::Info;
+    Elem foot_;
+
+    StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
+
+    Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)
+    std::array<uint32_t, 9> sig_{};      // Review 0..2, Waiting 0..2, Running 0..8, Detail 0..3
+    kit::ActionCell action_;
+    kit::ProgressBar prog_;
+    kit::ResultGrid grid_;
+};
+
+}  // namespace k2

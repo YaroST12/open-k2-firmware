@@ -13,6 +13,7 @@
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/ui/spec_row.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_style.hpp"
@@ -240,6 +241,45 @@ void cards_summary_text(const rc::Card &c, StrBuf<12> &out) {
     out.put_u32(std::min(n.pass, 99u)).put_char('P');
     if (n.partial) out.put_char(' ').put_u32(std::min(n.partial, 99u)).put_char('~');
     if (n.fail) out.put_char(' ').put_u32(std::min(n.fail, 99u)).put_char('F');
+}
+
+// A card holds test results when a group or range was judged (a card a PD Spec run made has none).
+bool cards_has_test(const rc::Card &c) {
+    const tone::Counts n = tone::counts(c);
+    return n.pass || n.partial || n.fail;
+}
+
+void cards_spec_counts(const std::uint8_t *w, unsigned (&n)[3]) {
+    n[0] = n[1] = n[2] = 0;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        switch (specsec::get_cell(w, i).verdict()) {
+        case pdspec::Verdict::Pass: ++n[0]; break;
+        case pdspec::Verdict::Fail: ++n[1]; break;
+        case pdspec::Verdict::Skip: ++n[2]; break;
+        default: break;
+        }
+    }
+}
+
+void cards_spec_note_text(const rc::Card &c, const unsigned (&n)[3], StrBuf<32> &out) {
+    if (cards_has_test(c)) {
+        StrBuf<12> t;
+        cards_summary_text(c, t);
+        out.put("T ").put(t.view()).put("  ");
+    }
+    out.put("S ").put_u32(n[0]).put_char('P');
+    if (n[1]) out.put_char(' ').put_u32(n[1]).put_char('F');
+    if (n[2]) out.put_char(' ').put_u32(n[2]).put("sk");
+}
+
+// The verdict of a card with a section: the worse of the test's tone and the section's (a failed check is a fail).
+static tone::Tone spec_tone(const rc::Card &c, bool test, const unsigned (&n)[3]) {
+    const tone::Tone s = n[1] ? tone::Tone::Fail : n[0] ? tone::Tone::Pass : tone::Tone::Dim;
+    if (!test) return s;
+    const tone::Tone t = tone::card(c);
+    if (t == tone::Tone::Fail || s == tone::Tone::Fail) return tone::Tone::Fail;
+    if (t == tone::Tone::Partial) return t;
+    return t == tone::Tone::Pass || s == tone::Tone::Pass ? tone::Tone::Pass : t;
 }
 
 void cards_group_max_text(const rc::GroupResult &r, StrBuf<16> &out) {
@@ -694,6 +734,8 @@ void CardsPage::drop_caches() {
     note_no_ = 0;
     cur_no_ = 0;
     grid_no_ = 0;
+    spec_no_ = 0;
+    steps_clobbered_ = false;
     steps_n_ = 0;
     compact_line_n_ = 0;
     cache_gen_ = rc::hw::generation();
@@ -710,14 +752,17 @@ int CardsPage::rows() const {
 // Reads only when the selection moved or the store changed; a refused read (arena held) leaves the last card shown.
 void CardsPage::load_cur() {
     check_gen();
-    if (n_ <= 0 || nums_[idx_] == grid_no_) return;
+    if (n_ <= 0 || (nums_[idx_] == grid_no_ && !steps_clobbered_)) return;
     if (cur_no_ != nums_[idx_]) {
         if (!rc::hw::get(nums_[idx_], cur_)) return;
         cur_no_ = nums_[idx_];
     }
     grid_no_ = cur_no_;
+    cur_has_spec_ = rc::hw::has_spec(cur_.card_no);
     mi_.clear();
     cards_mi_text(rc::deep::read_mi(rc::hw::ext(cur_.card_no)), mi_);
+    steps_clobbered_ = false;
+    spec_no_ = 0;
     steps_n_ = rc::hw::steps(cur_.card_no, steps_);
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
@@ -795,9 +840,9 @@ bool CardsPage::on_event(Event e) {
     case Mode::List:
         if (e.button == Button::Ok) {
             if (n_ == 0) return true;
-            mode_ = Mode::Detail;
             row_ = 0;
             load_cur();   // the units +/- moves over, before the first paint
+            mode_ = spec_only() ? Mode::Spec : Mode::Detail;
             painted_ = false;
             return true;
         }
@@ -807,8 +852,29 @@ bool CardsPage::on_event(Event e) {
             return true;
         }
         return false;   // BACK pops the menu
+    case Mode::Spec:
+        if (e.button == Button::Minus && row_ == 0 && cards_has_test(cur_)) {   // up past the first check: the test section's last unit
+            load_cur();   // the steps take the section's room back
+            mode_ = Mode::Detail;
+            row_ = rows() - 1;
+            painted_ = false;
+            return true;
+        }
+        if (e.button == Button::Plus || e.button == Button::Minus) {
+            row_ = std::clamp(row_ + (e.button == Button::Plus ? 1 : -1), 0, int(specsec::kToolCells) - 1);
+            painted_ = false;
+            return true;
+        }
+        if (e.button == Button::Back) { mode_ = Mode::List; painted_ = false; return true; }
+        return e.button == Button::Ok;
     case Mode::Detail:
     case Mode::Group:
+        if (e.button == Button::Plus && mode_ == Mode::Detail && cur_has_spec_ && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section
+            mode_ = Mode::Spec;
+            row_ = 0;
+            painted_ = false;
+            return true;
+        }
         if (e.button == Button::Plus || e.button == Button::Minus) {   // move the focus over the units (cur_ and its grid are loaded)
             row_ = std::clamp(row_ + (e.button == Button::Plus ? 1 : -1), 0, rows() - 1);
             painted_ = false;
@@ -832,7 +898,12 @@ bool CardsPage::on_event(Event e) {
             painted_ = false;
             return true;
         }
-        if (e.button == Button::Back) { mode_ = n_ > 0 ? Mode::Detail : Mode::List; painted_ = false; return true; }
+        if (e.button == Button::Back) {
+            if (n_ > 0) { load_cur(); row_ = spec_only() ? 0 : row_; }
+            mode_ = n_ > 0 ? (spec_only() ? Mode::Spec : Mode::Detail) : Mode::List;
+            painted_ = false;
+            return true;
+        }
         return true;   // +/- do nothing while asking
     }
     return false;
@@ -851,6 +922,9 @@ Strip CardsPage::labels() const {
         break;
     case Mode::Group:
         l = {{sl::Back, sl::Up, sl::Dim, sl::Dn}};
+        break;
+    case Mode::Spec:
+        l = {{sl::BackDel, sl::Up, sl::Dim, sl::Dn}};
         break;
     case Mode::Confirm:
         l = {{sl::Back, sl::Dim, sl::Delete, sl::Dim}};
@@ -881,6 +955,7 @@ void CardsPage::update(uint32_t now_ms) {
         case Mode::List:    n_ ? paint_list(true) : paint_empty(); break;
         case Mode::Detail:  paint_detail(); break;
         case Mode::Group:   paint_group(); break;
+        case Mode::Spec:    paint_spec(); break;
         case Mode::Confirm: paint_confirm(); break;
         }
         painted_ = !(ctx_.budget && ctx_.budget->more);
@@ -891,7 +966,7 @@ void CardsPage::update(uint32_t now_ms) {
     // Navigation-only change (or continuing a sliced list draw): no body wipe; the list writes only the rows that changed,
     // the card's grid repaints the rows whose focus or place changed.
     if (mode_ == Mode::List) { if (n_ > 0) paint_list(false); }
-    else if (mode_ == Mode::Detail) paint_grid();
+    else if (mode_ == Mode::Detail || mode_ == Mode::Spec) paint_grid();
     painted_ = !(ctx_.budget && ctx_.budget->more);
 }
 
@@ -932,9 +1007,21 @@ void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
         }
         const rc::Card &cd = p.cur_;
         StrBuf<12> t;
-        cards_summary_text(cd, t);
+        unsigned sn[3] = {};
+        const bool has_spec = rc::hw::has_spec(no);
+        const bool spec = has_spec && p.load_spec(no);
+        if (has_spec && !spec) return;   // the section is not readable now: draw nothing, cache nothing
+        tone::Tone tn = tone::card(cd);
+        if (spec) {   // a card with a PD Spec section: its sections as letters, the tallies in the note
+            cards_spec_counts(p.spec_w(), sn);
+            const bool test = cards_has_test(cd);
+            t.put(test ? "T+S" : "S");
+            tn = spec_tone(cd, test, sn);
+        } else {
+            cards_summary_text(cd, t);
+        }
         pg::stash_str(rc_.tail, sizeof rc_.tail, t.view());
-        rc_.state = uint8_t(to_kit(tone::card(cd)));
+        rc_.state = uint8_t(to_kit(tn));
         StrBuf<24> title;
         cards_title_text(cd, title);
         const int avail = 162 - int(t.view().size()) * int(kSmall.adv) + (t.view().empty() ? 8 : 0);   // x28 .. the tail's left gap
@@ -943,7 +1030,8 @@ void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
         rc_.no = no;
         if (focused) {
             StrBuf<32> note;
-            cards_note_text(cd, note);
+            if (spec) cards_spec_note_text(cd, sn, note);
+            else cards_note_text(cd, note);
             pg::stash_str(p.note_text_, sizeof p.note_text_, note.view());
             p.note_no_ = no;
         }
@@ -992,8 +1080,6 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
                              std::span<const result_layout::CompactLine>(p.compact_lines_.data(), p.compact_line_n_),
                              std::span<const charger_test::Step>(p.steps_.data(), p.steps_n_),
                              {},
-                             nullptr,
-                             false,
                              false,
                              true,
                              -1,
@@ -1017,7 +1103,10 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
 
 // The focused unit's lines on screen (its first line kept when the unit is taller than the window), then the changed rows.
 void CardsPage::paint_grid() {
-    if (steps_n_ > 0) {
+    if (mode_ == Mode::Spec) {
+        grid_.set_count(int(specsec::kToolCells));
+        grid_.show(row_);
+    } else if (steps_n_ > 0) {
         grid_.set_count(int(compact_line_n_));
         grid_.show(row_);
     } else {
@@ -1041,9 +1130,56 @@ void CardsPage::paint_detail() {
     StrBuf<24> t;
     cards_title_text(cd, t);
     StrBuf<32> id;
-    cards_id_text(cd, id);
+    if (cur_has_spec_) id.put(K2_P("CHARGER TEST"));   // the section header (a card with a PD SPEC section too)
+    else cards_id_text(cd, id);
     paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, false);
     grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared
+    paint_grid();
+}
+
+bool CardsPage::load_spec(uint16_t no) {
+    if (spec_no_ == no) return true;
+    spec_no_ = 0;
+    steps_clobbered_ = true;
+    steps_n_ = 0;
+    static_assert(sizeof(steps_) >= specsec::kToolWireBytes);
+    const std::size_t n = rc::hw::spec_blob(no, std::span<std::uint8_t>(spec_w(), specsec::kToolWireBytes));
+    if (!specsec::wire_valid(spec_w(), n)) return false;
+    spec_no_ = no;
+    return true;
+}
+
+// The open card has a section and no test results.
+bool CardsPage::spec_only() {
+    load_cur();
+    return cur_has_spec_ && !cards_has_test(cur_);
+}
+
+// One check of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
+void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
+    CardsPage &p = *static_cast<CardsPage *>(self);
+    out = {};
+    if (index < 0 || index >= int(specsec::kToolCells)) return;
+    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), std::size_t(index)) : specsec::Cell{};
+    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out);
+}
+
+// The PD SPEC section: a verdict cell and the title, "PD SPEC" with the tally under them, then a row per check (one ResultGrid).
+void CardsPage::paint_spec() {
+    const Surface &c = ctx_.content;
+    if (nums_[idx_] != grid_no_) load_cur();   // not when the section holds the steps' room: load_cur would read them over it
+    load_spec(cur_no_);
+    row_ = std::clamp(row_, 0, int(specsec::kToolCells) - 1);
+    unsigned n[3] = {};
+    if (spec_no_) cards_spec_counts(spec_w(), n);
+    StrBuf<24> t;
+    cards_title_text(cur_, t);
+    StrBuf<32> sub;
+    sub.put(K2_P("PD SPEC  ")).put_u32(n[0]).put_char('P');
+    if (n[1]) sub.put_char(' ').put_u32(n[1]).put_char('F');
+    if (n[2]) sub.put_char(' ').put_u32(n[2]).put("sk");
+    paint_head(to_kit(spec_tone(cur_, cards_has_test(cur_), n)), t.view(), sub.view(), true, false);
+    grid_.init(c, kDY, kFooterY, &CardsPage::spec_row_fn, this);   // every row dirty: the body was cleared
     paint_grid();
 }
 

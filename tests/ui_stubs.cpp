@@ -1185,19 +1185,7 @@ static void publish(std::span<const charger_test::Step> steps) {
     }
     g_stub.journal_noted.clear();
 }
-void pump(std::uint32_t, const charger_test::Options&, const charger_test::Evidence&, std::span<const charger_test::Step> steps
-#if K2_SPECROWS
-          , const SpecRowsSource* rows
-#endif
-          ) {
-#if K2_SPECROWS
-    if (rows && g_stub.journal_rows_noted) {   // the real pump writes the file once after note_spec(), from the source
-        g_stub.journal_rows_noted = false;
-        g_stub.journal_rows.assign(rows->size, 0);
-        for (std::size_t off = 0; rows->fill && off < rows->size; off += 64)
-            rows->fill(rows->ctx, off, {g_stub.journal_rows.data() + off, std::min<std::size_t>(64, rows->size - off)});
-    }
-#endif
+void pump(std::uint32_t, const charger_test::Options&, const charger_test::Evidence&, std::span<const charger_test::Step> steps) {
     if (!pending()) return;
     note_write(); g_stub.journal_pumps++;
     if (g_stub.journal_job) {
@@ -1229,15 +1217,6 @@ void meta(const RunMeta& m) {
     g_stub.journal_arm_open = false;
 }
 void attempt(std::size_t, std::uint8_t) { g_stub.journal_attempts++; }
-void note_spec(const specsec::Apdos*) { g_stub.journal_spec_notes++; g_stub.journal_rows_noted = true; }
-#if K2_SPECROWS
-std::size_t spec_rows_size() { return g_stub.journal_rows.size(); }
-bool spec_rows_read(std::uint32_t off, std::span<std::uint8_t> out) {
-    if (std::size_t(off) + out.size() > g_stub.journal_rows.size()) return false;
-    std::memcpy(out.data(), g_stub.journal_rows.data() + off, out.size());
-    return true;
-}
-#endif
 void finish(std::uint8_t, std::uint8_t) { g_stub.journal_finishes++; g_stub.journal_log += 'N'; g_stub.journal_arm_open = false; }
 }  // namespace k2::charger_journal::hw
 
@@ -1348,6 +1327,11 @@ Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }
+int k2_stub_spec_busy = 0;   // a test sets it: writable() reads false that many times
+bool writable() { if (k2_stub_spec_busy > 0) { --k2_stub_spec_busy; return false; } return !scratch::held(); }
+Err put_spec(Card& seed, std::span<const std::uint8_t> blob) { const Err e = g_cf->store.put_spec(seed, blob); if (e == Err::Ok) ++g_card_gen; return e; }
+bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
+std::size_t spec_blob(std::uint16_t no, std::span<std::uint8_t> buf) { return scratch::held() ? 0 : g_cf->store.spec_blob(no, buf).size(); }
 Err rename(std::uint16_t no, std::string_view n) { const Err e = g_cf->store.rename(no, n); if (e == Err::Ok) ++g_card_gen; return e; }
 Err remove(std::uint16_t no) { const Err e = g_cf->store.remove(no); if (e == Err::Ok) ++g_card_gen; return e; }
 Context context() { return {.fw = 0x0FF2C610, .boots = 4, .uptime_s = g_stub.ms / 1000}; }

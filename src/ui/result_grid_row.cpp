@@ -24,16 +24,6 @@ bool section_break(const result_layout::CompactGrid &l, std::span<const result_l
     return result_layout::row_section(l, lines[i].row()) != result_layout::row_section(l, lines[i - 1].row());
 }
 
-kit::Verdict range_verdict(specsec::RangeTone t) {
-    switch (t) {
-    case specsec::RangeTone::Pass: return kit::Verdict::Pass;
-    case specsec::RangeTone::Caution: return kit::Verdict::Partial;
-    case specsec::RangeTone::Fail: return kit::Verdict::Fail;
-    case specsec::RangeTone::None: break;
-    }
-    return kit::Verdict::None;
-}
-
 }  // namespace
 
 void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::ResultRowSpec &out) {
@@ -49,7 +39,6 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
     }
     result_layout::RowTokens rt;
     result_layout::row_tokens(args.layout, r_idx, args.steps, args.sweep_view, rt);
-    uint8_t range_kind = 0, range_pos = 0;
     int n = 0;
     for (int k = 0; k < ln.count() && n < kit::kResultMaxCells; ++k) {
         const size_t ti = static_cast<size_t>(ln.first() + k);
@@ -63,11 +52,7 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
                 volts = volts.substr(0, sp);
             }
         }
-        if (tk.kind && args.spec_b) {
-            put_clip(buf.txt[n][0], volts);
-            range_kind = tk.kind;
-            range_pos = static_cast<uint8_t>(tk.mv);
-        } else if (tk.kind) {
+        if (tk.kind) {
             StrBuf<14> w;
             w.put(result_layout::kind_word(tk.kind)).put_char(' ').put(volts);
             put_clip(buf.txt[n][0], w.view());
@@ -83,22 +68,10 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         out.cells[n].sweep = tk.sweep;
         ++n;
     }
-    bool range_rule = false;
-    if (range_kind && !args.header && index > 0 && args.lines[static_cast<size_t>(index) - 1].row() == r_idx) {
-        const auto pl = args.lines[static_cast<size_t>(index) - 1];
-        range_rule = true;
-        for (int k = pl.first(); k < pl.first() + pl.count(); ++k) range_rule &= rt.toks[static_cast<size_t>(k)].kind == 0;
-    }
-    if (range_kind && n < kit::kResultMaxCells && args.spec_apdo) {
-        strpack::assign_sv(out.label, result_layout::kind_word(range_kind));
-        const specsec::Apdo *p = args.spec_apdo->find(range_pos);
-        const specsec::RangeSpec rs = p ? specsec::range_spec(*p) : specsec::RangeSpec{};
-        out.cells[n++] = {range_verdict(rs.tone), specsec::range_word(rs), {}};
-    }
     out.n = static_cast<uint8_t>(n);
     out.focus = args.show_focus && args.selection >= 0 && args.selection < static_cast<int>(args.lines.size()) &&
                 (row.kind == result_layout::CompactKind::Pd ? args.selection == index : args.lines[static_cast<size_t>(args.selection)].row() == r_idx);
-    out.section = range_rule || (!args.header && section_break(args.layout, args.lines, static_cast<size_t>(index)));
+    out.section = !args.header && section_break(args.layout, args.lines, static_cast<size_t>(index));
 }
 
 }  // namespace k2

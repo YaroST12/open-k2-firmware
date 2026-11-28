@@ -116,15 +116,16 @@ static Bytes deep_blob() {
     row(ct::Algorithm::Pps, 1, 3300, 16000, 128, [](unsigned i) { return int(i % 9) * 10 - 20; });
     row(ct::Algorithm::SprAvs, 2, 15000, 28000, 131, [](unsigned) { return 35; });
     ct::Evidence ev{};
-    ev.spec.end = specsec::End::Done;
-    ev.spec.cells[0] = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 1234);
-    ev.spec.cells[1] = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 7, -321);
-    ev.spec.cells[1].a = 5; ev.spec.cells[1].b = 9;
-    ev.spec.cells[2] = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoAvs, 0);
-    ev.spec.cells[3] = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::kUnseen);
+    specsec::Result spec;
+    spec.end = specsec::End::Done;
+    spec.cells[0] = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 1234);
+    spec.cells[1] = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 7, -321);
+    spec.cells[1].a = 5; spec.cells[1].b = 9;
+    spec.cells[2] = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoAvs, 0);
+    spec.cells[3] = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::kUnseen);
     ev.svooc_end = 7; ev.svooc_why = 0; ev.svooc_asks = 2; ev.svooc_word = 55; ev.svooc_vmax_mv = 11250; ev.svooc_stop_ms = 3300;
     Bytes out(dp::kMaxBlob);
-    out.resize(dp::build(c, {}, ev, {{rows.data(), rows.size()}, {pts.data(), pts.size()}}, out));
+    out.resize(dp::build_with_spec(c, {}, ev, {{rows.data(), rows.size()}, {pts.data(), pts.size()}}, out, spec));
     return out;
 }
 

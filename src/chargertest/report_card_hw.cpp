@@ -108,6 +108,22 @@ Err put(Card& c) {
     bool had = false;
     return put(c, prev, had);
 }
+Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
+    if (!g_ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE("card.spec", Err::Busy);   // k2-plain: scratch owner tag
+    const Err e = g_store.put_spec(seed, blob);
+    K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
+    return written(e);
+}
+bool writable() { return g_ready && g_quiet && !scratch::held(); }
+bool has_spec(std::uint16_t card_no) {
+    K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag
+    return g_store.has_spec(card_no);
+}
+std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
+    K2_CARD_LEASE("card.sspec", 0);   // k2-plain: scratch owner tag
+    return g_store.spec_blob(card_no, buf).size();
+}
 Err rename(std::uint16_t card_no, std::string_view name) {
     if (!g_ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.rename", written(Err::Flash));   // k2-plain: scratch owner tag
