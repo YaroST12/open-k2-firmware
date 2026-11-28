@@ -253,7 +253,7 @@ class QrLink(unittest.TestCase):
         from contextlib import redirect_stdout
         out = io.StringIO()
         with redirect_stdout(out):
-            code = q.main(["decode-link", load()["qrtest"]["link"]])
+            code = q.main(["decode-link", "--json", load()["qrtest"]["link"]])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.getvalue())[0]["text"], "QR scan test v11 3px")
 
