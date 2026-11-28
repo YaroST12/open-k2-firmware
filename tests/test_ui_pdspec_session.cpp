@@ -67,6 +67,15 @@ void test_start_alone() {
     CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.requests, 0);
     g_stub.caps.valid = true;
+    {   // A list the FIFO read garbled (UGREEN 2026-11-28: a 40.9 V fixed object in the SPR list): refused, the line stays as it was.
+        const pd::Pdo keep = g_stub.caps.pdos[3];
+        g_stub.caps.pdos[3] = pd::decode_pdo(818u << 10);
+        CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::BadCaps));
+        CHECK_EQ(s.running(), false);
+        CHECK_EQ(g_stub.requests, 0);
+        CHECK_EQ(g_stub.hard_resets, 0);
+        g_stub.caps.pdos[3] = keep;
+    }
     g_stub.ext.caps_ext.valid = true;   // the source's SCEDB is read (the run asks for it when it is not)
     CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
     run(ui, 200);

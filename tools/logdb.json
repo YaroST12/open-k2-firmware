@@ -825,6 +825,7 @@
   "828": "[PDSPEC] blink unseen: VBUS %d mV, no caps\n",
   "829": "[PDSPEC] give up: source up, Rd kept%s\n",
   "830": "[EMK] cable-auth vid=%04X: %s\n",
-  "831": "[EMK] cable-auth outcome: %u answered\n"
+  "831": "[EMK] cable-auth outcome: %u answered\n",
+  "832": "[PDSPEC] caps %s: %s pdo=%u\n"
  }
 }

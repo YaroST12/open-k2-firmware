@@ -11,6 +11,11 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     const Snapshot s = env_->snapshot();
     if (s.inline_link) return StartResult::Inline;
     if (!s.attached || !env_->caps().valid) return StartResult::NoCaps;
+    // A list read before its last byte arrived decodes to objects no source offers: never plan, judge or limit from it.
+    if (const pd::CapsCheck k = pd::caps_check(env_->caps()); !k.ok()) {
+        env_->on_caps(CapsEv::Refused, k.fault, k.pos);
+        return StartResult::BadCaps;
+    }
     running_ = true;
     t0_ = now_ms;
     n_tr_ = 0;
@@ -20,22 +25,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     mask_ = fam_normal(families);
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
-    pd::Pdo ea{};
-    const std::uint8_t ea_pos = ((opts & kOptEprAvs) || (mask_ & kFamEprAvs)) ? env_->epr_avs(ea) : 0;
-    L_ = scan(env_->caps(), env_->cap_mv(), env_->epr_proof(), kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
-    walk_ = make_walk(L_.n_fixed);
     full20_ = (opts & kOptFull20) != 0;
-    note_ = pdspec::caps_note(env_->caps());
-    order_ = pdo_order(env_->caps(), env_->epr_list());
+    plan(s.caps_rx);
     hr0_ = s.source_hard_resets;
     caps0_ = s.caps_rx;
-    for (std::uint8_t k = 0; k < L_.n_fixed; ++k) {
-#if K2_SPECROWS
-        fixed_mv_[k] = static_cast<std::uint16_t>(pdo(L_.fixed[k]).max_mv);   // the rows name the levels after the capabilities are gone
-#endif
-        if (pdo(L_.fixed[k]).max_mv > top_mv_) top_mv_ = pdo(L_.fixed[k]).max_mv;
-    }
-    for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
     // The caps power rules read the source's own PDP: Get_Source_Cap_Extended is asked until it is heard (a PD 3 list only), before the
@@ -50,6 +43,52 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     if (!env_->sce_heard() && env_->caps().spec_rev >= 2) ph_ = Ph::Sce;
     else begin_epr(now_ms);
     return StartResult::Ok;
+}
+
+// The plan from the live list: the levels, the walk, the PDO-order facts and the level guard. START makes it; a newer list before the
+// first request makes it again (top_mv_ starts over: a guard raised by a list that was replaced stays no part of the new one).
+void Engine::plan(std::uint32_t caps_rx) {
+    const pd::SourceCaps& c = env_->caps();
+    pd::Pdo ea{};
+    const std::uint8_t ea_pos = (mask_ & kFamEprAvs) ? env_->epr_avs(ea) : 0;
+    L_ = scan(c, env_->cap_mv(), env_->epr_proof(), kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
+    walk_ = make_walk(L_.n_fixed);
+    note_ = pdspec::caps_note(c);
+    order_ = pdo_order(c, env_->epr_list());
+    top_mv_ = 5000;
+    for (std::uint8_t k = 0; k < L_.n_fixed; ++k) {
+#if K2_SPECROWS
+        fixed_mv_[k] = static_cast<std::uint16_t>(pdo(L_.fixed[k]).max_mv);   // the rows name the levels after the capabilities are gone
+#endif
+        if (pdo(L_.fixed[k]).max_mv > top_mv_) top_mv_ = pdo(L_.fixed[k]).max_mv;
+    }
+    for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
+    plan_sig_ = pd::caps_sig(c, true);
+    plan_vsig_ = pd::caps_sig(c, false);
+    plan_rx_ = caps_rx;
+}
+
+// A Source_Capabilities arrived (the sink's count moved). A corrupt one, or one that moves a level after the first request, stops the
+// run (the limits and the levels it asks for stand on the list it planned from: a stop is safe, a guess is not). Before the first
+// request a changed list is planned again; a current-only change is tolerated (the live list carries it).
+bool Engine::caps_moved(std::uint32_t caps_rx, std::uint32_t now) {
+    plan_rx_ = caps_rx;
+    const pd::SourceCaps& c = env_->caps();
+    const pd::CapsCheck k = pd::caps_check(c);
+    const bool vmoved = pd::caps_sig(c, false) != plan_vsig_;
+    if (!k.ok() || (!plan_open_ && vmoved)) {
+        env_->on_caps(CapsEv::Stopped, k.fault, k.pos);
+        finish(Stop::CapsChanged, now);
+        return false;
+    }
+    if (pd::caps_sig(c, true) == plan_sig_) return true;
+    if (plan_open_) {
+        plan(caps_rx);
+        env_->on_caps(CapsEv::Replanned, pd::CapsFault::None, 0);
+    } else {
+        plan_sig_ = pd::caps_sig(c, true);
+    }
+    return true;
 }
 
 // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
@@ -122,6 +161,7 @@ bool Engine::send(std::uint32_t now) {
     c.mv = tgt_mv_;
     const pd::Err e = env_->request(c);
     if (e == pd::Err::Ok) {
+        plan_open_ = false;
         sent_ = true;
         left_ready_ = false;
         send_t0_ = now;
@@ -998,6 +1038,7 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (cancel_) { finish(Stop::Cancelled, now); return false; }
     if (now - t0_ > kMaxRunMs) { finish(Stop::Timeout, now); return false; }
     if (s.inline_link) { finish(Stop::Inline, now); return false; }
+    if (s.caps_rx != plan_rx_ && !caps_moved(s.caps_rx, now)) return false;
     // Over the monitor ceiling + 5 % at once; over the step's own highest level + 10 % + 1 V for kOvPolls polls in a row (an overshoot
     // spike is a measurement, not a reason to stop).
     if (s.vbus_mv > std::int32_t(pd::overcap_abort_mv(env_->cap_mv()))) {

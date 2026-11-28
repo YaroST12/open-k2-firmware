@@ -152,9 +152,9 @@ PSC_FAM_GROUPS = {"caps": 0x1F00, "transitions": 0x1, "timeouts": 0x4 | 0x8, "ha
 PSC_CABLES = {"default": 0, "off": 1, "3a": 2, "5a": 3, "epr": 4}   # pdspec kPick*; 16 + n = built-in vendor identity n, 64 + n = saved clone n
 PSC_STATES = ["idle", "running", "finished"]
 # Same order as k2::pdspec::StartResult / Stop / Family (include/k2/pdspec/engine.hpp); tests/test_pd_spec.py checks the sync.
-PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running"]
+PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list"]
 PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
-             "no PD contract", "link inline", "run time cap"]
+             "no PD contract", "link inline", "run time cap", "source list changed"]
 PSC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"]
 PSC_FAMILY_ALIASES = {"pps-steps": "pps"}   # older names of the PPS walk
 # ---- end PD Spec Check constants ----

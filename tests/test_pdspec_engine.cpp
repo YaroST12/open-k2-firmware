@@ -425,6 +425,9 @@ struct Sim final : Env {
     StepOut capture_step(const StepIn& in) override { return analyze_step(view(), in); }
     void capture_stop() override { cap_on = false; }
     void on_note(const char*) override { ++notes; }
+    std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused / re-planned / stopped on
+    void on_caps(CapsEv e, pd::CapsFault f, std::uint8_t) override { cev.push_back({e, f}); }
+    int cev_count(CapsEv e) const { int n = 0; for (const auto& x : cev) n += x.first == e; return n; }
     void on_finish(Stop st) override { finished = true; stop = st; }
     // The item counter as the firmware logs it ("item <family> idx+1/total"): never past its total.
     int items_over = 0;
@@ -1097,6 +1100,115 @@ void start_refusals() {
     Engine e(d);
     CHECK_COND(e.start(0) == StartResult::Ok);
     CHECK_COND(e.start(1) == StartResult::Running);
+}
+
+// A Source_Capabilities read out of the FUSB302 FIFO before its last byte arrived decodes to PDOs no source offers (UGREEN Nexode Air
+// 65 W, 2026-11-28: a 0-2 V AVS, a 40.9 V fixed object in the SPR list, 0 A). The run plans and judges from the list only when it is
+// sane, and re-plans or stops on a later one.
+pd::Pdo raw_pdo(std::uint32_t raw) { return pd::decode_pdo(raw); }
+const pd::Pdo kBadAvs = raw_pdo(0xD0000000u | (20u << 17) | 90u), kBadFixed = raw_pdo(818u << 10);
+
+void caps_guard() {
+    {   // A corrupt list at START: refused, nothing planned or asked.
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), kBadAvs, kBadFixed});
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::BadCaps);
+        CHECK_COND(!e.running());
+        CHECK_EQ(m.cev_count(CapsEv::Refused), 1);
+        CHECK_EQ(m.requests, 0);
+        m.list({fixed(5000), fixed(9000)});   // the same source's next, clean announce
+        CHECK_COND(e.start(1) == StartResult::Ok);
+    }
+    {   // A list that changes before the first request: planned again from the latest (two levels, never the 20 V of the first).
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2 && !swapped) {
+                CHECK_EQ(m.requests, 0);
+                m.list({fixed(5000), fixed(9000)});
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
+        CHECK_COND(m.max_req_mv <= 9000);
+    }
+    {   // A corrupt list in the same window: stopped before any request.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); ++m.s.caps_rx; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+        CHECK_EQ(m.requests, 0);
+    }
+    {   // A level moved after the first request: stop. A current change alone is tolerated (the Xiaomi 5 -> 6 A after the cable answers).
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) { m.list({fixed(5000), fixed(9000), fixed(12000), fixed(20000), pps(3300, 11000)}); ++m.s.caps_rx; swapped = true; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+    }
+    {
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) {
+                typical(m);
+                m.c.pdos[1].max_ma = 2000;
+                m.c.pdos[1].raw = (m.c.pdos[1].raw & ~0x3FFu) | 200u;
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev_count(CapsEv::Stopped), 0);
+    }
+    {   // The Hard Reset family's re-announce comes back corrupt (the Xiaomi 55 W bank stopped "VBUS over the limit" there, 2026-11-29):
+        // a stop on the list, never a limit derived from it.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (e.family() == Family::HardReset && m.rs == Sim::Rs::Caps && !swapped) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); swapped = true; }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_COND(e.stop() != Stop::Overvoltage);
+    }
+    {   // The same family with the clean re-announce runs to Done (the guard costs a normal run nothing).
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev.size(), std::size_t(0));
+    }
 }
 
 void cancel_anywhere_ends_safe() {
@@ -2055,6 +2167,7 @@ int main() {
     stops();
     family_selection();
     start_refusals();
+    caps_guard();
     self_powered_run();
     cancel_anywhere_ends_safe();
     slow_detach_fails_the_type_c_limits();
