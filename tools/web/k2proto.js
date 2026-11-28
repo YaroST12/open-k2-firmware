@@ -1766,7 +1766,7 @@ var K2Proto = (function () {
   // value, none reads PDSPEC_CAPS_PASS.
   var PDSPEC_CAPS_WORDS = [
     ["pdp_fixed", 1, "V", "no # fixed", 0x32], ["pdp_fixed", 2, "A", "max I want #", 0x32], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
-    ["pdp_fixed", 8, "V", "# optional", 0],
+    ["pdp_fixed", 8, "V", "# optional", 0x32],
     ["pdp_avs", 1, "", "no 15V fixed", 0x32], ["pdp_avs", 2, "V", "max V want #", 0x32], ["pdp_avs", 4, "A", "9-15V want #", 0x32],
     ["pdp_avs", 8, "A", "15-20V want #", 0x32],
     ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "max I want #", 0x32], ["pdp_pps", 4, "", "no SPR AVS", 0x33],

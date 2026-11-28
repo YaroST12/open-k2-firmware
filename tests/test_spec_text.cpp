@@ -420,7 +420,7 @@ static void test_caps_rule_words() {
     CHECK_COND(note(sc::Check::PdpPps, 4, 0) == "note, R3.3 rule");
     CHECK_COND(note(sc::Check::PdpPps, 2 | 4, 60) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdpPps, 8, 0) == "no AVS yet");
-    CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "12V optional");
+    CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdpAvs, 8, 100) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdoOrder, sc::kOrdAvsPps, 0x31) == "note, R3.2 rule");
     // A judged finding on a reported R3.2 fails; below it the same value is a note.

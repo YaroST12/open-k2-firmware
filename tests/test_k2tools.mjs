@@ -384,6 +384,7 @@ test("charger spec section: the PDO order reads as words, and a record from befo
   // a note names the revision its finding fails from (spectext::put_note)
   assert.deepEqual([P.pdSpecNoteText("pdp_pps", 4), P.pdSpecNoteText("pdp_pps", 1 | 4), P.pdSpecNoteText("pdp_pps", 8), P.pdSpecNoteText("pdo_order", 1)],
                    ["a fail from PD R3.3 on", "a fail from PD R3.2 on", "a note at every revision", "a fail from PD R3.2 on"]);
+  assert.equal(P.pdSpecNoteText("pdp_fixed", 8), "a fail from PD R3.2 on");
   assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["max I want 3.25A", "max I want 2.2A", P.PDSPEC_CAPS_PASS]);
   assert.deepEqual(old.cells.slice(0, 27), s.cells.slice(0, 27));
   assert.deepEqual([old.cells[27].verdict, old.cells[27].skip, old.cells[27].count], ["skip", "no data", 0]);

@@ -186,7 +186,7 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpFixed, 2, 'A', K2_P("max I want #"), 0x32},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
     CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed"), 0x32},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
     // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source)
-    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional"), 0},
+    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional"), 0x32},
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
     CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #"), 0x32},         // the 9-15 V current = the 15 V fixed PDO's
