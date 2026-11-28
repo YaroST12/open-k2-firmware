@@ -677,7 +677,7 @@ both mappings by `static_assert`).
 
 | y | part |
 |---|---|
-| 3 | `done/total` font 16 at x6; pass / fail / skip counters (glyph + number; `kOk`, `kError` or `kCaution` when only capped, `kDim`; a 0 is dim); clock `m:ss` right-aligned to x202 |
+| 3 | `done/total` font 16 at x6; pass / fail / skip counters (glyph + number; `kOk`, `kError` or `kCaution` when only capped, `kDim`; a 0 is dim; skip leaves out the `No offer` steps); clock `m:ss` right-aligned to x202 |
 | 22..24 | ProgressBar as the strip's rule, full width |
 | 28..237, x0..65 | Ladder (5.13) |
 | 30..53, x72..203 | step chip: the step's name (`PD 9V`, `PPS 3.3-11V`, `QC3 5V`; a handshake, the spec stage, the SVOOC ceiling and the identity probe name the stage), font 16 (12 when long), `kDim` in a Running rim |
@@ -697,7 +697,7 @@ both mappings by `static_assert`).
 
 | y | part |
 |---|---|
-| 22..45 | three counter cells, 75 px pitch, rules at x74 and x149: 12 x 12 glyph at x+2, y28; `N pass`, `N fail`, `N skip` font 16 at x+16, y26 in `kOk`, `kError`, `kDim` |
+| 22..45 | three counter cells, 75 px pitch, rules at x74 and x149: 12 x 12 glyph at x+2, y28; `N pass`, `N fail`, `N skip` font 16 at x+16, y26 in `kOk`, `kError`, `kDim`; skip leaves out the never-offered steps (`No offer`, `result_layout::never_offered`) |
 | 46 | 1 px rule |
 | 51 | best line, font 16, x6, 26 characters: the PD version first, then the best modes, two spaces apart, trailing modes dropped before the version (`PD3.0  PPS 11V 5A  Mi 55W`; `PD3.2*` when the charger's Revision answer is under its offer; `PD3.0  No passing mode` in `kDim`; no version without PD) |
 | 70..71 | 2 px rule |

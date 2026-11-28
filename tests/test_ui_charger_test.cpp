@@ -2237,6 +2237,40 @@ static void test_the_running_counter_counts_executed_rows_like_the_bar() {
     CHECK_EQ(checked > 3, true);
     CHECK_EQ(skips_seen > 0, true);   // the run did plan-time skips, or the check above proves nothing
 }
+// A PD kind the charger never offered (result_layout::never_offered: the "No offer" row) is no skip: the Results header's skip count
+// (and Running's strip) leaves it out (user, 2026-11-28); the row footers keep their own words.
+static void test_not_offered_steps_are_not_counted_as_skips() {
+    six_pdo_fixture();   // SPR only: the EPR and EPR AVS placeholders are never offered
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    ui.tick(t); t += 200; ui.tick(t); t += 200;
+    settle(ui, t);
+    const auto& r = ui.charger_test_results();
+    unsigned pass = 0, fail = 0, caution = 0, skip = 0, none = 0;
+    for (const auto& s : r.steps()) {
+        const bool c = result_layout::caution(s, r.sweep_view());
+        caution += c; pass += s.verdict == ct::Verdict::Pass && !c; fail += s.verdict == ct::Verdict::Fail;
+        if (result_layout::never_offered(s)) ++none;
+        else skip += s.verdict == ct::Verdict::Skip;
+    }
+    CHECK_EQ(none > 0, true);   // the fixture has placeholders, or the check below proves nothing
+    const unsigned n4[4] = {pass, caution, fail, skip};
+    const char* const words4[4] = {"pass", "caution", "fail", "skip"};
+    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols, chars = (pitch - 18) / kSmallAdvPx;
+    bool words = !caution;
+    for (int i = 0; words && i < cols; ++i) {
+        const int k = i < 1 ? i : i + 1;
+        words = int(std::to_string(n4[k]).size() + 1 + std::strlen(words4[k])) <= chars;
+    }
+    std::string want = std::to_string(skip);
+    if (words) want += " skip";
+    check_text_at(kSmall, 4, want, kDim, kBg, (cols - 1) * pitch + 16);
+}
 // The family Steps pages of a source that offers fixed 5/9/15/20 V, two PPS ranges, SPR AVS and EPR fixed 28 V, behind a converter
 // that follows every request (a clean PD-only run with the sweep on): every Results line opened, at the four rotations, plus the
 // list scrolled. K2_DUMP=dir writes dir/k2_fam_rot<r>_line<k>[_scrolled].panel (tools/panel2png.py makes the PNGs); without K2_DUMP
@@ -8308,6 +8342,7 @@ int main() {
 #endif
     test_a_deep_run_lists_its_transitions_from_the_engine();
     test_the_running_counter_counts_executed_rows_like_the_bar();
+    test_not_offered_steps_are_not_counted_as_skips();
     test_family_steps_scenes();
     test_a_long_family_list_scrolls_under_its_header();
     test_a_voltage_fold_reads_as_a_caution();
