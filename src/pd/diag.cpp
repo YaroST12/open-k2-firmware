@@ -11,6 +11,23 @@
 #include "k2/pd/pd_spec_timing.hpp"
 #include "k2/pd/pdtrace.hpp"
 
+namespace k2::pd {
+
+// Lives here, not in pd_sink.cpp, so host tools that link diag.o alone (bbdiag) resolve it.
+const char* epr_fail_name(std::uint8_t code) {
+    switch (code) {
+        case 0: return K2_P("cause unknown");
+        case 1: return K2_P("cable not EPR capable");
+        case 2: return K2_P("source failed to supply VCONN");
+        case 3: return K2_P("no EPR Capable bit in RDO");
+        case 4: return K2_P("source unable now, retry");
+        case 5: return K2_P("no EPR Capable bit in PDO");
+    }
+    return K2_P("invalid reason");
+}
+
+}  // namespace k2::pd
+
 namespace k2::pd::diag {
 namespace {
 

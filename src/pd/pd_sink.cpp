@@ -64,18 +64,6 @@ K2_HOT void with_role(TxMsg& m, bool dfp) {
 
 }  // namespace
 
-const char* epr_fail_name(std::uint8_t code) {
-    switch (code) {
-        case 0: return K2_P("cause unknown");
-        case 1: return K2_P("cable not EPR capable");
-        case 2: return K2_P("source failed to supply VCONN");
-        case 3: return K2_P("no EPR Capable bit in RDO");
-        case 4: return K2_P("source unable now, retry");
-        case 5: return K2_P("no EPR Capable bit in PDO");
-    }
-    return K2_P("invalid reason");
-}
-
 K2_HOT std::uint32_t rdo_fixed(std::uint8_t pos, std::uint16_t op_ma, std::uint16_t max_ma, bool epr) {
     return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) |
            (std::uint32_t(std::min<unsigned>(op_ma / 10u, 1023u)) << 10) | std::min<unsigned>(max_ma / 10u, 1023u);

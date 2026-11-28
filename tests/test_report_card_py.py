@@ -253,7 +253,7 @@ def test_epr_detail_names_match_the_firmware_and_the_tools():
     cpp = {base[m.group(1)] + int(m.group(2) or 0): m.group(3)
            for m in re.finditer(r'case (kDetail\w+?)(?: \+ (\d+))?: return "([^"]*)";', body)}
     # the Enter_Failed data (kDetailEprFail + 0..7, kDetailEprOfferedRefused + 0..5) reads pd::epr_fail_name, Diag's decoder
-    sink = _plain((ROOT / "src" / "pd" / "pd_sink.cpp").read_text())
+    sink = _plain((ROOT / "src" / "pd" / "diag.cpp").read_text())
     sink = sink[sink.index("const char* epr_fail_name"):]
     sink = sink[:sink.index("\n}\n")]
     why = {int(m.group(1)): m.group(2) for m in re.finditer(r'case (\d+): return "([^"]*)";', sink)}
