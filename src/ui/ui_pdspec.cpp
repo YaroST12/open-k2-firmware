@@ -498,13 +498,19 @@ static specsec::Cell engine_cell(const void* ctx, std::size_t i) {
     return specsec::cell_of(c, e.agg(c));
 }
 
+static std::uint16_t engine_fails(const void* ctx, std::size_t i) {   // the record carries the engine's count, not the cell's 255-capped one
+    return static_cast<const pdspec::Engine*>(ctx)->agg(specsec::kToolOrder[i]).fails;
+}
+
 std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     if (!engine_ || engine_->running()) return 0;
     const auto stop = engine_->stop();
     const bool cut = stop != pdspec::Stop::Done && stop != pdspec::Stop::None;
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
-    return qrshare::records::pdspec(meta(), end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
-                                    specsec::kToolCells, engine_cell, &*engine_, out);
+    specsec::ToolMeta m = meta();
+    m.ver = 3;   // the record form with the true fail counts; the card's wire stays ver 2
+    return qrshare::records::pdspec(m, end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
+                                    specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
 }
 
 std::uint16_t PdSpecSession::blob_len() const {

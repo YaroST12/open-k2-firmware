@@ -173,7 +173,7 @@ class QrLink(unittest.TestCase):
     def test_pdspec_links_fit_one_code(self):
         golden = load()
         rows = {n: g for n, g in golden.items() if n.startswith("pdspec")}
-        self.assertEqual(set(rows), {"pdspec", "pdspec_lz", "pdspec_v1"})
+        self.assertEqual(set(rows), {"pdspec", "pdspec_lz", "pdspec_v1", "pdspec_v3"})
         for n, g in rows.items():
             with self.subTest(n):
                 d = q.decode_link(g["link"])
@@ -220,6 +220,14 @@ class QrLink(unittest.TestCase):
             with self.subTest(a):
                 # the v1 plain/packed pair carries the same bytes; the v2 row decodes to the same record as its v1 twin
                 self.assertEqual(q.decode_link(golden[a]["link"])["record"], q.decode_link(golden[b]["link"])["record"])
+
+    def test_pdspec_v3_link_carries_the_true_fails(self):
+        # the record version 3 (tests/qrshare_fixtures.h PdSpecV3): a check at 624 fails reads 624, its penalty weight x 624; an older link reads as before
+        r = q.decode_link(load()["pdspec_v3"]["link"])["record"]
+        self.assertEqual(r["version"], 3)
+        c = r["checks"][10]
+        self.assertEqual((c["fails"], c["penalty"]), (624, c["weight"] * 624))
+        self.assertEqual(q.decode_link(load()["pdspec"]["link"])["record"]["version"], 2)
 
     def test_decoded_kinds_are_pinned(self):
         """tests/fixtures/qrlink_decoded.json is what these decoders give for the non-card goldens; the web page's decoders

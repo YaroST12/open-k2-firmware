@@ -389,7 +389,7 @@ std::size_t log(std::string_view git, std::uint32_t now_ms, std::uint32_t base_m
 }
 
 std::size_t pdspec(const specsec::ToolMeta& m, specsec::End end, std::uint8_t why, bool unconfirmed, std::size_t n_cells, CellAt at,
-                   const void* ctx, std::span<std::uint8_t> out) {
+                   const void* ctx, std::span<std::uint8_t> out, FailsAt fails_at) {
     std::size_t o = 0;
     bool ok = n_cells <= specsec::kToolCells;
     const auto put = [&](std::uint8_t v) { if (o < out.size()) out[o] = v; else ok = false; ++o; };
@@ -402,7 +402,8 @@ std::size_t pdspec(const specsec::ToolMeta& m, specsec::End end, std::uint8_t wh
         const specsec::Cell c = at(ctx, i);
         put(c.code);
         if (!c.measured()) continue;
-        put(c.fails);
+        if (m.ver >= 3) leb(fails_at ? fails_at(ctx, i) : c.fails);
+        else put(c.fails);
         put(static_cast<std::uint8_t>((c.value != 0) | (c.lo != 0) << 1 | (c.hi != 0) << 2 | (c.n != 0) << 3 | (c.a != 0) << 4 | (c.b != 0) << 5));
         if (c.value != 0) zig(c.value);
         if (c.lo != 0) zig(c.lo);

@@ -202,7 +202,7 @@ static Bytes loop_record() {
 }
 
 // The record read back by a reader written apart from the builder: false on a record that is not whole.
-static bool pdspec_unpack(const Bytes& b, specsec::ToolResult& r) {
+static bool pdspec_unpack(const Bytes& b, specsec::ToolResult& r, std::array<std::uint16_t, specsec::kToolCells>* fails16 = nullptr) {
     std::size_t o = 0;
     bool ok = true;
     const auto get = [&]() -> std::uint32_t { if (o < b.size()) return b[o++]; ok = false; return 0; };
@@ -221,7 +221,9 @@ static bool pdspec_unpack(const Bytes& b, specsec::ToolResult& r) {
         specsec::Cell c;
         c.code = std::uint8_t(get());
         if (c.measured()) {
-            c.fails = std::uint8_t(get());
+            const std::uint32_t nf = r.meta.ver >= 3 ? leb() : get();   // ver 3: LEB128 of the true count; older: the u8 (saturated)
+            c.fails = std::uint8_t(nf > 255 ? 255 : nf);
+            if (fails16) (*fails16)[i] = std::uint16_t(nf);
             const unsigned f = get();
             if (f & 1) c.value = zig();
             if (f & 2) c.lo = zig();
@@ -248,6 +250,32 @@ static void test_pdspec() {
         CHECK(!pdspec_unpack(cut, back));                                         // a record cut short does not read
         Bytes small(rec.size() - 1);
         CHECK_EQ(qs::records::pdspec(src.meta, src.end, src.why, src.unconfirmed, specsec::kToolCells, qsfx::pdspec_cell_at, &src, small), 0u);
+    }
+    // ver 3: the true fail counts ride in the record (624 reads 624, not 255); the cells the reader builds saturate as a wire cell does
+    const qsfx::PdSpecV3 v3;
+    const Bytes r3 = qsfx::pdspec_record_v3(v3);
+    CHECK(!r3.empty() && r3.size() <= 2 * qs::kPartPayload);
+    CHECK_EQ(r3[0], 3);
+    specsec::ToolResult b3;
+    std::array<std::uint16_t, specsec::kToolCells> f3{};
+    CHECK(pdspec_unpack(r3, b3, &f3));
+    CHECK(b3.same(v3.r));
+    CHECK(f3 == v3.fails);
+    CHECK_EQ(f3[10], 624);
+    CHECK_EQ(b3.cells[10].fails, 255);
+    CHECK_EQ(f3[25], 127);
+    CHECK_EQ(f3[30], 128);
+    CHECK(!pdspec_unpack(Bytes(r3.begin(), r3.end() - 1), b3));
+    // the same run as a ver 2 record still saturates, and reads as before
+    {
+        qsfx::PdSpecV3 as2;
+        as2.r.meta.ver = 2;
+        const Bytes r2 = qsfx::pdspec_record_v3(as2);
+        specsec::ToolResult b2;
+        std::array<std::uint16_t, specsec::kToolCells> f2{};
+        CHECK(pdspec_unpack(r2, b2, &f2));
+        CHECK_EQ(f2[10], 255);
+        CHECK_EQ(f2[15], 255);
     }
     const specsec::ToolResult v1 = qsfx::pdspec_result_v1();
     CHECK_EQ(v1.meta.ver, 1);                                                     // the old record keeps its form: ver 1, 41 cells
@@ -293,6 +321,7 @@ static std::vector<Fixture> fixtures() {
     f.push_back({"battery", T::Battery, qs::kSchemaBattery, battery_record()});
     f.push_back({"pdspec", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2())});
     f.push_back({"pdspec_v1", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v1())});
+    f.push_back({"pdspec_v3", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record_v3(qsfx::PdSpecV3{})});
     // The records that gain from the LZ4 flag (a quarter or more): the same bytes as above, packed.
     // (The loop probe result does not: its readings barely repeat, so pack() declines it and it goes out in two parts.)
     for (const char* base : {"emk_rows", "card"}) {
@@ -689,7 +718,7 @@ static void test_golden() {
 static void test_part_counts() {
     for (const Fixture& x : fixtures()) {
         // the eight-row clone is two parts plain (its packed and v2 forms are one); the 399-byte loop probe result is two; so is a dense PD Spec run
-        const unsigned want = x.name == "emk_rows" || x.name == "loop" || x.name == "pdspec" ? 2u : 1u;
+        const unsigned want = x.name == "emk_rows" || x.name == "loop" || x.name == "pdspec" || x.name == "pdspec_v3" ? 2u : 1u;
         CHECK_EQ(qs::part_count(x.rec.size()), want);
         if (x.packed) CHECK(x.rec.size() * 4 <= (x.name == "emk_rows_lz" ? 510u : 184u) * 3);
         if (x.name == "loop") {   // pack() declines it: the share view cycles the two parts

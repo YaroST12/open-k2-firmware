@@ -271,13 +271,13 @@ page opens the share view. Bytes, little endian:
 
 | Field | Layout |
 |---|---|
-| head (11 B) | `ver` u8 (2; 1 = a run of the 41-cell tool), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `n_cells` u8 (41 or 48) |
-| cell, per `n_cells`, in the tool's grid order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A pending or skipped cell ends here. Else `fails` u8, `present` u8 (bit0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b), then each present field: value, lo, hi as zigzag LEB128 of the i16 (the worst value and the limit, quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
+| head (11 B) | `ver` u8 (3; 2 = the same record with `fails` as a u8 that saturates at 255, so a check with 624 fails read 255 and its penalty and the score came out short; 1 = a run of the 41-cell tool), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `n_cells` u8 (41 or 48) |
+| cell, per `n_cells`, in the tool's grid order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A pending or skipped cell ends here. Else `fails` (ver 3: LEB128 of the engine's own u16 count, one byte up to 127; ver 1 and 2: a u8), `present` u8 (bit0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b), then each present field: value, lo, hi as zigzag LEB128 of the i16 (the worst value and the limit, quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
 
 A cell the record has no entry for (a 41-cell record has none for the EPR AVS family) reads pending. The penalty is not carried: it is the
-check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). The run also has a link form (kind `s` / `S`, below): the Share view opens it as one code, a phone opens the results page, and OK in the Share view switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values,
+check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B, one more byte per check at 128 fails or more), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). The run also has a link form (kind `s` / `S`, below): the Share view opens it as one code, a phone opens the results page, and OK in the Share view switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values,
 the per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`; the web twin is `decodePdSpecRecord` in
-`tools/web/k2proto.js`, held against the same golden bytes, `tests/fixtures/qrshare.tsv` rows `pdspec`, `pdspec_v1`).
+`tools/web/k2proto.js`, held against the same golden bytes, `tests/fixtures/qrshare.tsv` rows `pdspec`, `pdspec_v1`, `pdspec_v3`; the older versions stay as rows and decode as before).
 
 ## Measured capacity per part
 
@@ -395,7 +395,7 @@ the BI record.
   | `p` / `P` | the source's PDOs | PDC |
   | `i` / `I` | firmware identity | ID |
   | `b` / `B` | boot info | BI |
-  | `s` / `S` | PD Spec run (the type 9 record as built; version '1' only) | PDS |
+  | `s` / `S` | PD Spec run (the type 9 record as built, ver 1 to 3; link version '1' only) | PDS |
   | `t` | a plain ASCII text record, NUL padded, read up to the first NUL; version '1' only, never packed — the code of the QR scan test (below) | – |
 
 - Which records get a link form is one rule (`qrshare::link::fits()`): the record that goes into the link (packed or not, or

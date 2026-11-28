@@ -162,6 +162,31 @@ inline specsec::ToolResult pdspec_result_v2() {
     return r;
 }
 
+// The 1.5 record (ver 3): the v2 run, with the true fail counts the cells cannot hold: a check at 624 fails (a cell reads 255), one at 300,
+// one at 127 / 128 (the LEB128 edge), the rest as the cell has them.
+struct PdSpecV3 {
+    specsec::ToolResult r = pdspec_result_v2();
+    std::array<std::uint16_t, specsec::kToolCells> fails{};
+    PdSpecV3() {
+        r.meta.ver = 3;
+        for (std::size_t i = 0; i < specsec::kToolCells; ++i) fails[i] = r.cells[i].fails;
+        const std::pair<std::size_t, std::uint16_t> big[] = {{10, 624}, {15, 300}, {25, 127}, {30, 128}};
+        for (const auto& [i, f] : big) {
+            r.cells[i] = specsec::make_cell(k2::pdspec::Verdict::Fail, k2::pdspec::Skip::None, f, std::int16_t(i * 9));
+            r.cells[i].n = std::uint16_t(f + 5); r.cells[i].lo = -20; r.cells[i].hi = 40;
+            fails[i] = f;
+        }
+        r.meta.notes = specsec::notes_of(r.cells);
+    }
+};
+inline specsec::Cell pdspec_v3_cell_at(const void* ctx, std::size_t i) { return static_cast<const PdSpecV3*>(ctx)->r.cells[i]; }
+inline std::uint16_t pdspec_v3_fails_at(const void* ctx, std::size_t i) { return static_cast<const PdSpecV3*>(ctx)->fails[i]; }
+inline Bytes pdspec_record_v3(const PdSpecV3& s) {
+    Bytes b(qs::records::kMaxPdSpec);
+    b.resize(qs::records::pdspec(s.r.meta, s.r.end, s.r.why, s.r.unconfirmed, specsec::kToolCells, pdspec_v3_cell_at, &s, b, pdspec_v3_fails_at));
+    return b;
+}
+
 inline specsec::ToolResult pdspec_result_v1() {
     std::string h;
     std::ifstream("tests/fixtures/pdspec/tool_v1_gold.hex") >> h;

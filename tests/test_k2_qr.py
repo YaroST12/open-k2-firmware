@@ -51,7 +51,7 @@ class Golden(unittest.TestCase):
     def test_every_fixture_present(self):
         self.assertEqual(set(FIX), {"boot", "identity", "emk_plain", "emk_rows", "pdcaps_spr", "pdcaps_epr", "card",
                                     "log", "loop", "battery", "emk_rows_lz", "card_lz", "emk_rows_v2", "card_v2",
-                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1"})
+                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1", "pdspec_v3"})
 
     def test_decode_joins_the_golden_record(self):
         for name, fx in FIX.items():
@@ -679,6 +679,21 @@ class Fields(unittest.TestCase):
         self.assertEqual(sum(x["penalty"] for x in g.values()), sum(c["penalty"] for c in r["checks"]))
         self.assertIn("cable: EPR 50V 5A", r["text"])
         self.assertEqual(self.rec("pdspec"), q.decode_pdspec(FIX["pdspec"]["record"]))
+
+    def test_pdspec_v3_record_carries_the_true_fails(self):
+        # tests/qrshare_fixtures.h PdSpecV3: the v2 run with checks at 624 / 300 / 127 / 128 fails (a u8 cell saturates at 255)
+        r = self.rec("pdspec_v3")
+        self.assertEqual((r["version"], r["end"]), (3, "done"))
+        ch = r["checks"]
+        self.assertEqual([ch[i]["fails"] for i in (10, 15, 25, 30)], [624, 300, 127, 128])
+        for i in (10, 15, 25, 30):
+            self.assertEqual(ch[i]["penalty"], ch[i]["weight"] * ch[i]["fails"], ch[i]["key"])
+            self.assertEqual(ch[i]["verdict"], "fail")
+        self.assertEqual(sum(g["penalty"] for g in r["groups"]), sum(c["penalty"] for c in ch))
+        self.assertEqual(r["tally"]["fail"], 8)
+        for bad in (FIX["pdspec_v3"]["record"][:-1], FIX["pdspec_v3"]["record"] + b"\0"):
+            with self.assertRaises(q.QrError):
+                q.decode_pdspec(bad)
 
     def test_pdspec_v1_record_still_decodes(self):
         # the 41-cell form (a run from before the EPR AVS family): the seven last cells read pending, no cable, no revision

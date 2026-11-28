@@ -215,7 +215,7 @@ void test_the_result_goes_on_the_card() {
     std::array<std::uint8_t, 700> share{};
     const std::size_t sn = s.share_record(share);
     CHECK_EQ(sn > 11, true);
-    CHECK_EQ(int(share[0]), int(back.meta.ver));
+    CHECK_EQ(int(share[0]), 3);   // the record form with the true fail counts (the card's wire stays ver 2)
     CHECK_EQ(int(share[1] & 0x7F), int(specsec::End::Done));
     CHECK_EQ(int(share[2]), 0);
     CHECK_EQ(int(share[3] | share[4] << 8), int(back.meta.families));
@@ -223,18 +223,43 @@ void test_the_result_goes_on_the_card() {
     {
         std::size_t o = 11;
         const auto leb = [&] { while (o < sn && (share[o] & 0x80)) ++o; ++o; };
+        const auto leb_value = [&] { unsigned v = 0, sh = 0; while (o < sn) { const unsigned x = share[o++]; v |= (x & 0x7Fu) << sh; sh += 7; if (!(x & 0x80)) break; } return v; };
         for (std::size_t i = 0; i < specsec::kToolCells && o < sn; i++) {
             const specsec::Cell c = back.cells[i];
             CHECK_EQ(int(share[o]), int(c.code));
             ++o;
             if (!c.measured()) continue;
-            CHECK_EQ(int(share[o++]), int(c.fails));
+            CHECK_EQ(int(leb_value()), int(s.engine()->agg(specsec::kToolOrder[i]).fails));   // the engine's count, as it ran
             const std::uint8_t pres = share[o++];
             for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();
             if (pres >> 3 & 1) leb();
             o += (pres >> 4 & 1) + (pres >> 5 & 1);
         }
         CHECK_EQ(o, sn);
+    }
+    // A check past 255 fails (a PPS step failing every poll of a long run): the record keeps the count and the score the device shows.
+    {
+        auto& agg = const_cast<sc::Agg&>(s.engine()->agg(sc::Check::PpsPsRdy));
+        agg.n = 700; agg.fails = 624;
+        CHECK_EQ(int(s.engine()->agg(sc::Check::PpsPsRdy).fails), 624);
+        const std::size_t big = s.share_record(share);
+        CHECK_EQ(big > 11, true);
+        std::size_t o = 11, at = 0;
+        for (; at < specsec::kToolCells && specsec::kToolOrder[at] != sc::Check::PpsPsRdy; ++at) {}
+        for (std::size_t i = 0; i < at; i++) {   // walk to the cell
+            const unsigned code = share[o++];
+            if ((code & 7) == 0 || (code & 7) == 3) continue;
+            while (share[o++] & 0x80) {}
+            const unsigned pres = share[o++];
+            for (int b = 0; b < 4; b++) if (pres >> b & 1) while (share[o++] & 0x80) {}
+            o += (pres >> 4 & 1) + (pres >> 5 & 1);
+        }
+        const unsigned code = share[o++];
+        CHECK_EQ(int(code & 7) != 0 && (code & 7) != 3, true);
+        unsigned v = 0, sh = 0;
+        for (;;) { const unsigned x = share[o++]; v |= (x & 0x7Fu) << sh; sh += 7; if (!(x & 0x80)) break; }
+        CHECK_EQ(int(v), 624);
+        agg.n = 0; agg.fails = 0;
     }
     // A second run replaces the section on the same card.
     CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
