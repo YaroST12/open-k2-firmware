@@ -86,6 +86,7 @@ void end_boot_screen(uint32_t now) {
                 static_cast<unsigned>(k2_msp_free_bytes()));
     k2::usb::log_stats();
     {   // The FUSB302 bus and its error bits since boot (all saturating): a slow fallback or a count that climbs is a finding.
+        // Worst case 59 bytes: one 64 byte log slot (logfmt::vencode cuts a longer line).
         const auto bus = k2::i2c::stats(k2::i2c::Bus::Fusb);
         const auto e = k2::fusb302::error_counts();
         const auto sp = k2::i2c::fusb_speed();
