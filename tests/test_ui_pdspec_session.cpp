@@ -334,7 +334,7 @@ void test_the_card_is_the_chargers_and_named() {
     h.reset();
     fixture(); stub_cards_reset(); set_known_charger();
     Ui &ui4 = boot(h);
-    const report_card::Identity live = live_card_identity({}, true);
+    const report_card::Identity live = live_card_identity();
     CHECK_EQ(live.fp_alt != 0 && live.fp_alt != live.fp, true);
     report_card::Card t;
     t.id = {live.fp_alt, 0x2717, 0x1234, 20};

@@ -101,7 +101,7 @@ struct Identity {
     uint32_t fp = 0;   // 0 = unknown
     uint16_t vid = 0, pid = 0;
     uint8_t pdp_w = 0;   // rated power of the source in watts (Source_Cap_Extended PDP, else the largest PDO); 0 = unknown
-    uint32_t fp_alt = 0; // not stored, not compared: fp of the same list with the volatile PDO0 DRD bit toggled (a tool run's second way to find the card); 0 = none
+    uint32_t fp_alt = 0; // not stored, not compared: fp of the same list with the volatile PDO0 DRD bit toggled (the second way to find the card); 0 = none
     bool operator==(const Identity& o) const { return fp == o.fp && vid == o.vid && pid == o.pid && pdp_w == o.pdp_w; }
 };
 struct Context {
@@ -219,6 +219,13 @@ struct Card {
     uint32_t last_uptime_s = 0;  // v7: its uptime, 24 bits on the card
     char name[kNameMax + 1] = {};
     bool name_auto = false;   // name came from auto_name(), not from the user
+    // A card worth joining: the user named it (or an auto name was built) or a charger test left group results on it.
+    bool worth() const {
+        if (name[0] != 0) return true;
+        for (const auto& g : group)
+            if (g.verdict != GV::None) return true;
+        return false;
+    }
     Counts counts() const {
         Counts n;
         for (const auto& g : group) {

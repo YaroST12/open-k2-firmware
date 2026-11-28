@@ -97,7 +97,7 @@ public:
     // Copies `chunk` (of `chunk_sz` bytes) of `card_no`'s steps blob into `out`; sets `n_out` to copied bytes.
     Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const;
     // The PD Spec section of the charger `seed.id.fp` names: `blob` (specsec::to_wire of a ToolResult) replaces the one stored with its
-    // card (found by seed.id.fp, else by seed.id.fp_alt). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
+    // card (found by find_card(seed.id)). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
     Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
     bool has_spec(std::uint16_t card_no) const;
     // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
@@ -120,8 +120,8 @@ public:
 
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
-    // spec: has a card_no | 0x4000 record
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec; };
+    // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results)
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; };
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -136,6 +136,9 @@ private:
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
     std::span<std::uint8_t> steps_buf() const { return work_().subspan(packstore::kWork, kMaxStepsStore); }
     int by_fp(std::uint32_t fp) const;
+    // The card of a charger: its fingerprint's, else the alternate's (the PDO0 DRD bit toggled); when both are cards the primary wins
+    // unless it is an empty shell (no name, no results) and the alternate is not. -1 = none.
+    int find_card(const Identity& id) const;
     int by_no(std::uint16_t no) const;
     unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false) const;
     Order order() const;

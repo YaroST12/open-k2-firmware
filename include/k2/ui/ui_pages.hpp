@@ -307,7 +307,7 @@ class ChargerTestPage;
 // The charger the link holds now, as a report card identifies it (fingerprint of the caps, VID/PID and rated power from what the probes
 // already read; fp 0 = no PD source caps). `mfr` (>= 13 bytes, optional) gets the Manufacturer_Info text the card's auto name uses.
 // Defined in ui_charger_test.cpp: the charger test's run start and the PD Spec tool's card section share it.
-report_card::Identity live_card_identity(std::span<char> mfr = {}, bool with_alt = false);   // with_alt: also Identity::fp_alt (tool runs)
+report_card::Identity live_card_identity(std::span<char> mfr = {});
 
 // The charger test, resident half: the runner, the options, the wizard stage and cursor, the journal, the Ra guard, the
 // identity a run presents and the results of the last run. It lives in Ui for as long as the K2 runs, so a run keeps going

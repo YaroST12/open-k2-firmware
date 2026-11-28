@@ -836,7 +836,7 @@ void ChargerTestSession::abandon_run() {
     freeze_facts();
     set_stage(Stage::Results);
 }
-report_card::Identity live_card_identity(std::span<char> mfr, bool with_alt) {
+report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;
     if (!mfr.empty()) mfr[0] = 0;
     const auto& caps = fusb302::caps();
@@ -845,10 +845,8 @@ report_card::Identity live_card_identity(std::span<char> mfr, bool with_alt) {
     const size_t n = std::min<size_t>(caps.num_pdos, raw.size());
     for (size_t i = 0; i < n; ++i) raw[i] = caps.pdos[i].raw;
     id.fp = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
-    if (with_alt) {   // the Dual-Role Data bit of PDO0 comes and goes between listings of one charger (a Xiaomi bank): a tool run finds the card by either
-        raw[0] ^= 1u << 25;
-        id.fp_alt = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
-    }
+    raw[0] ^= 1u << 25;   // the Dual-Role Data bit of PDO0 comes and goes between listings of one charger (a Xiaomi bank): the card is found by either
+    id.fp_alt = report_card::fingerprint({raw.data(), n}, caps.spec_rev);
     // Accept any already-decoded identity, Manufacturer_Info, or Source_Cap_Extended (e.g. from an earlier survey or sniff).
     pd::ProbeStatus st;
     st.ok_mask = pd::probe_bit(pd::ProbeStep::MfrInfo) | pd::probe_bit(pd::ProbeStep::CapsExt);

@@ -870,6 +870,59 @@ static void test_spec_section_joins_the_alternate_fp() {
     CHECK_EQ(spec_is(*v.s, c.card_no, 5), true);
 }
 
+// One card per charger, in the charger test as in the tool: a save whose fingerprint misses but whose alternate hits goes on that card (its
+// stored fingerprint stays); when both are cards, an empty shell (no name, no results) yields to a card with a name or results.
+static void test_one_card_per_charger_by_either_fp() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card x = card(0x7521, 2, 0);
+    CHECK_EQ(int(s.put(x)), int(rc::Err::Ok));
+    rc::Card run = card(0x7522, 3, 0);
+    run.id.fp_alt = 0x7521;
+    CHECK_EQ(int(s.put(run)), int(rc::Err::Ok));
+    CHECK_EQ(run.card_no, x.card_no);
+    CHECK_EQ(run.runs, 2u);
+    CHECK_EQ(run.id.fp, 0x7521u);
+    CHECK_EQ(all(s).size(), 1u);
+    rc::Card back;
+    CHECK_EQ(s.find(0x7522, back), false);
+    CHECK_EQ(s.find(0x7521, back), true);
+    CHECK_EQ(back.counts().pass, 3u);
+    // Both are cards: the shell yields to the tested one, in a save and in a PD Spec section.
+    rc::Card shell = card(0x7531, 0, 0);
+    CHECK_EQ(int(s.put(shell)), int(rc::Err::Ok));
+    rc::Card tested = card(0x7532, 1, 0);
+    CHECK_EQ(int(s.put(tested)), int(rc::Err::Ok));
+    rc::Card save = card(0x7531, 2, 0);
+    save.id.fp_alt = 0x7532;
+    CHECK_EQ(int(s.put(save)), int(rc::Err::Ok));
+    CHECK_EQ(save.card_no, tested.card_no);
+    CHECK_EQ(all(s).size(), 3u);
+    rc::Card seed = card(0x7531, 0, 0);
+    seed.id.fp_alt = 0x7532;
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(8))), int(rc::Err::Ok));
+    CHECK_EQ(seed.card_no, tested.card_no);
+    CHECK_EQ(spec_is(s, shell.card_no, 8), false);
+    // A named shell is worth joining as much as a tested card: the primary wins.
+    rc::Card sh2 = card(0x7541, 0, 0);
+    CHECK_EQ(int(s.put(sh2)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.rename(sh2.card_no, "Bank")), int(rc::Err::Ok));
+    rc::Card t2 = card(0x7542, 1, 0);
+    CHECK_EQ(int(s.put(t2)), int(rc::Err::Ok));
+    rc::Card seed2 = card(0x7541, 0, 0);
+    seed2.id.fp_alt = 0x7542;
+    CHECK_EQ(int(s.put_spec(seed2, spec_blob_of(9))), int(rc::Err::Ok));
+    CHECK_EQ(seed2.card_no, sh2.card_no);
+    // Two shells: the primary.
+    rc::Card a = card(0x7551, 0, 0), b = card(0x7552, 0, 0);
+    CHECK_EQ(int(s.put(a)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.put(b)), int(rc::Err::Ok));
+    rc::Card seed3 = card(0x7551, 0, 0);
+    seed3.id.fp_alt = 0x7552;
+    CHECK_EQ(int(s.put_spec(seed3, spec_blob_of(10))), int(rc::Err::Ok));
+    CHECK_EQ(seed3.card_no, a.card_no);
+}
+
 static void test_spec_section_refuses_damage() {
     Vol v;
     Store& s = *v.s;
@@ -946,6 +999,7 @@ int main() {
     test_spec_section_lifecycle();
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
+    test_one_card_per_charger_by_either_fp();
     test_spec_section_refuses_damage();
     test_spec_section_capped();
     test_spec_section_goes_with_an_evicted_card();

@@ -226,8 +226,7 @@ Err Store::remove(std::uint16_t card_no) {
 Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
     ensure();
-    int i = by_fp(seed.id.fp);
-    if (i < 0 && seed.id.fp_alt != 0) i = by_fp(seed.id.fp_alt);   // the same charger listed with another DRD flag
+    int i = find_card(seed.id);
     if (i < 0) {
         if (const Err e = put(seed); e != Err::Ok) return e;
         i = by_fp(seed.id.fp);
@@ -284,6 +283,13 @@ int Store::by_fp(std::uint32_t fp) const {
     return -1;
 }
 
+int Store::find_card(const Identity& id) const {
+    const int i = by_fp(id.fp);
+    const int j = id.fp_alt != 0 && id.fp_alt != id.fp ? by_fp(id.fp_alt) : -1;   // the same charger listed with another DRD flag
+    if (i >= 0 && j >= 0 && !idx_[unsigned(i)].worth && idx_[unsigned(j)].worth) return j;
+    return i >= 0 ? i : j;
+}
+
 int Store::by_no(std::uint16_t no) const {
     for (unsigned i = 0; i < n_; ++i)
         if (idx_[i].card_no == no) return int(i);
@@ -328,7 +334,7 @@ bool Store::load(const Ent& e, Card& c) const {
     Card c;
     if (rec.size() < kRecBytes || !decode_card(payload(rec), c) || c.id.fp == 0) return false;
     const bool deep = rec.size() > kRecBytes && deep::blob_valid(rec.subspan(kRecBytes));
-    const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false};
+    const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
     if (const int i = by_fp(e.fp); i >= 0) {
         const Ent old = idx_[unsigned(i)];
         idx_[unsigned(i)] = e;
@@ -382,8 +388,11 @@ void Store::ensure() const {
     had = false;
     if (c.id.fp == 0) return 0;
     ensure();
-    const int i = by_fp(c.id.fp);
-    if (i >= 0) had = load(idx_[unsigned(i)], prev);   // rec_buf() holds the stored record now
+    const int i = find_card(c.id);
+    if (i >= 0) {
+        c.id.fp = idx_[unsigned(i)].fp;   // joined by the alternate: the card keeps the fingerprint it was stored under
+        had = load(idx_[unsigned(i)], prev);   // rec_buf() holds the stored record now
+    }
     c.times = 1; c.last_boots = 0; c.last_uptime_s = 0;
     std::uint32_t top_stamp = 0;
     std::uint16_t top_no = 0;
