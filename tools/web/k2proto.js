@@ -1931,13 +1931,13 @@ var K2Proto = (function () {
   }
   // The PD Spec QR record (type PDS, the compact ToolResult of qrshare_records.hpp pdspec(); tools/pdspec_blob.py decode_tool_record is the
   // reference): header ver, end | unconfirmed << 7, why, families u16, cable id, ma/50, mv/1000, revision, notes, cells; per cell code
-  // (verdict | skip << 3), and for a measured one fails, a presence byte (value, lo, hi zigzag LEB128; count LEB128; a, b) and the fields.
+  // (verdict | skip << 3), and for a measured one fails (u8; ver 3: LEB128 of the engine's count), a presence byte (value, lo, hi zigzag LEB128; count LEB128; a, b) and the fields.
   // The result has the checks / meta / tally / groups of a PSC3 decode, in the order of the tool's grid; cells the record lacks read pending.
   var PDSPEC_REC_STEPS = { us: 100, mv: 10, ms: 1 }, PDSPEC_REC_UNSEEN = 32767;
   function decodePdSpecRecord(b) {
     if (b.length < 11) throw new FrameError("PD Spec record is " + b.length + " bytes");
     var ver = b[0], endb = b[1], end = endb & 0x7F, n = b[10], at = 11;
-    if ((ver !== 1 && ver !== 2) || end >= CT_SPEC_ENDS.length || n > PDSPEC_TOOL_ORDER.length) throw new FrameError("not a PD Spec record");
+    if ((ver !== 1 && ver !== 2 && ver !== 3) || end >= CT_SPEC_ENDS.length || n > PDSPEC_TOOL_ORDER.length) throw new FrameError("not a PD Spec record");
     var fams = u16(b, 3), why = b[2], endName = CT_SPEC_ENDS[end];
     var leb = function () {
       var v = 0, s = 0;
@@ -1959,7 +1959,8 @@ var K2Proto = (function () {
         code = b[at++];
         if ((code & 7) !== 0 && (code & 7) !== 3) {
           if (at + 2 > b.length) throw new FrameError("PD Spec record is cut short");
-          fails = b[at]; var f = b[at + 1]; at += 2;
+          if (ver >= 3) { fails = leb(); if (at >= b.length) throw new FrameError("PD Spec record is cut short"); } else { fails = b[at++]; }   // ver 3: LEB128, the true count
+          var f = b[at++];
           if (f & 1) v = zig();
           if (f & 2) lo = zig();
           if (f & 4) hi = zig();

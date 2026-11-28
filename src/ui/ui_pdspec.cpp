@@ -4,6 +4,7 @@
 #include "k2/ui/pd_spec_session.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 #include "k2/core/log.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
@@ -250,6 +251,7 @@ void PdSpecSession::capture_stop() {
 // ---- reporting hooks -----------------------------------------------------------------------------------------------------------------
 
 void PdSpecSession::on_item(sc::Family f, std::uint8_t idx, std::uint8_t total) {
+    if (id_.vid == 0) note_identity(false);   // the run's own Source_Cap_Extended read has landed by the first item
     K2LOG("[PDSPEC] item %s %u/%u\n", sc::family_name(f), unsigned(idx) + 1, unsigned(total));
 }
 
@@ -266,6 +268,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
         K2LOG("[PDSPEC] overV site=%u ph=%u vbus=%u limit=%u cable=%u\n", unsigned(o.site), unsigned(o.phase), unsigned(o.vbus_mv),
               unsigned(o.limit_mv), unsigned(cable_id_));
     }
+    if (id_.vid == 0) note_identity(false);
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
     save_t_ = systick::millis();
     capture_stop();
@@ -403,6 +406,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     cancel_asked_ = false;
     captured_ = false;
     rd_away_ = false;
+    note_identity(true);
     const sc::StartResult r = engine_->start(now_ms, families, opts);
     if (r != sc::StartResult::Ok) {
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
@@ -452,6 +456,19 @@ void PdSpecSession::yield_record() {
     return report_card::hw::put_spec(seed, w);
 }
 
+void PdSpecSession::note_identity(bool first) {
+    char mfr[sizeof mfr_];
+    const report_card::Identity live = live_card_identity(mfr, true);
+    if (first) {
+        id_ = live;
+        std::memcpy(mfr_, mfr, sizeof mfr_);
+        num_pdos_ = fusb302::caps().num_pdos;
+    } else if (id_.fp != 0 && live.vid != 0) {   // the start's fingerprint stays (the flags have moved since); only the vendor it lacked comes in
+        id_.vid = live.vid; id_.pid = live.pid; id_.pdp_w = live.pdp_w;
+        std::memcpy(mfr_, mfr, sizeof mfr_);
+    }
+}
+
 // The finished run's section into the charger's card. The wire is built from the engine's aggregates into this frame (495 B) beside
 // the seed card, so nothing is kept between tries; a store that cannot write yet (link busy, arena held) is asked again next pass.
 void PdSpecSession::try_save(std::uint32_t now_ms) {
@@ -459,14 +476,12 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     if (now_ms - save_t_ > kSaveGiveUpMs) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return; }
     if (!report_card::hw::writable()) return;
     report_card::Card seed;   // out of line: the zeroed arrays
-    char mfr[13];
-    seed.id = live_card_identity(mfr);
-    if (seed.id.fp == 0) { save_ = Save::Failed; return; }   // the caps went (a detach): no charger to name
-    const auto& caps = fusb302::caps();
-    seed.num_pdos = caps.num_pdos;
+    seed.id = id_;
+    if (seed.id.fp == 0) { save_ = Save::Failed; return; }
+    seed.num_pdos = num_pdos_;
     const report_card::Context cx = report_card::hw::context();
     seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
-    report_card::set_auto_name(seed, mfr);
+    report_card::set_auto_name(seed, mfr_);
     const report_card::Err e = put_wire(seed, *engine_, meta());
 
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
@@ -498,13 +513,19 @@ static specsec::Cell engine_cell(const void* ctx, std::size_t i) {
     return specsec::cell_of(c, e.agg(c));
 }
 
+static std::uint16_t engine_fails(const void* ctx, std::size_t i) {   // the record carries the engine's count, not the cell's 255-capped one
+    return static_cast<const pdspec::Engine*>(ctx)->agg(specsec::kToolOrder[i]).fails;
+}
+
 std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     if (!engine_ || engine_->running()) return 0;
     const auto stop = engine_->stop();
     const bool cut = stop != pdspec::Stop::Done && stop != pdspec::Stop::None;
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
-    return qrshare::records::pdspec(meta(), end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
-                                    specsec::kToolCells, engine_cell, &*engine_, out);
+    specsec::ToolMeta m = meta();
+    m.ver = 3;   // the record form with the true fail counts; the card's wire stays ver 2
+    return qrshare::records::pdspec(m, end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
+                                    specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
 }
 
 std::uint16_t PdSpecSession::blob_len() const {

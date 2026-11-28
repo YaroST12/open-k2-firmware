@@ -215,7 +215,7 @@ void test_the_result_goes_on_the_card() {
     std::array<std::uint8_t, 700> share{};
     const std::size_t sn = s.share_record(share);
     CHECK_EQ(sn > 11, true);
-    CHECK_EQ(int(share[0]), int(back.meta.ver));
+    CHECK_EQ(int(share[0]), 3);   // the record form with the true fail counts (the card's wire stays ver 2)
     CHECK_EQ(int(share[1] & 0x7F), int(specsec::End::Done));
     CHECK_EQ(int(share[2]), 0);
     CHECK_EQ(int(share[3] | share[4] << 8), int(back.meta.families));
@@ -223,18 +223,43 @@ void test_the_result_goes_on_the_card() {
     {
         std::size_t o = 11;
         const auto leb = [&] { while (o < sn && (share[o] & 0x80)) ++o; ++o; };
+        const auto leb_value = [&] { unsigned v = 0, sh = 0; while (o < sn) { const unsigned x = share[o++]; v |= (x & 0x7Fu) << sh; sh += 7; if (!(x & 0x80)) break; } return v; };
         for (std::size_t i = 0; i < specsec::kToolCells && o < sn; i++) {
             const specsec::Cell c = back.cells[i];
             CHECK_EQ(int(share[o]), int(c.code));
             ++o;
             if (!c.measured()) continue;
-            CHECK_EQ(int(share[o++]), int(c.fails));
+            CHECK_EQ(int(leb_value()), int(s.engine()->agg(specsec::kToolOrder[i]).fails));   // the engine's count, as it ran
             const std::uint8_t pres = share[o++];
             for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();
             if (pres >> 3 & 1) leb();
             o += (pres >> 4 & 1) + (pres >> 5 & 1);
         }
         CHECK_EQ(o, sn);
+    }
+    // A check past 255 fails (a PPS step failing every poll of a long run): the record keeps the count and the score the device shows.
+    {
+        auto& agg = const_cast<sc::Agg&>(s.engine()->agg(sc::Check::PpsPsRdy));
+        agg.n = 700; agg.fails = 624;
+        CHECK_EQ(int(s.engine()->agg(sc::Check::PpsPsRdy).fails), 624);
+        const std::size_t big = s.share_record(share);
+        CHECK_EQ(big > 11, true);
+        std::size_t o = 11, at = 0;
+        for (; at < specsec::kToolCells && specsec::kToolOrder[at] != sc::Check::PpsPsRdy; ++at) {}
+        for (std::size_t i = 0; i < at; i++) {   // walk to the cell
+            const unsigned code = share[o++];
+            if ((code & 7) == 0 || (code & 7) == 3) continue;
+            while (share[o++] & 0x80) {}
+            const unsigned pres = share[o++];
+            for (int b = 0; b < 4; b++) if (pres >> b & 1) while (share[o++] & 0x80) {}
+            o += (pres >> 4 & 1) + (pres >> 5 & 1);
+        }
+        const unsigned code = share[o++];
+        CHECK_EQ(int(code & 7) != 0 && (code & 7) != 3, true);
+        unsigned v = 0, sh = 0;
+        for (;;) { const unsigned x = share[o++]; v |= (x & 0x7Fu) << sh; sh += 7; if (!(x & 0x80)) break; }
+        CHECK_EQ(int(v), 624);
+        agg.n = 0; agg.fails = 0;
     }
     // A second run replaces the section on the same card.
     CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
@@ -243,6 +268,87 @@ void test_the_result_goes_on_the_card() {
     run(ui, 200);
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
     CHECK_EQ(c.card_no, s.card_no());
+}
+
+// The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result
+// is saved the run's resets and detach gap have cleared the VDM / extended-message info, flipped the PDO0 DRD bit (the Xiaomi bank lists
+// it both ways) and may have dropped the caps. Hardware 2026-11-29: the first run made "(unnamed) 0000:0000" beside the charger test's card.
+void hold_save_until_the_identity_is_gone(Ui &ui, PdSpecSession &s, std::uint16_t families) {
+    k2_stub_spec_busy = 100000;   // writable() reads false: the run ends, its result waits
+    CHECK_EQ(int(s.start(families, g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
+    run(ui, 400);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Pending));
+    g_stub.vdm = {}; g_stub.ext = {};              // what the attach after the detach gap leaves
+    g_stub.caps.pdos[0].raw ^= 1u << 25;           // the bank's PDO0 flag moved
+    k2_stub_spec_busy = 0;
+    run(ui, 400);
+}
+void set_known_charger() {
+    g_stub.vdm.identity.valid = true; g_stub.vdm.identity.vid = 0x2717; g_stub.vdm.identity.pid = 0x1234;
+    g_stub.ext.caps_ext.valid = true;
+}
+void test_the_card_is_the_chargers_and_named() {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    std::array<report_card::Card, 4> cards{};
+    const auto ncards = [&] { return report_card::hw::list(cards); };
+    // No card for the charger: the run makes one, with the vendor, the id and the name a charger-test card has.
+    fixture(); stub_cards_reset(); set_known_charger();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    hold_save_until_the_identity_is_gone(ui, ui.pd_spec(), pps);
+    CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Saved));   // the flags moved and the info is gone: the start's identity is kept
+    CHECK_EQ(ncards(), size_t(1));
+    const report_card::Card c = cards[0];
+    CHECK_EQ(int(c.id.vid), 0x2717);
+    CHECK_EQ(int(c.id.pid), 0x1234);
+    CHECK_EQ(c.id.pdp_w != 0, true);
+    CHECK_EQ(c.name[0] != 0, true);
+    CHECK_EQ(c.card_no, ui.pd_spec().card_no());
+    const std::uint16_t first_no = c.card_no;
+    // A later run replaces the section on that card (the families differ, so the stored trailer shows which run is there).
+    const std::uint16_t fam1 = ui.pd_spec().engine()->fam_mask();
+    h.reset();
+    fixture(); set_known_charger();
+    Ui &ui2 = boot(h);
+    hold_save_until_the_identity_is_gone(ui2, ui2.pd_spec(), std::uint16_t(1u << int(sc::Family::PpsKeepAlive)));
+    CHECK_EQ(int(ui2.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(ncards(), size_t(1));
+    CHECK_EQ(int(ui2.pd_spec().card_no()), int(first_no));
+    std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
+    CHECK_EQ(report_card::hw::spec_blob(first_no, buf), report_card::kMaxSpecStore);
+    specsec::ToolResult back{};
+    CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
+    CHECK_EQ(int(back.meta.families), int(ui2.pd_spec().engine()->fam_mask()));
+    CHECK_EQ(int(back.meta.families) != int(fam1), true);
+    // After a restart the card still has the result (the page's own run is gone: no engine in RAM).
+    h.reset();
+    fixture();
+    Ui &ui3 = boot(h);
+    CHECK_EQ(ui3.pd_spec().engine() == nullptr, true);
+    CHECK_EQ(report_card::hw::has_spec(first_no), true);
+    CHECK_EQ(report_card::hw::spec_blob(first_no, buf), report_card::kMaxSpecStore);
+    CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
+    CHECK_EQ(int(back.end), int(specsec::End::Done));
+
+    // A card the charger test made, on the list with the other DRD flag and under its name, is joined: not duplicated, not renamed.
+    h.reset();
+    fixture(); stub_cards_reset(); set_known_charger();
+    Ui &ui4 = boot(h);
+    const report_card::Identity live = live_card_identity({}, true);
+    CHECK_EQ(live.fp_alt != 0 && live.fp_alt != live.fp, true);
+    report_card::Card t;
+    t.id = {live.fp_alt, 0x2717, 0x1234, 20};
+    t.num_pdos = 4; t.spec_rev = 2;
+    t.group[0] = {report_card::GV::Pass, 9000, 0, 0};
+    report_card::set_name(t, "ZIMI 50W");
+    CHECK_EQ(int(report_card::hw::put(t)), int(report_card::Err::Ok));
+    hold_save_until_the_identity_is_gone(ui4, ui4.pd_spec(), pps);
+    CHECK_EQ(int(ui4.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(ncards(), size_t(1));
+    CHECK_EQ(int(ui4.pd_spec().card_no()), int(t.card_no));
+    CHECK_STR(cards[0].name, "ZIMI 50W");
+    CHECK_EQ(int(cards[0].id.fp), int(live.fp_alt));
+    CHECK_EQ(report_card::hw::has_spec(t.card_no), true);
 }
 
 // A K2 powered by the charger is no longer refused: the run starts and goes on (the VBUS cutters skip in the engine).
@@ -506,6 +612,7 @@ int main() {
     test_warm_start_with_a_users_spoof();
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
+    test_the_card_is_the_chargers_and_named();
     test_start_alone();
     test_the_run_asks_for_the_scedb();
     test_capture_takes_over_only_what_nobody_waits_for();

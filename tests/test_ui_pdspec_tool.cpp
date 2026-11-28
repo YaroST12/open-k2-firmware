@@ -231,7 +231,7 @@ void test_long_ok_shares_the_result() {
     const std::span<const std::uint8_t> rec{raw.data(), n};
     CHECK_EQ(sp->packed() ? sp->record().size() < n : std::equal(rec.begin(), rec.end(), sp->record().begin(), sp->record().end()), true);
     CHECK_EQ(rec.size() > 11, true);
-    CHECK_EQ(int(rec[0]), 2);                                         // the record version
+    CHECK_EQ(int(rec[0]), 3);                                         // the record version (fails as LEB128)
     CHECK_EQ(int(rec[1] & 0x7F), int(specsec::End::Cancelled));       // BACK stopped the run
     CHECK_EQ(int(rec[2]), int(ui.pd_spec().engine()->stop()));        // why: the stop code of a cut run
     CHECK_EQ(int(rec[3] | rec[4] << 8), int(ui.pd_spec().engine()->fam_mask()));

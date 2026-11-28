@@ -543,7 +543,7 @@ def decode_tool_record(rec):
     ver, endb, why, fams, cid, ma50, mv1000, rev, notes, n = struct.unpack_from("<BBBHBBBBBB", b, 0)
     s, t, tt = section_tables(), load_tables(), tool_tables()
     end = endb & 0x7F
-    if ver not in (1, 2) or end >= len(s["ends"]) or n > len(tt["order"]):
+    if ver not in (1, 2, 3) or end >= len(s["ends"]) or n > len(tt["order"]):
         raise ValueError("not a PD Spec record (version, end or cell count out of range)")
     end_name = s["ends"][end]
     why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
@@ -562,8 +562,14 @@ def decode_tool_record(rec):
             if code & 7 not in (0, 3):   # not pending, not skip: the cell has its numbers
                 if o + 2 > len(b):
                     raise ValueError("PD Spec record is cut short")
-                fails, f = b[o], b[o + 1]
-                o += 2
+                if ver >= 3:   # ver 3: the true count as LEB128 (ver 1 / 2: a u8 that saturates at 255)
+                    fails, o = _leb(b, o)
+                    if o >= len(b):
+                        raise ValueError("PD Spec record is cut short")
+                    f, o = b[o], o + 1
+                else:
+                    fails, f = b[o], b[o + 1]
+                    o += 2
                 def zig(o):
                     v, o = _leb(b, o)
                     return (v >> 1) ^ -(v & 1), o

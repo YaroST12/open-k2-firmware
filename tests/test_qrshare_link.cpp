@@ -486,6 +486,7 @@ static std::vector<Golden> goldens() {
     g.push_back(golden_of("pdspec", T::PdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2())));
     g.push_back(golden_of("pdspec_lz", T::PdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2()), true));
     g.push_back(golden_of("pdspec_v1", T::PdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v1())));
+    g.push_back(golden_of("pdspec_v3", T::PdSpec, qsfx::pdspec_record_v3(qsfx::PdSpecV3{})));
     g.push_back(golden_of("identity", T::Identity, identity_record()));
     g.push_back(golden_of("identity_lz", T::Identity, identity_record(), true));
     g.push_back(golden_of("boot", T::BootInfo, build([](auto o) { return r::boot(qsfx::boot_snapshot(), o); }, 256)));
