@@ -314,6 +314,7 @@ bool get_source_caps(bool confirmed) {
 }
 pd::Err refresh_source_caps() { g_stub.refresh_asks++; return g_stub.refresh_err; }
 pd::Err request_pps_status() { return pd::Err::Busy; }
+pd::Err request_revision() { return pd::Err::Ok; }   // sent; the stub source never answers (the engine waits kRevisionMs)
 const pd::PpsAnswer& pps_answer() {
     static const pd::PpsAnswer a{};
     return a;
@@ -737,6 +738,7 @@ std::uint32_t replies() { return 0; }
 std::uint32_t requests() { return g_stub.spoof_requests; }
 std::uint32_t unmatched() { return 0; }
 const emk_quirk::SeenLog& seen() { static const emk_quirk::SeenLog none; return none; }
+emrec::Record& scratch_record() { return g_stub.spoof_record; }
 }  // namespace emk_spoof
 
 #ifndef K2_WORLD_STUBS

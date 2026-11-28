@@ -57,7 +57,7 @@ void restamp(std::uint8_t* p, std::size_t size, std::uint8_t src) {
 
 // Removes the record [off, off + size) from an image of n bytes; returns the new size.
 std::size_t cut(std::span<std::uint8_t> img, std::size_t n, std::size_t off, std::size_t size) {
-    std::memmove(&img[off], &img[off + size], n - off - size);
+    std::memmove(img.data() + off, img.data() + off + size, n - off - size);   // off + size may be the image end
     return n - size;
 }
 

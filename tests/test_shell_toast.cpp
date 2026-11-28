@@ -150,6 +150,7 @@ static void test_charger_test_form() {
     CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestNowReq}), false);
     CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestSpecReq, 0}), false);
     CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestSpecDetailReq, 0}), false);
+    CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestSpecDetailTailReq, 0}), false);
     CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestSpecApdoReq, 0, 0}), false);
     CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestSpecRowsReq, 0, 0}), false);
     CHECK_EQ(ctl(Cmd::ChargerTest, {remote::kChargerTestStartReq}), true);

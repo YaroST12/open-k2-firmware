@@ -150,6 +150,14 @@ public:
     virtual void rd_off(bool off) = 0;                     // the detach gap: Rd away (true) / back as a fresh attach (false)
     virtual void keepalive_silence(Silence s) = 0;         // the sink holds that keep-alive back (bounded by the sink itself)
     virtual pd::Err ask_pps_status() = 0;                  // a Get_PPS_Status through the sink's guards; Ok = queued
+    // The PDO order check: the source's Revision (valid = an RMDO was heard), one Get_Revision through the sink's guards (Ok = queued;
+    // the default refuses) and the EPR list heard whole beside the live one (nullptr = none; never asked for here).
+    virtual pd::Revision source_revision() { return {}; }
+    virtual pd::Err ask_revision() { return pd::Err::NoCaps; }
+    virtual const pd::SourceCaps* epr_list() { return nullptr; }
+    // The caps power rules: Source_Capabilities_Extended's SPR / EPR PDP (0 = not read) and whether the source saw a 5 A cable.
+    virtual std::uint8_t ext_pdp_w(bool epr) { (void)epr; return 0; }
+    virtual bool cable_5a() { return false; }
     // The transition capture: arm and trigger now with a post window of post_us (false = no capture: busy or no monitor), frozen yet,
     // the PD edges from its markers, the analysis of the frozen window, and release.
     virtual bool capture_start(std::uint32_t post_us) = 0;
@@ -189,6 +197,7 @@ inline constexpr std::uint32_t kRecoverAskMs = 3000;      // a source back witho
 inline constexpr std::uint32_t kReleaseMs = 12000;       // the 5 V restore must be confirmed by then
 inline constexpr std::uint32_t kDarkFinalMs = 3000;      // a stop on a dark line ends once it has stayed dark this long
 inline constexpr std::uint32_t kStartMs = 10000;         // a contract must exist by then
+inline constexpr std::uint32_t kRevisionMs = 300;        // Get_Revision -> its answer (tSenderResponse; a PD 3.0 source says Not_Supported)
 inline constexpr std::uint32_t kMaxRunMs = 1200000;      // 20 min
 inline constexpr std::uint32_t kPostFixedUs = 1500000;   // capture window after a fixed step's Request
 inline constexpr std::uint32_t kPostStepUs = 300000;     // ... after a small programmable step's Request
@@ -273,7 +282,8 @@ public:
 
 private:
     enum class Ph : std::uint8_t {
-        FamStart, Goto, Settle, Measure, Frozen, LiveBand, Status, KaWait, ResetWatch, DetachGap, Recover, Restore, Finishing, Done
+        FamStart, Goto, Settle, Measure, Frozen, LiveBand, Status, KaWait, ResetWatch, DetachGap, Recover, Restore, Finishing, Done,
+        Revision   // before the first family: the source's answer to the one Get_Revision the PDO order needs
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family };
     struct Lat { bool acc = false, rdy = false, never = false, rdy_bad = false; std::uint32_t acc_us = 0, rdy_us = 0; };
@@ -321,6 +331,9 @@ private:
     static std::int32_t pps_status_faults(const Snapshot& s, std::int32_t target_mv);
     std::uint32_t request_origin(const Snapshot& s) const;
     void reattach_judge(std::uint32_t now);
+    CapsRules caps_rules_now();
+    void judge_order();   // the PDO order and the caps power rules, on the revision known by now
+    void revision_poll(std::uint32_t now);
     void track_gap(std::uint32_t now);
     std::uint8_t node(std::size_t i) const { return L_.fixed[walk_.node[i]]; }
 
@@ -372,6 +385,8 @@ private:
     bool st_sent_ = false;
     std::uint8_t st_seq0_ = 0;
     CapsNote note_ = CapsNote::None;
+    Order order_{};                     // start(): the PDO order findings, judged once the revision is known
+    bool rev_sent_ = false;
     // Timers.
     ResetTrack track_{};
     std::uint32_t ka_t0_ = 0, ka_extra_ = 0, rd_back_ = 0, off_at_ = 0, dark_since_ = 0;

@@ -753,6 +753,35 @@ static void test_the_spec_record_is_even_and_fits() {
     std::array<uint8_t, cj::kSpecDetailRecord> d{};
     CHECK_EQ(cj::encode_spec_detail(d, spec_result()), cj::kRecordOverhead + cj::kSpecDetailPayload); CHECK_EQ(d[2] % 2, 0);
 }
+// A journal written before the PDO order cell: the spec record of 27 cells (111 B + 1 pad) and its 216 B detail still load, the
+// 28th cell reads Skip "no data".
+static void test_a_spec_record_of_27_cells_still_loads() {
+    Vol v; cj::Replay r;
+    auto p4 = plan(4);
+    arm(v, p4);
+    ct::Evidence ev = evidence();
+    ev.spec = spec_result();
+    v.j->note_spec();
+    int pumps = 0;
+    while (v.j->pending() && pumps < 10) { CHECK_EQ(int(v.j->pump(kRun, kOpt, ev, p4)), 0); ++pumps; }
+    std::array<uint8_t, specsec::kWireBytes> w{};
+    specsec::to_wire(ev.spec, w);
+    std::array<uint8_t, cj::kMaxRecord> b{};
+    std::copy_n(w.begin(), specsec::kWireBytesV1, b.begin() + 4);
+    v.fs->write_file("/jr/sp.rec", {b.data(), cj::finish_record(b, cj::Type::Spec, cj::kSpecPayloadV1)});
+    std::array<uint8_t, specsec::kDetailBytes> dw{};
+    specsec::to_detail_wire(ev.spec, dw);
+    std::array<uint8_t, cj::kSpecDetailRecord> d{};
+    std::copy_n(dw.begin(), specsec::kDetailBytesV1, d.begin() + 4);
+    v.fs->write_file("/jr/spd.rec", {d.data(), cj::finish_record(d, cj::Type::SpecDetail, specsec::kDetailBytesV1)});
+    v.fs->remove("/jr/spx.rec");   // that journal had no detail tail
+    v.reboot(); v.j->replay(r);
+    specsec::Result want = ev.spec;
+    for (std::size_t k = specsec::kCellsV1; k < specsec::kCells; ++k) want.cells[k] = specsec::make_cell(pdspec::Verdict::Skip, pdspec::Skip::NoData, 0);
+    CHECK_EQ(r.evidence.spec.same(want), true);
+    CHECK_EQ(int(r.evidence.spec.cells[specsec::kCellsV1].n), 0);
+    CHECK_EQ(int(r.evidence.spec.cells[specsec::kCellsV1 - 1].n), int(ev.spec.cells[specsec::kCellsV1 - 1].n));
+}
 // The polled path the page uses: note_spec marks it, pending() holds the next above-5 V request back, and one pump writes the record
 // from the evidence (behind any section or header write), then nothing is pending.
 static void test_a_noted_spec_result_is_written_by_a_pump() {
@@ -1335,7 +1364,7 @@ int main() {
     test_the_spec_result_rides_in_its_own_record(); test_a_damaged_spec_record_reads_as_not_run(); test_the_spec_record_is_even_and_fits();
     test_the_ranges_ride_in_their_own_records();
     test_a_journal_without_the_detail_record_still_loads(); test_a_damaged_or_orphaned_detail_record_is_ignored();
-    test_a_noted_spec_result_is_written_by_a_pump(); test_a_format_3_journal_resumes_with_no_detail();
+    test_a_noted_spec_result_is_written_by_a_pump(); test_a_spec_record_of_27_cells_still_loads(); test_a_format_3_journal_resumes_with_no_detail();
     test_a_format_4_journal_still_loads_and_has_no_rows();
 #if K2_SPECROWS
     test_the_spec_rows_file_is_written_read_dropped_and_bounded();

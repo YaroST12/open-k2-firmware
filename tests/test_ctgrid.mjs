@@ -369,7 +369,7 @@ test("the spec section is one wide cell per check, with rules above the family b
   const fx = JSON.parse(readFileSync(path.join(root, "tests/fixtures/ct_spec_section.json"), "utf8"));
   const sp = P.decodeChargerSpecSection(Uint8Array.from(Buffer.from(fx.wire, "hex")));
   const out = CtGrid.layout([], { spec: sp });
-  assert.equal(out.length, 27);
+  assert.equal(out.length, 32);
   assert.deepEqual(out.filter((l) => l.section).map((l) => l.label), ["Accept", "PPS mon", "AVS mon", "Src rst"]);
   const cell = (i) => out[i].cells[0];
   assert.equal(out[0].cells.length, 1);
@@ -378,6 +378,7 @@ test("the spec section is one wide cell per check, with rules above the family b
   assert.deepEqual([cell(2).verdict, cell(2).label], ["skip", "no PPS"]);
   assert.deepEqual([cell(3).verdict, cell(3).label], ["none", "1.200 V"]);
   assert.deepEqual([cell(5).verdict, cell(5).label], ["pending", ""]);
+  assert.deepEqual([out[27].label, cell(27).verdict, cell(27).label], ["PDO ord", "fail", "AVS after PPS"]);   // the finding in words
   assert.ok(out.every((l) => l.label.length <= 8));
   assert.ok(!/limit/.test(cell(0).title));   // the first form alone: no limit in the title
   // with the detail form (the device kept limit, count and place): the title carries them
@@ -408,7 +409,7 @@ test("layout B: each range line carries its spec word, and a split kind's merged
   assert.deepEqual(got.slice(0, 4), ["PD: 5V/3A:pass 9V/3A:pass", "-- PPS: 5-21V/3.2A:pass shape:fail", "AVS: 5-21V/3.2A:pass timing:partial",
                                      "AVS: 5-21V/3.2A:pass spec:pass"]);
   const checks = got.slice(4);
-  assert.equal(checks.length, 27 - 10);                                   // the PPS block (10 checks) left with the split
+  assert.equal(checks.length, 32 - 10);                                   // the PPS block (10 checks) left with the split
   assert.ok(!checks.some((l) => /PPS mon|PPS lvl|PPS trk/.test(l)));
   assert.ok(checks.some((l) => /^-- AVS mon:/.test(l)));
   // a range with no spec cells of its own: "-", no fill

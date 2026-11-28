@@ -902,6 +902,12 @@ pd::Err request_pps_status() {
     return sink().request_pps_status(systick::millis());
 }
 
+pd::Err request_revision() {
+    if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
+    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;
+    return sink().request_revision(systick::millis());
+}
+
 bool sink_soft_reset() {
     if (g_active_cc == 0 || inline_now() || g_legacy_only) return false;
     if (ident_running() || probe_running() || reread_running() || g_prep.active()) return false;

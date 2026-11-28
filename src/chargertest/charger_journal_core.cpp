@@ -155,6 +155,13 @@ std::size_t encode_spec_detail(std::span<std::uint8_t> out, const specsec::Resul
     return finish_record(out, Type::SpecDetail, kSpecDetailPayload);
 }
 
+std::size_t encode_spec_detail_tail(std::span<std::uint8_t> out, const specsec::Result& s) {
+    std::array<std::uint8_t, specsec::kDetailTailBytes> w{};
+    specsec::to_detail_tail_wire(s, w);
+    std::memcpy(out.data() + 4, w.data(), w.size());
+    return finish_record(out, Type::SpecDetailTail, specsec::kDetailTailBytes);
+}
+
 std::size_t encode_spec_apdo(std::span<std::uint8_t> out, const specsec::Apdo& a) {
     std::array<std::uint8_t, specsec::kApdoWireBytes> w{};
     specsec::to_apdo_wire(a, w);
@@ -185,10 +192,18 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         r.attempt_index = detail::get16(p.data()); r.attempts = p[2];
         break;
     case Type::Spec:
-        if (r.found && p.size() == kSpecPayload && p[specsec::kWireBytes] == 0) specsec::from_wire(p.data(), specsec::kWireBytes, r.evidence.spec);
+        if (r.found) {
+            const std::size_t wb = p.size() == kSpecPayload ? specsec::kWireBytes : p.size() == kSpecPayloadV1 ? specsec::kWireBytesV1
+                                 : p.size() == kSpecPayloadV2 ? specsec::kWireBytesV2 : 0;
+            if (wb && p[wb] == 0) specsec::from_wire(p.data(), wb, r.evidence.spec);
+        }
         break;
     case Type::SpecDetail:
-        if (r.found && r.evidence.spec.end != specsec::End::NotRun && p.size() == kSpecDetailPayload) specsec::from_detail_wire(p.data(), p.size(), r.evidence.spec);
+        if (r.found && r.evidence.spec.end != specsec::End::NotRun && (p.size() == kSpecDetailPayload || p.size() == specsec::kDetailBytesV1))
+            specsec::from_detail_wire(p.data(), p.size(), r.evidence.spec);
+        break;
+    case Type::SpecDetailTail:
+        if (r.found && r.evidence.spec.end != specsec::End::NotRun) specsec::from_detail_tail_wire(p.data(), p.size(), r.evidence.spec);
         break;
     case Type::SpecApdo:   // read after sp.rec: a range without a spec result is not shown
         if (r.found && r.evidence.spec.end != specsec::End::NotRun && p.size() == kSpecApdoPayload) specsec::from_apdo_wire(p.data(), p.size(), r.spec_apdo);
@@ -278,8 +293,8 @@ void Journal::replay(Replay& r) const {
     if (r.phase != Phase::None && r.phase_index < r.count)
         for (std::size_t k = 0; k < r.count; ++k) if (si.order[k] == r.phase_index) { r.phase_index = k; break; }
     detail::apply_order({r.steps.data(), r.count}, si.order.data());
-    static constexpr const char* const kSmallPaths[] = {"/jr/rs.rec", "/jr/at.rec", "/jr/sp.rec", "/jr/spd.rec", "/jr/sa1.rec", "/jr/sa2.rec", // k2-plain: fs path
-                                                        "/jr/sa3.rec", "/jr/sa4.rec", "/jr/fin.rec"}; // k2-plain: fs path
+    static constexpr const char* const kSmallPaths[] = {"/jr/rs.rec", "/jr/at.rec", "/jr/sp.rec", "/jr/spd.rec", "/jr/spx.rec", // k2-plain: fs path
+                                                        "/jr/sa1.rec", "/jr/sa2.rec", "/jr/sa3.rec", "/jr/sa4.rec", "/jr/fin.rec"}; // k2-plain: fs path
     static_assert(specsec::Apdos{}.r.size() == 4, "one range file per Apdos entry");
     for (const char* path : kSmallPaths) read_small(path, b, r);
     conclude(r);
@@ -431,7 +446,8 @@ Err Journal::spec(const specsec::Result& s) {
 
 Err Journal::spec_detail(const specsec::Result& s) {
     std::array<std::uint8_t, kSpecDetailRecord> buf;
-    return put("/jr/spd.rec", {buf.data(), encode_spec_detail(buf, s)}); // k2-plain: fs path
+    if (const Err e = put("/jr/spd.rec", {buf.data(), encode_spec_detail(buf, s)}); e != Err::Ok) return e; // k2-plain: fs path
+    return put("/jr/spx.rec", {buf.data(), encode_spec_detail_tail(buf, s)}); // k2-plain: fs path
 }
 
 Err Journal::spec_apdo(std::size_t idx, const specsec::Apdo& a) {

@@ -49,7 +49,7 @@ struct Decoded {
     unsigned sweep_mask = 0;
     int depth = -1;   // the step tail (-1 = none)
     unsigned sv_end = 0, sv_why = 0, sv_asks = 0, sv_word = 0, sv_vmax = 0, sv_stop = 0;
-    unsigned sp_end = 0, sp_why = 0, sp_unconf = 0, sp_cells = 0;
+    unsigned sp_end = 0, sp_why = 0, sp_unconf = 0, sp_cells = 0, sp_n = 0, sp_ranges = 0;   // sp_cells: the form; sp_n: its cell count
     std::vector<DCell> cells;
     std::vector<DSpecRange> spec_ranges;   // v13: the spec part's form 28 (27 cells, then the ranges)
     unsigned split_pps = 0, split_avs = 0;   // ... and which kinds' merged rows the range lines replace (specsec::split)
@@ -66,7 +66,11 @@ static Decoded decode(const Bytes& blob) {
     }
     if (d.has_spec) {
         d.sp_end = r.get(3); d.sp_why = r.get(6); d.sp_unconf = r.get(1); d.sp_cells = r.get(5);
-        const unsigned ncells = d.sp_cells == 28 ? 27 : d.sp_cells;
+        // 27 cells up to v14 (28: then the ranges); 28 cells in v15 (29, or 30: then the ranges); v16 form 31: count u6, ranges u1
+        unsigned ncells = d.sp_cells == 28 ? 27 : d.sp_cells >= 29 ? 28 : d.sp_cells;
+        d.sp_ranges = d.sp_cells == 28 || d.sp_cells == 30;
+        if (d.sp_cells == 31) { ncells = r.get(6); d.sp_ranges = r.get(1); }
+        d.sp_n = ncells;
         for (unsigned i = 0; i < ncells; ++i) {
             DCell c;
             c.verdict = r.get(3);
@@ -74,10 +78,12 @@ static Decoded decode(const Bytes& blob) {
             else if (c.verdict != unsigned(sc::Verdict::Pending)) {
                 c.value = r.gets(13);
                 if (c.verdict == unsigned(sc::Verdict::Fail)) { c.fails = r.get(8); c.a = r.get(8); c.b = r.get(8); }
+                else if (d.sp_cells == 31 && c.verdict == unsigned(sc::Verdict::Unverified) && i < specsec::kCells &&
+                         sc::word_check(specsec::kOrder[i])) { c.a = r.get(8); c.b = r.get(8); }   // a word check's note keeps its place
             }
             d.cells.push_back(c);
         }
-        if (d.sp_cells == 28) {
+        if (d.sp_ranges) {
             const unsigned n = r.get(3);
             d.split_pps = r.get(1); d.split_avs = r.get(1);
             for (unsigned k = 0; k < n; ++k) {
@@ -306,7 +312,8 @@ static void test_spec_and_svooc_blocks() {
     CHECK_EQ(d.sv_end, 7u); CHECK_EQ(d.sv_why, 3u); CHECK_EQ(d.sv_asks, 2u); CHECK_EQ(d.sv_word, 55u);
     CHECK_EQ(d.sv_vmax, 112u); CHECK_EQ(d.sv_stop, 33u);
     CHECK_EQ(d.sp_end, unsigned(specsec::End::Done)); CHECK_EQ(d.sp_unconf, 1u);
-    CHECK_EQ(d.sp_cells, unsigned(specsec::kCells));
+    CHECK_EQ(d.sp_cells, dp::kSpecFormExt);
+    CHECK_EQ(d.sp_n, unsigned(specsec::kCells));
     CHECK_EQ(d.cells.size(), specsec::kCells);
     CHECK_EQ(d.cells[0].verdict, unsigned(sc::Verdict::Pass)); CHECK_EQ(d.cells[0].value, 1234);
     CHECK_EQ(d.cells[1].verdict, unsigned(sc::Verdict::Fail)); CHECK_EQ(d.cells[1].value, -321);
@@ -351,8 +358,8 @@ static void test_worst_case_is_the_budget() {
     CHECK_EQ(d.depth, 3);
     CHECK_EQ(d.modes.size(), std::size_t(k2::mi_unlock::kMaxModes));
     CHECK_EQ(d.spec_ranges.size(), 4u);
-    CHECK_EQ(dp::kMaxBits, 3638u + 3u + 2u + 4u * 42u + 2u);
-    CHECK_EQ(dp::kMaxBlob, std::size_t(479));
+    CHECK_EQ(dp::kMaxBits, 3638u + 3u + 2u + 4u * 42u + 2u + 40u + 7u + 4u * 40u);   // + the PDO order cell failing (v15); + the ext count/ranges and four caps cells failing (v16)
+    CHECK_EQ(dp::kMaxBlob, std::size_t(505));
     CHECK_EQ(d.bits, dp::kMaxBits);
     CHECK_EQ(d.used, dp::kMaxBits);
     CHECK_EQ(b.size(), dp::kMaxBlob);
@@ -362,8 +369,8 @@ static void test_worst_case_is_the_budget() {
     CHECK_EQ(d.cells[26].fails, 255u);
 }
 
-// v13: each PPS / AVS range's spec word and slot verdicts ride in the spec part (form 28 = the 27 cells, then the ranges); without
-// ranges the part keeps form 27, so a v12 reader still reads it. read_mi skips the ranges to the Xiaomi tail.
+// v13: each PPS / AVS range's spec word and slot verdicts ride in the spec part (v15: form 30 = the 28 cells, then the ranges; without
+// ranges form 29; v13 / v14 wrote 28 and 27 with 27 cells). read_mi skips the ranges to the Xiaomi tail, in either layout.
 static void test_spec_ranges() {
     const Sweep none;
     ct::Evidence ev{};
@@ -376,7 +383,8 @@ static void test_spec_ranges() {
     const Bytes b = run_build(deep_card(0), ev, none, steps, &ap);
     const Decoded d = decode(b);
     CHECK_EQ(d.used, d.bits);
-    CHECK_EQ(d.sp_cells, 28u);
+    CHECK_EQ(d.sp_cells, 31u);
+    CHECK_EQ(d.sp_ranges, 1u);
     CHECK_EQ(d.cells.size(), specsec::kCells);
     CHECK_EQ(d.spec_ranges.size(), 2u);
     CHECK_EQ(d.spec_ranges[0].pos, 5u); CHECK_EQ(d.spec_ranges[0].avs, 0u);
@@ -395,24 +403,59 @@ static void test_spec_ranges() {
     pps.algorithm = ct::Algorithm::Pps; pps.group = ct::group(pps.algorithm); pps.pos = 5; pps.pdo = 0xC8D23264u; pps.mv = 5000;
     pps.verdict = ct::Verdict::Pass;
     steps.push_back(pps);
+    // The PDO order failed (AVS after PPS from an R3.2 source): its value and place travel like any failed cell's.
+    specsec::Cell& ord = ev.spec.cells[specsec::cell_index(sc::Check::PdoOrder)];
+    ord = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 1, specsec::quantize(sc::Unit::Count, sc::kOrdAvsPps));
+    ord.a = 7; ord.b = 0x32;
+    // ... and a caps power rule (AVS 15-20 V, want 5 A at PDO 7), the same way.
+    specsec::Cell& avs = ev.spec.cells[specsec::cell_index(sc::Check::PdpAvs)];
+    avs = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 1, specsec::quantize(sc::Unit::Count, 8));
+    avs.a = 7; avs.b = 100;
+    // ... and a note (below R3.2) keeps its place too: PPS 9 V Prog barred at PDO 6.
+    specsec::Cell& ppsn = ev.spec.cells[specsec::cell_index(sc::Check::PdpPps)];
+    ppsn = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::quantize(sc::Unit::Count, 1));
+    ppsn.a = 6; ppsn.b = 9;
     const Bytes sb = run_build(deep_card(0), ev, none, steps, &ap);
     const Decoded s = decode(sb);
     CHECK_EQ(s.used, s.bits);
-    // The golden form 28 block for the tool readers (tests/test_k2_qr.py, deep.js); K2_DEEP_WRITE=1 rewrites it.
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpAvs)].b, 100u);
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].a, 6u);
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].b, 9u);
+    CHECK_EQ(dp::read_mi(sb).n, 1u);   // the K2's own skip (skip_to_tail) steps over the note's place to the tail
+    // The golden form 31 block for the tool readers (tests/test_k2_qr.py, deep.js); K2_DEEP_WRITE=1 rewrites it.
     std::string hex;
     for (const auto x : sb) { char h[3]; std::snprintf(h, sizeof h, "%02x", x); hex += h; }
-    const char* golden = "tests/fixtures/deep_form28.hex";
+    const char* golden = "tests/fixtures/deep_form31.hex";
     if (std::getenv("K2_DEEP_WRITE")) std::ofstream(golden) << hex << "\n";
     std::string want;
     std::ifstream(golden) >> want;
     CHECK_STR(want.c_str(), hex.c_str());
     CHECK_EQ(s.split_pps, 1u); CHECK_EQ(s.split_avs, 0u);
     CHECK_EQ(dp::read_mi(run_build(deep_card(0), ev, none, steps, &ap)).n, 1u);
-    // No range measured: form 27, the v12 layout.
+    // No range measured: the ranges bit clear.
     const Decoded e = decode(run_build(deep_card(0), ev, none, {}, nullptr));
-    CHECK_EQ(e.sp_cells, 27u); CHECK_EQ(e.used, e.bits);
+    CHECK_EQ(e.sp_cells, 31u); CHECK_EQ(e.sp_ranges, 0u); CHECK_EQ(e.used, e.bits);
     const specsec::Apdos empty;
-    CHECK_EQ(decode(run_build(deep_card(0), ev, none, {}, &empty)).sp_cells, 27u);
+    CHECK_EQ(decode(run_build(deep_card(0), ev, none, {}, &empty)).sp_ranges, 0u);
+    // A v15 block (form 30: 28 cells, then the ranges) still reads to its Xiaomi tail on the K2.
+    {
+        std::string v15;
+        std::ifstream("tests/fixtures/deep_form30.hex") >> v15;
+        Bytes vb;
+        for (std::size_t i = 0; i + 1 < v15.size(); i += 2) vb.push_back(std::uint8_t(std::stoul(v15.substr(i, 2), nullptr, 16)));
+        CHECK_EQ(decode(vb).sp_cells, 30u);
+        CHECK_EQ(decode(vb).sp_n, 28u);
+        CHECK_EQ(decode(vb).used, decode(vb).bits);
+        CHECK_EQ(dp::read_mi(vb).n, 1u);
+    }
+    // A v13 / v14 block (form 28: 27 cells, then the ranges) still reads to its Xiaomi tail on the K2.
+    std::string old;
+    std::ifstream("tests/fixtures/deep_form28.hex") >> old;
+    Bytes ob;
+    for (std::size_t i = 0; i + 1 < old.size(); i += 2) ob.push_back(std::uint8_t(std::stoul(old.substr(i, 2), nullptr, 16)));
+    CHECK_EQ(decode(ob).sp_cells, 28u);
+    CHECK_EQ(decode(ob).used, decode(ob).bits);
+    CHECK_EQ(dp::read_mi(ob).n, 1u);
 }
 
 // The Xiaomi section (v12): the chain row's outcome and each mode row, read back by the independent reader and by read_mi.
