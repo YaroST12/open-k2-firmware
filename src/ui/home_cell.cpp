@@ -133,6 +133,49 @@ void compose_row_impl(const Cell &c, int y, int x0, int x1, uint16_t *out, bool 
     }
 }
 
+// Which rows of y0..y1 something inks between columns x0..x1 (an item, or the sweep band); the rest are the base colour alone.
+// Bit (y - y0); a row past kInkRows reads as inked. with_text=false leaves the Text / Link items out (the stretched path lays
+// those over at native size itself).
+constexpr int kInkRows = 256;
+struct InkRows {
+    uint32_t w[kInkRows / 32] = {};
+    int y0 = 0;
+    void mark(int lo, int hi, int y1) {
+        lo = std::max(lo, y0);
+        hi = std::min(hi, y1);
+        for (int y = lo; y <= hi; y++)
+            if (y - y0 < kInkRows) w[(y - y0) >> 5] |= 1u << ((y - y0) & 31);
+    }
+    bool inked(int y) const { return y - y0 >= kInkRows || (w[(y - y0) >> 5] >> ((y - y0) & 31) & 1u); }
+};
+void ink_rows(const Cell &c, int x0, int y0, int x1, int y1, bool with_text, InkRows &out) {
+    out.y0 = y0;
+    if (c.sweep && c.sw && x1 >= c.sweep_x0) out.mark(c.geom.t0, c.geom.t1, y1);
+    for (const Item &it : c.items) {
+        int ix0 = it.x, iy0 = it.y, iw = 0, ih = 0;
+        switch (it.kind) {
+        case ItemKind::Fill: iw = it.w; ih = it.h; break;
+        case ItemKind::Arrow: iw = ih = arrow_box(it); break;
+        case ItemKind::Warn: iw = ih = kWarnBox; break;
+        case ItemKind::Link:
+            if (!with_text) continue;
+            iw = ih = kLinkBox;
+            break;
+        case ItemKind::Text: {
+            if (!with_text || !it.font || it.text.empty()) continue;
+            const Font &f = *it.font;
+            TextOrigin o{it.x, it.y};   // as put_text_row places it
+            if (it.w > 0 && it.h > 0) o = center_in_box({it.x, it.y, it.w, it.h}, badge_text_bounds(f, it.text));
+            ix0 = o.x; iy0 = o.y;
+            iw = static_cast<int>(it.text.size()) * f.adv; ih = f.height;
+            break;
+        }
+        }
+        if (iw <= 0 || ih <= 0 || ix0 > x1 || ix0 + iw - 1 < x0) continue;
+        out.mark(iy0, iy0 + ih - 1, y1);
+    }
+}
+
 // One text item's glyph box in panel pixels (native size, origin mapped like gfx_text).
 struct TextBox {
     const Item *it;
@@ -204,9 +247,27 @@ void paint_stretched(const Cell &c, int x0, int y0, int x1, int y1, uint16_t *ro
     if (w <= 0 || w > 240 || ry0 > ry1) return;
     const int lx0 = ContentViewport::source_x(rx0), lx1 = ContentViewport::source_x(rx1);
     if (lx0 < 0 || lx1 < lx0) return;
+    InkRows ink;   // the logical rows a non-text item inks; a panel row of none and no glyph box is one solid run
+    const int ly0 = ContentViewport::source_y(ry0), ly1 = ContentViewport::source_y(ry1);
+    ink_rows(c, lx0, ly0 < 0 ? 0 : ly0, lx1, ly1, false, ink);
+    const auto solid = [&](int py) {
+        const int ly = ContentViewport::source_y(py);
+        if (ly >= 0 && ink.inked(ly)) return false;
+        for (size_t b = 0; b < nb; b++) {
+            const Rect &r = boxes[b].r;
+            if (py >= r.y && py < r.y + r.h && r.x <= rx1 && r.x + r.w - 1 >= rx0) return false;
+        }
+        return true;
+    };
     ContentViewport::Pause unscaled;     // the writes below are panel pixels
     lcd::stream_begin(static_cast<uint16_t>(rx0), static_cast<uint16_t>(ry0), static_cast<uint16_t>(rx1), static_cast<uint16_t>(ry1));
     for (int py = ry0; py <= ry1; py++) {
+        if (solid(py)) {
+            const int ps = py;
+            while (py < ry1 && solid(py + 1)) py++;
+            lcd::stream_fill(c.bg, static_cast<uint32_t>(w) * static_cast<uint32_t>(py - ps + 1));
+            continue;
+        }
         const int ly = ContentViewport::source_y(py);
         // The row goes out in windows of at most kRowChunk panel pixels (consecutive stream_pixels calls continue
         // the open window); every pixel depends on its own column only, so the windows equal one full-width pass.
@@ -249,6 +310,21 @@ void paint_stretched(const Cell &c, int x0, int y0, int x1, int y1, uint16_t *ro
 }
 }  // namespace
 
+int slice_rows(const Cell &c, int x0, int y0, int x1, int y1, int units, int &cost) {
+    InkRows ink;
+    ink_rows(c, x0, y0, x1, y1, true, ink);
+    const int w = x1 - x0 + 1, solid = (w + 3) / 4;
+    int rows = 0;
+    cost = 0;
+    for (int y = y0; y <= y1; y++) {
+        const int u = ink.inked(y) ? w : solid;
+        if (rows > 0 && cost + u > units) break;
+        cost += u;
+        rows++;
+    }
+    return rows;
+}
+
 void compose_row(const Cell &c, int y, int x0, int x1, uint16_t *out) {
     compose_row_impl(c, y, x0, x1, out, true);
 }
@@ -267,8 +343,16 @@ void paint(const Cell &c, int x0, int y0, int x1, int y1) {
     }
     uint16_t row[kRowChunk];
     if (!ContentViewport::stretched()) {
+        InkRows ink;   // rows nothing inks go out as one solid stream (a quarter of the units, PaintBudget::units)
+        ink_rows(c, x0, y0, x1, y1, true, ink);
         lcd::stream_begin(static_cast<uint16_t>(x0), static_cast<uint16_t>(y0), static_cast<uint16_t>(x1), static_cast<uint16_t>(y1));
         for (int y = y0; y <= y1; y++) {
+            if (!ink.inked(y)) {
+                const int ys = y;
+                while (y < y1 && !ink.inked(y + 1)) y++;
+                lcd::stream_fill(c.bg, static_cast<uint32_t>(x1 - x0 + 1) * static_cast<uint32_t>(y - ys + 1));
+                continue;
+            }
             for (int x = x0; x <= x1; x += kRowChunk) {
                 const int cx1 = x + kRowChunk - 1 < x1 ? x + kRowChunk - 1 : x1;
                 compose_row(c, y, x, cx1, row);

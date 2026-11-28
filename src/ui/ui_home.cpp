@@ -450,11 +450,10 @@ bool HomePage::paint_cell_sliced(int slot_id, uint32_t base_sig, const home::Cel
     int16_t y = slice_y_[slot_id];
     if (y < y0 || y > y1) y = y0;
     slice_sig_[slot_id] = base_sig;
-    const int w = static_cast<int>(x1 - x0 + 1);
-    const int max_rows = std::max(1, bg->left() / w);
-    const int rem_rows = static_cast<int>(y1 - y + 1);
-    const int rows = std::min(max_rows, rem_rows);
-    const int cost = rows * w;
+    // A slice is weighed row by row: a row of base colour alone streams as one solid fill (a quarter of the units), so a mostly
+    // empty cell lands in fewer ticks than its area says.
+    int cost = 0;
+    const int rows = hm::slice_rows(cell, x0, y, x1, y1, std::max(1, bg->left()), cost);
     if (!bg->admit(cost, true)) {
         slice_y_[slot_id] = y;
         return false;
