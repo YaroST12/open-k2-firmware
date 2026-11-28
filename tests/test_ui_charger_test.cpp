@@ -5044,8 +5044,8 @@ static void test_a_started_row_that_ends_as_a_skip_still_logs_its_gap() {
     CHECK_EQ(rows[skipped].seen, true);                 // the skipped row that ran has its gap line
     CHECK_EQ(rows[skipped].has_blocked, true);
 }
-// A screen that stops for the length of a handshake says why first: one Info footer line, painted before the engine starts (never
-// inside the window it names), on screen for the whole window, and gone once the window ends.
+// A screen that stops for the length of a handshake says why first: the step chip names it, painted before the engine starts (never
+// inside the window it names), on screen for the whole window, and gone once the window ends. No toast rides over Running for it.
 static std::string_view handshake_words(int proto) {
     switch (proto) {
     case int(k2::fc::Proto::Fcp): return "FCP: handshake";
@@ -5078,7 +5078,7 @@ static void test_a_handshake_window_says_why_the_screen_is_still() {
     g_stub.fc_open_on_start = true; g_stub.fc_start_hook = count_words_at_start;
     bool seen[11] = {};
     std::string_view words; size_t row = ~size_t(0); uint32_t opened = 0, closed = 0;
-    unsigned in_window = 0, with_words = 0, after = 0, after_gone = 0, windows = 0;
+    unsigned in_window = 0, with_words = 0, after = 0, after_gone = 0, windows = 0, toasts = 0;
     for (uint32_t now = 1500; now <= 400000 && ui.charger_test_busy(); now += 100) {
         const auto starts0 = g_stub.fc_starts;
         ui.tick(now);
@@ -5090,13 +5090,17 @@ static void test_a_handshake_window_says_why_the_screen_is_still() {
         if (g_stub.fc_critical && quiet && !words.empty()) {
             if (now - opened >= 800) { g_stub.fc_critical = false; closed = now; }   // the window ends
             else { ++in_window; with_words += chip_says(words); }
+            toasts += ui.context().toast.drawn || !ui.context().toast.view().empty();
         } else if (closed && quiet && r.index() == row && !words.empty() && now - closed <= 500 && now > closed) {
             ++after; after_gone += !chip_says(words);   // the window is over: the row names the unit again
+            toasts += ui.context().toast.drawn || !ui.context().toast.view().empty();
         }
     }
     g_stub.fc_critical = false; g_stub.fc_open_on_start = false; g_stub.fc_start_hook = nullptr;
     CHECK_EQ(seen[int(k2::fc::Proto::Fcp)], true); CHECK_EQ(seen[int(k2::fc::Proto::Scp)], true);
+    CHECK_EQ(seen[int(k2::fc::Proto::Ufcs)], true);
     CHECK_EQ(seen[int(k2::fc::Proto::Qc2)], false); CHECK_EQ(seen[int(k2::fc::Proto::Qc3)], false);   // the hook serves those: no window, no words
+    CHECK_EQ(toasts, 0u);                             // neither in the window nor after it: the chip says it, no pill over the body
     CHECK_EQ(windows > 2, true); CHECK_EQ(in_window > 5, true);
     CHECK_EQ(with_words, in_window);                  // every blocked tick shows the words
     CHECK_EQ(g_start_calls > 2, true);
