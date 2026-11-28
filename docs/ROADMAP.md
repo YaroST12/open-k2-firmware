@@ -1553,13 +1553,13 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   The PDO order's "at" names the heard revision on a pass too (Python, web, site viewer; not the on-device detail). The EPR list of the
   desk charger was not captured: if it lists a 28 V above 3 A the ceiling still holds (SPR part only). Open: whether the 9 V Prog bar should
   stay a fail on a Managed port. Check on K2: the Baseus 140 W on an e-marker-less cable: `pdp_epr` passes, `pdp_pps` keeps the 9 V Prog fail.
-- **PD Spec engine, rules and result format for 1.4.0** (`k2/pdspec-rules`: ce70df5f, b62ae39d, dfe6abd8 and the QR record commit; host tests (default and `HOST_K2_SPECROWS=1`),
+- **PD Spec engine, rules and result format for 1.4.0** (`k2/pdspec-rules`: ce70df5f, b62ae39d, dfe6abd8, ebf5dcb1, b59ddd7d; host tests (default and `HOST_K2_SPECROWS=1`),
   host tools, web node tests and ARM build only, **not HW verified**). SCE is final ("no SCE": the PDP rules skip on a PD 3 source, PD 2.0 on the PDOs); out-of-spec
   good-to-have offers are notes, counted apart; the presented cable is an input (off, 3 A, 5 A, EPR 50V 5A default, vendor spoofs; an offer over a 3 A / no e-marker
   cable fails, an EPR flag behind one is a note); an EPR-flagged source behind an EPR cable is asked EPR_Get_Source_Cap and `pdp_epr` judged on the real list; the EPR AVS
   walk is its own family; a family mask (R2.0..R3.3 caps, Fixed, PPS, AVS, EPR AVS, Timeouts, Hard Reset) is an engine input; a self-powered K2 skips the VBUS-cutting checks
   ("self-powered"). Result: `PSC3` blob, tool wire v2, 48 checks in 7 groups; `PSC1`/`PSC2`/wire v1 and old cards still decode (gold fixtures
-  `tests/fixtures/pdspec/`). The result shares through the single QR (type 9 PDS, Long OK on Results, 1-2 parts); `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
+  `tests/fixtures/pdspec/`). The result shares through the Share view's K2 data frame (type 9 PDS, Long OK on Results, 1-2 parts; no one-code web link form: a dense record is over the 659 B link limit, and no web page reads the record yet, `decodePdSpecRecord` is a library call); `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
   decoder show the per-family summary (counts, worst, penalty, notes, revision, cable). Not done here: the device UI for family / cable pick and the family
   summary (a later branch; today's pages start every family on the EPR cable), warm-start cable arming (see Specified work). Check on K2: Tools > PD Spec on the
   UGREEN X865 (`pd attach` first), Long OK on Results opens the share; `k2_remote pd-spec start --confirm --cable 3a` fails an offer over 3 A.
