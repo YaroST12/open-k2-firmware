@@ -692,7 +692,35 @@ void pdo_order_epr_r33() {
                !rev_at_least(pd::Revision{}, 0x32));
 }
 
+// A charger whose every offer stops at 3 A on a cable that cannot carry 5 A (no e-marker read, or one that says 3 A): its PDP is 100 W, but
+// the Present PDP on a 3 A cable is 60 W (USB PD R3.2 3.2.2 item 2a, 3.2.3 item 4a), so the 20 V 5 A and the PPS 5 A wants are not due. Only
+// a 5 A cable (cable5) brings them back. The 9 V Prog bar (Table 3.4, keyed on the Max PDP) is the revision's, not the cable's.
+void caps_rules_cable3a() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 23);
+    const auto s = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000), wpps(5000, 21000, 3000)});
+    const auto e = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000), wpps(5000, 21000, 3000)});
+    CapsIn in{&s, &e, 100, 100, false, rev(3, 2), true};
+    for (const bool c5 : {false, true}) {
+        in.cable5 = c5;
+        const CapsRules r = caps_rules(in);
+        CHECK_EQ(int(r.pdp_w), 100);
+        check_find(r.f[2], c5 ? 1 | 2 : 1, 5, 9);   // 9 V Prog barred either way (the revision's rule); the 20 V Prog's 5 A only on a 5 A cable
+        if (c5) check_find(r.f[3], 2, 4, 100);                          // 20 V fixed wants 5 A
+        else check_find(r.f[3], 0, 0, 0);
+        CHECK_EQ(int(caps_verdict(r, 3, rev(3, 2))), int(c5 ? Verdict::Fail : Verdict::Pass));
+    }
+    // An offer above 3 A somewhere (a PPS Prog at 5 A) means the source saw a 5 A cable: the 20 V 3 A fails with no ceiling.
+    const auto s5 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000), wpps(5000, 21000, 5000)});
+    const auto e5 = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000), wpps(5000, 21000, 5000)});
+    in = CapsIn{&s5, &e5, 100, 100, false, rev(3, 2), true};
+    check_find(caps_rules(in).f[3], 2, 4, 100);
+    // A Max PDP of 60 W or less needs no 5 A anywhere: nothing changes.
+    in = CapsIn{&s, &e, 60, 60, false, rev(3, 2), true};
+    CHECK_EQ(caps_rules(in).f[3].bits, 0);
+}
+
 int main() {
+    caps_rules_cable3a();
     walk_covers_every_ordered_pair_once();
     walk_of_four_levels();
     levels_of_a_typical_list();

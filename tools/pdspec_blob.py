@@ -514,9 +514,7 @@ def fmt_at(k, c, version=2, passes=None):
     one carries the level in 100 mV in b (33 and up), a fixed one a PDO index (under 16); passes name the APDO's kind."""
     keys = [d["key"] for d in load_tables()["checks"]]
     if c["key"] == "pdo_order":   # the object that broke the order, with the source's PD revision (major << 4 | minor, 0 = none)
-        if not c["a"]:
-            return "the source"
-        return f"PDO {c['a']}" + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
+        return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
     if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
         return f"PDO {c['a']}" if c["a"] else "the source"
     shared_prog = version >= 2 and k < keys.index("pps_monotonic") and c["b"] >= 16

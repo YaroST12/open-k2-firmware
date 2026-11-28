@@ -209,6 +209,7 @@ class Decode(unittest.TestCase):
         self.assertEqual((o["verdict"], o["worst"], o["hi"], o["penalty"]), ("unverified", 1, 1, 0))
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), o), "PDO 7, rev 3.1")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0}), "the source")
+        self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0x32}), "the source, rev 3.2")   # a pass names the revision too
         self.assertEqual(pb.fmt_limit(o), "AVS: fail if R3.2")
         c = self.check("pdp_avs")   # a caps power rule from an R3.2 source: a fail naming the PDO and the current it wants
         self.assertEqual((c["verdict"], c["worst"], c["penalty"]), ("fail", 8, 3))
