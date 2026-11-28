@@ -458,7 +458,7 @@ void PdSpecSession::yield_record() {
 
 void PdSpecSession::note_identity(bool first) {
     char mfr[sizeof mfr_];
-    const report_card::Identity live = live_card_identity(mfr);
+    const report_card::Identity live = live_card_identity(mfr, true);
     if (first) {
         id_ = live;
         std::memcpy(mfr_, mfr, sizeof mfr_);
