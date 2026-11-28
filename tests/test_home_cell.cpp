@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Home v7 compositor: masks, sweep columns, the pixel under an item, text blending against the sweep,
 // the wrapped repaint strip and the digit field's changed-character range.
+#include <array>
+#include <optional>
 #include <string>
 #include "fake_lcd.h"
 #include "test_util.h"
@@ -327,6 +329,68 @@ static void test_paint_streams_the_composed_rows() {
     CHECK_EQ(g_panel[70 * LCD_WIDTH + 100], 0xAAAA);
 }
 
+// Rows no item or sweep inks go out as one solid stream: the same pixels as composing them, in portrait and through the stretched
+// landscape viewport. The reference cell is the same cell under a full-cell fill of its own base colour, which inks every row
+// (the composed path) and changes no pixel.
+static void test_solid_rows_stream_as_fills() {
+    Sweep sw;
+    sw.cursor = 30;
+    for (int i = 0; i < 30; i++) sw.rows[i] = static_cast<uint8_t>(3 + i % 20);
+    const uint16_t bg = 0x0ABC;
+    const Item fast[] = {fill(10, 5, 30, 3, 0x1234), text(font_16, 8, 20, "20V", kInk), badge_text(font_16, 120, 40, 40, 14, "OK", 0x5555),
+                         arrow(180, 45, 1, 0x07E0, 16), warn(60, 58, 0xF800, 0x0001), link(200, 2, 2, 0x1111, 0x2222)};
+    Item ref[1 + sizeof fast / sizeof fast[0]];
+    for (size_t i = 0; i < sizeof fast / sizeof fast[0]; i++) ref[i + 1] = fast[i];
+    struct R { int x0, y0, x1, y1; };
+    static constexpr R kRects[] = {{0, 0, kW - 1, 69}, {150, 10, 170, 60}, {0, 30, kW - 1, 30}, {0, 8, 100, 19}, {130, 0, kW - 1, 69}};
+    for (int sweep = 0; sweep < 2; sweep++)
+        for (int land = 0; land < 2; land++)
+            for (const R &r : kRects) {
+                Cell a;
+                a.geom = kVoltCell;
+                a.bg = bg;
+                a.tint = kTint; a.line = kLine; a.cursor_line = kCur;
+                a.sweep = sweep != 0;
+                a.sw = sweep ? &sw : nullptr;
+                a.sweep_x0 = 140;
+                Cell b = a;
+                ref[0] = fill(0, 0, sweep ? 140 : kW, 70, bg);   // never over the sweep (x140..): the sweep inks its own rows
+                a.items = ref;
+                b.items = fast;
+                std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> want;
+                {
+                    std::optional<ContentViewport> vp;
+                    if (land) vp.emplace(Rect{0, 16, 240, 224});
+                    for (auto &p : g_panel) p = 0xAAAA;
+                    paint(a, r.x0, r.y0, r.x1, r.y1);
+                    std::copy_n(g_panel, want.size(), want.begin());
+                    for (auto &p : g_panel) p = 0xAAAA;
+                    paint(b, r.x0, r.y0, r.x1, r.y1);
+                }
+                int bad = 0;
+                for (size_t i = 0; i < want.size(); i++) bad += g_panel[i] != want[i];
+                CHECK_EQ(bad, 0);
+                if (bad) std::printf("  sweep=%d land=%d rect %d,%d..%d,%d\n", sweep, land, r.x0, r.y0, r.x1, r.y1);
+                // The budget weighs the same rows: the reference pays every row whole, the cell a quarter for its empty ones.
+                int ca = 0, cb = 0;
+                const int na = slice_rows(a, r.x0, r.y0, r.x1, r.y1, 1 << 30, ca), nb = slice_rows(b, r.x0, r.y0, r.x1, r.y1, 1 << 30, cb);
+                CHECK_EQ(na, r.y1 - r.y0 + 1);
+                CHECK_EQ(nb, na);
+                CHECK_EQ(ca, (r.x1 - r.x0 + 1) * na);
+                CHECK_EQ(cb <= ca, true);
+            }
+    // Rows the item boxes leave empty are cheap: rows 9..19 between the fill and the text hold nothing at x0..100.
+    Cell c;
+    c.geom = kVoltCell;
+    c.bg = bg;
+    c.items = fast;
+    int cost = 0;
+    CHECK_EQ(slice_rows(c, 0, 9, 100, 19, 1 << 30, cost), 11);
+    CHECK_EQ(cost, 11 * ((101 + 3) / 4));
+    CHECK_EQ(slice_rows(c, 0, 9, 100, 19, 3 * 26, cost), 3);   // the units bound the rows
+    CHECK_EQ(slice_rows(c, 0, 9, 100, 19, 1, cost), 1);        // never fewer than one
+}
+
 // 2c: a ledger row's sweep uses 66 columns (x4..135), a smaller arrow samples the 22 px mask, and a narrow cell never
 // paints outside its columns.
 static void test_ledger_sweep_and_narrow_cell() {
@@ -418,6 +482,7 @@ int main() {
     test_link_item();
     test_link_item_native_in_landscape();
     test_paint_streams_the_composed_rows();
+    test_solid_rows_stream_as_fills();
     test_ledger_sweep_and_narrow_cell();
     test_digit_field_changed_range();
     return test_report("test_home_cell");
