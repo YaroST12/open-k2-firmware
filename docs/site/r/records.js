@@ -234,8 +234,11 @@ var K2Records = (function () {
       header: hex(u16(rec, 4), 4), pdos: pdos};
   }
 
+  // Kind "s" (a PD Spec run): pdspec.js, on the protocol tables (view.js loads ../k2proto.js for it, the Node tests require it).
+  function pdspec() { return typeof K2PdSpec !== "undefined" ? K2PdSpec : require("./pdspec.js"); }
+
   var DECODERS = {emarker: decodeEmarker, pdcaps: decodePdcaps, identity: decodeIdentity, boot: decodeBoot,
-    text: decodeText};
+    pdspec: function (b) { return pdspec().decode(b); }, text: decodeText};
 
   // Kind 't' (the QR scan test): a plain ASCII text record, read up to the first NUL (the Python twin: the record split at
   // its first NUL byte). Never packed, version "1" only.
@@ -434,7 +437,8 @@ var K2Records = (function () {
       badges: tiles, sections: sections};
   }
 
-  var VIEWS = {emarker: emarkerView, pdcaps: pdcapsView, identity: identityView, boot: bootView, text: textView};
+  var VIEWS = {emarker: emarkerView, pdcaps: pdcapsView, identity: identityView, boot: bootView,
+    pdspec: function (d) { return pdspec().view(d); }, text: textView};
 
   // Kind 't' (the QR scan test): one tile, "QR scan test" with the trimmed text the code carried.
   function textView(d) {

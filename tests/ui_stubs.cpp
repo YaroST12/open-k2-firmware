@@ -151,6 +151,11 @@ bool ra_set(bool on) {
         if (g_stub.ra_why != emkra::Refuse::None) return false;
     }
     if (on && (g_stub.ra_refuse || g_stub.inl)) return false;
+    if (on && g_stub.model_ra && g_stub.ra_detach && g_stub.caps.active_cc != 0 && !g_stub.self_powered && g_stub.pin == 0) {
+        g_stub.ra_detaches++; g_stub.ra_back = true; g_stub.ra_held_caps = g_stub.caps;
+        if (g_stub.pm.vbus_mv > 0) g_stub.unit_vbus_mv = g_stub.pm.vbus_mv;
+        g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;
+    }
     g_stub.ra_on = on; (on ? g_stub.ra_ons : g_stub.ra_offs)++;
     g_stub.force_line = on ? 2 : g_stub.force_line;   // like the firmware: the attach scan is forced to CC2, only set_force_line(0) frees it
     return true;
@@ -181,6 +186,10 @@ bool rd_for_run(bool on) {
     if (on) g_stub.run_left = false;
     if (!on) ra_set(false);   // the Ra mode goes with the run, as in src/drivers/fusb302.cpp
     set_rd(on);
+    if (on && g_stub.ra_back) {   // the detached source sees the Rd again and announces itself
+        g_stub.ra_back = false; g_stub.caps = g_stub.ra_held_caps; g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
+        g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1;
+    }
     return true;
 }
 void rd_for_run_pause() { set_rd(false); g_stub.rd_pauses++; }   // keeps the Ra mode, like the firmware's pause

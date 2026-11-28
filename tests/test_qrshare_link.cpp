@@ -112,7 +112,7 @@ static void test_text_and_refusals() {
     CHECK(link_of(qs::Type::Card, rec, true).rfind(std::string(lk::kBase) + "1z.", 0) == 0);   // the LZ4 kind
     CHECK(t.find('=') == std::string::npos && t.find('+') == std::string::npos);                // URL safe
 
-    for (qs::Type t : {qs::Type::Card, qs::Type::Emarker, qs::Type::PdCaps, qs::Type::Identity, qs::Type::BootInfo}) {
+    for (qs::Type t : {qs::Type::Card, qs::Type::Emarker, qs::Type::PdCaps, qs::Type::Identity, qs::Type::BootInfo, qs::Type::PdSpec}) {
         CHECK(lk::supported(t));
         CHECK(lk::kind_letter(t, false) != 0 && lk::kind_letter(t, true) != 0);
         CHECK(lk::kind_letter(t, false) != lk::kind_letter(t, true));
@@ -130,7 +130,7 @@ static void test_kind_letters() {
     const Bytes rec = pattern(40);
     const struct { qs::Type t; char plain, packed; } k[] = {{qs::Type::Card, 'c', 'z'}, {qs::Type::Emarker, 'e', 'E'},
                                                           {qs::Type::PdCaps, 'p', 'P'}, {qs::Type::Identity, 'i', 'I'},
-                                                          {qs::Type::BootInfo, 'b', 'B'}};
+                                                          {qs::Type::BootInfo, 'b', 'B'}, {qs::Type::PdSpec, 's', 'S'}};
     for (const auto& x : k) {
         CHECK_EQ(lk::kind_letter(x.t, false), x.plain);
         CHECK_EQ(lk::kind_letter(x.t, true), x.packed);
@@ -139,7 +139,10 @@ static void test_kind_letters() {
     }
     // Kind 't': a plain ASCII text record at version '1', never packed.
     CHECK(lk::supported(lk::kKindText));
-    CHECK(lk::supported('t'));
+    CHECK(lk::supported('t') && lk::supported('s') && lk::supported('S'));
+    // a PD Spec run has a link form up to one code's record cap, and the Share view's buffer is under it: the link is always there
+    CHECK(lk::fits(qs::Type::PdSpec, lk::kMaxRecord) && !lk::fits(qs::Type::PdSpec, lk::kMaxRecord + 1) && !lk::fits(qs::Type::PdSpec, 0));
+    CHECK(qs::records::kMaxCardDeepV2 <= lk::kMaxRecord);
     CHECK(!lk::supported('x') && !lk::supported('Z'));
     CHECK(lk::fits('t', 1) && lk::fits('t', lk::kMaxRecord) && !lk::fits('t', 0) && !lk::fits('t', lk::kMaxRecord + 1));
     const Bytes text = [] {
@@ -480,6 +483,9 @@ static std::vector<Golden> goldens() {
     g.push_back(golden_of("pdcaps_spr", T::PdCaps, build([](auto o) { return r::pdcaps(qsfx::caps_spr(), o); }, r::kMaxPdCaps)));
     g.push_back(golden_of("pdcaps_epr", T::PdCaps, build([](auto o) { return r::pdcaps(caps_epr_real(), o); }, r::kMaxPdCaps)));
     g.push_back(golden_of("pdcaps_epr_lz", T::PdCaps, build([](auto o) { return r::pdcaps(caps_epr_real(), o); }, r::kMaxPdCaps), true));
+    g.push_back(golden_of("pdspec", T::PdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2())));
+    g.push_back(golden_of("pdspec_lz", T::PdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2()), true));
+    g.push_back(golden_of("pdspec_v1", T::PdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v1())));
     g.push_back(golden_of("identity", T::Identity, identity_record()));
     g.push_back(golden_of("identity_lz", T::Identity, identity_record(), true));
     g.push_back(golden_of("boot", T::BootInfo, build([](auto o) { return r::boot(qsfx::boot_snapshot(), o); }, 256)));

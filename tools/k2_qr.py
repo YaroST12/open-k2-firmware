@@ -696,9 +696,9 @@ def decode_emarker_v2(rec: bytes):
 # ---- the link form (k2/ui/qrshare_link.hpp): <base>#<version><kind>.<base64url record> ----
 LINK_BASE = "https://yarost12.github.io/open-k2-firmware/r/#"
 LINK_KINDS = {"c": "card", "z": "card", "e": "emarker", "E": "emarker", "p": "pdcaps", "P": "pdcaps", "i": "identity",
-              "I": "identity", "b": "boot", "B": "boot", "t": "text"}
+              "I": "identity", "b": "boot", "B": "boot", "s": "pdspec", "S": "pdspec", "t": "text"}
 LINK_DECODERS = {"card": decode_card, "emarker": decode_emarker, "pdcaps": decode_pdcaps, "identity": decode_identity,
-                 "boot": decode_boot}
+                 "boot": decode_boot, "pdspec": decode_pdspec}
 
 
 def decode_link(text: str) -> dict:
@@ -722,7 +722,7 @@ def decode_link(text: str) -> dict:
             raise QrError(f"version '2' exists only for the card and the cable, not {kind!r}")
         out["record"] = (decode_card_v2 if kind == "card" else decode_emarker_v2)(body)
     elif version == "1":
-        if letter in "zEPIB":
+        if letter in "zEPIBS":
             body = lz4_decompress(body)
             out["packed"] = True
         if kind == "text":
@@ -730,6 +730,8 @@ def decode_link(text: str) -> dict:
             out["record"] = {"text": out["text"]}
         else:
             out["record"] = LINK_DECODERS[kind](body)
+            if kind == "pdspec":   # the run as text rides beside the record, the record is what the page also decodes
+                out["text"] = out["record"].pop("text")
     else:
         raise QrError(f"unknown link version {version!r}")
     return out

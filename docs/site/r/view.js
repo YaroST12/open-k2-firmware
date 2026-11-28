@@ -119,11 +119,27 @@
     document.title = "Open-K2 results";
   }
 
+  // A PD Spec link needs the protocol tables (the site root's k2proto.js): load them once, then draw again.
+  var protoState = "", protoWanted = "";
+  function loadProto(text) {
+    protoWanted = text;   // the last address asked for is the one drawn when the tables arrive
+    if (protoState === "loading") return true;
+    if (protoState !== "") return false;
+    protoState = "loading";
+    var s = document.createElement("script");
+    s.src = "../k2proto.js";
+    s.onload = function () { protoState = "loaded"; render(protoWanted); };
+    s.onerror = function () { protoState = "failed"; problem({message: "The tables this record needs did not load. Check the connection and scan again."}); };
+    document.head.appendChild(s);
+    return true;
+  }
+
   function render(text) {
     try {
       show(K2Records.read(text).view);
       return true;
     } catch (e) {
+      if (e && e.code === "needs-proto" && loadProto(text)) return true;
       problem(e);
       return false;
     }

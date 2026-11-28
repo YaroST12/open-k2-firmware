@@ -133,7 +133,9 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   summary's `note`, the result's `notes`).
 - **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger
   test's spoof list. Off or 3 A: an offer above 3 A is a fail (`# over cable`); an EPR flag behind such a cable is a note. The cable
-  caps the PDP "wanted" currents. A physical e-marker the K2 read still counts.
+  caps the PDP "wanted" currents. A physical e-marker the K2 read still counts. A tool START on a charger that is already attached and a spoof
+  picked (not Off / 3 A) re-attaches through the Ra mode (the Rd and wait of a cold START), so the charger reads the presented cable fresh; a
+  K2 powered by the charger, or a Ra mode that refuses, starts as before with the cable rules off.
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
   An unanswered list reads "no EPR".
 - **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS"): it runs when the source offers EPR AVS and an EPR cable is presented.
@@ -142,7 +144,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 - **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7). The blob is `PSC3`
   (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v2 (587 B, v1 = 495 B
   still reads), the card's PD SPEC section keeps its layout and old cards show unchanged. Per group the decoders give the counts, penalty
-  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check.
+  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/` with a tile and a section per family.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
   `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
 

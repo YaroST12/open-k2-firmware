@@ -693,7 +693,7 @@ Strip PdSpecPage::labels() const {
         break;
     case Stage::Results:
         l = list_strip(l, res_sel_, kRows);
-        l[Button::Ok] = sl::Open;
+        l[Button::Ok] = sl::OpenShare;   // OK opens the Detail, Long OK the share (held OK reads "Share")
         break;
     case Stage::Detail:
         l = list_strip(l, res_sel_, kRows);

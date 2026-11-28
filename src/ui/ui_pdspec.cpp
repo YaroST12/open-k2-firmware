@@ -156,7 +156,7 @@ sc::Cable PdSpecSession::cable() {
 // there is one, else a 3 A one). A spoof is armed as the charger test arms its identity (CableIdentityList::present: the record, then the
 // Ra mode) and taken off again when the run ends; one the Ra mode refuses (a contract, a tool, a live sink) leaves the cable unknown
 // (cable_id_ 0): no cable rule judges what nobody presented. A source already attached has read the cable (or not) before this: on a
-// warm START the spoof only reaches the source's next look.
+// warm START (start_waiting) re-attaches through the Ra mode, so the source's next look is the presented cable; start() alone cannot.
 void PdSpecSession::present_cable() {
     if (cable_own_ && cable_id_) return;   // the cold START armed it before the Rd went on
     const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
@@ -271,15 +271,24 @@ sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_m
 }
 
 // The tool's START: a cold charger needs the K2's Rd before it turns VBUS on, so START presents it and waits (the charger test's
-// Waiting, poll() carries it); a charger that is up, or anything that refuses, is start() at once.
+// Waiting, poll() carries it); a charger that is up, or anything that refuses, is start() at once. A charger already attached with a
+// spoof picked is re-attached through the same wait: the Ra mode detaches it, so it reads the presented cable fresh (the charger test's
+// dialog identity takes the Rd path whatever VBUS shows). A K2 the charger powers cannot do that (it would go dark), and a Ra mode that
+// refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (waiting_) return sc::StartResult::Running;
-    const bool cold = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy() && !fusb302::caps().valid &&
-                      !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
-    if (!cold) return start(families, now_ms, opts);
-    // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
-    if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
-    present_cable();   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
+    const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
+    const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
+    if (!cold) {
+        const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
+        if (!free || pick == sc::kPickOff || pick == sc::kPick3A) return start(families, now_ms, opts);
+        present_cable();
+        if (!cable_id_) return start(families, now_ms, opts);   // not presented (a refused Ra mode); an armed Tools spoof counts: its Ra detaches too
+    } else {
+        // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
+        if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
+        present_cable();   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
+    }
     if (!fusb302::rd_for_run(true)) { drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
     wait_ = pd::VbusWait();
     wait_.begin(now_ms);

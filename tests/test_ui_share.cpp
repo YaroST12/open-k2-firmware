@@ -124,11 +124,11 @@ static std::size_t read_link(const Ui& ui, std::span<std::uint8_t> out) {
         bits += 6;
         if (bits >= 8) { bits -= 8; raw[n++] = std::uint8_t(acc >> bits); acc &= (1u << bits) - 1; }
     }
-    if (std::strchr("cepib", link_kind)) {   // lowercase: the record as built
+    if (std::strchr("cepibs", link_kind)) {   // lowercase: the record as built
         std::memcpy(out.data(), raw.data(), n);
         return n;
     }
-    if (!std::strchr("zEPIB", link_kind)) return 0;   // uppercase (and z, the card's): an LZ4 block
+    if (!std::strchr("zEPIBS", link_kind)) return 0;   // uppercase (and z, the card's): an LZ4 block
     const std::size_t m = lz::decompress({raw.data(), n}, out);
     return m == lz::kError ? 0 : m;
 }
@@ -150,6 +150,7 @@ static qs::Type link_type(char kind) {
         case 'p': case 'P': return qs::Type::PdCaps;
         case 'i': case 'I': return qs::Type::Identity;
         case 'b': case 'B': return qs::Type::BootInfo;
+        case 's': case 'S': return qs::Type::PdSpec;
         default: return qs::Type::Log;   // no link kind: never a link
     }
 }
@@ -735,6 +736,7 @@ static void test_link_kinds() {
         {qs::Type::Identity, 40, 'i', "Scan: firmware info"},
         {qs::Type::BootInfo, 180, 'b', "Scan: firmware info"},
         {qs::Type::Card, 184, 'c', "Scan: full results"},
+        {qs::Type::PdSpec, 344, 's', "Scan: PD Spec results"},   // the 1.4 run is 344 B: a 465 character link, one code
     };
     std::uint32_t t = 2000;
     for (const Case& c : cases) {
@@ -828,6 +830,21 @@ static void test_link_kinds() {
             ui.on_button(Button::Back, ButtonEvent::Short, t + 200);
             t += 1000;
         }
+    }
+
+    // The PD Spec run: the link is the default code; OK switches to the data frame (dumped for the renders of the change).
+    {
+        const auto bytes = qsfx::pdspec_record(qsfx::pdspec_result_v2());
+        auto b2 = ui.share_buffer();
+        CHECK(bytes.size() <= b2.size());
+        for (std::size_t i = 0; i < bytes.size(); i++) b2[i] = bytes[i];
+        CHECK(ui.open_share(qs::Type::PdSpec, 1, "PD Spec", bytes.size(), t));
+        CHECK(ui.share().has_link_form());
+        ui.tick(t + 100);
+        for (uint32_t ts = t + 102; ui.painting(); ts += 2) ui.tick(ts);
+        dump_panel("k2_share_pdspec_link");
+        ui.on_button(Button::Back, ButtonEvent::Short, t + 200);
+        t += 1000;
     }
 
     // The log has no link form at any size.

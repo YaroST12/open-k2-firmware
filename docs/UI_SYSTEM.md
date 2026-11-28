@@ -285,7 +285,7 @@ The band is composed in one row buffer and sent once. It repaints only when the 
 | Divider | 2 px `kPanelLine` on the leading edge of slots 2..4 |
 | Label | font 12, centred between a 4 px pad at both ends |
 | Room | 9 characters in a 66 px slot, 7 in a 54 px slot |
-| Pressed | the slot turns `kPanelHi` for at least 120 ms (`kPressFlashMs`); a long press stays lit until release |
+| Pressed | the slot turns `kPanelHi` for at least 120 ms (`kPressFlashMs`); a long press stays lit until release. A held OK whose long press is `Share` reads `Share` meanwhile (`held_label`, kit-wide) |
 | Long press | `short/long` when both fit, else the short word. A long-only action ends in `*` |
 
 ## 3 Type

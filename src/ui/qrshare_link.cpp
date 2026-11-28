@@ -23,6 +23,8 @@ bool supported(char kind) {
         case 'I':
         case 'b':
         case 'B':
+        case 's':
+        case 'S':
         case kKindText: return true;
         default: return false;
     }
@@ -35,6 +37,7 @@ char kind_letter(Type type, bool packed) {
         case Type::PdCaps: return packed ? 'P' : 'p';
         case Type::Identity: return packed ? 'I' : 'i';
         case Type::BootInfo: return packed ? 'B' : 'b';
+        case Type::PdSpec: return packed ? 'S' : 's';
         default: return 0;   // the log is far too big for one code
     }
 }
@@ -52,6 +55,8 @@ static Type type_of_kind(char kind, bool& packed) {
         case 'I': packed = true; return Type::Identity;
         case 'b': packed = false; return Type::BootInfo;
         case 'B': packed = true; return Type::BootInfo;
+        case 's': packed = false; return Type::PdSpec;
+        case 'S': packed = true; return Type::PdSpec;
         default: packed = false; return Type::Log;
     }
 }

@@ -102,6 +102,7 @@ public:
             case qrshare::Type::PdCaps: return "Scan: charger offers";
             case qrshare::Type::Identity:
             case qrshare::Type::BootInfo: return "Scan: firmware info";
+            case qrshare::Type::PdSpec: return "Scan: PD Spec results";
             default: return "Scan: full results";   // the report card
             // k2-plain-end
         }
