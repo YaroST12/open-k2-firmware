@@ -308,14 +308,14 @@ class Decode(unittest.TestCase):
 
     def test_group_summary_per_family(self):
         g = {x["group"]: x for x in self.r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"])
+        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"])
         self.assertEqual((g["Caps"]["fail"], g["Caps"]["notes"], g["Caps"]["penalty"]), (1, 0, 3))   # the AVS per PDP rule
         self.assertEqual(g["Caps"]["worst"]["key"], "pdp_avs")
-        self.assertEqual(g["Fixed"]["worst"]["key"], "ps_rdy_early")
-        self.assertEqual(g["Reset"]["worst"]["key"], "hr_recover")
+        self.assertEqual(g["Fixed steps"]["worst"]["key"], "ps_rdy_early")
+        self.assertEqual(g["Hard Reset"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 48)
-        self.assertIn("  Caps     pass 0  fail 1", pb.render_text(self.r))
+        self.assertIn("  Caps         pass 0  fail 1", pb.render_text(self.r))
 
     def test_truncated_or_foreign_blob_is_refused(self):
         with self.assertRaises(ValueError):

@@ -2380,7 +2380,7 @@ var K2Proto = (function () {
   var PDSPEC_FAM_NEW = 0x8000, PDSPEC_FAM_ALL = 0x9FFF;
   var PDSPEC_CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"];   // pdspec kCable*
   // The PD Spec tool's cells (spec_tool.hpp kToolOrder / kToolGroupSize): the groups of the card, the QR share and the group summary.
-  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7];
+  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7];
   var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr",
     "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
     "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track",

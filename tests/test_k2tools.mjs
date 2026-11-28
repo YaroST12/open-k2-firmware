@@ -263,7 +263,7 @@ test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one s
                              revision: 0x32, revision_text: "3.2", notes: 2 });
   assert.deepEqual(r.checks[47].key, "eavs_track");
   assert.equal(r.groups.length, 7);
-  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"]);
+  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]);
   // the fixture marks accept_time (Fixed) a pass, ps_rdy_time (Fixed) a fail, pps_settle (PPS) unverified; the rest skip
   const [caps, fixed, pps] = r.groups;
   assert.deepEqual([caps.pass, caps.fail, caps.skip, caps.notes, caps.worst], [0, 0, 5, 0, null]);
@@ -292,7 +292,9 @@ test("pdspec: the family, cable and tool tables are the firmware's own", () => {
   assert.equal(order.length, P.PDSPEC_TOOL_ORDER.length);
   assert.deepEqual(P.PDSPEC_TOOL_ORDER.map((k) => enumOf[k].toLowerCase()), order.map((e) => e.toLowerCase()));
   assert.deepEqual(P.PDSPEC_TOOL_SIZES, /kToolGroupSize\{([^}]*)\}/.exec(tool)[1].split(",").map(Number));
-  assert.deepEqual(P.PDSPEC_TOOL_GROUPS, [...tool.matchAll(/case ToolGroup::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].map((x) => x[1]));
+  // the host's names (the run families' own: FAM_BITS), not the K2's shorter Results labels; one per ToolGroup
+  assert.equal(P.PDSPEC_TOOL_GROUPS.length, [...tool.matchAll(/case ToolGroup::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].length);
+  assert.deepEqual(P.PDSPEC_TOOL_GROUPS, ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]);
 });
 
 test("pdspec: a PSC2 blob saved before the families (the gold fixture) still decodes", () => {

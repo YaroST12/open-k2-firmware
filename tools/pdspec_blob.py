@@ -42,6 +42,9 @@ FAM_NEW = 0x8000        # pdspec::kFamNew
 FAM_ALL = 0x9FFF        # pdspec::kFamAll
 CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"]   # pdspec kCable*: Unset, Off, A3, A5, Epr, Vendor, Refused (spoof not presented)
 STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the status block and the blob header)
+# The host's names of the tool groups (the K2's own Results labels are shorter: Caps / Fixed / PPS / AVS / Timeout / Reset / EPR AVS), the
+# run families' names where there is one (FAM_BITS). The caps cells stay one group: their split by the rule's first revision is open.
+HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
 
@@ -386,7 +389,9 @@ def tool_tables():
     body = re.search(r"tool_group_name\([^)]*\)\s*\{(.*?)\n\}", text, re.S).group(1)
     names = re.findall(r"case ToolGroup::(\w+):\s*return\s*" + _LIT + ";", body)
     by_enum = {d["enum"]: d["key"] for d in load_tables()["checks"]}
-    out = {"order": [by_enum[n] for n in order], "sizes": sizes, "groups": [n for _, n in names],
+    if len(names) != len(HOST_GROUPS):
+        raise ValueError("spec_tool.hpp: the tool groups moved: update HOST_GROUPS")
+    out = {"order": [by_enum[n] for n in order], "sizes": sizes, "groups": list(HOST_GROUPS), "device_groups": [n for _, n in names],
            "caps": sizes[0], "v1": int(re.search(r"kChecksV41\s*=\s*(\d+)", _read("result.hpp")).group(1))}
     if sum(sizes) != len(order) or len(out["groups"]) != len(sizes):
         raise ValueError("spec_tool.hpp: the tool groups do not cover the order")
@@ -706,7 +711,7 @@ def render_record_text(d):
              f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}"]
     for g in d["groups"]:
         w = g["worst"]
-        lines.append(f"  {g['group']:<8} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
+        lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     for c in d["checks"]:
         if c["verdict"] in ("pending", "skip"):
@@ -727,7 +732,7 @@ def render_text(r):
         lines.append(f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}")
     for g in r.get("groups") or []:
         w = g["worst"]
-        lines.append(f"  {g['group']:<8} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
+        lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     if r.get("caps_note"):
         lines.append(f"caps note (advisory, no verdict): {r['caps_note']}")

@@ -135,13 +135,19 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   test's spoof list. Off or 3 A: an offer above 3 A is a fail (`# over cable`); an EPR flag behind such a cable is a note. The cable
   caps the PDP "wanted" currents. A physical e-marker the K2 read still counts. A tool START on a charger that is already attached and a spoof
   picked (not Off / 3 A) re-attaches through the Ra mode (the Rd and wait of a cold START), so the charger reads the presented cable fresh; a
-  K2 powered by the charger, or a Ra mode that refuses, starts as before with the cable rules off.
+  K2 powered by the charger starts as before with the cable rules off. A Ra mode that refuses (a live contract, no source) or a START that cannot
+  present the spoof runs with the cable rules off and records cable id 6 "refused" (the physical cable's e-marker, with its current and voltage,
+  when the K2 read one, else 3 A / 20 V); the log says why (`[PDSPEC] cable not presented`). The remote START is the device START: it goes through
+  `start_waiting` (Ra re-attach, caps wait); the status block reads Idle with flags bit 1 while it waits (a late refusal is in `start`), which
+  `k2_remote`, `pd_spec.py` and the web page show as "waiting". A run's end, an unplug included, frees the forced attach line (`set_force_line(0)`)
+  and its Ra claim; a spoof armed from Tools stays armed. An overvoltage stop logs `[PDSPEC] overV site= ph= vbus= limit=` (site 1 monitor
+  ceiling, 2 the step's limit for several polls, 3 a level that never settled).
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
   An unanswered list reads "no EPR".
-- **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS"): it runs when the source offers EPR AVS and an EPR cable is presented.
+- **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"): it runs when the source offers EPR AVS and an EPR cable is presented.
 - **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered" (the run goes on with the rest).
   Surviving the reset and resuming them is specified work (ROADMAP).
-- **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7). The blob is `PSC3`
+- **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7; the K2's Results page uses those short labels, the host summaries, `k2_remote pd-spec`, `pd_spec.py` and the web page the family names: Caps, Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk). The blob is `PSC3`
   (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v2 (587 B, v1 = 495 B
   still reads), the card's PD SPEC section keeps its layout and old cards show unchanged. Per group the decoders give the counts, penalty
   (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/` with a tile and a section per family.
@@ -438,7 +444,7 @@ is the confirm, required: NeedConfirm without it; bit 1 asks for the full 20 mV 
 BadArg; Busy when another tool owns the
 ports, other refusals in the status block's `start` byte), 2 read (offset u16; reply offset, total, n, data, 48-byte chunks), 3 stop
 (never refused). The 17-byte status block: state (0 idle, 1 running, 2 finished), stop, start, family, item, items, families, fails,
-passes, skips (unverified checks are counted in none of the three; the blob has them), flags (bit 0: return to 5 V not confirmed),
+passes, skips (unverified checks are counted in none of the three; the blob has them), flags (bit 0: return to 5 V not confirmed; bit 1: START waiting for the charger, state reads idle),
 score u16, elapsed s u16, blob length u16.
 
 The result blob (`result.hpp`, magic `PSC2`): a 16-byte header (state, stop, transition and pass record counts, score, elapsed,

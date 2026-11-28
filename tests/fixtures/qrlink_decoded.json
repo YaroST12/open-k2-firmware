@@ -2085,7 +2085,7 @@
     {
      "fail": 1,
      "fails_total": 12,
-     "group": "Fixed",
+     "group": "Fixed steps",
      "notes": 0,
      "pass": 6,
      "penalty": 24,
@@ -2100,7 +2100,7 @@
     {
      "fail": 2,
      "fails_total": 39,
-     "group": "PPS",
+     "group": "PPS walk",
      "notes": 0,
      "pass": 6,
      "penalty": 78,
@@ -2115,7 +2115,7 @@
     {
      "fail": 1,
      "fails_total": 32,
-     "group": "AVS",
+     "group": "AVS walk",
      "notes": 0,
      "pass": 5,
      "penalty": 64,
@@ -2130,7 +2130,7 @@
     {
      "fail": 0,
      "fails_total": 0,
-     "group": "Timeout",
+     "group": "Timeouts",
      "notes": 0,
      "pass": 1,
      "penalty": 0,
@@ -2141,7 +2141,7 @@
     {
      "fail": 2,
      "fails_total": 79,
-     "group": "Reset",
+     "group": "Hard Reset",
      "notes": 0,
      "pass": 5,
      "penalty": 195,
@@ -2156,7 +2156,7 @@
     {
      "fail": 0,
      "fails_total": 0,
-     "group": "EPR AVS",
+     "group": "EPR AVS walk",
      "notes": 0,
      "pass": 0,
      "penalty": 0,
@@ -3174,7 +3174,7 @@
     {
      "fail": 1,
      "fails_total": 12,
-     "group": "Fixed",
+     "group": "Fixed steps",
      "notes": 0,
      "pass": 6,
      "penalty": 24,
@@ -3189,7 +3189,7 @@
     {
      "fail": 2,
      "fails_total": 39,
-     "group": "PPS",
+     "group": "PPS walk",
      "notes": 0,
      "pass": 6,
      "penalty": 78,
@@ -3204,7 +3204,7 @@
     {
      "fail": 1,
      "fails_total": 32,
-     "group": "AVS",
+     "group": "AVS walk",
      "notes": 0,
      "pass": 5,
      "penalty": 64,
@@ -3219,7 +3219,7 @@
     {
      "fail": 0,
      "fails_total": 0,
-     "group": "Timeout",
+     "group": "Timeouts",
      "notes": 0,
      "pass": 1,
      "penalty": 0,
@@ -3230,7 +3230,7 @@
     {
      "fail": 2,
      "fails_total": 79,
-     "group": "Reset",
+     "group": "Hard Reset",
      "notes": 0,
      "pass": 5,
      "penalty": 195,
@@ -3245,7 +3245,7 @@
     {
      "fail": 0,
      "fails_total": 0,
-     "group": "EPR AVS",
+     "group": "EPR AVS walk",
      "notes": 0,
      "pass": 0,
      "penalty": 0,
@@ -4263,7 +4263,7 @@
     {
      "fail": 2,
      "fails_total": 4,
-     "group": "Fixed",
+     "group": "Fixed steps",
      "notes": 0,
      "pass": 4,
      "penalty": 8,
@@ -4278,7 +4278,7 @@
     {
      "fail": 2,
      "fails_total": 4,
-     "group": "PPS",
+     "group": "PPS walk",
      "notes": 0,
      "pass": 3,
      "penalty": 6,
@@ -4293,7 +4293,7 @@
     {
      "fail": 1,
      "fails_total": 2,
-     "group": "AVS",
+     "group": "AVS walk",
      "notes": 0,
      "pass": 3,
      "penalty": 6,
@@ -4308,7 +4308,7 @@
     {
      "fail": 0,
      "fails_total": 0,
-     "group": "Timeout",
+     "group": "Timeouts",
      "notes": 0,
      "pass": 1,
      "penalty": 0,
@@ -4319,7 +4319,7 @@
     {
      "fail": 1,
      "fails_total": 2,
-     "group": "Reset",
+     "group": "Hard Reset",
      "notes": 0,
      "pass": 4,
      "penalty": 6,
@@ -4334,7 +4334,7 @@
     {
      "fail": 0,
      "fails_total": 0,
-     "group": "EPR AVS",
+     "group": "EPR AVS walk",
      "notes": 0,
      "pass": 0,
      "penalty": 0,
