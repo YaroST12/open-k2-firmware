@@ -56,6 +56,7 @@ int main() {
     agg[std::size_t(Check::PdpAvs)].skip = Skip::None;   // AVS 15-20 V wants 5 A (100 x 50 mA) at PDO 7; PDP 100 W from the SCEDB
     agg[std::size_t(Check::PdpAvs)].add(Kind::Max, Meas{8, 0, 100 | 0x100, 0, 7, 100});
     BlobHead h;
+    h.families = kFamNew | kFamFixed | kFamPps | kFamAvs | kFamCaps; h.cable = Cable{kCableEpr, 5000, 50000}; h.rev = 0x32; h.notes = 1;
     h.state = 2; h.stop = 1; h.n_trans = 1; h.n_pass = 2;
     h.score = score(agg); h.elapsed_s = 321; h.flags = 1; h.caps_note = CapsNote::PpsNoAvs; h.opts = kOptFull20;
     Timers t;
@@ -103,6 +104,8 @@ int main() {
     for (int i = 0; i <= int(StartResult::Running); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
     std::printf("const %ld %ld %u\n", long(kNever), long(kOpenLimit), unsigned(kBlobHeader));
+    std::printf("fam %u %u %u\n", unsigned(kFamAll), unsigned(kFamNew), unsigned(kFamCaps));
+    for (int i = 0; i <= int(kCableVendor); i++) std::printf("cable %d\n", i);
 }
 """
 
@@ -120,14 +123,15 @@ def build_and_run(src, tag):
 class Tables(unittest.TestCase):
     def test_parsed_tables(self):
         t = pb.load_tables()
-        self.assertEqual(len(t["checks"]), 41)
+        self.assertEqual(len(t["checks"]), 48)
         self.assertEqual(t["checks"][0]["key"], "accept_time")
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["key"], "source_reset")   # PSC1 blobs end here; the new checks are appended
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["weight"], 20)
-        self.assertEqual(t["checks"][-7]["key"], "pps_track")
-        self.assertEqual(t["checks"][-6]["key"], "avs_track")
-        self.assertEqual(t["checks"][-5]["key"], "pdo_order")
-        self.assertEqual([c["key"] for c in t["checks"][-4:]], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
+        self.assertEqual(t["checks"][-14]["key"], "pps_track")
+        self.assertEqual(t["checks"][-13]["key"], "avs_track")
+        self.assertEqual(t["checks"][-12]["key"], "pdo_order")
+        self.assertEqual([c["key"] for c in t["checks"][-11:-7]], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
+        self.assertEqual([c["key"] for c in t["checks"][-7:]], ["eavs_" + k for k in ("monotonic", "accuracy", "band", "ps_rdy", "overshoot", "transient", "track")])
         self.assertEqual(t["caps_keys"], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
         self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
@@ -160,7 +164,9 @@ class Tables(unittest.TestCase):
         self.assertEqual(by["family"], t["families"])
         self.assertEqual(by["note"], t["caps_notes"])
         self.assertEqual([int(s) for s in by["step"]], t["steps"]["pps"] + t["steps"]["avs"])
-        self.assertEqual(by["const"], [f"{pb.NEVER} {pb.OPEN} {pb.HEADER}"])
+        self.assertEqual(by["const"], [f"{pb.NEVER} {pb.OPEN} {pb.HEADER3}"])
+        self.assertEqual(by["fam"], [f"{pb.FAM_ALL} {pb.FAM_NEW} {sum(b for b, _, _ in pb.FAM_BITS if b >= 0x100)}"])
+        self.assertEqual(len(by["cable"]), len(pb.CABLES))
 
 
 @unittest.skipUnless(HAVE_GXX, "needs a host g++")
@@ -182,8 +188,12 @@ class Decode(unittest.TestCase):
         # PS_RDY early 3 x 1 fail + HR off time 3 x 1 fail + AVS per PDP 3 x 1 fail
         self.assertEqual(r["score"], 9)
         self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
-        self.assertEqual(r["tally"], {"pass": 3, "fail": 3, "skip": 33, "unverified": 2})
-        self.assertEqual((r["version"], r["caps_note"], r["full20"]), (2, "PPS without AVS: allowed before PD R3.3", True))
+        self.assertEqual(r["tally"], {"pass": 3, "fail": 3, "skip": 40, "unverified": 2})
+        self.assertEqual((r["version"], r["caps_note"], r["full20"]), (3, "PPS without AVS: allowed before PD R3.3", True))
+        m = r["meta"]
+        self.assertEqual((m["families_text"], m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]),
+                         ("Fixed steps, PPS walk, AVS walk, Caps R2.0, Caps R3.0, Caps R3.1, Caps R3.2, Caps R3.3", 4, 5000, 50000, "3.2", 1))
+        self.assertEqual(m["cable_text"], "EPR 50V 5A (5 A, 50 V)")
 
     def test_checks(self):
         a = self.check("accept_time")
@@ -257,6 +267,8 @@ class Decode(unittest.TestCase):
         self.assertIn("pdp_avs         fail       worst 15-20V want 5A", text)
         self.assertIn("limit PDP 100W, ext", text)
         self.assertIn("caps note (advisory, no verdict): PPS without AVS: allowed before PD R3.3", text)
+        self.assertIn("families: Fixed steps, PPS walk, AVS walk, Caps R2.0", text)
+        self.assertIn("cable: EPR 50V 5A (5 A, 50 V); source revision: 3.2; notes 1", text)
         self.assertIn("20 mV over the whole window", text)
         self.assertIn("     5 pps  500 mV    3300..11000 mV   770", text)
         self.assertIn("1/0/0/0  OMF", text.replace("0/0/1/0/0/0", "1/0/0/0"))
@@ -267,14 +279,14 @@ class Decode(unittest.TestCase):
     def test_psc1_blob_still_decodes(self):
         # A blob from before the sweep passes: magic PSC1, 21 checks, the 14-byte PPS points, bytes 13..15 zero.
         b = self.blob
-        t_off = pb.HEADER + len(pb.load_tables()["checks"]) * pb.AGG
+        t_off = pb.HEADER3 + len(pb.load_tables()["checks"]) * pb.AGG
         head = bytearray(b[:pb.HEADER])
         head[0:4] = b"PSC1"
         head[7] = 1
         head[13:16] = b"\0\0\0"
         point = bytes([5, 10, 1, 0]) + (5000).to_bytes(2, "little") + (-45).to_bytes(2, "little", signed=True) + \
             (-2).to_bytes(2, "little", signed=True) + (25).to_bytes(2, "little", signed=True) + (37).to_bytes(2, "little")
-        old = bytes(head) + b[pb.HEADER:pb.HEADER + 21 * pb.AGG] + b[t_off:t_off + pb.TIMERS + pb.TRANS] + point
+        old = bytes(head) + b[pb.HEADER3:pb.HEADER3 + 21 * pb.AGG] + b[t_off:t_off + pb.TIMERS + pb.TRANS] + point
         r = pb.decode_blob(old)
         self.assertEqual((r["version"], len(r["checks"]), r["caps_note"], r["passes"]), (1, 21, None, []))
         p = r["pps"][0]
@@ -284,6 +296,26 @@ class Decode(unittest.TestCase):
         text = pb.render_text(r)
         self.assertIn("APDO 5 at 5000 mV", text)
         self.assertIn("at APDO 5, point 50", text)      # PSC1 reads a programmable check's where as APDO + point
+
+    def test_psc2_blob_still_decodes(self):
+        # A PSC2 blob (41 checks, 16-byte header, no meta) of the 1.3 firmware: the frozen fixture. Its checks are the first 41.
+        old = bytes.fromhex((ROOT / "tests/fixtures/pdspec/psc2_gold.hex").read_text())
+        r = pb.decode_blob(old)
+        self.assertEqual((r["version"], len(r["checks"]), r["meta"], r["groups"]), (2, 41, None, None))
+        self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
+        self.assertIn("pass ", pb.render_text(r))
+        self.assertNotIn("families:", pb.render_text(r))
+
+    def test_group_summary_per_family(self):
+        g = {x["group"]: x for x in self.r["groups"]}
+        self.assertEqual(list(g), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"])
+        self.assertEqual((g["Caps"]["fail"], g["Caps"]["notes"], g["Caps"]["penalty"]), (1, 0, 3))   # the AVS per PDP rule
+        self.assertEqual(g["Caps"]["worst"]["key"], "pdp_avs")
+        self.assertEqual(g["Fixed"]["worst"]["key"], "ps_rdy_early")
+        self.assertEqual(g["Reset"]["worst"]["key"], "hr_recover")
+        self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
+        self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 48)
+        self.assertIn("  Caps     pass 0  fail 1", pb.render_text(self.r))
 
     def test_truncated_or_foreign_blob_is_refused(self):
         with self.assertRaises(ValueError):
@@ -355,12 +387,17 @@ class Cli(unittest.TestCase):
     def test_family_names_and_masks(self):
         self.assertEqual(kr.parse_families("all"), 0)
         self.assertEqual(kr.parse_families("0x3f"), 0x3F)
-        self.assertEqual(kr.parse_families("transitions,detach"), 0x21)
-        self.assertEqual(kr.parse_families("pps-steps, Hard Reset"), 0x12)   # the old name still reads
-        self.assertEqual(kr.parse_families("PPS/AVS"), 0x02)
-        self.assertEqual(kr.parse_families("pps-avs,detach"), 0x22)
+        self.assertEqual(kr.parse_families("transitions,detach"), 0x8021)   # a name list is the new form (bit 15)
+        self.assertEqual(kr.parse_families("pps-steps, Hard Reset"), 0x8032)   # the old name still reads
+        self.assertEqual(kr.parse_families("PPS/AVS"), 0x8042)
+        self.assertEqual(kr.parse_families("fixed,epr-avs,caps"), 0x8000 | 1 | 0x80 | 0x1F00)
+        self.assertEqual(kr.parse_families("r32,r33"), 0x8000 | 0x800 | 0x1000)
+        self.assertEqual(kr.parse_families("0x9fff"), 0x9FFF)
+        self.assertEqual([kr.parse_cable(c) for c in (None, "off", "3A", "5a", "epr", "vendor:2", "saved:3", "7")], [0, 1, 2, 3, 4, 18, 67, 7])
         with self.assertRaises(SystemExit):
-            kr.parse_families("0x40")
+            kr.parse_cable("usb4")
+        with self.assertRaises(SystemExit):
+            kr.parse_families("0x2000")
         with self.assertRaises(SystemExit):
             kr.parse_families("transitions,nope")
 
@@ -394,7 +431,10 @@ class Remote(unittest.TestCase):
         self.assertEqual(kr.PSC_STARTS, t["starts"])
         self.assertEqual(kr.PSC_STOPS, t["stops"])
         self.assertEqual(kr.PSC_FAMILIES, t["families"])
-        self.assertEqual(kr.PSC_FAMILY_MASK, (1 << len(t["families"])) - 1)
+        self.assertEqual(kr.PSC_UNIT_MASK, (1 << len(t["families"])) - 1)
+        self.assertEqual(kr.PSC_FAMILY_MASK, pb.FAM_ALL)
+        self.assertEqual(kr.PSC_FAM_BITS, [(k, b) for b, k, _ in pb.FAM_BITS])
+        self.assertEqual(kr.PSC_CABLES["epr"], 4)
 
     def test_status_decode_and_render(self):
         s = kr.pdspec_status(FakeLink())
@@ -427,7 +467,12 @@ class Remote(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kr.pdspec_start(FakeLink(), confirm=False)
         with self.assertRaises(SystemExit):
-            kr.pdspec_start(FakeLink(), families=0x40, confirm=True)
+            kr.pdspec_start(FakeLink(), families=0x2000, confirm=True)
+        # the 1.4 form: op, families lo, flags, families hi, cable
+        kr.pdspec_start(l, families=0x8021, confirm=True, cable=kr.parse_cable("3a"))
+        self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0x21, kr.PSC_FLAG_CONFIRM, 0x80, 2]))
+        kr.pdspec_start(l, confirm=True, cable=4)
+        self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0, kr.PSC_FLAG_CONFIRM, 0, 4]))
 
     def test_read_blob_chunks(self):
         l = FakeLink(bytes(range(100)))

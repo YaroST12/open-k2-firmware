@@ -603,7 +603,7 @@ def fmt_at(k, c, version=2, passes=None):
     if k < keys.index("pps_monotonic") and not shared_prog:
         return f"PDO {c['a']} to {c['b']}"
     prog = (shared_prog or k < keys.index("pps_keepalive") or keys.index("pps_band") <= k <= keys.index("avs_transient")
-            or keys.index("pps_track") <= k <= keys.index("avs_track"))
+            or keys.index("pps_track") <= k <= keys.index("avs_track") or keys.index("eavs_monotonic") <= k <= keys.index("eavs_track"))
     if prog and version == 1:
         return f"APDO {c['a']}, point {c['b']}"
     if prog:
@@ -611,7 +611,7 @@ def fmt_at(k, c, version=2, passes=None):
         if shared_prog:
             kind = next((p["kind"] for p in passes or [] if p["pos"] == a & 15), "pps")
         else:
-            kind = "avs" if c["key"].startswith("avs_") else "pps"
+            kind = "avs" if c["key"].startswith(("avs_", "eavs_")) else "pps"
         return f"APDO {a & 15} {step_text(kind, (a >> 4) & 7)} {'down' if a & 0x80 else 'up'} to {c['b'] / 10:.1f} V"
     return f"PDO {c['a']}" if c["a"] else "the source"
 

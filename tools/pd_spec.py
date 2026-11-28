@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Yaraslau Furman
 """PD Spec Check host script: start a run on the attached charger, wait for it, save the result and a report (docs/PD_SPEC_CHECK.md).
 
-    python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families transitions,pps-avs] [--pps-full] [--wait 1500]
+    python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full] [--wait 1500]
     python3 tools/pd_spec.py status | stop
     python3 tools/pd_spec.py report runs/pd-spec-baseus-100w-bank-20261114-180000/result.json
 
@@ -137,7 +137,7 @@ def cmd_run(a):
                 return 2
             link.tap = frames.append
             try:
-                st = kr.pdspec_start(link, families, True, a.pps_full)
+                st = kr.pdspec_start(link, families, True, a.pps_full, kr.parse_cable(a.cable))
             except kr.RemoteError as e:
                 print(f"start refused: {e}", file=sys.stderr)
                 return 2 if "busy" in str(e).lower() else 3
@@ -222,8 +222,9 @@ def build_parser():
     r.add_argument("--charger", default="unnamed", help="name of the charger under test (used in the directory name)")
     r.add_argument("--confirm", action="store_true", help="required: the charger is stepped, Hard Reset and detached; nothing is "
                    "on the output")
-    r.add_argument("--families", default="all", help="all (default), a mask (0x3f) or a comma list: transitions, pps-avs, "
-                   "pps-timeout, epr-timeout, hard-reset, detach")
+    r.add_argument("--families", default="all", help="all (default), a mask (0x9fff) or a comma list: fixed, pps, avs, epr-avs, "
+                   "pps-timeout, epr-timeout, reset, detach, r20 r30 r31 r32 r33; groups: caps, timeouts, hard-reset, sweeps")
+    r.add_argument("--cable", default="epr", help="the cable presented: off, 3a, 5a, epr (default), vendor:N, saved:N")
     r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three 10-step "
                    "windows)")
     r.add_argument("--wait", type=float, default=1500, help="give up after this many seconds (default 1500; the K2 caps a run at "
