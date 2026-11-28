@@ -832,6 +832,21 @@ static void test_link_kinds() {
         }
     }
 
+    // The PD Spec run: the link is the default code; OK switches to the data frame (dumped for the renders of the change).
+    {
+        const auto bytes = qsfx::pdspec_record(qsfx::pdspec_result_v2());
+        auto b2 = ui.share_buffer();
+        CHECK(bytes.size() <= b2.size());
+        for (std::size_t i = 0; i < bytes.size(); i++) b2[i] = bytes[i];
+        CHECK(ui.open_share(qs::Type::PdSpec, 1, "PD Spec", bytes.size(), t));
+        CHECK(ui.share().has_link_form());
+        ui.tick(t + 100);
+        for (uint32_t ts = t + 102; ui.painting(); ts += 2) ui.tick(ts);
+        dump_panel("k2_share_pdspec_link");
+        ui.on_button(Button::Back, ButtonEvent::Short, t + 200);
+        t += 1000;
+    }
+
     // The log has no link form at any size.
     fill_record(ui, 20);
     CHECK(ui.open_share(qs::Type::Log, 1, "Log", 20, t));

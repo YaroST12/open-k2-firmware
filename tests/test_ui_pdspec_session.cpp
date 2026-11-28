@@ -353,6 +353,28 @@ void test_warm_start_refused_ra_keeps_the_run() {
     CHECK_EQ(blob_cable(s), sc::kCableUnset);
 }
 
+// A Tools spoof the user armed (Ra off) is presented, not owned: its Ra mode detaches the source all the same, so START waits for the
+// re-attach, and the run's end leaves the user's spoof armed.
+void test_warm_start_with_a_users_spoof() {
+    warm_fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    ctcable::Facts f{};
+    char name[emlib::kNameMax + 1] = {};
+    CHECK_EQ(int(ui.context().cables.arm({ctcable::Kind::Builtin, 1}, f, name)), int(CableIdentityList::ArmErr::Ok));   // Tools > Spoof armed the EPR identity
+    CHECK_EQ(ui.context().cables.armed(), true);
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(g_stub.ra_detaches, 1);
+    run(ui, 4000);
+    CHECK_EQ(s.running(), true);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableEpr);
+    CHECK_EQ(g_stub.spoof_on, true);   // not ours: stays armed
+}
+
 // A K2 powered by the charger would die in a re-attach: it keeps today's start (no detach, the run goes on).
 void test_warm_start_self_powered_does_not_detach() {
     warm_fixture();
@@ -373,6 +395,7 @@ int main() {
     test_warm_start_without_a_spoof_is_unchanged();
     test_warm_start_refused_ra_keeps_the_run();
     test_warm_start_self_powered_does_not_detach();
+    test_warm_start_with_a_users_spoof();
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
     test_start_alone();

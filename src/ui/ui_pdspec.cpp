@@ -283,7 +283,7 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
         const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) return start(families, now_ms, opts);
         present_cable();
-        if (!(cable_own_ && cable_id_)) return start(families, now_ms, opts);
+        if (!cable_id_) return start(families, now_ms, opts);   // not presented (a refused Ra mode); an armed Tools spoof counts: its Ra detaches too
     } else {
         // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
         if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
