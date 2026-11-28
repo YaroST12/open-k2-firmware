@@ -53,15 +53,15 @@ void fixed_set(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::
         const std::uint32_t want = std::min<std::uint32_t>(present / (kReqMv[j] / 1000) / 10 * 10, cap);
         if (c.pdos[i].max_ma < want) hit(f, 2, i + 1, amps50(want));
     }
-    // Not allowed: a required voltage below its PDP (Table 3.1 "-"); an optional one above 9 V, above the top required one, or on an
-    // EPR source (3.2.5.1 items 1, 3, 5). Fixed above 20 V belongs to the order check.
+    // Not allowed: a required voltage below its PDP (Table 3.1 "-"), a fail. An optional one above 9 V, above the top required one, or on
+    // an EPR source (3.2.5.1 items 1, 3, 5) is a note at every revision (user, 2026-11-28). Fixed above 20 V belongs to the order check.
     for (std::size_t i = 1; i < k; ++i) {
         const pd::Pdo& d = c.pdos[i];
         if (d.type != pd::PdoType::Fixed || d.max_mv > 20000) continue;
-        bool ok = !epr_src && d.max_mv <= 9000 && d.max_mv <= top;
+        std::int32_t bit = !epr_src && d.max_mv <= 9000 && d.max_mv <= top ? 0 : 8;
         for (std::size_t j = 0; j < 4; ++j)
-            if (d.max_mv == kReqMv[j]) ok = pmax > kReqAbove[j];
-        if (!ok) hit(f, 4, i + 1, (d.max_mv + 500u) / 1000u);
+            if (d.max_mv == kReqMv[j]) bit = pmax > kReqAbove[j] ? 0 : 4;
+        if (bit) hit(f, bit, i + 1, (d.max_mv + 500u) / 1000u);
     }
 }
 
@@ -165,7 +165,10 @@ CapsRules caps_rules(const CapsIn& in) {
 
 Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     const CapsFind& f = r.f[i];
-    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), rev_32(rev) ? 0 : kCapsNote, f.a, f.b};
+    // R3.2+: only the soft bits alone pass (value <= hi); any judged bit makes value > hi.
+    const std::int32_t soft = caps_soft(Check(std::size_t(Check::PdpFixed) + i));
+    const std::int32_t hi = !rev_32(rev) ? kCapsNote : (f.bits & ~soft) ? 0 : soft;
+    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), hi, f.a, f.b};
 }
 
 }  // namespace k2::pdspec

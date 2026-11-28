@@ -1527,9 +1527,10 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Prog, EPR AVS PDP). PDP from the SCEDB when read, else the largest PDO (detail Limit "PDP 100W, ext" / "PDOs"). Grid "Fix PDP" /
   "AVS PDP" / "PPS PDP" / "EPR PDP", the cell names the finding and the want ("15-20V want 5A"), At "PDO 7". 32 cells: journal detail
   split into spd.rec + spx.rec (remote 0x0B [11]), card format 16 (form 31 + cell count; notes keep their place); old journals,
-  cards and firmware still read. 12 V fixed reads as not allowed at any PDP (`docs/PD_SPEC_CHECK.md` "Caps power rules"). Host
-  readings: 100 W GaN brick Fixed FAIL "12V not allowed" PDO 3, AVS FAIL "15-20V want 5A" PDO 7, PPS FAIL "9V Prog barred" PDO 6;
-  UGREEN X865 PPS "9V Prog barred" PDO 5 (rest fit); Anker IQ3 PPS "15V Prog barred" PDO 5; 140 W EPR: Fixed "12V not allowed",
+  cards and firmware still read. An optional fixed voltage (12 V) reads "12V optional", a note at every revision (user 2026-11-28; bit 8); a Table 3.1 voltage
+  the PDP has no place for (20 V at <= 45 W) stays "20V not allowed", a fail on R3.2 (`docs/PD_SPEC_CHECK.md` "Caps power rules"). Host
+  readings: 100 W GaN brick Fixed NOTE "12V optional" PDO 3, AVS FAIL "15-20V want 5A" PDO 7, PPS FAIL "9V Prog barred" PDO 6;
+  UGREEN X865 PPS "9V Prog barred" PDO 5 (rest fit); Anker IQ3 PPS "15V Prog barred" PDO 5; 140 W EPR: Fixed NOTE "12V optional",
   PPS "9V Prog barred", EPR fits. Also: packstore `cut()` no longer indexes one past a full 1280 B image (host assert only). Renders:
   runs/pdo-order/png/caps_avs_*.png. Text +3044 B, bss +148 B vs 22454a4c. Check on K2: Deep runs on the UGREEN X865 and the Anker
   IQ3: the four cells read as above (Note when the source says R3.1), the detail Limit names the PDP basis, `ct_start.py` summary and

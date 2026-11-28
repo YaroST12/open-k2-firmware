@@ -468,18 +468,18 @@ void caps_rules_sbs() {
     const CapsRules r = caps_rules({&sbs, nullptr, 0, 0, false});
     CHECK_EQ(int(r.pdp_w), 100);
     CHECK_COND(!r.pdp_ext);
-    check_find(r.f[0], 4, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1)
+    check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): a note
     check_find(r.f[1], 8, 7, 100);    // AVS 15-20 V 3 A, the 20 V fixed PDO says 5 A
     check_find(r.f[2], 1, 6, 9);      // a 9 V Prog at 100 W (Table 3.4 "-")
     CHECK_EQ(int(r.f[3].skip), int(Skip::NoEpr));
     CHECK_COND(r.any());
-    CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# not allowed");
+    CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# optional");
     CHECK_COND(txt(caps_word(Check::PdpAvs, r.f[1].bits)->text) == "15-20V want #");
     CHECK_COND(txt(caps_word(Check::PdpPps, r.f[2].bits)->text) == "# Prog barred");
     CHECK_COND(caps_word(Check::PdpEpr, 0) == nullptr);
     // Revision gating like the PDO order: a fail from a reported R3.2 on, else a note.
     for (std::size_t i = 0; i < 3; ++i) {
-        CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(Verdict::Fail));
+        CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(i == 0 ? Verdict::Unverified : Verdict::Fail));   // an optional voltage: a note
         CHECK_EQ(int(caps_verdict(r, i, rev(3, 1))), int(Verdict::Unverified));
         CHECK_EQ(int(caps_verdict(r, i, pd::Revision{})), int(Verdict::Unverified));
     }
@@ -487,6 +487,18 @@ void caps_rules_sbs() {
     CHECK_EQ(m.lo, 100);
     CHECK_EQ(m.hi, 0);
     CHECK_EQ(caps_meas(r, 1, rev(3, 1)).hi, kCapsNote);
+    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8);
+    // The optional note never hides a judged bit of the same check: 2 | 8 and 4 fail on R3.2, both bits kept, a note below it.
+    for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
+        CapsRules x = r;
+        x.f[0].bits = bits;
+        CHECK_EQ(caps_meas(x, 0, rev(3, 2)).hi, 0);
+        CHECK_EQ(int(caps_verdict(x, 0, rev(3, 2))), int(Verdict::Fail));
+        CHECK_EQ(int(caps_verdict(x, 0, rev(3, 1))), int(Verdict::Unverified));
+        CHECK_EQ(caps_meas(x, 0, rev(3, 2)).value, bits);
+    }
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 2 | 8)->text) == "max I want #");
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 4)->text) == "# not allowed");   // old cards: bit 4 still reads as before
     // The same charger as the rules want it passes at any revision.
     const auto good = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 5000), wpps(5000, 21000, 5000)});
     const CapsRules g = caps_rules({&good, nullptr, 100, 0, true});
@@ -544,6 +556,12 @@ void caps_rules_fixed_set() {
     r = caps_rules({&m40b, nullptr, 40, 0, false});
     check_find(r.f[0], 4, 4, 20);
     check_find(r.f[1], 2, 5, 15);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 2))), int(Verdict::Fail));   // a Table 3.1 voltage stays a fail
+    // 45 W (SCEDB) with a 20 V fixed PDO: Table 3.1 "-", a fail on R3.2.
+    const auto w45 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 2250)});
+    r = caps_rules({&w45, nullptr, 45, 0, false});
+    check_find(r.f[0], 4, 4, 20);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 2))), int(Verdict::Fail));
     // A current under min(3 A, Present PDP / V): 15 V 2 A beside 20 V 3.25 A.
     const auto low = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 2000), wf(20000, 3250)});
     check_find(caps_rules({&low, nullptr, 0, 0, false}).f[0], 2, 3, 60);
@@ -572,7 +590,7 @@ void caps_rules_epr() {
     const auto e = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000),
                         wf(28000, 5000), weavs(15000, 28000, 140)});
     CapsRules r = caps_rules({&s, &e, 100, 140, true});
-    check_find(r.f[0], 4, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5)
+    check_find(r.f[0], 8, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5): a note
     CHECK_EQ(int(r.f[1].skip), int(Skip::NoAvs));
     check_find(r.f[2], 1, 6, 9);
     check_find(r.f[3], 0, 0, 0);

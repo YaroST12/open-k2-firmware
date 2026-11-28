@@ -402,6 +402,7 @@ static void test_caps_rule_words() {
     CHECK_COND(word(sc::Check::PdpAvs, 8 | 4, 65) == "9-15V want 3.25A");   // the lowest bit names the cell
     CHECK_COND(word(sc::Check::PdpFixed, 2, 44) == "max I want 2.2A");
     CHECK_COND(word(sc::Check::PdpFixed, 4, 12) == "12V not allowed");
+    CHECK_COND(word(sc::Check::PdpFixed, 8, 12) == "12V optional");
     CHECK_COND(word(sc::Check::PdpFixed, 1, 20) == "no 20V fixed");
     CHECK_COND(word(sc::Check::PdpPps, 1, 9) == "9V Prog barred");
     CHECK_COND(word(sc::Check::PdpEpr, 8, 140) == "AVS PDP want 140W");

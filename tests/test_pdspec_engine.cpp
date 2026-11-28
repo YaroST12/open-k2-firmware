@@ -1275,9 +1275,9 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(e.agg(Check::PdoOrder).worst, kOrdAvsPps);
         CHECK_EQ(int(e.agg(Check::PdoOrder).a), 7);
         CHECK_EQ(int(e.agg(Check::PdoOrder).b), 0x32);
-        // The caps power rules on the same revision: 12 V not allowed, a 9 V Prog at 60 W; the AVS matches its fixed PDOs, no EPR.
-        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Fail);
-        CHECK_EQ(e.agg(Check::PdpFixed).worst, 4);
+        // The caps power rules on the same revision: 12 V optional (a note), a 9 V Prog at 60 W; the AVS matches its fixed PDOs, no EPR.
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
+        CHECK_EQ(e.agg(Check::PdpFixed).worst, 8);
         CHECK_EQ(int(e.agg(Check::PdpFixed).a), 3);
         CHECK_EQ(int(e.agg(Check::PdpFixed).b), 12);
         CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
@@ -1286,7 +1286,7 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(int(e.agg(Check::PdpPps).a), 6);
         CHECK_COND(verdict(e, Check::PdpEpr) == Verdict::Skip);
         CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
-        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpFixed).weight + def(Check::PdpPps).weight));
+        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpPps).weight));
     }
     for (const bool answers : {true, false}) {   // R3.1, or no answer: a note
         Sim m;
@@ -1353,7 +1353,7 @@ void pdo_order_on_the_source_revision() {
         drive(m, e);
         CHECK_EQ(m.rev_asks, 1);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
-        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Fail);
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);   // 12 V optional: a note even on R3.2
         CHECK_COND(e.agg(Check::PdpAvs).skip == Skip::NoAvs);
         CHECK_COND(e.agg(Check::PdpPps).skip == Skip::NoPps);
     }

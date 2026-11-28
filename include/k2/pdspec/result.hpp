@@ -173,6 +173,8 @@ constexpr const char* order_name(std::int32_t bits) {
 // are R3.2 rules here: below a reported R3.2 the check is a note (hi = kCapsNote). No bit set reads kCapsPass.
 inline constexpr std::size_t kCapsChecks = 4;
 inline constexpr std::int32_t kCapsNote = 0xFF;
+// The bits that read a note at every revision (the highest of their check, so any other bit still fails it; old data never set them).
+constexpr std::int32_t caps_soft(Check c) { return c == Check::PdpFixed ? 8 : 0; }
 struct CapsWord {
     Check check;
     std::uint8_t bit;
@@ -182,7 +184,8 @@ struct CapsWord {
 inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpFixed, 1, 'V', K2_P("no # fixed")},          // a voltage Table 3.1 requires at the Max PDP is missing
     CapsWord{Check::PdpFixed, 2, 'A', K2_P("max I want #")},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
-    CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed")},       // a fixed voltage the Max PDP has no place for (Table 3.1 "-", 3.2.5.1)
+    CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed")},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
+    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional")},          // an optional fixed voltage 3.2.5.1 bars (> 9 V, above the top, EPR): a note
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed")},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #")},         // 15 V at a Max PDP up to 45 W, else 20 V
     CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #")},         // the 9-15 V current = the 15 V fixed PDO's

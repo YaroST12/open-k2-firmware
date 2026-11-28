@@ -199,7 +199,12 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
             else { s.put(measured ? "-" : K2_P("not judged")); color = kDim; }
             return;
         case 3:
-            if (c.detailed()) s.put_u32(c.n);
+            if (c.detailed()) {
+                s.put_u32(c.n);
+                // A caps check failed on a judged bit that names the cell; its always-note bit (an optional voltage) is listed here.
+                const std::int32_t soft = is_caps(check) ? sc::caps_soft(static_cast<sc::Check>(check)) : 0;
+                if ((c.value & soft) && (c.value & ~soft)) s.put(K2_P(", 1 note"));
+            }
             else { s.put(measured ? "-" : "0"); if (measured) color = kDim; }
             return;
         case 4: s.put_u32(c.fails); color = c.fails && judged ? kCaution : kText; return;
