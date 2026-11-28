@@ -22,13 +22,14 @@ namespace k2 {
 
 // Host-tested text. A card is named by its user name, else "VID:PID", else "#" + fingerprint.
 void cards_title_text(const report_card::Card &c, StrBuf<24> &out);
-// The open list row's note line (at most 30 characters): the full title and the boot counter, "Anker 735  boot 4".
-void cards_note_text(const report_card::Card &c, StrBuf<32> &out);
 // A card with a PD Spec section (report_card::hw::has_spec): the test part is there when the card holds test results (cards_has_test).
-// The note carries both tallies, "T 5P 1~ 2F  S 34P 2F 5sk" (the full name is in the card); the list tail is "T+S", or "S" with no test.
+// List row: two icons (kit::Verdict values, T then S; None = that kind never ran) and the focused row's note "T: 5/0/0  S: 25/2/18".
 bool cards_has_test(const report_card::Card &c);
 void cards_spec_counts(const std::uint8_t *wire, unsigned (&n)[3]);   // pass, fail, skip of a section's wire
-void cards_spec_note_text(const report_card::Card &c, const unsigned (&n)[3], StrBuf<32> &out);
+unsigned cards_spec_unverified(const std::uint8_t *wire);   // checks left unverified (the amber of the S icon)
+// `spec_wire` null = the card has no PD Spec section.
+void cards_tail_icons(const report_card::Card &c, const std::uint8_t *spec_wire, std::uint8_t (&icon)[2]);
+void cards_tally_note_text(const report_card::Card &c, const unsigned (*spec)[3], StrBuf<32> &out);   // spec: pass, fail, skip or null
 // One PPS/AVS range, without its algorithm label: "3.3-21V" (volts from 100 mV units).
 void cards_range_text(const report_card::Range &r, StrBuf<32> &out);
 // Advertised current, 50 mA steps: "3A", "1.5A"; empty when unknown (0).
@@ -42,9 +43,6 @@ void cards_fold_text(const report_card::Card &c, const report_card::Range &r, St
 // The cause on the PD fixed row when nothing passed and no target is stored (22 cells): the group's reason, or "see detail"
 // when the words are longer (the group's detail screen carries them in full).
 void cards_pd_why_text(const report_card::GroupResult &r, StrBuf<24> &out);
-// The row summary, in the badge tones of report_card::tone (the Results grid's table): "2P 1~ 1F" = rows passed, partly (capped
-// or stopped), failed. Protocols the charger never answered are grey and not counted. Empty when nothing was tested.
-void cards_summary_text(const report_card::Card &c, StrBuf<12> &out);
 // One protocol group: the cell of the two column grid ("12V x20V": highest passing, first failing target; "5V only":
 // handshake level) and the PD row's "max 20V" / "fail 28V".
 void cards_group_cell_text(const report_card::GroupResult &r, StrBuf<16> &out);
@@ -206,7 +204,7 @@ private:
     // What the visible list rows draw, slot index % kRowSlots, keyed by card number: a paint (and each screenshot strip)
     // reads no card. Cleared by refresh() and by a store write (generation).
     static constexpr int kRowSlots = 10;
-    struct RowCache { uint16_t no; uint8_t state; char text[24]; char tail[12]; };
+    struct RowCache { uint16_t no; uint8_t icon[2]; char text[24]; };
     std::array<RowCache, kRowSlots> row_cache_{};
     uint16_t note_no_ = 0;          // the card note_text_ belongs to (the focused row's note)
     char note_text_[32] = {};

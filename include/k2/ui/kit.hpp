@@ -32,6 +32,7 @@ constexpr int16_t kFocusExtra = 14;       // the focused row opens to kRowH + kF
 constexpr int16_t kNoteDy = 24;           // note line top, from the row top
 constexpr int16_t kMarkX = 8, kMarkSize = 12;
 constexpr int16_t kTextX = 28;            // row text left edge in a list whose rows carry markers
+constexpr int16_t kTailIconX1 = 186, kTailIconX0 = 172;   // the two tail verdict markers (12 px each, 2 px apart, right edge kTailX)
 constexpr int16_t kTailX = 198;           // right edge of a row's value, count or chevron (208 px canvas)
 constexpr int kTailGap = 2;               // gap between a title and the value / chevron beside it
 constexpr int16_t kNoteMaxPx = 174;       // note box: x28 .. 202 (29 chars of font 12); the floor every note must fit
@@ -211,6 +212,8 @@ struct RowSpec {
     bool tail_yields = false;    // the tail is a hint: it is left out when `text` would not fit beside it (the text then runs up to the scroll lane)
     bool section_before = false; // draw a 2 px kRule divider at the top of this row (separating a pinned top section)
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
+    bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
+    uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
 };
 constexpr int16_t kCol2X = 104;
 // The run of `s` that starts at `at`: a quantity (digits, '.', '-' and its V, A or W: `unit` = that letter) or the plain text up

@@ -49,24 +49,17 @@ static void test_text() {
     cards_title_text(c, s);
     CHECK_STR(s.view().data(), "Anker 735");
     StrBuf<32> n;
-    cards_note_text(c, n);                       // the open list row's note: the full name and the boot counter
-    CHECK_STR(n.view().data(), "Anker 735  boot 4");
-
     c = make_card(0x1A2B3C4D, nullptr, 0x0B05, 0x1234);
     s.clear(); cards_title_text(c, s);
     CHECK_STR(s.view().data(), "0B05:1234");
     c = make_card(0x1A2B3C4D, nullptr);
     s.clear(); cards_title_text(c, s);
     CHECK_STR(s.view().data(), "#1A2B3C4D");
-    c = make_card(0x1A2B3C4D, "Baseus CJ-27 Pro");   // 2026-11-02: was cut to "Baseus CJ" and touched the boot column
+    c = make_card(0x1A2B3C4D, "A very long name 20ch");   // stored 20 characters long: the list row's name box holds it uncut
+    s.clear(); cards_title_text(c, s);
+    CHECK_EQ(int(s.view().size()), 20);
+    CHECK_EQ(int(s.view().size() * kSmall.adv <= size_t(kit::kTailIconX0 - 4 - kit::kMarkX)), 1);
     c.boots = 27;
-    n.clear(); cards_note_text(c, n);
-    CHECK_STR(n.view().data(), "Baseus CJ-27 Pro  boot 27");
-    c = make_card(0x1A2B3C4D, "A very long name 20ch");
-    c.boots = 123456;                            // the counter is clamped; the note stays inside its 30 cells
-    n.clear(); cards_note_text(c, n);
-    CHECK_EQ(n.view().size() <= 30, 1);
-    CHECK_STR(n.view().data(), "A very long name 20c  boot 999");   // names are stored 20 characters long
 
     c = make_card(0x1A2B3C4D, nullptr, 0x0B05, 0x1234);
     StrBuf<32> t;
@@ -90,13 +83,24 @@ static void test_text() {
     CHECK_EQ(int(m.view().size()), 0);
     m.clear(); cards_range_status_text(fh, fh.range[1], m);
     CHECK_STR(m.view().data(), "caps 19.4V");
-    StrBuf<12> sm;
-    cards_summary_text(fh, sm);
-    CHECK_STR(sm.view().data(), "2P 1~");                        // never "2P 9F": the unanswered protocols are not failures
-    sm.clear(); cards_summary_text(rc::Card{}, sm);
-    CHECK_EQ(int(sm.view().size()), 0);
-    sm.clear(); cards_summary_text(c, sm);                      // make_card: PD, AVS pass, PPS fails at 13 V (a pass + fail), QC2 pass, QC3 never answered
-    CHECK_STR(sm.view().data(), "3P 1~");
+    // The list row's icons: T from the test (red any fail, amber any caution, green, grey = never run); no spec section = S grey.
+    using V = kit::Verdict;
+    std::uint8_t ic[2];
+    cards_tail_icons(fh, nullptr, ic);
+    CHECK_EQ(int(ic[0]), int(V::Partial)); CHECK_EQ(int(ic[1]), int(V::None));   // never red: the unanswered protocols are not failures
+    cards_tail_icons(rc::Card{}, nullptr, ic);
+    CHECK_EQ(int(ic[0]), int(V::None)); CHECK_EQ(int(ic[1]), int(V::None));
+    cards_tail_icons(c, nullptr, ic);                           // make_card: PPS fails at 13 V (a capped, amber row), QC3 never answered
+    CHECK_EQ(int(ic[0]), int(V::Partial));
+    rc::Card bad = c;
+    bad.group[0] = {rc::GV::Fail, 0, 0, uint8_t(ct::Reason::Timeout)};
+    cards_tail_icons(bad, nullptr, ic);
+    CHECK_EQ(int(ic[0]), int(V::Fail));
+    StrBuf<32> tn;
+    cards_tally_note_text(fh, nullptr, tn);
+    CHECK_STR(tn.view().data(), "T: 3/0/6");                    // a caution counts as a pass; the 6 unanswered protocols are skips
+    tn.clear(); cards_tally_note_text(rc::Card{}, nullptr, tn);
+    CHECK_EQ(int(tn.view().size()), 0);
 
     // A voltage fold on a range that failed nothing is a caution: the row says what it fell to, the sheet carries the word and the
     // note in full (26 cells, under its key), the summary counts it with the amber rows.
@@ -110,8 +114,8 @@ static void test_text() {
     CHECK_STR(fn.view().data(), "folds to 19.4V above 19.9V");
     fn.clear(); cards_fold_text(fold, fold.range[1], fn);       // no fold stored on the PPS range
     CHECK_EQ(int(fn.view().size()), 0);
-    sm.clear(); cards_summary_text(fold, sm);
-    CHECK_STR(sm.view().data(), "1P 2~");
+    cards_tail_icons(fold, nullptr, ic);
+    CHECK_EQ(int(ic[0]), int(V::Partial));
     CardSheet sheet;
     cards_sheet(fold, true, 0, sheet);
     CHECK_STR(std::string(sheet.row[0].line[0]).c_str(), "Caution");
@@ -208,22 +212,6 @@ static void test_text() {
     t.clear(); cards_stats_text(c, t);
     CHECK_STR(t.view().data(), "run 255 boot 99999 x255");   // 25 cells: the resume count no longer fits
     CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);
-    // The open list row's note: the boot of the latest repeat, inside 30 cells even with the longest name.
-    rc::Card d = make_card(0x1A2B3C4D, "Anker 735");
-    d.times = 3; d.last_boots = 9;
-    n.clear(); cards_note_text(d, n);
-    CHECK_STR(n.view().data(), "Anker 735  x3 boot 9");
-    d = make_card(0x1A2B3C4D, "A very long name 20ch");   // stored 20 characters long
-    d.times = 2; d.last_boots = 5;
-    n.clear(); cards_note_text(d, n);
-    CHECK_STR(n.view().data(), "A very long name 20c  x2 b5");
-    d.times = 255; d.last_boots = 12345;
-    n.clear(); cards_note_text(d, n);
-    CHECK_EQ(n.view().size() <= 30, 1);
-    CHECK_STR(n.view().data(), "A very long name 20c  x255");
-    d.times = 1;   // seen once: the note is the old one
-    n.clear(); cards_note_text(d, n);
-    CHECK_STR(n.view().data(), "A very long name 20c  boot 4");
     c.times = 1; c.last_boots = 0;
     c.runs = 3; c.boots = 4; c.resumed = 0; c.cable.flags = 0;
     t.clear(); cards_id_text(c, t);
@@ -357,18 +345,36 @@ static void test_spec_text() {
     CHECK_EQ(n[0], 30u); CHECK_EQ(n[1], 2u); CHECK_EQ(n[2], 5u);
     rc::Card c = make_card(0x1A2B3C4D, "Anker 735");
     CHECK_EQ(cards_has_test(c), true);
+    using V = kit::Verdict;
     StrBuf<32> s;
-    cards_spec_note_text(c, n, s);
-    CHECK_STR(s.view().data(), "T 3P 1~  S 30P 2F 5sk");   // make_card: the PD fixed group, QC2 and a range pass; QC3 fails
-    unsigned only[3] = {41, 0, 0};
+    cards_tally_note_text(c, &n, s);
+    CHECK_STR(s.view().data(), "T: 4/0/2  S: 30/2/5");   // make_card: PD, QC2, a range and a capped range count as passes; QC3 and AFC are skips
+    const unsigned only[3] = {41, 0, 0};
     c = rc::Card{};
     CHECK_EQ(cards_has_test(c), false);
-    s.clear(); cards_spec_note_text(c, only, s);
-    CHECK_STR(s.view().data(), "S 41P");
-    unsigned worst[3] = {99, 99, 99};
+    s.clear(); cards_tally_note_text(c, &only, s);
+    CHECK_STR(s.view().data(), "S: 41/0/0");               // a missing section is left out
+    const unsigned worst[3] = {999, 999, 999};
     c = make_card(1, "x");
-    s.clear(); cards_spec_note_text(c, worst, s);
-    CHECK_EQ(s.view().size() <= 30, true);
+    s.clear(); cards_tally_note_text(c, &worst, s);
+    CHECK_EQ(s.view().size() <= 32, true);
+    CHECK_EQ(int(s.view().size() * kLabelFont.adv <= size_t(kit::note_max_px(kit::kMarkX))), 1);
+    // S icon: red any fail; amber any unverified (skips alone stay green); green.
+    std::uint8_t ic[2];
+    const auto w_fail = spec_wire(30, 2, 5), w_skip = spec_wire(30, 0, 5);
+    cards_tail_icons(c, w_fail.data(), ic);
+    CHECK_EQ(int(ic[1]), int(V::Fail)); CHECK_EQ(int(ic[0]), int(V::Partial));
+    cards_tail_icons(rc::Card{}, w_skip.data(), ic);
+    CHECK_EQ(int(ic[1]), int(V::Pass)); CHECK_EQ(int(ic[0]), int(V::None));
+    specsec::ToolResult ur;
+    ur.end = specsec::End::Done;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i)
+        ur.cells[i] = specsec::make_cell(i == 3 ? sc::Verdict::Unverified : sc::Verdict::Pass, sc::Skip::None, 0);
+    specsec::ToolWire uw{};
+    specsec::to_wire(ur, uw);
+    CHECK_EQ(cards_spec_unverified(uw.data()), 1u);
+    cards_tail_icons(rc::Card{}, uw.data(), ic);
+    CHECK_EQ(int(ic[1]), int(V::Partial));
 }
 
 // A section from a check that failed over 255 times shows the true count; a v2 section shows the byte it has.
@@ -774,6 +780,46 @@ static void test_storage_off() {
     k2_stub_rings_off = false;
 }
 
+// K2_DUMP=dir: the Charger results list with the T and S icons, four cards (T+S both red, T only amber, S only green, a 20-character
+// name with both) in every rotation, the first and the third row focused.
+static void test_dump_tails(const char *prefix) {
+    const char *dir = std::getenv("K2_DUMP");
+    if (!dir) return;
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::Card d = make_card(0x44444444, "A very long name 20ch");
+    CHECK_EQ(int(rc::hw::put(d)), int(rc::Err::Ok));
+    CHECK_EQ(int(rc::hw::put_spec(d, spec_wire(41, 0, 3))), int(rc::Err::Ok));
+    rc::Card s{};
+    s.id = {0x33333333, 0x0B05, 0x5678};
+    s.num_pdos = 3;
+    rc::set_name(s, "Spec only");
+    CHECK_EQ(int(rc::hw::put_spec(s, spec_wire(41, 0, 0))), int(rc::Err::Ok));
+    rc::Card c = cardfx::fh22_full();
+    c.id.fp = 0x22222222;
+    rc::set_name(c, "Caution T");
+    CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+    rc::Card a = make_card(0x11111111, "Both fail");
+    a.group[0] = {rc::GV::Fail, 0, 0, uint8_t(ct::Reason::Timeout)};
+    CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
+    CHECK_EQ(int(rc::hw::put_spec(a, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+    uint32_t t = 60000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (int pick = 0; pick < 2; ++pick) {
+            Ui &ui = open_cards(t += 1000);
+            ui.set_rotation(rot, t += 50);
+            CHECK_EQ(ui.cards_page()->count(), 4);
+            for (int i = 0; i < pick * 2; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+            ui.tick(t += 200); ui.tick(t += 200);
+            for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/%s_f%d_r%u.panel", dir, prefix, pick * 2, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+    }
+    stub_cards_reset();
+}
+
 static void test_dump_renders() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
@@ -1029,6 +1075,7 @@ int main() {
     test_cards_source_draws_firmware_text_through_checked_helpers();
     test_mi_fact_text();
     test_dump_renders();
+    test_dump_tails("k2_tails");
     test_storage_off();
     return test_report("test_ui_cards");
 }
