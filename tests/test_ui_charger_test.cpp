@@ -32,6 +32,8 @@
 #include "k2/ui/blend.hpp"
 #include "k2/ui/spec_text.hpp"
 #include "k2/ui/run_layout.hpp"
+#include "k2/core/strpack.hpp"
+#include "k2/pd/pd_sink.hpp"
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/ui_viewport.hpp"
 #include <algorithm>
@@ -1701,6 +1703,46 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     check_text_at(kSmall, ty_measured, "--", kFaint, kBg, 76);
     dump_screen("skip_detail");
 }
+// Every EPR Enter_Failed reason (pd::epr_fail_name, refused outright or over a listed level) reads whole on the Detail page's Reason
+// row, in all four rotations (a cut fails the run); past 16 cells it is font 12 (21 cells). K2_DUMP: epr_reason2_detail[_rot<r>].
+static void test_epr_fail_reasons_fit_the_detail_page() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    const auto& r = ui.charger_test_results();
+    unsigned seen = 0;
+    for (const unsigned base : {unsigned(ct::kDetailEprFail), unsigned(ct::kDetailEprOfferedRefused)})
+        for (unsigned code = 0; code < (base == ct::kDetailEprFail ? 8u : 6u); ++code) {
+            for (const auto& s : r.steps()) {
+                auto& w = const_cast<ct::Step&>(s);
+                w.verdict = ct::Verdict::Skip; w.reason = ct::Reason::EprRefused; w.detail = uint8_t(base + code); w.measured_mv = 0;
+            }
+            top(ui, t); calm();
+            press(ui, Button::Ok); ui.tick(t += 100); calm();
+            CHECK_EQ(ui.charger_test_stage(), 7);
+            top(ui, t); calm();
+            press(ui, Button::Ok); ui.tick(t += 100); calm();
+            CHECK_EQ(ui.charger_test_stage(), 8);
+            char words[40];
+            const std::string_view want = k2::strpack::unpack(pd::epr_fail_name(uint8_t(code)), words);
+            for (const uint8_t rot : {0, 1, 2, 3}) {
+                ui.set_rotation(rot, t); calm();   // a cut in any rotation fails the run (K2_TRUNC_LOG)
+                if (code == 2 && base == ct::kDetailEprFail) {
+                    char name[40];
+                    std::snprintf(name, sizeof name, rot ? "epr_reason2_detail_rot%u" : "epr_reason2_detail", unsigned(rot));
+                    dump_screen(name);
+                }
+            }
+            ui.set_rotation(0, t); calm();
+            if (want.size() > runlay::kDetailValueCells)   // past 16 cells: font 12 from x76
+                check_text_at(kLabelFont, 44 + 3 * kit::kRowH + kit::row_text_y(kit::kRowH, kLabelFont.height), want, kText, kBg, runlay::kDetailValueX);
+            else check_text_at(kSmall, ty_reason(), want, kText, kBg, runlay::kDetailValueX);
+            ++seen;
+            press(ui, Button::Back); ui.tick(t += 100); calm();
+            press(ui, Button::Back); ui.tick(t += 100); calm();
+        }
+    CHECK_EQ(seen, 14u);
+}
 // The PD spec section of a Deep run (include/k2/chargertest/spec_section.hpp): one row per check after the unit rows, each a one-cell
 // VerdictCell with the worst value; OK opens the check's detail page, BACK returns to the row. The cells are set on the finished
 // run (the host stub has no pdspec engine run), including the extremes the quantised value can hold.
@@ -2195,6 +2237,40 @@ static void test_the_running_counter_counts_executed_rows_like_the_bar() {
     CHECK_EQ(checked > 3, true);
     CHECK_EQ(skips_seen > 0, true);   // the run did plan-time skips, or the check above proves nothing
 }
+// A PD kind the charger never offered (result_layout::never_offered: the "No offer" row) is no skip: the Results header's skip count
+// (and Running's strip) leaves it out (user, 2026-11-28); the row footers keep their own words.
+static void test_not_offered_steps_are_not_counted_as_skips() {
+    six_pdo_fixture();   // SPR only: the EPR and EPR AVS placeholders are never offered
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    ui.tick(t); t += 200; ui.tick(t); t += 200;
+    settle(ui, t);
+    const auto& r = ui.charger_test_results();
+    unsigned pass = 0, fail = 0, caution = 0, skip = 0, none = 0;
+    for (const auto& s : r.steps()) {
+        const bool c = result_layout::caution(s, r.sweep_view());
+        caution += c; pass += s.verdict == ct::Verdict::Pass && !c; fail += s.verdict == ct::Verdict::Fail;
+        if (result_layout::never_offered(s)) ++none;
+        else skip += s.verdict == ct::Verdict::Skip;
+    }
+    CHECK_EQ(none > 0, true);   // the fixture has placeholders, or the check below proves nothing
+    const unsigned n4[4] = {pass, caution, fail, skip};
+    const char* const words4[4] = {"pass", "caution", "fail", "skip"};
+    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols, chars = (pitch - 18) / kSmallAdvPx;
+    bool words = !caution;
+    for (int i = 0; words && i < cols; ++i) {
+        const int k = i < 1 ? i : i + 1;
+        words = int(std::to_string(n4[k]).size() + 1 + std::strlen(words4[k])) <= chars;
+    }
+    std::string want = std::to_string(skip);
+    if (words) want += " skip";
+    check_text_at(kSmall, 4, want, kDim, kBg, (cols - 1) * pitch + 16);
+}
 // The family Steps pages of a source that offers fixed 5/9/15/20 V, two PPS ranges, SPR AVS and EPR fixed 28 V, behind a converter
 // that follows every request (a clean PD-only run with the sweep on): every Results line opened, at the four rotations, plus the
 // list scrolled. K2_DUMP=dir writes dir/k2_fam_rot<r>_line<k>[_scrolled].panel (tools/panel2png.py makes the PNGs); without K2_DUMP
@@ -2372,7 +2448,8 @@ static void test_family_steps_scenes() {
             const std::string word = line_label(steps, view, k);
             const auto foot = result_layout::family_footer(word.c_str(), tally);
             const uint16_t tone = tally.fail || tally.caution ? kCaution : tally.pass || tally.listed ? kOk : kText;
-            if (rot == 0) CHECK_EQ(footer_shows(foot.view(), tone), true);   // the footer helper reads the panel as it is at rotation 0
+            // the "No offer" row reads its words, never a skip count (user, 2026-11-28)
+            if (rot == 0) CHECK_EQ(word == "No offer" ? footer_shows("Not offered by charger", kText) : footer_shows(foot.view(), tone), true);   // the footer helper reads the panel as it is at rotation 0
             char name[64];
             std::snprintf(name, sizeof name, "fam_rot%u_line%d", unsigned(rot), k);
             dump_screen(name);
@@ -2381,7 +2458,7 @@ static void test_family_steps_scenes() {
                 while (first > 0 && !ln[size_t(first)].head) --first;
                 int h = 0, n = 0;
                 if (row.pd) { first = k; h = line_h(ln[size_t(k)]); n = 2; }   // the PD block's header is the opened line alone
-                if (word == "Skipped" || word == "No reply") n = 2;   // a folded row has no header
+                if (word == "Skipped" || word == "No reply" || word == "No offer") n = 2;   // a folded row has no header
                 while (n < 2 && first + n < int(line_n) && ln[size_t(first + n)].row == ln[size_t(first)].row && (n == 0 || !ln[size_t(first + n)].head)) h += line_h(ln[size_t(first + n++)]);
                 int y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
@@ -3103,7 +3180,7 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(ui.charger_test_stage(), 6);
         const auto steps = ui.charger_test_results().steps();
         std::vector<int> owners(steps.size(), 0);
-        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0, skipped_rows = 0;
+        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0, skipped_rows = 0, none_rows = 0;
         unsigned dumped = 0;
         for (unsigned k = 0; k < 40; ++k) {
             top(ui, t); move(ui, k, t); settle(ui, t);
@@ -3117,6 +3194,31 @@ static void test_a_pd_line_opens_its_own_steps() {
                 const int i = ui.charger_test_step_index(r);
                 if (i < 0) break;
                 listed.push_back(size_t(i));
+            }
+            if (results_foot == "Not offered by charger") {   // user, 2026-11-28: the PD placeholders of kinds never offered, dim, never Skipped
+                ++none_rows;
+                CHECK_STR(steps_foot.c_str(), results_foot.c_str());
+                for (size_t i : listed) {
+                    CHECK_EQ(result_layout::never_offered(steps[i]), true);
+                    ++owners[i];
+                }
+                if (!(dumped & 1u << 6)) {
+                    dumped |= 1u << 6;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none", tag, unsigned(rot));
+                    dump_panel(name);
+                    press(ui, Button::Ok, t); settle(ui, t);   // its first step's Detail: NOT OFFERED, dim
+                    CHECK_EQ(ui.charger_test_stage(), 8);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_detail", tag, unsigned(rot));
+                    dump_panel(name);
+                    press(ui, Button::Back, t); settle(ui, t);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_results", tag, unsigned(rot));
+                    press(ui, Button::Back, t); settle(ui, t);
+                    dump_panel(name);
+                    continue;
+                }
+                press(ui, Button::Back, t); settle(ui, t);
+                continue;
             }
             if (results_foot.starts_with("Skipped:")) {   // the folded row: the PD steps no chip stands for, each with its reason
                 ++skipped_rows;
@@ -3170,6 +3272,12 @@ static void test_a_pd_line_opens_its_own_steps() {
                     const std::string word = std::string(alg == A::Pps ? "PPS" : alg == A::SprAvs ? "AVS" : "EPR AVS") + ": ";
                     CHECK_EQ(results_foot.starts_with(word), true);
                     CHECK_EQ(steps_foot.starts_with(word), true);
+                    // user, 2026-11-28: the reach first ("3.3-11V", no "reached"), then "n/m pass" whenever both fit the 27 cells
+                    unsigned np = 0, nl = 0;
+                    for (size_t i : listed) { np += steps[i].verdict == ct::Verdict::Pass; nl += steps[i].reason == ct::Reason::Advertised; }
+                    const std::string cnt = ", " + std::to_string(np) + "/" + std::to_string(listed.size() - nl) + " pass";
+                    CHECK_EQ(results_foot.find("reached") == std::string::npos, true);
+                    CHECK_EQ(results_foot.ends_with(cnt) || results_foot.size() + cnt.size() > 27 || np == 0, true);
                 } else {
                     ++fixed_lines;
                     for (size_t i : listed)   // exactly its chips: a fixed level that has one, never a skipped EPR level or a placeholder
@@ -3202,7 +3310,8 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(range_lines >= 3u, true);   // two PPS and the SPR AVS APDO (and the EPR AVS one with the EPR cable)
         CHECK_EQ(fixed_lines >= 1u, true);
         CHECK_EQ(epr_lines, mode == 0 ? 1u : 0u);
-        CHECK_EQ(skipped_rows, mode == 0 ? 0u : 1u);   // the placeholders of kinds not offered, the EPR levels over the cable
+        CHECK_EQ(skipped_rows, mode == 2 ? 1u : 0u);   // the EPR levels over the cable
+        CHECK_EQ(none_rows, mode == 1 ? 1u : 0u);      // the placeholders of kinds an SPR source never offered
         size_t pd_steps = 0, once = 0;
         for (size_t i = 0; i < steps.size(); ++i) {
             if (steps[i].group != ct::Group::Pd || steps[i].hunt) continue;
@@ -5748,8 +5857,8 @@ static void test_a_spec_point_is_judged_once_settled() {
     CHECK_EQ(bad_repaint, 0u);
 }
 // The PD spec stage walks every APDO of the list, also one the plan has no row for (PPS not picked): the point takes its PDO from the
-// source's list, so the limit reads the APDO's current (never "?A max") and the ladder keeps the APDO's range for the whole series (one
-// scale per APDO, not one per 20 mV point).
+// source's list, so the limit reads the APDO's current (never blank) and the ladder zooms on every point of the series (user,
+// 2026-11-28: the band stays readable; one scale per point).
 static void test_spec_points_without_pps_rows_take_the_apdo() {
     fixture();
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
@@ -5814,7 +5923,7 @@ static void test_spec_points_without_pps_rows_take_the_apdo() {
     CHECK_EQ(points > 20, true);      // the stage walked a PPS series, or the checks prove nothing
     CHECK_EQ(series > 20, true);
     CHECK_EQ(bad_limit, 0u);
-    CHECK_EQ(rescaled, 0u);
+    CHECK_EQ(rescaled >= series * 9 / 10, true);   // two points inside one latch beat share a scale
 }
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
@@ -6116,7 +6225,7 @@ static void ladder_rescales_by_row(int offset) {
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
     uint64_t prev_key = 0;
-    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0;
+    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0, zoom_checked = 0, bad_zoom = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         const ct::WalkLive w = r.walk_live();
@@ -6134,8 +6243,11 @@ static void ladder_rescales_by_row(int offset) {
         // a spec point is a row of its own: a fixed level by its level, a programmable one by its APDO (the axis spans its range)
         const ct::SpecPoint sp = r.spec_point();
         const bool lv = sp.what == ct::SpecWhat::Fixed || sp.what == ct::SpecWhat::Pps || sp.what == ct::SpecWhat::Avs;
-        const uint64_t spk = lv ? uint64_t(sp.pos) << 16 | (sp.what == ct::SpecWhat::Fixed ? sp.mv : 0u) : 0u;
-        const uint64_t key = uint64_t(r.index()) << 48 | spk << 8 | uint64_t(r.interlude()) << 4 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) | (r.sweep_live().active ? 8u : 0u);
+        // a sweep zooms on its set point (user, 2026-11-28): every point is a scale of its own, as is every programmable spec point
+        const uint64_t spk = lv ? uint64_t(sp.pos) << 16 | sp.mv : 0u;
+        const ctsweep::Live l2 = r.sweep_live();
+        const uint64_t key = uint64_t(r.index()) << 48 | spk << 8 | uint64_t(r.interlude()) << 4 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) |
+                             (l2.active ? 8u | uint64_t(l2.set_mv) << 32 : 0u);
         const unsigned rs = ui.charger_test_ladder_rescales();
         ++ticks;
         if (const kit::LadderModel *m = ui.charger_test_ladder(); m && !ui.painting()) {   // the scale's ends, labelled at the axis' ends
@@ -6146,6 +6258,16 @@ static void ladder_rescales_by_row(int offset) {
                 return text_at(kLabelFont, runlay::kLadderX + runlay::kLadLabelX, runlay::kLadderY + top, l.view(), kDim);
             };
             ++ends_checked;
+            if (l2.active && l2.set_mv) {   // the window around the point, the +-100 mV bracket readable: never the whole range
+                ++zoom_checked;
+                bad_zoom += m->hi_mv - m->lo_mv > 1000 || m->lo_mv >= l2.set_mv || m->hi_mv <= l2.set_mv;
+            }
+            // a programmable spec point too: a window of its level (vSrcNew x 2.4), never the APDO's range (the page may hold the last
+            // point's scale while a transition it times keeps the screen still, so only the span is checked)
+            if (lv && sp.what != ct::SpecWhat::Fixed && sp.mv) {
+                ++zoom_checked;
+                bad_zoom += m->hi_mv - m->lo_mv > 6800;   // the widest level window: 28 V x 5 % x 2.4 x 2 = 6.72 V; a 3.3-11 V range spans 8.5 V
+            }
             bad_ends += !end_label(m->hi_mv, kit::ladder_end_top(runlay::kLadderH, true)) || !end_label(m->lo_mv, kit::ladder_end_top(runlay::kLadderH, false));
             int16_t tops[kit::kLadderMarks];   // the marks' labels keep a line clear of both ends, in the portrait and the landscape height
             for (const int h : {int(runlay::kLadderH), int(runlay::kLadderH) * 208 / 240}) {
@@ -6155,7 +6277,8 @@ static void ladder_rescales_by_row(int offset) {
             }
         }
         if (key != prev_key) ++keys;
-        else within += rs != prev_rescales;
+        // a sweep point's or programmable spec point's scale follows its latched set point a beat later (the zoom check covers sweeps)
+        else within += rs != prev_rescales && !l2.active && !(lv && sp.what != ct::SpecWhat::Fixed);
         prev_key = key; prev_rescales = rs;
     }
     std::printf("[ladder] offset %d: %u ticks, %u row keys, %u rescales, %u within a row\n", offset, ticks, keys, prev_rescales, within);
@@ -6166,6 +6289,9 @@ static void ladder_rescales_by_row(int offset) {
     std::printf("[ladder] offset %d: end labels checked on %u ticks, %u wrong\n", offset, ends_checked, bad_ends);
     CHECK_EQ(ends_checked > 100, true);
     CHECK_EQ(bad_ends, 0u);
+    std::printf("[ladder] offset %d: sweep zoom checked on %u ticks, %u wrong\n", offset, zoom_checked, bad_zoom);
+    CHECK_EQ(zoom_checked > 20, true);
+    CHECK_EQ(bad_zoom, 0u);
 }
 static void test_the_ladder_rescales_only_at_a_row_change() { ladder_rescales_by_row(0); ladder_rescales_by_row(-1500); }
 // The window line on real Deep rows: a fixed row's bounds are absolute volts ("8.55" ... "9.45"), a PPS / AVS row's are offsets
@@ -8187,6 +8313,7 @@ int main() {
     test_results_cells_are_flat_fills();
     test_a_capped_range_reads_amber_and_says_how_far_it_got();
     test_a_pass_or_a_skip_reads_as_placeholders();
+    test_epr_fail_reasons_fit_the_detail_page();
     test_toasts_time_out();
     test_steps_rows_show_whole_labels();
     test_setup_lists_dim_at_ends();
@@ -8215,6 +8342,7 @@ int main() {
 #endif
     test_a_deep_run_lists_its_transitions_from_the_engine();
     test_the_running_counter_counts_executed_rows_like_the_bar();
+    test_not_offered_steps_are_not_counted_as_skips();
     test_family_steps_scenes();
     test_a_long_family_list_scrolls_under_its_header();
     test_a_voltage_fold_reads_as_a_caution();

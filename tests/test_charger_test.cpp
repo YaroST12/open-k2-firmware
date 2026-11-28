@@ -2886,8 +2886,8 @@ static void test_selected_skip_without_operations() {
         CHECK_EQ(s.pos + s.mv + s.ma + s.measured_mv + s.pdo, 0);
         CHECK_EQ(std::string_view(ct::explanation(s)).empty(), false);
     }
-    CHECK_STR(ct::explanation(r.steps()[0]), "No independent PD3.0 test");
-    CHECK_STR(ct::explanation(r.steps()[2]), "No independent PD3.2 test");
+    CHECK_STR(ct::explanation(r.steps()[0]), "no own PD3.0 test");
+    CHECK_STR(ct::explanation(r.steps()[2]), "no own PD3.2 test");
     CHECK_EQ(f.records.size(), 3); CHECK_EQ(f.pd_requests + f.fc_requests + f.releases, 0);
     CHECK_EQ(r.evidence().wire_rev, 2); CHECK_EQ(r.evidence().reported.rev_minor, 2);
     read_only(r, f);
@@ -3508,7 +3508,7 @@ static void test_epr_levels_follow_the_monitor_ceiling() {
                 CHECK_EQ(s.verdict == ct::Verdict::Skip, true);
                 CHECK_EQ(s.reason, ct::Reason::OverCap);
                 CHECK_EQ(s.detail, c.cap == 36000 ? ct::kDetailMonitor36 : ct::kDetailMonitor48);
-                CHECK_STR(ct::explanation(s), c.cap == 36000 ? "EPR: above K2's 36V monitor" : "EPR: above K2's 48V monitor");
+                CHECK_STR(ct::explanation(s), c.cap == 36000 ? "over K2's 36V monitor" : "over K2's 48V monitor");
             }
         }
         CHECK_EQ(seen, 3);
@@ -3583,7 +3583,7 @@ static void test_epr_entry_before_rows() {
             for (const auto& st : r.steps()) {
                 if (st.algorithm != A::Epr && st.algorithm != A::EprAvs) continue;
                 CHECK_EQ(st.verdict == ct::Verdict::Skip, true);
-                if (mode == 1) { CHECK_EQ(st.detail, ct::kDetailEprFail + 3); CHECK_STR(ct::explanation(st), "no EPR Capable bit in RDO"); }
+                if (mode == 1) { CHECK_EQ(st.detail, ct::kDetailEprFail + 3); CHECK_STR(ct::explanation(st), "no EPR bit in RDO"); }
                 if (mode == 7) { CHECK_EQ(st.detail, ct::kDetailEprFail + 1); CHECK_STR(ct::explanation(st), "cable not EPR capable"); }
                 if (mode == 2) CHECK_STR(ct::explanation(st), "EPR: cable not 50V 5A");
                 if (mode == 3) CHECK_STR(ct::explanation(st), "EPR: not offered");
@@ -3622,7 +3622,7 @@ static void test_epr_info_names_the_levels_without_an_epr_cable() {
         CHECK_EQ(s.verdict == ct::Verdict::Skip, true);
         CHECK_EQ(s.reason, ct::Reason::CableLimit);
         CHECK_EQ(s.detail, ct::kDetailEprOffered);
-        CHECK_STR(ct::explanation(s), "EPR offered: needs EPR cable");
+        CHECK_STR(ct::explanation(s), "offered, needs cable");
         mv28 += s.algorithm == A::Epr && s.mv == 28000 && s.pos == 8;
         mv36 += s.algorithm == A::Epr && s.mv == 36000 && s.pos == 9;
         mv48 += s.algorithm == A::Epr && s.mv == 48000 && s.pos == 10;
@@ -3717,13 +3717,13 @@ static void test_epr_info_with_no_epr_pdos_is_named_withheld() {
         if (s.detail != ct::kDetailEprWithheld) continue;
         ++withheld;
         CHECK_EQ(s.reason, ct::Reason::CableLimit);
-        CHECK_STR(ct::explanation(s), "EPR list withheld: cable-gated");
+        CHECK_STR(ct::explanation(s), "withheld: cable gate");
     }
     CHECK_EQ(withheld >= 2, true);
     for (const auto& s : r.steps()) {   // the final rows keep the source's own Enter_Failed word
         if (s.algorithm != A::Epr && s.algorithm != A::EprAvs) continue;
         CHECK_EQ(s.reason, ct::Reason::EprRefused); CHECK_EQ(s.detail, ct::kDetailEprFail + 2);
-        CHECK_STR(ct::explanation(s), "source failed to supply VCONN");
+        CHECK_STR(ct::explanation(s), "no VCONN from source");
     }
 }
 // With a fit cable the info list is not asked at all (the entry itself yields the EPR list): the old flow, unchanged.
@@ -3922,7 +3922,7 @@ static void test_avs_current_and_bad_offers() {
     ct::Runner ir(invalid); ir.start(invalid.caps, {.selected = ct::bit(A::SprAvs)}, invalid.in, true);
     invalid.tick(ir, 1000);
     CHECK_EQ(ir.steps()[0].reason, ct::Reason::UnsupportedOffer);
-    CHECK_STR(ct::explanation(ir.steps()[0]), "EPR AVS in an SPR slot");
+    CHECK_STR(ct::explanation(ir.steps()[0]), "EPR AVS in SPR slot");
     CHECK_EQ(invalid.pd_requests + invalid.fc_requests + invalid.releases, 0);
 }
 // UGREEN X865 (2026-11-04): the attach's first list has 6 PDOs; the SPR AVS APDO comes with the re-sent list 350 ms later,

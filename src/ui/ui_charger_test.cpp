@@ -207,12 +207,11 @@ unsigned entries(uint32_t mask) {
 // The footer's words for a D+/D- row skipped because the lines read open: both causes (a one-sided plug, a charge-only cable) in the footer's cells.
 constexpr std::string_view kLinesOpenFooter = "Open: flip or data cable";   // k2-plain: size() checked below
 static_assert(kLinesOpenFooter.size() <= static_cast<size_t>(kFooterCells), "the lines-open footer is wider than the footer line");
-const char* detail_name(const ct::Step& s) {
-    if (s.reason != ct::Reason::Request) return ct::explanation(s);
-    if (s.group != ct::Group::Pd) return fc::name(static_cast<fc::Fail>(s.detail));
-    return s.detail >= 128 ? pd::err_name(static_cast<pd::Err>(s.detail - 128)) :
-                            pd::result_name(static_cast<pd::SinkResult>(s.detail));
-}
+constexpr std::string_view kNotOfferedFooter = "Not offered by charger";   // k2-plain: size() checked below; the "No offer" row, never a skip
+static_assert(kNotOfferedFooter.size() <= static_cast<size_t>(kFooterCells), "the not-offered footer is wider than the footer line");
+// The footer pill paints font 12 in the 208 px body less 24 px: kFooterChars (27, the reach + counts bound) fits it (30 cells).
+static_assert(result_layout::kFooterChars * kLabelAdv <= 208 - 24, "a kFooterChars footer is wider than the footer pill");
+const char* detail_name(const ct::Step& s) { return ct::reason_words(s); }
 // A skipped or never-run step measured nothing worth showing: the voltage it carries is the source's idle level, not a reading.
 bool measured_shown(const ct::Step& s) {
     return s.measured_mv && s.verdict != ct::Verdict::Skip && s.verdict != ct::Verdict::Pending;
@@ -230,6 +229,7 @@ void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
 // by verdict, as it always counted. The sweep view is the Results grid's: a chip and its counts read one rule.
 struct Counts {
     unsigned pass = 0, fail = 0, skip = 0, caution = 0, listed = 0, adv = 0, total = 0;   // listed, adv: a Light run's listing (also in skip)
+    unsigned none = 0;   // never offered (result_layout::never_offered, the "No offer" row), also in skip: the headers' skip count leaves it out
 };
 // The Steps page's one filter: a PD line the steps behind its chips (`line`, result_layout::line_has), else the picked grid row (`row`,
 // result_layout::row_has) and one protocol family (`f`); no line, no row, no family: every step.
@@ -251,6 +251,7 @@ Counts counts(const ct::Runner& runner, const result_layout::CompactRow* row = n
         out.fail += s.verdict == ct::Verdict::Fail;
         out.listed += result_layout::noted(s);
         out.adv += result_layout::advertised(s);
+        out.none += result_layout::never_offered(s);
         out.skip += s.verdict == ct::Verdict::Skip;
     }
     return out;
@@ -2078,8 +2079,9 @@ kit::Verdict vmap(ct::Verdict v) {
 // amber too: vmap(Step) below.
 bool is_capped(const ct::Step& s) { return s.verdict == ct::Verdict::Fail && s.reason == ct::Reason::Capped; }
 // A Light run's listing is never a skip mark: a PD offer the source advertises wears the pass look, any other listing (LightLevel,
-// UFCS, SCP) is Noted: the same tones its chip wears.
+// UFCS, SCP) is Noted: the same tones its chip wears. A kind the charger never offered is None: dim, no strike.
 kit::Verdict vmap(const ct::Step& s, const ctsweep::View& view) {
+    if (result_layout::never_offered(s)) return kit::Verdict::None;
     return is_capped(s) || result_layout::caution(s, view) ? kit::Verdict::Partial : result_layout::advertised(s) ? kit::Verdict::Pass :
            result_layout::noted(s) ? kit::Verdict::Noted : vmap(s.verdict);
 }
@@ -2194,7 +2196,16 @@ static bool put_fold_footer(StrBufBase &f, const std::optional<ctsweep::RowView>
     return true;
 }
 
-static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, uint8_t pos) {
+// The reach, then the line's counts when both fit (result_layout::with_counts; user, 2026-11-28): "PPS: 3.3-11V, 38/39 pass".
+static FooterTone counted(StrBuf<32> &f, const Counts &c, FooterTone tone) {
+    const bool ran = c.pass || c.fail || c.caution;   // a listed or never-run range has nothing to count
+    const auto t = result_layout::with_counts(f.view(), c.pass + c.caution, ran ? c.total - c.listed : 0u);   // a caution passed its level
+    const bool shown = t.len > f.size();
+    f.clear();
+    f.put(t.view());
+    return shown && (c.fail || c.caution) && tone == FooterTone::Ok ? FooterTone::Caution : tone;
+}
+static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, uint8_t pos, const Counts &cnt) {
     const auto rc = result_layout::reach(runner.steps(), algo, pos);   // one line per APDO: its own reach
     // The APDO's deep sweep is part of this row: a fold it found takes the whole footer ("folds to 19.4V above 19.9V"), a lost
     // source or a clean range with a sweep names the sweep's peak; a range that fell short says how far (the full summary is the [SWEEP] log line).
@@ -2227,12 +2238,13 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         f.put(K2_P("peak "));
         f.put(std::string_view(v, ctsweep::format_mv(rw->sum.peak_mv, v))).put("V@");
         f.put(std::string_view(v, ctsweep::format_mv(rw->sum.peak_at_mv, v))).put_char('V');
-        return lost || dev ? FooterTone::Caution : FooterTone::Ok;
+        return counted(f, cnt, lost || dev ? FooterTone::Caution : FooterTone::Ok);
     }
-    f.put(result_layout::reach_footer(rc).c_str());
     using result_layout::Tone;
-    return rc.tone == Tone::Pass ? FooterTone::Ok : rc.tone == Tone::Partial || rc.tone == Tone::Fail ? FooterTone::Caution
-                                                                                                        : FooterTone::Info;
+    // a range that reached its whole span reads the span ("3.3-11V"), any other its words ("max 13V of 21V")
+    f.put(rc.tone == Tone::Pass && rc.lo_mv ? result_layout::reach_span(rc).c_str() : result_layout::reach_footer(rc).c_str());
+    return counted(f, cnt, rc.tone == Tone::Pass ? FooterTone::Ok : rc.tone == Tone::Partial || rc.tone == Tone::Fail ? FooterTone::Caution
+                                                                                                                       : FooterTone::Info);
 }
 
 #if K2_SPECROWS
@@ -2348,6 +2360,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         const auto &row = layout_.rows[r_idx];
         const char *lbl = result_layout::row_label(layout_, r_idx);
         if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 2) { f.put(kLinesOpenFooter); return FooterTone::Caution; }
+        if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 3) { f.put(kNotOfferedFooter); return FooterTone::Info; }
         if (row.kind == result_layout::CompactKind::Collapsed) {   // the counts its Steps page lists
             const auto pick = result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps());
             return put_counts(f, lbl, counts(s_.runner_, nullptr, -1, &pick));
@@ -2367,7 +2380,8 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             const char *word = result_layout::line_word(pick, s_.runner_.steps());
             if (pick.pos) {   // a range line: how far it reached
                 f.put(word).put(": ");
-                return range_footer(f, s_.runner_, result_layout::line_algorithm(pick, s_.runner_.steps()), pick.pos);
+                return range_footer(f, s_.runner_, result_layout::line_algorithm(pick, s_.runner_.steps()), pick.pos,
+                                    counts(s_.runner_, nullptr, -1, &pick));
             }
             return put_counts(f, word, counts(s_.runner_, nullptr, -1, &pick));
         }
@@ -2393,6 +2407,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
             if (chk != pdspec::Check::Count) return spec_footer(f, static_cast<int>(chk), specsec::slot_cell(s_.runner_.evidence().spec, *p, slot), false);
         }
+        if (const auto *pl = s_.picked_line(); pl && pl->none) { f.put(kNotOfferedFooter); return FooterTone::Info; }   // as its Results row
         if (s_.picked() || s_.picked_line()) return put_counts(f, s_.result_label_, c);
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
         if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
@@ -2602,13 +2617,16 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         if (focused) {
             const bool listing = result_layout::noted(s);   // a Light run's listing: LISTED / NOT RUN, no skip cause
             const bool caution = result_layout::caution(s, view);   // a voltage fold (CAUTION: folds back) or a tracking deviation (off 450mV)
-            row_note_.put(listing || caution ? result_layout::verdict_word(s, view) : ct::name(s.verdict));
+            const bool none = result_layout::never_offered(s);   // NOT OFFERED, no skip cause behind it
+            row_note_.put(listing || caution || none ? result_layout::verdict_word(s, view) : ct::name(s.verdict));
             char wk[28] = {};
             const bool walk = ct::caution_text(s, wk) != 0;   // "CAUTION: steps 100mV, not 20mV": the whole note, so no PDO suffix behind it
             if (result_layout::deviates(s, view)) { StrBuf<16> off; put_off(off, view, s); row_note_.put(": ").put(off.view()); }
             else if (walk) row_note_.put(": ").put(wk);
-            else if (caution || (!listing && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
-            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution)) row_note_.put(K2_P(" PDO #")).put_u32(s.pos);
+            else if (caution || (!listing && !none && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
+            // the PDO number only when the note keeps it whole: the reason words win
+            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution) && text_cells(row_note_.view()) + 6 + (s.pos > 9) <= static_cast<int>(kit::kNoteMaxPx / kLabelAdv))
+                row_note_.put(K2_P(" PDO #")).put_u32(s.pos);
             out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
         }
         break;
@@ -2693,7 +2711,9 @@ constexpr int16_t kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
 static_assert(kit::kBodyY + 5 * kit::kRowH <= kReviewRuleY && kReviewCellY + kReviewCellH <= kFooterY - 2,
               "Review: the table and START stack cleanly in 240 px");
 // The Detail table: under the verdict band (y 2..37), the value column at x76 (16 cells).
-constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, 76, 16, Align::Left};
+constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, runlay::kDetailValueX, runlay::kDetailValueCells, Align::Left};
+constexpr kit::KvLayout kDetSmall{44, kit::kRowH, 6, nullptr, &kLabelFont, runlay::kDetailValueX, runlay::kDetailSmallCells, Align::Left};
+static_assert(pd::kEprFailNameCells <= runlay::kDetailSmallCells, "an EPR Enter_Failed reason (pd::epr_fail_name) is wider than the Detail Reason row");
 
 [[gnu::noinline]] void put_clip_n(char *dst, size_t cap, std::string_view s) {
     const size_t n = std::min<size_t>(s.size(), cap - 1);
@@ -3084,22 +3104,22 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const ct::Step *st = shown_step(r, pt);
     const Win &wn = win_;   // latched with this model
     const ct::PassBand b = wn.b;
-    // A programmable spec point moves along its APDO like a sweep: the axis spans the APDO's range, the set point and its window
-    // move. A fixed one zooms on its level like a row.
+    // A sweep point and a programmable spec point zoom on their set point like a fixed row (user, 2026-11-28: the +-100 mV bracket
+    // stays readable); the range position is the phase line's. Each point is a scale of its own, painted as the rezoom diff.
     const bool spec = r.interlude() == ct::Interlude::Spec && st && st->mv;
     const pd::Pdo apdo = spec && st->pdo && st->algorithm != ct::Algorithm::Pd3Fixed && st->algorithm != ct::Algorithm::Epr ? pd::decode_pdo(st->pdo) : pd::Pdo{};
     const bool range = apdo.max_mv > apdo.min_mv;
     kit::LadderModel m = ladder_.model();
     uint32_t key = ladder_key(r);
-    if (spec) key = mix_u32(mix_u32(key, st->pos), range ? 0u : st->mv) | 1u;
+    if (spec) key = mix_u32(mix_u32(key, st->pos), static_cast<uint32_t>(wn.target)) | 1u;   // the latched level the scale is built from
+    else if (live.active) key = mix_u32(key, static_cast<uint32_t>(wn.target)) | 1u;
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
         lad_key_ = key;
         lad_base_ = w.active ? w.base_mv : -1;
         sc = runview::sweep_scale(plan_top_mv(r.steps()));
-        if (live.active) sc = runview::sweep_range_scale(live.lo_mv, live.hi_mv);
+        if (live.active && (wn.target <= 0 || b.hi < b.lo)) sc = runview::sweep_range_scale(live.lo_mv, live.hi_mv);
         else if (w.active) sc = runview::walk_scale(w.base_mv >= 0 ? w.base_mv : w.set_mv - w.n * w.step_mv, w.step_mv);
-        else if (range) sc = runview::sweep_range_scale(static_cast<int>(apdo.min_mv), static_cast<int>(apdo.max_mv));
         else if (b.hi >= b.lo) sc = runview::ladder_scale(wn.target, b);
     } else if (w.active && w.base_mv >= 0 && w.base_mv != lad_base_) {   // the base the walk measured: re-anchor once if it left
         lad_base_ = w.base_mv;
@@ -3117,9 +3137,10 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
             m.mv[k] = static_cast<uint16_t>(std::max(0, w.set_mv + (k - w.n) * w.step_mv));
             m.ink[k] = k < w.n ? kOk : k == w.n ? kFocus : kFaint;
         }
-    } else if (b.hi >= b.lo) {   // a sweep's set point moves along its range; a range with no target (VOOC) is a bracket alone
+    } else if (b.hi >= b.lo) {   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a bracket alone
         m.band_lo = b.lo;
         m.band_hi = b.hi;
+        if (live.active || range) m.dec = 2;   // 20 mV points and an 11.02 V top: one decimals setting for the whole row
         if (b.centred && wn.target > 0) {
             m.mv[0] = static_cast<uint16_t>(wn.target);
             m.ink[0] = kFocus;
@@ -3323,7 +3344,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip};
+    const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip - all.none};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
     const kit::Verdict fail_v = !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail;
@@ -3361,7 +3382,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
             t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
             pc = kCaution;
         } else {
-            runview::put_phase(t, r.state(), il, live.active, walk, sp);
+            runview::put_phase(t, r.state(), il, live.active, walk, sp, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
         }
         put_line(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
         t.clear();
@@ -3543,7 +3564,7 @@ void ChargerTestPage::paint_results() {
         grid_.init(c, runlay::kResGridY, kFooterY, &ChargerTestPage::result_row_fn, this);
         laid_ = true;
     }
-    const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip};
+    const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip - all.none};
     static constexpr const char *kWords4[4] = {"pass", K2_P("caution"), "fail", "skip"};
     const uint16_t ink4[4] = {kOk, kCaution, kError, kDim};
     const int cols = all.caution ? 4 : 3, pitch = c.w / cols, chars = (pitch - 18) / kSmallAdvPx;   // the text ends 2 px short of the next cell's rule
@@ -3725,7 +3746,11 @@ void ChargerTestPage::paint_detail() {
             break;
         }
         if (use_val) sv = val.view();
-        kit::kv_row(c, kDet, kit::kv_row_y(kDet, detail_step_ - 1), key, sv, col);
+        // firmware words (a cut fails the host gate); a Reason past 16 cells reads in font 12, the step chip's rule
+        char rb[40];
+        if (detail_step_ == 4) sv = strpack::unpack(sv, rb);   // packed words count their decoded cells
+        const bool small = detail_step_ == 4 && text_cells(sv) > runlay::kDetailValueCells;
+        kit::kv_row(c, small ? kDetSmall : kDet, kit::kv_row_y(kDet, detail_step_ - 1), key, sv, col, detail_step_ == 4);
         if (detail_step_ == 6) {
             gfx_fill(c, 0, kit::kv_row_y(kDet, 6), c.w, 1, kRule);
             laid_ = true;
