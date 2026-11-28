@@ -28,4 +28,9 @@ struct Out {
     [[gnu::noinline]] void dur(std::uint32_t ms);
 };
 
+// A VDM command by its spec name, <= 17 characters (key: SVID << 8 | command).
+const char* vdm_cmd(std::uint32_t key);
+// The EPR_Mode Enter Failed reason (the Data byte, USB PD R3.2 6.4.9 Table 6.28) in words, <= 29 characters.
+void epr_reason(Out& o, std::uint32_t why);
+
 }  // namespace k2::pd::diag::detail
