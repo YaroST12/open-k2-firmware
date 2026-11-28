@@ -275,7 +275,7 @@ page opens the share view. Bytes, little endian:
 | cell, per `n_cells`, in the tool's grid order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A pending or skipped cell ends here. Else `fails` u8, `present` u8 (bit0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b), then each present field: value, lo, hi as zigzag LEB128 of the i16 (the worst value and the limit, quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
 
 A cell the record has no entry for (a 41-cell record has none for the EPR AVS family) reads pending. The penalty is not carried: it is the
-check's weight times `fails`. A dense run is two parts, a typical one fits in one. `tools/k2_qr.py decode` prints the verdicts, the worst values,
+check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). There is no link form (no kind letter) for this type yet. `tools/k2_qr.py decode` prints the verdicts, the worst values,
 the per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`; the web twin is `decodePdSpecRecord` in
 `tools/web/k2proto.js`, held against the same golden bytes, `tests/fixtures/qrshare.tsv` rows `pdspec`, `pdspec_v1`).
 

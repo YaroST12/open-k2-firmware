@@ -211,6 +211,31 @@ void test_the_result_goes_on_the_card() {
     std::array<std::uint8_t, specsec::kToolWireBytes> again{};
     specsec::to_wire(back, again);
     CHECK_COND(again == want);
+    // The share record of the same run: end Done, no stop reason, the same meta, and one cell code per stored cell in the tool's order.
+    std::array<std::uint8_t, 700> share{};
+    const std::size_t sn = s.share_record(share);
+    CHECK_EQ(sn > 11, true);
+    CHECK_EQ(int(share[0]), int(back.meta.ver));
+    CHECK_EQ(int(share[1] & 0x7F), int(specsec::End::Done));
+    CHECK_EQ(int(share[2]), 0);
+    CHECK_EQ(int(share[3] | share[4] << 8), int(back.meta.families));
+    CHECK_EQ(int(share[10]), int(specsec::kToolCells));
+    {
+        std::size_t o = 11;
+        const auto leb = [&] { while (o < sn && (share[o] & 0x80)) ++o; ++o; };
+        for (std::size_t i = 0; i < specsec::kToolCells && o < sn; i++) {
+            const specsec::Cell c = back.cells[i];
+            CHECK_EQ(int(share[o]), int(c.code));
+            ++o;
+            if (!c.measured()) continue;
+            CHECK_EQ(int(share[o++]), int(c.fails));
+            const std::uint8_t pres = share[o++];
+            for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();
+            if (pres >> 3 & 1) leb();
+            o += (pres >> 4 & 1) + (pres >> 5 & 1);
+        }
+        CHECK_EQ(o, sn);
+    }
     // A second run replaces the section on the same card.
     CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));

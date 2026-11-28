@@ -309,6 +309,15 @@ static void test_pdspec() {
     CHECK(!wr.empty() && wr.size() <= qs::kMaxRecord);
     specsec::ToolResult wb;
     CHECK(pdspec_unpack(wr, wb) && wb.same(worst));
+    // What the Share view can hold is the share buffer (one code's 659 B, ShareRecord::kBuffer): a run of every cell measured at the
+    // widths the grid really has (values, limits and counts of two bytes) fits it; the all-wide synthetic worst above (827 B) does not.
+    specsec::ToolResult dense = worst;
+    for (auto& c : dense.cells) { c.value = 8000; c.lo = -8000; c.hi = 8000; c.n = 8000; }
+    const Bytes dr = pdspec_record(dense);
+    CHECK(!dr.empty() && dr.size() <= qs::records::kMaxCardDeepV2);
+    CHECK(wr.size() > qs::records::kMaxCardDeepV2);
+    Bytes share(qs::records::kMaxCardDeepV2);
+    CHECK_EQ(qs::records::pdspec(worst.meta, worst.end, worst.why, worst.unconfirmed, specsec::kToolCells, pdspec_cell_at, &worst, share), 0u);
 }
 
 static std::vector<Fixture> fixtures() {

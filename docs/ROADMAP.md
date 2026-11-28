@@ -1559,7 +1559,9 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   cable fails, an EPR flag behind one is a note); an EPR-flagged source behind an EPR cable is asked EPR_Get_Source_Cap and `pdp_epr` judged on the real list; the EPR AVS
   walk is its own family; a family mask (R2.0..R3.3 caps, Fixed, PPS, AVS, EPR AVS, Timeouts, Hard Reset) is an engine input; a self-powered K2 skips the VBUS-cutting checks
   ("self-powered"). Result: `PSC3` blob, tool wire v2, 48 checks in 7 groups; `PSC1`/`PSC2`/wire v1 and old cards still decode (gold fixtures
-  `tests/fixtures/pdspec/`). The result shares through the Share view's K2 data frame (type 9 PDS, Long OK on Results, 1-2 parts; no one-code web link form: a dense record is over the 659 B link limit, and no web page reads the record yet, `decodePdSpecRecord` is a library call); `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
+  `tests/fixtures/pdspec/`). The result shares through the Share view's K2 data frame (type 9 PDS, Long OK on Results, 1-2 parts, LZ4 when it saves a
+  quarter). It has no one-code link form yet (no kind letter, no web page view; `decodePdSpecRecord` is a library call); the share buffer is 659 B, so only
+  an all-wide synthetic run (827 B) says "Too big to share"; `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
   decoder show the per-family summary (counts, worst, penalty, notes, revision, cable). Not done here: the device UI for family / cable pick and the family
   summary (a later branch; today's pages start every family on the EPR cable), warm-start cable arming (see Specified work). Check on K2: Tools > PD Spec on the
   UGREEN X865 (`pd attach` first), Long OK on Results opens the share; `k2_remote pd-spec start --confirm --cable 3a` fails an offer over 3 A.
