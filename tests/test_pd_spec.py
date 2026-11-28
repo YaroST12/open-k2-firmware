@@ -393,9 +393,9 @@ class Cli(unittest.TestCase):
         self.assertEqual(kr.parse_families("fixed,epr-avs,caps"), 0x8000 | 1 | 0x80 | 0x1F00)
         self.assertEqual(kr.parse_families("r32,r33"), 0x8000 | 0x800 | 0x1000)
         self.assertEqual(kr.parse_families("0x9fff"), 0x9FFF)
-        self.assertEqual([kr.parse_cable(c) for c in (None, "off", "3A", "5a", "epr", "vendor:2", "saved:3", "7")], [0, 1, 2, 3, 4, 18, 67, 7])
+        self.assertEqual([kr.parse_pdspec_cable(c) for c in (None, "off", "3A", "5a", "epr", "vendor:2", "saved:3", "7")], [0, 1, 2, 3, 4, 18, 67, 7])
         with self.assertRaises(SystemExit):
-            kr.parse_cable("usb4")
+            kr.parse_pdspec_cable("usb4")
         with self.assertRaises(SystemExit):
             kr.parse_families("0x2000")
         with self.assertRaises(SystemExit):
@@ -469,7 +469,7 @@ class Remote(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kr.pdspec_start(FakeLink(), families=0x2000, confirm=True)
         # the 1.4 form: op, families lo, flags, families hi, cable
-        kr.pdspec_start(l, families=0x8021, confirm=True, cable=kr.parse_cable("3a"))
+        kr.pdspec_start(l, families=0x8021, confirm=True, cable=kr.parse_pdspec_cable("3a"))
         self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0x21, kr.PSC_FLAG_CONFIRM, 0x80, 2]))
         kr.pdspec_start(l, confirm=True, cable=4)
         self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0, kr.PSC_FLAG_CONFIRM, 0, 4]))

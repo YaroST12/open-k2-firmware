@@ -4722,7 +4722,7 @@ def parse_families(text):
     return mask
 
 
-def parse_cable(text):
+def parse_pdspec_cable(text):
     """The presented cable: off, 3a, 5a, epr (default), vendor:N (built-in vendor identity N of the Cable list) or saved:N (saved clone
     N), or the raw pick number (pdspec kPick*)."""
     if text is None:
@@ -4803,7 +4803,7 @@ def cmd_pd_spec(link, a):
     if c == "status":
         return {"pdspec": pdspec_status(link)}
     if c == "start":
-        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_cable(a.cable))}
+        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable))}
     if c == "stop":
         return {"pdspec": pdspec_stop(link)}
     if c == "result":

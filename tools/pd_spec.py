@@ -137,7 +137,7 @@ def cmd_run(a):
                 return 2
             link.tap = frames.append
             try:
-                st = kr.pdspec_start(link, families, True, a.pps_full, kr.parse_cable(a.cable))
+                st = kr.pdspec_start(link, families, True, a.pps_full, kr.parse_pdspec_cable(a.cable))
             except kr.RemoteError as e:
                 print(f"start refused: {e}", file=sys.stderr)
                 return 2 if "busy" in str(e).lower() else 3
