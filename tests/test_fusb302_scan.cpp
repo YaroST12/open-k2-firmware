@@ -6127,6 +6127,23 @@ void test_bus_check_leaves_a_dead_chip_alone() {
     reset_world();
 }
 
+// Every wake that presents the Rd (unit_attach = `pd attach`, rd_for_run = the twin's and START's, reread_start = the wake press) ends in
+// the one inline guard: with a load downstream none of them puts an Rd on the line, whichever entry the caller picks.
+void test_inline_no_wake_entry_presents_rd() {
+    reset_world();
+    fusb302::set_inline(true);
+    g_log.clear();
+    fusb302::unit_attach(false);
+    CHECK_EQ(fusb302::rd_for_run_on(), false);
+    CHECK_EQ(fusb302::rd_for_run(true), false);
+    CHECK_EQ(fusb302::rd_for_run_on(), false);
+    CHECK_EQ(fusb302::reread_start(), false);
+    CHECK_EQ(fusb302::rd_for_run_on(), false);
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(int(sw0_rd()), 0);
+    fusb302::set_inline(false);
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
@@ -6140,6 +6157,7 @@ int main() {
     test_no_cable_scans_both_orientations_and_restores();
     test_vconn_needs_pc13_and_the_far_line();
     test_inline_gate_refuses_unconfirmed_vconn();
+    test_inline_no_wake_entry_presents_rd();
     test_sniff_never_touches_cc_or_vconn();
     test_failed_scan_restores_the_pre_scan_state();
     test_detach_on_cc_loss_after_500ms();

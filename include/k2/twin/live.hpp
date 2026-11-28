@@ -44,6 +44,7 @@
 
 #include "k2/chargertest/charger_test.hpp"
 #include "k2/pd/pd.hpp"
+#include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/ra_guard.hpp"
@@ -54,7 +55,7 @@
 
 namespace k2::twin::live {
 
-inline constexpr std::uint32_t kDarkMs = 10000, kDarkHoldMs = 300, kDetachQuickMs = 1500;   // the charger test's detach rule
+inline constexpr std::uint32_t kDarkMs = pd::kDetachDarkMs, kDarkHoldMs = pd::kDetachDarkHoldMs, kDetachQuickMs = pd::kDetachQuickMs;   // the charger test's detach rule (pd::DarkWait)
 inline constexpr std::uint32_t kCapsMs = 8000;      // attach -> the list and the 5 V contract
 inline constexpr std::uint32_t kWakeMs = 8000;      // Rd presented to a silent charger -> its list and the 5 V contract
 inline constexpr std::uint32_t kRequestMs = 5000;   // Request -> PS_RDY (the engine's own limits are shorter; this is the backstop)
@@ -189,7 +190,7 @@ public:
         n_ = static_cast<std::uint8_t>(std::min<std::size_t>(seqs.size(), order_.size()));
         for (std::size_t i = 0; i < n_; ++i) order_[i] = seqs[i];
         idx_ = 0;
-        never_dark_ = false;
+        dark_.reset();
         detached_ = false;
         restoring_ = false;
         impersonating_ = false;
@@ -325,7 +326,7 @@ private:
     void begin_attach(const Input& in) {
         detached_ = true;
         phase_at_ = in.now;
-        dark_since_ = 0;
+        dark_.begin(in.now);
         if (in.self_powered) {   // no detach for the charger to answer with a VBUS cut
             env_->hold();
             to_caps(in);
@@ -358,16 +359,7 @@ private:
     }
 
     void poll_dark(const Input& in) {
-        const std::uint32_t waited = in.now - phase_at_;
-        if (in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe0Mv) {
-            if (dark_since_ == 0) dark_since_ = in.now ? in.now : 1;
-        } else {
-            dark_since_ = 0;
-        }
-        const bool dark = dark_since_ != 0 && in.now - dark_since_ >= kDarkHoldMs;
-        const bool gave_up = waited >= (never_dark_ ? kDetachQuickMs : kDarkMs);
-        if (!dark && !gave_up) return;
-        if (!dark) never_dark_ = true;   // a source that never lets go (a USB-A port): later detaches do not wait long
+        if (!dark_.update(in.now, in.vbus_mv)) return;
         env_->attach();
         to_caps(in);
     }
@@ -507,8 +499,9 @@ private:
     std::uint8_t n_ = 0, idx_ = 0;
     Phase phase_ = Phase::Idle;
     Reason reason_ = Reason::Done;
-    bool never_dark_ = false, detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
-    std::uint32_t phase_at_ = 0, dark_since_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0;
+    pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
+    bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
+    std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0;
     pd::Choice want_{};
     Kind kind_ = Kind::None;
     std::uint16_t target_mv_ = 0;

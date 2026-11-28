@@ -318,15 +318,13 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
         present_cable(true);   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
     }
     if (!fusb302::rd_for_run(true)) { drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
-    wait_ = pd::VbusWait();
-    wait_.begin(now_ms);
+    wait_.begin(now_ms);   // the first attach scan is due at once
     wait_t0_ = now_ms;
-    wait_slow_ = now_ms - pd::kStartWaitSlowMs;   // the first attach scan is due at once
-    wait_retry_ = wait_paused_ = wait_woken_ = wait_hr_ = false;
+    wait_woken_ = wait_hr_ = false;
     gap_.cancel();   // a give-up's pending re-attach is over: this START owns the line
     wake_ = Wake::None;
     wait_blink_ = !cold;   // the Ra mode just detached a live source: some (power banks) stay dark until woken
-    wait_total_ = fusb302::caps().active_cc ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
+    wait_total_ = pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
     wait_families_ = families;
     wait_opts_ = opts;
     waiting_ = true;
@@ -337,9 +335,9 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
 
 void PdSpecSession::wait_abort() {
     if (!waiting_) return;
-    waiting_ = wait_paused_ = wait_retry_ = false;
+    waiting_ = false;
     wake_ = Wake::None;
-    wait_ = pd::VbusWait();
+    wait_.end();
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
     drop_cable();
@@ -373,7 +371,8 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
 // The Ra blink left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
 // the Rd as a plain sink after a clean gap (the Ra stays off, the armed spoof stays armed). One plain wake per START.
 void PdSpecSession::wake_plain(std::uint32_t now) {
-    wait_woken_ = wait_retry_ = true;   // the wake is the wait's one retry
+    wait_woken_ = true;
+    wait_.mark_retried();   // the wake is the wait's one retry
     K2LOG("[PDSPEC] wake plain (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
     fusb302::ra_set(false);
     fusb302::set_force_line(0);
@@ -386,11 +385,9 @@ void PdSpecSession::wake_plain(std::uint32_t now) {
 
 // The wait's clock again from `now`: a fresh VBUS wait, the attach scan due at once.
 void PdSpecSession::wait_restart(std::uint32_t now) {
-    wait_ = pd::VbusWait();
-    wait_.begin(now);
+    wait_.restart(now);
     wait_t0_ = now;
-    wait_slow_ = now - pd::kStartWaitSlowMs;
-    wait_total_ = fusb302::caps().active_cc ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
+    wait_total_ = pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
 }
 
 // The cable could not be shown: the run goes on with the cable rules off and says why (id "refused"), as a refused Ra does at the START.
@@ -467,18 +464,12 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             return;
         }
         if (wake_ == Wake::Cable && !cable_read_poll(now)) return;
-        if (wait_paused_) {           // the retry's Rd-off gap: the source sees a clean detach
-            if (!gap_.over(now)) return;
-            gap_.cancel();
-            wait_paused_ = false;
-            if (fusb302::rd_for_run(true)) {
-                wait_ = pd::VbusWait();
-                wait_.begin(now);
-                wait_slow_ = now - pd::kStartWaitSlowMs;
-            }
+        if (wait_.paused()) {         // the retry's Rd-off gap: the source sees a clean detach
+            if (!wait_.gap_over(now, gap_)) return;
+            if (fusb302::rd_for_run(true)) wait_.restart(now);
         }
         if (wait_.state() == State::Waiting) {
-            if (pd::start_wait_slow_due(now, wait_slow_)) { fusb302::attach_scan(); wait_slow_ = now; }
+            if (wait_.scan_due(now)) fusb302::attach_scan();
             const auto& caps = fusb302::caps();
             st = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
             // The warm re-attach switched the source off and it does not come back by itself (a power bank, hardware 2026-11-29: not for the
@@ -498,10 +489,9 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
                 if (cable_rearm(now)) return;
                 cable_refused();
             }
-            if (st == State::TimedOut && !wait_retry_) {   // a charger that reset right after the Rd gets one more attach
+            if (wait_.retry_due()) {   // a charger that reset right after the Rd gets one more attach
                 fusb302::rd_for_run_pause();
-                wait_retry_ = wait_paused_ = true;
-                gap_.begin(now);
+                wait_.pause(now, gap_);
                 return;
             }
         } else {

@@ -571,9 +571,8 @@ private:
     // The identity the next START presents lives in ctx_.cables (the list Tools -> Spoof shares), not here.
     ctcable::Choice run_cable_ K2_BSS_ZERO;        // the identity of the current / last run
     ctcable::Facts run_facts_ K2_BSS_ZERO;         // its VID / PID / limits, for the report card
-    pd::VbusWait wait_;              // Waiting: the VBUS / caps judgement
+    pd::StartWait wait_;             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry
     uint32_t wait_t0_ K2_BSS_INIT(0);               // when the press began the wait (the elapsed time on screen and in the log)
-    uint32_t wait_slow_ K2_BSS_INIT(0);             // the last attach scan (every pd::kStartWaitSlowMs)
     waitplus::PlusWatch plus_watch_;     // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
     pd::RdGap wait_gap_;                            // the Rd-off between the two attempts
     raguard::PeakWindow guard_;          // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
@@ -620,7 +619,6 @@ private:
     bool spoof_user_ K2_BSS_INIT(false);            // ... but the user had armed that very identity in Tools first: release_run leaves it armed
     bool dialog_ra_ K2_BSS_INIT(false);             // the dialog turned the Ra mode on (release_run turns it off)
     bool confirming_ K2_BSS_INIT(false);
-    bool wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);   // the second attempt is running / the Rd is off between the two
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
     // The planned re-attach (rdintent::plan_reattach): a self-powered START with a 6 A identity against a source whose offer the

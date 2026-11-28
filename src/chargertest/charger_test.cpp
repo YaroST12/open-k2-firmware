@@ -1340,7 +1340,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     session_ = in.session; resets_ = link_resets(in.pd);
     ceiling_done_ = false; ceil_ms_ = ceil_stop_ms_ = ceil_low_ms_ = 0; ceil_why_ = 0;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
-    never_dark_ = in.no_cc;   // a port with no CC does not go dark: the first detach is the short one too
+    dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
     own_rel_ = false; reann_ = 0;
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
@@ -2282,22 +2282,19 @@ void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
         // The K2 runs on this source's VBUS through its pinned Rd: CC is never opened. The boundary is only a bookkeeping step; the
         // next attach is a hold (Soft_Reset or PD-silent). legacy_active_ stays so the run's end gives the PD policy back.
-        attached_ = false; detached_ = true; hot_ = false; dark_ = dipped_ = stable_ = false;
+        attached_ = false; detached_ = true; hot_ = false; stable_ = false;
         if (ending_) { ending_ = false; next(in); } else begin_attach(in);
         return;
     }
-    state_ = State::Detach; att_ms_ = in.now; dark_ = dipped_ = sagged_ = stable_ = false;
+    state_ = State::Detach; att_ms_ = in.now; sagged_ = stable_ = false; dark_wait_.begin(in.now);
     attached_ = legacy_active_ = false;
     env_.detach();
 }
 void Runner::poll_detach(const Input& in) {
-    if (in.vbus_mv < pd::kVSafe0Mv) { dipped_ = true; if (!dark_) { dark_ = true; dark_ms_ = in.now; } } else dark_ = false;
     if (!safe5(in.vbus_mv)) sagged_ = true;
     // No list ever heard and VBUS never left 5 V: an always-on port (A-to-C cable, Rp present), not a charger that is slow to drop.
     const bool always_on = !sagged_ && !evidence_.num_pdos;
-    const uint32_t limit = never_dark_ || always_on ? kDetachQuickMs : kDetachDarkMs;
-    if (!((dark_ && in.now - dark_ms_ >= kDetachDarkHoldMs) || in.now - att_ms_ >= limit)) return;
-    if (!dipped_) never_dark_ = true;   // a source that kept its output up (a USB-A port has no CC): later detaches do not wait long
+    if (!dark_wait_.update(in.now, in.vbus_mv, always_on)) return;
     detached_ = true; hot_ = false;
     if (rel_rd_) {
         rel_rd_ = false; ending_ = false;
@@ -2310,7 +2307,7 @@ void Runner::poll_detach(const Input& in) {
     else begin_attach(in);
 }
 void Runner::begin_attach(const Input& in) {
-    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = dark_ = false;
+    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     wait_ = pd::VbusWait(); wait_.begin(in.now);
@@ -2650,7 +2647,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
-    attached_ = detached_ = ending_ = silent_ = legacy_active_ = never_dark_ = dipped_ = dark_ = rel_rd_ = false; attach_try_ = 0;
+    attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = false; attach_try_ = 0;
+    dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
     pd_retry_ = cut_index_ = SIZE_MAX;

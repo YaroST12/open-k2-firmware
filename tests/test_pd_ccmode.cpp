@@ -163,6 +163,67 @@ int main() {
         g.arm();                                       // no clock at hand: counted from the first look
         CHECK(g.active() && !g.over(100) && !g.over(1099) && g.over(1100));
     }
+    {   // the detach rule: dark for kDetachDarkHoldMs ends it, else kDetachDarkMs (kDetachQuickMs once a source never let go)
+        CHECK(kDetachDarkMs == 10000 && kDetachDarkHoldMs == 300 && kDetachQuickMs == 1500);
+        DarkWait d;
+        d.begin(1000);
+        CHECK(!d.update(1100, 5000) && !d.update(1200, 0));
+        CHECK(!d.update(1499, 0) && d.update(1500, 0) && !d.never_dark());
+        d.begin(0);                                    // dark, up again, dark again: the hold counts from the last fall
+        CHECK(!d.update(10, 0) && !d.update(200, 5000) && !d.update(300, 0) && !d.update(599, 0) && d.update(600, 0));
+        d.begin(0);                                    // a dip shorter than the hold: dipped, so not a source that never lets go
+        CHECK(!d.update(100, 0) && !d.update(200, 5000) && !d.update(9999, 5000) && d.update(10000, 5000) && !d.never_dark());
+        d.begin(0);                                    // never dips: the long limit, then the short one from the next detach on
+        CHECK(!d.update(9999, 5000) && d.update(10000, 5000) && d.never_dark());
+        d.begin(50000);
+        CHECK(!d.update(51499, 5000) && d.update(51500, 5000));
+        d.begin(0);                                    // the quick rule asked for by the caller (no source list, VBUS never left 5 V)
+        CHECK(!d.update(1499, 5000, true) && d.update(1500, 5000, true));
+        d.reset(true);                                 // a port with no CC: the first detach is the short one too
+        d.begin(0);
+        CHECK(!d.update(1499, 5000) && d.update(1500, 5000));
+        d.reset();
+        d.begin(0);
+        CHECK(!d.update(1500, 5000) && !d.never_dark());
+        d.begin(0);                                    // no reading (negative) is neither dark nor a dip
+        CHECK(!d.update(400, -1) && !d.update(9999, -1) && d.update(10000, -1) && d.never_dark());
+        d.reset();
+        d.begin(0xFFFFFF00u);                          // wraps with the clock
+        CHECK(!d.update(0x20u, 0) && !d.update(0x14Bu, 0) && d.update(0x14Cu, 0));
+    }
+    {   // the START wait: one VBUS wait, one attach scan per kStartWaitSlowMs, one retry after an Rd-off gap
+        using St = VbusWait::State;
+        CHECK(start_vbus_wait_ms(false) == kStartVbusWaitMs && start_vbus_wait_ms(true) == kStartVbusAttachedWaitMs);
+        StartWait w;
+        RdGap gap;
+        w.begin(1000);
+        CHECK(!w.paused() && !w.retried() && w.state() == St::Waiting);
+        CHECK(w.scan_due(1000));                       // the first scan is due at once
+        CHECK(!w.scan_due(1019) && w.scan_due(1020) && !w.scan_due(1039) && w.scan_due(1040));
+        CHECK(w.update(1050, 0) == St::Waiting && !w.retry_due());
+        CHECK(w.update(1000 + kStartVbusWaitMs, 0) == St::TimedOut && w.retry_due());
+        w.pause(1000 + kStartVbusWaitMs, gap);         // the retry: Rd off, the gap runs
+        const std::uint32_t t1 = 1000 + kStartVbusWaitMs;
+        CHECK(w.paused() && w.retried() && !w.retry_due() && gap.active());
+        CHECK(!w.gap_over(t1 + kRdOffGapMs - 1, gap) && w.paused());
+        CHECK(w.gap_over(t1 + kRdOffGapMs, gap) && !w.paused() && !gap.active());
+        CHECK(w.state() == St::TimedOut);              // the caller presents the Rd, and only then restarts the wait (a refused Rd ends it as it was)
+        const std::uint32_t t2 = t1 + kRdOffGapMs;
+        w.restart(t2);
+        CHECK(w.state() == St::Waiting && w.retried() && w.scan_due(t2));   // a fresh wait, its first scan at once, the retry spent
+        CHECK(w.update(t2 + kStartVbusWaitMs, 0) == St::TimedOut && !w.retry_due());   // one retry only
+        w.begin(0);                                    // up: Ready once the caps are in
+        CHECK(w.update(10, 5000, true, true) == St::Ready && !w.retry_due());
+        w.begin(0);                                    // the wake that stands in for the retry (PD Spec)
+        w.mark_retried();
+        CHECK(w.retried() && w.update(kStartVbusWaitMs, 0) == St::TimedOut && !w.retry_due());
+        w.restart(5000);                               // the Rd came back after a gap: a fresh wait, the retry stays spent
+        CHECK(w.retried() && w.state() == St::Waiting && w.scan_due(5000));
+        w.begin(7000);
+        CHECK(!w.retried());
+        w.end();
+        CHECK(w.state() == St::Idle && !w.paused() && !w.retried());
+    }
     std::printf("test_pd_ccmode: %d checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;
 }
