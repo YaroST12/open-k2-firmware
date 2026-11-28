@@ -5527,7 +5527,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
 
   function specPanel() {
     if (!S.k2) return noteHtml("Not connected.");
-    var st = K.spStatus, running = !!(st && st.state === "running"), mask = K2Kit.specFamilyMask(K.spChecked), prog = st ? K2Kit.specProgress(st) : { tone: "info", text: "No run yet. Pick the families and start." };
+    var st = K.spStatus, running = !!(st && (st.state === "running" || st.state === "waiting")), mask = K2Kit.specFamilyMask(K.spChecked), prog = st ? K2Kit.specProgress(st) : { tone: "info", text: "No run yet. Pick the families and start." };
     var h = noteHtml("A spec check steps the charger through its levels, Hard Resets it and detaches it. Remove any load first.") + subHtml("Families");
     K2Kit.SPEC_FAMILY_NOTES.forEach(function (n, i) {
       h += '<label class="k-chk"><input type="checkbox" data-fam="' + i + '"' + (K.spChecked[i] ? " checked" : "") + (running ? " disabled" : "") + "><i></i><span>" +
@@ -5649,7 +5649,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     S.due.spec = Date.now();
     return guarded("PD Spec Check", async function () {
       var st = K.spStatus = await S.k2.pdSpecStatus();
-      if (st.state === "running") K.spTry = false;
+      if (st.state === "running" || st.state === "waiting") K.spTry = false;
       else if (st.state === "finished" && !K.spTry && st.blob_len > 0) { K.spTry = true; K.spBlob = await S.k2.pdSpecRead(); }
       kitPaint();
     }, true);

@@ -318,15 +318,22 @@ void test_warm_wait_abort_gives_back() {
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(ui.pdspec_active(), true);   // the wait owns the port (BusyWhy::PdSpec, run_busy): no other tool starts under it
+    CHECK_EQ(ui.run_busy(), true);
     s.cancel();
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
+    CHECK_EQ(ui.pdspec_active(), false);
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, false);
     CHECK_EQ(g_stub.run_owner, false);
     CHECK_EQ(emk_spoof::active(), false);
     CHECK_EQ(g_stub.force_line, 0);
     CHECK_EQ(g_stub.ra_run, false);
+    const PdSpecSession::Status st = s.status(g_now);   // an abort is no refusal and no wait: the remote reads plain Idle, start ok
+    CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
+    CHECK_EQ(int(st.flags), 0);
+    CHECK_EQ(int(st.start), int(sc::StartResult::Ok));
 }
 
 // Off and 3 A present nothing: a warm source stays attached and the run starts at once, as before.
@@ -460,6 +467,36 @@ void test_unplug_mid_run_frees_the_line() {
     }
 }
 
+// The remote's wait gives up (the charger never shows caps): Idle, flags 0, start = the refusal, everything given back; the next START's
+// wait reads start ok again (a poll must not call that wait "refused").
+void test_wait_gives_up_and_the_start_byte_resets() {
+    warm_fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;   // the charger went away
+    run(ui, 20000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), false);
+    const PdSpecSession::Status st = s.status(g_now);
+    CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
+    CHECK_EQ(int(st.flags), 0);
+    CHECK_COND(st.start != int(sc::StartResult::Ok));
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.ra_run, false);
+    warm_fixture();
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    const PdSpecSession::Status w = s.status(g_now);
+    CHECK_EQ(int(w.flags), 2);
+    CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
+    s.cancel();
+}
+
 int main() {
     test_warm_start_presents_the_cable();
     test_warm_wait_abort_gives_back();
@@ -474,5 +511,6 @@ int main() {
     test_capture_takes_over_only_what_nobody_waits_for();
     test_start_alone_with_a_spoof_does_not_detach();
     test_unplug_mid_run_frees_the_line();
+    test_wait_gives_up_and_the_start_byte_resets();
     return test_report("test_ui_pdspec_session");
 }
