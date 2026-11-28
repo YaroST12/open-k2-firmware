@@ -345,7 +345,8 @@ test("charger spec section: the tables are the firmware's own (spec_section.hpp 
   const short = [...(/kCheckShort\[\]\[\d+\] = \{([\s\S]*?)\};/.exec(text)[1]).matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   assert.equal(short.length, keys.length);
   keys.forEach((k, i) => { if (P.CT_SPEC_ORDER.includes(k)) assert.equal(P.CT_SPEC_SHORT[k], short[i], k); });
-  const starts = [...sec.matchAll(/kOrder\[i\] == C::(\w+)/g)].map((m) => m[1]);
+  // The section starts of the frozen card layout (the firmware no longer paints sections itself, see the spec-stage cleanup)
+  const starts = ["PpsMonotonic", "AvsMonotonic", "SourceReset"];
   const sections = P.decodeChargerSpecSection(specWire).cells.filter((c) => c.section).map((c) => camel(c.key));
   assert.deepEqual(sections, [camel(P.CT_SPEC_ORDER[0]), ...starts]);
 });
