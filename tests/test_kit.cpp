@@ -1152,7 +1152,7 @@ struct DotModel {
     uint8_t n[16] = {};
     int run = 0;
     bool cur = false;   // a finished cell shows its current (its row grows taller: the shape changes, not the core)
-    int frame = -1;     // this cell reads Running whatever its verdict (the spec stage framing a passed PD level)
+    int frame = -1;     // this cell reads Running whatever its verdict (an outline landing on a finished cell)
     int cell0(int row) const { int c = 0; for (int i = 0; i < row; i++) c += n[i]; return c; }
 };
 void dot_fn(void *ctx, int i, kit::ResultRowSpec &out) {
@@ -1262,7 +1262,7 @@ static void test_result_grid_frame_on_passed_cells() {
     }
 }
 
-// The outline lands on a cell that was finished (the PD spec stage frames a level the run passed): the sync draws the outline
+// The outline lands on a cell that was finished (a finished cell gets the outline): the sync draws the outline
 // only, so the cell's verdict must still repaint (its fill leaves for the Running look) and the pixels equal a fresh paint.
 static void test_result_grid_dot_lands_on_a_finished_cell() {
     DotModel m;

@@ -1532,12 +1532,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Packed-text bug found by the renders (a cell cut K2_P text at its packed length: "Fixed st"), fixed in 09d8bde1 with a pixel test. Renders:
   runs/pdspec-tool/png/ (`pdspec_*_r0..3`, `cards_spec_*`, `sheet_portrait.png`, `sheet_landscape.png`). Provisional picks (user reviews):
   R3.3 rules in Caps, Lab family names, no Families page, grouping B (no Steps stage), min / elapsed / max for the keep-alive and reset
-  rows, Notes as Noted cells. Follow-ups: engine leftovers for gc-sections (`judge_test_move`, cover sweep, `kOptEprAvs`, journal spec encoders,
-  `build_with_spec`), `ShareRecord::kBuffer` could shrink, per-check detail and a Caps / group sub-screen, the Running ladder for the tool, CC / D+ cells on
+  rows, Notes as Noted cells. Follow-ups: engine leftovers for gc-sections (done in `k2/ct-spec-cleanup`: `judge_test_move`, cover sweep, journal spec
+  encoders; kept: `kOptEprAvs`, `build_with_spec` as the decoder's test writer), `ShareRecord::kBuffer` could shrink, per-check detail and a Caps / group sub-screen, the Running ladder for the tool, CC / D+ cells on
   Waiting, a Pending / Unverified count. Check on K2: Tools > PD Spec on the UGREEN X865 (`pd attach` first): Review, START twice, Waiting shows VBUS
   and the checklist, Running ends at 5 V with no reboot, Results 41 rows, a row opens Detail; Charger results lists the card with the S tail and
   a PD SPEC section; a Deep charger test on the same charger has no spec stage; a self-powered K2 reads START dim; heartbeat `stack_free`
   during Running (unverified).
+  Cleanup `k2/ct-spec-cleanup` (eb580505, eafa7cc4, 8057e39d, host tests only, no behaviour change): the retired spec stage's journal encoders,
+  spec_section time helpers, engine cover chain and `judge_test_move` are deleted; old cards, remote 0x0B forms and the host decoders still read.
+  Text -352 B, bss -8 B (777480 / 4 / 109492 to 777128 / 4 / 109484).
 - **PD spec: 3 A cable ceiling on the EPR 5 A wants** (`k2/pdspec-cable3a`, host tests and ARM build only, **not HW verified**). A 100 W
   source whose every offer is 3 A, on a cable with no 5 A e-marker, no longer fails `pdp_epr` `20V fixed want 5A` (USB PD R3.2 3.2.2 item
   2a, 3.2.3 item 4a: Present PDP 60 W on a 3 A cable); a 5 A e-marker brings it back. `9V Prog barred` stays (Table 3.4 on the Max PDP).
