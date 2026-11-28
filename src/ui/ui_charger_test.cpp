@@ -770,7 +770,7 @@ void ChargerTestSession::resume_run(uint32_t now) {
     if (r != ct::Reason::None) { auto_resume_ = false; message(ct::refusal_words(r)); return; }
     resume_pending_ = false; auto_resume_ = false;
     resume_rd_ = resume_hold_ = false;   // the Rd (if we presented it) belongs to the run now; release_run() ends it with the run
-    wait_ = pd::VbusWait();
+    wait_.end();
     capture_identity();
     fusb302::set_run_owner(true);
     charger_journal::hw::resumed(runner_.resumed());
@@ -785,7 +785,7 @@ void ChargerTestSession::resume_run(uint32_t now) {
 void ChargerTestSession::resume_rd_step(uint32_t now) {
     using State = pd::VbusWait::State;
     if (resume_rd_) {
-        if (!wait_paused_ && wait_.state() != State::Waiting) return;   // settled: the gate decides from here
+        if (!wait_.paused() && wait_.state() != State::Waiting) return;   // settled: the gate decides from here
         if (wait_tick(now) != State::Waiting) K2LOG("[TEST] resume: charger wait over (%s), VBUS %d mV\n",
                                                     wait_.state() == State::Ready ? "up" : K2_P("timeout"), int(ctx_.vbus_fast_mv));
         return;
@@ -810,7 +810,7 @@ void ChargerTestSession::resume_rd_step(uint32_t now) {
 }
 // BACK: nothing is presented again, whatever the resume had put on the line goes back.
 void ChargerTestSession::resume_rd_drop() {
-    wait_ = pd::VbusWait(); wait_paused_ = wait_retry_ = false;
+    wait_.end();
     resume_rd_ = resume_hold_ = resume_refused_ = false;
 }
 resumetext::In ChargerTestSession::resume_words(uint32_t now) const {
@@ -818,7 +818,7 @@ resumetext::In ChargerTestSession::resume_words(uint32_t now) const {
     in.self_now = self_supplied();
     in.gate_ready = gate_.ready(now);
     in.rd_on = resume_rd_;
-    in.wait_over = !wait_paused_ && wait_.state() != pd::VbusWait::State::Waiting;
+    in.wait_over = !wait_.paused() && wait_.state() != pd::VbusWait::State::Waiting;
     in.behind_cable = resume_refused_ && !resume_rd_;
     in.held = resume_hold_;
     return in;
@@ -964,10 +964,8 @@ bool ChargerTestSession::present_rd(uint32_t now) {
               unsigned(cable.max_mv), unsigned(cable.max_ma));
     } else K2LOG("[TEST] START: no e-marker scan (VBUS %d mV, Rp on the wire %d), cable not read\n", int(ctx_.vbus_fast_mv), int(rp));
     if (!fusb302::rd_for_run(true)) { K2LOG("[TEST] START: Rd refused (sink inline)\n"); return false; }
-    wait_ = pd::VbusWait();
-    wait_.begin(now);
-    wait_t0_ = now; wait_slow_ = now - pd::kStartWaitSlowMs;   // the first scan is due at once
-    wait_retry_ = wait_paused_ = false;
+    wait_.begin(now);   // the first attach scan is due at once
+    wait_t0_ = now;
     return true;
 }
 // The start's own Request (PDO 1) goes out from fusb302's frame handler on the first caps: the wait holds until the sink
@@ -982,8 +980,7 @@ bool ChargerTestSession::request_pending() const {
 void ChargerTestSession::wait_step(uint32_t now) {
     if (ctx_.inline_mode) {   // the latch set while START waited: the Rd, the identity and the VCONN read go back, the charge is left alone
         K2LOG("[TEST] START cancelled in the wait: load attached\n");
-        wait_paused_ = wait_retry_ = false;
-        wait_ = pd::VbusWait();
+        wait_.end();
         start_failed(ct::Reason::Inline, ctx_.ui->busy_reason(), ctx_.vbus_fast_mv);
         return;
     }
@@ -992,26 +989,21 @@ void ChargerTestSession::wait_step(uint32_t now) {
 // Waiting while the wait goes on (also during the retry's Rd-off); anything else = the wait is over (Ready or TimedOut).
 pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {
     using State = pd::VbusWait::State;
-    if (wait_paused_) {   // the Rd-off gap of the retry: the source sees a clean detach
-        if (!wait_gap_.over(now)) return State::Waiting;
-        wait_gap_.cancel();
-        wait_paused_ = false;
+    if (wait_.paused()) {   // the Rd-off gap of the retry: the source sees a clean detach
+        if (!wait_.gap_over(now, wait_gap_)) return State::Waiting;
         if (!fusb302::rd_for_run(true)) return wait_.state();   // refused: the wait ends with the state it had
-        wait_ = pd::VbusWait();
-        wait_.begin(now);
-        wait_slow_ = now - pd::kStartWaitSlowMs;
+        wait_.restart(now);
     }
-    if (pd::start_wait_slow_due(now, wait_slow_)) { fusb302::attach_scan(); wait_slow_ = now; }   // notice the charger's Rp
+    if (wait_.scan_due(now)) fusb302::attach_scan();   // notice the charger's Rp
     const auto& caps = fusb302::caps();
     const auto state = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
     if (state == State::Waiting) return state;
     // A charger that hard-resets right after the Rd and stays silent (C135 after the e-marker scan, hardware 2026-11-03)
     // gets one more attach: Rd off for 1 s so it sees a clean detach, then Rd on again.
-    if (state == State::TimedOut && !wait_retry_) {
+    if (wait_.retry_due()) {
         K2LOG("[TEST] START: no VBUS after Rd, re-presenting Rd once\n");
         fusb302::rd_for_run_pause();   // not rd_for_run(false): that forgets the cable scanned in start_begin()
-        wait_retry_ = wait_paused_ = true;
-        wait_gap_.begin(now);
+        wait_.pause(now, wait_gap_);
         return State::Waiting;
     }
     return state;
@@ -1032,8 +1024,7 @@ void ChargerTestSession::wait_done(uint32_t now) {
 // BACK, a second OK or leaving the page during the wait: nothing started, the Rd (and the dialog's identity) goes back.
 void ChargerTestSession::wait_abort() {
     K2LOG("[TEST] START cancelled in the wait (%u ms)\n", unsigned(ctx_.now - wait_t0_));
-    wait_paused_ = wait_retry_ = false;
-    wait_ = pd::VbusWait();
+    wait_.end();
     release_run();
     set_stage(Stage::Review, kStartRow);
 }
@@ -1050,7 +1041,7 @@ void ChargerTestSession::poll(uint32_t now) {
         // (Not before the supply is known: a bus-powered K2 resumes as a self-powered one.)
         // A host-powered K2 has no Rd on the line, so it presents one (resume_rd_step) and resumes once that wait is over too.
         if (auto_resume_) resume_rd_step(now);
-        const bool wait_over = !resume_rd_ || (!wait_paused_ && wait_.state() != pd::VbusWait::State::Waiting);
+        const bool wait_over = !resume_rd_ || (!wait_.paused() && wait_.state() != pd::VbusWait::State::Waiting);
         if (auto_resume_ && ct::resume_wanted(false, wait_over && gate_.ready(now) && power_source::decided())) resume_run(now);
         return;
     }
@@ -1688,7 +1679,7 @@ unsigned ChargerTestSession::avs_sweep_points() const {
 }
 
 uint32_t ChargerTestSession::wait_total_ms() {
-    return fusb302::caps().active_cc != 0 ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
+    return pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
 }
 
 void ChargerTestSession::update_summary(const ct::Input& in) {
@@ -1740,8 +1731,8 @@ ChargerTestSession::View ChargerTestSession::view() {
     if (stage_ == Stage::Waiting) {
         v.wait_elapsed_ms = now - wait_t0_;
         v.wait_total_ms = wait_total_ms();
-        v.wait_paused = wait_paused_;
-        v.wait_retry = wait_retry_;
+        v.wait_paused = wait_.paused();
+        v.wait_retry = wait_.retried();
     }
     if (stage_ == Stage::Running) v.run_elapsed_s = (now - run_t0_) / 1000;
     v.card_no = card_no_;
@@ -2733,7 +2724,7 @@ void ChargerTestPage::paint_waiting(uint32_t now) {
     // The give-up clock: a 2 px bar that drains over the wait (the whole wait of the first attempt; a retry reads empty).
     const uint32_t total = ChargerTestSession::wait_total_ms();
     const uint32_t spent = now - s_.wait_t0_;
-    const uint32_t left = (s_.wait_paused_ || spent >= total) ? 0 : total - spent;
+    const uint32_t left = (s_.wait_.paused() || spent >= total) ? 0 : total - spent;
     const int px = static_cast<int>(math::mul_div_u32(left, static_cast<uint32_t>(c.w), total));
     const uint32_t bsig = mix_u32(static_cast<uint32_t>(px)) | 1u;
     if (bsig != cell_sig_[4] && bg.admit(c.w * 2)) {
