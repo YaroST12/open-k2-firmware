@@ -500,6 +500,24 @@ void test_last_result_row() {
     CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
     CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Review));
     CHECK_EQ(ui.pd_spec().active(), false);
+    // A deleted card takes its row along: the next newest section shows, and none at all hides the row.
+    PdSpecPage &pr = *ui.pd_spec_page();
+    {
+        std::uint16_t nums[4] = {};
+        const std::size_t n = report_card::hw::numbers(nums);
+        CHECK_EQ(n, size_t(2));
+        CHECK_EQ(int(report_card::hw::remove(nums[0])), int(report_card::Err::Ok));   // the newest card
+        run(ui, 120);
+        CHECK_EQ(pr.has_last(), true);
+        CHECK_STR(std::string(pr.last_title()).c_str(), "First charger");
+        CHECK_EQ(int(report_card::hw::remove(nums[1])), int(report_card::Err::Ok));
+        run(ui, 120);
+        CHECK_EQ(pr.has_last(), false);
+        CHECK_EQ(pr.last_focused(), false);
+        CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "");
+        seed_section(0x1111, "First charger");
+        seed_section(0x2222, "Second charger");
+    }
     // After a restart (a fresh Ui over the same store) the row is still there.
     std::unique_ptr<Ui> h2; Ui &u2 = boot(h2);
     PdSpecPage &p2 = open(u2);
