@@ -11,6 +11,7 @@
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_store.hpp"
 #include "k2/chargertest/result_layout.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/result_grid_row.hpp"
 #include "k2/ui/ui_calc.hpp"
@@ -23,6 +24,11 @@ namespace k2 {
 void cards_title_text(const report_card::Card &c, StrBuf<24> &out);
 // The open list row's note line (at most 30 characters): the full title and the boot counter, "Anker 735  boot 4".
 void cards_note_text(const report_card::Card &c, StrBuf<32> &out);
+// A card with a PD Spec section (report_card::hw::has_spec): the test part is there when the card holds test results (cards_has_test).
+// The note carries both tallies, "T 5P 1~ 2F  S 34P 2F 5sk" (the full name is in the card); the list tail is "T+S", or "S" with no test.
+bool cards_has_test(const report_card::Card &c);
+void cards_spec_counts(const std::uint8_t *wire, unsigned (&n)[3]);   // pass, fail, skip of a section's wire
+void cards_spec_note_text(const report_card::Card &c, const unsigned (&n)[3], StrBuf<32> &out);
 // One PPS/AVS range, without its algorithm label: "3.3-21V" (volts from 100 mV units).
 void cards_range_text(const report_card::Range &r, StrBuf<32> &out);
 // Advertised current, 50 mA steps: "3A", "1.5A"; empty when unknown (0).
@@ -139,7 +145,7 @@ public:
     void enter() override;
     ListState list_state() const { return mode_ == Mode::List && n_ > 0 ? ctx_.rows.state() : ListState{}; }
 
-    enum class Mode : uint8_t { List, Detail, Confirm, Group };
+    enum class Mode : uint8_t { List, Detail, Confirm, Group, Spec };   // Spec: the PD SPEC section, a row per check
     Mode mode() const { return mode_; }
     int count() const { return n_; }
     int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, Notes
@@ -152,6 +158,9 @@ private:
     void paint_grid();              // Detail: scroll the focused unit into view, then the grid's changed rows under the budget
     static void grid_row_fn(void *self, int index, kit::ResultRowSpec &out);   // the kit ResultGrid: one line of grid_data_
     void paint_confirm();
+    [[gnu::noinline]] void paint_spec();              // the PD SPEC section of the open card
+    bool load_spec(uint16_t card_no);                 // spec_w() holds the card's section (false: none, or the arena is held)
+    static void spec_row_fn(void *self, int index, kit::ResultRowSpec &out);
     [[gnu::noinline]] void paint_group();             // every stored value of the focused row
     // title_data / sub_data: the text is a name the user typed (cut by design, counted by the gate); else it is ours and must fit.
     [[gnu::noinline]] void paint_head(kit::Verdict v, std::string_view title, std::string_view sub, bool title_data, bool sub_data);
@@ -183,6 +192,13 @@ private:
     result_layout::CompactGrid compact_{};
     std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_{};
     std::size_t compact_line_n_ = 0;
+    // The section of spec_no_ lives in steps_ (a card is read as steps or as a section, never both: no extra page RAM). List rows read it
+    // too, for the tally; steps_clobbered_ makes load_cur read the steps again.
+    std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
+    uint16_t spec_no_ = 0;          // the card spec_w() belongs to (0: none)
+    bool steps_clobbered_ = false;  // load_spec overwrote steps_
+    bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
+    StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)
     GridRowBuf grid_buf_{};
     kit::ResultGrid grid_;
     // What the visible list rows draw, slot index % kRowSlots, keyed by card number: a paint (and each screenshot strip)
@@ -195,6 +211,7 @@ private:
     uint16_t cur_no_ = 0;           // the card cur_ holds (0: none or unknown)
     uint16_t grid_no_ = 0;          // the card mi_ and grid_data_ were built from: load_cur reads only when the selection moves
     uint32_t cache_gen_ = 0;        // hw::generation() the caches were filled at
+    bool spec_only();               // the open card has a section and no test: Detail has nothing to show
     void drop_caches();
     void check_gen();
 };

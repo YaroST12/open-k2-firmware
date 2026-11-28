@@ -280,6 +280,7 @@ public:
 #if K2_PDSTRESS
     PdStressPage *pd_stress_page() const { return find<PdStressPage>(Menu::PdStress); }
 #if K2_PDSPEC
+    CardsPage *cards_page() const { return find<CardsPage>(Menu::Cards); }   // host tests
     PdSpecPage *pd_spec_page() const { return find<PdSpecPage>(Menu::PdSpec); }   // the PD Spec page while Menu::PdSpec is on the stack (host tests)
 #endif
 #endif

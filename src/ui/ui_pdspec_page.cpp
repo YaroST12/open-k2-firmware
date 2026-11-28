@@ -11,6 +11,7 @@
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/ui/charger_line.hpp"
 #include "k2/ui/pd_spec_session.hpp"
+#include "k2/ui/spec_row.hpp"
 #include "k2/ui/spec_text.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -246,19 +247,7 @@ void PdSpecPage::track(uint32_t now_ms) {
 
 // ---- rows ---------------------------------------------------------------------------------------------------------------------------
 
-void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) {
-    out.n = 1;
-    out.focus = i == res_sel_;
-    const auto gi = static_cast<std::size_t>(i);
-    out.section = i != 0 && specsec::tool_group_first(specsec::tool_group(gi)) == gi;
-    const sc::Check c = specsec::kToolOrder[gi];
-    out.label = spectext::label(c);
-    const specsec::Cell cell = cell_at(i);
-    std::string_view shown;
-    kit::Verdict v = spectext::cell_view(static_cast<int>(c), cell, row_text_, shown);
-    if (cell.verdict() == sc::Verdict::Unverified) v = kit::Verdict::Noted;   // an inferred limit: a note, not a pass or a fail
-    out.cells[0] = {v, shown, {}};
-}
+void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) { spectext::tool_row(i, cell_at(i), i == res_sel_, row_text_, out); }
 
 void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { static_cast<PdSpecPage *>(ctx)->result_row(index, out); }
 
