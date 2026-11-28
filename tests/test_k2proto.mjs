@@ -2316,19 +2316,21 @@ test("chargerTestRow reads one row of the table a status read describes", async 
 });
 
 // ---- the dashboard's pages (hash routes in the one file) and the Charger test page (k2/web-ct) ------------------------------
-test("dashboard: every card belongs to a page, and every page has a tab", () => {
+test("dashboard: every page of the mirror has content, the rail lists them, the CSS shows the page in view", () => {
   const html = readFileSync(path.join(here, "../tools/web/k2.html"), "utf8");
-  const routes = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
-  assert.match(html, /ROUTES: \["live", "test", "pd", "fc", "spec", "cables", "device", "term"\]|ROUTES = \["live", "test", "pd", "fc", "spec", "cables", "device", "term"\]/, "the kit's route list");
-  const tabs = [...html.match(/<nav id="tabs"[\s\S]*?<\/nav>/)[0].matchAll(/href="#(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tabs, routes);
-  const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"([^>]*)>/g)];
-  assert.equal(cards.length, 23);
-  for (const [, id, attrs] of cards) {
-    const page = (attrs.match(/data-page="([^"]+)"/) || [])[1];
-    assert.ok(page && page.split(" ").every((p) => routes.includes(p)), id + " has no page");
-  }
-  for (const r of routes) assert.match(html, new RegExp('main\\[data-route="' + r + '"\\] > \\[data-page~="' + r + '"\\]'), "CSS shows " + r);
+  const kit = readFileSync(path.join(here, "../tools/web/k2kit.js"), "utf8");
+  const routes = kit.match(/var ROUTES = \[([^\]]*)\]/)[1].match(/"(\w+)"/g).map((s) => s.slice(1, -1));
+  assert.ok(routes.includes("home") && routes.includes("terminal") && routes.includes("nw"), "the kit's route list");
+  assert.match(html, /ROUTES = \[/, "the kit is embedded");
+  const pages = new Set();
+  for (const m of html.matchAll(/data-page="([^"]+)"/g)) for (const p of m[1].split(" ")) pages.add(p);
+  for (const p of pages) assert.ok(routes.includes(p), p + " is not a route");
+  for (const r of routes) if (r !== "menu") assert.ok(pages.has(r), r + " has no page");
+  assert.match(html, /<nav id="rail" class="k-rail"/, "the rail");
+  assert.match(html, /main > \[data-page\]\.on \{ display: flex; \}/, "CSS shows the page in view");
+  assert.match(html, /main\.off > \[data-page\] \{ display: none !important; \}/, "nothing shows while not connected");
+  const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
+  assert.equal(cards.length, 34);
 });
 
 test("dashboard: the Charger test page starts only from its confirmation, through the K2's own START", () => {
@@ -2476,7 +2478,7 @@ test("memory: a short payload is a FrameError, and the call sends command 0x36",
 test("memory: the Memory page has a name and the dashboard card is wired", () => {
   assert.equal(P.pageName(P.PAGES.length + P.MENUS.indexOf("memory")), "settings/memory");
   const html = readFileSync(path.join(here, "../tools/web/k2.html"), "utf8");
-  assert.match(html, /id="c-memory"[^>]*data-page="device"/);
+  assert.match(html, /id="c-memory"/);
   assert.match(html, /K2Kit\.kvTableHtml/);
 });
 

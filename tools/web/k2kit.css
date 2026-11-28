@@ -5,25 +5,104 @@
    the kit's components (tools/web/k2kit.js). A page sizes a component (--k-rg-max); it never restyles one.
    Embedded into k2.html by tools/web/sync_proto.py. */
 :root {
-  /* tokens, light: the device's dark panel mapped onto the dashboard's light theme (kOk, kError, kCaution ... same roles) */
-  --k-bg: #f4f5f7; --k-surface: #ffffff;
-  --k-ok: #12805c; --k-ok-t: #dff3ea;
-  --k-error: #ef6b60; --k-error-t: #fdecea; --k-ink-on-error: #000000;
-  --k-caution: #b54708; --k-caution-t: #fff0d9;
-  --k-focus: #0b7fb0; --k-focus-t: #dff1f8;
-  --k-dim: #667085; --k-faint: #8e97a5; --k-rule: #c9ced6;
-  --k-volt: #946200; --k-amp: #0b7fb0; --k-watt: #c2410c;
-  --k-font: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* tokens: the device's Classic palette (include/k2/ui/ui_style.hpp), the only theme */
+  --k-bg: #000000; --k-bg2: #212021; --k-bar: #08144a; --k-surface: #191c19; --k-ink: #ffffff;
+  --k-ok: #00ff00; --k-ok-t: #002400; --k-wh: #00ff00;
+  --k-error: #ff0000; --k-error-t: #310000; --k-ink-on-error: #000000;
+  --k-caution: #ff8200; --k-caution-t: #292000;
+  --k-focus: #00ffff; --k-focus-t: #002831;
+  --k-dim: #848284; --k-faint: #424142; --k-rule: #292829; --k-dim-t: #212021; --k-stale: #c5c2c5;
+  --k-volt: #ffff00; --k-amp: #00ffff; --k-watt: #ff6563; --k-charge: #5aa2ff; --k-ohm: #b5b6b5;
+  --k-font: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 }
-html[data-theme="dark"] {
-  /* tokens, dark: the device's own values, tuned a little for an LCD-less screen */
-  --k-bg: #0e1116; --k-surface: #171b22;
-  --k-ok: #4cc38a; --k-ok-t: #12301f;
-  --k-error: #ff6b60; --k-error-t: #3a1815; --k-ink-on-error: #000000;
-  --k-caution: #f5a524; --k-caution-t: #33250c;
-  --k-focus: #35d0ff; --k-focus-t: #0e3140;
-  --k-dim: #8b95a3; --k-faint: #5b6574; --k-rule: #2b323d;
-  --k-volt: #f5c04a; --k-amp: #35d0ff; --k-watt: #ff8a6b;
+
+/* Units (strip and tables): Wh green, Ah blue, R grey; the unit letter after a value is dim. */
+.k-u-v { color: var(--k-volt); } .k-u-a { color: var(--k-amp); } .k-u-w { color: var(--k-watt); }
+.k-u-wh { color: var(--k-wh); } .k-u-ah { color: var(--k-charge); } .k-u-r { color: var(--k-ohm); }
+.k-dim { color: var(--k-dim); }
+.k-un { margin-left: 3px; font-size: 12px; }
+
+/* The page shell: mast, live strip, rail + content. The container query is the phone switch (700 px), not the viewport, so the
+   layout check and the screenshots see the same thing as a narrow window. */
+.k-app { container-type: inline-size; height: 100dvh; background: var(--k-bg); color: var(--k-ink); font-family: var(--k-font); }
+.k-shell { height: 100%; display: flex; flex-direction: column; font-size: 16px; line-height: 1.2; }
+.k-mast { display: flex; gap: 2px; background: var(--k-bar); height: 44px; flex: none; align-items: stretch; }
+.k-mast > * { display: flex; align-items: center; padding: 0 12px; min-width: 0; white-space: nowrap; }
+.k-mast .k-brand { color: var(--k-stale); font-size: 12px; letter-spacing: .12em; margin: 0; font-weight: 400; }
+.k-mast .k-back { color: var(--k-focus); text-decoration: none; padding: 0 10px; }
+.k-mast .k-name { border: 1px solid var(--k-focus); margin: 0; font: inherit; text-transform: uppercase; letter-spacing: .06em; }
+.k-mast .k-sp { flex: 1; padding: 0; }
+.k-mast .k-mi { color: var(--k-stale); font-size: 12px; padding: 0 8px; }
+.k-mast .k-mb { padding: 0 4px; }
+.k-mast button, .k-mast a.k-mb { min-height: 0; height: 32px; padding: 0 10px; border: 1px solid var(--k-dim); border-radius: 0; background: transparent;
+                                 color: var(--k-ink); font: 12px var(--k-font); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-decoration: none;
+                                 display: flex; align-items: center; }
+.k-mast button:disabled { opacity: .4; cursor: default; }
+.k-mast button:focus-visible, .k-mast a:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.k-mast .k-menu-btn { display: none; color: var(--k-focus); border: 1px solid var(--k-focus); text-decoration: none; }
+.k-pill { padding: 2px 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; background: var(--k-caution-t); color: var(--k-caution); }
+.k-pill.k-bad { background: var(--k-error-t); color: var(--k-error); }
+.k-pill.k-ok { background: var(--k-ok-t); color: var(--k-ok); }
+
+.k-strip { display: grid; grid-template-columns: 150px 150px 150px 44px 150px 120px minmax(0, 1fr) 90px; height: 34px; flex: none;
+           border-bottom: 1px solid var(--k-rule); background: var(--k-bg); font-variant-numeric: tabular-nums; }
+.k-sc { display: flex; align-items: center; padding: 0 10px; border-left: 1px solid var(--k-rule); min-width: 0; white-space: nowrap; overflow: hidden; }
+.k-sc:first-child { border-left: 0; }
+.k-sc.k-xs { font-size: 12px; }
+.k-sflow { justify-content: center; padding: 0; }
+.k-flow { color: var(--k-ok); font-size: 18px; }
+.k-sstate { font-size: 12px; justify-content: flex-end; gap: 6px; }
+.k-sdot { width: 8px; height: 8px; background: var(--k-focus); display: inline-block; }
+.k-strip.k-off .k-un, .k-strip.k-off .k-flow { display: none; }
+.k-strip.k-off [id^="s-"] { color: var(--k-dim); }
+.k-strip.k-last .k-sc span { color: var(--k-stale); }
+.k-strip.k-last .k-sstate span:last-child { color: var(--k-caution); }
+
+.k-main { flex: 1; display: flex; min-height: 0; }
+.k-rail { flex: 0 0 232px; overflow-y: auto; border-right: 1px solid var(--k-rule); background: var(--k-bg); }
+.k-content { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.k-content > main { flex: 1 0 auto; }
+.k-rw, .k-nr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; border-top: 1px solid var(--k-rule); min-height: 32px;
+               cursor: pointer; color: var(--k-ink); text-decoration: none; }
+.k-rw.k-ind { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.k-rw:focus-visible, .k-nr:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.k-rw:hover, .k-nr:hover { background: var(--k-dim-t); }
+.k-rw.k-cur { background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); }
+.k-lead { display: flex; align-items: center; justify-content: center; height: 100%; }
+.k-sq { width: 8px; height: 8px; box-shadow: inset 0 0 0 1px var(--k-dim); display: block; }
+.k-sq.k-solid { background: var(--k-focus); box-shadow: none; }
+.k-nm { padding: 0 6px 0 2px; white-space: nowrap; }
+.k-tl { padding: 0 10px; display: flex; align-items: center; gap: 6px; color: var(--k-dim); font-size: 12px; justify-content: flex-end; white-space: nowrap; }
+.k-chev { width: 7px; height: 7px; border-right: 2px solid var(--k-dim); border-top: 2px solid var(--k-dim); transform: rotate(45deg); display: block; margin-left: 2px; }
+.k-nwp { color: var(--k-dim); font-size: 12px; }
+.k-nw .k-nm { color: var(--k-dim); }
+.k-ovl { padding: 8px 10px 4px; border-top: 1px solid var(--k-rule); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--k-faint); }
+.k-nav { border-bottom: 1px solid var(--k-rule); }
+.k-nav .k-nr:first-child { border-top: 0; }
+
+.k-shd { display: flex; justify-content: space-between; padding: 6px 10px; background: var(--k-bg2); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--k-dim); }
+.k-band { padding: 8px 12px; font: 700 16px var(--k-font); letter-spacing: .08em; }
+.k-band-info { background: var(--k-focus-t); color: var(--k-focus); }
+.k-band-ok { background: var(--k-ok-t); color: var(--k-ok); }
+.k-band-caution { background: var(--k-caution-t); color: var(--k-caution); }
+.k-band-error { background: var(--k-error-t); color: var(--k-error); }
+.k-nw-name { font-size: 24px; padding: 14px 0 6px; }
+.k-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+
+/* Phone: no rail beside the page (the MENU page shows it full width), a short strip, the secondary mast items hidden. */
+@container (max-width: 699px) {
+  .k-mast .k-menu-btn { display: flex; }
+  .k-ph-hide { display: none !important; }
+  .k-mast .k-sp { display: none; }
+  .k-mast .k-name { flex: 1; }
+  .k-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 34px 64px; }
+  .k-strip .k-xs { display: none; }
+  .k-sc { padding: 0 6px; }
+  .k-rail { display: none; }
+  .k-shell[data-route="menu"] .k-rail { display: block; flex: 1; border-right: 0; }
+  .k-shell[data-route="menu"] .k-content { display: none; }
+  .k-cols { grid-template-columns: minmax(0, 1fr); }
+  .k-shell.k-offline .k-mast .k-conn { display: none; }
 }
 
 /* VerdictCell: pass tint + ink, fail solid + black ink, none/stopped no fill + dim ink, skip dim + strike on the volts,
@@ -73,12 +152,11 @@ html[data-theme="dark"] {
 .k-foot-caution { background: var(--k-caution-t); color: var(--k-caution); }
 .k-foot-error { background: var(--k-error-t); color: var(--k-error); }
 
-/* TopBar: the page title left, the live volts, amps and watts right in the unit colours (volt amber, amp cyan, watt orange). */
-.k-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 10px; background: var(--k-surface);
-         box-shadow: inset 0 -2px 0 var(--k-rule); font-family: var(--k-font); }
-.k-top-t { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.k-top-r { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Unit colours: volt yellow, amp cyan, watt coral, energy green, charge blue, ohm grey. A stale reading is grey everywhere. */
 .k-u-v { color: var(--k-volt); } .k-u-a { color: var(--k-amp); } .k-u-w { color: var(--k-watt); }
+.k-u-wh { color: var(--k-wh); } .k-u-ah { color: var(--k-charge); } .k-u-r { color: var(--k-ohm); }
+.k-dim { color: var(--k-dim); }
+.k-un { font-size: .62em; margin-left: 1px; }
 
 /* RowList: square markers (a filled square is the selection, a ring-less square the rest), a hairline between rows, the focused row
    shows its note line under it. A disabled row is dim and struck from the tab order. No rounded corners anywhere in the kit. */

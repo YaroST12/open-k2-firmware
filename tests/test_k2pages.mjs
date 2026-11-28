@@ -19,7 +19,7 @@ before(async () => {
   if (skip) return;
   srv = await startServer();
   page = await launch({ width: 900, height: 900 });
-  await page.goto(srv.url + "#/pd");
+  await page.goto(srv.url + "#pdreq");
   await page.until('document.querySelectorAll("#pt-body .k-rl-row").length === 3', 10000, "the PDO list");
 });
 after(async () => {
@@ -28,22 +28,22 @@ after(async () => {
 });
 
 const $ = (id) => `document.getElementById(${JSON.stringify(id)})`;
-const go = async (route) => { await page.eval("location.hash = " + JSON.stringify("#/" + route)); };
+const go = async (route) => { await page.eval("location.hash = " + JSON.stringify("#" + route)); };
 const sent = () => page.eval("JSON.parse(JSON.stringify(__fake.sent))");
 const foot = () => page.eval(`${$("k-foot")}.textContent`);
 const press = (act) => page.eval("document.querySelector('.k-act[data-act=" + act + "]').click()");
 const clear = () => page.eval("__fake.sent.length = 0");
 
-test("the markup: eight routes, one tab each, every section on a known page, no confirm dialogs in the moved flows", () => {
-  const routes = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
-  const tabs = [...html.matchAll(/<a href="#([a-z]+)"/g)].map((m) => m[1]).filter((r) => routes.includes(r));
-  assert.deepEqual(tabs, routes);
-  const pages = [...html.matchAll(/<section[^>]*data-page="([a-z ]+)"/g)].flatMap((m) => m[1].split(" "));
+test("the markup: the rail is built from the kit, every data-page is a kit route, no confirm dialogs in the moved flows", () => {
+  const kit = readFileSync(path.join(here, "../tools/web/k2kit.js"), "utf8");
+  const routes = kit.match(/var ROUTES = \[([^\]]*)\]/)[1].match(/"(\w+)"/g).map((x) => x.slice(1, -1));
+  const pages = [...html.matchAll(/data-page="([a-z0-9 ]+)"/g)].flatMap((m) => m[1].split(" "));
   for (const p of pages) assert.ok(routes.includes(p), "unknown data-page " + p);
+  assert.match(html, /<nav id="rail" class="k-rail"/);
   const script = html.slice(html.lastIndexOf("<script>"));
-  const kit = script.slice(script.indexOf("// ---- kit pages"), script.indexOf("// ---- PD black box"));
-  assert.ok(kit.length > 5000, "the kit block is present");
-  assert.ok(!/window\.confirm|\balert\(/.test(kit), "the kit pages confirm through the ActionCell, not a dialog");
+  const kitb = script.slice(script.indexOf("// ---- kit pages"), script.indexOf("// ---- PD black box"));
+  assert.ok(kitb.length > 5000, "the kit block is present");
+  assert.ok(!/window\.confirm|\balert\(/.test(kitb), "the kit pages confirm through the ActionCell, not a dialog");
 });
 
 test("no id the page script looks up is missing from the markup", () => {
@@ -54,19 +54,19 @@ test("no id the page script looks up is missing from the markup", () => {
 });
 
 test("every route opens without a page error, and its panels fill", { skip }, async () => {
-  for (const r of ["live", "test", "pd", "fc", "spec", "cables", "device", "term"]) {
+  for (const r of ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance", "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw"]) {
     await go(r);
     await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
-    await page.until("document.getElementById('k-foot').hidden === " + (["pd", "fc", "spec", "cables"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
+    await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "resistance"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
   }
-  await go("cables"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 1 && document.querySelectorAll("#cards .k-rl-row").length === 1', 8000, "cables lists");
+  await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 1 && document.querySelectorAll("#cards .k-rl-row").length === 1', 8000, "cables lists");
   await go("fc"); await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 8000, "the protocol list");
   await go("spec"); await page.until('!document.getElementById("c-spec").hidden', 8000, "the spec panel");
   assert.deepEqual([...await page.errors], []);
 });
 
 test("PD: REQUEST needs two presses; the first sends nothing and the footer says what is armed", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await page.until('document.querySelectorAll("#pt-body .k-rl-row").length === 3', 4000, "the PDO list");
   await page.eval("document.querySelectorAll('#pt-body .k-rl-row')[1].click()");
   await page.until(`/9\.0|9 V/.test(${$("pt-body")}.textContent)`, 3000, "the 9 V row selected");
@@ -85,7 +85,7 @@ test("PD: REQUEST needs two presses; the first sends nothing and the footer says
 });
 
 test("PD: a stepper press changes the set point and drops the arm", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await page.eval("document.querySelectorAll('#pt-body .k-rl-row')[2].click()");   // the PPS row
   await page.until(`!!${$("pt-body")}.querySelector('.k-btn[data-step="mv+"]')`, 3000, "voltage stepper on PPS");
   await clear();
@@ -97,14 +97,14 @@ test("PD: a stepper press changes the set point and drops the arm", { skip }, as
 });
 
 test("PD: release and back to 5 V are one press (the safe direction)", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await clear();
   await press("back5v");
   await page.until("__fake.sent.some(function (s) { return s.call === 'stop'; })", 3000, "stop sent at once");
 });
 
 test("PD: the identity panel and the contract table fill", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await page.until(`/Fake Maker/.test(${$("id-body")}.textContent)`, 6000, "identity");
   assert.match(await page.eval(`${$("pt-body")}.textContent`), /Contract/);
 });
@@ -161,7 +161,7 @@ test("PD Spec Check: START is armed and carries the family mask; an empty mask d
 });
 
 test("Cables: DELETE of a saved cable and of a report card each need two presses; rename is one", { skip }, async () => {
-  await go("cables");
+  await go("cable");
   await page.until('document.querySelectorAll("#saved .k-rl-row").length === 1', 6000, "saved list");
   await page.eval("document.querySelector('#saved .k-rl-row').click()");
   await clear();
@@ -183,20 +183,20 @@ test("Cables: DELETE of a saved cable and of a report card each need two presses
 });
 
 test("an armed press does not follow you to another page", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await page.eval("document.querySelectorAll('#pt-body .k-rl-row')[0].click()");
   await clear();
   await press("hardreset");
   await page.until(`/Armed/.test(${$("k-foot")}.textContent)`, 3000, "armed");
   await go("fc");
   await page.until(`!/Armed/.test(${$("k-foot")}.textContent)`, 3000, "the arm is dropped on the route change");
-  await go("pd");
+  await go("pdreq");
   await press("hardreset");   // a fresh first press, not the second: nothing is sent
   assert.deepEqual(await sent(), []);
 });
 
 test("a firmware refusal reads in plain words in the footer, and the arm is gone", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await page.eval("document.querySelectorAll('#pt-body .k-rl-row')[1].click()");
   for (const [fail, want] of [[{ call: "pdRequest", status: 4 }, /K2 is busy/], [{ call: "pdRequest", timeout: true }, /did not answer/]]) {
     await clear();
@@ -212,7 +212,7 @@ test("a firmware refusal reads in plain words in the footer, and the arm is gone
 });
 
 test("Identify: a NEED_CONFIRM answer escalates to an armed press, and the second press sends the confirmed call", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await clear();
   await page.eval("__fake.needConfirmOnce = true");
   await press("identify");
@@ -240,18 +240,18 @@ test("VOOC: the monitor switch is one press and only listens; there is still no 
 test("not connected: every control on the four pages is disabled, nothing is sent, the footer says why", { skip }, async () => {
   const p2 = await launch({ width: 900, height: 900 });
   try {
-    await p2.goto(srv.url + "#/pd");
+    await p2.goto(srv.url + "#pdreq");
     await p2.until('document.querySelectorAll("#pt-body .k-rl-row").length === 3', 10000, "connected first");
     await p2.eval('document.getElementById("connect").click()');   // Disconnect
     await p2.until('document.getElementById("connect").textContent === "Connect"', 4000, "disconnected");
     await p2.eval("__fake.sent.length = 0");
-    for (const r of ["pd", "fc", "spec", "cables"]) {
-      await p2.eval("location.hash = " + JSON.stringify("#/" + r));
+    for (const r of ["pdreq", "fc", "spec", "cable"]) {
+      await p2.eval("location.hash = " + JSON.stringify("#" + r));
       await p2.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
-      await p2.until(`/Not connected/.test(document.getElementById("k-foot").textContent)`, 3000, "the footer on " + r);
-      const live = await p2.eval(`Array.prototype.filter.call(document.querySelectorAll("section[data-page~='${r}'] .k-act"), function (b) { return !b.disabled && b.getAttribute("aria-disabled") !== "true"; }).length`);
+      await p2.until(`document.getElementById("c-off").offsetHeight > 0 && /NOT CONNECTED/.test(document.getElementById("c-off").textContent) && document.getElementById("k-foot").hidden`, 3000, "the not-connected screen on " + r);
+      const live = await p2.eval(`Array.prototype.filter.call(document.querySelectorAll("[data-page~='${r}'] .k-act"), function (b) { return !b.disabled && b.getAttribute("aria-disabled") !== "true"; }).length`);
       assert.equal(live, 0, "enabled controls on " + r);
-      await p2.eval(`Array.prototype.forEach.call(document.querySelectorAll("section[data-page~='${r}'] .k-act"), function (b) { b.click(); b.click(); })`);
+      await p2.eval(`Array.prototype.forEach.call(document.querySelectorAll("[data-page~='${r}'] .k-act"), function (b) { b.click(); b.click(); })`);
     }
     assert.deepEqual(await p2.eval("JSON.parse(JSON.stringify(__fake.sent))"), [], "no call reached the K2");
     assert.deepEqual([...await p2.errors], []);
@@ -259,7 +259,7 @@ test("not connected: every control on the four pages is disabled, nothing is sen
 });
 
 test("an armed action expires by itself after five seconds and the footer returns to Ready", { skip }, async () => {
-  await go("pd");
+  await go("pdreq");
   await page.eval("document.querySelectorAll('#pt-body .k-rl-row')[0].click()");
   await press("hardreset");
   await page.until(`/Armed/.test(${$("k-foot")}.textContent)`, 3000, "armed");
@@ -270,7 +270,7 @@ test("an armed action expires by itself after five seconds and the footer return
 test("PD at 360 px: every stepper button label is one line and no stepper row spills out of the card", { skip }, async () => {
   const p2 = await launch({ width: 360, height: 900, mobile: true });
   try {
-    await p2.goto(srv.url + "#/pd");
+    await p2.goto(srv.url + "#pdreq");
     await p2.until('document.querySelectorAll("#pt-body .k-rl-row").length === 3', 10000, "the PDO list");
     await p2.eval("document.querySelectorAll('#pt-body .k-rl-row')[2].click()");   // the PPS row: both steppers, four voltage buttons
     await p2.until('document.querySelectorAll("#pt-body .k-btn[data-step]").length >= 6', 3000, "the stepper buttons");

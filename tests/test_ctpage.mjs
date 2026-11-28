@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The dashboard's Charger test tab in a real browser against a fake K2 (tests/support/fakek2.js): the ResultGrid shows
+// The dashboard's Charger test page in a real browser against a fake K2 (tests/support/fakek2.js): the ResultGrid shows
 // labelled cells from rows the page reads itself, paced and once, the results card does not repeat it, Cancel works,
-// and the tab bar fits a phone. Needs Chrome (K2_CHROME, ~/.local/bin/google-chrome, or one on PATH); skips without.
+// and the phone menu fits. Needs Chrome (K2_CHROME, ~/.local/bin/google-chrome, or one on PATH); skips without.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { findChrome, launch, startServer, sleep } from "./support/chrome.mjs";
@@ -16,7 +16,7 @@ before(async () => {
   if (skip) return;
   srv = await startServer();
   page = await launch({ width: 360, height: 800, mobile: true });
-  await page.goto(srv.url + "#/test");
+  await page.goto(srv.url + "#test");
   await page.until('!document.getElementById("c-ctrun").hidden', 10000, "the Charger test run card");
   await page.eval("__fake.plan = " + JSON.stringify(PLAN));
 });
@@ -28,16 +28,19 @@ after(async () => {
 const $ = (id) => `document.getElementById(${JSON.stringify(id)})`;
 const text = (id) => page.eval(`${$(id)}.textContent`);
 
-test("the eight tabs fit at 360 px, and the page does not scroll sideways", { skip }, async () => {
+test("the phone menu lists the whole ring inside the screen, and the page does not scroll sideways", { skip }, async () => {
+  await page.eval("location.hash = '#menu'");
+  await page.until('document.getElementById("shell").getAttribute("data-route") === "menu"', 3000, "the menu route");
   const m = await page.eval(`(function () {
-    var t = ${$("tabs")}, tabs = Array.prototype.slice.call(t.querySelectorAll("a")), W = document.documentElement.clientWidth;
-    return { n: tabs.length, over: t.scrollWidth - t.clientWidth, page: document.documentElement.scrollWidth - W,
-             cut: tabs.filter(function (a) { var r = a.getBoundingClientRect(); return r.left < 0 || r.right > W; }).length };
+    var rows = Array.prototype.slice.call(document.querySelectorAll("#rail a")), W = document.documentElement.clientWidth;
+    return { n: rows.length, page: document.documentElement.scrollWidth - W,
+             cut: rows.filter(function (a) { var r = a.getBoundingClientRect(); return r.width === 0 || r.left < 0 || r.right > W; }).length };
   })()`);
-  assert.equal(m.n, 8);
-  assert.ok(m.over <= 0, "tab bar scrolls by " + m.over + " px");
+  assert.ok(m.n >= 12, "the rail rows: " + m.n);
   assert.ok(m.page <= 0, "page is " + m.page + " px wider than the screen");
-  assert.equal(m.cut, 0, "tabs outside the screen");
+  assert.equal(m.cut, 0, "rows outside the screen");
+  await page.eval("location.hash = '#test'");
+  await page.until('!document.getElementById("c-ctrun").hidden', 4000, "back on the test page");
 });
 
 test("a run: every row is read once, the grid has labelled cells, nothing says 'not read yet'", { skip }, async () => {

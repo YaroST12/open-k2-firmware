@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The dashboard's Memory card on the Device tab in a real browser against a fake K2 (tests/support/fakek2.js): the card
+// The dashboard's Memory card on the K2 page in a real browser against a fake K2 (tests/support/fakek2.js): the card
 // shows the K2 Memory rows with units, the FS free row turns caution under 20 % of the volume free and error under 10 %
-// (colour plus a word), the footer takes the same tone, the stack rows stay plain numbers however low, it refreshes on its own while the Device tab is open and stays quiet on
-// another tab. Needs Chrome (K2_CHROME, ~/.local/bin/google-chrome, or one on PATH); skips without.
+// (colour plus a word), the footer takes the same tone, the stack rows stay plain numbers however low, it refreshes on its own while the K2 page is open and stays quiet on
+// another page. Needs Chrome (K2_CHROME, ~/.local/bin/google-chrome, or one on PATH); skips without.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { findChrome, launch, startServer, sleep } from "./support/chrome.mjs";
@@ -15,7 +15,7 @@ before(async () => {
   if (skip) return;
   srv = await startServer();
   page = await launch({ width: 360, height: 800, mobile: true });
-  await page.goto(srv.url + "#/device");
+  await page.goto(srv.url + "#k2");
   await page.until('!document.getElementById("c-memory").hidden', 10000, "the Memory card");
 });
 after(async () => {
@@ -73,16 +73,16 @@ test("the FS free row goes caution under 20 % free and error under 10 %, with a 
   await page.until(`!${$("mem")}.querySelector(".k-kv-row.k-error")`, 9000, "back to normal");
 });
 
-test("it refreshes while the Device tab is open and stops asking on another tab", { skip }, async () => {
+test("it refreshes while the K2 page is open and stops asking on another page", { skip }, async () => {
   const a = await page.eval("__fake.memCalls");
   await page.until(`__fake.memCalls > ${a}`, 9000, "a refresh");
-  await page.eval('location.hash = "#/live"');
+  await page.eval('location.hash = "#home"');
   await sleep(500);
   const b = await page.eval("__fake.memCalls");
   await sleep(4500);
-  assert.equal(await page.eval("__fake.memCalls"), b, "no reads on the Live tab");
+  assert.equal(await page.eval("__fake.memCalls"), b, "no reads on Home");
   assert.ok(await page.eval(`${$("c-memory")}.getBoundingClientRect().height === 0`), "the card is not shown there");
-  await page.eval('location.hash = "#/device"');
+  await page.eval('location.hash = "#k2"');
   await page.until(`__fake.memCalls > ${b}`, 9000, "reads resume");
   assert.deepEqual(page.errors, [], "no page errors");
 });
