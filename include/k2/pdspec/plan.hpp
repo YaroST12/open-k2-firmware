@@ -248,6 +248,32 @@ inline Meas order_meas(const Order& o, const pd::Revision& r) {
     return {o.bits, 0, 0, rev_32(r) ? 0 : kOrdAvsPps, o.pos, code};
 }
 
+// ---- the caps power rules (Check::FixedPdp .. EprPdp; out of line in caps_rules.cpp) --------------------------------------------
+// What the rules read: the live list, the EPR list heard whole (nullptr = none), Source_Capabilities_Extended's SPR and EPR PDP (0 = not
+// read) and whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A).
+struct CapsIn {
+    const pd::SourceCaps* caps = nullptr;
+    const pd::SourceCaps* epr = nullptr;
+    std::uint8_t pdp_w = 0, epr_pdp_w = 0;
+    bool cable5 = false;
+};
+// One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
+// (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).
+struct CapsFind {
+    std::int32_t bits = 0;
+    std::uint8_t a = 0, b = 0;
+    Skip skip = Skip::None;
+};
+struct CapsRules {
+    std::array<CapsFind, kCapsChecks> f{};   // by Check::FixedPdp + i
+    std::uint8_t pdp_w = 0;                  // the Max PDP the rules used (SPR, at most 100 W)
+    bool pdp_ext = false;                    // ... from Source_Capabilities_Extended (else the largest SPR fixed PDO)
+    bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
+};
+CapsRules caps_rules(const CapsIn& in);
+// The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended, hi = kCapsNote below a reported R3.2.
+Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev);
+
 // The walk: node indices into Levels::fixed. Every ordered pair (a, b), a != b, appears exactly once as consecutive entries; the walk
 // starts and ends at node 0 (5 V). Length n*(n-1)+1, or 0 with fewer than two nodes. Hierholzer's algorithm on fixed arrays.
 struct Walk {

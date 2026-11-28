@@ -37,9 +37,9 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
     mask_ = families ? families : kAllFamilies;
-    // AVS after PPS is judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
+    // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
     phase_t_ = now_ms;
-    if ((order_.bits & kOrdAvsPps) && !env_->source_revision().valid && env_->caps().spec_rev >= 2) ph_ = Ph::Revision;
+    if (((order_.bits & kOrdAvsPps) || caps_rules_now().any()) && !env_->source_revision().valid && env_->caps().spec_rev >= 2) ph_ = Ph::Revision;
     else judge_order();
     return StartResult::Ok;
 }
@@ -813,6 +813,21 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
     if (now - phase_t_ > kRecoverMs) {
         if (fam_ == Family::Detach && rd_back_) reattach_judge(now);
         finish(Stop::NoRecovery, now);
+    }
+}
+
+CapsRules Engine::caps_rules_now() {
+    return caps_rules({&env_->caps(), env_->epr_list(), env_->ext_pdp_w(false), env_->ext_pdp_w(true), env_->cable_5a()});
+}
+
+void Engine::judge_order() {
+    const pd::Revision rev = env_->source_revision();
+    meas(Check::PdoOrder, order_meas(order_, rev));
+    const CapsRules r = caps_rules_now();
+    for (std::size_t i = 0; i < kCapsChecks; ++i) {
+        const Check c = static_cast<Check>(static_cast<std::size_t>(Check::FixedPdp) + i);
+        if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
+        else meas(c, caps_meas(r, i, rev));
     }
 }
 

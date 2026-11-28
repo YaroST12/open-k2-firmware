@@ -149,7 +149,7 @@ inline constexpr std::size_t kDeepExtHead = 1 + 12;
 inline constexpr std::size_t kMiWorstBits = report_card::deep::kMiHeadBits + report_card::deep::kMiModeBits * k2::mi_unlock::kMaxModes;
 inline constexpr std::size_t kMaxCardDeepV11 =
     (card_v2_worst_bits() + kDeepExtHead + report_card::deep::kMaxBits - kMiWorstBits - report_card::deep::kSpecRangesBits - report_card::deep::kDepthBits -
-     (specsec::kCells - specsec::kCellsV1) * report_card::deep::kCellFailBits + 7) / 8;   // format 11 had kCellsV1 cells
+     (specsec::kCells - specsec::kCellsV1) * report_card::deep::kCellFailBits - report_card::deep::kSpecExtBits + 7) / 8;   // format 11 had kCellsV1 cells
 static_assert(kMaxCardDeepV11 == 653);
 inline constexpr std::size_t kMaxCardDeepV2 = 659;
 

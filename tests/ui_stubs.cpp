@@ -738,6 +738,7 @@ std::uint32_t replies() { return 0; }
 std::uint32_t requests() { return g_stub.spoof_requests; }
 std::uint32_t unmatched() { return 0; }
 const emk_quirk::SeenLog& seen() { static const emk_quirk::SeenLog none; return none; }
+emrec::Record& scratch_record() { return g_stub.spoof_record; }
 }  // namespace emk_spoof
 
 #ifndef K2_WORLD_STUBS

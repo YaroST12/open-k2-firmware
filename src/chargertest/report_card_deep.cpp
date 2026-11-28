@@ -133,7 +133,9 @@ bool skip_to_tail(BitR& r) {
     if (has_spec) {
         r.skip(3 + 6 + 1);
         const unsigned form = r.get(5);
-        const unsigned cells = spec_form_cells(form);
+        unsigned cells = spec_form_cells(form);
+        bool ranges = spec_form_ranges(form);
+        if (form == kSpecFormExt) { cells = r.get(6); ranges = r.get(1) != 0; }
         for (unsigned i = 0; i < cells && !r.bad; ++i) {
             const unsigned v = r.get(3);
             if (v == static_cast<unsigned>(pdspec::Verdict::Skip)) { r.skip(4); continue; }
@@ -141,7 +143,7 @@ bool skip_to_tail(BitR& r) {
             r.skip(13);
             if (v == static_cast<unsigned>(pdspec::Verdict::Fail)) r.skip(24);
         }
-        if (spec_form_ranges(form)) { const unsigned n = r.get(3); r.skip(2 + n * kSpecRangeBits); }
+        if (ranges) { const unsigned n = r.get(3); r.skip(2 + n * kSpecRangeBits); }
     }
     for (unsigned i = 0; i < kMaxRanges && !r.bad; ++i) {
         if (!(mask >> i & 1u)) continue;
@@ -222,7 +224,9 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
         w.put(std::min<unsigned>(r.why, 63), 6);
         w.put(r.unconfirmed, 1);
         const bool ranges = apdo && apdo->n;
-        w.put(ranges ? kSpecRangesForm : kSpecForm, 5);
+        w.put(kSpecFormExt, 5);
+        w.put(unsigned(specsec::kCells), 6);
+        w.put(ranges, 1);
         for (const specsec::Cell& cell : r.cells) {
             const unsigned v = cell.code & 7u;
             w.put(v, 3);

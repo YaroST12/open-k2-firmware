@@ -1883,7 +1883,7 @@ static void test_layout_b_range_lines_carry_their_spec_word() {
     rebuild();
     sp = specsec::split(r, run.spec_apdo(), lines);
     CHECK_COND(sp.pps && !sp.avs);
-    CHECK_EQ(ui.list_state().count, units_plain + 9 + 7 + 2);   // + the observer and the PDO order
+    CHECK_EQ(ui.list_state().count, units_plain + 9 + 7 + 2 + 4);   // + the observer, the PDO order and the four caps power rules
     // Scene 4: a range whose own steps failed keeps its own footer; its spec word stays in the cell.
     for (const auto& s : run.steps())
         if (s.algorithm == ct::Algorithm::EprAvs && !ct::is_sweep(s)) const_cast<ct::Step&>(s).verdict = ct::Verdict::Fail;
@@ -1952,9 +1952,9 @@ static void test_the_pdo_order_row_names_its_finding() {
         press(ui, Button::Back, t); ui.tick(t += 100); calm();
         top(ui, t);
         const int rows = ui.list_state().count;
-        for (int i = 0; i < rows - 1; ++i) press(ui, Button::Plus, t);
+        for (int i = 0; i < rows - 1 - pdspec::kCapsChecks; ++i) press(ui, Button::Plus, t);
         ui.tick(t += 100); calm();
-        CHECK_EQ(ui.charger_test_cursor(), rows - 1);   // the last row of the grid
+        CHECK_EQ(ui.charger_test_cursor(), rows - 1 - int(pdspec::kCapsChecks));   // the last row before the caps power rules
         CHECK_EQ(note ? footer_shows("PDO ord: note, R3.2 rule") : footer_shows("PDO ord: AVS after PPS", kCaution), true);
         dump_screen(note ? "pdo_order_note" : "pdo_order_fail");
         press(ui, Button::Ok, t); ui.tick(t += 100); calm();
@@ -1963,6 +1963,38 @@ static void test_the_pdo_order_row_names_its_finding() {
         check_text_at(kSmall, row_y, note ? "Note" : "Fail", note ? kText : kError, kBg, kit::kKvValueX);
         check_text_at(kSmall, row_y + 2 * kit::kRowH, note ? "AVS: fail if R3.2" : "spec order", kText, kBg, kit::kKvValueX);
         dump_screen(note ? "pdo_order_note_detail" : "pdo_order_fail_detail");
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 6);
+    }
+}
+// The caps power rules close the grid: the AVS row of an R3.2 100 W source names the PDO and the current it wants (5 A at
+// 15-20 V); below R3.2 the same finding is a note. K2_DUMP: caps_avs_{fail,note}[_detail].
+static void test_the_caps_rule_rows_name_their_finding() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    for (int note = 0; note < 2; ++note) {
+        specsec::Result r;
+        r.end = specsec::End::Done;
+        specsec::Cell& c = r.cells[specsec::cell_index(pdspec::Check::AvsPdp)];
+        c = specsec::make_cell(note ? pdspec::Verdict::Unverified : pdspec::Verdict::Fail, pdspec::Skip::None, note ? 0 : 1,
+                               specsec::quantize(pdspec::Unit::Count, 8));
+        c.lo = 100 | 0x100; c.hi = note ? pdspec::kCapsNote : 0; c.n = 1; c.a = 7; c.b = 100;
+        const_cast<ct::Evidence&>(ui.charger_test_results().evidence()).spec = r;
+        top(ui, t); press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        top(ui, t);
+        const int rows = ui.list_state().count;
+        for (int i = 0; i < rows - 3; ++i) press(ui, Button::Plus, t);   // Fixed, AVS, PPS, EPR close the grid
+        ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_cursor(), rows - 3);
+        CHECK_EQ(note ? footer_shows("AVS PDP: note, R3.2 rule") : footer_shows("AVS PDP: 15-20V want 5A", kCaution), true);
+        dump_screen(note ? "caps_avs_note" : "caps_avs_fail");
+        press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 15);   // SpecDetail
+        const int row_y = kit::kBodyY + kit::row_text_y(kit::kRowH, kSmall.height);
+        check_text_at(kSmall, row_y, note ? "Note" : "Fail", note ? kText : kError, kBg, kit::kKvValueX);
+        dump_screen(note ? "caps_avs_note_detail" : "caps_avs_fail_detail");
         press(ui, Button::Back, t); ui.tick(t += 100); calm();
         CHECK_EQ(ui.charger_test_stage(), 6);
     }
@@ -8146,6 +8178,7 @@ int main() {
     test_layout_b_range_lines_carry_their_spec_word();
     test_the_spec_detail_shows_the_limit_while_the_engine_holds_the_run();
     test_the_pdo_order_row_names_its_finding();
+    test_the_caps_rule_rows_name_their_finding();
 #if K2_SPECROWS
     test_the_spec_detail_lists_the_transitions_of_the_journal();
 #else

@@ -34,6 +34,6 @@ std::size_t render_summary(const Card& c, std::span<char> out);
 
 inline constexpr std::size_t kSummaryMax = 1536;   // the longest card fits
 inline constexpr std::size_t kJsonMax = 2560;   // the longest card (every group failed, four ranges) fits
-inline constexpr std::size_t kJsonDeepMax = kJsonMax + 656;   // + ,"deep":"<646 characters>" for the worst 484-byte block, minus the "}" it replaces
+inline constexpr std::size_t kJsonDeepMax = kJsonMax + 684;   // + ,"deep":"<674 characters>" for the worst 505-byte block, minus the "}" it replaces
 
 }  // namespace k2::report_card

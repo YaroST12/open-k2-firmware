@@ -774,9 +774,10 @@ static void test_a_spec_record_of_27_cells_still_loads() {
     std::array<uint8_t, cj::kSpecDetailRecord> d{};
     std::copy_n(dw.begin(), specsec::kDetailBytesV1, d.begin() + 4);
     v.fs->write_file("/jr/spd.rec", {d.data(), cj::finish_record(d, cj::Type::SpecDetail, specsec::kDetailBytesV1)});
+    v.fs->remove("/jr/spx.rec");   // that journal had no detail tail
     v.reboot(); v.j->replay(r);
     specsec::Result want = ev.spec;
-    want.cells[specsec::kCellsV1] = specsec::make_cell(pdspec::Verdict::Skip, pdspec::Skip::NoData, 0);
+    for (std::size_t k = specsec::kCellsV1; k < specsec::kCells; ++k) want.cells[k] = specsec::make_cell(pdspec::Verdict::Skip, pdspec::Skip::NoData, 0);
     CHECK_EQ(r.evidence.spec.same(want), true);
     CHECK_EQ(int(r.evidence.spec.cells[specsec::kCellsV1].n), 0);
     CHECK_EQ(int(r.evidence.spec.cells[specsec::kCellsV1 - 1].n), int(ev.spec.cells[specsec::kCellsV1 - 1].n));

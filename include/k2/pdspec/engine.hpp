@@ -155,6 +155,9 @@ public:
     virtual pd::Revision source_revision() { return {}; }
     virtual pd::Err ask_revision() { return pd::Err::NoCaps; }
     virtual const pd::SourceCaps* epr_list() { return nullptr; }
+    // The caps power rules: Source_Capabilities_Extended's SPR / EPR PDP (0 = not read) and whether the source saw a 5 A cable.
+    virtual std::uint8_t ext_pdp_w(bool epr) { (void)epr; return 0; }
+    virtual bool cable_5a() { return false; }
     // The transition capture: arm and trigger now with a post window of post_us (false = no capture: busy or no monitor), frozen yet,
     // the PD edges from its markers, the analysis of the frozen window, and release.
     virtual bool capture_start(std::uint32_t post_us) = 0;
@@ -328,7 +331,8 @@ private:
     static std::int32_t pps_status_faults(const Snapshot& s, std::int32_t target_mv);
     std::uint32_t request_origin(const Snapshot& s) const;
     void reattach_judge(std::uint32_t now);
-    void judge_order() { meas(Check::PdoOrder, order_meas(order_, env_->source_revision())); }
+    CapsRules caps_rules_now();
+    void judge_order();   // the PDO order and the caps power rules, on the revision known by now
     void revision_poll(std::uint32_t now);
     void track_gap(std::uint32_t now);
     std::uint8_t node(std::size_t i) const { return L_.fixed[walk_.node[i]]; }

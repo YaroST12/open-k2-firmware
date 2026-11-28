@@ -18,6 +18,7 @@
 //   /jr/sp.rec      Spec    (the PD spec stage's result: end, why, the cells; written once, when the stage ends)
 //   /jr/spd.rec     SpecDetail (the cells' limit, count and place; written right behind sp.rec. A journal without it still loads:
 //                   those cells read n = 0 and the detail page shows "-". The record is additive and sp.rec is unchanged)
+//   /jr/spx.rec     SpecDetailTail (the same for the cells after specsec::kCellsV2, the caps power rules; written with spd.rec)
 //   /jr/spt.rec     SpecRows (K2_SPECROWS builds only: the per-transition rows of the spec checks: "SPT1", run id, counts, worst, then the
 //                   10 byte rows; written right behind spd.rec, only read back. No file = the page shows the summary cell)
 //   /jr/sa1.rec ..  SpecApdo (format 6: one PPS / AVS range's own spec cells, specsec::to_apdo_wire, one record per range in the order
@@ -79,7 +80,8 @@ inline constexpr std::uint8_t kFormat = 6;       // 6: each range's spec cells i
 inline constexpr std::uint8_t kMinFormat = 3;    // a format 3 to 5 journal (no sa, spt or spd records) still loads: its detail shows the summary
 
 // Type::Step is the format 1 record (one row per file); nothing writes it any more.
-enum class Type : std::uint8_t { Header = 1, Step = 2, Phase = 3, Finish = 4, Resume = 5, Meta = 6, Attempt = 7, Spec = 8, SpecDetail = 9, SpecApdo = 10 };
+enum class Type : std::uint8_t { Header = 1, Step = 2, Phase = 3, Finish = 4, Resume = 5, Meta = 6, Attempt = 7, Spec = 8, SpecDetail = 9, SpecApdo = 10,
+                                 SpecDetailTail = 11 };
 using Phase = charger_test::Phase;
 enum class Err : std::uint8_t { Ok, TooBig, Flash, Broken };
 
@@ -100,6 +102,7 @@ inline constexpr std::size_t kHeaderPayload = kHeaderBase + kOrderBytes, kPhaseP
 inline constexpr std::size_t kMetaPayload = 24, kAttemptPayload = 4;
 inline constexpr std::size_t kSpecPayload = (specsec::kWireBytes + 1) & ~std::size_t(1);   // the wire form, padded to an even length
 inline constexpr std::size_t kSpecPayloadV1 = (specsec::kWireBytesV1 + 1) & ~std::size_t(1);   // ... written before the PDO order cell
+inline constexpr std::size_t kSpecPayloadV2 = (specsec::kWireBytesV2 + 1) & ~std::size_t(1);   // ... and before the caps power rules
 inline constexpr std::size_t kSpecDetailPayload = specsec::kDetailBytes;                      // 8 bytes per cell, already even
 inline constexpr std::size_t kSpecApdoPayload = specsec::kApdoWireBytes;                     // one range, already even
 inline constexpr std::size_t kRecordOverhead = 6;
@@ -114,6 +117,7 @@ static_assert(kSpecPayload <= kHeaderPayload && kSpecPayload <= 254, "the spec r
 static_assert(kSpecDetailPayload <= 254 && kSpecDetailPayload % 2 == 0, "the spec detail record is one even length byte; it is the largest record, so a read takes kReadRecord");
 static_assert(kHeaderPayload <= 254 && kHeaderPayload % 2 == 0, "a record payload length is one even byte");
 static_assert(kSpecApdoPayload <= kHeaderPayload, "a range record fits a header-sized buffer");
+static_assert(specsec::kDetailTailBytes <= kSpecDetailPayload && specsec::kDetailTailBytes % 2 == 0, "the detail tail fits the detail record's buffer");
 static_assert(kSecHeader + kRowBytes * charger_test::kMaxSteps <= fs::kBlockSize - 8, "a section is at most one block");
 
 const char* section_path(Section s);
@@ -199,6 +203,7 @@ std::size_t encode_meta(std::span<std::uint8_t> out, const RunMeta& m);
 std::size_t encode_attempt(std::span<std::uint8_t> out, std::size_t idx, std::uint8_t count);
 std::size_t encode_spec(std::span<std::uint8_t> out, const specsec::Result& s);
 std::size_t encode_spec_detail(std::span<std::uint8_t> out, const specsec::Result& s);
+std::size_t encode_spec_detail_tail(std::span<std::uint8_t> out, const specsec::Result& s);
 std::size_t encode_spec_apdo(std::span<std::uint8_t> out, const specsec::Apdo& a);
 
 // Folds one valid small record (resume, meta, attempt, finish, spec) into the replay state. Header, rows and the phase marker need the

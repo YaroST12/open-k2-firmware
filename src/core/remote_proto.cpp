@@ -186,7 +186,7 @@ size_t encode_charger_test(std::span<uint8_t> out, const ChargerTestSnapshot& s,
 
 size_t charger_test_spec_total(const ChargerTestSnapshot& s, uint8_t form) {
     if (!s.evidence.spec.shown()) return 0;
-    return form == kChargerTestSpecDetailReq ? specsec::kDetailBytes : specsec::kWireBytes;
+    return form == kChargerTestSpecDetailReq ? specsec::kDetailBytes : form == kChargerTestSpecDetailTailReq ? specsec::kDetailTailBytes : specsec::kWireBytes;
 }
 
 size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapshot& s, uint8_t form, uint8_t off) {
@@ -200,6 +200,10 @@ size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapsho
     if (form == kChargerTestSpecDetailReq) {
         std::array<uint8_t, specsec::kDetailBytes> wire{};
         specsec::to_detail_wire(s.evidence.spec, wire);
+        for (size_t i = 0; i < n; ++i) w.u8(wire[off + i]);
+    } else if (form == kChargerTestSpecDetailTailReq) {
+        std::array<uint8_t, specsec::kDetailTailBytes> wire{};
+        specsec::to_detail_tail_wire(s.evidence.spec, wire);
         for (size_t i = 0; i < n; ++i) w.u8(wire[off + i]);
     } else {
         std::array<uint8_t, specsec::kWireBytes> wire{};

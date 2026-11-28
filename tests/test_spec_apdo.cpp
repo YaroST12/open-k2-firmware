@@ -163,17 +163,18 @@ void the_split_rule() {
     const std::uint16_t all = 1u << 5 | 1u << 6 | 1u << 10;
     specsec::Split s = specsec::split(r, a, all);
     CHECK_COND(s.pps && s.avs);
-    CHECK_EQ(int(specsec::shown_n(s)), 11);   // the transitions, the observer, the PDO order
+    CHECK_EQ(int(specsec::shown_n(s)), 15);   // the transitions, the observer, the PDO order, the four caps power rules
     CHECK_EQ(int(specsec::shown_cell(s, 0)), 0);
     CHECK_EQ(int(specsec::shown_cell(s, 8)), 8);
     CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 9)] == C::SourceReset);
     CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 10)] == C::PdoOrder);
-    CHECK_EQ(int(specsec::shown_cell(s, 11)), int(specsec::kCells));
+    CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 14)] == C::EprPdp);
+    CHECK_EQ(int(specsec::shown_cell(s, 15)), int(specsec::kCells));
     CHECK_COND(specsec::kOrder[specsec::kPpsFirst] == C::PpsMonotonic && specsec::kOrder[specsec::kAvsFirst] == C::AvsMonotonic);
     // PPS 6 without a line (its unit deselected, its chip folded): PPS keeps its merged rows, AVS still splits.
     s = specsec::split(r, a, all & ~(1u << 6));
     CHECK_COND(!s.pps && s.avs);
-    CHECK_EQ(int(specsec::shown_n(s)), 9 + 10 + 2);
+    CHECK_EQ(int(specsec::shown_n(s)), 9 + 10 + 2 + 4);
     CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 9)] == C::PpsMonotonic);
     CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 19)] == C::SourceReset);
     // No range of a kind (no AVS measured), no stage, no ranges kept (an old journal): nothing splits there.
@@ -181,7 +182,7 @@ void the_split_rule() {
     pps_only.add(C::PpsBand, meas(100000, 0, 275000, 5));
     s = specsec::split(r, pps_only, all);
     CHECK_COND(s.pps && !s.avs);
-    CHECK_EQ(int(specsec::shown_n(s)), 9 + 7 + 2);
+    CHECK_EQ(int(specsec::shown_n(s)), 9 + 7 + 2 + 4);
     s = specsec::split(r, specsec::Apdos{}, all);
     CHECK_COND(!s.pps && !s.avs);
     CHECK_EQ(int(specsec::shown_n(s)), int(specsec::kCells));

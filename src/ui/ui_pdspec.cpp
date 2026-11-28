@@ -12,6 +12,8 @@
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
+#include "k2/chargertest/ct_cable.hpp"
+#include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/pd/transcap.hpp"
@@ -31,7 +33,7 @@ constexpr bool spec_section_matches_engine() {
         bool owned = false;
         for (std::size_t f = 0; f < sc::kFamilies; ++f)
             owned = owned || ((specsec::kFamilyMask >> f & 1u) && sc::owns(static_cast<sc::Family>(f), static_cast<sc::Check>(k)));
-        if (static_cast<sc::Check>(k) == sc::Check::SourceReset || static_cast<sc::Check>(k) == sc::Check::PdoOrder) owned = true;
+        if (static_cast<sc::Check>(k) == sc::Check::SourceReset || sc::word_check(static_cast<sc::Check>(k))) owned = true;
         if (listed != owned) return false;
     }
     return true;
@@ -110,6 +112,17 @@ pd::Err PdSpecSession::ask_revision() { return fusb302::request_revision(); }
 const pd::SourceCaps* PdSpecSession::epr_list() {
     const pd::SourceCaps& e = fusb302::epr_info_list();
     return e.valid && e.num_pdos > 7 ? &e : nullptr;
+}
+
+// The caps power rules: the SCEDB PDP when the source answered one, and a 5 A cable as the source saw it (an e-marker read on the wire,
+// or the armed spoof's identity).
+std::uint8_t PdSpecSession::ext_pdp_w(bool epr) {
+    const pd::SourceCapsExt& x = fusb302::ext().caps_ext;
+    return x.valid ? (epr ? x.epr_pdp_w : x.pdp_w) : 0;
+}
+bool PdSpecSession::cable_5a() {
+    const auto& p = fusb302::physical_cable();
+    return (p.observed && p.max_ma >= 5000) || (emk_spoof::active() && ctcable::facts(emk_spoof::scratch_record()).max_ma >= 5000);
 }
 
 // The capture: a fresh recording, triggered at once with the step's own post window, so it freezes on its own once the window is
