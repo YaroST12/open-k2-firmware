@@ -1,0 +1,95 @@
+PD Spec Check finished: done; 349 s
+score 179 (penalty, 0 = ideal; weights provisional, see docs/PD_SPEC_CHECK.md)  pass 34  fail 4  skip 9  unverified 1
+families: all; cable: EPR 50V 5A (5 A, 50 V); source revision: 3.2; notes 0
+  Caps         pass 2  fail 2  skip 1  note 0  penalty 6    worst PDO order: AVS after PPS
+  Fixed steps  pass 9  fail 0  skip 0  note 0  penalty 0   
+  PPS walk     pass 7  fail 2  skip 0  note 0  penalty 173  worst PPS PS_RDY: 31.3 ms
+  AVS walk     pass 7  fail 0  skip 0  note 0  penalty 0   
+  Timeouts     pass 1  fail 0  skip 1  note 0  penalty 0   
+  Hard Reset   pass 8  fail 0  skip 0  note 0  penalty 0   
+  EPR AVS walk pass 0  fail 0  skip 7  note 0  penalty 0   
+  Caps order   fail 1  note 0  worst PDO order: AVS after PPS
+  Caps R2.0    fail 0  note 0
+  Caps R3.0    fail 0  note 0
+  Caps R3.1    fail 0  note 0
+  Caps R3.2    fail 1  note 0  worst PPS per PDP: needs 3.25A
+  Caps R3.3    fail 0  note 0
+caps note (advisory, no verdict): PPS + AVS present
+checks:
+  accept_time     pass       worst 13.1 ms     limit <= 17.0 ms             n 952 fails 0   at APDO 7 100 mV up to 18.4 V
+  ps_rdy_time     pass       worst 288.2 ms    limit <= 325.0 ms            n 12  fails 0   at PDO 1 to 4
+  src_start       pass       worst 34.1 ms     limit >= 25.0 ms             n 12  fails 0   at PDO 2 to 1
+  ps_rdy_early    pass       worst 5.120 V     limit <= 5.250 V             n 6   fails 0   at PDO 4 to 1
+  ps_rdy_low      pass       worst 8.995 V     limit >= 8.550 V             n 6   fails 0   at PDO 1 to 2
+  rise_time       pass       worst 120.4 ms    limit <= 310.0 ms            n 6   fails 0   at PDO 1 to 4
+  fall_time       pass       worst 125.4 ms    limit <= 310.0 ms            n 6   fails 0   at PDO 4 to 1
+  overshoot       pass       worst 5.016 V     limit >= 4.250 V             n 12  fails 0   at PDO 4 to 1
+  accuracy        pass       worst 5.103 V     limit 4.750 V .. 5.250 V     n 12  fails 0   at PDO 4 to 1
+  pps_monotonic   fail       worst -0.024 V    limit >= -0.008 V            n 642 fails 1   at APDO 5 20 mV down to 8.0 V  penalty 3
+  pps_accuracy    pass       worst 5.003 V     limit 4.750 V .. 5.250 V     n 652 fails 0   at APDO 5 500 mV down to 5.0 V
+  pps_settle      unverified worst not seen    limit <= 25.0 ms             n 120 fails 1   at APDO 5 20 mV down to 8.0 V
+  pps_keepalive   pass       worst 13602 ms    limit 12000 ms .. 15000 ms   n 1   fails 0   at PDO 5
+  epr_keepalive   skip       no EPR
+  hr_safe0v       pass       worst 182 ms      limit <= 685 ms              n 1   fails 0   at the source
+  hr_recover      pass       worst 787 ms      limit 660 ms .. 1000 ms      n 1   fails 0   at the source
+  hr_turn_on      pass       worst 0 ms        limit <= 275 ms              n 1   fails 0   at the source
+  hr_caps         pass       worst 130 ms      limit <= 250 ms              n 1   fails 0   at the source
+  detach_safe0v   pass       worst 80 ms       limit <= 670 ms              n 1   fails 0   at the source
+  reattach        pass       worst 180 ms      limit <= 750 ms              n 1   fails 0   at the source
+  source_reset    pass       worst 0           limit <= 0                   n 1   fails 0   at the source
+  pps_band        pass       worst 8.4 ms      limit <= 25.0 ms             n 532 fails 0   at APDO 5 500 mV down to 8.5 V
+  pps_ps_rdy      fail       worst 31.3 ms     limit <= 27.0 ms             n 652 fails 85  at APDO 6 500 mV up to 20.0 V  penalty 170
+  pps_overshoot   pass       worst 5.038 V     limit <= 5.371 V             n 652 fails 0   at APDO 5 20 mV up to 5.0 V
+  pps_transient   pass       worst 0.0 ms      limit <= 150.0 ms            n 652 fails 0   at APDO 5 20 mV up to 5.0 V
+  pps_status      pass       worst clean       limit <= 0                   n 16  fails 0   at APDO 5 20 mV up to 11.0 V
+  pps_status_time pass       worst 9.2 ms      limit <= 17.0 ms             n 1   fails 0   at APDO 6 slams up to 21.0 V
+  avs_monotonic   pass       worst 0.035 V     limit >= -0.008 V            n 287 fails 0   at APDO 7 100 mV down to 13.9 V
+  avs_accuracy    pass       worst 10.094 V    limit 9.500 V .. 10.500 V    n 288 fails 0   at APDO 7 1000 mV down to 10.0 V
+  avs_band        pass       worst 9.4 ms      limit <= 50.0 ms             n 288 fails 0   at APDO 7 1000 mV down to 11.0 V
+  avs_ps_rdy      pass       worst 39.5 ms     limit <= 52.0 ms             n 288 fails 0   at APDO 7 1000 mV up to 11.0 V
+  avs_overshoot   pass       worst 10.204 V    limit <= 11.105 V            n 288 fails 0   at APDO 7 100 mV up to 10.1 V
+  avs_transient   pass       worst 0.0 ms      limit <= 5.0 ms              n 288 fails 0   at APDO 7 100 mV up to 9.1 V
+  reattach_caps   pass       worst 125 ms      limit <= 250 ms              n 1   fails 0   at the source
+  pps_track       pass       worst 0.101 V     limit <= 0.150 V             n 318 fails 0   at APDO 6 500 mV up to 17.0 V
+  avs_track       pass       worst 0.064 V     limit <= 0.150 V             n 142 fails 0   at APDO 7 100 mV up to 14.1 V
+  pdo_order       fail       worst AVS after PPS limit spec order             n 1   fails 1   at PDO 7, rev 3.2  penalty 3
+  pdp_fixed       pass       worst fits PDP    limit PDP 65W, ext           n 1   fails 0   at the source
+  pdp_avs         pass       worst fits PDP    limit PDP 65W, ext           n 1   fails 0   at the source
+  pdp_pps         fail       worst needs 3.25A limit PDP 65W, ext           n 1   fails 1   at PDO 6  penalty 3
+  pdp_epr         skip       no EPR
+  eavs_monotonic  skip       no AVS
+  eavs_accuracy   skip       no AVS
+  eavs_band       skip       no AVS
+  eavs_ps_rdy     skip       no AVS
+  eavs_overshoot  skip       no AVS
+  eavs_transient  skip       no AVS
+  eavs_track      skip       no AVS
+timers: PPS timeout 13602 ms, EPR timeout -; Hard Reset from 20080 mV: off 182 ms, dark 787 ms, on 0 ms, caps 130 ms; detach from 20079 mV: off 80 ms, back 385 ms; poll gap 38 ms
+transitions (ms from Accept; mV):
+  from to  accept psrdy start  band  psrdy_mv peak_mv final_mv gap  flags
+     1  2    11.0    97    34    54     8995    9103     8993    3  
+     2  1    10.4   110    34    55     5099    5090     5101    4  
+     1  3     9.7   129    36    88    14994   15093    14985    3  
+     3  1    11.0   208    38    94     5099    5086     5102    3  
+     1  4     9.7   288    40   120    20095   20118    20078    3  
+     4  2    11.2   225    37    98     8991    8980     8993    4  
+     2  3     9.9    94    35    65    14988   15086    14984    4  
+     3  2    11.9   142    36    67     8995    8980     8993    3  
+     2  4     9.9   226    39    96    20080   20133    20076    5  
+     4  3    11.9   128    34    59    14985   14930    14983    3  
+     3  4    10.9   129    34    57    20093   20129    20078    3  
+     4  1     9.9   159    40   125     5120    5016     5103    3  
+programmable passes (ms from Accept; band = in vPpsNew/vAvsNew, settle on the final level for 20 mV; 20 mV in three 10-step windows each way):
+  APDO kind step     window          moves band  ps_rdy err  dmin over out   fails band/rdy/mono/acc/ovs/out  status
+     5 pps  20 mV     5000..11000 mV    60     -   23.6   41   -24 -233   0.0   1/0/1/0/0/0  clean
+     5 pps  100 mV    5000..11000 mV   120   1.6   25.5   99     0 -239   0.0   0/0/0/0/0/0  clean
+     5 pps  500 mV    5000..11000 mV    24   8.4   29.8   97   402 -235   0.0   0/23/0/0/0/0  clean
+     5 pps  slams     5000..11000 mV     2  41.4  116.0   -5  5992 -241   0.0   0/0/0/0/0/0  clean
+     6 pps  20 mV     5000..21000 mV    60  12.3   23.4  -25    17 -233   0.0   0/0/0/0/0/0  clean
+     6 pps  100 mV    5000..21000 mV   320   1.8   25.0   98     0 -235   0.0   0/0/0/0/0/0  clean
+     6 pps  500 mV    5000..21000 mV    64   8.3   31.2   96   399 -241   0.0   0/61/0/0/0/0  clean
+     6 pps  slams     5000..21000 mV     2 107.5  278.7   72 16071 -235   0.0   0/1/0/0/0/0  clean
+     7 avs  100 mV    9000..20000 mV   220   2.3   25.0   97    35 -401   0.0   0/0/0/0/0/0
+     7 avs  500 mV    9000..20000 mV    44   7.4   30.8   96   436 -425   0.0   0/0/0/0/0/0
+     7 avs  1000 mV   9000..20000 mV    22   9.3   39.5   94   941 -430   0.0   0/0/0/0/0/0
+     7 avs  slams     9000..20000 mV     2  72.1  199.5   76 11084 -433   0.0   0/0/0/0/0/0
