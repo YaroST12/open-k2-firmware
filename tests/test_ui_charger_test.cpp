@@ -6049,6 +6049,12 @@ static void ladder_rescales_by_row(int offset) {
                 ++zoom_checked;
                 bad_zoom += m->hi_mv - m->lo_mv > 1000 || m->lo_mv >= l2.set_mv || m->hi_mv <= l2.set_mv;
             }
+            // a programmable spec point too: a window of its level (vSrcNew x 2.4), never the APDO's range (the page may hold the last
+            // point's scale while a transition it times keeps the screen still, so only the span is checked)
+            if (lv && sp.what != ct::SpecWhat::Fixed && sp.mv) {
+                ++zoom_checked;
+                bad_zoom += m->hi_mv - m->lo_mv > 6800;   // the widest level window: 28 V x 5 % x 2.4 x 2 = 6.72 V; a 3.3-11 V range spans 8.5 V
+            }
             bad_ends += !end_label(m->hi_mv, kit::ladder_end_top(runlay::kLadderH, true)) || !end_label(m->lo_mv, kit::ladder_end_top(runlay::kLadderH, false));
             int16_t tops[kit::kLadderMarks];   // the marks' labels keep a line clear of both ends, in the portrait and the landscape height
             for (const int h : {int(runlay::kLadderH), int(runlay::kLadderH) * 208 / 240}) {

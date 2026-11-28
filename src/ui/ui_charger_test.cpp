@@ -3085,7 +3085,7 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const bool range = apdo.max_mv > apdo.min_mv;
     kit::LadderModel m = ladder_.model();
     uint32_t key = ladder_key(r);
-    if (spec) key = mix_u32(mix_u32(key, st->pos), st->mv) | 1u;
+    if (spec) key = mix_u32(mix_u32(key, st->pos), static_cast<uint32_t>(wn.target)) | 1u;   // the latched level the scale is built from
     else if (live.active) key = mix_u32(key, static_cast<uint32_t>(wn.target)) | 1u;
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
