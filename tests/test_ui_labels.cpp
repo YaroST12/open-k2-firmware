@@ -6,6 +6,7 @@
 #include "k2/ui/font_aa.hpp"
 #include "k2/ui/ui_style.hpp"
 #include <initializer_list>
+#include <string_view>
 #include <stdio.h>
 #include <string.h>
 
@@ -192,6 +193,31 @@ static void test_pool() {
     CHECK_EQ(sizeof(Strip), 4u);
 }
 
+// A held OK that would share reads "Share"; nothing else changes (held Back / Up, a tap, a label with no Share, a dim one keeps dim).
+static void test_held_share() {
+    const SlotLabel steps = slot_label(sl::StepsShare);
+    const SlotLabel held = held_label(steps, true, true);
+    CHECK_STR(held.shrt, "Share");
+    CHECK_STR(held.lng, "");
+    CHECK_EQ(held.dim, false);
+    CHECK_STR(held_label(steps, true, false).shrt, "Steps");   // not held
+    CHECK_STR(held_label(steps, false, true).shrt, "Steps");   // another key
+    CHECK_STR(held_label(slot_label(sl::Open), true, true).shrt, "Open");   // no long word
+    CHECK_STR(held_label(slot_label(sl::Hero), true, true).shrt, "");       // a long-only label is not touched
+    CHECK_STR(held_label(slot_label(sl::BenchReset), true, true).shrt, "Bench");   // a long press that is not Share
+    CHECK_EQ(held_label(slot_label(sl::dim(sl::OpenShare)), true, true).dim, true);
+    // Every pool entry with the long word Share: the short word is a word (it reads Share only while held), and Share alone fits.
+    unsigned n = 0;
+    for (unsigned i = 0; i < sl::kCount; i++) {
+        const SlotLabel l = slot_label(static_cast<sl::Id>(i));
+        if (std::string_view(l.lng) != "Share" || !l.shrt[0]) continue;   // ShareLong (long only) already reads Share*
+        n++;
+        char text[24];
+        CHECK_EQ(label_text(text, held_label(l, true, true), label_max_chars(Button::Ok)), 5u);
+    }
+    CHECK_EQ(n >= 14, true);   // the Share pairs of the pool (Open/Share, Steps/Share, Diff/Share, ...)
+}
+
 // The kit rules on a list strip: a disabled focused row dims the OK verb (text kept), and Up / Dn dim at the list's ends.
 static void test_dim_rules() {
     const SlotLabel open = slot_label(sl::dim(sl::Open));
@@ -220,6 +246,7 @@ static void test_dim_rules() {
 
 int main() {
     test_dim_rules();
+    test_held_share();
     test_pool();
     test_vocabulary();
     test_label_text();

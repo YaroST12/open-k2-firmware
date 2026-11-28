@@ -69,7 +69,7 @@ void fill_except(const Surface &s, Box r, const Box *holes, int n, uint16_t colo
 // The key rail's slot `slot` (0..3 along the edge) on its surface `s` (the whole slot): Up / Dn are drawn triangles, OK an
 // inverted cap with its verb (orange while a confirm is armed), BACK a dim word (red `Stop` while a run is in flight), on the
 // bg2 rail. `column` = a side rail (the text runs along it in `dir`); `down` = the key is held (the slot flashes in the cap
-// colour). Every pixel of the slot is written once.
+// colour); a held OK whose long press is Share reads "Share" (held_label). Every pixel of the slot is written once.
 void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab, bool is_ok, bool down,
                    bool active = true);
 

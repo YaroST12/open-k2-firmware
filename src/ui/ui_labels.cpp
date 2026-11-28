@@ -16,6 +16,17 @@ unsigned put(char (&out)[24], unsigned n, const char *s) {
 }
 }  // namespace
 
+SlotLabel held_label(const SlotLabel &l, bool is_ok, bool held) {
+    constexpr const char *kShare = "Share";   // k2-plain: label word compared byte-wise
+    unsigned i = 0;
+    while (kShare[i] && l.lng[i] == kShare[i]) i++;
+    if (!is_ok || !held || kShare[i] || l.lng[i] || !l.shrt[0]) return l;
+    SlotLabel out;
+    out.shrt = kShare;
+    out.dim = l.dim;
+    return out;
+}
+
 unsigned label_text(char (&out)[24], const SlotLabel &l, unsigned max_chars) {
     out[0] = 0;
     const unsigned ns = len(l.shrt), nl = len(l.lng), na = len(l.lng_alt);

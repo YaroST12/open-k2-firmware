@@ -117,8 +117,9 @@ K2_HOT static void paint_link_icon(const Surface &s, Box b, pclink::State st, ui
     lcd::stream_end();
 }
 
-K2_HOT void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab, bool is_ok, bool down,
+K2_HOT void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab_set, bool is_ok, bool down,
                          bool active) {
+    const SlotLabel lab = held_label(lab_set, is_ok, down);   // a held OK that would share reads "Share"
     if (s.w <= 0 || s.h <= 0) return;
     {
         uint16_t by = static_cast<uint16_t>(s.y), bh = static_cast<uint16_t>(s.h);

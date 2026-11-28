@@ -163,6 +163,7 @@ void test_start_follow_stop() {
     CHECK_EQ(int(p.stage()), int(Stage::Results));
     CHECK_EQ(p.tally(0) + p.tally(1) + p.tally(2) > 0, true);
     CHECK_STR(ok_label(ui).c_str(), "Open");
+    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "Share");   // held OK reads Share (kit held_label)
     CHECK_EQ(ui.pd_spec().result_ready(), true);
 }
 
@@ -378,6 +379,9 @@ void test_dump_renders() {
         press(ui, Button::Back);
         for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
         settle(ui); dump("results", rot);
+        ui.set_pressed(Button::Ok, true, g_now);           // OK held: the slot reads Share
+        run(ui, 20); dump("results_held", rot);        ui.set_pressed(Button::Ok, false, g_now);
+        run(ui, 300); settle(ui);
         for (int i = 0; i < 14; i++) press(ui, Button::Plus);
         settle(ui); dump("results_scrolled", rot);
         press(ui, Button::Ok);

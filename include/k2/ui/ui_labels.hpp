@@ -52,6 +52,10 @@ struct SlotLabel {
 // In Button order: Back, Minus, Ok, Plus.
 struct PanelLabels { SlotLabel b[4]; };
 
+// While OK is held, a label whose long press is Share reads "Share" (what a hold past the long-press time does; a tap still acts as the
+// short word). The same label, unchanged, for any other slot, word or state.
+SlotLabel held_label(const SlotLabel &l, bool is_ok, bool held);
+
 // "short/long" when it fits max_chars, else "short/alt", else the short word alone, else (no short
 // word) the long word or its alternative. Writes ASCII; returns the length, 0 when nothing fits.
 unsigned label_text(char (&out)[24], const SlotLabel &l, unsigned max_chars);
