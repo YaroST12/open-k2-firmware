@@ -54,7 +54,8 @@ inline constexpr std::uint8_t kEprGetSourceCap = 1, kEprGetSinkCap = 2, kEprKeep
 // source's rated EPR PDP before it has entered (Source_Capabilities_Extended is optional and is not read first), and the K2 is a
 // tester that takes whatever the source offers, so it states 140 W (28 V at 5 A), the 5 A step of the EPR range.
 inline constexpr std::uint8_t kEprSinkPdpW = 140;
-// Name of the Enter_Failed Data field (table 6.28); "invalid reason" for values the spec does not define.
+// Name of the Enter_Failed Data field (table 6.28), own short wording; "invalid reason" for values the spec does not define.
+// The one decoder: Diag and the charger test's EPR skips (ct::epr_detail_name) both print it.
 const char* epr_fail_name(std::uint8_t code);
 
 // The monitor ceiling (`cap_mv`, per device: INA226 36 V, INA228/237 48 V) bounds what the K2 measures. A level is allowed when its
@@ -359,6 +360,10 @@ public:
     // A Get_PPS_Status (control message 20) in a PPS contract, under the same one-negotiation-at-a-time gates as request_source_caps.
     // The answer lands in pps_answer(); a refusal or a silence never resets anything.
     Err request_pps_status(std::uint32_t now);
+    // A Get_Revision (the PD Spec Check's PDO order rule needs the source's revision) under the same gates; PD 3 only (BadChoice on a
+    // PD 2.0 list). Nothing waits for the answer here: the passive decoder keeps the RMDO (fusb302::source_revision()), and a
+    // Not_Supported from a PD 3.0 source changes nothing.
+    Err request_revision(std::uint32_t now);
     // Lab-only Apple charger readout (SVID 0x05AC), off by default: while unarmed the Discover SVIDs ACK stays exactly
     // [0x2717]. Arming adds 0x05AC to our SVIDs ACK and triggers a re-request of the current contract (request_source_caps),
     // never a different voltage; the source then runs its 0x05AC discovery. Refused like the other lab ops: inline,
@@ -532,6 +537,7 @@ private:
     void answer_vdm(std::uint32_t word);    // a one-object VDM (a NAK)
     void answer_epr_sink_caps();
     void answer_revision();
+    Err ask_gate(std::uint32_t now);        // request_pps_status / request_revision: may a question go now
 #if K2_OPPO_PROBE
     // DR_Swap and the OPPO probe (request_dr_swap, oppo_start)
     void queue_dr_swap(bool to_dfp, std::uint32_t now);

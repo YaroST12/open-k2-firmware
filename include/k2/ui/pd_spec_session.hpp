@@ -107,6 +107,11 @@ private:
     void rd_off(bool off) override;
     void keepalive_silence(pdspec::Silence s) override;
     pd::Err ask_pps_status() override;
+    pd::Revision source_revision() override;
+    pd::Err ask_revision() override;
+    const pd::SourceCaps* epr_list() override;
+    std::uint8_t ext_pdp_w(bool epr) override;
+    bool cable_5a() override;
     bool capture_start(std::uint32_t post_us) override;
     bool capture_frozen() override;
     pdspec::Edges capture_edges(std::uint32_t from_us) override;

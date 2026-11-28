@@ -26,6 +26,7 @@ pd::Pdo fixed(std::uint16_t mv, bool epr_bit = false) {
     d.min_mv = d.max_mv = mv;
     d.max_ma = 3000;
     d.raw = (1u << 26) | (epr_bit ? 1u << 23 : 0u) | (std::uint32_t(mv / 50) << 10) | 300;
+    d.max_mw = std::uint32_t(mv) * 3u;
     return d;
 }
 pd::Pdo avs(std::uint16_t lo, std::uint16_t hi) {
@@ -34,7 +35,7 @@ pd::Pdo avs(std::uint16_t lo, std::uint16_t hi) {
     d.min_mv = lo;
     d.max_mv = hi;
     d.max_ma = 3000;
-    d.raw = 0xD0000000u;
+    d.raw = lo == 9000 && hi <= 20000 ? 0xE004B000u | (hi > 15000 ? 300u : 0u) : 0xD0000000u;   // SPR AVS (3 A in both bands), else EPR AVS
     return d;
 }
 pd::Pdo pps(std::uint16_t lo, std::uint16_t hi) {
@@ -358,6 +359,17 @@ struct Sim final : Env {
         }
     }
     void keepalive_silence(Silence k) override { sil = k; }
+    // The source's Revision: rmdo (valid = heard), what a Get_Revision brings (rev_answer.valid = it answers), Busy refusals first.
+    pd::Revision rmdo{}, rev_answer{};
+    int rev_asks = 0, rev_busy = 0, rev_ask_reqs = -1;
+    pd::Revision source_revision() override { return rmdo; }
+    pd::Err ask_revision() override {
+        if (rev_busy > 0) { --rev_busy; return pd::Err::Busy; }
+        ++rev_asks;
+        rev_ask_reqs = requests;
+        rmdo = rev_answer;
+        return pd::Err::Ok;
+    }
     pd::Err ask_pps_status() override {
         if (!s.attached || s.state != pd::SinkState::Ready || ev != Ev::None || s.pps_ask == pd::PpsAsk::Pending) return pd::Err::Busy;
         ++pps_asks;
@@ -673,7 +685,8 @@ void epr_and_pps_on_one_charger() {
     Sim m;
     m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)});
     m.c.pdos[7] = fixed(28000);
-    m.c.num_pdos = 8;
+    m.c.pdos[8] = avs(15000, 28000);   // the EPR list's one EPR AVS APDO (USB PD R3.2 6.5.18)
+    m.c.num_pdos = 9;
     m.proof = true;
     Engine e(m);
     CHECK_COND(e.start(0) == StartResult::Ok);
@@ -873,7 +886,8 @@ void epr_level_and_keepalive() {
     m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000)});
     m.c.pdos[7] = fixed(28000);
     m.c.pdos[8] = fixed(48000);
-    m.c.num_pdos = 9;
+    m.c.pdos[9] = avs(15000, 48000);
+    m.c.num_pdos = 10;
     {
         Engine e(m);
         CHECK_COND(e.start(0) == StartResult::Ok);
@@ -1235,6 +1249,124 @@ void pps_ps_rdy_wire_allowance() {
             CHECK_EQ(int(e.passes()[1].psrdy_fails), int(e.passes()[1].steps));
             CHECK_EQ(int(e.agg(Check::PpsPsRdy).worst), 28000);
         }
+    }
+}
+
+// The PDO order (USB PD R3.2 6.4.1.1): AVS after PPS fails only on a source that reports R3.2 or later, asked with one Get_Revision
+// before the first family when no RMDO was heard; with R3.1 or no answer it is a note (Unverified, no penalty).
+void pdo_order_on_the_source_revision() {
+    const auto sbs = [](Sim& m) {
+        m.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(5000, 11000), avs(9000, 20000)});
+        m.c.spec_rev = 2;
+    };
+    const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
+    {   // R3.2: asked once, before any Request; a fail with its weight
+        Sim m;
+        sbs(m);
+        m.rev_answer = rev(3, 2);
+        m.rev_busy = 3;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.rev_asks, 1);
+        CHECK_EQ(m.rev_ask_reqs, 0);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Fail);
+        CHECK_EQ(e.agg(Check::PdoOrder).worst, kOrdAvsPps);
+        CHECK_EQ(int(e.agg(Check::PdoOrder).a), 7);
+        CHECK_EQ(int(e.agg(Check::PdoOrder).b), 0x32);
+        // The caps power rules on the same revision: 12 V optional (a note), a 9 V Prog at 60 W; the AVS matches its fixed PDOs, no EPR.
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
+        CHECK_EQ(e.agg(Check::PdpFixed).worst, 8);
+        CHECK_EQ(int(e.agg(Check::PdpFixed).a), 3);
+        CHECK_EQ(int(e.agg(Check::PdpFixed).b), 12);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
+        CHECK_COND(verdict(e, Check::PdpAvs) == Verdict::Pass);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);
+        CHECK_EQ(int(e.agg(Check::PdpPps).a), 6);
+        CHECK_COND(verdict(e, Check::PdpEpr) == Verdict::Skip);
+        CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
+        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpPps).weight));
+    }
+    for (const bool answers : {true, false}) {   // R3.1, or no answer: a note
+        Sim m;
+        sbs(m);
+        if (answers) m.rev_answer = rev(3, 1);
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 1);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Unverified);
+        CHECK_EQ(int(e.agg(Check::PdoOrder).b), answers ? 0x31 : 0);
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Unverified);
+        CHECK_EQ(int(e.score()), 0);
+    }
+    {   // An RMDO already heard: no ask
+        Sim m;
+        sbs(m);
+        m.rmdo = rev(3, 2);
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 0);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Fail);
+    }
+    {   // A PD 2.0 header: never asked (Get_Revision is a PD 3 message), a note
+        Sim m;
+        sbs(m);
+        m.c.spec_rev = 1;
+        m.rev_answer = rev(3, 2);
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 0);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Unverified);
+    }
+    {   // The specification's order: nothing asked, a pass; a fixed level out of order fails without asking
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), avs(9000, 20000), pps(3300, 21000)});
+        m.c.spec_rev = 2;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 0);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
+        for (const Check c : {Check::PdpFixed, Check::PdpAvs, Check::PdpPps}) CHECK_COND(verdict(e, c) == Verdict::Pass);   // no finding: judged without a revision
+        Sim m2;
+        m2.list({fixed(5000), fixed(15000), fixed(9000)});
+        m2.c.spec_rev = 2;
+        Engine e2(m2);
+        CHECK_COND(e2.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m2, e2);
+        CHECK_EQ(m2.rev_asks, 0);
+        CHECK_COND(verdict(e2, Check::PdoOrder) == Verdict::Fail);
+        CHECK_EQ(e2.agg(Check::PdoOrder).worst, kOrdVolt);
+    }
+    {   // A caps rule finding alone (12 V, the order clean) asks the revision too
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000)});
+        m.c.spec_rev = 2;
+        m.rev_answer = rev(3, 2);
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 1);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);   // 12 V optional: a note even on R3.2
+        CHECK_COND(e.agg(Check::PdpAvs).skip == Skip::NoAvs);
+        CHECK_COND(e.agg(Check::PdpPps).skip == Skip::NoPps);
+    }
+    {   // Cancelled while the revision is asked: judged at the stop on what is known
+        Sim m;
+        sbs(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        e.cancel();
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Cancelled);
+        CHECK_EQ(int(e.agg(Check::PdoOrder).n), 1);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Unverified);
     }
 }
 
@@ -1781,6 +1913,7 @@ int main() {
     slow_pps_fall_fails_the_band();
     slow_pps_fall_keeps_the_old_guard();
     avs_sweep_and_caps_note();
+    pdo_order_on_the_source_revision();
     full_20mv_sweep_option();
     pps_ps_rdy_wire_allowance();
     test_moves_land_in_the_aggregates();

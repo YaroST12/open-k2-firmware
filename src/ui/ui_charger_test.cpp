@@ -128,10 +128,10 @@ constexpr const char *kLevelNotes[ct::kLevelCount] = {K2_P("Tests each advertise
 static_assert(all_fit_p(kLevelNotes, kLabelAdv, kit::kNoteMaxPx), "a level note is wider than the row note");
 const char *level_note(ct::Level l) { return kLevelNotes[unsigned(l) < ct::kLevelCount ? unsigned(l) : 0]; }
 // A row whose engine times its own pulses stops the screen for the length of the handshake (the engine window the LCD idle hook
-// does not serve, Runner::paint_blocked; Engine::blocks_paint names the protocols). One Info footer line says why, painted before
-// the engine starts and left alone until the window ends. Protocols with no such window say nothing: the QC2 / QC3 / QC3+ handshake
-// is served from the idle hook and never stops the screen. Footer text: 27 cells at most.
-// k2-plain-begin: tests search the footer for these words
+// does not serve, Runner::paint_blocked; Engine::blocks_paint names the protocols). The step chip says why (announce), painted before
+// the engine starts and left alone until the window ends; never a toast over Running. Protocols with no such window say nothing: the
+// QC2 / QC3 / QC3+ handshake is served from the idle hook and never stops the screen. The chip's big font holds kChipBigCells.
+// k2-plain-begin: tests search the chip for these words
 constexpr const char* kFcpWords = "FCP: handshake";
 constexpr const char* kScpWords = "SCP: handshake";
 constexpr const char* kVoocWords = "VOOC: listening";
@@ -139,7 +139,7 @@ constexpr const char* kUfcsWords = "UFCS: handshake";
 constexpr const char* kVivoWords = "VIVO: handshake";
 // k2-plain-end
 constexpr const char* kHandshakeWords[] = {kFcpWords, kScpWords, kVoocWords, kUfcsWords, kVivoWords};
-static_assert(all_fit(kHandshakeWords, kSmallAdvPx, 216), "a handshake footer line is wider than the footer");
+static_assert(all_fit(kHandshakeWords, kSmallAdvPx, kChipBigCells * kSmallAdvPx), "a handshake line is wider than the step chip");
 const char* handshake_words(fc::Proto p) {
     switch (p) {
     case fc::Proto::Fcp: return kFcpWords;
@@ -2164,6 +2164,12 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
     const pdspec::Verdict v = c.verdict();
     if (v == pdspec::Verdict::Skip) { f.put(pdspec::skip_name(c.skip())); return FooterTone::Info; }
     if (!detail) f.put(name).put(": ");
+    if (spectext::is_order(check) && c.measured()) {   // the finding in words; an R3.2 rule below R3.2 is a note
+        // A note on the always-note bits alone (an optional fixed voltage) names its finding; the rest is an R3.2 rule below R3.2.
+        const bool soft = spectext::is_caps(check) && !(c.value & ~pdspec::caps_soft(static_cast<pdspec::Check>(check)));
+        v == pdspec::Verdict::Unverified && !soft ? void(f.put(K2_P("note, R3.2 rule"))) : spectext::put_word(f, check, c.value, c.b);
+        return c.fails ? FooterTone::Caution : v == pdspec::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
+    }
     if (v == pdspec::Verdict::Pending || v == pdspec::Verdict::Unverified) {
         f.put(v == pdspec::Verdict::Pending ? K2_P("not judged") : K2_P("limit unverified"));
         return FooterTone::Info;

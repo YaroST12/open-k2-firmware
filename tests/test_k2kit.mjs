@@ -401,7 +401,7 @@ test("specResultHtml: the grid follows the device's order, the PPS/AVS checks ri
   assert.deepEqual(labels.slice(12, 18), ["PPS in band", "PPS PS_RDY", "PPS overshoot", "PPS transient", "PPS_Status", "PPS_Status t"]);
   assert.deepEqual([labels[18], labels[19], labels[25]], ["PPS tracking", "AVS monotonic", "AVS tracking"]);
   assert.deepEqual(labels.slice(26), ["PPS timeout", "EPR timeout", "HR to 0 V", "HR off time", "HR turn-on", "HR caps", "Detach to 0 V",
-    "Re-attach", "Reattach caps", "Source reset"]);
+    "Re-attach", "Reattach caps", "Source reset", "PDO order", "Fixed per PDP", "AVS per PDP", "PPS per PDP", "EPR per PDP"]);
 });
 
 test("specResultHtml: one line per programmable pass with band, PS_RDY, level and PPS_Status cells", () => {

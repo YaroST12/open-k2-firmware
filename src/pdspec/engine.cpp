@@ -24,6 +24,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     full20_ = (opts & kOptFull20) != 0;
     covered_ = covered;
     note_ = pdspec::caps_note(env_->caps());
+    order_ = pdo_order(env_->caps(), env_->epr_list());
     hr0_ = s.source_hard_resets;
     caps0_ = s.caps_rx;
     for (std::uint8_t k = 0; k < L_.n_fixed; ++k) {
@@ -36,6 +37,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
     mask_ = families ? families : kAllFamilies;
+    // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
+    phase_t_ = now_ms;
+    if (((order_.bits & kOrdAvsPps) || caps_rules_now().any()) && !env_->source_revision().valid && env_->caps().spec_rev >= 2) ph_ = Ph::Revision;
+    else judge_order();
     return StartResult::Ok;
 }
 
@@ -811,6 +816,37 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
     }
 }
 
+CapsRules Engine::caps_rules_now() {
+    return caps_rules({&env_->caps(), env_->epr_list(), env_->ext_pdp_w(false), env_->ext_pdp_w(true), env_->cable_5a()});
+}
+
+void Engine::judge_order() {
+    const pd::Revision rev = env_->source_revision();
+    meas(Check::PdoOrder, order_meas(order_, rev));
+    const CapsRules r = caps_rules_now();
+    for (std::size_t i = 0; i < kCapsChecks; ++i) {
+        const Check c = static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i);
+        if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
+        else meas(c, caps_meas(r, i, rev));
+    }
+}
+
+// The one Get_Revision of the PDO order check: retried while the sink is busy, then its answer awaited; judged on what came (no RMDO
+// keeps AVS after PPS a note).
+void Engine::revision_poll(std::uint32_t now) {
+    if (!env_->source_revision().valid) {
+        if (!rev_sent_) {
+            const pd::Err e = env_->ask_revision();
+            if (e == pd::Err::Ok) { rev_sent_ = true; phase_t_ = now; return; }
+            if (e == pd::Err::Busy && now - phase_t_ <= kBusyMs) return;
+        } else if (now - phase_t_ <= kRevisionMs) {
+            return;
+        }
+    }
+    judge_order();
+    ph_ = Ph::FamStart;
+}
+
 // ---- the end ----
 
 void Engine::finish(Stop why, std::uint32_t now) {
@@ -828,6 +864,7 @@ void Engine::finish(Stop why, std::uint32_t now) {
         const bool picked = (mask_ >> f & 1) != 0;
         skip_family(Family(f), !picked ? Skip::NotSelected : f < cur ? Skip::NoData : f == cur ? Skip::Stopped : Skip::NotReached);
     }
+    if (agg(Check::PdoOrder).n == 0) judge_order();   // stopped while the revision was asked
     meas(Check::SourceReset, {std::int32_t(src_resets_), 0, 0, 0, 0, 0});
     env_->release();
     ph_ = Ph::Finishing;
@@ -940,6 +977,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::ResetWatch: reset_watch(s, now); return;
         case Ph::DetachGap: detach_gap(s, now); return;
         case Ph::Recover: recover(s, now); return;
+        case Ph::Revision: revision_poll(now); return;
         case Ph::Restore:
         case Ph::Finishing:
         case Ph::Done: return;

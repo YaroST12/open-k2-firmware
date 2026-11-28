@@ -221,8 +221,14 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
     CHECK_COND(specsec::from_wire(w.data(), w.size(), back));
     CHECK_COND(!back.same(live));   // the first record alone has no detail
     CHECK_COND(specsec::from_detail_wire(dw.data(), dw.size(), back));
+    CHECK_COND(!back.same(live));   // the caps power rules' detail travels in the tail form
+    std::array<std::uint8_t, specsec::kDetailTailBytes> tw{};
+    specsec::to_detail_tail_wire(live, tw);
+    CHECK_COND(specsec::from_detail_tail_wire(tw.data(), tw.size(), back));
     CHECK_COND(back.same(live));
-    CHECK_EQ(dw.size(), static_cast<std::size_t>(8 * specsec::kCells));
+    CHECK_EQ(dw.size(), static_cast<std::size_t>(8 * specsec::kCellsV2));
+    CHECK_EQ(dw.size() + tw.size(), static_cast<std::size_t>(8 * specsec::kCells));
+    CHECK_COND(!specsec::from_detail_tail_wire(tw.data(), tw.size() - 1, back));
     CHECK_COND(!specsec::from_detail_wire(dw.data(), dw.size() - 1, back));
     int judged = 0;
     for (std::size_t i = 0; i < specsec::kCells; ++i) {
@@ -243,6 +249,11 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
         std::uint16_t col = 0;
         spectext::detail_value(2, check, back.cells[i], lim, col);
         spectext::put_limit(ref, sc::kDefs[static_cast<std::size_t>(check)], a.lo, a.hi);
+        if (spectext::is_order(check)) {   // the PDO order's limit is its rule set in words, a caps rule's the PDP it used
+            ref.clear();
+            if (spectext::is_caps(check)) ref.put("PDP ").put_u32(std::uint32_t(a.lo) & 0xFFu).put(a.lo & 0x100 ? "W, ext" : "W, PDOs");
+            else ref.put(a.hi ? "AVS: fail if R3.2" : "spec order");
+        }
         CHECK_COND(lim.view() == ref.view());
         spectext::detail_value(3, check, back.cells[i], cnt, col);
         CHECK_COND(cnt.view() == StrBuf<20>().put_u32(a.n).view());
@@ -291,6 +302,9 @@ static void test_from_aggs_and_wire() {
     std::array<std::uint8_t, specsec::kDetailBytes> dw{};
     specsec::to_detail_wire(r, dw);
     CHECK_COND(specsec::from_detail_wire(dw.data(), dw.size(), back));
+    std::array<std::uint8_t, specsec::kDetailTailBytes> tw{};
+    specsec::to_detail_tail_wire(r, tw);
+    CHECK_COND(specsec::from_detail_tail_wire(tw.data(), tw.size(), back));
     CHECK_COND(back.same(r));
     CHECK_EQ(int(back.cells[0].value), int(r.cells[0].value));
     CHECK_EQ(int(back.cells[8].n), 3);   // Accuracy: the engine's count rides along
@@ -377,7 +391,50 @@ static void test_range_texts() {
     }
 }
 
+// The caps power rules read in words: the finding with its wanted value, the PDO in At, the PDP in Limit.
+static void test_caps_rule_words() {
+    auto word = [](sc::Check c, std::int32_t v, std::uint8_t b) {
+        StrBuf<24> s;
+        spectext::put_word(s, static_cast<int>(c), v, b);
+        return std::string(s.view());
+    };
+    CHECK_COND(word(sc::Check::PdpAvs, 8, 100) == "15-20V want 5A");
+    CHECK_COND(word(sc::Check::PdpAvs, 8 | 4, 65) == "9-15V want 3.25A");   // the lowest bit names the cell
+    CHECK_COND(word(sc::Check::PdpFixed, 2, 44) == "max I want 2.2A");
+    CHECK_COND(word(sc::Check::PdpFixed, 4, 12) == "12V not allowed");
+    CHECK_COND(word(sc::Check::PdpFixed, 8, 12) == "12V optional");
+    CHECK_COND(word(sc::Check::PdpFixed, 1, 20) == "no 20V fixed");
+    CHECK_COND(word(sc::Check::PdpPps, 1, 9) == "9V Prog barred");
+    CHECK_COND(word(sc::Check::PdpEpr, 8, 140) == "AVS PDP want 140W");
+    CHECK_COND(word(sc::Check::PdpEpr, 2, 100) == "20V fixed want 5A");
+    CHECK_COND(word(sc::Check::PdpPps, 0, 0) == "fits PDP");
+    CHECK_COND(word(sc::Check::PdoOrder, sc::kOrdVolt, 0) == "voltage order");
+    // A judged finding on a reported R3.2 fails; below it the same value is a note.
+    for (const bool r32 : {true, false}) {
+        sc::Agg a;
+        a.add(sc::Kind::Max, {8, 0, 100 | 0x100, r32 ? 0 : sc::kCapsNote, 7, 100});
+        std::array<sc::Agg, sc::kChecks> agg{};
+        agg[static_cast<std::size_t>(sc::Check::PdpAvs)] = a;
+        const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
+        const specsec::Cell& c = r.cells[specsec::kCells - 3];
+        CHECK_EQ(int(specsec::kOrder[specsec::kCells - 3]), int(sc::Check::PdpAvs));
+        StrBuf<20> t, v, lim, at;
+        std::string_view shown;
+        std::uint16_t col = 0;
+        const kit::Verdict kv = spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), c, t, shown);
+        CHECK_COND(shown == "15-20V want 5A");
+        CHECK_EQ(int(kv), int(r32 ? kit::Verdict::Fail : kit::Verdict::None));
+        spectext::detail_value(0, static_cast<int>(sc::Check::PdpAvs), c, v, col);
+        CHECK_COND(v.view() == (r32 ? "Fail" : "Note"));
+        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
+        CHECK_COND(lim.view() == "PDP 100W, ext");
+        spectext::detail_value(5, static_cast<int>(sc::Check::PdpAvs), c, at, col);
+        CHECK_COND(at.view() == "PDO 7");
+    }
+}
+
 int main() {
+    test_caps_rule_words();
     test_range_texts();
     test_from_aggs_and_wire();
     test_quantize();

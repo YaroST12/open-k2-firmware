@@ -83,6 +83,16 @@ def load_tables():
     fam_txt = _case_strings(eng, "family_name", "Family")
     note_txt = _case_strings(res, "caps_note_name", "CapsNote")
     plan = _read("plan.hpp")
+    # The PDO order finding (result.hpp kOrd* bits, order_name: the first word whose bit is set, else the last one)
+    ord_bits = {n: int(v) for n, v in re.findall(r"kOrd(\w+) = (\d+)", res)}
+    ord_body = re.search(r"const char\* order_name\([^)]*\)\s*\{(.*?)\n\}", res, re.S).group(1)
+    order_words = [(ord_bits[n], w) for n, w in re.findall(r"bits & kOrd(\w+)\) return " + _LIT, ord_body)]
+    order_ok = re.findall(r"\n\s*return " + _LIT + ";", ord_body)[-1]
+    # The caps power rules' findings (result.hpp kCapsWords: check, bit, unit of '#' in b, text; the lowest set bit names the value)
+    words = re.search(r"kCapsWords\{(.*?)\n\};", res, re.S).group(1)
+    caps_words = [{"enum": e, "bit": int(bit), "unit": "" if u == "0" else u.strip("'"), "text": w}
+                  for e, bit, u, w in re.findall(r"CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*" + _LIT + r"\}", words)]
+    caps_pass = re.search(r"kCapsPass\s*=\s*" + _LIT, res).group(1)
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
         "checks": defs,
@@ -92,8 +102,14 @@ def load_tables():
         "starts": [start_txt[n] for n in _enum_names(eng, "StartResult")],
         "families": [fam_txt[n] for n in _enum_names(eng, "Family")],
         "caps_notes": [note_txt[n] for n in _enum_names(res, "CapsNote")],
+        "order_words": order_words, "order_ok": order_ok, "order_avs_pps": ord_bits["AvsPps"],
+        "caps_words": caps_words, "caps_pass": caps_pass, "caps_note": int(re.search(r"kCapsNote\s*=\s*0x([0-9A-Fa-f]+)", res).group(1), 16),
         "steps": steps,   # plan.hpp step_mv: the step of class 0..2 per kind (class 3 = the slams)
     }
+    by_enum = {d["enum"]: d["key"] for d in defs}
+    for w in caps_words:
+        w["key"] = by_enum[w["enum"]]
+    t["caps_keys"] = list(dict.fromkeys(w["key"] for w in caps_words))
     _cache["t"] = t
     return t
 
@@ -114,6 +130,15 @@ def section_tables():
          "unseen": int(re.search(r"kUnseen\s*=\s*(\d+)", text).group(1)),
          "wire_bytes": SEC_HEADER + SEC_CELL * len(order),
          "detail_bytes": SEC_DETAIL_CELL * len(order)}
+    # A record of the first kCellsV1 cells (before the PDO order) or kCellsV2 (before the caps power rules) still loads: the cells after
+    # them read as not measured. The detail travels as a head of kCellsV2 cells (spd.rec, remote [7]) and a tail of the rest ([11]).
+    s["cells_v1"] = int(re.search(r"kCellsV1\s*=\s*(\d+)", text).group(1))
+    s["cells_v2"] = int(re.search(r"kCellsV2\s*=\s*(\d+)", text).group(1))
+    s["wire_bytes_v1"] = SEC_HEADER + SEC_CELL * s["cells_v1"]
+    s["wire_bytes_v2"] = SEC_HEADER + SEC_CELL * s["cells_v2"]
+    s["detail_bytes_v1"] = SEC_DETAIL_CELL * s["cells_v1"]
+    s["detail_head_bytes"] = SEC_DETAIL_CELL * s["cells_v2"]
+    s["detail_tail_bytes"] = s["detail_bytes"] - s["detail_head_bytes"]
     # Each PPS / AVS range's own cells (specsec::kApdoPps / kApdoAvs: one check per slot, None = no such check on that kind) and its
     # word (RangeTone, Group: range_spec / range_word).
     s["apdo"] = {kind: [None if n == "Count" else by_enum[n]
@@ -167,8 +192,9 @@ def decode_range(rec):
         measured = name not in ("pending", "skip")
         value = None if not measured else NEVER if raw == s["unseen"] else raw * s["steps"][d["unit"]] if d["unit"] in s["steps"] else raw
         cell = {"key": d["key"], "label": d["label"], "unit": d["unit"], "verdict": name, "fails": fails, "value": value,
-                "value_text": "-" if value is None else ps_text(value) if d["key"] == "pps_status" and value < NEVER else fmt_value(d["unit"], value)}
+                "value_text": "-" if value is None else cell_text(d["key"], d["unit"], value)}
         cell.update(_detail_of(s, t, d, measured, struct.pack("<hhHBB", lo, hi, n, a, b), 0))
+        cell.pop("b")
         cells.append(cell)
     return {"pos": rec[0], "kind": "avs" if avs else "pps", "tone": _name(s["range_tones"], tone), "word": range_word(tone, group),
             "cells": cells}
@@ -191,14 +217,18 @@ def decode_section(b, detail=None):
     """The charger test's PD spec section (specsec::to_wire: end, why, flags, then code, fails and the quantized worst value per cell)
     as a dict: how the stage ended, the tally and one entry per check in grid order. `detail` is the second form
     (specsec::to_detail_wire: limit lo, hi, count, a, b per cell, the remote read 0x0B [7, off]): each measured cell then carries
-    limit_text, count and at_text ("-" / None for a cell the device kept no detail for: a journal from before it). Raises ValueError
-    on a wrong size or value."""
+    limit_text, count and at_text ("-" / None for a cell the device kept no detail for: a journal from before it). The detail is the
+    head ([7], kCellsV2 cells) with the tail ([11]) appended, or the head alone (older firmware). Raises ValueError on a wrong size
+    or value."""
     s, t = section_tables(), load_tables()
     b = bytes(b)
-    if len(b) != s["wire_bytes"]:
+    if len(b) not in (s["wire_bytes"], s["wire_bytes_v1"], s["wire_bytes_v2"]):
         raise ValueError(f"PD spec section is {len(b)} bytes, expected {s['wire_bytes']}")
-    if detail is not None and len(detail) != s["detail_bytes"]:
+    if detail is not None and len(detail) not in (s["detail_bytes"], s["detail_bytes_v1"], s["detail_head_bytes"]):
         raise ValueError(f"PD spec detail is {len(detail)} bytes, expected {s['detail_bytes']}")
+    n_wire = (len(b) - SEC_HEADER) // SEC_CELL
+    if detail is not None:   # an older detail record: the cells past it kept none (count 0)
+        detail = bytes(detail) + bytes(s["detail_bytes"] - len(detail))
     end, why, flags = b[0], b[1], b[2]
     if end >= len(s["ends"]) or flags & ~1:
         raise ValueError("not a PD spec section (end or flags out of range)")
@@ -207,18 +237,22 @@ def decode_section(b, detail=None):
                 _name(t["starts"], why) if end_name == "refused" else None)
     cells = []
     for i, d in enumerate(s["cells"]):
-        code, fails, raw = struct.unpack_from("<BBh", b, SEC_HEADER + SEC_CELL * i)
+        # a cell past an older record's: not measured (the firmware loads it as Skip, no data)
+        code, fails, raw = struct.unpack_from("<BBh", b, SEC_HEADER + SEC_CELL * i) if i < n_wire else (t["verdicts"].index("skip") | t["skips"].index("no data") << 3, 0, 0)
         verdict, skip = code & 7, (code >> 3) & 15
         if verdict >= len(t["verdicts"]) or skip >= len(t["skips"]):
             raise ValueError(f"PD spec section cell {i} has an unknown verdict or skip reason")
         name = t["verdicts"][verdict]
         measured = name not in ("pending", "skip")
         value = None if not measured else NEVER if raw == s["unseen"] else raw * s["steps"][d["unit"]] if d["unit"] in s["steps"] else raw
-        text = "-" if value is None else ps_text(value) if d["key"] == "pps_status" and value < NEVER else fmt_value(d["unit"], value)
+        text = "-" if value is None else cell_text(d["key"], d["unit"], value)
         cell = {"key": d["key"], "label": d["label"], "unit": d["unit"], "verdict": name,
                 "skip": t["skips"][skip] if name == "skip" else None, "fails": fails, "value": value, "value_text": text}
         if detail is not None:
             cell.update(_detail_of(s, t, d, measured, detail, i))
+            want = cell.pop("b")
+            if d["key"] in t["caps_keys"] and cell["count"]:   # a caps rule's want rides in the detail's b
+                cell["value_text"] = cell_text(d["key"], d["unit"], value, want)
         cells.append(cell)
     tally = {v: sum(1 for c in cells if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     return {"end": end_name, "why": why_text, "unconfirmed": bool(flags & 1), "tally": tally, "cells": cells,
@@ -231,8 +265,9 @@ ROW_FAIL, ROW_PROG = 1, 2
 
 
 def rows_header_bytes():
-    """specsec::kRowsHdr: magic, run id, one u16 count and one u8 worst index per cell, one pad byte."""
-    return 8 + 3 * len(section_tables()["cells"]) + 1
+    """specsec::kRowsHdr: magic, run id, one u16 count and one u8 worst index per cell of the first kCellsV1 (kRowsCells: the cells
+    appended later list no rows), one pad byte."""
+    return 8 + 3 * section_tables()["cells_v1"] + 1
 
 
 def decode_rows(b, run_id=None):
@@ -243,7 +278,7 @@ def decode_rows(b, run_id=None):
     outside, None when no value; a pass: the failing steps), plus the worst row's index per check. Raises ValueError when the file is
     not a rows file (magic, size, a count the file does not hold) or names another run."""
     s = section_tables()
-    n_cells, hdr = len(s["cells"]), rows_header_bytes()
+    n_cells, hdr = s["cells_v1"], rows_header_bytes()
     b = bytes(b)
     if len(b) < hdr or b[:4] != ROWS_MAGIC:
         raise ValueError("not a PD spec rows file")
@@ -256,6 +291,9 @@ def decode_rows(b, run_id=None):
         raise ValueError(f"PD spec rows file is {len(b)} bytes, its counts name {hdr + sum(counts) * ROW_BYTES}")
     cells, at = {}, hdr
     for i, d in enumerate(s["cells"]):
+        if i >= n_cells:
+            cells[d["key"]] = {"worst": None, "rows": []}
+            continue
         step = s["steps"].get(d["unit"], 1)
         rows = []
         for _ in range(counts[i]):
@@ -287,17 +325,17 @@ def _detail_of(s, t, d, measured, detail, i):
     """The limit, count and place of grid cell i from the detail form: the device's own readings, as its detail page shows them.
     A measured cell with count 0 has none kept (a journal from before the detail record); a cell nothing measured has none to show."""
     lo, hi, n, a, b = struct.unpack_from("<hhHBB", detail, SEC_DETAIL_CELL * i)
-    none = {"count": n, "limit": None, "limit_text": None, "at_text": None}
+    none = {"count": n, "limit": None, "limit_text": None, "at_text": None, "b": None}
     if not measured or not n:
         return none
     def side(raw, high):
         if raw == s["unseen"]:
             return OPEN if high else -OPEN
         return raw * s["steps"][d["unit"]] if d["unit"] in s["steps"] else raw
-    lim = {"kind": d["kind"], "unit": d["unit"], "lo": side(lo, False), "hi": side(hi, True)}
+    lim = {"key": d["key"], "kind": d["kind"], "unit": d["unit"], "lo": side(lo, False), "hi": side(hi, True)}
     k = next(j for j, x in enumerate(t["checks"]) if x["key"] == d["key"])
     return {"count": n, "limit": [lim["lo"], lim["hi"]], "limit_text": fmt_limit(lim),
-            "at_text": fmt_at(k, {"key": d["key"], "a": a, "b": b})}
+            "at_text": fmt_at(k, {"key": d["key"], "a": a, "b": b}), "b": b}
 
 
 def _name(lst, i):
@@ -409,7 +447,46 @@ def fmt_value(unit, v):
     return str(v)
 
 
+def order_text(bits):
+    """The PDO order finding in the K2's words (pdspec::order_name): the worst rule the list broke, or "in order"."""
+    t = load_tables()
+    return next((w for bit, w in t["order_words"] if bits & bit), t["order_ok"])
+
+
+def caps_text(key, bits, b=None):
+    """A caps power rule's finding in the K2's words (spectext::put_word): the lowest set bit's text with b in place of '#' (V whole
+    volts, A 50 mA steps, W whole watts; '?' when the detail is not known), "fits PDP" when no bit is set."""
+    t = load_tables()
+    w = next((w for w in t["caps_words"] if w["key"] == key and bits & w["bit"]), None)
+    if w is None:
+        return t["caps_pass"]
+    if b is None:
+        want = "?"
+    elif w["unit"] == "A":
+        want = f"{b // 20}" + (f".{(b % 20) * 5:02d}".rstrip("0") if b % 20 else "")
+    else:
+        want = str(b)
+    return w["text"].replace("#", want + w["unit"])
+
+
+def cell_text(key, unit, v, b=None):
+    """A cell's worst value as the K2 words it: PPS_Status bits, the PDO order and the caps rule findings as words, the rest by unit.
+    b: a caps rule's want (the detail's b)."""
+    if v is not None and v < NEVER:
+        if key == "pps_status":
+            return ps_text(v)
+        if key == "pdo_order":
+            return order_text(v)
+        if key in load_tables()["caps_keys"]:
+            return caps_text(key, v, b)
+    return fmt_value(unit, v)
+
+
 def fmt_limit(c):
+    if c.get("key") == "pdo_order":   # the limit is the rule set (spectext::detail_value): AVS after PPS fails from PD R3.2 on
+        return "AVS: fail if R3.2" if c["hi"] else "spec order"
+    if c.get("key") in load_tables()["caps_keys"]:   # the PDP the rules used and its source (caps_meas lo: watts, 0x100 = the SCEDB)
+        return f"PDP {int(c['lo']) & 0xFF}W, " + ("ext" if int(c["lo"]) & 0x100 else "PDOs")
     u, lo, hi = c["unit"], c["lo"], c["hi"]
     if c["kind"] == "max" or (c["kind"] == "range" and lo <= -OPEN):
         return "<= " + fmt_value(u, hi)
@@ -423,11 +500,17 @@ def fmt_at(k, c, version=2, passes=None):
     level asked for; PSC1: an APDO point), a PDO or the source (timers). accept_time is shared by both kinds of move: a programmable
     one carries the level in 100 mV in b (33 and up), a fixed one a PDO index (under 16); passes name the APDO's kind."""
     keys = [d["key"] for d in load_tables()["checks"]]
+    if c["key"] == "pdo_order":   # the object that broke the order, with the source's PD revision (major << 4 | minor, 0 = none)
+        if not c["a"]:
+            return "the source"
+        return f"PDO {c['a']}" + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
+    if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
+        return f"PDO {c['a']}" if c["a"] else "the source"
     shared_prog = version >= 2 and k < keys.index("pps_monotonic") and c["b"] >= 16
     if k < keys.index("pps_monotonic") and not shared_prog:
         return f"PDO {c['a']} to {c['b']}"
     prog = (shared_prog or k < keys.index("pps_keepalive") or keys.index("pps_band") <= k <= keys.index("avs_transient")
-            or k >= keys.index("pps_track"))
+            or keys.index("pps_track") <= k <= keys.index("avs_track"))
     if prog and version == 1:
         return f"APDO {c['a']}, point {c['b']}"
     if prog:
@@ -455,7 +538,7 @@ def render_text(r):
         if c["verdict"] == "skip":
             lines.append(f"  {c['key']:<15} skip       {c['skip'] or '-'}")
             continue
-        worst = ps_text(c["worst"]) if c["key"] == "pps_status" else fmt_value(c["unit"], c["worst"])
+        worst = cell_text(c["key"], c["unit"], c["worst"], c.get("b"))
         lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {worst:<11} limit {fmt_limit(c):<22} "
                      f"n {c['n']:<3} fails {c['fails']:<3} at {fmt_at(k, c, r.get('version', 2), r.get('passes'))}"
                      + (f"  penalty {c['penalty']}" if c["penalty"] else ""))

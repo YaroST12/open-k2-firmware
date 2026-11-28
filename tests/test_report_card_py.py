@@ -89,7 +89,7 @@ def test_qc_label_needs_the_samsung_vid():
 def test_v9_spread_decodes_per_level():
     # ROADMAP "PPS coverage" item 3: format 9 adds the setpoint error in mV per level of each APDO (block at 198:
     # 4 ranges x 4 levels, int8, -128 = none). A v8-length payload of the same card decodes with no spread.
-    assert report_card.PAYLOAD == 198 and report_card.FORMAT == 14  # v9 added the spread block at 198; v10 the deep-sweep summary; v11 the Deep block beside the record; v12 the Xiaomi section in it; v13 each range's spec word; v14 per-step results
+    assert report_card.PAYLOAD == 198 and report_card.FORMAT == 16  # v9 added the spread block at 198; v10 the deep-sweep summary; v11 the Deep block beside the record; v12 the Xiaomi section in it; v13 each range's spec word; v14 per-step results; v15 the PDO order cell; v16 the caps power rules
     rec = bytearray(214)
     rec[31] = 1                                   # one range
     rec[33] = 9                                   # format v9
@@ -225,7 +225,7 @@ def test_group_why_prefers_the_engine_code_and_falls_back_to_the_reason():
     assert f("QC3", 0, "timeout") == "timeout"
     assert f("QC3", 99, "timeout") == "timeout"       # out of range: the reason names it
     assert f("PD", 144, "over voltage cap") == "EPR: above K2's 36V monitor"
-    assert f("PD", 139, "EPR entry refused") == "EPR: refused (RDO)"
+    assert f("PD", 139, "EPR entry refused") == "no EPR Capable bit in RDO"
     assert f("QC3", 144, "timeout") == "timeout"      # only the PD group carries EPR details
     for g in ("VOOC", "SVOOC", "SVOOC65"):             # a silent family: the long form (report_card.cpp group_why)
         assert f(g, 13, "request failed") == "no answer to either wake, unloaded"
@@ -252,6 +252,16 @@ def test_epr_detail_names_match_the_firmware_and_the_tools():
             "kDetailVendorRefused": 158, "kDetailSourceReset": 159}
     cpp = {base[m.group(1)] + int(m.group(2) or 0): m.group(3)
            for m in re.finditer(r'case (kDetail\w+?)(?: \+ (\d+))?: return "([^"]*)";', body)}
+    # the Enter_Failed data (kDetailEprFail + 0..7, kDetailEprOfferedRefused + 0..5) reads pd::epr_fail_name, Diag's decoder
+    sink = _plain((ROOT / "src" / "pd" / "diag.cpp").read_text())
+    sink = sink[sink.index("const char* epr_fail_name"):]
+    sink = sink[:sink.index("\n}\n")]
+    why = {int(m.group(1)): m.group(2) for m in re.finditer(r'case (\d+): return "([^"]*)";', sink)}
+    assert sorted(why) == list(range(6))
+    for n in range(8):
+        cpp[136 + n] = why.get(n, "invalid reason")
+    for n in range(6):
+        cpp[149 + n] = why[n]
     assert cpp == report_card.EPR_DETAILS
     import k2_remote
     assert cpp == k2_remote.EPR_DETAILS

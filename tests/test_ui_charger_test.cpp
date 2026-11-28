@@ -1883,7 +1883,7 @@ static void test_layout_b_range_lines_carry_their_spec_word() {
     rebuild();
     sp = specsec::split(r, run.spec_apdo(), lines);
     CHECK_COND(sp.pps && !sp.avs);
-    CHECK_EQ(ui.list_state().count, units_plain + 9 + 7 + 1);
+    CHECK_EQ(ui.list_state().count, units_plain + 9 + 7 + 2 + 4);   // + the observer, the PDO order and the four caps power rules
     // Scene 4: a range whose own steps failed keeps its own footer; its spec word stays in the cell.
     for (const auto& s : run.steps())
         if (s.algorithm == ct::Algorithm::EprAvs && !ct::is_sweep(s)) const_cast<ct::Step&>(s).verdict = ct::Verdict::Fail;
@@ -1910,18 +1910,18 @@ static void test_the_spec_detail_shows_the_limit_while_the_engine_holds_the_run(
     CHECK_EQ(e != nullptr, true);
     if (!e) return;
     specsec::Result r = specsec::from_aggs(e->agg(), specsec::End::Cancelled, static_cast<uint8_t>(e->stop()), e->release_unconfirmed());
-    int k = -1;   // the first check the run measured and judged
+    int k = -1;   // the first check the run measured and judged (the PDO order is judged from the list alone: its Limit row is words)
     for (size_t i = 0; i < specsec::kCells; ++i)
-        if (r.cells[i].measured() && e->agg()[static_cast<size_t>(specsec::kOrder[i])].n) { k = int(i); break; }
+        if (r.cells[i].measured() && e->agg()[static_cast<size_t>(specsec::kOrder[i])].n && specsec::kOrder[i] != pdspec::Check::PdoOrder) { k = int(i); break; }
     CHECK_EQ(k >= 0, true);
     if (k < 0) return;
     const_cast<ct::Evidence&>(ui.charger_test_results().evidence()).spec = r;
-    const int units = ui.list_state().count;
     top(ui, t); press(ui, Button::Ok, t); ui.tick(t += 100); calm();   // into a unit's Steps and back: the grid is rebuilt
     press(ui, Button::Back, t); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 6);
     top(ui, t);
-    for (int i = 0; i < units + k; ++i) press(ui, Button::Plus, t);
+    const int row = ui.list_state().count - int(specsec::kCells) + k;   // the section closes the list, every cell a row (no range split)
+    for (int i = 0; i < row; ++i) press(ui, Button::Plus, t);
     ui.tick(t += 100); calm();
     press(ui, Button::Ok, t); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 15);   // SpecDetail
@@ -1933,6 +1933,71 @@ static void test_the_spec_detail_shows_the_limit_while_the_engine_holds_the_run(
     const int row_y = [&](int row) { return kit::kBodyY + row * kit::kRowH + kit::row_text_y(kit::kRowH, kSmall.height); }(2);
     check_text_at(kSmall, row_y, lim.view(), kText, kBg, kit::kKvValueX);                                  // Limit: the engine's bound
     check_text_at(kSmall, row_y + kit::kRowH, cnt.view(), kText, kBg, kit::kKvValueX);                    // Count
+}
+// The PDO order closes the spec section: its cell names the finding (AVS after PPS fails from an R3.2 source, a note below), its
+// detail the rule set and the place (the object, the source's revision). K2_DUMP: pdo_order_{fail,note}[_detail].
+static void test_the_pdo_order_row_names_its_finding() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    for (int note = 0; note < 2; ++note) {
+        specsec::Result r;
+        r.end = specsec::End::Done;
+        specsec::Cell& c = r.cells[specsec::cell_index(pdspec::Check::PdoOrder)];
+        c = specsec::make_cell(note ? pdspec::Verdict::Unverified : pdspec::Verdict::Fail, pdspec::Skip::None, note ? 0 : 1,
+                               specsec::quantize(pdspec::Unit::Count, pdspec::kOrdAvsPps));
+        c.lo = 0; c.hi = note ? pdspec::kOrdAvsPps : 0; c.n = 1; c.a = 7; c.b = note ? 0x31 : 0x32;
+        const_cast<ct::Evidence&>(ui.charger_test_results().evidence()).spec = r;
+        top(ui, t); press(ui, Button::Ok, t); ui.tick(t += 100); calm();   // into a unit's Steps and back: the grid is rebuilt
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        top(ui, t);
+        const int rows = ui.list_state().count;
+        for (int i = 0; i < rows - 1 - pdspec::kCapsChecks; ++i) press(ui, Button::Plus, t);
+        ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_cursor(), rows - 1 - int(pdspec::kCapsChecks));   // the last row before the caps power rules
+        CHECK_EQ(note ? footer_shows("PDO ord: note, R3.2 rule") : footer_shows("PDO ord: AVS after PPS", kCaution), true);
+        dump_screen(note ? "pdo_order_note" : "pdo_order_fail");
+        press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 15);   // SpecDetail
+        const int row_y = kit::kBodyY + kit::row_text_y(kit::kRowH, kSmall.height);
+        check_text_at(kSmall, row_y, note ? "Note" : "Fail", note ? kText : kError, kBg, kit::kKvValueX);
+        check_text_at(kSmall, row_y + 2 * kit::kRowH, note ? "AVS: fail if R3.2" : "spec order", kText, kBg, kit::kKvValueX);
+        dump_screen(note ? "pdo_order_note_detail" : "pdo_order_fail_detail");
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 6);
+    }
+}
+// The caps power rules close the grid: the AVS row of an R3.2 100 W source names the PDO and the current it wants (5 A at
+// 15-20 V); below R3.2 the same finding is a note. K2_DUMP: caps_avs_{fail,note}[_detail].
+static void test_the_caps_rule_rows_name_their_finding() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    for (int note = 0; note < 2; ++note) {
+        specsec::Result r;
+        r.end = specsec::End::Done;
+        specsec::Cell& c = r.cells[specsec::cell_index(pdspec::Check::PdpAvs)];
+        c = specsec::make_cell(note ? pdspec::Verdict::Unverified : pdspec::Verdict::Fail, pdspec::Skip::None, note ? 0 : 1,
+                               specsec::quantize(pdspec::Unit::Count, 8));
+        c.lo = 100 | 0x100; c.hi = note ? pdspec::kCapsNote : 0; c.n = 1; c.a = 7; c.b = 100;
+        const_cast<ct::Evidence&>(ui.charger_test_results().evidence()).spec = r;
+        top(ui, t); press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        top(ui, t);
+        const int rows = ui.list_state().count;
+        for (int i = 0; i < rows - 3; ++i) press(ui, Button::Plus, t);   // Fixed, AVS, PPS, EPR close the grid
+        ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_cursor(), rows - 3);
+        CHECK_EQ(note ? footer_shows("AVS PDP: note, R3.2 rule") : footer_shows("AVS PDP: 15-20V want 5A", kCaution), true);
+        dump_screen(note ? "caps_avs_note" : "caps_avs_fail");
+        press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 15);   // SpecDetail
+        const int row_y = kit::kBodyY + kit::row_text_y(kit::kRowH, kSmall.height);
+        check_text_at(kSmall, row_y, note ? "Note" : "Fail", note ? kText : kError, kBg, kit::kKvValueX);
+        dump_screen(note ? "caps_avs_note_detail" : "caps_avs_fail_detail");
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 6);
+    }
 }
 #if K2_SPECROWS
 // The rows file the journal keeps for the run (chargertest/spec_rows.hpp): cell k lists per_cell[k] (fixed transitions, 10 bytes each).
@@ -5077,8 +5142,8 @@ static void test_a_started_row_that_ends_as_a_skip_still_logs_its_gap() {
     CHECK_EQ(rows[skipped].seen, true);                 // the skipped row that ran has its gap line
     CHECK_EQ(rows[skipped].has_blocked, true);
 }
-// A screen that stops for the length of a handshake says why first: one Info footer line, painted before the engine starts (never
-// inside the window it names), on screen for the whole window, and gone once the window ends.
+// A screen that stops for the length of a handshake says why first: the step chip names it, painted before the engine starts (never
+// inside the window it names), on screen for the whole window, and gone once the window ends. No toast rides over Running for it.
 static std::string_view handshake_words(int proto) {
     switch (proto) {
     case int(k2::fc::Proto::Fcp): return "FCP: handshake";
@@ -5111,7 +5176,7 @@ static void test_a_handshake_window_says_why_the_screen_is_still() {
     g_stub.fc_open_on_start = true; g_stub.fc_start_hook = count_words_at_start;
     bool seen[11] = {};
     std::string_view words; size_t row = ~size_t(0); uint32_t opened = 0, closed = 0;
-    unsigned in_window = 0, with_words = 0, after = 0, after_gone = 0, windows = 0;
+    unsigned in_window = 0, with_words = 0, after = 0, after_gone = 0, windows = 0, toasts = 0;
     for (uint32_t now = 1500; now <= 400000 && ui.charger_test_busy(); now += 100) {
         const auto starts0 = g_stub.fc_starts;
         ui.tick(now);
@@ -5123,13 +5188,17 @@ static void test_a_handshake_window_says_why_the_screen_is_still() {
         if (g_stub.fc_critical && quiet && !words.empty()) {
             if (now - opened >= 800) { g_stub.fc_critical = false; closed = now; }   // the window ends
             else { ++in_window; with_words += chip_says(words); }
+            toasts += ui.context().toast.drawn || !ui.context().toast.view().empty();
         } else if (closed && quiet && r.index() == row && !words.empty() && now - closed <= 500 && now > closed) {
             ++after; after_gone += !chip_says(words);   // the window is over: the row names the unit again
+            toasts += ui.context().toast.drawn || !ui.context().toast.view().empty();
         }
     }
     g_stub.fc_critical = false; g_stub.fc_open_on_start = false; g_stub.fc_start_hook = nullptr;
     CHECK_EQ(seen[int(k2::fc::Proto::Fcp)], true); CHECK_EQ(seen[int(k2::fc::Proto::Scp)], true);
+    CHECK_EQ(seen[int(k2::fc::Proto::Ufcs)], true);
     CHECK_EQ(seen[int(k2::fc::Proto::Qc2)], false); CHECK_EQ(seen[int(k2::fc::Proto::Qc3)], false);   // the hook serves those: no window, no words
+    CHECK_EQ(toasts, 0u);                             // neither in the window nor after it: the chip says it, no pill over the body
     CHECK_EQ(windows > 2, true); CHECK_EQ(in_window > 5, true);
     CHECK_EQ(with_words, in_window);                  // every blocked tick shows the words
     CHECK_EQ(g_start_calls > 2, true);
@@ -5712,7 +5781,7 @@ static void test_a_spec_point_is_judged_once_settled() {
     CHECK_EQ(bad_repaint, 0u);
 }
 // The PD spec stage walks every APDO of the list, also one the plan has no row for (PPS not picked): the point takes its PDO from the
-// source's list, so the limit reads the APDO's current (never "?A max") and the ladder zooms on every point of the series (user,
+// source's list, so the limit reads the APDO's current (never blank) and the ladder zooms on every point of the series (user,
 // 2026-11-28: the band stays readable; one scale per point).
 static void test_spec_points_without_pps_rows_take_the_apdo() {
     fixture();
@@ -5733,19 +5802,17 @@ static void test_spec_points_without_pps_rows_take_the_apdo() {
     unsigned pps_rows = 0, points = 0, bad_limit = 0, rescaled = 0, series = 0;
     ct::SpecPoint cur{};
     unsigned rs0 = 0;
+    bool first_scale = false;   // the APDO's own scale: set once per series, on the hero's beat (it may land after the first point)
+    const auto serve = [&](uint32_t at) {
+        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = at; g_stub.sink.ps_rdy_at = at + 5; }
+    };
+    const auto same = [](const ct::SpecPoint& a, const ct::SpecPoint& b) { return a.what == b.what && a.pos == b.pos && a.mv == b.mv; };
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 20) {
         ui.tick(now);
-        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
+        serve(now);
         if (r.state() != ct::State::Spec || ui.charger_test_stage() != kRunningStage) continue;
         const ct::SpecPoint p = r.spec_point();
-        if (p.what != ct::SpecWhat::Pps || !p.mv || (p.pos == cur.pos && p.mv == cur.mv && p.what == cur.what)) continue;
-        for (int i = 0; i < 8 && ui.painting(); ++i) ui.tick(now += 20);   // the point's own frame (the ladder's model is set on it)
-        const ct::SpecPoint q = r.spec_point();
-        if (q.what != p.what || q.pos != p.pos || q.mv != p.mv) continue;
-        const unsigned rs = ui.charger_test_ladder_rescales();
-        if (cur.what == ct::SpecWhat::Pps && cur.pos == p.pos) { ++series; rescaled += rs != rs0; }
-        cur = p; rs0 = rs;
-        ++points;
+        if (p.what != ct::SpecWhat::Pps || !p.mv || same(p, cur)) continue;
         // the limit: the APDO's current from the list, in its ink
         ct::Step s = ct::spec_step(p);
         s.pdo = g_stub.caps.pdos[p.pos - 1].raw;
@@ -5754,8 +5821,25 @@ static void test_spec_points_without_pps_rows_take_the_apdo() {
         runview::put_limit(lim, l);
         for (int k = int(text_cells(lim.view())); k < runlay::kLimitCells; ++k) line.put_char(' ');
         line.put(lim.view());
-        bad_limit += l.kind != runview::LimitKind::Amps ||
-                     !text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, line.view(), kAmp);
+        // In flight the page paints within its budget and its 2 Hz beat: give the point's frame a few ticks while it stands.
+        bool shown = false;
+        for (int i = 0; i < 12 && same(r.spec_point(), p); ++i) {
+            if ((shown = text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, line.view(), kAmp))) break;
+            ui.tick(now += 20);
+            serve(now);
+        }
+        if (!same(r.spec_point(), p)) continue;   // the next point came first: judged on its own
+        const unsigned rs = ui.charger_test_ladder_rescales();
+        if (cur.what == ct::SpecWhat::Pps && cur.pos == p.pos) {
+            ++series;
+            if (rs != rs0 && first_scale) first_scale = false;
+            else rescaled += rs != rs0;
+        } else {
+            first_scale = true;
+        }
+        cur = p; rs0 = rs;
+        ++points;
+        bad_limit += l.kind != runview::LimitKind::Amps || !shown;
     }
     for (const ct::Step& s : r.steps()) pps_rows += s.group == ct::Group::Pd && (ct::kPpsAlgorithms & ct::bit(s.algorithm)) != 0;
     std::printf("[spec-apdo] %u PPS points (%u in a series), %u rescales in a series, %u bad limits, %u PPS rows planned\n", points, series, rescaled, bad_limit, pps_rows);
@@ -5768,9 +5852,14 @@ static void test_spec_points_without_pps_rows_take_the_apdo() {
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
 // no rating, and a charger that answers no handshake. The source follows each request (the hold-out scene asks 1.5 V below it).
-static unsigned g_hs_rot = 0, g_hs_dumped = 0;
+static unsigned g_hs_rot = 0, g_hs_dumped = 0, g_ufcs_dumped = 0;
 static void dump_handshake_at_start(int proto) {
     vooc_detects(proto);
+    if (proto == int(k2::fc::Proto::Ufcs) && !(g_ufcs_dumped >> g_hs_rot & 1u)) {   // the UFCS window: its chip, no pill over the body
+        g_ufcs_dumped |= 1u << g_hs_rot;
+        char nm[48]; std::snprintf(nm, sizeof nm, "running_ufcs_window_rot%u", g_hs_rot);
+        dump_screen(nm);
+    }
     if (handshake_words(proto).empty() || (g_hs_dumped >> g_hs_rot & 1u)) return;
     g_hs_dumped |= 1u << g_hs_rot;
     char nm[48]; std::snprintf(nm, sizeof nm, "running_handshake_rot%u", g_hs_rot);
@@ -5808,6 +5897,7 @@ static void running_states_in(uint8_t rot, bool no_reply) {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; asked_at = t; }
     };
     unsigned done = 0;   // a bit per scene
+    unsigned unrated = 0, unrated_bad = 0, unrated_groups = 0;   // settled frames of a step with no announced limit (their groups); those with ink in the limit cell
     const auto scene = [&](unsigned bit, const char* name, uint32_t& t) {
         if (done & bit) return;
         for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20);
@@ -5857,9 +5947,23 @@ static void running_states_in(uint8_t rot, bool no_reply) {
             if (lim.kind == runview::LimitKind::Watts) scene(1u << 8, "watts", now);
             if (lim.kind == runview::LimitKind::None && st.mv) scene(1u << 9, "no_rating", now);
         }
+        // No placeholder for an absent limit (k2-micro-gui): a step with none (a UFCS / FCP / vendor 5 V baseline) leaves the cell
+        // blank. Pixel compare in the portrait rotations (text_at's coordinates); landscape is the K2_DUMP renders.
+        if (rot % 2 == 0 && il == ct::Interlude::None && !live.active && lim.kind == runview::LimitKind::None && !ui.painting()) {
+            ++unrated;
+            unrated_groups |= 1u << unsigned(st.group);
+            unrated_bad += !text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, "         ", kDim);
+        }
     }
     g_stub.fc_start_hook = nullptr; g_stub.fc_start_fail = 0;
-    std::printf("[running-states] rot %u%s: scenes 0x%03x\n", unsigned(rot), no_reply ? " no reply" : "", done);
+    std::printf("[running-states] rot %u%s: scenes 0x%03x, %u unrated frames (groups 0x%03x), %u with a limit placeholder\n", unsigned(rot), no_reply ? " no reply" : "", done,
+                unrated, unrated_groups, unrated_bad);
+    if (!no_reply && rot % 2 == 0) {   // the UFCS and FCP 5 V baselines were among them
+        CHECK_EQ(unrated > 0, true);
+        CHECK_EQ(unrated_groups >> unsigned(ct::Group::Ufcs) & 1u, 1u);
+        CHECK_EQ(unrated_groups >> unsigned(ct::Group::Fcp) & 1u, 1u);
+    }
+    CHECK_EQ(unrated_bad, 0u);
     if (no_reply) CHECK_EQ(done, 1u);
     else CHECK_EQ(done & 0x4FEu, 0x4FEu);   // every scene but the two the offer may not have (watts, no rating) came up
 }
@@ -6166,6 +6270,10 @@ static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, fa
 static void test_running_walk_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
     for (uint8_t rot = 0; rot < 4; ++rot) { walk_view_in(rot, true); walk_view_in(rot, true, 0xC1A42141); }
+}
+// Without K2_DUMP: the rotation-0 walk alone, for its pixel checks (the limit cell of a step with no announced limit stays blank).
+static void test_running_states_checks() {
+    if (!std::getenv("K2_DUMP")) running_states_in(0, false);
 }
 static void test_running_states_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
@@ -8092,6 +8200,7 @@ int main() {
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
     test_the_fine_hero_across_10v_repaints_at_most_twice_a_second();
     test_running_states_in_four_rotations();
+    test_running_states_checks();
     test_the_step_walk_reads_its_level_on_running(); test_running_walk_in_four_rotations();
     test_resume_self_and_bus_powered_present_no_rd();
     test_resume_host_powered_refusals();
@@ -8147,6 +8256,8 @@ int main() {
     test_the_results_grid_carries_the_pdspec_section();
     test_layout_b_range_lines_carry_their_spec_word();
     test_the_spec_detail_shows_the_limit_while_the_engine_holds_the_run();
+    test_the_pdo_order_row_names_its_finding();
+    test_the_caps_rule_rows_name_their_finding();
 #if K2_SPECROWS
     test_the_spec_detail_lists_the_transitions_of_the_journal();
 #else

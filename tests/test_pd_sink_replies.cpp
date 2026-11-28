@@ -554,7 +554,46 @@ void test_a_refused_level_leaves_the_contract_level_in_force() {
 
 }  // namespace
 
+// Get_Revision asked by the sink (the PD Spec Check's PDO order): one control message at the source's revision through the question gate;
+// the answer (Revision, or Not_Supported from a PD 3.0 source) is taken without a reply; a PD 2.0 list is never asked.
+static void test_get_revision_is_asked_once_and_its_answer_needs_no_reply() {
+    {
+        Rig r;
+        r.contract();
+        r.run(100);
+        std::size_t m = r.mark();
+        CHECK_EQ(int(r.sink.request_revision(r.now)), int(Err::Ok));
+        r.pump();
+        r.expect_ctl(m, kCtlGetRevision);
+        m = r.mark();
+        r.words(kDataRevision, {0x31100000u});
+        r.run(100);
+        CHECK_EQ(r.sent.size(), m);
+        CHECK_EQ(int(r.sink.request_revision(r.now)), int(Err::Ok));
+        r.pump();
+        m = r.mark();
+        r.ctl(kCtlNotSupported);
+        r.run(100);
+        CHECK_EQ(r.sent.size(), m);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    }
+    {
+        Rig r(false, 1);
+        r.contract();
+        r.run(100);
+        const std::size_t m = r.mark();
+        CHECK_EQ(int(r.sink.request_revision(r.now)), int(Err::BadChoice));
+        r.pump();
+        CHECK_EQ(r.sent.size(), m);
+    }
+    {
+        Rig r;   // no contract yet: Busy
+        CHECK_EQ(int(r.sink.request_revision(r.now)), int(Err::Busy));
+    }
+}
+
 int main() {
+    test_get_revision_is_asked_once_and_its_answer_needs_no_reply();
     test_discover_modes_for_an_unlisted_svid_is_naked();
     test_enter_exit_and_svid_specific_requests_are_naked();
     test_attention_and_vdm_answers_get_nothing();

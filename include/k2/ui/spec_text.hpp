@@ -30,7 +30,7 @@ inline constexpr char kCheckShort[][8] = {
     "Accept",  "PS_RDY",  "VBUS go", "Rdy hi",  "Rdy low", "Rise",    "Fall",    "Oversh",  "Level",   "PPS mon", "PPS lvl",
     "PPS set", "PPS t/o", "EPR t/o", "HR 0V",   "HR off",  "HR on",   "HR caps", "Detach",  "Re-att",  "Src rst", "PPS bnd",
     "PPS rdy", "PPS ovs", "PPS tr",  "PPS st",  "Stat t",  "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy", "AVS ovs", "AVS tr",
-    "Re-caps", "PPS trk", "AVS trk",
+    "Re-caps", "PPS trk", "AVS trk", "PDO ord", "Fix PDP", "AVS PDP", "PPS PDP", "EPR PDP",
 };
 // k2-plain-end
 static_assert(std::size(kCheckShort) == sc::kChecks, "one grid label per check");
@@ -81,8 +81,41 @@ inline void put_limit(StrBufBase& s, const sc::CheckDef& d, const specsec::Cell&
     put_limit(s, d, specsec::dequantize_limit(d.unit, c.lo, false), specsec::dequantize_limit(d.unit, c.hi, true));
 }
 
+// The PDO order and the caps power rules read in words (their finding and the PDO it names), not as a number.
+constexpr bool is_order(int check) { return sc::word_check(static_cast<sc::Check>(check)); }
+constexpr bool is_caps(int check) { return sc::caps_check(static_cast<sc::Check>(check)); }
+// A caps rule's '#' in the worst case per unit ("20V", "3.25A", "240W"): every finding fits the Detail value box and the footer.
+constexpr unsigned caps_unit_cells(char u) { return u == 'A' ? 5 : u == 'W' ? 4 : u == 'V' ? 3 : 1; }
+static_assert([] {
+    for (const sc::CapsWord& w : sc::kCapsWords)
+        if (!fits_px_p(kSmallAdvPx, w.text, (208 - kit::kKvValueX - 4) - kSmallAdvPx * (caps_unit_cells(w.unit) - 1))) return false;
+    return fits_px_p(kSmallAdvPx, sc::kCapsPass, 208 - kit::kKvValueX - 4);
+}(), "a caps rule finding is wider than the Detail value box");
+// The finding in words: the PDO order's name, or a caps rule's words with b in place of '#' ("15-20V want 5A"), "fits PDP" when none.
+inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
+    if (!is_caps(check)) { s.put(sc::order_name(value)); return; }
+    const sc::CapsWord* w = sc::caps_word(static_cast<sc::Check>(check), value);
+    if (!w) { s.put(sc::kCapsPass); return; }
+    strpack::for_chars(w->text, [&](char ch) {
+        if (ch != '#') { s.put_char(ch); return; }
+        if (w->unit == 'A') {   // 50 mA steps: "3A", "3.25A", "2.2A"
+            s.put_u32(b / 20u);
+            if (const unsigned f = (b % 20u) * 5u) { s.put_char('.').put_char(char('0' + f / 10u)); if (f % 10u) s.put_char(char('0' + f % 10u)); }
+        } else {
+            s.put_u32(b);
+        }
+        s.put_char(w->unit);
+    });
+}
+
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
+    if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
+        if (!a) { s.put(K2_P("the source")); return false; }
+        s.put("PDO ").put_u32(a);
+        if (b && !is_caps(k)) s.put(K2_P(", rev ")).put_u32(b >> 4u).put_char('.').put_u32(b & 15u);
+        return true;
+    }
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
     if (fixed_walk && b < 16) {
         s.put("PDO ").put_u32(a).put(" to ").put_u32(b);
@@ -108,6 +141,11 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
     const sc::Unit u = sc::kDefs[static_cast<std::size_t>(check)].unit;
     text.clear();
     shown = {};
+    if (is_order(check) && c.measured()) {
+        put_word(text, check, c.value, c.b);
+        shown = text.view();
+        return c.verdict() == sc::Verdict::Fail ? kit::Verdict::Fail : c.verdict() == sc::Verdict::Pass ? kit::Verdict::Pass : kit::Verdict::None;
+    }
     switch (c.verdict()) {
         case sc::Verdict::Skip: shown = sc::skip_name(c.skip()); return kit::Verdict::Skip;
         case sc::Verdict::Pending: return kit::Verdict::Pending;
@@ -133,6 +171,15 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
     const sc::Verdict v = c.verdict();
     const bool measured = c.measured();
     const bool judged = v == sc::Verdict::Pass || v == sc::Verdict::Fail;
+    if (is_order(check) && measured) {   // the finding, and the rule: an R3.2 rule is judged only on a reported R3.2
+        if (row == 0 && v == sc::Verdict::Unverified) { s.put(K2_P("Note")); return; }
+        if (row == 1) { put_word(s, check, c.value, c.b); return; }
+        if (row == 2 && c.detailed() && is_caps(check)) {   // the PDP the rules used and where it came from (caps_meas lo)
+            s.put("PDP ").put_u32(static_cast<std::uint16_t>(c.lo) & 0xFFu).put(c.lo & 0x100 ? K2_P("W, ext") : K2_P("W, PDOs"));
+            return;
+        }
+        if (row == 2 && c.detailed()) { s.put(c.hi ? K2_P("AVS: fail if R3.2") : K2_P("spec order")); return; }
+    }
     switch (row) {
         case 0:
             switch (v) {
@@ -152,7 +199,12 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
             else { s.put(measured ? "-" : K2_P("not judged")); color = kDim; }
             return;
         case 3:
-            if (c.detailed()) s.put_u32(c.n);
+            if (c.detailed()) {
+                s.put_u32(c.n);
+                // A caps check failed on a judged bit that names the cell; its always-note bit (an optional voltage) is listed here.
+                const std::int32_t soft = is_caps(check) ? sc::caps_soft(static_cast<sc::Check>(check)) : 0;
+                if ((c.value & soft) && (c.value & ~soft)) s.put(K2_P(", 1 note"));
+            }
             else { s.put(measured ? "-" : "0"); if (measured) color = kDim; }
             return;
         case 4: s.put_u32(c.fails); color = c.fails && judged ? kCaution : kText; return;

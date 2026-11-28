@@ -3,6 +3,8 @@
 // PD Spec Check plan (k2/pdspec/plan.hpp): the levels a list offers, the walk over every ordered pair of fixed levels, the PPS points.
 #include <array>
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include "k2/pdspec/plan.hpp"
@@ -291,6 +293,150 @@ void cover_passes() {
     CHECK_EQ(int(cover_moves(window(3300, 11000))), 6 + 10 + 2);
 }
 
+// ---- the PDO order: lists from raw words, as the decoders build them ----
+std::uint32_t wf(std::uint32_t mv, std::uint32_t ma, std::uint32_t flags = 0) { return flags | (mv / 50) << 10 | ma / 10; }
+std::uint32_t wpps(std::uint32_t lo, std::uint32_t hi, std::uint32_t ma) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; }
+std::uint32_t wsavs(std::uint32_t ma15, std::uint32_t ma20) { return 0xE0000000u | (ma15 / 10) << 10 | ma20 / 10; }
+std::uint32_t weavs(std::uint32_t lo, std::uint32_t hi, std::uint32_t w) { return 0xD0000000u | (hi / 100) << 17 | (lo / 100) << 8 | w; }
+std::uint32_t wbat(std::uint32_t lo, std::uint32_t hi, std::uint32_t mw) { return 0x40000000u | (hi / 50) << 20 | (lo / 50) << 10 | mw / 250; }
+std::uint32_t wvar(std::uint32_t lo, std::uint32_t hi, std::uint32_t ma) { return 0x80000000u | (hi / 50) << 20 | (lo / 50) << 10 | ma / 10; }
+pd::SourceCaps spr(std::initializer_list<std::uint32_t> w) {
+    std::array<std::uint8_t, 28> p{};
+    std::size_t n = 0;
+    for (const std::uint32_t v : w) { for (int b = 0; b < 4; ++b) p[4 * n + b] = std::uint8_t(v >> (8 * b)); ++n; }
+    pd::SourceCaps c;
+    pd::decode_source_caps(c, std::uint16_t(0x01A1 | n << 12), std::span<const std::uint8_t>(p.data(), 4 * n), 1);
+    return c;
+}
+pd::SourceCaps epr(std::initializer_list<std::uint32_t> w) {   // the EPR engine's fill: every word decoded, zeros included
+    pd::SourceCaps c;
+    for (const std::uint32_t v : w) c.pdos[c.num_pdos++] = pd::decode_pdo(v);
+    c.valid = c.epr = true;
+    c.spec_rev = 2;
+    return c;
+}
+std::string_view txt(const char* s) {   // K2_P-packed names: compare their text
+    static char b[2][64];
+    static unsigned i;
+    return strpack::unpack(s, b[i++ & 1]);
+}
+pd::Revision rev(std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; }
+// The verdict of one judged order measurement, as the result shows it.
+Verdict order_verdict(const Order& o, const pd::Revision& r) {
+    Agg a;
+    a.add(def(Check::PdoOrder).kind, order_meas(o, r));
+    return verdict(Check::PdoOrder, a);
+}
+
+void pdo_order_sbs_avs_after_pps() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26);
+    // The 100 W charger of the report: 5/9/12/15 V 3 A, 20 V 5 A, PPS 5-11 V 5 A at 6, SPR AVS 9-20 V 3 A at 7.
+    const auto sbs = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wsavs(3000, 3000)});
+    const Order o = pdo_order(sbs);
+    CHECK_EQ(o.bits, kOrdAvsPps);
+    CHECK_EQ(int(o.pos), 7);
+    CHECK_EQ(int(order_verdict(o, rev(3, 2))), int(Verdict::Fail));
+    CHECK_EQ(int(order_verdict(o, rev(3, 3))), int(Verdict::Fail));
+    CHECK_EQ(int(order_verdict(o, rev(3, 1))), int(Verdict::Unverified));   // a note, not a verdict
+    CHECK_EQ(int(order_verdict(o, pd::Revision{})), int(Verdict::Unverified));
+    const Meas m = order_meas(o, rev(3, 1));
+    CHECK_EQ(int(m.b), 0x31);
+    CHECK_EQ(m.hi, kOrdAvsPps);
+    CHECK_EQ(order_meas(o, rev(3, 2)).hi, 0);
+    CHECK_COND(txt(order_name(o.bits)) == "AVS after PPS");
+    // The same list in the specification's order passes, whatever the revision.
+    const auto good = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 3000), wpps(5000, 11000, 5000)});
+    CHECK_EQ(pdo_order(good).bits, 0);
+    CHECK_EQ(int(pdo_order(good).pos), 0);
+    CHECK_EQ(int(order_verdict(pdo_order(good), rev(3, 2))), int(Verdict::Pass));
+    CHECK_EQ(int(order_verdict(pdo_order(good), pd::Revision{})), int(Verdict::Pass));
+    // Battery and variable between fixed and the APDOs, each by minimum voltage.
+    CHECK_EQ(pdo_order(spr({k5, wf(9000, 3000), wbat(5000, 12000, 20000), wbat(9000, 21000, 20000), wvar(5000, 12000, 2000),
+                            wvar(5000, 15000, 2000), wpps(3300, 11000, 3000)})).bits, 0);
+    // A note and a judged finding: the judged one names the cell and fails without a revision.
+    const Order both = pdo_order(spr({k5, wf(12000, 3000), wf(9000, 3000), wpps(5000, 11000, 3000), wsavs(3000, 0)}));
+    CHECK_EQ(both.bits, kOrdAvsPps | kOrdVolt);
+    CHECK_EQ(int(both.pos), 3);
+    CHECK_EQ(int(order_verdict(both, pd::Revision{})), int(Verdict::Fail));
+    CHECK_COND(txt(order_name(both.bits)) == "voltage order");
+}
+
+void pdo_order_findings() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26);
+    // Fixed out of order.
+    Order o = pdo_order(spr({k5, wf(15000, 3000), wf(9000, 3000), wf(20000, 3000)}));
+    CHECK_EQ(o.bits, kOrdVolt);
+    CHECK_EQ(int(o.pos), 3);
+    CHECK_EQ(int(order_verdict(o, pd::Revision{})), int(Verdict::Fail));
+    // vSafe5V not first: 9 V at 1, 5 V at 2.
+    o = pdo_order(spr({wf(9000, 3000), k5, wf(12000, 3000)}));
+    CHECK_COND((o.bits & kOrdFirst) != 0);
+    CHECK_EQ(int(o.pos), 1);
+    CHECK_COND(txt(order_name(o.bits)) == "5V not first");
+    // PDO 1 an APDO.
+    CHECK_COND((pdo_order(spr({wpps(3300, 11000, 3000)})).bits & kOrdFirst) != 0);
+    // The same type and voltage twice: fixed (adjacent and apart), PPS.
+    o = pdo_order(spr({k5, wf(9000, 2000), wf(9000, 3000)}));
+    CHECK_EQ(o.bits, kOrdDup);
+    CHECK_EQ(int(o.pos), 3);
+    CHECK_EQ(pdo_order(spr({k5, wf(5000, 1500)})).bits, kOrdDup);
+    CHECK_EQ(pdo_order(spr({k5, wf(9000, 3000), wpps(3300, 11000, 3000), wpps(3300, 11000, 5000)})).bits, kOrdDup);
+    CHECK_EQ(pdo_order(spr({k5, wsavs(3000, 3000), wsavs(3000, 2000)})).bits, kOrdDup);   // one SPR AVS APDO only
+    // PPS by maximum voltage: 3.3-21 V before 3.3-11 V.
+    o = pdo_order(spr({k5, wf(9000, 3000), wpps(3300, 21000, 3000), wpps(3300, 11000, 5000)}));
+    CHECK_EQ(o.bits, kOrdVolt);
+    CHECK_EQ(int(o.pos), 4);
+    // PPS sorted by maximum, not minimum: 5-11 V after 3.3-11 V's ... 3.3-16 V after 5-11 V is fine.
+    CHECK_EQ(pdo_order(spr({k5, wpps(5000, 11000, 3000), wpps(3300, 16000, 3000)})).bits, 0);
+    // A type out of the order: fixed after a PPS, variable before battery.
+    o = pdo_order(spr({k5, wpps(3300, 11000, 3000), wf(9000, 3000)}));
+    CHECK_EQ(o.bits, kOrdType);
+    CHECK_EQ(int(o.pos), 3);
+    CHECK_EQ(pdo_order(spr({k5, wvar(5000, 12000, 2000), wbat(5000, 12000, 20000)})).bits, kOrdType);
+    // An EPR AVS APDO or a zero object in an SPR list.
+    CHECK_EQ(pdo_order(spr({k5, weavs(15000, 28000, 140)})).bits, kOrdType);
+    CHECK_EQ(pdo_order(spr({k5, 0u, wf(9000, 3000)})).bits, kOrdType);
+    // Nothing judged on no list.
+    CHECK_EQ(pdo_order(pd::SourceCaps{}).bits, 0);
+}
+
+void pdo_order_epr() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26 | 1u << 23);
+    const std::uint32_t eavs = weavs(15000, 28000, 140);
+    // 5/9/15/20 V, zero-filled to 7, 28 V at 8, the EPR AVS at 9.
+    const auto good = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000), eavs});
+    CHECK_EQ(pdo_order(good).bits, 0);
+    CHECK_EQ(pdo_order(epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000), wf(36000, 5000),
+                            wf(48000, 5000), weavs(15000, 48000, 240)})).bits, 0);
+    CHECK_EQ(pdo_order(epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 3000),
+                            wpps(5000, 21000, 5000), wf(28000, 5000), eavs})).bits, 0);   // 7 SPR objects: nothing to fill
+    // The SPR part's own order counts in the EPR list as well.
+    CHECK_EQ(pdo_order(epr({k5, wf(15000, 3000), wf(9000, 3000), 0, 0, 0, 0, wf(28000, 5000), eavs})).bits, kOrdVolt);
+    // Not zero-filled: the EPR objects straight after the SPR part.
+    Order o = pdo_order(epr({k5, wf(9000, 3000), wf(20000, 5000), wf(28000, 5000), eavs}));
+    CHECK_EQ(o.bits, kOrdEpr);
+    CHECK_EQ(int(o.pos), 4);
+    // An object after the zero fill inside 1..7.
+    CHECK_EQ(pdo_order(epr({k5, wf(9000, 3000), 0, wf(20000, 5000), 0, 0, 0, wf(28000, 5000), eavs})).bits, kOrdEpr);
+    // EPR fixed out of order, the AVS before a fixed level, two EPR AVS, no EPR AVS, an SPR object from 8.
+    o = pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wf(36000, 5000), wf(28000, 5000), eavs}));
+    CHECK_EQ(o.bits, kOrdEpr);
+    CHECK_EQ(int(o.pos), 9);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, eavs, wf(28000, 5000)})).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wf(28000, 5000), eavs, eavs})).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wf(28000, 5000)})).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(epr({k5, wf(20000, 5000), 0, 0, 0, 0, 0, wpps(3300, 21000, 5000), eavs})).bits, kOrdEpr);
+    // The EPR list beside a live SPR list (the informational EPR_Get_Source_Cap answer): both are checked.
+    const auto spr_ok = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    CHECK_EQ(pdo_order(spr_ok, &good).bits, 0);
+    const auto bad = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), wf(28000, 5000), eavs});
+    CHECK_EQ(pdo_order(spr_ok, &bad).bits, kOrdEpr);
+    // A partial EPR list (chunks missing) is not judged.
+    auto part = bad;
+    part.epr_partial = true;
+    CHECK_EQ(pdo_order(spr_ok, &part).bits, 0);
+}
+
 // The family's measured moves: the time budget of a run is about this many capture windows.
 void family_moves() {
     const Levels L = scan(caps({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(3300, 11000)}), 36000, false);
@@ -299,6 +445,177 @@ void family_moves() {
 }
 
 }  // namespace
+
+
+// ---- the caps power rules (USB PD R3.2 3.2.4, 3.2.5): lists from raw words ----
+Verdict caps_verdict(const CapsRules& r, std::size_t i, const pd::Revision& v) {
+    Agg a;
+    const Check c = Check(std::size_t(Check::PdpFixed) + i);
+    a.add(def(c).kind, caps_meas(r, i, v));
+    return verdict(c, a);
+}
+void check_find(const CapsFind& f, std::int32_t bits, int a, int b) {
+    CHECK_EQ(f.bits, bits);
+    CHECK_EQ(int(f.a), a);
+    CHECK_EQ(int(f.b), b);
+    CHECK_EQ(int(f.skip), int(Skip::None));
+}
+
+void caps_rules_sbs() {
+    // The 100 W charger of the report: 5/9/12/15 V 3 A, 20 V 5 A, PPS 5-11 V 5 A, SPR AVS 9-20 V 3 A / 3 A; no SCEDB, cable unread.
+    const auto sbs = spr({wf(5000, 3000, 1u << 26), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000),
+                          wpps(5000, 11000, 5000), wsavs(3000, 3000)});
+    const CapsRules r = caps_rules({&sbs, nullptr, 0, 0, false});
+    CHECK_EQ(int(r.pdp_w), 100);
+    CHECK_COND(!r.pdp_ext);
+    check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): a note
+    check_find(r.f[1], 8, 7, 100);    // AVS 15-20 V 3 A, the 20 V fixed PDO says 5 A
+    check_find(r.f[2], 1, 6, 9);      // a 9 V Prog at 100 W (Table 3.4 "-")
+    CHECK_EQ(int(r.f[3].skip), int(Skip::NoEpr));
+    CHECK_COND(r.any());
+    CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# optional");
+    CHECK_COND(txt(caps_word(Check::PdpAvs, r.f[1].bits)->text) == "15-20V want #");
+    CHECK_COND(txt(caps_word(Check::PdpPps, r.f[2].bits)->text) == "# Prog barred");
+    CHECK_COND(caps_word(Check::PdpEpr, 0) == nullptr);
+    // Revision gating like the PDO order: a fail from a reported R3.2 on, else a note.
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(i == 0 ? Verdict::Unverified : Verdict::Fail));   // an optional voltage: a note
+        CHECK_EQ(int(caps_verdict(r, i, rev(3, 1))), int(Verdict::Unverified));
+        CHECK_EQ(int(caps_verdict(r, i, pd::Revision{})), int(Verdict::Unverified));
+    }
+    const Meas m = caps_meas(r, 1, rev(3, 2));
+    CHECK_EQ(m.lo, 100);
+    CHECK_EQ(m.hi, 0);
+    CHECK_EQ(caps_meas(r, 1, rev(3, 1)).hi, kCapsNote);
+    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8);
+    // The optional note never hides a judged bit of the same check: 2 | 8 and 4 fail on R3.2, both bits kept, a note below it.
+    for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
+        CapsRules x = r;
+        x.f[0].bits = bits;
+        CHECK_EQ(caps_meas(x, 0, rev(3, 2)).hi, 0);
+        CHECK_EQ(int(caps_verdict(x, 0, rev(3, 2))), int(Verdict::Fail));
+        CHECK_EQ(int(caps_verdict(x, 0, rev(3, 1))), int(Verdict::Unverified));
+        CHECK_EQ(caps_meas(x, 0, rev(3, 2)).value, bits);
+    }
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 2 | 8)->text) == "max I want #");
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 4)->text) == "# not allowed");   // old cards: bit 4 still reads as before
+    // The same charger as the rules want it passes at any revision.
+    const auto good = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 5000), wpps(5000, 21000, 5000)});
+    const CapsRules g = caps_rules({&good, nullptr, 100, 0, true});
+    CHECK_COND(g.pdp_ext);
+    CHECK_COND(!g.any());
+    for (std::size_t i = 0; i < 3; ++i) CHECK_EQ(int(caps_verdict(g, i, rev(3, 2))), int(Verdict::Pass));
+    CHECK_EQ(int(caps_verdict(g, 0, pd::Revision{})), int(Verdict::Pass));
+    CHECK_EQ(caps_meas(g, 0, rev(3, 2)).lo, 0x100 | 100);
+}
+
+void caps_rules_bench() {
+    // UGREEN X865 (2026-11-28 list, SCEDB PDP 65 W): fixed 5/9/15/20 V 3 A, PPS 5-11 V and 5-21 V 3 A, SPR AVS 0xE004B12C.
+    const auto ug = spr({wf(5000, 3000, 1u << 26), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000),
+                         wpps(5000, 21000, 3000), 0xE004B12Cu});
+    CapsRules r = caps_rules({&ug, nullptr, 65, 0, false});
+    CHECK_EQ(int(r.pdp_w), 65);
+    check_find(r.f[0], 0, 0, 0);
+    check_find(r.f[1], 0, 0, 0);
+    check_find(r.f[2], 1, 5, 9);      // 60 < PDP < 100 W: the 20 V Prog only; 5-21 V 3 A is inside 3 A .. 3.25 A without a 5 A cable
+    // Anker IQ3 60 W: fixed 5/9/15/20 V 3 A, PPS 3.3-16 V 3 A.
+    const auto iq3 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(3300, 16000, 3000)});
+    r = caps_rules({&iq3, nullptr, 0, 0, false});
+    CHECK_EQ(int(r.pdp_w), 60);
+    check_find(r.f[0], 0, 0, 0);
+    CHECK_EQ(int(r.f[1].skip), int(Skip::NoAvs));
+    check_find(r.f[2], 1, 5, 15);     // at 60 W only the 20 V Prog
+    // A PPS current: 20 V Prog at 65 W with a 5 A cable is RoundDown(65 / 20) = 3.25 A exactly.
+    const auto p65 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wpps(5000, 21000, 3000)});
+    check_find(caps_rules({&p65, nullptr, 0, 0, true}).f[2], 2, 5, 65);
+    check_find(caps_rules({&p65, nullptr, 0, 0, false}).f[2], 0, 0, 0);
+    // 30 W: 9 V Prog at least 3 A, above only with a 5 A cable; 15 V Prog RoundDown(30 / 15) = 2 A.
+    const auto p30 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 2000), wpps(5000, 11000, 3300), wpps(5000, 16000, 2000)});
+    check_find(caps_rules({&p30, nullptr, 0, 0, false}).f[2], 2, 4, 60);
+    check_find(caps_rules({&p30, nullptr, 0, 0, true}).f[2], 0, 0, 0);
+}
+
+void caps_rules_fixed_set() {
+    // Table 3.3 (Max PDP 80 W from the SCEDB, Present PDP lower): each row passes.
+    const auto t65 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wsavs(3000, 3250)});
+    const auto t40 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 2670), wf(20000, 2000), wsavs(2670, 2000)});
+    const auto t20 = spr({wf(5000, 3000), wf(9000, 2220), wf(15000, 1330), wf(20000, 1000), wsavs(1330, 1000)});
+    const auto t15 = spr({wf(5000, 3000), wf(9000, 1670), wf(15000, 1000), wf(20000, 750), wsavs(1000, 750)});
+    for (const auto* c : {&t65, &t40, &t20, &t15}) {
+        const CapsRules r = caps_rules({c, nullptr, 80, 0, true});
+        check_find(r.f[0], 0, 0, 0);
+        check_find(r.f[1], 0, 0, 0);
+    }
+    // Max PDP 40 W, Present 20 W: no 20 V, the AVS stops at 15 V.
+    const auto m40 = spr({wf(5000, 3000), wf(9000, 2220), wf(15000, 1330), wsavs(1330, 0)});
+    CapsRules r = caps_rules({&m40, nullptr, 40, 0, false});
+    check_find(r.f[0], 0, 0, 0);
+    check_find(r.f[1], 0, 0, 0);
+    // ... and a 20 V fixed or a 20 V AVS there is not allowed.
+    const auto m40b = spr({wf(5000, 3000), wf(9000, 2220), wf(15000, 1330), wf(20000, 1000), wsavs(1330, 1000)});
+    r = caps_rules({&m40b, nullptr, 40, 0, false});
+    check_find(r.f[0], 4, 4, 20);
+    check_find(r.f[1], 2, 5, 15);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 2))), int(Verdict::Fail));   // a Table 3.1 voltage stays a fail
+    // 45 W (SCEDB) with a 20 V fixed PDO: Table 3.1 "-", a fail on R3.2.
+    const auto w45 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 2250)});
+    r = caps_rules({&w45, nullptr, 45, 0, false});
+    check_find(r.f[0], 4, 4, 20);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 2))), int(Verdict::Fail));
+    // A current under min(3 A, Present PDP / V): 15 V 2 A beside 20 V 3.25 A.
+    const auto low = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 2000), wf(20000, 3250)});
+    check_find(caps_rules({&low, nullptr, 0, 0, false}).f[0], 2, 3, 60);
+    // A voltage the SCEDB PDP requires is missing (65 W, no 20 V); a missing one names no PDO and comes first.
+    const auto miss = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000)});
+    check_find(caps_rules({&miss, nullptr, 65, 0, false}).f[0], 1, 0, 20);
+    check_find(caps_rules({&miss, nullptr, 0, 0, false}).f[0], 0, 0, 0);   // from the caps: 45 W, complete
+    const auto m45 = spr({wf(5000, 3000), wf(9000, 3000), wf(20000, 2250)});
+    check_find(caps_rules({&m45, nullptr, 0, 0, false}).f[0], 1 | 4, 0, 15);
+    // At a Present PDP up to 15 W only 5 V is required (Table 3.2 note 3); an optional 7 V up to the top required voltage is allowed.
+    const auto p15 = spr({wf(5000, 3000)});
+    check_find(caps_rules({&p15, nullptr, 45, 0, false}).f[0], 0, 0, 0);
+    const auto opt = spr({wf(5000, 3000), wf(7000, 3000), wf(9000, 3000)});
+    check_find(caps_rules({&opt, nullptr, 0, 0, false}).f[0], 0, 0, 0);
+    // The SPR AVS without a 15 V fixed PDO, and its 9-15 V current against that PDO.
+    const auto a1 = spr({wf(5000, 3000), wf(9000, 3000), wf(20000, 3000), wsavs(3000, 3000)});
+    check_find(caps_rules({&a1, nullptr, 0, 0, false}).f[1], 1, 4, 0);
+    const auto a2 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wsavs(2000, 3000)});
+    check_find(caps_rules({&a2, nullptr, 0, 0, false}).f[1], 4, 5, 60);
+}
+
+void caps_rules_epr() {
+    // A 140 W EPR charger: 5/9/12/15 V 3 A, 20 V 5 A, PPS 5-11 V and 5-21 V 5 A; EPR 28 V 5 A, EPR AVS 15-28 V 140 W. SCEDB 100 / 140 W.
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 23);   // EPR Capable
+    const auto s = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000)});
+    const auto e = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000),
+                        wf(28000, 5000), weavs(15000, 28000, 140)});
+    CapsRules r = caps_rules({&s, &e, 100, 140, true});
+    check_find(r.f[0], 8, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5): a note
+    CHECK_EQ(int(r.f[1].skip), int(Skip::NoAvs));
+    check_find(r.f[2], 1, 6, 9);
+    check_find(r.f[3], 0, 0, 0);
+    // The live list in EPR mode serves as the EPR list.
+    check_find(caps_rules({&e, nullptr, 0, 0, true}).f[3], 0, 0, 0);
+    // An EPR source in SPR mode may offer 20 V under 5 A (3.2.5.3 item 3); in EPR mode at 100 W and up it offers 5 A.
+    const auto s3 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000)});
+    const auto e3 = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), 0, 0, 0, wf(28000, 5000), weavs(15000, 28000, 140)});
+    r = caps_rules({&s3, &e3, 0, 0, true});
+    check_find(r.f[0], 0, 0, 0);
+    check_find(r.f[3], 2, 4, 100);
+    // A PPS source keeps the 20 V Prog in EPR mode.
+    const auto e4 = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), 0,
+                         wf(28000, 5000), weavs(15000, 28000, 140)});
+    check_find(caps_rules({&s, &e4, 100, 140, true}).f[3], 4, 0, 0);
+    // The EPR AVS PDP against the top fixed PDO: 28 V 5 A wants at least 140 W; 28 V 4.64 A wants 130 W.
+    const auto e5 = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000),
+                         wf(28000, 5000), weavs(15000, 28000, 100)});
+    check_find(caps_rules({&s, &e5, 100, 140, true}).f[3], 8, 9, 140);
+    const auto e6 = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000),
+                         wf(28000, 4640), weavs(15000, 28000, 130)});
+    check_find(caps_rules({&s, &e6, 100, 130, true}).f[3], 0, 0, 0);
+    // No caps: every family skipped as no data.
+    CHECK_EQ(int(caps_rules({}).f[0].skip), int(Skip::NoData));
+}
 
 int main() {
     walk_covers_every_ordered_pair_once();
@@ -315,5 +632,12 @@ int main() {
     family_moves();
     cover_passes();
     epr_avs_window();
+    pdo_order_sbs_avs_after_pps();
+    pdo_order_findings();
+    pdo_order_epr();
+    caps_rules_sbs();
+    caps_rules_bench();
+    caps_rules_fixed_set();
+    caps_rules_epr();
     return test_report("test_pdspec_plan");
 }

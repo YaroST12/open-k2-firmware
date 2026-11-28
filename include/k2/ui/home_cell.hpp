@@ -150,6 +150,9 @@ void compose_row(const Cell &c, int y, int x0, int x1, uint16_t *out);
 // the non-text items keep the stretch, the Text items are laid over at their native pixel size (native_rect
 // origin, like gfx_text), so glyphs render at the same pixel size in every rotation.
 void paint(const Cell &c, int x0, int y0, int x1, int y1);
+// How many rows from y0 (at least 1, at most to y1) paint() streams within `units` paint units (PaintBudget::units: a composed
+// row costs its width, a row no item or sweep inks a quarter, as it goes out as one solid stream); `cost` gets their units.
+int slice_rows(const Cell &c, int x0, int y0, int x1, int y1, int units, int &cost);
 
 // ---- digit field -----------------------------------------------------------------------------
 // A right-aligned text of fixed width whose repaint is limited to the characters that changed.

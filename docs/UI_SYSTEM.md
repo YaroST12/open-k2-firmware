@@ -681,7 +681,7 @@ both mappings by `static_assert`).
 | 22..24 | ProgressBar as the strip's rule, full width |
 | 28..237, x0..65 | Ladder (5.13) |
 | 30..53, x72..203 | step chip: the step's name (`PD 9V`, `PPS 3.3-11V`, `QC3 5V`; a handshake, the spec stage, the SVOOC ceiling and the identity probe name the stage), font 16 (12 when long), `kDim` in a Running rim |
-| 58 | phase line, font 12: the phase word left (`Hold`, `Walk n/5`, `Sweep n%`: the set point's place in the row's range, `runview::sweep_pct`; `Retry N` in `kCaution` while a PD retry requests), the announced limit right: `NA max` (`kAmp`), `NW max` (`kWatt`), `?A max` (`kDim`) |
+| 58 | phase line, font 12: the phase word left (`Hold`, `Walk n/5`, `Sweep n%`: the set point's place in the row's range, `runview::sweep_pct`; `Retry N` in `kCaution` while a PD retry requests), the announced limit right: `NA max` (`kAmp`), `NW max` (`kWatt`); blank when the step announces none (UFCS / FCP / vendor 5 V baseline) |
 | 74..103 | VBUS hero (5.12) |
 | 112..113 | 2 px rule (right column) |
 | 120 | window line: `min ── set ── max`, the set font 16 `kText` centred, the bounds font 12 at the column edges with 1 px `kOk` leaders. Fixed rows: absolute volts (`8.55 ── 9.00 ── 9.45`); PPS / AVS rows and walks: offsets (`-0.36 ── 7.20 ── +0.36`); VOOC: the range alone. The crossed bound turns `kError` (`runview::put_bounds`, `side`) |

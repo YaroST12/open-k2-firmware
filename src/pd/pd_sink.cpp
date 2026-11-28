@@ -64,18 +64,6 @@ K2_HOT void with_role(TxMsg& m, bool dfp) {
 
 }  // namespace
 
-const char* epr_fail_name(std::uint8_t code) {
-    switch (code) {
-        case 0: return K2_P("unknown cause");
-        case 1: return K2_P("cable not EPR capable");
-        case 2: return K2_P("source not VCONN source");
-        case 3: return K2_P("EPR bit not set in RDO");
-        case 4: return K2_P("source unable now");
-        case 5: return K2_P("EPR bit not set in 5 V PDO");
-    }
-    return K2_P("invalid reason");
-}
-
 K2_HOT std::uint32_t rdo_fixed(std::uint8_t pos, std::uint16_t op_ma, std::uint16_t max_ma, bool epr) {
     return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) |
            (std::uint32_t(std::min<unsigned>(op_ma / 10u, 1023u)) << 10) | std::min<unsigned>(max_ma / 10u, 1023u);
@@ -609,7 +597,8 @@ void Sink::queue_get_caps(std::uint32_t now) {
 #endif
 }
 
-Err Sink::request_pps_status(std::uint32_t now) {
+// The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): one negotiation at a time and SinkTxOK. Ok = it may go now.
+Err Sink::ask_gate(std::uint32_t now) {
     if (!caps_) return Err::NoCaps;
     if (st_.state != SinkState::Ready || !contract_ || tx_pending_ || retx_pending_ || release_pending_ || verify_ ||
         deferred_ != Deferred::None || sr_wait_ || get_cap_sent_ || st_.epr_info == EprInfo::Pending || pps_.ask == PpsAsk::Pending ||
@@ -617,6 +606,21 @@ Err Sink::request_pps_status(std::uint32_t now) {
         return Err::Busy;
     if (txok_.hold(rev_, now)) return Err::Busy;
     txok_.sent();
+    return Err::Ok;
+}
+
+Err Sink::request_revision(std::uint32_t now) {
+    update_rev();
+    if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Revision is a PD 3 message
+    if (const Err e = ask_gate(now); e != Err::Ok) return e;
+    TxMsg m;
+    m.header = make_header(kCtlGetRevision, 0, rev_);
+    queue(m);
+    return Err::Ok;
+}
+
+Err Sink::request_pps_status(std::uint32_t now) {
+    if (const Err e = ask_gate(now); e != Err::Ok) return e;
     const std::uint8_t seq = pps_.seq;
     pps_ = PpsAnswer{};   // before the queue: its TX_START stamp (on_tx_result) must survive
     pps_.seq = seq;

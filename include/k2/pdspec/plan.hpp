@@ -15,6 +15,7 @@
 #include <cstdint>
 
 #include "k2/pd/pd.hpp"
+#include "k2/pd/pd_ext.hpp"
 #include "k2/pdspec/result.hpp"
 
 namespace k2::pdspec {
@@ -143,6 +144,135 @@ inline CapsNote caps_note(const pd::SourceCaps& caps) {
     }
     return pps ? (avs ? CapsNote::PpsAvs : CapsNote::PpsNoAvs) : avs ? CapsNote::AvsOnly : CapsNote::None;
 }
+
+// ---- the PDO order (Check::PdoOrder) -------------------------------------------------------------------------------------------
+struct Order {
+    std::int32_t bits = 0;   // kOrd* (result.hpp)
+    std::uint8_t pos = 0;    // the PDO the first judged finding names (else the note's SPR AVS APDO), 1-based; 0 = none
+};
+namespace detail {
+// The SPR type order: fixed, battery, variable, the SPR AVS APDO, PPS; anything else (an EPR AVS APDO, a reserved type, a zero object) 5.
+constexpr int spr_rank(const pd::Pdo& d) {
+    switch (d.type) {
+        case pd::PdoType::Fixed: return 0;
+        case pd::PdoType::Battery: return 1;
+        case pd::PdoType::Variable: return 2;
+        case pd::PdoType::Avs: return (d.raw >> 28) == 0xE ? 3 : 5;
+        case pd::PdoType::Pps: return 4;
+        default: return 5;
+    }
+}
+constexpr bool epr_only(const pd::Pdo& d) {
+    return (d.type == pd::PdoType::Fixed && d.max_mv > 20000) || (d.type == pd::PdoType::Avs && (d.raw >> 28) == 0xD);
+}
+// The voltage a type is ordered by: fixed and PPS by their maximum, battery and variable by their minimum.
+constexpr std::uint16_t order_mv(const pd::Pdo& d) {
+    return d.type == pd::PdoType::Battery || d.type == pd::PdoType::Variable ? d.min_mv : d.max_mv;
+}
+struct OrderAcc {
+    Order o;
+    std::uint8_t note = 0;
+    void hit(std::int32_t bit, std::size_t i) {
+        o.bits |= bit;
+        std::uint8_t& p = bit == kOrdAvsPps ? note : o.pos;
+        if (!p) p = static_cast<std::uint8_t>(i + 1);
+    }
+};
+// The SPR objects p[0..n) (6.4.1.1).
+inline void order_spr(const pd::Pdo* p, std::size_t n, OrderAcc& acc) {
+    int top = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const pd::Pdo& d = p[i];
+        const int r = spr_rank(d);
+        if (i == 0) {
+            if (r != 0 || d.max_mv != 5000) acc.hit(kOrdFirst, 0);
+            top = r;
+            continue;
+        }
+        if (r == 5) { acc.hit(kOrdType, i); continue; }
+        if (r < top) acc.hit(r == 3 && top == 4 ? kOrdAvsPps : kOrdType, i);
+        else top = r;
+        for (std::size_t j = i; j-- > 0;) {
+            if (spr_rank(p[j]) != r) continue;
+            if (r == 3 || (p[j].min_mv == d.min_mv && p[j].max_mv == d.max_mv)) acc.hit(kOrdDup, i);
+            else if (order_mv(d) < order_mv(p[j]) && j + 1 == i) acc.hit(kOrdVolt, i);
+        }
+    }
+}
+// The EPR list (6.5.18): positions 1..7 the SPR objects then zeros, from 8 fixed levels above 20 V ascending, then one EPR AVS APDO.
+inline void order_epr(const pd::SourceCaps& e, std::size_t n, OrderAcc& acc) {
+    bool fill = false;
+    for (std::size_t i = 0; i < n && i < 7; ++i) {
+        if (e.pdos[i].raw == 0) fill = true;
+        else if (fill || epr_only(e.pdos[i])) { acc.hit(kOrdEpr, i); fill = true; }
+    }
+    std::uint16_t last = 20000;
+    bool avs = false;
+    for (std::size_t i = 7; i < n; ++i) {
+        const pd::Pdo& d = e.pdos[i];
+        if (!avs && d.type == pd::PdoType::Fixed && d.max_mv > last) last = d.max_mv;
+        else if (!avs && epr_only(d) && d.type == pd::PdoType::Avs) avs = true;
+        else acc.hit(kOrdEpr, i);
+    }
+    if (!avs) acc.hit(kOrdEpr, n > 7 ? n - 1 : 7);
+}
+// One list: its SPR part, and when it is a whole EPR list its EPR layout.
+inline void order_list(const pd::SourceCaps& c, OrderAcc& acc) {
+    if (!c.valid || c.epr_partial) return;
+    const std::size_t n = c.num_pdos < c.pdos.size() ? c.num_pdos : c.pdos.size();
+    const bool epr = c.epr || n > 7;   // more than 7 objects: an EPR list, whatever built it
+    std::size_t k = n;
+    if (epr) {
+        k = 0;
+        while (k < n && k < 7 && c.pdos[k].raw && !epr_only(c.pdos[k])) ++k;
+    }
+    order_spr(c.pdos.data(), k, acc);
+    if (epr) order_epr(c, n, acc);
+}
+}  // namespace detail
+
+// The PDO order of the live list and, when one was heard whole, the EPR list beside it (the informational EPR_Get_Source_Cap answer).
+inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = nullptr) {
+    detail::OrderAcc acc;
+    detail::order_list(caps, acc);
+    if (epr && epr != &caps && epr->epr) detail::order_list(*epr, acc);
+    Order o = acc.o;
+    if (!o.pos) o.pos = acc.note;
+    return o;
+}
+constexpr bool rev_32(const pd::Revision& r) { return r.valid && (r.rev_major > 3 || (r.rev_major == 3 && r.rev_minor >= 2)); }
+// The check's measurement: the bits, hi = the bits that stay a note (kOrdAvsPps without a reported R3.2), a = the PDO, b = the
+// Revision the source reported (major << 4 | minor; 0 = no answer).
+inline Meas order_meas(const Order& o, const pd::Revision& r) {
+    const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : 0);
+    return {o.bits, 0, 0, rev_32(r) ? 0 : kOrdAvsPps, o.pos, code};
+}
+
+// ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
+// What the rules read: the live list, the EPR list heard whole (nullptr = none), Source_Capabilities_Extended's SPR and EPR PDP (0 = not
+// read) and whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A).
+struct CapsIn {
+    const pd::SourceCaps* caps = nullptr;
+    const pd::SourceCaps* epr = nullptr;
+    std::uint8_t pdp_w = 0, epr_pdp_w = 0;
+    bool cable5 = false;
+};
+// One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
+// (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).
+struct CapsFind {
+    std::int32_t bits = 0;
+    std::uint8_t a = 0, b = 0;
+    Skip skip = Skip::None;
+};
+struct CapsRules {
+    std::array<CapsFind, kCapsChecks> f{};   // by Check::PdpFixed + i
+    std::uint8_t pdp_w = 0;                  // the Max PDP the rules used (SPR, at most 100 W)
+    bool pdp_ext = false;                    // ... from Source_Capabilities_Extended (else the largest SPR fixed PDO)
+    bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
+};
+CapsRules caps_rules(const CapsIn& in);
+// The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended, hi = kCapsNote below a reported R3.2.
+Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev);
 
 // The walk: node indices into Levels::fixed. Every ordered pair (a, b), a != b, appears exactly once as consecutive entries; the walk
 // starts and ends at node 0 (5 V). Length n*(n-1)+1, or 0 with fewer than two nodes. Hierholzer's algorithm on fixed arrays.

@@ -605,6 +605,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/ui/graphs_model.cpp $(SRC_DIR)/ui/ui_graphs.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/ripple.cpp $(SRC_DIR)/ui/ui_ripple.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/kit_hot.cpp $(SRC_DIR)/ui/ui_graphs_hot.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pdspec/engine.cpp $(SRC_DIR)/pdstress/engine.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/pdspec/caps_rules.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/oem_watts.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/mi_unlock.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp

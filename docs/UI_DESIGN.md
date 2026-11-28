@@ -339,7 +339,7 @@ The 1 px row rule sits on y 136, not 135: the landscape mapping squeezes 240 log
   EPR entry) names the row for one dwell, `kDiagEventDwellMs` = 10 s from when Home first shows it; then the row falls
   back to the next finding or the state word (`Healthy`, `K2 is the sink`, ...). The same event recurring (its count
   or level moves) shows again for one dwell; a new session starts afresh. A condition (power short, mismatch flag,
-  pinned at the limit, 5 V only, offer unanswered, cable caps 3 A) stays while it holds. The Diag page lists every
+  pinned at the limit, 5 V only, offer unanswered, cable limit 3A) stays while it holds. The Diag page lists every
   finding, always. Renders: `runs/bugbatch/item1/`.
 - **Labels.** Home BACK = `Back` / `Hero`; OK = `Zoom` / `Reset`.
 - **Reboot.** OK + BACK held together for 3 s reboots from any page; the HoldCard shows from 1 s with `Release to

@@ -9,12 +9,13 @@
 // The blob is `u16 nbits` (little endian) and then ceil(nbits / 8) bytes of an LSB-first bit stream:
 //   header   has_spec u1 | has_svooc u1 | has_sweep[range 0..3] u1 each                               6 bits
 //   svooc    end u3 | why u4 | asks u3 | word u8 (100 mA per count, saturating) | vmax u9 (100 mV) | stop u10 (100 ms)   37 bits
-//   spec     end u3 | why u6 | unconfirmed u1 | form u5 (specsec::kCells = the cells only; kCells + 1 = the cells, then the ranges:
-//              v13), then per cell in specsec::kOrder:
+//   spec     end u3 | why u6 | unconfirmed u1 | form u5 (v16: kSpecFormExt, then cells u6 | ranges u1; v15: 29 = 28 cells, 30 = 28
+//              cells, then the ranges; v14 and before 27 cells: 27 / 28), then per cell in specsec::kOrder:
 //              verdict u3 (pdspec::Verdict); a Skip cell adds the skip reason u4; a Pass / Fail / Unverified cell adds the
 //              worst value s13 (the cell's quantised value saturated to +-4094, -4096 = event never seen); a Fail cell adds
-//              fails u8, then the place bytes a u8 and b u8 (pdspec::Agg a / b: "At" transition of the worst measurement)
-//              ranges (form kCells + 1, v13): n u3, then per PPS / AVS range in run order: pos u4 | avs u1 | tone u2
+//              fails u8, then the place bytes a u8 and b u8 (pdspec::Agg a / b: "At" transition of the worst measurement); form 31:
+//              an Unverified cell of a word check (note_place) adds a u8 and b u8 too
+//              ranges (the ranges bit or form 30 / 28, v13): n u3, then per PPS / AVS range in run order: pos u4 | avs u1 | tone u2
 //              (specsec::RangeTone) | group u2 (specsec::Group) | per slot (specsec::kApdoPps / kApdoAvs) verdict u3
 //   sweep    per range i set in has_sweep, card order: lo u9 (100 mV, setpoint of point 0) | n u10 (points of the planned span,
 //            100 mV apart) | scale u3 | then buckets = min(kBuckets, n) of 16 bits: mean s8 | down u4 | up u4
@@ -50,21 +51,35 @@ inline constexpr unsigned kMaxScale = 7;            // E = 2^scale mV: 1 .. 128 
 inline constexpr std::uint8_t kEmptyMean = 0x80;    // s8 -128: no recorded point in the bucket
 inline constexpr unsigned kSpanBits = 10;           // n of a range: the sweep record holds at most ctsweep::kMaxPoints
 static_assert(ctsweep::kMaxPoints < (1u << kSpanBits));
-static_assert(specsec::kCells == 27, "the spec block carries kCells on the wire: a changed check list needs a reviewed bump");
+static_assert(specsec::kCells == 32, "the spec block carries kCells on the wire: a changed check list needs a reviewed bump");
 
 // Wire widths (see the header comment).
 inline constexpr unsigned kHdrBits = 2 + kMaxRanges;
 inline constexpr unsigned kSvoocBits = 3 + 4 + 3 + 8 + 9 + 10;
-inline constexpr unsigned kSpecHeadBits = 3 + 6 + 1 + 5;
+inline constexpr unsigned kSpecExtBits = 6 + 1;   // v16: the cell count and the ranges bit after form kSpecFormExt
+inline constexpr unsigned kSpecHeadBits = 3 + 6 + 1 + 5 + kSpecExtBits;
 inline constexpr unsigned kCellFailBits = 3 + 13 + 8 + 8 + 8;
 inline constexpr unsigned kRangeHeadBits = 9 + kSpanBits + 3;
 inline constexpr unsigned kRangeBits = kRangeHeadBits + kBuckets * kBucketBits;
 inline constexpr std::int16_t kValueMax = 4094, kValueNever = -4096;   // the s13 value: saturation and the "never seen" mark
-inline constexpr unsigned kSpecRangesForm = unsigned(specsec::kCells) + 1;   // the spec part's form when the ranges follow (v13)
+// The spec part's form. Up to v14 it was the cell count (27, specsec::kCellsV1), or 28 = those cells, then the ranges (v13); v15 (the
+// PDO order cell) 29 = 28 cells, 30 = 28 cells, then the ranges; since v16 (the caps power rules) kSpecFormExt, then the cell count and
+// the ranges bit, so a longer check list needs no new form. spec_form_cells / spec_form_ranges read the forms before it.
+inline constexpr unsigned kSpecRangesFormV1 = unsigned(specsec::kCellsV1) + 1;
+inline constexpr unsigned kSpecFormV2 = unsigned(specsec::kCellsV2) + 1, kSpecRangesFormV2 = unsigned(specsec::kCellsV2) + 2;
+inline constexpr unsigned kSpecFormExt = 31;
+static_assert(kSpecFormV2 == kSpecRangesFormV1 + 1 && kSpecRangesFormV2 + 1 == kSpecFormExt && specsec::kCells < 64);
+constexpr unsigned spec_form_cells(unsigned form) {
+    return form == kSpecRangesFormV1 ? unsigned(specsec::kCellsV1) : form >= kSpecFormV2 ? unsigned(specsec::kCellsV2) : form;
+}
+constexpr bool spec_form_ranges(unsigned form) { return form == kSpecRangesFormV1 || form == kSpecRangesFormV2; }
+// Form kSpecFormExt: a note (Unverified) of a check that reads in words (PDO order, caps rules) keeps its place a u8 | b u8 too: the PDO
+// and the want its finding names.
+constexpr bool note_place(std::size_t cell) { return pdspec::word_check(specsec::kOrder[cell]); }
 inline constexpr unsigned kSpecRangeBits = 4 + 1 + 2 + 2 + 3 * unsigned(specsec::kApdoSlots);
 // The count, then the two kinds' split (specsec::split: their merged rows give way to the range lines), then each range.
 inline constexpr unsigned kSpecRangesBits = 3 + 2 + unsigned(pdspec::kMaxProg) * kSpecRangeBits;
-static_assert(kSpecRangesForm < 32 && pdspec::kMaxProg < 8);
+static_assert(pdspec::kMaxProg < 8);
 inline constexpr unsigned kMiHeadBits = 5 + 3;
 inline constexpr unsigned kDepthBits = 2;   // the step tail, below kMiHeadBits so the Xiaomi test (8 bits left) never takes it
 static_assert(kDepthBits < kMiHeadBits && unsigned(ctsweep::kDepthCount) <= (1u << kDepthBits));
@@ -75,8 +90,8 @@ consteval unsigned worst_bits() {
     return kHdrBits + kSvoocBits + kSpecHeadBits + unsigned(specsec::kCells) * kCellFailBits + kSpecRangesBits + kMaxRanges * kRangeBits +
            kMiHeadBits + unsigned(mi_unlock::kMaxModes) * kMiModeBits + kDepthBits;
 }
-inline constexpr unsigned kMaxBits = worst_bits();                       // every cell failing, four ranges, four full sweeps, four Xiaomi modes, the step: 3813 (3811 before the step tail)
-inline constexpr std::size_t kMaxBlob = 2 + (kMaxBits + 7) / 8;           // the blob with its length: 479 B
+inline constexpr unsigned kMaxBits = worst_bits();                       // every cell failing, four ranges, four full sweeps, four Xiaomi modes, the step: 4020 (3853 before the caps power rules)
+inline constexpr std::size_t kMaxBlob = 2 + (kMaxBits + 7) / 8;           // the blob with its length: 505 B
 static_assert(kMaxBits < (1u << 12), "the link stream carries the block length in 12 bits");
 
 // The blob's bit count (its first two bytes), 0 for anything shorter.

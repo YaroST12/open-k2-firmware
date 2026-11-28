@@ -1302,12 +1302,12 @@ int main() {
         r.data(kDataEprMode, std::uint32_t(kEprFailed) << 24 | 3u << 16);
         CHECK_EQ(int(r.sink.status().result), int(SinkResult::EprFailed));
         CHECK_EQ(int(r.sink.status().epr_fail), 3);
-        CHECK_STR(epr_fail_name(0), "unknown cause");
+        CHECK_STR(epr_fail_name(0), "cause unknown");
         CHECK_STR(epr_fail_name(1), "cable not EPR capable");
-        CHECK_STR(epr_fail_name(2), "source not VCONN source");
-        CHECK_STR(epr_fail_name(3), "EPR bit not set in RDO");
-        CHECK_STR(epr_fail_name(4), "source unable now");
-        CHECK_STR(epr_fail_name(5), "EPR bit not set in 5 V PDO");
+        CHECK_STR(epr_fail_name(2), "source failed to supply VCONN");
+        CHECK_STR(epr_fail_name(3), "no EPR Capable bit in RDO");
+        CHECK_STR(epr_fail_name(4), "source unable now, retry");
+        CHECK_STR(epr_fail_name(5), "no EPR Capable bit in PDO");
         CHECK_STR(epr_fail_name(9), "invalid reason");
         r.sink.trigger({0, 0, 0}, r.now); r.pump();      // a new attempt clears the old reason
         CHECK_EQ(int(r.sink.status().epr_fail), 0);

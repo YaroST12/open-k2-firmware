@@ -12,14 +12,14 @@
 namespace k2::runview {
 
 // The limit line: only what the charger itself announced for the level under test. Amps: a PD fixed / PPS / SPR AVS PDO's
-// current, a UFCS mode's, the SCP level's. Watts: an EPR AVS PDO's PDP, a Xiaomi mode's level. None: nothing announced ("?A max").
+// current, a UFCS mode's, the SCP level's. Watts: an EPR AVS PDO's PDP, a Xiaomi mode's level. None: nothing announced (left blank).
 enum class LimitKind : uint8_t { None, Amps, Watts };
 struct Limit {
     LimitKind kind = LimitKind::None;
     uint32_t value = 0;   // mA or W
 };
 Limit limit_of(const charger_test::Step &s);
-void put_limit(StrBufBase &out, Limit l);   // "5A max", "3.25A max", "140W max", "?A max"
+void put_limit(StrBufBase &out, Limit l);   // "5A max", "3.25A max", "140W max"; nothing for None
 inline constexpr int kLimitCells = 9;       // "3.25A max", "140W max"
 
 // The error (reading - target): "Δ-12mV" under 1 V, else "Δ+1.98V" (10 mV steps).

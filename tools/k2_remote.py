@@ -232,13 +232,13 @@ SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transitio
 SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
                 "aborted", "over-cap", "epr-failed", "bad-choice"]
 # Step.detail of an EPR skip (charger_test.hpp kDetailEprFail / kDetailMonitor*): above 128 + pd::Err, so no engine table names them.
-EPR_DETAILS = {136: "EPR: entry refused", 137: "EPR: source rejects cable", 138: "EPR: source has no VCONN",
-               139: "EPR: refused (RDO)", 140: "EPR: source unable now", 141: "EPR: 5V PDO lacks EPR bit",
+EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "source failed to supply VCONN",
+               139: "no EPR Capable bit in RDO", 140: "source unable now, retry", 141: "no EPR Capable bit in PDO", 142: "invalid reason", 143: "invalid reason",
                144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor", 146: "EPR: above the K2's monitor",
                147: "EPR offered: needs EPR cable", 148: "EPR list withheld: cable-gated",
-               149: "EPR offered; entry: refused", 150: "EPR offered; entry: cable rejected",
-               151: "EPR offered; entry: no VCONN", 152: "EPR offered; entry: refused (RDO)",
-               153: "EPR offered; entry: unable now", 154: "EPR offered; entry: 5V PDO lacks EPR bit",
+               149: "cause unknown", 150: "cable not EPR capable",
+               151: "source failed to supply VCONN", 152: "no EPR Capable bit in RDO",
+               153: "source unable now, retry", 154: "no EPR Capable bit in PDO",
                155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"}
 # include/k2/chargertest/charger_test.hpp HuntCause (in order) and the sink's ReqAnswer (include/k2/pd/pd_sink.hpp)
@@ -2306,6 +2306,7 @@ CT_SPEC_REQ, CT_SPEC_HEADER = 6, 7   # 0x0B req [6, off]: run_id u32, total u8, 
 CT_SPEC_DETAIL_REQ = 7                # 0x0B req [7, off]: the same chunks of the detail form (kChargerTestSpecDetailReq)
 CT_SPEC_ROWS_REQ, CT_SPEC_ROWS_HEADER = 8, 9   # 0x0B req [8, off_lo, off_hi]: run_id u32, total u16, off u16, n u8, then n bytes (kChargerTestSpecRowsReq)
 CT_SPEC_APDO_REQ = 9                  # 0x0B req [9, off_lo, off_hi]: each range's own cells, the reply layout of [8] (kChargerTestSpecApdoReq)
+CT_SPEC_DETAIL_TAIL_REQ = 11          # 0x0B req [11, off]: the detail of the cells past the head [7] carries (kChargerTestSpecDetailTailReq)
 
 
 def _read_charger_spec_form(link, run_id, form):
@@ -2373,6 +2374,18 @@ def read_charger_spec(link, run_id):
         if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
             raise
         detail = None
+    # The detail of the cells past the head (0x0B [11, off]: the caps power rules); firmware before them (BadLength), or a section of
+    # the older size, keeps the head alone.
+    st = pdspec_blob.section_tables()
+    if detail is not None and len(blob) == st["wire_bytes"] and len(detail) == st["detail_head_bytes"]:
+        try:
+            tail = _read_charger_spec_form(link, run_id, CT_SPEC_DETAIL_TAIL_REQ)
+        except RemoteError as e:
+            if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
+                raise
+            tail = None
+        if tail is not None and len(tail) == st["detail_tail_bytes"]:
+            detail += tail
     spec = pdspec_blob.decode_section(blob, detail)
     # The per-transition rows (0x0B [8, off16]): each check that lists them gets "rows" (and "worst_row", the index of the worst one);
     # firmware without the form (BadLength: every build without K2_SPECROWS=1, the shipping default), a run with none (total 0) or a file this tool cannot read leaves the cells as they were.
@@ -5136,7 +5149,7 @@ DG_STATES = ["none", "open", "last"]
 DG_SEV = ["fail", "warn", "info", "ok"]
 DG_LINK = ["healthy", "degraded", "unstable"]
 DG_KIND = ["verdict", "title", "note", "healthy", "lanes"]
-DG_POWER = ["", "power short", "power OK", "need not known", "contract not observed", "no contract made",
+DG_POWER = ["", "power short", "power OK", "need not known", "contract missed", "no contract made",
             "K2 is the sink", "no PD", "draw over contract"]
 DG_GROUP = ["power", "contract", "quality", "link", "roles"]
 

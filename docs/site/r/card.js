@@ -42,7 +42,7 @@ var K2Card = (function () {
   var V10_PAYLOAD = 250;  // format 10 payload
   var UFCS_AT = 178;      // format 6: 4 modes of u24 (lo 100 mV 8 bits, hi 100 mV 9 bits, current in 50 mA 7 bits); hi 0 = unused
   var MAX_UFCS = 4;
-  var FORMAT = 14;        // the newest card format this file reads (14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
+  var FORMAT = 16;        // the newest card format this file reads (16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
   var MAX_RANGES = 4;
   var RECORD_MAGIC = 0xA6;
   var MAX_UNPACKED = 4096;
@@ -73,13 +73,13 @@ var K2Card = (function () {
     "live sink attached", "busy", "PDO advertises no current"];
   var SINK_RESULTS = ["none", "ok", "rejected", "source busy", "timeout", "no GoodCRC", "hard reset", "soft reset",
     "dropped to 5V", "over the cap", "EPR refused", "bad choice"];
-  var EPR_DETAILS = {136: "EPR: entry refused", 137: "EPR: source rejects cable", 138: "EPR: source has no VCONN",
-    139: "EPR: refused (RDO)", 140: "EPR: source unable now", 141: "EPR: 5V PDO lacks EPR bit",
+  var EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "source failed to supply VCONN",
+    139: "no EPR Capable bit in RDO", 140: "source unable now, retry", 141: "no EPR Capable bit in PDO", 142: "invalid reason", 143: "invalid reason",
     144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor", 146: "EPR: above the K2's monitor",
     147: "EPR offered: needs EPR cable", 148: "EPR list withheld: cable-gated",
-    149: "EPR offered; entry: refused", 150: "EPR offered; entry: cable rejected",
-    151: "EPR offered; entry: no VCONN", 152: "EPR offered; entry: refused (RDO)",
-    153: "EPR offered; entry: unable now", 154: "EPR offered; entry: 5V PDO lacks EPR bit",
+    149: "cause unknown", 150: "cable not EPR capable",
+    151: "source failed to supply VCONN", 152: "no EPR Capable bit in RDO",
+    153: "source unable now, retry", 154: "no EPR Capable bit in PDO",
     155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
     158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"};
   // VID -> vendor name: vendors.js, generated from tools/vendors.csv (the firmware's table too); a script tag in the page.
@@ -1120,7 +1120,8 @@ var K2Card = (function () {
     rows.push(row("Checks", counts.join(", ")));
     sp.cells.forEach(function (c) {
       if (c.verdict !== "fail" || hidden[c.key]) return;
-      rows.push(row(c.label, c.value_text + " worst, " + c.fails + (c.fails === 1 ? " fail" : " fails") + " at " + c.at_text, "fail"));
+      if (/^(pdo_order|pdp_(fixed|avs|pps|epr))$/.test(c.key)) rows.push(row(c.label, c.value_text + " at " + c.at_text, "fail"));   // a finding in words, judged once
+      else rows.push(row(c.label, c.value_text + " worst, " + c.fails + (c.fails === 1 ? " fail" : " fails") + " at " + c.at_text, "fail"));
     });
     (sp.ranges || []).forEach(function (g) {   // each PPS / AVS range's word (format 13), then the checks it failed
       var failed = g.cells.filter(function (c) { return c.verdict === "fail"; }).map(function (c) { return c.label; });

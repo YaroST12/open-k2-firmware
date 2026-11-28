@@ -34,6 +34,19 @@ def load(path=os.path.join(HERE, "fixtures", "qrshare.tsv")):
 FIX = load()
 
 
+def _deep_golden_v1(keep=27):
+    """tests/fixtures/deep_decoded.json as a block from before format 15 reads: the same cells without the PDO order (pending there);
+    keep=28: before format 16, without the caps power rules."""
+    with open(os.path.join(HERE, "fixtures", "deep_decoded.json")) as f:
+        d = json.load(f)
+    spec = d["spec"]
+    gone, spec["cells"] = spec["cells"][keep:], spec["cells"][:keep]
+    assert gone and all(c["verdict"] == "pending" for c in gone), gone
+    assert gone[-1]["key"] == "pdp_epr" and (keep < 28 or gone[0]["key"] == "pdp_fixed"), gone
+    spec["tally"]["pending"] -= len(gone)
+    return d
+
+
 class Golden(unittest.TestCase):
     def test_every_fixture_present(self):
         self.assertEqual(set(FIX), {"boot", "identity", "emk_plain", "emk_rows", "pdcaps_spr", "pdcaps_epr", "card",
@@ -144,8 +157,7 @@ class SchemaV2(unittest.TestCase):
         self.assertTrue(rec["_store_crc_ok"])
         self.assertEqual(rec["level"], "deep")
         self.assertNotIn("xiaomi", rec["deep"])
-        with open(os.path.join(HERE, "fixtures", "deep_decoded.json")) as f:
-            self.assertEqual(rec["deep"], json.load(f))   # the same Deep block the format 12 golden carries
+        self.assertEqual(rec["deep"], _deep_golden_v1())   # the same Deep block the current golden carries, before the PDO order cell
 
     def test_format_12_links_still_decode(self):
         # tests/fixtures/qrshare_v12.tsv: the Deep and Xiaomi card links a format 12 firmware wrote. The reader expands them to format 13
@@ -154,11 +166,26 @@ class SchemaV2(unittest.TestCase):
         rec = q.decode_texts(old["card_deep_v12"]["parts"])[0]["record"]
         self.assertTrue(rec["_store_crc_ok"])
         self.assertNotIn("ranges", rec["deep"]["spec"])
-        with open(os.path.join(HERE, "fixtures", "deep_decoded.json")) as f:
-            self.assertEqual(rec["deep"], json.load(f))
+        self.assertEqual(rec["deep"], _deep_golden_v1())
         mi = q.decode_texts(old["card_mi_v12"]["parts"])[0]["record"]
         self.assertTrue(mi["_store_crc_ok"])
         self.assertEqual(len(mi["deep"]["xiaomi"]["modes"]), 1)
+
+    def test_format_14_deep_link_still_decodes(self):
+        # tests/fixtures/qrshare_v14.tsv: the Deep card link a format 14 firmware wrote (form 28 spec part: no PDO order cell). The reader
+        # expands it to format 15 and falls back to the format 14 CRC; the block reads as the current golden without that cell.
+        old = load(os.path.join(HERE, "fixtures", "qrshare_v14.tsv"))["card_deep_v14"]
+        rec = q.decode_texts(old["parts"])[0]["record"]
+        self.assertTrue(rec["_store_crc_ok"])
+        self.assertEqual(rec["deep"], _deep_golden_v1())
+
+    def test_format_15_deep_link_still_decodes(self):
+        # tests/fixtures/qrshare_v15.tsv: the Deep card link a format 15 firmware wrote (form 30 spec part: no caps power rule cells).
+        # The reader expands it to format 16 and falls back to the format 15 CRC; the block reads as the current golden without them.
+        old = load(os.path.join(HERE, "fixtures", "qrshare_v15.tsv"))["card_deep_v15"]
+        rec = q.decode_texts(old["parts"])[0]["record"]
+        self.assertTrue(rec["_store_crc_ok"])
+        self.assertEqual(rec["deep"], _deep_golden_v1(28))
 
     def test_v10_links_keep_their_crc_and_have_no_deep_block(self):
         # A format-10 firmware's link carries the CRC of its format-10 record; the reader writes format 11 and falls back to the
@@ -189,7 +216,7 @@ class SchemaV2(unittest.TestCase):
         self.assertEqual(deep["svooc"], {"end": "stopped", "asks": 2, "ceiling_ma": 5500, "vmax_mv": 11200, "stop_ms": 3300})
         spec = deep["spec"]
         self.assertEqual(spec["end"], "done")
-        self.assertEqual(spec["tally"], {"pass": 1, "fail": 1, "skip": 1, "unverified": 1, "pending": 23})
+        self.assertEqual(spec["tally"], {"pass": 1, "fail": 1, "skip": 1, "unverified": 1, "pending": 28})
         by = {c["key"]: c for c in spec["cells"]}
         self.assertEqual(by["accept_time"]["verdict"], "pass")
         self.assertEqual(by["accept_time"]["value"], 123400)        # 1234 steps of 100 us
@@ -349,8 +376,8 @@ class DeepBlob(unittest.TestCase):
         cells = []
         for d in s["cells"]:
             k = ix(d["key"])
-            at = 0 if k < ix("pps_monotonic") else \
-                1 if k < ix("pps_keepalive") or ix("pps_band") <= k <= ix("avs_transient") or k >= ix("pps_track") else 2
+            at = 3 if d["key"] == "pdo_order" else 0 if k < ix("pps_monotonic") else \
+                1 if k < ix("pps_keepalive") or ix("pps_band") <= k <= ix("avs_transient") or ix("pps_track") <= k <= ix("avs_track") else 2
             cells.append([d["key"], d["label"], d["unit"], at])
         self.assertEqual(t["CELLS"], cells)
         self.assertEqual(t["ENDS"], s["ends"])
@@ -369,6 +396,10 @@ class DeepBlob(unittest.TestCase):
         self.assertEqual(t["APDO"], {k: [None if d is None else [d["key"], d["label"]] for d in v] for k, v in s["apdo"].items()})
         self.assertEqual(t["RANGE_TONES"], s["range_tones"])
         self.assertEqual(t["GROUPS"], s["groups"])
+        self.assertEqual([tuple(w) for w in t["ORDER_WORDS"]], tb["order_words"])
+        self.assertEqual((t["ORDER_OK"], t["SPEC_CELLS"]), (tb["order_ok"], s["cells_v1"]))
+        self.assertEqual([[w["key"], w["bit"], w["unit"], w["text"]] for w in tb["caps_words"]], t["CAPS_WORDS"])
+        self.assertEqual(t["CAPS_PASS"], tb["caps_pass"])
 
     def test_form_28_ranges_decode_the_same_in_python_and_on_the_web_page(self):
         # tests/fixtures/deep_form28.hex is the block tests/test_report_card_deep.cpp builds (test_spec_ranges): PPS 5 fails its
@@ -388,6 +419,44 @@ class DeepBlob(unittest.TestCase):
         by = {c["key"]: c["verdict"] for c in p["cells"]}
         self.assertEqual((by["pps_band"], by["pps_overshoot"], by["pps_status"]), ("pass", "fail", "pending"))
         self.assertEqual(len(d["xiaomi"]["modes"]), 1)
+        self.assertEqual(len(spec["cells"]), 27)                             # form 28: the cells from before the PDO order
+        self._same_on_the_web_page(blob, d)
+
+    def test_form_30_carries_the_pdo_order_cell(self):
+        # tests/fixtures/deep_form30.hex (tests/test_report_card_deep.cpp, test_spec_ranges): format 15's 28 cells, the PDO order failed
+        # (AVS after PPS, the source on R3.2), then the ranges as form 28 has them; deep.js must read the same.
+        with open(os.path.join(HERE, "fixtures", "deep_form30.hex")) as f:
+            blob = bytes.fromhex(f.read().strip())
+        d = report_card.decode_deep(blob, [])
+        spec = d["spec"]
+        self.assertEqual(len(spec["cells"]), 28)
+        o = spec["cells"][-1]
+        self.assertEqual((o["key"], o["verdict"], o["value_text"], o["at_text"]), ("pdo_order", "fail", "AVS after PPS", "PDO 7, rev 3.2"))
+        self.assertEqual(spec["split"], {"pps": True, "avs": False})
+        self.assertEqual(len(spec["ranges"]), 2)
+        self._same_on_the_web_page(blob, d)
+
+    def test_form_31_carries_the_caps_rule_cells(self):
+        # tests/fixtures/deep_form31.hex (tests/test_report_card_deep.cpp, test_spec_ranges): format 16's form 31 with 32 cells; the AVS
+        # rule failed (15-20 V wants 5 A at PDO 7), the PPS rule a note that keeps its place (9 V Prog barred at PDO 6); deep.js the same.
+        with open(os.path.join(HERE, "fixtures", "deep_form31.hex")) as f:
+            blob = bytes.fromhex(f.read().strip())
+        d = report_card.decode_deep(blob, [])
+        spec = d["spec"]
+        self.assertEqual(len(spec["cells"]), 32)
+        by = {c["key"]: c for c in spec["cells"]}
+        a, p = by["pdp_avs"], by["pdp_pps"]
+        self.assertEqual((a["verdict"], a["value_text"], a["at_text"], a["fails"]), ("fail", "15-20V want 5A", "PDO 7", 1))
+        self.assertEqual((p["verdict"], p["value_text"], p["at_text"]), ("unverified", "9V Prog barred", "PDO 6"))
+        self.assertNotIn("fails", p)
+        self.assertEqual((by["pdo_order"]["verdict"], by["pdo_order"]["at_text"]), ("fail", "PDO 7, rev 3.2"))
+        self.assertEqual(len(spec["ranges"]), 2)             # the ranges after the cells: the note's 16 bits were read
+        self.assertEqual(len(d["xiaomi"]["modes"]), 1)        # and the tail after them
+        self._same_on_the_web_page(blob, d)
+
+    def _same_on_the_web_page(self, blob, d):
+        import shutil
+        import subprocess
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed")

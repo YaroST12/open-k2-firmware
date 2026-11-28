@@ -52,7 +52,7 @@ class Diagnose(unittest.TestCase):
         self.assertIn("Laptop needs 65 W, source gives 60 W max", out)
         self.assertIn('need: assumed twin "Legion rear port", 20 V 3.25 A', out)
         self.assertIn("Contract 20 V 3 A, draws", out)
-        self.assertIn("did not flag capability mismatch", out)
+        self.assertIn("did not set the Capability Mismatch bit", out)
         self.assertIn("No resets, no retries, no rejects", out)
         self.assertIn("Data lanes pass through the K2, not observed", out)
         self.assertIn("agreed over PD: DP alt mode", out)
@@ -68,7 +68,7 @@ class Diagnose(unittest.TestCase):
         self.assertIn("draw_reduced", codes)
         self.assertIn("cable_silent", codes)
         self.assertNotIn("vbus_lost", codes)
-        self.assertEqual(rear["lines"][0], "PD link healthy, contract not observed")
+        self.assertEqual(rear["lines"][0], "PD link healthy, contract missed")
         left = sessions[1]
         self.assertIn("swap_refused", {f["code"] for f in left["findings"]})
 
@@ -126,7 +126,7 @@ class Diagnose(unittest.TestCase):
         r = subprocess.run([sys.executable, str(ROOT / "tools" / "pd_trace.py"), "diagnose",
                             str(FIX / "stress_soft_resets.raw")], capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("10 soft resets on SOP", r.stdout)
+        self.assertIn("Soft reset on SOP 10x", r.stdout)
 
 
 if __name__ == "__main__":

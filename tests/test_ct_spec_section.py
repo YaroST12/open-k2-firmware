@@ -54,6 +54,14 @@ int main() {
     r.cells[1].n = 300; r.cells[1].a = 4; r.cells[1].b = 2;
     r.cells[3].lo = quantize_limit(unit(3), 0); r.cells[3].hi = quantize_limit(unit(3), 1000);
     r.cells[3].n = 7;
+    // The PDO order (the last cell): AVS after PPS from an R3.2 source fails; the place is the object and the revision.
+    r.cells[27] = make_cell(sc::Verdict::Fail, sc::Skip::None, 1, quantize(unit(27), sc::kOrdAvsPps));
+    r.cells[27].lo = 0; r.cells[27].hi = 0; r.cells[27].n = 1; r.cells[27].a = 7; r.cells[27].b = 0x32;
+    // The caps power rules (cells 28..31): AVS 15-20 V wants 5 A at PDO 7 (PDP 100 W from the SCEDB); PPS 9 V Prog barred, a note.
+    r.cells[29] = make_cell(sc::Verdict::Fail, sc::Skip::None, 1, quantize(unit(29), 8));
+    r.cells[29].lo = 100 | 0x100; r.cells[29].hi = 0; r.cells[29].n = 1; r.cells[29].a = 7; r.cells[29].b = 100;
+    r.cells[30] = make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, quantize(unit(30), 1));
+    r.cells[30].lo = 100; r.cells[30].hi = sc::kCapsNote; r.cells[30].n = 1; r.cells[30].a = 6; r.cells[30].b = 9;
     // The per-transition rows file: cell 1 (a us check) lists two fixed transitions, cell 20 a programmable pass.
     {
         std::array<std::uint16_t, kCells> counts{}; std::array<std::uint8_t, kCells> worst{};
@@ -83,11 +91,14 @@ int main() {
     to_wire(r, w);
     std::array<std::uint8_t, kDetailBytes> dw{};
     to_detail_wire(r, dw);
+    std::array<std::uint8_t, kDetailTailBytes> dt{};
+    to_detail_tail_wire(r, dt);
     std::printf("wire ");
     for (auto b : w) std::printf("%02x", b);
-    std::printf("\ndetail ");
+    std::printf("\ndetail ");   // the head (0x0B [7]) and the tail ([11]), as the remote read joins them
     for (auto b : dw) std::printf("%02x", b);
-    std::printf("\ndetailsize %zu\nsize %zu\norder", kDetailBytes, kWireBytes);
+    for (auto b : dt) std::printf("%02x", b);
+    std::printf("\ndetailsize %zu\nheadsize %zu\nsize %zu\norder", kDetailBytes + kDetailTailBytes, kDetailBytes, kWireBytes);
     for (std::size_t i = 0; i < kCells; ++i) std::printf(" %s", d(sc::kDefs[static_cast<std::size_t>(kOrder[i])].key));
     std::printf("\nsteps %d %d %d\nunseen %d\n", int(unit_step(sc::Unit::Us)), int(unit_step(sc::Unit::Mv)),
                 int(unit_step(sc::Unit::Ms)), int(kUnseen));
@@ -130,8 +141,9 @@ class Decode(unittest.TestCase):
         t = pb.section_tables()
         self.assertEqual(t["wire_bytes"], int(self.fw["size"][0]))
         self.assertEqual(t["detail_bytes"], int(self.fw["detailsize"][0]))
+        self.assertEqual(t["detail_head_bytes"], int(self.fw["headsize"][0]))
         self.assertEqual([c["key"] for c in t["cells"]], self.fw["order"][0].split())
-        self.assertEqual(len(t["cells"]), 27)
+        self.assertEqual((len(t["cells"]), t["cells_v1"], t["cells_v2"]), (32, 27, 28))
         self.assertEqual((t["steps"]["us"], t["steps"]["mv"], t["steps"]["ms"]), tuple(int(x) for x in self.fw["steps"][0].split()))
         self.assertEqual(t["unseen"], int(self.fw["unseen"][0]))
 
@@ -156,9 +168,39 @@ class Decode(unittest.TestCase):
 
     def test_header(self):
         s = self.sec
-        self.assertEqual((s["end"], s["unconfirmed"], len(s["cells"])), ("done", True, 27))
+        self.assertEqual((s["end"], s["unconfirmed"], len(s["cells"])), ("done", True, 32))
         self.assertEqual([c["key"] for c in s["cells"]], self.fw["order"][0].split())
-        self.assertEqual(s["tally"], {"pass": 2, "fail": 1, "skip": 1, "unverified": 1, "pending": 22})
+        self.assertEqual(s["tally"], {"pass": 2, "fail": 3, "skip": 1, "unverified": 2, "pending": 24})
+
+    def test_the_pdo_order_cell_reads_as_words(self):
+        o = self.full["cells"][27]
+        self.assertEqual((o["key"], o["verdict"], o["value_text"]), ("pdo_order", "fail", "AVS after PPS"))
+        self.assertEqual((o["count"], o["limit_text"], o["at_text"]), (1, "spec order", "PDO 7, rev 3.2"))
+
+    def test_the_caps_rule_cells_read_as_words(self):
+        f, n = self.full["cells"][29], self.full["cells"][30]
+        self.assertEqual((f["key"], f["verdict"], f["value_text"]), ("pdp_avs", "fail", "15-20V want 5A"))
+        self.assertEqual((f["count"], f["limit_text"], f["at_text"]), (1, "PDP 100W, ext", "PDO 7"))
+        self.assertEqual((n["key"], n["verdict"], n["value_text"]), ("pdp_pps", "unverified", "9V Prog barred"))
+        self.assertEqual((n["limit_text"], n["at_text"]), ("PDP 100W, PDOs", "PDO 6"))
+        self.assertEqual(self.sec["cells"][29]["value_text"], "15-20V want ?A")   # no detail: the want is not known
+
+    def test_a_record_from_before_the_caps_rules_still_decodes(self):
+        t = pb.section_tables()
+        old = pb.decode_section(self.blob[:t["wire_bytes_v2"]], self.detail[:t["detail_head_bytes"]])
+        self.assertEqual(len(old["cells"]), 32)
+        self.assertEqual(old["cells"][:28], self.full["cells"][:28])
+        self.assertEqual({(c["verdict"], c["skip"], c["count"]) for c in old["cells"][28:]}, {("skip", "no data", 0)})
+        # a head-only detail beside a full section (firmware before the tail read): the caps cells keep no detail
+        head = pb.decode_section(self.blob, self.detail[:t["detail_head_bytes"]])
+        self.assertEqual((head["cells"][29]["verdict"], head["cells"][29]["count"]), ("fail", 0))
+
+    def test_a_record_from_before_the_pdo_order_still_decodes(self):
+        t = pb.section_tables()
+        old = pb.decode_section(self.blob[:t["wire_bytes_v1"]], self.detail[:t["detail_bytes_v1"]])
+        self.assertEqual(len(old["cells"]), 32)
+        self.assertEqual(old["cells"][:27], self.full["cells"][:27])
+        self.assertEqual((old["cells"][27]["verdict"], old["cells"][27]["skip"], old["cells"][27]["count"]), ("skip", "no data", 0))
 
     def test_cells(self):
         c = self.sec["cells"]
@@ -235,6 +277,12 @@ def wire_chunks(blob, run_id, total=None):
     return out
 
 
+def detail_chunks(detail, run_id):
+    """The detail as the firmware serves it: the head (0x0B [7, off], kCellsV2 cells), then the tail ([11, off], the cells past it)."""
+    head = pb.section_tables()["detail_head_bytes"]
+    return wire_chunks(detail[:head], run_id) + wire_chunks(detail[head:], run_id)
+
+
 def rows_chunks(blob, run_id, total=None):
     """The 0x0B [8, off16] replies the firmware gives: run_id u32, total u16, off u16, n u8, data (48 bytes a chunk)."""
     total = len(blob) if total is None else total
@@ -267,12 +315,12 @@ class Read(unittest.TestCase):
         cls.ranges = bytes.fromhex(fw_dump()["ranges"][0])
 
     def test_chunked_read_and_exact_requests(self):
-        link = Link(wire_chunks(self.blob, 0x01020304) + wire_chunks(self.detail, 0x01020304) + rows_chunks(self.rows, 0x01020304) +
+        link = Link(wire_chunks(self.blob, 0x01020304) + detail_chunks(self.detail, 0x01020304) + rows_chunks(self.rows, 0x01020304) +
                     rows_chunks(b"", 0x01020304, total=0))
         sec = kr.read_charger_spec(link, 0x01020304)
         self.assertEqual(link.sent, [(0x0B, bytes([6, 0])), (0x0B, bytes([6, 48])), (0x0B, bytes([6, 96])),
                                      (0x0B, bytes([7, 0])), (0x0B, bytes([7, 48])), (0x0B, bytes([7, 96])), (0x0B, bytes([7, 144])),
-                                     (0x0B, bytes([7, 192])),
+                                     (0x0B, bytes([7, 192])), (0x0B, bytes([11, 0])),
                                      (0x0B, bytes([8, 0, 0])), (0x0B, bytes([8, 48, 0])), (0x0B, bytes([8, 96, 0])),
                                      (0x0B, bytes([9, 0, 0]))])
         base = pb.decode_section(self.blob, self.detail)
@@ -305,23 +353,30 @@ class Read(unittest.TestCase):
             pb.decode_rows(b"XXXX" + self.rows[4:], 0x01020304)
 
     def test_each_range_rides_on_the_section_with_the_grid_split(self):
-        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail, 5) + rows_chunks(b"", 5, total=0) + rows_chunks(self.ranges, 5))
+        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + rows_chunks(b"", 5, total=0) + rows_chunks(self.ranges, 5))
         sec = kr.read_charger_spec(link, 5)
         self.assertEqual([p for _, p in link.sent if p[0] == 9], [struct.pack("<BH", 9, off) for off in range(0, len(self.ranges), 48)])
         self.assertEqual(sec["split"], {"pps": True, "avs": False})
         self.assertEqual([r["pos"] for r in sec["ranges"]], [5, 9])
         self.assertEqual({k: v for k, v in sec.items() if k not in ("ranges", "split")}, pb.decode_section(self.blob, self.detail))
-        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail, 5) + rows_chunks(b"", 5, total=0) + rows_chunks(self.ranges, 6))
+        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + rows_chunks(b"", 5, total=0) + rows_chunks(self.ranges, 6))
         with self.assertRaises(kr.ResultsChanged):
             kr.read_charger_spec(link, 5)
 
     def test_firmware_without_the_rows_form_gives_the_cells_without_them(self):
-        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail, 5) + [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)] * 2)
+        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)] * 2)
         sec = kr.read_charger_spec(link, 5)
         self.assertEqual(sec, pb.decode_section(self.blob, self.detail))
 
+    def test_firmware_without_the_detail_tail_keeps_the_head(self):
+        head = pb.section_tables()["detail_head_bytes"]
+        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail[:head], 5) + [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)] * 3)
+        sec = kr.read_charger_spec(link, 5)
+        self.assertEqual(sec, pb.decode_section(self.blob, self.detail[:head]))
+        self.assertEqual(link.sent[-3], (0x0B, bytes([11, 0])))
+
     def test_a_run_that_moves_during_the_rows_read_is_a_changed_result(self):
-        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail, 5) + rows_chunks(self.rows, 6))
+        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + rows_chunks(self.rows, 6))
         with self.assertRaises(kr.ResultsChanged):
             kr.read_charger_spec(link, 5)
 
@@ -335,7 +390,7 @@ class Read(unittest.TestCase):
         self.assertEqual(link.sent[-1], (0x0B, bytes([9, 0, 0])))   # firmware before the ranges: the merged section alone
 
     def test_a_run_that_moves_during_the_detail_read_is_a_changed_result(self):
-        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail, 6) + rows_chunks(b"", 5, total=0))
+        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 6) + rows_chunks(b"", 5, total=0))
         with self.assertRaises(kr.ResultsChanged):
             kr.read_charger_spec(link, 5)
 
@@ -375,12 +430,12 @@ class Export(unittest.TestCase):
     def test_a_deep_export_carries_the_spec_section(self):
         meta = deep_meta()
         run_id = int.from_bytes(meta[1:5], "little")
-        link = Link([meta, page(meta, 0, [ROW0]), meta, *wire_chunks(self.blob, run_id), *wire_chunks(self.detail, run_id),
+        link = Link([meta, page(meta, 0, [ROW0]), meta, *wire_chunks(self.blob, run_id), *detail_chunks(self.detail, run_id),
                      *rows_chunks(b"", run_id, total=0), *rows_chunks(b"", run_id, total=0)])
         r = kr.cmd_charger_test(link, self.args("results"))
         self.assertEqual(r["selection"]["run_level"], "deep")
         self.assertEqual([p for _, p in link.sent[3:]], [bytes([6, 0]), bytes([6, 48]), bytes([6, 96]), bytes([7, 0]), bytes([7, 48]),
-                                                         bytes([7, 96]), bytes([7, 144]), bytes([7, 192]), bytes([8, 0, 0]),
+                                                         bytes([7, 96]), bytes([7, 144]), bytes([7, 192]), bytes([11, 0]), bytes([8, 0, 0]),
                                                          bytes([9, 0, 0])])
         self.assertEqual(r["spec"], pb.decode_section(self.blob, self.detail))
         text = kr._render("charger-test", dict(r, _summary=True))
@@ -392,7 +447,7 @@ class Export(unittest.TestCase):
         rows = fw_dump()["rows"][0]
         rb = bytearray(bytes.fromhex(rows))
         rb[4:8] = run_id.to_bytes(4, "little")
-        link = Link([meta, page(meta, 0, [ROW0]), meta, *wire_chunks(self.blob, run_id), *wire_chunks(self.detail, run_id),
+        link = Link([meta, page(meta, 0, [ROW0]), meta, *wire_chunks(self.blob, run_id), *detail_chunks(self.detail, run_id),
                      *rows_chunks(bytes(rb), run_id), *rows_chunks(b"", run_id, total=0)])
         r = kr.cmd_charger_test(link, self.args("results"))
         self.assertEqual(len(r["spec"]["cells"][1]["rows"]), 2)
@@ -428,7 +483,11 @@ class Summary(unittest.TestCase):
 
     def test_header_failures_and_unverified(self):
         text = "\n".join(self.lines(self.sec))
-        self.assertIn("PD spec: 2 pass, 1 fail, 1 skip, 1 unverified", text)
+        self.assertIn("PD spec: 2 pass, 3 fail, 1 skip, 2 unverified", text)
+        self.assertIn("PDO order: FAIL, AVS after PPS\n", text)
+        self.assertIn("PDO order: FAIL, AVS after PPS at PDO 7, rev 3.2", "\n".join(self.lines(self.full)))
+        self.assertIn("AVS per PDP: FAIL, 15-20V want 5A at PDO 7", "\n".join(self.lines(self.full)))
+        self.assertIn("PPS per PDP: note, 9V Prog barred at PDO 6 (a fail from PD R3.2 on)", "\n".join(self.lines(self.full)))
         self.assertIn("return to 5 V was not confirmed", text)
         fail = pb.section_tables()["cells"][1]["label"]
         self.assertIn(f"{fail}: FAIL", text)

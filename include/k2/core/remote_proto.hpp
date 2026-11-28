@@ -1108,9 +1108,12 @@ constexpr size_t kCtSpecRowsHeader = 9;
 // `[9, off_lo, off_hi]`: each PPS / AVS range's own spec cells (specsec::apdo_stream_byte: the count, then 134 bytes per range), the
 // same reply layout as [8]. total 0 = none (no range measured, a run before them).
 constexpr uint8_t kChargerTestSpecApdoReq = 9;
+// `[11, off]`: the detail of the cells after specsec::kCellsV2 (the caps power rules; specsec::to_detail_tail_wire, 8 bytes per cell), the
+// same chunked reply as [7]: the head form stays 28 cells so that total and off keep one byte. An older firmware answers BadArg.
+constexpr uint8_t kChargerTestSpecDetailTailReq = 11;
 constexpr size_t kCtSpecChunk = 48, kCtSpecHeader = 7;
 static_assert(kCtSpecHeader + kCtSpecChunk <= kMaxRspPayload && kCtSpecRowsHeader + kCtSpecChunk <= kMaxRspPayload);
-static_assert(specsec::kWireBytes <= 255 && specsec::kDetailBytes <= 255, "total and off are one byte");
+static_assert(specsec::kWireBytes <= 255 && specsec::kDetailBytes <= 255 && specsec::kDetailTailBytes <= 255, "total and off are one byte");
 size_t charger_test_spec_total(const ChargerTestSnapshot&, uint8_t form);   // 0 = no spec section
 size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapshot&, uint8_t form, uint8_t off);
 constexpr uint8_t kCtStartConfirm = 1u << 0,    // required: the START raises the output
@@ -2182,7 +2185,7 @@ template <Backend B>
         }
         if (p.size() == 1 && p[0] == kChargerTestCancelReq) return reply_ok_byte(f, backend.charger_test_cancel());
         if (p.size() == 1 && p[0] == kChargerTestNowReq) return reply_ok(f, encode_charger_test_now(f.span(), backend.charger_test_results()));
-        if (p.size() == 2 && (p[0] == kChargerTestSpecReq || p[0] == kChargerTestSpecDetailReq)) {
+        if (p.size() == 2 && (p[0] == kChargerTestSpecReq || p[0] == kChargerTestSpecDetailReq || p[0] == kChargerTestSpecDetailTailReq)) {
             const auto s = backend.charger_test_results();
             if (p[1] > charger_test_spec_total(s, p[0])) return reply_bad_arg(f);
             return reply_ok(f, encode_charger_test_spec(f.span(), s, p[0], p[1]));
