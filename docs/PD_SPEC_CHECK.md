@@ -368,7 +368,7 @@ limit carries the 2 ms wire allowance (27 ms, see the limits table). The 20 mV w
 `docs/CHARGER_QUIRKS.md`). The blob keeps the worst per pass, not every move, so the fail counts under 27 ms are not known. A Get_PPS_Status answer is timed only when both edge stamps are real; 1-2 of
 the 8 per run were not, and are judged on content only. The `report.txt` files in these two directories are re-rendered with the fixed decoder
 (`accept_time` at "APDO 6 20 mV down to 3.3 V", not "PDO 134 to 33"; the originals are `report.orig.txt`); the K2's Detail page had
-the same label and reads "APDO 6 c0 dn 3.3V" since then. The web Spec check page decodes the same PSC2 blob (`tools/web/k2proto.js`,
+the same label and reads "APDO 6 c0 dn 3.3V" since then. The web PD Spec page decodes the same PSC2 blob (`tools/web/k2proto.js`,
 checked against `pdspec_blob.py` on both runs' blobs) and shows the passes as their own grid.
 
 ## Safety
@@ -415,7 +415,7 @@ and leaves VBUS at 0 V, and a second run needs `pd attach` again (hardware 2026-
 
 On the K2 the checks are **Tools > PD Spec**. The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
 slams, the keep-alive silences, the K2's Hard Reset and the detach gap. START waits for the charger to show its PD source caps (the Waiting page) and the port must carry no load; a K2 powered by the
-charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tooling below (`pd_spec.py`, `k2_remote pd-spec`, the web Spec check page)
+charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tooling below (`pd_spec.py`, `k2_remote pd-spec`, the web PD Spec page)
 starts the same run.
 
 The charger test's Deep level no longer runs the checks (until 2026-11-28 it ran a polite 32-check stage after its PD unit; the stage, its

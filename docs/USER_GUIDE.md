@@ -663,7 +663,7 @@ With HID on, from a computer:
 
 `k2_remote.py --help` lists everything. One device tool at a time: they share a lock.
 
-The browser dashboard `tools/web/k2.html` (run `make web`, open http://localhost:8765/k2.html in Chrome or Edge) shows power with a chart, PD, cable, lines, device controls and the log. Sections for identity, PD trigger and fast-charge trigger appear only when the firmware answers them. Status: **not verified in Chrome**. On Linux the hidraw device needs a udev rule (`MODE="0666"` for VID 0716). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+The browser dashboard `tools/web/k2.html` (run `make web`, open http://localhost:8765/k2.html in Chrome or Edge) shows the same page ring as the K2 (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Log, K2, Settings) plus a web-only Terminal; pages the web cannot do yet say "not on web yet". Sections for identity, PD trigger and fast-charge trigger appear only when the firmware answers them. Status: **not verified in Chrome**. On Linux the hidraw device needs a udev rule (`MODE="0666"` for VID 0716). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Backup, restore and recovery
 

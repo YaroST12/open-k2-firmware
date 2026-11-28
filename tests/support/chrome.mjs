@@ -104,7 +104,6 @@ export async function launch(opts = {}) {
       while (Date.now() - t0 < ms) { if (await page.eval(expr)) return; await sleep(50); }
       throw new Error("timed out waiting for " + what);
     },
-    async theme(t) { await page.eval(`document.documentElement.setAttribute("data-theme", ${JSON.stringify(t)})`); },
     // the whole page, not just the viewport
     async shot(file, o = {}) {
       const w = opts.width || 1200;

@@ -123,14 +123,46 @@ test("AlertBand: error and caution are alerts, info and ok are status", () => {
   assert.equal(K.alertBandHtml({ tone: "ok", text: "" }), "");
 });
 
-test("TopBar: unit colours on the live volts and amps, a dash while there is no reading", () => {
-  const h = K.topBarHtml({ title: "PD", mv: 9012, ma: 1500 });
-  assert.match(h, /<span class="k-u-v">9\.01 V<\/span>/);
-  assert.match(h, /<span class="k-u-a">1\.50 A<\/span>/);
-  assert.match(h, /<span class="k-u-w">13\.5 W<\/span>/);
-  const none = K.topBarHtml({ title: "PD" });
-  assert.match(none, /<span class="k-u-v">- V<\/span>/);
-  assert.doesNotMatch(none, /k-u-w/);
+test("strip: values from a state reply, magnitudes and the firmware's flow arrow, n/a without one", () => {
+  const f = K.stripFields({ vbus_mv: 20012, current_ma: -4998, power_mw: -99999, direction: "down", energy_mwh: 1284, pd_valid: true, spec_rev: "3.0", active_cc: 1, link: { stale: false, waiting: false } });
+  assert.deepEqual([f.v, f.a, f.w, f.flow, f.wh, f.pd, f.state], ["20.01", "4.998", "100.0", "↓", "1284", "PD 3.0 CC1", "live"]);
+  assert.doesNotMatch(f.a + f.w, /-/, "no minus sign for direction");
+  assert.equal(K.stripFields({ vbus_mv: 5000, current_ma: 0, power_mw: 0, direction: "none", energy_mwh: 0, pd_valid: false, link: { stale: true } }).state, "last");
+  assert.equal(K.stripFields({ vbus_mv: 5000, current_ma: 0, power_mw: 0, direction: "none", energy_mwh: 0, pd_valid: false }).flow, "·");
+  const off = K.stripFields(null);
+  assert.deepEqual([off.off, off.v, off.a, off.w], [true, "n/a", "n/a", "n/a"]);
+  const h = K.stripHtml();
+  for (const id of ["s-v", "s-a", "s-w", "s-flow", "s-wh", "s-timer", "s-pd", "s-dot", "s-state"]) assert.match(h, new RegExp('id="' + id + '"'), id);
+});
+
+test("rail: the K2 ring, the places under Link only inside it, Settings, then the web-only Terminal", () => {
+  const h = K.railHtml({ cur: "home" });
+  const names = [...h.matchAll(/class="k-nm">([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(names, ["Home", "Lines", "Numbers", "Graph", "Ripple", "Link", "Tools", "Battery", "Log", "K2", "Settings", "Terminal"]);
+  assert.match(h, /k-ovl">web only</);
+  assert.match(h, /href="#nw:Battery"/, "Battery is not on the web");
+  assert.doesNotMatch(h, /href="#charger"/, "the places show only while Link is the section");
+  assert.match(h, /id="rt-link"/);
+  const c = K.railHtml({ cur: "cable" });
+  assert.match(c, /href="#charger"/); assert.match(c, /href="#sink"/);
+  assert.match(c, /class="k-rw k-ind k-cur" href="#cable" aria-current="page"/);
+  assert.equal([...c.matchAll(/aria-current/g)].length, 1);
+  const t = K.railHtml({ cur: "test" });
+  assert.match(t, /href="#charger"/, "the charger test sits under Link > Charger");
+  assert.equal([...K.railHtml({ cur: "menu", full: true }).matchAll(/class="k-rw k-ind/g)].length, 3, "the phone menu lists every place");
+  assert.doesNotMatch(c + h, /data-id/, "navigation rows are not kit radio rows");
+});
+
+test("nav rows, section head, not-on-web and not-connected screens", () => {
+  const n = K.navRowsHtml([{ href: "#spec", label: "PD Spec", tail: "run" }, { label: "Twins", nw: true }]);
+  assert.match(n, /href="#spec"/); assert.match(n, /href="#nw:Twins"/); assert.match(n, /not on web yet/);
+  assert.doesNotMatch(n, /data-id/);
+  assert.match(K.sectionHeadHtml("Info", "live"), /k-shd/);
+  assert.match(K.nwPageHtml("PD <Stress>"), /NOT ON WEB YET[\s\S]*PD &lt;Stress&gt;/);
+  const o = K.offScreenHtml({ hid: true, usb: false });
+  assert.match(o, /NOT CONNECTED/); assert.match(o, /data-off="connect"/); assert.doesNotMatch(o, /data-off="usb"/);
+  assert.match(K.offScreenHtml({ hid: false, usb: true }), /data-off="usb"[\s\S]*not in this browser/);
+  assert.match(K.offScreenHtml({ hid: false, usb: true }), /data-off="connect" disabled/);
 });
 
 test("number formatting helpers", () => {
@@ -558,19 +590,34 @@ test("unmatchedView: what the firmware held back, with the counts, or an empty n
 });
 
 // ---- pages and the fast-charge selection ----------------------------------------------------------------------------------
-test("routes: the page list, the #triggers alias and the titles", () => {
-  assert.deepEqual(K.ROUTES, ["live", "test", "pd", "fc", "spec", "cables", "device", "term"]);
-  assert.equal(K.routeFor("#pd"), "pd");
-  assert.equal(K.routeFor("cables"), "cables");
+test("routes: the page list, the old addresses as aliases, the nw argument and the titles", () => {
+  assert.deepEqual(K.ROUTES, ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
+                              "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw"]);
+  assert.equal(K.routeFor("#pdreq"), "pdreq");
+  assert.equal(K.routeFor("cable"), "cable");
   assert.equal(K.routeFor("#/test"), "test", "the slash form the Charger test opens with");
-  assert.equal(K.routeFor("#/triggers"), "pd");
-  assert.equal(K.routeFor("#triggers"), "pd", "the old Triggers address opens PD");
-  assert.equal(K.routeFor("#nope"), "live");
-  assert.equal(K.routeFor(""), "live");
-  assert.equal(K.routeFor(undefined), "live");
+  for (const [old, now] of [["live", "home"], ["pd", "pdreq"], ["triggers", "pdreq"], ["cables", "cable"], ["device", "k2"], ["term", "terminal"], ["ct", "test"]]) {
+    assert.equal(K.routeFor("#" + old), now, old);
+    assert.equal(K.routeFor("#/" + old), now, "/" + old);
+  }
+  assert.equal(K.routeFor("#nope"), "home");
+  assert.equal(K.routeFor(""), "home");
+  assert.equal(K.routeFor(undefined), "home");
+  assert.equal(K.routeFor("#nw:Twins"), "nw");
+  assert.equal(K.routeArg("#nw:Twins"), "Twins");
+  assert.equal(K.routeArg("#nw:PD%20Stress"), "PD Stress");
+  assert.equal(K.routeArg("#nw"), "");
+  assert.equal(K.routeArg("#home:x"), "", "only #nw carries a name");
+  assert.equal(K.routeArg("#nw:" + "x".repeat(100)).length, 40);
   for (const r of K.ROUTES) assert.ok(K.pageTitle(r).length > 0, r);
   assert.equal(K.pageTitle("fc"), "Fast charge");
-  assert.equal(K.pageTitle("spec"), "PD Spec Check");
+  assert.equal(K.pageTitle("spec"), "PD Spec");
+  assert.equal(K.pageTitle("pdreq"), "PD Request");
+  assert.equal(K.pageTitle("k2"), "K2");
+  assert.equal(K.parentOf("test"), "charger"); assert.equal(K.parentOf("charger"), "link"); assert.equal(K.parentOf("spec"), "tools");
+  assert.equal(K.parentOf("home"), ""); assert.equal(K.parentOf("nw", "Battery"), ""); assert.equal(K.parentOf("nw", "Twins"), "tools");
+  assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("nw", "Battery"), "battery");
+  for (const r of K.RING) assert.ok(r === "battery" || K.ROUTES.includes(r), r);
 });
 
 test("fcSelection: the picked protocol and level, or the first offer at its default", () => {

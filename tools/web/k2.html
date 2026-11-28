@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 Yaraslau Furman -->
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -17,25 +17,105 @@
    the kit's components (tools/web/k2kit.js). A page sizes a component (--k-rg-max); it never restyles one.
    Embedded into k2.html by tools/web/sync_proto.py. */
 :root {
-  /* tokens, light: the device's dark panel mapped onto the dashboard's light theme (kOk, kError, kCaution ... same roles) */
-  --k-bg: #f4f5f7; --k-surface: #ffffff;
-  --k-ok: #12805c; --k-ok-t: #dff3ea;
-  --k-error: #ef6b60; --k-error-t: #fdecea; --k-ink-on-error: #000000;
-  --k-caution: #b54708; --k-caution-t: #fff0d9;
-  --k-focus: #0b7fb0; --k-focus-t: #dff1f8;
-  --k-dim: #667085; --k-faint: #8e97a5; --k-rule: #c9ced6;
-  --k-volt: #946200; --k-amp: #0b7fb0; --k-watt: #c2410c;
-  --k-font: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* tokens: the device's Classic palette (include/k2/ui/ui_style.hpp), the only theme */
+  --k-bg: #000000; --k-bg2: #212021; --k-bar: #08144a; --k-surface: #191c19; --k-ink: #ffffff;
+  --k-ok: #00ff00; --k-ok-t: #002400; --k-wh: #00ff00;
+  --k-error: #ff0000; --k-error-t: #310000; --k-ink-on-error: #000000;
+  --k-caution: #ff8200; --k-caution-t: #292000;
+  --k-focus: #00ffff; --k-focus-t: #002831;
+  --k-dim: #848284; --k-faint: #424142; --k-rule: #292829; --k-dim-t: #212021; --k-stale: #c5c2c5;
+  --k-volt: #ffff00; --k-amp: #00ffff; --k-watt: #ff6563; --k-charge: #5aa2ff; --k-ohm: #b5b6b5;
+  --k-font: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 }
-html[data-theme="dark"] {
-  /* tokens, dark: the device's own values, tuned a little for an LCD-less screen */
-  --k-bg: #0e1116; --k-surface: #171b22;
-  --k-ok: #4cc38a; --k-ok-t: #12301f;
-  --k-error: #ff6b60; --k-error-t: #3a1815; --k-ink-on-error: #000000;
-  --k-caution: #f5a524; --k-caution-t: #33250c;
-  --k-focus: #35d0ff; --k-focus-t: #0e3140;
-  --k-dim: #8b95a3; --k-faint: #5b6574; --k-rule: #2b323d;
-  --k-volt: #f5c04a; --k-amp: #35d0ff; --k-watt: #ff8a6b;
+
+/* Units (strip and tables): Wh green, Ah blue, R grey; the unit letter after a value is dim. */
+.k-u-v { color: var(--k-volt); } .k-u-a { color: var(--k-amp); } .k-u-w { color: var(--k-watt); }
+.k-u-wh { color: var(--k-wh); } .k-u-ah { color: var(--k-charge); } .k-u-r { color: var(--k-ohm); }
+.k-dim { color: var(--k-dim); }
+.k-un { margin-left: 3px; font-size: 12px; }
+
+/* The page shell: mast, live strip, rail + content. The container query is the phone switch (700 px), not the viewport, so the
+   layout check and the screenshots see the same thing as a narrow window. */
+.k-app { container-type: inline-size; height: 100dvh; background: var(--k-bg); color: var(--k-ink); font-family: var(--k-font); }
+.k-shell { height: 100%; display: flex; flex-direction: column; font-size: 16px; line-height: 1.2; }
+.k-mast { display: flex; gap: 2px; background: var(--k-bar); height: 44px; flex: none; align-items: stretch; }
+.k-mast > * { display: flex; align-items: center; padding: 0 12px; min-width: 0; white-space: nowrap; }
+.k-mast .k-brand { color: var(--k-stale); font-size: 12px; letter-spacing: .12em; margin: 0; font-weight: 400; }
+.k-mast .k-back { color: var(--k-focus); text-decoration: none; padding: 0 10px; }
+.k-mast .k-name { border: 1px solid var(--k-focus); margin: 0; font: inherit; text-transform: uppercase; letter-spacing: .06em; }
+.k-mast .k-sp { flex: 1; padding: 0; }
+.k-mast .k-mi { color: var(--k-stale); font-size: 12px; padding: 0 8px; }
+.k-mast .k-mb { padding: 0 4px; }
+.k-shell:not(.k-offline) .k-mast .k-conn:has(#connect-usb) { display: none; }   /* connected: the other transport is not offered */
+.k-mast button, .k-mast a.k-mb { min-height: 0; height: 32px; padding: 0 10px; border: 1px solid var(--k-dim); border-radius: 0; background: transparent;
+                                 color: var(--k-ink); font: 12px var(--k-font); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-decoration: none;
+                                 display: flex; align-items: center; }
+.k-mast button:disabled { opacity: .4; cursor: default; }
+.k-mast button:focus-visible, .k-mast a:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.k-mast .k-menu-btn { display: none; color: var(--k-focus); border: 1px solid var(--k-focus); text-decoration: none; }
+.k-pill { padding: 2px 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; background: var(--k-caution-t); color: var(--k-caution); }
+.k-pill.k-bad { background: var(--k-error-t); color: var(--k-error); }
+.k-pill.k-ok { background: var(--k-ok-t); color: var(--k-ok); }
+
+.k-strip { display: grid; grid-template-columns: 150px 150px 150px 44px 150px 120px minmax(0, 1fr) 90px; height: 34px; flex: none;
+           border-bottom: 1px solid var(--k-rule); background: var(--k-bg); font-variant-numeric: tabular-nums; }
+.k-sc { display: flex; align-items: center; padding: 0 10px; border-left: 1px solid var(--k-rule); min-width: 0; white-space: nowrap; overflow: hidden; }
+.k-sc:first-child { border-left: 0; }
+.k-sc.k-xs { font-size: 12px; }
+.k-sflow { justify-content: center; padding: 0; }
+.k-flow { color: var(--k-ok); font-size: 18px; }
+.k-sstate { font-size: 12px; justify-content: flex-end; gap: 6px; }
+.k-sdot { width: 8px; height: 8px; background: var(--k-focus); display: inline-block; }
+.k-strip.k-off .k-un, .k-strip.k-off .k-flow { display: none; }
+.k-strip.k-off [id^="s-"] { color: var(--k-dim); }
+.k-strip.k-last .k-sc span { color: var(--k-stale); }
+.k-strip.k-last .k-sstate span:last-child { color: var(--k-caution); }
+
+.k-main { flex: 1; display: flex; min-height: 0; }
+.k-rail { flex: 0 0 232px; overflow-y: auto; border-right: 1px solid var(--k-rule); background: var(--k-bg); }
+.k-content { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.k-content > main { flex: 1 0 auto; }
+.k-rw, .k-nr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; border-top: 1px solid var(--k-rule); min-height: 32px;
+               cursor: pointer; color: var(--k-ink); text-decoration: none; }
+.k-rw.k-ind { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.k-rw:focus-visible, .k-nr:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.k-rw:hover, .k-nr:hover { background: var(--k-dim-t); }
+.k-rw.k-cur { background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); }
+.k-lead { display: flex; align-items: center; justify-content: center; height: 100%; }
+.k-sq { width: 8px; height: 8px; box-shadow: inset 0 0 0 1px var(--k-dim); display: block; }
+.k-sq.k-solid { background: var(--k-focus); box-shadow: none; }
+.k-nm { padding: 0 6px 0 2px; white-space: nowrap; }
+.k-tl { padding: 0 10px; display: flex; align-items: center; gap: 6px; color: var(--k-dim); font-size: 12px; justify-content: flex-end; white-space: nowrap; }
+.k-chev { width: 7px; height: 7px; border-right: 2px solid var(--k-dim); border-top: 2px solid var(--k-dim); transform: rotate(45deg); display: block; margin-left: 2px; }
+.k-nwp { color: var(--k-dim); font-size: 12px; }
+.k-nw .k-nm { color: var(--k-dim); }
+.k-ovl { padding: 8px 10px 4px; border-top: 1px solid var(--k-rule); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--k-faint); }
+.k-nav { border-bottom: 1px solid var(--k-rule); }
+.k-nav .k-nr:first-child { border-top: 0; }
+
+.k-shd { display: flex; justify-content: space-between; padding: 6px 10px; background: var(--k-bg2); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--k-dim); }
+.k-band { padding: 8px 12px; font: 700 16px var(--k-font); letter-spacing: .08em; }
+.k-band-info { background: var(--k-focus-t); color: var(--k-focus); }
+.k-band-ok { background: var(--k-ok-t); color: var(--k-ok); }
+.k-band-caution { background: var(--k-caution-t); color: var(--k-caution); }
+.k-band-error { background: var(--k-error-t); color: var(--k-error); }
+.k-nw-name { font-size: 24px; padding: 14px 0 6px; }
+.k-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+
+/* Phone: no rail beside the page (the MENU page shows it full width), a short strip, the secondary mast items hidden. */
+@container (max-width: 699px) {
+  .k-mast .k-menu-btn { display: flex; }
+  .k-ph-hide { display: none !important; }
+  .k-mast .k-sp { display: none; }
+  .k-mast .k-name { flex: 1; }
+  .k-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 34px 64px; }
+  .k-strip .k-xs { display: none; }
+  .k-sc { padding: 0 6px; }
+  .k-rail { display: none; }
+  .k-shell[data-route="menu"] .k-rail { display: block; flex: 1; border-right: 0; }
+  .k-shell[data-route="menu"] .k-content { display: none; }
+  .k-cols { grid-template-columns: minmax(0, 1fr); }
+  .k-shell.k-offline .k-mast .k-conn { display: none; }
 }
 
 /* VerdictCell: pass tint + ink, fail solid + black ink, none/stopped no fill + dim ink, skip dim + strike on the volts,
@@ -85,17 +165,16 @@ html[data-theme="dark"] {
 .k-foot-caution { background: var(--k-caution-t); color: var(--k-caution); }
 .k-foot-error { background: var(--k-error-t); color: var(--k-error); }
 
-/* TopBar: the page title left, the live volts, amps and watts right in the unit colours (volt amber, amp cyan, watt orange). */
-.k-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 10px; background: var(--k-surface);
-         box-shadow: inset 0 -2px 0 var(--k-rule); font-family: var(--k-font); }
-.k-top-t { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.k-top-r { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Unit colours: volt yellow, amp cyan, watt coral, energy green, charge blue, ohm grey. A stale reading is grey everywhere. */
 .k-u-v { color: var(--k-volt); } .k-u-a { color: var(--k-amp); } .k-u-w { color: var(--k-watt); }
+.k-u-wh { color: var(--k-wh); } .k-u-ah { color: var(--k-charge); } .k-u-r { color: var(--k-ohm); }
+.k-dim { color: var(--k-dim); }
+.k-un { font-size: .62em; margin-left: 1px; }
 
 /* RowList: square markers (a filled square is the selection, a ring-less square the rest), a hairline between rows, the focused row
    shows its note line under it. A disabled row is dim and struck from the tab order. No rounded corners anywhere in the kit. */
 .k-rl { max-width: var(--k-rl-max, 520px); font-family: var(--k-font); font-size: 14px; border-bottom: 1px solid var(--k-rule); }
-.k-rl-row { display: grid; grid-template-columns: 14px 2.2em minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px 8px; cursor: pointer;
+.k-rl-row { display: grid; grid-template-columns: 14px minmax(2.2em, max-content) minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px 8px; cursor: pointer;
             border-top: 1px solid var(--k-rule); }
 .k-rl-row:first-child { border-top: 0; }
 .k-rl-row:focus-visible, .k-rl-row.k-focus { outline: 0; background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); }
@@ -110,13 +189,13 @@ html[data-theme="dark"] {
    the bar's width from the clock (the kit has no moving parts), so reduced motion needs no special case. */
 .k-act { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 120px; min-height: 34px; padding: 0 14px;
          border: 0; border-radius: 0; background: var(--k-surface); color: inherit; font: 700 13px/1 var(--k-font); letter-spacing: .06em;
-         box-shadow: inset 0 0 0 1px var(--k-dim); cursor: pointer; overflow: hidden; }
+         box-shadow: inset 0 0 0 1px var(--k-dim); cursor: pointer; overflow: hidden; flex: none; max-width: 100%; }
 .k-act:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--k-focus); }
 .k-act:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 2px; }
 .k-act:disabled { color: var(--k-faint); box-shadow: inset 0 0 0 1px var(--k-rule); cursor: not-allowed; }
 .k-act.k-armed { background: var(--k-caution-t); color: var(--k-caution); box-shadow: inset 0 0 0 2px var(--k-caution); }
 .k-act.k-busy { color: var(--k-dim); }
-.k-act-t { position: relative; }
+.k-act-t { position: relative; white-space: nowrap; }
 .k-drain { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--k-caution); }
 
 /* AlertBand and the page footer: the same tone-filled band, full width. */
@@ -174,26 +253,18 @@ html[data-theme="dark"] {
 </style>
 <style>
 :root {
-  --bg: #f4f5f7; --panel: #ffffff; --ink: #1b1f24; --muted: #667085; --line: #d9dde3; --soft: #f0f2f5;
-  --accent: #2a6fdb; --accent-ink: #ffffff; --warn: #b54708; --warn-bg: #fff4e5; --bad: #b42318; --bad-bg: #fdecea;
-  --v: #2a6fdb; --a: #c2610a; --w: #12805c; --fwd: #12805c; --rev: #c2610a; --ok: #12805c;
-  --console-bg: #0f1419; --console-ink: #cfd6dd; --trace: #d99100;
-}
-html[data-theme="dark"] {
-  --bg: #0e1116; --panel: #171b22; --ink: #e6e9ee; --muted: #8b95a3; --line: #2b323d; --soft: #1e242d;
-  --accent: #5b9bff; --accent-ink: #08111f; --warn: #f5a524; --warn-bg: #2b2112; --bad: #ff6b60; --bad-bg: #2d1715;
-  --v: #6aa5ff; --a: #f5a524; --w: #4cc38a; --fwd: #4cc38a; --rev: #f5a524; --ok: #4cc38a;
-  --console-bg: #090c10; --console-ink: #cfd6dd; --trace: #f5c04a;
+  /* Classic, the only theme: the K2's own palette (the kit's --k-* tokens, k2kit.css) under the page's names */
+  --bg: #000000; --panel: #191c19; --ink: #ffffff; --muted: #848284; --line: #292829; --soft: #212021;
+  --accent: #00ffff; --accent-ink: #000000; --warn: #ff8200; --warn-bg: #292000; --bad: #ff0000; --bad-bg: #310000;
+  --v: #ffff00; --a: #00ffff; --w: #ff6563; --fwd: #00ff00; --rev: #ff8200; --ok: #00ff00;
+  --console-bg: #000000; --console-ink: #ffffff; --trace: #ff8200;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 var(--k-font); overflow: hidden; }
 .mono, .num, td.mono, dd.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
-header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px;
-         background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
-header h1 { font-size: 16px; margin: 0 6px 0 0; }
 button, select, input[type=number] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-                 border-radius: 6px; padding: 5px 11px; }
+                 border-radius: 0; padding: 5px 11px; }
 button { cursor: pointer; }
 select { cursor: pointer; }
 input[type=number] { width: 84px; }
@@ -203,25 +274,23 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 button.danger { color: var(--bad); border-color: var(--bad); }
 button.danger:hover:not(:disabled) { background: var(--bad-bg); }
 button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pill { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.pill { padding: 2px 10px; border-radius: 0; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .pill.ok { color: var(--ok); border-color: var(--ok); }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
 .pill.warn { color: var(--warn); border-color: var(--warn); }
 .spacer { flex: 1; }
 .note { color: var(--muted); font-size: 12px; }
 a.note { color: var(--accent); }
-#banner { display: none; margin: 12px 16px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--warn);
+#banner { display: none; margin: 0; padding: 10px 14px; border-radius: 0; flex: none; border: 1px solid var(--warn);
           background: var(--warn-bg); color: var(--warn); }
 #banner.show { display: block; }
 
 /* card grid: 12 columns, cards pick a span; narrower windows fold to 6 and 12 */
 main { display: grid; gap: 14px; padding: 14px 16px 28px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: dense; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 14px; min-width: 0;
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 0; padding: 12px 14px 14px; min-width: 0;
         grid-column: span 6; display: flex; flex-direction: column; gap: 10px; }
 .card.s12 { grid-column: span 12; }
 .card.s4 { grid-column: span 4; }
-@media (max-width: 1100px) { .card, .card.s4 { grid-column: span 6; } }
-@media (max-width: 720px) { .card, .card.s4, .card.s6 { grid-column: span 12; } }
 .card > h2 { display: flex; align-items: baseline; gap: 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .07em;
              color: var(--muted); margin: 0; font-weight: 700; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .card > h2 .sub { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; }
@@ -235,7 +304,7 @@ main { display: grid; gap: 14px; padding: 14px 16px 28px; grid-template-columns:
 .test-scroll table { min-width: 520px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
-.tile { background: var(--soft); border-radius: 8px; padding: 8px 10px; }
+.tile { background: var(--soft); border-radius: 0; padding: 8px 10px; }
 .tile .lab { color: var(--muted); font-size: 12px; }
 .tile .val { font: 600 28px/1.15 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile .val.sm { font-size: 20px; }
@@ -254,41 +323,54 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 td.r, th.r { text-align: right; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 16px; margin: 0; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
-details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+details { border: 1px solid var(--line); border-radius: 0; padding: 6px 10px; }
 details[open] { padding-bottom: 10px; }
 summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 details > *:not(summary) { margin-top: 8px; }
 .switch { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { padding: 1px 8px; border-radius: 6px; background: var(--soft); border: 1px solid var(--line); font-size: 12px; }
-#log { background: var(--console-bg); color: var(--console-ink); border-radius: 6px; padding: 8px 10px; height: 260px;
+.chip { padding: 1px 8px; border-radius: 0; background: var(--soft); border: 1px solid var(--line); font-size: 12px; }
+#log { background: var(--console-bg); color: var(--console-ink); border-radius: 0; padding: 8px 10px; height: 260px;
        overflow: auto; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 #log .web { color: #7aa7ff; }
-#term-out { background: var(--console-bg); color: var(--console-ink); border-radius: 6px; padding: 8px 10px; height: 55vh; min-height: 200px;
+#term-out { background: var(--console-bg); color: var(--console-ink); border-radius: 0; padding: 8px 10px; height: 55vh; min-height: 200px;
             margin: 0; overflow: auto; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 #term-form { flex-wrap: nowrap; }
 #term-in { flex: 1; min-width: 0; font-size: 16px; }
 #log .fault { color: #ff7b72; }
 
-/* pages: hash routes inside this one file (#live, #test, #pd, #fc, #spec, #cables, #device; #triggers is an alias of #pd); one page shows at a time */
-#tabs { display: flex; flex-wrap: wrap; gap: 0 2px; flex-basis: 100%; margin: 0 -4px -10px; }
-#tabs a { padding: 6px 12px 8px; color: var(--muted); text-decoration: none; font-weight: 600; white-space: nowrap;
-          border-bottom: 2px solid transparent; }
-@media (max-width: 520px) { header { padding: 8px 10px; } #tabs { margin: 0 -2px -8px; } #tabs a { padding: 6px 7px 8px; font-size: 13px; } }
-#tabs a:hover { color: var(--ink); }
-#tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
-#tabs a.live::after { content: " \25CF"; color: var(--accent); }
+/* pages: hash routes inside this one file (see K2Kit.ROUTES); route() puts .on on the pages of the current route, one set shows at a time.
+   A wrapper (.k-cols: Info | Actions, .k-logpage) can carry the data-page itself. Nothing shows while main.off (not connected): #c-off does. */
 main > [data-page] { display: none; }
-main[data-route="live"] > [data-page~="live"], main[data-route="test"] > [data-page~="test"],
-main[data-route="pd"] > [data-page~="pd"], main[data-route="fc"] > [data-page~="fc"], main[data-route="spec"] > [data-page~="spec"],
-main[data-route="cables"] > [data-page~="cables"], main[data-route="device"] > [data-page~="device"],
-main[data-route="term"] > [data-page~="term"] { display: flex; }
+main > [data-page].on { display: flex; }
+main > .k-cols.on { display: grid; }
+main.off > [data-page] { display: none !important; }
+#c-off, #c-nw { display: none; }
+main.off > #c-off { display: flex; }
+main[data-route="nw"] > #c-nw { display: flex; }
+main.off > #c-nw { display: none; }
 #route-note { grid-column: span 12; margin: 0; }
-@media (max-width: 720px) { header { padding: 8px 10px; } main { padding: 10px 8px 24px; gap: 10px; } .card { padding: 10px; } }
+.k-cols { grid-column: span 12; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.k-col, .k-logpage { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.k-logpage { grid-column: span 12; }
+.k-logpage.on { display: flex; }
+.k-col > .card, .k-logpage > .card { grid-column: auto; }
+.hm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 36px; padding: 6px 0 4px; }
+.hm-w { font-size: 72px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-w .k-un { font-size: 24px; margin-left: 6px; }
+.hm-w .k-flow { font-size: 48px; margin-left: 14px; }
+.hm-va { font-size: 28px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-va .k-un { font-size: 16px; margin: 0 14px 0 4px; }
+.k-offline .k-mast .k-conn button { display: inline-block; }
+@container (max-width: 1100px) { .card, .card.s4 { grid-column: span 6; } }
+@container (max-width: 699px) {
+  main { padding: 10px 8px 24px; gap: 10px; } .card { padding: 10px; }
+  .card, .card.s4, .card.s6 { grid-column: span 12; }
+  .k-cols { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* the K2 kit pages (PD, Fast charge, Spec check, Cables): square panels on the kit surface, a TopBar with the live V and A,
    and one footer band (armed, error or information) that sticks to the bottom of the window */
-#k-topbar { margin: 0; }
 .card.k-pan { border-radius: 0; background: var(--k-surface); border-color: var(--k-rule); font-family: var(--k-font); gap: 8px;
               --k-kv-max: 560px; --k-rl-max: 640px; }
 .card.k-pan.k-wide { grid-column: span 12; }
@@ -299,13 +381,13 @@ main[data-route="term"] > [data-page~="term"] { display: flex; }
 .k-pan [data-list] { min-width: 0; }
 .k-pan .k-actions { margin: 4px 0 0; }
 #k-foot { margin: 0; }
-@media (max-width: 720px) { .card.k-pan { padding: 10px; } .k-pan .k-actions .k-act { flex: 1 1 140px; } }
+@container (max-width: 699px) { .card.k-pan { padding: 10px; } .k-pan .k-actions .k-act { flex: 1 1 140px; } }
 
 /* charger test page */
 .units { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-.units label { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+.units label { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 0;
                cursor: pointer; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-.confirm { border: 1px solid var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 10px 12px; display: flex;
+.confirm { border: 1px solid var(--warn); background: var(--warn-bg); border-radius: 0; padding: 10px 12px; display: flex;
            flex-direction: column; gap: 8px; }
 .confirm h3 { margin: 0; font-size: 15px; }
 .confirm .stern { font-weight: 700; color: var(--warn); }
@@ -320,28 +402,46 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 </style>
 </head>
 <body>
-<header>
-  <h1>Open-K2</h1>
-  <a id="to-flasher" class="note" href="./" title="Firmware flasher">Flasher</a>
-  <button id="connect" class="primary">Connect</button>
-  <button id="connect-usb" hidden title="Use the WebUSB vendor interface instead of WebHID (firmware built with WebUSB; the only way on Android).">Connect via WebUSB</button>
-  <span id="status" class="pill">not connected</span>
-  <span id="fw" class="pill mono" hidden></span>
-  <span id="lease" class="pill mono warn" hidden title="The K2 stops (back to 5 V) when this page goes quiet for the lease length or the USB link drops. While this page is open and polling it keeps the lease alive."></span>
-  <span class="spacer"></span>
-  <label for="poll" class="note">Poll</label>
-  <select id="poll"><option value="250">250 ms</option><option value="500" selected>500 ms</option><option value="1000">1 s</option><option value="2000">2 s</option></select>
-  <button id="theme" aria-label="Toggle light and dark theme">Dark</button>
-  <nav id="tabs" aria-label="Pages">
-    <a href="#live">Live</a><a href="#test" id="tab-test">Charger test</a><a href="#pd">PD</a><a href="#fc">Fast charge</a><a href="#spec">Spec check</a><a href="#cables">Cables</a><a href="#device">Device</a><a href="#term">Terminal</a>
-  </nav>
+<div class="k-app"><div class="k-shell k-offline" id="shell" data-route="home">
+<header class="k-mast">
+  <a class="k-menu-btn" href="#menu" aria-label="Open the page menu">MENU</a>
+  <span class="k-brand k-ph-hide">OPEN-K2</span>
+  <a class="k-back" id="crumb" href="#home" hidden></a>
+  <h1 class="k-name" id="pgname">Home</h1>
+  <div class="k-sp"></div>
+  <span id="status" class="k-mi k-ph-hide">not connected</span>
+  <span id="fw" class="k-mi k-ph-hide" hidden></span>
+  <span id="lease" class="k-pill k-ph-hide" hidden title="The K2 stops (back to 5 V) when this page goes quiet for the lease length or the USB link drops. While this page is open and polling it keeps the lease alive."></span>
+  <a id="to-flasher" class="k-mi k-ph-hide" href="./" title="Firmware flasher">Flasher</a>
+  <span class="k-mb k-conn"><button id="connect" class="primary">Connect</button></span>
+  <span class="k-mb k-conn k-ph-hide"><button id="connect-usb" hidden title="Use the WebUSB vendor interface instead of WebHID (firmware built with WebUSB; the only way on Android).">Connect via WebUSB</button></span>
 </header>
+<div id="strip" class="k-strip k-off" role="status" aria-label="Live readings"></div>
 <div id="banner" role="alert"></div>
-<div id="k-topbar" hidden></div>
-<main id="main" data-route="live">
+<div class="k-main">
+<nav id="rail" class="k-rail" aria-label="Pages"></nav>
+<div class="k-content">
+<main id="main" data-route="home" class="off">
 
-  <section class="card s12" id="c-power" data-page="live" aria-label="Power">
-    <h2>Power <span class="sub mono" id="p-meta"></span></h2>
+  <section class="card k-pan s12" id="c-off" aria-label="Not connected"></section>
+  <section class="card k-pan s12" id="c-nw" data-page="nw" aria-label="Not on web yet"></section>
+
+  <section class="card k-pan s12" id="c-home" data-page="home" aria-label="Home">
+    <h2 class="k-h">Now <span class="k-sub" id="hm-sub"></span></h2>
+    <div class="hm">
+      <div class="hm-w"><span class="k-u-w" id="h-w">n/a</span><span class="k-un k-u-w">W</span><span class="k-flow" id="h-flow"></span></div>
+      <div class="hm-va"><span class="k-u-v" id="h-v">n/a</span><span class="k-un k-u-v">V</span> <span class="k-u-a" id="h-a">n/a</span><span class="k-un k-u-a">A</span></div>
+    </div>
+    <dl class="kv">
+      <dt>USB-PD</dt><dd class="mono" id="h-pd">-</dd>
+      <dt>Source caps</dt><dd class="mono" id="h-caps">-</dd>
+      <dt>Energy</dt><dd class="mono" id="h-e">-</dd>
+      <dt>Timer</dt><dd class="mono" id="h-t">-</dd>
+    </dl>
+  </section>
+
+  <section class="card k-pan s12" id="c-power" data-page="numbers" aria-label="Power">
+    <h2 class="k-h">Numbers <span class="sub mono" id="p-meta"></span></h2>
     <div class="tiles">
       <div class="tile" id="t-v"><div class="lab">Voltage</div><div><span class="val" id="r-v">-</span><span class="unit">V</span></div></div>
       <div class="tile" id="t-a"><div class="lab">Current (magnitude)</div><div><span class="val" id="r-a">-</span><span class="unit">A</span></div></div>
@@ -353,7 +453,12 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div class="row">
       <button id="energy-reset" class="needs-link" disabled>Reset energy</button>
       <span class="msg" id="m-power"></span>
-      <span class="spacer"></span>
+    </div>
+  </section>
+
+  <section class="card k-pan s12" id="c-graph" data-page="graph" aria-label="Graph">
+    <h2 class="k-h">Graph</h2>
+    <div class="row">
       <label for="span">Window</label>
       <select id="span"><option value="1">1 min</option><option value="5" selected>5 min</option><option value="15">15 min</option><option value="60">60 min</option></select>
       <button id="clear-chart">Clear chart</button>
@@ -362,22 +467,24 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <canvas id="chart" class="plot" role="img" aria-label="Voltage, current and power over time"></canvas>
   </section>
 
-  <section class="card" id="c-pd" data-page="live" aria-label="USB-PD">
-    <h2>USB-PD <span class="sub" id="pd-link"></span></h2>
+  <section class="card k-pan s12" id="c-link" data-page="link" aria-label="Link">
+    <h2 class="k-h">Link <span class="k-sub" id="pd-link"></span></h2>
     <dl class="kv">
       <dt>Spec revision</dt><dd class="mono" id="pd-rev">-</dd>
       <dt>Active CC</dt><dd class="mono" id="pd-cc">-</dd>
       <dt>PDOs received</dt><dd class="mono" id="pd-n">-</dd>
     </dl>
-    <div id="pdos" class="empty">Not connected.</div>
-    <div class="row">
-      <button id="pd-refresh" class="needs-link" disabled>Refresh</button>
-      <button id="pd-rescan" class="needs-link" disabled>Rescan</button>
-      <button id="pd-force" class="danger" hidden>Rescan anyway</button>
-    </div>
-    <div class="msg" id="m-pd"></div>
+    <div id="lnk-nav"></div>
+  </section>
+
+  <div class="k-cols" data-page="charger">
+    <div class="k-col">
+      <section class="card k-pan" id="c-pd" aria-label="Charger">
+        <h2 class="k-h">Charger <span class="k-sub">Info</span></h2>
+        <div id="pdos" class="empty">Not connected.</div>
+        <div class="msg" id="m-pd"></div>
     <details>
-      <summary>Debug</summary>
+      <summary>Debug (web only)</summary>
       <div class="row">
         <label for="fake">Fake source caps</label>
         <select id="fake"></select>
@@ -385,30 +492,54 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
         <span class="note">0 clears them; a rescan restores the real ones.</span>
       </div>
     </details>
-  </section>
+      </section>
+    </div>
+    <div class="k-col">
+      <section class="card k-pan" id="c-pdact" aria-label="Charger actions">
+        <h2 class="k-h">Actions</h2>
+        <div class="row">
+          <button id="pd-refresh" class="needs-link" disabled>Refresh</button>
+          <button id="pd-rescan" class="needs-link" disabled>Rescan</button>
+          <button id="pd-force" class="danger" hidden>Rescan anyway</button>
+        </div>
+        <div id="chg-nav"></div>
+      </section>
+    </div>
+  </div>
 
-    <section class="card k-pan" id="c-cable" data-page="cables" aria-label="Cable e-marker">
+    <div class="k-cols" data-page="cable">
+    <div class="k-col">
+    <section class="card k-pan" id="c-cable" aria-label="Cable e-marker">
     <h2 class="k-h">Cable / e-marker <span class="k-sub" id="em-age"></span></h2>
     <div id="emarker"></div>
   </section>
 
-      <section class="card k-pan" id="c-saved" data-page="cables" aria-label="Saved cables">
+        </div>
+    <div class="k-col">
+  <section class="card k-pan" id="c-saved" aria-label="Saved cables">
     <h2 class="k-h">Saved cables <span class="k-sub" id="sv-spoof"></span></h2>
     <div id="saved"></div>
   </section>
 
-  <section class="card k-pan" id="c-cards" data-page="cables" aria-label="Charger results">
+
+  <section class="card k-pan" id="c-learn" aria-label="E-marker learn" hidden>
+    <h2 class="k-h">Learn a cable</h2>
+    <div id="learn"></div>
+  </section>
+    <section class="card k-pan" id="c-cabact" aria-label="Cable actions">
+      <h2 class="k-h">Actions</h2>
+      <div id="cab-nav"></div>
+    </section>
+    </div>
+  </div>
+
+    <section class="card k-pan" id="c-cards" data-page="cards" aria-label="Charger results">
     <h2 class="k-h">Charger results <span class="k-sub" id="rc-count"></span></h2>
     <div id="cards"></div>
   </section>
 
-  <section class="card k-pan" id="c-learn" data-page="cables" aria-label="E-marker learn" hidden>
-    <h2 class="k-h">Learn a cable</h2>
-    <div id="learn"></div>
-  </section>
-
-  <section class="card" id="c-lines" data-page="live" aria-label="Lines and analog">
-    <h2>Lines / analog <span class="sub" id="ln-fc-wrap">fast charge <span class="pill mono" id="ln-fc">-</span></span></h2>
+  <section class="card k-pan s12" id="c-lines" data-page="lines" aria-label="Lines and analog">
+    <h2 class="k-h">Lines / analog <span class="k-sub" id="ln-fc-wrap">fast charge <span class="mono" id="ln-fc">-</span></span></h2>
     <div class="tiles">
       <div class="tile"><div class="lab">D+</div><div><span class="val sm" id="ln-dp">-</span><span class="unit">V</span></div></div>
       <div class="tile"><div class="lab">D-</div><div><span class="val sm" id="ln-dm">-</span><span class="unit">V</span></div></div>
@@ -427,7 +558,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     </details>
   </section>
 
-  <section class="card" id="c-ripple" data-page="live" aria-label="Ripple">
+  <section class="card k-pan s12" id="c-ripple" data-page="ripple" aria-label="Ripple">
     <h2>Ripple <span class="sub mono" id="rp-meta">PA1, AC coupled</span></h2>
     <div class="row">
       <label for="rp-code">Sample time</label>
@@ -439,8 +570,10 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <dl class="kv" id="rp-stats"></dl>
   </section>
 
-  <section class="card" id="c-device" data-page="device" aria-label="Device">
-    <h2>Device <span class="sub mono" id="dv-chip"></span></h2>
+  <div class="k-cols" data-page="k2">
+    <div class="k-col">
+  <section class="card k-pan" id="c-device" aria-label="K2">
+    <h2 class="k-h">K2 <span class="k-sub mono" id="dv-chip"></span></h2>
     <dl class="kv">
       <dt>Firmware</dt><dd class="mono" id="dv-fw">-</dd>
       <dt>Git</dt><dd class="mono" id="dv-git">-</dd>
@@ -454,61 +587,54 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
       <dt>Last fault</dt><dd class="mono" id="dv-fault">none seen</dd>
     </dl>
     <div class="note" id="dv-note">USB statistics come from the [USB] log line printed with each heartbeat, so they need the log on. The reset cause is printed once at boot.</div>
-    <div class="row">
-      <label class="switch"><input type="checkbox" id="log-on" class="needs-link" disabled> Firmware log</label>
-      <span class="spacer"></span>
-      <button id="reboot" class="needs-link" disabled>Reboot</button>
-      <button id="dfu" class="needs-link danger" disabled>Enter DFU...</button>
-    </div>
     <div class="msg" id="m-dv"></div>
   </section>
 
-  <section class="card" id="c-memory" data-page="device" aria-label="Memory" hidden>
-    <h2>Memory <span class="sub mono" id="mem-age"></span></h2>
+  <section class="card k-pan" id="c-memory" aria-label="Memory" hidden>
+    <h2 class="k-h">Memory <span class="k-sub mono" id="mem-age"></span></h2>
     <div id="mem" class="empty">No answer yet.</div>
     <div class="note">Stack figures are free bytes. Stack low is the deepest point since boot. FS free turns amber when under 20 % of the file storage is left and red under 10 %: delete cards or logs to free it. Refreshes every few seconds while this page is open.</div>
   </section>
+    </div>
+    <div class="k-col">
+      <section class="card k-pan" id="c-k2act" aria-label="K2 actions">
+        <h2 class="k-h">Actions</h2>
+        <div class="row">
+          <button id="reboot" class="needs-link" disabled>Reboot</button>
+          <button id="dfu" class="needs-link danger" disabled>Enter DFU...</button>
+          <a class="note" href="./" title="Firmware flasher">Flasher</a>
+        </div>
+        <div id="k2-nav"></div>
+      </section>
+    </div>
+  </div>
 
-    <section class="card k-pan" id="c-pdtrig" data-page="pd" aria-label="PD request" hidden>
+
+
+
+
+
+
+
+
+
+  
+
+
+
+
+
+<section class="card k-pan s12" id="c-tools" data-page="tools" aria-label="Tools">
+    <h2 class="k-h">Tools</h2>
+    <div id="tools-nav"></div>
+  </section>
+
+  <section class="card k-pan" id="c-pdtrig" data-page="pdreq" aria-label="PD request" hidden>
     <h2 class="k-h">Request <span class="k-sub" id="pt-sub"></span></h2>
     <div id="pt-body"></div>
   </section>
 
-  <section class="card k-pan" id="c-ident" data-page="pd" aria-label="Source identity" hidden>
-    <h2 class="k-h">Identity</h2>
-    <div id="id-body"></div>
-  </section>
-
-  <section class="card k-pan" id="c-lab" data-page="pd" aria-label="Lab tools">
-    <h2 class="k-h">Lab tools</h2>
-    <div id="lab-body"></div>
-  </section>
-
-  <section class="card k-pan k-wide" id="c-pdmsg" data-page="pd" aria-label="Recent PD messages" hidden>
-    <h2 class="k-h">Recent PD messages</h2>
-    <div id="pm-body"></div>
-  </section>
-
-      <section class="card k-pan" id="c-cabler" data-page="cables" aria-label="Cable resistance" hidden>
-    <h2 class="k-h">Cable resistance</h2>
-    <div id="cr-body"></div>
-  </section>
-
-  <section class="card" id="c-bb" data-page="device" aria-label="PD black box" hidden>
-    <h2>PD black box <span class="sub"><span class="pill mono" id="bb-count">-</span></span></h2>
-    <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
-    <div id="bb-list" class="empty">No captures.</div>
-    <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
-    <div id="bb-events"></div>
-    <div class="row">
-      <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
-      <button id="bb-json" class="needs-link" disabled>Download JSON</button>
-      <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
-    </div>
-    <div class="msg" id="m-bb"></div>
-  </section>
-
-    <section class="card k-pan" id="c-fcdet" data-page="fc" aria-label="Detected fast charge">
+  <section class="card k-pan" id="c-fcdet" data-page="fc" aria-label="Detected fast charge">
     <h2 class="k-h">Detected on D+ / D-</h2>
     <div id="fd-body"></div>
   </section>
@@ -518,12 +644,34 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div id="fc-body"></div>
   </section>
 
-  <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec Check" hidden>
-    <h2 class="k-h">PD Spec Check</h2>
+  <section class="card k-pan" id="c-cabler" data-page="resistance" aria-label="Cable resistance" hidden>
+    <h2 class="k-h">Cable resistance</h2>
+    <div id="cr-body"></div>
+  </section>
+
+  <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec" hidden>
+    <h2 class="k-h">PD Spec</h2>
     <div id="sp-body"></div>
   </section>
 
-  <p id="route-note" class="empty" hidden></p>
+  <div class="k-cols" data-page="sink">
+    <div class="k-col">
+  <section class="card k-pan" id="c-ident" aria-label="Source identity" hidden>
+    <h2 class="k-h">Identity</h2>
+    <div id="id-body"></div>
+  </section>
+  <section class="card k-pan" id="c-lab" aria-label="Lab tools">
+    <h2 class="k-h">Lab tools <span class="k-sub">web only</span></h2>
+    <div id="lab-body"></div>
+  </section>
+    </div>
+    <div class="k-col">
+      <section class="card k-pan" id="c-sinkact" aria-label="Sink actions">
+        <h2 class="k-h">Actions</h2>
+        <div id="sink-nav"></div>
+      </section>
+    </div>
+  </div>
 
   <section class="card s12" id="c-ctrun" data-page="test" aria-label="Run a charger test" hidden>
     <h2>Run a charger test <span class="sub"><span class="pill mono" id="ctr-k2">-</span></span></h2>
@@ -592,14 +740,43 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div class="msg" id="m-ct"></div>
   </section>
 
-  <section class="card s12" id="c-log" data-page="device" aria-label="Log console">
+  <div class="k-logpage" data-page="log">
+  <section class="card k-pan" id="c-bb" aria-label="PD black box" hidden>
+    <h2>PD black box <span class="sub"><span class="pill mono" id="bb-count">-</span></span></h2>
+    <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
+    <div id="bb-list" class="empty">No captures.</div>
+    <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
+    <div id="bb-events"></div>
+    <div class="row">
+      <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
+      <button id="bb-json" class="needs-link" disabled>Download JSON</button>
+      <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
+    </div>
+    <div class="msg" id="m-bb"></div>
+  </section>
+  <section class="card k-pan k-wide" id="c-pdmsg" aria-label="Recent PD messages" hidden>
+    <h2 class="k-h">Recent PD messages</h2>
+    <div id="pm-body"></div>
+  </section>
+  <section class="card k-pan s12" id="c-log" aria-label="Log console">
     <h2>Log console <span class="sub row">
       <label class="switch"><input type="checkbox" id="log-follow" checked> follow</label>
       <button id="log-clear">Clear</button></span></h2>
     <div id="log" role="log" aria-live="off"></div>
   </section>
+  </div>
 
-  <section class="card s12" id="c-term" data-page="term" aria-label="Terminal">
+  <section class="card k-pan s12" id="c-settings" data-page="settings" aria-label="Settings">
+    <h2 class="k-h">Settings <span class="k-sub">web only</span></h2>
+    <div class="row">
+      <label for="poll">Poll rate</label>
+      <select id="poll"><option value="250">250 ms</option><option value="500" selected>500 ms</option><option value="1000">1 s</option><option value="2000">2 s</option></select>
+    </div>
+    <div class="row"><label class="switch"><input type="checkbox" id="log-on" class="needs-link" disabled> Firmware log</label></div>
+    <div class="note">The poll rate is this page's own; the K2 keeps no setting for it. A lease pill shows in the header bar only while this page holds a lease: the K2 stops (back to 5 V) when the page goes quiet or the USB link drops.</div>
+  </section>
+
+  <section class="card s12" id="c-term" data-page="terminal" aria-label="Terminal">
     <h2>Terminal <span class="sub note">commands as in k2_remote.py; help lists them</span></h2>
     <pre id="term-out" role="log" aria-live="polite"></pre>
     <form id="term-form" class="row" autocomplete="off">
@@ -613,8 +790,11 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     </div>
   </section>
 
+  <p id="route-note" class="empty" hidden></p>
+
 </main>
 <div id="k-foot" class="k-pagefoot" hidden></div>
+</div></div></div></div>
 <script id="k2proto">
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
@@ -3463,7 +3643,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
 //   rowListHtml(rows, {selected, focus, name})                    the RowList: square markers, one focused row shows its note line
 //   actionCellHtml({id, label, state, leftMs, armedLabel, reason}) the ActionCell: idle, armed (amber, draining bar), busy, disabled
 //   alertBandHtml({tone, text})                                   the AlertBand (the tone-filled band, role alert for error and caution)
-//   topBarHtml({title, mv, ma})                                   the TopBar with the live V, A and W in the unit colours
+//   stripHtml() / stripFields(st)                                 the live strip (V, A, W, flow arrow, mWh, timer, PD text, live/LAST) and its values
+//   railHtml({cur, arg, full, tails})                             the page rail (the K2's ring, the places under Link, Settings, web-only Terminal)
+//   navRowsHtml(rows) / sectionHeadHtml / nwPageHtml / offScreenHtml  link rows, a section header, the not-on-web page, the not-connected screen
 //
 // The interaction logic is pure and takes the clock as an argument (a test needs no timers):
 //   armPress / armExpire / armLeftMs / armCancel   the device's arm-then-confirm: the first press arms (5 s window), the second fires
@@ -3474,7 +3656,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
 //   messageTableHtml / specResultHtml              the recent PD messages; the PD Spec Check blob as KvTable + ResultGrid
 //   fcOffers / fcNeedsConfirm / fcDetected         what fast charge the page offers: QC at or below 12 V, never a VOOC family trigger
 //   fcSelection / fcStepLevel                      the picked protocol and level, and one step through an offer's levels
-//   ROUTES / routeFor / pageTitle                  the dashboard's pages; the old #triggers address opens PD
+//   ROUTES / routeFor / routeArg / pageTitle       the dashboard's pages; the old #live, #pd, #cables, #device, #term, #triggers addresses still open
+//   parentOf / sectionOf                           the back crumb's page and the ring row a page belongs to
 //   actCell / stepperHtml                          a page action as an ActionCell, and the stepper buttons (data-step)
 //   SPEC_FAMILY_NOTES / specFamilyMask / specProgress   the PD Spec Check family boxes, the mask they send, the progress line
 //   savedRows / cardRows / unmatchedView           the saved-cable and charger-card RowLists, the held-back e-marker replies
@@ -3679,15 +3862,45 @@ var K2Kit = (function () {
   }
 
   // ---- pages ----------------------------------------------------------------------------------------------------------------
-  var ROUTES = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
-  var ROUTE_ALIAS = { triggers: "pd" };
-  var TITLES = { live: "Live", test: "Charger test", pd: "PD", fc: "Fast charge", spec: "PD Spec Check", cables: "Cables", device: "Device", term: "Terminal" };
-  function routeFor(hash) {
-    var h = String(hash || "").replace(/^#\/?/, "");
-    if (ROUTE_ALIAS[h]) h = ROUTE_ALIAS[h];
-    return ROUTES.indexOf(h) >= 0 ? h : "live";
+  // The page ring mirrors the K2's own (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2), plus Settings and the
+  // web-only Terminal. Link has the places Charger, Cable and Sink; Tools holds the tool pages. "menu" is the phone's page list.
+  // "nw" is a page that is not on the web yet: #nw:Name carries the name.
+  var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
+                "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
+  var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
+  var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results",
+                 test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools" };
+  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];   // battery is not on the web: it opens #nw:Battery
+  var KIDS = { link: ["charger", "cable", "sink"] };
+  var NW_PAGES = ["Battery", "PD Limit", "Twins", "Loop probe", "PD Stress"];
+  function hashParts(hash) {
+    var h = String(hash || "").replace(/^#\/?/, ""), i = h.indexOf(":"), arg = "";
+    if (i >= 0) { arg = h.slice(i + 1); h = h.slice(0, i); }
+    try { arg = decodeURIComponent(arg); } catch (e) { /* keep the raw text */ }
+    return { name: h, arg: arg.slice(0, 40) };
   }
+  function routeFor(hash) {
+    var h = hashParts(hash).name;
+    if (ROUTE_ALIAS[h]) h = ROUTE_ALIAS[h];
+    return ROUTES.indexOf(h) >= 0 ? h : "home";
+  }
+  // The name a #nw:Name address carries ("" on any other route).
+  function routeArg(hash) { return routeFor(hash) === "nw" ? hashParts(hash).arg : ""; }
   function pageTitle(route) { return TITLES[route] || route; }
+  // The page one step up (the back crumb): a place or tool goes back to its list, the charger test to the Charger place.
+  function parentOf(route, arg) {
+    if (route === "nw") return arg === "Battery" ? "" : "tools";
+    return PARENT[route] || "";
+  }
+  // The ring row a page belongs to (the rail marks it).
+  function sectionOf(route, arg) {
+    if (route === "nw") return arg === "Battery" ? "battery" : "tools";
+    var r = route;
+    while (PARENT[r]) r = PARENT[r];
+    return r;
+  }
 
   // ---- fast charge --------------------------------------------------------------------------------------------------------
   var FC_MAX_QC_MV = 12000;
@@ -3759,12 +3972,80 @@ var K2Kit = (function () {
     var tone = ["ok", "caution", "error"].indexOf(a.tone) >= 0 ? a.tone : "info", urgent = tone === "error" || tone === "caution";
     return '<div class="k-foot k-alert k-foot-' + tone + '" role="' + (urgent ? "alert" : "status") + '">' + esc(a.text) + "</div>";
   }
-  function topBarHtml(t) {
-    var have = typeof t.mv === "number" && typeof t.ma === "number";
-    return '<div class="k-top"><span class="k-top-t">' + esc(t.title) + '</span><span class="k-top-r">' +
-      '<span class="k-u-v">' + (typeof t.mv === "number" ? fmtV(t.mv) : "-") + " V</span> " +
-      '<span class="k-u-a">' + (typeof t.ma === "number" ? fmtA(t.ma) : "-") + " A</span>" +
-      (have ? ' <span class="k-u-w">' + fmtW(t.mv, t.ma) + " W</span>" : "") + "</span></div>";
+  // ---- shell: rail, strip, navigation rows, the not-connected screen -------------------------------------------------------------
+  function flowGlyph(direction) { return direction === "up" ? "↑" : direction === "down" ? "↓" : "·"; }
+  // The values of the live strip from one state reply: V and W to the device's decimals, A to three, magnitudes only; the flow arrow is
+  // the firmware's own (deadbanded) direction. No state means the strip reads n/a.
+  function stripFields(st) {
+    if (!st) return { off: true, v: "n/a", a: "n/a", w: "n/a", flow: "", wh: "n/a", pd: "", state: "" };
+    var link = st.link;
+    return {
+      off: false, v: (st.vbus_mv / 1000).toFixed(2), a: (Math.abs(st.current_ma) / 1000).toFixed(3), w: (Math.abs(st.power_mw) / 1000).toFixed(1),
+      flow: flowGlyph(st.direction), wh: String(st.energy_mwh),
+      pd: st.pd_valid ? "PD " + st.spec_rev + (st.active_cc ? " CC" + st.active_cc : "") : "no PD",
+      state: link && (link.stale || link.waiting) ? "last" : "live"
+    };
+  }
+  function stripHtml() {
+    function cell(cls, inner) { return '<div class="k-sc' + (cls ? " " + cls : "") + '">' + inner + "</div>"; }
+    function val(id, k, unit) { return '<span class="k-u-' + k + '" id="' + id + '">n/a</span><span class="k-un k-u-' + k + '">' + unit + "</span>"; }
+    return cell("", val("s-v", "v", "V")) + cell("", val("s-a", "a", "A")) + cell("", val("s-w", "w", "W")) +
+      cell("k-sflow", '<span id="s-flow" class="k-flow"></span>') + cell("k-xs", val("s-wh", "wh", "mWh")) +
+      cell("k-xs k-dim", '<span id="s-timer">-</span>') + cell("k-xs k-dim", '<span id="s-pd"></span>') +
+      cell("k-sstate", '<span id="s-dot" class="k-sdot" hidden></span><span id="s-state" class="k-dim"></span>');
+  }
+  // One ring row. tail is a plain string; a not-on-web ring row (Battery) opens #nw:Name.
+  function railRow(id, name, o) {
+    var href = o.nw ? "#nw:" + encodeURIComponent(name) : "#" + id;
+    return '<a class="k-rw' + (o.kid ? " k-ind" : "") + (o.cur ? " k-cur" : "") + '" href="' + href + '"' + (o.cur ? ' aria-current="page"' : "") + ">" +
+      '<span class="k-lead"><i class="k-sq' + (o.on ? " k-solid" : "") + '"></i></span><span class="k-nm">' + esc(name) + '</span><span class="k-tl"' +
+      (o.tailId ? ' id="' + o.tailId + '"' : "") + ">" + (o.nw ? '<span class="k-nwp">not on web</span>' : esc(o.tail || "")) + (o.chev ? '<i class="k-chev"></i>' : "") + "</span></a>";
+  }
+  // The page rail: the ring, the places under Link while it is the section (all of them in the full phone menu), Settings, then the web-only pages.
+  // o: {cur, arg, full, tails: {home, link, k2}}
+  function railHtml(o) {
+    o = o || {};
+    var cur = o.cur || "home", sec = sectionOf(cur, o.arg), tails = o.tails || {}, out = "";
+    RING.forEach(function (id) {
+      var nw = id === "battery", open = sec === id || o.full;
+      out += railRow(id, TITLES[id] || "Battery", { nw: nw, on: sec === id, cur: sec === id && cur === id && !nw, chev: !!KIDS[id] && !open,
+                     tail: tails[id], tailId: "rt-" + id });
+      if (KIDS[id] && open) KIDS[id].forEach(function (k) { out += railRow(k, TITLES[k], { kid: true, on: cur === k, cur: cur === k }); });
+    });
+    out += railRow("settings", "Settings", { on: cur === "settings", cur: cur === "settings" });
+    out += '<div class="k-ovl">web only</div>' + railRow("terminal", "Terminal", { on: cur === "terminal", cur: cur === "terminal", tail: "k2sh" });
+    return '<nav class="k-rail' + (o.full ? " k-full" : "") + '" id="rail" aria-label="Pages">' + out + "</nav>";
+  }
+  // A list of links to other pages (Tools, the place Actions). rows: {href, label, tail, nw}. A not-on-web row opens #nw:Label. These rows
+  // carry no data-id: the kit's pick handler only owns the radio rows.
+  function navRowsHtml(rows, opts) {
+    var out = '<div class="k-nav"' + (opts && opts.name ? ' aria-label="' + esc(opts.name) + '"' : "") + ">";
+    rows.forEach(function (r) {
+      out += '<a class="k-nr' + (r.nw ? " k-nw" : "") + '" href="' + (r.nw ? "#nw:" + encodeURIComponent(r.label) : esc(r.href)) + '"' +
+        (r.note ? ' title="' + esc(r.note) + '"' : "") + '><span class="k-lead"><i class="k-sq"></i></span><span class="k-nm">' + esc(r.label) +
+        '</span><span class="k-tl">' + (r.nw ? '<span class="k-nwp">not on web yet</span>' : esc(r.tail || "")) + '<i class="k-chev"></i></span></a>';
+    });
+    return out + "</div>";
+  }
+  function sectionHeadHtml(left, right) {
+    return '<div class="k-shd"><span>' + esc(left) + '</span><span class="k-shd-r">' + esc(right || "") + "</span></div>";
+  }
+  function bandHtml(tone, text) { return '<div class="k-band k-band-' + tone + '" role="status">' + esc(text) + "</div>"; }
+  // A page that exists on the K2 but not here yet.
+  function nwPageHtml(name) {
+    var n = name || "This page";
+    return bandHtml("info", "NOT ON WEB YET") + '<div class="k-nw-name">' + esc(n) + '</div><div class="k-note">' + esc(n) +
+      " is on the K2's own screen. The web page has no command for it yet.</div>";
+  }
+  // The not-connected screen every page shows. caps: {hid, usb} as the browser reports them.
+  function offScreenHtml(caps) {
+    caps = caps || {};
+    return bandHtml("info", "NOT CONNECTED") + '<div class="k-note">Plug the K2 in with a data cable, then connect.</div>' +
+      '<div class="k-actions"><button type="button" class="k-act" data-off="connect"' + (caps.hid ? "" : " disabled") + '><span class="k-act-t">CONNECT</span></button>' +
+      (caps.usb ? '<button type="button" class="k-act" data-off="usb"><span class="k-act-t">CONNECT VIA WEBUSB</span></button>' : "") + "</div>" +
+      '<div class="k-note">The page never sends a voltage on its own.</div>' +
+      kvTableHtml([{ label: "WebHID", value: caps.hid ? "available" : "not in this browser" }, { label: "WebUSB", value: caps.usb ? "available" : "not in this browser" },
+                   { label: "Android", value: "WebUSB only" }]);
   }
   // The recent PD messages (k2proto bbMessageRows): time from the first row, direction, name, the data objects in hex. A message
   // that is not on the source's own SOP (cable plug traffic) says so.
@@ -3940,7 +4221,9 @@ var K2Kit = (function () {
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     specResultHtml: specResultHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
-    rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml, topBarHtml: topBarHtml,
+    rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml,
+    flowGlyph: flowGlyph, stripFields: stripFields, stripHtml: stripHtml, railHtml: railHtml, navRowsHtml: navRowsHtml, sectionHeadHtml: sectionHeadHtml,
+    nwPageHtml: nwPageHtml, offScreenHtml: offScreenHtml, RING: RING, KIDS: KIDS, NW_PAGES: NW_PAGES, routeArg: routeArg, parentOf: parentOf, sectionOf: sectionOf,
     ARM_MS: ARM_MS, armPress: armPress, armExpire: armExpire, armLeftMs: armLeftMs, armCancel: armCancel, footerState: footerState,
     CEILING_MV: CEILING_MV, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
@@ -4880,43 +5163,74 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     return d;
   }
 
-  // ---- theme --------------------------------------------------------------------------------------
-  function applyTheme(t) {
-    document.documentElement.setAttribute("data-theme", t);
-    $("theme").textContent = t === "dark" ? "Light" : "Dark";
-    try { localStorage.setItem("k2-theme", t); } catch (e) { /* private mode */ }
-    drawChart(); drawRipple();
-  }
-  var saved = null;
-  try { saved = localStorage.getItem("k2-theme"); } catch (e) { /* ignore */ }
-  applyTheme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-  $("theme").onclick = function () { applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"); };
-
   // ---- pages: hash routes inside this one file, so it works the same from GitHub Pages, a local server and the K2's own copy.
-  // Every card keeps polling as before; a page only decides what shows. Unknown or empty hashes open Live.
-  S.route = "live";
-  function onRoute(card) { return (" " + card.getAttribute("data-page") + " ").indexOf(" " + S.route + " ") >= 0; }
+  // Every card keeps polling as before; a page only decides what shows (the .on class on its data-page elements). Unknown or empty hashes open Home.
+  // The MENU route is the phone's page list; its content is Home's (S.view), the rail the whole page.
+  S.route = "home"; S.view = "home"; S.arg = "";
+  function onRoute(page) { return (" " + page.getAttribute("data-page") + " ").indexOf(" " + S.view + " ") >= 0; }
   function routeNote() {
-    var any = Array.prototype.some.call($("main").querySelectorAll("section[data-page]"), function (c) { return onRoute(c) && !c.hidden; });
+    var any = Array.prototype.some.call($("main").querySelectorAll("section.card"), function (c) {
+      var pg = c.closest("[data-page]"); return pg && onRoute(pg) && !c.hidden;
+    });
     var n = $("route-note");
-    n.hidden = any;
-    n.textContent = any ? "" : S.k2 ? "This firmware has none of this page's commands." : "Connect a K2 to use this page.";
+    n.hidden = any || !S.k2;
+    n.textContent = n.hidden ? "" : "This firmware has none of this page's commands.";
+  }
+  // The rail's right-hand texts: Home the power, Link the contract, K2 the firmware. Text nodes, so the chevron stays.
+  function setTail(id, text) {
+    var t = document.getElementById(id), n = t && t.firstChild;
+    if (!t) return;
+    if (n && n.nodeType === 3) n.nodeValue = text; else t.insertBefore(document.createTextNode(text), t.firstChild);
+  }
+  var NAV = {
+    "lnk-nav": [{ href: "#charger", label: "Charger", tail: "source" }, { href: "#cable", label: "Cable", tail: "e-marker" }, { href: "#sink", label: "Sink", tail: "identity" }],
+    "chg-nav": [{ href: "#test", label: "Test charger" }, { href: "#cards", label: "Charger results" }, { href: "#spec", label: "PD Spec" }, { label: "PD Stress", nw: true }],
+    "cab-nav": [{ href: "#resistance", label: "Resistance" }, { href: "#cards", label: "Charger results" }],
+    "sink-nav": [{ href: "#pdreq", label: "PD Request" }, { href: "#fc", label: "Fast charge" }, { label: "Twins", nw: true }],
+    "k2-nav": [{ href: "#log", label: "Black Box" }, { href: "#settings", label: "Settings", tail: "web only" }],
+    "tools-nav": [{ href: "#pdreq", label: "PD Request" }, { label: "PD Limit", nw: true }, { href: "#fc", label: "Fast charge" }, { href: "#resistance", label: "Resistance" },
+                  { href: "#cable", label: "Spoof", tail: "Cable" }, { href: "#cards", label: "Charger results" }, { href: "#log", label: "Black Box" },
+                  { label: "Twins", nw: true }, { label: "Loop probe", nw: true }, { label: "PD Stress", nw: true }, { href: "#spec", label: "PD Spec" }]
+  };
+  Object.keys(NAV).forEach(function (id) { $(id).innerHTML = K2Kit.navRowsHtml(NAV[id], { name: id }); });
+  // Connection and live state on the shell: the offline screen, the strip, the Home numbers, the rail tails. Cheap; called from every state.
+  function paintShell() {
+    var on = !!S.k2, st = on ? S.st : null, f = K2Kit.stripFields(st), sp = $("strip");
+    $("main").classList.toggle("off", !on);
+    $("shell").classList.toggle("k-offline", !on);
+    sp.classList.toggle("k-off", f.off); sp.classList.toggle("k-last", f.state === "last");
+    put("s-v", f.v); put("s-a", f.a); put("s-w", f.w); put("s-flow", f.flow); put("s-wh", f.wh); put("s-pd", f.pd);
+    put("s-state", f.off ? "" : f.state === "last" ? "LAST" : "live");
+    if (!on) put("s-timer", "-");
+    put("h-w", f.w); put("h-v", f.v); put("h-a", f.a); put("h-flow", f.flow); put("h-pd", f.off ? "-" : f.pd);
+    put("h-caps", st ? String(st.num_pdos) : "-"); put("h-e", st ? st.energy_mwh + " mWh" : "-");
+    put("hm-sub", st ? (f.state === "last" ? "LAST reading" : "live") : "");
+    setTail("rt-home", st ? f.w + "W" : ""); setTail("rt-link", st ? f.pd : ""); setTail("rt-k2", on && S.fwText ? S.fwText : "");
   }
   function route() {
-    var r = K2Kit.routeFor(location.hash);
+    var r = K2Kit.routeFor(location.hash), arg = K2Kit.routeArg(location.hash);
     if (S.route !== r && K) { K.arm = null; K.error = ""; K.info = ""; }   // an armed press never follows you to another page
-    S.route = r;
-    if (r === "device" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
+    S.route = r; S.arg = arg; S.view = r === "menu" ? "home" : r;
+    if (r === "k2" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
     if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
-    $("main").setAttribute("data-route", r);
-    Array.prototype.forEach.call(document.querySelectorAll("#tabs a"), function (a) {
-      if (a.getAttribute("href") === "#" + r) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-    });
-    routeNote(); kitPaint();
+    $("main").setAttribute("data-route", r); $("shell").setAttribute("data-route", r);
+    Array.prototype.forEach.call($("main").querySelectorAll("[data-page]"), function (p) { p.classList.toggle("on", onRoute(p)); });
+    if (r === "nw") setHtml("c-nw", K2Kit.nwPageHtml(arg));
+    $("rail").outerHTML = K2Kit.railHtml({ cur: r, arg: arg, full: r === "menu" });
+    $("pgname").textContent = r === "nw" ? (arg || "Not on web yet") : K2Kit.pageTitle(r);
+    var par = K2Kit.parentOf(r, arg), cr = $("crumb");
+    cr.hidden = !par; if (par) { cr.href = "#" + par; cr.innerHTML = "&lsaquo;<span class=\"k-ph-hide\"> " + K2Kit.esc(K2Kit.pageTitle(par)) + "</span>"; }
+    paintShell(); routeNote(); kitPaint();
     if (r === "test") ctEnter();
     drawChart(); drawRipple(); if (BBV.meta) drawBb();   // canvases measure themselves only while shown
   }
   window.addEventListener("hashchange", route);
+  $("c-off").innerHTML = (K2Kit.offScreenHtml({ hid: !!navigator.hid, usb: !!navigator.usb }));
+  $("c-off").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-off]");
+    if (b && !b.disabled) $(b.getAttribute("data-off") === "usb" ? "connect-usb" : "connect").click();
+  });
+  $("strip").innerHTML = K2Kit.stripHtml();
 
   // ---- terminal page: a command line over S.k2 (tools/web/k2term.js holds the table, parser, completion, history) ----------
   var TM = { table: K2Term.commands(P), buf: [], gen: 0, busy: false, hist: null };
@@ -4987,7 +5301,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   termPrint("K2 terminal. Type help, Tab completes, Up/Down recall, Ctrl-C stops, Ctrl-L clears.");
 
   // ---- status, banner, log console ---------------------------------------------------------------------
-  function setStatus(text, cls) { var s = $("status"); s.textContent = text; s.className = "pill " + (cls || ""); }
+  function setStatus(text, cls) { var s = $("status"); s.textContent = text; s.className = "k-mi" + (cls === "bad" ? " k-pill k-bad" : cls === "warn" ? " k-pill" : " k-ph-hide"); }
   function banner(text) { var b = $("banner"); b.textContent = text || ""; b.classList.toggle("show", !!text); }
 
   var logPartial = "";
@@ -5065,10 +5379,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     msg("m-lines", !("dp_mv" in st) ? "This firmware does not report the analog lines." :
         st.temp_valid && !st.temp_calibrated ? "Board NTC is not calibrated: the value is approximate." : "");
     addSample(st);
-    kitPaint();
+    paintShell(); kitPaint();
   }
   setInterval(function () {
-    put("r-timer", S.k2 && S.timerStart ? P.formatUptime(Date.now() - S.timerStart) : "-");
+    var tm = S.k2 && S.timerStart ? P.formatUptime(Date.now() - S.timerStart) : "-";
+    put("r-timer", tm); put("s-timer", tm); put("h-t", tm);
     if (S.ping) put("dv-up", P.formatUptime(S.ping.uptime_ms + (Date.now() - S.pingAt)));
   }, 500);
 
@@ -5242,7 +5557,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     return guarded("ping", async function () {
       var p = await S.k2.ping(); S.ping = p; S.pingAt = Date.now();
       put("dv-fw", p.version); put("dv-git", p.git); put("dv-proto", String(p.proto));
-      var f = $("fw"); f.hidden = false; f.textContent = "fw " + p.version;
+      var f = $("fw"); f.hidden = false; f.textContent = "fw " + p.version; S.fwText = p.version; setTail("rt-k2", p.version);
       if (S.st) put("dv-chip", S.st.chip + (S.st.pm_online ? "" : " (offline)"));
     }, true);
   }
@@ -5290,7 +5605,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   }
   // The memory card: the firmware's cached figures (about 1 Hz), asked only while the Device page is open.
   function refreshMemory() {
-    if (S.route !== "device" && S.memShown) return Promise.resolve();   // nothing to repaint on another page; the probe paints once
+    if (S.route !== "k2" && S.memShown) return Promise.resolve();   // nothing to repaint on another page; the probe paints once
     S.due.mem = Date.now(); S.memShown = true;
     return guarded("memory", async function () { renderMemory(await S.k2.memory()); }, true);
   }
@@ -5299,7 +5614,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   // One shared arm (a single confirm window, like the device), one footer band, one topbar. A painter builds an HTML string from the
   // state and the kit renderers; setHtml replaces a panel only when its markup changed and keeps keyboard focus. Anything that raises
   // VBUS or changes what the charger is asked needs two presses inside 5 s; lowering to 5 V, releasing and read-only calls run at once.
-  var KIT_ROUTES = ["pd", "fc", "spec", "cables"];
+  var KIT_PAINT = {};   // filled below, once the painters exist
   var kitCache = {};
   function kitNew() {
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
@@ -5400,7 +5715,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       run: async function () { K.fc = await S.k2.fc("reset"); return "Fast-charge request released."; } },
     fcscan: { arm: true, what: function () { return "scan every fast-charge protocol (VBUS moves up to 12 V)"; },
       run: async function () { K.fc = await S.k2.fc("scan", { confirm: true }); return "Scan started."; } },
-    specstart: { arm: true, what: function () { return "start a PD Spec Check (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
+    specstart: { arm: true, what: function () { return "start a PD Spec (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
       run: async function () {
         K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false;
         return "Spec check started.";
@@ -5686,7 +6001,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var l = K.learn, s = l && l.summary, h = noteHtml("Learn powers the cable on the bottom port and asks it what a source asks. Remove anything else from the cable first.") +
       '<label class="k-chk"><input type="checkbox" data-sweep' + (K.learnSweep ? " checked" : "") + "><i></i><span>Sweep<small>Also try every standard request</small></span></label>";
     h += actions(acell("learn", "LEARN"), acell("learnsave", "SAVE LEARNED", s && s.outcome === "learned" ? false : "Nothing learned yet"));
-    if (s) h += K2Kit.kvTableHtml([{ label: "Outcome", value: s.outcome }, { label: "VID:PID", value: hex(s.vid, 4) + ":" + hex(s.pid, 4) }, { label: "Entries", value: String(s.entries) },
+    if (s) h += K2Kit.kvTableHtml([{ label: "Outcome", value: s.outcome }, { label: "VID:PID", value: s.vid || s.pid ? hex(s.vid, 4) + ":" + hex(s.pid, 4) : "none" }, { label: "Entries", value: String(s.entries) },
       { label: "Unmatched policy", value: s.unmatchedPolicy }]);
     if (K.unmatched) { var u = K2Kit.unmatchedView(K.unmatched); h += subHtml("Unmatched") + K2Kit.kvTableHtml(u.rows, { footer: u.footer, tone: "info" }); }
     return h;
@@ -5718,13 +6033,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     put("em-age", t);
   }
 
+  KIT_PAINT = { pdreq: [paintPd], sink: [paintPd], log: [paintPd], fc: [paintFc], spec: [paintSpec], cable: [paintCables], cards: [paintCables], resistance: [paintCables] };
   function kitPaint() {
-    var on = KIT_ROUTES.indexOf(S.route) >= 0;
-    $("k-topbar").hidden = !on; $("k-foot").hidden = !on;
+    var ps = KIT_PAINT[S.route], on = !!ps;
+    $("k-foot").hidden = !on || !S.k2;
     if (!on) return;
-    var st = S.k2 ? S.st : null;
-    setHtml("k-topbar", K2Kit.topBarHtml({ title: K2Kit.pageTitle(S.route), mv: st ? st.vbus_mv : undefined, ma: st ? Math.abs(st.current_ma) : undefined }));
-    ({ pd: paintPd, fc: paintFc, spec: paintSpec, cables: paintCables })[S.route]();
+    ps.forEach(function (p) { p(); });
     var a = K.arm && ACTS[K.arm.id];
     var f = K2Kit.footerState({ connected: !!S.k2, error: K.error, armed: a ? a.what() : "", leftMs: K.arm ? K2Kit.armLeftMs(K.arm, Date.now()) : 0, info: K.info });
     setHtml("k-foot", K2Kit.alertBandHtml(f));
@@ -5748,7 +6062,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   function refreshCableR() { S.due.cabler = Date.now(); return guarded("cable resistance", async function () { K.cr = await S.k2.cableR("status"); kitPaint(); }, true); }
   function refreshSpec() {
     S.due.spec = Date.now();
-    return guarded("PD Spec Check", async function () {
+    return guarded("PD Spec", async function () {
       var st = K.spStatus = await S.k2.pdSpecStatus();
       if (st.state === "running" || st.state === "waiting") K.spTry = false;
       else if (st.state === "finished" && !K.spTry && st.blob_len > 0) { K.spTry = true; K.spBlob = await S.k2.pdSpecRead(); }
@@ -6048,7 +6362,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     $("ctr-again-row").hidden = $("ctr-summary").hidden = p !== "done";
     $("ctr-cancel").hidden = p === "done";
     if (p === "confirm" || p === "starting") $("ctr-gridbox").hidden = true;
-    $("tab-test").classList.toggle("live", p === "starting" || p === "running");
+    $("s-dot").hidden = !(p === "starting" || p === "running");   // the strip dot: a charger test is running
     if (p !== "running") put("ctr-pick", "");
   }
   function ctChoice() {
@@ -6078,7 +6392,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
 
   function ctRefusalText(r) {
     if (r.stage === "busy") return "The K2 did not start: " + r.refusal + ". Cancel it first.";
-    if (r.stage === "guard") return "The K2 did not start: " + r.refusal + ". Pick cable identity Off, or plug the charger into the K2's top plug.";
+    if (r.stage === "guard") return "The K2 did not start: " + r.refusal + ". Pick cable identity Off, or plug the charger into the K2's top port.";
     if (r.stage === "timeout") return "The K2 did not start a run: " + r.refusal + ". Look at the K2's screen.";
     var t = "The K2 refused to start: " + r.refusal;
     if (r.refusal_mv) t += " (input " + volts(r.refusal_mv, 2) + " V)";
@@ -6323,13 +6637,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   // succeeds; "unknown command" keeps it hidden. PD trigger has no command on any branch yet: add its probe here.
   var PROBES = [
     { card: "c-memory", run: function () { return S.k2.probe(async function () { renderMemory(await S.k2.memory()); S.memShown = true; }); }, refresh: refreshMemory, every: EVERY.mem, key: "mem" },
-    { card: "c-ident", run: function () { return S.k2.probe(async function () { K.ident = await S.k2.identity(); }); }, refresh: refreshIdent, every: EVERY.ident, key: "ident", route: "pd" },
-    { card: "c-pdtrig", run: function () { return S.k2.probe(async function () { K.contract = await S.k2.pdStatus(); }); }, refresh: refreshTrig, every: EVERY.trig, key: "trig", route: "pd" },
-    { card: "c-pdmsg", run: function () { return S.k2.probe(async function () { await S.k2.blackboxRead(); }); }, refresh: refreshMsgs, every: EVERY.msg, key: "msg", route: "pd" },
-    { card: "c-fc", run: function () { return S.k2.probe(async function () { K.fc = await S.k2.fc("status"); }); }, refresh: refreshFc, every: EVERY.fc, key: "fc", route: "fc" },
-    { card: "c-spec", run: function () { return S.k2.probe(async function () { K.spStatus = await S.k2.pdSpecStatus(); }); }, refresh: refreshSpec, every: EVERY.spec, key: "spec", route: "spec" },
-    { card: "c-learn", run: function () { return S.k2.probe(async function () { K.learn = await S.k2.emLearned(); }); }, refresh: function () { return Promise.resolve(); }, every: EVERY.learn, key: "learn", route: "cables" },
-    { card: "c-cabler", run: function () { return S.k2.probe(async function () { K.cr = await S.k2.cableR("status"); }); }, refresh: refreshCableR, every: EVERY.cabler, key: "cabler", route: "cables" },
+    { card: "c-ident", run: function () { return S.k2.probe(async function () { K.ident = await S.k2.identity(); }); }, refresh: refreshIdent, every: EVERY.ident, key: "ident", route: ["sink"] },
+    { card: "c-pdtrig", run: function () { return S.k2.probe(async function () { K.contract = await S.k2.pdStatus(); }); }, refresh: refreshTrig, every: EVERY.trig, key: "trig", route: ["pdreq"] },
+    { card: "c-pdmsg", run: function () { return S.k2.probe(async function () { await S.k2.blackboxRead(); }); }, refresh: refreshMsgs, every: EVERY.msg, key: "msg", route: ["log"] },
+    { card: "c-fc", run: function () { return S.k2.probe(async function () { K.fc = await S.k2.fc("status"); }); }, refresh: refreshFc, every: EVERY.fc, key: "fc", route: ["fc"] },
+    { card: "c-spec", run: function () { return S.k2.probe(async function () { K.spStatus = await S.k2.pdSpecStatus(); }); }, refresh: refreshSpec, every: EVERY.spec, key: "spec", route: ["spec"] },
+    { card: "c-learn", run: function () { return S.k2.probe(async function () { K.learn = await S.k2.emLearned(); }); }, refresh: function () { return Promise.resolve(); }, every: EVERY.learn, key: "learn", route: ["cable"] },
+    { card: "c-cabler", run: function () { return S.k2.probe(async function () { K.cr = await S.k2.cableR("status"); }); }, refresh: refreshCableR, every: EVERY.cabler, key: "cabler", route: ["resistance"] },
     { card: "c-bb", run: function () { return S.k2.probe(async function () { renderBbList(await S.k2.blackboxCaptures()); }); }, refresh: refreshBb, every: EVERY.bb, key: "bb" },
     { card: "c-chargertest", run: function () { return S.k2.probe(async function () { renderChargerTest(await S.k2.chargerTest("status")); }); }, refresh: refreshChargerTest, every: EVERY.ct, key: "ct" }
   ];
@@ -6370,11 +6684,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     $("rp-stats").textContent = "";
     ["c-memory", "c-ident", "c-pdtrig", "c-pdmsg", "c-fc", "c-spec", "c-learn", "c-cabler", "c-bb", "c-chargertest", "c-ctrun"].forEach(function (id) { $(id).hidden = true; });
     PROBES.forEach(function (p) { p.on = false; });
-    ctReset(); routeNote();
+    ctReset(); paintShell(); routeNote();
     showStats(); drawChart(); drawRipple();
   }
   function stopSession() {
-    S.gen++; S.k2 = null; kitReset(); kitPaint();
+    S.gen++; S.k2 = null; S.fwText = ""; kitReset(); kitPaint(); paintShell(); routeNote();
     if (S.link) S.link.abort(new P.RemoteTimeout("disconnected"));
     S.link = null; setEnabled(false); $("fw").hidden = true;
     var d = S.dev; S.dev = null;
@@ -6386,12 +6700,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   async function slowTasks(gen) {
     var steps = [
       [S.pdoDirty || isDue("pdos", EVERY.pdos), function () { S.due.pdos = Date.now(); return refreshPdos(); }],
-      [S.route === "cables" && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
+      [(S.route === "cable" || S.route === "cards") && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
       [isDue("adc", EVERY.adc), refreshAdc],
       [isDue("ping", EVERY.ping), refreshPing],
       [isDue("lease", EVERY.lease), refreshLease]
     ];
-    PROBES.forEach(function (p) { if (p.on && (!p.route || p.route === S.route)) steps.push([isDue(p.key, p.every), p.refresh]); });
+    PROBES.forEach(function (p) { if (p.on && (!p.route || p.route.indexOf(S.route) >= 0)) steps.push([isDue(p.key, p.every), p.refresh]); });
     steps.push([ctLive() && isDue("ctlive", CT_LIVE_MS), function () { return guarded("charger test", ctTick, true); }]);
     for (var i = 0; i < steps.length && S.gen === gen; i++) if (steps[i][0]) await steps[i][1]();
   }
@@ -6464,6 +6778,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     link.onLog = function (t) { logAppend(t, false); };
     link.onBootloader = function () { if (S.gen === gen) showDfu(); };
     S.link = link; S.k2 = new P.K2Remote(link);
+    paintShell();
   }
 
   // Served by the K2 itself (USB networking): same protocol over HTTP, no WebHID.
@@ -6484,8 +6799,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       if (S.gen !== gen) return;
       S.ping = info; S.pingAt = Date.now(); S.timerStart = Date.now();
       put("dv-fw", info.version); put("dv-git", info.git); put("dv-proto", String(info.proto));
-      var fw = $("fw"); fw.hidden = false; fw.textContent = "fw " + info.version;
-      setEnabled(true); setStatus("connected", "ok");
+      var fw = $("fw"); fw.hidden = false; fw.textContent = "fw " + info.version; S.fwText = info.version;
+      setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");
       logAppend("[web] connected: proto " + info.proto + ", uptime " + (info.uptime_ms / 1000).toFixed(1) + " s", true);
       await runProbes(gen);
       if (S.gen === gen) pollLoop(gen);

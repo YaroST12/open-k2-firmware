@@ -349,7 +349,7 @@ test("a strike is on the volts text only; a running cell carries a dot element, 
   const css = readFileSync(path.join(root, "tools/web/k2kit.css"), "utf8");
   assert.ok(!/animation|blink|@keyframes/.test(css));
   for (const tok of ["--k-ok", "--k-ok-t", "--k-error", "--k-caution", "--k-dim", "--k-faint", "--k-rule", "--k-focus"])
-    assert.equal(css.split(tok + ":").length - 1, 2, tok + " is defined once for light and once for dark");
+    assert.equal(css.split(tok + ":").length - 1, 1, tok + " is defined once (Classic only)");
 });
 
 // ---- the embeds in k2.html (make web-sync) ------------------------------------------------------------------------------------

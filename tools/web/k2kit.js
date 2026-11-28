@@ -14,7 +14,9 @@
 //   rowListHtml(rows, {selected, focus, name})                    the RowList: square markers, one focused row shows its note line
 //   actionCellHtml({id, label, state, leftMs, armedLabel, reason}) the ActionCell: idle, armed (amber, draining bar), busy, disabled
 //   alertBandHtml({tone, text})                                   the AlertBand (the tone-filled band, role alert for error and caution)
-//   topBarHtml({title, mv, ma})                                   the TopBar with the live V, A and W in the unit colours
+//   stripHtml() / stripFields(st)                                 the live strip (V, A, W, flow arrow, mWh, timer, PD text, live/LAST) and its values
+//   railHtml({cur, arg, full, tails})                             the page rail (the K2's ring, the places under Link, Settings, web-only Terminal)
+//   navRowsHtml(rows) / sectionHeadHtml / nwPageHtml / offScreenHtml  link rows, a section header, the not-on-web page, the not-connected screen
 //
 // The interaction logic is pure and takes the clock as an argument (a test needs no timers):
 //   armPress / armExpire / armLeftMs / armCancel   the device's arm-then-confirm: the first press arms (5 s window), the second fires
@@ -25,7 +27,8 @@
 //   messageTableHtml / specResultHtml              the recent PD messages; the PD Spec Check blob as KvTable + ResultGrid
 //   fcOffers / fcNeedsConfirm / fcDetected         what fast charge the page offers: QC at or below 12 V, never a VOOC family trigger
 //   fcSelection / fcStepLevel                      the picked protocol and level, and one step through an offer's levels
-//   ROUTES / routeFor / pageTitle                  the dashboard's pages; the old #triggers address opens PD
+//   ROUTES / routeFor / routeArg / pageTitle       the dashboard's pages; the old #live, #pd, #cables, #device, #term, #triggers addresses still open
+//   parentOf / sectionOf                           the back crumb's page and the ring row a page belongs to
 //   actCell / stepperHtml                          a page action as an ActionCell, and the stepper buttons (data-step)
 //   SPEC_FAMILY_NOTES / specFamilyMask / specProgress   the PD Spec Check family boxes, the mask they send, the progress line
 //   savedRows / cardRows / unmatchedView           the saved-cable and charger-card RowLists, the held-back e-marker replies
@@ -230,15 +233,45 @@ var K2Kit = (function () {
   }
 
   // ---- pages ----------------------------------------------------------------------------------------------------------------
-  var ROUTES = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
-  var ROUTE_ALIAS = { triggers: "pd" };
-  var TITLES = { live: "Live", test: "Charger test", pd: "PD", fc: "Fast charge", spec: "PD Spec Check", cables: "Cables", device: "Device", term: "Terminal" };
-  function routeFor(hash) {
-    var h = String(hash || "").replace(/^#\/?/, "");
-    if (ROUTE_ALIAS[h]) h = ROUTE_ALIAS[h];
-    return ROUTES.indexOf(h) >= 0 ? h : "live";
+  // The page ring mirrors the K2's own (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2), plus Settings and the
+  // web-only Terminal. Link has the places Charger, Cable and Sink; Tools holds the tool pages. "menu" is the phone's page list.
+  // "nw" is a page that is not on the web yet: #nw:Name carries the name.
+  var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
+                "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
+  var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
+  var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results",
+                 test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools" };
+  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];   // battery is not on the web: it opens #nw:Battery
+  var KIDS = { link: ["charger", "cable", "sink"] };
+  var NW_PAGES = ["Battery", "PD Limit", "Twins", "Loop probe", "PD Stress"];
+  function hashParts(hash) {
+    var h = String(hash || "").replace(/^#\/?/, ""), i = h.indexOf(":"), arg = "";
+    if (i >= 0) { arg = h.slice(i + 1); h = h.slice(0, i); }
+    try { arg = decodeURIComponent(arg); } catch (e) { /* keep the raw text */ }
+    return { name: h, arg: arg.slice(0, 40) };
   }
+  function routeFor(hash) {
+    var h = hashParts(hash).name;
+    if (ROUTE_ALIAS[h]) h = ROUTE_ALIAS[h];
+    return ROUTES.indexOf(h) >= 0 ? h : "home";
+  }
+  // The name a #nw:Name address carries ("" on any other route).
+  function routeArg(hash) { return routeFor(hash) === "nw" ? hashParts(hash).arg : ""; }
   function pageTitle(route) { return TITLES[route] || route; }
+  // The page one step up (the back crumb): a place or tool goes back to its list, the charger test to the Charger place.
+  function parentOf(route, arg) {
+    if (route === "nw") return arg === "Battery" ? "" : "tools";
+    return PARENT[route] || "";
+  }
+  // The ring row a page belongs to (the rail marks it).
+  function sectionOf(route, arg) {
+    if (route === "nw") return arg === "Battery" ? "battery" : "tools";
+    var r = route;
+    while (PARENT[r]) r = PARENT[r];
+    return r;
+  }
 
   // ---- fast charge --------------------------------------------------------------------------------------------------------
   var FC_MAX_QC_MV = 12000;
@@ -310,12 +343,80 @@ var K2Kit = (function () {
     var tone = ["ok", "caution", "error"].indexOf(a.tone) >= 0 ? a.tone : "info", urgent = tone === "error" || tone === "caution";
     return '<div class="k-foot k-alert k-foot-' + tone + '" role="' + (urgent ? "alert" : "status") + '">' + esc(a.text) + "</div>";
   }
-  function topBarHtml(t) {
-    var have = typeof t.mv === "number" && typeof t.ma === "number";
-    return '<div class="k-top"><span class="k-top-t">' + esc(t.title) + '</span><span class="k-top-r">' +
-      '<span class="k-u-v">' + (typeof t.mv === "number" ? fmtV(t.mv) : "-") + " V</span> " +
-      '<span class="k-u-a">' + (typeof t.ma === "number" ? fmtA(t.ma) : "-") + " A</span>" +
-      (have ? ' <span class="k-u-w">' + fmtW(t.mv, t.ma) + " W</span>" : "") + "</span></div>";
+  // ---- shell: rail, strip, navigation rows, the not-connected screen -------------------------------------------------------------
+  function flowGlyph(direction) { return direction === "up" ? "↑" : direction === "down" ? "↓" : "·"; }
+  // The values of the live strip from one state reply: V and W to the device's decimals, A to three, magnitudes only; the flow arrow is
+  // the firmware's own (deadbanded) direction. No state means the strip reads n/a.
+  function stripFields(st) {
+    if (!st) return { off: true, v: "n/a", a: "n/a", w: "n/a", flow: "", wh: "n/a", pd: "", state: "" };
+    var link = st.link;
+    return {
+      off: false, v: (st.vbus_mv / 1000).toFixed(2), a: (Math.abs(st.current_ma) / 1000).toFixed(3), w: (Math.abs(st.power_mw) / 1000).toFixed(1),
+      flow: flowGlyph(st.direction), wh: String(st.energy_mwh),
+      pd: st.pd_valid ? "PD " + st.spec_rev + (st.active_cc ? " CC" + st.active_cc : "") : "no PD",
+      state: link && (link.stale || link.waiting) ? "last" : "live"
+    };
+  }
+  function stripHtml() {
+    function cell(cls, inner) { return '<div class="k-sc' + (cls ? " " + cls : "") + '">' + inner + "</div>"; }
+    function val(id, k, unit) { return '<span class="k-u-' + k + '" id="' + id + '">n/a</span><span class="k-un k-u-' + k + '">' + unit + "</span>"; }
+    return cell("", val("s-v", "v", "V")) + cell("", val("s-a", "a", "A")) + cell("", val("s-w", "w", "W")) +
+      cell("k-sflow", '<span id="s-flow" class="k-flow"></span>') + cell("k-xs", val("s-wh", "wh", "mWh")) +
+      cell("k-xs k-dim", '<span id="s-timer">-</span>') + cell("k-xs k-dim", '<span id="s-pd"></span>') +
+      cell("k-sstate", '<span id="s-dot" class="k-sdot" hidden></span><span id="s-state" class="k-dim"></span>');
+  }
+  // One ring row. tail is a plain string; a not-on-web ring row (Battery) opens #nw:Name.
+  function railRow(id, name, o) {
+    var href = o.nw ? "#nw:" + encodeURIComponent(name) : "#" + id;
+    return '<a class="k-rw' + (o.kid ? " k-ind" : "") + (o.cur ? " k-cur" : "") + '" href="' + href + '"' + (o.cur ? ' aria-current="page"' : "") + ">" +
+      '<span class="k-lead"><i class="k-sq' + (o.on ? " k-solid" : "") + '"></i></span><span class="k-nm">' + esc(name) + '</span><span class="k-tl"' +
+      (o.tailId ? ' id="' + o.tailId + '"' : "") + ">" + (o.nw ? '<span class="k-nwp">not on web</span>' : esc(o.tail || "")) + (o.chev ? '<i class="k-chev"></i>' : "") + "</span></a>";
+  }
+  // The page rail: the ring, the places under Link while it is the section (all of them in the full phone menu), Settings, then the web-only pages.
+  // o: {cur, arg, full, tails: {home, link, k2}}
+  function railHtml(o) {
+    o = o || {};
+    var cur = o.cur || "home", sec = sectionOf(cur, o.arg), tails = o.tails || {}, out = "";
+    RING.forEach(function (id) {
+      var nw = id === "battery", open = sec === id || o.full;
+      out += railRow(id, TITLES[id] || "Battery", { nw: nw, on: sec === id, cur: sec === id && cur === id && !nw, chev: !!KIDS[id] && !open,
+                     tail: tails[id], tailId: "rt-" + id });
+      if (KIDS[id] && open) KIDS[id].forEach(function (k) { out += railRow(k, TITLES[k], { kid: true, on: cur === k, cur: cur === k }); });
+    });
+    out += railRow("settings", "Settings", { on: cur === "settings", cur: cur === "settings" });
+    out += '<div class="k-ovl">web only</div>' + railRow("terminal", "Terminal", { on: cur === "terminal", cur: cur === "terminal", tail: "k2sh" });
+    return '<nav class="k-rail' + (o.full ? " k-full" : "") + '" id="rail" aria-label="Pages">' + out + "</nav>";
+  }
+  // A list of links to other pages (Tools, the place Actions). rows: {href, label, tail, nw}. A not-on-web row opens #nw:Label. These rows
+  // carry no data-id: the kit's pick handler only owns the radio rows.
+  function navRowsHtml(rows, opts) {
+    var out = '<div class="k-nav"' + (opts && opts.name ? ' aria-label="' + esc(opts.name) + '"' : "") + ">";
+    rows.forEach(function (r) {
+      out += '<a class="k-nr' + (r.nw ? " k-nw" : "") + '" href="' + (r.nw ? "#nw:" + encodeURIComponent(r.label) : esc(r.href)) + '"' +
+        (r.note ? ' title="' + esc(r.note) + '"' : "") + '><span class="k-lead"><i class="k-sq"></i></span><span class="k-nm">' + esc(r.label) +
+        '</span><span class="k-tl">' + (r.nw ? '<span class="k-nwp">not on web yet</span>' : esc(r.tail || "")) + '<i class="k-chev"></i></span></a>';
+    });
+    return out + "</div>";
+  }
+  function sectionHeadHtml(left, right) {
+    return '<div class="k-shd"><span>' + esc(left) + '</span><span class="k-shd-r">' + esc(right || "") + "</span></div>";
+  }
+  function bandHtml(tone, text) { return '<div class="k-band k-band-' + tone + '" role="status">' + esc(text) + "</div>"; }
+  // A page that exists on the K2 but not here yet.
+  function nwPageHtml(name) {
+    var n = name || "This page";
+    return bandHtml("info", "NOT ON WEB YET") + '<div class="k-nw-name">' + esc(n) + '</div><div class="k-note">' + esc(n) +
+      " is on the K2's own screen. The web page has no command for it yet.</div>";
+  }
+  // The not-connected screen every page shows. caps: {hid, usb} as the browser reports them.
+  function offScreenHtml(caps) {
+    caps = caps || {};
+    return bandHtml("info", "NOT CONNECTED") + '<div class="k-note">Plug the K2 in with a data cable, then connect.</div>' +
+      '<div class="k-actions"><button type="button" class="k-act" data-off="connect"' + (caps.hid ? "" : " disabled") + '><span class="k-act-t">CONNECT</span></button>' +
+      (caps.usb ? '<button type="button" class="k-act" data-off="usb"><span class="k-act-t">CONNECT VIA WEBUSB</span></button>' : "") + "</div>" +
+      '<div class="k-note">The page never sends a voltage on its own.</div>' +
+      kvTableHtml([{ label: "WebHID", value: caps.hid ? "available" : "not in this browser" }, { label: "WebUSB", value: caps.usb ? "available" : "not in this browser" },
+                   { label: "Android", value: "WebUSB only" }]);
   }
   // The recent PD messages (k2proto bbMessageRows): time from the first row, direction, name, the data objects in hex. A message
   // that is not on the source's own SOP (cable plug traffic) says so.
@@ -491,7 +592,9 @@ var K2Kit = (function () {
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     specResultHtml: specResultHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
-    rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml, topBarHtml: topBarHtml,
+    rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml,
+    flowGlyph: flowGlyph, stripFields: stripFields, stripHtml: stripHtml, railHtml: railHtml, navRowsHtml: navRowsHtml, sectionHeadHtml: sectionHeadHtml,
+    nwPageHtml: nwPageHtml, offScreenHtml: offScreenHtml, RING: RING, KIDS: KIDS, NW_PAGES: NW_PAGES, routeArg: routeArg, parentOf: parentOf, sectionOf: sectionOf,
     ARM_MS: ARM_MS, armPress: armPress, armExpire: armExpire, armLeftMs: armLeftMs, armCancel: armCancel, footerState: footerState,
     CEILING_MV: CEILING_MV, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
