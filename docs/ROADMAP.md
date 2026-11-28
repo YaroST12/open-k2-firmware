@@ -1505,6 +1505,8 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 
+- **Diag: no Pinned on PPS/AVS** (2026-11-28, `k2/diag-pps-pin`): "Pinned at limit" fired for a OnePlus 15 on PPS 8.58 V 4 A drawing 3.85-4.0 A (current-limit mode, normal). Pinned time now counts only on fixed/variable/battery contracts, each contract by its own type (`src/pd/diag.cpp`); OverDraw/OverSustained unchanged. Host-tested (`test_pd_diag`), not HW verified. Verify: OnePlus 15 on PPS for 20 s+, Diag shows no Pinned.
+
 - **Running: whole render = panel, ladder rezoom diff** (`k2/running-exact`, 560d3bcc..c0e6a43f on 3fd323b9, 2026-11-28; host
   tests and ARM build only, **not HW verified**). Fixes the "Running panel differs from a whole render mid-run" bug
   (ct.t40 / t50 / t60): a whole render took a fresh reading and dimmed the error (the page kept its 2 Hz model in paint
