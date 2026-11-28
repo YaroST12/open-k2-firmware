@@ -1573,6 +1573,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Detail long-OK uses the same hint. (3) A tool START on an attached source with a spoof picked (EPR, 5 A, a vendor identity) re-attaches through the Ra mode and the same Rd and wait as a cold
   one, so the charger reads the presented cable fresh and the result records it; Off / 3 A, a refused Ra mode and a charger-powered K2 keep the old start. Renders: runs/pdspec-share/png/.
   Check on K2: Tools > PD Spec on a charger already attached (`pd attach`), pick EPR, START: the screen goes Waiting, the run starts, the result card shows the cable; hold OK on Results and read "Share".
+- **PD Spec hardware fixes** (`k2/pdspec-hwfix`: 7fe65936 1174ed29 78bea90a 0d10be48 8f8c46c4; host tests and ARM build only, **not HW verified**; Xiaomi 55 W bank, 1.3.0-435).
+  (1) `pd-spec start --cable epr|vendor:N` with a real e-marked cable on the bottom port was refused "no PD source" (the Ra mode detached the source): a START that cannot present the spoof now
+  runs with the cable rules off, records cable id 6 "refused" (the physical cable's e-marker current and voltage, else 3 A / 20 V) and logs why. (2) Remote START = device START (`start_waiting`:
+  Ra re-attach, caps wait); status bit 1 reads "waiting". (3) A run's end, an unplug included, frees the forced attach line and its Ra claim (the sink kept no contract after a replug until a
+  reboot): test_unplug_mid_run_frees_the_line. (4) `pd-spec result` with no result prints one line. (5) Host summary groups: Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk
+  (the K2 labels stay short). Open: the caps cells stay one group, not split R2.0 / R3.0 / R3.1 / R3.2 / R3.3 (how a check's words, the PDO order and the penalty map to a revision is undecided).
+  Not reproduced: the warm `--cable vendor:2` run that stopped "VBUS over the limit" before the Hard Reset family (full-run host test with a vendor pick passes); an overvoltage stop now logs
+  `[PDSPEC] overV site= ph= vbus= limit= cable=` to name the guard. Check on K2: Xiaomi 55 W bank, `pd-spec start --confirm --cable vendor:2` warm on the top port and `--cable epr` with the real
+  EPR cable on the bottom port; replug after an unplug mid-run and read a contract without a reboot.
 - **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
   two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
   Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the
