@@ -1,0 +1,8 @@
+# Charger test results
+
+Raw outputs of K2 runs, one folder per charger: `k2_remote.py pd-spec result` (PD Spec), `tools/ct_start.py` (charger test) and the source caps. Each file names the firmware, the port and the cable or spoof in its first line when known. PD Spec rules change between builds: compare runs of the same build.
+
+| Charger | Reports | Files |
+|---|---|---|
+| Baseus 140W | VID 2717, PDP 100 W over its Xiaomi protocol, PD rev 3.2 | [baseus-140w](baseus-140w/) (2026-11-28, pre-1.4.0 builds) |
+| Xiaomi 55W 20K power bank | PD 3, 5/9/12/15 V 3 A, 20 V 2 A, PPS 5-11 V 3 A (5 A with the Xiaomi spoof), PPS 5-20 V 2 A | [xiaomi-55w-bank](xiaomi-55w-bank/) (2026-11-29) |

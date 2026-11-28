@@ -1,0 +1,21 @@
+level: deep (PPS and AVS deep sweeps, PD spec section)
+SuperVOOC ceiling stage: on (protocol read, no load)
+cable identity: off
+Run 2 · PD3.0 · 6 PDOs · cable not read, default limit 20 V/3 A
+38 pass, 0 fail, 19 skip · done
+Scope: negotiation and measured voltage only, no load
+
+- PD: 20V 3A, 15V 3A, 9V 3A, 5V 3A, all pass (5.00–19.96 V measured)
+- PPS 5-11V 3A: 8V ✓, 8→11V ✓, 11→8V ✓, 8→6.5V ✓, 6.5→5V ✓, 11V 3A ✓, 8V ✓, 11V ✓
+- PPS 5-21V 3A: 13V ✓, 13→21V ✓, 21→13V ✓, 13→9V ✓, 9→5V ✓, 21V 3A ✓, 13V ✓, 21V ✓
+- Xiaomi: auth skipped (failed at step 8)
+- UFCS: 5V 15W ✓, 3.4V 10.2W ✓, 4.4V 13.2W ✓, 5.5V 16.5W ✓, 8.2V 32.8W ✓, 11V 44W ✓, 5V 15W ✓
+- QC2: 5V ✓, 9V ✓, 12V ✓
+- QC3: 5V ✓, 9V ✓, 12V ✓, 9V ✓, 5V ✓
+- QC3B: 5V ✓, 12V ✓, 20V skipped, 12V skipped, 5V skipped
+- QC3+: no QC3+ (5V baseline ✓)
+- VOOC: skipped, no answer to either wake, unloaded
+- VIVO: skipped, no reply
+- EPR fixed, EPR AVS: skipped, physical cable limit
+- QC2 Class B: skipped, Class A only (12 V max)
+- Not advertised: SPR AVS

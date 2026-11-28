@@ -1,0 +1,11 @@
+# Source caps with no spoof (pd attach), 2026-11-29
+source caps: valid=True PD3.x count=7
+  [0] fixed    5-5 V 3 A 15 W  raw=0x0001912C
+  [1] fixed    9-9 V 3 A 27 W  raw=0x0002D12C
+  [2] fixed    12-12 V 3 A 36 W  raw=0x0003C12C
+  [3] fixed    15-15 V 3 A 45 W  raw=0x0004B12C
+  [4] fixed    20-20 V 2 A 40 W  raw=0x000640C8
+  [5] pps      5-11 V 3 A 33 W  raw=0xC0DC323C
+  [6] pps      5-20 V 2 A 40 W  raw=0xC1903228
+
+# With the Xiaomi 6A spoof the 5-11 V PPS offer becomes 5 A (see the charger test).
