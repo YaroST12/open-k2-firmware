@@ -9,6 +9,8 @@
 //               (docs/CHARGER_QUIRKS.md, cable-chip-silent-alone).
 //   NoChip      probed alone, no pull-down on either line: a chipless cable (or nothing connected)
 //   NotRead     nothing can be said: a source was attached (no probe), the probe was refused or unclear, no read yet
+//   VconnOcp    the read was cut: the PD chip's VCONN switch tripped on overcurrent (a shorted or faulty cable)
+//   ChipHot     the read was cut: the PD chip overheated with VCONN on
 //
 // Pure constexpr code over what fusb302::physical_cable(), last_cable_read() and pull_down() return; host-tested in
 // tests/test_cable_fact.cpp. It changes no behaviour: a silent chip still counts as an unread cable for the limits.
@@ -21,10 +23,12 @@
 
 namespace k2::cablefact {
 
-enum class Fact : std::uint8_t { Read = 0, ChipSilent = 1, NoChip = 2, NotRead = 3 };
+enum class Fact : std::uint8_t { Read = 0, ChipSilent = 1, NoChip = 2, NotRead = 3, VconnOcp = 4, ChipHot = 5 };
 
 constexpr Fact classify(bool read, emk_attached::ReadInfo info, raclass::PullDown pd) {
     if (read) return Fact::Read;
+    if (info.fault == pd::VconnFault::Ocp) return Fact::VconnOcp;        // ahead of the probe: a tripped read proves nothing else
+    if (info.fault == pd::VconnFault::OverTemp) return Fact::ChipHot;
     if (info.acked_no_answer(false)) return Fact::ChipSilent;   // a powered chip that acknowledged: present for sure
     switch (pd) {
     case raclass::PullDown::Cc1:
@@ -39,6 +43,8 @@ constexpr const char *name(Fact f) {
     case Fact::Read: return "Read";
     case Fact::ChipSilent: return K2_P("Chip silent");
     case Fact::NoChip: return K2_P("No chip");
+    case Fact::VconnOcp: return K2_P("VCONN overcurrent");
+    case Fact::ChipHot: return K2_P("PD chip overtemp");
     default: return K2_P("Not read");
     }
 }

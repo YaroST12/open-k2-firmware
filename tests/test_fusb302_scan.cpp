@@ -19,6 +19,7 @@
 #include "k2/drivers/usb.hpp"
 #include "k2/drivers/i2c.hpp"
 #include "k2/drivers/adc.hpp"
+#include "k2/pd/cable_fact.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include <cstdarg>
 #include <cstdio>
@@ -51,6 +52,12 @@ std::uint32_t g_vconn_since;           // ms when VCONN started flowing (0 = not
 std::vector<std::string> g_usb;
 std::uint16_t g_mark;                  // the pin mark (backup register DR21): survives the "warm resets" the tests simulate
 bool g_i2c_fail;                       // every chip register access fails (the bus is dead)
+// The chip's error bits (k2/pd/fusb_err.hpp). g_vconn_fault_st1: STATUS1 bits (OCP 0x01, OVRTEMP 0x02) that read as set while the
+// chip's VCONN switch is closed, and latch I_OCP_TEMP (INTERRUPTA bit 7) once. g_collide_tx: every TX_START raises I_COLLISION
+// (INTERRUPT bit 1) and sends nothing. g_st1_extra: STATUS1 bits always set (RX_FULL 0x10). INTERRUPT's bits 1 and 3 clear on read.
+std::uint8_t g_vconn_fault_st1;
+bool g_collide_tx;
+std::uint8_t g_st1_extra;
 // The source's answer to an SOP frame (a PD message from transmit()) when the chip raises no TXSENT: its GoodCRC with the
 // sent MessageID lands in the RX FIFO (hardware 2026-11-12, Get_Source_Cap_Extended), or `lead` lands there instead.
 struct SrcAck { bool gcrc_rx = false; bool lead_only = false; std::uint16_t lead = 0; int acks = 0; } g_src;
@@ -249,8 +256,14 @@ bool host_pin(Port p, std::uint8_t n, HostPin op, unsigned) {
 }  // namespace reg
 
 namespace i2c {
+FusbSpeed g_speed = FusbSpeed::Fast;   // reset_world() marks the boot bus check done; the bus-check tests clear it
+int g_slow_only_fail;                   // 1: every access fails or reads back wrong while the timing is Fast (the fast timing does not work on this board)
+void set_fusb_speed(FusbSpeed s) { g_speed = s; }
+FusbSpeed fusb_speed() { return g_speed; }
+Stats stats(Bus) { return {}; }
 bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d) {
     if (g_i2c_fail) return false;
+    if (g_slow_only_fail && g_speed != FusbSpeed::Slow) return false;
     if (reg == 0x43) {
         g_txfifo.assign(d.begin(), d.end());
         std::string s = "FIFO";
@@ -262,13 +275,21 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
     log("W " + hex(reg) + "=" + hex(v));
     g_reg[reg] = v;
     if (reg == 0x0C && (v & 0x01)) g_reg[0x02] = 0x03;   // SW_RES: the chip is back at its power-on SWITCHES0, Rd on both lines
-    if (reg == 0x06 && (v & 0x01)) { tx_start(); if (g_auto_txsent) g_reg[0x3E] |= 0x04; }
+    if (reg == 0x06 && (v & 0x01) && g_collide_tx) g_reg[0x42] |= 0x02;   // CC busy: I_COLLISION, nothing sent
+    else if (reg == 0x06 && (v & 0x01)) { tx_start(); if (g_auto_txsent) g_reg[0x3E] |= 0x04; }
+    if (reg == 0x02 && (v & 0x30) && g_vconn_fault_st1) g_reg[0x3E] |= 0x80;   // the switch trips: I_OCP_TEMP
     if (reg == 0x07 && (v & 0x04)) g_rx.clear();
     update_vconn();
     return true;
 }
 bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
     if (g_i2c_fail) return false;
+    if (g_slow_only_fail && g_speed != FusbSpeed::Slow) {
+        if (g_slow_only_fail == 1) return false;
+        log("R " + hex(reg));
+        for (auto& b : out) b = std::uint8_t(g_reg[reg] ^ 0x10);   // 2: a bit read wrong
+        return true;
+    }
     if (reg == 0x43) {
         for (auto& b : out) {
             b = g_rx.empty() ? 0 : g_rx.front();
@@ -276,11 +297,16 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         }
         return true;
     }
-    if (reg == 0x41) { out[0] = g_rx.empty() ? 0x20 : 0x00; return true; }   // RX_EMPTY
+    if (reg == 0x41) {   // RX_EMPTY, and the error bits the tests set
+        out[0] = std::uint8_t((g_rx.empty() ? 0x20 : 0x00) | g_st1_extra | ((g_reg[0x02] & 0x30) ? g_vconn_fault_st1 : 0));
+        return true;
+    }
     log("R " + hex(reg));
     for (auto& b : out) b = g_reg[reg];
     if (reg == 0x3E && !g_ia_script.empty()) { out[0] = g_ia_script.front(); g_ia_script.pop_front(); }
     if (reg == 0x3E && g_auto_txsent) g_reg[0x3E] = 0;   // clear-on-read
+    if (reg == 0x3E) g_reg[0x3E] &= std::uint8_t(~0x90);   // I_OCP_TEMP and I_RETRYFAIL clear on read
+    if (reg == 0x42) g_reg[0x42] &= std::uint8_t(~0x0A);   // I_COLLISION and I_ALERT clear on read
     if (reg == 0x40 && (g_reg[0x40] & 0x20)) {   // COMP: the measured line is above the MDAC threshold (MEASURE[5:0] x 42 mV)
         const int thr = (g_reg[0x04] & 0x3F) * 42;
         const int meas = (g_reg[0x02] & 0x0C) == 0x08 ? 1 : (g_reg[0x02] & 0x0C) == 0x04 ? 0 : -1;   // MEAS_CC2 / MEAS_CC1 (SWITCHES0 bits 3:2)
@@ -344,6 +370,10 @@ void reset_world() {
     g_cable = Cable{};
     g_adc = AdcWorld{};
     g_i2c_fail = false;
+    i2c::g_speed = i2c::FusbSpeed::Fast; i2c::g_slow_only_fail = 0;
+    g_vconn_fault_st1 = 0;
+    g_collide_tx = false;
+    g_st1_extra = 0;
     g_src = SrcAck{};
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
@@ -5768,6 +5798,151 @@ void test_the_verdict_is_not_probed_when_it_cannot_or_need_not_be_taken() {
     clean_up_rd_tests();
 }
 
+// ---- FUSB302 error bits (k2/pd/fusb_err.hpp) ----
+
+// A shorted cable: the chip's VCONN switch trips (I_OCP_TEMP latched, STATUS1 OCP). The read stops at once, the driver opens the
+// switch, logs it and files the reason with the read; the other orientation never powers VCONN.
+void test_vconn_ocp_cuts_the_cable_read() {
+    reset_world();
+    g_cable.cc = 1;
+    g_vconn_fault_st1 = 0x01;                                // STATUS1 OCP while the switch is closed
+    const pd::fusberr::Counters before = fusb302::error_counts();
+    const std::size_t from = g_log.size();
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);
+    CHECK_EQ(int(fusb302::last_cable_read().fault), int(pd::VconnFault::Ocp));
+    CHECK_EQ(int(fusb302::vconn_fault()), int(pd::VconnFault::Ocp));
+    CHECK_EQ(int(fusb302::error_counts().vconn_ocp), before.vconn_ocp + 1);
+    CHECK_EQ(int(fusb302::error_counts().vconn_ovrtemp), int(before.vconn_ovrtemp));
+    CHECK_EQ(usb_fmt_has("[PD] VCONN OCP: VCONN overcurrent, VCONN off\n"), true);
+    CHECK_EQ(g_cable.answered, 0);
+    CHECK_EQ(g_txfifo.empty(), true);                        // the trip came before the first Discover Identity
+    int closes = 0, opened_after = -1;
+    const std::vector<unsigned> w = sw0_writes(from);
+    for (std::size_t i = 0; i < w.size(); i++) {
+        if (w[i] & 0x30) closes++;
+        else if (closes == 1 && opened_after < 0) opened_after = int(i);
+    }
+    CHECK_EQ(closes, 1);                                     // one orientation powered VCONN, never again after the trip
+    CHECK_EQ(opened_after >= 0, true);                       // and the trip's write opened the switch
+    CHECK_EQ(int(cablefact::classify(false, fusb302::last_cable_read(), fusb302::pull_down())), int(cablefact::Fact::VconnOcp));
+    // The next clean read clears the reason.
+    reset_world();
+    g_cable.cc = 1;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(int(fusb302::last_cable_read().fault), int(pd::VconnFault::None));
+    CHECK_EQ(int(fusb302::vconn_fault()), int(pd::VconnFault::None));
+}
+
+// The die overheats with VCONN on: STATUS1 OVRTEMP names it, whatever else is set.
+void test_vconn_overtemp_cuts_the_cable_read() {
+    reset_world();
+    g_cable.cc = 2;
+    g_vconn_fault_st1 = 0x03;                                // OCP and OVRTEMP: overtemp wins
+    const pd::fusberr::Counters before = fusb302::error_counts();
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);
+    CHECK_EQ(int(fusb302::last_cable_read().fault), int(pd::VconnFault::OverTemp));
+    CHECK_EQ(int(fusb302::error_counts().vconn_ovrtemp), before.vconn_ovrtemp + 1);
+    CHECK_EQ(usb_fmt_has("[PD] VCONN OVRTEMP: PD chip overtemp, VCONN off\n"), true);
+    CHECK_EQ(int(cablefact::classify(false, fusb302::last_cable_read(), fusb302::pull_down())), int(cablefact::Fact::ChipHot));
+}
+
+// STATUS1 OCP / OVRTEMP with the VCONN switch open trips nothing (no VCONN, nothing to cut).
+void test_status1_fault_bits_without_vconn_trip_nothing() {
+    passive_attach();
+    g_st1_extra = 0x03;
+    const pd::fusberr::Counters before = fusb302::error_counts();
+    for (int i = 0; i < 20; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::error_counts().vconn_ocp), int(before.vconn_ocp));
+    CHECK_EQ(int(fusb302::error_counts().vconn_ovrtemp), int(before.vconn_ovrtemp));
+    g_st1_extra = 0;
+    end_start_test();
+}
+
+// A TX the chip could not send (CC busy: I_COLLISION, neither TXSENT nor RETRYFAIL) counts as a timeout and a collision, and the
+// id rule is the timeout's. RX_FULL counts once per rising edge of the STATUS1 reads the service loop makes anyway.
+void test_collision_and_rx_full_are_counted() {
+    start_attach_to_ready();
+    g_auto_txsent = false;
+    g_collide_tx = true;
+    const pd::fusberr::Counters before = fusb302::error_counts();
+    fusb302::sink_set_cap(20000);
+    settle_ms(6000);
+    fusb302::sink_request({2, 9000, 3000}, true);
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    const pd::fusberr::Counters after = fusb302::error_counts();
+    CHECK_EQ(after.collisions > before.collisions, true);
+    CHECK_EQ(after.tx_timeout > before.tx_timeout, true);
+    CHECK_EQ(int(after.retry_fail), int(before.retry_fail));
+    g_collide_tx = false;
+    g_st1_extra = 0x10;                                      // RX FIFO full, seen by several passes
+    for (int i = 0; i < 5; i++) { g_ms += 1; fusb302::service(); }
+    g_st1_extra = 0;
+    for (int i = 0; i < 2; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::error_counts().rx_full), before.rx_full + 1);
+    clean_up_rd_tests();
+}
+
+// ---- the fast bus timing's boot check (fusb302_cold.cpp bus_check) ----
+
+int fast_timing_fail_lines() {
+    int n = 0;
+    for (const auto& s : g_usb) if (s.find("I2C fast timing failed") != std::string::npos) n++;
+    return n;
+}
+void boot_bus_check_world() {
+    reset_world();
+    i2c::g_speed = i2c::FusbSpeed::Unchecked;
+    g_reg[0x01] = 0x91;                                      // DEVICE_ID
+    g_reg[0x0A] = 0x55;                                      // a MASK the probe must give back
+}
+
+// The bus works at the fast timing: it stays Fast, nothing is logged, MASK is as it was, and the second boot step does not probe again.
+void test_bus_check_keeps_the_fast_timing() {
+    boot_bus_check_world();
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+    CHECK_EQ(fast_timing_fail_lines(), 0);
+    CHECK_EQ(int(g_reg[0x0A]), 0x55);
+    const std::size_t from = g_log.size();
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    for (std::size_t i = from; i < g_log.size(); i++) CHECK_EQ(g_log[i].rfind("W 0A", 0) == 0, false);
+    reset_world();
+}
+
+// The fast timing does not work on this board (NAK, or a bit reads back wrong): the bus drops to the old timing, logs once and
+// the chip's registers are intact afterwards.
+void test_bus_check_falls_back_on_a_nak() {
+    boot_bus_check_world();
+    i2c::g_slow_only_fail = 1;
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    CHECK_EQ(fast_timing_fail_lines(), 1);
+    CHECK_EQ(int(g_reg[0x0A]), 0x55);
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(fast_timing_fail_lines(), 1);                   // once per boot
+    reset_world();
+}
+
+void test_bus_check_falls_back_on_a_readback_mismatch() {
+    boot_bus_check_world();
+    i2c::g_slow_only_fail = 2;
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    CHECK_EQ(fast_timing_fail_lines(), 1);
+    CHECK_EQ(int(g_reg[0x0A]), 0x55);
+    reset_world();
+}
+
+// A chip that is dead at both timings is not a timing fault: no fallback, no line (init() reports the chip).
+void test_bus_check_leaves_a_dead_chip_alone() {
+    boot_bus_check_world();
+    g_i2c_fail = true;
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+    CHECK_EQ(fast_timing_fail_lines(), 0);
+    reset_world();
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
@@ -6007,6 +6182,14 @@ int main() {
     test_listen_attach_forces_a_detach_before_rd_comes_on();           // hardware 2026-11-18: the blink never detached the OnePlus brick
     test_listen_attach_detach_times_out_and_no_detach_skips_it();
     test_listen_attach_dropping_phase_ends_cleanly_and_sends_nothing();
+    test_vconn_ocp_cuts_the_cable_read();
+    test_vconn_overtemp_cuts_the_cable_read();
+    test_status1_fault_bits_without_vconn_trip_nothing();             // ends with a detach
+    test_collision_and_rx_full_are_counted();                         // ends with a detach
+    test_bus_check_keeps_the_fast_timing();
+    test_bus_check_falls_back_on_a_nak();
+    test_bus_check_falls_back_on_a_readback_mismatch();
+    test_bus_check_leaves_a_dead_chip_alone();
 #if K2_OPPO_PROBE
     test_oppo_dr_swap_mirrors_the_data_role_into_switches1();          // ends with a detach
 #endif

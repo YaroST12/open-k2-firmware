@@ -1036,6 +1036,9 @@ void delay_ms(std::uint32_t ms) {   // systick.cpp: per ms, delay_us(1000), usb:
 
 namespace i2c {
 void init() {}
+void set_fusb_speed(FusbSpeed) {}
+FusbSpeed fusb_speed() { return FusbSpeed::Fast; }   // the model has no timing: the boot bus check is not run
+Stats stats(Bus) { return {}; }
 bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> d) {
     using namespace world;
     if (bus == Bus::Fusb) {

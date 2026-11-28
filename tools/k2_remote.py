@@ -619,6 +619,10 @@ def decode_session(p):
 
 DIAG_LEN = 26        # a build before the HID-cable loop guard
 DIAG_LOOP_LEN = 29   # + loop(1) loop_events(2)
+DIAG_FUSB_LEN = 47   # + the FUSB302 error counts, the VCONN trips and the FUSB bus errors
+DIAG_I2C_SPEED_LEN = 48   # + the FUSB bus timing
+I2C_SPEEDS = ["unchecked", "fast", "slow"]   # k2::i2c::FusbSpeed
+VCONN_FAULTS = ["none", "overcurrent", "overtemp"]   # pd::VconnFault
 LOOP_REASONS = {0: "none", 1: "certain", 2: "suspected"}   # k2::loopguard::Reason
 
 
@@ -636,6 +640,17 @@ def decode_diag(p):
         why = p[26] & 3
         out["loop"] = {"locked": why != 0, "reason": LOOP_REASONS.get(why, f"reason {why}"), "host": bool(p[26] & 8),
                        "events": int.from_bytes(p[27:29], "little")}   # bit 2 reserved
+    if len(p) > DIAG_LOOP_LEN:
+        _need(p, DIAG_FUSB_LEN, "state diag FUSB302 block")
+        u16 = lambda o: int.from_bytes(p[o:o + 2], "little")
+        fault = lambda b: VCONN_FAULTS[b] if b < len(VCONN_FAULTS) else str(b)
+        out["pd_errors"] = {"collisions": u16(29), "alerts": u16(31), "rx_full": u16(33), "retry_fail": u16(35),
+                            "tx_timeout": u16(37), "vconn_ocp": p[39], "vconn_ovrtemp": p[40]}
+        out["vconn_fault"] = fault(p[41])        # the last VCONN trip (cleared when a VCONN cable read starts)
+        out["cable_read_fault"] = fault(p[42])   # why the last cable read was cut, "none" when it was not
+        out["i2c"] = {"nacks": u16(43), "stretch_timeouts": u16(45)}   # the FUSB302 bus
+        if len(p) >= DIAG_I2C_SPEED_LEN:
+            out["i2c"]["speed"] = I2C_SPEEDS[p[47]] if p[47] < len(I2C_SPEEDS) else str(p[47])   # slow = the boot check failed
     return out
 
 
@@ -5342,7 +5357,8 @@ def cmd_debug(link, a):
     if a.debug_cmd == "vconn":
         p = link.call(CMD_DEBUG_VCONN, bytes([{"status": 0, "swap": 1, "off": 2, "roundtrip": 3, "data-reset": 4}[a.op]])).payload
         st = ["off", "swap-sent", "settling", "on", "releasing", "failed", "give-sent", "give-wait"]
-        why = ["none", "accepted", "rejected", "wait", "not-supported", "timeout", "released-by-partner", "refused", "abort"]
+        why = ["none", "accepted", "rejected", "wait", "not-supported", "timeout", "released-by-partner", "refused", "abort",
+               "overcurrent", "overtemp"]
         return {"vconn": {"ok": bool(p[0]), "state": st[p[1]] if p[1] < len(st) else p[1],
                           "why": why[p[2]] if p[2] < len(why) else p[2], "pin_on": bool(p[3]), "swaps_rx": p[4],
                           "active_cc": p[5], "cc1_mv": p[6] | p[7] << 8, "cc2_mv": p[8] | p[9] << 8}}

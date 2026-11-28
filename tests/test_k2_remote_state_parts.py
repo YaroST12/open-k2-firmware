@@ -168,6 +168,22 @@ class DiagDecode(unittest.TestCase):
         self.assertNotIn("loop", d)
         self.assertTrue(d["usb_configured"])
 
+    def test_fusb_block(self):
+        # The FUSB302 error counts, the VCONN trips and the FUSB bus errors (encode_diag, 18 bytes after the loop block).
+        blk = bytes([3, 0, 0x01, 0x02, 1, 0, 7, 0, 9, 0, 1, 0, 1, 2, 4, 0, 0x05, 0x01])
+        d = kr.decode_diag(DIAG + blk)   # the 47-byte form: no bus timing
+        self.assertEqual(d["pd_errors"], {"collisions": 3, "alerts": 0x0201, "rx_full": 1, "retry_fail": 7, "tx_timeout": 9,
+                                          "vconn_ocp": 1, "vconn_ovrtemp": 0})
+        self.assertEqual(d["vconn_fault"], "overcurrent")
+        self.assertEqual(d["cable_read_fault"], "overtemp")
+        self.assertEqual(d["i2c"], {"nacks": 4, "stretch_timeouts": 0x0105})
+        for byte, name in ((0, "unchecked"), (1, "fast"), (2, "slow"), (7, "7")):   # the 48th byte: the bus timing
+            self.assertEqual(kr.decode_diag(DIAG + blk + bytes([byte]))["i2c"]["speed"], name)
+        self.assertNotIn("pd_errors", kr.decode_diag(DIAG))   # a build before the block
+        self.assertEqual(kr.decode_diag(DIAG + blk[:13] + bytes([9]) + blk[14:])["cable_read_fault"], "9")   # unknown: named
+        with self.assertRaises(kr.FrameError):
+            kr.decode_diag(DIAG + blk[:-1])   # a cut block
+
     def test_truncated_payload_is_rejected(self):
         with self.assertRaises(kr.FrameError):
             kr.decode_diag(DIAG[:25])

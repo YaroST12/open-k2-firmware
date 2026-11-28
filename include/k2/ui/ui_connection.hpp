@@ -247,6 +247,8 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
         return {tx::kNoDevice, tx::kNoDevL};
     case Tab::Cable:
         if (f.inline_sink) return {tx::kCableNotRead, tx::kCableInUseL};
+        if (f.cable_fact == cablefact::Fact::VconnOcp) return {tx::kCableNotRead, tx::kVconnOcpL};   // the read was cut, the line says why
+        if (f.cable_fact == cablefact::Fact::ChipHot) return {tx::kCableNotRead, tx::kChipHotL};
         // A silent chip is not "no e-marker": its pull-down is on the cable, it only did not answer alone (it answers once a
         // source powers it). No pull-down at all means no chip. Both come from the Ra probe of an alone read (pull_down()).
         if (f.cable_fact == cablefact::Fact::ChipSilent)

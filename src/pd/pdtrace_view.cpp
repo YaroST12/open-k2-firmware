@@ -67,7 +67,8 @@ bool row_of(const std::uint8_t* r, Row& out) {
         if (len < kHeader + 1 || p[0] == std::uint8_t(TxResult::TxSent) || p[0] == std::uint8_t(TxResult::RxGoodCrc) ||
             p[0] == std::uint8_t(TxResult::Inline))
             return false;
-        name = p[0] == std::uint8_t(TxResult::RetryFail) ? K2_P("TX nocrc") : K2_P("TX timeout");
+        name = p[0] == std::uint8_t(TxResult::RetryFail) ? K2_P("TX nocrc") : p[0] == std::uint8_t(TxResult::Collision) ? K2_P("TX collide")
+                                                                                                                   : K2_P("TX timeout");
         break;
     case Type::Reset:
         if (len < kHeader + 1) return false;

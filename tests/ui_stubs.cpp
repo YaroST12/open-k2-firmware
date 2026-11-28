@@ -99,6 +99,8 @@ bool silent_caps_only_now() {
 namespace fusb302 {
 const pd::SourceCaps& caps() { return g_stub.caps; }
 std::uint32_t rx_count() { return g_stub.caps.rx_count; }
+pd::fusberr::Counters error_counts() { return g_stub.fusb_err; }
+pd::VconnFault vconn_fault() { return g_stub.vconn_fault; }
 const pd::Emarker& emarker() { return g_stub.em; }
 const pd::CableLimits& physical_cable() { return g_stub.cable_limits; }
 const pd::Revision& source_revision() { return g_stub.source_revision; }

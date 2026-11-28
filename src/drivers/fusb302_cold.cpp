@@ -11,6 +11,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/crm.hpp"
+#include "k2/drivers/i2c.hpp"
 #include "k2/drivers/pin_mark.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/regs.hpp"
@@ -64,6 +65,7 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
     delay_ms(2);
     clear_irqs();
     if (attached && g_hr_latched) return Try::Abort;
+    if (g_vconn_fault != pd::VconnFault::None) return Try::Abort;   // VCONN tripped (that read opened the switch): the read ends
     std::array<std::uint8_t, 14> di = kDiFrames[attempt];
     di[6] = std::uint8_t(di[6] | ((id & 7u) << 1));   // header bits 11..9
     const std::uint32_t acks0 = g_engine.cable_acks;
@@ -74,7 +76,7 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
     for (int t = 0; t < 40; t++) {  // up to 80 ms for the answer
         delay_ms(2);
         std::uint8_t ia = 0;
-        if ((!tx_seen || attached) && rd(kInterruptA, ia)) {
+        if ((!tx_seen || attached) && rd_ia(ia)) {
             if (ia & kIntHardRst) {
                 g_hr_latched = true;
                 if (attached) return Try::Abort;
@@ -88,7 +90,9 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
             }
         }
         std::uint8_t status1;
-        if (!rd(kStatus1, status1) || (status1 & kRxEmpty)) continue;
+        const bool got1 = rd_st1(status1);
+        if (g_vconn_fault != pd::VconnFault::None) return Try::Abort;
+        if (!got1 || (status1 & kRxEmpty)) continue;
 
         std::array<std::uint8_t, 3> pre;  // token, PD header
         if (!fifo_read(pre)) continue;
@@ -192,16 +196,16 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     wr(kControl0, kTxStart);
     bool sent = false, failed = false;
     const std::uint32_t t0 = systick::millis();
-    while (systick::millis() - t0 < timeout_ms && !failed && !rep.got) {
+    while (systick::millis() - t0 < timeout_ms && !failed && !rep.got && g_vconn_fault == pd::VconnFault::None) {
         delay_ms(2);
         std::uint8_t ia = 0;
-        if (rd(kInterruptA, ia)) {
+        if (rd_ia(ia)) {
             if (ia & kIntHardRst) g_hr_latched = true;
             if (ia & kIntTxSent) sent = true;
             if (ia & kIntRetryFail) failed = true;
         }
         std::uint8_t status1;
-        while (!failed && !rep.got && rd(kStatus1, status1) && !(status1 & kRxEmpty)) {
+        while (!failed && !rep.got && rd_st1(status1) && !(status1 & kRxEmpty)) {
             std::array<std::uint8_t, 3> pre;
             if (!fifo_read(pre)) break;
             const std::uint16_t h = std::uint16_t(pre[1] | (pre[2] << 8));
@@ -223,7 +227,7 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     K2LOG("[EMK] cable tx sop%d hdr 0x%04X id %d: %s%s\n", pp ? 2 : 1, header, int((header >> 9) & 7),
                 failed ? K2_P("RETRYFAIL (no GoodCRC)") : sent || rep.got ? K2_P("GoodCRC") : K2_P("no GoodCRC seen"),
                 rep.got ? K2_P(", answered") : "");
-    return !failed && (sent || rep.got);
+    return !failed && g_vconn_fault == pd::VconnFault::None && (sent || rep.got);
 }
 
 bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, void* ctx) {
@@ -238,6 +242,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         return false;
     }
     (void)confirmed;
+    g_vconn_fault = pd::VconnFault::None;   // this read's own trips only
     const bool tx_was_allowed = g_tx_allowed;
     g_tx_allowed = true;
     g_engine.reset_cable();
@@ -276,10 +281,11 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     std::size_t row = kNoAnswer;
     g_scan_id = 1;   // every scan request goes out as MessageID 0
     std::uint8_t orient = 0;
-    for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer; i++) {
+    for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer && g_vconn_fault == pd::VconnFault::None; i++) {
         row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
         orient = plan.steps[i].orientation;
     }
+    g_read_info.fault = g_vconn_fault;
     g_answered = emk_variant::answered_from(orient, row);
     if (g_answered.valid()) {
         K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_answered).c_str(),
@@ -371,6 +377,7 @@ void probe_set_modes(std::uint16_t m) {
 }  // namespace
 
 void self_power_early(bootmode::Mode mode, bool warm) {
+    bus_check();   // before the first chip access of this boot
 #ifndef K2_HOST_PINS
     reg::crm().APB2EN |= reg::Crm::APB2EN_GPIOC;
 #endif
@@ -515,6 +522,7 @@ bool init() {
     // Pinned / comeback boots use PD_RESET only and keep the switches closed throughout.
     cc_switches(false, g_pin_rd != 0 ? cc_mask() : std::uint8_t(0));
 
+    bus_check();   // a no-op after self_power_early() ran it
     if (!rd(kDeviceId, g_device_id)) {
         K2LOG("[FUSB302] ERROR: Failed to read DEVICE_ID\n");
         if (g_pin_rd == 0) cc_switches(false, cc_mask());
@@ -798,6 +806,7 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
     out.sw0 = sw0;
     out.sw1 = sw1;
     out.pc = probe_levels();
+    g_vconn_fault = pd::VconnFault::None;
     out.vconn_pc = std::uint8_t(a.vconn_pc & 6u);
     const auto note_vbus = [&](std::int32_t v) {
         if (v < 0) return;
@@ -817,8 +826,9 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
             const std::uint32_t el = systick::micros() - t0;
             if (el >= due) return true;
             service();
-            std::uint8_t s = 0;
-            bool up = rd(kStatus0, s) && raprobe::vbus_abort(-1, s);
+            std::uint8_t s = 0, ia = 0;
+            if (vconn_switch_on()) rd_ia(ia);   // service() reads INTERRUPTA only while attached: catch a latched VCONN trip here
+            bool up = (rd(kStatus0, s) && raprobe::vbus_abort(-1, s)) || g_vconn_fault != pd::VconnFault::None;
             if (!up && vbus_mv && el - checked >= 5000) {
                 checked = el;
                 const std::int32_t v = vbus_mv();
@@ -1983,6 +1993,8 @@ usblink::Raw usb_raw() { return g_engine.usb.raw(); }
 const pd::ExtInfo& ext() { return g_engine.ext; }
 bool cable_thunderbolt() { return g_engine.cable_thunderbolt(); }
 std::uint32_t rx_count() { return g_engine.caps.rx_count; }
+pd::fusberr::Counters error_counts() { return g_err.n; }
+pd::VconnFault vconn_fault() { return g_vconn_fault; }
 std::uint8_t device_id() { return g_device_id; }
 const pd::Contract& contract() { return g_engine.contract; }
 std::uint32_t request_period_ms() { return g_req_period_ms; }
@@ -1995,6 +2007,42 @@ void set_sop_prime_hook(SopPrimeHook hook) {
 }
 
 namespace detail {
+
+// The chip's VCONN switch tripped (overcurrent) or the die overheated while VCONN was on: open the switch now (the chip opened
+// it already on OCP; the register still says closed), note why for the cable read and the VCONN_Swap role, count and log it.
+// The one boot check of the fast bus timing, before the first access that matters: reads DEVICE_ID twice (every bit of the
+// address and register bytes must go through, or the read is a NAK or another register), then writes 0xAA and 0x55 to MASK
+// and reads each back (alternating SDA levels, both edges), and restores MASK (it holds no CC state; the chip latches its
+// interrupt bits whatever it says). Any failure drops the bus to the old timing and logs it once. A chip that fails at the
+// slow timing too is not a timing fault: the bus stays Fast and init() reports the chip.
+namespace {
+bool bus_probe() {
+    std::uint8_t id = 0, again = 0, mask = 0, back = 0;
+    if (!rd(kDeviceId, id) || id == 0 || id == 0xFF || !rd(kDeviceId, again) || again != id || !rd(kMask, mask)) return false;
+    bool ok = true;
+    for (const std::uint8_t pattern : {std::uint8_t(0xAA), std::uint8_t(0x55)}) ok = wr(kMask, pattern) && rd(kMask, back) && back == pattern && ok;
+    return wr(kMask, mask) && ok;
+}
+}  // namespace
+
+void bus_check() {
+    if (i2c::fusb_speed() != i2c::FusbSpeed::Unchecked) return;
+    i2c::set_fusb_speed(i2c::FusbSpeed::Fast);
+    if (bus_probe()) return;
+    i2c::set_fusb_speed(i2c::FusbSpeed::Slow);
+    if (!bus_probe()) { i2c::set_fusb_speed(i2c::FusbSpeed::Fast); return; }
+    K2LOG("[FUSB302] I2C fast timing failed its check, slow timing in use\n");
+}
+
+void vconn_trip(pd::VconnFault f) {
+    if (f == pd::VconnFault::None) return;
+    wr(kSwitches0, std::uint8_t(g_sw0 & ~(kVconnCc1 | kVconnCc2)));
+    g_vconn_fault = f;
+    g_vconn_tripped = true;
+    g_err.trip(f);
+    if (f == pd::VconnFault::OverTemp) K2LOG("[PD] VCONN OVRTEMP: PD chip overtemp, VCONN off\n");
+    else K2LOG("[PD] VCONN OCP: VCONN overcurrent, VCONN off\n");
+}
 
 void rebase_far_sink() {
     g_requests_base = g_engine.contract.requests;
@@ -2012,7 +2060,7 @@ void apply_rd() {
     if (g_rd_start) lines |= pd::key_rd_lines(emkra::run_rd_lines(g_ra, down, g_active_cc), g_pin_rd, g_active_cc);
     if (g_lh) lines = 0;
     std::uint8_t vconn = 0;
-    if (g_vconn_applied) {
+    if (g_vconn_applied && !g_vconn_tripped) {   // a trip keeps the switch open until vconn_sync() drops the role
         const std::uint8_t other_bit = g_active_cc == 1 ? 2 : 1;
         if (!(lines & other_bit)) vconn = g_active_cc == 1 ? kVconnCc2 : kVconnCc1;
     }

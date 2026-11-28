@@ -139,6 +139,9 @@ SopPrimeHook g_sop_prime_hook = nullptr;
 pd::Vconn g_vconn;
 bool g_vconn_applied = false;
 bool g_vconn_give = false;
+pd::fusberr::Tracker g_err;
+pd::VconnFault g_vconn_fault = pd::VconnFault::None;
+bool g_vconn_tripped = false;
 bool g_ra = false;
 emkra::Refuse g_ra_refused = emkra::Refuse::None;
 bool g_ra_run = false;
@@ -323,6 +326,30 @@ K2_HOT bool wr(Reg r, std::uint8_t v) {
     return ok;
 }
 K2_HOT bool rd(Reg r, std::uint8_t& v) { return i2c::read_reg(Bus::Fusb, kAddr, r, v); }
+// The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
+// bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
+K2_HOT bool vconn_switch_on() { return (g_sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
+K2_HOT bool rd_int(std::uint8_t& v) {
+    if (!rd(kInterrupt, v)) return false;
+    g_err.interrupt(v);
+    return true;
+}
+K2_HOT bool rd_ia(std::uint8_t& v) {
+    if (!rd(kInterruptA, v)) return false;
+    g_err.interrupta(v);
+    if ((v & pd::fusberr::kIntaOcpTemp) && vconn_switch_on()) {
+        std::uint8_t s1 = 0;
+        rd(kStatus1, s1);   // which of the two (plain rd: no second trip from this read)
+        vconn_trip(pd::fusberr::vconn_fault(true, true, s1));
+    }
+    return true;
+}
+K2_HOT bool rd_st1(std::uint8_t& v) {
+    if (!rd(kStatus1, v)) return false;
+    g_err.status1(v);
+    if ((v & (pd::fusberr::kSt1Ocp | pd::fusberr::kSt1OvrTemp)) && vconn_switch_on()) vconn_trip(pd::fusberr::vconn_fault(true, false, v));
+    return true;
+}
 K2_HOT bool fifo_read(std::span<std::uint8_t> out) { return i2c::read(Bus::Fusb, kAddr, kFifos, out); }
 K2_HOT std::uint8_t tx_sop_token(std::span<const std::uint8_t> stream) {
     if (stream.size() >= 4 && stream[2] == 0x1B && stream[3] == 0x1B) return 0xC0;
@@ -335,7 +362,7 @@ K2_HOT bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> ob
 K2_HOT void flush_fifos() { wr(kControl0, kTxFlush); flush_rx(); }
 K2_HOT void clear_irqs() {
     std::uint8_t i = 0, a = 0, b = 0;
-    rd(kInterrupt, i); rd(kInterruptA, a); rd(kInterruptB, b);
+    rd_int(i); rd_ia(a); rd(kInterruptB, b);
     if (a & kIntHardRst) g_hr_latched = true;
     pdtrace::irq(a, b, i);
 }
@@ -384,7 +411,7 @@ HeldRx g_rx_held;
 // `peek` goes false, since nothing behind a held frame may be read before it.
 K2_HOT bool rx_ack_peek(std::uint8_t sent_id, bool& peek) {
     std::uint8_t status1;
-    if (!rd(kStatus1, status1) || (status1 & kRxEmpty)) return false;
+    if (!rd_st1(status1) || (status1 & kRxEmpty)) return false;
     peek = false;
     HeldRx f;
     if (!fifo_read(f.pre)) { flush_rx(); return false; }   // a half-read frame leaves the FIFO misaligned
@@ -445,7 +472,7 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
     while (std::uint32_t(systick::micros() - g_tx_start_us) < kWaitUs) {
         systick::delay_us(250);
         std::uint8_t ia = 0;
-        if (!rd(kInterruptA, ia)) continue;
+        if (!rd_ia(ia)) continue;
         last_ia |= ia;
         if (ia & kIntHardRst) { g_hr_latched = true; res = pdtrace::TxResult::Timeout; break; }
         if (ia & kIntTxSent) { ok = true; res = pdtrace::TxResult::TxSent; break; }
@@ -507,7 +534,7 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         delay_ms(1);
         waited = t + 1;
         std::uint8_t ia = 0;
-        if (!rd(kInterruptA, ia)) continue;
+        if (!rd_ia(ia)) continue;
         last_ia |= ia;
         if (ia & kIntHardRst) g_hr_latched = true;
         if (ia & kIntTxSent) { ok = true; res = pdtrace::TxResult::TxSent; break; }
@@ -518,11 +545,18 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         if (peek && t >= 1 && t < 8 && rx_ack_peek(sent_id, peek)) { ok = true; res = pdtrace::TxResult::RxGoodCrc; break; }
     }
     g_tx_timed_out = res == pdtrace::TxResult::Timeout;
-    pdtrace::tx_result(res, std::uint32_t(waited), last_ia);
+    if (g_tx_timed_out) g_err.tx_timeout();
     // A timeout (neither TXSENT nor RETRYFAIL seen) is ambiguous: the source may have GoodCRC'd it (the black box showed
     // exactly that after a Get_Source_Cap_Extended). Reusing the id then makes the source drop our next message as a
     // retransmission (GoodCRC, no Accept), so only a RETRYFAIL keeps the id.
-    if (ok || res == pdtrace::TxResult::Timeout) g_msg_id = (g_msg_id + 1) & 7;
+    if (ok || g_tx_timed_out) g_msg_id = (g_msg_id + 1) & 7;
+    // Failed: one INTERRUPT read, on this path only, tells a frame the chip never sent (I_COLLISION: CC was busy) from one that
+    // went out unacknowledged. The trace says so; the id rule and the caller's result stay as they were.
+    if (!ok && !(last_ia & kIntHardRst)) {
+        std::uint8_t irq = 0;
+        if (rd_int(irq) && (irq & pd::fusberr::kIntCollision)) res = pdtrace::TxResult::Collision;
+    }
+    pdtrace::tx_result(res, std::uint32_t(waited), last_ia);
     K2LOG("[TX] type %d header 0x%04X len %d: %s\n", m.header & 0x1F, header, m.len,
                 ok ? "GoodCRC" : "no GoodCRC");   // k2-plain: hot path
     K2LOG("[PD] t=%u TX type %d id %d specrev-field %d: %s (%d ms)\n", unsigned(systick::millis()), m.header & 0x1F,
@@ -958,6 +992,10 @@ void vconn_force_off(pd::VconnWhy why) {
 // Follows g_vconn: switches VCONN on / off. It goes only onto the line opposite the active one (the captive plug's other CC),
 // only with a contract-less-safe line state: the other net must read like an Rp (above 2.0 V), not an Rd / Ra, and no sink inline.
 K2_HOT void vconn_sync(std::uint32_t now) {
+    if (g_vconn_tripped) {   // the chip's switch tripped (vconn_trip opened it): the role ends with the reason
+        g_vconn_tripped = false;
+        if (g_vconn_applied) vconn_force_off(g_vconn_fault == pd::VconnFault::OverTemp ? pd::VconnWhy::OverTemp : pd::VconnWhy::Ocp);
+    }
     const bool want = g_vconn.want_on();
     if (want && !g_vconn_applied) {
         std::uint16_t c1 = 0, c2 = 0;
@@ -1303,7 +1341,7 @@ K2_HOT void service() {
         std::uint8_t ia = 0;  // a hard reset from the source shows up here, or was latched by an earlier clear_irqs() / transmit() read
         bool hard_reset = false;
         if (g_active_cc != 0) {
-            if (rd(kInterruptA, ia) && (ia & kIntHardRst)) { hard_reset = true; pdtrace::irq(ia, 0, 0); }
+            if (rd_ia(ia) && (ia & kIntHardRst)) { hard_reset = true; pdtrace::irq(ia, 0, 0); }
             if (g_hr_latched) hard_reset = true;
         }
         g_hr_latched = false;
@@ -1338,7 +1376,7 @@ K2_HOT void service() {
             // A frame transmit() took out of the FIFO comes first (rx_ack_peek), then the FIFO.
             const bool held = g_rx_held.valid;
             std::uint8_t status1;
-            if (!held && (!rd(kStatus1, status1) || (status1 & kRxEmpty))) break;
+            if (!held && (!rd_st1(status1) || (status1 & kRxEmpty))) break;
             g_rx_nonempty = true;
             g_last_rx_ms = systick::millis();
             std::uint32_t edge_us = 0;

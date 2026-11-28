@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Bit-banged I2C masters on GPIOB. Two buses, both plain register-level GPIO toggling:
-//   Fusb: PB10 SCL / PB11 SDA, open drain with external pull-ups, ~400 kHz, clock stretching.
+//   Fusb: PB10 SCL / PB11 SDA, open drain with external pull-ups, clock stretching. Timed to the chip's 1 MHz fast-mode-plus
+//         limits (i2c_timing.hpp, about 700 kHz in practice); the slow fallback is the old ~350 kHz.
 //   Ina:  PB8  SCL / PB9  SDA, push-pull, SDA turned into a pull-up input to read; ~200 kHz.
 // Register accesses are one transaction each: [S addr+W reg {data|Sr addr+R data}* P].
 #pragma once
@@ -30,6 +31,17 @@ bool probe(Bus bus, std::uint8_t dev);
 // address bytes go out in the write phase that precedes the repeated start; there is no data byte and no way to send one.
 // False on a NACK of the address or of a word byte.
 bool read_word(Bus bus, std::uint8_t dev, std::span<const std::uint8_t> word, std::span<std::uint8_t> out);
+
+// Bus errors since boot, per bus (saturating): NACKs of write() / read() (probe()'s expected NACKs are not counted) and clock
+// stretches that outlasted the wait (the slave held SCL low).
+struct Stats { std::uint16_t nacks = 0, stretch_timeouts = 0; };
+Stats stats(Bus bus);
+
+// The Fusb bit timing. Unchecked (the fast timing) from init() until the FUSB302 driver's boot check has run: it sets Fast, or
+// Slow (the old timing) after a NAK or a read-back mismatch. The values go to the remote readout.
+enum class FusbSpeed : std::uint8_t { Unchecked = 0, Fast = 1, Slow = 2 };
+void set_fusb_speed(FusbSpeed s);
+FusbSpeed fusb_speed();
 
 inline bool write_reg(Bus bus, std::uint8_t dev, std::uint8_t reg, std::uint8_t val) {
     return write(bus, dev, reg, {&val, 1});

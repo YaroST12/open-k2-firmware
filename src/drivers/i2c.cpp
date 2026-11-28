@@ -5,6 +5,7 @@
 #include "k2/drivers/i2c.hpp"
 
 #include "k2/core/hot.h"
+#include "k2/drivers/i2c_timing.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/regs.hpp"
 #include "k2/drivers/systick.hpp"
@@ -26,7 +27,16 @@ constexpr Lines kLines[] = {
 };
 constexpr const Lines& lines(Bus b) { return kLines[static_cast<unsigned>(b)]; }
 
-// Half-bit delay. Ina: SysTick-timed 2 us (~200 kHz). Fusb: ~30 nops, about 400 ns.
+Stats g_stats[2];
+FusbSpeed g_fusb_speed = FusbSpeed::Unchecked;   // Slow: the old timing (the FUSB302 driver's boot check sets it, or init() when the DWT does not count)
+
+// Core cycle counter (DWT): the Fusb bit delay is measured in real cycles, not counted in loop passes.
+constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt = 0xE0001004;
+K2_HOT inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+K2_HOT void count(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
+
+// Half-bit delay. Ina: SysTick-timed 2 us (~200 kHz). Fusb: at least timing::kHalfBitCycles core cycles (i2c_timing.hpp proves
+// it meets the chip's 1 MHz fast-mode-plus limits); slow fallback: the old 30-pass nop loop.
 K2_HOT void half_bit(Bus bus) {
     if (bus == Bus::Ina) {
         const std::uint32_t start = systick::ticks();
@@ -34,14 +44,21 @@ K2_HOT void half_bit(Bus bus) {
         while (systick::ticks() - start < kHalfBitTicks) {}
         return;
     }
-    for (volatile int i = 0; i < 30; i++) __asm volatile("nop");
+    if (g_fusb_speed == FusbSpeed::Slow) {
+        for (volatile int i = 0; i < int(timing::kSlowPasses); i++) __asm volatile("nop");
+        return;
+    }
+    const std::uint32_t start = cyc();
+    while (cyc() - start < timing::kHalfBitCycles) {}
 }
 
 K2_HOT void scl_high_stretch(Bus bus) {
     const Lines& l = lines(bus);
     l.scl.set();
     if (!l.open_drain) return;  // push-pull SCL cannot be stretched
-    for (std::uint32_t timeout = 1000; !l.scl.read() && --timeout;) __asm volatile("nop");
+    std::uint32_t timeout = 1000;
+    while (!l.scl.read() && --timeout) __asm volatile("nop");
+    if (timeout == 0) count(g_stats[static_cast<unsigned>(bus)].stretch_timeouts);
 }
 
 // Ina only: SDA is a push-pull output; to read or to receive an ACK it becomes an input with
@@ -152,6 +169,11 @@ void recover(Bus bus) {
 
 void init() {
     crm().APB2EN |= Crm::APB2EN_GPIOA | Crm::APB2EN_GPIOB;
+    *reinterpret_cast<volatile std::uint32_t*>(kDemcr) |= 1u << 24;   // TRCENA
+    *reinterpret_cast<volatile std::uint32_t*>(kDwtCtrl) |= 1u;       // CYCCNTENA
+    const std::uint32_t a = cyc();
+    for (volatile int i = 0; i < 16; i++) {}
+    if (cyc() == a) g_fusb_speed = FusbSpeed::Slow;   // a counter that does not run would hang every delay: keep the old loop
 
     // PB14 (BACK button) is not touched here: Pin::mode only rewrites its own nibble.
     for (const Pin& pin : {p::ina_scl, p::ina_sda}) pin.mode(Mode::OutPp50);
@@ -170,6 +192,7 @@ K2_HOT bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const s
     bool ok = select_register(bus, dev, reg);
     for (std::size_t i = 0; ok && i < data.size(); i++) ok = write_byte(bus, data[i]);
     stop(bus);
+    if (!ok) count(g_stats[static_cast<unsigned>(bus)].nacks);
     return ok;
 }
 
@@ -181,8 +204,13 @@ K2_HOT bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uin
     }
     for (std::size_t i = 0; ok && i < out.size(); i++) out[i] = read_byte(bus, i + 1 < out.size());
     stop(bus);
+    if (!ok) count(g_stats[static_cast<unsigned>(bus)].nacks);
     return ok;
 }
+
+Stats stats(Bus bus) { return g_stats[static_cast<unsigned>(bus)]; }
+void set_fusb_speed(FusbSpeed s) { g_fusb_speed = s; }
+FusbSpeed fusb_speed() { return g_fusb_speed; }
 
 // Cold: the EEPROM lab access only (K2_EEPROM_READ, and the acknowledge polling of K2_EEPROM_CAL_CLEAR). Unused, the linker drops them.
 bool probe(Bus bus, std::uint8_t dev) {

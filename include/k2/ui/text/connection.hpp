@@ -40,13 +40,15 @@ inline constexpr const char *kChipSilent = K2_P("CHIP, NO ANSWER"),  *kChipSilen
 inline constexpr const char *kNoChip = K2_P("NO CHIP FOUND"),        *kNoChipL = K2_P("Plain cable, no e-marker");
 inline constexpr const char *kNoCable = K2_P("NO CABLE"),            *kNoCableL = K2_P("Charger plugged in direct");
 inline constexpr const char *kNoCableRead = K2_P("NO CABLE READ"),   *kNoCableReadL = kCableNoneL;
+// A read the PD chip cut (its VCONN switch tripped): the band says CABLE NOT READ, the line why (k2/pd/cable_fact.hpp names).
+inline constexpr const char *kVconnOcpL = K2_P("VCONN overcurrent"),  *kChipHotL = K2_P("PD chip overtemp");
 
 inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse, kCrossed, kFlip, kAsleep, kWaiting, kDualRole, kNoCharger, kDevInUse,
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
 inline constexpr const char *kLines[] = {kOffersNoneL, kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
                                          kDevInUseL, kDualRoleSinkL, kNoDevDirectL, kNoDevViaL, kNoDevL, kCableInUseL, kCableViaL,
-                                         kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL};
+                                         kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
 
 // ---- no PD this attach: the band, one line, then the measured rows ---------------------------------------------------

@@ -2251,6 +2251,10 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
     if (f.cable_fact == cablefact::Fact::ChipSilent) {
         sl.head.put(K2_P("Silent chip"));
         sl.add("CHIP", Ident::Warn);
+    } else if (f.cable_fact == cablefact::Fact::VconnOcp || f.cable_fact == cablefact::Fact::ChipHot) {
+        sl.head.put(K2_P("Not read"));   // the PD chip cut VCONN: the reason in caution ink
+        sl.line2_warn = true;
+        sl.line2.put(f.cable_fact == cablefact::Fact::VconnOcp ? text::conn::kVconnOcpL : text::conn::kChipHotL);
     } else if (f.topo == raguard::Topology::DirectReceptacle) {
         sl.head.put(K2_P("No cable"));
         sl.line.put(text::conn::kNoCableL);

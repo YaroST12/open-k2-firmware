@@ -24,6 +24,10 @@ int main() {
         CHECK_EQ(value_of(cc, kControl3), 0x07);
         CHECK_EQ(value_of(cc, kSwitches1) & kAutoCrc, 0);   // passive: no GoodCRC from us
         CHECK_EQ(value_of(cc, kSwitches0) & kSw0PullDowns, 0);   // passive: no Rd (plain boot)
+        // Written explicitly, never trusted from reset (the two datasheet revisions disagree on their reset values):
+        CHECK_EQ(value_of(cc, kControl2), 0x02);   // TOGGLE off, MODE 01 (00 is "do not use")
+        CHECK_EQ(value_of(cc, kControl4), 0x00);   // TOG_EXIT_AUD off
+        CHECK_EQ(value_of(cc, kOcpReg), 0x0D);     // VCONN OCP 600 mA: 800 mA range, 6/8
         CHECK_EQ(int(passive_config(cc).back().reg), int(kReset));          // PD_RESET comes last
         CHECK_EQ(int(passive_config(cc).back().value), 0x02);
     }
