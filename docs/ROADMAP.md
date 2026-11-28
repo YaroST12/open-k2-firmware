@@ -1582,6 +1582,14 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Not reproduced: the warm `--cable vendor:2` run that stopped "VBUS over the limit" before the Hard Reset family (full-run host test with a vendor pick passes); an overvoltage stop now logs
   `[PDSPEC] overV site= ph= vbus= limit= cable=` to name the guard. Check on K2: Xiaomi 55 W bank, `pd-spec start --confirm --cable vendor:2` warm on the top port and `--cable epr` with the real
   EPR cable on the bottom port; replug after an unplug mid-run and read a contract without a reboot.
+- **PD Spec: warm START and a source that stays dark after the Ra blink** (`k2/pdspec-wake`, host tests and ARM build only, **not HW verified**; Xiaomi 55 W bank, 1.3.0-455). The warm
+  re-attach (Ra mode on an attached source) switched the bank's output off and the wait ended "no PD source" (CC1 1338 mV, CC2 1353 mV, VBUS 4 mV); a plain `pd attach` (Rd, no Ra) woke it at once.
+  Done: (1) the wait tries one wake, `kStartWakeAfterMs` = 1500 after the blink while VBUS is down and no caps are in: `Ui::wake_source(true)` (the run owner's seam: no survey, no re-read) =
+  the CC cycle (~200 ms in the main loop), Ra and spoof armed through it. **Whether that wakes the bank is unknown**: the host stub wakes on it by construction, and the existing 1 s Rd-off retry
+  (Ra kept) did not wake it. (2) A warm wait that gives up or gets BACK with the source still dark leaves the K2 as `pd attach` does (`unit_attach(false)`: one plain Rd, no Ra, forced line and
+  spoof freed), so the bank comes back instead of both CCs sitting at its Rp (test_fusb302_scan: the end state on the fake chip). A cold wait is unchanged; wait lengths are the charger test's.
+  Tests: test_ui_pdspec_session (dark until woken, deaf source gives up and is re-attached, BACK while dark, cold wait has no wake). Check on K2: bank awake on the top port, `pd-spec start --confirm
+  --cable vendor:2`: Waiting, then the run (result cable id 5) or "no PD source" with the bank alive afterwards; read `[PDSPEC] source dark` / `source left dark` in the log.
 - **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
   two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
   Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the

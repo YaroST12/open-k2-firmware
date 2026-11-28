@@ -1744,6 +1744,40 @@ void test_ra_run_release_keeps_ra_until_a_real_detach() {
     CHECK_EQ(g_pin[0], false);
 }
 
+// A PD Spec warm START that gives up on a source the Ra blink left dark (hardware 2026-11-28, both CCs at the source's Rp): the
+// give-up's calls (the run's Rd and Ra go, the forced line is freed, then the plain attach `pd attach` presents) leave PC13 low,
+// the Ra mode off and a plain Rd on, and the attach scan free: the source's Rp on the line the Ra mode had forced out attaches.
+void test_dark_source_giveup_restores_the_plain_sink() {
+    reset_world();
+    fusb302::init();
+    g_reg[0x40] = 0x00;
+    for (int i = 0; i < 40; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(fusb302::ra_set(true), true);                   // the warm re-attach: Ra on, forced to CC2
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // the source stays dark: nothing attaches
+    CHECK_EQ(g_pin[0], true);
+    g_log.clear();
+    fusb302::set_run_owner(false);                           // the give-up, as PdSpecSession::wait_poll does it
+    fusb302::rd_for_run(false);
+    fusb302::ra_set(false);
+    fusb302::set_force_line(0);
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::ra_active(), false);
+    CHECK_EQ(g_pin[0], false);
+    CHECK_EQ(fusb302::rd_for_run_on(), true);
+    int last_rd = -1;
+    for (const std::string& e : g_log) if (e.rfind("W 02=", 0) == 0) last_rd = std::stoi(e.substr(5), nullptr, 16) & 3;
+    CHECK_EQ(last_rd > 0, true);                             // a plain Rd on, never a floating line
+    g_reg[0x40] = 0x20;                                      // the woken source's Rp on CC1: the forced line would have ignored it
+    for (int i = 0; i < 100 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(int(fusb302::active_cc()), 1);
+    g_reg[0x40] = 0x00;
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    fusb302::rd_for_run(false);
+}
+
 void test_ra_mode_refusals_and_explicit_off() {
     reset_world();
     fusb302::init();
@@ -6007,6 +6041,7 @@ int main() {
     test_tx_holds_another_frame_from_the_rx_fifo_for_service();
     test_ra_mode_holds_pc13_high_with_rd_on_cc2_only();
     test_ra_mode_refusals_and_explicit_off();
+    test_dark_source_giveup_restores_the_plain_sink();
     test_ra_takes_over_a_finished_runs_leftover_contract();
     test_ra_take_over_after_a_spoofed_run_with_unit_cycles();
     test_ra_run_release_keeps_ra_until_a_real_detach();

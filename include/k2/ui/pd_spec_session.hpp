@@ -156,6 +156,7 @@ private:
     void cable_real(std::uint8_t id);   // the physical cable's e-marker when one was read, else a 3 A / 20 V one, under this id
     bool spoofed() const { return cable_id_ >= pdspec::kCable5A && cable_id_ <= pdspec::kCableVendor; }   // an identity this tool presented
     void drop_cable();      // the spoof this tool armed goes off again
+    void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
@@ -171,6 +172,7 @@ private:
     std::uint16_t run_no_ K2_BSS_INIT(0);
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
+    bool wait_blink_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it dark) / the wake went out
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint8_t wait_opts_ K2_BSS_INIT(0);
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.

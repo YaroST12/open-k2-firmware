@@ -811,6 +811,8 @@
   "814": "[FUSB] bus=%s nack=%u nackfail=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u\n",
   "815": "[PDSPEC] cable not presented: %u\n",
   "816": "[PDSPEC] cable not presented: %s\n",
-  "817": "[PDSPEC] overV site=%u ph=%u vbus=%u limit=%u cable=%u\n"
+  "817": "[PDSPEC] overV site=%u ph=%u vbus=%u limit=%u cable=%u\n",
+  "818": "[PDSPEC] source dark after the re-attach (VBUS %d mV): waking it\n",
+  "819": "[PDSPEC] source left dark: plain Rd attach\n"
  }
 }
