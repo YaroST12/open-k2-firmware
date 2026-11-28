@@ -74,6 +74,7 @@ private:
 
     bool on_review(Event e);
     bool on_results(Event e);
+    bool share();                                  // Long OK on Results: the QR record
     bool on_detail(Event e);
 
     static void result_row_fn(void *ctx, int index, kit::ResultRowSpec &out);

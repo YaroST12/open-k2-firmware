@@ -51,7 +51,7 @@ class Golden(unittest.TestCase):
     def test_every_fixture_present(self):
         self.assertEqual(set(FIX), {"boot", "identity", "emk_plain", "emk_rows", "pdcaps_spr", "pdcaps_epr", "card",
                                     "log", "loop", "battery", "emk_rows_lz", "card_lz", "emk_rows_v2", "card_v2",
-                                    "card_deep_v2", "card_mi_v2"})
+                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1"})
 
     def test_decode_joins_the_golden_record(self):
         for name, fx in FIX.items():
@@ -655,6 +655,46 @@ class Fields(unittest.TestCase):
         self.assertEqual(r["curve"][0], {"t_s": 0, "phase": 0, "mv": 5000, "ma": 2000})
         self.assertEqual(r["curve"][-1]["phase"], 1)
         self.assertEqual(r["curve"][-1]["ma"], -1600)
+
+    def test_pdspec(self):
+        # tests/test_qrshare_records.cpp pdspec_result_v2(): a dense run, EPR cable, revision 3.2, two notes, the EPR AVS cells skipped
+        self.assertEqual(len(FIX["pdspec"]["parts"]), 2)
+        r = self.rec("pdspec")
+        self.assertEqual((r["version"], r["end"], r["unconfirmed"]), (2, "done", False))
+        m = r["meta"]
+        self.assertEqual((m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]), (4, 5000, 50000, "3.2", 2))
+        self.assertEqual(len(r["checks"]), 48)
+        self.assertEqual(r["tally"], {"pass": 25, "fail": 7, "skip": 15, "unverified": 0, "pending": 1})
+        by = {c["key"]: c for c in r["checks"]}
+        self.assertEqual((by["rise_time"]["verdict"], by["rise_time"]["fails"], by["rise_time"]["n"]), ("fail", 12, 31))
+        for c in r["checks"]:   # the penalty is weight x fails, on what was measured
+            self.assertEqual(c["penalty"], c["weight"] * c["fails"] if c["verdict"] not in ("pending", "skip") else 0, c["key"])
+        self.assertGreater(by["rise_time"]["penalty"], 0)
+        self.assertEqual(by["overshoot"]["text"], "not seen")   # an unseen value reads as such, not as a number
+        g = {x["group"]: x for x in r["groups"]}
+        self.assertEqual(list(g), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"])
+        self.assertEqual((g["Caps"]["notes"], g["Fixed"]["fail"], g["EPR AVS"]["skip"]), (2, 1, 7))
+        self.assertEqual(g["Fixed"]["worst"]["label"], "Rise time")
+        self.assertEqual(sum(x["penalty"] for x in g.values()), sum(c["penalty"] for c in r["checks"]))
+        self.assertIn("cable: EPR 50V 5A", r["text"])
+        self.assertEqual(self.rec("pdspec"), q.decode_pdspec(FIX["pdspec"]["record"]))
+
+    def test_pdspec_v1_record_still_decodes(self):
+        # the 41-cell form (a run from before the EPR AVS family): the seven last cells read pending, no cable, no revision
+        r = self.rec("pdspec_v1")
+        self.assertEqual((r["version"], r["end"]), (1, "done"))
+        self.assertEqual(r["meta"]["cable_text"], "unset")
+        self.assertEqual(r["meta"]["revision_text"], "not heard")
+        self.assertEqual(len(r["checks"]), 48)
+        self.assertEqual([c["verdict"] for c in r["checks"][41:]], ["pending"] * 7)
+        self.assertEqual(r["tally"]["fail"], 7)
+
+    def test_pdspec_bad_records_are_refused(self):
+        rec = FIX["pdspec"]["record"]
+        for bad in (b"", rec[:10], rec[:-1], rec + b"\0", b"\x09" + rec[1:], rec[:1] + b"\x7f" + rec[2:]):
+            with self.subTest(bad[:12].hex()):
+                with self.assertRaises(q.QrError):
+                    q.decode_pdspec(bad)
 
 
 class LoopProbeFile(unittest.TestCase):

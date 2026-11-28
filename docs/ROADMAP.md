@@ -1209,6 +1209,12 @@ and the hardware check). A row leaves this list when its fix is merged and the h
 
 ## Specified work (not started)
 
+- **PD Spec self-powered: survive the reset and resume the skipped checks** (2026-11-29): a K2 powered by the charger under test skips the Hard Reset, Detach and keep-alive
+  checks ("self-powered") because cutting VBUS reboots it. Make the run survive: save the run state to flash before the cut, come back through the boot path, finish the
+  cut check from the saved state and resume the rest (the PD Stress reboot budget and resume is the pattern, `docs/PD_SPEC_CHECK.md` "Reboot budget and resume").
+- **PD Spec cable arming on an attached source** (2026-11-29): a source that already read the cable e-marker may not see an armed spoof without a re-attach, and `ra_set(true)`
+  can be refused while a contract exists; today the run leaves the cable rules off and says so. Decide: arm the spoof only, or also re-attach with Ra mode like the charger test.
+
 - **String packing (BPE-157 + `k2_strpack` section, 2026-11-24)**: replaced the parked `k2/strpack` dictionary+Huffman pilot (`PStr`/`Txt`, ~1.7 KB fixed overhead, ~140 cycles/char, +3.8 B/str callsite bloat) with byte-aligned, NUL-terminated recursive BPE-157 (`include/k2/core/strpack.hpp`, `src/core/strpack.cpp`, `include/k2/core/strpack_table.hpp`, `tools/strpack.py`, section `k2_strpack` in `link.ld`). `K2_P("...")` packs at compile time (optimal DP with first-byte bucketed rules, round-trip `static_assert`) and returns a plain `const char*`; low-level sinks (`gfx_text`, `gfx_text_rot`, `text_width`, `badge_text_bounds`, `fit_*`, `StrBufBase::put`, `Toast::show`, `diag::Out::s`/`cap`, `shell`/`shell_hw`, `fmt::vformat`, `logfmt::vencode`, `binlog`, `TextBuf`) detect packed pointers via `[__start_k2_strpack, __stop_k2_strpack)` (zero `Txt`/callsite type churn, ~24–28 cycles/char from Thumb-2 disassembly, 320 B table). Converted **1,362 unique literals** (`25,208 B` plain -> `15,094 B` packed + `320 B` table) across `diag`/`diag_screen`, `ui/text`, 19 UI `.cpp` files, `shell`/`shell_hw`/`lab`, `report_card_json`, `emjson`, `charger_test`, `drive`, `pd_interrogate`, `pd_sink`, plus trimmed `_sub_I_65535_0.0` (`2,064 -> 1,624 B`, `-440 B`) via `K2_BSS_ZERO`/`K2_BSS_INIT`: total net flash **`-5,556 B`** vs `7a3d0084` (`716,840 -> 711,284 B`, **`7,564 B` free** below `0x080B3000`; `303fab66` `-220 B` + `cc50dba3` `-4,380 B` + batch 3 `-956 B`; gate-verified including GCC & Clang ASan/UBSan, not verified on hardware).
 - **Code compaction Waves 1 & 2 (`k2/code-compact`, 2026-11-25, verified on hardware)**:
   - **Wave 1 (`a4ebb6ea`)**: deduplicated the 80-step VOOC wake burst tables (`fc_engine.cpp` / `svooc_trig.cpp` -> `fc::fill_vooc_burst`), added compile-time-sized `K2_PSV` + out-of-line `strpack::assign_sv` and `string_view` overloads (inlined `char_traits::length` `-1,872 B`), moved UI dirty-hash `mix_u32` / `pg::mix_*` out-of-line in `K2_HOT_BLOCK` with padding-free `mix_pod` structs (`ConnectionPage::update` `-440 B`, `mix_u32` inlined `1,146 -> 0 B`), trimmed `_sub_I_65535_0.0` (`1,624 -> 1,520 B`, `-104 B`) via `K2_BSS_ZERO`/`K2_BSS_INIT`, and de-templated `StrBuf<N>&` / `SmallField<N>::draw` helpers to `StrBufBase&` / `FieldBase` (`-1,360 B` net).
@@ -1547,6 +1553,16 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   The PDO order's "at" names the heard revision on a pass too (Python, web, site viewer; not the on-device detail). The EPR list of the
   desk charger was not captured: if it lists a 28 V above 3 A the ceiling still holds (SPR part only). Open: whether the 9 V Prog bar should
   stay a fail on a Managed port. Check on K2: the Baseus 140 W on an e-marker-less cable: `pdp_epr` passes, `pdp_pps` keeps the 9 V Prog fail.
+- **PD Spec engine, rules and result format for 1.4.0** (`k2/pdspec-rules`: ce70df5f, b62ae39d, dfe6abd8 and the QR record commit; host tests (default and `HOST_K2_SPECROWS=1`),
+  host tools, web node tests and ARM build only, **not HW verified**). SCE is final ("no SCE": the PDP rules skip on a PD 3 source, PD 2.0 on the PDOs); out-of-spec
+  good-to-have offers are notes, counted apart; the presented cable is an input (off, 3 A, 5 A, EPR 50V 5A default, vendor spoofs; an offer over a 3 A / no e-marker
+  cable fails, an EPR flag behind one is a note); an EPR-flagged source behind an EPR cable is asked EPR_Get_Source_Cap and `pdp_epr` judged on the real list; the EPR AVS
+  walk is its own family; a family mask (R2.0..R3.3 caps, Fixed, PPS, AVS, EPR AVS, Timeouts, Hard Reset) is an engine input; a self-powered K2 skips the VBUS-cutting checks
+  ("self-powered"). Result: `PSC3` blob, tool wire v2, 48 checks in 7 groups; `PSC1`/`PSC2`/wire v1 and old cards still decode (gold fixtures
+  `tests/fixtures/pdspec/`). The result shares through the single QR (type 9 PDS, Long OK on Results, 1-2 parts); `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
+  decoder show the per-family summary (counts, worst, penalty, notes, revision, cable). Not done here: the device UI for family / cable pick and the family
+  summary (a later branch; today's pages start every family on the EPR cable), warm-start cable arming (see Specified work). Check on K2: Tools > PD Spec on the
+  UGREEN X865 (`pd attach` first), Long OK on Results opens the share; `k2_remote pd-spec start --confirm --cable 3a` fails an offer over 3 A.
 - **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
   two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
   Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the

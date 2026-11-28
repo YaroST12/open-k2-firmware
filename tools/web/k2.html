@@ -2547,6 +2547,61 @@ var K2Proto = (function () {
              full20: version !== 1 && !!(b[15] & 1), tally: tally, checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null };
   }
+  // The PD Spec QR record (type PDS, the compact ToolResult of qrshare_records.hpp pdspec(); tools/pdspec_blob.py decode_tool_record is the
+  // reference): header ver, end | unconfirmed << 7, why, families u16, cable id, ma/50, mv/1000, revision, notes, cells; per cell code
+  // (verdict | skip << 3), and for a measured one fails, a presence byte (value, lo, hi zigzag LEB128; count LEB128; a, b) and the fields.
+  // The result has the checks / meta / tally / groups of a PSC3 decode, in the order of the tool's grid; cells the record lacks read pending.
+  var PDSPEC_REC_STEPS = { us: 100, mv: 10, ms: 1 }, PDSPEC_REC_UNSEEN = 32767;
+  function decodePdSpecRecord(b) {
+    if (b.length < 11) throw new FrameError("PD Spec record is " + b.length + " bytes");
+    var ver = b[0], endb = b[1], end = endb & 0x7F, n = b[10], at = 11;
+    if ((ver !== 1 && ver !== 2) || end >= CT_SPEC_ENDS.length || n > PDSPEC_TOOL_ORDER.length) throw new FrameError("not a PD Spec record");
+    var fams = u16(b, 3), why = b[2], endName = CT_SPEC_ENDS[end];
+    var leb = function () {
+      var v = 0, s = 0;
+      for (;;) {
+        if (at >= b.length || s > 28) throw new FrameError("PD Spec record is cut short");
+        var x = b[at++];
+        v += (x & 0x7F) * Math.pow(2, s);
+        if (!(x & 0x80)) return v;
+        s += 7;
+      }
+    };
+    var zig = function () { var v = leb(); return v % 2 ? -(v + 1) / 2 : v / 2; };
+    var byKey = {};
+    PDSPEC_CHECKS.forEach(function (d) { byKey[d.key] = d; });
+    var checks = PDSPEC_TOOL_ORDER.map(function (key, i) {
+      var d = byKey[key], code = 0, fails = 0, v = 0, lo = 0, hi = 0, cn = 0, ca = 0, cb = 0;
+      if (i < n) {
+        if (at >= b.length) throw new FrameError("PD Spec record is cut short");
+        code = b[at++];
+        if ((code & 7) !== 0 && (code & 7) !== 3) {
+          if (at + 2 > b.length) throw new FrameError("PD Spec record is cut short");
+          fails = b[at]; var f = b[at + 1]; at += 2;
+          if (f & 1) v = zig();
+          if (f & 2) lo = zig();
+          if (f & 4) hi = zig();
+          if (f & 8) cn = leb();
+          if (f & 16) ca = b[at++];
+          if (f & 32) cb = b[at++];
+        }
+      }
+      var verdict = pdSpecName(PDSPEC_VERDICTS, code & 7), measured = verdict !== "pending" && verdict !== "skip", step = PDSPEC_REC_STEPS[d.unit] || 1;
+      var side = function (r, high) { return r === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : r * step; };
+      return { key: key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight, verdict: verdict,
+               skip: verdict === "skip" ? pdSpecName(PDSPEC_SKIPS, (code >> 3) & 15) : null, n: cn, fails: fails,
+               penalty: d.inferred || !measured ? 0 : d.weight * fails,
+               worst: measured && cn ? (v === PDSPEC_REC_UNSEEN ? PDSPEC_NEVER : v * step) : null, lo: side(lo, false), hi: side(hi, true), a: ca, b: cb };
+    });
+    if (at !== b.length) throw new FrameError("PD Spec record has " + (b.length - at) + " bytes past its cells");
+    var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
+    checks.forEach(function (c) { tally[c.verdict]++; });
+    return { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
+             endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
+             meta: { families: fams, families_text: pdSpecFamText(fams), cable: b[5], cable_ma: b[6] * 50, cable_mv: b[7] * 1000,
+                     cable_text: pdSpecCableText(b[5], b[6], b[7]), revision: b[8], revision_text: pdSpecRevText(b[8]), notes: b[9] },
+             groups: pdSpecGroups(checks) };
+  }
   // A check's value in the K2's own words: us as ms with one decimal, ms, mV as V, a count.
   function pdSpecValue(unit, v) {
     if (v === null || v === undefined) return "-";
@@ -3294,7 +3349,7 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines

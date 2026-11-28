@@ -26,6 +26,7 @@
 #include <optional>
 #include <span>
 
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/pdspec/engine.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui_calc.hpp"
@@ -83,6 +84,8 @@ public:
     // The result blob (pdspec/result.hpp) from byte `off`; 0 when there is no result or `off` is past the end.
     std::size_t result_read(std::size_t off, std::span<std::uint8_t> out) const;
     std::uint16_t blob_len() const;
+    // The finished run as a PdSpec share record (qrshare_records.hpp pdspec()) into `out`; its length, 0 when there is no result or it does not fit.
+    std::size_t share_record(std::span<std::uint8_t> out) const;
 
     // The status the remote op serves.
     enum class State : std::uint8_t { Idle, Running, Finished };
@@ -146,6 +149,7 @@ private:
     void on_finish(pdspec::Stop why) override;
 
     pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);
+    specsec::ToolMeta meta() const;   // what the run was set up with and heard (the card's trailer, the share record's header)
     void present_cable();   // the picked cable as the source will see it (arms the spoof); cable_id_ 0 = nothing known
     void drop_cable();      // the spoof this tool armed goes off again
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }

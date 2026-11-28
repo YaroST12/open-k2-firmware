@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -319,6 +320,34 @@ test("pdspec: pdSpecRead gathers the chunks until the blob is whole", async () =
   assert.equal(r.checks.length, P.PDSPEC_CHECKS.length);
   assert.equal(sent.length, Math.ceil(blob.length / 48));
   assert.deepEqual(body(sent[1]), [2, 48, 0]);
+});
+
+// The PD Spec QR record (tests/fixtures/qrshare.tsv rows pdspec / pdspec_v1, the firmware's own bytes): the web decode against the host one.
+const qrFix = Object.fromEntries(readFileSync(path.join(here, "fixtures/qrshare.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#"))
+  .map((l) => l.split("\t")).map((c) => [c[0], c[3]]));
+const havePy = spawnSync("python3", ["-I", "-c", "pass"]).status === 0;
+for (const name of ["pdspec", "pdspec_v1"]) {
+  test(`pdspec: the QR record ${name} decodes on the web like on the host`, { skip: !havePy }, () => {
+    const py = spawnSync("python3", ["-I", "-c",
+      "import sys, json; sys.path.insert(0, sys.argv[1]); import pdspec_blob as p; print(json.dumps(p.decode_tool_record(bytes.fromhex(sys.argv[2]))))",
+      path.join(here, "../tools"), qrFix[name]], { encoding: "utf8" });
+    assert.equal(py.status, 0, py.stderr);
+    const want = JSON.parse(py.stdout), got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix[name], "hex")));
+    assert.deepEqual([got.version, got.end, got.why, got.unconfirmed], [want.version, want.end, want.why, want.unconfirmed]);
+    assert.deepEqual(got.meta, want.meta);
+    assert.deepEqual(got.tally, want.tally);
+    const pick = (c) => ({ key: c.key, verdict: c.verdict, skip: c.skip, n: c.n, fails: c.fails, penalty: c.penalty, worst: c.worst, lo: c.lo, hi: c.hi, a: c.a, b: c.b });
+    assert.deepEqual(got.checks.map(pick), want.checks.map(pick));
+    assert.deepEqual(got.groups.map((g) => [g.group, g.pass, g.fail, g.skip, g.notes, g.penalty]), want.groups.map((g) => [g.group, g.pass, g.fail, g.skip, g.notes, g.penalty]));
+    assert.equal(got.checks.length, 48);
+  });
+}
+test("pdspec: a cut or padded QR record is refused", () => {
+  const rec = Uint8Array.from(Buffer.from(qrFix.pdspec, "hex"));
+  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, 10)), /bytes/);
+  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
+  assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
+  assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([9, ...rec.slice(1)])), /not a PD Spec record/);
 });
 
 test("pdspec: formatting of a check's value, limit and origin", () => {

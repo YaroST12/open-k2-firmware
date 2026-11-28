@@ -18,6 +18,12 @@
 //            older entries were left out), base_ms u32 LE (uptime of the entry before the first one), now_ms u32 LE (uptime when
 //            the record was made), then whole K2LOG entries to the end (k2/core/binlog.hpp). The host picks the id -> format map of
 //            that git version (tools/logdb.json) and prints t=+<ms> lines.
+//   PdSpec   schema 1: one PD Spec run (specsec::ToolResult, k2/chargertest/spec_tool.hpp), compact: ver u8 (1 = the old 41-cell
+//            result, 2 = the 1.4 one), end u8 | unconfirmed << 7, why u8, families u16 LE, cable id u8, cable current u8 (50 mA),
+//            cable voltage u8 (V), revision heard u8 (major << 4 | minor), notes u8, n_cells u8, then per cell in kToolOrder: code
+//            u8 (verdict | skip << 3); a measured cell (not Skip or Pending) goes on with fails u8, a presence byte (bit0 value,
+//            1 lo, 2 hi, 3 n, 4 a, 5 b: set when not 0) and those fields in that order (value, lo, hi: zigzag LEB128, n: LEB128,
+//            a, b: one byte). The penalty is not carried (the reader takes weight x fails from its check table).
 //   LoopProbe schema 1: the loop probe record itself (k2/loopprobe/loop_probe.hpp encode(), 399 bytes); no builder here.
 //   Battery  schema 1: one battery recorder run as stored (k2/battery/battery.hpp encode(), 250 bytes); no builder here.
 //
@@ -56,6 +62,7 @@
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_steps.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/qrshare.hpp"
 
 namespace k2::qrshare::records {
@@ -112,6 +119,13 @@ std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::
 // The same, packing `rec` into its own front: the share record buffer holds the v2 record afterwards. Returns the new length.
 // (No block: a Deep card with one packs with pack_v2 into a buffer longer than the v1 record.)
 std::size_t pack_v2_in_place(Type type, std::span<std::uint8_t> rec);
+
+// A PD Spec run as a PdSpec record (schema 1): the meta, then `n_cells` cells of kToolOrder as `at(ctx, i)` gives them. 0 when `out` is
+// too small. (A function pointer, not a cell array: the caller keeps no 576 B of cells on its stack.)
+using CellAt = specsec::Cell (*)(const void* ctx, std::size_t i);
+inline constexpr std::size_t kMaxPdSpec = kMaxRecord;   // worst case: every cell measured with every field wide (4 parts)
+std::size_t pdspec(const specsec::ToolMeta& meta, specsec::End end, std::uint8_t why, bool unconfirmed, std::size_t n_cells, CellAt at,
+                   const void* ctx, std::span<std::uint8_t> out);
 
 // Worst-case v2 sizes (every field at its widest), for the one-code asserts in qrshare_link.hpp.
 consteval std::size_t card_v2_worst_bits() {

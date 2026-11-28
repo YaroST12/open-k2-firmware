@@ -16,6 +16,7 @@ struct TagRow { Type type; const char* tag; };
 constexpr TagRow kTags[] = {
     {Type::BootInfo, "BI"}, {Type::Emarker, "EMK"}, {Type::PdCaps, "PDC"}, {Type::Card, "CARD"}, {Type::Identity, "ID"},
     {Type::Log, "LOG"}, {Type::LoopProbe, "LOOP"}, {Type::Battery, "BATT"},
+    {Type::PdSpec, "PDS"},
 };
 
 int alphabet_index(char c) {

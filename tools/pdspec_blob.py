@@ -514,6 +514,87 @@ def decode_blob(b):
             "groups": group_summary(checks) if version >= 3 else None}
 
 
+def _leb(b, o):
+    v, s = 0, 0
+    while True:
+        if o >= len(b) or s > 28:
+            raise ValueError("PD Spec record is cut short")
+        x = b[o]
+        o += 1
+        v |= (x & 0x7F) << s
+        if not x & 0x80:
+            return v, o
+        s += 7
+
+
+def decode_tool_record(rec):
+    """The PD Spec QR record (type PDS, qrshare_records.hpp pdspec(): the compact form of specsec::ToolResult) as a dict of the shape
+    decode_blob gives for a PSC3 blob (meta, checks, tally, groups, the per-family summary), plus end / why / unconfirmed. A cell the
+    record has no entry for (the old 41-cell record has no EPR AVS cells) reads pending. The penalty is weight x fails, as the engine's.
+    Raises ValueError on a record that is not whole."""
+    b = bytes(rec)
+    if len(b) < 11:
+        raise ValueError(f"PD Spec record is {len(b)} bytes")
+    ver, endb, why, fams, cid, ma50, mv1000, rev, notes, n = struct.unpack_from("<BBBHBBBBBB", b, 0)
+    s, t, tt = section_tables(), load_tables(), tool_tables()
+    end = endb & 0x7F
+    if ver not in (1, 2) or end >= len(s["ends"]) or n > len(tt["order"]):
+        raise ValueError("not a PD Spec record (version, end or cell count out of range)")
+    end_name = s["ends"][end]
+    why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
+                _name(t["starts"], why) if end_name == "refused" else None)
+    by_key = {d["key"]: d for d in t["checks"]}
+    kidx = {d["key"]: j for j, d in enumerate(t["checks"])}
+    o, checks = 11, []
+    for i, key in enumerate(tt["order"]):
+        d = by_key[key]
+        code = fails = value = lo = hi = cn = a = bb = 0
+        if i < n:
+            if o >= len(b):
+                raise ValueError("PD Spec record is cut short")
+            code = b[o]
+            o += 1
+            if code & 7 not in (0, 3):   # not pending, not skip: the cell has its numbers
+                if o + 2 > len(b):
+                    raise ValueError("PD Spec record is cut short")
+                fails, f = b[o], b[o + 1]
+                o += 2
+                def zig(o):
+                    v, o = _leb(b, o)
+                    return (v >> 1) ^ -(v & 1), o
+                if f & 1: value, o = zig(o)
+                if f & 2: lo, o = zig(o)
+                if f & 4: hi, o = zig(o)
+                if f & 8: cn, o = _leb(b, o)
+                if f & 16: a, o = b[o], o + 1
+                if f & 32: bb, o = b[o], o + 1
+        verdict, skip = code & 7, (code >> 3) & 15
+        if verdict >= len(t["verdicts"]) or skip >= len(t["skips"]):
+            raise ValueError(f"PD Spec record cell {i} has an unknown verdict or skip reason")
+        vname = t["verdicts"][verdict]
+        measured = vname not in ("pending", "skip")
+        step = s["steps"].get(d["unit"])
+        deq = lambda r: NEVER if r == s["unseen"] else r * step if step else r
+        side = lambda r, high: (OPEN if high else -OPEN) if r == s["unseen"] else r * step if step else r
+        c = {"key": key, "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"], "verdict": vname,
+             "skip": t["skips"][skip] if vname == "skip" else None, "n": cn, "fails": fails,
+             "penalty": 0 if d["inferred"] or not measured else d["weight"] * fails,
+             "worst": deq(value) if measured and cn else None, "lo": side(lo, False), "hi": side(hi, True), "a": a, "b": bb}
+        c["text"] = cell_text(key, d["unit"], c["worst"], bb) if measured and cn else "-"
+        c["limit_text"] = fmt_limit(c) if measured and cn else None
+        c["at_text"] = fmt_at(kidx[key], c) if measured and cn else None
+        checks.append(c)
+    if o != len(b):
+        raise ValueError(f"PD Spec record has {len(b) - o} bytes past its cells")
+    meta = {"families": fams, "families_text": fam_mask_text(fams), "cable": cid, "cable_ma": ma50 * 50, "cable_mv": mv1000 * 1000,
+            "cable_text": cable_text(cid, ma50, mv1000), "revision": rev, "revision_text": rev_text(rev), "notes": notes}
+    tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
+    d = {"version": ver, "end": end_name, "why": why_text, "unconfirmed": bool(endb & 0x80), "tally": tally, "checks": checks,
+         "meta": meta, "groups": group_summary(checks)}
+    d["text"] = render_record_text(d)
+    return d
+
+
 def fmt_value(unit, v):
     """A check's value in the K2's own words: us as ms with one decimal, ms, mV as V, a count."""
     if v is None:
@@ -614,6 +695,25 @@ def fmt_at(k, c, version=2, passes=None):
             kind = "avs" if c["key"].startswith(("avs_", "eavs_")) else "pps"
         return f"APDO {a & 15} {step_text(kind, (a >> 4) & 7)} {'down' if a & 0x80 else 'up'} to {c['b'] / 10:.1f} V"
     return f"PDO {c['a']}" if c["a"] else "the source"
+
+
+def render_record_text(d):
+    """The readable form of a decode_tool_record dict: header, the per-family summary, one line per measured check."""
+    tl, m = d["tally"], d["meta"]
+    pen = sum(c["penalty"] for c in d["checks"])
+    lines = [f"PD Spec run {d['end']}" + (f" ({d['why']})" if d["why"] else "") + (", return to 5 V not confirmed" if d["unconfirmed"] else ""),
+             f"score {pen} (0 = ideal)  pass {tl['pass']}  fail {tl['fail']}  skip {tl['skip']}  unverified {tl['unverified']}",
+             f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}"]
+    for g in d["groups"]:
+        w = g["worst"]
+        lines.append(f"  {g['group']:<8} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
+                     + (f" worst {w['label']}: {w['text']}" if w else ""))
+    for c in d["checks"]:
+        if c["verdict"] in ("pending", "skip"):
+            continue
+        lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
+                     f"fails {c['fails']:<3}" + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
+    return "\n".join(lines)
 
 
 def render_text(r):

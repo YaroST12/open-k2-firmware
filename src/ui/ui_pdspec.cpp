@@ -19,6 +19,7 @@
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/pd/transcap.hpp"
+#include "k2/ui/qrshare_records.hpp"
 #include "k2/ui/ui.hpp"
 
 namespace k2 {
@@ -442,8 +443,8 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     const report_card::Context cx = report_card::hw::context();
     seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
     report_card::set_auto_name(seed, mfr);
-    const specsec::ToolMeta meta{engine_->fam_mask(), cable_id_, cable_ma50_, cable_v_, engine_->heard_rev(), 0, 2};
-    const report_card::Err e = put_wire(seed, *engine_, meta);
+    const report_card::Err e = put_wire(seed, *engine_, meta());
+
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Failed;
     if (e == report_card::Err::Ok) card_no_ = seed.card_no;
@@ -462,6 +463,25 @@ void PdSpecSession::poll(std::uint32_t now_ms) {
 }
 
 // ---- result --------------------------------------------------------------------------------------------------------------------------
+
+specsec::ToolMeta PdSpecSession::meta() const {
+    return {engine_->fam_mask(), cable_id_, cable_ma50_, cable_v_, engine_->heard_rev(), 0, 2};
+}
+
+static specsec::Cell engine_cell(const void* ctx, std::size_t i) {
+    const auto& e = *static_cast<const pdspec::Engine*>(ctx);
+    const pdspec::Check c = specsec::kToolOrder[i];
+    return specsec::cell_of(c, e.agg(c));
+}
+
+std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
+    if (!engine_ || engine_->running()) return 0;
+    const auto stop = engine_->stop();
+    const bool cut = stop != pdspec::Stop::Done && stop != pdspec::Stop::None;
+    const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
+    return qrshare::records::pdspec(meta(), end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
+                                    specsec::kToolCells, engine_cell, &*engine_, out);
+}
 
 std::uint16_t PdSpecSession::blob_len() const {
     return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size())) : 0;

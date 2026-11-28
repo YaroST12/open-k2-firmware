@@ -52,6 +52,8 @@ constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",    
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::Timeout) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 constexpr const char *kNotSaved = K2_P("Not saved to card");
+constexpr const char *kNoShare = K2_P("Too big to share");
+static_assert(fits_px_p(kSmallAdvPx, kNoShare, kFooterTextPx), "the share footer is wider than the footer line");
 static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer is wider than the footer line");
 
 // Waiting: the checklist (as the charger test's) and the title.
@@ -639,7 +641,16 @@ bool PdSpecPage::on_detail(Event e) {
     return false;
 }
 
+// Long OK on Results: the run as a PD Spec QR record (the Share view opens on top).
+bool PdSpecPage::share() {
+    const std::size_t len = session().share_record(ctx_.ui->share_buffer());
+    if (len == 0) { say(kNoShare, kCaution); return true; }
+    ctx_.ui->open_share(qrshare::Type::PdSpec, qrshare::kSchemaPdSpec, "PD Spec", len, ctx_.now);   // k2-plain: share title is memcpy'd
+    return true;
+}
+
 bool PdSpecPage::on_event(Event e) {
+    if (stage_ == Stage::Results && e.button == Button::Ok && e.press == Press::Long) return share();
     if (e.press != Press::Short) return false;
     bool used = false;
     switch (stage_) {
