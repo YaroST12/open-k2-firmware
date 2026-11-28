@@ -5784,7 +5784,7 @@ static void running_states_in(uint8_t rot, bool no_reply) {
         if (g_stub.requests != last_req) { last_req = g_stub.requests; asked_at = t; }
     };
     unsigned done = 0;   // a bit per scene
-    unsigned unrated = 0, unrated_bad = 0;   // settled frames of a step with no announced limit; those whose limit cell shows ink
+    unsigned unrated = 0, unrated_bad = 0, unrated_groups = 0;   // settled frames of a step with no announced limit (their groups); those with ink in the limit cell
     const auto scene = [&](unsigned bit, const char* name, uint32_t& t) {
         if (done & bit) return;
         for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20);
@@ -5835,16 +5835,21 @@ static void running_states_in(uint8_t rot, bool no_reply) {
             if (lim.kind == runview::LimitKind::None && st.mv) scene(1u << 9, "no_rating", now);
         }
         // No placeholder for an absent limit (k2-micro-gui): a step with none (a UFCS / FCP / vendor 5 V baseline) leaves the cell
-        // blank. Pixel compare in rotation 0 (text_at maps rotation 0); the other rotations are the K2_DUMP renders.
-        if (rot == 0 && il == ct::Interlude::None && !live.active && lim.kind == runview::LimitKind::None && !ui.painting()) {
+        // blank. Pixel compare in the portrait rotations (text_at's coordinates); landscape is the K2_DUMP renders.
+        if (rot % 2 == 0 && il == ct::Interlude::None && !live.active && lim.kind == runview::LimitKind::None && !ui.painting()) {
             ++unrated;
+            unrated_groups |= 1u << unsigned(st.group);
             unrated_bad += !text_at(kLabelFont, runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv, runlay::kPhaseY, "         ", kDim);
         }
     }
     g_stub.fc_start_hook = nullptr; g_stub.fc_start_fail = 0;
-    std::printf("[running-states] rot %u%s: scenes 0x%03x, %u unrated frames, %u with a limit placeholder\n", unsigned(rot), no_reply ? " no reply" : "", done,
-                unrated, unrated_bad);
-    if (rot == 0 && !no_reply) CHECK_EQ(unrated > 0, true);
+    std::printf("[running-states] rot %u%s: scenes 0x%03x, %u unrated frames (groups 0x%03x), %u with a limit placeholder\n", unsigned(rot), no_reply ? " no reply" : "", done,
+                unrated, unrated_groups, unrated_bad);
+    if (!no_reply && rot % 2 == 0) {   // the UFCS and FCP 5 V baselines were among them
+        CHECK_EQ(unrated > 0, true);
+        CHECK_EQ(unrated_groups >> unsigned(ct::Group::Ufcs) & 1u, 1u);
+        CHECK_EQ(unrated_groups >> unsigned(ct::Group::Fcp) & 1u, 1u);
+    }
     CHECK_EQ(unrated_bad, 0u);
     if (no_reply) CHECK_EQ(done, 1u);
     else CHECK_EQ(done & 0x4FEu, 0x4FEu);   // every scene but the two the offer may not have (watts, no rating) came up
