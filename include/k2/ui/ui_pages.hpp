@@ -374,8 +374,6 @@ public:
     // PD Stress borrows the deep-sweep point buffer for its record (Runner::claim_sweep_record): empty while a test runs.
     std::span<int16_t> claim_record() { return runner_.claim_sweep_record(); }
     const charger_test::Runner& results() const { return runner_; }
-    void spec_apdo(pdspec::Check c, const pdspec::Meas& m) { runner_.spec_apdo(c, m); }
-    void spec_apdo_clear() { runner_.spec_apdo_clear(); }
     uint32_t selection_mask() const { return options_.selected; }
     // The PPS deep sweep's point count for the source in hand (the Tests-list line's count); 0 = no PPS APDO: the line is hidden.
     unsigned sweep_points() const;
@@ -481,14 +479,8 @@ private:
     void release(bool) override;
     uint8_t ceiling_start() override;   // svooc_trig::start with the Probe profile; 0 = running, else svooc::Refusal
     void ceiling_stop() override;
-    uint8_t spec_start() override;      // PdSpecSession::start_in_test; 0 = running, else pdspec::StartResult (255 = not built)
-    void spec_stop() override;
-    void spec_collect(specsec::Result&) override;
-    void spec_done(const specsec::Result&) override;   // the journal keeps the result (noted here, written by journal_pump)
     bool prog_begin(const charger_test::Step&) override;       // a Deep PPS / AVS hold starts: freeze the row's transition capture 400 ms on
     uint8_t prog_take(const charger_test::Step&) override;     // the frozen capture judged (progcheck::measure): the flag bits, 0 = clean or not measured
-    bool spec_move(const pdspec::ProgMove&, uint8_t) override;   // PdSpecSession::test_move for this run
-    bool spec_feeding() override;
     void legacy_only(bool) override;
     void pd_rescan() override;
     void detach() override;
@@ -557,7 +549,6 @@ public:
     uint16_t spec_rows_len() const;
     size_t spec_rows_read(uint16_t off, std::span<uint8_t> out) const;
 private:
-    uint32_t spec_live_run_ K2_BSS_INIT(0);            // the run whose spec result the PD spec engine still holds (spec_done); 0 = none
 #endif
     void arm_step(uint32_t now);
     void arm_abort();
@@ -753,7 +744,7 @@ private:
 #if K2_SPECROWS
     // The open check's per-transition rows: how many, where they start in the journal's file, the worst one, how many fail. Taken when the
     // stage opens (on_stage); n < 2 (one measurement, none, or no rows file) keeps the summary table.
-    struct SpecList { uint16_t n = 0, first = 0, fails = 0; uint8_t worst = 0; bool live = false; };
+    struct SpecList { uint16_t n = 0, first = 0, fails = 0; uint8_t worst = 0; };
     SpecList spec_list_{};
     void spec_list_load(int k);
     bool spec_list_row(int i, specsec::Row& r) const;   // specsec::Row: chargertest/spec_rows.hpp (included by the .cpp)

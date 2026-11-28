@@ -76,11 +76,12 @@ class K2Remote(unittest.TestCase):
 
     def test_now_ids_and_words(self):
         self.assertEqual((kr.CT_NOW_REQ, kr.CT_NOW_FIXED), (constexpr_u8("kChargerTestNowReq"), constexpr_u8("kChargerTestNowFixed")))
-        self.assertEqual(kr.CT_INTERLUDES, ["row"] + [n.lower() for n in enum_names(CT_HPP, "Interlude")[1:]])
-        self.assertEqual(kr.CT_SPEC_WHATS, [re.sub(r"(?<!^)(?=[A-Z])", "-", n).lower() for n in enum_names(CT_HPP, "SpecWhat")])
+        # "spec" (3) is the retired PD spec stage: the readers keep it so an older firmware's frame still decodes
+        self.assertEqual(kr.CT_INTERLUDES, ["row"] + [n.lower() for n in enum_names(CT_HPP, "Interlude")[1:]] + ["spec"])
 
     def test_states_cover_the_firmware_enum(self):
-        self.assertEqual(len(kr.TEST_STATES), len(enum_names(CT_HPP, "State")))
+        # the readers keep the retired "spec" state (11) for an older firmware's frame
+        self.assertEqual(len(kr.TEST_STATES), len(enum_names(CT_HPP, "State")) + 1)
 
     def test_guard_text(self):
         self.assertEqual(kr.CT_GUARD_REFUSAL, guard_text())
@@ -126,7 +127,7 @@ class K2Proto(unittest.TestCase):
         self.each(check)
 
     def test_states_cover_the_firmware_enum(self):
-        self.each(lambda js: self.assertEqual(len(js_strings(js, "TEST_STATES")), len(enum_names(CT_HPP, "State"))))
+        self.each(lambda js: self.assertEqual(len(js_strings(js, "TEST_STATES")), len(enum_names(CT_HPP, "State")) + 1))
 
     def test_builtin_cables_are_the_dialogs(self):
         self.each(lambda js: self.assertEqual(

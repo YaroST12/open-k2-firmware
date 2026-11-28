@@ -3313,22 +3313,10 @@ static void test_charger_test_now_wire() {
     check_bytes(r, 6, {0, 0, 0, 0, 0});
 
     using IL = k2::charger_test::Interlude;
-    using SW = k2::charger_test::SpecWhat;
-    f.test_results.interlude = uint8_t(IL::Spec); f.test_results.spec_pt = {SW::Pps, 2, 8020};
-    CHECK_EQ(run(f, request(0x0B, 41, {10}), r), 1);
-    check_header(r, 0x0B, 41, Status::Ok, 5 + 9);
-    check_bytes(r, 6, {3, uint8_t(SW::Pps), 2, 0x54, 0x1F});   // interlude what pos mv(8020)
-    const std::string_view pps = "PPS 8.02V";
-    for (size_t i = 0; i < pps.size(); ++i) CHECK_EQ(r[11 + i], uint8_t(pps[i]));
-
-    f.test_results.spec_pt = {SW::HardReset, 0, 0};
-    CHECK_EQ(run(f, request(0x0B, 42, {10}), r), 1);
-    check_header(r, 0x0B, 42, Status::Ok, 5 + 10);
-    CHECK_EQ(r[6 + 1], uint8_t(SW::HardReset));
-
-    f.test_results.interlude = uint8_t(IL::Ceiling); f.test_results.spec_pt = {};
+    f.test_results.interlude = uint8_t(IL::Ceiling);
     CHECK_EQ(run(f, request(0x0B, 43, {10}), r), 1);
     check_header(r, 0x0B, 43, Status::Ok, 5 + 13);
+    check_bytes(r, 6, {uint8_t(IL::Ceiling), 0, 0, 0, 0});   // interlude, then the retired what / pos / mv (the wire keeps their bytes: zero)
     const std::string_view cap = "SVOOC ceiling";
     for (size_t i = 0; i < cap.size(); ++i) CHECK_EQ(r[11 + i], uint8_t(cap[i]));
 

@@ -215,10 +215,10 @@ size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapsho
 
 size_t encode_charger_test_now(std::span<uint8_t> out, const ChargerTestSnapshot& s) {
     const auto il = static_cast<charger_test::Interlude>(s.interlude);
-    const auto name = il == charger_test::Interlude::None ? step_label::Text{} : step_label::interlude_label(il, s.spec_pt);
+    const auto name = il == charger_test::Interlude::None ? step_label::Text{} : step_label::interlude_label(il);
     if (out.size() < kChargerTestNowFixed + name.len) return 0;
     Writer w(out);
-    w.u8(s.interlude); w.u8(static_cast<uint8_t>(s.spec_pt.what)); w.u8(s.spec_pt.pos); w.u16(s.spec_pt.mv);
+    w.u8(s.interlude); w.u8(0); w.u8(0); w.u16(0);
     w.text(name.view());
     return w.size();
 }

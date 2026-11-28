@@ -126,8 +126,8 @@
 //                                    page is not on screen. Timers saturate at 65535.
 //                                    NOW, req 10 (one byte; BadArg on firmware without it): rsp interlude(1) what(1) pos(1)
 //                                    mv(2), then the Running header's name (0..13 chars). Inside an interlude (1 identity
-//                                    probe, 2 SVOOC ceiling, 3 PD spec stage) `current` is the next unit's row: this is the
-//                                    screen's own words and, for 3, its point (what: SpecWhat, pos, mv). 0 = a row runs.
+//                                    probe, 2 SVOOC ceiling; 3 was the retired PD spec stage) `current` is the next unit's row:
+//                                    this is the screen's own words. what, pos and mv are reserved (0). 0 = a row runs.
 //                                    START, req 4 flags(1): the device's own START after its confirmation (the same code path
 //                                    as the second OK on Review: preview / preflight, the Ra guard, the identity, the Rd and
 //                                    the Waiting stage; nothing is bypassed). It opens the charger-test page on Review with the
@@ -1032,13 +1032,12 @@ struct ChargerTestSnapshot {
     ctsweep::View sweep{}; // the finished sweep rows; a sweep row's wire detail byte is its recorded point count
     charger_test::Level level = charger_test::Level::Medium;   // the run in hand's level (wire: run_selected bits 28..29)
     uint8_t interlude = 0;           // charger_test::Interlude: what the K2 does between two rows (the screen's name, not index())
-    charger_test::SpecPoint spec_pt{};   // the PD spec stage's own point (Interlude::Spec)
 };
 inline ChargerTestSnapshot charger_test_snapshot(const charger_test::Runner& r,
                                                  uint32_t configured = charger_test::kAllAlgorithms, uint8_t stage = 0, uint8_t cursor = 0) {
     return {r.run_id(), r.revision(), static_cast<uint8_t>(r.state()),
             static_cast<uint8_t>(r.reason()), static_cast<uint8_t>(r.index()), r.steps(), r.evidence(), configured, stage, cursor,
-            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.spec_point()};
+            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude())};
 }
 constexpr uint8_t kChargerTestSchema = 1;
 constexpr size_t kChargerTestHeader = 15, kChargerTestRow = 16, kChargerTestPage = 2;
@@ -1090,8 +1089,8 @@ size_t encode_charger_test_view(std::span<uint8_t> out, const ChargerTestView&);
 // `0x0B req [4, flags]` START and `[5]` CANCEL (see the command table above).
 constexpr uint8_t kChargerTestStartReq = 4, kChargerTestCancelReq = 5;
 // `0x0B req [10]`: what the Running screen names right now. `current` (index) is the next unit's first row inside an interlude (the
-// identity probe, the SVOOC ceiling, the PD spec stage), so the reader needs the interlude's own words. rsp interlude(1)
-// (charger_test::Interlude, 0 = a row is running) what(1) (SpecWhat) pos(1) mv(2) then the name, the rest of the frame (at most
+// identity probe, the SVOOC ceiling), so the reader needs the interlude's own words. rsp interlude(1)
+// (charger_test::Interlude, 0 = a row is running) what(1) pos(1) mv(2) (reserved, 0: the retired PD spec stage's point) then the name, the rest of the frame (at most
 // step_label::kInterludeCells characters; empty for 0). An older firmware answers BadArg: the reader keeps the index.
 constexpr uint8_t kChargerTestNowReq = 10;
 constexpr size_t kChargerTestNowFixed = 5;

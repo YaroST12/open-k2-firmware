@@ -136,7 +136,6 @@ bool PdSpecSession::cable_5a() {
 bool PdSpecSession::capture_start(std::uint32_t post_us) {
     capture_stop();
     transcap::release_unkept();
-    if (test_run_) transcap::disarm_if_armed();
     if (transcap::active()) return false;
     if (transcap::arm() != transcap::ArmResult::Ok) return false;
     captured_ = true;
@@ -175,24 +174,18 @@ void PdSpecSession::on_item(sc::Family f, std::uint8_t idx, std::uint8_t total) 
 
 void PdSpecSession::on_note(const char* why) { K2LOG("[PDSPEC] note %s\n", why); }
 
-// A Deep run keeps each range's own spec cells in the charger test's evidence; a standalone run has no range rows.
-void PdSpecSession::on_apdo(sc::Check c, const sc::Meas& m) {
-    if (test_run_) ctx_.ui->charger_test_spec_apdo(c, m);
-}
-
 void PdSpecSession::on_finish(sc::Stop why) {
     const sc::Engine& e = *engine_;
     // The checks, the programmable passes and the caps note are in the blob only (`k2_remote pd-spec result`, report.txt): no log line
     // per check, for the flash budget of the K2_PDSPEC build.
     K2LOG("[PDSPEC] finish %s score=%u elapsed_ms=%u restore=%s\n", sc::stop_name(why), unsigned(e.score()),
           unsigned(e.elapsed_ms(0)), e.release_unconfirmed() ? K2_P("unconfirmed") : "5V");
-    save_ = !test_run_ && why == sc::Stop::Done ? Save::Pending : Save::None;
+    save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
     save_t_ = systick::millis();
     capture_stop();
     rd_off(false);   // the engine already put the Rd back; this only closes a gap the session still thinks open
     // Every end of a run comes through here, after the 5 V release. The run gives the line back the way the charger test does: the
     // sleeping-port wake may act again, and the run's Rd goes off (sink_release keeps the 5 V contract for its linger first).
-    if (test_run_) return;   // the charger test gives the line back when its run ends
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
 }
@@ -200,8 +193,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    epr_pos_ = 0;   // the standalone run sweeps the SPR windows only
-    const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20), false);
+    const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20));
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
 }
@@ -291,83 +283,11 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     }
 }
 
-sc::StartResult PdSpecSession::start_in_test(std::uint32_t now_ms, std::uint32_t run_id, const pd::Pdo* epr_avs, std::uint8_t epr_pos) {
-    const bool fed = run_id && run_id == fed_run_ && engine_ && test_run_ && !started();
-    if (!fed) ctx_.ui->charger_test_spec_apdo_clear();   // the fresh engine judges every range again
-    epr_avs_ = epr_avs ? *epr_avs : pd::Pdo{};
-    epr_pos_ = epr_avs ? epr_pos : 0;
-    return start_run(specsec::kFamilyMask, now_ms, sc::kOptEprAvs, true, fed ? covered_ : 0, fed);
-}
-
-// ---- the Deep run's own moves (prog_unify) ---------------------------------------------------------------------------------------------
-
-namespace {
-constexpr std::uint32_t kFeedWaitMs = 200;           // a freeze is one recorder sample away
-constexpr std::uint32_t kStampMatchUs = 20000;       // the sink's stamps are this capture's exchange (a keep-alive is seconds off)
-}  // namespace
-
-bool PdSpecSession::test_move(std::uint32_t run_id, const sc::ProgMove& mv, std::uint8_t flags, std::uint32_t now_ms) {
-    if (running() || feed_.pending || mv.pos >= sw_off_.size()) return false;
-    if (!engine_ || !test_run_ || fed_run_ != run_id || started()) {
-        pool_ = {};
-        engine_.emplace(static_cast<sc::Env&>(*this));
-        ctx_.ui->charger_test_spec_apdo_clear();
-        test_run_ = true;
-        fed_run_ = run_id;
-        covered_ = 0;
-        sw_off_ = {};
-        sw_ok_ = {};
-        feed_ = {};
-    }
-    feed_.mv = mv;
-    feed_.flags = flags;
-    feed_.t = now_ms;
-    // A range row's capture froze in its hold and stays the row's (it may keep it); a sweep or walk step's is still recording.
-    const transcap::State st = transcap::status().state;
-    if (mv.cls == sc::kSlam && st == transcap::State::Frozen) feed_.release = false;
-    else if (mv.cls != sc::kSlam && st == transcap::State::Armed && transcap::trigger(transcap::Reason::Manual, 1)) feed_.release = true;
-    else { feed_note(false); return false; }
-    feed_.pending = true;
-    return true;
-}
-
-void PdSpecSession::feed_take(std::uint32_t now_ms) {
-    const transcap::Rec* r = transcap::frozen();
-    if (!r) {
-        if (now_ms - feed_.t >= kFeedWaitMs) feed_note(false);
-        return;
-    }
-    bool judged = false;
-    const sc::Edges e = r->sample_count() > 1 ? sc::find_edges(*r, r->sample(0).t_us) : sc::Edges{};
-    if (e.accept) {
-        const sc::StepOut o = sc::analyze_step(*r, {e.accept_us, feed_.mv.from_mv, feed_.mv.to_mv});
-        sc::Snapshot s = snapshot();
-        if (!(s.accept_us & 1) || s.accept_us - e.accept_us + kStampMatchUs > 2 * kStampMatchUs) s.req_us = s.accept_us = s.ps_rdy_us = 0;
-        engine_->judge_test_move(feed_.mv, (feed_.flags & sc::kMoveChain) && feed_.last_ok, e, o, s);
-        judged = o.valid;
-    }
-    if (feed_.release) transcap::release_unkept();
-    feed_note(judged);
-}
-
-// The move is over (judged or not): the chain and the sweep's coverage follow it.
-void PdSpecSession::feed_note(bool judged) {
-    feed_.pending = false;
-    feed_.last_ok = judged;
-    const std::uint8_t p = feed_.mv.pos;
-    if (!(feed_.flags & sc::kMoveSweep)) return;
-    if (sw_off_[p] < 0xFF) { ++sw_off_[p]; if (judged) ++sw_ok_[p]; }
-    if (!(feed_.flags & sc::kMoveLast)) return;
-    if (sw_ok_[p] * 4u >= sw_off_[p] * 3u) covered_ = static_cast<std::uint16_t>(covered_ | 1u << p);
-    sw_off_[p] = sw_ok_[p] = 0;
-}
-
-sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts, bool in_test, std::uint16_t covered,
-                                         bool keep) {
+sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (running()) return sc::StartResult::Running;
     if (!ctx_.pm_online) return sc::StartResult::NoMonitor;
     // Refuse before the previous result is replaced: the engine's own checks come after the emplace.
-    if (const char* b = in_test ? nullptr : foreign_busy()) {
+    if (const char* b = foreign_busy()) {
         K2LOG("[PDSPEC] start refused: %s\n", b);
         return sc::StartResult::Busy;
     }
@@ -376,33 +296,25 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
     if (s.self_powered) return sc::StartResult::SelfPowered;
     if (!s.attached || !fusb302::caps().valid) return sc::StartResult::NoCaps;
     std::span<std::uint8_t> pool;
-    if (!in_test) {
-        const auto rec = ctx_.ui->charger_test_record();
-        if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
-    }
+    const auto rec = ctx_.ui->charger_test_record();
+    if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
     pool_ = pool;
-    if (!keep) engine_.emplace(static_cast<sc::Env&>(*this));
+    engine_.emplace(static_cast<sc::Env&>(*this));
     save_ = Save::None;
-    test_run_ = in_test;
-    fed_run_ = 0;
-    feed_.pending = false;
     cancel_asked_ = false;
     captured_ = false;
     rd_away_ = false;
-    const sc::StartResult r = engine_->start(now_ms, families, opts, covered);
+    const sc::StartResult r = engine_->start(now_ms, families, opts);
     if (r != sc::StartResult::Ok) {
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
         engine_.reset();
         pool_ = {};
-        test_run_ = false;
     } else {
-        if (!in_test) run_no_++;
+        run_no_++;
         const sc::Levels& L = engine_->levels();
         // (The move count is the host's to work out from the caps: sc::family_moves; not computed here, for the flash budget.)
         K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u cap_mv=%u\n", unsigned(engine_->families()),
               unsigned(L.n_fixed), unsigned(L.n_pps), unsigned(L.n_prog), unsigned(opts & sc::kOptFull20), unsigned(ctx_.cap_mv));
-        // A charger test owns the link and its Rd already; the engine only borrows them.
-        if (in_test) { update_footer(); return r; }
         // The run owns the link from here: a pd-reread attach it starts on is the run's, and the re-read's release must not fire
         // inside a step.
         fusb302::reread_take_over();
@@ -426,7 +338,7 @@ void PdSpecSession::cancel() {
 }
 
 void PdSpecSession::yield_record() {
-    if (engine_ && !test_run_ && !engine_->running()) {
+    if (engine_ && !engine_->running()) {
         engine_.reset();
         pool_ = {};
         if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
@@ -436,7 +348,7 @@ void PdSpecSession::yield_record() {
 // The finished run's section into the charger's card. The wire is built from the engine's aggregates into this frame (495 B) beside
 // the seed card, so nothing is kept between tries; a store that cannot write yet (link busy, arena held) is asked again next pass.
 void PdSpecSession::try_save(std::uint32_t now_ms) {
-    if (!engine_ || test_run_) { save_ = Save::None; return; }
+    if (!engine_) { save_ = Save::None; return; }
     if (now_ms - save_t_ > kSaveGiveUpMs) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return; }
     if (!report_card::hw::writable()) return;
     report_card::Card seed;   // out of line: the zeroed arrays
@@ -457,9 +369,8 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
 }
 
 void PdSpecSession::poll(std::uint32_t now_ms) {
-    if (feed_.pending) feed_take(now_ms);
     if (save_ == Save::Pending && !running()) try_save(now_ms);
-    if (engine_ && !test_run_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
+    if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
     if (waiting_) wait_poll(now_ms);
     if (running()) {
         if (!ctx_.pm_online || loopguard::locked()) cancel();   // no VBUS to judge by / the HID-cable loop 5 V lock
@@ -478,7 +389,7 @@ std::uint16_t PdSpecSession::blob_len() const {
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
     s.start = last_start_;
-    if (!started()) return s;   // none, or a Deep run's moves before its stage
+    if (!started()) return s;
     const sc::Engine& e = *engine_;
     s.state = e.running() ? State::Running : State::Finished;
     s.stop = static_cast<std::uint8_t>(e.stop());
@@ -523,7 +434,7 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
 
 void PdSpecSession::update_footer() {
     std::uint8_t kind = 0, fam = 0, item = 0, items = 0;
-    if (running() && !test_run_) {   // a test's section has no footer: the test page has its own
+    if (running()) {
         if (cancel_asked_) kind = 2;
         else {
             kind = 1;

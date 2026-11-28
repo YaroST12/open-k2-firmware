@@ -152,9 +152,7 @@ constexpr bool resume_wanted(bool back_held, bool gate_ready) { return !back_hel
 // Detach / Attach are the two ends of every unit (see Unit below); they replace the old Handover / Reattach states in the same numbering.
 // Ceiling = the SVOOC ceiling stage (svooc_ceiling.hpp): the guarded trigger runs in a Legacy unit after the VOOC family's
 // session was released, at 5 V, nothing drawn. Appended last so the earlier numbers (the wire, the journal) stay.
-// Spec = the PD spec stage of a Deep run (spec_section.hpp): the pdspec engine runs the no-load conformance checks on the Pd unit's
-// own link, at the end of the Pd unit, once its contract is released to 5 V.
-enum class State : uint8_t { Idle, Baseline, Requesting, Holding, Releasing, Done, Stopped, Unsafe, Detach, Attach, Ceiling, Spec };
+enum class State : uint8_t { Idle, Baseline, Requesting, Holding, Releasing, Done, Stopped, Unsafe, Detach, Attach, Ceiling };
 // Journal phase markers, reported through Env::phase() BEFORE the action they name. Handover = a Legacy attach begins (index of
 // the unit's first pending row): a power loss there is charged to the unit like one in a Request (kRebootBudget, then RebootLimit).
 enum class Phase : uint8_t { None, Request, Handover };
@@ -312,8 +310,6 @@ struct Options {
     // the guarded trigger asks the adapter 1.5 / 4 / 6.3 / 10.9 A (a protocol word, no load) and the highest ask it went on
     // under is the result. UsbA (the retired USB-A waiver, kept for the wire) runs as On: the inline latch only keeps certain evidence now.
     svooc_ceiling::Mode svooc_cap = svooc_ceiling::Mode::Off;
-    // The PD spec stage (spec_section.hpp): Deep only, like the SVOOC ceiling. Journaled in the meta byte (bit 5).
-    bool spec = false;
     // How thorough the run is (with_level). Medium is 0 on every wire (journal, remote status word, card), so data written before
     // the level existed reads as Medium.
     Level level = Level::Medium;
@@ -325,15 +321,15 @@ struct Options {
 //            (only when PDO 1 is EPR-capable; never an EPR entry). The legacy units keep their 5 V handshake row ("speaks it" /
 //            "no reply"); no sweeps, no SVOOC ceiling, no PdLow unit.
 //   Medium - the fixed levels, the PPS / AVS points, the legacy level steps; no deep sweeps, no SVOOC ceiling.
-//   Deep   - Medium plus the PPS and AVS deep sweeps over every APDO, the SVOOC ceiling stage and the PD spec stage (no-load
-//            conformance of the transitions and the PPS / AVS moves, one more section of the results).
+//   Deep   - Medium plus the PPS and AVS deep sweeps over every APDO and the SVOOC ceiling stage. (The PD spec checks are the
+//            Tools > PD Spec entry, not a stage of the charger test.)
 // The sweep flags stay their own switches afterwards (the Custom flow's sweep rows and the remote commands toggle them).
 // The SVOOC ceiling stage (the guarded trigger, VBUS up to the adapter's ceiling) is Deep only: Light and Medium stop at the
 // VOOC family's detection and its ident. Deep turns it on, keeping the mode the operator set (UsbA is the retired waiver and
 // runs as On).
 constexpr Options with_level(Options o, Level l) {
     o.level = l;
-    o.pps_sweep = o.avs_sweep = o.spec = l == Level::Deep;
+    o.pps_sweep = o.avs_sweep = l == Level::Deep;
     if (l != Level::Deep) o.svooc_cap = svooc_ceiling::Mode::Off;
     else if (o.svooc_cap == svooc_ceiling::Mode::Off) o.svooc_cap = svooc_ceiling::Mode::On;
     return o;
@@ -359,32 +355,9 @@ struct Step {
     uint32_t pdo = 0;
 };
 static_assert(sizeof(Step) == 20, "Step must stay free of padding holes: kMaxSteps copies live in the Runner");
-// What the PD spec stage's engine is on, for the page only (Input::spec_pt): a level of the offer list (pos = its PDO position,
-// mv = the level asked), a Hard Reset family point, or none. The plan's index sits on the next unit in the stage, so the page
-// reads this instead of the plan there.
-enum class SpecWhat : uint8_t { None, Fixed, Pps, Avs, HardReset };
-struct SpecPoint {
-    SpecWhat what = SpecWhat::None;
-    uint8_t pos = 0;
-    uint16_t mv = 0;
-    uint8_t item = 0, items = 0;   // the engine's item in its family and the family's count (the phase line's "Spec n/N")
-};
-// A stage that is no plan row: the identity probe after the first Pd unit, the SVOOC ceiling, the PD spec stage. The page, the remote
-// and the run log name what the stage is doing instead of the plan row the index stands on.
-enum class Interlude : uint8_t { None, Probe, Ceiling, Spec };
-// The step a level point stands for (a plan row's words and chip kind: PD / PPS / AVS / EPR). Not a plan row: nothing reads its verdict.
-constexpr Step spec_step(const SpecPoint& p) {
-    Step s;
-    s.pos = p.pos; s.mv = p.mv;
-    s.verdict = Verdict::Running;
-    switch (p.what) {
-    case SpecWhat::Pps: s.algorithm = Algorithm::Pps; break;
-    case SpecWhat::Avs: s.algorithm = p.pos >= 8 ? Algorithm::EprAvs : Algorithm::SprAvs; break;
-    case SpecWhat::Fixed: s.algorithm = p.mv > 20000 ? Algorithm::Epr : Algorithm::Pd3Fixed; break;
-    default: s.mv = 0; break;   // a reset or none: no level, no chip
-    }
-    return s;
-}
+// A stage that is no plan row: the identity probe after the first Pd unit and the SVOOC ceiling. The page, the remote and the run log
+// name what the stage is doing instead of the plan row the index stands on.
+enum class Interlude : uint8_t { None, Probe, Ceiling };
 // True while `s` is the step-walk row of its APDO and still in flight (the planner marks it with kDetailStepWalk).
 constexpr bool is_step_walk(const Step& s) {
     return s.group == Group::Pd && (kPpsAlgorithms & bit(s.algorithm)) && s.detail == kDetailStepWalk &&
@@ -398,13 +371,6 @@ constexpr bool is_sweep(const Step& s) {
 // re-announced after it against the list before it (mi_unlock::diff); each raised or new PDO then gets a mode row right behind it,
 // asking that PDO at its new level (mi_unlock::test_point) like any PD row. Both ride Step::hunt (journal bit 4, Step stays 20 B).
 constexpr bool is_mi_chain(const Step& s) { return s.group == Group::Pd && s.hunt && s.pos == 0; }
-// The EPR AVS APDO a run reached (a row of it ran: EPR entered, the cable fit): the PD spec stage sweeps it too, though the live list
-// loses it at EPR exit. nullptr = none.
-constexpr const Step* reached_epr_avs(std::span<const Step> steps) {
-    for (const Step& s : steps)
-        if (s.algorithm == Algorithm::EprAvs && s.pos >= 8 && s.pdo && s.verdict != Verdict::Skip) return &s;
-    return nullptr;
-}
 constexpr bool is_mi_mode(const Step& s) { return s.group == Group::Pd && s.hunt && s.pos != 0; }
 // The window a row's VBUS is judged in, as bounds (mV, both inclusive): what in_pass_band checks and the Running graph draws.
 // from_mv: VBUS when the level was asked (0 = unknown; a programmable row asked down keeps the unloaded ceiling); prev_mv: the
@@ -478,9 +444,6 @@ struct Input {
     uint8_t svooc_asks = 0;    // the asks answered so far
     uint16_t svooc_vmax_mv = 0;   // the highest VBUS the trigger saw (svooc::Report::vbus_max_mv)
     uint16_t svooc_last_ms = 0;   // the adapter's last edge, ms after the wake (svooc::Log::last_edge_ms)
-    // The PD spec stage: the pdspec engine is still running (Env::spec_start was accepted and it has not finished).
-    bool spec_running = false;
-    SpecPoint spec_pt;   // the engine's live point while spec_running (Env owner copies it each poll)
     // D+/D- are free for the ceiling stage's trigger: no owner holds them and they sit at the passive idle (the trigger's own
     // start check, svooc_trig::lines_free()). False for 500 ms after a legacy session's release (the engine's 0 V discharge).
     bool lines_free = true;
@@ -570,13 +533,12 @@ struct Summary {
     uint8_t total = 0, runnable = 0, skipped = 0;
     uint16_t max_mv = 0;
     uint32_t estimate_ms = 500;
-    uint8_t spec_checks = 0;   // the PD spec stage's checks (specsec::kCells; 0 = no stage: not Deep, no PD unit, or not built)
     Reason refusal = Reason::None;
     uint16_t refusal_mv = 0;   // the measured VBUS (mV) behind a Release / WrongVoltage refusal (0 = none)
 };
 // The source list a count assumes before any charger has answered: a typical SPR charger (5 / 9 / 12 / 15 / 20 V fixed, two PPS ranges).
 pd::SourceCaps nominal_caps();
-// How many tests a run of `o` would make: the rows that run plus the spec stage's checks, the Review's "N run". Without a source list
+// How many tests a run of `o` would make: the rows that run, the Review's "N run". Without a source list
 // (caps.valid false) it plans the nominal one, so the count still scales with the depth.
 unsigned planned_tests(const pd::SourceCaps&, Options, Input);
 const char* explanation(const Step&);
@@ -730,27 +692,12 @@ struct Env {
     // ceiling_stop ends it (idempotent, the exit watch follows). The stage reads the rest from Input::svooc.
     virtual uint8_t ceiling_start() { return 255; }
     virtual void ceiling_stop() {}
-    // The PD spec stage (spec_section.hpp). spec_start starts the pdspec engine on the live link (the transitions and PPS / AVS
-    // families, specsec::kFamilyMask): 0 = started, else the refusal (pdspec::StartResult, never 0), 255 = no engine on this build.
-    // spec_stop asks it to end in order (the keep-alives back, the source released to 5 V; idempotent). spec_collect reads the
-    // finished run into `r`: the cells, how it stopped and whether the return to 5 V was confirmed; a run still going (the Runner's
-    // abandon after the grace) is ended hard first. Input::spec_running says it is over.
-    virtual uint8_t spec_start() { return 255; }
-    virtual void spec_stop() {}
-    virtual void spec_collect(specsec::Result& r) { (void)r; }
-    // The stage's result is final (called once, before the source is released to 5 V): the journal keeps it.
-    virtual void spec_done(const specsec::Result& r) { (void)r; }
     // The Deep PPS / AVS transition check (prog_check.hpp). prog_begin: the hold of a fixed programmable row begins; the page freezes the
     // capture of the row's own Request (false = none: not recording, or another tool owns it). prog_take: the hold ended, the capture
     // is read and its findings come back as progcheck::Flag bits (0 = clean, or nothing could be measured). Only a begin that said
     // true is followed by a take; both before the row is recorded, so the page can still release the capture with the row.
     virtual bool prog_begin(const Step&) { return false; }
     virtual uint8_t prog_take(const Step&) { return 0; }
-    // A Deep run's own PPS / AVS moves feed the PD spec stage still ahead, so it sweeps no APDO twice. spec_move offers the move the
-    // recorder holds (pdspec::MoveFlag bits; false = not taken); spec_feeding stays true until the stage's engine has judged it, and
-    // the Runner asks for nothing new meanwhile.
-    virtual bool spec_move(const pdspec::ProgMove& mv, uint8_t flags) { (void)mv; (void)flags; return false; }
-    virtual bool spec_feeding() { return false; }
 protected:
     ~Env() = default;
 };
@@ -909,7 +856,7 @@ public:
     ctsweep::Depth sweep_depth() const { return opts_.sweep_depth; }   // the step of the run in hand (the card names it)
     Level level() const { return opts_.level; }   // the level of the run in hand (started or restored)
     uint8_t reattach_count() const { return reattach_; }   // how many times the run went through the planned re-attach
-    [[gnu::noinline]] bool busy() const { return (state_ >= State::Baseline && state_ <= State::Releasing) || state_ == State::Unsafe || state_ == State::Detach || state_ == State::Attach || state_ == State::Ceiling || state_ == State::Spec; }
+    [[gnu::noinline]] bool busy() const { return (state_ >= State::Baseline && state_ <= State::Releasing) || state_ == State::Unsafe || state_ == State::Detach || state_ == State::Attach || state_ == State::Ceiling; }
     // The page scans for the source's Rp while a unit attaches (the main loop's own scan is too slow for a fast announcer).
     bool attaching() const { return state_ == State::Attach; }
     State state() const { return state_; }
@@ -918,7 +865,7 @@ public:
     // nothing heavy then (a full LCD redraw is 100-200 ms, a littlefs erase masks interrupts). Baseline, Releasing, the unit
     // attach / detach states and the end of the run are the gaps in which that work is done. Derived from the state: no storage.
     // The SVOOC ceiling stage counts: its wire is timed in the main loop too, and a littlefs erase masks interrupts.
-    bool quiet() const { return state_ == State::Requesting || state_ == State::Holding || state_ == State::Ceiling || state_ == State::Spec; }
+    bool quiet() const { return state_ == State::Requesting || state_ == State::Holding || state_ == State::Ceiling; }
     // Nothing may paint at all: a row is in flight AND the fast-charge engine is inside a window that only the main loop serves
     // (`engine_window` = fctrig::paint_critical(): the HVDCP handshake pulses, the VOOC receive slices, the UFCS handshake, the
     // vivo UART frames; the LCD idle hook serves the PD engine, the UFCS Ping..Keep exchange and the transition capture, so those
@@ -942,23 +889,15 @@ public:
     // The PD spec stage per PPS / AVS APDO (the range rows' spec cells), folded live from the engine's programmable measurements
     // (Env::on_apdo); clear = the engine started again from nothing. Beside Evidence, not in it: a snapshot copies Evidence on the stack.
     const specsec::Apdos& spec_apdo() const { return spec_apdo_; }
-    void spec_apdo(pdspec::Check c, const pdspec::Meas& m) { spec_apdo_.add(c, m); }
-    void spec_apdo_clear() { spec_apdo_ = {}; }
     void spec_apdo_restore(const specsec::Apdos& a) { spec_apdo_ = a; }   // after restore(): the journal's ranges
     size_t index() const { return index_; }
     bool probing() const { return probe_ == Probe::Closing || probe_ == Probe::Running; }   // the identity-probe window (Baseline state)
     Interlude interlude() const {
-        return state_ == State::Spec ? Interlude::Spec : state_ == State::Ceiling ? Interlude::Ceiling : probing() ? Interlude::Probe : Interlude::None;
+        return state_ == State::Ceiling ? Interlude::Ceiling : probing() ? Interlude::Probe : Interlude::None;
     }
     // The step the Running grid window rests on: the plan row in flight, or in an interlude the last row done (the index stands on the
-    // next unit's first row in the probe and the spec stage, on the finished row in the ceiling), and in the spec stage the last level
-    // the engine was on, so a Hard Reset point (which has no cell) leaves the window where the previous point had it.
+    // next unit's first row in the probe, on the finished row in the ceiling).
     Step window_step() const;
-    // The point the PD spec stage's engine is on: none outside the stage. Not a plan change (no revision bump, no journal write).
-    SpecPoint spec_point() const { return state_ == State::Spec ? spec_pt_ : SpecPoint{}; }
-    // The level point may be judged: it settled the way a row does (the contract Ready on its level and VBUS in its band, vSrcNew, for
-    // the row's 500 ms, or the row's 12 s Requesting timeout passed). A small move along a PPS / AVS series keeps it (a sweep's rule).
-    bool spec_settled() const { return state_ == State::Spec && spec_settled_; }
     std::span<const Step> steps() const { return {steps_.data(), count_}; }
     uint32_t hold_left_ms(uint32_t now) const;
     // The pass window of the row in flight with the rail it is asked from (pass_band), at the level the Request out asks (a walk
@@ -1082,16 +1021,6 @@ private:
     bool ceil_cycled_ K2_BSS_INIT(false);   // that Rd cycle ran: an attach after it that never sees VBUS is a lost source (poll_attach)
     uint8_t ceil_why_ K2_BSS_INIT(0);   // the Runner's own guard that stopped the trigger, as a svooc::Abort (0 = the trigger's own end)
     uint32_t ceil_ms_ K2_BSS_INIT(0), ceil_stop_ms_ K2_BSS_INIT(0), ceil_low_ms_ K2_BSS_INIT(0);
-    // The PD spec stage: begun by next() at the end of the Pd unit (after its contract is released, at a settled 5 V), ended by
-    // poll_spec(). One stage per run; a resumed run never repeats it (its result is journaled).
-    bool spec_wanted() const;
-    bool begin_spec(const Input&);   // false = the stage did not start (refused): the run goes on
-    [[gnu::noinline]] void poll_spec(const Input&, uint32_t gap);
-    void end_spec(const Input&, specsec::End);
-    bool spec_pending_ K2_BSS_INIT(false), spec_done_ K2_BSS_INIT(false), spec_stopping_ K2_BSS_INIT(false), spec_fault_ K2_BSS_INIT(false);
-    bool spec_settled_ K2_BSS_INIT(false);   // the level point has settled the way a row does (spec_settled())
-    SpecPoint spec_pt_ K2_BSS_ZERO, spec_hold_ K2_BSS_ZERO;   // spec_hold_: the last level point of the stage
-    uint32_t spec_ms_ K2_BSS_INIT(0), spec_stop_ms_ K2_BSS_INIT(0);
     Env& env_;
     Evidence evidence_;
     specsec::Apdos spec_apdo_{};
@@ -1154,7 +1083,7 @@ private:
     // (sweep_scan_); the first finding is stepped back from once per row (sweep_ref_), the located fold goes into the row's summary.
     ctsweep::Plan sweep_plan_ K2_BSS_ZERO;
     uint16_t sweep_pts_ K2_BSS_INIT(0), sweep_prev_mv_ K2_BSS_INIT(0), sweep_prev_lv_ K2_BSS_INIT(0), sweep_resume_mv_ K2_BSS_INIT(0);
-    bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false), sweep_fed_ K2_BSS_INIT(false);   // sweep_fed_: the last move went to the spec stage
+    bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false);
     pd::TrackScan sweep_scan_;
     ctsweep::Refiner sweep_ref_;
     ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
@@ -1279,9 +1208,6 @@ private:
     bool needs_load(const Input&) const;
     bool prog_wanted(const Step&) const;       // a fixed PPS / AVS row of a run with the Deep checks on (Options::pps_sweep / avs_sweep)
     bool prog_on_ K2_BSS_INIT(false);          // the row in flight asked for a transition capture at its hold's start (Env::prog_begin said yes)
-    bool spec_feed(const Input&, const Step&, int from_mv, int to_mv, uint8_t cls, uint8_t flags);   // true: wait, the stage takes the move
-    uint32_t feed_ms_ K2_BSS_INIT(0);          // a move was handed to the spec stage, which is still judging it (0 = none)
-    uint16_t prog_from_mv_ K2_BSS_INIT(0);     // the row's Request came from this set point of its own APDO (0 = from another level)
     enum class Probe : uint8_t { Off, Pending, Closing, Running } probe_ K2_BSS_INIT(Probe::Off);
     uint32_t probe_ms_ K2_BSS_INIT(0);
     Options opts_{};
