@@ -129,6 +129,7 @@ struct UiContext {
         } pdstress;
         struct PdSpec {                                   // Tools > PD Spec: which result the page has closed
             std::uint16_t closed_run K2_BSS_INIT(0);      // PdSpecSession::run_no() of the result last closed (the page opens Results for a newer run)
+            std::uint16_t open_card K2_BSS_INIT(0);       // "Last result": the card whose PD SPEC section the Cards page opens on (its enter() takes and clears it)
         } pdspec;
         std::array<uint8_t, bench::kPlaces> place_sel K2_BSS_ZERO;  // each place's last action: repeating a job is OK, OK, OK
         uint8_t link_tab K2_BSS_INIT(0);                  // Link: the card (conn::Tab) last left, which the ring rebuilds on

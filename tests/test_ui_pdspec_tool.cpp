@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/qrshare.hpp"
@@ -358,6 +359,28 @@ void settle(Ui &ui) {
     for (int more = 0; more < 40 && ui.painting(); ++more) run(ui, 20);
 }
 
+void seed_section(std::uint32_t fp, const char *name);
+
+// Review with the "Last result" row: a short name (it shows in the tail) and the 20-character worst case (only the note has it).
+void test_dump_last_result() {
+    if (!std::getenv("K2_DUMP")) return;
+    const char *names[2] = {"Anker IQ4", "Worst case 20 chars"};
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        for (int n = 0; n < 2; n++) {
+            fixture();
+            stub_cards_reset();
+            seed_section(0x1000 + n, names[n]);
+            std::unique_ptr<Ui> h; Ui &ui = boot(h);
+            ui.set_rotation(rot, g_now);
+            open(ui);
+            settle(ui); dump(n ? "last_long" : "last_short", rot);
+            press(ui, Button::Plus);
+            settle(ui); dump(n ? "last_long_focus" : "last_short_focus", rot);
+        }
+    }
+    stub_cards_reset();
+}
+
 void test_dump_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (uint8_t rot = 0; rot < 4; rot++) {
@@ -411,9 +434,83 @@ void test_dump_renders() {
     }
 }
 
+// A card with a PD SPEC section on it (the store as the run leaves it): the section of a finished run, a few cells failed.
+void seed_section(std::uint32_t fp, const char *name) {
+    namespace rc = report_card;
+    specsec::ToolResult r;
+    r.end = specsec::End::Done;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i)
+        r.cells[i] = specsec::make_cell(i % 3 == 1 ? sc::Verdict::Fail : sc::Verdict::Pass, sc::Skip::None, i % 3 == 1 ? 2 : 0, std::int16_t(i));
+    std::array<std::uint8_t, specsec::kToolWireBytes> wbuf{};
+    const std::span<const std::uint8_t> w(wbuf.data(), specsec::to_wire(r, wbuf));
+    rc::Card c{};
+    c.id = {fp, 0x2B05, 0x1234};
+    c.num_pdos = 4;
+    rc::set_name(c, name);
+    CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+    rc::Card seed = c;
+    CHECK_EQ(int(rc::hw::put_spec(seed, w)), int(rc::Err::Ok));
+}
+
+// "Last result": no row while no card has a section; the row appears when one is stored (also with the page open), Plus focuses it, OK
+// opens that card on its section and BACK comes back to Review.
+void test_last_result_row() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    CHECK_EQ(p.has_last(), false);
+    CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "");
+    CHECK_STR(ui.labels().b[int(Button::Minus)].shrt, "");
+    press(ui, Button::Plus);
+    CHECK_EQ(p.last_focused(), false);              // nothing to focus
+    seed_section(0x1111, "First charger");
+    run(ui, 120);
+    CHECK_EQ(p.has_last(), true);                   // a section stored while the page is open
+    CHECK_STR(std::string(p.last_title()).c_str(), "First charger");
+    seed_section(0x2222, "Second charger");
+    run(ui, 120);
+    CHECK_STR(std::string(p.last_title()).c_str(), "Second charger");   // the newest
+    CHECK_EQ(p.last_focused(), false);
+    CHECK_STR(ok_label(ui).c_str(), "Start");
+    CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "Dn");
+    press(ui, Button::Plus);
+    run(ui, 60);
+    CHECK_EQ(p.last_focused(), true);
+    CHECK_STR(ok_label(ui).c_str(), "Open");
+    press(ui, Button::Minus);
+    run(ui, 60);
+    CHECK_EQ(p.last_focused(), false);
+    CHECK_STR(ok_label(ui).c_str(), "Start");
+    press(ui, Button::Ok);                          // START arms as before
+    CHECK_EQ(p.armed(), true);
+    press(ui, Button::Plus);                        // any other key disarms; Plus also moves the focus
+    run(ui, 60);
+    CHECK_EQ(p.armed(), false);
+    CHECK_EQ(p.last_focused(), true);
+    CHECK_EQ(ui.pd_spec().active(), false);
+    press(ui, Button::Ok);                          // OK on the row opens it
+    run(ui, 120);
+    CHECK_EQ(int(ui.menu()), int(Menu::Cards));
+    CardsPage *cp = ui.cards_page();
+    CHECK_EQ(cp != nullptr, true);
+    if (cp) CHECK_EQ(int(cp->mode()), int(CardsPage::Mode::Spec));
+    press(ui, Button::Back);                        // BACK leaves the pinned section: PD Spec, not the card list
+    run(ui, 120);
+    CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+    CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Review));
+    CHECK_EQ(ui.pd_spec().active(), false);
+    // After a restart (a fresh Ui over the same store) the row is still there.
+    std::unique_ptr<Ui> h2; Ui &u2 = boot(h2);
+    PdSpecPage &p2 = open(u2);
+    CHECK_EQ(p2.has_last(), true);
+    CHECK_STR(std::string(p2.last_title()).c_str(), "Second charger");
+}
+
 }  // namespace
 
 int main() {
+    test_dump_last_result();
     test_dump_renders();
     test_cells_paint_plain_words();
     test_tools_entry();
@@ -428,5 +525,6 @@ int main() {
     test_close_result_once();
     test_run_from_elsewhere();
     test_refuses_while_busy();
+    test_last_result_row();
     return test_report("test_ui_pdspec_tool");
 }

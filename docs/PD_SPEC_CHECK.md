@@ -157,8 +157,8 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 - **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered" (the run goes on with the rest).
   Surviving the reset and resuming them is specified work (ROADMAP).
 - **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7; the K2's Results page uses those short labels, the host summaries, `k2_remote pd-spec`, `pd_spec.py` and the web page the family names: Caps, Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk). The blob is `PSC3`
-  (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v2 (587 B, v1 = 495 B
-  still reads), the card's PD SPEC section keeps its layout and old cards show unchanged. Per group the decoders give the counts, penalty
+  (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v3 (590 B, plus 2 B for each fail count past 255 and
+  a store sequence number; v2 = 587 B and v1 = 495 B still read; the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. Per group the decoders give the counts, penalty
   (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/` with a tile and a section per family.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
   `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
@@ -406,7 +406,8 @@ The charger test's Deep level no longer runs the checks (until 2026-11-28 it ran
 Running rows, its grid section and the journal's spec rows are gone; see `docs/CHARGER_TEST_FLOW.md`).
 
 - **Pages** (`PdSpecPage`, kit parts only; `docs/UI_SYSTEM.md` 7.4): Review (a KvTable: Charger, Checks, Output; START with the two-press
-  confirm) -> Waiting (the Rd is on, VBUS at 48 px, the give-up clock and a three-line checklist; BACK gives up) -> Running (family and item over
+  confirm; under it the "Last result" row, tail the card's name: Plus focuses it, OK opens that card's PD SPEC section on the Cards page, BACK
+  comes back; absent while no card has a section; so results are reachable after a restart) -> Waiting (the Rd is on, VBUS at 48 px, the give-up clock and a three-line checklist; BACK gives up) -> Running (family and item over
   a ProgressBar, pass / fail / skip counters, VBUS at 48 px with a word for the keep-alive and reset families, the item's min / elapsed / max;
   BACK reads Stop) -> Results (the counters and a ResultGrid, one row per check with its worst value) -> Detail (the verdict band, worst value,
   limit, count and place; the strip steps through the checks). Leaving the page while it waits gives up the wait; a run in flight goes on

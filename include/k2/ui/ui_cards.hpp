@@ -178,6 +178,7 @@ private:
     int idx_ = 0;
     int row_ = 0;
     Mode mode_ = Mode::List;
+    bool from_spec_ = false;        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
     uint32_t sig_ = 0;              // move signature (mode/row/idx): navigation-only repaints
     uint32_t content_sig_ = 0;      // content signature (mode/count/store generation/note): full rebuild
     bool painted_ = false;

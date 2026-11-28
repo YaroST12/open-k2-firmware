@@ -101,7 +101,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<ConnectionPage, PdStressPage>(),
 #endif
 #if K2_PDSPEC
-              arena_bytes<ConnectionPage, PdSpecPage>(),
+              arena_bytes<ConnectionPage, PdSpecPage>(), arena_bytes<ConnectionPage, PdSpecPage, CardsPage>(),   // + "Last result" opens Cards
 #endif
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, BlackBoxPage, SharePage>(), arena_bytes<BlackBoxPage, SharePage>(),
@@ -120,7 +120,7 @@ inline constexpr std::size_t kLongestMenuChain =
               , arena_bytes<ToolsPage, PdStressPage>()
 #endif
 #if K2_PDSPEC
-              , arena_bytes<ToolsPage, PdSpecPage>()
+              , arena_bytes<ToolsPage, PdSpecPage>(), arena_bytes<ToolsPage, PdSpecPage, CardsPage>()
 #endif
               });
 inline constexpr std::size_t kLongestChain = kLargestBase + kLongestMenuChain;   // the deepest rotation page + the deepest menus

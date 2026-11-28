@@ -7,6 +7,7 @@
 #include <bit>
 #include <cstdlib>
 
+#include "k2/chargertest/report_card_hw.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/ui/charger_line.hpp"
@@ -15,6 +16,7 @@
 #include "k2/ui/spec_text.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
+#include "k2/ui/ui_cards.hpp"
 #include "k2/ui/ui_elem.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/ui_widgets.hpp"
@@ -35,6 +37,8 @@ constexpr int kReviewRows = static_cast<int>(std::size(kReviewKeys));
 static_assert(all_fit_p(kReviewKeys, kSmallAdvPx, kit::kKvValueX - 6 - 4), "a Review key runs into the value column");
 constexpr int16_t kReviewRuleY = kit::kBodyY + kReviewRows * kit::kRowH;
 constexpr int16_t kActionY = kReviewRuleY + 2, kActionH = 64;
+constexpr int16_t kLastY = kActionY + kActionH + 4;   // "Last result": the one RowList row under START
+constexpr const char *kLastText = K2_P("Last result");
 constexpr const char *kHint = K2_P("no load on the port");   // the ActionCell's hint (font 12)
 constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter");
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
@@ -178,6 +182,7 @@ void PdSpecPage::enter() {
     }
     laid_ = false;
     foot_shown_ = false;
+    sync_last();
 }
 
 // Leaving the page gives up a wait (a run goes on without the page).
@@ -326,13 +331,66 @@ void PdSpecPage::paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap) {
     hero_ms_ = now_ms ? now_ms : 1;
 }
 
+// The card of a stored section: its title (own frame: a Card is large; noinline keeps it off the paint's stack).
+[[gnu::noinline]] static bool last_title_of(uint16_t no, StrBuf<24> &out) {
+    report_card::Card card;
+    if (!report_card::hw::get(no, card)) return false;
+    cards_title_text(card, out);
+    return true;
+}
+
+// "Last result": the newest stored section (Store::last_spec). Read again only when the card database was written; a held scratch
+// arena (nothing to read with) asks again at the next paint.
+void PdSpecPage::sync_last() {
+    const uint32_t gen = report_card::hw::generation();
+    if (last_known_ && gen == last_gen_) return;
+    uint16_t no = 0;
+    if (!report_card::hw::last_spec(no)) return;
+    StrBuf<24> name;
+    if (no != 0 && !last_title_of(no, name)) return;   // the arena was taken between the two reads: ask again
+    last_known_ = true;
+    last_gen_ = gen;
+    if (no == last_no_ && name.view() == last_name_.view()) return;
+    last_no_ = no;
+    last_name_.clear();
+    last_name_.put(name.view());
+    if (no == 0) last_focus_ = false;
+    laid_ = false;
+}
+
+void PdSpecPage::last_row_fn(void *ctx, int, bool, kit::RowSpec &out) {
+    const auto *self = static_cast<const PdSpecPage *>(ctx);
+    out.marker = kit::Marker::Icon;
+    out.icon = Icon::Report;
+    out.text = kLastText;
+    out.tail = self->last_name_.view();
+    out.tail_yields = true;                  // a long name goes to the note, under the focused row
+    out.data = true;
+    out.note = self->last_name_.view();
+}
+
+bool PdSpecPage::open_last() {
+    ctx_.keep.pdspec.open_card = last_no_;
+    if (ctx_.ui->push_menu(Menu::Cards, ctx_.now)) return true;
+    ctx_.keep.pdspec.open_card = 0;
+    say(kRefusal[1], kCaution);
+    update(ctx_.now);
+    return true;
+}
+
 void PdSpecPage::paint_review(uint32_t now_ms) {
     const Surface &c = ctx_.content;
+    sync_last();
     if (!laid_) {
         if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
         kit::kv_static(c, kReviewKv, kReviewKeys, kReviewRows);
         gfx_fill(c, 0, kReviewRuleY, c.w, 2, kRule);
         action_.init(c, kActionY, kActionH);
+        if (last_no_ != 0) {
+            ctx_.rows.init(c, kLastY, &PdSpecPage::last_row_fn, this);
+            ctx_.rows.restart();
+            ctx_.rows.invalidate();
+        }
         for (uint32_t &s : sig_) s = 0;
         laid_ = true;
     }
@@ -357,7 +415,12 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
         sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
         action_.draw_armed(K2_P("CONFIRM"), sub.view(), permille);
     } else {
-        action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied());
+        action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && !last_focus_);
+    }
+    if (last_no_ != 0) {
+        ctx_.rows.set_count(1);
+        ctx_.rows.select(last_focus_ ? 0 : -1);
+        ctx_.rows.draw(now_ms, ctx_.budget);
     }
 }
 
@@ -589,7 +652,13 @@ bool PdSpecPage::on_review(Event e) {
         // Kit rule (ActionCell): any other key only disarms; BACK with nothing armed leaves (the Ui pops the page).
         const bool armed = confirm_until_ != 0 && static_cast<int32_t>(ctx_.now - confirm_until_) < 0;
         confirm_until_ = 0;
-        return armed;
+        // Plus moves the focus down to "Last result", Minus back up to START (no row: neither key does anything).
+        bool moved = false;
+        if (last_no_ != 0 && e.button != Button::Back && (e.button == Button::Plus) != last_focus_) {
+            last_focus_ = e.button == Button::Plus;
+            moved = true;
+        }
+        return armed || moved;
     }
     if (confirm_until_ != 0 && static_cast<int32_t>(ctx_.now - confirm_until_) < 0) {
         confirm_until_ = 0;
@@ -659,7 +728,10 @@ bool PdSpecPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
     bool used = false;
     switch (stage_) {
-    case Stage::Review: used = on_review(e); break;
+    case Stage::Review:
+        if (e.button == Button::Ok && last_focus_ && last_no_ != 0) return open_last();   // the Cards page took over: no repaint here
+        used = on_review(e);
+        break;
     case Stage::Waiting:
         if (e.button == Button::Back) {
             session().wait_abort();   // the Rd goes back; nothing started
@@ -688,8 +760,9 @@ Strip PdSpecPage::labels() const {
     Strip l = base_labels();
     switch (stage_) {
     case Stage::Review:
-        l[Button::Minus] = l[Button::Plus] = sl::None;
-        l[Button::Ok] = confirm_until_ != 0 ? sl::Confirm : sl::Start;
+        if (last_no_ != 0) l = list_strip(l, last_focus_ ? 1 : 0, 2);   // START, then "Last result"
+        else l[Button::Minus] = l[Button::Plus] = sl::None;
+        l[Button::Ok] = last_focus_ && last_no_ != 0 ? sl::Open : confirm_until_ != 0 ? sl::Confirm : sl::Start;
         break;
     case Stage::Waiting:
     case Stage::Running:
