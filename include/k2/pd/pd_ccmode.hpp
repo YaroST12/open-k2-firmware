@@ -176,4 +176,50 @@ private:
     State st_ K2_BSS_INIT(State::Idle);
 };
 
+// The detach rule of the charger test and the twin: Rd is off (the unit detached); the source has dropped its output once VBUS has been
+// below vSafe0V for kDetachDarkHoldMs. At most kDetachDarkMs, and kDetachQuickMs where the source never lets go: a USB-A port has no CC
+// (never_dark(): a detach that never dipped makes every later one short), or the caller says so (quick: no source list heard, VBUS never
+// left 5 V). reset() = a new run (reset(true): a port with no CC, the first detach is the short one too); begin(now) = the Rd just went
+// off; update() is true once the wait is over. A negative reading (no measurement) is neither a dip nor a dark line.
+inline constexpr std::uint32_t kDetachDarkMs = 10000, kDetachDarkHoldMs = 300, kDetachQuickMs = 1500;
+class DarkWait {
+public:
+    void reset(bool never_dark = false) { never_dark_ = never_dark; }
+    void begin(std::uint32_t now);
+    bool update(std::uint32_t now, std::int32_t vbus_mv, bool quick = false);
+    bool never_dark() const { return never_dark_; }
+
+private:
+    std::uint32_t t0_ K2_BSS_INIT(0), dark_ms_ K2_BSS_INIT(0);
+    bool dark_ K2_BSS_INIT(false), dipped_ K2_BSS_INIT(false), never_dark_ K2_BSS_INIT(false);
+};
+
+// The START's wait for a source after the Rd went on, shared by the charger test and PD Spec: one VbusWait, the attach scan every
+// kStartWaitSlowMs (scan_due), and ONE retry when the source never showed VBUS (retry_due, then pause() with the caller's RdGap: the caller
+// takes the Rd off, gap_over() says when it may go on, restart() runs a fresh VBUS wait once the Rd is back; a refused Rd just leaves the wait
+// as it was). The caller owns the Rd calls, the log and the screen's own clock. mark_retried() = a wake that stands in for the retry.
+class StartWait {
+public:
+    using State = VbusWait::State;
+    void begin(std::uint32_t now) { retry_ = paused_ = false; restart(now); }
+    void restart(std::uint32_t now);
+    void end() { vw_ = VbusWait(); retry_ = paused_ = false; }
+    void mark_retried() { retry_ = true; }
+    State state() const { return vw_.state(); }
+    bool paused() const { return paused_; }
+    bool retried() const { return retry_; }
+    bool scan_due(std::uint32_t now);
+    State update(std::uint32_t now, std::int32_t vbus_mv, bool attached = false, bool caps_valid = false, bool request_pending = false) {
+        return vw_.update(now, vbus_mv, attached, caps_valid, request_pending);
+    }
+    bool retry_due() const { return vw_.state() == State::TimedOut && !retry_; }
+    void pause(std::uint32_t now, RdGap& gap);
+    bool gap_over(std::uint32_t now, RdGap& gap);
+
+private:
+    VbusWait vw_;
+    std::uint32_t slow_ K2_BSS_INIT(0);
+    bool retry_ K2_BSS_INIT(false), paused_ K2_BSS_INIT(false);
+};
+
 }  // namespace k2::pd
