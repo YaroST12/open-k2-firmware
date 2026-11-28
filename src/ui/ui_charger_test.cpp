@@ -2615,7 +2615,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             else if (walk) row_note_.put(": ").put(wk);
             else if (caution || (!listing && !none && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
             // the PDO number only when the note keeps it whole: the reason words win
-            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution) && text_cells(row_note_.view()) + 6 + (s.pos > 9) <= kit::kNoteMaxPx / kLabelAdv)
+            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution) && text_cells(row_note_.view()) + 6 + (s.pos > 9) <= static_cast<int>(kit::kNoteMaxPx / kLabelAdv))
                 row_note_.put(K2_P(" PDO #")).put_u32(s.pos);
             out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
         }
