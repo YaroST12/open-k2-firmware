@@ -1760,9 +1760,9 @@ var K2Proto = (function () {
     [0x10, "reset", "Hard Reset"], [0x20, "detach", "Detach"], [0x40, "avs", "AVS walk"], [0x80, "epr-avs", "EPR AVS walk"],
     [0x100, "r20", "Caps R2.0"], [0x200, "r30", "Caps R3.0"], [0x400, "r31", "Caps R3.1"], [0x800, "r32", "Caps R3.2"], [0x1000, "r33", "Caps R3.3"]];
   var PDSPEC_FAM_NEW = 0x8000, PDSPEC_FAM_ALL = 0x9FFF;
-  var PDSPEC_CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor"];   // pdspec kCable*
+  var PDSPEC_CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"];   // pdspec kCable*
   // The PD Spec tool's cells (spec_tool.hpp kToolOrder / kToolGroupSize): the groups of the card, the QR share and the group summary.
-  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7];
+  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7];
   var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr",
     "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
     "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track",
@@ -1805,7 +1805,7 @@ var K2Proto = (function () {
   function decodePdSpecStatus(p) {
     need(p, 17, "pd spec status");
     var fams = PDSPEC_FAMILIES.filter(function (f, i) { return p[6] >> i & 1; });
-    return { state: pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
+    return { state: p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
              family: pdSpecName(PDSPEC_FAMILIES, p[3]), item: p[4], items: p[5], families: p[6], families_text: fams.join(", ") || "none",
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };

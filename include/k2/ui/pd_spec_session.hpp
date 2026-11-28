@@ -95,7 +95,7 @@ public:
         std::uint8_t start = 0;                // pdspec::StartResult of the last start() call
         std::uint8_t family = 0, item = 0, items = 0, families = 0;
         std::uint8_t fails = 0, passes = 0, skips = 0;
-        std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed
+        std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed; bit1: waiting for the charger (state reads Idle)
         std::uint16_t score = 0, elapsed_s = 0, blob_len = 0;
     };
     Status status(std::uint32_t now_ms) const;
@@ -150,7 +150,11 @@ private:
 
     pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);
     specsec::ToolMeta meta() const;   // what the run was set up with and heard (the card's trailer, the share record's header)
-    void present_cable();   // the picked cable as the source will see it (arms the spoof); cable_id_ 0 = nothing known
+    // The picked cable as the source will see it (arms the spoof). A Ra mode that would detach an attached source only arms with
+    // may_detach (start_waiting: it waits for the re-attach); a spoof that cannot be presented runs as Off does (cable_real), id kCableRefused.
+    void present_cable(bool may_detach);
+    void cable_real(std::uint8_t id);   // the physical cable's e-marker when one was read, else a 3 A / 20 V one, under this id
+    bool spoofed() const { return cable_id_ >= pdspec::kCable5A && cable_id_ <= pdspec::kCableVendor; }   // an identity this tool presented
     void drop_cable();      // the spoof this tool armed goes off again
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();

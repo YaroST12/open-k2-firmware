@@ -289,9 +289,16 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(g_stub.ra_at_first_rd, 1);   // the Ra went on before the Rd edge
     CHECK_EQ(g_stub.rd_run, true);
     CHECK_EQ(g_stub.run_owner, true);
+    {   // the remote sees the wait: Idle with bit1 (a poll that read plain Idle would call it a reboot)
+        const PdSpecSession::Status w = s.status(g_now);
+        CHECK_EQ(int(w.state), int(PdSpecSession::State::Idle));
+        CHECK_EQ(int(w.flags), 2);
+        CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
+    }
     run(ui, 4000);
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), true);
+    CHECK_EQ(int(s.status(g_now).flags & 2), 0);
     CHECK_EQ(g_stub.ra_on, true);   // the run keeps the identity
     s.cancel();
     finish(ui);
@@ -299,6 +306,8 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(g_stub.ra_on, false);   // and gives it back with the Rd
     CHECK_EQ(g_stub.rd_run, false);
     CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);   // the attach scan is free again: a charger on the other orientation attaches
+    CHECK_EQ(g_stub.ra_run, false);
 }
 
 // BACK in that wait puts everything back: the Rd, the Ra mode and the spoof, and nothing starts.
@@ -309,13 +318,22 @@ void test_warm_wait_abort_gives_back() {
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(ui.pdspec_active(), true);   // the wait owns the port (BusyWhy::PdSpec, run_busy): no other tool starts under it
+    CHECK_EQ(ui.run_busy(), true);
     s.cancel();
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
+    CHECK_EQ(ui.pdspec_active(), false);
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, false);
     CHECK_EQ(g_stub.run_owner, false);
     CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.ra_run, false);
+    const PdSpecSession::Status st = s.status(g_now);   // an abort is no refusal and no wait: the remote reads plain Idle, start ok
+    CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
+    CHECK_EQ(int(st.flags), 0);
+    CHECK_EQ(int(st.start), int(sc::StartResult::Ok));
 }
 
 // Off and 3 A present nothing: a warm source stays attached and the run starts at once, as before.
@@ -350,7 +368,7 @@ void test_warm_start_refused_ra_keeps_the_run() {
     CHECK_EQ(g_stub.ra_on, false);
     s.cancel();
     finish(ui);
-    CHECK_EQ(blob_cable(s), sc::kCableUnset);
+    CHECK_EQ(blob_cable(s), sc::kCableRefused);   // judged as Off does, and the result says the spoof was not presented
 }
 
 // A Tools spoof the user armed (Ra off) is presented, not owned: its Ra mode detaches the source all the same, so START waits for the
@@ -389,6 +407,96 @@ void test_warm_start_self_powered_does_not_detach() {
     finish(ui);
 }
 
+// start() alone on an attached source (the old remote START) with a spoof picked: the Ra mode would detach the source and the run would
+// refuse "no PD source" with valid caps (hardware 2026-11-29, --cable epr / vendor:N). It starts instead, nothing is armed, the cable
+// is the physical one (its e-marker when read, else 3 A / 20 V) and the result says the spoof was not presented.
+void test_start_alone_with_a_spoof_does_not_detach() {
+    for (const std::uint8_t pick : {sc::kPickEpr, sc::kPick5A, std::uint8_t(sc::kPickBuiltin + 2)}) {
+        for (const bool read : {false, true}) {
+            warm_fixture();
+            if (read) { g_stub.cable_limits.observed = true; g_stub.cable_limits.max_ma = 5000; g_stub.cable_limits.max_mv = 28000; }
+            std::unique_ptr<Ui> h; Ui &ui = boot(h);
+            PdSpecSession &s = ui.pd_spec();
+            s.set_cable(pick);
+            CHECK_EQ(int(s.start(kTrans, g_now)), int(sc::StartResult::Ok));
+            CHECK_EQ(g_stub.ra_detaches, 0);
+            CHECK_EQ(g_stub.ra_on, false);
+            CHECK_EQ(emk_spoof::active(), false);
+            run(ui, 500);
+            CHECK_EQ(s.running(), true);
+            s.cancel();
+            finish(ui);
+            CHECK_EQ(blob_cable(s), sc::kCableRefused);
+            std::array<std::uint8_t, 2> lim{};
+            s.result_read(19, lim);
+            CHECK_EQ(int(lim[0]), read ? 100 : 60);
+            CHECK_EQ(int(lim[1]), read ? 28 : 20);
+            CHECK_EQ(g_stub.force_line, 0);
+        }
+    }
+}
+
+// A run that ends on an unplug leaves nothing of its spoof behind: no Ra mode, no run-owned claim, no forced attach line (the K2 kept
+// no contract on a replug until a reboot, hardware 2026-11-29), and a user-armed spoof stays armed for the user.
+void test_unplug_mid_run_frees_the_line() {
+    for (const bool users : {false, true}) {
+        warm_fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        if (users) {
+            ctcable::Facts f{};
+            char name[emlib::kNameMax + 1] = {};
+            CHECK_EQ(int(ui.context().cables.arm({ctcable::Kind::Builtin, 1}, f, name)), int(CableIdentityList::ArmErr::Ok));
+        }
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, 4000);
+        CHECK_EQ(s.running(), true);
+        CHECK_EQ(g_stub.force_line, 2);
+        CHECK_EQ(g_stub.ra_run, true);
+        // The unplug: caps, contract and VBUS go.
+        g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;
+        finish(ui);
+        CHECK_EQ(s.running(), false);
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(g_stub.ra_run, false);
+        CHECK_EQ(g_stub.force_line, 0);
+        CHECK_EQ(g_stub.rd_run, false);
+        CHECK_EQ(g_stub.run_owner, false);
+        CHECK_EQ(g_stub.spoof_on, users);
+    }
+}
+
+// The remote's wait gives up (the charger never shows caps): Idle, flags 0, start = the refusal, everything given back; the next START's
+// wait reads start ok again (a poll must not call that wait "refused").
+void test_wait_gives_up_and_the_start_byte_resets() {
+    warm_fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;   // the charger went away
+    run(ui, 20000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), false);
+    const PdSpecSession::Status st = s.status(g_now);
+    CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
+    CHECK_EQ(int(st.flags), 0);
+    CHECK_COND(st.start != int(sc::StartResult::Ok));
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.ra_run, false);
+    warm_fixture();
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    const PdSpecSession::Status w = s.status(g_now);
+    CHECK_EQ(int(w.flags), 2);
+    CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
+    s.cancel();
+}
+
 int main() {
     test_warm_start_presents_the_cable();
     test_warm_wait_abort_gives_back();
@@ -401,5 +509,8 @@ int main() {
     test_start_alone();
     test_the_run_asks_for_the_scedb();
     test_capture_takes_over_only_what_nobody_waits_for();
+    test_start_alone_with_a_spoof_does_not_detach();
+    test_unplug_mid_run_frees_the_line();
+    test_wait_gives_up_and_the_start_byte_resets();
     return test_report("test_ui_pdspec_session");
 }

@@ -673,9 +673,9 @@ class Fields(unittest.TestCase):
         self.assertGreater(by["rise_time"]["penalty"], 0)
         self.assertEqual(by["overshoot"]["text"], "not seen")   # an unseen value reads as such, not as a number
         g = {x["group"]: x for x in r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"])
-        self.assertEqual((g["Caps"]["notes"], g["Fixed"]["fail"], g["EPR AVS"]["skip"]), (2, 1, 7))
-        self.assertEqual(g["Fixed"]["worst"]["label"], "Rise time")
+        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"])
+        self.assertEqual((g["Caps"]["notes"], g["Fixed steps"]["fail"], g["EPR AVS walk"]["skip"]), (2, 1, 7))
+        self.assertEqual(g["Fixed steps"]["worst"]["label"], "Rise time")
         self.assertEqual(sum(x["penalty"] for x in g.values()), sum(c["penalty"] for c in r["checks"]))
         self.assertIn("cable: EPR 50V 5A", r["text"])
         self.assertEqual(self.rec("pdspec"), q.decode_pdspec(FIX["pdspec"]["record"]))

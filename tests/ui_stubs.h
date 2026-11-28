@@ -137,6 +137,7 @@ struct StubState {
     k2::emkra::Refuse ra_why = k2::emkra::Refuse::None;
     int ra_ons = 0, ra_offs = 0;             // ra_set(true) / (false) that changed the mode
     int ra_owned = 0;                        // ra_run_own() calls that found the Ra mode on (a run took it over)
+    bool ra_run = false;                     // the Ra mode is run-owned (survives a detach): ra_run_own() sets, ra_run_release() / Ra off clear
     // The Rd comeback (k2/core/rd_comeback.hpp) and the planned re-attach's Rd gap (fusb302::rd_glitch_begin/end).
     k2::rdintent::Intent rdc_found{};        // rdcomeback::found(): what the boot's marker said (None = an ordinary boot)
     k2::ctcable::Choice rdc_run_cable{};     // the last rdcomeback::set_run_cable()

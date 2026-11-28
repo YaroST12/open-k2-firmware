@@ -513,6 +513,7 @@ test("specProgress: the running line names the family, the item, the elapsed tim
   assert.equal(refused.tone, "error");
   assert.match(refused.text, /no PD source/);
   assert.equal(K.specProgress({ state: "idle", start: "ok" }).tone, "info");
+  assert.match(K.specProgress({ state: "waiting", start: "ok" }).text, /Waiting for the charger/);
   assert.equal(K.specProgress({ state: "finished", stop: "done", start: "ok", fails: 0, release_unconfirmed: false }).tone, "ok");
   assert.equal(K.specProgress({ state: "finished", stop: "done", start: "ok", fails: 2, release_unconfirmed: false }).tone, "error");
   assert.equal(K.specProgress({ state: "finished", stop: "cancelled", start: "ok", fails: 0, release_unconfirmed: false }).tone, "caution");

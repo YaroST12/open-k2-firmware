@@ -4683,12 +4683,13 @@ def cmd_pd_stress(link, a):
 # ---- PD Spec Check (docs/PD_SPEC_CHECK.md): CMD_PD_SPEC 0x5A ----
 def decode_pdspec_status(p):
     """17-byte status block: state stop start family item items families fails passes skips flags (u8), score u16 (penalty points,
-    0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed."""
+    0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed; bit1: the START is waiting for the
+    charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte)."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
-    return {"state": _name_of(PSC_STATES, p[0]), "stop": _name_of(PSC_STOPS, p[1]), "start": _name_of(PSC_STARTS, p[2]),
-            "family": _name_of(PSC_FAMILIES, fam), "item": p[4], "items": p[5], "families": p[6],
+    return {"state": "waiting" if p[10] & 2 and p[0] == 0 else _name_of(PSC_STATES, p[0]), "stop": _name_of(PSC_STOPS, p[1]),
+            "start": _name_of(PSC_STARTS, p[2]), "family": _name_of(PSC_FAMILIES, fam), "item": p[4], "items": p[5], "families": p[6],
             "families_text": ", ".join(f for i, f in enumerate(PSC_FAMILIES) if p[6] >> i & 1) or "none",
             "fails": p[7], "passes": p[8], "skips": p[9], "release_unconfirmed": bool(p[10] & 1),
             "score": u16(11), "elapsed_s": u16(13), "blob_len": u16(15)}
@@ -4780,11 +4781,16 @@ def pdspec_read_blob(link):
 
 
 def render_pdspec(r):
+    if "pdspec_result" in r and r["pdspec_result"] is None:
+        why = r["pdspec_last_start"]
+        return "pd-spec: no result" + (f" (last start refused: {why})" if why != "ok" else "")
     if "pdspec" in r:
         s = r["pdspec"]
         head = f"pd-spec {s['state']}"
         if s["state"] == "running":
             head += f", {s['family']} {s['item']}/{s['items']}"
+        elif s["state"] == "waiting":
+            head += " for the charger"
         elif s["state"] == "finished":
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
@@ -4808,7 +4814,10 @@ def cmd_pd_spec(link, a):
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
         import pdspec_blob
-        return {"pdspec_result": pdspec_blob.decode_blob(pdspec_read_blob(link))}
+        blob = pdspec_read_blob(link)
+        if not blob:   # no run yet, or the last start was refused: say so in one line (the status names the refusal)
+            return {"pdspec_result": None, "pdspec_last_start": pdspec_status(link)["start"]}
+        return {"pdspec_result": pdspec_blob.decode_blob(blob)}
     raise SystemExit("unknown pd-spec command")
 # ---- end PD Spec Check ----
 

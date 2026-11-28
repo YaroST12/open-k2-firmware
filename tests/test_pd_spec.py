@@ -105,7 +105,7 @@ int main() {
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
     std::printf("const %ld %ld %u\n", long(kNever), long(kOpenLimit), unsigned(kBlobHeader));
     std::printf("fam %u %u %u\n", unsigned(kFamAll), unsigned(kFamNew), unsigned(kFamCaps));
-    for (int i = 0; i <= int(kCableVendor); i++) std::printf("cable %d\n", i);
+    for (int i = 0; i <= int(kCableRefused); i++) std::printf("cable %d\n", i);
 }
 """
 
@@ -308,14 +308,14 @@ class Decode(unittest.TestCase):
 
     def test_group_summary_per_family(self):
         g = {x["group"]: x for x in self.r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed", "PPS", "AVS", "Timeout", "Reset", "EPR AVS"])
+        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"])
         self.assertEqual((g["Caps"]["fail"], g["Caps"]["notes"], g["Caps"]["penalty"]), (1, 0, 3))   # the AVS per PDP rule
         self.assertEqual(g["Caps"]["worst"]["key"], "pdp_avs")
-        self.assertEqual(g["Fixed"]["worst"]["key"], "ps_rdy_early")
-        self.assertEqual(g["Reset"]["worst"]["key"], "hr_recover")
+        self.assertEqual(g["Fixed steps"]["worst"]["key"], "ps_rdy_early")
+        self.assertEqual(g["Hard Reset"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 48)
-        self.assertIn("  Caps     pass 0  fail 1", pb.render_text(self.r))
+        self.assertIn("  Caps         pass 0  fail 1", pb.render_text(self.r))
 
     def test_truncated_or_foreign_blob_is_refused(self):
         with self.assertRaises(ValueError):
@@ -361,6 +361,23 @@ class Reboot(unittest.TestCase):
         self.assertEqual(pd_spec.poll_state(run, 90000, 800), "reboot")            # uptime went back
         self.assertEqual(pd_spec.poll_state({"state": "idle"}, 1000, 3000), "reboot")   # a run never reads idle once started
         self.assertEqual(pd_spec.poll_state(run, None, 3000), "running")
+        # The START's wait for the charger is a run in progress; a refusal after it reads idle with the start byte that says no.
+        self.assertEqual(pd_spec.poll_state({"state": "waiting", "start": "ok"}, 1000, 3000), "running")
+        self.assertEqual(pd_spec.poll_state({"state": "idle", "start": "no PD source"}, 1000, 3000), "refused")
+        self.assertEqual(pd_spec.poll_state({"state": "idle", "start": "ok"}, 1000, 3000), "reboot")
+
+    def test_status_waiting_flag(self):
+        p = bytearray(17)
+        p[10] = 2
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["state"], st["start"]), ("waiting", "ok"))
+        self.assertIn("waiting for the charger", kr.render_pdspec({"pdspec": st}))
+        p[0] = 1
+        self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "running")   # the flag only reads on an idle block
+        p[10] = 0
+        p[0] = 0
+        p[2] = 2
+        self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "idle")
 
     def test_family_times(self):
         seen = [("Transitions", 0), ("PPS/AVS", 40), ("PPS timeout", 400), ("Detach", 430)]
@@ -478,6 +495,24 @@ class Remote(unittest.TestCase):
         l = FakeLink(bytes(range(100)))
         self.assertEqual(kr.pdspec_read_blob(l), bytes(range(100)))
         self.assertEqual([int.from_bytes(s[1:3], "little") for s in l.sent], [0, 48, 96])
+
+    def test_result_without_a_blob_is_one_line(self):
+        # A refused start (or no run yet) leaves no blob: the result command says so in one line, no traceback (hardware 2026-11-29).
+        for start, tail in ((0, ""), (3, " (last start refused: ")):
+            class Empty(FakeLink):
+                def call(self, cmd, payload=b""):
+                    if payload[0] == kr.PSC_READ:
+                        return type("R", (), {"payload": b"\x00\x00\x00\x00\x00"})()
+                    st = bytearray(FakeLink().call(cmd, payload).payload)
+                    st[0], st[2] = 0, start   # idle, the last start's code
+                    return type("R", (), {"payload": bytes(st)})()
+            a = type("A", (), {"pdspec_cmd": "result"})()
+            r = kr.cmd_pd_spec(Empty(), a)
+            self.assertIsNone(r["pdspec_result"])
+            text = kr.render_pdspec(r)
+            self.assertTrue(text.startswith("pd-spec: no result"))
+            self.assertNotIn("\n", text)
+            self.assertTrue(tail in text)
 
     def test_stop(self):
         l = FakeLink()

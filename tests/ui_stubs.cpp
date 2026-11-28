@@ -157,13 +157,14 @@ bool ra_set(bool on) {
         g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;
     }
     g_stub.ra_on = on; (on ? g_stub.ra_ons : g_stub.ra_offs)++;
+    if (!on) g_stub.ra_run = false;
     g_stub.force_line = on ? 2 : g_stub.force_line;   // like the firmware: the attach scan is forced to CC2, only set_force_line(0) frees it
     return true;
 }
 bool ra_active() { return g_stub.ra_on; }
 emkra::Refuse ra_refusal() { return g_stub.model_ra ? g_stub.ra_why : g_stub.inl ? emkra::Refuse::Inline : g_stub.ra_refuse ? emkra::Refuse::Contract : emkra::Refuse::None; }
-void ra_run_own() { if (g_stub.ra_on) g_stub.ra_owned++; }   // a run takes the Ra mode over (it survives the unit detaches)
-void ra_run_release() {}
+void ra_run_own() { if (g_stub.ra_on) { g_stub.ra_owned++; g_stub.ra_run = true; } }   // a run takes the Ra mode over (it survives the unit detaches)
+void ra_run_release() { g_stub.ra_run = false; }
 void run_left_mark() { g_stub.run_left = true; }
 void set_force_line(std::uint8_t line) { g_stub.force_line = line; }
 void set_idle_wake(bool on) { g_stub.idle_wake = on; }
