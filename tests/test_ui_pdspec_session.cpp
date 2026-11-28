@@ -121,6 +121,50 @@ void test_start_alone() {
     CHECK_EQ(magic[0], 'P'); CHECK_EQ(magic[3], '3');
 }
 
+// A list that moves a level after the settle window ends the run; the old and the new list ride in the result blob (header byte 23 = 1,
+// then the 68-byte trailer), and the status block's length counts it. A list that only offers more current goes on.
+void test_a_changed_list_stops_with_the_record() {
+    for (const bool more_current : {true, false}) {
+        fixture();
+        g_stub.ext.caps_ext.valid = true;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+        run(ui, 3000);   // past the 1 s window
+        CHECK_EQ(s.running(), true);
+        const std::uint32_t old_raw = g_stub.caps.pdos[3].raw;
+        g_stub.caps.pdos[3] = pd::decode_pdo(more_current ? ((400u << 10) | 500) : ((240u << 10) | 300));   // 20 V 5 A / 12 V 3 A
+        ++g_stub.caps.rx_count;
+        run(ui, 200);
+        if (more_current) {
+            CHECK_EQ(s.running(), true);
+            s.cancel();
+            finish(ui);
+            CHECK_EQ(s.engine()->caps_change() == nullptr, true);
+            continue;
+        }
+        finish(ui);
+        const sc::Engine *e = s.engine();
+        CHECK_EQ(e != nullptr, true);
+        if (!e) return;
+        CHECK_EQ(int(e->stop()), int(sc::Stop::CapsChanged));
+        const sc::CapsChange *c = e->caps_change();
+        CHECK_EQ(c != nullptr, true);
+        if (!c) return;
+        const PdSpecSession::Status st = s.status(g_now);
+        CHECK_EQ(st.blob_len, int(sc::blob_len(e->trans().size(), e->passes().size(), true)));
+        std::vector<std::uint8_t> b(st.blob_len);
+        CHECK_EQ(s.result_read(0, b), b.size());
+        CHECK_EQ(int(b[23]), 1);
+        const std::size_t t = b.size() - sc::kChangeBytes;
+        CHECK_EQ(int(b[t]), int(sc::ChgWhy::Voltage));
+        CHECK_EQ(int(b[t + 2]), 4);   // the position
+        const auto w = [&](std::size_t o) { return std::uint32_t(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | std::uint32_t(b[o + 3]) << 24); };
+        CHECK_EQ(w(t + 12 + 3 * 4), old_raw);
+        CHECK_EQ(w(t + 12 + 7 * 4 + 3 * 4), g_stub.caps.pdos[3].raw);
+    }
+}
+
 // A source whose SCEDB nobody read is asked for it by the run itself (Get_Source_Cap_Extended, a few times), then the run goes on;
 // the answer, once in, stops the asks.
 void test_the_run_asks_for_the_scedb() {
@@ -948,6 +992,7 @@ int main() {
     test_the_result_goes_on_the_card();
     test_the_card_is_the_chargers_and_named();
     test_start_alone();
+    test_a_changed_list_stops_with_the_record();
     test_the_run_asks_for_the_scedb();
     test_capture_takes_over_only_what_nobody_waits_for();
     test_start_alone_with_a_spoof_does_not_detach();

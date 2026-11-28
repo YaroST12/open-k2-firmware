@@ -384,6 +384,13 @@ var K2Kit = (function () {
       { label: "Time", value: b.elapsed_s + " s" }
     ];
     if (b.caps_note) head.push({ label: "Caps note", value: b.caps_note });
+    if (b.caps_change) {   // the source list changed: why, when and where in the run, the run's list and the one that replaced it
+      var cc = b.caps_change;
+      head.push({ label: "List changed", level: "caution", value: cc.why + (cc.fault ? " (" + cc.fault + ")" : "") + (cc.pos ? " at PDO " + cc.pos : "") + ", " +
+                 (cc.at_ms / 1000).toFixed(1) + " s in, " + cc.family + (cc.items ? " " + (cc.item + 1) + "/" + cc.items : "") },
+                { label: "Run list", value: p.pdSpecListText(cc.old, false) },
+                { label: "New list" + (cc.epr ? " (EPR)" : ""), value: p.pdSpecListText(cc["new"], cc.epr) });
+    }
     if (b.passes && b.passes.length) head.push({ label: "PPS 20 mV", value: b.full20 ? "whole window" : "three 10-step windows" });
     // PSC3: what the run judged (families, the cable it presented, the revision the source reported) and one line per group
     if (b.meta) {

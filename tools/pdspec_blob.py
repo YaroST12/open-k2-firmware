@@ -21,6 +21,7 @@ AGG = 20
 TIMERS = 32
 TRANS = 20
 PPS = 14                # PSC1 PPS point record
+CHANGE = 68             # pdspec::kChangeBytes: the list-change trailer of a "source list changed" stop (PSC3 header byte 23 = 1)
 PASS = 28               # PSC2 pass record (pdspec::PassRec)
 PSC1_CHECKS = 21
 PASS_AVS = 0x80         # pdspec::kPassAvs
@@ -97,6 +98,9 @@ def load_tables():
     start_txt = _case_strings(eng, "start_name", "StartResult")
     fam_txt = _case_strings(eng, "family_name", "Family")
     note_txt = _case_strings(res, "caps_note_name", "CapsNote")
+    chg_txt = _case_strings(res, "chg_name", "ChgWhy")
+    sane = (ROOT / "include" / "k2" / "pd" / "caps_sane.hpp").read_text()
+    fault_txt = _case_strings(sane, "caps_fault_name", "CapsFault")
     plan = _read("plan.hpp")
     # The PDO order finding (result.hpp kOrd* bits, order_name: the first word whose bit is set, else the last one)
     ord_bits = {n: int(v) for n, v in re.findall(r"kOrd(\w+) = (\d+)", res)}
@@ -119,6 +123,8 @@ def load_tables():
         "starts": [start_txt[n] for n in _enum_names(eng, "StartResult")],
         "families": [fam_txt[n] for n in _enum_names(eng, "Family")],
         "caps_notes": [note_txt[n] for n in _enum_names(res, "CapsNote")],
+        "chg_whys": [chg_txt[n] for n in _enum_names(res, "ChgWhy")],
+        "caps_faults": [fault_txt[n] for n in _enum_names(sane, "CapsFault")],
         "order_words": order_words, "order_ok": order_ok, "order_avs_pps": ord_bits["AvsPps"],
         "caps_words": caps_words, "caps_pass": caps_pass, "caps_note": int(re.search(r"kCapsNote\s*=\s*0x([0-9A-Fa-f]+)", res).group(1), 16),
         "caps_no_sce": int(re.search(r"kCapsNoSce\s*=\s*(\d+)", res).group(1)),   # the flag bit: no SCEDB heard, every finding a note
@@ -584,8 +590,17 @@ def decode_blob(b):
                        "out_ms": t01(out), "fails": {"band": f_band, "ps_rdy": f_psrdy, "monotonic": f_mono, "accuracy": f_acc,
                                                      "overshoot": f_over, "transient": f_out},
                        "status": status, "status_text": ps_text(status) if kind == "pps" else None, "track": bool(track)})
+    caps_change = None
+    if version >= 3 and b[23] == 1:   # the list-change trailer (pdspec::CapsChange, kChangeBytes): only a stop "source list changed"
+        if len(b) < total + CHANGE:
+            raise ValueError(f"PD Spec Check blob is {len(b)} bytes, its list-change trailer needs {total + CHANGE}")
+        why, fault, pos, fl, fam, item, items, _pad, at_ms = struct.unpack_from("<8BI", b, total)
+        old, new = struct.unpack_from("<7I", b, total + 12), struct.unpack_from("<7I", b, total + 40)
+        caps_change = {"why": _name(t["chg_whys"], why), "fault": _name(t["caps_faults"], fault) if fault else None, "pos": pos,
+                       "epr": bool(fl & 1), "family": _name(t["families"], fam), "item": item, "items": items, "at_ms": at_ms,
+                       "old": list(old), "new": list(new)}
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
-    return {"version": version, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
+    return {"version": version, "caps_change": caps_change, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
             "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
             "groups": group_summary(checks) if version >= 3 else None,
@@ -810,6 +825,24 @@ def render_record_text(d):
     return "\n".join(lines)
 
 
+def _list_text(words, epr):
+    """A PDO list as 'n: text' pairs; the EPR list's words are its positions 8-11."""
+    from report_card import pdo_text
+    out = [f"{i + (8 if epr else 1)}: {pdo_text(w)}" for i, w in enumerate(words) if w]
+    return "; ".join(out) or "empty"
+
+
+def caps_change_lines(c):
+    """The 'source list changed' stop: why, when, where in the run, the run's list and the list that replaced it."""
+    if not c:
+        return []
+    where = f"{c['family']} {c['item'] + 1}/{c['items']}" if c["items"] else c["family"]
+    why = c["why"] + (f" ({c['fault']})" if c["fault"] else "") + (f" at PDO {c['pos']}" if c["pos"] else "")
+    return [f"source list changed: {why}; {c['at_ms']} ms into the run, {where}",
+            f"  run list: {_list_text(c['old'], False)}",
+            f"  new list{' (EPR)' if c['epr'] else ''}: {_list_text(c['new'], c['epr'])}"]
+
+
 def render_text(r):
     """A readable report: header, one line per check, then the timers, transitions and PPS points."""
     tl = r["tally"]
@@ -824,6 +857,7 @@ def render_text(r):
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     lines += caps_family_lines(r.get("caps_families"))
+    lines += caps_change_lines(r.get("caps_change"))
     if r.get("caps_note"):
         lines.append(f"caps note (advisory, no verdict): {r['caps_note']}")
     if r["release_unconfirmed"]:

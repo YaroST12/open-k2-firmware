@@ -107,6 +107,40 @@ void inferred_limits_are_unverified() {
     CHECK_EQ(int(v[0]), int(Verdict::Unverified));
 }
 
+// A list-change stop adds a trailer after the pass records (header byte 23 = 1); every other blob is byte for byte what it was.
+void blob_change_trailer() {
+    BlobHead h;
+    std::array<Agg, kChecks> agg{};
+    Timers t;
+    std::array<TransRec, 1> tr{};
+    CapsChange c;
+    c.why = ChgWhy::Less; c.fault = 3; c.pos = 2; c.epr = true; c.family = 4; c.item = 5; c.items = 6; c.at_ms = 0x01020304u;
+    c.old_raw[0] = 0x11223344u; c.old_raw[6] = 0xAABBCCDDu; c.new_raw[0] = 0x55667788u; c.new_raw[6] = 0x99u;
+    const BlobReader none(h, agg, t, tr, {});
+    const BlobReader r(h, agg, t, tr, {}, &c);
+    CHECK_EQ(int(r.size()), int(none.size() + kChangeBytes));
+    CHECK_EQ(int(r.size()), int(blob_len(1, 0, true)));
+    std::vector<std::uint8_t> a(none.size()), b(r.size());
+    CHECK_EQ(int(none.read(0, a)), int(a.size()));
+    CHECK_EQ(int(r.read(0, b)), int(b.size()));
+    CHECK_EQ(int(a[23]), 0);
+    CHECK_EQ(int(b[23]), 1);
+    for (std::size_t i = 0; i < a.size(); ++i) if (i != 23) CHECK_EQ(int(b[i]), int(a[i]));
+    const std::size_t o = a.size();
+    const int want[12] = {int(ChgWhy::Less), 3, 2, 1, 4, 5, 6, 0, 4, 3, 2, 1};
+    for (int i = 0; i < 12; ++i) CHECK_EQ(int(b[o + i]), want[i]);
+    CHECK_EQ(int(b[o + 12]), 0x44);
+    CHECK_EQ(int(b[o + 12 + 3]), 0x11);
+    CHECK_EQ(int(b[o + 12 + 24]), 0xDD);
+    CHECK_EQ(int(b[o + 12 + 27]), 0xAA);
+    CHECK_EQ(int(b[o + 12 + 28]), 0x88);
+    CHECK_EQ(int(b[o + 12 + 28 + 24]), 0x99);
+    std::array<std::uint8_t, 8> tail{};
+    CHECK_EQ(int(r.read(r.size() - 4, tail)), 4);   // a read past the end is cut
+    CHECK_EQ(int(r.read(r.size(), tail)), 0);
+    CHECK_COND(txt(chg_name(ChgWhy::NeverSettled)) == "never settled");
+}
+
 void defs_are_complete() {
     for (const auto& d : kDefs) {
         CHECK_COND(d.key != nullptr && d.label != nullptr);
@@ -183,5 +217,6 @@ int main() {
     inferred_limits_are_unverified();
     defs_are_complete();
     blob_layout();
+    blob_change_trailer();
     return test_report("test_pdspec_result");
 }
