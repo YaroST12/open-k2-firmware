@@ -6391,7 +6391,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
 
   function ctRefusalText(r) {
     if (r.stage === "busy") return "The K2 did not start: " + r.refusal + ". Cancel it first.";
-    if (r.stage === "guard") return "The K2 did not start: " + r.refusal + ". Pick cable identity Off, or plug the charger into the K2's top plug.";
+    if (r.stage === "guard") return "The K2 did not start: " + r.refusal + ". Pick cable identity Off, or plug the charger into the K2's top port.";
     if (r.stage === "timeout") return "The K2 did not start a run: " + r.refusal + ". Look at the K2's screen.";
     var t = "The K2 refused to start: " + r.refusal;
     if (r.refusal_mv) t += " (input " + volts(r.refusal_mv, 2) + " V)";
