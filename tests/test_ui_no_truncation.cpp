@@ -748,8 +748,8 @@ void test_card_spec_screens() {
         r.cells[i] = specsec::make_cell(v, v == sc::Verdict::Skip ? sc::Skip::NoPps : sc::Skip::None, v == sc::Verdict::Fail ? 3 : 0, std::int16_t(i * 37));
         r.cells[i].n = std::uint16_t(i + 1);
     }
-    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
-    specsec::to_wire(r, w);
+    std::array<std::uint8_t, specsec::kToolWireBytes> wbuf{};
+    const std::span<const std::uint8_t> w(wbuf.data(), specsec::to_wire(r, wbuf));
     rc::Card a = cardfx::fh22_full();
     rc::set_name(a, "Both sections charger");
     CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));

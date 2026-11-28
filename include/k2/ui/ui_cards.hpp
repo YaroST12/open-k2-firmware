@@ -196,6 +196,7 @@ private:
     // too, for the tally; steps_clobbered_ makes load_cur read the steps again.
     std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
     uint16_t spec_no_ = 0;          // the card spec_w() belongs to (0: none)
+    uint16_t spec_n_ = 0;           // the bytes of its section (the long fail counts ride in the tail)
     bool steps_clobbered_ = false;  // load_spec overwrote steps_
     bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
     StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)

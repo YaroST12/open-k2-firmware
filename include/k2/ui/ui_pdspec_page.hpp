@@ -61,6 +61,7 @@ private:
     bool start_run();
     void count();                                  // the pass / fail / skip counters of the engine's result
     specsec::Cell cell_at(int i) const;            // the cell of kToolOrder[i] (pending without an engine)
+    unsigned fails_at(int i) const;                // its true fail count (the cell's saturates at 255)
     void track(uint32_t now_ms);                   // Running: the item's min / max and its clock
 
     [[gnu::noinline]] void paint_review(uint32_t now_ms);

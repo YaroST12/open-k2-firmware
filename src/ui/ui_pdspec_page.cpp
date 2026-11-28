@@ -217,6 +217,11 @@ specsec::Cell PdSpecPage::cell_at(int i) const {
     return e ? specsec::cell_of(c, e->agg(c)) : specsec::Cell{};
 }
 
+unsigned PdSpecPage::fails_at(int i) const {
+    const sc::Engine *e = session().engine();
+    return e ? e->agg(specsec::kToolOrder[static_cast<std::size_t>(i)]).fails : 0u;
+}
+
 // The counters as PdSpecSession::status() counts them (a pending or unverified check is in none).
 void PdSpecPage::count() {
     tally_ = {};
@@ -251,7 +256,7 @@ void PdSpecPage::track(uint32_t now_ms) {
 
 // ---- rows ---------------------------------------------------------------------------------------------------------------------------
 
-void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) { spectext::tool_row(i, cell_at(i), i == res_sel_, row_text_, out); }
+void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) { spectext::tool_row(i, cell_at(i), i == res_sel_, row_text_, out, fails_at(i)); }
 
 void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { static_cast<PdSpecPage *>(ctx)->result_row(index, out); }
 
@@ -532,7 +537,7 @@ void PdSpecPage::paint_detail() {
     for (int i = 0; i < kDetailRows; i++) {
         StrBuf<24> s;
         uint16_t color = kText;
-        spectext::detail_value(kDetailRowOf[i], static_cast<int>(chk), cell, s, color);
+        spectext::detail_value(kDetailRowOf[i], static_cast<int>(chk), cell, s, color, fails_at(res_sel_));
         put_kv(kDetailKv, i, i, s.view(), color, 0, spent, kUnbounded);
     }
 }

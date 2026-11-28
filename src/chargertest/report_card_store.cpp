@@ -220,6 +220,7 @@ Err Store::remove(std::uint16_t card_no) {
     const packstore::Err ep = db_.remove(std::uint16_t(card_no | kSpecKeyBit), pack_work());
     if (ep != packstore::Err::Ok && ep != packstore::Err::NotFound) return err_of(ep);
     idx_[unsigned(i)] = idx_[--n_];
+    if (card_no == last_spec_no_) valid_ = false;   // the next newest section is found again
     return Err::Ok;
 }
 
@@ -236,7 +237,21 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (no >= kSpecKeyBit) return Err::Invalid;
     seed.card_no = no;
     std::memcpy(steps_buf().data(), blob.data(), blob.size());
-    return commit_spec(no, blob.size());
+    const bool numbered = specsec::wire_version(blob.data(), blob.size()) == 3;
+    std::uint16_t seq = std::uint16_t(last_spec_seq_ + 1);
+    if (seq == 0) seq = 1;   // 0 = an older section without a number
+    if (numbered) specsec::put_seq(steps_buf().data(), blob.size(), seq);
+    const Err e = commit_spec(no, blob.size());
+    if (e == Err::Ok) {
+        if (numbered) { last_spec_no_ = no; last_spec_seq_ = seq; }
+        else valid_ = false;   // an older form carries no number: the next read finds the newest again
+    }
+    return e;
+}
+
+std::uint16_t Store::last_spec() const {
+    ensure();
+    return last_spec_no_;
 }
 
 bool Store::has_spec(std::uint16_t card_no) const {
@@ -296,10 +311,10 @@ int Store::by_no(std::uint16_t no) const {
     return -1;
 }
 
-unsigned Store::lowest(bool deep_only, bool steps_only, bool spec_only) const {
+unsigned Store::lowest(bool deep_only, bool steps_only, bool spec_only, std::uint16_t keep) const {
     unsigned lo = n_;
     for (unsigned i = 0; i < n_; ++i) {
-        if (idx_[i].staged || (deep_only && !idx_[i].deep) || (steps_only && !idx_[i].steps) || (spec_only && !idx_[i].spec)) continue;
+        if (idx_[i].staged || (deep_only && !idx_[i].deep) || (steps_only && !idx_[i].steps) || (spec_only && !idx_[i].spec) || (keep != 0 && idx_[i].card_no == keep)) continue;
         if (lo == n_ || idx_[i].stamp < idx_[lo].stamp) lo = i;
     }
     return lo;
@@ -354,15 +369,19 @@ bool Store::load(const Ent& e, Card& c) const {
 void Store::ensure() const {
     if (valid_) return;
     n_ = 0;
-    std::array<std::uint16_t, kMaxCards + 1> step_nos{}, spec_nos{};
+    std::array<std::uint16_t, kMaxCards + 1> step_nos{}, spec_nos{}, spec_seqs{};
     unsigned n_steps = 0, n_specs = 0;
-    db_.each(pack_work(), [this, &step_nos, &n_steps, &spec_nos, &n_specs](std::uint16_t key, std::span<const std::uint8_t> rec) {
+    last_spec_no_ = last_spec_seq_ = 0;
+    db_.each(pack_work(), [this, &step_nos, &n_steps, &spec_nos, &spec_seqs, &n_specs](std::uint16_t key, std::span<const std::uint8_t> rec) {
         if (key & kStepKeyBit) {
             if (n_steps < step_nos.size() && steps::blob_valid(rec)) step_nos[n_steps++] = std::uint16_t(key & ~kStepKeyBit);
             return true;
         }
         if (key & kSpecKeyBit) {
-            if (n_specs < spec_nos.size() && specsec::wire_valid(rec.data(), rec.size())) spec_nos[n_specs++] = std::uint16_t(key & ~kSpecKeyBit);
+            if (n_specs < spec_nos.size() && specsec::wire_valid(rec.data(), rec.size())) {
+                spec_seqs[n_specs] = specsec::get_seq(rec.data(), rec.size());
+                spec_nos[n_specs++] = std::uint16_t(key & ~kSpecKeyBit);
+            }
             return true;
         }
         index(rec, false, key);
@@ -370,8 +389,16 @@ void Store::ensure() const {
     });
     for (unsigned k = 0; k < n_steps; ++k)
         if (const int i = by_no(step_nos[k]); i >= 0) idx_[unsigned(i)].steps = true;
-    for (unsigned k = 0; k < n_specs; ++k)
-        if (const int i = by_no(spec_nos[k]); i >= 0) idx_[unsigned(i)].spec = true;
+    int last = -1;
+    for (unsigned k = 0; k < n_specs; ++k) {
+        const int i = by_no(spec_nos[k]);
+        if (i < 0) continue;
+        idx_[unsigned(i)].spec = true;
+        // The newest section: the later sequence number (wrapping), the later card among sections without one.
+        const int d = last < 0 ? 1 : int(std::int16_t(std::uint16_t(spec_seqs[k] - last_spec_seq_)));
+        if (d > 0 || (d == 0 && idx_[unsigned(i)].stamp > idx_[unsigned(last)].stamp)) { last = i; last_spec_seq_ = spec_seqs[k]; }
+    }
+    if (last >= 0) last_spec_no_ = idx_[unsigned(last)].card_no;
     std::size_t n = 0;
     if (fs_.read_file(kRunPath, rec_buf(), n) == fs::Err::Ok && n >= kRecBytes) {
         const std::uint16_t sno = detail::get16(rec_buf().data() + 16);
@@ -439,6 +466,7 @@ Err Store::commit(std::uint16_t key, std::size_t n) {
         if (const packstore::Err e = db_.remove(idx_[lo].card_no, pack_work()); e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
         if (idx_[lo].steps) db_.remove(std::uint16_t(idx_[lo].card_no | kStepKeyBit), pack_work());
         if (idx_[lo].spec) db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
+        if (idx_[lo].card_no == last_spec_no_) valid_ = false;
         idx_[lo] = idx_[--n_];
     }
     // Only the kMaxDeep newest Deep cards keep their block.
@@ -463,7 +491,7 @@ Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
         unsigned sc = 0;
         for (unsigned k = 0; k < n_; ++k) sc += idx_[k].spec && !idx_[k].staged;
         if (sc <= kMaxSpecCards) break;
-        const unsigned lo = lowest(false, false, true);
+        const unsigned lo = lowest(false, false, true, card_no);   // the section just stored stays, whatever its card's stamp
         if (lo >= n_) break;
         const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
         if (e != packstore::Err::Ok && e != packstore::Err::NotFound) break;

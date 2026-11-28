@@ -1145,6 +1145,7 @@ bool CardsPage::load_spec(uint16_t no) {
     static_assert(sizeof(steps_) >= specsec::kToolWireBytes);
     const std::size_t n = rc::hw::spec_blob(no, std::span<std::uint8_t>(spec_w(), specsec::kToolWireBytes));
     if (!specsec::wire_valid(spec_w(), n)) return false;
+    spec_n_ = std::uint16_t(n);
     spec_no_ = no;
     return true;
 }
@@ -1160,8 +1161,8 @@ void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     out = {};
     if (index < 0 || index >= int(specsec::kToolCells)) return;
-    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), std::size_t(index)) : specsec::Cell{};
-    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out);
+    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, std::size_t(index)) : specsec::Cell{};
+    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out, p.spec_no_ ? specsec::get_fails(p.spec_w(), p.spec_n_, std::size_t(index)) : 0u);
 }
 
 // The PD SPEC section: a verdict cell and the title, "PD SPEC" with the tally under them, then a row per check (one ResultGrid).

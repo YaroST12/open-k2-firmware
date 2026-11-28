@@ -65,26 +65,97 @@ void wire_round_trips() {
     agg[static_cast<std::size_t>(C::PpsStatus)].add(sc::Kind::Max, {sc::kNever, 0, 0, 0, 5, 0});
     specsec::ToolResult r, back;
     specsec::fill_from_aggs(r, agg, specsec::End::Cancelled, 9, false);
-    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
-    specsec::to_wire(r, w);
-    CHECK_COND(specsec::from_wire(w.data(), w.size(), back));
+    specsec::ToolWire w{};
+    const std::size_t wn = specsec::to_wire(r, w);
+    CHECK_EQ(wn, specsec::kToolWireV3);   // no cell failed more than 255 times: no long counts
+    CHECK_COND(specsec::from_wire(w.data(), wn, back));
     CHECK_COND(back.same(r));
     CHECK_EQ(int(back.why), 9);
     // The wire straight from the aggregates is the same bytes.
-    std::array<std::uint8_t, specsec::kToolWireBytes> w2{};
-    specsec::wire_from_aggs(w2, agg, specsec::End::Cancelled, 9, false);
+    specsec::ToolWire w2{};
+    CHECK_EQ(specsec::wire_from_aggs(w2, agg, specsec::End::Cancelled, 9, false), wn);
     CHECK_COND(w2 == w);
-    CHECK_COND(specsec::wire_valid(w.data(), w.size()));
+    CHECK_COND(specsec::wire_valid(w.data(), wn));
     // Damage: a short record, an unknown end, an unknown verdict, an unknown flag.
     specsec::ToolResult keep = back;
-    CHECK_COND(!specsec::from_wire(w.data(), w.size() - 1, keep));
+    CHECK_COND(!specsec::from_wire(w.data(), wn - 1, keep));
     auto bad = w; bad[0] = 99;
-    CHECK_COND(!specsec::from_wire(bad.data(), bad.size(), keep));
+    CHECK_COND(!specsec::from_wire(bad.data(), wn, keep));
     bad = w; bad[2] = 2;
-    CHECK_COND(!specsec::from_wire(bad.data(), bad.size(), keep));
+    CHECK_COND(!specsec::from_wire(bad.data(), wn, keep));
     bad = w; bad[3] = 7;
-    CHECK_COND(!specsec::from_wire(bad.data(), bad.size(), keep));
+    CHECK_COND(!specsec::from_wire(bad.data(), wn, keep));
     CHECK_COND(keep.same(back));
+}
+
+// A count past 255 survives the wire (the long count rides in the tail); a record of the old forms still reads, its counts saturated.
+void long_fail_counts_survive_the_wire() {
+    std::array<sc::Agg, sc::kChecks> agg{};
+    const auto at = [&](C c) -> sc::Agg& { return agg[static_cast<std::size_t>(c)]; };
+    for (unsigned i = 0; i < 624; ++i) at(C::AcceptTime).add(sc::Kind::Max, {900000, 0, 0, 25000, 1, 2});   // 624 fails
+    for (unsigned i = 0; i < 255; ++i) at(C::RiseTime).add(sc::Kind::Max, {900000, 0, 0, 25000, 1, 2});     // exactly the byte's top
+    for (unsigned i = 0; i < 256; ++i) at(C::FallTime).add(sc::Kind::Max, {900000, 0, 0, 25000, 1, 2});     // the first long one
+    at(C::Accuracy).add(sc::Kind::Max, {1000, 0, 0, 25000, 1, 2});
+    specsec::ToolMeta m{};
+    m.families = pdspec::kFamAll;
+    specsec::ToolWire w{};
+    const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false, m);
+    CHECK_EQ(n, specsec::kToolWireV3 + 4);   // two long counts: 624 and 256
+    CHECK_COND(specsec::wire_valid(w.data(), n));
+    CHECK_EQ(specsec::get_fails(w.data(), n, specsec::tool_index(C::AcceptTime)), 624u);
+    CHECK_EQ(specsec::get_fails(w.data(), n, specsec::tool_index(C::RiseTime)), 255u);
+    CHECK_EQ(specsec::get_fails(w.data(), n, specsec::tool_index(C::FallTime)), 256u);
+    CHECK_EQ(specsec::get_fails(w.data(), n, specsec::tool_index(C::Accuracy)), 0u);
+    CHECK_EQ(int(specsec::get_cell(w.data(), n, specsec::tool_index(C::AcceptTime)).fails), 255);   // a Cell saturates
+    specsec::ToolResult back, again;
+    CHECK_COND(specsec::from_wire(w.data(), n, back));
+    CHECK_EQ(int(back.meta.ver), 3);
+    CHECK_EQ(int(back.cells[specsec::tool_index(C::AcceptTime)].fails), 255);   // a ToolResult's cells saturate: the wire holds the count
+    specsec::ToolWire w2{};
+    CHECK_EQ(specsec::to_wire(back, w2), specsec::kToolWireV3);
+    CHECK_COND(specsec::from_wire(w2.data(), specsec::kToolWireV3, again) && again.same(back));
+    // The sequence number is the store's to set, in place.
+    CHECK_EQ(int(specsec::get_seq(w.data(), n)), 0);
+    specsec::put_seq(w.data(), n, 513);
+    CHECK_EQ(int(specsec::get_seq(w.data(), n)), 513);
+    CHECK_COND(specsec::from_wire(w.data(), n, back) && back.meta.seq == 513);
+    // A damaged tail: a count that names no cell, a zero high byte, a length that does not match the count.
+    auto bad = w;
+    bad[specsec::kToolWireV2 + 3] = std::uint8_t(specsec::kToolCells);
+    CHECK_COND(!specsec::wire_valid(bad.data(), n));
+    bad = w; bad[specsec::kToolWireV2 + 4] = 0;
+    CHECK_COND(!specsec::wire_valid(bad.data(), n));
+    CHECK_COND(!specsec::wire_valid(w.data(), n - 2));
+    CHECK_COND(!specsec::wire_valid(w.data(), n + 1));
+    // The old version 2 record (587 bytes: trailer version 2, nothing after it) reads on with the saturated byte.
+    specsec::ToolWire v2 = w;
+    v2[specsec::kToolWireV2 - specsec::kToolTrailer] = 2;
+    CHECK_COND(specsec::wire_valid(v2.data(), specsec::kToolWireV2));
+    specsec::ToolResult old;
+    CHECK_COND(specsec::from_wire(v2.data(), specsec::kToolWireV2, old));
+    CHECK_EQ(int(old.meta.ver), 2);
+    CHECK_EQ(specsec::get_fails(v2.data(), specsec::kToolWireV2, specsec::tool_index(C::AcceptTime)), 112u);   // the byte only: an older record never had more
+}
+
+// More long counts than the tail holds: the rest saturate at 255 and the record stays valid.
+void long_counts_past_the_room_saturate() {
+    std::array<sc::Agg, sc::kChecks> agg{};
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        sc::Agg& a = agg[static_cast<std::size_t>(specsec::kToolOrder[i])];
+        a.add(sc::Kind::Max, {900000, 0, 0, 25000, 1, 2});
+        a.fails = 1000;
+    }
+    specsec::ToolWire w{};
+    const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
+    CHECK_EQ(n, specsec::kToolWireBytes);
+    CHECK_COND(specsec::wire_valid(w.data(), n));
+    std::size_t big = 0, sat = 0;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        const unsigned f = specsec::get_fails(w.data(), n, i);
+        big += f == 1000; sat += f == 255;
+    }
+    CHECK_EQ(big, specsec::kToolExtMax);
+    CHECK_EQ(sat, specsec::kToolCells - specsec::kToolExtMax);
 }
 
 }  // namespace
@@ -94,5 +165,7 @@ int main() {
     groups_follow_the_order();
     cells_come_from_the_aggregates();
     wire_round_trips();
+    long_fail_counts_survive_the_wire();
+    long_counts_past_the_room_saturate();
     return test_report("test_spec_tool");
 }
