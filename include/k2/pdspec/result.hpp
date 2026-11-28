@@ -508,8 +508,9 @@ constexpr std::uint16_t fam_normal(std::uint16_t m) {
 }
 
 // The cable the source saw (the PD Spec's choice and what it states): id 0 = none chosen (an old result), 1 Off, 2 3 A, 3 5 A, 4 EPR,
-// 5 a vendor's spoof; the limits are the e-marker's (whole 50 mA / whole volts on the wire).
-inline constexpr std::uint8_t kCableUnset = 0, kCableOff = 1, kCable3A = 2, kCable5A = 3, kCableEpr = 4, kCableVendor = 5;
+// 5 a vendor's spoof, 6 a spoof that could not be presented (the run judged the physical cable as Off does); the limits are the
+// e-marker's (whole 50 mA / whole volts on the wire).
+inline constexpr std::uint8_t kCableUnset = 0, kCableOff = 1, kCable3A = 2, kCable5A = 3, kCableEpr = 4, kCableVendor = 5, kCableRefused = 6;
 // The cable choice as the remote and the tool state it (one byte): 0 = the default (EPR), 1 Off, 2 3 A, 3 5 A (built-in identity 0), 4 EPR
 // (built-in 1), kPickBuiltin + id a built-in vendor identity, kPickSaved + seq a saved clone.
 inline constexpr std::uint8_t kPickDefault = 0, kPickOff = 1, kPick3A = 2, kPick5A = 3, kPickEpr = 4, kPickBuiltin = 16, kPickSaved = 64;

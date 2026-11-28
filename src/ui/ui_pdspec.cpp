@@ -91,7 +91,7 @@ const pd::SourceCaps& PdSpecSession::caps() { return fusb302::caps(); }
 // The cable proof for the EPR levels: an e-marker read that says 5 A and above 20 V, or the spoof this tool presented as an EPR cable (the
 // user's choice: the PD Spec's default cable is the EPR one, so its own answer counts here).
 bool PdSpecSession::epr_proof() {
-    if (cable_id_ >= sc::kCable5A && emk_spoof::active()) return cable_v_ > 20 && cable_ma50_ >= 100;
+    if (spoofed() && emk_spoof::active()) return cable_v_ > 20 && cable_ma50_ >= 100;
     const auto& p = fusb302::physical_cable();
     return p.observed && p.max_mv > 20000 && p.max_ma >= 5000;
 }
@@ -155,34 +155,39 @@ sc::Cable PdSpecSession::cable() {
 // The picked cable as the source will see it. Off and 3 A present nothing: the source sees the physical cable (its e-marker read when
 // there is one, else a 3 A one). A spoof is armed as the charger test arms its identity (CableIdentityList::present: the record, then the
 // Ra mode) and taken off again when the run ends; one the Ra mode refuses (a contract, a tool, a live sink) leaves the cable unknown
-// (cable_id_ 0): no cable rule judges what nobody presented. A source already attached has read the cable (or not) before this: on a
-// warm START (start_waiting) re-attaches through the Ra mode, so the source's next look is the presented cable; start() alone cannot.
-void PdSpecSession::present_cable() {
+// runs as Off does (cable_real: the physical cable's e-marker when one was read, else 3 A / 20 V) under the id "refused", so the result
+// says why. A source already attached has read the cable (or not) before this: a warm START (start_waiting) re-attaches through the Ra
+// mode, so the source's next look is the presented cable; start() alone cannot, and arming the Ra there would only detach the source.
+void PdSpecSession::cable_real(std::uint8_t id) {
+    const auto& p = fusb302::physical_cable();
+    cable_id_ = id;
+    cable_ma50_ = 60; cable_v_ = 20;
+    if (p.observed) {
+        cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50, 255));
+        cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
+    }
+}
+void PdSpecSession::present_cable(bool may_detach) {
     if (cable_own_ && cable_id_) return;   // the cold START armed it before the Rd went on
     const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
-    cable_id_ = sc::kCableUnset;
-    cable_ma50_ = 60; cable_v_ = 20;
-    if (pick == sc::kPickOff || pick == sc::kPick3A) {
-        const auto& p = fusb302::physical_cable();
-        cable_id_ = pick == sc::kPickOff ? sc::kCableOff : sc::kCable3A;
-        if (p.observed) {
-            cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50, 255));
-            cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
-        }
-        return;
-    }
+    if (pick == sc::kPickOff || pick == sc::kPick3A) { cable_real(pick == sc::kPickOff ? sc::kCableOff : sc::kCable3A); return; }
     ctcable::Choice c{ctcable::Kind::Builtin, 0};
     if (pick == sc::kPick5A) c.seq = 0;
     else if (pick == sc::kPickEpr) c.seq = 1;
     else if (pick >= sc::kPickSaved) c = {ctcable::Kind::Saved, static_cast<std::uint16_t>(pick - sc::kPickSaved)};
     else c.seq = static_cast<std::uint16_t>(pick - sc::kPickBuiltin);
-    if (!ctcable::valid(c)) return;
+    if (!ctcable::valid(c) || (!may_detach && !fusb302::ra_active())) {
+        K2LOG("[PDSPEC] cable not presented: %s\n", ctcable::valid(c) ? K2_P("source attached") : K2_P("no such cable"));
+        cable_real(sc::kCableRefused);
+        return;
+    }
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
     bool already = false, ra_ok = false;
     const auto r = ctx_.cables.present(c, f, name, already, ra_ok);
     if (r != CableIdentityList::ArmErr::Ok || !ra_ok) {
         K2LOG("[PDSPEC] cable not presented: %u\n", unsigned(ra_ok ? unsigned(r) : 9u));
+        cable_real(sc::kCableRefused);
         return;
     }
     cable_own_ = !already;
@@ -191,11 +196,16 @@ void PdSpecSession::present_cable() {
     cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_ma / 50, 255));
     cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_mv / 1000, 255));
 }
+// The run's own claims on the line go: the Ra mode it owned and the spoof it armed, the run ownership of one the user armed, and the
+// forced attach line the Ra mode set (ra_set(false) leaves it, as the charger test's end frees it too): left on CC2 a charger
+// replugged the other way round, or on another port, never attached until a reboot (hardware 2026-11-29).
 void PdSpecSession::drop_cable() {
+    if (spoofed()) fusb302::ra_run_release();
     if (cable_own_) {
         fusb302::ra_set(false);
         ctx_.cables.disarm();
     }
+    if (spoofed() && !fusb302::ra_active()) fusb302::set_force_line(0);
     cable_own_ = false;
 }
 
@@ -282,12 +292,12 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
     if (!cold) {
         const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) return start(families, now_ms, opts);
-        present_cable();
-        if (!cable_id_) return start(families, now_ms, opts);   // not presented (a refused Ra mode); an armed Tools spoof counts: its Ra detaches too
+        present_cable(true);
+        if (!spoofed()) return start(families, now_ms, opts);   // not presented (a refused Ra mode); an armed Tools spoof counts: its Ra detaches too
     } else {
         // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
         if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
-        present_cable();   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
+        present_cable(true);   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
     }
     if (!fusb302::rd_for_run(true)) { drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
     wait_ = pd::VbusWait();
@@ -382,7 +392,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     const auto rec = ctx_.ui->charger_test_record();
     if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
     pool_ = pool;
-    present_cable();
+    present_cable(false);
     engine_.emplace(static_cast<sc::Env&>(*this));
     save_ = Save::None;
     cancel_asked_ = false;

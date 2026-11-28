@@ -192,7 +192,7 @@ constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
     const std::size_t cells = n == kToolWireV1 ? kToolCellsV1 : kToolCells;
     if (n == kToolWireBytes) {
         const std::size_t o = 3 + kToolCellBytes * kToolCells;
-        if (w[o] != 2 || (static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)) & ~pdspec::kFamAll) || w[o + 3] > pdspec::kCableVendor) return false;
+        if (w[o] != 2 || (static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)) & ~pdspec::kFamAll) || w[o + 3] > pdspec::kCableRefused) return false;
     }
     for (std::size_t i = 0; i < cells; ++i) {
         const Cell c = get_cell(w, i);
