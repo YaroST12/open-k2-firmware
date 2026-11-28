@@ -10,6 +10,7 @@
 #include "k2/core/idle_hw.hpp"
 #include "k2/ui/ui_lines.hpp"
 #include "k2/ui/ui_tools.hpp"
+#include "k2/ui/text/connection.hpp"
 #include "k2/ui/text/tools.hpp"
 #include "k2/ui/ui_emarker.hpp"
 #include "k2/core/build_config.h"
@@ -740,14 +741,19 @@ void DiagPage::update(uint32_t now_ms) {
     paint_marks(live_.configured, fusb_id != 0, on, meter_wait);
     if (bg && bg->more) return;
     const bool usb_ok = live_.configured, fusb_ok = fusb_id != 0;
-    const int state = !on ? (meter_wait ? 4 : 1) : !usb_ok ? 2 : !fusb_ok ? 3 : 0;
+    // The last VCONN trip (the PD chip cut VCONN; cleared by the next VCONN cable read) stays up after the subsystem faults.
+    const pd::VconnFault vf = fusb302::vconn_fault();
+    const int state = !on ? (meter_wait ? 4 : 1) : !usb_ok ? 2 : !fusb_ok ? 3
+                      : vf == pd::VconnFault::Ocp ? 5 : vf == pd::VconnFault::OverTemp ? 6 : 0;
     struct DiagFoot { FooterTone tone; const char *msg; };
-    static constexpr DiagFoot kDiagFoot[5] = {
+    static constexpr DiagFoot kDiagFoot[7] = {
         {FooterTone::Ok, K2_P("All subsystems up")},
         {FooterTone::Error, K2_P("Power meter not found")},
         {FooterTone::Caution, K2_P("USB not configured")},
         {FooterTone::Error, K2_P("FUSB302 not answering")},
         {FooterTone::Info, K2_P("Power meter starting")},
+        {FooterTone::Error, text::conn::kVconnOcpL},
+        {FooterTone::Error, text::conn::kChipHotL},
     };
     if (kDiagFoot[state].tone == FooterTone::Error || kDiagFoot[state].tone == FooterTone::Caution)
         draw_toast(ctx_.content, kDiagFoot[state].tone, kDiagFoot[state].msg);

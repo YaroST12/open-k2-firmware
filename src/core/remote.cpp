@@ -43,6 +43,7 @@
 #include "k2/fastcharge/fctrig.hpp"
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/drivers/fusb302.hpp"
+#include "k2/drivers/i2c.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/pd/pd_passive.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -425,6 +426,13 @@ remote::DiagInfo Remote::diag() {
     static_assert(unsigned(loopguard::Reason::Certain) == remote::kLoopCertain && unsigned(loopguard::Reason::Suspected) == remote::kLoopSuspected);
     d.loop = static_cast<uint8_t>(static_cast<unsigned>(loopguard::reason()) | (usb::host_active() ? remote::kLoopHost : 0));
     d.loop_events = loopguard::events();
+    const pd::fusberr::Counters e = fusb302::error_counts();
+    d.collisions = e.collisions; d.alerts = e.alerts; d.rx_full = e.rx_full; d.retry_fail = e.retry_fail; d.tx_timeout = e.tx_timeout;
+    d.vconn_ocp = e.vconn_ocp; d.vconn_ovrtemp = e.vconn_ovrtemp;
+    d.vconn_fault = static_cast<uint8_t>(fusb302::vconn_fault());
+    d.cable_fault = static_cast<uint8_t>(fusb302::last_cable_read().fault);
+    const i2c::Stats b = i2c::stats(i2c::Bus::Fusb);
+    d.i2c_nacks = b.nacks; d.i2c_stretch = b.stretch_timeouts;
     return d;
 }
 

@@ -800,6 +800,8 @@
   "803": "[LIM] t=%u armed: %s\n",
   "804": "[WIPE] factory wipe: %u sectors, reset=%s\n",
   "805": "[FS] format failed: %s",
-  "806": "[FS] packed %u twin files: %s"
+  "806": "[FS] packed %u twin files: %s",
+  "807": "[PD] VCONN OVRTEMP: PD chip overtemp, VCONN off\n",
+  "808": "[PD] VCONN OCP: VCONN overcurrent, VCONN off\n"
  }
 }

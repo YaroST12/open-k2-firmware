@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "k2/pd/pd_link.hpp"
+#include "k2/pd/fusb_err.hpp"
 #include "k2/pd/pd_phy.hpp"
 
 namespace k2::emk_attached {
@@ -80,6 +81,7 @@ enum class Mode : std::uint8_t { None = 0, Alone = 1, Attached = 2 };
 struct ReadInfo {
     Mode mode = Mode::None;         // None = no read since the attach
     std::uint8_t acks = 0;          // query variants the cable acknowledged (GoodCRC) in the last read, saturating
+    pd::VconnFault fault = pd::VconnFault::None;   // the read was cut: the chip's VCONN switch tripped (overcurrent) or overheated
     // The chip acknowledged but never answered: only meaningful when the read found no cable.
     constexpr bool acked_no_answer(bool answered) const { return !answered && acks != 0; }
     constexpr bool operator==(const ReadInfo&) const = default;

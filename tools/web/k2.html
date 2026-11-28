@@ -1043,12 +1043,23 @@ var K2Proto = (function () {
 
   // GET_STATE [2], 26 bytes (encode_diag): the Diag page counters. poll_gap_max_ms is the longest main-loop gap since the last
   // [USB] heartbeat line, as the page shows it.
+  // From 47 bytes: the FUSB302 error counts, the VCONN trips (pd::VconnFault) and the FUSB bus errors after the loop block.
+  var VCONN_FAULTS = ["none", "overcurrent", "overtemp"];
   function decodeDiag(p) {
     need(p, 26, "state diag");
     var v = dv(p);
-    return { fusb_id: p[0], pd_rx: v.getUint32(1, true), usb_resets: v.getUint32(5, true), usb_isrs: v.getUint32(9, true),
-             log_sent: v.getUint32(13, true), log_dropped: v.getUint32(17, true), poll_gap_max_ms: v.getUint32(21, true),
-             usb_configured: !!p[25] };
+    var out = { fusb_id: p[0], pd_rx: v.getUint32(1, true), usb_resets: v.getUint32(5, true), usb_isrs: v.getUint32(9, true),
+                log_sent: v.getUint32(13, true), log_dropped: v.getUint32(17, true), poll_gap_max_ms: v.getUint32(21, true),
+                usb_configured: !!p[25] };
+    if (p.length > 29) {
+      need(p, 47, "state diag FUSB302 block");
+      out.pd_errors = { collisions: v.getUint16(29, true), alerts: v.getUint16(31, true), rx_full: v.getUint16(33, true),
+                        retry_fail: v.getUint16(35, true), tx_timeout: v.getUint16(37, true), vconn_ocp: p[39], vconn_ovrtemp: p[40] };
+      out.vconn_fault = name(VCONN_FAULTS, p[41]);
+      out.cable_read_fault = name(VCONN_FAULTS, p[42]);
+      out.i2c = { nacks: v.getUint16(43, true), stretch_timeouts: v.getUint16(45, true) };
+    }
+    return out;
   }
 
   // GET_STATE [3], 57 bytes (encode_keys): what the four buttons do on the page on screen. Per button the short- and long-press
@@ -2065,7 +2076,7 @@ var K2Proto = (function () {
   var PD_DATA = ["", "Source_Capabilities", "Request", "BIST", "Sink_Capabilities", "Battery_Status", "Alert", "Get_Country_Info", "Enter_USB",
     "EPR_Request", "EPR_Mode", "Source_Info", "Revision"];
   var BB_RESETS = ["hard reset rx", "hard reset tx", "soft reset rx", "soft reset tx"];
-  var BB_TX_RESULTS = ["sent", "no GoodCRC (retries)", "timeout", "sent (GoodCRC in RX FIFO)", "sent inline (acks collide)"];
+  var BB_TX_RESULTS = ["sent", "no GoodCRC (retries)", "timeout", "sent (GoodCRC in RX FIFO)", "sent inline (acks collide)", "not sent (collision, CC busy)"];
   function pdMessageName(hdr) {
     var type = hdr & 0x1F, n = (hdr >> 12) & 7;
     if (hdr & 0x8000) return "Ext" + type;

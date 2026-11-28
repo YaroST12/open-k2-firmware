@@ -54,7 +54,12 @@
 //                                    log_sent(4) log_dropped(4) poll_gap_max_ms(4) usb_configured(1)
 //                                    loop(1: bits 1:0 HID-cable loop lock 0 none 1 certain 2 suspected,
 //                                    bit2 reserved 0, bit3 USB host active) loop_events(2); a build
-//                                    before the loop guard answers the first 26
+//                                    before the loop guard answers the first 26; then 18 bytes of FUSB302
+//                                    errors since boot (k2/pd/fusb_err.hpp): collisions(2) alerts(2)
+//                                    rx_full(2) retry_fail(2) tx_timeout(2) vconn_ocp(1) vconn_ovrtemp(1)
+//                                    vconn_fault(1: last trip, 0 none 1 overcurrent 2 overtemp)
+//                                    cable_fault(1: the last cable read's, same codes) i2c_nacks(2)
+//                                    i2c_stretch_timeouts(2) (the FUSB302 bus); older builds stop at 29
 //                                    part 3, 57 bytes: flags(1: bit i button i dim, bit4 strip covered), then
 //                                    Back Minus Ok Plus x (short(7) long(7)), NUL padded ASCII
 //                                    part 4, 13 bytes: settings EEPROM calibration status(1: 0 absent,
@@ -1167,7 +1172,7 @@ size_t encode_session(std::span<uint8_t> out, const SessionInfo&);
 // [USB] heartbeat line (the driver zeroes it there), exactly what the page shows.
 // The loop byte is the HID-cable loop guard (k2/core/loop_guard.hpp): the lock reason (loopguard::Reason, bits 1:0) and the host
 // signal it reads (bit 3); bit 2 is reserved (0).
-constexpr size_t kDiagLen = 29;
+constexpr size_t kDiagLen = 47;
 constexpr uint8_t kLoopCertain = 1, kLoopSuspected = 2, kLoopReasonMask = 3, kLoopHost = 8;
 struct DiagInfo {
     uint8_t fusb_id = 0;
@@ -1175,6 +1180,10 @@ struct DiagInfo {
     uint8_t usb_configured = 0;
     uint8_t loop = 0;
     uint16_t loop_events = 0;   // locks since boot (wraps)
+    uint16_t collisions = 0, alerts = 0, rx_full = 0, retry_fail = 0, tx_timeout = 0;   // fusb302::error_counts()
+    uint8_t vconn_ocp = 0, vconn_ovrtemp = 0;
+    uint8_t vconn_fault = 0, cable_fault = 0;   // pd::VconnFault: the last trip, the last cable read's
+    uint16_t i2c_nacks = 0, i2c_stretch = 0;    // i2c::stats(Bus::Fusb)
 };
 size_t encode_diag(std::span<uint8_t> out, const DiagInfo&);
 // GET_STATE part 4 (calibration): the boot-time status of the settings EEPROM calibration trims, followed by the three

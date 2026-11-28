@@ -572,6 +572,12 @@ std::uint32_t request_period_ms();  // period of the last two sink Requests this
 std::uint32_t typec_ma();
 bool cable_thunderbolt();      // the cable advertised SVID 0x8087 (Thunderbolt)
 std::uint32_t rx_count();  // PD messages received since boot (Diag page)
+// The chip's error bits since boot (k2/pd/fusb_err.hpp): I_COLLISION, I_ALERT, RX FIFO full, I_RETRYFAIL, TX timeouts and the
+// VCONN trips, counted from the register reads the driver makes anyway (no extra I2C traffic while idle).
+pd::fusberr::Counters error_counts();
+// What cut VCONN last: the chip's switch tripped on overcurrent or its die overheated (the driver opened the switch and logged
+// "[PD] VCONN OCP" / "OVRTEMP"). Cleared when a VCONN cable read starts; that read's result carries it (last_cable_read().fault).
+pd::VconnFault vconn_fault();
 std::uint8_t device_id();
 std::uint8_t active_cc();  // 0 none, 1 CC1, 2 CC2
 

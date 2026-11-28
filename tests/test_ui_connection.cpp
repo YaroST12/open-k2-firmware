@@ -270,8 +270,15 @@ static void test_silent_cable_chip_words() {
     CHECK_STR(empty_state(Tab::Cable, in).title, "CABLE NOT READ");
     CHECK_STR(empty_state(Tab::Source, cable_f(Fact::ChipSilent)).title, "NO CHARGER");
     CHECK_STR(empty_state(Tab::Sink, cable_f(Fact::NoChip)).title, "NO DEVICE");
+    // A read the PD chip cut (its VCONN switch tripped): CABLE NOT READ, and the line says why.
+    const Empty ocp = empty_state(Tab::Cable, cable_f(Fact::VconnOcp));
+    const Empty hot = empty_state(Tab::Cable, cable_f(Fact::ChipHot, Topology::DirectReceptacle));
+    CHECK_STR(ocp.title, "CABLE NOT READ");
+    CHECK_STR(hot.title, "CABLE NOT READ");
+    { char b[64]; CHECK_STR(std::string(strpack::unpack(ocp.hint, b)).c_str(), "VCONN overcurrent"); }
+    { char b[64]; CHECK_STR(std::string(strpack::unpack(hot.hint, b)).c_str(), "PD chip overtemp"); }
     // Both hints are one line of 26 cells (font 16) and the titles fit the band's 15 cells of font 24.
-    for (const Empty *e : {&silent, &none}) {
+    for (const Empty *e : {&silent, &none, &ocp, &hot}) {
         CHECK(std::string_view(e->hint).size() <= 26);
         CHECK(std::string_view(e->title).size() <= 15);
     }

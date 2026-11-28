@@ -31,6 +31,11 @@ bool probe(Bus bus, std::uint8_t dev);
 // False on a NACK of the address or of a word byte.
 bool read_word(Bus bus, std::uint8_t dev, std::span<const std::uint8_t> word, std::span<std::uint8_t> out);
 
+// Bus errors since boot, per bus (saturating): NACKs of write() / read() (probe()'s expected NACKs are not counted) and clock
+// stretches that outlasted the wait (the slave held SCL low).
+struct Stats { std::uint16_t nacks = 0, stretch_timeouts = 0; };
+Stats stats(Bus bus);
+
 inline bool write_reg(Bus bus, std::uint8_t dev, std::uint8_t reg, std::uint8_t val) {
     return write(bus, dev, reg, {&val, 1});
 }

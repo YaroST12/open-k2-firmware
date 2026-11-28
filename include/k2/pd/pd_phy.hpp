@@ -15,8 +15,8 @@ namespace k2::pd::phy {
 
 enum Reg : std::uint8_t {
     kDeviceId = 0x01, kSwitches0 = 0x02, kSwitches1 = 0x03, kMeasure = 0x04, kControl0 = 0x06,
-    kControl1 = 0x07, kControl3 = 0x09, kMask = 0x0A, kPower = 0x0B, kReset = 0x0C, kMaskA = 0x0E,
-    kMaskB = 0x0F, kInterruptA = 0x3E, kInterruptB = 0x3F, kStatus0 = 0x40, kStatus1 = 0x41,
+    kControl1 = 0x07, kControl2 = 0x08, kControl3 = 0x09, kMask = 0x0A, kPower = 0x0B, kReset = 0x0C, kOcpReg = 0x0D,
+    kMaskA = 0x0E, kMaskB = 0x0F, kControl4 = 0x10, kInterruptA = 0x3E, kInterruptB = 0x3F, kStatus0 = 0x40, kStatus1 = 0x41,
     kInterrupt = 0x42, kFifos = 0x43,
 };
 
@@ -34,6 +34,12 @@ inline constexpr std::uint8_t kEnSopDebug = 3u << 5;                       // CO
 inline constexpr std::uint8_t kPwrAll = 0x0F, kSwReset = 1u << 0, kPdReset = 1u << 1;
 inline constexpr std::uint8_t kSendHardReset = 1u << 6;                    // CONTROL3
 inline constexpr std::uint8_t kRetries3Auto = (3u << 1) | 1u;              // CONTROL3
+// CONTROL2 / CONTROL4 / OCPreg are written at every passive setup, never left at reset: the two datasheet revisions give
+// different reset values for CONTROL2 and OCPreg, and CONTROL4 two addresses: the register map of both revisions puts it at
+// 0x10, its bit table says 00h, which is no register.
+inline constexpr std::uint8_t kControl2Off = 0x02;   // TOGGLE 0, MODE 01 (00 is "do not use"), WAKE_EN 0
+inline constexpr std::uint8_t kControl4Off = 0x00;   // TOG_EXIT_AUD 0 (toggle is never used)
+inline constexpr std::uint8_t kOcp600mA = 0x0D;      // OCP_RANGE 800 mA, OCP_CUR 101 = 6/8 (k2/pd/fusb_err.hpp kOcpReg)
 inline constexpr std::uint8_t kMdacVconnMv = 62;                           // MEASURE: 62 * 42 mV = 2.6 V
 inline constexpr std::uint8_t kMdac210mV = 5;                              // MEASURE: 5 * 42 mV
 
@@ -71,9 +77,9 @@ constexpr std::uint8_t sw1(std::uint8_t cc, bool auto_crc) {
 struct RegWrite { Reg reg; std::uint8_t value; };
 
 // The full passive configuration, in the order the driver writes it: power, CC routing, masks,
-// SOP enables, then PD_RESET so the PD logic starts from the new setup. Used after SW_RES at boot
+// SOP enables, CONTROL2/CONTROL4/OCPreg, then PD_RESET so the PD logic starts from the new setup. Used after SW_RES at boot
 // and after every detach. Auto-CRC is off.
-constexpr std::array<RegWrite, 11> passive_config(std::uint8_t cc) {
+constexpr std::array<RegWrite, 14> passive_config(std::uint8_t cc) {
     return {{
         {kPower, kPwrAll},
         {kSwitches0, sw0(cc)},
@@ -85,6 +91,9 @@ constexpr std::array<RegWrite, 11> passive_config(std::uint8_t cc) {
         {kControl0, kControl0Passive},
         {kControl1, kControl1Passive},
         {kMeasure, kMdac210mV},
+        {kControl2, kControl2Off},
+        {kControl4, kControl4Off},
+        {kOcpReg, kOcp600mA},
         {kReset, kPdReset},
     }};
 }

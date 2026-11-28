@@ -199,6 +199,22 @@ int main() {
             g_stub.pull_down = s.p;
             bare.goto_page(static_cast<uint8_t>(kConnTabAlias + 1), tb + 100); render(bare, tb, s.name);
         }
+        // A read the PD chip cut (its VCONN switch tripped, k2/pd/fusb_err.hpp): the tab, the Cable place and the Diag toast.
+        static const struct { pd::VconnFault f; const char* tab; const char* place; const char* diag; } kTrips[] = {
+            {pd::VconnFault::Ocp, "pd_cable_vconn_ocp", "place_cable_vconn_ocp", "diag_vconn_ocp"},
+            {pd::VconnFault::OverTemp, "pd_cable_chip_hot", "place_cable_chip_hot", "diag_chip_hot"}};
+        g_stub.pull_down = raclass::PullDown::Cc2;
+        for (const auto& s : kTrips) {
+            g_stub.cable_read.fault = s.f;
+            g_stub.vconn_fault = s.f;
+            bare.goto_page(static_cast<uint8_t>(kConnTabAlias + 1), tb += 100); render(bare, tb, s.tab);
+            bare.goto_page(uint8_t(Page::Home), tb += 100);
+            bare.open_place(bench::Place::Cable, tb += 100); render(bare, tb, s.place);
+            bare.goto_page(kDiagPage, tb += 100); render(bare, tb, s.diag);
+        }
+        g_stub.cable_read.fault = pd::VconnFault::None;
+        g_stub.vconn_fault = pd::VconnFault::None;
+        g_stub.pull_down = raclass::PullDown::NotProbed;
         // The empty places: the dim headline, its line, then the action rows.
         bare.goto_page(uint8_t(Page::Home), tb); tb += 100;
         bare.open_place(bench::Place::Charger, tb); render(bare, tb, "place_charger_empty");

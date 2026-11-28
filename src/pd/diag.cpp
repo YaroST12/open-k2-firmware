@@ -617,7 +617,8 @@ void Analyzer::feed_record(std::uint8_t type, std::uint32_t ts_us, std::span<con
         return;
     }
     case Type::TxResult:
-        if (s.open && p.size() >= 1 && (p[0] == std::uint8_t(pdtrace::TxResult::RetryFail) || p[0] == std::uint8_t(pdtrace::TxResult::Timeout)))
+        if (s.open && p.size() >= 1 && (p[0] == std::uint8_t(pdtrace::TxResult::RetryFail) || p[0] == std::uint8_t(pdtrace::TxResult::Timeout) ||
+                                         p[0] == std::uint8_t(pdtrace::TxResult::Collision)))
             inc(s.tx_fail);   // TxSent and RxGoodCrc were delivered
         return;
     case Type::Reset:

@@ -26,6 +26,9 @@ constexpr Lines kLines[] = {
 };
 constexpr const Lines& lines(Bus b) { return kLines[static_cast<unsigned>(b)]; }
 
+Stats g_stats[2];
+K2_HOT void count(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
+
 // Half-bit delay. Ina: SysTick-timed 2 us (~200 kHz). Fusb: ~30 nops, about 400 ns.
 K2_HOT void half_bit(Bus bus) {
     if (bus == Bus::Ina) {
@@ -41,7 +44,9 @@ K2_HOT void scl_high_stretch(Bus bus) {
     const Lines& l = lines(bus);
     l.scl.set();
     if (!l.open_drain) return;  // push-pull SCL cannot be stretched
-    for (std::uint32_t timeout = 1000; !l.scl.read() && --timeout;) __asm volatile("nop");
+    std::uint32_t timeout = 1000;
+    while (!l.scl.read() && --timeout) __asm volatile("nop");
+    if (timeout == 0) count(g_stats[static_cast<unsigned>(bus)].stretch_timeouts);
 }
 
 // Ina only: SDA is a push-pull output; to read or to receive an ACK it becomes an input with
@@ -170,6 +175,7 @@ K2_HOT bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const s
     bool ok = select_register(bus, dev, reg);
     for (std::size_t i = 0; ok && i < data.size(); i++) ok = write_byte(bus, data[i]);
     stop(bus);
+    if (!ok) count(g_stats[static_cast<unsigned>(bus)].nacks);
     return ok;
 }
 
@@ -181,8 +187,11 @@ K2_HOT bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uin
     }
     for (std::size_t i = 0; ok && i < out.size(); i++) out[i] = read_byte(bus, i + 1 < out.size());
     stop(bus);
+    if (!ok) count(g_stats[static_cast<unsigned>(bus)].nacks);
     return ok;
 }
+
+Stats stats(Bus bus) { return g_stats[static_cast<unsigned>(bus)]; }
 
 // Cold: the EEPROM lab access only (K2_EEPROM_READ, and the acknowledge polling of K2_EEPROM_CAL_CLEAR). Unused, the linker drops them.
 bool probe(Bus bus, std::uint8_t dev) {

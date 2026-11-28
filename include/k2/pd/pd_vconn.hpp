@@ -32,7 +32,8 @@ enum class VconnState : std::uint8_t {
     GiveWait,   // lab round trip: Accept seen, waiting for the partner's PS_RDY (it turns VCONN on)
 };
 
-enum class VconnWhy : std::uint8_t { None, Accepted, Rejected, Wait, NotSupported, Timeout, ReleasedByPartner, Refused, Abort };
+// Ocp / OverTemp: the chip's VCONN switch tripped or the die overheated (k2/pd/fusb_err.hpp); appended, the remote sends the byte.
+enum class VconnWhy : std::uint8_t { None, Accepted, Rejected, Wait, NotSupported, Timeout, ReleasedByPartner, Refused, Abort, Ocp, OverTemp };
 
 inline constexpr std::uint32_t kVconnResponseMs = 100;   // wait for Accept (spec tSenderResponse is 24-30 ms; margin for the bit-banged poll)
 inline constexpr std::uint32_t kVconnSettleMs = 20;      // VCONN on before our PS_RDY (tVconnSourceOn allows 100 ms after Accept)

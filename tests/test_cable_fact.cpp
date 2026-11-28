@@ -33,6 +33,17 @@ int main() {
     CHECK_EQ(int(f(false, Mode::Attached, 2, PullDown::NotProbed)), int(Fact::ChipSilent));
     // No read since the attach.
     CHECK_EQ(int(f(false, Mode::None, 0, PullDown::NotProbed)), int(Fact::NotRead));
+    // A read the VCONN switch cut (overcurrent / chip overtemp) says so, ahead of the probe and the acknowledgements; a cable
+    // that answered before the trip is still read.
+    {
+        emk_attached::ReadInfo ocp{Mode::Alone, 2, k2::pd::VconnFault::Ocp}, hot{Mode::Alone, 0, k2::pd::VconnFault::OverTemp};
+        CHECK_EQ(int(cablefact::classify(false, ocp, PullDown::None)), int(Fact::VconnOcp));
+        CHECK_EQ(int(cablefact::classify(false, ocp, PullDown::Cc1)), int(Fact::VconnOcp));
+        CHECK_EQ(int(cablefact::classify(false, hot, PullDown::NotProbed)), int(Fact::ChipHot));
+        CHECK_EQ(int(cablefact::classify(true, ocp, PullDown::None)), int(Fact::Read));
+        CHECK_STR(cablefact::name(Fact::VconnOcp), "VCONN overcurrent");
+        CHECK_STR(cablefact::name(Fact::ChipHot), "PD chip overtemp");
+    }
     // The words: one per fact, never "no e-marker" for a chip that is there.
     CHECK_STR(cablefact::name(Fact::Read), "Read");
     CHECK_STR(cablefact::name(Fact::ChipSilent), "Chip silent");

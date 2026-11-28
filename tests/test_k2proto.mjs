@@ -820,6 +820,14 @@ test("decodeDiag reads the Diag page counters and K2Remote.stateDiag asks for pa
     { fusb_id: 0x91, pd_rx: 0x01020304, usb_resets: 5, usb_isrs: 0x0A0B0C0D, log_sent: 300, log_dropped: 2,
       poll_gap_max_ms: 17, usb_configured: true });
   assert.throws(() => P.decodeDiag(Uint8Array.from(DIAG_PAYLOAD.slice(0, 25))), P.FrameError);
+  // The 47-byte form: loop block, then the FUSB302 error counts, the VCONN trips and the FUSB bus errors.
+  const full = DIAG_PAYLOAD.concat([0x09, 0x02, 0x01, 3, 0, 0x01, 0x02, 1, 0, 7, 0, 9, 0, 1, 0, 1, 2, 4, 0, 0x05, 0x01]);
+  const d = P.decodeDiag(Uint8Array.from(full));
+  assert.deepEqual(d.pd_errors, { collisions: 3, alerts: 0x0201, rx_full: 1, retry_fail: 7, tx_timeout: 9, vconn_ocp: 1, vconn_ovrtemp: 0 });
+  assert.equal(d.vconn_fault, "overcurrent");
+  assert.equal(d.cable_read_fault, "overtemp");
+  assert.deepEqual(d.i2c, { nacks: 4, stretch_timeouts: 0x0105 });
+  assert.throws(() => P.decodeDiag(Uint8Array.from(full.slice(0, 46))), P.FrameError);
   const a = rig((f) => [rsp(3, f[3], 0, DIAG_PAYLOAD)]);
   assert.equal((await new P.K2Remote(a.link).stateDiag()).log_sent, 300);
   assert.deepEqual([...a.sent[0].slice(0, 6)], [0xA5, 0x4B, 3, 1, 1, 2]);
