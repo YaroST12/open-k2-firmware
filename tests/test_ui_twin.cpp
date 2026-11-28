@@ -794,6 +794,20 @@ void test_learn_without_power() {
     CHECK_EQ(g_stub.twin_learns, 0);
     CHECK_EQ(g_stub.twin_iq_starts, 0);
     CHECK_STR(footer_of(ui).c_str(), "No power: add a charger");
+    CHECK_EQ(g_stub.reread_starts, 0);                      // no Rp: nothing to wake
+}
+
+// The same plug with a charger asleep (steady Rp, VBUS dark): Learn wakes it as pd attach does. Inline it never does.
+void make_waiting(Ui &ui);
+void unplug_inline(Ui &ui);
+void test_learn_wakes_sleeping_charger() {
+    reset();
+    Ui &ui = open_page();
+    make_waiting(ui);
+    press(ui, Button::Ok);
+    CHECK_EQ(g_stub.reread_starts, 1);
+    CHECK_STR(footer_of(ui).c_str(), "Charger asleep. Waking");
+    CHECK_EQ(g_stub.twin_learns, 0);
 }
 
 // ---- a device inline, no charger list: "Ask charger again" forces the renegotiation (the inline Hard Reset, after a confirm) ----
@@ -893,6 +907,18 @@ void make_waiting(Ui &ui) {
     g_stub.adc = r;
     for (int i = 0; i < 15; i++) step(ui, 100);
     CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::ChargerWaiting));
+}
+
+// Inline (a device behind the K2 on a live charger) Learn never wakes: no Rd, no Rp reading of its own.
+void test_learn_inline_never_wakes() {
+    reset();
+    Ui &ui = open_page();
+    make_inline(ui);
+    g_stub.wait_kind = raguard::WaitKind::ChargerWaiting;
+    step(ui, 100);
+    press(ui, Button::Ok);
+    CHECK_EQ(g_stub.reread_starts, 0);
+    unplug_inline(ui);
 }
 
 void test_wake_not_before_confirm() {
@@ -1203,6 +1229,8 @@ int main() {
     test_learn_inline_results();
     test_learn_inline_stop_and_refusals();
     test_learn_without_power();
+    test_learn_wakes_sleeping_charger();
+    test_learn_inline_never_wakes();
     test_ask_charger_again();
     test_ask_charger_again_unanswered_stop_and_refusals();
     test_footer_note_times_out();

@@ -56,11 +56,13 @@ constexpr const char *kFooters[] = {
     // A device inline, no charger list: the Hard Reset makes the charger list again (docs/DEVICE_TWIN.md section 5).
     "Asking the charger again", "Charger offered again", "Reset not sent",
     "Storage full",
+    // A charger on the plug that is asleep (Rp, VBUS dark): Learn wakes it with the K2's own Rd, never inline.
+    "Charger asleep. Waking",
 };
 constexpr int kFootWakeArm = 24, kFootWaking = 25, kFootSilent = 26, kFootNoOffer = 27, kFootWakeStop = 28;
 constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop = 32, kFootIqDiffers = 33, kFootIqSelf = 34,
               kFootIqOwn = 35, kFootNoPower = 36, kFootIqResets = 37, kFootIqRestarts = 38;
-constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42;
+constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42, kFootAsleep = 43;
 constexpr const char *kNotes[] = {
     "no charger to predict from", "reads a device alone on K2", "live proof running", "removes it from the K2",
     "no contract, charger", "stopped", "charger sent no caps", "unsafe VBUS, stopped", "gets 100 of 240W, charger",
@@ -652,7 +654,14 @@ void TwinPage::learn_row(uint32_t now_ms) {
         }
         break;
     case twin::LearnPath::Interrogate: learn_inline(); return;
-    case twin::LearnPath::NoPower: say(kFooters[kFootNoPower], kCaution); return;
+    case twin::LearnPath::NoPower:
+        // A charger asleep behind the plug (steady Rp, VBUS dark, K2 the sink, nothing inline): wake it as `pd attach` does. No Rp: nothing to wake.
+        if (!inline_link && twin_hw::can_wake(ctx_.ui->twin_ctx(now_ms)) && ctx_.ui->wake_source()) {
+            say(kFooters[kFootAsleep], kDim);
+            return;
+        }
+        say(kFooters[kFootNoPower], kCaution);
+        return;
     case twin::LearnPath::LastIdentify: break;
     }
     learn();
