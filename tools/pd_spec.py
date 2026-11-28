@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Yaraslau Furman
 """PD Spec Check host script: start a run on the attached charger, wait for it, save the result and a report (docs/PD_SPEC_CHECK.md).
 
-    python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full] [--wait 1500]
+    python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full] [--any-list] [--wait 1500]
     python3 tools/pd_spec.py status | stop
     python3 tools/pd_spec.py report runs/pd-spec-baseus-100w-bank-20261114-180000/result.json
 
@@ -13,7 +13,8 @@ time each family took (family_s, from the K2's run clock as the 2 s polls saw th
 stepped through its levels, Hard Reset and detached (inside the PD rules, no load, EPR only up to the K2's monitor ceiling): `run` needs
 --confirm and never touches the output. Exit codes: 0 finished with stop "done", 2 K2 busy, 3 start refused, 4 timeout (the run is
 stopped), 5 the run ended with another stop reason (the report is still written), 6 the return to 5 V was not confirmed (unplug),
-7 the K2 rebooted during the run (its uptime went back, or it reads idle after the start): the result is lost; stop and investigate.
+7 the K2 rebooted during the run (its uptime went back, or it reads idle after the start): the result is lost; stop and investigate,
+8 the K2 held the START at the list warning (the charger lists other PDOs than its card's last run): nothing ran; repeat with --any-list.
 """
 import argparse
 import json
@@ -52,6 +53,8 @@ def poll_state(st, up_prev, up_now):
     start byte that says no: the wait gave up) or "ended"."""
     if up_prev is not None and up_now is not None and up_now < up_prev:
         return "reboot"
+    if st["state"] == "listwarn":
+        return "listwarn"
     if st["state"] == "waiting":
         return "running"
     if st["state"] == "idle":
@@ -121,6 +124,17 @@ def run_dir(a, now):
     return ROOT / "runs" / f"pd-spec-{name}-{now:%Y%m%d-%H%M%S}"
 
 
+LIST_WARN_TEXT = ("START held: the charger lists other PDOs than its card's last run (another device on the other port takes power?); "
+                  "the screen names the change. Nothing ran. Repeat with --any-list to test this list as another list under the same card")
+
+
+def list_warned(link, k2_lock, kr):
+    """The K2 holds the START at the list warning: cancel it (the Rd goes back), say so, exit 8."""
+    kr.pdspec_stop(link)
+    print(LIST_WARN_TEXT, file=sys.stderr)
+    return 8
+
+
 def cmd_run(a):
     if not a.confirm:
         print("pd-spec run steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm",
@@ -135,17 +149,19 @@ def cmd_run(a):
             link = kr.RemoteLink(kr.open_transport(a.path), 1.0)
             up = up0 = kr.cmd_ping(link, None)["uptime_ms"]
             st = kr.pdspec_status(link)
-            if st["state"] in ("running", "waiting"):
+            if st["state"] in ("running", "waiting", "listwarn"):
                 print("a run is already in progress; `pd_spec.py stop` ends it", file=sys.stderr)
                 return 2
             link.tap = frames.append
             try:
-                st = kr.pdspec_start(link, families, True, a.pps_full, kr.parse_pdspec_cable(a.cable))
+                st = kr.pdspec_start(link, families, True, a.pps_full, kr.parse_pdspec_cable(a.cable), a.any_list)
             except kr.RemoteError as e:
                 print(f"start refused: {e}", file=sys.stderr)
                 return 2 if "busy" in str(e).lower() else 3
             finally:
                 link.tap = None
+            if st["start"] == "ok" and st["state"] == "listwarn":
+                return list_warned(link, k2_lock, kr)
             if st["start"] != "ok" or st["state"] not in ("running", "waiting"):
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3
@@ -173,6 +189,9 @@ def cmd_run(a):
                 continue
             how = poll_state(st, up, up_now)
             up = up_now
+            if how == "listwarn":
+                with k2_lock.hold():
+                    return list_warned(link, k2_lock, kr)
             if how == "refused":
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3
@@ -231,6 +250,8 @@ def build_parser():
     r.add_argument("--families", default="all", help="all (default), a mask (0x9fff) or a comma list: fixed, pps, avs, epr-avs, "
                    "pps-timeout, epr-timeout, reset, detach, r20 r30 r31 r32 r33; groups: caps, timeouts, hard-reset, sweeps")
     r.add_argument("--cable", default="epr", help="the cable presented: off, 3a, 5a, epr (default), vendor:N, saved:N")
+    r.add_argument("--any-list", action="store_true", help="go past the list warning (the charger lists other PDOs than its card's "
+                   "last run); the run is saved as another list under the card")
     r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three 10-step "
                    "windows)")
     r.add_argument("--wait", type=float, default=1500, help="give up after this many seconds (default 1500; the K2 caps a run at "

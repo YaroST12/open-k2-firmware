@@ -142,6 +142,7 @@ PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
+PSC_FLAG_ANY_LIST = 1 << 2  # go past the list warning (the charger lists other PDOs than its card's last run); status flags bit2 = held there
 PSC_FAMILY_MASK = 0x9FFF  # pdspec::kFamAll: the run units, the AVS and EPR AVS walks, one caps family per PD revision, bit 15 = new form; 0 = all
 PSC_UNIT_MASK = 0x3F     # the status block's u8 bits: one per k2::pdspec::Family (run unit)
 # pdspec kFam*, low bit first (tools/pdspec_blob.py FAM_BITS is the reference): short names of --families
@@ -4693,11 +4694,12 @@ def cmd_pd_stress(link, a):
 def decode_pdspec_status(p):
     """17-byte status block: state stop start family item items families fails passes skips flags (u8), score u16 (penalty points,
     0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed; bit1: the START is waiting for the
-    charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte)."""
+    charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte); bit2: the START is held at
+    the list warning (the charger lists other PDOs than its card's last run; the state reads "listwarn" until it is continued or cancelled)."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
-    return {"state": "waiting" if p[10] & 2 and p[0] == 0 else _name_of(PSC_STATES, p[0]), "stop": _name_of(PSC_STOPS, p[1]),
+    return {"state": "listwarn" if p[10] & 4 and p[0] == 0 else "waiting" if p[10] & 2 and p[0] == 0 else _name_of(PSC_STATES, p[0]), "stop": _name_of(PSC_STOPS, p[1]),
             "start": _name_of(PSC_STARTS, p[2]), "family": _name_of(PSC_FAMILIES, fam), "item": p[4], "items": p[5], "families": p[6],
             "families_text": ", ".join(f for i, f in enumerate(PSC_FAMILIES) if p[6] >> i & 1) or "none",
             "fails": p[7], "passes": p[8], "skips": p[9], "release_unconfirmed": bool(p[10] & 1),
@@ -4756,14 +4758,15 @@ def pdspec_status(link):
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_STATUS])).payload)
 
 
-def pdspec_start(link, families=0, confirm=False, full20=False, cable=0):
+def pdspec_start(link, families=0, confirm=False, full20=False, cable=0, any_list=False):
     """Start a run over the families in the mask (0 = all). The charger is stepped through its levels, Hard Reset and detached
-    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window."""
+    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window. `any_list`: go past
+    the list warning (without it a charger whose list differs from its card's last run holds the START: the state reads "listwarn")."""
     if not confirm:
         raise SystemExit("pd-spec start steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm")
     if families & ~PSC_FAMILY_MASK:
         raise SystemExit(f"pd-spec start: family mask 0x{families:x} out of range")
-    flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0)
+    flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0) | (PSC_FLAG_ANY_LIST if any_list else 0)
     if families < 0x100 and not cable:   # the first form: op, u8 unit mask, flags (a unit mask runs every caps family)
         return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families, flags])).payload)
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families & 0xFF, flags, families >> 8, cable])).payload)
@@ -4800,6 +4803,8 @@ def render_pdspec(r):
             head += f", {s['family']} {s['item']}/{s['items']}"
         elif s["state"] == "waiting":
             head += " for the charger"
+        elif s["state"] == "listwarn":
+            head += ": the charger lists other PDOs than its card's last run; --any-list starts anyway"
         elif s["state"] == "finished":
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
@@ -4818,7 +4823,7 @@ def cmd_pd_spec(link, a):
     if c == "status":
         return {"pdspec": pdspec_status(link)}
     if c == "start":
-        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable))}
+        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable), a.any_list)}
     if c == "stop":
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
@@ -6805,6 +6810,8 @@ def build_parser():
                        "saved:N (the Cable list's spoofs); a cable under 5 A makes an offer above its limit a fail")
     spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three "
                        "10-step windows; the full sweep takes far longer)")
+    spcst.add_argument("--any-list", action="store_true", help="go past the list warning: the charger lists other PDOs than its card's "
+                       "last run (another device on the other port takes power?); the run is saved as another list under the card")
     spcs.add_parser("status", help="state, family and item, pass/fail/skip so far, score")
     spcs.add_parser("result", help="the result: every check with its worst value and limit, the timers, transitions, PPS/AVS passes")
     spcs.add_parser("stop", help="stop the run; the charger goes back to 5 V (never refused)")

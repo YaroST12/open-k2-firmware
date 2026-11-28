@@ -464,6 +464,9 @@ class Cli(unittest.TestCase):
         self.assertEqual((a.command, a.pdspec_cmd, a.families, a.confirm), ("pd-spec", "start", "transitions,detach", True))
         self.assertFalse(a.pps_full)
         self.assertTrue(p.parse_args(["pd-spec", "start", "--pps-full", "--confirm"]).pps_full)
+        self.assertFalse(a.any_list)
+        self.assertTrue(p.parse_args(["pd-spec", "start", "--any-list", "--confirm"]).any_list)
+        self.assertTrue(pd_spec.build_parser().parse_args(["run", "--any-list", "--confirm"]).any_list)
         self.assertTrue(pd_spec.build_parser().parse_args(["run", "--pps-full", "--confirm"]).pps_full)
         for c in ("status", "result", "stop"):
             self.assertEqual(p.parse_args(["pd-spec", c]).pdspec_cmd, c)
@@ -532,6 +535,19 @@ class Remote(unittest.TestCase):
         self.assertIn("score 9", text)
         self.assertIn("unplug", text)
 
+    def test_status_held_at_the_list_warning(self):
+        # flags bit1 (waiting) + bit2 (held): the wire value is 6 and the state reads listwarn; a run in flight keeps its state
+        class Held(FakeLink):
+            def call(self, cmd, payload=b""):
+                st = bytearray(FakeLink().call(cmd, payload).payload)
+                st[0], st[10] = 0, 6
+                return type("R", (), {"payload": bytes(st)})()
+        s = kr.pdspec_status(Held())
+        self.assertEqual(s["state"], "listwarn")
+        self.assertIn("--any-list", kr.render_pdspec({"pdspec": s}))
+        self.assertEqual(pd_spec.poll_state(s, None, None), "listwarn")
+        self.assertEqual(pd_spec.poll_state({"state": "waiting", "start": "ok"}, None, None), "running")
+
     def test_status_too_short(self):
         class Short(FakeLink):
             def call(self, cmd, payload=b""):
@@ -557,6 +573,12 @@ class Remote(unittest.TestCase):
         self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0x21, kr.PSC_FLAG_CONFIRM, 0x80, 2]))
         kr.pdspec_start(l, confirm=True, cable=4)
         self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0, kr.PSC_FLAG_CONFIRM, 0, 4]))
+        # the list-warning override (bit 2), both forms
+        kr.pdspec_start(l, families=0x02, confirm=True, any_list=True)
+        self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0x02, kr.PSC_FLAG_CONFIRM | kr.PSC_FLAG_ANY_LIST]))
+        kr.pdspec_start(l, confirm=True, cable=4, any_list=True)
+        self.assertEqual(l.sent[-1], bytes([kr.PSC_START, 0, kr.PSC_FLAG_CONFIRM | kr.PSC_FLAG_ANY_LIST, 0, 4]))
+        self.assertEqual(kr.PSC_FLAG_ANY_LIST, 4)
 
     def test_read_blob_chunks(self):
         l = FakeLink(bytes(range(100)))

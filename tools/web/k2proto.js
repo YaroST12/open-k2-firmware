@@ -1735,7 +1735,7 @@ var K2Proto = (function () {
   // The step of programmable classes 0..2 per kind (plan.hpp pps[3] / avs[3]); class 3 is the slams.
   var PDSPEC_STEPS = { pps: [20, 100, 500], avs: [100, 500, 1000] };
   var PDSPEC_PS_BITS = [[1, "Not_Supported"], [2, "no answer"], [4, "voltage"], [8, "current"], [16, "OMF"], [32, "flags"]];   // pdspec::kPs*
-  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20
+  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1, PDSPEC_FLAG_ANY_LIST = 1 << 2;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20, kPdSpecFlagAnyList
   // key, label, kind, unit, weight, inferred: kDefs of result.hpp (wire order; PSC1 blobs carry the first 21)
   var PDSPEC_CHECKS = [
     ["accept_time", "Accept", "max", "us", 1], ["ps_rdy_time", "PS_RDY time", "max", "us", 2], ["src_start", "VBUS start", "min", "us", 1],
@@ -1828,7 +1828,7 @@ var K2Proto = (function () {
   function decodePdSpecStatus(p) {
     need(p, 17, "pd spec status");
     var fams = PDSPEC_FAMILIES.filter(function (f, i) { return p[6] >> i & 1; });
-    return { state: p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
+    return { state: p[10] & 4 && p[0] === 0 ? "listwarn" : p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
              family: pdSpecName(PDSPEC_FAMILIES, p[3]), item: p[4], items: p[5], families: p[6], families_text: fams.join(", ") || "none",
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
@@ -2115,16 +2115,17 @@ var K2Proto = (function () {
   }
   K2Remote.prototype.pdSpecStatus = async function () { return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, [0])).payload); };
   // Steps the charger through its levels, Hard Resets it and detaches it (no load, inside the PD rules): it needs `confirm`. full20 sweeps
-  // the PPS 20 mV class over the whole APDO window (else three 10-step windows).
+  // the PPS 20 mV class over the whole APDO window (else three 10-step windows). anyList goes past the list warning (without it a charger
+  // whose list differs from its card's last run holds the START: the status state reads "listwarn" until it is stopped).
   // families: a unit mask (0x3F at most, bit 15 clear: every caps family runs) or the family mask with bit 15 (0x9FFF = all); cable: the pick
   // byte (0 = EPR, 1 off, 2 3 A, 3 5 A, 4 EPR, 16 + n vendor n, 64 + n saved n), which with a wide mask uses the five byte form.
-  K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable) {
+  K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable, anyList) {
     if (!confirm) throw new RangeError("a PD Spec Check steps the charger through its levels, Hard Resets it and detaches it: confirm needed");
     families = families || 0;
     cable = cable || 0;
     if (families & ~PDSPEC_FAMILY_MASK) throw new RangeError("families: a bit per family, 0x9FFF at most");
     if (cable < 0 || cable > 255) throw new RangeError("cable: a pick byte");
-    var fl = 1 | (full20 ? PDSPEC_FLAG_FULL20 : 0);
+    var fl = 1 | (full20 ? PDSPEC_FLAG_FULL20 : 0) | (anyList ? PDSPEC_FLAG_ANY_LIST : 0);
     var req = families < 0x100 && !cable ? [1, families, fl] : [1, families & 255, fl, families >> 8, cable];
     return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, req)).payload);
   };

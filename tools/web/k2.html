@@ -2353,7 +2353,7 @@ var K2Proto = (function () {
   // The step of programmable classes 0..2 per kind (plan.hpp pps[3] / avs[3]); class 3 is the slams.
   var PDSPEC_STEPS = { pps: [20, 100, 500], avs: [100, 500, 1000] };
   var PDSPEC_PS_BITS = [[1, "Not_Supported"], [2, "no answer"], [4, "voltage"], [8, "current"], [16, "OMF"], [32, "flags"]];   // pdspec::kPs*
-  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20
+  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1, PDSPEC_FLAG_ANY_LIST = 1 << 2;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20, kPdSpecFlagAnyList
   // key, label, kind, unit, weight, inferred: kDefs of result.hpp (wire order; PSC1 blobs carry the first 21)
   var PDSPEC_CHECKS = [
     ["accept_time", "Accept", "max", "us", 1], ["ps_rdy_time", "PS_RDY time", "max", "us", 2], ["src_start", "VBUS start", "min", "us", 1],
@@ -2446,7 +2446,7 @@ var K2Proto = (function () {
   function decodePdSpecStatus(p) {
     need(p, 17, "pd spec status");
     var fams = PDSPEC_FAMILIES.filter(function (f, i) { return p[6] >> i & 1; });
-    return { state: p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
+    return { state: p[10] & 4 && p[0] === 0 ? "listwarn" : p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
              family: pdSpecName(PDSPEC_FAMILIES, p[3]), item: p[4], items: p[5], families: p[6], families_text: fams.join(", ") || "none",
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
@@ -2733,16 +2733,17 @@ var K2Proto = (function () {
   }
   K2Remote.prototype.pdSpecStatus = async function () { return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, [0])).payload); };
   // Steps the charger through its levels, Hard Resets it and detaches it (no load, inside the PD rules): it needs `confirm`. full20 sweeps
-  // the PPS 20 mV class over the whole APDO window (else three 10-step windows).
+  // the PPS 20 mV class over the whole APDO window (else three 10-step windows). anyList goes past the list warning (without it a charger
+  // whose list differs from its card's last run holds the START: the status state reads "listwarn" until it is stopped).
   // families: a unit mask (0x3F at most, bit 15 clear: every caps family runs) or the family mask with bit 15 (0x9FFF = all); cable: the pick
   // byte (0 = EPR, 1 off, 2 3 A, 3 5 A, 4 EPR, 16 + n vendor n, 64 + n saved n), which with a wide mask uses the five byte form.
-  K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable) {
+  K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable, anyList) {
     if (!confirm) throw new RangeError("a PD Spec Check steps the charger through its levels, Hard Resets it and detaches it: confirm needed");
     families = families || 0;
     cable = cable || 0;
     if (families & ~PDSPEC_FAMILY_MASK) throw new RangeError("families: a bit per family, 0x9FFF at most");
     if (cable < 0 || cable > 255) throw new RangeError("cable: a pick byte");
-    var fl = 1 | (full20 ? PDSPEC_FLAG_FULL20 : 0);
+    var fl = 1 | (full20 ? PDSPEC_FLAG_FULL20 : 0) | (anyList ? PDSPEC_FLAG_ANY_LIST : 0);
     var req = families < 0x100 && !cable ? [1, families, fl] : [1, families & 255, fl, families >> 8, cable];
     return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, req)).payload);
   };
@@ -3908,6 +3909,7 @@ var K2Kit = (function () {
   // The status block (k2proto decodePdSpecStatus) as one footer line and its tone.
   function specProgress(st) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
+    if (st.state === "listwarn") return { tone: "caution", text: "List changed: the charger lists other PDOs than its card's last run. Nothing ran." };
     if (st.state === "waiting") return { tone: "info", text: "Waiting for the charger." };
     if (st.state === "running") {
       return { tone: "info", text: "Running: " + st.family + ", " + st.item + " of " + st.items + ", " + clock(st.elapsed_s) + ", " + st.fails + " failed." };
@@ -5409,7 +5411,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     specstart: { arm: true, what: function () { return "start a PD Spec Check (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
       run: async function () {
         K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false;
+        K.spList = false;
+        if (K.spStatus.state === "listwarn") return specListHeld();
         return "Spec check started.";
+      } },
+    specany: { arm: true, what: function () { return "start the PD Spec Check past the list warning (the result joins the card as another list)"; },
+      run: async function () {
+        K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20, 0, true); K.spBlob = null; K.spTry = false; K.spList = false;
+        return "Spec check started as another list.";
       } },
     specstop: { arm: false, what: function () { return "stop the spec check"; },
       run: async function () { K.spStatus = await S.k2.pdSpecStop(); return "Spec check stopped."; } },
@@ -5634,7 +5643,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
 
   function specPanel() {
     if (!S.k2) return noteHtml("Not connected.");
-    var st = K.spStatus, running = !!(st && (st.state === "running" || st.state === "waiting")), mask = K2Kit.specFamilyMask(K.spChecked), prog = st ? K2Kit.specProgress(st) : { tone: "info", text: "No run yet. Pick the families and start." };
+    var st = K.spStatus, running = !!(st && (st.state === "running" || st.state === "waiting" || st.state === "listwarn")), mask = K2Kit.specFamilyMask(K.spChecked), prog = st ? K2Kit.specProgress(st) : { tone: "info", text: "No run yet. Pick the families and start." };
     var h = noteHtml("A spec check steps the charger through its levels, Hard Resets it and detaches it. Remove any load first.") + subHtml("Families");
     K2Kit.SPEC_FAMILY_NOTES.forEach(function (n, i) {
       h += '<label class="k-chk"><input type="checkbox" data-fam="' + i + '"' + (K.spChecked[i] ? " checked" : "") + (running ? " disabled" : "") + "><i></i><span>" +
@@ -5643,12 +5652,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     h += subHtml("Option") + '<label class="k-chk"><input type="checkbox" data-full20' + (K.spFull20 ? " checked" : "") + (running ? " disabled" : "") +
       "><i></i><span>PPS 20 mV, whole window<small>Every 20 mV step of each PPS range (about 770 moves on 3.3-11 V) instead of three 10-step windows; may not fit the 20 min cap beside the other families</small></span></label>";
     h += actions(acell("specstart", "START", running ? "A run is in progress" : mask ? false : "Pick a family"), acell("specstop", "STOP", running ? false : "No run in progress"),
-                 acell("specread", "READ RESULT", st && st.blob_len ? false : "No result yet"));
+                 acell("specread", "READ RESULT", st && st.blob_len ? false : "No result yet"),
+                 K.spList && !running ? acell("specany", "START ANYWAY", mask ? false : "Pick a family") : "");
+    if (K.spList && !running) prog = K2Kit.specProgress({ state: "listwarn", start: "ok" });
     h += K2Kit.alertBandHtml(prog);
     return h + (K.spBlob ? K2Kit.specResultHtml(K.spBlob, P) : "");
   }
   function paintSpec() { setHtml("sp-body", specPanel()); }
-
+  // The K2 holds the START: the charger lists other PDOs than its card's last run. Cancel it (the Rd goes back); START ANYWAY runs it past the warning.
+  async function specListHeld() {
+    await S.k2.pdSpecStop();
+    K.spList = true; K.spBlob = null;
+    K.spStatus = await S.k2.pdSpecStatus();
+    return "List changed: nothing ran. START ANYWAY runs it as another list.";
+  }
   function emPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var e = K.em, h;
@@ -5756,7 +5773,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     S.due.spec = Date.now();
     return guarded("PD Spec Check", async function () {
       var st = K.spStatus = await S.k2.pdSpecStatus();
-      if (st.state === "running" || st.state === "waiting") K.spTry = false;
+      if (st.state === "listwarn") await specListHeld();   // a hold that came after the wait for the caps
+      if (st.state === "running" || st.state === "waiting" || st.state === "listwarn") K.spTry = false;
       else if (st.state === "finished" && !K.spTry && st.blob_len > 0) { K.spTry = true; K.spBlob = await S.k2.pdSpecRead(); }
       kitPaint();
     }, true);
