@@ -108,7 +108,7 @@ static void test_header_texts() {
     max_text(Band::V, 20000, m);   CHECK_STR(m.view().data(), "/20V");
     max_text(Band::W, 99600, m);   CHECK_STR(m.view().data(), "/100W");
     max_text(Band::A, 3250, m);    CHECK_STR(m.view().data(), "/3.25A");
-    max_text(Band::A, 0, m);       CHECK_STR(m.view().data(), "/--");
+    max_text(Band::A, 0, m);       CHECK_STR(m.view().data(), "/n/a");
     max_text(Band::Wh, 5000, m);   CHECK_STR(m.view().data(), "");
     CHECK_EQ(std::string_view(unit_text(Band::Wh)) == "Wh", true);
     CHECK_EQ(group_x(5 + 1 + 4), 72);                    // "20.01V/20V" centred on x112
