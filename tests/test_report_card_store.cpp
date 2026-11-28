@@ -835,6 +835,41 @@ static void test_spec_section_makes_a_card() {
     CHECK_EQ(spec_is(*v.s, g.card_no, 3), true);
 }
 
+// The charger's PDO0 flags move between listings (the DRD bit), so one charger has two fingerprints: a run whose own fp misses the card but
+// whose alternate hits it goes on that card (no second card); with no hit at all it makes one.
+static void test_spec_section_joins_the_alternate_fp() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c = card(0x7401, 2, 0);
+    CHECK_EQ(int(s.put(c)), int(rc::Err::Ok));
+    rc::Card seed = card(0x7402, 0, 0);
+    seed.id.fp_alt = 0x7401;
+    seed.id.vid = 0x2B01;
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(5))), int(rc::Err::Ok));
+    CHECK_EQ(seed.card_no, c.card_no);
+    CHECK_EQ(all(s).size(), 1u);
+    CHECK_EQ(spec_is(s, c.card_no, 5), true);
+    rc::Card back;
+    CHECK_EQ(s.find(0x7401, back), true);   // the card keeps its own fingerprint, and its groups
+    CHECK_EQ(back.counts().pass, 2u);
+    // The primary wins over the alternate when both are cards.
+    rc::Card other = card(0x7403, 1, 0);
+    CHECK_EQ(int(s.put(other)), int(rc::Err::Ok));
+    rc::Card both = card(0x7403, 0, 0);
+    both.id.fp_alt = 0x7401;
+    CHECK_EQ(int(s.put_spec(both, spec_blob_of(6))), int(rc::Err::Ok));
+    CHECK_EQ(both.card_no, other.card_no);
+    CHECK_EQ(spec_is(s, c.card_no, 5), true);
+    CHECK_EQ(spec_is(s, other.card_no, 6), true);
+    // Neither known: a new card.
+    rc::Card fresh = card(0x7404, 0, 0);
+    fresh.id.fp_alt = 0x7405;
+    CHECK_EQ(int(s.put_spec(fresh, spec_blob_of(7))), int(rc::Err::Ok));
+    CHECK_EQ(all(s).size(), 3u);
+    v.reboot();
+    CHECK_EQ(spec_is(*v.s, c.card_no, 5), true);
+}
+
 static void test_spec_section_refuses_damage() {
     Vol v;
     Store& s = *v.s;
@@ -910,6 +945,7 @@ static void test_spec_section_power_cut() {
 int main() {
     test_spec_section_lifecycle();
     test_spec_section_makes_a_card();
+    test_spec_section_joins_the_alternate_fp();
     test_spec_section_refuses_damage();
     test_spec_section_capped();
     test_spec_section_goes_with_an_evicted_card();

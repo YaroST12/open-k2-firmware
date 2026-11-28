@@ -101,6 +101,7 @@ struct Identity {
     uint32_t fp = 0;   // 0 = unknown
     uint16_t vid = 0, pid = 0;
     uint8_t pdp_w = 0;   // rated power of the source in watts (Source_Cap_Extended PDP, else the largest PDO); 0 = unknown
+    uint32_t fp_alt = 0; // not stored: fp of the same list with the volatile PDO0 DRD bit toggled (a tool run's second way to find the card); 0 = none
     bool operator==(const Identity&) const = default;
 };
 struct Context {

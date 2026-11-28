@@ -160,6 +160,9 @@ private:
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
     [[gnu::noinline]] void try_save(std::uint32_t now_ms);
+    // The charger's identity and manufacturer text as the run starts (and the vendor, once the run has heard it): what the card is made
+    // from, as the charger test takes it at START. At the save the run's resets have cleared the info and moved the PDO0 flags.
+    [[gnu::noinline]] void note_identity(bool first);
 
     UiContext& ctx_;
     std::span<std::uint8_t> pool_ K2_BSS_ZERO;     // borrowed from ChargerTestSession
@@ -181,6 +184,9 @@ private:
     Save save_ K2_BSS_INIT(Save::None);
     std::uint16_t card_no_ K2_BSS_INIT(0);
     std::uint32_t save_t_ K2_BSS_INIT(0);           // when the run ended (the give-up clock)
+    report_card::Identity id_ K2_BSS_ZERO;           // the charger of the run (note_identity)
+    char mfr_[13] K2_BSS_ZERO;                       // its manufacturer text
+    std::uint8_t num_pdos_ K2_BSS_INIT(0);           // the length of its source list
     std::uint8_t foot_fam_ = 0xFF, foot_item_ = 0xFF, foot_items_ = 0xFF, foot_kind_ = 0xFF;
     StrBuf<28> foot_;
 };

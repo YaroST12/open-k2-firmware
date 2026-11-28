@@ -227,6 +227,7 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
     ensure();
     int i = by_fp(seed.id.fp);
+    if (i < 0 && seed.id.fp_alt != 0) i = by_fp(seed.id.fp_alt);   // the same charger listed with another DRD flag
     if (i < 0) {
         if (const Err e = put(seed); e != Err::Ok) return e;
         i = by_fp(seed.id.fp);
