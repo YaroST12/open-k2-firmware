@@ -312,7 +312,7 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
     wait_.begin(now_ms);
     wait_t0_ = now_ms;
     wait_slow_ = now_ms - pd::kStartWaitSlowMs;   // the first attach scan is due at once
-    wait_retry_ = wait_paused_ = wait_woken_ = false;
+    wait_retry_ = wait_paused_ = wait_woken_ = wait_hr_ = false;
     wake_ = Wake::None;
     wait_blink_ = !cold;   // the Ra mode just detached a live source: some (power banks) stay dark until woken
     wait_total_ = fusb302::caps().active_cc ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
@@ -379,7 +379,9 @@ void PdSpecSession::cable_refused() {
 // The source is back at 5 V after the plain wake and has not seen the presented cable: arm the Ra on the attached source (a detach would
 // darken it again) and send a Hard Reset, after which a source asks the cable again (SOP' Discover Identity).
 bool PdSpecSession::cable_rearm(std::uint32_t now) {
-    if (!fusb302::caps().valid || !fusb302::ra_set_attached()) {
+    // The Ra already on (the blink armed it; the source never saw the detach and the K2 has no caps) needs no contract; arming it on an
+    // attached source does.
+    if (!fusb302::ra_active() && (!fusb302::caps().valid || !fusb302::ra_set_attached())) {
         K2LOG("[PDSPEC] ra rearm refused: %s\n", fusb302::caps().valid ? emkra::refuse_name(fusb302::ra_refusal()) : K2_P("no caps"));
         return false;
     }
@@ -391,6 +393,7 @@ bool PdSpecSession::cable_rearm(std::uint32_t now) {
         return false;
     }
     K2LOG("[PDSPEC] hr for cable\n");
+    wait_hr_ = true;
     wake_ = Wake::Cable;
     wait_pause_until_ = now + pd::kStartCableReadMs;
     wait_t0_ = now;
@@ -462,6 +465,12 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             if (st == State::Ready && wake_ == Wake::Plain) {   // back at 5 V: the cable has still not been asked
                 if (cable_rearm(now)) return;
                 cable_refused();
+            } else if (st == State::Ready && wake_ == Wake::None && wait_blink_ && !wait_hr_ && spoofed() && !caps.valid) {
+                // The source stayed up through the blink (hardware 2026-11-28: a power bank never saw the detach) and so sent no caps and
+                // asked no cable: the Ra stays armed and a Hard Reset makes it start over and read the cable. One per START.
+                K2LOG("[PDSPEC] blink unseen: VBUS %d mV, no caps\n", int(ctx_.vbus_fast_mv));
+                if (cable_rearm(now)) return;
+                cable_refused();
             }
             if (st == State::TimedOut && !wait_retry_) {   // a charger that reset right after the Rd gets one more attach
                 fusb302::rd_for_run_pause();
@@ -482,11 +491,28 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     const sc::StartResult r = up ? start(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
     last_start_ = static_cast<std::uint8_t>(r);
     if (r != sc::StartResult::Ok) {
+        if (wait_blink_ && !ctx_.inline_mode && ctx_.vbus_fast_mv >= pd::kStartVbusMv) {
+            wait_give_up_up();   // the source is up: Rd off would detach it and a bank goes to sleep (hardware 2026-11-28)
+            return;
+        }
         fusb302::set_run_owner(false);
         fusb302::rd_for_run(false);
         drop_cable();
         reattach_if_dark();   // any ending with the source still dark (the helper checks)
     }
+}
+
+// A warm wait the K2 disturbed (the Ra blink, the Hard Reset for the cable) ended refused and the source is up: leave it attached as `pd attach`
+// does. The run's claims go (the Ra mode, the spoof, the forced line) but the Rd stays, and the contract the blink cost is asked back
+// (the source's Source_Capabilities, answered with PDO 1 under the Rd). Never an Rd-off ending.
+void PdSpecSession::wait_give_up_up() {
+    wait_blink_ = false;
+    fusb302::set_run_owner(false);
+    fusb302::ra_set(false);
+    drop_cable();
+    if (!fusb302::rd_for_run_on()) fusb302::rd_for_run(true);
+    const bool asked = !fusb302::caps().valid && fusb302::get_source_caps();
+    K2LOG("[PDSPEC] give up: source up, Rd kept%s\n", asked ? K2_P(", Get_Source_Cap") : "");
 }
 
 sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {

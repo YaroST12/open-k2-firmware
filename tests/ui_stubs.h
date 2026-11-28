@@ -137,6 +137,10 @@ struct StubState {
     // (rescan::request) brings it back; a plain unit_attach with no Ra mode after the Rd was off does (what `pd attach` is, counted in
     // ra_wakes), unless ra_deaf. ra_attached_ons counts the Ra arms that left an attached source alone (ra_set_attached).
     bool ra_dark = false, ra_deaf = false;
+    // ra_unseen (with ra_detach): a source that never saw the Ra blink detach (a power bank, hardware 2026-11-28): VBUS stays up, the K2 lost its
+    // caps and contract, and the source says nothing again until a Hard Reset or a Get_Source_Cap (both bring caps and the 5 V contract back,
+    // not the cable read: the test raises spoof_requests), unless ra_deaf (a source that answers neither: a non-PD one).
+    bool ra_unseen = false;
     int ra_wakes = 0, ra_attached_ons = 0;
     k2::pd::SourceCaps ra_held_caps{};
     k2::emkra::Refuse ra_why = k2::emkra::Refuse::None;
