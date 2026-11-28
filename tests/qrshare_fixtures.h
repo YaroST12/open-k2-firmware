@@ -5,11 +5,17 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
 
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/bootinfo.hpp"
 #include "k2/pd/emk_quirk.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/pd/pd.hpp"
+#include "k2/ui/qrshare.hpp"
+#include "k2/ui/qrshare_records.hpp"
 
 namespace qsfx {
 
@@ -118,6 +124,60 @@ inline k2::pd::SourceCaps caps_epr() {
     c.pdos[8].raw = 0xA0A1B0C1;
     c.pdos[9].raw = 0x0F0E0D0C;
     return c;
+}
+
+// ---- PD Spec (type 9) fixtures, shared with test_qrshare_link (the link goldens) ----
+namespace specsec = k2::specsec;
+namespace pdspec = k2::pdspec;
+namespace qs = k2::qrshare;
+using Bytes = std::vector<std::uint8_t>;
+
+// A run of the 1.4 form, and one of the old 41-cell form from the gold wire.
+inline specsec::Cell pdspec_cell_at(const void* ctx, std::size_t i) { return static_cast<const specsec::ToolResult*>(ctx)->cells[i]; }
+
+// Every verdict and shape: skips with reasons, passes (a caps pass with a value is a note), fails with limits and a place, an unseen
+// value, open limit sides, a pending cell; a source with no EPR (its EPR check and the EPR AVS cells skip).
+inline specsec::ToolResult pdspec_result_v2() {
+    namespace sc = k2::pdspec;
+    specsec::ToolResult r;
+    r.end = specsec::End::Done;
+    r.meta = {pdspec::kFamAll, pdspec::kCableEpr, 100, 50, 0x32, 0, 2};
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        specsec::Cell c = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, std::int16_t(i * 7));
+        if (i >= specsec::kToolCellsV1 || i == 4) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoEpr, 0);   // a source with no EPR
+        else if (i % 11 == 3) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoSce, 0);
+        else if (i % 13 == 5) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::SelfPowered, 0);
+        else if (i == 8) c = specsec::make_cell(sc::Verdict::Pending, sc::Skip::None, 0);
+        else {
+            c.n = std::uint16_t(1 + i * 3);
+            c.lo = std::int16_t(-50 - int(i)); c.hi = std::int16_t(80 + int(i));
+            if (i % 5 == 0) { c.code = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 0).code; c.fails = std::uint8_t(2 + i); c.a = 2; c.b = std::uint8_t(i); }
+            if (i == 12) c.value = specsec::kUnseen;
+            if (i == 14) c.hi = specsec::kUnseen;
+            if (i == 20) c.value = -300;
+        }
+        r.cells[i] = c;
+    }
+    r.meta.notes = specsec::notes_of(r.cells);
+    return r;
+}
+
+inline specsec::ToolResult pdspec_result_v1() {
+    std::string h;
+    std::ifstream("tests/fixtures/pdspec/tool_v1_gold.hex") >> h;
+    Bytes w;
+    for (std::size_t i = 0; i + 1 < h.size(); i += 2) w.push_back(std::uint8_t(std::stoi(h.substr(i, 2), nullptr, 16)));
+    specsec::ToolResult r;
+    specsec::from_wire(w.data(), w.size(), r);   // the gold wire reads (test_qrshare_records checks the round trip)
+    return r;
+}
+
+inline Bytes pdspec_record(const specsec::ToolResult& r) {
+    Bytes b(qs::records::kMaxPdSpec);
+    const std::size_t n = qs::records::pdspec(r.meta, r.end, r.why, r.unconfirmed, r.meta.ver == 1 ? specsec::kToolCellsV1 : specsec::kToolCells,
+                                              pdspec_cell_at, &r, b);
+    b.resize(n);
+    return b;
 }
 
 }  // namespace qsfx

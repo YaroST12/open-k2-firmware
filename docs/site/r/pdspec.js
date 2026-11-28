@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+"use strict";
+// The Open-K2 results viewer's PD Spec run (link kind "s" / "S", the K2 data frame K2:PDS1): the record's cells, a group summary and
+// the run's meta, in the shape every other view has (header, tiles, sections) so view.js draws it. Logic only: no DOM, no network.
+//
+// The record decode and the K2's own words for a value, a limit and a place are K2Proto's (tools/web/k2proto.js: decodePdSpecRecord,
+// pdSpecLimit, pdSpecAt, pdSpecCellText), the one table of the checks the dashboard and the shell also read; the page loads it
+// from the site root only for a PD Spec link (view.js), so the card and cable links stay light. This file adds the per-check
+// words the Python twin (tools/pdspec_blob.py decode_tool_record) also writes: text, limit_text, at_text.
+// Loaded by the page as a script (window.K2PdSpec, before records.js) and by Node as a module (module.exports).
+var K2PdSpec = (function () {
+  var C = typeof K2Card !== "undefined" ? K2Card : require("./card.js");
+
+  // K2Proto: the page's global once view.js has loaded it, or (Node, the tests) the module in the repository.
+  function proto() {
+    if (typeof K2Proto !== "undefined") return K2Proto;
+    if (typeof module !== "undefined" && module.exports && typeof require === "function") return require("../../../tools/web/k2proto.js");
+    throw C.CardError("needs-proto", "This link needs the protocol tables; loading them.");
+  }
+
+  // The record as the Python twin gives it (tests/fixtures/qrlink_decoded.json), the run's text apart: the checks carry their words.
+  function decode(rec) {
+    var P = proto(), d;
+    try { d = P.decodePdSpecRecord(rec); } catch (e) { throw C.CardError("bad-record", "This PD Spec record is not whole: " + e.message); }
+    var order = P.PDSPEC_CHECKS.map(function (c) { return c.key; });
+    d.checks.forEach(function (c) {
+      var shown = c.verdict !== "pending" && c.verdict !== "skip" && c.n > 0;
+      c.text = shown ? P.pdSpecCellText(c.key, c.unit, c.worst, c.b) : "-";
+      c.limit_text = shown ? P.pdSpecLimit(c) : null;
+      c.at_text = shown ? P.pdSpecAt(c, order.indexOf(c.key)) : null;
+    });
+    return JSON.parse(JSON.stringify(d));
+  }
+
+  function tile(label, status, tone, glyph, word) { return {label: label, status: status, tone: tone, glyph: glyph, word: word}; }
+  function row(label, value, tone) { return {label: label, value: String(value), tone: tone || ""}; }
+
+  var GLYPH = {pass: "✓", partial: "~", fail: "✕", skip: "–", noted: "i"};
+  var WORD = {pass: "passed", partial: "passed with a note", fail: "failed", skip: "not offered", noted: "not verified"};
+  var END_WORD = {done: "Finished", cancelled: "Stopped", fault: "Fault", refused: "Refused", "not run": "Not run"};
+
+  function checkTone(c, P) {
+    if (c.verdict === "fail") return "fail";
+    if (c.verdict === "pass") return P.pdSpecWordCheck(c.key) && c.worst ? "partial" : "pass";   // a caps finding that passed is a note
+    if (c.verdict === "unverified") return "noted";
+    return "skip";
+  }
+
+  function groupTone(g) {
+    if (g.fail) return "fail";
+    if (g.notes) return "partial";
+    if (g.pass) return "pass";
+    return g.unverified ? "noted" : "skip";
+  }
+
+  // The counts of a group, then (apart) its worst finding.
+  function counts(g) {
+    var s = [];
+    if (g.pass) s.push(g.pass + " pass" + (g.notes ? " (" + g.notes + " with a note)" : ""));
+    if (g.fail) s.push(g.fail + " fail");
+    if (g.unverified) s.push(g.unverified + " not verified");
+    if (g.skip) s.push(g.skip + " skipped");
+    return s.length ? s.join(", ") : "not run";
+  }
+
+  function checkRows(c, P) {
+    if (c.verdict === "skip") return [row("Verdict", "skipped: " + (c.skip || "no reason"), "skip")];
+    if (c.verdict === "pending") return [row("Verdict", "not run", "skip")];
+    var tone = checkTone(c, P), rows = [row("Verdict", WORD[tone], tone)];
+    if (c.n > 0) {
+      rows.push(row("Worst", c.text, c.verdict === "fail" ? "fail" : ""));
+      if (c.limit_text) rows.push(row("Limit", c.limit_text));
+      if (c.at_text) rows.push(row("Seen at", c.at_text));
+    }
+    rows.push(row("Count", c.n), row("Fails", c.fails, c.fails ? "fail" : ""));
+    if (c.penalty) rows.push(row("Penalty", c.penalty + " (weight " + c.weight + ")", "fail"));
+    if (tone === "partial") rows.push(row("Note", P.pdSpecNoteText(c.key, c.worst)));
+    return rows;
+  }
+
+  function view(d) {
+    var P = proto(), t = d.tally, m = d.meta;
+    var penalty = d.checks.reduce(function (s, c) { return s + c.penalty; }, 0);
+    var end = (END_WORD[d.end] || d.end) + (d.why ? ": " + d.why : "");
+    var facts = [end, "Score " + penalty + " (0 = ideal)", t.pass + " pass, " + t.fail + " fail, " + t.skip + " skipped" +
+      (t.unverified ? ", " + t.unverified + " not verified" : "")];
+    var cable = m.cable ? m.cable_text : "none presented";
+    var run = [row("Run", end, d.end === "done" ? "" : "partial"), row("Families", m.families_text), row("Cable", cable),
+      row("Source revision", m.revision_text), row("Score", penalty + " (0 = ideal)", penalty ? "partial" : "pass")];
+    if (d.unconfirmed) run.push(row("Return to 5 V", "not confirmed: unplug the charger", "fail"));
+    if (m.notes) run.push(row("Caps notes", m.notes));
+    run.push(row("Record", "version " + d.version));
+    var sections = [{title: "The run", groups: [{title: "What was checked", tone: "", rows: run}], empty: ""}];
+    var by = {}, at = 0;
+    d.checks.forEach(function (c) { by[c.key] = c; });
+    P.PDSPEC_TOOL_SIZES.forEach(function (size, gi) {
+      var g = d.groups[gi], cells = P.PDSPEC_TOOL_ORDER.slice(at, at + size).map(function (k) { return by[k]; });
+      at += size;
+      sections.push({title: g.group + " (" + counts(g) + ")", empty: "",
+        groups: cells.map(function (c) { return {title: c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
+    });
+    var tiles = d.groups.map(function (g) {
+      var tone = groupTone(g);
+      return tile(g.group, counts(g) + (g.worst ? ". Worst: " + g.worst.label + ", " + g.worst.text : ""), tone, GLYPH[tone], WORD[tone]);
+    });
+    return {kind: "pdspec", kicker: "Open-K2 PD Spec check", badges_title: "Result by family", full_title: "Every check",
+      header: {title: "PD Spec check", facts: facts, ident: "PD Spec · families: " + m.families_text + " · cable: " + cable +
+        " · source revision: " + m.revision_text},
+      badges: tiles, sections: sections};
+  }
+
+  return {decode: decode, view: view};
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = K2PdSpec;

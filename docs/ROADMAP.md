@@ -1561,7 +1561,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   walk is its own family; a family mask (R2.0..R3.3 caps, Fixed, PPS, AVS, EPR AVS, Timeouts, Hard Reset) is an engine input; a self-powered K2 skips the VBUS-cutting checks
   ("self-powered"). Result: `PSC3` blob, tool wire v2, 48 checks in 7 groups; `PSC1`/`PSC2`/wire v1 and old cards still decode (gold fixtures
   `tests/fixtures/pdspec/`). The result shares through the Share view's K2 data frame (type 9 PDS, Long OK on Results, 1-2 parts, LZ4 when it saves a
-  quarter). It has no one-code link form yet (no kind letter, no web page view; `decodePdSpecRecord` is a library call); the share buffer is 659 B, so only
+  quarter). The one-code link form (kind `s` / `S`, results page `docs/site/r/pdspec.js`) follows in `k2/pdspec-share`; the share buffer is 659 B, so only
   an all-wide synthetic run (827 B) says "Too big to share"; `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
   decoder show the per-family summary (counts, worst, penalty, notes, revision, cable). Not done here: the device UI for family / cable pick and the family
   summary (a later branch; today's pages start every family on the EPR cable), warm-start cable arming (see Specified work). Check on K2: Tools > PD Spec on the

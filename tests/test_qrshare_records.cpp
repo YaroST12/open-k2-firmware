@@ -201,53 +201,6 @@ static Bytes loop_record() {
     return b;
 }
 
-// ---- PD Spec (type 9): a run of the 1.4 form, and one of the old 41-cell form from the gold wire ----
-static specsec::Cell pdspec_cell_at(const void* ctx, std::size_t i) { return static_cast<const specsec::ToolResult*>(ctx)->cells[i]; }
-
-// Every verdict and shape: skips with reasons, passes (a caps pass with a value is a note), fails with limits and a place, an unseen
-// value, open limit sides, a pending cell; a source with no EPR (its EPR check and the EPR AVS cells skip).
-static specsec::ToolResult pdspec_result_v2() {
-    namespace sc = k2::pdspec;
-    specsec::ToolResult r;
-    r.end = specsec::End::Done;
-    r.meta = {pdspec::kFamAll, pdspec::kCableEpr, 100, 50, 0x32, 0, 2};
-    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
-        specsec::Cell c = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, std::int16_t(i * 7));
-        if (i >= specsec::kToolCellsV1 || i == 4) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoEpr, 0);   // a source with no EPR
-        else if (i % 11 == 3) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoSce, 0);
-        else if (i % 13 == 5) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::SelfPowered, 0);
-        else if (i == 8) c = specsec::make_cell(sc::Verdict::Pending, sc::Skip::None, 0);
-        else {
-            c.n = std::uint16_t(1 + i * 3);
-            c.lo = std::int16_t(-50 - int(i)); c.hi = std::int16_t(80 + int(i));
-            if (i % 5 == 0) { c.code = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 0).code; c.fails = std::uint8_t(2 + i); c.a = 2; c.b = std::uint8_t(i); }
-            if (i == 12) c.value = specsec::kUnseen;
-            if (i == 14) c.hi = specsec::kUnseen;
-            if (i == 20) c.value = -300;
-        }
-        r.cells[i] = c;
-    }
-    r.meta.notes = specsec::notes_of(r.cells);
-    return r;
-}
-
-static specsec::ToolResult pdspec_result_v1() {
-    std::string h;
-    std::ifstream("tests/fixtures/pdspec/tool_v1_gold.hex") >> h;
-    const Bytes w = unhex(h);
-    specsec::ToolResult r;
-    CHECK(specsec::from_wire(w.data(), w.size(), r));
-    return r;
-}
-
-static Bytes pdspec_record(const specsec::ToolResult& r) {
-    Bytes b(qs::records::kMaxPdSpec);
-    const std::size_t n = qs::records::pdspec(r.meta, r.end, r.why, r.unconfirmed, r.meta.ver == 1 ? specsec::kToolCellsV1 : specsec::kToolCells,
-                                              pdspec_cell_at, &r, b);
-    b.resize(n);
-    return b;
-}
-
 // The record read back by a reader written apart from the builder: false on a record that is not whole.
 static bool pdspec_unpack(const Bytes& b, specsec::ToolResult& r) {
     std::size_t o = 0;
@@ -283,8 +236,8 @@ static bool pdspec_unpack(const Bytes& b, specsec::ToolResult& r) {
 }
 
 static void test_pdspec() {
-    for (const auto& src : {pdspec_result_v2(), pdspec_result_v1()}) {
-        const Bytes rec = pdspec_record(src);
+    for (const auto& src : {qsfx::pdspec_result_v2(), qsfx::pdspec_result_v1()}) {
+        const Bytes rec = qsfx::pdspec_record(src);
         CHECK(!rec.empty());
         CHECK(rec.size() <= 2 * qs::kPartPayload);                                // a dense run is two codes, the old 41-cell one is one
         specsec::ToolResult back;
@@ -294,18 +247,18 @@ static void test_pdspec() {
         Bytes cut(rec.begin(), rec.end() - 1);
         CHECK(!pdspec_unpack(cut, back));                                         // a record cut short does not read
         Bytes small(rec.size() - 1);
-        CHECK_EQ(qs::records::pdspec(src.meta, src.end, src.why, src.unconfirmed, specsec::kToolCells, pdspec_cell_at, &src, small), 0u);
+        CHECK_EQ(qs::records::pdspec(src.meta, src.end, src.why, src.unconfirmed, specsec::kToolCells, qsfx::pdspec_cell_at, &src, small), 0u);
     }
-    const specsec::ToolResult v1 = pdspec_result_v1();
+    const specsec::ToolResult v1 = qsfx::pdspec_result_v1();
     CHECK_EQ(v1.meta.ver, 1);                                                     // the old record keeps its form: ver 1, 41 cells
-    CHECK_EQ(pdspec_record(v1)[10], specsec::kToolCellsV1);
-    CHECK_EQ(pdspec_record(pdspec_result_v2())[10], specsec::kToolCells);
+    CHECK_EQ(qsfx::pdspec_record(v1)[10], specsec::kToolCellsV1);
+    CHECK_EQ(qsfx::pdspec_record(qsfx::pdspec_result_v2())[10], specsec::kToolCells);
     // the worst case (every cell measured, every field wide) still fits the parts a share can carry
     specsec::ToolResult worst;
     worst.end = specsec::End::Done;
     worst.meta = {pdspec::kFamAll, pdspec::kCableVendor, 255, 255, 0x33, 255, 2};
     for (auto& c : worst.cells) { c = specsec::make_cell(k2::pdspec::Verdict::Fail, k2::pdspec::Skip::None, 255, std::int16_t(-32768)); c.lo = -32768; c.hi = 32766; c.n = 65535; c.a = c.b = 255; }
-    const Bytes wr = pdspec_record(worst);
+    const Bytes wr = qsfx::pdspec_record(worst);
     CHECK(!wr.empty() && wr.size() <= qs::kMaxRecord);
     specsec::ToolResult wb;
     CHECK(pdspec_unpack(wr, wb) && wb.same(worst));
@@ -313,11 +266,11 @@ static void test_pdspec() {
     // widths the grid really has (values, limits and counts of two bytes) fits it; the all-wide synthetic worst above (827 B) does not.
     specsec::ToolResult dense = worst;
     for (auto& c : dense.cells) { c.value = 8000; c.lo = -8000; c.hi = 8000; c.n = 8000; }
-    const Bytes dr = pdspec_record(dense);
+    const Bytes dr = qsfx::pdspec_record(dense);
     CHECK(!dr.empty() && dr.size() <= qs::records::kMaxCardDeepV2);
     CHECK(wr.size() > qs::records::kMaxCardDeepV2);
     Bytes share(qs::records::kMaxCardDeepV2);
-    CHECK_EQ(qs::records::pdspec(worst.meta, worst.end, worst.why, worst.unconfirmed, specsec::kToolCells, pdspec_cell_at, &worst, share), 0u);
+    CHECK_EQ(qs::records::pdspec(worst.meta, worst.end, worst.why, worst.unconfirmed, specsec::kToolCells, qsfx::pdspec_cell_at, &worst, share), 0u);
 }
 
 static std::vector<Fixture> fixtures() {
@@ -338,8 +291,8 @@ static std::vector<Fixture> fixtures() {
     f.push_back({"log", T::Log, qs::kSchemaLog, log_record()});
     f.push_back({"loop", T::LoopProbe, qs::kSchemaLoop, loop_record()});
     f.push_back({"battery", T::Battery, qs::kSchemaBattery, battery_record()});
-    f.push_back({"pdspec", T::PdSpec, qs::kSchemaPdSpec, pdspec_record(pdspec_result_v2())});
-    f.push_back({"pdspec_v1", T::PdSpec, qs::kSchemaPdSpec, pdspec_record(pdspec_result_v1())});
+    f.push_back({"pdspec", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2())});
+    f.push_back({"pdspec_v1", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v1())});
     // The records that gain from the LZ4 flag (a quarter or more): the same bytes as above, packed.
     // (The loop probe result does not: its readings barely repeat, so pack() declines it and it goes out in two parts.)
     for (const char* base : {"emk_rows", "card"}) {

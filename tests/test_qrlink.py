@@ -23,10 +23,11 @@ DECODED = os.path.join(HERE, "fixtures", "qrlink_decoded.json")
 # the link's kind letter: lower case is the record as built (or its schema v2 record on a version '2' link), upper case (and
 # the card's z) an LZ4 block of it
 KINDS = {"c": "card", "z": "card", "e": "emarker", "E": "emarker", "p": "pdcaps", "P": "pdcaps", "i": "identity",
-         "I": "identity", "b": "boot", "B": "boot", "t": "text"}
+         "I": "identity", "b": "boot", "B": "boot", "s": "pdspec", "S": "pdspec", "t": "text"}
 QR_V11_BYTES = 321   # byte-mode capacity of a version 11 code at level L
 QR_V12_BYTES = 370   # version 12 (65 modules)
 QR_V13_BYTES = 425   # version 13 (69 modules): a format-10 plain card link is 392 characters, one code at version 13
+QR_V21_BYTES = 929   # version 21 (101 modules, 2 px each on the panel): the look policy's largest code, a PD Spec run's link
 
 
 def load(name="qrlink.tsv"):
@@ -103,8 +104,10 @@ class QrLink(unittest.TestCase):
         for name, g in golden.items():
             with self.subTest(name):
                 self.assertTrue(g["link"].startswith(BASE))
-                self.assertLessEqual(len(g["link"]), QR_V13_BYTES)   # a format-10 plain card link is 392 characters: one code at version 13, 69 modules
                 letter, rec, d = read_link(g["link"])
+                # a format-10 plain card link is 392 characters: one code at version 13, 69 modules; a PD Spec run (344 B, 41 to 48
+                # cells) is a 465..512 character link, within the policy's version 21
+                self.assertLessEqual(len(g["link"]), QR_V21_BYTES if d["record_kind"] == "pdspec" else QR_V13_BYTES)
                 self.assertEqual(letter.isupper() or letter == "z", g["packed"])
                 self.assertEqual(KINDS[letter], d["record_kind"])
                 if g["json"] is None:
@@ -158,7 +161,7 @@ class QrLink(unittest.TestCase):
 
     def test_worst_card_link_fits_one_code(self):
         golden = load()
-        longest = max(len(g["link"]) for g in golden.values())
+        longest = max(len(g["link"]) for n, g in golden.items() if not n.startswith("pdspec"))
         self.assertEqual(longest, 392)   # the pinned version '1' plain row: the 256 byte record is 342 characters after the 50 character head
         self.assertLessEqual(longest, QR_V13_BYTES)
         # the links the Share view now shows (version '2' card rows) stay well under the cap: at most 85 % of the 321 characters
@@ -166,6 +169,20 @@ class QrLink(unittest.TestCase):
                     if q.decode_link(g["link"])["version"] == 2 and q.decode_link(g["link"])["record_kind"] == "card"]
         self.assertTrue(v2_cards)
         self.assertLessEqual(max(v2_cards) * 100, 85 * QR_V11_BYTES)
+
+    def test_pdspec_links_fit_one_code(self):
+        golden = load()
+        rows = {n: g for n, g in golden.items() if n.startswith("pdspec")}
+        self.assertEqual(set(rows), {"pdspec", "pdspec_lz", "pdspec_v1"})
+        for n, g in rows.items():
+            with self.subTest(n):
+                d = q.decode_link(g["link"])
+                self.assertEqual((d["version"], d["record_kind"]), (1, "pdspec"))
+                self.assertLessEqual(len(g["link"]), QR_V21_BYTES)
+                self.assertIn("text", d)                      # the run in words rides beside the record (the CLI prints it)
+                self.assertNotIn("text", d["record"])
+        # plain and packed rows name 's' and 'S'
+        self.assertEqual({q.decode_link(g["link"])["kind"] for g in rows.values()} & {"s", "S"}, {"s", "S"})
 
     def test_the_8_row_cable_has_a_v2_link(self):
         """The cable with all eight quirk rows is 510 B raw (no version '1' link): its version '2' link is 302 characters."""
@@ -185,7 +202,7 @@ class QrLink(unittest.TestCase):
 
     def test_every_kind_has_a_golden(self):
         kinds = {q.decode_link(g["link"])["record_kind"] for g in load().values()}
-        self.assertEqual(kinds, {"card", "emarker", "pdcaps", "identity", "boot", "text"})
+        self.assertEqual(kinds, {"card", "emarker", "pdcaps", "identity", "boot", "pdspec", "text"})
 
     def test_packed_and_plain_are_one_card(self):
         golden = load()
@@ -199,7 +216,7 @@ class QrLink(unittest.TestCase):
     def test_packed_and_plain_are_one_record(self):
         golden = load()
         for a, b in (("pdcaps_epr", "pdcaps_epr_lz"), ("identity", "identity_lz"), ("boot", "boot_lz"),
-                     ("emk_rows4", "emk_rows4_lz")):
+                     ("emk_rows4", "emk_rows4_lz"), ("pdspec", "pdspec_lz")):
             with self.subTest(a):
                 # the v1 plain/packed pair carries the same bytes; the v2 row decodes to the same record as its v1 twin
                 self.assertEqual(q.decode_link(golden[a]["link"])["record"], q.decode_link(golden[b]["link"])["record"])

@@ -46,7 +46,7 @@ test("the boot report's Rd marker, session and SRAM probe fields read as the Pyt
 
 test("every kind has a golden", () => {
   assert.deepEqual([...new Set(others.map((n) => K2Records.read(golden[n].link).kind))].sort(),
-    ["boot", "emarker", "identity", "pdcaps", "text"]);
+    ["boot", "emarker", "identity", "pdcaps", "pdspec", "text"]);
 });
 
 test("a version '2' cable link gives the same record as the version '1' packed link of the same cable", () => {
@@ -82,7 +82,7 @@ test("every view has the shape the page draws, and its words are plain", () => {
     assert.ok(v.header.title && v.header.ident && v.header.facts.length, name);
     assert.ok(v.badges.length && v.sections.length && v.badges_title && v.full_title, name);
     for (const b of v.badges) {
-      assert.ok(b.label && b.status !== undefined && ["info", "pass", "partial", "fail", "skip"].includes(b.tone), name);
+      assert.ok(b.label && b.status !== undefined && ["info", "pass", "partial", "fail", "skip", "noted"].includes(b.tone), name);
     }
     for (const s of v.sections) {
       assert.ok(s.title, name);
@@ -118,6 +118,93 @@ test("the charger's offers: one tile per PDO, power worked out", () => {
   const spr = K2Records.read(golden.pdcaps_spr.link).view;
   assert.ok(spr.badges.some((b) => /^5V /.test(b.label)));
   assert.ok(!spr.header.facts.includes("EPR"));
+});
+
+test("the PD Spec run: a tile per family, every check with its verdict, limit, count, fails and penalty", () => {
+  const P = require("../tools/web/k2proto.js");
+  const r = K2Records.read(golden.pdspec.link);
+  assert.equal(r.kind, "pdspec");
+  assert.equal(r.letter, "s");
+  assert.equal(r.version, "1");
+  const v = r.view;
+  assert.deepEqual(v.badges.map((b) => b.label), P.PDSPEC_TOOL_GROUPS);
+  assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "fail", "fail", "fail", "pass", "fail", "skip"]);
+  assert.match(v.badges[1].status, /^6 pass, 1 fail, 1 skipped\. Worst: Rise time, 7\.0 ms$/);
+  assert.match(v.badges[0].status, /2 pass \(2 with a note\), 1 fail/);
+  assert.match(v.header.ident, /families: all .* cable: EPR 50V 5A .* source revision: 3\.2/);
+  assert.match(v.header.facts.join(" "), /Finished.*Score 367 \(0 = ideal\).*25 pass, 7 fail, 15 skipped/);
+  assert.equal(v.sections.length, 1 + P.PDSPEC_TOOL_SIZES.length);
+  assert.deepEqual(v.sections.slice(1).map((s) => s.groups.length), P.PDSPEC_TOOL_SIZES);
+  const rows = (title) => Object.fromEntries(v.sections.flatMap((s) => s.groups).find((g) => g.title === title).rows.map((x) => [x.label, x.value]));
+  const acc = rows("PPS accuracy");
+  assert.deepEqual(acc, { Verdict: "failed", Worst: "1.050 V", Limit: "-0.650 V .. 0.950 V", "Seen at": "APDO 2 20 mV up to 1.5 V",
+    Count: "46", Fails: "17", Penalty: "34 (weight 2)" });
+  assert.equal(rows("PPS monotonic").Verdict, "skipped: no SCE");
+  assert.equal(rows("Fixed per PDP").Verdict, "passed with a note");
+  assert.match(rows("Fixed per PDP").Note, /PD R3\.2/);
+  // The run's score is the sum of the checks' penalties, the same sum the K2's Results page shows.
+  assert.equal(r.data.checks.reduce((s, c) => s + c.penalty, 0), 367);
+});
+
+test("a v1 PD Spec record (41 cells) and the LZ4-packed link read to the same words as the plain one", () => {
+  const plainV = K2Records.read(golden.pdspec.link), lz = K2Records.read(golden.pdspec_lz.link);
+  assert.equal(lz.letter, "S");
+  assert.deepEqual(plain(lz.data), plain(plainV.data));
+  assert.deepEqual(plain(lz.view), plain(plainV.view));
+  const v1 = K2Records.read(golden.pdspec_v1.link);
+  assert.equal(v1.data.version, 1);
+  assert.equal(v1.data.checks.length, plainV.data.checks.length);
+});
+
+test("a damaged PD Spec record says what is wrong", () => {
+  const code = (s) => { try { K2Records.read(s); return "none"; } catch (e) { assert.equal(e.name, "CardError"); return e.code; } };
+  assert.equal(code(BASE + "1s.AAAA"), "bad-record");
+  const frag = golden.pdspec.link.slice(BASE.length);
+  assert.equal(code(BASE + frag.slice(0, frag.length - 8)), "bad-record");
+  assert.equal(code(BASE + "2" + frag.slice(1)), "bad-version");   // version '2' exists only for the card and the cable
+});
+
+// The page as index.html builds it: its scripts in order on a stub DOM (no network, no browser).
+function pageRun(hash) {
+  const vm = require("node:vm");
+  const nodes = {}, asked = [];
+  const node = () => ({ hidden: false, textContent: "", children: [], appendChild(c) { this.children.push(c); return c; },
+    setAttribute() {}, addEventListener() {}, className: "" });
+  for (const id of ["welcome", "problem", "card", "title", "facts", "ident", "kicker", "badges-title", "badges", "full-title", "full",
+    "paste-form", "paste", "problem-text"]) nodes[id] = node();
+  nodes.card.hidden = nodes.problem.hidden = true;   // as index.html starts
+  const document = { readyState: "complete", getElementById: (id) => nodes[id], createElement: () => node(),
+    createElementNS: () => node(), addEventListener() {}, head: node(), title: "" };
+  document.head.appendChild = (s) => { asked.push(s); return s; };
+  const win = { addEventListener() {}, scrollTo() {} };
+  const ctx = vm.createContext({ document, location: { hash }, window: win, history: {} });
+  const html = readFileSync(new URL("../docs/site/r/index.html", import.meta.url), "utf8");
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  for (const f of scripts) vm.runInContext(readFileSync(new URL("../docs/site/r/" + f, import.meta.url), "utf8"), ctx, { filename: f });
+  return { nodes, asked, ctx, scripts };
+}
+
+test("the page loads the protocol tables for a PD Spec link only, then draws it", () => {
+  const p = pageRun("#" + golden.pdspec.link.slice(BASE.length));
+  assert.ok(p.scripts.indexOf("pdspec.js") > p.scripts.indexOf("card.js") && p.scripts.indexOf("pdspec.js") < p.scripts.indexOf("records.js"));
+  assert.deepEqual(p.asked.map((s) => s.src), ["../k2proto.js"]);
+  assert.notEqual(p.nodes.card.hidden, false, "nothing is drawn before the tables arrive");
+  require("node:vm").runInContext(readFileSync(new URL("../tools/web/k2proto.js", import.meta.url), "utf8"), p.ctx, { filename: "k2proto.js" });
+  p.asked[0].onload();
+  assert.equal(p.nodes.card.hidden, false);
+  assert.equal(p.nodes.title.textContent, "PD Spec check");
+  assert.equal(p.nodes.badges.children.length, 7);
+  assert.equal(p.asked.length, 1, "the tables load once");
+  const card = pageRun("#" + golden.pdcaps_spr.link.slice(BASE.length));
+  assert.equal(card.asked.length, 0, "a charger's offers draw without the tables");
+  assert.equal(card.nodes.card.hidden, false);
+});
+
+test("the tables failing to load is said, not drawn as an empty page", () => {
+  const p = pageRun("#" + golden.pdspec.link.slice(BASE.length));
+  p.asked[0].onerror();
+  assert.equal(p.nodes.problem.hidden, false);
+  assert.match(p.nodes["problem-text"].textContent, /did not load/);
 });
 
 test("the firmware and the boot report", () => {

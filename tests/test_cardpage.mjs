@@ -296,7 +296,7 @@ test("the LZ4 reader refuses a back-reference before the start and a run past th
 });
 
 test("the page loads nothing from the network", () => {
-  for (const f of ["index.html", "vendors.js", "card.js", "deep.js", "records.js", "view.js"]) {
+  for (const f of ["index.html", "vendors.js", "card.js", "deep.js", "pdspec.js", "records.js", "view.js"]) {
     const src = readFileSync(new URL(`../docs/site/r/${f}`, import.meta.url), "utf8");
     // the one other address is the SVG namespace name view.js gives createElementNS: a name, nothing is loaded from it
     assert.doesNotMatch(src, /https?:\/\/(?!yarost12\.github\.io|github\.com\/YaroST12|www\.w3\.org\/2000\/svg)/, f);

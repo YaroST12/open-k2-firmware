@@ -17,13 +17,14 @@
 //              p / P  source capabilities (PDOs)
 //              i / I  firmware identity   (text "fw=.. g=.. p=..")
 //              b / B  boot info           (the K2B1 text)
+//              s / S  PD Spec run         (the run's cells; a run that packs over kMaxRecord has no link, the data frame stays)
 //              t      a plain ASCII text record (NUL padded), version '1' only, never packed
 // base45 cannot be used here (its space and "%" and "$" are not URL safe); base64url costs 1.33 characters per byte.
 // The text is byte-mode QR (the lower case letters of the address rule out alphanumeric mode) and must stay ONE code within the
 // share view's look policy (k2/ui/qrview.hpp look_for): version 21 at level L (101 modules, 2 px each on the panel, read by a
 // phone's main camera), kMaxRecord bytes at most, whatever the type. Every record the share view can hold fits (the largest is
-// the 510 byte cable record); only a type without a link form (the log, several KB) has none, and the Share view then offers
-// only the K2 data frames.
+// the 510 byte cable record); a type without a link form (the log, several KB), or a PD Spec run too wide for one code, has
+// none, and the Share view then offers only the K2 data frames.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -71,7 +72,7 @@ static_assert(records::kMaxCard <= kMaxRecord && records::kMaxPdCaps <= kMaxReco
                   records::kMaxEmarker <= kMaxRecord,
               "a card, the cable (as held, v1 with every quirk row), the source caps and the identity always have a link form");
 
-// True for the record types that have a link form: the card, the cable, the source caps, the identity, the boot info.
+// True for the record types that have a link form: the card, the cable, the source caps, the identity, the boot info, the PD Spec run.
 bool supported(Type type);
 // True for every kind letter a link can carry, 't' included.
 bool supported(char kind);

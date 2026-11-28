@@ -142,7 +142,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 - **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7). The blob is `PSC3`
   (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v2 (587 B, v1 = 495 B
   still reads), the card's PD SPEC section keeps its layout and old cards show unchanged. Per group the decoders give the counts, penalty
-  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check.
+  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/` with a tile and a section per family.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
   `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
 

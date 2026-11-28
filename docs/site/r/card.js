@@ -753,8 +753,8 @@ var K2Card = (function () {
   // The kind letters of a link: lowercase = the record as built, uppercase (and the card's "z") = the LZ4 block of it.
   // "t" is a plain ASCII text record (version "1" only, never packed), the QR scan test's code.
   var KIND_LETTERS = {c: "card", z: "card", e: "emarker", E: "emarker", p: "pdcaps", P: "pdcaps",
-    i: "identity", I: "identity", b: "boot", B: "boot", t: "text"};
-  var PACKED_LETTERS = "zEPIB";
+    i: "identity", I: "identity", b: "boot", B: "boot", s: "pdspec", S: "pdspec", t: "text"};
+  var PACKED_LETTERS = "zEPIBS";
   var LINK_VERSION_V2 = "2";
 
   // What the page is given: the address with "#...", the fragment, or just "1z.xxx". Returns {version, letter, kind, record}:

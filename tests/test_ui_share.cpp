@@ -124,11 +124,11 @@ static std::size_t read_link(const Ui& ui, std::span<std::uint8_t> out) {
         bits += 6;
         if (bits >= 8) { bits -= 8; raw[n++] = std::uint8_t(acc >> bits); acc &= (1u << bits) - 1; }
     }
-    if (std::strchr("cepib", link_kind)) {   // lowercase: the record as built
+    if (std::strchr("cepibs", link_kind)) {   // lowercase: the record as built
         std::memcpy(out.data(), raw.data(), n);
         return n;
     }
-    if (!std::strchr("zEPIB", link_kind)) return 0;   // uppercase (and z, the card's): an LZ4 block
+    if (!std::strchr("zEPIBS", link_kind)) return 0;   // uppercase (and z, the card's): an LZ4 block
     const std::size_t m = lz::decompress({raw.data(), n}, out);
     return m == lz::kError ? 0 : m;
 }
@@ -150,6 +150,7 @@ static qs::Type link_type(char kind) {
         case 'p': case 'P': return qs::Type::PdCaps;
         case 'i': case 'I': return qs::Type::Identity;
         case 'b': case 'B': return qs::Type::BootInfo;
+        case 's': case 'S': return qs::Type::PdSpec;
         default: return qs::Type::Log;   // no link kind: never a link
     }
 }
@@ -735,6 +736,7 @@ static void test_link_kinds() {
         {qs::Type::Identity, 40, 'i', "Scan: firmware info"},
         {qs::Type::BootInfo, 180, 'b', "Scan: firmware info"},
         {qs::Type::Card, 184, 'c', "Scan: full results"},
+        {qs::Type::PdSpec, 344, 's', "Scan: PD Spec results"},   // the 1.4 run is 344 B: a 465 character link, one code
     };
     std::uint32_t t = 2000;
     for (const Case& c : cases) {

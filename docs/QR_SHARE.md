@@ -275,7 +275,7 @@ page opens the share view. Bytes, little endian:
 | cell, per `n_cells`, in the tool's grid order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A pending or skipped cell ends here. Else `fails` u8, `present` u8 (bit0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b), then each present field: value, lo, hi as zigzag LEB128 of the i16 (the worst value and the limit, quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
 
 A cell the record has no entry for (a 41-cell record has none for the EPR AVS family) reads pending. The penalty is not carried: it is the
-check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). There is no link form (no kind letter) for this type yet. `tools/k2_qr.py decode` prints the verdicts, the worst values,
+check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). The run also has a link form (kind `s` / `S`, below): the Share view opens it as one code, a phone opens the results page, and OK in the Share view switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values,
 the per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`; the web twin is `decodePdSpecRecord` in
 `tools/web/k2proto.js`, held against the same golden bytes, `tests/fixtures/qrshare.tsv` rows `pdspec`, `pdspec_v1`).
 
@@ -330,12 +330,12 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   302 characters, QR version 11), so every cable with up to 8 quirk rows has a link; until the rest fit, they are the K2 data
   frames and `tools/k2_qr.py`.
 - **A record that fits one link opens as a link, not as the K2 data frame.** The kinds with a link form are the report card,
-  a cable (e-marker record), the source's PDOs, the firmware identity and the boot info (table under "Link form"). Long OK on the
+  a cable (e-marker record), the source's PDOs, the firmware identity, the boot info and a PD Spec run (table under "Link form"). Long OK on the
   charger test Results page, the Cards detail, a saved cable, a live e-marker read or the Who's attached Source tab opens the Share view
   showing one code that holds a web address; a phone camera opens the results page (`docs/site/r/`) and the page shows the
   record. OK in the Share view switches to the K2 data frame (what `tools/k2_qr.py` imports) and back; the strip names the code
   the press switches to (`Link` / `K2 data`). The caption under the link follows the kind: `Scan: full results` (card),
-  `Scan: cable details`, `Scan: charger offers`, `Scan: firmware info` (identity and boot info). A record that does not fit
+  `Scan: cable details`, `Scan: charger offers`, `Scan: firmware info` (identity and boot info), `Scan: PD Spec results`. A record that does not fit
   one link (the log) has no link form and no toggle: it opens as the K2 data frames, as before. The card and the cable go out
   as version '2' links (their schema 2 record, packed in place in the share record buffer); the other kinds stay version '1'.
 - **Boot info**: a key-mode boot whose key (PLUS or OK) is held 3 s from the plug-in shows the BI record as a QR code on the boot
@@ -387,6 +387,7 @@ the BI record.
   | `p` / `P` | the source's PDOs | PDC |
   | `i` / `I` | firmware identity | ID |
   | `b` / `B` | boot info | BI |
+  | `s` / `S` | PD Spec run (the type 9 record as built; version '1' only) | PDS |
   | `t` | a plain ASCII text record, NUL padded, read up to the first NUL; version '1' only, never packed — the code of the QR scan test (below) | – |
 
 - Which records get a link form is one rule (`qrshare::link::fits()`): the record that goes into the link (packed or not, or
@@ -400,9 +401,10 @@ the BI record.
   room; as a version '1' link the format-8 card is 204 B and makes a 322 character link, one character to spare, and formats
   3 to 6 were at most 196 B, 312 characters, and still decode), the identity (at most 64 B), the PDOs (at most 50 B), the boot info (about 180 B, 290 characters) and a
   cable with up to 8 quirk rows (189 B as a version '2' record, a 302 character link; as a version '1' link a cable with up to
-  4 quirk rows is 261 characters packed). The log has no link form. The text is built at paint time in the share view's
+  4 quirk rows is 261 characters packed) and a PD Spec run (the golden 48-cell run is 344 B, a 509 character link; the share buffer's 653 B is a 921 character link, QR version 21, so a run that fits the buffer always has the link form). The log has no link form. The text is built at paint time in the share view's
   scratch text buffer: no new resident buffer.
 - The page (`docs/site/r/`) reads the fragment and shows, for every kind, a header, a row of tiles and a full view in sections:
+  - PD Spec run (`s` / `S`): one tile per family (Caps, Fixed, PPS, AVS, Timeout, Reset, EPR AVS) with its counts and worst finding, then "The run" (how it ended, families, the cable presented, the source revision heard, the score, the record version) and one section per family with every check (verdict, worst, limit, where seen, count, fails, penalty, a caps note). The page reads the check table from the site's `k2proto.js` (`docs/site/r/pdspec.js` on `decodePdSpecRecord`, `pdSpecLimit`, `pdSpecAt`), loaded only for this kind; `tests/test_recordspage.mjs` holds it against the Python decoder's golden (`tests/fixtures/qrlink_decoded.json`)
   - card (version '1' or '2' — both give the same view): one badge per capability (what the charger achieved, with a glyph and a word besides the colour) above the full results; a Deep card (format 11) adds the "Deep run details" section (see "Card format 11");
   - cable (version '1' or '2'): name, type, maker, current, voltage, USB speed, EPR, whether the record check value matches, the five identity words, and
     the quirk policy and rows when the cable has them;
