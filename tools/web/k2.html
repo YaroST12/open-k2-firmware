@@ -2423,17 +2423,24 @@ var K2Proto = (function () {
   var PDSPEC_NEVER = 99999999, PDSPEC_OPEN = 1000000;
   var PDSPEC_TR_FLAGS = [[1, "epr"], [2, "live band"], [4, "refused"], [8, "no capture"], [16, "suspect stamp"]];
   function pdSpecName(t, i) { return i < t.length ? t[i] : "#" + i; }
-  // A PDO list as "1: PD 5V 3A; 2: PPS 3.3-11V 3A" (tools/report_card.py pdo_text words); an EPR list's words are its positions 8-11.
+  // A PDO list as "1: PD 5V 3A; 2: PPS 3.3-11V 3A" (tools/report_card.py pdo_text, step_label.pdo_range: the tests lock both to the same words);
+  // an EPR list's words are its positions 8-11.
+  function pdSpecPdoText(w) {
+    w = w >>> 0;
+    var milli = function (v) {
+      var f = Math.floor(v % 1000 / 10);
+      return String(Math.floor(v / 1000)) + (f ? "." + (f < 10 ? "0" + f : String(f)).replace(/0+$/, "") : "");
+    }, range = function (lo, hi, ma) { return milli(lo) + "-" + milli(hi) + "V" + (ma ? " " + milli(ma) + "A" : ""); };
+    var kind = w >>> 30, sub = w >>> 28 & 3;
+    if (kind === 0) { var mv = (w >>> 10 & 0x3FF) * 50; return (mv > 20000 ? "EPR " : "PD ") + milli(mv) + "V " + milli((w & 0x3FF) * 10) + "A"; }
+    if (kind !== 3) return "PDO 0x" + ("0000000" + w.toString(16).toUpperCase()).slice(-8);
+    if (sub === 0) return "PPS " + range((w >>> 8 & 0xFF) * 100, (w >>> 17 & 0xFF) * 100, (w & 0x7F) * 50);
+    if (sub === 1) { var hi = (w >>> 17 & 0x1FF) * 100; return "AVS " + range((w >>> 8 & 0xFF) * 100, hi, hi ? Math.floor((w & 0xFF) * 1000000 / hi) : 0); }
+    if (sub === 2) { var v20 = w & 0x3FF; return "AVS " + range(9000, v20 ? 20000 : 15000, (v20 || (w >>> 10 & 0x3FF)) * 10); }
+    return "AVS ";
+  }
   function pdSpecListText(words, epr) {
-    var v = function (mv) { return String(+(mv / 1000).toFixed(2)); };
-    return words.map(function (w, i) {
-      var kind = w >>> 30, t = "PDO";
-      if (!w) return "";
-      if (kind === 0) t = ((w >>> 10 & 0x3FF) * 50 > 20000 ? "EPR " : "PD ") + v((w >>> 10 & 0x3FF) * 50) + "V " + v((w & 0x3FF) * 10) + "A";
-      else if (kind === 3 && !(w >>> 28 & 3)) t = "PPS " + v((w >>> 8 & 0xFF) * 100) + "-" + v((w >>> 17 & 0xFF) * 100) + "V " + v((w & 0x7F) * 50) + "A";
-      else if (kind === 3) t = "AVS " + v((w >>> 8 & 0xFF) * 100) + "-" + v((w >>> 17 & 0x1FF) * 100) + "V " + (w & 0xFF) + "W";
-      return (i + (epr ? 8 : 1)) + ": " + t;
-    }).filter(Boolean).join("; ") || "empty";
+    return words.map(function (w, i) { return w ? (i + (epr ? 8 : 1)) + ": " + pdSpecPdoText(w) : ""; }).filter(Boolean).join("; ") || "empty";
   }
   function decodePdSpecStatus(p) {
     need(p, 17, "pd spec status");
@@ -3431,7 +3438,7 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines

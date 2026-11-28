@@ -422,11 +422,11 @@ test("specResultHtml: the grid follows the device's order, the PPS/AVS checks ri
 
 test("specResultHtml: a stop 'source list changed' shows why, when and both lists", () => {
   const b = specBlob({ version: 3, stop: "source list changed", caps_change: { why: "voltage", fault: null, pos: 3, epr: false, family: "Transitions", item: 2, items: 8,
-    at_ms: 12500, old: [0x0001912C, 0x0002D12C, 0, 0, 0, 0, 0], "new": [0x0001912C, 0x0002D12C, 0x0004B12C, 0, 0, 0, 0] } });
+    at_ms: 12500, old: [0x0001912C, 0x0002D12C, 0, 0, 0, 0, 0], "new": [0x0001912C, 0x0002D12C, 0x0004B12C, 0, 0, 0, 0xE00001F4] } });
   const html = K.specResultHtml(b, P);
   assert.match(html, /voltage at PDO 3, 12\.5 s in, Transitions 3\/8/);
   assert.match(html, /1: PD 5V 3A; 2: PD 9V 3A</);
-  assert.match(html, /1: PD 5V 3A; 2: PD 9V 3A; 3: PD 15V 3A</);
+  assert.match(html, /1: PD 5V 3A; 2: PD 9V 3A; 3: PD 15V 3A; 7: AVS 9-20V 5A</);
   assert.match(html, /Stopped early: source list changed/);
   assert.doesNotMatch(K.specResultHtml(specBlob({ version: 3 }), P), /List changed/);
 });

@@ -164,7 +164,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   - **The record** (blob "PSC3", header byte 23 = 1, a 68-byte trailer after the pass records, only for this stop): why, fault, PDO position, EPR flag, family and item, when (ms into the run), the run's list (7 raw PDOs)
     and the new list (7 raw PDOs; an EPR list: its positions 8-11). `pd-spec result` (`k2_remote.py`, `tools/pdspec_blob.py`) prints it as three lines; the web viewer shows "List changed", "Run list", "New list" rows. Every
     other blob is byte for byte what it was. The card / QR record only saves finished runs, so it is not affected (no wire bump).
-  - **Logs**: `[PDSPEC] caps settle: N lists, M ms` (lists seen in the window, ms from its start to the last change), `[PDSPEC] caps refused: <why> pdo=N` (START), `[PDSPEC] caps changed: <why> pdo=N fault=<f> at_ms=T`
+  - **Logs**: `[PDSPEC] caps settle: N lists, M ms` (N = lists that arrived inside the window, so a clean charger logs `0 lists, 0 ms`; M = ms from the window's start to the last change of the list), `[PDSPEC] caps refused: <why> pdo=N` (START), `[PDSPEC] caps changed: <why> pdo=N fault=<f> at_ms=T`
     (`<why>`: corrupt, voltage, less current, PDO added, PDO removed, never settled; fault: empty, pdo1, fixed-v, zero-a, over-a, range). The cause of the corrupt lists the guard was first built for was a
     Source_Capabilities read out of the RX FIFO before its last byte arrived; the driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.

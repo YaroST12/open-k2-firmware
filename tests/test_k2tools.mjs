@@ -330,6 +330,15 @@ test("pdspec: a PSC1 blob (21 checks, PPS points) still decodes", () => {
   assert.deepEqual([r.pps[0].pos, r.pps[0].set_mv, r.pps[0].worst_err_mv, r.pps[0].min_delta_mv, r.pps[0].max_settle_ms], [2, 9000, -2, -20, 3.5]);
 });
 
+test("pdspec: a PDO reads in the words of report_card.pdo_text (tests/test_pd_spec.py holds the same table)", () => {
+  const cases = [[0x0001912C, "PD 5V 3A"], [0x0008C1F4, "EPR 28V 5A"], [0xC0DC213C, "PPS 3.3-11V 3A"], [0xE00001F4, "AVS 9-20V 5A"],
+                 [0xE004B000, "AVS 9-15V 3A"], [0xD230968C, "AVS 15-28V 5A"], [0x9F40B4C8, "PDO 0x9F40B4C8"]];
+  for (const [w, t] of cases) assert.equal(P.pdSpecPdoText(w), t);
+  assert.equal(P.pdSpecListText([0x0001912C, 0, 0xE00001F4, 0, 0, 0, 0], false), "1: PD 5V 3A; 3: AVS 9-20V 5A");
+  assert.equal(P.pdSpecListText([0x0008C1F4, 0, 0, 0, 0, 0, 0], true), "8: EPR 28V 5A");
+  assert.equal(P.pdSpecListText([0, 0, 0, 0, 0, 0, 0], false), "empty");
+});
+
 test("pdspec: a stop 'source list changed' blob carries the list-change trailer", () => {
   const { blob } = makeBlob(3);
   assert.equal(P.decodePdSpecBlob(blob).caps_change, null);   // header byte 23 = 0: no trailer

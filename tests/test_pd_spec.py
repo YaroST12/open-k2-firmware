@@ -201,6 +201,12 @@ class Decode(unittest.TestCase):
     def check(self, key):
         return next(c for c in self.r["checks"] if c["key"] == key)
 
+    def test_pdo_words(self):   # tests/test_k2tools.mjs holds the same table for k2proto.js pdSpecPdoText
+        from report_card import pdo_text
+        for w, t in [(0x0001912C, "PD 5V 3A"), (0x0008C1F4, "EPR 28V 5A"), (0xC0DC213C, "PPS 3.3-11V 3A"), (0xE00001F4, "AVS 9-20V 5A"),
+                     (0xE004B000, "AVS 9-15V 3A"), (0xD230968C, "AVS 15-28V 5A"), (0x9F40B4C8, "PDO 0x9F40B4C8")]:
+            self.assertEqual(pdo_text(w), t)
+
     def test_list_change_trailer(self):
         self.assertIsNone(self.r["caps_change"])   # a finished run is byte for byte what it was: no trailer, flag byte 0
         self.assertEqual(self.blob[23], 0)
