@@ -300,7 +300,6 @@ static void test_from_aggs_and_wire() {
     CHECK_EQ(int(cell(sc::Check::AvsBand).skip()), int(sc::Skip::NoAvs));
     CHECK_EQ(int(cell(sc::Check::AvsBand).value), 0);
     CHECK_COND(r.unconfirmed);
-    CHECK_COND(r.shown());
 
     std::array<std::uint8_t, specsec::kWireBytes> w{};
     specsec::to_wire(r, w);

@@ -2560,7 +2560,7 @@ var K2Proto = (function () {
   var CT_SPEC_REQ = 6, CT_SPEC_HEADER = 7, CT_SPEC_ENDS = ["not run", "done", "cancelled", "fault", "refused"];
   var CT_SPEC_STEP = { us: 100, mv: 10, ms: 1, count: 1 }, CT_SPEC_UNSEEN = 32767;
   // specsec::kOrder (keys) and the grid's short labels (spectext::kCheckShort, at most 8 characters), the section rules above
-  // pps_monotonic, avs_monotonic and source_reset (specsec::section_start).
+  // pps_monotonic, avs_monotonic and source_reset.
   var CT_SPEC_ORDER = ["accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
                        "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
                        "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient",

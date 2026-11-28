@@ -1,21 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The PD spec section of a Deep charger test: what the Runner keeps of one pdspec run (k2/pdspec/*), as plain data. Pure: no
-// engine, no driver. The Runner starts the engine through Env::spec_*; the session fills a Result from the engine's checks when the
-// run ends; the journal, the results grid and the remote read it.
-//
-// Politeness (the Deep run stays a no-load conformance run): only the families that never provoke the charger run here, Transitions
-// (fixed level pairs, up and down) and PPS / AVS (sweeps and slams inside the advertised APDO range), plus the Source reset observer
-// (it only watches). PPS and EPR keep-alive silence (the source Hard Resets by design), the K2's own Hard Reset and the detach gap
-// (Rd off) are left to the standalone `pd_spec` tooling and are not part of the Deep run. Every Request is inside the advertised
-// capabilities (the engine takes its levels from the live list).
+// The wire form of the PD spec section a Deep charger test used to keep (32 checks, one Cell each), as plain data. Pure: no engine, no
+// driver. The Deep run no longer runs the spec stage (Tools > PD Spec does, with its own 41-check ToolResult), but saved cards, the
+// remote forms 0x0B [6]/[7]/[9]/[11], the card PD SPEC section and the host decoders still read this layout.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-#include "k2/core/build_config.h"
 #include "k2/pdspec/engine.hpp"
 #include "k2/pdspec/result.hpp"
 #include "k2/core/strpack.hpp"
@@ -23,9 +16,6 @@
 namespace k2::specsec {
 
 namespace sc = pdspec;
-
-// False in the default image: the engine glue is not linked, a Deep run has no spec section and its Review is unchanged.
-inline constexpr bool kBuilt = K2_PDSPEC != 0;
 
 // The checks of the Deep run in the grid's order: transitions, PPS, AVS, the observer, the PDO order and the caps power rules (judged
 // at the start). The Result keeps one Cell per entry.
@@ -44,11 +34,6 @@ static_assert(kCells == 32, "the Deep spec section judges 32 checks");
 inline constexpr std::size_t kCellsV1 = 27, kCellsV2 = 28;
 // The engine families a Deep run selects (a bit per pdspec::Family: Transitions = 0, Pps = 1; the glue asserts the mapping).
 inline constexpr std::uint8_t kFamilyMask = 0x03;
-
-// The grid's section starts (a 2 px rule above the row): the PPS block, the AVS block and the observer.
-constexpr bool section_start(std::size_t i) {
-    return i < kCells && (kOrder[i] == C::PpsMonotonic || kOrder[i] == C::AvsMonotonic || kOrder[i] == C::SourceReset);
-}
 
 // How the stage ended. NotRun = it never began (no PD unit, a stop or an earlier fault): the grid shows no section.
 enum class End : std::uint8_t { NotRun, Done, Cancelled, Fault, Refused };
@@ -104,7 +89,6 @@ struct Result {
     bool unconfirmed = false;    // the end-of-run return to 5 V was not confirmed by the engine
     std::array<Cell, kCells> cells{};
 
-    constexpr bool shown() const { return kBuilt && end != End::NotRun; }
     constexpr bool same(const Result& o) const {
         if (end != o.end || why != o.why || unconfirmed != o.unconfirmed) return false;
         for (std::size_t i = 0; i < kCells; ++i)
@@ -444,25 +428,5 @@ constexpr std::size_t shown_cell(const Split& s, std::size_t row) {
         if (!hidden(s, i) && row-- == 0) return i;
     return kCells;
 }
-
-// The time the stage adds to a run's estimate, from the list (hardware, Anker IQ4: 12 transitions in 32 s, 248 programmable moves in
-// 80 s): the fixed walk, then per programmable window either its cover, slams and status asks (the run's own sweep covered it) or the
-// engine's full passes (the engine runs at most pdspec::kMaxRunMs).
-inline constexpr std::uint32_t kTransitionMs = 2700, kProgMoveMs = 320, kCoveredWindowMs = 4000;
-// kCoveredWindowMs holds the two slams and the asks; the cover's other moves are kProgMoveMs each.
-inline std::uint32_t covered_window_ms(const sc::Prog& p) { return kCoveredWindowMs + (sc::cover_moves(p) - 2) * kProgMoveMs; }
-inline std::uint32_t estimate_ms(const sc::Levels& L, bool pps_swept, bool avs_swept) {
-    std::uint32_t ms = std::uint32_t(L.n_fixed > 1 ? L.n_fixed * (L.n_fixed - 1) : 0) * kTransitionMs;
-    for (std::size_t w = 0; w < L.n_prog; ++w) {
-        const bool swept = L.prog[w].kind == sc::ProgKind::Avs ? avs_swept : pps_swept;
-        std::uint32_t moves = 0;
-        for (std::uint8_t c = 0; c < sc::kClasses && !swept; ++c) moves += sc::measured_moves(sc::make_sweep(L.prog[w], c, false));
-        ms += swept ? covered_window_ms(L.prog[w]) : moves * kProgMoveMs;
-    }
-    return ms;
-}
-// The Runner's own bound on the stage: the engine's cap plus its orderly end. A stage past it is stopped, then abandoned.
-inline constexpr std::uint32_t kMaxMs = 1200000 + 30000;
-inline constexpr std::uint32_t kStopGraceMs = 15000;
 
 }  // namespace k2::specsec
