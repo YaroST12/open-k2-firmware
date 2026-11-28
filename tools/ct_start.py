@@ -34,6 +34,8 @@ picked another, so a charger whose PDO 1 has the EPR bit gets its EPR and AVS le
 before START, and it is whatever was picked last on the device or by an earlier --cable (the device remembers it, an explicit
 --cable off included: pass --cable off again, or --cable builtin, to change it). With --cable the choice is sent before every START.
 A charger that is not on the plug directly (a cable in between) is refused by the Ra guard (exit 6) for any identity but off.
+A charger whose PDO list differs from its card's last run stops at the K2's "List changed" warning (exit 7, nothing ran, the
+warning is cancelled); --any-list presses Start anyway and the result joins the card as another list.
 """
 import argparse
 import sys
@@ -58,7 +60,7 @@ VBUS_WAIT_S = 5.0       # the wait for VBUS to come up on a dark port before STA
 # CC2 bias net (1.69 V) or an Ra.
 CC_STANDBY_LO_MV, CC_STANDBY_HI_MV = 2800, 3150
 MAX_PRESSES = 3         # open the confirmation, confirm; one more is slack for a press lost on the way
-STARTED, REFUSED, FAILED = "started", "refused", "failed"
+STARTED, REFUSED, FAILED, LIST_WARNED = "started", "refused", "failed", "list-warned"
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (the dialog's wrapped lines say it too).
 REFUSAL_TEXT = ("spoof needs the charger plugged into the K2 directly (top plug); "
                 "through a cable the cable itself answers")
@@ -186,7 +188,7 @@ def start_failure_text(before, frames):
 
 
 def start_run(link, before, press=press_ok, run_id=None, stage=None, back=press_back, sleep=time.sleep,
-              wait_s=START_WAIT_S):
+              wait_s=START_WAIT_S, any_list=False):
     """Press OK on Review START and follow the stage until the run id differs from `before`.
 
     STARTED, REFUSED (the Ra guard: the refusal is cancelled with BACK, the K2 is left on Review, nothing armed) or FAILED.
@@ -219,6 +221,15 @@ def start_run(link, before, press=press_ok, run_id=None, stage=None, back=press_
             except kr.RemoteTimeout:
                 pass
             return REFUSED
+        if st == "listwarn":   # the caps differ from the card's last list: Start anyway is the focused row, Cancel is BACK
+            if any_list:
+                safe_press()
+                continue
+            try:
+                back(link)
+            except kr.RemoteTimeout:
+                pass
+            return LIST_WARNED
         if st == "waiting":
             was_waiting = True
         elif st == "review":
@@ -240,6 +251,9 @@ def parse_args(argv=None):
     ap.add_argument("--sweep-depth", choices=kr.SWEEP_DEPTHS,
                     help="step of the PPS and AVS deep sweeps in mV: 200 (the device default), 100, phone (100 mV plus 20 mV points in "
                          "the 6.8-11 V and 14-19 V PPS windows), 20 (every PPS quantum); sent before START, the device keeps it")
+    ap.add_argument("--any-list", action="store_true",
+                    help="start even when the charger lists other PDOs than its card's last run (the result joins the card as "
+                         "another list); without it the START stops at the K2's warning (exit 7) and nothing runs")
     ap.add_argument("--path")
     sweep = ap.add_mutually_exclusive_group()
     sweep.add_argument("--sweep", action="store_true",
@@ -375,9 +389,12 @@ def main(argv=None):
         log_frames = []
         link.tap = log_frames.append   # the log text frames read during the polls (the preflight refusal among them)
         try:
-            started = start_run(link, before)
+            started = start_run(link, before, any_list=a.any_list)
         finally:
             link.tap = None
+        if started == LIST_WARNED:
+            print(kr.LIST_WARN_TEXT.replace("Repeat with --any-list", "Repeat ct_start.py with --any-list"), file=sys.stderr)
+            return 7
         if started == REFUSED:
             print(f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top plug)"
                   + ("; the identity was the device's own choice, and --cable off is remembered by it" if a.cable is None else ""),

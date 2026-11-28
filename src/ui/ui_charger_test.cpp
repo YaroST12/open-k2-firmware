@@ -1170,7 +1170,7 @@ void ChargerTestSession::invalidate_confirmation() {
 }
 // The remote START: Review (the "All tests" preset first when asked), then the first press's path. A refusal there is the
 // device's own (start_failed: the log line, the reason recorded on the runner, the footer words) and comes back at once.
-ChargerTestSession::RemoteStart ChargerTestSession::remote_start(bool all_tests) {
+ChargerTestSession::RemoteStart ChargerTestSession::remote_start(bool all_tests, bool any_list) {
     RemoteStart r;
     if (start_held()) { r.result = RemoteStart::Result::Busy; return r; }
     if (all_tests) options_.selected = preset_mask(0);
@@ -1182,6 +1182,7 @@ ChargerTestSession::RemoteStart ChargerTestSession::remote_start(bool all_tests)
         r.reason = runner_.reason(); r.refusal_mv = runner_.refusal_mv();
         return r;
     }
+    list_ok_ = any_list;      // the caller said it knows the list may differ: no warning stop
     remote_confirm_ = true;   // poll() confirms it once the Ra guard's window is full
     K2LOG("[TEST] remote START: confirm window open, selected=%u units=%u\n", unsigned(options_.selected), unsigned(options_.units.n));
     return r;
@@ -1364,6 +1365,7 @@ __attribute__((noinline)) static bool selected_facts(ctcable::Choice c, ctcable:
 // yet is what the Rd is for, so a "no source" / "not safe 5 V" preview is not refused here; the preflight judges it again
 // when the wait ends. Every other refusal shows on the footer at once, with no window.
 void ChargerTestSession::open_confirmation() {
+    list_ok_ = false;   // a remote START's "any list" is set after this, for its own confirmation only
     const auto in = input(ctx_.now);
     const auto preview = ct::Runner::preview(fusb302::caps(), plan_options(), in);
     const bool later = (preview.refusal == ct::Reason::NoSource || preview.refusal == ct::Reason::Release) &&

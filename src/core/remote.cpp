@@ -232,7 +232,7 @@ remote::ChargerTestView Remote::charger_test_view() {
 
 remote::ChargerTestStartReply Remote::charger_test_start(uint8_t flags) {
     using R = ChargerTestSession::RemoteStart::Result;
-    const auto s = ui_.charger_test_start((flags & remote::kCtStartAllTests) != 0, systick::millis());
+    const auto s = ui_.charger_test_start((flags & remote::kCtStartAllTests) != 0, systick::millis(), (flags & remote::kCtStartAnyList) != 0);
     remote::ChargerTestStartReply r;
     if (s.result == R::Busy) { K2LOG("[RMT] charger-test start: busy\n"); r.status = remote::Status::Busy; return r; }
     r.result = s.result == R::Refused ? remote::kCtStartRefused : remote::kCtStartAccepted;

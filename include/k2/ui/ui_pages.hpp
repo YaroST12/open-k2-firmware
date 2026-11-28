@@ -369,7 +369,7 @@ public:
     };
     // A run, the wait, a resume or a remote START already holds the session: a START now is Busy and changes nothing.
     bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || resume_pending_ || remote_confirm_; }
-    RemoteStart remote_start(bool all_tests);
+    RemoteStart remote_start(bool all_tests, bool any_list = false);
     // The device's own stop (BACK on the page, the remote CANCEL), in BACK's order: what it did. The values are the remote's
     // kCtStop* bytes.
     enum class Stopped : uint8_t { Nothing, Run, Wait, Confirmation, Refusal, Resume };

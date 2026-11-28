@@ -143,7 +143,8 @@
 //                                    on by itself; the screen shows it as if started there. flags bit0 kCtStartConfirm (the
 //                                    START raises the output: NeedConfirm without it, and without the flags byte), bit1
 //                                    kCtStartAllTests (the "All tests" preset first, as tools/ct_start.py picks; clear = the
-//                                    draft selection in force), other bits BadArg. The unit list (0x0C) and the cable
+//                                    draft selection in force), bit2 kCtStartAnyList (go past the "list changed" warning; clear =
+//                                    the run stops at it, stage "listwarn", and CANCEL closes it), other bits BadArg. The unit list (0x0C) and the cable
 //                                    identity (0x0D) are the existing commands, sent before START. rsp result(1) reason(1)
 //                                    refusal_mv(2): result kCtStartAccepted = the confirm window is open and confirms by
 //                                    itself; kCtStartRefused = refused at once, reason = charger_test::Reason, refusal_mv =
@@ -1128,7 +1129,8 @@ constexpr size_t kCtSpecChunk = 48, kCtSpecHeader = 7;
 static_assert(kCtSpecHeader + kCtSpecChunk <= kMaxRspPayload && kCtSpecRowsHeader + kCtSpecChunk <= kMaxRspPayload);
 size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapshot&, uint8_t form, uint8_t off);
 constexpr uint8_t kCtStartConfirm = 1u << 0,    // required: the START raises the output
-                  kCtStartAllTests = 1u << 1;   // the "All tests" preset before the START (ct_start.py's pick)
+                  kCtStartAllTests = 1u << 1,   // the "All tests" preset before the START (ct_start.py's pick)
+                  kCtStartAnyList = 1u << 2;    // go past the "list changed" warning (the charger lists other PDOs than its card's last run)
 constexpr uint8_t kCtStartAccepted = 0, kCtStartRefused = 1;
 constexpr size_t kChargerTestStartLen = 4;
 struct ChargerTestStartReply {
@@ -2188,7 +2190,7 @@ template <Backend B>
     case Cmd::ChargerTest: {
         if (!p.empty() && p[0] == kChargerTestStartReq && p.size() <= 2) {
             if (p.size() < 2 || !(p[1] & kCtStartConfirm)) return reply_need_confirm(f);
-            if (p[1] & ~(kCtStartConfirm | kCtStartAllTests)) return reply_bad_arg(f);
+            if (p[1] & ~(kCtStartConfirm | kCtStartAllTests | kCtStartAnyList)) return reply_bad_arg(f);
             const auto s = backend.charger_test_start(p[1]);
             if (s.status != Status::Ok) return reply_status(f, s.status);
             f.buf[0] = s.result; f.buf[1] = s.reason;

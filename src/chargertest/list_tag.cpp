@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "k2/core/strpack.hpp"
+
 namespace k2::report_card {
 
 namespace {
@@ -19,7 +21,7 @@ std::uint32_t get32le(const std::uint8_t* p) { return std::uint32_t(p[0]) | std:
 struct Out {
     char* p; std::size_t cap, n = 0;
     void ch(char c) { if (n + 1 < cap) p[n++] = c; }
-    void str(const char* s) { while (*s) ch(*s++); }
+    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }   // plain or K2_P
     void u(std::uint32_t v) { char t[10]; unsigned k = 0; do { t[k++] = char('0' + v % 10); v /= 10; } while (v); while (k) ch(t[--k]); }
     // v / div with the fraction (up to two digits) trimmed: 3000 mA -> 3, 3250 -> 3.25
     void frac(std::uint32_t v, std::uint32_t div) {
@@ -145,7 +147,7 @@ std::size_t describe_pdo(std::uint32_t w, char* out, std::size_t cap) {
     default:
         switch ((w >> 28) & 3) {
         case 0: o.str("PPS "); o.frac(((w >> 8) & 0xFFu) * 100, 1000); o.ch('-'); o.frac(((w >> 17) & 0xFFu) * 100, 1000); o.str("V "); o.frac((w & 0x7Fu) * 50, 1000); o.ch('A'); break;
-        case 2: o.str("AVS 15-20V "); o.frac(((w >> 10) & 0x3FFu) * 10, 1000); o.ch('A'); break;
+        case 2: o.str(K2_P("AVS 15-20V ")); o.frac(((w >> 10) & 0x3FFu) * 10, 1000); o.ch('A'); break;
         case 1: o.str("EPR "); o.frac(((w >> 8) & 0xFFu) * 100, 1000); o.ch('-'); o.frac(((w >> 17) & 0x1FFu) * 100, 1000); o.str("V "); o.u(w & 0xFFu); o.ch('W'); break;
         default: o.str("PDO"); break;
         }
@@ -169,8 +171,8 @@ bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
 
 std::size_t warn_head(const ListWarn& w, char* out, std::size_t cap) {
     Out o{out, cap};
-    if (w.last_w != w.now_w) { o.u(w.now_w); o.str("W now, "); o.u(w.last_w); o.str("W last time"); }
-    else o.str("List differs from last");
+    if (w.last_w != w.now_w) { o.u(w.now_w); o.str(K2_P("W now, ")); o.u(w.last_w); o.str(K2_P("W last time")); }
+    else o.str(K2_P("List differs from last"));
     if (cap) o.end();
     return o.n;
 }

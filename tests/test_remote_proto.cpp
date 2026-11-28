@@ -3503,7 +3503,7 @@ static void test_charger_test_start_cancel_wire() {
     CHECK_EQ(run(f, request(0x0B, 1, {4}), r), 1); check_header(r, 0x0B, 1, Status::NeedConfirm, 0);
     CHECK_EQ(run(f, request(0x0B, 2, {4, 0}), r), 1); check_header(r, 0x0B, 2, Status::NeedConfirm, 0);
     CHECK_EQ(run(f, request(0x0B, 3, {4, 2}), r), 1); check_header(r, 0x0B, 3, Status::NeedConfirm, 0);
-    CHECK_EQ(run(f, request(0x0B, 4, {4, 5}), r), 1); check_header(r, 0x0B, 4, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x0B, 4, {4, 9}), r), 1); check_header(r, 0x0B, 4, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x0B, 5, {4, 1, 0}), r), 1); check_header(r, 0x0B, 5, Status::BadLength, 0);
     CHECK_EQ(f.calls, calls); CHECK_EQ(f.ct_starts, 0);
     // accepted: [result 0, reason 0, refusal_mv 0]; the flags reach the backend as sent (bit 1 = the "All tests" preset)
@@ -3512,6 +3512,8 @@ static void test_charger_test_start_cancel_wire() {
     CHECK_EQ(f.ct_starts, 1); CHECK_EQ(f.ct_start_flags, kCtStartConfirm);
     CHECK_EQ(run(f, request(0x0B, 7, {4, kCtStartConfirm | kCtStartAllTests}), r), 1);
     CHECK_EQ(f.ct_start_flags, 3);
+    CHECK_EQ(run(f, request(0x0B, 9, {4, kCtStartConfirm | kCtStartAnyList}), r), 1);   // bit 2: past the "list changed" warning
+    CHECK_EQ(f.ct_start_flags, 5);
     // refused at once (the preflight): result 1, the charger_test::Reason and the VBUS behind it
     f.ct_start_reply = {Status::Ok, kCtStartRefused, 5, 0x1234};
     CHECK_EQ(run(f, request(0x0B, 8, {4, 1}), r), 1);

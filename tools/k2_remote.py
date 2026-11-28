@@ -278,11 +278,12 @@ TEST_ALGORITHMS = ["pd2-fixed", "pd3x-fixed", "epr", "spr-avs", "pps", "qc2", "q
                    "pd3.0-revision", "pd3.1-revision", "pd3.2-revision", "epr-avs", "qc2b", "qc3b"]
 TEST_ALGORITHM_GROUPS = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2]
 TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", "results", "steps", "detail", "resume",
-               "changes", "ask", "refuse", "waiting", "custom"]   # "algorithms" = the Tests step (presets), "custom" = its
+               "changes", "ask", "refuse", "waiting", "custom", "listwarn"]   # "algorithms" = the Tests step (presets), "custom" = its
                                              # per-family sub-list (still step 1/3, the "group" pages hang off it);
                                              # "identity"/"ask" are retired numbers (kept reserved on the wire);
                                              # "refuse" = the Ra guard said no (a cable is on the plug): start anyway, or skip the spoof for this run;
                                              # "waiting" = START presented Rd and waits for the charger (OK or BACK cancels it)
+                                             # "listwarn" = the caps are in and differ from the card's last list: start anyway, or cancel
 TEST_ALL = (1 << len(TEST_ALGORITHMS)) - 1
 TEST_SWEEP_BIT = 1 << 31   # draft_selected bit 31 = the PPS deep sweep on (remote_proto.hpp)
 TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (remote_proto.hpp)
@@ -2471,7 +2472,7 @@ RESULTS_RETRY_S = 0.3    # pause between exports, so a row boundary can pass
 
 
 CT_START_REQ, CT_CANCEL_REQ = 4, 5          # 0x0B req [4, flags] START / [5] CANCEL (remote_proto.hpp)
-CT_START_CONFIRM, CT_START_ALL_TESTS = 1, 2  # kCtStartConfirm (required) / kCtStartAllTests (the "All tests" preset)
+CT_START_CONFIRM, CT_START_ALL_TESTS, CT_START_ANY_LIST = 1, 2, 4  # kCtStartConfirm (required) / kCtStartAllTests (the "All tests" preset) / kCtStartAnyList (past the list warning)
 CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"]   # kCtStop* = ChargerTestSession::Stopped
 CT_START_FOLLOW_S = 45.0   # the K2's own START wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present) plus the ~0.8 s guard window
 CT_START_POLL_S = 0.5
@@ -2480,10 +2481,15 @@ CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top p
                     "through a cable the cable itself answers")
 
 
-def charger_test_start(link, all_tests=True):
+LIST_WARN_TEXT = ("START stopped: the charger lists other PDOs than its card's last run (another device on the other port "
+                  "takes power?); the screen names the change. Nothing ran. Repeat with --any-list to test this list as a "
+                  "second list under the same card")
+
+
+def charger_test_start(link, all_tests=True, any_list=False):
     """0x0B req [4, flags]: the device's own START after its confirmation (preflight, Ra guard, identity, Rd and the wait
     are the K2's). accepted = the confirm window is open and confirms itself; otherwise the refusal and the VBUS behind it."""
-    flags = CT_START_CONFIRM | (CT_START_ALL_TESTS if all_tests else 0)
+    flags = CT_START_CONFIRM | (CT_START_ALL_TESTS if all_tests else 0) | (CT_START_ANY_LIST if any_list else 0)
     try:
         p = link.call(CMD_CHARGER_TEST, bytes([CT_START_REQ, flags])).payload
     except RemoteError as e:
@@ -2528,7 +2534,7 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
     status = lambda: _charger_test_export(link, argparse.Namespace(test_cmd="status"))
     view = lambda: decode_charger_test_view(link.call(CMD_CHARGER_TEST, bytes([3])).payload)
     before = status()["run_id"]
-    r = charger_test_start(link, all_tests=not a.keep_selection)
+    r = charger_test_start(link, all_tests=not a.keep_selection, any_list=a.any_list)
     if not r["accepted"]:
         raise FcRefused(f"START refused: {r['refusal']}" + (f" ({r['refusal_mv']} mV)" if r["refusal_mv"] else ""))
     waited, moved = 0.0, False
@@ -2544,6 +2550,9 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
         if v["stage"] == "refuse":
             charger_test_cancel(link)
             raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top plug)")
+        if v["stage"] == "listwarn":   # nothing started, the Rd is held: CANCEL gives it back
+            charger_test_cancel(link)
+            raise FcRefused(LIST_WARN_TEXT)
         if v["stage"] == "waiting" or (v["stage"] == "review" and v["confirming"]):
             moved = True
         elif v["stage"] == "review" and moved:
@@ -6284,6 +6293,9 @@ def build_parser():
                      "default: the identity the device holds")
     sst.add_argument("--keep-selection", action="store_true",
                      help="keep the device's draft algorithm selection (default: the 'All tests' preset, as ct_start.py)")
+    sst.add_argument("--any-list", action="store_true",
+                     help="go past the 'list changed' warning (the charger lists other PDOs than its card's last run); "
+                          "without it START stops there, nothing runs, and the exit says so")
     sts.add_parser("cancel", help="the device's own stop (BACK): stops a run, cancels the wait or the confirmation")
     cu = sub.add_parser("charger-units", help="set the test units (and their order) of the NEXT charger run; reset by every START")
     cu.add_argument("units", help="comma list, e.g. qc2,qc3,pd (names: " + ", ".join(TEST_UNITS) + "); 'default' = the default order")

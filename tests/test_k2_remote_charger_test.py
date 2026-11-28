@@ -692,7 +692,7 @@ class ChargerCable(unittest.TestCase):
             kr.charger_cable(self.CableLink(self.reply(3, 0, 0, 0, "")))
 
     def test_stage_names_include_the_dialog(self):
-        self.assertEqual(kr.TEST_STAGES[10:], ["changes", "ask", "refuse", "waiting", "custom"])
+        self.assertEqual(kr.TEST_STAGES[10:], ["changes", "ask", "refuse", "waiting", "custom", "listwarn"])
 
 
 class ChargerHunt(unittest.TestCase):
@@ -1053,6 +1053,18 @@ class ChargerTestStartTest(unittest.TestCase):
         link = ScriptLink(op=[bytes(4)], status=[meta2(7), meta2(8)])
         self.run_start(link, "--keep-selection")
         self.assertIn((0x0B, bytes([4, 1])), link.sent)
+
+    def test_any_list_sets_its_flag(self):
+        link = ScriptLink(op=[bytes(4)], status=[meta2(7), meta2(8)])
+        self.run_start(link, "--any-list")
+        self.assertIn((0x0B, bytes([4, 7])), link.sent)
+
+    def test_list_warning_is_cancelled_and_named(self):
+        link = ScriptLink(op=[bytes(4), bytes([2])], status=[meta2(7), meta2(7)], view=[view("listwarn")])
+        with self.assertRaises(kr.FcRefused) as cm:
+            self.run_start(link)
+        self.assertIn("other PDOs", str(cm.exception)); self.assertIn("--any-list", str(cm.exception))
+        self.assertEqual(link.sent[-1], (0x0B, bytes([5])))   # the warning is closed: Rd back, nothing ran
 
     def test_immediate_refusal_says_why(self):
         link = ScriptLink(op=[bytes([1, 8, 0x16, 0x21])], status=[meta2(7)])

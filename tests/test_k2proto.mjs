@@ -2235,6 +2235,7 @@ test("ctStartStep: started, guard refusal, refusal after the confirmation or the
   assert.deepEqual(P.ctStartStep(7, st(7), { stage: "refuse" }, false), { moved: false, outcome: "guard" });
   assert.deepEqual(P.ctStartStep(7, st(7), { stage: "review", confirming: true }, false), { moved: true, outcome: null });
   assert.deepEqual(P.ctStartStep(7, st(7), { stage: "waiting" }, false), { moved: true, outcome: null });
+  assert.deepEqual(P.ctStartStep(7, st(7), { stage: "listwarn" }, false), { moved: false, outcome: "listwarn" });
   assert.deepEqual(P.ctStartStep(7, st(7), { stage: "review", confirming: false }, true), { moved: true, outcome: "refused" });
   assert.deepEqual(P.ctStartStep(7, st(7), { stage: "review", confirming: false }, false), { moved: false, outcome: null });
   assert.deepEqual(P.ctStartStep(7, st(7), { stage: "running" }, true), { moved: true, outcome: null });
@@ -2274,6 +2275,13 @@ test("chargerTestRun: refusals come back as values, never as a thrown error", as
   const g = await remote.chargerTestRun({ confirm: true, sleep });
   assert.equal(g.stage, "guard"); assert.equal(g.refusal, P.CT_GUARD_REFUSAL);
   assert.deepEqual(sent.at(-1), [0x0B, [5]]);
+  // the list warning: closed with CANCEL, nothing ran; with anyList the START carries bit 2
+  ({ remote, sent } = ctRig((cmd, p) => p[0] === 4 ? [0, 0, 0, 0] : p[0] === 3 ? viewAt("listwarn", false) : p[0] === 5 ? [2] : withRunId(7)));
+  const lw = await remote.chargerTestRun({ confirm: true, sleep });
+  assert.equal(lw.stage, "list"); assert.equal(lw.refusal, P.CT_LIST_WARNING);
+  assert.deepEqual(sent.at(-1), [0x0B, [5]]);
+  await remote.chargerTestRun({ confirm: true, anyList: true, sleep });
+  assert.ok(sent.some((s) => s[0] === 0x0B && s[1][0] === 4 && s[1][1] === 7));
   // after the wait: back on Review, run id unchanged; the metadata reason and the footer say why
   const views = [viewAt("waiting", false), viewAt("review", false, "No charger")];
   ({ remote } = ctRig((cmd, p) => p[0] === 4 ? [0, 0, 0, 0] : p[0] === 3 ? views.shift() : withRunId(7, 7)));

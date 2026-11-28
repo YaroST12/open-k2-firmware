@@ -7408,8 +7408,8 @@ static void set_pdos(unsigned ma20) {   // 5 V 3 A, then 20 V at ma20
 static void known_charger() { g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.vid = 0x2717; g_stub.ext.caps_ext.pid = 0x4321; }
 static uint32_t run_to_end(Ui& ui, uint32_t t) { for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t); ui.tick(t); ui.tick(t + 200); return t + 300; }
 // The remote START (the selection kept), confirmed once the guard's window is full.
-static uint32_t remote_go(Ui& ui, uint32_t t) {
-    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
+static uint32_t remote_go(Ui& ui, uint32_t t, bool any_list = false) {
+    CHECK_EQ(ui.charger_test_start(false, t, any_list).result == RemoteStart::Result::Accepted, true);
     ticks(ui, t, t + 3000);
     return t + 3000;
 }
@@ -7468,6 +7468,13 @@ static void test_start_warns_when_the_list_changed() {
     // a page change while the warning is up gives the Rd back
     ui.goto_page(0, t + 100);
     CHECK_EQ(g_stub.rd_run, false);
+    // "any list" (the remote's flag) goes past the warning, for that START only
+    t = remote_go(ui, t + 300, true);
+    CHECK_EQ(ui.charger_test_busy(), true);
+    t = run_to_end(ui, t);
+    set_pdos(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
 }
 // No identity, no stable id: nothing to compare against, so a changed list does not warn (the card is told apart by its list alone).
 static void test_start_does_not_warn_without_a_known_charger() {
