@@ -95,6 +95,7 @@ bool valid(std::span<const std::uint8_t> rec) {
 std::uint8_t spec_rev_from_pd(std::uint8_t wire_rev) { return wire_rev == 1 || wire_rev == 2 ? wire_rev : 0; }
 
 std::uint32_t vdo(const Record& rec, unsigned index) { return get_le32(&rec[kVdoAt + 4 * (index % 5)]); }
+std::uint16_t vendor_id(const Record& rec) { return static_cast<std::uint16_t>(vdo(rec, 1) & 0xFFFF); }
 
 std::size_t describe(const Record& rec, std::span<char> out) {
     TextBuf t(out);

@@ -823,6 +823,8 @@
   "826": "[PDSPEC] cable read ok\n",
   "827": "[PDSPEC] cable not read\n",
   "828": "[PDSPEC] blink unseen: VBUS %d mV, no caps\n",
-  "829": "[PDSPEC] give up: source up, Rd kept%s\n"
+  "829": "[PDSPEC] give up: source up, Rd kept%s\n",
+  "830": "[EMK] cable-auth vid=%04X: %s\n",
+  "831": "[EMK] cable-auth outcome: %u answered\n"
  }
 }

@@ -79,9 +79,10 @@ void on_sop_prime(std::uint8_t sop, std::uint16_t header, std::span<const std::u
         return;
     }
     if (is_discover_identity_req(header, payload)) g_requests++;
-    // Only the built-in Xiaomi 6A identity answers the cable-auth challenge (compared at challenge time: g_rec is lent to learn
-    // while disarmed, so a flag set at arm() could go stale). Every other identity leaves it to respond() / unmatched.
-    if (g_mi_auth.on && sop == 1 && is_mi_cable_challenge(header, payload) && g_rec == emrec::builtin_cable(emrec::kXiaomi6aId)) {
+    // Any identity with the Xiaomi VID (the built-in 6A or a saved clone of it) answers the cable-auth challenge (compared at
+    // challenge time: g_rec is lent to learn while disarmed, so a flag set at arm() could go stale). Every other identity
+    // leaves it to respond() / unmatched.
+    if (g_mi_auth.on && sop == 1 && is_mi_cable_challenge(header, payload) && emrec::vendor_id(g_rec) == emrec::kXiaomiVid) {
         const std::uint32_t req_vdm = word(payload, 0);
         Frame f = mi_auth_frame(req_vdm, payload, g_msg_id);
         const bool ok = fusb302::send_sop_prime_frame(f.tokens());
@@ -128,6 +129,9 @@ Err arm_checked(const emrec::Record& rec, const emk_quirk::Quirks& quirks, bool 
     g_active = true;
     ++g_generation;
     fusb302::set_sop_prime_hook(&on_sop_prime);
+    // One line per arm: which vendor auth this identity carries (only Xiaomi has one; the OnePlus protocol is not known).
+    K2LOG("[EMK] cable-auth vid=%04X: %s\n", static_cast<unsigned>(emrec::vendor_id(rec)),
+          emrec::vendor_id(rec) == emrec::kXiaomiVid ? (g_mi_auth.on ? K2_P("armed") : K2_P("armed, config off")) : K2_P("none for this vendor"));
     K2LOG("[SPOOF] armed%s: Discover Identity from the saved record, %u extra response rows\n", run_scoped ? K2_P(" for the run") : "",
           static_cast<unsigned>(quirks.count));
     return Err::Ok;
@@ -143,6 +147,8 @@ void disarm() {
     g_run_scoped = false;
     ++g_generation;
     fusb302::set_sop_prime_hook(nullptr);
+    if (emrec::vendor_id(g_rec) == emrec::kXiaomiVid)   // the outcome: 0 answered = the source never sent the challenge
+        K2LOG("[EMK] cable-auth outcome: %u answered\n", static_cast<unsigned>(g_replies));
     K2LOG("[SPOOF] off: %u requests, %u replies, %u unmatched\n", static_cast<unsigned>(g_requests), static_cast<unsigned>(g_replies),
           static_cast<unsigned>(g_unmatched));
 }

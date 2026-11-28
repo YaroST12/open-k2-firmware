@@ -88,6 +88,9 @@ std::uint8_t spec_rev_from_pd(std::uint8_t wire_rev);
 
 std::uint32_t vdo(const Record& rec, unsigned index);                  // index 0..4 (0x15 + 4 * index)
 
+inline constexpr std::uint16_t kXiaomiVid = 0x2717;
+std::uint16_t vendor_id(const Record& rec);                            // the VID: low 16 bits of the ID header (VDO 1)
+
 // Human-readable decode, one "key: value" per line. Returns the length; cut off when `out` is small.
 std::size_t describe(const Record& rec, std::span<char> out);
 
