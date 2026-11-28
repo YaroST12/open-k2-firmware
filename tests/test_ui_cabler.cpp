@@ -31,7 +31,7 @@ int main() {
         const CrView v = cr_view(true, 5000, 900, cable_r::Mode::Passive, cable_r::Meter{}, std::nullopt);
         CHECK_STR(v.step[0].label, "IDLE");
         CHECK_STR(v.step[0].value.c_str(), "need < 0.2A");
-        CHECK_STR(v.step[1].value.c_str(), "--");
+        CHECK_STR(v.step[1].value.c_str(), "none");
         CHECK_STR(v.foot.c_str(), "Unload, then add 1A");
         CHECK_EQ(int(v.has_result), 0);
         const CrView n = cr_view(true, 0, 0, cable_r::Mode::Passive, cable_r::Meter{}, std::nullopt);

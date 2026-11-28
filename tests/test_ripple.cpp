@@ -43,7 +43,7 @@ void test_below_floor_noise() {
     ripple::fmt_vpp(st, s);
     CHECK_STR(s.c_str(), "< floor");
     ripple::fmt_freq(st, s);
-    CHECK_STR(s.c_str(), "--");
+    CHECK_STR(s.c_str(), "n/a");
 }
 
 void test_sine_vpp_rms_freq_and_trigger() {

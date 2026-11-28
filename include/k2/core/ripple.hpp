@@ -106,7 +106,7 @@ void project(std::span<const std::uint16_t> samples, std::uint32_t period_ns, st
              std::uint8_t plot_h, std::span<ColSpan> cols);
 
 // Formatters for the Ripple page readouts.
-void fmt_vpp(const Stats &s, StrBuf<16> &out);    // "< floor", "42 mVpp", "1.24 Vpp", "--"
+void fmt_vpp(const Stats &s, StrBuf<16> &out);    // "< floor", "42 mVpp", "1.24 Vpp", "n/a"
 void fmt_vrms(const Stats &s, StrBuf<16> &out);   // "14 mVrms", "--"
 void fmt_freq(const Stats &s, StrBuf<16> &out);   // "62.5 kHz", "420 Hz", "--"
 

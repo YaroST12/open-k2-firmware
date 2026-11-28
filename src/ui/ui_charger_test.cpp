@@ -215,7 +215,7 @@ bool measured_shown(const ct::Step& s) {
 }
 [[gnu::noinline]] void put_measured_v(StrBufBase& b, uint16_t& col, const ct::Step& s, int decimals) {
     if (measured_shown(s)) { b.put_fixed(s.measured_mv, decimals).put_char('V'); col = kVolt; }
-    else { b.put("--"); col = kFaint; }
+    else { b.put("n/a"); col = kFaint; }
 }
 // A caution by tracking (a passing sweep whose worst error passes the pass window, result_layout::deviates): the reason words, "off 450mV".
 void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
@@ -1892,7 +1892,7 @@ kit::Verdict vmap(const ct::Step& s, const ctsweep::View& view) {
 // A CC line's reading as the Waiting page words it (the Rp ladder of a source's pull-up; "open" = no pull-up or above it).
 std::string_view cc_word(int mv) {
     using namespace std::string_view_literals;
-    if (mv < 0) return "--"sv;
+    if (mv < 0) return "n/a"sv;
     if (mv < 200) return "open"sv;
     if (mv < 660) return K2_PSV("Rp USB");
     if (mv < 1230) return K2_PSV("Rp 1.5A");
@@ -2627,9 +2627,9 @@ void ChargerTestPage::paint_review() {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
         buf.put_char('V');
     } else {
-        buf.put("--");
+        buf.put("n/a");
     }
-    if (!review_kv(3, "Peak", buf.view(), buf.view() == "--" ? kDim : kText)) return;
+    if (!review_kv(3, "Peak", buf.view(), buf.view() == "n/a" ? kDim : kText)) return;
     if (!review_kv(4, K2_P("Power"), self_supplied() ? K2_PSV("From the charger") : K2_PSV("K2 on USB"), kText)) return;
 
     if (s_.confirming_) {
@@ -2723,7 +2723,7 @@ void ChargerTestPage::paint_waiting(uint32_t now) {
             }
         } else {
             if (dv) s.put_fixed(std::max(vals[i], 0), 2).put_char('V');
-            else { s.put("--"); ink = kFaint; }
+            else { s.put("n/a"); ink = kFaint; }
             sv = s.view();
         }
         put_line(c, kSmall, static_cast<int16_t>((i & 1) ? 148 : 42), static_cast<int16_t>(i < 2 ? 92 : 118), sv, ink, 7, cell_sig_[i], false,   // 7 cells: "Rp 1.5A"; 6 px after the label
@@ -3346,7 +3346,7 @@ void ChargerTestPage::paint_detail() {
             } else {
                 key = K2_PSV("Window");
                 if (s.mv) val.put_fixed(s.mv * 95 / 100, 2).put_char('-').put_fixed(s.mv * 105 / 100, 2).put_char('V');
-                else { val.put("--"); col = kDim; }
+                else { val.put("n/a"); col = kDim; }
             }
             break;
         case 4: {
@@ -3356,7 +3356,7 @@ void ChargerTestPage::paint_detail() {
             if (deviates) { put_off(val, s_.runner_.sweep_view(), s); sv = val.view(); }
             else if (s.reason == ct::Reason::ProgCheck && ct::caution_text(s, pk)) { val.put(pk); sv = val.view(); }
             else strpack::assign_sv(sv, detail_name(s));
-            if (sv.empty()) { sv = "--"; col = kDim; }
+            if (sv.empty()) { sv = "none"; col = kDim; }
             else if (s.verdict == ct::Verdict::Fail || deviates || result_layout::caution(s)) col = kCaution;
             use_val = false;
             break;

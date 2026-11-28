@@ -1689,7 +1689,7 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     CHECK_EQ(ui.charger_test_stage(), 8);
     CHECK_EQ(ui.current_opp_rail().title == "DET", true);
     check_text_at(kSmall, ty_measured, "12.00V", kVolt, kBg, 76);
-    check_text_at(kSmall, ty_reason(), "--", kDim, kBg, 76);
+    check_text_at(kSmall, ty_reason(), "none", kDim, kBg, 76);
     press(ui, Button::Back); ui.tick(t += 100); calm();
     press(ui, Button::Back); ui.tick(t += 100); calm();
     mark(ct::Verdict::Skip);
@@ -1698,7 +1698,7 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     dump_screen("skip_steps");         // K2_DUMP
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 8);
-    check_text_at(kSmall, ty_measured, "--", kFaint, kBg, 76);
+    check_text_at(kSmall, ty_measured, "n/a", kFaint, kBg, 76);
     dump_screen("skip_detail");
 }
 // Every EPR Enter_Failed reason (pd::epr_fail_name, refused outright or over a listed level) reads whole on the Detail page's Reason

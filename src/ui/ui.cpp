@@ -907,27 +907,30 @@ struct OppCells {
 };
 
 void fmt_opp_v(StrBuf<12> &out, bool ok, int32_t mv) {
-    if (!ok) { out.put(K2_P("--.-V")); return; }
+    if (!ok) { out.put("n/a"); return; }
     char buf[12];
     const std::size_t n = readout::fmt3(buf, mv < 0 ? 0 : mv, 'V');
     out.put({buf, n});
 }
 void fmt_opp_a(StrBuf<12> &out, bool ok, int32_t ma) {
-    if (!ok) { out.put(K2_P("-.--A")); return; }
+    if (!ok) { out.put("n/a"); return; }
     char buf[12];
     const std::size_t n = readout::fmt3(buf, power::magnitude(ma), 'A');
     out.put({buf, n});
 }
 void fmt_opp_w(StrBuf<12> &out, bool ok, int32_t mw) {
-    if (!ok) { out.put(K2_P("--.-W")); return; }
+    if (!ok) { out.put("n/a"); return; }
     char buf[12];
     const std::size_t n = readout::fmt3(buf, power::magnitude(mw), 'W');
     out.put({buf, n});
 }
 void fmt_opp_adc_v(StrBuf<12> &out, const std::optional<adc::Reading> &r, int32_t mv) {
-    if (!r || mv < 0) { out.put(K2_P("-.--V")); return; }
+    if (!r || mv < 0) { out.put("n/a"); return; }
     out.put_fixed(mv, 2).put_char('V');
 }
+
+// The absent word in every rotation: tag + "n/a" in the narrowest unlinked slot (62 px less 4 of padding).
+static_assert((sizeof("SAG n/a") - 1) * kLabelAdv <= static_cast<unsigned>(kOppSlotLen[1] - 4), "the rail n/a fits its cell");
 
 OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, bool active, pclink::State link) {
     OppCells oc{};
@@ -989,7 +992,7 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
             const int rn = cable_r::fmt_mohm(std::span(rbuf), est->mohm);
             oc.txt[3].put({rbuf, static_cast<std::size_t>(rn > 0 ? rn : 0)});
         } else {
-            oc.txt[3].put("--");
+            oc.txt[3].put("n/a");
         }
         oc.c[3].tag = "R ";
         oc.c[3].tag_color = kDim;
@@ -1036,6 +1039,9 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         oc.c[3].value_color = ink;
         break;
     }
+    // An absent reading is the dim word "n/a" (a stale rail keeps its stale ink).
+    for (unsigned i = 1; i < 4; i++)
+        if (!stale && oc.c[i].value == "n/a") oc.c[i].value_color = kDim;
     return oc;
 }
 

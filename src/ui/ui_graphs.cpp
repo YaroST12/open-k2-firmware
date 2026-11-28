@@ -170,7 +170,7 @@ bool GraphsPage::paint_head(int k, const Shown &s, bool digits) {
     }
     if (!digits) return true;
     char vb[8];
-    const std::string_view val = m == hm::Mode::NoMeter ? std::string_view("--")
+    const std::string_view val = m == hm::Mode::NoMeter ? std::string_view("n/a")
                                                          : std::string_view{vb, static_cast<size_t>(gr::value_text(b, s.milli[k], vb))};
     if (!admit(ctx_.budget, val_[k].valid() ? kSmall.adv * kSmall.height : val_[k].box_px())) return false;
     val_[k].draw(val);

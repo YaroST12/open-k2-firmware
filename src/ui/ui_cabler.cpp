@@ -96,7 +96,7 @@ CrView cr_view(bool online, int32_t vbus_mv, int32_t ibus_ma, cable_r::Mode mode
         v.step[1].value.put(K2_P(">= 1.0A"));
         v.step[1].tone = CrTone::Caution;
     } else {
-        v.step[1].value.put("--");
+        v.step[1].value.put("none");
     }
     if (est) {
         v.has_result = true;

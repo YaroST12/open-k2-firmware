@@ -213,7 +213,7 @@ void project(std::span<const std::uint16_t> samples, std::uint32_t period_ns, st
 
 void fmt_vpp(const Stats &s, StrBuf<16> &out) {
     out.clear();
-    if (!s.valid) { out.put("--"); return; }
+    if (!s.valid) { out.put("n/a"); return; }
     if (s.below_floor) { out.put(K2_P("< floor")); return; }
     if (s.vpp_mv >= 1000) {
         out.put_fixed(s.vpp_mv, 2).put(" Vpp");
@@ -224,13 +224,13 @@ void fmt_vpp(const Stats &s, StrBuf<16> &out) {
 
 void fmt_vrms(const Stats &s, StrBuf<16> &out) {
     out.clear();
-    if (!s.valid || s.below_floor) { out.put("--"); return; }
+    if (!s.valid || s.below_floor) { out.put("n/a"); return; }
     out.put_u32(static_cast<std::uint32_t>(s.vrms_mv)).put(K2_P(" mVrms"));
 }
 
 void fmt_freq(const Stats &s, StrBuf<16> &out) {
     out.clear();
-    if (!s.valid || s.below_floor || s.freq_hz == 0) { out.put("--"); return; }
+    if (!s.valid || s.below_floor || s.freq_hz == 0) { out.put("n/a"); return; }
     if (s.freq_hz >= 100000u) {
         out.put_u32((s.freq_hz + 500u) / 1000u).put(" kHz");
     } else if (s.freq_hz >= 1000u) {
