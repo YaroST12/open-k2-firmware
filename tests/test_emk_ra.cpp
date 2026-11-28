@@ -37,7 +37,15 @@ int main() {
     CHECK(check({.pinned_rd = 2, .vconn = true}) == Refuse::Vconn);
     CHECK(check({.vconn = true}) == Refuse::Vconn);
     CHECK(check({.inline_sink = true, .contract = true}) == Refuse::Inline);   // the first reason wins
-    for (const auto r : {Refuse::Inline, Refuse::Contract, Refuse::Busy, Refuse::PinnedRd, Refuse::Vconn}) {
+    // Armed on an attached source (no detach): the Ra is CC1, the source must be on CC2; the usual refusals come first
+    CHECK(check_attached({}, 2) == Refuse::None);
+    CHECK(check_attached({}, 1) == Refuse::Line);
+    CHECK(check_attached({}, 0) == Refuse::Line);
+    CHECK(check_attached({.contract = true, .self_hold = true}, 2) == Refuse::None);   // the driver's own 5 V answer
+    CHECK(check_attached({.contract = true}, 2) == Refuse::Contract);
+    CHECK(check_attached({.contract = true, .self_hold = true}, 1) == Refuse::Line);
+    CHECK(check_attached({.inline_sink = true}, 1) == Refuse::Inline);
+    for (const auto r : {Refuse::Inline, Refuse::Contract, Refuse::Busy, Refuse::PinnedRd, Refuse::Vconn, Refuse::Line}) {
         char b[64];
         const std::string t(k2::strpack::unpack(refuse_footer(r), b));
         CHECK(!t.empty() && t.size() <= 27);   // the footer holds 27 characters

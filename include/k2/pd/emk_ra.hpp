@@ -38,7 +38,7 @@ struct Ctx {
     bool vconn = false;         // a VCONN role (the experiment) is running or applied
 };
 
-enum class Refuse : std::uint8_t { None, Inline, Contract, Busy, PinnedRd, Vconn };
+enum class Refuse : std::uint8_t { None, Inline, Contract, Busy, PinnedRd, Vconn, Line };
 
 constexpr Refuse check(const Ctx& c) {
     if (c.inline_sink) return Refuse::Inline;
@@ -49,6 +49,13 @@ constexpr Refuse check(const Ctx& c) {
     return Refuse::None;
 }
 
+// The mode armed on a source that is already attached (no detach): the Ra goes on CC1, so the source must sit on CC2 (kLine).
+constexpr Refuse check_attached(const Ctx& c, std::uint8_t active_cc) {
+    const Refuse r = check(c);
+    if (r != Refuse::None) return r;
+    return active_cc == kLine ? Refuse::None : Refuse::Line;
+}
+
 constexpr const char* refuse_name(Refuse r) {
     switch (r) {
         case Refuse::None: return "ok";
@@ -57,6 +64,7 @@ constexpr const char* refuse_name(Refuse r) {
         case Refuse::Busy: return "busy";
         case Refuse::PinnedRd: return K2_P("pinned-rd");
         case Refuse::Vconn: return K2_P("vconn");
+        case Refuse::Line: return "line";
     }
     return "?";
 }
@@ -70,6 +78,7 @@ constexpr const char* refuse_footer(Refuse r) {
         case Refuse::Busy: return K2_P("Ra refused: tool running");
         case Refuse::PinnedRd: return K2_P("Ra refused: Rd on CC1");
         case Refuse::Vconn: return K2_P("Ra refused: VCONN role");
+        case Refuse::Line: return K2_P("Ra refused: source on CC1");
     }
     return "";
 }

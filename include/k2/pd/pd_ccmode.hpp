@@ -124,6 +124,8 @@ constexpr bool start_wait_vbus_due(std::uint32_t now, std::uint32_t last_ms, std
 }
 
 inline constexpr std::uint32_t kStartWakeAfterMs = 1500;   // a PD Spec wait that took the source dark (the warm re-attach) wakes it once if VBUS is still down this long after
+inline constexpr std::uint32_t kStartWakeGapMs = 1000;     // the plain wake's Ra and Rd off: a source that went dark needs a clean detach before it sees a sink again (the wait's retry gap)
+inline constexpr std::uint32_t kStartCableReadMs = 4000;   // after the Hard Reset that shows the presented cable: how long the source gets to send its SOP' Discover Identity
 inline constexpr std::uint32_t kStartVbusAttachedWaitMs = 10000;  // a charger is attached (Rp seen) but still silent: C135 after a hard reset at the Rd, 2026-11-03
 
 // Wait for the source after Rd went on: VBUS up (kStartVbusMv), then the Source_Capabilities (the run's confirmation

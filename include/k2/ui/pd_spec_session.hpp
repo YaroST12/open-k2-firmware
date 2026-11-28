@@ -157,6 +157,15 @@ private:
     bool spoofed() const { return cable_id_ >= pdspec::kCable5A && cable_id_ <= pdspec::kCableVendor; }   // an identity this tool presented
     void drop_cable();      // the spoof this tool armed goes off again
     void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back
+    // The warm START's way back for a source the Ra blink left dark (a power bank), bounded to one plain wake and one Hard Reset: Gap =
+    // Ra and Rd off for kStartWakeGapMs, Plain = the Rd as `pd attach` presents it until the 5 V contract is back, Cable = the Ra armed
+    // on the attached source and a Hard Reset sent, the source's SOP' request is awaited. None = the ordinary wait.
+    enum class Wake : std::uint8_t { None, Gap, Plain, Cable };
+    void wake_plain(std::uint32_t now);
+    bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
+    bool cable_read_poll(std::uint32_t now);  // true = the window is over, the wait goes on
+    void cable_refused();
+    void wait_restart(std::uint32_t now);
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
@@ -176,6 +185,8 @@ private:
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
     bool wait_blink_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it dark) / the wake went out
+    Wake wake_ K2_BSS_INIT(Wake::None);
+    std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint8_t wait_opts_ K2_BSS_INIT(0);
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.

@@ -510,6 +510,9 @@ bool run_owner();
 // reread_abort(), a detach (except inside a charger-test run, which owns it from its START and releases it when the run is
 // over) or a reboot. Logs [EMKRA].
 bool ra_set(bool on);
+// The same mode on a source that is attached, without the detach ra_set(true) makes (some power banks stay dark after one): only on CC2 with
+// the K2's own 5 V hold (the usual refusals apply); the source reads the cable at its next Hard Reset. false = nothing changed. Logs [EMKRA].
+bool ra_set_attached();
 bool ra_active();
 emkra::Refuse ra_refusal();   // why the last ra_set(true) was refused (Refuse::None when it was not)
 // `pd-reread` op 6 (lab): pin the Rd on CC1/CC2 (0 = release) as a key-mode boot does, mark included, so a HID-powered K2 can

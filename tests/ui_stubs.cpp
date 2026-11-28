@@ -99,6 +99,7 @@ bool silent_caps_only_now() {
 static void ra_source_back() {
     g_stub.ra_back = false; g_stub.caps = g_stub.ra_held_caps; g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
     g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1;
+    g_stub.sink.held = g_stub.sink.auto_hold = true;   // the driver's own PDO 1 answer under the run's Rd (pd::auto_own_hold)
 }
 #ifndef K2_WORLD_STUBS
 namespace fusb302 {
@@ -144,15 +145,18 @@ bool pd_traffic() { return g_stub.pd_traffic; }
 bool pd_seen_attach() { return g_stub.pd_seen_attach; }
 pd::OverLoadFacts over_load_facts() { return g_stub.ol_facts; }
 void legacy_only(bool) {}
+static emkra::Ctx ra_ctx() {
+    const pd::SinkStatus& s = g_stub.sink;
+    emkra::Ctx c;
+    c.inline_sink = g_stub.inl;
+    c.contract = s.state != pd::SinkState::Idle && s.state != pd::SinkState::Failed;
+    c.self_hold = pd::auto_own_hold(s) || pd::run_left_hold(s, g_stub.run_left);
+    return c;
+}
 bool ra_set(bool on) {
     if (on == g_stub.ra_on) return true;
     if (on && g_stub.model_ra) {
-        const pd::SinkStatus& s = g_stub.sink;
-        emkra::Ctx c;
-        c.inline_sink = g_stub.inl;
-        c.contract = s.state != pd::SinkState::Idle && s.state != pd::SinkState::Failed;
-        c.self_hold = pd::auto_own_hold(s) || pd::run_left_hold(s, g_stub.run_left);
-        g_stub.ra_why = emkra::check(c);
+        g_stub.ra_why = emkra::check(ra_ctx());
         if (g_stub.ra_why != emkra::Refuse::None) return false;
     }
     if (on && (g_stub.ra_refuse || g_stub.inl)) return false;
@@ -164,6 +168,19 @@ bool ra_set(bool on) {
     g_stub.ra_on = on; (on ? g_stub.ra_ons : g_stub.ra_offs)++;
     if (!on) g_stub.ra_run = false;
     g_stub.force_line = on ? 2 : g_stub.force_line;   // like the firmware: the attach scan is forced to CC2, only set_force_line(0) frees it
+    return true;
+}
+// The Ra mode on an attached source: no detach (ra_detaches stays), the source must sit on CC2.
+bool ra_set_attached() {
+    if (g_stub.ra_on) return true;
+    if (g_stub.model_ra) {
+        g_stub.ra_why = emkra::check_attached(ra_ctx(), g_stub.caps.active_cc);
+        if (g_stub.ra_why != emkra::Refuse::None) return false;
+    } else if (g_stub.ra_refuse || g_stub.inl) {
+        return false;
+    }
+    g_stub.ra_on = true; g_stub.ra_ons++; g_stub.ra_attached_ons++;
+    g_stub.force_line = 2;
     return true;
 }
 bool ra_active() { return g_stub.ra_on; }
@@ -207,10 +224,13 @@ void unit_detach() {
     }
 }
 void unit_attach(bool legacy) {
+    const bool gap = !g_stub.rd_run;   // the Rd had been off: the source saw a clean detach
     if (!g_stub.inl) set_rd(true);
-    if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_on) { g_stub.ra_wakes++; ra_source_back(); }   // a plain Rd attach wakes the dark source
+    // A dark source (ra_dark) wakes for a plain Rd after a gap with no Ra mode, like `pd attach` on hardware 2026-11-29, and for nothing
+    // else: neither the CC cycle nor an immediate Rd while the Rd stays presented did. ra_deaf: not even that.
+    if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_on && gap && !g_stub.ra_deaf) { g_stub.ra_wakes++; ra_source_back(); }
     g_stub.unit_attaches++; g_stub.legacy_attach = legacy;
-    if (g_stub.model_units) {
+    if (g_stub.model_units && !(g_stub.ra_back && g_stub.ra_dark)) {
         g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
         if (!legacy) { g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1; }
         if (!legacy && g_stub.mi_svid) { g_stub.sink.xiaomi_svid = true; g_stub.sink.xiaomi_authed = g_stub.mi_authed; g_stub.xm = g_stub.mi_xm; }
@@ -401,7 +421,6 @@ namespace rescan {
 // sink, the link and the marker: tests/test_rescan_bridge.cpp).
 Result request() {
     g_stub.rescan_requests++;
-    if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_deaf) { g_stub.ra_wakes++; ra_source_back(); }   // the CC cycle wakes the dark source
     if (g_stub.rescan_result == Result::Passive || g_stub.rescan_result == Result::Cycled) g_stub.rescans++;
     return g_stub.rescan_result;
 }

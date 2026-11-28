@@ -1570,7 +1570,7 @@ void test_reread_abort_inside_the_linger_releases_at_once() {
 // never woken: a bank that dropped its rail and its Rp after the K2's own Hard Reset (pd::HrRecovery asks kHrBackMs later), and the
 // empty port. A source that keeps its Rp through the reset leaves the attach held, so reread_start refuses (the wake then falls back to
 // the Refresh's rescan); such a charger recovers its rail by itself, which is why the recovery only fires on a dark rail.
-void start_attach_to_ready();
+void start_attach_to_ready(int cc = 1);
 void test_reread_wakes_a_bank_that_slept_after_a_hard_reset() {
     start_attach_to_ready();
     fusb302::sink_vbus(5000);
@@ -2262,9 +2262,10 @@ void passive_attach() {
     CHECK_EQ(usb_has("Active CC detected"), true);
 }
 // The START's own attach: Rd, caps (5 V / 9 V), the automatic Request for PDO 1, Accept, PS_RDY: Ready at 5 V.
-void start_attach_to_ready() {
+void start_attach_to_ready(int cc) {
     reread_style_boot();
     CHECK_EQ(fusb302::rd_for_run(true), true);
+    if (cc == 2) { g_line_mv_cc[0] = 100; g_line_mv_cc[1] = 1600; }   // the comparator sees Rp on CC2 only
     g_reg[0x40] = 0x20;
     for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
     CHECK_EQ(usb_has("Active CC detected"), true);
@@ -2334,6 +2335,44 @@ void ready_on_fresh_caps() {
     for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
 }
+// A PD Spec warm START wakes a dark source plainly, then arms the Ra on the attached source without a detach (ra_set_attached): on
+// CC2 with the run's own 5 V contract it is taken (PC13 high, still Ready, no detach); on CC1 (the Ra mode's Rd would sit on the
+// source's line) or with a user's contract it is refused.
+void test_ra_set_attached_keeps_the_source() {
+    start_attach_to_ready(2);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    g_log.clear();
+    CHECK_EQ(fusb302::ra_set_attached(), true);
+    CHECK_EQ(fusb302::ra_active(), true);
+    CHECK_EQ(g_pin[0], true);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::None));
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));   // no detach: the contract stays
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    CHECK_EQ(fusb302::ra_set_attached(), true);                               // idempotent
+    settle_ms(500);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    clean_up_rd_tests();
+
+    start_attach_to_ready(1);                                                 // the source on CC1: the Ra mode would put its Rd there
+    CHECK_EQ(fusb302::ra_set_attached(), false);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Line));
+    CHECK_EQ(fusb302::ra_active(), false);
+    CHECK_EQ(g_pin[0], false);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    clean_up_rd_tests();
+
+    start_attach_to_ready(2);                                                 // a user's contract, not the run's: refused
+    trigger_9v();
+    release_to_5v();
+    fusb302::rd_for_run(false);
+    settle_ms(2000);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::ra_set_attached(), false);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
+    CHECK_EQ(g_pin[0], false);
+    clean_up_rd_tests();
+}
+
 void test_ra_takes_over_a_finished_runs_leftover_contract() {
     start_attach_to_ready();                 // the run's Rd and its PDO 1 answer
     trigger_9v();                            // a step above 5 V
@@ -6043,6 +6082,7 @@ int main() {
     test_ra_mode_refusals_and_explicit_off();
     test_dark_source_giveup_restores_the_plain_sink();
     test_ra_takes_over_a_finished_runs_leftover_contract();
+    test_ra_set_attached_keeps_the_source();
     test_ra_take_over_after_a_spoofed_run_with_unit_cycles();
     test_ra_run_release_keeps_ra_until_a_real_detach();
     test_unit_detach_drops_rd_with_the_spoof_armed();

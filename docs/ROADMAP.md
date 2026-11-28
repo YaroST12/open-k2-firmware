@@ -1599,6 +1599,14 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   spoof freed), so the bank comes back instead of both CCs sitting at its Rp (test_fusb302_scan: the end state on the fake chip). A cold wait is unchanged; wait lengths are the charger test's.
   Tests: test_ui_pdspec_session (dark until woken, deaf source gives up and is re-attached, BACK while dark, cold wait has no wake). Check on K2: bank awake on the top port, `pd-spec start --confirm
   --cable vendor:2`: Waiting, then the run (result cable id 5) or "no PD source" with the bank alive afterwards; read `[PDSPEC] source dark` / `source left dark` in the log.
+- **PD Spec: warm wake = plain wake, then Ra** (`k2/pdspec-wake2`, host tests and ARM build only, **not HW verified**; Xiaomi 55 W bank, 1.3.0-463-5fa84dcf; flash +548 B, bss 0). Hardware: after the Ra blink the bank
+  is fully off; the CC-cycle wake with Ra armed and a plain Rd right after did not wake it, a `pd attach` after a gap did. Now (replaces the `k2/pdspec-wake` CC-cycle wake; its give-up cleanup stays):
+  (1) the dark source is woken as `pd attach` does: Ra off, Rd off for `kStartWakeGapMs` = 1000, then a plain Rd (`[PDSPEC] wake plain`); (2) once the 5 V contract is back the Ra mode is armed
+  on the attached source without a detach (`fusb302::ra_set_attached()`: CC2 only, own hold only; `emkra::check_attached`, `Refuse::Line` "Ra refused: source on CC1") and a Hard Reset sent
+  (`ra rearm`, `hr for cable`), so the source re-discovers the cable with SOP' Discover Identity; (3) a SOP' request inside `kStartCableReadMs` = 4000 = `cable read ok`, the wait goes on; none = `cable
+  not read`: the run starts with the cable rules off and the cable recorded as refused (id 6). Open: the Hard Reset may darken the bank again (then the give-up cleanup re-attaches it); a CC1 attach
+  is refused by the Ra rule. Tests: test_ui_pdspec_session, test_emk_ra, test_fusb302_scan (`ra_set_attached` on the fake chip). Check on K2: bank awake on the top port, `pd-spec start --confirm --cable vendor:2`:
+  log `wake plain` / `ra rearm` / `hr for cable` / `cable read ok|not read`, result cable id 5 or 6.
 - **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
   two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
   Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the

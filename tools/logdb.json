@@ -813,6 +813,14 @@
   "816": "[PDSPEC] cable not presented: %s\n",
   "817": "[PDSPEC] overV site=%u ph=%u vbus=%u limit=%u cable=%u\n",
   "818": "[PDSPEC] source dark after the re-attach (VBUS %d mV): waking it\n",
-  "819": "[PDSPEC] source left dark: plain Rd attach\n"
+  "819": "[PDSPEC] source left dark: plain Rd attach\n",
+  "820": "[EMKRA] on (attached): PC13 high, the source stays attached on CC%u\n",
+  "821": "[PDSPEC] wake plain (VBUS %d mV)\n",
+  "822": "[PDSPEC] ra rearm refused: %s\n",
+  "823": "[PDSPEC] ra rearm\n",
+  "824": "[PDSPEC] hr for cable refused\n",
+  "825": "[PDSPEC] hr for cable\n",
+  "826": "[PDSPEC] cable read ok\n",
+  "827": "[PDSPEC] cable not read\n"
  }
 }
