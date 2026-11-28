@@ -417,7 +417,7 @@ test("charger-test schema2: every EPR skip names its reason (mirrors ct::explana
   const meta = new Uint8Array(TEST_HEADER2); meta[15] = 4; meta[16] = 0; meta[17] = 8; meta[18] = 0;   // mask: EPR fixed (2) and EPR AVS (19)
   const cases = [[2, 8, 22, 0, "EPR: cable not 50V 5A"], [2, 9, 3, 144, "EPR: above K2's 36V monitor"],
     [2, 9, 3, 145, "EPR: above K2's 48V monitor"], [19, 10, 3, 144, "EPR: above K2's 36V monitor"],
-    [2, 0, 27, 139, "EPR: refused (RDO)"], [2, 0, 27, 137, "EPR: source rejects cable"],
+    [2, 0, 27, 139, "no EPR Capable bit in RDO"], [2, 0, 27, 137, "cable not EPR capable"],
     [19, 0, 27, 0, "EPR: entry refused"], [2, 0, 28, 0, "EPR: no PD contract"], [2, 0, 2, 0, "EPR: not offered"]];
   for (const [code, pos, why, detail, text] of cases) {
     const row = u8(code, pos, 0, 0x90, 0x8C, 0, 0, 0, 0, 4, why, detail, 0, 0, 0, 0);

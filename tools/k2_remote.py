@@ -232,13 +232,13 @@ SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transitio
 SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
                 "aborted", "over-cap", "epr-failed", "bad-choice"]
 # Step.detail of an EPR skip (charger_test.hpp kDetailEprFail / kDetailMonitor*): above 128 + pd::Err, so no engine table names them.
-EPR_DETAILS = {136: "EPR: entry refused", 137: "EPR: source rejects cable", 138: "EPR: source has no VCONN",
-               139: "EPR: refused (RDO)", 140: "EPR: source unable now", 141: "EPR: 5V PDO lacks EPR bit",
+EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "source failed to supply VCONN",
+               139: "no EPR Capable bit in RDO", 140: "source unable now, retry", 141: "no EPR Capable bit in PDO", 142: "invalid reason", 143: "invalid reason",
                144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor", 146: "EPR: above the K2's monitor",
                147: "EPR offered: needs EPR cable", 148: "EPR list withheld: cable-gated",
-               149: "EPR offered; entry: refused", 150: "EPR offered; entry: cable rejected",
-               151: "EPR offered; entry: no VCONN", 152: "EPR offered; entry: refused (RDO)",
-               153: "EPR offered; entry: unable now", 154: "EPR offered; entry: 5V PDO lacks EPR bit",
+               149: "cause unknown", 150: "cable not EPR capable",
+               151: "source failed to supply VCONN", 152: "no EPR Capable bit in RDO",
+               153: "source unable now, retry", 154: "no EPR Capable bit in PDO",
                155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"}
 # include/k2/chargertest/charger_test.hpp HuntCause (in order) and the sink's ReqAnswer (include/k2/pd/pd_sink.hpp)

@@ -1221,13 +1221,9 @@ const char* vdm_cmd(std::uint32_t key) {
     return K2_P("VDM request");
 }
 
-void epr_reason(Out& o, std::uint32_t why) {   // own short wording of the spec's Enter Failed Data values 0..5
-    static constexpr const char* const kWhy[] = {
-        K2_P("cause unknown"), K2_P("cable not EPR capable"), K2_P("source failed to supply VCONN"),
-        K2_P("no EPR Capable bit in RDO"), K2_P("source unable now, retry"), K2_P("no EPR Capable bit in PDO"),
-    };
-    if (why < std::size(kWhy)) { o.s(kWhy[why]); return; }
-    o.s(K2_P("invalid reason ")); o.u(why);
+void epr_reason(Out& o, std::uint32_t why) {   // the spec's Enter Failed Data values 0..5 (pd::epr_fail_name), else "invalid reason N"
+    o.s(pd::epr_fail_name(std::uint8_t(why > 5 ? 6 : why)));
+    if (why > 5) { o.s(K2_P(" ")); o.u(why); }
 }
 
 }  // namespace detail

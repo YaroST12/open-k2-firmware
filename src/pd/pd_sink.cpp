@@ -66,12 +66,12 @@ K2_HOT void with_role(TxMsg& m, bool dfp) {
 
 const char* epr_fail_name(std::uint8_t code) {
     switch (code) {
-        case 0: return K2_P("unknown cause");
+        case 0: return K2_P("cause unknown");
         case 1: return K2_P("cable not EPR capable");
-        case 2: return K2_P("source not VCONN source");
-        case 3: return K2_P("EPR bit not set in RDO");
-        case 4: return K2_P("source unable now");
-        case 5: return K2_P("EPR bit not set in 5 V PDO");
+        case 2: return K2_P("source failed to supply VCONN");
+        case 3: return K2_P("no EPR Capable bit in RDO");
+        case 4: return K2_P("source unable now, retry");
+        case 5: return K2_P("no EPR Capable bit in PDO");
     }
     return K2_P("invalid reason");
 }

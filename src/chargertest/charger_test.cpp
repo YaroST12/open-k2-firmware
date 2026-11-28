@@ -8,6 +8,7 @@
 #include "k2/fastcharge/accp.hpp"
 #include "k2/pd/link_guard.hpp"
 #include "k2/pd/pd_link.hpp"
+#include "k2/pd/pd_sink.hpp"
 #include "k2/pd/pd_spec_timing.hpp"
 #include "k2/fastcharge/qc.hpp"
 #include <algorithm>
@@ -144,24 +145,15 @@ Verdict unit_outcome(std::span<const Step> steps, Unit u) {
     return fail ? Verdict::Fail : pass ? Verdict::Pass : Verdict::Skip;
 }
 const char* epr_detail_name(uint8_t d) {
+    // The source's Enter_Failed data, refused outright or over a listed level: Diag's decoder (one string set).
+    if (d >= kDetailEprFail && d <= kDetailEprFail + 7) return pd::epr_fail_name(uint8_t(d - kDetailEprFail));
+    if (d >= kDetailEprOfferedRefused && d <= kDetailEprOfferedRefused + 5) return pd::epr_fail_name(uint8_t(d - kDetailEprOfferedRefused));
     switch (d) {
-    case kDetailEprFail + 1: return K2_P("EPR: source rejects cable");
-    case kDetailEprFail + 2: return K2_P("EPR: source has no VCONN");
-    case kDetailEprFail + 3: return K2_P("EPR: refused (RDO)");
-    case kDetailEprFail + 4: return K2_P("EPR: source unable now");
-    case kDetailEprFail + 5: return K2_P("EPR: 5V PDO lacks EPR bit");
-    case kDetailEprFail: return K2_P("EPR: entry refused");
     case kDetailMonitor36: return K2_P("EPR: above K2's 36V monitor");
     case kDetailMonitor48: return K2_P("EPR: above K2's 48V monitor");
     case kDetailMonitorOther: return K2_P("EPR: above the K2's monitor");
     case kDetailEprOffered: return K2_P("EPR offered: needs EPR cable");
     case kDetailEprWithheld: return K2_P("EPR list withheld: cable-gated");
-    case kDetailEprOfferedRefused: return K2_P("EPR offered; entry: refused");
-    case kDetailEprOfferedRefused + 1: return K2_P("EPR offered; entry: cable rejected");
-    case kDetailEprOfferedRefused + 2: return K2_P("EPR offered; entry: no VCONN");
-    case kDetailEprOfferedRefused + 3: return K2_P("EPR offered; entry: refused (RDO)");
-    case kDetailEprOfferedRefused + 4: return K2_P("EPR offered; entry: unable now");
-    case kDetailEprOfferedRefused + 5: return K2_P("EPR offered; entry: 5V PDO lacks EPR bit");
     case kDetailNoChain: return K2_P("not unlocked (no OEM chain)");
     case kDetailChainUnfinished: return K2_P("not unlocked (chain unfinished)");
     case kDetailCableCap: return K2_P("not unlocked (3 A cable)");

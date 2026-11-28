@@ -45,7 +45,7 @@ static void test_limit_is_what_the_charger_announced() {
     CHECK_EQ(int(runview::limit_of(pd_step(A::Pd3Fixed, 0, 9000)).kind), int(runview::LimitKind::None));   // a spec point: no PDO word
     CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {runview::LimitKind::Amps, 3250}); }).c_str(), "3.25A max");
     CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {runview::LimitKind::Watts, 140}); }).c_str(), "140W max");
-    CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {}); }).c_str(), "?A max");
+    CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {}); }).c_str(), "");   // no placeholder: nothing announced, nothing shown
 }
 
 static void test_error_words() {
