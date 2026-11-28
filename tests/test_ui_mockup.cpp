@@ -514,6 +514,36 @@ int main() {
     g_stub.diag_report = {};
     g_stub.diag_state = 0;
     render(ui, t, "diagnosis_empty");
+    {   // a mixed report: the copy of several findings (each row focused in turn shows its note)
+        using namespace pd::diag;
+        Report mix;
+        mix.empty = false;
+        mix.vbus_mv = 20000;
+        mix.power = kPowerOk;
+        mix.snk_noun = "Laptop"; mix.src_noun = "charger";
+        const Finding fs[] = {
+            {Sev::Warn, Group::Roles, Code::EprFailed, 0, 1, 0, 0, 0},
+            {Sev::Warn, Group::Contract, Code::WaitLoop, 0, 5, 0, 0, 0},
+            {Sev::Warn, Group::Contract, Code::ManyRequests, 0, 40, 0, 0, 0},
+            {Sev::Warn, Group::Contract, Code::Reattach, 127000, 2, 0, 0, 0},
+            {Sev::Info, Group::Link, Code::RxBad, 0, 2, 0, 0, 0},
+            {Sev::Info, Group::Link, Code::CaptureGap, 0, 3, 0, 0, 0},
+        };
+        for (const auto& f : fs) mix.f[mix.n++] = f;
+        mix.quiet_quality = mix.band_checked = mix.quiet_roles = true;
+        g_stub.diag_report = mix;
+        g_stub.diag_state = 1;
+        ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100;
+        render(ui, t, "diagnosis_mix");
+        for (unsigned i = 1; i < 6; i++) {
+            ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
+            char name[40];
+            std::snprintf(name, sizeof name, "diagnosis_mix_r%u", i);
+            render(ui, t, name);
+        }
+        g_stub.diag_report = {};
+        g_stub.diag_state = 0;
+    }
     // the same reports as the Log place: the stamp over the findings, the Black Box row last
     g_stub.diag_report = kCase1;
     g_stub.diag_state = 1;
