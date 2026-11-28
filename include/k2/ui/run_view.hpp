@@ -79,8 +79,12 @@ void put_clock(StrBufBase &out, uint32_t secs);   // m:ss, at most 999:59
 const char *phase_word(charger_test::State st, charger_test::Interlude il, bool sweep);
 // The same, but a step walk in flight reads "Walk n/5": the quanta moved so far out of kStepWalkCount (0 = at its base), and the PD
 // spec stage "Spec n/N": the engine's item in its family (the count restarts with every family).
+// A sweep's phase word carries where its set point sits in the row's range ("Sweep 53%", sweep_pct; -1 = the word alone): the ladder
+// zooms on the point, so the range position lives here (user, 2026-11-28).
 void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, const charger_test::WalkLive &w,
-               const charger_test::SpecPoint &sp = {});
+               const charger_test::SpecPoint &sp = {}, int sweep_pct = -1);
+// The set point's place in [lo, hi] in whole percent (0..100, clamped), -1 with no set point; a one-point range is 100.
+int sweep_pct(int lo_mv, int hi_mv, int set_mv);
 inline constexpr int kPhaseCells = 10;      // "Charger ID"
 
 }  // namespace k2::runview

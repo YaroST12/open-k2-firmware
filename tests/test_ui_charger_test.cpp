@@ -5679,8 +5679,8 @@ static void test_a_spec_point_is_judged_once_settled() {
     CHECK_EQ(bad_repaint, 0u);
 }
 // The PD spec stage walks every APDO of the list, also one the plan has no row for (PPS not picked): the point takes its PDO from the
-// source's list, so the limit reads the APDO's current (never "?A max") and the ladder keeps the APDO's range for the whole series (one
-// scale per APDO, not one per 20 mV point).
+// source's list, so the limit reads the APDO's current (never "?A max") and the ladder zooms on every point of the series (user,
+// 2026-11-28: the band stays readable; one scale per point).
 static void test_spec_points_without_pps_rows_take_the_apdo() {
     fixture();
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
@@ -5730,7 +5730,7 @@ static void test_spec_points_without_pps_rows_take_the_apdo() {
     CHECK_EQ(points > 20, true);      // the stage walked a PPS series, or the checks prove nothing
     CHECK_EQ(series > 20, true);
     CHECK_EQ(bad_limit, 0u);
-    CHECK_EQ(rescaled, 0u);
+    CHECK_EQ(rescaled >= series * 9 / 10, true);   // two points inside one latch beat share a scale
 }
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
@@ -6012,7 +6012,7 @@ static void ladder_rescales_by_row(int offset) {
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
     uint64_t prev_key = 0;
-    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0;
+    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0, zoom_checked = 0, bad_zoom = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         const ct::WalkLive w = r.walk_live();
@@ -6030,8 +6030,11 @@ static void ladder_rescales_by_row(int offset) {
         // a spec point is a row of its own: a fixed level by its level, a programmable one by its APDO (the axis spans its range)
         const ct::SpecPoint sp = r.spec_point();
         const bool lv = sp.what == ct::SpecWhat::Fixed || sp.what == ct::SpecWhat::Pps || sp.what == ct::SpecWhat::Avs;
-        const uint64_t spk = lv ? uint64_t(sp.pos) << 16 | (sp.what == ct::SpecWhat::Fixed ? sp.mv : 0u) : 0u;
-        const uint64_t key = uint64_t(r.index()) << 48 | spk << 8 | uint64_t(r.interlude()) << 4 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) | (r.sweep_live().active ? 8u : 0u);
+        // a sweep zooms on its set point (user, 2026-11-28): every point is a scale of its own, as is every programmable spec point
+        const uint64_t spk = lv ? uint64_t(sp.pos) << 16 | sp.mv : 0u;
+        const ctsweep::Live l2 = r.sweep_live();
+        const uint64_t key = uint64_t(r.index()) << 48 | spk << 8 | uint64_t(r.interlude()) << 4 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) |
+                             (l2.active ? 8u | uint64_t(l2.set_mv) << 32 : 0u);
         const unsigned rs = ui.charger_test_ladder_rescales();
         ++ticks;
         if (const kit::LadderModel *m = ui.charger_test_ladder(); m && !ui.painting()) {   // the scale's ends, labelled at the axis' ends
@@ -6042,6 +6045,10 @@ static void ladder_rescales_by_row(int offset) {
                 return text_at(kLabelFont, runlay::kLadderX + runlay::kLadLabelX, runlay::kLadderY + top, l.view(), kDim);
             };
             ++ends_checked;
+            if (l2.active && l2.set_mv) {   // the window around the point, the +-100 mV bracket readable: never the whole range
+                ++zoom_checked;
+                bad_zoom += m->hi_mv - m->lo_mv > 1000 || m->lo_mv >= l2.set_mv || m->hi_mv <= l2.set_mv;
+            }
             bad_ends += !end_label(m->hi_mv, kit::ladder_end_top(runlay::kLadderH, true)) || !end_label(m->lo_mv, kit::ladder_end_top(runlay::kLadderH, false));
             int16_t tops[kit::kLadderMarks];   // the marks' labels keep a line clear of both ends, in the portrait and the landscape height
             for (const int h : {int(runlay::kLadderH), int(runlay::kLadderH) * 208 / 240}) {
@@ -6051,7 +6058,8 @@ static void ladder_rescales_by_row(int offset) {
             }
         }
         if (key != prev_key) ++keys;
-        else within += rs != prev_rescales;
+        // a sweep point's or programmable spec point's scale follows its latched set point a beat later (the zoom check covers sweeps)
+        else within += rs != prev_rescales && !l2.active && !(lv && sp.what != ct::SpecWhat::Fixed);
         prev_key = key; prev_rescales = rs;
     }
     std::printf("[ladder] offset %d: %u ticks, %u row keys, %u rescales, %u within a row\n", offset, ticks, keys, prev_rescales, within);
@@ -6062,6 +6070,9 @@ static void ladder_rescales_by_row(int offset) {
     std::printf("[ladder] offset %d: end labels checked on %u ticks, %u wrong\n", offset, ends_checked, bad_ends);
     CHECK_EQ(ends_checked > 100, true);
     CHECK_EQ(bad_ends, 0u);
+    std::printf("[ladder] offset %d: sweep zoom checked on %u ticks, %u wrong\n", offset, zoom_checked, bad_zoom);
+    CHECK_EQ(zoom_checked > 20, true);
+    CHECK_EQ(bad_zoom, 0u);
 }
 static void test_the_ladder_rescales_only_at_a_row_change() { ladder_rescales_by_row(0); ladder_rescales_by_row(-1500); }
 // The window line on real Deep rows: a fixed row's bounds are absolute volts ("8.55" ... "9.45"), a PPS / AVS row's are offsets

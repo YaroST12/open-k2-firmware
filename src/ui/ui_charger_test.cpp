@@ -3078,22 +3078,22 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const ct::Step *st = shown_step(r, pt);
     const Win &wn = win_;   // latched with this model
     const ct::PassBand b = wn.b;
-    // A programmable spec point moves along its APDO like a sweep: the axis spans the APDO's range, the set point and its window
-    // move. A fixed one zooms on its level like a row.
+    // A sweep point and a programmable spec point zoom on their set point like a fixed row (user, 2026-11-28: the +-100 mV bracket
+    // stays readable); the range position is the phase line's. Each point is a scale of its own, painted as the rezoom diff.
     const bool spec = r.interlude() == ct::Interlude::Spec && st && st->mv;
     const pd::Pdo apdo = spec && st->pdo && st->algorithm != ct::Algorithm::Pd3Fixed && st->algorithm != ct::Algorithm::Epr ? pd::decode_pdo(st->pdo) : pd::Pdo{};
     const bool range = apdo.max_mv > apdo.min_mv;
     kit::LadderModel m = ladder_.model();
     uint32_t key = ladder_key(r);
-    if (spec) key = mix_u32(mix_u32(key, st->pos), range ? 0u : st->mv) | 1u;
+    if (spec) key = mix_u32(mix_u32(key, st->pos), st->mv) | 1u;
+    else if (live.active) key = mix_u32(key, static_cast<uint32_t>(wn.target)) | 1u;
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
         lad_key_ = key;
         lad_base_ = w.active ? w.base_mv : -1;
         sc = runview::sweep_scale(plan_top_mv(r.steps()));
-        if (live.active) sc = runview::sweep_range_scale(live.lo_mv, live.hi_mv);
+        if (live.active && (wn.target <= 0 || b.hi < b.lo)) sc = runview::sweep_range_scale(live.lo_mv, live.hi_mv);
         else if (w.active) sc = runview::walk_scale(w.base_mv >= 0 ? w.base_mv : w.set_mv - w.n * w.step_mv, w.step_mv);
-        else if (range) sc = runview::sweep_range_scale(static_cast<int>(apdo.min_mv), static_cast<int>(apdo.max_mv));
         else if (b.hi >= b.lo) sc = runview::ladder_scale(wn.target, b);
     } else if (w.active && w.base_mv >= 0 && w.base_mv != lad_base_) {   // the base the walk measured: re-anchor once if it left
         lad_base_ = w.base_mv;
@@ -3111,9 +3111,10 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
             m.mv[k] = static_cast<uint16_t>(std::max(0, w.set_mv + (k - w.n) * w.step_mv));
             m.ink[k] = k < w.n ? kOk : k == w.n ? kFocus : kFaint;
         }
-    } else if (b.hi >= b.lo) {   // a sweep's set point moves along its range; a range with no target (VOOC) is a bracket alone
+    } else if (b.hi >= b.lo) {   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a bracket alone
         m.band_lo = b.lo;
         m.band_hi = b.hi;
+        if (live.active || range) m.dec = 2;   // 20 mV points and an 11.02 V top: one decimals setting for the whole row
         if (b.centred && wn.target > 0) {
             m.mv[0] = static_cast<uint16_t>(wn.target);
             m.ink[0] = kFocus;
@@ -3355,7 +3356,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
             t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
             pc = kCaution;
         } else {
-            runview::put_phase(t, r.state(), il, live.active, walk, sp);
+            runview::put_phase(t, r.state(), il, live.active, walk, sp, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
         }
         put_line(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
         t.clear();

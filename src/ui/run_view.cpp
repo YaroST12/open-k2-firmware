@@ -169,12 +169,22 @@ const char *phase_word(ct::State st, ct::Interlude il, bool sweep) {
 }
 
 static_assert(pdspec::kMaxWalk - 1 < 100 && pdspec::kMaxProg * pdspec::kClasses < 100, "a spec family's count is two digits: \"Spec 56/56\" fits");
-void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w, const ct::SpecPoint &sp) {
+int sweep_pct(int lo_mv, int hi_mv, int set_mv) {
+    if (set_mv <= 0) return -1;
+    if (hi_mv <= lo_mv || set_mv >= hi_mv) return 100;
+    return set_mv <= lo_mv ? 0 : (set_mv - lo_mv) * 100 / (hi_mv - lo_mv);
+}
+void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w, const ct::SpecPoint &sp, int pct) {
     if (il == ct::Interlude::Spec && sp.items) {   // at most kMaxWalk - 1 transitions: two digits ("Spec 56/56")
         out.put(K2_P("Spec ")).put_u32(std::min<unsigned>(sp.item + 1u, sp.items)).put_char('/').put_u32(sp.items);
         return;
     }
-    if (!w.active || il != ct::Interlude::None) { out.put(phase_word(st, il, sweep)); return; }
+    if (!w.active || il != ct::Interlude::None) {
+        out.put(phase_word(st, il, sweep));
+        if (sweep && pct >= 0 && il == ct::Interlude::None && (st == ct::State::Requesting || st == ct::State::Holding))
+            out.put_char(' ').put_u32(static_cast<uint32_t>(pct)).put_char('%');
+        return;
+    }
     out.put(K2_P("Walk ")).put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
 }
 
