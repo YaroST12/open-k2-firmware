@@ -217,8 +217,43 @@ Err Store::remove(std::uint16_t card_no) {
     if (e != packstore::Err::Ok && e != packstore::Err::NotFound) return err_of(e);
     const packstore::Err es = db_.remove(std::uint16_t(card_no | kStepKeyBit), pack_work());
     if (es != packstore::Err::Ok && es != packstore::Err::NotFound) return err_of(es);
+    const packstore::Err ep = db_.remove(std::uint16_t(card_no | kSpecKeyBit), pack_work());
+    if (ep != packstore::Err::Ok && ep != packstore::Err::NotFound) return err_of(ep);
     idx_[unsigned(i)] = idx_[--n_];
     return Err::Ok;
+}
+
+Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
+    specsec::ToolResult check;
+    if (seed.id.fp == 0 || blob.size() != kMaxSpecStore || !specsec::from_wire(blob.data(), blob.size(), check)) return Err::Invalid;
+    ensure();
+    int i = by_fp(seed.id.fp);
+    if (i < 0) {
+        if (const Err e = put(seed); e != Err::Ok) return e;
+        i = by_fp(seed.id.fp);
+        if (i < 0) return Err::Flash;
+    }
+    const std::uint16_t no = idx_[unsigned(i)].card_no;
+    if (no >= kSpecKeyBit) return Err::Invalid;
+    std::memcpy(steps_buf().data(), blob.data(), blob.size());
+    return commit_spec(no, blob.size());
+}
+
+bool Store::has_spec(std::uint16_t card_no) const {
+    ensure();
+    const int i = by_no(card_no);
+    return i >= 0 && idx_[unsigned(i)].spec;
+}
+
+std::span<const std::uint8_t> Store::spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const {
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0 || !idx_[unsigned(i)].spec) return {};
+    std::size_t n = 0;
+    specsec::ToolResult r;
+    if (db_.get(std::uint16_t(card_no | kSpecKeyBit), buf, n, pack_work()) == packstore::Err::Ok && specsec::from_wire(buf.data(), n, r))
+        return buf.first(n);
+    return {};
 }
 
 packstore::Scrub Store::settle() {
@@ -255,10 +290,10 @@ int Store::by_no(std::uint16_t no) const {
     return -1;
 }
 
-unsigned Store::lowest(bool deep_only, bool steps_only) const {
+unsigned Store::lowest(bool deep_only, bool steps_only, bool spec_only) const {
     unsigned lo = n_;
     for (unsigned i = 0; i < n_; ++i) {
-        if (idx_[i].staged || (deep_only && !idx_[i].deep) || (steps_only && !idx_[i].steps)) continue;
+        if (idx_[i].staged || (deep_only && !idx_[i].deep) || (steps_only && !idx_[i].steps) || (spec_only && !idx_[i].spec)) continue;
         if (lo == n_ || idx_[i].stamp < idx_[lo].stamp) lo = i;
     }
     return lo;
@@ -293,15 +328,15 @@ bool Store::load(const Ent& e, Card& c) const {
     Card c;
     if (rec.size() < kRecBytes || !decode_card(payload(rec), c) || c.id.fp == 0) return false;
     const bool deep = rec.size() > kRecBytes && deep::blob_valid(rec.subspan(kRecBytes));
-    const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged};
+    const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false};
     if (const int i = by_fp(e.fp); i >= 0) {
-        const bool had_steps = idx_[unsigned(i)].steps;
+        const Ent old = idx_[unsigned(i)];
         idx_[unsigned(i)] = e;
-        idx_[unsigned(i)].steps = had_steps;
+        idx_[unsigned(i)].steps = old.steps; idx_[unsigned(i)].spec = old.spec;
     } else if (const int j = by_no(key); j >= 0) {
-        const bool had_steps = idx_[unsigned(j)].steps;
+        const Ent old = idx_[unsigned(j)];
         idx_[unsigned(j)] = e;   // a number holds one card
-        idx_[unsigned(j)].steps = had_steps;
+        idx_[unsigned(j)].steps = old.steps; idx_[unsigned(j)].spec = old.spec;
     } else if (n_ < idx_.size()) {
         idx_[n_++] = e;
     } else if (const unsigned lo = lowest(false); lo < n_ && e.stamp > idx_[lo].stamp) {
@@ -313,11 +348,16 @@ bool Store::load(const Ent& e, Card& c) const {
 void Store::ensure() const {
     if (valid_) return;
     n_ = 0;
-    std::array<std::uint16_t, kMaxCards + 1> step_nos{};
-    unsigned n_steps = 0;
-    db_.each(pack_work(), [this, &step_nos, &n_steps](std::uint16_t key, std::span<const std::uint8_t> rec) {
+    std::array<std::uint16_t, kMaxCards + 1> step_nos{}, spec_nos{};
+    unsigned n_steps = 0, n_specs = 0;
+    db_.each(pack_work(), [this, &step_nos, &n_steps, &spec_nos, &n_specs](std::uint16_t key, std::span<const std::uint8_t> rec) {
         if (key & kStepKeyBit) {
             if (n_steps < step_nos.size() && steps::blob_valid(rec)) step_nos[n_steps++] = std::uint16_t(key & ~kStepKeyBit);
+            return true;
+        }
+        if (key & kSpecKeyBit) {
+            specsec::ToolResult r;
+            if (n_specs < spec_nos.size() && specsec::from_wire(rec.data(), rec.size(), r)) spec_nos[n_specs++] = std::uint16_t(key & ~kSpecKeyBit);
             return true;
         }
         index(rec, false, key);
@@ -325,6 +365,8 @@ void Store::ensure() const {
     });
     for (unsigned k = 0; k < n_steps; ++k)
         if (const int i = by_no(step_nos[k]); i >= 0) idx_[unsigned(i)].steps = true;
+    for (unsigned k = 0; k < n_specs; ++k)
+        if (const int i = by_no(spec_nos[k]); i >= 0) idx_[unsigned(i)].spec = true;
     std::size_t n = 0;
     if (fs_.read_file(kRunPath, rec_buf(), n) == fs::Err::Ok && n >= kRecBytes) {
         const std::uint16_t sno = detail::get16(rec_buf().data() + 16);
@@ -388,6 +430,7 @@ Err Store::commit(std::uint16_t key, std::size_t n) {
         if (lo >= n_) break;
         if (const packstore::Err e = db_.remove(idx_[lo].card_no, pack_work()); e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
         if (idx_[lo].steps) db_.remove(std::uint16_t(idx_[lo].card_no | kStepKeyBit), pack_work());
+        if (idx_[lo].spec) db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
         idx_[lo] = idx_[--n_];
     }
     // Only the kMaxDeep newest Deep cards keep their block.
@@ -399,6 +442,24 @@ Err Store::commit(std::uint16_t key, std::size_t n) {
         if (lo >= n_ || raw(idx_[lo]) == 0) break;
         if (db_.put(idx_[lo].card_no, rec_buf().first(kRecBytes), pack_work()) != packstore::Err::Ok) break;
         idx_[lo].deep = false;
+    }
+    return Err::Ok;
+}
+
+Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
+    const auto srec = steps_buf().first(n);
+    if (const packstore::Err e = db_.put(std::uint16_t(card_no | kSpecKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
+    if (const int i = by_no(card_no); i >= 0) idx_[unsigned(i)].spec = true;
+    // Only the kMaxSpecCards newest cards keep the PD Spec section.
+    for (;;) {
+        unsigned sc = 0;
+        for (unsigned k = 0; k < n_; ++k) sc += idx_[k].spec && !idx_[k].staged;
+        if (sc <= kMaxSpecCards) break;
+        const unsigned lo = lowest(false, false, true);
+        if (lo >= n_) break;
+        const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
+        if (e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
+        idx_[lo].spec = false;
     }
     return Err::Ok;
 }

@@ -32,6 +32,12 @@ std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::u
 std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out);
 // Copies one chunk of `card_no`'s steps blob into `out`.
 Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out);
+// The PD Spec tool's section (Store::put_spec): written into the database at once (the tool has ended its run), refused while a
+// charger test or tool owns the link (poll's `may_write`; Flash) and while the scratch arena is held (Busy: retry).
+Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
+bool has_spec(std::uint16_t card_no);
+// The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, 0 when none.
+std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
 Err rename(std::uint16_t card_no, std::string_view name);
 Err remove(std::uint16_t card_no);
 Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);   // Store::set_id

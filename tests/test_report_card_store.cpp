@@ -762,7 +762,158 @@ static void test_steps_capped_at_max() {
     }
 }
 
+// The PD Spec tool's section: a blob whose first cell tells it apart (End::Done, one cell filled).
+static std::array<std::uint8_t, rc::kMaxSpecStore> spec_blob_of(unsigned tag, specsec::End end = specsec::End::Done) {
+    std::array<pdspec::Agg, pdspec::kChecks> agg{};
+    agg[static_cast<std::size_t>(pdspec::Check::AcceptTime)].add(pdspec::Kind::Max, {std::int32_t(10000 + tag), 0, 0, 25000, 1, 2});
+    specsec::ToolResult r;
+    specsec::fill_from_aggs(r, agg, end, 0, false);
+    std::array<std::uint8_t, rc::kMaxSpecStore> w{};
+    specsec::to_wire(r, w);
+    return w;
+}
+static bool spec_is(Store& s, std::uint16_t no, unsigned tag) {
+    std::array<std::uint8_t, rc::kMaxSpecStore> buf{};
+    const auto b = s.spec_blob(no, buf);
+    const auto want = spec_blob_of(tag);
+    return b.size() == want.size() && std::memcmp(b.data(), want.data(), b.size()) == 0;
+}
+
+static void test_spec_section_lifecycle() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c = card(0x7001), other = card(0x7002);
+    CHECK_EQ(int(s.put(c)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.put(other)), int(rc::Err::Ok));
+    CHECK_EQ(s.has_spec(c.card_no), false);
+    // A tool run of a charger with a card puts the section beside it.
+    rc::Card seed = card(0x7001);
+    const auto a = spec_blob_of(1);
+    CHECK_EQ(int(s.put_spec(seed, a)), int(rc::Err::Ok));
+    CHECK_EQ(s.has_spec(c.card_no), true);
+    CHECK_EQ(s.has_spec(other.card_no), false);
+    CHECK_EQ(spec_is(s, c.card_no, 1), true);
+    CHECK_EQ(all(s).size(), 2u);   // no second card
+    // A new run replaces it.
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(2))), int(rc::Err::Ok));
+    CHECK_EQ(spec_is(s, c.card_no, 2), true);
+    // It survives a charger-test re-save, a rename and a reboot.
+    rc::Card again = card(0x7001, 2, 1);
+    CHECK_EQ(int(s.put(again)), int(rc::Err::Ok));
+    CHECK_EQ(spec_is(s, c.card_no, 2), true);
+    CHECK_EQ(int(s.rename(c.card_no, "Desk")), int(rc::Err::Ok));
+    CHECK_EQ(spec_is(s, c.card_no, 2), true);
+    v.reboot();
+    CHECK_EQ(v.s->has_spec(c.card_no), true);
+    CHECK_EQ(spec_is(*v.s, c.card_no, 2), true);
+    // Removing the card takes the section (also after a reboot).
+    CHECK_EQ(int(v.s->remove(c.card_no)), int(rc::Err::Ok));
+    v.reboot();
+    CHECK_EQ(v.s->has_spec(c.card_no), false);
+    std::array<std::uint8_t, rc::kMaxSpecStore> buf{};
+    std::size_t n = 0;
+    CHECK_EQ(int(v.s->db().get(uint16_t(c.card_no | rc::kSpecKeyBit), buf, n, work())), int(packstore::Err::NotFound));
+}
+
+static void test_spec_section_makes_a_card() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card seed = card(0x7101, 0, 0);   // a charger never run through the test: every group none
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(3))), int(rc::Err::Ok));
+    rc::Card g;
+    CHECK_EQ(s.find(0x7101, g), true);
+    CHECK_EQ(g.counts().pass + g.counts().fail, 0u);
+    CHECK_EQ(s.has_spec(g.card_no), true);
+    CHECK_EQ(spec_is(s, g.card_no, 3), true);
+    v.reboot();
+    CHECK_EQ(v.s->find(0x7101, g), true);
+    CHECK_EQ(spec_is(*v.s, g.card_no, 3), true);
+    // The charger test later fills the same card.
+    rc::Card t = card(0x7101, 3, 0);
+    CHECK_EQ(int(v.s->put(t)), int(rc::Err::Ok));
+    CHECK_EQ(t.card_no, g.card_no);
+    CHECK_EQ(spec_is(*v.s, g.card_no, 3), true);
+}
+
+static void test_spec_section_refuses_damage() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c = card(0x7201), none;
+    CHECK_EQ(int(s.put(c)), int(rc::Err::Ok));
+    auto w = spec_blob_of(4);
+    CHECK_EQ(int(s.put_spec(none, w)), int(rc::Err::Invalid));                       // no identity
+    CHECK_EQ(int(s.put_spec(c, std::span<const std::uint8_t>(w).first(w.size() - 1))), int(rc::Err::Invalid));
+    w[0] = 99;                                                                       // an unknown end
+    CHECK_EQ(int(s.put_spec(c, w)), int(rc::Err::Invalid));
+    CHECK_EQ(s.has_spec(c.card_no), false);
+}
+
+// Only the kMaxSpecCards newest cards keep the section; the card itself stays.
+static void test_spec_section_capped() {
+    Vol v;
+    Store& s = *v.s;
+    const unsigned n = rc::kMaxSpecCards + 3;
+    for (unsigned i = 1; i <= n; ++i) {
+        rc::Card c = card(0x7300 + i);
+        CHECK_EQ(int(s.put_spec(c, spec_blob_of(i))), int(rc::Err::Ok));
+    }
+    v.reboot();
+    unsigned have = 0;
+    for (unsigned i = 1; i <= n; ++i) {
+        rc::Card g;
+        CHECK_EQ(v.s->get(uint16_t(i), g), true);
+        const bool h = v.s->has_spec(uint16_t(i));
+        have += h;
+        CHECK_EQ(h, i > 3);   // the three oldest lost it
+    }
+    CHECK_EQ(have, rc::kMaxSpecCards);
+}
+
+// A card pushed out by the card cap takes its section along.
+static void test_spec_section_goes_with_an_evicted_card() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card first = card(0x7400);
+    CHECK_EQ(int(s.put_spec(first, spec_blob_of(5))), int(rc::Err::Ok));
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x7400 + i);
+        CHECK_EQ(int(s.put(c)), int(rc::Err::Ok));
+    }
+    v.reboot();
+    rc::Card g;
+    CHECK_EQ(v.s->find(0x7400, g), false);
+    std::array<std::uint8_t, rc::kMaxSpecStore> buf{};
+    std::size_t n = 0;
+    CHECK_EQ(int(v.s->db().get(uint16_t(1 | rc::kSpecKeyBit), buf, n, work())), int(packstore::Err::NotFound));
+}
+
+// A power cut at any program or erase of a section write leaves the old section or the new one, never a mix or a lost card.
+static void test_spec_section_power_cut() {
+    int total = 1;
+    for (int cut = 0; cut < total + 1; ++cut) {
+        Vol v;
+        rc::Card c = card(0x7501), seed = card(0x7501);
+        v.s->put(c);
+        v.s->put_spec(seed, spec_blob_of(6));
+        v.disk.cut_after(cut);
+        v.s->put_spec(seed, spec_blob_of(7));
+        if (!v.disk.dead()) total = cut;   // the sweep passed the end of the write
+        v.disk.revive();
+        v.reboot();
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x7501, g), true);
+        CHECK_EQ(v.s->has_spec(g.card_no), true);
+        CHECK_EQ(spec_is(*v.s, g.card_no, 6) || spec_is(*v.s, g.card_no, 7), true);
+    }
+}
+
 int main() {
+    test_spec_section_lifecycle();
+    test_spec_section_makes_a_card();
+    test_spec_section_refuses_damage();
+    test_spec_section_capped();
+    test_spec_section_goes_with_an_evicted_card();
+    test_spec_section_power_cut();
     test_steps_lifecycle();
     test_steps_capped_at_max();
     test_set_id_fills_only_a_missing_identity();
