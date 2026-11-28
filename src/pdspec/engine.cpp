@@ -73,17 +73,26 @@ void Engine::plan(std::uint32_t caps_rx) {
     plan_sig_ = pd::caps_sig(c, true);
     plan_vsig_ = pd::caps_sig(c, false);
     plan_rx_ = caps_rx;
+    note_ma(c);
+}
+
+void Engine::note_ma(const pd::SourceCaps& c) {
+    for (std::size_t i = 0; i < 7; ++i) plan_ma_[i] = i < c.num_pdos ? c.pdos[i].max_ma : 0;
 }
 
 // A Source_Capabilities arrived (the sink's count moved). A corrupt one, or one that moves a level after the first request, stops the
 // run (the limits and the levels it asks for stand on the list it planned from: a stop is safe, a guess is not). Before the first
-// request a changed list is planned again; a current-only change is tolerated (the live list carries it).
+// request a changed list is planned again. A current-only change after the findings: more current is tolerated (the live list carries
+// it, the limits are voltages), less stops the run (the findings were judged on the higher one).
 bool Engine::caps_moved(std::uint32_t caps_rx, std::uint32_t now) {
     plan_rx_ = caps_rx;
     const pd::SourceCaps& c = env_->caps();
     const pd::CapsCheck k = pd::caps_check(c);
     const bool vmoved = pd::caps_sig(c, false) != plan_vsig_;
-    if (!k.ok() || (!plan_open_ && vmoved)) {
+    bool less = false;
+    if (!plan_open_)
+        for (std::size_t i = 0; i < 7 && i < c.num_pdos; ++i) if (c.pdos[i].max_ma < plan_ma_[i]) less = true;
+    if (!k.ok() || (!plan_open_ && (vmoved || less))) {
         env_->on_caps(CapsEv::Stopped, k.fault, k.pos);
         finish(Stop::CapsChanged, now);
         return false;
@@ -94,6 +103,7 @@ bool Engine::caps_moved(std::uint32_t caps_rx, std::uint32_t now) {
         env_->on_caps(CapsEv::Replanned, pd::CapsFault::None, 0);
     } else {
         plan_sig_ = pd::caps_sig(c, true);
+        note_ma(c);
     }
     return true;
 }

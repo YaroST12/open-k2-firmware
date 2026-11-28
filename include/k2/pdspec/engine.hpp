@@ -403,7 +403,8 @@ private:
     void sce_poll(std::uint32_t now);
     void epr_poll(std::uint32_t now);
     void begin_epr(std::uint32_t now);     // after the SCEDB: the EPR list when it is wanted, then begin_order
-    bool epr_list_ok(std::uint32_t now);   // false = a corrupt EPR list stopped the run
+    bool epr_list_ok(std::uint32_t now);
+    void note_ma(const pd::SourceCaps& c);   // false = a corrupt EPR list stopped the run
     void rescan_epr_avs();                 // the EPR list is in: its EPR AVS APDO becomes a window
     void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);
@@ -437,6 +438,7 @@ private:
     // What the plan stands on: the list's signature (whole / voltage structure), the Source_Capabilities count it was read at, and
     // whether the findings are still to be made (judge_order) and no request sent: a newer list then re-plans; after it, a level that moved stops the run.
     std::uint32_t plan_sig_ = 0, plan_vsig_ = 0, plan_rx_ = 0;
+    std::uint16_t plan_ma_[7] = {};   // each SPR PDO's current at the plan: a list that offers less later stops the run
     bool plan_open_ = true;
 #if K2_SPECROWS
     std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]

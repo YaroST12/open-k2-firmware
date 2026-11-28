@@ -1191,7 +1191,7 @@ void caps_guard() {
         CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
         CHECK_EQ(m.requests, 0);
     }
-    {   // A level moved after the first request: stop. A current change alone is tolerated (the Xiaomi 5 -> 6 A after the cable answers).
+    {   // A level moved after the first request: stop. More current alone is tolerated (the Xiaomi 5 -> 6 A after the cable answers).
         Sim m;
         typical(m);
         Engine e(m);
@@ -1203,7 +1203,7 @@ void caps_guard() {
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::CapsChanged);
     }
-    {
+    for (const unsigned ma10 : {200u, 400u}) {   // less current after the findings stops the run, more is tolerated
         Sim m;
         typical(m);
         Engine e(m);
@@ -1212,16 +1212,21 @@ void caps_guard() {
         drive(m, e, 3600000, [&](std::uint32_t) {
             if (m.requests >= 2 && !swapped) {
                 typical(m);
-                m.c.pdos[1].max_ma = 2000;
-                m.c.pdos[1].raw = (m.c.pdos[1].raw & ~0x3FFu) | 200u;
+                m.c.pdos[1].max_ma = static_cast<std::uint16_t>(ma10 * 10);
+                m.c.pdos[1].raw = (m.c.pdos[1].raw & ~0x3FFu) | ma10;
                 ++m.s.caps_rx;
                 swapped = true;
             }
         });
         CHECK_COND(swapped);
         check_safe_end(m, e);
-        CHECK_COND(e.stop() == Stop::Done);
-        CHECK_EQ(m.cev_count(CapsEv::Stopped), 0);
+        if (ma10 < 300) {
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+        } else {
+            CHECK_COND(e.stop() == Stop::Done);
+            CHECK_EQ(m.cev_count(CapsEv::Stopped), 0);
+        }
     }
     {   // The Hard Reset family's re-announce comes back corrupt (the Xiaomi 55 W bank stopped "VBUS over the limit" there, 2026-11-29):
         // a stop on the list, never a limit derived from it.
