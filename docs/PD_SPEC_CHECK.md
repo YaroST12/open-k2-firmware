@@ -225,6 +225,21 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
   it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the
   EPR AVS's PDP field, else the SCEDB's EPR PDP, else the largest EPR fixed PDO. No EPR caps held: skipped ("no EPR").
 
+**A cable that stops at 3 A** (`pdp_epr` `20V fixed want 5A` and `AVS PDP want`'s under-5 A branch): a 3 A cable limits the *Present* PDP
+to 60 W while the Max PDP stays (R3.2 3.2.2 item 2a, 3.2.3 item 4a; R3.3 the same), so a 100 W source on it has no 5 A to offer and
+the 5 A wants are not due. The rule is a **ceiling**, not a new word or footer: the 5 A bits are skipped when the K2 has no 5 A cable
+(`cable5` false: no e-marker read, or one that says 3 A), the Max PDP is over 60 W and **no** Fixed or PPS offer in the SPR part of the
+live or the EPR list is above 3 A (an offer over 3 A means the source saw a 5 A cable: then the 20 V 3 A offer is a real fail). EPR
+objects (28 V and up) are left out of that test on purpose: an EPR 28 V at 5 A beside a 3 A SPR part is the source's own inconsistency, and
+the EPR rows judge it. The under-5 A branch of `AVS PDP want` is gated by the same ceiling (a top EPR fixed PDO at 3 A bounds nothing). "No e-marker" and
+"3 A e-marker" give the same verdict at this level; only a 5 A e-marker brings the wants back. A ceiling was chosen over a "3A cable" note
+because the spec text sets the Present PDP itself, so the offer is correct, not merely unverified. `pdp_fixed` and `pdp_pps` already
+judged a 3 A ceiling when `cable5` is false (their currents above 3 A need a 5 A cable). `9V Prog barred` is **not** a cable effect:
+it is Table 3.4 on the Max PDP (a 9 V Prog only between 15 and 45 W; R3.3 Table 3.5 relaxes it on a port whose Guaranteed PDP is lower),
+so a 100 W source fails it on R3.2 whether or not the cable is 3 A, and the footer's revision gate shows which rule set judged it. The
+PDO order's "at" reads "the source, rev 3.2" on a pass too (the Python text, the web results and the site viewer; the on-device detail
+column is unchanged, its width is fixed).
+
 Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above); the lowest bit set names the cell
 (the grid, the detail's Worst, the footer), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
 whole watts). No bit set reads `fits PDP`. A word with rev 0 (`caps_soft`: only `pdp_pps` bit 8 now) is the highest bit of its check: it alone

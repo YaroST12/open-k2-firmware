@@ -261,7 +261,8 @@ inline Meas order_meas(const Order& o, const pd::Revision& r) {
 
 // ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
 // What the rules read: the live list, the EPR list heard whole (nullptr = none), Source_Capabilities_Extended's SPR and EPR PDP (0 = not
-// read), whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A), the source's Revision (not valid = not
+// read), whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A; false = none read or one that says 3 A:
+// with every offer at 3 A and a PDP over 60 W the EPR rules then judge a 3 A cable, USB PD R3.2 3.2.2 item 2a), the source's Revision (not valid = not
 // known: the strict superset, every finding a note) and whether the live list came after the K2 sent its Sink_Capabilities_Extended.
 struct CapsIn {
     const pd::SourceCaps* caps = nullptr;

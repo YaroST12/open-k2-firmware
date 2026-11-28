@@ -131,7 +131,16 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
     if (!avs && r33) hit(f, skedb ? 4 : 8, 0, 0);
 }
 
-void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, CapsFind& f) {
+// lim3: a 3 A cable (no 5 A e-marker, every offer at or below 3 A, a PDP above 60 W): the Present PDP is 60 W there (R3.2 3.2.2 item 2a,
+// 3.2.3 item 4a), so no 5 A current is due.
+// The SPR objects only: an EPR object at 5 A beside a 3 A 20 V is the source's own matter (the EPR rows judge it), not the cable's.
+bool above_3a(const pd::SourceCaps& c) {
+    for (std::size_t i = 0, n = spr_count(c); i < n; ++i)
+        if ((c.pdos[i].type == pd::PdoType::Fixed || c.pdos[i].type == pd::PdoType::Pps) && c.pdos[i].max_ma > 3000) return true;
+    return false;
+}
+
+void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, bool lim3, CapsFind& f) {
     const std::size_t n = count_of(e), ks = spr_count(e);
     std::size_t itop = n, iavs = n;
     std::uint32_t fix_mw = 0;
@@ -148,7 +157,7 @@ void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, Cap
     const std::uint32_t pdp = iavs < n ? (e.pdos[iavs].raw & 0xFFu) * 1000u : epr_pdp_w ? epr_pdp_w * 1000u : fix_mw;
     const int i20 = find_fixed(e, ks, 20000);
     if (i20 < 0) { if (pps_src || pdp >= 100000) hit(f, 1, 0, 0); }
-    else if (pdp >= 100000 && e.pdos[i20].max_ma < 5000) hit(f, 2, i20 + 1, 100);
+    else if (pdp >= 100000 && e.pdos[i20].max_ma < 5000 && !lim3) hit(f, 2, i20 + 1, 100);
     if (pps_src) {
         bool p20 = false;
         for (std::size_t i = 0; i < ks; ++i) p20 = p20 || (e.pdos[i].type == pd::PdoType::Pps && e.pdos[i].max_mv > 16000);
@@ -158,7 +167,7 @@ void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, Cap
     if (iavs < n && itop < n) {
         const pd::Pdo& t = e.pdos[itop];
         const std::uint32_t got = (e.pdos[iavs].raw & 0xFFu) * 1000u;
-        if (got + 1000 <= t.max_mw || (t.max_ma < 5000 && got >= t.max_mw + 1000)) hit(f, 8, iavs + 1, (t.max_mw + 500) / 1000);
+        if (got + 1000 <= t.max_mw || (t.max_ma < 5000 && !lim3 && got >= t.max_mw + 1000)) hit(f, 8, iavs + 1, (t.max_mw + 500) / 1000);
     }
 }
 
@@ -188,7 +197,7 @@ CapsRules caps_rules(const CapsIn& in) {
     pps(*c, k, pmax, present, in.cable5, r33, in.skedb, r.f[2]);
     const pd::SourceCaps* e = in.epr ? in.epr : c->epr ? c : nullptr;
     if (!e || !e->valid || e->epr_partial || !(e->epr || count_of(*e) > 7)) r.f[3].skip = Skip::NoEpr;
-    else epr_caps(*e, r.f[2].skip == Skip::None, in.epr_pdp_w, r.f[3]);
+    else epr_caps(*e, r.f[2].skip == Skip::None, in.epr_pdp_w, !in.cable5 && pmax > 60000 && !above_3a(*c) && !above_3a(*e), r.f[3]);
     return r;
 }
 

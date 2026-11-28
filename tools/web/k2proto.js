@@ -1893,7 +1893,7 @@ var K2Proto = (function () {
   function pdSpecAt(c, k, version, passes) {
     version = version || 2;
     var keys = PDSPEC_CHECKS.map(function (d) { return d.key; });
-    if (c.key === "pdo_order") return !c.a ? "the source" : "PDO " + c.a + (c.b ? ", rev " + (c.b >> 4) + "." + (c.b & 15) : "");   // the PD revision
+    if (c.key === "pdo_order") return (c.a ? "PDO " + c.a : "the source") + (c.b ? ", rev " + (c.b >> 4) + "." + (c.b & 15) : "");   // the PD revision, heard or asked
     if (PDSPEC_CAPS_KEYS[c.key]) return c.a ? "PDO " + c.a : "the source";   // b is the want, shown in the finding
     var walk = k < keys.indexOf("pps_monotonic"), sharedProg = version >= 2 && walk && c.b >= 16;
     if (walk && !sharedProg) return "PDO " + c.a + " to " + c.b;

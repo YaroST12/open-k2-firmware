@@ -365,6 +365,12 @@ struct Sim final : Env {
     pd::Revision source_revision() override { return rmdo; }
     bool skedb = false;   // the live caps came after the K2's Sink_Capabilities_Extended
     bool caps_after_skedb() override { return skedb; }
+    bool cable5 = false;                // a 5 A e-marker (or an armed spoof) was seen; false = none read or a 3 A one
+    std::uint8_t pdp_w = 0, epr_pdp_w = 0;   // Source_Capabilities_Extended's SPR / EPR PDP (0 = not read)
+    bool cable_5a() override { return cable5; }
+    const pd::SourceCaps* el = nullptr;   // the EPR list heard whole (the informational EPR_Get_Source_Cap answer)
+    const pd::SourceCaps* epr_list() override { return el; }
+    std::uint8_t ext_pdp_w(bool epr) override { return epr ? epr_pdp_w : pdp_w; }
     pd::Err ask_revision() override {
         if (rev_busy > 0) { --rev_busy; return pd::Err::Busy; }
         ++rev_asks;
@@ -1297,6 +1303,38 @@ void bare_epr_list_on_r33() {
     }
 }
 
+// USB PD R3.2 3.2.2 item 2a, 3.2.3 item 4a: a 100 W source whose every offer is 3 A, on a cable with no 5 A e-marker (none read, or a 3 A
+// one), has a Present PDP of 60 W: the EPR list's 20 V 5 A is not due. A 5 A e-marker brings it back. The 9 V Prog bar (Table 3.4, on the
+// Max PDP) is the revision's: a fail on R3.2 either way.
+void caps_on_a_cable_that_stops_at_3a() {
+    const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
+    for (const bool c5 : {false, true}) {
+        Sim m;
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
+        m.c.spec_rev = 2;
+        // The EPR list a source on a 3 A cable can send: the SPR objects, zero fill to 7, 28 V at 3 A, an EPR AVS of 100 W (in order on R3.2).
+        pd::SourceCaps el = m.c;
+        for (std::size_t i = el.num_pdos; i < 7; ++i) el.pdos[i] = pd::decode_pdo(0);
+        el.num_pdos = 7;
+        el.pdos[el.num_pdos++] = pd::decode_pdo((28000u / 50) << 10 | 300u);
+        el.pdos[el.num_pdos++] = pd::decode_pdo(0xD0000000u | (28000u / 100) << 17 | (15000u / 100) << 8 | 100u);
+        el.epr = true;
+        m.el = &el;
+        m.rmdo = rev(3, 2);
+        m.pdp_w = m.epr_pdp_w = 100;
+        m.cable5 = c5;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);
+        CHECK_EQ(e.agg(Check::PdpPps).worst, c5 ? 1 | 2 : 1);
+        CHECK_COND(verdict(e, Check::PdpEpr) == (c5 ? Verdict::Fail : Verdict::Pass));
+        CHECK_EQ(e.agg(Check::PdpEpr).worst, c5 ? 2 | 8 : 0);
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
+        CHECK_EQ(int(e.agg(Check::PdoOrder).b), 0x32);   // a pass carries the revision the verdicts were judged on
+    }
+}
+
 // The PDO order (USB PD R3.2 6.4.1.1): AVS after PPS fails only on a source that reports R3.2 or later, asked with one Get_Revision
 // before the first family when no RMDO was heard; with R3.1 or no answer it is a note (Unverified, no penalty).
 void pdo_order_on_the_source_revision() {
@@ -1959,6 +1997,7 @@ int main() {
     slow_pps_fall_keeps_the_old_guard();
     avs_sweep_and_caps_note();
     pdo_order_on_the_source_revision();
+    caps_on_a_cable_that_stops_at_3a();
     pps_without_avs_on_r33();
     bare_epr_list_on_r33();
     full_20mv_sweep_option();

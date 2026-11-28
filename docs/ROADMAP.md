@@ -1537,6 +1537,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   and the checklist, Running ends at 5 V with no reboot, Results 41 rows, a row opens Detail; Charger results lists the card with the S tail and
   a PD SPEC section; a Deep charger test on the same charger has no spec stage; a self-powered K2 reads START dim; heartbeat `stack_free`
   during Running (unverified).
+- **PD spec: 3 A cable ceiling on the EPR 5 A wants** (`k2/pdspec-cable3a`, host tests and ARM build only, **not HW verified**). A 100 W
+  source whose every offer is 3 A, on a cable with no 5 A e-marker, no longer fails `pdp_epr` `20V fixed want 5A` (USB PD R3.2 3.2.2 item
+  2a, 3.2.3 item 4a: Present PDP 60 W on a 3 A cable); a 5 A e-marker brings it back. `9V Prog barred` stays (Table 3.4 on the Max PDP).
+  The PDO order's "at" names the heard revision on a pass too (Python, web, site viewer; not the on-device detail). The EPR list of the
+  desk charger was not captured: if it lists a 28 V above 3 A the ceiling still holds (SPR part only). Open: whether the 9 V Prog bar should
+  stay a fail on a Managed port. Check on K2: the Baseus 140 W on an e-marker-less cable: `pdp_epr` passes, `pdp_pps` keeps the 9 V Prog fail.
 - **PD spec: PDO order check** (`k2/pdo-order`, 1ffc1225 on 7f4c1169, 2026-11-28; host tests and ARM build only, **not HW
   verified**; since `k2/pdspec-tool` the cell is check 1 of the tool's Caps group and the Deep stage that ran it is gone, so read "Deep run" below as Tools > PD Spec). New spec cell `pdo_order` (weight 3): the Source_Capabilities order of USB PD R3.2 6.4.1.1 / 6.5.18 (5 V first,
   type and voltage order, one AVS, no duplicates, the EPR layout). The SPR AVS listed after a PPS fails only when the source reports Revision
