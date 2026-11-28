@@ -108,6 +108,16 @@ inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
     });
 }
 
+// A word check's note: the soft bits alone name their finding; else "note, R3.x rule", the revision the named finding fails from (the
+// caps word's rev; the PDO order's AVS after PPS is R3.2).
+inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
+    const sc::Check c = static_cast<sc::Check>(check);
+    if (is_caps(check) && !(value & ~sc::caps_soft(c))) { put_word(s, check, value, b); return; }
+    const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value) : nullptr;
+    const unsigned rev = w && w->rev ? w->rev : 0x32u;
+    s.put(K2_P("note, R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put(K2_P(" rule"));
+}
+
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want

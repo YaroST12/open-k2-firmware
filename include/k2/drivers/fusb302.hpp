@@ -392,6 +392,7 @@ pd::Err request_revision();
 bool sink_soft_reset();
 // Source_Capabilities messages received since boot.
 std::uint32_t caps_count();
+bool caps_after_skedb();   // the live caps came after our Sink_Capabilities_Extended (AVS bit) on this attach
 // A charger-test legacy unit holds the line PD-silent (legacy_only(true)): a rescan changes nothing then.
 bool legacy_only_active();
 // Why sink_request() would answer Err::Busy right now (the same gates, in the same order); BusyWhy::None when it would not.

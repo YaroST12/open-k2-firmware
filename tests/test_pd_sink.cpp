@@ -1304,10 +1304,10 @@ int main() {
         CHECK_EQ(int(r.sink.status().epr_fail), 3);
         CHECK_STR(epr_fail_name(0), "cause unknown");
         CHECK_STR(epr_fail_name(1), "cable not EPR capable");
-        CHECK_STR(epr_fail_name(2), "source failed to supply VCONN");
-        CHECK_STR(epr_fail_name(3), "no EPR Capable bit in RDO");
-        CHECK_STR(epr_fail_name(4), "source unable now, retry");
-        CHECK_STR(epr_fail_name(5), "no EPR Capable bit in PDO");
+        CHECK_STR(epr_fail_name(2), "no VCONN from source");
+        CHECK_STR(epr_fail_name(3), "no EPR bit in RDO");
+        CHECK_STR(epr_fail_name(4), "source busy, retry");
+        CHECK_STR(epr_fail_name(5), "no EPR bit in PDO");
         CHECK_STR(epr_fail_name(9), "invalid reason");
         r.sink.trigger({0, 0, 0}, r.now); r.pump();      // a new attempt clears the old reason
         CHECK_EQ(int(r.sink.status().epr_fail), 0);
@@ -1469,6 +1469,29 @@ int main() {
         CHECK_EQ(int(r.sink.status().state), int(SinkState::Idle));
         r.run(2000);
         CHECK_EQ(r.sent.size(), 1u);
+    }
+    {   // caps_after_skedb: a Source_Capabilities after our SKEDB (the UGREEN re-announce above), the PD Spec Check's evidence that an
+        // R3.3 source no longer defers its SPR AVS APDO; a Hard Reset or a detach forgets it, Not_Supported never sets it.
+        Rig r;
+        const std::uint32_t w5 = (5000u / 50) << 10 | 300;
+        r.data(kDataSourceCap, w5);
+        CHECK_EQ(r.sink.caps_after_skedb(), false);
+        r.ctl(kCtlGetSinkCapExt);
+        CHECK_EQ(r.sink.caps_after_skedb(), false);   // the answer alone: no list after it yet
+        r.data(kDataSourceCap, w5);
+        CHECK_EQ(r.sink.caps_after_skedb(), true);
+        r.sink.on_hard_reset_rx(r.now);
+        CHECK_EQ(r.sink.caps_after_skedb(), false);
+        r.data(kDataSourceCap, w5);
+        CHECK_EQ(r.sink.caps_after_skedb(), false);
+        r.ctl(kCtlGetSinkCapExt); r.data(kDataSourceCap, w5);
+        CHECK_EQ(r.sink.caps_after_skedb(), true);
+        r.sink.detach();
+        CHECK_EQ(r.sink.caps_after_skedb(), false);
+        Rig n;
+        n.sink.set_sink_cap_ext_mode(SinkCapExtMode::NotSupported);
+        n.ctl(kCtlGetSinkCapExt); n.data(kDataSourceCap, w5);
+        CHECK_EQ(n.sink.caps_after_skedb(), false);
     }
     {   // NotSupported: control message type 16, no payload
         Rig r;

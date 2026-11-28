@@ -422,6 +422,18 @@ static void test_spec_ranges() {
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].a, 6u);
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].b, 9u);
     CHECK_EQ(dp::read_mi(sb).n, 1u);   // the K2's own skip (skip_to_tail) steps over the note's place to the tail
+    {   // The R3.3 PPS words ride the same value bits: "no SPR AVS" (4) failed, "no AVS yet" (8) a note; no format change.
+        ct::Evidence e2 = ev;
+        for (const int bits : {4, 8}) {
+            specsec::Cell& pc = e2.spec.cells[specsec::cell_index(sc::Check::PdpPps)];
+            pc = specsec::make_cell(bits == 4 ? sc::Verdict::Fail : sc::Verdict::Unverified, sc::Skip::None, bits == 4 ? 1 : 0,
+                                    specsec::quantize(sc::Unit::Count, bits));
+            const Decoded x = decode(run_build(deep_card(0), e2, none, steps, &ap));
+            CHECK_EQ(x.used, x.bits);
+            CHECK_EQ(x.cells[specsec::cell_index(sc::Check::PdpPps)].value, bits);
+            CHECK_EQ(x.cells[specsec::cell_index(sc::Check::PdpPps)].verdict, unsigned(bits == 4 ? sc::Verdict::Fail : sc::Verdict::Unverified));
+        }
+    }
     // The golden form 31 block for the tool readers (tests/test_k2_qr.py, deep.js); K2_DEEP_WRITE=1 rewrites it.
     std::string hex;
     for (const auto x : sb) { char h[3]; std::snprintf(h, sizeof h, "%02x", x); hex += h; }

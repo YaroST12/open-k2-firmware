@@ -646,13 +646,32 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     CHECK_EQ(skipped < n, true);
     if (skipped == n) return;
     picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
-    CHECK_STR(owned(4).c_str(), "5 6 15 16 17 23 ");
-    {
-        rl::RowTokens rt; rl::row_tokens(g, lines[skipped].row(), s, {}, rt);
+    CHECK_STR(owned(4).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "No offer" row's (user, 2026-11-28)
+    const auto row_words = [&](size_t line) {
+        rl::RowTokens rt; rl::row_tokens(g, lines[line].row(), s, {}, rt);
         std::string w;
         for (unsigned i = 0; i < rt.count; ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
-        CHECK_STR(w.c_str(), "QC2 QC3 EPR AVS");
+        return w;
+    };
+    CHECK_STR(row_words(skipped).c_str(), "QC2 QC3 EPR");
+    // the "No offer" row: the Epr / SPR AVS / EPR AVS placeholders, dim, never Skipped
+    size_t none = n;
+    for (size_t k = 0; k < n; ++k)
+        if (g.rows[lines[k].row()].kind == rl::CompactKind::Collapsed && g.rows[lines[k].row()].mv == 3) none = k;
+    CHECK_EQ(none < n, true);
+    if (none == n) return;
+    CHECK_STR(rl::row_label(g, lines[none].row()), "No offer");
+    picks.push_back(rl::collapsed_pick(g, lines[none].row(), s));
+    CHECK_STR(owned(5).c_str(), "5 6 15 ");
+    CHECK_STR(row_words(none).c_str(), "EPR AVS");
+    {
+        rl::RowTokens rt; rl::row_tokens(g, lines[none].row(), s, {}, rt);
+        for (unsigned i = 0; i < rt.count; ++i) CHECK_EQ(unsigned(rt.toks[i].tone), unsigned(rl::Tone::Dim));
+        CHECK_EQ(unsigned(rt.label_tone), unsigned(rl::Tone::Dim));
     }
+    CHECK_EQ(rl::never_offered(s[5]) && rl::never_offered(s[15]) && !rl::never_offered(s[23]) && !rl::never_offered(s[16]), true);
+    CHECK_STR(rl::verdict_word(s[5]), "NOT OFFERED");
+    CHECK_STR(rl::verdict_word(s[23]), "SKIP");
     for (size_t i = 0; i < s.size(); ++i) {
         size_t lines_of = 0;
         for (size_t k = 0; k < picks.size(); ++k) lines_of += rl::line_has(picks[k], s, i);
@@ -864,6 +883,15 @@ static void test_reach_says_what_the_source_delivered() {
 }
 // pattern pps-off-at-no-load: a range whose levels ended "needs load" never reads "not run" (that word is for a range nothing ran
 // on): the Results footer says why. Some levels passed first: the footer keeps the highest one that did.
+// A range line's footer: the reach first, then "pass/total pass" when both fit the 27-cell band; else the reach alone.
+static void test_range_footer_counts_follow_the_reach() {
+    CHECK_STR(rl::with_counts("PPS: 3.3-11V", 38, 39).c_str(), "PPS: 3.3-11V, 38/39 pass");
+    CHECK_STR(rl::with_counts("AVS: 9-15V", 3, 3).c_str(), "AVS: 9-15V, 3/3 pass");
+    CHECK_STR(rl::with_counts("EPR AVS: max 26V of 28V", 123, 456).c_str(), "EPR AVS: max 26V of 28V");   // the reach wins
+    CHECK_STR(rl::with_counts("PPS: peak 11.0V@11.0V", 38, 39).c_str(), "PPS: peak 11.0V@11.0V");
+    CHECK_EQ(rl::with_counts("PPS: 3.3-21V", 999, 999).len <= rl::kFooterChars, true);
+    CHECK_STR(rl::with_counts("PPS: 3.3-21V", 0, 0).c_str(), "PPS: 3.3-21V");   // no steps: no counts
+}
 static void test_reach_footer_says_needs_load_not_not_run() {
     const uint32_t pdo = 3248763456u;   // PPS 5-21V, slot 7
     for (const A a : {A::Pps, A::SprAvs, A::EprAvs}) {
@@ -1198,8 +1226,10 @@ static void test_absent_protocols_fold_into_one_row() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
     CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP UFCS");   // the words follow the plan's order (here: the fixture's)
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
-    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR AVS");   // then the PD placeholders no chip shows
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
+    CHECK_STR(chips(l, row_of(l, "No offer")).c_str(), "EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
+    CHECK_EQ(int(find(l, "No offer")->label_tone), int(rl::Tone::Dim));
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "QC2") == nullptr, true);
 }
@@ -1251,7 +1281,7 @@ static void test_wrap_breaks_between_chips_and_keeps_range_with_its_chip() {
     CHECK_EQ(l.tokens[lines[3].first].kind, rl::kKindPps); CHECK_EQ(l.tokens[lines[3].first].mv, 6);
     CHECK_EQ(l.tokens[lines[4].first].mv, 7);
     CHECK_EQ(lines[5].row, 2); CHECK_EQ(lines[5].count, 2); CHECK_EQ(lines[5].head, true);   // No reply: FCP UFCS
-    CHECK_EQ(n, 7);   // header, PD 2 + 1 + 1, No reply 1, Skipped 1
+    CHECK_EQ(n, 8);   // header, PD 2 + 1 + 1, No reply 1, Skipped 1, No offer 1
 }
 static void test_wrap_never_splits_a_glued_pair() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
@@ -2169,6 +2199,7 @@ int main() {
     test_a_legacy_chip_with_a_pass_and_a_fail_is_amber();
     test_reach_says_what_the_source_delivered();
     test_reach_footer_says_needs_load_not_not_run();
+    test_range_footer_counts_follow_the_reach();
     test_family_footer_words();
     test_family_footer_fits_the_band();
     test_reach_footer_names_the_floor();

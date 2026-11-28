@@ -162,23 +162,61 @@ const char* epr_detail_name(uint8_t d) {
     default: return nullptr;
     }
 }
+namespace {
+// explanation() feeds the Detail page's Reason row (16 cells of font 16, else 21 of font 12) and the Steps note: the short forms of
+// epr_detail_name() and name(Reason), whose long forms the log, the remote and the web keep. The verdict band names the item. The
+// Enter_Failed data has no short form: pd::epr_fail_name already fits (one wording everywhere).
+const char* epr_short(uint8_t d) {
+    switch (d) {
+    case kDetailMonitor36: return K2_P("over K2's 36V monitor");
+    case kDetailMonitor48: return K2_P("over K2's 48V monitor");
+    case kDetailMonitorOther: return K2_P("over the K2's monitor");
+    case kDetailEprOffered: return K2_P("offered, needs cable");
+    case kDetailEprWithheld: return K2_P("withheld: cable gate");
+    case kDetailNoChain: return K2_P("locked: no OEM chain");
+    case kDetailChainUnfinished: return K2_P("locked: chain stopped");
+    case kDetailCableCap: return K2_P("locked: 3A cable");
+    case kDetailVendorRefused: return K2_P("vendor not accepted");
+    case kDetailSourceReset: return K2_P("locked: source reset");
+    default: return epr_detail_name(d);
+    }
+}
+const char* short_name(Reason r) {
+    switch (r) {
+    case Reason::PdActive: return K2_P("PD on: use QC port");
+    case Reason::RevisionUntestable: return K2_P("can't force revision");
+    case Reason::EmptySelection: return K2_P("no test selected");
+    case Reason::UnsupportedOffer: return K2_P("unknown PDO layout");
+    case Reason::RebootRequest: return K2_P("reboot in request");
+    case Reason::RebootHandover: return K2_P("reboot in handover");
+    case Reason::ShutOff: return K2_P("source off: replug");
+    case Reason::CutRecovered: return K2_P("VBUS cut, recovered");
+    case Reason::PdGaveUp: return K2_P("PD gone before START");
+    case Reason::ClassAOnly: return K2_P("Class A: 12V max");
+    case Reason::WrongVoltage: return K2_P("wrong V, 5V contract");
+    case Reason::Loop: return K2_P("HID loop: 5V lock");
+    case Reason::PortCuts: return K2_P("port cuts at no load");
+    default: return name(r);
+    }
+}
+}  // namespace
 const char* explanation(const Step& s) {
     if (s.reason == Reason::RevisionUntestable) {
-        if (s.algorithm == Algorithm::Pd30Revision) return K2_P("No independent PD3.0 test");
-        if (s.algorithm == Algorithm::Pd31Revision) return K2_P("No independent PD3.1 test");
-        if (s.algorithm == Algorithm::Pd32Revision) return K2_P("No independent PD3.2 test");
+        if (s.algorithm == Algorithm::Pd30Revision) return K2_P("no own PD3.0 test");
+        if (s.algorithm == Algorithm::Pd31Revision) return K2_P("no own PD3.1 test");
+        if (s.algorithm == Algorithm::Pd32Revision) return K2_P("no own PD3.2 test");
     }
     const bool epr_row = s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs;
     // Every EPR skip names its cause (results page, card): the row's `detail` says which monitor ceiling (OverCap) or which
     // Enter_Failed data the source sent (EprRefused), see kDetailEprFail.
-    if (epr_row && s.reason == Reason::OverCap) return epr_detail_name(s.detail) ? epr_detail_name(s.detail) : K2_P("EPR: above the K2's monitor");
-    if (s.reason == Reason::NoOffer && s.pos) return K2_P("No allowed current at target");
+    if (epr_row && s.reason == Reason::OverCap) return epr_detail_name(s.detail) ? epr_short(s.detail) : K2_P("over the K2's monitor");
+    if (s.reason == Reason::NoOffer && s.pos) return K2_P("no current at target");
     if (epr_row && s.reason == Reason::CableLimit)
         return epr_detail_name(s.detail) && (s.detail == kDetailEprOffered || s.detail == kDetailEprWithheld || s.detail >= kDetailEprOfferedRefused)
-                   ? epr_detail_name(s.detail) : K2_P("EPR: cable not 50V 5A");
+                   ? epr_short(s.detail) : K2_P("EPR: cable not 50V 5A");
     if (epr_row && s.reason == Reason::NoOffer) return K2_P("EPR: not offered");
     if (s.reason == Reason::CableLimit) return K2_P("cable limit");   // a mode over the cable's current (a Xiaomi 6 A mode); 16-cell column
-    if (s.reason == Reason::EprRefused) return epr_detail_name(s.detail) ? epr_detail_name(s.detail) : K2_P("EPR: entry refused");
+    if (s.reason == Reason::EprRefused) return epr_detail_name(s.detail) ? epr_short(s.detail) : K2_P("EPR: entry refused");
     if (s.reason == Reason::LinesOpen) return kLinesOpenCell;
     if (s.reason == Reason::Capped) return K2_P("output capped");   // the Detail value column is 16 cells; name() is the long form
     if (s.reason == Reason::Floored) return K2_P("output floored");   // the reached floor is the row's measured_mv
@@ -186,7 +224,7 @@ const char* explanation(const Step& s) {
     if (s.reason == Reason::StepResolution) return s.detail ? K2_P("step resolution") : K2_P("steps ignored");
     if (s.reason == Reason::ProgCheck && s.detail) return progcheck::flag_text(s.detail);   // the first finding; caution_text counts the rest
     if (s.reason == Reason::NoContract) return K2_P("EPR: no PD contract");
-    if (s.reason == Reason::NotUnlocked) return epr_detail_name(s.detail) ? epr_detail_name(s.detail) : name(s.reason);
+    if (s.reason == Reason::NotUnlocked) return epr_detail_name(s.detail) ? epr_short(s.detail) : name(s.reason);
     if (s.reason == Reason::MiChain) {   // the 16-cell value column; the Xiaomi detail page spells the step out (mi_unlock::chain_text)
         switch (mi_unlock::chain_of(s.detail)) {
         case mi_unlock::Chain::NoSvid: return K2_P("no 0x2717 SVID");
@@ -198,11 +236,20 @@ const char* explanation(const Step& s) {
         }
         return name(s.reason);
     }
-    if (s.reason == Reason::NoOffer && s.algorithm == Algorithm::SprAvs) return K2_P("SPR AVS not advertised");
+    if (s.reason == Reason::NoOffer && s.algorithm == Algorithm::SprAvs) return K2_P("SPR AVS not offered");
     if (s.reason == Reason::NoOffer && s.algorithm == Algorithm::Pps) return K2_P("PPS not advertised");
     if (s.reason == Reason::UnsupportedOffer && s.avs)
-        return s.pos < 8 ? K2_P("EPR AVS in an SPR slot") : K2_P("SPR APDO in an EPR slot");
-    return name(s.reason);
+        return s.pos < 8 ? K2_P("EPR AVS in SPR slot") : K2_P("SPR APDO in EPR slot");
+    return short_name(s.reason);
+}
+const char* reason_words(const Step& s) {
+    if (s.reason != Reason::Request) return explanation(s);
+    if (s.group != Group::Pd) return fc::name(static_cast<fc::Fail>(s.detail));
+    if (s.detail >= 128) {   // the short forms of two long refusal names
+        const auto e = static_cast<pd::Err>(s.detail - 128);
+        return e == pd::Err::NoCaps ? K2_P("no source caps") : e == pd::Err::BadChoice ? K2_P("PDO has no current") : pd::err_name(e);
+    }
+    return pd::result_name(static_cast<pd::SinkResult>(s.detail));
 }
 size_t caution_text(const Step& s, std::span<char> out) {
     if (out.empty()) return 0;

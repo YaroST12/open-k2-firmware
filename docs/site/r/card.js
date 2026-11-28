@@ -73,13 +73,13 @@ var K2Card = (function () {
     "live sink attached", "busy", "PDO advertises no current"];
   var SINK_RESULTS = ["none", "ok", "rejected", "source busy", "timeout", "no GoodCRC", "hard reset", "soft reset",
     "dropped to 5V", "over the cap", "EPR refused", "bad choice"];
-  var EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "source failed to supply VCONN",
-    139: "no EPR Capable bit in RDO", 140: "source unable now, retry", 141: "no EPR Capable bit in PDO", 142: "invalid reason", 143: "invalid reason",
+  var EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
+    139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",
     144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor", 146: "EPR: above the K2's monitor",
     147: "EPR offered: needs EPR cable", 148: "EPR list withheld: cable-gated",
     149: "cause unknown", 150: "cable not EPR capable",
-    151: "source failed to supply VCONN", 152: "no EPR Capable bit in RDO",
-    153: "source unable now, retry", 154: "no EPR Capable bit in PDO",
+    151: "no VCONN from source", 152: "no EPR bit in RDO",
+    153: "source busy, retry", 154: "no EPR bit in PDO",
     155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
     158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"};
   // VID -> vendor name: vendors.js, generated from tools/vendors.csv (the firmware's table too); a script tag in the page.

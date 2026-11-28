@@ -32,14 +32,14 @@ var K2Proto = (function () {
   var SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
                       "aborted", "over-cap", "epr-failed", "bad-choice"];
   // Step.detail of an EPR skip (charger_test.hpp kDetailEprFail / kDetailMonitor*), above 128 + pd::Err
-  var EPR_DETAILS = { 136: "cause unknown", 137: "cable not EPR capable", 138: "source failed to supply VCONN",
-                      139: "no EPR Capable bit in RDO", 140: "source unable now, retry", 141: "no EPR Capable bit in PDO", 142: "invalid reason", 143: "invalid reason",
+  var EPR_DETAILS = { 136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
+                      139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",
                       144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor",
                       146: "EPR: above the K2's monitor", 147: "EPR offered: needs EPR cable",
                       148: "EPR list withheld: cable-gated",
                       149: "cause unknown", 150: "cable not EPR capable",
-                      151: "source failed to supply VCONN", 152: "no EPR Capable bit in RDO",
-                      153: "source unable now, retry", 154: "no EPR Capable bit in PDO",
+                      151: "no VCONN from source", 152: "no EPR bit in RDO",
+                      153: "source busy, retry", 154: "no EPR bit in PDO",
                       155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                       158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)" };
   var ID_STATES = ["idle", "running", "done", "aborted"];
@@ -1773,12 +1773,17 @@ var K2Proto = (function () {
     return PDSPEC_ORDER_OK;
   }
   // The caps power rules' findings (result.hpp kCapsWords): [key, bit, unit of '#' (b: V whole volts, A 50 mA steps, W whole watts;
-  // "" = no '#'), text]; the lowest set bit names the value, none reads PDSPEC_CAPS_PASS.
+  // "" = no '#'), text, the first PD revision it fails on (major << 4 | minor; 0 = never, a note)]; the lowest set bit names the
+  // value, none reads PDSPEC_CAPS_PASS.
   var PDSPEC_CAPS_WORDS = [
-    ["pdp_fixed", 1, "V", "no # fixed"], ["pdp_fixed", 2, "A", "max I want #"], ["pdp_fixed", 4, "V", "# not allowed"], ["pdp_fixed", 8, "V", "# optional"],
-    ["pdp_avs", 1, "", "no 15V fixed"], ["pdp_avs", 2, "V", "max V want #"], ["pdp_avs", 4, "A", "9-15V want #"], ["pdp_avs", 8, "A", "15-20V want #"],
-    ["pdp_pps", 1, "V", "# Prog barred"], ["pdp_pps", 2, "A", "max I want #"],
-    ["pdp_epr", 1, "", "no 20V fixed"], ["pdp_epr", 2, "", "20V fixed want 5A"], ["pdp_epr", 4, "", "no 20V Prog"], ["pdp_epr", 8, "W", "AVS PDP want #"]];
+    ["pdp_fixed", 1, "V", "no # fixed", 0x32], ["pdp_fixed", 2, "A", "max I want #", 0x32], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
+    ["pdp_fixed", 8, "V", "# optional", 0],
+    ["pdp_avs", 1, "", "no 15V fixed", 0x32], ["pdp_avs", 2, "V", "max V want #", 0x32], ["pdp_avs", 4, "A", "9-15V want #", 0x32],
+    ["pdp_avs", 8, "A", "15-20V want #", 0x32],
+    ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "max I want #", 0x32], ["pdp_pps", 4, "", "no SPR AVS", 0x33],
+    ["pdp_pps", 8, "", "no AVS yet", 0],
+    ["pdp_epr", 1, "", "no 20V fixed", 0x32], ["pdp_epr", 2, "", "20V fixed want 5A", 0x32], ["pdp_epr", 4, "", "no 20V Prog", 0x32],
+    ["pdp_epr", 8, "W", "AVS PDP want #", 0x32]];
   var PDSPEC_CAPS_PASS = "fits PDP";
   var PDSPEC_CAPS_KEYS = { pdp_fixed: 1, pdp_avs: 1, pdp_pps: 1, pdp_epr: 1 };
   // A caps rule's finding in the K2's words (spectext::put_word); b undefined: the want is not known ("?").
@@ -1787,6 +1792,14 @@ var K2Proto = (function () {
     if (!w) return PDSPEC_CAPS_PASS;
     var want = b === undefined || b === null ? "?" : w[2] === "A" ? String(Math.floor(b / 20)) + (b % 20 ? "." + String((b % 20) * 5).padStart(2, "0").replace(/0$/, "") : "") : String(b);
     return w[3].replace("#", want + w[2]);
+  }
+  // Why a word check's finding is a note (spectext::put_note): the PD revision the named finding fails from (a caps word's 5th entry;
+  // the PDO order's AVS after PPS is R3.2), or a soft finding that is a note at every revision (5th entry 0).
+  function pdSpecNoteText(key, bits) {
+    var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && (bits & x[1]); })[0];
+    if (w && w[4] === 0) return "a note at every revision";
+    var rev = w ? w[4] : 0x32;
+    return "a fail from PD R" + (rev >> 4) + "." + (rev & 15) + " on";
   }
   // The checks that read in words: the PDO order and the caps power rules (pdspec::word_check).
   function pdSpecWordCheck(key) { return key === "pdo_order" || !!PDSPEC_CAPS_KEYS[key]; }
@@ -2041,7 +2054,7 @@ var K2Proto = (function () {
       if (pdSpecWordCheck(c.key)) {   // a finding in words (tools/charger_summary.py _spec_cell_lines)
         var at = c.at_text ? " at " + c.at_text : "";
         if (c.verdict === "fail") out.push(indent + c.label + ": FAIL, " + c.value_text + at);
-        else if (c.verdict === "unverified") out.push(indent + c.label + ": note, " + c.value_text + at + " (a fail from PD R3.2 on)");
+        else if (c.verdict === "unverified") out.push(indent + c.label + ": note, " + c.value_text + at + " (" + pdSpecNoteText(c.key, c.value) + ")");
         return;
       }
       var kept = c.limit_text ? " (limit " + c.limit_text + ", " + c.count + " measured)" : "";   // the detail form, when the device kept it
@@ -2597,7 +2610,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
   };

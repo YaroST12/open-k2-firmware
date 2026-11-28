@@ -1918,6 +1918,7 @@ const pd::oppo::Result& oppo_result() { return sink().oppo_result(); }
 bool answers_sop() { return sink().answers_sop(); }
 const pd::PpsAnswer& pps_answer() { return sink().pps_answer(); }
 std::uint32_t caps_count() { return g_caps_count; }
+bool caps_after_skedb() { return sink().caps_after_skedb(); }
 bool legacy_only_active() { return g_legacy_only; }
 
 pd::BusyWhy busy_why() {

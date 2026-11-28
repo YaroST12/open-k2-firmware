@@ -92,10 +92,10 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
 | `pps_track`, `avs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
 | `source_reset` | Hard Resets from the source that were not due | 0 |
-| `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order") |
+| `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order"); from a reported R3.3 an EPR list with no EPR object needs no padding and no EPR AVS (R3.3 6.5.18) |
 | `pdp_fixed` | the fixed PDOs against the Port PDP, once at the start | USB PD R3.2 Table 3.1 / 3.2 / 3.3 and 3.2.5.1: every required voltage offered at its minimum current, no fixed voltage the PDP has no place for (see "Caps power rules") |
 | `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
-| `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable |
+| `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable; from a reported R3.3 also the SPR AVS APDO beside it (R3.3 3.2.5.2 item 2) and R3.3's Table 3.4 / 3.5 relaxations |
 | `pdp_epr` | the EPR caps (when the sink holds them) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
 
 A check is judged per measurement and aggregated: count, fails, and the worst value with the limit it was judged against and where it
@@ -187,7 +187,7 @@ allowed before PD R3.3", "PPS + AVS present", "AVS without PPS" or "no PPS, no A
 the blob.
 
 **PDO order** (`pdo_order`, weight 3; `pdo_order()` in `plan.hpp`, a pure function over the two lists). Rules of USB PD R3.2
-6.4.1.1 / 6.5.18: vSafe5V fixed first; the type order fixed, battery, variable, SPR AVS, PPS; fixed and PPS by ascending maximum voltage, battery
+6.4.1.1 / 6.5.18 (R3.3: an EPR list with no EPR object needs no padding and no EPR AVS; judged again on the source's answer): vSafe5V fixed first; the type order fixed, battery, variable, SPR AVS, PPS; fixed and PPS by ascending maximum voltage, battery
 and variable by ascending minimum; no duplicate object and at most one SPR AVS; in the EPR list, the EPR objects from position 8 with the SPR part zero-filled up to
 it, fixed 28 / 36 / 48 V ascending, then at most one EPR AVS. The check's value is the finding bits (`kOrd*` in `result.hpp`: AVS
 after PPS 1, vSafe5V not first 2, type out of order 4, voltage out of order 8, duplicate 16, EPR part 32; 0 = in order), `a` the
@@ -227,9 +227,30 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
 Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above); the lowest bit set names the cell
 (the grid, the detail's Worst, the footer), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
 whole watts). No bit set reads `fits PDP`. The optional-voltage bit (8, `caps_soft`) is the highest of `pdp_fixed`: on R3.2 it alone
-gives hi = 8 (value <= hi passes, a note), any other bit gives hi = 0. All four are R3.2 rules, gated like the order: from a source reporting Revision 3.2 or
-later a finding fails, else it is a note (unverified, no penalty; footer "AVS PDP: note, R3.2 rule"). They take part in the one
-Get_Revision the order check may send. Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
+gives hi = 8 (value <= hi passes, a note), any other bit gives hi = 0. Each word names the first revision that makes it a fail (`CapsWord::rev`; 0 = a note at every revision, `caps_soft`): from a
+source reporting that revision or later a finding fails, else it is a note (unverified, no penalty; the footer names the word's own
+revision, "AVS PDP: note, R3.2 rule", "PPS PDP: note, R3.3 rule"; host tools: "(a fail from PD R3.3 on)", "(a note at every
+revision)"). They take part in the one Get_Revision the order check may send; a list with PPS and no SPR AVS asks too.
+
+**USB PD R3.3 V1.0** (Oct 2026; host-tested, not HW verified). Rules the K2 judges from a source that reports Revision 3.3 or later
+(`rev_at_least(rev, 0x33)` in `plan.hpp`; with no Revision heard the R3.2 set stands, every finding a note):
+
+- PPS needs the SPR AVS APDO (3.2.5.2 item 2): `pdp_pps` bit 4 `no SPR AVS`, a fail from R3.3. R3.3 3.2.4 item 3 lets a source
+  leave the SPR AVS out of its first Source_Capabilities until it has read the sink's Sink_Capabilities_Extended (Sink Modes AVS
+  bit), and then Shall include it. So the fail needs evidence: the live list came after the K2 answered a Get_Sink_Cap_Extended with
+  its SKEDB (AVS bit set; `pd::Sink::caps_after_skedb()`, cleared by a Hard Reset or a detach). Without it the finding is bit 8
+  `no AVS yet`, a note at every revision. Below R3.3 nothing is set: the caps note "PPS without AVS: allowed before PD R3.3" says it.
+- Relaxed on R3.3: a 9 V Prog at exactly 45 W (Table 3.4 row 27 < x <= 45 W); a 9 V Prog above 45 W and a 15 V Prog at 60 W and up
+  are not judged (Table 3.5 allows them on a port whose Guaranteed PDP is under its Max PDP, which the caps do not tell); the PPS
+  current passes on either basis, the Max PDP or the Port Reported PDP (Table 3.4 note 1, the largest fixed PDO in whole watts); a
+  missing 15 V / 20 V fixed PDO at a Present PDP of 15-27 W is not judged (Table 3.2 note 4: required of an EPS only); an EPR list with
+  no EPR object at all is in order (6.5.18 items 2-3, 3.2.5.3: a 100 W EPR source may stay at 20 V).
+- Optional fixed voltages stay a note at every revision (R3.2 3.2.5.1; R3.1 10.2.3.1 already bars them on an EPR source).
+- Not judged (candidates): SPR AVS required of every EPS (Table 3.1 note 3; the K2 cannot tell an EPS from the caps), the Fixed
+  PDO power order (3.2.1 item 2, a R3.2 rule not yet checked), the first caps' 5 V current against Rp (3.2.1 item 5), the periodic
+  Source_Capabilities of the Update Capabilities ECN, tSrcTransition and the transition-requirement ECNs (timing), Source_Info PDP
+  fields, Source_Capabilities_Extended required of a source with batteries (Get_Source_Cap_Extended answer), the EPR AVS minimum
+  voltage field widened to bits 16..8. Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
 judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
 
 Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS

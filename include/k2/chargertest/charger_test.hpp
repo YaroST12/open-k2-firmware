@@ -580,6 +580,9 @@ pd::SourceCaps nominal_caps();
 // (caps.valid false) it plans the nominal one, so the count still scales with the depth.
 unsigned planned_tests(const pd::SourceCaps&, Options, Input);
 const char* explanation(const Step&);
+// The words of a step's Reason (the Detail page's Reason row, the Steps note): explanation(), or on a failed Request the engine's
+// own name (fc::Fail, pd::Err, pd::SinkResult). Every result fits 21 cells (test_ui_no_truncation).
+const char* reason_words(const Step&);
 // The short word for a LinesOpen row in a 16-cell value column (explanation, the card's Why); name(Reason::LinesOpen) is the full cause.
 inline constexpr const char* kLinesOpenCell = K2_P("lines open");
 // The step-walk caution's note, "steps 100mV, not 20mV" (the mean move, rounded to 10 mV from 50 up, then the nominal step) or
