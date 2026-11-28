@@ -120,6 +120,7 @@ std::uint8_t PdSpecSession::ext_pdp_w(bool epr) {
     const pd::SourceCapsExt& x = fusb302::ext().caps_ext;
     return x.valid ? (epr ? x.epr_pdp_w : x.pdp_w) : 0;
 }
+bool PdSpecSession::caps_after_skedb() { return fusb302::caps_after_skedb(); }
 bool PdSpecSession::cable_5a() {
     const auto& p = fusb302::physical_cable();
     return (p.observed && p.max_ma >= 5000) || (emk_spoof::active() && ctcable::facts(emk_spoof::scratch_record()).max_ma >= 5000);

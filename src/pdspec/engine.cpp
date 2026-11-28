@@ -39,7 +39,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     mask_ = families ? families : kAllFamilies;
     // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
     phase_t_ = now_ms;
-    if (((order_.bits & kOrdAvsPps) || caps_rules_now().any()) && !env_->source_revision().valid && env_->caps().spec_rev >= 2) ph_ = Ph::Revision;
+    // PPS without AVS asks too: from a reported R3.3 it is a finding (caps_rules), below it the caps note.
+    if (((order_.bits & kOrdAvsPps) || caps_rules_now().any() || note_ == CapsNote::PpsNoAvs) && !env_->source_revision().valid &&
+        env_->caps().spec_rev >= 2)
+        ph_ = Ph::Revision;
     else judge_order();
     return StartResult::Ok;
 }
@@ -817,11 +820,13 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
 }
 
 CapsRules Engine::caps_rules_now() {
-    return caps_rules({&env_->caps(), env_->epr_list(), env_->ext_pdp_w(false), env_->ext_pdp_w(true), env_->cable_5a()});
+    return caps_rules({&env_->caps(), env_->epr_list(), env_->ext_pdp_w(false), env_->ext_pdp_w(true), env_->cable_5a(),
+                       env_->source_revision(), env_->caps_after_skedb()});
 }
 
 void Engine::judge_order() {
     const pd::Revision rev = env_->source_revision();
+    order_ = pdo_order(env_->caps(), env_->epr_list(), rev_at_least(rev, 0x33));   // R3.3 relaxed the EPR layout: judged on the answer
     meas(Check::PdoOrder, order_meas(order_, rev));
     const CapsRules r = caps_rules_now();
     for (std::size_t i = 0; i < kCapsChecks; ++i) {

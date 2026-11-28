@@ -158,6 +158,9 @@ public:
     // The caps power rules: Source_Capabilities_Extended's SPR / EPR PDP (0 = not read) and whether the source saw a 5 A cable.
     virtual std::uint8_t ext_pdp_w(bool epr) { (void)epr; return 0; }
     virtual bool cable_5a() { return false; }
+    // The live Source_Capabilities came after the K2 answered the source's Get_Sink_Cap_Extended with its SKEDB (AVS bit set) on this
+    // attach: an R3.3 source has no reason left to defer its SPR AVS APDO (USB PD R3.3 3.2.4 item 3).
+    virtual bool caps_after_skedb() { return false; }
     // The transition capture: arm and trigger now with a post window of post_us (false = no capture: busy or no monitor), frozen yet,
     // the PD edges from its markers, the analysis of the frozen window, and release.
     virtual bool capture_start(std::uint32_t post_us) = 0;
