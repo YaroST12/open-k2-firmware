@@ -854,7 +854,7 @@ void Engine::judge_order() {
 
 // The SCEDB the caps power rules need: asked at the stage start, again after each unanswered kSceMs (a Busy sink is retried for kBusyMs, as
 // every ask here), kSceAttempts at most, then judged on what is known: a SCEDB still missing reads "no SCE" (caps_rules sce_lost).
-// A source that cannot be asked (a PD 2.0 list, an Env with no way to ask) is judged on the PDOs as before.
+// BadChoice (the link is PD 2.0 or the Env has no way to ask) has no SCEDB to ask for: judged on the PDOs as before; any other refusal reads "no SCE".
 void Engine::sce_poll(std::uint32_t now) {
     if (!env_->sce_heard()) {
         if (!due(now, sce_due_)) return;   // the last ask's answer window is open
@@ -864,6 +864,8 @@ void Engine::sce_poll(std::uint32_t now) {
             if (e == pd::Err::Busy) {
                 if (now - sce_due_ <= kBusyMs) return;
                 sce_tried_ = true;   // the sink never freed up: nothing was heard
+            } else if (e != pd::Err::BadChoice) {
+                sce_tried_ = true;   // refused outright: nothing was heard either, never a silent fall back to the PDOs
             }
         }
     }

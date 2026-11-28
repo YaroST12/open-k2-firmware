@@ -160,7 +160,7 @@ public:
     // The SCEDB was heard on this attach, and one Get_Source_Cap_Extended through the sink's guards (Ok = queued; the default refuses, as
     // does a PD 2.0 source: no SCEDB to ask for). The stage asks until it is heard, a few times (kSceAttempts).
     virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
-    virtual pd::Err ask_sce() { return pd::Err::NoCaps; }
+    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
     virtual bool cable_5a() { return false; }
     // The live Source_Capabilities came after the K2 answered the source's Get_Sink_Cap_Extended with its SKEDB (AVS bit set) on this
     // attach: an R3.3 source has no reason left to defer its SPR AVS APDO (USB PD R3.3 3.2.4 item 3).

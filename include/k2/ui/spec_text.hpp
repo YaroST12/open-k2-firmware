@@ -91,6 +91,7 @@ static_assert([] {
         if (!fits_px_p(kSmallAdvPx, w.text, (208 - kit::kKvValueX - 4) - kSmallAdvPx * (caps_unit_cells(w.unit) - 1))) return false;
     return fits_px_p(kSmallAdvPx, sc::kCapsPass, 208 - kit::kKvValueX - 4);
 }(), "a caps rule finding is wider than the Detail value box");
+static_assert(fits_px_p(kSmallAdvPx, K2_P("PDP 100W, no SCE"), 208 - kit::kKvValueX - 4), "the caps limit text is wider than the Detail value box");
 // The finding in words: the PDO order's name, or a caps rule's words with b in place of '#' ("15-20V want 5A"), "fits PDP" when none.
 inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
     if (!is_caps(check)) { s.put(sc::order_name(value)); return; }
@@ -214,7 +215,7 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
                 s.put_u32(c.n);
                 // A caps check failed on a judged bit that names the cell; its always-note bit (an optional voltage) is listed here.
                 const std::int32_t soft = is_caps(check) ? sc::caps_soft(static_cast<sc::Check>(check)) : 0;
-                if ((c.value & soft) && (c.value & ~soft)) s.put(K2_P(", 1 note"));
+                if ((c.value & soft) && (c.value & ~soft & ~sc::kCapsNoSce)) s.put(K2_P(", 1 note"));
             }
             else { s.put(measured ? "-" : "0"); color = kDim; }   // a skipped or not-yet-seen check counts nothing: dim like its siblings
             return;

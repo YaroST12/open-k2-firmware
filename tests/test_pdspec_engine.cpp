@@ -381,10 +381,11 @@ struct Sim final : Env {
     // Source_Capabilities_Extended: sce_can = Get_Source_Cap_Extended can be asked (off = the Env's default refusal), Busy refusals first,
     // the first sce_lose asks get no answer, then the PDP sce_answer_w is heard at once; sce_ask_rev = the revision asks made before the last one.
     bool sce_can = false;
+    pd::Err refuse = pd::Err::BadChoice;   // what a Sim that cannot ask answers (the Env default: nothing to ask)
     int sce_asks = 0, sce_busy = 0, sce_lose = 0, sce_ask_rev = -1, sce_ask_reqs = -1;
     std::uint8_t sce_answer_w = 0;
     pd::Err ask_sce() override {
-        if (!sce_can) return pd::Err::NoCaps;
+        if (!sce_can) return refuse;
         if (sce_busy > 0) { --sce_busy; return pd::Err::Busy; }
         ++sce_asks;
         sce_ask_rev = rev_asks;
@@ -1565,6 +1566,18 @@ void caps_rules_ask_the_scedb() {
         CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
         drive(m, e);
         CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
+    }
+    {   // A refusal that is not "nothing to ask" (no caps, ...): nothing was heard, so "no SCE", not the PDOs' PDP
+        Sim m;
+        xiaomi(m);
+        m.sce_can = false;
+        m.refuse = pd::Err::NoCaps;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.sce_asks, 0);
+        CHECK_COND((e.agg(Check::PdpFixed).worst & kCapsNoSce) != 0);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 60 | 0x200);
     }
     {   // Cancelled while the SCEDB is awaited: judged at the stop as "no SCE"
         Sim m;

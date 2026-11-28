@@ -468,6 +468,36 @@ static void test_caps_rule_words() {
         std::uint16_t col = 0;
         spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
         CHECK_COND(lim.view() == "PDP 60W, no SCE");
+        // it survives both wire forms (the journal's records) and the finding reads the same
+        std::array<std::uint8_t, specsec::kWireBytes> w{};
+        std::array<std::uint8_t, specsec::kDetailBytes> dw{};
+        std::array<std::uint8_t, specsec::kDetailTailBytes> tw{};
+        specsec::to_wire(r, w); specsec::to_detail_wire(r, dw); specsec::to_detail_tail_wire(r, tw);
+        specsec::Result back;
+        CHECK_COND(specsec::from_wire(w.data(), w.size(), back));
+        CHECK_COND(specsec::from_detail_wire(dw.data(), dw.size(), back));
+        CHECK_COND(specsec::from_detail_tail_wire(tw.data(), tw.size(), back));
+        CHECK_COND(back.same(r));
+        StrBuf<24> lim2, cnt, shown_v;
+        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], lim2, col);
+        CHECK_COND(lim2.view() == "PDP 60W, no SCE");
+        spectext::detail_value(3, static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], cnt, col);
+        CHECK_COND(cnt.view() == "1");   // the flag is no extra note
+        std::string_view shown2;
+        StrBuf<20> t2;
+        spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], t2, shown2);
+        CHECK_COND(shown2 == "15-20V want 5A");
+    }
+    {   // a soft finding beside the flag: the flag is not "1 note" either
+        sc::Agg a;
+        a.add(sc::Kind::Max, {8 | sc::kCapsNoSce, 0, 60 | 0x200, sc::kCapsNote, 0, 0});
+        std::array<sc::Agg, sc::kChecks> agg{};
+        agg[static_cast<std::size_t>(sc::Check::PdpPps)] = a;
+        const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
+        StrBuf<24> cnt;
+        std::uint16_t col = 0;
+        spectext::detail_value(3, static_cast<int>(sc::Check::PdpPps), r.cells[specsec::kCells - 2], cnt, col);
+        CHECK_COND(cnt.view() == "1");
     }
 }
 

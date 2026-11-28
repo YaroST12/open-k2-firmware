@@ -275,7 +275,7 @@ revision)"; a lost SCEDB: "no SCE"). They take part in the one Get_Revision the 
   voltage field widened to bits 16..8. Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
 judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
 
-Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS
+Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`, the rules alone: in a run a source that answers no Get_Source_Cap_Extended reads these findings as notes, "no SCE"): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS
 5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V optional` (PDO 3, a fail from R3.2), `9V Prog barred` (PDO 6), `15-20V want 5A` (PDO 7). UGREEN 65 W
 (SCEDB 65 W): fixed and AVS fit, `9V Prog barred` (PDO 5). Anker 60 W (PPS 3.3-16 V 3 A): `15V Prog barred` (PDO 5). A 140 W EPR
 brick (5/9/12/15 V, 20 V 5 A, PPS 5-11 / 5-21 V 5 A, EPR 28 V 5 A, EPR AVS 140 W): `12V optional` (an EPR source, a fail from R3.2), `9V Prog
