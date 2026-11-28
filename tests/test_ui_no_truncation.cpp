@@ -29,6 +29,8 @@
 #include "k2/chargertest/oem_watts.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/pd/emrec.hpp"
+#include "k2/ui/run_layout.hpp"
+#include <set>
 #include <string>
 #include <cstdio>
 #include <cstring>
@@ -947,6 +949,40 @@ void test_reason_words() {
     trunc::context("");
 }
 
+// The charger-test Detail page's Reason row (ct::explanation, and the engine's names on a failed Request): every word any step can
+// carry fits the value column whole (runlay::kDetailValuePx at font 16, else 21 cells of font 12), in every rotation (the body is 208 px wide in all four). Before 2026-11-28 the row
+// cut "EPR: cable not 50V 5A" to "EPR: cable no...".
+void test_detail_reason_words() {
+    trunc::context("detail reason");
+    std::set<std::string> bad;
+    unsigned shapes = 0;
+    const auto check = [&](const char *packed) {
+        if (!packed) return;
+        char d[64];
+        const std::string t(k2::strpack::unpack(packed, d));
+        ++shapes;
+        if (!fits_px(kSmallAdvPx, t, runlay::kDetailValuePx) && !fits_px(kLabelAdv, t, runlay::kDetailSmallCells * kLabelAdv)) bad.insert(t);
+    };
+    for (unsigned r = 0; r <= static_cast<unsigned>(ct::Reason::LinesOpen); ++r)
+        for (unsigned a = 0; a < static_cast<unsigned>(ct::Algorithm::Count); ++a)
+            for (unsigned det = 0; det < 256; ++det)
+                for (const uint8_t pos : {uint8_t(0), uint8_t(3), uint8_t(9)})
+                    for (const bool avs : {false, true}) {
+                        ct::Step s;
+                        s.reason = static_cast<ct::Reason>(r);
+                        s.algorithm = static_cast<ct::Algorithm>(a);
+                        s.group = ct::group(s.algorithm);
+                        s.detail = static_cast<uint8_t>(det);
+                        s.pos = pos;
+                        s.avs = avs;
+                        check(ct::reason_words(s));
+                    }
+    for (const auto &t : bad) std::printf("detail reason too long (%zu cells): \"%s\"\n", t.size(), t.c_str());
+    CHECK_EQ(bad.size(), 0u);
+    CHECK_EQ(shapes > 1000, true);
+    trunc::context("");
+}
+
 // How far a PPS / AVS range got: the Results footer reads "<row label>: <reach_footer>" (27 cells) and the Detail page's value
 // column holds 16 cells. Swept over every 0.1 V ceiling of the ranges a source advertises (integer-volt maxima, as the PDOs are).
 void test_reach_words() {
@@ -1063,6 +1099,7 @@ int main() {
     test_home_no_meter();
     test_whos_attached();
     test_reason_words();
+    test_detail_reason_words();
     test_reach_words();
     test_builtin_cables();
     test_resume_words();

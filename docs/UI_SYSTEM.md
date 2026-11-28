@@ -466,7 +466,7 @@ Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.p
 | Value colour | `kText`; the unit colour for a measured value; `kCaution` for the abnormal row; `kDim` or `kFaint` for `--` |
 | Settable row | `kv_row_sel`: a row the cursor can stand on. Focused, it takes the RowList focus look (`kFocusFill` ground, the 3 px `kFocusBar` when the theme has one, else the on-focus inks); OK changes its value in place, the strip says `Change` and the footer explains the value. A choice of a few words is a SegmentedControl instead (below) |
 | Repaints | one row (224 x 25) when its key, value, colour or focus changes |
-| Seen in | `b_ct_review.png` (x72: Tests, Spoof; the Level choice under them is a SegmentedControl since 2026-11-16), `b_ct_detail.png` (x92: Target, Measured, Window, Reason, Header or Mode, Scope) |
+| Seen in | `b_ct_review.png` (x72: Tests, Spoof; the Level choice under them is a SegmentedControl since 2026-11-16), `b_ct_detail.png` (x76: Target, Measured, Window, Reason, Header or Mode, Scope; 16 cells of font 16, a Reason past them in font 12, 21 cells, `ct::reason_words` short forms, 2026-11-28) |
 
 **SegmentedControl: `kit::draw_segmented`** (user decision 2026-11-16: the Review step's Level must obviously be a control).
 

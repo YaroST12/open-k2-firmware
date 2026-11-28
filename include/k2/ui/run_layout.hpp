@@ -17,6 +17,12 @@
 namespace k2::runlay {
 
 inline constexpr int16_t kW = 208, kH = 240;
+// The Detail page's KvTable (not Running, shared with its tests): the value column from x76, 16 cells of font 16; a Reason that
+// does not fit them reads in font 12 (21 cells, the step chip's rule), and every reason fits that (test_ui_no_truncation).
+inline constexpr int16_t kDetailValueX = 76;
+inline constexpr uint8_t kDetailValueCells = 16, kDetailSmallCells = 21;
+inline constexpr int kDetailValuePx = kDetailValueCells * 8;   // font 16 advance
+static_assert(kDetailSmallCells * 6 <= kDetailValuePx && kDetailValueX + kDetailValuePx <= kW, "the Detail value column: x76..203 in either font");
 inline constexpr int16_t kStripY = 3, kBarY = 22, kBarH = 3;
 inline constexpr int16_t kMargin = 6;   // the run strip's text keeps 6 px from the body's edges
 // The column rule and the two columns.

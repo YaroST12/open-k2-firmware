@@ -207,12 +207,7 @@ unsigned entries(uint32_t mask) {
 // The footer's words for a D+/D- row skipped because the lines read open: both causes (a one-sided plug, a charge-only cable) in the footer's cells.
 constexpr std::string_view kLinesOpenFooter = "Open: flip or data cable";   // k2-plain: size() checked below
 static_assert(kLinesOpenFooter.size() <= static_cast<size_t>(kFooterCells), "the lines-open footer is wider than the footer line");
-const char* detail_name(const ct::Step& s) {
-    if (s.reason != ct::Reason::Request) return ct::explanation(s);
-    if (s.group != ct::Group::Pd) return fc::name(static_cast<fc::Fail>(s.detail));
-    return s.detail >= 128 ? pd::err_name(static_cast<pd::Err>(s.detail - 128)) :
-                            pd::result_name(static_cast<pd::SinkResult>(s.detail));
-}
+const char* detail_name(const ct::Step& s) { return ct::reason_words(s); }
 // A skipped or never-run step measured nothing worth showing: the voltage it carries is the source's idle level, not a reading.
 bool measured_shown(const ct::Step& s) {
     return s.measured_mv && s.verdict != ct::Verdict::Skip && s.verdict != ct::Verdict::Pending;
@@ -2602,7 +2597,9 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             if (result_layout::deviates(s, view)) { StrBuf<16> off; put_off(off, view, s); row_note_.put(": ").put(off.view()); }
             else if (walk) row_note_.put(": ").put(wk);
             else if (caution || (!listing && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
-            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution)) row_note_.put(K2_P(" PDO #")).put_u32(s.pos);
+            // the PDO number only when the note keeps it whole: the reason words win
+            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution) && text_cells(row_note_.view()) + 6 + (s.pos > 9) <= kit::kNoteMaxPx / kLabelAdv)
+                row_note_.put(K2_P(" PDO #")).put_u32(s.pos);
             out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
         }
         break;
@@ -2687,7 +2684,8 @@ constexpr int16_t kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
 static_assert(kit::kBodyY + 5 * kit::kRowH <= kReviewRuleY && kReviewCellY + kReviewCellH <= kFooterY - 2,
               "Review: the table and START stack cleanly in 240 px");
 // The Detail table: under the verdict band (y 2..37), the value column at x76 (16 cells).
-constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, 76, 16, Align::Left};
+constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, runlay::kDetailValueX, runlay::kDetailValueCells, Align::Left};
+constexpr kit::KvLayout kDetSmall{44, kit::kRowH, 6, nullptr, &kLabelFont, runlay::kDetailValueX, runlay::kDetailSmallCells, Align::Left};
 
 [[gnu::noinline]] void put_clip_n(char *dst, size_t cap, std::string_view s) {
     const size_t n = std::min<size_t>(s.size(), cap - 1);
@@ -3720,7 +3718,11 @@ void ChargerTestPage::paint_detail() {
             break;
         }
         if (use_val) sv = val.view();
-        kit::kv_row(c, kDet, kit::kv_row_y(kDet, detail_step_ - 1), key, sv, col);
+        // firmware words (a cut fails the host gate); a Reason past 16 cells reads in font 12, the step chip's rule
+        char rb[40];
+        if (detail_step_ == 4) sv = strpack::unpack(sv, rb);   // packed words count their decoded cells
+        const bool small = detail_step_ == 4 && text_cells(sv) > runlay::kDetailValueCells;
+        kit::kv_row(c, small ? kDetSmall : kDet, kit::kv_row_y(kDet, detail_step_ - 1), key, sv, col, detail_step_ == 4);
         if (detail_step_ == 6) {
             gfx_fill(c, 0, kit::kv_row_y(kDet, 6), c.w, 1, kRule);
             laid_ = true;
