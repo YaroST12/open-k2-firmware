@@ -24,7 +24,7 @@ namespace k2::report_card {
 inline constexpr std::uint16_t kSideKeyBit = 0xC000u;   // packstore key of a card's list sidecar: card_no | 0xC000 (both flag bits, so test it before kStepKeyBit)
 inline constexpr unsigned kMaxLists = 3;                // lists (entries) one charger keeps
 inline constexpr unsigned kClampMa = 3000;              // currents above this are cable, not charger
-inline constexpr std::size_t kSideHead = 10;
+inline constexpr std::size_t kSideHead = 14;
 inline constexpr std::size_t kSideMax = kSideHead + 4 * pd::kMaxPdos;
 
 // Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof.
@@ -48,8 +48,9 @@ std::uint8_t cable_class(const Cable& c);
 // The stable id of a charger from its identity: 0 = not known. `weak`: the VID is a chip or cable maker's (pd::vendor_find), shared by many products.
 std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak);
 
-std::size_t side_encode(std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out);
-bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& sid, ListTag& t);
+// The sidecar names the fingerprint of its card: one left behind by a cut (its card removed, the number used again) never tags another card.
+std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out);
+bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t);
 
 // What changed between the last list and this one: the first changed position (-1 = none) and how many more.
 struct ListDiff { int at = -1; unsigned more = 0; };

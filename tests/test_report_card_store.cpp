@@ -1072,6 +1072,255 @@ static void test_spec_true_fail_counts() {
     CHECK_EQ(unsigned(v.s->last_spec()), unsigned(c.card_no));
 }
 
+// ---- lists of one charger (k2/chargertest/list_tag.hpp) ----
+static rc::ListTag lt(unsigned w, std::uint8_t cls = 0, unsigned ma = 3000) {
+    pd::Pdo p[2];
+    p[0].raw = 100u << 10 | 300u;
+    p[1].raw = ((5000u + w * 100) / 50) << 10 | ma / 10;   // the voltage follows the power: each W is its own list
+    p[1].max_mw = w * 1000u;
+    return rc::make_list({p, 2}, 2, cls);
+}
+// A run of charger `sid` that saw list `t`: the fingerprint follows the raw list (`raw_ma` stands for the cable's current), the identity brings the list.
+static rc::Card tcard(uint32_t sid, const rc::ListTag& t, uint32_t fp, int pass = 1) {
+    rc::Card c = card(fp, pass);
+    c.id.sid = sid; c.id.list = &t;
+    return c;
+}
+static std::vector<std::uint16_t> nums(Store& s) {
+    std::array<std::uint16_t, rc::kMaxCards + 2> b;
+    return {b.begin(), b.begin() + s.numbers(b)};
+}
+static std::vector<std::uint16_t> alln(Store& s) {
+    std::array<std::uint16_t, rc::kMaxCards + 2> b;
+    return {b.begin(), b.begin() + s.all_numbers(b)};
+}
+static unsigned side_keys(Store& s) {
+    unsigned n = 0;
+    s.db().each(work().first(packstore::kWork), [&n](std::uint16_t key, std::span<const std::uint8_t>) { n += (key & 0xC000u) == 0xC000u; return true; });
+    return n;
+}
+
+static void test_lists_of_one_charger_are_one_card() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45), c3 = lt(30);
+    rc::Card ca = tcard(7, a, 0x100), cb = tcard(7, b, 0x200), cc = tcard(7, c3, 0x300);
+    CHECK_EQ(int(s.put(ca)), 0); CHECK_EQ(ca.card_no, 1);
+    CHECK_EQ(int(s.put(cb)), 0); CHECK_EQ(cb.card_no, 2);       // another list: its own entry
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(nums(s)[0], 1);      // one row, the list with the most power leads
+    CHECK_EQ(alln(s).size(), 2u); CHECK_EQ(s.count(), 2u);
+    rc::Card g;
+    CHECK_EQ(s.get(2, g), 1); CHECK_EQ(s.find(0x200, g), 1);    // per entry
+    CHECK_EQ(all(s).size(), 1u);
+    // a repeat of list b stays one entry and counts a run
+    rc::Card cb2 = tcard(7, b, 0x200, 2);
+    CHECK_EQ(int(s.put(cb2)), 0); CHECK_EQ(cb2.card_no, 2); CHECK_EQ(cb2.runs, 2);
+    CHECK_EQ(alln(s).size(), 2u);
+    // the lead is the list with the most power, whatever was saved last
+    CHECK_EQ(nums(s)[0], 1);
+    CHECK_EQ(int(s.put(cc)), 0);
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(alln(s).size(), 3u);
+    std::array<std::uint16_t, 4> gn;
+    CHECK_EQ(s.group(3, gn), 3u);
+    CHECK_EQ(gn[0], 3); CHECK_EQ(gn[1], 2); CHECK_EQ(gn[2], 1);   // newest first
+    // it all survives a reboot
+    v.reboot();
+    CHECK_EQ(nums(v.s.operator*()).size(), 1u); CHECK_EQ(alln(*v.s).size(), 3u);
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(v.s->list_of(2, sid, t), 1); CHECK_EQ(sid, 7u); CHECK_EQ(t.w, 45); CHECK_EQ(t.same_list(b), 1);
+}
+
+static void test_a_cable_alone_is_the_same_entry_a_class_is_not() {
+    Vol v; Store& s = *v.s;
+    const auto plain = lt(65, 0, 3000), plain_hi = lt(65, 0, 3250), five = lt(100, rc::kClsFiveA, 5000), xi = lt(100, rc::kClsXiaomi, 3000);
+    rc::Card a = tcard(9, plain, 0x100); CHECK_EQ(int(s.put(a)), 0);
+    rc::Card b = tcard(9, plain_hi, 0x101); CHECK_EQ(int(s.put(b)), 0);   // the raw list moved with the cable (3.25 A): the same entry
+    CHECK_EQ(b.card_no, a.card_no); CHECK_EQ(alln(s).size(), 1u);
+    rc::Card c = tcard(9, five, 0x102); CHECK_EQ(int(s.put(c)), 0);       // a 5 A cable: its own entry
+    CHECK_EQ(c.card_no, 2u); CHECK_EQ(alln(s).size(), 2u);
+    rc::Card d = tcard(9, xi, 0x102); CHECK_EQ(int(s.put(d)), 0);          // the same raw list behind another class: a third entry, its fingerprint salted
+    CHECK_EQ(d.card_no, 3u); CHECK_EQ(alln(s).size(), 3u); CHECK_COND(d.id.fp != 0x102u);
+    rc::Card g;
+    CHECK_EQ(s.get(3, g), 1); CHECK_EQ(g.id.fp == d.id.fp, 1);
+    rc::Card d2 = tcard(9, xi, 0x102); CHECK_EQ(int(s.put(d2)), 0);        // and runs again into it
+    CHECK_EQ(d2.card_no, 3u); CHECK_EQ(alln(s).size(), 3u);
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(nums(s)[0], 3);                // the lead: the most power, the newer among equals (the Xiaomi list, run last)
+    rc::ListTag last;
+    CHECK_EQ(s.last_list(9, rc::kClsFiveA, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
+    CHECK_EQ(s.last_list(9, rc::kClsOnePlus, last), 0);
+    CHECK_EQ(s.last_list(8, rc::kClsFiveA, last), 0);
+}
+
+static void test_fourth_list_drops_the_oldest_but_not_the_lead() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45), c3 = lt(30), d = lt(20);
+    rc::Card ca = tcard(5, a, 0x100), cb = tcard(5, b, 0x200), cc = tcard(5, c3, 0x300), cd = tcard(5, d, 0x400);
+    s.put(ca); s.put(cb); s.put(cc);
+    CHECK_EQ(side_keys(s), 3u);
+    CHECK_EQ(int(s.put(cd)), 0);
+    CHECK_EQ(alln(s).size(), 3u); CHECK_EQ(side_keys(s), 3u);
+    rc::Card g;
+    CHECK_EQ(s.get(ca.card_no, g), 1);         // the lead is the oldest and stays
+    CHECK_EQ(s.get(cb.card_no, g), 0);         // the oldest of the rest goes
+    CHECK_EQ(s.get(cc.card_no, g), 1); CHECK_EQ(s.get(cd.card_no, g), 1);
+    CHECK_EQ(nums(s)[0], ca.card_no);
+    v.reboot();
+    CHECK_EQ(alln(*v.s).size(), 3u); CHECK_EQ(side_keys(*v.s), 3u);
+}
+
+static void test_older_cards_are_adopted_not_doubled() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card la = card(0x100), lb = card(0x200);       // two cards of one charger from before lists existed
+    la.id.vid = lb.id.vid = 0x2B01;
+    s.put(la); s.put(lb);
+    CHECK_EQ(nums(s).size(), 2u);
+    rc::Card ra = tcard(3, a, 0x100, 2); CHECK_EQ(int(s.put(ra)), 0);
+    CHECK_EQ(ra.card_no, la.card_no); CHECK_EQ(alln(s).size(), 2u);   // found by its fingerprint, now tagged
+    CHECK_EQ(nums(s).size(), 2u);                                       // the other still stands alone
+    rc::Card rb = tcard(3, b, 0x200, 2); CHECK_EQ(int(s.put(rb)), 0);
+    CHECK_EQ(rb.card_no, lb.card_no);
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(alln(s).size(), 2u);         // one card, two lists
+    std::uint32_t sid; rc::ListTag t;
+    CHECK_EQ(s.list_of(lb.card_no, sid, t), 1); CHECK_EQ(sid, 3u);
+    // a run without an identity still finds its card by the fingerprint, and the tag stays
+    rc::Card plain = card(0x200, 3); CHECK_EQ(int(s.put(plain)), 0);
+    CHECK_EQ(plain.card_no, lb.card_no); CHECK_EQ(s.list_of(lb.card_no, sid, t), 1);
+}
+
+static void test_a_card_without_a_sidecar_is_a_card_of_its_own() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(4, a, 0x100), cb = tcard(4, b, 0x200);
+    s.put(ca); s.put(cb);
+    CHECK_EQ(nums(s).size(), 1u);
+    CHECK_EQ(int(s.db().remove(std::uint16_t(cb.card_no | rc::kSideKeyBit), work().first(packstore::kWork))), 0);
+    v.reboot();
+    CHECK_EQ(nums(*v.s).size(), 2u); CHECK_EQ(alln(*v.s).size(), 2u);
+    std::uint32_t sid; rc::ListTag t;
+    CHECK_EQ(v.s->list_of(cb.card_no, sid, t), 0);
+    // the next run of its list adopts it again
+    rc::Card again = tcard(4, b, 0x200); CHECK_EQ(int(v.s->put(again)), 0);
+    CHECK_EQ(again.card_no, cb.card_no); CHECK_EQ(nums(*v.s).size(), 1u);
+}
+
+static void test_a_sidecar_left_by_a_cut_never_tags_another_card() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(4, a, 0x100), cb = tcard(4, b, 0x200);
+    s.put(ca); s.put(cb);
+    // power fails after the card of entry 2 went and before its sidecar: the number is free again
+    CHECK_EQ(int(s.db().remove(cb.card_no, work().first(packstore::kWork))), 0);
+    v.reboot();
+    CHECK_EQ(alln(*v.s).size(), 1u);
+    rc::Card other = card(0x900); CHECK_EQ(int(v.s->put(other)), 0);
+    CHECK_EQ(other.card_no, cb.card_no);          // the number comes back
+    v.reboot();
+    std::uint32_t sid; rc::ListTag t;
+    CHECK_EQ(v.s->list_of(other.card_no, sid, t), 0);
+    CHECK_EQ(nums(*v.s).size(), 2u);
+}
+
+static void test_remove_and_rename_take_the_whole_group() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(6, a, 0x100), cb = tcard(6, b, 0x200), other = card(0x700);
+    s.put(ca); s.put(cb); s.put(other);
+    CHECK_EQ(int(s.rename(ca.card_no, "Bench brick")), 0);
+    rc::Card g;
+    CHECK_EQ(s.get(cb.card_no, g), 1); CHECK_STR(g.name, "Bench brick");
+    // a new list of the charger takes the name too
+    const auto c3 = lt(30);
+    rc::Card cc = tcard(6, c3, 0x300); s.put(cc);
+    CHECK_EQ(s.get(cc.card_no, g), 1); CHECK_STR(g.name, "Bench brick");
+    CHECK_EQ(side_keys(s), 3u);
+    CHECK_EQ(int(s.remove(cb.card_no)), 0);        // any entry: the group goes
+    CHECK_EQ(alln(s).size(), 1u); CHECK_EQ(side_keys(s), 0u);
+    CHECK_EQ(s.get(other.card_no, g), 1);
+    v.reboot();
+    CHECK_EQ(alln(*v.s).size(), 1u); CHECK_EQ(side_keys(*v.s), 0u);
+}
+
+static void test_the_group_moves_up_with_its_newest_save() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(2, a, 0x100), cb = tcard(2, b, 0x200), lone = card(0x500);
+    s.put(ca); s.put(cb); s.put(lone);
+    CHECK_EQ(nums(s)[0], lone.card_no);
+    rc::Card cb2 = tcard(2, b, 0x200, 2); s.put(cb2);       // the group's second list runs again: the group is the newest
+    CHECK_EQ(nums(s)[0], ca.card_no); CHECK_EQ(nums(s)[1], lone.card_no); CHECK_EQ(nums(s).size(), 2u);
+}
+
+static void test_spec_sections_follow_their_list() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45), c3 = lt(30);
+    rc::Card ca = tcard(8, a, 0x100); s.put(ca);
+    const auto w = spec_blob_of(1);
+    rc::Card sb = tcard(8, b, 0x200);
+    CHECK_EQ(int(s.put_spec(sb, w)), 0);        // another list: its own card, the section on that entry
+    CHECK_COND(sb.card_no != ca.card_no);
+    CHECK_EQ(s.has_spec(sb.card_no), 1); CHECK_EQ(s.has_spec(ca.card_no), 0);
+    CHECK_EQ(nums(s).size(), 1u);
+    rc::Card sa = tcard(8, a, 0x100);
+    CHECK_EQ(int(s.put_spec(sa, w)), 0);
+    CHECK_EQ(sa.card_no, ca.card_no); CHECK_EQ(s.has_spec(ca.card_no), 1);
+    CHECK_EQ(alln(s).size(), 2u);
+    // an older card of the charger is tagged by its section run
+    rc::Card old = card(0x300); s.put(old);
+    rc::Card so = tcard(8, c3, 0x300);
+    CHECK_EQ(int(s.put_spec(so, w)), 0);
+    CHECK_EQ(so.card_no, old.card_no);
+    std::uint32_t sid; rc::ListTag t;
+    CHECK_EQ(s.list_of(old.card_no, sid, t), 1); CHECK_EQ(sid, 8u);
+    CHECK_EQ(nums(s).size(), 1u);
+}
+
+static void test_staged_list_is_tagged_when_it_merges() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(1, a, 0x100); s.put(ca);
+    rc::Card cb = tcard(1, b, 0x200), prev; bool had = false;
+    CHECK_EQ(int(s.stage(cb, prev, had)), 0);
+    CHECK_EQ(s.staged(), 1); CHECK_EQ(side_keys(s), 1u);   // the run file only: no database write yet
+    CHECK_EQ(int(s.merge()), 0);
+    CHECK_EQ(side_keys(s), 2u); CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(alln(s).size(), 2u);
+    v.reboot();
+    CHECK_EQ(nums(*v.s).size(), 1u);
+    // a cut between the staged card and its merge leaves an untagged card; its list adopts it on the next run
+    rc::Card cc = tcard(1, lt(30), 0x300);
+    CHECK_EQ(int(v.s->stage(cc, prev, had)), 0);
+    v.reboot();
+    CHECK_EQ(int(v.s->merge()), 0);
+    CHECK_EQ(alln(*v.s).size(), 3u); CHECK_EQ(nums(*v.s).size(), 2u);
+    rc::Card cc2 = tcard(1, lt(30), 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
+    CHECK_EQ(cc2.card_no, cc.card_no); CHECK_EQ(nums(*v.s).size(), 1u);
+}
+
+static void test_cap_eviction_takes_the_sidecar() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(1, a, 0x100), cb = tcard(1, b, 0x200);
+    s.put(ca); s.put(cb);
+    for (unsigned i = 0; i < rc::kMaxCards - 2; ++i) { rc::Card c = card(0x1000 + i); CHECK_EQ(int(s.put(c)), 0); }
+    CHECK_EQ(s.count(), rc::kMaxCards);
+    CHECK_EQ(side_keys(s), 2u);
+    rc::Card more = card(0x9000); s.put(more);       // the oldest entry (the group's first list) goes with its sidecar
+    CHECK_EQ(s.count(), rc::kMaxCards); CHECK_EQ(side_keys(s), 1u);
+    v.reboot();
+    CHECK_EQ(side_keys(*v.s), 1u); CHECK_EQ(v.s->count(), rc::kMaxCards);
+}
+
+static void test_runs_without_identity_stay_as_before() {
+    Vol v; Store& s = *v.s;
+    rc::Card a = card(0x100), b = card(0x200);       // no sid: one card per fingerprint, as ever
+    s.put(a); s.put(b);
+    CHECK_EQ(nums(s).size(), 2u); CHECK_EQ(side_keys(s), 0u);
+    const auto t = lt(65);
+    rc::Card c = card(0x300); c.id.list = &t;         // a list without an id is not a tag
+    s.put(c);
+    CHECK_EQ(nums(s).size(), 3u); CHECK_EQ(side_keys(s), 0u);
+    CHECK_EQ(s.entry_for(a.id), a.card_no);
+}
+
 int main() {
     test_last_spec_follows_the_newest_section();
     test_spec_cap_keeps_the_newest();
@@ -1112,5 +1361,17 @@ int main() {
     test_deep_block_follows_rename_and_repeat();
     test_deep_blocks_are_capped_by_maintenance();
     test_xiaomi_section_joins_the_repeat_check();
+    test_lists_of_one_charger_are_one_card();
+    test_a_cable_alone_is_the_same_entry_a_class_is_not();
+    test_fourth_list_drops_the_oldest_but_not_the_lead();
+    test_older_cards_are_adopted_not_doubled();
+    test_a_card_without_a_sidecar_is_a_card_of_its_own();
+    test_a_sidecar_left_by_a_cut_never_tags_another_card();
+    test_remove_and_rename_take_the_whole_group();
+    test_the_group_moves_up_with_its_newest_save();
+    test_spec_sections_follow_their_list();
+    test_staged_list_is_tagged_when_it_merges();
+    test_cap_eviction_takes_the_sidecar();
+    test_runs_without_identity_stay_as_before();
     return test_report("test_report_card_store");
 }

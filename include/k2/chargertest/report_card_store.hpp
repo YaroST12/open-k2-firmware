@@ -22,6 +22,11 @@
 // A tool run of a charger without a card makes one from the identity it brings (put_spec). Only the kMaxSpecCards newest cards
 // keep it; a card's removal or eviction takes it along. Card numbers stay below kSpecKeyBit.
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
+// One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
+// PDO list and cable class, up to kMaxLists, each with a sidecar record card_no | kSideKeyBit (the id, the list, the cable class). The
+// entries of one sid are a group: numbers() and list() show the group once, by its representative (the list with the most power), and
+// order it by the group's newest save; get() and find() stay per entry; remove() and rename() take the whole group. A card without a
+// sidecar (older builds, a power cut between the card and its sidecar) is a group of one; the next run of its list adopts it.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -30,6 +35,7 @@
 #include <span>
 #include <string_view>
 
+#include "k2/chargertest/list_tag.hpp"
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_steps.hpp"
@@ -73,7 +79,19 @@ public:
     std::size_t numbers(std::span<std::uint16_t> out) const;
     bool find(std::uint32_t fp, Card& c) const;
     bool get(std::uint16_t card_no, Card& c) const;
+    // Entries (cards of one list), not chargers: numbers() shows each group once.
     std::size_t count() const;
+    // Every entry, newest first: the groups' other lists too (the shell, the card export).
+    std::size_t all_numbers(std::span<std::uint16_t> out) const;
+    // The list sidecar of entry `card_no`: false for a card without one.
+    bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const;
+    // The entries of the group of `card_no` (itself included), newest first; 1 for a card without a sid.
+    std::size_t group(std::uint16_t card_no, std::span<std::uint16_t> out) const;
+    // The newest list of charger `sid` seen through cable class `cls`: false when the group has none.
+    bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const;
+    // The entry a run with this identity would join: the group's entry of the same list and cable class, else the card of the same
+    // fingerprint. Its number, 0 when the run would make a new entry.
+    std::uint16_t entry_for(const Identity& id) const;
     // Saves a finished run straight into the database: keeps the number, user name and run count of an earlier card of
     // the same charger (see inherit()). c comes back with card_no/runs/name filled in.
     Err put(Card& c);
@@ -123,8 +141,8 @@ public:
 
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
-    // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results)
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; };
+    // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results); sid, lh, w, cls: the sidecar (sid 0 = none)
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; };
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -135,6 +153,10 @@ private:
     mutable bool valid_ = false;
     mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
+    // The list of the run being saved (prepare()/put_spec() take it from Identity::list), written as the entry's sidecar once its record is.
+    ListTag tag_;
+    std::uint32_t tag_sid_ = 0;
+    std::uint16_t tag_no_ = 0;
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
@@ -144,6 +166,19 @@ private:
     // unless it is an empty shell (no name, no results) and the alternate is not. -1 = none.
     int find_card(const Identity& id) const;
     int by_no(std::uint16_t no) const;
+    // The entry of a run with this identity (see entry_for()); -1 = a new one.
+    int find_entry(const Identity& id) const;
+    // Entry i leads its group (the most power, then the newest): numbers() shows it for the group.
+    bool is_rep(unsigned i) const;
+    int rep_of(std::uint32_t sid) const;
+    std::uint32_t group_stamp(unsigned i) const;
+    unsigned group_size(std::uint32_t sid) const;
+    void set_tag(const Identity& id);
+    // The run's sidecar for card `no` (kept in tag_), the entry's index fields, then the group cap. Ok when there is no list to tag.
+    Err apply_tag(std::uint16_t no);
+    // Entry i out of the database (card, steps, section, sidecar) and the index.
+    Err drop_entry(unsigned i);
+    Err rename_one(std::uint16_t card_no, std::string_view name);
     // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.
     unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false, std::uint16_t keep = 0) const;
     Order order() const;

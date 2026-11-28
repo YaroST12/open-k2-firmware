@@ -91,21 +91,21 @@ static void test_stable_id() {
 static void test_sidecar_round_trip() {
     const auto t = list({fixed(5000, 3000), fixed(20000, 2250), pps(3300, 21000, 2250)}, 45000, rc::kClsFiveA);
     std::uint8_t buf[rc::kSideMax];
-    const size_t n = rc::side_encode(0xA1B2C3D4u, t, buf);
+    const size_t n = rc::side_encode(0x11223344u, 0xA1B2C3D4u, t, buf);
     CHECK_EQ(n, rc::kSideHead + 12);
-    std::uint32_t sid = 0; rc::ListTag u;
-    CHECK_EQ(rc::side_decode({buf, n}, sid, u), 1);
-    CHECK_EQ(sid, 0xA1B2C3D4u);
+    std::uint32_t fp = 0, sid = 0; rc::ListTag u;
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, u), 1);
+    CHECK_EQ(fp, 0x11223344u); CHECK_EQ(sid, 0xA1B2C3D4u);
     CHECK_EQ(u.same_list(t), 1); CHECK_EQ(u.cls, rc::kClsFiveA); CHECK_EQ(u.w, 45);
-    CHECK_EQ(rc::side_decode({buf, n - 1}, sid, u), 0);        // a short record
+    CHECK_EQ(rc::side_decode({buf, n - 1}, fp, sid, u), 0);        // a short record
     buf[0] = 9;
-    CHECK_EQ(rc::side_decode({buf, n}, sid, u), 0);            // another version
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, u), 0);            // another version
     buf[0] = 1; buf[2] = 12;
-    CHECK_EQ(rc::side_decode({buf, n}, sid, u), 0);            // more PDOs than a list holds
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, u), 0);            // more PDOs than a list holds
     rc::ListTag full; full.n = pd::kMaxPdos;
     std::uint8_t big[rc::kSideMax];
-    CHECK_EQ(rc::side_encode(1, full, big), rc::kSideMax);
-    CHECK_EQ(rc::side_encode(1, full, {big, rc::kSideMax - 1}), 0u);
+    CHECK_EQ(rc::side_encode(1, 1, full, big), rc::kSideMax);
+    CHECK_EQ(rc::side_encode(1, 1, full, {big, rc::kSideMax - 1}), 0u);
 }
 
 static void test_diff_and_describe() {

@@ -103,22 +103,24 @@ std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid,
     return h ? h : 1;
 }
 
-std::size_t side_encode(std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out) {
+std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out) {
     const std::size_t len = kSideHead + 4u * t.n;
     if (out.size() < len) return 0;
     out[0] = 1; out[1] = t.cls; out[2] = t.n; out[3] = 0;
-    put32le(&out[4], sid);
-    put16(&out[8], t.w);
+    put32le(&out[4], fp);
+    put32le(&out[8], sid);
+    put16(&out[12], t.w);
     for (unsigned i = 0; i < t.n; ++i) put32le(&out[kSideHead + 4u * i], t.pdo[i]);
     return len;
 }
 
-bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& sid, ListTag& t) {
+bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t) {
     if (in.size() < kSideHead || in[0] != 1 || in[2] > pd::kMaxPdos || in.size() != kSideHead + 4u * in[2]) return false;
     t = {};
     t.cls = in[1]; t.n = in[2];
-    sid = get32le(&in[4]);
-    t.w = std::uint16_t(in[8] | in[9] << 8);
+    fp = get32le(&in[4]);
+    sid = get32le(&in[8]);
+    t.w = std::uint16_t(in[12] | in[13] << 8);
     for (unsigned i = 0; i < t.n; ++i) t.pdo[i] = get32le(&in[kSideHead + 4u * i]);
     return true;
 }
