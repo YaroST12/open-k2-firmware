@@ -473,8 +473,9 @@ struct Timers {
 // ---- the blob ----------------------------------------------------------------------------------------------------------------------
 // Little endian. Header (24): magic "PSC3" | state u8 | stop u8 | n_trans u8 | n_pass u8 | score u16 | elapsed_s u16 | flags u8 |
 // n_checks u8 | caps_note u8 | opts u8 | families u16 | cable id u8 | cable max_ma / 50 u8 | cable max_mv / 1000 u8 | revision u8 | notes u8 |
-// zero. (PSC2: the first 16 bytes with magic "PSC2", 41 checks.) Then n_checks x 20 (verdict u8, skip u8, a u8, b u8, n u16, fails u16, worst i32, lo i32, hi i32),
-// Timers (32), n_trans x TransRec (20), n_pass x PassRec (28). (PSC1, before the programmable sweep: 21 checks, bytes 13..15 zero and
+// the list-change flag (1 = a CapsChange trailer ends the blob, kChangeBytes; else 0). (PSC2: the first 16 bytes with magic "PSC2", 41
+// checks.) Then n_checks x 20 (verdict u8, skip u8, a u8, b u8, n u16, fails u16, worst i32, lo i32, hi i32),
+// Timers (32), n_trans x TransRec (20), n_pass x PassRec (28), [CapsChange (68)]. (PSC1, before the programmable sweep: 21 checks, bytes 13..15 zero and
 // 14-byte PPS point records; tools/pdspec_blob.py reads both.)
 // The "where" of a programmable check's worst value (Agg a / b): a = APDO position | class << 4 | down << 7, b = the target / 100 mV.
 inline constexpr std::size_t kBlobHeader = 24, kAggBytes = 20, kTimerBytes = 32;
@@ -561,16 +562,45 @@ struct BlobHead {
     std::uint8_t notes = 0;             // PSC3: the checks that read a note
 };
 
-constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass) {
-    return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes;
+// A run the source's list stopped (Stop::CapsChanged): why, the run's list, the one that differs, and where. why Corrupt = the new list
+// fails caps_check (fault / pos name the first bad PDO), NeverSettled = no quiet second inside kCapsSettleMaxMs; the list words are
+// PDOs 1..7 (0 = empty), or for an EPR list (epr) its PDOs 8..11. The blob carries it as a trailer (header byte 23 = 1): 68 bytes after
+// the pass records, only for this stop, so every other blob and the card / QR record stay as they were.
+enum class ChgWhy : std::uint8_t { None, Corrupt, Voltage, Less, Added, Removed, NeverSettled };
+constexpr const char* chg_name(ChgWhy w) {
+    switch (w) {
+        case ChgWhy::None: return "none";
+        case ChgWhy::Corrupt: return K2_P("corrupt");
+        case ChgWhy::Voltage: return K2_P("voltage");
+        case ChgWhy::Less: return K2_P("less current");
+        case ChgWhy::Added: return K2_P("PDO added");
+        case ChgWhy::Removed: return K2_P("PDO removed");
+        case ChgWhy::NeverSettled: return K2_P("never settled");
+    }
+    return "?";
+}
+struct CapsChange {
+    ChgWhy why = ChgWhy::None;
+    std::uint8_t fault = 0;           // pd::CapsFault of a Corrupt list
+    std::uint8_t pos = 0;             // 1-based position of the first bad / differing PDO (0 = none)
+    bool epr = false;                 // the new list is the EPR one (new_raw = its positions 8-11)
+    std::uint8_t family = 0, item = 0, items = 0;   // where the run was (Family, 0-based item, items)
+    std::uint32_t at_ms = 0;          // ms into the run
+    std::uint32_t old_raw[7] = {}, new_raw[7] = {};
+};
+inline constexpr std::size_t kChangeBytes = 12 + 2 * 7 * 4;
+
+constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg = false) {
+    return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes + (chg ? kChangeBytes : 0);
 }
 
 // Writes the byte at blob offset `off` (a streaming reader: the K2 never holds the whole blob, the remote reads it in chunks).
 class BlobReader {
 public:
-    BlobReader(const BlobHead& h, std::span<const Agg> agg, const Timers& t, std::span<const TransRec> tr, std::span<const PassRec> pp)
-        : h_(h), agg_(agg), t_(t), tr_(tr), pp_(pp) {}
-    std::size_t size() const { return blob_len(tr_.size(), pp_.size()); }
+    BlobReader(const BlobHead& h, std::span<const Agg> agg, const Timers& t, std::span<const TransRec> tr, std::span<const PassRec> pp,
+               const CapsChange* chg = nullptr)
+        : h_(h), agg_(agg), t_(t), tr_(tr), pp_(pp), chg_(chg) {}
+    std::size_t size() const { return blob_len(tr_.size(), pp_.size(), chg_ != nullptr); }
     std::size_t read(std::size_t off, std::span<std::uint8_t> out) const {
         std::size_t n = 0;
         for (; n < out.size() && off + n < size(); ++n) out[n] = at(off + n);
@@ -596,6 +626,7 @@ private:
                 case 20: return std::uint8_t(h_.cable.max_mv / 1000);
                 case 21: return h_.rev;
                 case 22: return h_.notes;
+                case 23: return chg_ ? 1 : 0;   // 1 = the list-change trailer follows the pass records
                 default: return 0;
             }
         }
@@ -627,7 +658,19 @@ private:
         o -= kTimerBytes;
         if (o < tr_.size() * kTransBytes) return bytes(tr_[o / kTransBytes], o % kTransBytes);
         o -= tr_.size() * kTransBytes;
-        return bytes(pp_[o / kPassBytes], o % kPassBytes);
+        if (o < pp_.size() * kPassBytes) return bytes(pp_[o / kPassBytes], o % kPassBytes);
+        return change(o - pp_.size() * kPassBytes);
+    }
+    // The trailer: why, fault, pos, flags (bit 0 = EPR list), family, item, items, 0, at_ms u32, then the run's 7 words, then the new 7.
+    std::uint8_t change(std::size_t o) const {
+        const CapsChange& c = *chg_;
+        if (o < 8) {
+            const std::uint8_t b[8] = {std::uint8_t(c.why), c.fault, c.pos, std::uint8_t(c.epr ? 1 : 0), c.family, c.item, c.items, 0};
+            return b[o];
+        }
+        if (o < 12) return le(c.at_ms, o - 8);
+        o -= 12;
+        return le(o < 28 ? c.old_raw[o / 4] : c.new_raw[(o - 28) / 4], o % 4);
     }
     static std::uint8_t bytes(const TransRec& r, std::size_t i) {
         const std::uint16_t w[10] = {std::uint16_t(r.from | r.to << 8), r.flags, r.accept_100us, r.psrdy_ms, r.start_ms,
@@ -646,6 +689,7 @@ private:
     const Timers& t_;
     std::span<const TransRec> tr_;
     std::span<const PassRec> pp_;
+    const CapsChange* chg_;
 };
 
 // Score: weight x fails over the judged checks (an inferred limit adds nothing), summed (saturates at 0xFFFF).

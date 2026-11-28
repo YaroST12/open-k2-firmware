@@ -147,6 +147,7 @@ private:
     void on_item(pdspec::Family f, std::uint8_t idx, std::uint8_t total) override;
     void on_note(const char* why) override;
     void on_caps(pdspec::CapsEv ev, pd::CapsFault why, std::uint8_t pos) override;
+    void on_settle(std::uint8_t lists, std::uint16_t ms) override;
     void on_finish(pdspec::Stop why) override;
 
     pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);

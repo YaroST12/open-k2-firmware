@@ -257,10 +257,11 @@ void PdSpecSession::on_item(sc::Family f, std::uint8_t idx, std::uint8_t total) 
 
 void PdSpecSession::on_note(const char* why) { K2LOG("[PDSPEC] note %s\n", why); }
 
-void PdSpecSession::on_caps(sc::CapsEv ev, pd::CapsFault why, std::uint8_t pos) {
-    K2LOG("[PDSPEC] caps %s: %s pdo=%u\n", ev == sc::CapsEv::Refused ? K2_P("refused") : ev == sc::CapsEv::Replanned ? K2_P("replanned") : K2_P("stopped"),
-          pd::caps_fault_name(why), unsigned(pos));   // "ok" = a valid list whose levels moved
+void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
+    K2LOG("[PDSPEC] caps refused: %s pdo=%u\n", pd::caps_fault_name(why), unsigned(pos));
 }
+
+void PdSpecSession::on_settle(std::uint8_t lists, std::uint16_t ms) { K2LOG("[PDSPEC] caps settle: %u lists, %u ms\n", unsigned(lists), unsigned(ms)); }
 
 void PdSpecSession::on_finish(sc::Stop why) {
     const sc::Engine& e = *engine_;
@@ -272,6 +273,10 @@ void PdSpecSession::on_finish(sc::Stop why) {
         const sc::OvWhere& o = e.ov_where();
         K2LOG("[PDSPEC] overV site=%u ph=%u vbus=%u limit=%u cable=%u\n", unsigned(o.site), unsigned(o.phase), unsigned(o.vbus_mv),
               unsigned(o.limit_mv), unsigned(cable_id_));
+    }
+    if (const sc::CapsChange* c = e.caps_change()) {   // the list the run stood on moved (the old and the new are in the result blob)
+        K2LOG("[PDSPEC] caps changed: %s pdo=%u fault=%s at_ms=%u\n", sc::chg_name(c->why), unsigned(c->pos),
+              pd::caps_fault_name(static_cast<pd::CapsFault>(c->fault)), unsigned(c->at_ms));
     }
     if (id_.vid == 0) note_identity(false);
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
@@ -682,7 +687,7 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
 }
 
 std::uint16_t PdSpecSession::blob_len() const {
-    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size())) : 0;
+    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr)) : 0;
 }
 
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
@@ -730,7 +735,7 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     h.cable = e.cable();
     h.rev = e.heard_rev();
     h.notes = e.notes();
-    const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes());
+    const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
     return r.read(off, out);
 }
 
