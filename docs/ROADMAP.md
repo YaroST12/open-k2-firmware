@@ -1607,7 +1607,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   not read`: the run starts with the cable rules off and the cable recorded as refused (id 6). Open: the Hard Reset may darken the bank again (then the give-up cleanup re-attaches it); a CC1 attach
   is refused by the Ra rule. Tests: test_ui_pdspec_session, test_emk_ra, test_fusb302_scan (`ra_set_attached` on the fake chip). Check on K2: bank awake on the top port, `pd-spec start --confirm --cable vendor:2`:
   log `wake plain` / `ra rearm` / `hr for cable` / `cable read ok|not read`, result cable id 5 or 6.
-- **PD Spec: warm START when the source stays up through the Ra blink** (`k2/pdspec-wake3`, host tests and ARM build only, **not HW verified**; flash +252 B, bss +8). Hardware 2026-11-28 (1.3.0-466,
+- **PD Spec: warm START when the source stays up through the Ra blink** (`k2/pdspec-wake3` e72be439, host tests and ARM build only, **not HW verified**; flash +252 B, bss +8). Hardware 2026-11-28 (1.3.0-466,
   Xiaomi 55 W bank, CC2, awake): VBUS never dropped, so no new caps and no SOP' request; the wait ended after 2 s "no PD source", then Rd off detached the bank and it slept. Now: (1) Ready with no caps after
   the blink and the spoof armed = `[PDSPEC] blink unseen`, the Ra stays on, `hr for cable` (one Hard Reset per START; the wake's own is separate), then the `cable read ok|not read` window as before;
   (2) a give-up with the source up (VBUS >= 4.5 V, a disturbed wait) = `give up: source up, Rd kept`: Ra and spoof off, the Rd stays, Get_Source_Cap asks the contract back; never an Rd-off ending (the
