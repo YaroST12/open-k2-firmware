@@ -193,6 +193,7 @@ int main() {
     }
     {   // the START wait: one VBUS wait, one attach scan per kStartWaitSlowMs, one retry after an Rd-off gap
         using St = VbusWait::State;
+        CHECK(start_vbus_wait_ms(false) == kStartVbusWaitMs && start_vbus_wait_ms(true) == kStartVbusAttachedWaitMs);
         StartWait w;
         RdGap gap;
         w.begin(1000);

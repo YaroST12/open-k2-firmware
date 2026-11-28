@@ -127,6 +127,7 @@ inline constexpr std::uint32_t kStartWakeAfterMs = 1500;   // a PD Spec wait tha
 inline constexpr std::uint32_t kRdOffGapMs = 1000;        // every Rd-off before an Rd attach: a source that went dark needs a clean detach before it sees a sink again (the wait's retry, the plain wake, a dark give-up)
 inline constexpr std::uint32_t kStartCableReadMs = 4000;   // after the Hard Reset that shows the presented cable: how long the source gets to send its SOP' Discover Identity
 inline constexpr std::uint32_t kStartVbusAttachedWaitMs = 10000;  // a charger is attached (Rp seen) but still silent: C135 after a hard reset at the Rd, 2026-11-03
+constexpr std::uint32_t start_vbus_wait_ms(bool attached) { return attached ? kStartVbusAttachedWaitMs : kStartVbusWaitMs; }   // how long the wait for VBUS lasts (the screen's countdown too)
 
 // The Rd-off gap as one timer: begin(now) when the Rd goes off, over(now) once kRdOffGapMs have passed, cancel() when anything else takes the
 // line or the attach is no longer wanted. arm() is begin() for a caller with no clock at hand: the gap counts from the next over() call.
@@ -166,7 +167,7 @@ public:
             if (caps_valid) {
                 if (!request_pending || static_cast<std::int32_t>(now - t_caps_) >= static_cast<std::int32_t>(kStartContractWaitMs)) st_ = State::Ready;
             } else if (static_cast<std::int32_t>(now - t_up_) >= static_cast<std::int32_t>(kStartCapsWaitMs)) st_ = State::Ready;
-        } else if (static_cast<std::int32_t>(now - t0_) >= static_cast<std::int32_t>(attached ? kStartVbusAttachedWaitMs : kStartVbusWaitMs)) st_ = State::TimedOut;
+        } else if (static_cast<std::int32_t>(now - t0_) >= static_cast<std::int32_t>(start_vbus_wait_ms(attached))) st_ = State::TimedOut;
         return st_;
     }
     State state() const { return st_; }
