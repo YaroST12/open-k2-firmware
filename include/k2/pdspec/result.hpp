@@ -206,7 +206,7 @@ struct CapsWord {
 };
 inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpFixed, 1, 'V', K2_P("no # fixed"), 0x32},          // a voltage Table 3.1 requires at the Max PDP is missing
-    CapsWord{Check::PdpFixed, 2, 'A', K2_P("max I want #"), 0x32},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
+    CapsWord{Check::PdpFixed, 2, 'A', K2_P("needs #"), 0x32},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
     CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed"), 0x32},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
     // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source): a note
     CapsWord{Check::PdpFixed, 8, 'V', K2_P("# out of spec"), 0x32, true},
@@ -219,7 +219,7 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpAvs, 16, 0, K2_P("no SCE"), 0},
     CapsWord{Check::PdpAvs, 32, 'A', K2_P("# over cable"), 0x20},
     CapsWord{Check::PdpPps, 1, 'V', K2_P("# Prog barred"), 0x32},         // a Prog the Max PDP does not allow (Table 3.4 "-")
-    CapsWord{Check::PdpPps, 2, 'A', K2_P("max I want #"), 0x32},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A
+    CapsWord{Check::PdpPps, 2, 'A', K2_P("needs #"), 0x32},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A
     // R3.3 3.2.5.2 item 2: PPS needs the SPR AVS APDO. A fail only once the source read the K2's Sink_Capabilities_Extended (AVS bit)
     // and sent caps after it (3.2.4 item 3c); before that the AVS may be deferred (item 3a): "no AVS yet", a note.
     CapsWord{Check::PdpPps, 4, 0, K2_P("no SPR AVS"), 0x33},

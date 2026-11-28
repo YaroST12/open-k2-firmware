@@ -135,7 +135,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(t["caps_keys"], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
         self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
-                         ("15-20V want 5A", "max I want 3.25A", "max I want 2.2A", "9V Prog barred", "fits PDP", "AVS PDP want 140W"))
+                         ("15-20V want 5A", "needs 3.25A", "needs 2.2A", "9V Prog barred", "fits PDP", "AVS PDP want 140W"))
         self.assertEqual((pb.note_text("pdp_fixed", 2), pb.note_text("pdp_fixed", 8), pb.note_text("pdp_pps", 8), pb.note_text("pdp_pps", 32)),
                          ("a fail from PD R3.2 on", "a note at every revision", "a note at every revision", "a note at every revision"))
         # no SCEDB heard (kCapsNoSce): the finding stays named, the note says why it is one; the limit names the basis

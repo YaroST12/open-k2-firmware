@@ -483,7 +483,7 @@ void caps_rules_sbs() {
         CHECK_EQ(int(caps_verdict(x, 0, rev(3, 1))), int(Verdict::Unverified));
         CHECK_EQ(caps_meas(x, 0, rev(3, 2)).value, bits);
     }
-    CHECK_COND(txt(caps_word(Check::PdpFixed, 2 | 8)->text) == "max I want #");
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 2 | 8)->text) == "needs #");
     CHECK_COND(txt(caps_word(Check::PdpFixed, 4)->text) == "# not allowed");   // old cards: bit 4 still reads as before
     // The same charger as the rules want it passes at any revision.
     const auto good = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), wsavs(3000, 5000), wpps(5000, 21000, 5000)});
