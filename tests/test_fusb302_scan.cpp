@@ -2351,6 +2351,25 @@ void test_ra_set_attached_keeps_the_source() {
     CHECK_EQ(fusb302::ra_set_attached(), true);                               // idempotent
     settle_ms(500);
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    fusb302::ra_run_own();                                                    // the cable re-read's Hard Reset: the source drops and returns
+    static int s_sop_prime = 0;
+    s_sop_prime = 0;
+    fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) { s_sop_prime++; });
+    CHECK_EQ(fusb302::sink_hard_reset(false), true);
+    g_reg[0x40] = 0x00;
+    for (int i = 0; i < 40; i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::ra_active(), true);                                     // Ra rides through the source's drop
+    CHECK_EQ(g_pin[0], true);
+    g_reg[0x40] = 0x20;                                                       // the source is back (Rp on CC2 only)
+    fusb302::sink_vbus(5000);
+    ready_on_fresh_caps();
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    CHECK_EQ(fusb302::ra_active(), true);
+    CHECK_EQ(g_pin[0], true);
+    CHECK_EQ(auto_crc(), true);                                               // SOP' needs the GoodCRC
+    push_frame(0xC0, 0x118F, {0xFF008001u});                                  // the source's SOP' Discover Identity
+    fusb302::service();
+    CHECK_EQ(s_sop_prime >= 1, true);
     clean_up_rd_tests();
 
     start_attach_to_ready(1);                                                 // the source on CC1: the Ra mode would put its Rd there

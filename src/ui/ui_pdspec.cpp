@@ -401,7 +401,7 @@ bool PdSpecSession::cable_rearm(std::uint32_t now) {
 // The Hard Reset's window: the spoof answered a SOP' request = the source read the cable; none in the window = it did not (the run goes
 // on with the cable refused). Either ends the window and the VBUS wait starts over (the source cycles its output around the Hard Reset).
 bool PdSpecSession::cable_read_poll(std::uint32_t now) {
-    if (emk_spoof::requests() != wake_req0_) {
+    if (emk_spoof::requests() > wake_req0_) {
         K2LOG("[PDSPEC] cable read ok\n");
     } else if (static_cast<std::int32_t>(now - wait_pause_until_) >= 0) {
         K2LOG("[PDSPEC] cable not read\n");
