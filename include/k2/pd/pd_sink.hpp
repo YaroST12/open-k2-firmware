@@ -33,7 +33,7 @@ inline constexpr std::uint32_t kVsafe5vMv = 5000;
 // Control / data / extended message types a sink uses (USB PD 3.1 table 6.5, 6.6, 6.53).
 inline constexpr std::uint8_t kCtlGoodCrc = 1, kCtlAccept = 3, kCtlReject = 4, kCtlPsRdy = 6,
                               kCtlGetSourceCap = 7, kCtlGetSinkCap = 8, kCtlDrSwap = 9, kCtlPrSwap = 10, kCtlWait = 12,
-                              kCtlSoftReset = 13, kCtlNotSupported = 16, kCtlGetStatus = 18, kCtlFrSwap = 19,
+                              kCtlSoftReset = 13, kCtlNotSupported = 16, kCtlGetSourceCapExt = 17, kCtlGetStatus = 18, kCtlFrSwap = 19,
                               kCtlGetPpsStatus = 20, kCtlGetSinkCapExt = 22, kCtlGetRevision = 24;
 inline constexpr std::uint8_t kExtPpsStatusMsg = 0x0C;   // PPS_Status (pd_ext.hpp kExtPpsStatus)
 // Role-swap requests a partner can send (control messages, no data objects; type 9 with objects is EPR_Request).
@@ -366,6 +366,10 @@ public:
     // PD 2.0 list). Nothing waits for the answer here: the passive decoder keeps the RMDO (fusb302::source_revision()), and a
     // Not_Supported from a PD 3.0 source changes nothing.
     Err request_revision(std::uint32_t now);
+    // A Get_Source_Cap_Extended (the PD Spec Check's caps power rules need the SCEDB's PDP) under the same gates; PD 3 only (BadChoice
+    // on a PD 2.0 list). The engine keeps the answer (fusb302::ext().caps_ext); the sink sends nothing back, and a refusal or a silence
+    // changes nothing (the message is not a critical one: a failed TX is not retried and never a Soft Reset).
+    Err request_source_cap_ext(std::uint32_t now);
     // Lab-only Apple charger readout (SVID 0x05AC), off by default: while unarmed the Discover SVIDs ACK stays exactly
     // [0x2717]. Arming adds 0x05AC to our SVIDs ACK and triggers a re-request of the current contract (request_source_caps),
     // never a different voltage; the source then runs its 0x05AC discovery. Refused like the other lab ops: inline,

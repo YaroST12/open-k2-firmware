@@ -59,10 +59,10 @@ var K2Deep = (function () {
   ];
   // The caps power rules' findings (result.hpp kCapsWords): [key, bit, unit of '#' in b, text]; the lowest set bit names the value.
   var CAPS_WORDS = [
-    ["pdp_fixed", 1, "V", "no # fixed"], ["pdp_fixed", 2, "A", "max I want #"], ["pdp_fixed", 4, "V", "# not allowed"], ["pdp_fixed", 8, "V", "# optional"],
-    ["pdp_avs", 1, "", "no 15V fixed"], ["pdp_avs", 2, "V", "max V want #"], ["pdp_avs", 4, "A", "9-15V want #"], ["pdp_avs", 8, "A", "15-20V want #"],
-    ["pdp_pps", 1, "V", "# Prog barred"], ["pdp_pps", 2, "A", "max I want #"], ["pdp_pps", 4, "", "no SPR AVS"], ["pdp_pps", 8, "", "no AVS yet"],
-    ["pdp_epr", 1, "", "no 20V fixed"], ["pdp_epr", 2, "", "20V fixed want 5A"], ["pdp_epr", 4, "", "no 20V Prog"], ["pdp_epr", 8, "W", "AVS PDP want #"]];
+    ["pdp_fixed", 1, "V", "no # fixed"], ["pdp_fixed", 2, "A", "max I want #"], ["pdp_fixed", 4, "V", "# not allowed"], ["pdp_fixed", 8, "V", "# optional"], ["pdp_fixed", 16, "", "no SCE"],
+    ["pdp_avs", 1, "", "no 15V fixed"], ["pdp_avs", 2, "V", "max V want #"], ["pdp_avs", 4, "A", "9-15V want #"], ["pdp_avs", 8, "A", "15-20V want #"], ["pdp_avs", 16, "", "no SCE"],
+    ["pdp_pps", 1, "V", "# Prog barred"], ["pdp_pps", 2, "A", "max I want #"], ["pdp_pps", 4, "", "no SPR AVS"], ["pdp_pps", 8, "", "no AVS yet"], ["pdp_pps", 16, "", "no SCE"],
+    ["pdp_epr", 1, "", "no 20V fixed"], ["pdp_epr", 2, "", "20V fixed want 5A"], ["pdp_epr", 4, "", "no 20V Prog"], ["pdp_epr", 8, "W", "AVS PDP want #"], ["pdp_epr", 16, "", "no SCE"]];
   var CAPS_PASS = "fits PDP";
   var CAPS_KEY = /^pdp_(fixed|avs|pps|epr)$/;
   // The PDO order finding (pdspec::order_name): the first word whose bit is set, else ORDER_OK.

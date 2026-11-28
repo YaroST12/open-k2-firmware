@@ -918,6 +918,12 @@ pd::Err request_revision() {
     return sink().request_revision(systick::millis());
 }
 
+pd::Err request_source_cap_ext() {
+    if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
+    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;
+    return sink().request_source_cap_ext(systick::millis());
+}
+
 bool sink_soft_reset() {
     if (g_active_cc == 0 || inline_now() || g_legacy_only) return false;
     if (ident_running() || probe_running() || reread_running() || g_prep.active()) return false;

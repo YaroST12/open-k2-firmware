@@ -592,7 +592,64 @@ static void test_get_revision_is_asked_once_and_its_answer_needs_no_reply() {
     }
 }
 
+// Get_Source_Cap_Extended asked by the sink (the PD Spec Check's caps power rules): one control message through the question gate; the
+// SCEDB that comes back (or a Not_Supported) is taken without a reply; a PD 2.0 list is never asked, a sink with no contract is Busy.
+static void test_get_source_cap_ext_is_asked_and_its_answer_needs_no_reply() {
+    {
+        Rig r;
+        r.contract();
+        r.run(100);
+        std::size_t m = r.mark();
+        CHECK_EQ(int(r.sink.request_source_cap_ext(r.now)), int(Err::Ok));
+        r.pump();
+        r.expect_ctl(m, kCtlGetSourceCapExt);
+        m = r.mark();
+        std::uint8_t scedb[24] = {0x17, 0x27, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04};
+        scedb[22] = 100;   // the source's PDP
+        r.ext(kExtSourceCapsExt, {scedb[0], scedb[1], scedb[2], scedb[3], scedb[4], scedb[5], scedb[6], scedb[7], 0, 0, 0, 0, 0, 0, 0, 0,
+                                  0, 0, 0, 0, 0, 0, 100, 0}, false, 0, 24);
+        r.run(100);
+        CHECK_EQ(r.sent.size(), m);   // no reply to the SCEDB
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.request_source_cap_ext(r.now)), int(Err::Ok));
+        r.pump();
+        m = r.mark();
+        r.ctl(kCtlNotSupported);   // a source with no SCEDB
+        r.run(100);
+        CHECK_EQ(r.sent.size(), m);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    }
+    {
+        Rig r(false, 1);
+        r.contract();
+        r.run(100);
+        const std::size_t m = r.mark();
+        CHECK_EQ(int(r.sink.request_source_cap_ext(r.now)), int(Err::BadChoice));
+        r.pump();
+        CHECK_EQ(r.sent.size(), m);
+    }
+    {
+        Rig r;   // no contract yet: Busy
+        CHECK_EQ(int(r.sink.request_source_cap_ext(r.now)), int(Err::Busy));
+    }
+    {   // a TX the chip could not confirm (no TXSENT, no RETRYFAIL) is no failure: the message is not a critical one
+        Rig r;
+        r.contract();
+        r.run(100);
+        const int res0 = int(r.sink.status().result);
+        CHECK_EQ(int(r.sink.request_source_cap_ext(r.now)), int(Err::Ok));
+        TxMsg t;
+        std::size_t n = 0;
+        while (r.sink.take_tx(t)) { ++n; r.sink.on_tx_result(false, r.now); }
+        CHECK_COND(n >= 1);
+        r.run(200);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().result), res0);
+    }
+}
+
 int main() {
+    test_get_source_cap_ext_is_asked_and_its_answer_needs_no_reply();
     test_get_revision_is_asked_once_and_its_answer_needs_no_reply();
     test_discover_modes_for_an_unlisted_svid_is_naked();
     test_enter_exit_and_svid_specific_requests_are_naked();

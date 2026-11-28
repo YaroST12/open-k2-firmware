@@ -1544,6 +1544,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   The PDO order's "at" names the heard revision on a pass too (Python, web, site viewer; not the on-device detail). The EPR list of the
   desk charger was not captured: if it lists a 28 V above 3 A the ceiling still holds (SPR part only). Open: whether the 9 V Prog bar should
   stay a fail on a Managed port. Check on K2: the Baseus 140 W on an e-marker-less cable: `pdp_epr` passes, `pdp_pps` keeps the 9 V Prog fail.
+- **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
+  two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
+  Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the
+  link (the auto read is blocked) and PD Spec never asked. Now `Ph::Sce` asks at stage start (before the order / Get_Revision decision) until heard, `kSceAttempts` = 3,
+  `kSceMs` = 150 apart (R3.3 9.2.9.1.1, 7.31.2; a PD 2.0 list is not asked). Still unheard: the four caps rules read `no SCE` (flag bit 16, limit "PDP 60W, no SCE", lo
+  0x200), every finding a note, never a verdict on the PDOs' smaller PDP; the skips are unchanged. The charger test's SCE reads are untouched (the Deep spec stage is gone,
+  `PdSpecSession` is the engine's only user). Text +528 B, bss +0 vs 6f7ac0ec. Check on K2: (1) a cold-charger START on the Xiaomi 100 W reads "PDP 100W, ext" with
+  one or two Get_Source_Cap_Extended on the capture; (2) the FUSB302 sends it with no TXSENT: the sink must stay Ready and not Soft Reset when it goes unanswered (a
+  charger with no SCEDB sends Not_Supported: 3 asks, then "no SCE", so every PD 3 charger without a SCEDB now reads its four caps rules as notes); (3) `pdp_epr` "no EPR" after a re-attach is a separate gap (the EPR list is never asked here).
 - **PD spec: PDO order check** (`k2/pdo-order`, 1ffc1225 on 7f4c1169, 2026-11-28; host tests and ARM build only, **not HW
   verified**; since `k2/pdspec-tool` the cell is check 1 of the tool's Caps group and the Deep stage that ran it is gone, so read "Deep run" below as Tools > PD Spec). New spec cell `pdo_order` (weight 3): the Source_Capabilities order of USB PD R3.2 6.4.1.1 / 6.5.18 (5 V first,
   type and voltage order, one AVS, no duplicates, the EPR layout). The SPR AVS listed after a PPS fails only when the source reports Revision

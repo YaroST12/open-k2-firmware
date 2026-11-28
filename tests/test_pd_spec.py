@@ -133,6 +133,9 @@ class Tables(unittest.TestCase):
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
                          ("15-20V want 5A", "max I want 3.25A", "max I want 2.2A", "9V Prog barred", "fits PDP", "AVS PDP want 140W"))
         self.assertEqual((pb.note_text("pdp_fixed", 8), pb.note_text("pdp_pps", 8)), ("a fail from PD R3.2 on", "a note at every revision"))
+        # no SCEDB heard (kCapsNoSce): the finding stays named, the note says why it is one; the limit names the basis
+        self.assertEqual(pb.note_text("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound")
+        self.assertEqual(pb.fmt_limit({"key": "pdp_fixed", "lo": 60 | 0x200, "hi": 0}), "PDP 60W, no SCE")
         self.assertEqual((pb.order_text(0), pb.order_text(1), pb.order_text(1 | 4)), ("in order", "AVS after PPS", "type order"))
         self.assertEqual(t["skips"][0], "-")
         self.assertEqual(t["skips"][-1], "no AVS")

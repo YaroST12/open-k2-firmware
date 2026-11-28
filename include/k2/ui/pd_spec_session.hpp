@@ -123,6 +123,8 @@ private:
     pd::Err ask_revision() override;
     const pd::SourceCaps* epr_list() override;
     std::uint8_t ext_pdp_w(bool epr) override;
+    bool sce_heard() override;
+    pd::Err ask_sce() override;
     bool cable_5a() override;
     bool caps_after_skedb() override;
     bool capture_start(std::uint32_t post_us) override;

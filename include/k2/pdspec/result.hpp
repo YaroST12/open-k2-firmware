@@ -174,6 +174,9 @@ constexpr const char* order_name(std::int32_t bits) {
 // (caps_meas: hi = kCapsNote). rev 0 = a note at every revision (a soft bit). No bit set reads kCapsPass.
 inline constexpr std::size_t kCapsChecks = 4;
 inline constexpr std::int32_t kCapsNote = 0xFF;
+// The bit every caps rule carries when the source never sent its Source_Capabilities_Extended (the PDP then comes from the PDOs, a lower
+// bound: no finding is a verdict). With it every bit is a note, the check reads "no SCE" beside the finding it would have named.
+inline constexpr std::int32_t kCapsNoSce = 16;
 struct CapsWord {
     Check check;
     std::uint8_t bit;
@@ -187,26 +190,30 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed"), 0x32},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
     // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source)
     CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional"), 0x32},
+    CapsWord{Check::PdpFixed, 16, 0, K2_P("no SCE"), 0},                  // no Source_Capabilities_Extended: the PDOs' PDP is a bound, every finding a note
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
     CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #"), 0x32},         // the 9-15 V current = the 15 V fixed PDO's
     CapsWord{Check::PdpAvs, 8, 'A', K2_P("15-20V want #"), 0x32},        // the 15-20 V current = the 20 V fixed PDO's
+    CapsWord{Check::PdpAvs, 16, 0, K2_P("no SCE"), 0},
     CapsWord{Check::PdpPps, 1, 'V', K2_P("# Prog barred"), 0x32},         // a Prog the Max PDP does not allow (Table 3.4 "-")
     CapsWord{Check::PdpPps, 2, 'A', K2_P("max I want #"), 0x32},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A
     // R3.3 3.2.5.2 item 2: PPS needs the SPR AVS APDO. A fail only once the source read the K2's Sink_Capabilities_Extended (AVS bit)
     // and sent caps after it (3.2.4 item 3c); before that the AVS may be deferred (item 3a): "no AVS yet", a note.
     CapsWord{Check::PdpPps, 4, 0, K2_P("no SPR AVS"), 0x33},
     CapsWord{Check::PdpPps, 8, 0, K2_P("no AVS yet"), 0},
+    CapsWord{Check::PdpPps, 16, 0, K2_P("no SCE"), 0},
     CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed"), 0x32},            // the EPR caps drop the 20 V fixed PDO a PPS source keeps (item 6)
     CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A"), 0x32},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (item 4)
     CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog"), 0x32},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
     CapsWord{Check::PdpEpr, 8, 'W', K2_P("AVS PDP want #"), 0x32},       // the EPR AVS PDP field against the top EPR fixed PDO (Table 3.6)
+    CapsWord{Check::PdpEpr, 16, 0, K2_P("no SCE"), 0},
 };
 // The bits that read a note at every revision (rev 0: the highest of their check, so any other bit still fails it).
 constexpr std::int32_t caps_soft(Check c) {
     std::int32_t m = 0;
     for (const CapsWord& w : kCapsWords)
-        if (w.check == c && !w.rev) m |= w.bit;
+        if (w.check == c && !w.rev && w.bit != kCapsNoSce) m |= w.bit;   // "no SCE" is no finding: it marks every finding a note
     return m;
 }
 inline constexpr const char* kCapsPass = K2_P("fits PDP");

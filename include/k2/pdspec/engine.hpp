@@ -157,6 +157,10 @@ public:
     virtual const pd::SourceCaps* epr_list() { return nullptr; }
     // The caps power rules: Source_Capabilities_Extended's SPR / EPR PDP (0 = not read) and whether the source saw a 5 A cable.
     virtual std::uint8_t ext_pdp_w(bool epr) { (void)epr; return 0; }
+    // The SCEDB was heard on this attach, and one Get_Source_Cap_Extended through the sink's guards (Ok = queued; the default refuses, as
+    // does a PD 2.0 source: no SCEDB to ask for). The stage asks until it is heard, a few times (kSceAttempts).
+    virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
+    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
     virtual bool cable_5a() { return false; }
     // The live Source_Capabilities came after the K2 answered the source's Get_Sink_Cap_Extended with its SKEDB (AVS bit set) on this
     // attach: an R3.3 source has no reason left to defer its SPR AVS APDO (USB PD R3.3 3.2.4 item 3).
@@ -201,6 +205,12 @@ inline constexpr std::uint32_t kReleaseMs = 12000;       // the 5 V restore must
 inline constexpr std::uint32_t kDarkFinalMs = 3000;      // a stop on a dark line ends once it has stayed dark this long
 inline constexpr std::uint32_t kStartMs = 10000;         // a contract must exist by then
 inline constexpr std::uint32_t kRevisionMs = 300;        // Get_Revision -> its answer (tSenderResponse; a PD 3.0 source says Not_Supported)
+// Get_Source_Cap_Extended -> its answer: USB PD R3.3 9.2.9.1.1 (PE_SNK_Get_Source_Cap_Ext) starts the SenderResponseTimer, 7.31.2 gives it
+// 27..50 ms (tSenderResponse), and a source that misses it just sends nothing (the sink is back in Ready, the DPM informed). A lost
+// message is not retried by the protocol layer (GoodCRC retries are 7.31.1's nRetryCount), so the stage asks again: 150 ms = the 50 ms
+// tSenderResponse plus the sink's own queue and the poll pace, kSceAttempts times at most.
+inline constexpr std::uint32_t kSceMs = 150;
+inline constexpr std::uint8_t kSceAttempts = 3;
 inline constexpr std::uint32_t kMaxRunMs = 1200000;      // 20 min
 inline constexpr std::uint32_t kPostFixedUs = 1500000;   // capture window after a fixed step's Request
 inline constexpr std::uint32_t kPostStepUs = 300000;     // ... after a small programmable step's Request
@@ -286,7 +296,8 @@ public:
 private:
     enum class Ph : std::uint8_t {
         FamStart, Goto, Settle, Measure, Frozen, LiveBand, Status, KaWait, ResetWatch, DetachGap, Recover, Restore, Finishing, Done,
-        Revision   // before the first family: the source's answer to the one Get_Revision the PDO order needs
+        Revision,  // before the first family: the source's answer to the one Get_Revision the PDO order needs
+        Sce        // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family };
     struct Lat { bool acc = false, rdy = false, never = false, rdy_bad = false; std::uint32_t acc_us = 0, rdy_us = 0; };
@@ -337,6 +348,8 @@ private:
     CapsRules caps_rules_now();
     void judge_order();   // the PDO order and the caps power rules, on the revision known by now
     void revision_poll(std::uint32_t now);
+    void sce_poll(std::uint32_t now);
+    void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);
     std::uint8_t node(std::size_t i) const { return L_.fixed[walk_.node[i]]; }
 
@@ -390,6 +403,9 @@ private:
     CapsNote note_ = CapsNote::None;
     Order order_{};                     // start(): the PDO order findings, judged once the revision is known
     bool rev_sent_ = false;
+    bool sce_tried_ = false;            // Get_Source_Cap_Extended was asked for (or could not get through): a SCEDB not heard by then is lost
+    std::uint8_t sce_sent_ = 0;         // asks made (kSceAttempts at most)
+    std::uint32_t sce_due_ = 0;         // the next ask is due then (the last one's answer window ends)
     // Timers.
     ResetTrack track_{};
     std::uint32_t ka_t0_ = 0, ka_extra_ = 0, rd_back_ = 0, off_at_ = 0, dark_since_ = 0;

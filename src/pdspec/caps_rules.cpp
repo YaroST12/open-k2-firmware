@@ -188,6 +188,7 @@ CapsRules caps_rules(const CapsIn& in) {
     present = std::min(present, pmax);
     r.pdp_w = static_cast<std::uint8_t>((pmax + 500) / 1000);
     r.pdp_ext = in.pdp_w != 0;
+    r.sce_lost = in.sce_lost && !r.pdp_ext && !in.epr_pdp_w;
     const bool epr_src = k && c->pdos[0].type == pd::PdoType::Fixed && (c->pdos[0].raw >> 23 & 1u);   // PDO 1: EPR Capable
     for (CapsFind& f : r.f) f.skip = Skip::None;
     // The rules R3.3 relaxed apply only on a reported R3.3; with no Revision heard the stricter set stands (every finding a note then).
@@ -210,8 +211,9 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     std::int32_t notes = soft;
     for (const CapsWord& w : kCapsWords)
         if (w.check == c && w.rev && !rev_at_least(rev, w.rev)) notes |= w.bit;
-    const std::int32_t hi = (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
-    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), hi, f.a, f.b};
+    // Without the SCEDB the PDP is a lower bound (the PDOs'), so a pass or a fail on it proves nothing: every bit, and the pass, a note.
+    const std::int32_t hi = r.sce_lost ? kCapsNote : (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
+    return {f.bits | (r.sce_lost ? kCapsNoSce : 0), 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.sce_lost ? 0x200 : 0), hi, f.a, f.b};
 }
 
 }  // namespace k2::pdspec
