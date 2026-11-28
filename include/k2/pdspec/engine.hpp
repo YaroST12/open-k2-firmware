@@ -12,8 +12,7 @@
 //   Pps          the programmable sweep (PPS APDOs, then the SPR AVS APDO; plan.hpp Sweep): per window steps of 20 / 100 / 500 mV
 //                (AVS 100 / 500 / 1000 mV) up to the maximum and back, then the two slams. Monotonic, accuracy, in band and
 //                PS_RDY within tPpsSrcTrans* / tAvsSrcTrans*, overshoot (vPpsValid / vAvsValid), transient; Get_PPS_Status at the
-//                top and the end of every PPS pass. A window the Deep charger test swept itself runs a short cover instead
-//                (plan.hpp make_cover_sweep: three large steps up and back, the resolution steps onto both ends), then the slams.
+//                top and the end of every PPS pass.
 //   PpsKeepAlive a PPS contract with the sink's keep-alive silenced: when does the source Hard Reset.
 //   EprKeepAlive the same in EPR mode (needs EPR and the cable proof).
 //   HardReset    the K2 Hard Resets the top fixed level: VBUS to vSafe0V, off time, turn-on, first capabilities.
@@ -239,12 +238,8 @@ public:
     explicit Engine(Env& env) : env_(&env), pool_(env.record_pool()) {}
 
     // families: a bit per Family (1 << Family), 0 = all of them. The ones left out read "not selected". opts: kOptFull20 sweeps the
-    // whole window at 20 mV (else three 10-step windows); kOptEprAvs adds the EPR AVS window (plan.hpp scan). covered: a bit per APDO position whose steps the charger test already handed
-    // in (judge_test_move): such a window runs a short cover (plan.hpp make_cover_sweep) and its slams, with their status asks.
-    StartResult start(std::uint32_t now_ms, std::uint8_t families = 0, std::uint8_t opts = 0, std::uint16_t covered = 0);
-    // One programmable move of a Deep charger-test run, captured and analyzed by the caller, judged into the aggregates before start().
-    // chain: the move followed a judged move of the same walk, whose level is its monotonic reference.
-    void judge_test_move(const ProgMove& mv, bool chain, const Edges& e, const StepOut& o, const Snapshot& s);
+    // whole window at 20 mV (else three 10-step windows); kOptEprAvs adds the EPR AVS window (plan.hpp scan).
+    StartResult start(std::uint32_t now_ms, std::uint8_t families = 0, std::uint8_t opts = 0);
     void cancel() { if (running_ && !finishing_) cancel_ = true; }
     void poll(std::uint32_t now_ms);
 
@@ -255,7 +250,6 @@ public:
     Family family() const { return fam_; }
     std::uint8_t item() const { return item_; }
     std::uint8_t items() const { return items_; }
-    std::uint16_t covered() const { return covered_; }
     std::uint32_t elapsed_ms(std::uint32_t now_ms) const { return running_ ? now_ms - t0_ : end_ms_ - t0_; }
     const std::array<Agg, kChecks>& agg() const { return agg_; }
     const Agg& agg(Check c) const { return agg_[static_cast<std::size_t>(c)]; }
@@ -335,7 +329,6 @@ private:
     void detach_gap(const Snapshot& s, std::uint32_t now);
     void recover(const Snapshot& s, std::uint32_t now);
     const Prog& prog() const;
-    bool cover() const { return covered_ >> prog().pos & 1; }
     void pass_begin(std::uint32_t now);
     void prog_next(std::uint32_t now);
     void pass_end(std::uint32_t now);
@@ -389,7 +382,6 @@ private:
     bool live_first_ = false, live_unseen_ = false;
     // The programmable sweep.
     std::uint8_t w_ = 0, cls_ = 0;      // the window (L_.prog) and the step class of the pass in flight
-    std::uint16_t covered_ = 0;         // start(): the windows the charger test swept (a bit per APDO position)
     Sweep sw_{};
     Move pend_{};                       // a move held back while Get_PPS_Status is asked
     bool have_pend_ = false, asked_top_ = false, asked_end_ = false, full20_ = false;

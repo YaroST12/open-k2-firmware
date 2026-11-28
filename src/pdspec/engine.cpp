@@ -6,7 +6,7 @@
 
 namespace k2::pdspec {
 
-StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint8_t opts, std::uint16_t covered) {
+StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint8_t opts) {
     if (running_) return StartResult::Running;
     const Snapshot s = env_->snapshot();
     if (s.inline_link) return StartResult::Inline;
@@ -22,7 +22,6 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     L_ = scan(env_->caps(), env_->cap_mv(), env_->epr_proof(), kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
     walk_ = make_walk(L_.n_fixed);
     full20_ = (opts & kOptFull20) != 0;
-    covered_ = covered;
     note_ = pdspec::caps_note(env_->caps());
     order_ = pdo_order(env_->caps(), env_->epr_list());
     hr0_ = s.source_hard_resets;
@@ -217,7 +216,7 @@ void Engine::begin_family(std::uint32_t now) {
                 }
             if (L_.n_prog == 0) { next_family(); return; }
             items_ = 0;
-            for (w_ = 0; w_ < L_.n_prog; ++w_) items_ = static_cast<std::uint8_t>(items_ + (cover() ? kCoverPasses : kClasses));
+            for (w_ = 0; w_ < L_.n_prog; ++w_) items_ = static_cast<std::uint8_t>(items_ + kClasses);
             w_ = 0;
             cls_ = 0;
             env_->on_item(fam_, 0, items_);
@@ -513,7 +512,7 @@ const Prog& Engine::prog() const { return L_.prog[w_]; }
 
 void Engine::pass_begin(std::uint32_t now) {
     const Prog& p = prog();
-    sw_ = cover() ? make_cover_sweep(p, cls_) : make_sweep(p, cls_, full20_);
+    sw_ = make_sweep(p, cls_, full20_);
     have_pend_ = false;
     dir_ = 0;
     asked_top_ = false;
@@ -569,8 +568,7 @@ void Engine::pass_end(std::uint32_t now) {
     if (pass_raw()) ++n_pass_;
     ++item_;
     if (item_ < items_) env_->on_item(fam_, item_, items_);   // the next pass's number; none after the last
-    if (++cls_ == 1 && cover()) ++cls_;                  // a cover has no middle class
-    if (cls_ < kClasses) { pass_begin(now); return; }    // the pass ended at the window's minimum: the next class starts there
+    if (++cls_ < kClasses) { pass_begin(now); return; }    // the pass ended at the window's minimum: the next class starts there
     cls_ = 0;
     if (++w_ < L_.n_prog) { go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now); return; }
     restore(now);
@@ -635,16 +633,6 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
     }
     prev_mv_ = o.final_mv;
     prev_valid_ = true;
-}
-
-// The edges come from the charger test's own capture: no ms fallback (accept0_ = the Accept it saw), no pass record.
-void Engine::judge_test_move(const ProgMove& mv, bool chain, const Edges& e, const StepOut& o, const Snapshot& s) {
-    if (running_) return;
-    accept0_ = s.accept_at;
-    if (!chain) prev_valid_ = false;
-    PassRec scratch;
-    judge_move(mv, o, e, s, scratch);
-    if (!o.valid || (!o.band.seen && !o.settled)) prev_valid_ = false;
 }
 
 // Get_PPS_Status (PPS only, never in the keep-alive family): asked through the sink, the answer judged against the no-load
