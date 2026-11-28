@@ -434,6 +434,7 @@ remote::DiagInfo Remote::diag() {
     const i2c::Stats b = i2c::stats(i2c::Bus::Fusb);
     d.i2c_nacks = b.nacks; d.i2c_stretch = b.stretch_timeouts;
     d.i2c_speed = static_cast<uint8_t>(i2c::fusb_speed());
+    d.i2c_nack_fail = b.nack_fail;
     return d;
 }
 

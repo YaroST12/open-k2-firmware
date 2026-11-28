@@ -5,6 +5,7 @@
 #include "k2/drivers/i2c.hpp"
 
 #include "k2/core/hot.h"
+#include "k2/drivers/i2c_retry.hpp"
 #include "k2/drivers/i2c_timing.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/regs.hpp"
@@ -188,24 +189,41 @@ void init() {
     recover(Bus::Ina);
 }
 
-K2_HOT bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
-    bool ok = select_register(bus, dev, reg);
-    for (std::size_t i = 0; ok && i < data.size(); i++) ok = write_byte(bus, data[i]);
+namespace {
+using retry::Phase;
+
+// Tell the chip's bus-free time (datasheet Table 14 tBUF) has passed after the STOP: two delays are at least that (i2c_timing.hpp).
+K2_HOT void bus_free(Bus bus) { half_bit(bus); half_bit(bus); }
+
+K2_HOT Phase write_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
+    Phase ph = select_register(bus, dev, reg) ? Phase::Ok : Phase::Setup;
+    for (std::size_t i = 0; ph == Phase::Ok && i < data.size(); i++) if (!write_byte(bus, data[i])) ph = Phase::Data;
     stop(bus);
-    if (!ok) count(g_stats[static_cast<unsigned>(bus)].nacks);
-    return ok;
+    return ph;
+}
+
+// A NAK of the address+R byte also comes before any data byte: the register pointer was only set, nothing was read or popped.
+K2_HOT Phase read_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
+    Phase ph = Phase::Ok;
+    if (!select_register(bus, dev, reg)) ph = Phase::Setup;
+    else {
+        start(bus);  // repeated start
+        if (!write_byte(bus, (dev << 1) | 1)) ph = Phase::Setup;
+    }
+    for (std::size_t i = 0; ph == Phase::Ok && i < out.size(); i++) out[i] = read_byte(bus, i + 1 < out.size());
+    stop(bus);
+    return ph;
+}
+}  // namespace
+
+K2_HOT bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
+    return retry::run(g_stats[static_cast<unsigned>(bus)], bus == Bus::Fusb,
+                      [&] { return write_once(bus, dev, reg, data); }, [&] { bus_free(bus); });
 }
 
 K2_HOT bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
-    bool ok = select_register(bus, dev, reg);
-    if (ok) {
-        start(bus);  // repeated start
-        ok = write_byte(bus, (dev << 1) | 1);
-    }
-    for (std::size_t i = 0; ok && i < out.size(); i++) out[i] = read_byte(bus, i + 1 < out.size());
-    stop(bus);
-    if (!ok) count(g_stats[static_cast<unsigned>(bus)].nacks);
-    return ok;
+    return retry::run(g_stats[static_cast<unsigned>(bus)], bus == Bus::Fusb,
+                      [&] { return read_once(bus, dev, reg, out); }, [&] { bus_free(bus); });
 }
 
 Stats stats(Bus bus) { return g_stats[static_cast<unsigned>(bus)]; }

@@ -90,9 +90,9 @@ void end_boot_screen(uint32_t now) {
         const auto bus = k2::i2c::stats(k2::i2c::Bus::Fusb);
         const auto e = k2::fusb302::error_counts();
         const auto sp = k2::i2c::fusb_speed();
-        K2LOG("[FUSB] bus=%s nack=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u\n",
+        K2LOG("[FUSB] bus=%s nack=%u nackfail=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u\n",
               sp == k2::i2c::FusbSpeed::Slow ? K2_P("slow") : sp == k2::i2c::FusbSpeed::Fast ? K2_P("fast") : K2_P("unchecked"),
-              unsigned(bus.nacks), unsigned(bus.stretch_timeouts), unsigned(e.collisions), unsigned(e.alerts), unsigned(e.rx_full),
+              unsigned(bus.nacks), unsigned(bus.nack_fail), unsigned(bus.stretch_timeouts), unsigned(e.collisions), unsigned(e.alerts), unsigned(e.rx_full),
               unsigned(e.retry_fail), unsigned(e.tx_timeout), unsigned(e.vconn_ocp), unsigned(e.vconn_ovrtemp));
     }
 #if K2_NET

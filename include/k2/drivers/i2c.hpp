@@ -17,11 +17,12 @@ enum class Bus : std::uint8_t { Fusb = 0, Ina = 1 };
 // buses with 9 clock pulses and a STOP so a slave stuck mid-byte releases SDA.
 void init();
 
-// Write `data` to consecutive registers starting at `reg`. False on any NACK.
+// Write `data` to consecutive registers starting at `reg`. False on any NACK. On the Fusb bus a NACK of the address or register
+// byte is retried once (i2c_retry.hpp); a data byte NACK is not.
 bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data);
 
 // Read `out.size()` bytes starting at `reg` (repeated start). False on NACK of the address
-// or register byte; the last byte is NACKed as the protocol requires.
+// or register byte (retried once on the Fusb bus, nothing was read yet); the last byte is NACKed as the protocol requires.
 bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out);
 
 // Address-only probe [S dev+W P]: true when `dev` (7-bit) ACKs its address. No data byte follows, so nothing is written.
@@ -32,9 +33,10 @@ bool probe(Bus bus, std::uint8_t dev);
 // False on a NACK of the address or of a word byte.
 bool read_word(Bus bus, std::uint8_t dev, std::span<const std::uint8_t> word, std::span<std::uint8_t> out);
 
-// Bus errors since boot, per bus (saturating): NACKs of write() / read() (probe()'s expected NACKs are not counted) and clock
-// stretches that outlasted the wait (the slave held SCL low).
-struct Stats { std::uint16_t nacks = 0, stretch_timeouts = 0; };
+// Bus errors since boot, per bus (saturating): NACKs of write() / read() (probe()'s expected NACKs are not counted), clock
+// stretches that outlasted the wait (the slave held SCL low), and nack_fail: the NACKs whose one retry failed too (the operation
+// was lost; nacks - nack_fail were saved by the retry or were data-phase NACKs that are not retried).
+struct Stats { std::uint16_t nacks = 0, stretch_timeouts = 0, nack_fail = 0; };
 Stats stats(Bus bus);
 
 // The Fusb bit timing. Unchecked (the fast timing) from init() until the FUSB302 driver's boot check has run: it sets Fast, or

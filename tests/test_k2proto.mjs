@@ -830,6 +830,8 @@ test("decodeDiag reads the Diag page counters and K2Remote.stateDiag asks for pa
   assert.equal(d.cable_read_fault, "overtemp");
   assert.deepEqual(d.i2c, { nacks: 4, stretch_timeouts: 0x0105 });   // 47 bytes: no bus timing
   assert.deepEqual(P.decodeDiag(Uint8Array.from(full.concat([2]))).i2c, { nacks: 4, stretch_timeouts: 0x0105, speed: "slow" });
+  assert.deepEqual(P.decodeDiag(Uint8Array.from(full.concat([1, 0x03, 0x02]))).i2c,
+    { nacks: 4, stretch_timeouts: 0x0105, speed: "fast", nack_fail: 0x0203 });
   assert.throws(() => P.decodeDiag(Uint8Array.from(full.slice(0, 46))), P.FrameError);
   const a = rig((f) => [rsp(3, f[3], 0, DIAG_PAYLOAD)]);
   assert.equal((await new P.K2Remote(a.link).stateDiag()).log_sent, 300);
