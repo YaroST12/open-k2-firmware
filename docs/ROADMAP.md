@@ -1533,7 +1533,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   runs/pdspec-tool/png/ (`pdspec_*_r0..3`, `cards_spec_*`, `sheet_portrait.png`, `sheet_landscape.png`). Provisional picks (user reviews):
   R3.3 rules in Caps, Lab family names, no Families page, grouping B (no Steps stage), min / elapsed / max for the keep-alive and reset
   rows, Notes as Noted cells. Follow-ups: engine leftovers for gc-sections (done in `k2/ct-spec-cleanup`: `judge_test_move`, cover sweep, journal spec
-  encoders; kept: `kOptEprAvs`, `build_with_spec` as the decoder's test writer), `ShareRecord::kBuffer` could shrink, per-check detail and a Caps / group sub-screen, the Running ladder for the tool, CC / D+ cells on
+  encoders, `build_with_spec` and its test cases; kept: `kOptEprAvs`), `ShareRecord::kBuffer` could shrink, per-check detail and a Caps / group sub-screen, the Running ladder for the tool, CC / D+ cells on
   Waiting, a Pending / Unverified count. Check on K2: Tools > PD Spec on the UGREEN X865 (`pd attach` first): Review, START twice, Waiting shows VBUS
   and the checklist, Running ends at 5 V with no reboot, Results 41 rows, a row opens Detail; Charger results lists the card with the S tail and
   a PD SPEC section; a Deep charger test on the same charger has no spec stage; a self-powered K2 reads START dim; heartbeat `stack_free`

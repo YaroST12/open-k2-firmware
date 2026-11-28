@@ -205,6 +205,13 @@ void test_the_result_goes_on_the_card() {
     std::array<std::uint8_t, specsec::kToolWireBytes> want{};
     specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed());
     CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
+    // The stored section reads back through the decoder the card page, remote and QR use: the run's end, and every check's verdict.
+    specsec::ToolResult back{};
+    CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
+    CHECK_EQ(int(back.end), int(specsec::End::Done));
+    std::array<std::uint8_t, specsec::kToolWireBytes> again{};
+    specsec::to_wire(back, again);
+    CHECK_COND(again == want);
     // A second run replaces the section on the same card.
     CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));

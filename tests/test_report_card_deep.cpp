@@ -146,19 +146,9 @@ static rc::Card deep_card(unsigned ranges) {
     return c;
 }
 static Bytes run_build(const rc::Card& c, const ct::Evidence& ev, const Sweep& s, std::span<const ct::Step> steps = {},
-                       const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100) {
+                       ctsweep::Depth depth = ctsweep::Depth::Step100) {
     Bytes out(dp::kMaxBlob, 0xEE);
-    const std::size_t n = dp::build(c, steps, ev, s.view(), out, depth);   // the firmware's writer: no spec part, whatever apdo says
-    (void)apdo;
-    out.resize(n);
-    return out;
-}
-// The evidence plus a spec result (the run no longer carries one): the decoder's coverage goes through build_with_spec.
-struct SpecEv : ct::Evidence { specsec::Result spec; };
-static Bytes run_build(const rc::Card& c, const SpecEv& ev, const Sweep& s, std::span<const ct::Step> steps = {},
-                       const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100) {
-    Bytes out(dp::kMaxBlob, 0xEE);
-    const std::size_t n = dp::build_with_spec(c, steps, ev, s.view(), out, ev.spec, apdo, depth);
+    const std::size_t n = dp::build(c, steps, ev, s.view(), out, depth);   // the firmware's writer: no spec part
     out.resize(n);
     return out;
 }
@@ -298,40 +288,19 @@ static void test_ranges_map_by_algorithm_and_slot() {
     CHECK_EQ(d.ranges[0].lo_dv, 90u);
 }
 
-// ---- spec and svooc ----
+// ---- svooc ----
 
-static void test_spec_and_svooc_blocks() {
-    SpecEv ev{};
-    ev.spec.end = specsec::End::Done;
-    ev.spec.why = 0;
-    ev.spec.unconfirmed = true;
-    ev.spec.cells[0] = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 1234);
-    ev.spec.cells[1] = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 7, -321);
-    ev.spec.cells[1].a = 5; ev.spec.cells[1].b = 9;
-    ev.spec.cells[2] = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoAvs, 0);
-    ev.spec.cells[3] = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::kUnseen);
-    ev.spec.cells[4] = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 20000);   // saturates to +4094
-    // cell 5.. stay Pending
+static void test_svooc_block() {
+    ct::Evidence ev{};
     ev.svooc_end = 7; ev.svooc_why = 3; ev.svooc_asks = 2; ev.svooc_word = 55; ev.svooc_vmax_mv = 11250; ev.svooc_stop_ms = 3300;
     const Sweep s;
     const Decoded d = decode(run_build(deep_card(0), ev, s));
     CHECK_EQ(d.bits, d.used);
-    CHECK_COND(d.has_spec);
+    CHECK_COND(!d.has_spec);   // the firmware writes no spec part
     CHECK_COND(d.has_svooc);
     CHECK_EQ(d.sweep_mask, 0u);
     CHECK_EQ(d.sv_end, 7u); CHECK_EQ(d.sv_why, 3u); CHECK_EQ(d.sv_asks, 2u); CHECK_EQ(d.sv_word, 55u);
     CHECK_EQ(d.sv_vmax, 112u); CHECK_EQ(d.sv_stop, 33u);
-    CHECK_EQ(d.sp_end, unsigned(specsec::End::Done)); CHECK_EQ(d.sp_unconf, 1u);
-    CHECK_EQ(d.sp_cells, dp::kSpecFormExt);
-    CHECK_EQ(d.sp_n, unsigned(specsec::kCells));
-    CHECK_EQ(d.cells.size(), specsec::kCells);
-    CHECK_EQ(d.cells[0].verdict, unsigned(sc::Verdict::Pass)); CHECK_EQ(d.cells[0].value, 1234);
-    CHECK_EQ(d.cells[1].verdict, unsigned(sc::Verdict::Fail)); CHECK_EQ(d.cells[1].value, -321);
-    CHECK_EQ(d.cells[1].fails, 7u); CHECK_EQ(d.cells[1].a, 5u); CHECK_EQ(d.cells[1].b, 9u);
-    CHECK_EQ(d.cells[2].verdict, unsigned(sc::Verdict::Skip)); CHECK_EQ(d.cells[2].skip, unsigned(sc::Skip::NoAvs));
-    CHECK_EQ(d.cells[3].verdict, unsigned(sc::Verdict::Unverified)); CHECK_EQ(d.cells[3].value, -4096);
-    CHECK_EQ(d.cells[4].value, 4094);
-    CHECK_EQ(d.cells[5].verdict, unsigned(sc::Verdict::Pending));
 }
 
 static void test_nothing_to_carry() {
@@ -348,133 +317,47 @@ static void test_nothing_to_carry() {
     CHECK_COND(run_build(c, ev, none).size() > 0);
 }
 
-static void test_worst_case_is_the_budget() {
-    // four full ranges, every spec cell failing, the ceiling stage: exactly kMaxBits
-    rc::Card c = deep_card(4);
-    Sweep s;
-    for (unsigned p = 1; p <= 4; ++p) s.row(p, 10000, 25900, 160, [](unsigned i) { return int(i % 7) * 11 - 30; });
-    SpecEv ev{};
-    ev.spec.end = specsec::End::Done;
-    for (auto& cell : ev.spec.cells) { cell = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 255, -4000); cell.a = 255; cell.b = 255; }
-    ev.svooc_end = 7; ev.svooc_word = 255; ev.svooc_vmax_mv = 51100; ev.svooc_stop_ms = 60000;
-    // and the Xiaomi section at its worst: four modes
-    std::vector<ct::Step> steps{mi_chain_row(k2::mi_unlock::kCodeFinished)};
-    for (unsigned k = 0; k < k2::mi_unlock::kMaxModes; ++k) steps.push_back(mi_mode_row(std::uint8_t(6 + k), 0xC8DC3278u, 21000, 6000, ct::Verdict::Pass));
-    // and four PPS / AVS ranges with their own spec cells (v13)
-    specsec::Apdos ap;
-    for (std::uint8_t p = 4; p <= 7; ++p) ap.add(sc::Check::PpsBand, {300000, 0, 0, 275000, std::uint8_t(p | 1 << 4), 50});
-    const Bytes b = run_build(c, ev, s, steps, &ap, ctsweep::Depth::Step20);   // the step tail rides in the worst case too
-    const Decoded d = decode(b);
-    CHECK_EQ(d.depth, 3);
-    CHECK_EQ(d.modes.size(), std::size_t(k2::mi_unlock::kMaxModes));
-    CHECK_EQ(d.spec_ranges.size(), 4u);
-    CHECK_EQ(dp::kMaxBits, 3638u + 3u + 2u + 4u * 42u + 2u + 40u + 7u + 4u * 40u);   // + the PDO order cell failing (v15); + the ext count/ranges and four caps cells failing (v16)
-    CHECK_EQ(dp::kMaxBlob, std::size_t(505));
-    CHECK_EQ(d.bits, dp::kMaxBits);
-    CHECK_EQ(d.used, dp::kMaxBits);
-    CHECK_EQ(b.size(), dp::kMaxBlob);
-    CHECK_COND(dp::blob_valid(b));
-    CHECK_EQ(d.ranges.size(), 4u);
-    CHECK_EQ(d.sv_vmax, 511u); CHECK_EQ(d.sv_stop, 600u); CHECK_EQ(d.sv_word, 255u);
-    CHECK_EQ(d.cells[26].fails, 255u);
+// Cards written before the spec stage left the charger test: the fixed blocks (the layout of tools/pdspec_blob.py) still decode and
+// read to their Xiaomi tail on the K2. Form 31 (v16: 32 cells then the ranges, the note's place), form 30 (v15), form 28 (v13 / v14).
+static Bytes fixture(const char* name) {
+    std::string h;
+    std::ifstream(name) >> h;
+    Bytes b;
+    for (std::size_t i = 0; i + 1 < h.size(); i += 2) b.push_back(std::uint8_t(std::stoul(h.substr(i, 2), nullptr, 16)));
+    return b;
 }
-
-// v13: each PPS / AVS range's spec word and slot verdicts ride in the spec part (v15: form 30 = the 28 cells, then the ranges; without
-// ranges form 29; v13 / v14 wrote 28 and 27 with 27 cells). read_mi skips the ranges to the Xiaomi tail, in either layout.
-static void test_spec_ranges() {
-    const Sweep none;
-    SpecEv ev{};
-    ev.spec.end = specsec::End::Done;
-    specsec::Apdos ap;
-    ap.add(sc::Check::PpsBand, {100000, 0, 0, 275000, std::uint8_t(5 | 1 << 4), 50});
-    ap.add(sc::Check::PpsOvershoot, {9700, 0, -sc::kOpenLimit, 9500, std::uint8_t(5 | 2 << 4), 95});
-    ap.add(sc::Check::AvsAccuracy, {15200, 0, 14700, 15300, std::uint8_t(7 | 2 << 4), 150});
-    std::vector<ct::Step> steps{mi_chain_row(k2::mi_unlock::kCodeVerified), mi_mode_row(6, 0xC0DC3264u, 11000, 5000, ct::Verdict::Pass)};
-    const Bytes b = run_build(deep_card(0), ev, none, steps, &ap);
-    const Decoded d = decode(b);
-    CHECK_EQ(d.used, d.bits);
-    CHECK_EQ(d.sp_cells, 31u);
-    CHECK_EQ(d.sp_ranges, 1u);
-    CHECK_EQ(d.cells.size(), specsec::kCells);
-    CHECK_EQ(d.spec_ranges.size(), 2u);
-    CHECK_EQ(d.spec_ranges[0].pos, 5u); CHECK_EQ(d.spec_ranges[0].avs, 0u);
-    CHECK_EQ(d.spec_ranges[0].tone, unsigned(specsec::RangeTone::Fail));
-    CHECK_EQ(d.spec_ranges[0].group, unsigned(specsec::Group::Shape));
-    CHECK_EQ(d.spec_ranges[0].verdicts[specsec::apdo_slot(sc::Check::PpsBand)], unsigned(sc::Verdict::Pass));
-    CHECK_EQ(d.spec_ranges[0].verdicts[specsec::apdo_slot(sc::Check::PpsOvershoot)], unsigned(sc::Verdict::Fail));
-    CHECK_EQ(d.spec_ranges[0].verdicts[specsec::apdo_slot(sc::Check::PpsStatus)], unsigned(sc::Verdict::Pending));
-    CHECK_EQ(d.spec_ranges[1].pos, 7u); CHECK_EQ(d.spec_ranges[1].avs, 1u);
-    CHECK_EQ(d.spec_ranges[1].tone, unsigned(specsec::RangeTone::Pass));
-    CHECK_EQ(d.modes.size(), 1u);
-    CHECK_EQ(dp::read_mi(b).n, 1u);
-    CHECK_EQ(d.split_pps, 0u); CHECK_EQ(d.split_avs, 0u);   // no range line on the grid: the merged rows stay
-    // The PPS range has its line (its range step), the AVS one has none: only PPS splits, as the grid draws it.
-    ct::Step pps{};
-    pps.algorithm = ct::Algorithm::Pps; pps.group = ct::group(pps.algorithm); pps.pos = 5; pps.pdo = 0xC8D23264u; pps.mv = 5000;
-    pps.verdict = ct::Verdict::Pass;
-    steps.push_back(pps);
-    // The PDO order failed (AVS after PPS from an R3.2 source): its value and place travel like any failed cell's.
-    specsec::Cell& ord = ev.spec.cells[specsec::cell_index(sc::Check::PdoOrder)];
-    ord = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 1, specsec::quantize(sc::Unit::Count, sc::kOrdAvsPps));
-    ord.a = 7; ord.b = 0x32;
-    // ... and a caps power rule (AVS 15-20 V, want 5 A at PDO 7), the same way.
-    specsec::Cell& avs = ev.spec.cells[specsec::cell_index(sc::Check::PdpAvs)];
-    avs = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 1, specsec::quantize(sc::Unit::Count, 8));
-    avs.a = 7; avs.b = 100;
-    // ... and a note (below R3.2) keeps its place too: PPS 9 V Prog barred at PDO 6.
-    specsec::Cell& ppsn = ev.spec.cells[specsec::cell_index(sc::Check::PdpPps)];
-    ppsn = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::quantize(sc::Unit::Count, 1));
-    ppsn.a = 6; ppsn.b = 9;
-    const Bytes sb = run_build(deep_card(0), ev, none, steps, &ap);
+static void test_old_spec_blocks_still_read() {
+    const Bytes sb = fixture("tests/fixtures/deep_form31.hex");
     const Decoded s = decode(sb);
     CHECK_EQ(s.used, s.bits);
+    CHECK_EQ(s.sp_cells, 31u);
+    CHECK_EQ(s.sp_ranges, 1u);
+    CHECK_EQ(s.cells.size(), specsec::kCells);
+    CHECK_EQ(s.spec_ranges.size(), 2u);
+    CHECK_EQ(s.spec_ranges[0].pos, 5u); CHECK_EQ(s.spec_ranges[0].avs, 0u);
+    CHECK_EQ(s.spec_ranges[0].tone, unsigned(specsec::RangeTone::Fail));
+    CHECK_EQ(s.spec_ranges[0].group, unsigned(specsec::Group::Shape));
+    CHECK_EQ(s.spec_ranges[0].verdicts[specsec::apdo_slot(sc::Check::PpsBand)], unsigned(sc::Verdict::Pass));
+    CHECK_EQ(s.spec_ranges[0].verdicts[specsec::apdo_slot(sc::Check::PpsOvershoot)], unsigned(sc::Verdict::Fail));
+    CHECK_EQ(s.spec_ranges[0].verdicts[specsec::apdo_slot(sc::Check::PpsStatus)], unsigned(sc::Verdict::Pending));
+    CHECK_EQ(s.spec_ranges[1].pos, 7u); CHECK_EQ(s.spec_ranges[1].avs, 1u);
+    CHECK_EQ(s.spec_ranges[1].tone, unsigned(specsec::RangeTone::Pass));
+    CHECK_EQ(s.split_pps, 1u); CHECK_EQ(s.split_avs, 0u);
+    CHECK_EQ(s.modes.size(), 1u);
+    // the failed PDO order, the caps rule and the note keep their value and place
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdoOrder)].verdict, unsigned(sc::Verdict::Fail));
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdoOrder)].a, 7u);
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpAvs)].b, 100u);
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].a, 6u);
     CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].b, 9u);
-    CHECK_EQ(dp::read_mi(sb).n, 1u);   // the K2's own skip (skip_to_tail) steps over the note's place to the tail
-    {   // The R3.3 PPS words ride the same value bits: "no SPR AVS" (4) failed, "no AVS yet" (8) a note; no format change.
-        SpecEv e2 = ev;
-        for (const int bits : {4, 8}) {
-            specsec::Cell& pc = e2.spec.cells[specsec::cell_index(sc::Check::PdpPps)];
-            pc = specsec::make_cell(bits == 4 ? sc::Verdict::Fail : sc::Verdict::Unverified, sc::Skip::None, bits == 4 ? 1 : 0,
-                                    specsec::quantize(sc::Unit::Count, bits));
-            const Decoded x = decode(run_build(deep_card(0), e2, none, steps, &ap));
-            CHECK_EQ(x.used, x.bits);
-            CHECK_EQ(x.cells[specsec::cell_index(sc::Check::PdpPps)].value, bits);
-            CHECK_EQ(x.cells[specsec::cell_index(sc::Check::PdpPps)].verdict, unsigned(bits == 4 ? sc::Verdict::Fail : sc::Verdict::Unverified));
-        }
-    }
-    // The golden form 31 block for the tool readers (tests/test_k2_qr.py, deep.js); K2_DEEP_WRITE=1 rewrites it.
-    std::string hex;
-    for (const auto x : sb) { char h[3]; std::snprintf(h, sizeof h, "%02x", x); hex += h; }
-    const char* golden = "tests/fixtures/deep_form31.hex";
-    if (std::getenv("K2_DEEP_WRITE")) std::ofstream(golden) << hex << "\n";
-    std::string want;
-    std::ifstream(golden) >> want;
-    CHECK_STR(want.c_str(), hex.c_str());
-    CHECK_EQ(s.split_pps, 1u); CHECK_EQ(s.split_avs, 0u);
-    CHECK_EQ(dp::read_mi(run_build(deep_card(0), ev, none, steps, &ap)).n, 1u);
-    // No range measured: the ranges bit clear.
-    const Decoded e = decode(run_build(deep_card(0), ev, none, {}, nullptr));
-    CHECK_EQ(e.sp_cells, 31u); CHECK_EQ(e.sp_ranges, 0u); CHECK_EQ(e.used, e.bits);
-    const specsec::Apdos empty;
-    CHECK_EQ(decode(run_build(deep_card(0), ev, none, {}, &empty)).sp_ranges, 0u);
-    // A v15 block (form 30: 28 cells, then the ranges) still reads to its Xiaomi tail on the K2.
-    {
-        std::string v15;
-        std::ifstream("tests/fixtures/deep_form30.hex") >> v15;
-        Bytes vb;
-        for (std::size_t i = 0; i + 1 < v15.size(); i += 2) vb.push_back(std::uint8_t(std::stoul(v15.substr(i, 2), nullptr, 16)));
-        CHECK_EQ(decode(vb).sp_cells, 30u);
-        CHECK_EQ(decode(vb).sp_n, 28u);
-        CHECK_EQ(decode(vb).used, decode(vb).bits);
-        CHECK_EQ(dp::read_mi(vb).n, 1u);
-    }
-    // A v13 / v14 block (form 28: 27 cells, then the ranges) still reads to its Xiaomi tail on the K2.
-    std::string old;
-    std::ifstream("tests/fixtures/deep_form28.hex") >> old;
-    Bytes ob;
-    for (std::size_t i = 0; i + 1 < old.size(); i += 2) ob.push_back(std::uint8_t(std::stoul(old.substr(i, 2), nullptr, 16)));
+    CHECK_EQ(dp::read_mi(sb).n, 1u);   // skip_to_tail steps over the note's place to the tail
+    CHECK_COND(dp::blob_valid(sb));
+    const Bytes v15 = fixture("tests/fixtures/deep_form30.hex");
+    CHECK_EQ(decode(v15).sp_cells, 30u);
+    CHECK_EQ(decode(v15).sp_n, 28u);
+    CHECK_EQ(decode(v15).used, decode(v15).bits);
+    CHECK_EQ(dp::read_mi(v15).n, 1u);
+    const Bytes ob = fixture("tests/fixtures/deep_form28.hex");
     CHECK_EQ(decode(ob).sp_cells, 28u);
     CHECK_EQ(decode(ob).used, decode(ob).bits);
     CHECK_EQ(dp::read_mi(ob).n, 1u);
@@ -523,17 +406,15 @@ static void test_xiaomi_section() {
     const std::vector<ct::Step> cuk{mi_chain_row(k2::mi_unlock::kCodeFinished), mi_mode_row(6, 0xC8DC3278u, 11000, 6000, ct::Verdict::Pass)};
     const dp::MiSection lost = dp::read_mi(run_build(c, no_ev(), none, cuk));
     CHECK_EQ(lost.n, 1u); CHECK_EQ(lost.mode[0].before, dp::kBeforeLost); CHECK_EQ(dp::mi_watts(lost.mode[0]), 66u);
-    // behind the Deep parts: read_mi walks the spec cells and the sweeps to find it
+    // behind the Deep parts: read_mi walks the ceiling stage and the sweeps to find it
     rc::Card dc = deep_card(1);
     Sweep s;
     s.row(1, 3300, 21000, 60, [](unsigned i) { return int(i % 5) - 2; });
-    SpecEv dev; static_cast<ct::Evidence&>(dev) = ev;
+    ct::Evidence dev = ev;
     dev.svooc_end = 2;
-    dev.spec.end = specsec::End::Done;
-    for (auto& cell : dev.spec.cells) cell = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 3, -40);
     const Bytes db = run_build(dc, dev, s, bank);
     const Decoded dd = decode(db);
-    CHECK_EQ(dd.has_spec && dd.has_svooc && dd.sweep_mask == 1u && dd.has_mi, true);
+    CHECK_EQ(dd.has_svooc && dd.sweep_mask == 1u && dd.has_mi, true);
     CHECK_EQ(dd.used, dd.bits);
     CHECK_EQ(dp::read_mi(db) == m, true);
     // a v11 block (no section) and a broken one read as none
@@ -552,7 +433,7 @@ static void test_depth_tail() {
     CHECK_EQ(decode(plain).depth, -1);
     CHECK_EQ(int(dp::read_depth(plain)), int(ctsweep::Depth::Step100));
     for (auto d : {ctsweep::Depth::Step200, ctsweep::Depth::Phone, ctsweep::Depth::Step20}) {
-        const Bytes b = run_build(dc, no_ev(), s, {}, nullptr, d);
+        const Bytes b = run_build(dc, no_ev(), s, {}, d);
         CHECK_COND(dp::blob_valid(b));
         CHECK_EQ(decode(b).depth, int(d));
         CHECK_EQ(decode(b).bits, decode(plain).bits + 2);
@@ -563,14 +444,14 @@ static void test_depth_tail() {
     const std::vector<ct::Step> bank{mi_chain_row(k2::mi_unlock::kCodeVerified), mi_mode_row(6, 0xC0DC3264u, 11000, 5000, ct::Verdict::Pass)};
     ct::Evidence ev{};
     ev.mi_chain = k2::mi_unlock::kCodeVerified; ev.mi_n = 1; ev.mi[0] = {0xC0DC323Cu, 0xC0DC3264u, 6};
-    const Bytes withmi = run_build(dc, ev, s, bank, nullptr, ctsweep::Depth::Step200);
+    const Bytes withmi = run_build(dc, ev, s, bank, ctsweep::Depth::Step200);
     CHECK_EQ(int(dp::read_depth(withmi)), int(ctsweep::Depth::Step200));
     CHECK_EQ(dp::read_mi(withmi) == dp::mi_of(bank, ev), true);
     CHECK_EQ(decode(withmi).modes.size(), 1u);
     // a block with no sweep carries no tail, and no block reads as 100 mV
     rc::Card med = deep_card(0);
     med.level = ct::Level::Medium;
-    const Bytes nosweep = run_build(med, ev, Sweep{}, bank, nullptr, ctsweep::Depth::Step200);
+    const Bytes nosweep = run_build(med, ev, Sweep{}, bank, ctsweep::Depth::Step200);
     CHECK_EQ(decode(nosweep).depth, -1);
     CHECK_EQ(int(dp::read_depth({})), int(ctsweep::Depth::Step100));
 }
@@ -606,13 +487,12 @@ int main() {
     test_saturation_ends_at_the_top_scale();
     test_short_sweep_has_one_bucket_per_point();
     test_ranges_map_by_algorithm_and_slot();
-    test_spec_and_svooc_blocks();
+    test_svooc_block();
     test_nothing_to_carry();
-    test_worst_case_is_the_budget();
     test_xiaomi_section();
     test_depth_tail();
     test_holes_stay_out_of_the_buckets();
-    test_spec_ranges();
+    test_old_spec_blocks_still_read();
     test_blob_valid_checks();
     return test_report("test_report_card_deep");
 }

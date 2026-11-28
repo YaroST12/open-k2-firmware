@@ -160,9 +160,5 @@ unsigned mi_watts(const MiMode& m);
 // `depth`: the step the run's sweeps ran at; anything but Step100 is written as the tail when a sweep is carried.
 std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
                   ctsweep::Depth depth = ctsweep::Depth::Step100);
-// Tests only (nothing in the firmware calls it, the linker drops it): the same block with a spec part, to exercise the decoder.
-// `apdo`: each PPS / AVS range's spec cells (null or empty = the spec part without ranges, form kCells).
-std::size_t build_with_spec(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
-                            const specsec::Result& spec, const specsec::Apdos* apdo = nullptr, ctsweep::Depth depth = ctsweep::Depth::Step100);
 
 }  // namespace k2::report_card::deep
