@@ -3583,8 +3583,8 @@ static void test_epr_entry_before_rows() {
             for (const auto& st : r.steps()) {
                 if (st.algorithm != A::Epr && st.algorithm != A::EprAvs) continue;
                 CHECK_EQ(st.verdict == ct::Verdict::Skip, true);
-                if (mode == 1) { CHECK_EQ(st.detail, ct::kDetailEprFail + 3); CHECK_STR(ct::explanation(st), "EPR: refused (RDO)"); }
-                if (mode == 7) { CHECK_EQ(st.detail, ct::kDetailEprFail + 1); CHECK_STR(ct::explanation(st), "EPR: source rejects cable"); }
+                if (mode == 1) { CHECK_EQ(st.detail, ct::kDetailEprFail + 3); CHECK_STR(ct::explanation(st), "no EPR Capable bit in RDO"); }
+                if (mode == 7) { CHECK_EQ(st.detail, ct::kDetailEprFail + 1); CHECK_STR(ct::explanation(st), "cable not EPR capable"); }
                 if (mode == 2) CHECK_STR(ct::explanation(st), "EPR: cable not 50V 5A");
                 if (mode == 3) CHECK_STR(ct::explanation(st), "EPR: not offered");
                 if (mode == 5) CHECK_STR(ct::explanation(st), "EPR: no PD contract");
@@ -3652,7 +3652,7 @@ static void test_epr_info_refused_or_silent_changes_nothing() {
 }
 // The cable was never read: the source's own cable check answers the entry. Enter_Failed data 1 (cable) with the info list in
 // hand keeps every level the charger offers (detail 147 "EPR offered: needs EPR cable") and adds the source's own Enter_Failed
-// answer to the same row (detail 149 + data, "EPR offered; entry: ..."): the refused entry must not overwrite what the charger
+// answer to the same row (detail 149 + data, Diag's Enter_Failed words): the refused entry must not overwrite what the charger
 // said it can do (Baseus 140W, 2026-11-05: 28 V 5 A listed, entry refused with Enter_Failed data 2). One verdict per level is all a
 // card holds, so the two facts share one detail code.
 static void test_epr_info_levels_survive_a_refused_entry() {
@@ -3671,7 +3671,7 @@ static void test_epr_info_levels_survive_a_refused_entry() {
         ++rows; levels += s.mv == 28000 || s.mv == 36000 || s.mv == 48000;
         CHECK_EQ(s.verdict == ct::Verdict::Skip, true);
         CHECK_EQ(s.reason, ct::Reason::CableLimit); CHECK_EQ(s.detail, ct::kDetailEprOfferedRefused + 1);
-        CHECK_STR(ct::explanation(s), "EPR offered; entry: cable rejected");
+        CHECK_STR(ct::explanation(s), "cable not EPR capable");
     }
     CHECK_EQ(rows, 4); CHECK_EQ(levels, 3);   // every listed level and the AVS range survive, none was rewritten
     unsigned recorded = 0;   // the card is fed from the recorded rows
@@ -3723,7 +3723,7 @@ static void test_epr_info_with_no_epr_pdos_is_named_withheld() {
     for (const auto& s : r.steps()) {   // the final rows keep the source's own Enter_Failed word
         if (s.algorithm != A::Epr && s.algorithm != A::EprAvs) continue;
         CHECK_EQ(s.reason, ct::Reason::EprRefused); CHECK_EQ(s.detail, ct::kDetailEprFail + 2);
-        CHECK_STR(ct::explanation(s), "EPR: source has no VCONN");
+        CHECK_STR(ct::explanation(s), "source failed to supply VCONN");
     }
 }
 // With a fit cable the info list is not asked at all (the entry itself yields the EPR list): the old flow, unchanged.
