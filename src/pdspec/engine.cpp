@@ -40,7 +40,8 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
     phase_t_ = now_ms;
     // PPS without AVS asks too: from a reported R3.3 it is a finding (caps_rules), below it the caps note.
-    if (((order_.bits & kOrdAvsPps) || caps_rules_now().any() || note_ == CapsNote::PpsNoAvs) && !env_->source_revision().valid &&
+    // An EPR layout finding asks too: R3.3 lets an EPR list carry no EPR object (6.5.18).
+    if (((order_.bits & (kOrdAvsPps | kOrdEpr)) || caps_rules_now().any() || note_ == CapsNote::PpsNoAvs) && !env_->source_revision().valid &&
         env_->caps().spec_rev >= 2)
         ph_ = Ph::Revision;
     else judge_order();
@@ -826,7 +827,8 @@ CapsRules Engine::caps_rules_now() {
 
 void Engine::judge_order() {
     const pd::Revision rev = env_->source_revision();
-    order_ = pdo_order(env_->caps(), env_->epr_list(), rev_at_least(rev, 0x33));   // R3.3 relaxed the EPR layout: judged on the answer
+    // R3.3 relaxed the EPR layout: judged again on that answer (only then, and only while the caps still hold).
+    if (rev_at_least(rev, 0x33) && env_->caps().valid) order_ = pdo_order(env_->caps(), env_->epr_list(), true);
     meas(Check::PdoOrder, order_meas(order_, rev));
     const CapsRules r = caps_rules_now();
     for (std::size_t i = 0; i < kCapsChecks; ++i) {

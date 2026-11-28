@@ -665,6 +665,16 @@ void caps_rules_r33() {
     const auto r65 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wsavs(3000, 3250), wpps(3300, 21000, 3250)});
     check_find(with(r65, rev(3, 2), true, 67, true).f[2], 2, 6, 67);
     CHECK_EQ(with(r65, rev(3, 3), true, 67, true).f[2].bits, 0);
+    // R3.3 Table 3.5's dividing rows: a managed 40 W port at a Present PDP of 20 W, 9 V Prog at Reported PDP / 9 (19 W: 2.1 A).
+    const auto g45 = spr({k5, wf(9000, 2220), wsavs(0, 0), wpps(5000, 11000, 2200)});
+    CHECK_EQ(with(g45, rev(3, 2), false, 40).f[2].bits, 2);   // Table 3.4: at least 3 A at 27-45 W
+    CHECK_EQ(with(g45, rev(3, 3), false, 40).f[2].bits, 0);
+    // Decision 2 (R3.1 10.2.3.1): an optional 12 V on an EPR-capable source is a note, R3.1 included.
+    const auto e12 = spr({wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    r = with(e12, rev(3, 1));
+    check_find(r.f[0], 8, 3, 12);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Unverified));
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 3))), int(Verdict::Unverified));
 }
 
 // R3.3 6.5.18: an EPR source with no EPR object (20 V only, 3.2.5.3) needs no padding and no EPR AVS; with an EPR PDO the AVS stays due.

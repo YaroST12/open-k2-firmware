@@ -88,10 +88,10 @@ void spr_avs(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, CapsFin
     }
 }
 
-// Table 3.4's current bounds for a Prog of v volts at a Port PDP of pdp (mW), the row picked by the Max PDP.
+// Table 3.4's current bounds for a Prog of v volts at a Port PDP of pdp (mW): RoundDown(PDP / V) where the row divides (div), else
+// at least 3 A and above it only with a 5 A cable.
 struct Bounds { std::uint32_t lo, hi; };
-Bounds pps_bounds(std::uint32_t v, std::uint32_t pmax, std::uint32_t pdp, bool cable5) {
-    const bool div = v == 9 ? pmax < 27000 : v == 15 ? pmax < 45000 : true;
+Bounds pps_bounds(std::uint32_t v, bool div, std::uint32_t pdp, bool cable5) {
     const std::uint32_t rd = pdp / v / 50 * 50;
     if (div) return {rd > 3000 && !cable5 ? 3000 : rd, rd};
     return {3000, cable5 ? std::max<std::uint32_t>(rd, 3000) : 3000};
@@ -115,9 +115,10 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
                                                                                                     : pmax > 45000;
         if (!allowed) { hit(f, 1, i + 1, v); continue; }
         // R3.3 bases the current on the Port Reported PDP (the largest fixed PDO, whole watts): either basis passes there.
-        Bounds b = pps_bounds(v, pmax, pmax, cable5);
+        // R3.3 Table 3.5 (Guaranteed PDP under the Max PDP, unknown here) divides in every row, so the Reported basis does too.
+        Bounds b = pps_bounds(v, v == 9 ? pmax < 27000 : v == 15 ? pmax < 45000 : true, pmax, cable5);
         if (r33) {
-            const Bounds r = pps_bounds(v, pmax, present / 1000 * 1000, cable5);
+            const Bounds r = pps_bounds(v, true, present / 1000 * 1000, cable5);
             b = {std::min(b.lo, r.lo), std::max(b.hi, r.hi)};
         }
         if (d.max_ma < b.lo) hit(f, 2, i + 1, amps50(b.lo));
