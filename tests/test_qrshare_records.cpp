@@ -93,40 +93,13 @@ static rc::Card card_v5() {
     return c;
 }
 
-// A realistic Deep run for the golden link: mixed spec verdicts, a stopped ceiling stage, a PPS and an AVS sweep. The error of
-// PPS point i is (i % 9) * 10 - 20 mV; the AVS one is a steady +35 mV (tests/test_k2_qr.py recomputes the graph from these).
+// A realistic Deep block for the golden link: mixed spec verdicts, a stopped ceiling stage, a PPS and an AVS sweep. A fixed block
+// (tests/fixtures/qrshare_deep_blob.hex): the firmware no longer writes a spec part, the golden card keeps the one it was made with. The
+// error of PPS point i is (i % 9) * 10 - 20 mV; the AVS one is a steady +35 mV (tests/test_k2_qr.py recomputes the graph from these).
 static Bytes deep_blob() {
-    namespace sc = k2::pdspec;
-    namespace dp = rc::deep;
-    rc::Card c = card_v5();
-    c.level = ct::Level::Deep;
-    c.n_ranges = 2;
-    c.range[0] = {std::uint8_t(ct::Algorithm::Pps), 1, 33, 160, 160, 0, 100};
-    c.range[1] = {std::uint8_t(ct::Algorithm::SprAvs), 2, 150, 280, 280, 0, 100};
-    std::vector<std::int16_t> pts;
-    std::vector<ctsweep::RowView> rows;
-    auto row = [&](ct::Algorithm alg, unsigned pos, unsigned lo_mv, unsigned hi_mv, unsigned n, auto err) {
-        ctsweep::RowView rv{};
-        rv.pos = std::uint8_t(pos); rv.alg = std::uint8_t(alg);
-        rv.lo_mv = std::uint16_t(lo_mv); rv.hi_mv = std::uint16_t(hi_mv);
-        rv.first = std::uint16_t(pts.size()); rv.n = std::uint16_t(n);
-        for (unsigned i = 0; i < n; ++i) pts.push_back(std::int16_t(err(i)));
-        rows.push_back(rv);
-    };
-    row(ct::Algorithm::Pps, 1, 3300, 16000, 128, [](unsigned i) { return int(i % 9) * 10 - 20; });
-    row(ct::Algorithm::SprAvs, 2, 15000, 28000, 131, [](unsigned) { return 35; });
-    ct::Evidence ev{};
-    specsec::Result spec;
-    spec.end = specsec::End::Done;
-    spec.cells[0] = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 1234);
-    spec.cells[1] = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 7, -321);
-    spec.cells[1].a = 5; spec.cells[1].b = 9;
-    spec.cells[2] = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoAvs, 0);
-    spec.cells[3] = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::kUnseen);
-    ev.svooc_end = 7; ev.svooc_why = 0; ev.svooc_asks = 2; ev.svooc_word = 55; ev.svooc_vmax_mv = 11250; ev.svooc_stop_ms = 3300;
-    Bytes out(dp::kMaxBlob);
-    out.resize(dp::build_with_spec(c, {}, ev, {{rows.data(), rows.size()}, {pts.data(), pts.size()}}, out, spec));
-    return out;
+    std::string h;
+    std::ifstream("tests/fixtures/qrshare_deep_blob.hex") >> h;
+    return unhex(h);
 }
 
 static void bin_push(BinLog<30>& ring, std::uint32_t ms, std::uint16_t id, std::uint32_t sig, ...) {

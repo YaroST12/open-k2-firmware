@@ -1186,7 +1186,7 @@ void slow_pps_fall_keeps_the_old_guard() {
         m.fall = 6;
         m.early_psrdy_ms = 20;
         Engine e(m);
-        CHECK_COND(e.start(0, 0xFF, kOptEprAvs, std::uint16_t(1u << 5 | 1u << 6 | 1u << 9)) == StartResult::Ok);
+        CHECK_COND(e.start(0, 0xFF, kOptEprAvs) == StartResult::Ok);
         drive(m, e);
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
@@ -1786,99 +1786,6 @@ void rows_never_outnumber_the_measurements() {
 #endif
 
 
-// A Deep charger-test run hands its own programmable moves (the 100 mV sweep, the step walk, the range rows) to the engine before the
-// engine runs (Engine::judge_test_move): they land in the same aggregates as the engine's own passes.
-StepOut clean_step(std::int32_t final_mv) {
-    StepOut o;
-    o.valid = true;
-    o.final_mv = final_mv;
-    o.settled = true;
-    o.settle = {3000, 1000, true};
-    o.band = {2000, 1000, true};
-    o.peak_mv = final_mv + 10;
-    return o;
-}
-Edges clean_edges() {
-    Edges ed;
-    ed.accept = ed.psrdy = true;
-    ed.req_us = 1001;
-    ed.accept_us = 6001;
-    ed.psrdy_us = 16001;
-    return ed;
-}
-
-void test_moves_land_in_the_aggregates() {
-    Sim m;
-    typical(m);
-    Engine e(m);
-    const Snapshot s = m.snapshot();
-    // Three chained 100 mV steps up (the sweep), then an unchained jump (a range row): the first point is the reference only.
-    e.judge_test_move({5, false, 1, 5000, 5100}, false, clean_edges(), clean_step(5100), s);
-    e.judge_test_move({5, false, 1, 5100, 5200}, true, clean_edges(), clean_step(5200), s);
-    e.judge_test_move({5, false, 1, 5200, 5300}, true, clean_edges(), clean_step(5300), s);
-    e.judge_test_move({5, false, kSlam, 5300, 11000}, false, clean_edges(), clean_step(11000), s);
-    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 4);
-    CHECK_EQ(int(e.agg(Check::PpsBand).n), 4);
-    CHECK_EQ(int(e.agg(Check::PpsPsRdy).n), 4);
-    CHECK_EQ(int(e.agg(Check::PpsMonotonic).n), 2);
-    CHECK_EQ(int(e.agg(Check::PpsTrack).n), 2);
-    CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Pass);
-    CHECK_COND(verdict(e, Check::PpsBand) == Verdict::Pass);
-    CHECK_EQ(int(e.agg(Check::PpsBand).a), 5 | 1 << 4);   // the place names the window and the step class
-    // A fold inside the sweep: the next step ends below the last level, a monotonic and a track finding.
-    e.judge_test_move({5, false, 1, 5300, 5400}, false, clean_edges(), clean_step(5300), s);
-    e.judge_test_move({5, false, 1, 5400, 5500}, true, clean_edges(), clean_step(5150), s);
-    CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Fail);
-    CHECK_COND(verdict(e, Check::PpsTrack) == Verdict::Fail);
-    // A move whose level never settled is no reference for the next one.
-    StepOut moving = clean_step(5000);
-    moving.band.seen = moving.settled = false;
-    const int mono = e.agg(Check::PpsMonotonic).n;
-    e.judge_test_move({5, false, 1, 5500, 5600}, true, clean_edges(), moving, s);
-    e.judge_test_move({5, false, 1, 5600, 5700}, true, clean_edges(), clean_step(5700), s);
-    CHECK_EQ(int(e.agg(Check::PpsMonotonic).n), mono);
-    // An AVS move lands in the AVS checks; no pass record is written (the in-test engine has no pool).
-    e.judge_test_move({6, true, 0, 9000, 9100}, false, clean_edges(), clean_step(9100), s);
-    CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 1);
-    CHECK_EQ(int(e.passes().size()), 0);
-}
-
-// A window the charger test swept (covered) runs a short cover (the ends at 20 mV, three 500 mV steps up and back) and the slams, with
-// their Get_PPS_Status asks: the sweep's own steps are judged already, down-steps and the ends again here.
-void covered_window_runs_a_cover_and_the_slams() {
-    Sim m;
-    typical(m);
-    Engine e(m);
-    e.judge_test_move({5, false, 1, 5000, 5100}, false, clean_edges(), clean_step(5100), m.snapshot());
-    CHECK_COND(e.start(0, bit(Family::Pps), 0, std::uint8_t(1u << 5)) == StartResult::Ok);
-    int items = 0;
-    drive(m, e, 3600000, [&](std::uint32_t) { if (e.family() == Family::Pps) items = e.items(); });
-    CHECK_EQ(items, int(kCoverPasses));
-    check_safe_end(m, e);
-    CHECK_COND(e.stop() == Stop::Done);
-    CHECK_EQ(int(e.score()), 0);
-    CHECK_EQ(int(e.passes().size()), 3);
-    CHECK_EQ(int(e.passes()[0].cls), 0);
-    CHECK_EQ(int(e.passes()[1].cls), 2);
-    CHECK_EQ(int(e.passes()[2].cls), int(kSlam));
-    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 1 + 10 + 6 + 2);
-    CHECK_EQ(int(e.agg(Check::PpsSettle).n), 10);
-    CHECK_EQ(int(e.agg(Check::PpsBand).n), 1 + 6 + 2);
-    CHECK_EQ(m.pps_asks, 1 + 2 + 2);   // the ends pass has no top (it goes down first)
-    CHECK_COND(verdict(e, Check::PpsStatus) == Verdict::Pass);
-    // An uncovered window next to a covered one keeps its full passes.
-    Sim m2;
-    m2.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
-    Engine e2(m2);
-    CHECK_COND(e2.start(0, bit(Family::Pps), 0, std::uint8_t(1u << 5)) == StartResult::Ok);
-    int items2 = 0;
-    drive(m2, e2, 3600000, [&](std::uint32_t) { if (e2.family() == Family::Pps) items2 = e2.items(); });
-    CHECK_EQ(items2, int(kCoverPasses) + int(kClasses));
-    CHECK_COND(e2.stop() == Stop::Done);
-    CHECK_EQ(int(e2.agg(Check::AvsAccuracy).n), 220 + 44 + 22 + 2);
-    CHECK_EQ(int(e2.agg(Check::PpsAccuracy).n), 10 + 6 + 2);
-}
-
 // Env::on_apdo: every measurement of a programmable move (its Accept and the Get_PPS_Status asks included) is reported with its APDO
 // in the place byte, as many as the merged aggregate counted; the fixed walk reports none.
 void apdo_hook_reports_every_programmable_measurement() {
@@ -1903,13 +1810,6 @@ void apdo_hook_reports_every_programmable_measurement() {
     }
     CHECK_COND(n[std::size_t(Check::PpsStatus)] > 0 && n[std::size_t(Check::AvsBand)] > 0);
     CHECK_EQ(n[std::size_t(Check::AcceptTime)], int(e.agg(Check::AcceptTime).n) - 2);   // the walk 5 -> 9 -> 5 V keeps its two
-    // A charger-test move reports the same way, before any start.
-    Sim m2;
-    typical(m2);
-    Engine e2(m2);
-    e2.judge_test_move({5, false, 1, 5000, 5100}, false, clean_edges(), clean_step(5100), m2.snapshot());
-    CHECK_COND(!m2.apdo.empty());
-    for (const auto& [c, x] : m2.apdo) CHECK_EQ(int(x.a & 15), 5);
 }
 
 // The per-APDO stream adds up to the merged aggregates on failing sources too: every Pps-family measurement, whatever path took it.
@@ -1948,20 +1848,8 @@ void apdo_hook_on_failing_sources() {
     CHECK_COND(rdy_fails > 0);
 }
 
-// The Deep run's spec section before and after: the same list with every window swept by the charger test (Sim ms).
-std::uint32_t spec_ms(std::initializer_list<pd::Pdo> l, std::uint8_t covered) {
-    Sim m;
-    m.list(l);
-    Engine e(m);
-    CHECK_COND(e.start(0, 0x03, 0, covered) == StartResult::Ok);
-    const std::uint32_t t = drive(m, e);
-    check_safe_end(m, e);
-    CHECK_COND(e.stop() == Stop::Done);
-    return t;
-}
-// EPR AVS in a Deep run (kOptEprAvs, the cable proof): the window is swept inside EPR mode, never above the ceiling, its moves reported
-// with their APDO; the standalone run (no option) judges no AVS on a list whose only AVS is EPR. A covered EPR AVS window (position 9,
-// past the mask's first byte) runs the cover.
+// EPR AVS option (kOptEprAvs, the cable proof): the window is swept inside EPR mode, never above the ceiling, its moves reported with
+// their APDO; the run without the option judges no AVS on a list whose only AVS is EPR.
 void epr_avs_window_in_a_deep_run() {
     const auto list = [](Sim& m) {
         m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)});
@@ -2002,22 +1890,13 @@ void epr_avs_window_in_a_deep_run() {
     drive(s, es);
     CHECK_COND(es.agg(Check::AvsAccuracy).skip == Skip::NoAvs);
     CHECK_EQ(s.max_req_mv, 11000);
-    Sim c;
-    list(c);
-    Engine ec(c);
-    CHECK_COND(ec.start(0, bit(Family::Pps), kOptEprAvs, std::uint16_t(1u << 9)) == StartResult::Ok);
-    int items = 0;
-    drive(c, ec, 3600000, [&](std::uint32_t) { if (ec.family() == Family::Pps) items = ec.items(); });
-    CHECK_COND(ec.stop() == Stop::Done);
-    CHECK_EQ(items, int(kClasses) + int(kCoverPasses));
-    CHECK_EQ(int(ec.agg(Check::AvsAccuracy).n), 10 + 6 + 2);
-    // The stage time the EPR AVS window adds to a Deep run whose sweeps covered both windows (Baseus 140 W shape).
+    // The stage time the EPR AVS window adds (Baseus 140 W shape).
     std::uint32_t t[2] = {};
     for (int opt = 0; opt < 2; ++opt) {
         Sim b;
         list(b);
         Engine eb(b);
-        CHECK_COND(eb.start(0, 0x03, opt ? kOptEprAvs : 0, std::uint16_t(1u << 5 | 1u << 9)) == StartResult::Ok);
+        CHECK_COND(eb.start(0, 0x03, opt ? kOptEprAvs : 0) == StartResult::Ok);
         t[opt] = drive(b, eb);
         check_safe_end(b, eb);
         CHECK_COND(eb.stop() == Stop::Done);
@@ -2027,7 +1906,7 @@ void epr_avs_window_in_a_deep_run() {
 }
 
 // The Baseus 140 W list as the K2 read it in EPR mode (hardware 2026-11-19): PPS at 5 and 6, PDO 7 empty, 28 V at 8, EPR AVS 15-28 V
-// at 9. A Deep run handed all three windows over (EPR entered before its sweep), so the stage runs the covers only.
+// at 9.
 void baseus140(Sim& m) {
     m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
     m.c.pdos[7] = fixed(28000);
@@ -2039,24 +1918,17 @@ void epr_avs_stage_on_the_real_list() {
     Sim m;
     baseus140(m);
     Engine e(m);
-    CHECK_COND(e.start(0, 0x03, kOptEprAvs, std::uint16_t(1u << 5 | 1u << 6 | 1u << 9)) == StartResult::Ok);
+    CHECK_COND(e.start(0, 0x03, kOptEprAvs) == StartResult::Ok);
     CHECK_EQ(int(e.levels().n_prog), 3);
     int items = 0;
-    const std::uint32_t ms = drive(m, e, 3600000, [&](std::uint32_t) { if (e.family() == Family::Pps) items = e.items(); });
+    drive(m, e, 3600000, [&](std::uint32_t) { if (e.family() == Family::Pps) items = e.items(); });
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
-    CHECK_EQ(items, 3 * int(kCoverPasses));
+    CHECK_EQ(items, 3 * int(kClasses));
     for (const Check c : {Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsPsRdy, Check::AcceptTime}) {
         CHECK_COND(e.agg(c).n > 0);
         CHECK_COND(verdict(e, c) == Verdict::Pass);
     }
-    Sim n;
-    baseus140(n);
-    Engine en(n);
-    CHECK_COND(en.start(0, 0x03, 0, std::uint16_t(1u << 5 | 1u << 6)) == StartResult::Ok);
-    const std::uint32_t spr = drive(n, en);
-    CHECK_COND(en.stop() == Stop::Done);
-    std::printf("  spec baseus 140 W, all covered: %u ms without the EPR AVS window, %u ms with it\n", unsigned(spr), unsigned(ms));
 }
 
 // The sink's edge stamps are lost now and then (another frame's interrupt took them) and the capture is busy: a PS_RDY that came is
@@ -2080,20 +1952,6 @@ void stamps_lost_without_a_capture() {
             CHECK_EQ(int(a.fails), 0);
             CHECK_COND(a.worst <= a.hi);
         }
-    }
-}
-
-void covered_run_time() {
-    struct Case { const char* name; std::initializer_list<pd::Pdo> l; std::uint8_t cov; };
-    const Case cases[] = {
-        {"iq4", {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)}, std::uint8_t(1u << 5)},
-        {"fh22", {fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(5000, 21000), avs(9000, 20000)}, std::uint8_t(3u << 6)},
-        {"bank", {fixed(5000), fixed(9000), fixed(12000), pps(3300, 11000)}, std::uint8_t(1u << 4)},
-    };
-    for (const Case& c : cases) {
-        const std::uint32_t before = spec_ms(c.l, 0), after = spec_ms(c.l, c.cov);
-        CHECK_COND(after < before);
-        std::printf("  spec %s: %u ms -> %u ms\n", c.name, unsigned(before), unsigned(after));
     }
 }
 
@@ -2143,11 +2001,8 @@ int main() {
     bare_epr_list_on_r33();
     full_20mv_sweep_option();
     pps_ps_rdy_wire_allowance();
-    test_moves_land_in_the_aggregates();
-    covered_window_runs_a_cover_and_the_slams();
     apdo_hook_reports_every_programmable_measurement();
     apdo_hook_on_failing_sources();
-    covered_run_time();
     epr_avs_window_in_a_deep_run();
     epr_avs_stage_on_the_real_list();
     stamps_lost_without_a_capture();

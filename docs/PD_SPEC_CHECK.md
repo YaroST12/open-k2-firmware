@@ -378,8 +378,8 @@ Running rows, its grid section and the journal's spec rows are gone; see `docs/C
 - **Remote:** `Cmd::PdSpec` (0x5A) starts, reads and stops the run (the `k2_remote pd-spec` forms); `BusyWhy::PdSpec` (12) names it as the owner
   of the port, so the charger test, PD Stress and the page's own START refuse while it goes on. The charger-test `0x0B` spec forms (6, 7, 9, 11, and
   8 under `K2_SPECROWS`) answer total 0; clients keep the legacy readers and the "PD spec" card state for old cards.
-- **Still true of the engine, not of the page:** the cover pass, `Engine::judge_test_move`, `kOptEprAvs` and the `build_with_spec` branch of the
-  Deep block exist for the host tests and the old journals; the linker drops what nothing calls.
+- **Kept though the page does not use it:** `kOptEprAvs` / `Env::epr_avs` (the optional EPR AVS pass) and the `build_with_spec` writer of the Deep
+  block (the decoder's tests; the linker drops it). The cover pass, `Engine::judge_test_move` and the journal spec encoders are deleted.
 
 While a standalone run (the remote `pd-spec start`) goes on, any other page shows a one-line footer ("PD Spec: Transitions 12/56", "PD Spec: PPS/AVS 3/16"), and the session block names the owner
 (`BusyWhy::PdSpec`, 12; `pd-spec` in `k2_remote` and the web page). The dead-man lease leaves a run alone (`Ui::run_busy`): a host

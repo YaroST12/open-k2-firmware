@@ -138,8 +138,7 @@ inline constexpr unsigned kWalkSteadySamples = 3;
 inline constexpr int kWalkSteadyMv = 3;
 inline constexpr uint32_t kWalkSteadyWindowMs = 300;
 inline constexpr uint32_t kWalkSteadyTimeoutMs = 2000;
-// A sweep point closes once its VBUS has held steady for kSweepSettleMs after PS_RDY (the PD Spec capture needs a 50 ms tail past the
-// Accept), else kSweepHoldMs after PS_RDY as the ceiling: the window mean of a slow or rippling source, as before.
+// A sweep point closes once its VBUS has held steady for kSweepSettleMs after PS_RDY, else kSweepHoldMs after PS_RDY as the ceiling: the window mean of a slow or rippling source, as before.
 inline constexpr uint32_t kSweepSettleMs = 100;
 inline constexpr uint32_t kSweepHoldMs = 500;
 // A run that was resumed this many times is not offered again (a step that dies before it can leave a marker would loop forever).
@@ -451,7 +450,7 @@ struct Input {
 };
 // The runner waits for the source probe at most this long, so a charger that ignores it costs the run under 1 s.
 inline constexpr uint32_t kProbeMaxMs = 1000;
-// A row (and a PD spec level point) waits this long for its level before it is judged as it stands (a Requesting timeout).
+// A row waits this long for its level before it is judged as it stands (a Requesting timeout).
 inline constexpr uint32_t kRequestTimeoutMs = 12000;
 inline constexpr uint32_t kCapsReturnMs = 8000;   // how long an invalid cap list (hard reset, re-announce) is tolerated
 // Restart rules for a mid-run re-announce (user decision 2026-11-09): after any new list (Source_Capabilities, or a

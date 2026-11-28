@@ -900,7 +900,7 @@ void ChargerTestSession::capture_identity() {
                             runner_.sweep_view());
     card_.level = runner_.level();             // the card names a Light / Deep run (v8 spare byte)
     report_card::set_auto_name(card_, mfr_);   // "<Brand> <PDP>W"; hw::put keeps a name the user gave
-    // The run's block (a Deep run's spec summary, SVOOC ceiling and sweep graphs; the Xiaomi section of any run whose chain row ran) is
+    // The run's block (a Deep run's SVOOC ceiling and sweep graphs; the Xiaomi section of any run whose chain row ran) is
     // built now, while the sweep is in RAM, into the share buffer (no share view is open under a finishing run); it is stored beside
     // the card and the share link carries it.
     static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob, "build() needs the whole worst-case block");
@@ -2550,9 +2550,8 @@ int plan_top_mv(std::span<const ct::Step> steps) {
     return top;
 }
 // What Running's window line and ladder show: a sweep's set point and its +-kErrOkMv window (none between points), judged at every
-// point; a walk level's band, judged once its base is recorded; a row's band; the PD spec stage's level point and the band its
-// check grades (vSrcNew, +-5 %); the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
-// (the identity probe, a spec reset point, the run's start), never judged. judge: the reading may be judged against it.
+// point; a walk level's band, judged once its base is recorded; a row's band; the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
+// (the identity probe, the run's start), never judged. judge: the reading may be judged against it.
 using Win = RunWindow;
 Win window_of(const ct::Runner &r, const ct::Step *st) {
     const ct::Interlude il = r.interlude();
@@ -2592,7 +2591,6 @@ void ChargerTestPage::paint_review() {
         laid_ = true;
     }
     StrBuf<48> buf;
-    // the PD spec stage's checks (Deep, K2_PDSPEC) are tests too
     buf.put_u32(s_.summary_.runnable).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
     buf.clear();

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // PD Spec Check, the per-move programmable judge: one measured PPS / AVS move (analyze.hpp StepOut) turned into the measurements its
 // checks are judged on, each with its spec limit (pd_spec_timing.hpp) and its place. Pure and stateless: the monotonic and track
-// comparisons need the previous level and stay with the caller. One judge, three callers: the engine's own passes, the charger
-// test's moves the engine takes in a Deep run (Engine::judge_test_move) and the range-row caution flags (chargertest/prog_check.hpp).
+// comparisons need the previous level and stay with the caller. One judge, two callers: the engine's own passes and the range-row
+// caution flags (chargertest/prog_check.hpp).
 // Host-tested in tests/test_pdspec_judge.cpp.
 #pragma once
 
@@ -25,9 +25,6 @@ struct ProgMove {
     std::uint8_t cls = kSlam;
     std::int32_t from_mv = 0, to_mv = 0;
 };
-// A charger-test move as it is handed over: chained to the move before it (its level is the monotonic reference), a deep-sweep point,
-// the sweep's last point (the APDO was swept whole).
-enum MoveFlag : std::uint8_t { kMoveChain = 1, kMoveSweep = 2, kMoveLast = 4 };
 
 // Over vPpsSmallStep / vAvsSmallStep: the large-step limits apply.
 constexpr bool large_step(bool avs, std::int32_t step_mv) {

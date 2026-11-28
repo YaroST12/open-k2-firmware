@@ -16,7 +16,7 @@
 //   /jr/mt.rec      Meta    (unit order, unattended flag, cable identity of the run)
 //   /jr/at.rec      Attempt (which unit lost power how many times)
 // The PD spec records below (sp, spd, spx, spt, sa1..sa4) are no longer written (the stage left the charger test); a journal that holds
-// them still loads, the records are skipped and the next arm sweeps the files. The encoders stay for tests that build such a journal.
+// them still loads, the records are skipped and the next arm sweeps the files (the Type enum values stay for them).
 //   /jr/sp.rec      Spec    (the PD spec stage's result: end, why, the cells; written once, when the stage ends)
 //   /jr/spd.rec     SpecDetail (the cells' limit, count and place; written right behind sp.rec. A journal without it still loads:
 //                   those cells read n = 0 and the detail page shows "-". The record is additive and sp.rec is unchanged)
@@ -66,7 +66,6 @@
 #include "k2/core/bbstore.hpp"
 #include "k2/core/build_config.h"
 #include "k2/chargertest/charger_test.hpp"
-#include "k2/chargertest/spec_section.hpp"
 #include "k2/core/fs.hpp"
 
 namespace k2::charger_journal {
@@ -92,24 +91,13 @@ inline constexpr std::size_t kHeaderBase = 60;   // evidence + per-section count
 inline constexpr std::size_t kOrderBytes = charger_test::kMaxSteps;   // the plan order rides in the header, one byte per row
 inline constexpr std::size_t kHeaderPayload = kHeaderBase + kOrderBytes, kPhasePayload = 10, kFinishPayload = 2, kResumePayload = 2;
 inline constexpr std::size_t kMetaPayload = 24, kAttemptPayload = 4;
-inline constexpr std::size_t kSpecPayload = (specsec::kWireBytes + 1) & ~std::size_t(1);   // the wire form, padded to an even length
-inline constexpr std::size_t kSpecPayloadV1 = (specsec::kWireBytesV1 + 1) & ~std::size_t(1);   // ... written before the PDO order cell
-inline constexpr std::size_t kSpecPayloadV2 = (specsec::kWireBytesV2 + 1) & ~std::size_t(1);   // ... and before the caps power rules
-inline constexpr std::size_t kSpecDetailPayload = specsec::kDetailBytes;                      // 8 bytes per cell, already even
-inline constexpr std::size_t kSpecApdoPayload = specsec::kApdoWireBytes;                     // one range, already even
 inline constexpr std::size_t kRecordOverhead = 6;
 inline constexpr std::size_t kMaxRecord = kRecordOverhead + kHeaderPayload;
-inline constexpr std::size_t kSpecDetailRecord = kRecordOverhead + kSpecDetailPayload;   // the spec detail is the one record larger than the header
-inline constexpr std::size_t kReadRecord = kSpecDetailRecord > kMaxRecord ? kSpecDetailRecord : kMaxRecord;   // what a read buffer holds
 inline constexpr std::size_t kOldHeaderPayload = 30;
 inline constexpr std::size_t kSecHeader = 8, kRowBytes = 18;
 static_assert(kMetaPayload <= kHeaderPayload && charger_test::kMaxUnits == 16, "the meta record is sized for 16 units");
 static_assert(charger_test::kMaxSteps < 255, "a section header counts rows in a byte");
-static_assert(kSpecPayload <= kHeaderPayload && kSpecPayload <= 254, "the spec record fits a header-sized buffer");
-static_assert(kSpecDetailPayload <= 254 && kSpecDetailPayload % 2 == 0, "the spec detail record is one even length byte; it is the largest record, so a read takes kReadRecord");
 static_assert(kHeaderPayload <= 254 && kHeaderPayload % 2 == 0, "a record payload length is one even byte");
-static_assert(kSpecApdoPayload <= kHeaderPayload, "a range record fits a header-sized buffer");
-static_assert(specsec::kDetailTailBytes <= kSpecDetailPayload && specsec::kDetailTailBytes % 2 == 0, "the detail tail fits the detail record's buffer");
 static_assert(kSecHeader + kRowBytes * charger_test::kMaxSteps <= fs::kBlockSize - 8, "a section is at most one block");
 
 const char* section_path(Section s);
@@ -192,10 +180,6 @@ std::size_t encode_finish(std::span<std::uint8_t> out, std::uint8_t state, std::
 std::size_t encode_resume(std::span<std::uint8_t> out, std::uint8_t count);
 std::size_t encode_meta(std::span<std::uint8_t> out, const RunMeta& m);
 std::size_t encode_attempt(std::span<std::uint8_t> out, std::size_t idx, std::uint8_t count);
-std::size_t encode_spec(std::span<std::uint8_t> out, const specsec::Result& s);
-std::size_t encode_spec_detail(std::span<std::uint8_t> out, const specsec::Result& s);
-std::size_t encode_spec_detail_tail(std::span<std::uint8_t> out, const specsec::Result& s);
-std::size_t encode_spec_apdo(std::span<std::uint8_t> out, const specsec::Apdo& a);
 
 // Folds one valid small record (resume, meta, attempt, finish, spec) into the replay state. Header, rows and the phase marker need the
 // sections and are handled by Journal::replay.
@@ -352,8 +336,8 @@ private:
     // The phase marker, mapped to the replayed rows: void when it names a row that is not what it was (the plan moved), or when
     // that row or a later one of its section already has a result.
     [[gnu::noinline]] void replay_phase(Replay& r, const std::array<std::size_t, kSections>& base, const SectionInfo& si,
-                                        std::array<std::uint8_t, kReadRecord>& b) const;
-    bool read_small(const char* path, std::array<std::uint8_t, kReadRecord>& b, Replay& r) const;
+                                        std::array<std::uint8_t, kMaxRecord>& b) const;
+    bool read_small(const char* path, std::array<std::uint8_t, kMaxRecord>& b, Replay& r) const;
 
     // ---- housekeeping
     static bool is_section_file(const char* name);

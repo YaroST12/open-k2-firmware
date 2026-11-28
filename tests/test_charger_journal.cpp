@@ -484,34 +484,26 @@ static void test_meta_and_attempt_roundtrip() {
 }
 // A journal written while the PD spec stage ran in the charger test holds spec records (sp, spd, spx, sa1). The stage left the
 // charger test: replay skips them (the run still resumes, verdicts intact) and the next run's arm sweeps the files away.
-static specsec::Result spec_result() {
-    specsec::Result s;
-    s.end = specsec::End::Done; s.why = 0; s.unconfirmed = true;
-    for (size_t i = 0; i < specsec::kCells; ++i)
-        s.cells[i] = {uint8_t(i % 5), uint8_t(i % 3), int16_t(int(i) * 37 - 400), int16_t(int(i) * 11 - 90),
-                      i % 4 == 0 ? specsec::kUnseen : int16_t(int(i) * 53 + 7), uint16_t(300 * i + 1), uint8_t(0x90 + i), uint8_t(i * 7)};
-    return s;
-}
 static bool has_file(Vol& v, const char* path) {
-    std::array<uint8_t, cj::kReadRecord> b{};
+    std::array<uint8_t, cj::kMaxRecord> b{};
     std::size_t n = 0;
     return int(v.fs->read_file(path, b, n)) == 0;
+}
+// A pre-1.4 record as the old encoders framed it: type, an even payload of the stated length, crc.
+static void write_old_spec_record(Vol& v, const char* path, cj::Type t, std::size_t len) {
+    std::array<uint8_t, 256> b{};   // the old detail record was 222 bytes, larger than any record read today
+    for (std::size_t i = 0; i < len; ++i) b[4 + i] = uint8_t(0x90 + i * 7);
+    const std::size_t n = cj::finish_record(b, t, len);
+    CHECK_EQ(int(v.fs->write_file(path, std::span<const uint8_t>(b.data(), n))), 0);
 }
 static void test_an_old_journal_with_spec_records_still_restores() {
     Vol v; cj::Replay r;
     auto p4 = plan(4);
     arm(v, p4);
-    const specsec::Result s = spec_result();
-    std::array<uint8_t, cj::kReadRecord> b{};
-    std::size_t n = cj::encode_spec(b, s);
-    CHECK_EQ(int(v.fs->write_file("/jr/sp.rec", std::span<const uint8_t>(b.data(), n))), 0);
-    n = cj::encode_spec_detail(b, s);
-    CHECK_EQ(int(v.fs->write_file("/jr/spd.rec", std::span<const uint8_t>(b.data(), n))), 0);
-    n = cj::encode_spec_detail_tail(b, s);
-    CHECK_EQ(int(v.fs->write_file("/jr/spx.rec", std::span<const uint8_t>(b.data(), n))), 0);
-    specsec::Apdo a; a.pos = 5; a.avs = false;
-    n = cj::encode_spec_apdo(b, a);
-    CHECK_EQ(int(v.fs->write_file("/jr/sa1.rec", std::span<const uint8_t>(b.data(), n))), 0);
+    write_old_spec_record(v, "/jr/sp.rec", cj::Type::Spec, 98);
+    write_old_spec_record(v, "/jr/spd.rec", cj::Type::SpecDetail, 216);
+    write_old_spec_record(v, "/jr/spx.rec", cj::Type::SpecDetailTail, 64);
+    write_old_spec_record(v, "/jr/sa1.rec", cj::Type::SpecApdo, 136);
     v.reboot(); v.j->replay(r);
     CHECK_EQ(r.found, true); CHECK_EQ(int(r.problem), int(cj::Problem::None));
     // The next run starts clean: the old spec files are gone.
@@ -519,12 +511,6 @@ static void test_an_old_journal_with_spec_records_still_restores() {
     arm(v, plan(3), 2);
     CHECK_EQ(has_file(v, "/jr/sp.rec"), false); CHECK_EQ(has_file(v, "/jr/spd.rec"), false);
     CHECK_EQ(has_file(v, "/jr/spx.rec"), false); CHECK_EQ(has_file(v, "/jr/sa1.rec"), false);
-    // A damaged one is skipped just the same.
-    arm(v, p4);
-    n = cj::encode_spec(b, s); b[8] ^= 0x5A;
-    CHECK_EQ(int(v.fs->write_file("/jr/sp.rec", std::span<const uint8_t>(b.data(), n))), 0);
-    v.reboot(); v.j->replay(r);
-    CHECK_EQ(r.found, true); CHECK_EQ(int(r.problem), int(cj::Problem::None));
 }
 // The run's level rides in the meta byte p[1] bits 3..4 (user decision 2026-11-15): a resumed Light run is replanned Light, never as
 // Medium; a meta written before the level existed (bits 3..4 zero) reads Medium.
