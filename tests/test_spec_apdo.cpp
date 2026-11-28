@@ -168,7 +168,7 @@ void the_split_rule() {
     CHECK_EQ(int(specsec::shown_cell(s, 8)), 8);
     CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 9)] == C::SourceReset);
     CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 10)] == C::PdoOrder);
-    CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 14)] == C::EprPdp);
+    CHECK_COND(specsec::kOrder[specsec::shown_cell(s, 14)] == C::PdpEpr);
     CHECK_EQ(int(specsec::shown_cell(s, 15)), int(specsec::kCells));
     CHECK_COND(specsec::kOrder[specsec::kPpsFirst] == C::PpsMonotonic && specsec::kOrder[specsec::kAvsFirst] == C::AvsMonotonic);
     // PPS 6 without a line (its unit deselected, its chip folded): PPS keeps its merged rows, AVS still splits.

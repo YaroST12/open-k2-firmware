@@ -398,36 +398,36 @@ static void test_caps_rule_words() {
         spectext::put_word(s, static_cast<int>(c), v, b);
         return std::string(s.view());
     };
-    CHECK_COND(word(sc::Check::AvsPdp, 8, 100) == "15-20V want 5A");
-    CHECK_COND(word(sc::Check::AvsPdp, 8 | 4, 65) == "9-15V want 3.25A");   // the lowest bit names the cell
-    CHECK_COND(word(sc::Check::FixedPdp, 2, 44) == "max I want 2.2A");
-    CHECK_COND(word(sc::Check::FixedPdp, 4, 12) == "12V not allowed");
-    CHECK_COND(word(sc::Check::FixedPdp, 1, 20) == "no 20V fixed");
-    CHECK_COND(word(sc::Check::PpsPdp, 1, 9) == "9V Prog barred");
-    CHECK_COND(word(sc::Check::EprPdp, 8, 140) == "AVS PDP want 140W");
-    CHECK_COND(word(sc::Check::EprPdp, 2, 100) == "20V fixed want 5A");
-    CHECK_COND(word(sc::Check::PpsPdp, 0, 0) == "fits PDP");
+    CHECK_COND(word(sc::Check::PdpAvs, 8, 100) == "15-20V want 5A");
+    CHECK_COND(word(sc::Check::PdpAvs, 8 | 4, 65) == "9-15V want 3.25A");   // the lowest bit names the cell
+    CHECK_COND(word(sc::Check::PdpFixed, 2, 44) == "max I want 2.2A");
+    CHECK_COND(word(sc::Check::PdpFixed, 4, 12) == "12V not allowed");
+    CHECK_COND(word(sc::Check::PdpFixed, 1, 20) == "no 20V fixed");
+    CHECK_COND(word(sc::Check::PdpPps, 1, 9) == "9V Prog barred");
+    CHECK_COND(word(sc::Check::PdpEpr, 8, 140) == "AVS PDP want 140W");
+    CHECK_COND(word(sc::Check::PdpEpr, 2, 100) == "20V fixed want 5A");
+    CHECK_COND(word(sc::Check::PdpPps, 0, 0) == "fits PDP");
     CHECK_COND(word(sc::Check::PdoOrder, sc::kOrdVolt, 0) == "voltage order");
     // A judged finding on a reported R3.2 fails; below it the same value is a note.
     for (const bool r32 : {true, false}) {
         sc::Agg a;
         a.add(sc::Kind::Max, {8, 0, 100 | 0x100, r32 ? 0 : sc::kCapsNote, 7, 100});
         std::array<sc::Agg, sc::kChecks> agg{};
-        agg[static_cast<std::size_t>(sc::Check::AvsPdp)] = a;
+        agg[static_cast<std::size_t>(sc::Check::PdpAvs)] = a;
         const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
         const specsec::Cell& c = r.cells[specsec::kCells - 3];
-        CHECK_EQ(int(specsec::kOrder[specsec::kCells - 3]), int(sc::Check::AvsPdp));
+        CHECK_EQ(int(specsec::kOrder[specsec::kCells - 3]), int(sc::Check::PdpAvs));
         StrBuf<20> t, v, lim, at;
         std::string_view shown;
         std::uint16_t col = 0;
-        const kit::Verdict kv = spectext::cell_view(static_cast<int>(sc::Check::AvsPdp), c, t, shown);
+        const kit::Verdict kv = spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), c, t, shown);
         CHECK_COND(shown == "15-20V want 5A");
         CHECK_EQ(int(kv), int(r32 ? kit::Verdict::Fail : kit::Verdict::None));
-        spectext::detail_value(0, static_cast<int>(sc::Check::AvsPdp), c, v, col);
+        spectext::detail_value(0, static_cast<int>(sc::Check::PdpAvs), c, v, col);
         CHECK_COND(v.view() == (r32 ? "Fail" : "Note"));
-        spectext::detail_value(2, static_cast<int>(sc::Check::AvsPdp), c, lim, col);
+        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
         CHECK_COND(lim.view() == "PDP 100W, ext");
-        spectext::detail_value(5, static_cast<int>(sc::Check::AvsPdp), c, at, col);
+        spectext::detail_value(5, static_cast<int>(sc::Check::PdpAvs), c, at, col);
         CHECK_COND(at.view() == "PDO 7");
     }
 }

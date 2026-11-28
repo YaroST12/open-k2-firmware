@@ -34,14 +34,16 @@ def load(path=os.path.join(HERE, "fixtures", "qrshare.tsv")):
 FIX = load()
 
 
-def _deep_golden_v1():
-    """tests/fixtures/deep_decoded.json as a block from before format 15 reads: the same cells without the PDO order (pending there)."""
+def _deep_golden_v1(keep=27):
+    """tests/fixtures/deep_decoded.json as a block from before format 15 reads: the same cells without the PDO order (pending there);
+    keep=28: before format 16, without the caps power rules."""
     with open(os.path.join(HERE, "fixtures", "deep_decoded.json")) as f:
         d = json.load(f)
     spec = d["spec"]
-    last = spec["cells"].pop()
-    assert last["key"] == "pdo_order" and last["verdict"] == "pending", last
-    spec["tally"]["pending"] -= 1
+    gone, spec["cells"] = spec["cells"][keep:], spec["cells"][:keep]
+    assert gone and all(c["verdict"] == "pending" for c in gone), gone
+    assert gone[-1]["key"] == "pdp_epr" and (keep < 28 or gone[0]["key"] == "pdp_fixed"), gone
+    spec["tally"]["pending"] -= len(gone)
     return d
 
 
@@ -177,6 +179,14 @@ class SchemaV2(unittest.TestCase):
         self.assertTrue(rec["_store_crc_ok"])
         self.assertEqual(rec["deep"], _deep_golden_v1())
 
+    def test_format_15_deep_link_still_decodes(self):
+        # tests/fixtures/qrshare_v15.tsv: the Deep card link a format 15 firmware wrote (form 30 spec part: no caps power rule cells).
+        # The reader expands it to format 16 and falls back to the format 15 CRC; the block reads as the current golden without them.
+        old = load(os.path.join(HERE, "fixtures", "qrshare_v15.tsv"))["card_deep_v15"]
+        rec = q.decode_texts(old["parts"])[0]["record"]
+        self.assertTrue(rec["_store_crc_ok"])
+        self.assertEqual(rec["deep"], _deep_golden_v1(28))
+
     def test_v10_links_keep_their_crc_and_have_no_deep_block(self):
         # A format-10 firmware's link carries the CRC of its format-10 record; the reader writes format 11 and falls back to the
         # CRC with the byte before it. A flipped bit still fails.
@@ -206,7 +216,7 @@ class SchemaV2(unittest.TestCase):
         self.assertEqual(deep["svooc"], {"end": "stopped", "asks": 2, "ceiling_ma": 5500, "vmax_mv": 11200, "stop_ms": 3300})
         spec = deep["spec"]
         self.assertEqual(spec["end"], "done")
-        self.assertEqual(spec["tally"], {"pass": 1, "fail": 1, "skip": 1, "unverified": 1, "pending": 24})
+        self.assertEqual(spec["tally"], {"pass": 1, "fail": 1, "skip": 1, "unverified": 1, "pending": 28})
         by = {c["key"]: c for c in spec["cells"]}
         self.assertEqual(by["accept_time"]["verdict"], "pass")
         self.assertEqual(by["accept_time"]["value"], 123400)        # 1234 steps of 100 us
@@ -388,6 +398,8 @@ class DeepBlob(unittest.TestCase):
         self.assertEqual(t["GROUPS"], s["groups"])
         self.assertEqual([tuple(w) for w in t["ORDER_WORDS"]], tb["order_words"])
         self.assertEqual((t["ORDER_OK"], t["SPEC_CELLS"]), (tb["order_ok"], s["cells_v1"]))
+        self.assertEqual([[w["key"], w["bit"], w["unit"], w["text"]] for w in tb["caps_words"]], t["CAPS_WORDS"])
+        self.assertEqual(t["CAPS_PASS"], tb["caps_pass"])
 
     def test_form_28_ranges_decode_the_same_in_python_and_on_the_web_page(self):
         # tests/fixtures/deep_form28.hex is the block tests/test_report_card_deep.cpp builds (test_spec_ranges): PPS 5 fails its

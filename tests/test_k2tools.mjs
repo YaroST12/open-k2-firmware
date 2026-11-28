@@ -221,7 +221,7 @@ test("pdspec: a PSC2 blob decodes to the header, checks, timers, transitions and
   assert.deepEqual([r.version, r.state, r.stop, r.score, r.elapsed_s, r.release_unconfirmed], [2, "finished", "done", 700, 95, true]);
   assert.deepEqual([r.caps_note, r.full20], ["PPS without AVS: allowed before PD R3.3", true]);
   assert.equal(r.checks.length, n);
-  assert.equal(n, 37);
+  assert.equal(n, 41);
   assert.deepEqual([r.checks[0].key, r.checks[0].verdict, r.checks[0].worst, r.checks[0].hi], ["accept_time", "pass", 20000, 25000]);
   assert.deepEqual([r.checks[1].verdict, r.checks[1].fails, r.checks[1].penalty], ["fail", 1, 2]);   // ps_rdy_time weight 2
   assert.deepEqual([r.checks[11].verdict, r.checks[11].penalty], ["unverified", 0]);                 // inferred: no penalty
@@ -337,7 +337,9 @@ test("charger spec section: the tables are the firmware's own (spec_section.hpp 
   assert.deepEqual(P.CT_SPEC_ORDER.map(camel), order);
   assert.equal(P.CT_SPEC_WIRE, 3 + 4 * order.length);
   assert.equal(P.CT_SPEC_DETAIL_WIRE, 8 * order.length);
-  assert.match(sec, /kDetailBytes = 8 \* kCells/);
+  assert.match(sec, /kDetailBytes = 8 \* kCellsV2,/);                     // the head (0x0B [7]); the tail ([11]) holds the rest
+  assert.match(sec, /kDetailTailBytes = 8 \* \(kCells - kCellsV2\)/);
+  assert.equal(P.CT_SPEC_DETAIL_HEAD, 8 * +/kCellsV1 = \d+, kCellsV2 = (\d+)/.exec(sec)[1]);
   const text = readFileSync(path.join(here, "../include/k2/ui/spec_text.hpp"), "utf8");
   const short = [...(/kCheckShort\[\]\[\d+\] = \{([\s\S]*?)\};/.exec(text)[1]).matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   assert.equal(short.length, keys.length);
@@ -353,7 +355,7 @@ test("charger spec section: decodes the firmware's own bytes like the Python too
   assert.deepEqual(s.cells.map((c) => ({ key: c.key, label: c.label, unit: c.unit, verdict: c.verdict, skip: c.skip, fails: c.fails, value: c.value, value_text: c.value_text })),
                    want.cells);
   assert.equal(s.cells[0].short, "Accept");
-  assert.throws(() => P.decodeChargerSpecSection(specWire.subarray(1)), /expected 115/);
+  assert.throws(() => P.decodeChargerSpecSection(specWire.subarray(1)), /expected 131/);
   const bad = Uint8Array.from(specWire); bad[0] = 9;
   assert.throws(() => P.decodeChargerSpecSection(bad), /not a PD spec section/);
 });
@@ -363,6 +365,23 @@ test("charger spec section: the PDO order reads as words, and a record from befo
   const o = s.cells[27];
   assert.deepEqual([o.key, o.short, o.verdict, o.value_text, o.limit_text, o.at_text], ["pdo_order", "PDO ord", "fail", "AVS after PPS", "spec order", "PDO 7, rev 3.2"]);
   const old = P.decodeChargerSpecSection(specWire.subarray(0, 111), specDetail.subarray(0, 216));
+  // a record from before the caps power rules (28 cells, the head of the detail): the caps cells read skipped, no data
+  const v2 = P.decodeChargerSpecSection(specWire.subarray(0, 115), specDetail.subarray(0, 224));
+  assert.deepEqual(v2.cells.slice(0, 28), s.cells.slice(0, 28));
+  assert.deepEqual(v2.cells.slice(28).map((c) => [c.verdict, c.skip, c.count]), Array(4).fill(["skip", "no data", 0]));
+  // the caps power rules read as words: the finding with the want from the detail, the PDP basis, the PDO
+  const f = s.cells[29], nt = s.cells[30];
+  assert.deepEqual([f.key, f.short, f.verdict, f.value_text, f.limit_text, f.at_text], ["pdp_avs", "AVS PDP", "fail", "15-20V want 5A", "PDP 100W, ext", "PDO 7"]);
+  assert.deepEqual([nt.key, nt.verdict, nt.value_text, nt.limit_text, nt.at_text], ["pdp_pps", "unverified", "9V Prog barred", "PDP 100W, PDOs", "PDO 6"]);
+  assert.equal(P.decodeChargerSpecSection(specWire).cells[29].value_text, "15-20V want ?A");
+  assert.deepEqual(P.decodeChargerSpecSection(specWire, specDetail).cells.map((c) => c.value_text), specFx.decoded_detail.cells.map((c) => c.value_text));
+  // the caps words are the firmware's (result.hpp kCapsWords, kCapsPass)
+  const words = /kCapsWords\{([\s\S]*?)\n\};/.exec(readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8"))[1];
+  const camelKey = Object.fromEntries(P.PDSPEC_CHECKS.map((c) => [c.key.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(""), c.key]));
+  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\)\}/g)]
+    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4]]);
+  assert.deepEqual(P.PDSPEC_CAPS_WORDS, fromHpp);
+  assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["max I want 3.25A", "max I want 2.2A", P.PDSPEC_CAPS_PASS]);
   assert.deepEqual(old.cells.slice(0, 27), s.cells.slice(0, 27));
   assert.deepEqual([old.cells[27].verdict, old.cells[27].skip, old.cells[27].count], ["skip", "no data", 0]);
   // the words are the firmware's (result.hpp kOrd* bits and order_name)
@@ -382,9 +401,9 @@ test("charger spec section: the detail form decodes like the Python tool (limit,
   assert.equal(s.cells[1].count, 300);
   assert.equal(P.decodeChargerSpecSection(specWire).detailed, false);   // the first form alone: no detail keys
   assert.equal(P.decodeChargerSpecSection(specWire).cells[0].count, undefined);
-  assert.throws(() => P.decodeChargerSpecSection(specWire, specDetail.subarray(1)), /expected 224/);
+  assert.throws(() => P.decodeChargerSpecSection(specWire, specDetail.subarray(1)), /expected 256/);
   // a measured cell with no count (a journal from before the detail record) keeps nothing
-  const blank = P.decodeChargerSpecSection(specWire, new Uint8Array(224));
+  const blank = P.decodeChargerSpecSection(specWire, new Uint8Array(256));
   assert.equal(blank.detailed, false);
   assert.ok(blank.cells.every((c) => c.limit_text === null));
 });
@@ -403,8 +422,11 @@ test("charger spec section: summary lines name each range's word, and a split ki
 
 test("charger spec section: summary lines", () => {
   const lines = P.specLines(P.decodeChargerSpecSection(specWire));
-  assert.match(lines[0], /^PD spec: 2 pass, 2 fail, 1 skip, 1 unverified, 22 not judged$/);
+  assert.match(lines[0], /^PD spec: 2 pass, 3 fail, 1 skip, 2 unverified, 24 not judged$/);
   assert.ok(lines.includes("  PDO order: FAIL, AVS after PPS"), lines.join("\n"));
+  const full = P.specLines(P.decodeChargerSpecSection(specWire, specDetail));   // tools/charger_summary.py words them the same
+  assert.ok(full.includes("  AVS per PDP: FAIL, 15-20V want 5A at PDO 7"), full.join("\n"));
+  assert.ok(full.includes("  PPS per PDP: note, 9V Prog barred at PDO 6 (a fail from PD R3.2 on)"), full.join("\n"));
   assert.ok(lines.some((l) => /FAIL, worst 40\.0 ms, 3 over/.test(l)));
   assert.ok(lines.some((l) => /skipped, no PPS/.test(l)));
   assert.ok(lines.some((l) => /WARNING: the end-of-run return to 5 V was not confirmed/.test(l)));
@@ -413,7 +435,8 @@ test("charger spec section: summary lines", () => {
 });
 
 const specChunks = (runId, blob, detail, ranges) => (f) => {
-  const form = body(f)[0], data = form === 7 ? detail : form === 9 ? ranges : blob;
+  // the detail's head (0x0B [7], 28 cells) and its tail ([11], the caps power rules)
+  const form = body(f)[0], data = form === 7 ? detail && detail.subarray(0, 224) : form === 11 ? detail && detail.subarray(224) : form === 9 ? ranges : blob;
   if (!data) return [rsp(0x0B, f[3], 2, [])];   // BadLength: no such form (an older firmware)
   if (form === 9) {   // the 16-bit offset form: run_id u32, total u16, off u16, n u8
     const off = body(f)[1] | body(f)[2] << 8, n = Math.min(48, data.length - off);
@@ -454,8 +477,9 @@ test("charger spec section: each range's cells ride on it (0x0B [9, off16]); fir
 test("charger spec section: read in 48-byte chunks, 0x0B [6, off] then the detail form [7, off]", async () => {
   const { remote, sent } = rig(specChunks(0x01020304, specWire, specDetail));
   const s = await remote.chargerSpecSection(0x01020304);
-  assert.deepEqual(sent.map(body), [[6, 0], [6, 48], [6, 96], [7, 0], [7, 48], [7, 96], [7, 144], [7, 192], [9, 0, 0]]);
-  assert.equal(s.cells.length, 28);
+  assert.deepEqual(sent.map(body), [[6, 0], [6, 48], [6, 96], [7, 0], [7, 48], [7, 96], [7, 144], [7, 192], [11, 0], [9, 0, 0]]);
+  assert.equal(s.cells.length, 32);
+  assert.equal(s.cells[29].value_text, "15-20V want 5A");   // the tail's b
   assert.equal(s.cells[1].value_text, "40.0 ms");
   assert.equal(s.cells[1].count, 300);
   assert.equal(s.cells[0].limit_text, "<= 25.0 ms");

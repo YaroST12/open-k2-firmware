@@ -135,13 +135,15 @@ bool skip_to_tail(BitR& r) {
         const unsigned form = r.get(5);
         unsigned cells = spec_form_cells(form);
         bool ranges = spec_form_ranges(form);
-        if (form == kSpecFormExt) { cells = r.get(6); ranges = r.get(1) != 0; }
+        const bool ext = form == kSpecFormExt;
+        if (ext) { cells = r.get(6); ranges = r.get(1) != 0; }
         for (unsigned i = 0; i < cells && !r.bad; ++i) {
             const unsigned v = r.get(3);
             if (v == static_cast<unsigned>(pdspec::Verdict::Skip)) { r.skip(4); continue; }
             if (v == static_cast<unsigned>(pdspec::Verdict::Pending)) continue;
             r.skip(13);
             if (v == static_cast<unsigned>(pdspec::Verdict::Fail)) r.skip(24);
+            else if (ext && v == static_cast<unsigned>(pdspec::Verdict::Unverified) && i < specsec::kCells && note_place(i)) r.skip(16);
         }
         if (ranges) { const unsigned n = r.get(3); r.skip(2 + n * kSpecRangeBits); }
     }
@@ -227,13 +229,15 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
         w.put(kSpecFormExt, 5);
         w.put(unsigned(specsec::kCells), 6);
         w.put(ranges, 1);
-        for (const specsec::Cell& cell : r.cells) {
+        for (std::size_t i = 0; i < r.cells.size(); ++i) {
+            const specsec::Cell& cell = r.cells[i];
             const unsigned v = cell.code & 7u;
             w.put(v, 3);
             if (v == static_cast<unsigned>(pdspec::Verdict::Skip)) { w.put((cell.code >> 3) & 15u, 4); continue; }
             if (v == static_cast<unsigned>(pdspec::Verdict::Pending)) continue;
             w.put_signed(cell.value == specsec::kUnseen ? kValueNever : std::clamp<int>(cell.value, -kValueMax, kValueMax), 13);
             if (v == static_cast<unsigned>(pdspec::Verdict::Fail)) { w.put(cell.fails, 8); w.put(cell.a, 8); w.put(cell.b, 8); }
+            else if (v == static_cast<unsigned>(pdspec::Verdict::Unverified) && note_place(i)) { w.put(cell.a, 8); w.put(cell.b, 8); }
         }
         if (ranges) {
             const specsec::Split sp = specsec::split(r, *apdo, result_layout::range_positions(steps));

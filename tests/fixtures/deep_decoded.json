@@ -519,13 +519,37 @@
     "label": "PDO order",
     "unit": "count",
     "verdict": "pending"
+   },
+   {
+    "key": "pdp_fixed",
+    "label": "Fixed per PDP",
+    "unit": "count",
+    "verdict": "pending"
+   },
+   {
+    "key": "pdp_avs",
+    "label": "AVS per PDP",
+    "unit": "count",
+    "verdict": "pending"
+   },
+   {
+    "key": "pdp_pps",
+    "label": "PPS per PDP",
+    "unit": "count",
+    "verdict": "pending"
+   },
+   {
+    "key": "pdp_epr",
+    "label": "EPR per PDP",
+    "unit": "count",
+    "verdict": "pending"
    }
   ],
   "end": "done",
   "tally": {
    "fail": 1,
    "pass": 1,
-   "pending": 24,
+   "pending": 28,
    "skip": 1,
    "unverified": 1
   },

@@ -341,7 +341,7 @@ var K2Kit = (function () {
                     "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
                     "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot",
                     "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach",
-                    "reattach_caps", "source_reset", "pdo_order"];
+                    "reattach_caps", "source_reset", "pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
   var SPEC_SECTIONS = { accept_time: "Transitions", pps_monotonic: "PPS", avs_monotonic: "AVS", pps_keepalive: "Timeouts", hr_safe0v: "Hard Reset",
                         detach_safe0v: "Detach", source_reset: "Source" };
   var SPEC_CELL = { pass: "pass", fail: "fail", skip: "skip", pending: "pending", unverified: "unverified" };
@@ -368,9 +368,9 @@ var K2Kit = (function () {
   function specResultHtml(b, p) {
     var checks = b.checks.slice().sort(function (x, y) { return specRank(x.key) - specRank(y.key); });
     var lines = checks.map(function (c) {
-      var v = SPEC_CELL[c.verdict] || "pending", unver = c.verdict === "unverified", note = unver && c.key === "pdo_order";
-      var label = c.verdict === "skip" ? (c.skip || "skip") : c.verdict === "pending" || c.worst === null ? "-" : p.pdSpecCellText(c.key, c.unit, c.worst);
-      // the PDO order's note: AVS after PPS from a source before PD R3.2 (no verdict, no penalty)
+      var v = SPEC_CELL[c.verdict] || "pending", unver = c.verdict === "unverified", note = unver && p.pdSpecWordCheck(c.key);
+      var label = c.verdict === "skip" ? (c.skip || "skip") : c.verdict === "pending" || c.worst === null ? "-" : p.pdSpecCellText(c.key, c.unit, c.worst, c.b);
+      // the note of a check that reads in words (PDO order, caps power rules): an R3.2 rule from a source before it (no verdict, no penalty)
       var cell = { verdict: v, label: label, title: note ? "A fail from PD R3.2 on" : unver ? "Inferred check: not counted in the penalty" : "" };
       if (v !== "skip" && v !== "pending") cell.current = p.pdSpecLimit(c);
       return { label: c.label + (note ? " (note)" : unver ? " (unverified)" : ""), section: !!SPEC_SECTIONS[c.key], cells: [cell] };

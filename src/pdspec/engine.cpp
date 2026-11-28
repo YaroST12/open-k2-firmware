@@ -825,7 +825,7 @@ void Engine::judge_order() {
     meas(Check::PdoOrder, order_meas(order_, rev));
     const CapsRules r = caps_rules_now();
     for (std::size_t i = 0; i < kCapsChecks; ++i) {
-        const Check c = static_cast<Check>(static_cast<std::size_t>(Check::FixedPdp) + i);
+        const Check c = static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i);
         if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
         else meas(c, caps_meas(r, i, rev));
     }

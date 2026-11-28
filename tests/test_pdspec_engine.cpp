@@ -1276,17 +1276,17 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(int(e.agg(Check::PdoOrder).a), 7);
         CHECK_EQ(int(e.agg(Check::PdoOrder).b), 0x32);
         // The caps power rules on the same revision: 12 V not allowed, a 9 V Prog at 60 W; the AVS matches its fixed PDOs, no EPR.
-        CHECK_COND(verdict(e, Check::FixedPdp) == Verdict::Fail);
-        CHECK_EQ(e.agg(Check::FixedPdp).worst, 4);
-        CHECK_EQ(int(e.agg(Check::FixedPdp).a), 3);
-        CHECK_EQ(int(e.agg(Check::FixedPdp).b), 12);
-        CHECK_EQ(e.agg(Check::FixedPdp).lo, 60);
-        CHECK_COND(verdict(e, Check::AvsPdp) == Verdict::Pass);
-        CHECK_COND(verdict(e, Check::PpsPdp) == Verdict::Fail);
-        CHECK_EQ(int(e.agg(Check::PpsPdp).a), 6);
-        CHECK_COND(verdict(e, Check::EprPdp) == Verdict::Skip);
-        CHECK_COND(e.agg(Check::EprPdp).skip == Skip::NoEpr);
-        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::FixedPdp).weight + def(Check::PpsPdp).weight));
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Fail);
+        CHECK_EQ(e.agg(Check::PdpFixed).worst, 4);
+        CHECK_EQ(int(e.agg(Check::PdpFixed).a), 3);
+        CHECK_EQ(int(e.agg(Check::PdpFixed).b), 12);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
+        CHECK_COND(verdict(e, Check::PdpAvs) == Verdict::Pass);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);
+        CHECK_EQ(int(e.agg(Check::PdpPps).a), 6);
+        CHECK_COND(verdict(e, Check::PdpEpr) == Verdict::Skip);
+        CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
+        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpFixed).weight + def(Check::PdpPps).weight));
     }
     for (const bool answers : {true, false}) {   // R3.1, or no answer: a note
         Sim m;
@@ -1298,8 +1298,8 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(m.rev_asks, 1);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Unverified);
         CHECK_EQ(int(e.agg(Check::PdoOrder).b), answers ? 0x31 : 0);
-        CHECK_COND(verdict(e, Check::FixedPdp) == Verdict::Unverified);
-        CHECK_COND(verdict(e, Check::PpsPdp) == Verdict::Unverified);
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Unverified);
         CHECK_EQ(int(e.score()), 0);
     }
     {   // An RMDO already heard: no ask
@@ -1332,7 +1332,7 @@ void pdo_order_on_the_source_revision() {
         drive(m, e);
         CHECK_EQ(m.rev_asks, 0);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
-        for (const Check c : {Check::FixedPdp, Check::AvsPdp, Check::PpsPdp}) CHECK_COND(verdict(e, c) == Verdict::Pass);   // no finding: judged without a revision
+        for (const Check c : {Check::PdpFixed, Check::PdpAvs, Check::PdpPps}) CHECK_COND(verdict(e, c) == Verdict::Pass);   // no finding: judged without a revision
         Sim m2;
         m2.list({fixed(5000), fixed(15000), fixed(9000)});
         m2.c.spec_rev = 2;
@@ -1353,9 +1353,9 @@ void pdo_order_on_the_source_revision() {
         drive(m, e);
         CHECK_EQ(m.rev_asks, 1);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
-        CHECK_COND(verdict(e, Check::FixedPdp) == Verdict::Fail);
-        CHECK_COND(e.agg(Check::AvsPdp).skip == Skip::NoAvs);
-        CHECK_COND(e.agg(Check::PpsPdp).skip == Skip::NoPps);
+        CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Fail);
+        CHECK_COND(e.agg(Check::PdpAvs).skip == Skip::NoAvs);
+        CHECK_COND(e.agg(Check::PdpPps).skip == Skip::NoPps);
     }
     {   // Cancelled while the revision is asked: judged at the stop on what is known
         Sim m;

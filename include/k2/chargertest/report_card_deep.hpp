@@ -13,7 +13,8 @@
 //              cells, then the ranges; v14 and before 27 cells: 27 / 28), then per cell in specsec::kOrder:
 //              verdict u3 (pdspec::Verdict); a Skip cell adds the skip reason u4; a Pass / Fail / Unverified cell adds the
 //              worst value s13 (the cell's quantised value saturated to +-4094, -4096 = event never seen); a Fail cell adds
-//              fails u8, then the place bytes a u8 and b u8 (pdspec::Agg a / b: "At" transition of the worst measurement)
+//              fails u8, then the place bytes a u8 and b u8 (pdspec::Agg a / b: "At" transition of the worst measurement); form 31:
+//              an Unverified cell of a word check (note_place) adds a u8 and b u8 too
 //              ranges (the ranges bit or form 30 / 28, v13): n u3, then per PPS / AVS range in run order: pos u4 | avs u1 | tone u2
 //              (specsec::RangeTone) | group u2 (specsec::Group) | per slot (specsec::kApdoPps / kApdoAvs) verdict u3
 //   sweep    per range i set in has_sweep, card order: lo u9 (100 mV, setpoint of point 0) | n u10 (points of the planned span,
@@ -72,6 +73,9 @@ constexpr unsigned spec_form_cells(unsigned form) {
     return form == kSpecRangesFormV1 ? unsigned(specsec::kCellsV1) : form >= kSpecFormV2 ? unsigned(specsec::kCellsV2) : form;
 }
 constexpr bool spec_form_ranges(unsigned form) { return form == kSpecRangesFormV1 || form == kSpecRangesFormV2; }
+// Form kSpecFormExt: a note (Unverified) of a check that reads in words (PDO order, caps rules) keeps its place a u8 | b u8 too: the PDO
+// and the want its finding names.
+constexpr bool note_place(std::size_t cell) { return pdspec::word_check(specsec::kOrder[cell]); }
 inline constexpr unsigned kSpecRangeBits = 4 + 1 + 2 + 2 + 3 * unsigned(specsec::kApdoSlots);
 // The count, then the two kinds' split (specsec::split: their merged rows give way to the range lines), then each range.
 inline constexpr unsigned kSpecRangesBits = 3 + 2 + unsigned(pdspec::kMaxProg) * kSpecRangeBits;

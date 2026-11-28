@@ -163,6 +163,16 @@ noted cell's worst value is the finding bits, its where the PDO position and the
 (`kMaxBits`, `kMaxBlob`). Forms 27 and 28 still read, with `pdo_order` absent. Readers: `tools/report_card.py`, `docs/site/r/deep.js`
 (`orderText`) and `card.js` (the failed row reads "AVS after PPS at PDO 5, rev 3.2"), `tools/charger_summary.py`. Golden blocks:
 `tests/fixtures/deep_form30.hex`; the format 14 link stays in `tests/fixtures/qrshare_v14.tsv`.
+
+### Card format 16: the caps power rule cells
+
+Format 16 (2026-11-28) adds the four caps power rule cells (`pdp_fixed`, `pdp_avs`, `pdp_pps`, `pdp_epr`; `docs/PD_SPEC_CHECK.md`,
+"Caps power rules"). The u5 form ran out, so form 31 (`kSpecFormExt`) is followed by the cell count u6 and the ranges bit u1; a longer
+check list needs no new form. In form 31 a noted (unverified) cell of a check that reads in words (the PDO order, the caps rules) keeps
+its place bytes a u8 and b u8 too, so a note names its PDO and the value it wants. A failed caps cell reads "15-20V want 5A at PDO 7".
+The worst blob is 4020 bits = 505 B. Forms 27 to 30 still read. Readers: `tools/report_card.py`, `docs/site/r/deep.js` (`capsText`),
+`card.js`, `tools/charger_summary.py`. Golden block: `tests/fixtures/deep_form31.hex`; the format 15 link stays in
+`tests/fixtures/qrshare_v15.tsv`.
  in the same ring record (a Deep record is about 672 to
   692 B: two per flash sector against seven for a plain card). The 12 newest blocks are kept; an older card is carried forward without
   its block (`maintain()`), and a save retries without the block when the ring is full, so a block never costs a card. The remote

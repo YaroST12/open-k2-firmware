@@ -283,7 +283,7 @@ test("bad fragments say what is wrong", () => {
   flipped[20] ^= 1;
   assert.equal(code(BASE + "1c." + toB64url(flipped)), "bad-crc");
   const newer = payloadOf("fh22");
-  newer[33] = 16;   // one past format 15
+  newer[33] = 17;   // one past format 16
   assert.equal(code(BASE + "1c." + toB64url(recordOf(newer))), "newer-card");
 });
 
@@ -467,13 +467,17 @@ const qrshare = Object.fromEntries(readFileSync(new URL("./fixtures/qrshare.tsv"
   .split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t")).map((c) => [c[0], fromHex(c[3])]));
 const deepLink = BASE + "2c." + toB64url(qrshare.card_deep_v2);
 const deepJson = JSON.parse(readFileSync(new URL("./fixtures/deep_decoded.json", import.meta.url), "utf8"));
-// The same block as a card from before format 15 carries it: no PDO order cell (pending in the current golden).
-const deepJsonV1 = (() => {
+// The same block as a card from before format 15 carries it: no PDO order cell (pending in the current golden); before format 16
+// (keep 28): no caps power rule cells.
+const deepJsonOld = (keep) => {
   const d = JSON.parse(JSON.stringify(deepJson));
-  assert.equal(d.spec.cells.pop().key, "pdo_order");
-  d.spec.tally.pending--;
+  const gone = d.spec.cells.splice(keep);
+  assert.deepEqual(gone.map((c) => c.verdict), Array(gone.length).fill("pending"));
+  assert.equal(gone[gone.length - 1].key, "pdp_epr");
+  d.spec.tally.pending -= gone.length;
   return d;
-})();
+};
+const deepJsonV1 = deepJsonOld(27);
 const K2Deep = require("../docs/site/r/deep.js");
 
 test("the golden Deep card's block decodes to what tools/k2_qr.py reads from the same link", () => {
@@ -508,7 +512,7 @@ test("the Deep section lists the spec summary, the SVOOC ceiling and one error g
   assert.deepEqual(titles, ["PD spec check", "SVOOC ceiling", "PPS sweep error", "AVS sweep error"]);
   const spec = s.groups[0];
   assert.equal(spec.tone, "fail");
-  assert.match(spec.rows.map((r) => r.value).join("|"), /1 passed, 1 failed, 1 skipped, 1 unverified, 24 not run/);
+  assert.match(spec.rows.map((r) => r.value).join("|"), /1 passed, 1 failed, 1 skipped, 1 unverified, 28 not run/);
   assert.match(spec.rows.map((r) => r.value).join("|"), /-32\.1 ms worst, 7 fails at PDO 5 to 9/);
   assert.deepEqual(s.groups[1].rows.map((r) => r.value), ["stopped", "5.5A", "11.2V", "2", "3.3 s"]);
   for (const g of s.groups.slice(2)) {
@@ -555,6 +559,14 @@ test("a format 14 Deep link (tests/fixtures/qrshare_v14.tsv) keeps its CRC and i
   const card = K2Card.parseLink(BASE + "2c." + toB64url(fromHex(row[3]))).card;
   assert.equal(card.deep_error, undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(card.deep)), deepJsonV1);
+});
+
+test("a format 15 Deep link (tests/fixtures/qrshare_v15.tsv) keeps its CRC and its block, with no caps power rule cells", () => {
+  const row = readFileSync(new URL("./fixtures/qrshare_v15.tsv", import.meta.url), "utf8").split("\n")
+    .filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t")).find((c) => c[0] === "card_deep_v15");
+  const card = K2Card.parseLink(BASE + "2c." + toB64url(fromHex(row[3]))).card;
+  assert.equal(card.deep_error, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(card.deep)), deepJsonOld(28));
 });
 
 test("a format 11 Deep link (tests/fixtures/qrshare_v11.tsv) keeps its CRC and its block, with no Xiaomi section", () => {

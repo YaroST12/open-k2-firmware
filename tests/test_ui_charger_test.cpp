@@ -1976,7 +1976,7 @@ static void test_the_caps_rule_rows_name_their_finding() {
     for (int note = 0; note < 2; ++note) {
         specsec::Result r;
         r.end = specsec::End::Done;
-        specsec::Cell& c = r.cells[specsec::cell_index(pdspec::Check::AvsPdp)];
+        specsec::Cell& c = r.cells[specsec::cell_index(pdspec::Check::PdpAvs)];
         c = specsec::make_cell(note ? pdspec::Verdict::Unverified : pdspec::Verdict::Fail, pdspec::Skip::None, note ? 0 : 1,
                                specsec::quantize(pdspec::Unit::Count, 8));
         c.lo = 100 | 0x100; c.hi = note ? pdspec::kCapsNote : 0; c.n = 1; c.a = 7; c.b = 100;

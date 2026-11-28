@@ -29,7 +29,9 @@ var CtGrid = (function () {
   var SPEC_KEYS = ["accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
                    "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
                    "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient",
-                   "avs_track", "source_reset", "pdo_order"];
+                   "avs_track", "source_reset", "pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
+  // The checks that read in words, a finding judged once (the PDO order, the caps power rules): no fail count, a note below PD R3.2.
+  var WORD_KEYS = /^(pdo_order|pdp_(fixed|avs|pps|epr))$/;
   // Sections (the device's order of families); a rule separates two runs of different sections.
   var SEC_HUAWEI = 0, SEC_SAMSUNG = 1, SEC_OPPO = 2, SEC_XIAOMI = 3, SEC_PD = 5, SEC_QC = 6;
   // The grid's metrics, from the device's Results grid: 8 px glyphs, 2 px padding, 1 px gap, 163 px of cells, 5 cells at most.
@@ -614,10 +616,10 @@ var CtGrid = (function () {
       if (c.verdict === "skip") { verdict = "skip"; label = c.skip || "skipped"; }
       else if (c.verdict === "unverified") { verdict = "none"; label = c.value_text; }
       else if (c.verdict === "pass" || c.verdict === "fail") {   // the PDO order's finding is its words alone (spectext::cell_view)
-        label = c.value_text + (c.fails && c.key !== "pdo_order" ? ", " + c.fails + " fail" : "");
+        label = c.value_text + (c.fails && !WORD_KEYS.test(c.key) ? ", " + c.fails + " fail" : "");
         verdict = c.fails ? "fail" : "pass";
       }
-      var word = c.verdict === "unverified" ? (c.key === "pdo_order" ? "note, a fail from PD R3.2 on" : "unverified") : verdict === "none" ? "" : verdict === "skip" ? "skipped" : verdict;
+      var word = c.verdict === "unverified" ? (WORD_KEYS.test(c.key) ? "note, a fail from PD R3.2 on" : "unverified") : verdict === "none" ? "" : verdict === "skip" ? "skipped" : verdict;
       // The detail the device kept (limit, count, place; the second wire form): the same three the detail page shows, in the title.
       var kept = c.limit_text ? " · limit " + c.limit_text + " · " + c.count + " measured" + (c.at_text ? " · " + c.at_text : "") : "";
       return { label: c.short || c.label, section: !!c.section,

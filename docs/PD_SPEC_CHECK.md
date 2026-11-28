@@ -93,6 +93,10 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | `pps_track`, `avs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
 | `source_reset` | Hard Resets from the source that were not due | 0 |
 | `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order") |
+| `pdp_fixed` | the fixed PDOs against the Port PDP, once at the start | USB PD R3.2 Table 3.1 / 3.2 / 3.3 and 3.2.5.1: every required voltage offered at its minimum current, no fixed voltage the PDP has no place for (see "Caps power rules") |
+| `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
+| `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable |
+| `pdp_epr` | the EPR caps (when the sink holds them) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
 
 A check is judged per measurement and aggregated: count, fails, and the worst value with the limit it was judged against and where it
 came from (the PDO pair; for a programmable check the APDO, the step size, the direction and the level asked for, "APDO 5 500 mV down
@@ -111,7 +115,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 |---|---|
 | 1 | `accept_time` `src_start` `pps_status_time` `pps_settle` (unverified for now: 0) |
 | 2 | `ps_rdy_time` `rise_time` `fall_time` `pps_accuracy` `pps_band` `pps_ps_rdy` `pps_transient` `avs_accuracy` `avs_band` `avs_ps_rdy` `avs_transient` `hr_caps` `reattach_caps` `pps_track` `avs_track` |
-| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` |
+| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` `pdp_fixed` `pdp_avs` `pdp_pps` `pdp_epr` |
 | 5 | `pps_keepalive` `epr_keepalive` `hr_safe0v` `detach_safe0v` |
 | 10 | `reattach` |
 | 20 | `source_reset` |
@@ -198,6 +202,43 @@ Every other finding is a plain fail. The journal's section record grew to 115 B 
 builds still load, with `pdo_order` skipped ("no data"). The rows file (`K2_SPECROWS=1`) keeps its 27-cell header: the new cell has
 no rows.
 
+**Caps power rules** (`pdp_fixed`, `pdp_avs`, `pdp_pps`, `pdp_epr`, weight 3 each; `caps_rules()` in `plan.hpp`,
+`src/pdspec/caps_rules.cpp`, pure code over the lists, judged once beside the order). Rules of USB PD R3.2 3.2.5 (Tables 3.1-3.4,
+3.6, 4.2). The **Max PDP** is Source_Capabilities_Extended's PDP when the run read it, else the largest SPR fixed PDO (capped at 100 W);
+the **Present PDP** is that largest fixed PDO. The detail's Limit names the basis: `PDP 100W, ext` (the SCEDB) or `PDP 65W, PDOs`.
+A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof identity rated 5 A.
+
+- `pdp_fixed`: a required voltage (5 V; 9 V above 15 W; 15 V above 27 W; 20 V above 45 W, by the Max PDP) missing (`no 9V fixed`;
+  at a Present PDP up to 15 W only 5 V is required); a required one under min(3 A, Present PDP / V) to 10 mA (`max I want 2.2A`; 20 V:
+  PDP / 20 up to 3 A, 5 A only with a 5 A cable and not from an EPR source in SPR mode, so a >3 A 20 V offer limited by the cable is
+  not a fail); a fixed voltage the PDP has no place for (`12V not allowed`): a required one below its PDP, or an optional one above
+  9 V, above the top required voltage, or from an EPR-capable source (3.2.5.1 items 1, 3 and 5). **12 V reading:** a 12 V fixed PDO
+  is not in Table 3.1 and is above 9 V, so 3.2.5.1 leaves it no place at any PDP: it fails from an R3.2 source.
+- `pdp_avs`: `no 15V fixed`, `max V want 20V` (15 V up to 45 W, else 20 V; the 15-20 V current field is 0 when the maximum is 15 V),
+  `9-15V want 3A` / `15-20V want 5A` (the fixed PDO's current). No SPR AVS: skipped ("no AVS").
+- `pdp_pps`: `9V Prog barred` (9 V Prog only between 15 and 45 W, 15 V between 27 and 60 W, 20 V above 45 W; the Prog is the APDO's
+  maximum voltage class 11 / 16 / 21 V); `max I want 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
+  and above 3 A only with a 5 A cable). No PPS: skipped ("no PPS").
+- `pdp_epr`: `no 20V fixed` (a PPS source, or 100 W and up), `20V fixed want 5A` (100 W and up), `no 20V Prog` (a PPS source keeps
+  it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the
+  EPR AVS's PDP field, else the SCEDB's EPR PDP, else the largest EPR fixed PDO. No EPR caps held: skipped ("no EPR").
+
+Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above); the lowest bit set names the cell
+(the grid, the detail's Worst, the footer), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
+whole watts). No bit set reads `fits PDP`. All four are R3.2 rules, gated like the order: from a source reporting Revision 3.2 or
+later a finding fails, else it is a note (unverified, no penalty; footer "AVS PDP: note, R3.2 rule"). They take part in the one
+Get_Revision the order check may send. Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
+judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
+
+Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS
+5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V not allowed` (PDO 3), `9V Prog barred` (PDO 6), `15-20V want 5A` (PDO 7). UGREEN 65 W
+(SCEDB 65 W): fixed and AVS fit, `9V Prog barred` (PDO 5). Anker 60 W (PPS 3.3-16 V 3 A): `15V Prog barred` (PDO 5). A 140 W EPR
+brick (5/9/12/15 V, 20 V 5 A, PPS 5-11 / 5-21 V 5 A, EPR 28 V 5 A, EPR AVS 140 W): `12V not allowed` (an EPR source), `9V Prog
+barred`, EPR caps fit.
+
+The section record grew to 131 B (32 cells); the detail is split: `/jr/spd.rec` keeps the first 28 cells (224 B, remote `0x0B [7, off]`),
+`/jr/spx.rec` the rest (32 B, `0x0B [11, off]`). Records of 27 or 28 cells still load, with the cells past them skipped ("no data").
+
 **Time budget.** The run caps itself at 20 minutes. The PPS/AVS family is the long one: a move costs its Request round trip plus its
 capture window (300 / 700 ms), so a 3.3-11 V PPS window takes 60 moves at 20 mV (three windows), 154 at 100 mV, 32 at 500 mV and 2
 slams; `--pps-full` takes 770 moves at 20 mV on that window and may not fit beside the other families. `pd_spec.py run` saves the
@@ -283,7 +324,7 @@ in the plan's steps; the Running footer reads "PD spec ..." while it goes.
 It is a polite, no-load conformance run: nothing in it lies to the charger or asks above what the charger advertised.
 
 - **Runs:** the Transitions family (fixed level pairs, up and down) and PPS / AVS (sweeps and slams inside each advertised APDO range),
-  plus the Source reset observer (it only watches). The engine families mask is `0x03`. The result is 28 checks (`specsec::kOrder`; `pdo_order` is the 28th).
+  plus the Source reset observer (it only watches). The engine families mask is `0x03`. The result is 32 checks (`specsec::kOrder`; `pdo_order` is the 28th, the caps power rules 29-32).
 - **One pass per APDO** (`docs/agents/prog-unify.md`): before the stage, the run's own PPS / AVS moves feed the engine. Each 100 mV
   deep-sweep point after the first (PPS class 1, AVS class 0), each step-walk level after the base (class 0) and each range row that
   moves within its APDO (judged as a slam) is captured and judged by the same per-move judge (`pdspec/prog_judge.hpp`,
@@ -318,7 +359,7 @@ It is a polite, no-load conformance run: nothing in it lies to the charger or as
   134-byte record per range (`/jr/sa1..4.rec`, `specsec::to_apdo_wire`); formats 3 to 5 still load, with no range cells. A third file, `/jr/spt.rec`
   keeps one 10-byte row per judged transition or pass (up to `specsec::kRowsMax` = 392; the later rows are not kept),
   so the device's detail page lists them (see `docs/CHARGER_TEST_FLOW.md`, "PD spec section"); **only in `K2_SPECROWS=1` builds**; a format 4 journal has none and shows the summary. The report card
-  carries the 27 cells (format 11; 28 with `pdo_order` from format 15) and, from format 13, each range's word and slot verdicts (see `docs/QR_SHARE.md`). The remote reads the section with `0x0B [6, off]`, the detail with `[7, off]`, in `K2_SPECROWS=1` builds the rows with `[8, off16]` (BadLength otherwise; `encode_charger_test_spec`), and each range with `[9, off16]` (the reply of `[8]`; the data is a count byte, n in bits 0..3, bit 4 / 5 = the PPS / AVS block split, then one `to_apdo_wire` record per range: position, a byte of avs bit 0, tone bits 1-2, group bits 3-4, then 11 slots of 12 bytes); `ct_start.py` and the `k2_remote` charger-test
+  carries the 27 cells (format 11; 28 with `pdo_order` from format 15; 32 with the caps power rules from format 16) and, from format 13, each range's word and slot verdicts (see `docs/QR_SHARE.md`). The remote reads the section with `0x0B [6, off]`, the detail with `[7, off]` (the first 28 cells) and `[11, off]` (the rest), in `K2_SPECROWS=1` builds the rows with `[8, off16]` (BadLength otherwise; `encode_charger_test_spec`), and each range with `[9, off16]` (the reply of `[8]`; the data is a count byte, n in bits 0..3, bit 4 / 5 = the PPS / AVS block split, then one `to_apdo_wire` record per range: position, a byte of avs bit 0, tone bits 1-2, group bits 3-4, then 11 slots of 12 bytes); `ct_start.py` and the `k2_remote` charger-test
   export carry it in their summary and files; the web charger-test grid draws it (`tools/web/ctgrid.js`).
 - **Owner:** while the stage runs the charger test is the owner (`BusyWhy::TestRunning`, which wins over `BusyWhy::PdSpec`); `PdSpecSession`
   stays out of the way of the standalone owner checks. `BusyWhy::PdSpec` (12) is the standalone run's.
@@ -358,7 +399,7 @@ score u16, elapsed s u16, blob length u16.
 
 The result blob (`result.hpp`, magic `PSC2`): a 16-byte header (state, stop, transition and pass record counts, score, elapsed,
 flags, then byte 13 the number of checks, byte 14 the caps note, byte 15 the options: bit 0 full 20 mV sweep), one 20-byte check
-aggregate per check (37 now; verdict, skip reason, where, count, fails, worst, low and high limit), 32 bytes of timer numbers (PPS and
+aggregate per check (41 now; verdict, skip reason, where, count, fails, worst, low and high limit), 32 bytes of timer numbers (PPS and
 EPR timeout, the Hard Reset and detach times), then one 20-byte record per fixed transition (Accept, PS_RDY, start and band times,
 VBUS at PS_RDY, peak, final, sample gap, flags) and one 28-byte record per programmable pass (`PassRec`, at most 16: APDO, class with
 bit 7 for AVS, moves, window, worst band / PS_RDY / out-of-band times in 0.1 ms, worst level error, monotonic delta and overshoot in mV,

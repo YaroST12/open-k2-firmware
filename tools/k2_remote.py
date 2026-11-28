@@ -2306,6 +2306,7 @@ CT_SPEC_REQ, CT_SPEC_HEADER = 6, 7   # 0x0B req [6, off]: run_id u32, total u8, 
 CT_SPEC_DETAIL_REQ = 7                # 0x0B req [7, off]: the same chunks of the detail form (kChargerTestSpecDetailReq)
 CT_SPEC_ROWS_REQ, CT_SPEC_ROWS_HEADER = 8, 9   # 0x0B req [8, off_lo, off_hi]: run_id u32, total u16, off u16, n u8, then n bytes (kChargerTestSpecRowsReq)
 CT_SPEC_APDO_REQ = 9                  # 0x0B req [9, off_lo, off_hi]: each range's own cells, the reply layout of [8] (kChargerTestSpecApdoReq)
+CT_SPEC_DETAIL_TAIL_REQ = 11          # 0x0B req [11, off]: the detail of the cells past the head [7] carries (kChargerTestSpecDetailTailReq)
 
 
 def _read_charger_spec_form(link, run_id, form):
@@ -2373,6 +2374,18 @@ def read_charger_spec(link, run_id):
         if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
             raise
         detail = None
+    # The detail of the cells past the head (0x0B [11, off]: the caps power rules); firmware before them (BadLength), or a section of
+    # the older size, keeps the head alone.
+    st = pdspec_blob.section_tables()
+    if detail is not None and len(blob) == st["wire_bytes"] and len(detail) == st["detail_head_bytes"]:
+        try:
+            tail = _read_charger_spec_form(link, run_id, CT_SPEC_DETAIL_TAIL_REQ)
+        except RemoteError as e:
+            if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
+                raise
+            tail = None
+        if tail is not None and len(tail) == st["detail_tail_bytes"]:
+            detail += tail
     spec = pdspec_blob.decode_section(blob, detail)
     # The per-transition rows (0x0B [8, off16]): each check that lists them gets "rows" (and "worst_row", the index of the worst one);
     # firmware without the form (BadLength: every build without K2_SPECROWS=1, the shipping default), a run with none (total 0) or a file this tool cannot read leaves the cells as they were.

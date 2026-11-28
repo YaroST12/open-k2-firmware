@@ -369,7 +369,7 @@ test("the spec section is one wide cell per check, with rules above the family b
   const fx = JSON.parse(readFileSync(path.join(root, "tests/fixtures/ct_spec_section.json"), "utf8"));
   const sp = P.decodeChargerSpecSection(Uint8Array.from(Buffer.from(fx.wire, "hex")));
   const out = CtGrid.layout([], { spec: sp });
-  assert.equal(out.length, 28);
+  assert.equal(out.length, 32);
   assert.deepEqual(out.filter((l) => l.section).map((l) => l.label), ["Accept", "PPS mon", "AVS mon", "Src rst"]);
   const cell = (i) => out[i].cells[0];
   assert.equal(out[0].cells.length, 1);
@@ -409,7 +409,7 @@ test("layout B: each range line carries its spec word, and a split kind's merged
   assert.deepEqual(got.slice(0, 4), ["PD: 5V/3A:pass 9V/3A:pass", "-- PPS: 5-21V/3.2A:pass shape:fail", "AVS: 5-21V/3.2A:pass timing:partial",
                                      "AVS: 5-21V/3.2A:pass spec:pass"]);
   const checks = got.slice(4);
-  assert.equal(checks.length, 28 - 10);                                   // the PPS block (10 checks) left with the split
+  assert.equal(checks.length, 32 - 10);                                   // the PPS block (10 checks) left with the split
   assert.ok(!checks.some((l) => /PPS mon|PPS lvl|PPS trk/.test(l)));
   assert.ok(checks.some((l) => /^-- AVS mon:/.test(l)));
   // a range with no spec cells of its own: "-", no fill

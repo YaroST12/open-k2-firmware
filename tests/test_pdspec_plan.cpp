@@ -450,7 +450,7 @@ void family_moves() {
 // ---- the caps power rules (USB PD R3.2 3.2.4, 3.2.5): lists from raw words ----
 Verdict caps_verdict(const CapsRules& r, std::size_t i, const pd::Revision& v) {
     Agg a;
-    const Check c = Check(std::size_t(Check::FixedPdp) + i);
+    const Check c = Check(std::size_t(Check::PdpFixed) + i);
     a.add(def(c).kind, caps_meas(r, i, v));
     return verdict(c, a);
 }
@@ -473,10 +473,10 @@ void caps_rules_sbs() {
     check_find(r.f[2], 1, 6, 9);      // a 9 V Prog at 100 W (Table 3.4 "-")
     CHECK_EQ(int(r.f[3].skip), int(Skip::NoEpr));
     CHECK_COND(r.any());
-    CHECK_COND(txt(caps_word(Check::FixedPdp, r.f[0].bits)->text) == "# not allowed");
-    CHECK_COND(txt(caps_word(Check::AvsPdp, r.f[1].bits)->text) == "15-20V want #");
-    CHECK_COND(txt(caps_word(Check::PpsPdp, r.f[2].bits)->text) == "# Prog barred");
-    CHECK_COND(caps_word(Check::EprPdp, 0) == nullptr);
+    CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# not allowed");
+    CHECK_COND(txt(caps_word(Check::PdpAvs, r.f[1].bits)->text) == "15-20V want #");
+    CHECK_COND(txt(caps_word(Check::PdpPps, r.f[2].bits)->text) == "# Prog barred");
+    CHECK_COND(caps_word(Check::PdpEpr, 0) == nullptr);
     // Revision gating like the PDO order: a fail from a reported R3.2 on, else a note.
     for (std::size_t i = 0; i < 3; ++i) {
         CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(Verdict::Fail));

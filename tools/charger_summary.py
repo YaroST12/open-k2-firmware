@@ -299,7 +299,9 @@ def _spec_lines(sp):
 def _spec_cell_lines(c, indent):
     """One failed or unverified check with its worst value (and the limit and count when the device kept them); nothing otherwise."""
     kept = f" (limit {c['limit_text']}, {c['count']} measured)" if c.get("limit_text") else ""   # the detail form, when the device kept it
-    if c["key"] == "pdo_order":   # a finding in words: the rule broken and where; AVS after PPS is a note from a source before PD R3.2
+    import pdspec_blob
+    # a finding in words (the PDO order, the caps power rules): the rule broken and where; a note from a source before PD R3.2
+    if c["key"] == "pdo_order" or c["key"] in pdspec_blob.load_tables()["caps_keys"]:
         at = f" at {c['at_text']}" if c.get("at_text") else ""
         if c["verdict"] == "fail":
             return [f"{indent}- {c['label']}: FAIL, {c['value_text']}{at}"]

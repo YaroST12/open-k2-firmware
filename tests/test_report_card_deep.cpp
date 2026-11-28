@@ -78,6 +78,8 @@ static Decoded decode(const Bytes& blob) {
             else if (c.verdict != unsigned(sc::Verdict::Pending)) {
                 c.value = r.gets(13);
                 if (c.verdict == unsigned(sc::Verdict::Fail)) { c.fails = r.get(8); c.a = r.get(8); c.b = r.get(8); }
+                else if (d.sp_cells == 31 && c.verdict == unsigned(sc::Verdict::Unverified) && i < specsec::kCells &&
+                         sc::word_check(specsec::kOrder[i])) { c.a = r.get(8); c.b = r.get(8); }   // a word check's note keeps its place
             }
             d.cells.push_back(c);
         }
@@ -406,13 +408,19 @@ static void test_spec_ranges() {
     ord = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 1, specsec::quantize(sc::Unit::Count, sc::kOrdAvsPps));
     ord.a = 7; ord.b = 0x32;
     // ... and a caps power rule (AVS 15-20 V, want 5 A at PDO 7), the same way.
-    specsec::Cell& avs = ev.spec.cells[specsec::cell_index(sc::Check::AvsPdp)];
+    specsec::Cell& avs = ev.spec.cells[specsec::cell_index(sc::Check::PdpAvs)];
     avs = specsec::make_cell(sc::Verdict::Fail, sc::Skip::None, 1, specsec::quantize(sc::Unit::Count, 8));
     avs.a = 7; avs.b = 100;
+    // ... and a note (below R3.2) keeps its place too: PPS 9 V Prog barred at PDO 6.
+    specsec::Cell& ppsn = ev.spec.cells[specsec::cell_index(sc::Check::PdpPps)];
+    ppsn = specsec::make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, specsec::quantize(sc::Unit::Count, 1));
+    ppsn.a = 6; ppsn.b = 9;
     const Bytes sb = run_build(deep_card(0), ev, none, steps, &ap);
     const Decoded s = decode(sb);
     CHECK_EQ(s.used, s.bits);
-    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::AvsPdp)].b, 100u);
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpAvs)].b, 100u);
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].a, 6u);
+    CHECK_EQ(s.cells[specsec::cell_index(sc::Check::PdpPps)].b, 9u);
     // The golden form 31 block for the tool readers (tests/test_k2_qr.py, deep.js); K2_DEEP_WRITE=1 rewrites it.
     std::string hex;
     for (const auto x : sb) { char h[3]; std::snprintf(h, sizeof h, "%02x", x); hex += h; }

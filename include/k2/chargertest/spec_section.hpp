@@ -35,7 +35,7 @@ inline constexpr std::array kOrder{
     C::Overshoot,    C::Accuracy,     C::PpsMonotonic, C::PpsAccuracy,  C::PpsSettle,     C::PpsBand,      C::PpsPsRdy,
     C::PpsOvershoot, C::PpsTransient, C::PpsStatus,    C::PpsStatusTime, C::PpsTrack,     C::AvsMonotonic, C::AvsAccuracy,
     C::AvsBand,      C::AvsPsRdy,     C::AvsOvershoot, C::AvsTransient, C::AvsTrack,      C::SourceReset,  C::PdoOrder,
-    C::FixedPdp,     C::AvsPdp,       C::PpsPdp,       C::EprPdp,
+    C::PdpFixed,     C::PdpAvs,       C::PdpPps,       C::PdpEpr,
 };
 inline constexpr std::size_t kCells = kOrder.size();
 static_assert(kCells == 32, "the Deep spec section judges 32 checks");

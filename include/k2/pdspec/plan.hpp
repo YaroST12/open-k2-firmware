@@ -248,7 +248,7 @@ inline Meas order_meas(const Order& o, const pd::Revision& r) {
     return {o.bits, 0, 0, rev_32(r) ? 0 : kOrdAvsPps, o.pos, code};
 }
 
-// ---- the caps power rules (Check::FixedPdp .. EprPdp; out of line in caps_rules.cpp) --------------------------------------------
+// ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
 // What the rules read: the live list, the EPR list heard whole (nullptr = none), Source_Capabilities_Extended's SPR and EPR PDP (0 = not
 // read) and whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A).
 struct CapsIn {
@@ -265,7 +265,7 @@ struct CapsFind {
     Skip skip = Skip::None;
 };
 struct CapsRules {
-    std::array<CapsFind, kCapsChecks> f{};   // by Check::FixedPdp + i
+    std::array<CapsFind, kCapsChecks> f{};   // by Check::PdpFixed + i
     std::uint8_t pdp_w = 0;                  // the Max PDP the rules used (SPR, at most 100 W)
     bool pdp_ext = false;                    // ... from Source_Capabilities_Extended (else the largest SPR fixed PDO)
     bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }

@@ -1,15 +1,15 @@
 {
- "wire": "01000101001900020390011b000000040178000100ff7f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002010100",
+ "wire": "01000101001900020390011b000000040178000100ff7f000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000201010000000000020108000400010000000000",
  "decoded": {
   "end": "done",
   "why": null,
   "unconfirmed": true,
   "tally": {
    "pass": 2,
-   "fail": 2,
+   "fail": 3,
    "skip": 1,
-   "unverified": 1,
-   "pending": 22
+   "unverified": 2,
+   "pending": 24
   },
   "cells": [
    {
@@ -291,21 +291,61 @@
     "fails": 1,
     "value": 1,
     "value_text": "AVS after PPS"
+   },
+   {
+    "key": "pdp_fixed",
+    "label": "Fixed per PDP",
+    "unit": "count",
+    "verdict": "pending",
+    "skip": null,
+    "fails": 0,
+    "value": null,
+    "value_text": "-"
+   },
+   {
+    "key": "pdp_avs",
+    "label": "AVS per PDP",
+    "unit": "count",
+    "verdict": "fail",
+    "skip": null,
+    "fails": 1,
+    "value": 8,
+    "value_text": "15-20V want ?A"
+   },
+   {
+    "key": "pdp_pps",
+    "label": "PPS per PDP",
+    "unit": "count",
+    "verdict": "unverified",
+    "skip": null,
+    "fails": 0,
+    "value": 1,
+    "value_text": "?V Prog barred"
+   },
+   {
+    "key": "pdp_epr",
+    "label": "EPR per PDP",
+    "unit": "count",
+    "verdict": "pending",
+    "skip": null,
+    "fails": 0,
+    "value": null,
+    "value_text": "-"
    }
   ],
   "detailed": false
  },
- "detail": "ff7ffa000c0002030000fa002c01040200000000000000000000640007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000732",
+ "detail": "ff7ffa000c0002030000fa002c01040200000000000000000000640007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000732000000000000000064010000010007646400ff00010006090000000000000000",
  "decoded_detail": {
   "end": "done",
   "why": null,
   "unconfirmed": true,
   "tally": {
    "pass": 2,
-   "fail": 2,
+   "fail": 3,
    "skip": 1,
-   "unverified": 1,
-   "pending": 22
+   "unverified": 2,
+   "pending": 24
   },
   "cells": [
    {
@@ -711,6 +751,68 @@
     ],
     "limit_text": "spec order",
     "at_text": "PDO 7, rev 3.2"
+   },
+   {
+    "key": "pdp_fixed",
+    "label": "Fixed per PDP",
+    "unit": "count",
+    "verdict": "pending",
+    "skip": null,
+    "fails": 0,
+    "value": null,
+    "value_text": "-",
+    "count": 0,
+    "limit": null,
+    "limit_text": null,
+    "at_text": null
+   },
+   {
+    "key": "pdp_avs",
+    "label": "AVS per PDP",
+    "unit": "count",
+    "verdict": "fail",
+    "skip": null,
+    "fails": 1,
+    "value": 8,
+    "value_text": "15-20V want 5A",
+    "count": 1,
+    "limit": [
+     356,
+     0
+    ],
+    "limit_text": "PDP 100W, ext",
+    "at_text": "PDO 7"
+   },
+   {
+    "key": "pdp_pps",
+    "label": "PPS per PDP",
+    "unit": "count",
+    "verdict": "unverified",
+    "skip": null,
+    "fails": 0,
+    "value": 1,
+    "value_text": "9V Prog barred",
+    "count": 1,
+    "limit": [
+     100,
+     255
+    ],
+    "limit_text": "PDP 100W, PDOs",
+    "at_text": "PDO 6"
+   },
+   {
+    "key": "pdp_epr",
+    "label": "EPR per PDP",
+    "unit": "count",
+    "verdict": "pending",
+    "skip": null,
+    "fails": 0,
+    "value": null,
+    "value_text": "-",
+    "count": 0,
+    "limit": null,
+    "limit_text": null,
+    "at_text": null
    }
   ],
   "detailed": true

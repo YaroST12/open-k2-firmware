@@ -53,6 +53,8 @@ int main() {
     agg[std::size_t(Check::Overshoot)].add(Kind::Range, Meas{21300, 0, -kOpenLimit, 21500, 2, 3});
     agg[std::size_t(Check::PdoOrder)].skip = Skip::None;   // AVS after PPS from an R3.1 source: a note (passes under hi 1, unverified)
     agg[std::size_t(Check::PdoOrder)].add(Kind::Max, Meas{kOrdAvsPps, 0, 0, kOrdAvsPps, 7, 0x31});
+    agg[std::size_t(Check::PdpAvs)].skip = Skip::None;   // AVS 15-20 V wants 5 A (100 x 50 mA) at PDO 7; PDP 100 W from the SCEDB
+    agg[std::size_t(Check::PdpAvs)].add(Kind::Max, Meas{8, 0, 100 | 0x100, 0, 7, 100});
     BlobHead h;
     h.state = 2; h.stop = 1; h.n_trans = 1; h.n_pass = 2;
     h.score = score(agg); h.elapsed_s = 321; h.flags = 1; h.caps_note = CapsNote::PpsNoAvs; h.opts = kOptFull20;
@@ -118,13 +120,18 @@ def build_and_run(src, tag):
 class Tables(unittest.TestCase):
     def test_parsed_tables(self):
         t = pb.load_tables()
-        self.assertEqual(len(t["checks"]), 37)
+        self.assertEqual(len(t["checks"]), 41)
         self.assertEqual(t["checks"][0]["key"], "accept_time")
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["key"], "source_reset")   # PSC1 blobs end here; the new checks are appended
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["weight"], 20)
-        self.assertEqual(t["checks"][-3]["key"], "pps_track")
-        self.assertEqual(t["checks"][-2]["key"], "avs_track")
-        self.assertEqual(t["checks"][-1]["key"], "pdo_order")
+        self.assertEqual(t["checks"][-7]["key"], "pps_track")
+        self.assertEqual(t["checks"][-6]["key"], "avs_track")
+        self.assertEqual(t["checks"][-5]["key"], "pdo_order")
+        self.assertEqual([c["key"] for c in t["checks"][-4:]], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
+        self.assertEqual(t["caps_keys"], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
+        self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
+                          pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
+                         ("15-20V want 5A", "max I want 3.25A", "max I want 2.2A", "9V Prog barred", "fits PDP", "AVS PDP want 140W"))
         self.assertEqual((pb.order_text(0), pb.order_text(1), pb.order_text(1 | 4)), ("in order", "AVS after PPS", "type order"))
         self.assertEqual(t["skips"][0], "-")
         self.assertEqual(t["skips"][-1], "no AVS")
@@ -167,10 +174,10 @@ class Decode(unittest.TestCase):
         r = self.r
         self.assertEqual((r["state"], r["stop"], r["elapsed_s"], r["release_unconfirmed"]), ("finished", "done", 321, True))
         self.assertEqual(r["score"], self.fw_score)
-        # PS_RDY early 3 x 1 fail + HR off time 3 x 1 fail
-        self.assertEqual(r["score"], 6)
+        # PS_RDY early 3 x 1 fail + HR off time 3 x 1 fail + AVS per PDP 3 x 1 fail
+        self.assertEqual(r["score"], 9)
         self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
-        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 30, "unverified": 2})
+        self.assertEqual(r["tally"], {"pass": 3, "fail": 3, "skip": 33, "unverified": 2})
         self.assertEqual((r["version"], r["caps_note"], r["full20"]), (2, "PPS without AVS: allowed before PD R3.3", True))
 
     def test_checks(self):
@@ -202,6 +209,10 @@ class Decode(unittest.TestCase):
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), o), "PDO 7, rev 3.1")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0}), "the source")
         self.assertEqual(pb.fmt_limit(o), "AVS: fail if R3.2")
+        c = self.check("pdp_avs")   # a caps power rule from an R3.2 source: a fail naming the PDO and the current it wants
+        self.assertEqual((c["verdict"], c["worst"], c["penalty"]), ("fail", 8, 3))
+        self.assertEqual((pb.fmt_at(k.index("pdp_avs"), c), pb.fmt_limit(c)), ("PDO 7", "PDP 100W, ext"))
+        self.assertEqual(pb.cell_text("pdp_avs", "count", c["worst"], c["b"]), "15-20V want 5A")
 
     def test_timers_and_records(self):
         t = self.r["timers"]
@@ -225,7 +236,7 @@ class Decode(unittest.TestCase):
 
     def test_report_text(self):
         text = pb.render_text(self.r)
-        self.assertIn("score 6", text)
+        self.assertIn("score 9", text)
         self.assertIn("unplug", text)
         self.assertIn("ps_rdy_early    fail", text)
         self.assertIn("worst 9.800 V", text)
@@ -237,6 +248,8 @@ class Decode(unittest.TestCase):
         self.assertIn("unverified 2", text)
         self.assertIn("pdo_order       unverified worst AVS after PPS", text)
         self.assertIn("at PDO 7, rev 3.1", text)
+        self.assertIn("pdp_avs         fail       worst 15-20V want 5A", text)
+        self.assertIn("limit PDP 100W, ext", text)
         self.assertIn("caps note (advisory, no verdict): PPS without AVS: allowed before PD R3.3", text)
         self.assertIn("20 mV over the whole window", text)
         self.assertIn("     5 pps  500 mV    3300..11000 mV   770", text)
