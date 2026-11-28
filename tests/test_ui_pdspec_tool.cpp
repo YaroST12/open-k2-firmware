@@ -471,6 +471,12 @@ void test_last_result_row() {
     seed_section(0x2222, "Second charger");
     run(ui, 120);
     CHECK_STR(std::string(p.last_title()).c_str(), "Second charger");   // the newest
+    seed_section(0x1111, "First charger");          // a repeat run on the first card joins it and is the newest again
+    run(ui, 120);
+    CHECK_STR(std::string(p.last_title()).c_str(), "First charger");
+    seed_section(0x2222, "Second charger");
+    run(ui, 120);
+    CHECK_STR(std::string(p.last_title()).c_str(), "Second charger");
     CHECK_EQ(p.last_focused(), false);
     CHECK_STR(ok_label(ui).c_str(), "Start");
     CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "Dn");
