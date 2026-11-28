@@ -368,6 +368,8 @@ struct Sim final : Env {
     bool cable5 = false;                // a 5 A e-marker (or an armed spoof) was seen; false = none read or a 3 A one
     std::uint8_t pdp_w = 0, epr_pdp_w = 0;   // Source_Capabilities_Extended's SPR / EPR PDP (0 = not read)
     bool cable_5a() override { return cable5; }
+    Cable cb{};                         // the cable the PD Spec presented (id 0 = no choice)
+    Cable cable() override { return cb; }
     const pd::SourceCaps* el = nullptr;   // the EPR list heard whole (the informational EPR_Get_Source_Cap answer)
     const pd::SourceCaps* epr_list() override { return el; }
     std::uint8_t ext_pdp_w(bool epr) override { return epr ? epr_pdp_w : pdp_w; }
@@ -1043,6 +1045,38 @@ void self_powered_run() {
     }
     CHECK_COND(verdict(e, Check::PdoOrder) != Verdict::Skip);   // the moves ran
     CHECK_EQ(int(e.score()), 0);
+}
+
+// Hardware 2026-11-29: Xiaomi 55 W bank, the 6 A vendor spoof on the top port: the full run stopped "VBUS over the limit" before the Hard
+// Reset family. A vendor cable raises the 5-11 V PPS to 5 A; the full family sequence must still finish.
+void vendor_cable_full_run() {
+    for (const std::uint16_t cmv : {std::uint16_t(20000), std::uint16_t(50000)}) {
+        for (const bool proof : {false, true}) {
+            Sim m;
+            m.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 20000)});
+            m.cb = {kCableVendor, 6000, cmv};
+            m.proof = proof;
+            m.cable5 = true;
+            m.pps_timeout_ms = 13900;
+            Engine e(m);
+            CHECK_COND(e.start(0) == StartResult::Ok);
+            drive(m, e);
+            if (e.stop() != Stop::Done) std::printf("  vendor cable %u mV proof %d: stop=%s\n", unsigned(cmv), int(proof), stop_name(e.stop()));
+            CHECK_COND(e.stop() == Stop::Done);
+            check_safe_end(m, e);
+        }
+    }
+    {   // the run that read "cable: unset": no cable choice, the armed spoof is the only cable fact
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 20000)});
+        m.cable5 = true;
+        m.pps_timeout_ms = 13900;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        check_safe_end(m, e);
+    }
 }
 
 void start_refusals() {
@@ -2029,6 +2063,7 @@ int main() {
     pdo_order_on_the_source_revision();
     caps_rules_ask_the_scedb();
     caps_on_a_cable_that_stops_at_3a();
+    vendor_cable_full_run();
     pps_without_avs_on_r33();
     bare_epr_list_on_r33();
     full_20mv_sweep_option();

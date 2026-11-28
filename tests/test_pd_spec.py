@@ -479,6 +479,24 @@ class Remote(unittest.TestCase):
         self.assertEqual(kr.pdspec_read_blob(l), bytes(range(100)))
         self.assertEqual([int.from_bytes(s[1:3], "little") for s in l.sent], [0, 48, 96])
 
+    def test_result_without_a_blob_is_one_line(self):
+        # A refused start (or no run yet) leaves no blob: the result command says so in one line, no traceback (hardware 2026-11-29).
+        for start, tail in ((0, ""), (3, " (last start refused: ")):
+            class Empty(FakeLink):
+                def call(self, cmd, payload=b""):
+                    if payload[0] == kr.PSC_READ:
+                        return type("R", (), {"payload": b"\x00\x00\x00\x00\x00"})()
+                    st = bytearray(FakeLink().call(cmd, payload).payload)
+                    st[0], st[2] = 0, start   # idle, the last start's code
+                    return type("R", (), {"payload": bytes(st)})()
+            a = type("A", (), {"pdspec_cmd": "result"})()
+            r = kr.cmd_pd_spec(Empty(), a)
+            self.assertIsNone(r["pdspec_result"])
+            text = kr.render_pdspec(r)
+            self.assertTrue(text.startswith("pd-spec: no result"))
+            self.assertNotIn("\n", text)
+            self.assertTrue(tail in text)
+
     def test_stop(self):
         l = FakeLink()
         kr.pdspec_stop(l)

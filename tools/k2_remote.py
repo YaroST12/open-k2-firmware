@@ -4780,6 +4780,9 @@ def pdspec_read_blob(link):
 
 
 def render_pdspec(r):
+    if "pdspec_result" in r and r["pdspec_result"] is None:
+        why = r["pdspec_last_start"]
+        return "pd-spec: no result" + (f" (last start refused: {why})" if why != "ok" else "")
     if "pdspec" in r:
         s = r["pdspec"]
         head = f"pd-spec {s['state']}"
@@ -4808,7 +4811,10 @@ def cmd_pd_spec(link, a):
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
         import pdspec_blob
-        return {"pdspec_result": pdspec_blob.decode_blob(pdspec_read_blob(link))}
+        blob = pdspec_read_blob(link)
+        if not blob:   # no run yet, or the last start was refused: say so in one line (the status names the refusal)
+            return {"pdspec_result": None, "pdspec_last_start": pdspec_status(link)["start"]}
+        return {"pdspec_result": pdspec_blob.decode_blob(blob)}
     raise SystemExit("unknown pd-spec command")
 # ---- end PD Spec Check ----
 
