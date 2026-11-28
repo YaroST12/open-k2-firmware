@@ -71,8 +71,10 @@ void test_start_alone() {
     CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::SelfPowered));
     CHECK_EQ(int(s.status(g_now).start), int(sc::StartResult::SelfPowered));
     g_stub.self_powered = false;
+    g_stub.ext.caps_ext.valid = true;   // the source's SCEDB is read (the run asks for it when it is not)
     CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
     run(ui, 200);
+    CHECK_EQ(g_stub.sce_asks, 0);
     CHECK_EQ(s.running(), true);
     CHECK_EQ(ui.ports_busy(), true);
     CHECK_EQ(int(ui.busy_why()), int(BusyWhy::PdSpec));
@@ -112,6 +114,30 @@ void test_start_alone() {
     std::array<std::uint8_t, 4> magic{};
     CHECK_EQ(s.result_read(0, magic), size_t(4));
     CHECK_EQ(magic[0], 'P'); CHECK_EQ(magic[3], '2');
+}
+
+// A source whose SCEDB nobody read is asked for it by the run itself (Get_Source_Cap_Extended, a few times), then the run goes on;
+// the answer, once in, stops the asks.
+void test_the_run_asks_for_the_scedb() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+    run(ui, 1000);
+    CHECK_EQ(g_stub.sce_asks, int(sc::kSceAttempts));   // never answered: the attempts, no more
+    CHECK_EQ(s.running(), true);                         // and the run went on
+    s.cancel();
+    finish(ui);
+    fixture();
+    std::unique_ptr<Ui> h2; Ui &ui2 = boot(h2);
+    PdSpecSession &s2 = ui2.pd_spec();
+    CHECK_EQ(int(s2.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+    run(ui2, 100);
+    g_stub.ext.caps_ext.valid = true;   // the answer lands
+    run(ui2, 1000);
+    CHECK_COND(g_stub.sce_asks >= 1 && g_stub.sce_asks < int(sc::kSceAttempts));
+    s2.cancel();
+    finish(ui2);
 }
 
 // The recorder is not free when a step wants it. A frozen capture nobody waits for (the charger test never kept it) is taken over; a kept
@@ -191,6 +217,7 @@ void test_the_result_goes_on_the_card() {
 int main() {
     test_the_result_goes_on_the_card();
     test_start_alone();
+    test_the_run_asks_for_the_scedb();
     test_capture_takes_over_only_what_nobody_waits_for();
     return test_report("test_ui_pdspec_session");
 }

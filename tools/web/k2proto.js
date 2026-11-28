@@ -1780,13 +1780,13 @@ var K2Proto = (function () {
   // value, none reads PDSPEC_CAPS_PASS.
   var PDSPEC_CAPS_WORDS = [
     ["pdp_fixed", 1, "V", "no # fixed", 0x32], ["pdp_fixed", 2, "A", "max I want #", 0x32], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
-    ["pdp_fixed", 8, "V", "# optional", 0x32],
+    ["pdp_fixed", 8, "V", "# optional", 0x32], ["pdp_fixed", 16, "", "no SCE", 0],
     ["pdp_avs", 1, "", "no 15V fixed", 0x32], ["pdp_avs", 2, "V", "max V want #", 0x32], ["pdp_avs", 4, "A", "9-15V want #", 0x32],
-    ["pdp_avs", 8, "A", "15-20V want #", 0x32],
+    ["pdp_avs", 8, "A", "15-20V want #", 0x32], ["pdp_avs", 16, "", "no SCE", 0],
     ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "max I want #", 0x32], ["pdp_pps", 4, "", "no SPR AVS", 0x33],
-    ["pdp_pps", 8, "", "no AVS yet", 0],
+    ["pdp_pps", 8, "", "no AVS yet", 0], ["pdp_pps", 16, "", "no SCE", 0],
     ["pdp_epr", 1, "", "no 20V fixed", 0x32], ["pdp_epr", 2, "", "20V fixed want 5A", 0x32], ["pdp_epr", 4, "", "no 20V Prog", 0x32],
-    ["pdp_epr", 8, "W", "AVS PDP want #", 0x32]];
+    ["pdp_epr", 8, "W", "AVS PDP want #", 0x32], ["pdp_epr", 16, "", "no SCE", 0]];
   var PDSPEC_CAPS_PASS = "fits PDP";
   var PDSPEC_CAPS_KEYS = { pdp_fixed: 1, pdp_avs: 1, pdp_pps: 1, pdp_epr: 1 };
   // A caps rule's finding in the K2's words (spectext::put_word); b undefined: the want is not known ("?").
@@ -1800,6 +1800,7 @@ var K2Proto = (function () {
   // the PDO order's AVS after PPS is R3.2), or a soft finding that is a note at every revision (5th entry 0).
   function pdSpecNoteText(key, bits) {
     var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && (bits & x[1]); })[0];
+    if (PDSPEC_CAPS_KEYS[key] && (bits & 16)) return "no SCE answer: the PDP of the PDOs is a bound";
     if (w && w[4] === 0) return "a note at every revision";
     var rev = w ? w[4] : 0x32;
     return "a fail from PD R" + (rev >> 4) + "." + (rev & 15) + " on";
@@ -1882,7 +1883,7 @@ var K2Proto = (function () {
   }
   function pdSpecLimit(c) {
     if (c.key === "pdo_order") return c.hi ? "AVS: fail if R3.2" : "spec order";   // the rule set (spectext::detail_value)
-    if (PDSPEC_CAPS_KEYS[c.key]) return "PDP " + (c.lo & 0xFF) + "W, " + (c.lo & 0x100 ? "ext" : "PDOs");   // the PDP the rules used, its source
+    if (PDSPEC_CAPS_KEYS[c.key]) return "PDP " + (c.lo & 0xFF) + "W, " + (c.lo & 0x200 ? "no SCE" : c.lo & 0x100 ? "ext" : "PDOs");   // the PDP the rules used, its source
     if (c.kind === "max" || (c.kind === "range" && c.lo <= -PDSPEC_OPEN)) return "<= " + pdSpecValue(c.unit, c.hi);
     if (c.kind === "min" || (c.kind === "range" && c.hi >= PDSPEC_OPEN)) return ">= " + pdSpecValue(c.unit, c.lo);
     return pdSpecValue(c.unit, c.lo) + " .. " + pdSpecValue(c.unit, c.hi);

@@ -623,6 +623,16 @@ Err Sink::request_revision(std::uint32_t now) {
     return Err::Ok;
 }
 
+Err Sink::request_source_cap_ext(std::uint32_t now) {
+    update_rev();
+    if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Source_Cap_Extended is a PD 3 message
+    if (const Err e = ask_gate(now); e != Err::Ok) return e;
+    TxMsg m;
+    m.header = make_header(kCtlGetSourceCapExt, 0, rev_);
+    queue(m);
+    return Err::Ok;
+}
+
 Err Sink::request_pps_status(std::uint32_t now) {
     if (const Err e = ask_gate(now); e != Err::Ok) return e;
     const std::uint8_t seq = pps_.seq;

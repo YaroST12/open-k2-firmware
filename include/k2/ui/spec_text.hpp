@@ -112,6 +112,7 @@ inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
 // caps word's rev; the PDO order's AVS after PPS is R3.2).
 inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
     const sc::Check c = static_cast<sc::Check>(check);
+    if (is_caps(check) && (value & sc::kCapsNoSce)) { s.put(K2_P("no SCE")); return; }   // the PDOs' PDP is a bound: every finding a note
     if (is_caps(check) && !(value & ~sc::caps_soft(c))) { put_word(s, check, value, b); return; }
     const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value) : nullptr;
     const unsigned rev = w && w->rev ? w->rev : 0x32u;
@@ -185,7 +186,7 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
         if (row == 0 && v == sc::Verdict::Unverified) { s.put(K2_P("Note")); return; }
         if (row == 1) { put_word(s, check, c.value, c.b); return; }
         if (row == 2 && c.detailed() && is_caps(check)) {   // the PDP the rules used and where it came from (caps_meas lo)
-            s.put("PDP ").put_u32(static_cast<std::uint16_t>(c.lo) & 0xFFu).put(c.lo & 0x100 ? K2_P("W, ext") : K2_P("W, PDOs"));
+            s.put("PDP ").put_u32(static_cast<std::uint16_t>(c.lo) & 0xFFu).put(c.lo & 0x200 ? K2_P("W, no SCE") : c.lo & 0x100 ? K2_P("W, ext") : K2_P("W, PDOs"));
             return;
         }
         if (row == 2 && c.detailed()) { s.put(c.hi ? K2_P("AVS: fail if R3.2") : K2_P("spec order")); return; }

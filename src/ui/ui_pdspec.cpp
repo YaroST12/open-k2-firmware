@@ -122,6 +122,8 @@ std::uint8_t PdSpecSession::ext_pdp_w(bool epr) {
     const pd::SourceCapsExt& x = fusb302::ext().caps_ext;
     return x.valid ? (epr ? x.epr_pdp_w : x.pdp_w) : 0;
 }
+bool PdSpecSession::sce_heard() { return fusb302::ext().caps_ext.valid; }
+pd::Err PdSpecSession::ask_sce() { return fusb302::request_source_cap_ext(); }   // no log line: the Black Box shows the message
 bool PdSpecSession::caps_after_skedb() { return fusb302::caps_after_skedb(); }
 bool PdSpecSession::cable_5a() {
     const auto& p = fusb302::physical_cable();

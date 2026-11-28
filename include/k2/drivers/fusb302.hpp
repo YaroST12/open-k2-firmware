@@ -387,6 +387,9 @@ const pd::PpsAnswer& pps_answer();
 // Get_Revision on a live PD 3 contract (the PD Spec Check's PDO order; pd::Sink::request_revision). Ok = queued, Busy = refused as above,
 // BadChoice = a PD 2.0 source. The answer shows in source_revision().
 pd::Err request_revision();
+// Get_Source_Cap_Extended on a live PD 3 contract (the PD Spec Check's caps power rules; pd::Sink::request_source_cap_ext), as above.
+// The answer shows in ext().caps_ext.
+pd::Err request_source_cap_ext();
 // Soft_Reset on a live, settled contract (PD Stress only): the contract drops, the source re-announces, the sink Requests PDO 1 at 5 V.
 // false = refused (no CC, inline, PD-silent session, an owner talking on the line, or the sink not in Ready).
 bool sink_soft_reset();

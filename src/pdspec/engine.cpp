@@ -37,15 +37,29 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
     mask_ = families ? families : kAllFamilies;
-    // AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
+    // The caps power rules read the source's own PDP: Get_Source_Cap_Extended is asked until it is heard (a PD 3 list only), before the
+    // revision question below, which the PDP-derived findings can add.
     phase_t_ = now_ms;
+    sce_tried_ = false;
+    sce_sent_ = 0;
+    sce_due_ = now_ms;
+    if (!env_->sce_heard() && env_->caps().spec_rev >= 2) ph_ = Ph::Sce;
+    else begin_order(now_ms);
+    return StartResult::Ok;
+}
+
+// AVS after PPS and the caps power rules are judged on the source's own revision: asked once when no RMDO was heard (a PD 3 list only).
+void Engine::begin_order(std::uint32_t now) {
+    phase_t_ = now;
     // PPS without AVS asks too: from a reported R3.3 it is a finding (caps_rules), below it the caps note.
     // An EPR layout finding asks too: R3.3 lets an EPR list carry no EPR object (6.5.18).
     if (((order_.bits & (kOrdAvsPps | kOrdEpr)) || caps_rules_now().any() || note_ == CapsNote::PpsNoAvs) && !env_->source_revision().valid &&
-        env_->caps().spec_rev >= 2)
+        env_->caps().spec_rev >= 2) {
         ph_ = Ph::Revision;
-    else judge_order();
-    return StartResult::Ok;
+        return;
+    }
+    judge_order();
+    ph_ = Ph::FamStart;
 }
 
 // A fixed transition's measurement also marks the record in flight (cur_, K2_SPECROWS): measured, and failed (the aggregate's own
@@ -822,7 +836,7 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
 
 CapsRules Engine::caps_rules_now() {
     return caps_rules({&env_->caps(), env_->epr_list(), env_->ext_pdp_w(false), env_->ext_pdp_w(true), env_->cable_5a(),
-                       env_->source_revision(), env_->caps_after_skedb()});
+                       env_->source_revision(), env_->caps_after_skedb(), sce_tried_ && !env_->sce_heard()});
 }
 
 void Engine::judge_order() {
@@ -836,6 +850,24 @@ void Engine::judge_order() {
         if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
         else meas(c, caps_meas(r, i, rev));
     }
+}
+
+// The SCEDB the caps power rules need: asked at the stage start, again after each unanswered kSceMs (a Busy sink is retried for kBusyMs, as
+// every ask here), kSceAttempts at most, then judged on what is known: a SCEDB still missing reads "no SCE" (caps_rules sce_lost).
+// A source that cannot be asked (a PD 2.0 list, an Env with no way to ask) is judged on the PDOs as before.
+void Engine::sce_poll(std::uint32_t now) {
+    if (!env_->sce_heard()) {
+        if (!due(now, sce_due_)) return;   // the last ask's answer window is open
+        if (sce_sent_ < kSceAttempts) {
+            const pd::Err e = env_->ask_sce();
+            if (e == pd::Err::Ok) { ++sce_sent_; sce_due_ = now + kSceMs; sce_tried_ = true; return; }
+            if (e == pd::Err::Busy) {
+                if (now - sce_due_ <= kBusyMs) return;
+                sce_tried_ = true;   // the sink never freed up: nothing was heard
+            }
+        }
+    }
+    begin_order(now);
 }
 
 // The one Get_Revision of the PDO order check: retried while the sink is busy, then its answer awaited; judged on what came (no RMDO
@@ -985,6 +1017,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::DetachGap: detach_gap(s, now); return;
         case Ph::Recover: recover(s, now); return;
         case Ph::Revision: revision_poll(now); return;
+        case Ph::Sce: sce_poll(now); return;
         case Ph::Restore:
         case Ph::Finishing:
         case Ph::Done: return;

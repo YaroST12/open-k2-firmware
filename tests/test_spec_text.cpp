@@ -259,7 +259,7 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
         spectext::put_limit(ref, sc::kDefs[static_cast<std::size_t>(check)], a.lo, a.hi);
         if (spectext::is_order(check)) {   // the PDO order's limit is its rule set in words, a caps rule's the PDP it used
             ref.clear();
-            if (spectext::is_caps(check)) ref.put("PDP ").put_u32(std::uint32_t(a.lo) & 0xFFu).put(a.lo & 0x100 ? "W, ext" : "W, PDOs");
+            if (spectext::is_caps(check)) ref.put("PDP ").put_u32(std::uint32_t(a.lo) & 0xFFu).put(a.lo & 0x200 ? "W, no SCE" : a.lo & 0x100 ? "W, ext" : "W, PDOs");
             else ref.put(a.hi ? "AVS: fail if R3.2" : "spec order");
         }
         CHECK_COND(lim.view() == ref.view());
@@ -419,6 +419,8 @@ static void test_caps_rule_words() {
     CHECK_COND(word(sc::Check::PdoOrder, sc::kOrdVolt, 0) == "voltage order");
     CHECK_COND(word(sc::Check::PdpPps, 4, 0) == "no SPR AVS");
     CHECK_COND(word(sc::Check::PdpPps, 8, 0) == "no AVS yet");
+    CHECK_COND(word(sc::Check::PdpFixed, 16, 0) == "no SCE");
+    CHECK_COND(word(sc::Check::PdpEpr, 16 | 8, 140) == "AVS PDP want 140W");   // the finding stays named; the note says why it is one
     // A note names the revision its finding fails from (the word's own), the soft bits alone their finding.
     const auto note = [](sc::Check c, std::int32_t bits, std::uint8_t b) {
         StrBuf<32> s;
@@ -428,6 +430,8 @@ static void test_caps_rule_words() {
     CHECK_COND(note(sc::Check::PdpPps, 4, 0) == "note, R3.3 rule");
     CHECK_COND(note(sc::Check::PdpPps, 2 | 4, 60) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdpPps, 8, 0) == "no AVS yet");
+    CHECK_COND(note(sc::Check::PdpPps, 1 | sc::kCapsNoSce, 9) == "no SCE");
+    CHECK_COND(note(sc::Check::PdpAvs, sc::kCapsNoSce, 0) == "no SCE");
     CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdpAvs, 8, 100) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdoOrder, sc::kOrdAvsPps, 0x31) == "note, R3.2 rule");
@@ -452,6 +456,18 @@ static void test_caps_rule_words() {
         CHECK_COND(lim.view() == "PDP 100W, ext");
         spectext::detail_value(5, static_cast<int>(sc::Check::PdpAvs), c, at, col);
         CHECK_COND(at.view() == "PDO 7");
+    }
+    {   // SCE never answered: the limit says so (lo 0x200 survives the cell's 16-bit limit)
+        sc::Agg a;
+        a.add(sc::Kind::Max, {8 | sc::kCapsNoSce, 0, 60 | 0x200, sc::kCapsNote, 7, 100});
+        std::array<sc::Agg, sc::kChecks> agg{};
+        agg[static_cast<std::size_t>(sc::Check::PdpAvs)] = a;
+        const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
+        const specsec::Cell& c = r.cells[specsec::kCells - 3];
+        StrBuf<24> lim;
+        std::uint16_t col = 0;
+        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
+        CHECK_COND(lim.view() == "PDP 60W, no SCE");
     }
 }
 

@@ -378,6 +378,20 @@ struct Sim final : Env {
         rmdo = rev_answer;
         return pd::Err::Ok;
     }
+    // Source_Capabilities_Extended: sce_can = Get_Source_Cap_Extended can be asked (off = the Env's default refusal), Busy refusals first,
+    // the first sce_lose asks get no answer, then the PDP sce_answer_w is heard at once; sce_ask_rev = the revision asks made before the last one.
+    bool sce_can = false;
+    int sce_asks = 0, sce_busy = 0, sce_lose = 0, sce_ask_rev = -1, sce_ask_reqs = -1;
+    std::uint8_t sce_answer_w = 0;
+    pd::Err ask_sce() override {
+        if (!sce_can) return pd::Err::NoCaps;
+        if (sce_busy > 0) { --sce_busy; return pd::Err::Busy; }
+        ++sce_asks;
+        sce_ask_rev = rev_asks;
+        sce_ask_reqs = requests;
+        if (sce_asks > sce_lose) pdp_w = sce_answer_w;
+        return pd::Err::Ok;
+    }
     pd::Err ask_pps_status() override {
         if (!s.attached || s.state != pd::SinkState::Ready || ev != Ev::None || s.pps_ask == pd::PpsAsk::Pending) return pd::Err::Busy;
         ++pps_asks;
@@ -1453,6 +1467,119 @@ void pdo_order_on_the_source_revision() {
     }
 }
 
+// The caps power rules read the source's own PDP (Source_Capabilities_Extended), which the stage asks for until it is heard: a lost answer
+// is asked again, and a source that never answers reads "no SCE" (every finding a note), never a verdict on a smaller PDP made of the PDOs.
+void caps_rules_ask_the_scedb() {
+    const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
+    const auto xiaomi = [&rev](Sim& m) {   // the 100 W desk charger: fixed 5/9/15/20 V 3 A, PPS 5-11 V and 5-21 V 3 A
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
+        m.c.spec_rev = 2;
+        m.rev_answer = rev(3, 2);
+        m.sce_can = true;
+        m.sce_answer_w = 100;
+    };
+    {   // One answer lost, then heard: PDP 100 W from the SCEDB
+        Sim m;
+        xiaomi(m);
+        m.sce_lose = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.sce_asks, 2);
+        CHECK_EQ(m.sce_ask_reqs, 0);   // before any Request
+        CHECK_EQ(m.sce_ask_rev, 0);    // and before the one Get_Revision
+        CHECK_EQ(m.rev_asks, 1);
+        for (const Check c : {Check::PdpFixed, Check::PdpPps}) {
+            CHECK_EQ(e.agg(c).lo, 100 | 0x100);
+            CHECK_EQ(e.agg(c).worst & kCapsNoSce, 0);
+        }
+    }
+    {   // Never heard: three asks, then "no SCE" on every rule that applies; the findings stay as notes (the 60 W PDP of the PDOs is no verdict)
+        Sim m;
+        xiaomi(m);
+        m.sce_lose = 99;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.sce_asks, int(kSceAttempts));
+        CHECK_EQ(m.sce_ask_rev, 0);
+        for (const Check c : {Check::PdpFixed, Check::PdpPps}) {
+            CHECK_COND(verdict(e, c) == Verdict::Unverified);
+            CHECK_COND((e.agg(c).worst & kCapsNoSce) != 0);
+            CHECK_EQ(e.agg(c).lo, 60 | 0x200);
+            CHECK_EQ(e.agg(c).hi, kCapsNote);
+        }
+        CHECK_COND((e.agg(Check::PdpPps).worst & 1) != 0);   // the "9V Prog barred" finding of the 60 W reading is still named, as a note
+        CHECK_COND(e.agg(Check::PdpAvs).skip == Skip::NoAvs);
+        CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
+        CHECK_EQ(int(e.score()), 0);
+    }
+    {   // The sink is busy for a while: the ask is made when it frees up, still one answer
+        Sim m;
+        xiaomi(m);
+        m.sce_busy = 5;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.sce_asks, 1);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 100 | 0x100);
+    }
+    {   // Busy for good: nothing was heard, so the rules read "no SCE" too
+        Sim m;
+        xiaomi(m);
+        m.sce_busy = 1000000;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.sce_asks, 0);
+        CHECK_COND((e.agg(Check::PdpFixed).worst & kCapsNoSce) != 0);
+    }
+    {   // Heard already (the survey read it): no ask
+        Sim m;
+        xiaomi(m);
+        m.pdp_w = 100;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.sce_asks, 0);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 100 | 0x100);
+    }
+    {   // A PD 2.0 header has no SCEDB to ask for: not asked, the PDOs' PDP as before (no "no SCE")
+        Sim m;
+        xiaomi(m);
+        m.c.spec_rev = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.sce_asks, 0);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
+        CHECK_EQ(e.agg(Check::PdpFixed).worst & kCapsNoSce, 0);
+    }
+    {   // An Env that cannot ask (the default): the PDOs' PDP as before
+        Sim m;
+        xiaomi(m);
+        m.sce_can = false;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
+    }
+    {   // Cancelled while the SCEDB is awaited: judged at the stop as "no SCE"
+        Sim m;
+        xiaomi(m);
+        m.sce_lose = 99;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        e.poll(10);
+        e.cancel();
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Cancelled);
+        CHECK_COND((e.agg(Check::PdpFixed).worst & kCapsNoSce) != 0);
+    }
+}
+
 void avs_sweep_and_caps_note() {
     Sim m;
     m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
@@ -1997,6 +2124,7 @@ int main() {
     slow_pps_fall_keeps_the_old_guard();
     avs_sweep_and_caps_note();
     pdo_order_on_the_source_revision();
+    caps_rules_ask_the_scedb();
     caps_on_a_cable_that_stops_at_3a();
     pps_without_avs_on_r33();
     bare_epr_list_on_r33();

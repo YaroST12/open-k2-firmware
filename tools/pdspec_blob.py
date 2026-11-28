@@ -106,6 +106,7 @@ def load_tables():
         "caps_notes": [note_txt[n] for n in _enum_names(res, "CapsNote")],
         "order_words": order_words, "order_ok": order_ok, "order_avs_pps": ord_bits["AvsPps"],
         "caps_words": caps_words, "caps_pass": caps_pass, "caps_note": int(re.search(r"kCapsNote\s*=\s*0x([0-9A-Fa-f]+)", res).group(1), 16),
+        "caps_no_sce": int(re.search(r"kCapsNoSce\s*=\s*(\d+)", res).group(1)),   # the flag bit: no SCEDB heard, every finding a note
         "steps": steps,   # plan.hpp step_mv: the step of class 0..2 per kind (class 3 = the slams)
     }
     by_enum = {d["enum"]: d["key"] for d in defs}
@@ -476,6 +477,8 @@ def note_text(key, bits):
     the PDO order's AVS after PPS is R3.2), or a soft finding that is a note at every revision."""
     t = load_tables()
     w = next((w for w in t["caps_words"] if w["key"] == key and (bits or 0) & w["bit"]), None)
+    if key in t["caps_keys"] and (bits or 0) & t["caps_no_sce"]:
+        return "no SCE answer: the PDP of the PDOs is a bound"
     if w is not None and not w["rev"]:
         return "a note at every revision"
     rev = w["rev"] if w is not None else 0x32
@@ -498,8 +501,8 @@ def cell_text(key, unit, v, b=None):
 def fmt_limit(c):
     if c.get("key") == "pdo_order":   # the limit is the rule set (spectext::detail_value): AVS after PPS fails from PD R3.2 on
         return "AVS: fail if R3.2" if c["hi"] else "spec order"
-    if c.get("key") in load_tables()["caps_keys"]:   # the PDP the rules used and its source (caps_meas lo: watts, 0x100 = the SCEDB)
-        return f"PDP {int(c['lo']) & 0xFF}W, " + ("ext" if int(c["lo"]) & 0x100 else "PDOs")
+    if c.get("key") in load_tables()["caps_keys"]:   # the PDP the rules used and its source (caps_meas lo: watts, 0x100 = the SCEDB, 0x200 = none heard)
+        return f"PDP {int(c['lo']) & 0xFF}W, " + ("no SCE" if int(c["lo"]) & 0x200 else "ext" if int(c["lo"]) & 0x100 else "PDOs")
     u, lo, hi = c["unit"], c["lo"], c["hi"]
     if c["kind"] == "max" or (c["kind"] == "range" and lo <= -OPEN):
         return "<= " + fmt_value(u, hi)

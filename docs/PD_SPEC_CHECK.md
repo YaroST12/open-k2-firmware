@@ -207,6 +207,12 @@ no rows.
 `src/pdspec/caps_rules.cpp`, pure code over the lists, judged once beside the order). Rules of USB PD R3.2 3.2.5 (Tables 3.1-3.4,
 3.6, 4.2). The **Max PDP** is Source_Capabilities_Extended's PDP when the run read it, else the largest SPR fixed PDO (capped at 100 W);
 the **Present PDP** is that largest fixed PDO. The detail's Limit names the basis: `PDP 100W, ext` (the SCEDB) or `PDP 65W, PDOs`.
+The stage asks for the SCEDB itself (`Ph::Sce`, before the order and Get_Revision decisions): a Get_Source_Cap_Extended at the start while nothing was heard,
+up to `kSceAttempts` = 3 times, `kSceMs` = 150 ms apart (a Busy sink retried for `kBusyMs`), then judged on what is known. Spec: R3.3 9.2.9.1.1 (PE_SNK_Get_Source_Cap_Ext:
+the SenderResponseTimer runs, the sink returns to Ready on the answer or the timeout; no retry in the state), 7.31.2 (tSenderResponse 27-50 ms), 6.3.17 / 7.19.1
+(the SCEDB); the retries are the stage's own, not a protocol-layer retry (7.31.1 nRetryCount 2 is the GoodCRC retry). A PD 2.0 list is not asked (a PD 3 message).
+Still nothing heard: every caps rule reads `no SCE` (bit 16, `kCapsNoSce`; the detail's Limit `PDP 60W, no SCE`, lo bit `0x200`): the PDOs' PDP is a
+bound, not a verdict, so each finding stays as a note (unverified, no penalty), never a fail on a smaller PDP. The skips (`no AVS`, `no EPR`) are unchanged.
 A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof identity rated 5 A.
 
 - `pdp_fixed`: a required voltage (5 V; 9 V above 15 W; 15 V above 27 W; 20 V above 45 W, by the Max PDP) missing (`no 9V fixed`;
@@ -246,7 +252,7 @@ whole watts). No bit set reads `fits PDP`. A word with rev 0 (`caps_soft`: only 
 gives hi = 8 (value <= hi passes, a note), any other bit gives hi = 0. Each word names the first revision that makes it a fail (`CapsWord::rev`; 0 = a note at every revision, `caps_soft`): from a
 source reporting that revision or later a finding fails, else it is a note (unverified, no penalty; the footer names the word's own
 revision, "AVS PDP: note, R3.2 rule", "PPS PDP: note, R3.3 rule"; host tools: "(a fail from PD R3.3 on)", "(a note at every
-revision)"). They take part in the one Get_Revision the order check may send; a list with PPS and no SPR AVS asks too.
+revision)"; a lost SCEDB: "no SCE"). They take part in the one Get_Revision the order check may send; a list with PPS and no SPR AVS asks too.
 
 **USB PD R3.3 V1.0** (Oct 2026; host-tested, not HW verified). Rules the K2 judges from a source that reports Revision 3.3 or later
 (`rev_at_least(rev, 0x33)` in `plan.hpp`; with no Revision heard the R3.2 set stands, every finding a note):
