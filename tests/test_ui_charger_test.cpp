@@ -7398,6 +7398,88 @@ static void test_hidden_legacy_default_run_has_no_legacy_rows() {
     CHECK_EQ(plan_hits(ui, kLegacy), 0u);
     stop_run(ui, t);
 }
+// ---- the START warning: the charger lists other PDOs than its card's last run (one card, results tagged by list) ----
+constexpr int kListWarnStage = 15;   // Stage::ListWarn
+static void set_pdos(unsigned ma20) {   // 5 V 3 A, then 20 V at ma20
+    g_stub.caps.num_pdos = 2;
+    g_stub.caps.pdos[0] = pd::decode_pdo((100u << 10) | 300);
+    g_stub.caps.pdos[1] = pd::decode_pdo((400u << 10) | (ma20 / 10));
+}
+static void known_charger() { g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.vid = 0x2717; g_stub.ext.caps_ext.pid = 0x4321; }
+static uint32_t run_to_end(Ui& ui, uint32_t t) { for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t); ui.tick(t); ui.tick(t + 200); return t + 300; }
+// The remote START (the selection kept), confirmed once the guard's window is full.
+static uint32_t remote_go(Ui& ui, uint32_t t) {
+    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
+    ticks(ui, t, t + 3000);
+    return t + 3000;
+}
+static void test_start_warns_when_the_list_changed() {
+    fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);   // nothing known of this charger yet: no warning
+    uint32_t t = run_to_end(ui, 1500);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    std::array<uint16_t, 8> nums{};
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+    report_card::ListTag lt; uint32_t sid = 0;
+    CHECK_EQ(report_card::hw::list_of(nums[0], sid, lt), true);   // the card carries its list
+    CHECK_EQ(sid != 0, true); CHECK_EQ(lt.n, 2); CHECK_EQ(lt.w, 60);
+    // the same list again goes straight on
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_busy(), true);
+    t = run_to_end(ui, t);
+    // 20 V 3 A became 2.25 A (a second device took power): START stops at the warning, nothing runs
+    set_pdos(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    CHECK_EQ(ui.list_state().count, 2);
+    CHECK_EQ(ui.charger_test_cursor(), 0);
+    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Busy, true);   // the warning holds the session
+    ui.tick(t + 100); settle(ui, t + 100);
+    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
+    check_row_text(1, "Cancel", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
+    dump_screen("list_warn");
+    // BACK cancels: Review, the Rd given back, nothing run
+    press(ui, Button::Back, t + 200);
+    CHECK_EQ(ui.charger_test_stage(), 4);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    // the Cancel row does the same
+    t = remote_go(ui, t + 300);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    move(ui, 1, t); press(ui, Button::Ok, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(g_stub.rd_run, false);
+    // Start anyway: the run goes on, its result joins the card as a second list
+    t = remote_go(ui, t + 300);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    press(ui, Button::Ok, t + 100);
+    CHECK_EQ(ui.charger_test_busy(), true);
+    t = run_to_end(ui, t + 200);
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);        // one card in the list
+    CHECK_EQ(report_card::hw::all_numbers(nums), 2u);    // two lists under it
+    // the last list is now 2.25 A: the same list goes on without a warning, the 3 A list warns again
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_busy(), true);
+    t = run_to_end(ui, t);
+    set_pdos(3000);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    // a page change while the warning is up gives the Rd back
+    ui.goto_page(0, t + 100);
+    CHECK_EQ(g_stub.rd_run, false);
+}
+// No identity, no stable id: nothing to compare against, so a changed list does not warn (the card is told apart by its list alone).
+static void test_start_does_not_warn_without_a_known_charger() {
+    fixture(); stub_cards_reset(); set_pdos(3000);
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = run_to_end(ui, 1500);
+    set_pdos(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_busy(), true);
+}
+
 int main() {
     overlap_enable();
     test_hidden_legacy_units_leave_the_tests_step();
@@ -7580,5 +7662,6 @@ int main() {
         CHECK_EQ(c.id.pid, 0x4321);
         CHECK_EQ(c.id.pdp_w, 67);
     }
+    test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
     return test_report("test_ui_charger_test");
 }

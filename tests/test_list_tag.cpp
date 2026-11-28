@@ -3,6 +3,7 @@
 // The PDO list tag of a report card (k2/chargertest/list_tag.hpp): normalising, the list hash, cable classes, the stable id,
 // the sidecar codec and the change text.
 #include <cstring>
+#include <string>
 
 #include "k2/chargertest/list_tag.hpp"
 #include "test_util.h"
@@ -128,7 +129,36 @@ static void test_diff_and_describe() {
     CHECK_EQ(strlen(t), 7u);
 }
 
+static std::string warn_text(const rc::ListTag& last, const rc::ListTag& now, bool pair) {
+    rc::ListWarn w;
+    if (!rc::make_warn(last, now, w)) return "same";
+    char b[40];
+    pair ? rc::warn_pair(w, b, sizeof b) : rc::warn_head(w, b, sizeof b);
+    return b;
+}
+// The START warning's two lines: the power comparison and the changed PDO (the pair when it fits the row, else the new one alone).
+static void test_warn_lines() {
+    const auto a = list({fixed(5000, 3000), fixed(20000, 3000)}, 65000);
+    const auto same = list({fixed(5000, 3000, 1u << 25), fixed(20000, 3250)}, 90000);
+    CHECK_STR(warn_text(a, same, false).c_str(), "same");   // a cable alone is no change
+    const auto b = list({fixed(5000, 3000), fixed(20000, 2250)}, 45000);
+    CHECK_STR(warn_text(a, b, false).c_str(), "45W now, 65W last time");
+    CHECK_STR(warn_text(a, b, true).c_str(), "20V 3A -> 20V 2.25A");
+    CHECK_STR(warn_text(list({fixed(5000, 3000), fixed(20000, 3000)}, 100000), list({fixed(5000, 3000), fixed(20000, 2250)}, 140000), false).c_str(), "140W now, 100W last time");
+    const auto c = list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
+    CHECK_STR(warn_text(a, c, true).c_str(), "20V 3A -> 9V 2.25A +1");   // the first changed PDO and how many more
+    const auto p1 = list({fixed(5000, 3000), pps(3300, 21000, 3000)}, 65000), p2 = list({fixed(5000, 3000), pps(3300, 21000, 2250)}, 45000);
+    CHECK_STR(warn_text(p1, p2, true).c_str(), "PPS 3.3-21V 2.25A");   // the pair would not fit the row: the new PDO alone
+    CHECK_STR(warn_text(a, list({fixed(5000, 3000)}, 15000), true).c_str(), "20V 3A -> none");   // the list got shorter
+    CHECK_STR(warn_text(list({fixed(5000, 3000)}, 65000), a, true).c_str(), "none -> 20V 3A");
+    // Same power, other PDOs: the head names no power change
+    CHECK_STR(warn_text(list({fixed(5000, 3000), fixed(15000, 3000)}, 45000), list({fixed(5000, 3000), fixed(20000, 2250)}, 45000), false).c_str(), "List differs from last");
+    // The longest line is what the 208 px body holds at 8 px a character
+    CHECK_EQ(warn_text(list({fixed(5000, 3000), fixed(20000, 3000)}, 100000), list({fixed(5000, 3000), fixed(20000, 2250)}, 100000), true).size() <= rc::kWarnChars, 1);
+}
+
 int main() {
+    test_warn_lines();
     test_normalise_masks_flags_and_clamps_current();
     test_cable_alone_is_the_same_list_power_sharing_is_not();
     test_cable_class();

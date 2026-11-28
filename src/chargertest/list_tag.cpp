@@ -154,4 +154,38 @@ std::size_t describe_pdo(std::uint32_t w, char* out, std::size_t cap) {
     return o.n;
 }
 
+bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
+    if (last.same_list(now)) return false;
+    const ListDiff d = diff_lists(last, now);
+    w = {};
+    w.last_w = last.w; w.now_w = now.w;
+    if (d.at >= 0) {
+        w.last_pdo = unsigned(d.at) < last.n ? last.pdo[d.at] : 0;
+        w.now_pdo = unsigned(d.at) < now.n ? now.pdo[d.at] : 0;
+        w.more = std::uint8_t(d.more);
+    }
+    return true;
+}
+
+std::size_t warn_head(const ListWarn& w, char* out, std::size_t cap) {
+    Out o{out, cap};
+    if (w.last_w != w.now_w) { o.u(w.now_w); o.str("W now, "); o.u(w.last_w); o.str("W last time"); }
+    else o.str("List differs from last");
+    if (cap) o.end();
+    return o.n;
+}
+
+std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap) {
+    char a[28], b[28];
+    const std::size_t la = describe_pdo(w.last_pdo, a, sizeof a), lb = describe_pdo(w.now_pdo, b, sizeof b);
+    const char* const none = "none";
+    const std::size_t pair = (la ? la : 4) + 4 + (lb ? lb : 4);
+    Out o{out, cap};
+    if (pair <= kWarnChars) { o.str(la ? a : none); o.str(" -> "); o.str(lb ? b : none); }
+    else o.str(lb ? b : none);
+    if (w.more && o.n + 3 + (w.more > 9) <= kWarnChars) { o.str(" +"); o.u(w.more); }
+    if (cap) o.end();
+    return o.n;
+}
+
 }  // namespace k2::report_card

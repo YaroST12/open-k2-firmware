@@ -58,4 +58,19 @@ ListDiff diff_lists(const ListTag& last, const ListTag& now);
 // One PDO as a short label: "20V 3A", "PPS 3.3-21V 3A", "AVS 15-20V 3A", "EPR 28V 140W"; the length (0 for an empty slot). `cap` >= 24.
 std::size_t describe_pdo(std::uint32_t word, char* out, std::size_t cap);
 
+// The START warning: what to say when the list now offered differs from the card's last one. Two lines of at most kWarnChars (the 208 px body at
+// 8 px a character, less its margin); the page pins the fit with a static_assert on the worst case.
+inline constexpr std::size_t kWarnChars = 25;
+struct ListWarn {
+    std::uint16_t last_w = 0, now_w = 0;     // the largest power of each list
+    std::uint32_t last_pdo = 0, now_pdo = 0; // the first changed PDO (normalised words; 0 = no PDO there)
+    std::uint8_t more = 0;                   // changed PDOs after it
+};
+// False when the lists are the same list (nothing to warn about).
+bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w);
+// "45W now, 65W last time" (power changed), else "List differs from last"; the length. `cap` >= kWarnChars + 1.
+std::size_t warn_head(const ListWarn& w, char* out, std::size_t cap);
+// "20V 3A -> 20V 2.25A", or the new PDO alone when the pair would not fit; " +N" for the changes after the first when it fits.
+std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap);
+
 }  // namespace k2::report_card

@@ -335,7 +335,7 @@ public:
     // 1 Start, skip spoof (this run without the identity; the stored pick stays). BACK returns to Review.
     // Waiting = START's wait for the charger after the Rd went on (VBUS, then the caps): driven by poll(), never blocks;
     // BACK or OK cancels it.
-    enum class Stage : uint8_t { Algorithms, Group, Cable, Identity, Review, Running, Results, Steps, Detail, Resume, Changes, Ask, Refuse, Waiting, Custom };
+    enum class Stage : uint8_t { Algorithms, Group, Cable, Identity, Review, Running, Results, Steps, Detail, Resume, Changes, Ask, Refuse, Waiting, Custom, ListWarn };   // ListWarn: START's last stage, after the caps are in (the charger lists other PDOs than its card's last run)
     using Proposal = std::array<uint32_t, pd::kMaxPdos + 24>;
     explicit ChargerTestSession(UiContext& c) : ctx_(c), runner_(*this) {
 #ifndef __arm__
@@ -368,7 +368,7 @@ public:
         uint16_t refusal_mv = 0;                                    // ... and the VBUS it read
     };
     // A run, the wait, a resume or a remote START already holds the session: a START now is Busy and changes nothing.
-    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || resume_pending_ || remote_confirm_; }
+    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || resume_pending_ || remote_confirm_; }
     RemoteStart remote_start(bool all_tests);
     // The device's own stop (BACK on the page, the remote CANCEL), in BACK's order: what it did. The values are the remote's
     // kCtStop* bytes.
@@ -459,7 +459,10 @@ private:
     void open_confirmation();      // the first START press: the preview and the confirm window; nothing is touched
     void confirmed_start();        // the second START press: the Ra guard for an identity, then apply_cable() and press_start()
     [[gnu::noinline]] void press_start();            // after the identity is settled: Rd and the wait as the last stage, then launch()
-    void launch();                 // the preflight on the final reading, then begin_run() (or start_failed)
+    void launch();                 // the preflight on the final reading, then the list check (ListWarn), then begin_run() (or start_failed)
+    [[gnu::noinline]] bool list_changed();           // the offered list differs from the known charger's last list of this cable class (warn_ filled)
+    uint8_t provisional_cls() const;                 // the cable class the card will most likely carry (the final one is known at the save)
+    void list_abort();             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
     void start_failed(const char* why);              // passive again on Review, the reason on the footer
     void start_failed(charger_test::Reason, const char* busy, int vbus_mv);   // refused START: log line + recorded reason + footer words
     bool confirm_live() const;     // the confirm window is open, unexpired and still describes this proposal
@@ -627,6 +630,8 @@ private:
     bool dialog_ra_ K2_BSS_INIT(false);             // the dialog turned the Ra mode on (release_run turns it off)
     bool confirming_ K2_BSS_INIT(false);
     bool wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);   // the second attempt is running / the Rd is off between the two
+    report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
+    bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (or the remote's flag): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
     // The planned re-attach (rdintent::plan_reattach): a self-powered START with a 6 A identity against a source whose offer the
