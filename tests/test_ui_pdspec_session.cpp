@@ -544,6 +544,8 @@ void test_dark_source_gives_up_and_is_reattached_plainly() {
     CHECK_EQ(s.waiting(), true);
     CHECK_EQ(g_stub.rescan_requests, 1);
     CHECK_EQ(g_stub.ra_wakes, 0);   // the CC cycle did nothing
+    CHECK_EQ(ui.wake_source(), false);      // the page's own wake stays refused during the wait: only the owner seam goes through
+    CHECK_EQ(g_stub.rescan_requests, 1);
     run(ui, 20000);
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
