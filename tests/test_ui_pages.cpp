@@ -798,8 +798,8 @@ static void test_temp_short() {
     CHECK_STR(bar_temp(adc::Reading{.mcu = {245, true, false}}).c_str(), "MCU25C");   // 24.5 rounds away from zero
     CHECK_STR(bar_temp(adc::Reading{.mcu = {-35, true, false}}).c_str(), "MCU-4C");
     CHECK_STR(bar_temp(adc::Reading{.temp = {0, false, false}, .mcu = {371, true, false}}).c_str(), "MCU37C");
-    CHECK_STR(bar_temp(adc::Reading{.mcu = {0, false, false}}).c_str(), "MCU --");
-    CHECK_STR(bar_temp(std::nullopt).c_str(), "MCU --");
+    CHECK_STR(bar_temp(adc::Reading{.mcu = {0, false, false}}).c_str(), "MCU n/a");
+    CHECK_STR(bar_temp(std::nullopt).c_str(), "MCU n/a");
     // Never wider than the field: out-of-range values clamp to a marker.
     CHECK_STR(bar_temp(adc::Reading{.mcu = {1004, true, false}}).c_str(), "MCU>99");
     CHECK_STR(bar_temp(adc::Reading{.mcu = {-100, true, false}}).c_str(), "MCU<-9");
@@ -945,11 +945,11 @@ static std::string cable_text(int i, bool online, int v, int a, const cable_r::M
 
 static void test_cable_rows() {
     cable_r::Meter m;
-    CHECK_STR(cable_text(0, false, 0, 0, m).c_str(), "-- no power monitor");
+    CHECK_STR(cable_text(0, false, 0, 0, m).c_str(), "no power monitor");
     CHECK_STR(cable_text(0, true, 5120, -1980, m).c_str(), "5.12V 1.980A");
     CHECK_STR(cable_text(1, true, 5120, 0, m).c_str(), "IDLE waiting <0.2A");
-    CHECK_STR(cable_text(2, true, 5120, 0, m).c_str(), "LOAD --");
-    CHECK_STR(cable_text(3, true, 5120, 0, m).c_str(), "R --");
+    CHECK_STR(cable_text(2, true, 5120, 0, m).c_str(), "LOAD none");
+    CHECK_STR(cable_text(3, true, 5120, 0, m).c_str(), "R n/a");
     CHECK_STR(cable_text(4, true, 5120, 0, m).c_str(), "WAITING FOR LOAD");
     m.sample(5100, 50);
     CHECK_STR(cable_text(1, true, 5100, 50, m).c_str(), "IDLE 5.10V 0.05A");
@@ -976,12 +976,12 @@ static size_t glyphs(const std::string &s) {
 
 static void test_cable_kelvin_rows() {
     const auto none = std::optional<cable_r::Kelvin>();
-    CHECK_STR(kelvin_text(0, false, 0, 0, none).c_str(), "-- no power monitor");
+    CHECK_STR(kelvin_text(0, false, 0, 0, none).c_str(), "no power monitor");
     CHECK_STR(kelvin_text(0, true, 5120, -1000, none).c_str(), "5.12V 1.000A");
-    CHECK_STR(kelvin_text(1, true, 5120, 1000, none).c_str(), "POS -- GND --");
+    CHECK_STR(kelvin_text(1, true, 5120, 1000, none).c_str(), "POS n/a GND n/a");
     CHECK_STR(kelvin_text(2, true, 5120, 300, none).c_str(), "LOAD need 0.45A+");
     CHECK_STR(kelvin_text(2, true, 5120, -1000, none).c_str(), "SENSE check fixture");
-    CHECK_STR(kelvin_text(3, true, 5120, 1000, none).c_str(), "R --");
+    CHECK_STR(kelvin_text(3, true, 5120, 1000, none).c_str(), "R n/a");
     CHECK_STR(kelvin_text(4, true, 5120, 1000, none).c_str(), "WAITING FOR LOAD");
     const auto k = cable_r::kelvin(5000, 5120, 5070, 1000);   // 120 = 50 + 70 mohm at 1 A
     CHECK_STR(kelvin_text(1, true, 5120, 1000, k).c_str(), "POS 50m\xCE\xA9 GND 70m\xCE\xA9");

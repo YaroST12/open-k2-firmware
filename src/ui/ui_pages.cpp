@@ -117,7 +117,7 @@ std::string_view stash_str(char *dst, std::size_t cap, std::string_view s) {
 
 [[gnu::noinline]] void put_unit_or_dash(StrBufBase &out, bool ok, int32_t val, int dec, char unit, bool abs_val) {
     out.clear();
-    if (!ok) { out.put("--"); return; }
+    if (!ok) { out.put("n/a"); return; }
     if (abs_val) out.put_abs_fixed(val, dec);
     else out.put_fixed(val < 0 ? 0 : val, dec);
     if (unit) out.put_char(unit);
@@ -171,7 +171,7 @@ void cable_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma, const 
     switch (i) {
     case 0:
         if (online) s.put_fixed(vbus_mv, 2).put("V ").put_abs_fixed(ibus_ma, 3).put("A");
-        else s.put(K2_P("-- no power monitor"));
+        else s.put(K2_P("no power monitor"));
         break;
     case 1:
         if (m.has_idle()) s.put(K2_P("IDLE ")).put_fixed(m.idle_mv(), 2).put("V ").put_abs_fixed(m.idle_ma(), 2).put("A");
@@ -179,12 +179,12 @@ void cable_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma, const 
         break;
     case 2:
         if (est) s.put(K2_P("LOAD ")).put_fixed(est->load_mv, 2).put("V ").put_abs_fixed(est->load_ma, 2).put("A");
-        else s.put(m.has_idle() ? K2_P("LOAD need +1.0A step") : K2_P("LOAD --"));
+        else s.put(m.has_idle() ? K2_P("LOAD need +1.0A step") : K2_P("LOAD none"));
         break;
     case 3: {
         char t[16];
         if (est) cable_r::fmt_mohm(std::span<char>(t), est->mohm);
-        else { t[0] = '-'; t[1] = '-'; t[2] = 0; }
+        else { t[0] = 'n'; t[1] = '/'; t[2] = 'a'; t[3] = 0; }
         s.put("R ").put(t);
         break;
     }
@@ -204,11 +204,11 @@ void cable_kelvin_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma,
     switch (i) {
     case 0:
         if (online) s.put_fixed(vbus_mv, 2).put("V ").put_abs_fixed(ibus_ma, 3).put("A");
-        else s.put(K2_P("-- no power monitor"));
+        else s.put(K2_P("no power monitor"));
         break;
     case 1:
         if (k) { s.put("POS "); mohm(k->pos_mohm, s); s.put(K2_P(" GND ")); mohm(k->gnd_mohm, s); }
-        else s.put(K2_P("POS -- GND --"));
+        else s.put(K2_P("POS n/a GND n/a"));
         break;
     case 2: {
         const int32_t a = power::abs_sat(ibus_ma);
@@ -218,7 +218,7 @@ void cable_kelvin_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma,
     }
     case 3:
         s.put("R ");
-        if (k) mohm(k->total_mohm, s); else s.put("--");
+        if (k) mohm(k->total_mohm, s); else s.put("n/a");
         break;
     default:
         s.put(cable_r::grade_name(cable_r::grade(k)));
@@ -228,7 +228,7 @@ void cable_kelvin_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma,
 
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &s) {
     if (!r || !r->mcu.valid) {
-        s.put(K2_P("MCU --"));
+        s.put(K2_P("MCU n/a"));
         return;
     }
     const int32_t d = r->mcu.deci_c;

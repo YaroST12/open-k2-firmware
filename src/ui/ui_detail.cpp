@@ -237,7 +237,7 @@ void DetailPage::update(uint32_t now_ms) {
         s.clear(); s.put_abs_fixed(pm.power_mw, pm.power_mw >= 99995 ? 1 : 2);
         if (!put(SW, s.view(), live_col)) return;
     } else {
-        if (!put(SV, "--.--", kFaint) || !put(SA, "-.---", kFaint) || !put(SW, "--.--", kFaint)) return;   // k2-plain: cell-sized placeholders
+        if (!put(SV, "n/a", kDim) || !put(SA, "n/a", kDim) || !put(SW, "n/a", kDim)) return;   // k2-plain: no meter, a dim word per cell
     }
 
     // PDO: the negotiated contract ("20V 5A", PPS "5.4V 2.2A").
@@ -312,7 +312,7 @@ void DetailPage::update(uint32_t now_ms) {
         temp_short_text(an, tmp);
         std::string_view ts = tmp.view();
         if (ts.substr(0, 3) == "MCU") ts.remove_prefix(3);
-        const bool none = ts.empty() || ts == " --" || ts == "--";
+        const bool none = ts.empty() || ts == " n/a";
         if (!put(STemp, none ? "n/a" : ts, none ? kDim : kText)) return;
     }
 
