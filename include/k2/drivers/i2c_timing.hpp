@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// k2::i2c::timing: the bit timing of the FUSB302 bus as constants, checked against the chip's fast-mode-plus table at compile
+// time (and again in tests/test_i2c_timing.cpp). Pure values: no hardware.
+#pragma once
+#include <cstdint>
+
+#include "k2/drivers/systick.hpp"
+
+namespace k2::i2c::timing {
+
+inline constexpr std::uint32_t kCoreMhz = systick::kSysclkHz / 1'000'000;
+static_assert(systick::kSysclkHz % 1'000'000 == 0, "cycle counts below are whole cycles per nanosecond-thousand");
+constexpr std::uint32_t cycles_ceil(std::uint32_t ns) { return (ns * kCoreMhz + 999) / 1000; }   // fewest cycles that last >= ns
+constexpr std::uint32_t ns_floor(std::uint32_t cycles) { return cycles * 1000 / kCoreMhz; }      // what the cycles last, rounded down
+
+// FUSB302B datasheet Table 14 (I2C specifications, fast mode plus; the two datasheet revisions list the same numbers), in ns.
+inline constexpr std::uint32_t kTLow = 500;     // SCL low period
+inline constexpr std::uint32_t kTHigh = 260;    // SCL high period
+inline constexpr std::uint32_t kTHdSta = 260;   // (repeated) START hold time
+inline constexpr std::uint32_t kTSuSta = 260;   // repeated START set-up time
+inline constexpr std::uint32_t kTSuSto = 260;   // STOP set-up time
+inline constexpr std::uint32_t kTBuf = 500;     // bus free time, STOP to START
+inline constexpr std::uint32_t kTSuDat = 50;    // data set-up time
+inline constexpr std::uint32_t kTr = 120;       // rise time, max
+inline constexpr std::uint32_t kTf = 120;       // fall time, max
+inline constexpr std::uint32_t kTVdDat = 450;   // slave data valid after SCL low, max (inside tLOW: 450 + 50 set-up)
+inline constexpr std::uint32_t kPeriod = 1000;  // 1 / fSCL max (1 MHz)
+
+// One delay (half_bit) between two edges of SCL or SDA; every interval of start(), stop(), write_byte() and read_byte() is one
+// of these or longer (the line writes in between only add). The binding interval is the SCL low period: it is timed from our
+// write that pulls SCL low to our write that releases it, but the chip measures it from SCL crossing VIL, up to tf after the
+// first write, to crossing VIH, which only comes after the second. So tLOW + tf is needed; the other intervals need less:
+//   high phases: tHIGH, tHD;STA, tSU;STA, tSU;STO (260); SDA settled before SCL rises: tSU;DAT + tr; tBUF over the two
+//   delays around a STOP/START; the SCL period (fSCL <= 1 MHz) over two delays; slave data valid + set-up (inside tLOW).
+constexpr std::uint32_t max_of(std::uint32_t a, std::uint32_t b) { return a > b ? a : b; }
+inline constexpr std::uint32_t kNeedNs =
+    max_of(max_of(max_of(kTLow + kTf, kTHigh), max_of(kTHdSta, kTSuSta)),
+           max_of(max_of(kTSuSto, kTSuDat + kTr), max_of(max_of((kTBuf + 1) / 2, (kPeriod + 1) / 2), kTVdDat + kTSuDat)));
+// Two APB2 cycles (120 MHz bus, 2 core cycles each): two posted GPIO writes can land that much closer than they were issued.
+inline constexpr std::uint32_t kSkewCycles = 2;
+// The delay is a DWT cycle-counter wait (i2c.cpp), so it lasts at least this many core cycles whatever the compiler does, and
+// longer under interrupts, wait states or an AHB divider (all only slow the bus).
+inline constexpr std::uint32_t kHalfBitCycles = cycles_ceil(kNeedNs) + kSkewCycles;
+
+static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTLow + kTf, "SCL low period");
+static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTHigh && ns_floor(kHalfBitCycles - kSkewCycles) >= kTHdSta &&
+              ns_floor(kHalfBitCycles - kSkewCycles) >= kTSuSta && ns_floor(kHalfBitCycles - kSkewCycles) >= kTSuSto, "SCL high / START / STOP");
+static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTSuDat + kTr, "SDA settles before SCL rises");
+static_assert(2 * ns_floor(kHalfBitCycles - kSkewCycles) >= kTBuf, "bus free time");
+static_assert(2 * ns_floor(kHalfBitCycles - kSkewCycles) >= kPeriod, "fSCL <= 1 MHz");
+static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTVdDat + kTSuDat, "slave data valid before SCL rises");
+static_assert(ns_floor(kHalfBitCycles - kSkewCycles - 1) < kNeedNs, "one cycle less would break a limit: this is the fastest count");
+
+// The fallback keeps the old bit-bang: 30 passes of a volatile-counter loop with a nop (about 11 core cycles a pass in the
+// shipping build, so about 1.4 us a delay, about 350 kHz).
+inline constexpr std::uint32_t kSlowPasses = 30;
+
+}  // namespace k2::i2c::timing

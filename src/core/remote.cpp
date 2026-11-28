@@ -433,6 +433,7 @@ remote::DiagInfo Remote::diag() {
     d.cable_fault = static_cast<uint8_t>(fusb302::last_cable_read().fault);
     const i2c::Stats b = i2c::stats(i2c::Bus::Fusb);
     d.i2c_nacks = b.nacks; d.i2c_stretch = b.stretch_timeouts;
+    d.i2c_speed = static_cast<uint8_t>(i2c::fusb_speed());
     return d;
 }
 

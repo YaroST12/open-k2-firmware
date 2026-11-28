@@ -184,6 +184,7 @@ bool rd_ia(std::uint8_t& v);
 bool rd_st1(std::uint8_t& v);
 bool vconn_switch_on();
 void vconn_trip(pd::VconnFault f);
+void bus_check();
 bool fifo_read(std::span<std::uint8_t> out);
 bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::span<const std::uint8_t> stream);
 void flush_fifos();

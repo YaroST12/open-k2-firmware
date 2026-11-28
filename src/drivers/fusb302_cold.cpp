@@ -11,6 +11,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/crm.hpp"
+#include "k2/drivers/i2c.hpp"
 #include "k2/drivers/pin_mark.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/regs.hpp"
@@ -376,6 +377,7 @@ void probe_set_modes(std::uint16_t m) {
 }  // namespace
 
 void self_power_early(bootmode::Mode mode, bool warm) {
+    bus_check();   // before the first chip access of this boot
 #ifndef K2_HOST_PINS
     reg::crm().APB2EN |= reg::Crm::APB2EN_GPIOC;
 #endif
@@ -520,6 +522,7 @@ bool init() {
     // Pinned / comeback boots use PD_RESET only and keep the switches closed throughout.
     cc_switches(false, g_pin_rd != 0 ? cc_mask() : std::uint8_t(0));
 
+    bus_check();   // a no-op after self_power_early() ran it
     if (!rd(kDeviceId, g_device_id)) {
         K2LOG("[FUSB302] ERROR: Failed to read DEVICE_ID\n");
         if (g_pin_rd == 0) cc_switches(false, cc_mask());
@@ -2007,6 +2010,30 @@ namespace detail {
 
 // The chip's VCONN switch tripped (overcurrent) or the die overheated while VCONN was on: open the switch now (the chip opened
 // it already on OCP; the register still says closed), note why for the cable read and the VCONN_Swap role, count and log it.
+// The one boot check of the fast bus timing, before the first access that matters: reads DEVICE_ID twice (every bit of the
+// address and register bytes must go through, or the read is a NAK or another register), then writes 0xAA and 0x55 to MASK
+// and reads each back (alternating SDA levels, both edges), and restores MASK (it holds no CC state; the chip latches its
+// interrupt bits whatever it says). Any failure drops the bus to the old timing and logs it once. A chip that fails at the
+// slow timing too is not a timing fault: the bus stays Fast and init() reports the chip.
+namespace {
+bool bus_probe() {
+    std::uint8_t id = 0, again = 0, mask = 0, back = 0;
+    if (!rd(kDeviceId, id) || id == 0 || id == 0xFF || !rd(kDeviceId, again) || again != id || !rd(kMask, mask)) return false;
+    bool ok = true;
+    for (const std::uint8_t pattern : {std::uint8_t(0xAA), std::uint8_t(0x55)}) ok = wr(kMask, pattern) && rd(kMask, back) && back == pattern && ok;
+    return wr(kMask, mask) && ok;
+}
+}  // namespace
+
+void bus_check() {
+    if (i2c::fusb_speed() != i2c::FusbSpeed::Unchecked) return;
+    i2c::set_fusb_speed(i2c::FusbSpeed::Fast);
+    if (bus_probe()) return;
+    i2c::set_fusb_speed(i2c::FusbSpeed::Slow);
+    if (!bus_probe()) { i2c::set_fusb_speed(i2c::FusbSpeed::Fast); return; }
+    K2LOG("[FUSB302] I2C fast timing failed its check, slow timing in use\n");
+}
+
 void vconn_trip(pd::VconnFault f) {
     if (f == pd::VconnFault::None) return;
     wr(kSwitches0, std::uint8_t(g_sw0 & ~(kVconnCc1 | kVconnCc2)));

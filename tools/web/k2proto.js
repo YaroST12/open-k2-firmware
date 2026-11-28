@@ -425,8 +425,10 @@ var K2Proto = (function () {
 
   // GET_STATE [2], 26 bytes (encode_diag): the Diag page counters. poll_gap_max_ms is the longest main-loop gap since the last
   // [USB] heartbeat line, as the page shows it.
-  // From 47 bytes: the FUSB302 error counts, the VCONN trips (pd::VconnFault) and the FUSB bus errors after the loop block.
+  // From 47 bytes: the FUSB302 error counts, the VCONN trips (pd::VconnFault) and the FUSB bus errors after the loop block;
+  // from 48 the FUSB bus timing (0 unchecked, 1 fast, 2 slow).
   var VCONN_FAULTS = ["none", "overcurrent", "overtemp"];
+  var I2C_SPEEDS = ["unchecked", "fast", "slow"];
   function decodeDiag(p) {
     need(p, 26, "state diag");
     var v = dv(p);
@@ -440,6 +442,7 @@ var K2Proto = (function () {
       out.vconn_fault = name(VCONN_FAULTS, p[41]);
       out.cable_read_fault = name(VCONN_FAULTS, p[42]);
       out.i2c = { nacks: v.getUint16(43, true), stretch_timeouts: v.getUint16(45, true) };
+      if (p.length >= 48) out.i2c.speed = name(I2C_SPEEDS, p[47]);
     }
     return out;
   }

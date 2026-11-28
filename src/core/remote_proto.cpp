@@ -279,7 +279,7 @@ size_t encode_diag(std::span<uint8_t> out, const DiagInfo &s) {
     w.u8(s.loop); w.u16(s.loop_events);
     w.u16(s.collisions); w.u16(s.alerts); w.u16(s.rx_full); w.u16(s.retry_fail); w.u16(s.tx_timeout);
     w.u8(s.vconn_ocp); w.u8(s.vconn_ovrtemp); w.u8(s.vconn_fault); w.u8(s.cable_fault);
-    w.u16(s.i2c_nacks); w.u16(s.i2c_stretch);
+    w.u16(s.i2c_nacks); w.u16(s.i2c_stretch); w.u8(s.i2c_speed);
     return w.size();
 }
 

@@ -802,6 +802,8 @@
   "805": "[FS] format failed: %s",
   "806": "[FS] packed %u twin files: %s",
   "807": "[PD] VCONN OVRTEMP: PD chip overtemp, VCONN off\n",
-  "808": "[PD] VCONN OCP: VCONN overcurrent, VCONN off\n"
+  "808": "[PD] VCONN OCP: VCONN overcurrent, VCONN off\n",
+  "809": "[FUSB] bus=%s nack=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u\n",
+  "810": "[FUSB302] I2C fast timing failed its check, slow timing in use\n"
  }
 }

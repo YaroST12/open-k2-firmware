@@ -620,6 +620,8 @@ def decode_session(p):
 DIAG_LEN = 26        # a build before the HID-cable loop guard
 DIAG_LOOP_LEN = 29   # + loop(1) loop_events(2)
 DIAG_FUSB_LEN = 47   # + the FUSB302 error counts, the VCONN trips and the FUSB bus errors
+DIAG_I2C_SPEED_LEN = 48   # + the FUSB bus timing
+I2C_SPEEDS = ["unchecked", "fast", "slow"]   # k2::i2c::FusbSpeed
 VCONN_FAULTS = ["none", "overcurrent", "overtemp"]   # pd::VconnFault
 LOOP_REASONS = {0: "none", 1: "certain", 2: "suspected"}   # k2::loopguard::Reason
 
@@ -647,6 +649,8 @@ def decode_diag(p):
         out["vconn_fault"] = fault(p[41])        # the last VCONN trip (cleared when a VCONN cable read starts)
         out["cable_read_fault"] = fault(p[42])   # why the last cable read was cut, "none" when it was not
         out["i2c"] = {"nacks": u16(43), "stretch_timeouts": u16(45)}   # the FUSB302 bus
+        if len(p) >= DIAG_I2C_SPEED_LEN:
+            out["i2c"]["speed"] = I2C_SPEEDS[p[47]] if p[47] < len(I2C_SPEEDS) else str(p[47])   # slow = the boot check failed
     return out
 
 

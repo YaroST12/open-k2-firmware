@@ -256,8 +256,14 @@ bool host_pin(Port p, std::uint8_t n, HostPin op, unsigned) {
 }  // namespace reg
 
 namespace i2c {
+FusbSpeed g_speed = FusbSpeed::Fast;   // reset_world() marks the boot bus check done; the bus-check tests clear it
+int g_slow_only_fail;                   // 1: every access fails or reads back wrong while the timing is Fast (the fast timing does not work on this board)
+void set_fusb_speed(FusbSpeed s) { g_speed = s; }
+FusbSpeed fusb_speed() { return g_speed; }
+Stats stats(Bus) { return {}; }
 bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d) {
     if (g_i2c_fail) return false;
+    if (g_slow_only_fail && g_speed != FusbSpeed::Slow) return false;
     if (reg == 0x43) {
         g_txfifo.assign(d.begin(), d.end());
         std::string s = "FIFO";
@@ -278,6 +284,12 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
 }
 bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
     if (g_i2c_fail) return false;
+    if (g_slow_only_fail && g_speed != FusbSpeed::Slow) {
+        if (g_slow_only_fail == 1) return false;
+        log("R " + hex(reg));
+        for (auto& b : out) b = std::uint8_t(g_reg[reg] ^ 0x10);   // 2: a bit read wrong
+        return true;
+    }
     if (reg == 0x43) {
         for (auto& b : out) {
             b = g_rx.empty() ? 0 : g_rx.front();
@@ -358,6 +370,7 @@ void reset_world() {
     g_cable = Cable{};
     g_adc = AdcWorld{};
     g_i2c_fail = false;
+    i2c::g_speed = i2c::FusbSpeed::Fast; i2c::g_slow_only_fail = 0;
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
     g_st1_extra = 0;
@@ -5869,6 +5882,67 @@ void test_collision_and_rx_full_are_counted() {
     clean_up_rd_tests();
 }
 
+// ---- the fast bus timing's boot check (fusb302_cold.cpp bus_check) ----
+
+int fast_timing_fail_lines() {
+    int n = 0;
+    for (const auto& s : g_usb) if (s.find("I2C fast timing failed") != std::string::npos) n++;
+    return n;
+}
+void boot_bus_check_world() {
+    reset_world();
+    i2c::g_speed = i2c::FusbSpeed::Unchecked;
+    g_reg[0x01] = 0x91;                                      // DEVICE_ID
+    g_reg[0x0A] = 0x55;                                      // a MASK the probe must give back
+}
+
+// The bus works at the fast timing: it stays Fast, nothing is logged, MASK is as it was, and the second boot step does not probe again.
+void test_bus_check_keeps_the_fast_timing() {
+    boot_bus_check_world();
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+    CHECK_EQ(fast_timing_fail_lines(), 0);
+    CHECK_EQ(int(g_reg[0x0A]), 0x55);
+    const std::size_t from = g_log.size();
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    for (std::size_t i = from; i < g_log.size(); i++) CHECK_EQ(g_log[i].rfind("W 0A", 0) == 0, false);
+    reset_world();
+}
+
+// The fast timing does not work on this board (NAK, or a bit reads back wrong): the bus drops to the old timing, logs once and
+// the chip's registers are intact afterwards.
+void test_bus_check_falls_back_on_a_nak() {
+    boot_bus_check_world();
+    i2c::g_slow_only_fail = 1;
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    CHECK_EQ(fast_timing_fail_lines(), 1);
+    CHECK_EQ(int(g_reg[0x0A]), 0x55);
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(fast_timing_fail_lines(), 1);                   // once per boot
+    reset_world();
+}
+
+void test_bus_check_falls_back_on_a_readback_mismatch() {
+    boot_bus_check_world();
+    i2c::g_slow_only_fail = 2;
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    CHECK_EQ(fast_timing_fail_lines(), 1);
+    CHECK_EQ(int(g_reg[0x0A]), 0x55);
+    reset_world();
+}
+
+// A chip that is dead at both timings is not a timing fault: no fallback, no line (init() reports the chip).
+void test_bus_check_leaves_a_dead_chip_alone() {
+    boot_bus_check_world();
+    g_i2c_fail = true;
+    fusb302::self_power_early(bootmode::Mode::Plain, false);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+    CHECK_EQ(fast_timing_fail_lines(), 0);
+    reset_world();
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
@@ -6112,6 +6186,10 @@ int main() {
     test_vconn_overtemp_cuts_the_cable_read();
     test_status1_fault_bits_without_vconn_trip_nothing();             // ends with a detach
     test_collision_and_rx_full_are_counted();                         // ends with a detach
+    test_bus_check_keeps_the_fast_timing();
+    test_bus_check_falls_back_on_a_nak();
+    test_bus_check_falls_back_on_a_readback_mismatch();
+    test_bus_check_leaves_a_dead_chip_alone();
 #if K2_OPPO_PROBE
     test_oppo_dr_swap_mirrors_the_data_role_into_switches1();          // ends with a detach
 #endif
