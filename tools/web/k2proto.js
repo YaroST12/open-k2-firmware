@@ -1720,9 +1720,9 @@ var K2Proto = (function () {
   // ---- PD Spec Check (command 0x5A, docs/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
-  var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running"];
+  var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list"];
   var PDSPEC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
-                      "no PD contract", "link inline", "run time cap"];
+                      "no PD contract", "link inline", "run time cap", "source list changed"];
   var PDSPEC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"];
   var PDSPEC_SKIPS = ["-", "not offered", "one fixed level", "no PPS", "no EPR", "no EPR proof", "capture busy", "level refused",
                       "run stopped", "not reached", "self-powered", "no data", "not selected", "no AVS", "no SCE"];

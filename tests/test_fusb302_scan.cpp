@@ -20,6 +20,7 @@
 #include "k2/drivers/i2c.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/pd/cable_fact.hpp"
+#include "k2/pd/pd_crc.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include <cstdarg>
 #include <cstdio>
@@ -28,6 +29,8 @@
 #include <vector>
 
 using namespace k2;
+
+namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on; }   // the driver's RX gate state
 
 namespace {
 
@@ -58,6 +61,8 @@ bool g_i2c_fail;                       // every chip register access fails (the 
 std::uint8_t g_vconn_fault_st1;
 bool g_collide_tx;
 std::uint8_t g_st1_extra;
+int g_crc_chk_clear_reads;   // the next N STATUS0 reads show CRC_CHK clear (the frame is still arriving), then it is set
+bool g_crc_chk_off;   // STATUS0 CRC_CHK reads clear (a frame still arriving, or one with a bad CRC); otherwise set (the frame in the FIFO is whole)
 // The source's answer to an SOP frame (a PD message from transmit()) when the chip raises no TXSENT: its GoodCRC with the
 // sent MessageID lands in the RX FIFO (hardware 2026-11-12, Get_Source_Cap_Extended), or `lead` lands there instead.
 struct SrcAck { bool gcrc_rx = false; bool lead_only = false; std::uint16_t lead = 0; int acks = 0; } g_src;
@@ -133,7 +138,10 @@ void push_frame(std::uint8_t token, std::uint16_t header, const std::vector<std:
     g_rx.push_back(std::uint8_t(header >> 8));
     for (std::uint32_t d : dos)
         for (int i = 0; i < 4; i++) g_rx.push_back(std::uint8_t(d >> (8 * i)));
-    for (int i = 0; i < 4; i++) g_rx.push_back(0xC5);   // CRC
+    std::uint32_t crc = 0xFFFFFFFFu;   // the real frame check sequence: the driver drops a frame that fails it
+    for (std::size_t i = g_rx.size() - 2 - 4 * dos.size(); i < g_rx.size(); i++) crc = k2::pd::crc32_step(crc, g_rx[i]);
+    crc = ~crc;
+    for (int i = 0; i < 4; i++) g_rx.push_back(std::uint8_t(crc >> (8 * i)));
 }
 
 // A structured request of the full read, SOP' (12 12 1B 1B) or SOP'' (12 1B 12 1B). The SOP' Discover Identity is the scan's own
@@ -303,6 +311,8 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
     }
     log("R " + hex(reg));
     for (auto& b : out) b = g_reg[reg];
+    if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
+    else if (reg == 0x40 && !g_crc_chk_off) out[0] |= 0x10;   // CRC_CHK
     if (reg == 0x3E && !g_ia_script.empty()) { out[0] = g_ia_script.front(); g_ia_script.pop_front(); }
     if (reg == 0x3E && g_auto_txsent) g_reg[0x3E] = 0;   // clear-on-read
     if (reg == 0x3E) g_reg[0x3E] &= std::uint8_t(~0x90);   // I_OCP_TEMP and I_RETRYFAIL clear on read
@@ -374,6 +384,10 @@ void reset_world() {
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
     g_st1_extra = 0;
+    g_crc_chk_off = false;
+    g_crc_chk_clear_reads = 0;
+    k2::fusb302::detail::g_rx_crc_bad = k2::fusb302::detail::g_rx_aged = 0;   // the log lines are one per power of two
+    k2::fusb302::detail::g_rx_wait_on = false;
     g_src = SrcAck{};
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
@@ -1055,6 +1069,65 @@ void test_service_drains_the_fifo_past_the_four_packet_pass() {
     CHECK_EQ(g_rx.empty(), true);   // 4 per pass, a second pass because the FIFO was not empty
 }
 
+// A frame the poll finds still arriving (UGREEN Nexode Air, 2026-11-28: the 1 ms poll read a 6-object Source_Capabilities half way, 0 V
+// APDO, 40.9 V fixed object) stays in the FIFO until the chip says its CRC was good, or kRxWaitMs passed.
+void test_service_leaves_a_frame_still_arriving() {
+    reset_world();
+    push_frame(0xE0, 0x61A1, {0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x0005A12C, 0x0006912C});
+    const std::size_t n = g_rx.size();
+    g_crc_chk_off = true;
+    fusb302::service();
+    CHECK_EQ(g_rx.size(), n);   // not read
+    g_ms += 1;
+    fusb302::service();
+    CHECK_EQ(g_rx.size(), n);   // still young
+    g_crc_chk_off = false;      // the last byte arrived, CRC good
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(usb_has("CRC bad"), false);
+    CHECK_EQ(usb_has("CRC_CHK clear"), false);
+}
+
+// CRC_CHK never reading set while the frame is whole and good: read after kRxWaitMs, and said so once.
+void test_service_reads_a_good_frame_after_the_wait() {
+    reset_world();
+    push_frame(0xE0, 0x1041, {0x0001912C});
+    g_crc_chk_off = true;
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), false);
+    g_ms += 4;
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(usb_has("CRC_CHK clear"), true);
+}
+
+// A frame whose CRC fails is dropped with the FIFO and one line says so, whether CRC_CHK is clear (a cut-short read, a noisy
+// line) or stale-set.
+void test_service_drops_a_frame_with_a_bad_crc() {
+    reset_world();
+    push_frame(0xE0, 0x1041, {0x0001912C});
+    g_rx.back() ^= 0x40;   // a bit of the CRC flipped
+    fusb302::service();    // CRC_CHK reads set (stale): read, checked, dropped
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(usb_has("rx CRC bad, frame dropped: header 0x1041"), true);
+    reset_world();
+    push_frame(0xE0, 0x1041, {0x0001912C});
+    g_rx.back() ^= 0x40;
+    g_crc_chk_off = true;
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), false);   // waits first
+    g_ms += 4;
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(usb_has("CRC_CHK never set"), true);
+    reset_world();
+    push_frame(0xE0, 0x1041, {0x0001912C});   // cut short: the misaligned remainder is not a frame either
+    g_rx.resize(g_rx.size() - 3);
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(usb_has("rx CRC bad"), true);
+}
+
 // A sink Request goes to the source: SOP is Sync-1 Sync-1 Sync-1 Sync-2 (0x12 0x12 0x12 0x13). The
 // Sync-1 Sync-1 Sync-3 Sync-3 the driver used is SOP', the cable's address, so a source never ACKed it.
 void test_sink_request_goes_out_as_sop_not_sop_prime() {
@@ -1659,6 +1732,25 @@ void test_tx_takes_the_goodcrc_in_the_rx_fifo_as_sent() {
     push_frame(0xE0, std::uint16_t(0x8000 | (7u << 12) | (2u << 6) | 1u), {0x00000019u, 0, 0, 0, 0, 0, 0});   // ext header: 25 B, chunk 0
     for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
     CHECK_EQ(int(fusb302::reread_status().ok_mask & pd::kRereadCapsExt), int(pd::kRereadCapsExt));
+    fusb302::reread_abort();
+    for (int i = 0; i < 200; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    end_start_test();
+}
+
+// The same GoodCRC still arriving when transmit() first looks (CRC_CHK clear): left in the FIFO, the peek stays armed, and the next pass takes it.
+void test_tx_takes_a_goodcrc_that_was_still_arriving() {
+    (void)reread_attach_to_ready();
+    g_txfifo.clear();
+    g_usb.clear();
+    g_src.gcrc_rx = true;
+    g_crc_chk_clear_reads = 1;
+    for (int i = 0; i < 600 && !request_on_the_wire(); i++) { g_ms += 5; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(g_crc_chk_clear_reads, 0);                      // the first look met the clear bit
+    CHECK_EQ(g_rx.empty(), true);                            // and a later pass of transmit() still read the GoodCRC itself
+    CHECK_EQ(tx_logged("TX type 17 ", ": GoodCRC"), true);
+    CHECK_EQ(tx_logged("TX type 17 ", "no GoodCRC"), false);
+    g_src.gcrc_rx = false;
     fusb302::reread_abort();
     for (int i = 0; i < 200; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     end_start_test();
@@ -3482,14 +3574,14 @@ void test_sop_pp_frames_reach_the_hook_with_their_sop() {
     fusb302::feed(0, di, {});
     CHECK_EQ(g_hook_n, 2);                                   // SOP is the source's own traffic
     // Off the wire: the FIFO token 0xA0 is SOP''.
-    push_frame(0xA0, 0x118F, {});
+    push_frame(0xA0, 0x118F, {0xFF008001});   // the header counts one object: the frame carries it, else its CRC cannot hold
     fusb302::service();
     CHECK_EQ(g_hook_n, 3);
     CHECK_EQ(int(g_hook_sop[2]), 2);
     CHECK_EQ(int(g_hook_hdr[2]), 0x118F);
     CHECK_EQ(usb_has("[PD] SOP'' "), true);
     fusb302::set_sop_prime_hook(nullptr);
-    push_frame(0xA0, 0x118F, {});
+    push_frame(0xA0, 0x118F, {0xFF008001});
     fusb302::service();
     CHECK_EQ(g_hook_n, 3);                                   // no hook, no call
     g_reg[0x40] = 0;
@@ -6074,6 +6166,9 @@ int main() {
     test_vconn_level_line_is_not_an_active_cc_and_detach_never_soft_resets();
     test_rescan_is_only_the_cc_switch_cycle();
     test_service_drains_the_fifo_past_the_four_packet_pass();
+    test_service_leaves_a_frame_still_arriving();
+    test_service_reads_a_good_frame_after_the_wait();
+    test_service_drops_a_frame_with_a_bad_crc();
     test_passive_30v_physical_identity();
     test_passive_physical_identity_and_source_revision_provenance();
     test_sink_request_goes_out_as_sop_not_sop_prime();
@@ -6096,6 +6191,7 @@ int main() {
     test_reread_release_leaves_a_held_contract_alone();
     test_reread_step_survives_a_tx_timeout_when_the_answer_arrives();
     test_tx_takes_the_goodcrc_in_the_rx_fifo_as_sent();
+    test_tx_takes_a_goodcrc_that_was_still_arriving();
     test_tx_holds_another_frame_from_the_rx_fifo_for_service();
     test_ra_mode_holds_pc13_high_with_rd_on_cc2_only();
     test_ra_mode_refusals_and_explicit_off();

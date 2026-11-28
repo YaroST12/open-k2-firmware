@@ -825,6 +825,9 @@
   "828": "[PDSPEC] blink unseen: VBUS %d mV, no caps\n",
   "829": "[PDSPEC] give up: source up, Rd kept%s\n",
   "830": "[EMK] cable-auth vid=%04X: %s\n",
-  "831": "[EMK] cable-auth outcome: %u answered\n"
+  "831": "[EMK] cable-auth outcome: %u answered\n",
+  "832": "[PDSPEC] caps %s: %s pdo=%u\n",
+  "833": "[PD] rx CRC bad, frame dropped: header 0x%04X, %u objects (%u so far%s)\n",
+  "834": "[PD] rx frame good but CRC_CHK clear after %u ms (%u so far)\n"
  }
 }

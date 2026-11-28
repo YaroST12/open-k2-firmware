@@ -372,6 +372,8 @@ struct Sim final : Env {
     Cable cable() override { return cb; }
     const pd::SourceCaps* el = nullptr;   // the EPR list heard whole (the informational EPR_Get_Source_Cap answer)
     const pd::SourceCaps* epr_list() override { return el; }
+    const pd::SourceCaps* el_answer = nullptr;   // what an EPR_Get_Source_Cap brings (null = no answer)
+    pd::Err ask_epr_list() override { if (!el_answer) return pd::Err::BadChoice; el = el_answer; return pd::Err::Ok; }
     std::uint8_t ext_pdp_w(bool epr) override { return epr ? epr_pdp_w : pdp_w; }
     pd::Err ask_revision() override {
         if (rev_busy > 0) { --rev_busy; return pd::Err::Busy; }
@@ -425,6 +427,9 @@ struct Sim final : Env {
     StepOut capture_step(const StepIn& in) override { return analyze_step(view(), in); }
     void capture_stop() override { cap_on = false; }
     void on_note(const char*) override { ++notes; }
+    std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused / re-planned / stopped on
+    void on_caps(CapsEv e, pd::CapsFault f, std::uint8_t) override { cev.push_back({e, f}); }
+    int cev_count(CapsEv e) const { int n = 0; for (const auto& x : cev) n += x.first == e; return n; }
     void on_finish(Stop st) override { finished = true; stop = st; }
     // The item counter as the firmware logs it ("item <family> idx+1/total"): never past its total.
     int items_over = 0;
@@ -1097,6 +1102,184 @@ void start_refusals() {
     Engine e(d);
     CHECK_COND(e.start(0) == StartResult::Ok);
     CHECK_COND(e.start(1) == StartResult::Running);
+}
+
+// A Source_Capabilities read out of the FUSB302 FIFO before its last byte arrived decodes to PDOs no source offers (UGREEN Nexode Air
+// 65 W, 2026-11-28: a 0-2 V AVS, a 40.9 V fixed object in the SPR list, 0 A). The run plans and judges from the list only when it is
+// sane, and re-plans or stops on a later one.
+pd::Pdo raw_pdo(std::uint32_t raw) { return pd::decode_pdo(raw); }
+const pd::Pdo kBadAvs = raw_pdo(0xD0000000u | (20u << 17) | 90u), kBadFixed = raw_pdo(818u << 10);
+
+void caps_guard() {
+    {   // A corrupt list at START: refused, nothing planned or asked.
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), kBadAvs, kBadFixed});
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::BadCaps);
+        CHECK_COND(!e.running());
+        CHECK_EQ(m.cev_count(CapsEv::Refused), 1);
+        CHECK_EQ(m.requests, 0);
+        m.list({fixed(5000), fixed(9000)});   // the same source's next, clean announce
+        CHECK_COND(e.start(1) == StartResult::Ok);
+    }
+    // The plan stays open while the source's SCEDB is awaited (Get_Source_Cap_Extended unanswered once: kSceMs of waiting at the sink's
+    // PD 3 list), until the findings are made; the first list is replaced in that window.
+    const auto slow_sce = [](Sim& m) { m.c.spec_rev = 2; m.sce_can = true; m.sce_answer_w = 65; m.sce_lose = 1; };
+    {   // A list that changes before the first request: planned again from the latest (two levels, never the 20 V of the first).
+        Sim m;
+        typical(m);
+        slow_sce(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2 && !swapped) {
+                CHECK_EQ(m.requests, 0);
+                m.list({fixed(5000), fixed(9000)});
+                slow_sce(m);
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
+        CHECK_COND(m.max_req_mv <= 9000);
+    }
+    for (const int mode : {0, 1, 2}) {   // Findings stay on the final list: the PDO order is judged on the list that replaced the first.
+        // 0: bad order -> good (Pass); 1: good -> bad (Fail); 2: the findings were already made (no SCE wait) and a level-moving list arrives
+        // before the first request: stopped, never a request from the old plan.
+        Sim m;
+        const std::initializer_list<pd::Pdo> good = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)};
+        const std::initializer_list<pd::Pdo> bad = {fixed(5000), fixed(15000), fixed(9000), fixed(20000), pps(3300, 11000)};   // 15 V before 9 V
+        m.list(mode == 0 ? bad : good);
+        if (mode != 2) slow_sce(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2 && !swapped) {
+                CHECK_EQ(m.requests, 0);
+                m.list(mode == 0 ? good : bad);
+                if (mode != 2) slow_sce(m);
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        if (mode == 2) {
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_EQ(m.requests, 0);
+            continue;
+        }
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
+        CHECK_COND(verdict(e, Check::PdoOrder) == (mode == 1 ? Verdict::Fail : Verdict::Pass));
+    }
+    {   // A corrupt list in the same window: stopped before any request.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); ++m.s.caps_rx; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+        CHECK_EQ(m.requests, 0);
+    }
+    {   // A level moved after the first request: stop. More current alone is tolerated (the Xiaomi 5 -> 6 A after the cable answers).
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) { m.list({fixed(5000), fixed(9000), fixed(12000), fixed(20000), pps(3300, 11000)}); ++m.s.caps_rx; swapped = true; }
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+    }
+    for (const unsigned ma10 : {200u, 400u}) {   // less current after the findings stops the run, more is tolerated
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (m.requests >= 2 && !swapped) {
+                typical(m);
+                m.c.pdos[1].max_ma = static_cast<std::uint16_t>(ma10 * 10);
+                m.c.pdos[1].raw = (m.c.pdos[1].raw & ~0x3FFu) | ma10;
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        if (ma10 < 300) {
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+        } else {
+            CHECK_COND(e.stop() == Stop::Done);
+            CHECK_EQ(m.cev_count(CapsEv::Stopped), 0);
+        }
+    }
+    {   // The Hard Reset family's re-announce comes back corrupt (the Xiaomi 55 W bank stopped "VBUS over the limit" there, 2026-11-29):
+        // a stop on the list, never a limit derived from it.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (e.family() == Family::HardReset && m.rs == Sim::Rs::Caps && !swapped) { m.list({fixed(5000), fixed(9000), kBadAvs, kBadFixed}); swapped = true; }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_COND(e.stop() != Stop::Overvoltage);
+    }
+    for (const bool at_start : {false, true}) {   // A corrupt EPR list (a store of its own: the SPR counter never moves for it): refused at START, else stops the run.
+        Sim m;
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
+        m.c.spec_rev = 2;
+        m.proof = true;
+        pd::SourceCaps el = m.c;
+        for (std::size_t i = el.num_pdos; i < 7; ++i) el.pdos[i] = pd::decode_pdo(0);
+        el.num_pdos = 7;
+        el.pdos[el.num_pdos++] = pd::decode_pdo((28000u / 50) << 10 | 300u);
+        el.pdos[el.num_pdos++] = pd::decode_pdo(0xD0000000u | (20u << 17) | 90u);   // an EPR AVS from 0 V
+        el.epr = true;
+        m.el = &el;
+        Engine e(m);
+        if (at_start) {
+            CHECK_COND(e.start(0) == StartResult::BadCaps);
+            CHECK_EQ(m.cev_count(CapsEv::Refused), 1);
+            CHECK_EQ(m.requests, 0);
+        } else {
+            m.el = nullptr;   // not heard at START: it arrives during the run
+            CHECK_COND(e.start(0, kFamAll & ~kFamEprAvs) == StartResult::Ok);
+            m.el_answer = &el;
+            drive(m, e, 3600000);
+            CHECK_COND(m.el != nullptr);   // the engine asked for it itself
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+        }
+    }
+    {   // The same family with the clean re-announce runs to Done (the guard costs a normal run nothing).
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev.size(), std::size_t(0));
+    }
 }
 
 void cancel_anywhere_ends_safe() {
@@ -2055,6 +2238,7 @@ int main() {
     stops();
     family_selection();
     start_refusals();
+    caps_guard();
     self_powered_run();
     cancel_anywhere_ends_safe();
     slow_detach_fails_the_type_c_limits();

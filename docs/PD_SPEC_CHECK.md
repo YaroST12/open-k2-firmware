@@ -151,6 +151,12 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   `k2_remote`, `pd_spec.py` and the web page show as "waiting". A run's end, an unplug included, frees the forced attach line (`set_force_line(0)`)
   and its Ra claim; a spoof armed from Tools stays armed. An overvoltage stop logs `[PDSPEC] overV site= ph= vbus= limit=` (site 1 monitor
   ceiling, 2 the step's limit for several polls, 3 a level that never settled).
+- **Source list guard** (`k2/pdspec-capsguard`). A list no source can offer (PDO 1 not 5 V, a fixed object outside 5-20 V in the SPR slots or 28-48 V in the EPR
+  slots, a bad PPS / AVS / variable range, 0 A, over 6 A: `pd/caps_sane.hpp`) is never planned from: START refuses it (`bad source list`, retry), and a run
+  that meets one stops ("source list changed", `Stop::CapsChanged`). A newer list while the run still waits for the SCEDB, EPR list or revision makes a new plan; after the findings are made, a level that moved
+  stops the run, more current alone does not (less does: the findings were judged on the higher one). The EPR list (its own store) gets the same check at START and when it arrives. Caps findings stay on the final list. `[PDSPEC] caps refused|replanned|stopped: <why> pdo=N` names each case
+  (`<why>`: empty, pdo1, fixed-v, zero-a, over-a, range). The cause was a Source_Capabilities read out of the RX FIFO before its last byte arrived; the
+  driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
   An unanswered list reads "no EPR".
 - **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"): it runs when the source offers EPR AVS and an EPR cable is presented.

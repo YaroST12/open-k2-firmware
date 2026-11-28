@@ -44,16 +44,16 @@ constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter"
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline: unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running")};
-static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::Running) + 1, "one refusal per StartResult");
+constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline: unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list: retry")};
+static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::BadCaps) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
 // sc::Stop as the Results footer (font 16).
 constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",                      K2_P("Stopped"),
                                      K2_P("Stopped: VBUS too high"), K2_P("Stopped: load on output"),  K2_P("Stopped: needs a replug"),
                                      K2_P("Stopped: step stuck"),    K2_P("Stopped: PD contract lost"), K2_P("Stopped: link inline"),
-                                     K2_P("Stopped: time cap")};
-static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::Timeout) + 1, "one footer per Stop");
+                                     K2_P("Stopped: time cap"),      K2_P("Stopped: list changed")};
+static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 constexpr const char *kNotSaved = K2_P("Not saved to card");
 constexpr const char *kNoShare = K2_P("Too big to share");

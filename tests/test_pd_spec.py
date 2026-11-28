@@ -100,8 +100,8 @@ int main() {
     for (int i = 0; i <= int(CapsNote::AvsOnly); i++) std::printf("note %s\n", d(caps_note_name(CapsNote(i))));
     for (int k = 0; k < 2; k++)
         for (int c = 0; c < 3; c++) std::printf("step %d\n", int(step_mv(k ? ProgKind::Avs : ProgKind::Pps, std::uint8_t(c))));
-    for (int i = 0; i <= int(Stop::Timeout); i++) std::printf("stop %s\n", d(stop_name(Stop(i))));
-    for (int i = 0; i <= int(StartResult::Running); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
+    for (int i = 0; i <= int(Stop::CapsChanged); i++) std::printf("stop %s\n", d(stop_name(Stop(i))));
+    for (int i = 0; i <= int(StartResult::BadCaps); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
     std::printf("const %ld %ld %u\n", long(kNever), long(kOpenLimit), unsigned(kBlobHeader));
     std::printf("fam %u %u %u\n", unsigned(kFamAll), unsigned(kFamNew), unsigned(kFamCaps));

@@ -89,18 +89,14 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
                             var.spec_rev == 1 ? 2 : 3, int(var.svdm), acked ? K2_P("GoodCRC") : K2_P("RETRYFAIL (no GoodCRC)"), (t + 1) * 2);
             }
         }
-        std::uint8_t status1;
-        const bool got1 = rd_st1(status1);
-        if (g_vconn_fault != pd::VconnFault::None) return Try::Abort;
-        if (!got1 || (status1 & kRxEmpty)) continue;
-
         std::array<std::uint8_t, 3> pre;  // token, PD header
-        if (!fifo_read(pre)) continue;
+        std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
+        const Rx rx = rx_take(pre, body);
+        if (g_vconn_fault != pd::VconnFault::None) return Try::Abort;
+        if (rx != Rx::Ok) continue;   // nothing, still arriving, or dropped
         const pd::Sop sop = sop_from_token(pre[0]);
         const std::uint16_t header = pre[1] | (pre[2] << 8);
         const unsigned num_do = (header >> 12) & 7;
-        std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
-        if (!fifo_read({body.data(), num_do * 4 + 4})) continue;
         pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
         K2LOG("[EMK] rx sop=%d type=%d num_do=%d\n", int(sop), int(header & 0x1F), int(num_do));
         if (sop == pd::Sop::Sop || num_do == 0) continue;  // our GoodCRC / the source: keep waiting
@@ -204,14 +200,14 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
             if (ia & kIntTxSent) sent = true;
             if (ia & kIntRetryFail) failed = true;
         }
-        std::uint8_t status1;
-        while (!failed && !rep.got && rd_st1(status1) && !(status1 & kRxEmpty)) {
+        while (!failed && !rep.got) {
             std::array<std::uint8_t, 3> pre;
-            if (!fifo_read(pre)) break;
+            std::array<std::uint8_t, 36> body;
+            const Rx rx = rx_take(pre, body);
+            if (rx == Rx::Bad) continue;   // dropped with the FIFO: look again
+            if (rx != Rx::Ok) break;       // nothing, still arriving (the next 2 ms pass looks again), or unreadable
             const std::uint16_t h = std::uint16_t(pre[1] | (pre[2] << 8));
             const unsigned num_do = (h >> 12) & 7;
-            std::array<std::uint8_t, 36> body;
-            if (!fifo_read({body.data(), num_do * 4 + 4})) break;
             pdtrace::rx(pre[0], h, {body.data(), num_do * 4 + 4});
             if (sop_from_token(pre[0]) != (pp ? pd::Sop::SopPP : pd::Sop::SopP)) continue;   // the plug answers on the SOP it was asked on
             if (num_do == 0 && (h & 0x1F) == pd::kCtlGoodCrc) { sent = true; continue; }

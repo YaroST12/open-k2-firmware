@@ -257,6 +257,11 @@ void PdSpecSession::on_item(sc::Family f, std::uint8_t idx, std::uint8_t total) 
 
 void PdSpecSession::on_note(const char* why) { K2LOG("[PDSPEC] note %s\n", why); }
 
+void PdSpecSession::on_caps(sc::CapsEv ev, pd::CapsFault why, std::uint8_t pos) {
+    K2LOG("[PDSPEC] caps %s: %s pdo=%u\n", ev == sc::CapsEv::Refused ? K2_P("refused") : ev == sc::CapsEv::Replanned ? K2_P("replanned") : K2_P("stopped"),
+          pd::caps_fault_name(why), unsigned(pos));   // "ok" = a valid list whose levels moved
+}
+
 void PdSpecSession::on_finish(sc::Stop why) {
     const sc::Engine& e = *engine_;
     // The checks, the programmable passes and the caps note are in the blob only (`k2_remote pd-spec result`, report.txt): no log line

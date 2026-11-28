@@ -36,6 +36,8 @@ inline constexpr std::uint8_t kIntHardRst = 1u << 0;
 inline constexpr std::uint8_t kIntTxSent = 1u << 2;
 inline constexpr std::uint8_t kIntRetryFail = 1u << 4;
 inline constexpr std::uint8_t kRxEmpty = 1u << 5;
+inline constexpr std::uint8_t kCrcChk = 1u << 4;   // STATUS0: the last packet's CRC was good (cleared when the next packet's SOP starts)
+inline constexpr std::uint32_t kRxWaitMs = 4;      // a frame whose CRC_CHK stays clear this long is read anyway (a bad one, dropped by its CRC)
 inline constexpr std::uint8_t kComp = 1u << 5;
 inline constexpr unsigned kBootNotes = 24;
 inline constexpr std::uint32_t kBootNoteSpanMs = 3000;
@@ -186,6 +188,9 @@ bool vconn_switch_on();
 void vconn_trip(pd::VconnFault f);
 void bus_check();
 bool fifo_read(std::span<std::uint8_t> out);
+// The first frame of the RX FIFO. Wait: still arriving (CRC_CHK clear), left in place; Bad: dropped (token or CRC) and the FIFO flushed.
+enum class Rx : std::uint8_t { Empty, Wait, Fail, Bad, Ok };
+Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body);
 bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::span<const std::uint8_t> stream);
 void flush_fifos();
 void clear_irqs();

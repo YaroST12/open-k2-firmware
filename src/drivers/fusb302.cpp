@@ -29,6 +29,7 @@
 
 #include "k2/drivers/i2c.hpp"
 #include "k2/pd/pd_ccmode.hpp"
+#include "k2/pd/pd_crc.hpp"
 #include "k2/pd/caps_log_gate.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/emk_variant.hpp"
@@ -351,6 +352,54 @@ K2_HOT bool rd_st1(std::uint8_t& v) {
     return true;
 }
 K2_HOT bool fifo_read(std::span<std::uint8_t> out) { return i2c::read(Bus::Fusb, kAddr, kFifos, out); }
+
+// RX_EMPTY clears as the first byte of a frame arrives, so a poll that lands inside a 1.3 ms Source_Capabilities reads a frame cut
+// short: PDOs no source offers (a 0 V APDO, 40.9 V in the SPR list), and the rest of it left behind as a second, misaligned frame
+// (UGREEN Nexode Air, 2026-11-28). The chip's CRC_CHK (STATUS0) says the frame is whole and good, and its INT_N edge fires on it, so
+// a frame that is not yet is left in the FIFO until it is (kRxWaitMs at most: a bad CRC never sets it). Every frame read is then
+// checked against its own CRC and dropped, with the FIFO, when it fails. A frame the chip accepted (GoodCRC sent) and we drop is not
+// retransmitted: the engines recover by their own timeouts. A frame bad on the wire got no GoodCRC and is retransmitted.
+bool g_rx_wait_on;
+std::uint32_t g_rx_wait_ms;
+std::uint16_t g_rx_crc_bad, g_rx_aged;
+K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body) {
+    std::uint8_t st1;
+    if (!rd_st1(st1)) return Rx::Fail;
+    if (st1 & kRxEmpty) { g_rx_wait_on = false; return Rx::Empty; }
+    std::uint8_t st0 = kCrcChk;   // unreadable: read as before
+    rd(kStatus0, st0);
+    const std::uint32_t now = systick::millis();
+    if (!(st0 & kCrcChk) && (!g_rx_wait_on || now - g_rx_wait_ms < kRxWaitMs)) {
+        if (!g_rx_wait_on) { g_rx_wait_on = true; g_rx_wait_ms = now; }
+        return Rx::Wait;
+    }
+    const bool aged = g_rx_wait_on && !(st0 & kCrcChk);
+    g_rx_wait_on = false;
+    if (!fifo_read(pre)) { flush_rx(); return Rx::Fail; }   // a half-read frame leaves the FIFO misaligned
+    const unsigned tok = pre[0] & 0xE0;
+    if (tok != 0xE0 && tok != 0xC0 && tok != 0xA0) {   // not SOP, SOP' or SOP''
+        pdtrace::rx_bad(pre[0], pre[1], pre[2]);
+        flush_rx();
+        return Rx::Bad;
+    }
+    const std::uint16_t header = std::uint16_t(pre[1] | (pre[2] << 8));
+    const unsigned n = ((header >> 12) & 7) * 4 + 4;
+    if (!fifo_read({body.data(), n})) { flush_rx(); return Rx::Fail; }
+    if (!pd::frame_crc_ok(header, {body.data(), n})) {
+        pdtrace::rx_bad(pre[0], pre[1], pre[2]);
+        flush_rx();
+        if (g_rx_crc_bad < 65535) g_rx_crc_bad++;
+        if ((g_rx_crc_bad & (g_rx_crc_bad - 1)) == 0)   // the 1st, 2nd, 4th, 8th ...: a noisy line must not flood the log
+            K2LOG("[PD] rx CRC bad, frame dropped: header 0x%04X, %u objects (%u so far%s)\n", header, (header >> 12) & 7u, unsigned(g_rx_crc_bad),
+                  aged ? K2_P(", CRC_CHK never set") : "");
+        return Rx::Bad;
+    }
+    if (aged) {   // whole and good, yet CRC_CHK stayed clear: the gate would then cost every frame kRxWaitMs
+        if (g_rx_aged < 65535) g_rx_aged++;
+        if ((g_rx_aged & (g_rx_aged - 1)) == 0) K2LOG("[PD] rx frame good but CRC_CHK clear after %u ms (%u so far)\n", unsigned(kRxWaitMs), unsigned(g_rx_aged));
+    }
+    return Rx::Ok;
+}
 K2_HOT std::uint8_t tx_sop_token(std::span<const std::uint8_t> stream) {
     if (stream.size() >= 4 && stream[2] == 0x1B && stream[3] == 0x1B) return 0xC0;
     return 0xE0;
@@ -410,21 +459,13 @@ HeldRx g_rx_held;
 // Reads the FIFO's first frame: true when it is the SOP GoodCRC of `sent_id`; anything else is held for service() and
 // `peek` goes false, since nothing behind a held frame may be read before it.
 K2_HOT bool rx_ack_peek(std::uint8_t sent_id, bool& peek) {
-    std::uint8_t status1;
-    if (!rd_st1(status1) || (status1 & kRxEmpty)) return false;
-    peek = false;
     HeldRx f;
-    if (!fifo_read(f.pre)) { flush_rx(); return false; }   // a half-read frame leaves the FIFO misaligned
-    const unsigned tok = f.pre[0] & 0xE0;
-    if (tok != 0xE0 && tok != 0xC0 && tok != 0xA0) {
-        pdtrace::rx_bad(f.pre[0], f.pre[1], f.pre[2]);
-        flush_rx();
-        return false;
-    }
+    // Empty, still arriving (the peek stays armed for the next pass), or dropped: nothing to compare.
+    if (rx_take(f.pre, f.body) != Rx::Ok) return false;
+    peek = false;
     const std::uint16_t header = std::uint16_t(f.pre[1] | (f.pre[2] << 8));
     const unsigned num_do = (header >> 12) & 7;
-    if (!fifo_read({f.body.data(), num_do * 4 + 4})) { flush_rx(); return false; }
-    if (tok == 0xE0 && num_do == 0 && !(header & 0x8000) && (header & 0x1F) == pd::kCtlGoodCrc &&
+    if ((f.pre[0] & 0xE0) == 0xE0 && num_do == 0 && !(header & 0x8000) && (header & 0x1F) == pd::kCtlGoodCrc &&
         ((header >> 9) & 7) == sent_id) {
         pdtrace::rx(f.pre[0], header, {f.body.data(), 4});
         return true;
@@ -582,7 +623,7 @@ void write_sw1() {
 #endif
     wr(kControl1, ctl1());   // SOP' receive follows Auto-CRC (except while the spoof is armed)
 }
-K2_HOT void flush_rx() { wr(kControl1, ctl1()); g_rx_held.valid = false; }
+K2_HOT void flush_rx() { wr(kControl1, ctl1()); g_rx_held.valid = false; g_rx_wait_on = false; }
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
 K2_HOT void sync_role() { if (g_active_cc != 0 && dfp_now() != g_sw1_dfp) write_sw1(); }
@@ -1372,36 +1413,31 @@ K2_HOT void service() {
         }
 
         g_rx_nonempty = false;
+        bool deferred = false;   // a frame is still arriving: its INT_N edge (CRC good) or the next poll brings the next look
         for (int pkt = 0; pkt < 4; pkt++) {
             // A frame transmit() took out of the FIFO comes first (rx_ack_peek), then the FIFO.
             const bool held = g_rx_held.valid;
-            std::uint8_t status1;
-            if (!held && (!rd_st1(status1) || (status1 & kRxEmpty))) break;
-            g_rx_nonempty = true;
-            g_last_rx_ms = systick::millis();
-            std::uint32_t edge_us = 0;
-            if (pkt == 0) {
-                if (g_rxstamp.take(systick::micros(), edge_us)) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read
-                pdtrace::poll_gap();
-            }
-
             std::array<std::uint8_t, 3> pre;  // token, PD header
             std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
+            const Rx rx = held ? Rx::Ok : rx_take(pre, body);
+            if (rx == Rx::Empty) break;
+            g_rx_nonempty = true;
+            g_last_rx_ms = systick::millis();
+            if (rx == Rx::Wait) { deferred = true; break; }
+            std::uint32_t edge_us = 0;
+            if (pkt == 0) {
+                if (g_rxstamp.take(systick::micros(), edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
+                pdtrace::poll_gap();
+            }
+            if (rx != Rx::Ok) break;   // unreadable, or dropped with the FIFO (rx_take traced it)
             if (held) {
                 pre = g_rx_held.pre;
                 body = g_rx_held.body;
                 g_rx_held.valid = false;
-            } else if (!fifo_read(pre)) break;
-            const unsigned tok = pre[0] & 0xE0;
-            if (tok != 0xE0 && tok != 0xC0 && tok != 0xA0) {  // not SOP, SOP' or SOP''
-                pdtrace::rx_bad(pre[0], pre[1], pre[2]);
-                flush_rx();
-                break;
             }
             const std::uint16_t header = pre[1] | (pre[2] << 8);
             const unsigned num_do = (header >> 12) & 7;
 
-            if (!held && !fifo_read({body.data(), num_do * 4 + 4})) break;
             pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
             if (num_do == 0 && !(header & 0x8000) && (header & 0x1F) == pd::kCtlSoftReset) pdtrace::reset(pdtrace::ResetKind::SoftRx);
             clear_irqs();
@@ -1420,7 +1456,7 @@ K2_HOT void service() {
             handle_frame(sop_from_token(pre[0]), header, {body.data(), num_do * 4});
             sink().set_stamp_us(0);
         }
-        if (!g_irq && !g_rx_nonempty) break;
+        if (!g_irq && (!g_rx_nonempty || deferred)) break;
     }
     if (g_listen.running()) g_tx_allowed = false;   // the choke point stays shut: no sink engine runs, nothing is sent
     else if (g_active_cc != 0) active_tick();
