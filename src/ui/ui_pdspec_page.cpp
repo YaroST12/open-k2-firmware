@@ -11,6 +11,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/ui/charger_line.hpp"
+#include "k2/ui/run_layout.hpp"
 #include "k2/ui/pd_spec_session.hpp"
 #include "k2/ui/spec_row.hpp"
 #include "k2/ui/spec_text.hpp"
@@ -57,6 +58,9 @@ static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsCha
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 constexpr const char *kNotSaved = K2_P("Not saved to card");
 constexpr const char *kNoShare = K2_P("Too big to share");
+constexpr const char *kListFoot = K2_P("Other port in use?");
+static_assert(fits_px_p(kSmallAdvPx, kListFoot, kFooterTextPx), "the list-warning footer is wider than the footer line");
+static_assert(report_card::kWarnChars * kSmallAdvPx + 6 <= 208, "a warning line is wider than the body");
 static_assert(fits_px_p(kSmallAdvPx, kNoShare, kFooterTextPx), "the share footer is wider than the footer line");
 static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer is wider than the footer line");
 
@@ -172,7 +176,8 @@ void PdSpecPage::enter() {
     note_until_ = 0;
     res_sel_ = 0;
     const PdSpecSession &ss = session();
-    if (ss.running()) stage_ = Stage::Running;
+    if (ss.list_held()) stage_ = Stage::Warning;
+    else if (ss.running()) stage_ = Stage::Running;
     else if (ss.waiting()) stage_ = Stage::Waiting;
     else if (ss.result_ready() && ss.run_no() != ctx_.keep.pdspec.closed_run) {
         count();
@@ -187,7 +192,8 @@ void PdSpecPage::enter() {
 
 // Leaving the page gives up a wait (a run goes on without the page).
 void PdSpecPage::leave() {
-    if (session().waiting()) session().wait_abort();
+    if (session().list_held()) session().list_abort();   // gives the Rd back when the wait held it
+    else if (session().waiting()) session().wait_abort();
 }
 
 void PdSpecPage::draw_static() { invalidate(); }
@@ -208,7 +214,7 @@ void PdSpecPage::go(Stage s) {
     stage_ = s;
     laid_ = false;
     confirm_until_ = 0;
-    if (s == Stage::Results) res_sel_ = 0;
+    if (s == Stage::Results || s == Stage::Warning) res_sel_ = 0;
     if (s == Stage::Running || s == Stage::Waiting) {
         item_fam_ = item_no_ = 0xFF;
         clock_s_ = 0xFFFFFFFF;
@@ -288,6 +294,11 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         foot_text_.put(note_.view());
         return;
     }
+    if (stage_ == Stage::Warning) {
+        foot_tone_ = FooterTone::Caution;
+        foot_text_.put(kListFoot);
+        return;
+    }
     if (stage_ != Stage::Results) return;
     const auto st = static_cast<sc::Stop>(res_stop_);
     if (st != sc::Stop::Done && st != sc::Stop::Cancelled && st != sc::Stop::None) {
@@ -305,7 +316,7 @@ bool PdSpecPage::start_run() {
     PdSpecSession &ss = session();
     const sc::StartResult r = ss.start_waiting(0, ctx_.now);
     if (r == sc::StartResult::Ok) {
-        go(ss.running() ? Stage::Running : Stage::Waiting);
+        go(ss.list_held() ? Stage::Warning : ss.running() ? Stage::Running : Stage::Waiting);
         return true;
     }
     say(kRefusal[std::min<std::size_t>(static_cast<std::size_t>(r), std::size(kRefusal) - 1)], kCaution);
@@ -608,7 +619,11 @@ void PdSpecPage::paint_detail() {
 void PdSpecPage::update(uint32_t now_ms) {
     // The session decides Running and Waiting: a run started elsewhere (the remote, the shell) shows here, and its end opens the result.
     const PdSpecSession &ss = session();
-    if (ss.running() && stage_ != Stage::Running) {
+    if (ss.list_held()) {
+        if (stage_ != Stage::Warning) go(Stage::Warning);
+    } else if (stage_ == Stage::Warning && !ss.running() && !ss.waiting()) {   // cancelled elsewhere (the shell, the inline guard)
+        go(Stage::Review);
+    } else if (ss.running() && stage_ != Stage::Running) {
         go(Stage::Running);
     } else if (ss.waiting() && !ss.running() && stage_ != Stage::Waiting) {
         go(Stage::Waiting);
@@ -632,9 +647,20 @@ void PdSpecPage::update(uint32_t now_ms) {
     case Stage::Running: paint_running(now_ms); break;
     case Stage::Results: paint_results(); break;
     case Stage::Detail: paint_detail(); break;
+    case Stage::Warning: paint_warning(); break;
     }
     compose_footer(now_ms);
-    if (foot_tone_ == FooterTone::Caution || foot_tone_ == FooterTone::Error) {
+    if (stage_ == Stage::Warning && !foot_text_.view().empty()) {   // the rows repaint below the footer's place: a toast, as the charger test's
+        if (!foot_shown_) {
+            foot_shown_ = true;
+            ctx_.toast.show(foot_tone_, foot_text_.view(), ctx_.now);
+            if (ctx_.toast.erase_pending) {
+                erase_toast(ctx_.content);
+                ctx_.toast.erase_pending = false;
+                ctx_.rows.invalidate();
+            }
+        }
+    } else if (foot_tone_ == FooterTone::Caution || foot_tone_ == FooterTone::Error) {
         draw_footer_cached(ctx_.content, foot_tone_, foot_text_.view(), foot_);
         foot_shown_ = true;
     } else if (foot_shown_) {   // the line ended: lay the stage again over where it was
@@ -715,6 +741,61 @@ bool PdSpecPage::on_detail(Event e) {
     return false;
 }
 
+void PdSpecPage::warn_row_fn(void *, int index, bool, kit::RowSpec &out) {
+    out.text = index == 0 ? K2_PSV("Start anyway") : K2_PSV("Cancel");
+    if (index == 0) out.text_color = kCaution;
+}
+
+// The charger test's "List changed" warning: the alert band, power now against the card's last run, the first changed PDO, the two choices.
+void PdSpecPage::paint_warning() {
+    const Surface &c = ctx_.content;
+    if (!laid_) {
+        if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 44 + 1200, true)) return;
+        const report_card::ListWarn &w = session().list_warning();
+        char head[report_card::kWarnChars + 1], pair[report_card::kWarnChars + 1];
+        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        foot_.invalidate();   // the fill covers the footer's place
+        kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("List changed"));
+        gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, std::string_view(head, report_card::warn_head(w, head, sizeof head)), kText, kBg);
+        gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, std::string_view(pair, report_card::warn_pair(w, pair, sizeof pair)), kText, kBg);
+        ctx_.rows.init(c, runlay::kRefuseRowsY, &PdSpecPage::warn_row_fn, this);
+        ctx_.rows.restart();
+        ctx_.rows.invalidate();
+        laid_ = true;
+    }
+    ctx_.rows.set_count(2);
+    ctx_.rows.select(res_sel_);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
+}
+
+bool PdSpecPage::on_warning(Event e) {
+    PdSpecSession &ss = session();
+    switch (e.button) {
+    case Button::Minus:
+        if (res_sel_ > 0) res_sel_--;
+        return true;
+    case Button::Plus:
+        if (res_sel_ < 1) res_sel_++;
+        return true;
+    case Button::Back:
+        ss.list_abort();               // Rd back, nothing started
+        go(Stage::Review);
+        return true;
+    case Button::Ok:
+        if (res_sel_ != 0) {
+            ss.list_abort();
+            go(Stage::Review);
+        } else {
+            ss.list_continue(ctx_.now); // Start anyway: the run, or the wait for the charger
+            if (ss.running()) go(Stage::Running);
+            else if (ss.waiting()) go(Stage::Waiting);
+            else go(Stage::Review);     // it did not start: update() names the refusal
+        }
+        return true;
+    }
+    return false;
+}
+
 // Long OK on Results: the run as a PD Spec QR record (the Share view opens on top).
 bool PdSpecPage::share() {
     const std::size_t len = session().share_record(ctx_.ui->share_buffer());
@@ -751,6 +832,7 @@ bool PdSpecPage::on_event(Event e) {
         break;
     case Stage::Results: used = on_results(e); break;
     case Stage::Detail: used = on_detail(e); break;
+    case Stage::Warning: used = on_warning(e); break;
     }
     if (used) update(ctx_.now);
     return used;
@@ -776,6 +858,10 @@ Strip PdSpecPage::labels() const {
     case Stage::Detail:
         l = list_strip(l, res_sel_, kRows);
         l[Button::Ok] = sl::None;
+        break;
+    case Stage::Warning:
+        l = list_strip(l, res_sel_, 2);
+        l[Button::Ok] = res_sel_ == 0 ? sl::Start : sl::Cancel;
         break;
     }
     return l;

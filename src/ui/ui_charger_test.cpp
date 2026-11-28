@@ -847,6 +847,15 @@ report_card::ListTag live_list(std::uint8_t cls) {
     if (!caps.valid) return {};
     return report_card::make_list(std::span<const pd::Pdo>(&caps.pdos[0], caps.num_pdos), caps.num_pdos, cls);
 }
+// The identity decoded now names the charger (stable id), its list through cable class `cls` differs from what that charger's card ran on last:
+// `w` says how. False with no stable id (nothing to compare against), no caps, no earlier list of that class, or the same list.
+bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w) {
+    const auto id = live_card_identity();
+    if (id.sid == 0) return false;
+    const auto now = live_list(cls);
+    report_card::ListTag last;
+    return now.n != 0 && report_card::hw::last_list(id.sid, now.cls, last) && report_card::make_warn(last, now, w);
+}
 report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;
     if (!mfr.empty()) mfr[0] = 0;
@@ -1453,13 +1462,7 @@ void ChargerTestSession::launch() {
 }
 // The charger's list against what its card ran on last time (same stable id, same cable class). Only an identity already decoded
 // names the charger; with none known there is nothing to compare and the run starts (the card is found by its list then).
-bool ChargerTestSession::list_changed() {
-    const auto id = live_card_identity();
-    if (id.sid == 0) return false;
-    const auto now = live_list(provisional_cls());
-    report_card::ListTag last;
-    return now.n != 0 && report_card::hw::last_list(id.sid, now.cls, last) && report_card::make_warn(last, now, warn_);
-}
+bool ChargerTestSession::list_changed() { return live_list_changed(provisional_cls(), warn_); }
 // The cable class before the run: the armed identity (the built-in Xiaomi and OnePlus ones by id, any other a 5 A one) or what the
 // plug reads. save_card() takes the final one from the run's facts.
 uint8_t ChargerTestSession::provisional_cls() const {

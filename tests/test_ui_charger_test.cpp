@@ -7440,6 +7440,12 @@ static void test_start_warns_when_the_list_changed() {
     check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
     check_row_text(1, "Cancel", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
     dump_screen("list_warn");
+    for (int rot = 1; rot < 4; rot++) {   // the other three rotations (K2_DUMP renders)
+        ui.set_rotation(uint8_t(rot), t + 110); settle(ui, t + 110);
+        char nm[16]; std::snprintf(nm, sizeof nm, "list_warn_rot%d", rot);
+        dump_screen(nm);
+    }
+    ui.set_rotation(0, t + 120); settle(ui, t + 120);
     // BACK cancels: Review, the Rd given back, nothing run
     press(ui, Button::Back, t + 200);
     CHECK_EQ(ui.charger_test_stage(), 4);

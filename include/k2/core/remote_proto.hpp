@@ -972,7 +972,8 @@ constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 17, kPdSpecStartArgs = 
 constexpr size_t kPdSpecStartArgsX = 5;                  // the 1.4 form: op families flags families_hi cable
 constexpr uint16_t kPdSpecFamilyMaskX = 0x9FFF;          // pdspec::kFamAll (checked where the engine is seen)
 constexpr uint8_t kPdSpecFlagFull20 = 1 << 1;         // PPS 20 mV over the whole APDO window (pdspec::kOptFull20), not three windows
-constexpr uint8_t kPdSpecFlagMask = kPdFlagConfirm | kPdSpecFlagFull20;   // the start flags this protocol knows
+constexpr uint8_t kPdSpecFlagAnyList = 1 << 2;         // go past the list warning (the charger lists other PDOs than its card's last run); status flags bit2 = held there
+constexpr uint8_t kPdSpecFlagMask = kPdFlagConfirm | kPdSpecFlagFull20 | kPdSpecFlagAnyList;   // the start flags this protocol knows
 constexpr uint8_t kPdSpecFamilyMask = 0x3F;           // pdspec::kAllFamilies (six families; checked where the engine is seen)
 static_assert(5 + kPdSpecChunk <= kMaxRspPayload);
 // ---- end PD Spec Check ----

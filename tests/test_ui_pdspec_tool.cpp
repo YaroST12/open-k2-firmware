@@ -533,6 +533,98 @@ void test_last_result_row() {
 
 }  // namespace
 
+// ---- the list warning (START found the charger's list differing from its card's last run) ----------------------------------------------
+
+void set_known_charger() {
+    g_stub.vdm.identity.valid = true; g_stub.vdm.identity.vid = 0x2717; g_stub.vdm.identity.pid = 0x1234;
+    g_stub.ext.caps_ext.valid = true;
+}
+// A card with a PD Spec result for the charger (the fixture's 20 V 3 A list), then a new boot whose charger offers 20 V at 2.25 A.
+Ui &warn_scene(std::unique_ptr<Ui> &h, uint8_t rot) {
+    fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
+    {
+        std::unique_ptr<Ui> first; Ui &u = boot(first);
+        u.pd_spec().set_cable(sc::kPickOff);
+        CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
+        run(u, 600);
+        CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    }
+    fixture(); g_now = 1000; set_known_charger();
+    g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 225);
+    Ui &ui = boot(h);
+    ui.set_rotation(rot, g_now);
+    ui.pd_spec().set_cable(sc::kPickOff);
+    open(ui);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    settle(ui);
+    return ui;
+}
+
+void test_list_warning_stage() {
+    std::unique_ptr<Ui> h; Ui &ui = warn_scene(h, 0);
+    PdSpecPage &p = *ui.pd_spec_page();
+    CHECK_EQ(int(p.stage()), int(Stage::Warning));
+    CHECK_EQ(ui.pd_spec().list_held(), true);
+    CHECK_EQ(ui.pd_spec().running(), false);
+    CHECK_STR(ok_label(ui).c_str(), "Start");
+    CHECK_STR(foot(ui).c_str(), "Other port in use?");
+    run(ui, 3000);
+    CHECK_EQ(int(p.stage()), int(Stage::Warning));        // it waits for the user
+    press(ui, Button::Plus);
+    CHECK_STR(ok_label(ui).c_str(), "Cancel");
+    press(ui, Button::Ok);                                // Cancel: Review, nothing started
+    settle(ui);
+    CHECK_EQ(int(p.stage()), int(Stage::Review));
+    CHECK_EQ(ui.pd_spec().list_held(), false);
+    CHECK_EQ(ui.pd_spec().active(), false);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(p.stage()), int(Stage::Warning));
+    press(ui, Button::Back);                              // BACK cancels too
+    CHECK_EQ(int(p.stage()), int(Stage::Review));
+    CHECK_EQ(ui.pd_spec().active(), false);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(p.stage()), int(Stage::Warning));
+    ui.pd_spec().cancel();                                // stopped elsewhere (the remote): the page follows
+    run(ui, 100);
+    CHECK_EQ(int(p.stage()), int(Stage::Review));
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(p.stage()), int(Stage::Warning));
+    press(ui, Button::Ok);                                // Start anyway: the run
+    run(ui, 300);
+    CHECK_EQ(int(p.stage()), int(Stage::Running));
+    CHECK_EQ(ui.pd_spec().running(), true);
+    CHECK_STR(back_label(ui).c_str(), "Stop");
+    press(ui, Button::Back);
+    for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+    // leaving the page while it holds gives the START up
+    run(ui, 400);
+    press(ui, Button::Back);
+    run(ui, 100);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(p.stage()), int(Stage::Warning));
+    ui.goto_page(uint8_t(Page::Lines), g_now);
+    run(ui, 100);
+    CHECK_EQ(ui.pd_spec().list_held(), false);
+    CHECK_EQ(ui.pd_spec().active(), false);
+}
+
+// The warning in four rotations (K2_DUMP): the alert band, the two lines and the two choices.
+void test_dump_list_warning() {
+    if (!std::getenv("K2_DUMP")) return;
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        std::unique_ptr<Ui> h; Ui &ui = warn_scene(h, rot);
+        settle(ui); dump("list_warn", rot);
+        press(ui, Button::Plus);
+        settle(ui); dump("list_warn_cancel", rot);
+    }
+}
+
 int main() {
     test_dump_last_result();
     test_dump_renders();
@@ -550,5 +642,7 @@ int main() {
     test_run_from_elsewhere();
     test_refuses_while_busy();
     test_last_result_row();
+    test_list_warning_stage();
+    test_dump_list_warning();
     return test_report("test_ui_pdspec_tool");
 }

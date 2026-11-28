@@ -981,6 +981,153 @@ void test_cold_wait_has_no_wake() {
     CHECK_EQ(g_stub.ra_on, false);
 }
 
+// ---- the list warning (a charger whose list differs from its card's last run holds START) -------------------------------------------
+
+// The charger's 20 V object at `ma` (a second device took power: 3 A became 2.25 A).
+void set_20v(std::uint32_t ma) { g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | (ma / 10)); }
+// A run that ends at once (the fixture has no PPS) and saves its card.
+void run_and_save(Ui &ui, PdSpecSession &s, bool go_on_past_warning) {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    if (go_on_past_warning) {
+        CHECK_EQ(s.list_held(), true);
+        s.list_continue(g_now);
+    } else {
+        CHECK_EQ(int(s.start_waiting(pps, g_now)), int(sc::StartResult::Ok));
+    }
+    for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
+    run(ui, 400);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+}
+
+// The direct START (the charger is up, no spoof): the same list goes on, a changed list holds before anything is taken, Cancel starts
+// nothing, Start anyway runs and its result joins the card as a second list, and the remote's any-list goes past.
+void test_start_warns_when_the_list_changed() {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    std::array<std::uint16_t, 8> nums{};
+    fixture(); stub_cards_reset(); set_known_charger(); g_now = 1000;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickOff);
+    run_and_save(ui, s, false);                                        // nothing known of this charger yet: no warning
+    CHECK_EQ(report_card::hw::all_numbers(nums), 1u);
+    h.reset();
+    fixture(); set_known_charger(); g_now = 1000;
+    Ui &ui2 = boot(h);
+    PdSpecSession &s2 = ui2.pd_spec();
+    s2.set_cable(sc::kPickOff);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // the same list: straight on
+    CHECK_EQ(s2.list_held(), false);
+    CHECK_EQ(s2.running(), true);
+    run(ui2, 1000);
+    s2.cancel();
+    finish(ui2);
+    set_20v(2250);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // a changed list: held, nothing taken
+    CHECK_EQ(s2.list_held(), true);
+    CHECK_EQ(s2.running(), false);
+    CHECK_EQ(s2.waiting(), false);
+    CHECK_EQ(s2.active(), true);
+    CHECK_EQ(s2.list_warning().now_w, 45);   // 5 V 3 A, 9 V 3 A, 15 V 3 A, 20 V 2.25 A
+    CHECK_EQ(s2.list_warning().last_w, 60);
+    CHECK_EQ(g_stub.requests, 0);
+    CHECK_EQ(g_stub.hard_resets, 0);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Running));   // the hold owns the session
+    {
+        const PdSpecSession::Status w = s2.status(g_now);
+        CHECK_EQ(int(w.state), int(PdSpecSession::State::Idle));
+        CHECK_EQ(int(w.flags), 6);                                      // waiting + held at the list warning
+    }
+    run(ui2, 500);
+    CHECK_EQ(s2.list_held(), true);
+    s2.list_abort();                                                   // Cancel: nothing started
+    CHECK_EQ(s2.list_held(), false);
+    CHECK_EQ(s2.active(), false);
+    CHECK_EQ(g_stub.requests, 0);
+    CHECK_EQ(int(s2.status(g_now).flags), 0);
+    // Start anyway: the run, its result a second list on the same card
+    CHECK_EQ(int(s2.start_waiting(pps, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), true);
+    run_and_save(ui2, s2, true);
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+    CHECK_EQ(report_card::hw::all_numbers(nums), 2u);
+    // the last list is now 2.25 A: it goes on; the 3 A list warns again, and the any-list flag goes past that START only
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), false);
+    s2.cancel();
+    finish(ui2);
+    set_20v(3000);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), true);
+    s2.cancel();                                                       // the page's BACK, the remote's stop: the same as Cancel
+    CHECK_EQ(s2.list_held(), false);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now, 0, true)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), false);
+    CHECK_EQ(s2.running(), true);
+    s2.cancel();
+    finish(ui2);                                                       // (cancelled: nothing saved, the card's last list is still 2.25 A)
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), true);                                    // the flag was for that START only
+    s2.list_abort();
+    // a load that latches during the warning starts nothing
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), true);
+    g_stub.inl = true; g_stub.link_inline = true; g_stub.pm.vbus_mv = 3000; g_stub.pm.current_ma = 500;   // a live sink: the link latches it
+    run(ui2, 100);
+    CHECK_EQ(s2.list_held(), false);
+    CHECK_EQ(s2.running(), false);
+}
+
+// The cold or warm re-attach START waits first: the hold comes after the caps arrive, with the Rd and the run owner still on, and Cancel
+// gives them back.
+void test_wait_start_holds_after_the_caps() {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    warm_fixture(); stub_cards_reset(); set_known_charger(); g_now = 1000;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(pps, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.waiting(), true);
+    run(ui, 4000);
+    for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
+    run(ui, 400);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));          // the first run: nothing to compare with
+    h.reset();
+    warm_fixture(); set_known_charger(); g_now = 1000; set_20v(2250);
+    Ui &ui2 = boot(h);
+    PdSpecSession &s2 = ui2.pd_spec();
+    s2.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.waiting(), true);
+    run(ui2, 4000);
+    CHECK_EQ(s2.list_held(), true);                                    // the caps came: the list differs
+    CHECK_EQ(s2.waiting(), false);
+    CHECK_EQ(s2.running(), false);
+    run(ui2, 1500);
+    CHECK_EQ(s2.list_held(), true);
+    CHECK_EQ(g_stub.rd_run, true);                                     // the Rd and the owner stay while the user decides
+    CHECK_EQ(g_stub.run_owner, true);
+    CHECK_EQ(int(s2.status(g_now).flags), 6);
+    s2.list_abort();
+    CHECK_EQ(s2.list_held(), false);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    run(ui2, 500);
+    CHECK_EQ(s2.running(), false);
+    // again, and Start anyway: the run goes on from the held caps
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui2, 4000);
+    CHECK_EQ(s2.list_held(), true);
+    s2.list_continue(g_now);
+    CHECK_EQ(s2.list_held(), false);
+    run(ui2, 500);
+    CHECK_EQ(s2.running(), true);
+    s2.cancel();
+    finish(ui2);
+    CHECK_EQ(g_stub.rd_run, false);
+}
+
 int main() {
     test_warm_start_presents_the_cable();
     test_warm_wait_abort_gives_back();
@@ -1008,5 +1155,7 @@ int main() {
     test_back_in_a_dark_wait_reattaches_plainly();
     test_dark_gap_yields_to_a_new_owner_and_to_inline();
     test_cold_wait_has_no_wake();
+    test_start_warns_when_the_list_changed();
+    test_wait_start_holds_after_the_caps();
     return test_report("test_ui_pdspec_session");
 }

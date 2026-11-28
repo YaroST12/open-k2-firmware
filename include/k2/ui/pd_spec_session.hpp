@@ -54,7 +54,14 @@ public:
     // The tool's START. A charger already up (caps read) is start(); with nothing on the line it presents the Rd and waits for VBUS and
     // the caps as the charger test's Waiting does (waiting() until the run starts or the wait gave up; last_start() then names why),
     // then starts. Ok = running or waiting. cancel() / wait_abort() end a wait with nothing started: the Rd goes back.
-    pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
+    // A charger whose list differs from its card's last one (same cable class) is not started: the session holds with the Rd, the cable and the
+    // run ownership kept (list_held()), list_warning() says what changed, and list_continue() (Start anyway) / list_abort() (Cancel, cancel(),
+    // the page's BACK) answer it. `any_list` goes past the warning for this START.
+    pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0, bool any_list = false);
+    bool list_held() const { return warn_hold_; }
+    const report_card::ListWarn& list_warning() const { return warn_; }
+    void list_continue(std::uint32_t now_ms);
+    void list_abort();
     // The cable the next run presents (pdspec::kPick*: Off, 3 A, 5 A, EPR, a vendor's identity; 0 = EPR). A spoof choice is armed through
     // the charger test's own path (CableIdentityList::present) at the START and taken off at the end of the run.
     void set_cable(std::uint8_t pick) { cable_pick_ = pick; }
@@ -74,7 +81,7 @@ public:
     [[gnu::noinline]] void poll(std::uint32_t now_ms);
 
     bool running() const { return engine_ && engine_->running(); }
-    bool active() const { return running() || waiting_; }
+    bool active() const { return running() || waiting_ || warn_hold_; }
     // A finished run whose result the tool page can show (not a dropped one).
     bool result_ready() const { return engine_ && engine_->finished(); }
     bool self_supplied() const;   // the K2 is fed by the source under test (a run is refused)
@@ -166,6 +173,9 @@ private:
     enum class Wake : std::uint8_t { None, Gap, Plain, Cable };
     void wake_plain(std::uint32_t now);
     bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
+    bool list_hold(std::uint8_t cls, bool go_on, std::uint16_t families, std::uint8_t opts, bool after_wait);   // the list check before a start: true = held, nothing starts
+    void wait_release();                      // the wait's (or the hold's) claims go: run owner, Rd, cable, a dark source re-attached
+    void wait_refused();                      // the start after a wait was refused: give the line back
     void wait_give_up_up();                   // a warm wait that ended refused while the source it disturbed is up: Ra off, Rd and contract kept
     bool cable_read_poll(std::uint32_t now);  // true = the window is over, the wait goes on
     void cable_refused();
@@ -188,6 +198,8 @@ private:
     std::uint16_t run_no_ K2_BSS_INIT(0);
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
+    bool warn_hold_ K2_BSS_INIT(false), warn_wait_ K2_BSS_INIT(false), list_ok_ K2_BSS_INIT(false);   // the list warning holds / it came after a wait (the Rd is ours) / go past it
+    report_card::ListWarn warn_ K2_BSS_ZERO;                                                          // what differs (12 B)
     bool wait_blink_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it dark) / the wake went out
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     Wake wake_ K2_BSS_INIT(Wake::None);

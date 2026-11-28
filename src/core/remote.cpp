@@ -1623,8 +1623,8 @@ remote::Status Remote::pdspec_start(const remote::PdSpecStart &s) {
     ui_.pd_spec().set_cable(s.cable);
     // The device START's own path: a spoof pick re-attaches a warm source through the Ra mode and a cold charger gets the Rd and a wait for
     // its caps (status flags bit1 while it lasts; the start byte names a refusal once it is over).
-    const pdspec::StartResult r =
-        ui_.pd_spec().start_waiting(s.families, systick::millis(), (s.flags & remote::kPdSpecFlagFull20) ? pdspec::kOptFull20 : 0);
+    const pdspec::StartResult r = ui_.pd_spec().start_waiting(s.families, systick::millis(), (s.flags & remote::kPdSpecFlagFull20) ? pdspec::kOptFull20 : 0,
+                                                              (s.flags & remote::kPdSpecFlagAnyList) != 0);
     return r == pdspec::StartResult::Busy ? remote::Status::Busy : remote::Status::Ok;
 }
 

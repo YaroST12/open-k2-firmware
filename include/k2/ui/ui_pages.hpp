@@ -314,6 +314,9 @@ report_card::Identity live_card_identity(std::span<char> mfr = {});
 std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid);
 // The list the link holds now (the sources' PDOs as a card compares them), seen through cable class `cls`.
 report_card::ListTag live_list(std::uint8_t cls);
+// True when the charger the link holds (a decoded identity) lists other PDOs than its card's last list of cable class `cls`; `w` then says how.
+// The charger test's START and the PD Spec tool's START both warn on it.
+bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w);
 
 // The charger test, resident half: the runner, the options, the wizard stage and cursor, the journal, the Ra guard, the
 // identity a run presents and the results of the last run. It lives in Ui for as long as the K2 runs, so a run keeps going
