@@ -35,6 +35,7 @@
 #include "k2/drivers/pin_mark.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/power_calc.hpp"
+#include "k2/pd/pd_crc.hpp"
 #include "k2/drivers/regs.hpp"
 #include "k2/drivers/systick.hpp"
 
@@ -286,7 +287,10 @@ bool charger_send(std::uint8_t type, std::span<const std::uint8_t> data) {
     c.msg_id = (c.msg_id + 1) & 7;
     std::vector<std::uint8_t> f{0xE0, std::uint8_t(h), std::uint8_t(h >> 8)};
     f.insert(f.end(), data.begin(), data.end());
-    f.insert(f.end(), 4, 0);   // CRC: the chip checks it, the driver does not read it
+    std::uint32_t crc = 0xFFFFFFFFu;   // the frame check sequence the driver checks (pd_crc.hpp)
+    for (std::size_t i = 1; i < f.size(); i++) crc = k2::pd::crc32_step(crc, f[i]);
+    crc = ~crc;
+    for (int i = 0; i < 4; i++) f.push_back(std::uint8_t(crc >> (8 * i)));
     return k2_receives(f);
 }
 bool charger_ctl(std::uint8_t type) { return charger_send(type, {}); }
@@ -525,7 +529,7 @@ std::uint8_t status0() {
     const int mv = meas ? line_level(meas, world_now()) : 0;
     const std::uint8_t bc = mv < 200 ? 0 : mv < 660 ? 1 : mv < 1230 ? 2 : 3;
     const bool comp = mv > (S->reg[kMeasure] & 0x3F) * 42;
-    return std::uint8_t(bc | (comp ? 0x20 : 0));   // VBUSOK reads 0 on this board (fusb302.cpp), ACTIVITY / CRC_CHK not modelled
+    return std::uint8_t(bc | (comp ? 0x20 : 0) | 0x10);   // VBUSOK reads 0 on this board (fusb302.cpp); frames arrive whole, so CRC_CHK reads set
 }
 
 // TX_START: the token stream since the last start is one message (SOP tokens, PACKSYM | n and n bytes, JAM_CRC, EOP, TXOFF).
