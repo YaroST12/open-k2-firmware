@@ -95,6 +95,11 @@ bool silent_caps_only_now() {
 }
 }  // namespace link
 
+// A dark source the wake brought back (ra_dark): caps, VBUS and the 5 V contract as before the Ra blink. Shared by the fusb302 and rescan stubs.
+static void ra_source_back() {
+    g_stub.ra_back = false; g_stub.caps = g_stub.ra_held_caps; g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
+    g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1;
+}
 #ifndef K2_WORLD_STUBS
 namespace fusb302 {
 const pd::SourceCaps& caps() { return g_stub.caps; }
@@ -187,10 +192,7 @@ bool rd_for_run(bool on) {
     if (on) g_stub.run_left = false;
     if (!on) ra_set(false);   // the Ra mode goes with the run, as in src/drivers/fusb302.cpp
     set_rd(on);
-    if (on && g_stub.ra_back) {   // the detached source sees the Rd again and announces itself
-        g_stub.ra_back = false; g_stub.caps = g_stub.ra_held_caps; g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
-        g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1;
-    }
+    if (on && g_stub.ra_back && !g_stub.ra_dark) ra_source_back();   // the detached source sees the Rd again and announces itself
     return true;
 }
 void rd_for_run_pause() { set_rd(false); g_stub.rd_pauses++; }   // keeps the Ra mode, like the firmware's pause
@@ -206,6 +208,7 @@ void unit_detach() {
 }
 void unit_attach(bool legacy) {
     if (!g_stub.inl) set_rd(true);
+    if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_on) { g_stub.ra_wakes++; ra_source_back(); }   // a plain Rd attach wakes the dark source
     g_stub.unit_attaches++; g_stub.legacy_attach = legacy;
     if (g_stub.model_units) {
         g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
@@ -398,6 +401,7 @@ namespace rescan {
 // sink, the link and the marker: tests/test_rescan_bridge.cpp).
 Result request() {
     g_stub.rescan_requests++;
+    if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_deaf) { g_stub.ra_wakes++; ra_source_back(); }   // the CC cycle wakes the dark source
     if (g_stub.rescan_result == Result::Passive || g_stub.rescan_result == Result::Cycled) g_stub.rescans++;
     return g_stub.rescan_result;
 }

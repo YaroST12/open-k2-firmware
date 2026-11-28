@@ -590,7 +590,8 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     CHECK_EQ(int(st.flags), 0);
     CHECK_COND(st.start != int(sc::StartResult::Ok));
     CHECK_EQ(g_stub.ra_on, false);
-    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.rd_run, true);    // a re-attach that found nothing back leaves the K2's plain Rd (what `pd attach` presents), no Ra
+    CHECK_EQ(g_stub.unit_attaches, 1);
     CHECK_EQ(g_stub.run_owner, false);
     CHECK_EQ(emk_spoof::active(), false);
     CHECK_EQ(g_stub.force_line, 0);
@@ -601,6 +602,113 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     CHECK_EQ(int(w.flags), 2);
     CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
     s.cancel();
+}
+
+// A source that stays dark after the Ra blink (a power bank, hardware 2026-11-28) is woken by the wait itself, once, the Ra mode and
+// the spoof untouched; the run then starts and records the presented cable.
+void test_warm_wait_wakes_a_dark_source() {
+    warm_fixture();
+    g_stub.ra_dark = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(g_stub.ra_detaches, 1);
+    run(ui, 1000);   // dark, nothing to wake yet
+    CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(int(s.status(g_now).flags & 2), 2);   // "waiting for the charger", device and remote alike
+    CHECK_EQ(g_stub.pm.vbus_mv, 0);
+    CHECK_EQ(g_stub.rescan_requests, 0);
+    run(ui, 800);    // kStartWakeAfterMs: the wake goes out
+    CHECK_EQ(g_stub.rescan_requests, 1);
+    CHECK_EQ(g_stub.ra_wakes, 1);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(emk_spoof::active(), true);
+    run(ui, 4000);
+    CHECK_EQ(g_stub.rescan_requests, 1);   // once
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_on, true);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableEpr);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(emk_spoof::active(), false);
+}
+
+// A source that never answers the wake: the wait gives up as long as before, then the K2 re-attaches plainly (one Rd, no Ra, the
+// forced line and the run's claims gone) and the source is back on, not left dark with both CCs at its Rp.
+void test_dark_source_gives_up_and_is_reattached_plainly() {
+    warm_fixture();
+    g_stub.ra_dark = g_stub.ra_deaf = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 3000);
+    CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(g_stub.rescan_requests, 1);
+    CHECK_EQ(g_stub.ra_wakes, 0);   // the CC cycle did nothing
+    CHECK_EQ(ui.wake_source(), false);      // the page's own wake stays refused during the wait: only the owner seam goes through
+    CHECK_EQ(g_stub.rescan_requests, 1);
+    run(ui, 20000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), false);
+    CHECK_EQ(g_stub.rescan_requests, 1);   // one wake per wait, not one per window
+    const PdSpecSession::Status st = s.status(g_now);
+    CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
+    CHECK_EQ(int(st.flags), 0);
+    CHECK_EQ(int(st.start), int(sc::StartResult::NoCaps));
+    CHECK_EQ(g_stub.unit_attaches, 1);
+    CHECK_EQ(g_stub.ra_wakes, 1);          // the plain attach woke it
+    CHECK_EQ(g_stub.pm.vbus_mv, 5000);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, true);         // one Rd
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.ra_run, false);
+}
+
+// BACK while the re-attached source is still dark: the cleanup gives the Ra mode and the forced line back and leaves the plain Rd that wakes it
+// (the same end as the give-up); with the source back already BACK ends with the Rd off, as test_warm_wait_abort_gives_back checks.
+void test_back_in_a_dark_wait_reattaches_plainly() {
+    warm_fixture();
+    g_stub.ra_dark = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 500);
+    CHECK_EQ(g_stub.pm.vbus_mv, 0);
+    s.cancel();
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(g_stub.unit_attaches, 1);
+    CHECK_EQ(g_stub.pm.vbus_mv, 5000);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, true);
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.ra_run, false);
+    CHECK_EQ(ui.pdspec_active(), false);
+}
+
+// A cold START (nothing was attached, the K2 darkened nothing) gets no wake, and its give-up stays as it was: Rd off.
+void test_cold_wait_has_no_wake() {
+    fixture();
+    g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 25000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(g_stub.rescan_requests, 0);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.ra_on, false);
 }
 
 int main() {
@@ -619,5 +727,9 @@ int main() {
     test_start_alone_with_a_spoof_does_not_detach();
     test_unplug_mid_run_frees_the_line();
     test_wait_gives_up_and_the_start_byte_resets();
+    test_warm_wait_wakes_a_dark_source();
+    test_dark_source_gives_up_and_is_reattached_plainly();
+    test_back_in_a_dark_wait_reattaches_plainly();
+    test_cold_wait_has_no_wake();
     return test_report("test_ui_pdspec_session");
 }

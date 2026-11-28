@@ -1714,17 +1714,16 @@ void Ui::refresh_action_views(uint32_t now_ms) {
     else if (menu() == Menu::Emarker) top_as<EmarkerPage>().update(now_ms);
 }
 
-bool Ui::wake_source() {
-    if (ports_busy()) return false;
-    pd::set_fake(0);   // as rescan_source: a press drops a debug / forced link first
-    link_.clear_force();
+bool Ui::wake_source(bool run_owner) {
+    if (ports_busy() && !run_owner) return false;
+    if (!run_owner) { pd::set_fake(0); link_.clear_force(); }   // as rescan_source: a press drops a debug / forced link first
     const bool dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
-    if (dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&
+    if (!run_owner && dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&
         fusb302::reread_start(pd::kRereadDefault)) {
         if (!survey::running()) survey::on_refresh(rescan::Result::Cycled, false);   // the woken attach is a new session: the survey starts clean
         return true;
     }
-    return rescan_source();
+    return rescan_source(run_owner);
 }
 
 void Ui::hr_recover_poll(uint32_t now_ms) {
@@ -1734,14 +1733,14 @@ void Ui::hr_recover_poll(uint32_t now_ms) {
     (void)wake_source();
 }
 
-bool Ui::rescan_source() {
-    if (ports_busy()) return false;
-    pd::set_fake(0);
-    link_.clear_force();
+bool Ui::rescan_source(bool run_owner) {
+    if (ports_busy() && !run_owner) return false;
+    if (!run_owner) { pd::set_fake(0); link_.clear_force(); }
     // core/rescan.cpp decides: passive inline, a Get_Source_Cap on a live contract, else the CC cycle (bridged by the Rescan
     // marker on a K2 that lives on the charger). Busy = a negotiation is in flight: nothing happened.
     // The survey (core/survey.cpp) runs from the same press: the questions the page cannot answer from what it heard. A survey
     // still reading owns the sink's gate, so a second press waits for it.
+    if (run_owner) return rescan::request() != rescan::Result::Busy;   // the PD Spec wait's wake: nothing reads the source yet
     const bool reading = survey::running();
     const rescan::Result res = reading ? rescan::Result::Busy : rescan::request();
     if (!reading) survey::on_refresh(res, false);   // ports_busy() was refused above: no charger test

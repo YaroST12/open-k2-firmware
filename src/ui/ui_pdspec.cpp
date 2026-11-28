@@ -312,7 +312,8 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
     wait_.begin(now_ms);
     wait_t0_ = now_ms;
     wait_slow_ = now_ms - pd::kStartWaitSlowMs;   // the first attach scan is due at once
-    wait_retry_ = wait_paused_ = false;
+    wait_retry_ = wait_paused_ = wait_woken_ = false;
+    wait_blink_ = !cold;   // the Ra mode just detached a live source: some (power banks) stay dark until woken
     wait_total_ = fusb302::caps().active_cc ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
     wait_families_ = families;
     wait_opts_ = opts;
@@ -329,6 +330,18 @@ void PdSpecSession::wait_abort() {
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
     drop_cable();
+    reattach_if_dark();   // BACK after the blink: the source the K2 took dark is not left dark either
+}
+
+// The warm re-attach took a live source dark and a wait that ended (gave up, BACK) never saw it come back: leave the K2 as `pd attach`
+// leaves a dark port, one plain Rd and no Ra (the run's claims are already gone), so the source wakes. Rd off left both CCs at the
+// source's Rp and the source dark (hardware 2026-11-28). A source that is back, a cold wait and a load (inline) change nothing.
+void PdSpecSession::reattach_if_dark() {
+    const bool dark = wait_blink_ && !ctx_.inline_mode && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv;
+    wait_blink_ = false;
+    if (!dark) return;
+    K2LOG("[PDSPEC] source left dark: plain Rd attach\n");
+    fusb302::unit_attach(false);
 }
 
 namespace {
@@ -361,6 +374,15 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             if (pd::start_wait_slow_due(now, wait_slow_)) { fusb302::attach_scan(); wait_slow_ = now; }
             const auto& caps = fusb302::caps();
             st = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
+            // The warm re-attach switched the source off and it does not come back by itself (a power bank, hardware 2026-11-28): one wake
+            // through the owner's seam of the page's Refresh (the CC cycle, Ra and spoof untouched, so it reads the cable on the new attach).
+            if (st == State::Waiting && wait_blink_ && !wait_woken_ && ctx_.vbus_fast_mv < pd::kStartVbusMv && !caps.valid &&
+                now - wait_t0_ >= pd::kStartWakeAfterMs) {
+                if (ctx_.ui->wake_source(true)) {   // a refused one (the rescan is busy) is tried again on the next poll
+                    wait_woken_ = true;
+                    K2LOG("[PDSPEC] source dark after the re-attach (VBUS %d mV): waking it\n", int(ctx_.vbus_fast_mv));
+                }
+            }
             if (st == State::TimedOut && !wait_retry_) {   // a charger that reset right after the Rd gets one more attach
                 fusb302::rd_for_run_pause();
                 wait_retry_ = wait_paused_ = true;
@@ -382,6 +404,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         fusb302::set_run_owner(false);
         fusb302::rd_for_run(false);
         drop_cable();
+        reattach_if_dark();   // any ending with the source still dark (the helper checks)
     }
 }
 

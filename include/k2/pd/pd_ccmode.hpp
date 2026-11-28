@@ -123,6 +123,7 @@ constexpr bool start_wait_vbus_due(std::uint32_t now, std::uint32_t last_ms, std
     return vbus_mv < kStartVbusMv && start_wait_slow_due(now, last_ms);
 }
 
+inline constexpr std::uint32_t kStartWakeAfterMs = 1500;   // a PD Spec wait that took the source dark (the warm re-attach) wakes it once if VBUS is still down this long after
 inline constexpr std::uint32_t kStartVbusAttachedWaitMs = 10000;  // a charger is attached (Rp seen) but still silent: C135 after a hard reset at the Rd, 2026-11-03
 
 // Wait for the source after Rd went on: VBUS up (kStartVbusMv), then the Source_Capabilities (the run's confirmation
