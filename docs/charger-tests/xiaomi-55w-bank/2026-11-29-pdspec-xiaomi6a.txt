@@ -1,0 +1,94 @@
+# PD Spec, firmware 1.3.0-435-ad99b78c, top port, --cable vendor:2 (Xiaomi 6A spoof + cable auth key 7)
+PD Spec Check finished: VBUS over the limit; 254 s
+score 1259 (penalty, 0 = ideal; weights provisional, see docs/PD_SPEC_CHECK.md)  pass 18  fail 2  skip 25  unverified 3
+families: all; cable: unset; source revision: 3.0; notes 2
+  Caps     pass 1  fail 0  skip 2  note 0  penalty 0   
+  Fixed    pass 8  fail 1  skip 0  note 0  penalty 11   worst VBUS start: 21.7 ms
+  PPS      pass 7  fail 1  skip 1  note 0  penalty 1248 worst PPS PS_RDY: 45.6 ms
+  AVS      pass 0  fail 0  skip 7  note 0  penalty 0   
+  Timeout  pass 1  fail 0  skip 1  note 0  penalty 0   
+  Reset    pass 1  fail 0  skip 7  note 0  penalty 0   
+  EPR AVS  pass 0  fail 0  skip 7  note 0  penalty 0   
+caps note (advisory, no verdict): PPS without AVS: allowed before PD R3.3
+checks:
+  accept_time     pass       worst 11.2 ms     limit <= 17.0 ms             n 648 fails 0   at APDO 7 500 mV down to 19.5 V
+  ps_rdy_time     pass       worst 186.6 ms    limit <= 325.0 ms            n 20  fails 0   at PDO 1 to 5
+  src_start       fail       worst 21.7 ms     limit >= 25.0 ms             n 20  fails 11  at PDO 3 to 1  penalty 11
+  ps_rdy_early    pass       worst 5.065 V     limit <= 5.250 V             n 10  fails 0   at PDO 5 to 1
+  ps_rdy_low      pass       worst 8.980 V     limit >= 8.550 V             n 10  fails 0   at PDO 1 to 2
+  rise_time       pass       worst 162.1 ms    limit <= 310.0 ms            n 10  fails 0   at PDO 1 to 5
+  fall_time       pass       worst 97.1 ms     limit <= 310.0 ms            n 10  fails 0   at PDO 5 to 1
+  overshoot       pass       worst 4.983 V     limit >= 4.250 V             n 20  fails 0   at PDO 2 to 1
+  accuracy        pass       worst 5.063 V     limit 4.750 V .. 5.250 V     n 20  fails 0   at PDO 2 to 1
+  pps_monotonic   pass       worst -0.005 V    limit >= -0.008 V            n 618 fails 0   at APDO 7 20 mV up to 19.9 V
+  pps_accuracy    pass       worst 4.963 V     limit 4.826 V .. 5.334 V     n 628 fails 0   at APDO 6 20 mV down to 5.0 V
+  pps_settle      unverified worst 27.1 ms     limit <= 25.0 ms             n 120 fails 20  at APDO 6 20 mV up to 5.1 V
+  pps_keepalive   pass       worst 13913 ms    limit 12000 ms .. 15000 ms   n 1   fails 0   at PDO 6
+  epr_keepalive   skip       no EPR
+  hr_safe0v       skip       run stopped
+  hr_recover      skip       run stopped
+  hr_turn_on      skip       run stopped
+  hr_caps         skip       run stopped
+  detach_safe0v   skip       not reached
+  reattach        skip       not reached
+  source_reset    pass       worst 0           limit <= 0                   n 1   fails 0   at the source
+  pps_band        pass       worst 25.0 ms     limit <= 25.0 ms             n 508 fails 0   at APDO 6 500 mV up to 6.5 V
+  pps_ps_rdy      fail       worst 45.6 ms     limit <= 27.0 ms             n 628 fails 624 at APDO 7 100 mV up to 8.8 V  penalty 1248
+  pps_overshoot   pass       worst 4.933 V     limit >= 4.707 V             n 628 fails 0   at APDO 6 20 mV down to 5.0 V
+  pps_transient   pass       worst 0.0 ms      limit <= 150.0 ms            n 628 fails 0   at APDO 6 20 mV up to 5.0 V
+  pps_status      pass       worst clean       limit <= 0                   n 16  fails 0   at APDO 6 20 mV up to 11.0 V
+  pps_status_time skip       no data
+  avs_monotonic   skip       no AVS
+  avs_accuracy    skip       no AVS
+  avs_band        skip       no AVS
+  avs_ps_rdy      skip       no AVS
+  avs_overshoot   skip       no AVS
+  avs_transient   skip       no AVS
+  reattach_caps   skip       not reached
+  pps_track       pass       worst 0.025 V     limit <= 0.070 V             n 306 fails 0   at APDO 7 20 mV up to 19.9 V
+  avs_track       skip       no AVS
+  pdo_order       pass       worst in order    limit AVS: fail if R3.2      n 1   fails 0   at the source
+  pdp_fixed       unverified worst max I want 2.25A limit PDP 50W, ext           n 1   fails 0   at PDO 5
+  pdp_avs         skip       no AVS
+  pdp_pps         unverified worst max I want 2.5A limit PDP 50W, ext           n 1   fails 0   at PDO 7
+  pdp_epr         skip       no EPR
+  eavs_monotonic  skip       no EPR proof
+  eavs_accuracy   skip       no EPR proof
+  eavs_band       skip       no EPR proof
+  eavs_ps_rdy     skip       no EPR proof
+  eavs_overshoot  skip       no EPR proof
+  eavs_transient  skip       no EPR proof
+  eavs_track      skip       no EPR proof
+timers: PPS timeout 13913 ms, EPR timeout -; Hard Reset from 0 mV: off -, dark -, on -, caps -; detach from 0 mV: off -, back -; poll gap 27 ms
+transitions (ms from Accept; mV):
+  from to  accept psrdy start  band  psrdy_mv peak_mv final_mv gap  flags
+     1  2     9.3    76    24    57     8980    8985     8973    3  
+     2  1     9.3    61    23    41     5059    4983     5063    3  
+     1  3     9.3   106    30    85    11993   11999    11987    3  
+     3  1    11.1    74    21    53     5063    5050     5063    3  
+     1  4     9.3   137    36   117    14998   15010    14997    3  
+     4  1     9.3    91    24    71     5063    5056     5063    3  
+     1  5     9.3   186    37   162    20034   20059    20037    3  
+     5  2     9.3    97    31    77     8980    8958     8976    3  
+     2  3     9.3    71    23    46    11996   12005    11987    4  
+     3  2     9.3    54    24    35     8976    8961     8975    3  
+     2  4     9.3    96    30    76    14998   15015    14994    3  
+     4  2    11.0    71    21    50     8976    8964     8975    3  
+     2  5     9.3   146    37   120    20040   20053    20038    4  
+     5  3     9.3    83    23    62    11990   11953    11989    3  
+     3  4     9.3    70    24    50    14998   15006    14996    3  
+     4  3     9.3    58    23    38    11986   11971    11986    3  
+     3  5     9.3   115    30    91    20040   20053    20039    4  
+     5  4    10.1    65    22    45    15000   14981    14999    4  
+     4  5     9.3    87    27    60    20046   20053    20038    4  
+     5  1     9.3   117    34    97     5065    5050     5063    4  
+programmable passes (ms from Accept; band = in vPpsNew/vAvsNew, settle on the final level for 20 mV; 20 mV in three 10-step windows each way):
+  APDO kind step     window          moves band  ps_rdy err  dmin over out   fails band/rdy/mono/acc/ovs/out  status
+     6 pps  20 mV     5000..11000 mV    60  30.0   45.5 -118    -3 -126   0.0   10/60/0/0/0/0  clean
+     6 pps  100 mV    5000..11000 mV   120   2.0   45.5  -42    95 -204   0.0   0/120/0/0/0/0  clean
+     6 pps  500 mV    5000..11000 mV    24  25.0   45.4  -42   492 -164   0.0   0/24/0/0/0/0  clean
+     6 pps  slams     5000..11000 mV     2  75.0  101.5  -36  6021 -208   0.0   0/0/0/0/0/0  clean
+     7 pps  20 mV     5000..20000 mV    60  30.0   45.5 -117    -5 -132   0.0   10/60/0/0/0/0  clean
+     7 pps  100 mV    5000..20000 mV   300   1.3   45.5   43    88 -208   0.0   0/255/0/0/0/0  clean
+     7 pps  500 mV    5000..20000 mV    60  24.0   45.5   44   492 -195   0.0   0/60/0/0/0/0  clean
+     7 pps  slams     5000..20000 mV     2 159.0  185.5   43 15078 -176   0.0   0/0/0/0/0/0  clean
