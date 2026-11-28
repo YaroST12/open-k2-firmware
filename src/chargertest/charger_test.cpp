@@ -164,24 +164,15 @@ const char* epr_detail_name(uint8_t d) {
 }
 namespace {
 // explanation() feeds the Detail page's Reason row (16 cells of font 16, else 21 of font 12) and the Steps note: the short forms of
-// epr_detail_name() and name(Reason), whose long forms the log, the remote and the web keep. The verdict band names the item.
+// epr_detail_name() and name(Reason), whose long forms the log, the remote and the web keep. The verdict band names the item. The
+// Enter_Failed data has no short form: pd::epr_fail_name already fits (one wording everywhere).
 const char* epr_short(uint8_t d) {
     switch (d) {
-    case kDetailEprFail + 1: return K2_P("source rejects cable");
-    case kDetailEprFail + 2: return K2_P("source has no VCONN");
-    case kDetailEprFail + 4: return K2_P("source unable now");
-    case kDetailEprFail + 5: return K2_P("5V PDO lacks EPR bit");
     case kDetailMonitor36: return K2_P("over K2's 36V monitor");
     case kDetailMonitor48: return K2_P("over K2's 48V monitor");
     case kDetailMonitorOther: return K2_P("over the K2's monitor");
     case kDetailEprOffered: return K2_P("offered, needs cable");
     case kDetailEprWithheld: return K2_P("withheld: cable gate");
-    case kDetailEprOfferedRefused: return K2_P("offered; refused");
-    case kDetailEprOfferedRefused + 1: return K2_P("entry: cable rejected");
-    case kDetailEprOfferedRefused + 2: return K2_P("entry: no VCONN");
-    case kDetailEprOfferedRefused + 3: return K2_P("entry: refused (RDO)");
-    case kDetailEprOfferedRefused + 4: return K2_P("entry: unable now");
-    case kDetailEprOfferedRefused + 5: return K2_P("entry: 5V no EPR bit");
     case kDetailNoChain: return K2_P("locked: no OEM chain");
     case kDetailChainUnfinished: return K2_P("locked: chain stopped");
     case kDetailCableCap: return K2_P("locked: 3A cable");

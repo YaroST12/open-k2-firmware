@@ -30,6 +30,7 @@
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/ui/run_layout.hpp"
+#include "k2/pd/pd_sink.hpp"
 #include <set>
 #include <string>
 #include <cstdio>
@@ -983,6 +984,21 @@ void test_detail_reason_words() {
     trunc::context("");
 }
 
+// pd::epr_fail_name, the one wording of the EPR Enter_Failed data (Diag, the charger test's Detail, cards, tools): every code fits the
+// Detail Reason row's font-12 field (runlay::kDetailSmallCells), the same x76..203 column in all four rotations.
+void test_epr_fail_names_fit_detail() {
+    unsigned bad = 0;
+    for (unsigned code = 0; code < 256; ++code) {
+        char d[64];
+        const std::string t(k2::strpack::unpack(k2::pd::epr_fail_name(uint8_t(code)), d));
+        if (!fits_px(kLabelAdv, t, runlay::kDetailSmallCells * kLabelAdv)) {
+            ++bad;
+            if (code < 8) std::printf("epr_fail_name(%u) too long (%zu cells): \"%s\"\n", code, t.size(), t.c_str());
+        }
+    }
+    CHECK_EQ(bad, 0u);
+}
+
 // How far a PPS / AVS range got: the Results footer reads "<row label>: <reach_footer>" (27 cells) and the Detail page's value
 // column holds 16 cells. Swept over every 0.1 V ceiling of the ranges a source advertises (integer-volt maxima, as the PDOs are).
 void test_reach_words() {
@@ -1100,6 +1116,7 @@ int main() {
     test_whos_attached();
     test_reason_words();
     test_detail_reason_words();
+    test_epr_fail_names_fit_detail();
     test_reach_words();
     test_builtin_cables();
     test_resume_words();

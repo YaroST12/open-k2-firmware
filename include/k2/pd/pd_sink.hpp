@@ -55,7 +55,9 @@ inline constexpr std::uint8_t kEprGetSourceCap = 1, kEprGetSinkCap = 2, kEprKeep
 // tester that takes whatever the source offers, so it states 140 W (28 V at 5 A), the 5 A step of the EPR range.
 inline constexpr std::uint8_t kEprSinkPdpW = 140;
 // Name of the Enter_Failed Data field (table 6.28), own short wording; "invalid reason" for values the spec does not define.
-// The one decoder: Diag and the charger test's EPR skips (ct::epr_detail_name) both print it.
+// The one decoder: Diag and the charger test's EPR skips (ct::epr_detail_name) both print it. Every name fits kEprFailNameCells
+// (static_assert in diag.cpp), the charger-test Detail Reason row's font-12 field (runlay::kDetailSmallCells checks it).
+inline constexpr int kEprFailNameCells = 21;
 const char* epr_fail_name(std::uint8_t code);
 
 // The monitor ceiling (`cap_mv`, per device: INA226 36 V, INA228/237 48 V) bounds what the K2 measures. A level is allowed when its

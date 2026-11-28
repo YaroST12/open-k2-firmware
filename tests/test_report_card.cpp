@@ -305,7 +305,7 @@ static void test_group_why_names() {
     r = {rc::GV::Skip, 0, ct::kDetailMonitor36, uint8_t(ct::Reason::OverCap)};
     CHECK_STR(rc::group_why(unsigned(ct::Group::Pd), r), "EPR: above K2's 36V monitor");
     r = {rc::GV::Skip, 0, uint8_t(ct::kDetailEprFail + 3), uint8_t(ct::Reason::EprRefused)};
-    CHECK_STR(rc::group_why(unsigned(ct::Group::Pd), r), "no EPR Capable bit in RDO");
+    CHECK_STR(rc::group_why(unsigned(ct::Group::Pd), r), "no EPR bit in RDO");
     r = {rc::GV::Skip, 0, ct::kDetailEprOffered, uint8_t(ct::Reason::CableLimit)};
     CHECK_STR(rc::group_why(unsigned(ct::Group::Pd), r), "EPR offered: needs EPR cable");
     // ... and survives the card's six-bit detail field

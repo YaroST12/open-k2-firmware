@@ -50,13 +50,13 @@ PD_ERRS = ["ok", "no source capabilities", "bad PDO position", "above the voltag
 SINK_RESULTS = ["none", "ok", "rejected", "source busy", "timeout", "no GoodCRC", "hard reset", "soft reset",
                 "dropped to 5V", "over the cap", "EPR refused", "bad choice"]
 # Step.detail of an EPR skip, above 128 + pd::Err; mirrors ct::epr_detail_name(), tests/test_report_card_py.py compares.
-EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "source failed to supply VCONN",
-               139: "no EPR Capable bit in RDO", 140: "source unable now, retry", 141: "no EPR Capable bit in PDO", 142: "invalid reason", 143: "invalid reason",
+EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
+               139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",
                144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor", 146: "EPR: above the K2's monitor",
                147: "EPR offered: needs EPR cable", 148: "EPR list withheld: cable-gated",
                149: "cause unknown", 150: "cable not EPR capable",
-               151: "source failed to supply VCONN", 152: "no EPR Capable bit in RDO",
-               153: "source unable now, retry", 154: "no EPR Capable bit in PDO",
+               151: "no VCONN from source", 152: "no EPR bit in RDO",
+               153: "source busy, retry", 154: "no EPR bit in PDO",
                155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"}
 FORMAT = 16   # payload byte 33: 16 = the block's spec part may carry the caps power rule cells (form 31: a cell count and the ranges bit), 15 = the block's spec part may carry the PDO order cell (forms 29 / 30), 14 = per-step record keyed card_no | 0x8000 (no payload change), 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record

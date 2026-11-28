@@ -2711,6 +2711,7 @@ static_assert(kit::kBodyY + 5 * kit::kRowH <= kReviewRuleY && kReviewCellY + kRe
 // The Detail table: under the verdict band (y 2..37), the value column at x76 (16 cells).
 constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, runlay::kDetailValueX, runlay::kDetailValueCells, Align::Left};
 constexpr kit::KvLayout kDetSmall{44, kit::kRowH, 6, nullptr, &kLabelFont, runlay::kDetailValueX, runlay::kDetailSmallCells, Align::Left};
+static_assert(pd::kEprFailNameCells <= runlay::kDetailSmallCells, "an EPR Enter_Failed reason (pd::epr_fail_name) is wider than the Detail Reason row");
 
 [[gnu::noinline]] void put_clip_n(char *dst, size_t cap, std::string_view s) {
     const size_t n = std::min<size_t>(s.size(), cap - 1);

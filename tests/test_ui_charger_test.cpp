@@ -32,6 +32,8 @@
 #include "k2/ui/blend.hpp"
 #include "k2/ui/spec_text.hpp"
 #include "k2/ui/run_layout.hpp"
+#include "k2/core/strpack.hpp"
+#include "k2/pd/pd_sink.hpp"
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/ui_viewport.hpp"
 #include <algorithm>
@@ -1700,6 +1702,46 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     CHECK_EQ(ui.charger_test_stage(), 8);
     check_text_at(kSmall, ty_measured, "--", kFaint, kBg, 76);
     dump_screen("skip_detail");
+}
+// Every EPR Enter_Failed reason (pd::epr_fail_name, refused outright or over a listed level) reads whole on the Detail page's Reason
+// row, in all four rotations (a cut fails the run); past 16 cells it is font 12 (21 cells). K2_DUMP: epr_reason2_detail[_rot<r>].
+static void test_epr_fail_reasons_fit_the_detail_page() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    const auto& r = ui.charger_test_results();
+    unsigned seen = 0;
+    for (const unsigned base : {unsigned(ct::kDetailEprFail), unsigned(ct::kDetailEprOfferedRefused)})
+        for (unsigned code = 0; code < (base == ct::kDetailEprFail ? 8u : 6u); ++code) {
+            for (const auto& s : r.steps()) {
+                auto& w = const_cast<ct::Step&>(s);
+                w.verdict = ct::Verdict::Skip; w.reason = ct::Reason::EprRefused; w.detail = uint8_t(base + code); w.measured_mv = 0;
+            }
+            top(ui, t); calm();
+            press(ui, Button::Ok); ui.tick(t += 100); calm();
+            CHECK_EQ(ui.charger_test_stage(), 7);
+            top(ui, t); calm();
+            press(ui, Button::Ok); ui.tick(t += 100); calm();
+            CHECK_EQ(ui.charger_test_stage(), 8);
+            char words[40];
+            const std::string_view want = k2::strpack::unpack(pd::epr_fail_name(uint8_t(code)), words);
+            for (const uint8_t rot : {0, 1, 2, 3}) {
+                ui.set_rotation(rot, t); calm();   // a cut in any rotation fails the run (K2_TRUNC_LOG)
+                if (code == 2 && base == ct::kDetailEprFail) {
+                    char name[40];
+                    std::snprintf(name, sizeof name, rot ? "epr_reason2_detail_rot%u" : "epr_reason2_detail", unsigned(rot));
+                    dump_screen(name);
+                }
+            }
+            ui.set_rotation(0, t); calm();
+            if (want.size() > runlay::kDetailValueCells)   // past 16 cells: font 12 from x76
+                check_text_at(kLabelFont, 44 + 3 * kit::kRowH + kit::row_text_y(kit::kRowH, kLabelFont.height), want, kText, kBg, runlay::kDetailValueX);
+            else check_text_at(kSmall, ty_reason(), want, kText, kBg, runlay::kDetailValueX);
+            ++seen;
+            press(ui, Button::Back); ui.tick(t += 100); calm();
+            press(ui, Button::Back); ui.tick(t += 100); calm();
+        }
+    CHECK_EQ(seen, 14u);
 }
 // The PD spec section of a Deep run (include/k2/chargertest/spec_section.hpp): one row per check after the unit rows, each a one-cell
 // VerdictCell with the worst value; OK opens the check's detail page, BACK returns to the row. The cells are set on the finished
@@ -8237,6 +8279,7 @@ int main() {
     test_results_cells_are_flat_fills();
     test_a_capped_range_reads_amber_and_says_how_far_it_got();
     test_a_pass_or_a_skip_reads_as_placeholders();
+    test_epr_fail_reasons_fit_the_detail_page();
     test_toasts_time_out();
     test_steps_rows_show_whole_labels();
     test_setup_lists_dim_at_ends();

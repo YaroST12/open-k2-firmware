@@ -1304,10 +1304,10 @@ int main() {
         CHECK_EQ(int(r.sink.status().epr_fail), 3);
         CHECK_STR(epr_fail_name(0), "cause unknown");
         CHECK_STR(epr_fail_name(1), "cable not EPR capable");
-        CHECK_STR(epr_fail_name(2), "source failed to supply VCONN");
-        CHECK_STR(epr_fail_name(3), "no EPR Capable bit in RDO");
-        CHECK_STR(epr_fail_name(4), "source unable now, retry");
-        CHECK_STR(epr_fail_name(5), "no EPR Capable bit in PDO");
+        CHECK_STR(epr_fail_name(2), "no VCONN from source");
+        CHECK_STR(epr_fail_name(3), "no EPR bit in RDO");
+        CHECK_STR(epr_fail_name(4), "source busy, retry");
+        CHECK_STR(epr_fail_name(5), "no EPR bit in PDO");
         CHECK_STR(epr_fail_name(9), "invalid reason");
         r.sink.trigger({0, 0, 0}, r.now); r.pump();      // a new attempt clears the old reason
         CHECK_EQ(int(r.sink.status().epr_fail), 0);

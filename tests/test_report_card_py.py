@@ -225,7 +225,7 @@ def test_group_why_prefers_the_engine_code_and_falls_back_to_the_reason():
     assert f("QC3", 0, "timeout") == "timeout"
     assert f("QC3", 99, "timeout") == "timeout"       # out of range: the reason names it
     assert f("PD", 144, "over voltage cap") == "EPR: above K2's 36V monitor"
-    assert f("PD", 139, "EPR entry refused") == "no EPR Capable bit in RDO"
+    assert f("PD", 139, "EPR entry refused") == "no EPR bit in RDO"
     assert f("QC3", 144, "timeout") == "timeout"      # only the PD group carries EPR details
     for g in ("VOOC", "SVOOC", "SVOOC65"):             # a silent family: the long form (report_card.cpp group_why)
         assert f(g, 13, "request failed") == "no answer to either wake, unloaded"
@@ -254,12 +254,13 @@ def test_epr_detail_names_match_the_firmware_and_the_tools():
            for m in re.finditer(r'case (kDetail\w+?)(?: \+ (\d+))?: return "([^"]*)";', body)}
     # the Enter_Failed data (kDetailEprFail + 0..7, kDetailEprOfferedRefused + 0..5) reads pd::epr_fail_name, Diag's decoder
     sink = _plain((ROOT / "src" / "pd" / "diag.cpp").read_text())
-    sink = sink[sink.index("const char* epr_fail_name"):]
-    sink = sink[:sink.index("\n}\n")]
-    why = {int(m.group(1)): m.group(2) for m in re.finditer(r'case (\d+): return "([^"]*)";', sink)}
-    assert sorted(why) == list(range(6))
+    sink = sink[sink.index("kEprFailNames[] = {"):]
+    sink = sink[:sink.index("};")]
+    names = re.findall(r'"([^"]*)"', sink)
+    assert len(names) == 7 and names[6] == "invalid reason"
+    why = dict(enumerate(names[:6]))
     for n in range(8):
-        cpp[136 + n] = why.get(n, "invalid reason")
+        cpp[136 + n] = why.get(n, names[6])
     for n in range(6):
         cpp[149 + n] = why[n]
     assert cpp == report_card.EPR_DETAILS

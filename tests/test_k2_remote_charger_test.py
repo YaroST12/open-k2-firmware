@@ -555,7 +555,7 @@ class ChargerTest(unittest.TestCase):
             (2, 9, 3, 144, "EPR: above K2's 36V monitor"),
             (2, 9, 3, 145, "EPR: above K2's 48V monitor"),
             (19, 10, 3, 144, "EPR: above K2's 36V monitor"),
-            (2, 0, 27, 139, "no EPR Capable bit in RDO"),
+            (2, 0, 27, 139, "no EPR bit in RDO"),
             (2, 0, 27, 137, "cable not EPR capable"),
             (19, 0, 27, 0, "EPR: entry refused"),
             (2, 0, 28, 0, "EPR: no PD contract"),

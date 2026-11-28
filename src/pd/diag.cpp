@@ -13,18 +13,21 @@
 
 namespace k2::pd {
 
-// Lives here, not in pd_sink.cpp, so host tools that link diag.o alone (bbdiag) resolve it.
-const char* epr_fail_name(std::uint8_t code) {
-    switch (code) {
-        case 0: return K2_P("cause unknown");
-        case 1: return K2_P("cable not EPR capable");
-        case 2: return K2_P("source failed to supply VCONN");
-        case 3: return K2_P("no EPR Capable bit in RDO");
-        case 4: return K2_P("source unable now, retry");
-        case 5: return K2_P("no EPR Capable bit in PDO");
-    }
-    return K2_P("invalid reason");
+namespace {
+// Codes 0..5 as the spec defines them, then "invalid reason" (kEprFailNameCells: the charger test's Detail Reason field).
+constexpr const char* kEprFailNames[] = {K2_P("cause unknown"), K2_P("cable not EPR capable"), K2_P("no VCONN from source"),
+                                         K2_P("no EPR bit in RDO"), K2_P("source busy, retry"), K2_P("no EPR bit in PDO"),
+                                         K2_P("invalid reason")};
+consteval bool epr_fail_names_fit() {
+    for (const char* s : kEprFailNames)
+        if (strpack::cells_packed(s) > kEprFailNameCells) return false;
+    return true;
 }
+static_assert(epr_fail_names_fit(), "an EPR Enter_Failed reason is wider than kEprFailNameCells");
+}  // namespace
+
+// Lives here, not in pd_sink.cpp, so host tools that link diag.o alone (bbdiag) resolve it.
+const char* epr_fail_name(std::uint8_t code) { return kEprFailNames[code < 6 ? code : 6]; }
 
 }  // namespace k2::pd
 
