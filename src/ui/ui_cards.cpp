@@ -804,9 +804,20 @@ void CardsPage::enter() {
     idx_ = 0;
     row_ = 0;
     mode_ = Mode::List;
+    from_spec_ = false;
     note_.clear();
     note_until_ = 0;
     refresh();
+    const uint16_t want = ctx_.keep.pdspec.open_card;   // PD Spec's "Last result" asked for this card's section
+    ctx_.keep.pdspec.open_card = 0;
+    for (int i = 0; want != 0 && i < n_; ++i) {
+        if (nums_[i] != want) continue;
+        idx_ = i;
+        load_cur();
+        mode_ = Mode::Spec;
+        from_spec_ = true;
+        break;
+    }
     painted_ = false;
     content_sig_ = 0;
     foot_.invalidate();
@@ -853,7 +864,7 @@ bool CardsPage::on_event(Event e) {
         }
         return false;   // BACK pops the menu
     case Mode::Spec:
-        if (e.button == Button::Minus && row_ == 0 && cards_has_test(cur_)) {   // up past the first check: the test section's last unit
+        if (e.button == Button::Minus && row_ == 0 && !from_spec_ && cards_has_test(cur_)) {   // up past the first check: the test section's last unit
             load_cur();   // the steps take the section's room back
             mode_ = Mode::Detail;
             row_ = rows() - 1;
@@ -865,7 +876,12 @@ bool CardsPage::on_event(Event e) {
             painted_ = false;
             return true;
         }
-        if (e.button == Button::Back) { mode_ = Mode::List; painted_ = false; return true; }
+        if (e.button == Button::Back) {
+            if (from_spec_) return false;   // BACK pops to PD Spec
+            mode_ = Mode::List;
+            painted_ = false;
+            return true;
+        }
         return e.button == Button::Ok;
     case Mode::Detail:
     case Mode::Group:
@@ -891,6 +907,7 @@ bool CardsPage::on_event(Event e) {
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
             mode_ = Mode::List;
+            from_spec_ = false;
             note_.clear();
             note_.put(ok ? K2_P("Card deleted") : K2_P("Delete failed"));
             note_color_ = ok ? kOk : kError;
@@ -900,7 +917,7 @@ bool CardsPage::on_event(Event e) {
         }
         if (e.button == Button::Back) {
             if (n_ > 0) { load_cur(); row_ = spec_only() ? 0 : row_; }
-            mode_ = n_ > 0 ? (spec_only() ? Mode::Spec : Mode::Detail) : Mode::List;
+            mode_ = n_ > 0 ? (spec_only() || from_spec_ ? Mode::Spec : Mode::Detail) : Mode::List;
             painted_ = false;
             return true;
         }
@@ -1145,6 +1162,7 @@ bool CardsPage::load_spec(uint16_t no) {
     static_assert(sizeof(steps_) >= specsec::kToolWireBytes);
     const std::size_t n = rc::hw::spec_blob(no, std::span<std::uint8_t>(spec_w(), specsec::kToolWireBytes));
     if (!specsec::wire_valid(spec_w(), n)) return false;
+    spec_n_ = std::uint16_t(n);
     spec_no_ = no;
     return true;
 }
@@ -1160,8 +1178,8 @@ void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     out = {};
     if (index < 0 || index >= int(specsec::kToolCells)) return;
-    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), std::size_t(index)) : specsec::Cell{};
-    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out);
+    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, std::size_t(index)) : specsec::Cell{};
+    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out, p.spec_no_ ? specsec::get_fails(p.spec_w(), p.spec_n_, std::size_t(index)) : 0u);
 }
 
 // The PD SPEC section: a verdict cell and the title, "PD SPEC" with the tally under them, then a row per check (one ResultGrid).

@@ -10,6 +10,15 @@
 | Hard Reset   |    5 |    2 |    1 |    0 |     195 | HR off time: 245ms     |
 | EPR AVS walk |    0 |    0 |    7 |    0 |       0 | -                      |
 
+| Caps family | Fail | Note | Worst finding       |
+| ----------- | ---: | ---: | ------------------- |
+| Caps order  |    1 |    0 | PDO order: in order |
+| Caps R2.0   |    0 |    0 | -                   |
+| Caps R3.0   |    0 |    0 | -                   |
+| Caps R3.1   |    0 |    0 | -                   |
+| Caps R3.2   |    0 |    2 | -                   |
+| Caps R3.3   |    0 |    0 | -                   |
+
 | Family      | Check         | Verdict | Worst                         | Limit             |   n | Fails | Penalty | Note                       |
 | ----------- | ------------- | ------- | ----------------------------- | ----------------- | --: | ----: | ------: | -------------------------- |
 | Caps        | PDO order     | FAIL    | in order                      | AVS: fail if R3.2 |   1 |     2 |       6 | at PDO 2                   |

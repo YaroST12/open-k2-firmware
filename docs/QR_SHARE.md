@@ -362,10 +362,10 @@ vectors (`tests/fixtures/qrshare.tsv`, read by `tests/test_k2_qr.py` and `tests/
     python3 tools/k2_qr.py encode --type emk --hex <record hex>   # one K2:... text per line
 
 The default output is Markdown (`tools/qr_markdown.py`): one header line (kind, end state, tally, revision, cable, firmware where
-the record has them), then tables for list-shaped data. A PD Spec run is a per-family summary table, then one table of the measured
+the record has them), then tables for list-shaped data. A PD Spec run is a per-family summary table, a "Caps family" table (fail, note, worst finding per PD revision), then one table of the measured
 checks (Family, Check, Verdict, Worst, Limit, n, Fails, Penalty, Note); only FAIL is upper case, units as the K2 writes them
 (`20.01V`, `22.5ms`). A card reuses the group lines of `charger_summary.summarize_card`, a log its `t=+ms` lines. `--json` prints the
-structure the decoders return, unchanged; golden output: `tests/fixtures/qr_markdown_*.md` (`K2_QRMD_WRITE=1` rewrites them).
+structure the decoders return, unchanged (a PD Spec run adds `caps_families`: the PDO order and R2.0..R3.3, each with fail and note counts, derived from the cells and the heard revision, no record field); golden output: `tests/fixtures/qr_markdown_*.md` (`K2_QRMD_WRITE=1` rewrites them).
 
 Exit codes: 0 ok, 1 incomplete set (the output names the missing parts, `--json` has `missing`), 2 bad input, 3 `decode-image` with no QR reader installed.
 A phone scanner shows the same `K2:...` text; paste it into `decode`.
@@ -412,7 +412,7 @@ the BI record.
   4 quirk rows is 261 characters packed) and a PD Spec run (the golden 48-cell run is 344 B, a 509 character link; the share buffer's 653 B is a 921 character link, QR version 21, so a run that fits the buffer always has the link form). The log has no link form. The text is built at paint time in the share view's
   scratch text buffer: no new resident buffer.
 - The page (`docs/site/r/`) reads the fragment and shows, for every kind, a header, a row of tiles and a full view in sections:
-  - PD Spec run (`s` / `S`): one tile per family (Caps, Fixed, PPS, AVS, Timeout, Reset, EPR AVS) with its counts and worst finding, then "The run" (how it ended, families, the cable presented, the source revision heard, the score, the record version) and one section per family with every check (verdict, worst, limit, where seen, count, fails, penalty, a caps note). The page reads the check table from the site's `k2proto.js` (`docs/site/r/pdspec.js` on `decodePdSpecRecord`, `pdSpecLimit`, `pdSpecAt`), loaded only for this kind; `tests/test_recordspage.mjs` holds it against the Python decoder's golden (`tests/fixtures/qrlink_decoded.json`)
+  - PD Spec run (`s` / `S`): one tile per family (Caps order and Caps R2.0 to R3.3, then Fixed, PPS, AVS, Timeout, Reset, EPR AVS) with its counts and worst finding, then "The run" (how it ended, families, the cable presented, the source revision heard, the score, the record version) a "Caps by PD revision" section, and one section per family with every check (verdict, worst, limit, where seen, count, fails, penalty, a caps note). The page reads the check table from the site's `k2proto.js` (`docs/site/r/pdspec.js` on `decodePdSpecRecord`, `pdSpecLimit`, `pdSpecAt`), loaded only for this kind; `tests/test_recordspage.mjs` holds it against the Python decoder's golden (`tests/fixtures/qrlink_decoded.json`)
   - card (version '1' or '2' — both give the same view): one badge per capability (what the charger achieved, with a glyph and a word besides the colour) above the full results; a Deep card (format 11) adds the "Deep run details" section (see "Card format 11");
   - cable (version '1' or '2'): name, type, maker, current, voltage, USB speed, EPR, whether the record check value matches, the five identity words, and
     the quirk policy and rows when the cable has them;

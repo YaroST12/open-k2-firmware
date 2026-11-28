@@ -14,6 +14,7 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "test_util.h"
 #include "k2/core/strpack.hpp"
+#include "k2/ui/spec_row.hpp"
 #include "k2/ui/ui.hpp"
 #include "ui_stubs.h"
 #include "k2/ui/ui_style.hpp"
@@ -323,16 +324,30 @@ static void test_page() {
 
 namespace sc = pdspec;
 // A section with p passes, f fails and s skips from the front of kToolOrder; the rest pending.
-static std::array<uint8_t, specsec::kToolWireBytes> spec_wire(unsigned p, unsigned f, unsigned s) {
+static std::vector<uint8_t> spec_wire(unsigned p, unsigned f, unsigned s, unsigned fail_count = 1) {
     specsec::ToolResult r;
     r.end = specsec::End::Done;
     for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
         const sc::Verdict v = i < p ? sc::Verdict::Pass : i < p + f ? sc::Verdict::Fail : i < p + f + s ? sc::Verdict::Skip : sc::Verdict::Pending;
         r.cells[i] = specsec::make_cell(v, v == sc::Verdict::Skip ? sc::Skip::NoPps : sc::Skip::None, v == sc::Verdict::Fail ? 1 : 0);
     }
-    std::array<uint8_t, specsec::kToolWireBytes> w{};
+    specsec::ToolWire w{};
     specsec::to_wire(r, w);
-    return w;
+    if (fail_count > 1) {   // the first failed cell holds a long count: rebuild the record with it
+        std::array<sc::Agg, sc::kChecks> agg{};
+        for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+            sc::Agg& a = agg[static_cast<std::size_t>(specsec::kToolOrder[i])];
+            if (r.cells[i].verdict() != sc::Verdict::Fail) continue;
+            a.add(sc::Kind::Max, {900000, 0, 0, 25000, 1, 2});
+            a.fails = std::uint16_t(fail_count);
+            break;
+        }
+        specsec::ToolMeta m{};
+        const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false, m);
+        return {w.begin(), w.begin() + std::ptrdiff_t(n)};
+    }
+    const std::size_t n = specsec::wire_version(w.data(), specsec::kToolWireV3) == 3 ? specsec::kToolWireV3 : specsec::kToolWireV2;
+    return {w.begin(), w.begin() + std::ptrdiff_t(n)};
 }
 
 static void test_spec_text() {
@@ -354,6 +369,24 @@ static void test_spec_text() {
     c = make_card(1, "x");
     s.clear(); cards_spec_note_text(c, worst, s);
     CHECK_EQ(s.view().size() <= 30, true);
+}
+
+// A section from a check that failed over 255 times shows the true count; a v2 section shows the byte it has.
+static void test_spec_true_count() {
+    const auto w = spec_wire(10, 1, 0, 1234);
+    CHECK_COND(w.size() > specsec::kToolWireV3);
+    int fi = -1;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i)
+        if (specsec::get_cell(w.data(), w.size(), i).verdict() == sc::Verdict::Fail) { fi = int(i); break; }
+    CHECK_EQ(fi >= 0, true);
+    StrBuf<32> text;
+    kit::ResultRowSpec out;
+    k2::spectext::tool_row(fi, specsec::get_cell(w.data(), w.size(), std::size_t(fi)), false, text, out,
+                       specsec::get_fails(w.data(), w.size(), std::size_t(fi)));
+    CHECK_COND(out.cells[0].label.find("1234 fail") != std::string_view::npos);
+    unsigned n[3];
+    cards_spec_counts(w.data(), n);
+    CHECK_EQ(n[1], 1u);   // one failing check, however often it failed
 }
 
 static void test_spec_section_page() {
@@ -984,6 +1017,7 @@ int main() {
     test_text();
     test_spec_text();
     test_page();
+    test_spec_true_count();
     test_spec_section_page();
     test_spec_with_steps();
     test_spec_header_first_paint();

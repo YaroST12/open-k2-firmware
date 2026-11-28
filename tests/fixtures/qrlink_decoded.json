@@ -1103,6 +1103,60 @@
  },
  "pdspec": {
   "data": {
+   "caps_families": [
+    {
+     "fail": 1,
+     "key": "order",
+     "name": "Caps order",
+     "notes": 0,
+     "selected": true,
+     "worst": {
+      "key": "pdo_order",
+      "label": "PDO order",
+      "text": "in order"
+     }
+    },
+    {
+     "fail": 0,
+     "key": "r20",
+     "name": "Caps R2.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r30",
+     "name": "Caps R3.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r31",
+     "name": "Caps R3.1",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r32",
+     "name": "Caps R3.2",
+     "notes": 2,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r33",
+     "name": "Caps R3.3",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    }
+   ],
    "checks": [
     {
      "a": 2,
@@ -2192,6 +2246,60 @@
  },
  "pdspec_lz": {
   "data": {
+   "caps_families": [
+    {
+     "fail": 1,
+     "key": "order",
+     "name": "Caps order",
+     "notes": 0,
+     "selected": true,
+     "worst": {
+      "key": "pdo_order",
+      "label": "PDO order",
+      "text": "in order"
+     }
+    },
+    {
+     "fail": 0,
+     "key": "r20",
+     "name": "Caps R2.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r30",
+     "name": "Caps R3.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r31",
+     "name": "Caps R3.1",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r32",
+     "name": "Caps R3.2",
+     "notes": 2,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r33",
+     "name": "Caps R3.3",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    }
+   ],
    "checks": [
     {
      "a": 2,
@@ -3281,6 +3389,60 @@
  },
  "pdspec_v1": {
   "data": {
+   "caps_families": [
+    {
+     "fail": 0,
+     "key": "order",
+     "name": "Caps order",
+     "notes": 1,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r20",
+     "name": "Caps R2.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r30",
+     "name": "Caps R3.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r31",
+     "name": "Caps R3.1",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r32",
+     "name": "Caps R3.2",
+     "notes": 1,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 1,
+     "key": "r33",
+     "name": "Caps R3.3",
+     "notes": 0,
+     "selected": true,
+     "worst": {
+      "key": "pdp_pps",
+      "label": "PPS per PDP",
+      "text": "no SPR AVS"
+     }
+    }
+   ],
    "checks": [
     {
      "a": 4,
@@ -4370,6 +4532,60 @@
  },
  "pdspec_v3": {
   "data": {
+   "caps_families": [
+    {
+     "fail": 1,
+     "key": "order",
+     "name": "Caps order",
+     "notes": 0,
+     "selected": true,
+     "worst": {
+      "key": "pdo_order",
+      "label": "PDO order",
+      "text": "in order"
+     }
+    },
+    {
+     "fail": 0,
+     "key": "r20",
+     "name": "Caps R2.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r30",
+     "name": "Caps R3.0",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r31",
+     "name": "Caps R3.1",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r32",
+     "name": "Caps R3.2",
+     "notes": 2,
+     "selected": true,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "key": "r33",
+     "name": "Caps R3.3",
+     "notes": 0,
+     "selected": true,
+     "worst": null
+    }
+   ],
    "checks": [
     {
      "a": 2,

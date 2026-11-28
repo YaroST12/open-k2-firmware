@@ -48,7 +48,7 @@ inline constexpr std::uint16_t kStepKeyBit = 0x8000u;                       // p
 inline constexpr std::size_t kMaxStepsStore = steps::kMaxBlob < packstore::kMaxData ? steps::kMaxBlob : packstore::kMaxData;
 inline constexpr std::uint16_t kSpecKeyBit = 0x4000u;                       // packstore key for a card's PD Spec section: card_no | 0x4000
 inline constexpr unsigned kMaxSpecCards = 8;                                // cards that keep the PD Spec section (the newest)
-inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;
+inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section (587 B + the sequence and up to 16 long counts)
 static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
 inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
 inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
@@ -97,9 +97,12 @@ public:
     // Copies `chunk` (of `chunk_sz` bytes) of `card_no`'s steps blob into `out`; sets `n_out` to copied bytes.
     Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const;
     // The PD Spec section of the charger `seed.id.fp` names: `blob` (specsec::to_wire of a ToolResult) replaces the one stored with its
-    // card (found by seed.id.fp, else by seed.id.fp_alt). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
+    // card (found by find_card(seed.id)). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
     Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
     bool has_spec(std::uint16_t card_no) const;
+    // The card whose PD Spec section was stored last (the section's sequence number; an older section without one ranks below every numbered
+    // one, the newer card among those first): 0 when no card has a section.
+    std::uint16_t last_spec() const;
     // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
     std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     Err rename(std::uint16_t card_no, std::string_view name);
@@ -120,8 +123,8 @@ public:
 
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
-    // spec: has a card_no | 0x4000 record
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec; };
+    // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results)
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; };
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -130,14 +133,19 @@ private:
     mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
     mutable unsigned n_ = 0;
     mutable bool valid_ = false;
+    mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
     std::span<std::uint8_t> steps_buf() const { return work_().subspan(packstore::kWork, kMaxStepsStore); }
     int by_fp(std::uint32_t fp) const;
+    // The card of a charger: its fingerprint's, else the alternate's (the PDO0 DRD bit toggled); when both are cards the primary wins
+    // unless it is an empty shell (no name, no results) and the alternate is not. -1 = none.
+    int find_card(const Identity& id) const;
     int by_no(std::uint16_t no) const;
-    unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false) const;
+    // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.
+    unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false, std::uint16_t keep = 0) const;
     Order order() const;
     // Reads the record of e into rec_buf(); its length (0 when it does not read).
     std::size_t raw(const Ent& e) const;

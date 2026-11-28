@@ -317,6 +317,16 @@ class Decode(unittest.TestCase):
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 48)
         self.assertIn("  Caps         pass 0  fail 1", pb.render_text(self.r))
 
+    def test_caps_families_by_revision(self):
+        # The AVS per PDP rule (15-20 V current) is a R3.2 word; the PDO order note (AVS after PPS) is the order's own row
+        f = {x["key"]: x for x in self.r["caps_families"]}
+        self.assertEqual(list(f), ["order", "r20", "r30", "r31", "r32", "r33"])
+        self.assertEqual([f[k]["name"] for k in f], ["Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"])
+        self.assertEqual([(f[k]["fail"], f[k]["notes"]) for k in f], [(0, 1), (0, 0), (0, 0), (0, 0), (1, 0), (0, 0)])
+        self.assertEqual(f["r32"]["worst"], {"key": "pdp_avs", "label": "AVS per PDP", "text": "15-20V want 5A"})
+        self.assertTrue(all(x["selected"] for x in f.values()))
+        self.assertIn("  Caps R3.2    fail 1  note 0  worst AVS per PDP: 15-20V want 5A", pb.render_text(self.r))
+
     def test_truncated_or_foreign_blob_is_refused(self):
         with self.assertRaises(ValueError):
             pb.decode_blob(self.blob[:100])
@@ -335,6 +345,17 @@ class Decode(unittest.TestCase):
 
 
 FIXTURES = ROOT / "tests" / "fixtures" / "pdspec"
+
+
+class CapsFamilies(unittest.TestCase):
+    def test_split_matches_the_engine(self):
+        # caps_families.tsv is written by test_pdspec_plan from result.hpp caps_split: every finding-bit set of every caps check at every
+        # heard revision. The Python derivation (and the JS twin, tests/test_k2tools.mjs) must give the same fail / note masks.
+        rows = [l.split("\t") for l in (FIXTURES / "caps_families.tsv").read_text().splitlines()]
+        keys = pb.load_tables()["caps_keys"]
+        self.assertGreater(len(rows), 2000)
+        for i, bits, heard, fail, note in rows:
+            self.assertEqual(pb.caps_split(keys[int(i)], int(bits), int(heard)), (int(fail), int(note)), (i, bits, heard))
 
 
 class Fixtures(unittest.TestCase):

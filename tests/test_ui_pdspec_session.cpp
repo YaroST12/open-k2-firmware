@@ -197,19 +197,21 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(c.card_no, s.card_no());
     CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
-    CHECK_EQ(report_card::hw::spec_blob(c.card_no, buf), report_card::kMaxSpecStore);
+    const std::size_t blen = report_card::hw::spec_blob(c.card_no, buf);
+    CHECK_EQ(blen, specsec::kToolWireV3);   // no check failed more than 255 times: no long counts
     // The stored section reads back through the decoder the card page, remote and QR use: the run's end, and every check's verdict.
     specsec::ToolResult back{};
-    CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
+    CHECK_COND(specsec::from_wire(buf.data(), blen, back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
-    CHECK_EQ(int(back.meta.ver), 2);
+    CHECK_EQ(int(back.meta.ver), 3);
+    CHECK_EQ(int(back.meta.seq), 1);   // the store numbered it
     CHECK_EQ(int(back.meta.families), int(s.engine()->fam_mask()));   // the run's family mask and heard revision ride in the trailer
     CHECK_EQ(int(back.meta.rev), int(s.engine()->heard_rev()));
     std::array<std::uint8_t, specsec::kToolWireBytes> want{};
-    specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), back.meta);
-    CHECK_COND(std::equal(want.begin(), want.end(), buf.begin()));
+    CHECK_EQ(specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), back.meta), blen);
+    CHECK_COND(std::equal(want.begin(), want.begin() + std::ptrdiff_t(blen), buf.begin()));
     std::array<std::uint8_t, specsec::kToolWireBytes> again{};
-    specsec::to_wire(back, again);
+    CHECK_EQ(specsec::to_wire(back, again), blen);
     CHECK_COND(again == want);
     // The share record of the same run: end Done, no stop reason, the same meta, and one cell code per stored cell in the tool's order.
     std::array<std::uint8_t, 700> share{};
@@ -315,9 +317,10 @@ void test_the_card_is_the_chargers_and_named() {
     CHECK_EQ(ncards(), size_t(1));
     CHECK_EQ(int(ui2.pd_spec().card_no()), int(first_no));
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
-    CHECK_EQ(report_card::hw::spec_blob(first_no, buf), report_card::kMaxSpecStore);
+    std::size_t blen2 = report_card::hw::spec_blob(first_no, buf);
+    CHECK_EQ(blen2, specsec::kToolWireV3);
     specsec::ToolResult back{};
-    CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
+    CHECK_COND(specsec::from_wire(buf.data(), blen2, back));
     CHECK_EQ(int(back.meta.families), int(ui2.pd_spec().engine()->fam_mask()));
     CHECK_EQ(int(back.meta.families) != int(fam1), true);
     // After a restart the card still has the result (the page's own run is gone: no engine in RAM).
@@ -326,15 +329,16 @@ void test_the_card_is_the_chargers_and_named() {
     Ui &ui3 = boot(h);
     CHECK_EQ(ui3.pd_spec().engine() == nullptr, true);
     CHECK_EQ(report_card::hw::has_spec(first_no), true);
-    CHECK_EQ(report_card::hw::spec_blob(first_no, buf), report_card::kMaxSpecStore);
-    CHECK_COND(specsec::from_wire(buf.data(), buf.size(), back));
+    blen2 = report_card::hw::spec_blob(first_no, buf);
+    CHECK_EQ(blen2, specsec::kToolWireV3);
+    CHECK_COND(specsec::from_wire(buf.data(), blen2, back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
 
     // A card the charger test made, on the list with the other DRD flag and under its name, is joined: not duplicated, not renamed.
     h.reset();
     fixture(); stub_cards_reset(); set_known_charger();
     Ui &ui4 = boot(h);
-    const report_card::Identity live = live_card_identity({}, true);
+    const report_card::Identity live = live_card_identity();
     CHECK_EQ(live.fp_alt != 0 && live.fp_alt != live.fp, true);
     report_card::Card t;
     t.id = {live.fp_alt, 0x2717, 0x1234, 20};

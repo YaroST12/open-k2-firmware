@@ -763,20 +763,22 @@ static void test_steps_capped_at_max() {
 }
 
 // The PD Spec tool's section: a blob whose first cell tells it apart (End::Done, one cell filled).
-static std::array<std::uint8_t, rc::kMaxSpecStore> spec_blob_of(unsigned tag, specsec::End end = specsec::End::Done) {
+static std::vector<std::uint8_t> spec_blob_of(unsigned tag, specsec::End end = specsec::End::Done) {
     std::array<pdspec::Agg, pdspec::kChecks> agg{};
     agg[static_cast<std::size_t>(pdspec::Check::AcceptTime)].add(pdspec::Kind::Max, {std::int32_t(10000 + tag), 0, 0, 25000, 1, 2});
     specsec::ToolResult r;
     specsec::fill_from_aggs(r, agg, end, 0, false);
-    std::array<std::uint8_t, rc::kMaxSpecStore> w{};
-    specsec::to_wire(r, w);
-    return w;
+    specsec::ToolWire w{};
+    const std::size_t n = specsec::to_wire(r, w);
+    return {w.begin(), w.begin() + std::ptrdiff_t(n)};
 }
 static bool spec_is(Store& s, std::uint16_t no, unsigned tag) {
     std::array<std::uint8_t, rc::kMaxSpecStore> buf{};
     const auto b = s.spec_blob(no, buf);
     const auto want = spec_blob_of(tag);
-    return b.size() == want.size() && std::memcmp(b.data(), want.data(), b.size()) == 0;
+    if (b.size() != want.size()) return false;
+    specsec::put_seq(buf.data(), b.size(), 0);   // the store numbers the sections it keeps; the rest must be the bytes put in
+    return std::memcmp(b.data(), want.data(), b.size()) == 0;
 }
 
 static void test_spec_section_lifecycle() {
@@ -870,6 +872,59 @@ static void test_spec_section_joins_the_alternate_fp() {
     CHECK_EQ(spec_is(*v.s, c.card_no, 5), true);
 }
 
+// One card per charger, in the charger test as in the tool: a save whose fingerprint misses but whose alternate hits goes on that card (its
+// stored fingerprint stays); when both are cards, an empty shell (no name, no results) yields to a card with a name or results.
+static void test_one_card_per_charger_by_either_fp() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card x = card(0x7521, 2, 0);
+    CHECK_EQ(int(s.put(x)), int(rc::Err::Ok));
+    rc::Card run = card(0x7522, 3, 0);
+    run.id.fp_alt = 0x7521;
+    CHECK_EQ(int(s.put(run)), int(rc::Err::Ok));
+    CHECK_EQ(run.card_no, x.card_no);
+    CHECK_EQ(run.runs, 2u);
+    CHECK_EQ(run.id.fp, 0x7521u);
+    CHECK_EQ(all(s).size(), 1u);
+    rc::Card back;
+    CHECK_EQ(s.find(0x7522, back), false);
+    CHECK_EQ(s.find(0x7521, back), true);
+    CHECK_EQ(back.counts().pass, 3u);
+    // Both are cards: the shell yields to the tested one, in a save and in a PD Spec section.
+    rc::Card shell = card(0x7531, 0, 0);
+    CHECK_EQ(int(s.put(shell)), int(rc::Err::Ok));
+    rc::Card tested = card(0x7532, 1, 0);
+    CHECK_EQ(int(s.put(tested)), int(rc::Err::Ok));
+    rc::Card save = card(0x7531, 2, 0);
+    save.id.fp_alt = 0x7532;
+    CHECK_EQ(int(s.put(save)), int(rc::Err::Ok));
+    CHECK_EQ(save.card_no, tested.card_no);
+    CHECK_EQ(all(s).size(), 3u);
+    rc::Card seed = card(0x7531, 0, 0);
+    seed.id.fp_alt = 0x7532;
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(8))), int(rc::Err::Ok));
+    CHECK_EQ(seed.card_no, tested.card_no);
+    CHECK_EQ(spec_is(s, shell.card_no, 8), false);
+    // A named shell is worth joining as much as a tested card: the primary wins.
+    rc::Card sh2 = card(0x7541, 0, 0);
+    CHECK_EQ(int(s.put(sh2)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.rename(sh2.card_no, "Bank")), int(rc::Err::Ok));
+    rc::Card t2 = card(0x7542, 1, 0);
+    CHECK_EQ(int(s.put(t2)), int(rc::Err::Ok));
+    rc::Card seed2 = card(0x7541, 0, 0);
+    seed2.id.fp_alt = 0x7542;
+    CHECK_EQ(int(s.put_spec(seed2, spec_blob_of(9))), int(rc::Err::Ok));
+    CHECK_EQ(seed2.card_no, sh2.card_no);
+    // Two shells: the primary.
+    rc::Card a = card(0x7551, 0, 0), b = card(0x7552, 0, 0);
+    CHECK_EQ(int(s.put(a)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.put(b)), int(rc::Err::Ok));
+    rc::Card seed3 = card(0x7551, 0, 0);
+    seed3.id.fp_alt = 0x7552;
+    CHECK_EQ(int(s.put_spec(seed3, spec_blob_of(10))), int(rc::Err::Ok));
+    CHECK_EQ(seed3.card_no, a.card_no);
+}
+
 static void test_spec_section_refuses_damage() {
     Vol v;
     Store& s = *v.s;
@@ -942,10 +997,89 @@ static void test_spec_section_power_cut() {
     }
 }
 
+// The newest section is the one stored last: it survives a reboot, the cap and the removal of a newer card's section.
+static void test_last_spec_follows_the_newest_section() {
+    Vol v;
+    Store& s = *v.s;
+    CHECK_EQ(unsigned(s.last_spec()), 0u);   // no section yet
+    rc::Card a = card(0x7601), b = card(0x7602), c = card(0x7603);
+    CHECK_EQ(int(s.put_spec(a, spec_blob_of(1))), int(rc::Err::Ok));
+    CHECK_EQ(unsigned(s.last_spec()), unsigned(a.card_no));
+    CHECK_EQ(int(s.put_spec(b, spec_blob_of(2))), int(rc::Err::Ok));
+    CHECK_EQ(unsigned(s.last_spec()), unsigned(b.card_no));
+    CHECK_EQ(int(s.put_spec(a, spec_blob_of(3))), int(rc::Err::Ok));   // a re-run of the older card is the newest again
+    CHECK_EQ(unsigned(s.last_spec()), unsigned(a.card_no));
+    v.reboot();
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(a.card_no));   // the number is in the section: no RAM state needed
+    CHECK_EQ(int(v.s->put_spec(c, spec_blob_of(4))), int(rc::Err::Ok));
+    v.reboot();
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(c.card_no));
+    CHECK_EQ(int(v.s->remove(c.card_no)), int(rc::Err::Ok));   // its section goes: the next newest answers
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(a.card_no));
+    v.reboot();
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(a.card_no));
+}
+
+// The cap on sections never takes the one just stored, even for the oldest card.
+static void test_spec_cap_keeps_the_newest() {
+    Vol v;
+    Store& s = *v.s;
+    std::array<rc::Card, rc::kMaxSpecCards + 2> cs;
+    for (unsigned i = 0; i < cs.size(); ++i) {
+        cs[i] = card(0x7700 + i);
+        CHECK_EQ(int(s.put_spec(cs[i], spec_blob_of(i + 1))), int(rc::Err::Ok));
+    }
+    // Re-run the oldest card with a section: eight others are newer, so one of them goes, not this one.
+    CHECK_EQ(int(s.put_spec(cs[0], spec_blob_of(50))), int(rc::Err::Ok));
+    CHECK_EQ(unsigned(s.last_spec()), unsigned(cs[0].card_no));
+    v.reboot();
+    CHECK_EQ(v.s->has_spec(cs[0].card_no), true);
+    CHECK_EQ(spec_is(*v.s, cs[0].card_no, 50), true);
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(cs[0].card_no));
+}
+
+// A true fail count (over 255) rides in the section and reads back; an older v2 section reads with the byte only.
+static void test_spec_true_fail_counts() {
+    Vol v;
+    std::array<pdspec::Agg, pdspec::kChecks> agg{};
+    auto& g = agg[static_cast<std::size_t>(pdspec::Check::AcceptTime)];
+    g.add(pdspec::Kind::Max, {900000, 0, 0, 25000, 1, 2});
+    g.fails = 1234; g.n = 1300;
+    specsec::ToolWire w{};
+    specsec::ToolMeta m{};
+    const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false, m);
+    CHECK_COND(n > specsec::kToolWireV3);   // one long count: one pair more
+    rc::Card c = card(0x7801);
+    CHECK_EQ(int(v.s->put_spec(c, std::span<const std::uint8_t>(w).first(n))), int(rc::Err::Ok));
+    v.reboot();
+    std::array<std::uint8_t, rc::kMaxSpecStore> buf{};
+    const auto b = v.s->spec_blob(c.card_no, buf);
+    CHECK_EQ(b.size(), n);
+    CHECK_EQ(specsec::get_fails(b.data(), b.size(), specsec::tool_index(pdspec::Check::AcceptTime)), 1234u);
+    specsec::ToolResult back{};
+    CHECK_COND(specsec::from_wire(b.data(), b.size(), back));
+    CHECK_EQ(int(back.cells[specsec::tool_index(pdspec::Check::AcceptTime)].fails), 255);   // the cell saturates; the tail has the rest
+    // An older v2 section (no tail) still stores, reads and shows the byte.
+    std::array<std::uint8_t, specsec::kToolWireV2> v2{};
+    std::memcpy(v2.data(), w.data(), v2.size());
+    v2[specsec::kToolWireV2 - specsec::kToolTrailer] = 2;
+    CHECK_EQ(int(v.s->put_spec(c, v2)), int(rc::Err::Ok));
+    const auto b2 = v.s->spec_blob(c.card_no, buf);
+    CHECK_EQ(b2.size(), v2.size());
+    CHECK_EQ(specsec::get_fails(b2.data(), b2.size(), specsec::tool_index(pdspec::Check::AcceptTime)), 1234u & 255u);   // the byte only (a v2 writer saturated it)
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(c.card_no));   // an unnumbered section still counts as the newest after a re-read
+    v.reboot();
+    CHECK_EQ(unsigned(v.s->last_spec()), unsigned(c.card_no));
+}
+
 int main() {
+    test_last_spec_follows_the_newest_section();
+    test_spec_cap_keeps_the_newest();
+    test_spec_true_fail_counts();
     test_spec_section_lifecycle();
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
+    test_one_card_per_charger_by_either_fp();
     test_spec_section_refuses_damage();
     test_spec_section_capped();
     test_spec_section_goes_with_an_evicted_card();

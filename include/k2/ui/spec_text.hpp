@@ -92,6 +92,7 @@ static_assert([] {
         if (!fits_px_p(kSmallAdvPx, w.text, (208 - kit::kKvValueX - 4) - kSmallAdvPx * (caps_unit_cells(w.unit) - 1))) return false;
     return fits_px_p(kSmallAdvPx, sc::kCapsPass, 208 - kit::kKvValueX - 4);
 }(), "a caps rule finding is wider than the Detail value box");
+static_assert(fits_px_p(kSmallAdvPx, K2_P("Fail, R3.2 rule"), 208 - kit::kKvValueX - 4), "the caps fail text is wider than the Detail value box");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("PDP 100W, no SCE"), 208 - kit::kKvValueX - 4), "the caps limit text is wider than the Detail value box");
 // The finding in words: the PDO order's name, or a caps rule's words with b in place of '#' ("15-20V want 5A"), "fits PDP" when none.
 inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
@@ -154,7 +155,10 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
 // The grid cell of one check (one wide VerdictCell). `text` holds the number; `shown` is what the cell prints.
 //   skip: the reason, struck out. pending: empty. unverified (an inferred limit): the number, no pass/fail look.
 //   pass / fail: the number, then ", N fail" when it failed.
-inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& text, std::string_view& shown) {
+// `fails`: the true count of a tool cell (the Cell's own saturates at 255); kCellFails = the cell's own.
+inline constexpr unsigned kCellFails = ~0u;
+inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& text, std::string_view& shown, unsigned fails = kCellFails) {
+    const unsigned nf = fails == kCellFails ? c.fails : fails;
     const sc::Unit u = sc::kDefs[static_cast<std::size_t>(check)].unit;
     text.clear();
     shown = {};
@@ -173,16 +177,17 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
         case sc::Verdict::Pass:
         case sc::Verdict::Fail:
             put_value(text, u, specsec::dequantize(u, c.value));
-            if (c.fails) text.put(", ").put_u32(c.fails).put(K2_P(" fail"));
+            if (nf) text.put(", ").put_u32(nf).put(K2_P(" fail"));
             shown = text.view();
-            return c.fails ? kit::Verdict::Fail : kit::Verdict::Pass;
+            return nf ? kit::Verdict::Fail : kit::Verdict::Pass;
     }
     return kit::Verdict::None;
 }
 
 // One Detail row. The limit, the count and the place come from the cell (live run and journal resume alike); a cell restored from a
 // journal written before the detail record has none (n = 0) and reads a dim "-".
-inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase& s, std::uint16_t& color) {
+inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase& s, std::uint16_t& color, unsigned fails = kCellFails) {
+    const unsigned nf = fails == kCellFails ? c.fails : fails;
     color = kText;
     const sc::CheckDef& d = sc::kDefs[static_cast<std::size_t>(check)];
     const sc::Verdict v = c.verdict();
@@ -201,7 +206,17 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
         case 0:
             switch (v) {
                 case sc::Verdict::Pass: s.put("Pass"); color = kOk; return;
-                case sc::Verdict::Fail: s.put("Fail"); color = kError; return;
+                case sc::Verdict::Fail:   // a caps rule names the revision it fails from: "Fail, R3.2 rule"
+                    s.put("Fail");
+                    if (is_caps(check) && measured) {
+                        const sc::Check cc = static_cast<sc::Check>(check);
+                        const std::int32_t hard = c.value & ~sc::caps_soft(cc) & ~sc::kCapsNoSce;
+                        const sc::CapsWord* w = hard ? sc::caps_word(cc, hard) : nullptr;
+                        const unsigned rev = w && w->rev ? w->rev : 0x32u;
+                        s.put(K2_P(", R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put(K2_P(" rule"));
+                    }
+                    color = kError;
+                    return;
                 case sc::Verdict::Unverified: s.put(K2_P("Unverified")); return;
                 case sc::Verdict::Skip: s.put("Skip"); color = kDim; return;
                 case sc::Verdict::Pending: s.put(K2_P("Pending")); color = kDim; return;
@@ -224,14 +239,14 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
             }
             else { s.put(measured ? "-" : "0"); color = kDim; }   // a skipped or not-yet-seen check counts nothing: dim like its siblings
             return;
-        case 4: s.put_u32(c.fails); color = c.fails && judged ? kCaution : judged ? kText : kDim; return;
+        case 4: s.put_u32(nf); color = nf && judged ? kCaution : judged ? kText : kDim; return;
         case 5:
             if (!measured) { s.put("none"); color = kDim; return; }
             if (!c.detailed()) { s.put("-"); color = kDim; return; }
             if (!put_where(check, c.a, c.b, s)) color = kDim;
             return;
         case 6: {
-            const std::uint32_t pts = judged ? static_cast<std::uint32_t>(d.weight) * c.fails : 0;
+            const std::uint32_t pts = judged ? static_cast<std::uint32_t>(d.weight) * nf : 0;
             s.put_u32(pts);
             color = pts ? kCaution : judged ? kText : kDim;
             return;

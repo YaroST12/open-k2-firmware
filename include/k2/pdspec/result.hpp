@@ -500,6 +500,34 @@ constexpr std::int32_t caps_sel_bits(Check c, std::uint16_t mask) {
         if (w.check == c && (mask & fam_caps_bit(caps_rev_index(w.rev)))) m |= w.bit;
     return m;
 }
+// What a caps value's bits mean at the revision the source reported (heard: major << 4 | minor, 0 = none): hard = bits that fail at every
+// revision, notes = bits that stay a note (soft words, and findings of a revision above the heard one). A bit in neither is a judged fail.
+struct CapsJudge { std::int32_t hard, notes; };
+constexpr CapsJudge caps_judge(Check c, std::uint8_t heard) {
+    CapsJudge j{0, caps_soft(c)};
+    for (const CapsWord& w : kCapsWords) {
+        if (w.check != c) continue;
+        if (caps_hard(w)) j.hard |= w.bit;
+        else if (w.rev && !(heard && heard >= w.rev)) j.notes |= w.bit;
+    }
+    return j;
+}
+// A caps value split by the revision family of each finding (caps_rev_index: bit i = R2.0, R3.0, R3.1, R3.2, R3.3): the families with a judged
+// fail and the families with a note only. The findings of one family are the words whose rule first applies at that revision.
+struct CapsSplit { std::uint8_t fail, note; };
+constexpr CapsSplit caps_split(Check c, std::int32_t bits, std::uint8_t heard) {
+    CapsSplit s{0, 0};
+    if (bits & kCapsNoSce) return s;   // an old card: no SCEDB, every finding a bound, no finding at all
+    const CapsJudge j = caps_judge(c, heard);
+    for (const CapsWord& w : kCapsWords) {
+        if (w.check != c || !(bits & w.bit)) continue;
+        const auto f = static_cast<std::uint8_t>(1u << caps_rev_index(w.rev));
+        if ((j.hard & w.bit) || !(j.notes & w.bit)) s.fail |= f;
+        else s.note |= f;
+    }
+    s.note &= static_cast<std::uint8_t>(~s.fail);   // a family with a fail counts as a fail, not also as a note
+    return s;
+}
 constexpr std::uint16_t fam_normal(std::uint16_t m) {
     if (!m) return kFamAll;
     if (m & kFamNew) return m;

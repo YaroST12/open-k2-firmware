@@ -874,7 +874,7 @@ kit parts only, the charger test's flow without its Steps stage (grouping B: the
 
 | Stage | Body | Strip |
 |---|---|---|
-| Review | KvTable (Charger, Checks, Output), ActionCell START (two-press confirm); a refusal is the footer (`StartResult` words; a self-powered K2 reads START dim) | OK Start, armed Confirm |
+| Review | KvTable (Charger, Checks, Output), ActionCell START (two-press confirm); a refusal is the footer (`StartResult` words; a self-powered K2 reads START dim). Under it one RowList row "Last result" (Report icon, tail the card's name when it fits, else the focused row's note; absent when no card has a PD SPEC section) | Up / Dn move the focus (START, row); OK Start / Confirm, or Open on the row (the card's section, BACK returns) |
 | Waiting | the charger test's Waiting: VBUS at 48 px, the give-up clock, the checklist (Rd presented, VBUS up, Source caps) | BACK Stop (gives up) |
 | Running | family and item over a ProgressBar; pass / fail / skip counters; VBUS at 48 px (the keep-alive and Hard Reset families add a word); the item's min / elapsed / max; at most `kRunBudgetPx` painted a tick | BACK Stop |
 | Results | counter cells and a ResultGrid, one row per check (the 41 in six groups, worst value in the cell, 8-character labels from `spec_text.hpp`); the footer names how the run ended and "Not saved to card" when the save failed | Up / Dn, OK Open |

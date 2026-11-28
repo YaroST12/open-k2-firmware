@@ -64,6 +64,13 @@ var K2PdSpec = (function () {
     return s.length ? s.join(", ") : "not run";
   }
 
+  // A caps family (caps_families: the PDO order, then one per PD revision): the tone and the words of its counts.
+  function famTone(f) { return !f.selected ? "skip" : f.fail ? "fail" : f.notes ? "partial" : "pass"; }
+  function famCounts(f) {
+    if (!f.selected) return "not run";
+    return f.fail || f.notes ? [f.fail ? f.fail + " fail" : "", f.notes ? f.notes + " note" + (f.notes > 1 ? "s" : "") : ""].filter(Boolean).join(", ") : "no finding";
+  }
+
   function checkRows(c, P) {
     if (c.verdict === "skip") return [row("Verdict", "skipped: " + (c.skip || "no reason"), "skip")];
     if (c.verdict === "pending") return [row("Verdict", "not run", "skip")];
@@ -94,15 +101,30 @@ var K2PdSpec = (function () {
     var sections = [{title: "The run", groups: [{title: "What was checked", tone: "", rows: run}], empty: ""}];
     var by = {}, at = 0;
     d.checks.forEach(function (c) { by[c.key] = c; });
+    if (d.caps_families) {
+      sections.push({title: "Caps by PD revision", empty: "", groups: d.caps_families.map(function (f) {
+        var rows = [row("Result", famCounts(f), famTone(f))];
+        if (f.worst) rows.push(row("Worst", f.worst.label + ": " + f.worst.text, "fail"));
+        return {title: f.name, tone: famTone(f), rows: rows};
+      })});
+    }
     P.PDSPEC_TOOL_SIZES.forEach(function (size, gi) {
       var g = d.groups[gi], cells = P.PDSPEC_TOOL_ORDER.slice(at, at + size).map(function (k) { return by[k]; });
       at += size;
       sections.push({title: g.group + " (" + counts(g) + ")", empty: "",
         groups: cells.map(function (c) { return {title: c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
     });
-    var tiles = d.groups.map(function (g) {
+    var tiles = [];
+    d.groups.forEach(function (g, gi) {
       var tone = groupTone(g);
-      return tile(g.group, counts(g) + (g.worst ? ". Worst: " + g.worst.label + ", " + g.worst.text : ""), tone, GLYPH[tone], WORD[tone]);
+      if (gi === 0 && d.caps_families) {   // the caps cells by the revision their rule comes from, not one tile: which revision fits the charger
+        d.caps_families.forEach(function (f) {
+          var ft = famTone(f);
+          tiles.push(tile(f.name, famCounts(f) + (f.worst ? ". Worst: " + f.worst.label + ", " + f.worst.text : ""), ft, GLYPH[ft], WORD[ft]));
+        });
+        return;
+      }
+      tiles.push(tile(g.group, counts(g) + (g.worst ? ". Worst: " + g.worst.label + ", " + g.worst.text : ""), tone, GLYPH[tone], WORD[tone]));
     });
     return {kind: "pdspec", kicker: "Open-K2 PD Spec check", badges_title: "Result by family", full_title: "Every check",
       header: {title: "PD Spec check", facts: facts, ident: "PD Spec · families: " + m.families_text + " · cable: " + cable +

@@ -278,6 +278,26 @@ test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one s
   assert.equal(P.pdSpecFamText(0x8000 | 0xC0), "AVS walk, EPR AVS walk");
 });
 
+test("pdspec: the caps split by revision is the engine's (caps_families.tsv, written by test_pdspec_plan from result.hpp caps_split)", () => {
+  const rows = readFileSync(path.join(here, "fixtures/pdspec/caps_families.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t").map(Number));
+  const keys = ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
+  assert.ok(rows.length > 2000);
+  for (const [i, bits, heard, fail, note] of rows) assert.deepEqual(P.pdSpecCapsSplit(keys[i], bits, heard), { fail, note }, [i, bits, heard].join());
+  // the decode attaches the families: the PDO order apart, then R2.0 .. R3.3, a selected flag from the run's mask
+  const r = P.decodePdSpecBlob(makeBlob(3).blob);
+  assert.deepEqual(r.caps_families.map((f) => f.name), ["Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"]);
+  assert.ok(r.caps_families.every((f) => f.selected && f.fail === 0 && f.notes === 0 && f.worst === null));
+  const pps = (verdict) => ({ key: "pdp_pps", label: "PPS per PDP", unit: "count", verdict, worst: 4, b: 0 });
+  const fixed = { key: "pdp_fixed", label: "Fixed per PDP", unit: "count", verdict: "pass", worst: 8 };
+  // R3.2 source: no SPR AVS is an R3.3 rule (a note), an out of spec fixed offer a note at every revision (filed with R3.2)
+  const f = P.pdSpecCapsFamilies([pps("pass"), fixed], { revision: 0x32, families: 0x8000 | 0x400 });
+  assert.deepEqual(f.map((x) => [x.fail, x.notes, x.selected]), [[0, 0, true], [0, 0, false], [0, 0, false], [0, 0, true], [0, 1, false], [0, 1, false]]);
+  // a R3.3 source: the same finding is a fail; a mask without bit 15 selected every caps family
+  const g = P.pdSpecCapsFamilies([pps("fail")], { revision: 0x33, families: 0 });
+  assert.deepEqual(g.map((x) => x.fail), [0, 0, 0, 0, 0, 1]);
+  assert.deepEqual([g[5].worst.text, g.every((x) => x.selected)], ["no SPR AVS", true]);
+});
+
 test("pdspec: the family, cable and tool tables are the firmware's own", () => {
   const res = readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8");
   const m = /kFamFixed = 1, kFamPps = 2, kFamPpsTimeout = 4, kFamEprTimeout = 8, kFamReset = 16, kFamDetach = 32,\s*kFamAvs = 64, kFamEprAvs = 128, kFamCaps = 0x1F00, kFamNew = 0x8000;/.exec(res);

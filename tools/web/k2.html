@@ -2484,6 +2484,64 @@ var K2Proto = (function () {
     }
     return pdSpecValue(unit, v);
   }
+  // The caps findings by the PD revision their rule comes from (tools/pdspec_blob.py caps_split / caps_families, result.hpp caps_split are
+  // the reference; tests/fixtures/pdspec/caps_families.tsv locks all three): fail / note masks, bit i = PDSPEC_CAPS_FAMS[i].
+  var PDSPEC_CAPS_FAMS = [["r20", "Caps R2.0"], ["r30", "Caps R3.0"], ["r31", "Caps R3.1"], ["r32", "Caps R3.2"], ["r33", "Caps R3.3"]];
+  var PDSPEC_CAPS_NO_SCE = 16;
+  function pdSpecCapsRevIndex(rev) { return rev >= 0x33 ? 4 : rev === 0x32 || rev === 0 ? 3 : rev === 0x31 ? 2 : rev === 0x30 ? 1 : 0; }
+  function pdSpecCapsSplit(key, bits, heard) {
+    if (bits & PDSPEC_CAPS_NO_SCE) return { fail: 0, note: 0 };
+    var words = PDSPEC_CAPS_WORDS.filter(function (w) { return w[0] === key; }), hard = 0, notes = 0, fail = 0, note = 0;
+    words.forEach(function (w) {
+      var isHard = w[4] && w[4] <= 0x20 && !w[5];
+      if (isHard) hard |= w[1];
+      else if ((!w[4] || w[5]) && w[1] !== PDSPEC_CAPS_NO_SCE) notes |= w[1];
+      else if (w[4] && !(heard && heard >= w[4])) notes |= w[1];
+    });
+    words.forEach(function (w) {
+      if (!(bits & w[1])) return;
+      var f = 1 << pdSpecCapsRevIndex(w[4]);
+      if ((hard & w[1]) || !(notes & w[1])) fail |= f; else note |= f;
+    });
+    return { fail: fail, note: note & ~fail };
+  }
+  // The PDO order apart, then one entry per revision: key, name, fail / notes (checks with a failing / a note finding in it), selected
+  // (the run asked for it), worst (the first failing check's finding in it).
+  function pdSpecCapsFamilies(checks, meta) {
+    var heard = (meta && meta.revision) || 0, mask = (meta && meta.families) || 0, by = {};
+    checks.forEach(function (c) { by[c.key] = c; });
+    var out = [{ key: "order", name: "Caps order", fail: 0, notes: 0, selected: true, worst: null }];
+    PDSPEC_CAPS_FAMS.forEach(function (f, i) {
+      out.push({ key: f[0], name: f[1], fail: 0, notes: 0, selected: !(mask & PDSPEC_FAM_NEW) || !!((mask >> (8 + i)) & 1), worst: null });
+    });
+    ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"].forEach(function (key) {
+      var c = by[key];
+      if (!c || (c.verdict !== "fail" && c.verdict !== "pass" && c.verdict !== "unverified") || (c.verdict !== "fail" && !c.worst)) return;
+      var bits = c.worst && c.worst < PDSPEC_NEVER ? c.worst : 0, f, nt;
+      if (key === "pdo_order") { f = c.verdict === "fail" ? 1 : 0; nt = 1 - f; }
+      else {
+        var s = pdSpecCapsSplit(key, bits, heard);
+        f = s.fail; nt = s.note;
+        if (c.verdict === "fail" && !f) {   // the cell is the authority: a fail the rule words do not explain sits with its first word
+          var w0 = PDSPEC_CAPS_WORDS.filter(function (w) { return w[0] === key && (bits & w[1]); })[0];
+          f = 1 << pdSpecCapsRevIndex(w0 ? w0[4] : 0x32); nt = 0;
+        } else if (c.verdict !== "fail") { nt = f | nt; f = 0; }
+      }
+      for (var i = 0; i < (key === "pdo_order" ? 1 : PDSPEC_CAPS_FAMS.length); i++) {
+        var e = out[key === "pdo_order" ? 0 : 1 + i], fl = key === "pdo_order" ? f : (f >> i) & 1, nl = key === "pdo_order" ? nt : (nt >> i) & 1;
+        if (fl) {
+          e.fail++;
+          if (!e.worst) {
+            var own = key === "pdo_order" ? bits : PDSPEC_CAPS_WORDS.filter(function (w) { return w[0] === key && (bits & w[1]) && pdSpecCapsRevIndex(w[4]) === i; })
+              .reduce(function (m, w) { return m | w[1]; }, 0) || bits;
+            var same = own === bits || (own & -own) === (bits & -bits);
+            e.worst = { key: key, label: c.label, text: pdSpecCellText(key, c.unit, own, same ? c.b : undefined) };
+          }
+        } else if (nl) e.notes++;
+      }
+    });
+    return out;
+  }
   function pdSpecStepText(kind, cls) { return cls >= 3 ? "slams" : PDSPEC_STEPS[kind][cls] + " mV"; }
   // The blob (tools/pdspec_blob.py is the reference): magic "PSC1" .. "PSC3", a 16 byte header (PSC3: 24, with the families, cable, revision and notes), one 20 byte aggregate per check, 32 bytes
   // of timers, 20 bytes per transition, then 14 per PPS point (PSC1: 21 checks) or 28 per programmable pass (PSC2: header byte 13 is the
@@ -2545,7 +2603,7 @@ var K2Proto = (function () {
     return { version: version, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
-             meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null };
+             meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
   }
   // The PD Spec QR record (type PDS, the compact ToolResult of qrshare_records.hpp pdspec(); tools/pdspec_blob.py decode_tool_record is the
   // reference): header ver, end | unconfirmed << 7, why, families u16, cable id, ma/50, mv/1000, revision, notes, cells; per cell code
@@ -2597,11 +2655,11 @@ var K2Proto = (function () {
     if (at !== b.length) throw new FrameError("PD Spec record has " + (b.length - at) + " bytes past its cells");
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
     checks.forEach(function (c) { tally[c.verdict]++; });
+    var meta = { families: fams, families_text: pdSpecFamText(fams), cable: b[5], cable_ma: b[6] * 50, cable_mv: b[7] * 1000,
+                 cable_text: pdSpecCableText(b[5], b[6], b[7]), revision: b[8], revision_text: pdSpecRevText(b[8]), notes: b[9] };
     return { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
              endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
-             meta: { families: fams, families_text: pdSpecFamText(fams), cable: b[5], cable_ma: b[6] * 50, cable_mv: b[7] * 1000,
-                     cable_text: pdSpecCableText(b[5], b[6], b[7]), revision: b[8], revision_text: pdSpecRevText(b[8]), notes: b[9] },
-             groups: pdSpecGroups(checks) };
+             meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta) };
   }
   // A check's value in the K2's own words: us as ms with one decimal, ms, mV as V, a count.
   function pdSpecValue(unit, v) {
@@ -3351,7 +3409,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
   };
@@ -3756,6 +3814,11 @@ var K2Kit = (function () {
       if (g.pass + g.fail + g.notes + g.unverified === 0) return;   // a group that never ran
       head.push({ label: g.group, value: g.pass + " pass, " + g.fail + " fail" + (g.notes ? ", " + g.notes + " note" + (g.notes > 1 ? "s" : "") : "") +
                  (g.worst ? "; worst " + g.worst.label + " " + g.worst.text : ""), level: g.fail ? "caution" : undefined });
+    });
+    (b.caps_families || []).forEach(function (f) {   // the caps findings by the PD revision their rule comes from (the PDO order apart)
+      if (!f.selected) return;
+      head.push({ label: f.name, value: f.fail || f.notes ? [f.fail ? f.fail + " fail" : "", f.notes ? f.notes + " note" + (f.notes > 1 ? "s" : "") : ""].filter(Boolean).join(", ") +
+                 (f.worst ? "; worst " + f.worst.label + " " + f.worst.text : "") : "no finding", level: f.fail ? "caution" : undefined });
     });
     var parts = [], tone = "ok";
     var raise = function (x) { if (x === "error" || (x === "caution" && tone !== "error") || (x === "info" && tone === "ok")) tone = x; };

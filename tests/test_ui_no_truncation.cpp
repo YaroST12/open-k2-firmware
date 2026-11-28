@@ -748,8 +748,8 @@ void test_card_spec_screens() {
         r.cells[i] = specsec::make_cell(v, v == sc::Verdict::Skip ? sc::Skip::NoPps : sc::Skip::None, v == sc::Verdict::Fail ? 3 : 0, std::int16_t(i * 37));
         r.cells[i].n = std::uint16_t(i + 1);
     }
-    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
-    specsec::to_wire(r, w);
+    std::array<std::uint8_t, specsec::kToolWireBytes> wbuf{};
+    const std::span<const std::uint8_t> w(wbuf.data(), specsec::to_wire(r, wbuf));
     rc::Card a = cardfx::fh22_full();
     rc::set_name(a, "Both sections charger");
     CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
@@ -784,6 +784,54 @@ void test_card_spec_screens() {
         press(Button::Back);
         ui.on_button(Button::Back, ButtonEvent::Short, g_t);
         ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
+    }
+    stub_cards_reset();
+}
+
+// PD Spec's Review "Last result" row over the longest card name (20 characters) and a name-less card (VID:PID), the row focused, then
+// opened on the card's section and left again.
+void test_spec_last_result_screens() {
+    apply({"idle", 0, false, false, false});
+    namespace rc = report_card;
+    namespace sc = pdspec;
+    specsec::ToolResult r;
+    r.end = specsec::End::Done;
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i)
+        r.cells[i] = specsec::make_cell(i % 3 == 1 ? sc::Verdict::Fail : sc::Verdict::Pass, sc::Skip::None, i % 3 == 1 ? 3 : 0, std::int16_t(i));
+    std::array<std::uint8_t, specsec::kToolWireBytes> wbuf{};
+    const std::span<const std::uint8_t> w(wbuf.data(), specsec::to_wire(r, wbuf));
+    const char *const names[] = {"WWWWWWWWWWWWWWWWWWWW", ""};
+    for (int n = 0; n < 2; ++n) {
+        stub_cards_reset();
+        rc::Card c{};
+        c.id = {0x55555555u + std::uint32_t(n), 0xFFFE, 0xFFFE};
+        c.num_pdos = 4;
+        rc::set_name(c, names[n]);
+        CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+        rc::Card seed = c;
+        CHECK_EQ(int(rc::hw::put_spec(seed, w)), int(rc::Err::Ok));
+        static Ui ui;
+        for (int rot = 0; rot < 4; ++rot) {
+            g_t += 1000;
+            ui.init(g_t);
+            ui.set_rotation(static_cast<uint8_t>(rot), g_t);
+            ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
+            CHECK_EQ(ui.push_menu(Menu::PdSpec, g_t), true);
+            draw_for_a_while(ui, "spec-last", rot, "last-result");
+            g_t += 150; ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, "spec-last-focus", rot, "last-result");
+            CHECK_EQ(ui.pd_spec_page()->last_focused(), true);
+            g_t += 150; ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, "spec-last-open", rot, "last-result");
+            CHECK_EQ(int(ui.menu()), int(Menu::Cards));
+            g_t += 150; ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, "spec-last-open-row", rot, "last-result");
+            g_t += 150; ui.on_button(Button::Back, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, "spec-last-back", rot, "last-result");
+            CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+            ui.on_button(Button::Back, ButtonEvent::Short, g_t);
+            ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
+        }
     }
     stub_cards_reset();
 }
@@ -1203,6 +1251,7 @@ int main() {
     test_long_cable_names();
     test_card_screens();
     test_card_spec_screens();
+    test_spec_last_result_screens();
     test_walk();
     CHECK_EQ(g_ps_results > 0, true);
     CHECK_EQ(g_spec_results > 0, true);

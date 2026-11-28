@@ -120,6 +120,11 @@ bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag
     return g_store.has_spec(card_no);
 }
+bool last_spec(std::uint16_t& card_no) {
+    K2_CARD_LEASE("card.lspec", false);   // k2-plain: scratch owner tag
+    card_no = g_store.last_spec();
+    return true;
+}
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
     K2_CARD_LEASE("card.sspec", 0);   // k2-plain: scratch owner tag
     return g_store.spec_blob(card_no, buf).size();

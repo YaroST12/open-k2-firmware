@@ -178,6 +178,7 @@ private:
     int idx_ = 0;
     int row_ = 0;
     Mode mode_ = Mode::List;
+    bool from_spec_ = false;        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
     uint32_t sig_ = 0;              // move signature (mode/row/idx): navigation-only repaints
     uint32_t content_sig_ = 0;      // content signature (mode/count/store generation/note): full rebuild
     bool painted_ = false;
@@ -196,6 +197,7 @@ private:
     // too, for the tally; steps_clobbered_ makes load_cur read the steps again.
     std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
     uint16_t spec_no_ = 0;          // the card spec_w() belongs to (0: none)
+    uint16_t spec_n_ = 0;           // the bytes of its section (the long fail counts ride in the tail)
     bool steps_clobbered_ = false;  // load_spec overwrote steps_
     bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
     StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)

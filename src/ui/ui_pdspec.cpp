@@ -553,16 +553,16 @@ void PdSpecSession::yield_record() {
     }
 }
 
-// The wire (587 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
+// The wire (up to 622 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
 [[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta) {
     std::array<std::uint8_t, specsec::kToolWireBytes> w;
-    specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
-    return report_card::hw::put_spec(seed, w);
+    const std::size_t n = specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
+    return report_card::hw::put_spec(seed, std::span<const std::uint8_t>(w.data(), n));
 }
 
 void PdSpecSession::note_identity(bool first) {
     char mfr[sizeof mfr_];
-    const report_card::Identity live = live_card_identity(mfr, true);
+    const report_card::Identity live = live_card_identity(mfr);
     if (first) {
         id_ = live;
         std::memcpy(mfr_, mfr, sizeof mfr_);
@@ -627,7 +627,7 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     const bool cut = stop != pdspec::Stop::Done && stop != pdspec::Stop::None;
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
     specsec::ToolMeta m = meta();
-    m.ver = 3;   // the record form with the true fail counts; the card's wire stays ver 2
+    m.ver = 3;   // the record form with the true fail counts (the card's wire has them too)
     return qrshare::records::pdspec(m, end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
                                     specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
 }

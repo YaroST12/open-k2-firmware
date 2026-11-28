@@ -52,6 +52,10 @@ public:
     int detail_check() const { return res_sel_; }
     // The rows as the ResultGrid gets them (the tests read them the same way).
     void result_row(int index, kit::ResultRowSpec &out);
+    // Review's "Last result" row (the newest PD SPEC section on a card; absent when no card has one).
+    bool has_last() const { return last_no_ != 0; }
+    bool last_focused() const { return last_focus_; }
+    std::string_view last_title() const { return last_name_.view(); }
 
 private:
     PdSpecSession &session() const;
@@ -61,6 +65,7 @@ private:
     bool start_run();
     void count();                                  // the pass / fail / skip counters of the engine's result
     specsec::Cell cell_at(int i) const;            // the cell of kToolOrder[i] (pending without an engine)
+    unsigned fails_at(int i) const;                // its true fail count (the cell's saturates at 255)
     void track(uint32_t now_ms);                   // Running: the item's min / max and its clock
 
     [[gnu::noinline]] void paint_review(uint32_t now_ms);
@@ -72,12 +77,16 @@ private:
     void put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
                 K2_TRUNC_DECL);
 
+    void sync_last();                              // Review: the "Last result" card (re-read when the card database changed)
+    bool open_last();                              // OK on the row: the Cards page on that card's PD SPEC section
+
     bool on_review(Event e);
     bool on_results(Event e);
     bool share();                                  // Long OK on Results: the QR record
     bool on_detail(Event e);
 
     static void result_row_fn(void *ctx, int index, kit::ResultRowSpec &out);
+    static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
 
     Stage stage_ = Stage::Review;
     bool laid_ = false;                  // the stage's static part is on screen
@@ -102,6 +111,12 @@ private:
     Elem foot_;
 
     StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
+
+    uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
+    uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
+    bool last_known_ = false;            // last_no_ was read (false: ask again, the first read or the arena was held)
+    bool last_focus_ = false;            // Review: the row has the focus, not START
+    StrBuf<24> last_name_;               // that card's title
 
     Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)
     std::array<uint32_t, 9> sig_{};      // Review 0..2, Waiting 0..2, Running 0..8, Detail 0..3
