@@ -1,0 +1,46 @@
+**PD Spec** · done · 25 pass, 7 FAIL, 15 skip · score 367 (0 = ideal) · source rev 3.2 · cable EPR 50V 5A (5A, 50V) · families all · link 1s
+
+| Family  | Pass | Fail | Skip | Note | Penalty | Worst finding          |
+| ------- | ---: | ---: | ---: | ---: | ------: | ---------------------- |
+| Caps    |    2 |    1 |    2 |    2 |       6 | PDO order: in order    |
+| Fixed   |    6 |    1 |    1 |    0 |      24 | Rise time: 7.0ms       |
+| PPS     |    6 |    2 |    2 |    0 |      78 | PPS transient: -30.0ms |
+| AVS     |    5 |    1 |    1 |    0 |      64 | AVS tracking: 2.10V    |
+| Timeout |    1 |    0 |    1 |    0 |       0 | -                      |
+| Reset   |    5 |    2 |    1 |    0 |     195 | HR off time: 245ms     |
+| EPR AVS |    0 |    0 |    7 |    0 |       0 | -                      |
+
+| Family  | Check         | Verdict | Worst                         | Limit             |   n | Fails | Penalty | Note                       |
+| ------- | ------------- | ------- | ----------------------------- | ----------------- | --: | ----: | ------: | -------------------------- |
+| Caps    | PDO order     | FAIL    | in order                      | AVS: fail if R3.2 |   1 |     2 |       6 | at PDO 2                   |
+| Caps    | Fixed per PDP | pass    | no 0V fixed                   | PDP 205W, no SCE  |   4 |     0 |         | note                       |
+| Caps    | AVS per PDP   | pass    | max V want 0V                 | PDP 204W, no SCE  |   7 |     0 |         | note                       |
+| Fixed   | PS_RDY time   | pass    | 4.2ms                         | <= 8.6ms          |  19 |     0 |         |                            |
+| Fixed   | VBUS start    | pass    | 4.9ms                         | >= -5.7ms         |  22 |     0 |         |                            |
+| Fixed   | PS_RDY low    | pass    | 0.63V                         | >= -0.59V         |  28 |     0 |         |                            |
+| Fixed   | Rise time     | FAIL    | 7.0ms                         | <= 9.0ms          |  31 |    12 |      24 | at PDO 2 to 10             |
+| Fixed   | Fall time     | pass    | 7.7ms                         | <= 9.1ms          |  34 |     0 |         |                            |
+| Fixed   | Overshoot     | pass    | not seen                      | -0.62V .. 0.92V   |  37 |     0 |         |                            |
+| Fixed   | Accuracy      | pass    | 0.91V                         | -0.63V .. 0.93V   |  40 |     0 |         |                            |
+| PPS     | PPS accuracy  | FAIL    | 1.05V                         | -0.65V .. 0.95V   |  46 |    17 |      34 | at APDO 2 20mV up to 1.5V  |
+| PPS     | PPS settle    | pass    | 11.2ms                        | <= 9.6ms          |  49 |     0 |         |                            |
+| PPS     | PPS in band   | pass    | 11.9ms                        | <= 9.7ms          |  52 |     0 |         |                            |
+| PPS     | PPS overshoot | pass    | 1.33V                         | -0.69V .. 0.99V   |  58 |     0 |         |                            |
+| PPS     | PPS transient | FAIL    | -30.0ms                       | <= 10.0ms         |  61 |    22 |      44 | at APDO 2 20mV up to 2.0V  |
+| PPS     | PPS_Status    | pass    | Not_Supported, no answer, OMF | <= 101            |  64 |     0 |         |                            |
+| PPS     | PPS_Status t  | pass    | 15.4ms                        | <= 10.2ms         |  67 |     0 |         |                            |
+| PPS     | PPS tracking  | pass    | 1.61V                         | <= 1.03V          |  70 |     0 |         |                            |
+| AVS     | AVS monotonic | pass    | 1.68V                         | >= -0.74V         |  73 |     0 |         |                            |
+| AVS     | AVS in band   | pass    | 18.2ms                        | <= 10.6ms         |  79 |     0 |         |                            |
+| AVS     | AVS PS_RDY    | pass    | 18.9ms                        | <= 10.7ms         |  82 |     0 |         |                            |
+| AVS     | AVS overshoot | pass    | 1.96V                         | -0.78V .. 1.08V   |  85 |     0 |         |                            |
+| AVS     | AVS transient | pass    | 20.3ms                        | <= 10.9ms         |  88 |     0 |         |                            |
+| AVS     | AVS tracking  | FAIL    | 2.10V                         | <= 1.10V          |  91 |    32 |      64 | at APDO 2 100mV up to 3.0V |
+| Timeout | EPR timeout   | pass    | 224ms                         | -82ms .. 112ms    |  97 |     0 |         |                            |
+| Reset   | Source reset  | pass    | 231                           | <= 113            | 100 |     0 |         |                            |
+| Reset   | HR to 0 V     | pass    | 238ms                         | <= 114ms          | 103 |     0 |         |                            |
+| Reset   | HR off time   | FAIL    | 245ms                         | -85ms .. 115ms    | 106 |    37 |     111 | at PDO 2                   |
+| Reset   | HR caps       | pass    | 259ms                         | <= 117ms          | 112 |     0 |         |                            |
+| Reset   | Detach to 0 V | pass    | 266ms                         | <= 118ms          | 115 |     0 |         |                            |
+| Reset   | Re-attach     | pass    | 273ms                         | <= 119ms          | 118 |     0 |         |                            |
+| Reset   | Reattach caps | FAIL    | 280ms                         | <= 120ms          | 121 |    42 |      84 | at PDO 2                   |

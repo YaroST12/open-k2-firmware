@@ -261,7 +261,7 @@ file head (`LPR`, version, length u16, CRC-16/CCITT-FALSE u16). Raw readings onl
 
 Unpacked it is two parts. The share view packs it like any record when LZ4 saves a quarter: a run with skipped steps and empty
 rows does (the host fixture of `tests/test_ui_loop_probe.cpp` packs 399 to 203 B, one part), a run of varied readings may not.
-The LZ4 flag in the type byte tells the decoder either way. `tools/k2_qr.py decode` prints every
+The LZ4 flag in the type byte tells the decoder either way. `tools/k2_qr.py decode --json` prints every
 field with its unit in the key name (`tools/loop_probe_rec.py`, the same decoder `k2_remote.py loop-probe` uses on the file).
 
 ### PD Spec record
@@ -354,12 +354,20 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
 `tools/k2_qr.py` is a second implementation of the frame format in Python, cross-checked against the firmware by the golden
 vectors (`tests/fixtures/qrshare.tsv`, read by `tests/test_k2_qr.py` and `tests/test_qrshare_records.cpp`).
 
-    python3 tools/k2_qr.py decode 'K2:EMK1:...' 'K2:EMK1:...'     # parts in any order, JSON out
+    python3 tools/k2_qr.py decode 'K2:EMK1:...' 'K2:EMK1:...'     # parts in any order, Markdown out
+    python3 tools/k2_qr.py decode --json 'K2:EMK1:...' ...        # the raw structure as JSON (scripts, tests)
     python3 tools/k2_qr.py decode @parts.txt                      # one part per line
+    python3 tools/k2_qr.py decode-link 'https://.../r/#1s....'    # a results link, Markdown (or --json)
     python3 tools/k2_qr.py decode-image part1.png part2.png       # scans with pyzbar, else the zbarimg program
     python3 tools/k2_qr.py encode --type emk --hex <record hex>   # one K2:... text per line
 
-Exit codes: 0 ok, 1 incomplete set (the JSON names the `missing` parts), 2 bad input, 3 `decode-image` with no QR reader installed.
+The default output is Markdown (`tools/qr_markdown.py`): one header line (kind, end state, tally, revision, cable, firmware where
+the record has them), then tables for list-shaped data. A PD Spec run is a per-family summary table, then one table of the measured
+checks (Family, Check, Verdict, Worst, Limit, n, Fails, Penalty, Note); only FAIL is upper case, units as the K2 writes them
+(`20.01V`, `22.5ms`). A card reuses the group lines of `charger_summary.summarize_card`, a log its `t=+ms` lines. `--json` prints the
+structure the decoders return, unchanged; golden output: `tests/fixtures/qr_markdown_*.md` (`K2_QRMD_WRITE=1` rewrites them).
+
+Exit codes: 0 ok, 1 incomplete set (the output names the missing parts, `--json` has `missing`), 2 bad input, 3 `decode-image` with no QR reader installed.
 A phone scanner shows the same `K2:...` text; paste it into `decode`.
 
 `python3 tools/k2_remote.py bootinfo [--json]` reads the boot info over USB (remote command 0x35); it carries the same text as

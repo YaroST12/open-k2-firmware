@@ -3,9 +3,11 @@
 # Copyright (C) 2026 Yaraslau Furman
 """Decode and encode the K2 QR share records (docs/QR_SHARE.md), with no device and no USB.
 
-  k2_qr.py decode TEXT...            parts in any order ("-" reads stdin lines, "@file" reads a file's lines); JSON out
+  k2_qr.py decode TEXT...            parts in any order ("-" reads stdin lines, "@file" reads a file's lines); Markdown out
+                                     (tools/qr_markdown.py: a header line, then tables), --json for the raw structure
                                      (a LOG record: --lines prints "t=+123ms [TAG] message", ids resolved with the
                                      tools/logdb.json of the record's git commit, the working tree's with a warning)
+  k2_qr.py decode-link LINK...       a results link (the '#...' fragment), Markdown or --json likewise
   k2_qr.py decode-image PNG...       scan QR images (pyzbar, else the zbarimg program), then decode as above
   k2_qr.py encode --type emk --hex H [--schema N]    one K2:... text per line (a record as hex, text or a file)
 
@@ -31,6 +33,7 @@ import loop_probe_rec  # noqa: E402
 import battery_rec  # noqa: E402
 import pd_trace  # noqa: E402
 import report_card  # noqa: E402
+import qr_markdown  # noqa: E402
 
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
 TYPES = {1: "BI", 2: "EMK", 3: "PDC", 4: "CARD", 5: "ID", 6: "LOG", 7: "LOOP", 8: "BATT", 9: "PDS"}
@@ -797,12 +800,14 @@ def scan_images(paths):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("decode")
+    js = argparse.ArgumentParser(add_help=False)
+    js.add_argument("--json", action="store_true", help="the raw decoded structure as JSON (for scripts), not Markdown")
+    d = sub.add_parser("decode", parents=[js])
     d.add_argument("texts", nargs="+")
     d.add_argument("--lines", action="store_true", help="a LOG record: print its 't=+<ms>ms [TAG] message' lines, not JSON")
-    dl = sub.add_parser("decode-link", help="a results link (the fragment after '#'): version '1' and '2', every kind, 't' too")
+    dl = sub.add_parser("decode-link", parents=[js], help="a results link (the fragment after '#'): version '1' and '2', every kind, 't' too")
     dl.add_argument("links", nargs="+")
-    di = sub.add_parser("decode-image")
+    di = sub.add_parser("decode-image", parents=[js])
     di.add_argument("images", nargs="+")
     e = sub.add_parser("encode")
     e.add_argument("--type", required=True, choices=sorted(TAGS))
@@ -847,7 +852,7 @@ def main(argv=None):
             print(f"warning: {log['warning']}", file=sys.stderr)
         print("\n".join(log["lines"]))
         return code
-    print(json.dumps(res, indent=2))
+    print(json.dumps(res, indent=2) if a.json else qr_markdown.render(res))
     return code
 
 

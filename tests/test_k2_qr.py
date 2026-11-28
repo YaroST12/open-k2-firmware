@@ -857,12 +857,12 @@ class Cli(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_decode_json(self):
-        code, out, _ = self.run_main(["decode", *FIX["emk_rows"]["parts"]])
+        code, out, _ = self.run_main(["decode", "--json", *FIX["emk_rows"]["parts"]])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["type"], "EMK")
 
     def test_decode_from_stdin(self):
-        code, out, _ = self.run_main(["decode", "-"], "\n".join(FIX["pdcaps_spr"]["parts"]) + "\n")
+        code, out, _ = self.run_main(["decode", "--json", "-"], "\n".join(FIX["pdcaps_spr"]["parts"]) + "\n")
         self.assertEqual((code, json.loads(out)["type"]), (0, "PDC"))
 
     def test_encode_round_trip(self):
@@ -883,8 +883,75 @@ class Cli(unittest.TestCase):
 
     def test_decode_image_texts(self):
         with mock.patch.object(q, "scan_images", return_value=FIX["identity"]["parts"]):
-            code, out, _ = self.run_main(["decode-image", "x.png"])
+            code, out, _ = self.run_main(["decode-image", "--json", "x.png"])
         self.assertEqual((code, json.loads(out)["record"]["proto"]), (0, 1))
+
+
+class Markdown(unittest.TestCase):
+    """The default output: Markdown (tools/qr_markdown.py). Golden files in tests/fixtures/qr_markdown_*.md; K2_QRMD_WRITE=1
+    rewrites them. --json keeps the raw structure (Cli above)."""
+    BASE = "https://yarost12.github.io/open-k2-firmware/r/#"
+
+    def link(self, letter, rec):
+        return self.BASE + "1" + letter + "." + base64.urlsafe_b64encode(rec).decode().rstrip("=")
+
+    def golden(self, name, text):
+        path = os.path.join(HERE, "fixtures", f"qr_markdown_{name}.md")
+        if os.environ.get("K2_QRMD_WRITE"):
+            with open(path, "w") as f:
+                f.write(text)
+        with open(path) as f:
+            self.assertEqual(text, f.read())
+
+    def md(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = q.main(argv)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        return out.getvalue()
+
+    def test_pdspec_link_golden(self):
+        text = self.md(["decode-link", self.link("s", FIX["pdspec"]["record"])])
+        self.golden("pdspec_link", text)
+        self.assertTrue(text.startswith("**PD Spec** · done · 25 pass, 7 FAIL, 15 skip"))
+        self.assertNotIn("fail,", text.splitlines()[0])   # only FAIL is upper case
+        self.assertNotIn("\x1b", text)
+
+    def test_pdspec_tables_are_per_family_with_device_units(self):
+        text = self.md(["decode", *FIX["pdspec"]["parts"]])
+        rows = [ln for ln in text.splitlines() if ln.startswith("|")]
+        self.assertEqual([c.strip() for c in rows[0].strip("|").split("|")],
+                         ["Family", "Pass", "Fail", "Skip", "Note", "Penalty", "Worst finding"])
+        heads = [r for r in rows if r.startswith("| Family") and "Check" in r]
+        self.assertEqual(len(heads), 1)
+        self.assertEqual([c.strip() for c in heads[0].strip("|").split("|")],
+                         ["Family", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"])
+        self.assertIn("7.0ms", text)
+        self.assertNotRegex(text, r"(?<!to )\d (ms|V|A)\b")   # 22.5ms, 20.01V: no space before a unit (labels like "HR to 0 V" are the K2's)
+
+    def test_card_golden(self):
+        text = self.md(["decode-link", self.link("c", FIX["card"]["record"])])
+        self.golden("card_link", text)
+        self.assertTrue(text.startswith("**Card** #3 · Desk 65W"))
+
+    def test_every_golden_record_renders(self):
+        for name, f in FIX.items():
+            if f["type"] & 0x7F in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9) and f["parts"] and not name.endswith("_lz"):
+                with self.subTest(name):
+                    res, _ = q.decode_texts(f["parts"])
+                    text = q.qr_markdown.render(res)
+                    self.assertTrue(text.startswith("**"), text[:60])
+
+    def test_incomplete_set_is_a_line_and_exit_one(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = q.main(["decode", *FIX["emk_rows"]["parts"][1:]])
+        self.assertEqual(code, 1)
+        self.assertIn("missing 1", out.getvalue())
+
+    def test_json_flag_matches_the_decoder(self):
+        out = self.md(["decode-link", "--json", self.link("s", FIX["pdspec"]["record"])])
+        self.assertEqual(json.loads(out)[0]["record"]["tally"], q.decode_pdspec(FIX["pdspec"]["record"])["tally"])
 
 
 def emrec(vdos, spec=2):
