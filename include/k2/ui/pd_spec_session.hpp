@@ -163,6 +163,7 @@ private:
     enum class Wake : std::uint8_t { None, Gap, Plain, Cable };
     void wake_plain(std::uint32_t now);
     bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
+    void wait_give_up_up();                   // a warm wait that ended refused while the source it disturbed is up: Ra off, Rd and contract kept
     bool cable_read_poll(std::uint32_t now);  // true = the window is over, the wait goes on
     void cable_refused();
     void wait_restart(std::uint32_t now);
@@ -185,6 +186,7 @@ private:
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
     bool wait_blink_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it dark) / the wake went out
+    bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     Wake wake_ K2_BSS_INIT(Wake::None);
     std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out
     std::uint16_t wait_families_ K2_BSS_INIT(0);

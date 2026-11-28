@@ -163,7 +163,8 @@ bool ra_set(bool on) {
     if (on && g_stub.model_ra && g_stub.ra_detach && g_stub.caps.active_cc != 0 && !g_stub.self_powered && g_stub.pin == 0) {
         g_stub.ra_detaches++; g_stub.ra_back = true; g_stub.ra_held_caps = g_stub.caps;
         if (g_stub.pm.vbus_mv > 0) g_stub.unit_vbus_mv = g_stub.pm.vbus_mv;
-        g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;
+        g_stub.caps = {}; g_stub.sink = {};
+        if (!g_stub.ra_unseen) g_stub.pm.vbus_mv = 0;
     }
     g_stub.ra_on = on; (on ? g_stub.ra_ons : g_stub.ra_offs)++;
     if (!on) g_stub.ra_run = false;
@@ -209,7 +210,7 @@ bool rd_for_run(bool on) {
     if (on) g_stub.run_left = false;
     if (!on) ra_set(false);   // the Ra mode goes with the run, as in src/drivers/fusb302.cpp
     set_rd(on);
-    if (on && g_stub.ra_back && !g_stub.ra_dark) ra_source_back();   // the detached source sees the Rd again and announces itself
+    if (on && g_stub.ra_back && !g_stub.ra_dark && !g_stub.ra_unseen) ra_source_back();   // the detached source sees the Rd again and announces itself
     return true;
 }
 void rd_for_run_pause() { set_rd(false); g_stub.rd_pauses++; }   // keeps the Ra mode, like the firmware's pause
@@ -230,7 +231,7 @@ void unit_attach(bool legacy) {
     // else: neither the CC cycle nor an immediate Rd while the Rd stays presented did. ra_deaf: not even that.
     if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_on && gap && !g_stub.ra_deaf) { g_stub.ra_wakes++; ra_source_back(); }
     g_stub.unit_attaches++; g_stub.legacy_attach = legacy;
-    if (g_stub.model_units && !(g_stub.ra_back && g_stub.ra_dark)) {
+    if (g_stub.model_units && !(g_stub.ra_back && (g_stub.ra_dark || g_stub.ra_unseen))) {
         g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
         if (!legacy) { g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1; }
         if (!legacy && g_stub.mi_svid) { g_stub.sink.xiaomi_svid = true; g_stub.sink.xiaomi_authed = g_stub.mi_authed; g_stub.xm = g_stub.mi_xm; }
@@ -333,6 +334,7 @@ bool sink_hard_reset(bool lab_inline) {
     if (g_stub.hard_reset_refuses) return false;
     g_stub.hard_resets++;
     if (lab_inline) g_stub.lab_hard_resets++;
+    if (g_stub.ra_unseen && g_stub.ra_back && !g_stub.ra_deaf) ra_source_back();   // the source restarts and announces itself
     return true;
 }
 bool sink_soft_reset() { g_stub.ps_soft_resets++; return g_stub.ps_soft_reset_ok; }
@@ -345,7 +347,9 @@ pd::Err epr_info_request(bool force) { g_stub.epr_info_asks++; g_stub.epr_info_f
 const pd::SourceCaps& epr_info_list() { return g_stub.epr_info_caps; }
 bool get_source_caps(bool confirmed) {
     if (g_stub.inl) return false;   // the real driver refuses inline, confirmed or not
-    g_stub.getcaps++; g_stub.last_confirmed = confirmed; return true;
+    g_stub.getcaps++; g_stub.last_confirmed = confirmed;
+    if (g_stub.ra_unseen && g_stub.ra_back && !g_stub.ra_deaf) ra_source_back();   // it answers with its caps; the K2 takes the 5 V contract again
+    return true;
 }
 pd::Err refresh_source_caps() { g_stub.refresh_asks++; return g_stub.refresh_err; }
 pd::Err request_pps_status() { return pd::Err::Busy; }

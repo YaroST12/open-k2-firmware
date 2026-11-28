@@ -713,6 +713,102 @@ void test_warm_wait_wrong_line_is_refused() {
     CHECK_EQ(blob_cable(s), sc::kCableRefused);
 }
 
+// The bank never saw the Ra blink (VBUS stayed up, hardware 2026-11-28): no new caps and no SOP' request come, so the wait would end "no PD
+// source" and the Rd off would put it to sleep. After the caps-silence window the Ra stays armed and a Hard Reset makes the source run its
+// startup again and ask the cable; the run then starts with the presented cable.
+void test_warm_wait_unseen_blink_hard_resets_for_the_cable() {
+    warm_fixture();
+    g_stub.caps.active_cc = 2;
+    g_stub.ra_unseen = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(g_stub.ra_detaches, 1);
+    run(ui, 1500);
+    CHECK_EQ(g_stub.pm.vbus_mv, 5000);     // up the whole time
+    CHECK_EQ(g_stub.caps.valid, false);    // and silent
+    CHECK_EQ(g_stub.hard_resets, 0);
+    CHECK_EQ(s.waiting(), true);
+    run(ui, 900);                          // kStartCapsWaitMs is over: the Ra stays on, the Hard Reset goes out
+    CHECK_EQ(g_stub.hard_resets, 1);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(g_stub.ra_attached_ons, 0);   // armed by the blink already
+    CHECK_EQ(g_stub.ra_run, true);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    CHECK_EQ(emk_spoof::active(), true);
+    CHECK_EQ(s.waiting(), true);
+    g_stub.spoof_requests++;               // the source asks the cable after its restart
+    run(ui, 4000);
+    CHECK_EQ(g_stub.hard_resets, 1);       // one per START
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_on, true);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableEpr);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.ra_run, false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(emk_spoof::active(), false);
+}
+
+// The Hard Reset brings the source back but it does not ask for the cable: the run starts with the cable refused, one Hard Reset only.
+void test_warm_wait_unseen_blink_cable_not_read_is_refused() {
+    warm_fixture();
+    g_stub.caps.active_cc = 2;
+    g_stub.ra_unseen = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 2500);
+    CHECK_EQ(g_stub.hard_resets, 1);
+    run(ui, 8000);
+    CHECK_EQ(g_stub.hard_resets, 1);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableRefused);
+}
+
+// The give-up of a warm wait whose source stayed up never leaves it detached: Ra and spoof off, the Rd kept (never rd off), and the
+// contract asked back with a Get_Source_Cap (the K2 lost it in the blink). A Hard Reset the driver refuses, and a source that answers
+// nothing (non-PD), both end that way; the source that answers is attached with its 5 V contract afterwards, one Hard Reset at most.
+void test_warm_wait_up_give_up_keeps_the_rd_and_the_contract() {
+    for (const bool refused : {true, false}) {
+        warm_fixture();
+        g_stub.caps.active_cc = 2;
+        g_stub.ra_unseen = true;
+        g_stub.hard_reset_refuses = refused;
+        g_stub.ra_deaf = !refused;   // not PD: silent to the Hard Reset and the Get_Source_Cap alike
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, 12000);
+        CHECK_EQ(s.waiting(), false);
+        CHECK_EQ(s.running(), false);
+        CHECK_EQ(int(s.status(g_now).start), int(sc::StartResult::NoCaps));
+        CHECK_EQ(g_stub.hard_resets, refused ? 0 : 1);   // refused ones are not counted by the stub
+        CHECK_EQ(g_stub.rd_run, true);         // the Rd stays: the source is not detached
+        CHECK_EQ(g_stub.rd_run_changes, 1);   // the START's Rd on, never off again
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(g_stub.ra_run, false);
+        CHECK_EQ(g_stub.force_line, 0);
+        CHECK_EQ(emk_spoof::active(), false);
+        CHECK_EQ(g_stub.run_owner, false);
+        CHECK_EQ(g_stub.unit_attaches, 0);
+        CHECK_EQ(g_stub.pm.vbus_mv, 5000);
+        CHECK_EQ(g_stub.getcaps, 1);           // the contract is asked back
+        CHECK_EQ(g_stub.caps.valid, refused);  // a PD source answered with its caps and the K2 holds the 5 V contract again
+        CHECK_EQ(int(g_stub.sink.state), int(refused ? pd::SinkState::Ready : pd::SinkState::Idle));
+    }
+}
+
 // A source that never wakes: one plain wake only, the wait gives up, then the K2 leaves the plain Rd (no Ra, the forced line and the
 // run's claims gone, the source not hit by a Hard Reset).
 void test_dark_source_gives_up_and_is_reattached_plainly() {
@@ -807,6 +903,9 @@ int main() {
     test_warm_wait_wakes_a_dark_source();
     test_warm_wait_cable_not_read_is_refused();
     test_warm_wait_wrong_line_is_refused();
+    test_warm_wait_unseen_blink_hard_resets_for_the_cable();
+    test_warm_wait_unseen_blink_cable_not_read_is_refused();
+    test_warm_wait_up_give_up_keeps_the_rd_and_the_contract();
     test_dark_source_gives_up_and_is_reattached_plainly();
     test_back_in_a_dark_wait_reattaches_plainly();
     test_cold_wait_has_no_wake();

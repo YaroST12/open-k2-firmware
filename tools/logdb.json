@@ -821,6 +821,8 @@
   "824": "[PDSPEC] hr for cable refused\n",
   "825": "[PDSPEC] hr for cable\n",
   "826": "[PDSPEC] cable read ok\n",
-  "827": "[PDSPEC] cable not read\n"
+  "827": "[PDSPEC] cable not read\n",
+  "828": "[PDSPEC] blink unseen: VBUS %d mV, no caps\n",
+  "829": "[PDSPEC] give up: source up, Rd kept%s\n"
  }
 }
