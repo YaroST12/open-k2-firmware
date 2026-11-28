@@ -202,14 +202,12 @@ public:
     // The passive re-read of an attached source (Get_Source_Cap on a live contract, or a CC cycle) plus the survey hook. Only
     // wake_source calls it, for a lit rail, a live contract, inline or a driver refusal; nothing else wakes through it.
     // False = refused (a charger test owns the ports) or busy (a negotiation or a survey in flight).
-    // run_owner: a PD Spec wait's own wake (the ports are its own, not busy for it): no survey, no re-read.
-    bool rescan_source(bool run_owner = false);
+    bool rescan_source();
     // Every "wake + read" goes through here (Action::PdRescan: the page's auto wake, Refresh, Reset & re-read, Tools Reset link, the
     // remote action 1, the Hard Reset fallback): with no contract, VBUS dark and the auto read free it presents Rd and reads
     // (fusb302::reread_start, what the remote's pd-reread does: a bank asleep in DRP idle answers an Rd, not a CC cycle), else it is
     // rescan_source. Never inline. False = refused or busy.
-    // run_owner: the PD Spec wait waking the source it took dark (it holds the ports and the Rd already, so the CC cycle is the wake).
-    bool wake_source(bool run_owner = false);
+    bool wake_source();
     static constexpr uint32_t kConfirmWindowMs = 5000;
     static constexpr uint32_t kListenWindowMs = 5000;   // passive e-marker listen after a quiet sniff
 

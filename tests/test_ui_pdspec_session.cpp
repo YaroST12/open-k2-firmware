@@ -582,6 +582,7 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;   // the charger went away
+    g_stub.model_units = false;   // an attach no longer brings VBUS back
     run(ui, 20000);
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
@@ -591,7 +592,8 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     CHECK_COND(st.start != int(sc::StartResult::Ok));
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, true);    // a re-attach that found nothing back leaves the K2's plain Rd (what `pd attach` presents), no Ra
-    CHECK_EQ(g_stub.unit_attaches, 1);
+    CHECK_EQ(g_stub.unit_attaches, 2);   // the plain wake's and the give-up's
+    CHECK_EQ(g_stub.hard_resets, 0);
     CHECK_EQ(g_stub.run_owner, false);
     CHECK_EQ(emk_spoof::active(), false);
     CHECK_EQ(g_stub.force_line, 0);
@@ -604,10 +606,12 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     s.cancel();
 }
 
-// A source that stays dark after the Ra blink (a power bank, hardware 2026-11-28) is woken by the wait itself, once, the Ra mode and
-// the spoof untouched; the run then starts and records the presented cable.
+// A source that stays dark after the Ra blink (a power bank, hardware 2026-11-29) is woken the way `pd attach` does it: Ra off, the Rd off
+// for a gap, then a plain Rd. Once its 5 V contract is back the Ra is armed on the attached source (no second detach) and a Hard Reset
+// makes it ask for the cable; the spoof's SOP' request ends the window, the run starts and records the presented cable.
 void test_warm_wait_wakes_a_dark_source() {
     warm_fixture();
+    g_stub.caps.active_cc = 2;
     g_stub.ra_dark = true;
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecSession &s = ui.pd_spec();
@@ -618,14 +622,30 @@ void test_warm_wait_wakes_a_dark_source() {
     CHECK_EQ(s.waiting(), true);
     CHECK_EQ(int(s.status(g_now).flags & 2), 2);   // "waiting for the charger", device and remote alike
     CHECK_EQ(g_stub.pm.vbus_mv, 0);
-    CHECK_EQ(g_stub.rescan_requests, 0);
-    run(ui, 800);    // kStartWakeAfterMs: the wake goes out
-    CHECK_EQ(g_stub.rescan_requests, 1);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    run(ui, 800);    // kStartWakeAfterMs: the plain wake begins, its gap is open
+    CHECK_EQ(g_stub.rescan_requests, 0);   // not the CC cycle
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    CHECK_EQ(emk_spoof::active(), true);   // the armed spoof waits
+    CHECK_EQ(s.waiting(), true);
+    run(ui, 900);    // the gap is over: the Rd as `pd attach` presents it wakes the source, the Ra goes on without a detach, the Hard Reset is out
+    CHECK_EQ(g_stub.unit_attaches, 1);
     CHECK_EQ(g_stub.ra_wakes, 1);
+    CHECK_EQ(g_stub.rd_run, true);
     CHECK_EQ(g_stub.ra_on, true);
-    CHECK_EQ(emk_spoof::active(), true);
+    CHECK_EQ(g_stub.ra_attached_ons, 1);
+    CHECK_EQ(g_stub.ra_detaches, 1);       // the blink was the only detach
+    CHECK_EQ(g_stub.hard_resets, 1);
+    CHECK_EQ(g_stub.force_line, 2);
+    CHECK_EQ(g_stub.ra_run, true);         // it survives the Hard Reset's re-attach
+    CHECK_EQ(s.waiting(), true);           // the window is open
+    g_stub.spoof_requests++;               // the source asks the cable after its Hard Reset
     run(ui, 4000);
-    CHECK_EQ(g_stub.rescan_requests, 1);   // once
+    CHECK_EQ(g_stub.hard_resets, 1);       // one
+    CHECK_EQ(g_stub.unit_attaches, 1);     // one plain wake
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), true);
     CHECK_EQ(g_stub.ra_on, true);
@@ -633,14 +653,71 @@ void test_warm_wait_wakes_a_dark_source() {
     finish(ui);
     CHECK_EQ(blob_cable(s), sc::kCableEpr);
     CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.ra_run, false);
     CHECK_EQ(g_stub.force_line, 0);
     CHECK_EQ(emk_spoof::active(), false);
 }
 
-// A source that never answers the wake: the wait gives up as long as before, then the K2 re-attaches plainly (one Rd, no Ra, the
-// forced line and the run's claims gone) and the source is back on, not left dark with both CCs at its Rp.
+// The Hard Reset does not make the source ask for the cable (no SOP' request in the window): the run starts with the cable rules off and
+// the cable recorded as refused, the Ra and the spoof given back.
+void test_warm_wait_cable_not_read_is_refused() {
+    warm_fixture();
+    g_stub.caps.active_cc = 2;
+    g_stub.ra_dark = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 2800);
+    CHECK_EQ(g_stub.hard_resets, 1);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(s.waiting(), true);
+    run(ui, 3000);   // inside the window (kStartCableReadMs) nothing changes
+    CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(g_stub.ra_on, true);
+    run(ui, 2000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    CHECK_EQ(g_stub.hard_resets, 1);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableRefused);
+    CHECK_EQ(g_stub.ra_run, false);
+}
+
+// The woken source sits on CC1: the Ra (CC1) cannot go on without hiding the PD line, so nothing is armed and no Hard Reset is sent; the
+// run starts with the cable refused.
+void test_warm_wait_wrong_line_is_refused() {
+    warm_fixture();   // active_cc 1
+    g_stub.ra_dark = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 6000);
+    CHECK_EQ(g_stub.unit_attaches, 1);
+    CHECK_EQ(g_stub.ra_wakes, 1);
+    CHECK_EQ(g_stub.ra_attached_ons, 0);
+    CHECK_EQ(g_stub.hard_resets, 0);
+    CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::Line));
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableRefused);
+}
+
+// A source that never wakes: one plain wake only, the wait gives up, then the K2 leaves the plain Rd (no Ra, the forced line and the
+// run's claims gone, the source not hit by a Hard Reset).
 void test_dark_source_gives_up_and_is_reattached_plainly() {
     warm_fixture();
+    g_stub.caps.active_cc = 2;
     g_stub.ra_dark = g_stub.ra_deaf = true;
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecSession &s = ui.pd_spec();
@@ -648,21 +725,21 @@ void test_dark_source_gives_up_and_is_reattached_plainly() {
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     run(ui, 3000);
     CHECK_EQ(s.waiting(), true);
-    CHECK_EQ(g_stub.rescan_requests, 1);
-    CHECK_EQ(g_stub.ra_wakes, 0);   // the CC cycle did nothing
-    CHECK_EQ(ui.wake_source(), false);      // the page's own wake stays refused during the wait: only the owner seam goes through
-    CHECK_EQ(g_stub.rescan_requests, 1);
+    CHECK_EQ(g_stub.unit_attaches, 1);     // the plain wake's Rd
+    CHECK_EQ(g_stub.ra_wakes, 0);          // deaf
+    CHECK_EQ(g_stub.rescan_requests, 0);
+    CHECK_EQ(ui.wake_source(), false);     // the page's own wake stays refused during the wait
     run(ui, 20000);
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
-    CHECK_EQ(g_stub.rescan_requests, 1);   // one wake per wait, not one per window
+    CHECK_EQ(g_stub.rescan_requests, 0);
     const PdSpecSession::Status st = s.status(g_now);
     CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
     CHECK_EQ(int(st.flags), 0);
     CHECK_EQ(int(st.start), int(sc::StartResult::NoCaps));
-    CHECK_EQ(g_stub.unit_attaches, 1);
-    CHECK_EQ(g_stub.ra_wakes, 1);          // the plain attach woke it
-    CHECK_EQ(g_stub.pm.vbus_mv, 5000);
+    CHECK_EQ(g_stub.unit_attaches, 2);     // and the give-up's plain attach
+    CHECK_EQ(g_stub.hard_resets, 0);
+    CHECK_EQ(g_stub.ra_attached_ons, 0);
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, true);         // one Rd
     CHECK_EQ(g_stub.run_owner, false);
@@ -728,6 +805,8 @@ int main() {
     test_unplug_mid_run_frees_the_line();
     test_wait_gives_up_and_the_start_byte_resets();
     test_warm_wait_wakes_a_dark_source();
+    test_warm_wait_cable_not_read_is_refused();
+    test_warm_wait_wrong_line_is_refused();
     test_dark_source_gives_up_and_is_reattached_plainly();
     test_back_in_a_dark_wait_reattaches_plainly();
     test_cold_wait_has_no_wake();

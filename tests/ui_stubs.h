@@ -133,10 +133,11 @@ struct StubState {
     // (detach_reset: caps, contract and VBUS gone); the source is back at the next rd_for_run(true), caps and 5 V contract as before.
     bool ra_detach = false, ra_back = false;
     int ra_detaches = 0;
-    // ra_dark (with ra_detach): a source that stays dark after the Ra blink (a power bank): the Rd (rd_for_run) does not bring it back, a
-    // wake does: rescan::request() (the CC cycle, counted in ra_wakes) unless ra_deaf, or a plain unit_attach (what `pd attach` is).
+    // ra_dark (with ra_detach): a source that stays dark after the Ra blink (a power bank): neither the Rd (rd_for_run) nor the CC cycle
+    // (rescan::request) brings it back; a plain unit_attach with no Ra mode after the Rd was off does (what `pd attach` is, counted in
+    // ra_wakes), unless ra_deaf. ra_attached_ons counts the Ra arms that left an attached source alone (ra_set_attached).
     bool ra_dark = false, ra_deaf = false;
-    int ra_wakes = 0;
+    int ra_wakes = 0, ra_attached_ons = 0;
     k2::pd::SourceCaps ra_held_caps{};
     k2::emkra::Refuse ra_why = k2::emkra::Refuse::None;
     int ra_ons = 0, ra_offs = 0;             // ra_set(true) / (false) that changed the mode

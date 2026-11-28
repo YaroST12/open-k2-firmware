@@ -1066,6 +1066,22 @@ void set_idle_wake(bool on) {
     }
 }
 
+namespace {
+// The Ra mode's refusal facts over the driver's state (shared by ra_set and ra_set_attached).
+emkra::Ctx ra_ctx_now() {
+    const pd::SinkState ss = sink().status().state;
+    emkra::Ctx c;
+    c.inline_sink = inline_now();
+    c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
+    c.self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || reread_own_hold() ||
+                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_run_left_contract);
+    c.busy = ident_running() || probe_running() || reread_running() || g_prep.active();
+    c.pinned_rd = g_pin_rd;
+    c.vconn = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;
+    return c;
+}
+}  // namespace
+
 bool ra_set(bool on) {
     if (!on && g_ra_early && !g_ra) {
         g_ra_early = false;
@@ -1082,16 +1098,7 @@ bool ra_set(bool on) {
         K2LOG("[EMKRA] off\n");
         return true;
     }
-    const pd::SinkState ss = sink().status().state;
-    emkra::Ctx c;
-    c.inline_sink = inline_now();
-    c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
-    c.self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || reread_own_hold() ||
-                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_run_left_contract);
-    c.busy = ident_running() || probe_running() || reread_running() || g_prep.active();
-    c.pinned_rd = g_pin_rd;
-    c.vconn = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;
-    const emkra::Refuse why = emkra::check(c);
+    const emkra::Refuse why = emkra::check(ra_ctx_now());
     g_ra_refused = why;
     if (why != emkra::Refuse::None) {
         K2LOG("[EMKRA] refused: %s\n", emkra::refuse_name(why));
@@ -1104,6 +1111,23 @@ bool ra_set(bool on) {
     cc_switches(false, cc_mask());
     if (g_active_cc == 0) wr(kSwitches0, idle_rd());
     K2LOG("[EMKRA] on: PC13 high (Ra on CC1), Rd on CC2 only, attach scan forced to CC%u\n", unsigned(g_force_cc));
+    return true;
+}
+
+// The Ra mode on a source that is attached: nothing detaches, the Rd line (CC2, where the Ra mode keeps it anyway) is not touched, PC13
+// goes high. For a PD Spec START whose plain wake just brought a power bank back: a detach darkens it again, so the cable is shown by the
+// caller's Hard Reset instead. Only with the K2's own 5 V hold on CC2 (the Ra is CC1: on CC1 it would sit on the PD line); false = nothing changed.
+bool ra_set_attached() {
+    if (g_ra) return true;
+    const emkra::Refuse why = emkra::check_attached(ra_ctx_now(), g_active_cc);
+    g_ra_refused = why;
+    if (why != emkra::Refuse::None) return false;   // the caller says why (ra_refusal); a poll that retries must not flood the log
+    g_ra = true;
+    g_ra_early = false;
+    g_force_cc = emkra::kLine;
+    cc_switches(false, cc_mask());
+    apply_rd();
+    K2LOG("[EMKRA] on (attached): PC13 high, the source stays attached on CC%u\n", unsigned(g_active_cc));
     return true;
 }
 
