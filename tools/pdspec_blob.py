@@ -43,7 +43,9 @@ FAM_ALL = 0x9FFF        # pdspec::kFamAll
 CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"]   # pdspec kCable*: Unset, Off, A3, A5, Epr, Vendor, Refused (spoof not presented)
 STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the status block and the blob header)
 # The host's names of the tool groups (the K2's own Results labels are shorter: Caps / Fixed / PPS / AVS / Timeout / Reset / EPR AVS), the
-# run families' names where there is one (FAM_BITS). The caps cells stay one group: their split by the rule's first revision is open.
+# run families' names where there is one (FAM_BITS). The caps cells stay one group here; caps_families splits their findings by the
+# rule's first revision (one family per PD revision, the PDO order apart).
+CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), ("r32", "Caps R3.2"), ("r33", "Caps R3.3")]
 HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
@@ -420,6 +422,76 @@ def group_summary(checks):
     return out
 
 
+def caps_rev_index(rev):
+    """result.hpp caps_rev_index: the family of a rule word by its first revision (R2.0 .. R3.3 = 0..4; a soft word, rev 0, with R3.2)."""
+    return 4 if rev >= 0x33 else 3 if rev in (0x32, 0) else 2 if rev == 0x31 else 1 if rev == 0x30 else 0
+
+
+def caps_split(key, bits, heard):
+    """result.hpp caps_split: the findings a caps check's value names, by family: (fail mask, note mask), bit i = CAPS_FAMS[i].
+    heard = the source's PD revision (major << 4 | minor, 0 = none heard). A finding is a fail when its word is hard (a Shall since
+    R2.0) or its revision was reached, else a note; a family with both reads fail. The NoSce flag names no finding."""
+    t = load_tables()
+    if bits & t["caps_no_sce"]:
+        return 0, 0
+    words = [w for w in t["caps_words"] if w["key"] == key]
+    soft = sum(w["bit"] for w in words if (not w["rev"] or w["note"]) and w["bit"] != t["caps_no_sce"])
+    hard = sum(w["bit"] for w in words if w["rev"] and w["rev"] <= 0x20 and not w["note"])
+    notes = soft | sum(w["bit"] for w in words if not (w["rev"] and w["rev"] <= 0x20 and not w["note"]) and w["rev"]
+                       and not (heard and heard >= w["rev"]))
+    fail = note = 0
+    for w in words:
+        if not bits & w["bit"]:
+            continue
+        f = 1 << caps_rev_index(w["rev"])
+        if hard & w["bit"] or not notes & w["bit"]:
+            fail |= f
+        else:
+            note |= f
+    return fail, note & ~fail
+
+
+def caps_families(checks, meta):
+    """The caps findings of a decoded run by the PD revision their rule comes from: the PDO order apart ("Caps order"), then one entry per
+    revision R2.0 .. R3.3: key, name, fail / notes (the checks with a failing / a note finding in it), selected (the run asked for it),
+    worst (the first failing check's finding in it). Derived from the cells' finding bits and the source's revision (meta), as the K2's own
+    Detail rows are; tests/fixtures/pdspec/caps_families.tsv locks it to the engine (result.hpp caps_split)."""
+    t = load_tables()
+    heard = (meta or {}).get("revision") or 0
+    mask = (meta or {}).get("families") or 0
+    out = [{"key": "order", "name": "Caps order", "fail": 0, "notes": 0, "selected": True, "worst": None}]
+    out += [{"key": k, "name": n, "fail": 0, "notes": 0, "selected": not mask & FAM_NEW or bool(mask >> (8 + i) & 1), "worst": None}
+            for i, (k, n) in enumerate(CAPS_FAMS)]
+    by_key = {c["key"]: c for c in checks}
+    for key in ["pdo_order"] + t["caps_keys"]:
+        c = by_key.get(key)
+        if c is None or c["verdict"] not in ("fail", "pass", "unverified") or (c["verdict"] != "fail" and not c["worst"]):
+            continue
+        bits = int(c["worst"]) if c["worst"] and c["worst"] < NEVER else 0
+        if key == "pdo_order":
+            f, nt = (1, 0) if c["verdict"] == "fail" else (0, 1)   # a pass or unverified cell with a finding is a note
+            fam = [(out[0], f, nt)]
+        else:
+            f, nt = caps_split(key, bits, heard)
+            if c["verdict"] == "fail" and not f:   # the cell is the authority: a fail the rule words do not explain sits with its first word
+                w = next((w for w in t["caps_words"] if w["key"] == key and bits & w["bit"]), None)
+                f, nt = 1 << caps_rev_index(w["rev"] if w else 0x32), 0
+            elif c["verdict"] != "fail":
+                f, nt = 0, f | nt
+            fam = [(out[1 + i], f >> i & 1, nt >> i & 1) for i in range(len(CAPS_FAMS))]
+        for i, (e, fl, nl) in enumerate(fam):
+            if fl:
+                e["fail"] += 1
+                if e["worst"] is None:
+                    own = bits if key == "pdo_order" else sum(w["bit"] for w in t["caps_words"]
+                                                              if w["key"] == key and bits & w["bit"] and caps_rev_index(w["rev"]) == i - 1) or bits
+                    same = own == bits or (own & -own) == (bits & -bits)   # the family's first finding is the cell's: its want is known
+                    e["worst"] = {"key": key, "label": c["label"], "text": cell_text(key, c["unit"], own, c.get("b") if same else None)}
+            elif nl:
+                e["notes"] += 1
+    return out
+
+
 def families_text(mask):
     fams = load_tables()["families"]
     picked = [f for i, f in enumerate(fams) if mask >> i & 1]
@@ -516,7 +588,8 @@ def decode_blob(b):
     return {"version": version, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
             "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
-            "groups": group_summary(checks) if version >= 3 else None}
+            "groups": group_summary(checks) if version >= 3 else None,
+            "caps_families": caps_families(checks, meta) if version >= 3 else None}
 
 
 def _leb(b, o):
@@ -601,7 +674,7 @@ def decode_tool_record(rec):
             "cable_text": cable_text(cid, ma50, mv1000), "revision": rev, "revision_text": rev_text(rev), "notes": notes}
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     d = {"version": ver, "end": end_name, "why": why_text, "unconfirmed": bool(endb & 0x80), "tally": tally, "checks": checks,
-         "meta": meta, "groups": group_summary(checks)}
+         "meta": meta, "groups": group_summary(checks), "caps_families": caps_families(checks, meta)}
     d["text"] = render_record_text(d)
     return d
 
@@ -708,6 +781,15 @@ def fmt_at(k, c, version=2, passes=None):
     return f"PDO {c['a']}" if c["a"] else "the source"
 
 
+def caps_family_lines(fams):
+    """The per-revision caps rows of a decoded run (caps_families): the revision's fails and notes, the first failing finding."""
+    out = []
+    for f in fams or []:
+        w = f["worst"]
+        out.append(f"  {f['name']:<12} " + (f"fail {f['fail']}  note {f['notes']}" if f["selected"] else "not run") + (f"  worst {w['label']}: {w['text']}" if w else ""))
+    return out
+
+
 def render_record_text(d):
     """The readable form of a decode_tool_record dict: header, the per-family summary, one line per measured check."""
     tl, m = d["tally"], d["meta"]
@@ -719,6 +801,7 @@ def render_record_text(d):
         w = g["worst"]
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
+    lines += caps_family_lines(d.get("caps_families"))
     for c in d["checks"]:
         if c["verdict"] in ("pending", "skip"):
             continue
@@ -740,6 +823,7 @@ def render_text(r):
         w = g["worst"]
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
+    lines += caps_family_lines(r.get("caps_families"))
     if r.get("caps_note"):
         lines.append(f"caps note (advisory, no verdict): {r['caps_note']}")
     if r["release_unconfirmed"]:

@@ -92,6 +92,7 @@ static_assert([] {
         if (!fits_px_p(kSmallAdvPx, w.text, (208 - kit::kKvValueX - 4) - kSmallAdvPx * (caps_unit_cells(w.unit) - 1))) return false;
     return fits_px_p(kSmallAdvPx, sc::kCapsPass, 208 - kit::kKvValueX - 4);
 }(), "a caps rule finding is wider than the Detail value box");
+static_assert(fits_px_p(kSmallAdvPx, K2_P("Fail, R3.2 rule"), 208 - kit::kKvValueX - 4), "the caps fail text is wider than the Detail value box");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("PDP 100W, no SCE"), 208 - kit::kKvValueX - 4), "the caps limit text is wider than the Detail value box");
 // The finding in words: the PDO order's name, or a caps rule's words with b in place of '#' ("15-20V want 5A"), "fits PDP" when none.
 inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
@@ -205,7 +206,17 @@ inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase&
         case 0:
             switch (v) {
                 case sc::Verdict::Pass: s.put("Pass"); color = kOk; return;
-                case sc::Verdict::Fail: s.put("Fail"); color = kError; return;
+                case sc::Verdict::Fail:   // a caps rule names the revision it fails from: "Fail, R3.2 rule"
+                    s.put("Fail");
+                    if (is_caps(check) && measured) {
+                        const sc::Check cc = static_cast<sc::Check>(check);
+                        const std::int32_t hard = c.value & ~sc::caps_soft(cc) & ~sc::kCapsNoSce;
+                        const sc::CapsWord* w = hard ? sc::caps_word(cc, hard) : nullptr;
+                        const unsigned rev = w && w->rev ? w->rev : 0x32u;
+                        s.put(K2_P(", R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put(K2_P(" rule"));
+                    }
+                    color = kError;
+                    return;
                 case sc::Verdict::Unverified: s.put(K2_P("Unverified")); return;
                 case sc::Verdict::Skip: s.put("Skip"); color = kDim; return;
                 case sc::Verdict::Pending: s.put(K2_P("Pending")); color = kDim; return;

@@ -127,6 +127,15 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   runs every caps family): Fixed 1, PPS 2, PPS timeout 4, EPR timeout 8, Hard Reset 16, Detach 32, AVS 64, EPR AVS 128, and one caps family per PD
   revision R2.0 / R3.0 / R3.1 / R3.2 / R3.3 (0x100 to 0x1000). A caps rule runs for the revisions selected; the PDO order is judged when any caps
   family is. A family left out reads "not selected".
+- **Caps by revision** (`k2/pdspec-caps`). The caps findings read as one family per PD revision, "Caps R2.0" to "Caps R3.3", plus "Caps order" (the PDO
+  order). A finding counts under the first revision of its rule (`CapsWord::rev` through `caps_rev_index`; a rev-0 note word goes with R3.2); one that names
+  two revisions counts under the newest; a check counts once per family (up to 4 PDP checks, not per word). The engine splits a cell with `caps_judge` /
+  `caps_split(check, bits, heard)` (`result.hpp`); the record carries no new field (the cells' value bits, the heard revision and the families mask
+  are enough), so the decoders derive the split (`caps_families` in `pdspec_blob.py` and `k2proto.js`), locked to the engine by
+  `tests/fixtures/pdspec/caps_families.tsv` (`K2_WRITE_CAPS_FIXTURE=1 ./host-build/test_pdspec_plan` rewrites it). A fail the words do not explain goes
+  to the revision of the first set bit's word (R3.2 with no word). Shown in `pd_spec.py` and `k2_remote` summaries, the Markdown (`Caps family` table), the
+  results page ("Caps by PD revision", one tile per family) and the dashboard Results. The device keeps its Results layout; a failing caps Detail reads
+  "Fail, R3.x rule". The card's section carries no heard revision, so the card decoders show no split.
 - **SCE is final.** A PD 3 source that does not answer Get_Source_Cap_Extended (Not_Supported or silence) has no SCE: its PDP rules read SKIP
   "no SCE" and PD 2.0 is judged on the PDOs.
 - **Notes.** An offer out of spec but good to have is a note, never a fail: "<what> out of spec (R3.x)". Notes are counted apart (the group

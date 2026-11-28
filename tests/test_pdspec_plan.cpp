@@ -3,6 +3,9 @@
 // PD Spec Check plan (k2/pdspec/plan.hpp): the levels a list offers, the walk over every ordered pair of fixed levels, the PPS points.
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -492,6 +495,49 @@ void caps_rules_sbs() {
     CHECK_EQ(caps_meas(g, 0, rev(3, 2)).lo, 0x100 | 100);
 }
 
+// The split of a caps value by revision family (caps_split) against every bit set and every revision the source can report, locked to
+// tests/fixtures/pdspec/caps_families.tsv (the Python and JS decoders read the same lines). K2_WRITE_CAPS_FIXTURE=1 rewrites it.
+// Line: check index (0 = PdpFixed .. 3 = PdpEpr), bits, heard revision code, fail families mask, note families mask (bit i = R2.0 .. R3.3).
+void caps_split_fixture() {
+    std::string path = __FILE__;
+    path = path.substr(0, path.rfind('/')) + "/fixtures/pdspec/caps_families.tsv";
+    std::string out;
+    const std::array<std::uint8_t, 6> heards{0, 0x20, 0x30, 0x31, 0x32, 0x33};
+    for (std::size_t i = 0; i < kCapsChecks; ++i) {
+        const Check c = Check(std::size_t(Check::PdpFixed) + i);
+        std::int32_t all = 0;
+        for (const CapsWord& w : kCapsWords) if (w.check == c) all |= w.bit;
+        for (std::int32_t bits = 1; bits <= all; ++bits) {
+            if (bits & ~all) continue;
+            for (const std::uint8_t h : heards) {
+                const CapsSplit s = caps_split(c, bits, h);
+                out += std::to_string(i) + "\t" + std::to_string(bits) + "\t" + std::to_string(h) + "\t" + std::to_string(s.fail) + "\t" + std::to_string(s.note) + "\n";
+                CHECK_EQ(s.fail & s.note, 0);
+                if (bits & kCapsNoSce) { CHECK_EQ(s.fail | s.note, 0); continue; }
+                // The family rule agrees with the engine's own verdict: a judged fail exactly when the cell fails (hi = 0).
+                CapsRules r;
+                r.f[i].bits = bits;
+                const pd::Revision rv = h ? rev(h >> 4, h & 15) : pd::Revision{};
+                CHECK_EQ(caps_meas(r, i, rv).hi == 0, s.fail != 0);
+                CHECK_EQ(s.fail != 0 || s.note != 0, true);
+            }
+        }
+    }
+    if (std::getenv("K2_WRITE_CAPS_FIXTURE")) { FILE* f = std::fopen(path.c_str(), "wb"); CHECK_COND(f); if (f) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); } return; }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    CHECK_COND(f);
+    std::string have;
+    if (f) { char buf[4096]; std::size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) have.append(buf, n); std::fclose(f); }
+    CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1) and the Python / JS twins follow
+    // Spot checks by hand: the R3.2 findings of the PDO list fail from R3.2 and are a note below; the cable limit is an R2.0 fail anywhere.
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0x32).fail), 8);
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0x31).note), 8);
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 32, 0).fail), 1);
+    CHECK_EQ(int(caps_split(Check::PdpPps, 4, 0x32).note), 16);       // no SPR AVS is an R3.3 rule: a note on an R3.2 source
+    CHECK_EQ(int(caps_split(Check::PdpPps, 4, 0x33).fail), 16);
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 8, 0x33).note), 8);      // an out of spec offer is a note at every revision
+}
+
 void caps_rules_bench() {
     // UGREEN X865 (2026-11-28 list, SCEDB PDP 65 W): fixed 5/9/15/20 V 3 A, PPS 5-11 V and 5-21 V 3 A, SPR AVS 0xE004B12C.
     const auto ug = spr({wf(5000, 3000, 1u << 26), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000),
@@ -707,6 +753,7 @@ void caps_rules_cable3a() {
 }
 
 int main() {
+    caps_split_fixture();
     caps_rules_cable3a();
     walk_covers_every_ordered_pair_once();
     walk_of_four_levels();

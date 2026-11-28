@@ -240,13 +240,8 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     // check passes as a note (value <= hi): kCapsNote below R3.2 or with a revision note, the soft bits alone otherwise. A judged bit: 0.
     const Check c = Check(std::size_t(Check::PdpFixed) + i);
     const std::int32_t soft = caps_soft(c);
-    std::int32_t notes = soft;
-    std::int32_t hard = 0;
-    for (const CapsWord& w : kCapsWords) {
-        if (w.check != c) continue;
-        if (caps_hard(w)) hard |= w.bit;
-        else if (w.rev && !rev_at_least(rev, w.rev)) notes |= w.bit;
-    }
+    const auto code = static_cast<std::uint8_t>(rev.valid ? (rev.rev_major << 4 | (rev.rev_minor & 15)) : 0);
+    const auto [hard, notes] = caps_judge(c, code);
     // A hard bit (the cable limit) fails at every revision; the other findings read as notes below R3.2.
     const std::int32_t hi = (f.bits & hard) || (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
     return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), hi, f.a, f.b};

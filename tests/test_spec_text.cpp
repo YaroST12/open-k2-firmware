@@ -459,7 +459,7 @@ static void test_caps_rule_words() {
         CHECK_COND(shown == "15-20V want 5A");
         CHECK_EQ(int(kv), int(r32 ? kit::Verdict::Fail : kit::Verdict::None));
         spectext::detail_value(0, static_cast<int>(sc::Check::PdpAvs), c, v, col);
-        CHECK_COND(v.view() == (r32 ? "Fail" : "Note"));
+        CHECK_COND(v.view() == (r32 ? "Fail, R3.2 rule" : "Note"));   // a failing caps rule names the revision it comes from
         spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
         CHECK_COND(lim.view() == "PDP 100W, ext");
         spectext::detail_value(5, static_cast<int>(sc::Check::PdpAvs), c, at, col);

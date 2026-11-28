@@ -396,6 +396,11 @@ var K2Kit = (function () {
       head.push({ label: g.group, value: g.pass + " pass, " + g.fail + " fail" + (g.notes ? ", " + g.notes + " note" + (g.notes > 1 ? "s" : "") : "") +
                  (g.worst ? "; worst " + g.worst.label + " " + g.worst.text : ""), level: g.fail ? "caution" : undefined });
     });
+    (b.caps_families || []).forEach(function (f) {   // the caps findings by the PD revision their rule comes from (the PDO order apart)
+      if (!f.selected) return;
+      head.push({ label: f.name, value: f.fail || f.notes ? [f.fail ? f.fail + " fail" : "", f.notes ? f.notes + " note" + (f.notes > 1 ? "s" : "") : ""].filter(Boolean).join(", ") +
+                 (f.worst ? "; worst " + f.worst.label + " " + f.worst.text : "") : "no finding", level: f.fail ? "caution" : undefined });
+    });
     var parts = [], tone = "ok";
     var raise = function (x) { if (x === "error" || (x === "caution" && tone !== "error") || (x === "info" && tone === "ok")) tone = x; };
     if (running) { parts.push("Check running."); raise("info"); }

@@ -121,6 +121,16 @@ def spec_tables(d):
             table(["Family", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"], detail, right=("n", "Fails", "Penalty")))
 
 
+def caps_table(d):
+    """The caps findings by the PD revision their rule comes from (pdspec_blob.caps_families): one row per revision, the PDO order apart."""
+    rows = []
+    for f in d.get("caps_families") or []:
+        w = f["worst"]
+        rows.append([f["name"], f["fail"] if f["selected"] else "-", f["notes"] if f["selected"] else "-",
+                     f"{w['label']}: {w['text']}" if w else "-" if f["selected"] else "not run"])
+    return table(["Caps family", "Fail", "Note", "Worst finding"], rows, right=("Fail", "Note")) if rows else ""
+
+
 def render_pdspec(rec, where=""):
     tl, m = rec["tally"], rec["meta"]
     pen = sum(c["penalty"] for c in rec["checks"])
@@ -131,7 +141,8 @@ def render_pdspec(rec, where=""):
         out.append("")
         out.append("WARNING: the return to 5V was not confirmed, unplug the charger.")
     summary, detail = spec_tables(rec)
-    return "\n".join(out) + "\n\n" + summary + "\n\n" + detail
+    caps = caps_table(rec)
+    return "\n".join(out) + "\n\n" + summary + "\n\n" + (caps + "\n\n" if caps else "") + detail
 
 
 # ---- the other kinds ----
