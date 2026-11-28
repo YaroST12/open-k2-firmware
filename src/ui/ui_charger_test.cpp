@@ -207,6 +207,8 @@ unsigned entries(uint32_t mask) {
 // The footer's words for a D+/D- row skipped because the lines read open: both causes (a one-sided plug, a charge-only cable) in the footer's cells.
 constexpr std::string_view kLinesOpenFooter = "Open: flip or data cable";   // k2-plain: size() checked below
 static_assert(kLinesOpenFooter.size() <= static_cast<size_t>(kFooterCells), "the lines-open footer is wider than the footer line");
+constexpr std::string_view kNotOfferedFooter = "Not offered by charger";   // k2-plain: size() checked below; the "No offer" row, never a skip
+static_assert(kNotOfferedFooter.size() <= static_cast<size_t>(kFooterCells), "the not-offered footer is wider than the footer line");
 const char* detail_name(const ct::Step& s) { return ct::reason_words(s); }
 // A skipped or never-run step measured nothing worth showing: the voltage it carries is the source's idle level, not a reading.
 bool measured_shown(const ct::Step& s) {
@@ -2073,8 +2075,9 @@ kit::Verdict vmap(ct::Verdict v) {
 // amber too: vmap(Step) below.
 bool is_capped(const ct::Step& s) { return s.verdict == ct::Verdict::Fail && s.reason == ct::Reason::Capped; }
 // A Light run's listing is never a skip mark: a PD offer the source advertises wears the pass look, any other listing (LightLevel,
-// UFCS, SCP) is Noted: the same tones its chip wears.
+// UFCS, SCP) is Noted: the same tones its chip wears. A kind the charger never offered is None: dim, no strike.
 kit::Verdict vmap(const ct::Step& s, const ctsweep::View& view) {
+    if (result_layout::never_offered(s)) return kit::Verdict::None;
     return is_capped(s) || result_layout::caution(s, view) ? kit::Verdict::Partial : result_layout::advertised(s) ? kit::Verdict::Pass :
            result_layout::noted(s) ? kit::Verdict::Noted : vmap(s.verdict);
 }
@@ -2347,6 +2350,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         const auto &row = layout_.rows[r_idx];
         const char *lbl = result_layout::row_label(layout_, r_idx);
         if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 2) { f.put(kLinesOpenFooter); return FooterTone::Caution; }
+        if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 3) { f.put(kNotOfferedFooter); return FooterTone::Info; }
         if (row.kind == result_layout::CompactKind::Collapsed) {   // the counts its Steps page lists
             const auto pick = result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps());
             return put_counts(f, lbl, counts(s_.runner_, nullptr, -1, &pick));
@@ -2393,6 +2397,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
             const pdspec::Check chk = specsec::apdo_check(p->avs, slot);
             if (chk != pdspec::Check::Count) return spec_footer(f, static_cast<int>(chk), specsec::slot_cell(s_.runner_.evidence().spec, *p, slot), false);
         }
+        if (const auto *pl = s_.picked_line(); pl && pl->none) { f.put(kNotOfferedFooter); return FooterTone::Info; }   // as its Results row
         if (s_.picked() || s_.picked_line()) return put_counts(f, s_.result_label_, c);
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
         if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
@@ -2602,12 +2607,13 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         if (focused) {
             const bool listing = result_layout::noted(s);   // a Light run's listing: LISTED / NOT RUN, no skip cause
             const bool caution = result_layout::caution(s, view);   // a voltage fold (CAUTION: folds back) or a tracking deviation (off 450mV)
-            row_note_.put(listing || caution ? result_layout::verdict_word(s, view) : ct::name(s.verdict));
+            const bool none = result_layout::never_offered(s);   // NOT OFFERED, no skip cause behind it
+            row_note_.put(listing || caution || none ? result_layout::verdict_word(s, view) : ct::name(s.verdict));
             char wk[28] = {};
             const bool walk = ct::caution_text(s, wk) != 0;   // "CAUTION: steps 100mV, not 20mV": the whole note, so no PDO suffix behind it
             if (result_layout::deviates(s, view)) { StrBuf<16> off; put_off(off, view, s); row_note_.put(": ").put(off.view()); }
             else if (walk) row_note_.put(": ").put(wk);
-            else if (caution || (!listing && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
+            else if (caution || (!listing && !none && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
             // the PDO number only when the note keeps it whole: the reason words win
             if (s.pos && !(walk && s.reason == ct::Reason::StepResolution) && text_cells(row_note_.view()) + 6 + (s.pos > 9) <= kit::kNoteMaxPx / kLabelAdv)
                 row_note_.put(K2_P(" PDO #")).put_u32(s.pos);

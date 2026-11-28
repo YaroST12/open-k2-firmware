@@ -87,6 +87,10 @@ const char* verdict_word(const charger_test::Step& s, const ctsweep::View&);
 // The word of a step's verdict band (Step detail): PASS, CAUTION (a fold), FAIL, CAPPED (a Capped fail), SKIP, LISTED (Advertised), NOT RUN
 // (LightLevel), RUNNING, PENDING. At most 7 characters: the band's font-24 word ends before the step's name.
 const char* verdict_word(const charger_test::Step& s);
+// A PD step of a kind the charger never offered (a plan placeholder skipped NoOffer with no PDO slot: EPR, SPR AVS, EPR AVS on an
+// SPR-only list): it reads "not offered" (dim) on Results, Steps and Detail, never Skipped (user, 2026-11-28). An offer it could not
+// use (NoOffer with a slot: no current at the target), a withdrawn offer and a cable or monitor limit stay skips.
+bool never_offered(const charger_test::Step& s);
 
 // The Running view's progress bar: rows the run executes. done = Pass and Fail rows (a caution is a pass that ran); total = every row
 // that is not a Skip, so a plan-time skip (a Light run's advertised PD rows, a protocol the charger never offered) is never work, a fresh
@@ -280,7 +284,7 @@ struct CompactGrid {
     std::array<CompactRow, kMaxRows> rows{};
     std::array<FactToken, kMaxFactTokens> fact_toks{};
     std::array<char, kCompactPoolBytes> pool{};
-    std::array<uint32_t, 3> collapsed_masks{};   // [0]=absent, [1]=skipped, [2]=lines open
+    std::array<uint32_t, 4> collapsed_masks{};   // [0]=absent, [1]=skipped, [2]=lines open, [3]=not offered (PD steps only: 0)
     uint8_t row_count = 0, fact_count = 0, pool_used = 0, cuts = 0;
 };
 struct RowTokens {
@@ -306,6 +310,7 @@ struct LinePick {
     uint16_t ranges = 0;       // the APDO slots that have a range chip (bit = PDO position)
     uint8_t pos = 0;           // the line's range chip: its APDO slot (0: none)
     bool rest = false;         // the PD steps no chip stands for
+    bool none = false;         // with rest: the never-offered ones (the "No offer" row), else the skipped ones
     bool fold = false;         // the row's fold (CompactRow::mv bit 0): which EPR levels have a chip
     bool pd = false;           // a folded row that names the whole PD block
 };

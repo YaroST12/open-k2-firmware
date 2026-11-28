@@ -28,7 +28,11 @@ bool caution(const ct::Step& s) {
     return s.verdict == ct::Verdict::Pass &&
            (s.reason == ct::Reason::Folded || s.reason == ct::Reason::StepResolution || s.reason == ct::Reason::ProgCheck);
 }
+bool never_offered(const ct::Step& s) {
+    return s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::NoOffer && !s.pos && !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
+}
 const char* verdict_word(const ct::Step& s) {
+    if (never_offered(s)) return K2_P("NOT OFFERED");
     switch (s.verdict) {
     case ct::Verdict::Pass: return caution(s) ? K2_P("CAUTION") : "PASS";
     case ct::Verdict::Fail: return s.reason == ct::Reason::Capped ? K2_P("CAPPED") : "FAIL";
@@ -837,7 +841,8 @@ namespace {
 // The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that
 // shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
 // row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
-[[gnu::noinline]] void collapsed_words(TokenBuf& b, std::span<const ct::Step> steps, uint32_t mask, bool rest, Tone t) {
+// rest: 0 none, 1 the skipped chipless PD steps, 2 the never-offered ones.
+[[gnu::noinline]] void collapsed_words(TokenBuf& b, std::span<const ct::Step> steps, uint32_t mask, uint8_t rest, Tone t) {
     bool said[unsigned(A::Count)] = {};
     bool vooc = false;   // the VOOC family folds as one word, its family's ("VOOC"), never three versions
     for (const auto& s : steps) {
@@ -853,7 +858,7 @@ namespace {
     const char* words[8] = {};   // the grid's short words, each once: SPR and EPR AVS both read "AVS"
     size_t n = 0;
     for (const auto& s : steps) {
-        if (!chipless(s, ranges)) continue;
+        if (!chipless(s, ranges) || never_offered(s) != (rest == 2)) continue;
         const char* w = kind_of(s.algorithm) ? kind_word(kind_of(s.algorithm)) : is_revision(s.algorithm) ? "PD" : display_name(s.algorithm);
         bool dup = false;
         for (size_t i = 0; i < n && !dup; ++i) dup = std::strcmp(words[i], w) == 0;
@@ -982,25 +987,28 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
     }
     emit_facts(b, oem, any_probe, facts_done, header, mi_auth_row, mi_shown);
     // The PD steps no chip stands for (skipped EPR levels, placeholders of a kind not offered) join the "Skipped" row (slot 1).
-    bool rest = false;
+    bool rest = false, none = false;   // the skipped ones on "Skipped", the never-offered ones on "No offer"
     if (oem.fold && pd_chips) {
         const uint16_t ranges = range_positions(steps);
-        for (const auto& s : steps) rest |= chipless(s, ranges);
+        for (const auto& s : steps)
+            if (chipless(s, ranges)) (never_offered(s) ? none : rest) = true;
     }
     auto collapsed = [&](const bool (&set)[unsigned(A::Count)], const char* label, Tone t, uint16_t slot) {
         uint32_t mask = 0;
         for (size_t i = 0; i < key_n; ++i)
             if (!keys[i].probe && set[unsigned(keys[i].a)]) mask |= 1u << unsigned(keys[i].a);
-        const bool r = slot == 1 && rest;
+        const bool r = (slot == 1 && rest) || (slot == 3 && none);
         if (!mask && !r) return;
         if (b.g) b.g->collapsed_masks[slot] = mask;
         b.begin(CompactKind::Collapsed, label, t, A::Count, slot);
         b.levels(r, 0);   // CompactRow::first: the row also lists the chipless PD steps
         TokenBuf tb = b.buf();
-        collapsed_words(tb, steps, mask, r, t);
+        collapsed_words(tb, steps, mask, r ? (slot == 3 ? 2 : 1) : 0, t);
     };
+    const bool no_units[unsigned(A::Count)] = {};
     collapsed(absent, K2_P("No reply"), Tone::Dim, 0);
     collapsed(skipped, K2_P("Skipped"), Tone::Caution, 1);
+    collapsed(no_units, K2_P("No offer"), Tone::Dim, 3);
     collapsed(open, K2_P("No D+/D-"), Tone::Caution, 2);
     b.flush();
 }
@@ -1061,7 +1069,7 @@ const char* row_label(const CompactGrid& g, size_t row) {
     case CompactKind::Header: return section_name(static_cast<Section>(cr.algo));
     case CompactKind::Probe: return K2_P("Xiaomi");
     case CompactKind::Fact: return g.pool.data() + cr.mv;
-    case CompactKind::Collapsed: return cr.mv == 2 ? K2_P("No D+/D-") : cr.mv ? K2_P("Skipped") : K2_P("No reply");
+    case CompactKind::Collapsed: return cr.mv == 3 ? K2_P("No offer") : cr.mv == 2 ? K2_P("No D+/D-") : cr.mv ? K2_P("Skipped") : K2_P("No reply");
     case CompactKind::Levels: return oem_watts::kLevels[cr.first].word;
     case CompactKind::Pd: return "PD";
     default: return display_name(static_cast<A>(cr.algo));
@@ -1090,7 +1098,9 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
             tb.word(std::string_view(g.pool.data() + ft.off, ft.len()), ft.tone());
         }
         break;
-    case CompactKind::Collapsed: collapsed_words(tb, steps, g.collapsed_masks[cr.mv], cr.first != 0, cr.mv ? Tone::Caution : Tone::Dim); break;
+    case CompactKind::Collapsed:
+        collapsed_words(tb, steps, g.collapsed_masks[cr.mv], cr.first ? (cr.mv == 3 ? 2 : 1) : 0, cr.mv == 1 || cr.mv == 2 ? Tone::Caution : Tone::Dim);
+        break;
     }
 }
 
@@ -1130,7 +1140,7 @@ bool line_has(const LinePick& p, std::span<const ct::Step> s, size_t i) {
         const uint32_t k = fixed_key(x, i);
         return p.lo && p.lo <= k && k <= p.hi;
     }
-    return p.rest;
+    return p.rest && never_offered(x) == p.none;
 }
 
 LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const ct::Step> s) {
@@ -1144,7 +1154,7 @@ LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const ct::St
         if (is_vooc(static_cast<A>(a)))   // the VOOC family folds as its lead's one word: the row opens all three units
             for (const A v : {A::Vooc, A::SuperVooc, A::SuperVooc65}) p.units |= 1u << unsigned(v);
     }
-    if (cr.first) { p.rest = p.fold = true; p.ranges = range_positions(s); }   // the PD steps no chip stands for
+    if (cr.first) { p.rest = p.fold = true; p.none = cr.mv == 3; p.ranges = range_positions(s); }   // the PD steps no chip stands for
     return p;
 }
 A line_algorithm(const LinePick& p, std::span<const ct::Step> s) {

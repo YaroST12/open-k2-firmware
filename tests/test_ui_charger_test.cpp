@@ -2307,7 +2307,8 @@ static void test_family_steps_scenes() {
             const std::string word = line_label(steps, view, k);
             const auto foot = result_layout::family_footer(word.c_str(), tally);
             const uint16_t tone = tally.fail || tally.caution ? kCaution : tally.pass || tally.listed ? kOk : kText;
-            if (rot == 0) CHECK_EQ(footer_shows(foot.view(), tone), true);   // the footer helper reads the panel as it is at rotation 0
+            // the "No offer" row reads its words, never a skip count (user, 2026-11-28)
+            if (rot == 0) CHECK_EQ(word == "No offer" ? footer_shows("Not offered by charger", kText) : footer_shows(foot.view(), tone), true);   // the footer helper reads the panel as it is at rotation 0
             char name[64];
             std::snprintf(name, sizeof name, "fam_rot%u_line%d", unsigned(rot), k);
             dump_screen(name);
@@ -2316,7 +2317,7 @@ static void test_family_steps_scenes() {
                 while (first > 0 && !ln[size_t(first)].head) --first;
                 int h = 0, n = 0;
                 if (row.pd) { first = k; h = line_h(ln[size_t(k)]); n = 2; }   // the PD block's header is the opened line alone
-                if (word == "Skipped" || word == "No reply") n = 2;   // a folded row has no header
+                if (word == "Skipped" || word == "No reply" || word == "No offer") n = 2;   // a folded row has no header
                 while (n < 2 && first + n < int(line_n) && ln[size_t(first + n)].row == ln[size_t(first)].row && (n == 0 || !ln[size_t(first + n)].head)) h += line_h(ln[size_t(first + n++)]);
                 int y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
@@ -3038,7 +3039,7 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(ui.charger_test_stage(), 6);
         const auto steps = ui.charger_test_results().steps();
         std::vector<int> owners(steps.size(), 0);
-        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0, skipped_rows = 0;
+        unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0, skipped_rows = 0, none_rows = 0;
         unsigned dumped = 0;
         for (unsigned k = 0; k < 40; ++k) {
             top(ui, t); move(ui, k, t); settle(ui, t);
@@ -3052,6 +3053,31 @@ static void test_a_pd_line_opens_its_own_steps() {
                 const int i = ui.charger_test_step_index(r);
                 if (i < 0) break;
                 listed.push_back(size_t(i));
+            }
+            if (results_foot == "Not offered by charger") {   // user, 2026-11-28: the PD placeholders of kinds never offered, dim, never Skipped
+                ++none_rows;
+                CHECK_STR(steps_foot.c_str(), results_foot.c_str());
+                for (size_t i : listed) {
+                    CHECK_EQ(result_layout::never_offered(steps[i]), true);
+                    ++owners[i];
+                }
+                if (!(dumped & 1u << 6)) {
+                    dumped |= 1u << 6;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none", tag, unsigned(rot));
+                    dump_panel(name);
+                    press(ui, Button::Ok, t); settle(ui, t);   // its first step's Detail: NOT OFFERED, dim
+                    CHECK_EQ(ui.charger_test_stage(), 8);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_detail", tag, unsigned(rot));
+                    dump_panel(name);
+                    press(ui, Button::Back, t); settle(ui, t);
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_results", tag, unsigned(rot));
+                    press(ui, Button::Back, t); settle(ui, t);
+                    dump_panel(name);
+                    continue;
+                }
+                press(ui, Button::Back, t); settle(ui, t);
+                continue;
             }
             if (results_foot.starts_with("Skipped:")) {   // the folded row: the PD steps no chip stands for, each with its reason
                 ++skipped_rows;
@@ -3143,7 +3169,8 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(range_lines >= 3u, true);   // two PPS and the SPR AVS APDO (and the EPR AVS one with the EPR cable)
         CHECK_EQ(fixed_lines >= 1u, true);
         CHECK_EQ(epr_lines, mode == 0 ? 1u : 0u);
-        CHECK_EQ(skipped_rows, mode == 0 ? 0u : 1u);   // the placeholders of kinds not offered, the EPR levels over the cable
+        CHECK_EQ(skipped_rows, mode == 2 ? 1u : 0u);   // the EPR levels over the cable
+        CHECK_EQ(none_rows, mode == 1 ? 1u : 0u);      // the placeholders of kinds an SPR source never offered
         size_t pd_steps = 0, once = 0;
         for (size_t i = 0; i < steps.size(); ++i) {
             if (steps[i].group != ct::Group::Pd || steps[i].hunt) continue;
