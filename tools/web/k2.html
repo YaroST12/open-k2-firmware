@@ -1061,6 +1061,7 @@ var K2Proto = (function () {
       out.cable_read_fault = name(VCONN_FAULTS, p[42]);
       out.i2c = { nacks: v.getUint16(43, true), stretch_timeouts: v.getUint16(45, true) };
       if (p.length >= 48) out.i2c.speed = name(I2C_SPEEDS, p[47]);
+      if (p.length >= 50) out.i2c.nack_fail = v.getUint16(48, true);
     }
     return out;
   }

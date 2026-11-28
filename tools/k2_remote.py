@@ -621,6 +621,7 @@ DIAG_LEN = 26        # a build before the HID-cable loop guard
 DIAG_LOOP_LEN = 29   # + loop(1) loop_events(2)
 DIAG_FUSB_LEN = 47   # + the FUSB302 error counts, the VCONN trips and the FUSB bus errors
 DIAG_I2C_SPEED_LEN = 48   # + the FUSB bus timing
+DIAG_I2C_NACK_FAIL_LEN = 50   # + NACKs whose one retry failed too
 I2C_SPEEDS = ["unchecked", "fast", "slow"]   # k2::i2c::FusbSpeed
 VCONN_FAULTS = ["none", "overcurrent", "overtemp"]   # pd::VconnFault
 LOOP_REASONS = {0: "none", 1: "certain", 2: "suspected"}   # k2::loopguard::Reason
@@ -651,6 +652,8 @@ def decode_diag(p):
         out["i2c"] = {"nacks": u16(43), "stretch_timeouts": u16(45)}   # the FUSB302 bus
         if len(p) >= DIAG_I2C_SPEED_LEN:
             out["i2c"]["speed"] = I2C_SPEEDS[p[47]] if p[47] < len(I2C_SPEEDS) else str(p[47])   # slow = the boot check failed
+        if len(p) >= DIAG_I2C_NACK_FAIL_LEN:
+            out["i2c"]["nack_fail"] = u16(48)   # an address/register NAK that the one retry did not save
     return out
 
 

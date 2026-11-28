@@ -179,6 +179,9 @@ class DiagDecode(unittest.TestCase):
         self.assertEqual(d["i2c"], {"nacks": 4, "stretch_timeouts": 0x0105})
         for byte, name in ((0, "unchecked"), (1, "fast"), (2, "slow"), (7, "7")):   # the 48th byte: the bus timing
             self.assertEqual(kr.decode_diag(DIAG + blk + bytes([byte]))["i2c"]["speed"], name)
+        d = kr.decode_diag(DIAG + blk + bytes([1, 0x03, 0x02]))   # the 50-byte form: + retried-and-failed NACKs
+        self.assertEqual(d["i2c"], {"nacks": 4, "stretch_timeouts": 0x0105, "speed": "fast", "nack_fail": 0x0203})
+        self.assertNotIn("nack_fail", kr.decode_diag(DIAG + blk + bytes([1, 3]))["i2c"])   # a cut field is ignored
         self.assertNotIn("pd_errors", kr.decode_diag(DIAG))   # a build before the block
         self.assertEqual(kr.decode_diag(DIAG + blk[:13] + bytes([9]) + blk[14:])["cable_read_fault"], "9")   # unknown: named
         with self.assertRaises(kr.FrameError):
