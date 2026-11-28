@@ -258,7 +258,7 @@ bound, not a verdict, so each finding stays as a note (unverified, no penalty), 
 A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof identity rated 5 A.
 
 - `pdp_fixed`: a required voltage (5 V; 9 V above 15 W; 15 V above 27 W; 20 V above 45 W, by the Max PDP) missing (`no 9V fixed`;
-  at a Present PDP up to 15 W only 5 V is required); a required one under min(3 A, Present PDP / V) to 10 mA (`max I want 2.2A`; 20 V:
+  at a Present PDP up to 15 W only 5 V is required); a required one under min(3 A, Present PDP / V) to 10 mA (`needs 2.2A`; 20 V:
   PDP / 20 up to 3 A, 5 A only with a 5 A cable and not from an EPR source in SPR mode, so a >3 A 20 V offer limited by the cable is
   not a fail); a Table 3.1 voltage the Max PDP has no place for (`20V not allowed`, e.g. 20 V at 45 W or less): a fail from an R3.2
   source. An optional voltage (one not in Table 3.1) above 9 V, above the top required voltage, or from an EPR-capable source
@@ -267,7 +267,7 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
 - `pdp_avs`: `no 15V fixed`, `max V want 20V` (15 V up to 45 W, else 20 V; the 15-20 V current field is 0 when the maximum is 15 V),
   `9-15V want 3A` / `15-20V want 5A` (the fixed PDO's current). No SPR AVS: skipped ("no AVS").
 - `pdp_pps`: `9V Prog barred` (9 V Prog only between 15 and 45 W, 15 V between 27 and 60 W, 20 V above 45 W; the Prog is the APDO's
-  maximum voltage class 11 / 16 / 21 V); `max I want 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
+  maximum voltage class 11 / 16 / 21 V); `needs 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
   and above 3 A only with a 5 A cable). No PPS: skipped ("no PPS").
 - `pdp_epr`: `no 20V fixed` (a PPS source, or 100 W and up), `20V fixed want 5A` (100 W and up), `no 20V Prog` (a PPS source keeps
   it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the

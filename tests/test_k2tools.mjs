@@ -504,7 +504,7 @@ test("charger spec section: the PDO order reads as words, and a record from befo
   assert.deepEqual([P.pdSpecNoteText("pdp_fixed", 8), P.pdSpecNoteText("pdp_pps", 32)], ["a note at every revision", "a note at every revision"]);   // out of spec: a note
   assert.equal(P.pdSpecNoteText("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound");
   assert.equal(P.pdSpecCapsText("pdp_avs", 16, 0), "no SCE");
-  assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["max I want 3.25A", "max I want 2.2A", P.PDSPEC_CAPS_PASS]);
+  assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["needs 3.25A", "needs 2.2A", P.PDSPEC_CAPS_PASS]);
   assert.deepEqual(old.cells.slice(0, 27), s.cells.slice(0, 27));
   assert.deepEqual([old.cells[27].verdict, old.cells[27].skip, old.cells[27].count], ["skip", "no data", 0]);
   // the words are the firmware's (result.hpp kOrd* bits and order_name)

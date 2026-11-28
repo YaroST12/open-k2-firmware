@@ -413,7 +413,7 @@ static void test_caps_rule_words() {
     };
     CHECK_COND(word(sc::Check::PdpAvs, 8, 100) == "15-20V want 5A");
     CHECK_COND(word(sc::Check::PdpAvs, 8 | 4, 65) == "9-15V want 3.25A");   // the lowest bit names the cell
-    CHECK_COND(word(sc::Check::PdpFixed, 2, 44) == "max I want 2.2A");
+    CHECK_COND(word(sc::Check::PdpFixed, 2, 44) == "needs 2.2A");
     CHECK_COND(word(sc::Check::PdpFixed, 4, 12) == "12V not allowed");
     CHECK_COND(word(sc::Check::PdpFixed, 8, 12) == "12V out of spec");
     CHECK_COND(word(sc::Check::PdpPps, 32, 9) == "9V out of spec");
