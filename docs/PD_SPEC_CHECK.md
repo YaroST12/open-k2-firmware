@@ -133,7 +133,9 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   summary's `note`, the result's `notes`).
 - **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger
   test's spoof list. Off or 3 A: an offer above 3 A is a fail (`# over cable`); an EPR flag behind such a cable is a note. The cable
-  caps the PDP "wanted" currents. A physical e-marker the K2 read still counts.
+  caps the PDP "wanted" currents. A physical e-marker the K2 read still counts. A tool START on a charger that is already attached and a spoof
+  picked (not Off / 3 A) re-attaches through the Ra mode (the Rd and wait of a cold START), so the charger reads the presented cable fresh; a
+  K2 powered by the charger, or a Ra mode that refuses, starts as before with the cable rules off.
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
   An unanswered list reads "no EPR".
 - **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS"): it runs when the source offers EPR AVS and an EPR cable is presented.

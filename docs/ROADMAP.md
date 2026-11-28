@@ -1213,8 +1213,9 @@ and the hardware check). A row leaves this list when its fix is merged and the h
 - **PD Spec self-powered: survive the reset and resume the skipped checks** (2026-11-29): a K2 powered by the charger under test skips the Hard Reset, Detach and keep-alive
   checks ("self-powered") because cutting VBUS reboots it. Make the run survive: save the run state to flash before the cut, come back through the boot path, finish the
   cut check from the saved state and resume the rest (the PD Stress reboot budget and resume is the pattern, `docs/PD_SPEC_CHECK.md` "Reboot budget and resume").
-- **PD Spec cable arming on an attached source** (2026-11-29): a source that already read the cable e-marker may not see an armed spoof without a re-attach, and `ra_set(true)`
-  can be refused while a contract exists; today the run leaves the cable rules off and says so. Decide: arm the spoof only, or also re-attach with Ra mode like the charger test.
+- **PD Spec cable arming, self-powered K2** (2026-11-29): the host-powered case is done (17cd8f28: START re-attaches through the Ra mode). A K2 the charger powers keeps
+  today's start (no re-attach, the cable rules off, a refused Ra mode said in the log): its blink would reboot it and PD Spec has no journal to resume from. Open: leave as is,
+  blink and land on Review, or add a run resume.
 
 - **String packing (BPE-157 + `k2_strpack` section, 2026-11-24)**: replaced the parked `k2/strpack` dictionary+Huffman pilot (`PStr`/`Txt`, ~1.7 KB fixed overhead, ~140 cycles/char, +3.8 B/str callsite bloat) with byte-aligned, NUL-terminated recursive BPE-157 (`include/k2/core/strpack.hpp`, `src/core/strpack.cpp`, `include/k2/core/strpack_table.hpp`, `tools/strpack.py`, section `k2_strpack` in `link.ld`). `K2_P("...")` packs at compile time (optimal DP with first-byte bucketed rules, round-trip `static_assert`) and returns a plain `const char*`; low-level sinks (`gfx_text`, `gfx_text_rot`, `text_width`, `badge_text_bounds`, `fit_*`, `StrBufBase::put`, `Toast::show`, `diag::Out::s`/`cap`, `shell`/`shell_hw`, `fmt::vformat`, `logfmt::vencode`, `binlog`, `TextBuf`) detect packed pointers via `[__start_k2_strpack, __stop_k2_strpack)` (zero `Txt`/callsite type churn, ~24–28 cycles/char from Thumb-2 disassembly, 320 B table). Converted **1,362 unique literals** (`25,208 B` plain -> `15,094 B` packed + `320 B` table) across `diag`/`diag_screen`, `ui/text`, 19 UI `.cpp` files, `shell`/`shell_hw`/`lab`, `report_card_json`, `emjson`, `charger_test`, `drive`, `pd_interrogate`, `pd_sink`, plus trimmed `_sub_I_65535_0.0` (`2,064 -> 1,624 B`, `-440 B`) via `K2_BSS_ZERO`/`K2_BSS_INIT`: total net flash **`-5,556 B`** vs `7a3d0084` (`716,840 -> 711,284 B`, **`7,564 B` free** below `0x080B3000`; `303fab66` `-220 B` + `cc50dba3` `-4,380 B` + batch 3 `-956 B`; gate-verified including GCC & Clang ASan/UBSan, not verified on hardware).
 - **Code compaction Waves 1 & 2 (`k2/code-compact`, 2026-11-25, verified on hardware)**:
@@ -1561,11 +1562,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   walk is its own family; a family mask (R2.0..R3.3 caps, Fixed, PPS, AVS, EPR AVS, Timeouts, Hard Reset) is an engine input; a self-powered K2 skips the VBUS-cutting checks
   ("self-powered"). Result: `PSC3` blob, tool wire v2, 48 checks in 7 groups; `PSC1`/`PSC2`/wire v1 and old cards still decode (gold fixtures
   `tests/fixtures/pdspec/`). The result shares through the Share view's K2 data frame (type 9 PDS, Long OK on Results, 1-2 parts, LZ4 when it saves a
-  quarter). The one-code link form (kind `s` / `S`, results page `docs/site/r/pdspec.js`) follows in `k2/pdspec-share`; the share buffer is 659 B, so only
+  quarter). The one-code link form (kind `s` / `S`, results page `docs/site/r/pdspec.js`) follows in `k2/pdspec-share` (below); the share buffer is 659 B, so only
   an all-wide synthetic run (827 B) says "Too big to share"; `k2_qr.py`, `k2_remote pd-spec`, `pd_spec.py` and the web
   decoder show the per-family summary (counts, worst, penalty, notes, revision, cable). Not done here: the device UI for family / cable pick and the family
-  summary (a later branch; today's pages start every family on the EPR cable), warm-start cable arming (see Specified work). Check on K2: Tools > PD Spec on the
+  summary (a later branch; today's pages start every family on the EPR cable), warm-start cable arming (`k2/pdspec-share`, below). Check on K2: Tools > PD Spec on the
   UGREEN X865 (`pd attach` first), Long OK on Results opens the share; `k2_remote pd-spec start --confirm --cable 3a` fails an offer over 3 A.
+- **PD Spec share link, held-OK "Share" hint, warm-start cable** (`k2/pdspec-share`: 19c46cd1, ad01411d, 17cd8f28; host tests and ARM build only, **not HW verified**).
+  (1) The PD Spec result also shares as one code: kind `s` / `S` (LZ4), `docs/site/r/pdspec.js` on the results page; the data frame (K2:PDS1) stays and OK in the Share view switches to it.
+  (2) Results strip: while OK is held its slot reads "Share" (kit-wide: any slot whose long word is Share, `held_label`), Long OK opens the share, short OK still opens Detail; the charger-test
+  Detail long-OK uses the same hint. (3) A tool START on an attached source with a spoof picked (EPR, 5 A, a vendor identity) re-attaches through the Ra mode and the same Rd and wait as a cold
+  one, so the charger reads the presented cable fresh and the result records it; Off / 3 A, a refused Ra mode and a charger-powered K2 keep the old start. Renders: runs/pdspec-share/png/.
+  Check on K2: Tools > PD Spec on a charger already attached (`pd attach`), pick EPR, START: the screen goes Waiting, the run starts, the result card shows the cable; hold OK on Results and read "Share".
 - **PD Spec: ask for the SCEDB, "no SCE" when unanswered** (`k2/pdspec-sce`, host tests and ARM build only, **not HW verified**). Same Xiaomi 100 W,
   two runs, two PDPs: run A read "PDP 100W, ext", run B (a cold-charger START, re-attach) "PDP 60W" and `pdp_pps` failed "9V Prog barred", `pdp_epr` skipped "no EPR".
   Cause: the rules only read what an earlier Get_Source_Cap_Extended left in `fusb302::ext()`; `reset_source()` wipes it on a reset or attach, the run owns the
