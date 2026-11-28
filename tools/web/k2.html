@@ -46,6 +46,7 @@
 .k-mast .k-sp { flex: 1; padding: 0; }
 .k-mast .k-mi { color: var(--k-stale); font-size: 12px; padding: 0 8px; }
 .k-mast .k-mb { padding: 0 4px; }
+.k-shell:not(.k-offline) .k-mast .k-conn:has(#connect-usb) { display: none; }   /* connected: the other transport is not offered */
 .k-mast button, .k-mast a.k-mb { min-height: 0; height: 32px; padding: 0 10px; border: 1px solid var(--k-dim); border-radius: 0; background: transparent;
                                  color: var(--k-ink); font: 12px var(--k-font); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-decoration: none;
                                  display: flex; align-items: center; }
@@ -648,8 +649,8 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div id="cr-body"></div>
   </section>
 
-  <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec Check" hidden>
-    <h2 class="k-h">PD Spec Check</h2>
+  <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec" hidden>
+    <h2 class="k-h">PD Spec</h2>
     <div id="sp-body"></div>
   </section>
 
@@ -5204,7 +5205,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     put("h-w", f.w); put("h-v", f.v); put("h-a", f.a); put("h-flow", f.flow); put("h-pd", f.off ? "-" : f.pd);
     put("h-caps", st ? String(st.num_pdos) : "-"); put("h-e", st ? st.energy_mwh + " mWh" : "-");
     put("hm-sub", st ? (f.state === "last" ? "LAST reading" : "live") : "");
-    setTail("rt-home", st ? f.w + " W" : ""); setTail("rt-link", st ? f.pd : ""); setTail("rt-k2", on && S.fwText ? S.fwText : "");
+    setTail("rt-home", st ? f.w + "W" : ""); setTail("rt-link", st ? f.pd : ""); setTail("rt-k2", on && S.fwText ? S.fwText : "");
   }
   function route() {
     var r = K2Kit.routeFor(location.hash), arg = K2Kit.routeArg(location.hash);
@@ -5714,7 +5715,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       run: async function () { K.fc = await S.k2.fc("reset"); return "Fast-charge request released."; } },
     fcscan: { arm: true, what: function () { return "scan every fast-charge protocol (VBUS moves up to 12 V)"; },
       run: async function () { K.fc = await S.k2.fc("scan", { confirm: true }); return "Scan started."; } },
-    specstart: { arm: true, what: function () { return "start a PD Spec Check (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
+    specstart: { arm: true, what: function () { return "start a PD Spec (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
       run: async function () {
         K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false;
         return "Spec check started.";
@@ -6000,7 +6001,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var l = K.learn, s = l && l.summary, h = noteHtml("Learn powers the cable on the bottom port and asks it what a source asks. Remove anything else from the cable first.") +
       '<label class="k-chk"><input type="checkbox" data-sweep' + (K.learnSweep ? " checked" : "") + "><i></i><span>Sweep<small>Also try every standard request</small></span></label>";
     h += actions(acell("learn", "LEARN"), acell("learnsave", "SAVE LEARNED", s && s.outcome === "learned" ? false : "Nothing learned yet"));
-    if (s) h += K2Kit.kvTableHtml([{ label: "Outcome", value: s.outcome }, { label: "VID:PID", value: hex(s.vid, 4) + ":" + hex(s.pid, 4) }, { label: "Entries", value: String(s.entries) },
+    if (s) h += K2Kit.kvTableHtml([{ label: "Outcome", value: s.outcome }, { label: "VID:PID", value: s.vid || s.pid ? hex(s.vid, 4) + ":" + hex(s.pid, 4) : "none" }, { label: "Entries", value: String(s.entries) },
       { label: "Unmatched policy", value: s.unmatchedPolicy }]);
     if (K.unmatched) { var u = K2Kit.unmatchedView(K.unmatched); h += subHtml("Unmatched") + K2Kit.kvTableHtml(u.rows, { footer: u.footer, tone: "info" }); }
     return h;
@@ -6061,7 +6062,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   function refreshCableR() { S.due.cabler = Date.now(); return guarded("cable resistance", async function () { K.cr = await S.k2.cableR("status"); kitPaint(); }, true); }
   function refreshSpec() {
     S.due.spec = Date.now();
-    return guarded("PD Spec Check", async function () {
+    return guarded("PD Spec", async function () {
       var st = K.spStatus = await S.k2.pdSpecStatus();
       if (st.state === "running" || st.state === "waiting") K.spTry = false;
       else if (st.state === "finished" && !K.spTry && st.blob_len > 0) { K.spTry = true; K.spBlob = await S.k2.pdSpecRead(); }

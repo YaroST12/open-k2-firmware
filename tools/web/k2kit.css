@@ -34,6 +34,7 @@
 .k-mast .k-sp { flex: 1; padding: 0; }
 .k-mast .k-mi { color: var(--k-stale); font-size: 12px; padding: 0 8px; }
 .k-mast .k-mb { padding: 0 4px; }
+.k-shell:not(.k-offline) .k-mast .k-conn:has(#connect-usb) { display: none; }   /* connected: the other transport is not offered */
 .k-mast button, .k-mast a.k-mb { min-height: 0; height: 32px; padding: 0 10px; border: 1px solid var(--k-dim); border-radius: 0; background: transparent;
                                  color: var(--k-ink); font: 12px var(--k-font); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-decoration: none;
                                  display: flex; align-items: center; }
