@@ -1205,7 +1205,11 @@ const char* answer_name(unsigned a) {
 const char* ctl_answer(unsigned t) {
     return t == kReject ? K2_P("rejected") : t == kWait ? K2_P("answered Wait") : t == kNotSupported ? K2_P("answered Not_Supported") : K2_P("not answered");
 }
-const char* vdm_cmd(unsigned key) {
+}  // namespace
+
+namespace detail {
+
+const char* vdm_cmd(std::uint32_t key) {
     static constexpr const char* const kVdm1_6[] = {
         K2_P("Discover_Identity"), K2_P("Discover_SVIDs"), K2_P("Discover_Modes"),
         K2_P("Enter_Mode"), K2_P("Exit_Mode"), K2_P("Attention"),
@@ -1217,58 +1221,72 @@ const char* vdm_cmd(unsigned key) {
     return K2_P("VDM request");
 }
 
+void epr_reason(Out& o, std::uint32_t why) {   // own short wording of the spec's Enter Failed Data values 0..5
+    static constexpr const char* const kWhy[] = {
+        K2_P("cause unknown"), K2_P("cable not EPR capable"), K2_P("source failed to supply VCONN"),
+        K2_P("no EPR Capable bit in RDO"), K2_P("source unable now, retry"), K2_P("no EPR Capable bit in PDO"),
+    };
+    if (why < std::size(kWhy)) { o.s(kWhy[why]); return; }
+    o.s(K2_P("invalid reason ")); o.u(why);
+}
+
+}  // namespace detail
+
+namespace {
+
+using detail::vdm_cmd;
+
 enum StrId : std::uint8_t {
     S_comma, S_space, S_on, S_on_a, S_contract, S_x, S_at, S_sp_at, S_to, S_first_at,
     S_needs, S_gives, S_max, S_flagged_mm, S_no_mm, S_draws_over, S_draws_far, S_drew_less, S_reduced_draw,
     S_cuts_title, S_stays_over,
     S_pinned_t, S_contract_lim, S_contract_cap, S_draws_c, S_unseen_t, S_nocontract_t,
-    S_hard_1, S_hard_n, S_soft_1, S_soft_n, S_reattach_t, S_x_3s, S_rejected_t,
-    S_wait_t, S_many_req_t, S_no_acc_t, S_late_acc_t, S_ms_req, S_no_psrdy_t,
+    S_hard_t, S_soft_t, S_reattach_t, S_x_vbus, S_rejected_t,
+    S_wait_t, S_many_req_t, S_x_session, S_no_acc_t, S_late_acc_t, S_ms_req, S_no_psrdy_t,
     S_late_psrdy_t, S_ms_acc, S_caps_unans_t, S_vbus_fell, S_vbus_rose, S_vbus_lost_t,
-    S_nogc_1, S_nogc_n, S_retry_1, S_retry_n, S_txfail_t, S_rxbad_1, S_rxbad_n,
-    S_eusb_t, S_epr_t, S_cablecap_t, S_asked, S_cablesil_t, S_gap_1, S_gap_n,
+    S_nogc_t, S_retry_t, S_txfail_t, S_rxbad_t,
+    S_eusb_t, S_epr_t, S_cablecap_t, S_asked, S_cablesil_t, S_gap_t,
     S_mm_n, S_nomm_n1, S_nomm_n2, S_pinned_n1, S_pct_of, S_observed, S_peak,
     S_5v_n1, S_5v_n2, S_nocontract_n, S_active_n, S_reattach_n, S_wait_n, S_many_req_n,
-    S_no_acc_n, S_caps_unans_n, S_cuts_n1, S_of, S_cuts_n2, S_cuts_n3, S_nogc_n_note,
+    S_no_acc_n, S_caps_unans_n0, S_caps_unans_n, S_cuts_n1, S_of, S_cuts_n2, S_cuts_n3, S_nogc_n_note,
     S_retry_n_note, S_txfail_n, S_rxbad_n_note, S_eusb_n, S_epr_n, S_cablecap_n,
-    S_vdmloop_n1, S_vdmloop_n2, S_cablesil_n1, S_x_paren, S_req_1, S_req_n,
+    S_vdmloop_n1, S_vdmloop_n2, S_cablesil_n1, S_x_paren,
     S_cablesil_n2, S_gap_n_note,
     S_count
 };
 
+// Copy (2026-11-28): PD spec names as written, counts as "3x", one word per thing ("missed": the K2 did not see it).
 static constexpr const char* const kStrs[] = {
     ", ", " ", " on ", K2_P(" on a "), K2_P(" contract"), "x", "at ", " at ", " to ", K2_P("first at "),
-    K2_P(" needs "), K2_P(" gives "), " max", K2_P(" flagged capability mismatch"), K2_P(" did not flag capability mismatch"),
+    K2_P(" needs "), K2_P(" gives "), " max", K2_P(" set the Capability Mismatch bit"), K2_P(" did not set the Capability Mismatch bit"),
     K2_P(" draws above its contract: up to "), K2_P(" draws far above its contract: up to "),
     K2_P(" drew less, with PD traffic around it"), K2_P(" reduced its draw, contract unchanged"),
     K2_P("'s input cuts out repeatedly"), K2_P(" stays over its contract, at "),
     K2_P("Draw pinned at the "), K2_P(" contract limit"), K2_P("Contract "), K2_P(", draws "),
-    K2_P("Contract not observed (the K2 attached after it)"), K2_P("No contract made, VBUS "),
-    K2_P(" hard reset"), K2_P(" hard resets"), K2_P(" soft reset on SOP"), K2_P(" soft resets on SOP"),
-    K2_P("Re-attached "), K2_P("x within 3 s"), K2_P("Request rejected "),
-    K2_P("Request answered Wait "), K2_P(" Requests in one session"), K2_P("Request not answered "),
+    K2_P("Contract missed: made before the K2 attached"), K2_P("No contract made, VBUS "),
+    K2_P("Hard reset "), K2_P("Soft reset on SOP "), K2_P("Re-attached "), K2_P("x, VBUS kept"), K2_P("Request rejected "),
+    K2_P("Request answered Wait "), K2_P("Many Requests: "), K2_P("x in one session"), K2_P("Request not answered "),
     K2_P("Accept late: "), K2_P(" ms after the Request"), K2_P("No PS_RDY after Accept "),
     K2_P("PS_RDY late: "), K2_P(" ms after Accept"), K2_P("Sink never answered the offer"),
     K2_P("VBUS fell to "), K2_P("VBUS rose to "), K2_P("VBUS lost with the contract up"),
-    K2_P(" message without GoodCRC"), K2_P(" messages without GoodCRC"), K2_P(" retry on SOP"), K2_P(" retries on SOP"),
-    K2_P(" K2 transmissions not acknowledged"), K2_P(" garbled frame"), K2_P(" garbled frames"),
+    K2_P("No GoodCRC on SOP "), K2_P("Retries on SOP "), K2_P("K2 send failed "), K2_P("Frames dropped "),
     K2_P("Enter_USB refused"), K2_P("EPR entry failed"), K2_P("Cable limits the offer to 3 A"),
-    K2_P(" asked "), K2_P("Cable plug never answered on SOP'"), K2_P(" frame the K2 missed"), K2_P(" frames the K2 missed"),
-    K2_P("set in its Request at "), K2_P("its Request took "), K2_P(" without the mismatch bit"),
+    K2_P(" asked "), K2_P("Cable plug never answered on SOP'"), K2_P("Messages missed "),
+    K2_P("in its Request at "), K2_P("its Request took "), K2_P(" while short of power"),
     K2_P(">= 95 % of it for "), K2_P(" % of "), K2_P("observed "), K2_P(", peak "),
     K2_P("the offer goes to "), K2_P(", the device's sink caps to "),
     K2_P("an offer on this leg, no Accept and PS_RDY after it"), K2_P("no load on the K2, so no draw to judge"),
-    K2_P("CC detached and came back, first at "), K2_P("the source asked the sink to retry"),
-    K2_P("fixed-voltage, by the device; PPS keep-alives and the K2's own not counted"),
-    K2_P("no Accept, Reject or Wait, first at "), K2_P(" Source_Capabilities, no GoodCRC, no Request"),
+    K2_P("CC bounced and came back, first at "), K2_P("the source is busy; the sink should retry later"),
+    K2_P("from the device; PPS/AVS keep-alives and the K2's own not counted"),
+    K2_P("no Accept, Reject or Wait, first at "), K2_P("Source_Capabilities "), K2_P("x, no GoodCRC, no Request"),
     K2_P("0 mA in "), " of ", K2_P(" windows from "), K2_P("; VBUS stayed up: the device let go"),
-    K2_P("SOP frames the other end did not acknowledge"), K2_P("the same frame sent again"),
-    K2_P("no GoodCRC from the partner on SOP"), K2_P("unknown FIFO token, frame dropped"),
-    K2_P("not accepted by the other end"), K2_P("EPR_Mode Enter_Failed, reason "),
+    K2_P("the partner did not acknowledge these messages"), K2_P("the same message sent again"),
+    K2_P("no GoodCRC from the partner on SOP"), K2_P("unknown FIFO token; the K2 dropped the frame"),
+    K2_P("not accepted by the partner"), K2_P("EPR_Mode Enter Failed: "),
     K2_P("e-marker says 3 A, the device asks up to "), K2_P("answered "), K2_P("; harmless to power"),
-    K2_P("Discover_Identity sent "), "x (", K2_P(" request"), K2_P(" requests"),
-    K2_P(" + retries); no cable chip on this leg"),
-    K2_P("seen by their GoodCRC or the next MessageID; a capture gap, not a link fault"),
+    K2_P("Discover_Identity "), "x (",
+    K2_P(" frames with retries); no cable chip on this leg"),
+    K2_P("shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"),
 };
 static_assert(sizeof(kStrs) / sizeof(kStrs[0]) == S_count);
 static_assert(S_count < 0xC0);
@@ -1294,8 +1312,6 @@ enum Op : std::uint8_t {
     OP_CLOCK,
     OP_VDM,
     OP_ANS,
-    OP_U_PLUR_A,
-    OP_U_PLUR_B,
     OP_SEL_D_BIT,
 };
 
@@ -1339,12 +1355,12 @@ consteval ProgTable make_title_tbl() {
         {Code::DrawReduced, {OP_CAP_SNK, OP_SEL_D_BIT, 0xFF, S_drew_less, 0}},
         {Code::ContractUnseen, {S(S_unseen_t), 0}},
         {Code::NoContract, {S(S_nocontract_t), OP_VOLTS_A, 0}},
-        {Code::HardReset, {OP_U_PLUR_A, S_hard_1, 0}},
-        {Code::SoftReset, {OP_U_PLUR_A, S_soft_1, 0}},
-        {Code::Reattach, {S(S_reattach_t), OP_U_A, S(S_x_3s), 0}},
+        {Code::HardReset, {S(S_hard_t), OP_U_A, S(S_x), 0}},
+        {Code::SoftReset, {S(S_soft_t), OP_U_A, S(S_x), 0}},
+        {Code::Reattach, {S(S_reattach_t), OP_U_A, S(S_x_vbus), 0}},
         {Code::Rejected, {S(S_rejected_t), OP_U_A, S(S_x), 0}},
         {Code::WaitLoop, {S(S_wait_t), OP_U_A, S(S_x), 0}},
-        {Code::ManyRequests, {OP_U_A, S(S_many_req_t), 0}},
+        {Code::ManyRequests, {S(S_many_req_t), OP_U_A, S(S_x_session), 0}},
         {Code::NoAccept, {S(S_no_acc_t), OP_U_A, S(S_x), 0}},
         {Code::LateAccept, {S(S_late_acc_t), OP_U_A, S(S_ms_req), 0}},
         {Code::NoPsRdy, {S(S_no_psrdy_t), OP_U_A, S(S_x), 0}},
@@ -1355,16 +1371,16 @@ consteval ProgTable make_title_tbl() {
         {Code::VbusLost, {S(S_vbus_lost_t), 0}},
         {Code::InputCuts, {OP_CAP_SNK, S(S_cuts_title), 0}},
         {Code::OverSustained, {OP_CAP_SNK, S(S_stays_over), OP_AMPS_A, S(S_on), OP_AMPS_B, 0}},
-        {Code::NoGoodCrc, {OP_U_PLUR_A, S_nogc_1, 0}},
-        {Code::Retries, {OP_U_PLUR_A, S_retry_1, 0}},
-        {Code::TxFail, {OP_U_A, S(S_txfail_t), 0}},
-        {Code::RxBad, {OP_U_PLUR_A, S_rxbad_1, 0}},
+        {Code::NoGoodCrc, {S(S_nogc_t), OP_U_A, S(S_x), 0}},
+        {Code::Retries, {S(S_retry_t), OP_U_A, S(S_x), 0}},
+        {Code::TxFail, {S(S_txfail_t), OP_U_A, S(S_x), 0}},
+        {Code::RxBad, {S(S_rxbad_t), OP_U_A, S(S_x), 0}},
         {Code::EnterUsbRefused, {S(S_eusb_t), 0}},
         {Code::EprFailed, {S(S_epr_t), 0}},
         {Code::CableCap, {S(S_cablecap_t), 0}},
         {Code::VdmLoop, {OP_VDM, S(S_asked), OP_U_B, S(S_x), 0}},
         {Code::CableSilent, {S(S_cablesil_t), 0}},
-        {Code::CaptureGap, {OP_U_PLUR_A, S_gap_1, 0}},
+        {Code::CaptureGap, {S(S_gap_t), OP_U_A, S(S_x), 0}},
     };
     return build_prog(kTitleEntries);
 }
@@ -1385,7 +1401,7 @@ consteval ProgTable make_note_tbl() {
         {Code::ManyRequests, {S(S_many_req_n), 0}},
         {Code::NoAccept, {S(S_no_acc_n), OP_CLOCK, 0}},
         {Code::NoPsRdy, {S(S_first_at), OP_CLOCK, 0}},
-        {Code::CapsUnanswered, {OP_U_A, S(S_caps_unans_n), 0}},
+        {Code::CapsUnanswered, {S(S_caps_unans_n0), OP_U_A, S(S_caps_unans_n), 0}},
         {Code::VbusHigh, {S(S_at), OP_CLOCK, 0}},
         {Code::InputCuts, {S(S_cuts_n1), OP_U_A, S(S_of), OP_U_B, S(S_cuts_n2), OP_CLOCK, S(S_cuts_n3), 0}},
         {Code::NoGoodCrc, {S(S_nogc_n_note), 0}},
@@ -1393,10 +1409,9 @@ consteval ProgTable make_note_tbl() {
         {Code::TxFail, {S(S_txfail_n), 0}},
         {Code::RxBad, {S(S_rxbad_n_note), 0}},
         {Code::EnterUsbRefused, {S(S_eusb_n), 0}},
-        {Code::EprFailed, {S(S_epr_n), OP_U_A, 0}},
         {Code::CableCap, {S(S_cablecap_n), OP_AMPS_A, 0}},
         {Code::VdmLoop, {S(S_vdmloop_n1), OP_ANS, S(S_vdmloop_n2), 0}},
-        {Code::CableSilent, {S(S_cablesil_n1), OP_U_A, S(S_x_paren), OP_U_PLUR_B, S_req_1, S(S_cablesil_n2), 0}},
+        {Code::CableSilent, {S(S_cablesil_n1), OP_U_B, S(S_x_paren), OP_U_A, S(S_cablesil_n2), 0}},   // b: requests, a: frames
         {Code::CaptureGap, {S(S_gap_n_note), 0}},
     };
     return build_prog(kNoteEntries);
@@ -1431,8 +1446,6 @@ static constexpr auto kNoteProg = trim_prog<kNoteTbl>();
         case OP_CLOCK: o.clock(f.t_ms); break;
         case OP_VDM: o.s(vdm_cmd(std::uint32_t(f.a))); break;
         case OP_ANS: o.s(answer_name(std::uint32_t(f.c))); break;
-        case OP_U_PLUR_A: o.u(std::uint32_t(f.a)); o.s(kStrs[*p++ + (f.a == 1 ? 0 : 1)]); break;
-        case OP_U_PLUR_B: o.u(std::uint32_t(f.b)); o.s(kStrs[*p++ + (f.b == 1 ? 0 : 1)]); break;
         case OP_SEL_D_BIT: {
             const std::uint8_t bit = *p++, idx = *p++;
             const bool set = bit >= 32 ? f.d != 0 : (std::uint32_t(f.d) >> bit & 1) != 0;
@@ -1517,7 +1530,7 @@ void note(const Report& r, const Finding& f, Out& o) {
     }
     case Code::DrawReduced:
         o.amps(f.a); o.s(kStrs[S_to]); o.amps(f.b); o.s(kStrs[S_sp_at]); o.clock(f.t_ms);
-        if (f.c > 1) { o.s(kStrs[S_comma]); o.u(std::uint32_t(f.c)); o.s(K2_P(" drops")); }
+        if (f.c > 1) { o.s(kStrs[S_comma]); o.u(std::uint32_t(f.c)); o.s(kStrs[S_x]); }
         o.s(f.d ? K2_P("; no PD message, VBUS kept") : K2_P("; PD messages around it"));
         break;
     case Code::ContractUnseen:
@@ -1557,6 +1570,7 @@ void note(const Report& r, const Finding& f, Out& o) {
             o.s(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap")); o.s(K2_P(" not accepted"));
         }
         break;
+    case Code::EprFailed: o.s(kStrs[S_epr_n]); detail::epr_reason(o, std::uint32_t(f.a)); break;
     case Code::ModeNak:
         o.s(f.b ? K2_P("Enter_Mode NAK on SOP' at ") : K2_P("Enter_Mode NAK at ")); o.clock(f.t_ms);
         if (f.b) o.s(K2_P("; the cable plug only, not the port"));
@@ -1581,7 +1595,7 @@ void lanes_note(const Report& r, Out& o) {
 
 const char* head_power(std::uint8_t p) {
     static constexpr const char* const kPow[] = {
-        "", K2_P("power short"), K2_P("power OK"), K2_P("need not known"), K2_P("contract not observed"),
+        "", K2_P("power short"), K2_P("power OK"), K2_P("need not known"), K2_P("contract missed"),
         K2_P("no contract made"), K2_P("K2 is the sink"), "", K2_P("draw over contract"),
     };
     return p < (sizeof(kPow) / sizeof(kPow[0])) ? kPow[p] : "";

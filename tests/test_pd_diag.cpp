@@ -289,7 +289,7 @@ void test_fixture_splitter() {
     if (ss.size() < 6) return;
     Run& rear = ss[0];
     rear.dump("splitter rear");
-    CHECK_STR(rear.lines[0].c_str(), "PD link healthy, contract not observed");
+    CHECK_STR(rear.lines[0].c_str(), "PD link healthy, contract missed");
     EXPECT_CODE(rear, Code::ContractUnseen, Sev::Info);
     CHECK_COND(rear.has_line("VBUS 19.4 V when the K2 saw it"));
     EXPECT_CODE(rear, Code::Draw, Sev::Info);
@@ -375,7 +375,7 @@ void test_fixture_usb3_left_unseen() {
     auto ss = sessions("tests/fixtures/bbdiag/usb3_left_flipped.raw");
     CHECK_EQ(ss.size(), 3u);
     if (ss.size() < 3) return;
-    CHECK_STR(ss[2].lines[0].c_str(), "PD link healthy, contract not observed");
+    CHECK_STR(ss[2].lines[0].c_str(), "PD link healthy, contract missed");
     CHECK_COND(ss[2].has_line("no VBUS reading in this capture"));
     EXPECT_CODE(ss[2], Code::SwapRefused, Sev::Info);
 }
@@ -861,9 +861,9 @@ void test_contract_unseen() {
     Run run;
     run.go(t);
     run.dump("contract unseen");
-    CHECK_STR(run.lines[0].c_str(), "PD link healthy, contract not observed");
+    CHECK_STR(run.lines[0].c_str(), "PD link healthy, contract missed");
     EXPECT_CODE(run, Code::ContractUnseen, Sev::Info);
-    CHECK_COND(run.has_line("Contract not observed (the K2 attached after it)"));
+    CHECK_COND(run.has_line("Contract missed: made before the K2 attached"));
     CHECK_COND(run.has_line("Draws 3"));
     EXPECT_CODE(run, Code::CableSilent, Sev::Info);
     EXPECT_NO(run, Code::NoGoodCrc);
@@ -1633,6 +1633,61 @@ void test_lines_fit_and_codes_named() {
         Line l;
         if (line(r, i, l)) CHECK_COND(std::strlen(l.text.data()) < kLineMax);
     }
+    for (std::int32_t why = 0; why <= 255; why++) {   // every EPR Enter Failed reason, decoded or not
+        r.n = 1;
+        r.f[0] = Finding{Sev::Warn, Group::Roles, Code::EprFailed, 0, why, 0, 0, 0};
+        Line l;
+        CHECK_COND(line(r, 2, l) && std::strlen(l.text.data()) < kLineMax);
+    }
+}
+
+// The copy rules (2026-11-28): counts read "3x", never "3 times"; raw codes are decoded (EPR Enter Failed reasons, USB PD
+// R3.2 6.4.9 Table 6.28).
+void test_copy_counts_and_codes() {
+    Report r;
+    r.empty = false;
+    r.snk_noun = "Laptop";
+    r.src_noun = "charger";
+    struct C { Code c; std::int32_t a, b; const char* label; const char* note; const char* title; const char* full; };
+    const C cases[] = {
+        {Code::HardReset, 3, 0, "Hard reset", "3x", "Hard reset 3x", "first at 2:07"},
+        {Code::Rejected, 1, 0, "Request rejected", "1x", "Request rejected 1x", "first at 2:07"},
+        {Code::SoftReset, 2, 1, "Soft reset", "2x, 1 sent by K2", "Soft reset on SOP 2x", "first at 2:07, 1 sent by the K2"},
+        {Code::Reattach, 2, 0, "Re-attached", "2x, CC bounce, VBUS kept", "Re-attached 2x, VBUS kept", "CC bounced and came back, first at 2:07"},
+        {Code::WaitLoop, 5, 0, "Answered Wait", "5x, source busy, try later", "Request answered Wait 5x", "the source is busy; the sink should retry later"},
+        {Code::ManyRequests, 40, 0, "Many Requests", "40x from device, not PPS/AVS", "Many Requests: 40x in one session", "from the device; PPS/AVS keep-alives and the K2's own not counted"},
+        {Code::NoAccept, 2, 0, "No Accept", "2x, no Accept/Reject/Wait", "Request not answered 2x", "no Accept, Reject or Wait, first at 2:07"},
+        {Code::CapsUnanswered, 6, 0, "Offer unanswered", "6x, no GoodCRC from sink", "Sink never answered the offer", "Source_Capabilities 6x, no GoodCRC, no Request"},
+        {Code::NoGoodCrc, 4, 0, "No GoodCRC", "4x on SOP, not acknowledged", "No GoodCRC on SOP 4x", "the partner did not acknowledge these messages"},
+        {Code::Retries, 7, 0, "Retries", "7x on SOP, message resent", "Retries on SOP 7x", "the same message sent again"},
+        {Code::TxFail, 3, 0, "K2 send failed", "3x, no GoodCRC to K2 on SOP", "K2 send failed 3x", "no GoodCRC from the partner on SOP"},
+        {Code::RxBad, 2, 0, "Frames dropped", "2x, K2 receive error", "Frames dropped 2x", "unknown FIFO token; the K2 dropped the frame"},
+        {Code::CaptureGap, 3, 0, "Messages missed", "3x, K2 missed them; link OK", "Messages missed 3x", "shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"},
+        {Code::CableSilent, 9, 3, "Cable silent", "SOP' Discover_Identity 3x", "Cable plug never answered on SOP'", "Discover_Identity 3x (9 frames with retries); no cable chip on this leg"},
+        {Code::ContractUnseen, 20000, 1, "Contract missed", "made before K2, VBUS 20V", "Contract missed: made before the K2 attached", "VBUS 20 V when the K2 saw it"},
+        {Code::NoContract, 5000, 0, "No contract made", "no Accept+PS_RDY, VBUS 5V", "No contract made, VBUS 5 V", "an offer on this leg, no Accept and PS_RDY after it"},
+        {Code::EnterUsbRefused, 0, 0, "USB mode refused", "Enter_USB not accepted", "Enter_USB refused", "not accepted by the partner"},
+        {Code::EprFailed, 0, 0, "EPR entry failed", "cause unknown", "EPR entry failed", "EPR_Mode Enter Failed: cause unknown"},
+        {Code::EprFailed, 1, 0, "EPR entry failed", "cable not EPR capable", "EPR entry failed", "EPR_Mode Enter Failed: cable not EPR capable"},
+        {Code::EprFailed, 2, 0, "EPR entry failed", "source failed to supply VCONN", "EPR entry failed", "EPR_Mode Enter Failed: source failed to supply VCONN"},
+        {Code::EprFailed, 3, 0, "EPR entry failed", "no EPR Capable bit in RDO", "EPR entry failed", "EPR_Mode Enter Failed: no EPR Capable bit in RDO"},
+        {Code::EprFailed, 4, 0, "EPR entry failed", "source unable now, retry", "EPR entry failed", "EPR_Mode Enter Failed: source unable now, retry"},
+        {Code::EprFailed, 5, 0, "EPR entry failed", "no EPR Capable bit in PDO", "EPR entry failed", "EPR_Mode Enter Failed: no EPR Capable bit in PDO"},
+        {Code::EprFailed, 9, 0, "EPR entry failed", "invalid reason 9", "EPR entry failed", "EPR_Mode Enter Failed: invalid reason 9"},
+        {Code::CableCap, 5000, 0, "Cable limit 3A", "e-marker 3A, needs 5A", "Cable limits the offer to 3 A", "e-marker says 3 A, the device asks up to 5 A"},
+    };
+    for (const auto& c : cases) {
+        r.n = 1;
+        r.f[0] = Finding{Sev::Warn, Group::Contract, c.c, 127000, c.a, c.b, 0, 0};
+        screen::Row w;
+        CHECK_COND(screen::row(r, 0, w));
+        CHECK_STR(w.label.data(), c.label);
+        CHECK_STR(w.note.data(), c.note);
+        Line t, n;
+        CHECK_COND(line(r, 1, t) && line(r, 2, n));
+        CHECK_STR(t.text.data(), c.title);
+        CHECK_STR(n.text.data(), c.full);
+    }
 }
 
 void test_ram_budget() {
@@ -1681,10 +1736,10 @@ void test_screen_case1() {
     CHECK_COND(s.rows.size() >= 4);
     if (s.rows.size() < 4) return;
     CHECK_STR(s.rows[0].label.data(), "Power short");
-    CHECK_STR(s.rows[0].note.data(), "needs 65W (twin), gets 60W");
+    CHECK_STR(s.rows[0].note.data(), "needs 65W (twin), offer 60W");
     CHECK_STR(s.rows[0].tail.data(), "");   // the Request's time, not an event: no tail
-    CHECK_STR(s.rows[1].label.data(), "No mismatch flag");
-    CHECK_STR(s.rows[1].note.data(), "took 20V3A, bit not set");
+    CHECK_STR(s.rows[1].label.data(), "No mismatch bit");
+    CHECK_STR(s.rows[1].note.data(), "took 20V3A, power short");
     bool draw = false, quiet = false;
     for (const auto& w : s.rows) {
         check_fits(w);
@@ -1695,7 +1750,7 @@ void test_screen_case1() {
     CHECK_COND(quiet);
     CHECK_COND(s.rows.back().lanes);
     CHECK_STR(s.rows.back().label.data(), "Data lanes");
-    CHECK_STR(s.rows.back().note.data(), "unobserved; PD: DP alt mode");
+    CHECK_STR(s.rows.back().note.data(), "not seen; PD: DP alt mode");
     char v[40];
     screen::verdict(run.r, v);
     CHECK_STR(v, "Link OK, power short");
@@ -1780,7 +1835,9 @@ void test_screen_worst_case_fits() {
         {Code::SwapRefused, 1, 1, 16, 48000}, {Code::SwapRefused, 1, 0, 0, 0}, {Code::SwapRefused, 2, 1, 0, 0},
         {Code::SwapRefused, 4, 0, 0, 0}, {Code::SwapRefused, 8, 0, 0, 0},
         {Code::ModeNak, 7, 1, 0, 0}, {Code::ModeNak, 2, 0, 0, 0}, {Code::ModeNak, 4, 0, 0, 0},
-        {Code::EnterUsbRefused, 0, 0, 0, 0}, {Code::EprFailed, 255, 0, 0, 0}, {Code::CableCap, 12340, 0, 0, 0},
+        {Code::EnterUsbRefused, 0, 0, 0, 0}, {Code::EprFailed, 255, 0, 0, 0}, {Code::EprFailed, 0, 0, 0, 0},
+        {Code::EprFailed, 1, 0, 0, 0}, {Code::EprFailed, 2, 0, 0, 0}, {Code::EprFailed, 3, 0, 0, 0}, {Code::EprFailed, 4, 0, 0, 0},
+        {Code::EprFailed, 5, 0, 0, 0}, {Code::CableCap, 12340, 0, 0, 0},
         {Code::VdmLoop, 0xFF01 << 8 | 17, 255, 4, 0}, {Code::VdmLoop, 1, 255, 1, 0}, {Code::VdmLoop, 0x8087 << 8 | 16, 255, 0, 0},
         {Code::CableSilent, 255, 255, 0, 0}, {Code::CaptureGap, 255, 0, 0, 0},
     };
@@ -1957,6 +2014,7 @@ int main() {
     test_no_pd();
     test_boot_mark_finishes();
     test_lines_fit_and_codes_named();
+    test_copy_counts_and_codes();
     test_ram_budget();
     test_wire_encode();
     test_screen_case1();
