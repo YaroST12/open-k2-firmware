@@ -4,11 +4,14 @@
 // (tests/ui_stubs.cpp): Review arms and starts, Waiting and Running follow the session, BACK stops, Results lists a row per check,
 // Detail opens one, a result is closed once and the page opens on Review again.
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <string_view>
 
 #include "k2/chargertest/spec_tool.hpp"
+#include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pdspec_page.hpp"
 #include "k2/ui/ui_tools.hpp"
@@ -232,9 +235,110 @@ void test_refuses_while_busy() {
     (void)p;
 }
 
+// The copy tables are packed text: what reaches the glyph painter must be the words (a cell once drew "Fix\x..s").
+std::string g_text;
+void on_text(const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) {
+    g_text.append(s);
+    g_text.push_back('\n');
+}
+void test_cells_paint_plain_words() {
+    fixture();
+    g_stub.caps.valid = false;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    g_text.clear();
+    trunc::set_text_hook(on_text);
+    open(ui);
+    run(ui, 400);
+    trunc::set_text_hook(nullptr);
+    CHECK_EQ(g_text.find("none yet") != std::string::npos, true);          // Review: no charger yet
+
+    fixture();
+    std::unique_ptr<Ui> h2; Ui &u2 = boot(h2);
+    u2.set_rotation(3, g_now);                                             // landscape: the content starts at panel y 16
+    open(u2);
+    press(u2, Button::Ok); press(u2, Button::Ok);
+    g_text.clear();
+    trunc::set_text_hook(on_text);
+    run(u2, 4000);
+    trunc::set_text_hook(nullptr);
+    CHECK_EQ(g_text.find("Fixed steps") != std::string::npos, true);       // Running: the family cell
+    for (const char ch : g_text) CHECK_EQ(uint8_t(ch) < 0x80, true);
+    int lit = 0;                                                           // the last glyphs of "Fixed steps" (9th..11th) stayed on the panel
+    for (int y = 20; y < 36; y++)
+        for (int x = 6 + 8 * 8; x < 6 + 11 * 8; x++) lit += g_panel[y * LCD_WIDTH + x] != 0;
+    CHECK_EQ(lit > 20, true);
+    press(u2, Button::Back);
+    for (int i = 0; i < 200 && u2.pd_spec().active(); i++) run(u2, 200);
+}
+
+// K2_DUMP=dir: every page of the tool in the four rotations (k2_pdspec_<frame>_r<rot>.panel; tools/panel2png.py).
+void dump(const char *frame, uint8_t rot) {
+    if (const char *dir = std::getenv("K2_DUMP")) {
+        char path[256];
+        std::snprintf(path, sizeof path, "%s/k2_pdspec_%s_r%u.panel", dir, frame, unsigned(rot));
+        if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+    }
+}
+void settle(Ui &ui) {
+    run(ui, 400);
+    for (int more = 0; more < 40 && ui.painting(); ++more) run(ui, 20);
+}
+
+void test_dump_renders() {
+    if (!std::getenv("K2_DUMP")) return;
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        ui.goto_page(uint8_t(Page::Lines), g_now);
+        ui.goto_page(uint8_t(kMenuPageBase + uint8_t(Menu::Tools)), g_now);
+        for (int i = 0; i < 20; i++) press(ui, Button::Plus);   // down to the last row, PD Spec
+        settle(ui); dump("tools", rot);
+        ui.goto_page(uint8_t(Page::Lines), g_now);
+        ui.push_menu(Menu::PdSpec, g_now + 10);
+        settle(ui); dump("review", rot);
+        press(ui, Button::Ok);
+        settle(ui); dump("review_armed", rot);
+        press(ui, Button::Ok);
+        run(ui, 300); settle(ui); dump("running_a", rot);
+        run(ui, 3500); settle(ui); dump("running_b", rot);
+        press(ui, Button::Back);
+        for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+        settle(ui); dump("results", rot);
+        for (int i = 0; i < 14; i++) press(ui, Button::Plus);
+        settle(ui); dump("results_scrolled", rot);
+        press(ui, Button::Ok);
+        settle(ui); dump("detail", rot);
+        press(ui, Button::Plus);
+        settle(ui); dump("detail_next", rot);
+    }
+    // Waiting (no capabilities yet) and the self-powered refusal.
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        fixture();
+        g_stub.caps.valid = false; g_stub.pm.vbus_mv = 0;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        PdSpecPage &p = open(ui);
+        press(ui, Button::Ok); press(ui, Button::Ok);
+        run(ui, 600); settle(ui); dump("waiting", rot);
+        press(ui, Button::Back);
+        for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+        (void)p;
+        fixture();
+        g_stub.self_powered = true;
+        std::unique_ptr<Ui> h2; Ui &u2 = boot(h2);
+        u2.set_rotation(rot, g_now);
+        open(u2);
+        press(u2, Button::Ok);
+        settle(u2); dump("self_powered", rot);
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_dump_renders();
+    test_cells_paint_plain_words();
     test_tools_entry();
     test_opens_on_review();
     test_arm_and_window();

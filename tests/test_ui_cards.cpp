@@ -789,6 +789,48 @@ static void test_dump_renders() {
         std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f);
         std::fclose(f);
     }
+    // A card with steps and a PD SPEC section, and one made by the tool alone: the list tails, the section, in portrait and landscape.
+    for (uint8_t rot : {uint8_t(0), uint8_t(3)}) {
+        stub_cards_reset();
+        const auto steps = stepsfx::example_100w();
+        ct::Evidence ev;
+        ev.wire_rev = 3; ev.num_pdos = 6; ev.flags = ct::PpsOffer; ev.cable_mv = 50000; ev.cable_ma = 5000;
+        rc::Card c = rc::build(steps, ev, {}, {.fp = 0x6B8A1F3C, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 100},
+                               {.fw = 0x0FCB3128, .boots = 41, .uptime_s = 905}, ct::State::Done, ct::Reason::None);
+        std::strcpy(c.name, "Stepped");
+        rc::Card prev;
+        bool had = false;
+        CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+        rc::Card seed = c;
+        CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+        rc::Card only{};
+        only.id = {0x22222222, 0x0B05, 0x5678};
+        only.num_pdos = 3;
+        CHECK_EQ(int(rc::hw::put_spec(only, spec_wire(41, 0, 0))), int(rc::Err::Ok));
+        Ui &uis = open_cards(100000 + rot * 1000);
+        uint32_t ts = 100100 + rot * 1000;
+        uis.set_rotation(rot, ts);
+        const auto shots = [&](const char *name) {
+            uis.tick(ts += 200); uis.tick(ts += 200);
+            for (int more = 0; more < 40 && uis.painting(); ++more) uis.tick(ts += 20);
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_%s_r%u.panel", dir, name, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        };
+        const auto presss = [&](Button b) { uis.on_button(b, ButtonEvent::Short, ts += 150); uis.tick(ts += 50); };
+        shots("spec_list");
+        presss(Button::Ok);                                  // the spec-only card (newest) opens on its section
+        shots("spec_only");
+        for (int i = 0; i < 12; i++) presss(Button::Plus);
+        shots("spec_only_scrolled");
+        presss(Button::Back);
+        presss(Button::Plus);                                // the card with both
+        presss(Button::Ok);
+        for (int i = 0; i < 80 && uis.cards_page()->mode() == CardsPage::Mode::Detail; i++) presss(Button::Plus);
+        shots("spec_after_test");
+        presss(Button::Plus);
+        shots("spec_second_row");
+    }
     stub_cards_reset();
 }
 

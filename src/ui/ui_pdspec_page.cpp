@@ -106,6 +106,8 @@ struct Budget {
 
 [[gnu::noinline]] void put_cell_raw(const Surface &c, const Font &f, int16_t x, int16_t y, uint8_t chars, Align align, std::string_view text,
                                     uint16_t color K2_TRUNC_DECL) {
+    char dec[24];
+    text = strpack::unpack(text, dec);   // the copy tables are packed text; a cell paints plain characters
     const int16_t bw = static_cast<int16_t>(chars * f.adv);
     if (text.size() > chars) K2_TRUNC_NOTE(trunc::Kind::Cut, text, bw);
     const std::size_t len = text.size() < chars ? text.size() : chars;
