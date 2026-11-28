@@ -223,7 +223,7 @@ var K2Deep = (function () {
   }
 
   function fmtAt(cls, key, a, b) {
-    if (cls === 3) return !a ? "the source" : "PDO " + a + (b ? ", rev " + (b >> 4) + "." + (b & 15) : "");
+    if (cls === 3) return (a ? "PDO " + a : "the source") + (b ? ", rev " + (b >> 4) + "." + (b & 15) : "");
     if (cls === 0 && b < 16) return "PDO " + a + " to " + b;
     if (cls === 2) return a ? "PDO " + a : "the source";
     var kind = cls === 0 || key.indexOf("avs_") !== 0 ? "pps" : "avs";

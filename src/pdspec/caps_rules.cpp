@@ -133,8 +133,9 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
 
 // lim3: a 3 A cable (no 5 A e-marker, every offer at or below 3 A, a PDP above 60 W): the Present PDP is 60 W there (R3.2 3.2.2 item 2a,
 // 3.2.3 item 4a), so no 5 A current is due.
+// The SPR objects only: an EPR object at 5 A beside a 3 A 20 V is the source's own matter (the EPR rows judge it), not the cable's.
 bool above_3a(const pd::SourceCaps& c) {
-    for (std::size_t i = 0; i < count_of(c); ++i)
+    for (std::size_t i = 0, n = spr_count(c); i < n; ++i)
         if ((c.pdos[i].type == pd::PdoType::Fixed || c.pdos[i].type == pd::PdoType::Pps) && c.pdos[i].max_ma > 3000) return true;
     return false;
 }
