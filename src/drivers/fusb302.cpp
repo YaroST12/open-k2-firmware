@@ -357,7 +357,8 @@ K2_HOT bool fifo_read(std::span<std::uint8_t> out) { return i2c::read(Bus::Fusb,
 // short: PDOs no source offers (a 0 V APDO, 40.9 V in the SPR list), and the rest of it left behind as a second, misaligned frame
 // (UGREEN Nexode Air, 2026-11-28). The chip's CRC_CHK (STATUS0) says the frame is whole and good, and its INT_N edge fires on it, so
 // a frame that is not yet is left in the FIFO until it is (kRxWaitMs at most: a bad CRC never sets it). Every frame read is then
-// checked against its own CRC and dropped, with the FIFO, when it fails: the partner's GoodCRC never came, so it sends the frame again.
+// checked against its own CRC and dropped, with the FIFO, when it fails. A frame the chip accepted (GoodCRC sent) and we drop is not
+// retransmitted: the engines recover by their own timeouts. A frame bad on the wire got no GoodCRC and is retransmitted.
 bool g_rx_wait_on;
 std::uint32_t g_rx_wait_ms;
 std::uint16_t g_rx_crc_bad, g_rx_aged;

@@ -16,6 +16,12 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
         env_->on_caps(CapsEv::Refused, k.fault, k.pos);
         return StartResult::BadCaps;
     }
+    if (const pd::SourceCaps* el = env_->epr_list()) {   // an EPR list heard earlier on this attach is judged and limits from too
+        if (const pd::CapsCheck k = pd::caps_check(*el); !k.ok()) {
+            env_->on_caps(CapsEv::Refused, k.fault, std::uint8_t(k.pos));
+            return StartResult::BadCaps;
+        }
+    }
     running_ = true;
     t0_ = now_ms;
     n_tr_ = 0;
@@ -26,6 +32,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
     full20_ = (opts & kOptFull20) != 0;
+    plan_open_ = true;
     plan(s.caps_rx);
     hr0_ = s.source_hard_resets;
     caps0_ = s.caps_rx;
@@ -908,6 +915,7 @@ CapsRules Engine::caps_rules_now() {
 }
 
 void Engine::judge_order() {
+    plan_open_ = false;   // the findings are made on this list (and the first level is picked from it next): a list that moves a level now stops the run
     const pd::Revision rev = env_->source_revision();
     heard_rev_ = rev.valid ? static_cast<std::uint8_t>(rev.rev_major << 4 | (rev.rev_minor & 15)) : env_->caps().spec_rev >= 2 ? 0x30 : env_->caps().spec_rev == 1 ? 0x20 : 0;
     // R3.3 relaxed the EPR layout: judged again on that answer (only then, and only while the caps still hold).
@@ -962,8 +970,23 @@ void Engine::begin_epr(std::uint32_t now) {
         phase_t_ = now;
         return;
     }
-    if (env_->epr_list()) rescan_epr_avs();
+    if (env_->epr_list()) {
+        if (!epr_list_ok(now)) return;
+        rescan_epr_avs();
+    }
     begin_order(now);
+}
+
+// The EPR list is a store of its own (the SPR counter does not move for it): a corrupt one is checked where it is first used, and a
+// run that would judge or limit from it stops instead.
+bool Engine::epr_list_ok(std::uint32_t now) {
+    const pd::SourceCaps* el = env_->epr_list();
+    if (!el) return true;
+    const pd::CapsCheck k = pd::caps_check(*el);
+    if (k.ok()) return true;
+    env_->on_caps(CapsEv::Stopped, k.fault, k.pos);
+    finish(Stop::CapsChanged, now);
+    return false;
 }
 
 void Engine::epr_poll(std::uint32_t now) {
@@ -976,6 +999,7 @@ void Engine::epr_poll(std::uint32_t now) {
             return;
         }
     }
+    if (!epr_list_ok(now)) return;
     rescan_epr_avs();
     begin_order(now);
 }

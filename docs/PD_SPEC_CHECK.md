@@ -153,8 +153,8 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   ceiling, 2 the step's limit for several polls, 3 a level that never settled).
 - **Source list guard** (`k2/pdspec-capsguard`). A list no source can offer (PDO 1 not 5 V, a fixed object outside 5-20 V in the SPR slots or 28-48 V in the EPR
   slots, a bad PPS / AVS / variable range, 0 A, over 6 A: `pd/caps_sane.hpp`) is never planned from: START refuses it (`bad source list`, retry), and a run
-  that meets one stops ("source list changed", `Stop::CapsChanged`). A newer list before the first request makes a new plan; after it, a level that moved
-  stops the run, a current-only change does not. Caps findings stay on the final list. `[PDSPEC] caps refused|replanned|stopped: <why> pdo=N` names each case
+  that meets one stops ("source list changed", `Stop::CapsChanged`). A newer list while the run still waits for the SCEDB, EPR list or revision makes a new plan; after the findings are made, a level that moved
+  stops the run, a current-only change does not (the Caps findings then stand on the list of that moment). The EPR list (its own store) gets the same check at START and when it arrives. Caps findings stay on the final list. `[PDSPEC] caps refused|replanned|stopped: <why> pdo=N` names each case
   (`<why>`: empty, pdo1, fixed-v, zero-a, over-a, range). The cause was a Source_Capabilities read out of the RX FIFO before its last byte arrived; the
   driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
 - **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.

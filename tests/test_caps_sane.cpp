@@ -39,6 +39,18 @@ int main() {
     }
     // Xiaomi 55 W bank (docs/charger-tests/xiaomi-55w-bank/caps.txt, no spoof).
     CHECK(caps_sane(make({0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC323C, 0xC1903228})));
+    // The same UGREEN on its 60 W setting (3 A at 20 V), clean; and its corrupt announce of 2026-11-28 (off run): 7.15 V 0 A, 2.5 V in
+    // the SPR list, a PPS from 0 V. The first bad one is PDO 5.
+    CHECK(caps_sane(make({F5, F9, F15, (400u << 10) | 300u, 0xC0000000u | (110u << 17) | (50u << 8) | 60u,
+                          0xC0000000u | (210u << 17) | (50u << 8) | 60u, 0xE0000000u | 300u})));
+    {
+        const CapsCheck r = caps_check(make({F5, F9, F15, (400u << 10) | 300u, 143u << 10, (50u << 10) | 220u,
+                                             0xC0000000u | (210u << 17) | 50u}));
+        CHECK_EQ(int(r.pos), 5);
+        CHECK(r.fault == CapsFault::ZeroCurrent);
+    }
+    // The Xiaomi 55 W bank's short announce (5 objects, the PPS ones not yet in): sane.
+    CHECK(caps_sane(make({F5, F9, 0x0003C12C, F15, 0x000640C8})));
     // A 6 A offer (the Xiaomi 6 A mode) is real: allowed. 6.5 A is not.
     CHECK(caps_sane(make({F5, (400u << 10) | 600u})));
     CHECK(caps_check(make({F5, (400u << 10) | 650u})).fault == CapsFault::OverCurrent);

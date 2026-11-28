@@ -61,6 +61,7 @@ bool g_i2c_fail;                       // every chip register access fails (the 
 std::uint8_t g_vconn_fault_st1;
 bool g_collide_tx;
 std::uint8_t g_st1_extra;
+int g_crc_chk_clear_reads;   // the next N STATUS0 reads show CRC_CHK clear (the frame is still arriving), then it is set
 bool g_crc_chk_off;   // STATUS0 CRC_CHK reads clear (a frame still arriving, or one with a bad CRC); otherwise set (the frame in the FIFO is whole)
 // The source's answer to an SOP frame (a PD message from transmit()) when the chip raises no TXSENT: its GoodCRC with the
 // sent MessageID lands in the RX FIFO (hardware 2026-11-12, Get_Source_Cap_Extended), or `lead` lands there instead.
@@ -310,7 +311,8 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
     }
     log("R " + hex(reg));
     for (auto& b : out) b = g_reg[reg];
-    if (reg == 0x40 && !g_crc_chk_off) out[0] |= 0x10;   // CRC_CHK
+    if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
+    else if (reg == 0x40 && !g_crc_chk_off) out[0] |= 0x10;   // CRC_CHK
     if (reg == 0x3E && !g_ia_script.empty()) { out[0] = g_ia_script.front(); g_ia_script.pop_front(); }
     if (reg == 0x3E && g_auto_txsent) g_reg[0x3E] = 0;   // clear-on-read
     if (reg == 0x3E) g_reg[0x3E] &= std::uint8_t(~0x90);   // I_OCP_TEMP and I_RETRYFAIL clear on read
@@ -383,6 +385,7 @@ void reset_world() {
     g_collide_tx = false;
     g_st1_extra = 0;
     g_crc_chk_off = false;
+    g_crc_chk_clear_reads = 0;
     k2::fusb302::detail::g_rx_crc_bad = k2::fusb302::detail::g_rx_aged = 0;   // the log lines are one per power of two
     k2::fusb302::detail::g_rx_wait_on = false;
     g_src = SrcAck{};
@@ -1729,6 +1732,25 @@ void test_tx_takes_the_goodcrc_in_the_rx_fifo_as_sent() {
     push_frame(0xE0, std::uint16_t(0x8000 | (7u << 12) | (2u << 6) | 1u), {0x00000019u, 0, 0, 0, 0, 0, 0});   // ext header: 25 B, chunk 0
     for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
     CHECK_EQ(int(fusb302::reread_status().ok_mask & pd::kRereadCapsExt), int(pd::kRereadCapsExt));
+    fusb302::reread_abort();
+    for (int i = 0; i < 200; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    end_start_test();
+}
+
+// The same GoodCRC still arriving when transmit() first looks (CRC_CHK clear): left in the FIFO, the peek stays armed, and the next pass takes it.
+void test_tx_takes_a_goodcrc_that_was_still_arriving() {
+    (void)reread_attach_to_ready();
+    g_txfifo.clear();
+    g_usb.clear();
+    g_src.gcrc_rx = true;
+    g_crc_chk_clear_reads = 1;
+    for (int i = 0; i < 600 && !request_on_the_wire(); i++) { g_ms += 5; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(g_crc_chk_clear_reads, 0);                      // the first look met the clear bit
+    CHECK_EQ(g_rx.empty(), true);                            // and a later pass of transmit() still read the GoodCRC itself
+    CHECK_EQ(tx_logged("TX type 17 ", ": GoodCRC"), true);
+    CHECK_EQ(tx_logged("TX type 17 ", "no GoodCRC"), false);
+    g_src.gcrc_rx = false;
     fusb302::reread_abort();
     for (int i = 0; i < 200; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     end_start_test();
@@ -6169,6 +6191,7 @@ int main() {
     test_reread_release_leaves_a_held_contract_alone();
     test_reread_step_survives_a_tx_timeout_when_the_answer_arrives();
     test_tx_takes_the_goodcrc_in_the_rx_fifo_as_sent();
+    test_tx_takes_a_goodcrc_that_was_still_arriving();
     test_tx_holds_another_frame_from_the_rx_fifo_for_service();
     test_ra_mode_holds_pc13_high_with_rd_on_cc2_only();
     test_ra_mode_refusals_and_explicit_off();

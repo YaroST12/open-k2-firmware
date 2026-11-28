@@ -372,6 +372,8 @@ struct Sim final : Env {
     Cable cable() override { return cb; }
     const pd::SourceCaps* el = nullptr;   // the EPR list heard whole (the informational EPR_Get_Source_Cap answer)
     const pd::SourceCaps* epr_list() override { return el; }
+    const pd::SourceCaps* el_answer = nullptr;   // what an EPR_Get_Source_Cap brings (null = no answer)
+    pd::Err ask_epr_list() override { if (!el_answer) return pd::Err::BadChoice; el = el_answer; return pd::Err::Ok; }
     std::uint8_t ext_pdp_w(bool epr) override { return epr ? epr_pdp_w : pdp_w; }
     pd::Err ask_revision() override {
         if (rev_busy > 0) { --rev_busy; return pd::Err::Busy; }
@@ -1120,9 +1122,13 @@ void caps_guard() {
         m.list({fixed(5000), fixed(9000)});   // the same source's next, clean announce
         CHECK_COND(e.start(1) == StartResult::Ok);
     }
+    // The plan stays open while the source's SCEDB is awaited (Get_Source_Cap_Extended unanswered once: kSceMs of waiting at the sink's
+    // PD 3 list), until the findings are made; the first list is replaced in that window.
+    const auto slow_sce = [](Sim& m) { m.c.spec_rev = 2; m.sce_can = true; m.sce_answer_w = 65; m.sce_lose = 1; };
     {   // A list that changes before the first request: planned again from the latest (two levels, never the 20 V of the first).
         Sim m;
         typical(m);
+        slow_sce(m);
         Engine e(m);
         CHECK_COND(e.start(0) == StartResult::Ok);
         bool swapped = false;
@@ -1130,6 +1136,7 @@ void caps_guard() {
             if (t == 2 && !swapped) {
                 CHECK_EQ(m.requests, 0);
                 m.list({fixed(5000), fixed(9000)});
+                slow_sce(m);
                 ++m.s.caps_rx;
                 swapped = true;
             }
@@ -1139,6 +1146,37 @@ void caps_guard() {
         CHECK_COND(e.stop() == Stop::Done);
         CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
         CHECK_COND(m.max_req_mv <= 9000);
+    }
+    for (const int mode : {0, 1, 2}) {   // Findings stay on the final list: the PDO order is judged on the list that replaced the first.
+        // 0: bad order -> good (Pass); 1: good -> bad (Fail); 2: the findings were already made (no SCE wait) and a level-moving list arrives
+        // before the first request: stopped, never a request from the old plan.
+        Sim m;
+        const std::initializer_list<pd::Pdo> good = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)};
+        const std::initializer_list<pd::Pdo> bad = {fixed(5000), fixed(15000), fixed(9000), fixed(20000), pps(3300, 11000)};   // 15 V before 9 V
+        m.list(mode == 0 ? bad : good);
+        if (mode != 2) slow_sce(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool swapped = false;
+        drive(m, e, 3600000, [&](std::uint32_t t) {
+            if (t == 2 && !swapped) {
+                CHECK_EQ(m.requests, 0);
+                m.list(mode == 0 ? good : bad);
+                if (mode != 2) slow_sce(m);
+                ++m.s.caps_rx;
+                swapped = true;
+            }
+        });
+        CHECK_COND(swapped);
+        check_safe_end(m, e);
+        if (mode == 2) {
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_EQ(m.requests, 0);
+            continue;
+        }
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cev_count(CapsEv::Replanned), 1);
+        CHECK_COND(verdict(e, Check::PdoOrder) == (mode == 1 ? Verdict::Fail : Verdict::Pass));
     }
     {   // A corrupt list in the same window: stopped before any request.
         Sim m;
@@ -1199,6 +1237,34 @@ void caps_guard() {
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::CapsChanged);
         CHECK_COND(e.stop() != Stop::Overvoltage);
+    }
+    for (const bool at_start : {false, true}) {   // A corrupt EPR list (a store of its own: the SPR counter never moves for it): refused at START, else stops the run.
+        Sim m;
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
+        m.c.spec_rev = 2;
+        m.proof = true;
+        pd::SourceCaps el = m.c;
+        for (std::size_t i = el.num_pdos; i < 7; ++i) el.pdos[i] = pd::decode_pdo(0);
+        el.num_pdos = 7;
+        el.pdos[el.num_pdos++] = pd::decode_pdo((28000u / 50) << 10 | 300u);
+        el.pdos[el.num_pdos++] = pd::decode_pdo(0xD0000000u | (20u << 17) | 90u);   // an EPR AVS from 0 V
+        el.epr = true;
+        m.el = &el;
+        Engine e(m);
+        if (at_start) {
+            CHECK_COND(e.start(0) == StartResult::BadCaps);
+            CHECK_EQ(m.cev_count(CapsEv::Refused), 1);
+            CHECK_EQ(m.requests, 0);
+        } else {
+            m.el = nullptr;   // not heard at START: it arrives during the run
+            CHECK_COND(e.start(0, kFamAll & ~kFamEprAvs) == StartResult::Ok);
+            m.el_answer = &el;
+            drive(m, e, 3600000);
+            CHECK_COND(m.el != nullptr);   // the engine asked for it itself
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_EQ(m.cev_count(CapsEv::Stopped), 1);
+        }
     }
     {   // The same family with the clean re-announce runs to Done (the guard costs a normal run nothing).
         Sim m;
