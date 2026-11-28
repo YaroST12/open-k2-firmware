@@ -161,7 +161,7 @@
 /* RowList: square markers (a filled square is the selection, a ring-less square the rest), a hairline between rows, the focused row
    shows its note line under it. A disabled row is dim and struck from the tab order. No rounded corners anywhere in the kit. */
 .k-rl { max-width: var(--k-rl-max, 520px); font-family: var(--k-font); font-size: 14px; border-bottom: 1px solid var(--k-rule); }
-.k-rl-row { display: grid; grid-template-columns: 14px 2.2em minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px 8px; cursor: pointer;
+.k-rl-row { display: grid; grid-template-columns: 14px minmax(2.2em, max-content) minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px 8px; cursor: pointer;
             border-top: 1px solid var(--k-rule); }
 .k-rl-row:first-child { border-top: 0; }
 .k-rl-row:focus-visible, .k-rl-row.k-focus { outline: 0; background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); }
@@ -176,13 +176,13 @@
    the bar's width from the clock (the kit has no moving parts), so reduced motion needs no special case. */
 .k-act { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 120px; min-height: 34px; padding: 0 14px;
          border: 0; border-radius: 0; background: var(--k-surface); color: inherit; font: 700 13px/1 var(--k-font); letter-spacing: .06em;
-         box-shadow: inset 0 0 0 1px var(--k-dim); cursor: pointer; overflow: hidden; }
+         box-shadow: inset 0 0 0 1px var(--k-dim); cursor: pointer; overflow: hidden; flex: none; max-width: 100%; }
 .k-act:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--k-focus); }
 .k-act:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 2px; }
 .k-act:disabled { color: var(--k-faint); box-shadow: inset 0 0 0 1px var(--k-rule); cursor: not-allowed; }
 .k-act.k-armed { background: var(--k-caution-t); color: var(--k-caution); box-shadow: inset 0 0 0 2px var(--k-caution); }
 .k-act.k-busy { color: var(--k-dim); }
-.k-act-t { position: relative; }
+.k-act-t { position: relative; white-space: nowrap; }
 .k-drain { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--k-caution); }
 
 /* AlertBand and the page footer: the same tone-filled band, full width. */
