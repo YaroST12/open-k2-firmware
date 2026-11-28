@@ -131,15 +131,13 @@ void test_back_disarms_first() {
     CHECK_EQ(int(ui.menu()) != int(Menu::PdSpec), true);
 }
 
-void test_self_powered_refuses_at_once() {
+void test_self_powered_arms_like_any_other() {
     fixture();
     g_stub.self_powered = true;
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecPage &p = open(ui);
     press(ui, Button::Ok);
-    CHECK_EQ(p.armed(), false);
-    CHECK_STR(foot(ui).c_str(), "K2 powered by charger");
-    CHECK_EQ(ui.pd_spec().active(), false);
+    CHECK_EQ(p.armed(), true);   // no refusal: the run skips what cuts VBUS (user, 2026-11-29)
 }
 
 void test_start_follow_stop() {
@@ -367,7 +365,7 @@ int main() {
     test_opens_on_review();
     test_arm_and_window();
     test_back_disarms_first();
-    test_self_powered_refuses_at_once();
+    test_self_powered_arms_like_any_other();
     test_start_follow_stop();
     test_rows_cover_every_check();
     test_results_navigation_and_detail();

@@ -282,13 +282,12 @@ struct CapsRules {
     std::array<CapsFind, kCapsChecks> f{};   // by Check::PdpFixed + i
     std::uint8_t pdp_w = 0;                  // the Max PDP the rules used (SPR, at most 100 W)
     bool pdp_ext = false;                    // ... from Source_Capabilities_Extended (else the largest SPR fixed PDO)
-    bool sce_lost = false;                   // ... the SCEDB was asked for and never came (CapsIn::sce_lost): every finding a note
+    bool sce_lost = false;                   // ... the SCEDB was asked for and never came (CapsIn::sce_lost): the four rules skip, "no SCE"
     bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
 };
 CapsRules caps_rules(const CapsIn& in);
-// The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended (| 0x200 when it never came: the PDOs'),
-// hi = kCapsNote when every bit set is a note (a word whose revision the source did not report; every bit without the SCEDB, which
-// adds kCapsNoSce to the value), the soft bits alone (on R3.2+), else 0.
+// The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended,
+// hi = kCapsNote when every bit set is a note (a word whose revision the source did not report), the soft bits alone (on R3.2+), else 0.
 Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev);
 
 // The walk: node indices into Levels::fixed. Every ordered pair (a, b), a != b, appears exactly once as consecutive entries; the walk

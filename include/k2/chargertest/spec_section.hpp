@@ -166,7 +166,7 @@ constexpr bool from_wire(const std::uint8_t* w, std::size_t n, Result& r) {
     for (std::size_t i = 0; i < (n - 3) / 4; ++i) {
         o.cells[i] = {w[3 + 4 * i], w[4 + 4 * i], static_cast<std::int16_t>(static_cast<std::uint16_t>(w[5 + 4 * i] | (w[6 + 4 * i] << 8)))};
         if (static_cast<unsigned>(o.cells[i].verdict()) > static_cast<unsigned>(sc::Verdict::Unverified) ||
-            static_cast<unsigned>(o.cells[i].skip()) > static_cast<unsigned>(sc::Skip::NoAvs))
+            static_cast<unsigned>(o.cells[i].skip()) > static_cast<unsigned>(sc::Skip::NoSce))
             return false;
     }
     r = o;

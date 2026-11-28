@@ -614,10 +614,15 @@ static void test_get_source_cap_ext_is_asked_and_its_answer_needs_no_reply() {
         CHECK_EQ(int(r.sink.request_source_cap_ext(r.now)), int(Err::Ok));
         r.pump();
         m = r.mark();
-        r.ctl(kCtlNotSupported);   // a source with no SCEDB
+        CHECK_EQ(int(r.sink.status().sce_refusals), 0);
+        r.ctl(kCtlNotSupported);   // a source with no SCEDB: counted, final for the engine
         r.run(100);
         CHECK_EQ(r.sent.size(), m);
         CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().sce_refusals), 1);
+        r.ctl(kCtlNotSupported);   // a Not_Supported nobody asked for is not counted
+        r.run(100);
+        CHECK_EQ(int(r.sink.status().sce_refusals), 1);
     }
     {
         Rig r(false, 1);

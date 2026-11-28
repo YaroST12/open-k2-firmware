@@ -142,7 +142,7 @@ constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
     for (std::size_t i = 0; i < kToolCells; ++i) {
         const Cell c = get_cell(w, i);
         if (static_cast<unsigned>(c.verdict()) > static_cast<unsigned>(sc::Verdict::Unverified) ||
-            static_cast<unsigned>(c.skip()) > static_cast<unsigned>(sc::Skip::NoAvs))
+            static_cast<unsigned>(c.skip()) > static_cast<unsigned>(sc::Skip::NoSce))
             return false;
     }
     return true;

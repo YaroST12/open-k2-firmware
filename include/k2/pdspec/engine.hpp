@@ -71,6 +71,7 @@ struct Snapshot {
     std::uint32_t accept_at = 0, ps_rdy_at = 0;               // the sink's ms stamps
     std::uint32_t hard_resets = 0, source_hard_resets = 0;    // K2-sent / source-sent
     std::uint16_t rejects_rx = 0, waits_rx = 0;               // Reject / Wait received, saturating counts
+    std::uint16_t sce_refusals = 0;                           // Not_Supported answers to Get_Source_Cap_Extended (saturating count)
     std::uint32_t epr_ka_at = 0;                              // the sink's ms stamp of its last EPR_KeepAlive (0 = none yet)
     std::uint32_t caps_rx = 0;
     // The sink's last Get_PPS_Status (pd::Sink::request_pps_status): its state, a sequence number bumped when an ask ends, the ask's
@@ -397,6 +398,8 @@ private:
     bool rev_sent_ = false;
     bool sce_tried_ = false;            // Get_Source_Cap_Extended was asked for (or could not get through): a SCEDB not heard by then is lost
     std::uint8_t sce_sent_ = 0;         // asks made (kSceAttempts at most)
+    std::uint16_t sce0_ = 0;            // Snapshot::sce_refusals at the start: a rise is the source's Not_Supported, final
+    bool self_ = false;                 // the K2 runs on the charger's VBUS: the checks that cut it are skipped
     std::uint32_t sce_due_ = 0;         // the next ask is due then (the last one's answer window ends)
     // Timers.
     ResetTrack track_{};

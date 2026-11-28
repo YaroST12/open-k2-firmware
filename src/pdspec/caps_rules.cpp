@@ -59,7 +59,7 @@ void fixed_set(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::
         if (c.pdos[i].max_ma < want) hit(f, 2, i + 1, amps50(want));
     }
     // Not allowed: a required voltage below its PDP (Table 3.1 "-"), a fail. An optional one above 9 V, above the top required one, or on
-    // an EPR source (3.2.5.1 items 1, 3, 5) is a fail from a reported R3.2 (user, 2026-11-28), a note below it or with no Revision heard.
+    // an EPR source (3.2.5.1 items 1, 3, 5) is out of spec but good to have: a note (user, 2026-11-29).
     // Fixed above 20 V belongs to the order check.
     for (std::size_t i = 1; i < k; ++i) {
         const pd::Pdo& d = c.pdos[i];
@@ -114,7 +114,7 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
         if (r33 && ((v == 9 && pmax > 45000) || (v == 15 && pmax >= 60000))) continue;
         const bool allowed = v == 9 ? pmax > 15000 && (r33 ? pmax <= 45000 : pmax < 45000) : v == 15 ? pmax > 27000 && pmax < 60000
                                                                                                     : pmax > 45000;
-        if (!allowed) { hit(f, 1, i + 1, v); continue; }
+        if (!allowed) { hit(f, v == 9 ? 32 : 1, i + 1, v); continue; }   // the 9 V Prog (Table 3.4 / 3.5) is a note, the others a fail
         // R3.3 bases the current on the Port Reported PDP (the largest fixed PDO, whole watts): either basis passes there.
         // R3.3 Table 3.5 (Guaranteed PDP under the Max PDP, unknown here) divides in every row, so the Reported basis does too.
         Bounds b = pps_bounds(v, v == 9 ? pmax < 27000 : v == 15 ? pmax < 45000 : true, pmax, cable5);
@@ -190,6 +190,11 @@ CapsRules caps_rules(const CapsIn& in) {
     r.pdp_ext = in.pdp_w != 0;
     r.sce_lost = in.sce_lost && !r.pdp_ext && !in.epr_pdp_w;
     const bool epr_src = k && c->pdos[0].type == pd::PdoType::Fixed && (c->pdos[0].raw >> 23 & 1u);   // PDO 1: EPR Capable
+    // A PD 3 source that never answered Get_Source_Cap_Extended (or refused it): no PDP, so no PDP rule is judged.
+    if (r.sce_lost) {
+        for (CapsFind& f : r.f) f.skip = Skip::NoSce;
+        return r;
+    }
     for (CapsFind& f : r.f) f.skip = Skip::None;
     // The rules R3.3 relaxed apply only on a reported R3.3; with no Revision heard the stricter set stands (every finding a note then).
     const bool r33 = rev_at_least(in.rev, 0x33);
@@ -211,9 +216,8 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     std::int32_t notes = soft;
     for (const CapsWord& w : kCapsWords)
         if (w.check == c && w.rev && !rev_at_least(rev, w.rev)) notes |= w.bit;
-    // Without the SCEDB the PDP is a lower bound (the PDOs'), so a pass or a fail on it proves nothing: every bit, and the pass, a note.
-    const std::int32_t hi = r.sce_lost ? kCapsNote : (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
-    return {f.bits | (r.sce_lost ? kCapsNoSce : 0), 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.sce_lost ? 0x200 : 0), hi, f.a, f.b};
+    const std::int32_t hi = (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? kCapsNote : soft;
+    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), hi, f.a, f.b};
 }
 
 }  // namespace k2::pdspec

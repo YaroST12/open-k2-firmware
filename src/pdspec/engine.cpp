@@ -10,7 +10,6 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     if (running_) return StartResult::Running;
     const Snapshot s = env_->snapshot();
     if (s.inline_link) return StartResult::Inline;
-    if (s.self_powered) return StartResult::SelfPowered;
     if (!s.attached || !env_->caps().valid) return StartResult::NoCaps;
     running_ = true;
     t0_ = now_ms;
@@ -41,6 +40,8 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint8_t families, std::uint
     phase_t_ = now_ms;
     sce_tried_ = false;
     sce_sent_ = 0;
+    sce0_ = s.sce_refusals;
+    self_ = s.self_powered;
     sce_due_ = now_ms;
     if (!env_->sce_heard() && env_->caps().spec_rev >= 2) ph_ = Ph::Sce;
     else begin_order(now_ms);
@@ -196,6 +197,12 @@ void Engine::restore(std::uint32_t now) { go(1, 0, After::Family, now); }
 void Engine::begin_family(std::uint32_t now) {
     if (fam_ != Family::Count && !(mask_ >> static_cast<std::uint8_t>(fam_) & 1)) {
         skip_family(fam_, Skip::NotSelected);
+        next_family();
+        return;
+    }
+    // A K2 on the charger's VBUS survives no reset: the checks that cut it are skipped (ROADMAP: resume them after the reset).
+    if (self_ && (fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive || fam_ == Family::HardReset || fam_ == Family::Detach)) {
+        skip_family(fam_, Skip::SelfPowered);
         next_family();
         return;
     }
@@ -841,10 +848,13 @@ void Engine::judge_order() {
 }
 
 // The SCEDB the caps power rules need: asked at the stage start, again after each unanswered kSceMs (a Busy sink is retried for kBusyMs, as
-// every ask here), kSceAttempts at most, then judged on what is known: a SCEDB still missing reads "no SCE" (caps_rules sce_lost).
-// BadChoice (the link is PD 2.0 or the Env has no way to ask) has no SCEDB to ask for: judged on the PDOs as before; any other refusal reads "no SCE".
+// every ask here), kSceAttempts at most, then judged on what is known: a SCEDB still missing skips the four PDP rules, "no SCE" (caps_rules
+// sce_lost); so does the source's Not_Supported, at once. BadChoice (the link is PD 2.0 or the Env has no way to ask) has no SCEDB to ask for:
+// judged on the PDOs as before; any other refusal reads "no SCE".
 void Engine::sce_poll(std::uint32_t now) {
     if (!env_->sce_heard()) {
+        // Not_Supported is the source's final answer: no more asks, "no SCE" at once.
+        if (sce_sent_ && env_->snapshot().sce_refusals != sce0_) { begin_order(now); return; }
         if (!due(now, sce_due_)) return;   // the last ask's answer window is open
         if (sce_sent_ < kSceAttempts) {
             const pd::Err e = env_->ask_sce();

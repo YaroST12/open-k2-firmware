@@ -264,7 +264,13 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
         }
         CHECK_COND(lim.view() == ref.view());
         spectext::detail_value(3, check, back.cells[i], cnt, col);
-        CHECK_COND(cnt.view() == StrBuf<20>().put_u32(a.n).view());
+        StrBuf<20> refn;
+        refn.put_u32(a.n);
+        if (spectext::is_caps(check)) {   // a judged finding beside a note one: "N, 1 note"
+            const std::int32_t soft = sc::caps_soft(static_cast<sc::Check>(check));
+            if ((a.worst & soft) && (a.worst & ~soft & ~sc::kCapsNoSce)) refn.put(", 1 note");
+        }
+        CHECK_COND(cnt.view() == refn.view());
         spectext::detail_value(5, check, back.cells[i], at, col);
         spectext::put_where(check, a.a, a.b, refat);
         CHECK_COND(at.view() == refat.view());
@@ -409,7 +415,8 @@ static void test_caps_rule_words() {
     CHECK_COND(word(sc::Check::PdpAvs, 8 | 4, 65) == "9-15V want 3.25A");   // the lowest bit names the cell
     CHECK_COND(word(sc::Check::PdpFixed, 2, 44) == "max I want 2.2A");
     CHECK_COND(word(sc::Check::PdpFixed, 4, 12) == "12V not allowed");
-    CHECK_COND(word(sc::Check::PdpFixed, 8, 12) == "12V optional");
+    CHECK_COND(word(sc::Check::PdpFixed, 8, 12) == "12V out of spec");
+    CHECK_COND(word(sc::Check::PdpPps, 32, 9) == "9V out of spec");
     CHECK_COND(word(sc::Check::PdpFixed, 1, 20) == "no 20V fixed");
     CHECK_COND(word(sc::Check::PdpPps, 1, 9) == "9V Prog barred");
     CHECK_COND(word(sc::Check::PdpEpr, 8, 140) == "AVS PDP want 140W");
@@ -431,7 +438,9 @@ static void test_caps_rule_words() {
     CHECK_COND(note(sc::Check::PdpPps, 8, 0) == "no AVS yet");
     CHECK_COND(note(sc::Check::PdpPps, 1 | sc::kCapsNoSce, 9) == "no SCE");
     CHECK_COND(note(sc::Check::PdpAvs, sc::kCapsNoSce, 0) == "no SCE");
-    CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "note, R3.2 rule");
+    CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "12V out of spec (R3.2)");   // out of spec offers: notes at every revision
+    CHECK_COND(note(sc::Check::PdpPps, 32, 9) == "9V out of spec (R3.2)");
+    CHECK_COND(note(sc::Check::PdpPps, 1 | 32, 9) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdpAvs, 8, 100) == "note, R3.2 rule");
     CHECK_COND(note(sc::Check::PdoOrder, sc::kOrdAvsPps, 0x31) == "note, R3.2 rule");
     // A judged finding on a reported R3.2 fails; below it the same value is a note.

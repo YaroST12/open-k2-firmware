@@ -67,7 +67,7 @@ sc::Snapshot PdSpecSession::snapshot() {
     s.req_us = st.req_us; s.accept_us = st.accept_us; s.ps_rdy_us = st.ps_rdy_us;
     s.accept_at = st.accept_at; s.ps_rdy_at = st.ps_rdy_at;
     s.hard_resets = st.hard_resets; s.source_hard_resets = st.source_hard_resets;
-    s.rejects_rx = st.rejects_rx; s.waits_rx = st.waits_rx;
+    s.rejects_rx = st.rejects_rx; s.waits_rx = st.waits_rx; s.sce_refusals = st.sce_refusals;
     s.epr_ka_at = st.epr_ka_at;
     const pd::PpsAnswer& pa = fusb302::pps_answer();
     s.pps_ask = pa.ask; s.pps_seq = pa.seq; s.pps_ask_us = pa.ask_us; s.pps_rx_us = pa.rx_us;
@@ -295,7 +295,6 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
     }
     const sc::Snapshot s = snapshot();
     if (s.inline_link) return sc::StartResult::Inline;
-    if (s.self_powered) return sc::StartResult::SelfPowered;
     if (!s.attached || !fusb302::caps().valid) return sc::StartResult::NoCaps;
     std::span<std::uint8_t> pool;
     const auto rec = ctx_.ui->charger_test_record();

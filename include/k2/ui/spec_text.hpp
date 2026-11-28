@@ -114,9 +114,13 @@ inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
 inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
     const sc::Check c = static_cast<sc::Check>(check);
     if (is_caps(check) && (value & sc::kCapsNoSce)) { s.put(K2_P("no SCE")); return; }   // the PDOs' PDP is a bound: every finding a note
-    if (is_caps(check) && !(value & ~sc::caps_soft(c))) { put_word(s, check, value, b); return; }
     const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value) : nullptr;
     const unsigned rev = w && w->rev ? w->rev : 0x32u;
+    if (is_caps(check) && !(value & ~sc::caps_soft(c))) {   // the soft bits alone: the finding; an out of spec offer names its revision
+        put_word(s, check, value, b);
+        if (w && w->note) s.put(K2_P(" (R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put_char(')');
+        return;
+    }
     s.put(K2_P("note, R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put(K2_P(" rule"));
 }
 

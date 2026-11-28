@@ -183,13 +183,14 @@ struct CapsWord {
     char unit;   // 'V', 'A', 'W'; 0 = the text has no '#'
     const char* text;
     std::uint8_t rev;   // the first revision it fails on (0x32 = R3.2); 0 = never (a note)
+    bool note = false;  // out of spec but good to have: never a fail, a note at every revision; rev says which revision's rule it is
 };
 inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpFixed, 1, 'V', K2_P("no # fixed"), 0x32},          // a voltage Table 3.1 requires at the Max PDP is missing
     CapsWord{Check::PdpFixed, 2, 'A', K2_P("max I want #"), 0x32},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
     CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed"), 0x32},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
-    // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source)
-    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional"), 0x32},
+    // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source): a note
+    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# out of spec"), 0x32, true},
     CapsWord{Check::PdpFixed, 16, 0, K2_P("no SCE"), 0},                  // no Source_Capabilities_Extended: the PDOs' PDP is a bound, every finding a note
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
@@ -203,17 +204,18 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpPps, 4, 0, K2_P("no SPR AVS"), 0x33},
     CapsWord{Check::PdpPps, 8, 0, K2_P("no AVS yet"), 0},
     CapsWord{Check::PdpPps, 16, 0, K2_P("no SCE"), 0},
+    CapsWord{Check::PdpPps, 32, 0, K2_P("9V out of spec"), 0x32, true},   // R3.2 Table 3.4 / R3.3 Table 3.5: a note
     CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed"), 0x32},            // the EPR caps drop the 20 V fixed PDO a PPS source keeps (item 6)
     CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A"), 0x32},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (item 4)
     CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog"), 0x32},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
     CapsWord{Check::PdpEpr, 8, 'W', K2_P("AVS PDP want #"), 0x32},       // the EPR AVS PDP field against the top EPR fixed PDO (Table 3.6)
     CapsWord{Check::PdpEpr, 16, 0, K2_P("no SCE"), 0},
 };
-// The bits that read a note at every revision (rev 0: the highest of their check, so any other bit still fails it).
+// The bits that read a note at every revision (rev 0 or a note word: the highest of their check, so any other bit still fails it).
 constexpr std::int32_t caps_soft(Check c) {
     std::int32_t m = 0;
     for (const CapsWord& w : kCapsWords)
-        if (w.check == c && !w.rev && w.bit != kCapsNoSce) m |= w.bit;   // "no SCE" is no finding: it marks every finding a note
+        if (w.check == c && (!w.rev || w.note) && w.bit != kCapsNoSce) m |= w.bit;   // "no SCE" (old cards) is no finding: it marks every finding a note
     return m;
 }
 inline constexpr const char* kCapsPass = K2_P("fits PDP");
@@ -247,7 +249,7 @@ constexpr const CheckDef& def(Check c) { return kDefs[static_cast<std::size_t>(c
 // Why a check measured nothing.
 enum class Skip : std::uint8_t {
     None, NotOffered, OneLevel, NoPps, NoEpr, NoEprProof, NoCapture, Refused, Stopped, NotReached, SelfPowered, NoData, NotSelected,
-    NoAvs
+    NoAvs, NoSce
 };
 constexpr const char* skip_name(Skip s) {
     switch (s) {
@@ -261,10 +263,11 @@ constexpr const char* skip_name(Skip s) {
         case Skip::Refused: return K2_P("level refused");
         case Skip::Stopped: return K2_P("run stopped");
         case Skip::NotReached: return K2_P("not reached");
-        case Skip::SelfPowered: return K2_P("K2 on the charger");
+        case Skip::SelfPowered: return K2_P("self-powered");
         case Skip::NoData: return K2_P("no data");
         case Skip::NotSelected: return K2_P("not selected");
         case Skip::NoAvs: return K2_P("no AVS");
+        case Skip::NoSce: return K2_P("no SCE");
     }
     return "?";
 }

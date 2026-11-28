@@ -447,18 +447,19 @@ void caps_rules_sbs() {
     const CapsRules r = caps_rules({&sbs, nullptr, 0, 0, false});
     CHECK_EQ(int(r.pdp_w), 100);
     CHECK_COND(!r.pdp_ext);
-    check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): a fail from R3.2
+    check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): out of spec, a note (user, 2026-11-29)
     check_find(r.f[1], 8, 7, 100);    // AVS 15-20 V 3 A, the 20 V fixed PDO says 5 A
-    check_find(r.f[2], 1, 6, 9);      // a 9 V Prog at 100 W (Table 3.4 "-")
+    check_find(r.f[2], 32, 6, 9);     // a 9 V Prog at 100 W (Table 3.4 "-"): out of spec, a note
     CHECK_EQ(int(r.f[3].skip), int(Skip::NoEpr));
     CHECK_COND(r.any());
-    CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# optional");
+    CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# out of spec");
     CHECK_COND(txt(caps_word(Check::PdpAvs, r.f[1].bits)->text) == "15-20V want #");
-    CHECK_COND(txt(caps_word(Check::PdpPps, r.f[2].bits)->text) == "# Prog barred");
+    CHECK_COND(txt(caps_word(Check::PdpPps, r.f[2].bits)->text) == "9V out of spec");
     CHECK_COND(caps_word(Check::PdpEpr, 0) == nullptr);
     // Revision gating like the PDO order: a fail from a reported R3.2 on, else a note.
+    CHECK_EQ(int(caps_verdict(r, 1, rev(3, 2))), int(Verdict::Fail));
     for (std::size_t i = 0; i < 3; ++i) {
-        CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(Verdict::Fail));   // an optional voltage too (user, 2026-11-28)
+        if (i != 1) CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(Verdict::Unverified));   // the out of spec offers are notes at every revision
         CHECK_EQ(int(caps_verdict(r, i, rev(3, 1))), int(Verdict::Unverified));
         CHECK_EQ(int(caps_verdict(r, i, pd::Revision{})), int(Verdict::Unverified));
     }
@@ -466,10 +467,10 @@ void caps_rules_sbs() {
     CHECK_EQ(m.lo, 100);
     CHECK_EQ(m.hi, 0);
     CHECK_EQ(caps_meas(r, 1, rev(3, 1)).hi, kCapsNote);
-    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 0);
+    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8);
     CHECK_EQ(caps_meas(r, 0, rev(3, 1)).hi, kCapsNote);
     CHECK_EQ(caps_meas(r, 0, pd::Revision{}).hi, kCapsNote);
-    CHECK_EQ(caps_soft(Check::PdpFixed), 0);
+    CHECK_EQ(caps_soft(Check::PdpFixed), 8);
     // Bits together: 2 | 8 and 4 fail on R3.2, both bits kept, a note below it.
     for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
         CapsRules x = r;
@@ -499,7 +500,7 @@ void caps_rules_bench() {
     CHECK_EQ(int(r.pdp_w), 65);
     check_find(r.f[0], 0, 0, 0);
     check_find(r.f[1], 0, 0, 0);
-    check_find(r.f[2], 1, 5, 9);      // 60 < PDP < 100 W: the 20 V Prog only; 5-21 V 3 A is inside 3 A .. 3.25 A without a 5 A cable
+    check_find(r.f[2], 32, 5, 9);     // 60 < PDP < 100 W: the 20 V Prog only; 5-21 V 3 A is inside 3 A .. 3.25 A without a 5 A cable
     // Anker IQ3 60 W: fixed 5/9/15/20 V 3 A, PPS 3.3-16 V 3 A.
     const auto iq3 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(3300, 16000, 3000)});
     r = caps_rules({&iq3, nullptr, 0, 0, false});
@@ -572,9 +573,9 @@ void caps_rules_epr() {
     const auto e = epr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wpps(5000, 21000, 5000),
                         wf(28000, 5000), weavs(15000, 28000, 140)});
     CapsRules r = caps_rules({&s, &e, 100, 140, true});
-    check_find(r.f[0], 8, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5): a fail from R3.2
+    check_find(r.f[0], 8, 3, 12);     // no optional fixed voltage on an EPR source (3.2.5.1 item 5): out of spec, a note
     CHECK_EQ(int(r.f[1].skip), int(Skip::NoAvs));
-    check_find(r.f[2], 1, 6, 9);
+    check_find(r.f[2], 32, 6, 9);
     check_find(r.f[3], 0, 0, 0);
     // The live list in EPR mode serves as the EPR list.
     check_find(caps_rules({&e, nullptr, 0, 0, true}).f[3], 0, 0, 0);
@@ -619,8 +620,8 @@ void caps_rules_r33() {
     r = with(p65, rev(3, 3), false);
     check_find(r.f[2], 8, 0, 0);   // before it the AVS may be deferred (3.2.4 item 3a): a note at every revision
     CHECK_COND(txt(caps_word(Check::PdpPps, 8)->text) == "no AVS yet");
-    CHECK_EQ(caps_soft(Check::PdpPps), 8);
-    CHECK_EQ(caps_meas(r, 2, rev(3, 3)).hi, 8);
+    CHECK_EQ(caps_soft(Check::PdpPps), 8 | 32);
+    CHECK_EQ(caps_meas(r, 2, rev(3, 3)).hi, 8 | 32);
     CHECK_EQ(int(caps_verdict(r, 2, rev(3, 3))), int(Verdict::Unverified));
     // A judged R3.2 bit beside it still fails on R3.2 (4 | 2: the R3.3 bit is a note there, the R3.2 one is not).
     r.f[2].bits = 2 | 4;
@@ -632,12 +633,12 @@ void caps_rules_r33() {
     CHECK_EQ(with(a65, rev(3, 3), true).f[2].bits, 0);
     // The 100 W charger's 9 V Prog: Table 3.4 bars it on R3.2; R3.3 Table 3.5 allows it on a port whose Guaranteed PDP is lower.
     const auto sbs = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wsavs(3000, 3000)});
-    CHECK_EQ(with(sbs, rev(3, 2)).f[2].bits, 1);
+    CHECK_EQ(with(sbs, rev(3, 2)).f[2].bits, 32);
     CHECK_EQ(with(sbs, rev(3, 3)).f[2].bits, 0);
-    CHECK_EQ(with(sbs, pd::Revision{}).f[2].bits, 1);   // no Revision: the strict set (a note anyway)
+    CHECK_EQ(with(sbs, pd::Revision{}).f[2].bits, 32);   // no Revision: the strict set (a note anyway)
     // 45 W with a 9 V Prog: R3.3 moved the row to 27 < x <= 45 W.
     const auto p45 = spr({k5, wf(9000, 3000), wf(15000, 3000), wsavs(3000, 0), wpps(5000, 11000, 3000)});
-    CHECK_EQ(with(p45, rev(3, 2)).f[2].bits, 1);
+    CHECK_EQ(with(p45, rev(3, 2)).f[2].bits, 32);
     CHECK_EQ(with(p45, rev(3, 3)).f[2].bits, 0);
     // Table 3.2 note 4 (R3.3): at a Present PDP of 15-27 W the 15 V fixed PDO is required of an EPS only.
     const auto m45 = spr({k5, wf(9000, 2220)});
@@ -656,7 +657,7 @@ void caps_rules_r33() {
     r = with(e12, rev(3, 1));
     check_find(r.f[0], 8, 3, 12);
     CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Unverified));
-    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 3))), int(Verdict::Fail));
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 3))), int(Verdict::Unverified));   // out of spec at every revision: a note
 }
 
 // R3.3 6.5.18: an EPR source with no EPR object (20 V only, 3.2.5.3) needs no padding and no EPR AVS; with an EPR PDO the AVS stays due.
@@ -685,7 +686,9 @@ void caps_rules_cable3a() {
         in.cable5 = c5;
         const CapsRules r = caps_rules(in);
         CHECK_EQ(int(r.pdp_w), 100);
-        check_find(r.f[2], c5 ? 1 | 2 : 1, 5, 9);   // 9 V Prog barred either way (the revision's rule); the 20 V Prog's 5 A only on a 5 A cable
+        // 9 V Prog out of spec either way (the revision's rule); the 20 V Prog's 5 A only on a 5 A cable, and the lowest bit (the fail) names its APDO
+        if (c5) check_find(r.f[2], 32 | 2, 6, 100);
+        else check_find(r.f[2], 32, 5, 9);
         if (c5) check_find(r.f[3], 2 | 8, 4, 100);                      // 20 V fixed wants 5 A; the AVS PDP over the 3 A top fixed (28 V 3 A = 84 W)
         else check_find(r.f[3], 0, 0, 0);
         CHECK_EQ(int(caps_verdict(r, 3, rev(3, 2))), int(c5 ? Verdict::Fail : Verdict::Pass));

@@ -67,10 +67,6 @@ void test_start_alone() {
     CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.requests, 0);
     g_stub.caps.valid = true;
-    g_stub.self_powered = true;
-    CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::SelfPowered));
-    CHECK_EQ(int(s.status(g_now).start), int(sc::StartResult::SelfPowered));
-    g_stub.self_powered = false;
     g_stub.ext.caps_ext.valid = true;   // the source's SCEDB is read (the run asks for it when it is not)
     CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
     run(ui, 200);
@@ -221,7 +217,22 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(c.card_no, s.card_no());
 }
 
+// A K2 powered by the charger is no longer refused: the run starts and goes on (the VBUS cutters skip in the engine).
+void test_self_powered_runs() {
+    fixture();
+    g_stub.self_powered = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+    run(ui, 1000);
+    CHECK_EQ(s.running(), true);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(s.running(), false);
+}
+
 int main() {
+    test_self_powered_runs();
     test_the_result_goes_on_the_card();
     test_start_alone();
     test_the_run_asks_for_the_scedb();

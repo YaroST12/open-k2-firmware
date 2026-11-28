@@ -610,6 +610,7 @@ Err Sink::ask_gate(std::uint32_t now) {
         return Err::Busy;
     if (txok_.hold(rev_, now)) return Err::Busy;
     txok_.sent();
+    sce_ask_ = false;
     return Err::Ok;
 }
 
@@ -630,6 +631,7 @@ Err Sink::request_source_cap_ext(std::uint32_t now) {
     TxMsg m;
     m.header = make_header(kCtlGetSourceCapExt, 0, rev_);
     queue(m);
+    sce_ask_ = true;
     return Err::Ok;
 }
 
@@ -1187,6 +1189,7 @@ K2_HOT void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std:
                 ++pps_.seq;
                 break;
             }
+            if (sce_ask_) { sce_ask_ = false; bump(st_.sce_refusals); break; }
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) st_.epr_info = EprInfo::Refused;
             break;
         case kCtlReject:

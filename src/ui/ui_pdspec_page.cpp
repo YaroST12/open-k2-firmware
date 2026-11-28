@@ -589,8 +589,6 @@ bool PdSpecPage::on_review(Event e) {
         start_run();
     } else if (const char *busy = ss.busy_reason()) {
         say(busy, kCaution);                    // refuse before the arm: nothing to confirm
-    } else if (ss.self_supplied()) {
-        say(kRefusal[static_cast<std::size_t>(sc::StartResult::SelfPowered)], kCaution);
     } else {
         confirm_until_ = ctx_.now + Ui::kConfirmWindowMs;
         if (confirm_until_ == 0) confirm_until_ = 1;

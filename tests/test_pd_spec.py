@@ -95,7 +95,7 @@ static const char* d(const char* s) {   // the names are K2_P-packed: print them
 }
 int main() {
     for (std::size_t i = 0; i < kChecks; i++) std::printf("check %s|%s|%u|%d\n", d(kDefs[i].key), d(kDefs[i].label), unsigned(kDefs[i].weight), int(kDefs[i].inferred));
-    for (int i = 0; i <= int(Skip::NoAvs); i++) std::printf("skip %s\n", d(skip_name(Skip(i))));
+    for (int i = 0; i <= int(Skip::NoSce); i++) std::printf("skip %s\n", d(skip_name(Skip(i))));
     for (int i = 0; i <= int(CapsNote::AvsOnly); i++) std::printf("note %s\n", d(caps_note_name(CapsNote(i))));
     for (int k = 0; k < 2; k++)
         for (int c = 0; c < 3; c++) std::printf("step %d\n", int(step_mv(k ? ProgKind::Avs : ProgKind::Pps, std::uint8_t(c))));
@@ -132,13 +132,14 @@ class Tables(unittest.TestCase):
         self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
                          ("15-20V want 5A", "max I want 3.25A", "max I want 2.2A", "9V Prog barred", "fits PDP", "AVS PDP want 140W"))
-        self.assertEqual((pb.note_text("pdp_fixed", 8), pb.note_text("pdp_pps", 8)), ("a fail from PD R3.2 on", "a note at every revision"))
+        self.assertEqual((pb.note_text("pdp_fixed", 2), pb.note_text("pdp_fixed", 8), pb.note_text("pdp_pps", 8), pb.note_text("pdp_pps", 32)),
+                         ("a fail from PD R3.2 on", "a note at every revision", "a note at every revision", "a note at every revision"))
         # no SCEDB heard (kCapsNoSce): the finding stays named, the note says why it is one; the limit names the basis
         self.assertEqual(pb.note_text("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound")
         self.assertEqual(pb.fmt_limit({"key": "pdp_fixed", "lo": 60 | 0x200, "hi": 0}), "PDP 60W, no SCE")
         self.assertEqual((pb.order_text(0), pb.order_text(1), pb.order_text(1 | 4)), ("in order", "AVS after PPS", "type order"))
         self.assertEqual(t["skips"][0], "-")
-        self.assertEqual(t["skips"][-1], "no AVS")
+        self.assertEqual(t["skips"][-2:], ["no AVS", "no SCE"])
         self.assertEqual(t["verdicts"], ["pending", "pass", "fail", "skip", "unverified"])
         self.assertEqual([c["key"] for c in t["checks"] if c["inferred"]], ["pps_settle"])
         self.assertEqual(t["steps"], {"pps": [20, 100, 500], "avs": [100, 500, 1000]})
