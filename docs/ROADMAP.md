@@ -1529,6 +1529,14 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   PPS output falls slowly when unloaded passes the PPS series of the spec stage without an Overvoltage stop. Behaviour change: any
   setup level whose VBUS stays over its guard after the 12 s Settle now ends the run on Overvoltage.
 
+- **Running UI port** (`k2/running-ui-port`, a35caba4 + 1e462126 on 469862b5, 2026-11-28; host tests and ARM build only, **not HW verified**).
+  What k2/running-ui (f66017b5..0268afeb) had that integ lacked. Home: rows no item or sweep inks stream as one solid fill
+  and the slice budget weighs them as fills (census est. ms/frame home.live 3.54 -> 3.16, home90.live 4.82 -> 4.54, px
+  unchanged; text +860 B). Running: a test that no toast rides over a handshake window (UFCS included). Already on integ:
+  section focus (the cells show the unit only), offer (limit), Err in Hold (Δ), phase, tally, no Cable line, handshake
+  in the chip. Dropped: the REG/SLAM/AUTH pill (a pill for a normal state), the Rebal/Cut strip (no box in the ladder;
+  Results Notes keeps `rebalanced`), the flight cap and one-row grid tweaks (old layout). Check on K2: Home and a
+  landscape Home redraw with no torn or stale rows, a sweep in the hero trend; an FCP / UFCS run shows the chip, no pill.
 - **Draw protocol: damage boxes** (`k2/draw-protocol`, 2bbd1d70..59c33604 on 32fbb9d0, 2026-11-27; host tests and ARM build only,
   **not HW verified**). `test_ui_paint_census` + `tools/paint_census.py` attribute panel pixels by page, site and
   cause. Fields, Home qty digits and `kit::Ladder` send only what changed (`glyph_change_box`, Ladder column and rezoom
