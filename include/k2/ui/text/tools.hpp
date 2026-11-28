@@ -10,12 +10,12 @@
 
 namespace k2::text::tools {
 
-inline constexpr int kSlots = 14;   // kToolSlots (ui_tools.hpp); Loop probe and PD Stress are the last two slots
+inline constexpr int kSlots = 15;   // kToolSlots (ui_tools.hpp); Loop probe, PD Stress and PD Spec are the last three slots
 
 // Row names. A row is the 12 px icon, the name at x28, and the tail (at most 6 characters, 48 px) at the right: 130 px.
 inline constexpr const char *kNames[kSlots] = {K2_P("FC trigger"), K2_P("PD trigger"),   K2_P("Spoof"),        K2_P("Cable R"), K2_P("Charger ID"),
                                                K2_P("Cable read"), K2_P("Device ID"),    K2_P("Black Box"),    K2_P("PD diagnosis"), K2_P("Charger results"),
-                                               "Diag",       K2_P("Twins"), K2_P("Loop probe"),   K2_P("PD Stress")};
+                                               "Diag",       K2_P("Twins"), K2_P("Loop probe"),   K2_P("PD Stress"), K2_P("PD Spec")};
 static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than its row");
 
 // The focused row's note: what the tool needs, port-neutral (never says which port).
@@ -23,7 +23,7 @@ inline constexpr const char *kHints[kSlots] = {
     K2_P("charger on top or bottom"), K2_P("PD charger, either port"), K2_P("act as a saved cable"), K2_P("charger + cable + load"),
     K2_P("what the charger offers"),  K2_P("e-marker of a cable"),     K2_P("what a device asks for"), K2_P("passive PD recorder"),
     K2_P("passive PD verdict"),       K2_P("saved charger results"),
-    K2_P("USB, PD and system state"), K2_P("will it charge my device"), K2_P("cable into own HID port"), K2_P("PD charger, no load")};
+    K2_P("USB, PD and system state"), K2_P("will it charge my device"), K2_P("cable into own HID port"), K2_P("PD charger, no load"), K2_P("charger vs the PD spec")};
 static_assert(all_fit_p(kHints, kLabelAdv, kit::kNoteMaxPx), "a Tools note is wider than its line");
 
 // Tails of a row that cannot do its full job now (lower case, kDim: only the footer carries the tone).
@@ -39,7 +39,7 @@ inline constexpr const char *kNoPm = K2_P("Power meter not found");
 inline constexpr const char *kAllReady = K2_P("All tools ready");
 inline constexpr const char *kSomeReady = " of ";    // "8 of 11 tools ready"
 inline constexpr const char *kSomeReadyTail = K2_P(" tools ready");
-inline constexpr const char *kFooters[] = {kLoadAttached, kLiveSink, kNoPd, kNoPm, kAllReady, K2_P("14 of 14 tools ready")};
+inline constexpr const char *kFooters[] = {kLoadAttached, kLiveSink, kNoPd, kNoPm, kAllReady, K2_P("15 of 15 tools ready")};
 static_assert(all_fit_p(kFooters, kSmallAdvPx, 27 * kSmallAdvPx), "a Tools footer is over 27 characters");
 
 // PD Limit: second Tools row (after PD Request), its overview, edits and Confirm. A note is at most 29 cells; a toast 30.

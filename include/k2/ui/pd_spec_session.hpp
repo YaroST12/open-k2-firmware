@@ -51,6 +51,19 @@ public:
     // Starts a run of the families in `families` (a bit per pdspec::Family, 0 = all) with the options in `opts` (pdspec::kOptFull20);
     // the caller has done any confirming. Ok = running; anything else = refused, nothing changed (a previous result stays).
     pdspec::StartResult start(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
+    // The tool's START. A charger already up (caps read) is start(); with nothing on the line it presents the Rd and waits for VBUS and
+    // the caps as the charger test's Waiting does (waiting() until the run starts or the wait gave up; last_start() then names why),
+    // then starts. Ok = running or waiting. cancel() / wait_abort() end a wait with nothing started: the Rd goes back.
+    pdspec::StartResult start_waiting(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
+    bool waiting() const { return waiting_; }
+    void wait_abort();
+    std::uint32_t wait_total_ms() const { return wait_total_; }
+    std::uint32_t wait_left_ms(std::uint32_t now_ms) const {   // the give-up clock (a retry's Rd-off reads empty)
+        const std::uint32_t spent = now_ms - wait_t0_;
+        return wait_paused_ || spent >= wait_total_ ? 0 : wait_total_ - spent;
+    }
+    std::uint8_t last_start() const { return last_start_; }   // pdspec::StartResult of the last start() / start_waiting()
+    std::uint16_t run_no() const { return run_no_; }           // counts the started standalone runs (the page's "result seen" marker)
     // The charger test's Deep section: the families of specsec::kFamilyMask, no options, started INSIDE a test run: the test owns the
     // ports (no foreign-busy check), the run's Rd and the run-owner flag, so neither is taken or given back here and no footer is shown.
     // The engine stays readable through engine_for_test() until another run replaces it. run_id: the charger-test run whose moves
@@ -68,7 +81,10 @@ public:
     [[gnu::noinline]] void poll(std::uint32_t now_ms);
 
     bool running() const { return engine_ && engine_->running(); }
-    bool active() const { return running(); }
+    bool active() const { return running() || waiting_; }
+    // A finished standalone run whose result the tool page can show (a Deep run's engine or a dropped result is not one).
+    bool result_ready() const { return engine_ && !test_run_ && engine_->finished(); }
+    bool self_supplied() const;   // the K2 is fed by the source under test (a run is refused)
     const pdspec::Engine* engine() const { return engine_ ? &*engine_ : nullptr; }
     // A charger test or PD Stress took the borrowed point buffer: a finished standalone result is dropped.
     void yield_record();
@@ -98,7 +114,7 @@ public:
 
     // The line for the footer of the page that is up; nullptr when no run goes on. Info tone.
     const char* footer() const { return foot_.c_str()[0] ? foot_.c_str() : nullptr; }
-    const char* busy_reason() const { return running() ? K2_P("PD Spec: stop it") : nullptr; }
+    const char* busy_reason() const { return active() ? K2_P("PD Spec: stop it") : nullptr; }
     // Another tool on the ports, which start() refuses (nullptr = free). The holds and the contract a run makes itself do not count.
     const char* foreign_busy() const;
 
@@ -138,8 +154,8 @@ private:
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void feed_take(std::uint32_t now_ms);
     void feed_note(bool judged);
-    bool self_supplied() const;
     void update_footer();
+    void wait_poll(std::uint32_t now_ms);
     [[gnu::noinline]] void try_save(std::uint32_t now_ms);
 
     UiContext& ctx_;
@@ -150,6 +166,12 @@ private:
     bool cancel_asked_ K2_BSS_INIT(false);
     bool test_run_ K2_BSS_INIT(false);              // the engine's run is the charger test's (start_in_test)
     std::uint8_t last_start_ K2_BSS_INIT(0);        // pdspec::StartResult of the last start() call
+    std::uint16_t run_no_ K2_BSS_INIT(0);
+    // The wait for the charger (start_waiting): the charger test's Waiting state.
+    bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
+    std::uint8_t wait_families_ K2_BSS_INIT(0), wait_opts_ K2_BSS_INIT(0);
+    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_slow_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);
+    pd::VbusWait wait_;
     Save save_ K2_BSS_INIT(Save::None);
     std::uint16_t card_no_ K2_BSS_INIT(0);
     std::uint32_t save_t_ K2_BSS_INIT(0);           // when the run ended (the give-up clock)

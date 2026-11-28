@@ -316,7 +316,7 @@ static void test_page() {
 }
 
 static void test_tools_hub_lists_cards() {
-    CHECK_EQ(kToolCount, 14);   // Device twins, the Loop probe, then PD Stress (tests/test_ui_tools.cpp)
+    CHECK_EQ(kToolCount, 15);   // Device twins, the Loop probe, PD Stress, then PD Spec (tests/test_ui_tools.cpp)
     CHECK_STR(tool_name(11), "Twins");
     CHECK_EQ(tool_menu(11) == Menu::Twin, 1);
     CHECK_EQ(int(tool_readiness(11, SetupState{}, false).level), int(ToolLevel::Ready));

@@ -130,6 +130,9 @@ struct UiContext {
             std::uint8_t pace K2_BSS_INIT(0);             // pdstress::Options::pace
             std::uint8_t sel K2_BSS_INIT(0);              // the Setup list's cursor
         } pdstress;
+        struct PdSpec {                                   // Tools > PD Spec: which result the page has closed
+            std::uint16_t closed_run K2_BSS_INIT(0);      // PdSpecSession::run_no() of the result last closed (the page opens Results for a newer run)
+        } pdspec;
         std::array<uint8_t, bench::kPlaces> place_sel K2_BSS_ZERO;  // each place's last action: repeating a job is OK, OK, OK
         uint8_t link_tab K2_BSS_INIT(0);                  // Link: the card (conn::Tab) last left, which the ring rebuilds on
         bool lim_keep_cut K2_BSS_INIT(false);             // PD Limit: Cut choice (drop vs keep) preserved across off/on cycles

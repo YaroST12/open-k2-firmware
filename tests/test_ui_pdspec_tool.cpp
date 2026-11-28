@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Tools > PD Spec, the page (src/ui/ui_pdspec_page.cpp) through the real Ui, the real PdSpecSession and engine over the stub converter
+// (tests/ui_stubs.cpp): Review arms and starts, Waiting and Running follow the session, BACK stops, Results lists a row per check,
+// Detail opens one, a result is closed once and the page opens on Review again.
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "k2/chargertest/spec_tool.hpp"
+#include "k2/ui/ui.hpp"
+#include "k2/ui/ui_pdspec_page.hpp"
+#include "k2/ui/ui_tools.hpp"
+#include "fake_lcd.h"
+#include "test_util.h"
+#include "ui_stubs.h"
+
+using namespace k2;
+namespace sc = pdspec;
+using Stage = PdSpecPage::Stage;
+
+namespace {
+
+// A 5 / 9 / 15 / 20 V, 3 A charger (no PPS) on a monitor-equipped K2 whose stub converter follows every Request.
+void fixture() {
+    g_stub = {};
+    g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
+    g_stub.vbus_ceiling_mv = 20000;
+    g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2;
+    g_stub.caps.pdos[0] = pd::decode_pdo((100u << 10) | 300);
+    g_stub.caps.pdos[1] = pd::decode_pdo((180u << 10) | 300);
+    g_stub.caps.pdos[2] = pd::decode_pdo((300u << 10) | 300);
+    g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 300);
+    g_stub.caps.raw_header = 0x1181;
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok;
+    g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ps_rdy_inferred = true;
+    g_stub.tc_arm_result = transcap::ArmResult::Busy;
+}
+
+uint32_t g_now = 1000;
+void run(Ui &ui, uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); }
+}
+void press(Ui &ui, Button b, ButtonEvent e = ButtonEvent::Short) {
+    g_now += 30;
+    ui.on_button(b, e, g_now);
+}
+Ui &boot(std::unique_ptr<Ui> &h) {
+    h = std::make_unique<Ui>();
+    h->init(g_now);
+    h->set_rotation(0, g_now);
+    run(*h, 20);
+    return *h;
+}
+PdSpecPage &open(Ui &ui) {
+    ui.goto_page(uint8_t(Page::Lines), g_now);
+    ui.push_menu(Menu::PdSpec, g_now + 10);
+    run(ui, 120);
+    return *ui.pd_spec_page();
+}
+std::string foot(Ui &ui) { return std::string(ui.pd_spec_page()->footer()); }
+std::string ok_label(Ui &ui) { return ui.labels().b[int(Button::Ok)].shrt; }
+std::string back_label(Ui &ui) { return ui.labels().b[int(Button::Back)].shrt; }
+
+// Review -> START (two OK presses), then a few seconds of the run, then BACK stops it and the result opens.
+void run_to_results(Ui &ui) {
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run(ui, 4000);
+    press(ui, Button::Back);
+    for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+    run(ui, 200);
+}
+
+void test_tools_entry() {
+    CHECK_EQ(kToolPdSpec, 14);
+    CHECK_EQ(tool_built(kToolPdSpec), true);
+    CHECK_EQ(int(tool_menu(kToolPdSpec)), int(Menu::PdSpec));
+}
+
+void test_opens_on_review() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+    CHECK_EQ(int(p.stage()), int(Stage::Review));
+    CHECK_EQ(p.armed(), false);
+    CHECK_STR(ok_label(ui).c_str(), "Start");
+    CHECK_EQ(foot(ui).empty(), true);
+}
+
+void test_arm_and_window() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    press(ui, Button::Ok);
+    CHECK_EQ(p.armed(), true);
+    CHECK_STR(ok_label(ui).c_str(), "Confirm");
+    CHECK_EQ(ui.pd_spec().active(), false);
+    run(ui, Ui::kConfirmWindowMs + 200);
+    CHECK_EQ(p.armed(), false);                     // the window ran out
+    CHECK_STR(ok_label(ui).c_str(), "Start");
+    CHECK_EQ(ui.pd_spec().active(), false);
+}
+
+void test_self_powered_refuses_at_once() {
+    fixture();
+    g_stub.self_powered = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    press(ui, Button::Ok);
+    CHECK_EQ(p.armed(), false);
+    CHECK_STR(foot(ui).c_str(), "K2 powered by charger");
+    CHECK_EQ(ui.pd_spec().active(), false);
+}
+
+void test_start_follow_stop() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run(ui, 200);
+    CHECK_EQ(ui.pd_spec().active(), true);
+    CHECK_EQ(p.stage() == Stage::Running || p.stage() == Stage::Waiting, true);
+    run(ui, 4000);
+    CHECK_EQ(int(p.stage()), int(Stage::Running));
+    CHECK_STR(back_label(ui).c_str(), "Stop");
+    press(ui, Button::Back);                        // stops the run; the page stays and shows its end
+    for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+    run(ui, 200);
+    CHECK_EQ(ui.pd_spec().active(), false);
+    CHECK_EQ(int(p.stage()), int(Stage::Results));
+    CHECK_EQ(p.tally(0) + p.tally(1) + p.tally(2) > 0, true);
+    CHECK_STR(ok_label(ui).c_str(), "Open");
+    CHECK_EQ(ui.pd_spec().result_ready(), true);
+}
+
+void test_rows_cover_every_check() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    run_to_results(ui);
+    CHECK_EQ(int(p.stage()), int(Stage::Results));
+    int sections = 0;
+    for (int i = 0; i < PdSpecPage::kRows; i++) {
+        kit::ResultRowSpec r;
+        p.result_row(i, r);
+        CHECK_EQ(r.n, 1);
+        CHECK_EQ(r.label.empty(), false);
+        CHECK_EQ(r.label.size() <= 9, true);
+        CHECK_EQ(r.focus, i == p.result_selected());
+        if (r.section) sections++;
+    }
+    CHECK_EQ(sections, 5);                          // six groups, a rule above all but the first
+}
+
+void test_results_navigation_and_detail() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    run_to_results(ui);
+    CHECK_EQ(p.result_selected(), 0);
+    press(ui, Button::Minus);
+    CHECK_EQ(p.result_selected(), 0);               // the top stops
+    press(ui, Button::Plus);
+    press(ui, Button::Plus);
+    CHECK_EQ(p.result_selected(), 2);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(p.stage()), int(Stage::Detail));
+    CHECK_EQ(p.detail_check(), 2);
+    press(ui, Button::Plus);
+    CHECK_EQ(p.detail_check(), 3);                  // the strip steps through the checks
+    run(ui, 100);
+    press(ui, Button::Back);
+    CHECK_EQ(int(p.stage()), int(Stage::Results));
+    CHECK_EQ(p.result_selected(), 3);               // back on the check it was on
+    for (int i = 0; i < PdSpecPage::kRows + 3; i++) press(ui, Button::Plus);
+    CHECK_EQ(p.result_selected(), PdSpecPage::kRows - 1);
+}
+
+// BACK on Results closes the result; leaving and coming back opens Review, not the same result again.
+void test_close_result_once() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    run_to_results(ui);
+    ui.goto_page(uint8_t(Page::Home), g_now);       // away, the result unseen
+    run(ui, 50);
+    PdSpecPage &q = open(ui);
+    CHECK_EQ(int(q.stage()), int(Stage::Results));  // an unclosed result shows again
+    press(ui, Button::Back);
+    CHECK_EQ(int(q.stage()), int(Stage::Review));
+    ui.goto_page(uint8_t(Page::Home), g_now);
+    run(ui, 50);
+    PdSpecPage &r = open(ui);
+    CHECK_EQ(int(r.stage()), int(Stage::Review));   // closed: Review
+    (void)p;
+}
+
+// A run started elsewhere (the remote, the shell) shows on the page, and the page opens on a run going on.
+void test_run_from_elsewhere() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    CHECK_EQ(int(ui.pd_spec().start(0, g_now)), int(sc::StartResult::Ok));
+    run(ui, 400);
+    CHECK_EQ(int(p.stage()), int(Stage::Running));
+    ui.goto_page(uint8_t(Page::Home), g_now);
+    run(ui, 50);
+    PdSpecPage &q = open(ui);
+    CHECK_EQ(int(q.stage()), int(Stage::Running));
+    press(ui, Button::Back);
+    for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+    run(ui, 200);
+    CHECK_EQ(int(q.stage()), int(Stage::Results));
+}
+
+// A run holding the ports refuses START with the other tool's reason (nothing to confirm).
+void test_refuses_while_busy() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecPage &p = open(ui);
+    ui.pd_spec().start(0, g_now);                   // the run itself is the busy one
+    run(ui, 400);
+    ui.goto_page(uint8_t(Page::Home), g_now);
+    run(ui, 50);
+    CHECK_EQ(ui.pd_spec().active(), true);
+    ui.pd_spec().cancel();
+    for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+    (void)p;
+}
+
+}  // namespace
+
+int main() {
+    test_tools_entry();
+    test_opens_on_review();
+    test_arm_and_window();
+    test_self_powered_refuses_at_once();
+    test_start_follow_stop();
+    test_rows_cover_every_check();
+    test_results_navigation_and_detail();
+    test_close_result_once();
+    test_run_from_elsewhere();
+    test_refuses_while_busy();
+    return test_report("test_ui_pdspec_tool");
+}

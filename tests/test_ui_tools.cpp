@@ -59,7 +59,7 @@ static void test_fc() {
 // Charger ID, Cable read, Device ID, Black Box, PD diagnosis, Report cards and Diag never block: Connection's own actions carry the inline confirm.
 static void test_always_ready_tools() {
     for (int t = 4; t < kToolCount; t++) {
-        if (t == 3 || t == kToolLoopProbe || t == kToolPdStress) continue;   // the ones that need the power monitor (and PD Stress a charger)
+        if (t == 3 || t == kToolLoopProbe || t == kToolPdStress || t == kToolPdSpec) continue;   // the ones that need the power monitor (and PD Stress a charger)
         for (int mask = 0; mask < 32; mask++) {
             const Readiness r = tool_readiness(t, st(mask & 1, mask & 2, mask & 4, mask & 8, mask & 16 ? 5000 : 0), mask & 8);
             CHECK_EQ(int(r.level), int(ToolLevel::Ready));
@@ -101,13 +101,24 @@ static void test_pd_stress_tool() {
     CHECK_STR(r.tag, "no PD");
 }
 
-// The PD spec checks are the charger test's Deep section, not a Tools slot: PD Stress is the last one.
+// PD Spec is the last slot, after PD Stress.
 static void test_tool_slots_end() {
-    CHECK_EQ(kToolSlots, 14);
-    CHECK_EQ(kToolPdStress, kToolSlots - 1);
+    CHECK_EQ(kToolSlots, 15);
+    CHECK_EQ(kToolPdSpec, kToolSlots - 1);
+    CHECK_EQ(kToolPdStress, kToolSlots - 2);
     CHECK_EQ(tool_built(kToolPdStress), true);   // the host tests build the opt-in tools
+    CHECK_EQ(tool_built(kToolPdSpec), true);
     CHECK_EQ(tool_built(kToolSlots), false);
     CHECK_EQ(tool_built(-1), false);
+}
+
+// PD Spec needs an empty output and the power monitor; a cold charger is no blocker (its Waiting stage wakes it).
+static void test_pd_spec_tool() {
+    CHECK_STR(tool_hint(kToolPdSpec), "charger vs the PD spec");
+    CHECK_STR(tool_readiness(kToolPdSpec, st(true, false, true), true).tag, "ready");
+    CHECK_STR(tool_readiness(kToolPdSpec, st(true, true, true), true).tag, "load");
+    CHECK_STR(tool_readiness(kToolPdSpec, st(true, false, true), false).tag, "no PM");
+    CHECK_EQ(int(tool_readiness(kToolPdSpec, st(false, false, false), true).level), int(ToolLevel::Ready));
 }
 
 static void test_spoof_tool() {
@@ -137,6 +148,7 @@ static void test_hurt_table() {
         ToolHurt::Nothing,   // 11 Device twins: the live proof refuses a live sink itself
         ToolHurt::Nothing,   // 12 Loop probe: its far end is the K2's own HID port; it refuses above 5.5 V itself
         ToolHurt::Load,      // 13 PD Stress: asks the charger for every level, a load would take each one
+        ToolHurt::Load,      // 14 PD Spec: steps the charger through its levels, a load would take each one
     };
     for (int t = 0; t < kToolCount; t++) {
         CHECK_EQ(int(tool_hurt_by(t)), int(kExpect[t]));
@@ -175,7 +187,7 @@ static void test_bench_places_cover_every_tool() {
     // Triggers (0 FC, 1 PD) live at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
     // themselves (conn::place_actions below); Black Box (7), PD diagnosis (8) and System state (10) are Log / K2 rows.
     for (int t = 0; t < kToolCount; t++)
-        CHECK_EQ(seen[t], t == 0 || t == 1 || t == kToolSpoof || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10 ? 0 : 1);
+        CHECK_EQ(seen[t], t == 0 || t == 1 || t == kToolSpoof || t == kToolPdSpec || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10 ? 0 : 1);
     const Acts tl = tools();
     CHECK_EQ(tl.n >= 6, true);
     CHECK_STR(tl.a[0].name, "PD Request");
@@ -299,6 +311,7 @@ int main() {
     test_spoof_tool();
     test_loop_probe_tool();
     test_pd_stress_tool();
+    test_pd_spec_tool();
     test_tool_slots_end();
     return test_report("test_ui_tools");
 }

@@ -206,6 +206,91 @@ sc::StartResult PdSpecSession::start(std::uint8_t families, std::uint32_t now_ms
     return r;
 }
 
+// The tool's START: a cold charger needs the K2's Rd before it turns VBUS on, so START presents it and waits (the charger test's
+// Waiting, poll() carries it); a charger that is up, or anything that refuses, is start() at once.
+sc::StartResult PdSpecSession::start_waiting(std::uint8_t families, std::uint32_t now_ms, std::uint8_t opts) {
+    if (waiting_) return sc::StartResult::Running;
+    const bool cold = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy() && !fusb302::caps().valid &&
+                      !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
+    if (!cold) return start(families, now_ms, opts);
+    // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
+    if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
+    if (!fusb302::rd_for_run(true)) { last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
+    wait_ = pd::VbusWait();
+    wait_.begin(now_ms);
+    wait_t0_ = now_ms;
+    wait_slow_ = now_ms - pd::kStartWaitSlowMs;   // the first attach scan is due at once
+    wait_retry_ = wait_paused_ = false;
+    wait_total_ = fusb302::caps().active_cc ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
+    wait_families_ = families;
+    wait_opts_ = opts;
+    waiting_ = true;
+    last_start_ = 0;
+    fusb302::set_run_owner(true);
+    return sc::StartResult::Ok;
+}
+
+void PdSpecSession::wait_abort() {
+    if (!waiting_) return;
+    waiting_ = wait_paused_ = wait_retry_ = false;
+    wait_ = pd::VbusWait();
+    fusb302::set_run_owner(false);
+    fusb302::rd_for_run(false);
+}
+
+namespace {
+// The start's own Request goes out from fusb302's frame handler on the first caps: the wait holds until the sink has settled it.
+bool request_pending() {
+    const auto s = fusb302::sink_status().state;
+    return s == pd::SinkState::Requesting || s == pd::SinkState::Transition || s == pd::SinkState::Aborting;
+}
+}  // namespace
+
+// One tick of the wait (the charger test's wait_tick / wait_done): the VBUS reading is the tick's own, the PD engine keeps its pace in
+// the main loop, only the attach scan is ours. Over = the run starts (Ready) or the START is refused (the Rd goes back).
+void PdSpecSession::wait_poll(std::uint32_t now) {
+    using State = pd::VbusWait::State;
+    fusb302::set_run_owner(true);   // after ChargerTestSession::poll, which clears it when no test runs
+    State st = State::Waiting;
+    if (ctx_.inline_mode) {          // a load latched during the wait: nothing started
+        st = State::Idle;
+    } else {
+        if (wait_paused_) {           // the retry's 1 s Rd-off: the source sees a clean detach
+            if (static_cast<std::int32_t>(now - wait_pause_until_) < 0) return;
+            wait_paused_ = false;
+            if (fusb302::rd_for_run(true)) {
+                wait_ = pd::VbusWait();
+                wait_.begin(now);
+                wait_slow_ = now - pd::kStartWaitSlowMs;
+            }
+        }
+        if (wait_.state() == State::Waiting) {
+            if (pd::start_wait_slow_due(now, wait_slow_)) { fusb302::attach_scan(); wait_slow_ = now; }
+            const auto& caps = fusb302::caps();
+            st = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
+            if (st == State::TimedOut && !wait_retry_) {   // a charger that reset right after the Rd gets one more attach
+                fusb302::rd_for_run_pause();
+                wait_retry_ = wait_paused_ = true;
+                wait_pause_until_ = now + 1000;
+                return;
+            }
+        } else {
+            st = wait_.state();
+        }
+        if (st == State::Waiting) return;
+    }
+    waiting_ = false;
+    power::restart_average();   // the averaged reading lags a VBUS step by ~2.5 s: the run's checks would read the old one
+    const bool up = st == State::Ready;
+    K2LOG("[PDSPEC] wait over: VBUS %d mV (%s)\n", int(ctx_.vbus_fast_mv), up ? "up" : st == State::Idle ? K2_P("inline") : K2_P("timeout"));
+    const sc::StartResult r = up ? start(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
+    last_start_ = static_cast<std::uint8_t>(r);
+    if (r != sc::StartResult::Ok) {
+        fusb302::set_run_owner(false);
+        fusb302::rd_for_run(false);
+    }
+}
+
 sc::StartResult PdSpecSession::start_in_test(std::uint32_t now_ms, std::uint32_t run_id, const pd::Pdo* epr_avs, std::uint8_t epr_pos) {
     const bool fed = run_id && run_id == fed_run_ && engine_ && test_run_ && !started();
     if (!fed) ctx_.ui->charger_test_spec_apdo_clear();   // the fresh engine judges every range again
@@ -311,6 +396,7 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
         pool_ = {};
         test_run_ = false;
     } else {
+        if (!in_test) run_no_++;
         const sc::Levels& L = engine_->levels();
         // (The move count is the host's to work out from the caps: sc::family_moves; not computed here, for the flash budget.)
         K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u cap_mv=%u\n", unsigned(engine_->families()),
@@ -332,6 +418,7 @@ sc::StartResult PdSpecSession::start_run(std::uint8_t families, std::uint32_t no
 }
 
 void PdSpecSession::cancel() {
+    if (waiting_) { wait_abort(); return; }
     if (!running()) return;
     cancel_asked_ = true;
     engine_->cancel();
@@ -373,6 +460,7 @@ void PdSpecSession::poll(std::uint32_t now_ms) {
     if (feed_.pending) feed_take(now_ms);
     if (save_ == Save::Pending && !running()) try_save(now_ms);
     if (engine_ && !test_run_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
+    if (waiting_) wait_poll(now_ms);
     if (running()) {
         if (!ctx_.pm_online || loopguard::locked()) cancel();   // no VBUS to judge by / the HID-cable loop 5 V lock
         fusb302::set_run_owner(true);   // after ChargerTestSession::poll, which clears it when no test runs

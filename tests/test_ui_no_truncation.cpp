@@ -44,6 +44,7 @@ namespace ct = charger_test;
 namespace {
 
 uint32_t g_t = 10000;   // the stub clock this test drives
+int g_spec_results = 0;   // walks whose PD Spec run reached its Results
 int g_ps_results = 0;   // walks whose PD Stress run reached its Results (the walk must cover them, not only the refusals)
 
 struct Scenario {
@@ -173,7 +174,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
     }
     static const char *const kMenuNames[] = {"trigger", "emarker", "pd-trigger", "cable-r", "black-box", "spoof", "usb-link",
                                              "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loop-probe",
-                                             "pd-stress", "diagnosis", "battery", "memory", "display", "tools", "home-boxes"};
+                                             "pd-stress", "diagnosis", "battery", "memory", "display", "tools", "home-boxes", "pd-spec"};
     static_assert(std::size(kMenuNames) == static_cast<std::size_t>(Menu::Count), "a menu without a name here is walked under another's label");
     for (uint8_t m = 0; m < static_cast<uint8_t>(Menu::Count); ++m) {
         enter(kMenuNames[m], rot, sc.name);
@@ -265,6 +266,29 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
             step(Button::Ok, "ps-saved");
             ui.context().keep.pdstress.sel = PdStressPage::kSavedRow0;
             step(Button::Ok, "ps-saved-result");
+        }
+    }
+    // PD Spec: Review, the armed confirm, the wait or the run, a stop, then the results and a check's detail.
+    if (ui.push_menu(Menu::PdSpec, g_t)) {
+        auto step = [&](Button b, const char *what) {
+            ui.on_button(b, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, what, rot, sc.name);
+        };
+        draw_for_a_while(ui, "spec-review", rot, sc.name);
+        step(Button::Ok, "spec-armed");
+        step(Button::Ok, "spec-started");                                        // Waiting or Running (or the refusal footer)
+        for (int i = 0; i < 10; ++i) { g_t += 500; ui.tick(g_t); }
+        draw_for_a_while(ui, "spec-running", rot, sc.name);
+        step(Button::Back, "spec-stopping");
+        for (int i = 0; i < 60 && ui.pd_spec().active(); ++i) { g_t += 500; ui.tick(g_t); }
+        draw_for_a_while(ui, "spec-results", rot, sc.name);
+        if (ui.pd_spec_page() && ui.pd_spec_page()->stage() == PdSpecPage::Stage::Results) {
+            g_spec_results++;
+            for (int i = 0; i < PdSpecPage::kRows; ++i) step(Button::Plus, "spec-result-rows");
+            for (int i = 0; i < PdSpecPage::kRows; ++i) step(Button::Minus, "spec-result-rows");
+            step(Button::Ok, "spec-detail");
+            for (int i = 0; i < PdSpecPage::kRows; ++i) step(Button::Plus, "spec-detail-rows");
+            step(Button::Back, "spec-results");
         }
     }
     g_stub.pm.current_ma = amps_before;
@@ -1124,5 +1148,6 @@ int main() {
     test_card_screens();
     test_walk();
     CHECK_EQ(g_ps_results > 0, true);
+    CHECK_EQ(g_spec_results > 0, true);
     return test_report("test_ui_no_truncation");
 }

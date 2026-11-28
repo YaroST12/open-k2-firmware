@@ -142,7 +142,7 @@ PDSTRESS_CXX_SRCS = $(wildcard $(SRC_DIR)/pdstress/*.cpp) $(SRC_DIR)/ui/ui_pdstr
 ifneq ($(K2_PDSTRESS),1)
 CXX_SRCS := $(filter-out $(PDSTRESS_CXX_SRCS),$(CXX_SRCS))
 endif
-PDSPEC_CXX_SRCS = $(wildcard $(SRC_DIR)/pdspec/*.cpp) $(SRC_DIR)/ui/ui_pdspec.cpp   # K2_PDSPEC=1 only
+PDSPEC_CXX_SRCS = $(wildcard $(SRC_DIR)/pdspec/*.cpp) $(SRC_DIR)/ui/ui_pdspec.cpp $(SRC_DIR)/ui/ui_pdspec_page.cpp   # K2_PDSPEC=1 only
 ifneq ($(K2_PDSPEC),1)
 CXX_SRCS := $(filter-out $(PDSPEC_CXX_SRCS),$(CXX_SRCS))
 endif
@@ -592,7 +592,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/loopprobe/loop_probe.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/loopprobe/host_report.cpp $(SRC_DIR)/loopprobe/usb_fp.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_loop_probe.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdstress_page.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdspec.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdspec.cpp $(SRC_DIR)/ui/ui_pdspec_page.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pd/diag.cpp $(SRC_DIR)/pd/diag_screen.cpp $(SRC_DIR)/ui/ui_diagnosis.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/battery/battery.cpp $(SRC_DIR)/battery/battery_store.cpp $(SRC_DIR)/battery/battery_wire.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/battery_view.cpp $(SRC_DIR)/ui/ui_battery.cpp

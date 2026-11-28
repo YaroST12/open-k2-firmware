@@ -802,6 +802,7 @@
   "805": "[FS] format failed: %s",
   "806": "[FS] packed %u twin files: %s",
   "807": "[CARD] spec section fp=%08x -> %d\n",
-  "808": "[PDSPEC] card save gave up\n"
+  "808": "[PDSPEC] card save gave up\n",
+  "809": "[PDSPEC] wait over: VBUS %d mV (%s)\n"
  }
 }

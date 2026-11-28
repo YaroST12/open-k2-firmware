@@ -23,7 +23,7 @@ Menu tool_menu(int i) {
     constexpr Menu kMenus[kToolSlots] = {Menu::Trigger, Menu::PdTrigger, Menu::Spoof, Menu::CableR,
                                          Menu::Connection, Menu::Connection, Menu::Connection,
                                          Menu::BlackBox, Menu::Diagnosis, Menu::Cards, Menu::Diag,
-                                         Menu::Twin, Menu::LoopProbe, Menu::PdStress};
+                                         Menu::Twin, Menu::LoopProbe, Menu::PdStress, Menu::PdSpec};
     return kMenus[tool_built(i) ? i : 0];
 }
 
