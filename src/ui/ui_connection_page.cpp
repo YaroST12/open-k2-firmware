@@ -1941,9 +1941,15 @@ using BuildRowsFn = void (*)(Rows &, const void *);
     return paint_identity(c, id, false, sig, bg);
 }
 
+// The place shows a past session's data: its head, chips and rows go grey, one LAST pill (the cable has its own, below).
+bool place_stale(conn::Tab tab, const TabData &d) {
+    return tab == conn::Tab::Source ? d.stale_charger : tab == conn::Tab::Sink && d.stale_sink;
+}
+
 [[gnu::noinline]] bool paint_place_ident(const Surface &c, conn::Tab tab, const TabData &d, uint32_t &sig, PaintBudget *bg) {
     Ident id;
     place_ident(id, tab, d);
+    if (place_stale(tab, d)) id.make_stale();
     return paint_identity(c, id, false, sig, bg);
 }
 
@@ -2438,16 +2444,16 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     d.iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     d.cable_mohm = current_cable_mohm(ctx_);
     d.stale_cable = cable_stale_shown(link);
+    // A detach (VBUS gone, charger asleep) ends the session: the held contract stays readable, grey with one LAST pill, on the
+    // Overview slices and on the Charger / Device places alike, until the next attach.
+    d.stale_charger = !link.attached() && r.caps_seen;
+    d.stale_sink = link.sink_left() && r.request_seen && !d.k2_sink;
 }
 
 bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink) {
-    const pd::Link &link = ctx_.ui->link();
     TabData d;
     fill_tab_data(&d, r, caps, sink);
     d.in_use = ctx_.ui->link_reset_inline();   // the Overview reads the inline latch the link reset keeps
-    // A detach ends the session: what the slices still hold is the last one's, grey with a LAST pill until the next attach.
-    d.stale_charger = !link.attached() && r.caps_seen;
-    d.stale_sink = link.sink_left() && r.request_seen && !d.k2_sink;
 
     const int focus_slice = ctx_.ui->ring_view() ? -1 : static_cast<int>(tab_);
     for (int i = 0; i < 3; i++) {
@@ -2528,7 +2534,7 @@ bool ConnectionPage::paint_body_locked(const void *tab_data) {
     if (!paint_place_ident(c, tab_, d, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     const BodyBuildCtx bctx{tab_, &d};
-    const bool dim = tab_ == conn::Tab::Cable && d.stale_cable;   // a LAST read: every value grey, no unit colours
+    const bool dim = (tab_ == conn::Tab::Cable && d.stale_cable) || place_stale(tab_, d);   // a LAST read: every value grey, no unit colours
     return paint_place_list(c, dim, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_body_rows, &bctx);
 }
 

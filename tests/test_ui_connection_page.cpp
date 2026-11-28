@@ -3525,6 +3525,75 @@ static void test_overview_slices_go_stale_on_detach() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
+static void dump_cable_place_rotations(Ui &ui, uint32_t &t, const char *name);
+
+// The Charger place after a detach (charger asleep, VBUS gone): the held contract paints grey with one LAST pill, no unit
+// colour in the rows and no chips; the same charger waking up again restores colour and drops the pill.
+static void test_charger_place_goes_stale_on_detach() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    inline_pd_scene(ui, t);
+    ui.goto_page(kConnTabAlias, t += 100);               // the Charger place's own page
+    settle(ui, t);
+    CHECK_EQ(cp(ui).overview_mode(), false);
+    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
+    const int ly0 = kit::kPlaceListY, ly1 = kFooterY;
+    auto unit_px = [&] { return count_px(ly0, ly1, px0, px1, kAmp) + count_px(ly0, ly1, px0, px1, kVolt); };
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kStale), 0);
+    CHECK(unit_px() > 0);
+    CHECK(count_px(hy0, hy1, px0, px1, kInk) > 0);
+    dump_cable_place_rotations(ui, t, "k2_charger_live");
+    unplug_charger(ui, t);
+    CHECK_EQ(held::shown_caps().valid, true);
+    CHECK_EQ(cp(ui).overview_mode(), false);
+    CHECK(count_px(hy0, hy1, px0, px1, kStale) > 0);    // the LAST pill
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kInk), 0);    // the head is grey
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kChip), 0);
+    CHECK_EQ(unit_px(), 0);
+    dump_cable_place_rotations(ui, t, "k2_charger_last");
+    g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm_online = true;
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.pd_seen_attach = true;
+    g_stub.session++;
+    for (int i = 0; i < 4; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kStale), 0);
+    CHECK(unit_px() > 0);
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
+// Back in the ring view goes Home from every ring page, Numbers (Detail) and Link included, and twice from an entered Link.
+static void test_back_goes_home_from_every_ring_page() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    ui.goto_page(uint8_t(Page::Home), t);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);   // the ring view on Home
+    for (int p = 1; p < ring::kCount; p++) {
+        ui.goto_page(uint8_t(Page::Home), t += 50);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+        for (int i = 0; i < p; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+        CHECK_EQ(int(ui.ring_position()), p);
+        CHECK_EQ(ui.ring_view(), true);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+        CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+        CHECK_EQ(ui.ring_view(), true);
+    }
+    ui.goto_page(uint8_t(Page::Detail), t += 50);              // the remote's page jump
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+    ui.goto_page(uint8_t(Page::Home), t += 50);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);     // entered Link
+    CHECK_EQ(ui.ring_view(), false);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);   // out to the ring on Link
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);   // then Home
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+}
+
 // A new attach starts every slice from nothing at once: no offers, no cable, no Request of the last charger, whether or
 // not caps ever arrive (a plain source) and without waiting for a session change.
 static void test_new_attach_drops_the_last_session() {
@@ -4354,6 +4423,8 @@ int main() {
     test_inline_overview_power_fields_and_w_hero_slices();
     test_link_reset_mid_session_inline_and_k2_contract();
     test_tools_ring_position_and_triggers();
+    test_charger_place_goes_stale_on_detach();
+    test_back_goes_home_from_every_ring_page();
     test_overview_slices_go_stale_on_detach();
     test_new_attach_drops_the_last_session();
     test_standalone_cable_read_is_not_stale();
