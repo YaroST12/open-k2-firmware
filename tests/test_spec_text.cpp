@@ -409,6 +409,20 @@ static void test_caps_rule_words() {
     CHECK_COND(word(sc::Check::PdpEpr, 2, 100) == "20V fixed want 5A");
     CHECK_COND(word(sc::Check::PdpPps, 0, 0) == "fits PDP");
     CHECK_COND(word(sc::Check::PdoOrder, sc::kOrdVolt, 0) == "voltage order");
+    CHECK_COND(word(sc::Check::PdpPps, 4, 0) == "no SPR AVS");
+    CHECK_COND(word(sc::Check::PdpPps, 8, 0) == "no AVS yet");
+    // A note names the revision its finding fails from (the word's own), the soft bits alone their finding.
+    const auto note = [](sc::Check c, std::int32_t bits, std::uint8_t b) {
+        StrBuf<32> s;
+        spectext::put_note(s, static_cast<int>(c), bits, b);
+        return std::string(s.view());
+    };
+    CHECK_COND(note(sc::Check::PdpPps, 4, 0) == "note, R3.3 rule");
+    CHECK_COND(note(sc::Check::PdpPps, 2 | 4, 60) == "note, R3.2 rule");
+    CHECK_COND(note(sc::Check::PdpPps, 8, 0) == "no AVS yet");
+    CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "12V optional");
+    CHECK_COND(note(sc::Check::PdpAvs, 8, 100) == "note, R3.2 rule");
+    CHECK_COND(note(sc::Check::PdoOrder, sc::kOrdAvsPps, 0x31) == "note, R3.2 rule");
     // A judged finding on a reported R3.2 fails; below it the same value is a note.
     for (const bool r32 : {true, false}) {
         sc::Agg a;

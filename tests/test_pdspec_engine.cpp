@@ -363,6 +363,8 @@ struct Sim final : Env {
     pd::Revision rmdo{}, rev_answer{};
     int rev_asks = 0, rev_busy = 0, rev_ask_reqs = -1;
     pd::Revision source_revision() override { return rmdo; }
+    bool skedb = false;   // the live caps came after the K2's Sink_Capabilities_Extended
+    bool caps_after_skedb() override { return skedb; }
     pd::Err ask_revision() override {
         if (rev_busy > 0) { --rev_busy; return pd::Err::Busy; }
         ++rev_asks;
@@ -1252,6 +1254,49 @@ void pps_ps_rdy_wire_allowance() {
     }
 }
 
+// USB PD R3.3 3.2.5.2 item 2: PPS without the SPR AVS APDO. Asked with one Get_Revision; fails only from a reported R3.3 whose list came
+// after the K2's Sink_Capabilities_Extended (3.2.4 item 3c), a note before it (the AVS may be deferred) and nothing below R3.3.
+void pps_without_avs_on_r33() {
+    const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
+    struct Case { pd::Revision answer; bool skedb; Verdict v; std::int32_t bits; };
+    for (const Case& k : {Case{rev(3, 3), true, Verdict::Fail, 4}, Case{rev(3, 3), false, Verdict::Unverified, 8},
+                          Case{rev(3, 2), true, Verdict::Pass, 0}, Case{pd::Revision{}, true, Verdict::Pass, 0}}) {
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 21000)});
+        m.c.spec_rev = 2;
+        m.rev_answer = k.answer;
+        m.skedb = k.skedb;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        CHECK_COND(e.caps_note() == CapsNote::PpsNoAvs);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 1);   // the caps note alone asks
+        CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
+        CHECK_COND(verdict(e, Check::PdpPps) == k.v);
+        CHECK_EQ(e.agg(Check::PdpPps).worst, k.bits);
+        CHECK_EQ(int(e.score()), k.v == Verdict::Fail ? int(def(Check::PdpPps).weight) : 0);
+    }
+}
+
+// USB PD R3.3 6.5.18: a live EPR list with no EPR object (a 100 W EPR source at 20 V) asks the revision; in order from R3.3, an EPR
+// layout fail below it.
+void bare_epr_list_on_r33() {
+    const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
+    for (const bool r33 : {true, false}) {
+        Sim m;
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)});
+        m.c.spec_rev = 2;
+        m.c.epr = true;
+        m.rev_answer = r33 ? rev(3, 3) : rev(3, 2);
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(m.rev_asks, 1);
+        CHECK_COND(verdict(e, Check::PdoOrder) == (r33 ? Verdict::Pass : Verdict::Fail));
+        CHECK_EQ(e.agg(Check::PdoOrder).worst, r33 ? 0 : kOrdEpr);
+    }
+}
+
 // The PDO order (USB PD R3.2 6.4.1.1): AVS after PPS fails only on a source that reports R3.2 or later, asked with one Get_Revision
 // before the first family when no RMDO was heard; with R3.1 or no answer it is a note (Unverified, no penalty).
 void pdo_order_on_the_source_revision() {
@@ -1914,6 +1959,8 @@ int main() {
     slow_pps_fall_keeps_the_old_guard();
     avs_sweep_and_caps_note();
     pdo_order_on_the_source_revision();
+    pps_without_avs_on_r33();
+    bare_epr_list_on_r33();
     full_20mv_sweep_option();
     pps_ps_rdy_wire_allowance();
     test_moves_land_in_the_aggregates();

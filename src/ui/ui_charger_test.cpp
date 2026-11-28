@@ -2166,10 +2166,8 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
     const pdspec::Verdict v = c.verdict();
     if (v == pdspec::Verdict::Skip) { f.put(pdspec::skip_name(c.skip())); return FooterTone::Info; }
     if (!detail) f.put(name).put(": ");
-    if (spectext::is_order(check) && c.measured()) {   // the finding in words; an R3.2 rule below R3.2 is a note
-        // A note on the always-note bits alone (an optional fixed voltage) names its finding; the rest is an R3.2 rule below R3.2.
-        const bool soft = spectext::is_caps(check) && !(c.value & ~pdspec::caps_soft(static_cast<pdspec::Check>(check)));
-        v == pdspec::Verdict::Unverified && !soft ? void(f.put(K2_P("note, R3.2 rule"))) : spectext::put_word(f, check, c.value, c.b);
+    if (spectext::is_order(check) && c.measured()) {   // the finding in words; a rule below its revision is a note
+        v == pdspec::Verdict::Unverified ? spectext::put_note(f, check, c.value, c.b) : spectext::put_word(f, check, c.value, c.b);
         return c.fails ? FooterTone::Caution : v == pdspec::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
     if (v == pdspec::Verdict::Pending || v == pdspec::Verdict::Unverified) {

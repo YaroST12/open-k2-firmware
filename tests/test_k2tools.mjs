@@ -378,9 +378,12 @@ test("charger spec section: the PDO order reads as words, and a record from befo
   // the caps words are the firmware's (result.hpp kCapsWords, kCapsPass)
   const words = /kCapsWords\{([\s\S]*?)\n\};/.exec(readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8"))[1];
   const camelKey = Object.fromEntries(P.PDSPEC_CHECKS.map((c) => [c.key.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(""), c.key]));
-  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\)\}/g)]
-    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4]]);
+  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\),\s*(0x[0-9A-Fa-f]+|0)\}/g)]
+    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4], Number(m[5])]);
   assert.deepEqual(P.PDSPEC_CAPS_WORDS, fromHpp);
+  // a note names the revision its finding fails from (spectext::put_note)
+  assert.deepEqual([P.pdSpecNoteText("pdp_pps", 4), P.pdSpecNoteText("pdp_pps", 1 | 4), P.pdSpecNoteText("pdp_pps", 8), P.pdSpecNoteText("pdo_order", 1)],
+                   ["a fail from PD R3.3 on", "a fail from PD R3.2 on", "a note at every revision", "a fail from PD R3.2 on"]);
   assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["max I want 3.25A", "max I want 2.2A", P.PDSPEC_CAPS_PASS]);
   assert.deepEqual(old.cells.slice(0, 27), s.cells.slice(0, 27));
   assert.deepEqual([old.cells[27].verdict, old.cells[27].skip, old.cells[27].count], ["skip", "no data", 0]);

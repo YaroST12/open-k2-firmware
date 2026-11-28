@@ -267,6 +267,7 @@ K2_HOT bool Sink::take_tx(TxMsg& out) {
             out.data[1] = 0x80;
             const auto s = make_skedb();
             for (std::size_t i = 0; i < s.size(); i++) out.data[2 + i] = s[i];   // bytes 26, 27 stay 0 (pad to the object)
+            skedb_sent_ = true;
         } else {
             out.header = make_header(kCtlNotSupported, 0, rev_);
         }
@@ -337,6 +338,7 @@ K2_HOT void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     tx_pending_ = false;  // nothing else matters after a hard reset
     sink_cap_pending_ = false;
     sink_cap_ext_pending_ = false;
+    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
     ans_pending_ = false;
     get_cap_sent_ = false;
     refresh_pending_ = false;
@@ -383,6 +385,7 @@ K2_HOT void Sink::on_hard_reset_rx(std::uint32_t) {
     tx_pending_ = false;
     sink_cap_pending_ = false;
     sink_cap_ext_pending_ = false;
+    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
     ans_pending_ = false;
     st_.epr_mode = false;
     contract_ = false;
@@ -423,6 +426,7 @@ void Sink::detach() {
     tx_pending_ = false;
     sink_cap_pending_ = false;
     sink_cap_ext_pending_ = false;
+    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
     ans_pending_ = false;
     st_.epr_mode = false;
     contract_ = false;
@@ -1078,6 +1082,7 @@ K2_HOT void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std:
     if (num_do > 0) {
         if (type == kDataSourceCap) {
             update_rev();
+            caps_after_skedb_ = skedb_sent_;
             const bool asked_sr = sr_wait_;
             sr_wait_ = false;   // the caps after our Soft_Reset arrived
             if (xiaomi_authed_ && !xm_.reannounced) { xm_.reannounced = true; xm_.reannounce_at = now; }

@@ -320,6 +320,7 @@ const pd::PpsAnswer& pps_answer() {
     return a;
 }
 std::uint32_t caps_count() { return g_stub.caps.rx_count; }
+bool caps_after_skedb() { return false; }
 bool legacy_only_active() { return g_stub.legacy_active; }
 pd::BusyWhy busy_why() { return g_stub.legacy_active ? pd::BusyWhy::Legacy : pd::BusyWhy::None; }
 bool identify_start(bool confirmed) {

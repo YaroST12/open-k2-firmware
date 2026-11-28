@@ -59,7 +59,7 @@ enum class Check : std::uint8_t {
     PpsTrack,       // an upward step where VBUS falls behind the request (a fold, or a break): pd::track_behind <= track_limit
     AvsTrack,       // ... and the AVS counterpart
     PdoOrder,       // the Source_Capabilities PDO order (kOrd* bits below; USB PD R3.2 6.4.1.1, 6.5.18), judged once at the start
-    // The caps power rules of USB PD R3.2, judged once at the start beside the order (kCapsWords below; plan.hpp caps_rules()).
+    // The caps power rules of USB PD R3.2 / R3.3, judged once at the start beside the order (kCapsWords below; plan.hpp caps_rules()).
     PdpFixed,       // the fixed set per Port PDP (3.2.4 Tables 3.1 / 3.2, 3.2.5.1)
     PdpAvs,         // the SPR AVS APDO against the 15 V / 20 V fixed PDOs (Table 3.1, 6.4.1.3.10)
     PdpPps,         // the PPS APDOs per Port PDP (3.2.5.2 Table 3.4)
@@ -133,7 +133,7 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
     {K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
     {K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note
-    // value = the finding bits (kCapsWords), hi = all of them below a reported R3.2 (a note), lo = the PDP (caps_meas), a = the PDO,
+    // value = the finding bits (kCapsWords), hi = kCapsNote when every bit is a note (below its word's revision), lo = the PDP (caps_meas), a = the PDO,
     // b = the value wanted (kCapsWords unit)
     {K2_P("pdp_fixed"), K2_P("Fixed per PDP"), Kind::Max, Unit::Count, 3},
     {K2_P("pdp_avs"), K2_P("AVS per PDP"), Kind::Max, Unit::Count, 3},
@@ -169,34 +169,46 @@ constexpr const char* order_name(std::int32_t bits) {
 }
 
 // The caps power rules (Check::PdpFixed .. PdpEpr): one bit per finding, in the order a value names them (the lowest set bit first: the
-// grid cell, the detail's Worst, the footer). '#' in the text is b in the unit: V whole volts, A 50 mA steps, W whole watts. All of them
-// are R3.2 rules here: below a reported R3.2 the check is a note (hi = kCapsNote). No bit set reads kCapsPass.
+// grid cell, the detail's Worst, the footer). '#' in the text is b in the unit: V whole volts, A 50 mA steps, W whole watts. Each word
+// names the first PD revision that makes it a fail (major << 4 | minor); below it, or with no Revision heard, the finding is a note
+// (caps_meas: hi = kCapsNote). rev 0 = a note at every revision (a soft bit). No bit set reads kCapsPass.
 inline constexpr std::size_t kCapsChecks = 4;
 inline constexpr std::int32_t kCapsNote = 0xFF;
-// The bits that read a note at every revision (the highest of their check, so any other bit still fails it; old data never set them).
-constexpr std::int32_t caps_soft(Check c) { return c == Check::PdpFixed ? 8 : 0; }
 struct CapsWord {
     Check check;
     std::uint8_t bit;
     char unit;   // 'V', 'A', 'W'; 0 = the text has no '#'
     const char* text;
+    std::uint8_t rev;   // the first revision it fails on (0x32 = R3.2); 0 = never (a note)
 };
 inline constexpr std::array kCapsWords{
-    CapsWord{Check::PdpFixed, 1, 'V', K2_P("no # fixed")},          // a voltage Table 3.1 requires at the Max PDP is missing
-    CapsWord{Check::PdpFixed, 2, 'A', K2_P("max I want #")},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
-    CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed")},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
-    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional")},          // an optional fixed voltage 3.2.5.1 bars (> 9 V, above the top, EPR): a note
-    CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed")},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
-    CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #")},         // 15 V at a Max PDP up to 45 W, else 20 V
-    CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #")},         // the 9-15 V current = the 15 V fixed PDO's
-    CapsWord{Check::PdpAvs, 8, 'A', K2_P("15-20V want #")},        // the 15-20 V current = the 20 V fixed PDO's
-    CapsWord{Check::PdpPps, 1, 'V', K2_P("# Prog barred")},         // a Prog the Max PDP does not allow (Table 3.4 "-")
-    CapsWord{Check::PdpPps, 2, 'A', K2_P("max I want #")},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A
-    CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed")},            // the EPR caps drop the 20 V fixed PDO a PPS source keeps (item 6)
-    CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A")},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (item 4)
-    CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog")},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
-    CapsWord{Check::PdpEpr, 8, 'W', K2_P("AVS PDP want #")},       // the EPR AVS PDP field against the top EPR fixed PDO (Table 3.6)
+    CapsWord{Check::PdpFixed, 1, 'V', K2_P("no # fixed"), 0x32},          // a voltage Table 3.1 requires at the Max PDP is missing
+    CapsWord{Check::PdpFixed, 2, 'A', K2_P("max I want #"), 0x32},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
+    CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed"), 0x32},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
+    // an optional fixed voltage R3.2 3.2.5.1 bars (> 9 V, above the top, EPR; R3.1 10.2.3.1: none on an EPR source)
+    CapsWord{Check::PdpFixed, 8, 'V', K2_P("# optional"), 0},
+    CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
+    CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
+    CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #"), 0x32},         // the 9-15 V current = the 15 V fixed PDO's
+    CapsWord{Check::PdpAvs, 8, 'A', K2_P("15-20V want #"), 0x32},        // the 15-20 V current = the 20 V fixed PDO's
+    CapsWord{Check::PdpPps, 1, 'V', K2_P("# Prog barred"), 0x32},         // a Prog the Max PDP does not allow (Table 3.4 "-")
+    CapsWord{Check::PdpPps, 2, 'A', K2_P("max I want #"), 0x32},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A
+    // R3.3 3.2.5.2 item 2: PPS needs the SPR AVS APDO. A fail only once the source read the K2's Sink_Capabilities_Extended (AVS bit)
+    // and sent caps after it (3.2.4 item 3c); before that the AVS may be deferred (item 3a): "no AVS yet", a note.
+    CapsWord{Check::PdpPps, 4, 0, K2_P("no SPR AVS"), 0x33},
+    CapsWord{Check::PdpPps, 8, 0, K2_P("no AVS yet"), 0},
+    CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed"), 0x32},            // the EPR caps drop the 20 V fixed PDO a PPS source keeps (item 6)
+    CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A"), 0x32},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (item 4)
+    CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog"), 0x32},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
+    CapsWord{Check::PdpEpr, 8, 'W', K2_P("AVS PDP want #"), 0x32},       // the EPR AVS PDP field against the top EPR fixed PDO (Table 3.6)
 };
+// The bits that read a note at every revision (rev 0: the highest of their check, so any other bit still fails it).
+constexpr std::int32_t caps_soft(Check c) {
+    std::int32_t m = 0;
+    for (const CapsWord& w : kCapsWords)
+        if (w.check == c && !w.rev) m |= w.bit;
+    return m;
+}
 inline constexpr const char* kCapsPass = K2_P("fits PDP");
 constexpr bool caps_check(Check c) { return c >= Check::PdpFixed && c <= Check::PdpEpr; }
 // The checks that read in words (a finding, not a number) and turn a pass with a note bit set into a note.

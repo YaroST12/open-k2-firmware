@@ -2041,6 +2041,40 @@ static void test_the_caps_rule_rows_name_their_finding() {
         CHECK_EQ(ui.charger_test_stage(), 6);
     }
 }
+// USB PD R3.3: the PPS row of a source that lists PPS without the SPR AVS APDO. A fail from R3.3 once it read the K2's SKEDB, a note
+// naming R3.3 below it, "no AVS yet" (a note at every revision) before the SKEDB. K2_DUMP: caps_pps_{fail,note,yet}[_detail].
+static void test_the_pps_avs_row_names_its_revision() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    struct Case { const char* name; pdspec::Verdict v; int bits; int hi; const char* footer; const char* head; };
+    for (const Case& k : {Case{"caps_pps_fail", pdspec::Verdict::Fail, 4, 0, "PPS PDP: no SPR AVS", "Fail"},
+                          Case{"caps_pps_note", pdspec::Verdict::Unverified, 4, pdspec::kCapsNote, "PPS PDP: note, R3.3 rule", "Note"},
+                          Case{"caps_pps_yet", pdspec::Verdict::Unverified, 8, 8, "PPS PDP: no AVS yet", "Note"}}) {
+        specsec::Result r;
+        r.end = specsec::End::Done;
+        specsec::Cell& c = r.cells[specsec::cell_index(pdspec::Check::PdpPps)];
+        c = specsec::make_cell(k.v, pdspec::Skip::None, k.v == pdspec::Verdict::Fail ? 1 : 0, specsec::quantize(pdspec::Unit::Count, k.bits));
+        c.lo = 65; c.hi = k.hi; c.n = 1; c.a = 0; c.b = 0;
+        const_cast<ct::Evidence&>(ui.charger_test_results().evidence()).spec = r;
+        top(ui, t); press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        top(ui, t);
+        const int rows = ui.list_state().count;
+        for (int i = 0; i < rows - 2; ++i) press(ui, Button::Plus, t);   // Fixed, AVS, PPS, EPR close the grid
+        ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_cursor(), rows - 2);
+        CHECK_EQ(k.v == pdspec::Verdict::Fail ? footer_shows(k.footer, kCaution) : footer_shows(k.footer), true);
+        dump_screen(k.name);
+        press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 15);   // SpecDetail
+        const int row_y = kit::kBodyY + kit::row_text_y(kit::kRowH, kSmall.height);
+        check_text_at(kSmall, row_y, k.head, k.v == pdspec::Verdict::Fail ? kError : kText, kBg, kit::kKvValueX);
+        dump_screen((std::string(k.name) + "_detail").c_str());
+        press(ui, Button::Back, t); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 6);
+    }
+}
 #if K2_SPECROWS
 // The rows file the journal keeps for the run (chargertest/spec_rows.hpp): cell k lists per_cell[k] (fixed transitions, 10 bytes each).
 static std::vector<uint8_t> spec_rows_image(uint32_t run_id, const std::vector<std::vector<specsec::Row>>& per_cell) {
@@ -8335,6 +8369,7 @@ int main() {
     test_the_spec_detail_shows_the_limit_while_the_engine_holds_the_run();
     test_the_pdo_order_row_names_its_finding();
     test_the_caps_rule_rows_name_their_finding();
+    test_the_pps_avs_row_names_its_revision();
 #if K2_SPECROWS
     test_the_spec_detail_lists_the_transitions_of_the_journal();
 #else

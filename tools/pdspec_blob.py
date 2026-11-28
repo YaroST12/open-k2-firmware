@@ -88,10 +88,12 @@ def load_tables():
     ord_body = re.search(r"const char\* order_name\([^)]*\)\s*\{(.*?)\n\}", res, re.S).group(1)
     order_words = [(ord_bits[n], w) for n, w in re.findall(r"bits & kOrd(\w+)\) return " + _LIT, ord_body)]
     order_ok = re.findall(r"\n\s*return " + _LIT + ";", ord_body)[-1]
-    # The caps power rules' findings (result.hpp kCapsWords: check, bit, unit of '#' in b, text; the lowest set bit names the value)
+    # The caps power rules' findings (result.hpp kCapsWords: check, bit, unit of '#' in b, text, the first PD revision it fails on as
+    # major << 4 | minor, 0 = never; the lowest set bit names the value)
     words = re.search(r"kCapsWords\{(.*?)\n\};", res, re.S).group(1)
-    caps_words = [{"enum": e, "bit": int(bit), "unit": "" if u == "0" else u.strip("'"), "text": w}
-                  for e, bit, u, w in re.findall(r"CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*" + _LIT + r"\}", words)]
+    caps_words = [{"enum": e, "bit": int(bit), "unit": "" if u == "0" else u.strip("'"), "text": w, "rev": int(rv, 0)}
+                  for e, bit, u, w, rv in re.findall(r"CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*" + _LIT +
+                                                     r",\s*(0x[0-9A-Fa-f]+|0)\}", words)]
     caps_pass = re.search(r"kCapsPass\s*=\s*" + _LIT, res).group(1)
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
@@ -467,6 +469,17 @@ def caps_text(key, bits, b=None):
     else:
         want = str(b)
     return w["text"].replace("#", want + w["unit"])
+
+
+def note_text(key, bits):
+    """Why a word check's finding is a note (spectext::put_note): the PD revision the named finding fails from (the caps word's own;
+    the PDO order's AVS after PPS is R3.2), or a soft finding that is a note at every revision."""
+    t = load_tables()
+    w = next((w for w in t["caps_words"] if w["key"] == key and (bits or 0) & w["bit"]), None)
+    if w is not None and not w["rev"]:
+        return "a note at every revision"
+    rev = w["rev"] if w is not None else 0x32
+    return f"a fail from PD R{rev >> 4}.{rev & 15} on"
 
 
 def cell_text(key, unit, v, b=None):

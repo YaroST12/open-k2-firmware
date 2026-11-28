@@ -371,7 +371,7 @@ var K2Kit = (function () {
       var v = SPEC_CELL[c.verdict] || "pending", unver = c.verdict === "unverified", note = unver && p.pdSpecWordCheck(c.key);
       var label = c.verdict === "skip" ? (c.skip || "skip") : c.verdict === "pending" || c.worst === null ? "-" : p.pdSpecCellText(c.key, c.unit, c.worst, c.b);
       // the note of a check that reads in words (PDO order, caps power rules): an R3.2 rule from a source before it (no verdict, no penalty)
-      var cell = { verdict: v, label: label, title: note ? "A fail from PD R3.2 on" : unver ? "Inferred check: not counted in the penalty" : "" };
+      var cell = { verdict: v, label: label, title: note ? "Note: " + p.pdSpecNoteText(c.key, c.worst) : unver ? "Inferred check: not counted in the penalty" : "" };
       if (v !== "skip" && v !== "pending") cell.current = p.pdSpecLimit(c);
       return { label: c.label + (note ? " (note)" : unver ? " (unverified)" : ""), section: !!SPEC_SECTIONS[c.key], cells: [cell] };
     });

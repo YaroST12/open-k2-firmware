@@ -178,6 +178,13 @@ static void test_revision() {
     CHECK_EQ(e.ext.revision.rev_minor, 1);
     CHECK_EQ(e.ext.revision.ver_major, 1);
     CHECK_EQ(e.ext.revision.ver_minor, 7);
+    // USB PD R3.3 V1.0: the minor nibble reads 3 (the PD Spec gate rev_at_least(.., 0x33) keys on it).
+    const std::uint8_t d33[4] = {0x00, 0x00, 0x10, 0x33};
+    e.on_message(Sop::Sop, std::uint16_t((1u << 12) | (1u << 8) | (2u << 6) | kDataRevision), d33, 1);
+    CHECK_EQ(e.ext.revision.rev_major, 3);
+    CHECK_EQ(e.ext.revision.rev_minor, 3);
+    CHECK_EQ(e.ext.revision.ver_major, 1);
+    CHECK_EQ(e.ext.revision.ver_minor, 0);
 }
 
 static void test_ignores_non_sop_and_continuation_chunks() {

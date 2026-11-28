@@ -470,6 +470,8 @@ public:
     // did before). Subject to set_gives_sink_cap like the Sink_Capabilities answer.
     void set_sink_cap_ext_mode(SinkCapExtMode m) { sink_cap_ext_mode_ = m; if (m == SinkCapExtMode::Silent) sink_cap_ext_pending_ = false; }
     SinkCapExtMode sink_cap_ext_mode() const { return sink_cap_ext_mode_; }
+    // The last Source_Capabilities came after our SKEDB (AVS bit) went out on this attach (cleared by a Hard Reset or a new attach).
+    bool caps_after_skedb() const { return caps_after_skedb_; }
     // Proactive Discover SVIDs once the contract settles. Default ON (proactive_discover_ is initialised true). It is
     // sent once, only while the sink answers Get_Sink_Cap, and not once the source has listed SVID 0x2717: hardware
     // 2026-11-04 (CUKTECH 10, C1) showed that an early sink-side SVIDs REQ desyncs the charger's own VDM sequence
@@ -617,6 +619,7 @@ private:
     std::uint8_t override_n_ = 0;               // words in override_pdos_ (set_sink_cap_override)
     const std::uint32_t* override_pdos_ = nullptr;
     SinkCapExtMode sink_cap_ext_mode_ = SinkCapExtMode::Skedb;
+    bool skedb_sent_ = false, caps_after_skedb_ = false;
     bool sink_cap_ext_pending_ = false;   // a Get_Sink_Cap_Extended answer waits (own slot, as above)
     // The answer to a source's request (a swap's Reject, Not_Supported, Revision, EPR_Sink_Capabilities, a VDM NAK) waits in its
     // own slot, as above: one request is answered at a time, and the answer never displaces a queued Request.

@@ -617,6 +617,78 @@ void caps_rules_epr() {
     CHECK_EQ(int(caps_rules({}).f[0].skip), int(Skip::NoData));
 }
 
+// USB PD R3.3: each caps rule fails from its own revision; R3.3 adds PPS-needs-AVS and relaxes Table 3.2 / 3.4 / 3.5 and 6.5.18.
+void caps_rules_r33() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 26);
+    CapsIn in;
+    const auto with = [&in](const pd::SourceCaps& c, pd::Revision v, bool skedb = false, std::uint8_t pdp = 0, bool cable5 = false) {
+        in = CapsIn{&c, nullptr, pdp, 0, cable5, v, skedb};
+        return caps_rules(in);
+    };
+    // 65 W, PPS 3.3-21 V and no SPR AVS (3.2.5.2 item 2).
+    const auto p65 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wpps(3300, 21000, 3250)});
+    for (const pd::Revision v : {pd::Revision{}, rev(3, 1), rev(3, 2)}) CHECK_EQ(with(p65, v, true).f[2].bits, 0);   // the caps note's job
+    CapsRules r = with(p65, rev(3, 3), true);
+    check_find(r.f[2], 4, 0, 0);   // after the K2's SKEDB: a fail on R3.3, a note when judged against R3.2
+    CHECK_COND(txt(caps_word(Check::PdpPps, 4)->text) == "no SPR AVS");
+    CHECK_EQ(int(caps_verdict(r, 2, rev(3, 3))), int(Verdict::Fail));
+    CHECK_EQ(caps_meas(r, 2, rev(3, 2)).hi, kCapsNote);
+    CHECK_EQ(int(caps_verdict(r, 2, rev(3, 2))), int(Verdict::Unverified));
+    r = with(p65, rev(3, 3), false);
+    check_find(r.f[2], 8, 0, 0);   // before it the AVS may be deferred (3.2.4 item 3a): a note at every revision
+    CHECK_COND(txt(caps_word(Check::PdpPps, 8)->text) == "no AVS yet");
+    CHECK_EQ(caps_soft(Check::PdpPps), 8);
+    CHECK_EQ(caps_meas(r, 2, rev(3, 3)).hi, 8);
+    CHECK_EQ(int(caps_verdict(r, 2, rev(3, 3))), int(Verdict::Unverified));
+    // A judged R3.2 bit beside it still fails on R3.2 (4 | 2: the R3.3 bit is a note there, the R3.2 one is not).
+    r.f[2].bits = 2 | 4;
+    CHECK_EQ(int(caps_verdict(r, 2, rev(3, 2))), int(Verdict::Fail));
+    r.f[2].bits = 4;
+    CHECK_EQ(int(caps_verdict(r, 2, rev(4, 0))), int(Verdict::Fail));
+    // With the SPR AVS APDO: nothing.
+    const auto a65 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wsavs(3000, 3250), wpps(3300, 21000, 3250)});
+    CHECK_EQ(with(a65, rev(3, 3), true).f[2].bits, 0);
+    // The 100 W charger's 9 V Prog: Table 3.4 bars it on R3.2; R3.3 Table 3.5 allows it on a port whose Guaranteed PDP is lower.
+    const auto sbs = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wsavs(3000, 3000)});
+    CHECK_EQ(with(sbs, rev(3, 2)).f[2].bits, 1);
+    CHECK_EQ(with(sbs, rev(3, 3)).f[2].bits, 0);
+    CHECK_EQ(with(sbs, pd::Revision{}).f[2].bits, 1);   // no Revision: the strict set (a note anyway)
+    // 45 W with a 9 V Prog: R3.3 moved the row to 27 < x <= 45 W.
+    const auto p45 = spr({k5, wf(9000, 3000), wf(15000, 3000), wsavs(3000, 0), wpps(5000, 11000, 3000)});
+    CHECK_EQ(with(p45, rev(3, 2)).f[2].bits, 1);
+    CHECK_EQ(with(p45, rev(3, 3)).f[2].bits, 0);
+    // Table 3.2 note 4 (R3.3): at a Present PDP of 15-27 W the 15 V fixed PDO is required of an EPS only.
+    const auto m45 = spr({k5, wf(9000, 2220)});
+    CHECK_EQ(with(m45, rev(3, 2), false, 45).f[0].bits, 1);
+    CHECK_EQ(with(m45, rev(3, 3), false, 45).f[0].bits, 0);
+    // R3.3 Table 3.4 note 1: the PPS current from the Reported PDP (65 W of fixed PDOs, 67 W SCEDB, 5 A cable): either basis passes.
+    const auto r65 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wsavs(3000, 3250), wpps(3300, 21000, 3250)});
+    check_find(with(r65, rev(3, 2), true, 67, true).f[2], 2, 6, 67);
+    CHECK_EQ(with(r65, rev(3, 3), true, 67, true).f[2].bits, 0);
+    // R3.3 Table 3.5's dividing rows: a managed 40 W port at a Present PDP of 20 W, 9 V Prog at Reported PDP / 9 (19 W: 2.1 A).
+    const auto g45 = spr({k5, wf(9000, 2220), wsavs(0, 0), wpps(5000, 11000, 2200)});
+    CHECK_EQ(with(g45, rev(3, 2), false, 40).f[2].bits, 2);   // Table 3.4: at least 3 A at 27-45 W
+    CHECK_EQ(with(g45, rev(3, 3), false, 40).f[2].bits, 0);
+    // Decision 2 (R3.1 10.2.3.1): an optional 12 V on an EPR-capable source is a note, R3.1 included.
+    const auto e12 = spr({wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    r = with(e12, rev(3, 1));
+    check_find(r.f[0], 8, 3, 12);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Unverified));
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 3))), int(Verdict::Unverified));
+}
+
+// R3.3 6.5.18: an EPR source with no EPR object (20 V only, 3.2.5.3) needs no padding and no EPR AVS; with an EPR PDO the AVS stays due.
+void pdo_order_epr_r33() {
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 23);
+    const auto bare = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    CHECK_EQ(pdo_order(bare).bits, kOrdEpr);
+    CHECK_EQ(pdo_order(bare, nullptr, true).bits, 0);
+    const auto no_avs = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000)});
+    CHECK_EQ(pdo_order(no_avs, nullptr, true).bits, kOrdEpr);
+    CHECK_COND(rev_at_least(rev(3, 3), 0x33) && rev_at_least(rev(4, 0), 0x33) && !rev_at_least(rev(3, 2), 0x33) &&
+               !rev_at_least(pd::Revision{}, 0x32));
+}
+
 int main() {
     walk_covers_every_ordered_pair_once();
     walk_of_four_levels();
@@ -636,6 +708,8 @@ int main() {
     pdo_order_findings();
     pdo_order_epr();
     caps_rules_sbs();
+    caps_rules_r33();
+    pdo_order_epr_r33();
     caps_rules_bench();
     caps_rules_fixed_set();
     caps_rules_epr();

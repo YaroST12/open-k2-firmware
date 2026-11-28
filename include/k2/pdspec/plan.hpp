@@ -200,7 +200,13 @@ inline void order_spr(const pd::Pdo* p, std::size_t n, OrderAcc& acc) {
     }
 }
 // The EPR list (6.5.18): positions 1..7 the SPR objects then zeros, from 8 fixed levels above 20 V ascending, then one EPR AVS APDO.
-inline void order_epr(const pd::SourceCaps& e, std::size_t n, OrderAcc& acc) {
+// R3.3 (r33): an EPR source may offer no EPR object at all (20 V only, 3.2.5.3); then padding is optional and no EPR AVS is due.
+inline void order_epr(const pd::SourceCaps& e, std::size_t n, OrderAcc& acc, bool r33) {
+    if (r33) {
+        bool any = false;
+        for (std::size_t i = 0; i < n; ++i) any = any || (e.pdos[i].raw && (i >= 7 || epr_only(e.pdos[i])));
+        if (!any) return;
+    }
     bool fill = false;
     for (std::size_t i = 0; i < n && i < 7; ++i) {
         if (e.pdos[i].raw == 0) fill = true;
@@ -217,7 +223,7 @@ inline void order_epr(const pd::SourceCaps& e, std::size_t n, OrderAcc& acc) {
     if (!avs) acc.hit(kOrdEpr, n > 7 ? n - 1 : 7);
 }
 // One list: its SPR part, and when it is a whole EPR list its EPR layout.
-inline void order_list(const pd::SourceCaps& c, OrderAcc& acc) {
+inline void order_list(const pd::SourceCaps& c, OrderAcc& acc, bool r33) {
     if (!c.valid || c.epr_partial) return;
     const std::size_t n = c.num_pdos < c.pdos.size() ? c.num_pdos : c.pdos.size();
     const bool epr = c.epr || n > 7;   // more than 7 objects: an EPR list, whatever built it
@@ -227,20 +233,25 @@ inline void order_list(const pd::SourceCaps& c, OrderAcc& acc) {
         while (k < n && k < 7 && c.pdos[k].raw && !epr_only(c.pdos[k])) ++k;
     }
     order_spr(c.pdos.data(), k, acc);
-    if (epr) order_epr(c, n, acc);
+    if (epr) order_epr(c, n, acc, r33);
 }
 }  // namespace detail
 
 // The PDO order of the live list and, when one was heard whole, the EPR list beside it (the informational EPR_Get_Source_Cap answer).
-inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = nullptr) {
+// r33: the source reported R3.3 or later (the rules it relaxed apply).
+inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = nullptr, bool r33 = false) {
     detail::OrderAcc acc;
-    detail::order_list(caps, acc);
-    if (epr && epr != &caps && epr->epr) detail::order_list(*epr, acc);
+    detail::order_list(caps, acc, r33);
+    if (epr && epr != &caps && epr->epr) detail::order_list(*epr, acc, r33);
     Order o = acc.o;
     if (!o.pos) o.pos = acc.note;
     return o;
 }
-constexpr bool rev_32(const pd::Revision& r) { return r.valid && (r.rev_major > 3 || (r.rev_major == 3 && r.rev_minor >= 2)); }
+// The source reported at least revision code (major << 4 | minor, e.g. 0x33); false with no Revision heard.
+constexpr bool rev_at_least(const pd::Revision& r, std::uint8_t code) {
+    return r.valid && (r.rev_major > (code >> 4) || (r.rev_major == (code >> 4) && r.rev_minor >= (code & 15)));
+}
+constexpr bool rev_32(const pd::Revision& r) { return rev_at_least(r, 0x32); }
 // The check's measurement: the bits, hi = the bits that stay a note (kOrdAvsPps without a reported R3.2), a = the PDO, b = the
 // Revision the source reported (major << 4 | minor; 0 = no answer).
 inline Meas order_meas(const Order& o, const pd::Revision& r) {
@@ -250,12 +261,15 @@ inline Meas order_meas(const Order& o, const pd::Revision& r) {
 
 // ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
 // What the rules read: the live list, the EPR list heard whole (nullptr = none), Source_Capabilities_Extended's SPR and EPR PDP (0 = not
-// read) and whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A).
+// read), whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A), the source's Revision (not valid = not
+// known: the strict superset, every finding a note) and whether the live list came after the K2 sent its Sink_Capabilities_Extended.
 struct CapsIn {
     const pd::SourceCaps* caps = nullptr;
     const pd::SourceCaps* epr = nullptr;
     std::uint8_t pdp_w = 0, epr_pdp_w = 0;
     bool cable5 = false;
+    pd::Revision rev{};
+    bool skedb = false;
 };
 // One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
 // (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).
@@ -271,7 +285,8 @@ struct CapsRules {
     bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
 };
 CapsRules caps_rules(const CapsIn& in);
-// The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended, hi = kCapsNote below a reported R3.2.
+// The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended, hi = kCapsNote when every bit set is a
+// note (a word whose revision the source did not report), the soft bits alone (on R3.2+), else 0.
 Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev);
 
 // The walk: node indices into Levels::fixed. Every ordered pair (a, b), a != b, appears exactly once as consecutive entries; the walk
