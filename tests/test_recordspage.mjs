@@ -5,7 +5,7 @@
 // independent Python decoders, tools/k2_qr.py, give for each; tests/test_qrlink.py pins it).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -167,47 +167,18 @@ test("a damaged PD Spec record says what is wrong", () => {
   assert.equal(code(BASE + "2" + frag.slice(1)), "bad-version");   // version '2' exists only for the card and the cable
 });
 
-// The page as index.html builds it: its scripts in order on a stub DOM (no network, no browser).
-function pageRun(hash) {
-  const vm = require("node:vm");
-  const nodes = {}, asked = [];
-  const node = () => ({ hidden: false, textContent: "", children: [], appendChild(c) { this.children.push(c); return c; },
-    setAttribute() {}, addEventListener() {}, className: "" });
-  for (const id of ["welcome", "problem", "card", "title", "facts", "ident", "kicker", "badges-title", "badges", "full-title", "full",
-    "paste-form", "paste", "problem-text"]) nodes[id] = node();
-  nodes.card.hidden = nodes.problem.hidden = true;   // as index.html starts
-  const document = { readyState: "complete", getElementById: (id) => nodes[id], createElement: () => node(),
-    createElementNS: () => node(), addEventListener() {}, head: node(), title: "" };
-  document.head.appendChild = (s) => { asked.push(s); return s; };
-  const win = { addEventListener() {}, scrollTo() {} };
-  const ctx = vm.createContext({ document, location: { hash }, window: win, history: {} });
+// The page as index.html builds it: the shared modules sit one level up (make site stages them there), loaded before the
+// decoders, and view.js last. The page itself is drawn in Chrome by test_reportpage.mjs.
+test("the page loads the shared modules, then the decoders, then the view", () => {
   const html = readFileSync(new URL("../docs/site/r/index.html", import.meta.url), "utf8");
   const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
-  for (const f of scripts) vm.runInContext(readFileSync(new URL("../docs/site/r/" + f, import.meta.url), "utf8"), ctx, { filename: f });
-  return { nodes, asked, ctx, scripts };
-}
-
-test("the page loads the protocol tables for a PD Spec link only, then draws it", () => {
-  const p = pageRun("#" + golden.pdspec.link.slice(BASE.length));
-  assert.ok(p.scripts.indexOf("pdspec.js") > p.scripts.indexOf("card.js") && p.scripts.indexOf("pdspec.js") < p.scripts.indexOf("records.js"));
-  assert.deepEqual(p.asked.map((s) => s.src), ["../k2proto.js"]);
-  assert.notEqual(p.nodes.card.hidden, false, "nothing is drawn before the tables arrive");
-  require("node:vm").runInContext(readFileSync(new URL("../tools/web/k2proto.js", import.meta.url), "utf8"), p.ctx, { filename: "k2proto.js" });
-  p.asked[0].onload();
-  assert.equal(p.nodes.card.hidden, false);
-  assert.equal(p.nodes.title.textContent, "PD Spec check");
-  assert.equal(p.nodes.badges.children.length, 12);
-  assert.equal(p.asked.length, 1, "the tables load once");
-  const card = pageRun("#" + golden.pdcaps_spr.link.slice(BASE.length));
-  assert.equal(card.asked.length, 0, "a charger's offers draw without the tables");
-  assert.equal(card.nodes.card.hidden, false);
-});
-
-test("the tables failing to load is said, not drawn as an empty page", () => {
-  const p = pageRun("#" + golden.pdspec.link.slice(BASE.length));
-  p.asked[0].onerror();
-  assert.equal(p.nodes.problem.hidden, false);
-  assert.match(p.nodes["problem-text"].textContent, /did not load/);
+  const at = (f) => scripts.indexOf(f);
+  for (const f of ["../k2proto.js", "../k2kit.js", "../k2report.js", "../k2history.js"]) {
+    assert.ok(at(f) >= 0 && at(f) < at("card.js"), f + " before the decoders");
+    assert.ok(existsSync(new URL("../tools/web/" + f.slice(3), import.meta.url)), f + " has a source in tools/web");
+  }
+  assert.ok(at("card.js") < at("pdspec.js") && at("pdspec.js") < at("records.js") && at("records.js") < at("view.js"));
+  assert.equal(scripts[scripts.length - 1], "view.js");
 });
 
 test("the firmware and the boot report", () => {

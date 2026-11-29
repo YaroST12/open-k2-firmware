@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// tools/web/cardsteps.js against tests/fixtures/card_steps_golden.json: blobs from the C++ encoder, steps from tools/report_card.py decode_steps.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const require = createRequire(import.meta.url);
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const K2CardSteps = require(path.join(root, "tools/web/cardsteps.js"));
+const golden = JSON.parse(readFileSync(path.join(root, "tests/fixtures/card_steps_golden.json"), "utf8"));
+
+function bytesOf(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+}
+
+test("golden cases: the JS decode equals the Python decode of the same blob", () => {
+  assert.ok(golden.cases.length >= 2);
+  for (const c of golden.cases) {
+    assert.deepStrictEqual(K2CardSteps.decodeSteps(bytesOf(c.blob_hex)), c.steps, c.name);
+  }
+});
+
+test("golden cases: a plain number array decodes the same as a Uint8Array", () => {
+  const c = golden.cases[0];
+  assert.deepStrictEqual(K2CardSteps.decodeSteps(Array.from(bytesOf(c.blob_hex))), c.steps);
+});
+
+test("the 112-step ladder decodes to 112 steps with the Python keys", () => {
+  const c = golden.cases.find((x) => x.name === "realistic_112");
+  const steps = K2CardSteps.decodeSteps(bytesOf(c.blob_hex));
+  assert.equal(steps.length, 112);
+  assert.deepStrictEqual(Object.keys(steps[0]).sort(),
+    ["alg", "detail", "flags", "group", "ma", "measured_mv", "mv", "pdo", "pos", "reason", "tries", "verdict"]);
+});
+
+test("a truncated blob returns null, as the Python does", () => {
+  assert.equal(K2CardSteps.decodeSteps(bytesOf(golden.truncated.blob_hex)), null);
+  assert.equal(K2CardSteps.decodeSteps(bytesOf(golden.truncated.blob_hex)), golden.truncated.steps);
+});
+
+test("empty, short, zero-count and wrong-length blobs return null", () => {
+  assert.equal(K2CardSteps.decodeSteps(null), null);
+  assert.equal(K2CardSteps.decodeSteps(new Uint8Array(0)), null);
+  assert.equal(K2CardSteps.decodeSteps(new Uint8Array([5])), null);
+  assert.equal(K2CardSteps.decodeSteps(new Uint8Array([0, 0])), null);
+  const c = golden.cases[0];
+  const long = bytesOf(c.blob_hex + "00");
+  assert.equal(K2CardSteps.decodeSteps(long), null);
+});

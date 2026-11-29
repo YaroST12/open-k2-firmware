@@ -416,7 +416,7 @@ the BI record.
   - card (version '1' or '2' — both give the same view): one badge per capability (what the charger achieved, with a glyph and a word besides the colour) above the full results; a Deep card (format 11) adds the "Deep run details" section (see "Card format 11");
   - cable (version '1' or '2'): name, type, maker, current, voltage, USB speed, EPR, whether the record check value matches, the five identity words, and
     the quirk policy and rows when the cable has them;
-  - source: one tile per PDO (voltage, current, power), the full PDO table, EPR, the PD revision;
+  - source: the offers table (PDP, revision, header, fingerprint, every PDO with its flags and raw word, the R3.2 / R3.3 caps rules);
   - identity and boot info: firmware version, build (a `-dirty` build is amber), remote protocol; boot mode, keys held, reset
     cause, VBUS and CC voltages, the Rd move, the first seconds' writes;
   - text (`t`): one tile, "QR scan test" with the text the code carried.
@@ -434,6 +434,15 @@ the BI record.
   the page does not know, or of a version it does not read, says so. It makes no network request.
   Tests: `tests/test_dataframes.mjs` (the boot screen's real frame, every single-part golden of `tests/fixtures/qrshare.tsv`,
   two-part cables, damaged and mixed sets).
+- **One renderer, one history, sharing.** The page draws with the dashboard's renderer (`tools/web/k2report.js`, tier "qr": only
+  what the code carries; the dashboard draws the same reports in full). Every reading is saved in the browser (IndexedDB, `tools/web/k2history.js`)
+  under its charger fingerprint; the dashboard on the same site sees the same history (Saved results). A PD Spec record and a cable carry
+  no fingerprint and go under "Unfiled". The history lists readings by charger: open, rename, delete, clear all, and compare two runs of
+  one charger (a value counts as changed when it moves more than 5 % of its pass window; a one-sided limit uses the limit, a word check its
+  words). **Copy text** puts the code's text on the clipboard, **Share link** hands the address to the phone's share sheet (else copies it);
+  the Paste box here and on the dashboard takes that text or the whole link. A card the dashboard read from the K2 is saved as the
+  version '1' link text of its payload, so it shares like a scanned one; a PD Spec run read from the K2 is saved as `K2B.s.<base64url blob>`
+  (the whole PSC blob, more than its QR record), which only the two pages read.
 - A card holds no date. The page shows the card number, run number, boot count and K2 uptime instead. A charger tested again with
   the same result (`docs/CHARGER_TEST_FLOW.md`, "Repeated runs") keeps one card; the Run section then adds a "Same result" row
   (`N runs, last at boot B, up <time>`) and the header says `same result xN`. The repeat count is the most the format keeps (255).

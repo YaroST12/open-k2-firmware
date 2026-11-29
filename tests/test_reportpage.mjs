@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The results page (/r/) and the shared report files as the site serves them: the dashboard's embedded copies match their sources
+// (tools/web/sync_proto.py), k2.html stays one self-contained file, make site stages every file /r/ links, and in headless Chrome
+// /r/ draws a golden link at 1280 and 420 px with no layout fault, saves it to the browser history, and the dashboard on the same
+// origin lists it (one history for both pages). The Chrome part skips without Chrome.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync, mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch, sleep } from "./support/chrome.mjs";
+import { MEASURE } from "./support/measure.mjs";
+import { serve, goldenLinks } from "../tools/web/shoot_report.mjs";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const web = path.join(root, "tools/web");
+const html = readFileSync(path.join(web, "k2.html"), "utf8");
+
+test("every embed in k2.html matches its source file", () => {
+  const py = readFileSync(path.join(web, "sync_proto.py"), "utf8");
+  const embeds = [...py.matchAll(/\("(script|style)", "([\w-]+)", "([^"]+)"\)/g)];
+  assert.ok(embeds.length >= 13);
+  for (const [, tag, id, name] of embeds) {
+    const at = html.indexOf("<" + tag + ' id="' + id + '">\n');
+    assert.ok(at >= 0, id);
+    const body = html.slice(at + tag.length + id.length + 9, html.indexOf("</" + tag + ">", at));
+    assert.equal(body, readFileSync(path.join(web, name), "utf8"), id + " drifted: run make web-sync");
+  }
+});
+
+test("k2.html loads nothing from outside itself", () => {
+  assert.doesNotMatch(html, /<script[^>]+src=/);
+  assert.doesNotMatch(html, /<link[^>]+stylesheet[^>]+href="(?!https:)/);   // only the web font comes from outside
+});
+
+let site = null;
+before(() => {
+  mkdirSync(path.join(root, "runs"), { recursive: true });
+  site = mkdtempSync(path.join(root, "runs", "site-test-"));
+  const r = spawnSync("make", ["-s", "site", "BUILD_DIR=" + path.join(site, "build"), "SITE_DIR=" + path.join(site, "out")], { cwd: root, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+after(() => { if (site) rmSync(site, { recursive: true, force: true }); });
+
+test("make site stages every script and stylesheet /r/ links", () => {
+  const out = path.join(site, "out"), page = readFileSync(path.join(out, "r/index.html"), "utf8");
+  const refs = [...page.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((m) => m[1]);
+  assert.ok(refs.includes("../k2report.js") && refs.includes("../k2report.css") && refs.includes("../k2history.js"));
+  for (const r of refs) assert.ok(existsSync(path.join(out, "r", r)), r + " is not staged");
+  assert.ok(existsSync(path.join(out, "k2.html")));
+});
+
+const skip = findChrome() ? false : "no chrome";
+test("/r/ draws golden links without layout faults and shares one history with the dashboard", { skip, timeout: 120000 }, async () => {
+  const srv = await serve(path.join(site, "out")), L = goldenLinks();
+  try {
+    for (const w of [1280, 420]) {
+      const page = await launch({ width: w, height: 900 });
+      try {
+        await page.size(w, 900);
+        for (const key of ["fh22_full", "pdspec_v3", "emk_rows4", "pdcaps_epr"]) {
+          await page.goto(srv.url + "/r/" + L[key].slice(L[key].indexOf("#")));
+          await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0})()', 6000, key);
+          await sleep(200);
+          assert.deepEqual(await page.eval(MEASURE), [], key + " at " + w);
+          assert.equal(await page.eval('document.getElementById("r-text").value'), L[key].slice(L[key].indexOf("#") + 1), key + " share text");
+        }
+        await page.until('document.querySelectorAll("[data-item]").length >= 3', 4000, "the history list");
+        assert.deepEqual(await page.eval(MEASURE), [], "history at " + w);
+        if (w === 1280) {
+          await page.goto(srv.url + "/k2.html");
+          await page.until('typeof K2History !== "undefined"', 6000, "the dashboard");
+          const n = await page.eval("new K2History.Store().list().then(function (a) { return a.length; })");
+          assert.ok(n >= 4, "the dashboard sees " + n + " saved readings");
+        }
+      } finally { await page.close(); }
+    }
+  } finally { await srv.close(); }
+});
+
+// A K2B text (the whole PD Spec blob, from the dashboard's Share) draws in full, and focusing a check keeps the full tier.
+test("/r/ keeps a K2B text in full when a check is focused", { skip, timeout: 60000 }, async () => {
+  const hex = readFileSync(path.join(root, "tests/fixtures/pdspec/psc2_gold.hex"), "utf8").replace(/\s+/g, "");
+  const bytes = Uint8Array.from(hex.match(/../g).map((h) => parseInt(h, 16)));
+  const R = (await import("node:module")).createRequire(import.meta.url)("../tools/web/k2report.js");
+  const srv = await serve(path.join(site, "out")), page = await launch({ width: 1280, height: 900 });
+  try {
+    await page.goto(srv.url + "/r/#" + R.blobText(bytes));
+    await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&/Transitions/.test(e.textContent)})()', 6000, "full tier");
+    await page.eval('document.querySelector("#r-report [data-ck]").click()');
+    await sleep(200);
+    assert.match(await page.eval('document.getElementById("r-report").textContent'), /Transitions/, "still full after the click");
+  } finally { await page.close(); await srv.close(); }
+});

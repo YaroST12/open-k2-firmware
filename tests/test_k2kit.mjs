@@ -594,7 +594,7 @@ test("unmatchedView: what the firmware held back, with the counts, or an empty n
 // ---- pages and the fast-charge selection ----------------------------------------------------------------------------------
 test("routes: the page list, the old addresses as aliases, the nw argument and the titles", () => {
   assert.deepEqual(K.ROUTES, ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
-                              "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw"]);
+                              "spec", "cards", "history", "test", "log", "k2", "settings", "terminal", "menu", "nw"]);
   assert.equal(K.routeFor("#pdreq"), "pdreq");
   assert.equal(K.routeFor("cable"), "cable");
   assert.equal(K.routeFor("#/test"), "test", "the slash form the Charger test opens with");

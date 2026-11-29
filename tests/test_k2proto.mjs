@@ -2408,7 +2408,7 @@ test("dashboard: every page of the mirror has content, the rail lists them, the 
   const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
   assert.equal(cards.length, 10);
   const bodies = [...html.matchAll(/<div class="k-body [^"]*" data-page="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(bodies.sort(), ["cable", "charger", "graph", "home", "k2", "lines", "link", "log", "numbers", "ripple", "settings", "sink", "terminal", "tools"]);
+  assert.deepEqual(bodies.sort(), ["cable", "charger", "graph", "history", "home", "k2", "lines", "link", "log", "numbers", "ripple", "settings", "sink", "terminal", "tools"]);
 });
 
 test("dashboard: the Charger test page starts only from its confirmation, through the K2's own START", () => {

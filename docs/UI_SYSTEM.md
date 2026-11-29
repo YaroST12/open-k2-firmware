@@ -542,8 +542,8 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 - **Noted** is what a Light run records about everything that is not the PD family: a legacy group that answered at 5 V
   ("Detected"), a UFCS mode or SCP level listed from adapter data (Advertised, still Noted), a legacy level not asked
   (`LightLevel`). It is never green and never red (`result_layout::Tone::Noted`, `report_card::tone`); the head reads Noted
-  when only legacy groups answered. The results page (`docs/site/r/card.js`) uses the same tone: no fill, a grey left bar,
-  the glyph `i`.
+  when only legacy groups answered. The results page and the dashboard reports (`tools/web/k2report.js`, tones from
+  `docs/site/r/card.js`) draw it with no verdict cell: the word in grey, never green or red.
   A `PortCuts` skip ("port cuts without load": a USB-A port that cut its own 5 V twice in one row) is a plain Skip,
   not Noted: the row was not measured and nothing was advertised.
 
