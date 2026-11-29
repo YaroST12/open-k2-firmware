@@ -248,8 +248,8 @@ var K2Kit = (function () {
   var TWIN_SVIDS = { 0x8087: "INTEL/TB", 0xFF00: "PD SID", 0xFF01: "DISPLAYPORT", 0x5FC9: "UFCS" };   // pd_vdm.cpp kSvids, then the vendors
   function pdoRange(p) { return p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V"; }
   function pdoAmps(p) { return p.type === "battery" || p.type === "avs" ? Math.floor((p.max_mw + 500) / 1000) + "W" : lvl(p.max_ma) + "A"; }
-  // A PDO word (source or sink) as a ResultGrid cell: volts or a range, the amps or watts in the bracket.
-  function pdoWordCell(w, verdict) { var p = sinkPdo(w); return { verdict: verdict || "none", label: pdoRange(p), current: pdoAmps(p) }; }
+  // A PDO word (source or sink), or a decoded PDO, as a ResultGrid cell: volts or a range, the amps or watts in the bracket.
+  function pdoWordCell(w, verdict) { var p = typeof w === "object" ? w : sinkPdo(w); return { verdict: verdict || "none", label: pdoRange(p), current: pdoAmps(p) }; }
   function twinLimWord(l) { return l === "charger" ? "charger" : l === "cable" ? "cable" : "device"; }
   // The list row's note: the prediction against the charger now on CC. pred null: no charger list; undefined: not read yet.
   function twinNote(pred) {

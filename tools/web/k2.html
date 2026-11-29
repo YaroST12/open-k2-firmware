@@ -4386,8 +4386,8 @@ var K2Kit = (function () {
   var TWIN_SVIDS = { 0x8087: "INTEL/TB", 0xFF00: "PD SID", 0xFF01: "DISPLAYPORT", 0x5FC9: "UFCS" };   // pd_vdm.cpp kSvids, then the vendors
   function pdoRange(p) { return p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V"; }
   function pdoAmps(p) { return p.type === "battery" || p.type === "avs" ? Math.floor((p.max_mw + 500) / 1000) + "W" : lvl(p.max_ma) + "A"; }
-  // A PDO word (source or sink) as a ResultGrid cell: volts or a range, the amps or watts in the bracket.
-  function pdoWordCell(w, verdict) { var p = sinkPdo(w); return { verdict: verdict || "none", label: pdoRange(p), current: pdoAmps(p) }; }
+  // A PDO word (source or sink), or a decoded PDO, as a ResultGrid cell: volts or a range, the amps or watts in the bracket.
+  function pdoWordCell(w, verdict) { var p = typeof w === "object" ? w : sinkPdo(w); return { verdict: verdict || "none", label: pdoRange(p), current: pdoAmps(p) }; }
   function twinLimWord(l) { return l === "charger" ? "charger" : l === "cable" ? "cable" : "device"; }
   // The list row's note: the prediction against the charger now on CC. pred null: no charger list; undefined: not read yet.
   function twinNote(pred) {
@@ -11437,10 +11437,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (l.length) l.pop();   // the top level is Max
     return l.concat([0]);
   }
+  // The cut being edited: the K2's own config once read, then the steppers' changes.
   function limDraft() {
-    if (!K.limDraft) K.limDraft = K.limCfg ? JSON.parse(JSON.stringify(K.limCfg)) : { fixed: { enabled: true, max_mv: 0, max_ma: 0 }, pps: { enabled: true, max_mv: 0, max_ma: 0 },
+    if (!K.limDraft && K.limCfg) K.limDraft = JSON.parse(JSON.stringify(K.limCfg));
+    return K.limDraft || { fixed: { enabled: true, max_mv: 0, max_ma: 0 }, pps: { enabled: true, max_mv: 0, max_ma: 0 },
                                                                                        avs: { enabled: true, max_mv: 0, max_ma: 0 }, limit_mw: 0, keep_cut: false };
-    return K.limDraft;
   }
   function limKindText(t) { return !t.enabled ? "Off" : (t.max_mv ? KK.lvl(t.max_mv) + "V" : "Max V") + " " + (t.max_ma ? KK.lvl(t.max_ma) + "A" : "Max A"); }
   function limWhyNot(d) {
@@ -11449,7 +11450,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return false;
   }
   function limStep(dir) {
-    var d = limDraft(), up = dir.slice(-1) === "+", k = dir.slice(3, -1), mv;
+    var d = K.limDraft = limDraft(), up = dir.slice(-1) === "+", k = dir.slice(3, -1), mv;
     var walk = function (list, v) { var i = list.indexOf(v); if (i < 0) i = list.length - 1; return list[Math.max(0, Math.min(list.length - 1, i + (up ? 1 : -1)))]; };
     if (k === "w") d.limit_mw = walk(LIM_W, d.limit_mw);
     else if (k === "fv") { mv = walk(limFixedLevels(), d.fixed.max_mv); d.fixed.max_mv = mv; }
@@ -11471,7 +11472,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var lines = [], put = function (label, cells) {   // up to 5 cells a line, then a label-less continuation (the K2's ResultGrid)
         for (var i = 0; i < cells.length; i += 5) lines.push({ label: i ? "" : label, section: !i && lines.length > 0, cells: cells.slice(i, i + 5) });
       };
-      put("Charger", p.map(function (o) { return KK.pdoWordCell(o.raw); }));
+      put("Charger", p.map(function (o) { return KK.pdoWordCell(o); }));
       put("Sent", s.forged.map(function (w) { return KK.pdoWordCell(w, "pass"); }));
       h += lines.length ? KK.resultGridHtml(lines) : '<div class="k-hint">No charger offers yet</div>';
     }
