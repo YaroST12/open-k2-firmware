@@ -177,7 +177,7 @@ The worst blob is 4020 bits = 505 B. Forms 27 to 30 still read. Readers: `tools/
  in the same ring record (a Deep record is about 672 to
   692 B: two per flash sector against seven for a plain card). The 12 newest blocks are kept; an older card is carried forward without
   its block (`maintain()`), and a save retries without the block when the ring is full, so a block never costs a card. The remote
-  card read (`GET`) stays the 250 B payload. The sweep data is taken at run end, while it is still in RAM. `render_json(card, deep, out)`
+  card read (`GET`) stays the 250 B payload; CARDS op 7 reads the Deep block in 48 B chunks (`k2_remote.py cards deep <id>`). The sweep data is taken at run end, while it is still in RAM. `render_json(card, deep, out)`
   (`report_card_json.hpp`) appends `"deep":"<base64url of the blob>"` for the export path that holds the block; the one-argument overload is unchanged.
 - **The page** (`docs/site/r/`) adds a "Deep run details" section after the protocol sections: the spec summary (pass / fail / skip
   counts, each failing check with its worst value and where, the unverified checks, the skip reasons), the SVOOC ceiling, and per swept
