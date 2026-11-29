@@ -88,7 +88,7 @@ void test_idle_without_a_result() {
     reset();
     Ui &ui = open_page();
     CHECK_EQ(int(ui.menu()), int(Menu::LoopProbe));
-    CHECK_STR(footer(ui).c_str(), "Cable into own HID port");
+    CHECK_STR(footer(ui).c_str(), "");                        // the START cell names the cable (no idle line)
     CHECK_STR(ok_short(ui).c_str(), "Start");
     CHECK_STR(ok_long(ui).c_str(), "");                       // nothing to share yet
     CHECK_STR(back(ui).c_str(), "Back");

@@ -2020,14 +2020,14 @@ void TriggerPage::paint_main(uint32_t now_ms) {
             footer = K2_P("Choose offered voltage");
         }
     } else if (stage == trig::Stage::Review) {
-        footer = model_.needs_confirm() ? (model_.armed() ? K2_P("Above 5V! Send again") : K2_P("Above 5V: send twice")) : K2_P("Ready to send");
+        footer = nullptr;   // the SEND cell says it all: "Above 5V: other port empty", then CONFIRM "Send again: 12.00V"
     } else {
         footer = run() == trig::Run::Negotiating ? K2_P("Requesting the voltage") : K2_P("VBUS 10s trace, 0-20V");
     }
     const bool unsafe = cleanup && release == trig::Release::State::Unsafe;
     const bool error = unsafe || refused_ != fc::Fail::None || !model_.available();
     const bool caution = cleanup || (model_.needs_confirm() && (stage == trig::Stage::Review || live));
-    if (error || (caution && stage != trig::Stage::Live))
+    if (footer && (error || (caution && stage != trig::Stage::Live)))
         ctx_.toast.show(error ? FooterTone::Error : FooterTone::Caution, footer, ctx_.now);
 }
 

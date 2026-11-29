@@ -84,7 +84,9 @@ private:
     bool host_view_ = false;
     uint32_t host_confirm_until_ = 0;
 #endif
-    Elem foot_;                                  // footer element cache (draw_footer_cached)
+    Elem foot_;                                  // footer element cache (draw_footer_cached): a caution, an error or a done
+    bool pill_ = false;                          // that pill is on screen
+    uint32_t toast_sig_ = 0;                     // the Info line last toasted (status_toast): once per change, then it times out
 };
 
 }  // namespace k2
