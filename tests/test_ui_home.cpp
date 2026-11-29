@@ -649,6 +649,21 @@ static void test_alarms() {
     CHECK_EQ(ink_logical(ui, 0, 0, 224, 194, kCaution), 0);
 }
 
+// PPS: the sink asks for its current and the source limits at it, so A at or just over the limit never alarms (2026-11-29).
+static void test_pps_current_never_alarms() {
+    Ui &ui = home_ui();
+    live_pd(false, 9100, 2950);                                         // 98 % of the APDO's 3 A, 27 W of 33 W
+    g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, 11000, 3000, 33000};
+    g_stub.contract.pos = 2; g_stub.contract.mv = 9100; g_stub.contract.op_ma = 2950; g_stub.contract.max_ma = 3000;
+    run(ui, 20);
+    CHECK_EQ(ink_logical(ui, kSubX[1], kSubTop, kSubW, kSubH, kCaution), 0);
+    CHECK_EQ(ink_logical(ui, 0, 0, 224, 194, kError), 0);
+    g_stub.pm.current_ma = 3050; g_stub.pm.power_mw = 9 * 3050;          // meter tolerance over the limit
+    run(ui, 20);
+    CHECK_EQ(ink_logical(ui, kSubX[1], kSubTop, kSubW, kSubH, kError), 0);
+    CHECK_EQ(ink_logical(ui, kSubX[1], kSubTop, kSubW, kSubH, kCaution), 0);
+}
+
 // The meter is missing: dashes and a red message.
 static void test_nometer_home() {
     Ui &ui = home_ui();
@@ -1050,6 +1065,7 @@ int main() {
     test_stale_home();
     test_stale_home_has_no_limit_suffix();
     test_alarms();
+    test_pps_current_never_alarms();
     test_nometer_home();
     test_nometer_grace();
     test_flow_arrow_geometry();

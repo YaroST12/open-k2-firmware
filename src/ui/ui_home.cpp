@@ -238,7 +238,8 @@ void HomePage::sample_values(Frame &f, uint32_t now_ms) {
     f.max[static_cast<int>(hm::Qty::A)] = f.proto.ma;
     if (live) {
         f.alarm[static_cast<int>(hm::Qty::W)] = hm::alarm_of(static_cast<uint32_t>(w_mw_), cmw);
-        f.alarm[static_cast<int>(hm::Qty::A)] = hm::alarm_of(static_cast<uint32_t>(a_ma_), f.proto.ma);
+        // PPS: the sink asks for its current and the source limits at it, so A at or near the limit is normal (user, 2026-11-29).
+        if (f.proto.kind != hm::ProtoKind::Pps) f.alarm[static_cast<int>(hm::Qty::A)] = hm::alarm_of(static_cast<uint32_t>(a_ma_), f.proto.ma);
     }
     if (f.mode == hm::Mode::NoMeter) {
         for (char (&h)[8] : f.text) { h[0] = h[1] = '-'; h[2] = 0; }
