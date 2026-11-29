@@ -379,10 +379,10 @@ static void test_charger_wizard_scenes() {
     for (unsigned i = 0; i < 10; ++i) { now += 100; wizard.tick(now); }
     shot("ct_results", kResults);
     move(1); press(Button::Ok); shot("ct_result_steps", kSteps);   // OK on the second unit line opens its steps
-    press(Button::Ok); shot("ct_result_detail", kDetail);
+    press(Button::Ok); shot("ct_result_toast", kSteps);   // OK on a step: its toast over the list (no Detail page)
     CHECK_EQ(g_stub.requests + g_stub.fc_starts + g_stub.scans + g_stub.lib_saves, 0);
     CHECK_EQ(g_stub.spoof_on, false);
-    wizard.set_rotation(1, now); shot("ct_detail_rot90", kDetail);
+    wizard.set_rotation(1, now); shot("ct_steps_rot90", kSteps);
     wizard.set_rotation(0, now);
     g_stub = old;
 }

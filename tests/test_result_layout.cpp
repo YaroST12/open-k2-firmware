@@ -1518,12 +1518,12 @@ static void test_svooc_ceiling_note_row() {
         CHECK_STR(chips(a, row_of(a, "SV cap")).c_str(), "aborted: off-script, <=11.1V, 10.9A 121W claimed");
         CHECK_EQ(s.cuts + a.cuts, 0u);
     }
-    {   // the ident of a Light / Medium run (no stage): its own row, beside the legacy rows' "detected"
+    {   // the ident byte is the shell's: no row of its own
         rl::OemNotes id;
         id.vooc_ident = "0xAC";
         rl::Layout v;
         rl::build(v, baseus(), id);
-        CHECK_STR(chips(v, row_of(v, "VOOC id")).c_str(), "0xAC");
+        CHECK_EQ(find(v, "VOOC id") == nullptr, true);
         CHECK_EQ(find(v, "SV cap") == nullptr, true);
         CHECK_EQ(v.cuts, 0u);
     }
@@ -1538,33 +1538,22 @@ static void test_svooc_ceiling_note_row() {
     CHECK_EQ(find(dense, "SV cap") != nullptr, true);
     CHECK_EQ(dense.cuts, 0u);
 }
-// The OPPO test's line (svooc_ceiling::format_oppo) is a passive fact row of the same section under "OPPO"; it carries the ceiling
-// words, so the "SV cap" row steps aside; the SVID row ("OPPO SVID ...") may stand beside it. The longest phrase (90 characters) wraps
-// whole, nothing is cut.
+// The OPPO test is a passive fact row of the same section: one word ("no auth"); the ceiling keeps its own "SV cap" row and the
+// SVID row ("OPPO SVID ...") may stand beside it. Nothing is cut.
 static void test_oppo_cable_note_row() {
     rl::OemNotes n;
-    n.oppo_cable = "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed";
+    n.oppo_cable = "no auth";
     n.svooc_cap = "stopped at 3.3s, <=11.0V, 10.9A 120W claimed";
     rl::Layout l;
     rl::build(l, baseus(), n);
-    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed");
-    CHECK_EQ(find(l, "SV cap") == nullptr, true);
+    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "no auth");
+    CHECK_EQ(find(l, "SV cap") != nullptr, true);
     CHECK_EQ(l.cuts, 0u);
-    n.oppo_cable = "cable presented, auth unanswered (65535), aborted: off-script, <=11.1V, 10.9A 121W claimed";   // 90 characters
     n.oppo_svid = true;
     n.vooc_ident = "0xAC";
     rl::Layout w;
     rl::build(w, baseus(), n);
-    {   // a grid cell paints 13 characters: no phrase token of the row may be longer, and none may be dropped
-        std::string all;
-        for (size_t r = 0; r < w.row_count; ++r) if (std::string(w.rows[r].label) == "OPPO" && std::string(chips(w, r)).find("cable") == 0) all = chips(w, r);
-        CHECK_STR(all.c_str(), "cable presented, auth unanswered (65535), aborted: off-script, <=11.1V, 10.9A 121W claimed");
-        CHECK_EQ(w.token_count + 20 <= rl::kMaxTokens, true);   // headroom: phrase() drops what no longer fits, silently
-        for (size_t r = 0; r < w.row_count; ++r)
-            for (unsigned i = w.rows[r].first; i < unsigned(w.rows[r].first) + w.rows[r].count; ++i)
-                if (std::string(w.rows[r].label) == "OPPO") CHECK_EQ(std::string(w.tokens[i].text).size() <= 13, true);
-    }
-    CHECK_EQ(find(w, "VOOC id") != nullptr, true);
+    CHECK_EQ(find(w, "VOOC id") == nullptr, true);
     CHECK_EQ(w.cuts, 0u);
     n.headers = false;
     rl::Layout dense;

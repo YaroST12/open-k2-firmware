@@ -103,9 +103,9 @@ constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
 // along), Legacy = every D+/D- family (OEM vendor modes + QC / UFCS), Vendor modes = the OEM D+/D- families only.
 constexpr const char* kPresetNames[kPresets] = {K2_P("All tests"), K2_P("PD only"), K2_P("Legacy only"), K2_P("Vendor modes")};
-// The 12 px note under the focused row (x28 .. 202, 29 chars).
-constexpr const char* kPresetNotes[kPresets] = {K2_P("Everything, QC Class B 20V"), K2_P("PD fixed, PPS, EPR, Xiaomi"),
-                                                K2_P("D+/D-: vendor modes, QC, UFCS"), K2_P("Huawei, Samsung, OPPO, vivo")};
+// The 12 px note under the focused row (x28 .. 202, 29 chars): the protocols the preset covers.
+constexpr const char* kPresetNotes[kPresets] = {K2_P("PD, QC, UFCS, vendor modes"), K2_P("PD fixed, PPS, EPR, Xiaomi"),
+                                                K2_P("QC, UFCS, vendor modes"), K2_P("Huawei, Samsung, OPPO, vivo")};
 static_assert(all_fit_p(kPresetNotes, kLabelAdv, kit::kNoteMaxPx), "a preset note is wider than the row note");
 static_assert(all_fit_p(kPresetNames, kSmallAdvPx, 150), "a preset name is wider than its row");
 // The count is a byte (ev8 clamps at 255): its three digits fit beside the widest name.
@@ -220,6 +220,21 @@ bool measured_shown(const ct::Step& s) {
 // A caution by tracking (a passing sweep whose worst error passes the pass window, result_layout::deviates): the reason words, "off 450mV".
 void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
     b.put("off ").put_u32(result_layout::sweep_worst_mv(v, static_cast<uint8_t>(s.algorithm), s.pos)).put("mV");
+}
+// A verdict word in sentence case ("CAUTION" -> "Caution", "NOT OFFERED" -> "Not offered"): a note or a toast, never an upper-case head.
+void put_sentence(StrBufBase& b, const char* word) {
+    bool first = true;
+    strpack::for_chars(word, [&](char c) { b.put_char(first || c < 'A' || c > 'Z' ? c : char(c - 'A' + 'a')); first = false; });
+}
+// ": <reason>" behind a step's verdict word: the tracking deviation, the walk's caution, else the refusal or skip words (none for a pass).
+void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view) {
+    const bool listing = result_layout::noted(s), none = result_layout::never_offered(s);
+    char wk[28] = {};
+    if (result_layout::deviates(s, view)) { b.put(": "); put_off(b, view, s); return; }
+    if (ct::caution_text(s, wk)) { b.put(": ").put(wk); return; }
+    if (!result_layout::caution(s, view) && (listing || none || (s.verdict != ct::Verdict::Fail && s.verdict != ct::Verdict::Skip))) return;
+    const char* r = detail_name(s);
+    if (r && *r) b.put(": ").put(r);
 }
 // pass / fail / skip by verdict; a caution (a Pass that carries Reason::Folded, a voltage fold the sweep found, or a passing sweep
 // whose worst error passes 100 mV, result_layout::deviates) is its own count: neither a pass nor a fail. A Capped step stays a fail
@@ -1729,22 +1744,16 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Medium and Deep; nothing when it did not
     // run), and the VOOC family's ident the detection heard ("0xA8", every level)
     char svooc_note[svooc_ceiling::kCapChars] = {};
-    char oppo_note[svooc_ceiling::kOppoChars] = {};
-    char ident_note[6] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
                                     ev.svooc_vmax_mv, ev.svooc_stop_ms, ev.svooc_why};
-    if (svooc_ceiling::format_ident(ev.vooc_ident, ident_note)) oem.vooc_ident = ident_note;
     if (ev.svooc_end != 0) {
         svooc_ceiling::format_cap(sr, svooc_note);
         oem.svooc_cap = svooc_note;
     }
     // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
     // stage ran); a charger that never spoke VOOC reads as its skipped row alone. Facts, no verdict.
-    if (ev.oppo_cable && (ev.vooc_ident || ev.oppo_auth || ev.svooc_end != 0)) {
-        svooc_ceiling::format_oppo(ev.oppo_auth, sr, ev.svooc_end != 0, oppo_note);
-        oem.oppo_cable = oppo_note;
-    }
+    if (ev.oppo_cable && (ev.vooc_ident || ev.oppo_auth || ev.svooc_end != 0)) oem.oppo_cable = K2_P("no auth");   // one word; the count is the shell's
     // The VOOC family by its levels' watts: what the ceiling stage claimed of each (every level not tested without one)
     oem.vooc_watts = true;
     oem.vooc_claims = oem_watts::claims(oem_watts::Family::Vooc, sr);
@@ -1996,15 +2005,15 @@ ChargerTestSession::Proposal ChargerTestSession::proposal(ct::Input in) const {
 // ====================================================================================================================
 namespace {
 // ---- copy that is not a preset (every 12 px note fits the kit's 190 px note box; the assert below pins it)
-constexpr const char *kNoteCustom = K2_P("Choose families one by one"), *kNoteLast = K2_P("The run kept from last time"),
-                     *kNoteFamily = K2_P("Entries inside this family"), *kNoteXiaomi = K2_P("SVID 0x2717 auth, runs in PD"),
+// (a note stays only for a blocked reason, a needed action or a data value: no explainers on Custom..., Last results, a family)
+constexpr const char *kNoteXiaomi = K2_P("Runs in PD, nothing to toggle"),
                      *kNotePdFixed = K2_P("Fixed offers: SPR + EPR"), *kNotePps = K2_P("PPS + SPR/EPR AVS offers"),
                      *kNoteClassB = K2_P("20 V; Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V; needs UFCS"),
                      *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("5V handshake, not power"),
-                     *kNoteEntry = K2_P("One entry of this family"), *kNoteSweep = K2_P("Every 100mV, 1A; opt-in"),
+                     *kNoteSweep = K2_P("Every 100mV, 1A; opt-in"),
                      *kNoteSweep200 = K2_P("Every 200mV, 1A; opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV, 1A; opt-in");
-constexpr const char *kNotes[] = {kNoteCustom, kNoteLast, kNoteFamily, kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
-                                  kNoteUfcs, kNoteVivo, kNoteHs, kNoteEntry, kNoteSweep,
+constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
+                                  kNoteUfcs, kNoteVivo, kNoteHs, kNoteSweep,
                                   kNoteSweep200, kNoteSweepPhone, kNoteSweep20};
 // A deep sweep line's note names the step; the AVS sweep steps 100 mV (its Request quantum) at Phone and 20 mV.
 const char *sweep_note(ctsweep::Depth d, bool avs) {
@@ -2034,7 +2043,7 @@ const char *group_note(int fam, int row, A a) {
     case A::Ufcs: return kNoteUfcs;
     case A::Vivo: return kNoteVivo;
     case A::Vooc: case A::SuperVooc: case A::SuperVooc65: return kNoteHs;
-    default: return kNoteEntry;
+    default: return nullptr;
     }
 }
 // A Custom family row's box: 0 off, 1 part, 2 on. Xiaomi / Redmi follows the PD mask (its rows run in PD).
@@ -2103,8 +2112,6 @@ kit::OppRailSpec ChargerTestPage::opp_rail() const {
         return {rail::kResult, 0, 0, kit::OppTelemetry::Vaw};
     if (st == Stage::Steps)   // the strip's and the footer's name for the list
         return {rail::kSteps, 0, 0, kit::OppTelemetry::Vaw};
-    if (st == Stage::Detail)
-        return {rail::kDetail, 0, 0, kit::OppTelemetry::Vaw};
     return {rail::kTest, 0, 0, kit::OppTelemetry::Vaw};
 }
 
@@ -2209,36 +2216,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         f.put(K2_P("Picked: ")).put(pr ? kPresetNames[pr - 1] : K2_P("custom set"));
         return tone;
     }
-    case Stage::Custom: {
-        unsigned on = 0;
-        for (int n = fam_skip(); n < kFamilyCount; ++n) on += family_state(s_.options_.selected, n) != 0;
-        put_of(f, on, family_rows(), K2_P(" families on"));
-        return tone;
-    }
-    case Stage::Group: {
-        unsigned on = 0;
-        const int n = row_count();
-        for (int i = 0; i < n; ++i) {
-            if (sweep_row_shown(s_.family_, i, s_.sweep_points(), s_.avs_sweep_points())) {
-                on += sweep_kind_at(i, s_.sweep_points(), s_.avs_sweep_points()) == 1 ? s_.options_.avs_sweep : s_.options_.pps_sweep;
-                continue;
-            }
-            const uint32_t m = group_mask(s_.family_, i, algorithm_at(i));
-            on += (s_.options_.selected & m) == m;
-        }
-        put_of(f, on, static_cast<unsigned>(n), K2_P(" entries on"));
-        return tone;
-    }
-    case Stage::Cable: {
-        const auto sel = ctx_.cables.selected();
-        f.put(K2_P("Picked: "));
-        if (sel.kind == ctcable::Kind::Off) { msg = K2_P("no identity"); break; }
-        row_ = ctx_.cables.row(ctx_.cables.index_of(sel), CableIdentityList::View::CableStep);
-        const size_t room = kFooterCells - 8 - (row_.rating.empty() ? 0 : row_.rating.size() + 1);
-        f.put(row_.text.view().substr(0, room));
-        if (!row_.rating.empty()) f.put_char(' ').put(row_.rating);
-        return tone;
-    }
     case Stage::Review: {
         const auto in = input(ctx_.now);
         if (s_.summary_.refusal != ct::Reason::None) {
@@ -2276,65 +2253,11 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         put_of(f, i, n, "");
         return tone;
     }
-    case Stage::Results: {
-        if (s_.selection_ >= delta_row()) { msg = K2_P("Compare with the last card"); break; }
-        const size_t r_idx = lines_[static_cast<size_t>(s_.selection_)].row();
-        const auto &row = layout_.rows[r_idx];
-        const char *lbl = result_layout::row_label(layout_, r_idx);
-        if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 2) { f.put(kLinesOpenFooter); return FooterTone::Caution; }
-        if (row.kind == result_layout::CompactKind::Collapsed && row.mv == 3) { f.put(kNotOfferedFooter); return FooterTone::Info; }
-        if (row.kind == result_layout::CompactKind::Collapsed) {   // the counts its Steps page lists
-            const auto pick = result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps());
-            return put_counts(f, lbl, counts(s_.runner_, nullptr, -1, &pick));
-        }
-        if (row.kind == result_layout::CompactKind::Header || row.kind == result_layout::CompactKind::Fact) {
-            f.put(lbl).put(K2_P(": see steps"));
-            return tone;
-        }
-        if (row.kind == result_layout::CompactKind::Levels) {
-            f.put(result_layout::levels_footer(row, lbl).view());
-            return tone;
-        }
-        if (row.kind == result_layout::CompactKind::Pd) {   // a PD line: its own steps, named by its kind ("PPS: ", "PD: ")
-            result_layout::RowTokens rt;
-            result_layout::row_tokens(layout_, r_idx, s_.runner_.steps(), s_.runner_.sweep_view(), rt);
-            const auto pick = result_layout::line_pick(rt, lines_[static_cast<size_t>(s_.selection_)], s_.runner_.steps(), row.mv & 1u);
-            const char *word = result_layout::line_word(pick, s_.runner_.steps());
-            if (pick.pos) {   // a range line: how far it reached
-                f.put(word).put(": ");
-                return range_footer(f, s_.runner_, result_layout::line_algorithm(pick, s_.runner_.steps()), pick.pos,
-                                    counts(s_.runner_, nullptr, -1, &pick));
-            }
-            return put_counts(f, word, counts(s_.runner_, nullptr, -1, &pick));
-        }
-        return put_counts(f, lbl, counts(s_.runner_, &row));
-    }
-    case Stage::Steps: {
-        const auto c = counts(s_.runner_, s_.picked(), s_.result_family_, s_.picked_line());
-        if (const auto *pl = s_.picked_line(); pl && pl->none) { f.put(kNotOfferedFooter); return FooterTone::Info; }   // as its Results row
-        if (s_.picked() || s_.picked_line()) return put_counts(f, s_.result_label_, c);
+    case Stage::Results:
+    case Stage::Steps:   // the storage state only (no cursor summaries: the counts are the page's)
         if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
         if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
-        const bool show_caution = !c.fail && c.caution;
-        f.put_u32(c.total).put(K2_P(" steps, ")).put_u32(show_caution ? c.caution : c.fail).put(show_caution ? K2_P(" caution") : K2_P(" failed"));
-        return c.fail || c.caution ? FooterTone::Caution : FooterTone::Info;
-    }
-    case Stage::Detail: {
-        const auto steps = s_.runner_.steps();
-        if (s_.detail_index_ >= 0 && static_cast<size_t>(s_.detail_index_) < steps.size()) {
-            const auto &st = steps[static_cast<size_t>(s_.detail_index_)];
-            if (st.reason == ct::Reason::StepResolution || st.reason == ct::Reason::ProgCheck) {
-                char wk[28] = {};
-                if (const size_t len = ct::caution_text(st, wk)) { f.put(std::string_view(wk, len)); return st.verdict == ct::Verdict::Pass ? FooterTone::Caution : FooterTone::Error; }
-            } else if (st.reason == ct::Reason::Folded) {
-                if (put_fold_footer(f, s_.runner_.sweep_view().apdo(uint8_t(st.algorithm), st.pos))) return FooterTone::Caution;
-            }
-            if (result_layout::is_lines_open(st)) { f.put(kLinesOpenFooter); return FooterTone::Caution; }
-            if (result_layout::is_no_answer(st)) { msg = trig::fail_long(fc::Fail(st.detail)); break; }
-        }
-        msg = K2_P("Kept until the next start");
-        break;
-    }
+        return tone;
     case Stage::Changes: f.put_u32(s_.delta_n_).put(K2_P(" changed, was run ")).put_u32(s_.delta_runs_); return tone;
     case Stage::Resume: {
         const auto w = resume_words(ctx_.now);
@@ -2380,11 +2303,9 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.text = K2_PSV("Custom...");
             out.text_color = custom ? kFocus : kText;
             out.chevron = true;
-            note = kNoteCustom;
         } else {
             out.text = K2_PSV("Last results");
             out.chevron = true;
-            note = kNoteLast;
         }
         break;
     case Stage::Custom: {
@@ -2403,7 +2324,6 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             note = kNoteXiaomi;
         } else {
             row_tail_.put_u32(entries(s_.options_.selected & kFamilies[fam])).put_char('/').put_u32(entries(kFamilies[fam]));
-            note = kNoteFamily;
         }
         break;
     }
@@ -2484,23 +2404,19 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         out.marker = kit::Marker::Verdict;
         const auto view = s_.runner_.sweep_view();
         out.state = static_cast<uint8_t>(vmap(s, view));
-        // The step's label; a mode the Xiaomi chain unlocked reads by its watts ("Mi 55W"), its before -> after is the Detail page's.
+        // The step's label; a mode the Xiaomi chain unlocked reads by its watts ("Mi 55W"), its before -> after is the step's toast.
         row_text_.put(step_label::label(s, si > 0 ? &steps[static_cast<size_t>(si) - 1] : nullptr).view());
         out.data = true;
         put_measured_v(row_tail_, out.tail_color, s, 1);
-        if (focused) {
-            const bool listing = result_layout::noted(s);   // a Light run's listing: LISTED / NOT RUN, no skip cause
-            const bool caution = result_layout::caution(s, view);   // a voltage fold (CAUTION: folds back) or a tracking deviation (off 450mV)
-            const bool none = result_layout::never_offered(s);   // NOT OFFERED, no skip cause behind it
-            row_note_.put(listing || caution || none ? result_layout::verdict_word(s, view) : ct::name(s.verdict));
-            char wk[28] = {};
-            const bool walk = ct::caution_text(s, wk) != 0;   // "CAUTION: steps 100mV, not 20mV": the whole note, so no PDO suffix behind it
-            if (result_layout::deviates(s, view)) { StrBuf<16> off; put_off(off, view, s); row_note_.put(": ").put(off.view()); }
-            else if (walk) row_note_.put(": ").put(wk);
-            else if (caution || (!listing && !none && (s.verdict == ct::Verdict::Fail || s.verdict == ct::Verdict::Skip))) row_note_.put(": ").put(detail_name(s));
-            // the PDO number only when the note keeps it whole: the reason words win
-            if (s.pos && !(walk && s.reason == ct::Reason::StepResolution) && text_cells(row_note_.view()) + 6 + (s.pos > 9) <= static_cast<int>(kit::kNoteMaxPx / kLabelAdv))
-                row_note_.put(K2_P(" PDO #")).put_u32(s.pos);
+        if (focused) {   // the verdict and its reason in sentence case ("Caution: overshoot +1", "Skip: no VCONN from source"); a plain pass has none
+            const bool listing = result_layout::noted(s), caution = result_layout::caution(s, view), none = result_layout::never_offered(s);
+            const bool plain = s.verdict == ct::Verdict::Pass && !caution && !listing && !none && !result_layout::deviates(s, view);
+            if (!plain && s.verdict != ct::Verdict::Pending && s.verdict != ct::Verdict::Running) {
+                put_sentence(row_note_, result_layout::verdict_word(s, view));
+                const size_t at = row_note_.size();
+                put_step_reason(row_note_, s, view);
+                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.put(K2_P(": not run"));
+            }
             out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
         }
         break;
@@ -2589,10 +2505,6 @@ constexpr kit::KvLayout kKv{kit::kBodyY, kit::kRowH, 6, nullptr, nullptr, 68, 17
 constexpr int16_t kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
 static_assert(kit::kBodyY + 5 * kit::kRowH <= kReviewRuleY && kReviewCellY + kReviewCellH <= kFooterY - 2,
               "Review: the table and START stack cleanly in 240 px");
-// The Detail table: under the verdict band (y 2..37), the value column at x76 (16 cells).
-constexpr kit::KvLayout kDet{44, kit::kRowH, 6, nullptr, nullptr, runlay::kDetailValueX, runlay::kDetailValueCells, Align::Left};
-constexpr kit::KvLayout kDetSmall{44, kit::kRowH, 6, nullptr, &kLabelFont, runlay::kDetailValueX, runlay::kDetailSmallCells, Align::Left};
-static_assert(pd::kEprFailNameCells <= runlay::kDetailSmallCells, "an EPR Enter_Failed reason (pd::epr_fail_name) is wider than the Detail Reason row");
 
 [[gnu::noinline]] void put_clip_n(char *dst, size_t cap, std::string_view s) {
     const size_t n = std::min<size_t>(s.size(), cap - 1);
@@ -3414,172 +3326,6 @@ void ChargerTestPage::paint_results() {
     draw_grid_slice(grid_, pbg);
 }
 
-// VBUS around the failed step, from the stored transition capture: min..max per column over the ~2 s window, the first PD
-// Accept in amber and the trigger (the failure) in red.
-void ChargerTestPage::draw_capture(const transcap::Meta &m) {
-    constexpr int16_t kTop = 167, kHeight = 26, kX = 6;
-    constexpr int kScale = 2;
-    draw_range_trace(ctx_.content, kX, kTop, static_cast<int>(transcap::kThumbCols), kScale, kHeight, m.thumb.lo.data(), m.thumb.hi.data(),
-                     m.thumb.accept_col, kCaution, m.thumb.trig_col, kError, kVolt, kBg);
-    StrBuf<40> cap;
-    cap.put(K2_P("Peak ")).put_fixed(m.thumb.vmax_mv, 2).put("V ").put(transcap::reason_name(m.reason));
-    char fitted[kFitBuf];
-    gfx_text(ctx_.content, kLabelFont, 6, kTop + kHeight + 1, fit_text(kLabelFont, cap.view(), 150, fitted), kDim, kBg);
-    if (m.thumb.accept_col != 0xFF) gfx_text(ctx_.content, kLabelFont, 160, kTop + kHeight + 1, K2_PSV("|Accept"), kCaution, kBg);
-}
-
-// The verdict band of a detail page (y22..57): the verdict's fill and glyph, the word (font 24; font 12 when `tight`) and `right` (font 12,
-// right-aligned to x218).
-static void draw_band(const Surface &c, kit::Verdict v, std::string_view word, bool tight, std::string_view right, bool label = false) {
-    const auto vs = kit::verdict_style(v);
-    const uint16_t fill = vs.filled ? vs.fill : kSurface;
-    gfx_fill(c, 0, 2, c.w, 36, fill);
-    kit::draw_verdict(c, 6, 10, 20, 20, v, {}, fill);
-    if (tight) gfx_text(c, kSmall, 32, 12, word, vs.ink, fill);
-    else gfx_text(c, kMid, 32, 8, word, vs.ink, fill);
-    const uint16_t ink = vs.ink == kDim || vs.ink == kFaint ? kText : vs.ink;
-    if (label) gfx_text(c, kLabelFont, static_cast<int16_t>(c.w - 6 - static_cast<int>(right.size()) * kLabelAdv), static_cast<int16_t>(12 + kSmall.ascent - kLabelFont.ascent), right, ink, fill);
-    else gfx_text(c, kSmall, static_cast<int16_t>(c.w - 6 - static_cast<int>(right.size()) * kSmallAdvPx), 12, right, ink, fill);
-}
-
-// One step's detail: a verdict band, then a fixed table (no scroll). A step with a stored capture gives its last two rows to the
-// VBUS trace; the Xiaomi chain row shows the chain and the modes it unlocked where the header rows would be.
-void ChargerTestPage::paint_detail() {
-    if (laid_) return;
-    const auto &steps = s_.runner_.steps();
-    if (s_.detail_index_ < 0 || static_cast<size_t>(s_.detail_index_) >= steps.size()) { laid_ = true; return; }
-    PaintBudget *const pbg = ctx_.budget;
-    const Surface &c = ctx_.content;
-    const auto &s = steps[static_cast<size_t>(s_.detail_index_)];
-    const auto &e = s_.runner_.evidence();
-    transcap::Meta cap;
-    const bool has_cap = transcap::find_stored(s_.runner_.run_id(), static_cast<uint16_t>(s_.detail_index_), cap);
-    const bool mi_chain = ct::is_mi_chain(s);
-
-    StrBuf<32> val;
-    if (detail_step_ == 0) {
-        if (pbg && !pbg->admit(static_cast<int>(c.w) * 36, true)) return;
-        const auto view = s_.runner_.sweep_view();
-        const kit::Verdict v = vmap(s, view);
-        val.put(step_label::label(s, s_.detail_index_ > 0 ? &steps[static_cast<size_t>(s_.detail_index_) - 1] : nullptr).view());
-        // The band word (LISTED / NOT RUN for a Light run's listing) and the step's name share the band: a long word (CAUTION) beside
-        // a long name (PPS 7.14->11V) would overlap, so the word drops to the small font then and the name keeps its whole text.
-        const std::string_view word = result_layout::verdict_word(s, view);
-        // word and name in 24 / 16 px; else the word in 16 px; else the name in 12 px too.
-        const int room_mid = c.w - 6 - 32 - 8 - text_width(kMid, word), room_small = c.w - 6 - 32 - 8 - text_width(kSmall, word);
-        const int name_w = static_cast<int>(val.view().size() * kSmallAdvPx);
-        const bool tight = name_w > room_mid, label = tight && name_w > room_small;
-        char buf[kFitBuf];
-        draw_band(c, v, word, tight, fit_data(label ? kLabelFont : kSmall, val.view(), tight ? room_small : room_mid, buf), label);
-        detail_step_ = 1;
-    }
-    while (detail_step_ >= 1 && detail_step_ <= 6) {
-        if (detail_step_ == 3 && mi_chain) {
-            if (pbg && !pbg->admit(3600, true)) return;
-            const auto modes = s_.runner_.mi_modes();
-            for (int n = 0; n < 4; ++n) {
-                StrBuf<40> line;
-                if (n == 0) line.put(K2_P("Auth ")).put(mi_unlock::chain_text(s.detail).view());
-                else if (n == 1 && mi_unlock::chain_done(s.detail)) {
-                    if (modes.empty()) line.put(K2_P("No new modes"));
-                    else line.put_u32(static_cast<uint32_t>(modes.size())).put(modes.size() == 1 ? K2_P(" mode unlocked") : K2_P(" modes unlocked"));
-                } else if (n >= 2 && static_cast<size_t>(n - 2) < modes.size()) line.put(mi_unlock::mode_text(modes[static_cast<size_t>(n - 2)]).view());
-                if (line.view().empty()) continue;
-                gfx_text(c, kLabelFont, 6, static_cast<int16_t>(116 + n * 18), line.view(), n == 0 ? kText : kDim, kBg);
-            }
-            detail_step_ = 7;
-            laid_ = true;
-            return;
-        }
-        if (detail_step_ == 5 && has_cap) {
-            if (pbg && !pbg->admit(4500, true)) return;
-            draw_capture(cap);
-            detail_step_ = 7;
-            laid_ = true;
-            return;
-        }
-        if (pbg && !pbg->admit(2800, true)) return;
-        val.clear();
-        std::string_view key, sv;
-        uint16_t col = kText;
-        bool use_val = true;
-        switch (detail_step_) {
-        case 1:
-            key = K2_PSV("Target");
-            if (s.mv) val.put_fixed(s.mv, 2).put("V ").put_u32(s.ma).put("mA");
-            else { val.put(K2_P("No request")); col = kDim; }
-            break;
-        case 2:
-            key = K2_PSV("Measured");
-            put_measured_v(val, col, s, 2);
-            break;
-        case 3:
-            if (is_capped(s)) {
-                key = K2_PSV("Reached");
-                val.put(result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).view());
-                col = kCaution;
-            } else {
-                key = K2_PSV("Window");
-                if (s.mv) val.put_fixed(s.mv * 95 / 100, 2).put_char('-').put_fixed(s.mv * 105 / 100, 2).put_char('V');
-                else { val.put("n/a"); col = kDim; }
-            }
-            break;
-        case 4: {
-            key = K2_PSV("Reason");
-            const bool deviates = result_layout::deviates(s, s_.runner_.sweep_view());
-            char pk[16] = {};
-            if (deviates) { put_off(val, s_.runner_.sweep_view(), s); sv = val.view(); }
-            else if (s.reason == ct::Reason::ProgCheck && ct::caution_text(s, pk)) { val.put(pk); sv = val.view(); }
-            else strpack::assign_sv(sv, detail_name(s));
-            if (sv.empty()) { sv = "none"; col = kDim; }
-            else if (s.verdict == ct::Verdict::Fail || deviates || result_layout::caution(s)) col = kCaution;
-            use_val = false;
-            break;
-        }
-        case 5:
-            if (ct::is_mi_mode(s)) {
-                key = K2_PSV("Before");
-                const auto* m = s_.runner_.mi_mode(s);
-                if (m && m->before) val.put(mi_unlock::mode_text({0, m->before, m->pos}, false, kDet.value_chars).view());
-                else { val.put(m ? K2_P("not listed") : K2_P("not kept")); col = kDim; }
-            } else if (const auto mode = step_label::ufcs_range(s); mode.len) {
-                key = "Mode";
-                val.put(mode.view());
-            } else {
-                key = K2_PSV("Header");
-                const auto clash = pd_version::conflict(run_version(e));
-                if (clash.len) { key = K2_PSV("Revision"); val.put(clash.view()); col = kCaution; }
-                else {
-                    val.put(pd::wire_revision_name(e.wire_rev));
-                    if (e.reported.valid) val.put(K2_P("  RMDO ")).put_u32(e.reported.rev_major).put_char('.').put_u32(e.reported.rev_minor);
-                }
-            }
-            break;
-        default:
-            if (ct::is_mi_mode(s)) {   // the offer the chain unlocked (the row's own PDO)
-                key = K2_PSV("After");
-                val.put(mi_unlock::mode_text({0, s.pdo, s.pos}, false, kDet.value_chars).view());
-                break;
-            }
-            key = K2_PSV("Scope");
-            sv = K2_PSV("Voltage hold");
-            use_val = false;
-            break;
-        }
-        if (use_val) sv = val.view();
-        // firmware words (a cut fails the host gate); a Reason past 16 cells reads in font 12, the step chip's rule
-        char rb[40];
-        if (detail_step_ == 4) sv = strpack::unpack(sv, rb);   // packed words count their decoded cells
-        const bool small = detail_step_ == 4 && text_cells(sv) > runlay::kDetailValueCells;
-        kit::kv_row(c, small ? kDetSmall : kDet, kit::kv_row_y(kDet, detail_step_ - 1), key, sv, col, detail_step_ == 4);
-        if (detail_step_ == 6) {
-            gfx_fill(c, 0, kit::kv_row_y(kDet, 6), c.w, 1, kRule);
-            laid_ = true;
-        }
-        detail_step_++;
-    }
-}
-
 void ChargerTestPage::paint_resume() {
     const Surface &c = ctx_.content;
     PaintBudget *const pbg = ctx_.budget;
@@ -3664,7 +3410,6 @@ void ChargerTestPage::update(uint32_t now) {
     case Stage::Waiting: paint_waiting(now); break;
     case Stage::Running: paint_running(now); break;
     case Stage::Results: paint_results(); break;
-    case Stage::Detail: paint_detail(); break;
     case Stage::Resume: paint_resume(); break;
     default: paint_list(); break;
     }
@@ -3678,8 +3423,8 @@ bool ChargerTestPage::on_event(Event e) {
     // Running shows the unit under test only: + and - have nothing to move (their strip cells are blank).
     if (s_.stage_ == Stage::Running && (e.button == Button::Plus || e.button == Button::Minus)) return true;
     const bool long_ok = e.press == Press::Long && e.button == Button::Ok;
-    // Long OK on the Results / Detail is Share: the run's report card as QR (a card exists once the run is saved).
-    if (long_ok && (s_.stage_ == Stage::Results || s_.stage_ == Stage::Detail) && !s_.runner_.busy() && s_.card_no_ != 0) {
+    // Long OK on the Results is Share: the run's report card as QR (a card exists once the run is saved).
+    if (long_ok && s_.stage_ == Stage::Results && !s_.runner_.busy() && s_.card_no_ != 0) {
         share_card();
         return true;
     }
@@ -3720,7 +3465,6 @@ bool ChargerTestPage::on_event(Event e) {
         case Stage::Review: set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected())); break;
         case Stage::Identity: case Stage::Ask: set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected())); break;   // retired, never entered
         case Stage::Steps: set_stage(Stage::Results, results_row_); break;
-        case Stage::Detail: set_stage(Stage::Steps, s_.detail_row_); break;
         case Stage::Changes: set_stage(Stage::Results, delta_row()); break;
         default: set_stage(Stage::Algorithms, kPresetFirst); break;
         }
@@ -3734,7 +3478,6 @@ bool ChargerTestPage::on_event(Event e) {
             update(ctx_.now);
             return true;
         }
-        if (s_.stage_ == Stage::Detail) return true;
         const int dir = e.button == Button::Plus ? 1 : -1;
         if (s_.stage_ == Stage::Results) {   // the cursor steps unit by unit: a wrapped row's later lines are skipped (the PD block's lines are not)
             int i = s_.selection_ + dir;
@@ -3755,6 +3498,53 @@ bool ChargerTestPage::on_event(Event e) {
     if (e.button != Button::Ok) return false;
     ok_event();
     return true;
+}
+
+// OK on a Steps row: the step's reading against its window ("7.14V in 6.78-7.50V"), or why it has none ("Not run: no VCONN from
+// source", "Not offered by charger", a fold, a walk's caution), in the verdict's tone. At most kToastCells: a long reason drops its head.
+[[gnu::noinline]] static FooterTone step_toast(const ct::Runner& runner, size_t si, StrBuf<48>& t) {
+    const auto steps = runner.steps();
+    const auto& s = steps[si];
+    const auto view = runner.sweep_view();
+    const kit::Verdict v = vmap(s, view);
+    const FooterTone tone = v == kit::Verdict::Pass ? FooterTone::Ok : v == kit::Verdict::Partial ? FooterTone::Caution
+                          : v == kit::Verdict::Fail ? FooterTone::Error : FooterTone::Info;
+    t.clear();
+    char wk[28] = {};
+    if (result_layout::never_offered(s)) { t.put(kNotOfferedFooter); return FooterTone::Info; }
+    if (result_layout::is_lines_open(s)) { t.put(kLinesOpenFooter); return FooterTone::Caution; }
+    if (result_layout::is_no_answer(s)) { t.put(trig::fail_long(fc::Fail(s.detail))); return tone; }
+    if (s.reason == ct::Reason::Folded) {
+        const auto rw = view.apdo(uint8_t(s.algorithm), s.pos);
+        char nb[ctsweep::kFoldTextMax];
+        if (const size_t n = rw && rw->sum.points ? ctsweep::format_fold(rw->sum, nb) : 0) { t.put(std::string_view(nb, n)); return FooterTone::Caution; }
+    }
+    if (const size_t n = ct::caution_text(s, wk)) { t.put(std::string_view(wk, n)); return tone; }
+    if (result_layout::deviates(s, view)) { t.put(K2_P("Sweep ")); put_off(t, view, s); return FooterTone::Caution; }
+    if (is_capped(s)) { t.put(K2_P("Reached ")).put(result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).view()); return tone; }
+    if (ct::is_mi_chain(s)) { t.put(K2_P("Auth ")).put(mi_unlock::chain_text(s.detail).view()); return tone; }
+    if (result_layout::noted(s)) { put_sentence(t, result_layout::verdict_word(s, view)); return FooterTone::Info; }
+    const char* r = detail_name(s);
+    if (s.verdict == ct::Verdict::Skip || s.verdict == ct::Verdict::Pending) {
+        t.put(K2_P("Not run"));
+        if (r && *r) t.put(": ").put(r);
+    } else if (s.mv && measured_shown(s)) {
+        t.put_fixed(s.measured_mv, 2).put_char('V').put(s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
+        t.put_fixed(s.mv * 95 / 100, 2).put_char('-').put_fixed(s.mv * 105 / 100, 2).put_char('V');
+    } else {
+        put_sentence(t, result_layout::verdict_word(s, view));
+        if (s.verdict == ct::Verdict::Fail && r && *r) t.put(": ").put(r);
+    }
+    if (t.size() > static_cast<size_t>(kToastCells)) {   // the reason alone
+        const auto at = t.view().find(": ");
+        if (at != std::string_view::npos) {
+            StrBuf<48> rest;
+            rest.put(t.view().substr(at + 2));
+            t.clear();
+            t.put(rest.view());
+        }
+    }
+    return tone;
 }
 
 __attribute__((noinline)) void ChargerTestPage::ok_event() {
@@ -3854,14 +3644,14 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             }
         }
         break;
-    case Stage::Steps:
+    case Stage::Steps:   // the step's reading as a toast over the unit header (the Detail page is gone)
         if (const int index = step_index(s_.selection_); index >= 0) {
-            s_.detail_index_ = index;
-            s_.detail_row_ = s_.selection_;
-            set_stage(Stage::Detail);
+            StrBuf<48> t;
+            const FooterTone tone = step_toast(s_.runner_, static_cast<size_t>(index), t);
+            ctx_.toast.show(tone, t.view(), ctx_.now, kToastDefaultMs, true);
         }
         break;
-    case Stage::Detail: set_stage(Stage::Steps, s_.detail_row_); break;
+    case Stage::Detail: break;   // retired
     case Stage::Running: s_.freeze_facts(); set_stage(Stage::Results); break;
     case Stage::Resume: break;
     }
@@ -3887,8 +3677,7 @@ Strip ChargerTestPage::labels() const {
                : (s_.card_no_ != 0 ? sl::StepsShare : sl::Steps);
             break;
         case Stage::Changes: ok = sl::View; break;
-        case Stage::Steps: ok = sl::Open; break;
-        case Stage::Detail: ok = s_.card_no_ != 0 ? sl::StepsShare : sl::Steps; break;
+        case Stage::Steps: ok = sl::View; break;
         case Stage::Resume: ok = sl::Resume; break;
         case Stage::Running: ok = sl::View; break;
         default: break;   // Identity / Ask are retired
@@ -3896,7 +3685,7 @@ Strip ChargerTestPage::labels() const {
     }
     Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
     if (s_.stage_ != Stage::Running && s_.stage_ != Stage::Results) l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
-    if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Detail || s_.stage_ == Stage::Waiting ||
+    if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Waiting ||
         s_.stage_ == Stage::Running) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;
         l[Button::Plus] = sl::None;
@@ -3921,7 +3710,6 @@ void ChargerTestPage::invalidate() {
     bar_valid_ = false;
     hero_color_ = 0;
     clear_y_ = kFooterY;
-    detail_step_ = 0;
 }
 
 void ChargerTestPage::invalidate_for_capture() {

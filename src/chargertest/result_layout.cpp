@@ -834,9 +834,9 @@ namespace {
     if (vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(vendor, Tone::Dim, false); }
     if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase(K2_PSV("SVID 0x22D9 (discovery only)"), Tone::Dim, false); }
     if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
-    if (oem.vooc_ident) { b.begin(CompactKind::Fact, K2_PSV("VOOC id"), Tone::Dim, A::Count); b.phrase_cstr(oem.vooc_ident, Tone::Dim, false); }
+    // the VOOC ident byte is the shell's (vooc_ident stays in the evidence); OPPO reads one word, the ceiling its own row
     if (oem.oppo_cable) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase_cstr(oem.oppo_cable, Tone::Dim, false); }
-    else if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
+    if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 
 // The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that
