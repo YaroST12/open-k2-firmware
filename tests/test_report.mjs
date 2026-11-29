@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The shared report renderer (tools/web/k2report.js) and the browser history (tools/web/k2history.js) over real producer outputs:
+// every golden QR link (tests/fixtures/qrlink.tsv) through records.js and the renderer, the PSC2 gold blob, the compare rule, the
+// share text round trip, escaping of hostile names, the fingerprint twin and the idempotent history store.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+
+const require = createRequire(import.meta.url);
+const R = require("../tools/web/k2report.js");
+const H = require("../tools/web/k2history.js");
+const P = require("../tools/web/k2proto.js");
+const Rec = require("../docs/site/r/records.js");
+const rows = readFileSync(new URL("./fixtures/qrlink.tsv", import.meta.url), "utf8").split("\n").filter((l) => l && l[0] !== "#").map((l) => l.split("\t"));
+const link = (name) => rows.find((r) => r[0] === name)[3];
+const gold = () => { const h = readFileSync(new URL("./fixtures/pdspec/psc2_gold.hex", import.meta.url), "utf8").replace(/\s+/g, ""); return Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16))); };
+const clean = (html) => { assert.doesNotMatch(html, /undefined|NaN|\[object|>null</); return html; };
+
+test("every golden link renders at both widths without bad text", () => {
+  for (const r of rows) {
+    const rd = Rec.read(r[3]);
+    for (const n of [false, true]) {
+      const html = rd.kind === "card" ? R.cardReportHtml(rd.data, { tier: "qr", narrow: n }) : rd.kind === "pdspec" ? R.specReportHtml(rd.data, { tier: "qr", narrow: n }) : R.viewHtml(rd.view, n);
+      clean(html);
+      assert.ok(html.length > 200, r[0]);
+    }
+  }
+});
+
+test("PD Spec QR: 48 checks in 7 groups, each with its one-line why", () => {
+  const rd = Rec.read(link("pdspec_v3"));
+  const html = R.specReportHtml(rd.data, { tier: "qr" });
+  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 48);
+  for (const g of P.PDSPEC_TOOL_GROUPS) assert.ok(html.includes(">" + g + "<"), g);
+  for (const k of P.PDSPEC_TOOL_ORDER) { assert.ok(R.WHY[k], k); assert.ok(R.WHY[k].length <= 52, k); }
+  assert.match(html, /not in the QR/);
+  assert.doesNotMatch(html, /Transitions/);   // tier qr: what the record carries only
+});
+
+test("PD Spec blob (full tier): transitions, passes and timers", () => {
+  const d = P.decodePdSpecBlob(gold());
+  const html = clean(R.specReportHtml(d, { tier: "full", charger: "Bench <b>", curve: null }));
+  assert.match(html, /Transitions/);
+  assert.match(html, /Programmable passes/);
+  assert.match(html, /Hard Reset and detach/);
+  assert.match(html, /Bench &lt;b&gt;/);
+  assert.match(html, /No curve: the web was not attached/);
+});
+
+test("compare: changed above 5 % of the pass window, verdict flips and fail counts", () => {
+  const A = P.decodePdSpecBlob(gold()), B = P.decodePdSpecBlob(gold());
+  const c = B.checks.find((x) => x.key === "ps_rdy_time"), w = R.windowOf(c);
+  assert.ok(w > 0);
+  c.worst = A.checks.find((x) => x.key === "ps_rdy_time").worst + Math.floor(w * 0.04);
+  let r = R.compareChecks(A, B).find((x) => x.key === "ps_rdy_time");
+  assert.equal(r.moved, false);
+  c.worst = A.checks.find((x) => x.key === "ps_rdy_time").worst + Math.ceil(w * 0.06);
+  r = R.compareChecks(A, B).find((x) => x.key === "ps_rdy_time");
+  assert.equal(r.moved, true);
+  assert.equal(r.changed, true);
+  const same = R.compareChecks(A, P.decodePdSpecBlob(gold()));
+  assert.ok(same.every((x) => !x.changed));
+  assert.equal(R.windowOf({ kind: "range", lo: 10, hi: 30 }), 20);
+  assert.equal(R.windowOf({ kind: "max", lo: 0, hi: 1500 }), 1500);
+  assert.equal(R.windowOf({ kind: "range", lo: 4750, hi: 1000000 }), 4750);
+  clean(R.compareHtml(A, B, { narrow: true })); clean(R.compareHtml(A, B, {}));
+});
+
+test("share text: link, fragment, bare text and K2: frames all read back as the same record", () => {
+  for (const r of rows) {
+    const t = R.shareText(r[3]);
+    assert.ok(t, r[0]);
+    assert.deepEqual(Rec.read(t).data, Rec.read(r[3]).data, r[0]);
+    assert.equal(R.shareText(t), t);
+    assert.equal(R.shareText(R.linkFor(t, "https://example.org/r/#old")), t);
+    assert.deepEqual(Rec.read(R.linkFor(t)).data, Rec.read(r[3]).data);
+  }
+  assert.equal(R.shareText("https://example.org/r/"), null);
+  assert.equal(R.shareText("hello"), null);
+  assert.equal(R.shareText("  K2:PDS1:ABC\n K2:PDS1:DEF "), "K2:PDS1:ABC\nK2:PDS1:DEF");
+});
+
+test("hostile names are escaped everywhere they are drawn", async () => {
+  const evil = '<img src=x onerror="alert(1)">\'"&';
+  const st = new H.Store(H.memoryBackend());
+  const e = await st.save({ kind: "card", payload: "2c.AAAA", fp: "06D1B4D6", charger: evil, title: evil, summary: evil });
+  await st.rename(e.id, evil);
+  const html = R.historyHtml({ entries: await st.list(), picks: [e.id] }, {});
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;&#39;&quot;&amp;/);
+  const ed = R.historyHtml({ entries: await st.list() }, { editing: e.id, narrow: true });
+  assert.doesNotMatch(ed, /<img/);
+  const rd = Rec.read(link("fh22_full"));
+  rd.data.name = evil;
+  assert.doesNotMatch(R.cardReportHtml(rd.data, { tier: "qr" }), /<img/);
+  assert.doesNotMatch(R.specReportHtml(P.decodePdSpecBlob(gold()), { charger: evil }), /<img/);
+});
+
+test("history: idempotent save keeps the first time and the user's name; rename, remove, clear", async () => {
+  const st = new H.Store(H.memoryBackend());
+  const a = await st.save({ kind: "pdspec", payload: "1s.XYZ", summary: "1 pass" }, new Date("2026-11-01T10:00:00Z"));
+  assert.equal(a.fresh, true);
+  await st.rename(a.id, "  bench run\x07 ");
+  const b = await st.save({ kind: "pdspec", payload: "1s.XYZ", summary: "2 pass" }, new Date("2026-11-02T10:00:00Z"));
+  assert.equal(b.fresh, false);
+  assert.equal(b.id, a.id);
+  assert.equal(b.saved, "2026-11-01T10:00:00.000Z");
+  assert.equal(b.name, "bench run");
+  assert.equal((await st.list()).length, 1);
+  await st.save({ kind: "card", payload: "2c.Q", fp: "AAAA0001" });
+  assert.equal((await st.ofCharger(["AAAA0001", "BBBB0002"])).length, 1);
+  await st.remove(a.id);
+  assert.equal((await st.list()).length, 1);
+  await st.clear();
+  assert.equal((await st.list()).length, 0);
+  await assert.rejects(st.save({ kind: "card", payload: "" }));
+});
+
+test("history: a failing backend falls back to memory and the page keeps working", async () => {
+  const no = () => Promise.reject(new Error("quota"));
+  const st = new H.Store({ kind: "indexeddb", all: no, get: no, put: no, del: no, clear: no });
+  await st.save({ kind: "card", payload: "2c.Z" });
+  assert.equal(st.kind, "memory");
+  assert.equal((await st.list()).length, 1);
+});
+
+test("entryOf files a card and an offers record under their fingerprint, a PD Spec record unfiled", () => {
+  const card = Rec.read(link("fh22_full")), e = R.entryOf(card, R.shareText(link("fh22_full")));
+  assert.equal(e.fp, card.data.fp);
+  assert.equal(e.charger, "FH22 100W");
+  const ps = R.entryOf(Rec.read(link("pdspec_v3")), "x");
+  assert.equal(ps.fp, "");
+  const pc = Rec.read(link("pdcaps_spr")), pe = R.entryOf(pc, "x");
+  assert.equal(pe.fp, R.fingerprint(pc.data.pdos.map((p) => p.raw), pc.data.spec_rev));
+  const ch = R.chargersOf([{ ...e, saved: "2026-11-02" }, { ...ps, saved: "2026-11-03" }]);
+  assert.deepEqual(ch.map((c) => c.name), ["Unfiled", "FH22 100W"]);
+});
+
+test("fingerprint is FNV-1a over the PDO bytes and the revision, as report_card::fingerprint", () => {
+  let h = 2166136261;   // worked by hand from the offset basis: the bytes 2C 91 01 08 (PDO 5V 3A), then the revision 02
+  for (const b of [0x2C, 0x91, 0x01, 0x08, 0x02]) h = Math.imul((h ^ b) >>> 0, 16777619) >>> 0;
+  assert.equal(R.fingerprint([0x0801912C], 2), h.toString(16).toUpperCase().padStart(8, "0"));
+  assert.notEqual(R.fingerprint([0x0801912C], 2), R.fingerprint([0x0801912C], 1));
+  assert.equal(R.fingerprint([(0x0801912C ^ (1 << 25)) >>> 0], 2), R.fingerprint([0x0801912C], 2, true));
+});
+
+test("offers: every PDO decoded with its flags and raw word; R3.3 rule for AVS beside PPS", () => {
+  const words = [0x0801912C, 0x0002D12C, 0x0004B12C, 0x00164145, 0xC8DC325A, 0xC9A4323C, 0xE004B145];
+  const p = words.map(R.pdoDecode);
+  assert.deepEqual(p.map((x) => x.type), ["Fixed", "Fixed", "Fixed", "Fixed", "PPS", "PPS", "SPR AVS"]);
+  assert.equal(p[0].v + " " + p[0].a, "5V 3A");
+  assert.deepEqual(p[0].flags, ["Unconstrained"]);
+  assert.equal(p[3].a, "3.25A");
+  assert.deepEqual(p[4].flags, ["Power limited"]);
+  assert.equal(p[4].v, "5V-11V");
+  assert.equal(p[6].a, "3A / 3.25A");
+  assert.equal(R.pdpOf(p), 65);
+  const html = clean(R.offersHtml({ words, rev: 2, header: null }));
+  for (const w of words) assert.ok(html.includes(R.hex8(w)));
+  assert.equal(R.capsRules(p, null).find((r) => r.rule === "SPR AVS with PPS").r33, "pass");
+  clean(R.offersHtml({ words, rev: 2, narrow: true }));
+});
+
+test("RDO derived as pd_sink rdo_fixed / rdo_pps / rdo_avs", () => {
+  assert.equal(R.rdoDerived({ kind: "fixed", pos: 4, ma: 3250 }), ((4 << 28) | (3 << 24) | (325 << 10) | 325) >>> 0);
+  assert.equal(R.rdoDerived({ kind: "pps", pos: 6, mv: 21000, ma: 3000 }), ((6 << 28) | (3 << 24) | (1050 << 9) | 60) >>> 0);
+  assert.equal(R.rdoDerived({ kind: "avs", pos: 7, mv: 20000, ma: 3250 }), ((7 << 28) | (3 << 24) | (800 << 9) | 65) >>> 0);
+});
+
+test("charts: band, markers and the sample line", () => {
+  const svg = R.curveSvg({ samples: [[0, 15000], [50, 15010], [120, 19900], [300, 20050]], marks: [[0, "req"], [12, "acc"], [130, "rdy"]] }, { set_mv: 20000 });
+  assert.match(svg, /<polyline/);
+  assert.match(svg, /Accept 12\.0 ms/);
+  assert.match(svg, /PS_RDY 130\.0 ms/);
+});

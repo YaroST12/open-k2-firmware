@@ -9,6 +9,9 @@ k2.html must stay one self-contained file, so these are embedded verbatim:
   ctgrid.js   -> <script id="ctgrid">    the charger-test grid layout
   k2term.js   -> <script id="k2term">    the Terminal page logic
   k2kit.css   -> <style id="k2kit">      the kit's tokens and component styles
+  k2report.js / k2report.css / k2history.js -> <script id="k2report"> <style id="k2report"> <script id="k2history">
+                                         the report renderer, its styles and the browser history (shared with /r/)
+  docs/site/r/{vendors,deep,card,pdspec,records}.js -> <script id="r-...">  the QR record decoders of the results page
 tests/test_k2proto.mjs and tests/test_ctgrid.mjs fail when an embed drifts. Run via `make web-sync`.
 """
 import re
@@ -19,7 +22,10 @@ web = Path(__file__).resolve().parent
 html = web / "k2.html"
 EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
           ("script", "ctgrid", "ctgrid.js"), ("style", "k2kit", "k2kit.css"),
-          ("script", "k2term", "k2term.js"))
+          ("script", "k2term", "k2term.js"), ("script", "k2report", "k2report.js"), ("style", "k2report", "k2report.css"),
+          ("script", "k2history", "k2history.js"), ("script", "r-vendors", "../../docs/site/r/vendors.js"),
+          ("script", "r-deep", "../../docs/site/r/deep.js"), ("script", "r-card", "../../docs/site/r/card.js"),
+          ("script", "r-pdspec", "../../docs/site/r/pdspec.js"), ("script", "r-records", "../../docs/site/r/records.js"))
 text = new = html.read_text()
 for tag, ident, name in EMBEDS:
     src = (web / name).read_text()
