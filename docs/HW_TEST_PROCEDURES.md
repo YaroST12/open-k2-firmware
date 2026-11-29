@@ -139,8 +139,8 @@ classification and the non-charging procedures remain manual. UFCS is implemente
   evidence (3 A if unknown). This exception does not change fixed-PD, legacy, or EPR limits.
   For a nominal 20 V cable, measured VBUS up to 21 V is allowed for the fixed 20 V tolerance;
   fixed and legacy request targets remain capped at 20 V.
-  A valid, wire-observed PD3 passive-cable identity can establish a 30 V physical limit;
-  that does not satisfy the separate 50 V / 5 A EPR requirement.
+  A valid, wire-observed PD3 passive-cable identity establishes a 20 V physical limit (Max VBUS 01b / 10b, the deprecated
+  30 V / 40 V codes, read as 20 V); only 11b on an SVDM 2.x answer reads 50 V, with the separate 5 A EPR requirement.
   EPR/AVS use already available offers; the suite does not discover absent EPR capabilities.
 - QC2 tests 5/9/12 V (Class A rows; "QC2 Class B" (20 V row) and "QC3 Class B" (5/12/20/12/5 ramp) are in the default selection and run after them: a charger that stays at 12 V shows them as a neutral skip "Class A only (12 V max)", never a failure; a 20 V miss on a Class A charger is expected; a charger with no QC handshake at all shows QC2, QC3, QC3+ and both Class B units as a dim skip "no reply", never red). QC3 and QC3+ test 5/9/12/9/5 V with
   retargeting on the same handshake, proving both directions (QC3 spec range 3.6-12 V).
