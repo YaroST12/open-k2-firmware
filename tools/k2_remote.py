@@ -6119,7 +6119,7 @@ def _render(name, r):
         if k == "list":
             if not r["list"]:
                 return "no report cards"
-            return "\n".join(f"  {c['no']:4} {c['name'] or '(unnamed)':20} fp={c['fp']} {c['vid']:04X}:{c['pid']:04X} "
+            return "\n".join(f"  {c['no']:4} {report_card.title(c):27} fp={c['fp']} {c['vid']:04X}:{c['pid']:04X} "
                              f"{c.get('brand', ''):8} {str(c['pdp_w']) + 'W' if c.get('pdp_w') else '':5} runs={c['runs']}"
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)

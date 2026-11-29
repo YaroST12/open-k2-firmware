@@ -44,22 +44,38 @@ static rc::Card make_card(uint32_t fp, const char *name, uint16_t vid = 0, uint1
 }
 
 static void test_text() {
-    StrBuf<24> s;
+    // The title: the user's name; else the vendor (or VID:PID), the PDP and the card number; an old "VID xxxx" auto name is rebuilt.
+    StrBuf<32> s;
     rc::Card c = make_card(0x1A2B3C4D, "Anker 735");
     cards_title_text(c, s);
     CHECK_STR(s.view().data(), "Anker 735");
-    StrBuf<32> n;
     c = make_card(0x1A2B3C4D, nullptr, 0x0B05, 0x1234);
+    c.card_no = 3; c.id.pdp_w = 100;
+    const pd::VendorName vn = pd::vendor_find(0x0B05);
     s.clear(); cards_title_text(c, s);
-    CHECK_STR(s.view().data(), "0B05:1234");
-    c = make_card(0x1A2B3C4D, nullptr);
+    CHECK_STR(s.view().data(), ((vn.empty() ? std::string("0B05:1234") : std::string(vn.view())) + " 100W N3").c_str());
+    c.id.vid = 0x1D6B ^ 0x7FFF; c.id.pid = 0x0001;   // a VID with no vendor name: the ids
+    if (pd::vendor_find(c.id.vid).empty()) {
+        s.clear(); cards_title_text(c, s);
+        char want[32]; std::snprintf(want, sizeof want, "%04X:0001 100W N3", unsigned(c.id.vid));
+        CHECK_STR(s.view().data(), want);
+    }
+    c.id.vid = 0; c.id.pdp_w = 0;
     s.clear(); cards_title_text(c, s);
-    CHECK_STR(s.view().data(), "#1A2B3C4D");
+    CHECK_STR(s.view().data(), "Charger N3");
+    rc::set_name(c, "Baseus 65W"); c.name_auto = true; c.card_no = 12;   // an auto name keeps its words and gains the number
+    s.clear(); cards_title_text(c, s);
+    CHECK_STR(s.view().data(), "Baseus 65W N12");
+    rc::set_name(c, "VID 0B05 65W"); c.id.vid = 0x0B05; c.id.pid = 0x1234; c.id.pdp_w = 65;   // the old auto name: rebuilt
+    s.clear(); cards_title_text(c, s);
+    CHECK_STR(s.view().data(), ((vn.empty() ? std::string("0B05:1234") : std::string(vn.view())) + " 65W N12").c_str());
     c = make_card(0x1A2B3C4D, "A very long name 20ch");   // stored 20 characters long: the list row's name box holds it uncut
     s.clear(); cards_title_text(c, s);
     CHECK_EQ(int(s.view().size()), 20);
     CHECK_EQ(int(s.view().size() * kSmall.adv <= size_t(kit::kTailIconX0 - 4 - kit::kMarkX)), 1);
-    c.boots = 27;
+    c.name_auto = true; c.card_no = 65535;   // the longest title: a 20-character auto name and a five-digit number
+    s.clear(); cards_title_text(c, s);
+    CHECK_EQ(int(s.view().size()), 27);
 
     c = make_card(0x1A2B3C4D, nullptr, 0x0B05, 0x1234);
     StrBuf<32> t;
@@ -96,14 +112,19 @@ static void test_text() {
     bad.group[0] = {rc::GV::Fail, 0, 0, uint8_t(ct::Reason::Timeout)};
     cards_tail_icons(bad, nullptr, ic);
     CHECK_EQ(int(ic[0]), int(V::Fail));
+    // The list note: what passed of what ran, the test then the spec section.
     StrBuf<32> tn;
     cards_tally_note_text(fh, nullptr, tn);
-    CHECK_STR(tn.view().data(), "T 3P 0F 6S");                    // a caution counts as a pass; the 6 unanswered protocols are skips
+    CHECK_STR(tn.view().data(), "Test 3/3 pass");                 // a caution counts as a pass; the unanswered protocols did not run
+    const unsigned sn[3] = {30, 7, 4};
+    tn.clear(); cards_tally_note_text(fh, &sn, tn);
+    CHECK_STR(tn.view().data(), "Test 3/3 pass, spec 30/37");
+    tn.clear(); cards_tally_note_text(rc::Card{}, &sn, tn);
+    CHECK_STR(tn.view().data(), "Spec 30/37 pass");
     tn.clear(); cards_tally_note_text(rc::Card{}, nullptr, tn);
     CHECK_EQ(int(tn.view().size()), 0);
 
-    // A voltage fold on a range that failed nothing is a caution: the row says what it fell to, the sheet carries the word and the
-    // note in full (26 cells, under its key), the summary counts it with the amber rows.
+    // A voltage fold on a range that failed nothing is a caution: the row says what it fell to, the toast the whole note.
     rc::Card fold = cardfx::fh22_full();
     fold.sweep[0].fold_dv = 194;
     fold.sweep[0].fold_from_dv = 200;
@@ -116,26 +137,20 @@ static void test_text() {
     CHECK_EQ(int(fn.view().size()), 0);
     cards_tail_icons(fold, nullptr, ic);
     CHECK_EQ(int(ic[0]), int(V::Partial));
-    CardSheet sheet;
-    cards_sheet(fold, true, 0, sheet);
-    CHECK_STR(std::string(sheet.row[0].line[0]).c_str(), "Caution");
-    bool noted = false;
-    for (unsigned i = 0; i < sheet.n; ++i)
-        if (std::string_view(sheet.row[i].key) == "Note") {
-            noted = true;
-            CHECK_STR(std::string(sheet.row[i].line[0]).c_str(), "folds to 19.4V above 19.9V");
-            CHECK_EQ(int(sheet.row[i].lines), 1);
-            CHECK_EQ(int(sheet.row[i].below), 1);
-        }
-    CHECK_EQ(int(noted), 1);
-    CHECK_EQ(int(sheet.height() <= kFooterY - 60), 1);
-
-    // The PD row's cause: the reason when it fits 136 px, else "see detail" (the group screen has it in full; nothing is cut).
-    StrBuf<24> why;
-    cards_pd_why_text({rc::GV::Fail, 0, 0, uint8_t(ct::Reason::NoOffer), 0}, why);
-    CHECK_STR(why.view().data(), ct::name(ct::Reason::NoOffer));
-    why.clear(); cards_pd_why_text({rc::GV::Skip, 0, 0, uint8_t(ct::Reason::ShutOff), 0}, why);
-    CHECK_STR(why.view().data(), "see detail");
+    StrBuf<48> ts;
+    CHECK_EQ(int(cards_range_toast(fold, 0, ts)), int(FooterTone::Caution));
+    CHECK_STR(ts.view().data(), "Folds to 19.4V above 19.9V");
+    cards_range_toast(fh, 1, ts);
+    CHECK_STR(ts.view().data(), "Caps at 19.4V of 5-21V 5A");
+    cards_range_toast(c, 0, ts);
+    CHECK_STR(ts.view().data(), "Failed at 13V of 3.3-21V");
+    cards_range_toast(c, 1, ts);
+    CHECK_STR(ts.view().data(), "28V max of 15-28V");
+    cards_group_toast(c, 0, ts);
+    CHECK_STR(ts.view().data(), "Max 20V");
+    cards_group_toast(c, 2, ts);                                // QC3 never answered: the reason
+    CHECK_EQ(ts.view().empty(), false);
+    CHECK_EQ(ts.view()[0] >= 'A' && ts.view()[0] <= 'Z', true);
 
     StrBuf<8> am;
     cards_amps_text(3000, am); CHECK_STR(am.view().data(), "3A");
@@ -143,86 +158,35 @@ static void test_text() {
     am.clear(); cards_amps_text(4550, am); CHECK_STR(am.view().data(), "4.55A");
     am.clear(); cards_amps_text(0, am); CHECK_EQ(int(am.view().size()), 0);
 
-    // Fast-charge groups: the cell keeps the passing ceiling and the first failing target.
-    StrBuf<16> g;
-    cards_group_cell_text({rc::GV::Pass, 12000, 0, 0}, g); CHECK_STR(g.view().data(), "\x01" "12V");
-    g.clear(); cards_group_cell_text({rc::GV::Pass, 0, 0, 0}, g); CHECK_STR(g.view().data(), "\x01");
-    g.clear(); cards_group_cell_text({rc::GV::Pass, 0, uint8_t(k2::fc::Fail::Detected), 0}, g); CHECK_STR(g.view().data(), "\x01");     // detected: the same check as any pass
-    g.clear(); cards_group_cell_text({rc::GV::Pass, 0, uint8_t(k2::fc::Fail::NoVoltage), 0}, g); CHECK_STR(g.view().data(), "\x01");   // handshake ok too
-    g.clear(); cards_group_cell_text({rc::GV::Pass, 5000, 0, 0}, g); CHECK_STR(g.view().data(), "\x01" "5V only");
-    g.clear(); cards_group_cell_text({rc::GV::Fail, 12000, 8, 11, 20000}, g); CHECK_STR(g.view().data(), "12V\x02" "20V");
-    g.clear(); cards_group_cell_text({rc::GV::Fail, 5000, 7, 11, 9000}, g); CHECK_STR(g.view().data(), "5V\x02" "9V");
-    g.clear(); cards_group_cell_text({rc::GV::Fail, 12000, 8, 11, 0}, g); CHECK_STR(g.view().data(), "12V\x02");   // old card: no target
-    g.clear(); cards_group_cell_text({rc::GV::Fail, 0, 0, 12, 5000}, g); CHECK_STR(g.view().data(), "\x02" "5V");
-    g.clear(); cards_group_cell_text({rc::GV::Fail, 0, 0, 12, 0}, g); CHECK_STR(g.view().data(), "\x02");
-    g.clear(); cards_group_cell_text({rc::GV::Skip, 0, 0, 2, 0}, g); CHECK_STR(g.view().data(), "skip");
-    g.clear(); cards_group_max_text({rc::GV::Fail, 20000, 0, 11, 28000}, g); CHECK_STR(g.view().data(), "max 20V");
-    g.clear(); cards_group_fail_text({rc::GV::Fail, 20000, 0, 11, 28000}, g); CHECK_STR(g.view().data(), "\x02" "28V");
-
-    t.clear(); cards_handover_text(c, t);
-    CHECK_STR(t.view().data(), "fell back 3.2s");
-    c.handover = ct::HandoverOutcome::NotTried; c.handover_ds = 0;
-    t.clear(); cards_handover_text(c, t);
-    CHECK_STR(t.view().data(), "not tried");
-    c.handover = ct::HandoverOutcome::StayedPd; c.handover_ds = 125;
-    t.clear(); cards_handover_text(c, t);
-    CHECK_STR(t.view().data(), "stayed in PD 12.5s");
-
-    c.runs = 3;
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 3 boot 4 fw 0FF2C610");
-    CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);   // the line is a footer: 27 cells
-    c.resumed = 2;   // a run that went through power losses says so
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 3 boot 4 resumed 2");
-    c.runs = 99; c.boots = 99999; c.resumed = 16;   // the words shorten before anything is cut
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 99 boot 99999 r16");
-    c.runs = 3; c.boots = 4; c.resumed = 0;
-    c.cable.flags = rc::kCableSelfPowered;   // a run the charger itself powered says so, in place of the firmware
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 3 boot 4 self-powered");
-    c.resumed = 2;   // ...and keeps the resume count in what is left of the line
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 3 boot 4 self-pwr r2");
-    c.runs = 99; c.boots = 99999; c.resumed = 16;
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 99 boot 99999");
-    CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);
-    c.runs = 3; c.boots = 4; c.resumed = 0; c.cable.flags = 0;
-    c.cable.flags = rc::kCableReattach;   // the planned re-attach says so in place of the firmware, without a resume count
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 3 boot 4 re-attach");
-    CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);
-    c.runs = 99; c.boots = 99999;   // the words shorten before anything is cut
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 99 boot 99999 reatt");
-    c.runs = 3; c.boots = 4; c.cable.flags = 0;
-
-    // A card the charger was tested on again with the same result: how often and when it last was, the fullest form that fits.
-    c.times = 3; c.last_boots = 9;
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 3 boot 4 x3 b9");
-    CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);
-    c.runs = 99; c.boots = 99999; c.times = 99; c.last_boots = 9999; c.resumed = 16;
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 99 boot 99999 x99 r16");
-    CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);
-    c.runs = 255; c.times = 255; c.last_boots = 65535;
-    t.clear(); cards_stats_text(c, t);
-    CHECK_STR(t.view().data(), "run 255 boot 99999 x255");   // 25 cells: the resume count no longer fits
-    CHECK_EQ(t.view().size() <= static_cast<size_t>(kFooterCells), 1);
-    c.times = 1; c.last_boots = 0;
-    c.runs = 3; c.boots = 4; c.resumed = 0; c.cable.flags = 0;
+    // The head line: the rated power and the vendor (or the ids); no fingerprint.
+    t.clear(); c.id.pdp_w = 0; cards_id_text(c, t);
+    CHECK_STR(t.view().data(), vn.empty() ? "0B05:1234" : std::string(vn.view()).c_str());
+    c.id.pdp_w = 100;
     t.clear(); cards_id_text(c, t);
-    CHECK_STR(t.view().data(), "0B05:1234  fp 1A2B3C4D");
-    c.id.pdp_w = 65;   // the charger's rated power follows the VID:PID, and the line still fits
+    CHECK_STR(t.view().data(), (std::string("100W  ") + (vn.empty() ? "0B05:1234" : std::string(vn.view()))).c_str());
+    c.id.vid = c.id.pid = 0;
     t.clear(); cards_id_text(c, t);
-    CHECK_STR(t.view().data(), "0B05:1234  65W  fp 1A2B3C4D");
-    c.id.pdp_w = 255; c.id.vid = c.id.pid = 0;
+    CHECK_STR(t.view().data(), "100W");
+    c.id.pdp_w = 0;
     t.clear(); cards_id_text(c, t);
-    CHECK_STR(t.view().data(), "255W  fp 1A2B3C4D");
-    CHECK_EQ(t.view().size() <= 28, 1);
+    CHECK_STR(t.view().data(), "No PD identity");
+
+    // The notes: the handover (tried), then the facts the card has.
+    c = make_card(0x1A2B3C4D, nullptr);
+    CardNotes notes;
+    cards_notes(c, false, false, notes);
+    CHECK_EQ(int(notes.n), 1);
+    CHECK_EQ(int(notes.kind[0]), int(NoteKind::Handover));
+    cards_note_toast(c, NoteKind::Handover, {}, {}, ts);
+    CHECK_STR(ts.view().data(), "Back to 5V, link kept 3.2s");
+    cards_notes(c, true, true, notes);
+    CHECK_EQ(int(notes.n), 3);
+    CHECK_STR(std::string(cards_note_label(notes.kind[2])).c_str(), "Xiaomi");
+    cards_note_toast(c, NoteKind::Lists, {}, "65W 45W", ts);
+    CHECK_STR(ts.view().data(), "Lists 65W 45W");
+    c.handover = ct::HandoverOutcome::NotTried;
+    cards_notes(c, false, false, notes);
+    CHECK_EQ(int(notes.n), 0);
 }
 
 static Ui &open_cards(uint32_t t) {
@@ -268,15 +232,17 @@ static void test_page() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 40700);        // open "First"
     ui.tick(40750);
     CHECK_STR(label(ui, Button::Back), "Back");
-    CHECK_STR(label(ui, Button::Ok), "Open");                   // rows of the card are selectable
+    CHECK_STR(label(ui, Button::Ok), "View");                   // OK on a row raises its toast; long OK shares
     ui.on_button(Button::Plus, ButtonEvent::Short, 40760);      // focus the first range
-    ui.on_button(Button::Ok, ButtonEvent::Short, 40770);        // its detail sub-screen
+    ui.on_button(Button::Ok, ButtonEvent::Short, 40770);        // its toast, over the card head
+    {
+        StrBuf<48> want;
+        cards_range_toast(a, 0, want);
+        CHECK_STR(std::string(ui.context().toast.view()).c_str(), want.c_str());
+        CHECK_EQ(ui.context().toast.top, true);
+    }
     ui.tick(40775);
-    CHECK_STR(label(ui, Button::Back), "Back");
-    ui.on_button(Button::Back, ButtonEvent::Short, 40790);      // back to the card, same row
-    ui.tick(40795);
-    CHECK_STR(label(ui, Button::Back), "Back");
-    CHECK_STR(label(ui, Button::Ok), "Open");
+    CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));   // the card stays
     ui.on_button(Button::Minus, ButtonEvent::Short, 40800);     // focus up to the PD row
     ui.on_button(Button::Back, ButtonEvent::Short, 40850);      // back to the list, still in the tool
     ui.on_button(Button::Minus, ButtonEvent::Short, 40860);     // the list focus moves to "Second", which gets deleted
@@ -367,12 +333,12 @@ static void test_spec_text() {
     using V = kit::Verdict;
     StrBuf<32> s;
     cards_tally_note_text(c, &n, s);
-    CHECK_STR(s.view().data(), "T 4P 0F 2S  S 30P 2F 5S");   // make_card: PD, QC2, a range and a capped range count as passes; QC3 and AFC are skips
+    CHECK_STR(s.view().data(), "Test 4/4 pass, spec 30/32");   // make_card: PD, QC2, a range and a capped range passed; QC3 and AFC did not run
     const unsigned only[3] = {41, 0, 0};
     c = rc::Card{};
     CHECK_EQ(cards_has_test(c), false);
     s.clear(); cards_tally_note_text(c, &only, s);
-    CHECK_STR(s.view().data(), "S 41P 0F 0S");               // a missing section is left out
+    CHECK_STR(s.view().data(), "Spec 41/41 pass");           // a missing side is left out
     const unsigned worst[3] = {999, 999, 999};
     c = make_card(1, "x");
     s.clear(); cards_tally_note_text(c, &worst, s);
@@ -601,119 +567,88 @@ static void test_tools_hub_lists_cards() {
 // K2_DUMP=dir: the FH22 card (#18, from the golden fixtures) as the user sees it, 1:1 at rotation 3 (buttons at the bottom), into
 // dir/k2_cards_<name>.panel: the list, the open card, and the detail screen of its PD fixed row, a legacy row and a range row.
 // Not a check: the before/after renders of a layout change (tools/panel2png.py dir out --scale 2).
-// The detail sheet's wrap: whole words, at most kSheetLines lines; a text that cannot wrap says so (lines = 0) instead of being cut.
-static void test_sheet_wrap() {
-    std::string_view ln[3];
-    CHECK_EQ(cards_wrap("capped below target", 26, ln, 2), 1u);
-    CHECK_EQ(cards_wrap("aaaa bbbb cccc", 9, ln, 2), 2u);
-    CHECK_STR(std::string(ln[0]).c_str(), "aaaa bbbb");
-    CHECK_STR(std::string(ln[1]).c_str(), "cccc");
-    CHECK_EQ(cards_wrap("abcdefghijklmnopqrstuvwxyz0", 26, ln, 2), 0u);              // one word wider than the box
-    CHECK_EQ(cards_wrap("aaaaaaaaaa bbbbbbbbbb cccccccccc", 10, ln, 2), 0u);         // three lines where two are allowed
-}
-
-// Every group and range sheet over every reason, verdict and engine detail code the firmware can store: each row has its lines
-// (nothing was dropped as unwrappable) and the whole sheet stands above the footer (the last rows drop first, never overlap it).
-static void test_sheet_never_overflows() {
-    constexpr int kSheetRoom = kFooterY - 60;   // the surface bottom (no footer) minus the sheet top
-    auto check = [&](const rc::Card &c, bool range, unsigned idx) {
-        CardSheet s;
-        cards_sheet(c, range, idx, s);
-        CHECK_EQ(s.n > 0, true);
-        CHECK_EQ(s.height() <= kSheetRoom, true);
-        for (unsigned i = 0; i < s.n; ++i) {
-            CHECK_EQ(s.row[i].lines > 0 || s.row[i].verdict, true);
-            if (s.row[i].lines == 0 && !s.row[i].verdict) std::printf("sheet row %u (%s) has no lines: group/range %u %d\n", i, s.row[i].key, idx, int(range));
-        }
+// OK on a card row raises a toast: every group and range over every reason, verdict and engine detail code the firmware can store,
+// every handover outcome, Xiaomi chain and list count, reads whole in the toast (at most kToastCells, never empty).
+static void test_toasts_never_overflow() {
+    StrBuf<48> s;
+    auto fits = [&](const char *what, unsigned i) {
+        const bool ok = !s.view().empty() && s.size() <= unsigned(kToastCells);
+        if (!ok) std::printf("toast %s %u: '%s' (%u cells)\n", what, i, s.c_str(), unsigned(s.size()));
+        CHECK_EQ(ok, true);
     };
     for (unsigned g = 0; g < rc::kGroups; ++g)
         for (const rc::GV verdict : {rc::GV::Fail, rc::GV::Skip, rc::GV::Pass})
             for (unsigned why = 0; why <= unsigned(ct::Reason::Capped); ++why)
-                for (const unsigned detail : {0u, 1u, 5u, 40u, 127u, 128u, 140u, 200u, 255u})
-                    for (const uint16_t max_mv : {uint16_t(0), uint16_t(20000)}) {
-                        rc::Card c = cardfx::fh22_full();
-                        c.group[g] = {verdict, max_mv, uint8_t(detail), uint8_t(why), 9000};
-                        check(c, false, g);
-                    }
-    for (const rc::GV verdict : {rc::GV::Fail, rc::GV::Skip, rc::GV::Pass})   // the UFCS group with all four modes behind its cause rows
-        for (unsigned why = 0; why <= unsigned(ct::Reason::Capped); ++why)
-            for (const unsigned detail : {0u, 5u, 127u, 140u, 255u}) {
-                rc::Card c = cardfx::ufcs_modes();
-                c.ufcs[3] = {255, 511, 127};
-                c.group[unsigned(ct::Group::Ufcs)] = {verdict, 20000, uint8_t(detail), uint8_t(why), 9000};
-                check(c, false, unsigned(ct::Group::Ufcs));
-            }
+                for (unsigned detail = 0; detail < 256; ++detail)
+                    for (const uint16_t max_mv : {uint16_t(0), uint16_t(20000)})
+                        for (const uint16_t fail_mv : {uint16_t(0), uint16_t(9000), uint16_t(48000)}) {
+                            rc::Card c = cardfx::fh22_full();
+                            c.group[g] = {verdict, max_mv, uint8_t(detail), uint8_t(why), fail_mv};
+                            cards_group_toast(c, g, s);
+                            fits("group", g);
+                        }
+    for (const rc::GV verdict : {rc::GV::Fail, rc::GV::Skip, rc::GV::Pass}) {   // the UFCS modes: as many as fit
+        rc::Card c = cardfx::ufcs_modes();
+        c.ufcs[3] = {255, 511, 127};
+        c.group[unsigned(ct::Group::Ufcs)] = {verdict, 20000, 0, 0, 0};
+        cards_group_toast(c, unsigned(ct::Group::Ufcs), s);
+        fits("ufcs", 0);
+    }
     for (unsigned r = 0; r < 2; ++r)
-        for (const rc::GV pd : {rc::GV::Fail, rc::GV::Pass})
-            for (unsigned why = 0; why <= unsigned(ct::Reason::Capped); ++why) {
-                rc::Card c = cardfx::fh22_full();
-                c.group[0] = {pd, 12000, 0, uint8_t(why), 9000};
-                c.range[r].fail_dv = 100;
-                check(c, true, r);
-            }
+        for (const unsigned fail : {0u, 33u, 255u})
+            for (const unsigned mx : {0u, 194u, 255u})
+                for (const unsigned fold : {0u, 255u}) {
+                    rc::Card c = cardfx::fh22_full();
+                    c.range[r].fail_dv = uint16_t(fail);
+                    c.range[r].max_dv = uint16_t(mx);
+                    c.range[r].lo_dv = 33; c.range[r].hi_dv = 255; c.range[r].ma = 6250;
+                    c.sweep[r].fold_dv = uint16_t(fold); c.sweep[r].fold_from_dv = uint16_t(fold);
+                    cards_range_toast(c, r, s);
+                    fits("range", r);
+                }
+    for (unsigned o = 0; o <= unsigned(ct::HandoverOutcome::InContract); ++o)
+        for (const unsigned ds : {0u, 32u, 999u, 65535u}) {
+            rc::Card c = cardfx::fh22_full();
+            c.handover = ct::HandoverOutcome(o); c.handover_ds = uint16_t(ds);
+            cards_note_toast(c, NoteKind::Handover, {}, {}, s);
+            fits("handover", o);
+        }
+    rc::deep::MiSection m;
+    for (unsigned code = 1; code < 256; ++code) {
+        m.chain = uint8_t(code); m.n = 0;
+        cards_note_toast(rc::Card{}, NoteKind::Mi, m, {}, s);
+        fits("mi chain", code);
+    }
+    m.chain = mi_unlock::kCodeVerified;
+    for (unsigned n = 0; n <= unsigned(mi_unlock::kMaxModes); ++n) {
+        m.n = uint8_t(n);
+        for (unsigned i = 0; i < n; ++i) m.mode[i] = {0, 0xC9903278u, 200, 120, uint8_t(i % 2 ? ct::Verdict::Fail : ct::Verdict::Pass), 0};
+        cards_note_toast(rc::Card{}, NoteKind::Mi, m, {}, s);
+        fits("mi modes", n);
+    }
+    cards_note_toast(rc::Card{}, NoteKind::Lists, {}, "240W 240W 240W 240W", s);
+    fits("lists", 4);
+    cards_note_toast(rc::Card{}, NoteKind::Oppo, {}, {}, s);
+    fits("oppo", 0);
 }
 
-// The UFCS group's sheet of a v6 card lists the modes with their current ("Mode 1  3.3-5.5V 5A"), also for a pass; a card without
-// modes (before format 6, or a run that never reached UFCS) shows the volts alone. The widest mode text stays in the value box, and a
-// sheet that is already full of cause rows drops the last modes instead of overflowing the screen.
-static void test_sheet_ufcs_modes() {
-    constexpr unsigned kUfcs = unsigned(ct::Group::Ufcs);
-#define CHECK(x) CHECK_EQ(bool(x), true)
-    const rc::Card c = cardfx::ufcs_modes();
-    CHECK_EQ(rc::ufcs_modes(c), 3u);
-    CardSheet s;
-    cards_sheet(c, false, kUfcs, s);
-    std::string rows;
-    char kb[24];   // keys are packed
-    for (unsigned i = 0; i < s.n; ++i) rows += std::string(strpack::unpack(s.row[i].key, kb)) + "=" + std::string(s.row[i].line[0]) + ";";
-    CHECK(rows.find("Mode 1=3.3-5.5V 5A;Mode 2=5-11V 3A;Mode 3=5-20V 3A;") != std::string::npos);
-    CHECK(rows.find("Detail code") == std::string::npos);                         // a pass has no cause and no detail code
-
-    rc::Card old = c;                                                              // a v5 card: the modes are unknown
-    old.format = 5;
-    for (auto &m : old.ufcs) m = {};
-    CardSheet o;
-    cards_sheet(old, false, kUfcs, o);
-    for (unsigned i = 0; i < o.n; ++i) CHECK(!strpack::unpack(o.row[i].key, kb).starts_with("Mode"));
-
-    rc::Card wide = c;                                                             // the widest text each field can hold
-    wide.ufcs[0] = {255, 511, 127};
-    wide.ufcs[3] = {33, 55, 100};
-    CardSheet w;
-    cards_sheet(wide, false, kUfcs, w);
-    for (unsigned i = 0; i < w.n; ++i) CHECK(w.row[i].lines > 0 || w.row[i].verdict);
-    CHECK(rc::ufcs_modes(wide) == 4u);
-    CHECK_EQ(w.height() <= kFooterY - 60, true);
-
-    // The cause rows come before the modes; with all four modes and a failed group the last mode drops rather than overflowing.
-    rc::Card bad = wide;
-    bad.group[kUfcs] = {rc::GV::Fail, 9000, 127, uint8_t(ct::Reason::Capped), 12000};
-    CardSheet b;
-    cards_sheet(bad, false, kUfcs, b);
-    CHECK_EQ(b.height() <= kFooterY - 60, true);
-    CHECK(b.n <= unsigned(kSheetRows));
-    for (unsigned i = 0; i < b.n; ++i) CHECK(b.row[i].lines > 0 || b.row[i].verdict);
-#undef CHECK
-}
-
-// A Light card's sheet says "Advertised" for what the PD source lists (its PD group, a range with nothing measured) and "Detected"
-// for a legacy group that answered at 5 V; the same rows on a Medium card read Pass / No reply as before.
-static void test_sheet_light_words() {
+// The UFCS toast lists the modes the charger advertises, as many as fit; a Light card's rows say "Advertised" / "Detected".
+static void test_toast_words() {
+    StrBuf<48> s;
+    const rc::Card u = cardfx::ufcs_modes();
+    cards_group_toast(u, unsigned(ct::Group::Ufcs), s);
+    CHECK_STR(s.view().data(), "3.3-5.5V 5A, 5-11V 3A");
     rc::Card c = cardfx::fh22_full();
     c.level = ct::Level::Light;
     for (unsigned i = 0; i < c.n_ranges; ++i) { c.range[i].max_dv = 0; c.range[i].fail_dv = 0; }
-    c.group[0] = {rc::GV::Pass, 5000, 0, 0};
-    c.group[unsigned(ct::Group::Qc2)] = {rc::GV::Pass, 5000, 0, 0};
-    CardSheet s;
-    cards_sheet(c, false, 0, s);
-    CHECK_STR(std::string(s.row[0].line[0]).c_str(), "Advertised");
-    cards_sheet(c, true, 0, s);
-    CHECK_STR(std::string(s.row[0].line[0]).c_str(), "Advertised");
-    cards_sheet(c, false, unsigned(ct::Group::Qc2), s);
-    CHECK_STR(std::string(s.row[0].line[0]).c_str(), "Detected");
-    c.level = ct::Level::Medium;
-    cards_sheet(c, false, 0, s);
-    CHECK_STR(std::string(s.row[0].line[0]).c_str(), "Pass");
+    c.group[0] = {rc::GV::Pass, 0, 0, 0};
+    c.group[unsigned(ct::Group::Qc2)] = {rc::GV::Pass, 0, uint8_t(k2::fc::Fail::Detected), 0};
+    cards_group_toast(c, 0, s);
+    CHECK_STR(s.view().data(), "Advertised");
+    cards_range_toast(c, 0, s);
+    CHECK_STR(s.view().data(), "Advertised 9-20V 1A");
+    cards_group_toast(c, unsigned(ct::Group::Qc2), s);
+    CHECK_STR(s.view().data(), "Detected at 5V");
 }
 
 // Source lint for the cards page (2026-11-08: raw gfx_text calls and fit_data on firmware text let cuts through the gate):
@@ -741,44 +676,6 @@ static void test_cards_source_draws_firmware_text_through_checked_helpers() {
         }
     }
     std::fclose(f);
-}
-
-// The Xiaomi fact line of the open card, from the Xiaomi section of the card's stored block.
-static void test_mi_fact_text() {
-    namespace dp = rc::deep;
-    StrBuf<32> s;
-    dp::MiSection m;
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "");                                   // no section: no line
-    m.chain = mi_unlock::kCodeNoAnswer;
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "no answer");
-    m.chain = 8;                                                      // stalled at step 5
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "failed at step 5");
-    m.chain = mi_unlock::kCodeVerified;                               // b) FH22: done, nothing raised
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "done, no new modes");
-    m.n = 2;                                                          // a) 55 W passed, c) 66 W skipped by the cable
-    m.mode[0] = {0xC0DC323Cu, 0xC0DC3264u, 110, 100, uint8_t(ct::Verdict::Pass), 0};
-    m.mode[1] = {0, 0xC8DC3278u, 110, 120, uint8_t(ct::Verdict::Skip), uint8_t(ct::Reason::CableLimit)};
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "55W\x01 66W skip");
-    m.n = 4;                                                          // four modes: the skip words no longer fit, a dash
-    m.mode[2] = {0, 0xC8DC3278u, 200, 100, uint8_t(ct::Verdict::Skip), 0};
-    m.mode[3] = {0, 0xC8DC3278u, 200, 60, uint8_t(ct::Verdict::Fail), 0};
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "4: 1\x01 1\x02 2 skip");
-    CHECK_EQ(marked_width(kLabelFont, s.view()) <= 202 - 80, 1);
-    // the worst case: four tested modes at three-digit watts, every one a mark; the watts no longer fit, the counts do
-    for (unsigned i = 0; i < 4; ++i) m.mode[i] = {0, 0xC9903278u, 200, 120, uint8_t(i == 3 ? ct::Verdict::Fail : ct::Verdict::Pass), 0};
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "4 modes: 3\x01 1\x02");
-    CHECK_EQ(marked_width(kLabelFont, s.view()) <= 202 - 80, 1);
-    m.mode[2].verdict = uint8_t(ct::Verdict::Skip);
-    cards_mi_text(m, s);
-    CHECK_STR(s.view().data(), "4: 2\x01 1\x02 1 skip");
-    CHECK_EQ(marked_width(kLabelFont, s.view()) <= 202 - 80, 1);
 }
 
 // Rings off: the Report cards and Black Box pages say "Storage off" in every rotation (the truncation walk checks the copy);
@@ -953,6 +850,51 @@ static void test_card_from_a_list_mid_paint() {
     }
 }
 
+// The open card (no steps stored): OK on any row raises its toast over the card head, the last row is a NOTES row, and the frame after
+// the toast runs out is the frame before it, in rotation 0 and 3. OK on a PD SPEC row raises the check's toast.
+static void test_card_toasts_page() {
+    for (uint8_t rot : {uint8_t(0), uint8_t(3)}) {
+        g_stub = StubState();
+        stub_cards_reset();
+        rc::Card fh = cardfx::fh22_full();   // handover tried: a NOTES row
+        fh.handover = ct::HandoverOutcome::FellBack; fh.handover_ds = 32;
+        CHECK_EQ(int(rc::hw::put(fh)), int(rc::Err::Ok));
+        CHECK_EQ(int(rc::hw::put_spec(fh, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+        uint32_t t = 90000;
+        Ui &ui = open_cards(t);
+        ui.set_rotation(rot, t += 100);
+        if (ui.menu() != Menu::Cards) ui.push_menu(Menu::Cards, t += 100);
+        const auto calm = [&] { for (int i = 0; i < 64 && (i < 2 || ui.painting()); ++i) ui.tick(t += 100); };
+        calm();
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100); calm();
+        CardsPage &cp = *ui.cards_page();
+        CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Detail));
+        int rows = 0;
+        std::string last;
+        for (; rows < 40 && cp.mode() == CardsPage::Mode::Detail; ++rows) {
+            const std::vector<uint16_t> before(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+            ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+            last = std::string(ui.context().toast.view());
+            CHECK_EQ(last.empty(), false);
+            CHECK_EQ(ui.context().toast.top, true);
+            ui.tick(t += 50);
+            for (int i = 0; i < 40; ++i) ui.tick(t += 100);   // the toast runs out
+            calm();
+            CHECK_EQ(ui.context().toast.active(t), false);
+            const std::vector<uint16_t> after(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+            CHECK_EQ(after == before, true);
+            ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
+        }
+        CHECK_STR(last.c_str(), "Back to 5V, link kept 3.2s");       // the last row of the card: its NOTES row
+        CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Spec));        // then the PD SPEC section
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(ui.context().toast.len > 0, true);
+        CHECK_STR(label(ui, Button::Ok), "View");
+        calm();
+    }
+    stub_cards_reset();
+}
+
 static void test_dump_renders() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
@@ -1101,10 +1043,10 @@ static void test_dump_renders() {
 }
 
 // The cells of unit u, in order, as "label/verdict[/current]" joined by spaces (verdict: P pass, F fail, ~ partial, S skip, - none).
-static std::string grid_unit(const rc::Card &card, const CardGrid &g, int u) {
+static std::string grid_unit(const rc::Card &card, const CardGrid &g, int u, const CardNotes &notes = {}, const rc::deep::MiSection &mi = {}) {
     std::string s;
     UnitCells cells;
-    cards_unit_cells(card, false, u, 208, cells);
+    cards_unit_cells(card, notes, mi, u, 208, cells);
     for (int l = 0; l < g.lines; ++l) {
         if (g.line[l].unit != u) continue;
         for (int k = g.line[l].first; k < g.line[l].first + g.line[l].n; ++k) {
@@ -1122,13 +1064,15 @@ static std::string grid_unit(const rc::Card &card, const CardGrid &g, int u) {
 // The open card's grid: every cell a stored field, the CT's tones, never a pass the card does not hold.
 static void test_grid_cells() {
     CardGrid g;
-    const rc::Card mix = cardfx::grid_mix();
-    cards_grid(mix, false, 208, g);
-    CHECK_EQ(int(g.units), 8);   // PD, PPS, QC2, QC3, AFC, FCP, SCP, Notes
-    const char *labels[8] = {"PD", "PPS", "QC2", "QC3", "AFC", "FCP", "SCP", "Notes"};
-    for (int u = 0; u < 8; ++u) {
+    rc::Card mix = cardfx::grid_mix();
+    mix.handover = ct::HandoverOutcome::NotTried;
+    CardNotes none;
+    cards_grid(mix, none, {}, 208, g);
+    CHECK_EQ(int(g.units), 7);   // PD, PPS, QC2, QC3, AFC, FCP, SCP: no notes
+    const char *labels[7] = {"PD", "PPS", "QC2", "QC3", "AFC", "FCP", "SCP"};
+    for (int u = 0; u < 7; ++u) {
         char d[16];
-        CHECK_STR(std::string(strpack::unpack(cards_unit_label(mix, u), d)).c_str(), labels[u]);
+        CHECK_STR(std::string(strpack::unpack(cards_unit_label(mix, none, u), d)).c_str(), labels[u]);
     }
     // The failed fixed target and the EPR levels; the highest level that passed is 28 V (EPR), so no SPR top is stored.
     CHECK_STR(grid_unit(mix, g, 0).c_str(), "20V/F 28V/P 36V/S");
@@ -1136,25 +1080,32 @@ static void test_grid_cells() {
     CHECK_STR(grid_unit(mix, g, 2).c_str(), "12V/P");
     CHECK_STR(grid_unit(mix, g, 4).c_str(), "no reply/-");                  // AFC never answered: grey, its reason
     CHECK_STR(grid_unit(mix, g, 6).c_str(), "5V/P 9V/F");                   // SCP answered at 5 V, then failed 9 V
-    // Sections: PD opens, the legacy protocols open their own, Notes its own.
+    // Sections: PD opens, the legacy protocols open their own.
     CHECK_EQ(int(g.line[0].section), 1);
     CHECK_EQ(int(g.line[g.first_line(2)].section), 1);
     CHECK_EQ(int(g.line[g.first_line(3)].section), 0);
-    CHECK_EQ(int(g.line[g.first_line(7)].section), 1);
 
     // FH22: the capped PPS range says where it stopped; the AVS range passes; nothing red.
     const rc::Card fh = cardfx::fh22_full();
-    cards_grid(fh, false, 208, g);
+    cards_grid(fh, none, {}, 208, g);
     std::string all;
     for (int u = 0; u < g.units; ++u) all += grid_unit(fh, g, u) + "|";
     CHECK_EQ(all.find("/F") == std::string::npos, true);
-    // Every line's cells fit their boxes (the grid's S16 cell label, 2 px each side, the sweep mark's room).
-    for (const rc::Card *c : {&mix, &fh}) {
-        cards_grid(*c, true, 208, g);
+    // Every line's cells fit their boxes (the grid's S16 cell label, 2 px each side, the sweep mark's room), notes included.
+    rc::deep::MiSection mi;
+    mi.chain = mi_unlock::kCodeVerified; mi.n = 4;
+    for (unsigned i = 0; i < 4; ++i) mi.mode[i] = {0, 0xC9903278u, 200, 120, uint8_t(ct::Verdict::Pass), 0};
+    rc::Card noted = mix;
+    noted.handover = ct::HandoverOutcome::InContract;
+    noted.src_flags = uint8_t(rc::kSrcOppoSvid | (127u << 1));
+    for (const rc::Card *c : std::initializer_list<const rc::Card *>{&mix, &fh, &noted}) {
+        CardNotes notes;
+        cards_notes(*c, true, true, notes);
+        cards_grid(*c, notes, mi, 208, g, 4);
         for (int l = 0; l < g.lines; ++l) {
             const GridLine &ln = g.line[l];
             UnitCells cells;
-            const int n = cards_unit_cells(*c, true, ln.unit, 208, cells);
+            const int n = cards_unit_cells(*c, notes, mi, ln.unit, 208, cells, 4);
             CHECK_EQ(ln.n >= 1 && ln.first + ln.n <= n, true);
             for (int k = 0; k < ln.n; ++k) {
                 const Surface s{0, 0, 208, 200};
@@ -1168,32 +1119,39 @@ static void test_grid_cells() {
     }
 }
 
-// Notes: every fact keeps its own text (the OPPO note decodes into a slot the SCP note must not reuse), one row per counted note.
-static void test_notes_sheet() {
+// Notes: one row each under the NOTES heading, a word per row (the Xiaomi modes a cell each); the first note's line carries the heading.
+static void test_notes_rows() {
     rc::Card c = cardfx::grid_mix();
     c.src_flags = uint8_t(rc::kSrcOppoSvid | (45u << 1));   // OPPO SVID listed, SCP cap 2.25 A
     c.handover = ct::HandoverOutcome::FellBack; c.handover_ds = 32;
-    CardSheet sh;
-    cards_notes_sheet(c, "55W\x01", sh);
+    rc::deep::MiSection mi;
+    mi.chain = mi_unlock::kCodeVerified; mi.n = 2;
+    mi.mode[0] = {0xC0DC323Cu, 0xC0DC3264u, 110, 100, uint8_t(ct::Verdict::Pass), 0};
+    mi.mode[1] = {0, 0xC8DC3278u, 110, 120, uint8_t(ct::Verdict::Skip), uint8_t(ct::Reason::CableLimit)};
+    CardNotes notes;
+    cards_notes(c, true, true, notes);
+    CHECK_EQ(int(notes.n), 5);   // Handover, OPPO, SCP, Lists, Xiaomi
     CardGrid g;
-    cards_grid(c, true, 208, g);
+    cards_grid(c, notes, mi, 208, g, 3);
+    const int base = g.units - notes.n;
+    CHECK_EQ(int(g.line[g.first_line(base)].heading), 1);
+    CHECK_EQ(int(g.line[g.first_line(base)].section), 1);
+    CHECK_EQ(int(g.line[g.first_line(base + 1)].heading), 0);
+    CHECK_STR(grid_unit(c, g, base, notes, mi).c_str(), "clean/P");
+    CHECK_STR(grid_unit(c, g, base + 1, notes, mi).c_str(), "no auth/-");
+    CHECK_EQ(grid_unit(c, g, base + 2, notes, mi).find("2.25A") != std::string::npos, true);
+    CHECK_STR(grid_unit(c, g, base + 4, notes, mi).c_str(), "55W/P 66W/S");
     UnitCells cells;
-    cards_unit_cells(c, true, g.units - 1, 208, cells);
-    char want[16];
-    std::snprintf(want, sizeof want, "%u notes", sh.n);
-    CHECK_STR(cells[0].label, want);
-    CHECK_EQ(int(sh.n), 4);   // Handover, OPPO, SCP, Xiaomi
-    std::string all;
-    for (unsigned i = 0; i < sh.n; ++i) {
-        CHECK_EQ(sh.row[i].lines > 0, true);
-        for (unsigned k = 0; k < sh.row[i].lines; ++k) all += std::string(sh.row[i].line[k]) + "|";
-    }
-    CHECK_EQ(all.find("OPPO SVID") != std::string::npos, true);
-    CHECK_EQ(all.find("SCP cap") != std::string::npos, true);
-    CHECK_EQ(all.find("fell back") != std::string::npos, true);
+    cards_unit_cells(c, notes, mi, base + 3, 208, cells, 3);
+    CHECK_STR(cells[0].label, "3 lists");
+    StrBuf<48> s;
+    cards_note_toast(c, NoteKind::Scp, mi, {}, s);
+    CHECK_EQ(s.view().starts_with("SCP cap "), true);
+    cards_note_toast(c, NoteKind::Mi, mi, {}, s);
+    CHECK_STR(s.view().data(), "Xiaomi 55W pass, 66W skip");
 }
 
-// A charger with several lists: the Notes sheet names each list's power, the most first; one list has nothing to say.
+// A charger with several lists: the Lists note names each list's power, the most first; one list has nothing to say.
 static void test_lists_fact() {
     StrBuf<32> t;
     const uint16_t one[] = {65};
@@ -1202,22 +1160,9 @@ static void test_lists_fact() {
     const uint16_t three[] = {45, 100, 65};
     cards_lists_text(three, t);
     CHECK_STR(std::string(t.view()).c_str(), "100W 65W 45W");
-    rc::Card c = cardfx::grid_mix();
-    CardSheet sh;
-    cards_notes_sheet(c, "", sh, t.view());
-    bool seen = false;
-    for (unsigned i = 0; i < sh.n; ++i)
-        if (sh.row[i].line[0] == "100W 65W 45W") { seen = true; CHECK_EQ(sh.row[i].lines, 1); }   // the key is a packed string
-    CHECK_EQ(seen, true);
-    CardGrid g;
-    cards_grid(c, false, 208, g, true);
-    UnitCells cells;
-    cards_unit_cells(c, false, g.units - 1, 208, cells, true);
-    CardSheet plain;
-    cards_notes_sheet(c, "", plain);
-    char want[16];
-    std::snprintf(want, sizeof want, "%u notes", plain.n + 1);
-    CHECK_STR(cells[0].label, want);
+    StrBuf<48> s;
+    cards_note_toast(cardfx::grid_mix(), NoteKind::Lists, {}, t.view(), s);
+    CHECK_STR(s.view().data(), "Lists 100W 65W 45W");
 }
 
 // Delete on the device takes the shown list (the lead) only; the charger stays with its other list, and goes with its last.
@@ -1261,7 +1206,7 @@ static void test_delete_one_list() {
 int main() {
     test_delete_one_list();
     test_grid_cells();
-    test_notes_sheet();
+    test_notes_rows();
     test_lists_fact();
     test_text();
     test_spec_text();
@@ -1271,17 +1216,15 @@ int main() {
     test_spec_with_steps();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();
-    test_sheet_wrap();
-    test_sheet_never_overflows();
-    test_sheet_ufcs_modes();
-    test_sheet_light_words();
+    test_toasts_never_overflow();
+    test_toast_words();
     test_cards_source_draws_firmware_text_through_checked_helpers();
-    test_mi_fact_text();
     test_dump_renders();
     test_dump_delete();
     test_dump_tails("k2_tails");
     test_dump_lists("k2_lists");
     test_storage_off();
     test_card_from_a_list_mid_paint();
+    test_card_toasts_page();
     return test_report("test_ui_cards");
 }

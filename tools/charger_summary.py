@@ -384,7 +384,7 @@ def summarize_card(c):
     g = c["groups"]
     n = {k: sum(e["verdict"] == k for e in g.values()) for k in ("pass", "fail", "skip")}
     light = c.get("level") == "light"   # a Light run measured 5 V only: PD is "✓ advertised", a legacy group "detected"
-    out = [f"Card {c['no']} · {c['name'] or '(unnamed)'} · {c['pdos']} PDOs · {c['runs']} runs · "
+    out = [f"Card {c['no']} · {report_card.title(c)} · {c['pdos']} PDOs · {c['runs']} runs · "
            f"{c.get('brand', '')} {c['vid']:04X}:{c['pid']:04X}".strip()
            + (f" · {c['pdp_w']} W" if c.get("pdp_w") else "") + f" · fw {c['fw']}" + _card_spoof(c.get("cable")),
            f"{n['pass']} {'detected' if light else 'pass'}, {n['fail']} fail, {n['skip']} skip of {len(g)} groups · {c['state']}"

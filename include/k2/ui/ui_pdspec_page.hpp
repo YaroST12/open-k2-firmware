@@ -118,7 +118,7 @@ private:
     uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
     bool last_known_ = false;            // last_no_ was read (false: ask again, the first read or the arena was held)
     bool last_focus_ = false;            // Review: the row has the focus, not START
-    StrBuf<24> last_name_;               // that card's title
+    StrBuf<32> last_name_;               // that card's title
 
     Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)
     std::array<uint32_t, 9> sig_{};      // Review 0..2, Waiting 0..2, Running 0..8, Detail 0..3

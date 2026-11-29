@@ -320,7 +320,7 @@ void PdSpecPage::paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap) {
 }
 
 // The card of a stored section: its title (own frame: a Card is large; noinline keeps it off the paint's stack).
-[[gnu::noinline]] static bool last_title_of(uint16_t no, StrBuf<24> &out) {
+[[gnu::noinline]] static bool last_title_of(uint16_t no, StrBuf<32> &out) {
     report_card::Card card;
     if (!report_card::hw::get(no, card)) return false;
     cards_title_text(card, out);
@@ -334,7 +334,7 @@ void PdSpecPage::sync_last() {
     if (last_known_ && gen == last_gen_) return;
     uint16_t no = 0;
     if (!report_card::hw::last_spec(no)) return;
-    StrBuf<24> name;
+    StrBuf<32> name;
     if (no != 0 && !last_title_of(no, name)) return;   // the arena was taken between the two reads: ask again
     last_known_ = true;
     last_gen_ = gen;

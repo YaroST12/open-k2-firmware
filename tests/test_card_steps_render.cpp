@@ -91,8 +91,9 @@ int main() {
         CHECK_EQ(px_run == px_card, true);
     }
 
-    // 2. CardsPage opens the card in Detail and Group modes cleanly in rot 0 and rot 1.
-    for (uint8_t rot : {uint8_t(0), uint8_t(1)}) {
+    // 2. CardsPage opens the card cleanly; OK on a row raises its toast over the card head, and the frame after the toast is the
+    //    frame before it (the band under the pill repaints whole), in rot 0, 1 and 3.
+    for (uint8_t rot : {uint8_t(0), uint8_t(1), uint8_t(3)}) {
         static Ui ui;
         uint32_t t = 1000;
         ui.init(t); ui.set_rotation(rot, t); settle(ui, t);
@@ -100,7 +101,15 @@ int main() {
         ui.push_menu(Menu::Cards, t); settle(ui, t);
         ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; settle(ui, t);   // Mode::Detail
         ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; settle(ui, t);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; settle(ui, t);   // Mode::Group
+        const std::vector<uint16_t> before(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t);
+        CHECK_EQ(ui.context().toast.len > 0 && ui.context().toast.top, true);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        for (int i = 0; i < 80; ++i) { t += 100; ui.tick(t); }   // the toast runs out
+        settle(ui, t);
+        CHECK_EQ(ui.context().toast.active(t), false);
+        const std::vector<uint16_t> after(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+        CHECK_EQ(after == before, true);
     }
     stub_cards_reset();
     return test_report("card_steps_render");
