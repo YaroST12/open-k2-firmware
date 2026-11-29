@@ -6812,13 +6812,20 @@ static void test_start_after_a_finished_run_takes_its_contract_over() {
         ticks(ui, t, t + 1000);
         started_again(ui);
     }
-    { // a user's own trigger after the run (pd attach, then pd release) is not the run's: still refused, nothing started
+    { // a user's own trigger after the run (pd attach, then pd release): START takes the released 5 V contract over (user, 2026-11-29)
         Ui ui; uint32_t t = finished_spoof_run(ui);
         g_stub.run_left = false;                     // the driver clears the mark on a user Request
         CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
         ticks(ui, t, t + 1000);
-        CHECK_EQ(g_stub.ra_ons, 1); CHECK_EQ(g_stub.ra_on, false);
-        CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::Contract));
+        started_again(ui);
+    }
+    { // ... but a contract the user still holds is not START's: refused, nothing started
+        Ui ui; uint32_t t = finished_spoof_run(ui);
+        g_stub.run_left = false;
+        g_stub.sink.held = true;
+        ui.charger_test_start(false, t);             // refused at the remote's door or by the Ra mode: either way nothing runs
+        ticks(ui, t, t + 1000);
+        CHECK_EQ(g_stub.ra_on, false);
         CHECK_EQ(ui.charger_test_stage(), 4);
     }
 }

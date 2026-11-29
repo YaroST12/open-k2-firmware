@@ -1374,6 +1374,8 @@ bool ChargerTestSession::apply_cable(ctcable::Choice c) {
     if (applied) return true;   // the confirm window was dropped and START is pressed again: same identity, nothing to redo
     const bool live = live_attach(ctx_) && (!fusb302::ra_active() || dialog_ra_);   // sampled before the release: it may end the attach's bookkeeping
     release_run();
+    // A released 5 V contract is START's to take over, a user's own (pd attach, pd release) too (user, 2026-11-29). A held one is not.
+    if (pd::run_left_hold(fusb302::sink_status(), true)) fusb302::run_left_mark();
     if (emk_spoof::active() && !(ctx_.cables.armed() && ctx_.cables.armed_choice() == c)) ctx_.cables.disarm();
     if (!arm_cable(c)) return false;
     ra_live_ = ra_live_ || (live && dialog_ra_);
