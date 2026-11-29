@@ -98,7 +98,7 @@ static void test_text() {
     CHECK_EQ(int(ic[0]), int(V::Fail));
     StrBuf<32> tn;
     cards_tally_note_text(fh, nullptr, tn);
-    CHECK_STR(tn.view().data(), "T: 3/0/6");                    // a caution counts as a pass; the 6 unanswered protocols are skips
+    CHECK_STR(tn.view().data(), "T 3P 0F 6S");                    // a caution counts as a pass; the 6 unanswered protocols are skips
     tn.clear(); cards_tally_note_text(rc::Card{}, nullptr, tn);
     CHECK_EQ(int(tn.view().size()), 0);
 
@@ -348,12 +348,12 @@ static void test_spec_text() {
     using V = kit::Verdict;
     StrBuf<32> s;
     cards_tally_note_text(c, &n, s);
-    CHECK_STR(s.view().data(), "T: 4/0/2  S: 30/2/5");   // make_card: PD, QC2, a range and a capped range count as passes; QC3 and AFC are skips
+    CHECK_STR(s.view().data(), "T 4P 0F 2S  S 30P 2F 5S");   // make_card: PD, QC2, a range and a capped range count as passes; QC3 and AFC are skips
     const unsigned only[3] = {41, 0, 0};
     c = rc::Card{};
     CHECK_EQ(cards_has_test(c), false);
     s.clear(); cards_tally_note_text(c, &only, s);
-    CHECK_STR(s.view().data(), "S: 41/0/0");               // a missing section is left out
+    CHECK_STR(s.view().data(), "S 41P 0F 0S");               // a missing section is left out
     const unsigned worst[3] = {999, 999, 999};
     c = make_card(1, "x");
     s.clear(); cards_tally_note_text(c, &worst, s);

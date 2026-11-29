@@ -4811,7 +4811,7 @@ def render_pdspec(r):
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
             head += f", last start refused: {s['start']}"
-        out = (head + f"; families {s['families_text']}; pass {s['passes']} fail {s['fails']} skip {s['skips']}, "
+        out = (head + f"; families {s['families_text']}; {s['passes']}P {s['fails']}F {s['skips']}S, "
                f"score {s['score']} (0 = ideal), {s['elapsed_s']} s")
         if s["release_unconfirmed"]:
             out += "\nWARNING: the return to 5 V was not confirmed: unplug the charger"

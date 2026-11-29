@@ -72,8 +72,8 @@ static_assert(std::size(kFamNames) == 6, "one name per family");
 static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider than its cell");
 constexpr int16_t kRunNameX = 6, kRunItemX = 120, kRunClockX = 164, kRunY = 4, kRunBarY = 24;
 constexpr int16_t kRunTallyY = 30, kRunRuleY = 54, kRunLabelY = 60, kRunWordY = 76, kRunHeroY = 58, kRunHeroX = 186, kRunKvRuleY = 108;
-constexpr const char *kTallyWords[] = {"pass", "fail", "skip"};
-constexpr int16_t kTallyW = 69, kTallyNumX = 2, kTallyCellX = 22, kTallyCellW = 44, kTallyCellH = 20;
+constexpr const char *kTallyWords[] = {"P", "F", "S"};   // "25P 2F 18S": the number right against its letter cell (skip = S, as on the cards)
+constexpr int16_t kTallyW = 69, kTallyNumX = 2, kTallyCellX = 20, kTallyCellW = 16, kTallyCellH = 20;
 static_assert(3 * kTallyW <= 208, "the counters fit across 208 px");
 static_assert(all_fit_p(kTallyWords, kLabelAdv, kTallyCellW - 4), "a counter word is wider than its cell");
 constexpr kit::KvLayout kRunKv{kRunKvRuleY + 2, kit::kRowH, 6, nullptr, nullptr, 110, 12, Align::Right};
@@ -523,7 +523,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     for (int i = 0; i < 3; i++) {
         StrBuf<4> n;
         n.put_u32(tally_[static_cast<std::size_t>(i)]);
-        put_cell(c, kSmall, static_cast<int16_t>(i * kTallyW + kTallyNumX), static_cast<int16_t>(kRunTallyY + 4), 2, Align::Left,
+        put_cell(c, kSmall, static_cast<int16_t>(i * kTallyW + kTallyNumX), static_cast<int16_t>(kRunTallyY + 4), 2, Align::Right,
                  sig_[static_cast<std::size_t>(2 + i)], n.view(), kText, 2 * cell16, b);
     }
 
@@ -562,7 +562,7 @@ void PdSpecPage::paint_results() {
             const int16_t x = static_cast<int16_t>(i * kTallyW);
             StrBuf<4> n;
             n.put_u32(tally_[static_cast<std::size_t>(i)]);
-            gfx_text(c, kSmall, static_cast<int16_t>(x + kTallyNumX), static_cast<int16_t>(kResTallyY + 4), n.view(), kText, kBg);
+            gfx_text(c, kSmall, static_cast<int16_t>(x + kTallyNumX + (2 - static_cast<int>(n.view().size())) * kSmall.adv), static_cast<int16_t>(kResTallyY + 4), n.view(), kText, kBg);
             kit::draw_verdict(c, static_cast<int16_t>(x + kTallyCellX), static_cast<int16_t>(kResTallyY + 2), kTallyCellW, kTallyCellH, kLook[i],
                               kTallyWords[i], kBg);
         }

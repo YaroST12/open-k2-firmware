@@ -254,20 +254,20 @@ void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::uin
     }
 }
 
-// The focused row's note: "T: 5/0/0  S: 25/2/18" (pass/fail/skip; a missing section is left out). A caution counts as a pass.
+// The focused row's note: "T 5P 0F 0S  S 25P 2F 18S" (pass/fail/skip; a missing section is left out; at most 99 each, 28 cells). A caution counts as a pass.
 void cards_tally_note_text(const rc::Card &c, const unsigned (*spec)[3], StrBuf<32> &out) {
     const auto put3 = [&](const unsigned (&n)[3]) {
-        out.put_u32(std::min(n[0], 999u)).put_char('/').put_u32(std::min(n[1], 999u)).put_char('/').put_u32(std::min(n[2], 999u));
+        out.put_u32(std::min(n[0], 99u)).put("P ").put_u32(std::min(n[1], 99u)).put("F ").put_u32(std::min(n[2], 99u)).put_char('S');
     };
     if (cards_has_test(c)) {
         const tone::Counts t = tone::counts(c);
         const unsigned n[3] = {t.pass + t.partial, t.fail, t.grey};
-        out.put("T: ");
+        out.put("T ");
         put3(n);
     }
     if (spec) {
         if (out.view().size()) out.put("  ");
-        out.put("S: ");
+        out.put("S ");
         put3(*spec);
     }
 }
@@ -1187,7 +1187,7 @@ void CardsPage::paint_spec() {
     StrBuf<32> sub;
     sub.put(K2_P("PD SPEC  ")).put_u32(n[0]).put_char('P');
     if (n[1]) sub.put_char(' ').put_u32(n[1]).put_char('F');
-    if (n[2]) sub.put_char(' ').put_u32(n[2]).put("sk");
+    if (n[2]) sub.put_char(' ').put_u32(n[2]).put_char('S');
     paint_head(to_kit(spec_tone(cur_, cards_has_test(cur_), n)), t.view(), sub.view(), true, false);
     grid_.init(c, kDY, kFooterY, &CardsPage::spec_row_fn, this);   // every row dirty: the body was cleared
     paint_grid();

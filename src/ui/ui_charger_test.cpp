@@ -3284,23 +3284,14 @@ void ChargerTestPage::paint_results() {
         laid_ = true;
     }
     const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip - all.none};
-    static constexpr const char *kWords4[4] = {"pass", K2_P("caution"), "fail", "skip"};
+    static constexpr char kLetters4[4] = {'P', 'C', 'F', 'S'};   // "34P 3F 9S": a count and its letter, one style with the cards and PD Spec
     const uint16_t ink4[4] = {kOk, kCaution, kError, kDim};
     const int cols = all.caution ? 4 : 3, pitch = c.w / cols, chars = (pitch - 18) / kSmallAdvPx;   // the text ends 2 px short of the next cell's rule
-    // The words (pass / fail / skip) show for all three counts or for none: one of them too wide for its cell never leaves its
-    // neighbours spelled out (a caution run has four narrow cells and shows numbers only).
-    bool words = !all.caution;
-    for (int i = 0; words && i < cols; ++i) {
-        const int k = i < 1 ? i : i + 1;
-        StrBuf<12> t;
-        t.put_u32(n4[k]);
-        words = static_cast<int>(t.view().size() + 1 + std::strlen(kWords4[k])) <= chars;
-    }
     for (int i = 0; i < cols; ++i) {
         const int k = all.caution || i < 1 ? i : i + 1;   // without a caution the cell is skipped: pass, fail, skip
         StrBuf<12> t;
         t.put_u32(n4[k]);
-        if (words) t.put_char(' ').put(kWords4[k]);
+        t.put_char(kLetters4[k]);
         const unsigned cw = std::max<unsigned>(static_cast<unsigned>(chars), static_cast<unsigned>(t.view().size()));
         put_line(c, kSmall, static_cast<int16_t>(i * pitch + 16), 4, t.view(), ink4[k], cw, cell_sig_[i], false, false, &bg);
     }

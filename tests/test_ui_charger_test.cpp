@@ -1510,7 +1510,7 @@ static void test_depth_row_cycles_and_shows_on_review() {
     CHECK_EQ(ui.charger_test_selection() >> 28, 0u);                               // back to Medium
     CHECK_EQ(ui.charger_test_view().preview.runnable, medium);
 }
-static void test_results_counters_are_words() {
+static void test_results_counters_are_letters() {
     for (unsigned kind = 0; kind < 3; ++kind) {
         fixture();
         g_stub.caps.spec_rev = kind == 0 ? 1 : 2;
@@ -1523,10 +1523,10 @@ static void test_results_counters_are_words() {
         g_stub.pd_chatter = true;
         for (uint32_t t = 1500; t <= 120000; t += 100) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), 6);
-        // The counters strip (y 0..23, three 69 px columns) says the totals as words in the verdict colours: "0 pass  0 fail
-        // 4 skip", 16 px text at x = 16 + 69 * column after the verdict shape (the fail count stays kError even at 0).
+        // The counters strip (y 0..23, three 69 px columns) says the totals as a count and its letter in the verdict colours: "0P  0F
+        // 4S" (one style with the cards and PD Spec), 16 px text at x = 16 + 69 * column after the verdict shape (the fail count stays kError even at 0).
         const struct { int x; std::string_view text; uint16_t color; } words[] = {
-            {16, "0 pass", kOk}, {16 + 69, "0 fail", kError}, {16 + 138, "4 skip", kDim}};
+            {16, "0P", kOk}, {16 + 69, "0F", kError}, {16 + 138, "4S", kDim}};
         for (const auto& w : words) {
             check_text_at(kSmall, 4, w.text, w.color, kBg, w.x);
         }
@@ -1826,15 +1826,9 @@ static void test_not_offered_steps_are_not_counted_as_skips() {
     }
     CHECK_EQ(none > 0, true);   // the fixture has placeholders, or the check below proves nothing
     const unsigned n4[4] = {pass, caution, fail, skip};
-    const char* const words4[4] = {"pass", "caution", "fail", "skip"};
-    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols, chars = (pitch - 18) / kSmallAdvPx;
-    bool words = !caution;
-    for (int i = 0; words && i < cols; ++i) {
-        const int k = i < 1 ? i : i + 1;
-        words = int(std::to_string(n4[k]).size() + 1 + std::strlen(words4[k])) <= chars;
-    }
-    std::string want = std::to_string(skip);
-    if (words) want += " skip";
+    (void)n4;
+    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols;
+    const std::string want = std::to_string(skip) + "S";   // a count and its letter in every width
     check_text_at(kSmall, 4, want, kDim, kBg, (cols - 1) * pitch + 16);
 }
 // The family Steps pages of a source that offers fixed 5/9/15/20 V, two PPS ranges, SPR AVS and EPR fixed 28 V, behind a converter
@@ -7627,7 +7621,7 @@ int main() {
     test_selection_and_focus_rendering();
     test_long_ok_toggles_a_group();
     test_long_identity_rendering();
-    test_results_counters_are_words();
+    test_results_counters_are_letters();
     test_results_grid_rows_rail_and_footer();
     test_results_cells_are_flat_fills();
     test_a_capped_range_reads_amber_and_says_how_far_it_got();
