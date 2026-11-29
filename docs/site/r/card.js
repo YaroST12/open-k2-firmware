@@ -88,6 +88,7 @@ var K2Card = (function () {
   var QUALCOMM_VID = 0x05C6;
   var QC5_MIN_WATTS = 100;
   var MOTOROLA_VID = 0x22B8;
+  var SAMSUNG_VID = 0x04E8;
   var LENOVO_VID = 0x17EF;
   var GUARDS = ["unknown", "none", "cable", "direct"];
   var CABLE_KINDS = {0: "saved clone", 1: "EPR 50V 5A (built-in)", 2: "Xiaomi 6A (built-in)", 4: "OnePlus 100W (built-in)",
@@ -310,8 +311,10 @@ var K2Card = (function () {
           rec.deep = blob;
         }
         if (b.length * 8 - r.pos >= 24 && r.get(1)) {     // v14: the per-step block (u13 bit count + bits)
-          var snbits = r.get(13);
-          for (var si2 = 0; si2 < snbits; si2++) r.get(1);
+          var snbits = r.get(13), sblob = new Uint8Array(2 + ((snbits + 7) >> 3));
+          sblob[0] = snbits & 0xFF; sblob[1] = snbits >> 8;
+          for (var si2 = 0; si2 < snbits; si2++) sblob[2 + (si2 >> 3)] |= r.get(1) << (si2 & 7);
+          rec.steps = sblob;   // the blob CARDS op 5 returns (cardsteps.js decodes it)
         }
       }
     }
@@ -559,6 +562,7 @@ var K2Card = (function () {
     }
     var ma = function (r) { return r.max_ma || 0; };
     if ((vid === MOTOROLA_VID || vid === LENOVO_VID) && pps.some(function (r) { return ma(r) > 5000; })) return "Moto TurboPower";
+    if (vid !== SAMSUNG_VID) return "";   // a brand claim needs the brand's own VID
     if (pps.some(function (r) { return r.hi_mv >= 20000 && ma(r) >= 3000; })) return "Samsung SFC 3.0";
     if (pps.some(function (r) { return r.hi_mv >= 15000 && ma(r) >= 3000; }) ||
         (cableMa >= 5000 && pps.some(function (r) { return r.lo_mv > 0 && r.lo_mv <= 3300 && r.hi_mv >= 11000 && ma(r) >= 4050; }))) {
@@ -665,7 +669,7 @@ var K2Card = (function () {
       if (b[54]) card.pdp_w = b[54];
       if ((b[55] & 1) && name) card.name_auto = true;
     }
-    var label = qcLabel(card.vid, card.pdp_w || 0, ranges, fmt >= 5 && b.length >= V5_PAYLOAD ? u(b, 170, 2) : 0);
+    var label = qcLabel(card.vid, card.pdp_w || 0, ranges, fmt >= 5 && b.length >= V5_PAYLOAD ? u(b, 172, 2) : 0);   // the cable's max_ma
     if (label) card.qc = label;
     card.runs = u(b, 10, 2);
     card.boots = u(b, 12, 4);

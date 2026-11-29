@@ -440,7 +440,7 @@ def decode(b):
             card["pdp_w"] = b[54]
         if b[55] & 1 and name:
             card["name_auto"] = True
-    label = qc_label(card["vid"], card.get("pdp_w", 0), ranges, _u(b, 170, 2) if b[33] >= 5 and len(b) >= 178 else 0)
+    label = qc_label(card["vid"], card.get("pdp_w", 0), ranges, _u(b, 172, 2) if b[33] >= 5 and len(b) >= 178 else 0)   # the cable's max_ma
     if label:
         card["qc"] = label
     card.update({"runs": _u(b, 10, 2), "boots": _u(b, 12, 4), "uptime_s": _u(b, 16, 4)})
