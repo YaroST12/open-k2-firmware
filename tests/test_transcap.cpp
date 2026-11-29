@@ -461,6 +461,40 @@ static void test_persist_due_defers_while_scratch_is_held() {
     CHECK_COND(!persist_due(true, 7, 5000, 5000, kQuiet, kMax, false));
 }
 
+// F2/F1b: a capture names its owner and step; the charger test records over another row's finished capture only.
+static void test_tag_binds_a_capture_to_its_step() {
+    Tag t;
+    CHECK_EQ(int(t.tool()), int(Tool::Remote));
+    CHECK_EQ(t.step, 0xFFFF);
+    t = {7, 3, 11, 9000, 2, std::uint8_t(Tool::Charger)};
+    CHECK_EQ(t.is(Tool::Charger, 7, 3), true);
+    CHECK_EQ(t.is(Tool::Charger, 7, 4), false);
+    CHECK_EQ(t.is(Tool::Charger, 8, 3), false);
+    CHECK_EQ(t.is(Tool::PdSpec, 7, 3), false);
+    t.flags |= kTagHold;
+    CHECK_EQ(int(t.tool()), int(Tool::Charger));
+    // A row may record over: nothing, an armed ring, a finished capture of another row; never a kept one waiting for its write,
+    // nor one an event of this row froze.
+    CHECK_EQ(may_record_over(State::Off, false, 0, t, 7, 3), true);
+    CHECK_EQ(may_record_over(State::Armed, false, 0, t, 7, 3), true);
+    CHECK_EQ(may_record_over(State::Frozen, false, 0, t, 7, 4), true);
+    CHECK_EQ(may_record_over(State::Frozen, true, 5, t, 7, 4), true);
+    CHECK_EQ(may_record_over(State::Frozen, true, 0, t, 7, 4), false);
+    CHECK_EQ(may_record_over(State::Frozen, false, 0, t, 7, 3), false);
+    CHECK_EQ(may_record_over(State::Post, false, 0, t, 7, 4), false);
+    Tag p = t;
+    p.flags = std::uint8_t(Tool::PdSpec);
+    CHECK_EQ(may_record_over(State::Frozen, false, 0, p, 7, 3), true);
+}
+
+static void test_ends_early_only_for_a_hold_capture_already_frozen() {
+    Tag t{1, 2, 3, 9000, 2, std::uint8_t(Tool::Charger)};
+    CHECK_EQ(ends_early(t, State::Frozen), false);   // frozen by the failure's own event (a detach): it holds the failure
+    t.flags |= kTagHold;
+    CHECK_EQ(ends_early(t, State::Post), false);     // the failure came inside the hold-start window
+    CHECK_EQ(ends_early(t, State::Frozen), true);    // the window was over before the failure
+}
+
 int main() {
     dump_for_python();
     test_clear_zeroes_everything();
@@ -491,5 +525,7 @@ int main() {
     test_pacer_first_poll_after_reset_samples_at_once();
     test_persist_due_defers_while_scratch_is_held();
     test_unkept_frozen_is_only_a_finished_capture_nobody_waits_for();
+    test_tag_binds_a_capture_to_its_step();
+    test_ends_early_only_for_a_hold_capture_already_frozen();
     return test_report("test_transcap");
 }

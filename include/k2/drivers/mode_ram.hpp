@@ -53,6 +53,11 @@ private:
 bool claim(Tenant t);
 // Releases `t`'s claim (the region is zeroed first); false when `t` does not own it.
 bool release(Tenant t);
+// A tenant that can give the region up on demand (Trans holding a capture nobody waits to write) registers how: claim() by another
+// tenant asks it first. release() clears it.
+void set_yield(bool (*fn)());
+// True when `t` could claim the region now; a yielding owner gives it up for this (svooc_trig asks before it takes the RAM).
+bool claimable(Tenant t);
 // Who owns the region now (Tenant::None when free), so a buffer placed in one tenant's section is only
 // touched while that tenant owns the region.
 Tenant owner();

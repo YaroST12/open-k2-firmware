@@ -146,9 +146,58 @@ test("short payloads are FrameErrors", () => {
 test("decode fixed pdo", () => {
   const { head, pdo } = P.decodePdo(u8(1, 2, 2, 0, 1, 0x2C, 0x91, 0x01, 0x00, 0x88, 0x13, 0x88, 0x13,
     0xB8, 0x0B, 0x98, 0x3A, 0, 0));
-  assert.deepEqual(head, { valid: true, spec_rev: "PD3.x", num_pdos: 2, index: 0 });
+  assert.deepEqual(head, { valid: true, spec_rev: "PD3.x", num_pdos: 2, index: 0, pdp_w: null, pdp_src: null, epr_pdp_w: null, raw_header: null });
   assert.deepEqual(pdo, { type: "fixed", raw: 0x0001912C, min_mv: 5000, max_mv: 5000,
     max_ma: 3000, max_mw: 15000 });
+});
+
+test("pdo tail: PDP, its source, EPR PDP, header (1.4; same bytes as test_k2_remote.py)", () => {
+  let r = P.decodePdo(u8(1, 2, 2, 0, 1, 0x2C, 0x91, 0x01, 0x00, 0x88, 0x13, 0x88, 0x13, 0xB8, 0x0B, 0x98, 0x3A, 0, 0, 65, 1, 0, 0xA1, 0x21));
+  assert.deepEqual([r.head.pdp_w, r.head.pdp_src, r.head.epr_pdp_w, r.head.raw_header], [65, "sce", 0, 0x21A1]);
+  assert.equal(r.pdo.max_mw, 15000);
+  r = P.decodePdo(u8(1, 2, 0, 0, 45, 2, 0, 0x61, 0x11));
+  assert.equal(r.pdo, null);
+  assert.deepEqual([r.head.pdp_w, r.head.pdp_src, r.head.raw_header], [45, "derived", 0x1161]);
+});
+
+test("transcap status: 26 bytes old, 38 with the tag", () => {
+  const base = [3, 7, 0, 0x40, 0x06, 5, ...new Array(20).fill(0)];
+  let s = P.decodeTransCapStatus(Uint8Array.from(base));
+  assert.deepEqual([s.state, s.reason, s.samples, s.seq, s.tool], ["frozen", "voltage", 1600, null, null]);
+  s = P.decodeTransCapStatus(Uint8Array.from([...base, 0x34, 0x12, 0, 0, 6, 0, 9, 0, 2, 0x28, 0x23, 1 | 4 | 8]));
+  assert.deepEqual([s.run_id, s.step, s.seq, s.pos, s.mv, s.tool, s.hold, s.early, s.pass_row], [0x1234, 6, 9, 2, 9000, "charger-test", true, true, null]);
+  s = P.decodeTransCapStatus(Uint8Array.from([...base, 77, 0, 0, 0, 3, 0x80, 10, 0, 4, 0xF8, 0x2A, 2]));
+  assert.deepEqual([s.tool, s.pass_row, s.step & 0x7FFF], ["pd-spec", true, 3]);
+});
+
+test("transcap live read flags a re-arm (seq moved)", async () => {
+  const st = (seq) => [3, 7, 0, 0, 0, 0, ...new Array(20).fill(0), 0, 0, 0, 0, 0, 0, seq, 0, 0, 0, 0, 1];
+  const stream = [0x4B, 0x32, 0x54, 0x44, 1, 2, 3];
+  for (const [seqs, changed] of [[[5, 5], false], [[5, 6], true]]) {
+    let n = 0;
+    const k = new P.K2Remote({ call: async (cmd, p) => {
+      assert.equal(cmd, P.CMD.TRANS_CAP);
+      if (p[0] === 0) return { payload: Uint8Array.from(st(seqs[n++])) };
+      const off = p[1] | (p[2] << 8);
+      return { payload: Uint8Array.from(stream.slice(off)) };
+    } });
+    const r = await k.transCapRead();
+    assert.deepEqual(Array.from(r.bytes), stream);
+    assert.equal(r.changed, changed);
+  }
+});
+
+test("cards deep: op 7 chunks cut at the block's bit count; NotFound is null", async () => {
+  const blob = [400 & 255, 400 >> 8, ...Array.from({ length: 50 }, (_, i) => i)];
+  const sent = [];
+  const k = new P.K2Remote({ call: async (cmd, p) => {
+    sent.push(Array.from(p));
+    if (p[1] === 9) return { payload: u8(2) };
+    return { payload: Uint8Array.from([0, p[3], ...blob.slice(48 * p[3], 48 * p[3] + 48)]) };
+  } });
+  assert.deepEqual(Array.from(await k.cardsDeep(8)), blob);
+  assert.deepEqual(sent, [[7, 8, 0, 0], [7, 8, 0, 1]]);
+  assert.equal(await k.cardsDeep(9), null);
 });
 
 test("pdo header only", () => {

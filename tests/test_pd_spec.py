@@ -227,7 +227,14 @@ class Decode(unittest.TestCase):
         self.assertIn("  new list: 1: PD 5V 3A;", text)
         self.assertNotIn("source list changed", pb.render_text(self.r))
         with self.assertRaises(ValueError):   # the flag says a trailer follows: a blob cut inside it is refused
-            pb.decode_blob(self.chg_blob[:-1])
+            pb.decode_blob(self.chg_blob[:-(pb.FP_BYTES + 1)])
+        self.assertEqual(r["fp"], 0)   # the fingerprint tail comes after the trailer
+
+    def test_fingerprint_tail(self):   # 1.4: the blob's last 4 bytes; an older blob (no tail) decodes with fp None
+        self.assertEqual(self.r["fp"], 0)
+        self.assertIsNone(pb.decode_blob(self.blob[:-pb.FP_BYTES])["fp"])
+        tail = bytes(self.blob[:-pb.FP_BYTES]) + bytes([0xD6, 0xB4, 0xD1, 0x06])
+        self.assertEqual(pb.decode_blob(tail)["fp"], 0x06D1B4D6)
 
     def test_header(self):
         r = self.r

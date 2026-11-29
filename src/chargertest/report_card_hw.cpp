@@ -119,6 +119,11 @@ Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz,
     K2_CARD_LEASE("card.schunk", Err::Busy);   // k2-plain: scratch owner tag
     return g_store.steps_chunk(card_no, chunk, chunk_sz, out, n_out);
 }
+Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) {
+    n_out = 0;
+    K2_CARD_LEASE("card.dchunk", Err::Busy);   // k2-plain: scratch owner tag
+    return g_store.deep_chunk(card_no, chunk, chunk_sz, out, n_out);
+}
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {   // the caller owns the previous Card: no second one on this stack
     if (g_ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;

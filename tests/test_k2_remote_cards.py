@@ -190,6 +190,15 @@ class Cards(unittest.TestCase):
         r, _ = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks() + NOTAG)
         self.assertNotIn("rebalanced", kr.render("cards", r))            # a card without the count says nothing
 
+    def test_deep_reads_op7_chunks(self):   # 1.4: CARDS op 7, 48-byte chunks as op 5, cut at the block's own bit count
+        blob = bytes([400 & 255, 400 >> 8]) + bytes(range(50))   # 400 bits = 50 bytes behind the count: two chunks
+        link = Link([bytes([0, 0]) + blob[:48], bytes([0, 1]) + blob[48:]])
+        self.assertEqual(kr._card_deep_raw(link, 8), blob)
+        self.assertEqual(link.sent, [(0x62, bytes([7, 8, 0, 0])), (0x62, bytes([7, 8, 0, 1]))])
+        r, _ = run(["cards", "deep", "8"], [bytes([2])])   # NotFound: the card has no Deep block
+        self.assertIsNone(r["deep"])
+        self.assertEqual(kr.render("cards", r), "card 8: no Deep block")
+
     def test_steps_render(self):
         self.assertEqual(kr.render("cards", {"cards": "steps", "no": 8, "steps": None}),
                          "card 8: no per-step results")

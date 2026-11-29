@@ -491,6 +491,7 @@ private:
     uint8_t ceiling_start() override;   // svooc_trig::start with the Probe profile; 0 = running, else svooc::Refusal
     void ceiling_stop() override;
     bool prog_begin(const charger_test::Step&) override;       // a Deep PPS / AVS hold starts: freeze the row's transition capture 400 ms on
+    void hold_begin(const charger_test::Step& s) override { prog_begin(s); }   // any other PD hold: the same freeze, for the web
     uint8_t prog_take(const charger_test::Step&) override;     // the frozen capture judged (progcheck::measure): the flag bits, 0 = clean or not measured
     void legacy_only(bool) override;
     void pd_rescan() override;

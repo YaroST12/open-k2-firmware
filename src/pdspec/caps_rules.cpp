@@ -10,14 +10,6 @@ namespace k2::pdspec {
 namespace {
 
 std::size_t count_of(const pd::SourceCaps& c) { return c.num_pdos < c.pdos.size() ? c.num_pdos : c.pdos.size(); }
-// The SPR objects of a list: all of an SPR list, the leading SPR part of an EPR one (as pdo_order reads it).
-std::size_t spr_count(const pd::SourceCaps& c) {
-    const std::size_t n = count_of(c);
-    if (!c.epr && n <= 7) return n;
-    std::size_t k = 0;
-    while (k < n && k < 7 && c.pdos[k].raw && !detail::epr_only(c.pdos[k])) ++k;
-    return k;
-}
 int find_fixed(const pd::SourceCaps& c, std::size_t k, std::uint16_t mv) {
     for (std::size_t i = 0; i < k; ++i)
         if (c.pdos[i].type == pd::PdoType::Fixed && c.pdos[i].max_mv == mv) return static_cast<int>(i);
@@ -200,11 +192,8 @@ CapsRules caps_rules(const CapsIn& in) {
     const std::size_t k = spr_count(*c);
     // The Max PDP: Source_Capabilities_Extended's when read, else the largest SPR fixed PDO; the Present PDP: that PDO. SPR tables end at
     // 100 W.
-    std::uint32_t present = 0;
-    for (std::size_t i = 0; i < k; ++i)
-        if (c->pdos[i].type == pd::PdoType::Fixed && c->pdos[i].max_mv <= 20000) present = std::max(present, c->pdos[i].max_mw);
-    const std::uint32_t pmax = std::min<std::uint32_t>(in.pdp_w ? in.pdp_w * 1000u : present, 100000);
-    present = std::min(present, pmax);
+    const std::uint32_t pmax = max_pdp_mw(*c, in.pdp_w);
+    const std::uint32_t present = std::min(max_pdp_mw(*c, 0), pmax);
     r.pdp_w = static_cast<std::uint8_t>((pmax + 500) / 1000);
     r.pdp_ext = in.pdp_w != 0;
     r.sce_lost = in.sce_lost && !r.pdp_ext && !in.epr_pdp_w;

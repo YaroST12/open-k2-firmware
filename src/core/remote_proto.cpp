@@ -290,6 +290,7 @@ size_t encode_pdo(std::span<uint8_t> out, const PdoSnapshot &s, uint8_t index) {
         w.u8(p.type); w.u32(p.raw);
         w.u16(p.min_mv); w.u16(p.max_mv); w.u16(p.max_ma); w.u32(p.max_mw);
     }
+    w.u8(s.pdp_w); w.u8(s.pdp_src); w.u8(s.epr_pdp_w); w.u16(s.raw_header);
     return w.size();
 }
 
@@ -954,7 +955,7 @@ Status validate_cards(std::span<const uint8_t> p, bool &needs_write) {
     case kCardsGet:
         if (p.size() != 4) return Status::BadLength;
         return p[3] < kCardsChunks ? Status::Ok : Status::BadArg;
-    case kCardsSteps:
+    case kCardsSteps: case kCardsDeep:
         return p.size() == 4 ? Status::Ok : Status::BadLength;
     case kCardsTag:
         return p.size() == 3 ? Status::Ok : Status::BadLength;

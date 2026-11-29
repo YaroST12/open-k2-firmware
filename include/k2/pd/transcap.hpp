@@ -7,6 +7,9 @@
 // recording for 400 ms more and freezes the capture. The charger test can ask for the frozen capture to be kept
 // on the littlefs volume (k2/pd/transcap_store.hpp), where the step's detail screen finds it again.
 //
+// A frozen capture stays readable (remote op 5) until the next arm, or until another tenant claims the overlay (a capture nobody
+// waits to write yields it, mode_ram::set_yield).
+//
 // The ring lives in the mode_ram overlay (tenant Trans): arming is refused while Net, Drive or Sniff own it. The
 // pure parts (ring, codec, thumbnail, store) are in transcap_calc.hpp / transcap_store.hpp. Everything here runs in
 // the main loop; sampling is cooperative (poll() runs once per loop pass, every millisecond or sooner), the
@@ -36,6 +39,7 @@ struct Status {
     std::uint32_t max_gap_us = 0;      // largest sample spacing since arm
     std::uint32_t trigger_age_ms = 0;  // since the trigger, 0 when not triggered
     std::uint32_t saved_seq = 0;       // stored copy of this capture (0 none)
+    Tag tag{};                         // owner, step, seq, PDO and set mV (transcap_calc.hpp Tag)
 };
 
 // Starts a fresh recording (an armed or frozen capture is dropped). Claims the overlay and the fast VBUS mode,
@@ -49,6 +53,11 @@ void disarm_if_armed();
 // disarm() for a frozen capture that is not waiting to be kept (never kept, or its save is done / failed): it would hold the
 // overlay forever. A recording one, or a kept one still due for its write, is left alone.
 void release_unkept();
+// Names the held capture's owner and step (arm() started its tag with a new seq and Tool::Remote). Ignored when nothing is held.
+void label(Tool tool, std::uint32_t run_id, std::uint16_t step, std::uint8_t pos, std::uint16_t mv);
+// ORs kTagHold / kTagEarly into the held capture's tag.
+void tag_flags(std::uint8_t bits);
+Tag tag();
 // Starts the post window of an armed capture; the reason sticks. False when not armed.
 bool trigger(Reason r);
 // The same with a post window of post_us instead of kPostUs (the PD Spec Check: the whole of a slow transition in one window).

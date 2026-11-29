@@ -2985,6 +2985,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable_ms_;
             prog_on_ = prog_wanted(s) && env_.prog_begin(s);
+            if (!prog_wanted(s) && s.group == Group::Pd) env_.hold_begin(s);   // the other PD rows' captures freeze here too (the web reads them)
         }
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);

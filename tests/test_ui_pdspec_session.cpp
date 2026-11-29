@@ -157,7 +157,7 @@ void test_a_changed_list_stops_with_the_record() {
         std::vector<std::uint8_t> b(st.blob_len);
         CHECK_EQ(s.result_read(0, b), b.size());
         CHECK_EQ(int(b[23]), 1);
-        const std::size_t t = b.size() - sc::kChangeBytes;
+        const std::size_t t = b.size() - sc::kChangeBytes - sc::kFpBytes;   // the trailer, then the fingerprint tail
         CHECK_EQ(int(b[t]), int(sc::ChgWhy::Voltage));
         CHECK_EQ(int(b[t + 2]), 4);   // the position
         const auto w = [&](std::size_t o) { return std::uint32_t(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | std::uint32_t(b[o + 3]) << 24); };

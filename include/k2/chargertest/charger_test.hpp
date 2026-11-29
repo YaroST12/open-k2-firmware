@@ -716,6 +716,9 @@ struct Env {
     // is read and its findings come back as progcheck::Flag bits (0 = clean, or nothing could be measured). Only a begin that said
     // true is followed by a take; both before the row is recorded, so the page can still release the capture with the row.
     virtual bool prog_begin(const Step&) { return false; }
+    // The hold of any other PD row begins: the page freezes the row's capture there too, so a reader attached live gets each row's
+    // curve after the row. Nothing is judged on it.
+    virtual void hold_begin(const Step&) {}
     virtual uint8_t prog_take(const Step&) { return 0; }
 protected:
     ~Env() = default;

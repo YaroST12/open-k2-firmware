@@ -203,6 +203,9 @@ public:
     virtual TransitionOut capture_transition(const TransitionIn& in) = 0;
     virtual StepOut capture_step(const StepIn& in) = 0;
     virtual void capture_stop() = 0;
+    // Names the capture just started: the target PDO and mV, and the blob row it measures (a TransRec index, or for a programmable move
+    // (pass) its PassRec index). For a reader of the live capture; nothing is judged on it.
+    virtual void capture_label(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::size_t /*row*/, bool /*pass*/) {}
     // Reporting hooks (the firmware logs [PDSPEC] lines; the defaults do nothing).
     virtual std::span<std::uint8_t> record_pool() { return {}; }
     virtual void on_item(Family, std::uint8_t /*idx*/, std::uint8_t /*total*/) {}

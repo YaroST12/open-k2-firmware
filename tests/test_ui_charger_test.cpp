@@ -3206,8 +3206,8 @@ static void test_transition_capture_hooks() {
         CHECK_EQ(g_stub.tc_keep_run, r.run_id());
         CHECK_EQ(int(r.steps()[g_stub.tc_keep_step].verdict), int(ct::Verdict::Fail));
     }
-    { // a passing step whose capture froze on its own (a detach of the cut, never kept) gives the recorder back: it would hold the
-      // overlay, and the PD spec section's own capture, for the rest of the run (hardware 2026-11-17)
+    { // a passing step whose capture froze on its own (a detach of the cut, never kept) stays readable for the web, unkept: the next
+      // arm, the PD spec section's capture_start or another overlay tenant takes it (hardware 2026-11-17: it must not block them)
         fixture(); two_pdos(); g_stub.tc_freeze_on_arm = true; g_stub.vbus_ceiling_mv = 20000;   // the converter follows the Request
         Ui ui; open(ui);
         CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
@@ -3215,6 +3215,9 @@ static void test_transition_capture_hooks() {
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
         CHECK_EQ(g_stub.tc_arms >= 1, true); CHECK_EQ(g_stub.tc_keeps, 0);
+        CHECK_EQ(int(g_stub.tc_state), int(transcap::State::Frozen));
+        CHECK_EQ(g_stub.tc_keep_pending, false);
+        transcap::release_unkept();
         CHECK_EQ(int(g_stub.tc_state), int(transcap::State::Off));
     }
     { // a retried request does NOT re-arm over a capture that froze on its own: it is the row's evidence (the cut's trace) until the row
@@ -3223,6 +3226,33 @@ static void test_transition_capture_hooks() {
         Ui ui; open(ui); run_to_end(ui);
         CHECK_EQ(g_stub.tc_arms, 1);
         CHECK_EQ(g_stub.tc_keeps, 1);
+    }
+    { // F1b/F2: every PD row's hold start freezes its capture, which stays readable (unkept) until the next row records over it; the
+      // status names the row (charger test, run id, row index, PDO, set mV, hold start)
+        fixture(); two_pdos(); g_stub.caps.num_pdos = 3; g_stub.caps.pdos[2] = pd::decode_pdo((240u << 10) | 300);   // + 12 V
+        g_stub.tc_freeze_on_trigger = true; g_stub.vbus_ceiling_mv = 20000;
+        Ui ui; open(ui);
+        CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+        review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(g_stub.tc_arms >= 2, true);
+        CHECK_EQ(g_stub.tc_triggers, g_stub.tc_arms);   // each recording froze at its row's hold start
+        CHECK_EQ(g_stub.tc_keeps, 0);
+        CHECK_EQ(int(g_stub.tc_state), int(transcap::State::Frozen));   // the last row's, after the run
+        const auto& r = ui.charger_test_results();
+        const transcap::Tag t = transcap::status().tag;
+        CHECK_EQ(int(t.tool()), int(transcap::Tool::Charger));
+        CHECK_EQ(t.run_id, r.run_id());
+        CHECK_EQ(size_t(t.step) < r.steps().size(), true);
+        if (size_t(t.step) < r.steps().size()) {
+            CHECK_EQ(int(r.steps()[t.step].verdict), int(ct::Verdict::Pass));
+            CHECK_EQ(int(r.steps()[t.step].pos), int(t.pos));
+            CHECK_EQ(int(r.steps()[t.step].mv), int(t.mv));
+        }
+        CHECK_EQ((t.flags & transcap::kTagHold) != 0, true);
+        CHECK_EQ((t.flags & transcap::kTagEarly) != 0, false);
+        CHECK_EQ(int(t.seq), g_stub.tc_arms);
     }
     { // a kept capture waits for its write: nothing drops it (the stub marks it kept until arm / disarm)
         fixture(); two_pdos(); g_stub.request_err = pd::Err::BadPos;

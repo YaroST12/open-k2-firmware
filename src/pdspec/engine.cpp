@@ -486,6 +486,7 @@ void Engine::measure_begin(std::uint32_t now) {
     if (from >= 8 || to >= 8) cur_.flags |= kTrEpr;
     from_mv_ = pdo(from).max_mv;
     captured_ = env_->capture_start(kPostFixedUs);
+    if (captured_) env_->capture_label(to, pdo(to).max_mv, n_tr_, false);
     if (!captured_) {   // the capture is busy (another tool holds it): the timings come from the sink's stamps and live polling
         cur_.flags |= kTrNoCapture;
         for (const Check c : {Check::SrcStart, Check::PsRdyEarly, Check::PsRdyLow, Check::Overshoot}) skip(c, Skip::NoCapture);
@@ -710,6 +711,7 @@ void Engine::prog_next(std::uint32_t now) {
     cur_mv_ = m.mv;
     const std::int32_t step = std::abs(tgt_mv_ - from_mv_);
     captured_ = env_->capture_start(!pdspec::large_step(prog().kind == ProgKind::Avs, step) ? kPostStepUs : epr_pos(tgt_pos_) ? kPostLargeEprUs : kPostLargeUs);
+    if (captured_) env_->capture_label(tgt_pos_, tgt_mv_, n_pass_, true);
     if (!captured_) for (const Check c : prog_checks_meter()) skip(c, Skip::NoCapture);
     allowed_mv_ = from_mv_ > tgt_mv_ ? from_mv_ : tgt_mv_;
     phase_t_ = now;

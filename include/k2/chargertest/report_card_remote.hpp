@@ -13,6 +13,9 @@
 //   TAG     req [6, no u16]          rsp [err, cls, n, 0, fp u32, sid u32, w u16, n * pdo u32]   the card's list sidecar (list_tag.hpp, less its
 //                                    version byte); NotFound for a card without one. LIST names every entry (each list of a charger), the
 //                                    sid says which entries are one charger.
+//   DEEP    req [7, no u16, chunk]   rsp [err, chunk, bytes...]               the card's Deep block (report_card_deep.hpp: bits u16 then
+//                                    the bit stream; sweep error bands, spec cells, Xiaomi section), kChunk bytes per chunk as STEPS;
+//                                    NotFound for a card without one, Invalid past its end.
 // err: report_card::Err (0 Ok, 1 Invalid, 2 NotFound, 3 Flash, 4 Full) or kCardsErrBusy (a charger test runs).
 #pragma once
 #include <array>
@@ -27,7 +30,7 @@
 
 namespace k2::report_card::remote {
 
-inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5, kTag = 6;
+inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5, kTag = 6, kDeep = 7;
 inline constexpr std::uint8_t kErrBusy = 5;
 inline constexpr std::size_t kChunk = 48;
 inline constexpr std::size_t kListPage = 27;   // card numbers per LIST response: 3 + 2 * 27 = 57 <= 58
@@ -78,6 +81,19 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
                       }) {
             std::size_t n = 0;
             const Err e = api.steps_chunk(le16(&p[1]), p[3], kChunk, out.subspan(2, kChunk), n);
+            if (e != Err::Ok) return err(unsigned(e));
+            out[0] = 0; out[1] = p[3];
+            return 2 + n;
+        }
+        return err(unsigned(Err::NotFound));
+    }
+    case kDeep: {
+        if constexpr (requires {
+                          api.deep_chunk(std::uint16_t{}, std::uint8_t{}, std::size_t{}, std::span<std::uint8_t>{},
+                                         std::declval<std::size_t&>());
+                      }) {
+            std::size_t n = 0;
+            const Err e = api.deep_chunk(le16(&p[1]), p[3], kChunk, out.subspan(2, kChunk), n);
             if (e != Err::Ok) return err(unsigned(e));
             out[0] = 0; out[1] = p[3];
             return 2 + n;

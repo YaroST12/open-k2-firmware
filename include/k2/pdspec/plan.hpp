@@ -235,6 +235,24 @@ inline void order_list(const pd::SourceCaps& c, OrderAcc& acc, bool r33) {
 }
 }  // namespace detail
 
+// The SPR objects of a list: all of an SPR list, the leading SPR part of an EPR one (as pdo_order reads it).
+constexpr std::size_t spr_count(const pd::SourceCaps& c) {
+    const std::size_t n = c.num_pdos < c.pdos.size() ? c.num_pdos : c.pdos.size();
+    if (!c.epr && n <= 7) return n;
+    std::size_t k = 0;
+    while (k < n && k < 7 && c.pdos[k].raw && !detail::epr_only(c.pdos[k])) ++k;
+    return k;
+}
+// The Max PDP the caps rules use (mW): Source_Capabilities_Extended's (sce_w, 0 = not read), else the largest SPR fixed PDO up to 20 V;
+// SPR tables end at 100 W. The remote's offers (GET_PDOS) report the same number.
+constexpr std::uint32_t max_pdp_mw(const pd::SourceCaps& c, std::uint8_t sce_w) {
+    std::uint32_t present = 0;
+    for (std::size_t i = 0, k = spr_count(c); i < k; ++i)
+        if (c.pdos[i].type == pd::PdoType::Fixed && c.pdos[i].max_mv <= 20000 && c.pdos[i].max_mw > present) present = c.pdos[i].max_mw;
+    const std::uint32_t p = sce_w ? sce_w * 1000u : present;
+    return p < 100000 ? p : 100000;
+}
+
 // The PDO order of the live list and, when one was heard whole, the EPR list beside it (the informational EPR_Get_Source_Cap answer).
 // r33: the source reported R3.3 or later (the rules it relaxed apply).
 inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = nullptr, bool r33 = false) {

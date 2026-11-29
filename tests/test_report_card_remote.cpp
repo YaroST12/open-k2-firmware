@@ -8,6 +8,8 @@
 
 #include "k2/chargertest/report_card_remote.hpp"
 #include "k2/chargertest/report_card_store.hpp"
+#include "k2/chargertest/report_card_deep.hpp"
+#include "k2/chargertest/mi_unlock.hpp"
 #include "ramdisk.hpp"
 #include "test_util.h"
 
@@ -38,6 +40,9 @@ struct Api {
     rc::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return s.set_id(n, v, p); }
     rc::Err steps_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
         return s.steps_chunk(n, chunk, chunk_sz, out, n_out);
+    }
+    rc::Err deep_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
+        return s.deep_chunk(n, chunk, chunk_sz, out, n_out);
     }
 };
 
@@ -165,6 +170,55 @@ static void test_steps_chunks() {
     CHECK_EQ(call(api, {rr::kSteps, 99, 0, 0})[0], int(rc::Err::NotFound));
 }
 
+// DEEP reads the card's Deep block in STEPS-sized chunks: a block from the firmware's own writer (deep::build over two sweep ranges and
+// the Xiaomi rows, the shapes the Runner records), byte for byte; a card without one is NotFound, a chunk past its end Invalid.
+static void test_deep_chunks() {
+    FakeFlash f; Store s(f); Api api{s};
+    rc::Card c = card(9), prev;
+    c.level = ct::Level::Deep;
+    c.n_ranges = 2;
+    c.range[0] = {uint8_t(ct::Algorithm::Pps), 1, 33, 110, 110, 0, 100};
+    c.range[1] = {uint8_t(ct::Algorithm::Pps), 2, 33, 210, 210, 0, 100};
+    std::vector<std::int16_t> pts;
+    std::vector<ctsweep::RowView> rows;
+    for (unsigned r = 0; r < 2; ++r) {
+        ctsweep::RowView rv{};
+        rv.pos = std::uint8_t(r + 1); rv.alg = std::uint8_t(ct::Algorithm::Pps);
+        rv.lo_mv = 3300; rv.hi_mv = std::uint16_t(r ? 21000 : 11000);
+        rv.first = std::uint16_t(pts.size()); rv.n = std::uint16_t((rv.hi_mv - rv.lo_mv) / 100 + 1);
+        for (unsigned i = 0; i < rv.n; ++i) pts.push_back(std::int16_t(int(i * 37 % 90) - 45));
+        rows.push_back(rv);
+    }
+    std::vector<ct::Step> st(2);
+    st[0].group = ct::Group::Pd; st[0].algorithm = ct::Algorithm::Pd3Fixed; st[0].hunt = true;
+    st[0].verdict = ct::Verdict::Pass; st[0].detail = k2::mi_unlock::kCodeVerified;
+    st[1].group = ct::Group::Pd; st[1].algorithm = ct::Algorithm::Pps; st[1].hunt = true; st[1].pos = 6;
+    st[1].pdo = 0xC0DC3264u; st[1].mv = 11000; st[1].ma = 5000; st[1].verdict = ct::Verdict::Pass;
+    ct::Evidence ev{};
+    ev.mi_chain = k2::mi_unlock::kCodeVerified; ev.mi_n = 1; ev.mi[0] = {0xC0DC323Cu, 0xC0DC3264u, 6};
+    std::vector<uint8_t> blk(rc::deep::kMaxBlob);
+    blk.resize(rc::deep::build(c, st, ev, {{rows.data(), rows.size()}, {pts.data(), pts.size()}}, blk));
+    CHECK_EQ(rc::deep::blob_valid(blk), true);
+    CHECK_EQ(blk.size() > rr::kChunk, true);   // more than one chunk
+    bool had = false;
+    CHECK_EQ(int(s.put(c, prev, had, blk, {})), int(rc::Err::Ok));
+    std::vector<uint8_t> got;
+    uint8_t k = 0;
+    for (;; ++k) {
+        auto r = call(api, {rr::kDeep, 1, 0, k});
+        CHECK_EQ(r[0], 0);
+        CHECK_EQ(r[1], k);
+        got.insert(got.end(), r.begin() + 2, r.end());
+        if (r.size() - 2 < rr::kChunk) break;
+    }
+    CHECK_EQ(got == blk, true);
+    CHECK_EQ(call(api, {rr::kDeep, 1, 0, uint8_t(k + 1)})[0], int(rc::Err::Invalid));
+    CHECK_EQ(call(api, {rr::kDeep, 99, 0, 0})[0], int(rc::Err::NotFound));
+    rc::Card plain = card(10);
+    CHECK_EQ(int(s.put(plain, prev, had, {}, {})), int(rc::Err::Ok));
+    CHECK_EQ(call(api, {rr::kDeep, 2, 0, 0})[0], int(rc::Err::NotFound));
+}
+
 // LIST names every list of a charger, TAG says which is which: [6, no] -> [0, cls, n, 0, fp u32, sid u32, w u16, pdo u32 * n].
 static void test_tag() {
     FakeFlash f; Store s(f); Api api{s};
@@ -225,6 +279,7 @@ static void test_tag() {
 int main() {
     test_tag();
     test_steps_chunks();
+    test_deep_chunks();
     test_set_id();
     test_list_newest_first();
     test_list_pages();

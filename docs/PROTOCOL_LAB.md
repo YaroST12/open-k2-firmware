@@ -70,7 +70,7 @@ afc/ufcs/vivo is reported as `ma_applied=0` (fixed by the engine); scp takes the
 | `ufcs request <mv> <ma>`, `vivo request <mv> <ma>` | engine requests | `ufcs request 9000 2000 confirm` |
 | `dpdm <dp> <dm>` | levels `hiz 0 0.6 3.3`; `--hold-ms` then release | `dpdm 0.6 3.3 confirm` |
 | `vbus [--watch ms]` | mv, ma, dp, dm samples (every 100 ms when watching) | `vbus --watch 2000` |
-| `pd caps` | the cached source capabilities | `pd caps` |
+| `pd caps` | the cached source capabilities (head line adds `pdp_w`, `pdp_src` 0 none / 1 extended caps / 2 derived, `epr_pdp_w`, `hdr` raw header) | `pd caps` |
 | `pd request <pos> [mv] [ma]`, `pd pps <mv> <ma>`, `pd avs <mv> <ma>`, `pd epr` | sink engine request (it owns GoodCRC, retries, timeouts); asynchronous, read the outcome with `state` / `pd caps` | `pd pps 9000 2000 confirm` |
 | `pd get source-cap`, `pd vdm <word>` | re-read source caps; run the Identify sequence (Discover Identity, SVIDs, Modes) | `pd get source-cap` |
 | `pd reread [mask]` | the after-contract conversation (Get_Source_Cap_Extended, Discover Identity, Discover SVIDs, Get_Source_Cap), one try each; mask 1 caps-ext, 2 identity, 4 svids, 8 get-cap, 16 second get-cap (default 15). PD mode only, refused with no CC, inline, in a charger test or while the sink is busy. Result: `[REREAD]` log line, Black Box mark, remote `pd-reread`. `pd-reread --abort` also releases an attach `pd attach` / `pd request` took over (Rd and contract, back to 5 V first); busy while a charger test, PD Stress or twin run owns the link or a far sink is inline | `pd reread 8` |

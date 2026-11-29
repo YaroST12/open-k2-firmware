@@ -246,10 +246,17 @@ sc::StepOut PdSpecSession::capture_step(const sc::StepIn& in) {
     return r ? sc::analyze_step(*r, in) : sc::StepOut{};
 }
 
+// A frozen capture stays readable (the web reads each step's curve) until the next arm; one still recording is dropped, or the next
+// capture_start would find the recorder busy.
 void PdSpecSession::capture_stop() {
     if (!captured_) return;
     captured_ = false;
-    transcap::disarm();
+    if (!transcap::frozen()) transcap::disarm();
+}
+
+void PdSpecSession::capture_label(std::uint8_t pos, std::uint16_t mv, std::size_t row, bool pass) {
+    const auto step = static_cast<std::uint16_t>((pass ? transcap::kTagPass : 0u) | (row & 0x7FFFu));
+    transcap::label(transcap::Tool::PdSpec, run_id_, step, pos, mv);
 }
 
 // ---- reporting hooks -----------------------------------------------------------------------------------------------------------------
@@ -634,6 +641,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     cancel_asked_ = false;
     captured_ = false;
     rd_away_ = false;
+    run_id_ = now_ms ? now_ms : 1;
     note_identity(true);
     const sc::StartResult r = engine_->start(now_ms, families, opts);
     if (r != sc::StartResult::Ok) {
@@ -815,6 +823,7 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     h.cable = e.cable();
     h.rev = e.heard_rev();
     h.notes = e.notes();
+    h.fp = id_.fp;
     const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
     return r.read(off, out);
 }

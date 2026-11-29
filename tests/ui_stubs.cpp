@@ -838,6 +838,7 @@ namespace transcap {
 ArmResult arm(std::uint8_t step, std::uint16_t arg) {
     if (g_stub.tc_arm_result != ArmResult::Ok) return g_stub.tc_arm_result;
     g_stub.tc_arms++; g_stub.tc_arm_pos = step; g_stub.tc_arm_mv = arg; g_stub.tc_keep_pending = false;
+    g_stub.tc_tag = Tag{0, 0xFFFF, std::uint16_t(g_stub.tc_arms), arg, step, 0};
     g_stub.tc_state = g_stub.tc_freeze_on_arm ? State::Frozen : State::Armed;
     return ArmResult::Ok;
 }
@@ -855,7 +856,14 @@ bool active() { return g_stub.tc_state != State::Off; }
 // No ring on the host unless a test built one: the PD Spec Check falls back to the sink's stamps.
 const Rec* frozen() { return g_stub.tc_state == State::Frozen ? g_stub.tc_rec : nullptr; }
 void keep(std::uint32_t run_id, std::uint16_t step) { g_stub.tc_keeps++; g_stub.tc_keep_run = run_id; g_stub.tc_keep_step = step; g_stub.tc_keep_pending = true; }
-Status status() { Status s; s.state = g_stub.tc_state; s.keep = g_stub.tc_keep_pending; return s; }
+Status status() { Status s; s.state = g_stub.tc_state; s.keep = g_stub.tc_keep_pending; s.tag = g_stub.tc_tag; return s; }
+void label(Tool tool, std::uint32_t run_id, std::uint16_t step, std::uint8_t pos, std::uint16_t mv) {
+    if (g_stub.tc_state == State::Off) return;
+    g_stub.tc_tag.run_id = run_id; g_stub.tc_tag.step = step; g_stub.tc_tag.pos = pos; g_stub.tc_tag.mv = mv;
+    g_stub.tc_tag.flags = std::uint8_t((g_stub.tc_tag.flags & ~kTagToolMask) | std::uint8_t(tool));
+}
+void tag_flags(std::uint8_t bits) { if (g_stub.tc_state != State::Off) g_stub.tc_tag.flags |= bits; }
+Tag tag() { return g_stub.tc_state != State::Off ? g_stub.tc_tag : Tag{}; }
 bool find_stored(std::uint32_t run_id, std::uint16_t step, Meta& m) {
     if (!g_stub.tc_has_meta || g_stub.tc_meta.run_id != run_id ||
         (g_stub.tc_meta.step != step && g_stub.tc_meta.step != 0xFFFF)) return false;   // 0xFFFF: any step

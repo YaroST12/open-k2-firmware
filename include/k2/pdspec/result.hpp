@@ -560,6 +560,7 @@ struct BlobHead {
     Cable cable{};                      // PSC3: the cable presented
     std::uint8_t rev = 0;               // PSC3: the revision the source reported (major << 4 | minor; 0 = none heard)
     std::uint8_t notes = 0;             // PSC3: the checks that read a note
+    std::uint32_t fp = 0;               // the charger's fingerprint (report_card::fingerprint, as the cards key it; 0 = none): the tail
 };
 
 // A run the source's list stopped (Stop::CapsChanged): why, the run's list, the one that differs, and where. why Corrupt = the new list
@@ -589,9 +590,12 @@ struct CapsChange {
     std::uint32_t old_raw[7] = {}, new_raw[7] = {};
 };
 inline constexpr std::size_t kChangeBytes = 12 + 2 * 7 * 4;
+// The fingerprint tail (BlobHead::fp, u32): the last 4 bytes of a 1.4 blob, after everything else. Readers find it by the length (older
+// blobs end without it), so older readers, which stop at what the header counts, are unchanged.
+inline constexpr std::size_t kFpBytes = 4;
 
 constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg = false) {
-    return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes + (chg ? kChangeBytes : 0);
+    return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes + (chg ? kChangeBytes : 0) + kFpBytes;
 }
 
 // Writes the byte at blob offset `off` (a streaming reader: the K2 never holds the whole blob, the remote reads it in chunks).
@@ -659,7 +663,9 @@ private:
         if (o < tr_.size() * kTransBytes) return bytes(tr_[o / kTransBytes], o % kTransBytes);
         o -= tr_.size() * kTransBytes;
         if (o < pp_.size() * kPassBytes) return bytes(pp_[o / kPassBytes], o % kPassBytes);
-        return change(o - pp_.size() * kPassBytes);
+        o -= pp_.size() * kPassBytes;
+        if (chg_ && o < kChangeBytes) return change(o);
+        return le(h_.fp, o - (chg_ ? kChangeBytes : 0));
     }
     // The trailer: why, fault, pos, flags (bit 0 = EPR list), family, item, items, 0, at_ms u32, then the run's 7 words, then the new 7.
     std::uint8_t change(std::size_t o) const {
