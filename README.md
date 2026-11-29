@@ -14,7 +14,7 @@ components and their licences.
 - **Power meter**: volts, amps, watts and energy, trend graphs, a ripple scope, D+/D-/CC1/CC2 line levels.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR), the cable's e-marker and the device's request, inline or standalone. **PD Request** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
-- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons, step curves) is on the browser dashboard and the QR results page.
+- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
 - **Cables**: e-marker read and save, cable-identity Spoof, cable resistance. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
 - **Devices**: Twins, saved devices checked against the attached charger.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
@@ -186,7 +186,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's value and limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger results. Details: `docs/PD_SPEC_CHECK.md`.
+**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger results. Details: `docs/PD_SPEC_CHECK.md`.
 
 ### Charger results
 
@@ -275,7 +275,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
 | `fast-charge`, `pd-request` | K2 screenshots (`k2_remote.py screenshot --scale 2`) | |
 
-`test_ui_capture` runs first: its `cards_list` frame has the same name as the guide's, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (PD Stress in `link-actions`).
+`test_ui_capture` runs first: its `cards_list` frame has the same name as the guide's, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (PD Stress in `link-actions`, Network in `usblink`).
 
 What the host pictures cannot show: LCD timing and SPI glitches, real readings, a real voltage fold and QR codes that scan.
 

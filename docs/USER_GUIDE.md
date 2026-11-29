@@ -55,7 +55,7 @@ The strip along the button edge **always shows what each button does right now**
 
 - **Long BACK** (0.5 s): in the ring, jump to the page chosen in Settings > Long Back (Home by default); on an entered page, back to the ring on the same page.
 - **Long OK**: a second action where the strip shows one (Share, Reset, Delete...).
-- **OK and BACK held together for 3 s** reboot the K2 from any page. A card ("Reboot in N", "Release to cancel") appears after 1 s; let go of either button to cancel.
+- **OK and BACK held together for 3 s** reboot the K2 from any page. A card ("Reboot in N", "release to cancel") appears after 1 s; let go of either button to cancel.
 - **MINUS and PLUS held together** rotate the screen through the four orientations (remembered across boots).
 - A BACK held for 5 s stops a running charger test.
 
@@ -159,7 +159,7 @@ Every press has three kinds: **short** (acts on release), **long** (fires at 0.5
 - **Ring view** (a page is shown, its name in grey on the rail): short PLUS / MINUS show the next / previous page, wrapping round. Short OK enters the page. Short BACK goes Home. Long BACK jumps to the page set in Settings > Long Back (Home by default). A page that is not entered shows no focused row.
 - **Entered** (the page name on a navy cell): the page takes the keys: PLUS / MINUS scroll or step its rows (on Link: the Charger, Cable and Sink slices), OK runs the focused row. Short BACK steps up one level (out of a detail, a tool, a menu) and at the top leaves to the ring on the same page. Long BACK returns to the ring on the same page.
 - **Tools** opened from Link or Tools return there on BACK.
-- **OK + BACK held together (3 s)** works everywhere and reboots the K2. After 1 s a counting card ("Reboot in N", "Release to cancel") appears; let go of either button before it reaches zero to cancel. While both are held, neither button does its own action; each works again from its next press.
+- **OK + BACK held together (3 s)** works everywhere and reboots the K2. After 1 s a counting card ("Reboot in N", "release to cancel") appears; let go of either button before it reaches zero to cancel. While both are held, neither button does its own action; each works again from its next press.
 - **A BACK hold (5 s)** stops a running charger test. While any test runs, BACK reads **Stop** in red and stops it first; a second BACK leaves.
 - **MINUS and PLUS held together** cycle the screen orientation (remembered across boots).
 - **Label strip**: lists read Up and Dn, value pages - and +; OK reads one verb. A blank slot means the button does nothing there.
@@ -337,7 +337,7 @@ Notes:
 
 - A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **Listed** in its step toast and a legacy level above 5 V reads **Not run**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips, the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
 - The run summary (`charger_summary.py`) says "advertised" for a listed level and "not asked" for a legacy level above 5 V.
-- A Light card says "Light run" in its header, and its rows read "detected" and "advertised", never a tick. A Deep card says "Deep run".
+- On a Light card the PD rows read "Advertised", never a measured pass; the card's JSON names the level (`"level":"light"` or `"deep"`).
 - From the computer: `python3 tools/ct_start.py --level light|medium|deep` (default medium). `--cable` follows the K2's own choice (EPR 50 V 5 A until somebody picks another, `--cable off` or a pick on the K2 is remembered); the script prints which cable the run will present. `--avs-sweep` alone means deep. `--sweep` / `--no-sweep` turn the PPS deep sweep on or off on top of the level. `k2_remote.py charger-level light|medium|deep` sets the level of the next run without starting it.
 
 ### Settings
@@ -416,7 +416,7 @@ Opens from **Tools > PD Limit**. With the K2 inline, it rewrites the charger's o
 - OK on a kind edits it: PLUS / MINUS pick the top voltage kept, OK goes on to the current (0.25 A steps), OK saves.
 - A Fixed cut that leaves no room for PPS strikes the PPS row (`cut by Fixed`); Confirm then offers **Cut**: drop PPS, or keep it.
 - **Apply** opens CONFIRM ("resets link"); a second OK resets the link and the device sees the new list.
-- While armed, the Tools row shows the limit in amber (for example `9V`, note "Limit active: 9V"), and Link and Home show an amber `LIM` pill. Off removes it.
+- While armed, the Tools row shows the limit in amber (for example `9V`, note "limit active: 9V"), and Link and Home show an amber `LIM` pill. Off removes it.
 
 Status: **partly verified** (a 100 W charger with a laptop inline).
 
@@ -537,7 +537,7 @@ A separate tool, started from the computer (a build made with `K2_PDSTRESS=1` al
 
 ![PD Spec results](img/ui/pdspec-results.png)
 
-Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it out). A no-load conformance pass over the attached PD charger: it steps through every pair of fixed levels up and down, steps PPS by 20 mV, lets the PPS and EPR keep-alives lapse, sends a Hard Reset and takes its Rd away, and judges each measurement against the USB PD limit it names. Review shows the charger and the number of checks and asks for a two-press START, Waiting wakes the charger, Running shows the family, VBUS and the counts (BACK stops and returns the charger to 5 V), and Results groups the checks under headings, each a pass, fail or skip. OK on a check shows its value and limit (or why it was skipped) as a toast; long OK shares the result. The full report, with the one-line why, the measured value and the window of every check, is on the dashboard's PD Spec page and the QR results page. The score is a penalty: 0 = ideal. Nothing may be on the output, and the K2 must not be powered by the charger under test (refused). From the computer: `python3 tools/pd_spec.py run --charger NAME --confirm`, or `k2_remote.py pd-spec start --confirm | status | result | stop`. Checks, limits, weights and the safety rules: [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md).
+Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it out). A no-load conformance pass over the attached PD charger: it steps through every pair of fixed levels up and down, steps PPS by 20 mV, lets the PPS and EPR keep-alives lapse, sends a Hard Reset and takes its Rd away, and judges each measurement against the USB PD limit it names. Review shows the charger and the number of checks and asks for a two-press START, Waiting wakes the charger, Running shows the family, VBUS and the counts (BACK stops and returns the charger to 5 V), and Results groups the checks under headings, each a pass, fail or skip. OK on a check shows its worst value and, where it fits, the limit (or why it was skipped) as a toast; long OK shares the result. The full report, with the one-line why, the measured value and the window of every check, is on the dashboard's PD Spec page and the QR results page. The score is a penalty: 0 = ideal. Nothing may be on the output, and the K2 must not be powered by the charger under test (refused). From the computer: `python3 tools/pd_spec.py run --charger NAME --confirm`, or `k2_remote.py pd-spec start --confirm | status | result | stop`. Checks, limits, weights and the safety rules: [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md).
 
 ### Diag
 
@@ -714,9 +714,9 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | Web flasher does not list the K2 | Use Chrome or Edge, press **Connect**, pick the K2. After a flash or DFU entry press **Connect** again once the K2 re-enumerates. |
 | WRONG APP, or the K2 does not boot | Hold **MINUS** while plugging in, then reflash a good `.k2`. |
 | Home shows NO VBUS | Nothing is delivering voltage. A charger alone keeps VBUS at 0 V until a sink asks: that is normal in passive mode. |
-| A trigger is greyed with LOAD | A load is inline. Unplug the device first. |
+| A tool row is grey with the tail `load` | A load is inline. Unplug the device first. |
 | Spoof refused | A live sink is inline. Plug only the charger. |
-| Resistance shows NO PM | The power monitor chip was not found. |
+| Resistance shows METER MISSING | The power monitor chip was not found. |
 | QC 20 V fails | Expected (Class B); not a fault. |
 | The screen is rotated | MINUS+PLUS together cycle orientation; or Settings > Autorotate. |
 | The K2 rebooted in the middle of something | OK + BACK held together for 3 s reboots on purpose. If it was not you, note what you were doing and report it. |
