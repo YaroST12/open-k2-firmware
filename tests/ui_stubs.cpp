@@ -19,6 +19,7 @@
 #include "k2/fastcharge/fctrig.hpp"
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/pd/link.hpp"
+#include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/power_source.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
@@ -153,6 +154,7 @@ static emkra::Ctx ra_ctx() {
     c.self_hold = pd::auto_own_hold(s) || pd::run_left_hold(s, g_stub.run_left);
     return c;
 }
+static void set_rd(bool on);
 bool ra_set(bool on) {
     if (on == g_stub.ra_on) return true;
     if (on && g_stub.model_ra) {
@@ -165,6 +167,8 @@ bool ra_set(bool on) {
         if (g_stub.pm.vbus_mv > 0) g_stub.unit_vbus_mv = g_stub.pm.vbus_mv;
         g_stub.caps = {}; g_stub.sink = {};
         if (!g_stub.ra_unseen) g_stub.pm.vbus_mv = 0;
+        set_rd(false);   // detach_reset drops the Rd (the run's intent comes back with the next rd_for_run(true))
+        g_stub.rd_off_t0 = g_stub.clock ? *g_stub.clock : 0;
     }
     g_stub.ra_on = on; (on ? g_stub.ra_ons : g_stub.ra_offs)++;
     if (!on) g_stub.ra_run = false;
@@ -200,6 +204,7 @@ void rd_glitch_begin() {
 }
 void rd_glitch_end() { g_stub.glitch_ends++; }
 static void set_rd(bool on) {
+    if (!on && g_stub.rd_run) g_stub.rd_off_t0 = g_stub.clock ? *g_stub.clock : 0;
     if (on != g_stub.rd_run) {
         if (on && g_stub.ra_at_first_rd < 0) g_stub.ra_at_first_rd = g_stub.ra_on ? 1 : 0;
         g_stub.rd_run = on; g_stub.rd_run_changes++;
@@ -210,7 +215,14 @@ bool rd_for_run(bool on) {
     if (on) g_stub.run_left = false;
     if (!on) ra_set(false);   // the Ra mode goes with the run, as in src/drivers/fusb302.cpp
     set_rd(on);
-    if (on && g_stub.ra_back && !g_stub.ra_dark && !g_stub.ra_unseen) ra_source_back();   // the detached source sees the Rd again and announces itself
+    if (on && g_stub.ra_back && !g_stub.ra_dark && !g_stub.ra_unseen) {   // the detached source sees the Rd again and announces itself
+        const bool gap_ok = !g_stub.needs_gap || (g_stub.clock && *g_stub.clock - g_stub.rd_off_t0 >= k2::pd::kRdOffGapMs);
+        if (g_stub.needs_gap && !gap_ok) g_stub.rd_on_while_gap++;
+        if (gap_ok) {
+            ra_source_back();
+            if (g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) g_stub.spoof_requests++;   // it attaches and asks the cable: the presented one answers
+        }
+    }
     return true;
 }
 void rd_for_run_pause() { set_rd(false); g_stub.rd_pauses++; }   // keeps the Ra mode, like the firmware's pause
@@ -334,6 +346,7 @@ bool sink_hard_reset(bool lab_inline) {
     if (g_stub.hard_reset_refuses) return false;
     g_stub.hard_resets++;
     if (lab_inline) g_stub.lab_hard_resets++;
+    if (g_stub.hr_asks && g_stub.ra_on && g_stub.spoof_on) g_stub.spoof_requests++;   // the restarted source asks the cable again
     if (g_stub.ra_unseen && g_stub.ra_back && !g_stub.ra_deaf) ra_source_back();   // the source restarts and announces itself
     return true;
 }

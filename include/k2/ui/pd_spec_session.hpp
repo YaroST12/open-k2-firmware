@@ -160,10 +160,12 @@ private:
     void drop_cable();      // the spoof this tool armed goes off again
     void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back (after the Rd-off gap)
     void dark_gap_poll(std::uint32_t now);
-    // The warm START's way back for a source the Ra blink left dark (a power bank), bounded to one plain wake and one Hard Reset: Gap =
-    // Ra and Rd off for kRdOffGapMs, Plain = the Rd as `pd attach` presents it until the 5 V contract is back, Cable = the Ra armed
-    // on the attached source and a Hard Reset sent, the source's SOP' request is awaited. None = the ordinary wait.
-    enum class Wake : std::uint8_t { None, Gap, Plain, Cable };
+    // The warm START emulates a fresh plug: Warm = the Ra and the spoof armed and the Rd off for kRdOffGapMs, Check = the Rd back, the
+    // source has kStartCableReadMs to send its SOP' request (then one Hard Reset: Cable). For a source the K2 left dark (a power bank),
+    // bounded to one plain wake and one Hard Reset: Gap = Ra and Rd off for kRdOffGapMs, Plain = the Rd as `pd attach` presents it
+    // until the 5 V contract is back, Cable = the Ra armed on the attached source and a Hard Reset sent, its SOP' request awaited.
+    // None = the ordinary wait.
+    enum class Wake : std::uint8_t { None, Warm, Check, Gap, Plain, Cable };
     void wake_plain(std::uint32_t now);
     bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
     void wait_give_up_up();                   // a warm wait that ended refused while the source it disturbed is up: Ra off, Rd and contract kept
@@ -188,10 +190,10 @@ private:
     std::uint16_t run_no_ K2_BSS_INIT(0);
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false);
-    bool wait_blink_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it dark) / the wake went out
+    bool wait_warm_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it off its Rd) / the wake went out
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     Wake wake_ K2_BSS_INIT(Wake::None);
-    std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out
+    std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out / the warm gap ended
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint8_t wait_opts_ K2_BSS_INIT(0);
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.

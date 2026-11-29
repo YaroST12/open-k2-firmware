@@ -963,8 +963,18 @@ bool ChargerTestSession::present_rd(uint32_t now) {
               cablefact::name(cablefact::classify(cable.observed, fusb302::last_cable_read(), fusb302::pull_down())),
               unsigned(cable.max_mv), unsigned(cable.max_ma));
     } else K2LOG("[TEST] START: no e-marker scan (VBUS %d mV, Rp on the wire %d), cable not read\n", int(ctx_.vbus_fast_mv), int(rp));
-    if (!fusb302::rd_for_run(true)) { K2LOG("[TEST] START: Rd refused (sink inline)\n"); return false; }
-    wait_.begin(now);   // the first attach scan is due at once
+    // A live source the Ra mode just detached (arm_cable) needs a real Rd-off for the shared gap before the Rd, or it never sees a
+    // new plug and does not read the presented cable (hardware 2026-11-29). The wait below runs the gap and puts the Rd on.
+    const bool gapped = ra_live_;
+    ra_live_ = false;
+    if (gapped) {
+        fusb302::rd_for_run_pause();   // the Rd stays off (the Ra mode stays on)
+        K2LOG("[TEST] START: warm, Ra + identity armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
+        wait_.begin_gapped(now, wait_gap_);
+    } else {
+        if (!fusb302::rd_for_run(true)) { K2LOG("[TEST] START: Rd refused (sink inline)\n"); return false; }
+        wait_.begin(now);   // the first attach scan is due at once
+    }
     wait_t0_ = now;
     return true;
 }
@@ -993,13 +1003,14 @@ pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {
         if (!wait_.gap_over(now, wait_gap_)) return State::Waiting;
         if (!fusb302::rd_for_run(true)) return wait_.state();   // refused: the wait ends with the state it had
         wait_.restart(now);
+        K2LOG("[TEST] START: Rd gap over, Rd on (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
     }
     if (wait_.scan_due(now)) fusb302::attach_scan();   // notice the charger's Rp
     const auto& caps = fusb302::caps();
     const auto state = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
     if (state == State::Waiting) return state;
     // A charger that hard-resets right after the Rd and stays silent (C135 after the e-marker scan, hardware 2026-11-03)
-    // gets one more attach: Rd off for 1 s so it sees a clean detach, then Rd on again.
+    // gets one more attach: Rd off for the shared gap so it sees a clean detach, then Rd on again.
     if (wait_.retry_due()) {
         K2LOG("[TEST] START: no VBUS after Rd, re-presenting Rd once\n");
         fusb302::rd_for_run_pause();   // not rd_for_run(false): that forgets the cable scanned in start_begin()
@@ -1201,6 +1212,7 @@ void ChargerTestSession::release_run() {
 // The Ra mode, the forced scan line and the spoof off. The identity the run was started with (run_cable_) is kept: the card
 // header names it and identity(true) arms it again.
 void ChargerTestSession::drop_identity() {
+    ra_live_ = false;
     if (dialog_ra_) { fusb302::ra_set(false); fusb302::set_force_line(0); }
     if (dialog_spoof_ && !spoof_user_) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
     dialog_ra_ = dialog_spoof_ = spoof_user_ = false;
@@ -1277,18 +1289,27 @@ ctcable::Info ChargerTestSession::cable_info() const {
 // whatever is armed now (a Tools -> Spoof arming, a boot arming, the remote) is disarmed unless it is the pick, which
 // arms again below; Off arms nothing, so a START with Off leaves nothing armed. False = refused with the reason on
 // the footer, nothing left armed by this call.
+// A source attached and powered with the K2 on a host (not pinned, not charger-fed): the Ra mode detaches it.
+static bool live_attach(const UiContext& ctx) {
+    return !self_supplied() && fusb302::caps().active_cc != 0 && fusb302::pin_rd() == 0 &&
+           !pd::start_needs_rd(ctx.inline_mode, ctx.vbus_fast_mv);
+}
 bool ChargerTestSession::apply_cable(ctcable::Choice c) {
     const bool applied = c == run_cable_ &&
         (c.kind == ctcable::Kind::Off ? !dialog_spoof_ && !emk_spoof::active() : dialog_spoof_ && dialog_ra_ && emk_spoof::active());
     if (applied) return true;   // the confirm window was dropped and START is pressed again: same identity, nothing to redo
+    const bool live = live_attach(ctx_) && (!fusb302::ra_active() || dialog_ra_);   // sampled before the release: it may end the attach's bookkeeping
     release_run();
     if (emk_spoof::active() && !(ctx_.cables.armed() && ctx_.cables.armed_choice() == c)) ctx_.cables.disarm();
-    return arm_cable(c);
+    if (!arm_cable(c)) return false;
+    ra_live_ = ra_live_ || (live && dialog_ra_);
+    return true;
 }
 // The arming half of apply_cable (also the resume path, which must not drop the Rd the run already owns).
 // `in_run`: the run itself re-arms the identity for a Pd unit. Its own run is "busy" to spoof_busy() and must not refuse it, and a
 // refusal leaves the run's identity (card header, facts) as it was.
 __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, bool in_run) {
+    ra_live_ = false;   // the flag belongs to the arm that set it (present_rd consumes it right after)
     if (!in_run) { run_cable_ = {}; run_facts_ = {}; run_cable_name_[0] = 0; }
     if (c.kind == ctcable::Kind::Off) return true;
     c = ctcable::canonical(c);   // a journal written before id 3 was retired resumes as id 4 (the card kind records the canonical id)
@@ -1301,6 +1322,9 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
     }
     ctcable::Facts facts{};
     char name[emlib::kNameMax + 1] = {};
+    // The Ra mode on an attached source detaches it (the driver's rule): START then holds the Rd off for the gap (present_rd).
+    // (A source whose VBUS is down is cold already: the Rd it needs goes on at once.)
+    const bool detaches = !in_run && live_attach(ctx_) && !fusb302::ra_active();
     // Callers drop the run's own arming first (release_run / identity), so an identity still armed for `c` is the user's
     // (Tools -> Spoof): it is presented, not owned, and the run's end must not disarm it.
     bool already = false, ra_ok = false;
@@ -1315,6 +1339,7 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
         return false;
     }
     dialog_spoof_ = dialog_ra_ = true;
+    ra_live_ = detaches;
     spoof_user_ = already;
     run_cable_ = c; run_facts_ = facts;
     std::strncpy(run_cable_name_, name, sizeof run_cable_name_ - 1);

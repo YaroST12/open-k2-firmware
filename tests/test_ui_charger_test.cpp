@@ -3134,7 +3134,7 @@ static void test_start_presents_rd() {
         CHECK_EQ(g_stub.rd_run, false);
         CHECK_EQ(g_stub.rd_run_changes, 4);   // on, off, on again (one retry), off after the refusal
         CHECK_EQ(g_stub.rd_pauses, 1);        // the retry's Rd-off keeps the scanned cable (rd_for_run(false) would drop it)
-        CHECK_EQ(g_wait_end - 1400 >= 20990 && g_wait_end - 1400 <= 21200, true);   // two 10 s waits and a 1 s Rd-off pause
+        CHECK_EQ(g_wait_end - 1400 >= 21490 && g_wait_end - 1400 <= 21700, true);   // two 10 s waits and the shared 1.5 s Rd-off pause
         CHECK_EQ(ui.charger_test_busy(), false);
         CHECK_EQ(ui.charger_test_stage(), 4);   // Review again, the refusal on its footer
         CHECK_EQ(g_stub.delays_ms, 0u);         // none of it blocked
@@ -5977,6 +5977,9 @@ static void test_ra_guard_lets_a_direct_charger_through() {
         fixture(); g_stub.pm.vbus_mv = 5000; set_cc(3300, 0);
         Ui ui; open(ui); review(ui);
         pick_builtin(ui);
+        CHECK_EQ(ui.charger_test_stage(), kWaitStage);   // the live source is detached by the Ra: the Rd stays off for the gap first
+        CHECK_EQ(g_stub.rd_run, false);
+        for (uint32_t t = 1400; t <= 4000 && ui.charger_test_stage() == kWaitStage; t += 20) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), kRunningStage);
     }
     { // a PLUS press sags CC2 for a moment: the peak over the window keeps the receptacle verdict
@@ -6681,7 +6684,7 @@ static uint32_t finished_spoof_run(Ui& ui) {
     CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
     CHECK_EQ(ui.charger_test_start(true, 1200).result == RemoteStart::Result::Accepted, true);
     uint32_t t = 1200;
-    for (; t <= 2100 && !ui.charger_test_busy(); t += 20) ui.tick(t);
+    for (; t <= 4000 && !ui.charger_test_busy(); t += 20) ui.tick(t);   // (a live source: the Rd-off gap first)
     CHECK_EQ(ui.charger_test_busy(), true); CHECK_EQ(g_stub.ra_ons, 1);
     for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
     ui.tick(t); ui.tick(t + 200); t += 300;
@@ -6697,6 +6700,40 @@ static void started_again(Ui& ui) {
     CHECK_EQ(g_stub.ra_ons, 2); CHECK_EQ(g_stub.ra_on, true);
     CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::None));
     CHECK_EQ(ui.charger_test_stage() == kRunningStage || ui.charger_test_stage() == kWaitStage, true);
+}
+// The Ra mode detaches a live source: START keeps the Rd really off for the shared gap, then the Rd goes on and the source asks the
+// presented cable (a source that never saw a detach does not, hardware 2026-11-29). A cold source keeps the plain Rd (rd_fixture tests).
+static void test_a_live_source_gets_the_rd_off_gap_before_the_cable() {
+    fixture(); g_stub.model_ra = true; g_stub.ra_detach = true; g_stub.needs_gap = true; g_stub.vbus_ceiling_mv = 36000;
+    uint32_t t = 1200; g_stub.clock = &t;
+    Ui ui; boot_home(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+    CHECK_EQ(ui.charger_test_start(true, t).result == RemoteStart::Result::Accepted, true);
+    for (; t <= 4000 && !g_stub.ra_on; t += 20) ui.tick(t);   // the Ra guard's window first, then the identity arms
+    const uint32_t armed = t;
+    for (; t <= armed + 400; t += 20) ui.tick(t);
+    CHECK_EQ(g_stub.ra_on, true); CHECK_EQ(g_stub.spoof_on, true);
+    CHECK_EQ(g_stub.rd_run, false); CHECK_EQ(g_stub.rd_pauses, 1);   // inside the gap: the Rd is off, the Ra and the spoof are armed
+    CHECK_EQ(g_stub.spoof_requests, 0u);
+    for (; t <= armed + k2::pd::kRdOffGapMs - 100; t += 20) ui.tick(t);
+    CHECK_EQ(g_stub.rd_run, false);
+    for (; t <= armed + k2::pd::kRdOffGapMs + 300; t += 20) ui.tick(t);
+    CHECK_EQ(g_stub.rd_run, true);
+    CHECK_EQ(g_stub.rd_on_while_gap, 0);     // never before the gap was over
+    CHECK_EQ(g_stub.spoof_requests, 1u);     // the source came back and read the presented cable
+}
+// The K2 powered from the measured port (bus-powered, no host): a detach would take it dark, so no gap and no Rd pause.
+static void test_a_bus_powered_k2_gets_no_rd_off_gap() {
+    fixture(); g_stub.model_ra = true; g_stub.ra_detach = true; g_stub.needs_gap = true; g_stub.vbus_ceiling_mv = 36000;
+    g_stub.bus_powered = true;
+    uint32_t t = 1200; g_stub.clock = &t;
+    Ui ui; boot_home(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+    ui.charger_test_start(true, t);
+    for (; t <= 6000; t += 20) ui.tick(t);
+    CHECK_EQ(g_stub.rd_pauses, 0);
 }
 static void test_start_after_a_finished_run_takes_its_contract_over() {
     { // the device: Results -> BACK to the presets -> Cable -> Review, OK twice
@@ -7548,7 +7585,7 @@ int main() {
     test_skip_results_and_deselection(); test_navigation_and_stop_controls();
     test_start_waits_for_the_caps();
     test_decisions_use_the_unaveraged_vbus();
-    test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
+    test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_a_live_source_gets_the_rd_off_gap_before_the_cable(); test_a_bus_powered_k2_gets_no_rd_off_gap(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
     test_vooc_family_results_read_watts_levels();
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();

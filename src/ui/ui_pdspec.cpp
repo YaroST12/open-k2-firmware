@@ -300,9 +300,10 @@ sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_m
 
 // The tool's START: a cold charger needs the K2's Rd before it turns VBUS on, so START presents it and waits (the charger test's
 // Waiting, poll() carries it); a charger that is up, or anything that refuses, is start() at once. A charger already attached with a
-// spoof picked is re-attached through the same wait: the Ra mode detaches it, so it reads the presented cable fresh (the charger test's
-// dialog identity takes the Rd path whatever VBUS shows). A K2 the charger powers cannot do that (it would go dark), and a Ra mode that
-// refuses leaves the cable unknown: both are start() as before.
+// spoof picked is re-attached as a fresh plug through the same wait: the Ra mode detaches it, the Rd then stays really off for the shared
+// gap (VBUS may drop: the K2 is host-powered), and the Rd back is what the source reads the presented cable after (hardware 2026-11-29: a
+// zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
+// (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (waiting_) return sc::StartResult::Running;
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
@@ -317,14 +318,20 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
         if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
         present_cable(true);   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
     }
-    if (!fusb302::rd_for_run(true)) { drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline; }
-    wait_.begin(now_ms);   // the first attach scan is due at once
+    const bool warm = !cold;   // the Ra mode just detached a live source
+    if (warm) {
+        fusb302::rd_for_run_pause();   // the Rd is off for real (the Ra mode and the run ownership stay), the gap below is its length
+        K2LOG("[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
+    } else if (!fusb302::rd_for_run(true)) {
+        drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline;
+    }
+    gap_.cancel();   // a give-up's pending re-attach is over: this START owns the line
+    if (warm) wait_.begin_gapped(now_ms, gap_); else wait_.begin(now_ms);   // (the first attach scan is due at once)
     wait_t0_ = now_ms;
     wait_woken_ = wait_hr_ = false;
-    gap_.cancel();   // a give-up's pending re-attach is over: this START owns the line
-    wake_ = Wake::None;
-    wait_blink_ = !cold;   // the Ra mode just detached a live source: some (power banks) stay dark until woken
-    wait_total_ = pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
+    wake_ = warm ? Wake::Warm : Wake::None;
+    wait_warm_ = warm;   // a source the K2 took off its Rd stays dark for some (power banks) until woken: the wake below
+    wait_total_ = warm ? pd::kRdOffGapMs : pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
     wait_families_ = families;
     wait_opts_ = opts;
     waiting_ = true;
@@ -341,7 +348,7 @@ void PdSpecSession::wait_abort() {
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
     drop_cable();
-    reattach_if_dark();   // BACK after the blink: the source the K2 took dark is not left dark either
+    reattach_if_dark();   // BACK after the warm gap: the source the K2 took dark is not left dark either
 }
 
 // The warm re-attach took a live source dark and a wait that ended (gave up, BACK) never saw it come back: leave the K2 as `pd attach`
@@ -350,8 +357,8 @@ void PdSpecSession::wait_abort() {
 // the shared Rd-off gap (dark_gap_poll), as the plain wake and the retry do. A source that is back, a cold wait and a load (inline)
 // change nothing.
 void PdSpecSession::reattach_if_dark() {
-    const bool dark = wait_blink_ && !ctx_.inline_mode && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv;
-    wait_blink_ = false;
+    const bool dark = wait_warm_ && !ctx_.inline_mode && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv;
+    wait_warm_ = false;
     gap_.cancel();   // a retry's or a wake's gap ended with the wait
     if (dark) gap_.arm();
 }
@@ -368,7 +375,7 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     fusb302::unit_attach(false);
 }
 
-// The Ra blink left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
+// The Ra detach left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
 // the Rd as a plain sink after a clean gap (the Ra stays off, the armed spoof stays armed). One plain wake per START.
 void PdSpecSession::wake_plain(std::uint32_t now) {
     wait_woken_ = true;
@@ -400,7 +407,7 @@ void PdSpecSession::cable_refused() {
 // The source is back at 5 V after the plain wake and has not seen the presented cable: arm the Ra on the attached source (a detach would
 // darken it again) and send a Hard Reset, after which a source asks the cable again (SOP' Discover Identity).
 bool PdSpecSession::cable_rearm(std::uint32_t now) {
-    // The Ra already on (the blink armed it; the source never saw the detach and the K2 has no caps) needs no contract; arming it on an
+    // The Ra already on (the warm START armed it; the source never saw the detach and the K2 has no caps) needs no contract; arming it on an
     // attached source does.
     if (!fusb302::ra_active() && (!fusb302::caps().valid || !fusb302::ra_set_attached())) {
         K2LOG("[PDSPEC] ra rearm refused: %s\n", fusb302::caps().valid ? emkra::refuse_name(fusb302::ra_refusal()) : K2_P("no caps"));
@@ -466,7 +473,16 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         if (wake_ == Wake::Cable && !cable_read_poll(now)) return;
         if (wait_.paused()) {         // the retry's Rd-off gap: the source sees a clean detach
             if (!wait_.gap_over(now, gap_)) return;
-            if (fusb302::rd_for_run(true)) wait_.restart(now);
+            const std::uint32_t asked0 = emk_spoof::requests();   // before the Rd: what the source asks from now on counts
+            if (fusb302::rd_for_run(true)) {
+                wait_restart(now);
+                if (wake_ == Wake::Warm) {   // the emulated plug is done: the source sees the Rd and has kStartCableReadMs to ask the cable
+                    wake_ = Wake::Check;
+                    wake_req0_ = asked0;
+                    wait_pause_until_ = now + pd::kStartCableReadMs;
+                    K2LOG("[PDSPEC] warm gap over: Rd on (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
+                }
+            }
         }
         if (wait_.state() == State::Waiting) {
             if (wait_.scan_due(now)) fusb302::attach_scan();
@@ -474,20 +490,10 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             st = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
             // The warm re-attach switched the source off and it does not come back by itself (a power bank, hardware 2026-11-29: not for the
             // CC cycle with the Ra armed, not for an immediate plain Rd): one plain wake, then the Ra and a Hard Reset show it the cable.
-            if (st == State::Waiting && wait_blink_ && !wait_woken_ && ctx_.vbus_fast_mv < pd::kStartVbusMv && !caps.valid &&
+            if (st == State::Waiting && wait_warm_ && !wait_woken_ && ctx_.vbus_fast_mv < pd::kStartVbusMv && !caps.valid &&
                 now - wait_t0_ >= pd::kStartWakeAfterMs) {
                 wake_plain(now);
                 return;
-            }
-            if (st == State::Ready && wake_ == Wake::Plain) {   // back at 5 V: the cable has still not been asked
-                if (cable_rearm(now)) return;
-                cable_refused();
-            } else if (st == State::Ready && wake_ == Wake::None && wait_blink_ && !wait_hr_ && spoofed() && !caps.valid) {
-                // The source stayed up through the blink (hardware 2026-11-28: a power bank never saw the detach) and so sent no caps and
-                // asked no cable: the Ra stays armed and a Hard Reset makes it start over and read the cable. One per START.
-                K2LOG("[PDSPEC] blink unseen: VBUS %d mV, no caps\n", int(ctx_.vbus_fast_mv));
-                if (cable_rearm(now)) return;
-                cable_refused();
             }
             if (wait_.retry_due()) {   // a charger that reset right after the Rd gets one more attach
                 fusb302::rd_for_run_pause();
@@ -496,6 +502,25 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             }
         } else {
             st = wait_.state();
+        }
+        // Ready is latched: the tick that saw it and the ones after it both come here.
+        if (st == State::Ready && wake_ == Wake::Plain) {   // back at 5 V: the cable has still not been asked
+            if (cable_rearm(now)) return;
+            cable_refused();
+        } else if (st == State::Ready && wake_ == Wake::Check) {
+            // The source is back at 5 V after the real gap: the run starts once its SOP' request reached the spoof. None in the window =
+            // it did not read the cable: the Ra stays armed and one Hard Reset makes it start over and ask (the fallback; one per START).
+            if (emk_spoof::requests() > wake_req0_) {
+                K2LOG("[PDSPEC] cable asked\n");
+                wake_ = Wake::None;
+            } else if (static_cast<std::int32_t>(now - wait_pause_until_) < 0) {
+                return;
+            } else {
+                K2LOG("[PDSPEC] cable not asked: VBUS %d mV%s\n", int(ctx_.vbus_fast_mv), fusb302::caps().valid ? "" : K2_P(", no caps"));
+                wake_ = Wake::None;
+                if (!wait_hr_ && cable_rearm(now)) return;
+                cable_refused();
+            }
         }
         if (st == State::Waiting) return;
     }
@@ -507,7 +532,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     const sc::StartResult r = up ? start(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
     last_start_ = static_cast<std::uint8_t>(r);
     if (r != sc::StartResult::Ok) {
-        if (wait_blink_ && !ctx_.inline_mode && ctx_.vbus_fast_mv >= pd::kStartVbusMv) {
+        if (wait_warm_ && !ctx_.inline_mode && ctx_.vbus_fast_mv >= pd::kStartVbusMv) {
             wait_give_up_up();   // the source is up: Rd off would detach it and a bank goes to sleep (hardware 2026-11-28)
             return;
         }
@@ -518,11 +543,11 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     }
 }
 
-// A warm wait the K2 disturbed (the Ra blink, the Hard Reset for the cable) ended refused and the source is up: leave it attached as `pd attach`
-// does. The run's claims go (the Ra mode, the spoof, the forced line) but the Rd stays, and the contract the blink cost is asked back
+// A warm wait the K2 disturbed (the Rd-off gap, the Hard Reset for the cable) ended refused and the source is up: leave it attached as `pd attach`
+// does. The run's claims go (the Ra mode, the spoof, the forced line) but the Rd stays, and the contract the gap cost is asked back
 // (the source's Source_Capabilities, answered with PDO 1 under the Rd). Never an Rd-off ending.
 void PdSpecSession::wait_give_up_up() {
-    wait_blink_ = false;
+    wait_warm_ = false;
     fusb302::set_run_owner(false);
     fusb302::ra_set(false);
     drop_cable();
