@@ -837,6 +837,17 @@
   "840": "[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n",
   "841": "[PDSPEC] warm gap over: Rd on (VBUS %d mV)\n",
   "842": "[PDSPEC] cable asked\n",
-  "843": "[PDSPEC] cable not asked: VBUS %d mV%s\n"
+  "843": "[PDSPEC] cable not asked: VBUS %d mV%s\n",
+  "844": "[CC] detach gap: path kept (inline %d, pinned Rd %u), Rd off only\n",
+  "845": "[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms)\n",
+  "846": "[CC] path closed by the safety expiry: Ra %d, switches %u\n",
+  "847": "[CC] path closed: Ra %d, switches %u\n",
+  "848": "[TEST] START: gap mid (VBUS %d mV)\n",
+  "849": "[PDSPEC] dark give-up: detach gap (VBUS %d mV)\n",
+  "850": "[PDSPEC] dark gap mid: VBUS %d mV\n",
+  "851": "[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n",
+  "852": "[PDSPEC] wake gap mid: VBUS %d mV\n",
+  "853": "[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n",
+  "854": "[PDSPEC] gap mid: VBUS %d mV\n"
  }
 }

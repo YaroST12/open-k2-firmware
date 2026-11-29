@@ -162,6 +162,12 @@ int main() {
         CHECK(!g.active() && !g.over(9000));
         g.begin(0xFFFFFF00u);                          // wraps with the clock
         CHECK(!g.over(0xFFFFFFFFu) && !g.over(0x4DBu) && g.over(0x4DCu));
+        g.begin(100);                                  // mid(): once, half way through
+        CHECK(!g.mid(100) && !g.mid(100 + kRdOffGapMs / 2 - 1) && g.mid(100 + kRdOffGapMs / 2) && !g.mid(100 + kRdOffGapMs / 2 + 1));
+        g.begin(100);                                  // a new gap logs its own middle
+        CHECK(g.mid(100 + kRdOffGapMs));
+        g.cancel();
+        CHECK(!g.mid(9999999));
         g.arm();                                       // no clock at hand: counted from the first look
         CHECK(g.active() && !g.over(100) && !g.over(100 + kRdOffGapMs - 1) && g.over(100 + kRdOffGapMs));
     }

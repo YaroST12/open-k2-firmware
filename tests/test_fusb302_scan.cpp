@@ -30,7 +30,7 @@
 
 using namespace k2;
 
-namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on; }   // the driver's RX gate state
+namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on, g_cc_open; }   // the driver's RX gate state
 
 namespace {
 
@@ -388,6 +388,7 @@ void reset_world() {
     g_crc_chk_clear_reads = 0;
     k2::fusb302::detail::g_rx_crc_bad = k2::fusb302::detail::g_rx_aged = 0;   // the log lines are one per power of two
     k2::fusb302::detail::g_rx_wait_on = false;
+    k2::fusb302::detail::g_cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
@@ -1821,11 +1822,12 @@ void test_ra_run_release_keeps_ra_until_a_real_detach() {
     for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
     CHECK_EQ(usb_has("Active CC detected"), true);
     fusb302::ra_run_own();
-    fusb302::unit_detach();                                  // the run's own detach
+    fusb302::unit_detach();                                  // the run's own detach: the Ra mode stays armed, its pin is off with the path
     for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     CHECK_EQ(fusb302::ra_active(), true);
-    CHECK_EQ(g_pin[0], true);
+    CHECK_EQ(g_pin[0], false);
     fusb302::unit_attach(false);
+    CHECK_EQ(g_pin[0], true);                                // the path and the Ra are back with the attach
     for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     fusb302::ra_run_release();                               // the run ends
     CHECK_EQ(fusb302::ra_active(), true);                    // Ra stays on
@@ -2885,6 +2887,32 @@ void test_cc_detach_drops_rd_for_longer_than_the_debounce() {
 
 // The warm START (k2/wake-gap): the Ra goes on over a live attach, the Rd is paused, and nothing may put the Rd back for the
 // whole gap (kRdOffGapMs, what the source needs to see a real detach). Only then rd_for_run(true) presents it again.
+// The CC path as the source's connector sees it: PC13 (Ra), PC14 and PC15 (the chip's switches) all low. Only then is a gap a detach (hardware
+// 2026-11-29, OnePlus 120W: Rd off with the 1 kohm Ra still on CC1 never dropped VBUS; `debug cc-matrix 0` did).
+static bool cc_path_open() { return !g_pin[0] && !g_pin[1] && !g_pin[2]; }
+static int log_at(const char* e, std::size_t from = 0) {
+    for (std::size_t i = from; i < g_log.size(); i++) if (g_log[i] == e) return int(i);
+    return -1;
+}
+static int first_pd_write(std::size_t from) {   // the first SWITCHES0 write with a pull-down: the Rd reaching the chip
+    for (std::size_t i = from; i < g_log.size(); i++)
+        if (g_log[i].rfind("W 02=", 0) == 0 && (std::stoi(g_log[i].substr(5), nullptr, 16) & 3) != 0) return int(i);
+    return -1;
+}
+// The restore after a gap, in the order a source samples it: the Ra on the connector first, then the chip's switches, then the Rd.
+static void check_restore_order(std::size_t from) {
+    const int ra = log_at("PC13=1", from);
+    const int c1 = log_at("PC14=1", from), c2 = log_at("PC15=1", from);
+    const int sw = c1 < 0 ? c2 : c2 < 0 ? c1 : std::min(c1, c2);
+    const int rd = first_pd_write(from);
+    CHECK_EQ(ra >= 0, true);
+    CHECK_EQ(sw >= 0, true);
+    CHECK_EQ(rd >= 0, true);
+    CHECK_EQ(ra < sw, true);
+    CHECK_EQ(sw < rd, true);
+}
+static int g_gap_vbus = 5000;
+static std::int32_t gap_vbus() { return g_gap_vbus; }
 static void gap_keeps_the_rd_off() {
     CHECK_EQ(fusb302::ra_set(true), true);
     fusb302::rd_for_run_pause();                              // (the Ra's own write before it is the same tick: no time passes)
@@ -2892,15 +2920,45 @@ static void gap_keeps_the_rd_off() {
     const std::uint32_t t0 = g_ms;
     CHECK_EQ(sw0_rd(), 0u);
     CHECK_EQ(fusb302::ra_active(), true);
+    CHECK_EQ(cc_path_open(), true);                           // Ra, PC14 and PC15 all open: the source sees nothing on CC
+    fusb302::set_vbus_source(gap_vbus);
     while (g_ms - t0 < k2::pd::kRdOffGapMs - 40) {
+        g_gap_vbus = g_ms - t0 < 600 ? 5000 : 0;              // the source drops its VBUS in the gap
         g_ms += 20; fusb302::poll(); fusb302::service();
         CHECK_EQ(fusb302::ra_active(), true);
+        CHECK_EQ(cc_path_open(), true);                       // no scan, no hold expiry, no detach path closes anything
     }
-    for (const std::string& e : g_log)
+    g_gap_vbus = 5000;                                        // ... and it is back
+    g_ms += 20; fusb302::poll(); fusb302::service();
+    CHECK_EQ(cc_path_open(), true);
+    for (const std::string& e : g_log) {
         if (e.rfind("W 02=", 0) == 0) CHECK_EQ(std::stoi(e.substr(5), nullptr, 16) & 3, 0);   // no pull-down in the gap
+        CHECK_EQ(e == "PC13=1" || e == "PC14=1" || e == "PC15=1", false);                      // nothing closed the path in the gap
+    }
     CHECK_EQ(sw0_rd(), 0u);
+    g_log.clear();
     CHECK_EQ(fusb302::rd_for_run(true), true);                // the gap is over: the Rd on one line
     CHECK_EQ(sw0_rd() != 0, true);
+    check_restore_order(0);
+    CHECK_EQ(g_pin[0], true);                                 // the Ra mode is back as it was armed
+    CHECK_EQ(g_pin[1] || g_pin[2], true);
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // the safety expiry finds nothing left to restore
+    CHECK_EQ(g_pin[0], true);
+    fusb302::set_vbus_source(nullptr);
+}
+// The UI never comes back (the page was left, the run aborted): the driver's own expiry gives the path back, Ra and switches, no Rd.
+static void gap_abandoned_restores_itself() {
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::rd_for_run_pause();
+    CHECK_EQ(cc_path_open(), true);
+    g_log.clear();
+    for (int i = 0; i < 40 && cc_path_open(); i++) { g_ms += 100; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(cc_path_open(), false);
+    CHECK_EQ(g_pin[0], true);                                 // the Ra mode armed before the gap is still armed
+    CHECK_EQ(g_pin[1] || g_pin[2], true);
+    CHECK_EQ(log_at("PC13=1") >= 0 && (log_at("PC14=1") < 0 || log_at("PC13=1") < log_at("PC14=1")) &&
+             (log_at("PC15=1") < 0 || log_at("PC13=1") < log_at("PC15=1")), true);
+    CHECK_EQ(sw0_rd(), 0u);                                   // nobody owns the Rd any more
 }
 // PD Spec after `pd attach` (the shell's unit_attach: the run-start Rd is on, the contract is the K2's own).
 void test_warm_start_gap_after_pd_attach() {
@@ -2922,6 +2980,99 @@ void test_warm_start_gap_after_a_finished_run() {
     settle_ms(2000);
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
     gap_keeps_the_rd_off();
+    clean_up_rd_tests();
+}
+
+// Nobody comes back after the gap: the driver closes the path itself.
+void test_warm_gap_abandoned_restores_the_path() {
+    start_attach_to_ready();
+    spoof_hook_on();
+    gap_abandoned_restores_itself();
+    clean_up_rd_tests();
+}
+
+void test_cc_detach_opens_the_path_for_the_hold() {
+    start_attach_to_ready();
+    CHECK_EQ(cc_path_open(), false);
+    g_log.clear();
+    const std::uint32_t t0 = g_ms;
+    CHECK_EQ(fusb302::cc_detach(), true);
+    CHECK_EQ(cc_path_open(), true);                          // the connector shows nothing, not only an Rd that is off
+    while (g_ms - t0 < k2::pd::kRdHoldMs - 100) {
+        g_ms += 20; fusb302::poll(); fusb302::service();
+        CHECK_EQ(cc_path_open(), true);                      // the scan stays out of the hold
+    }
+    settle_ms(3000);
+    CHECK_EQ(g_pin[1] && g_pin[2], true);                    // the path is back for the passive scan
+    CHECK_EQ(g_pin[0], false);                               // no Ra was armed
+    CHECK_EQ(sw0_rd(), 0u);
+    clean_up_rd_tests();
+}
+// The unit cycle of a run with the Ra mode: unit_detach opens the CC path (the source cannot see a Ra with the Rd off as a detach), and
+// unit_attach gives it back Ra first, then the switches, then the Rd.
+void test_unit_detach_opens_the_path_and_unit_attach_restores_it() {
+    start_attach_to_ready();
+    spoof_hook_on();
+    CHECK_EQ(fusb302::ra_set(true), true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_log.clear();
+    fusb302::unit_detach();
+    CHECK_EQ(cc_path_open(), true);
+    for (int i = 0; i < 40; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); CHECK_EQ(cc_path_open(), true); }
+    CHECK_EQ(fusb302::ra_active(), true);
+    g_log.clear();
+    fusb302::unit_attach(false);
+    CHECK_EQ(g_pin[0], true);
+    CHECK_EQ(g_pin[1] || g_pin[2], true);
+    check_restore_order(0);
+    clean_up_rd_tests();
+}
+
+// PD Spec's detach check: rd_gap_begin opens the CC path with the Rd off (VBUS falls, the tracker sees a detach, not a glitch of the Rd), and
+// rd_gap_end gives it back Ra, switches, Rd. A pinned (charger-powered) or inline K2 keeps the Rd-only gap.
+void test_rd_gap_is_a_real_detach_for_a_free_k2() {
+    start_attach_to_ready();
+    spoof_hook_on();
+    CHECK_EQ(fusb302::ra_set(true), true);
+    g_log.clear();
+    CHECK_EQ(fusb302::rd_gap_begin(3000), true);
+    CHECK_EQ(cc_path_open(), true);
+    CHECK_EQ(sw0_rd(), 0u);
+    const std::uint32_t t0 = g_ms;
+    fusb302::set_vbus_source(gap_vbus);
+    while (g_ms - t0 < 2400) {   // longer than the shared 1.5 s gap: the caller's own length rules, the safety expiry comes after it
+        g_gap_vbus = g_ms - t0 < 300 ? 5000 : 0;
+        g_ms += 20; fusb302::poll(); fusb302::service();
+        CHECK_EQ(cc_path_open(), true);
+    }
+    CHECK_EQ(sw0_rd(), 0u);
+    g_log.clear();
+    g_gap_vbus = 5000;
+    fusb302::rd_gap_end();
+    CHECK_EQ(sw0_rd() != 0, true);
+    CHECK_EQ(g_pin[0], true);
+    check_restore_order(0);
+    fusb302::set_vbus_source(nullptr);
+    clean_up_rd_tests();
+}
+void power_cycle_forget_pin();
+void test_rd_gap_keeps_the_rd_only_gap_when_pinned_or_inline() {
+    reset_world();
+    fusb302::self_power_early(bootmode::Mode::PlusRdCc2, false);
+    CHECK_EQ(int(fusb302::pin_rd()), 2);
+    g_log.clear();
+    CHECK_EQ(fusb302::rd_gap_begin(3000), false);            // charger-powered: the path stays, the Rd glitch is all there is
+    CHECK_EQ(cc_path_open(), false);
+    fusb302::rd_gap_end();
+    CHECK_EQ(int(fusb302::pin_rd()), 2);
+    CHECK_EQ(int(g_reg[0x02] & 3), 2);                       // the pin is back
+    power_cycle_forget_pin();
+    passive_attach();
+    fusb302::set_inline(true);
+    CHECK_EQ(fusb302::rd_gap_begin(3000), false);
+    CHECK_EQ(cc_path_open(), false);
+    fusb302::rd_gap_end();
+    fusb302::set_inline(false);
     clean_up_rd_tests();
 }
 
@@ -6272,6 +6423,11 @@ int main() {
     test_cc_detach_refused_inline();
     test_warm_start_gap_after_pd_attach();
     test_warm_start_gap_after_a_finished_run();
+    test_warm_gap_abandoned_restores_the_path();
+    test_cc_detach_opens_the_path_for_the_hold();
+    test_unit_detach_opens_the_path_and_unit_attach_restores_it();
+    test_rd_gap_is_a_real_detach_for_a_free_k2();
+    test_rd_gap_keeps_the_rd_only_gap_when_pinned_or_inline();
     test_trigger_on_the_rereads_own_pdo_stays_held();
     test_trigger_on_another_pdo_after_a_reread_stays_held();
     test_a_reread_nobody_took_over_still_releases_after_the_linger();

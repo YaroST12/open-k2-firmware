@@ -157,6 +157,8 @@ std::array<BootNote, kBootReadbacks> g_readbacks{};
 unsigned g_readback_n = 0;
 std::uint8_t g_initial_pin_rd = 0;
 bool g_ra_early = false;
+bool g_cc_open = false;
+std::uint32_t g_cc_open_until = 0;
 bool g_mark_read = false;
 std::uint16_t g_mark_raw = 0;
 pd::IqPhase g_iq_phase{};
@@ -415,10 +417,15 @@ K2_HOT void clear_irqs() {
     if (a & kIntHardRst) g_hr_latched = true;
     pdtrace::irq(a, b, i);
 }
+// PC13 is the Ra (and VCONN's supply): it stays low for as long as a detach gap holds the CC path open (g_cc_open).
+K2_HOT void pc13_write(bool high) { pins::cc_vconn_gnd.write(high && !g_cc_open); }
+// The one writer of the CC path. A detach gap (cc_open_begin) overrides it: PC13, PC14 and PC15 low whatever the caller asks, until
+// cc_open_close() gives the path back.
 K2_HOT void cc_switches(bool vconn, std::uint8_t mask) {
+    if (g_cc_open) mask = 0;
     pins::cc1_switch.write(mask & 1);
     pins::cc2_switch.write(mask & 2);
-    const bool pc13 = emkra::pc13_high(vconn, g_ra) || g_ra_early;
+    const bool pc13 = (emkra::pc13_high(vconn, g_ra) || g_ra_early) && !g_cc_open;
     pins::cc_vconn_gnd.write(pc13);
     boot_note(1, std::uint8_t((mask & 3) | (pc13 ? 4 : 0)));
 }
@@ -1021,7 +1028,7 @@ void vconn_force_off(pd::VconnWhy why) {
     g_vconn.reset(why);
     g_vconn_applied = false;
     if (was) {
-        pins::cc_vconn_gnd.write(g_ra);
+        pc13_write(g_ra);
         if (g_active_cc != 0) apply_rd();
         K2LOG("[VCONN] off (%u)\n", unsigned(why));
         vconn_mark();
@@ -1042,7 +1049,7 @@ K2_HOT void vconn_sync(std::uint32_t now) {
         std::uint16_t c1 = 0, c2 = 0;
         const bool have = cc_net_mv(c1, c2);
         const std::uint16_t other = g_active_cc == 1 ? c2 : c1;
-        if (g_active_cc == 0 || inline_now() || !have || other < 2000 || !emkra::vconn_switch_allowed(g_ra)) {
+        if (g_active_cc == 0 || g_cc_open || inline_now() || !have || other < 2000 || !emkra::vconn_switch_allowed(g_ra)) {
             K2LOG("[VCONN] refused: cc=%u inline=%d adc=%d other net %u mV\n", unsigned(g_active_cc), int(inline_now()), int(have), unsigned(other));
             vconn_force_off(pd::VconnWhy::Refused);
             return;
@@ -1238,7 +1245,7 @@ void clear_source() {
 // is noticed only after the wait, and the caps it sends meanwhile get no Request (Lenovo C135, hardware 2026-11-03:
 // attach at the next scan, caps 27 ms later, Hard Reset 57 ms after those). One scan per call, ~25 ms of I2C.
 void attach_scan() {
-    if (g_active_cc != 0 || g_rd_hold.held(systick::millis())) return;
+    if (g_active_cc != 0 || g_cc_open || g_rd_hold.held(systick::millis())) return;
     detect_cc_orientation();
 }
 
@@ -1261,7 +1268,7 @@ namespace {
 K2_HOT void scan_if_due() {
     const std::uint32_t now = systick::millis();
     // No scan while a lab listen holds Rd off for its detach: the wait is the point, and the scan's Rd-less measuring must not find an "attach".
-    if (g_active_cc == 0 && g_scan_pace.due(now) && !g_rd_hold.held(now) && !g_idle_wake.reading(now) && !g_listen.dropping()) {
+    if (g_active_cc == 0 && !g_cc_open && g_scan_pace.due(now) && !g_rd_hold.held(now) && !g_idle_wake.reading(now) && !g_listen.dropping()) {
         detect_cc_orientation();
         g_scan_pace.scanned(systick::millis());
     }
@@ -1275,13 +1282,19 @@ K2_HOT void poll() {
         notes_logged = true;
         log_boot_notes();
     }
+    // A detach gap nobody closed (the page was left, the run aborted): the path comes back by itself, Ra and switches, then the Rd the
+    // owners of the line say (none for a run that is over).
+    if (g_cc_open && static_cast<std::int32_t>(systick::millis() - g_cc_open_until) >= 0) {
+        cc_open_close(true);
+        apply_rd();
+    }
     // The hold is over: Rd comes back whether or not the scan finds anything (unless a sink is inline).
     if (g_active_cc == 0 && !inline_now() && g_rd_hold.take_expiry(systick::millis())) wr(kSwitches0, idle_rd());
     // pattern slow-rp-wake, idle path (2026-11-10): the idle/no-source path holds our Rd on the one line that read the
     // standby signature open (pd::IdleWake) for kSlowWakeDwellMs at a time, so a sleeping source (the splitter's port,
     // VBUS 78 mV, "No source") is asked without any pin and its Rp - 1072 ms after the Rd, measured - lands on the next
     // scan. Only when nothing else owns the idle Rd: plain passive idle, no sink downstream, VBUS dark, no debug hold.
-    if (g_active_cc == 0 && idle_owner_free() && !g_rd_hold.held(systick::millis()) && g_vbus_mv < pd::kDarkVbusMv) {
+    if (g_active_cc == 0 && !g_cc_open && idle_owner_free() && !g_rd_hold.held(systick::millis()) && g_vbus_mv < pd::kDarkVbusMv) {
         const std::uint8_t was = g_idle_wake.line();
         const std::uint32_t was_since = g_idle_wake.since();
         const std::uint8_t held = g_idle_wake.update(systick::millis(), rdseek().open_mv(1), rdseek().open_mv(2));

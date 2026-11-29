@@ -1000,6 +1000,7 @@ void ChargerTestSession::wait_step(uint32_t now) {
 pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {
     using State = pd::VbusWait::State;
     if (wait_.paused()) {   // the Rd-off gap of the retry: the source sees a clean detach
+        if (wait_gap_.mid(now)) K2LOG("[TEST] START: gap mid (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
         if (!wait_.gap_over(now, wait_gap_)) return State::Waiting;
         if (!fusb302::rd_for_run(true)) return wait_.state();   // refused: the wait ends with the state it had
         wait_.restart(now);

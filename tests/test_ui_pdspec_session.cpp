@@ -556,7 +556,9 @@ void test_warm_start_back_inside_the_gap() {
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     run(ui, 500);
+    const int pauses = g_stub.rd_pauses;
     s.cancel();
+    CHECK_EQ(g_stub.rd_pauses, pauses + 1);   // the give-up re-opens a real detach gap (path and Rd), not just a lost Rd
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, false);

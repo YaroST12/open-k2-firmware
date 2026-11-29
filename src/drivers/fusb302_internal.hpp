@@ -39,6 +39,7 @@ inline constexpr std::uint8_t kRxEmpty = 1u << 5;
 inline constexpr std::uint8_t kCrcChk = 1u << 4;   // STATUS0: the last packet's CRC was good (cleared when the next packet's SOP starts)
 inline constexpr std::uint32_t kRxWaitMs = 4;      // a frame whose CRC_CHK stays clear this long is read anyway (a bad one, dropped by its CRC)
 inline constexpr std::uint8_t kComp = 1u << 5;
+inline constexpr std::uint32_t kCcOpenSlackMs = 500;   // a detach gap's own expiry sits this far past the caller's gap, so the caller's end comes first
 inline constexpr unsigned kBootNotes = 24;
 inline constexpr std::uint32_t kBootNoteSpanMs = 3000;
 inline constexpr std::array<std::uint16_t, kBootReadbacks> kReadbackAtMs = {50, 600, 3000};
@@ -195,6 +196,14 @@ bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> objs, std
 void flush_fifos();
 void clear_irqs();
 void cc_switches(bool vconn, std::uint8_t mask = 3);
+void pc13_write(bool high);   // PC13 (Ra / VCONN) with the detach gap's override
+// A detach gap: the CC path (PC13, PC14, PC15) is open for `ms` at most, nothing closes it, no scan runs. false = refused (a pinned or
+// self-powered Rd, a load inline, a loop host: the caller keeps its Rd-only behaviour). cc_open_close gives it back (idempotent): Ra on the
+// connector first, then the chip's switches; the Rd is the caller's write after it.
+bool cc_open_begin(std::uint32_t ms);
+void cc_open_close(bool expired);
+extern bool g_cc_open;
+extern std::uint32_t g_cc_open_until;
 pd::Sop sop_from_token(std::uint8_t token);
 std::uint8_t ctl1();
 void write_sw1();

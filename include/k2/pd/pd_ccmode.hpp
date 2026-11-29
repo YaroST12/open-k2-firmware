@@ -133,10 +133,14 @@ constexpr std::uint32_t start_vbus_wait_ms(bool attached) { return attached ? kS
 // line or the attach is no longer wanted. arm() is begin() for a caller with no clock at hand: the gap counts from the next over() call.
 class RdGap {
 public:
-    void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; }
+    void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; mid_ = false; }
     void arm() { st_ = St::Lazy; }
     void cancel() { st_ = St::Idle; }
     bool active() const { return st_ != St::Idle; }
+    bool mid(std::uint32_t now) {   // true once, half way through the gap: the caller logs VBUS there (did the source really lose the plug?)
+        if (st_ != St::Run || mid_ || static_cast<std::int32_t>(now - (until_ - kRdOffGapMs / 2)) < 0) return false;
+        return mid_ = true;
+    }
     bool over(std::uint32_t now) {
         if (st_ == St::Lazy) begin(now);
         return st_ == St::Run && static_cast<std::int32_t>(now - until_) >= 0;
@@ -146,6 +150,7 @@ private:
     enum class St : std::uint8_t { Idle, Lazy, Run };
     St st_ K2_BSS_INIT(St::Idle);
     std::uint32_t until_ K2_BSS_INIT(0);
+    bool mid_ K2_BSS_INIT(false);
 };
 
 // Wait for the source after Rd went on: VBUS up (kStartVbusMv), then the Source_Capabilities (the run's confirmation
