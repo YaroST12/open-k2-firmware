@@ -41,7 +41,7 @@ uint32_t hash_chips(uint8_t tb, bool is_auto, uint8_t sc, bool hold) {
 
 }  // namespace
 
-void RipplePage::build_row(void *ctx, int index, bool focused, kit::RowSpec &out) {
+void RipplePage::build_row(void *ctx, int index, bool, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     const auto &self = *static_cast<const RipplePage *>(ctx);
     const auto &cfg = self.ctx_.keep.ripple;

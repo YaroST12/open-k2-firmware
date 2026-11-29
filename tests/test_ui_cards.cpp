@@ -557,7 +557,7 @@ static void test_tools_hub_lists_cards() {
     CHECK_STR(tool_name(11), "Twins");
     CHECK_EQ(tool_menu(11) == Menu::Twin, 1);
     CHECK_EQ(int(tool_readiness(11, SetupState{}, false).level), int(ToolLevel::Ready));
-    CHECK_EQ(k2::strpack::cells_rt(tool_hint(11)) <= 24 && std::strlen(tool_hint(11)) > 0, 1);
+    CHECK_EQ(k2::strpack::cells_rt(tool_hint(11)) <= 24, 1);   // "" where the name says it (explainer notes went)
     CHECK_STR(tool_name(8), "PD diagnosis");
     CHECK_EQ(tool_menu(8) == Menu::Diagnosis, 1);
     CHECK_STR(tool_name(9), "Charger results");
@@ -566,7 +566,7 @@ static void test_tools_hub_lists_cards() {
     CHECK_EQ(tool_menu(10) == Menu::Diag, 1);
     CHECK_EQ(int(tool_readiness(8, SetupState{}, false).level), int(ToolLevel::Ready));
     CHECK_EQ(int(tool_readiness(9, SetupState{}, false).level), int(ToolLevel::Ready));
-    CHECK_EQ(k2::strpack::cells_rt(tool_hint(9)) <= 24 && std::strlen(tool_hint(9)) > 0, 1);
+    CHECK_EQ(k2::strpack::cells_rt(tool_hint(9)) <= 24, 1);
 }
 
 // K2_DUMP=dir: the FH22 card (#18, from the golden fixtures) as the user sees it, 1:1 at rotation 3 (buttons at the bottom), into
