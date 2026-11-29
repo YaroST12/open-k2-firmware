@@ -44,11 +44,12 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
 
 | state | PLUS / MINUS | OK | short Back | long Back |
 |---|---|---|---|---|
-| Ring view (the page is shown, the masthead carries its 4-char name) | previous / next page, wrapping | enter the page (Lines and Numbers only look: no entry) | Home | the page chosen in Settings > Long Back |
+| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Lines and Numbers too: entered they show the navy masthead and a Back-only strip, nothing else moves) | Home | the page chosen in Settings > Long Back |
 | Entered (the page's own rows and actions) | scroll the rows (or step Charger / Cable / Sink slice on Link) | the focused slice / row's action | up one level; at the top level back to the ring view | the ring view on the same page |
 
 - Boot lands on Home in the ring view. `Ui::goto_page`, the remote `page N`, `open_connection`, `open_place` and a started
   charger test land entered (the page was asked for by name).
+- Lines and Numbers entered (user 2026-11-29): same masthead and chrome as every entered page, strip `Back` with the other three slots blank (no cursor, no action); short Back leaves to the ring view. `goto_page` / remote `page 3`, `page 1` still show them in the ring view.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS / MINUS blank.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238` (no permanent bottom footer),
@@ -89,13 +90,13 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
   `RowList` paints as if nothing were selected and keeps the selection and window; entering lights the remembered row again.
   Entering or leaving repaints the focused row and the rows below it (they move by the 14 px the open row gives back), never
   the rows above.
-- Ring vs entered is visible: the masthead (slot 0 of the opposite rail) shows the page's own 4-character rail name (`LINK`, `TOOL`)
-  in the ring view, and the place's name (`LINK`, `CHRG`, `CABL`, `DEV`, `TOOL`) when entered. Session flag `RingView` (bit 6)
+- Ring vs entered is visible: the masthead (slot 0 of the opposite rail) shows the page's own rail name (`LINK`, `TOOLS`)
+  in the ring view, and the place's name (`LINK`, `CHARGER`, `CABLE`, `SINK`, `TOOLS`) when entered. Session flag `RingView` (bit 6)
   is reported by GET_STATE (`ring_view`).
 - Remote page names: `page N` is 0..6 for Home, Detail, ChargerTest, Lines, Settings, Graphs, Ripple; a showing submenu is 7 + its
   `Menu` index (`Menu::Tools` = index 20 -> page 27, `"tools/tools"`). Menu page names keep the `tools/` prefix.
 
-### 0.3 Place page (Charger, Cable, Device)
+### 0.3 Place page (Charger, Cable, Sink)
 
 | part | geometry |
 |---|---|
@@ -168,7 +169,8 @@ pure in `k2/ui/battery_view.hpp` (`tests/test_ui_battery.cpp`).
 5. **One thing per key.** OK does the one verb on the strip. PLUS and MINUS move or change. BACK retreats, and it
    stops a live run first.
 6. **The footer states one fact.** It never names a key.
-7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box, never `--`: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Not `Unknown`, `?` or `None`; a survey reason reads `not asked`, `no answer`.
+7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box, never `--`: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Not `Unknown`, `?` or `None`; a survey reason reads `not asked`, `no answer`. A head word (the title of a band or slice, not a row value) keeps Title case: `None`, `No cable`, `Not read`, `No charger`, `No PD`, `No sink`, `No source info`.
+   The device on the other port is the **Sink** everywhere (place, tool, tab, slice tag) and `No sink` when nothing is attached; never `Device` or `NO DEVICE` (user, 2026-11-29).
 8. **Paint only what changed.** There is no framebuffer. Every part has a signature and repaints on a change only.
 
 ## 2 Grid
@@ -202,8 +204,10 @@ There is no permanent horizontal TopBar or Footer. Page names, wizard dots and l
 The rail stays physically anchored to the K2 bezel in every rotation: title (54 px) at the female-port end, then three telemetry
 cells (62 px each) toward the male-plug end, and the PC-link icon at the male-plug corner of the last cell (`kOppSlotLen`,
 `opp_slot_rect`, `rail_text_dir`). Flipping 180 degrees never swaps which physical end holds the title or icon, while horizontal
-cells still read left-to-right. A title is at most
-4 characters (`rail::Title`, `include/k2/ui/rail_title.hpp`: consteval, a compile-time width check, unique names). Icons
+cells still read left-to-right. A masthead is the page's own name, the row or page you came from, upper case, shortened only when it
+does not fit: at most 8 characters, 5 with three step dots (`rail::Title`, `include/k2/ui/rail_title.hpp`: consteval, a compile-time
+width check, unique names; the Charger results cards and the Charger results rail say `RESULTS`, the cable read says `CABLE`).
+Shortened: `FAST CHG`, `PD REQ`, `RESIST`, `BLK BOX`, `STRESS` (PD Stress), `PROBE` (Loop probe), `SYSTEM` (System state), `HOME BOX`, `AUTOROT`. Icons
 (`Icon`, 12x12) are always drawn at native pixel scale; a landscape viewport stretches fills around them, never the bitmap. Pills
 (chips, unit badges, the toast: `draw_pill_box`), verdict marks and leader dots too: native size from their mapped origin, the
 toast centred.
@@ -572,7 +576,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Running | the unit under test's levels on the right column ("Live run"): volt-only rows, no label column, no current bracket; a walk as `+0`..`+5`. No follow, no scrolling |
 | Repaints | a row when its shape changes; single cells when only verdicts change; the running outline alone (`sync_dots`) |
 | Seen in | `flight_step15.png`, `flight_deep_scrolled.png`, `results_end.png`, `results_scrolled2.png`, `fold_results.png` (merged PPS chip) |
-| Report card (Tools > Charger results, open card) | the same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row: `PD` (the highest SPR level that passed, the first fixed target that failed, one cell per EPR level), each range (`3.3-11V` over its current, the `S` mark when a sweep is stored, then `caps 19.4V` / `at 13V`), each tested legacy protocol (top level passed, first target failed; `no reply` when it never answered), then `Notes` (Handover, QC label, OPPO/SCP notes, Xiaomi). PLUS/MINUS move the unit focus and scroll; OK opens the unit's sheet. A card keeps no per-step results: no fixed-level ladder and no per-level currents |
+| Report card (Tools > Charger results, open card) | the same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row: `PD` (the highest SPR level that passed, the first fixed target that failed, one cell per EPR level), each range (`3.3-11V` over its current, the `S` mark when a sweep is stored, then `caps 19.4V` / `at 13V`), each tested legacy protocol (top level passed, first target failed; `no reply` when it never answered), then `Notes` (Handover, QC label, OPPO/SCP notes, Xiaomi). PLUS/MINUS move the unit focus and scroll; OK opens the unit's sheet; PLUS past the last unit (or the last PD SPEC check) is the Delete page: the card head and a `DELETE` ActionCell (`History is lost for good`; OK arms to `CONFIRM`, the bar drains over the confirm window, a second OK deletes, any other key disarms; BACK or MINUS leave). A card keeps no per-step results: no fixed-level ladder and no per-level currents |
 
 ### 5.11 ProgressBar: `kit::ProgressBar`
 
@@ -945,7 +949,7 @@ Render: `mock_detail.png`. The grid (8 rows of 25 px, two columns) is an approve
 
 | diverges | proposal |
 |---|---|
-| Cut words: `Unkn`, `FastChg` | `Unknown`, `Fast chg`; both fit their cells |
+| Cut words: `Unkn`, `FastChg` | `n/a` for an absent value (never `Unknown`), `Fast chg`; both fit their cells |
 | Idle, most cells are placeholders in several spellings (`-.-/-.-`, `--`, a lone dash) | One placeholder, `--`, in `kFaint` |
 | No footer and no OK action | Option A: keep (a pure instrument). Option B: 7 rows of 26 px and a footer for the stale state; frees a row by dropping the parked USB and Alt cells |
 
@@ -1001,8 +1005,8 @@ No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-gu
 | page | diverges | proposal |
 |---|---|---|
 | Black Box | the footer in the old render is cut (`3 captures. Idle, not sa...`) | Check it against the gate; reword to 27 characters |
-| Black Box timeline | a colour-coded message log in upper case and many colours | Out of scope here: it is a log view. Keep the colours to the message direction only |
-| Report cards | `Back/Del` on BACK | Delete belongs on a row action with a confirm (section 9.6) |
+| Black Box timeline | a colour-coded message log in upper case and many colours | Done (round 2): power-flow direction (received, K2 as sink) in kFlow green with a left arrow, sent dim with a right arrow; events stay red; unit colours only on values |
+| Report cards | `Back/Del` on BACK | Done (2026-11-29): BACK reads `Back`; Delete is an ActionCell page past the open card's last row (OK arms, OK confirms, any other key disarms) |
 | Report cards, open card | was a list of protocol rows | Done: the Results grid (section 5.10, "Report card") |
 | Saved cables | RowList with chevrons, then a table | Fine |
 
@@ -1019,7 +1023,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
    carries the red.
 4. **Who's attached tabs: option B.** The active tab is filled `kFocusT`, so it reads as focus, not progress.
 5. **Who's attached is split into three tools** (later the same day; the tabbed page did not work well). Tools lists
-   `Charger ID`, `Cable read` and `Device ID`. Each is `ConnectionPage` locked to one tab (`lock()`):
+   `Charger ID`, `Cable read` and `Sink ID` (renamed from `Device ID`, 2026-11-29). Each is `ConnectionPage` locked to one tab (`lock()`):
    - no tab strip, rows from `kBodyY`; Plus/Minus never switch the tab;
    - OK runs the tool's own action (`Refresh`, `Read`, `Ask`); the other actions are plain rows under the result
      (RowList look: label at x10, focus `kFocusT` + 3 px bar), walked with Up/Dn; Up past the first row returns to the
@@ -1414,7 +1418,7 @@ Sections are split by 2 px rules:
 ## 10 Twin-rail walkthrough
 
 1. Start in `Home`: the single 224 x 240 content body keeps the button strip on the physical button edge.
-2. Step the ring to Charger, Cable or Device and press `OK`. The opposite rail shows the place name; `OK` enters
+2. Step the ring to Charger, Cable or Sink and press `OK`. The opposite rail shows the place name; `OK` enters
    `Actions` and `Back` returns to `Info`, then to the ring. Short `Back` in the ring is Home; `Long Back` goes to the
    Settings target.
 3. Check the four rotations. The button rail and opposite telemetry rail must frame one body rectangle:

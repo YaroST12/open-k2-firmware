@@ -61,7 +61,7 @@ SlotLabel held_label(const SlotLabel &l, bool is_ok, bool held);
 unsigned label_text(char (&out)[24], const SlotLabel &l, unsigned max_chars);
 
 // The strip pool: every distinct slot a page can show, once, in flash. A page does not build SlotLabels; it names the pool
-// entries (sl::Open, sl::BackDel, ...) and the panel resolves them when it paints. Entry order is free; ids are not stored
+// entries (sl::Open, sl::Back, ...) and the panel resolves them when it paints. Entry order is free; ids are not stored
 // anywhere (no persistence), so adding one is only an append here. Columns: name, short, long, long fallback, dim.
 namespace sl {
 // k2-plain-begin: label words compared byte-wise (label_violation)
@@ -90,7 +90,6 @@ namespace sl {
     X(Mode, "Mode", "", "", false)                                                                                     \
     X(Prev, "Prev", "", "", false)                                                                                     \
     X(Hero, "", "Hero", "", false)                                                                                     \
-    X(BackDel, "Back", "Delete", "Del", false)                                                                         \
     /* OK verbs (kOkVerbs) */                                                                                          \
     X(Open, "Open", "", "", false)                                                                                     \
     X(Toggle, "Toggle", "", "", false)                                                                                 \
@@ -162,7 +161,6 @@ namespace sl {
     X(HomeJump, "Home", "Jump", "", false)                                                                             \
     X(Jump, "", "Jump", "", false)                                                                                     \
     X(Enter, "Enter", "", "", false)                                                                                   \
-    X(EnterDim, "Enter", "", "", true)                                                                                 \
     X(HeroPrev, "Hero-", "", "", false)                                                                                \
     X(HeroNext, "Hero+", "", "", false)                                                                                \
     X(ZoomReset, "Zoom", "Reset", "", false)

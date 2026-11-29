@@ -34,8 +34,8 @@ int main() {
         CHECK(s.what == Do::Show && s.to == Pos::K2);
         s = view_key(Pos::Graph, ev(Button::Ok, Press::Short), Pos::Home);
         CHECK(s.what == Do::Enter);
-        s = view_key(Pos::Lines, ev(Button::Ok, Press::Short), Pos::Home);   // view-only: nothing to enter
-        CHECK(s.what == Do::None);
+        s = view_key(Pos::Lines, ev(Button::Ok, Press::Short), Pos::Home);
+        CHECK(s.what == Do::Enter);
         s = view_key(Pos::Battery, ev(Button::Back, Press::Short), Pos::Home);
         CHECK(s.what == Do::Show && s.to == Pos::Home);
         s = view_key(Pos::Home, ev(Button::Back, Press::Short), Pos::Home);
@@ -51,10 +51,10 @@ int main() {
         }
         CHECK(view_key(Pos::Graph, ev(Button::Back, Press::Hold), Pos::Home).what == Do::None);
     }
-    // Only the pages with something to do can be entered.
+    // Every page can be entered, Lines and Numbers too.
     for (int i = 0; i < kCount; ++i) {
         const Pos p = static_cast<Pos>(i);
-        CHECK(can_enter(p) == (p != Pos::Lines && p != Pos::Numbers));
+        CHECK(can_enter(p));
     }
 
     // Entered: a Back the page does not take leaves to the ring; a pop above the top level is an ordinary pop.
@@ -104,15 +104,15 @@ int main() {
     CHECK(target(Pos::Log).menu == Menu::Diagnosis && target(Pos::Battery).menu == Menu::Battery);
     CHECK(target(Pos::K2).menu == Menu::Count && target(Pos::K2).page == Page::Settings);
 
-    // The masthead is the page's own rail name: non-empty, at most 4 characters, one per position.
+    // The masthead is the page's own rail name: non-empty, at most 8 characters, one per position.
     for (int i = 0; i < kCount; ++i) {
         const std::string_view m = mast_name(static_cast<Pos>(i));
-        CHECK(!m.empty() && m.size() <= 4);
+        CHECK(!m.empty() && m.size() <= 8);
         for (int j = i + 1; j < kCount; ++j) CHECK(m != std::string_view(mast_name(static_cast<Pos>(j))));
     }
-    CHECK(std::string_view(mast_name(Pos::Graph)) == "GRPH");
+    CHECK(std::string_view(mast_name(Pos::Graph)) == "GRAPHS");
     CHECK(std::string_view(mast_name(Pos::Link)) == "LINK");
-    CHECK(std::string_view(mast_name(Pos::Tools)) == "TOOL");
+    CHECK(std::string_view(mast_name(Pos::Tools)) == "TOOLS");
 
     // The persisted long-back target: out of range falls back to Home.
     CHECK(sanitize_target(0) == Pos::Home && sanitize_target(9) == Pos::K2);
@@ -126,7 +126,7 @@ int main() {
         CHECK(view_strip(Pos::Link, Pos::Link)[Button::Back] == sl::Home);   // already the jump target: nothing to name
         CHECK(view_strip(Pos::Home, Pos::Home)[Button::Back] == sl::None);          // nowhere to go
         CHECK(view_strip(Pos::Home, Pos::Link)[Button::Back] == sl::Jump);
-        CHECK(view_strip(Pos::Lines, Pos::Home)[Button::Ok] == sl::EnterDim && view_strip(Pos::Numbers, Pos::Home)[Button::Ok] == sl::EnterDim);
+        CHECK(view_strip(Pos::Lines, Pos::Home)[Button::Ok] == sl::Enter && view_strip(Pos::Numbers, Pos::Home)[Button::Ok] == sl::Enter);
         for (int i = 0; i < kCount; ++i)
             for (int j = 0; j < kCount; ++j) {
                 const PanelLabels pl = resolve(view_strip(static_cast<Pos>(i), static_cast<Pos>(j)));

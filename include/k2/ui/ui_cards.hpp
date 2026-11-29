@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Tools -> Report cards: the charger report cards saved by the charger test (k2/chargertest/report_card_hw.hpp).
-// A list of the saved chargers (the kit RowList), OK opens one dense card, long BACK deletes after a confirm.
+// A list of the saved chargers (the kit RowList), OK opens one dense card; past its last row is Delete (an ActionCell).
 // Own header and source so the tool stays out of the ui_pages.* files other branches edit.
 #pragma once
 #include <array>
@@ -147,7 +147,7 @@ public:
     void enter() override;
     ListState list_state() const { return mode_ == Mode::List && n_ > 0 ? ctx_.rows.state() : ListState{}; }
 
-    enum class Mode : uint8_t { List, Detail, Confirm, Group, Spec };   // Spec: the PD SPEC section, a row per check
+    enum class Mode : uint8_t { List, Detail, Delete, Group, Spec };   // Spec: the PD SPEC section, a row per check; Delete: past the last row
     Mode mode() const { return mode_; }
     int count() const { return n_; }
     int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, Notes
@@ -159,7 +159,7 @@ private:
     [[gnu::noinline]] void paint_detail();
     void paint_grid();              // Detail: scroll the focused unit into view, then the grid's changed rows under the budget
     static void grid_row_fn(void *self, int index, kit::ResultRowSpec &out);   // the kit ResultGrid: one line of grid_data_
-    void paint_confirm();
+    void paint_delete(uint32_t now_ms, bool full);   // full: the head and the cell laid anew; then the cell (idle / armed, draining bar)
     [[gnu::noinline]] void paint_spec();              // the PD SPEC section of the open card
     bool load_spec(uint16_t card_no);                 // spec_w() holds the card's section (false: none, or the arena is held)
     static void spec_row_fn(void *self, int index, kit::ResultRowSpec &out);
@@ -181,6 +181,9 @@ private:
     int idx_ = 0;
     int row_ = 0;
     Mode mode_ = Mode::List;
+    Mode back_mode_ = Mode::Detail; // where the Delete page came from (Detail or Spec)
+    uint32_t confirm_until_ = 0;    // the Delete cell is armed until then (0: not armed)
+    kit::ActionCell action_;
     bool from_spec_ = false;        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
     uint32_t sig_ = 0;              // move signature (mode/row/idx): navigation-only repaints
     uint32_t content_sig_ = 0;      // content signature (mode/count/store generation/note): full rebuild

@@ -22,8 +22,8 @@ inline constexpr int kCount = 10;
 constexpr Pos next(Pos p) { return static_cast<Pos>((static_cast<int>(p) + 1) % kCount); }
 constexpr Pos prev(Pos p) { return static_cast<Pos>((static_cast<int>(p) + kCount - 1) % kCount); }
 
-// Only the pages with something to do can be entered.
-constexpr bool can_enter(Pos p) { return p != Pos::Lines && p != Pos::Numbers; }
+// Every ring page can be entered (Lines and Numbers too: entered they wear the same masthead and strip as the rest).
+constexpr bool can_enter(Pos) { return true; }
 
 // The masthead text in the ring view: the page's own rail name (at most 4 characters), so an entered page keeps its place.
 constexpr const rail::Title &mast_name(Pos p) {
@@ -89,7 +89,7 @@ constexpr Step view_key(Pos cur, Event e, Pos long_back) {
     if (e.press == Press::Short) {
         if (e.button == Button::Plus) return {Do::Show, next(cur)};
         if (e.button == Button::Minus) return {Do::Show, prev(cur)};
-        if (e.button == Button::Ok) return {can_enter(cur) ? Do::Enter : Do::None, cur};
+        if (e.button == Button::Ok) return {Do::Enter, cur};
         if (e.button == Button::Back) return {cur == Pos::Home ? Do::None : Do::Show, Pos::Home};
     } else if (e.press == Press::Long && e.button == Button::Back) {
         return {long_back == cur ? Do::None : Do::Show, long_back};
@@ -97,14 +97,14 @@ constexpr Step view_key(Pos cur, Event e, Pos long_back) {
     return {Do::None, cur};
 }
 
-// The strip in the ring view: Prev / Next move, Enter dims where the page has nothing to do, Back goes Home and its long press
+// The strip in the ring view: Prev / Next move, Enter enters, Back goes Home and its long press
 // (named Jump) goes to the chosen page; nothing is named when the long press would land where the short one does or on the
 // page already in view.
 constexpr Strip view_strip(Pos cur, Pos long_back) {
     const bool jump = long_back != cur && long_back != Pos::Home;
     sl::Id back = jump ? sl::HomeJump : sl::Home;
     if (cur == Pos::Home) back = jump ? sl::Jump : sl::None;
-    return {{back, sl::Prev, can_enter(cur) ? sl::Enter : sl::EnterDim, sl::Next}};
+    return {{back, sl::Prev, sl::Enter, sl::Next}};
 }
 
 // A Back the entered page did not take: a short one at the page's top level, or a long one anywhere, leaves to the ring.

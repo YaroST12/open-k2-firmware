@@ -167,7 +167,7 @@ void format_proto(const ProtoInfo &p, ProtoText &out) {
     case ProtoKind::TypeC: out.tag.put("CC"); fixed(out.value, p); break;
     case ProtoKind::Dcp: out.tag.put("DCP"); fixed(out.value, p); break;
     case ProtoKind::Detecting: out.tag.put(".."); out.value.put(K2_P("Detecting")); break;
-    case ProtoKind::Unknown: out.tag.put("?"); out.value.put(K2_P("Unknown source")); break;
+    case ProtoKind::Unknown: out.value.put(K2_P("No source info")); break;   // a head word, no tag
     case ProtoKind::None: out.value.put(K2_P("No source")); break;   // the word alone, no "--" tag
     }
 }

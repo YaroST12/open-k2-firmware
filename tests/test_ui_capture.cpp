@@ -1128,7 +1128,7 @@ void test_rail_reading_order() {
             for (int k = 0; k < 4; ++k) ui.tick(g_walk_t += 120);
             walk_settle(ui);
             if (!ui.uses_opp_rail()) continue;
-            if (ui.current_opp_rail().title.size() > 4 || ui.current_opp_rail().title.empty()) {   // the rail names are 1..4 characters
+            if (ui.current_opp_rail().title.size() > 8 || ui.current_opp_rail().title.empty()) {   // the rail names are 1..8 characters
                 std::printf("  rail %s r%u: title \"%s\"\n", kWalkDests[b].name, unsigned(r), std::string(ui.current_opp_rail().title).c_str());
                 ++bad;
             }

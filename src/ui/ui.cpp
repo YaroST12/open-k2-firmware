@@ -934,7 +934,7 @@ static_assert((sizeof("SAG n/a") - 1) * kLabelAdv <= static_cast<unsigned>(kOppS
 
 OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, bool active, pclink::State link) {
     OppCells oc{};
-    // Slot 0: uppercase MastheadCell; the names come from rail_title.hpp (at most 4 characters, checked at compile time)
+    // Slot 0: uppercase MastheadCell; the names come from rail_title.hpp (at most 8 characters, checked at compile time)
     static_assert(rail::kTitleMax * 6 <= kOppSlotLen[0] - 4, "a rail name fits the title cell");
     for (char ch : spec.title) {
         if (oc.txt[0].view().size() >= rail::kTitleMax) break;
@@ -1307,7 +1307,7 @@ kit::OppRailSpec Ui::opp_spec() const {
 
 // The view-only pages have nothing to enter, so they are always in the ring view.
 void Ui::ring_settle() {
-    if (depth_ == 0 && (page_ == Page::Lines || page_ == Page::Detail)) ring_view_ = true;
+    if (depth_ == 0 && (page_ == Page::Lines || page_ == Page::Detail)) ring_view_ = true;   // asked for by name: shown in the ring; OK enters
     kit::set_browse(ring_view_);
 }
 

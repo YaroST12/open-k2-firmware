@@ -481,7 +481,7 @@ var K2Kit = (function () {
     var head = [
       { label: "State", value: running ? "running" : b.state },
       { label: "Penalty", value: String(b.score), level: b.score > 0 ? "caution" : undefined, word: "PENALTY" },
-      { label: "Checks", value: t.pass + " pass, " + t.fail + " fail, " + t.skip + " skip" + (t.unverified ? ", " + t.unverified + " unverified" : "") },
+      { label: "Checks", value: t.pass + "P " + t.fail + "F " + t.skip + "S" + (t.unverified ? ", " + t.unverified + " unverified" : "") },
       { label: "Time", value: b.elapsed_s + " s" }
     ];
     if (b.caps_note) head.push({ label: "Caps note", value: b.caps_note });
@@ -573,7 +573,7 @@ var K2Kit = (function () {
   }
   function cardRows(list) {
     return list.map(function (c) {
-      return { id: String(c.no), label: "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + " pass " + c.fail + " fail " + c.skip + " skip",
+      return { id: String(c.no), label: "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
                note: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }

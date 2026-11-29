@@ -354,7 +354,7 @@ constexpr const char *cable_word(const Facts &f) {
            : f.cable_fact == cablefact::Fact::NoChip ? K2_P("no e-marker") : K2_P("no cable read");
 }
 constexpr const char *sink_word(const Facts &f) {
-    return f.inline_sink ? K2_P("device inline") : f.sink_seen ? K2_P("sink on CC") : K2_P("no device");
+    return f.inline_sink ? K2_P("device inline") : f.sink_seen ? K2_P("sink on CC") : K2_P("no sink");
 }
 
 // ---- status bar -------------------------------------------------------------------------------------
@@ -470,7 +470,7 @@ constexpr int actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &out
         // words the tab shows. The alone path (a dual-role phone alone) is PD-capable and stays offered.
         const bool seen = a.attached || a.alone;
         const bool id_ok = seen && !(a.pd_none && !a.alone);
-        out[std::size_t(n++)] = {Act::Identify, K2_P("Identify"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen")};
+        out[std::size_t(n++)] = {Act::Identify, K2_P("Identify"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No sink seen")};
         out[std::size_t(n++)] = {Act::Refresh, K2_P("Refresh"), true, ""};
         break;
     }
@@ -507,13 +507,13 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
         const bool id_ok = seen && !(a.pd_none && !a.alone);
         put({Act::Details, tx::kActSinkDetails, true, ""});
         put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"), -1, false,
-             id_ok ? "" : seen ? K2_P("no PD") : K2_P("no device")});
+             id_ok ? "" : seen ? K2_P("no PD") : K2_P("no sink")});
 #if K2_TWIN
         {   // a device behind the K2 or alone on it: a charger alone is no device to save
             const bool dev = a.inline_sink || a.alone;
             const bool ok = dev && !(a.pd_none && !a.alone);
-            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No device seen"), -1, false,
-                 ok ? "" : dev ? K2_P("no PD") : K2_P("no device")});
+            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No sink seen"), -1, false,
+                 ok ? "" : dev ? K2_P("no PD") : K2_P("no sink")});
         }
 #endif
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});

@@ -668,7 +668,7 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         }
         const bool started = ctx_.ui->run_action(Action::Identify, now_ms);
         id_asked_ = started;
-        if (!started) set_op(ctx_.id_no_device ? K2_P("No device to ask") : K2_P("Identify refused"), now_ms);
+        if (!started) set_op(ctx_.id_no_device ? K2_P("No sink to ask") : K2_P("Identify refused"), now_ms);
         break;
     }
     case conn::Act::Bench: break;   // on_event opens it (it may leave this page)
@@ -2409,7 +2409,7 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
         sl.head.put(K2_P("Dual-role"));
         sl.line.put(K2_P("Phone or tablet on port?"));
     } else {
-        sl.head.put("None");
+        sl.head.put(K2_P("No sink"));
     }
 }
 

@@ -98,7 +98,7 @@ static void test_text() {
     CHECK_EQ(int(ic[0]), int(V::Fail));
     StrBuf<32> tn;
     cards_tally_note_text(fh, nullptr, tn);
-    CHECK_STR(tn.view().data(), "T: 3/0/6");                    // a caution counts as a pass; the 6 unanswered protocols are skips
+    CHECK_STR(tn.view().data(), "T 3P 0F 6S");                    // a caution counts as a pass; the 6 unanswered protocols are skips
     tn.clear(); cards_tally_note_text(rc::Card{}, nullptr, tn);
     CHECK_EQ(int(tn.view().size()), 0);
 
@@ -247,7 +247,6 @@ static void test_page() {
     CHECK_EQ(ui.menu() == Menu::Cards, 1);
     CHECK_STR(label(ui, Button::Ok), "");                       // empty: nothing to open
     ui.on_button(Button::Ok, ButtonEvent::Short, 40200);
-    ui.on_button(Button::Back, ButtonEvent::Long, 40300);       // nothing to delete
     ui.tick(40350);
     CHECK_EQ(ui.menu() == Menu::Cards, 1);
     ui.on_button(Button::Back, ButtonEvent::Short, 40400);
@@ -262,41 +261,61 @@ static void test_page() {
     ui.push_menu(Menu::Cards, 40500);                           // re-enter: the store is re-read
     ui.tick(40550);
     CHECK_STR(label(ui, Button::Ok), "Open");
-    CHECK_STR(label(ui, Button::Back), "Back/Del");
+    CHECK_STR(label(ui, Button::Back), "Back");
     ui.on_button(Button::Plus, ButtonEvent::Short, 40600);      // newest first: Third, Second, First
     ui.on_button(Button::Plus, ButtonEvent::Short, 40650);
     ui.on_button(Button::Plus, ButtonEvent::Short, 40660);      // clamped at the end
     ui.on_button(Button::Ok, ButtonEvent::Short, 40700);        // open "First"
     ui.tick(40750);
-    CHECK_STR(label(ui, Button::Back), "Back/Del");
+    CHECK_STR(label(ui, Button::Back), "Back");
     CHECK_STR(label(ui, Button::Ok), "Open");                   // rows of the card are selectable
     ui.on_button(Button::Plus, ButtonEvent::Short, 40760);      // focus the first range
     ui.on_button(Button::Ok, ButtonEvent::Short, 40770);        // its detail sub-screen
     ui.tick(40775);
     CHECK_STR(label(ui, Button::Back), "Back");
-    ui.on_button(Button::Back, ButtonEvent::Long, 40780);       // no delete from the sub-screen
-    ui.tick(40785);
-    CHECK_STR(label(ui, Button::Back), "Back");
     ui.on_button(Button::Back, ButtonEvent::Short, 40790);      // back to the card, same row
     ui.tick(40795);
-    CHECK_STR(label(ui, Button::Back), "Back/Del");
+    CHECK_STR(label(ui, Button::Back), "Back");
     CHECK_STR(label(ui, Button::Ok), "Open");
     ui.on_button(Button::Minus, ButtonEvent::Short, 40800);     // focus up to the PD row
     ui.on_button(Button::Back, ButtonEvent::Short, 40850);      // back to the list, still in the tool
     ui.on_button(Button::Minus, ButtonEvent::Short, 40860);     // the list focus moves to "Second", which gets deleted
     CHECK_EQ(ui.menu() == Menu::Cards, 1);
-    ui.on_button(Button::Back, ButtonEvent::Long, 40900);       // asks first
+    CardsPage &cp = *ui.cards_page();
+    ui.on_button(Button::Ok, ButtonEvent::Short, 40900);        // open it
+    ui.tick(40910);
+    for (int i = 0; i < 20 && cp.mode() != CardsPage::Mode::Delete; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, 40920 + i * 5); ui.tick(40922 + i * 5); }
+    CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Delete));     // down past the last unit
     ui.tick(40950);
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_STR(label(ui, Button::Back), "Back");
     rc::Card keep;
     CHECK_EQ(rc::hw::find(0x22222222, keep), 1);
-    ui.on_button(Button::Back, ButtonEvent::Short, 41000);      // cancel keeps it
-    CHECK_EQ(ui.menu() == Menu::Cards, 1);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 41000);        // arms
+    ui.tick(41010);
+    CHECK_STR(label(ui, Button::Ok), "Confirm");
+    ui.on_button(Button::Back, ButtonEvent::Short, 41020);      // any other key only disarms
+    ui.tick(41030);
+    CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Delete));
+    CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(rc::hw::find(0x22222222, keep), 1);
-    ui.on_button(Button::Back, ButtonEvent::Long, 41100);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 41200);        // confirm
-    ui.tick(41250);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 41040);        // arm again, let the window close
+    ui.tick(41050);
+    ui.tick(41050 + Ui::kConfirmWindowMs + 50);
+    CHECK_STR(label(ui, Button::Ok), "Delete");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 41100 + Ui::kConfirmWindowMs);   // that OK arms again, it does not delete
+    CHECK_EQ(rc::hw::find(0x22222222, keep), 1);
+    ui.on_button(Button::Back, ButtonEvent::Short, 41110 + Ui::kConfirmWindowMs);   // disarm
+    ui.on_button(Button::Back, ButtonEvent::Short, 41120 + Ui::kConfirmWindowMs);   // back to the card
+    ui.tick(41130 + Ui::kConfirmWindowMs);
+    CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Detail));
+    CHECK_EQ(ui.menu() == Menu::Cards, 1);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 41140 + Ui::kConfirmWindowMs);   // the focus was kept on the last unit
+    CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Delete));
+    ui.on_button(Button::Ok, ButtonEvent::Short, 41150 + Ui::kConfirmWindowMs);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 41200 + Ui::kConfirmWindowMs);   // confirm
+    ui.tick(41250 + Ui::kConfirmWindowMs);
+    CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::List));
     CHECK_EQ(rc::hw::find(0x22222222, keep), 0);
     CHECK_EQ(rc::hw::find(0x11111111, keep), 1);
     CHECK_EQ(rc::hw::find(0x33333333, keep), 1);
@@ -348,12 +367,12 @@ static void test_spec_text() {
     using V = kit::Verdict;
     StrBuf<32> s;
     cards_tally_note_text(c, &n, s);
-    CHECK_STR(s.view().data(), "T: 4/0/2  S: 30/2/5");   // make_card: PD, QC2, a range and a capped range count as passes; QC3 and AFC are skips
+    CHECK_STR(s.view().data(), "T 4P 0F 2S  S 30P 2F 5S");   // make_card: PD, QC2, a range and a capped range count as passes; QC3 and AFC are skips
     const unsigned only[3] = {41, 0, 0};
     c = rc::Card{};
     CHECK_EQ(cards_has_test(c), false);
     s.clear(); cards_tally_note_text(c, &only, s);
-    CHECK_STR(s.view().data(), "S: 41/0/0");               // a missing section is left out
+    CHECK_STR(s.view().data(), "S 41P 0F 0S");               // a missing section is left out
     const unsigned worst[3] = {999, 999, 999};
     c = make_card(1, "x");
     s.clear(); cards_tally_note_text(c, &worst, s);
@@ -417,17 +436,19 @@ static void test_spec_section_page() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 60400);
     ui.tick(60450);
     CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));       // nothing to show in Detail: the section opens
-    CHECK_STR(label(ui, Button::Back), "Back/Del");
+    CHECK_STR(label(ui, Button::Back), "Back");
     ui.on_button(Button::Minus, ButtonEvent::Short, 60500);    // no test section above it
     CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
     CHECK_EQ(p.row(), 0);
-    for (int i = 0; i < 60; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, 60600 + i * 10); ui.tick(60605 + i * 10); }
-    CHECK_EQ(p.row(), int(specsec::kToolCells) - 1);           // the last check stops
-    ui.on_button(Button::Ok, ButtonEvent::Short, 61300);
-    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
-    ui.on_button(Button::Back, ButtonEvent::Long, 61400);      // delete asks first, cancelling comes back to the section
+    for (int i = 0; i < int(specsec::kToolCells) + 5; i++) {
+        ui.on_button(Button::Plus, ButtonEvent::Short, 60600 + i * 10);
+        ui.tick(60605 + i * 10);
+        if (p.mode() != CardsPage::Mode::Spec) break;
+        CHECK_EQ(p.row(), i + 1 < int(specsec::kToolCells) ? i + 1 : int(specsec::kToolCells) - 1);
+    }
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));     // down past the last check: Delete, never a long BACK
+    CHECK_EQ(p.row(), int(specsec::kToolCells) - 1);
     ui.tick(61450);
-    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Confirm));
     ui.on_button(Button::Back, ButtonEvent::Short, 61500);
     ui.tick(61550);
     CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
@@ -454,8 +475,12 @@ static void test_spec_section_page() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 62600);       // a card without a section is as before
     ui.tick(62650);
     CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
-    for (int i = 0; i < 40; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 62700 + i * 10);
-    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));     // the last unit stops
+    for (int i = 0; i < 40 && p.mode() == CardsPage::Mode::Detail; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 62700 + i * 10);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));     // no section below the last unit: Delete
+    for (int i = 0; i < 5; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 63200 + i * 10);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));     // and it stops there
+    ui.on_button(Button::Back, ButtonEvent::Short, 63300);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
     stub_cards_reset();
 }
 
@@ -858,10 +883,6 @@ static void test_dump_lists(const char *prefix) {
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         };
         shot("row");
-        ui.on_button(Button::Back, ButtonEvent::Long, t += 150);   // the delete confirm of a charger with three lists
-        ui.tick(t += 50);
-        shot("confirm");
-        press(Button::Back);
         press(Button::Ok);
         for (int i = 0; i < 12; ++i) press(Button::Plus);
         shot("card_end");
@@ -869,6 +890,36 @@ static void test_dump_lists(const char *prefix) {
         shot("notes");
     }
     stub_cards_reset();
+}
+
+// K2_DUMP=dir: the Delete page past a card's last row, idle and armed, in the four rotations.
+static void test_dump_delete() {
+    const char *dir = std::getenv("K2_DUMP");
+    if (!dir) return;
+    for (int rot = 0; rot < 4; ++rot) {
+        g_stub = StubState();
+        stub_cards_reset();
+        rc::Card fh = cardfx::fh22_full();
+        CHECK_EQ(int(rc::hw::put(fh)), int(rc::Err::Ok));
+        Ui &ui = open_cards(90000);
+        ui.set_rotation(uint8_t(rot), 90100);
+        uint32_t t = 90200;
+        const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
+        const auto shot = [&](const char *name) {
+            ui.tick(t += 200);
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_%s_r%d.panel", dir, name, rot);
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        };
+        press(Button::Ok);
+        CardsPage &p = *ui.cards_page();
+        for (int i = 0; i < 40 && p.mode() != CardsPage::Mode::Delete; ++i) press(Button::Plus);
+        CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));
+        shot("delete");
+        press(Button::Ok);
+        ui.tick(t += 1500);
+        shot("delete_armed");
+    }
 }
 
 static void test_dump_renders() {
@@ -888,9 +939,11 @@ static void test_dump_renders() {
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     };
     const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
-    ui.push_menu(Menu::Cards, t);
+    if (ui.menu() != Menu::Cards) ui.push_menu(Menu::Cards, t);   // a rotation change drops the menu
+    for (int i = 0; i < 8; i++) ui.tick(t += 100);   // the rotation repaint spans several ticks
     shot("list");
     press(Button::Ok);
+    for (int i = 0; i < 8; i++) ui.tick(t += 100);
     shot("card");
     press(Button::Ok);
     shot("pd_detail");
@@ -1159,12 +1212,13 @@ static void test_delete_one_list() {
     uint32_t t = 200000;
     for (int round = 0; round < 3; ++round) {
         Ui &ui = open_cards(t += 1000);
-        ui.on_button(Button::Back, ButtonEvent::Long, t += 100);
-        ui.tick(t += 50);
+        const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
+        press(Button::Ok);   // open the card, walk past its last row to Delete, arm, confirm
         CardsPage &p = *ui.cards_page();
-        CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Confirm));
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
-        ui.tick(t += 50);
+        for (int i = 0; i < 40 && p.mode() != CardsPage::Mode::Delete; ++i) press(Button::Plus);
+        CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));
+        press(Button::Ok);
+        press(Button::Ok);
         CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
         CHECK_EQ(rc::hw::all_numbers(nn), unsigned(2 - round));
         CHECK_EQ(rc::hw::numbers(nn), round < 2 ? 1u : 0u);
@@ -1192,6 +1246,7 @@ int main() {
     test_cards_source_draws_firmware_text_through_checked_helpers();
     test_mi_fact_text();
     test_dump_renders();
+    test_dump_delete();
     test_dump_tails("k2_tails");
     test_dump_lists("k2_lists");
     test_storage_off();
