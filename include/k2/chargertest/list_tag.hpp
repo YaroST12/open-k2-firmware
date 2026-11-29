@@ -63,9 +63,11 @@ std::size_t describe_pdo(std::uint32_t word, char* out, std::size_t cap);
 inline constexpr std::size_t kWarnChars = 25;
 struct ListWarn {
     std::uint16_t last_w = 0, now_w = 0;     // the largest power of each list
-    std::uint32_t last_pdo = 0, now_pdo = 0; // the first changed PDO (normalised words; 0 = no PDO there)
-    std::uint8_t more = 0;                   // changed PDOs after it
+    std::uint32_t last_pdo = 0, now_pdo = 0; // the changed PDO with the most power (normalised words; 0 = no PDO there)
+    std::uint8_t more = 0;                   // the other changed PDOs
 };
+// The maximum power of a normalised PDO word in mW (currents as normalised, so within 3 A); 0 for a variable PDO.
+std::uint32_t pdo_mw(std::uint32_t word);
 // False when the lists are the same list (nothing to warn about).
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w);
 // "45W now, 65W last time" (power changed), else "List differs from last"; the length. `cap` >= kWarnChars + 1.

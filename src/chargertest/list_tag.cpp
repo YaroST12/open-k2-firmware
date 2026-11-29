@@ -156,15 +156,40 @@ std::size_t describe_pdo(std::uint32_t w, char* out, std::size_t cap) {
     return o.n;
 }
 
+std::uint32_t pdo_mw(std::uint32_t w) {
+    switch (w >> 30) {
+    case 0: return std::uint32_t(std::uint64_t((w >> 10) & 0x3FFu) * 50 * ((w & 0x3FFu) * 10) / 1000);
+    case 1: return (w & 0x3FFu) * 250;
+    case 2: return 0;   // variable: no wattage to rank
+    default:
+        switch ((w >> 28) & 3) {
+        case 0: return std::uint32_t(std::uint64_t((w >> 17) & 0xFFu) * 100 * ((w & 0x7Fu) * 50) / 1000);
+        case 1: return (w & 0xFFu) * 1000;
+        case 2: return std::uint32_t(std::uint64_t(((w >> 10) & 0x3FFu) * 10) * 20000 / 1000);   // SPR AVS: the 15-20 V current at 20 V
+        default: return 0;
+        }
+    }
+}
+
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
     if (last.same_list(now)) return false;
-    const ListDiff d = diff_lists(last, now);
     w = {};
     w.last_w = last.w; w.now_w = now.w;
-    if (d.at >= 0) {
-        w.last_pdo = unsigned(d.at) < last.n ? last.pdo[d.at] : 0;
-        w.now_pdo = unsigned(d.at) < now.n ? now.pdo[d.at] : 0;
-        w.more = std::uint8_t(d.more);
+    // The warning names the changed PDO with the most power (either side of the change), the first at a tie; the rest are counted.
+    int at = -1;
+    std::uint32_t best = 0;
+    unsigned changed = 0;
+    for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
+        const std::uint32_t a = i < last.n ? last.pdo[i] : 0, b = i < now.n ? now.pdo[i] : 0;
+        if (a == b) continue;
+        ++changed;
+        const std::uint32_t mw = std::max(pdo_mw(a), pdo_mw(b));
+        if (at < 0 || mw > best) { at = int(i); best = mw; }
+    }
+    if (at >= 0) {
+        w.last_pdo = unsigned(at) < last.n ? last.pdo[at] : 0;
+        w.now_pdo = unsigned(at) < now.n ? now.pdo[at] : 0;
+        w.more = std::uint8_t(changed - 1);
     }
     return true;
 }
