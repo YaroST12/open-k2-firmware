@@ -698,7 +698,7 @@ static void test_worst_case_rows_fit() {
     for (int i = 0; i < 10; i++) g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, uint16_t(5000 + 1000 * i), uint16_t(5000 + 1000 * i), 3000, uint32_t(15000 + 3000 * i)};
     g_stub.caps.pdos[10] = {pd::PdoType::Pps, 0, 3300, 21120, 3250, 68640};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
-    g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;   // without these the Source and Sink tabs read "NO PD"
+    g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;   // without these the Source and Sink tabs read "No PD"
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
     g_stub.contract.pos = 11; g_stub.contract.mv = 21120; g_stub.contract.op_ma = 3250; g_stub.contract.max_ma = 3250;
     g_stub.contract.flags = pd::kRdoFGiveBack | pd::kRdoFMismatch | pd::kRdoFUsbComm | pd::kRdoFNoSuspend | pd::kRdoFEpr;

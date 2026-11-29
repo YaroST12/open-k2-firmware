@@ -20,13 +20,13 @@ inline constexpr const char *kOffersNone = K2_P("No offers read"),   *kOffersNon
 inline constexpr const char *kReadEmarker = K2_P("Read e-marker");
 inline constexpr const char *kCableNone = K2_P("Not read"),          *kCableNoneL = K2_P("Actions: Read e-marker");
 // Source tab
-inline constexpr const char *kLineInUse = K2_P("LINE IN USE"),       *kLineInUseL = K2_P("VBUS live, no source PD");
+inline constexpr const char *kLineInUse = K2_P("Line in use"),       *kLineInUseL = K2_P("VBUS live, no source PD");
 inline constexpr const char *kCrossed = K2_P("CC CROSSED"),          *kCrossedL = K2_P("Flip one of the two cables");
 inline constexpr const char *kFlip = K2_P("FLIP A CABLE?"),          *kFlipL = K2_P("Charger waits, no answer");
-inline constexpr const char *kAsleep = K2_P("SOURCE ASLEEP"),        *kAsleepL = K2_P("Refresh or a test wakes it");
-inline constexpr const char *kWaiting = K2_P("CHARGER WAITING"),     *kWaitingL = kOffersNoneL;
-inline constexpr const char *kDualRole = K2_P("DUAL-ROLE PORT"),     *kDualRoleL = K2_P("Toggles Rp: a phone alone?");
-inline constexpr const char *kNoCharger = K2_P("NO CHARGER"),        *kNoChargerL = K2_P("Use either port");
+inline constexpr const char *kAsleep = K2_P("Source asleep"),        *kAsleepL = K2_P("Refresh or a test wakes it");
+inline constexpr const char *kWaiting = K2_P("Charger waiting"),     *kWaitingL = kOffersNoneL;
+inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Toggles Rp: a phone alone?");
+inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
 inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
 inline constexpr const char *kDualRoleSinkL = K2_P("Ask to identify device");
@@ -52,7 +52,7 @@ inline constexpr const char *kLines[] = {kOffersNoneL, kCableNoneL, kLineInUseL,
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
 
 // ---- no PD this attach: the band, one line, then the measured rows ---------------------------------------------------
-inline constexpr const char *kNoPd = K2_P("NO PD");
+inline constexpr const char *kNoPd = K2_P("No PD");
 inline constexpr const char *kNoPdNeverL = K2_P("No PD offers seen");            // Source tab, and a sink when no PD offers were seen
 inline constexpr const char *kNoPdUnansweredL = K2_P("PD offers went unanswered");  // Sink tab: the device took power, never talked
 inline constexpr const char *kNoPdLines[] = {kNoPdNeverL, kNoPdUnansweredL};

@@ -55,9 +55,9 @@ static void test_topology_word() {
 static void test_empty_states() {
     const auto e = [](Tab t, Topology o) { return empty_state(t, facts(false, false, false, o)); };
     // Source
-    CHECK_STR(e(Tab::Source, Topology::NoSource).title, "NO CHARGER");
+    CHECK_STR(e(Tab::Source, Topology::NoSource).title, "No charger");
     CHECK_STR(e(Tab::Source, Topology::NoSource).hint, "Use either port");   // one short line: the footer already says "No charger"
-    CHECK_STR(e(Tab::Source, Topology::Unknown).title, "NO CHARGER");
+    CHECK_STR(e(Tab::Source, Topology::Unknown).title, "No charger");
     CHECK_STR(e(Tab::Source, Topology::Unknown).hint, "Use either port");
     {   // the empty Source tab is one line of 26 cells (the page paints the hint at 8 px advance in 224 - 16 px)
         std::array<std::string_view, 4> ln{};
@@ -66,8 +66,8 @@ static void test_empty_states() {
     }
     // The topology word alone no longer says "waiting": the classifier (Facts::wait) decides, see
     // test_source_tab_reads_the_waiting_classifier - with no verdict yet (Unknown) the tab says NO CHARGER.
-    CHECK_STR(e(Tab::Source, Topology::DirectReceptacle).title, "NO CHARGER");
-    CHECK_STR(e(Tab::Source, Topology::CableSingleCc).title, "NO CHARGER");
+    CHECK_STR(e(Tab::Source, Topology::DirectReceptacle).title, "No charger");
+    CHECK_STR(e(Tab::Source, Topology::CableSingleCc).title, "No charger");
     // Sink
     CHECK_STR(e(Tab::Sink, Topology::DirectReceptacle).title, "No sink");
     // The two ports share one CC network and one rail (docs/K2_PORTS_SPEC.md): no copy names a port as "the" device port.
@@ -124,13 +124,13 @@ static void test_empty_states_when_possibly_inline() {
         for (int o = 0; o < 4; o++) {
             const Empty em = e(static_cast<Tab>(t), static_cast<Topology>(o));
             CHECK_EQ(std::strstr(em.title, "No sink") == nullptr, 1);
-            CHECK_EQ(std::strstr(em.title, "NO CHARGER") == nullptr, 1);
+            CHECK_EQ(std::strstr(em.title, "No charger") == nullptr, 1);
             CHECK_EQ(std::strstr(em.hint, "bottom") == nullptr && std::strstr(em.hint, "top port") == nullptr, 1);
             CHECK_EQ(k2::strpack::cells_rt(em.title) <= 15, 1);   // packed copy: the decoded text
             CHECK_EQ(k2::strpack::cells_rt(em.hint) <= 26, 1);
         }
     }
-    CHECK_STR(e(Tab::Source, Topology::Unknown).title, "LINE IN USE");
+    CHECK_STR(e(Tab::Source, Topology::Unknown).title, "Line in use");
     CHECK_STR(e(Tab::Sink, Topology::Unknown).title, "Device in use");
     CHECK_STR(e(Tab::Sink, Topology::Unknown).hint, "Ask to identify device");
     CHECK_STR(e(Tab::Cable, Topology::Unknown).title, "Not read");
@@ -161,7 +161,7 @@ static void test_crossed_cc_reads_on_the_tab_and_the_bar() {
     status_text(in, s); CHECK_STR(s.c_str(), "No sink, no cable read");
     // None: the other words are untouched.
     f.cross = CrossKind::None;
-    CHECK_STR(empty_state(Tab::Source, f).title, "CHARGER WAITING");
+    CHECK_STR(empty_state(Tab::Source, f).title, "Charger waiting");
     in.f = f;
     status_text(in, s); CHECK_STR(s.c_str(), "No sink, no cable read");
     // The Cable and Sink tabs keep their own words.
@@ -213,7 +213,7 @@ static void test_source_asleep_hint_on_the_tab_and_the_bar() {
     Facts f = facts(false, false, false);   // idle, no charger, no sink
     f.open_cc_mv = 2995; f.vbus_mv = 60; f.wake_port_off = true;
     CHECK_EQ(source_asleep(f), 1);
-    CHECK_STR(empty_state(Tab::Source, f).title, "SOURCE ASLEEP");
+    CHECK_STR(empty_state(Tab::Source, f).title, "Source asleep");
     CHECK_STR(empty_state(Tab::Source, f).hint, "Refresh or a test wakes it");
     StrBuf<40> s;
     StatusIn in;
@@ -224,13 +224,13 @@ static void test_source_asleep_hint_on_the_tab_and_the_bar() {
     // A waiting charger's open Rp reads the 3.3 V rail: outside the window, the waiting words stay.
     f.open_cc_mv = 3300; f.wait = raguard::WaitKind::ChargerWaiting;
     CHECK_EQ(source_asleep(f), 0);
-    CHECK_STR(empty_state(Tab::Source, f).title, "CHARGER WAITING");
+    CHECK_STR(empty_state(Tab::Source, f).title, "Charger waiting");
     in.f = f;
     status_text(in, s); CHECK_STR(s.c_str(), "No sink, no cable read");
-    // The CC2 bias net (1.69 V) is below the window: plain "NO CHARGER".
+    // The CC2 bias net (1.69 V) is below the window: plain "No charger".
     f.open_cc_mv = 1690; f.wait = raguard::WaitKind::Unknown;
     CHECK_EQ(source_asleep(f), 0);
-    CHECK_STR(empty_state(Tab::Source, f).title, "NO CHARGER");
+    CHECK_STR(empty_state(Tab::Source, f).title, "No charger");
     // Wake sleeping port on: the idle hold is already on it, no hint. VBUS up: not dark, no hint. Charger seen: no hint.
     f.open_cc_mv = 2995; f.wake_port_off = false;
     CHECK_EQ(source_asleep(f), 0);
@@ -269,7 +269,7 @@ static void test_silent_cable_chip_words() {
     Facts in = cable_f(Fact::ChipSilent);
     in.inline_sink = true;
     CHECK_STR(empty_state(Tab::Cable, in).title, "Not read");
-    CHECK_STR(empty_state(Tab::Source, cable_f(Fact::ChipSilent)).title, "NO CHARGER");
+    CHECK_STR(empty_state(Tab::Source, cable_f(Fact::ChipSilent)).title, "No charger");
     CHECK_STR(empty_state(Tab::Sink, cable_f(Fact::NoChip)).title, "No sink");
     // A read the PD chip cut (its VCONN switch tripped): "Not read", and the line says why.
     const Empty ocp = empty_state(Tab::Cable, cable_f(Fact::VconnOcp));
@@ -316,14 +316,14 @@ static void test_wrap() {
 
 // The Source tab reads the one waiting classifier (Facts::wait, the Rp trace): a steady Rp = a charger waiting
 // for a sink, a toggling Rp (a dual-role port, a phone alone) = not a charger. Today the tab keys on the topology
-// alone, so a phone alone reads "CHARGER WAITING" (connection matrix H13).
+// alone, so a phone alone reads "Charger waiting" (connection matrix H13).
 static void test_source_tab_reads_the_waiting_classifier() {
     CHECK_STR(empty_state(Tab::Source, facts(false, false, false, Topology::Unknown, false, raguard::WaitKind::ChargerWaiting)).title,
-              "CHARGER WAITING");   // RED until the fix: the topology alone says "NO CHARGER"
+              "Charger waiting");   // RED until the fix: the topology alone says "No charger"
     CHECK_STR(empty_state(Tab::Source, facts(false, false, false, Topology::Unknown, false, raguard::WaitKind::ChargerWaiting)).hint,
               "Tests: Light, PD");
     const Empty ph = empty_state(Tab::Source, facts(false, false, false, Topology::CableSingleCc, false, raguard::WaitKind::DualRolePort));
-    CHECK_STR(ph.title, "DUAL-ROLE PORT");   // RED until the fix: a toggling phone still says "CHARGER WAITING"/"NO CHARGER"
+    CHECK_STR(ph.title, "Dual-role port");   // RED until the fix: a toggling phone still says "Charger waiting"/"No charger"
     CHECK_EQ(std::strlen(ph.title) <= 18, 1);
     {   // the hint wraps into at most 4 lines of 27 cells
         std::array<std::string_view, 4> ln{};
@@ -332,15 +332,15 @@ static void test_source_tab_reads_the_waiting_classifier() {
         CHECK_EQ(n >= 1 && n <= 4, 1);
     }
     CHECK_STR(empty_state(Tab::Source, facts(false, false, false, Topology::CableSingleCc, false, raguard::WaitKind::NoSource)).title,
-              "NO CHARGER");
+              "No charger");
     CHECK_STR(empty_state(Tab::Source, facts(false, false, false, Topology::Unknown, false, raguard::WaitKind::Unknown)).title,
-              "NO CHARGER");
+              "No charger");
 }
 
 static void test_sink_tab_dual_role_port() {
     for (Topology o : {Topology::Unknown, Topology::DirectReceptacle, Topology::CableSingleCc, Topology::NoSource}) {
         const Empty em = empty_state(Tab::Sink, facts(false, false, false, o, false, raguard::WaitKind::DualRolePort));
-        CHECK_STR(em.title, "DUAL-ROLE PORT");
+        CHECK_STR(em.title, "Dual-role port");
         CHECK_STR(em.hint, "Ask to identify device");
         CHECK_EQ(k2::strpack::cells_rt(em.title) <= 15, 1);   // packed copy: the decoded text
         CHECK_EQ(k2::strpack::cells_rt(em.hint) <= 26, 1);
@@ -356,7 +356,7 @@ static void test_sink_tab_dual_role_port() {
 }
 
 // The bottom bar reads the same classifier: on a real waiting charger it must not say "No charger" while the tab
-// says "CHARGER WAITING" (and k2_remote state.waiting must agree too).
+// says "Charger waiting" (and k2_remote state.waiting must agree too).
 static void test_bar_reads_the_waiting_classifier() {
     StrBuf<40> s;
     StatusIn in;
@@ -390,7 +390,7 @@ static void test_the_three_readers_agree() {
     CHECK_EQ(int(charger.wait_kind()), int(raguard::WaitKind::ChargerWaiting));
     CHECK_EQ(charger.charger_waiting(), true);   // what remote.cpp puts in kLinkWaiting -> state.waiting
     Facts f = facts(false, false, false, Topology::CableSingleCc, false, charger.wait_kind());
-    CHECK_STR(empty_state(Tab::Source, f).title, "CHARGER WAITING");
+    CHECK_STR(empty_state(Tab::Source, f).title, "Charger waiting");
     StrBuf<40> s;
     StatusIn in;
     in.tab = Tab::Source; in.f = f;
@@ -401,7 +401,7 @@ static void test_the_three_readers_agree() {
     CHECK_EQ(int(phone.wait_kind()), int(raguard::WaitKind::DualRolePort));
     CHECK_EQ(phone.charger_waiting(), false);   // state.waiting stays False: not a charger
     f = facts(false, false, false, Topology::CableSingleCc, false, phone.wait_kind());
-    CHECK_STR(empty_state(Tab::Source, f).title, "DUAL-ROLE PORT");
+    CHECK_STR(empty_state(Tab::Source, f).title, "Dual-role port");
     in.f = f;
     status_text(in, s); CHECK_STR(s.c_str(), "No sink, no cable read");
 
@@ -410,7 +410,7 @@ static void test_the_three_readers_agree() {
     CHECK_EQ(int(none.wait_kind()), int(raguard::WaitKind::NoSource));
     CHECK_EQ(none.charger_waiting(), false);
     f = facts(false, false, false, Topology::NoSource, false, none.wait_kind());
-    CHECK_STR(empty_state(Tab::Source, f).title, "NO CHARGER");
+    CHECK_STR(empty_state(Tab::Source, f).title, "No charger");
     in.f = f;
     status_text(in, s); CHECK_STR(s.c_str(), "No sink, no cable read");
 

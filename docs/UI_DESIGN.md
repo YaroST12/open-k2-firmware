@@ -692,7 +692,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
 
   | Empty tab | No source | Direct receptacle | Single-CC cable |
   | :--- | :--- | :--- | :--- |
-  | Source | NO CHARGER: plug a charger into the top port or bottom port | CHARGER WAITING: charger waits for a sink, start a charger test | same |
+  | Source | "No charger": plug a charger into the top port or bottom port | "Charger waiting": charger waits for a sink, start a charger test | same |
   | Sink | NO DEVICE: plug a device into the bottom port | NO DEVICE: plug a device into the bottom port | NO DEVICE: charger is on the bottom port, no device side in this setup |
   | Cable | Not read: plug a cable into the bottom port, then Read cable | No cable: charger is plugged straight in | Not read: OK -> Read cable (unplug the charger first) |
 
