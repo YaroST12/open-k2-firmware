@@ -190,7 +190,7 @@ void cable_row_text(int index, bool online, int32_t vbus_mv, int32_t ibus_ma, co
 // The same five rows in Kelvin mode: live V/A, POS and GND legs, sense status, total, grade.
 void cable_kelvin_row_text(int index, bool online, int32_t vbus_mv, int32_t ibus_ma,
                            const std::optional<cable_r::Kelvin> &k, StrBuf<24> &out);
-// Saved-cable table values (host-tested): row 0 the name, then VID/PID, XID, PD, ID VDO, Cable VDO, Rating.
+// Saved-cable table values (host-tested): row 0 the name, then VID:PID, Vendor, PD, Rating, Type, Speed.
 inline constexpr int kEmDetailRows = 7;
 void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out);
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &out);   // MCU die temp: "MCU37C" / "MCU --"

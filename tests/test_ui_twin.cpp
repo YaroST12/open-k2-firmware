@@ -271,7 +271,8 @@ void test_details_page() {
     CHECK_STR(text_of(ui, 0).c_str(), "Device 65W");
     std::string all;
     for (int i = 0; i < ui.twin_page().list_state().count; i++) all += tail_of(ui, i) + ";";   // keys are packed (K2_P): tails only
-    CHECK_EQ(all.find(";4, Fixed;20V 3.25A;20V 3.25A;") != std::string::npos, true);
+    CHECK_EQ(all.find(";20V 3.25A;20V 3.25A;") != std::string::npos, true);   // Asked, Against (no PDO position: the shell's)
+    CHECK_EQ(all.find("4, Fixed") == std::string::npos, true);
     CHECK_EQ(all.find("5V 3A") == std::string::npos, true);   // the sink PDOs are the grid's: "PD 5V/3A", "Var 5-20V/3.2A"
     CHECK_EQ(ui.twin_page().details_grid(), 2);
     CHECK_EQ(ui.twin_page().details_grid_view().visible(), 2);   // both grid lines on screen, the rows under them

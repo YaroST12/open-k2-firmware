@@ -4,6 +4,8 @@
 
 #include "k2/core/strpack.hpp"
 #include "k2/ui/home_model.hpp"
+#include "k2/pd/pd_vdm.hpp"
+#include <algorithm>
 
 namespace k2::twin_rows {
 
@@ -183,7 +185,6 @@ int row(const twin::Twin &t, int index, Row &out) {
         const pd::Pdo src = pd::decode_pdo(t.rdo_pdo);
         const pd::Rdo r = pd::decode_rdo(t.rdo, &src);
         const bool bat = src.type == pd::PdoType::Battery;   // 19:10 operating, 9:0 maximum power in 250 mW
-        if (e.next(K2_P("Position"))) out.val.put_u32(r.pos).put(", ").put(tag(src.type));
         if (e.next(K2_P("Asked"), kFUnits)) {
             if (bat) {
                 out.val.put_u32(((t.rdo >> 10) & 0x3FFu) / 4u).put_char('W');
@@ -206,14 +207,17 @@ int row(const twin::Twin &t, int index, Row &out) {
 
     if (t.decl.n_svids || t.decl.n_modes) {
         e.section();
-        StrBuf<32> sv;
-        for (std::size_t i = 0; i < t.decl.n_svids && i < t.decl.svids.size(); i++) {
-            if (i) sv.put_char(' ');
-            sv.put_hex(t.decl.svids[i], 4);
-        }
+        StrBuf<32> sv;   // by name; the numbers and the mode words are the shell's (k2_remote twin get)
+        const std::size_t n = std::min<std::size_t>(t.decl.n_svids, t.decl.svids.size());
+        std::size_t named = 0;
+        for (std::size_t i = 0; i < n; i++)
+            if (const pd::VendorName nm = pd::svid_find(t.decl.svids[i]); !nm.empty()) {
+                if (named++) sv.put_char(' ');
+                sv.put(nm.view());
+            }
+        if (named < n && named) sv.put(" +").put_u32(static_cast<uint32_t>(n - named));
+        else if (named < n) sv.put_u32(static_cast<uint32_t>(n)).put(K2_P(" unnamed"));
         if (!sv.view().empty()) e.lines(K2_P("SVIDs"), sv.view());
-        for (std::size_t i = 0; i < t.decl.n_modes && i < t.decl.mode_svid.size(); i++)
-            if (e.next(K2_P("Mode"))) out.val.put_hex(t.decl.mode_svid[i], 4).put_char(' ').put_hex(t.decl.mode_vdo[i], 8);
     }
     return e.n;
 }

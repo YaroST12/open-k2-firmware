@@ -614,7 +614,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   R cable-r kelvin               # only with the sense fixture; below 0.45 A the page says ">= 0.45A"
   ```
 - **Expected:** `status` shows the idle V and the loaded V/I and a milliohm result with a grade
-  (EXCEL / GOOD / FAIR / POOR). Compare against the reference cable; the passive figure includes the K2's
+  (excellent / good as plain words, FAIR / POOR badges). Compare against the reference cable; the passive figure includes the K2's
   own path.
 - **Pass:** repeat three times within +-10 % and ordered correctly across two cables; **Fail:** negative
   or wildly changing values. **Cleanup:** `R cable-r reset`.

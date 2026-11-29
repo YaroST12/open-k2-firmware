@@ -183,7 +183,8 @@ The live meter; the K2 boots into it.
   current does the same against the contract current, except on PPS, where the charger runs at its current limit by design.
   Volts have no alarm.
 - Two info rows at the bottom: the trend window, the protocol and CC line and the elapsed time; then the PD diagnosis.
-- Pills: **NO VBUS** (top right) when the port has no voltage; **PAS** (bottom right) while the K2 is passive.
+- **NO VBUS** pill (top right) when the port has no voltage; the K2's role as a dim word at the bottom right: `inline`
+  while it is passive, `sink` while it draws power itself.
 
 | Button | In the ring | Entered |
 | :--- | :--- | :--- |

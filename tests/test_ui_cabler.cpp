@@ -55,7 +55,7 @@ int main() {
         CHECK_STR(v.step[1].value.c_str(), "19.71V 3.01A");
         CHECK_STR(v.number.c_str(), "111");
         CHECK_STR(v.unit, "m\xCE\xA9");
-        CHECK_STR(v.grade_pill, "EXCEL");
+        CHECK_STR(v.grade_pill, "excellent");
         CHECK_STR(v.detail.c_str(), "0.33V drop, 1.0W lost");
         CHECK_STR(v.foot.c_str(), "Passive two-point");
         CHECK_EQ(int(v.foot_tone == CrTone::Dim), 1);
