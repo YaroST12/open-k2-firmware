@@ -2888,7 +2888,7 @@ static void test_readme_frames() {
         char name[48]; std::snprintf(name, sizeof name, "readme_ct_%s", scene);
         dump_screen(name);
     };
-    {   // Medium (the default level): Review, armed, Running, Results, the Steps of the first PD line, one step's Detail
+    {   // Medium (the default level): Review, armed, Running, Results, the Steps of the first PD line, one step's toast
         offer();
         Ui ui; open(ui); ui.set_rotation(3, 1100);
         top(ui); move(ui, kPdRow); press(ui, Button::Ok);

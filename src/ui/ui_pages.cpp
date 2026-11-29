@@ -2355,11 +2355,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     static constexpr const char *kLevels[charger_test::kLevelCount] = {K2_P("Medium"), K2_P("Light"), "Deep"};
     static constexpr const char *kLevelNotes[charger_test::kLevelCount] = {
         K2_P("Tests each advertised voltage"), K2_P("Checks what charger offers"),
-#if K2_PDSPEC
-        K2_P("Sweeps, accuracy & PD spec")
-#else
         K2_P("Sweeps & voltage accuracy")
-#endif
     };
     // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
     static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};

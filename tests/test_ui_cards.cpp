@@ -949,7 +949,7 @@ static void test_dump_renders() {
     ui2.set_rotation(3, 70100);
     ui2.push_menu(Menu::Cards, 70200);
     ui2.on_button(Button::Ok, ButtonEvent::Short, 70400); ui2.tick(70450);
-    ui2.tick(70700); ui2.tick(70900);
+    ui2.tick(70700); ui2.tick(70900); for (uint32_t k = 71000; k < 74000; k += 100) ui2.tick(k);
     if (FILE *f = std::fopen((std::string(dir) + "/k2_cards_qc_fact.panel").c_str(), "wb")) {
         std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f);
         std::fclose(f);
@@ -997,7 +997,7 @@ static void test_dump_renders() {
     ui4.set_rotation(3, 90100);
     ui4.push_menu(Menu::Cards, 90200);
     ui4.on_button(Button::Ok, ButtonEvent::Short, 90400); ui4.tick(90450);
-    ui4.tick(90700); ui4.tick(90900);
+    ui4.tick(90700); ui4.tick(90900); for (uint32_t k = 91000; k < 94000; k += 100) ui4.tick(k);
     if (FILE *f = std::fopen((std::string(dir) + "/k2_cards_xiaomi.panel").c_str(), "wb")) {
         std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f);
         std::fclose(f);
