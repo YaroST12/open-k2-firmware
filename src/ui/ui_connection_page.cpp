@@ -2596,7 +2596,7 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
             out.text_color = kText;
             strpack::assign_sv(out.tail, it.tag);
             out.tail_color = kDim;
-            if (focused) out.note = it.caution ? text::conn::kNoteResetInline : text::conn::kNoteResetStand;
+            if (focused) out.note = conn::reset_note(p->tab_, it.caution);
         }
         return;
     }

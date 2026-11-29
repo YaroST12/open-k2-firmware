@@ -521,6 +521,13 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     return n;
 }
 
+// The note of the focused "Reset & re-read" row: the inline Hard Reset reads the same on every tab; the stand-alone
+// reset says what the tab's own data does (Charger: the source caps; Cable: the held read; Sink: the device link).
+constexpr std::string_view reset_note(Tab t, bool inline_path) {
+    if (inline_path) return tx::kNoteResetInline;
+    return t == Tab::Source ? tx::kNoteResetStand : t == Tab::Cable ? tx::kNoteResetCable : tx::kNoteResetSink;
+}
+
 // ---- the no-PD body (ROADMAP 2026-11-10, Row C) --------------------------------------------------------
 // With the settled verdict "no PD" the tab drops its placeholder rows and says so in one short message,
 // then keeps only the 2-3 rows that are actually measured. The words fit the 240x240 kit (wrapped at 26
