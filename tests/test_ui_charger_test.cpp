@@ -1415,6 +1415,8 @@ static void test_preset_counts_follow_the_unit_list() {
     CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
     char t[8]; std::snprintf(t, sizeof t, "%u", want);
     check_text_at(kSmall, wizard_text_y(kAllRow, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
+    fixture(); g_stub.caps = {}; Ui rv; open(rv); review(rv, 1500);   // Review with no list read: the nominal plan's counts
+    dump_screen("review_nolist");
 }
 static void test_preset_counts_follow_the_depth() {
     fixture(); Ui ui; open(ui);
