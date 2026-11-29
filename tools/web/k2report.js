@@ -272,13 +272,15 @@ var K2Report = (function () {
         p.push('<text class="r-st" x="' + f(X(t)) + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 ? "start" : i === a.length - 1 ? "end" : "middle") + '">' + esc(t) + (i === a.length - 1 ? " ms" : "") + "</text>");
       });
     }
-    var lane = { req: 14, acc: 30, rdy: 46, trg: 46 };
+    var lane = { req: 14, acc: 30, rdy: 46, trg: 62 }, taken = {};   // a label that would run into the last one in its lane is left out (the line stays)
     (o.marks || []).forEach(function (m) {
       var x = X(m[0]), k = MK[m[1]];
       if (!k || x < Lm || x > Lm + pw) return;
       p.push('<line x1="' + f(x) + '" x2="' + f(x) + '" y1="' + (th ? T : lane[m[1]] + 3) + '" y2="' + (T + ph) + '" stroke="' + k[1] + '"/>');
-      if (!th) {
-        var right = x > Lm + pw - 150;
+      var txt = MK[m[1]] ? MK[m[1]][0] + " " + (+m[0]).toFixed(1) + " ms" : "", wd = txt.length * 7 + 8, right = x > Lm + pw - 150;
+      var a0 = right ? x - wd : x, a1 = right ? x : x + wd, busy = (taken[m[1]] || []).some(function (r) { return a0 < r[1] && a1 > r[0]; });
+      if (!th && !busy) {
+        (taken[m[1]] = taken[m[1]] || []).push([a0, a1]);
         p.push('<text class="r-st" x="' + f(right ? x - 4 : x + 4) + '" y="' + lane[m[1]] + '" text-anchor="' + (right ? "end" : "start") + '" fill="' + k[1] + '">' + k[0] + " " + esc((+m[0]).toFixed(1)) + " ms</text>");
       }
     });

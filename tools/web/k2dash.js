@@ -134,7 +134,8 @@ var K2Dash = (function () {
             curves: [], ctSeq: -1, ctBusy: false, ctRun: 0, stored: null };
   function hs() { if (!store) store = new H.Store(); return store; }
   function $(id) { return typeof document !== "undefined" ? document.getElementById(id) : null; }
-  function narrowOf(el) { return !!el && el.clientWidth > 0 && el.clientWidth < 700; }
+  function widthOf(el) { return el ? el.clientWidth || (el.parentNode && el.parentNode.clientWidth) || 0 : 0; }   // a hidden box: its parent's
+  function narrowOf(el) { var w = widthOf(el); return w > 0 && w < 700; }
   function put(id, html) { var e = $(id); if (e && e.innerHTML !== html) e.innerHTML = html; }
   function save(e) { return hs().save(e).then(function (r) { return refresh().then(function () { return r; }); }, function () { return null; }); }
   function refresh() { return hs().list().then(function (a) { S.hist.entries = a; paintHistory(); }, function () { S.hist.entries = []; paintHistory(); }); }
@@ -270,7 +271,7 @@ var K2Dash = (function () {
   function paintHistory() {
     var el = $("rd-hist");
     if (!el) return;
-    var n = !!el && el.clientWidth > 0 && el.clientWidth < 1100, h = S.hist, keep = $("rd-paste") ? $("rd-paste").value : "";
+    var w = widthOf(el), n = w > 0 && w < 1100, h = S.hist, keep = $("rd-paste") ? $("rd-paste").value : "";
     el.innerHTML = '<div id="rd-open" class="k-stk">' + openHtml(narrowOf(el)) + "</div>" + R.historyHtml({ entries: h.entries, sel: h.sel, picks: h.picks }, { narrow: n, editing: h.editing }) + pasteHtml();
     if ($("rd-paste")) $("rd-paste").value = keep;
     if (h.editing) { var i = el.querySelector("[data-rename]"); if (i) { i.focus(); i.select(); } }
@@ -379,11 +380,13 @@ var K2Dash = (function () {
     paintCurves();
   }
   function curveBox(c, n, kept) {
-    var r = c.row, label = r ? (r.algorithm ? ALG[(typeof K2Proto !== "undefined" ? K2Proto.TEST_ALGORITHMS : []).indexOf(r.algorithm)] || r.algorithm : r.protocol) + (r.pos ? " PDO " + r.pos : "") : "step " + (c.step + 1);
+    var P = typeof K2Proto !== "undefined" ? K2Proto : null, r = c.row, ai = r && r.algorithm && P ? P.TEST_ALGORITHMS.indexOf(r.algorithm) : -1;
+    var label = r ? (ai >= 0 ? ALG[ai] : r.algorithm || r.protocol || "step") + (r.pos ? " PDO " + r.pos : "") : "step " + (c.step + 1);
     var set = c.mv || (r && r.target_mv) || 0;
-    var s = { verdict: r ? r.result : "none", meas_mv: r ? r.measured_mv : 0, ma: r ? r.request_ma : 0, pdo: r ? r.raw_pdo : 0 };
-    return R.sec((label || "step") + (set ? " " + R.fv(set) : ""), kept ? "kept by the K2: " + c.reason : "after the step",
-      '<div class="r-gfx">' + R.curveSvg(c.cap, { set_mv: set || undefined, w: n ? 414 : 516, h: n ? 180 : 220 }) + "</div>" + R.stepBoxHtml(s, { noCurve: true }));
+    var s = { verdict: r ? r.result : "none", label: label, title: (set ? R.fv(set) + ", " : "") + (kept ? "kept by the K2: " + c.reason : "after the step"),
+              meas_mv: r ? r.measured_mv : 0, ma: r ? r.request_ma : 0, pdo: r ? r.raw_pdo : 0, reason: r ? r.reason : "" };
+    if (r && r.pos && set && ai >= 0 && ai <= 4) s.rdo = R.rdoDerived({ kind: ai === 4 ? "pps" : ai === 3 ? "avs" : "fixed", pos: r.pos, mv: set, ma: r.request_ma, epr: ai === 2 });
+    return R.stepBoxHtml(s, { curve: R.curveSvg(c.cap, { set_mv: set || undefined, w: n ? 414 : 760, h: n ? 180 : 220 }) });
   }
   function paintCurves() {
     var el = $("rd-curves");

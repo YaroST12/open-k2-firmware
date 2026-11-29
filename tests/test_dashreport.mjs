@@ -124,6 +124,11 @@ for (const width of [1280, 420]) {
       await page.until('document.getElementById("rd-text") && document.getElementById("rd-text").value === ' + JSON.stringify(links.ufcs_modes.slice(links.ufcs_modes.indexOf("#") + 1)), 4000, "the pasted card");
       await sleep(200);
       assert.deepEqual(await page.eval(MEASURE), [], "pasted at " + width);
+      // the Charger test page: a step's capture after the step (the fake's tag names run 77, row 0)
+      await page.eval("location.hash = '#test'");
+      await page.until("document.getElementById('main').getAttribute('data-route') === 'test'", 3000, "test");
+      await page.eval("__fake.tc.seq = 3; K2Dash.ctTick(new K2Proto.K2Remote({ call: function () { return Promise.reject(new Error('x')); } }), { run_id: 77, state: 'holding' }, [{ result: 'pass', algorithm: 'pd3x-fixed', pos: 1, target_mv: 5000, measured_mv: 5012, request_ma: 3000, raw_pdo: 0x0001912C }])");
+      await view(page, "test", '!!document.querySelector("#rd-curves svg")', "curves", width);
       assert.deepEqual([...page.errors], [], "page errors");
     } finally { await page.close(); }
   });
