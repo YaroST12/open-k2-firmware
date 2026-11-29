@@ -149,12 +149,14 @@ var K2Report = (function () {
     if (n("unverified")) t.push(n("unverified") + " note");
     return t.join(", ");
   }
+  // Web names where the K2's short label was cut to fit its row.
+  var WLABEL = { pps_status_time: "PPS_Status time" };
   function ckMeas(c) { return shown(c) ? esc(c.text) : dim(c.verdict === "skip" ? c.skip || "skipped" : "not run"); }
   function ckN(c) { return shown(c) ? (c.fails ? esc(c.n) + ' / <span class="k-u-err">' + esc(c.fails) + "</span>" : esc(c.n)) : ""; }
   function ckRow(c, n, open) {
     var foc = open !== undefined;
     return '<div class="r-ck' + (foc ? " r-foc" : "") + '" data-ck="' + esc(c.key) + '" tabindex="0">' + '<div class="r-lead">' + vcell(c.verdict) + "</div>" +
-      bx("r-nm", esc(c.label)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
+      bx("r-nm", esc(WLABEL[c.key] || c.label)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
       bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[c.key] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
   }
   function ckHead(n) {

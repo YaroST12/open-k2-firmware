@@ -170,7 +170,7 @@ async function view(page, route, ready, name, width) {
 
 for (const width of [1280, 420]) {
   test("dashboard report views at " + width + " px", { skip, timeout: 120000 }, async () => {
-    const page = await open(width, shots ? 3200 : 900);
+    const page = await open(width, 3200);   // tall: the layout check must see the steps table, not only the first screen
     try {
       await page.eval("location.hash = '#cards'");
       await page.until('document.querySelector(".k-rl-row[data-id=\'7\']")', 6000, "the card list");
