@@ -5758,7 +5758,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       run: async function () { await S.k2.emDelete(Number(K.selSaved)); K.saved = await S.k2.emList(); K.selSaved = null; return "Deleted."; } },
     cdrename: { arm: false, what: function () { return "rename the charger result"; },
       run: async function () { await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.cards = await S.k2.cardsList(); K.ren.card = null; return "Renamed."; } },
-    cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?"); },
+    cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
       run: async function () { await S.k2.cardsDelete(Number(K.selCard)); K.cards = await S.k2.cardsList(); K.selCard = null; return "Deleted."; } },
     learn: { arm: true, what: function () { return "learn the cable (the bottom port powers it and asks what a source asks)"; },
       run: async function () {

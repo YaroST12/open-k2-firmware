@@ -1328,8 +1328,17 @@ void CardsPage::paint_confirm() {
     char fitted[kFitBuf];
     kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("DELETE?"));
     gfx_text(c, kSmall, 8, 68, fit_text_mid(kSmall, t.view(), c.w - 16, fitted), kText, kBg);
-    put_line(c, kLabelFont, 8, 92, c.w - 16, K2_PSV("History of this charger is lost."), kDim, kBg);
-    put_line(c, kLabelFont, 8, 106, c.w - 16, K2_PSV("The next test starts a new card."), kDim, kBg);
+    uint16_t g[rc::kMaxLists];
+    const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes
+    if (lists > 1) {   // other lists of this charger stay
+        StrBuf<32> keep;
+        keep.put(K2_P("The charger keeps ")).put_u32(unsigned(lists - 1)).put(lists > 2 ? K2_P(" other lists.") : K2_P(" other list."));
+        put_line(c, kLabelFont, 8, 92, c.w - 16, K2_PSV("This list's results are lost."), kDim, kBg);
+        put_line(c, kLabelFont, 8, 106, c.w - 16, keep.view(), kDim, kBg);
+    } else {
+        put_line(c, kLabelFont, 8, 92, c.w - 16, K2_PSV("History of this charger is lost."), kDim, kBg);
+        put_line(c, kLabelFont, 8, 106, c.w - 16, K2_PSV("The next test starts a new card."), kDim, kBg);
+    }
     draw_footer_cached(c, FooterTone::Caution, K2_PSV("History is lost for good"), foot_);
 }
 

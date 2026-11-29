@@ -1131,7 +1131,44 @@ static void test_lists_fact() {
     CHECK_STR(cells[0].label, want);
 }
 
+// Delete on the device takes the shown list (the lead) only; the charger stays with its other list, and goes with its last.
+static void test_delete_one_list() {
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::ListTag tags[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        pd::Pdo p[2];
+        p[0].raw = 100u << 10 | 300u;
+        p[1].raw = ((5000u + (i ? 65u : 45u) * 100) / 50) << 10 | 300u;
+        p[1].max_mw = (i ? 65u : 45u) * 1000u;
+        tags[i] = rc::make_list({p, 2}, 2, 0);
+        rc::Card c = cardfx::fh22_full();
+        c.id.fp = 0x3100 + i; c.id.sid = 0x78; c.id.list = &tags[i]; c.id.pdp_w = uint8_t(i ? 65 : 45);
+        c.name[0] = 0;
+        rc::set_auto_name(c, "Brick");
+        CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+    }
+    std::array<std::uint16_t, rc::kMaxCards> nn;
+    CHECK_EQ(rc::hw::numbers(nn), 1u);
+    CHECK_EQ(rc::hw::all_numbers(nn), 2u);
+    uint32_t t = 200000;
+    for (int round = 0; round < 2; ++round) {
+        Ui &ui = open_cards(t += 1000);
+        ui.on_button(Button::Back, ButtonEvent::Long, t += 100);
+        ui.tick(t += 50);
+        CardsPage &p = *ui.cards_page();
+        CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Confirm));
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        ui.tick(t += 50);
+        CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
+        CHECK_EQ(rc::hw::all_numbers(nn), round ? 0u : 1u);
+        CHECK_EQ(rc::hw::numbers(nn), round ? 0u : 1u);
+    }
+    stub_cards_reset();
+}
+
 int main() {
+    test_delete_one_list();
     test_grid_cells();
     test_notes_sheet();
     test_lists_fact();

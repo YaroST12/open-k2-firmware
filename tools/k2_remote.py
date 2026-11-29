@@ -6468,7 +6468,7 @@ def build_parser():
     sn = scs.add_parser("rename", help="name a card (the only way to name one)")
     sn.add_argument("id", type=int)
     sn.add_argument("name")
-    sd = scs.add_parser("delete", help="delete a card")
+    sd = scs.add_parser("delete", help="delete one card (one PDO list of a charger; the charger goes with its last list)")
     sd.add_argument("id", type=int)
     sd.add_argument("--confirm", action="store_true")
     si = scs.add_parser("set-id", help="fill the charger VID/PID of a card saved without one")
