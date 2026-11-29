@@ -306,21 +306,21 @@ inline bool tab_unasked(Tab t, const pd::Survey &s) {
 // One word for a field that has no value: why the row is empty (<= 19 cells, the value column). Got has no word.
 constexpr const char *sv_word(const pd::SvEntry &e) {
     switch (e.state) {
-    case pd::SvState::NotAsked: return K2_P("Not asked");
-    case pd::SvState::Pending: return K2_P("Asking...");
+    case pd::SvState::NotAsked: return K2_P("not asked");
+    case pd::SvState::Pending: return K2_P("asking...");
     case pd::SvState::Got: return "";
-    case pd::SvState::NotSupported: return K2_P("Not supported");
-    case pd::SvState::NoAnswer: return K2_P("No answer");
+    case pd::SvState::NotSupported: return K2_P("not supported");
+    case pd::SvState::NoAnswer: return K2_P("no answer");
     case pd::SvState::Blocked:
         switch (e.why) {
-        case pd::SvWhy::Inline: return K2_P("Inline: blocked");
-        case pd::SvWhy::ChargerTest: return K2_P("Charger test");
+        case pd::SvWhy::Inline: return K2_P("inline: blocked");
+        case pd::SvWhy::ChargerTest: return K2_P("charger test");
         case pd::SvWhy::XiaomiChain: return K2_P("Xiaomi chain");
-        case pd::SvWhy::Pd20: return K2_P("Not in PD 2.0");
-        case pd::SvWhy::NoEpr: return K2_P("No EPR bit");
+        case pd::SvWhy::Pd20: return K2_P("not in PD 2.0");
+        case pd::SvWhy::NoEpr: return K2_P("no EPR bit");
         case pd::SvWhy::None: break;
         }
-        return K2_P("Blocked");
+        return K2_P("blocked");
     }
     return "";
 }
