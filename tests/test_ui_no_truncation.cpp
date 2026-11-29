@@ -278,7 +278,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
         draw_for_a_while(ui, "spec-review", rot, sc.name);
         step(Button::Ok, "spec-armed");
         step(Button::Ok, "spec-started");                                        // Waiting or Running (or the refusal footer)
-        for (int i = 0; i < 10; ++i) { g_t += 500; ui.tick(g_t); }
+        for (int i = 0; i < 40; ++i) { g_t += 500; ui.tick(g_t); }                // past the warm Rd gap, the wake and the cable window
         draw_for_a_while(ui, "spec-running", rot, sc.name);
         step(Button::Back, "spec-stopping");
         for (int i = 0; i < 60 && ui.pd_spec().active(); ++i) { g_t += 500; ui.tick(g_t); }
