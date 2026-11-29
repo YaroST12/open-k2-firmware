@@ -102,6 +102,11 @@ VendorName svid_name(std::uint16_t svid) {
     return vendor_name(svid);
 }
 
+VendorName svid_find(std::uint16_t svid) {
+    if (const char* n = find(kSvids, svid)) return n;
+    return vendor_find(svid);
+}
+
 const char* apple_model(std::uint16_t pid) {
     if (pid == 0x0000 || pid == 0xFFFF || pid == 0x00FF || pid == 0xFF00) return nullptr;
     return find(kApple, pid);

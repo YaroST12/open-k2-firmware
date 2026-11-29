@@ -1014,13 +1014,12 @@ void put_mfr_row(Rows &R, const char *key, const pd::ManufacturerInfo &mfr) {
     }
 }
 
-// "PDO3 9V 3A", "PPS6 8.88V 2.05A", "AVS8 20V 5A", "BAT5 15V 45W": which offer the sink asked for and what it asked.
-// The type leads, so PPS and AVS need no suffix; the longest case "PPS11 21.12V 3.25A" is 18 cells.
+// "9V 3A", "PPS 8.88V 2.05A", "AVS 20V 5A", "BAT 15V 45W": what the sink asked for, the kind of offer for a range or a
+// battery one (its position is the shell's: k2_remote identity / trace). The longest, "PPS 21.12V 3.25A", is 16 cells.
 void put_request(StrBuf<28> &v, const MatchResult &r, const pd::SourceCaps &caps) {
     const pd::Pdo *p = r.want_pos > 0 && r.want_pos <= caps.num_pdos ? &caps.pdos[r.want_pos - 1] : nullptr;
     const pd::PdoType ty = p ? p->type : pd::PdoType::Fixed;
-    v.put(ty == pd::PdoType::Pps ? "PPS" : ty == pd::PdoType::Avs ? "AVS" : ty == pd::PdoType::Battery ? "BAT" : "PDO");
-    v.put_u32(uint32_t(r.want_pos)).put_char(' ');
+    if (ty != pd::PdoType::Fixed) v.put(ty == pd::PdoType::Pps ? "PPS " : ty == pd::PdoType::Avs ? "AVS " : "BAT ");
     put_v(v, r.want_mv);
     v.put("V ");
     if (ty == pd::PdoType::Battery) v.put_u32(r.want_mw / 1000).put_char('W');
@@ -1141,22 +1140,22 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
     cable_full_rows(R, em);
 }
 
-// "2717 2E87 +": whole four-digit entries, a "+" when more follow (the Source and Cable tabs' SVIDs rows).
+// "INTEL/TB +3", "2 unnamed": the named SVIDs as whole names, then how many more (unnamed or past the row); the numbers are the shell's
+// (k2_remote identity / emarker). The Source, Sink and Cable tabs' SVIDs rows.
 void put_svid_list(StrBuf<28> &v, const std::uint16_t *s, std::size_t n) {
     std::size_t shown = 0;
-    for (; shown < n; shown++) {
-        const bool last = shown + 1 == n;
-        const std::size_t after = v.view().size() + (shown ? 1 : 0) + 4;
-        if (after + (last ? 0 : 2) > static_cast<std::size_t>(kValCells)) break;
+    for (std::size_t i = 0; i < n; i++) {
+        const pd::VendorName nm = pd::svid_find(s[i]);
+        if (nm.empty()) continue;
+        const std::size_t after = v.view().size() + (shown ? 1 : 0) + nm.view().size();
+        if (after + (shown + 1 < n ? 3 : 0) > static_cast<std::size_t>(kValCells)) continue;
         if (shown) v.put_char(' ');
-        v.put_hex(s[shown], 4);
+        v.put(nm.view());
+        shown++;
     }
-    if (shown < n) v.put(shown ? " +" : "+");
-}
-
-// One answered Discover Modes word, raw: "FF02 0000AB12".
-void put_mode_row(Rows &R, const char *key, std::uint16_t svid, std::uint32_t vdo) {
-    R.add(key, kText).put_hex(svid, 4).put_char(' ').put_hex(vdo, 8);
+    if (shown == n) return;
+    if (shown) v.put(" +").put_u32(static_cast<uint32_t>(n - shown));
+    else v.put_u32(static_cast<uint32_t>(n)).put(K2_P(" unnamed"));
 }
 
 // The active cable's VDO 2 rows (temperatures, U3 power, build, USB, lanes); each only when the cable stated it.
@@ -1196,7 +1195,7 @@ void cable_plug_rows(Rows &R, const cable_full::Plug &p, bool second) {
         if (!(p.mode_ack >> i & 1u)) continue;
         const std::uint32_t m = p.mode[i];
         if (second || (p.svid[i] != cable_full::kSvidTbt && p.svid[i] != cable_full::kSvidDp)) {
-            put_mode_row(R, second ? K2_P("Mode 2") : "Mode", p.svid[i], m);
+            continue;   // an undecoded mode word is the shell's (k2_remote emarker)
         } else if (p.svid[i] == cable_full::kSvidTbt) {
             const cable_full::Tbt t = cable_full::decode_tbt(m);
             StrBuf<28> &v = R.add("TBT3", kText);
@@ -1268,7 +1267,7 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
     const bool attached = r.caps_seen || r.typec_ma;
     {   // power
         StrBuf<28> &v = R.add("Pwr", kText);
-        if (!attached) v.put("-");
+        if (!attached) v.put(K2_P("n/a"));
         else if (!r.caps_seen) {
             // No decoded PD contract: the only figure is the Type-C default budget (5 V x the advertised
             // current), and without PD there is no e-marker either, so no cable term. Budget wording, exact.
@@ -1310,16 +1309,11 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
     }
 }
 
-// The inline VOOC monitor's raw note (`note` = ConnectionPage::vooc_: 1<<16 | the last r82 word; 0 = no live session):
-// the steady command and its last reply word, raw (what the word means is a guess, docs/FASTCHARGE_PROTOCOLS.md), so no
-// unit; "-" before the first reply. One line, 17 cells of the 19-cell value column.
+// The inline VOOC monitor (`note` = ConnectionPage::vooc_: 1<<16 | the last r82 word; 0 = no live session): a live session
+// in words; the raw words are the shell's (k2_remote vooc).
 void vooc_row(Rows &R, uint32_t note) {
     if (!note) return;
-    StrBuf<28> &v = R.add("VOOC", kDim);
-    v.put(K2_P("0x82 "));
-    const uint32_t w = note & 0xFFFFu;
-    if (w == vooc::kNoReply) v.put("-");
-    else v.put("0x").put_hex(w, 3).put(" raw");
+    R.add("VOOC", kDim).put((note & 0xFFFFu) == vooc::kNoReply ? K2_P("no reply yet") : K2_P("live"));
 }
 
 void put_dwh(StrBuf<28> &v, uint16_t dwh) {
@@ -1488,17 +1482,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     else if (fusb302::sink_vdm().num_svids > 0) { svids = fusb302::sink_vdm().svids.data(); n_svids = fusb302::sink_vdm().num_svids; }
     else if (id_cur && fusb302::vdm().num_svids > 0) { svids = fusb302::vdm().svids.data(); n_svids = fusb302::vdm().num_svids; }
     if (n_svids > 0) {
-        StrBuf<28> &v = R.add(K2_P("SVIDs"), kDim);
-        for (unsigned i = 0; i < n_svids; i++) {
-            const bool last = i + 1 == n_svids;
-            const std::size_t need = (i ? 1 : 0) + 4 + (last ? 0 : 2);
-            if (v.view().size() + need > static_cast<std::size_t>(kValCells)) {
-                if (v.view().size() + 2 <= static_cast<std::size_t>(kValCells)) v.put(" +");
-                break;
-            }
-            if (i) v.put_char(' ');
-            v.put_hex(svids[i], 4);
-        }
+        put_svid_list(R.add(K2_P("SVIDs"), kDim), svids, n_svids);
     }
 
     // EPR_Sink_Capabilities count (from inline interrogation).
@@ -1568,11 +1552,7 @@ void word_row(Rows &R, const char *key, pd::SvField f) {
 // external name is copied up to them, lists keep whole entries.
 [[gnu::noinline]] void details_rows(Rows &R) {
     const pd::SourceCaps &caps = held::shown_caps();
-    if (caps.valid) {
-        StrBuf<28> &v = R.add("Caps", kText);
-        v.put_u32(caps.num_pdos).put(caps.num_pdos == 1 ? " PDO" : K2_P(" PDOs"));
-        if (caps.epr) put_if_fits(v, " EPR");
-    } else word_row(R, "Caps", pd::SvField::Caps);
+    if (!caps.valid) word_row(R, "Caps", pd::SvField::Caps);   // the offer itself is the Source tab's rows
 
     const pd::ManufacturerInfo &mi = fusb302::ext().mfr;
     if (mi.valid && (mi.name[0] || mi.vid || mi.pid)) put_mfr_row(R, "Mfr", mi);
@@ -1591,7 +1571,7 @@ void word_row(Rows &R, const char *key, pd::SvField f) {
 
     if (vdm.num_modes > 0) {
         StrBuf<28> &v = R.add(K2_P("Modes"), kText);
-        v.put_hex(vdm.modes_svid, 4).put(": ").put_u32(vdm.num_modes).put(vdm.num_modes == 1 ? K2_P(" mode") : K2_P(" modes"));
+        v.put(pd::svid_name(vdm.modes_svid).view()).put_char(' ').put_u32(vdm.num_modes).put(vdm.num_modes == 1 ? K2_P(" mode") : K2_P(" modes"));
     } else word_row(R, K2_P("Modes"), pd::SvField::Modes);
 }
 
@@ -1883,15 +1863,13 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
             return;
         }
         if (d.k2_sink) { id.head.put("K2"); id.line.put(K2_P("The K2 draws the power itself")); return; }
-        if (!r.request_seen) { id.head.put(K2_P("No request")); id.dim = true; id.line.put(K2_P("Press OK to interrogate")); return; }
+        if (!r.request_seen) { id.head.put(K2_P("No request")); id.dim = true; id.line.put(K2_P("Not asked yet")); return; }
         put_va(id.head, r.want_mv, r.want_ma);
         const pd::Contract &ct = fusb302::contract();
         const char *st = request_state_name(ct);
         if (st[0]) id.add(st, ct.ready ? Ident::Plain : Ident::Outline);
         const pd::Pdo *p = r.want_pos > 0 && r.want_pos <= d.caps->num_pdos ? &d.caps->pdos[r.want_pos - 1] : nullptr;
-        StrBuf<12> o;
-        o.put(p && p->type == pd::PdoType::Pps ? "PPS" : p && p->type == pd::PdoType::Avs ? "AVS" : "PDO").put_u32(uint32_t(r.want_pos));
-        id.add(o.view(), Ident::Outline);
+        if (p && (p->type == pd::PdoType::Pps || p->type == pd::PdoType::Avs)) id.add(p->type == pd::PdoType::Pps ? "PPS" : "AVS", Ident::Outline);
         if (d.iq_ok) {
             const pd::IqStatus &iq = fusb302::interrogate_status();
             const pd::ExtInfo &ext = fusb302::ext();
@@ -2326,11 +2304,8 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
                 kit::id_line_put(sl.line2, seg.view());
             }
         } else {
-            const pd::Pdo *p = r.want_pos > 0 && r.want_pos <= d.caps->num_pdos ? &d.caps->pdos[r.want_pos - 1] : nullptr;
-            sl.line2.put(p && p->type == pd::PdoType::Pps ? "PPS" : p && p->type == pd::PdoType::Avs ? "AVS" : "PDO")
-                 .put_u32(static_cast<uint32_t>(r.want_pos));
-            const char *st = request_state_name(ct);
-            if (st[0] && (!ct.ready || d.stale_sink)) sl.line2.put(" \xC2\xB7 ").put(st);   // Ready is the OK chip
+            const char *st = request_state_name(ct);   // no identity: the request's state alone (Ready is the OK chip)
+            if (st[0] && (!ct.ready || d.stale_sink)) sl.line2.put(st);
         }
         return;
     }

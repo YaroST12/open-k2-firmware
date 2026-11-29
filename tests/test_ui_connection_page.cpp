@@ -799,11 +799,11 @@ static void test_cable_full_rows() {
     ui.tick(t);
     show(ui, 1, t);
     // ID, Speed, Current, Voltage, EPR, Type, Length (7), Temp, U3 pwr, Build, USB, Lanes (12), SVIDs, TBT3, TBT ext, DP,
-    // DP pins, Mode, Mode (19), Plug 2, SVIDs 2, Mode 2, Mode 2 (23)
-    CHECK_EQ(cp(ui).result_rows(), 23);
+    // DP pins (17), Plug 2, SVIDs 2 (19); undecoded mode words and SVID numbers are the shell's (k2_remote emarker)
+    CHECK_EQ(cp(ui).result_rows(), 19);
     static const char *const want[] = {"max 70C off 85C", "0.5-1mW", "Optical retimer iso", "USB2 USB3 USB4", "2 lanes Gen2+ hub 2",
-                                       "8087 FF01 FF02 1D45", "10/20G active rnd", "optical retimer uni", "UHBR20 redriver",
-                                       "A B C D E F", "FF02 0000AB12", "1D45 FFFFFFFF", "2E99:1234", "FF02 1D45", "FF02 0000AB12"};
+                                       "INTEL/TB +3", "10/20G active rnd", "optical retimer uni", "UHBR20 redriver",
+                                       "A B C D E F", "2E99:1234", "2 unnamed"};
     bool seen[sizeof want / sizeof *want] = {};
     auto look = [&]() {
         for (std::size_t k = 0; k < sizeof want / sizeof *want; k++)
@@ -1900,7 +1900,7 @@ static void test_pd_present_keeps_identify_offered() {
 }
 
 // The inline VOOC monitor sees a live session behind the K2 (a phone that never talks PD): the Sink tab's no-PD body
-// gets a third measured row, the raw `VOOC 0x82 0x06B raw` note (y 200..219), and loses it when the session ends.
+// gets a third measured row, `VOOC live` (y 200..219; the raw words are the shell's), and loses it when the session ends.
 static void test_sink_tab_no_pd_shows_the_raw_vooc_note() {
     Ui &ui = fresh_ui();
     g_stub.cc = 1;
@@ -1923,7 +1923,7 @@ static void test_sink_tab_no_pd_shows_the_raw_vooc_note() {
     while (ui.painting()) ui.tick(t += 2);
     dump_panel("k2_nopd_sink_vooc");
     CHECK_EQ(cp(ui).result_rows(), 3);                       // the VOOC note
-    CHECK(nopd_row_value_is(2, "0x82 0x06B raw", kDim));
+    CHECK(nopd_row_value_is(2, "live", kDim));
     g_stub.vooc = {};
     for (int i = 0; i < 6; i++) ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 2);

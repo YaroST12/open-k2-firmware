@@ -28,19 +28,19 @@ inline constexpr const char *kWaiting = K2_P("CHARGER WAITING"),     *kWaitingL 
 inline constexpr const char *kDualRole = K2_P("DUAL-ROLE PORT"),     *kDualRoleL = K2_P("Toggles Rp: a phone alone?");
 inline constexpr const char *kNoCharger = K2_P("NO CHARGER"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
-inline constexpr const char *kDevInUse = K2_P("DEVICE IN USE"),      *kDevInUseL = K2_P("Press OK to interrogate");
+inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
 inline constexpr const char *kDualRoleSinkL = K2_P("Ask to identify device");
-inline constexpr const char *kNoDevice = K2_P("NO SINK");
+inline constexpr const char *kNoDevice = K2_P("No sink");
 inline constexpr const char *kNoDevDirectL = K2_P("Plug into the other port"), *kNoDevViaL = K2_P("Charger only in this setup"),
                             *kNoDevL = K2_P("Plug into either port");
-// Cable tab
-inline constexpr const char *kCableNotRead = K2_P("CABLE NOT READ");
+// Cable tab (Cable and Sink heads in sentence case, user 2026-11-29; one word for one state: "Not read")
+inline constexpr const char *kCableNotRead = K2_P("Not read");
 inline constexpr const char *kCableInUseL = K2_P("A device may be in use"), *kCableViaL = K2_P("Unplug the charger to read");
-inline constexpr const char *kChipSilent = K2_P("CHIP, NO ANSWER"),  *kChipSilentL = K2_P("Try with charger attached");
-inline constexpr const char *kNoChip = K2_P("NO CHIP FOUND"),        *kNoChipL = K2_P("Plain cable, no e-marker");
-inline constexpr const char *kNoCable = K2_P("NO CABLE"),            *kNoCableL = K2_P("Charger plugged in direct");
-inline constexpr const char *kNoCableRead = K2_P("NO CABLE READ"),   *kNoCableReadL = kCableNoneL;
-// A read the PD chip cut (its VCONN switch tripped): the band says CABLE NOT READ, the line why (k2/pd/cable_fact.hpp names).
+inline constexpr const char *kChipSilent = K2_P("Chip, no answer"),  *kChipSilentL = K2_P("Try with charger attached");
+inline constexpr const char *kNoChip = K2_P("No chip"),        *kNoChipL = K2_P("Plain cable, no e-marker");
+inline constexpr const char *kNoCable = K2_P("No cable"),            *kNoCableL = K2_P("Charger plugged in direct");
+inline constexpr const char *kNoCableRead = kCableNotRead,          *kNoCableReadL = kCableNoneL;
+// A read the PD chip cut (its VCONN switch tripped): the band says "Not read", the line why (k2/pd/cable_fact.hpp names).
 inline constexpr const char *kVconnOcpL = K2_P("VCONN overcurrent"),  *kChipHotL = K2_P("PD chip overtemp");
 
 inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse, kCrossed, kFlip, kAsleep, kWaiting, kDualRole, kNoCharger, kDevInUse,
