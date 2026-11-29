@@ -20,10 +20,11 @@ static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than i
 
 // The focused row's note: what the tool needs, port-neutral (never says which port).
 inline constexpr const char *kHints[kSlots] = {
-    K2_P("charger on top or bottom"), K2_P("PD charger, either port"), K2_P("act as a saved cable"), K2_P("charger + cable + load"),
-    K2_P("what the charger offers"),  K2_P("e-marker of a cable"),     K2_P("what a device asks for"), K2_P("passive PD recorder"),
-    K2_P("passive PD verdict"),       K2_P("saved charger results"),
-    K2_P("USB, PD and system state"), K2_P("will it charge my device"), K2_P("cable into own HID port"), K2_P("PD charger, no load"), K2_P("charger vs the PD spec")};
+    // only the setup a tool needs; "" where the name says it (no explainer notes, user 2026-11-29)
+    K2_P("charger on top or bottom"), K2_P("PD charger, either port"), "", K2_P("charger + cable + load"),
+    "", "", "", "",
+    "", "",
+    "", "", K2_P("cable into own HID port"), K2_P("PD charger, no load"), K2_P("PD charger, no load")};
 static_assert(all_fit_p(kHints, kLabelAdv, kit::kNoteMaxPx), "a Tools note is wider than its line");
 
 // Tails of a row that cannot do its full job now (lower case, kDim: only the footer carries the tone).

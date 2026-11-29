@@ -576,7 +576,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Running | the unit under test's levels on the right column ("Live run"): volt-only rows, no label column, no current bracket; a walk as `+0`..`+5`. No follow, no scrolling |
 | Repaints | a row when its shape changes; single cells when only verdicts change; the running outline alone (`sync_dots`) |
 | Seen in | `flight_step15.png`, `flight_deep_scrolled.png`, `results_end.png`, `results_scrolled2.png`, `fold_results.png` (merged PPS chip) |
-| Report card (Tools > Charger results, open card) | the same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row: `PD` (the highest SPR level that passed, the first fixed target that failed, one cell per EPR level), each range (`3.3-11V` over its current, the `S` mark when a sweep is stored, then `caps 19.4V` / `at 13V`), each tested legacy protocol (top level passed, first target failed; `no reply` when it never answered), then `Notes` (Handover, QC label, OPPO/SCP notes, Xiaomi). PLUS/MINUS move the unit focus and scroll; OK opens the unit's sheet; PLUS past the last unit (or the last PD SPEC check) is the Delete page: the card head and a `DELETE` ActionCell (`History is lost for good`; OK arms to `CONFIRM`, the bar drains over the confirm window, a second OK deletes, any other key disarms; BACK or MINUS leave). A card keeps no per-step results: no fixed-level ladder and no per-level currents |
+| Report card (Tools > Charger results, open card) | the same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row: `PD` (the highest SPR level that passed, the first fixed target that failed, one cell per EPR level), each range (`3.3-11V` over its current, the `S` mark when a sweep is stored, then `caps 19.4V` / `at 13V`), each tested legacy protocol (top level passed, first target failed; `no reply` when it never answered), then a `NOTES` heading over one-word rows (Handover only when tried: `clean` / `stayed PD` / `fault` / `reboot`; QC `Class B`; OPPO `no auth`; SCP the readout; Lists `65W 45W`; Xiaomi one cell per mode). PLUS/MINUS move the unit focus and scroll; OK raises the row's value as a top toast (`cards_range_toast` / `cards_group_toast` / `cards_note_toast`, at most 30 cells, cut only at a clause; `Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Back to 5V, link kept`), a stored-steps row without a group its own words (`No reply: VOOC UFCS VIVO`); no sheets. Head: the title (`ANKER 100W N3`, `Charger N3`) and `100W  ZIMI` (or `No PD identity`), no fingerprint. List note `Test 3/6 pass, spec 30/37`; PLUS past the last unit (or the last PD SPEC check) is the Delete page: the card head and a `DELETE` ActionCell (`History is lost for good`; OK arms to `CONFIRM`, the bar drains over the confirm window, a second OK deletes, any other key disarms; BACK or MINUS leave). A card keeps no per-step results: no fixed-level ladder and no per-level currents |
 
 ### 5.11 ProgressBar: `kit::ProgressBar`
 
@@ -734,9 +734,8 @@ both mappings by `static_assert`).
 | armed | `Press again to start` |
 | alert | `Direct plug is the sure way` |
 | running | none on screen; the remote view's message keeps `FCP: step 1 of 3` |
-| results | `FCP: 1 pass, 1 fail` |
-| steps | `25 steps, 5 failed`; a PD grid row's page `PPS: 3 pass, 1 caution` (the row's name, then every non-zero count that fits the 27 cells; a skip or listed count that does not fit is left off, a pass, fail or caution count that would not fit sends the name away) |
-| detail | `Kept until the next start` |
+| results | none (the counts are the page's); `Card not saved: storage off` / `Card waits: storage full` |
+| steps | as results; OK on a row raises the step's toast (`7.14V in 6.78-7.50V`, `Not run: no VCONN from source`) |
 
 ### 6.2 Strip vocabulary (`label_violation`, `kOkVerbs`)
 
@@ -756,8 +755,12 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 ### 6.3 Row copy
 
 - **Row text.** A name. Sentence case. No verb unless the row is an action (`Start anyway`).
-- **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. It says what the row means or why it is in
-  its state: `Everything, QC Class B 20V too`, `FAIL: timeout`.
+- **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. A row has
+  one only for a blocked reason (`Load attached: unplug it`), a needed action (`Charger in, bank on output`, `Replug to apply`) or a
+  data value (`Fail: timeout`, a twin's `PPS up to 33W`); an option note stays compact (`PD, QC, UFCS, vendor modes`). A note that
+  restates the row's name goes (user, 2026-11-29); a row without one does not open.
+- **Raw ids** (PDO positions, SVID numbers, VDO words, XID, counters) stay off the K2 screen; the shell and the web have them. Vendor
+  names and VID:PID stay.
 - **Tail.** A number with no label when the column is obvious (`15`), else a value (`5.0V`), else a short word.
 - **Upper case** only for the alert word, the verdict word, the action verb and pills.
 - **Ports** are "top port" and "bottom port".
@@ -1047,7 +1050,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
 | Step 2 title | `2/3 Spoof cable` | the skill said Cable |
 | Cable warning | band `Cable connected`; choices `Start anyway`, `Start, skip spoof`; BACK cancels | the skill said `Cable on plug` and a `Cancel` row |
 | List warning | stage `ListWarn` (Charger test and PD Spec, same layout as Cable warning): band `List changed`, two font-12 lines (power now against the card's last run; the changed PDO with the most power, `20V 3A -> 20V 2.25A`, plus `+N`), choices `Start anyway`, `Cancel` (a remote START confirms it too); toast `Other port in use?`; BACK cancels and gives Rd back; reached after the caps arrive, when the charger has a card (its id decoded, or a stored list of the same voltage shape: no id needed) (2026-11-29, `k2/card-lists`; worst text rendered in 4 rotations, `runs/card-lists/png/list_warn_apdo*.png`) | new |
-| Card Notes Lists fact | `Lists` row on a charger with 2 or more lists: each list's largest W, the most first (`65W 45W`); the list row, auto-name and T/S icons show the lead list | new |
+| Card NOTES Lists row | `Lists` row on a charger with 2 or more lists: each list's largest W, the most first (`65W 45W`); the list row, auto-name and T/S icons show the lead list | new |
 | Step detail rows | Target, Measured, Window or Reached, Reason, Header or Mode (a `Revision` row, caution ink, `3.1 < AVS 3.2`, when the answer is under the offer), Scope | the skill listed a `Settled` row |
 | Results best line | no `Best:` word; the PD version leads: `PD3.0  PPS 11V 5A  Mi 55W` | the skill said `Best: ...` |
 | VerdictCell lead | 12 x 12 marker; 14 x 14 and 20 x 20 in two places | the skill said 22 x 22 |
@@ -1111,7 +1114,7 @@ Focused row, 40 px, note in font 12 `kDim` at x28:
 | refused | `charger refused 12V` |
 | other failures **(system default)** | `no PS_RDY at 12V`, `out of band 7.4V`, `charger sent no caps`, `charger reset at 12V`, `unsafe VBUS, stopped` |
 | stopped **(system default)** | `stopped` |
-| Learn row | `reads a device alone on the K2` |
+| Learn row | none (no explainer notes, 2026-11-29) |
 
 The longest note, `gets 100 of 240 W, charger`, is 26 characters; the box holds 31.
 
@@ -1121,7 +1124,7 @@ Footer, Info tone:
 |---|---|
 | charger on the port | `<top offer>: <full> of <n> full`, for example `PD 20V3A: 2 of 5 full` |
 | no charger | `No charger: no predictions` |
-| no charger list, a device inline | the list gets a last row `Ask charger again` (rotate icon, note `resets the link, it relists`, OK label `Ask`). Armed: `Resets the link. Confirm` (Caution); sent: `Asking the charger again`; then for 2.5 s `Charger offered again` (Ok) or `Charger did not offer` / `Reset not sent` / `Tool or test running` (Caution) |
+| no charger list, a device inline | the list gets a last row `Ask charger again` (rotate icon, no note, OK label `Ask`). Armed: `Resets the link. Confirm` (Caution); sent: `Asking the charger again`; then for 2.5 s `Charger offered again` (Ok) or `Charger did not offer` / `Reset not sent` / `Tool or test running` (Caution) |
 | empty library | `No twin yet. Learn one` |
 | learning | `Reading the device`, then for 2.5 s `Twin learned`, `Twin updated`, `Already known`, `Plug a device in alone`, `Device did not answer`, `Library full` |
 | learning inline (a device behind its charger) | armed: `Resets the link. Confirm` (Caution, OK label `Confirm`); running: `Resetting the link` / `Asking the device` (Back label `Stop`); then for 2.5 s `Twin learned`, `Learned. Contract changed` (Caution), `Device did not answer`, `Stopped. Link reset`; refusals `Tool or test running`, `K2 holds the contract`, `K2 runs on this VBUS` |
@@ -1228,7 +1231,7 @@ Action rows: a kit RowList right under the last facts row.
 
 | row | note on focus | strip verb | marker |
 |---|---|---|---|
-| `Details` | `Everything the twin holds` | `Open` | chevron; opens 9.10 |
+| `Details` | none | `Open` | chevron; opens 9.10 |
 | `Prove live` | `asks the charger for 12V 3A` | `Run` | none; a VerdictCell after a proof |
 | `Re-learn from device` | `reads the device alone on the K2` | `Learn` | none |
 | `Delete twin` | `removes it from the K2` | `Delete` | none |

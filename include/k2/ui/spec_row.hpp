@@ -12,20 +12,23 @@
 
 namespace k2::spectext {
 
-// Row i of kToolOrder: its label and one cell with the worst value (an inferred limit is a note, not a pass or a fail). A rule above the
-// first check of every group but the first. \`text\` holds the value's characters until the grid has drawn the row.
-// `fails`: the cell's true fail count when the caller has it (the card's section, the live engine); the Cell's own saturates at 255.
-[[gnu::noinline]] inline void tool_row(int i, const specsec::Cell &cell, bool focus, StrBufBase &text, kit::ResultRowSpec &out, unsigned fails = kCellFails) {
-    const auto gi = static_cast<std::size_t>(i);
+// Results row v (kViewOrder; cell is the one of kToolOrder[view_tool(v)]): its label within the group and one cell with the worst value
+// (an inferred limit is a note, not a pass or a fail; a skip a struck "skip", its reason in the OK toast). The group's first row opens
+// with its heading (a pinned grid shows the top row's). text holds the value's characters until the grid has drawn the row.
+// fails: the cell's true fail count when the caller has it (the card's section, the live engine); the Cell's own saturates at 255.
+[[gnu::noinline]] inline void tool_row(int v, const specsec::Cell &cell, bool focus, StrBufBase &text, kit::ResultRowSpec &out, unsigned fails = kCellFails) {
+    const auto gv = static_cast<std::size_t>(v);
     out.n = 1;
     out.focus = focus;
-    out.section = i != 0 && specsec::tool_group_first(specsec::tool_group(gi)) == gi;
-    const sc::Check c = specsec::kToolOrder[gi];
-    out.label = label(c);
+    out.section = view_first(gv);
+    out.heading = kViewGroups[view_group(gv)];
+    const sc::Check c = view_check(gv);
+    out.label = kCheckGrid[static_cast<std::size_t>(c)];
     std::string_view shown;
-    kit::Verdict v = cell_view(static_cast<int>(c), cell, text, shown, fails);
-    if (cell.verdict() == sc::Verdict::Unverified) v = kit::Verdict::Noted;
-    out.cells[0] = {v, shown, {}};
+    kit::Verdict k = cell_view(static_cast<int>(c), cell, text, shown, fails);
+    if (cell.verdict() == sc::Verdict::Unverified) k = kit::Verdict::Noted;
+    if (k == kit::Verdict::Skip) shown = "skip";
+    out.cells[0] = {k, shown, {}};
 }
 
 }  // namespace k2::spectext

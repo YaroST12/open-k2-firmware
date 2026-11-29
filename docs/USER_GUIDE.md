@@ -183,7 +183,8 @@ The live meter; the K2 boots into it.
   current does the same against the contract current, except on PPS, where the charger runs at its current limit by design.
   Volts have no alarm.
 - Two info rows at the bottom: the trend window, the protocol and CC line and the elapsed time; then the PD diagnosis.
-- Pills: **NO VBUS** (top right) when the port has no voltage; **PAS** (bottom right) while the K2 is passive.
+- **NO VBUS** pill (top right) when the port has no voltage; the K2's role as a dim word at the bottom right: `inline`
+  while it is passive, `sink` while it draws power itself.
 
 | Button | In the ring | Entered |
 | :--- | :--- | :--- |
@@ -310,7 +311,7 @@ Steps of the wizard:
 
 5. **Running** (see the picture in the [README](../README.md#charger-test)): a run strip on top (steps done / total, pass, fail and skip counts, the clock) with the progress bar under it. On the left a **volts ladder**: a zoomed scale with its end labels, the pass bracket and the VBUS needle. On the right the step chip (for example `AVS 9-15V`), the phase and limit, VBUS in large digits, `min - set - max` with the error, and the unit's cells. On a PPS or AVS sweep row the ladder zooms on the set point and VBUS shows to the mV. BACK reads **Stop**: it stops the run; a BACK hold cancels too. When it ends or stops, the K2 returns to 5 V and checks it.
 
-6. **Results**: counters (N pass, N fail, N skip, plus a "caution" counter between pass and fail when a step is a caution), a summary strip and a grid of units. OK opens the Steps list of the focused unit (on a "Changes" row, the diff against the previous run); a toast counts its steps, for example "PD: 4 pass". A step opens its Detail (OK = Steps, long OK = Share). Long OK on Results shares the saved card once it exists.
+6. **Results**: counters (N pass, N fail, N skip, plus a "caution" counter between pass and fail when a step is a caution), a summary strip and a grid of units. OK opens the Steps list of the focused unit (on a "Changes" row, the diff against the previous run). OK on a step raises its toast: the reading against the window it was judged in ("7.14V in 6.78-7.50V") or why it has none ("Not run: no VCONN from source"). Long OK on Results shares the saved card once it exists.
    - A **voltage fold** is a **caution**, not a failure: a PPS or AVS level that holds its voltage but whose output drops back on a step up keeps its pass, gets an amber **CAUTION** band and the reason "folds back", and the fold is named ("folds to 9.2V above 10.5V": the lowest value measured from the fold on, and the last setpoint that still tracked). A real track break keeps its own verdict.
    - **Probe rows**: the Xiaomi 6 A probe at a level has a grid row of its own.
    - **SV cap** (Deep runs on a SuperVOOC charger only): the highest current ask the charger kept the session going under, for example "6.3A claimed", "<=11.1V, 10.9A 121W claimed" or "stopped at 3.3s, <=11.0V, 10.9A 120W claimed". It is the K2's own ask read from the protocol, never a drawn current or power (the watts are VBUS times the ask); the K2 does not load the charger. Status: host-tested only; the hardware check was parked because the probe ends about 3.3 s after the wake.
@@ -324,7 +325,7 @@ Notes:
 - Units run in two session modes: **PD** (the PD link stays up) and **Legacy** (PD-silent, D+/D- only). Legacy units run first.
 - QC at 20 V failing is normal (Class B) and is not a finding. QC2 and QC3 are limited to 12 V in the normal tests.
 - Never put a load on the output during a run.
-- Every run saves a card in **Charger results** (see [Charger results](#charger-results)) identified by a fingerprint of what the charger did, so repeat runs of the same charger update one card.
+- Every run saves a card in **Charger results** (see [Charger results](#charger-results)) identified by what the charger did, so repeat runs of the same charger update one card.
 
 #### Test levels
 
@@ -332,7 +333,7 @@ Notes:
 | :--- | :--- | :--- |
 | **Light** | Only asks the charger what it offers: Source_Capabilities, every PDO and APDO (5 V too) listed, the EPR list asked once in normal mode when the first offer is EPR-capable, identity. No PD request is sent. The legacy protocols (QC, AFC, FCP, SCP, ...) still get their 5 V handshake ("speaks it" / "no reply") | stays at 5 V: nothing above 5 V is asked |
 | **Medium** (default) | Every selected test at every level, no deep sweeps | each level the tests ask for |
-| **Deep** | Medium plus the PPS deep sweep and the AVS deep sweep over every APDO (at 1 A, in steps set by Settings > Sweep depth: 200 mV by default), a step walk on every PPS and AVS APDO (five small requests; a source that moves in bigger steps turns the range amber, never red), and the SuperVOOC ceiling step on a SuperVOOC charger | the whole range of each APDO |
+| **Deep** | Medium plus the PPS deep sweep and the AVS deep sweep over every APDO (at 1 A, in steps set by Settings > Sweep resolution: 200 mV by default), a step walk on every PPS and AVS APDO (five small requests; a source that moves in bigger steps turns the range amber, never red), and the SuperVOOC ceiling step on a SuperVOOC charger | the whole range of each APDO |
 
 - A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **LISTED** in its Detail and a legacy level above 5 V reads **NOT RUN**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips; a grid row's toast counts them apart ("PD: 7 listed, 2 skip"), and the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
 - The run summary (`charger_summary.py`) says "advertised" for a listed level and "not asked" for a legacy level above 5 V.
@@ -355,7 +356,7 @@ The **K2** page, the last of the ring. The top shows the firmware version, uptim
 | Wake port | On / Off (default Off) | across boots |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
-| Sweep depth | the Deep sweep step: 200mV (default), 100mV, Phone, 20mV | across boots |
+| Sweep resolution | the Deep sweep step: 200mV (default), 100mV, Phone, 20mV | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
 | Home boxes | the three info boxes on Home | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |
@@ -460,7 +461,7 @@ The [Link](#link) page holds the three records: **Charger** (the source), **Cabl
 
 - **The offers** (Charger). The headline is the charger's rated watts (its extended capabilities' PDP, the EPR rating when it has one), else its best offer; the line under it counts the offers and says what the identity read found. Then one group per kind, always in this order: **SPR** (the fixed voltages up to 20 V, grouped by current: `5/9/15V 3A`, `20V 5A`), **EPR** (28 V and up), **PPS** (one row per range: `3.3-21V 5A`) and **AVS** (`15-28V 140W`, rated in watts). A kind the charger does not offer reads a dim `none`; EPR on a charger that can do it but was not read yet says why (the survey's word) instead. Then the contract in use and the identity rows.
 - **On attach** the K2 asks the charger for its identity, vendor name, modes and extended capabilities by itself, once, when it holds the contract and nothing else uses the link. A toast shows "Reading charger 3/5", then "Read: 4 got, 1 unsupported", while the rows fill in. Load current or another device's request stops it; the rows then say "Inline: blocked". Rows never asked read "Not asked",. Reset & re-read asks everything again.
-- **A sleeping charger or power bank** (no VBUS and nothing else on the port, for example a bank that idles dark, or after a K2 reboot on the PC's USB) is woken by the Charger slice once: the K2 presents Rd, the toast says "Waking charger", then the read above follows. An empty port gets the same single try and then says NO CHARGER. A dual-role bank and a charger waiting with VBUS off are woken the same way. It does not retry by itself: one try per page open and one per replug (up to three), otherwise leave the page and come back, or use Reset & re-read. After a Reset & re-read Hard Reset, a bank that drops VBUS and falls asleep is woken once more after about 2 s. It never runs while a load, a test or a spoof is on the port.
+- **A sleeping charger or power bank** (no VBUS and nothing else on the port, for example a bank that idles dark, or after a K2 reboot on the PC's USB) is woken by the Charger slice once: the K2 presents Rd, the toast says "Waking charger", then the read above follows. An empty port gets the same single try and then says "No charger". A dual-role bank and a charger waiting with VBUS off are woken the same way. It does not retry by itself: one try per page open and one per replug (up to three), otherwise leave the page and come back, or use Reset & re-read. After a Reset & re-read Hard Reset, a bank that drops VBUS and falls asleep is woken once more after about 2 s. It never runs while a load, a test or a spoof is on the port.
 - Vendor PD protocols are named from the partner's SVIDs: Xiaomi PD, OPPO PD, Huawei PD, Vivo PD, Injoinic PD, UFCS.
 - **Inline** (charger -> K2 -> device) the K2 never transmits on its own: offers, the contract and the device's request are read from the wire. **Read e-marker** then only listens (no VCONN). **Ask device** is refused; the Sink record shows what the device already told the charger, marked "sniff". **Save as twin** asks for a two-press confirm and resets the link to ask the device itself.
 - **Read e-marker** and **Ask device** are active on their own: they drive CC and VCONN. Run **Read e-marker** with the cable alone in the bottom port, never with a phone or laptop attached. Status: both **verified** (cable read and save; Ask device on a Pixel).
@@ -500,14 +501,14 @@ For the raw trace use `python3 tools/pd_trace.py live | dump | captures | captur
 
 Opens from **Tools > Charger results** or **Link > Charger > Charger results**.
 
-Every charger test run is stored as a card for that charger. The list shows the name (the name you set, else the vendor and power, else `#` plus a fingerprint), two icons (charger test **T** and PD Spec **S**: pass, caution, fail or not run) and, on the focused row, the counts, for example `T 1P 0F 4S  S 24P 3F 20S` (pass, fail, skip). The store holds up to 64 cards; saving a new charger when full drops the oldest. A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then the PD Spec section; delete is inside the opened card.
+Every charger test run is stored as a card for that charger. The list shows the name (the name you set, else the vendor or VID:PID and the power, then the card number: `ANKER 100W N3`; `Charger N3` with neither), two icons (charger test **T** and PD Spec **S**: pass, caution, fail or not run) and, on the focused row, the tally, for example `Test 3/6 pass, spec 30/37`. The store holds up to 64 cards; saving a new charger when full drops the oldest. A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then a NOTES section of one-word rows (handover, QC, OPPO, SCP, lists, Xiaomi), then the PD Spec section; delete is inside the opened card. OK on any row shows its value as a toast at the top (`Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Back to 5V, link kept`); the full sentences are in the web card and the shell.
 
 | Where | Button | Action |
 | :--- | :--- | :--- |
 | List | +/- | Move |
 | List | OK | Open the card |
 | Card | +/- | Move between rows |
-| Card | OK | Open the row's sheet (full values) |
+| Card | OK | The row's value as a toast |
 | Card | long OK | Share (QR) |
 | Card | + past the last row | Delete page: OK arms, OK again deletes |
 | Card | BACK | Step back |
@@ -601,7 +602,7 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
 - **Smoothing**: Off ("Raw readings"), Low ("Light calming"), Medium ("Balanced"), High ("Steady, slower"). OK cycles. Applied at once, remembered. It filters the display readings only, not the recorded data.
 - **Wake port**: OFF by default, and then the idle K2 presents no Rd and stays passive. ON lets an idle K2 hold its own Rd on one line at a time (2 s each) when that line reads like a sleeping source (about 3.0 to 3.3 V open, for example a splitter port with nothing plugged in), so the source can wake and the PD list appears without any pin. With it ON every waiting charger also sees the K2 as a sink for a moment, so turn it off again when you do not need it. It never acts during a charger test or a cable/source tool, and turning it off lets go of the line at once. Remembered.
 - **Test level**: the level each new charger test starts at: Light ("Charger test: offers at 5V"), Medium ("Charger test: levels, no sweeps", the default) or Deep ("Charger test: + PPS, AVS sweeps"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
-- **Sweep depth**: the step of the Deep PPS and AVS sweeps: **200mV** (default, quickest), **100mV**, **Phone** (100 mV, 20 mV in the voltage zones phones use) or **20mV** (PPS, slowest). Remembered.
+- **Sweep resolution**: the step of the Deep PPS and AVS sweeps: **200mV** (default, fewest points), **100mV**, **Phone** (100 mV, 20 mV in the voltage zones phones use) or **20mV** (PPS, most points). Remembered.
 - **Long Back**: the page a long BACK jumps to from the ring view, any of the ten (default Home). Remembered.
 - **Home boxes**: what the three info boxes on Home show. Remembered.
 - **Display**: **Brightness**, **Dim after** and **Screen off** (the screen never turns off while VBUS is present). Remembered.
@@ -696,7 +697,7 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | Item | Where | Notes |
 | :--- | :--- | :--- |
 | USB link choice | flash, `/usb.cfg` | off by default, applies after replug |
-| Screenshot on/off, Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep depth, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
+| Screenshot on/off, Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | also shown on the drive as JSON |
 | Charger results (up to 64 cards) | flash | also on the drive as `CARDS.JSON` |

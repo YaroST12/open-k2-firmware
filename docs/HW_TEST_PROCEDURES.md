@@ -614,7 +614,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   R cable-r kelvin               # only with the sense fixture; below 0.45 A the page says ">= 0.45A"
   ```
 - **Expected:** `status` shows the idle V and the loaded V/I and a milliohm result with a grade
-  (EXCEL / GOOD / FAIR / POOR). Compare against the reference cable; the passive figure includes the K2's
+  (excellent / good as plain words, FAIR / POOR badges). Compare against the reference cable; the passive figure includes the K2's
   own path.
 - **Pass:** repeat three times within +-10 % and ordered correctly across two cables; **Fail:** negative
   or wildly changing values. **Cleanup:** `R cable-r reset`.
@@ -708,9 +708,9 @@ Use with a source that lists SVID 0x2717 (`docs/CHARGER_TEST_FLOW.md`, "Xiaomi u
 (`python3 tools/ct_start.py --units pd --wait 560`). Three cases:
 
 1. Xiaomi 20K bank on a 5 A cable (or the EPR 50V 5A spoof): the Xiaomi row reads `55W` alone (PPS 5-11 V 3 A -> 5 A,
-   asked at 11 V 5 A). The mode's Detail page shows Before `PPS 5-11V 3A`, After `PPS 5-11V 5A`.
-2. FH22: the chain finishes and nothing changes: the row is one passed `auth` chip; the chain row's Detail reads "Auth done, verified / No new
-   modes".
+   asked at 11 V 5 A). The card's Xiaomi section (`k2_remote.py cards`) shows before `PPS 5-11V 3A`, after `PPS 5-11V 5A`.
+2. FH22: the chain finishes and nothing changes: the row is one passed `auth` chip; the chain row's toast (OK on the Steps row) names how the chain
+   ended, no new modes.
 3. CUKTECH 120 W on the 6 A cable (the built-in "Xiaomi 6A" identity or the real cable): `66W` and `120W` (PPS 5-11 V and 5-20 V
    at 6 A) are tested; on a 5 A cable they are skipped "cable limit", never asked.
 

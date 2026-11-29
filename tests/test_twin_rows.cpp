@@ -97,7 +97,7 @@ void test_rows_sparse() {
               "=Device 65W;"
               "Learned=not recorded|R|D;PD=rev 3.x;"
               "VID:PID=not asked|R|D;"
-              "Position=4, Fixed|R;Asked=20V 3.25A;Against=20V 3.25A;");
+              "Asked=20V 3.25A|R;Against=20V 3.25A;");   // the PDO position is the shell's
 }
 
 void test_rows_full() {
@@ -120,8 +120,9 @@ void test_rows_full() {
     CHECK_EQ(rows_of(t).find("Learned=device alone|R;") != std::string::npos, true);
     CHECK_EQ(all.find("VID:PID=18D1:4EE7|R;=GOOGLE;UFP=peripheral;") != std::string::npos, true);
     CHECK_EQ(all.find("PPS=") == std::string::npos, true);   // the sink PDOs are the grid's (test_grid), not rows
-    CHECK_EQ(all.find("Position=2, Fixed|R;Asked=9V 3A;Max=3.25A;Against=9V 3A;") != std::string::npos, true);
-    CHECK_EQ(all.find("SVIDs=FF01 8087|R;") != std::string::npos, true);
+    CHECK_EQ(all.find("Asked=9V 3A|R;Max=3.25A;Against=9V 3A;") != std::string::npos, true);
+    CHECK_EQ(all.find("Position") == std::string::npos, true);
+    CHECK_EQ(all.find("SVIDs=DISPLAYPORT|R;=INTEL/TB;") != std::string::npos, true);   // by name; the numbers are the shell's
     // no sink PDOs: one dim row says so; a Higher Capability 5 V level: the Needs row
     twin::Twin e;
     CHECK_EQ(rows_of(e).find("Sink caps=not asked|R|D;") != std::string::npos, true);

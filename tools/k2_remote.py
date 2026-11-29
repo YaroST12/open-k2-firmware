@@ -2263,7 +2263,7 @@ def charger_sweep_depth(link, depth=None):
     else:
         idx = SWEEP_DEPTHS.index(str(depth)) if str(depth) in SWEEP_DEPTHS else int(depth)
         p = link.call(CMD_CHARGER_SWEEP_DEPTH, bytes([idx])).payload
-    _need(p, 1, "charger sweep depth")
+    _need(p, 1, "charger sweep resolution")
     return SWEEP_DEPTHS[p[0]] if p[0] < len(SWEEP_DEPTHS) else str(p[0])
 
 
@@ -6308,7 +6308,7 @@ def _render(name, r):
         if k == "list":
             if not r["list"]:
                 return "no report cards"
-            return "\n".join(f"  {c['no']:4} {c['name'] or '(unnamed)':20} fp={c['fp']} {c['vid']:04X}:{c['pid']:04X} "
+            return "\n".join(f"  {c['no']:4} {report_card.title(c):27} fp={c['fp']} {c['vid']:04X}:{c['pid']:04X} "
                              f"{c.get('brand', ''):8} {str(c['pdp_w']) + 'W' if c.get('pdp_w') else '':5} runs={c['runs']}"
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)
@@ -6559,7 +6559,7 @@ def build_parser():
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the PPS and AVS deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
-    csd = sub.add_parser("charger-sweep-depth", help="deep-sweep step of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
+    csd = sub.add_parser("charger-sweep-depth", help="sweep resolution (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
                          "20 mV points in the 6.8-11 V and 14-19 V PPS windows), 20; no argument reads it")
     csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "

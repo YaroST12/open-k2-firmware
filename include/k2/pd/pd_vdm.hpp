@@ -17,6 +17,8 @@ inline constexpr std::uint16_t kSvidPd = 0xFF00;  // the PD SID: Discover Identi
 
 // SVID or vendor name in capitals: the SVID table first, then the vendor table, else "Unknown". A value: see VendorName.
 VendorName svid_name(std::uint16_t svid);
+// The same name, empty when neither table knows the SVID.
+VendorName svid_find(std::uint16_t svid);
 
 // Apple device name from the Product VDO PID (VID 0x05AC); nullptr for an unknown PID and for
 // the placeholder values 0x0000, 0xFFFF, 0x00FF and 0xFF00.

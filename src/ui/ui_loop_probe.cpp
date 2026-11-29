@@ -46,14 +46,14 @@ static_assert(all_fit(kWhyShort, kSmallAdvPx, (LoopProbePage::kValueChars - 5) *
 
 // The fixed footers and notes (font 16, one line).
 constexpr const char *kFooters[] = {
-    "Cable into own HID port",  "Last result on flash",     "Last run rebooted in CC", "No power meter",
+    "Last result on flash",     "Last run rebooted in CC", "No power meter",
     "VBUS above 5.5V: refused", "Aux above 5.8V: refused", "Running. 5V only",        "CC step: VBUS may drop",
     "Stopped. Result saved",    "Done. Result saved",      "No result to share",
 };
-enum Foot : uint8_t { kIdle, kStored, kRebooted, kNoMeter, kVbusHigh, kAuxHigh, kRunning, kCcStep, kStopped, kDone, kNothing };
+enum Foot : uint8_t { kStored, kRebooted, kNoMeter, kVbusHigh, kAuxHigh, kRunning, kCcStep, kStopped, kDone, kNothing };
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterTextPx), "a loop probe footer is wider than the footer line");
 
-constexpr const char kHint[] = "Last step may cut VBUS";   // the ActionCell's caution line (font 12)
+constexpr const char kHint[] = "Cable into own HID port";   // the ActionCell's line (font 12): the action the run needs
 static_assert(fits_px(kLabelAdv, kHint, 224 - 40 - 15), "the START hint is wider than the action cell");
 
 constexpr uint32_t kNoteMs = 2500;
@@ -252,8 +252,7 @@ void LoopProbePage::compose_footer(uint32_t now_ms) {
         foot_text_.put(kFooters[kNoMeter]);
         return;
     }
-    foot_text_.put(kFooters[kIdle]);
-}
+}   // idle: the START cell names what the run needs (kHint), no line
 
 // ---- paint --------------------------------------------------------------------------------------------------------------------
 
@@ -338,7 +337,17 @@ void LoopProbePage::update(uint32_t now_ms) {
     if (mode == Mode::Running) paint_progress(now_ms);
     else paint_action(now_ms);
     compose_footer(now_ms);
-    draw_footer_cached(c, foot_tone_, foot_text_.view(), foot_);
+    if (foot_tone_ != FooterTone::Info) {   // an exception or a result stays while it holds
+        pill_ = draw_footer_budgeted(c, foot_tone_, foot_text_.view(), foot_, nullptr) || pill_;
+        return;
+    }
+    if (pill_) {   // it no longer holds: take the pill off, everything under it repaints
+        erase_toast(c);
+        invalidate();
+        pill_ = false;
+    }
+    if (!foot_text_.view().empty()) status_toast(ctx_.toast, now_ms, toast_sig_, foot_tone_, foot_text_.view());   // once, then it times out
+    else toast_sig_ = 0;
 }
 
 // ---- input --------------------------------------------------------------------------------------------------------------------

@@ -13,10 +13,12 @@
 #include "k2/chargertest/spec_rows.hpp"   // empty without K2_SPECROWS
 #include "k2/core/strpack.hpp"
 #include "k2/chargertest/spec_section.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/pdspec/plan.hpp"
 #include "k2/pdspec/result.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/trunc.hpp"
+#include "k2/ui/ui_widgets.hpp"
 #include "k2/ui/ui_calc.hpp"
 #include "k2/ui/ui_style.hpp"
 
@@ -39,11 +41,64 @@ static_assert(all_fit(kCheckShort, kLabelAdv, kit::kResultLabelW - 8), "a check 
 
 inline constexpr const char* label(sc::Check c) { return kCheckShort[static_cast<std::size_t>(c)]; }
 
-// The detail page's keys (a KvTable at x72, 18 characters of value).
-inline constexpr const char* kDetailKeys[] = {K2_P("Verdict"), K2_P("Worst"), K2_P("Limit"), K2_P("Count"), K2_P("Fails"), "At", K2_P("Penalty")};
-inline constexpr int kDetailRows = static_cast<int>(std::size(kDetailKeys));
-static_assert(all_fit_p(kDetailKeys, kSmallAdvPx, kit::kKvValueX - 6 - 4), "a Detail key runs into the value column");
-// A skip reason as a Detail value (18 characters) and as the lone grid cell (font 16, 150 px).
+// ---- the K2's Results groups (display only: the record and the web keep specsec::kToolOrder and kCheckShort) ----------------------
+// A heading per group (kit overline), the label without the group's prefix (font 12, at most 7 characters).
+inline constexpr const char* kViewGroups[] = {"CAPS", "TIMING", "RESET", "PPS", "AVS", "EPR"};   // k2-plain: the overline draws them raw
+inline constexpr std::uint8_t kViewGroupSize[] = {5, 9, 8, 11, 7, 8};
+static_assert(std::size(kViewGroups) == std::size(kViewGroupSize), "one size per group");
+namespace view_detail {
+using C = sc::Check;
+inline constexpr C kOrder[] = {
+    C::PdoOrder, C::PdpFixed, C::PdpPps, C::PdpAvs, C::PdpEpr,
+    C::AcceptTime, C::PsRdyTime, C::SrcStart, C::PsRdyEarly, C::PsRdyLow, C::RiseTime, C::FallTime, C::Overshoot, C::Accuracy,
+    C::HrSafe0V, C::HrRecover, C::HrTurnOn, C::HrCaps, C::DetachSafe0V, C::Reattach, C::SourceReset, C::ReattachCaps,
+    C::PpsMonotonic, C::PpsAccuracy, C::PpsSettle, C::PpsKeepAlive, C::PpsBand, C::PpsPsRdy, C::PpsOvershoot, C::PpsTransient,
+    C::PpsStatus, C::PpsStatusTime, C::PpsTrack,
+    C::AvsMonotonic, C::AvsAccuracy, C::AvsBand, C::AvsPsRdy, C::AvsOvershoot, C::AvsTransient, C::AvsTrack,
+    C::EprKeepAlive, C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
+};
+}  // namespace view_detail
+inline constexpr std::size_t kViewRows = std::size(view_detail::kOrder);
+static_assert(kViewRows == sc::kChecks, "every check has a row");
+// k2-plain-begin: char array table, by sc::Check
+inline constexpr char kCheckGrid[][8] = {
+    "Accept",  "PS_RDY",  "VBUS on", "Early",   "Low",     "Rise",    "Fall",    "Oversh",  "Level",   "Mono",    "Level",
+    "Settle",  "Timeout", "Timeout", "To 0V",   "Off",     "Turn-on", "Caps",    "Detach",  "Re-att",  "Src rst", "Band",
+    "PS_RDY",  "Oversh",  "Trans",   "Status",  "Stat t",  "Mono",    "Level",   "Band",    "PS_RDY",  "Oversh",  "Trans",
+    "Re-caps", "Track",   "Track",   "Order",   "Fixed",   "AVS",     "PPS",     "EPR",     "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy",
+    "AVS ovs", "AVS tr",  "AVS trk",
+};
+// k2-plain-end
+static_assert(std::size(kCheckGrid) == sc::kChecks, "one grid label per check");
+static_assert(all_fit(kCheckGrid, kLabelAdv, kit::kResultLabelW - 8), "a check label is wider than the label strip");
+static_assert(all_fit(kViewGroups, kLabelAdv, 208 / 2), "a group heading is too wide");
+// Row v of the Results page: its check, its index in kToolOrder (where the cells live), its group and whether it opens the group.
+constexpr sc::Check view_check(std::size_t v) { return view_detail::kOrder[v]; }
+constexpr std::size_t view_group(std::size_t v) {
+    std::size_t end = 0;
+    for (std::size_t g = 0; g < std::size(kViewGroupSize); ++g)
+        if (v < (end += kViewGroupSize[g])) return g;
+    return std::size(kViewGroupSize);
+}
+constexpr bool view_first(std::size_t v) { return v == 0 || view_group(v - 1) != view_group(v); }
+inline constexpr auto kViewTool = [] {
+    std::array<std::uint8_t, sc::kChecks> a{};
+    for (std::size_t v = 0; v < kViewRows; ++v) a[v] = static_cast<std::uint8_t>(specsec::tool_index(view_detail::kOrder[v]));
+    return a;
+}();
+static_assert([] {
+    std::size_t n = 0;
+    for (const std::uint8_t g : kViewGroupSize) n += g;
+    bool seen[sc::kChecks] = {};
+    for (const std::uint8_t t : kViewTool) {
+        if (t >= sc::kChecks || seen[t]) return false;
+        seen[t] = true;
+    }
+    return n == kViewRows;
+}(), "the Results rows list every check once, and the groups cover them");
+constexpr int view_tool(int v) { return kViewTool[static_cast<std::size_t>(v)]; }
+
+// A skip reason as the lone grid cell (font 16, 150 px).
 static_assert(fits_px_p(kSmallAdvPx, sc::skip_name(sc::Skip::NoEprProof), 150), "a skip reason is wider than its cell");
 
 inline void put_int(StrBufBase& s, std::int32_t v) {
@@ -184,75 +239,36 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
     return kit::Verdict::None;
 }
 
-// One Detail row. The limit, the count and the place come from the cell (live run and journal resume alike); a cell restored from a
-// journal written before the detail record has none (n = 0) and reads a dim "-".
-inline void detail_value(int row, int check, const specsec::Cell& c, StrBufBase& s, std::uint16_t& color, unsigned fails = kCellFails) {
+// What OK on a check toasts (at most kToastCells): the worst value and its limit ("18.2ms, max 15.0ms", "20.85V, wants
+// 19.00-21.00V"), a word check's finding, "Skipped: <reason>", "Unverified: K2's own limit". Returns the toast's tone.
+inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, unsigned fails = kCellFails) {
     const unsigned nf = fails == kCellFails ? c.fails : fails;
-    color = kText;
     const sc::CheckDef& d = sc::kDefs[static_cast<std::size_t>(check)];
     const sc::Verdict v = c.verdict();
-    const bool measured = c.measured();
-    const bool judged = v == sc::Verdict::Pass || v == sc::Verdict::Fail;
-    if (is_order(check) && measured) {   // the finding, and the rule: an R3.2 rule is judged only on a reported R3.2
-        if (row == 0 && v == sc::Verdict::Unverified) { s.put(K2_P("Note")); return; }
-        if (row == 1) { put_word(s, check, c.value, c.b); return; }
-        if (row == 2 && c.detailed() && is_caps(check)) {   // the PDP the rules used and where it came from (caps_meas lo)
-            s.put("PDP ").put_u32(static_cast<std::uint16_t>(c.lo) & 0xFFu).put(c.lo & 0x200 ? K2_P("W, no SCE") : c.lo & 0x100 ? K2_P("W, ext") : K2_P("W, PDOs"));
-            return;
-        }
-        if (row == 2 && c.detailed()) { s.put(c.hi ? K2_P("AVS: fail if R3.2") : K2_P("spec order")); return; }
+    s.clear();
+    if (v == sc::Verdict::Skip) { s.put(K2_P("Skipped: ")).put(sc::skip_name(c.skip())); return FooterTone::Info; }
+    if (v == sc::Verdict::Pending) { s.put(K2_P("Not reached")); return FooterTone::Info; }
+    if (is_order(check) && c.measured()) {
+        if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b);
+        else put_word(s, check, c.value, c.b);
+        return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
-    switch (row) {
-        case 0:
-            switch (v) {
-                case sc::Verdict::Pass: s.put("Pass"); color = kOk; return;
-                case sc::Verdict::Fail:   // a caps rule names the revision it fails from: "Fail, R3.2 rule"
-                    s.put("Fail");
-                    if (is_caps(check) && measured) {
-                        const sc::Check cc = static_cast<sc::Check>(check);
-                        const std::int32_t hard = c.value & ~sc::caps_soft(cc) & ~sc::kCapsNoSce;
-                        const sc::CapsWord* w = hard ? sc::caps_word(cc, hard) : nullptr;
-                        const unsigned rev = w && w->rev ? w->rev : 0x32u;
-                        s.put(K2_P(", R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put(K2_P(" rule"));
-                    }
-                    color = kError;
-                    return;
-                case sc::Verdict::Unverified: s.put(K2_P("Unverified")); return;
-                case sc::Verdict::Skip: s.put("Skip"); color = kDim; return;
-                case sc::Verdict::Pending: s.put(K2_P("Pending")); color = kDim; return;
-            }
-            return;
-        case 1:
-            if (measured) put_value(s, d.unit, specsec::dequantize(d.unit, c.value));
-            else { s.put(sc::skip_name(c.skip())); color = kDim; }
-            return;
-        case 2:
-            if (measured && c.detailed()) put_limit(s, d, c);
-            else { s.put(measured ? "-" : K2_P("not judged")); color = kDim; }
-            return;
-        case 3:
-            if (c.detailed()) {
-                s.put_u32(c.n);
-                // A caps check failed on a judged bit that names the cell; its always-note bit (an optional voltage) is listed here.
-                const std::int32_t soft = is_caps(check) ? sc::caps_soft(static_cast<sc::Check>(check)) : 0;
-                if ((c.value & soft) && (c.value & ~soft & ~sc::kCapsNoSce)) s.put(K2_P(", 1 note"));
-            }
-            else { s.put(measured ? "-" : "0"); color = kDim; }   // a skipped or not-yet-seen check counts nothing: dim like its siblings
-            return;
-        case 4: s.put_u32(nf); color = nf && judged ? kCaution : judged ? kText : kDim; return;
-        case 5:
-            if (!measured) { s.put("none"); color = kDim; return; }
-            if (!c.detailed()) { s.put("-"); color = kDim; return; }
-            if (!put_where(check, c.a, c.b, s)) color = kDim;
-            return;
-        case 6: {
-            const std::uint32_t pts = judged ? static_cast<std::uint32_t>(d.weight) * nf : 0;
-            s.put_u32(pts);
-            color = pts ? kCaution : judged ? kText : kDim;
-            return;
-        }
-        default: return;
+    if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified: K2's own limit")); return FooterTone::Info; }
+    put_value(s, d.unit, specsec::dequantize(d.unit, c.value));
+    const std::size_t bare = s.size();
+    if (c.detailed()) {
+        const std::int32_t lo = specsec::dequantize_limit(d.unit, c.lo, false), hi = specsec::dequantize_limit(d.unit, c.hi, true);
+        s.put(", ");
+        if (d.kind == sc::Kind::Range && lo > -sc::kOpenLimit && hi < sc::kOpenLimit) s.put(K2_P("wants "));
+        put_limit(s, d, lo, hi);
+        if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(bare);
     }
+    if (nf > 1) {   // a repeat fail: its count when it fits
+        const std::size_t at = s.size();
+        s.put(", ").put_u32(nf).put(K2_P(" fails"));
+        if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(at);
+    }
+    return nf ? FooterTone::Error : FooterTone::Ok;
 }
 
 // ---- Layout B: a range's own checks -------------------------------------------------------------------------------------------

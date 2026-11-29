@@ -4,7 +4,7 @@
 host tests always build it.
 
 **Opt-in: `K2_SPECROWS=1`** (needs `K2_PDSPEC=1`; off by default since 2026-11-17) adds the engine's per-transition rows and the remote `0x0B [8]`
-form. The Tools > PD Spec page does not read the rows (its Detail is the summary table), so the form now answers total 0. The host tests
+form. The Tools > PD Spec page does not read the rows (its Results are the summary table), so the form now answers total 0. The host tests
 run both ways (`make test`, `make test-specrows`).
 
 PD Spec Check runs a no-load conformance pass over the attached PD charger: it steps the charger through every pair of its fixed levels,
@@ -134,8 +134,8 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   are enough), so the decoders derive the split (`caps_families` in `pdspec_blob.py` and `k2proto.js`), locked to the engine by
   `tests/fixtures/pdspec/caps_families.tsv` (`K2_WRITE_CAPS_FIXTURE=1 ./host-build/test_pdspec_plan` rewrites it). A fail the words do not explain goes
   to the revision of the first set bit's word (R3.2 with no word). Shown in `pd_spec.py` and `k2_remote` summaries, the Markdown (`Caps family` table), the
-  results page ("Caps by PD revision", one tile per family) and the dashboard Results. The device keeps its Results layout; a failing caps Detail reads
-  "Fail, R3.x rule". The card's section carries no heard revision, so the card decoders show no split.
+  results page ("Caps by PD revision", one tile per family) and the dashboard Results. The device keeps its Results layout; a caps row's toast shows the value and limit, not the
+  revision. The card's section carries no heard revision, so the card decoders show no split.
 - **SCE is final.** A PD 3 source that does not answer Get_Source_Cap_Extended (Not_Supported or silence) has no SCE: its PDP rules read SKIP
   "no SCE" and PD 2.0 is judged on the PDOs.
 - **Notes.** An offer out of spec but good to have is a note, never a fail: "<what> out of spec (R3.x)". Notes are counted apart (the group
@@ -425,8 +425,7 @@ Running rows, its grid section and the journal's spec rows are gone; see `docs/C
   confirm; under it the "Last result" row, tail the card's name: Plus focuses it, OK opens that card's PD SPEC section on the Cards page, BACK
   comes back; absent while no card has a section; so results are reachable after a restart) -> Waiting (the Rd is on, VBUS at 48 px, the give-up clock and a three-line checklist; BACK gives up) -> Running (family and item over
   a ProgressBar, pass / fail / skip counters, VBUS at 48 px with a word for the keep-alive and reset families, the item's min / elapsed / max;
-  BACK reads Stop) -> Results (the counters and a ResultGrid, one row per check with its worst value) -> Detail (the verdict band, worst value,
-  limit, count and place; the strip steps through the checks). Leaving the page while it waits gives up the wait; a run in flight goes on
+  BACK reads Stop) -> Results (the counters and a ResultGrid, one row per check with its worst value) (grouped under family headings; OK on a row toasts its worst value, limit and fail count; the Detail page is gone since 1.4.0). Leaving the page while it waits gives up the wait; a run in flight goes on
   (`PdSpecSession` is resident in `Ui`) and every other page shows the one-line footer.
 - **Checks:** 41, in six groups (`specsec::kToolOrder`, `kToolGroupSize` 5 / 9 / 10 / 7 / 2 / 8): Caps (the PDO order, the R3.3 power rules), Fixed
   (the transition walk), PPS, AVS, Timeout (the PPS and EPR keep-alives), Reset (the observer, the K2's Hard Reset, the detach). A cell is a

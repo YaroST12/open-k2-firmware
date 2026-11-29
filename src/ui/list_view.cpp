@@ -102,6 +102,11 @@ void ListView::draw(uint32_t now_ms, PaintBudget *bg) {
             }
             row_[slot].invalidate();
         }
+        // An open row that just took its place reaches over the slots below: they repaint even if the focus closes again
+        // before their turn (a paint cut by the budget would leave the note band over a row whose cache says it is drawn).
+        if (hi && extra_ && !same_row)   // (only a slot still cached at its unshifted place lies under the band)
+            for (int below = slot + 1; below < st_.visible; below++)
+                if (slot_y_[below] == static_cast<int16_t>(y_ + below * row_h_)) slot_y_[below] = -1;
         state_[slot] = hi ? 1 : 0;
         last_index_[slot] = shown;
         sig_[slot] = sig;

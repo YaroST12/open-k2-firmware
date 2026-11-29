@@ -128,11 +128,9 @@ void DiagnosisPage::draw_static() {
         ctx_.rows.init(ctx_.content, place_ ? kPlaceListY : kit::kBodyY, &DiagnosisPage::row_fn, this);
         ctx_.rows.set_count(list_rows());
         ctx_.rows.select(sel_);
-        foot_.invalidate();
         stamp_.invalidate();
         ctx_.rows.invalidate();
         if (!ctx_.keep_status) toast_sig_ = 0;
-        pill_ = false;
         static_step_ = 1;
     }
     if (static_step_ == 1) {
@@ -150,7 +148,6 @@ void DiagnosisPage::draw_static() {
 
 void DiagnosisPage::invalidate() {
     static_step_ = 0;
-    foot_.invalidate();
     stamp_.invalidate();
     ctx_.rows.invalidate();
 }
@@ -215,18 +212,8 @@ void DiagnosisPage::update(uint32_t now_ms) {
     if (bg && bg->more) return;
     char v[screen::kVerdictChars + 8];
     screen::verdict(r, v);
-    const FooterTone tone = verdict_tone(r);
-    if (tone == FooterTone::Error || tone == FooterTone::Caution) {
-        pill_ = draw_footer_budgeted(ctx_.content, tone, v, foot_, bg) || pill_;
-        return;
-    }
-    if (pill_) {   // the finding is gone: take its pill off, the rows under it repaint
-        erase_toast(ctx_.content);
-        ctx_.rows.invalidate();
-        foot_.invalidate();
-        pill_ = false;
-    }
-    status_toast(ctx_.toast, now_ms, toast_sig_, tone, v);   // a healthy or neutral verdict is no exception: it times out
+    // The verdict toasts once when it changes and times out: the rows' verdict cells (and the Log's stamp) carry it after.
+    status_toast(ctx_.toast, now_ms, toast_sig_, verdict_tone(r), v);
 }
 
 FooterTone DiagnosisPage::tone_of(const diag::Report &r) {

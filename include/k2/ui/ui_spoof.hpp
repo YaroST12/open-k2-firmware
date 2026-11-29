@@ -13,9 +13,6 @@
 
 namespace k2 {
 
-// The counters row value: "3 / 3" (asked / replied).
-void spoof_counts_text(uint32_t requests, uint32_t replies, StrBuf<24> &out);
-
 class SpoofPage final : public PageBase {
 public:
     explicit SpoofPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpoof, Icon::Ghost) {}
@@ -28,14 +25,14 @@ public:
     const ListState &list_state() const { return ctx_.rows.state(); }
     int cursor() const { return sel_; }
 
-    static constexpr int16_t kHeaderRows = 2;   // State, Asked/Replied
-    static constexpr int16_t kListY = kit::kBodyY + kHeaderRows * kit::kRowH;   // under the two key/value rows
+    static constexpr int16_t kHeaderRows = 1;   // State
+    static constexpr int16_t kListY = kit::kBodyY + kHeaderRows * kit::kRowH;   // under the key/value row
 
 private:
     static void row_fn(void *self, int index, bool selected, kit::RowSpec &out);
     void activate();                        // OK on the cursor row
     void say(const char *text, uint16_t color);
-    void paint_header(bool armed, uint32_t req, uint32_t rep);
+    void paint_header(bool armed);
     int sel_ = 0;
     CableIdentityList::Row row_;            // the row row_fn is building (RowSpec views point into it)
     StrBuf<24> note_;                       // refusal / result line for the footer

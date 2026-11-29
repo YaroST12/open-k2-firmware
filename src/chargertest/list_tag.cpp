@@ -232,11 +232,12 @@ std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap) {
     char a[28], b[28];
     const std::size_t la = describe_pdo(w.last_pdo, a, sizeof a), lb = describe_pdo(w.now_pdo, b, sizeof b);
     const char* const none = "none";
-    const std::size_t pair = (la ? la : 4) + 4 + (lb ? lb : 4);
+    const std::size_t pair = (la ? la : 4) + 3 + (lb ? lb : 4);
     Out o{out, cap};
-    if (pair <= kWarnChars) { o.str(la ? a : none); o.str(" -> "); o.str(lb ? b : none); }
+    std::size_t extra = 0;   // the arrow is one glyph cell in three UTF-8 bytes
+    if (pair <= kWarnChars) { o.str(la ? a : none); o.str(" \xE2\x86\x92 "); o.str(lb ? b : none); extra = 2; }
     else o.str(lb ? b : none);
-    if (w.more && o.n + 3 + (w.more > 9) <= kWarnChars) { o.str(" +"); o.u(w.more); }
+    if (w.more && o.n - extra + 3 + (w.more > 9) <= kWarnChars) { o.str(" +"); o.u(w.more); }
     if (cap) o.end();
     return o.n;
 }

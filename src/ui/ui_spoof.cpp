@@ -16,13 +16,9 @@ namespace k2 {
 namespace {
 // Header: S12 keys at x28, S16 values at x112 (13 chars, to x216).
 constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left};
-constexpr std::string_view kSpKeys[SpoofPage::kHeaderRows] = {K2_PSV("State"), K2_PSV("Asked/Replied")};
+constexpr std::string_view kSpKeys[SpoofPage::kHeaderRows] = {K2_PSV("State")};
 static_assert(all_fit_p(kSpKeys, kLabelAdv, 112 - kit::kTextX - 4), "a spoof key is wider than its column");
 }  // namespace
-
-void spoof_counts_text(uint32_t requests, uint32_t replies, StrBuf<24> &out) {
-    out.put_u32(requests).put(" / ").put_u32(replies);
-}
 
 void SpoofPage::draw_static() {
     title_bar();
@@ -115,15 +111,11 @@ void SpoofPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {
     CableIdentityList::fill_spec(p->row_, out);
 }
 
-// The two key/value rows: what the spoof is doing and how many requests it saw and answered. Repainted only when the
-// state or a counter changed.
-void SpoofPage::paint_header(bool armed, uint32_t req, uint32_t rep) {
+// The key/value row: what the spoof is doing (the request counts are the shell's: k2_remote spoof). Repainted only when
+// the state changed.
+void SpoofPage::paint_header(bool armed) {
     using namespace std::string_view_literals;
-    const Surface &c = ctx_.content;
-    StrBuf<24> cnt;
-    spoof_counts_text(req, rep, cnt);
-    kit::kv_row(c, kSpKv, kit::kv_row_y(kSpKv, 0), kSpKeys[0], armed ? K2_PSV("ARMED") : "OFF"sv, armed ? kCaution : kDim);
-    kit::kv_row(c, kSpKv, kit::kv_row_y(kSpKv, 1), kSpKeys[1], cnt.view(), req ? kText : kDim);
+    kit::kv_row(ctx_.content, kSpKv, kit::kv_row_y(kSpKv, 0), kSpKeys[0], armed ? K2_PSV("ARMED") : "OFF"sv, armed ? kCaution : kDim);
 }
 
 void SpoofPage::update(uint32_t now_ms) {
@@ -137,21 +129,18 @@ void SpoofPage::update(uint32_t now_ms) {
     const int visible = std::max(1, ctx_.rows.visible());
     cl.fill_names(CableIdentityList::window_first(ctx_.rows.state().offset, sel_, visible, count), visible);
     const bool armed = emk_spoof::active();
-    const uint32_t req = emk_spoof::requests(), rep = emk_spoof::replies();
     const bool sink = ctx_.ui->link().inline_mode();
     const Surface &c = ctx_.content;
-    hdr_.paint(mix_u32(mix_u32(armed ? 1u : 0u), req * 65536u + rep) + 1u, [&] { paint_header(armed, req, rep); });
+    hdr_.paint(mix_u32(armed ? 1u : 0u) + 1u, [&] { paint_header(armed); });
     // The list repaints only the rows whose text, mark or highlight changed, an idle tick nothing.
     ctx_.rows.set_count(count);
     ctx_.rows.select(sel_);
     ctx_.rows.draw(now_ms, ctx_.budget);
     if (ctx_.budget && ctx_.budget->more) return;
     StrBuf<27> st;
-    FooterTone tone = FooterTone::Info;   // neutral by default; Ok only while spoofing is active
+    FooterTone tone = FooterTone::Info;   // only a note or a blocked reason shows; armed is the State row's ARMED word
     if (note_.view().size()) { tone = footer_tone_of(note_color_); st.put(note_.view()); }
     else if (sink) { tone = FooterTone::Caution; st.put(K2_P("Live sink: unplug load")); }
-    else if (armed) { tone = FooterTone::Ok; st.put(cl.armed() ? K2_P("Answering SOP' requests") : K2_P("External identity armed")); }
-    else { st.put(K2_P("Plug in charger only")); }
     if (tone != FooterTone::Info) draw_footer_cached(c, tone, st.view(), foot_);
 }
 

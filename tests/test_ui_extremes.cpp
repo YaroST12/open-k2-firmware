@@ -212,7 +212,7 @@ static void test_pd_tabs_text() {
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1700);
         settle(ui, 1700);
-        check_text(ui, 8, 2, 204, 30, kMid, "NO CABLE READ", kInk2, kBg);
+        check_text(ui, 8, 2, 204, 30, kMid, "Not read", kInk2, kBg);
         parity(ui, 1700);
     }
     CHECK_EQ(g_stub.requests + g_stub.scans + g_stub.rescans, 0);

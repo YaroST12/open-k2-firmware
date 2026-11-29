@@ -19,8 +19,8 @@ void cr_split_mohm(uint32_t mohm, StrBuf<8> &number, const char *&unit) {
 
 const char *cr_grade_pill(cable_r::Grade g) {
     switch (g) {
-    case cable_r::Grade::Excellent: return K2_P("EXCEL");
-    case cable_r::Grade::Good:      return "GOOD";
+    case cable_r::Grade::Excellent: return K2_P("excellent");   // a normal state: a plain dim word, never a pill
+    case cable_r::Grade::Good:      return "good";
     case cable_r::Grade::Fair:      return "FAIR";
     case cable_r::Grade::Poor:      return "POOR";
     default:                        return "";

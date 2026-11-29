@@ -420,7 +420,7 @@ static void test_selection_and_focus_rendering() {
     check_row_text(kAllRow, "All tests", kText, kFocusFill, kAllRow, 150);
     check_radio(kAllRow, true, kAllRow, kFocusFill);
     CHECK_EQ(PANEL[(row_top(kAllRow) + 4) * LCD_WIDTH + 1], kFocus);
-    check_row_note(kAllRow, "Everything, QC Class B 20V");
+    check_row_note(kAllRow, "PD, QC, UFCS, vendor modes");
     check_row_text(kPdRow, "PD only", kText, kBg, kAllRow, 150); check_radio(kPdRow, false, kAllRow);
     check_row_text(kLegacyRow, "Legacy only", kText, kBg, kAllRow, 150);
     check_row_text(kCustomRow, "Custom...", kText, kBg, kAllRow, 150); check_radio(kCustomRow, false, kAllRow);
@@ -620,10 +620,9 @@ static void test_skip_results_and_deselection() {
     CHECK_EQ(g_stub.rescans + g_stub.scans + g_stub.lib_saves + g_stub.spoof_arms, 0);
     read_results(ui);
     top(ui); press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 7);   // the grid has no separator rows: line 0 is a unit, OK opens its steps
-    move(ui, 1); press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 8);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 7);
-    press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 8);
-    press(ui, Button::Ok); press(ui, Button::Back); press(ui, Button::Back);
+    move(ui, 1); press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 7);   // a step's OK is a toast, the list stays
+    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 6);
+    press(ui, Button::Back);
     CHECK_EQ(ui.charger_test_stage(), 0);
     CHECK_EQ(algos(ui), ct::bit(A::Vivo));
     CHECK_EQ(g_stub.requests + g_stub.releases, 0);
@@ -664,28 +663,26 @@ static void test_navigation_and_stop_controls() {
 static bool footer_says(std::string_view text, uint16_t color);
 static bool footer_shows(std::string_view text, uint16_t color = kText);
 static bool view_says(Ui& ui, std::string_view text);
+static std::string_view toast_says(Ui& ui);
 static void test_full_help_text() {
     // Each stage's copy: the focused row opens a 12 px dim note under its text; the footer says what is picked.
     fixture(); Ui ui; open(ui); ui.tick(1200);
-    static constexpr const char* kPresetNote[] = {"Everything, QC Class B 20V", "PD fixed, PPS, EPR, Xiaomi",
-                                                  "D+/D-: vendor modes, QC, UFCS", "Huawei, Samsung, OPPO, vivo"};
+    static constexpr const char* kPresetNote[] = {"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
+                                                  "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo"};
     for (int r = 0; r < 4; ++r) {
         top(ui, 1210); move(ui, kAllRow + r, 1210); ui.tick(1210 + r); settle(ui, 1210 + r);
         check_row_note(kAllRow + r, kPresetNote[r]);
     }
     top(ui, 1220); move(ui, kCustomRow, 1220); ui.tick(1220); settle(ui, 1220);
-    check_row_note(kCustomRow, "Choose families one by one");
-    CHECK_EQ(view_says(ui, "Picked: All tests"), true);
+    CHECK_EQ(view_says(ui, "Picked: All tests"), true);   // the remote's message; the screen raises no summary
     press(ui, Button::Ok, 1230); ui.tick(1230); settle(ui, 1230);   // Custom...
     CHECK_EQ(ui.charger_test_stage(), kCustomStage);
-    check_row_note(kFamHuawei, "Entries inside this family");
-    CHECK_EQ(footer_says("6 of 6 families on", kText), true);
+    CHECK_EQ(view_says(ui, ""), true);   // no "6 of 6 families on" summary (the tails count)
     top(ui, 1240); move(ui, kFamXiaomi, 1240); ui.tick(1240); settle(ui, 1240);
-    check_row_note(kFamXiaomi, "SVID 0x2717 auth, runs in PD");   // Xiaomi / Redmi rides the PD unit
+    check_row_note(kFamXiaomi, "Runs in PD, nothing to toggle");   // Xiaomi / Redmi rides the PD unit
     move(ui, 1, 1250); long_ok(ui, 1250); ui.tick(1250); settle(ui, 1250);    // USB PD's entries
     CHECK_EQ(ui.charger_test_stage(), 1);
     check_row_note(0, "Fixed offers: SPR + EPR");
-    CHECK_EQ(footer_says("2 of 2 entries on", kText), true);
     move(ui, 1, 1260); ui.tick(1260); settle(ui, 1260);
     check_row_note(1, "PPS + SPR/EPR AVS offers");
     no_operations();
@@ -867,6 +864,18 @@ static bool footer_says(std::string_view text, uint16_t color) {
 static bool view_says(Ui& ui, std::string_view text) {
     const auto view = ui.charger_test_view();
     return std::string_view(view.message, view.message_len) == text;
+}
+// The toast a Steps row's OK raised (top-anchored, 30 cells at most); read it before it lapses.
+static std::string_view toast_says(Ui& ui) {
+    const auto& toast = ui.context().toast;
+    return std::string_view(toast.text, toast.len);
+}
+// OK on the focused Steps row, one tick: the toast's words (a copy; the toast lapses after kToastDefaultMs).
+static std::string ok_toast(Ui& ui, uint32_t& t) {
+    press(ui, Button::Ok, t += 100);
+    std::string said(toast_says(ui));
+    ui.tick(t += 20);
+    return said;
 }
 // A START refused for a busy tool says which one and what to do, never a bare "tool busy" (hardware 2026-11-07: the scripted
 // START was refused that way and nothing on the screen said why). The refusal opens no confirmation and touches nothing.
@@ -1645,43 +1654,34 @@ static void test_a_capped_range_reads_amber_and_says_how_far_it_got() {
     for (size_t i = 0; i < l.rows.size(); ++i) if (!l.rows[i].header && l.rows[i].pd) { pps = static_cast<int>(i); break; }
     CHECK_EQ(pps >= 0, true);   // the PD block: a range line's footer names its kind
     // Focus the PPS row: its footer says how far the converter got, in the caution tone (the chip's own words stay "5-21V 3.2A").
-    StrBuf<32> want;
-    want.put("PPS: caps 19.4V of 21V");
-    bool found = false;
     top(ui, t); settle(ui, t);
-    for (int n = 0; n < 24 && !found; ++n) {
-        found = view_says(ui, want.view());
-        if (!found) { press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
-    }
-    CHECK_EQ(found, true);
-    settle(ui, t);
-    // The chip: an amber tint with the bar under its text.
+    // The chip: an amber tint with the bar under its text (the cursor walks to the PPS line).
     unsigned tint = 0, bar = 0;
-    for (int y = k2::runlay::kResGridY; y < kFooterY; ++y)
-        for (int x = kit::kResultLabelW + 1; x < 224; ++x) {
-            const uint16_t p = PANEL[y * LCD_WIDTH + x];
-            tint += p == kPartFill; bar += p == kOnPart;
-        }
+    for (int n = 0; n < 24 && tint <= 50; ++n) {
+        if (n) { press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
+        tint = bar = 0;
+        for (int y = k2::runlay::kResGridY; y < kFooterY; ++y)
+            for (int x = kit::kResultLabelW + 1; x < 224; ++x) {
+                const uint16_t p = PANEL[y * LCD_WIDTH + x];
+                tint += p == kPartFill; bar += p == kOnPart;
+            }
+    }
     CHECK_EQ(tint > 50, true);
     CHECK_EQ(bar > 20, true);
-    // Steps of the row, then the capped step's Detail: an amber band reading CAPPED, and "Reached" where the window was.
+    // Steps of the row, then OK on the capped step: its toast says how far the range reached, in the caution tone.
     press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
     CHECK_EQ(ui.charger_test_stage(), 7);   // Steps
-    bool detail = false;
-    for (int n = 0; n < 40 && !detail; ++n) {   // the PD block's Steps page lists every PD step
-        press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
-        if (ui.charger_test_stage() == 8 && PANEL[2 * LCD_WIDTH + 100] == kPartFill) detail = true;
-        else { press(ui, Button::Back); ui.tick(t += 100); settle(ui, t); press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
+    bool capped_toast = false;
+    for (int n = 0; n < 40 && !capped_toast; ++n) {   // the PD block's Steps page lists every PD step
+        const std::string said = ok_toast(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 7);   // OK keeps the list (no Detail page)
+        capped_toast = said == "Reached 3.3-19.4V of 21V";
+        settle(ui, t);
+        if (!capped_toast) { press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
     }
-    CHECK_EQ(detail, true);
-    if (!detail) return;
-    check_text_at(kSmall, 12, "CAPPED", kOnPart, kPartFill, 32);   // beside the whole name the word drops to 16 px
-    const int ty = 44 + 2 * kit::kRowH + kit::row_text_y(kit::kRowH, kSmall.height);   // the third row of the Detail table (x6 label, x76 value)
-    check_text_at(kSmall, ty, "Reached", kDim, kBg, 6);
-    check_text_at(kSmall, ty, "3.3-19.4V of 21V", kCaution, kBg, 76);   // the PPS range starts at 3.3 V: 16 cells, the full value column
+    CHECK_EQ(capped_toast, true);
 }
 static void dump_screen(const char* name);
-static int ty_reason() { return 44 + 3 * kit::kRowH + kit::row_text_y(kit::kRowH, kSmall.height); }   // the fourth row of the Detail table
 // A pass has no reason and a skipped step never measured anything: the Detail table says "--" (the Window row's placeholder) and the Steps
 // row's tail does too, neither a blank cell nor the source's idle voltage in the measured colour.
 static void test_a_pass_or_a_skip_reads_as_placeholders() {
@@ -1708,29 +1708,79 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
         CHECK_EQ(ui.current_opp_rail().title == "STEPS", true);   // the list is called Steps, as its strip and footer say
         top(ui, t); calm();
     };
-    const int ty_measured = 44 + 1 * kit::kRowH + kit::row_text_y(kit::kRowH, kSmall.height);
     mark(ct::Verdict::Pass);
     open_steps();
     CHECK_EQ(volt_ink() > 50, true);   // a measured step keeps its reading
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 8);
-    CHECK_EQ(ui.current_opp_rail().title == "DETAIL", true);
-    check_text_at(kSmall, ty_measured, "12.00V", kVolt, kBg, 76);
-    check_text_at(kSmall, ty_reason(), "none", kDim, kBg, 76);
-    press(ui, Button::Back); ui.tick(t += 100); calm();
+    {   // every pass reads its reading only inside the span it shows; the 12V row does
+        bool in12 = false;
+        for (int n = 0; n < 8; ++n) {
+            const std::string said = ok_toast(ui, t);
+            double m = 0, lo = 0, hi = 0;
+            const size_t at = said.find(" in ");
+            if (at != std::string::npos && std::sscanf(said.c_str(), "%lfV", &m) == 1 && std::sscanf(said.c_str() + at + 4, "%lf-%lfV", &lo, &hi) == 2) {
+                CHECK_EQ(m >= lo && m <= hi, true);
+                in12 = true;
+            }
+            CHECK_EQ(ui.context().toast.top, true);
+            calm();
+            press(ui, Button::Plus); ui.tick(t += 100); calm();
+        }
+        CHECK_EQ(in12, true);
+        top(ui, t); calm();
+    }
+    CHECK_EQ(ui.charger_test_stage(), 7);   // OK raises the step's toast, the list stays
+    calm();
     press(ui, Button::Back); ui.tick(t += 100); calm();
     mark(ct::Verdict::Skip);
     open_steps();
     CHECK_EQ(volt_ink(), 0);           // a skipped step shows the placeholder, not 12.0V
     dump_screen("skip_steps");         // K2_DUMP
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 8);
-    check_text_at(kSmall, ty_measured, "n/a", kFaint, kBg, 76);
-    dump_screen("skip_detail");
+    CHECK_EQ(ok_toast(ui, t) == "Not run", true);   // a skip with no reason: never a bare "SKIP:"
+    dump_screen("skip_toast");
+    calm();
+    press(ui, Button::Back); ui.tick(t += 100); calm();
+    mark(ct::Verdict::Fail);   // a fail whose reading sits inside the band (a timing fail): never "out of" a span that holds it
+    open_steps();
+    for (int n = 0; n < 8; ++n) {
+        const std::string said = ok_toast(ui, t);
+        double m = 0, lo = 0, hi = 0;
+        const size_t at = said.find(" out of ");
+        if (at != std::string::npos && std::sscanf(said.c_str(), "%lfV", &m) == 1 && std::sscanf(said.c_str() + at + 8, "%lf-%lfV", &lo, &hi) == 2)
+            CHECK_EQ(m < lo || m > hi, true);
+        calm();
+        press(ui, Button::Plus); ui.tick(t += 100); calm();
+    }
 }
-// Every EPR Enter_Failed reason (pd::epr_fail_name, refused outright or over a listed level) reads whole on the Detail page's Reason
-// row, in all four rotations (a cut fails the run); past 16 cells it is font 12 (21 cells). K2_DUMP: epr_reason2_detail[_rot<r>].
-static void test_epr_fail_reasons_fit_the_detail_page() {
+// A reading toast ("5.12V in 4.75-5.50V") names the window the verdict judged (charger_test pass_band): never "in" beside a span
+// that excludes the reading, never "out of" one that holds it (5 V vSafe5V, QC -2/+3 %, PPS one-sided, legacy +-5 %).
+static void test_step_toast_window_agrees_with_the_word() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    settle(ui, t);
+    press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
+    CHECK_EQ(ui.charger_test_stage(), 7);
+    int readings = 0;
+    for (int n = 0; n < 48; ++n) {
+        const std::string said = ok_toast(ui, t);
+        double m = 0, lo = 0, hi = 0;
+        char word[8] = {};
+        if (std::sscanf(said.c_str(), "%lfV %7s", &m, word) == 2) {
+            const bool in = std::string_view(word) == "in";
+            const char* span = std::strrchr(said.c_str(), ' ');
+            if (span && std::sscanf(span + 1, "%lf-%lfV", &lo, &hi) == 2) {
+                ++readings;
+                CHECK_EQ(lo <= hi, true);
+                CHECK_EQ(m >= lo - 0.005 && m <= hi + 0.005, in);
+            }
+        }
+        settle(ui, t);
+        press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t);
+    }
+    CHECK_EQ(readings > 3, true);
+}
+// Every EPR Enter_Failed reason (pd::epr_fail_name, refused outright or over a listed level) reads whole in the Steps row's note
+// and in the step's toast, in all four rotations (a cut fails the run). K2_DUMP: epr_reason2_toast[_rot<r>].
+static void test_epr_fail_reasons_fit_the_step_toast() {
     six_pdo_fixture(); Ui ui; uint32_t t;
     finished_results(ui, t);
     const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
@@ -1746,24 +1796,21 @@ static void test_epr_fail_reasons_fit_the_detail_page() {
             press(ui, Button::Ok); ui.tick(t += 100); calm();
             CHECK_EQ(ui.charger_test_stage(), 7);
             top(ui, t); calm();
-            press(ui, Button::Ok); ui.tick(t += 100); calm();
-            CHECK_EQ(ui.charger_test_stage(), 8);
+            const std::string said = ok_toast(ui, t);
+            CHECK_EQ(ui.charger_test_stage(), 7);
             char words[40];
             const std::string_view want = k2::strpack::unpack(pd::epr_fail_name(uint8_t(code)), words);
             for (const uint8_t rot : {0, 1, 2, 3}) {
                 ui.set_rotation(rot, t); calm();   // a cut in any rotation fails the run (K2_TRUNC_LOG)
                 if (code == 2 && base == ct::kDetailEprFail) {
                     char name[40];
-                    std::snprintf(name, sizeof name, rot ? "epr_reason2_detail_rot%u" : "epr_reason2_detail", unsigned(rot));
+                    std::snprintf(name, sizeof name, rot ? "epr_reason2_toast_rot%u" : "epr_reason2_toast", unsigned(rot));
                     dump_screen(name);
                 }
             }
             ui.set_rotation(0, t); calm();
-            if (want.size() > runlay::kDetailValueCells)   // past 16 cells: font 12 from x76
-                check_text_at(kLabelFont, 44 + 3 * kit::kRowH + kit::row_text_y(kit::kRowH, kLabelFont.height), want, kText, kBg, runlay::kDetailValueX);
-            else check_text_at(kSmall, ty_reason(), want, kText, kBg, runlay::kDetailValueX);
-            ++seen;
-            press(ui, Button::Back); ui.tick(t += 100); calm();
+            CHECK_EQ(said.ends_with(want), true);   // "Not run: <reason>", or the reason alone past 30 cells
+            seen += said.ends_with(want);
             press(ui, Button::Back); ui.tick(t += 100); calm();
         }
     CHECK_EQ(seen, 14u);
@@ -1982,19 +2029,12 @@ static void test_family_steps_scenes() {
             if (ui.charger_test_stage() != 7) { press(ui, Button::Back, t); calm(); continue; }
             // Only this line's steps: its own range with its sweep, its levels, not the whole protocol family.
             unsigned want = 0, swept = 0, ranged = 0;
-            result_layout::FamilyTally tally;
             const auto lists = line_lists(steps, view, k);
             for (size_t i = 0; i < steps.size(); ++i) {
                 const auto& s = steps[i];
                 if (!lists[i]) continue;
                 ++want;
                 (ct::is_sweep(s) ? swept : ranged) += 1;
-                const bool caution = result_layout::caution(s, view);
-                tally.caution += caution;
-                tally.pass += s.verdict == ct::Verdict::Pass && !caution;
-                tally.fail += s.verdict == ct::Verdict::Fail;
-                tally.listed += result_layout::advertised(s);
-                tally.skip += s.verdict == ct::Verdict::Skip && !result_layout::advertised(s);
             }
             CHECK_EQ(want > 0, true);
             bool marked = false;
@@ -2006,10 +2046,6 @@ static void test_family_steps_scenes() {
             CHECK_EQ(unsigned(ui.list_state().count), want);
             if (want < steps.size()) CHECK_EQ(ui.list_state().count < int(steps.size()), true);
             const std::string word = line_label(steps, view, k);
-            const auto foot = result_layout::family_footer(word.c_str(), tally);
-            const uint16_t tone = tally.fail || tally.caution ? kCaution : tally.pass || tally.listed ? kOk : kText;
-            // the "No offer" row reads its words, never a skip count (user, 2026-11-28)
-            if (rot == 0) CHECK_EQ(word == "No offer" ? footer_shows("Not offered by charger", kText) : footer_shows(foot.view(), tone), true);   // the footer helper reads the panel as it is at rotation 0
             char name[64];
             std::snprintf(name, sizeof name, "fam_rot%u_line%d", unsigned(rot), k);
             dump_screen(name);
@@ -2023,10 +2059,10 @@ static void test_family_steps_scenes() {
                 int y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
                 CHECK_EQ(y, 2 + h + 1);
-                press(ui, Button::Ok, t); calm();   // a step's detail and back: the header is still there
-                CHECK_EQ(ui.charger_test_stage(), 8);
-                press(ui, Button::Back, t); calm();
+                press(ui, Button::Ok, t); calm();   // a step's toast comes and goes: the header is still there
                 CHECK_EQ(ui.charger_test_stage(), 7);
+                for (int i = 0; i < 60; ++i) ui.tick(t += 100);
+                calm();
                 y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
                 CHECK_EQ(y, 2 + h + 1);
@@ -2176,36 +2212,17 @@ static void test_a_voltage_fold_reads_as_a_caution() {
     CHECK_EQ(pps.first_caution >= 0, true);
     top(ui, t); calm();
     for (int k = 0; k < pps.line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-    {   // the merged row on the Results screen: its footer carries the sweep's fold words, in the caution tone (the Sweep row's old job)
-        char fold[ctsweep::kFoldTextMax] = {};
-        const auto rw = r.sweep_view().apdo(pps.algo, pps.pos);
-        const size_t fl = rw ? ctsweep::format_fold(rw->sum, fold) : 0;
-        CHECK_EQ(fl > 0, true);
-        CHECK_EQ(view_says(ui, std::string_view(fold, fl)), true);
-    }
+    CHECK_EQ(view_says(ui, ""), true);   // the cursor raises no summary (user, 2026-11-29)
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 7);
     CHECK_EQ(unsigned(ui.list_state().count), pps.count);
     top(ui, t); calm();
-    CHECK_EQ(view_says(ui, result_layout::family_footer("PPS", pps.tally).view()), true);   // the line's kind names its footer
     {   // scroll to the first caution row of the list and keep that screen for the design review
         for (int k = 0; k < pps.first_caution; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
         dump_screen("fold_steps");
         top(ui, t); calm();
     }
-    // Walk the steps to one that reads amber and open its Detail: an amber CAUTION band, the reason and the fold's own words.
-    bool detail = false;
-    for (int k = 0; k < ui.list_state().count && !detail; ++k) {
-        press(ui, Button::Ok); ui.tick(t += 100); calm();
-        if (ui.charger_test_stage() == 8 && PANEL[24 * LCD_WIDTH + 100] == kPartFill) detail = true;
-        else { press(ui, Button::Back); ui.tick(t += 100); calm(); press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-    }
-    CHECK_EQ(detail, true);
-    if (!detail) return;
-    dump_screen("fold_detail");
-    readme_rot3("readme_ct_caution_detail", false);
-    // The long word and the long name ("PPS 7.14->11V") share the band: the word drops to the small font and nothing overlaps.
-    check_text_at(kSmall, 12, "CAUTION", kOnPart, kPartFill, 32);
+    // OK on the steps one by one: the folded one's toast reads the fold's own words, from the APDO's sweep.
     char want[ctsweep::kFoldTextMax] = {};
     const ct::Step* st = nullptr;
     for (const auto& s : r.steps()) if (result_layout::caution(s)) { st = &s; break; }
@@ -2216,12 +2233,21 @@ static void test_a_voltage_fold_reads_as_a_caution() {
     const size_t wl = rw ? ctsweep::format_fold(rw->sum, want) : 0;
     CHECK_EQ(wl > 0, true);
     CHECK_STR(want, "folds to 9.2V above 10.5V");   // the last five points fall 200 mV each from 10 V: the lowest is 9.2 V
-    CHECK_EQ(view_says(ui, std::string_view(want, wl)), true);   // the fold's own words, from the APDO's sweep
-    check_text_at(kSmall, ty_reason(), "folds back", kCaution, kBg, 76);
+    bool folded = false;
+    for (int k = 0; k < ui.list_state().count && !folded; ++k) {
+        const std::string said = ok_toast(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 7);
+        folded = said == std::string_view(want, wl);
+        if (folded) CHECK_EQ(ui.context().toast.tone == FooterTone::Caution, true);
+        calm();
+        if (!folded) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
+    }
+    CHECK_EQ(folded, true);
+    dump_screen("fold_toast");
 }
 // A finished PPS or AVS level row given a caution reason is a caution on its range chip, never a chip of its own and never red: the family
 // count, the focused row's note and the Detail footer carry the words. `label` picks the range family, `algo` the row the reason is set on; the
-// Steps page and the Detail page are dumped in all four rotations (every cut fails the run), K2_DUMP names <tag>_steps[_rot<r>] / <tag>_detail[_rot<r>].
+// Steps page is dumped in all four rotations (every cut fails the run), K2_DUMP names <tag>_steps[_rot<r>] / <tag>_toast.
 static void caution_scene(const char* label, ct::Algorithm algo, ct::Reason reason, uint16_t detail, const char* tag, const char* footer_words) {
     if (algo == ct::Algorithm::SprAvs) family_offer(); else six_pdo_fixture();   // the six-PDO fixture has a PPS range only
     g_stub.vbus_ceiling_mv = 36000;
@@ -2283,15 +2309,14 @@ static void caution_scene(const char* label, ct::Algorithm algo, ct::Reason reas
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 7);
     top(ui, t); calm();
-    CHECK_EQ(view_says(ui, result_layout::family_footer(fam.algo == uint8_t(ct::Algorithm::EprAvs) ? "EPR AVS" : label, fam.tally).view()), true);
     for (int k = 0; k < fam.first_caution; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }   // the focused row opens its note
     std::snprintf(scene, sizeof scene, "%s_steps", tag);
     all_rotations(scene);
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 8);
-    CHECK_EQ(view_says(ui, footer_words), true);
-    std::snprintf(scene, sizeof scene, "%s_detail", tag);
-    all_rotations(scene);
+    CHECK_EQ(ok_toast(ui, t).find(footer_words) != std::string::npos, true);   // the step's toast carries the words
+    CHECK_EQ(ui.charger_test_stage(), 7);
+    calm();
+    std::snprintf(scene, sizeof scene, "%s_toast", tag);
+    dump_screen(scene);
 }
 // A step walk the source answered at a coarse quantum (a bank landing 100 mV for a +20 mV ask) is a caution on its range chip, never a
 // chip of its own and never red: the footer and the Detail footer carry "steps 100mV, not 20mV". An AVS row steps 100 mV, so 200 mV misses.
@@ -2300,7 +2325,7 @@ static void test_a_step_walk_miss_reads_as_a_caution() {
     caution_scene("AVS", ct::Algorithm::SprAvs, ct::Reason::StepResolution, 200, "avs_walk", "steps 200mV, not 100mV");
 }
 // A Deep transition check that found a spec limit broken (Reason::ProgCheck, flag bits in detail) is a caution on a finished PPS or AVS
-// level row: the family count, the focused row's note ("CAUTION: overshoot +1 PDO #n") and the Detail footer say it; never red, never a chip.
+// level row: the family count, the focused row's note ("Caution: overshoot +1") and the step's toast say it; never red, never a chip.
 static void test_a_transition_flag_reads_as_a_caution() {
     caution_scene("PPS", ct::Algorithm::Pps, ct::Reason::ProgCheck, 3, "prog", "overshoot +1");   // overshoot + slow rise
     caution_scene("AVS", ct::Algorithm::SprAvs, ct::Reason::ProgCheck, 3, "avs_prog", "overshoot +1");
@@ -2332,10 +2357,10 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
         auto& m = const_cast<ctsweep::RowView&>(rw);
         m.sum.worst_err = -250; m.sum.min_err = -250; m.sum.worst_mv = m.lo_mv;
     }
-    unsigned caution = 0, pass = 0, fail = 0, sweeps = 0;
+    unsigned caution = 0, pass = 0, sweeps = 0;
     for (const auto& s : r.steps()) {
         const bool c = result_layout::caution(s, r.sweep_view());
-        caution += c; pass += s.verdict == ct::Verdict::Pass && !c; fail += s.verdict == ct::Verdict::Fail;
+        caution += c; pass += s.verdict == ct::Verdict::Pass && !c;
         if (ct::is_sweep(s) && s.verdict == ct::Verdict::Pass) { ++sweeps; CHECK_EQ(c, true); CHECK_EQ(result_layout::deviates(s, r.sweep_view()), true); }
     }
     CHECK_EQ(sweeps >= 1, true);
@@ -2357,62 +2382,6 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 7);
     CHECK_EQ(unsigned(ui.list_state().count), sw.count);
-    top(ui, t); calm();
-    CHECK_EQ(view_says(ui, result_layout::family_footer("PPS", sw.tally).view()), true);
-}
-// A sweep part that failed (the source was lost mid-sweep) paints the merged chip red; the Results footer of that row must then speak
-// of the sweep in the caution tone, never of the range's reach alone ("PPS: 3.3-11V reached" in green under a red chip): the
-// peak it did record, or "sweep failed" when no point was recorded at all.
-static void test_a_failed_sweep_footer_never_reads_as_reached() {
-    six_pdo_fixture();
-    g_stub.vbus_ceiling_mv = 36000;
-    Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
-    review(ui);
-    start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    uint32_t t = 1500;
-    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-    CHECK_EQ(ui.charger_test_stage(), 6);
-    const auto calm = [&] {
-        for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
-        CHECK_EQ(ui.painting(), false);
-    };
-    ui.tick(t += 200); ui.tick(t += 200);
-    calm();
-    const auto& r = ui.charger_test_results();
-    for (size_t i = 0; i < r.steps().size(); ++i) {   // every sweep part of the run lost its source
-        auto& s = const_cast<ct::Step&>(r.steps()[i]);
-        if (ct::is_sweep(s)) s.verdict = ct::Verdict::Fail;
-    }
-    top(ui, t); calm();
-    press(ui, Button::Ok); ui.tick(t += 100); calm();   // into the Steps and back: the Results grid is rebuilt
-    press(ui, Button::Back); ui.tick(t += 100); calm();
-    top(ui, t); calm();
-    const auto pps = pick_family(ui, "PPS");
-    CHECK_EQ(pps.line >= 0, true);
-    if (pps.line < 0) return;
-    const auto at_pps = [&] {
-        top(ui, t); calm();
-        for (int k = 0; k < pps.line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-    };
-    at_pps();
-    const auto rw = r.sweep_view().apdo(pps.algo, pps.pos);
-    CHECK_EQ(rw.has_value() && rw->sum.points > 0, true);
-    if (!rw) return;
-    char a[12] = {}, b[12] = {};
-    StrBuf<40> want;
-    want.put("PPS: peak ").put(std::string_view(a, ctsweep::format_mv(rw->sum.peak_mv, a))).put("V@");
-    want.put(std::string_view(b, ctsweep::format_mv(rw->sum.peak_at_mv, b))).put_char('V');
-    CHECK_EQ(view_says(ui, want.view()), true);   // the peak it recorded
-    for (const auto& row : r.sweep_view().rows)             // no point recorded at all
-        const_cast<ctsweep::RowView&>(row).n = 0, const_cast<ctsweep::RowView&>(row).sum.points = 0;
-    ui.tick(t += 100); calm();
-    top(ui, t); calm();
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    press(ui, Button::Back); ui.tick(t += 100); calm();
-    at_pps();
-    CHECK_EQ(view_says(ui, "PPS: sweep failed"), true);
 }
 // Every Steps row reads as a whole step label (step_label::label), never cut with dots: the ink of each visible row's text
 // cell is compared with the ink of every label of the run, and some label must match. The cut would end in "...". The same scan
@@ -2448,7 +2417,13 @@ static void test_steps_rows_show_whole_labels() {
     // aligned at x214. A row is a whole label when some step of the run (label + its own voltage tail) reproduces its ink.
     const auto check_window = [&] {
         const int offset = ui.list_state().offset, shown = ui.list_state().visible;
-        const int open = ui.charger_test_cursor() - offset;
+        // the focused row opens only when it has a note: a plain pass has none
+        const int fi = ui.charger_test_step_index(int(ui.charger_test_cursor()));
+        const auto sv = ui.charger_test_results().sweep_view();
+        const bool plain = fi >= 0 && steps[size_t(fi)].verdict == ct::Verdict::Pass && !result_layout::caution(steps[size_t(fi)], sv) &&
+                           !result_layout::noted(steps[size_t(fi)]) && !result_layout::never_offered(steps[size_t(fi)]) &&
+                           !result_layout::deviates(steps[size_t(fi)], sv);
+        const int open = plain ? -1 : int(ui.charger_test_cursor()) - offset;
         const int w = kit::kTailX - 40 - 8 - kit::kTextX;   // the room of a 5-character voltage tail ("20.1V")
         for (int slot = 0; slot < shown && offset + slot < ui.list_state().count; ++slot) {
             const int y = wizard_text_y(slot, open, list_y);
@@ -2489,7 +2464,7 @@ static void test_steps_rows_show_whole_labels() {
         list_y = family_list_top();   // the cursor is on the first row
         for (int window = 0; window < 4; ++window) {   // the list scrolls a window at a time
             check_window();
-            move(ui, 6, t);
+            move(ui, 6, t);   // six presses with no tick between: the paints they cut must not leave a note band (ListView)
             for (int i = 0; i < 4; ++i) { ui.tick(t); t += 200; }
             settle(ui, t);
         }
@@ -2570,7 +2545,7 @@ static void test_step_label_gallery() {
             shot("steps", t);
             move(ui, 6, t); ui.tick(t); t += 200; shot("steps_scrolled", t);
             move(ui, 6, t); ui.tick(t); t += 200; shot("steps_scrolled2", t);
-            press(ui, Button::Ok, t); ui.tick(t); t += 200; shot("detail", t);
+            press(ui, Button::Ok, t); ui.tick(t); t += 20; shot("toast", t);
             break;
         }
     }
@@ -2591,14 +2566,7 @@ static void test_step_label_gallery() {
         dump_panel("labels_rot3_results_light");
         // A grid row's footer counts the listing apart from the results; a listed range reads "advertised" in the Ok
         // tone (the source has it, nothing was asked), never a shortfall in amber.
-        ui.set_rotation(0, t); top(ui, t); settle(ui, t);   // the text checks read rotation 0's panel
-        CHECK_EQ(footer_shows("PD: 4 listed", kOk), true);   // the head line counts its own chips (5, 9, 15, 20 V), none asked
-        bool avs = false;
-        for (int n = 0; n < 12 && !avs; ++n) {
-            avs = view_says(ui, "AVS: advertised");
-            if (!avs) { press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
-        }
-        CHECK_EQ(avs, true);
+        CHECK_EQ(view_says(ui, ""), true);   // the cursor raises no summary (user, 2026-11-29)
         ui.set_rotation(3, t); top(ui, t); settle(ui, t); press(ui, Button::Ok, t);   // the PD line's Steps, then its third row (top-down order: 20 V, 15 V, 9 V: Advertised)
         if (ui.charger_test_stage() == 7) {
             for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
@@ -2606,10 +2574,11 @@ static void test_step_label_gallery() {
             ui.set_rotation(0, t); top(ui, t); settle(ui, t);
             const int list_y = family_list_top();   // under the PD row's own grid header
             move(ui, 2, t); settle(ui, t);
-            check_row_note(2, "LISTED PDO #2", list_y);   // the focused note: the band word, no skip cause
+            check_row_note(2, "Listed", list_y);   // the focused note: the band word, no "PDO #n", no skip cause
             ui.set_rotation(3, t); settle(ui, t); press(ui, Button::Ok, t);
-            for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
-            dump_panel("labels_rot3_detail_light");
+            CHECK_EQ(ui.charger_test_stage(), 7);   // the step's toast, no Detail page
+            ui.tick(t += 20);
+            dump_panel("labels_rot3_toast_light");
         }
         for (const auto& s : ui.charger_test_results().steps())   // a Light run asks for nothing above 5 V
             CHECK_EQ(s.verdict == ct::Verdict::Pass || s.verdict == ct::Verdict::Fail ? s.mv <= 5000u : true, true);
@@ -2673,8 +2642,8 @@ static void test_pd_block_scenes() {
             if (at) {
                 top(ui, t); move(ui, at, t); shot("eprstep");
                 press(ui, Button::Ok, t);
-                CHECK_EQ(ui.charger_test_stage(), 8);
-                shot("eprdetail");
+                CHECK_EQ(ui.charger_test_stage(), 7);   // the reason reads in the step's toast
+                shot("eprtoast");
             }
             break;
         }
@@ -2745,33 +2714,30 @@ static void test_a_pd_line_opens_its_own_steps() {
         for (unsigned k = 0; k < 40; ++k) {
             top(ui, t); move(ui, k, t); settle(ui, t);
             if (ui.charger_test_cursor() != k) break;   // past the last line
-            const std::string results_foot(ui.context().toast.view());   // the line's footer on Results
+            CHECK_EQ(view_says(ui, ""), true);   // the cursor raises no summary (user, 2026-11-29)
             press(ui, Button::Ok, t); settle(ui, t);
             if (ui.charger_test_stage() != 7) continue;
-            const std::string steps_foot(ui.context().toast.view());     // ... and on its Steps page
             std::vector<size_t> listed;
             for (int r = 0; r < int(ct::kMaxSteps); ++r) {
                 const int i = ui.charger_test_step_index(r);
                 if (i < 0) break;
                 listed.push_back(size_t(i));
             }
-            if (results_foot == "Not offered by charger") {   // user, 2026-11-28: the PD placeholders of kinds never offered, dim, never Skipped
+            const bool none_row = !listed.empty() && std::all_of(listed.begin(), listed.end(), [&](size_t i) { return result_layout::never_offered(steps[i]); });
+            const bool skipped_row = !none_row && !listed.empty() && std::all_of(listed.begin(), listed.end(), [&](size_t i) {
+                return steps[i].verdict == ct::Verdict::Skip && !result_layout::advertised(steps[i]) && !steps[i].hunt; });
+            if (none_row) {   // user, 2026-11-28: the PD placeholders of kinds never offered, dim, never Skipped
                 ++none_rows;
-                CHECK_STR(steps_foot.c_str(), results_foot.c_str());
-                for (size_t i : listed) {
-                    CHECK_EQ(result_layout::never_offered(steps[i]), true);
-                    ++owners[i];
-                }
+                for (size_t i : listed) ++owners[i];
                 if (!(dumped & 1u << 6)) {
                     dumped |= 1u << 6;
                     char name[64];
                     std::snprintf(name, sizeof name, "pdline_%s_rot%u_none", tag, unsigned(rot));
                     dump_panel(name);
-                    press(ui, Button::Ok, t); settle(ui, t);   // its first step's Detail: NOT OFFERED, dim
-                    CHECK_EQ(ui.charger_test_stage(), 8);
-                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_detail", tag, unsigned(rot));
+                    CHECK_EQ(ok_toast(ui, t) == "Not offered by charger", true);   // its first step's toast
+                    std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_toast", tag, unsigned(rot));
                     dump_panel(name);
-                    press(ui, Button::Back, t); settle(ui, t);
+                    settle(ui, t);
                     std::snprintf(name, sizeof name, "pdline_%s_rot%u_none_results", tag, unsigned(rot));
                     press(ui, Button::Back, t); settle(ui, t);
                     dump_panel(name);
@@ -2780,9 +2746,8 @@ static void test_a_pd_line_opens_its_own_steps() {
                 press(ui, Button::Back, t); settle(ui, t);
                 continue;
             }
-            if (results_foot.starts_with("Skipped:")) {   // the folded row: the PD steps no chip stands for, each with its reason
+            if (skipped_row) {   // the folded row: the PD steps no chip stands for, each with its reason
                 ++skipped_rows;
-                CHECK_STR(steps_foot.c_str(), results_foot.c_str());
                 for (size_t i : listed) {
                     CHECK_EQ(int(steps[i].verdict), int(ct::Verdict::Skip));
                     if (steps[i].group == ct::Group::Pd && !steps[i].hunt) ++owners[i];
@@ -2792,12 +2757,11 @@ static void test_a_pd_line_opens_its_own_steps() {
                     char name[64];
                     std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped", tag, unsigned(rot));
                     dump_panel(name);
-                    if (!listed.empty()) {   // the first skipped step's Detail: its reason
-                        press(ui, Button::Ok, t); settle(ui, t);
-                        CHECK_EQ(ui.charger_test_stage(), 8);
-                        std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped_detail", tag, unsigned(rot));
+                    if (!listed.empty()) {   // the first skipped step's toast: its reason
+                        CHECK_EQ(ok_toast(ui, t).starts_with("Not run"), true);
+                        std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped_toast", tag, unsigned(rot));
                         dump_panel(name);
-                        press(ui, Button::Back, t); settle(ui, t);
+                        settle(ui, t);
                     }
                     std::snprintf(name, sizeof name, "pdline_%s_rot%u_skipped_results", tag, unsigned(rot));
                     press(ui, Button::Back, t); settle(ui, t);
@@ -2828,23 +2792,11 @@ static void test_a_pd_line_opens_its_own_steps() {
                     size_t whole = 0;
                     for (const auto& s : steps) whole += s.algorithm == alg && s.pos == pos && s.pdo && !s.hunt;
                     CHECK_EQ(listed.size(), whole);
-                    // both footers name the line's kind; the Results one says how far the range reached, the Steps one counts it
-                    const std::string word = std::string(alg == A::Pps ? "PPS" : alg == A::SprAvs ? "AVS" : "EPR AVS") + ": ";
-                    CHECK_EQ(results_foot.starts_with(word), true);
-                    CHECK_EQ(steps_foot.starts_with(word), true);
-                    // user, 2026-11-28: the reach first ("3.3-11V", no "reached"), then "n/m pass" whenever both fit the 27 cells
-                    unsigned np = 0, nl = 0;
-                    for (size_t i : listed) { np += steps[i].verdict == ct::Verdict::Pass; nl += steps[i].reason == ct::Reason::Advertised; }
-                    const std::string cnt = ", " + std::to_string(np) + "/" + std::to_string(listed.size() - nl) + " pass";
-                    CHECK_EQ(results_foot.find("reached") == std::string::npos, true);
-                    CHECK_EQ(results_foot.ends_with(cnt) || results_foot.size() + cnt.size() > 27 || np == 0, true);
                 } else {
                     ++fixed_lines;
                     for (size_t i : listed)   // exactly its chips: a fixed level that has one, never a skipped EPR level or a placeholder
                         CHECK_EQ((ct::kPdFixedAlgorithms & ct::bit(steps[i].algorithm)) && steps[i].mv &&
                                  !(steps[i].algorithm == A::Epr && steps[i].verdict == ct::Verdict::Skip), true);
-                    CHECK_EQ(results_foot.starts_with("PD: "), true);
-                    CHECK_STR(steps_foot.c_str(), results_foot.c_str());   // the same counts on both pages
                 }
                 bool has_epr = false;
                 for (size_t i : listed) has_epr |= steps[i].algorithm == A::Epr && steps[i].verdict != ct::Verdict::Skip;
@@ -2882,14 +2834,14 @@ static void test_a_pd_line_opens_its_own_steps() {
     }
 }
 // An answer under what the offer proves (Revision 3.1 beside an SPR AVS APDO, which is 3.2): the headline leads with the offer's version
-// marked "PD3.2*" and the first PD step's Detail says both in its Revision row; an equal answer shows the answer, unmarked, and
-// the Detail keeps its Header row. K2_DUMP writes dir/k2_pdv_<case>_rot<r>_{results,detail}.panel.
+// marked "PD3.2*"; an equal answer shows the answer, unmarked (the remote's results keep both versions). K2_DUMP writes
+// dir/k2_pdv_<case>_rot<r>_results.panel.
 static void test_pd_version_answer_against_the_offer() {
-    struct Case { const char* name; uint8_t major, minor; const char* head; const char* row_key; const char* row; };
+    struct Case { const char* name; uint8_t major, minor; const char* head; };
     const Case cases[] = {
-        {"under", 3, 1, "PD3.2*", "Revision", "3.1 < AVS 3.2"},
-        {"equal", 3, 2, "PD3.2", "Header", "PD3.x  RMDO 3.2"},
-        {"below31", 3, 0, "PD3.2*", "Revision", "3.0 < AVS 3.2"},
+        {"under", 3, 1, "PD3.2*"},
+        {"equal", 3, 2, "PD3.2"},
+        {"below31", 3, 0, "PD3.2*"},
     };
     for (const Case& c : cases) for (uint8_t rot : {uint8_t(0), uint8_t(3)}) {
         fixture();
@@ -2915,16 +2867,6 @@ static void test_pd_version_answer_against_the_offer() {
             std::string want = c.head;
             for (size_t i = 0; i < n && want.size() + 2 + std::strlen(lines[i].text) <= 26; ++i) want += std::string("  ") + lines[i].text;
             check_text_at(kSmall, k2::runlay::kResBestY, want, kText, kBg, 6);
-        }
-        top(ui, t); press(ui, Button::Ok, t); ui.tick(t); t += 200;
-        CHECK_EQ(ui.charger_test_stage(), 7);
-        press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
-        CHECK_EQ(ui.charger_test_stage(), 8);
-        std::snprintf(name, sizeof name, "pdv_%s_rot%u_detail", c.name, unsigned(rot)); dump_panel(name);
-        if (rot == 0) {
-            constexpr kit::KvLayout kDetail{44, kit::kRowH, 6, nullptr, nullptr, 76, 16, Align::Left};
-            const int y = kit::kv_row_y(kDetail, 4) + kit::row_text_y(kit::kRowH, kSmall.height);
-            check_text_at(kSmall, y, c.row, c.row[0] == '3' && c.row_key[0] == 'R' && c.row_key[1] == 'e' && c.row_key[2] == 'v' ? kCaution : kText, kBg, 76);
         }
     }
 }
@@ -2979,9 +2921,9 @@ static void test_readme_frames() {
             const auto& steps = ui.charger_test_results().steps();
             if (steps.size() < 12 || steps[0].group != ct::Group::Pd) { press(ui, Button::Back, t); continue; }
             shot(ui, "steps", t);
-            press(ui, Button::Plus, t); press(ui, Button::Ok, t); ui.tick(t); t += 200;
-            CHECK_EQ(ui.charger_test_stage(), 8);
-            shot(ui, "detail", t);
+            press(ui, Button::Plus, t); press(ui, Button::Ok, t); ui.tick(t); t += 20;
+            CHECK_EQ(ui.charger_test_stage(), 7);   // the step's toast over its list
+            shot(ui, "toast", t);
             break;
         }
     }
@@ -3026,16 +2968,15 @@ static void ufcs_run(Ui& ui, uint32_t& t, const char* shot = nullptr) {
 static ufcs::Cap ufcs_mode_cap(uint8_t pos, int lo_mv, int hi_mv, int lo_ma, int hi_ma) {
     ufcs::Cap c; c.pos = pos; c.min_mv = lo_mv; c.max_mv = hi_mv; c.min_ma = lo_ma; c.max_ma = hi_ma; return c;
 }
-// The Detail page of the first sampled UFCS step: the "Mode" row (row 4 of the table, value column x92) reads the whole mode.
-static void check_ufcs_detail(Ui& ui, uint32_t& t, std::string_view mode_text, const char* shot) {
+// OK on the first UFCS step: its toast reads the level against its window (the mode's range stays in the remote's results).
+static void check_ufcs_toast(Ui& ui, uint32_t& t, const char* shot) {
     top(ui, t); press(ui, Button::Ok, t); ui.tick(t); t += 200;
     CHECK_EQ(ui.charger_test_stage(), 7);
-    press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
-    CHECK_EQ(ui.charger_test_stage(), 8);
-    constexpr kit::KvLayout kDetail{44, kit::kRowH, 6, nullptr, nullptr, 76, 16, Align::Left};
-    const int y = kit::kv_row_y(kDetail, 4) + kit::row_text_y(kit::kRowH, kSmall.height);
-    check_text_at(kSmall, y, mode_text, kText, kBg, 76);
-    char name[64]; std::snprintf(name, sizeof name, "ufcs_%s_detail", shot); dump_panel(name);
+    settle(ui, t);
+    const std::string said = ok_toast(ui, t);
+    CHECK_EQ(ui.charger_test_stage(), 7);
+    CHECK_EQ(said.find("V in ") != std::string::npos, true);
+    char name[64]; std::snprintf(name, sizeof name, "ufcs_%s_toast", shot); dump_panel(name);
 }
 static void test_ufcs_results_and_detail_show_the_mode_current() {
     { // CUKTECH-like: 5-11 V 3 A and 5-20 V 3 A (one bracket would cover both modes' equal current)
@@ -3053,7 +2994,7 @@ static void test_ufcs_results_and_detail_show_the_mode_current() {
         }
         CHECK_EQ(with_watts >= 3, true);
         dump_panel("ufcs_cuktech_results");
-        check_ufcs_detail(ui, t, "5-20V 1-3A", "cuktech");   // the 5 V baseline is judged in the last mode that reaches 5 V
+        check_ufcs_toast(ui, t, "cuktech");   // the 5 V baseline is judged in the last mode that reaches 5 V
     }
     { // FH22-like: one 5.5-11 V mode at 4 A (44 W)
         ufcs_caps_fixture({ufcs_mode_cap(1, 5500, 11000, 1000, 4000)});
@@ -3063,7 +3004,7 @@ static void test_ufcs_results_and_detail_show_the_mode_current() {
         for (const auto& tk : l.tokens) found |= std::string_view(tk.text).find("11V 44W") != std::string_view::npos;
         CHECK_EQ(found, true);
         dump_panel("ufcs_fh22_results");
-        check_ufcs_detail(ui, t, "5.5-11V 1-4A", "fh22");
+        check_ufcs_toast(ui, t, "fh22");
     }
 }
 // The best line between the counters and the grid (y 51, 16 px, 26 cells): the best passing mode of each protocol family as words
@@ -3326,41 +3267,6 @@ static void test_run_events_follow_the_run() {
     CHECK_EQ(count(Code::Detach) >= 1, true);
     // time stamps never go backwards
     for (size_t i = 1; i < ev.size(); i++) CHECK_EQ(int32_t(ev[i].ms - ev[i - 1].ms) >= 0, true);
-}
-// Detail screen of a step: the stored transition capture shows as a VBUS band with the Accept and trigger marks.
-static void detail_capture(Ui& ui, bool with_capture) {
-    fixture(); two_pdos(); g_stub.request_err = pd::Err::Busy;
-    Ui probe; open(probe); run_to_end(probe);
-    const uint32_t run = probe.charger_test_results().run_id();
-    (void)ui;
-    fixture(); two_pdos(); g_stub.request_err = pd::Err::Busy;
-    g_stub.tc_has_meta = with_capture;
-    g_stub.tc_meta = {};
-    g_stub.tc_meta.run_id = run; g_stub.tc_meta.step = 0xFFFF;
-    g_stub.tc_meta.thumb.lo.fill(128); g_stub.tc_meta.thumb.hi.fill(128);
-    g_stub.tc_meta.thumb.vmax_mv = 9000; g_stub.tc_meta.thumb.accept_col = 40; g_stub.tc_meta.thumb.trig_col = 60;
-}
-static void test_detail_capture() {
-    for (int with = 0; with < 2; ++with) {
-        Ui ui; detail_capture(ui, with);
-        open(ui); run_to_end(ui);
-        CHECK_EQ(ui.charger_test_stage(), 6);                 // Results
-        top(ui);                                              // line 0 is a unit (the grid has no section rows)
-        press(ui, Button::Ok, 9100); press(ui, Button::Ok, 9100);   // first group -> its first step
-        CHECK_EQ(ui.charger_test_stage(), 8);                 // Detail
-        ui.tick(9200); settle(ui, 9200);
-        const Rect box = compute_layout(orientation_for(0).edge, kSlotCenters, kSlotLens, kPanelThickness).twin_content;
-        auto px = [&](int x, int y) { return g_panel[(box.y + y) * LCD_WIDTH + box.x + x]; };
-        CHECK_EQ(box.w, kTwinContentW); CHECK_EQ(box.h, 240);
-        if (with) {
-            CHECK_EQ(px(6 + 20, 167 + 12), kVolt);            // the band at 128/255 of 9 V
-            CHECK_EQ(px(6 + 40 * 2, 167 + 0), kCaution);      // the Accept mark, above the band
-            CHECK_EQ(px(6 + 60 * 2, 167 + 0), kError);        // the trigger mark
-        } else {
-            CHECK_EQ(px(6 + 20, 167 + 12), kBg);
-            CHECK_EQ(px(6 + 40 * 2, 167 + 0), kBg);
-        }
-    }
 }
 // START's wait never blocks: the confirming OK returns into Waiting, the main loop's ticks carry the wait, and BACK / OK
 // (a key, or the remote's press) cancel it with the Rd released. The wait is the LAST stage: when the charger is up the run
@@ -7016,9 +6922,9 @@ static void test_vooc_family_silent_reads_no_answer() {
         press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
         CHECK_EQ(ui.charger_test_stage(), 7);
         std::snprintf(name, sizeof name, "vooc_silent_rot%u_steps", unsigned(rot)); dump_panel(name);
-        press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
-        CHECK_EQ(ui.charger_test_stage(), 8);
-        std::snprintf(name, sizeof name, "vooc_silent_rot%u_detail", unsigned(rot)); dump_panel(name);
+        press(ui, Button::Ok, t); ui.tick(t); t += 20;
+        CHECK_EQ(ui.charger_test_stage(), 7);   // the step's toast, no Detail page
+        std::snprintf(name, sizeof name, "vooc_silent_rot%u_toast", unsigned(rot)); dump_panel(name);
     }
 }
 // A charger with no vivo protocol: the 5 V request gets no frame (NoResponse). Every VIVO row is a skip ("no reply"), not a fail; the
@@ -7068,9 +6974,9 @@ static void test_silent_vivo_reads_no_reply_not_a_fail() {
         press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
         CHECK_EQ(ui.charger_test_stage(), 7);
         std::snprintf(name, sizeof name, "vivo_none_rot%u_steps", unsigned(rot)); dump_panel(name);
-        press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
-        CHECK_EQ(ui.charger_test_stage(), 8);
-        std::snprintf(name, sizeof name, "vivo_none_rot%u_detail", unsigned(rot)); dump_panel(name);
+        press(ui, Button::Ok, t); ui.tick(t); t += 20;
+        CHECK_EQ(ui.charger_test_stage(), 7);   // the step's toast, no Detail page
+        std::snprintf(name, sizeof name, "vivo_none_rot%u_toast", unsigned(rot)); dump_panel(name);
     }
 }
 // A PD-only charger: QC2 (with its Class B rows), QC3 and UFCS get no first handshake. Each unit is a skip ("no reply") at once: the
@@ -7162,16 +7068,18 @@ static void test_open_dpdm_lines_read_one_cause() {
         CHECK_EQ(open_rows >= 5, true);
         CHECK_EQ(other, 0u);
         CHECK_EQ(int(ui.charger_test_results().evidence().dpdm), int(ct::Lines::Open));
-        // the Results fold says it in one word, and the focused word's footer names both causes
-        unsigned n = 0;
-        bool footer = false;
-        for (; n < 12 && !footer; ++n) { footer = view_says(ui, "Open: flip or data cable"); if (!footer) { press(ui, Button::Plus, t); ui.tick(t += 100); settle(ui, t); } }
-        CHECK_EQ(footer, true);
-        if (rot == 0) CHECK_EQ(footer_shows("Open: flip or data cable", kCaution), true);   // the pill helper draws the unrotated toast rect only
+        // the Results fold says it in one word; a step's toast names both causes
         char name[64];
         std::snprintf(name, sizeof name, "dpdm_open_rot%u", unsigned(rot)); dump_panel(name);
-        press(ui, Button::Ok, t); ui.tick(t += 100); settle(ui, t);   // the rows behind the word: the unit's reason cell
-        std::snprintf(name, sizeof name, "dpdm_open_rows_rot%u", unsigned(rot)); dump_panel(name);
+        bool open_toast = false;   // the rows behind the word: OK on one names both causes
+        for (int n = 0; n < 12 && !open_toast; ++n) {
+            top(ui, t); move(ui, unsigned(n), t); press(ui, Button::Ok, t); ui.tick(t += 100); settle(ui, t);
+            if (ui.charger_test_stage() != 7) continue;
+            open_toast = ok_toast(ui, t) == "Open: flip or data cable";
+            if (open_toast) { std::snprintf(name, sizeof name, "dpdm_open_rows_rot%u", unsigned(rot)); dump_panel(name); }
+            press(ui, Button::Back, t); ui.tick(t += 100); settle(ui, t);
+        }
+        CHECK_EQ(open_toast, true);
     }
     {   // a PD source: the same reading gives no cause, the units keep their plain no-reply skips
         Ui ui; uint32_t t;
@@ -7217,9 +7125,9 @@ static void test_vooc_family_results_read_watts_levels() {
             CHECK_EQ(ui.charger_test_stage(), 7);
             CHECK_EQ(ui.list_state().count >= 3, true);   // the three detection steps (VOOC, SVOOC, SVOOC65)
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_steps", lv, unsigned(rot)); dump_panel(name);
-            press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
-            CHECK_EQ(ui.charger_test_stage(), 8);
-            std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_detail", lv, unsigned(rot)); dump_panel(name);
+            press(ui, Button::Ok, t); ui.tick(t); t += 20;
+            CHECK_EQ(ui.charger_test_stage(), 7);   // the step's toast, no Detail page
+            std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_toast", lv, unsigned(rot)); dump_panel(name);
         }
 }
 
@@ -7252,7 +7160,7 @@ static void test_oppo_test_results_line() {
 
 // The Xiaomi (SVID 0x2717) unit on the three hardware cases and a source without the SVID: a PD-only run on the list the source
 // re-announced after the chain (the sink's trace keeps the list from before it). K2_DUMP=dir writes dir/k2_mi_<case>_rot<r>.panel
-// (the Results grid, scrolled to the Xiaomi row) and k2_mi_<case>_steps / _detail (the row's Steps and its first mode's Detail).
+// (the Results grid, scrolled to the Xiaomi row) and k2_mi_<case>_steps / _toast (the row's Steps and its first mode's toast).
 struct MiCase { const char* name; std::array<uint32_t, 7> before, after; uint8_t n; bool svid, authed; uint8_t finish, modes; uint16_t cable_ma = 5000; };
 static const MiCase kMiCases[] = {
     {"bank", {0x0201912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC323C, 0xC1903228},
@@ -7364,14 +7272,13 @@ static void test_xiaomi_unit_scenes() {
             for (int k = 0; k < line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
             char name[48]; std::snprintf(name, sizeof name, "mi_%s_rot%u", c.name, unsigned(rot));
             dump_screen(name);
-            if (line >= 0) {   // the row's Steps and its first mode's Detail, every rotation
+            if (line >= 0) {   // the row's Steps and its first mode's toast, every rotation
                 press(ui, Button::Ok); ui.tick(t += 100); calm();
                 std::snprintf(name, sizeof name, "mi_%s_steps_rot%u", c.name, unsigned(rot)); dump_screen(name);
                 if (ui.charger_test_stage() == 7) {
                     if (ui.list_state().count > 1) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
                     press(ui, Button::Ok); ui.tick(t += 100); calm();
-                    std::snprintf(name, sizeof name, "mi_%s_detail_rot%u", c.name, unsigned(rot)); dump_screen(name);
-                    press(ui, Button::Back); ui.tick(t += 100); calm();
+                    std::snprintf(name, sizeof name, "mi_%s_toast_rot%u", c.name, unsigned(rot)); dump_screen(name);
                 }
                 press(ui, Button::Back); ui.tick(t += 100); calm();
             }
@@ -7630,8 +7537,8 @@ static void test_start_warns_when_the_list_changed() {
     CHECK_EQ(ui.list_state().count, 2);
     CHECK_EQ(ui.charger_test_cursor(), 0);
     ui.tick(t + 100); settle(ui, t + 100);
-    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
-    check_row_text(1, "Cancel", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
+    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, k2::runlay::kListWarnRowsY, kit::text_x(false));   // under the hint line
+    check_row_text(1, "Cancel", kText, kBg, -1, 150, k2::runlay::kListWarnRowsY, kit::text_x(false));
     dump_screen("list_warn");
     for (int rot = 1; rot < 4; rot++) {   // the other three rotations (K2_DUMP renders)
         ui.set_rotation(uint8_t(rot), t + 110); settle(ui, t + 110);
@@ -7864,7 +7771,6 @@ int main() {
     test_results_update_matches_forced();
     test_transition_capture_hooks();
     test_run_events_follow_the_run();
-    test_detail_capture();
     test_start_wait_is_not_blocking();
     test_start_presents_rd();
     test_selection_and_focus_rendering();
@@ -7875,7 +7781,8 @@ int main() {
     test_results_cells_are_flat_fills();
     test_a_capped_range_reads_amber_and_says_how_far_it_got();
     test_a_pass_or_a_skip_reads_as_placeholders();
-    test_epr_fail_reasons_fit_the_detail_page();
+    test_step_toast_window_agrees_with_the_word();
+    test_epr_fail_reasons_fit_the_step_toast();
     test_toasts_time_out();
     test_steps_rows_show_whole_labels();
     test_setup_lists_dim_at_ends();
@@ -7899,7 +7806,6 @@ int main() {
     test_a_voltage_fold_reads_as_a_caution();
     test_a_step_walk_miss_reads_as_a_caution();
     test_a_transition_flag_reads_as_a_caution();
-    test_a_failed_sweep_footer_never_reads_as_reached();
     test_a_sweep_off_by_more_than_100mv_reads_as_a_caution();
     test_sweep_log_line_has_no_literal_format_bug();
     test_state_change_log_keeps_the_full_state_name_in_the_format();

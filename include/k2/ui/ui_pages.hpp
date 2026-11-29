@@ -190,7 +190,7 @@ void cable_row_text(int index, bool online, int32_t vbus_mv, int32_t ibus_ma, co
 // The same five rows in Kelvin mode: live V/A, POS and GND legs, sense status, total, grade.
 void cable_kelvin_row_text(int index, bool online, int32_t vbus_mv, int32_t ibus_ma,
                            const std::optional<cable_r::Kelvin> &k, StrBuf<24> &out);
-// Saved-cable table values (host-tested): row 0 the name, then VID/PID, XID, PD, ID VDO, Cable VDO, Rating.
+// Saved-cable table values (host-tested): row 0 the name, then VID:PID, Vendor, PD, Rating, Type, Speed.
 inline constexpr int kEmDetailRows = 7;
 void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out);
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &out);   // MCU die temp: "MCU37C" / "MCU --"
@@ -392,7 +392,7 @@ public:
     bool avs_sweep_on() const { return options_.avs_sweep; }
     void set_avs_sweep(bool on) { options_.avs_sweep = on; }
     charger_test::Level level() const { return options_.level; }
-    // Settings > Sweep depth: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
+    // Settings > Sweep resolution: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
     ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
     void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
     void set_level(charger_test::Level l);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
@@ -575,7 +575,7 @@ private:
     uint32_t preset_key_ K2_BSS_INIT(0);
     uint32_t run_t0_ K2_BSS_INIT(0);                  // when the run entered Running (the m:ss on screen)
     StrBuf<32> message_;
-    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ = -1, detail_index_ K2_BSS_INIT(0), detail_row_ K2_BSS_INIT(0);
+    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ = -1;
     // The Steps page opened from a PD Results line lists the steps behind that line's chips, a folded row ("Skipped") its units and
     // the PD steps no chip shows (result_line_, result_layout::line_has), the Xiaomi row its hunt steps (picked():
     // result_layout::row_has on this copy of the row); any other row lists its protocol family (result_family_, -1 = all).
@@ -749,7 +749,6 @@ private:
     [[gnu::noinline]] void paint_waiting(uint32_t now);
     [[gnu::noinline]] void paint_running(uint32_t now);
     [[gnu::noinline]] void paint_results();
-    [[gnu::noinline]] void paint_detail();
     [[gnu::noinline]] void paint_resume();
     [[gnu::noinline]] void paint_hero(bool full, int16_t x, int16_t y, uint8_t chars, int32_t vbus_mv, uint16_t color);
     // Running (run_layout.hpp): the rules, the bar, the ladder and the cells grid on the right column, every item dirty.
@@ -768,7 +767,6 @@ private:
     // Build the grid's layout and lines into layout_ / lines_. Results: once per entry of the stage, from the stored run and
     // the frozen facts. Running: the light layout of the plan, only when the runner's revision or step changed (grid_key_).
     [[gnu::noinline]] void build_grid(bool running_grid, bool note_cuts = false);
-    [[gnu::noinline]] void draw_capture(const k2::transcap::Meta&);   // VBUS thumbnail of the step's stored transition capture
     int last_row() const;          // the last row the cursor may rest on
     int row_count() const;
     [[gnu::noinline]] result_layout::LinePick pick_line(int line) const;   // what a Results PD line opens (all zero: not a PD line)
@@ -812,7 +810,6 @@ private:
     int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)
     GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
     uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
-    uint8_t detail_step_ = 0;
     bool laid_ = false;                   // the stage's static part is on screen
     // Running's ladder (kit::Ladder) and what chose its scale: the row it zooms on, and a walk's measured base it was checked against.
     kit::Ladder ladder_;
@@ -1394,7 +1391,7 @@ public:
     static constexpr int kScreenshotRows = K2_SCREENSHOT ? 1 : 0;
     static constexpr int kRows = 14 + kScreenshotRows;
     static constexpr int kUnitsRow = 6 + kScreenshotRows;   // Huawei/Samsung: FCP, SCP, AFC in the charger test
-    static constexpr int kSweepRow = 7 + kScreenshotRows;   // Sweep depth of the deep sweeps
+    static constexpr int kSweepRow = 7 + kScreenshotRows;   // Sweep resolution of the deep sweeps
     static constexpr int kHomeBoxesRow = 9 + kScreenshotRows;
     static constexpr int kDisplayRow = 10 + kScreenshotRows;
     static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
@@ -1409,7 +1406,7 @@ private:
     Elem foot_, id_, line_;
     uint8_t static_step_ = 0;
     uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
-    uint8_t sweep_depth_ = 1;             // Sweep depth: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
+    uint8_t sweep_depth_ = 1;             // Sweep resolution: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
     uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read: a remote write re-reads them
     void sync_stored();                   // re-reads them after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once

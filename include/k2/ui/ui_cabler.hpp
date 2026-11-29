@@ -26,7 +26,7 @@ struct CrView {
     StrBuf<8> number;            // "110", "1.25", "12.3"
     const char *unit = "";       // "m\xCE\xA9" or "\xCE\xA9"
     cable_r::Grade grade = cable_r::Grade::Waiting;
-    const char *grade_pill = ""; // at most 5 characters
+    const char *grade_pill = ""; // FAIR / POOR badges (5 chars), "excellent" / "good" plain words (9)
     StrBuf<28> detail;           // "0.33V drop, 1.0W lost"
     StrBuf<24> foot;
     CrTone foot_tone = CrTone::Dim;

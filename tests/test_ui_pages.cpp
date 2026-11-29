@@ -723,20 +723,14 @@ static void test_spoof_external_identity() {
     g_stub = StubState();
 }
 
-static void test_spoof_text() {
-    StrBuf<24> c;
-    spoof_counts_text(4, 3, c);
-    CHECK_STR(std::string(c.view()).c_str(), "4 / 3");
-}
-
 static void test_em_row_text() {
     const std::uint32_t v[5] = {0xFF00A041, 0x1C00203C, 0x00000123, 0x00010000, 0x00082052};
     emlib::Entry r;
     r.rec = emrec::make(v, 2);
     const char nm[] = "Apple-USB4-240W";
     for (std::size_t i = 0; i < sizeof nm; i++) r.name[i] = nm[i];
-    static const char *const kWant[kEmDetailRows] = {"Apple-USB4-240W", "203C 0001", "00000123", "3.x", "1C00203C",
-                                                      "00082052", "5A 20V"};
+    static const char *const kWant[kEmDetailRows] = {"Apple-USB4-240W", "203C:0001", "n/a", "3.x", "5A 20V", "passive",
+                                                      "3.2 Gen2 10G"};   // the raw words are the shell's
     for (int i = 0; i < kEmDetailRows; i++) {
         StrBuf<24> s;
         em_detail_value(i, r, s);
@@ -3651,7 +3645,6 @@ int main() {
     test_saved_cables_stop_at_ends();
     test_spoof_tool();
     test_spoof_external_identity();
-    test_spoof_text();
     test_em_row_text();
     test_inline_gates_emarker_scan();
     test_emarker_mode_by_link();

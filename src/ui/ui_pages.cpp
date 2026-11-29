@@ -19,6 +19,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/pd/pd_emarker_plan.hpp"
+#include "k2/pd/pd_tabs.hpp"
 #include <algorithm>
 #include <cstring>
 #include <string_view>
@@ -419,7 +420,7 @@ namespace {
 // e-marker icon instead of a key.
 constexpr kit::KvLayout kEmKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 104, 14, Align::Left};
 constexpr kit::KvLayout kEmNameKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, kit::kTextX, 24, Align::Left};
-constexpr const char *kEmKey[kEmDetailRows] = {"", K2_P("VID/PID"), "XID", "PD", K2_P("ID VDO"), K2_P("Cable VDO"), K2_P("Rating")};
+constexpr const char *kEmKey[kEmDetailRows] = {"", K2_P("VID:PID"), K2_P("Vendor"), "PD", K2_P("Rating"), "Type", K2_P("Speed")};
 static_assert(all_fit_p(kEmKey, kLabelAdv, 104 - kit::kTextX - 4), "a saved-cable key is wider than its column");
 static_assert(kit::kBodyY + kEmDetailRows * kit::kRowH < kFooterY, "the saved-cable table reaches the footer");
 constexpr int16_t kEmConfirmY = kit::kBodyY + kit::kAlertH + 10;   // first line under the delete band
@@ -556,20 +557,33 @@ void EmarkerPage::refresh_lib() {
     for (uint8_t &i : name_idx_) i = 0xFF;
 }
 
-// What the Detail table shows on row `i` (0 = the name): the saved cable's own record, decoded.
+// What the Detail table shows on row `i` (0 = the name): the saved cable's own record, decoded. The raw words (XID, ID and
+// cable VDOs) are the shell's (k2_remote em-lib get).
 void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
     const emrec::Record &rec = ent.rec;
-    const uint32_t id = emrec::vdo(rec, 1), cert = emrec::vdo(rec, 2), prod = emrec::vdo(rec, 3), cab = emrec::vdo(rec, 4);
+    const uint32_t id = emrec::vdo(rec, 1), prod = emrec::vdo(rec, 3), cab = emrec::vdo(rec, 4);
     switch (index) {
     case 0: out.put(ent.name.data()); break;
-    case 1: out.put_hex(id & 0xFFFF, 4).put_char(' ').put_hex(prod >> 16, 4); break;
-    case 2: out.put_hex(cert, 8); break;
+    case 1: out.put_hex(id & 0xFFFF, 4).put_char(':').put_hex(prod >> 16, 4); break;
+    case 2: {
+        const pd::VendorName vn = pd::vendor_find(static_cast<uint16_t>(id & 0xFFFF));
+        out.put(vn.empty() ? K2_P("n/a") : vn.c_str());
+        break;
+    }
     case 3: out.put(rec[0x14] == 1 ? "2.0" : "3.x"); break;
-    case 4: out.put_hex(id, 8); break;
-    case 5: out.put_hex(cab, 8); break;
-    default: {   // cable VDO 1: bits 6:5 current (1 = 3 A, 2 = 5 A), bits 10:9 max VBUS (20/30/40/50 V)
+    case 4: {   // cable VDO 1: bits 6:5 current (1 = 3 A, 2 = 5 A), bits 10:9 max VBUS (20/30/40/50 V)
         const uint32_t cur = (cab >> 5) & 3, volt = (cab >> 9) & 3;
         out.put(cur == 2 ? "5A " : cur == 1 ? "3A " : "?A ").put_u32(20 + 10 * volt).put("V");
+        break;
+    }
+    default: {   // 5 Type, 6 Speed: the record parsed as the e-marker it copied
+        std::array<uint8_t, 6 * 4> raw{};
+        for (unsigned i = 0; i < 5; i++)
+            for (unsigned b = 0; b < 4; b++) raw[4 * i + b] = static_cast<uint8_t>(emrec::vdo(rec, i) >> (8 * b));
+        const pd::Emarker em = pd::parse_emarker(raw, 5);
+        if (index == 5) { out.put(em.is_active ? K2_P("active") : K2_P("passive")); break; }
+        char sp[20];
+        out.put(std::string_view(sp, pdtabs::speed_short(sp, em.speed_str ? em.speed_str : "")));   // k2-plain: empty
         break;
     }
     }
@@ -1567,6 +1581,7 @@ constexpr kit::KvLayout kCrKv{kit::kBodyY, kit::kRowH, kit::kMarkX, &kLabelFont,
 constexpr int16_t kCrResY = kit::kBodyY + kCrRows * kit::kRowH + 1;   // under the table's closing rule
 constexpr int16_t kCrResH = kFooterY - kCrResY;
 constexpr int16_t kCrNumX = 8, kCrBadgeX = 150, kCrBadgeW = kit::kTailX - kCrBadgeX, kCrBadgeH = 28;
+static_assert(kCrBadgeX + 9 * static_cast<int>(kLabelAdv) <= kTwinContentW, "the plain grade word \"excellent\" runs off the body");
 constexpr int16_t kCrSegX[3] = {8, 76, 144}, kCrSegW = 66, kCrSegH = 6;   // grade scale: flat segments, the held one lit
 
 uint16_t cr_color(CrTone t) {
@@ -1629,9 +1644,10 @@ void CableRPage::paint_result(const CrView &v) {
         gfx_fill(c, kCrBadgeX, by, kCrBadgeW, kCrBadgeH, kCaution);
         gfx_text(c, kSmall, static_cast<int16_t>(kCrBadgeX + (kCrBadgeW - text_width(kSmall, v.grade_pill)) / 2),
                  static_cast<int16_t>(by + (kCrBadgeH - kSmall.height) / 2), v.grade_pill, kBg, kCaution);
-    } else {
-        kit::draw_verdict(c, kCrBadgeX, by, kCrBadgeW, kCrBadgeH,
-                          v.grade == cable_r::Grade::Poor ? kit::Verdict::Fail : kit::Verdict::Pass, v.grade_pill, kBg);
+    } else if (v.grade == cable_r::Grade::Poor) {
+        kit::draw_verdict(c, kCrBadgeX, by, kCrBadgeW, kCrBadgeH, kit::Verdict::Fail, v.grade_pill, kBg);
+    } else {   // excellent / good: a normal state, a plain dim word (pills only for exceptions)
+        gfx_text(c, kLabelFont, kCrBadgeX, static_cast<int16_t>(by + (kCrBadgeH - kLabelFont.height) / 2), v.grade_pill, kDim, kBg);
     }
     const int lit = v.grade == cable_r::Grade::Poor ? 2 : v.grade == cable_r::Grade::Fair ? 1 : 0;
     const uint16_t segc[3] = {kOk, kCaution, kError};
@@ -2005,14 +2021,14 @@ void TriggerPage::paint_main(uint32_t now_ms) {
             footer = K2_P("Choose offered voltage");
         }
     } else if (stage == trig::Stage::Review) {
-        footer = model_.needs_confirm() ? (model_.armed() ? K2_P("Above 5V! Send again") : K2_P("Above 5V: send twice")) : K2_P("Ready to send");
+        footer = nullptr;   // the SEND cell says it all: "Above 5V: other port empty", then CONFIRM "Send again: 12.00V"
     } else {
         footer = run() == trig::Run::Negotiating ? K2_P("Requesting the voltage") : K2_P("VBUS 10s trace, 0-20V");
     }
     const bool unsafe = cleanup && release == trig::Release::State::Unsafe;
     const bool error = unsafe || refused_ != fc::Fail::None || !model_.available();
     const bool caution = cleanup || (model_.needs_confirm() && (stage == trig::Stage::Review || live));
-    if (error || (caution && stage != trig::Stage::Live))
+    if (footer && (error || (caution && stage != trig::Stage::Live)))
         ctx_.toast.show(error ? FooterTone::Error : FooterTone::Caution, footer, ctx_.now);
 }
 
@@ -2332,7 +2348,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 #if K2_SCREENSHOT
         K2_P("Screenshot"),
 #endif
-        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep depth"), K2_P("Long Back"), K2_P("Home boxes"), K2_P("Display"), K2_P("System state"), K2_P("Memory"), K2_P("Boot info")};
+        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep resolution"), K2_P("Long Back"), K2_P("Home boxes"), K2_P("Display"), K2_P("System state"), K2_P("Memory"), K2_P("Boot info")};
     static constexpr const char *kPresets[smoothing::kPresetCount] = {"Off", "Low", K2_P("Medium"), "High"};
     static constexpr const char *kPresetNotes[smoothing::kPresetCount] = {K2_P("Raw readings"), K2_P("Light calming"), K2_P("Balanced"), K2_P("Steady, slower")};
     // charger_test::Level order (Medium 0, Light 1, Deep 2): the charger test's default level and what it runs.
@@ -2346,8 +2362,8 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 #endif
     };
     // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
-    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV, quickest"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS, slowest")};
-    static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep depth note is wider than the row note");
+    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};
+    static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep resolution note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     strpack::assign_sv(out.text, kTitles[i]);
     auto set_toggle = [&](bool on, std::string_view on_note, std::string_view off_note) {
@@ -2364,7 +2380,6 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
         break;
     case SettingRow::Autorotate:
         out.tail = self->ctx_.ui->rotation_locked() ? K2_PSV("Locked") : "Auto"sv;
-        out.note = self->ctx_.ui->rotation_locked() ? K2_PSV("Fixed orientation") : K2_PSV("Follows gravity");
         break;
     case SettingRow::RotateButtons:
         set_toggle(self->ctx_.ui->rotate_buttons(), K2_PSV("Follow the display"), K2_PSV("Physical keys"));
@@ -2401,27 +2416,12 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     }
     case SettingRow::LongBack:   // the ring view's long Back target (ring::view_key)
         strpack::assign_sv(out.tail, ring::name(ring::sanitize_target(self->ctx_.keep.long_back)));
-        out.note = K2_PSV("Where Long Back jumps");
-        break;
-    case SettingRow::HomeBoxes:
-        out.chevron = true;
-        out.note = K2_PSV("Configure 3 Home info boxes");
         break;
     case SettingRow::Display:
         out.tail = {self->display_tail_, uidisp::format_summary(self->display_tail_, idle_hw::config())};
-        out.note = K2_PSV("Brightness, dim, screen off");
         break;
-    case SettingRow::SystemState:
+    default:   // HomeBoxes, SystemState, Memory, BootInfo: drill-ins, the name says it (no explainer notes, user 2026-11-29)
         out.chevron = true;
-        out.note = K2_PSV("meter, USB, FUSB302, MCU");
-        break;
-    case SettingRow::Memory:
-        out.chevron = true;
-        out.note = K2_PSV("stacks, RAM, flash, files");
-        break;
-    default:   // SettingRow::BootInfo
-        out.chevron = true;
-        out.note = K2_PSV("this boot's log as a QR code");
         break;
     }
 }
@@ -2550,14 +2550,13 @@ void AutorotatePage::draw_static() {
     foot_.invalidate();
 }
 
-// The active choice carries the radio dot; the focused row says what it does.
+// The active choice carries the radio dot; no note: the names say it.
 void AutorotatePage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     static constexpr const char *kNames[5] = {"Auto", K2_P("Manual 0 deg"), K2_P("Manual 90 deg"), K2_P("Manual 180 deg"), K2_P("Manual 270 deg")};
     const auto *self = static_cast<const AutorotatePage *>(ctx);
     out.marker = kit::Marker::Radio;
     out.state = rotation_choice(*self->ctx_.ui) == i ? 1 : 0;
     strpack::assign_sv(out.text, kNames[i]);
-    out.note = i == 0 ? K2_PSV("Follows gravity") : K2_PSV("Fixed orientation");
 }
 
 void AutorotatePage::update(uint32_t) {
@@ -2712,7 +2711,6 @@ void DisplayPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     if (i == 0) {
         out.tail = {t, uidisp::format_percent(buf, c.brightness)};
         out.tail_color = self->view_ == View::Adjust ? kFocus : kDim;
-        out.note = self->view_ == View::Adjust ? K2_PSV("Changes live") : K2_PSV("Backlight level");
     } else {
         out.tail = {t, uidisp::format_span(buf, i == 1 ? c.dim_after_s : c.off_after_s, false)};
         out.note = i == 1 ? K2_PSV("Dims the backlight") : K2_PSV("Only with nothing plugged in");

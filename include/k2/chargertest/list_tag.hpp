@@ -76,6 +76,7 @@ bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w);
 // "45W now, 65W last time" (power changed), else "List differs from last"; the length. `cap` >= kWarnChars + 1.
 std::size_t warn_head(const ListWarn& w, char* out, std::size_t cap);
 // "20V 3A -> 20V 2.25A", or the new PDO alone when the pair would not fit; " +N" for the changes after the first when it fits.
-std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap);
+std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap);   // bytes; the arrow takes 3 bytes for one cell (kWarnBytes)
+inline constexpr std::size_t kWarnBytes = kWarnChars + 2;
 
 }  // namespace k2::report_card

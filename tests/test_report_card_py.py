@@ -470,3 +470,14 @@ def test_v5_payloads_have_no_ufcs_modes():
     assert "ufcs" not in report_card.decode(bytes(rec))
     rec.extend(b"\x12\x34\x56\0\0\0\0\0\0\0\0\0")
     assert "ufcs" not in report_card.decode(bytes(rec))
+
+
+def test_title_matches_the_k2():
+    # ui_cards.cpp cards_title_text: the user's name; else the auto name or the vendor / ids, the PDP and the card number
+    assert report_card.title({"no": 3, "name": "", "vid": 0x0B05, "pid": 0x1234, "brand": "ASUS", "pdp_w": 100}) == "ASUS 100W N3"
+    assert report_card.title({"no": 3, "name": "VID 0B05 65W", "name_auto": True, "vid": 0x0B05, "pid": 0x1234, "pdp_w": 65}) == "0B05:1234 65W N3"
+    assert report_card.title({"no": 12, "name": "Baseus 65W", "name_auto": True}) == "Baseus 65W N12"
+    assert report_card.title({"no": 1, "name": "", "vid": 0, "pid": 0}) == "Charger N1"
+    assert report_card.title({"no": 1, "name": "Mine"}) == "Mine"
+    for vid, want in ((0x291A, "ANKER 100W N3"), (0x2B01, "ZIMI 100W N3")):   # the brand decode() sets, as test_ui_cards.cpp test_text
+        assert report_card.title({"no": 3, "name": "", "vid": vid, "pid": 1, "brand": report_card.BRANDS[vid], "pdp_w": 100}) == want

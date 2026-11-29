@@ -218,11 +218,11 @@ void footer_error_clear() { g_footer_error = false; }
 
 namespace {
 // The pill itself; `erase` first clears the band either side of it (a footer line repaints over its previous pill).
-void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool erase K2_TRUNC_DEF) {
-    const int16_t py = static_cast<int16_t>(s.h - kToastH - kToastMarginBottom);
+void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool erase, bool top K2_TRUNC_DEF) {
+    const int16_t py = top ? kToastTopY : static_cast<int16_t>(s.h - kToastH - kToastMarginBottom);
     const int16_t eh = ContentViewport::scaled() ? static_cast<int16_t>(s.h - py) : kToastH;   // see erase_toast
     if (text.empty() || s.w < 32 || s.h < kToastH + kToastMarginBottom) {
-        if (erase && py >= 0) erase_toast(s);
+        if (erase && py >= 0) erase_toast(s, top);
         return;
     }
     if (tone == FooterTone::Error) g_footer_error = true;
@@ -248,7 +248,11 @@ void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool e
 }
 }  // namespace
 
-int16_t erase_toast(const Surface &s) {
+int16_t erase_toast(const Surface &s, bool top) {
+    if (top) {
+        gfx_fill(s, 0, 0, s.w, static_cast<int16_t>(kToastTopY + kToastH + (ContentViewport::scaled() ? kToastMarginBottom : 0)), kBg);
+        return 0;
+    }
     const int16_t py = static_cast<int16_t>(s.h - kToastH - kToastMarginBottom);
     gfx_fill(s, 0, py, s.w, ContentViewport::scaled() ? static_cast<int16_t>(s.h - py) : kToastH, kBg);
     return py;
@@ -257,16 +261,27 @@ int16_t erase_toast(const Surface &s) {
 // A page's status line: the toast pill, repainted over its own previous pill (the band beside it is the page ground).
 K2_HOT void draw_footer(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
     g_footer_error = tone == FooterTone::Error;
-    toast_pill(s, tone, text, true K2_TRUNC_ARG);
+    toast_pill(s, tone, text, true, false K2_TRUNC_ARG);
 }
 
-K2_HOT void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
+void draw_toast_at(const Surface &s, FooterTone tone, std::string_view text, bool top K2_TRUNC_DEF) {
     paint::meter.watch_record();   // the pill's panel rectangle: Ui::pump_paint re-raises it only after a paint that crossed it
     if (s.x && ContentViewport::stretched()) {
         ContentViewport::Pause panel_space;
-        toast_pill(s, tone, text, false K2_TRUNC_ARG);
+        toast_pill(s, tone, text, false, top K2_TRUNC_ARG);
     } else {
-        toast_pill(s, tone, text, false K2_TRUNC_ARG);
+        toast_pill(s, tone, text, false, top K2_TRUNC_ARG);
+    }
+    paint::meter.watch_set();
+}
+
+K2_HOT void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
+    paint::meter.watch_record();
+    if (s.x && ContentViewport::stretched()) {
+        ContentViewport::Pause panel_space;
+        toast_pill(s, tone, text, false, false K2_TRUNC_ARG);
+    } else {
+        toast_pill(s, tone, text, false, false K2_TRUNC_ARG);
     }
     paint::meter.watch_set();
 }

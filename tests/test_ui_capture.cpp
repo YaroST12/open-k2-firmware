@@ -379,10 +379,10 @@ static void test_charger_wizard_scenes() {
     for (unsigned i = 0; i < 10; ++i) { now += 100; wizard.tick(now); }
     shot("ct_results", kResults);
     move(1); press(Button::Ok); shot("ct_result_steps", kSteps);   // OK on the second unit line opens its steps
-    press(Button::Ok); shot("ct_result_detail", kDetail);
+    press(Button::Ok); shot("ct_result_toast", kSteps);   // OK on a step: its toast over the list (no Detail page)
     CHECK_EQ(g_stub.requests + g_stub.fc_starts + g_stub.scans + g_stub.lib_saves, 0);
     CHECK_EQ(g_stub.spoof_on, false);
-    wizard.set_rotation(1, now); shot("ct_detail_rot90", kDetail);
+    wizard.set_rotation(1, now); shot("ct_steps_rot90", kSteps);
     wizard.set_rotation(0, now);
     g_stub = old;
 }
@@ -1641,10 +1641,11 @@ int main() {
         int card = 0;
         for (int y = 24; y < 222; y++) for (int x = 0; x < 220; x++) card += g_panel[y * 240 + x] == k2::kSurface;
         CHECK_EQ(card, 0);
-        int ok_cell = 0, scale = 0;   // the excellent grade: green verdict cell right of the figure, first scale segment lit
-        for (int y = 93; y < 121; y++) for (int x = kOx + 150; x < kOx + 198; x++) ok_cell += g_panel[y * 240 + x] == k2::kOkT;
+        int ok_cell = 0, word = 0, scale = 0;   // the excellent grade: a plain dim word right of the figure (no pill), first segment lit
+        for (int y = 93; y < 121; y++) for (int x = kOx + 150; x < kOx + 206; x++) { ok_cell += g_panel[y * 240 + x] == k2::kOkT; word += g_panel[y * 240 + x] == k2::kDim; }
         for (int x = kOx + 8; x < kOx + 74; x++) scale += g_panel[145 * 240 + x] == k2::kOk;
-        CHECK_EQ(ok_cell > 1000, 1);
+        CHECK_EQ(ok_cell, 0);
+        CHECK_EQ(word > 20, 1);
         CHECK_EQ(scale, 66);
         CHECK_EQ(g_panel[145 * 240 + kOx + 100], k2::kRule);
     }

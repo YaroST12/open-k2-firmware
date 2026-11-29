@@ -59,6 +59,7 @@ constexpr int16_t kRowTop[2] = {kInfoRow1Top, kInfoRow2Top};
 // Row 1's diagnosis word (hm::format_diag) and its tag fit between the tag column and the elapsed time.
 static_assert(pd::diag::screen::kLabelChars <= static_cast<std::size_t>(kDiagChars), "the diagnosis word runs into the elapsed time");
 static_assert(hm::kInfoValX + kDiagChars * static_cast<int>(kSmallAdvPx) <= kRoleX, "the diagnosis word overlaps the boot role");
+static_assert(kRoleX + 2 + 6 * static_cast<int>(kLabelAdv) <= 240, "the role word \"inline\" runs off the panel");
 static_assert(hm::kInfoValX + 15 * static_cast<int>(kSmallAdvPx) <= kLinkX - 2, "idle wait text overlaps the PC-link icon");
 static_assert(hm::kInfoValX + hm::kProtoChars * static_cast<int>(kSmallAdvPx) <= kElX, "the protocol value overlaps the elapsed time");
 static_assert(kElX + kElChars * static_cast<int>(kSmallAdvPx) + 2 <= kLinkX && kLinkX + hm::kLinkBox <= hm::kW - 2, "the PC-link icon overlaps the elapsed time or runs off the card");
@@ -1041,7 +1042,8 @@ void HomePage::paint_info(const Frame &f) {
         diag_fill = row1_val_col;
     }
     const uint16_t diag_ink = diag_fill == kError ? kErrInk : kSpotInk;
-    const std::string_view role = m == hm::Mode::NoMeter ? "" : fusb302::self_powered() ? "SNK" : "PAS";
+    // The K2's role in words, dim lower case (a 3-letter code in caps read like a cut "PASS"): sink, or passive inline.
+    const std::string_view role = m == hm::Mode::NoMeter ? "" : fusb302::self_powered() ? "sink" : "inline";   // k2-plain: string_view measured
 
     hm::Item it[13];
     int n = 0;
@@ -1077,7 +1079,7 @@ void HomePage::paint_info(const Frame &f) {
     if (diag_fill != kBg) add(hm::fill(0, static_cast<int16_t>(kRowTop[1] - 1), hm::kW, static_cast<int16_t>(240 - kRowTop[1] + 1), diag_fill));
     add(hm::text(kSmall, hm::kInfoTagX, kRowTop[1], row1_tag, diag_fill != kBg ? diag_ink : row1_tag_col));
     add(hm::text(kSmall, row1_tag.empty() ? hm::kInfoTagX : hm::kInfoValX, kRowTop[1], row1_val, diag_fill != kBg ? diag_ink : row1_val_col));
-    add(hm::text(kLabelFont, kRoleX + 8, static_cast<int16_t>(kRowTop[1] + 3), role, diag_fill != kBg ? diag_ink : kFaint));
+    add(hm::text(kLabelFont, kRoleX + 2, static_cast<int16_t>(kRowTop[1] + 3), role, diag_fill != kBg ? diag_ink : kFaint));
     zone_start[3] = n;
 
     hm::Cell cell;

@@ -58,6 +58,7 @@ static_assert(kLadAxisX * 2 + kLadAxisW == kLadBracketX * 2 + kLadBracketW, "the
 // Results: the counts band (y0..23) and its rule, the best-line row, a 2 px rule, then the grid takes the rest of the body.
 // Resume: the status line (y2..25) and its three rows; Refuse: the alert band at y2, two lines, then the two choices.
 inline constexpr int16_t kResumeY = 2, kResumeRowsY = 30, kRefuseRowsY = 90;
+inline constexpr int16_t kListWarnRowsY = kRefuseRowsY + 18;   // List changed: a dim third line (the hint) above the choices
 inline constexpr int16_t kResBandH = 24, kResBestY = kResBandH + 5, kResRule2Y = kResBestY + 19, kResGridY = kResRule2Y + 2;   // 24, 29, 48, 50
 
 // The families by company, in the run order (the Custom rows and the Steps title).

@@ -487,6 +487,22 @@ def decode(b):
     return card
 
 
+def title(card):
+    """The card's name as the K2 shows it (ui_cards.cpp cards_title_text): the user's name; else the auto name (an old "VID xxxx"
+    one rebuilt), the vendor of the VID or "VVVV:PPPP", and the PDP, then " N<card no>" ("ANKER 100W N3"; "Charger N3" with neither)."""
+    name = card.get("name") or ""
+    if name and not card.get("name_auto"):
+        return name
+    if name and not name.startswith("VID "):
+        base = name
+    else:
+        vid = card.get("vid", 0)
+        base = card.get("brand") or (f"{vid:04X}:{card.get('pid', 0):04X}" if vid not in (0, 0xFFFF) else "")
+        if card.get("pdp_w"):
+            base = f"{base} {card['pdp_w']}W" if base else f"{card['pdp_w']}W"
+    return f"{base or 'Charger'} N{card.get('no', 0)}"
+
+
 def dumps(card):
     """The same compact text the firmware renders (no spaces after , and :)."""
     return json.dumps(card, separators=(",", ":"), ensure_ascii=False)

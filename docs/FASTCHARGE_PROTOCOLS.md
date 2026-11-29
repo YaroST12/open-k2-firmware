@@ -222,8 +222,9 @@ proves the decoder header reaches no pin, register or driver.
   plus the last and mean period.
 - Readout: `k2_remote.py --json fc vooc [--on|--off]` (FC op 4, a sub-op of command 0x32), CDC shell
   `fc vooc [on|off]`, `[VOOC] session N start` / `end` log lines, the Home protocol row `SVOOC 9.0V3.6A` (the measured
-  VBUS and IBUS, not a rating, so no limit bar) and a raw `VOOC 0x82 0x06B raw` row on the Connection page (Sink body,
-  with or without a PD contract). Reply words are printed as hex with no unit: their meaning is a guess.
+  VBUS and IBUS, not a rating, so no limit bar) and a `VOOC live` row on the Connection page (Sink body, with or without
+  a PD contract; `no reply yet` before the first answer). The shell prints the reply words as hex with no unit: their
+  meaning is a guess.
 - Stalled session (found on hardware 2026-11-11, OP15 at high battery): the phone keeps polling and the brick stops
   answering one command, which the summary used to show only as a growing pair count. `Summary::stalled()` is true
   when the trailing run of pairs is one command with a silent reply (`kNoReply` or the word 0x000) at least

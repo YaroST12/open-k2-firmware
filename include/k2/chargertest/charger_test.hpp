@@ -383,6 +383,8 @@ constexpr bool is_mi_mode(const Step& s) { return s.group == Group::Pd && s.hunt
 struct PassBand { int lo = 0, hi = -1; bool centred = true; };
 PassBand pass_band(const Step& s, int from_mv = 0, int prev_mv = 5000);
 bool in_pass_band(const Step& s, int mv, int from_mv = 0, int prev_mv = 5000);
+// A finished row's window, for display: the rail it started from, the wide (unloaded) ceiling a programmable row may have been asked down to.
+PassBand step_band(std::span<const Step> steps, size_t index);
 // Which part of its APDO a sweep row covers: below ctsweep::kSplitMv (the PdLow row) or from it up. The row's mv is its first
 // setpoint until it closes and the setpoint of its peak after; both stay on the row's side of the split.
 constexpr bool sweep_low(const Step& s) { return s.mv && s.mv < ctsweep::kSplitMv; }

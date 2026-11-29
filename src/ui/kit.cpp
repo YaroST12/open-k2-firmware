@@ -653,13 +653,24 @@ CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i,
 
 // Every pixel of the row is streamed once (the row tiles into the label strip, the rule, the volt cells with their gap
 // columns, the bracket band and the closing line), so a repaint needs no erase and costs the row's area, not twice it.
+void draw_overline(const Surface &s, int16_t y, std::string_view text) {
+    const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, text));
+    const Box tb{4, static_cast<int16_t>(y + 2), tw, kLabelFont.height};
+    fill_except(s, {0, y, s.w, kResultHeadH}, &tb, 1, kBg);
+    gfx_text(s, kLabelFont, tb.x, tb.y, text, kDim, kBg);
+    const int16_t rx = static_cast<int16_t>(tb.x + tw + 4);
+    if (s.w - 4 > rx) gfx_fill(s, rx, static_cast<int16_t>(y + 8), static_cast<int16_t>(s.w - 4 - rx), 1, kRule);
+}
+
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus, bool section, int16_t label_w) {
+                     bool focus, bool section, int16_t label_w, std::string_view heading) {
     const int16_t lw = label_w ? label_w : kResultLabelW;
     if (section) {
-        gfx_fill(s, 0, y, s.w, kResultSectionH, kRule);
-        y = static_cast<int16_t>(y + kResultSectionH);
-        h = static_cast<int16_t>(h - kResultSectionH);
+        const int16_t sh = heading.empty() ? kResultSectionH : kResultHeadH;
+        if (heading.empty()) gfx_fill(s, 0, y, s.w, kResultSectionH, kRule);
+        else draw_overline(s, y, heading);
+        y = static_cast<int16_t>(y + sh);
+        h = static_cast<int16_t>(h - sh);
     }
     const int16_t body = static_cast<int16_t>(h - 1);   // the last line stays kBg: rows never touch
     gfx_fill(s, 0, static_cast<int16_t>(y + body), s.w, 1, kBg);
@@ -717,6 +728,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
 void ResultGrid::invalidate() {
     for (bool &v : valid_) v = false;
     end_y_ = -1;
+    head_sig_ = 0;
 }
 
 namespace {
@@ -726,6 +738,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
                                          (with_cur ? static_cast<uint32_t>(h) << 20 : 0u));
     k = mix_u32(k, static_cast<uint32_t>(r.label_w));
     k = mix(k, r.label);
+    if (r.section) k = mix(k, r.heading);
     for (int i = 0; i < r.n; i++) {
         k = mix(k, r.cells[i].label);
         k = mix_u32(k, r.cells[i].sweep);   // the mark moves the label: a new shape
@@ -752,7 +765,7 @@ uint16_t row_verdicts(const ResultRowSpec &r) {
 int16_t verdict_part_h(const ResultRowSpec &r, int16_t h) {
     bool two = false;
     for (int i = 0; i < r.n; i++) two = two || !r.cells[i].current.empty();
-    return two ? 24 : static_cast<int16_t>(h - (r.section ? kResultSectionH : 0) - 1);
+    return two ? 24 : static_cast<int16_t>(h - result_section_h(r) - 1);
 }
 // The pixels painted over the cell area by the Skip cells' strikes and the Running cell's dot; `only` is a bit per cell
 // (the changed ones in a verdict-only repaint), ~0 for the whole row.
@@ -782,7 +795,8 @@ int16_t grid_row(ResultGrid::RowFn fn, void *ctx, int first, int i, ResultRowSpe
 }  // namespace
 
 void ResultGrid::invalidate_from(int16_t y) {
-    int16_t yy = y_;
+    if (pinned_ && y < top()) head_sig_ = 0;
+    int16_t yy = top();
     int slot = 0;
     for (int i = first_; i < count_ && slot < kMaxSlots; i++, slot++) {
         ResultRowSpec r;
@@ -800,7 +814,7 @@ void ResultGrid::show(int index, int lead) {
         first_ = index > lead ? index - lead : 0;
         return;
     }
-    const int avail = bottom_ - y_;
+    const int avail = bottom_ - top();
     while (first_ < index) {
         int sum = 0;
         for (int i = first_; i <= index; i++) {
@@ -813,7 +827,7 @@ void ResultGrid::show(int index, int lead) {
 }
 
 int ResultGrid::row_y(int index) const {
-    int16_t yy = y_;
+    int16_t yy = top();
     for (int i = first_; i < count_; i++) {
         ResultRowSpec r;
         const int16_t h = grid_row(fn_, ctx_, first_, i, r);
@@ -859,14 +873,14 @@ int ResultGrid::sync_dots() {
     bool have = false, want_hit = false;
     CellRect want{};
     int wslot = 0, wk = 0;
-    int16_t yy = y_;
+    int16_t yy = top();
     int slot = 0;
     for (int i = first_; i < count_ && slot < kMaxSlots; i++, slot++) {
         ResultRowSpec r;
         const int16_t h = grid_row(fn_, ctx_, first_, i, r);
         if (yy + h > bottom_) break;
         if (valid_[slot] && core_[slot] == row_core(r, yy)) {
-            const int16_t cy = static_cast<int16_t>(yy + (r.section ? kResultSectionH : 0)), vh = verdict_part_h(r, h);
+            const int16_t cy = static_cast<int16_t>(yy + result_section_h(r)), vh = verdict_part_h(r, h);
             for (int k = 0; k < r.n; k++) {
                 if (r.cells[k].verdict != Verdict::Running || r.cells[k].label.empty()) continue;
                 want = verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w);
@@ -919,10 +933,20 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
         if ((strict || spent > 0) && spent + cost > budget_px) { pending_ = true; return false; }
         return true;
     };
-    int16_t yy = y_;
+    if (pinned_ && first_ < count_) {   // the top row's group, above the rows
+        ResultRowSpec r;
+        fn_(ctx_, first_, r);
+        const uint32_t hs = mix(0x4EADu, r.heading) | 1u;
+        if (hs != head_sig_ && fits_budget(surf_.w * kResultHeadH)) {
+            draw_overline(surf_, y_, r.heading);
+            spent += surf_.w * kResultHeadH;
+            head_sig_ = hs;
+        }
+    }
+    int16_t yy = top();
     int slot = 0;
     for (int pass = prefer >= first_ ? 0 : 1; pass < 2; pass++) {
-        yy = y_;
+        yy = top();
         slot = 0;
         for (int i = first_; i < count_ && slot < kMaxSlots; i++, slot++) {
             ResultRowSpec r;
@@ -931,12 +955,12 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
             if ((i == prefer) == (pass == 0)) {
                 const uint32_t sh = row_shape(r, yy, h);
                 const uint16_t vd = row_verdicts(r);
-                const int16_t cy = static_cast<int16_t>(yy + (r.section ? kResultSectionH : 0));
+                const int16_t cy = static_cast<int16_t>(yy + result_section_h(r));
                 const int16_t vh = verdict_part_h(r, h);
                 if (!valid_[slot] || sig_[slot] != sh) {
                     const int cost = surf_.w * h + row_overlay_px(surf_, r, h, ~0u);
                     if (fits_budget(cost)) {
-                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w);
+                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading);
                         spent += cost;
                         sig_[slot] = sh; vd_[slot] = vd; core_[slot] = row_core(r, yy); valid_[slot] = true;
                         if (dot_on_ && dot_cell_.y >= yy && dot_cell_.y < yy + h) dot_on_ = false;   // the row covers the whole width

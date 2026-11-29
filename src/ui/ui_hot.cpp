@@ -79,6 +79,13 @@ K2_HOT void Ui::pump_paint(uint32_t now_ms) {
         gfx_fill(ctx_.content, 0, 0, ctx_.content.w, kit::kBodyY, kBg);
         chrome_gaps_pending_ = false;
     }
+    if (toast_clear_pending_ && ctx_.toast.ink_top) {
+        const int cost = static_cast<int>(ctx_.content.w) * (kToastTopY + kToastH + kToastMarginBottom);
+        if (bg && !bg->admit(cost, true, true)) { paint_pending_ = true; return; }
+        erase_toast(ctx_.content, true);
+        ctx_.toast.ink_top = false;
+        toast_clear_pending_ = false;
+    }
     if (toast_clear_pending_) {
         const int16_t y = static_cast<int16_t>(ctx_.content.h - kToastH - kToastMarginBottom);
         const int cost = static_cast<int>(ctx_.content.w) * (ctx_.content.h - y);
