@@ -207,8 +207,9 @@ CONN_TABS = ["source", "cable", "sink"]
 CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "cable": CONN_ALIAS_BASE + 1, "emarker": CONN_ALIAS_BASE + 1,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
-# Menu pages `page` can open directly (the firmware accepts kMenuPageBase + Menu for these).
-OPENABLE_MENUS = ("connection", "diag", "tools")
+# Menu pages `page` can open directly: every menu but Share (needs a record) and QrTest (needs its params), as Ui::goto_page refuses
+# those two (tests/test_page_names.py pins the pair against src/ui/ui.cpp).
+OPENABLE_MENUS = tuple(m for m in PAGES[ROTATION_PAGES:] if m not in ("share", "qrtest"))
 
 
 def page_name(i):
@@ -5351,7 +5352,7 @@ def page_index(text):
         return PAGES.index(t)
     if t.isdigit() and int(t) < ROTATION_PAGES:
         return int(t)
-    names = list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)
+    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)))
     raise ValueError(f"page must be one of {', '.join(names)} (old names: pd emarker identify) or 0..{ROTATION_PAGES - 1}")
 
 

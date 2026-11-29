@@ -19,6 +19,19 @@ def test_sample_matches_the_firmware_json_fixture():
     assert report_card.dumps(report_card.decode(PAYLOAD)) == (FIX / "report_card_sample.json").read_text().strip()
 
 
+def test_format_byte_matches_the_firmware():
+    # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
+    hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()
+    fw = int(re.search(r"kFormat\s*=\s*(\d+);", hpp).group(1))
+    assert report_card.FORMAT == fw
+    rec = bytearray(PAYLOAD)
+    rec[33] = fw
+    report_card.decode(bytes(rec))   # the newest format decodes
+    rec[33] = fw + 1
+    with pytest.raises(report_card.BadCard, match="newer"):
+        report_card.decode(bytes(rec))
+
+
 def test_qc_label_follows_the_firmware_rule():
     # The sample has PPS ranges: a Qualcomm VID makes it QC4+, 100 W or more QC5; any other VID has no label.
     rec = bytearray(PAYLOAD)
