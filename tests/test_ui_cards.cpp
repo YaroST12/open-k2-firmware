@@ -892,9 +892,11 @@ static void test_dump_renders() {
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     };
     const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
-    ui.push_menu(Menu::Cards, t);
+    if (ui.menu() != Menu::Cards) ui.push_menu(Menu::Cards, t);   // a rotation change drops the menu
+    for (int i = 0; i < 8; i++) ui.tick(t += 100);   // the rotation repaint spans several ticks
     shot("list");
     press(Button::Ok);
+    for (int i = 0; i < 8; i++) ui.tick(t += 100);
     shot("card");
     press(Button::Ok);
     shot("pd_detail");
