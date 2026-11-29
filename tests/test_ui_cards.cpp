@@ -820,6 +820,53 @@ static void test_dump_tails(const char *prefix) {
     stub_cards_reset();
 }
 
+// K2_DUMP=dir: a charger of three lists (65 W leading, 45 W, 20 W): its row in the Charger results list and the open card's Notes sheet with
+// the Lists fact, in every rotation (k2_lists_row_r<n>, k2_lists_notes_r<n>).
+static void test_dump_lists(const char *prefix) {
+    const char *dir = std::getenv("K2_DUMP");
+    if (!dir) return;
+    g_stub = StubState();
+    stub_cards_reset();
+    const unsigned ws[3] = {45, 65, 20};
+    rc::ListTag tags[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        pd::Pdo p[2];
+        p[0].raw = 100u << 10 | 300u;
+        p[1].raw = ((5000u + ws[i] * 100) / 50) << 10 | 300u;
+        p[1].max_mw = ws[i] * 1000u;
+        tags[i] = rc::make_list({p, 2}, 2, 0);
+        rc::Card c = cardfx::fh22_full();
+        c.id.fp = 0x3000 + i; c.id.sid = 0x77; c.id.list = &tags[i]; c.id.pdp_w = uint8_t(ws[i]);
+        c.name[0] = 0;
+        rc::set_auto_name(c, "Brick");
+        CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+    }
+    {
+        std::array<std::uint16_t, rc::kMaxCards> nn;
+        CHECK_EQ(rc::hw::numbers(nn), 1u);   // one row for the three lists
+    }
+    uint32_t t = 100000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(rot, t += 50);
+        const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
+        const auto shot = [&](const char *name) {
+            ui.tick(t += 200); ui.tick(t += 200);
+            for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/%s_%s_r%u.panel", dir, prefix, name, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        };
+        shot("row");
+        press(Button::Ok);
+        for (int i = 0; i < 12; ++i) press(Button::Plus);
+        shot("card_end");
+        press(Button::Ok);
+        shot("notes");
+    }
+    stub_cards_reset();
+}
+
 static void test_dump_renders() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
@@ -1057,9 +1104,37 @@ static void test_notes_sheet() {
     CHECK_EQ(all.find("fell back") != std::string::npos, true);
 }
 
+// A charger with several lists: the Notes sheet names each list's power, the most first; one list has nothing to say.
+static void test_lists_fact() {
+    StrBuf<32> t;
+    const uint16_t one[] = {65};
+    cards_lists_text(one, t);
+    CHECK_EQ(t.view().empty(), true);
+    const uint16_t three[] = {45, 100, 65};
+    cards_lists_text(three, t);
+    CHECK_STR(std::string(t.view()).c_str(), "100W 65W 45W");
+    rc::Card c = cardfx::grid_mix();
+    CardSheet sh;
+    cards_notes_sheet(c, "", sh, t.view());
+    bool seen = false;
+    for (unsigned i = 0; i < sh.n; ++i)
+        if (sh.row[i].line[0] == "100W 65W 45W") { seen = true; CHECK_EQ(sh.row[i].lines, 1); }   // the key is a packed string
+    CHECK_EQ(seen, true);
+    CardGrid g;
+    cards_grid(c, false, 208, g, true);
+    UnitCells cells;
+    cards_unit_cells(c, false, g.units - 1, 208, cells, true);
+    CardSheet plain;
+    cards_notes_sheet(c, "", plain);
+    char want[16];
+    std::snprintf(want, sizeof want, "%u notes", plain.n + 1);
+    CHECK_STR(cells[0].label, want);
+}
+
 int main() {
     test_grid_cells();
     test_notes_sheet();
+    test_lists_fact();
     test_text();
     test_spec_text();
     test_page();
@@ -1076,6 +1151,7 @@ int main() {
     test_mi_fact_text();
     test_dump_renders();
     test_dump_tails("k2_tails");
+    test_dump_lists("k2_lists");
     test_storage_off();
     return test_report("test_ui_cards");
 }

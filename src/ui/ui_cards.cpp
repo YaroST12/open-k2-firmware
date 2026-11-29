@@ -107,6 +107,21 @@ const char *verdict_word(tone::Tone t, bool skipped, bool range, bool listed = f
 
 // ---- text ---------------------------------------------------------------------------------------
 
+void cards_lists_text(std::span<const uint16_t> w, StrBuf<32> &out) {
+    out.clear();
+    if (w.size() < 2) return;
+    uint16_t s[rc::kMaxLists];
+    unsigned n = 0;
+    for (uint16_t v : w)
+        if (n < std::size(s)) s[n++] = v;
+    for (unsigned i = 1; i < n; ++i)   // most power first
+        for (unsigned j = i; j && s[j] > s[j - 1]; --j) std::swap(s[j], s[j - 1]);
+    for (unsigned i = 0; i < n; ++i) {
+        if (i) out.put_char(' ');
+        out.put_u32(s[i]).put_char('W');
+    }
+}
+
 void cards_mi_text(const rc::deep::MiSection &m, StrBuf<32> &out) {
     out.clear();
     if (!m.chain) return;
@@ -501,7 +516,7 @@ void sheet_verdict(CardSheet &s, tone::Tone t, const char *word) {
     if (own && r.detail) { StrBuf<8> d; d.put_u32(r.detail); sheet_add_num(out, K2_P("Detail code"), kDim, d.view()); }
 }
 
-[[gnu::noinline]] void cards_notes_sheet(const rc::Card &c, std::string_view mi, CardSheet &out) {
+[[gnu::noinline]] void cards_notes_sheet(const rc::Card &c, std::string_view mi, CardSheet &out, std::string_view lists) {
     out.n = 0;
     StrBuf<32> ho;
     cards_handover_text(c, ho);
@@ -517,6 +532,7 @@ void sheet_verdict(CardSheet &s, tone::Tone t, const char *word) {
     own([&](char *t, std::size_t n) { return rc::qc_label_text(c, t, n) != 0; }, "QC", kText);
     if (const char *note = rc::oppo_note(c)) sheet_add(out, "OPPO", kDim, note);
     own([&](char *t, std::size_t n) { return rc::scp_note(c, t, n); }, "SCP", kDim);
+    if (!lists.empty()) sheet_add(out, K2_P("Lists"), kText, lists);
     if (!mi.empty())
         if (SheetRow *r = sheet_add(out, K2_P("Xiaomi"), kText, {})) { r->line[0] = mi; r->marked = true; }
 }
@@ -662,9 +678,10 @@ void legacy_cells(GridBuild &b, const rc::Card &c, unsigned g) {
     b.add_word(t == tone::Tone::Fail ? kit::Verdict::Fail : kit::Verdict::None, rc::group_why(g, r), K2_P("see detail"));
 }
 
-unsigned notes_count(const rc::Card &c, bool mi) {
+unsigned notes_count(const rc::Card &c, bool mi, bool lists) {
     char t[48];
-    return 1u + (rc::qc_label_text(c, t, sizeof t) ? 1u : 0u) + (rc::oppo_note(c) ? 1u : 0u) + (rc::scp_note(c, t, sizeof t) ? 1u : 0u) + (mi ? 1u : 0u);
+    return 1u + (rc::qc_label_text(c, t, sizeof t) ? 1u : 0u) + (rc::oppo_note(c) ? 1u : 0u) + (rc::scp_note(c, t, sizeof t) ? 1u : 0u) + (mi ? 1u : 0u) +
+           (lists ? 1u : 0u);
 }
 }  // namespace
 
@@ -687,13 +704,13 @@ std::string_view cards_unit_label(const rc::Card &c, int u) {
     return s.range ? rc::detail::alg_label(c.range[s.idx].alg) : rc::group_word(s.idx);
 }
 
-[[gnu::noinline]] int cards_unit_cells(const rc::Card &c, bool mi, int u, int16_t width, UnitCells &out) {
+[[gnu::noinline]] int cards_unit_cells(const rc::Card &c, bool mi, int u, int16_t width, UnitCells &out, bool lists) {
     GridBuild b{out, width};
     if (u == 0) {
         pd_cells(b, c);
     } else if (is_notes(c, u)) {
         StrBuf<12> t;
-        const unsigned n = notes_count(c, mi);
+        const unsigned n = notes_count(c, mi, lists);
         t.put_u32(n).put(n == 1 ? K2_P(" note") : K2_P(" notes"));
         b.add(kit::Verdict::None, t.view());
     } else if (u < unit_count(c)) {
@@ -704,7 +721,7 @@ std::string_view cards_unit_label(const rc::Card &c, int u) {
     return b.n;
 }
 
-[[gnu::noinline]] void cards_grid(const rc::Card &c, bool mi, int16_t width, CardGrid &out) {
+[[gnu::noinline]] void cards_grid(const rc::Card &c, bool mi, int16_t width, CardGrid &out, bool lists) {
     out.lines = 0;
     out.units = uint8_t(unit_count(c));
     UnitCells cells;
@@ -717,7 +734,7 @@ std::string_view cards_unit_label(const rc::Card &c, int u) {
             section = sec != prev;
             prev = sec;
         }
-        lay_unit(out, cells, cards_unit_cells(c, mi, u, width, cells), u, section, width);
+        lay_unit(out, cells, cards_unit_cells(c, mi, u, width, cells, lists), u, section, width);
     }
 }
 
@@ -761,6 +778,18 @@ void CardsPage::load_cur() {
     cur_has_spec_ = rc::hw::has_spec(cur_.card_no);
     mi_.clear();
     cards_mi_text(rc::deep::read_mi(rc::hw::ext(cur_.card_no)), mi_);
+    lists_.clear();
+    {
+        std::uint16_t g[rc::kMaxLists + 1], w[rc::kMaxLists];
+        const std::size_t gn = rc::hw::group(cur_.card_no, std::span<std::uint16_t>(g, std::size(g)));
+        unsigned wn = 0;
+        for (std::size_t i = 0; i < gn && wn < std::size(w); ++i) {
+            std::uint32_t sid;
+            rc::ListTag t;
+            if (rc::hw::list_of(g[i], sid, t)) w[wn++] = t.w;
+        }
+        cards_lists_text(std::span<const std::uint16_t>(w, wn), lists_);
+    }
     steps_clobbered_ = false;
     spec_no_ = 0;
     steps_n_ = rc::hw::steps(cur_.card_no, steps_);
@@ -778,7 +807,7 @@ void CardsPage::load_cur() {
         compact_line_n_ = result_layout::build_compact(compact_, result_layout::kGridMetrics, compact_lines_,
                                                        std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
     } else {
-        cards_grid(cur_, !mi_.view().empty(), ctx_.content.w, grid_data_);
+        cards_grid(cur_, !mi_.view().empty(), ctx_.content.w, grid_data_, !lists_.view().empty());
     }
 }
 
@@ -1098,7 +1127,7 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     if (index < 0 || index >= p.grid_data_.lines) return;
     const GridLine &ln = p.grid_data_.line[index];
     if (ln.head) out.label = cards_unit_label(p.cur_, ln.unit);
-    const int n = cards_unit_cells(p.cur_, !p.mi_.view().empty(), ln.unit, p.ctx_.content.w, p.cells_);
+    const int n = cards_unit_cells(p.cur_, !p.mi_.view().empty(), ln.unit, p.ctx_.content.w, p.cells_, !p.lists_.view().empty());
     for (int k = 0; k < ln.n && ln.first + k < n; ++k) {
         const GridCell &g = p.cells_[ln.first + k];
         out.cells[k] = {g.verdict, g.label, g.cur, g.sweep};
@@ -1267,7 +1296,7 @@ void CardsPage::paint_group() {
     if (notes) {   // the facts that are not a protocol's result
         paint_head(kit::Verdict::None, K2_PSV("Notes"), head.view(), false, true);
         CardSheet sh;
-        cards_notes_sheet(cd, mi_.view(), sh);
+        cards_notes_sheet(cd, mi_.view(), sh, lists_.view());
         paint_group_rows(c, sh, has_steps);
         return;
     }

@@ -1250,6 +1250,25 @@ static void test_the_group_moves_up_with_its_newest_save() {
     CHECK_EQ(nums(s)[0], ca.card_no); CHECK_EQ(nums(s)[1], lone.card_no); CHECK_EQ(nums(s).size(), 2u);
 }
 
+// The row of a charger shows its lead: the list with the most power, with its own auto name ("Brick 65W"), whichever list ran last.
+static void test_the_row_wears_the_leads_name() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(45), b = lt(65);
+    rc::Card ca = tcard(4, a, 0x100), cb = tcard(4, b, 0x200);
+    ca.id.pdp_w = 45; rc::set_auto_name(ca, "Brick");
+    cb.id.pdp_w = 65; rc::set_auto_name(cb, "Brick");
+    s.put(ca);
+    rc::Card g;
+    CHECK_EQ(all(s).size(), 1u); CHECK_STR(all(s)[0].name, "Brick 45W");
+    s.put(cb);
+    CHECK_EQ(all(s).size(), 1u); CHECK_STR(all(s)[0].name, "Brick 65W");   // the 65 W list now leads the row
+    rc::Card ca2 = tcard(4, a, 0x100, 2);                                    // the 45 W list runs again: the row keeps the 65 W name
+    ca2.id.pdp_w = 45; rc::set_auto_name(ca2, "Brick");
+    s.put(ca2);
+    CHECK_EQ(all(s).size(), 1u); CHECK_STR(all(s)[0].name, "Brick 65W");
+    CHECK_EQ(all(s)[0].card_no, cb.card_no);
+}
+
 static void test_spec_sections_follow_their_list() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45), c3 = lt(30);
@@ -1369,6 +1388,7 @@ int main() {
     test_a_sidecar_left_by_a_cut_never_tags_another_card();
     test_remove_and_rename_take_the_whole_group();
     test_the_group_moves_up_with_its_newest_save();
+    test_the_row_wears_the_leads_name();
     test_spec_sections_follow_their_list();
     test_staged_list_is_tagged_when_it_merges();
     test_cap_eviction_takes_the_sidecar();
