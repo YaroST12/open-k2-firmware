@@ -392,6 +392,39 @@ static void test_mi_cable_auth_follows_the_vid() {
     }
 }
 
+// The OnePlus source's cable challenge (SOP' unstructured 0x22D9A11F + 4 words, repeated while unanswered) is only counted: no key, no
+// reply, no per-message "unmatched" log flood. The counter outlives arm() (the charger test resets it itself) and saturates.
+static void test_oppo_auth_is_counted_not_answered() {
+    inline_mode = false; send_ok = true;
+    const std::uint32_t w[5] = {0x22D9A11Fu, 0x01020304u, 0x05060708u, 0x090A0B0Cu, 0x0D0E0F10u};
+    std::uint8_t ch[20];
+    for (unsigned i = 0; i < 5; i++)
+        for (int b = 0; b < 4; b++) ch[4 * i + b] = std::uint8_t(w[i] >> (8 * b));
+    emk_spoof::oppo_auth_reset();
+    CHECK_EQ(emk_spoof::oppo_auth(), 0u);
+    sent.clear();
+    CHECK_EQ(emk_spoof::arm(emrec::builtin_cable(emrec::kOnePlusId)), emk_spoof::Err::Ok);
+    hook(0x528F, {ch, 20});
+    hook(0x528F, {ch, 20});
+    CHECK_EQ(emk_spoof::oppo_auth(), 2u);
+    CHECK_EQ(emk_spoof::replies(), 0u); CHECK_EQ(emk_spoof::unmatched(), 0u);   // counted, not an unknown message
+    for (const auto& f : sent) CHECK_COND(f.size() < 11);                       // nothing went out
+    emk_spoof::disarm();
+    CHECK_EQ(emk_spoof::arm(emrec::builtin_cable(emrec::kOnePlusId)), emk_spoof::Err::Ok);
+    CHECK_EQ(emk_spoof::oppo_auth(), 2u);   // arm() leaves it
+    const std::uint8_t other[20] = {0x1F, 0xA1, 0xD8, 0x22};   // another VID: not the challenge
+    hook(0x528F, {other, 20});
+    CHECK_EQ(emk_spoof::oppo_auth(), 2u);
+    const std::uint8_t shorty[4] = {0x1F, 0xA1, 0xD9, 0x22};   // too short to carry the 4 words
+    hook(0x128F, {shorty, 4});
+    CHECK_EQ(emk_spoof::oppo_auth(), 2u);
+    for (unsigned i = 0; i < 70000; i++) hook(0x528F, {ch, 20});
+    CHECK_EQ(emk_spoof::oppo_auth(), 0xFFFFu);   // saturates, never wraps to 0
+    emk_spoof::oppo_auth_reset();
+    CHECK_EQ(emk_spoof::oppo_auth(), 0u);
+    emk_spoof::disarm();
+}
+
 // Boot state: the cable-side answer is on with the default shape (key 7, trailing 0, digest half 0, mirrored reply, digest).
 static void test_mi_auth_boot_default() {
     const emk_spoof::MiAuthCfg c = emk_spoof::mi_auth();
@@ -471,5 +504,6 @@ int main() {
     test_mi_cable_auth_reply();
     test_xiaomi_6a_answers_the_cable_challenge();
     test_mi_cable_auth_follows_the_vid();
+    test_oppo_auth_is_counted_not_answered();
     return test_report("test_emk_spoof");
 }
