@@ -371,8 +371,9 @@ public:
         uint16_t refusal_mv = 0;                                    // ... and the VBUS it read
     };
     // A run, the wait, a resume or a remote START already holds the session: a START now is Busy and changes nothing.
+    bool list_warning() const { return stage_ == Stage::ListWarn; }
     bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || resume_pending_ || remote_confirm_; }
-    RemoteStart remote_start(bool all_tests, bool any_list = false);
+    RemoteStart remote_start(bool all_tests);   // a START that finds the list warning up goes past it (the remote's confirmation of the warning)
     // The device's own stop (BACK on the page, the remote CANCEL), in BACK's order: what it did. The values are the remote's
     // kCtStop* bytes.
     enum class Stopped : uint8_t { Nothing, Run, Wait, Confirmation, Refusal, Resume };
@@ -640,7 +641,7 @@ private:
     uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
     bool confirming_ K2_BSS_INIT(false);
     report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
-    bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (or the remote's flag): launch() skips the check once
+    bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
     // The planned re-attach (rdintent::plan_reattach): a self-powered START with a 6 A identity against a source whose offer the

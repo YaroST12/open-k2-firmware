@@ -56,8 +56,8 @@ public:
     // then starts. Ok = running or waiting. cancel() / wait_abort() end a wait with nothing started: the Rd goes back.
     // A charger whose list differs from its card's last one (same cable lane: plain and 5 A together, each OEM spoof its own) is not started: the session holds with the Rd, the cable and the
     // run ownership kept (list_held()), list_warning() says what changed, and list_continue() (Start anyway) / list_abort() (Cancel, cancel(),
-    // the page's BACK) answer it. `any_list` goes past the warning for this START.
-    pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0, bool any_list = false);
+    // the page's BACK) answer it. A START while the list warning holds goes past it.
+    pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
     bool list_held() const { return warn_hold_; }
     const report_card::ListWarn& list_warning() const { return warn_; }
     void list_continue(std::uint32_t now_ms);
@@ -175,7 +175,7 @@ private:
     enum class Wake : std::uint8_t { None, Warm, Check, Gap, Plain, Cable };
     void wake_plain(std::uint32_t now);
     bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
-    bool list_hold(std::uint8_t cls, bool go_on, std::uint16_t families, std::uint8_t opts, bool after_wait);   // the list check before a start: true = held, nothing starts
+    bool list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait);   // the list check before a start: true = held, nothing starts
     void wait_release();                      // the wait's (or the hold's) claims go: run owner, Rd, cable, a dark source re-attached
     void wait_refused();                      // the start after a wait was refused: give the line back
     void wait_give_up_up();                   // a warm wait that ended refused while the source it disturbed is up: Ra off, Rd and contract kept
@@ -201,7 +201,7 @@ private:
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false);
     bool wait_warm_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it off its Rd) / the wake went out
-    bool warn_hold_ K2_BSS_INIT(false), warn_wait_ K2_BSS_INIT(false), list_ok_ K2_BSS_INIT(false);   // the list warning holds / it came after a wait (the Rd is ours) / go past it
+    bool warn_hold_ K2_BSS_INIT(false), warn_wait_ K2_BSS_INIT(false);   // the list warning holds / it came after a wait (the Rd is ours)
     report_card::ListWarn warn_ K2_BSS_ZERO;                                                          // what differs (12 B)
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     Wake wake_ K2_BSS_INIT(Wake::None);

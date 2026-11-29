@@ -232,7 +232,7 @@ remote::ChargerTestView Remote::charger_test_view() {
 
 remote::ChargerTestStartReply Remote::charger_test_start(uint8_t flags) {
     using R = ChargerTestSession::RemoteStart::Result;
-    const auto s = ui_.charger_test_start((flags & remote::kCtStartAllTests) != 0, systick::millis(), (flags & remote::kCtStartAnyList) != 0);
+    const auto s = ui_.charger_test_start((flags & remote::kCtStartAllTests) != 0, systick::millis());
     remote::ChargerTestStartReply r;
     if (s.result == R::Busy) { K2LOG("[RMT] charger-test start: busy\n"); r.status = remote::Status::Busy; return r; }
     r.result = s.result == R::Refused ? remote::kCtStartRefused : remote::kCtStartAccepted;
@@ -1624,8 +1624,7 @@ remote::Status Remote::pdspec_start(const remote::PdSpecStart &s) {
     ui_.pd_spec().set_cable(s.cable);
     // The device START's own path: a spoof pick re-attaches a warm source through the Ra mode and a cold charger gets the Rd and a wait for
     // its caps (status flags bit1 while it lasts; the start byte names a refusal once it is over).
-    const pdspec::StartResult r = ui_.pd_spec().start_waiting(s.families, systick::millis(), (s.flags & remote::kPdSpecFlagFull20) ? pdspec::kOptFull20 : 0,
-                                                              (s.flags & remote::kPdSpecFlagAnyList) != 0);
+    const pdspec::StartResult r = ui_.pd_spec().start_waiting(s.families, systick::millis(), (s.flags & remote::kPdSpecFlagFull20) ? pdspec::kOptFull20 : 0);
     return r == pdspec::StartResult::Busy ? remote::Status::Busy : remote::Status::Ok;
 }
 

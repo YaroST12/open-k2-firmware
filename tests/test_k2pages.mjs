@@ -160,7 +160,7 @@ test("PD Spec Check: START is armed and carries the family mask; an empty mask d
   await page.until("document.querySelector('#sp-body .k-act[data-act=specstart]').disabled", 3000, "START disabled with no family");
 });
 
-test("PD Spec Check: a START held at the list warning is cancelled, and START ANYWAY runs it past the warning", { skip }, async () => {
+test("PD Spec Check: a START held at the list warning goes on with a second START, no extra button", { skip }, async () => {
   await go("spec");
   await page.until('!!document.querySelector("#sp-body .k-act[data-act=specstart]")', 4000, "START");
   for (let i = 0; i < 6; i++) await page.eval("var c = document.querySelectorAll('#sp-body input[data-fam]')[" + i + "]; c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true }))");   // the test before left none picked
@@ -170,18 +170,11 @@ test("PD Spec Check: a START held at the list warning is cancelled, and START AN
   await press("specstart");
   await page.until(`/Armed/.test(${$("k-foot")}.textContent)`, 3000, "armed");
   await press("specstart");
-  await page.until("__fake.sent.length === 2", 3000, "start and the cancel");
-  assert.deepEqual(await sent(), [{ call: "pdSpecStart", mask: 63, confirm: true, full20: true }, { call: "pdSpecStop" }]);   // the option stayed on from the test before
-  await page.until('!!document.querySelector("#sp-body .k-act[data-act=specany]")', 4000, "START ANYWAY");
-  assert.match(await page.eval(`${$("sp-body")}.textContent`), /List changed/);
-  await clear();
-  await press("specany");
-  await page.until(`/Armed/.test(${$("k-foot")}.textContent)`, 3000, "armed");
-  assert.deepEqual(await sent(), []);
-  await press("specany");
-  await page.until("__fake.sent.length === 1", 3000, "start anyway");
-  assert.deepEqual((await sent())[0], { call: "pdSpecStart", mask: 63, confirm: true, full20: true, anyList: true });
-  await page.until('!document.querySelector("#sp-body .k-act[data-act=specany]")', 4000, "the cell is gone");
+  await page.until("__fake.sent.length === 2", 3000, "start and the second start");
+  const both = { call: "pdSpecStart", mask: 63, confirm: true, full20: true };   // the option stayed on from the test before
+  assert.deepEqual(await sent(), [both, both]);
+  assert.equal(await page.eval('!!document.querySelector("#sp-body .k-act[data-act=specany]")'), false);
+  assert.match(await page.eval(`${$("k-foot")}.textContent`), /List changed/);
   await page.eval("__fake.specHold = false; __fake.spec.state = 'idle'");
 });
 

@@ -1935,13 +1935,12 @@ static void test_pd_spec() {
     CHECK_EQ(run(f, request(0x5A, 16, {1, 0, kPdFlagConfirm, 0}), r), 1);
     check_header(r, 0x5A, 16, Status::BadLength, 0);
     CHECK_EQ(f.pc_starts.size(), size_t(6));
-    // the list-warning override rides in the flags (bit 2); the flag mask admits it, the next bit is still unknown
-    CHECK_EQ(run(f, request(0x5A, 17, {1, 0x02, uint8_t(kPdFlagConfirm | kPdSpecFlagAnyList)}), r), 1);
-    check_header(r, 0x5A, 17, Status::Ok, 17);
-    CHECK_EQ(f.pc_starts.back().flags, kPdFlagConfirm | kPdSpecFlagAnyList);
+    // flag bit 2 (the retired any-list override) is unknown now, as is the next bit: BadArg, no START reaches the backend
+    CHECK_EQ(run(f, request(0x5A, 17, {1, 0x02, uint8_t(kPdFlagConfirm | 0x04)}), r), 1);
+    check_header(r, 0x5A, 17, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x5A, 18, {1, 0, uint8_t(kPdFlagConfirm | 0x08)}), r), 1);
     check_header(r, 0x5A, 18, Status::BadArg, 0);
-    CHECK_EQ(f.pc_starts.size(), size_t(7));
+    CHECK_EQ(f.pc_starts.size(), size_t(6));
     // stop reaches the backend even while the ports are busy
     f.ports_busy_value = true;
     CHECK_EQ(run(f, request(0x5A, 10, {3}), r), 1);
@@ -3521,8 +3520,9 @@ static void test_charger_test_start_cancel_wire() {
     CHECK_EQ(f.ct_starts, 1); CHECK_EQ(f.ct_start_flags, kCtStartConfirm);
     CHECK_EQ(run(f, request(0x0B, 7, {4, kCtStartConfirm | kCtStartAllTests}), r), 1);
     CHECK_EQ(f.ct_start_flags, 3);
-    CHECK_EQ(run(f, request(0x0B, 9, {4, kCtStartConfirm | kCtStartAnyList}), r), 1);   // bit 2: past the "list changed" warning
-    CHECK_EQ(f.ct_start_flags, 5);
+    const int starts = f.ct_starts;
+    CHECK_EQ(run(f, request(0x0B, 9, {4, kCtStartConfirm | 4}), r), 1);   // bit 2 is retired (was any-list): BadArg, never reaches the backend
+    check_header(r, 0x0B, 9, Status::BadArg, 0); CHECK_EQ(f.ct_starts, starts);
     // refused at once (the preflight): result 1, the charger_test::Reason and the VBUS behind it
     f.ct_start_reply = {Status::Ok, kCtStartRefused, 5, 0x1234};
     CHECK_EQ(run(f, request(0x0B, 8, {4, 1}), r), 1);

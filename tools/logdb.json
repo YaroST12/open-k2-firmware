@@ -844,6 +844,8 @@
   "847": "[TEST] list changed since the card's last run: %uW now, %uW before\n",
   "848": "[TEST] START cancelled at the list warning\n",
   "849": "[PDSPEC] list changed since the card's last run: %uW now, %uW before\n",
-  "850": "[PDSPEC] START cancelled at the list warning\n"
+  "850": "[PDSPEC] START cancelled at the list warning\n",
+  "851": "[CARD] tagged the run's list -> %d\n",
+  "852": "[TEST] remote START confirms past the list warning\n"
  }
 }

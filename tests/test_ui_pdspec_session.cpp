@@ -1104,7 +1104,7 @@ void run_and_save(Ui &ui, PdSpecSession &s, bool go_on_past_warning) {
 }
 
 // The direct START (the charger is up, no spoof): the same list goes on, a changed list holds before anything is taken, Cancel starts
-// nothing, Start anyway runs and its result joins the card as a second list, and the remote's any-list goes past.
+// nothing, Start anyway runs and its result joins the card as a second list, and a second START (the remote's) goes past the warning.
 void test_start_warns_when_the_list_changed() {
     const std::uint8_t pps = 1u << int(sc::Family::Pps);
     std::array<std::uint16_t, 8> nums{};
@@ -1135,7 +1135,6 @@ void test_start_warns_when_the_list_changed() {
     CHECK_EQ(s2.list_warning().last_w, 60);
     CHECK_EQ(g_stub.requests, 0);
     CHECK_EQ(g_stub.hard_resets, 0);
-    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Running));   // the hold owns the session
     {
         const PdSpecSession::Status w = s2.status(g_now);
         CHECK_EQ(int(w.state), int(PdSpecSession::State::Idle));
@@ -1154,7 +1153,7 @@ void test_start_warns_when_the_list_changed() {
     run_and_save(ui2, s2, true);
     CHECK_EQ(report_card::hw::numbers(nums), 1u);
     CHECK_EQ(report_card::hw::all_numbers(nums), 2u);
-    // the last list is now 2.25 A: it goes on; the 3 A list warns again, and the any-list flag goes past that START only
+    // the last list is now 2.25 A: it goes on; the 3 A list warns again, and a second START goes past the warning
     CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(s2.list_held(), false);
     s2.cancel();
@@ -1164,13 +1163,15 @@ void test_start_warns_when_the_list_changed() {
     CHECK_EQ(s2.list_held(), true);
     s2.cancel();                                                       // the page's BACK, the remote's stop: the same as Cancel
     CHECK_EQ(s2.list_held(), false);
-    CHECK_EQ(int(s2.start_waiting(kTrans, g_now, 0, true)), int(sc::StartResult::Ok));
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), true);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // the second START: past the warning
     CHECK_EQ(s2.list_held(), false);
     CHECK_EQ(s2.running(), true);
     s2.cancel();
     finish(ui2);                                                       // (cancelled: nothing saved, the card's last list is still 2.25 A)
     CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
-    CHECK_EQ(s2.list_held(), true);                                    // the flag was for that START only
+    CHECK_EQ(s2.list_held(), true);                                    // so the 3 A list warns again
     s2.list_abort();
     // a load that latches during the warning starts nothing
     CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
@@ -1230,6 +1231,16 @@ void test_wait_start_holds_after_the_caps() {
     s2.cancel();
     finish(ui2);
     CHECK_EQ(g_stub.rd_run, false);
+    // a held wait goes on with a second START (the remote's confirmed one), no flag
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui2, 4000);
+    CHECK_EQ(s2.list_held(), true);
+    CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s2.list_held(), false);
+    run(ui2, 500);
+    CHECK_EQ(s2.running(), true);
+    s2.cancel();
+    finish(ui2);
 }
 
 int main() {

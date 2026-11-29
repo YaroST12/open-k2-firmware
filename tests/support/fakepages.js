@@ -69,12 +69,11 @@
              retry_ms: 0, stall: { cmd: null, silent: 0 }, cmds: [] };
   };
   R.pdSpecStatus = async function () { return clone(F.spec); };
-  // F.specHold: the charger's list differs from its card's last run: a START without anyList is held (state "listwarn") until it is stopped
-  R.pdSpecStart = async function (mask, confirm, full20, cable, anyList) {
+  // F.specHold: the charger's list differs from its card's last run: the first START is held (state "listwarn"), a second one goes past it
+  R.pdSpecStart = async function (mask, confirm, full20, cable) {
     if (!confirm) throw new RangeError("confirm the spec check");
-    F.sent.push(anyList ? { call: "pdSpecStart", mask: mask, confirm: !!confirm, full20: !!full20, anyList: true }
-                        : { call: "pdSpecStart", mask: mask, confirm: !!confirm, full20: !!full20 });
-    F.spec.state = F.specHold && !anyList ? "listwarn" : "running"; F.spec.families = mask;
+    F.sent.push({ call: "pdSpecStart", mask: mask, confirm: !!confirm, full20: !!full20 });
+    F.spec.state = F.specHold && F.spec.state !== "listwarn" ? "listwarn" : "running"; F.spec.families = mask;
     return clone(F.spec);
   };
   R.pdSpecStop = async function () {

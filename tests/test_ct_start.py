@@ -198,17 +198,16 @@ class StartRun(unittest.TestCase):
         self.assertEqual(r, ct_start.FAILED)
         self.assertEqual(k2.presses, 2)    # the refusal is the K2's answer: no new confirmation, no second Rd
 
-    def test_the_list_warning_is_cancelled_without_the_flag(self):
+    def test_the_list_warning_is_printed_and_start_anyway_is_pressed(self):
         k2 = FakeK2(list_warn=True)
-        r, _ = self.go(k2)
-        self.assertEqual(r, ct_start.LIST_WARNED)
-        self.assertEqual(k2.backs, 1); self.assertEqual(k2.presses, 2)
-
-    def test_any_list_presses_start_anyway(self):
-        k2 = FakeK2(list_warn=True)
-        r, _ = self.go(k2, any_list=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r, _ = self.go(k2)
         self.assertEqual(r, ct_start.STARTED)
         self.assertEqual(k2.backs, 0); self.assertEqual(k2.presses, 3)
+        self.assertEqual(err.getvalue().count("other PDOs"), 1)
+        self.assertFalse(hasattr(ct_start, "LIST_WARNED"))
+        self.assertNotIn("--any-list", ct_start.parse_args([]).__dict__)
 
     def test_the_guard_refusal_is_reported_and_cancelled(self):
         k2 = FakeK2(refuse=True)

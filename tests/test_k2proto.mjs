@@ -2260,7 +2260,7 @@ test("chargerTestRun: units and cable first, START, then follow the K2 until the
   });
   const steps = [];
   const r = await remote.chargerTestRun({ units: ["pd"], cable: { kind: "off" }, confirm: true, sleep: async () => {}, onStep: (s) => steps.push(s) });
-  assert.deepEqual(r, { started: true, run_id: 8, previous_run_id: 7 });
+  assert.deepEqual(r, { started: true, run_id: 8, previous_run_id: 7, list_warning: null });
   assert.deepEqual(sent.slice(0, 4), [[0x0C, [1, 0]], [0x0D, [0, 0, 0]], [0x0B, [2]], [0x0B, [4, 3]]]);
   assert.equal(steps.length, 3);
   assert.equal(steps[2].view, null);   // the run id moved: no view read
@@ -2282,13 +2282,15 @@ test("chargerTestRun: refusals come back as values, never as a thrown error", as
   const g = await remote.chargerTestRun({ confirm: true, sleep });
   assert.equal(g.stage, "guard"); assert.equal(g.refusal, P.CT_GUARD_REFUSAL);
   assert.deepEqual(sent.at(-1), [0x0B, [5]]);
-  // the list warning: closed with CANCEL, nothing ran; with anyList the START carries bit 2
-  ({ remote, sent } = ctRig((cmd, p) => p[0] === 4 ? [0, 0, 0, 0] : p[0] === 3 ? viewAt("listwarn", false) : p[0] === 5 ? [2] : withRunId(7)));
-  const lw = await remote.chargerTestRun({ confirm: true, sleep });
-  assert.equal(lw.stage, "list"); assert.equal(lw.refusal, P.CT_LIST_WARNING);
-  assert.deepEqual(sent.at(-1), [0x0B, [5]]);
-  await remote.chargerTestRun({ confirm: true, anyList: true, sleep });
-  assert.ok(sent.some((s) => s[0] === 0x0B && s[1][0] === 4 && s[1][1] === 7));
+  // the list warning: reported once, then a second START (no extra flag) goes past it
+  let starts = 0;
+  const warns = [];
+  ({ remote, sent } = ctRig((cmd, p) => p[0] === 4 ? (starts++, [0, 0, 0, 0]) : p[0] === 3 ? viewAt("listwarn", false) : withRunId(starts > 1 ? 8 : 7)));
+  const lw = await remote.chargerTestRun({ confirm: true, sleep, onListWarning: (t) => warns.push(t) });
+  assert.equal(lw.started, true); assert.equal(lw.list_warning, P.CT_LIST_WARNING);
+  assert.deepEqual(warns, [P.CT_LIST_WARNING]);
+  assert.equal(starts, 2);
+  assert.ok(sent.filter((s) => s[0] === 0x0B && s[1][0] === 4).every((s) => s[1][1] === 3));   // confirm + all tests, never bit 2
   // after the wait: back on Review, run id unchanged; the metadata reason and the footer say why
   const views = [viewAt("waiting", false), viewAt("review", false, "No charger")];
   ({ remote } = ctRig((cmd, p) => p[0] === 4 ? [0, 0, 0, 0] : p[0] === 3 ? views.shift() : withRunId(7, 7)));

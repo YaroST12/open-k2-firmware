@@ -177,11 +177,9 @@ test("pdspec: start needs confirm, sends op families flags; stop and status are 
   await remote.pdSpecStart(0x02, true, true);      // PPS 20 mV over the whole window: flags bit 1 (kPdSpecFlagFull20)
   await remote.pdSpecStart(0x9FFF, true, false, 3);   // the wide form: families lo, flags, families hi, cable
   await remote.pdSpecStart(0, true, false, 2);
-  await remote.pdSpecStart(0x02, true, false, 0, true);   // past the list warning: flags bit 2 (kPdSpecFlagAnyList)
-  await remote.pdSpecStart(0, true, false, 4, true);
   await remote.pdSpecStop();
   await remote.pdSpecStatus();
-  assert.deepEqual(sent.map(body), [[1, 5, 1], [1, 0, 1], [1, 2, 3], [1, 0xFF, 1, 0x9F, 3], [1, 0, 1, 0, 2], [1, 2, 5], [1, 0, 5, 0, 4], [3], [0]]);
+  assert.deepEqual(sent.map(body), [[1, 5, 1], [1, 0, 1], [1, 2, 3], [1, 0xFF, 1, 0x9F, 3], [1, 0, 1, 0, 2], [3], [0]]);
 });
 
 test("pdspec: start reports a refusal that rides in the status block", async () => {

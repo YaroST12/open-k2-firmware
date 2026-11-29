@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Exact suite wire/output vectors shared with test_remote_proto.cpp; no device."""
+import contextlib
+import io
 import json
 import struct
 import sys
@@ -1054,17 +1056,17 @@ class ChargerTestStartTest(unittest.TestCase):
         self.run_start(link, "--keep-selection")
         self.assertIn((0x0B, bytes([4, 1])), link.sent)
 
-    def test_any_list_sets_its_flag(self):
-        link = ScriptLink(op=[bytes(4)], status=[meta2(7), meta2(8)])
-        self.run_start(link, "--any-list")
-        self.assertIn((0x0B, bytes([4, 7])), link.sent)
-
-    def test_list_warning_is_cancelled_and_named(self):
-        link = ScriptLink(op=[bytes(4), bytes([2])], status=[meta2(7), meta2(7)], view=[view("listwarn")])
-        with self.assertRaises(kr.FcRefused) as cm:
-            self.run_start(link)
-        self.assertIn("other PDOs", str(cm.exception)); self.assertIn("--any-list", str(cm.exception))
-        self.assertEqual(link.sent[-1], (0x0B, bytes([5])))   # the warning is closed: Rd back, nothing ran
+    def test_list_warning_is_printed_and_a_second_start_goes_past_it(self):
+        link = ScriptLink(op=[bytes(4), bytes(4)], status=[meta2(7), meta2(7), meta2(8)], view=[view("listwarn")])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r = self.run_start(link)
+        self.assertEqual(r, {"started": True, "run_id": 8, "previous_run_id": 7})
+        self.assertIn("other PDOs", err.getvalue())
+        starts = [p for c, p in link.sent if c == 0x0B and p[:1] == b"\x04"]
+        self.assertEqual(starts, [bytes([4, 3]), bytes([4, 3])])   # confirm + all tests both times, never the retired bit 2
+        self.assertNotIn((0x0B, bytes([5])), link.sent)             # nothing is cancelled
+        self.assertFalse(hasattr(kr, "CT_START_ANY_LIST"))
 
     def test_immediate_refusal_says_why(self):
         link = ScriptLink(op=[bytes([1, 8, 0x16, 0x21])], status=[meta2(7)])

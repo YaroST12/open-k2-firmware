@@ -142,7 +142,7 @@ PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
-PSC_FLAG_ANY_LIST = 1 << 2  # go past the list warning (the charger lists other PDOs than its card's last run); status flags bit2 = held there
+# start flag bit2 is retired (was any-list; never reused, BadArg); status flags bit2 = held at the list warning, a second START goes past it
 PSC_FAMILY_MASK = 0x9FFF  # pdspec::kFamAll: the run units, the AVS and EPR AVS walks, one caps family per PD revision, bit 15 = new form; 0 = all
 PSC_UNIT_MASK = 0x3F     # the status block's u8 bits: one per k2::pdspec::Family (run unit)
 # pdspec kFam*, low bit first (tools/pdspec_blob.py FAM_BITS is the reference): short names of --families
@@ -2489,7 +2489,7 @@ RESULTS_RETRY_S = 0.3    # pause between exports, so a row boundary can pass
 
 
 CT_START_REQ, CT_CANCEL_REQ = 4, 5          # 0x0B req [4, flags] START / [5] CANCEL (remote_proto.hpp)
-CT_START_CONFIRM, CT_START_ALL_TESTS, CT_START_ANY_LIST = 1, 2, 4  # kCtStartConfirm (required) / kCtStartAllTests (the "All tests" preset) / kCtStartAnyList (past the list warning)
+CT_START_CONFIRM, CT_START_ALL_TESTS = 1, 2  # kCtStartConfirm (required) / kCtStartAllTests (the "All tests" preset); bit 2 is retired (was any-list), never reused
 CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"]   # kCtStop* = ChargerTestSession::Stopped
 CT_START_FOLLOW_S = 45.0   # the K2's own START wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present) plus the ~0.8 s guard window
 CT_START_POLL_S = 0.5
@@ -2498,15 +2498,14 @@ CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top p
                     "through a cable the cable itself answers")
 
 
-LIST_WARN_TEXT = ("START stopped: the charger lists other PDOs than its card's last run (another device on the other port "
-                  "takes power?); the screen names the change. Nothing ran. Repeat with --any-list to test this list as a "
-                  "second list under the same card")
+LIST_WARN_TEXT = ("WARNING: the charger lists other PDOs than its card's last run (another device on the other port "
+                  "takes power?); the screen names the change. Going on: the result joins the card as another list")
 
 
-def charger_test_start(link, all_tests=True, any_list=False):
+def charger_test_start(link, all_tests=True):
     """0x0B req [4, flags]: the device's own START after its confirmation (preflight, Ra guard, identity, Rd and the wait
     are the K2's). accepted = the confirm window is open and confirms itself; otherwise the refusal and the VBUS behind it."""
-    flags = CT_START_CONFIRM | (CT_START_ALL_TESTS if all_tests else 0) | (CT_START_ANY_LIST if any_list else 0)
+    flags = CT_START_CONFIRM | (CT_START_ALL_TESTS if all_tests else 0)
     try:
         p = link.call(CMD_CHARGER_TEST, bytes([CT_START_REQ, flags])).payload
     except RemoteError as e:
@@ -2551,10 +2550,10 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
     status = lambda: _charger_test_export(link, argparse.Namespace(test_cmd="status"))
     view = lambda: decode_charger_test_view(link.call(CMD_CHARGER_TEST, bytes([3])).payload)
     before = status()["run_id"]
-    r = charger_test_start(link, all_tests=not a.keep_selection, any_list=a.any_list)
+    r = charger_test_start(link, all_tests=not a.keep_selection)
     if not r["accepted"]:
         raise FcRefused(f"START refused: {r['refusal']}" + (f" ({r['refusal_mv']} mV)" if r["refusal_mv"] else ""))
-    waited, moved = 0.0, False
+    waited, moved, warned = 0.0, False, False
     while waited < CT_START_FOLLOW_S:
         sleep(CT_START_POLL_S)
         waited += CT_START_POLL_S
@@ -2567,9 +2566,11 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
         if v["stage"] == "refuse":
             charger_test_cancel(link)
             raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)")
-        if v["stage"] == "listwarn":   # nothing started, the Rd is held: CANCEL gives it back
-            charger_test_cancel(link)
-            raise FcRefused(LIST_WARN_TEXT)
+        if v["stage"] == "listwarn" and not warned:   # nothing started yet, the Rd is held: say so, a second START goes past it
+            warned = True
+            print(LIST_WARN_TEXT, file=sys.stderr)
+            charger_test_start(link, all_tests=not a.keep_selection)
+            continue
         if v["stage"] == "waiting" or (v["stage"] == "review" and v["confirming"]):
             moved = True
         elif v["stage"] == "review" and moved:
@@ -4810,15 +4811,15 @@ def pdspec_status(link):
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_STATUS])).payload)
 
 
-def pdspec_start(link, families=0, confirm=False, full20=False, cable=0, any_list=False):
+def pdspec_start(link, families=0, confirm=False, full20=False, cable=0):
     """Start a run over the families in the mask (0 = all). The charger is stepped through its levels, Hard Reset and detached
-    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window. `any_list`: go past
-    the list warning (without it a charger whose list differs from its card's last run holds the START: the state reads "listwarn")."""
+    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window. A charger whose
+    list differs from its card's last run holds the START (the state reads "listwarn"): a second START goes past it."""
     if not confirm:
         raise SystemExit("pd-spec start steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm")
     if families & ~PSC_FAMILY_MASK:
         raise SystemExit(f"pd-spec start: family mask 0x{families:x} out of range")
-    flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0) | (PSC_FLAG_ANY_LIST if any_list else 0)
+    flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0)
     if families < 0x100 and not cable:   # the first form: op, u8 unit mask, flags (a unit mask runs every caps family)
         return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families, flags])).payload)
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families & 0xFF, flags, families >> 8, cable])).payload)
@@ -4856,7 +4857,7 @@ def render_pdspec(r):
         elif s["state"] == "waiting":
             head += " for the charger"
         elif s["state"] == "listwarn":
-            head += ": the charger lists other PDOs than its card's last run; --any-list starts anyway"
+            head += ": the charger lists other PDOs than its card's last run; start again to go on, stop to cancel"
         elif s["state"] == "finished":
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
@@ -4875,7 +4876,7 @@ def cmd_pd_spec(link, a):
     if c == "status":
         return {"pdspec": pdspec_status(link)}
     if c == "start":
-        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable), a.any_list)}
+        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable))}
     if c == "stop":
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
@@ -6353,9 +6354,6 @@ def build_parser():
                      "default: the identity the device holds")
     sst.add_argument("--keep-selection", action="store_true",
                      help="keep the device's draft algorithm selection (default: the 'All tests' preset, as ct_start.py)")
-    sst.add_argument("--any-list", action="store_true",
-                     help="go past the 'list changed' warning (the charger lists other PDOs than its card's last run); "
-                          "without it START stops there, nothing runs, and the exit says so")
     sts.add_parser("cancel", help="the device's own stop (BACK): stops a run, cancels the wait or the confirmation")
     cu = sub.add_parser("charger-units", help="set the test units (and their order) of the NEXT charger run; reset by every START")
     cu.add_argument("units", help="comma list, e.g. qc2,qc3,pd (names: " + ", ".join(TEST_UNITS) + "); 'default' = the default order")
@@ -6865,8 +6863,6 @@ def build_parser():
                        "saved:N (the Cable list's spoofs); a cable under 5 A makes an offer above its limit a fail")
     spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three "
                        "10-step windows; the full sweep takes far longer)")
-    spcst.add_argument("--any-list", action="store_true", help="go past the list warning: the charger lists other PDOs than its card's "
-                       "last run (another device on the other port takes power?); the run is saved as another list under the card")
     spcs.add_parser("status", help="state, family and item, pass/fail/skip so far, score")
     spcs.add_parser("result", help="the result: every check with its worst value and limit, the timers, transitions, PPS/AVS passes")
     spcs.add_parser("stop", help="stop the run; the charger goes back to 5 V (never refused)")

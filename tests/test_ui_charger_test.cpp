@@ -7541,8 +7541,8 @@ static void set_pdos(unsigned ma20) {   // 5 V 3 A, then 20 V at ma20
 static void known_charger() { g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.vid = 0x2717; g_stub.ext.caps_ext.pid = 0x4321; }
 static uint32_t run_to_end(Ui& ui, uint32_t t) { for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t); ui.tick(t); ui.tick(t + 200); return t + 300; }
 // The remote START (the selection kept), confirmed once the guard's window is full.
-static uint32_t remote_go(Ui& ui, uint32_t t, bool any_list = false) {
-    CHECK_EQ(ui.charger_test_start(false, t, any_list).result == RemoteStart::Result::Accepted, true);
+static uint32_t remote_go(Ui& ui, uint32_t t) {
+    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
     ticks(ui, t, t + 3000);
     return t + 3000;
 }
@@ -7568,7 +7568,6 @@ static void test_start_warns_when_the_list_changed() {
     CHECK_EQ(ui.charger_test_busy(), false);
     CHECK_EQ(ui.list_state().count, 2);
     CHECK_EQ(ui.charger_test_cursor(), 0);
-    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Busy, true);   // the warning holds the session
     ui.tick(t + 100); settle(ui, t + 100);
     check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
     check_row_text(1, "Cancel", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
@@ -7607,15 +7606,17 @@ static void test_start_warns_when_the_list_changed() {
     // a page change while the warning is up gives the Rd back
     ui.goto_page(0, t + 100);
     CHECK_EQ(g_stub.rd_run, false);
-    // "any list" (the remote's flag) goes past the warning, for that START only
-    t = remote_go(ui, t + 300, true);
+    // a second remote START (the confirmed one) goes past the warning, no flag: the run starts
+    t = remote_go(ui, t + 300);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
     CHECK_EQ(ui.charger_test_busy(), true);
-    t = run_to_end(ui, t);
+    t = run_to_end(ui, t + 100);
     set_pdos(2250);
     t = remote_go(ui, t + 100);
-    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);   // the card's last list is the 3 A one's successor: 2.25 A listed again warns after 3 A
 }
-// No identity, no stable id: nothing to compare against, so a changed list does not warn (the card is told apart by its list alone).
+// No identity at all, no stable id: nothing to compare against, so a changed list does not warn (the card is told apart by its list alone).
 static void test_start_does_not_warn_without_a_known_charger() {
     fixture(); stub_cards_reset(); set_pdos(3000);
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
@@ -7623,6 +7624,23 @@ static void test_start_does_not_warn_without_a_known_charger() {
     uint32_t t = run_to_end(ui, 1500);
     set_pdos(2250);
     t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_busy(), true);
+}
+// The card has a stable id from its earlier run but the identity is not decoded at START: the PDO-set similarity decides (answer 1, no
+// probe). The same voltage steps with a smaller current are the same charger and warn; other voltages are another charger and do not.
+static void test_start_warns_by_similarity_when_the_id_is_unknown() {
+    fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = run_to_end(ui, 1500);
+    g_stub.ext.caps_ext.valid = false;                          // the identity is gone at START
+    set_pdos(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    press(ui, Button::Back, t + 200);
+    g_stub.caps.pdos[1] = pd::decode_pdo((180u << 10) | 300);   // 5 V and 9 V: no 20 V step, not the same charger
+    t = remote_go(ui, t + 300);
+    CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
     CHECK_EQ(ui.charger_test_busy(), true);
 }
 
@@ -7669,15 +7687,19 @@ static void test_start_warns_across_plain_and_five_amp_cables() {
     CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
 }
 
-// An OEM spoof is its own entry: the plain cable's last list is not the one to compare against.
+// An OEM spoof is its own entry: an empty OEM lane compares against the plain list (answer 7), a filled one against its own last list.
 static void test_start_compares_within_one_cable_class() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = run_to_end(ui, 1500);
     CHECK_EQ(ui.charger_test_set_cable(Choice{Kind::Builtin, 2}), true);   // the Xiaomi identity: its own cable class (the plain and the 5 A cable share a lane)
-    set_pdos(2250);
+    set_pdos(2250);                                                         // the OEM lane is empty: the plain list (3 A) is the one to compare with
     t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    press(ui, Button::Back, t + 200);
+    set_pdos(3000);                                                         // the same list as the plain one: no warning
+    t = remote_go(ui, t + 300);
     CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
     CHECK_EQ(ui.charger_test_busy(), true);
     t = run_to_end(ui, t);
@@ -7877,6 +7899,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 67);
     }
     test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
+    test_start_warns_by_similarity_when_the_id_is_unknown();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
     return test_report("test_ui_charger_test");
 }

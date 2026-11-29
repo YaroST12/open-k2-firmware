@@ -308,8 +308,12 @@ sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_m
 // gap (VBUS may drop: the K2 is host-powered), and the Rd back is what the source reads the presented cable after (hardware 2026-11-29: a
 // zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
-sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts, bool any_list) {
-    if (waiting_ || warn_hold_) return sc::StartResult::Running;
+sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
+    if (warn_hold_) {   // a START that finds the list warning up confirms past it, as the page's "Start anyway"
+        list_continue(now_ms);
+        return sc::StartResult::Ok;
+    }
+    if (waiting_) return sc::StartResult::Running;
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
     const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
     if (!cold) {
@@ -317,12 +321,12 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) {
             const auto& p = fusb302::physical_cable();   // the class the run's card will carry (cable_real's)
             const bool five = (p.observed ? p.max_ma : 3000u) > report_card::kClampMa;
-            return list_hold(five ? report_card::kClsFiveA : report_card::kClsPlain, any_list, families, opts, false) ? sc::StartResult::Ok
+            return list_hold(five ? report_card::kClsFiveA : report_card::kClsPlain, families, opts, false) ? sc::StartResult::Ok
                                                                                                                    : start(families, now_ms, opts);
         }
         present_cable(true);
         if (!spoofed())   // not presented (a refused Ra mode); an armed Tools spoof counts: its Ra detaches too
-            return list_hold(cable_cls_, any_list, families, opts, false) ? sc::StartResult::Ok : start(families, now_ms, opts);
+            return list_hold(cable_cls_, families, opts, false) ? sc::StartResult::Ok : start(families, now_ms, opts);
     } else {
         // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
         if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
@@ -344,7 +348,6 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
     wait_total_ = warm ? pd::kRdOffGapMs : pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
     wait_families_ = families;
     wait_opts_ = opts;
-    list_ok_ = any_list;
     waiting_ = true;
     last_start_ = 0;
     fusb302::set_run_owner(true);
@@ -354,7 +357,6 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
 void PdSpecSession::wait_abort() {
     if (!waiting_) return;
     waiting_ = false;
-    list_ok_ = false;
     wake_ = Wake::None;
     wait_.end();
     wait_release();   // BACK after the blink: the source the K2 took dark is not left dark either
@@ -367,10 +369,10 @@ void PdSpecSession::wait_release() {
 }
 
 // The list the charger offers against its card's last (same stable id and cable class `cls`): a difference holds the START (no Rd, spoof or
-// run owner is given up; an after-wait hold keeps the Rd and the owner the wait took) until list_continue() / list_abort(). `go_on` = the
-// remote's any-list. The wording and the page are the charger test's.
-bool PdSpecSession::list_hold(std::uint8_t cls, bool go_on, std::uint16_t families, std::uint8_t opts, bool after_wait) {
-    if (go_on || !live_list_changed(cls, warn_)) return false;
+// run owner is given up; an after-wait hold keeps the Rd and the owner the wait took) until list_continue() / list_abort() (the page's keys, or a
+// remote START). The wording and the page are the charger test's.
+bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait) {
+    if (!live_list_changed(cls, warn_)) return false;
     K2LOG("[PDSPEC] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
     wait_families_ = families;
     wait_opts_ = opts;
@@ -573,9 +575,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     power::restart_average();   // the averaged reading lags a VBUS step by ~2.5 s: the run's checks would read the old one
     const bool up = st == State::Ready;
     K2LOG("[PDSPEC] wait over: VBUS %d mV (%s)\n", int(ctx_.vbus_fast_mv), up ? "up" : st == State::Idle ? K2_P("inline") : K2_P("timeout"));
-    const bool go_on = list_ok_;
-    list_ok_ = false;
-    if (up && list_hold(cable_cls_, go_on, wait_families_, wait_opts_, true)) return;   // the caps are in: say what changed before the run takes its slot
+    if (up && list_hold(cable_cls_, wait_families_, wait_opts_, true)) return;   // the caps are in: say what changed before the run takes its slot
     const sc::StartResult r = up ? start(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
     last_start_ = static_cast<std::uint8_t>(r);
     if (r != sc::StartResult::Ok) wait_refused();
