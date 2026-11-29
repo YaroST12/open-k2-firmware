@@ -7493,6 +7493,27 @@ static void test_start_does_not_warn_without_a_known_charger() {
     CHECK_EQ(ui.charger_test_busy(), true);
 }
 
+// A spoofed cable is its own entry: the plain cable's last list is not the one to compare against.
+static void test_start_compares_within_one_cable_class() {
+    fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = run_to_end(ui, 1500);
+    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);   // a Xiaomi or OnePlus identity: its own cable class
+    set_pdos(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
+    CHECK_EQ(ui.charger_test_busy(), true);
+    t = run_to_end(ui, t);
+    std::array<uint16_t, 8> nums{};
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+    CHECK_EQ(report_card::hw::all_numbers(nums), 2u);      // the spoofed run is a second entry of the card
+    // the plain cable again with the changed list: its own last list (3 A) differs, the warning fires
+    CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+}
+
 int main() {
     overlap_enable();
     test_hidden_legacy_units_leave_the_tests_step();
@@ -7676,5 +7697,6 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 67);
     }
     test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
+    test_start_compares_within_one_cable_class();
     return test_report("test_ui_charger_test");
 }
