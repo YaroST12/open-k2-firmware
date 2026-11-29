@@ -858,6 +858,10 @@ static void test_dump_lists(const char *prefix) {
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         };
         shot("row");
+        ui.on_button(Button::Back, ButtonEvent::Long, t += 150);   // the delete confirm of a charger with three lists
+        ui.tick(t += 50);
+        shot("confirm");
+        press(Button::Back);
         press(Button::Ok);
         for (int i = 0; i < 12; ++i) press(Button::Plus);
         shot("card_end");
@@ -1135,24 +1139,25 @@ static void test_lists_fact() {
 static void test_delete_one_list() {
     g_stub = StubState();
     stub_cards_reset();
-    rc::ListTag tags[2];
-    for (unsigned i = 0; i < 2; ++i) {
+    rc::ListTag tags[3];
+    const unsigned ws[3] = {45, 65, 20};
+    for (unsigned i = 0; i < 3; ++i) {
         pd::Pdo p[2];
         p[0].raw = 100u << 10 | 300u;
-        p[1].raw = ((5000u + (i ? 65u : 45u) * 100) / 50) << 10 | 300u;
-        p[1].max_mw = (i ? 65u : 45u) * 1000u;
+        p[1].raw = ((5000u + ws[i] * 100) / 50) << 10 | 300u;
+        p[1].max_mw = ws[i] * 1000u;
         tags[i] = rc::make_list({p, 2}, 2, 0);
         rc::Card c = cardfx::fh22_full();
-        c.id.fp = 0x3100 + i; c.id.sid = 0x78; c.id.list = &tags[i]; c.id.pdp_w = uint8_t(i ? 65 : 45);
+        c.id.fp = 0x3100 + i; c.id.sid = 0x78; c.id.list = &tags[i]; c.id.pdp_w = uint8_t(ws[i]);
         c.name[0] = 0;
         rc::set_auto_name(c, "Brick");
         CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
     }
     std::array<std::uint16_t, rc::kMaxCards> nn;
     CHECK_EQ(rc::hw::numbers(nn), 1u);
-    CHECK_EQ(rc::hw::all_numbers(nn), 2u);
+    CHECK_EQ(rc::hw::all_numbers(nn), 3u);
     uint32_t t = 200000;
-    for (int round = 0; round < 2; ++round) {
+    for (int round = 0; round < 3; ++round) {
         Ui &ui = open_cards(t += 1000);
         ui.on_button(Button::Back, ButtonEvent::Long, t += 100);
         ui.tick(t += 50);
@@ -1161,8 +1166,8 @@ static void test_delete_one_list() {
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         ui.tick(t += 50);
         CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
-        CHECK_EQ(rc::hw::all_numbers(nn), round ? 0u : 1u);
-        CHECK_EQ(rc::hw::numbers(nn), round ? 0u : 1u);
+        CHECK_EQ(rc::hw::all_numbers(nn), unsigned(2 - round));
+        CHECK_EQ(rc::hw::numbers(nn), round < 2 ? 1u : 0u);
     }
     stub_cards_reset();
 }

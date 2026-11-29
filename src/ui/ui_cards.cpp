@@ -933,12 +933,14 @@ bool CardsPage::on_event(Event e) {
         return false;
     case Mode::Confirm:
         if (e.button == Button::Ok) {
+            uint16_t g[rc::kMaxLists];
+            const bool more = n_ > 0 && rc::hw::group(nums_[idx_], g) > 1;   // other lists of the charger stay
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
             mode_ = Mode::List;
             from_spec_ = false;
             note_.clear();
-            note_.put(ok ? K2_P("Card deleted") : K2_P("Delete failed"));
+            note_.put(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
             note_color_ = ok ? kOk : kError;
             note_until_ = ctx_.now + 2500;
             painted_ = false;
@@ -1331,7 +1333,7 @@ void CardsPage::paint_confirm() {
     uint16_t g[rc::kMaxLists];
     const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes
     if (lists > 1) {   // other lists of this charger stay
-        StrBuf<32> keep;
+        StrBuf<36> keep;   // 33 characters at most (StrBuf keeps cap-1)
         keep.put(K2_P("The charger keeps ")).put_u32(unsigned(lists - 1)).put(lists > 2 ? K2_P(" other lists.") : K2_P(" other list."));
         put_line(c, kLabelFont, 8, 92, c.w - 16, K2_PSV("This list's results are lost."), kDim, kBg);
         put_line(c, kLabelFont, 8, 106, c.w - 16, keep.view(), kDim, kBg);
