@@ -840,6 +840,17 @@
   "843": "[PDSPEC] cable not asked: VBUS %d mV%s\n",
   "844": "[EMK] oppo cable challenge seen, unanswered\n",
   "845": "[TEST] Tools spoof: could not be put back after the OPPO unit\n",
-  "846": "[TEST] OPPO cable identity: could not be armed\n"
+  "846": "[TEST] OPPO cable identity: could not be armed\n",
+  "847": "[CC] detach gap: path kept (inline %d, pinned Rd %u), Rd off only\n",
+  "848": "[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n",
+  "849": "[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n",
+  "850": "[CC] path closed: Ra %d, switches %u, VBUS %d mV\n",
+  "851": "[TEST] START: gap mid (VBUS %d mV)\n",
+  "852": "[PDSPEC] dark give-up: detach gap (VBUS %d mV)\n",
+  "853": "[PDSPEC] dark gap mid: VBUS %d mV\n",
+  "854": "[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n",
+  "855": "[PDSPEC] wake gap mid: VBUS %d mV\n",
+  "856": "[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n",
+  "857": "[PDSPEC] gap mid: VBUS %d mV\n"
  }
 }

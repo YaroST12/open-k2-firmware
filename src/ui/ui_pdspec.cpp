@@ -104,8 +104,8 @@ bool PdSpecSession::hard_reset() { return fusb302::sink_hard_reset(); }
 void PdSpecSession::rd_off(bool off) {
     if (off == rd_away_) return;
     rd_away_ = off;
-    if (off) fusb302::rd_glitch_begin();
-    else fusb302::rd_glitch_end();
+    if (off) fusb302::rd_gap_begin(sc::kDetachMaxMs);   // a real detach: the CC path opens with the Rd (a pinned or inline K2 keeps the Rd-only gap)
+    else fusb302::rd_gap_end();
 }
 
 void PdSpecSession::keepalive_silence(sc::Silence s) { fusb302::sink_keepalive_silence(s); }
@@ -360,18 +360,23 @@ void PdSpecSession::reattach_if_dark() {
     const bool dark = wait_warm_ && !ctx_.inline_mode && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv;
     wait_warm_ = false;
     gap_.cancel();   // a retry's or a wake's gap ended with the wait
-    if (dark) gap_.arm();
+    if (dark) {
+        fusb302::rd_for_run_pause();   // the Rd is off for real: the CC path opens for the gap, so the source sees the detach (not only a lost Rd)
+        K2LOG("[PDSPEC] dark give-up: detach gap (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
+        gap_.arm();
+    }
 }
 
 // The gap of reattach_if_dark is over (poll, whatever page is open): the attach goes out unless the line has another owner by now (a
 // START, the charger test, a twin wake, `pd attach`: any Rd on), a load latched, or the source came back by itself.
 void PdSpecSession::dark_gap_poll(std::uint32_t now) {
+    if (gap_.mid(now)) K2LOG("[PDSPEC] dark gap mid: VBUS %d mV\n", int(ctx_.vbus_fast_mv));
     if (!gap_.over(now)) return;
     gap_.cancel();
     const bool free = !ctx_.inline_mode && !fusb302::rd_for_run_on() && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv &&
                       !ctx_.ui->charger_test_busy() && !ctx_.ui->pdstress_active();
     if (!free) return;
-    K2LOG("[PDSPEC] source left dark: plain Rd attach\n");
+    K2LOG("[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
     fusb302::unit_attach(false);
 }
 
@@ -463,8 +468,10 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         st = State::Idle;
     } else {
         if (wake_ == Wake::Gap) {     // the plain wake's gap: the source sees a clean detach, then the Rd as `pd attach` presents it
+            if (gap_.mid(now)) K2LOG("[PDSPEC] wake gap mid: VBUS %d mV\n", int(ctx_.vbus_fast_mv));
             if (!gap_.over(now)) return;
             gap_.cancel();
+            K2LOG("[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
             fusb302::unit_attach(false);
             wake_ = Wake::Plain;
             wait_restart(now);
@@ -472,6 +479,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         }
         if (wake_ == Wake::Cable && !cable_read_poll(now)) return;
         if (wait_.paused()) {         // the retry's Rd-off gap: the source sees a clean detach
+            if (gap_.mid(now)) K2LOG("[PDSPEC] gap mid: VBUS %d mV\n", int(ctx_.vbus_fast_mv));
             if (!wait_.gap_over(now, gap_)) return;
             const std::uint32_t asked0 = emk_spoof::requests();   // before the Rd: what the source asks from now on counts
             if (fusb302::rd_for_run(true)) {

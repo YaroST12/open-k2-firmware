@@ -203,6 +203,8 @@ void rd_glitch_begin() {
     g_stub.glitch_begins++;
 }
 void rd_glitch_end() { g_stub.glitch_ends++; }
+bool rd_gap_begin(std::uint32_t max_ms) { rd_glitch_begin(); g_stub.gap_begins++; g_stub.gap_max_ms = max_ms; return true; }
+void rd_gap_end() { g_stub.gap_ends++; rd_glitch_end(); }
 static void set_rd(bool on) {
     if (!on && g_stub.rd_run) g_stub.rd_off_t0 = g_stub.clock ? *g_stub.clock : 0;
     if (on != g_stub.rd_run) {

@@ -163,7 +163,9 @@ struct StubState {
     bool rdc_begin_ok = true;                // begin_reattach()'s answer: the record is on the volume
     k2::ctcable::Choice rdc_begin_cable{};   // the identity begin_reattach() was asked to record
     int ra_at_first_rd = -1;                 // 1 when the Ra mode was already on at the run's first Rd edge, 0 when not, -1 no Rd yet
-    int glitch_begins = 0, glitch_ends = 0;  // rd_glitch_begin / rd_glitch_end
+    int glitch_begins = 0, glitch_ends = 0;  // rd_glitch_begin / rd_glitch_end (rd_gap_begin / rd_gap_end count in both, and in gap_*)
+    int gap_begins = 0, gap_ends = 0;        // rd_gap_begin / rd_gap_end: the engine's detach check as a real detach
+    std::uint32_t gap_max_ms = 0;            // the last rd_gap_begin's longest gap
     int ra_ons_at_glitch = -1;               // ra_ons when the first gap opened: the Ra went on BEFORE the Rd edge
     bool ra_on_at_glitch = false;
     int force_line = 0;                      // fusb302::set_force_line()

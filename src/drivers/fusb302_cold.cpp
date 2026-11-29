@@ -238,6 +238,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         return false;
     }
     (void)confirmed;
+    cc_open_close(false);   // a cable read owns the line: a detach gap in progress ends here (cc_switches would keep the path shut)
     g_vconn_fault = pd::VconnFault::None;   // this read's own trips only
     const bool tx_was_allowed = g_tx_allowed;
     g_tx_allowed = true;
@@ -508,6 +509,7 @@ bool init() {
     g_idle_wake.reset();
     g_run_owner = false;
     g_wake_attach = false;
+    g_cc_open = false;   // a boot starts with the path as cc_switches below says
 
 #ifndef K2_HOST_PINS
     reg::crm().APB2EN |= reg::Crm::APB2EN_GPIOC;
@@ -1139,6 +1141,7 @@ bool cc_detach() {
     set_rd_for_run(false, false);
     detach_reset(0);
     g_rd_hold.start(systick::millis());
+    cc_open_begin(pd::kRdHoldMs);   // the hold is a real detach: the Ra and the switches go too, and the scan stays out of it
     K2LOG("[PD] CC detach: Rd off for %u ms\n", unsigned(pd::kRdHoldMs));
     return true;
 }
@@ -1681,12 +1684,14 @@ void unit_detach() {
     g_reread_made_contract = false;
     reread().abort();
     g_prep.abort();
+    const bool pinned = g_pin_rd != 0;   // a K2 on the brick's VBUS: opening the path would be the Rd glitch that killed it (hardware 2026-11-06)
     self_power_leave();
     set_rd_for_run(false, true);
     g_rd_op = false;
     g_rd_gate.reset();
     reset_contract_linger();
     apply_rd();
+    if (!pinned) cc_open_begin(pd::kDetachDarkMs + kCcOpenSlackMs);   // the unit gap is a detach too: held for the caller's longest dark wait (unit_attach closes it)
     sink().detach();
     g_legacy_only = false;
     g_detach.reset();
@@ -1743,7 +1748,11 @@ bool rd_for_run(bool on) {
     return set_rd_for_run(on, false);
 }
 void run_left_mark() { g_run_left_contract = true; }
-void rd_for_run_pause() { listen_lost(); g_reread_owns_rd = false; g_ident_owns_rd = false; g_reread_made_contract = false; set_rd_for_run(false, true); }
+void rd_for_run_pause() {
+    listen_lost(); g_reread_owns_rd = false; g_ident_owns_rd = false; g_reread_made_contract = false;
+    set_rd_for_run(false, true);
+    cc_open_begin(pd::kRdOffGapMs + kCcOpenSlackMs);   // the Rd off is not a detach while the Ra or the switches load the line: open it for the gap
+}
 bool rd_for_run_on() { return g_rd_start; }
 
 // ---- lab listen attach (pd::Listen, include/k2/pd/pd_listen.hpp) ----
@@ -2251,6 +2260,7 @@ void cc_window_recheck() {
 bool set_rd_for_run(bool on, bool keep_scan) {
     if (on && g_inline) return false;
     if (!on && !keep_scan) self_power_restore();
+    if (on || !keep_scan) cc_open_close(false);   // a gap is over (Ra and switches back before the Rd below)
     if (g_rd_start == on) return true;
     g_rd_start = on;
     if (!on && !keep_scan) g_scanned_valid = false;
@@ -2268,7 +2278,7 @@ void detach_reset(std::uint8_t status0) {
         g_ra = false;
         K2LOG("[EMKRA] off (detach)\n");
     }
-    pins::cc_vconn_gnd.write(g_ra);
+    pc13_write(g_ra);
     g_vconn_applied = false;
     g_vconn.reset(pd::VconnWhy::Abort);
     if (iq_running()) iq().abort(pd::IqWhy::Detached, systick::millis());
@@ -2330,6 +2340,33 @@ void detach_reset(std::uint8_t status0) {
     g_rd_hold.cancel();
 }
 
+// The detach gap's CC path (header: fusb302_internal.hpp). Hardware 2026-11-29, OnePlus 120W: the Rd off with the Ra's PC13 still high and
+// both switches closed never dropped the source's VBUS (the Ra is a 1 kohm on CC1, the source still reads an attached sink); every pin low did.
+bool cc_open_begin(std::uint32_t ms) {
+    if (inline_now() || g_pin_rd != 0 || g_lh || downstream_now()) {
+        K2LOG("[CC] detach gap: path kept (inline %d, pinned Rd %u), Rd off only\n", int(inline_now()), unsigned(g_pin_rd));
+        return false;
+    }
+    if (g_cc_open) { g_cc_open_until = systick::millis() + ms; return true; }
+    if (g_vconn_applied || g_vconn.state() != pd::VconnState::Off) vconn_force_off(pd::VconnWhy::Abort);   // PC13 is VCONN's supply too
+    g_cc_open = true;
+    g_cc_open_until = systick::millis() + ms;
+    pins::cc_vconn_gnd.clear();
+    pins::cc1_switch.clear();
+    pins::cc2_switch.clear();
+    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n", int(g_ra), unsigned(ms), int(g_vbus_mv));
+    return true;
+}
+
+void cc_open_close(bool expired) {
+    if (!g_cc_open) return;
+    g_cc_open = false;
+    pc13_write(emkra::pc13_high(g_vconn_applied, g_ra) || g_ra_early);   // the Ra first: a source samples it at the Rd's edge
+    cc_switches(g_vconn_applied, cc_mask());                             // then the chip's switches (and so the Rd the caller writes next)
+    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
+    else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
+}
+
 }  // namespace detail
 
 void rd_glitch_begin() {
@@ -2343,6 +2380,17 @@ void rd_glitch_end() {
     g_new_source = true;
     apply_rd();
     K2LOG("[PD] rd glitch: Rd back\n");
+}
+
+// A real detach of an attached source (PD Spec's detach check): the Rd off and the CC path open. Refused (false) for a pinned or inline K2, which
+// keeps the plain Rd-off glitch. rd_gap_end gives the path back, then the Rd.
+bool rd_gap_begin(std::uint32_t max_ms) {
+    rd_glitch_begin();
+    return cc_open_begin(max_ms + kCcOpenSlackMs);
+}
+void rd_gap_end() {
+    cc_open_close(false);
+    rd_glitch_end();
 }
 
 void vconn_off() { vconn_force_off(pd::VconnWhy::Abort); }

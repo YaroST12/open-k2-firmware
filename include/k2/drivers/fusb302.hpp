@@ -618,6 +618,11 @@ bool data_reset();        // lab: send Data_Reset (the VCONN source cycles VCONN
 // source sees a detach and a fresh attach. A K2 on this source's VBUS may die in the gap (the comeback boot finishes the job).
 void rd_glitch_begin();
 void rd_glitch_end();
+// The same gap as a real detach (PD Spec's detach check): the Rd off and the CC path (PC13 Ra, PC14, PC15) open, nothing closes it and no scan runs
+// until rd_gap_end (or a safety expiry 500 ms past max_ms, the caller's longest gap). The end gives back the Ra, then the switches, then the Rd. false = the
+// path was kept (a pinned, self-powered or inline K2): only the Rd is off, as rd_glitch_begin leaves it. rd_gap_end is right either way.
+bool rd_gap_begin(std::uint32_t max_ms);
+void rd_gap_end();
 void vconn_off();
 VconnInfo vconn_info();
 
