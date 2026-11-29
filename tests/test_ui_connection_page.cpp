@@ -2304,7 +2304,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         settle(ui, t);
         // Report card rows only: ID, Fixed, PPS, Rev, Batt, Health (6 rows; no Request/Pwr/USB noise)
         CHECK_EQ(cp(ui).result_rows(), 6);
-        CHECK(!row_value_is(0, "Unknown"));
+        CHECK(!row_value_is(0, "n/a"));
         CHECK(!row_value_is(1, "None seen", kFaint));
 #ifdef K2_TRUNC_LOG
         CHECK_EQ(k2::trunc::failures(), 0);

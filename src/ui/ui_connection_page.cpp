@@ -1076,10 +1076,10 @@ void put_line(Rows &R, const offers::Line &l) {
         put_id(R.add("ID"), vp.vid, vp.pid, vn.c_str());
     } else {   // the row says why it is empty: not asked yet (Refresh reads it), asking, no answer, not supported...
         const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
-        R.add("ID", kFaint).put(w[0] ? w : K2_P("Unknown"));
+        R.add("ID", kFaint).put(w[0] ? w : K2_P("n/a"));
     }
     if (r.caps_seen) {
-        if (caps.spec_rev != 1 && caps.spec_rev != 2) R.add("PD", kFaint).put(K2_P("No PD yet"));
+        if (caps.spec_rev != 1 && caps.spec_rev != 2) R.add("PD", kFaint).put(K2_P("no PD"));
     } else if (!traffic && (r.typec_ma || r.typec_rp)) {
         R.add("PD", kFaint).put(d.in_use ? K2_P("None, in use") : "None");
         // A Type-C Rp advertisement exists (the source is attached): show it with the measured VBUS
@@ -1114,7 +1114,7 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
     put_id(R.add("ID"), em.vid, em.pid, em.vendor_str.c_str());
     StrBuf<28> &sp = R.add(K2_P("Speed"), kText);
     char sb[24];
-    pdtabs::speed_short(sb, em.speed_str ? em.speed_str : "?");
+    pdtabs::speed_short(sb, em.speed_str ? em.speed_str : "n/a");
     sp.put(sb);
     // The lane and Thunderbolt / USB4 tags follow while they fit; the speed itself is always whole.
     if (em.is_active && em.vdo2_valid && em.usb_lanes == 2) put_if_fits(sp, " x2");
@@ -1133,7 +1133,7 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
         cable_r::fmt_mohm(rb, static_cast<uint32_t>(d.cable_mohm));
         R.add("Res.", kText).put(rb);
     }
-    R.add(K2_P("Length"), kText).put(em.latency_str ? em.latency_str : "?");
+    R.add(K2_P("Length"), kText).put(em.latency_str ? em.latency_str : "n/a");
     // How the cable answered the read ("A, PD3, SVDM 1.0"): only when this firmware's scan found it (a clone's or
     // an older reading has none). With VCONN required this is the ninth and last row.
     const emk_variant::Text ans = emk_variant::short_text(held::cable_answered());
@@ -1527,7 +1527,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     if (id.valid) {
         StrBuf<28> &v = R.add("ID");
         conn::id_value(v, kValCells, id_cur || (iq_ok && iq.id.valid), id.vid, id.pid, id.vendor.c_str());
-    } else R.add("ID").put(K2_P("Unknown"));   // until the sink answers a Discover Identity (the charger's own, sniffed)
+    } else R.add("ID").put(K2_P("n/a"));   // until the sink answers a Discover Identity (the charger's own, sniffed)
     if (id_cur && (d.k2_sink || !r.request_seen)) {
         if (!d.sink.empty()) sink_pdo_rows(R, d.sink);
         sink_device_rows(R, iq_ok);
@@ -1560,7 +1560,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
 // One survey field as a row of the Details page: what was read, else the word for why it was not (conn::sv_word).
 void word_row(Rows &R, const char *key, pd::SvField f) {
     const char *w = conn::sv_word(survey::state().entry(f));
-    R.add(key, kFaint).put(w[0] ? w : K2_P("Unknown"));
+    R.add(key, kFaint).put(w[0] ? w : K2_P("n/a"));
 }
 
 // The Source tab's second page: what the Refresh survey reads beyond the main rows. An answer that is in is shown whatever
@@ -1814,7 +1814,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
             // Mid-line: the field word reads lower case ("ID not asked"), not as a sentence start.
             const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
             StrBuf<20> word;   // unpack first: w may be a packed literal
-            word.put(w[0] ? w : K2_P("Unknown"));
+            word.put(w[0] ? w : K2_P("n/a"));
             const std::string_view wv = word.view();
             if (!wv.empty()) id.line.put_char(static_cast<char>(wv[0] >= 'A' && wv[0] <= 'Z' ? wv[0] + 32 : wv[0])).put(wv.substr(1));
         }
@@ -1979,7 +1979,7 @@ void build_no_pd_rows(Rows &R, const void *p) {
     {
         StrBuf<28> &v = R.add(K2_P("Type-C"), kText);
         typec_row_text(ctx.vbus_mv, ctx.rp_ma, v);   // the debounced VBUS (Row D), like the list body
-        if (v.view().empty()) v.put(K2_P("Unknown"));
+        if (v.view().empty()) v.put(K2_P("n/a"));
     }
     if (ctx.tab == conn::Tab::Sink) {
         put_a(R.add("Draw", kAmp), uint32_t(power::abs_sat(ctx.current_ma)));

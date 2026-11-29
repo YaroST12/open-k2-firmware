@@ -71,7 +71,7 @@ const char* family_name(Family f) {
         case Family::Usb32: return K2_P("USB 3.2");
         case Family::Usb4: return "USB4";
         case Family::Usb4v2: return K2_P("USB4v2");
-        default: return K2_P("Unknown");
+        default: return K2_P("n/a");
     }
 }
 const char* tbt_name(Tbt t) {
@@ -154,7 +154,7 @@ std::size_t format_speed(const Link& l, std::span<char> out) {
     const bool hint_only = l.conf <= Confidence::Hint;
     if (l.family == Family::Unknown || (hint_only && l.tbt == Tbt::None)) {
         // A TBT link entered without a USB speed still has a rate; otherwise no guess.
-        o.put(l.tbt != Tbt::None && l.mbps ? (l.mbps >= 40000 ? "40G" : l.mbps >= 20000 ? "20G" : "10G") : K2_P("Unknown"));
+        o.put(l.tbt != Tbt::None && l.mbps ? (l.mbps >= 40000 ? "40G" : l.mbps >= 20000 ? "20G" : "10G") : K2_P("n/a"));
         return o.finish();
     }
     put_speed(o, l);
@@ -184,7 +184,7 @@ std::size_t format_ui(const Link& l, std::span<char> out) {
     // Nothing PD-backed (no identity/mode data, only D+/D- hints): no guess.
     const bool hint_only = l.conf <= Confidence::Hint;
     if (l.tbt == Tbt::None && (l.family == Family::Unknown || hint_only)) {
-        o.put(l.dp ? K2_P("DP alt") : K2_P("Unknown"));
+        o.put(l.dp ? K2_P("DP alt") : K2_P("n/a"));
         return o.finish();
     }
     put_speed(o, l);

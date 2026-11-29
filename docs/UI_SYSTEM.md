@@ -168,7 +168,7 @@ pure in `k2/ui/battery_view.hpp` (`tests/test_ui_battery.cpp`).
 5. **One thing per key.** OK does the one verb on the strip. PLUS and MINUS move or change. BACK retreats, and it
    stops a live run first.
 6. **The footer states one fact.** It never names a key.
-7. **A number has a fixed place.** An absent value is a dim `--` in the same box.
+7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box, never `--`: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Not `Unknown`, `?` or `None`.
 8. **Paint only what changed.** There is no framebuffer. Every part has a signature and repaints on a change only.
 
 ## 2 Grid

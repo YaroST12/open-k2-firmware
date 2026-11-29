@@ -19,7 +19,7 @@ void rp_text(StrBuf<24> &s, bool have, std::uint8_t active_cc, int32_t cc1, int3
     if (mv < 660) s.put("USB");
     else if (mv < 1230) s.put("1.5A");
     else if (mv < 2200) s.put("3.0A");
-    else s.put("?");
+    else s.put("n/a");
     s.put(second ? K2_P(" on CC2") : K2_P(" on CC1"));
 }
 

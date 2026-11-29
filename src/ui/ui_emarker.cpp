@@ -53,7 +53,7 @@ void emarker_kv(const pd::Emarker &e, bool tbt, int i, StrBuf<12> &key, StrBuf<2
     const int n = layout(e, tbt, k);
     if (i < 0 || i >= n) return;
     switch (k[i]) {
-    case Vendor: key.put(K2_P("Vendor")); val.put(e.vendor_str.empty() ? K2_P("Unknown") : e.vendor_str.c_str()); break;
+    case Vendor: key.put(K2_P("Vendor")); val.put(e.vendor_str.empty() ? K2_P("n/a") : e.vendor_str.c_str()); break;
     case Vid: key.put("VID"); val.put_hex(e.vid, 4); break;
     case Pid: key.put("PID"); val.put_hex(e.pid, 4); break;
     case HwFw: key.put(K2_P("HW/FW")); val.put_u32(e.hw_rev).put(" / ").put_u32(e.fw_rev); break;
