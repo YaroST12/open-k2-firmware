@@ -79,3 +79,18 @@ test("/r/ draws golden links without layout faults and shares one history with t
     }
   } finally { await srv.close(); }
 });
+
+// A K2B text (the whole PD Spec blob, from the dashboard's Share) draws in full, and focusing a check keeps the full tier.
+test("/r/ keeps a K2B text in full when a check is focused", { skip, timeout: 60000 }, async () => {
+  const hex = readFileSync(path.join(root, "tests/fixtures/pdspec/psc2_gold.hex"), "utf8").replace(/\s+/g, "");
+  const bytes = Uint8Array.from(hex.match(/../g).map((h) => parseInt(h, 16)));
+  const R = (await import("node:module")).createRequire(import.meta.url)("../tools/web/k2report.js");
+  const srv = await serve(path.join(site, "out")), page = await launch({ width: 1280, height: 900 });
+  try {
+    await page.goto(srv.url + "/r/#" + R.blobText(bytes));
+    await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&/Transitions/.test(e.textContent)})()', 6000, "full tier");
+    await page.eval('document.querySelector("#r-report [data-ck]").click()');
+    await sleep(200);
+    assert.match(await page.eval('document.getElementById("r-report").textContent'), /Transitions/, "still full after the click");
+  } finally { await page.close(); await srv.close(); }
+});

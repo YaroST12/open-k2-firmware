@@ -14,9 +14,10 @@
   function narrow() { return $("r-page").clientWidth < 700; }
   function title(t) { $("r-name").textContent = t; document.title = t + " - Open-K2 results"; }
 
+  function specTier(rd) { return rd.version === "b" ? "full" : "qr"; }   // a K2B text holds the whole blob
   function reportHtml(rd, n) {
     if (rd.kind === "card") return R.cardReportHtml(rd.data, { tier: "qr", narrow: n });
-    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n });   // a K2B text holds the whole blob
+    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: specTier(rd), narrow: n });
     if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
   }
@@ -111,7 +112,7 @@
     else if (d.item && d.item.indexOf("fp:") === 0) { S.sel = d.item.slice(3); S.picks = []; drawHistory(); }
     else if (d.act === "h-compare") compare();
     else if (d.act === "h-clear") arm("act", "h-clear", function () { H.clear().then(refresh); S.picks = []; });
-    else if (d.ck && S.rd && S.rd.kind === "pdspec") { $("r-report").innerHTML = R.specReportHtml(S.rd.data, { tier: "qr", narrow: narrow(), focus: d.ck }); }
+    else if (d.ck && S.rd && S.rd.kind === "pdspec") { $("r-report").innerHTML = R.specReportHtml(S.rd.data, { tier: specTier(S.rd), narrow: narrow(), focus: d.ck }); }
   }
   function commitRename(inp) {
     if (!S.editing) return;

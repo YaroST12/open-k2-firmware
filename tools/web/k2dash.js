@@ -240,7 +240,7 @@ var K2Dash = (function () {
       var lists = x.tag ? [{ n: x.tag.n, cls: x.tag.cls, w: x.tag.w, pdos: x.tag.n, sid: x.tag.sid, words: (x.tag.pdos || []).map(R.hex8).join(" ") }] : [];
       return R.cardReportHtml(rd.data, { tier: "full", narrow: n, steps: stepRows(x.steps, P ? P.TEST_REASONS : null), lists: lists });
     }
-    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: "full", narrow: n, focus: S.hist.focus }) +
+    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus }) +
       (x.pdos ? R.offersHtml({ words: x.pdos, rev: x.rev, header: null, narrow: n }) : "");
     if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
