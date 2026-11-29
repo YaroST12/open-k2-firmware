@@ -51,7 +51,7 @@ class Cards(unittest.TestCase):
     def test_list(self):
         r, l = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks() + NOTAG)
         self.assertEqual(r["list"][0], SAMPLE)
-        self.assertEqual(l.sent[0], (0x62, bytes([0, 0])))
+        self.assertEqual(l.sent[0], (0x62, bytes([0, 0, 1])))
         n_chunks = len(chunks())
         self.assertEqual(l.sent[1:], [(0x62, bytes([1, 3, 0, k])) for k in range(n_chunks)] + [(0x62, bytes([6, 3, 0]))])
         self.assertIn("Desk 65W", kr.render("cards", r))

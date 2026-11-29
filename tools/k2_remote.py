@@ -2987,7 +2987,7 @@ def _cards(link, payload, what):
 def _card_numbers(link):
     out = []
     while True:
-        p = _cards(link, [0, len(out)], "list")
+        p = _cards(link, [0, len(out), 1], "list")   # flags bit0: every list of a charger (an older K2 ignores the byte)
         _need(p, 3, "cards list")
         total, n = p[1], p[2]
         _need(p, 3 + 2 * n, "cards list")

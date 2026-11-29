@@ -1716,7 +1716,7 @@ size_t Remote::blackbox(uint8_t op, uint32_t arg, std::span<uint8_t> out) {
 namespace {
 // The Cards command's store, bound to the flash-backed report_card::hw.
 struct CardsApi {
-    std::size_t numbers(std::span<uint16_t> o) { return report_card::hw::all_numbers(o); }   // every list of a charger: the sid ties them
+    std::size_t numbers(std::span<uint16_t> o, bool every) { return every ? report_card::hw::all_numbers(o) : report_card::hw::numbers(o); }   // the sid ties a charger's lists; old clients get its lead
     bool get(uint16_t n, report_card::Card& c) { return report_card::hw::get(n, c); }
     bool list_of(uint16_t n, uint32_t& sid, report_card::ListTag& t) { return report_card::hw::list_of(n, sid, t); }
     report_card::Err rename(uint16_t n, std::string_view v) { return report_card::hw::rename(n, v); }

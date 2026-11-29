@@ -507,7 +507,9 @@ static void test_cards() {
     check_bytes(r, kRspHeader, {0xC4, 0x33});
     CHECK_EQ(run(f, request(0x62, 2, {0, 0}), r), 1);                   // list from offset 0
     check_header(r, 0x62, 2, Status::Ok, 2);
-    CHECK_EQ(run(f, request(0x62, 2, {0, 0, 0}), r), 1);
+    CHECK_EQ(run(f, request(0x62, 2, {0, 0, 1}), r), 1);                // flags: every list of a charger
+    check_header(r, 0x62, 2, Status::Ok, 2);
+    CHECK_EQ(run(f, request(0x62, 2, {0, 0, 1, 0}), r), 1);
     check_header(r, 0x62, 2, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x62, 3, {1, 3, 0, 2}), r), 1);             // get card 3, chunk 2
     check_header(r, 0x62, 3, Status::Ok, 2);

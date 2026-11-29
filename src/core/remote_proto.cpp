@@ -949,7 +949,7 @@ Status validate_cards(std::span<const uint8_t> p, bool &needs_write) {
     if (p.empty()) return Status::BadLength;
     switch (p[0]) {
     case kCardsList:
-        return (p.size() == 1 || p.size() == 2) ? Status::Ok : Status::BadLength;
+        return (p.size() >= 1 && p.size() <= 3) ? Status::Ok : Status::BadLength;
     case kCardsGet:
         if (p.size() != 4) return Status::BadLength;
         return p[3] < kCardsChunks ? Status::Ok : Status::BadArg;

@@ -35,7 +35,7 @@ inline constexpr unsigned kChunks = (kPayload + kChunk - 1) / kChunk;
 static_assert(kChunk + 2 <= 58, "a chunk fits one response payload (kMaxRspPayload)");
 static_assert(kSideMax <= 58, "a sidecar (without its version byte, behind the status byte) fits one response payload");
 
-// Api: size_t numbers(span<uint16_t>) (every entry: Store::all_numbers), bool list_of(uint16_t, uint32_t& sid, ListTag&) (optional: TAG), bool get(uint16_t, Card&), Err rename(uint16_t, string_view), Err remove(uint16_t),
+// Api: size_t numbers(span<uint16_t>, bool every) (every entry: Store::all_numbers; else the leads: Store::numbers), bool list_of(uint16_t, uint32_t& sid, ListTag&) (optional: TAG), bool get(uint16_t, Card&), Err rename(uint16_t, string_view), Err remove(uint16_t),
 // Err set_id(uint16_t, uint16_t vid, uint16_t pid).
 // `p` was length-checked by the dispatcher; `out` holds at least 58 bytes. Returns the response size.
 template <class Api>
@@ -45,7 +45,7 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
     switch (p[0]) {
     case kList: {
         std::array<std::uint16_t, kMaxCards> all{};
-        const std::size_t total = api.numbers(all);
+        const std::size_t total = api.numbers(all, p.size() > 2 && (p[2] & 1));   // flags bit0: every list of a charger, else its lead only
         const std::size_t off = p.size() > 1 ? p[1] : 0;
         const std::size_t n = off >= total ? 0 : (total - off < kListPage ? total - off : kListPage);
         out[0] = 0; out[1] = std::uint8_t(total); out[2] = std::uint8_t(n);
