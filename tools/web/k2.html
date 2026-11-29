@@ -10407,7 +10407,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (S.route !== r && K) { K.arm = null; K.error = ""; K.info = ""; }   // an armed press never follows you to another page
     S.route = r; S.arg = arg; S.view = r === "menu" ? "home" : r;
     if (r === "k2" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
-    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab", "match", "sess", "power"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
+    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab", "match", "sess", "power", "twins", "lim", "bat"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
+    if (r === "twins" && K) K.twDirty = true;   // a twin renamed or learned on the K2 since the last visit
     $("main").setAttribute("data-route", r); $("shell").setAttribute("data-route", r);
     Array.prototype.forEach.call($("main").querySelectorAll("[data-page]"), function (p) { p.classList.toggle("on", onRoute(p)); });
     if (r === "nw") setHtml("c-nw", K2Kit.nwPageHtml(arg));
@@ -11396,8 +11397,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     setHtml("tw-det", d);
   }
-  async function readTwins() {
-    var seqs = await S.k2.twinList(), list = [];
+  async function readTwins(seqs) {
+    var list = [];
+    seqs = seqs || await S.k2.twinList();
     for (var i = 0; i < seqs.length; i++) {
       try { list.push(await S.k2.twinGet(seqs[i])); } catch (e) { if (!(e instanceof P.FrameError)) throw e; logAppend("[web] twin " + seqs[i] + ": " + e.message, true); }
     }
@@ -11412,12 +11414,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     K.twPred = m;
   }
-  // Records only on entry and after a change (each is up to three reads); the predictions every few seconds; USB text for the selected twin.
+  // The numbers every refresh; the records on entry, after a change and when the numbers move (an inline save ends later); the
+  // predictions every few seconds; the USB text for the selected twin.
   function refreshTwins() {
     S.due.twins = Date.now();
     return guarded("twins", async function () {
       try {
-        if (K.twDirty || !K.twins) await readTwins();
+        var seqs = await S.k2.twinList();
+        if (K.twDirty || !K.twins || seqs.join() !== K.twins.map(function (t) { return t.seq; }).join()) await readTwins(seqs);
         await readTwinPreds();
         var s = selectedTwin();
         if (s && !K.twUsb[s.seq]) K.twUsb[s.seq] = { declared: await S.k2.twinUsb(s.seq, 0), observed: await S.k2.twinUsb(s.seq, 1) };
@@ -11446,7 +11450,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function limKindText(t) { return !t.enabled ? "Off" : (t.max_mv ? KK.lvl(t.max_mv) + "V" : "Max V") + " " + (t.max_ma ? KK.lvl(t.max_ma) + "A" : "Max A"); }
   function limWhyNot(d) {
     if (!d.fixed.enabled && !d.pps.enabled && !d.avs.enabled) return "Keep one PD mode On";
-    if (!d.limit_mw && d.fixed.enabled && !d.fixed.max_mv && !d.fixed.max_ma && d.pps.enabled && d.avs.enabled) return "Set a limit first";
+    var cut = function (t) { return !t.enabled || t.max_mv || t.max_ma; };
+    if (!d.limit_mw && !cut(d.fixed) && !cut(d.pps) && !cut(d.avs)) return "Set a limit first";
     return false;
   }
   function limStep(dir) {
@@ -11482,9 +11487,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { name: "Watts", value: d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : "no cap", dec: [{ dir: "limw-", text: "-", off: !d.limit_mw }], inc: [{ dir: "limw+", text: "+", off: d.limit_mw >= 100000 }] },
       { name: "Fixed V", value: d.fixed.max_mv ? KK.lvl(d.fixed.max_mv) + "V" : "Max", dec: [{ dir: "limfv-", text: "-", off: fl.indexOf(d.fixed.max_mv) <= 0 }], inc: [{ dir: "limfv+", text: "+", off: !d.fixed.max_mv }] },
       { name: "Fixed A", value: d.fixed.max_ma ? KK.lvl(d.fixed.max_ma) + "A" : "Max", dec: [{ dir: "limfa-", text: "-", off: d.fixed.max_ma === LIM_A[0] }], inc: [{ dir: "limfa+", text: "+", off: !d.fixed.max_ma }] },
-      { name: "PPS", value: d.pps.enabled ? "Max" : "Off", dec: [{ dir: "limpps-", text: "-", off: !d.pps.enabled }], inc: [{ dir: "limpps+", text: "+", off: d.pps.enabled }] },
-      { name: "SPR AVS", value: d.avs.enabled ? "Max" : "Off", dec: [{ dir: "limavs-", text: "-", off: !d.avs.enabled }], inc: [{ dir: "limavs+", text: "+", off: d.avs.enabled }] }]);
-    setHtml("lim-cut", KK.sectionHeadHtml("Cut", "draft") + (S.k2 && K.limOk !== false ? cut + KK.kvTableHtml([{ label: "Draft", value: [limKindText(d.fixed), d.pps.enabled ? "PPS" : "", d.avs.enabled ? "AVS" : "", d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : ""].filter(Boolean).join(", ") }]) +
+      { name: "PPS", value: d.pps.enabled ? (d.pps.max_mv || d.pps.max_ma ? limKindText(d.pps) : "Max") : "Off", dec: [{ dir: "limpps-", text: "-", off: !d.pps.enabled }], inc: [{ dir: "limpps+", text: "+", off: d.pps.enabled }] },
+      { name: "SPR AVS", value: d.avs.enabled ? (d.avs.max_mv || d.avs.max_ma ? limKindText(d.avs) : "Max") : "Off", dec: [{ dir: "limavs-", text: "-", off: !d.avs.enabled }], inc: [{ dir: "limavs+", text: "+", off: d.avs.enabled }] }]);
+    setHtml("lim-cut", KK.sectionHeadHtml("Cut", "draft") + (S.k2 && K.limOk !== false ? cut + KK.kvTableHtml([{ label: "Draft", value: [limKindText(d.fixed), d.pps.enabled ? "PPS" : "", d.avs.enabled ? "AVS" : "", d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : ""].filter(Boolean).join(", ") },
+      { label: "Cut", value: d.keep_cut ? "keep the cut range" : "drop past the cut" }]) +
       actsHtml([acell("limarm", "ARM", why), acell("limoff", "OFF", s && (s.armed || s.forged.length) ? false : "Limit is off")]) + '<div class="k-hint">Arming resets a live link: charging stops briefly</div>' : ""));
   }
   function refreshLimit() {

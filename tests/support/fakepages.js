@@ -230,7 +230,7 @@
   R.action = async function (name, confirm) {
     F.sent.push({ call: "action", name: name, confirm: !!confirm });
     if (name === "twin-save" && F.twinSaveNeedsConfirm && !confirm) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.ACTION);
-    if (name === "twin-save") F.twins.push(twin(F.twins.length + 1, "New device"));
+    if (name === "twin-save") setTimeout(function () { F.twins.push(twin(F.twins.length + 1, "New device")); }, 1500);   // an inline ask ends later
     return {};
   };
   R.pdLimit = async function () { return clone(F.lim); };
