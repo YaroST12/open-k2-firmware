@@ -238,6 +238,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         return false;
     }
     (void)confirmed;
+    cc_open_close(false);   // a cable read owns the line: a detach gap in progress ends here (cc_switches would keep the path shut)
     g_vconn_fault = pd::VconnFault::None;   // this read's own trips only
     const bool tx_was_allowed = g_tx_allowed;
     g_tx_allowed = true;

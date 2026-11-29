@@ -2921,9 +2921,11 @@ static void gap_keeps_the_rd_off() {
     CHECK_EQ(sw0_rd(), 0u);
     CHECK_EQ(fusb302::ra_active(), true);
     CHECK_EQ(cc_path_open(), true);                           // Ra, PC14 and PC15 all open: the source sees nothing on CC
+    CHECK_EQ(int(fusb302::active_cc()), 0);                   // the pause leaves the unit unattached: no detach tracker runs, only the scan could re-close
     fusb302::set_vbus_source(gap_vbus);
     while (g_ms - t0 < k2::pd::kRdOffGapMs - 40) {
-        g_gap_vbus = g_ms - t0 < 600 ? 5000 : 0;              // the source drops its VBUS in the gap
+        g_gap_vbus = g_ms - t0 < 250 ? 5000 : 0;              // the source drops its VBUS in the gap (hardware: within 250 ms); the path must stay open under it
+        fusb302::sink_vbus(g_gap_vbus);
         g_ms += 20; fusb302::poll(); fusb302::service();
         CHECK_EQ(fusb302::ra_active(), true);
         CHECK_EQ(cc_path_open(), true);                       // no scan, no hold expiry, no detach path closes anything
@@ -3073,6 +3075,28 @@ void test_rd_gap_keeps_the_rd_only_gap_when_pinned_or_inline() {
     CHECK_EQ(cc_path_open(), false);
     fusb302::rd_gap_end();
     fusb302::set_inline(false);
+    clean_up_rd_tests();
+}
+
+// The cable read in the middle of a gap (the UI's e-marker read after a pause): the read owns the path, it must not silently fail.
+void test_emarker_read_inside_a_gap() {
+    reset_world();
+    g_cable.cc = 1;
+    fusb302::rd_for_run_pause();
+    CHECK_EQ(cc_path_open(), true);
+    const bool found = fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
+    CHECK_EQ(found, true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    clean_up_rd_tests();
+}
+// A charger-powered (pinned) K2 keeps its path on unit_detach: opening it would be the Rd glitch that killed it (2026-11-06).
+void test_unit_detach_pinned_keeps_the_path() {
+    reset_world();
+    fusb302::self_power_early(bootmode::Mode::PlusRdCc2, false);
+    CHECK_EQ(int(fusb302::pin_rd()), 2);
+    fusb302::unit_detach();
+    CHECK_EQ(cc_path_open(), false);
+    power_cycle_forget_pin();
     clean_up_rd_tests();
 }
 
@@ -6420,6 +6444,8 @@ int main() {
     test_reread_abort_with_the_spoof_armed_releases_rd();
     test_ra_off_then_abort_releases_rd();
     test_cc_detach_drops_rd_for_longer_than_the_debounce();
+    test_emarker_read_inside_a_gap();
+    test_unit_detach_pinned_keeps_the_path();
     test_cc_detach_refused_inline();
     test_warm_start_gap_after_pd_attach();
     test_warm_start_gap_after_a_finished_run();
