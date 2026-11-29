@@ -1683,7 +1683,16 @@ uint32_t ChargerTestSession::wait_total_ms() {
 }
 
 void ChargerTestSession::update_summary(const ct::Input& in) {
-    if (stage_ <= Stage::Review || stage_ == Stage::Custom) summary_ = ct::Runner::preview(fusb302::caps(), plan_options(), in);
+    if (stage_ <= Stage::Review || stage_ == Stage::Custom) {
+        const auto& caps = fusb302::caps();
+        const auto o = plan_options();
+        summary_ = ct::Runner::preview(caps, o, in);
+        // No list yet: Review counts the nominal source, the same plan as the picker's "All tests N" (ct::planned_tests); refusals stay real
+        if (!caps.valid) {
+            const auto n = ct::Runner::preview(ct::nominal_caps(), o, in);
+            summary_.total = n.total; summary_.runnable = n.runnable; summary_.skipped = n.skipped; summary_.estimate_ms = n.estimate_ms;
+        }
+    }
     if (stage_ == Stage::Algorithms) update_preset_counts(in);
 }
 

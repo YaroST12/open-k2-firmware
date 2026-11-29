@@ -1387,6 +1387,8 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
             const int x0 = kit::kTailX - text_width(kSmall, t);
             check_text_at(kSmall, wizard_text_y(kAllRow + r, kDepthRow), t, kDim, kBg, x0);   // the Depth row is focused and open
             if (r == 1) pd_n = want;
+            // Review's "N run" is the same plan as the picker's "All tests N" (the defaults are selected): one rule, with or without a list
+            if (r == 0) CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
         }
         // The nominal source offers a PPS range and four fixed levels to walk; the lone 5 V offer of the fixture has nothing more to test.
         CHECK_EQ(with_caps ? pd_n >= prev_pd : pd_n > prev_pd, true);
