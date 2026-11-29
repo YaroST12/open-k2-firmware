@@ -1211,6 +1211,215 @@ var K2Proto = (function () {
     emOk((await this.link.call(CMD.EM_LIB, b)).payload, "emarker rename");
     return this.emGet(seq);
   };
+  // ---- device twins (command 0x63, tools/twin_proto.py; op codes remote_proto.hpp kTw*) ------------------------------------
+  var TWIN_ERRS = ["ok", "library full", "invalid twin", "no such twin", "flash error", "name in use", "storage full",
+                   "busy (a twin run, a charger test or an FC release owns the link)", "no charger list", "learn failed"];
+  var TWIN_KINDS = ["none", "fixed", "pps", "five_v"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
+  var TWIN_METHODS = ["not recorded", "device alone", "inline sniff", "inline asked"];
+  var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
+  function crc16ccitt(b, n) {
+    var c = 0xFFFF;
+    for (var i = 0; i < n; i++) { c ^= b[i] << 8; for (var k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; }
+    return c;
+  }
+  function twinOk(p, n, what) {
+    need(p, 1, "twin " + what);
+    if (p[0]) { var e = new RemoteError(STATUS.BAD_ARG, CMD.TWIN, p); e.message = "twin " + what + ": " + name(TWIN_ERRS, p[0]); e.twinErr = p[0]; throw e; }
+    need(p, n, "twin " + what);
+    return p;
+  }
+  // One /twin/NN.twn record (twin_proto.decode_record); throws FrameError on a record the library would refuse.
+  function decodeTwinRecord(raw) {
+    var b = raw instanceof Uint8Array ? raw : new Uint8Array(raw), bad = function (w) { throw new FrameError("twin record " + w); };
+    if (b.length < 4) bad("short");
+    if (b[0] !== 0x4B || b[1] !== 0x32 || b[2] !== 0x54) bad("magic");
+    var ver = b[3], v = dv(b), flags, np;
+    if (!TWIN_FLAGS[ver]) bad("version " + ver);
+    if (b.length < 40) bad("short");
+    flags = b[5]; np = b[13];
+    if (flags & ~TWIN_FLAGS[ver] || np > 7 || (flags & 96) === 96 || b[12] & ~(ver === 4 ? 0x33 : 0x03)) bad("invalid");
+    var at = 38 + 4 * np + (flags & 1 ? 8 : 0), dlen = 0;
+    if (flags & 2) {
+      if (b.length < at + 3) bad("short");
+      if (b[at] > 2 || b[at + 1] > 6 || b[at + 2] > 2 || !(b[at] | b[at + 1] | b[at + 2])) bad("invalid");
+      dlen = 3 + 4 * b[at] + 2 * b[at + 1] + 6 * b[at + 2];
+    }
+    var ext = at + dlen + (flags & 4 ? 18 : 0) + (flags & 8 ? 4 : 0), elen = 0;
+    if (flags & 16) {
+      if (b.length < ext + 1) bad("short");
+      if (!b[ext] || b[ext] > 24) bad("invalid");
+      elen = 1 + b[ext];
+    }
+    var total = ext + elen + 2;
+    if (b.length < total) bad("short");
+    if (b.length > total) bad("length");
+    if (crc16ccitt(b, total - 2) !== v.getUint16(total - 2, true)) bad("crc");
+    var o = { version: ver, seq: b[4], name: cstr(b.subarray(14, 38)), vid: v.getUint16(6, true), pid: v.getUint16(8, true),
+              id_hi: v.getUint16(10, true), pd_rev: b[12] & 3, learned: TWIN_METHODS[b[12] >> 4], pdos: [], request: null, declared: null,
+              observed: null, revision: null, sink_ext: null, bytes: b.length };
+    for (var i = 0; i < np; i++) o.pdos.push(v.getUint32(38 + 4 * i, true));
+    at = 38 + 4 * np;
+    if (flags & 1) { o.request = { rdo: v.getUint32(at, true), pdo: v.getUint32(at + 4, true) }; at += 8; }
+    if (flags & 2) {
+      var npt = b[at], nsv = b[at + 1], nmo = b[at + 2], d = { pt: [], svids: [], modes: [] };
+      at += 3;
+      for (i = 0; i < npt; i++, at += 4) d.pt.push(v.getUint32(at, true));
+      for (i = 0; i < nsv; i++, at += 2) d.svids.push(v.getUint16(at, true));
+      for (i = 0; i < nmo; i++, at += 6) d.modes.push({ svid: v.getUint16(at, true), vdo: v.getUint32(at + 2, true) });
+      o.declared = d;
+    }
+    if (flags & 4) {
+      o.observed = { partner_vid: v.getUint16(at, true), family: b[at + 2], tbt: b[at + 3], flags: b[at + 4], dp_pin: b[at + 5],
+                     mbps: v.getUint32(at + 6, true), enter_usb: v.getUint32(at + 10, true), tbt_enter: v.getUint32(at + 14, true) };
+      at += 18;
+    }
+    if (flags & 8) { o.revision = v.getUint32(at, true); if (!o.revision) bad("invalid"); at += 4; }
+    if (flags & 16) o.sink_ext = Array.prototype.map.call(b.subarray(at + 1, at + 1 + b[at]), function (x) { return (x + 0x100).toString(16).slice(1); }).join("");
+    return o;
+  }
+  // PREDICT: what the charger now on CC would give the twin (twin_proto.decode_predict); null when there is no charger list.
+  function decodeTwinPredict(p) {
+    if (p.length && p[0] === 8) return null;
+    twinOk(p, 24, "predict");
+    var v = dv(p);
+    return { seq: p[1], kind: name(TWIN_KINDS, p[2]), limiter: name(TWIN_LIMITERS, p[3]), mismatch: !!(p[4] & 1), observed: !!(p[4] & 2),
+             pos: p[5], mv: v.getUint16(6, true), ma: v.getUint16(8, true), mw: v.getUint32(10, true), want_mw: v.getUint32(14, true),
+             claim_w: v.getUint16(18, true), cable_ma: v.getUint16(20, true), cable_mv: v.getUint16(22, true) };
+  }
+  K2Remote.prototype.twinList = async function () {
+    var p = twinOk((await this.link.call(CMD.TWIN, [0])).payload, 2, "list");
+    need(p, 2 + p[1], "twin list");
+    return Array.prototype.slice.call(p, 2, 2 + p[1]);
+  };
+  K2Remote.prototype.twinGet = async function (seq) {
+    var parts = [], part = 0, n = 1, len = 0;
+    while (part < Math.min(n, 8)) {
+      var p = twinOk((await this.link.call(CMD.TWIN, [1, seq, part])).payload, 5, "get");
+      need(p, 5 + p[4], "twin get");
+      n = p[3]; parts.push(p.slice(5, 5 + p[4])); len += p[4]; part++;
+    }
+    var raw = new Uint8Array(len), at = 0;
+    parts.forEach(function (x) { raw.set(x, at); at += x.length; });
+    return decodeTwinRecord(raw);
+  };
+  K2Remote.prototype.twinPredict = async function (seq) { return decodeTwinPredict((await this.link.call(CMD.TWIN, [2, seq])).payload); };
+  // which: 0 declared (learned alone), 1 observed (sniffed inline); "" when nothing is held.
+  K2Remote.prototype.twinUsb = async function (seq, which) {
+    var p = twinOk((await this.link.call(CMD.TWIN, [9, seq, which])).payload, 4, "usb");
+    need(p, 4 + p[3], "twin usb");
+    return new TextDecoder("ascii").decode(p.subarray(4, 4 + p[3]));
+  };
+  K2Remote.prototype.twinRename = async function (seq, nm) {
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    var b = [4, seq];
+    for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
+    twinOk((await this.link.call(CMD.TWIN, b)).payload, 1, "rename");
+  };
+  K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
+
+  // ---- PD limit (command 0x4E, k2_remote.py pd-limit; pd::LimState / LimWhy order) --------------------------------------------
+  var LIM_STATES = ["off", "armed", "negotiating", "pending", "injected", "limited"];
+  var LIM_WHYS = ["none", "turned off", "detached", "EPR is not covered", "too many lists", "the charger resets", "the sink resets",
+                  "the sink ignores it", "not on this charger", "the charger refuses re-offers"];
+  function decodePdLimit(p) {
+    need(p, 48, "pd limit");
+    var v = dv(p), out = { armed: !!p[0], state: name(LIM_STATES, p[1]), why: name(LIM_WHYS, p[2]), injections: p[3], rejects: p[4], ignores: p[5],
+                           req_pos: p[7], limit_mw: v.getUint32(8, true), req_mw: v.getUint32(12, true), req_rdo: v.getUint32(16, true), forged: [] };
+    for (var i = 0; i < Math.min(p[6], 7); i++) out.forged.push(v.getUint32(20 + 4 * i, true));
+    return out;
+  }
+  // op 4 (pd::lim_pack): flags (1 Fixed, 2 PPS, 4 AVS, 8 keep the cut), per kind max mV / mA (0 = Max), the watt limit.
+  function decodePdLimitConfig(p) {
+    need(p, 17, "pd limit config");
+    var v = dv(p), t = function (bit, o) { return { enabled: !!(p[0] & bit), max_mv: v.getUint16(o, true), max_ma: v.getUint16(o + 2, true) }; };
+    return { fixed: t(1, 1), pps: t(2, 5), avs: t(4, 9), limit_mw: v.getUint32(13, true), keep_cut: !!(p[0] & 8) };
+  }
+  function pdLimitConfigBytes(c) {
+    var b = [3, (c.fixed.enabled ? 1 : 0) | (c.pps.enabled ? 2 : 0) | (c.avs.enabled ? 4 : 0) | (c.keep_cut ? 8 : 0)];
+    [c.fixed, c.pps, c.avs].forEach(function (t) { b.push(t.max_mv & 255, t.max_mv >> 8, t.max_ma & 255, t.max_ma >> 8); });
+    var w = c.limit_mw >>> 0;
+    b.push(w & 255, w >> 8 & 255, w >> 16 & 255, w >>> 24);
+    return b;
+  }
+  K2Remote.prototype.pdLimit = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [0])).payload); };
+  K2Remote.prototype.pdLimitConfig = async function () { return decodePdLimitConfig((await this.link.call(CMD.PD_LIMIT, [4])).payload); };
+  // Arming resets a live link the sniffer cannot seed from (the remote's arm is the confirmation); Off undoes a held list the same way.
+  K2Remote.prototype.pdLimitArm = async function (cfg) {
+    return decodePdLimit((await this.link.call(CMD.PD_LIMIT, pdLimitConfigBytes(cfg), { timeoutMs: ACTION_TIMEOUT_MS })).payload);
+  };
+  K2Remote.prototype.pdLimitOff = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [2], { timeoutMs: ACTION_TIMEOUT_MS })).payload); };
+
+  // ---- battery recorder (command 0x58, tools/battery_rec.py) -----------------------------------------------------------------
+  var BAT_STATES = ["idle", "measuring", "between", "done"], BAT_MODES = ["charge", "discharge", "round-trip"], BAT_WIRINGS = ["same-port", "moved"];
+  var BAT_RESULTS = ["ok", "busy", "no-monitor", "bad-arg", "not-now", "no-run", "not-newest"], BAT_KINDS = ["charge", "discharge"];
+  var BAT_ENDS = ["running", "auto", "manual", "lost"], BAT_RUN_STATES = ["measuring", "between", "done"];
+  function decodeBatteryStatus(p) {
+    need(p, 40, "battery status");
+    var v = dv(p), eff = v.getUint16(36, true);
+    return { state: name(BAT_STATES, p[0]), mode: name(BAT_MODES, p[1]), wiring: name(BAT_WIRINGS, p[2]), phases: p[3], result: name(BAT_RESULTS, p[4]),
+             write_failed: !!(p[5] & 1), unwritten: !!(p[5] & 2), monitor: !!(p[5] & 4), efficiency_final: !!(p[5] & 8), empty: !!(p[5] & 16),
+             id: v.getUint16(6, true), end_ma: v.getUint16(8, true), end_s: v.getUint16(10, true), run_s: v.getUint32(12, true), phase_s: v.getUint32(16, true),
+             in_uwh: v.getUint32(20, true), out_uwh: v.getUint32(24, true), in_uah: v.getUint32(28, true), out_uah: v.getUint32(32, true),
+             efficiency_permille: eff === 0xFFFF ? null : eff, runs_stored: p[38], next_wiring: name(BAT_WIRINGS, p[39]) };
+  }
+  // A run record (battery_rec.decode_record, versions 1 and 2) without the curve's per-point phase split checks the reader skips.
+  function decodeBatteryRecord(raw) {
+    var b = raw instanceof Uint8Array ? raw : new Uint8Array(raw), bad = function (w) { throw new FrameError("battery record " + w); };
+    if (b.length < 3 || b[0] !== 0x42 || b[1] !== 0x52) bad("magic");
+    var ver = b[2], size = ver === 1 ? 246 : ver === 2 ? 250 : 0;
+    if (!size) bad("version " + ver);
+    if (b.length !== size) bad("length");
+    var v = dv(b);
+    if (crc16ccitt(b, size - 2) !== v.getUint16(size - 2, true)) bad("crc");
+    var flag = ver === 1 ? 0 : 0x80, np = b[5] & 3, pts = b[14], split = b[15], iv = v.getUint16(12, true);
+    if (np > 2 || pts > 60) bad("counts");
+    var o = { version: ver, id: v.getUint16(6, true), mode: name(BAT_MODES, b[3] & 15), wiring: name(BAT_WIRINGS, b[3] >> 4), state: name(BAT_RUN_STATES, b[4] & ~flag),
+              resumes: b[5] >> 2, gap_s: ver >= 2 ? v.getUint32(size - 6, true) : 0, end_ma: v.getUint16(8, true), end_s: v.getUint16(10, true),
+              phases: [], curve_interval_s: iv, curve: [] };
+    for (var i = 0; i < np; i++) {
+      var at = 16 + 24 * i, kind = name(BAT_KINDS, b[at] & ~flag), ph = { kind: kind, end: name(BAT_ENDS, b[at + 1]), gaps: v.getUint16(at + 2, true), time_s: v.getUint32(at + 4, true),
+               in_uwh: v.getUint32(at + 8, true), out_uwh: v.getUint32(at + 12, true), in_uah: v.getUint32(at + 16, true), out_uah: v.getUint32(at + 20, true) };
+      if (ver === 1 && (kind === "charge" ? ph.out_uwh > ph.in_uwh : ph.in_uwh > ph.out_uwh)) {
+        var t = ph.in_uwh; ph.in_uwh = ph.out_uwh; ph.out_uwh = t; t = ph.in_uah; ph.in_uah = ph.out_uah; ph.out_uah = t;
+      }
+      o.phases.push(ph);
+    }
+    for (i = 0; i < pts; i++) {
+      var q = 64 + 3 * i, cur = b[q + 1] >> 4 | b[q + 2] << 4;
+      if (cur & 0x800) cur -= 0x1000;
+      o.curve.push({ t_s: i * iv, phase: split !== 0xFF && i >= split ? 1 : 0, mv: (b[q] | (b[q + 1] & 15) << 8) * 10, ma: cur * 4 });
+    }
+    var tot = { in_uwh: 0, out_uwh: 0, in_uah: 0, out_uah: 0, time_s: 0 };
+    o.phases.forEach(function (p) { Object.keys(tot).forEach(function (k) { tot[k] += p[k]; }); });
+    o.totals = tot;
+    var fin = o.mode === "round-trip" && np === 2 && o.phases[1].end !== "running" && o.phases[1].end !== "lost" && tot.in_uwh > 0;
+    var ratio = function (a, c) { return Math.min(Math.floor((a * 1000 + Math.floor(c / 2)) / c), 0xFFFE); };
+    o.efficiency_permille = fin ? ratio(tot.out_uwh, tot.in_uwh) : null;
+    o.charge_ratio_permille = fin && tot.in_uah ? ratio(tot.out_uah, tot.in_uah) : null;
+    return o;
+  }
+  K2Remote.prototype.battery = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [0])).payload); };
+  K2Remote.prototype.batteryList = async function () {
+    var p = (await this.link.call(CMD.BATTERY, [6])).payload;
+    need(p, 1, "battery list"); need(p, 1 + 2 * p[0], "battery list");
+    var v = dv(p), out = [];
+    for (var i = 0; i < p[0]; i++) out.push(v.getUint16(1 + 2 * i, true));
+    return out;
+  };
+  // One run record (id 0 = the run in RAM), read in pieces; null when the K2 holds no such run.
+  K2Remote.prototype.batteryRecord = async function (id) {
+    var out = [], total = -1;
+    while (total < 0 || out.length < total) {
+      var p = (await this.link.call(CMD.BATTERY, [7, id & 255, id >> 8, out.length & 255, out.length >> 8])).payload;
+      need(p, 5, "battery read");
+      total = p[2] | p[3] << 8;
+      need(p, 5 + p[4], "battery read");
+      if (!p[4]) break;
+      for (var i = 0; i < p[4]; i++) out.push(p[5 + i]);
+    }
+    return out.length ? decodeBatteryRecord(new Uint8Array(out)) : null;
+  };
+
   // Charger report cards (command 0x62), read-only here; rename and delete live in k2_remote.py cards. A card's
   // payload grew with the formats (162 bytes in v4, 214 in v9, 250 in v10) and is read as 48 byte chunks
   // (include/k2/chargertest/report_card.hpp; tools/report_card.py and docs/site/r/card.js decode all of it).
@@ -3015,6 +3224,8 @@ var K2Proto = (function () {
     hidTransport: hidTransport, hidRole: hidRole, webusbTransport: webusbTransport, usbVendorInterface: usbVendorInterface,
     FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
     SHORT_PRESS_MS: SHORT_PRESS_MS, LONG_PRESS_MS: LONG_PRESS_MS,
+    decodeTwinRecord: decodeTwinRecord, decodeTwinPredict: decodeTwinPredict, TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
+    pdLimitConfigBytes: pdLimitConfigBytes, LIM_STATES: LIM_STATES, LIM_WHYS: LIM_WHYS, decodeBatteryStatus: decodeBatteryStatus, decodeBatteryRecord: decodeBatteryRecord,
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,

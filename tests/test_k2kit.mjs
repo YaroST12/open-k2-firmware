@@ -140,7 +140,8 @@ test("rail: the K2 ring, the places under Link only inside it, Settings, then th
   const names = [...h.matchAll(/class="k-nm">([^<]+)</g)].map((m) => m[1]);
   assert.deepEqual(names, ["Home", "Lines", "Numbers", "Graph", "Ripple", "Link", "Tools", "Battery", "Log", "K2", "Settings", "Terminal"]);
   assert.match(h, /k-ovl">web only</);
-  assert.match(h, /href="#nw:Battery"/, "Battery is not on the web");
+  assert.match(h, /href="#battery"/, "Battery is a web page");
+  assert.doesNotMatch(h, /#nw:/, "every ring page is on the web");
   assert.doesNotMatch(h, /href="#charger"/, "the places show only while Link is the section");
   assert.match(h, /id="rt-link"/);
   const c = K.railHtml({ cur: "cable" });
@@ -470,7 +471,7 @@ test("unmatchedView: what the firmware held back, with the counts, or an empty n
 // ---- pages and the fast-charge selection ----------------------------------------------------------------------------------
 test("routes: the page list, the old addresses as aliases, the nw argument and the titles", () => {
   assert.deepEqual(K.ROUTES, ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
-                              "spec", "cards", "history", "test", "log", "k2", "settings", "terminal", "menu", "nw"]);
+                              "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"]);
   assert.equal(K.routeFor("#pdreq"), "pdreq");
   assert.equal(K.routeFor("cable"), "cable");
   assert.equal(K.routeFor("#/test"), "test", "the slash form the Charger test opens with");
@@ -481,8 +482,9 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.equal(K.routeFor("#nope"), "home");
   assert.equal(K.routeFor(""), "home");
   assert.equal(K.routeFor(undefined), "home");
-  assert.equal(K.routeFor("#nw:Twins"), "nw");
-  assert.equal(K.routeArg("#nw:Twins"), "Twins");
+  assert.equal(K.routeFor("#nw:Loop%20probe"), "nw");
+  assert.equal(K.routeArg("#nw:Loop%20probe"), "Loop probe");
+  assert.equal(K.routeFor("#twins"), "twins");
   assert.equal(K.routeArg("#nw:PD%20Stress"), "PD Stress");
   assert.equal(K.routeArg("#nw"), "");
   assert.equal(K.routeArg("#home:x"), "", "only #nw carries a name");
@@ -493,9 +495,11 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.equal(K.pageTitle("pdreq"), "PD Request");
   assert.equal(K.pageTitle("k2"), "K2");
   assert.equal(K.parentOf("test"), "charger"); assert.equal(K.parentOf("charger"), "link"); assert.equal(K.parentOf("spec"), "tools");
-  assert.equal(K.parentOf("home"), ""); assert.equal(K.parentOf("nw", "Battery"), ""); assert.equal(K.parentOf("nw", "Twins"), "tools");
-  assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("nw", "Battery"), "battery");
-  for (const r of K.RING) assert.ok(r === "battery" || K.ROUTES.includes(r), r);
+  assert.equal(K.parentOf("home"), ""); assert.equal(K.parentOf("battery"), ""); assert.equal(K.parentOf("nw", "PD Stress"), "tools");
+  assert.equal(K.parentOf("twins"), "tools"); assert.equal(K.parentOf("pdlimit"), "tools");
+  assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "battery"); assert.equal(K.sectionOf("twins"), "tools");
+  for (const r of K.RING) assert.ok(K.ROUTES.includes(r), r);
+  assert.deepEqual(K.NW_PAGES, ["Loop probe", "PD Stress"], "only the tools a default build leaves out");
 });
 
 test("fcSelection: the picked protocol and level, or the first offer at its default", () => {
@@ -640,4 +644,30 @@ test("verdictBandHtml: a fail has the triangle and the word; a pass has the word
   assert.match(f, /k-vb-fail/); assert.match(f, /k-tri/); assert.match(f, /<b>FAIL<\/b><span>PD Spec 27 \/ 3 \/ 10<\/span>/);
   const p = K.verdictBandHtml("pass", "PASS", "x");
   assert.match(p, /k-vb-pass/); assert.ok(!/k-tri/.test(p));
+});
+
+test("twins: the K2's Details rows and grid, plus Position, SVID numbers and Modes (src/ui/twin_rows.cpp, tests/test_twin_rows.cpp)", () => {
+  const fix = (mv, ma) => ((mv / 50) << 10) | (ma / 10);
+  const kPps = ((3 << 30) | (110 << 17) | (33 << 8) | 100) >>> 0, kVar = ((2 << 30) | (400 << 20) | (100 << 10) | 320) >>> 0;
+  const kVarOdd = ((2 << 30) | (430 << 20) | (95 << 10) | 325) >>> 0, kBat = ((1 << 30) | (400 << 20) | (100 << 10) | 240) >>> 0;
+  const g = (p) => K.twinGridLines(p).map((l) => (l.label || "") + "|" + l.cells.map((c) => c.label + "/" + c.current).join(" ")).join("^");
+  assert.equal(g([fix(5000, 3000), fix(9000, 3000), fix(12000, 3000), fix(15000, 3000), fix(20000, 5000), fix(28000, 5000), fix(36000, 5000)]),
+    "PD|5V/3A 9V/3A 12V/3A 15V/3A 20V/5A^|28V/5A 36V/5A");
+  assert.equal(g([fix(5000, 3000), kPps, kVar, kVarOdd, kBat]), "PD|5V/3A^PPS|3.3-11V/5A^Var|5-20V/3.2A 4.75-21.5V/3.25A^Bat|5-20V/60W");
+  const t = { learned: "inline sniff", revision: 0x31100000, pd_rev: 2, vid: 0x18D1, pid: 0x4EE7, id_hi: 0x1A0, pdos: [fix(5000, 3000)],
+              request: { rdo: ((2 << 28) | (300 << 10) | 325) >>> 0, pdo: fix(9000, 3000) },
+              declared: { svids: [0xFF01, 0x8087, 0x1234], modes: [{ svid: 0xFF01, vdo: 0xC45 }] } };
+  const rows = Object.fromEntries(K.twinDetailRows(t, { 0x18D1: "GOOGLE" }).map((r) => [r.label, r.value]));
+  assert.deepEqual(rows, { Learned: "inline sniff", PD: "rev 3.1 v1.0", "VID:PID": "18D1:4EE7", Vendor: "GOOGLE", UFP: "peripheral", Position: "2, Fixed",
+    Asked: "9V 3A", Max: "3.25A", Against: "9V 3A", SVIDs: "DISPLAYPORT INTEL/TB +1", "SVID ids": "FF01 8087 1234", Mode: "FF01 00000C45" });
+  const e = { learned: "not recorded", revision: null, pd_rev: 0, vid: 0, pid: 0, id_hi: 0, pdos: [], request: null, declared: null };
+  assert.deepEqual(K.twinDetailRows(e).map((r) => r.label + "=" + r.value), ["Learned=not recorded", "PD=not read", "VID:PID=not asked", "Sink caps=not asked"]);
+  assert.equal(K.twinDetailRows({ ...e, pdos: [fix(5000, 3000) | 1 << 28] }).at(-1).value, "more than 5V");
+  // the list note: the K2's entry_note words
+  assert.equal(K.twinNote({ kind: "fixed", limiter: "cable", mw: 36000, want_mw: 55000 }), "gets 36 of 55W, cable");
+  assert.equal(K.twinNote({ kind: "fixed", limiter: "device", mw: 36000, want_mw: 36000, observed: true }), "asked 36W, device max");
+  assert.equal(K.twinNote({ kind: "pps", limiter: "none", mw: 27000, want_mw: 27000 }), "PPS up to 27W, full");
+  assert.equal(K.twinNote({ kind: "five_v", limiter: "charger" }), "5V only, charger");
+  assert.equal(K.twinNote({ kind: "none" }), "no contract, charger");
+  assert.equal(K.twinNote(null), "no charger to predict from");
 });

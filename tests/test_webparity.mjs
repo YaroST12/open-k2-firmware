@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The Twins, PD Limit and Battery pages in headless Chrome against the fake K2 (tests/support/fakepages.js): what the K2 shows and
+// what its screen dropped (Position, SVID numbers, Modes, spoof counters), and which presses reach the "firmware". Skips without Chrome.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { findChrome, launch, startServer } from "./support/chrome.mjs";
+
+const skip = findChrome() ? false : "no chrome";
+let srv, page;
+before(async () => {
+  if (skip) return;
+  srv = await startServer();
+  page = await launch({ width: 1280, height: 900 });
+  await page.goto(srv.url + "#home");
+  await page.until('window.__fake && document.getElementById("status").textContent !== "not connected"', 10000, "the fake link");
+});
+after(async () => {
+  if (page) await page.close();
+  if (srv) await srv.close();
+});
+const go = (r) => page.eval("location.hash = " + JSON.stringify("#" + r));
+const text = (id) => page.eval("document.getElementById(" + JSON.stringify(id) + ").textContent");
+const sent = () => page.eval("JSON.parse(JSON.stringify(__fake.sent))");
+const clear = () => page.eval("__fake.sent.length = 0");
+const press = (act) => page.eval("document.querySelector('.k-act[data-act=" + act + "]').click()");
+const foot = () => text("k-foot");
+
+test("Twins: the list with the K2's notes, Details with Position, SVID numbers and Modes, USB lines", { skip }, async () => {
+  await page.eval(String.raw`__fake.twins[1].declared = { pt: [1], svids: [0xFF01, 0x8087, 0x1234], modes: [{ svid: 0xFF01, vdo: 0xC45 }] }`);
+  await go("twins");
+  await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 2', 8000, "two twins");
+  assert.match(await text("tw-list"), /2 of 12/);
+  await page.eval('document.querySelectorAll("#tw-list .k-rl-row")[1].click()');
+  await page.until('/gets 27 of 45W, charger/.test(document.getElementById("tw-list").textContent)', 4000, "the focused note");
+  await page.until('/USB 3.2 Gen2/.test(document.getElementById("tw-det").textContent)', 8000, "the USB text");
+  const d = await text("tw-det");
+  for (const w of ["Laptop", "Position3, Fixed", "Asked15V 3A", "SVIDsDISPLAYPORT INTEL/TB +1", "SVID idsFF01 8087 1234", "ModeFF01 00000C45", "PDO 2 9V 3A", "Cable20V 3A"])
+    assert.ok(d.includes(w), w + " in " + d);
+  assert.match(await page.eval('document.getElementById("tw-det").innerHTML'), /k-rg/, "the sink PDO grid");
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("Twins: rename is one press, delete two, save as twin turns into a confirm when the K2 asks for one", { skip }, async () => {
+  await go("twins");
+  await page.until('document.getElementById("tw-name")', 4000, "the name field");
+  await clear();
+  await page.eval('var i = document.getElementById("tw-name"); i.value = "Work laptop"; i.dispatchEvent(new Event("input", { bubbles: true }))');
+  await press("twrename");
+  await page.until("__fake.sent.length === 1", 3000, "rename");
+  assert.deepEqual((await sent())[0], { call: "twinRename", seq: 2, name: "Work laptop" });
+  await page.until('/Work laptop/.test(document.getElementById("tw-list").textContent)', 4000, "renamed in the list");
+  await clear();
+  await press("twdel");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
+  assert.deepEqual(await sent(), []);
+  await press("twdel");
+  await page.until("__fake.sent.length === 1", 3000, "delete");
+  assert.deepEqual((await sent())[0], { call: "twinDelete", seq: 2 });
+  await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 1', 4000, "one twin left");
+  await clear();
+  await page.eval("__fake.twinSaveNeedsConfirm = true");
+  await press("twsave");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "the K2 asked for a confirm");
+  assert.deepEqual(await sent(), [{ call: "action", name: "twin-save", confirm: false }]);
+  await press("twsave");
+  await page.until("__fake.sent.length === 2", 3000, "confirmed save");
+  assert.deepEqual((await sent())[1], { call: "action", name: "twin-save", confirm: true });
+  await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 2', 8000, "the list re-read");
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("PD Limit: the overview, the cut steppers, ARM needs two presses and sends the draft; OFF two presses", { skip }, async () => {
+  await go("pdlimit");
+  await page.until('/Fixed/.test(document.getElementById("lim-over").textContent)', 6000, "overview");
+  assert.match(await text("lim-cut"), /Set a limit first|no cap/);
+  assert.equal(await page.eval("document.querySelector('.k-act[data-act=limarm]').disabled"), true, "nothing to arm without a limit");
+  for (let i = 0; i < 6; i++) await page.eval("document.querySelector('.k-btn[data-step=\"limw+\"]').click()");
+  await page.eval("document.querySelector('.k-btn[data-step=\"limpps-\"]').click()");
+  assert.match(await text("lim-cut"), /30W/);
+  await clear();
+  await press("limarm");
+  await page.until("/Armed: arm the PD limit/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
+  assert.match(await foot(), /link resets/);
+  assert.deepEqual(await sent(), []);
+  await press("limarm");
+  await page.until("__fake.sent.length === 1", 3000, "arm");
+  const a = (await sent())[0];
+  assert.equal(a.call, "pdLimitArm"); assert.equal(a.cfg.limit_mw, 30000); assert.equal(a.cfg.pps.enabled, false); assert.equal(a.cfg.fixed.enabled, true);
+  await page.until('/LIM 30W/.test(document.getElementById("lim-over").textContent)', 4000, "the LIM pill");
+  await clear();
+  await press("limoff"); await press("limoff");
+  await page.until("__fake.sent.length === 1", 3000, "off");
+  assert.deepEqual((await sent())[0], { call: "pdLimitOff" });
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("Battery: the run, totals and both phases", { skip }, async () => {
+  await page.eval("__fake.seed()");
+  await go("battery");
+  await page.until('/Phase 2/.test(document.getElementById("bat-phases").textContent)', 8000, "phases");
+  const r = await text("bat-run"), p = await text("bat-phases");
+  assert.match(r, /round-trip/); assert.match(r, /OFFLINE/); assert.match(r, /FAILED/); assert.match(r, /4294\.967Wh/);
+  assert.match(p, /charge, manual/); assert.match(p, /discharge, running/); assert.match(p, /resumed 63x/);
+  assert.doesNotMatch(r + p, /undefined|NaN/);
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("Spoof: the asked / replied counters sit beside the state", { skip }, async () => {
+  await go("cable");
+  await page.until('/65535 \\/ 65535/.test(document.getElementById("saved").textContent)', 8000, "seeded counters");
+  assert.match(await text("saved"), /ARMED/);
+});

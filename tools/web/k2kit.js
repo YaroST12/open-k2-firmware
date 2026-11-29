@@ -232,20 +232,104 @@ var K2Kit = (function () {
     return what + ": " + (e && e.message ? e.message : String(e));
   }
 
+  // ---- device twins: the K2's Twins page words (src/ui/ui_twin.cpp entry_note) and Details rows (src/ui/twin_rows.cpp) ---------
+  // A sink PDO word as the K2 decodes it (pd::decode_pdo): {type, min_mv, max_mv, max_ma, max_mw}.
+  function sinkPdo(w) {
+    var k = w >>> 30, s = w >>> 28 & 3;
+    if (k === 0) return { type: "fixed", min_mv: (w >>> 10 & 1023) * 50, max_mv: (w >>> 10 & 1023) * 50, max_ma: (w & 1023) * 10, max_mw: 0 };
+    if (k === 1) return { type: "battery", min_mv: (w >>> 10 & 1023) * 50, max_mv: (w >>> 20 & 1023) * 50, max_ma: 0, max_mw: (w & 1023) * 250 };
+    if (k === 2) return { type: "variable", min_mv: (w >>> 10 & 1023) * 50, max_mv: (w >>> 20 & 1023) * 50, max_ma: (w & 1023) * 10, max_mw: 0 };
+    if (s === 0) return { type: "pps", min_mv: (w >>> 8 & 255) * 100, max_mv: (w >>> 17 & 255) * 100, max_ma: (w & 127) * 50, max_mw: 0 };
+    if (s === 1) return { type: "avs", min_mv: (w >>> 8 & 255) * 100, max_mv: (w >>> 17 & 511) * 100, max_ma: 0, max_mw: (w & 255) * 1000 };
+    var i15 = (w >>> 10 & 1023) * 10, i20 = (w & 1023) * 10;
+    return { type: "avs", min_mv: 9000, max_mv: i20 ? 20000 : 15000, max_ma: 0, max_mw: Math.max(15 * i15, 20 * i20) };
+  }
+  var TWIN_TAGS = { fixed: "Fixed", variable: "Var", battery: "Battery", pps: "PPS", avs: "AVS" };
+  var TWIN_SVIDS = { 0x8087: "INTEL/TB", 0xFF00: "PD SID", 0xFF01: "DISPLAYPORT", 0x5FC9: "UFCS" };   // pd_vdm.cpp kSvids, then the vendors
+  function pdoRange(p) { return p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V"; }
+  function pdoAmps(p) { return p.type === "battery" || p.type === "avs" ? Math.floor((p.max_mw + 500) / 1000) + "W" : lvl(p.max_ma) + "A"; }
+  // A PDO word (source or sink) as a ResultGrid cell: volts or a range, the amps or watts in the bracket.
+  function pdoWordCell(w, verdict) { var p = sinkPdo(w); return { verdict: verdict || "none", label: pdoRange(p), current: pdoAmps(p) }; }
+  function twinLimWord(l) { return l === "charger" ? "charger" : l === "cable" ? "cable" : "device"; }
+  // The list row's note: the prediction against the charger now on CC. pred null: no charger list; undefined: not read yet.
+  function twinNote(pred) {
+    if (pred === undefined) return "not read yet";
+    if (!pred) return "no charger to predict from";
+    if (pred.kind === "none") return "no contract, charger";
+    if (pred.kind === "five_v") return "5V only, " + twinLimWord(pred.limiter);
+    var got = Math.floor((pred.mw + 500) / 1000), want = Math.floor((pred.want_mw + 500) / 1000);
+    var head = pred.observed ? "asked " : pred.kind === "pps" ? "PPS up to " : "gets ";
+    return head + (want > got ? got + " of " + want + "W, " + twinLimWord(pred.limiter) : got + (pred.limiter === "device" ? "W, device max" : "W, full"));
+  }
+  // The list: name, the watts it would get (the K2 shows a marker), the note.
+  function twinListRows(list, preds) {
+    return list.map(function (t) {
+      var p = preds ? preds[t.seq] : undefined;
+      return { id: String(t.seq), label: t.name || "(unnamed)", value: p === undefined ? "" : !p ? "n/a" : p.kind === "none" ? "none" : p.kind === "five_v" ? "5V" : Math.floor((p.mw + 500) / 1000) + "W",
+               note: twinNote(p) };
+    });
+  }
+  // The sink PDOs as the K2's Details grid (twin_rows grid_row): PD up to 5 a line, the ranges 2 a line, volts with amps or watts.
+  function twinGridLines(pdos) {
+    var kinds = [["fixed", "PD", 5], ["pps", "PPS", 2], ["avs", "AVS", 2], ["variable", "Var", 2], ["battery", "Bat", 2]], out = [];
+    kinds.forEach(function (k) {
+      var n = 0;
+      (pdos || []).map(sinkPdo).forEach(function (p) {
+        if (p.type !== k[0]) return;
+        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], section: !n && out.length > 0, cells: [] });
+        out[out.length - 1].cells.push({ verdict: "none", label: pdoRange(p), current: pdoAmps(p) });
+        n++;
+      });
+    });
+    return out;
+  }
+  function revText(r) { return "rev " + (r >>> 28) + "." + (r >>> 24 & 15) + " v" + (r >>> 20 & 15) + "." + (r >>> 16 & 15); }
+  // The Details rows (KvTable), the K2's plus what its screen dropped: Position, the SVID numbers and each Mode's VDO.
+  function twinDetailRows(t, vendors) {
+    var rows = [], ufp = ["", "hub", "peripheral", "power bank"][t.id_hi >> 4 & 7], dfp = ["", "hub", "host", "charger"][t.id_hi & 7];
+    rows.push({ label: "Learned", value: t.learned });
+    rows.push({ label: "PD", value: t.revision ? revText(t.revision) : t.pd_rev === 2 ? "rev 3.x" : t.pd_rev === 1 ? "rev 2.0" : "not read" });
+    rows.push({ label: "VID:PID", value: t.vid || t.pid ? hexw(t.vid, 4) + ":" + hexw(t.pid, 4) : "not asked" });
+    if (t.vid && vendors && vendors[t.vid]) rows.push({ label: "Vendor", value: vendors[t.vid] });
+    if (ufp) rows.push({ label: "UFP", value: ufp });
+    if (dfp) rows.push({ label: "DFP", value: dfp });
+    if (!t.pdos.length) rows.push({ label: "Sink caps", value: "not asked" });
+    else if (sinkPdo(t.pdos[0]).type === "fixed" && t.pdos[0] & 1 << 28) rows.push({ label: "Needs", value: "more than 5V" });
+    if (t.request) {
+      var src = sinkPdo(t.request.pdo), r = t.request.rdo, bat = src.type === "battery", prog = src.type === "pps" || src.type === "avs";
+      var op = prog ? (r & 127) * 50 : (r >>> 10 & 1023) * 10, mx = prog ? op : (r & 1023) * 10;
+      rows.push({ label: "Position", value: (r >>> 28 & 15) + ", " + TWIN_TAGS[src.type] });
+      rows.push({ label: "Asked", value: bat ? Math.floor((r >>> 10 & 1023) / 4) + "W" : lvl(src.type === "fixed" || src.type === "variable" ? src.max_mv : (r >>> 9 & 4095) * (src.type === "pps" ? 20 : 25)) + "V " + lvl(op) + "A" });
+      if (bat ? (r >>> 10 & 1023) !== (r & 1023) : mx !== op) rows.push({ label: "Max", value: bat ? Math.floor((r & 1023) / 4) + "W" : lvl(mx) + "A" });
+      rows.push({ label: "Against", value: pdoRange(src) + " " + pdoAmps(src) });
+    }
+    var d = t.declared;
+    if (d && (d.svids.length || d.modes.length)) {
+      if (d.svids.length) {
+        var named = d.svids.map(function (s) { return TWIN_SVIDS[s] || (vendors && vendors[s]) || ""; }).filter(Boolean);
+        var extra = d.svids.length - named.length;
+        rows.push({ label: "SVIDs", value: named.length ? named.join(" ") + (extra ? " +" + extra : "") : d.svids.length + " unnamed" });
+        rows.push({ label: "SVID ids", value: d.svids.map(function (s) { return hexw(s, 4); }).join(" ") });
+      }
+      d.modes.forEach(function (m) { rows.push({ label: "Mode", value: hexw(m.svid, 4) + " " + hexw(m.vdo, 8) }); });
+    }
+    return rows;
+  }
+
   // ---- pages ----------------------------------------------------------------------------------------------------------------
   // The page ring mirrors the K2's own (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2), plus Settings and the
   // web-only Terminal. Link has the places Charger, Cable and Sink; Tools holds the tool pages. "menu" is the phone's page list.
   // "nw" is a page that is not on the web yet: #nw:Name carries the name.
   var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
-                "spec", "cards", "history", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
+                "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Twins", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
-  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools" };
-  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];   // battery is not on the web: it opens #nw:Battery
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools" };
+  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];
   var KIDS = { link: ["charger", "cable", "sink"] };
-  var NW_PAGES = ["Battery", "PD Limit", "Twins", "Loop probe", "PD Stress"];
+  var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
   function hashParts(hash) {
     var h = String(hash || "").replace(/^#\/?/, ""), i = h.indexOf(":"), arg = "";
     if (i >= 0) { arg = h.slice(i + 1); h = h.slice(0, i); }
@@ -262,12 +346,12 @@ var K2Kit = (function () {
   function pageTitle(route) { return TITLES[route] || route; }
   // The page one step up (the back crumb): a place or tool goes back to its list, the charger test to the Charger place.
   function parentOf(route, arg) {
-    if (route === "nw") return arg === "Battery" ? "" : "tools";
+    if (route === "nw") return "tools";
     return PARENT[route] || "";
   }
   // The ring row a page belongs to (the rail marks it).
   function sectionOf(route, arg) {
-    if (route === "nw") return arg === "Battery" ? "battery" : "tools";
+    if (route === "nw") return "tools";
     var r = route;
     while (PARENT[r]) r = PARENT[r];
     return r;
@@ -365,7 +449,7 @@ var K2Kit = (function () {
       cell("k-xs k-dim", '<span id="s-timer">-</span>') + cell("k-xs k-dim", '<span id="s-pd"></span>') +
       cell("k-sstate", '<span id="s-dot" class="k-sdot" hidden></span><span id="s-state" class="k-dim"></span>');
   }
-  // One ring row. tail is a plain string; a not-on-web ring row (Battery) opens #nw:Name.
+  // One ring row. tail is a plain string; a not-on-web ring row opens #nw:Name.
   function railRow(id, name, o) {
     var href = o.nw ? "#nw:" + encodeURIComponent(name) : "#" + id;
     return '<a class="k-rw' + (o.kid ? " k-ind" : "") + (o.cur ? " k-cur" : "") + '" href="' + href + '"' + (o.cur ? ' aria-current="page"' : "") + ">" +
@@ -378,8 +462,8 @@ var K2Kit = (function () {
     o = o || {};
     var cur = o.cur || "home", sec = sectionOf(cur, o.arg), tails = o.tails || {}, out = "";
     RING.forEach(function (id) {
-      var nw = id === "battery", open = sec === id || o.full;
-      out += railRow(id, TITLES[id] || "Battery", { nw: nw, on: sec === id, cur: sec === id && cur === id && !nw, chev: !!KIDS[id] && !open,
+      var open = sec === id || o.full;
+      out += railRow(id, TITLES[id], { on: sec === id, cur: sec === id && cur === id, chev: !!KIDS[id] && !open,
                      tail: tails[id], tailId: "rt-" + id });
       if (KIDS[id] && open) KIDS[id].forEach(function (k) { out += railRow(k, TITLES[k], { kid: true, on: cur === k, cur: cur === k }); });
     });
@@ -688,6 +772,7 @@ var K2Kit = (function () {
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
