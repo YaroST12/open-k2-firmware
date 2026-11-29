@@ -8856,6 +8856,321 @@ var K2Records = (function () {
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2Records;
 </script>
+<script id="cardsteps">
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+"use strict";
+// The web's reader of a card's per-step block: K2CardSteps.decodeSteps(blob) takes a u16 LE bit count and an LSB-first bit stream
+// (src/chargertest/report_card_steps.cpp) and returns the step list, or null for a bad blob. It twins decode_steps() in
+// tools/report_card.py: the same bit reads, the same key reuse, the same fallbacks and the same snake_case keys.
+// The golden cases come from the C++ encoder and tests/fixtures/card_steps_golden.json (tests/test_cardsteps.mjs).
+var K2CardSteps = (function () {
+
+  function copyStep(s) {
+    var c = {};
+    for (var k in s) {
+      if (Object.prototype.hasOwnProperty.call(s, k)) c[k] = s[k];
+    }
+    return c;
+  }
+
+  function groupOf(a) {
+    if (a === 5 || a === 20) return 1;   // Qc2, Qc2ClassB -> Qc2
+    if (a === 6 || a === 21) return 2;   // Qc3, Qc3ClassB -> Qc3
+    if (a === 7) return 3;               // Qc3Plus
+    if (a === 8) return 4;               // Afc
+    if (a === 9) return 5;               // Fcp
+    if (a === 10) return 6;              // Scp
+    if (a === 11) return 7;              // Vooc
+    if (a === 12) return 8;              // SuperVooc
+    if (a === 13) return 9;              // SuperVooc65
+    if (a === 14) return 10;             // Ufcs
+    if (a === 15) return 11;             // Vivo
+    return 0;                            // Pd
+  }
+
+  function decodeSteps(blob) {
+    if (!blob || blob.length < 2) return null;
+    var nbits = blob[0] | (blob[1] << 8);
+    if (nbits === 0 || blob.length !== 2 + ((nbits + 7) >> 3)) return null;
+    var pos = 0;
+    var bad = false;
+
+    function get(n) {
+      if (pos + n > nbits) {
+        bad = true;
+        pos = nbits;
+        return 0;
+      }
+      var v = 0;
+      for (var i = 0; i < n; i++) {
+        v |= ((blob[2 + (pos >> 3)] >> (pos & 7)) & 1) << i;
+        pos++;
+      }
+      return v;
+    }
+
+    function getSigned(n) {
+      var v = get(n);
+      return (v & (1 << (n - 1))) ? v - (1 << n) : v;
+    }
+
+    if (get(3) !== 1) return null;
+    var n = get(7);
+    var nw = get(4);
+    if (nw > 15) return null;
+    var words = [];
+    for (var w = 0; w < nw; w++) {
+      var lo = get(16);
+      var hi = get(16);
+      words.push((lo | (hi << 16)) >>> 0);
+    }
+    var wb = nw === 0 ? 0 : nw === 1 ? 1 : nw <= 3 ? 2 : nw <= 7 ? 3 : 4;
+    var out = [];
+    var key = null;
+    for (var i = 0; i < n; i++) {
+      var s;
+      if (get(1) && i && key !== null) {
+        s = copyStep(key);
+      } else {
+        var alg = get(5);
+        var grp = get(1) ? get(4) : groupOf(alg);
+        var posV = 0;
+        var pdo = 0;
+        if (grp === 0) posV = get(4);
+        var cont = get(1);
+        var avs = get(1);
+        var hunt = get(1);
+        if ((grp === 0 || grp === 10) && wb) {
+          var wi = get(wb);
+          pdo = (wi > 0 && wi <= nw) ? words[wi - 1] : 0;
+        }
+        s = {alg: alg, group: grp, pos: posV, flags: cont | (avs << 1) | (hunt << 2), pdo: pdo};
+        key = copyStep(s);
+      }
+      var vc = get(2);
+      s.verdict = vc <= 2 ? vc + 2 : get(3);
+      var wmv = (s.pdo >>> 30) === 0 ? ((s.pdo >>> 10) & 0x3FF) * 50 : 0;
+      var prevMv = i ? out[out.length - 1].mv : 5000;
+      var mc = get(2);
+      if (mc === 0) s.mv = wmv ? wmv : prevMv;
+      else if (mc === 1) s.mv = prevMv + getSigned(6) * 20;
+      else if (mc === 2) s.mv = get(9) * 100;
+      else s.mv = get(16);
+      var qc = get(2);
+      if (qc === 0) s.measured_mv = 0;
+      else if (qc === 1) s.measured_mv = s.mv + getSigned(7);
+      else if (qc === 2) s.measured_mv = s.mv + getSigned(11);
+      else s.measured_mv = get(16);
+      var ac = get(2);
+      if (ac === 0) s.ma = 0;
+      else if (ac === 1) {
+        var p = s.pdo;
+        s.ma = (p >>> 30) === 0 ? (p & 0x3FF) * 10 : (p >>> 30) === 3 ? (p & 0x7F) * 50 : 0;
+      }
+      else if (ac === 2) s.ma = i ? out[out.length - 1].ma : 0;
+      else s.ma = get(10) * 10;
+      if (get(1)) {
+        s.reason = get(6);
+        s.detail = get(8);
+        s.tries = get(3);
+      } else {
+        s.reason = 0;
+        s.detail = 0;
+        s.tries = 0;
+      }
+      out.push(s);
+    }
+    return bad ? null : out;
+  }
+
+  return { decodeSteps: decodeSteps };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = K2CardSteps;
+</script>
+<script id="transcap">
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// JavaScript twin of tools/transcap.py decode_stream (the K2TD transition-capture delta stream of
+// include/k2/pd/transcap_calc.hpp) and of tools/k2_remote.py transcap_status (the TRANS_CAP op 0 payload).
+// Seams: K2Transcap.decode(bytes), K2Transcap.decodeStatus(payload), K2Transcap.markName(code).
+// The golden streams come from tests/fixtures/transcap_golden.json (tests/test_transcap_js.mjs).
+"use strict";
+var K2Transcap = (function () {
+  var MAGIC = [0x4B, 0x32, 0x54, 0x44];
+  var HEADER_BYTES = 12;
+  var TWO32 = 4294967296;
+  var MARKS = { 0: "none", 1: "arm", 2: "request", 3: "accept", 4: "ps_rdy", 5: "reject", 6: "wait", 7: "soft_reset",
+    8: "hard_reset", 9: "attach", 10: "detach", 11: "trigger", 12: "rx", 13: "tx", 14: "cc" };
+  var REASONS = { 0: "none", 1: "manual", 2: "shutoff", 3: "no-psrdy", 4: "hardreset", 5: "detach", 6: "timeout",
+    7: "voltage", 8: "other" };
+  var TC_STATES = ["off", "armed", "post", "frozen"];
+  var TC_REASONS = ["none", "manual", "shutoff", "no-psrdy", "hardreset", "detach", "timeout", "voltage", "other"];
+
+  function streamError(msg) {
+    var e = new Error(msg);
+    e.name = "StreamError";
+    return e;
+  }
+
+  function nameOf(table, i) {
+    return Object.prototype.hasOwnProperty.call(table, i) ? table[i] : String(i);
+  }
+
+  function u32(d, o) {
+    return (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
+  }
+
+  function u16(d, o) {
+    return d[o] | (d[o + 1] << 8);
+  }
+
+  function wrap32(v) {
+    return ((v % TWO32) + TWO32) % TWO32;
+  }
+
+  function unzz(v) {
+    return v % 2 === 0 ? v / 2 : -(v + 1) / 2;
+  }
+
+  function decode(bytes) {
+    var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    var i, o, b, sh, mul, v;
+    if (data.length < HEADER_BYTES || data[0] !== MAGIC[0] || data[1] !== MAGIC[1] ||
+        data[2] !== MAGIC[2] || data[3] !== MAGIC[3]) {
+      throw streamError("not a transition capture stream (bad magic)");
+    }
+    var nSamples = u16(data, 4);
+    var nMarkers = data[6];
+    var reason = data[7];
+    var triggerUs = u32(data, 8);
+    o = HEADER_BYTES;
+    if (data.length < o + 8 * nMarkers) {
+      throw streamError("truncated marker table");
+    }
+    var markers = [];
+    for (i = 0; i < nMarkers; i++) {
+      markers.push([u32(data, o), data[o + 4], data[o + 5], u16(data, o + 6)]);
+      o += 8;
+    }
+    var samples = [];
+    if (nSamples) {
+      if (data.length < o + 8) {
+        throw streamError("truncated first sample");
+      }
+      samples.push([u32(data, o), u16(data, o + 4), data[o + 6], data[o + 7]]);
+      o += 8;
+
+      var readVar = function () {
+        var acc = 0;
+        var m = 1;
+        for (sh = 0; sh < 5; sh++) {
+          if (o >= data.length) {
+            throw streamError("truncated varint");
+          }
+          b = data[o];
+          o += 1;
+          acc += (b & 0x7F) * m;
+          m *= 128;
+          if (!(b & 0x80)) {
+            return acc;
+          }
+        }
+        throw streamError("varint too long");
+      };
+
+      var pdt = 0;
+      var ddt, dv, d1, d2, cnt, dt, flags, last, k, t, nv, c1, c2;
+      while (samples.length < nSamples) {
+        if (o >= data.length) {
+          throw streamError("truncated sample stream");
+        }
+        flags = data[o];
+        o += 1;
+        cnt = 1;
+        ddt = 0;
+        dv = 0;
+        d1 = 0;
+        d2 = 0;
+        if (flags === 0) {
+          cnt = readVar() + 1;
+        } else {
+          if (flags & 1) { ddt = unzz(readVar()); }
+          if (flags & 2) { dv = unzz(readVar()); }
+          if (flags & 4) { d1 = unzz(readVar()); }
+          if (flags & 8) { d2 = unzz(readVar()); }
+        }
+        for (k = 0; k < cnt; k++) {
+          if (samples.length >= nSamples) {
+            throw streamError("run past the sample count");
+          }
+          dt = pdt + ddt;
+          last = samples[samples.length - 1];
+          t = wrap32(last[0] + dt);
+          nv = (((last[1] + dv) % 65536) + 65536) % 65536;
+          c1 = (((last[2] + d1) % 256) + 256) % 256;
+          c2 = (((last[3] + d2) % 256) + 256) % 256;
+          samples.push([t, nv, c1, c2]);
+          pdt = dt;
+          ddt = 0;
+          dv = 0;
+          d1 = 0;
+          d2 = 0;
+        }
+      }
+    }
+    return {
+      samples: samples,
+      markers: markers,
+      reason: reason,
+      reasonName: nameOf(REASONS, reason),
+      trigger_us: triggerUs
+    };
+  }
+
+  function decodeStatus(payload) {
+    var p = bytes_(payload);
+    if (p.length < 26) {
+      throw streamError("truncated transcap status");
+    }
+    var flags = p[2];
+    return {
+      state: nameOf(TC_STATES, p[0]),
+      reason: nameOf(TC_REASONS, p[1]),
+      fast: !!(flags & 1),
+      keep: !!(flags & 2),
+      samples: u16(p, 3),
+      markers: p[5],
+      lost: u32(p, 6),
+      span_us: u32(p, 10),
+      max_gap_us: u32(p, 14),
+      trigger_age_ms: u32(p, 18),
+      saved_seq: u32(p, 22)
+    };
+  }
+
+  function bytes_(x) {
+    return x instanceof Uint8Array ? x : new Uint8Array(x);
+  }
+
+  function markName(code) {
+    return nameOf(MARKS, code);
+  }
+
+  return {
+    decode: decode,
+    decodeStatus: decodeStatus,
+    markName: markName,
+    MARKS: MARKS,
+    REASONS: REASONS,
+    TC_STATES: TC_STATES,
+    TC_REASONS: TC_REASONS
+  };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap;
+</script>
 <script>
 "use strict";
 (function () {
