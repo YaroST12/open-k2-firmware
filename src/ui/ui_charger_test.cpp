@@ -278,14 +278,6 @@ bool draw_grid_slice(kit::ResultGrid& grid, PaintBudget* pbg) {
     if (grid.pending()) pbg->defer();
     return pbg->more;
 }
-// A row's footer ("PPS: 3 pass, 1 caution", the Results line's and its Steps page's) and its tone: amber for a failure or a caution,
-// green for a pass or an advertised PD offer (a Light run's listing), else plain.
-FooterTone put_counts(StrBuf<32>& f, const char* label, const Counts& c) {
-    result_layout::FamilyTally t;
-    t.pass = c.pass; t.caution = c.caution; t.fail = c.fail; t.listed = c.listed; t.skip = c.skip - c.listed;
-    f.put(result_layout::family_footer(label, t).view());
-    return c.fail || c.caution ? FooterTone::Caution : c.pass || c.adv ? FooterTone::Ok : FooterTone::Info;
-}
 }
 
 // The K2 lives on the measured port: a pinned Rd (boot keys) or no host and VBUS at boot (a charger's A port through an A-to-C cable).
@@ -2146,61 +2138,6 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
 // The footer of the stage (no key names: the strip says what the keys do). Returns its tone; a message takes it on every stage.
 static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     f.put_u32(a).put(" of ").put_u32(b).put(tail);
-}
-
-static bool put_fold_footer(StrBufBase &f, const std::optional<ctsweep::RowView> &rw) {
-    if (!rw || !rw->sum.points) return false;
-    char nb[ctsweep::kFoldTextMax];
-    const size_t len = ctsweep::format_fold(rw->sum, nb);
-    if (!len) return false;
-    f.clear();
-    f.put(std::string_view(nb, len));
-    return true;
-}
-
-// The reach, then the line's counts when both fit (result_layout::with_counts; user, 2026-11-28): "PPS: 3.3-11V, 38/39 pass".
-static FooterTone counted(StrBuf<32> &f, const Counts &c, FooterTone tone) {
-    const bool ran = c.pass || c.fail || c.caution;   // a listed or never-run range has nothing to count
-    const auto t = result_layout::with_counts(f.view(), c.pass + c.caution, ran ? c.total - c.listed : 0u);   // a caution passed its level
-    const bool shown = t.len > f.size();
-    f.clear();
-    f.put(t.view());
-    return shown && (c.fail || c.caution) && tone == FooterTone::Ok ? FooterTone::Caution : tone;
-}
-static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, uint8_t pos, const Counts &cnt) {
-    const auto rc = result_layout::reach(runner.steps(), algo, pos);   // one line per APDO: its own reach
-    // The APDO's deep sweep is part of this row: a fold it found takes the whole footer ("folds to 19.4V above 19.9V"), a lost
-    // source or a clean range with a sweep names the sweep's peak; a range that fell short says how far (the full summary is the [SWEEP] log line).
-    bool lost = false, dev = false;   // a failed sweep part (the source was lost) colours the chip red: the footer must not read "reached"
-    for (const auto &y : runner.steps())
-        if (ct::is_sweep(y) && y.algorithm == algo && y.pos == pos) {
-            lost |= y.verdict == ct::Verdict::Fail;
-            dev |= result_layout::caution(y, runner.sweep_view());
-        }
-    char wk[28] = {};
-    const auto* walk = result_layout::step_caution(runner.steps(), algo, pos);   // a step walk the source did not follow at its quantum
-    const size_t wl = walk ? ct::caution_text(*walk, wk) : 0;
-    const auto rw = runner.sweep_view().apdo(static_cast<uint8_t>(algo), pos);
-    const bool has_pts = rw && rw->sum.points;
-    if (has_pts && put_fold_footer(f, rw)) return FooterTone::Caution;
-    if (!has_pts && lost) { f.put(K2_P("sweep failed")); return FooterTone::Caution; }   // no recorded point at all
-    if (wl) {
-        if (f.size() + wl > result_layout::kFooterChars) f.clear();   // the kind word goes before the caution words are cut
-        f.put(std::string_view(wk, wl));
-        return FooterTone::Caution;
-    }
-    if (has_pts && (lost || rc.tone == result_layout::Tone::Pass)) {   // both 5 V parts
-        char v[12] = {};
-        f.put(K2_P("peak "));
-        f.put(std::string_view(v, ctsweep::format_mv(rw->sum.peak_mv, v))).put("V@");
-        f.put(std::string_view(v, ctsweep::format_mv(rw->sum.peak_at_mv, v))).put_char('V');
-        return counted(f, cnt, lost || dev ? FooterTone::Caution : FooterTone::Ok);
-    }
-    using result_layout::Tone;
-    // a range that reached its whole span reads the span ("3.3-11V"), any other its words ("max 13V of 21V")
-    f.put(rc.tone == Tone::Pass && rc.lo_mv ? result_layout::reach_span(rc).c_str() : result_layout::reach_footer(rc).c_str());
-    return counted(f, cnt, rc.tone == Tone::Pass ? FooterTone::Ok : rc.tone == Tone::Partial || rc.tone == Tone::Fail ? FooterTone::Caution
-                                                                                                                       : FooterTone::Info);
 }
 
 [[gnu::noinline]] FooterTone ChargerTestPage::footer_line(StrBuf<32> &f) {
