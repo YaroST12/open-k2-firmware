@@ -6723,6 +6723,18 @@ static void test_a_live_source_gets_the_rd_off_gap_before_the_cable() {
     CHECK_EQ(g_stub.rd_on_while_gap, 0);     // never before the gap was over
     CHECK_EQ(g_stub.spoof_requests, 1u);     // the source came back and read the presented cable
 }
+// The K2 powered from the measured port (bus-powered, no host): a detach would take it dark, so no gap and no Rd pause.
+static void test_a_bus_powered_k2_gets_no_rd_off_gap() {
+    fixture(); g_stub.model_ra = true; g_stub.ra_detach = true; g_stub.needs_gap = true; g_stub.vbus_ceiling_mv = 36000;
+    g_stub.bus_powered = true;
+    uint32_t t = 1200; g_stub.clock = &t;
+    Ui ui; boot_home(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+    ui.charger_test_start(true, t);
+    for (; t <= 6000; t += 20) ui.tick(t);
+    CHECK_EQ(g_stub.rd_pauses, 0);
+}
 static void test_start_after_a_finished_run_takes_its_contract_over() {
     { // the device: Results -> BACK to the presets -> Cable -> Review, OK twice
         Ui ui; uint32_t t = finished_spoof_run(ui);
@@ -7573,7 +7585,7 @@ int main() {
     test_skip_results_and_deselection(); test_navigation_and_stop_controls();
     test_start_waits_for_the_caps();
     test_decisions_use_the_unaveraged_vbus();
-    test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_a_live_source_gets_the_rd_off_gap_before_the_cable(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
+    test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_a_live_source_gets_the_rd_off_gap_before_the_cable(); test_a_bus_powered_k2_gets_no_rd_off_gap(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
     test_vooc_family_results_read_watts_levels();
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();

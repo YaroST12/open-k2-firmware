@@ -2883,6 +2883,30 @@ void test_cc_detach_drops_rd_for_longer_than_the_debounce() {
     clean_up_rd_tests();
 }
 
+// The warm START (k2/wake-gap): the Ra goes on over a live attach, the Rd is paused, and nothing may put the Rd back for the
+// whole gap (kRdOffGapMs, what the source needs to see a real detach). Only then rd_for_run(true) presents it again.
+void test_warm_start_gap_keeps_the_rd_off_for_the_whole_gap() {
+    start_attach_to_ready();
+    spoof_hook_on();
+    CHECK_EQ(sw0_rd() != 0, true);
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::rd_for_run_pause();                              // (the Ra's own write before it is the same tick: no time passes)
+    g_log.clear();
+    const std::uint32_t t0 = g_ms;
+    CHECK_EQ(sw0_rd(), 0u);
+    CHECK_EQ(fusb302::ra_active(), true);
+    while (g_ms - t0 < k2::pd::kRdOffGapMs - 40) {
+        g_ms += 20; fusb302::poll(); fusb302::service();
+        CHECK_EQ(fusb302::ra_active(), true);
+    }
+    for (const std::string& e : g_log)
+        if (e.rfind("W 02=", 0) == 0) CHECK_EQ(std::stoi(e.substr(5), nullptr, 16) & 3, 0);   // no pull-down in the gap
+    CHECK_EQ(sw0_rd(), 0u);
+    CHECK_EQ(fusb302::rd_for_run(true), true);                // the gap is over: the Rd on one line
+    CHECK_EQ(sw0_rd() != 0, true);
+    clean_up_rd_tests();
+}
+
 void test_cc_detach_refused_inline() {
     passive_attach();
     fusb302::set_inline(true);
@@ -6228,6 +6252,7 @@ int main() {
     test_ra_off_then_abort_releases_rd();
     test_cc_detach_drops_rd_for_longer_than_the_debounce();
     test_cc_detach_refused_inline();
+    test_warm_start_gap_keeps_the_rd_off_for_the_whole_gap();
     test_trigger_on_the_rereads_own_pdo_stays_held();
     test_trigger_on_another_pdo_after_a_reread_stays_held();
     test_a_reread_nobody_took_over_still_releases_after_the_linger();

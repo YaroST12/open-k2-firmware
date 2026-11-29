@@ -348,7 +348,7 @@ void PdSpecSession::wait_abort() {
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
     drop_cable();
-    reattach_if_dark();   // BACK after the blink: the source the K2 took dark is not left dark either
+    reattach_if_dark();   // BACK after the warm gap: the source the K2 took dark is not left dark either
 }
 
 // The warm re-attach took a live source dark and a wait that ended (gave up, BACK) never saw it come back: leave the K2 as `pd attach`
@@ -375,7 +375,7 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     fusb302::unit_attach(false);
 }
 
-// The Ra blink left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
+// The Ra detach left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
 // the Rd as a plain sink after a clean gap (the Ra stays off, the armed spoof stays armed). One plain wake per START.
 void PdSpecSession::wake_plain(std::uint32_t now) {
     wait_woken_ = true;
@@ -407,7 +407,7 @@ void PdSpecSession::cable_refused() {
 // The source is back at 5 V after the plain wake and has not seen the presented cable: arm the Ra on the attached source (a detach would
 // darken it again) and send a Hard Reset, after which a source asks the cable again (SOP' Discover Identity).
 bool PdSpecSession::cable_rearm(std::uint32_t now) {
-    // The Ra already on (the blink armed it; the source never saw the detach and the K2 has no caps) needs no contract; arming it on an
+    // The Ra already on (the warm START armed it; the source never saw the detach and the K2 has no caps) needs no contract; arming it on an
     // attached source does.
     if (!fusb302::ra_active() && (!fusb302::caps().valid || !fusb302::ra_set_attached())) {
         K2LOG("[PDSPEC] ra rearm refused: %s\n", fusb302::caps().valid ? emkra::refuse_name(fusb302::ra_refusal()) : K2_P("no caps"));
@@ -543,8 +543,8 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     }
 }
 
-// A warm wait the K2 disturbed (the Ra blink, the Hard Reset for the cable) ended refused and the source is up: leave it attached as `pd attach`
-// does. The run's claims go (the Ra mode, the spoof, the forced line) but the Rd stays, and the contract the blink cost is asked back
+// A warm wait the K2 disturbed (the Rd-off gap, the Hard Reset for the cable) ended refused and the source is up: leave it attached as `pd attach`
+// does. The run's claims go (the Ra mode, the spoof, the forced line) but the Rd stays, and the contract the gap cost is asked back
 // (the source's Source_Capabilities, answered with PDO 1 under the Rd). Never an Rd-off ending.
 void PdSpecSession::wait_give_up_up() {
     wait_warm_ = false;
