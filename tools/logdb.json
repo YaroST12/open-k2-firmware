@@ -848,6 +848,9 @@
   "851": "[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n",
   "852": "[PDSPEC] wake gap mid: VBUS %d mV\n",
   "853": "[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n",
-  "854": "[PDSPEC] gap mid: VBUS %d mV\n"
+  "854": "[PDSPEC] gap mid: VBUS %d mV\n",
+  "855": "[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n",
+  "856": "[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n",
+  "857": "[CC] path closed: Ra %d, switches %u, VBUS %d mV\n"
  }
 }
