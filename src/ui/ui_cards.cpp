@@ -1188,6 +1188,7 @@ void CardsPage::paint_detail() {
     else cards_id_text(cd, id);
     paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, false);
     grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared
+    grid_.pin_heading(false);
     paint_grid();
 }
 
@@ -1215,8 +1216,9 @@ void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     out = {};
     if (index < 0 || index >= int(specsec::kToolCells)) return;
-    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, std::size_t(index)) : specsec::Cell{};
-    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out, p.spec_no_ ? specsec::get_fails(p.spec_w(), p.spec_n_, std::size_t(index)) : 0u);
+    const auto t = std::size_t(spectext::view_tool(index));   // grouped rows, the record's cells
+    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, t) : specsec::Cell{};
+    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out, p.spec_no_ ? specsec::get_fails(p.spec_w(), p.spec_n_, t) : 0u);
 }
 
 // The PD SPEC section: a verdict cell and the title, "PD SPEC" with the tally under them, then a row per check (one ResultGrid).
@@ -1237,6 +1239,7 @@ void CardsPage::paint_spec() {
     if (n[2]) sub.put_char(' ').put_u32(n[2]).put_char('S');
     paint_head(to_kit(spec_tone(cur_, cards_has_test(cur_), n)), t.view(), sub.view(), true, false);
     grid_.init(c, kDY, kFooterY, &CardsPage::spec_row_fn, this);   // every row dirty: the body was cleared
+    grid_.pin_heading(true);
     paint_grid();
 }
 

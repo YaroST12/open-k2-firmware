@@ -58,8 +58,7 @@ static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsCha
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 constexpr const char *kNotSaved = K2_P("Not saved to card");
 constexpr const char *kNoShare = K2_P("Too big to share");
-constexpr const char *kListFoot = K2_P("Other port in use?");
-static_assert(fits_px_p(kSmallAdvPx, kListFoot, kFooterTextPx), "the list-warning footer is wider than the footer line");
+static_assert(fits_px_p(kSmallAdvPx, K2_P("Other port in use?"), 208 - 12), "the list-warning hint is wider than the body");
 static_assert(report_card::kWarnChars * kSmallAdvPx + 6 <= 208, "a warning line is wider than the body");
 static_assert(fits_px_p(kSmallAdvPx, kNoShare, kFooterTextPx), "the share footer is wider than the footer line");
 static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer is wider than the footer line");
@@ -93,15 +92,6 @@ constexpr int32_t kHrMv = 2000, kOffMv = 800;
 
 // Results: the three counters (the Running band's look), then the grid.
 constexpr int16_t kResTallyY = 2, kResRuleY = 26, kResGridY = 28;
-
-// Detail: the verdict band, then four rows (Worst, Limit, Count, At: spectext's rows 1, 2, 3, 5).
-constexpr kit::KvLayout kDetailKv{42, kit::kRowH, 6, nullptr, nullptr, 70, 17, Align::Left};
-constexpr const char *kDetailKeys[] = {K2_P("Worst"), K2_P("Limit"), K2_P("Count"), "At"};
-constexpr int kDetailRows = static_cast<int>(std::size(kDetailKeys));
-constexpr int kDetailRowOf[kDetailRows] = {1, 2, 3, 5};
-static_assert(all_fit_p(kDetailKeys, kSmallAdvPx, 70 - 6 - 4), "a Detail key runs into the value column");
-constexpr const char *kBandWords[] = {K2_P("PENDING"), "PASS", "FAIL", "SKIP", "NOTE"};   // by BandWord
-enum BandWord : uint8_t { kWPending, kWPass, kWFail, kWSkip, kWNote };
 
 constexpr uint32_t kNoteMs = 2500;
 
@@ -139,17 +129,6 @@ struct Budget {
     if (h == sig || !b.admit(box_px)) return;
     sig = h;
     put_cell_raw(c, f, x, y, chars, align, text, color K2_TRUNC_ARG);
-}
-
-// The verdict band of the detail page (y2..37): the fill and glyph, the word (font 24) and the check's label on the right.
-void draw_band(const Surface &c, kit::Verdict v, std::string_view word, std::string_view right) {
-    const auto vs = kit::verdict_style(v);
-    const uint16_t fill = vs.filled ? vs.fill : kSurface;
-    gfx_fill(c, 0, 2, c.w, 36, fill);
-    kit::draw_verdict(c, 6, 10, 20, 20, v, {}, fill);
-    gfx_text(c, kMid, 32, 8, word, vs.ink, fill);
-    const uint16_t ink = vs.ink == kDim || vs.ink == kFaint ? kText : vs.ink;
-    gfx_text(c, kSmall, static_cast<int16_t>(c.w - 6 - static_cast<int>(right.size()) * kSmallAdvPx), 12, right, ink, fill);
 }
 
 }  // namespace
@@ -267,7 +246,10 @@ void PdSpecPage::track(uint32_t now_ms) {
 
 // ---- rows ---------------------------------------------------------------------------------------------------------------------------
 
-void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) { spectext::tool_row(i, cell_at(i), i == res_sel_, row_text_, out, fails_at(i)); }
+void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) {
+    const int t = spectext::view_tool(i);   // the rows are grouped for reading; the cells keep the record's order
+    spectext::tool_row(i, cell_at(t), i == res_sel_, row_text_, out, fails_at(t));
+}
 
 void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { static_cast<PdSpecPage *>(ctx)->result_row(index, out); }
 
@@ -292,11 +274,6 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
     if (!note_.view().empty()) {
         foot_tone_ = note_color_ == kDim ? FooterTone::Info : footer_tone_of(note_color_);
         foot_text_.put(note_.view());
-        return;
-    }
-    if (stage_ == Stage::Warning) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(kListFoot);
         return;
     }
     if (stage_ != Stage::Results) return;
@@ -377,7 +354,10 @@ void PdSpecPage::last_row_fn(void *ctx, int, bool, kit::RowSpec &out) {
     out.tail = self->last_name_.view();
     out.tail_yields = true;                  // a long name goes to the note, under the focused row
     out.data = true;
-    out.note = self->last_name_.view();
+    constexpr int kTextPx = 11 * kSmallAdvPx;   // "Last result"
+    static_assert(fits_px_p(kSmallAdvPx, kLastText, kTextPx));
+    const bool fits = kit::kTextX + kTextPx + kit::kTailGap + static_cast<int>(self->last_name_.size()) * kSmallAdvPx <= kit::kTailX;
+    out.note = fits ? std::string_view{} : self->last_name_.view();   // the note only for a name the tail cannot hold
 }
 
 bool PdSpecPage::open_last() {
@@ -579,41 +559,12 @@ void PdSpecPage::paint_results() {
         }
         gfx_fill(c, 0, kResRuleY, c.w, 2, kRule);
         grid_.init(c, kResGridY, kFooterY, result_row_fn, this);
-        grid_.invalidate();
+        grid_.pin_heading(true);
         laid_ = true;
     }
     grid_.set_count(kRows);
     grid_.show(res_sel_);
     grid_.draw();
-}
-
-void PdSpecPage::paint_detail() {
-    const Surface &c = ctx_.content;
-    const specsec::Cell cell = cell_at(res_sel_);
-    const sc::Check chk = specsec::kToolOrder[static_cast<std::size_t>(res_sel_)];
-    if (!laid_) {
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
-        kit::Verdict v = kit::Verdict::Pending;
-        BandWord w = kWPending;
-        switch (cell.verdict()) {
-        case sc::Verdict::Pass: v = kit::Verdict::Pass; w = kWPass; break;
-        case sc::Verdict::Fail: v = kit::Verdict::Fail; w = kWFail; break;
-        case sc::Verdict::Skip: v = kit::Verdict::Skip; w = kWSkip; break;
-        case sc::Verdict::Unverified: v = kit::Verdict::Noted; w = kWNote; break;
-        case sc::Verdict::Pending: break;
-        }
-        draw_band(c, v, kBandWords[w], spectext::label(chk));
-        kit::kv_static(c, kDetailKv, kDetailKeys, kDetailRows);
-        for (uint32_t &s : sig_) s = 0;
-        laid_ = true;
-    }
-    int spent = 0;
-    for (int i = 0; i < kDetailRows; i++) {
-        StrBuf<24> s;
-        uint16_t color = kText;
-        spectext::detail_value(kDetailRowOf[i], static_cast<int>(chk), cell, s, color, fails_at(res_sel_));
-        put_kv(kDetailKv, i, i, s.view(), color, 0, spent, kUnbounded);
-    }
 }
 
 void PdSpecPage::update(uint32_t now_ms) {
@@ -646,21 +597,11 @@ void PdSpecPage::update(uint32_t now_ms) {
     case Stage::Waiting: paint_waiting(now_ms); break;
     case Stage::Running: paint_running(now_ms); break;
     case Stage::Results: paint_results(); break;
-    case Stage::Detail: paint_detail(); break;
+    case Stage::Detail: break;   // retired (the remote's stage numbers keep the slot)
     case Stage::Warning: paint_warning(); break;
     }
     compose_footer(now_ms);
-    if (stage_ == Stage::Warning && !foot_text_.view().empty()) {   // the rows repaint below the footer's place: a toast, as the charger test's
-        if (!foot_shown_) {
-            foot_shown_ = true;
-            ctx_.toast.show(foot_tone_, foot_text_.view(), ctx_.now);
-            if (ctx_.toast.erase_pending) {
-                erase_toast(ctx_.content);
-                ctx_.toast.erase_pending = false;
-                ctx_.rows.invalidate();
-            }
-        }
-    } else if (foot_tone_ == FooterTone::Caution || foot_tone_ == FooterTone::Error) {
+    if (foot_tone_ == FooterTone::Caution || foot_tone_ == FooterTone::Error) {
         draw_footer_cached(ctx_.content, foot_tone_, foot_text_.view(), foot_);
         foot_shown_ = true;
     } else if (foot_shown_) {   // the line ended: lay the stage again over where it was
@@ -712,31 +653,13 @@ bool PdSpecPage::on_results(Event e) {
     case Button::Plus:
         if (res_sel_ + 1 < kRows) res_sel_++;
         return true;
-    case Button::Ok: {
-        const int keep = res_sel_;
-        go(Stage::Detail);
-        res_sel_ = keep;
+    case Button::Ok: {   // the check's value and limit, over the counter strip
+        const int t = spectext::view_tool(res_sel_);
+        StrBuf<48> s;   // room for a limit that check_toast then drops
+        const FooterTone tone = spectext::check_toast(static_cast<int>(specsec::kToolOrder[static_cast<std::size_t>(t)]), cell_at(t), s, fails_at(t));
+        ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
         return true;
     }
-    }
-    return false;
-}
-
-bool PdSpecPage::on_detail(Event e) {
-    switch (e.button) {
-    case Button::Back: {
-        const int keep = res_sel_;
-        go(Stage::Results);
-        res_sel_ = keep;
-        return true;
-    }
-    case Button::Minus:
-        if (res_sel_ > 0) { res_sel_--; laid_ = false; }
-        return true;
-    case Button::Plus:
-        if (res_sel_ + 1 < kRows) { res_sel_++; laid_ = false; }
-        return true;
-    case Button::Ok: return true;
     }
     return false;
 }
@@ -752,13 +675,14 @@ void PdSpecPage::paint_warning() {
     if (!laid_) {
         if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 44 + 1200, true)) return;
         const report_card::ListWarn &w = session().list_warning();
-        char head[report_card::kWarnChars + 1], pair[report_card::kWarnChars + 1];
+        char head[report_card::kWarnChars + 1], pair[report_card::kWarnBytes + 1];
         if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
         foot_.invalidate();   // the fill covers the footer's place
         kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("List changed"));
         gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, std::string_view(head, report_card::warn_head(w, head, sizeof head)), kText, kBg);
         gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, std::string_view(pair, report_card::warn_pair(w, pair, sizeof pair)), kText, kBg);
-        ctx_.rows.init(c, runlay::kRefuseRowsY, &PdSpecPage::warn_row_fn, this);
+        gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 6, K2_PSV("Other port in use?"), kDim, kBg);   // the hint: a line of the band, not a pill
+        ctx_.rows.init(c, runlay::kListWarnRowsY, &PdSpecPage::warn_row_fn, this);
         ctx_.rows.restart();
         ctx_.rows.invalidate();
         laid_ = true;
@@ -831,7 +755,7 @@ bool PdSpecPage::on_event(Event e) {
         }
         break;
     case Stage::Results: used = on_results(e); break;
-    case Stage::Detail: used = on_detail(e); break;
+    case Stage::Detail: break;
     case Stage::Warning: used = on_warning(e); break;
     }
     if (used) update(ctx_.now);
@@ -853,12 +777,9 @@ Strip PdSpecPage::labels() const {
         break;
     case Stage::Results:
         l = list_strip(l, res_sel_, kRows);
-        l[Button::Ok] = sl::OpenShare;   // OK opens the Detail, Long OK the share (held OK reads "Share")
+        l[Button::Ok] = sl::ViewShare;   // OK toasts the value and limit, Long OK the share (held OK reads "Share")
         break;
-    case Stage::Detail:
-        l = list_strip(l, res_sel_, kRows);
-        l[Button::Ok] = sl::None;
-        break;
+    case Stage::Detail: break;
     case Stage::Warning:
         l = list_strip(l, res_sel_, 2);
         l[Button::Ok] = res_sel_ == 0 ? sl::Start : sl::Cancel;

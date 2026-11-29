@@ -7600,8 +7600,8 @@ static void test_start_warns_when_the_list_changed() {
     CHECK_EQ(ui.list_state().count, 2);
     CHECK_EQ(ui.charger_test_cursor(), 0);
     ui.tick(t + 100); settle(ui, t + 100);
-    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
-    check_row_text(1, "Cancel", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
+    check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, k2::runlay::kListWarnRowsY, kit::text_x(false));   // under the hint line
+    check_row_text(1, "Cancel", kText, kBg, -1, 150, k2::runlay::kListWarnRowsY, kit::text_x(false));
     dump_screen("list_warn");
     for (int rot = 1; rot < 4; rot++) {   // the other three rotations (K2_DUMP renders)
         ui.set_rotation(uint8_t(rot), t + 110); settle(ui, t + 110);

@@ -155,22 +155,22 @@ static void test_warn_lines() {
     CHECK_STR(warn_text(a, same, false).c_str(), "same");   // a cable alone is no change
     const auto b = list({fixed(5000, 3000), fixed(20000, 2250)}, 45000);
     CHECK_STR(warn_text(a, b, false).c_str(), "45W now, 65W last time");
-    CHECK_STR(warn_text(a, b, true).c_str(), "20V 3A -> 20V 2.25A");
+    CHECK_STR(warn_text(a, b, true).c_str(), "20V 3A \xE2\x86\x92 20V 2.25A");
     CHECK_STR(warn_text(list({fixed(5000, 3000), fixed(20000, 3000)}, 100000), list({fixed(5000, 3000), fixed(20000, 2250)}, 140000), false).c_str(), "140W now, 100W last time");
     const auto c = list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
-    CHECK_STR(warn_text(a, c, true).c_str(), "20V 3A -> 9V 2.25A +1");   // the changed PDO with the most power and how many more
+    CHECK_STR(warn_text(a, c, true).c_str(), "20V 3A \xE2\x86\x92 9V 2.25A +1");   // the changed PDO with the most power and how many more
     // the first change is a low-power one: the 20 V PDO (60 W) is named, the 9 V one counted
     const auto h1 = list({fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3000)}, 60000), h2 = list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
-    CHECK_STR(warn_text(h1, h2, true).c_str(), "20V 3A -> 20V 2.25A +1");
+    CHECK_STR(warn_text(h1, h2, true).c_str(), "20V 3A \xE2\x86\x92 20V 2.25A +1");
     const auto h3 = list({fixed(5000, 2000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
-    CHECK_STR(warn_text(h1, h3, true).c_str(), "20V 3A -> 20V 2.25A +2");
+    CHECK_STR(warn_text(h1, h3, true).c_str(), "20V 3A \xE2\x86\x92 20V 2.25A +2");
     CHECK_EQ(rc::pdo_mw(rc::normalise(fixed(20000, 5000))), 60000u);   // clamped at 3 A
     CHECK_EQ(rc::pdo_mw(rc::normalise(epr(15000, 28000, 140))), 140000u);
     CHECK_EQ(rc::pdo_mw(rc::normalise(pps(3300, 21000, 3000))), 63000u);
     const auto p1 = list({fixed(5000, 3000), pps(3300, 21000, 3000)}, 65000), p2 = list({fixed(5000, 3000), pps(3300, 21000, 2250)}, 45000);
     CHECK_STR(warn_text(p1, p2, true).c_str(), "PPS 3.3-21V 2.25A");   // the pair would not fit the row: the new PDO alone
-    CHECK_STR(warn_text(a, list({fixed(5000, 3000)}, 15000), true).c_str(), "20V 3A -> none");   // the list got shorter
-    CHECK_STR(warn_text(list({fixed(5000, 3000)}, 65000), a, true).c_str(), "none -> 20V 3A");
+    CHECK_STR(warn_text(a, list({fixed(5000, 3000)}, 15000), true).c_str(), "20V 3A \xE2\x86\x92 none");   // the list got shorter
+    CHECK_STR(warn_text(list({fixed(5000, 3000)}, 65000), a, true).c_str(), "none \xE2\x86\x92 20V 3A");
     // Same power, other PDOs: the head names no power change
     CHECK_STR(warn_text(list({fixed(5000, 3000), fixed(15000, 3000)}, 45000), list({fixed(5000, 3000), fixed(20000, 2250)}, 45000), false).c_str(), "List differs from last");
     // The longest line is what the 208 px body holds at 8 px a character
@@ -196,7 +196,9 @@ static void test_warn_lines_fit_in_the_worst_case() {
                         w.last_pdo = la; w.now_pdo = lb; w.more = std::uint8_t(more); w.last_w = wl; w.now_w = wn;
                         char p[64], h[64];
                         const std::size_t np = rc::warn_pair(w, p, sizeof p), nh = rc::warn_head(w, h, sizeof h);
-                        CHECK_EQ(np <= rc::kWarnChars, 1);
+                        const std::size_t cells = np - (std::string_view(p, np).find("\xE2\x86\x92") != std::string_view::npos ? 2 : 0);
+                        CHECK_EQ(cells <= rc::kWarnChars, 1);
+                        CHECK_EQ(np <= rc::kWarnBytes, 1);
                         CHECK_EQ(nh <= rc::kWarnChars, 1);
                         CHECK_EQ(strlen(p), np);
                         worst_pair = std::max<unsigned>(worst_pair, unsigned(np)); worst_head = std::max<unsigned>(worst_head, unsigned(nh));

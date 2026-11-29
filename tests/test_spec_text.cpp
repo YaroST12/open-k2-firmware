@@ -142,66 +142,49 @@ static void test_cell_text() {
     CHECK_COND(shown == "not seen, 255 fail");
 }
 
-static void test_detail_rows() {
-    StrBuf<20> s;
-    std::uint16_t col = 0;
-    const specsec::Cell pass = cell_of(sc::Verdict::Pass, 0, 123);
-    spectext::detail_value(0, 0, pass, s, col);
-    CHECK_COND(s.view() == "Pass");
-    s.clear();
-    spectext::detail_value(1, 0, pass, s, col);
+// OK on a Results row toasts the value and its limit, a skip's reason, or what an inferred limit means (at most kToastCells).
+static void test_check_toast() {
+    StrBuf<48> s;
+    const specsec::Cell pass = cell_of(sc::Verdict::Pass, 0, 123);   // no detail (a journal written before it): the value alone
+    CHECK_EQ(int(spectext::check_toast(0, pass, s)), int(FooterTone::Ok));
     CHECK_COND(s.view() == "12.3ms");
-    // A cell with no detail (a journal written before it) reads the limit, the count and the place as dim "-".
-    for (int row : {2, 3, 5}) {
-        s.clear(); col = 0;
-        spectext::detail_value(row, 0, pass, s, col);
-        CHECK_COND(s.view() == "-");
-        CHECK_EQ(int(col), int(kDim));
-    }
-    s.clear();
-    spectext::detail_value(4, 0, pass, s, col);
-    CHECK_COND(s.view() == "0");
-    // The penalty is the check's weight times its fails.
-    const specsec::Cell bad = cell_of(sc::Verdict::Fail, 2, 505);
-    s.clear();
-    spectext::detail_value(6, 8, bad, s, col);
-    CHECK_EQ(static_cast<unsigned>(s.view().empty() ? 0 : s.view()[0] - '0') > 0u, true);
-    s.clear();
-    spectext::detail_value(0, 8, bad, s, col);
-    CHECK_COND(s.view() == "Fail");
-    // With the detail in the cell they all read.
     sc::Agg a;
     a.n = 4; a.fails = 2; a.worst = 5050; a.lo = 4750; a.hi = 5250; a.a = 0x02; a.b = 3;
     const specsec::Cell kept = specsec::cell_of(sc::Check::Accuracy, a);
-    s.clear();
-    spectext::detail_value(2, 8, kept, s, col);
-    CHECK_COND(s.view() == "4.75V-5.25V");
-    s.clear();
-    spectext::detail_value(3, 8, kept, s, col);
-    CHECK_COND(s.view() == "4");
-    s.clear();
-    spectext::detail_value(5, 8, kept, s, col);
-    CHECK_COND(s.view() == "PDO 2 to 3");
-    // Skip: the reason in the Worst row, no limit.
+    CHECK_EQ(int(spectext::check_toast(8, kept, s)), int(FooterTone::Error));
+    CHECK_COND(s.view() == "5.05V, wants 4.75V-5.25V");   // ", 2 fails" would pass 30 cells: dropped
+    sc::Agg m;
+    m.n = 2; m.fails = 3; m.worst = 18200; m.hi = 15000;
+    CHECK_EQ(int(spectext::check_toast(0, specsec::cell_of(sc::Check::AcceptTime, m), s)), int(FooterTone::Error));
+    CHECK_STR(s.c_str(), "18.2ms, max 15.0ms, 3 fails");
     const specsec::Cell skip = cell_of(sc::Verdict::Skip, 0, 0, sc::Skip::NoPps);
-    s.clear();
-    spectext::detail_value(1, 9, skip, s, col);
-    CHECK_STR(s.c_str(), sc::skip_name(sc::Skip::NoPps));   // packed: compare decoded
-    s.clear();
-    spectext::detail_value(0, 9, skip, s, col);
-    CHECK_COND(s.view() == "Skip");
-    // Skip and pending: every value reads dim, the Count "0" and the not-judged rows included.
-    for (const specsec::Cell &nj : {skip, cell_of(sc::Verdict::Pending, 0, 0)}) {
-        for (int row = 0; row <= 6; row++) {
-            s.clear(); col = 0;
-            spectext::detail_value(row, 9, nj, s, col);
-            CHECK_EQ(int(col), int(kDim));
-        }
+    CHECK_EQ(int(spectext::check_toast(9, skip, s)), int(FooterTone::Info));
+    StrBuf<32> want;
+    want.put("Skipped: ").put(sc::skip_name(sc::Skip::NoPps));
+    CHECK_COND(s.view() == want.view());
+    spectext::check_toast(9, cell_of(sc::Verdict::Pending, 0, 0), s);
+    CHECK_COND(s.view() == "Not reached");
+    spectext::check_toast(static_cast<int>(sc::Check::PpsSettle), cell_of(sc::Verdict::Unverified, 0, 40), s);
+    CHECK_COND(s.view() == "Unverified: K2's own limit");
+}
+
+// The Results page's groups: every check once, the group of each row, a label within the group.
+static void test_view_groups() {
+    bool seen[sc::kChecks] = {};
+    for (std::size_t v = 0; v < spectext::kViewRows; ++v) {
+        const auto t = static_cast<std::size_t>(spectext::view_tool(static_cast<int>(v)));
+        CHECK_COND(!seen[t]);
+        seen[t] = true;
+        CHECK_EQ(int(specsec::kToolOrder[t]), int(spectext::view_check(v)));
     }
-    // An inferred limit is reported, never judged: Unverified.
-    s.clear();
-    spectext::detail_value(0, static_cast<int>(sc::Check::PpsSettle), cell_of(sc::Verdict::Unverified, 0, 40), s, col);
-    CHECK_COND(s.view() == "Unverified");
+    CHECK_EQ(int(spectext::view_group(0)), 0);
+    CHECK_COND(spectext::view_first(5) && spectext::view_group(5) == 1);    // TIMING
+    CHECK_COND(spectext::view_first(14) && spectext::view_group(14) == 2);  // RESET
+    CHECK_COND(spectext::view_first(22) && spectext::view_group(22) == 3);  // PPS
+    CHECK_COND(spectext::view_first(33) && spectext::view_group(33) == 4);  // AVS
+    CHECK_COND(spectext::view_first(40) && spectext::view_group(40) == 5);  // EPR
+    CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PpsBand)]) == "Band");
+    CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PdoOrder)]) == "Order");
 }
 
 // The user's decision of 2026-11-16: a resumed run reads the same limit, count and place as the live one. Every check of a result is
@@ -243,38 +226,17 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
     for (std::size_t i = 0; i < specsec::kCells; ++i) {
         const int check = static_cast<int>(specsec::kOrder[i]);
         const sc::Agg& a = agg[static_cast<std::size_t>(check)];
-        for (int row = 0; row < spectext::kDetailRows; ++row) {
-            StrBuf<20> x, y;
-            std::uint16_t cx = 0, cy = 0;
-            spectext::detail_value(row, check, live.cells[i], x, cx);
-            spectext::detail_value(row, check, back.cells[i], y, cy);
-            CHECK_COND(x.view() == y.view());
-            CHECK_EQ(int(cx), int(cy));
-        }
-        // And the cell's own text is the aggregate's: the limit as put_limit prints the bounds, the count, the place.
-        if (!live.cells[i].measured()) continue;
+        StrBuf<48> x, y;
+        const FooterTone tx = spectext::check_toast(check, live.cells[i], x), ty = spectext::check_toast(check, back.cells[i], y);
+        CHECK_COND(x.view() == y.view());
+        CHECK_EQ(int(tx), int(ty));
+        CHECK_COND(x.size() <= kToastCells);
+        // And a judged number names the limit put_limit prints from the aggregate's bounds, when the two fit the toast.
+        if (!live.cells[i].measured() || spectext::is_order(check) || live.cells[i].verdict() == sc::Verdict::Unverified) continue;
         ++judged;
-        StrBuf<20> lim, ref, cnt, at, refat;
-        std::uint16_t col = 0;
-        spectext::detail_value(2, check, back.cells[i], lim, col);
+        StrBuf<32> ref;
         spectext::put_limit(ref, sc::kDefs[static_cast<std::size_t>(check)], a.lo, a.hi);
-        if (spectext::is_order(check)) {   // the PDO order's limit is its rule set in words, a caps rule's the PDP it used
-            ref.clear();
-            if (spectext::is_caps(check)) ref.put("PDP ").put_u32(std::uint32_t(a.lo) & 0xFFu).put(a.lo & 0x200 ? "W, no SCE" : a.lo & 0x100 ? "W, ext" : "W, PDOs");
-            else ref.put(a.hi ? "AVS: fail if R3.2" : "spec order");
-        }
-        CHECK_COND(lim.view() == ref.view());
-        spectext::detail_value(3, check, back.cells[i], cnt, col);
-        StrBuf<20> refn;
-        refn.put_u32(a.n);
-        if (spectext::is_caps(check)) {   // a judged finding beside a note one: "N, 1 note"
-            const std::int32_t soft = sc::caps_soft(static_cast<sc::Check>(check));
-            if ((a.worst & soft) && (a.worst & ~soft & ~sc::kCapsNoSce)) refn.put(", 1 note");
-        }
-        CHECK_COND(cnt.view() == refn.view());
-        spectext::detail_value(5, check, back.cells[i], at, col);
-        spectext::put_where(check, a.a, a.b, refat);
-        CHECK_COND(at.view() == refat.view());
+        CHECK_COND(x.view().find(ref.view()) != std::string_view::npos || x.size() + ref.size() + 8 > kToastCells);
     }
     CHECK_EQ(judged > 20, true);
 }
@@ -453,18 +415,15 @@ static void test_caps_rule_words() {
         const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
         const specsec::Cell& c = r.cells[specsec::kCells - 3];
         CHECK_EQ(int(specsec::kOrder[specsec::kCells - 3]), int(sc::Check::PdpAvs));
-        StrBuf<20> t, v, lim, at;
+        StrBuf<48> t, v;
         std::string_view shown;
-        std::uint16_t col = 0;
         const kit::Verdict kv = spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), c, t, shown);
         CHECK_COND(shown == "15-20V want 5A");
         CHECK_EQ(int(kv), int(r32 ? kit::Verdict::Fail : kit::Verdict::None));
-        spectext::detail_value(0, static_cast<int>(sc::Check::PdpAvs), c, v, col);
-        CHECK_COND(v.view() == (r32 ? "Fail, R3.2 rule" : "Note"));   // a failing caps rule names the revision it comes from
-        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
-        CHECK_COND(lim.view() == "PDP 100W, ext");
-        spectext::detail_value(5, static_cast<int>(sc::Check::PdpAvs), c, at, col);
-        CHECK_COND(at.view() == "PDO 7");
+        const FooterTone tone = spectext::check_toast(static_cast<int>(sc::Check::PdpAvs), c, v);   // the finding; a note names its revision
+        CHECK_EQ(int(tone), int(r32 ? FooterTone::Error : FooterTone::Info));
+        CHECK_COND(v.view().substr(0, 14) == "15-20V want 5A" || v.view() == "note, R3.2 rule");
+        CHECK_EQ(int(c.lo & 0xFF), 100);   // the PDP the rule used stays in the cell (the web and the shell read it)
     }
     {   // SCE never answered: the limit says so (lo 0x200 survives the cell's 16-bit limit)
         sc::Agg a;
@@ -473,10 +432,7 @@ static void test_caps_rule_words() {
         agg[static_cast<std::size_t>(sc::Check::PdpAvs)] = a;
         const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
         const specsec::Cell& c = r.cells[specsec::kCells - 3];
-        StrBuf<24> lim;
-        std::uint16_t col = 0;
-        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), c, lim, col);
-        CHECK_COND(lim.view() == "PDP 60W, no SCE");
+        CHECK_EQ(int(c.lo & 0x2FF), 0x200 | 60);
         // it survives both wire forms (the journal's records) and the finding reads the same
         std::array<std::uint8_t, specsec::kWireBytes> w{};
         std::array<std::uint8_t, specsec::kDetailBytes> dw{};
@@ -487,26 +443,11 @@ static void test_caps_rule_words() {
         CHECK_COND(specsec::from_detail_wire(dw.data(), dw.size(), back));
         CHECK_COND(specsec::from_detail_tail_wire(tw.data(), tw.size(), back));
         CHECK_COND(back.same(r));
-        StrBuf<24> lim2, cnt, shown_v;
-        spectext::detail_value(2, static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], lim2, col);
-        CHECK_COND(lim2.view() == "PDP 60W, no SCE");
-        spectext::detail_value(3, static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], cnt, col);
-        CHECK_COND(cnt.view() == "1");   // the flag is no extra note
+        CHECK_EQ(int(back.cells[specsec::kCells - 3].lo & 0x2FF), 0x200 | 60);
         std::string_view shown2;
         StrBuf<20> t2;
         spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], t2, shown2);
         CHECK_COND(shown2 == "15-20V want 5A");
-    }
-    {   // a soft finding beside the flag: the flag is not "1 note" either
-        sc::Agg a;
-        a.add(sc::Kind::Max, {8 | sc::kCapsNoSce, 0, 60 | 0x200, sc::kCapsNote, 0, 0});
-        std::array<sc::Agg, sc::kChecks> agg{};
-        agg[static_cast<std::size_t>(sc::Check::PdpPps)] = a;
-        const specsec::Result r = specsec::from_aggs(agg, specsec::End::Done, 0, false);
-        StrBuf<24> cnt;
-        std::uint16_t col = 0;
-        spectext::detail_value(3, static_cast<int>(sc::Check::PdpPps), r.cells[specsec::kCells - 2], cnt, col);
-        CHECK_COND(cnt.view() == "1");
     }
 }
 
@@ -544,6 +485,7 @@ int main() {
     test_a_restored_cell_shows_what_the_live_one_does();
     test_where_text();
     test_cell_text();
-    test_detail_rows();
+    test_check_toast();
+    test_view_groups();
     return test_report("test_spec_text");
 }

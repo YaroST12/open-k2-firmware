@@ -406,7 +406,9 @@ static void test_spec_true_count() {
     CHECK_EQ(fi >= 0, true);
     StrBuf<32> text;
     kit::ResultRowSpec out;
-    k2::spectext::tool_row(fi, specsec::get_cell(w.data(), w.size(), std::size_t(fi)), false, text, out,
+    int fv = 0;   // its Results row (the rows are grouped)
+    while (k2::spectext::view_tool(fv) != fi) ++fv;
+    k2::spectext::tool_row(fv, specsec::get_cell(w.data(), w.size(), std::size_t(fi)), false, text, out,
                        specsec::get_fails(w.data(), w.size(), std::size_t(fi)));
     CHECK_COND(out.cells[0].label.find("1234 fail") != std::string_view::npos);
     unsigned n[3];

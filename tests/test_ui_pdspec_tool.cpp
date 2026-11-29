@@ -167,7 +167,7 @@ void test_start_follow_stop() {
     CHECK_EQ(ui.pd_spec().active(), false);
     CHECK_EQ(int(p.stage()), int(Stage::Results));
     CHECK_EQ(p.tally(0) + p.tally(1) + p.tally(2) > 0, true);
-    CHECK_STR(ok_label(ui).c_str(), "Open");
+    CHECK_STR(ok_label(ui).c_str(), "View");
     CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "Share");   // held OK reads Share (kit held_label)
     CHECK_EQ(ui.pd_spec().result_ready(), true);
 }
@@ -188,10 +188,13 @@ void test_rows_cover_every_check() {
         CHECK_EQ(r.focus, i == p.result_selected());
         if (r.section) sections++;
     }
-    CHECK_EQ(sections, 6);                          // seven groups, a rule above all but the first
+    CHECK_EQ(sections, 6);                          // six groups (CAPS .. EPR), a heading on each
+    kit::ResultRowSpec r;
+    p.result_row(PdSpecPage::kRows - 1, r);
+    CHECK_STR(std::string(r.heading).c_str(), "EPR");
 }
 
-void test_results_navigation_and_detail() {
+void test_results_navigation_and_toast() {
     fixture();
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecPage &p = open(ui);
@@ -202,21 +205,19 @@ void test_results_navigation_and_detail() {
     press(ui, Button::Plus);
     press(ui, Button::Plus);
     CHECK_EQ(p.result_selected(), 2);
-    press(ui, Button::Ok);
-    CHECK_EQ(int(p.stage()), int(Stage::Detail));
-    CHECK_EQ(p.detail_check(), 2);
-    press(ui, Button::Plus);
-    CHECK_EQ(p.detail_check(), 3);                  // the strip steps through the checks
-    run(ui, 100);
-    press(ui, Button::Back);
+    press(ui, Button::Ok);                          // the value and its limit, as a toast over the counter strip
     CHECK_EQ(int(p.stage()), int(Stage::Results));
-    CHECK_EQ(p.result_selected(), 3);               // back on the check it was on
+    CHECK_EQ(ui.context().toast.active(g_now), true);
+    CHECK_EQ(ui.context().toast.top, true);
+    CHECK_EQ(ui.context().toast.view().empty(), false);
+    press(ui, Button::Plus);
+    CHECK_EQ(p.result_selected(), 3);
     for (int i = 0; i < PdSpecPage::kRows + 3; i++) press(ui, Button::Plus);
     CHECK_EQ(p.result_selected(), PdSpecPage::kRows - 1);
 }
 
 // Long OK on Results opens the Share view with the run as a PD Spec record (the header from the session, the cells walked to the last
-// byte); a short OK still opens Detail.
+// byte); a short OK toasts the check.
 void test_long_ok_shares_the_result() {
     fixture();
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
@@ -255,11 +256,11 @@ void test_long_ok_shares_the_result() {
         o += (pres >> 4 & 1) + (pres >> 5 & 1);                         // a, b
     }
     CHECK_EQ(o, rec.size());
-    // A short OK on the result still opens Detail.
+    // A short OK on the result toasts the check; the page stays.
     ui.pop_menu(g_now);
     run(ui, 100);
     press(ui, Button::Ok);
-    CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Detail));
+    CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Results));
 }
 
 // BACK on Results closes the result; leaving and coming back opens Review, not the same result again.
@@ -412,9 +413,9 @@ void test_dump_renders() {
         for (int i = 0; i < 14; i++) press(ui, Button::Plus);
         settle(ui); dump("results_scrolled", rot);
         press(ui, Button::Ok);
-        settle(ui); dump("detail", rot);
+        settle(ui); dump("toast", rot);
         press(ui, Button::Plus);
-        settle(ui); dump("detail_next", rot);
+        settle(ui); dump("toast_next", rot);
     }
     // Waiting (no capabilities yet) and the self-powered refusal.
     for (uint8_t rot = 0; rot < 4; rot++) {
@@ -573,7 +574,7 @@ void test_list_warning_stage() {
     CHECK_EQ(ui.pd_spec().list_held(), true);
     CHECK_EQ(ui.pd_spec().running(), false);
     CHECK_STR(ok_label(ui).c_str(), "Start");
-    CHECK_STR(foot(ui).c_str(), "Other port in use?");
+    CHECK_STR(foot(ui).c_str(), "");                    // the hint is a line of the band, not a pill
     run(ui, 3000);
     CHECK_EQ(int(p.stage()), int(Stage::Warning));        // it waits for the user
     press(ui, Button::Plus);
@@ -640,7 +641,7 @@ int main() {
     test_self_powered_arms_like_any_other();
     test_start_follow_stop();
     test_rows_cover_every_check();
-    test_results_navigation_and_detail();
+    test_results_navigation_and_toast();
     test_long_ok_shares_the_result();
     test_close_result_once();
     test_run_from_elsewhere();

@@ -51,7 +51,6 @@ public:
     bool armed() const { return confirm_until_ != 0; }
     int result_selected() const { return res_sel_; }
     unsigned tally(int i) const { return tally_[static_cast<std::size_t>(i)]; }   // pass, fail, skip
-    int detail_check() const { return res_sel_; }
     // The rows as the ResultGrid gets them (the tests read them the same way).
     void result_row(int index, kit::ResultRowSpec &out);
     // Review's "Last result" row (the newest PD SPEC section on a card; absent when no card has one).
@@ -74,7 +73,6 @@ private:
     [[gnu::noinline]] void paint_waiting(uint32_t now_ms);
     [[gnu::noinline]] void paint_running(uint32_t now_ms);
     [[gnu::noinline]] void paint_results();
-    [[gnu::noinline]] void paint_detail();
     [[gnu::noinline]] void paint_warning();         // the list differs from the card's last run: Start anyway / Cancel
     bool on_warning(Event e);
     void paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap);
@@ -87,7 +85,6 @@ private:
     bool on_review(Event e);
     bool on_results(Event e);
     bool share();                                  // Long OK on Results: the QR record
-    bool on_detail(Event e);
 
     static void result_row_fn(void *ctx, int index, kit::ResultRowSpec &out);
     static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);

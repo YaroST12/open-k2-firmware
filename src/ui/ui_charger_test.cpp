@@ -2253,7 +2253,6 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         break;
     }
     case Stage::Refuse: msg = K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
-    case Stage::ListWarn: msg = K2_P("Other port in use?"); tone = FooterTone::Caution; break;
     case Stage::Waiting: {
         const int cc1 = ctx_.analog ? ctx_.analog->cc1_mv : -1, cc2 = ctx_.analog ? ctx_.analog->cc2_mv : -1;
         const fusb302::LineTrial lt = fusb302::line_trial();
@@ -2518,7 +2517,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
 // two lines; the PD block shows the line that was opened); any other unit, and every other list, has no header and the list takes the whole body.
 void ChargerTestPage::paint_list() {
     if (!laid_) {
-        int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : (s_.stage_ == Stage::Refuse || s_.stage_ == Stage::ListWarn) ? runlay::kRefuseRowsY : kit::kBodyY;
+        int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : s_.stage_ == Stage::ListWarn ? runlay::kListWarnRowsY : kit::kBodyY;
         hdr_n_ = 0;
         if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 && static_cast<size_t>(results_row_) < line_n_) {
             size_t first = static_cast<size_t>(results_row_);
@@ -2554,16 +2553,17 @@ void ChargerTestPage::paint_warning() {
         if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 44 + 1200, true)) return;
         if (s_.stage_ == Stage::ListWarn) {   // what the charger lists now against the card's last run: power, then the first changed PDO
             static_assert(report_card::kWarnChars * kSmallAdvPx + 6 <= 208, "a warning line is wider than the body");
-            char head[report_card::kWarnChars + 1], pair[report_card::kWarnChars + 1];
+            char head[report_card::kWarnChars + 1], pair[report_card::kWarnBytes + 1];
             kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("List changed"));
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, std::string_view(head, report_card::warn_head(s_.warn_, head, sizeof head)), kText, kBg);
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, std::string_view(pair, report_card::warn_pair(s_.warn_, pair, sizeof pair)), kText, kBg);
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 6, K2_PSV("Other port in use?"), kDim, kBg);   // the hint: a line, not a pill
         } else {
             kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("Cable connected"));
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, K2_PSV("the spoof won't reach"), kText, kBg);
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, K2_PSV("the charger."), kText, kBg);
         }
-        ctx_.rows.init(c, runlay::kRefuseRowsY, &ChargerTestPage::row_fn, this);
+        ctx_.rows.init(c, s_.stage_ == Stage::ListWarn ? runlay::kListWarnRowsY : runlay::kRefuseRowsY, &ChargerTestPage::row_fn, this);
         ctx_.rows.restart();
         ctx_.rows.invalidate();
         hdr_n_ = 0;
