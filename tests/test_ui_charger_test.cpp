@@ -1724,6 +1724,33 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     dump_screen("skip_toast");
     calm();
 }
+// A reading toast ("5.12V in 4.75-5.50V") names the window the verdict judged (charger_test pass_band): never "in" beside a span
+// that excludes the reading, never "out of" one that holds it (5 V vSafe5V, QC -2/+3 %, PPS one-sided, legacy +-5 %).
+static void test_step_toast_window_agrees_with_the_word() {
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    finished_results(ui, t);
+    settle(ui, t);
+    press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
+    CHECK_EQ(ui.charger_test_stage(), 7);
+    int readings = 0;
+    for (int n = 0; n < 48; ++n) {
+        const std::string said = ok_toast(ui, t);
+        double m = 0, lo = 0, hi = 0;
+        char word[8] = {};
+        if (std::sscanf(said.c_str(), "%lfV %7s", &m, word) == 2) {
+            const bool in = std::string_view(word) == "in";
+            const char* span = std::strrchr(said.c_str(), ' ');
+            if (span && std::sscanf(span + 1, "%lf-%lfV", &lo, &hi) == 2) {
+                ++readings;
+                CHECK_EQ(lo <= hi, true);
+                CHECK_EQ(m >= lo - 0.005 && m <= hi + 0.005, in);
+            }
+        }
+        settle(ui, t);
+        press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t);
+    }
+    CHECK_EQ(readings > 3, true);
+}
 // Every EPR Enter_Failed reason (pd::epr_fail_name, refused outright or over a listed level) reads whole in the Steps row's note
 // and in the step's toast, in all four rotations (a cut fails the run). K2_DUMP: epr_reason2_toast[_rot<r>].
 static void test_epr_fail_reasons_fit_the_step_toast() {
@@ -7698,6 +7725,7 @@ int main() {
     test_results_cells_are_flat_fills();
     test_a_capped_range_reads_amber_and_says_how_far_it_got();
     test_a_pass_or_a_skip_reads_as_placeholders();
+    test_step_toast_window_agrees_with_the_word();
     test_epr_fail_reasons_fit_the_step_toast();
     test_toasts_time_out();
     test_steps_rows_show_whole_labels();

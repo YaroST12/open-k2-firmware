@@ -1369,6 +1369,9 @@ static int rail_start_mv(std::span<const Step> steps, size_t index) {
     }
     return 5000;
 }
+PassBand step_band(std::span<const Step> steps, size_t index) {
+    return index < steps.size() ? pass_band(steps[index], 0, rail_start_mv(steps, index)) : PassBand{};
+}
 PassBand Runner::band_now() const {
     if (index_ >= count_) return {};
     Step s = steps_[index_];

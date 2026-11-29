@@ -3530,7 +3530,8 @@ bool ChargerTestPage::on_event(Event e) {
         if (r && *r) t.put(": ").put(r);
     } else if (s.mv && measured_shown(s)) {
         t.put_fixed(s.measured_mv, 2).put_char('V').put(s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
-        t.put_fixed(s.mv * 95 / 100, 2).put_char('-').put_fixed(s.mv * 105 / 100, 2).put_char('V');
+        const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
+        t.put_fixed(b.lo, 2).put_char('-').put_fixed(b.hi, 2).put_char('V');
     } else {
         put_sentence(t, result_layout::verdict_word(s, view));
         if (s.verdict == ct::Verdict::Fail && r && *r) t.put(": ").put(r);
