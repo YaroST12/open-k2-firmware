@@ -858,7 +858,9 @@ K2_HOT void Sink::release(std::uint32_t now) {
         st_.held = false;
         return;
     }
-    if (!st_.held && contract_ && st_.pos == 1 && st_.state == SinkState::Ready) return;
+    // Already at 5 V on PDO 1: a release only lets go of the hold. Asking for PDO 1 again put a Request in flight for nothing and
+    // made a charger-test START right after `pd attach` refuse with "PD request: wait" (OnePlus 120 W, 2026-11-29).
+    if (contract_ && st_.pos == 1 && st_.state == SinkState::Ready) { st_.held = false; return; }
     // Another Request is in flight (for a voltage above 5 V): the sink is the single gate, so the release is queued behind it
     // and goes out at its PS_RDY / Reject (settle_release). A second Request now would be sent before the first one's PS_RDY, the
     // source's Accept and PS_RDY for the first would be taken as the answer to the second, and the sink would believe in 5 V while

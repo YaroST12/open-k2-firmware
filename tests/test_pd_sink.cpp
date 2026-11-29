@@ -507,6 +507,19 @@ int main() {
         CHECK_EQ(e.sent.size(), 0u);
     }
 
+    // ---- release of a held 5 V (PDO 1) contract: no new Request (hardware 2026-11-29: `pd attach` then a charger-test START was
+    // refused "PD request: wait" while the release's PDO 1 Request was in flight) ----
+    {
+        Rig r;
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        CHECK_EQ(int(r.sink.status().held), 1);
+        const auto n = r.sent.size();
+        r.sink.release(r.now); r.pump();
+        CHECK_EQ(r.sent.size(), n);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().held), 0);
+    }
+
     // ---- release while the Request for 5 V (PDO 1) is already in flight: one Request, no second one racing the Accept ----
     // (hardware 2026-11-04, UGREEN X865: the run start's PDO 1 Request was TXSENT, a refusal released the sink and a second
     // Request left 12 ms after the caps; the source's Accept answered the first, the TX of the second timed out)
