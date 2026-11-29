@@ -798,6 +798,27 @@ static void test_place_actions() {
     place_actions(Tab::Sink, a, it);
     CHECK_EQ(it[2].enabled, false);
     CHECK_STR(it[2].why, "No device seen");
+
+    // A blocked row carries a lower-case tail word (the blocked-row rule), an enabled one none
+    a = ActFacts{};
+    a.attached = true; a.caps_valid = true; a.cable_valid = false;
+    place_actions(Tab::Cable, a, it);
+    CHECK_STR(it[std::size_t(save_i)].tag, "no cable");
+    a.cable_valid = true;
+    place_actions(Tab::Cable, a, it);
+    CHECK_STR(it[std::size_t(save_i)].tag, "");
+    for (bool seen : {false, true}) {
+        ActFacts s;
+        s.attached = seen; s.pd_none = seen;
+        place_actions(Tab::Sink, s, it);
+        const char *want = seen ? "no PD" : "no device";
+        CHECK_EQ(it[2].enabled, false);
+        CHECK_STR(it[2].tag, want);                                           // Ask device
+#if K2_TWIN
+        for (int i = 0; i < kMaxItems; i++)
+            if (it[std::size_t(i)].act == Act::TwinSave) { CHECK_EQ(it[std::size_t(i)].enabled, false); CHECK_STR(it[std::size_t(i)].tag, "no device"); }   // a charger alone is no device to save
+#endif
+    }
 }
 
 static void test_debounced_port_sense() {

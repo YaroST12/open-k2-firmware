@@ -498,7 +498,7 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     case Tab::Cable:
         put({Act::ReadCable, tx::kReadEmarker, true, ""});
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
-        put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read")});
+        put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read"), -1, false, a.cable_valid ? "" : K2_P("no cable")});
         put({Act::SavedCables, K2_P("Saved cables"), true, ""});
         put({Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
         break;
@@ -506,12 +506,14 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
         const bool seen = a.attached || a.alone;
         const bool id_ok = seen && !(a.pd_none && !a.alone);
         put({Act::Details, tx::kActSinkDetails, true, ""});
-        put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen")});
+        put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"), -1, false,
+             id_ok ? "" : seen ? K2_P("no PD") : K2_P("no device")});
 #if K2_TWIN
         {   // a device behind the K2 or alone on it: a charger alone is no device to save
             const bool dev = a.inline_sink || a.alone;
             const bool ok = dev && !(a.pd_none && !a.alone);
-            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No device seen")});
+            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No device seen"), -1, false,
+                 ok ? "" : dev ? K2_P("no PD") : K2_P("no device")});
         }
 #endif
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
