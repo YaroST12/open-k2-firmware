@@ -1011,9 +1011,11 @@ void CardsPage::update(uint32_t now_ms) {
     // Move signature: +/- navigation only.
     const uint32_t msig = uint32_t(mode_) * 7u + uint32_t(row_) * 211u + uint32_t(idx_) * 31u + 1;
     if (csig != content_sig_) {
+        // a blank screen is kBg, unless this page already inked it: a key during a first paint spread over ticks (rotation 3)
+        const bool inked = content_sig_ != 0;
         content_sig_ = csig;
         sig_ = msig;
-        if (!ctx_.blank && !(mode_ == Mode::List && n_ == 0)) clear_body();   // a blank screen is kBg; the empty list paints its own ground
+        if ((!ctx_.blank || inked) && !(mode_ == Mode::List && n_ == 0)) clear_body();   // the empty list paints its own ground
         switch (mode_) {
         case Mode::List:    n_ ? paint_list(true) : paint_empty(); break;
         case Mode::Detail:  paint_detail(); break;

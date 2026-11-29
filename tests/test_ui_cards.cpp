@@ -797,6 +797,8 @@ static void test_storage_off() {
             ui.goto_page(uint8_t(Page::Lines), t += 50);
             ui.push_menu(m, t += 50);
             ui.tick(t += 200); ui.tick(t += 200);
+            for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+            CHECK_EQ(ui.painting(), false);
             CHECK_EQ(ui.menu() == m, 1);
             if (!dir) continue;
             char path[256];
@@ -924,6 +926,33 @@ static void test_dump_delete() {
     }
 }
 
+// Rotation 3: OK on the list while its rotation repaint is still spread over ticks opens the card with no list row left over it
+// (the frame equals the one reached from a settled list).
+static void test_card_from_a_list_mid_paint() {
+    for (uint8_t rot : {uint8_t(0), uint8_t(3)}) {
+        std::vector<uint16_t> want;
+        for (int settled = 1; settled >= 0; --settled) {
+            g_stub = StubState();
+            stub_cards_reset();
+            rc::Card fh = cardfx::fh22_full();
+            CHECK_EQ(int(rc::hw::put(fh)), int(rc::Err::Ok));
+            uint32_t t = 60000;
+            Ui &ui = open_cards(t);
+            ui.set_rotation(rot, t += 100);
+            if (ui.menu() != Menu::Cards) ui.push_menu(Menu::Cards, t += 100);
+            for (int i = 0; i < 8; i++) ui.tick(t += 100);   // the rotation repaint spans several ticks
+            ui.tick(t += 200); ui.tick(t += 200);
+            if (settled) for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+            ui.on_button(Button::Ok, ButtonEvent::Short, t += 150); ui.tick(t += 50);
+            for (int i = 0; i < 64 && (i < 4 || ui.painting()); ++i) ui.tick(t += 100);
+            CHECK_EQ(ui.painting(), false);
+            std::vector<uint16_t> got(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+            if (settled) want = got;
+            else CHECK_EQ(got == want, true);
+        }
+    }
+}
+
 static void test_dump_renders() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
@@ -936,6 +965,7 @@ static void test_dump_renders() {
     uint32_t t = 60200;
     const auto shot = [&](const char *name) {
         ui.tick(t += 200); ui.tick(t += 200);
+        for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
         char path[256];
         std::snprintf(path, sizeof path, "%s/k2_cards_%s.panel", dir, name);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
@@ -1252,5 +1282,6 @@ int main() {
     test_dump_tails("k2_tails");
     test_dump_lists("k2_lists");
     test_storage_off();
+    test_card_from_a_list_mid_paint();
     return test_report("test_ui_cards");
 }
