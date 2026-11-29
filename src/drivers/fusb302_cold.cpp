@@ -1072,8 +1072,7 @@ emkra::Ctx ra_ctx_now() {
     c.inline_sink = inline_now();
     c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
     c.self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || reread_own_hold() ||
-                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_run_left_contract) ||
-                  pd::free_5v_hold(sink().status());
+                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_run_left_contract);
     c.busy = ident_running() || probe_running() || reread_running() || g_prep.active();
     c.pinned_rd = g_pin_rd;
     c.vconn = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;

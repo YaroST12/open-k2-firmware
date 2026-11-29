@@ -305,11 +305,6 @@ constexpr bool user_hold(const SinkStatus& s) { return s.held && !s.auto_hold; }
 constexpr bool auto_own_hold(const SinkStatus& s) {
     return s.held && s.auto_hold && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
 }
-// A 5 V PDO 1 contract nobody holds any more (`pd attach` or a trigger, then released): no owner, so a run or a spoof takes it over
-// like the K2's own holds (hardware 2026-11-29: START after `pd attach` refused "Ra refused: contract live").
-constexpr bool free_5v_hold(const SinkStatus& s) {
-    return !s.held && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
-}
 // A finished charger-test run's own 5 V contract, left on the link for the linger after its Rd went (`run_left`: the driver's
 // mark, set at the run's end, cleared by the next run's Rd, a user Request or a detach). The next START takes it over like the self-hold (hardware 2026-11-27).
 constexpr bool run_left_hold(const SinkStatus& s, bool run_left) {
