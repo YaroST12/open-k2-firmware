@@ -924,7 +924,7 @@ static void test_tools_spoof_survives_a_runs_end() {
         if (how == 2) ui.goto_page(static_cast<uint8_t>(Page::Home), now);
         for (; now <= 900000 && ui.charger_test_busy(); now += 100) ui.tick(now);
         CHECK_EQ(ui.charger_test_busy(), false);
-        CHECK_EQ(g_stub.spoof_on, presents); CHECK_EQ(g_stub.spoof_disarms, presents ? 0 : 1);   // presented: still answering / Off: disarmed at START
+        CHECK_EQ(g_stub.spoof_on, presents); if (presents) CHECK_EQ(g_stub.spoof_disarms, 0); else CHECK_EQ(g_stub.spoof_disarms >= 1, true);   // presented: still answering (the OPPO window gave it back) / Off: disarmed at START, the OPPO identity went too
         CHECK_EQ(g_stub.ra_on, false);
         ui.goto_page(static_cast<uint8_t>(Page::Home), now + 100);
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), now + 200);
@@ -1355,7 +1355,7 @@ static void test_the_default_run_is_medium() {
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
     CHECK_EQ(ui.charger_test_selection() >> 28, 0x1u);
     CHECK_EQ(ui.charger_test_set_level(3), false);                     // no such level
-    // The SVOOC ceiling stage follows the level (Deep only); a usb-a waiver survives Deep and is dropped below it.
+    // The SVOOC ceiling stage follows the level (Medium and Deep, not Light); a usb-a waiver survives Medium and Deep and is dropped at Light.
     CHECK_EQ(ui.charger_test_svooc_cap(), 0u);                         // Light: off
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     CHECK_EQ(ui.charger_test_svooc_cap(), 1u);                         // Deep: on
@@ -1363,7 +1363,11 @@ static void test_the_default_run_is_medium() {
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     CHECK_EQ(ui.charger_test_svooc_cap(), 2u);                         // Deep again: the usb-a waiver stays
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Medium)), true);
-    CHECK_EQ(ui.charger_test_svooc_cap(), 0u);                         // Medium: off
+    CHECK_EQ(ui.charger_test_svooc_cap(), 2u);                         // Medium: on, the waiver stays too
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
+    CHECK_EQ(ui.charger_test_svooc_cap(), 0u);                         // Light: off (detection only)
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Medium)), true);
+    CHECK_EQ(ui.charger_test_svooc_cap(), 1u);                         // Medium: on (the OPPO test runs its guarded trigger)
 }
 // The Tests step's preset counters are the tests that preset would make at the chosen depth (the list in hand, else a nominal one),
 // not the unit entries ("PD only 2" at every depth).
@@ -3554,6 +3558,41 @@ static void test_cable_identity_is_dropped_for_a_legacy_unit_and_back_for_the_pd
     CHECK_EQ(g_stub.spoof_disarms, 2);
     CHECK_EQ(ui.charger_test_cable_info().run == kBuiltin, true);
 }
+// The OPPO units wear the built-in OnePlus cable whatever the run's cable step picked; the run's own choice (none, or its identity
+// for the Pd units) is back after them, the card header keeps the run's pick, and the unanswered challenges are counted.
+static void test_the_oppo_units_wear_the_oppo_cable_and_the_run_choice_comes_back() {
+    static constexpr uint8_t kVoocPd[] = {uint8_t(ct::Unit::Vooc), uint8_t(ct::Unit::Pd)};
+    const auto oppo_rec = emrec::builtin_cable(emrec::kOnePlusId);
+    const auto run_rec = emrec::builtin_cable(1);
+    for (const int row : {kOffRow, kBuiltinRow}) {
+        rd_fixture(); Ui ui; uint32_t now;
+        open(ui); CHECK_EQ(ui.charger_test_set_units(kVoocPd), true);
+        review_with(ui, row);
+        start_press(ui, 1400); confirm_press_nowait(ui, 1400);
+        finish_wait(ui, 1400);
+        now = g_wait_end + 100;
+        std::string seq;   // 'o' OPPO record armed, 'r' the run's own, '.' none; consecutive repeats folded
+        bool oppo_ra = true, bumped = false;
+        for (; now <= 900000 && ui.charger_test_busy(); now += 100) {
+            ui.tick(now);
+            const char c = !g_stub.spoof_on ? '.' : g_stub.spoof_record == oppo_rec ? 'o' : g_stub.spoof_record == run_rec ? 'r' : '?';
+            if (seq.empty() || seq.back() != c) seq.push_back(c);
+            if (c == 'o') { oppo_ra = oppo_ra && g_stub.ra_on; if (!bumped) { g_stub.oppo_auth = 3; bumped = true; } }
+        }
+        CHECK_EQ(ui.charger_test_busy(), false);
+        CHECK_EQ(seq.find('?'), std::string::npos);
+        CHECK_EQ(seq.find('o') != std::string::npos, true);
+        CHECK_EQ(oppo_ra, true);                                           // the Ra mode is on while the OPPO cable answers
+        const auto ro = seq.find('o');
+        if (row == kOffRow) CHECK_EQ(seq.find('r'), std::string::npos);    // the run has no identity of its own
+        else CHECK_EQ(seq.find('r', ro) != std::string::npos, true);       // ... or it is back for the Pd unit
+        CHECK_EQ(ui.charger_test_cable_info().run == (row == kOffRow ? ctcable::Choice{} : kBuiltin), true);   // the header keeps the run's pick
+        const auto& ev = ui.charger_test_results().evidence();
+        CHECK_EQ(ev.oppo_cable, true);
+        CHECK_EQ(ev.oppo_auth, 3u);
+        CHECK_EQ(!g_stub.ra_on && !g_stub.spoof_on && g_stub.force_line == 0 && !g_stub.rd_run, true);   // passive again
+    }
+}
 // Hardware 2026-11-07: after scripted runs with an identity the spoof stayed armed (Tools showed ARMED, the next START said "tool
 // busy"). An identity armed BY A RUN is the run's own: however the run ends, the K2 is passive again (Ra off, scan line free,
 // spoof disarmed, no Rd) and the next START is not refused.
@@ -4763,7 +4802,7 @@ static std::string_view handshake_words(int proto) {
     switch (proto) {
     case int(k2::fc::Proto::Fcp): return "FCP: handshake";
     case int(k2::fc::Proto::Scp): return "SCP: handshake";
-    case int(k2::fc::Proto::Vooc): case int(k2::fc::Proto::SuperVooc): case int(k2::fc::Proto::SuperVooc65): return "VOOC: listening";
+    case int(k2::fc::Proto::Vooc): case int(k2::fc::Proto::SuperVooc): case int(k2::fc::Proto::SuperVooc65): return "OPPO: listening";
     case int(k2::fc::Proto::Ufcs): return "UFCS: handshake";
     case int(k2::fc::Proto::Vivo): return "VIVO: handshake";
     default: return {};
@@ -5136,9 +5175,14 @@ static unsigned window_red() {
 // K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
 // no rating, and a charger that answers no handshake. The source follows each request (the hold-out scene asks 1.5 V below it).
-static unsigned g_hs_rot = 0, g_hs_dumped = 0, g_ufcs_dumped = 0;
+static unsigned g_hs_rot = 0, g_hs_dumped = 0, g_ufcs_dumped = 0, g_oppo_dumped = 0;
 static void dump_handshake_at_start(int proto) {
     vooc_detects(proto);
+    if (proto == int(k2::fc::Proto::Vooc) && !(g_oppo_dumped >> g_hs_rot & 1u)) {   // the OPPO listening window: its chip
+        g_oppo_dumped |= 1u << g_hs_rot;
+        char nm[48]; std::snprintf(nm, sizeof nm, "running_oppo_listen_rot%u", g_hs_rot);
+        dump_screen(nm);
+    }
     if (proto == int(k2::fc::Proto::Ufcs) && !(g_ufcs_dumped >> g_hs_rot & 1u)) {   // the UFCS window: its chip, no pill over the body
         g_ufcs_dumped |= 1u << g_hs_rot;
         char nm[48]; std::snprintf(nm, sizeof nm, "running_ufcs_window_rot%u", g_hs_rot);
@@ -6810,7 +6854,9 @@ static void test_inline_latch_during_the_wait_restores_the_port() {
 // OEM levels by their watts (oem_watts.hpp): a VOOC-family charger detected at 5 V (opener 0xA8). Medium: the ident alone, every
 // level not tested. Deep: the ceiling stage stood at 0x06D under 11.02 V (120 W claimed): every SuperVOOC level claimed. The Results
 // grid reads "VOOC" [detected, 20W] and "SVOOC" [50W 65W 100W 120W]; the renders (K2_DUMP) cover all four rotations.
+static bool g_oppo_bump = false;   // vooc_detects: the OnePlus source's SOP' challenge arrived (3 unanswered), as a OnePlus charger does
 static void vooc_detects(int proto) {   // the adapter clocked the ident (0xA8): a VOOC-family session ends Detected, no voltage proof
+    if (g_oppo_bump) g_stub.oppo_auth = 3;
     const auto p = static_cast<k2::fc::Proto>(proto);
     const bool vooc = p == k2::fc::Proto::Vooc || p == k2::fc::Proto::SuperVooc || p == k2::fc::Proto::SuperVooc65;
     g_stub.fc_status_fail = vooc ? int(k2::fc::Fail::Detected) : 0;
@@ -7121,6 +7167,33 @@ static void test_vooc_family_results_read_watts_levels() {
             CHECK_EQ(ui.charger_test_stage(), 8);
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_detail", lv, unsigned(rot)); dump_panel(name);
         }
+}
+
+// The OPPO test (2026-11-29): the VOOC family's units wore the OnePlus cable; Results reads it on one fact line, the ceiling's words
+// after the unanswered-challenge count (no separate "SV cap" row). A Light run (detect only) carries the cable and the count alone.
+// K2_DUMP: oppo_results_<level>_rot<r>_k<n> (the grid scrolled down n units).
+static void test_oppo_test_results_line() {
+    struct Scene { const char* name; ct::Level level; bool bump; };
+    constexpr Scene kScenes[] = {{"deep", ct::Level::Deep, true}, {"medium", ct::Level::Medium, true}, {"light", ct::Level::Light, true},
+                                 {"quiet", ct::Level::Medium, false}};
+    for (const Scene& sc : kScenes)
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            if (rot && !std::getenv("K2_DUMP")) break;
+            g_oppo_bump = sc.bump;
+            Ui ui; uint32_t t;
+            vooc_watts_run(ui, t, sc.level, rot);
+            g_oppo_bump = false;
+            const auto& ev = ui.charger_test_results().evidence();
+            CHECK_EQ(ev.oppo_cable, true);                       // the family wore the OnePlus cable at every level
+            CHECK_EQ(ev.oppo_auth, sc.bump ? 3u : 0u);
+            CHECK_EQ(ev.svooc_end != 0, sc.level != ct::Level::Light);   // the trigger follows Medium and Deep, never Light
+            for (unsigned k = 0; k < 8 && std::getenv("K2_DUMP"); ++k) {
+                char name[64];
+                std::snprintf(name, sizeof name, "oppo_results_%s_rot%u_k%u", sc.name, unsigned(rot), k); dump_panel(name);
+                press(ui, Button::Plus, t); settle(ui, t); t += 200;
+            }
+        }
+    g_stub.oppo_auth = 0;
 }
 
 // The Xiaomi (SVID 0x2717) unit on the three hardware cases and a source without the SVID: a PD-only run on the list the source
@@ -7511,6 +7584,7 @@ int main() {
     test_run_identity_is_released_when_the_run_ends(); test_run_identity_survives_no_run_in_a_session();
     test_abandoned_resume_releases_the_runs_identity();
     test_busy_refusal_names_the_cause_and_the_way_out(); test_tools_spoof_survives_a_runs_end(); test_review_after_a_run_with_an_identity();
+    test_the_oppo_units_wear_the_oppo_cable_and_the_run_choice_comes_back();
     test_cable_step_next_curr_and_start_takes_over();
     test_cable_dialog_saved_clone();
     test_cable_dialog_every_builtin_row();
@@ -7587,6 +7661,7 @@ int main() {
     test_decisions_use_the_unaveraged_vbus();
     test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_a_live_source_gets_the_rd_off_gap_before_the_cable(); test_a_bus_powered_k2_gets_no_rd_off_gap(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
     test_vooc_family_results_read_watts_levels();
+    test_oppo_test_results_line();
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();
     test_silent_qc_reads_no_reply_not_a_fail();

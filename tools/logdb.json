@@ -837,6 +837,9 @@
   "840": "[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n",
   "841": "[PDSPEC] warm gap over: Rd on (VBUS %d mV)\n",
   "842": "[PDSPEC] cable asked\n",
-  "843": "[PDSPEC] cable not asked: VBUS %d mV%s\n"
+  "843": "[PDSPEC] cable not asked: VBUS %d mV%s\n",
+  "844": "[EMK] oppo cable challenge seen, unanswered\n",
+  "845": "[TEST] Tools spoof: could not be put back after the OPPO unit\n",
+  "846": "[TEST] OPPO cable identity: could not be armed\n"
  }
 }

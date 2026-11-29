@@ -56,7 +56,7 @@ Text protocol(const charger_test::Step&);
 Text params(const charger_test::Step&, const charger_test::Step* prev = nullptr);
 // protocol + ' ' + params ("PPS 20V 5A"), or the bare protocol when there are no params.
 Text label(const charger_test::Step&, const charger_test::Step* prev = nullptr);
-// The Running unit row's cell in an interlude (charger_test::Interlude): "Charger ID" (the identity probe), "SVOOC ceiling"; empty for
+// The Running unit row's cell in an interlude (charger_test::Interlude): "Charger ID" (the identity probe), "OPPO test" (the SuperVOOC trigger stage); empty for
 // None. At most kInterludeCells cells.
 inline constexpr unsigned kInterludeCells = 13;
 Text interlude_label(charger_test::Interlude);

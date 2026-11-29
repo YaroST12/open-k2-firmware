@@ -155,9 +155,13 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   journaled, not on the card. Behind the Link's inline latch (a drawn load or a sink's own Request: the only causes since 2026-11-15)
   the engine refuses the family, so neither the ident nor the Deep stage is reachable there (`test_fc_engine`
   `vooc_never_inline`).
-- **SuperVOOC ceiling stage (Deep only, `Options::svooc_cap`, `State::Ceiling`).** `with_level` turns it on for Deep
-  (keeping the mode, usb-a included) and off for Light and Medium, and the Runner also checks the level, so a run below Deep stops at
-  the detection and its ident. After a VOOC-family pass a Deep run may run one more step at 5 V: the guarded SuperVOOC trigger (`svooc_trig`, Probe profile, 12 s cap) answers the adapter's
+- **OPPO test = detection + SuperVOOC ceiling stage (Medium and Deep, `Options::svooc_cap`, `State::Ceiling`).** The Vendor
+  modes test of an OPPO / OnePlus charger: Light is detection and the ident reply only (Wake, Listen); `with_level` turns the
+  ceiling stage on for Medium and Deep (keeping the mode, usb-a included) and off for Light, and the Runner also checks the
+  level, so a Light run stops at the detection and its ident. On screen the detection unit keeps its VOOC chip; during its frozen
+  Wake + Listen window the chip reads "OPPO: listening" (one coarse window: nothing paints inside it), and the stage's own
+  step reads "OPPO test" with the live phase "Trigger". The trigger's top step is a fact, never a verdict (sustained or not at 11 V is the stress tests' business).
+  After a VOOC-family pass a Medium or Deep run may run one more step at 5 V: the guarded SuperVOOC trigger (`svooc_trig`, Probe profile, 12 s cap) answers the adapter's
   0x82 polls like a phone and walks a 4-rung 0x86 ladder (100 mA per count: 0x00F 1.5 A, 0x028 4.0 A, 0x03F 6.3 A,
   0x06D 10.9 A), the first escape on the 12th poll (0.52 s) and one every 6 polls (0.26 s) after it, so all four are asked within about 1.0 s of the ramp end
   (06D about 2.6 s after the wake, its kept polls done by 2.8 s), before a no-load adapter's stop at about 3.3 s (`svooc::kProbeEscGapPolls`). The **measured ceiling** is the highest 0x86 word the adapter kept the session going under, shown in the
@@ -185,11 +189,19 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   (the export's `svooc` key, read when the plan holds a VOOC-family row) and so in the `ct_start.py` summary, in the web
   dashboard's run summary (`K2Remote.chargerSvoocCap`) and in the log. A plain VOOC charger yields "no adapter" because the family
   detection cannot tell VOOC from SuperVOOC. `quiet()` covers the stage: no flash writes while the wire is held.
-  Shell: `k2_remote.py charger-svooc-cap [off|on|usb-a]`, `ct_start.py --level deep [--svooc-cap usb-a]` (a bare
-  `--svooc-cap` means deep; a deep run always sends its mode; usb-a is a no-op here).
+  Shell: `k2_remote.py charger-svooc-cap [off|on|usb-a]`, `ct_start.py --level medium|deep [--svooc-cap usb-a]` (a bare
+  `--svooc-cap` means medium; a deep run always sends its mode; usb-a is a no-op here; light refuses it).
   Host tests: `test_svooc_ceiling`, `test_charger_test` (ceiling stage cases), `test_result_layout`
   (`test_svooc_ceiling_note_row`), `test_remote_proto` (`test_charger_svooc_cap`), `tests/test_k2_remote.py`
   (`ChargerSvoocCapCli`).
+- **OPPO cable identity (every level).** The OPPO units (the VOOC family, detection and ceiling) always wear the built-in
+  OnePlus cable (id 4: VID 22D9, PID 6116, 20 V 5 A) on SOP', whatever the run chose (`Env::identity_oppo`; the border
+  re-attach of a `vooc_unit` swaps it in, and the run's own choice is restored for the next unit). The OPPO SOP' AUTH
+  challenge (0x22D9A11F) stays unanswered and is only counted (`emk_spoof::oppo_auth()`, a saturating counter; the run
+  takes deltas). Results keeps the VOOC row's verdict (ident reply = pass, frames without an ident = fail, silence = skip) and
+  adds an `OPPO` fact row ("cable presented, auth unanswered (N), <=11.0V, 10.9A 120W claimed"; the stop at about 3.3 s is a
+  fact). Results, the shell (`charger-svooc-cap`: `oppo`, `oppo_auth`) and the summary carry it; the card payload is full
+  and does not. Not verified on hardware.
 - **AFC, FCP, SCP:** an unacknowledged first exchange (`Unsupported`) skips the unit's other rows.
 - **SCP, setpoint acked but VBUS flat:** the row fails "acked, no change" (`fc::Fail::NoChange`) `fc::kScpNoChangeMs` (2 s) after the
   script's last write when the step is at least 300 mV and VBUS has moved under 100 mV toward it (either direction; the 5 V detect
@@ -222,7 +234,7 @@ twins in `tools/web/ctgrid.js` and `docs/site/r/card.js`, all checked against `t
   - *claimed*: the Deep ceiling stage kept the session going under an ask of at least the level's watts
     (claim = `vmax_mv x word x 100 mA`, rounded to whole watts). It is framed (`Noted`), never green.
   - *not reached*: the ceiling run ran its course (judged, stopped, time cap) below the level. Dim.
-  - *not tested*: anything else, including every level on a Medium run (detection only, at 5 V) and VOOC 20W
+  - *not tested*: anything else, including every level of a Light run (detection only, at 5 V) and VOOC 20W
     (the ceiling stage only asks SuperVOOC words). Struck, like a skip.
   The Results footer of the level row reads `up to 120W claimed`, `50-120W not reached` or `50-120W not tested`.
 - **SCP and UFCS** chips carry the watts the protocol names: SCP from its current write (`10V 22.5W`), UFCS from the
@@ -657,7 +669,7 @@ asks the page for it while detached, right before `attach(mode)` with `mode != L
 
 | Boundary | Ra / spoof |
 |---|---|
-| Legacy unit (QC2 ... VIVO), HID-powered | off: Ra released (`fusb302::ra_run_own()` hands the mode back), forced scan line freed, spoof disarmed; the attach runs with plain Rd, as in a run with the spoof skipped |
+| Legacy unit (QC2 ... VIVO), HID-powered; the VOOC family wears the OnePlus cable instead (see the OPPO cable identity) | off: Ra released (`fusb302::ra_run_own()` hands the mode back), forced scan line freed, spoof disarmed; the attach runs with plain Rd, as in a run with the spoof skipped |
 | Pd or PdLow unit, HID-powered | on at its attach: Ra, then the spoof armed again (`arm_cable(.., in_run=true)`, the run's own busy state must not refuse it) |
 | `end_legacy` closing Pd attach | no call: the run is over |
 | Self-powered or bus-powered K2 | no call, ever: the pinned Rd cannot be opened between units, so the Ra armed at boot stays for the whole run |
@@ -863,7 +875,7 @@ While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is
   drop starts the register script, run by `poll()`), the SCP wake (HsbBias .. HsbFinish: 190, 322/190/87/50 and 38 ms
   pulses, tolerance not measured), VOOC listening (15 ms receive slices), UFCS open and the vivo UART phases.
   `Runner::paint_blocked(fctrig::paint_critical())` is true there and the tick paints nothing; the step chip names the
-  window (`FCP: handshake`, `SCP: handshake`, `VOOC: listening`, `UFCS: handshake`, `VIVO: handshake`), painted in the tick
+  window (`FCP: handshake`, `SCP: handshake`, `OPPO: listening`, `UFCS: handshake`, `VIVO: handshake`), painted in the tick
   before the engine starts (`ChargerTestPage::kAnnouncePx`, the one paint the flight budget does not count) and replaced
   by the step's own name when the window ends. The SCP reset (HsbReset, a 1 s wait at 0 V) is no window.
 - The cells under the window line are the unit under test only (its levels as volt-only verdict cells, a step walk as

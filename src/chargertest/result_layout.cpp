@@ -122,11 +122,11 @@ struct TokenBuf {
         return &k;
     }
     void word(std::string_view s, Tone t) { if (Token* k = token(false, t)) put_str(k->text, sizeof k->text, s); }
-    // `s` as plain tokens: whole words packed into tokens of at most 15 characters, so a long label wraps onto further grid
+    // `s` as plain tokens: whole words packed into tokens of at most 13 characters (what a grid cell paints), so a long label wraps onto further grid
     // lines instead of being cut. `split_at_number`: the first word that starts with a digit opens a new token ("via PPS" |
     // "5-20V 5A"), keeping a range and its current together.
     [[gnu::noinline]] void phrase(std::string_view s, Tone t, bool split_at_number) {
-        constexpr size_t kMax = sizeof Token::text - 1;
+        constexpr size_t kMax = 13;   // GridRowBuf::txt holds 13 characters; more would be cut on screen
         char dec[64];   // words are split on spaces: decode first
         s = strpack::unpack(s, dec);
         Token* cur = nullptr;
@@ -811,7 +811,7 @@ namespace {
     if (oem.mi_auth && !any_probe) { header(b, oem, Section::Xiaomi); mi_auth_row(b, oem, mi_shown); }
     // A Xiaomi row (the auth chain, or the "Mi Turbo" fact) already names the vendor: no second "OEM Xiaomi" row.
     const char* vendor = oem.vendor && (any_probe || oem.mi_auth) && std::strcmp(oem.vendor, K2_P("Xiaomi")) == 0 ? nullptr : oem.vendor;
-    if (!(oem.qc_label || vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.rebalanced)) return;
+    if (!(oem.qc_label || vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.oppo_cable || oem.rebalanced)) return;
     header(b, oem, Section::OemPd);
     if (oem.rebalanced) {
         b.begin(CompactKind::Fact, K2_P("SOURCE"), Tone::Caution, A::Count);
@@ -835,7 +835,8 @@ namespace {
     if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase(K2_PSV("SVID 0x22D9 (discovery only)"), Tone::Dim, false); }
     if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
     if (oem.vooc_ident) { b.begin(CompactKind::Fact, K2_PSV("VOOC id"), Tone::Dim, A::Count); b.phrase_cstr(oem.vooc_ident, Tone::Dim, false); }
-    if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
+    if (oem.oppo_cable) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase_cstr(oem.oppo_cable, Tone::Dim, false); }
+    else if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 
 // The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that

@@ -3338,9 +3338,9 @@ static void test_charger_test_now_wire() {
     using IL = k2::charger_test::Interlude;
     f.test_results.interlude = uint8_t(IL::Ceiling);
     CHECK_EQ(run(f, request(0x0B, 43, {10}), r), 1);
-    check_header(r, 0x0B, 43, Status::Ok, 5 + 13);
+    check_header(r, 0x0B, 43, Status::Ok, 5 + 9);
     check_bytes(r, 6, {uint8_t(IL::Ceiling), 0, 0, 0, 0});   // interlude, then the retired what / pos / mv (the wire keeps their bytes: zero)
-    const std::string_view cap = "SVOOC ceiling";
+    const std::string_view cap = "OPPO test";
     for (size_t i = 0; i < cap.size(); ++i) CHECK_EQ(r[11 + i], uint8_t(cap[i]));
 
     f.test_results.interlude = uint8_t(IL::Probe);
@@ -3619,16 +3619,16 @@ static void test_charger_sweep_depth() {
 // Cmd::ChargerSvoocCap (0x59): no payload reads, [mode(1)] sets the ceiling stage of the next run (0 off, 1 on, 2 USB-A); the
 // reply is always [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2)] (the stage's result of the latest run; the last two
 // appended for "stopped at": the highest VBUS the trigger saw and the adapter's last edge after the wake; then the VOOC family's
-// ident byte of the run's detection row). Busy while a run is active.
+// ident byte of the run's detection row; then the OPPO test's cable flag and its unanswered-challenge count, u16 LE, 2026-11-29). Busy while a run is active.
 static void test_charger_svooc_cap() {
     Fake f; Frame r;
-    f.svooc_cap_info = {0, 5, 0, 4, 0x06D, 11120, 3300, 0xAC};
+    f.svooc_cap_info = {0, 5, 0, 4, 0x06D, 11120, 3300, 0xAC, 1, 0x0103};
     const int calls = f.calls;
     CHECK_EQ(run(f, request(0x59, 1, {}), r), 1);                    // a read moves nothing
-    check_header(r, 0x59, 1, Status::Ok, 11); check_bytes(r, kRspHeader, {0, 5, 0, 4, 0x6D, 0x00, 0x70, 0x2B, 0xE4, 0x0C, 0xAC});
+    check_header(r, 0x59, 1, Status::Ok, 14); check_bytes(r, kRspHeader, {0, 5, 0, 4, 0x6D, 0x00, 0x70, 0x2B, 0xE4, 0x0C, 0xAC, 1, 0x03, 0x01});
     CHECK_EQ(f.svooc_cap_sets, 0); CHECK_EQ(f.calls, calls + 1);
     CHECK_EQ(run(f, request(0x59, 2, {2}), r), 1);
-    check_header(r, 0x59, 2, Status::Ok, 11); check_bytes(r, kRspHeader, {2, 5, 0, 4, 0x6D, 0x00, 0x70, 0x2B, 0xE4, 0x0C, 0xAC});
+    check_header(r, 0x59, 2, Status::Ok, 14); check_bytes(r, kRspHeader, {2, 5, 0, 4, 0x6D, 0x00, 0x70, 0x2B, 0xE4, 0x0C, 0xAC, 1, 0x03, 0x01});
     CHECK_EQ(f.svooc_cap_set, 2); CHECK_EQ(f.svooc_cap_sets, 1);
     f.svooc_cap_info.word = 0x1FF;
     CHECK_EQ(run(f, request(0x59, 3, {}), r), 1); check_bytes(r, kRspHeader + 4, {0xFF, 0x01});   // the word is 16-bit little endian

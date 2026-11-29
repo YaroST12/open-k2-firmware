@@ -1934,6 +1934,20 @@ class ChargerSvoocCapCli(unittest.TestCase):
         r, _ = self.invoke(["charger-svooc-cap"], [reply])
         self.assertEqual((r["end"], r["ident"], r["text"]), ("not run", 0xAC, "-"))
 
+    def test_the_oppo_test_fields_are_decoded(self):
+        # [.., ident, oppo_cable, oppo_auth(2)]: the OnePlus cable the OPPO test wore and the unanswered SOP' challenges (2026-11-29)
+        reply = (bytes([1, 7, 0, 4, 0x6D, 0]) + (11020).to_bytes(2, "little") + (3300).to_bytes(2, "little")
+                 + bytes([0xAC, 1]) + (3).to_bytes(2, "little"))
+        r, _ = self.invoke(["charger-svooc-cap"], [reply])
+        self.assertEqual(r["oppo"], {"cable": True, "auth": 3,
+                                     "text": "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed"})
+        # a run whose stage did not run keeps the cable and the count alone; an older 11-byte reply has none
+        reply = bytes([0, 0, 0, 0, 0, 0]) + bytes(4) + bytes([0xAC, 1, 0, 0])
+        r, _ = self.invoke(["charger-svooc-cap"], [reply])
+        self.assertEqual(r["oppo"]["text"], "cable presented, auth unanswered (0)")
+        r, _ = self.invoke(["charger-svooc-cap"], [bytes([0, 0, 0, 0, 0, 0]) + bytes(4) + bytes([0xAC])])
+        self.assertIsNone(r["oppo"])
+
     def test_the_quiet_adapter_reads_stopped_at(self):
         # [mode, end=7 stopped, why, asks, word(2), vmax_mv(2), stop_ms(2)]: the adapter went quiet 3.3 s after the wake
         reply = bytes([1, 7, 0, 2, 0x28, 0]) + (9100).to_bytes(2, "little") + (3300).to_bytes(2, "little")

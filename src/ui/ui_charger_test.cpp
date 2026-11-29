@@ -131,7 +131,7 @@ const char *level_note(ct::Level l) { return kLevelNotes[unsigned(l) < ct::kLeve
 // k2-plain-begin: tests search the chip for these words
 constexpr const char* kFcpWords = "FCP: handshake";
 constexpr const char* kScpWords = "SCP: handshake";
-constexpr const char* kVoocWords = "VOOC: listening";
+constexpr const char* kVoocWords = "OPPO: listening";
 constexpr const char* kUfcsWords = "UFCS: handshake";
 constexpr const char* kVivoWords = "VIVO: handshake";
 // k2-plain-end
@@ -291,6 +291,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.cable_mv = physical.max_mv; in.cable_ma = physical.max_ma; in.cable_observed = physical.observed;
     in.reported = fusb302::source_revision(); in.pd_traffic = fusb302::pd_traffic(); in.pd_seen_attach = fusb302::pd_seen_attach();
     in.spoof_on = emk_spoof::active();
+    in.oppo_auth = oppo_challenges();
     if (in.spoof_on && run_cable_.kind != ctcable::Kind::Off) { in.spoof_mv = run_facts_.max_mv; in.spoof_ma = run_facts_.max_ma; }   // the identity this run armed
     in.self_powered = self_supplied();
     in.vbus_mv = ctx_.pm_online ? ctx_.vbus_fast_mv : -1;
@@ -1213,21 +1214,59 @@ void ChargerTestSession::release_run() {
 // header names it and identity(true) arms it again.
 void ChargerTestSession::drop_identity() {
     ra_live_ = false;
+    const bool back_to_user = oppo_forced_ && oppo_user_;
+    if (oppo_forced_) { oppo_seen_ = static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + (emk_spoof::oppo_auth() - oppo_base_))); oppo_forced_ = oppo_user_ = false; }
     if (dialog_ra_) { fusb302::ra_set(false); fusb302::set_force_line(0); }
-    if (dialog_spoof_ && !spoof_user_) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
+    if (dialog_spoof_ && !spoof_user_ && !back_to_user) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
     dialog_ra_ = dialog_spoof_ = spoof_user_ = false;
+    if (back_to_user) {   // the OPPO window had taken the user's Tools spoof over: its record goes back (no Ra), armed as the user left it
+        ctcable::Facts facts{};
+        char name[emlib::kNameMax + 1] = {};
+        if (ctx_.cables.arm(run_cable_, facts, name) != CableIdentityList::ArmErr::Ok) K2LOG("[TEST] Tools spoof: could not be put back after the OPPO unit\n");
+    }
 }
 // The identity per unit mode (charger_test::Env::identity): on for the Pd-mode units, off for the Legacy ones. Baseus 70W
 // (2026-11-07): under the Ra mode every D+/D- handshake got no answer; with plain Rd 27 of 54 rows passed. Called by the runner
 // while detached (Rd off), so the Ra and the spoof are in place before the Rd of the next attach. No identity selected = no-op.
 // Re-arming fails only when a tool or the 5 V handover is busy (footer message): the Pd unit then runs without the identity.
 void ChargerTestSession::identity(bool on) {
-    if (run_cable_.kind == ctcable::Kind::Off) return;
+    if (run_cable_.kind == ctcable::Kind::Off && !oppo_forced_) return;
     if (!on) { drop_identity(); runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
-    if (dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
-    drop_identity();
+    if (!oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
+    drop_identity();   // an OPPO identity goes here: the run's own choice (none: nothing) is what the next unit wears
+    if (run_cable_.kind == ctcable::Kind::Off) { runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
     if (arm_cable(run_cable_, true)) { fusb302::ra_run_own(); runev::emit(runev::Code::Identity, ctx_.now, 1); }
     else K2LOG("[TEST] cable identity: could not be re-armed for the Pd unit\n");
+}
+// The OPPO units (VOOC family, D+/D-) always present the built-in OnePlus cable (VID 22D9, 20 V 5 A) on SOP', whatever the run's
+// cable step picked (docs/CHARGER_TEST_FLOW.md). Called by the runner while detached, like identity(). run_cable_, run_facts_
+// and the card header's name stay the run's own: the next identity(true) / identity(false) puts the run's choice back.
+// The charger's SOP' AUTH challenge stays unanswered (no keys); the spoof counts the ones it sees.
+bool ChargerTestSession::oppo_available() const { return !ctx_.inline_mode; }
+bool ChargerTestSession::identity_oppo() {
+    if (oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return true;   // OPPO unit after an OPPO unit
+    // The Tools spoof the run presents as its own pick: armed and the run's choice, but not armed by the run (an earlier drop_identity()
+    // cleared the flags and left it armed).
+    const bool user = oppo_user_ || (!oppo_forced_ && run_cable_.kind != ctcable::Kind::Off && emk_spoof::active() &&
+                                     (spoof_user_ || !dialog_spoof_) && ctx_.cables.armed_choice() == run_cable_);
+    drop_identity();
+    const auto keep_cable = run_cable_;
+    const auto keep_facts = run_facts_;
+    char keep_name[sizeof run_cable_name_];
+    std::memcpy(keep_name, run_cable_name_, sizeof keep_name);
+    const bool ok = arm_cable(ctcable::Choice{ctcable::Kind::Builtin, static_cast<uint16_t>(emrec::kOnePlusId)}, true);
+    run_cable_ = keep_cable; run_facts_ = keep_facts;
+    std::memcpy(run_cable_name_, keep_name, sizeof keep_name);
+    if (!ok) { K2LOG("[TEST] OPPO cable identity: could not be armed\n"); return false; }
+    fusb302::ra_run_own();
+    oppo_forced_ = true; oppo_user_ = user;
+    oppo_base_ = emk_spoof::oppo_auth();
+    runev::emit(runev::Code::Identity, ctx_.now, 1);
+    return true;
+}
+uint16_t ChargerTestSession::oppo_challenges() const {
+    const unsigned open = oppo_forced_ ? emk_spoof::oppo_auth() - oppo_base_ : 0u;
+    return static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + open));
 }
 // The Ra guard (include/k2/pd/ra_guard.hpp): the lines are read while the dialog is open, with the K2 passive, so the
 // Ra mode is never turned on across a cable. A sample every raguard::kSampleMs; the verdict follows the peak of the last 8.
@@ -1446,6 +1485,7 @@ void ChargerTestSession::begin_run() {
     ctx_.ui->pd_spec().yield_record();
 #endif
     seen_cable_ = false;   // a new run reads its own cable
+    oppo_seen_ = 0;        // the OPPO challenge count is per run
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
@@ -1589,9 +1629,10 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
     char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
     if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Deep only; nothing when it did not
+    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Medium and Deep; nothing when it did not
     // run), and the VOOC family's ident the detection heard ("0xA8", every level)
     char svooc_note[svooc_ceiling::kCapChars] = {};
+    char oppo_note[svooc_ceiling::kOppoChars] = {};
     char ident_note[6] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
@@ -1600,6 +1641,12 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     if (ev.svooc_end != 0) {
         svooc_ceiling::format_cap(sr, svooc_note);
         oem.svooc_cap = svooc_note;
+    }
+    // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
+    // stage ran); a charger that never spoke VOOC reads as its skipped row alone. Facts, no verdict.
+    if (ev.oppo_cable && (ev.vooc_ident || ev.oppo_auth || ev.svooc_end != 0)) {
+        svooc_ceiling::format_oppo(ev.oppo_auth, sr, ev.svooc_end != 0, oppo_note);
+        oem.oppo_cable = oppo_note;
     }
     // The VOOC family by its levels' watts: what the ceiling stage claimed of each (every level not tested without one)
     oem.vooc_watts = true;

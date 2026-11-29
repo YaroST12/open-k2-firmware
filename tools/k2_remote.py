@@ -2175,7 +2175,9 @@ def charger_svooc_cap(link, mode=None):
     run's result. Reply [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident] (vmax/stop and then ident appended
     2026-11-15; an older reply reads the missing ones as None). Setting the mode changes nothing on the wire; the stage runs only
     in a Deep run, after a detected VOOC-family pass, and never loads the charger (the 50 mA guard stays). "text" is the
-    Results row's words (svooc_ceiling::format_cap); "ident" the VOOC family's ident command the detection row heard (0 = none)."""
+    Results row's words (svooc_ceiling::format_cap); "ident" the VOOC family's ident command the detection row heard (0 = none).
+    The OPPO test (2026-11-29, Medium and Deep): [.., oppo_cable, oppo_auth(2)] appended, "oppo" = {"cable", "auth", "text"}:
+    the VOOC family's units wore the OnePlus cable and the SOP' challenges it left unanswered (None on an older reply)."""
     payload = b"" if mode is None else bytes([SVOOC_CAP_MODES.index(mode)])
     p = link.call(CMD_CHARGER_SVOOC_CAP, payload).payload
     _need(p, 6, "charger svooc cap")
@@ -2191,10 +2193,23 @@ def charger_svooc_cap(link, mode=None):
     vmax_mv = int.from_bytes(p[6:8], "little") if len(p) >= 10 else None
     stop_ms = int.from_bytes(p[8:10], "little") if len(p) >= 10 else None
     ident = p[10] if len(p) >= 11 else None
+    oppo = None
+    if len(p) >= 14:
+        oppo = {"cable": bool(p[11]), "auth": int.from_bytes(p[12:14], "little")}
+        oppo["text"] = oppo_text(oppo["auth"], end, word, vmax_mv, stop_ms, abort_word)
     ceiling = {"word": word, "ma": word * SVOOC_MA_PER_COUNT, "text": svooc_claim(word)} if word else None
     return {"mode": name(SVOOC_CAP_MODES, p[0]), "end": end, "why": why, "asks": p[3], "ceiling": ceiling,
             "vmax_mv": vmax_mv, "stop_ms": stop_ms, "text": svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word),
-            "ident": ident, "note": SVOOC_CAP_NOTE}
+            "ident": ident, "oppo": oppo, "note": SVOOC_CAP_NOTE}
+
+
+def oppo_text(auth, end, word, vmax_mv, stop_ms, abort_word=""):
+    """The Results "OPPO" row's words (svooc_ceiling::format_oppo): the cable, the unanswered challenges, then the ceiling words
+    when the stage ran. Facts of the protocol, no verdict."""
+    text = f"cable presented, auth unanswered ({auth})"
+    if end != "not run":
+        text += ", " + svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word)
+    return text
 
 
 def svooc_claim(word, vmax_mv=0):

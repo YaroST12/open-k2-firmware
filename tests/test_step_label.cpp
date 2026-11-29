@@ -255,7 +255,7 @@ static void test_a_sweep_row_names_the_range_it_sweeps() {
 static void test_an_interlude_names_what_the_k2_is_doing() {
     using I = ct::Interlude;
     CHECK_STR(stl::interlude_label(I::Probe).c_str(), "Charger ID");
-    CHECK_STR(stl::interlude_label(I::Ceiling).c_str(), "SVOOC ceiling");
+    CHECK_STR(stl::interlude_label(I::Ceiling).c_str(), "OPPO test");
     CHECK_STR(stl::interlude_label(I::None).c_str(), "");
     for (const I i : {I::Probe, I::Ceiling}) CHECK_EQ(stl::interlude_label(i).len <= stl::kInterludeCells, true);
 }

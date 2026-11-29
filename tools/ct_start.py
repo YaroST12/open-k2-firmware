@@ -17,9 +17,10 @@ a run with 0 PDOs is invalid.
 
 --level sets the run's thoroughness (`charger-level`, sent before every START: the device keeps the last choice): light
 records what the charger advertises and asks for nothing above 5 V, medium (the default) is the full run without deep
-sweeps, deep adds the PPS and AVS deep sweeps, the PD spec section (a build with the PD spec engine; the summary lists its
-verdicts, nothing is asked above what the charger advertises) and the SuperVOOC ceiling stage (after a detected VOOC family; ct_start
-sends its mode on every deep run: --svooc-cap usb-a, else on; usb-a is a no-op, the ceiling stage runs as on). --avs-sweep or --svooc-cap without --level means deep;
+sweeps, deep adds the PPS and AVS deep sweeps and the PD spec section (a build with the PD spec engine; the summary lists its
+verdicts, nothing is asked above what the charger advertises). Medium and deep also run the OPPO test's guarded SuperVOOC
+trigger (the ceiling stage, after a detected VOOC family; light stops at the detection; ct_start sends --svooc-cap, else on at
+deep; usb-a is a no-op, the stage runs as on). --avs-sweep without --level means deep;
 --sweep / --no-sweep override the level's PPS sweep for this run. --sweep-depth 200|100|phone|20 (mV, `charger-sweep-depth`) sets the
 sweeps' step, sent right after the level. The summary ends with the VOOC family's ident and, on a
 deep run, the ceiling stage's words.
@@ -250,8 +251,8 @@ def parse_args(argv=None):
     ap.add_argument("--avs-sweep", action="store_true",
                     help="also run the AVS deep sweep (every 100 mV across each AVS APDO, 1 A); alone it means --level deep")
     ap.add_argument("--svooc-cap", choices=["on", "usb-a"],
-                    help="the SuperVOOC ceiling stage's mode (deep runs only; alone it means --level deep; a deep run "
-                         "without it sends on): reads the 0x86 ceiling from the protocol, never loads the charger. "
+                    help="the SuperVOOC ceiling stage's mode (medium and deep runs; not with --level light): reads the 0x86 ceiling "
+                         "from the protocol, never loads the charger. "
                          "usb-a is accepted and runs as on: the charger test waives nothing since the "
                          "2026-11-15 latch policy, the Review step warns about the other port instead")
     ap.add_argument("--units", default="",
@@ -265,20 +266,22 @@ def parse_args(argv=None):
     a = ap.parse_args(argv)
     if a.level == "light" and (a.sweep or a.avs_sweep):
         ap.error("--level light asks for nothing above 5 V: no deep sweep with it")
-    if a.level in ("light", "medium") and a.svooc_cap:
-        ap.error("the SuperVOOC ceiling stage runs at --level deep only (light and medium stop at the detection)")
+    if a.level == "light" and a.svooc_cap:
+        ap.error("the OPPO test's SuperVOOC trigger runs at --level medium and deep (light stops at the detection)")
     return a
 
 
 def run_level(a):
-    """The level ct_start sends for this run: --level, else deep for a bare --avs-sweep or --svooc-cap, else medium."""
-    return a.level or ("deep" if a.avs_sweep or a.svooc_cap else "medium")
+    """The level ct_start sends for this run: --level, else deep for a bare --avs-sweep, else medium (--svooc-cap alone is medium:
+    the OPPO test's trigger runs from medium up)."""
+    return a.level or ("deep" if a.avs_sweep else "medium")
 
 
 def svooc_mode(a):
-    """The SuperVOOC ceiling mode ct_start sends after the level: on a deep run always (--svooc-cap, else "on"), so an
-    earlier run's usb-a waiver never carries over unasked; None below deep (the level turns the stage off)."""
-    return (a.svooc_cap or "on") if run_level(a) == "deep" else None
+    """The SuperVOOC ceiling mode ct_start sends after the level: --svooc-cap when given, else "on" on a deep run (so an earlier
+    run's usb-a waiver never carries over unasked there); None otherwise (the level decides: the stage runs from medium up, light
+    stops at the detection; usb-a runs as on anyway)."""
+    return a.svooc_cap or ("on" if run_level(a) == "deep" else None)
 
 
 def send_level(link, level):

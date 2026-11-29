@@ -58,6 +58,15 @@ def test_svooc_ident_and_ceiling_lines():
     run["svooc"] = {"mode": "on", "end": "stopped", "text": "stopped at 3.3s, <=11.0V, 10.9A 120W claimed", "ident": 0xAC}
     text = charger_summary.summarize(run)
     assert "- SVOOC ceiling: stopped at 3.3s, <=11.0V, 10.9A 120W claimed (protocol read, no load)" in text
+    # the OPPO test: the cable and the unanswered challenges lead, the stage's words follow in the same line
+    run["svooc"] = {"mode": "on", "end": "stopped", "ident": 0xAC, "text": "stopped at 3.3s, <=11.0V, 10.9A 120W claimed",
+                    "oppo": {"cable": True, "auth": 2, "text": "cable presented, auth unanswered (2), stopped at 3.3s, <=11.0V, 10.9A 120W claimed"}}
+    text = charger_summary.summarize(run)
+    assert "- OPPO test: cable presented, auth unanswered (2), stopped at 3.3s, <=11.0V, 10.9A 120W claimed (protocol read, no load)" in text
+    assert "SVOOC ceiling" not in text
+    # a charger that never spoke VOOC (no ident, no challenge, no stage) shows no OPPO line
+    run["svooc"] = {"mode": "on", "end": "not run", "ident": 0, "text": "-", "oppo": {"cable": True, "auth": 0, "text": "cable presented, auth unanswered (0)"}}
+    assert "OPPO" not in charger_summary.summarize(run)
     # nothing heard and nothing run (or firmware without the readout): no line
     run["svooc"] = {"mode": "off", "end": "not run", "text": "-", "ident": 0}
     assert "VOOC" not in charger_summary.summarize(run)

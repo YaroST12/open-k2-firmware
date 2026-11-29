@@ -161,7 +161,7 @@ const char *phase_word(ct::State st, ct::Interlude il, bool sweep) {
     case ct::State::Unsafe: return K2_P("Unsafe");
     case ct::State::Detach: return K2_P("Detach");
     case ct::State::Attach: return K2_P("Attach");
-    case ct::State::Ceiling: return K2_P("Ceiling");
+    case ct::State::Ceiling: return K2_P("Trigger");   // the OPPO test's third phase (wake and listen are the handshake window)
     case ct::State::Idle: break;
     }
     return "";

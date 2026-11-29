@@ -2225,6 +2225,13 @@ test("chargerSvoocCap: the ceiling words and the ident mirror k2_remote.charger_
   assert.deepEqual(P.svoocLines(light), ["VOOC family ident 0xA8"]);
   assert.deepEqual(P.svoocLines(s), ["VOOC family ident 0xAC", "SVOOC ceiling: stopped at 3.3s, <=9.1V, 4.0A 36W claimed (protocol read, no load)"]);
   assert.deepEqual(P.svoocLines(P.decodeChargerSvoocCap(u8(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))), []);
+  // the OPPO test (appended 2026-11-29): [.., ident, oppo_cable, oppo_auth(2)]; its line replaces the ceiling line
+  const op = P.decodeChargerSvoocCap(u8(1, 7, 0, 4, ...le(0x6D), ...le(11020), ...le(3300), 0xAC, 1, ...le(3)));
+  assert.deepEqual([op.oppo.cable, op.oppo.auth], [true, 3]);
+  assert.equal(op.oppo.text, "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed");
+  assert.deepEqual(P.svoocLines(op), ["VOOC family ident 0xAC", "OPPO test: " + op.oppo.text + " (protocol read, no load)"]);
+  assert.equal(P.decodeChargerSvoocCap(u8(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAC, 1, ...le(0))).oppo.text, "cable presented, auth unanswered (0)");
+  assert.equal(s.oppo, null);   // an 11-byte reply has none
   assert.deepEqual(P.svoocLines(null), []);
 });
 

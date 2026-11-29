@@ -1965,6 +1965,22 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   deep run (`--svooc-cap` alone means deep) and prints both lines; the web dashboard's run summary reads them too. The
   card is unchanged (its payload is full). Validate: a Light and a Deep run on the OnePlus 120 W (no load) show the ident
   on both and the `SV cap` row on Deep only.
+  **2026-11-29 OPPO test (k2/ct-oppo, host-tested only, NOT verified on hardware):** the vendor-mode test of an OPPO /
+  OnePlus charger now runs over D+/D- with the cable spoof tied in. Light = detect the ident reply; Medium and Deep =
+  detect, then the guarded SuperVOOC trigger up to 11 V / 11 A ask (guards unchanged: 12 V abort, 50 mA limit, no load;
+  the sustained-or-not 11 V is a stress-test question, only a fact here). The OPPO units always wear the built-in OnePlus
+  cable (id 4, 22D9:6116, 20 V 5 A) on SOP' and the run's choice returns after; the SOP' AUTH challenge (0x22D9A11F) stays
+  unanswered and is counted (`emk_spoof::oppo_auth`). Verdict: ident reply pass, frames without an ident fail, silence
+  skip; the trigger's top step is never a verdict. Display: the detection unit's chip reads "OPPO: listening" during its frozen Wake + Listen window, the stage's step "OPPO test"
+  (phase Trigger), Results `OPPO` fact row ("cable presented, auth unanswered (N), <=11.0V, 10.9A 120W claimed"); phrase
+  tokens now wrap at 13 characters (what a grid cell paints; the old 15 cut the `SV cap` words too). Cmd 0x59 reply
+  appends `oppo` and `oppo_auth` (14 bytes), shell, summary and web decode them; the card payload is unchanged.
+  Hardware check list: (1) the SOP' RX/AUTH counting inside the legacy attach (does the counter move on a OnePlus 120 W,
+  and does the count match the unanswered challenges); (2) detect with and without the OPPO identity (does the ident
+  reply still arrive, same wake form); (3) Ra under Legacy: the cable identity must not deafen D+/D- (pattern
+  `ra-disables-legacy`); (4) extra attaches: the border re-attach of a VOOC unit swaps the identity, count the Rd gaps and
+  confirm the charger does not drop VBUS; (5) the user's Tools spoof is restored after the OPPO window; (6) Medium run: the
+  trigger reaches the same top step as Deep did before this change.
 - **Inline interrogation** (k2/inline-interrogate, built and host-tested only; `docs/DEVICE_TWIN.md` 9.1, the one inline
   TX exception, `CONNECTION_MATRIX.md` X11). With a device inline behind its charger the K2 hard-resets the link (unless
   a fresh contract was sniffed), asks the device as its source (Discover Identity, Get_Sink_Cap, Get_Sink_Cap_Extended,
