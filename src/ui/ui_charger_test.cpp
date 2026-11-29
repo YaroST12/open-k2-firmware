@@ -1706,9 +1706,10 @@ void ChargerTestSession::update_preset_counts(const ct::Input& in) {
         uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep,
         in.cap_mv, in.cable_mv, in.cable_ma, in.cable_observed, in.pd.xiaomi_svid,
         in.spoof_on, in.spoof_mv, in.spoof_ma, legacy_hidden(),
-        caps.valid, caps.num_pdos,
+        caps.valid, caps.num_pdos, uint32_t(options_.units.n),
     };
     key = pg::mix_u32s(key, w, std::size(w));
+    for (size_t n = 0; n < options_.units.n; ++n) key = mix_u32(key, uint32_t(options_.units.u[n]) + 1);   // a remote START's unit list narrows every preset
     for (size_t n = 0; caps.valid && n < std::min<size_t>(caps.num_pdos, caps.pdos.size()); ++n) key = mix_u32(key, caps.pdos[n].raw);
     key |= 1;   // 0 is "not computed"
     if (key == preset_key_) return;
