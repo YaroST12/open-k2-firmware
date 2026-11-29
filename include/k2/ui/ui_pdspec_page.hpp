@@ -12,6 +12,8 @@
 //            families, and the item's min / max / time. BACK stops the run.
 //   Results  the three counters and a ResultGrid with one row per check (its worst value). OK opens Detail.
 //   Detail   the check's verdict band and its worst value, limit, count and place; the strip steps through the checks.
+//   Warning  START found the charger's list differing from the card's last run (the charger test's List changed band): Start anyway or
+//            Cancel; BACK cancels. The Rd stays on while it waits.
 // What must outlive the page (which result was closed) lives in UiContext::keep.pdspec.
 #pragma once
 #include <array>
@@ -28,7 +30,7 @@ class PdSpecSession;
 
 class PdSpecPage final : public PageBase {
 public:
-    enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail };
+    enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail, Warning };
 
     static constexpr int kRows = static_cast<int>(specsec::kToolCells);
     // Running paints at most kRunBudgetPx a tick after its layout (docs/UI_DESIGN.md paint budgets).
@@ -73,6 +75,8 @@ private:
     [[gnu::noinline]] void paint_running(uint32_t now_ms);
     [[gnu::noinline]] void paint_results();
     [[gnu::noinline]] void paint_detail();
+    [[gnu::noinline]] void paint_warning();         // the list differs from the card's last run: Start anyway / Cancel
+    bool on_warning(Event e);
     void paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap);
     void put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
                 K2_TRUNC_DECL);
@@ -87,6 +91,7 @@ private:
 
     static void result_row_fn(void *ctx, int index, kit::ResultRowSpec &out);
     static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
+    static void warn_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
 
     Stage stage_ = Stage::Review;
     bool laid_ = false;                  // the stage's static part is on screen

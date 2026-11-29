@@ -13,7 +13,9 @@ time each family took (family_s, from the K2's run clock as the 2 s polls saw th
 stepped through its levels, Hard Reset and detached (inside the PD rules, no load, EPR only up to the K2's monitor ceiling): `run` needs
 --confirm and never touches the output. Exit codes: 0 finished with stop "done", 2 K2 busy, 3 start refused, 4 timeout (the run is
 stopped), 5 the run ended with another stop reason (the report is still written), 6 the return to 5 V was not confirmed (unplug),
-7 the K2 rebooted during the run (its uptime went back, or it reads idle after the start): the result is lost; stop and investigate.
+7 the K2 rebooted during the run (its uptime went back, or it reads idle after the start): the result is lost; stop and investigate,
+A charger that lists other PDOs than its card's last run holds the START at the K2's list warning: the warning is printed to stderr
+and the tool sends START again, which goes past it (the run joins the card as another list). Stop it with `stop` to decline.
 """
 import argparse
 import json
@@ -52,6 +54,8 @@ def poll_state(st, up_prev, up_now):
     start byte that says no: the wait gave up) or "ended"."""
     if up_prev is not None and up_now is not None and up_now < up_prev:
         return "reboot"
+    if st["state"] == "listwarn":
+        return "listwarn"
     if st["state"] == "waiting":
         return "running"
     if st["state"] == "idle":
@@ -121,6 +125,12 @@ def run_dir(a, now):
     return ROOT / "runs" / f"pd-spec-{name}-{now:%Y%m%d-%H%M%S}"
 
 
+def list_warned(link, kr, families, pps_full, cable):
+    """The K2 holds the START at the list warning: say so, then START again (a second START goes past it). Returns the new status."""
+    print(kr.LIST_WARN_TEXT, file=sys.stderr)
+    return kr.pdspec_start(link, families, True, pps_full, cable)
+
+
 def cmd_run(a):
     if not a.confirm:
         print("pd-spec run steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm",
@@ -128,6 +138,7 @@ def cmd_run(a):
         return 1
     k2_lock, kr = _device()
     families = kr.parse_families(a.families)
+    cable = kr.parse_pdspec_cable(a.cable)
     now, t0 = datetime.now(), time.monotonic()
     frames = []
     try:
@@ -135,17 +146,19 @@ def cmd_run(a):
             link = kr.RemoteLink(kr.open_transport(a.path), 1.0)
             up = up0 = kr.cmd_ping(link, None)["uptime_ms"]
             st = kr.pdspec_status(link)
-            if st["state"] in ("running", "waiting"):
+            if st["state"] in ("running", "waiting", "listwarn"):
                 print("a run is already in progress; `pd_spec.py stop` ends it", file=sys.stderr)
                 return 2
             link.tap = frames.append
             try:
-                st = kr.pdspec_start(link, families, True, a.pps_full, kr.parse_pdspec_cable(a.cable))
+                st = kr.pdspec_start(link, families, True, a.pps_full, cable)
             except kr.RemoteError as e:
                 print(f"start refused: {e}", file=sys.stderr)
                 return 2 if "busy" in str(e).lower() else 3
             finally:
                 link.tap = None
+            if st["start"] == "ok" and st["state"] == "listwarn":
+                st = list_warned(link, kr, families, a.pps_full, cable)
             if st["start"] != "ok" or st["state"] not in ("running", "waiting"):
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3
@@ -173,6 +186,10 @@ def cmd_run(a):
                 continue
             how = poll_state(st, up, up_now)
             up = up_now
+            if how == "listwarn":
+                with k2_lock.hold():
+                    st = list_warned(link, kr, families, a.pps_full, cable)
+                how = poll_state(st, up, up_now)
             if how == "refused":
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3

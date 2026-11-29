@@ -47,6 +47,91 @@ std::size_t Store::count() const {
     return n_;
 }
 
+std::size_t Store::all_numbers(std::span<std::uint16_t> out) const {
+    ensure();
+    std::array<std::uint8_t, kMaxCards + 1> at;
+    unsigned m = 0;
+    for (unsigned i = 0; i < n_; ++i) {
+        unsigned j = m++;
+        for (; j > 0 && idx_[at[j - 1]].stamp < idx_[i].stamp; --j) at[j] = at[j - 1];
+        at[j] = std::uint8_t(i);
+    }
+    std::size_t n = 0;
+    for (unsigned k = 0; k < m && n < out.size(); ++k) out[n++] = idx_[at[k]].card_no;
+    return n;
+}
+
+bool Store::list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const {
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0 || idx_[unsigned(i)].sid == 0 || idx_[unsigned(i)].staged) return false;
+    if (tag_pending_ && tag_no_ == card_no) { sid = tag_sid_; t = tag_; return true; }   // staged, not written yet
+    std::size_t n = 0;
+    std::uint32_t fp = 0;
+    return db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
+           side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[unsigned(i)].fp;
+}
+
+std::size_t Store::group(std::uint16_t card_no, std::span<std::uint16_t> out) const {
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0 || out.empty()) return 0;
+    const std::uint32_t sid = idx_[unsigned(i)].sid;
+    if (sid == 0) { out[0] = card_no; return 1; }
+    std::size_t n = 0;
+    for (unsigned k = 0; k < n_ && n < out.size(); ++k) {
+        if (idx_[k].sid != sid) continue;
+        std::size_t j = n++;
+        for (; j > 0 && idx_[by_no(out[j - 1])].stamp < idx_[k].stamp; --j) out[j] = out[j - 1];
+        out[j] = idx_[k].card_no;
+    }
+    return n;
+}
+
+// The plain and the 5 A cable offer one clamped list (an e-marked cable only lifts currents above the 3 A clamp): one lane. An OEM spoof
+// (Xiaomi, OnePlus) can add PDOs of its own, so each stays its own lane.
+static std::uint8_t lane(std::uint8_t cls) { return cls == kClsFiveA ? kClsPlain : cls; }
+
+bool Store::last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const {
+    ensure();
+    if (sid == 0) return false;
+    // An OEM lane the charger has no list in yet compares against its plain one (currents clamped at 3 A on both sides).
+    for (std::uint8_t want : {lane(cls), kClsPlain}) {
+        int best = -1;
+        for (unsigned i = 0; i < n_; ++i)
+            if (idx_[i].sid == sid && lane(idx_[i].cls) == want && !idx_[i].staged && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) best = int(i);
+        if (best >= 0) { std::uint32_t got = 0; return list_of(idx_[unsigned(best)].card_no, got, t); }
+        if (want == kClsPlain) break;
+    }
+    return false;
+}
+
+bool Store::similar_list(const ListTag& now, std::uint8_t cls, ListTag& t) const {
+    ensure();
+    if (now.n == 0) return false;
+    for (std::uint8_t want : {lane(cls), kClsPlain}) {
+        int best = -1;
+        ListTag bt;
+        for (unsigned i = 0; i < n_; ++i) {
+            if (idx_[i].sid == 0 || lane(idx_[i].cls) != want || idx_[i].staged) continue;
+            std::uint32_t sid = 0;
+            ListTag x;
+            if (!list_of(idx_[i].card_no, sid, x)) continue;
+            if (x.same_list(now)) return false;   // a list some card ran on: nothing changed
+            if (now.similar(x) && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) { best = int(i); bt = x; }
+        }
+        if (best >= 0) { t = bt; return true; }
+        if (want == kClsPlain) break;
+    }
+    return false;
+}
+
+std::uint16_t Store::entry_for(const Identity& id) const {
+    ensure();
+    const int i = find_entry(id);
+    return i < 0 ? std::uint16_t(0) : idx_[unsigned(i)].card_no;
+}
+
 Err Store::put(Card& c) {
     Card prev;
     bool had = false;
@@ -58,6 +143,7 @@ Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk
     if (n == 0) return Err::Invalid;
     const bool keep_old_steps = had && same_results(prev, c);
     if (const Err e = commit(c.card_no, n); e != Err::Ok) return e;
+    apply_tag(c.card_no);
     if (!steps_list.empty()) {
         const std::size_t sn = steps::encode(steps_list, steps_buf());
         if (sn != 0) return commit_steps(c.card_no, sn);
@@ -121,6 +207,7 @@ Err Store::merge() {
     const std::size_t n = raw(idx_[unsigned(s)]);
     if (n == 0) return Err::Flash;
     if (const Err e = commit(cno, n); e != Err::Ok) return e;
+    apply_tag(cno);
     std::size_t sn = 0;
     if (fs_.read_file(kStepsRunPath, steps_buf(), sn) == fs::Err::Ok && sn <= kMaxStepsStore && steps::blob_valid(steps_buf().first(sn))) {
         if (const Err e = commit_steps(cno, sn); e != Err::Ok) return e;
@@ -172,7 +259,18 @@ Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t ch
 
 Err Store::rename(std::uint16_t card_no, std::string_view name) {
     if (!valid_name(name)) return Err::Invalid;
+    flush_tag();
     ensure();
+    const int i = by_no(card_no);
+    if (i < 0) return Err::NotFound;
+    std::array<std::uint16_t, kMaxLists + 1> g;
+    const std::size_t gn = group(card_no, g);   // the lists of one charger are one card: they share its name
+    Err r = Err::Ok;
+    for (std::size_t k = 0; k < gn && r == Err::Ok; ++k) r = rename_one(g[k], name);
+    return r;
+}
+
+Err Store::rename_one(std::uint16_t card_no, std::string_view name) {
     const int i = by_no(card_no);
     Card c;
     if (i < 0 || !load(idx_[unsigned(i)], c)) return Err::NotFound;
@@ -206,34 +304,52 @@ Err Store::set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
 }
 
 Err Store::remove(std::uint16_t card_no) {
+    flush_tag();
     ensure();
     const int i = by_no(card_no);
     if (i < 0) return Err::NotFound;
-    if (idx_[unsigned(i)].staged) {
+    return drop_entry(unsigned(i));   // this list only; the charger goes with its last list
+}
+
+Err Store::drop_entry(unsigned i) {
+    const Ent e = idx_[i];
+    if (e.staged) {
         fs_.remove(kStepsRunPath);
         if (fs_.remove(kRunPath) != fs::Err::Ok) return Err::Flash;
     }
-    const packstore::Err e = db_.remove(card_no, pack_work());   // a staged re-test: its older record too
-    if (e != packstore::Err::Ok && e != packstore::Err::NotFound) return err_of(e);
-    const packstore::Err es = db_.remove(std::uint16_t(card_no | kStepKeyBit), pack_work());
+    const packstore::Err r = db_.remove(e.card_no, pack_work());   // a staged re-test: its older record too
+    if (r != packstore::Err::Ok && r != packstore::Err::NotFound) return err_of(r);
+    const packstore::Err es = db_.remove(std::uint16_t(e.card_no | kStepKeyBit), pack_work());
     if (es != packstore::Err::Ok && es != packstore::Err::NotFound) return err_of(es);
-    const packstore::Err ep = db_.remove(std::uint16_t(card_no | kSpecKeyBit), pack_work());
+    const packstore::Err ep = db_.remove(std::uint16_t(e.card_no | kSpecKeyBit), pack_work());
     if (ep != packstore::Err::Ok && ep != packstore::Err::NotFound) return err_of(ep);
-    idx_[unsigned(i)] = idx_[--n_];
-    if (card_no == last_spec_no_) valid_ = false;   // the next newest section is found again
+    if (e.sid != 0) {
+        const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work());
+        if (ec != packstore::Err::Ok && ec != packstore::Err::NotFound) return err_of(ec);
+    }
+    if (e.card_no == tag_no_) tag_pending_ = false;
+    idx_[i] = idx_[--n_];
+    if (e.card_no == last_spec_no_) valid_ = false;   // the next newest section is found again
     return Err::Ok;
 }
 
 Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
+    flush_tag();
     ensure();
-    int i = find_card(seed.id);
+    int i = find_entry(seed.id);
+    std::uint16_t no;
     if (i < 0) {
         if (const Err e = put(seed); e != Err::Ok) return e;
         i = by_fp(seed.id.fp);
         if (i < 0) return Err::Flash;
+        no = idx_[unsigned(i)].card_no;
+    } else {
+        no = idx_[unsigned(i)].card_no;
+        set_tag(seed.id);
+        tag_no_ = no;
+        apply_tag(no);   // an older card of the charger is tagged by this run
     }
-    const std::uint16_t no = idx_[unsigned(i)].card_no;
     if (no >= kSpecKeyBit) return Err::Invalid;
     seed.card_no = no;
     std::memcpy(steps_buf().data(), blob.data(), blob.size());
@@ -305,6 +421,96 @@ int Store::find_card(const Identity& id) const {
     return i >= 0 ? i : j;
 }
 
+int Store::find_entry(const Identity& id) const {
+    const bool tagged = id.sid != 0 && id.list != nullptr;
+    if (tagged) {
+        const std::uint16_t lh = list_hash(*id.list);
+        for (unsigned i = 0; i < n_; ++i)
+            if (idx_[i].sid == id.sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
+    }
+    const int i = find_card(id);
+    // The card of the same raw list behind another cable class is another entry; an older card (no sidecar) is adopted whatever the cable.
+    if (i >= 0 && tagged && idx_[unsigned(i)].sid != 0 && idx_[unsigned(i)].cls != id.list->cls) return -1;
+    return i;
+}
+
+int Store::rep_of(std::uint32_t sid) const {
+    int r = -1;
+    for (unsigned i = 0; i < n_; ++i) {
+        if (idx_[i].sid != sid) continue;
+        if (r < 0) { r = int(i); continue; }
+        const Ent &a = idx_[i], &b = idx_[unsigned(r)];
+        const auto rank = [](std::uint8_t c) { return c == kClsFiveA ? 0 : c == kClsPlain ? 1 : 2; };   // at equal power the judged state leads: 5 A / EPR, then plain, then an OEM spoof
+        if (a.w != b.w ? a.w > b.w : rank(a.cls) != rank(b.cls) ? rank(a.cls) < rank(b.cls) : a.stamp != b.stamp ? a.stamp > b.stamp : a.card_no < b.card_no) r = int(i);
+    }
+    return r;
+}
+
+bool Store::is_rep(unsigned i) const { return idx_[i].sid == 0 || rep_of(idx_[i].sid) == int(i); }
+
+std::uint32_t Store::group_stamp(unsigned i) const {
+    std::uint32_t s = idx_[i].stamp;
+    if (idx_[i].sid != 0)
+        for (unsigned k = 0; k < n_; ++k)
+            if (idx_[k].sid == idx_[i].sid && idx_[k].stamp > s) s = idx_[k].stamp;
+    return s;
+}
+
+unsigned Store::group_size(std::uint32_t sid) const {
+    unsigned n = 0;
+    for (unsigned i = 0; i < n_; ++i) n += sid != 0 && idx_[i].sid == sid;
+    return n;
+}
+
+void Store::set_tag(const Identity& id) {
+    tag_sid_ = 0; tag_no_ = 0;
+    if (id.sid != 0 && id.list != nullptr) { tag_sid_ = id.sid; tag_ = *id.list; }
+}
+
+// The run's tag is staged, not written: the entry is tagged in the index now (the next START's comparison and the lists see it at once),
+// the sidecar record and the group cap follow in flush_tag() from the idle poll. The card file is the only write of the save; a power
+// cut before the flush leaves a card without its tag, an untagged lead the next run of its list adopts.
+Err Store::apply_tag(std::uint16_t no) {
+    if (tag_sid_ == 0 || tag_no_ != no) return Err::Ok;
+    const int i = by_no(no);
+    if (i < 0) return Err::Ok;
+    Ent& e = idx_[unsigned(i)];
+    const std::uint16_t lh = list_hash(tag_);
+    if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w)) {
+        e.sid = tag_sid_; e.lh = lh; e.w = tag_.w; e.cls = tag_.cls;
+        tag_pending_ = true;
+    } else if (group_size(tag_sid_) > kMaxLists) {
+        tag_pending_ = true;   // an earlier cut left the cap undone
+    }
+    return Err::Ok;
+}
+
+Err Store::flush_tag() {
+    if (!tag_pending_) return Err::Ok;
+    tag_pending_ = false;
+    ensure();
+    const int i = by_no(tag_no_);
+    if (i < 0 || tag_sid_ == 0) return Err::Ok;
+    Ent& e = idx_[unsigned(i)];
+    const std::uint16_t no = tag_no_;
+    std::array<std::uint8_t, kSideMax> b;
+    const std::size_t n = side_encode(e.fp, tag_sid_, tag_, b);
+    if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), std::span<const std::uint8_t>(b.data(), n), pack_work()); pe != packstore::Err::Ok) {
+        e.sid = 0;   // not on flash: the entry stays an untagged card
+        return err_of(pe);
+    }
+    e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls;
+    // At most kMaxLists lists: the oldest of the others goes, never the lead and never the one just saved.
+    while (group_size(tag_sid_) > kMaxLists) {
+        const int lead = rep_of(tag_sid_);
+        int lo = -1;
+        for (unsigned k = 0; k < n_; ++k)
+            if (idx_[k].sid == tag_sid_ && int(k) != lead && idx_[k].card_no != no && !idx_[k].staged && (lo < 0 || idx_[k].stamp < idx_[unsigned(lo)].stamp)) lo = int(k);
+        if (lo < 0 || drop_entry(unsigned(lo)) != Err::Ok) break;
+    }
+    return Err::Ok;
+}
+
 int Store::by_no(std::uint16_t no) const {
     for (unsigned i = 0; i < n_; ++i)
         if (idx_[i].card_no == no) return int(i);
@@ -320,11 +526,14 @@ unsigned Store::lowest(bool deep_only, bool steps_only, bool spec_only, std::uin
     return lo;
 }
 
+// One row per charger: the group's lead, in the order of the group's newest save.
 Store::Order Store::order() const {
     Order o;
     for (unsigned i = 0; i < n_; ++i) {
+        if (!is_rep(i)) continue;
+        const std::uint32_t gs = group_stamp(i);
         unsigned j = o.n++;
-        for (; j > 0 && idx_[o.at[j - 1]].stamp < idx_[i].stamp; --j) o.at[j] = o.at[j - 1];
+        for (; j > 0 && group_stamp(o.at[j - 1]) < gs; --j) o.at[j] = o.at[j - 1];
         o.at[j] = std::uint8_t(i);
     }
     return o;
@@ -350,14 +559,18 @@ bool Store::load(const Ent& e, Card& c) const {
     if (rec.size() < kRecBytes || !decode_card(payload(rec), c) || c.id.fp == 0) return false;
     const bool deep = rec.size() > kRecBytes && deep::blob_valid(rec.subspan(kRecBytes));
     const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
+    auto keep = [this](unsigned at, const Ent& old) {
+        idx_[at].steps = old.steps; idx_[at].spec = old.spec;
+        if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; }   // the sidecar names the card's fingerprint
+    };
     if (const int i = by_fp(e.fp); i >= 0) {
         const Ent old = idx_[unsigned(i)];
         idx_[unsigned(i)] = e;
-        idx_[unsigned(i)].steps = old.steps; idx_[unsigned(i)].spec = old.spec;
+        keep(unsigned(i), old);
     } else if (const int j = by_no(key); j >= 0) {
         const Ent old = idx_[unsigned(j)];
         idx_[unsigned(j)] = e;   // a number holds one card
-        idx_[unsigned(j)].steps = old.steps; idx_[unsigned(j)].spec = old.spec;
+        keep(unsigned(j), old);
     } else if (n_ < idx_.size()) {
         idx_[n_++] = e;
     } else if (const unsigned lo = lowest(false); lo < n_ && e.stamp > idx_[lo].stamp) {
@@ -371,8 +584,10 @@ void Store::ensure() const {
     n_ = 0;
     std::array<std::uint16_t, kMaxCards + 1> step_nos{}, spec_nos{}, spec_seqs{};
     unsigned n_steps = 0, n_specs = 0;
+    bool any_side = false;
     last_spec_no_ = last_spec_seq_ = 0;
-    db_.each(pack_work(), [this, &step_nos, &n_steps, &spec_nos, &spec_seqs, &n_specs](std::uint16_t key, std::span<const std::uint8_t> rec) {
+    db_.each(pack_work(), [this, &step_nos, &n_steps, &spec_nos, &spec_seqs, &n_specs, &any_side](std::uint16_t key, std::span<const std::uint8_t> rec) {
+        if ((key & kSideKeyBit) == kSideKeyBit) { any_side = true; return true; }   // both bits: before the steps test
         if (key & kStepKeyBit) {
             if (n_steps < step_nos.size() && steps::blob_valid(rec)) step_nos[n_steps++] = std::uint16_t(key & ~kStepKeyBit);
             return true;
@@ -387,6 +602,18 @@ void Store::ensure() const {
         index(rec, false, key);
         return true;
     });
+    if (any_side)   // the sidecars: a second pass, so no list is kept per card on this frame
+        db_.each(pack_work(), [this](std::uint16_t key, std::span<const std::uint8_t> rec) {
+            if ((key & kSideKeyBit) != kSideKeyBit) return true;
+            const int i = by_no(std::uint16_t(key & ~kSideKeyBit));
+            ListTag t;
+            std::uint32_t fp = 0, sid = 0;
+            if (i >= 0 && side_decode(rec, fp, sid, t) && fp == idx_[unsigned(i)].fp) {
+                Ent& e = idx_[unsigned(i)];
+                e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls;
+            }
+            return true;
+        });
     for (unsigned k = 0; k < n_steps; ++k)
         if (const int i = by_no(step_nos[k]); i >= 0) idx_[unsigned(i)].steps = true;
     int last = -1;
@@ -414,11 +641,18 @@ void Store::ensure() const {
 [[gnu::noinline]] std::size_t Store::prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
     had = false;
     if (c.id.fp == 0) return 0;
+    flush_tag();   // the last run's tag first: tag_ is about to name this run
     ensure();
-    const int i = find_card(c.id);
+    const int i = find_entry(c.id);
+    set_tag(c.id);
     if (i >= 0) {
         c.id.fp = idx_[unsigned(i)].fp;   // joined by the alternate: the card keeps the fingerprint it was stored under
         had = load(idx_[unsigned(i)], prev);   // rec_buf() holds the stored record now
+    } else if (tag_sid_ != 0) {
+        // Another list (or cable class) of a known charger: a new entry. A fingerprint it shares with a sibling is salted;
+        // the name and the identity come from the group's lead, but its results are no repeat base (had stays false).
+        for (std::uint32_t salt = 1; by_fp(c.id.fp) >= 0; ++salt) c.id.fp = (c.id.fp ^ (0x9E3779B1u * (salt + tag_.cls))) | 1u;
+        if (const int r = rep_of(tag_sid_); r >= 0 && load(idx_[unsigned(r)], prev)) inherit(c, prev);
     }
     c.times = 1; c.last_boots = 0; c.last_uptime_s = 0;
     std::uint32_t top_stamp = 0;
@@ -452,6 +686,7 @@ void Store::ensure() const {
     }
     detail::put32(rb.data(), top_stamp + 1);
     encode_card(rb.subspan(4), c);
+    tag_no_ = c.card_no;
     return n;
 }
 
@@ -462,12 +697,7 @@ Err Store::commit(std::uint16_t key, std::size_t n) {
     // The cap: the card with the lowest stamp goes (a cut before this leaves 65, which the next save trims).
     while (n_ > kMaxCards) {
         const unsigned lo = lowest(false);
-        if (lo >= n_) break;
-        if (const packstore::Err e = db_.remove(idx_[lo].card_no, pack_work()); e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
-        if (idx_[lo].steps) db_.remove(std::uint16_t(idx_[lo].card_no | kStepKeyBit), pack_work());
-        if (idx_[lo].spec) db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
-        if (idx_[lo].card_no == last_spec_no_) valid_ = false;
-        idx_[lo] = idx_[--n_];
+        if (lo >= n_ || drop_entry(lo) != Err::Ok) break;
     }
     // Only the kMaxDeep newest Deep cards keep their block.
     for (;;) {

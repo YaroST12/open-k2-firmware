@@ -871,11 +871,11 @@ What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/te
 | `/twin` | 12 twins of 129 B | 4 |
 | `/emk` | 140 cables of 98 B, packed | 14 |
 | `/emk`, quirk blocks | 64 cables of 517 B (every quirk block full): 32 files of 2 cables, the store is Full after that | 34 |
-| `/rc` | 64 cards, packed, written twice over (re-tests) | 18 |
+| `/rc` | 64 cards, packed, written twice over (re-tests), each with a worst-case list sidecar (11 PDOs) | 19 |
 | `/jr` | the largest plan (`kMaxSteps` rows over all five sections, every small record written) | 7 |
-| **Sum** | 2 + 83 (quirk-block emk, PD Stress included) | **85 of 105** |
+| **Sum** | 2 + 84 (quirk-block emk, PD Stress included) | **86 of 89** |
 
-Measured by the test: every store at its cap at once, in device order, fits 105 blocks with 54 free (the test asks for at least 8), 42 free with the PD Stress stores too, and the 66-block base with 15 free. The packed stores and twins keep `fs::kJournalFloor` (7) blocks free for the largest `/jr`.
+Measured by the test: every store at its cap at once, in device order, fits the 89-block volume with 37 free (the test asks for at least 8), 25 free with the PD Stress stores too. The packed stores and twins keep `fs::kJournalFloor` (7) blocks free for the largest `/jr`.
 
 Ring budget (same test, on the RAM flash):
 
@@ -884,13 +884,13 @@ Ring budget (same test, on the RAM flash):
 | debug ring, 16 sectors | typical 1500 B Black Box captures | 30 held, the newest 16 listed |
 | debug ring, 16 sectors | incompressible 1980 B captures | 15 held (one per sector, one sector kept blank) |
 
-Card store cost (same test): 64 cards in 16 blocks, worst save 240 ms on the device cost model (35 ms per erase, 0.2 ms per half-word). Old layouts, for reading old logs: base 90 blocks grown to 111 with a 22-sector card ring and a 12-sector Black Box ring; before that 129/145 blocks over the whole run.
+Card store cost (same test): 64 cards, each with a worst-case list sidecar, in 17 blocks, worst save 454 ms on the device cost model (a charger's first save writes its card, then the sidecar: 240 ms without it) (35 ms per erase, 0.2 ms per half-word). Old layouts, for reading old logs: base 90 blocks grown to 111 with a 22-sector card ring and a 12-sector Black Box ring; before that 129/145 blocks over the whole run.
 
 Rules for a new store or record:
 
 - A small record stays at or below `fs::kInlineMax` (256 B, `include/k2/core/fs.hpp`) and says so with a static_assert (the test holds the ones for twins, `.tci`, `/rd.rec` and the e-marker file). One byte over takes a whole 2 KB data block per file: the format-10 card file was 264 B, 8 B over; many small records belong packed (`packstore`) instead.
 - Inline is cheaper than a block but not free. A littlefs metadata pair is two blocks and splits once its live data passes about half a block (1 KB), and splits never merge back; `write_file` also puts a `.tmp` beside the target. N inline files of S bytes cost about 4 x N x S bytes of blocks, more after churn (64 cards of 256 B: 40-46 blocks fresh, 54-74 after re-tests, measured on the RAM disk).
-- A new store adds a row here and a filler to `tests/test_volume_budget.cpp`, and the sum is compared against 66 and 105.
+- A new store adds a row here and a filler to `tests/test_volume_budget.cpp`, and the sum is compared against the volume (89 blocks).
 - Many small append-mostly records that may be lost to a factory wipe belong in a ring log, not in littlefs.
 
 RAM: littlefs state and its 256 B caches are static (`bss` +1.5 KB with the 2 KB Black Box read buffer), no heap. Stack: the deepest littlefs path (rename, orphaning commit, relocating commit, compact, traverse) uses about 0.9 KB, the largest caller frame (`emlib::Library::save`) about 0.7 KB.
@@ -912,7 +912,7 @@ A littlefs erase runs from RAM with interrupts off and takes tens of ms per 2 KB
 | Black Box captures | trigger-frozen, written once the link is quiet 300 ms | before: 20 saves, 21 erases, 9.2k half-words (2.6 s) inside the run; with the hold, 2 saves, 2 erases (0.17 s); on the ring, 2 saves, 0 erases, 290 half-words (about 60 ms) inside the run, the kept captures after it (0 erases there too: maintenance erases later, while idle) | No: RAM holds them (power loss loses them, as it always did for the one in flight) | Per-row kinds held, rare kinds budgeted (`kRareBudget` 2), waiting captures kept in their slots, overflow counted (`dropped`), one write per idle `poll()` after the run |
 | Transition capture (debug ring) | one save per failed row that froze a capture, 300 ms after it or at 2 s | chunk records into the debug ring (programs; an erase only when the ring has no blank sector ahead, logged as `erases=` on the `[TCAP] saved` line) | Not needed mid-run | Unchanged; the stream is the 15 KB overlay ring, so parking it in RAM for the whole run is not possible; open option |
 | Rd-intent marker (`/rd.rec`) | only when the follower's intent changes (a planned re-attach, a Rescan) | 1-3 small inline commits per run | Yes: the self-powered comeback reads it | Unchanged |
-| Report card | the Done transition (`save_card`) | one staged file `/rc.run` (inline); merged into `/rc` once the link is quiet (worst 240 ms on the cost model) | Not mid-run | Staged at the end, merged while idle; a save that finds the scratch arena held retries on the next poll |
+| Report card | the Done transition (`save_card`) | one staged file `/rc.run` (inline); merged into `/rc` once the link is quiet (worst 454 ms on the cost model: a new charger's card file, then its list sidecar) | Not mid-run | Staged at the end, merged while idle; a save that finds the scratch arena held retries on the next poll |
 | Settings, logs, loop probe | explicit user or remote actions only | none during a run | n/a | n/a |
 
 Journal options (not changed; the journal's reboot-bridging role is the reason it writes mid-run): (a) write a row's verdict as a tiny per-row append record that stays inline (about 12 ms) and fold the section into one data file at a unit boundary (journal format change, the per-row erase goes away, a resume replays the records); (b) write the section files only at unit boundaries and keep the in-flight unit's rows in the loss counter (a power cut inside a unit then repeats the whole unit, `kRebootBudget` stays the guard); (c) pre-erase spare blocks while the link is idle between runs so a section rewrite is a program only (needs a block allocator under littlefs, outside `flash.cpp`'s current contract); (d) an append-only file does not help: appending to a file over the 256 B inline limit copies its last block, an erase every time.
@@ -931,7 +931,7 @@ Tools > Report cards (`src/ui/ui_cards.cpp`, list, card, delete with confirm) sh
 
 Host access (read-only except the two explicit write commands):
 
-- Remote command `0x62` CARDS (`k2/chargertest/report_card_remote.hpp`, validated in `remote_proto.hpp`, bound to `report_card::hw` in `Remote::cards`). First payload byte is the op: 0 list `[0]` -> `err,total,n,no u16*n` (newest first); 1 get `[1,no u16,chunk]` -> `err,chunk,bytes` (the 144 B v3 / 162 B v4 payload in 3/4 chunks of 48 B); 2 rename `[2,no u16,name 1..20]` -> `err,no u16`; 3 delete `[3,no u16,1]` (the 1 is the confirm byte) -> `err`. err 0 Ok, 1 Invalid, 2 NotFound, 3 Flash, 4 Full, 5 Busy (rename and delete are refused while a charger test runs). Rename is the only way to name a card; nothing writes flash except these two ops and the end-of-run save.
+- Remote command `0x62` CARDS (`k2/chargertest/report_card_remote.hpp`, validated in `remote_proto.hpp`, bound to `report_card::hw` in `Remote::cards`). First payload byte is the op: 0 list `[0]`, `[0, offset]` or `[0, offset, flags]` (flags bit0: every list of a charger, else one lead per charger; `k2_remote.py cards` sends it) -> `err,total,n,no u16*n` (newest first); 1 get `[1,no u16,chunk]` -> `err,chunk,bytes` (the 144 B v3 / 162 B v4 payload in 3/4 chunks of 48 B); 2 rename `[2,no u16,name 1..20]` -> `err,no u16`; 3 delete `[3,no u16,1]` (the 1 is the confirm byte) -> `err`. err 0 Ok, 1 Invalid, 2 NotFound, 3 Flash, 4 Full, 5 Busy (rename and delete are refused while a charger test runs). Rename is the only way to name a card; nothing writes flash except these two ops and the end-of-run save.
 - `tools/k2_remote.py cards list | show <id> | export --out x.json | rename <id> <name> | delete <id> --confirm`. `tools/report_card.py` decodes the payload into the CARDS.JSON schema; `charger_summary.summarize_card` renders it in the run-summary format.
 - USB drive: read-only `CARDS.JSON` (8.3 name `CARDS.JSN` with a long name) holding a JSON array of every card, generated from the store on read (`k2/chargertest/report_card_json.hpp`; fixed 2 KB slot per card so offsets are stable; the drive is rebuilt when the store changes).
 - Web dashboard: a read-only "Report cards" section (`cardsList` in `tools/web/k2proto.js`).
@@ -1089,7 +1089,7 @@ armed_is_pick, cable_armed, rmdo, message`).
 keys: START is the OK pair on Review (the preview refusal, the 5 s confirm window, then the second press), CANCEL is BACK.
 `flags` bit 0 is the confirm bit (`kCtStartConfirm`, required: NeedConfirm without it, like every command that raises VBUS; over
 HTTP the bridge also wants `confirm=1`), bit 1 picks the "All tests" preset (`kCtStartAllTests`; clear = the draft selection
-stays), other bits BadArg. `Ui::charger_test_start()` opens the Charger test page (leaving it cancels a run) and calls
+stays), bit 2 is retired (was the any-list flag; never reused, BadArg), other bits BadArg. When the charger's PDO list differs from its card's last run for the same cable lane (plain and 5 A cables together, each OEM spoof its own, an empty OEM lane falls back to the plain list), START holds at the Warning stage and the status stage reads `listwarn`; a second remote START (or OK on the device) confirms and goes on, and the tools print the warning text first (PD Spec's start flag bit 2 is retired the same way; its status flag bit 2, held at the warning, stays). `Ui::charger_test_start()` opens the Charger test page (leaving it cancels a run) and calls
 `ChargerTestSession::remote_start()`, which goes to Review and opens the confirmation with the device's `open_confirmation()`;
 `poll()` then confirms it through `confirmed_start()` once the Ra guard's window is full, so the guard, the cable identity, the
 Waiting stage and the preflight all run exactly as for two key presses. Reply (4 bytes): `result` (0 accepted, 1 refused),

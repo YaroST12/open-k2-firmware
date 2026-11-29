@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// A charger's PDO list as the report cards compare it, and the stable id that ties its lists to one card. Pure logic, host-tested
+// by tests/test_list_tag.cpp.
+//
+// One charger lists different PDOs with the port it shares power with and the cable it sees (a 65 W list, then 45 W with a second
+// device on the other port; 20 V 3 A, then 3.25 A behind a 5 A cable). The card store keeps one result per list (Store, a group of
+// entries sharing the stable id `sid`); this header says what "the same list" means and what to show when two differ.
+//   - normalise(): the volatile flags of a fixed PDO are masked and the currents clamped at 3 A, so a cable alone never makes a
+//     new list (the cable class is a separate key). EPR AVS stays as listed.
+//   - stable_id(): VID/PID (an unlisted-chip VID needs the PID and the XID too), never the PDP: that follows the list.
+//   - the sidecar: a card's list, the id and the cable class in one small record (key card_no | kSideKeyBit, a CRC from the packstore).
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "k2/chargertest/report_card.hpp"
+#include "k2/pd/pd.hpp"
+
+namespace k2::report_card {
+
+inline constexpr std::uint16_t kSideKeyBit = 0xC000u;   // packstore key of a card's list sidecar: card_no | 0xC000 (both flag bits, so test it before kStepKeyBit)
+inline constexpr unsigned kMaxLists = 3;                // lists (entries) one charger keeps
+inline constexpr unsigned kClampMa = 3000;              // currents above this are cable, not charger
+inline constexpr std::size_t kSideHead = 14;
+inline constexpr std::size_t kSideMax = kSideHead + 4 * pd::kMaxPdos;
+
+// Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof.
+inline constexpr std::uint8_t kClsPlain = 0, kClsFiveA = 1, kClsXiaomi = 2, kClsOnePlus = 3;
+
+struct ListTag {
+    std::uint8_t n = 0;
+    std::uint8_t cls = 0;                       // cable class (not part of same_list(), part of the entry key)
+    std::uint16_t w = 0;                        // the list's largest power in watts, currents unclamped
+    std::array<std::uint32_t, pd::kMaxPdos> pdo{};   // normalised words
+    bool same_list(const ListTag& o) const;
+    // The same voltage shape: every PDO of the shorter list (at least two) has its twin in the longer one with any current or power. The lists
+    // of one charger tell it apart from the others when its stable id is not known yet.
+    bool similar(const ListTag& o) const;
+};
+
+// A normalised PDO word (see the header).
+std::uint32_t normalise(std::uint32_t raw);
+// The list of the first `n` PDOs of `pdos` (`w` from their max_mw).
+ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls);
+// 16 bit hash of the normalised words (the index key with the cable class).
+std::uint16_t list_hash(const ListTag& t);
+std::uint8_t cable_class(const Cable& c);
+// The stable id of a charger from its identity: 0 = not known. `weak`: the VID is a chip or cable maker's (pd::vendor_find), shared by many products.
+std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak);
+
+// The sidecar names the fingerprint of its card: one left behind by a cut (its card removed, the number used again) never tags another card.
+std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out);
+bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t);
+
+// What changed between the last list and this one: the first changed position (-1 = none) and how many more.
+struct ListDiff { int at = -1; unsigned more = 0; };
+ListDiff diff_lists(const ListTag& last, const ListTag& now);
+// One PDO as a short label: "20V 3A", "PPS 3.3-21V 3A", "AVS 15-20V 3A", "EPR 28V 140W"; the length (0 for an empty slot). `cap` >= 24.
+std::size_t describe_pdo(std::uint32_t word, char* out, std::size_t cap);
+
+// The START warning: what to say when the list now offered differs from the card's last one. Two lines of at most kWarnChars (the 208 px body at
+// 8 px a character, less its margin); the page pins the fit with a static_assert on the worst case.
+inline constexpr std::size_t kWarnChars = 25;
+struct ListWarn {
+    std::uint16_t last_w = 0, now_w = 0;     // the largest power of each list
+    std::uint32_t last_pdo = 0, now_pdo = 0; // the changed PDO with the most power (normalised words; 0 = no PDO there)
+    std::uint8_t more = 0;                   // the other changed PDOs
+};
+// The maximum power of a normalised PDO word in mW (currents as normalised, so within 3 A); 0 for a variable PDO.
+std::uint32_t pdo_mw(std::uint32_t word);
+// False when the lists are the same list (nothing to warn about).
+bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w);
+// "45W now, 65W last time" (power changed), else "List differs from last"; the length. `cap` >= kWarnChars + 1.
+std::size_t warn_head(const ListWarn& w, char* out, std::size_t cap);
+// "20V 3A -> 20V 2.25A", or the new PDO alone when the pair would not fit; " +N" for the changes after the first when it fits.
+std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap);
+
+}  // namespace k2::report_card

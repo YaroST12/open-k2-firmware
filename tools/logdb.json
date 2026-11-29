@@ -851,6 +851,12 @@
   "854": "[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n",
   "855": "[PDSPEC] wake gap mid: VBUS %d mV\n",
   "856": "[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n",
-  "857": "[PDSPEC] gap mid: VBUS %d mV\n"
+  "857": "[PDSPEC] gap mid: VBUS %d mV\n",
+  "858": "[CARD] tagged the run's list -> %d\n",
+  "859": "[TEST] remote START confirms past the list warning\n",
+  "860": "[TEST] list changed since the card's last run: %uW now, %uW before\n",
+  "861": "[TEST] START cancelled at the list warning\n",
+  "862": "[PDSPEC] list changed since the card's last run: %uW now, %uW before\n",
+  "863": "[PDSPEC] START cancelled at the list warning\n"
  }
 }

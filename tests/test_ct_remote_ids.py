@@ -72,6 +72,8 @@ class K2Remote(unittest.TestCase):
         self.assertEqual((kr.CT_START_REQ, kr.CT_CANCEL_REQ), (constexpr_u8("kChargerTestStartReq"), constexpr_u8("kChargerTestCancelReq")))
         self.assertEqual(kr.CT_START_CONFIRM, constexpr_u8("kCtStartConfirm"))
         self.assertEqual(kr.CT_START_ALL_TESTS, constexpr_u8("kCtStartAllTests"))
+        stages = [n.lower() for n in enum_names(PAGES_HPP, "Stage")]
+        self.assertEqual(stages[:len(kr.TEST_STAGES)], kr.TEST_STAGES)
         self.assertEqual(kr.CT_STOPPED, [n.lower() for n in enum_names(PAGES_HPP, "Stopped")])
 
     def test_now_ids_and_words(self):

@@ -88,13 +88,14 @@ class Walk:
             stage, cur, _ = self.where()
             if stage == "algorithms":
                 return True
-            if stage not in ("custom", "group", "cable", "identity", "review", "ask", "refuse", "waiting"):
+            if stage not in ("custom", "group", "cable", "identity", "review", "ask", "refuse", "waiting", "listwarn"):
                 return False
             back = {"custom": ("algorithms", ALG_CUSTOM_ROW), "group": ("custom", None),
                     "cable": ("algorithms", None),         # the cursor is on the preset in force
                     "identity": ("cable", None), "review": ("cable", None),   # on the identity in force
                     "ask": ("review", START_ROW),   # retired stage: never entered
                     "refuse": ("review", START_ROW),   # the Ra guard's refusal ("Cable connected"): BACK returns to Review
+                    "listwarn": ("review", START_ROW),   # the list-changed warning: BACK cancels it, Rd released
                     "waiting": ("review", START_ROW)}[stage]   # START's wait for the charger: BACK cancels it, Rd released
             if back[1] is None:
                 kr.cmd_press(self.link, Namespace(button="back", ms=0, long=False))

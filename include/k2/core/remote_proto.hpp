@@ -143,7 +143,9 @@
 //                                    on by itself; the screen shows it as if started there. flags bit0 kCtStartConfirm (the
 //                                    START raises the output: NeedConfirm without it, and without the flags byte), bit1
 //                                    kCtStartAllTests (the "All tests" preset first, as tools/ct_start.py picks; clear = the
-//                                    draft selection in force), other bits BadArg. The unit list (0x0C) and the cable
+//                                    draft selection in force), bit2 retired (was any-list; BadArg now, never reused). A charger whose list differs from its
+//                                    card's last run stops at the "list changed" warning (stage "listwarn"); a second START
+//                                    confirms past it, CANCEL closes it. Other bits BadArg. The unit list (0x0C) and the cable
 //                                    identity (0x0D) are the existing commands, sent before START. rsp result(1) reason(1)
 //                                    refusal_mv(2): result kCtStartAccepted = the confirm window is open and confirms by
 //                                    itself; kCtStartRefused = refused at once, reason = charger_test::Reason, refusal_mv =
@@ -860,6 +862,7 @@ constexpr uint8_t kStorePut = 7, kPutBegin = 0, kPutChunk = 1, kPutCommit = 2;
 inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCardsDelete = 3;
 inline constexpr uint8_t kCardsSetId = 4;   // [4, no u16, vid u16, pid u16]: fills a card saved without a charger VID/PID
 inline constexpr uint8_t kCardsSteps = 5;   // [5, no u16, chunk u8]: chunked per-step blob (48 B chunks)
+inline constexpr uint8_t kCardsTag = 6;     // [6, no u16]: the card's list sidecar (PDO list, charger id, cable class); LIST [0, offset, flags] names the leads, flags bit0 every list of a charger
 inline constexpr uint8_t kCardsErrBusy = 5;   // Ok + [kCardsErrBusy]: a rename / delete while a run or an FC release owns the link (report_card::remote::kErrBusy)
 inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 48 = 5.2 -> 6 chunks (v10 payload; report_card::remote::kChunks, static_asserted in remote.cpp)
 
@@ -972,6 +975,7 @@ constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 17, kPdSpecStartArgs = 
 constexpr size_t kPdSpecStartArgsX = 5;                  // the 1.4 form: op families flags families_hi cable
 constexpr uint16_t kPdSpecFamilyMaskX = 0x9FFF;          // pdspec::kFamAll (checked where the engine is seen)
 constexpr uint8_t kPdSpecFlagFull20 = 1 << 1;         // PPS 20 mV over the whole APDO window (pdspec::kOptFull20), not three windows
+// start flag bit2 is retired (was any-list; never reused, BadArg). Status flags bit2 = held at the list warning; a second START goes past it.
 constexpr uint8_t kPdSpecFlagMask = kPdFlagConfirm | kPdSpecFlagFull20;   // the start flags this protocol knows
 constexpr uint8_t kPdSpecFamilyMask = 0x3F;           // pdspec::kAllFamilies (six families; checked where the engine is seen)
 static_assert(5 + kPdSpecChunk <= kMaxRspPayload);
@@ -1129,7 +1133,7 @@ constexpr size_t kCtSpecChunk = 48, kCtSpecHeader = 7;
 static_assert(kCtSpecHeader + kCtSpecChunk <= kMaxRspPayload && kCtSpecRowsHeader + kCtSpecChunk <= kMaxRspPayload);
 size_t encode_charger_test_spec(std::span<uint8_t> out, const ChargerTestSnapshot&, uint8_t form, uint8_t off);
 constexpr uint8_t kCtStartConfirm = 1u << 0,    // required: the START raises the output
-                  kCtStartAllTests = 1u << 1;   // the "All tests" preset before the START (ct_start.py's pick)
+                  kCtStartAllTests = 1u << 1;   // the "All tests" preset before the START (ct_start.py's pick); bit2 is retired (was any-list), never reused
 constexpr uint8_t kCtStartAccepted = 0, kCtStartRefused = 1;
 constexpr size_t kChargerTestStartLen = 4;
 struct ChargerTestStartReply {

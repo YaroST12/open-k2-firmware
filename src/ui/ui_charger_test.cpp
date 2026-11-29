@@ -392,7 +392,7 @@ bool ChargerTestSession::probe_identity(bool on) {
             K2LOG("[CT] offer still below the claim after the cable read: %u W of %u W\n", unsigned(best), unsigned(source_claim_w()));
     }
     if (card_id_.fp != 0) {
-        if (r.vid != 0) { card_id_.vid = r.vid; card_id_.pid = r.pid; }   // an unanswered probe keeps what capture_identity found
+        if (r.vid != 0) { card_id_.vid = r.vid; card_id_.pid = r.pid; card_id_.sid = live_sid(r.vid, r.pid); }   // an unanswered probe keeps what capture_identity found
         card_id_.pdp_w = r.pdp_w;
         std::memcpy(mfr_, r.mfr, sizeof mfr_);
     }
@@ -837,6 +837,28 @@ void ChargerTestSession::abandon_run() {
     freeze_facts();
     set_stage(Stage::Results);
 }
+std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid) {
+    bool weak = false;
+    (void)pd::vendor_find(vid, &weak);
+    const auto& e = fusb302::ext().caps_ext;
+    return report_card::stable_id(vid, pid, e.valid ? e.xid : 0u, weak);
+}
+report_card::ListTag live_list(std::uint8_t cls) {
+    const auto& caps = fusb302::caps();
+    if (!caps.valid) return {};
+    return report_card::make_list(std::span<const pd::Pdo>(&caps.pdos[0], caps.num_pdos), caps.num_pdos, cls);
+}
+// The list now offered through cable class `cls` differs from what the charger's card ran on last: `w` says how. The identity decoded now names the
+// charger (stable id); with none known the card whose list has the same voltage shape stands in (PDO-set similarity, no probe).
+// False with no caps, no earlier list of that lane (an OEM lane falls back to the plain one), or the same list.
+bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w) {
+    const auto id = live_card_identity();
+    const auto now = live_list(cls);
+    if (now.n == 0) return false;
+    report_card::ListTag last;
+    const bool found = id.sid != 0 ? report_card::hw::last_list(id.sid, now.cls, last) : report_card::hw::similar_list(now, now.cls, last);
+    return found && report_card::make_warn(last, now, w);
+}
 report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;
     if (!mfr.empty()) mfr[0] = 0;
@@ -853,6 +875,7 @@ report_card::Identity live_card_identity(std::span<char> mfr) {
     st.ok_mask = pd::probe_bit(pd::ProbeStep::MfrInfo) | pd::probe_bit(pd::ProbeStep::CapsExt);
     const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), caps);
     id.vid = r.vid; id.pid = r.pid; id.pdp_w = r.pdp_w;
+    id.sid = live_sid(r.vid, r.pid);
     if (mfr.size() >= sizeof r.mfr) std::memcpy(mfr.data(), r.mfr, sizeof r.mfr);
     return id;
 }
@@ -860,6 +883,7 @@ void ChargerTestSession::capture_identity() {
     card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
     facts_ = {};   // a new run: its facts freeze when it ends
     card_id_ = live_card_identity();
+    list_ = live_list(0);
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.
@@ -897,6 +921,8 @@ void ChargerTestSession::capture_identity() {
     if (runner_.reattach_count()) cable.flags |= report_card::kCableReattach;   // the run went through the planned re-attach (its reboot is not a resume)
     // A fresh card per run (the fields build_into does not set: name, card_no, runs, ...); the NSDMI values
     // (format, times) come back through the default constructor.
+    list_.cls = report_card::cable_class(cable);
+    card_id_.list = list_.n != 0 ? &list_ : nullptr;
     card_ = report_card::Card{};
     report_card::build_into(card_, runner_.steps(), runner_.evidence(), runner_.handover(), card_id_,
                             report_card::hw::context(), runner_.state(), runner_.reason(), cable, runner_.resumed(),
@@ -1047,7 +1073,7 @@ void ChargerTestSession::poll(uint32_t now) {
     // The run owns the line in every phase, the unit cycle's Rd-off / VBUS-dark gaps included: the idle wake (a sleeping-port
     // helper) must never read them as a sleeping port (bench 2026-11-10: every PD row "no PD after re-attach" with the setting on).
     // Derived each tick, so no path out of a run can leave it set; release_run() clears it at once.
-    fusb302::set_run_owner(resume_pending_ || stage_ == Stage::Waiting || runner_.busy());
+    fusb302::set_run_owner(resume_pending_ || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || runner_.busy());
     if (resume_pending_) {
         gate_.update(now, input(now).vbus_mv);
         // An interrupted run goes on by itself once VBUS has been steady (no OK press in any power mode).
@@ -1161,6 +1187,12 @@ void ChargerTestSession::invalidate_confirmation() {
 // device's own (start_failed: the log line, the reason recorded on the runner, the footer words) and comes back at once.
 ChargerTestSession::RemoteStart ChargerTestSession::remote_start(bool all_tests) {
     RemoteStart r;
+    if (stage_ == Stage::ListWarn) {   // the warning is up: the remote's START confirms past it, as OK on "Start anyway"
+        K2LOG("[TEST] remote START confirms past the list warning\n");
+        list_ok_ = true;
+        launch();
+        return r;
+    }
     if (start_held()) { r.result = RemoteStart::Result::Busy; return r; }
     if (all_tests) options_.selected = preset_mask(0);
     if (stage_ != Stage::Review) set_stage(Stage::Review, kStartRow);
@@ -1182,10 +1214,12 @@ ChargerTestSession::Stopped ChargerTestSession::stop() {
     if (confirming_) { invalidate_confirmation(); return Stopped::Confirmation; }   // nothing was touched
     if (stage_ == Stage::Waiting) { wait_abort(); return Stopped::Wait; }           // Rd back, nothing started
     if (stage_ == Stage::Refuse) { set_stage(Stage::Review, kStartRow); return Stopped::Refusal; }   // nothing was touched
+    if (stage_ == Stage::ListWarn) { list_abort(); return Stopped::Wait; }          // Rd back, nothing started
     return Stopped::Nothing;
 }
 void ChargerTestSession::cancel() {
     if (stage_ == Stage::Waiting) { wait_abort(); return; }   // release_run() and the stage are its business
+    if (stage_ == Stage::ListWarn) { list_abort(); return; }
     if (resume_pending_ && resume_rd_) return;   // a page change keeps the resume's Rd: the resume goes on in the background, only BACK on its page ends it
     const auto before = runner_.state();
     runner_.cancel(input(ctx_.now)); invalidate_confirmation();
@@ -1403,6 +1437,7 @@ __attribute__((noinline)) static bool selected_facts(ctcable::Choice c, ctcable:
 // yet is what the Rd is for, so a "no source" / "not safe 5 V" preview is not refused here; the preflight judges it again
 // when the wait ends. Every other refusal shows on the footer at once, with no window.
 void ChargerTestSession::open_confirmation() {
+    list_ok_ = false;   // the warning is answered per START
     const auto in = input(ctx_.now);
     const auto preview = ct::Runner::preview(fusb302::caps(), plan_options(), in);
     const bool later = (preview.refusal == ct::Reason::NoSource || preview.refusal == ct::Reason::Release) &&
@@ -1471,6 +1506,8 @@ void ChargerTestSession::start_failed(ct::Reason r, const char* busy, int vbus_m
 }
 // The preflight on the final reading (the wait changed it), then the run itself.
 void ChargerTestSession::launch() {
+    const bool list_ok = list_ok_;   // answered once: a refusal below starts over
+    list_ok_ = false;
     const auto in = input(ctx_.now);
     const auto preview = ct::Runner::preview(fusb302::caps(), plan_options(), in);
     // A reading inside a port cut's fall is waited for by the runner's own 5 V check (Runner::start), not refused here.
@@ -1479,7 +1516,34 @@ void ChargerTestSession::launch() {
         start_failed(preview.refusal, ctx_.ui->busy_reason(), in.vbus_mv);   // the wait ended in a refusal: the log says why
         return;
     }
+    if (!list_ok && list_changed()) {   // the caps are in and the charger is attached: say what changed before the run takes its slot
+        K2LOG("[TEST] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
+        set_stage(Stage::ListWarn);
+        return;
+    }
     begin_run();
+}
+// The charger's list against what its card ran on last time (same stable id, same cable class). Only an identity already decoded
+// names the charger; with none known there is nothing to compare and the run starts (the card is found by its list then).
+bool ChargerTestSession::list_changed() { return live_list_changed(provisional_cls(), warn_); }
+// The cable class before the run: the armed identity (the built-in Xiaomi and OnePlus ones by id, any other a 5 A one) or what the
+// plug reads. save_card() takes the final one from the run's facts.
+uint8_t ChargerTestSession::provisional_cls() const {
+    report_card::Cable c;
+    if (run_cable_.kind != ctcable::Kind::Off) {
+        c.flags = report_card::kCableSpoofed;
+        c.kind = run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq) : uint8_t(0);
+        c.max_ma = 5000;
+    } else {
+        const auto& em = fusb302::emarker();
+        c.max_ma = em.valid ? uint16_t(em.max_current_a * 1000u) : physical_cable().max_ma;
+    }
+    return report_card::cable_class(c);
+}
+void ChargerTestSession::list_abort() {
+    K2LOG("[TEST] START cancelled at the list warning\n");
+    release_run();
+    set_stage(Stage::Review, kStartRow);
 }
 void ChargerTestSession::begin_run() {
 #if K2_PDSPEC
@@ -1871,6 +1935,7 @@ int ChargerTestPage::row_count() const {
     case Stage::Identity: case Stage::Ask: return 0;   // retired, never entered
     case Stage::Refuse: return 2;   // Start anyway, Start, skip spoof
     case Stage::Waiting: return 1;
+    case Stage::ListWarn: return 2;   // Start anyway, Cancel
     }
     return 0;
 }
@@ -1996,7 +2061,7 @@ kit::OppRailSpec ChargerTestPage::opp_rail() const {
         return {rail::kTest, 3, 0, kit::OppTelemetry::Vaw};
     if (st == Stage::Cable)
         return {rail::kTest, 3, 1, kit::OppTelemetry::Vaw};
-    if (st == Stage::Review || st == Stage::Refuse)
+    if (st == Stage::Review || st == Stage::Refuse || st == Stage::ListWarn)
         return {rail::kTest, 3, 2, kit::OppTelemetry::Vaw};
     if (st == Stage::Running)
         return {rail::kTest, 0, 0, kit::OppTelemetry::AmpCcDp};
@@ -2156,6 +2221,7 @@ static FooterTone range_footer(StrBuf<32> &f, const ct::Runner &runner, A algo, 
         break;
     }
     case Stage::Refuse: msg = K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
+    case Stage::ListWarn: msg = K2_P("Other port in use?"); tone = FooterTone::Caution; break;
     case Stage::Waiting: {
         const int cc1 = ctx_.analog ? ctx_.analog->cc1_mv : -1, cc2 = ctx_.analog ? ctx_.analog->cc2_mv : -1;
         const fusb302::LineTrial lt = fusb302::line_trial();
@@ -2337,6 +2403,10 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         out.text = index == 0 ? K2_PSV("Start anyway") : K2_PSV("Start, skip spoof");
         if (index == 0) out.text_color = kCaution;
         break;
+    case Stage::ListWarn:
+        out.text = index == 0 ? K2_PSV("Start anyway") : K2_PSV("Cancel");
+        if (index == 0) out.text_color = kCaution;
+        break;
     case Stage::Resume:
         if (index == 0) {
             const auto c = counts(s_.runner_);
@@ -2416,7 +2486,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
 // two lines; the PD block shows the line that was opened); any other unit, and every other list, has no header and the list takes the whole body.
 void ChargerTestPage::paint_list() {
     if (!laid_) {
-        int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : kit::kBodyY;
+        int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : (s_.stage_ == Stage::Refuse || s_.stage_ == Stage::ListWarn) ? runlay::kRefuseRowsY : kit::kBodyY;
         hdr_n_ = 0;
         if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 && static_cast<size_t>(results_row_) < line_n_) {
             size_t first = static_cast<size_t>(results_row_);
@@ -2450,9 +2520,17 @@ void ChargerTestPage::paint_warning() {
     if (!laid_) {
         const Surface &c = ctx_.content;
         if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 44 + 1200, true)) return;
-        kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("Cable connected"));
-        gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, K2_PSV("the spoof won't reach"), kText, kBg);
-        gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, K2_PSV("the charger."), kText, kBg);
+        if (s_.stage_ == Stage::ListWarn) {   // what the charger lists now against the card's last run: power, then the first changed PDO
+            static_assert(report_card::kWarnChars * kSmallAdvPx + 6 <= 208, "a warning line is wider than the body");
+            char head[report_card::kWarnChars + 1], pair[report_card::kWarnChars + 1];
+            kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("List changed"));
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, std::string_view(head, report_card::warn_head(s_.warn_, head, sizeof head)), kText, kBg);
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, std::string_view(pair, report_card::warn_pair(s_.warn_, pair, sizeof pair)), kText, kBg);
+        } else {
+            kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("Cable connected"));
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, K2_PSV("the spoof won't reach"), kText, kBg);
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, K2_PSV("the charger."), kText, kBg);
+        }
         ctx_.rows.init(c, runlay::kRefuseRowsY, &ChargerTestPage::row_fn, this);
         ctx_.rows.restart();
         ctx_.rows.invalidate();
@@ -3559,7 +3637,7 @@ void ChargerTestPage::update(uint32_t now) {
     }
     switch (s_.stage_) {
     case Stage::Review: paint_review(); break;
-    case Stage::Refuse: paint_warning(); break;
+    case Stage::Refuse: case Stage::ListWarn: paint_warning(); break;
     case Stage::Waiting: paint_waiting(now); break;
     case Stage::Running: paint_running(now); break;
     case Stage::Results: paint_results(); break;
@@ -3587,7 +3665,7 @@ bool ChargerTestPage::on_event(Event e) {
     const bool toggle_group = long_ok && s_.stage_ == Stage::Group;
     if (e.press != Press::Short && !open_group && !toggle_group && !(e.press == Press::Long && e.button == Button::Back)) return false;
     // A long BACK stops first (a run, a resume offer, an armed START, the wait); with nothing to stop it goes to the Meter (the Ui).
-    if (e.press == Press::Long && e.button == Button::Back && s_.stage_ != Stage::Resume && s_.stage_ != Stage::Waiting && !s_.runner_.busy() &&
+    if (e.press == Press::Long && e.button == Button::Back && s_.stage_ != Stage::Resume && s_.stage_ != Stage::Waiting && s_.stage_ != Stage::ListWarn && !s_.runner_.busy() &&
         !s_.confirming_)
         return false;
     if (open_group) {
@@ -3720,6 +3798,10 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             confirmed_start();
         }
         break;
+    case Stage::ListWarn:
+        if (s_.selection_ == 0) { s_.list_ok_ = true; s_.launch(); }   // Start anyway: the preflight again on the reading now, then the run
+        else s_.list_abort();                                            // Cancel
+        break;
     case Stage::Changes: set_stage(Stage::Results, delta_row()); break;
     case Stage::Results:
         if (s_.selection_ >= delta_row()) {
@@ -3775,6 +3857,7 @@ Strip ChargerTestPage::labels() const {
         case Stage::Cable: ok = sl::Pick; break;
         case Stage::Review: ok = s_.confirming_ ? sl::Confirm : sl::Start; break;
         case Stage::Refuse: ok = sl::Start; break;
+        case Stage::ListWarn: ok = s_.selection_ == 0 ? sl::Start : sl::Cancel; break;
         case Stage::Waiting: break;   // BACK reads Stop
         case Stage::Results:
             ok = s_.selection_ >= delta_row() ? (s_.card_no_ != 0 ? sl::DiffShare : sl::Diff)

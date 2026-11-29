@@ -84,7 +84,7 @@ var K2Proto = (function () {
                          "pd3.0-revision", "pd3.1-revision", "pd3.2-revision", "epr-avs", "qc2b", "qc3b"];
   var TEST_ALGORITHM_GROUPS = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2];
   var TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", "results", "steps", "detail",
-                     "resume", "changes", "ask", "refuse", "waiting", "custom"];
+                     "resume", "changes", "ask", "refuse", "waiting", "custom", "listwarn"];
   var TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
                      "svooc ceiling", "pd spec"];
   // charger_test::Unit in enum order (the wire value is the index), the device's labels, and kDefaultUnits: the order a run takes
@@ -95,13 +95,14 @@ var K2Proto = (function () {
   // 0x0B req [4, flags] START / [5] CANCEL (remote_proto.hpp kChargerTestStartReq ...): START is the device's own START after its
   // confirmation; the confirm bit is required (NEED_CONFIRM otherwise), ALL_TESTS picks the "All tests" preset (clear = keep the
   // draft selection). CANCEL is the device's BACK; CT_STOPPED names what it stopped (ChargerTestSession::Stopped).
-  var CT_START_REQ = 4, CT_CANCEL_REQ = 5, CT_START_CONFIRM = 1, CT_START_ALL_TESTS = 2;
+  var CT_START_REQ = 4, CT_CANCEL_REQ = 5, CT_START_CONFIRM = 1, CT_START_ALL_TESTS = 2;   // bit 2 is retired (was any-list), never reused
   var CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"];
   var CT_CABLE_KINDS = ["off", "builtin", "saved"];   // ctcable::Kind
   // The built-in cables the START dialog lists (k2_remote.py DIALOG_BUILTINS / BUILTIN_LABELS).
   var CT_BUILTINS = [{ id: 1, label: "EPR 50V 5A" }, { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" }];
   // raguard::kRefusalText (include/k2/pd/ra_guard.hpp): the Refuse stage after START with a spoofed cable through a cable.
   var CT_GUARD_REFUSAL = "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
+  var CT_LIST_WARNING = "the charger lists other PDOs than its card's last run (another device on the other port may take power); the K2's screen names the change";
   var CT_START_FOLLOW_MS = 45000, CT_START_POLL_MS = 500;
   var TEST_RESULTS = ["pending", "running", "pass", "fail", "skip"];
   var TEST_REASONS = ["none", "disabled", "not advertised", "over voltage cap", "not implemented", "confirm no load",
@@ -1734,7 +1735,7 @@ var K2Proto = (function () {
   // The step of programmable classes 0..2 per kind (plan.hpp pps[3] / avs[3]); class 3 is the slams.
   var PDSPEC_STEPS = { pps: [20, 100, 500], avs: [100, 500, 1000] };
   var PDSPEC_PS_BITS = [[1, "Not_Supported"], [2, "no answer"], [4, "voltage"], [8, "current"], [16, "OMF"], [32, "flags"]];   // pdspec::kPs*
-  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20
+  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20 (bit 2 is retired, never reused)
   // key, label, kind, unit, weight, inferred: kDefs of result.hpp (wire order; PSC1 blobs carry the first 21)
   var PDSPEC_CHECKS = [
     ["accept_time", "Accept", "max", "us", 1], ["ps_rdy_time", "PS_RDY time", "max", "us", 2], ["src_start", "VBUS start", "min", "us", 1],
@@ -1827,7 +1828,7 @@ var K2Proto = (function () {
   function decodePdSpecStatus(p) {
     need(p, 17, "pd spec status");
     var fams = PDSPEC_FAMILIES.filter(function (f, i) { return p[6] >> i & 1; });
-    return { state: p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
+    return { state: p[10] & 4 && p[0] === 0 ? "listwarn" : p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
              family: pdSpecName(PDSPEC_FAMILIES, p[3]), item: p[4], items: p[5], families: p[6], families_text: fams.join(", ") || "none",
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
@@ -2114,7 +2115,8 @@ var K2Proto = (function () {
   }
   K2Remote.prototype.pdSpecStatus = async function () { return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, [0])).payload); };
   // Steps the charger through its levels, Hard Resets it and detaches it (no load, inside the PD rules): it needs `confirm`. full20 sweeps
-  // the PPS 20 mV class over the whole APDO window (else three 10-step windows).
+  // the PPS 20 mV class over the whole APDO window (else three 10-step windows). A charger whose list differs from its
+  // card's last run holds the START (the status state reads "listwarn" until it is stopped); a second START goes past it.
   // families: a unit mask (0x3F at most, bit 15 clear: every caps family runs) or the family mask with bit 15 (0x9FFF = all); cable: the pick
   // byte (0 = EPR, 1 off, 2 3 A, 3 5 A, 4 EPR, 16 + n vendor n, 64 + n saved n), which with a wide mask uses the five byte form.
   K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable) {
@@ -2555,11 +2557,12 @@ var K2Proto = (function () {
 
   // One look at the K2 while an accepted START settles (status and view may be null: a read the K2 did not answer).
   // outcome null = keep looking; "started" = the run id went up; "guard" = the Ra guard's Refuse stage (send CANCEL, as BACK
-  // would); "refused" = back on Review after the confirmation or the wait, run id unchanged (status.reason and the footer say why).
+  // would); "listwarn" = the caps differ from the card's last list (the run goes on after a second START); "refused" = back on Review after the confirmation or the wait, run id unchanged (status.reason and the footer say why).
   function ctStartStep(beforeRunId, status, view, moved) {
     if (status && status.run_id !== beforeRunId) return { moved: moved, outcome: "started" };
     if (!view) return { moved: moved, outcome: null };
     if (view.stage === "refuse") return { moved: moved, outcome: "guard" };
+    if (view.stage === "listwarn") return { moved: moved, outcome: "listwarn" };
     if (view.stage === "waiting" || (view.stage === "review" && view.confirming)) return { moved: true, outcome: null };
     if (view.stage === "review" && moved) return { moved: moved, outcome: "refused" };
     return { moved: moved, outcome: null };
@@ -2568,7 +2571,7 @@ var K2Proto = (function () {
   // Units and cable first (when given), then START, then follow the K2's own stages until a run starts or the K2 refuses.
   // Never throws for a refusal: { started: true, run_id, previous_run_id } or { started: false, stage, refusal, ... }.
   // o: { units: [names] | [] (default order) | undefined (leave), cable: { kind, seq } | undefined, allTests, confirm,
-  //      sleep(ms), onStep({ view, status, waited_ms }) }.
+  //      sleep(ms), onStep({ view, status, waited_ms }), onListWarning(text) }: a "list changed" warning is reported once, then START is sent again.
   K2Remote.prototype.chargerTestRun = async function (o) {
     o = o || {};
     var self = this, sleep = o.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
@@ -2582,7 +2585,7 @@ var K2Proto = (function () {
     var r = await this.chargerTestStart({ confirm: o.confirm, allTests: o.allTests });
     if (!r.accepted)
       return { started: false, stage: r.busy ? "busy" : "preflight", refusal: r.refusal, refusal_mv: r.refusal_mv, run_id: before };
-    var waited = 0, moved = false;
+    var waited = 0, moved = false, warned = false;
     while (waited < CT_START_FOLLOW_MS) {
       await sleep(CT_START_POLL_MS);
       waited += CT_START_POLL_MS;
@@ -2591,10 +2594,16 @@ var K2Proto = (function () {
       if (o.onStep) o.onStep({ view: view, status: st, waited_ms: waited });
       var s = ctStartStep(before, st, view, moved);
       moved = s.moved;
-      if (s.outcome === "started") return { started: true, run_id: st.run_id, previous_run_id: before };
+      if (s.outcome === "started") return { started: true, run_id: st.run_id, previous_run_id: before, list_warning: warned ? CT_LIST_WARNING : null };
       if (s.outcome === "guard") {
         await this.chargerTestCancel();
         return { started: false, stage: "guard", refusal: CT_GUARD_REFUSAL, run_id: before };
+      }
+      if (s.outcome === "listwarn" && !warned) {   // say so, then START again: the confirmed START goes past the warning
+        warned = true;
+        if (o.onListWarning) o.onListWarning(CT_LIST_WARNING);
+        await this.chargerTestStart({ confirm: o.confirm, allTests: o.allTests });
+        continue;
       }
       if (s.outcome === "refused") {
         var last = await soft(function () { return self.chargerTest("status", { now: false }); });
@@ -2814,7 +2823,7 @@ var K2Proto = (function () {
     decodeChargerTest: decodeChargerTest, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
-    CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL,
+    CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL, CT_LIST_WARNING: CT_LIST_WARNING,
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,

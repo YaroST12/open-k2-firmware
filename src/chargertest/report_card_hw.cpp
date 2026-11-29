@@ -51,6 +51,12 @@ void poll(bool may_write) {
     if (!may_write || !g_ready) return;
     if (g_full && !fs::instance().keeps_floor()) return;
     K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
+    if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
+        const Err t = g_store.flush_tag();
+        K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
+        if (t == Err::Ok) ++g_gen;
+        return;
+    }
     if (!g_store.staged()) { g_full = false; return; }
     const Err e = g_store.merge();
     g_full = e == Err::Full;
@@ -65,6 +71,26 @@ std::size_t list(std::span<Card> out) {
 std::size_t numbers(std::span<std::uint16_t> out) {
     K2_CARD_LEASE("card.numbers", 0);   // k2-plain: scratch owner tag
     return g_store.numbers(out);
+}
+std::size_t all_numbers(std::span<std::uint16_t> out) {
+    K2_CARD_LEASE("card.all", 0);   // k2-plain: scratch owner tag
+    return g_store.all_numbers(out);
+}
+bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) {
+    K2_CARD_LEASE("card.listof", false);   // k2-plain: scratch owner tag
+    return g_store.list_of(card_no, sid, t);
+}
+std::size_t group(std::uint16_t card_no, std::span<std::uint16_t> out) {
+    K2_CARD_LEASE("card.group", 0);   // k2-plain: scratch owner tag
+    return g_store.group(card_no, out);
+}
+bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) {
+    K2_CARD_LEASE("card.lastlist", false);   // k2-plain: scratch owner tag
+    return g_store.last_list(sid, cls, t);
+}
+bool similar_list(const ListTag& now, std::uint8_t cls, ListTag& t) {
+    K2_CARD_LEASE("card.similar", false);   // k2-plain: scratch owner tag
+    return g_store.similar_list(now, cls, t);
 }
 std::uint32_t generation() { return g_gen; }
 bool find(std::uint32_t fp, Card& c) {

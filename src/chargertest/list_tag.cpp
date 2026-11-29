@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+#include "k2/chargertest/list_tag.hpp"
+
+#include <algorithm>
+
+#include "k2/core/strpack.hpp"
+
+namespace k2::report_card {
+
+namespace {
+constexpr std::uint32_t fnv(std::uint32_t h, std::uint8_t b) { return (h ^ b) * 16777619u; }
+constexpr std::uint32_t fnv32(std::uint32_t h, std::uint32_t v) {
+    for (unsigned i = 0; i < 4; ++i) h = fnv(h, std::uint8_t(v >> (8 * i)));
+    return h;
+}
+void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
+void put32le(std::uint8_t* p, std::uint32_t v) { for (unsigned i = 0; i < 4; ++i) p[i] = std::uint8_t(v >> (8 * i)); }
+std::uint32_t get32le(const std::uint8_t* p) { return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24; }
+
+struct Out {
+    char* p; std::size_t cap, n = 0;
+    void ch(char c) { if (n + 1 < cap) p[n++] = c; }
+    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }   // plain or K2_P
+    void u(std::uint32_t v) { char t[10]; unsigned k = 0; do { t[k++] = char('0' + v % 10); v /= 10; } while (v); while (k) ch(t[--k]); }
+    // v / div with the fraction (up to two digits) trimmed: 3000 mA -> 3, 3250 -> 3.25
+    void frac(std::uint32_t v, std::uint32_t div) {
+        u(v / div);
+        std::uint32_t f = v % div * 100 / div;
+        if (f == 0) return;
+        ch('.'); ch(char('0' + f / 10));
+        if (f % 10) ch(char('0' + f % 10));
+    }
+    void end() { p[n < cap ? n : cap - 1] = 0; }
+};
+}  // namespace
+
+std::uint32_t normalise(std::uint32_t raw) {
+    switch (raw >> 30) {
+    case 0: {   // Fixed: the flags and the peak-current bits (29..20) go, the current stays within 3 A
+        std::uint32_t ma10 = std::min<std::uint32_t>(raw & 0x3FFu, kClampMa / 10);
+        return (raw & ~(0x3FFu << 20) & ~0x3FFu) | ma10;
+    }
+    case 3:
+        switch ((raw >> 28) & 3) {
+        case 0: {   // SPR PPS: power-limited bit and the reserved bits out, current within 3 A
+            std::uint32_t ma50 = std::min<std::uint32_t>(raw & 0x7Fu, kClampMa / 50);
+            return (raw & ~(0x7u << 25) & ~0x7Fu) | ma50;
+        }
+        case 2: {   // SPR AVS: both current fields within 3 A, the peak-current bits out
+            std::uint32_t lo = std::min<std::uint32_t>(raw & 0x3FFu, kClampMa / 10), hi = std::min<std::uint32_t>((raw >> 10) & 0x3FFu, kClampMa / 10);
+            return (raw & ~(0xFFu << 20) & ~0xFFFFFu) | (hi << 10) | lo;
+        }
+        default: return raw;   // EPR AVS: as listed
+        }
+    default: return raw;
+    }
+}
+
+bool ListTag::same_list(const ListTag& o) const {
+    if (n != o.n) return false;
+    for (unsigned i = 0; i < n; ++i)
+        if (pdo[i] != o.pdo[i]) return false;
+    return true;
+}
+
+// A PDO word without its current / power field: the voltage shape the list is recognised by.
+static std::uint32_t shape(std::uint32_t w) {
+    switch (w >> 30) {
+    case 3:
+        switch ((w >> 28) & 3) {
+        case 0: return w & ~0x7Fu;
+        case 2: return w & ~0xFFFFFu;
+        case 1: return w & ~0xFFu;
+        default: return w;
+        }
+    default: return w & ~0x3FFu;
+    }
+}
+
+bool ListTag::similar(const ListTag& o) const {
+    const ListTag& s = n <= o.n ? *this : o;   // the shorter list's shapes all stand in the longer one
+    const ListTag& l = n <= o.n ? o : *this;
+    if (s.n < 2) return false;
+    for (unsigned i = 0; i < s.n; ++i) {
+        bool hit = false;
+        for (unsigned k = 0; k < l.n && !hit; ++k) hit = shape(s.pdo[i]) == shape(l.pdo[k]);
+        if (!hit) return false;
+    }
+    return true;
+}
+
+ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
+    ListTag t;
+    t.n = std::uint8_t(std::min<std::size_t>({n, pdos.size(), t.pdo.size()}));
+    t.cls = cls;
+    std::uint32_t mw = 0;
+    for (unsigned i = 0; i < t.n; ++i) {
+        t.pdo[i] = normalise(pdos[i].raw);
+        mw = std::max(mw, pdos[i].max_mw);
+    }
+    t.w = std::uint16_t(std::min<std::uint32_t>((mw + 500) / 1000, 0xFFFFu));
+    return t;
+}
+
+std::uint16_t list_hash(const ListTag& t) {
+    std::uint32_t h = fnv(2166136261u, t.n);
+    for (unsigned i = 0; i < t.n; ++i) h = fnv32(h, t.pdo[i]);
+    return std::uint16_t(h ^ (h >> 16));
+}
+
+std::uint8_t cable_class(const Cable& c) {
+    if (c.flags & kCableSpoofed) {
+        if (c.kind == 2) return kClsXiaomi;
+        if (c.kind == 4) return kClsOnePlus;
+    }
+    return c.max_ma > kClampMa ? kClsFiveA : kClsPlain;
+}
+
+std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak) {
+    if (vid == 0 || vid == 0xFFFF) return 0;
+    std::uint32_t h = fnv32(fnv(2166136261u, 'S'), vid);
+    if (!weak) {
+        if (pid != 0) h = fnv32(h, pid);
+        else if (xid != 0) h = fnv32(fnv(h, 'X'), xid);
+        else return 0;
+    } else {
+        if (pid == 0 || xid == 0) return 0;   // a chip maker's VID alone names no charger
+        h = fnv32(fnv32(h, pid), xid);
+    }
+    return h ? h : 1;
+}
+
+std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out) {
+    const std::size_t len = kSideHead + 4u * t.n;
+    if (out.size() < len) return 0;
+    out[0] = 1; out[1] = t.cls; out[2] = t.n; out[3] = 0;
+    put32le(&out[4], fp);
+    put32le(&out[8], sid);
+    put16(&out[12], t.w);
+    for (unsigned i = 0; i < t.n; ++i) put32le(&out[kSideHead + 4u * i], t.pdo[i]);
+    return len;
+}
+
+bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t) {
+    if (in.size() < kSideHead || in[0] != 1 || in[2] > pd::kMaxPdos || in.size() != kSideHead + 4u * in[2]) return false;
+    t = {};
+    t.cls = in[1]; t.n = in[2];
+    fp = get32le(&in[4]);
+    sid = get32le(&in[8]);
+    t.w = std::uint16_t(in[12] | in[13] << 8);
+    for (unsigned i = 0; i < t.n; ++i) t.pdo[i] = get32le(&in[kSideHead + 4u * i]);
+    return true;
+}
+
+ListDiff diff_lists(const ListTag& last, const ListTag& now) {
+    ListDiff d;
+    for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
+        const std::uint32_t a = i < last.n ? last.pdo[i] : 0, b = i < now.n ? now.pdo[i] : 0;
+        if (a == b) continue;
+        if (d.at < 0) d.at = int(i); else ++d.more;
+    }
+    return d;
+}
+
+std::size_t describe_pdo(std::uint32_t w, char* out, std::size_t cap) {
+    Out o{out, cap};
+    if (w == 0) { if (cap) out[0] = 0; return 0; }
+    switch (w >> 30) {
+    case 0: o.frac(((w >> 10) & 0x3FFu) * 50, 1000); o.str("V "); o.frac((w & 0x3FFu) * 10, 1000); o.ch('A'); break;
+    case 1: o.str("BAT"); break;
+    case 2: o.str("VAR"); break;
+    default:
+        switch ((w >> 28) & 3) {
+        case 0: o.str("PPS "); o.frac(((w >> 8) & 0xFFu) * 100, 1000); o.ch('-'); o.frac(((w >> 17) & 0xFFu) * 100, 1000); o.str("V "); o.frac((w & 0x7Fu) * 50, 1000); o.ch('A'); break;
+        case 2: o.str(K2_P("AVS 15-20V ")); o.frac(((w >> 10) & 0x3FFu) * 10, 1000); o.ch('A'); break;
+        case 1: o.str("EPR "); o.frac(((w >> 8) & 0xFFu) * 100, 1000); o.ch('-'); o.frac(((w >> 17) & 0x1FFu) * 100, 1000); o.str("V "); o.u(w & 0xFFu); o.ch('W'); break;
+        default: o.str("PDO"); break;
+        }
+    }
+    if (cap) o.end();
+    return o.n;
+}
+
+std::uint32_t pdo_mw(std::uint32_t w) {
+    switch (w >> 30) {
+    case 0: return ((w >> 10) & 0x3FFu) * 50 * ((w & 0x3FFu) * 10) / 1000;   // at most 5.2e8: 32-bit
+    case 1: return (w & 0x3FFu) * 250;
+    case 2: return 0;   // variable: no wattage to rank
+    default:
+        switch ((w >> 28) & 3) {
+        case 0: return ((w >> 17) & 0xFFu) * 100 * ((w & 0x7Fu) * 50) / 1000;
+        case 1: return (w & 0xFFu) * 1000;
+        case 2: return ((w >> 10) & 0x3FFu) * 10 * 20000 / 1000;   // SPR AVS: the 15-20 V current at 20 V
+        default: return 0;
+        }
+    }
+}
+
+bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
+    if (last.same_list(now)) return false;
+    w = {};
+    w.last_w = last.w; w.now_w = now.w;
+    // The warning names the changed PDO with the most power (either side of the change), the first at a tie; the rest are counted.
+    int at = -1;
+    std::uint32_t best = 0;
+    unsigned changed = 0;
+    for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
+        const std::uint32_t a = i < last.n ? last.pdo[i] : 0, b = i < now.n ? now.pdo[i] : 0;
+        if (a == b) continue;
+        ++changed;
+        const std::uint32_t mw = std::max(pdo_mw(a), pdo_mw(b));
+        if (at < 0 || mw > best) { at = int(i); best = mw; }
+    }
+    if (at >= 0) {
+        w.last_pdo = unsigned(at) < last.n ? last.pdo[at] : 0;
+        w.now_pdo = unsigned(at) < now.n ? now.pdo[at] : 0;
+        w.more = std::uint8_t(changed - 1);
+    }
+    return true;
+}
+
+std::size_t warn_head(const ListWarn& w, char* out, std::size_t cap) {
+    Out o{out, cap};
+    if (w.last_w != w.now_w) { o.u(w.now_w); o.str(K2_P("W now, ")); o.u(w.last_w); o.str(K2_P("W last time")); }
+    else o.str(K2_P("List differs from last"));
+    if (cap) o.end();
+    return o.n;
+}
+
+std::size_t warn_pair(const ListWarn& w, char* out, std::size_t cap) {
+    char a[28], b[28];
+    const std::size_t la = describe_pdo(w.last_pdo, a, sizeof a), lb = describe_pdo(w.now_pdo, b, sizeof b);
+    const char* const none = "none";
+    const std::size_t pair = (la ? la : 4) + 4 + (lb ? lb : 4);
+    Out o{out, cap};
+    if (pair <= kWarnChars) { o.str(la ? a : none); o.str(" -> "); o.str(lb ? b : none); }
+    else o.str(lb ? b : none);
+    if (w.more && o.n + 3 + (w.more > 9) <= kWarnChars) { o.str(" +"); o.u(w.more); }
+    if (cap) o.end();
+    return o.n;
+}
+
+}  // namespace k2::report_card

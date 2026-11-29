@@ -6,6 +6,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <span>
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
@@ -95,7 +96,10 @@ unsigned cards_wrap(std::string_view text, unsigned cells, std::string_view *lin
 // The sheet of the PD fixed / legacy group `idx` (range = false) or of the PPS / AVS range `idx`.
 void cards_sheet(const report_card::Card &c, bool range, unsigned idx, CardSheet &out);
 // The Notes sheet: Handover, the QC4+/QC5 label, the OPPO and SCP notes and `mi` (the Xiaomi fact), those the card has.
-void cards_notes_sheet(const report_card::Card &c, std::string_view mi, CardSheet &out);
+void cards_notes_sheet(const report_card::Card &c, std::string_view mi, CardSheet &out, std::string_view lists = {});
+// The "Lists" fact: the largest power of each list of the charger's card group, the most first ("65W 45W"). Empty for a group of one:
+// a charger that always lists the same PDOs has nothing to note. `w` holds the group's powers (unsorted), at most report_card::kMaxLists.
+void cards_lists_text(std::span<const uint16_t> w, StrBuf<32> &out);
 
 // ---- the open card's verdict grid (host-tested) --------------------------------------------------------------------------
 // The card's results as the charger test's Results grid draws them (kit::ResultGrid, the tone table of report_card::tone through
@@ -126,9 +130,9 @@ struct CardGrid {
     int last_line(int unit) const;
 };
 // `mi`: the card has a Xiaomi fact (a Notes line). `width`: the grid's surface width (the cells' room).
-void cards_grid(const report_card::Card &c, bool mi, int16_t width, CardGrid &out);
+void cards_grid(const report_card::Card &c, bool mi, int16_t width, CardGrid &out, bool lists = false);
 // The cells of unit `u`; returns their count.
-int cards_unit_cells(const report_card::Card &c, bool mi, int u, int16_t width, UnitCells &out);
+int cards_unit_cells(const report_card::Card &c, bool mi, int u, int16_t width, UnitCells &out, bool lists = false);
 // The label strip word of unit `u` ("PD", "PPS", "QC2", "Notes").
 std::string_view cards_unit_label(const report_card::Card &c, int u);
 
@@ -170,6 +174,7 @@ private:
     std::array<std::uint16_t, report_card::kMaxCards> nums_{};
     report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     StrBuf<32> mi_;                 // the open card's Xiaomi fact (cards_mi_text), empty when its block has no Xiaomi section
+    StrBuf<32> lists_;              // the open card's lists (cards_lists_text), empty for a charger with one list
     void load_cur();
     void share_cur();
     int n_ = 0;

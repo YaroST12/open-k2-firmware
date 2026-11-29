@@ -507,7 +507,9 @@ static void test_cards() {
     check_bytes(r, kRspHeader, {0xC4, 0x33});
     CHECK_EQ(run(f, request(0x62, 2, {0, 0}), r), 1);                   // list from offset 0
     check_header(r, 0x62, 2, Status::Ok, 2);
-    CHECK_EQ(run(f, request(0x62, 2, {0, 0, 0}), r), 1);
+    CHECK_EQ(run(f, request(0x62, 2, {0, 0, 1}), r), 1);                // flags: every list of a charger
+    check_header(r, 0x62, 2, Status::Ok, 2);
+    CHECK_EQ(run(f, request(0x62, 2, {0, 0, 1, 0}), r), 1);
     check_header(r, 0x62, 2, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x62, 3, {1, 3, 0, 2}), r), 1);             // get card 3, chunk 2
     check_header(r, 0x62, 3, Status::Ok, 2);
@@ -1932,6 +1934,12 @@ static void test_pd_spec() {
     check_header(r, 0x5A, 15, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x5A, 16, {1, 0, kPdFlagConfirm, 0}), r), 1);
     check_header(r, 0x5A, 16, Status::BadLength, 0);
+    CHECK_EQ(f.pc_starts.size(), size_t(6));
+    // flag bit 2 (the retired any-list override) is unknown now, as is the next bit: BadArg, no START reaches the backend
+    CHECK_EQ(run(f, request(0x5A, 17, {1, 0x02, uint8_t(kPdFlagConfirm | 0x04)}), r), 1);
+    check_header(r, 0x5A, 17, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x5A, 18, {1, 0, uint8_t(kPdFlagConfirm | 0x08)}), r), 1);
+    check_header(r, 0x5A, 18, Status::BadArg, 0);
     CHECK_EQ(f.pc_starts.size(), size_t(6));
     // stop reaches the backend even while the ports are busy
     f.ports_busy_value = true;
@@ -3503,7 +3511,7 @@ static void test_charger_test_start_cancel_wire() {
     CHECK_EQ(run(f, request(0x0B, 1, {4}), r), 1); check_header(r, 0x0B, 1, Status::NeedConfirm, 0);
     CHECK_EQ(run(f, request(0x0B, 2, {4, 0}), r), 1); check_header(r, 0x0B, 2, Status::NeedConfirm, 0);
     CHECK_EQ(run(f, request(0x0B, 3, {4, 2}), r), 1); check_header(r, 0x0B, 3, Status::NeedConfirm, 0);
-    CHECK_EQ(run(f, request(0x0B, 4, {4, 5}), r), 1); check_header(r, 0x0B, 4, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x0B, 4, {4, 9}), r), 1); check_header(r, 0x0B, 4, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x0B, 5, {4, 1, 0}), r), 1); check_header(r, 0x0B, 5, Status::BadLength, 0);
     CHECK_EQ(f.calls, calls); CHECK_EQ(f.ct_starts, 0);
     // accepted: [result 0, reason 0, refusal_mv 0]; the flags reach the backend as sent (bit 1 = the "All tests" preset)
@@ -3512,6 +3520,9 @@ static void test_charger_test_start_cancel_wire() {
     CHECK_EQ(f.ct_starts, 1); CHECK_EQ(f.ct_start_flags, kCtStartConfirm);
     CHECK_EQ(run(f, request(0x0B, 7, {4, kCtStartConfirm | kCtStartAllTests}), r), 1);
     CHECK_EQ(f.ct_start_flags, 3);
+    const int starts = f.ct_starts;
+    CHECK_EQ(run(f, request(0x0B, 9, {4, kCtStartConfirm | 4}), r), 1);   // bit 2 is retired (was any-list): BadArg, never reaches the backend
+    check_header(r, 0x0B, 9, Status::BadArg, 0); CHECK_EQ(f.ct_starts, starts);
     // refused at once (the preflight): result 1, the charger_test::Reason and the VBUS behind it
     f.ct_start_reply = {Status::Ok, kCtStartRefused, 5, 0x1234};
     CHECK_EQ(run(f, request(0x0B, 8, {4, 1}), r), 1);
@@ -4049,7 +4060,22 @@ static void test_pd_trigger_observed_contract() {
     CHECK_EQ(out[25] | out[26] << 8, 3000);
 }
 
+// Cards TAG is a read: [6, no u16] exactly, never a write.
+static void test_cards_tag_request() {
+    bool w = true;
+    const uint8_t ok[] = {k2::remote::kCardsTag, 3, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(ok, w)), int(k2::remote::Status::Ok));
+    CHECK_EQ(w, false);
+    const uint8_t shorter[] = {k2::remote::kCardsTag, 3};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(shorter, w)), int(k2::remote::Status::BadLength));
+    const uint8_t longer[] = {k2::remote::kCardsTag, 3, 0, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(longer, w)), int(k2::remote::Status::BadLength));
+    const uint8_t unknown[] = {7, 3, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(unknown, w)), int(k2::remote::Status::BadArg));
+}
+
 int main() {
+    test_cards_tag_request();
     test_pd_trigger_observed_contract();
     test_lease_arms_only_for_what_was_raised();
     test_lease_wire();

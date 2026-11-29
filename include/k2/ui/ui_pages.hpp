@@ -17,6 +17,7 @@
 #include "k2/ui/home_model.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/rail_title.hpp"
+#include "k2/chargertest/list_tag.hpp"
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/result_layout.hpp"
 #include "k2/ui/result_grid_row.hpp"
@@ -309,6 +310,13 @@ class ChargerTestPage;
 // already read; fp 0 = no PD source caps). `mfr` (>= 13 bytes, optional) gets the Manufacturer_Info text the card's auto name uses.
 // Defined in ui_charger_test.cpp: the charger test's run start and the PD Spec tool's card section share it.
 report_card::Identity live_card_identity(std::span<char> mfr = {});
+// The charger's stable id (report_card::stable_id) from the vendor ids a probe read and the Source_Cap_Extended XID of this attach: 0 = not known.
+std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid);
+// The list the link holds now (the sources' PDOs as a card compares them), seen through cable class `cls`.
+report_card::ListTag live_list(std::uint8_t cls);
+// True when the charger the link holds (a decoded identity) lists other PDOs than its card's last list of cable class `cls`; `w` then says how.
+// The charger test's START and the PD Spec tool's START both warn on it.
+bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w);
 
 // The charger test, resident half: the runner, the options, the wizard stage and cursor, the journal, the Ra guard, the
 // identity a run presents and the results of the last run. It lives in Ui for as long as the K2 runs, so a run keeps going
@@ -330,7 +338,7 @@ public:
     // 1 Start, skip spoof (this run without the identity; the stored pick stays). BACK returns to Review.
     // Waiting = START's wait for the charger after the Rd went on (VBUS, then the caps): driven by poll(), never blocks;
     // BACK or OK cancels it.
-    enum class Stage : uint8_t { Algorithms, Group, Cable, Identity, Review, Running, Results, Steps, Detail, Resume, Changes, Ask, Refuse, Waiting, Custom };
+    enum class Stage : uint8_t { Algorithms, Group, Cable, Identity, Review, Running, Results, Steps, Detail, Resume, Changes, Ask, Refuse, Waiting, Custom, ListWarn };   // ListWarn: START's last stage, after the caps are in (the charger lists other PDOs than its card's last run)
     using Proposal = std::array<uint32_t, pd::kMaxPdos + 24>;
     explicit ChargerTestSession(UiContext& c) : ctx_(c), runner_(*this) {
 #ifndef __arm__
@@ -363,8 +371,9 @@ public:
         uint16_t refusal_mv = 0;                                    // ... and the VBUS it read
     };
     // A run, the wait, a resume or a remote START already holds the session: a START now is Busy and changes nothing.
-    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || resume_pending_ || remote_confirm_; }
-    RemoteStart remote_start(bool all_tests);
+    bool list_warning() const { return stage_ == Stage::ListWarn; }
+    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || resume_pending_ || remote_confirm_; }
+    RemoteStart remote_start(bool all_tests);   // a START that finds the list warning up goes past it (the remote's confirmation of the warning)
     // The device's own stop (BACK on the page, the remote CANCEL), in BACK's order: what it did. The values are the remote's
     // kCtStop* bytes.
     enum class Stopped : uint8_t { Nothing, Run, Wait, Confirmation, Refusal, Resume };
@@ -454,7 +463,10 @@ private:
     void open_confirmation();      // the first START press: the preview and the confirm window; nothing is touched
     void confirmed_start();        // the second START press: the Ra guard for an identity, then apply_cable() and press_start()
     [[gnu::noinline]] void press_start();            // after the identity is settled: Rd and the wait as the last stage, then launch()
-    void launch();                 // the preflight on the final reading, then begin_run() (or start_failed)
+    void launch();                 // the preflight on the final reading, then the list check (ListWarn), then begin_run() (or start_failed)
+    [[gnu::noinline]] bool list_changed();           // the offered list differs from the known charger's last list of this cable class (warn_ filled)
+    uint8_t provisional_cls() const;                 // the cable class the card will most likely carry (the final one is known at the save)
+    void list_abort();             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
     void start_failed(const char* why);              // passive again on Review, the reason on the footer
     void start_failed(charger_test::Reason, const char* busy, int vbus_mv);   // refused START: log line + recorded reason + footer words
     bool confirm_live() const;     // the confirm window is open, unexpired and still describes this proposal
@@ -521,6 +533,7 @@ private:
     const char* fc_words_ K2_BSS_INIT(nullptr);    // the footer words of the handshake the last start() opened (null: that protocol has none)
     charger_test::Runner runner_;
     report_card::Identity card_id_ K2_BSS_ZERO;
+    report_card::ListTag list_ K2_BSS_ZERO;   // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
     // The live inputs of the Results grid that are not part of the runner's stored result: the Xiaomi SVID seen on the wire, the
     // Mi auth state and the monitor ceiling. Frozen when the run ends (freeze_facts), so the grid built on every later entry of
     // Results is the one of the run, whatever the charger does afterwards (an unplugged source must not change its rows).
@@ -627,6 +640,8 @@ private:
     uint16_t oppo_seen_ K2_BSS_INIT(0);             // unanswered OPPO cable challenges of the closed OPPO windows (this run)
     uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
     bool confirming_ K2_BSS_INIT(false);
+    report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
+    bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
     // The planned re-attach (rdintent::plan_reattach): a self-powered START with a 6 A identity against a source whose offer the

@@ -69,13 +69,18 @@
              retry_ms: 0, stall: { cmd: null, silent: 0 }, cmds: [] };
   };
   R.pdSpecStatus = async function () { return clone(F.spec); };
-  R.pdSpecStart = async function (mask, confirm, full20) {
+  // F.specHold: the charger's list differs from its card's last run: the first START is held (state "listwarn"), a second one goes past it
+  R.pdSpecStart = async function (mask, confirm, full20, cable) {
     if (!confirm) throw new RangeError("confirm the spec check");
     F.sent.push({ call: "pdSpecStart", mask: mask, confirm: !!confirm, full20: !!full20 });
-    F.spec.state = "running"; F.spec.families = mask;
+    F.spec.state = F.specHold && F.spec.state !== "listwarn" ? "listwarn" : "running"; F.spec.families = mask;
     return clone(F.spec);
   };
-  R.pdSpecStop = async function () { F.sent.push({ call: "pdSpecStop" }); F.spec.state = "finished"; F.spec.stop = "user"; return clone(F.spec); };
+  R.pdSpecStop = async function () {
+    F.sent.push({ call: "pdSpecStop" });
+    if (F.spec.state === "listwarn") { F.spec.state = "idle"; return clone(F.spec); }
+    F.spec.state = "finished"; F.spec.stop = "user"; return clone(F.spec);
+  };
   R.emarker = async function () {
     return { valid: true, vendor: "FakeCo", vid: 0x1111, pid: 0x2222, speed: "USB 3.2 Gen 2", max_voltage_v: 20, max_current_a: 5, max_power_w: 100,
              active: false, xid: 0, hw_rev: 1, fw_rev: 2, detail: null, num_vdos: 2, vdos: [1, 2] };

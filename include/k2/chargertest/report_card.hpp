@@ -97,11 +97,15 @@ inline constexpr unsigned kMaxUfcs = 4;
 // Card verdict of one protocol group: None = the group was not part of the run.
 enum class GV : uint8_t { None, Pass, Fail, Skip };
 
+struct ListTag;   // k2/chargertest/list_tag.hpp
+
 struct Identity {
     uint32_t fp = 0;   // 0 = unknown
     uint16_t vid = 0, pid = 0;
     uint8_t pdp_w = 0;   // rated power of the source in watts (Source_Cap_Extended PDP, else the largest PDO); 0 = unknown
     uint32_t fp_alt = 0; // not stored, not compared: fp of the same list with the volatile PDO0 DRD bit toggled (the second way to find the card); 0 = none
+    uint32_t sid = 0;    // not stored, not compared: the stable charger id (list_tag.hpp stable_id): the lists of one charger are one card; 0 = unknown
+    const ListTag* list = nullptr;   // not stored, not compared: the list this run saw, with its cable class (the caller's; used while saving)
     bool operator==(const Identity& o) const { return fp == o.fp && vid == o.vid && pid == o.pid && pdp_w == o.pdp_w; }
 };
 struct Context {

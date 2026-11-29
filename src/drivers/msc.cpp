@@ -99,7 +99,7 @@ void load_store() {
     const unsigned n = storage::lib_list(seqs);
     g_drive->set_cables(std::span<const std::uint16_t>(seqs.data(), n));
     g_card_gen = report_card::hw::generation();
-    g_drive->set_cards(static_cast<unsigned>(report_card::hw::numbers(g_cards)));
+    g_drive->set_cards(static_cast<unsigned>(report_card::hw::all_numbers(g_cards)));
 }
 
 }  // namespace

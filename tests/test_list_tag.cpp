@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The PDO list tag of a report card (k2/chargertest/list_tag.hpp): normalising, the list hash, cable classes, the stable id,
+// the sidecar codec and the change text.
+#include <cstring>
+#include <string>
+
+#include "k2/chargertest/list_tag.hpp"
+#include "test_util.h"
+
+using namespace k2;
+namespace rc = k2::report_card;
+
+static std::uint32_t fixed(unsigned mv, unsigned ma, std::uint32_t flags = 0) { return flags | (mv / 50) << 10 | (ma / 10); }
+static std::uint32_t pps(unsigned lo_mv, unsigned hi_mv, unsigned ma, bool limited = false) {
+    return 0xC0000000u | (limited ? 1u << 27 : 0) | (hi_mv / 100) << 17 | (lo_mv / 100) << 8 | ma / 50;
+}
+static std::uint32_t avs(unsigned ma_hi, unsigned ma_lo) { return 0xC0000000u | 2u << 28 | (ma_hi / 10) << 10 | ma_lo / 10; }
+static std::uint32_t epr(unsigned lo_mv, unsigned hi_mv, unsigned w) { return 0xC0000000u | 1u << 28 | (hi_mv / 100) << 17 | (lo_mv / 100) << 8 | w; }
+
+static rc::ListTag list(std::initializer_list<std::uint32_t> raw, std::uint32_t mw = 65000, std::uint8_t cls = 0) {
+    pd::Pdo p[pd::kMaxPdos];
+    unsigned n = 0;
+    for (auto r : raw) p[n++].raw = r;
+    p[0].max_mw = mw;
+    return rc::make_list({p, n}, n, cls);
+}
+
+static void test_normalise_masks_flags_and_clamps_current() {
+    CHECK_EQ(rc::normalise(fixed(20000, 3000)), fixed(20000, 3000));
+    CHECK_EQ(rc::normalise(fixed(20000, 3250)), fixed(20000, 3000));           // a cable lifts 3 A to 3.25 A: the same list
+    CHECK_EQ(rc::normalise(fixed(20000, 5000)), fixed(20000, 3000));
+    CHECK_EQ(rc::normalise(fixed(20000, 2250)), fixed(20000, 2250));           // a power-sharing drop stays visible
+    CHECK_EQ(rc::normalise(fixed(5000, 3000, 0x3FFu << 20)), fixed(5000, 3000));   // PDO0 flags (DRD, DRP, peak current) out
+    CHECK_EQ(rc::normalise(pps(3300, 21000, 4500)), pps(3300, 21000, 3000));
+    CHECK_EQ(rc::normalise(pps(3300, 21000, 3000, true)), pps(3300, 21000, 3000));
+    CHECK_EQ(rc::normalise(pps(3300, 21000, 2000)), pps(3300, 21000, 2000));
+    CHECK_EQ(rc::normalise(avs(5000, 4000)), avs(3000, 3000));
+    CHECK_EQ(rc::normalise(epr(15000, 28000, 140)), epr(15000, 28000, 140));   // EPR AVS as listed
+    CHECK_EQ(rc::normalise(epr(15000, 28000, 140)) != rc::normalise(epr(15000, 28000, 100)), 1);
+}
+
+static void test_cable_alone_is_the_same_list_power_sharing_is_not() {
+    const auto a = list({fixed(5000, 3000), fixed(20000, 3000), pps(3300, 21000, 3000)});
+    const auto b = list({fixed(5000, 3000, 1u << 25), fixed(20000, 3250), pps(3300, 21000, 4500)}, 90000);
+    const auto c = list({fixed(5000, 3000), fixed(20000, 2250), pps(3300, 21000, 2250)});
+    CHECK_EQ(a.same_list(b), 1);
+    CHECK_EQ(rc::list_hash(a), rc::list_hash(b));
+    CHECK_EQ(a.same_list(c), 0);
+    CHECK_EQ(rc::list_hash(a) != rc::list_hash(c), 1);
+    CHECK_EQ(b.w, 90);   // the tag keeps the unclamped power
+    CHECK_EQ(a.w, 65);
+    CHECK_EQ(list({fixed(5000, 3000)}).same_list(list({fixed(5000, 3000), fixed(9000, 3000)})), 0);
+}
+
+static void test_cable_class() {
+    rc::Cable none;
+    CHECK_EQ(rc::cable_class(none), rc::kClsPlain);
+    rc::Cable real; real.kind = rc::kCableKindReal; real.flags = rc::kCableObserved; real.max_ma = 3000;
+    CHECK_EQ(rc::cable_class(real), rc::kClsPlain);
+    real.max_ma = 5000;
+    CHECK_EQ(rc::cable_class(real), rc::kClsFiveA);
+    rc::Cable epr50; epr50.kind = 1; epr50.flags = rc::kCableSpoofed; epr50.max_ma = 5000;
+    CHECK_EQ(rc::cable_class(epr50), rc::kClsFiveA);
+    rc::Cable mi; mi.kind = 2; mi.flags = rc::kCableSpoofed; mi.max_ma = 6000;
+    CHECK_EQ(rc::cable_class(mi), rc::kClsXiaomi);
+    rc::Cable op; op.kind = 4; op.flags = rc::kCableSpoofed; op.max_ma = 5000;
+    CHECK_EQ(rc::cable_class(op), rc::kClsOnePlus);
+    rc::Cable clone; clone.kind = 0; clone.flags = rc::kCableSpoofed; clone.max_ma = 5000;
+    CHECK_EQ(rc::cable_class(clone), rc::kClsFiveA);
+    clone.max_ma = 3000;
+    CHECK_EQ(rc::cable_class(clone), rc::kClsPlain);
+    rc::Cable observed_kind2; observed_kind2.kind = 2; observed_kind2.max_ma = 3000;   // a kind without the spoof flag is not a spoof
+    CHECK_EQ(rc::cable_class(observed_kind2), rc::kClsPlain);
+}
+
+static void test_stable_id() {
+    CHECK_EQ(rc::stable_id(0, 5, 5, false), 0u);
+    CHECK_EQ(rc::stable_id(0xFFFF, 5, 5, false), 0u);
+    const auto s = rc::stable_id(0x2B01, 0x0101, 0, false);
+    CHECK_COND(s != 0);
+    CHECK_EQ(rc::stable_id(0x2B01, 0x0101, 77, false), s);   // the XID does not matter for a strong VID with a PID
+    CHECK_EQ(rc::stable_id(0x2B01, 0x0102, 0, false) != s, 1);
+    CHECK_EQ(rc::stable_id(0x2B01, 0, 0, false), 0u);          // a VID alone names no charger
+    CHECK_COND(rc::stable_id(0x2B01, 0, 77, false) != 0);       // a strong VID with an XID does
+    CHECK_EQ(rc::stable_id(0x2FE6, 0x0101, 0, true), 0u);       // a chip maker's VID never merges on the VID/PID alone
+    CHECK_EQ(rc::stable_id(0x2FE6, 0, 77, true), 0u);
+    CHECK_COND(rc::stable_id(0x2FE6, 0x0101, 77, true) != 0);
+    CHECK_EQ(rc::stable_id(0x2FE6, 0x0101, 77, true) != rc::stable_id(0x2FE6, 0x0101, 78, true), 1);
+}
+
+static void test_sidecar_round_trip() {
+    const auto t = list({fixed(5000, 3000), fixed(20000, 2250), pps(3300, 21000, 2250)}, 45000, rc::kClsFiveA);
+    std::uint8_t buf[rc::kSideMax];
+    const size_t n = rc::side_encode(0x11223344u, 0xA1B2C3D4u, t, buf);
+    CHECK_EQ(n, rc::kSideHead + 12);
+    std::uint32_t fp = 0, sid = 0; rc::ListTag u;
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, u), 1);
+    CHECK_EQ(fp, 0x11223344u); CHECK_EQ(sid, 0xA1B2C3D4u);
+    CHECK_EQ(u.same_list(t), 1); CHECK_EQ(u.cls, rc::kClsFiveA); CHECK_EQ(u.w, 45);
+    CHECK_EQ(rc::side_decode({buf, n - 1}, fp, sid, u), 0);        // a short record
+    buf[0] = 9;
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, u), 0);            // another version
+    buf[0] = 1; buf[2] = 12;
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, u), 0);            // more PDOs than a list holds
+    rc::ListTag full; full.n = pd::kMaxPdos;
+    std::uint8_t big[rc::kSideMax];
+    CHECK_EQ(rc::side_encode(1, 1, full, big), rc::kSideMax);
+    CHECK_EQ(rc::side_encode(1, 1, full, {big, rc::kSideMax - 1}), 0u);
+}
+
+static void test_diff_and_describe() {
+    const auto a = list({fixed(5000, 3000), fixed(20000, 3000), pps(3300, 21000, 3000)});
+    const auto b = list({fixed(5000, 3000), fixed(20000, 2250), pps(3300, 21000, 2250)});
+    auto d = rc::diff_lists(a, b);
+    CHECK_EQ(d.at, 1); CHECK_EQ(d.more, 1u);
+    d = rc::diff_lists(a, a);
+    CHECK_EQ(d.at, -1);
+    d = rc::diff_lists(list({fixed(5000, 3000)}), list({fixed(5000, 3000), fixed(9000, 3000)}));
+    CHECK_EQ(d.at, 1); CHECK_EQ(d.more, 0u);
+    char t[32];
+    rc::describe_pdo(a.pdo[1], t, sizeof t); CHECK_STR(t, "20V 3A");
+    rc::describe_pdo(b.pdo[1], t, sizeof t); CHECK_STR(t, "20V 2.25A");
+    rc::describe_pdo(a.pdo[2], t, sizeof t); CHECK_STR(t, "PPS 3.3-21V 3A");
+    rc::describe_pdo(rc::normalise(epr(15000, 28000, 140)), t, sizeof t); CHECK_STR(t, "EPR 15-28V 140W");
+    rc::describe_pdo(avs(3000, 3000), t, sizeof t); CHECK_STR(t, "AVS 15-20V 3A");
+    CHECK_EQ(rc::describe_pdo(0, t, sizeof t), 0u);
+    CHECK_EQ(rc::describe_pdo(a.pdo[2], t, 8), 7u);   // cut, never overrun
+    CHECK_EQ(strlen(t), 7u);
+}
+
+static void test_similar_shapes() {
+    const auto a = list({fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3000), pps(3300, 21000, 3000)});
+    CHECK_EQ(a.similar(a), 1);
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 1500), pps(3300, 21000, 2250)})), 1);   // currents only
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3000)})), 1);   // a PDO fewer
+    CHECK_EQ(list({fixed(5000, 3000), fixed(9000, 3000)}).similar(a), 1);                        // either way round
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), fixed(12000, 3000), fixed(20000, 3000)})), 0);  // another voltage
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), pps(3300, 11000, 3000)})), 0);                   // another PPS range
+    CHECK_EQ(list({fixed(5000, 3000)}).similar(a), 0);                                            // one PDO is no shape
+    CHECK_EQ(a.similar(rc::ListTag{}), 0);
+}
+
+static std::string warn_text(const rc::ListTag& last, const rc::ListTag& now, bool pair) {
+    rc::ListWarn w;
+    if (!rc::make_warn(last, now, w)) return "same";
+    char b[40];
+    pair ? rc::warn_pair(w, b, sizeof b) : rc::warn_head(w, b, sizeof b);
+    return b;
+}
+// The START warning's two lines: the power comparison and the changed PDO (the pair when it fits the row, else the new one alone).
+static void test_warn_lines() {
+    const auto a = list({fixed(5000, 3000), fixed(20000, 3000)}, 65000);
+    const auto same = list({fixed(5000, 3000, 1u << 25), fixed(20000, 3250)}, 90000);
+    CHECK_STR(warn_text(a, same, false).c_str(), "same");   // a cable alone is no change
+    const auto b = list({fixed(5000, 3000), fixed(20000, 2250)}, 45000);
+    CHECK_STR(warn_text(a, b, false).c_str(), "45W now, 65W last time");
+    CHECK_STR(warn_text(a, b, true).c_str(), "20V 3A -> 20V 2.25A");
+    CHECK_STR(warn_text(list({fixed(5000, 3000), fixed(20000, 3000)}, 100000), list({fixed(5000, 3000), fixed(20000, 2250)}, 140000), false).c_str(), "140W now, 100W last time");
+    const auto c = list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
+    CHECK_STR(warn_text(a, c, true).c_str(), "20V 3A -> 9V 2.25A +1");   // the changed PDO with the most power and how many more
+    // the first change is a low-power one: the 20 V PDO (60 W) is named, the 9 V one counted
+    const auto h1 = list({fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3000)}, 60000), h2 = list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
+    CHECK_STR(warn_text(h1, h2, true).c_str(), "20V 3A -> 20V 2.25A +1");
+    const auto h3 = list({fixed(5000, 2000), fixed(9000, 2250), fixed(20000, 2250)}, 45000);
+    CHECK_STR(warn_text(h1, h3, true).c_str(), "20V 3A -> 20V 2.25A +2");
+    CHECK_EQ(rc::pdo_mw(rc::normalise(fixed(20000, 5000))), 60000u);   // clamped at 3 A
+    CHECK_EQ(rc::pdo_mw(rc::normalise(epr(15000, 28000, 140))), 140000u);
+    CHECK_EQ(rc::pdo_mw(rc::normalise(pps(3300, 21000, 3000))), 63000u);
+    const auto p1 = list({fixed(5000, 3000), pps(3300, 21000, 3000)}, 65000), p2 = list({fixed(5000, 3000), pps(3300, 21000, 2250)}, 45000);
+    CHECK_STR(warn_text(p1, p2, true).c_str(), "PPS 3.3-21V 2.25A");   // the pair would not fit the row: the new PDO alone
+    CHECK_STR(warn_text(a, list({fixed(5000, 3000)}, 15000), true).c_str(), "20V 3A -> none");   // the list got shorter
+    CHECK_STR(warn_text(list({fixed(5000, 3000)}, 65000), a, true).c_str(), "none -> 20V 3A");
+    // Same power, other PDOs: the head names no power change
+    CHECK_STR(warn_text(list({fixed(5000, 3000), fixed(15000, 3000)}, 45000), list({fixed(5000, 3000), fixed(20000, 2250)}, 45000), false).c_str(), "List differs from last");
+    // The longest line is what the 208 px body holds at 8 px a character
+    CHECK_EQ(warn_text(list({fixed(5000, 3000), fixed(20000, 3000)}, 100000), list({fixed(5000, 3000), fixed(20000, 2250)}, 100000), true).size() <= rc::kWarnChars, 1);
+}
+
+// The worst case of both lines, every PDO kind against every other: each fits kWarnChars (a 64 B buffer, so a cut cannot hide), with the
+// largest powers (3 digits) and a "+N" of two digits. The pages draw these at 8 px a character into the 208 px body (static_assert there).
+static void test_warn_lines_fit_in_the_worst_case() {
+    const std::uint32_t kinds[] = {
+        fixed(5000, 3000), fixed(20000, 2250), fixed(51000, 10200), fixed(5000, 10), 0x40000000u | 0x3FFu << 20 | 0x3FFu,   // fixed, battery
+        0x80000000u | 0x3FFu << 20 | 0x3FFu << 10 | 0x3FFu,                                                              // variable
+        pps(3300, 21000, 3000), pps(10000, 25500, 5000), pps(15500, 25500, 2250), avs(3250, 3250), avs(5000, 5000),
+        epr(15000, 28000, 140), epr(15500, 51100, 240), epr(10000, 48000, 255), 0};
+    const std::uint16_t ws[] = {0, 5, 45, 100, 240, 523, 999};
+    unsigned worst_pair = 0, worst_head = 0;
+    for (auto la : kinds)
+        for (auto lb : kinds)
+            for (unsigned more : {0u, 1u, 9u, 10u})
+                for (auto wl : ws)
+                    for (auto wn : ws) {
+                        rc::ListWarn w;
+                        w.last_pdo = la; w.now_pdo = lb; w.more = std::uint8_t(more); w.last_w = wl; w.now_w = wn;
+                        char p[64], h[64];
+                        const std::size_t np = rc::warn_pair(w, p, sizeof p), nh = rc::warn_head(w, h, sizeof h);
+                        CHECK_EQ(np <= rc::kWarnChars, 1);
+                        CHECK_EQ(nh <= rc::kWarnChars, 1);
+                        CHECK_EQ(strlen(p), np);
+                        worst_pair = std::max<unsigned>(worst_pair, unsigned(np)); worst_head = std::max<unsigned>(worst_head, unsigned(nh));
+                    }
+    std::printf("[warn] longest pair line %u, longest head line %u of %u chars\n", worst_pair, worst_head, unsigned(rc::kWarnChars));
+    CHECK_EQ(worst_head, 24u);   // "523W now, 999W last time" is the worst head
+}
+
+int main() {
+    test_warn_lines();
+    test_warn_lines_fit_in_the_worst_case();
+    test_normalise_masks_flags_and_clamps_current();
+    test_cable_alone_is_the_same_list_power_sharing_is_not();
+    test_cable_class();
+    test_stable_id();
+    test_sidecar_round_trip();
+    test_diff_and_describe();
+    test_similar_shapes();
+    return test_report("test_list_tag");
+}

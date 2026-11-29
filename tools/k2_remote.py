@@ -142,6 +142,7 @@ PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
+# start flag bit2 is retired (was any-list; never reused, BadArg); status flags bit2 = held at the list warning, a second START goes past it
 PSC_FAMILY_MASK = 0x9FFF  # pdspec::kFamAll: the run units, the AVS and EPR AVS walks, one caps family per PD revision, bit 15 = new form; 0 = all
 PSC_UNIT_MASK = 0x3F     # the status block's u8 bits: one per k2::pdspec::Family (run unit)
 # pdspec kFam*, low bit first (tools/pdspec_blob.py FAM_BITS is the reference): short names of --families
@@ -279,11 +280,12 @@ TEST_ALGORITHMS = ["pd2-fixed", "pd3x-fixed", "epr", "spr-avs", "pps", "qc2", "q
                    "pd3.0-revision", "pd3.1-revision", "pd3.2-revision", "epr-avs", "qc2b", "qc3b"]
 TEST_ALGORITHM_GROUPS = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2]
 TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", "results", "steps", "detail", "resume",
-               "changes", "ask", "refuse", "waiting", "custom"]   # "algorithms" = the Tests step (presets), "custom" = its
+               "changes", "ask", "refuse", "waiting", "custom", "listwarn"]   # "algorithms" = the Tests step (presets), "custom" = its
                                              # per-family sub-list (still step 1/3, the "group" pages hang off it);
                                              # "identity"/"ask" are retired numbers (kept reserved on the wire);
                                              # "refuse" = the Ra guard said no (a cable is on the plug): start anyway, or skip the spoof for this run;
                                              # "waiting" = START presented Rd and waits for the charger (OK or BACK cancels it)
+                                             # "listwarn" = the caps are in and differ from the card's last list: start anyway, or cancel
 TEST_ALL = (1 << len(TEST_ALGORITHMS)) - 1
 TEST_SWEEP_BIT = 1 << 31   # draft_selected bit 31 = the PPS deep sweep on (remote_proto.hpp)
 TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (remote_proto.hpp)
@@ -2487,13 +2489,17 @@ RESULTS_RETRY_S = 0.3    # pause between exports, so a row boundary can pass
 
 
 CT_START_REQ, CT_CANCEL_REQ = 4, 5          # 0x0B req [4, flags] START / [5] CANCEL (remote_proto.hpp)
-CT_START_CONFIRM, CT_START_ALL_TESTS = 1, 2  # kCtStartConfirm (required) / kCtStartAllTests (the "All tests" preset)
+CT_START_CONFIRM, CT_START_ALL_TESTS = 1, 2  # kCtStartConfirm (required) / kCtStartAllTests (the "All tests" preset); bit 2 is retired (was any-list), never reused
 CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"]   # kCtStop* = ChargerTestSession::Stopped
 CT_START_FOLLOW_S = 45.0   # the K2's own START wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present) plus the ~0.8 s guard window
 CT_START_POLL_S = 0.5
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (tools/ct_start.py REFUSAL_TEXT).
 CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top port); "
                     "through a cable the cable itself answers")
+
+
+LIST_WARN_TEXT = ("WARNING: the charger lists other PDOs than its card's last run (another device on the other port "
+                  "takes power?); the screen names the change. Going on: the result joins the card as another list")
 
 
 def charger_test_start(link, all_tests=True):
@@ -2547,7 +2553,7 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
     r = charger_test_start(link, all_tests=not a.keep_selection)
     if not r["accepted"]:
         raise FcRefused(f"START refused: {r['refusal']}" + (f" ({r['refusal_mv']} mV)" if r["refusal_mv"] else ""))
-    waited, moved = 0.0, False
+    waited, moved, warned = 0.0, False, False
     while waited < CT_START_FOLLOW_S:
         sleep(CT_START_POLL_S)
         waited += CT_START_POLL_S
@@ -2560,6 +2566,11 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
         if v["stage"] == "refuse":
             charger_test_cancel(link)
             raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)")
+        if v["stage"] == "listwarn" and not warned:   # nothing started yet, the Rd is held: say so, a second START goes past it
+            warned = True
+            print(LIST_WARN_TEXT, file=sys.stderr)
+            charger_test_start(link, all_tests=not a.keep_selection)
+            continue
         if v["stage"] == "waiting" or (v["stage"] == "review" and v["confirming"]):
             moved = True
         elif v["stage"] == "review" and moved:
@@ -2992,8 +3003,15 @@ def _cards(link, payload, what):
 
 def _card_numbers(link):
     out = []
+    every = True   # flags bit0: every list of a charger; an older K2 refuses the third byte (BadLength) and lists one card per charger
     while True:
-        p = _cards(link, [0, len(out)], "list")
+        try:
+            p = _cards(link, [0, len(out)] + ([1] if every else []), "list")
+        except RemoteError as e:
+            if not every or e.status != STATUS_BAD_LENGTH:
+                raise
+            every = False
+            continue
         _need(p, 3, "cards list")
         total, n = p[1], p[2]
         _need(p, 3 + 2 * n, "cards list")
@@ -3014,6 +3032,35 @@ def _card_get(link, no):
         return report_card.decode(raw)
     except report_card.BadCard as e:
         raise CardsFailed(f"cards get: {e}") from None
+
+
+CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus")   # report_card list_tag.hpp cable classes
+
+
+def _card_tag(link, no):
+    """The card's PDO-list sidecar (op 6), None for a card without one or an older firmware (its card list is one entry per charger)."""
+    try:
+        p = _cards(link, [6, no & 255, no >> 8], "tag")
+    except CardsFailed:
+        return None
+    except RemoteError as e:
+        if e.status in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
+            return None
+        raise
+    if len(p) < 14 or len(p) < 14 + 4 * p[2]:
+        return None
+    n = p[2]
+    return {"cls": CARD_CLS[p[1]] if p[1] < len(CARD_CLS) else str(p[1]), "n": n, "fp": int.from_bytes(p[4:8], "little"),
+            "sid": int.from_bytes(p[8:12], "little"), "w": int.from_bytes(p[12:14], "little"),
+            "pdos": [int.from_bytes(p[14 + 4 * i:18 + 4 * i], "little") for i in range(n)]}
+
+
+def _card_with_tag(link, no):
+    c = _card_get(link, no)
+    t = _card_tag(link, no)
+    if t:
+        c["list"] = t
+    return c
 
 
 def _card_steps(link, no):
@@ -3039,14 +3086,14 @@ def cmd_cards(link, a):
     """Charger report cards in the flash store; ids are the card numbers shown by list."""
     c = a.cards_cmd
     if c in ("list", "export"):
-        cards = [_card_get(link, q) for q in _card_numbers(link)]
+        cards = [_card_with_tag(link, q) for q in _card_numbers(link)]
         if c == "list":
             return {"cards": "list", "list": cards}
         with open(a.out, "w") as f:
             f.write("[\n" + ",\n".join(report_card.dumps(x) for x in cards) + "\n]\n")
         return {"cards": "export", "file": a.out, "count": len(cards)}
     if c == "show":
-        return {"cards": "show", "card": _card_get(link, a.id)}
+        return {"cards": "show", "card": _card_with_tag(link, a.id)}
     if c == "steps":
         return {"cards": "steps", "no": a.id, "steps": _card_steps(link, a.id)}
     if c == "delete":
@@ -4700,11 +4747,12 @@ def cmd_pd_stress(link, a):
 def decode_pdspec_status(p):
     """17-byte status block: state stop start family item items families fails passes skips flags (u8), score u16 (penalty points,
     0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed; bit1: the START is waiting for the
-    charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte)."""
+    charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte); bit2: the START is held at
+    the list warning (the charger lists other PDOs than its card's last run; the state reads "listwarn" until it is continued or cancelled)."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
-    return {"state": "waiting" if p[10] & 2 and p[0] == 0 else _name_of(PSC_STATES, p[0]), "stop": _name_of(PSC_STOPS, p[1]),
+    return {"state": "listwarn" if p[10] & 4 and p[0] == 0 else "waiting" if p[10] & 2 and p[0] == 0 else _name_of(PSC_STATES, p[0]), "stop": _name_of(PSC_STOPS, p[1]),
             "start": _name_of(PSC_STARTS, p[2]), "family": _name_of(PSC_FAMILIES, fam), "item": p[4], "items": p[5], "families": p[6],
             "families_text": ", ".join(f for i, f in enumerate(PSC_FAMILIES) if p[6] >> i & 1) or "none",
             "fails": p[7], "passes": p[8], "skips": p[9], "release_unconfirmed": bool(p[10] & 1),
@@ -4765,7 +4813,8 @@ def pdspec_status(link):
 
 def pdspec_start(link, families=0, confirm=False, full20=False, cable=0):
     """Start a run over the families in the mask (0 = all). The charger is stepped through its levels, Hard Reset and detached
-    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window."""
+    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window. A charger whose
+    list differs from its card's last run holds the START (the state reads "listwarn"): a second START goes past it."""
     if not confirm:
         raise SystemExit("pd-spec start steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm")
     if families & ~PSC_FAMILY_MASK:
@@ -4807,6 +4856,8 @@ def render_pdspec(r):
             head += f", {s['family']} {s['item']}/{s['items']}"
         elif s["state"] == "waiting":
             head += " for the charger"
+        elif s["state"] == "listwarn":
+            head += ": the charger lists other PDOs than its card's last run; start again to go on, stop to cancel"
         elif s["state"] == "finished":
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
@@ -6073,9 +6124,12 @@ def _render(name, r):
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)
                              + (f" level={c['level']}" if c.get("level") else "")   # the run's level (offset 197; Medium has no key)
+                             + (f" list {c['list']['w']}W {c['list']['cls']} {c['list']['n']} PDOs id={c['list']['sid']:08X}" if c.get("list") else "")   # op 6
                              for c in r["list"])
         if k == "show":
-            return charger_summary.summarize_card(r["card"])
+            t = r["card"].get("list")
+            return charger_summary.summarize_card(r["card"]) + (
+                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {t['sid']:08X}" if t else "")
         if k == "export":
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":
@@ -6414,7 +6468,7 @@ def build_parser():
     sn = scs.add_parser("rename", help="name a card (the only way to name one)")
     sn.add_argument("id", type=int)
     sn.add_argument("name")
-    sd = scs.add_parser("delete", help="delete a card")
+    sd = scs.add_parser("delete", help="delete one card (one PDO list of a charger; the charger goes with its last list)")
     sd.add_argument("id", type=int)
     sd.add_argument("--confirm", action="store_true")
     si = scs.add_parser("set-id", help="fill the charger VID/PID of a card saved without one")

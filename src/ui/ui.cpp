@@ -1775,7 +1775,7 @@ bool Ui::land_rescanned(uint32_t now_ms) {
 }
 
 ChargerTestSession::RemoteStart Ui::charger_test_start(bool all_tests, uint32_t now_ms) {
-    if (charger_test_.start_held()) return {ChargerTestSession::RemoteStart::Result::Busy};   // nothing moves, the page stays
+    if (charger_test_.start_held() && !charger_test_.list_warning()) return {ChargerTestSession::RemoteStart::Result::Busy};   // nothing moves, the page stays
     BudgetScope scope(*this);
     ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
     ctx_.now = now_ms;

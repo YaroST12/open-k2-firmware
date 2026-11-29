@@ -118,10 +118,10 @@ class FakeK2:
     """The START screens as the firmware has them: Review -OK-> Review with the confirm window -OK-> (refuse | waiting |
     run); the run starts by itself when the wait ends (or, with `wait_fails`, the K2 is back on Review with a message).
     OK in `waiting` cancels the START (back to review, nothing started), as on the device. One stage poll = 0.5 s."""
-    def __init__(self, wait_polls=0, refuse=False, silent=False, stuck_review=False, wait_fails=False):
+    def __init__(self, wait_polls=0, refuse=False, silent=False, stuck_review=False, wait_fails=False, list_warn=False):
         self.stage, self.run, self.wait_left = "review", 5, 0
         self.wait_polls, self.refuse, self.silent, self.stuck_review = wait_polls, refuse, silent, stuck_review
-        self.wait_fails = wait_fails
+        self.wait_fails, self.list_warn = wait_fails, list_warn
         self.presses, self.presses_in_wait, self.backs, self.cancelled, self.confirm_open = 0, 0, 0, False, False
 
     def press(self, link):
@@ -131,10 +131,15 @@ class FakeK2:
                 self.confirm_open = True        # the first OK: the window opens, the stage stays Review
             elif self.refuse:
                 self.stage, self.confirm_open = "refuse", False
+            elif self.list_warn:
+                self.stage, self.confirm_open = "listwarn", False
             elif self.wait_polls:
                 self.stage, self.wait_left, self.confirm_open = "waiting", self.wait_polls, False
             else:
                 self.stage, self.run, self.confirm_open = "running", self.run + 1, False
+        elif self.stage == "listwarn":   # Start anyway is the focused row
+            self.list_warn = False
+            self.stage, self.run = "running", self.run + 1
         elif self.stage == "waiting":
             self.presses_in_wait += 1
             self.stage, self.cancelled = "review", True
@@ -192,6 +197,17 @@ class StartRun(unittest.TestCase):
         r, _ = self.go(k2)
         self.assertEqual(r, ct_start.FAILED)
         self.assertEqual(k2.presses, 2)    # the refusal is the K2's answer: no new confirmation, no second Rd
+
+    def test_the_list_warning_is_printed_and_start_anyway_is_pressed(self):
+        k2 = FakeK2(list_warn=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r, _ = self.go(k2)
+        self.assertEqual(r, ct_start.STARTED)
+        self.assertEqual(k2.backs, 0); self.assertEqual(k2.presses, 3)
+        self.assertEqual(err.getvalue().count("other PDOs"), 1)
+        self.assertFalse(hasattr(ct_start, "LIST_WARNED"))
+        self.assertNotIn("--any-list", ct_start.parse_args([]).__dict__)
 
     def test_the_guard_refusal_is_reported_and_cancelled(self):
         k2 = FakeK2(refuse=True)

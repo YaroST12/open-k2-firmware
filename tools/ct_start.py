@@ -35,6 +35,8 @@ picked another, so a charger whose PDO 1 has the EPR bit gets its EPR and AVS le
 before START, and it is whatever was picked last on the device or by an earlier --cable (the device remembers it, an explicit
 --cable off included: pass --cable off again, or --cable builtin, to change it). With --cable the choice is sent before every START.
 A charger that is not on the plug directly (a cable in between) is refused by the Ra guard (exit 6) for any identity but off.
+A charger whose PDO list differs from its card's last run stops at the K2's "List changed" warning; the warning is printed to stderr and
+the tool presses Start anyway (the result joins the card as another list). Cancel the run from the K2 (BACK) to decline.
 """
 import argparse
 import sys
@@ -206,7 +208,7 @@ def start_run(link, before, press=press_ok, run_id=None, stage=None, back=press_
         except kr.RemoteTimeout:
             pass    # the K2 answers a press at once; a lost one is repeated by the loop below
     safe_press()
-    presses, waited, was_waiting = 1, 0.0, False
+    presses, waited, was_waiting, warned = 1, 0.0, False, False
     while waited < wait_s:
         sleep(0.5)
         waited += 0.5
@@ -220,6 +222,12 @@ def start_run(link, before, press=press_ok, run_id=None, stage=None, back=press_
             except kr.RemoteTimeout:
                 pass
             return REFUSED
+        if st == "listwarn":   # the caps differ from the card's last list: say so, then Start anyway (the focused row)
+            if not warned:
+                print(kr.LIST_WARN_TEXT, file=sys.stderr)
+                warned = True
+            safe_press()
+            continue
         if st == "waiting":
             was_waiting = True
         elif st == "review":

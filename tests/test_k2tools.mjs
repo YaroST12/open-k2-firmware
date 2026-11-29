@@ -162,6 +162,8 @@ test("pdspec: the 17-byte status block", () => {
   const w = P.decodePdSpecStatus(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]));
   assert.equal(w.state, "waiting");
   assert.equal(P.decodePdSpecStatus(Uint8Array.from([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0])).state, "running");
+  // flags 6 (waiting + held) on an idle block: the START is held at the list warning
+  assert.equal(P.decodePdSpecStatus(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0])).state, "listwarn");
 });
 
 test("pdspec: start needs confirm, sends op families flags; stop and status are single ops", async () => {
