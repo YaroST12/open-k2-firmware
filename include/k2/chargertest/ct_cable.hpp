@@ -55,8 +55,8 @@ constexpr Choice canonical(Choice c) {
 }
 
 // What the report card records of the identity a run presented: the e-marker's VID / PID (ID header VDO bits 15:0,
-// product VDO bits 31:16) and the limits its cable VDO claims (current bits 6:5: 1 = 3 A, 2 = 5 A; voltage bits 10:9:
-// 20 / 30 / 40 / 50 V; an unknown code counts as the 3 A / 20 V default).
+// product VDO bits 31:16) and the limits its cable VDO claims (current bits 6:5: 1 = 3 A, 2 = 5 A; voltage bits 10:9: 11b =
+// 50 V on an SVDM 2.x answer, every other code 20 V (01b / 10b are the deprecated 30 / 40 V); an unknown code counts as 3 A / 20 V).
 struct Facts {
     uint16_t vid = 0, pid = 0, max_mv = 20000, max_ma = 3000;
 };
@@ -65,7 +65,8 @@ inline Facts facts(const emrec::Record& rec) {
     f.vid = static_cast<uint16_t>(emrec::vdo(rec, 1) & 0xFFFF);
     f.pid = static_cast<uint16_t>(emrec::vdo(rec, 3) >> 16);
     const uint32_t cable = emrec::vdo(rec, 4);
-    f.max_mv = static_cast<uint16_t>(20000 + 10000 * ((cable >> 9) & 3));
+    const bool svdm2 = ((emrec::vdo(rec, 0) >> 13) & 3) != 0;   // as pd.cpp parse_emarker: an SVDM 1.0 answer reads 20 V
+    f.max_mv = svdm2 && ((cable >> 9) & 3) == 3 ? 50000 : 20000;
     f.max_ma = ((cable >> 5) & 3) == 2 ? 5000 : 3000;
     return f;
 }

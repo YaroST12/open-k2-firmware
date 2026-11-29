@@ -78,15 +78,15 @@ static void test_negotiated_row() {
     negotiated_row(b, "USB3 10G +DP Alt", "PD 100W");
     CHECK_STR(b, "USB3 10G +DP Alt / PD 100W");
     negotiated_row(b, "", "QC3 18W");
-    CHECK_STR(b, "? / QC3 18W");
+    CHECK_STR(b, "n/a / QC3 18W");
     negotiated_row(b, "USB 2.0", "");
-    CHECK_STR(b, "USB 2.0 / ?");
+    CHECK_STR(b, "USB 2.0 / n/a");
     negotiated_row(b, "", "");
-    CHECK_STR(b, "? / ?");
+    CHECK_STR(b, "n/a / n/a");
     negotiated_row(b, "--", "5V 15W");               // usblink "--" = undetermined
-    CHECK_STR(b, "? / 5V 15W");
-    negotiated_row(b, "Unknown", "5V 15W");          // Home keeps "?" where Detail and the PD tabs say "Unknown"
-    CHECK_STR(b, "? / 5V 15W");
+    CHECK_STR(b, "n/a / 5V 15W");
+    negotiated_row(b, "n/a", "5V 15W");              // one absent word on Home, Detail and the PD tabs
+    CHECK_STR(b, "n/a / 5V 15W");
 }
 
 static void test_power_half() {

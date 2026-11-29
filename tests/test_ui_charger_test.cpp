@@ -1391,6 +1391,8 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
             const int x0 = kit::kTailX - text_width(kSmall, t);
             check_text_at(kSmall, wizard_text_y(kAllRow + r, kDepthRow), t, kDim, kBg, x0);   // the Depth row is focused and open
             if (r == 1) pd_n = want;
+            // Review's "N run" is the same plan as the picker's "All tests N" (the defaults are selected): one rule, with or without a list
+            if (r == 0) CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
         }
         // The nominal source offers a PPS range and four fixed levels to walk; the lone 5 V offer of the fixture has nothing more to test.
         CHECK_EQ(with_caps ? pd_n >= prev_pd : pd_n > prev_pd, true);
@@ -1399,6 +1401,27 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
     }
 }
 static void dump_screen(const char* name);
+// An explicit unit list (the remote START's) changes what the plan runs: the picker's counter and Review's "N run" follow it.
+static void test_preset_counts_follow_the_unit_list() {
+    fixture(); g_stub.caps = {}; Ui ui; open(ui);
+    ui.charger_test_set_level(uint8_t(ct::Level::Medium));
+    top(ui); ui.tick(1210); settle(ui, 1210);
+    ct::Input in; in.cap_mv = ui.context().cap_mv;
+    const auto o = ct::with_level({}, ct::Level::Medium);
+    const unsigned all = ct::planned_tests(pd::SourceCaps{}, o, in);
+    CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), all);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    top(ui); ui.tick(1220); settle(ui, 1220);
+    ct::Options p = o; p.units = {};
+    for (const uint8_t u : kPdOnly) p.units.add(ct::Unit(u));
+    const unsigned want = ct::planned_tests(pd::SourceCaps{}, p, in);
+    CHECK_EQ(want < all, true);   // the list narrows the plan
+    CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
+    char t[8]; std::snprintf(t, sizeof t, "%u", want);
+    check_text_at(kSmall, wizard_text_y(kAllRow, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
+    fixture(); g_stub.caps = {}; Ui rv; open(rv); review(rv, 1500);   // Review with no list read: the nominal plan's counts
+    dump_screen("review_nolist");
+}
 static void test_preset_counts_follow_the_depth() {
     fixture(); Ui ui; open(ui);
     ui.charger_test_set_level(uint8_t(ct::Level::Medium));
@@ -7642,6 +7665,7 @@ int main() {
     test_the_default_run_is_medium();
     test_depth_row_cycles_and_shows_on_review();
     test_preset_counts_follow_the_depth();
+    test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
     test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run();
     test_pps_wire_headroom_note();

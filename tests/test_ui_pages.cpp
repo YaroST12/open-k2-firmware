@@ -285,6 +285,11 @@ static void test_still_pages_dim_arrows() {
     key(Button::Plus);
     key(Button::Minus);
     CHECK_EQ(ui.menu() == Menu::BlackBox, 1);
+    key(Button::Ok);                                       // the Live link page: five static rows, no cursor, so blank
+    CHECK_EQ(int(ui.labels().b[static_cast<int>(Button::Minus)].shrt[0]), 0);
+    CHECK_EQ(int(ui.labels().b[static_cast<int>(Button::Plus)].shrt[0]), 0);
+    key(Button::Back);
+    CHECK_EQ(int(ui.labels().b[static_cast<int>(Button::Plus)].shrt[0] != 0), 1);   // back in the list: Dn is a label again
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
     CHECK_EQ(ui.push_menu(Menu::Emarker, t += 100), 1);   // no saved cable: nothing to move to
     both_dim("Saved cables (empty)");

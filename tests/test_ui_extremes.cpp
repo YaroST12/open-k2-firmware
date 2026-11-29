@@ -144,7 +144,7 @@ static void test_diag_counters() {
         check_text(ui, 100, 28, 204, 47, kSmall, ">999M / >999M", kText, kBg);
         check_text(ui, 100, 50, 204, 69, kSmall, ">999M / >999M", kText, kBg);
         check_text(ui, 68, 94, 204, 113, kSmall, "4294967295 on CC1", kText, kBg);
-        check_text(ui, 100, 116, 204, 135, kSmall, "4294967295 ms", kText, kBg);
+        check_text(ui, 108, 116, 204, 135, kSmall, "4294967295ms", kText, kBg, 0, false, (ui.rotation() & 1) ? -1 : 0);   // right-aligned: one cell narrower than the 13-char rows, landscape origin rounds one column left
         parity(ui, 1300);
     }
     // Ordinary log drops keep the caution colour; only the saturated count above went neutral.

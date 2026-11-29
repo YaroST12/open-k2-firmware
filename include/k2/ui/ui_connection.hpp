@@ -6,11 +6,11 @@
 //
 // Port-aware empty states use ONLY detection that already exists and never touch a live link:
 //   - raguard::classify over the CC levels the ADC already averages (Rp on both lines = a receptacle
-//     charger straight on the top plug, Rp on one line = a cable in between). It is valid only while the
+//     charger straight on the top port, Rp on one line = a cable in between). It is valid only while the
 //     K2 is passive and VBUS is down (a charger waiting for a sink); anything else is Unknown.
 //   - the inline-sink detector (pd::Link::inline_mode) and the e-marker data held in the driver.
 // Which side the ADC taps is not hardware-proven (docs/K2_PORTS_SPEC.md), so the words below name what the
-// lines show ("top plug", "via cable"), and the Unknown topology gets a generic hint that names no port.
+// lines show ("top port", "via cable"), and the Unknown topology gets a generic hint that names no port.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -210,9 +210,9 @@ constexpr bool tab_empty(Tab t, const Facts &f) {
     return t == Tab::Source ? !f.charger : t == Tab::Cable ? !f.cable : !(f.inline_sink || f.sink_seen);
 }
 
-// "top plug" / "via cable" when the lines say so, "" otherwise (status bar).
+// "top port" / "via cable" when the lines say so, "" otherwise (status bar).
 constexpr const char *topology_word(Topology t) {
-    return t == Topology::DirectReceptacle ? K2_P("top plug") : t == Topology::CableSingleCc ? K2_P("via cable") : "";
+    return t == Topology::DirectReceptacle ? K2_P("top port") : t == Topology::CableSingleCc ? K2_P("via cable") : "";
 }
 
 // Empty state of a tab: the verdict band's word and the one line under it (text::conn, width-checked there).
@@ -306,21 +306,21 @@ inline bool tab_unasked(Tab t, const pd::Survey &s) {
 // One word for a field that has no value: why the row is empty (<= 19 cells, the value column). Got has no word.
 constexpr const char *sv_word(const pd::SvEntry &e) {
     switch (e.state) {
-    case pd::SvState::NotAsked: return K2_P("Not asked");
-    case pd::SvState::Pending: return K2_P("Asking...");
+    case pd::SvState::NotAsked: return K2_P("not asked");
+    case pd::SvState::Pending: return K2_P("asking...");
     case pd::SvState::Got: return "";
-    case pd::SvState::NotSupported: return K2_P("Not supported");
-    case pd::SvState::NoAnswer: return K2_P("No answer");
+    case pd::SvState::NotSupported: return K2_P("not supported");
+    case pd::SvState::NoAnswer: return K2_P("no answer");
     case pd::SvState::Blocked:
         switch (e.why) {
-        case pd::SvWhy::Inline: return K2_P("Inline: blocked");
-        case pd::SvWhy::ChargerTest: return K2_P("Charger test");
+        case pd::SvWhy::Inline: return K2_P("inline: blocked");
+        case pd::SvWhy::ChargerTest: return K2_P("charger test");
         case pd::SvWhy::XiaomiChain: return K2_P("Xiaomi chain");
-        case pd::SvWhy::Pd20: return K2_P("Not in PD 2.0");
-        case pd::SvWhy::NoEpr: return K2_P("No EPR bit");
+        case pd::SvWhy::Pd20: return K2_P("not in PD 2.0");
+        case pd::SvWhy::NoEpr: return K2_P("no EPR bit");
         case pd::SvWhy::None: break;
         }
-        return K2_P("Blocked");
+        return K2_P("blocked");
     }
     return "";
 }
@@ -498,7 +498,7 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     case Tab::Cable:
         put({Act::ReadCable, tx::kReadEmarker, true, ""});
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
-        put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read")});
+        put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read"), -1, false, a.cable_valid ? "" : K2_P("no cable")});
         put({Act::SavedCables, K2_P("Saved cables"), true, ""});
         put({Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
         break;
@@ -506,12 +506,14 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
         const bool seen = a.attached || a.alone;
         const bool id_ok = seen && !(a.pd_none && !a.alone);
         put({Act::Details, tx::kActSinkDetails, true, ""});
-        put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen")});
+        put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"), -1, false,
+             id_ok ? "" : seen ? K2_P("no PD") : K2_P("no device")});
 #if K2_TWIN
         {   // a device behind the K2 or alone on it: a charger alone is no device to save
             const bool dev = a.inline_sink || a.alone;
             const bool ok = dev && !(a.pd_none && !a.alone);
-            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No device seen")});
+            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No device seen"), -1, false,
+                 ok ? "" : dev ? K2_P("no PD") : K2_P("no device")});
         }
 #endif
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
@@ -519,6 +521,13 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     }
     }
     return n;
+}
+
+// The note of the focused "Reset & re-read" row: the inline Hard Reset reads the same on every tab; the stand-alone
+// reset says what the tab's own data does (Charger: the source caps; Cable: the held read; Sink: the device link).
+constexpr std::string_view reset_note(Tab t, bool inline_path) {
+    if (inline_path) return tx::kNoteResetInline;
+    return t == Tab::Source ? tx::kNoteResetStand : t == Tab::Cable ? tx::kNoteResetCable : tx::kNoteResetSink;
 }
 
 // ---- the no-PD body (ROADMAP 2026-11-10, Row C) --------------------------------------------------------
@@ -575,7 +584,7 @@ void id_value(StrBuf<N> &out, int val_cells, bool asked, std::uint16_t vid, std:
     out.clear();
     if (!asked && out.view().size() + 6 + 9 <= static_cast<std::size_t>(val_cells)) out.put(K2_P("sniff "));
     out.put_hex(vid, 4).put_char(':').put_hex(pid, 4);
-    if (asked && vendor && vendor[0] &&
+    if (asked && vendor && pd::vendor_known(vendor) &&
         out.view().size() + 1 + std::string_view(vendor).size() <= static_cast<std::size_t>(val_cells)) {
         out.put_char(' ');
         out.put(vendor);

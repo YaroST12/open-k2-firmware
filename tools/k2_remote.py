@@ -207,8 +207,9 @@ CONN_TABS = ["source", "cable", "sink"]
 CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "cable": CONN_ALIAS_BASE + 1, "emarker": CONN_ALIAS_BASE + 1,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
-# Menu pages `page` can open directly (the firmware accepts kMenuPageBase + Menu for these).
-OPENABLE_MENUS = ("connection", "diag", "tools")
+# Menu pages `page` can open directly: every menu but Share (needs a record) and QrTest (needs its params), as Ui::goto_page refuses
+# those two (tests/test_page_names.py pins the pair against src/ui/ui.cpp).
+OPENABLE_MENUS = tuple(m for m in PAGES[ROTATION_PAGES:] if m not in ("share", "qrtest"))
 
 
 def page_name(i):
@@ -2491,7 +2492,7 @@ CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"]   #
 CT_START_FOLLOW_S = 45.0   # the K2's own START wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present) plus the ~0.8 s guard window
 CT_START_POLL_S = 0.5
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (tools/ct_start.py REFUSAL_TEXT).
-CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top plug); "
+CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top port); "
                     "through a cable the cable itself answers")
 
 
@@ -2558,7 +2559,7 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
             continue
         if v["stage"] == "refuse":
             charger_test_cancel(link)
-            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top plug)")
+            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)")
         if v["stage"] == "waiting" or (v["stage"] == "review" and v["confirming"]):
             moved = True
         elif v["stage"] == "review" and moved:
@@ -5366,7 +5367,7 @@ def page_index(text):
         return PAGES.index(t)
     if t.isdigit() and int(t) < ROTATION_PAGES:
         return int(t)
-    names = list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)
+    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)))
     raise ValueError(f"page must be one of {', '.join(names)} (old names: pd emarker identify) or 0..{ROTATION_PAGES - 1}")
 
 

@@ -44,7 +44,7 @@ Record make(std::span<const std::uint32_t> vdos, std::uint8_t spec_rev, std::str
 //                       armed the spoof also answers the source's SOP' 0x2717 cable-auth challenge (emk_spoof::MiAuthCfg).
 //                       Until 2026-11-17 id 2 was "CUKTECH 6A", the CUKTECH 10 / 120 W bundled cable 0x2B01:0x4051
 //                       (50 V 5 A EPR); those words are no longer built in.
-//   4 OnePlus 100W      0x22D9:0x6116  C-to-C, 30 V 5 A, VCONN required, no certification id
+//   4 OnePlus 100W      0x22D9:0x6116  C-to-C, 5 A, Max VBUS 01b (deprecated 30 V: reads 20 V), VCONN required, no certification id
 // Id 3 was "OnePlus 100W (mag)" (0x22D9:0x1196), a duplicate of id 4 (same VID, same ratings) and is retired. Ids are on the
 // wire and in stored data (remote spoof / cable choice, report card kind, /cable.cfg), so the numbering stays: id 3 is a
 // reserved alias that reads as id 4 (canonical_builtin_id()), and no table row or UI row carries it any more.

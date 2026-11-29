@@ -30,7 +30,7 @@ struct Face {
 constexpr Face kFaces[] = {   // k2-plain-begin: string_view fields, measured
     {"EPR", "50V 5A", "Passive EPR cable, 50V 5A"},
     {"Xiaomi", "6A", "Mi VID 20V 5A, unlocks 6A"},
-    {"OnePlus", "100W", "OPPO VID, 30V 5A"},
+    {"OnePlus", "100W", "OPPO VID, 20V 5A"},
 };   // k2-plain-end
 static_assert(std::size(kFaces) == ctcable::kDialogBuiltins);
 

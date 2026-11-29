@@ -62,8 +62,8 @@ constexpr std::array<BuiltinInfo, kBuiltinRows> kBuiltins{{
     // 2026-11-17 id 2 was "CUKTECH 6A" (0x2B01:0x4051, 50 V 5 A EPR).
     {"[Xiaomi 6A]", "Xiaomi 6A", "Xiaomi VID 20V 5A",
      {0xFF00A041u, 0x18602717u, 0x00000000u, 0x00000000u, 0x00082040u}, 2},
-    // OPPO VID; cable VDO bit 11 = VCONN required, bits 10:9 = 01b = 30 V (the legacy voltage code), no EPR bit.
-    {"[OnePlus 100W]", "OnePlus 100W", "OnePlus/OPPO 30V 5A",
+    // OPPO VID; cable VDO bit 11 = VCONN required, bits 10:9 = 01b (the deprecated 30 V code: a receiver reads 20 V), no EPR bit.
+    {"[OnePlus 100W]", "OnePlus 100W", "OnePlus/OPPO 20V 5A",
      {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u}, 2},
 }};
 // k2-plain-end
@@ -107,7 +107,6 @@ std::size_t describe(const Record& rec, std::span<char> out) {
     const unsigned ptype = (id >> 27) & 7;
     const char* kind = ptype == 3 ? K2_P("passive cable") : ptype == 4 ? K2_P("active cable") : K2_P("other");
     static const char* const kCur[4] = {"?", "3 A", "5 A", "?"};
-    static const char* const kVolt[4] = {"20 V", "30 V", "40 V", "50 V"};
     K2_TPUT(t, "name: %s\n", name);
     K2_TPUT(t, "pd spec rev: %u\n", static_cast<unsigned>(rec[kRevAt]));
     K2_TPUT(t, "vdm header: %08X\n", static_cast<unsigned>(vdo(rec, 0)));
@@ -119,7 +118,8 @@ std::size_t describe(const Record& rec, std::span<char> out) {
     K2_TPUT(t, "vid: %04X\n", static_cast<unsigned>(id & 0xFFFF));
     K2_TPUT(t, "pid: %04X\n", static_cast<unsigned>(prod >> 16));
     K2_TPUT(t, "current: %s\n", kCur[(cable >> 5) & 3]);
-    K2_TPUT(t, "voltage: %s\n", kVolt[(cable >> 9) & 3]);
+    // As pd.cpp: 11b is 50 V on an SVDM 2.x answer; 01b / 10b are the deprecated 30 / 40 V codes and read as 20 V
+    K2_TPUT(t, "voltage: %s\n", ((cable >> 9) & 3) == 3 && ((vdo(rec, 0) >> 13) & 3) != 0 ? "50 V" : "20 V");
     K2_TPUT(t, "checksum: %02X %s\n", static_cast<unsigned>(rec[kChecksumAt]),
           rec[kChecksumAt] == checksum(rec) ? "ok" : "BAD");
     return t.size();

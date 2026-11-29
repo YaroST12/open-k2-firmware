@@ -1755,7 +1755,16 @@ uint32_t ChargerTestSession::wait_total_ms() {
 }
 
 void ChargerTestSession::update_summary(const ct::Input& in) {
-    if (stage_ <= Stage::Review || stage_ == Stage::Custom) summary_ = ct::Runner::preview(fusb302::caps(), plan_options(), in);
+    if (stage_ <= Stage::Review || stage_ == Stage::Custom) {
+        const auto& caps = fusb302::caps();
+        const auto o = plan_options();
+        summary_ = ct::Runner::preview(caps, o, in);
+        // No list yet: Review counts the nominal source, the same plan as the picker's "All tests N" (ct::planned_tests); refusals stay real
+        if (!caps.valid) {
+            const auto n = ct::Runner::preview(ct::nominal_caps(), o, in);
+            summary_.total = n.total; summary_.runnable = n.runnable; summary_.skipped = n.skipped; summary_.estimate_ms = n.estimate_ms;
+        }
+    }
     if (stage_ == Stage::Algorithms) update_preset_counts(in);
 }
 
@@ -1769,9 +1778,10 @@ void ChargerTestSession::update_preset_counts(const ct::Input& in) {
         uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep,
         in.cap_mv, in.cable_mv, in.cable_ma, in.cable_observed, in.pd.xiaomi_svid,
         in.spoof_on, in.spoof_mv, in.spoof_ma, legacy_hidden(),
-        caps.valid, caps.num_pdos,
+        caps.valid, caps.num_pdos, uint32_t(options_.units.n),
     };
     key = pg::mix_u32s(key, w, std::size(w));
+    for (size_t n = 0; n < options_.units.n; ++n) key = mix_u32(key, uint32_t(options_.units.u[n]) + 1);   // a remote START's unit list narrows every preset
     for (size_t n = 0; caps.valid && n < std::min<size_t>(caps.num_pdos, caps.pdos.size()); ++n) key = mix_u32(key, caps.pdos[n].raw);
     key |= 1;   // 0 is "not computed"
     if (key == preset_key_) return;

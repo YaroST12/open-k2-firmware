@@ -20,7 +20,7 @@ static void test_footer_priorities() {
     CHECK_STR(footer(false, 3300, 0, 800, 100).text, "Standby. Wake the charger");
     CHECK_STR(footer(false, 3300, 0, 4400, 100).text, "Standby. Wake the charger");
     CHECK_STR(footer(false, 3300, 0, 5000, 3000).text, "VBUS up, no PD caps yet");
-    CHECK_STR(footer(false, 3300, 0, 5000, 2999).text, "Charger to the top port");   // up for under 3 s: caps may still come
+    CHECK_STR(footer(false, 3300, 0, 5000, 2999).text, "VBUS up. Reading PD caps");   // up for under 3 s: caps may still come
     // Nothing on either CC and no VBUS: say how to wake it (the + key is wired to the CC pins).
     CHECK_STR(footer(false, 0, 0, 0, 100).text, "No charger. Hold + few secs");
     CHECK_STR(footer(false, 2500, 2500, 100, 100).text, "No charger. Hold + few secs");   // above the Rp ladder = open

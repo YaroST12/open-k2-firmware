@@ -213,12 +213,12 @@ private:
 inline constexpr std::array<const char*, 4> kRefusalLines = {
     "Spoof needs the charger",
     "plugged in the K2 directly",
-    "(top plug). Through a cable",
+    "(top port). Through a cable",
     "the cable itself answers.",
 };
 // The same message for the remote START (ct_start.py prints it as an error).
 inline constexpr const char* kRefusalText =
-    "spoof needs the charger plugged into the K2 directly (top plug); through a cable the cable itself answers";
+    "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
 // k2-plain-end
 
 }  // namespace k2::raguard

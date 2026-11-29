@@ -168,7 +168,7 @@ pure in `k2/ui/battery_view.hpp` (`tests/test_ui_battery.cpp`).
 5. **One thing per key.** OK does the one verb on the strip. PLUS and MINUS move or change. BACK retreats, and it
    stops a live run first.
 6. **The footer states one fact.** It never names a key.
-7. **A number has a fixed place.** An absent value is a dim `--` in the same box.
+7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box, never `--`: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Not `Unknown`, `?` or `None`; a survey reason reads `not asked`, `no answer`.
 8. **Paint only what changed.** There is no framebuffer. Every part has a signature and repaints on a change only.
 
 ## 2 Grid
@@ -839,7 +839,7 @@ is a real choice, the options are listed and none is marked.
 
 The attach's auto read (the charger's identity, modes and extended caps, once per attach, only on the K2's own contract) shows as
 a toast `Reading charger n/m`, then `Read: 4 got, 1 unsupported`, while the rows move from `Asking...` to the answer. A row
-nothing asked reads `Not asked`; an aborted read leaves `Inline: blocked` / `Charger test` on the rest.
+nothing asked reads `not asked`; an aborted read leaves `Inline: blocked` / `Charger test` on the rest.
 
 The Source tab (the Charger place) leads with the offers, pure logic in `include/k2/ui/offer_rows.hpp` (`test_offer_rows`): the hero is the
 Source_Capabilities_Extended PDP (EPR PDP when set), else the best offer's watts; the sub-line counts the real offers (EPR survey

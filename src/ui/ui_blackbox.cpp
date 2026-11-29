@@ -65,7 +65,7 @@ KeyText key_text(const view::Identity &id) {
     if (vid) {
         k.identity = true;
         const pd::VendorName v = pd::svid_name(vid);
-        if (v.view() != "Unknown") std::memcpy(k.vendor, v.c_str(), sizeof k.vendor);   // "Unknown" stays out of the header
+        if (pd::vendor_known(v.view())) std::memcpy(k.vendor, v.c_str(), sizeof k.vendor);   // the fallback stays out of the header
     }
     return k;
 }
@@ -444,6 +444,7 @@ Strip BlackBoxPage::labels() const {
         for (uint8_t k = 0; k < norder_; k++) if (order_[k] == sel_slot_) pos = k;
         l = list_strip(l, pos, norder_ + 1);
     }
+    if (mode_ == Mode::Link) l[Button::Minus] = l[Button::Plus] = sl::None;   // five static rows: no cursor, no arrows
     l[Button::Ok] = mode_ == Mode::List ? sl::Open : mode_ == Mode::Timeline ? sl::Link : mode_ == Mode::Link ? sl::Dim : sl::None;
     return l;
 }
