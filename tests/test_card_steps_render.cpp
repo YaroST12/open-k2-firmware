@@ -111,6 +111,25 @@ int main() {
         const std::vector<uint16_t> after(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
         CHECK_EQ(after == before, true);
     }
+    // 3. OK on every row of a card with stored steps raises a toast (facts, folded "No reply" rows, NOTES included).
+    {
+        static Ui ui;
+        uint32_t t = 1000;
+        ui.init(t); settle(ui, t);
+        ui.goto_page(uint8_t(Page::Lines), t); settle(ui, t);
+        ui.push_menu(Menu::Cards, t); settle(ui, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; settle(ui, t);   // Mode::Detail, the head row
+        int rows = 0;
+        for (; rows < 60 && ui.cards_page()->mode() == CardsPage::Mode::Detail; ++rows) {
+            ui.on_button(Button::Ok, ButtonEvent::Short, t);
+            CHECK_EQ(ui.context().toast.len > 0, true);
+            std::printf("row %d: %.*s\n", rows, int(ui.context().toast.len), ui.context().toast.text);
+            for (int i = 0; i < 80; ++i) { t += 100; ui.tick(t); }
+            settle(ui, t);
+            ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; settle(ui, t);
+        }
+        CHECK_EQ(rows > 8, true);
+    }
     stub_cards_reset();
     return test_report("card_steps_render");
 }

@@ -1203,6 +1203,7 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     int note = -1;
     Sel sel{false, 0};
     bool any = true;
+    int words = -1;   // a compact line no group stands for (facts, folded rows, the Xiaomi probe): its own words
     if (steps_n_ > 0) {
         if (row_ >= int(compact_line_n_)) {
             note = row_ - int(compact_line_n_);
@@ -1210,6 +1211,7 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
             const auto ln = compact_lines_[static_cast<size_t>(row_)];
             const auto &r = compact_.rows[ln.row()];
             any = false;
+            words = row_;
             if (r.kind == result_layout::CompactKind::Pd) {   // a range's chip names its PDO position: the card's range at that position
                 result_layout::RowTokens rt;
                 result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
@@ -1237,6 +1239,25 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     }
     s.clear();
     if (note >= 0) return note < notes_.n ? cards_note_toast(cd, notes_.kind[note], mi_, lists_.view(), s) : FooterTone::Info;
+    if (!any && words >= 0) {
+        const auto ln = compact_lines_[static_cast<size_t>(words)];
+        if (compact_.rows[ln.row()].kind == result_layout::CompactKind::Probe && mi_.chain)
+            return cards_note_toast(cd, NoteKind::Mi, mi_, lists_.view(), s);
+        result_layout::RowTokens rt;
+        result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
+        s.put(result_layout::row_label(compact_, ln.row()));
+        const char *sep = ": ";
+        for (int k = 0; k < ln.count(); ++k) {
+            const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
+            if (!tk.text[0]) continue;
+            s.put(sep);
+            sep = " ";
+            if (tk.kind) s.put(result_layout::kind_word(tk.kind)).put_char(' ');
+            s.put(tk.text);
+        }
+        clause_fit(s);
+        return FooterTone::Info;
+    }
     if (!any) return FooterTone::Info;
     return sel.range ? cards_range_toast(cd, sel.idx, s) : cards_group_toast(cd, sel.idx, s);
 }
