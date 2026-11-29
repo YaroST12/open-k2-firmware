@@ -41,7 +41,7 @@ constexpr Line footer(bool ready, int cc1_mv, int cc2_mv, std::int32_t vbus_mv, 
     }
     if (vbus_mv < 4500) return {K2_P("Standby. Wake the charger"), Tone::Info};
     if (waited_ms >= 3000) return {K2_P("VBUS up, no PD caps yet"), Tone::Info};
-    return {K2_P("Charger to the top port"), Tone::Info};   // up under 3 s: caps may still come
+    return {K2_P("VBUS up. Reading PD caps"), Tone::Info};   // up under 3 s: caps may still come (either port works: no port named)
 }
 
 // Paces the [WAKE] lines. step() is called once per tick of the session; it says what to log this tick. The window is the
