@@ -158,8 +158,9 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
 - **OPPO test = detection + SuperVOOC ceiling stage (Medium and Deep, `Options::svooc_cap`, `State::Ceiling`).** The Vendor
   modes test of an OPPO / OnePlus charger: Light is detection and the ident reply only (Wake, Listen); `with_level` turns the
   ceiling stage on for Medium and Deep (keeping the mode, usb-a included) and off for Light, and the Runner also checks the
-  level, so a Light run stops at the detection and its ident. The stage's step reads "OPPO test" (phases Wake, Listen,
-  Trigger). The trigger's top step is a fact, never a verdict (sustained or not at 11 V is the stress tests' business).
+  level, so a Light run stops at the detection and its ident. On screen the detection unit keeps its VOOC chip; during its frozen
+  Wake + Listen window the chip reads "OPPO: listening" (one coarse window: nothing paints inside it), and the stage's own
+  step reads "OPPO test" with the live phase "Trigger". The trigger's top step is a fact, never a verdict (sustained or not at 11 V is the stress tests' business).
   After a VOOC-family pass a Medium or Deep run may run one more step at 5 V: the guarded SuperVOOC trigger (`svooc_trig`, Probe profile, 12 s cap) answers the adapter's
   0x82 polls like a phone and walks a 4-rung 0x86 ladder (100 mA per count: 0x00F 1.5 A, 0x028 4.0 A, 0x03F 6.3 A,
   0x06D 10.9 A), the first escape on the 12th poll (0.52 s) and one every 6 polls (0.26 s) after it, so all four are asked within about 1.0 s of the ramp end
@@ -188,8 +189,8 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   (the export's `svooc` key, read when the plan holds a VOOC-family row) and so in the `ct_start.py` summary, in the web
   dashboard's run summary (`K2Remote.chargerSvoocCap`) and in the log. A plain VOOC charger yields "no adapter" because the family
   detection cannot tell VOOC from SuperVOOC. `quiet()` covers the stage: no flash writes while the wire is held.
-  Shell: `k2_remote.py charger-svooc-cap [off|on|usb-a]`, `ct_start.py --level deep [--svooc-cap usb-a]` (a bare
-  `--svooc-cap` means deep; a deep run always sends its mode; usb-a is a no-op here).
+  Shell: `k2_remote.py charger-svooc-cap [off|on|usb-a]`, `ct_start.py --level medium|deep [--svooc-cap usb-a]` (a bare
+  `--svooc-cap` means medium; a deep run always sends its mode; usb-a is a no-op here; light refuses it).
   Host tests: `test_svooc_ceiling`, `test_charger_test` (ceiling stage cases), `test_result_layout`
   (`test_svooc_ceiling_note_row`), `test_remote_proto` (`test_charger_svooc_cap`), `tests/test_k2_remote.py`
   (`ChargerSvoocCapCli`).
@@ -233,7 +234,7 @@ twins in `tools/web/ctgrid.js` and `docs/site/r/card.js`, all checked against `t
   - *claimed*: the Deep ceiling stage kept the session going under an ask of at least the level's watts
     (claim = `vmax_mv x word x 100 mA`, rounded to whole watts). It is framed (`Noted`), never green.
   - *not reached*: the ceiling run ran its course (judged, stopped, time cap) below the level. Dim.
-  - *not tested*: anything else, including every level on a Medium run (detection only, at 5 V) and VOOC 20W
+  - *not tested*: anything else, including every level of a Light run (detection only, at 5 V) and VOOC 20W
     (the ceiling stage only asks SuperVOOC words). Struck, like a skip.
   The Results footer of the level row reads `up to 120W claimed`, `50-120W not reached` or `50-120W not tested`.
 - **SCP and UFCS** chips carry the watts the protocol names: SCP from its current write (`10V 22.5W`), UFCS from the

@@ -1970,8 +1970,8 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sustained-or-not 11 V is a stress-test question, only a fact here). The OPPO units always wear the built-in OnePlus
   cable (id 4, 22D9:6116, 20 V 5 A) on SOP' and the run's choice returns after; the SOP' AUTH challenge (0x22D9A11F) stays
   unanswered and is counted (`emk_spoof::oppo_auth`). Verdict: ident reply pass, frames without an ident fail, silence
-  skip; the trigger's top step is never a verdict. Display: step "OPPO test" (Wake, Listen, Trigger), chip "OPPO:
-  listening", Results `OPPO` fact row ("cable presented, auth unanswered (N), <=11.0V, 10.9A 120W claimed"); phrase
+  skip; the trigger's top step is never a verdict. Display: the detection unit's chip reads "OPPO: listening" during its frozen Wake + Listen window, the stage's step "OPPO test"
+  (phase Trigger), Results `OPPO` fact row ("cable presented, auth unanswered (N), <=11.0V, 10.9A 120W claimed"); phrase
   tokens now wrap at 13 characters (what a grid cell paints; the old 15 cut the `SV cap` words too). Cmd 0x59 reply
   appends `oppo` and `oppo_auth` (14 bytes), shell, summary and web decode them; the card payload is unchanged.
   Hardware check list: (1) the SOP' RX/AUTH counting inside the legacy attach (does the counter move on a OnePlus 120 W,

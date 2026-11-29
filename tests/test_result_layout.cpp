@@ -1555,7 +1555,11 @@ static void test_oppo_cable_note_row() {
     n.vooc_ident = "0xAC";
     rl::Layout w;
     rl::build(w, baseus(), n);
-    {   // a grid cell paints 13 characters: no phrase token of the row may be longer
+    {   // a grid cell paints 13 characters: no phrase token of the row may be longer, and none may be dropped
+        std::string all;
+        for (size_t r = 0; r < w.row_count; ++r) if (std::string(w.rows[r].label) == "OPPO" && std::string(chips(w, r)).find("cable") == 0) all = chips(w, r);
+        CHECK_STR(all.c_str(), "cable presented, auth unanswered (65535), aborted: off-script, <=11.1V, 10.9A 121W claimed");
+        CHECK_EQ(w.token_count + 20 <= rl::kMaxTokens, true);   // headroom: phrase() drops what no longer fits, silently
         for (size_t r = 0; r < w.row_count; ++r)
             for (unsigned i = w.rows[r].first; i < unsigned(w.rows[r].first) + w.rows[r].count; ++i)
                 if (std::string(w.rows[r].label) == "OPPO") CHECK_EQ(std::string(w.tokens[i].text).size() <= 13, true);
