@@ -21,7 +21,7 @@ test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);
   for (const g of golden.grids) {
     const want = g.lines.map((l) => ({ label: l.label, section: l.section, cells: l.cells.map((c) => [c[0], c[1], c[2]]) }));
-    assert.deepEqual(shape(R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)))), want, g.name);
+    assert.deepEqual(shape(R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)), g.vid)), want, g.name);
   }
 });
 
@@ -46,7 +46,10 @@ test("the notes are the firmware's words", () => {
     const text = (k) => (notes.find((x) => x.key === k) || { text: "" }).text;
     assert.equal(text("QC"), n.qc, n.name + " QC");
     assert.equal(text("SCP"), n.scp, n.name + " SCP");
-    assert.equal(text("OPPO"), n.oppo, n.name + " OPPO");
+    // OK on a NOTES row: the web note starts with what the K2 says (the QC note keeps the label the K2 drops when it does not fit)
+    for (const [k, said] of Object.entries(n.toasts)) if (k !== "QC") assert.ok(text(k).startsWith(said), n.name + " " + k + ": " + text(k) + " / " + said);
+    if (n.oppo) assert.match(text("OPPO"), /0x22D9/, n.name + " OPPO keeps the SVID");
+    else assert.equal(text("OPPO"), "", n.name + " no OPPO note");
     assert.equal(notes[0].key, "Handover", n.name);
   }
 });
@@ -66,10 +69,10 @@ test("the Xiaomi note: the chain's words, the modes by their watts", () => {
 test("handover and lists read as on the K2", () => {
   const card = C.decodeRecord(bytes(golden.notes[0].record_hex));
   const h = (o, ms) => R.cardNotes({ ...card, handover: o, handover_ms: ms })[0];
-  assert.deepEqual(h("fell back", 3200), { key: "Handover", text: "fell back 3.2s", tone: "" });
-  assert.deepEqual(h("stayed PD", 0), { key: "Handover", text: "stayed in PD", tone: "" });
-  assert.deepEqual(h("reboot", 1500), { key: "Handover", text: "rebooted 1.5s", tone: "fail" });
-  assert.deepEqual(h("not tried", 0), { key: "Handover", text: "not tried", tone: "" });
+  for (const [o, said] of golden.handover) assert.equal(h(o, 1500).text, said, o);   // the K2's toast, give-up time included
+  assert.deepEqual(h("stayed PD", 0), { key: "Handover", text: "Stayed in PD", tone: "" });
+  assert.equal(h("reboot", 1500).tone, "fail");
+  assert.equal(h("fault", 0).tone, "fail");
   const lists = (w) => R.cardNotes(card, { lists: w }).filter((x) => x.key === "Lists").map((x) => x.text);
   assert.deepEqual(lists([65, 100]), ["100W 65W"]);
   assert.deepEqual(lists([100]), [], "one list: no note");

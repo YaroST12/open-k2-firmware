@@ -6039,7 +6039,7 @@ var K2Report = (function () {
     var notesHtml = sec("Notes", "facts beside the results", kv(notes.map(function (x) {
       return [x.key, x.tone === "fail" ? '<span class="k-u-err">' + esc(x.text) + "</span>" : esc(x.text)];
     })));
-    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps)) +
+    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps, card.vid)) +
       '</div><div class="k-stk">' + notesHtml + (o.step || "") + "</div></div>";
     else out += notesHtml;
     out += sec("Groups", "what this charger did", badgeTable(card, n));
@@ -6098,9 +6098,11 @@ var K2Report = (function () {
     return Math.floor(ma / 1000) + (f ? "." + String(f + 1000).slice(1, 3) : "") + "A";
   }
   function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
-  var HANDOVER_WORDS = { "not tried": "not tried", "fell back": "fell back", "stayed PD": "stayed in PD", fault: "fault", reboot: "rebooted",
-                         "in PD contract": "in PD contract" };
-  var OPPO_NOTE = "OPPO SVID 0x22D9 (discovery only)";
+  // The K2's words for each handover (ui_cards.cpp handover_words: what OK on the Handover row says); the give-up time follows.
+  var HANDOVER_WORDS = { "not tried": "Handover not tried", "fell back": "Back to 5V, link kept", "stayed PD": "Stayed in PD", fault: "Handover fault",
+                         reboot: "Rebooted in the handover", "in PD contract": "Kept the PD contract" };
+  // The K2's OPPO note (cards_note_toast), then what it dropped: the SVID number, and that nothing was sent.
+  var OPPO_NOTE = "OPPO SVID listed, no auth (0x22D9, discovery only)";
   var MARK = { pass: "✓", fail: "✗" };
   // report_card qc_label_justification: why the passive label applies ("via PPS 3.3-11V 3A", "via PD 20V 5A").
   function qcWhy(card) {
@@ -6129,7 +6131,7 @@ var K2Report = (function () {
   function cardNotes(card, o) {
     o = o || {};
     var out = [], ho = card.handover || "not tried";
-    var hoText = (HANDOVER_WORDS[ho] || ho) + (ho !== "not tried" && card.handover_ms ? " " + (card.handover_ms / 1000).toFixed(1) + "s" : "");
+    var hoText = (HANDOVER_WORDS[ho] || ho) + (card.handover_ms ? " " + (card.handover_ms / 1000).toFixed(1) + "s" : "");
     out.push({ key: "Handover", text: hoText, tone: ho === "fault" || ho === "reboot" ? "fail" : "" });
     if (card.qc) { var why = qcWhy(card); out.push({ key: "QC", text: card.qc + (why ? " (" + why + ")" : ""), tone: "" }); }
     if (card.oppo_svid) out.push({ key: "OPPO", text: OPPO_NOTE, tone: "" });
@@ -6177,8 +6179,21 @@ var K2Report = (function () {
   }
   // The card page's grid metrics (result_layout kGridMetrics: 153 px of cells, 5 at most), the finished-run fold.
   var CARD_AVAIL = 153;
-  function cardGridLines(steps) { return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }); }
-  function cardGridHtml(steps) { return K.resultGridHtml(cardGridLines(steps)); }
+  // The OEM family a PD source's VID names (result_layout vendor_oem_name): a VID may drive a label, never behaviour.
+  var OEM_VID = { 0x17EF: "Lenovo", 0x03F0: "HP", 0x2717: "Xiaomi", 0x2B01: "Xiaomi" };
+  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): before the
+  // first USB PD or Xiaomi line, else last; a Xiaomi unit row already names Xiaomi.
+  function cardGridLines(steps, vid) {
+    var lines = G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }), v = OEM_VID[vid];
+    if (v === "Xiaomi" && (steps || []).some(function (s) { return s.flags & 4; })) v = null;
+    if (!v) return lines;
+    var at = 0;
+    while (at < lines.length && ["PD", "Sweep", "Xiaomi"].indexOf(lines[at].label) < 0) at++;
+    if (at < lines.length) lines[at].section = true;
+    lines.splice(at, 0, { label: "OEM", section: at > 0, cells: [{ verdict: "none", label: v }] });
+    return lines;
+  }
+  function cardGridHtml(steps, vid) { return K.resultGridHtml(cardGridLines(steps, vid)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {
