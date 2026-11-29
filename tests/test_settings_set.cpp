@@ -3,7 +3,10 @@
 // Host tests for the remote Settings command's firmware half (src/ui/settings_set.cpp) on the real Ui over the UI stubs: every
 // row read and written through the K2 page's own setter and store, bad values, the USB-link transport guard, the busy refusal,
 // and an open Settings / USB Link page taking the remote's write.
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
+#include <string>
 
 #include "test_util.h"
 #include "ui_stubs.h"
@@ -208,7 +211,36 @@ static void test_open_usb_link_page_takes_the_remote_write() {
     CHECK_EQ(g_stub.usb_stored.webusb, true);
 }
 
+// K2_DUMP/settings_table.json: the firmware's row table for tests/test_settings_table.py, which checks k2_remote.py and
+// k2proto.js against it (key, kind, range, and every value valid() takes for a List or USB row in a full build).
+void dump_table() {
+    const char* dir = std::getenv("K2_DUMP");
+    if (dir == nullptr) return;
+    const std::string path = std::string(dir) + "/settings_table.json";
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (f == nullptr) return;
+    static constexpr const char* kKinds[] = {"toggle", "pick", "range", "list", "usb"};
+    constexpr std::uint8_t full = setwire::kBuildScreenshot | setwire::kBuildNet | setwire::kBuildWebusb;
+    std::fputs("[", f);
+    for (std::size_t i = 0; i < setwire::kCount; ++i) {
+        const auto d = setwire::kDefs[i];
+        std::fprintf(f, "%s\n {\"key\": \"%s\", \"kind\": \"%s\", \"min\": %u, \"max\": %u, \"values\": [", i ? "," : "",
+                     setwire::kKeys[i], kKinds[static_cast<int>(d.kind)], d.min, d.max);
+        bool first = true;
+        if (d.kind == setwire::Kind::List || d.kind == setwire::Kind::UsbMode)
+            for (unsigned v = d.min; v <= d.max; ++v)
+                if (setwire::valid(static_cast<Id>(i), static_cast<std::uint16_t>(v), full)) {
+                    std::fprintf(f, "%s%u", first ? "" : ", ", v);
+                    first = false;
+                }
+        std::fputs("]}", f);
+    }
+    std::fputs("\n]\n", f);
+    std::fclose(f);
+}
+
 int main() {
+    dump_table();
     test_reads_every_row();
     test_each_row_writes_through_the_page_path_and_persists();
     test_bad_values_store_nothing();

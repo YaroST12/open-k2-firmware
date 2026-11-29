@@ -2511,3 +2511,56 @@ test("memory: the Memory page has a name and the dashboard card is wired", () =>
   assert.match(html, /K2Kit\.kvTableHtml/);
 });
 
+
+test("settings: read decodes every row, write packs [1, id, value, flags], 0x38", async () => {
+  const vals = [9, 0, 1, 1, 2, 0, 2, 1, 3, 4, 0, 1, 9, 80, 60, 300];
+  const reply = [vals.length, 5, 1];
+  for (const v of vals) reply.push(v & 255, v >> 8);
+  const r = P.decodeSettings(Uint8Array.from(reply));
+  assert.equal(r.settings.length, 16);
+  assert.equal(r.settings[0].text, "HID+WebUSB");
+  assert.equal(r.usb_now, "HID");
+  assert.equal(r.settings[6].text, "Deep");
+  assert.equal(r.settings[8].key, "sweep_resolution");
+  assert.equal(r.settings[8].text, "20mV");
+  assert.equal(r.settings[13].text, "80%");
+  assert.equal(r.settings[15].text, "5 min");
+  assert.equal(r.settings[3].present, true);
+  assert.equal(r.build.net, false);
+  assert.throws(() => P.decodeSettings(Uint8Array.from(reply).slice(0, 10)), P.FrameError);
+  assert.deepEqual(P.settingsSetBytes("screen_off", 1800, false), [1, 15, 0x08, 0x07, 0]);
+  assert.deepEqual(P.settingsSetBytes("usb_link", 1, true), [1, 0, 1, 0, 1]);
+  assert.throws(() => P.settingsSetBytes("brightness", 5), RangeError);
+  assert.throws(() => P.settingsSetBytes("nope", 0), RangeError);
+  const sent = [];
+  const remote = new P.K2Remote({ call: async (cmd, payload = []) => { sent.push([cmd, [...payload]]); return { payload: Uint8Array.from(reply) }; } });
+  await remote.settings();
+  await remote.settingsSet("test_level", 1);
+  assert.deepEqual(sent, [[0x38, []], [0x38, [1, 6, 1, 0, 0]]]);
+});
+
+test("settings: link-reset is ACTION 8, confirm byte, result word", async () => {
+  const sent = [];
+  const remote = new P.K2Remote({ call: async (cmd, payload = []) => { sent.push([cmd, [...payload]]); return { payload: Uint8Array.from([1]) }; } });
+  assert.equal(await remote.linkReset(true), "resetting link (Hard Reset)");
+  assert.deepEqual(sent, [[6, [8, 1]]]);
+  assert.equal(P.ACTIONS["link-reset"], 8);
+});
+
+test("settings: bootInfo reads the K2B1 text in 48-byte windows", async () => {
+  const text = "K2B1 fw=1.4.0-1 g=abc p=7 t=12 vb=5012 c1=0 c2=0 pl=0 m=app k=0 pa=ff rf=0c w=1 pin=0,0,0,0 mk=-";
+  const sent = [];
+  const remote = new P.K2Remote({ call: async (cmd, payload = []) => {
+    sent.push([cmd, [...payload]]);
+    const off = payload[1] | (payload[2] << 8), n = Math.min(48, text.length - off);
+    return { payload: Uint8Array.from([0, payload[1], payload[2], text.length & 255, text.length >> 8, n, ...Buffer.from(text.slice(off, off + n))]) };
+  } });
+  const b = await remote.bootInfo();
+  assert.equal(b.text, text);
+  assert.equal(b.fw, "1.4.0-1");
+  assert.equal(b.vbus_mv, 5012);
+  assert.equal(b.reset_flags, 12);
+  assert.equal(b.warm, true);
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every(([c]) => c === 0x35));
+});
