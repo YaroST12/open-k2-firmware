@@ -184,14 +184,14 @@ std::size_t describe_pdo(std::uint32_t w, char* out, std::size_t cap) {
 
 std::uint32_t pdo_mw(std::uint32_t w) {
     switch (w >> 30) {
-    case 0: return std::uint32_t(std::uint64_t((w >> 10) & 0x3FFu) * 50 * ((w & 0x3FFu) * 10) / 1000);
+    case 0: return ((w >> 10) & 0x3FFu) * 50 * ((w & 0x3FFu) * 10) / 1000;   // at most 5.2e8: 32-bit
     case 1: return (w & 0x3FFu) * 250;
     case 2: return 0;   // variable: no wattage to rank
     default:
         switch ((w >> 28) & 3) {
-        case 0: return std::uint32_t(std::uint64_t((w >> 17) & 0xFFu) * 100 * ((w & 0x7Fu) * 50) / 1000);
+        case 0: return ((w >> 17) & 0xFFu) * 100 * ((w & 0x7Fu) * 50) / 1000;
         case 1: return (w & 0xFFu) * 1000;
-        case 2: return std::uint32_t(std::uint64_t(((w >> 10) & 0x3FFu) * 10) * 20000 / 1000);   // SPR AVS: the 15-20 V current at 20 V
+        case 2: return ((w >> 10) & 0x3FFu) * 10 * 20000 / 1000;   // SPR AVS: the 15-20 V current at 20 V
         default: return 0;
         }
     }

@@ -214,8 +214,11 @@ static void test_tag() {
     CHECK_EQ(call(api, req)[0], 0);
     rc::Card got; CHECK_EQ(s.get(uint16_t(other), got), true); CHECK_STR(got.name, "Second list");
     CHECK_EQ(call(api, {rr::kDelete, uint8_t(other), uint8_t(other >> 8), 1})[0], 0);
-    CHECK_EQ(call(api, {rr::kList, 0, 1})[1], 1);   // the lists of one charger are one card: the lead went with it, the other card stays
-    CHECK_EQ(call(api, {rr::kGet, uint8_t(lead_of_pair), uint8_t(lead_of_pair >> 8), 0})[0], int(rc::Err::NotFound));
+    CHECK_EQ(call(api, {rr::kList, 0, 1})[1], 2);   // one list goes, the charger and its other list stay
+    CHECK_EQ(call(api, {rr::kGet, uint8_t(other), uint8_t(other >> 8), 0})[0], int(rc::Err::NotFound));
+    CHECK_EQ(call(api, {rr::kGet, uint8_t(lead_of_pair), uint8_t(lead_of_pair >> 8), 0})[0], 0);
+    CHECK_EQ(call(api, {rr::kDelete, uint8_t(lead_of_pair), uint8_t(lead_of_pair >> 8), 1})[0], 0);   // the last list: the charger goes
+    CHECK_EQ(call(api, {rr::kList, 0, 1})[1], 1);
     CHECK_EQ(call(api, {rr::kGet, uint8_t(plain.card_no), uint8_t(plain.card_no >> 8), 0})[0], 0);
 }
 
