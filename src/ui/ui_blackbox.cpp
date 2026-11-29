@@ -65,7 +65,7 @@ KeyText key_text(const view::Identity &id) {
     if (vid) {
         k.identity = true;
         const pd::VendorName v = pd::svid_name(vid);
-        if (v.view() != "Unknown") std::memcpy(k.vendor, v.c_str(), sizeof k.vendor);   // "Unknown" stays out of the header
+        if (pd::vendor_known(v.view())) std::memcpy(k.vendor, v.c_str(), sizeof k.vendor);   // the fallback stays out of the header
     }
     return k;
 }

@@ -716,6 +716,8 @@ static void test_id_value() {
     CHECK_STR(s.c_str(), "05AC:1A2B Apple");
     conn::id_value(s, 19, true, 0x05AC, 0x1A2B, nullptr);
     CHECK_STR(s.c_str(), "05AC:1A2B");
+    conn::id_value(s, 19, true, 0x2B01, 0x0000, "Unknown");                    // the fallback name is no name: the ids alone
+    CHECK_STR(s.c_str(), "2B01:0000");
     conn::id_value(s, 19, true, 0x18D1, 0x4EE1, "VeryLongVendorName");        // kept whole or left out
     CHECK_STR(s.c_str(), "18D1:4EE1");
     conn::id_value(s, 19, false, 0x05C6, 0x209E, nullptr);

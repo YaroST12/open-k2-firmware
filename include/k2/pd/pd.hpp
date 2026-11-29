@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "k2/pd/vendor_name.hpp"
 
@@ -122,6 +123,9 @@ VendorName vendor_find(std::uint16_t vid, bool* weak = nullptr);
 
 // vendor_find() or "Unknown".
 VendorName vendor_name(std::uint16_t vid);
+
+// A real vendor name: not empty and not the "Unknown" fallback (a row shows the ids alone, or its absent word, then).
+inline bool vendor_known(std::string_view n) { return !n.empty() && n != "Unknown"; }   // k2-plain: compared
 
 // Name of a control message type (header bits 4:0); "OTHER" when not listed.
 const char* control_name(std::uint8_t msg_type);

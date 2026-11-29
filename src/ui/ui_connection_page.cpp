@@ -979,7 +979,7 @@ uint16_t conf_colour(const usblink::Link &l) {
 void put_id(StrBuf<28> &v, uint16_t vid, uint16_t pid, const char *vendor) {
     v.put_hex(vid, 4).put_char(':').put_hex(pid, 4);
     // The ids always show; the vendor name only when the whole name fits the value column (never a cut name).
-    if (vendor && vendor[0] && v.size() + 1 + std::strlen(vendor) <= static_cast<std::size_t>(kValCells))
+    if (vendor && pd::vendor_known(vendor) && v.size() + 1 + std::strlen(vendor) <= static_cast<std::size_t>(kValCells))
         v.put_char(' ').put(vendor);
 }
 
@@ -1081,13 +1081,13 @@ void put_line(Rows &R, const offers::Line &l) {
     if (r.caps_seen) {
         if (caps.spec_rev != 1 && caps.spec_rev != 2) R.add("PD", kFaint).put(K2_P("no PD"));
     } else if (!traffic && (r.typec_ma || r.typec_rp)) {
-        R.add("PD", kFaint).put(d.in_use ? K2_P("None, in use") : "None");
+        R.add("PD", kFaint).put(d.in_use ? K2_P("none, in use") : "none");
         // A Type-C Rp advertisement exists (the source is attached): show it with the measured VBUS
         // and the advertised current, a default-USB Rp included.
         StrBuf<28> &v = R.add(K2_P("Type-C"), kText);
         typec_row_text(d.vbus_mv, r.typec_ma, v);
     } else {
-        R.add("PD", kFaint).put(traffic ? K2_P("Active, no caps") : d.in_use ? K2_P("None, in use") : K2_P("No caps yet"));
+        R.add("PD", kFaint).put(traffic ? K2_P("active, no caps") : d.in_use ? K2_P("none, in use") : K2_P("no caps yet"));
     }
     if (!r.caps_seen && legacy_row_protocol(d.fc)) {   // legacy fast-charge protocols the K2 detected
         StrBuf<6> fcn;
@@ -1407,7 +1407,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
                                  : id_cur ? id_ext.battery_status : ext.battery_status;
     if (bst.valid && !bst.invalid_ref) {
         if (!bst.present) {
-            R.add("Batt", kFaint).put(K2_P("Not present"));
+            R.add("Batt", kFaint).put(K2_P("not present"));
         } else {
             const int soc = pd::battery_soc_pct(bat, bst);
             const char *st = bst.charging == 0 ? "chg" : bst.charging == 1 ? K2_P("dischg") : bst.charging == 2 ? "idle" : "";
@@ -1546,14 +1546,14 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
         rdo_flags_text(flags, room, fl);
         if (!fl.view().empty()) st.put(", ").put(fl.view());
     } else {
-        R.add(K2_P("Request"), kFaint).put(K2_P("None seen"));
+        R.add(K2_P("Request"), kFaint).put(K2_P("none seen"));
     }
     strip_rows(R, r, d.ul);
     link_rows(R, d);
     proto_row(R, fusb302::sink_vdm());
     vooc_row(R, d.vooc);   // a live session next to a PD contract: the phone holds both (before Caps, which drops first)
     if (!d.sink.empty()) sink_pdo_rows(R, d.sink);
-    else R.add("Caps", kFaint).put(K2_P("Not seen"));
+    else R.add("Caps", kFaint).put(K2_P("not seen"));
     sink_device_rows(R, iq_ok);
 }
 

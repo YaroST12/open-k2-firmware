@@ -77,7 +77,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
     if (id.valid) {
         add(rows, n, RowTone::Head, [](auto &s) { s.put(K2_P("-- Identity --")); });
         // "VID xxxx " leaves 13 of the row's 22 cells: a longer name takes a row of its own, never a cut.
-        const std::string_view vendor = id.vendor.empty() ? std::string_view("n/a") : id.vendor.view();
+        const std::string_view vendor = pd::vendor_known(id.vendor.view()) ? id.vendor.view() : std::string_view("n/a");
         const bool beside = vendor.size() <= 13;
         add(rows, n, RowTone::Value, [&](auto &s) { s.put("VID ").put_hex(id.vid, 4); if (beside) s.put_char(' ').put(vendor); });
         if (!beside) add(rows, n, RowTone::Value, [&](auto &s) { s.put(vendor); });

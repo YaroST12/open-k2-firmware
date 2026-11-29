@@ -584,7 +584,7 @@ void id_value(StrBuf<N> &out, int val_cells, bool asked, std::uint16_t vid, std:
     out.clear();
     if (!asked && out.view().size() + 6 + 9 <= static_cast<std::size_t>(val_cells)) out.put(K2_P("sniff "));
     out.put_hex(vid, 4).put_char(':').put_hex(pid, 4);
-    if (asked && vendor && vendor[0] &&
+    if (asked && vendor && pd::vendor_known(vendor) &&
         out.view().size() + 1 + std::string_view(vendor).size() <= static_cast<std::size_t>(val_cells)) {
         out.put_char(' ');
         out.put(vendor);
