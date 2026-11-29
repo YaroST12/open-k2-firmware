@@ -325,7 +325,7 @@ Notes:
 - Units run in two session modes: **PD** (the PD link stays up) and **Legacy** (PD-silent, D+/D- only). Legacy units run first.
 - QC at 20 V failing is normal (Class B) and is not a finding. QC2 and QC3 are limited to 12 V in the normal tests.
 - Never put a load on the output during a run.
-- Every run saves a card in **Charger results** (see [Charger results](#charger-results)) identified by a fingerprint of what the charger did, so repeat runs of the same charger update one card.
+- Every run saves a card in **Charger results** (see [Charger results](#charger-results)) identified by what the charger did, so repeat runs of the same charger update one card.
 
 #### Test levels
 
@@ -501,14 +501,14 @@ For the raw trace use `python3 tools/pd_trace.py live | dump | captures | captur
 
 Opens from **Tools > Charger results** or **Link > Charger > Charger results**.
 
-Every charger test run is stored as a card for that charger. The list shows the name (the name you set, else the vendor and power, else `#` plus a fingerprint), two icons (charger test **T** and PD Spec **S**: pass, caution, fail or not run) and, on the focused row, the counts, for example `T 1P 0F 4S  S 24P 3F 20S` (pass, fail, skip). The store holds up to 64 cards; saving a new charger when full drops the oldest. A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then the PD Spec section; delete is inside the opened card.
+Every charger test run is stored as a card for that charger. The list shows the name (the name you set, else the vendor or VID:PID and the power, then the card number: `ANKER 100W N3`; `Charger N3` with neither), two icons (charger test **T** and PD Spec **S**: pass, caution, fail or not run) and, on the focused row, the tally, for example `Test 3/6 pass, spec 30/37`. The store holds up to 64 cards; saving a new charger when full drops the oldest. A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then a NOTES section of one-word rows (handover, QC, OPPO, SCP, lists, Xiaomi), then the PD Spec section; delete is inside the opened card. OK on any row shows its value as a toast at the top (`Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Back to 5V, link kept`); the full sentences are in the web card and the shell.
 
 | Where | Button | Action |
 | :--- | :--- | :--- |
 | List | +/- | Move |
 | List | OK | Open the card |
 | Card | +/- | Move between rows |
-| Card | OK | Open the row's sheet (full values) |
+| Card | OK | The row's value as a toast |
 | Card | long OK | Share (QR) |
 | Card | + past the last row | Delete page: OK arms, OK again deletes |
 | Card | BACK | Step back |
