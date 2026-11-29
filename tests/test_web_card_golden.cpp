@@ -20,6 +20,7 @@
 #include "k2/chargertest/result_layout.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/qrshare_records.hpp"
+#include "k2/ui/ui_cards.hpp"
 #include "k2/ui/result_grid_row.hpp"
 #include "test_util.h"
 
@@ -63,7 +64,8 @@ static const char* verdict_word(kit::Verdict v) {
 }
 
 // The card page's grid of a step list (ui_cards.cpp load_cur / row_fn): headers off, the default fold.
-static std::string grid_json(const char* name, const std::vector<ct::Step>& steps) {
+// vid: the card's charger; a VID with an OEM protocol family adds the grid's "OEM" fact line (ui_cards.cpp load_cur).
+static std::string grid_json(const char* name, const std::vector<ct::Step>& steps, std::uint16_t vid = 0) {
     static std::array<std::uint8_t, rc::steps::kMaxBlob> blob{};
     const std::size_t bn = rc::steps::encode(std::span<const ct::Step>(steps.data(), steps.size()), blob);
     CHECK_COND(bn > 0);
@@ -72,11 +74,12 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
     static std::array<rl::CompactLine, rl::kMaxLines> lines{};
     rl::OemNotes oem;
     oem.headers = false;
+    oem.vendor = rl::vendor_oem_name(vid);
     const std::size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, std::span<const ct::Step>(steps.data(), steps.size()), oem);
     // The card the run would save, as its one-code link with the steps block (the K2's share of the card, qrshare_records pack_v2).
     ct::Evidence ev;
     ev.wire_rev = 3; ev.num_pdos = 6; ev.flags = ct::PpsOffer;
-    const rc::Identity id{.fp = 0x0BADCAFEu, .vid = 0, .pid = 0, .pdp_w = 100};
+    const rc::Identity id{.fp = 0x0BADCAFEu, .vid = vid, .pid = 0, .pdp_w = 100};
     const rc::Card card = rc::build(std::span<const ct::Step>(steps.data(), steps.size()), ev, {}, id, {.fw = 0x0FCB3128, .boots = 9, .uptime_s = 120},
                                     ct::State::Done, ct::Reason::None);
     static std::array<std::uint8_t, rc::kMaxRecord> rec{};
@@ -84,8 +87,14 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
     const std::size_t rn = rc::encode_card(rec, card);
     const std::size_t vn = qrshare::records::pack_v2(qrshare::Type::Card, std::span<const std::uint8_t>(rec.data(), rn), v2, {},
                                                      std::span<const std::uint8_t>(blob.data(), bn));
-    std::string o = "    {\"name\": " + js(name) + ", \"blob_hex\": \"" + hex(blob.data(), bn) + "\", \"link\": \"2c." + b64url(v2.data(), vn) +
-                    "\", \"lines\": [\n";
+    // Each step's judged window (charger_test step_band: what the K2's step toast names, "7.14V in 6.78-7.50V"); hi < lo = none.
+    std::string bands;
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const ct::PassBand pb = ct::step_band(std::span<const ct::Step>(steps.data(), steps.size()), i);
+        bands += std::string(i ? ", " : "") + "[" + std::to_string(pb.lo) + ", " + std::to_string(pb.hi) + "]";
+    }
+    std::string o = "    {\"name\": " + js(name) + ", \"vid\": " + std::to_string(vid) + ", \"blob_hex\": \"" + hex(blob.data(), bn) + "\", \"link\": \"2c." + b64url(v2.data(), vn) +
+                    "\", \"bands\": [" + bands + "], \"lines\": [\n";
     for (std::size_t i = 0; i < ln; ++i) {
         GridRowBuf buf{};
         kit::ResultRowSpec spec{};
@@ -145,16 +154,25 @@ static std::string notes_json(const char* name, const rc::Card& c) {
     rc::qc_label_text(c, qc, sizeof qc);
     rc::scp_note(c, scp, sizeof scp);
     const char* oppo = rc::oppo_note(c);
+    // What OK on each NOTES row says on the K2 (ui_cards.cpp cards_note_toast), keyed by the row's label.
+    CardNotes kinds;
+    cards_notes(c, false, false, kinds);
+    std::string toasts;
+    for (unsigned i = 0; i < kinds.n; ++i) {
+        StrBuf<48> t;
+        cards_note_toast(c, kinds.kind[i], rc::deep::MiSection{}, {}, t);
+        toasts += std::string(i ? ", " : "") + js(cards_note_label(kinds.kind[i])) + ": " + js(t.view());
+    }
     return "    {\"name\": " + js(name) + ", \"record_hex\": \"" + hex(rec.data(), n) + "\", \"qc\": " + js(qc) + ", \"scp\": " + js(scp) +
-           ", \"oppo\": " + js(oppo ? oppo : "") + "}";
+           ", \"oppo\": " + js(oppo ? oppo : "") + ", \"toasts\": {" + toasts + "}}";
 }
 
 static std::string golden() {
     std::string o = "{\n  \"grids\": [\n";
-    const struct { const char* name; std::vector<ct::Step> steps; } grids[] = {
+    const struct { const char* name; std::vector<ct::Step> steps; std::uint16_t vid = 0; } grids[] = {
         {"example_100w", stepsfx::example_100w()}, {"pd_only_65w", stepsfx::pd_only_65w()}, {"realistic_112", stepsfx::realistic_112()},
-        {"worst", stepsfx::worst()}};
-    for (std::size_t i = 0; i < std::size(grids); ++i) o += grid_json(grids[i].name, grids[i].steps) + (i + 1 < std::size(grids) ? ",\n" : "\n");
+        {"worst", stepsfx::worst()}, {"lenovo_oem", stepsfx::pd_only_65w(), 0x17EF}, {"xiaomi_oem", stepsfx::pd_only_65w(), 0x2717}};
+    for (std::size_t i = 0; i < std::size(grids); ++i) o += grid_json(grids[i].name, grids[i].steps, grids[i].vid) + (i + 1 < std::size(grids) ? ",\n" : "\n");
     o += "  ],\n  \"notes\": [\n";
     const struct { const char* name; rc::Card c; } cards[] = {
         {"qualcomm_qc4", notes_card(rc::kQualcommVid, 65, pps(3300, 11000, 3000), 3000, 0, false, 0)},
@@ -170,7 +188,18 @@ static std::string golden() {
         {"scp_fail", notes_card(0x12D1, 22, 0, 2000, 40 << 1, false, 0)},
     };
     for (std::size_t i = 0; i < std::size(cards); ++i) o += notes_json(cards[i].name, cards[i].c) + (i + 1 < std::size(cards) ? ",\n" : "\n");
-    o += "  ],\n  \"mi_chain\": [";
+    o += "  ],\n  \"handover\": [";
+    // Each handover outcome's toast with a 1.5 s give-up time (the card's handover word, then what the K2 says).
+    static const char* kHo[] = {"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"};
+    for (unsigned h = 0; h < std::size(kHo); ++h) {
+        rc::Card c = cards[0].c;
+        c.handover = static_cast<ct::HandoverOutcome>(h);
+        c.handover_ds = 15;
+        StrBuf<48> t;
+        cards_note_toast(c, NoteKind::Handover, rc::deep::MiSection{}, {}, t);
+        o += std::string(h ? ", " : "") + "[" + js(kHo[h]) + ", " + js(t.view()) + "]";
+    }
+    o += "],\n  \"mi_chain\": [";
     const std::uint8_t codes[] = {1, 2, 4, 8, 13, 20, 21};
     for (std::size_t i = 0; i < std::size(codes); ++i)
         o += std::string(i ? ", " : "") + "[" + std::to_string(codes[i]) + ", " + js(mi_unlock::chain_text(codes[i]).view()) + "]";

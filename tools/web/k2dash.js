@@ -452,6 +452,7 @@ var K2Dash = (function () {
     var set = c.mv || (r && r.target_mv) || 0;
     var s = { verdict: r ? r.result : "none", label: label, title: (set ? R.fv(set) + ", " : "") + (kept ? "kept by the K2: " + c.reason : "after the step"),
               meas_mv: r ? r.measured_mv : 0, ma: r ? r.request_ma : 0, pdo: r ? r.raw_pdo : 0, reason: r ? r.reason : "" };
+    if (r) { Object.assign(s, R.stepExtras(S.ctRows, c.step)); s.reading = R.readingText(s); }
     if (r && r.pos && set && ai >= 0 && ai <= 4) s.rdo = R.rdoDerived({ kind: ai === 4 ? "pps" : ai === 3 ? "avs" : "fixed", pos: r.pos, mv: set, ma: r.request_ma, epr: ai === 2 });
     return R.stepBoxHtml(s, { curve: R.curveSvg(c.cap, { set_mv: set || undefined, w: n ? 414 : 760, h: n ? 180 : 220 }) });
   }

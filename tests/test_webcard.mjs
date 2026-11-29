@@ -15,14 +15,47 @@ const CS = require("../tools/web/cardsteps.js");
 const C = require("../docs/site/r/card.js");
 const golden = JSON.parse(readFileSync(new URL("./fixtures/web_card_golden.json", import.meta.url), "utf8"));
 const bytes = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+const ALG_GROUP = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2];   // k2proto TEST_ALGORITHM_GROUPS
 const shape = (lines) => lines.map((l) => ({ label: l.label, section: !!l.section, cells: l.cells.map((c) => [c.verdict, c.label, c.current || ""]) }));
 
 test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);
   for (const g of golden.grids) {
     const want = g.lines.map((l) => ({ label: l.label, section: l.section, cells: l.cells.map((c) => [c[0], c[1], c[2]]) }));
-    assert.deepEqual(shape(R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)))), want, g.name);
+    assert.deepEqual(shape(R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)), g.vid)), want, g.name);
   }
+});
+
+test("each step's window is the K2's judged band (charger_test step_band)", () => {
+  let n = 0;
+  for (const g of golden.grids) {
+    const st = CS.decodeSteps(bytes(g.blob_hex)), rows = R.cardWireRows(st);
+    assert.equal(rows.length, g.bands.length, g.name);
+    rows.forEach((r, i) => {
+      const b = R.stepBand(rows, i), [lo, hi] = g.bands[i];
+      // the worst-width fixture pairs algorithms with other groups; a real run's group is its algorithm's (the remote row's)
+      if (!r.target_mv || st[i].group !== ALG_GROUP[st[i].alg]) return;
+      n++;
+      assert.deepEqual(b, [lo, hi], g.name + " step " + i + " " + r.algorithm + " " + r.target_mv);
+    });
+  }
+  assert.ok(n > 40, n + " bands checked");
+});
+
+test("card steps carry the reading, window, UFCS mode and Xiaomi before / after the K2's Detail page showed", () => {
+  const g = golden.grids.find((x) => x.name === "realistic_112") || golden.grids[0];
+  const rows = R.stepRows(CS.decodeSteps(bytes(g.blob_hex)));
+  const read = rows.filter((r) => r.reading);
+  assert.ok(read.length > 5);
+  for (const r of read) assert.match(r.reading, /^\d+\.\d\dV (in|out of) \d+\.\d\d-\d+\.\d\dV$/);
+  assert.ok(rows.some((r) => r.verdict === "fail" && / out of /.test(r.reading)) || !rows.some((r) => r.verdict === "fail" && r.meas_mv), "a measured fail reads out of");
+  assert.equal(R.ufcsModeText(50 | 200 << 9 | 20 << 18 | 60 << 25), "5-20V 1-3A");
+  assert.equal(R.ufcsModeText(50 | 110 << 9 | 60 << 18 | 60 << 25), "5-11V 3A");
+  const mi = { modes: [{ mv: 11000, ma: 5000, before: "PPS 5-11V 3A", after: "PPS 5-11V 5A" }] };
+  const ex = R.stepExtras([{ group: "pd", algorithm: "pps", target_mv: 11000, request_ma: 5000, mi: true, reason: "none", raw_pdo: 0, result: "pass" }], 0, mi);
+  assert.equal(ex.before, "PPS 5-11V 3A"); assert.equal(ex.after, "PPS 5-11V 5A");
+  const html = R.stepBoxHtml(Object.assign({ verdict: "pass", label: "Mi", meas_mv: 11020 }, ex, { reading: "11.02V in 10.45-12.10V" }));
+  assert.match(html, /Before/); assert.match(html, /Reading/);
 });
 
 test("a v2 card link carries the steps when they fit one code, and they lay out the same grid", () => {
@@ -46,7 +79,10 @@ test("the notes are the firmware's words", () => {
     const text = (k) => (notes.find((x) => x.key === k) || { text: "" }).text;
     assert.equal(text("QC"), n.qc, n.name + " QC");
     assert.equal(text("SCP"), n.scp, n.name + " SCP");
-    assert.equal(text("OPPO"), n.oppo, n.name + " OPPO");
+    // OK on a NOTES row: the web note starts with what the K2 says (the QC note keeps the label the K2 drops when it does not fit)
+    for (const [k, said] of Object.entries(n.toasts)) if (k !== "QC") assert.ok(text(k).startsWith(said), n.name + " " + k + ": " + text(k) + " / " + said);
+    if (n.oppo) assert.match(text("OPPO"), /0x22D9/, n.name + " OPPO keeps the SVID");
+    else assert.equal(text("OPPO"), "", n.name + " no OPPO note");
     assert.equal(notes[0].key, "Handover", n.name);
   }
 });
@@ -66,10 +102,10 @@ test("the Xiaomi note: the chain's words, the modes by their watts", () => {
 test("handover and lists read as on the K2", () => {
   const card = C.decodeRecord(bytes(golden.notes[0].record_hex));
   const h = (o, ms) => R.cardNotes({ ...card, handover: o, handover_ms: ms })[0];
-  assert.deepEqual(h("fell back", 3200), { key: "Handover", text: "fell back 3.2s", tone: "" });
-  assert.deepEqual(h("stayed PD", 0), { key: "Handover", text: "stayed in PD", tone: "" });
-  assert.deepEqual(h("reboot", 1500), { key: "Handover", text: "rebooted 1.5s", tone: "fail" });
-  assert.deepEqual(h("not tried", 0), { key: "Handover", text: "not tried", tone: "" });
+  for (const [o, said] of golden.handover) assert.equal(h(o, 1500).text, said, o);   // the K2's toast, give-up time included
+  assert.deepEqual(h("stayed PD", 0), { key: "Handover", text: "Stayed in PD", tone: "" });
+  assert.equal(h("reboot", 1500).tone, "fail");
+  assert.equal(h("fault", 0).tone, "fail");
   const lists = (w) => R.cardNotes(card, { lists: w }).filter((x) => x.key === "Lists").map((x) => x.text);
   assert.deepEqual(lists([65, 100]), ["100W 65W"]);
   assert.deepEqual(lists([100]), [], "one list: no note");

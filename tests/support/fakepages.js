@@ -14,7 +14,7 @@
              skips: 0, release_unconfirmed: false, score: 0, elapsed_s: 0, blob_len: 0 };
   F.saved = [{ seq: 1, name: "Cable A", vid: 0x1111, pid: 0x2222 }];
   F.cards = [{ no: 1, name: "Baseus", pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 7, runs: 2, state: "done" }];
-  F.spoof = { active: false, seq: 0, replies: 0 };
+  F.spoof = { active: false, seq: 0, requests: 0, replies: 0 };
 
   // F.seed(): opt-in worst-case data for the page bodies (layout sweep, screenshots): the longest values each field can show.
   // Off by default, so the page tests keep their three-PDO idle K2.
@@ -95,6 +95,8 @@
                checks: [chk("Fixed 20V", "fail"), chk("PPS 9V", "fail"), chk("Fixed 5V", "pass")],
                caps_change: { why: "source sent new caps", fault: "", pos: 8, at_ms: 1000, family: "Transitions", items: 0, item: 0, old: [], "new": [], epr: false } };
     };
+    F.spoof = { active: true, seq: 1, requests: 65535, replies: 65535 };
+    F.saved = [{ seq: 1, name: "Cable name of 24 chars X", vid: 0x1111, pid: 0x2222 }];
     F.cards = [{ no: 999, name: "Anker 737 Prime 300W", pass: 99, fail: 99, skip: 99, vid: 0x291A, pid: 0x2000, pdos: 8, runs: 99, state: "done" }];
     return 1;
   };
@@ -171,8 +173,8 @@
   R.emList = async function () { return clone(F.saved); };
   R.emSpoof = async function (t) {
     if (t !== "status") F.sent.push({ call: "emSpoof", target: t });
-    if (t === "off") F.spoof = { active: false, seq: 0, replies: 0 };
-    else if (typeof t === "number") F.spoof = { active: true, seq: t, replies: 0 };
+    if (t === "off") F.spoof = { active: false, seq: 0, requests: 0, replies: 0 };
+    else if (typeof t === "number") F.spoof = { active: true, seq: t, requests: 0, replies: 0 };
     return clone(F.spoof);
   };
   R.emDelete = async function (seq) { F.sent.push({ call: "emDelete", seq: seq }); F.saved = F.saved.filter(function (c) { return c.seq !== seq; }); };
@@ -187,5 +189,55 @@
   R.cableR = async function (op) {
     return { idle: false, valid: false, kelvin: op === "kelvin", pos_mohm: 0, gnd_mohm: 0, grade: "waiting", r_mohm: 0, idle_mv: 0, idle_ma: 0, load_mv: 0, load_ma: 0 };
   };
-  R.action = async function (name, confirm) { F.sent.push({ call: "action", name: name, confirm: !!confirm }); return {}; };
+  // Twins, PD Limit, Battery: decoded records as the k2proto decoders return them.
+  function twin(seq, name, o) {
+    return Object.assign({ version: 4, seq: seq, name: name, vid: 0x18D1, pid: 0x4EE1, id_hi: 0x1A0, pd_rev: 2, learned: "device alone",
+      pdos: [0x0001912C, 0x0002D12C, 0xC8DC212C], request: null, declared: null, observed: null, revision: null, sink_ext: null, bytes: 50 }, o || {});
+  }
+  F.twins = [twin(1, "Pixel 9"), twin(2, "Laptop", { learned: "inline sniff", request: { rdo: 0x3004B12C, pdo: 0x0004B12C } })];
+  F.twPred = { kind: "fixed", limiter: "charger", mismatch: false, observed: false, pos: 2, mv: 9000, ma: 3000, mw: 27000, want_mw: 45000, claim_w: 0, cable_ma: 3000, cable_mv: 20000 };
+  F.lim = { armed: false, state: "off", why: "none", injections: 0, rejects: 0, ignores: 0, req_pos: 0, limit_mw: 0, req_mw: 0, req_rdo: 0, forged: [] };
+  F.limCfg = { fixed: { enabled: true, max_mv: 0, max_ma: 0 }, pps: { enabled: true, max_mv: 0, max_ma: 0 }, avs: { enabled: true, max_mv: 0, max_ma: 0 }, limit_mw: 0, keep_cut: false };
+  F.bat = { state: "idle", mode: "charge", wiring: "same-port", phases: 0, result: "ok", write_failed: false, unwritten: false, monitor: true, efficiency_final: false, empty: false,
+            id: 0, end_ma: 50, end_s: 60, run_s: 0, phase_s: 0, in_uwh: 0, out_uwh: 0, in_uah: 0, out_uah: 0, efficiency_permille: null, runs_stored: 0, next_wiring: "same-port" };
+  F.batRec = null;
+  var seedPages = F.seed;
+  F.seed = function () {
+    seedPages();
+    var long = function (i) { return ("Device twin name no " + i + " XXXX").slice(0, 24); };
+    F.twins = [];
+    for (var i = 1; i <= 12; i++) F.twins.push(twin(i, long(i), { vid: 0x05AC, pid: 0x7319, revision: 0x32100000, learned: "inline asked",
+      pdos: [0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000641F4, 0xC8DC212C, 0xC1A42164], request: { rdo: 0x5003C12C, pdo: 0x000641F4 },
+      declared: { pt: [1, 2], svids: [0xFF00, 0xFF01, 0x8087, 0x05AC, 0x1234, 0x5FC9], modes: [{ svid: 0xFF01, vdo: 0x00000C45 }, { svid: 0x8087, vdo: 0x00000001 }] } }));
+    F.twPred = { kind: "fixed", limiter: "cable", mismatch: true, observed: true, pos: 5, mv: 20000, ma: 5000, mw: 100000, want_mw: 240000, claim_w: 240, cable_ma: 5000, cable_mv: 50000 };
+    F.lim = { armed: true, state: "limited", why: "the charger refuses re-offers", injections: 255, rejects: 255, ignores: 255, req_pos: 7, limit_mw: 100000, req_mw: 100000, req_rdo: 0x7004B12C,
+              forged: [0x2A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000641F4, 0xC1A42164, 0xC8DC212C] };
+    F.limCfg = { fixed: { enabled: true, max_mv: 15000, max_ma: 3250 }, pps: { enabled: false, max_mv: 0, max_ma: 0 }, avs: { enabled: false, max_mv: 0, max_ma: 0 }, limit_mw: 100000, keep_cut: true };
+    F.bat = Object.assign(F.bat, { state: "between", mode: "round-trip", wiring: "moved", phases: 2, monitor: false, write_failed: true, id: 65535, end_ma: 65535, end_s: 65535,
+      run_s: 4294967295, phase_s: 4294967295, in_uwh: 4294967295, out_uwh: 4294967295, in_uah: 4294967295, out_uah: 4294967295, efficiency_permille: 1000, runs_stored: 255, next_wiring: "moved" });
+    var ph = function (kind, end) { return { kind: kind, end: end, gaps: 65535, time_s: 4294967295, in_uwh: 4294967295, out_uwh: 4294967295, in_uah: 4294967295, out_uah: 4294967295 }; };
+    F.batRec = { version: 2, id: 65535, mode: "round-trip", wiring: "moved", state: "between", resumes: 63, gap_s: 4294967295, end_ma: 65535, end_s: 65535,
+      phases: [ph("charge", "manual"), ph("discharge", "running")], curve_interval_s: 60, curve: [], totals: {}, efficiency_permille: 1000, charge_ratio_permille: 1000 };
+    return 1;
+  };
+  R.twinList = async function () { return F.twins.map(function (t) { return t.seq; }); };
+  R.twinGet = async function (seq) { return clone(F.twins.filter(function (t) { return t.seq === seq; })[0]); };
+  R.twinPredict = async function () { return F.twPred ? clone(F.twPred) : null; };
+  R.twinUsb = async function (seq, which) { return which ? "" : "USB 3.2 Gen2 10G +DP 2-lane"; };
+  R.twinRename = async function (seq, name) { F.sent.push({ call: "twinRename", seq: seq, name: name }); F.twins.forEach(function (t) { if (t.seq === seq) t.name = name; }); };
+  R.twinDelete = async function (seq) { F.sent.push({ call: "twinDelete", seq: seq }); F.twins = F.twins.filter(function (t) { return t.seq !== seq; }); };
+  F.twinSaveNeedsConfirm = false;
+  R.action = async function (name, confirm) {
+    F.sent.push({ call: "action", name: name, confirm: !!confirm });
+    if (name === "twin-save" && F.twinSaveNeedsConfirm && !confirm) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.ACTION);
+    if (name === "twin-save") setTimeout(function () { F.twins.push(twin(F.twins.length + 1, "New device")); }, 1500);   // an inline ask ends later
+    return {};
+  };
+  R.pdLimit = async function () { return clone(F.lim); };
+  R.pdLimitConfig = async function () { return clone(F.limCfg); };
+  R.pdLimitArm = async function (cfg) { F.sent.push({ call: "pdLimitArm", cfg: clone(cfg) }); F.limCfg = clone(cfg); F.lim.armed = true; F.lim.state = "armed"; F.lim.limit_mw = cfg.limit_mw; return clone(F.lim); };
+  R.pdLimitOff = async function () { F.sent.push({ call: "pdLimitOff" }); F.lim.armed = false; F.lim.state = "off"; F.lim.forged = []; return clone(F.lim); };
+  R.battery = async function () { return clone(F.bat); };
+  R.batteryList = async function () { return F.batRec ? [F.batRec.id] : []; };
+  R.batteryRecord = async function (id) { return F.batRec && id === 0 ? clone(F.batRec) : null; };
 })();

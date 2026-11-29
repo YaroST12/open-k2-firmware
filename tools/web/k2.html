@@ -853,6 +853,9 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </div>
 
   <div class="k-body k-gl" data-page="settings" id="b-settings" aria-label="Settings"><div class="k-stk" id="set-list"></div><div class="k-stk" id="set-det"></div></div>
+  <div class="k-body k-gl" data-page="twins" id="b-twins" aria-label="Twins"><div class="k-stk" id="tw-list"></div><div class="k-stk" id="tw-det"></div></div>
+  <div class="k-body k-g2" data-page="pdlimit" id="b-pdlimit" aria-label="PD Limit"><div class="k-stk" id="lim-over"></div><div class="k-stk" id="lim-cut"></div></div>
+  <div class="k-body k-g2" data-page="battery" id="b-battery" aria-label="Battery"><div class="k-stk" id="bat-run"></div><div class="k-stk" id="bat-phases"></div></div>
 
   <div class="k-body k-g1" data-page="terminal" aria-label="Terminal">
     <section class="k-sec" id="c-term" aria-label="Terminal"><div class="k-shd"><span>k2sh</span><span class="k-shd-r">commands as in k2_remote.py</span></div>
@@ -2089,6 +2092,215 @@ var K2Proto = (function () {
     emOk((await this.link.call(CMD.EM_LIB, b)).payload, "emarker rename");
     return this.emGet(seq);
   };
+  // ---- device twins (command 0x63, tools/twin_proto.py; op codes remote_proto.hpp kTw*) ------------------------------------
+  var TWIN_ERRS = ["ok", "library full", "invalid twin", "no such twin", "flash error", "name in use", "storage full",
+                   "busy (a twin run, a charger test or an FC release owns the link)", "no charger list", "learn failed"];
+  var TWIN_KINDS = ["none", "fixed", "pps", "five_v"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
+  var TWIN_METHODS = ["not recorded", "device alone", "inline sniff", "inline asked"];
+  var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
+  function crc16ccitt(b, n) {
+    var c = 0xFFFF;
+    for (var i = 0; i < n; i++) { c ^= b[i] << 8; for (var k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; }
+    return c;
+  }
+  function twinOk(p, n, what) {
+    need(p, 1, "twin " + what);
+    if (p[0]) { var e = new RemoteError(STATUS.BAD_ARG, CMD.TWIN, p); e.message = "twin " + what + ": " + name(TWIN_ERRS, p[0]); e.twinErr = p[0]; throw e; }
+    need(p, n, "twin " + what);
+    return p;
+  }
+  // One /twin/NN.twn record (twin_proto.decode_record); throws FrameError on a record the library would refuse.
+  function decodeTwinRecord(raw) {
+    var b = raw instanceof Uint8Array ? raw : new Uint8Array(raw), bad = function (w) { throw new FrameError("twin record " + w); };
+    if (b.length < 4) bad("short");
+    if (b[0] !== 0x4B || b[1] !== 0x32 || b[2] !== 0x54) bad("magic");
+    var ver = b[3], v = dv(b), flags, np;
+    if (!TWIN_FLAGS[ver]) bad("version " + ver);
+    if (b.length < 40) bad("short");
+    flags = b[5]; np = b[13];
+    if (flags & ~TWIN_FLAGS[ver] || np > 7 || (flags & 96) === 96 || b[12] & ~(ver === 4 ? 0x33 : 0x03)) bad("invalid");
+    var at = 38 + 4 * np + (flags & 1 ? 8 : 0), dlen = 0;
+    if (flags & 2) {
+      if (b.length < at + 3) bad("short");
+      if (b[at] > 2 || b[at + 1] > 6 || b[at + 2] > 2 || !(b[at] | b[at + 1] | b[at + 2])) bad("invalid");
+      dlen = 3 + 4 * b[at] + 2 * b[at + 1] + 6 * b[at + 2];
+    }
+    var ext = at + dlen + (flags & 4 ? 18 : 0) + (flags & 8 ? 4 : 0), elen = 0;
+    if (flags & 16) {
+      if (b.length < ext + 1) bad("short");
+      if (!b[ext] || b[ext] > 24) bad("invalid");
+      elen = 1 + b[ext];
+    }
+    var total = ext + elen + 2;
+    if (b.length < total) bad("short");
+    if (b.length > total) bad("length");
+    if (crc16ccitt(b, total - 2) !== v.getUint16(total - 2, true)) bad("crc");
+    var o = { version: ver, seq: b[4], name: cstr(b.subarray(14, 38)), vid: v.getUint16(6, true), pid: v.getUint16(8, true),
+              id_hi: v.getUint16(10, true), pd_rev: b[12] & 3, learned: TWIN_METHODS[b[12] >> 4], pdos: [], request: null, declared: null,
+              observed: null, revision: null, sink_ext: null, bytes: b.length };
+    for (var i = 0; i < np; i++) o.pdos.push(v.getUint32(38 + 4 * i, true));
+    at = 38 + 4 * np;
+    if (flags & 1) { o.request = { rdo: v.getUint32(at, true), pdo: v.getUint32(at + 4, true) }; at += 8; }
+    if (flags & 2) {
+      var npt = b[at], nsv = b[at + 1], nmo = b[at + 2], d = { pt: [], svids: [], modes: [] };
+      at += 3;
+      for (i = 0; i < npt; i++, at += 4) d.pt.push(v.getUint32(at, true));
+      for (i = 0; i < nsv; i++, at += 2) d.svids.push(v.getUint16(at, true));
+      for (i = 0; i < nmo; i++, at += 6) d.modes.push({ svid: v.getUint16(at, true), vdo: v.getUint32(at + 2, true) });
+      o.declared = d;
+    }
+    if (flags & 4) {
+      o.observed = { partner_vid: v.getUint16(at, true), family: b[at + 2], tbt: b[at + 3], flags: b[at + 4], dp_pin: b[at + 5],
+                     mbps: v.getUint32(at + 6, true), enter_usb: v.getUint32(at + 10, true), tbt_enter: v.getUint32(at + 14, true) };
+      at += 18;
+    }
+    if (flags & 8) { o.revision = v.getUint32(at, true); if (!o.revision) bad("invalid"); at += 4; }
+    if (flags & 16) o.sink_ext = Array.prototype.map.call(b.subarray(at + 1, at + 1 + b[at]), function (x) { return (x + 0x100).toString(16).slice(1); }).join("");
+    return o;
+  }
+  // PREDICT: what the charger now on CC would give the twin (twin_proto.decode_predict); null when there is no charger list.
+  function decodeTwinPredict(p) {
+    if (p.length && p[0] === 8) return null;
+    twinOk(p, 24, "predict");
+    var v = dv(p);
+    return { seq: p[1], kind: name(TWIN_KINDS, p[2]), limiter: name(TWIN_LIMITERS, p[3]), mismatch: !!(p[4] & 1), observed: !!(p[4] & 2),
+             pos: p[5], mv: v.getUint16(6, true), ma: v.getUint16(8, true), mw: v.getUint32(10, true), want_mw: v.getUint32(14, true),
+             claim_w: v.getUint16(18, true), cable_ma: v.getUint16(20, true), cable_mv: v.getUint16(22, true) };
+  }
+  K2Remote.prototype.twinList = async function () {
+    var p = twinOk((await this.link.call(CMD.TWIN, [0])).payload, 2, "list");
+    need(p, 2 + p[1], "twin list");
+    return Array.prototype.slice.call(p, 2, 2 + p[1]);
+  };
+  K2Remote.prototype.twinGet = async function (seq) {
+    var parts = [], part = 0, n = 1, len = 0;
+    while (part < Math.min(n, 8)) {
+      var p = twinOk((await this.link.call(CMD.TWIN, [1, seq, part])).payload, 5, "get");
+      need(p, 5 + p[4], "twin get");
+      n = p[3]; parts.push(p.slice(5, 5 + p[4])); len += p[4]; part++;
+    }
+    var raw = new Uint8Array(len), at = 0;
+    parts.forEach(function (x) { raw.set(x, at); at += x.length; });
+    return decodeTwinRecord(raw);
+  };
+  K2Remote.prototype.twinPredict = async function (seq) { return decodeTwinPredict((await this.link.call(CMD.TWIN, [2, seq])).payload); };
+  // which: 0 declared (learned alone), 1 observed (sniffed inline); "" when nothing is held.
+  K2Remote.prototype.twinUsb = async function (seq, which) {
+    var p = twinOk((await this.link.call(CMD.TWIN, [9, seq, which])).payload, 4, "usb");
+    need(p, 4 + p[3], "twin usb");
+    return new TextDecoder("ascii").decode(p.subarray(4, 4 + p[3]));
+  };
+  K2Remote.prototype.twinRename = async function (seq, nm) {
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    var b = [4, seq];
+    for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
+    twinOk((await this.link.call(CMD.TWIN, b)).payload, 1, "rename");
+  };
+  K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
+
+  // ---- PD limit (command 0x4E, k2_remote.py pd-limit; pd::LimState / LimWhy order) --------------------------------------------
+  var LIM_STATES = ["off", "armed", "negotiating", "pending", "injected", "limited"];
+  var LIM_WHYS = ["none", "turned off", "detached", "EPR is not covered", "too many lists", "the charger resets", "the sink resets",
+                  "the sink ignores it", "not on this charger", "the charger refuses re-offers"];
+  function decodePdLimit(p) {
+    need(p, 48, "pd limit");
+    var v = dv(p), out = { armed: !!p[0], state: name(LIM_STATES, p[1]), why: name(LIM_WHYS, p[2]), injections: p[3], rejects: p[4], ignores: p[5],
+                           req_pos: p[7], limit_mw: v.getUint32(8, true), req_mw: v.getUint32(12, true), req_rdo: v.getUint32(16, true), forged: [] };
+    for (var i = 0; i < Math.min(p[6], 7); i++) out.forged.push(v.getUint32(20 + 4 * i, true));
+    return out;
+  }
+  // op 4 (pd::lim_pack): flags (1 Fixed, 2 PPS, 4 AVS, 8 keep the cut), per kind max mV / mA (0 = Max), the watt limit.
+  function decodePdLimitConfig(p) {
+    need(p, 17, "pd limit config");
+    var v = dv(p), t = function (bit, o) { return { enabled: !!(p[0] & bit), max_mv: v.getUint16(o, true), max_ma: v.getUint16(o + 2, true) }; };
+    return { fixed: t(1, 1), pps: t(2, 5), avs: t(4, 9), limit_mw: v.getUint32(13, true), keep_cut: !!(p[0] & 8) };
+  }
+  function pdLimitConfigBytes(c) {
+    var b = [3, (c.fixed.enabled ? 1 : 0) | (c.pps.enabled ? 2 : 0) | (c.avs.enabled ? 4 : 0) | (c.keep_cut ? 8 : 0)];
+    [c.fixed, c.pps, c.avs].forEach(function (t) { b.push(t.max_mv & 255, t.max_mv >> 8, t.max_ma & 255, t.max_ma >> 8); });
+    var w = c.limit_mw >>> 0;
+    b.push(w & 255, w >> 8 & 255, w >> 16 & 255, w >>> 24);
+    return b;
+  }
+  K2Remote.prototype.pdLimit = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [0])).payload); };
+  K2Remote.prototype.pdLimitConfig = async function () { return decodePdLimitConfig((await this.link.call(CMD.PD_LIMIT, [4])).payload); };
+  // Arming resets a live link the sniffer cannot seed from (the remote's arm is the confirmation); Off undoes a held list the same way.
+  K2Remote.prototype.pdLimitArm = async function (cfg) {
+    return decodePdLimit((await this.link.call(CMD.PD_LIMIT, pdLimitConfigBytes(cfg), { timeoutMs: ACTION_TIMEOUT_MS })).payload);
+  };
+  K2Remote.prototype.pdLimitOff = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [2], { timeoutMs: ACTION_TIMEOUT_MS })).payload); };
+
+  // ---- battery recorder (command 0x58, tools/battery_rec.py) -----------------------------------------------------------------
+  var BAT_STATES = ["idle", "measuring", "between", "done"], BAT_MODES = ["charge", "discharge", "round-trip"], BAT_WIRINGS = ["same-port", "moved"];
+  var BAT_RESULTS = ["ok", "busy", "no-monitor", "bad-arg", "not-now", "no-run", "not-newest"], BAT_KINDS = ["charge", "discharge"];
+  var BAT_ENDS = ["running", "auto", "manual", "lost"], BAT_RUN_STATES = ["measuring", "between", "done"];
+  function decodeBatteryStatus(p) {
+    need(p, 40, "battery status");
+    var v = dv(p), eff = v.getUint16(36, true);
+    return { state: name(BAT_STATES, p[0]), mode: name(BAT_MODES, p[1]), wiring: name(BAT_WIRINGS, p[2]), phases: p[3], result: name(BAT_RESULTS, p[4]),
+             write_failed: !!(p[5] & 1), unwritten: !!(p[5] & 2), monitor: !!(p[5] & 4), efficiency_final: !!(p[5] & 8), empty: !!(p[5] & 16),
+             id: v.getUint16(6, true), end_ma: v.getUint16(8, true), end_s: v.getUint16(10, true), run_s: v.getUint32(12, true), phase_s: v.getUint32(16, true),
+             in_uwh: v.getUint32(20, true), out_uwh: v.getUint32(24, true), in_uah: v.getUint32(28, true), out_uah: v.getUint32(32, true),
+             efficiency_permille: eff === 0xFFFF ? null : eff, runs_stored: p[38], next_wiring: name(BAT_WIRINGS, p[39]) };
+  }
+  // A run record (battery_rec.decode_record, versions 1 and 2) without the curve's per-point phase split checks the reader skips.
+  function decodeBatteryRecord(raw) {
+    var b = raw instanceof Uint8Array ? raw : new Uint8Array(raw), bad = function (w) { throw new FrameError("battery record " + w); };
+    if (b.length < 3 || b[0] !== 0x42 || b[1] !== 0x52) bad("magic");
+    var ver = b[2], size = ver === 1 ? 246 : ver === 2 ? 250 : 0;
+    if (!size) bad("version " + ver);
+    if (b.length !== size) bad("length");
+    var v = dv(b);
+    if (crc16ccitt(b, size - 2) !== v.getUint16(size - 2, true)) bad("crc");
+    var flag = ver === 1 ? 0 : 0x80, np = b[5] & 3, pts = b[14], split = b[15], iv = v.getUint16(12, true);
+    if (np > 2 || pts > 60) bad("counts");
+    var o = { version: ver, id: v.getUint16(6, true), mode: name(BAT_MODES, b[3] & 15), wiring: name(BAT_WIRINGS, b[3] >> 4), state: name(BAT_RUN_STATES, b[4] & ~flag),
+              resumes: b[5] >> 2, gap_s: ver >= 2 ? v.getUint32(size - 6, true) : 0, end_ma: v.getUint16(8, true), end_s: v.getUint16(10, true),
+              phases: [], curve_interval_s: iv, curve: [] };
+    for (var i = 0; i < np; i++) {
+      var at = 16 + 24 * i, kind = name(BAT_KINDS, b[at] & ~flag), ph = { kind: kind, end: name(BAT_ENDS, b[at + 1]), gaps: v.getUint16(at + 2, true), time_s: v.getUint32(at + 4, true),
+               in_uwh: v.getUint32(at + 8, true), out_uwh: v.getUint32(at + 12, true), in_uah: v.getUint32(at + 16, true), out_uah: v.getUint32(at + 20, true) };
+      if (ver === 1 && (kind === "charge" ? ph.out_uwh > ph.in_uwh : ph.in_uwh > ph.out_uwh)) {
+        var t = ph.in_uwh; ph.in_uwh = ph.out_uwh; ph.out_uwh = t; t = ph.in_uah; ph.in_uah = ph.out_uah; ph.out_uah = t;
+      }
+      o.phases.push(ph);
+    }
+    for (i = 0; i < pts; i++) {
+      var q = 64 + 3 * i, cur = b[q + 1] >> 4 | b[q + 2] << 4;
+      if (cur & 0x800) cur -= 0x1000;
+      o.curve.push({ t_s: i * iv, phase: split !== 0xFF && i >= split ? 1 : 0, mv: (b[q] | (b[q + 1] & 15) << 8) * 10, ma: cur * 4 });
+    }
+    var tot = { in_uwh: 0, out_uwh: 0, in_uah: 0, out_uah: 0, time_s: 0 };
+    o.phases.forEach(function (p) { Object.keys(tot).forEach(function (k) { tot[k] += p[k]; }); });
+    o.totals = tot;
+    var fin = o.mode === "round-trip" && np === 2 && o.phases[1].end !== "running" && o.phases[1].end !== "lost" && tot.in_uwh > 0;
+    var ratio = function (a, c) { return Math.min(Math.floor((a * 1000 + Math.floor(c / 2)) / c), 0xFFFE); };
+    o.efficiency_permille = fin ? ratio(tot.out_uwh, tot.in_uwh) : null;
+    o.charge_ratio_permille = fin && tot.in_uah ? ratio(tot.out_uah, tot.in_uah) : null;
+    return o;
+  }
+  K2Remote.prototype.battery = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [0])).payload); };
+  K2Remote.prototype.batteryList = async function () {
+    var p = (await this.link.call(CMD.BATTERY, [6])).payload;
+    need(p, 1, "battery list"); need(p, 1 + 2 * p[0], "battery list");
+    var v = dv(p), out = [];
+    for (var i = 0; i < p[0]; i++) out.push(v.getUint16(1 + 2 * i, true));
+    return out;
+  };
+  // One run record (id 0 = the run in RAM), read in pieces; null when the K2 holds no such run.
+  K2Remote.prototype.batteryRecord = async function (id) {
+    var out = [], total = -1;
+    while (total < 0 || out.length < total) {
+      var p = (await this.link.call(CMD.BATTERY, [7, id & 255, id >> 8, out.length & 255, out.length >> 8])).payload;
+      need(p, 5, "battery read");
+      total = p[2] | p[3] << 8;
+      need(p, 5 + p[4], "battery read");
+      if (!p[4]) break;
+      for (var i = 0; i < p[4]; i++) out.push(p[5 + i]);
+    }
+    return out.length ? decodeBatteryRecord(new Uint8Array(out)) : null;
+  };
+
   // Charger report cards (command 0x62), read-only here; rename and delete live in k2_remote.py cards. A card's
   // payload grew with the formats (162 bytes in v4, 214 in v9, 250 in v10) and is read as 48 byte chunks
   // (include/k2/chargertest/report_card.hpp; tools/report_card.py and docs/site/r/card.js decode all of it).
@@ -2108,12 +2320,12 @@ var K2Proto = (function () {
   // The header and the verdict counts of one card payload (what the dashboard lists).
   function decodeCardSummary(b) {
     if (b.length < 144 || b.length > 250 || b[29] >= CARD_STATES.length) throw new FrameError("card payload is not a valid report card: length=" + b.length);
-    var n = 34; while (n < 56 && b[n]) n++;
+    var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
     var cnt = { pass: 0, fail: 0, skip: 0 };
     for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
     return { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
-             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip };
+             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
   }
   K2Remote.prototype.cardsList = async function () {
     var p = cardsOk((await this.link.call(CMD.CARDS, [0])).payload, "cards list");
@@ -3893,6 +4105,8 @@ var K2Proto = (function () {
     hidTransport: hidTransport, hidRole: hidRole, webusbTransport: webusbTransport, usbVendorInterface: usbVendorInterface,
     FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
     SHORT_PRESS_MS: SHORT_PRESS_MS, LONG_PRESS_MS: LONG_PRESS_MS,
+    decodeTwinRecord: decodeTwinRecord, decodeTwinPredict: decodeTwinPredict, TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
+    pdLimitConfigBytes: pdLimitConfigBytes, LIM_STATES: LIM_STATES, LIM_WHYS: LIM_WHYS, decodeBatteryStatus: decodeBatteryStatus, decodeBatteryRecord: decodeBatteryRecord,
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
@@ -4156,20 +4370,104 @@ var K2Kit = (function () {
     return what + ": " + (e && e.message ? e.message : String(e));
   }
 
+  // ---- device twins: the K2's Twins page words (src/ui/ui_twin.cpp entry_note) and Details rows (src/ui/twin_rows.cpp) ---------
+  // A sink PDO word as the K2 decodes it (pd::decode_pdo): {type, min_mv, max_mv, max_ma, max_mw}.
+  function sinkPdo(w) {
+    var k = w >>> 30, s = w >>> 28 & 3;
+    if (k === 0) return { type: "fixed", min_mv: (w >>> 10 & 1023) * 50, max_mv: (w >>> 10 & 1023) * 50, max_ma: (w & 1023) * 10, max_mw: 0 };
+    if (k === 1) return { type: "battery", min_mv: (w >>> 10 & 1023) * 50, max_mv: (w >>> 20 & 1023) * 50, max_ma: 0, max_mw: (w & 1023) * 250 };
+    if (k === 2) return { type: "variable", min_mv: (w >>> 10 & 1023) * 50, max_mv: (w >>> 20 & 1023) * 50, max_ma: (w & 1023) * 10, max_mw: 0 };
+    if (s === 0) return { type: "pps", min_mv: (w >>> 8 & 255) * 100, max_mv: (w >>> 17 & 255) * 100, max_ma: (w & 127) * 50, max_mw: 0 };
+    if (s === 1) return { type: "avs", min_mv: (w >>> 8 & 255) * 100, max_mv: (w >>> 17 & 511) * 100, max_ma: 0, max_mw: (w & 255) * 1000 };
+    var i15 = (w >>> 10 & 1023) * 10, i20 = (w & 1023) * 10;
+    return { type: "avs", min_mv: 9000, max_mv: i20 ? 20000 : 15000, max_ma: 0, max_mw: Math.max(15 * i15, 20 * i20) };
+  }
+  var TWIN_TAGS = { fixed: "Fixed", variable: "Var", battery: "Battery", pps: "PPS", avs: "AVS" };
+  var TWIN_SVIDS = { 0x8087: "INTEL/TB", 0xFF00: "PD SID", 0xFF01: "DISPLAYPORT", 0x5FC9: "UFCS" };   // pd_vdm.cpp kSvids, then the vendors
+  function pdoRange(p) { return p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V"; }
+  function pdoAmps(p) { return p.type === "battery" || p.type === "avs" ? Math.floor((p.max_mw + 500) / 1000) + "W" : lvl(p.max_ma) + "A"; }
+  // A PDO word (source or sink), or a decoded PDO, as a ResultGrid cell: volts or a range, the amps or watts in the bracket.
+  function pdoWordCell(w, verdict) { var p = typeof w === "object" ? w : sinkPdo(w); return { verdict: verdict || "none", label: pdoRange(p), current: pdoAmps(p) }; }
+  function twinLimWord(l) { return l === "charger" ? "charger" : l === "cable" ? "cable" : "device"; }
+  // The list row's note: the prediction against the charger now on CC. pred null: no charger list; undefined: not read yet.
+  function twinNote(pred) {
+    if (pred === undefined) return "not read yet";
+    if (!pred) return "no charger to predict from";
+    if (pred.kind === "none") return "no contract, charger";
+    if (pred.kind === "five_v") return "5V only, " + twinLimWord(pred.limiter);
+    var got = Math.floor((pred.mw + 500) / 1000), want = Math.floor((pred.want_mw + 500) / 1000);
+    var head = pred.observed ? "asked " : pred.kind === "pps" ? "PPS up to " : "gets ";
+    return head + (want > got ? got + " of " + want + "W, " + twinLimWord(pred.limiter) : got + (pred.limiter === "device" ? "W, device max" : "W, full"));
+  }
+  // The list: name, the watts it would get (the K2 shows a marker), the note.
+  function twinListRows(list, preds) {
+    return list.map(function (t) {
+      var p = preds ? preds[t.seq] : undefined;
+      return { id: String(t.seq), label: t.name || "(unnamed)", value: p === undefined ? "" : !p ? "n/a" : p.kind === "none" ? "none" : p.kind === "five_v" ? "5V" : Math.floor((p.mw + 500) / 1000) + "W",
+               note: twinNote(p) };
+    });
+  }
+  // The sink PDOs as the K2's Details grid (twin_rows grid_row): PD up to 5 a line, the ranges 2 a line, volts with amps or watts.
+  function twinGridLines(pdos) {
+    var kinds = [["fixed", "PD", 5], ["pps", "PPS", 2], ["avs", "AVS", 2], ["variable", "Var", 2], ["battery", "Bat", 2]], out = [];
+    kinds.forEach(function (k) {
+      var n = 0;
+      (pdos || []).map(sinkPdo).forEach(function (p) {
+        if (p.type !== k[0]) return;
+        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], section: !n && out.length > 0, cells: [] });
+        out[out.length - 1].cells.push({ verdict: "none", label: pdoRange(p), current: pdoAmps(p) });
+        n++;
+      });
+    });
+    return out;
+  }
+  function revText(r) { return "rev " + (r >>> 28) + "." + (r >>> 24 & 15) + " v" + (r >>> 20 & 15) + "." + (r >>> 16 & 15); }
+  // The Details rows (KvTable), the K2's plus what its screen dropped: Position, the SVID numbers and each Mode's VDO.
+  function twinDetailRows(t, vendors) {
+    var rows = [], ufp = ["", "hub", "peripheral", "power bank"][t.id_hi >> 4 & 7], dfp = ["", "hub", "host", "charger"][t.id_hi & 7];
+    rows.push({ label: "Learned", value: t.learned });
+    rows.push({ label: "PD", value: t.revision ? revText(t.revision) : t.pd_rev === 2 ? "rev 3.x" : t.pd_rev === 1 ? "rev 2.0" : "not read" });
+    rows.push({ label: "VID:PID", value: t.vid || t.pid ? hexw(t.vid, 4) + ":" + hexw(t.pid, 4) : "not asked" });
+    if (t.vid && vendors && vendors[t.vid]) rows.push({ label: "Vendor", value: vendors[t.vid] });
+    if (ufp) rows.push({ label: "UFP", value: ufp });
+    if (dfp) rows.push({ label: "DFP", value: dfp });
+    if (!t.pdos.length) rows.push({ label: "Sink caps", value: "not asked" });
+    else if (sinkPdo(t.pdos[0]).type === "fixed" && t.pdos[0] & 1 << 28) rows.push({ label: "Needs", value: "more than 5V" });
+    if (t.request) {
+      var src = sinkPdo(t.request.pdo), r = t.request.rdo, bat = src.type === "battery", prog = src.type === "pps" || src.type === "avs";
+      var op = prog ? (r & 127) * 50 : (r >>> 10 & 1023) * 10, mx = prog ? op : (r & 1023) * 10;
+      rows.push({ label: "Position", value: (r >>> 28 & 15) + ", " + TWIN_TAGS[src.type] });
+      rows.push({ label: "Asked", value: bat ? Math.floor((r >>> 10 & 1023) / 4) + "W" : lvl(src.type === "fixed" || src.type === "variable" ? src.max_mv : (r >>> 9 & 4095) * (src.type === "pps" ? 20 : 25)) + "V " + lvl(op) + "A" });
+      if (bat ? (r >>> 10 & 1023) !== (r & 1023) : mx !== op) rows.push({ label: "Max", value: bat ? Math.floor((r & 1023) / 4) + "W" : lvl(mx) + "A" });
+      rows.push({ label: "Against", value: pdoRange(src) + " " + pdoAmps(src) });
+    }
+    var d = t.declared;
+    if (d && (d.svids.length || d.modes.length)) {
+      if (d.svids.length) {
+        var named = d.svids.map(function (s) { return TWIN_SVIDS[s] || (vendors && vendors[s]) || ""; }).filter(Boolean);
+        var extra = d.svids.length - named.length;
+        rows.push({ label: "SVIDs", value: named.length ? named.join(" ") + (extra ? " +" + extra : "") : d.svids.length + " unnamed" });
+        rows.push({ label: "SVID ids", value: d.svids.map(function (s) { return hexw(s, 4); }).join(" ") });
+      }
+      d.modes.forEach(function (m) { rows.push({ label: "Mode", value: hexw(m.svid, 4) + " " + hexw(m.vdo, 8) }); });
+    }
+    return rows;
+  }
+
   // ---- pages ----------------------------------------------------------------------------------------------------------------
   // The page ring mirrors the K2's own (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2), plus Settings and the
   // web-only Terminal. Link has the places Charger, Cable and Sink; Tools holds the tool pages. "menu" is the phone's page list.
   // "nw" is a page that is not on the web yet: #nw:Name carries the name.
   var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
-                "spec", "cards", "history", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
+                "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Twins", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
-  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools" };
-  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];   // battery is not on the web: it opens #nw:Battery
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools" };
+  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];
   var KIDS = { link: ["charger", "cable", "sink"] };
-  var NW_PAGES = ["Battery", "PD Limit", "Twins", "Loop probe", "PD Stress"];
+  var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
   function hashParts(hash) {
     var h = String(hash || "").replace(/^#\/?/, ""), i = h.indexOf(":"), arg = "";
     if (i >= 0) { arg = h.slice(i + 1); h = h.slice(0, i); }
@@ -4186,12 +4484,12 @@ var K2Kit = (function () {
   function pageTitle(route) { return TITLES[route] || route; }
   // The page one step up (the back crumb): a place or tool goes back to its list, the charger test to the Charger place.
   function parentOf(route, arg) {
-    if (route === "nw") return arg === "Battery" ? "" : "tools";
+    if (route === "nw") return "tools";
     return PARENT[route] || "";
   }
   // The ring row a page belongs to (the rail marks it).
   function sectionOf(route, arg) {
-    if (route === "nw") return arg === "Battery" ? "battery" : "tools";
+    if (route === "nw") return "tools";
     var r = route;
     while (PARENT[r]) r = PARENT[r];
     return r;
@@ -4289,7 +4587,7 @@ var K2Kit = (function () {
       cell("k-xs k-dim", '<span id="s-timer">-</span>') + cell("k-xs k-dim", '<span id="s-pd"></span>') +
       cell("k-sstate", '<span id="s-dot" class="k-sdot" hidden></span><span id="s-state" class="k-dim"></span>');
   }
-  // One ring row. tail is a plain string; a not-on-web ring row (Battery) opens #nw:Name.
+  // One ring row. tail is a plain string; a not-on-web ring row opens #nw:Name.
   function railRow(id, name, o) {
     var href = o.nw ? "#nw:" + encodeURIComponent(name) : "#" + id;
     return '<a class="k-rw' + (o.kid ? " k-ind" : "") + (o.cur ? " k-cur" : "") + '" href="' + href + '"' + (o.cur ? ' aria-current="page"' : "") + ">" +
@@ -4302,8 +4600,8 @@ var K2Kit = (function () {
     o = o || {};
     var cur = o.cur || "home", sec = sectionOf(cur, o.arg), tails = o.tails || {}, out = "";
     RING.forEach(function (id) {
-      var nw = id === "battery", open = sec === id || o.full;
-      out += railRow(id, TITLES[id] || "Battery", { nw: nw, on: sec === id, cur: sec === id && cur === id && !nw, chev: !!KIDS[id] && !open,
+      var open = sec === id || o.full;
+      out += railRow(id, TITLES[id], { on: sec === id, cur: sec === id && cur === id, chev: !!KIDS[id] && !open,
                      tail: tails[id], tailId: "rt-" + id });
       if (KIDS[id] && open) KIDS[id].forEach(function (k) { out += railRow(k, TITLES[k], { kid: true, on: cur === k, cur: cur === k }); });
     });
@@ -4401,10 +4699,11 @@ var K2Kit = (function () {
       return { id: String(c.seq), label: c.name || "(unnamed)", value: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) };
     });
   }
-  function cardRows(list) {
+  // title(card): the K2's card name (K2Card.title: "ANKER 100W N3", a typed name as typed); the number leads the note.
+  function cardRows(list, title) {
     return list.map(function (c) {
-      return { id: String(c.no), label: "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
-               note: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
+      return { id: String(c.no), label: title ? title(c) : "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
+               note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
   function hexw(n, w) { return (n >>> 0).toString(16).toUpperCase().padStart(w, "0"); }
@@ -4611,6 +4910,7 @@ var K2Kit = (function () {
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
@@ -5957,6 +6257,7 @@ var K2Report = (function () {
   // ---- a charger card -------------------------------------------------------------------------------------------------------------
   var TONE_V = { pass: "pass", fail: "fail", partial: "partial", skip: "skip", noted: "none", info: "none", "": "none" };
   function C() { return typeof K2Card !== "undefined" ? K2Card : require("../../docs/site/r/card.js"); }
+  function D() { return typeof K2Deep !== "undefined" ? K2Deep : require("../../docs/site/r/deep.js"); }
   function dur(s) { return s >= 3600 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : s >= 60 ? Math.floor(s / 60) + " min " + s % 60 + " s" : s + " s"; }
   function hex4(v) { return hex8(v).slice(4); }
   function groupTally(card) {
@@ -6038,7 +6339,7 @@ var K2Report = (function () {
     var notesHtml = sec("Notes", "facts beside the results", kv(notes.map(function (x) {
       return [x.key, x.tone === "fail" ? '<span class="k-u-err">' + esc(x.text) + "</span>" : esc(x.text)];
     })));
-    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps)) +
+    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps, card.vid)) +
       '</div><div class="k-stk">' + notesHtml + (o.step || "") + "</div></div>";
     else out += notesHtml;
     out += sec("Groups", "what this charger did", badgeTable(card, n));
@@ -6054,7 +6355,7 @@ var K2Report = (function () {
       else all += sectionHtml(s, n);
     });
     if (all) out += '<details class="k-det r-all"><summary>Every recorded field</summary>' + all + "</details>";
-    var rows = o.steps || (steps ? stepRows(steps) : []);
+    var rows = o.steps || (steps ? stepRows(steps, null, card.deep && card.deep.xiaomi) : []);
     if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "Step curves: on the dashboard" : "Step volts and curves: on the dashboard");
     if (o.lists && o.lists.length) out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "sid", "words"],
       o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W")] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
@@ -6062,25 +6363,82 @@ var K2Report = (function () {
     if (o.actions) out += acts(o.actions);
     return out;
   }
-  // steps: [{verdict, label (family + PDO), pos, mv, meas_mv, ma, pdo (raw), reason, rdo?}]
+  // steps: [{verdict, label (family + PDO), pos, mv, meas_mv, ma, pdo (raw), reason, rdo?, lo_mv/hi_mv (the judged window), mode (UFCS),
+  // before/after (a Xiaomi mode)}]. A reading shows whenever the K2 shows one (measured_shown: not on a skip or a pending row).
   function stepsTable(steps, n) {
-    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "offset", "draw", "PDO raw", "reason"], steps.map(function (s) {
-      var m = s.meas_mv && s.verdict === "pass" ? (s.meas_mv / 1000).toFixed(3) + "V" : null, d = m ? s.meas_mv - s.mv : null;
+    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "window", "offset", "draw", "PDO raw", "reason, detail"], steps.map(function (s) {
+      var m = shownMv(s) ? (s.meas_mv / 1000).toFixed(3) + "V" : null, d = m ? s.meas_mv - s.mv : null;
       if (n) return [vcell(s.verdict), esc(s.label + (s.pos ? " " + s.pos : "")), esc(s.mv ? fv(s.mv) : "-"), m ? esc(m) : dim("n/a")];
-      return [vcell(s.verdict), esc(s.label), esc(s.pos || ""), esc(s.mv ? fv(s.mv) : "-"), m ? unit("v", m.slice(0, -1), "V") : dim("n/a"), d === null ? "" : esc((d >= 0 ? "+" : "") + d + " mV"),
-        s.ma ? esc(fa(s.ma)) : "", s.pdo ? esc(hex8(s.pdo)) : "", s.verdict === "pass" ? "" : esc(s.reason || "")];
+      var why = [s.verdict === "pass" ? "" : s.reason || "", s.mode ? "mode " + s.mode : "", s.before ? s.before + " -> " + (s.after || "?") : ""].filter(Boolean).join("; ");
+      return [vcell(s.verdict), esc(s.label), esc(s.pos || ""), esc(s.mv ? fv(s.mv) : "-"), m ? unit("v", m.slice(0, -1), "V") : dim("n/a"),
+        s.lo_mv ? esc(fv(s.lo_mv) + "-" + fv(s.hi_mv)) : "", d === null ? "" : esc((d >= 0 ? "+" : "") + d + " mV"),
+        s.ma ? esc(fa(s.ma)) : "", s.pdo ? esc(hex8(s.pdo)) : "", esc(why)];
     }));
+  }
+  function shownMv(s) { return !!s.meas_mv && s.verdict !== "skip" && s.verdict !== "pending"; }
+
+  // ---- a step's judged window (charger_test.cpp pass_band / step_band; golden: web_card_golden.json bands) -------------------------
+  function ceilMv(t) { return t + Math.max(Math.trunc(t / 10), 600); }   // pd::programmable_ceiling_mv (kUnloadedFloorMv 600)
+  // r: a remote row (k2proto testRow: group, algorithm, target_mv); from: the rail it moved from (0 = unknown); prev: the row's rail start.
+  function passBand(r, from, prev) {
+    var t = r.target_mv, g = r.group, a = r.algorithm, safe = [4750, 5500], m;
+    if (g === "qc2") return t === 5000 ? safe : [t - Math.trunc(2 * t / 100), t + Math.trunc(3 * t / 100)];
+    if (g === "qc3" || g === "qc3+") return t === 5000 ? safe : [t - 300, t + 150];   // qc::kBandBelowMv / kBandAboveMv
+    if (g === "vooc" || g === "svooc" || g === "svooc65") return [4250, 12100];
+    if (t === 5000 && (a === "pd2-fixed" || a === "pd3x-fixed")) return safe;
+    if (a === "pps" || a === "spr-avs" || a === "epr-avs") { m = Math.max(100, Math.trunc(t / 20)); return [t - m, from > t || from <= 0 ? ceilMv(t) : t + m]; }
+    if (g === "pd") { m = Math.max(100, Math.trunc(t / 20)); return [t - m, t + m]; }
+    if (t === 5000) return safe;
+    m = Math.max(150, Math.trunc(t / 20));
+    return [t - m, t < prev ? ceilMv(t) : t + m];
+  }
+  // A finished row's window, as the K2's step toast names it: [lo, hi] mV, or null for a row with no voltage.
+  function stepBand(rows, i) {
+    var r = rows[i], start = 5000;
+    if (!r || !r.target_mv) return null;
+    if (r.continuous)
+      for (var n = i - 1; n >= 0 && rows[n].group === r.group; n--) if (rows[n].result === "pass") { start = rows[n].target_mv; break; }
+    return passBand(r, 0, start);
+  }
+  // The toast's reading: "7.14V in 6.78-7.50V" ("out of" on a fail); "" when the K2 shows none.
+  function readingText(s) {
+    if (!shownMv(s) || !s.lo_mv) return "";
+    var v = function (mv) { return (mv / 1000).toFixed(2) + "V"; };
+    return v(s.meas_mv) + (s.verdict === "fail" ? " out of " : " in ") + v(s.lo_mv).slice(0, -1) + "-" + v(s.hi_mv);
+  }
+  // A UFCS row's mode from its PDO word (charger_test pack_ufcs_mode; step_label ufcs_range, the long form): "5-20V 1-3A".
+  function ufcsModeText(w) {
+    var lo = (w & 511) * 100, hi = (w >>> 9 & 511) * 100, ilo = (w >>> 18 & 127) * 50, ihi = (w >>> 25 & 127) * 50;
+    if (!hi) return "";
+    return milli(lo, 2) + "-" + milli(hi, 2) + "V" + (ihi ? " " + (ilo && ilo !== ihi ? milli(ilo, 2) + "-" : "") + milli(ihi, 2) + "A" : "");
+  }
+  // The remote rows' details for the step views: the window, the reading, a UFCS mode, a Xiaomi mode's before and after (deep: the
+  // card's Xiaomi section; live rows have only the after, the row's own offer).
+  function stepExtras(rows, i, deepMi) {
+    var r = rows[i], out = {}, b = stepBand(rows, i);
+    if (b && b[1] >= b[0]) { out.lo_mv = b[0]; out.hi_mv = b[1]; }
+    if (r.group === "ufcs" && r.raw_pdo) out.mode = ufcsModeText(r.raw_pdo);
+    if (r.mi && r.reason !== "Xiaomi chain") {
+      var md = deepMi && deepMi.modes ? deepMi.modes.filter(function (x) { return x.mv === r.target_mv && x.ma === r.request_ma; })[0] : null;
+      if (md) { out.before = md.before; out.after = md.after; }
+      else if (r.raw_pdo) out.after = D().pdoText(r.raw_pdo);
+    }
+    return out;
   }
   // The focused step: verdict band, the reason, measured / window / draw / RDO (derived) / PDO raw, and its curve or why there is none.
   function stepBoxHtml(s, o) {
     o = o || {};
     var rows = [["Measured", s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") : dim("n/a")]];
     if (s.lo_mv) rows.push(["Window", esc(fv(s.lo_mv) + " .. " + fv(s.hi_mv))]);
+    if (s.reading) rows.push(["Reading", esc(s.reading)]);
+    if (s.mode) rows.push(["Mode", esc(s.mode)]);
+    if (s.before) rows.push(["Before", esc(s.before)]);
+    if (s.after) rows.push(["After", esc(s.after)]);
     if (s.ma) rows.push(["Draw", unit("a", (s.ma / 1000).toFixed(3), "A")]);
     if (s.rdo !== undefined) rows.push(["RDO", esc(hex8(s.rdo) + ", derived")]);
     if (s.pdo) rows.push(["PDO raw", esc(hex8(s.pdo))]);
     var tone = s.verdict === "fail" ? "fail" : s.verdict === "pass" ? "pass" : "none";
-    return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict === "fail" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
+    return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict !== "pass" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
       kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));
   }
 
@@ -6097,9 +6455,11 @@ var K2Report = (function () {
     return Math.floor(ma / 1000) + (f ? "." + String(f + 1000).slice(1, 3) : "") + "A";
   }
   function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
-  var HANDOVER_WORDS = { "not tried": "not tried", "fell back": "fell back", "stayed PD": "stayed in PD", fault: "fault", reboot: "rebooted",
-                         "in PD contract": "in PD contract" };
-  var OPPO_NOTE = "OPPO SVID 0x22D9 (discovery only)";
+  // The K2's words for each handover (ui_cards.cpp handover_words: what OK on the Handover row says); the give-up time follows.
+  var HANDOVER_WORDS = { "not tried": "Handover not tried", "fell back": "Back to 5V, link kept", "stayed PD": "Stayed in PD", fault: "Handover fault",
+                         reboot: "Rebooted in the handover", "in PD contract": "Kept the PD contract" };
+  // The K2's OPPO note (cards_note_toast), then what it dropped: the SVID number, and that nothing was sent.
+  var OPPO_NOTE = "OPPO SVID listed, no auth (0x22D9, discovery only)";
   var MARK = { pass: "✓", fail: "✗" };
   // report_card qc_label_justification: why the passive label applies ("via PPS 3.3-11V 3A", "via PD 20V 5A").
   function qcWhy(card) {
@@ -6128,7 +6488,7 @@ var K2Report = (function () {
   function cardNotes(card, o) {
     o = o || {};
     var out = [], ho = card.handover || "not tried";
-    var hoText = (HANDOVER_WORDS[ho] || ho) + (ho !== "not tried" && card.handover_ms ? " " + (card.handover_ms / 1000).toFixed(1) + "s" : "");
+    var hoText = (HANDOVER_WORDS[ho] || ho) + (card.handover_ms ? " " + (card.handover_ms / 1000).toFixed(1) + "s" : "");
     out.push({ key: "Handover", text: hoText, tone: ho === "fault" || ho === "reboot" ? "fail" : "" });
     if (card.qc) { var why = qcWhy(card); out.push({ key: "QC", text: card.qc + (why ? " (" + why + ")" : ""), tone: "" }); }
     if (card.oppo_svid) out.push({ key: "OPPO", text: OPPO_NOTE, tone: "" });
@@ -6148,13 +6508,17 @@ var K2Report = (function () {
   var ALG = ["PD2 fixed", "PD fixed", "EPR", "SPR AVS", "PPS", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO",
              "PD3.0 rev", "PD3.1 rev", "PD3.2 rev", "EPR AVS", "QC2 B", "QC3 B"];
   var VERD = ["pending", "running", "pass", "fail", "skip"];
-  function stepRows(steps, reasons) {
+  // deepMi: the card's Xiaomi section (card.deep.xiaomi), for a mode row's before and after.
+  function stepRows(steps, reasons, deepMi) {
     if (!reasons) reasons = P().TEST_REASONS;
-    return (steps || []).map(function (s) {
+    var wire = cardWireRows(steps);
+    return (steps || []).map(function (s, i) {
       var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
       var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
                 reason: (reasons && reasons[s.reason]) || "" };
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
+      Object.assign(r, stepExtras(wire, i, deepMi));
+      r.reading = readingText(r);
       return r;
     });
   }
@@ -6176,8 +6540,21 @@ var K2Report = (function () {
   }
   // The card page's grid metrics (result_layout kGridMetrics: 153 px of cells, 5 at most), the finished-run fold.
   var CARD_AVAIL = 153;
-  function cardGridLines(steps) { return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }); }
-  function cardGridHtml(steps) { return K.resultGridHtml(cardGridLines(steps)); }
+  // The OEM family a PD source's VID names (result_layout vendor_oem_name): a VID may drive a label, never behaviour.
+  var OEM_VID = { 0x17EF: "Lenovo", 0x03F0: "HP", 0x2717: "Xiaomi", 0x2B01: "Xiaomi" };
+  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): before the
+  // first USB PD or Xiaomi line, else last; a Xiaomi unit row already names Xiaomi.
+  function cardGridLines(steps, vid) {
+    var lines = G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }), v = OEM_VID[vid];
+    if (v === "Xiaomi" && (steps || []).some(function (s) { return s.flags & 4; })) v = null;
+    if (!v) return lines;
+    var at = 0;
+    while (at < lines.length && ["PD", "Sweep", "Xiaomi"].indexOf(lines[at].label) < 0) at++;
+    if (at < lines.length) lines[at].section = true;
+    lines.splice(at, 0, { label: "OEM", section: at > 0, cells: [{ verdict: "none", label: v }] });
+    return lines;
+  }
+  function cardGridHtml(steps, vid) { return K.resultGridHtml(cardGridLines(steps, vid)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {
@@ -6400,7 +6777,7 @@ var K2Report = (function () {
     withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml, curvesHtml: curvesHtml,
     chartSvg: chartSvg, curveSvg: curveSvg, errBandSvg: errBandSvg,
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
-    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
+    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa
   };
@@ -8257,10 +8634,20 @@ var K2Card = (function () {
 
   function pdRevision(n) { return n === 2 ? "PD 3.x" : n === 1 ? "PD 2.0" : ""; }
 
+  // The card's name as the K2 shows it (ui_cards.cpp cards_title_text, tools/report_card.py title): a typed name as typed; else the
+  // auto name (an old "VID xxxx" one is rebuilt), or the VID's vendor (the table's capitals) or "VVVV:PPPP", then the PDP; "Charger"
+  // with neither; then " N" and the card number ("ANKER 100W N3").
   function title(card) {
-    if (card.name) return card.name;
-    if (card.vid || card.pid) return hex4(card.vid) + ":" + hex4(card.pid);
-    return "#" + card.fp;
+    var name = card.name || "";
+    if (name && !card.name_auto) return name;
+    var base = "";
+    if (name && name.indexOf("VID ") !== 0) base = name;
+    else {
+      var vid = card.vid || 0, brand = "brand" in card ? card.brand : BRANDS[vid];
+      if (vid !== 0 && vid !== 0xFFFF) base = brand || hex4(vid) + ":" + hex4(card.pid || 0);
+      if (card.pdp_w) base = base ? base + " " + card.pdp_w + "W" : card.pdp_w + "W";
+    }
+    return (base || "Charger") + " N" + (card.no || 0);
   }
   function hex4(n) { var s = n.toString(16).toUpperCase(); return "0000".slice(s.length) + s; }
 
@@ -8499,7 +8886,7 @@ var K2Card = (function () {
     base64urlDecode: base64urlDecode, lz4Inflate: lz4Inflate, crc16: crc16,
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,
     decodePayload: decodePayload, decodeRecord: decodeRecord, parseLink: parseLink, splitLink: splitLink,
-    badges: badges, sections: sections, header: header, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
+    badges: badges, sections: sections, header: header, title: title, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
     rangeVerdict: rangeVerdict, volts: volts, BRANDS: BRANDS
   };
 })();
@@ -9706,6 +10093,7 @@ var K2Dash = (function () {
     var set = c.mv || (r && r.target_mv) || 0;
     var s = { verdict: r ? r.result : "none", label: label, title: (set ? R.fv(set) + ", " : "") + (kept ? "kept by the K2: " + c.reason : "after the step"),
               meas_mv: r ? r.measured_mv : 0, ma: r ? r.request_ma : 0, pdo: r ? r.raw_pdo : 0, reason: r ? r.reason : "" };
+    if (r) { Object.assign(s, R.stepExtras(S.ctRows, c.step)); s.reading = R.readingText(s); }
     if (r && r.pos && set && ai >= 0 && ai <= 4) s.rdo = R.rdoDerived({ kind: ai === 4 ? "pps" : ai === 3 ? "avs" : "fixed", pos: r.pos, mv: set, ma: r.request_ma, epr: ai === 2 });
     return R.stepBoxHtml(s, { curve: R.curveSvg(c.cap, { set_mv: set || undefined, w: n ? 414 : 760, h: n ? 180 : 220 }) });
   }
@@ -9957,7 +10345,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
             sess: K2Kit.sessionNew(), win: 5, toolFocus: "spec", setFocus: "display", poll: 500, via: "", vref: null, mem: null, lease: null };
   var MAX_MIN = 60;                                  // history kept, minutes
   // Slower data is refreshed at these intervals (ms) from the poll loop; state itself runs at the poll select.
-  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, cabler: 1000, kcab: 10000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000 };
+  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, cabler: 1000, kcab: 10000, spoof: 1000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000, twins: 5000, lim: 1500, bat: 2000 };
   var RIPPLE_CYCLES = ["1.5", "7.5", "13.5", "28.5", "41.5", "55.5", "71.5", "239.5"];
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -10019,7 +10407,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (S.route !== r && K) { K.arm = null; K.error = ""; K.info = ""; }   // an armed press never follows you to another page
     S.route = r; S.arg = arg; S.view = r === "menu" ? "home" : r;
     if (r === "k2" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
-    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab", "match", "sess", "power"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
+    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab", "match", "sess", "power", "twins", "lim", "bat"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
+    if (r === "twins" && K) K.twDirty = true;   // a twin renamed or learned on the K2 since the last visit
     $("main").setAttribute("data-route", r); $("shell").setAttribute("data-route", r);
     Array.prototype.forEach.call($("main").querySelectorAll("[data-page]"), function (p) { p.classList.toggle("on", onRoute(p)); });
     if (r === "nw") setHtml("c-nw", K2Kit.nwPageHtml(arg));
@@ -10313,7 +10702,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function kitNew() {
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
              ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null,
-             spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, ren: { saved: null, card: null },
+             spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, ren: { saved: null, card: null, twin: null },
+             twins: null, twPred: {}, twUsb: {}, selTwin: null, twOk: null, twDirty: false, lim: null, limCfg: null, limDraft: null, limOk: null,
+             bat: null, batRec: undefined, batKey: "", batOk: null,
              learn: null, learnSweep: false, unmatched: null, cr: null,
              match: null, matchOk: null, session: null, sessOk: null, power: null, settings: null, setOk: null, setArm: null, diag: null, boot: null, bootOk: null };
   }
@@ -10438,6 +10829,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { K.spoof = await S.k2.emSpoof("off"); return "Spoof off."; } },
     svdel: { arm: true, what: function () { var c = selectedSaved(); return "delete " + (c ? c.name : "the saved cable"); },
       run: async function () { await S.k2.emDelete(Number(K.selSaved)); K.saved = await S.k2.emList(); K.selSaved = null; return "Deleted."; } },
+    twsave: { arm: false, escalate: true, what: function () { return "save the device on the port as a twin (asking it inline resets the link)"; },
+      run: async function (confirm) {
+        try { await S.k2.action("twin-save", !!confirm); }
+        catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.BUSY) throw new RangeError("Nothing saved: no device record held, or a tool owns the port."); throw e; }
+        K.twDirty = true; S.due.twins = 0;
+        return confirm ? "Asking the device inline. The list re-reads." : "Saved as a twin.";
+      } },
+    twrename: { arm: false, what: function () { return "rename the twin"; },
+      run: async function () { await S.k2.twinRename(Number(K.selTwin), twinNameText()); K.ren.twin = null; await readTwins(); return "Renamed."; } },
+    twdel: { arm: true, what: function () { var t = selectedTwin(); return "delete the twin " + (t ? t.name : ""); },
+      run: async function () { await S.k2.twinDelete(Number(K.selTwin)); K.selTwin = null; await readTwins(); await readTwinPreds(); return "Twin deleted."; } },
+    limarm: { arm: true, what: function () { return "arm the PD limit (a live link resets: charging stops briefly)"; },
+      run: async function () { K.lim = await S.k2.pdLimitArm(limDraft()); K.limCfg = await S.k2.pdLimitConfig(); return "PD limit armed."; } },
+    limoff: { arm: true, what: function () { return "turn the PD limit off (a held list resets the link)"; },
+      run: async function () { K.lim = await S.k2.pdLimitOff(); K.limCfg = await S.k2.pdLimitConfig(); K.limDraft = null; return "PD limit off."; } },
     cdrename: { arm: false, what: function () { return "rename the charger result"; },
       run: async function () { await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.cards = await S.k2.cardsList(); K.ren.card = null; return "Renamed."; } },
     cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
@@ -10535,16 +10941,18 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // A pick, a step or a tick box changes what an armed action would do: the arm is dropped.
   function kitPick(row) {
     if (row.getAttribute("aria-disabled") === "true") return;
-    var id = row.getAttribute("data-id"), pan = row.closest("section");
+    var id = row.getAttribute("data-id"), pan = row.closest("section") || row.closest(".k-body");
     K.arm = null; K.error = "";
     if (pan.id === "c-pdtrig") K.picked = id;
     else if (pan.id === "c-fc") K.fcPick = { proto: id, mv: null };
     else if (pan.id === "c-saved") K.selSaved = id;
     else if (pan.id === "c-cards") K.selCard = id;
+    else if (pan.id === "b-twins") { K.selTwin = id; if (!K.twUsb[id]) S.due.twins = 0; }
     kitPaint();
   }
   function kitStep(dir) {
     K.arm = null; K.error = "";
+    if (/^lim/.test(dir)) { limStep(dir); kitPaint(); return; }
     if (/^fc[-+]$/.test(dir)) {
       var s = fcState().sel;
       if (s) K.fcPick = { proto: s.proto, mv: K2Kit.fcStepLevel(s.offer, s.mv, dir === "fc+" ? 1 : -1) };
@@ -10590,6 +10998,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var t = ev.target;
     if (t.id === "sv-name") K.ren.saved = { id: K.selSaved, text: t.value };
     else if (t.id === "cd-name") K.ren.card = { id: K.selCard, text: t.value };
+    else if (t.id === "tw-name") K.ren.twin = { id: K.selTwin, text: t.value };
   });
 
   function pdPanel() {
@@ -10721,11 +11130,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     return h + actions(acell("emscan", "SCAN CABLE"), acell("emsave", "SAVE CURRENT CABLE", e && e.valid ? false : "Scan a cable first"));
   }
+  // The K2's Spoof State row, then the counters its page dropped: requests the charger asked, replies the K2 sent, the armed cable.
+  function spoofStateHtml() {
+    var s = K.spoof, on = !!(s && s.active), c = null;
+    if (on) K.saved.forEach(function (x) { if (x.seq === s.seq) c = x; });
+    return K2Kit.kvTableHtml([{ label: "State", value: on ? "answering SOP'" : s ? "off" : "not read", level: on ? "caution" : undefined, word: on ? "ARMED" : undefined },
+      { label: "Asked/Replied", value: s ? (s.requests || 0) + " / " + (s.replies || 0) : "n/a" },
+      { label: "Cable", value: !on ? "none" : c ? c.name || "id " + s.seq : s.seq ? "id " + s.seq : "built-in" }]);
+  }
   function savedPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedSaved(), none = sel ? false : "Select a cable";
-    var h = K.saved.length ? listHtml(K2Kit.savedRows(K.saved), { selected: K.selSaved === null ? undefined : K.selSaved, focus: K.selSaved === null ? undefined : K.selSaved, name: "Saved cables" })
-                           : noteHtml("No saved cables. Scan a cable and save it.");
+    var h = spoofStateHtml() + (K.saved.length ? listHtml(K2Kit.savedRows(K.saved), { selected: K.selSaved === null ? undefined : K.selSaved, focus: K.selSaved === null ? undefined : K.selSaved, name: "Saved cables" })
+                           : noteHtml("No saved cables. Scan a cable and save it."));
     if (sel) h += '<input type="text" class="k-in" id="sv-name" maxlength="24" aria-label="Cable name" value="' + K2Kit.esc(renameText("saved")) + '">';
     return h + actions(acell("svrename", "RENAME", none), acell("spoof", "SPOOF", none), acell("spoofoff", "SPOOF OFF", K.spoof && K.spoof.active ? false : "No spoof active"),
                        acell("svdel", "DELETE", none));
@@ -10733,7 +11150,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedCard(), none = sel ? false : "Select a card";
-    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
+    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
                            : noteHtml("No charger results yet. A charger test writes one.");
     if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
     return h + actions(acell("cdrename", "RENAME", none), acell("cddel", "DELETE", none));
@@ -10764,7 +11181,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function paintCables() {
     setHtml("emarker", emPanel()); setHtml("saved", savedPanel()); setHtml("cards", cardsPanel()); K2Dash.card(S.k2 && K.selCard !== null ? Number(K.selCard) : null, selectedCard() ? selectedCard().runs : 0); setHtml("learn", learnPanel()); setHtml("cr-body", crPanel());
-    put("sv-spoof", S.k2 && K.spoof && K.spoof.active ? "spoofing id " + K.spoof.seq + " (" + K.spoof.replies + " replies)" : "");
+    put("sv-spoof", S.k2 && K.spoof && K.spoof.active ? "spoof armed" : "");
     put("rc-count", S.k2 ? K.cards.length + " cards" : "");
     var lk = S.st && S.st.link, t = "";
     if (S.k2) {
@@ -10784,14 +11201,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var OFFS = [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]];
   var TOOLS = [
     { k: "pdreq", label: "PD Request", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Request", "request, attach, release"] },
-    { k: "pdlimit", label: "PD Limit", nw: true, note: "Cap the charger power", info: ["", "", "Tools, 2nd row", ""] },
+    { k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
     { k: "fc", label: "Fast charge", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Fast charge", "detect, engage, scan"] },
     { k: "res", label: "Resistance", href: "#resistance", note: "Needs a load on the port", info: ["charger, cable, load", "cable mohm and grade", "Tools, Resistance", "live reading"] },
     { k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
     { k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },
     { k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
     { k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
-    { k: "twins", label: "Twins", nw: true, note: "Learn a device, stand in", info: ["", "", "Sink, Actions", ""] },
+    { k: "twins", label: "Twins", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Sink, Actions", "save, rename, delete"] },
     { k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] },
     { k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
     { k: "spec", label: "PD Spec", href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, PD Spec", "run, review, results"] }
@@ -10925,7 +11342,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Sink OK", html: m ? m.sink_ok ? "yes" : "no" : dimHtml("n/a") },
       { label: "Current", html: m && m.request_seen ? KK.esc("need " + KK.lvl(m.need_ma) + "A, have " + KK.lvl(m.have_ma) + "A") : dimHtml("n/a") }]));
     setHtml("sink-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([{ label: "PD Request", href: "#pdreq", chev: true }, { label: "Fast charge", href: "#fc", chev: true },
-      { label: "Twins", href: "#nw:Twins", nw: true }], { name: "Sink actions" }));
+      { label: "Twins", href: "#twins", tail: K.twins ? K.twins.length + " twins" : "", chev: true }], { name: "Sink actions" }));
   }
   function newestCard() { var n = null; K.cards.forEach(function (c) { if (!n || c.no > n.no) n = c; }); return n; }
   function paintTools() {
@@ -10939,12 +11356,199 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         : '<div class="k-hint">No result read yet</div>');
     } else if (cur.k === "cards") {
       var nc = newestCard();
-      last = KK.secHtml("Last run", nc ? "#" + nc.no : "cards", nc ? KK.tallyHtml([{ tone: "pass", n: nc.pass, word: "pass" }, { tone: "fail", n: nc.fail, word: "fail" }, { tone: "skip", n: nc.skip, word: "skip" }])
+      last = KK.secHtml("Last run", nc ? K2Card.title(nc) : "cards", nc ? KK.tallyHtml([{ tone: "pass", n: nc.pass, word: "pass" }, { tone: "fail", n: nc.fail, word: "fail" }, { tone: "skip", n: nc.skip, word: "skip" }])
         : '<div class="k-hint">No charger results yet</div>');
     }
     var on = TOOLS.filter(function (t) { return !t.nw; }).length;
     setHtml("b-tools", '<div class="k-stk">' + KK.itemRowsHtml(rows, { name: "Tools" }) + '<div class="k-hint">' + on + " of " + TOOLS.length + " tools on the web</div></div>" +
       '<div class="k-stk">' + KK.secHtml(cur.label, "Tools row", KK.kvHtml(kv)) + last + "</div>");
+  }
+  // ---- Twins (Tools; the K2's Sink > Actions > Twins): the library, each twin against the charger now on CC, Details, rename, delete --
+  function selectedTwin() { var s = null; (K.twins || []).forEach(function (t) { if (String(t.seq) === K.selTwin) s = t; }); return s; }
+  function twinNameText() { var s = selectedTwin(), r = K.ren.twin; return r && r.id === K.selTwin ? r.text : s ? s.name || "" : ""; }
+  function twinPredRows(p) {
+    if (p === undefined) return [{ label: "Gets", value: "not read yet" }];
+    if (!p) return [{ label: "Gets", value: "no charger to predict from" }];
+    var rows = [{ label: "Gets", value: KK.twinNote(p) }];
+    rows.push({ label: "Contract", value: p.kind === "none" ? "none" : p.kind === "five_v" ? "5V" : (p.kind === "pps" ? "PPS " : "") + "PDO " + p.pos + " " + KK.lvl(p.mv) + "V " + KK.lvl(p.ma) + "A" });
+    rows.push({ label: "Device wants", value: Math.floor((p.want_mw + 500) / 1000) + "W" + (p.claim_w ? ", claims " + p.claim_w + "W" : "") });
+    if (p.cable_ma) rows.push({ label: "Cable", value: KK.lvl(p.cable_mv) + "V " + KK.lvl(p.cable_ma) + "A" });
+    if (p.mismatch) rows.push({ label: "Request", value: "capability mismatch", level: "caution", word: "MISMATCH" });
+    return rows;
+  }
+  function paintTwins() {
+    var list = K.twins, sel = selectedTwin(), h, d;
+    if (!S.k2) h = noteHtml("Not connected.");
+    else if (K.twOk === false) h = noteHtml("This firmware has no device twins (built with K2_TWIN=0).");
+    else if (!list) h = noteHtml("Reading the twins.");
+    else h = list.length ? listHtml(KK.twinListRows(list, K.twPred), { selected: K.selTwin === null ? undefined : K.selTwin, focus: K.selTwin === null ? undefined : K.selTwin, name: "Twins" })
+                         : noteHtml("No twin yet. Plug a device in alone, then Save as twin.");
+    if (K.twOk !== false) h += actsHtml([acell("twsave", "SAVE AS TWIN", list && list.length >= 12 ? "Library full" : false)]) + '<div class="k-hint">An inline save resets the link</div>';
+    setHtml("tw-list", KK.sectionHeadHtml("Twins", list ? list.length + " of 12" : "") + h);
+    if (!sel) d = KK.sectionHeadHtml("Details", "") + '<div class="k-hint">' + (list && list.length ? "Select a twin" : "No twin selected") + "</div>";
+    else {
+      var u = K.twUsb[sel.seq], grid = KK.twinGridLines(sel.pdos), w = function (s) { return u === undefined ? "not read" : s || "none"; };
+      d = KK.sectionHeadHtml("Details", "sink caps") + KK.idBlockHtml("Twin " + sel.seq, sel.learned) +
+        (grid.length ? KK.resultGridHtml(grid) : "") + KK.kvTableHtml([{ label: "Name", value: sel.name || "(unnamed)" }].concat(KK.twinDetailRows(sel, K2Vendors))) +
+        KK.secHtml("This charger", "prediction", KK.kvTableHtml(twinPredRows(K.twPred[sel.seq]))) +
+        KK.secHtml("USB data", "never measured", KK.kvTableHtml([{ label: "Declared", value: w(u && u.declared) }, { label: "Observed", value: w(u && u.observed) }])) +
+        '<input type="text" class="k-in" id="tw-name" maxlength="24" aria-label="Twin name" value="' + KK.esc(twinNameText()) + '">' +
+        actsHtml([acell("twrename", "RENAME"), acell("twdel", "DELETE")]);
+    }
+    setHtml("tw-det", d);
+  }
+  async function readTwins(seqs) {
+    var list = [];
+    seqs = seqs || await S.k2.twinList();
+    for (var i = 0; i < seqs.length; i++) {
+      try { list.push(await S.k2.twinGet(seqs[i])); } catch (e) { if (!(e instanceof P.FrameError)) throw e; logAppend("[web] twin " + seqs[i] + ": " + e.message, true); }
+    }
+    K.twins = list; K.twDirty = false; K.twUsb = {};
+    if (K.selTwin !== null && !selectedTwin()) K.selTwin = null;
+  }
+  async function readTwinPreds() {
+    var m = {};
+    for (var i = 0; i < K.twins.length; i++) {
+      var s = K.twins[i].seq;
+      try { m[s] = await S.k2.twinPredict(s); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
+    }
+    K.twPred = m;
+  }
+  // The numbers every refresh; the records on entry, after a change and when the numbers move (an inline save ends later); the
+  // predictions every few seconds; the USB text for the selected twin.
+  function refreshTwins() {
+    S.due.twins = Date.now();
+    return guarded("twins", async function () {
+      try {
+        var seqs = await S.k2.twinList();
+        if (K.twDirty || !K.twins || seqs.join() !== K.twins.map(function (t) { return t.seq; }).join()) await readTwins(seqs);
+        await readTwinPreds();
+        var s = selectedTwin();
+        if (s && !K.twUsb[s.seq]) K.twUsb[s.seq] = { declared: await S.k2.twinUsb(s.seq, 0), observed: await S.k2.twinUsb(s.seq, 1) };
+        K.twOk = true;
+      } catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) K.twOk = false; else throw e; }
+      kitPaint();
+    }, true);
+  }
+
+  // ---- PD Limit (Tools): the limiter's state and the list it sends, the cut per kind, arm and off ------------------------------------
+  var LIM_W = [0]; for (var limw = 5000; limw <= 100000; limw += 5000) LIM_W.push(limw);
+  var LIM_A = []; for (var lima = 500; lima <= 5000; lima += 250) LIM_A.push(lima); LIM_A.push(0);
+  function limFixedLevels() {
+    var l = [];
+    (S.pdos || []).forEach(function (p) { if (p.type === "fixed" && p.max_mv >= 5000 && p.max_mv <= 21000 && l.indexOf(p.max_mv) < 0) l.push(p.max_mv); });
+    l.sort(function (a, b) { return a - b; });
+    if (l.length) l.pop();   // the top level is Max
+    return l.concat([0]);
+  }
+  // The cut being edited: the K2's own config once read, then the steppers' changes.
+  function limDraft() {
+    if (!K.limDraft && K.limCfg) K.limDraft = JSON.parse(JSON.stringify(K.limCfg));
+    return K.limDraft || { fixed: { enabled: true, max_mv: 0, max_ma: 0 }, pps: { enabled: true, max_mv: 0, max_ma: 0 },
+                                                                                       avs: { enabled: true, max_mv: 0, max_ma: 0 }, limit_mw: 0, keep_cut: false };
+  }
+  function limKindText(t) { return !t.enabled ? "Off" : (t.max_mv ? KK.lvl(t.max_mv) + "V" : "Max V") + " " + (t.max_ma ? KK.lvl(t.max_ma) + "A" : "Max A"); }
+  function limWhyNot(d) {
+    if (!d.fixed.enabled && !d.pps.enabled && !d.avs.enabled) return "Keep one PD mode On";
+    var cut = function (t) { return !t.enabled || t.max_mv || t.max_ma; };
+    if (!d.limit_mw && !cut(d.fixed) && !cut(d.pps) && !cut(d.avs)) return "Set a limit first";
+    return false;
+  }
+  function limStep(dir) {
+    var d = K.limDraft = limDraft(), up = dir.slice(-1) === "+", k = dir.slice(3, -1), mv;
+    var walk = function (list, v) { var i = list.indexOf(v); if (i < 0) i = list.length - 1; return list[Math.max(0, Math.min(list.length - 1, i + (up ? 1 : -1)))]; };
+    if (k === "w") d.limit_mw = walk(LIM_W, d.limit_mw);
+    else if (k === "fv") { mv = walk(limFixedLevels(), d.fixed.max_mv); d.fixed.max_mv = mv; }
+    else if (k === "fa") d.fixed.max_ma = walk(LIM_A, d.fixed.max_ma);
+    else if (k === "pps" || k === "avs") d[k].enabled = up;
+  }
+  function paintLimit() {
+    var s = K.lim, c = K.limCfg, d = limDraft(), p = S.pdos || [], h;
+    if (!S.k2) h = noteHtml("Not connected.");
+    else if (K.limOk === false) h = noteHtml("This firmware has no PD limit command.");
+    else if (!s) h = noteHtml("Reading the limiter.");
+    else {
+      var lim = Math.round(s.limit_mw / 1000);
+      h = KK.kvTableHtml([{ label: "State", value: s.state, level: s.armed ? "caution" : undefined, word: s.armed ? "LIM " + lim + "W" : undefined }].concat(s.why !== "none" ? [{ label: "Why", value: s.why }] : []).concat([
+        { label: "Limit", value: c ? (c.limit_mw ? Math.round(c.limit_mw / 1000) + "W" : "no watt cap") : "not read" },
+        { label: "Fixed", value: c ? limKindText(c.fixed) : "not read" }, { label: "PPS", value: c ? limKindText(c.pps) : "not read" }, { label: "SPR AVS", value: c ? limKindText(c.avs) : "not read" },
+        { label: "Sink asked", value: s.req_pos ? "PDO " + s.req_pos + ", " + KK.lvl(s.req_mw) + "W" : "nothing yet" },
+        { label: "Sent / refused", value: s.injections + " / " + s.rejects }, { label: "Ignored", value: String(s.ignores) }]));
+      var lines = [], put = function (label, cells) {   // up to 5 cells a line, then a label-less continuation (the K2's ResultGrid)
+        for (var i = 0; i < cells.length; i += 5) lines.push({ label: i ? "" : label, section: !i && lines.length > 0, cells: cells.slice(i, i + 5) });
+      };
+      put("Charger", p.map(function (o) { return KK.pdoWordCell(o); }));
+      put("Sent", s.forged.map(function (w) { return KK.pdoWordCell(w, "pass"); }));
+      h += lines.length ? KK.resultGridHtml(lines) : '<div class="k-hint">No charger offers yet</div>';
+    }
+    setHtml("lim-over", KK.sectionHeadHtml("Overview", s && s.armed ? "armed" : "off") + h);
+    var fl = limFixedLevels(), why = limWhyNot(d), cut;
+    cut = KK.stepperHtml([
+      { name: "Watts", value: d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : "no cap", dec: [{ dir: "limw-", text: "-", off: !d.limit_mw }], inc: [{ dir: "limw+", text: "+", off: d.limit_mw >= 100000 }] },
+      { name: "Fixed V", value: d.fixed.max_mv ? KK.lvl(d.fixed.max_mv) + "V" : "Max", dec: [{ dir: "limfv-", text: "-", off: fl.indexOf(d.fixed.max_mv) <= 0 }], inc: [{ dir: "limfv+", text: "+", off: !d.fixed.max_mv }] },
+      { name: "Fixed A", value: d.fixed.max_ma ? KK.lvl(d.fixed.max_ma) + "A" : "Max", dec: [{ dir: "limfa-", text: "-", off: d.fixed.max_ma === LIM_A[0] }], inc: [{ dir: "limfa+", text: "+", off: !d.fixed.max_ma }] },
+      { name: "PPS", value: d.pps.enabled ? (d.pps.max_mv || d.pps.max_ma ? limKindText(d.pps) : "Max") : "Off", dec: [{ dir: "limpps-", text: "-", off: !d.pps.enabled }], inc: [{ dir: "limpps+", text: "+", off: d.pps.enabled }] },
+      { name: "SPR AVS", value: d.avs.enabled ? (d.avs.max_mv || d.avs.max_ma ? limKindText(d.avs) : "Max") : "Off", dec: [{ dir: "limavs-", text: "-", off: !d.avs.enabled }], inc: [{ dir: "limavs+", text: "+", off: d.avs.enabled }] }]);
+    setHtml("lim-cut", KK.sectionHeadHtml("Cut", "draft") + (S.k2 && K.limOk !== false ? cut + KK.kvTableHtml([{ label: "Draft", value: [limKindText(d.fixed), d.pps.enabled ? "PPS" : "", d.avs.enabled ? "AVS" : "", d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : ""].filter(Boolean).join(", ") },
+      { label: "Cut", value: d.keep_cut ? "keep the cut range" : "drop past the cut" }]) +
+      actsHtml([acell("limarm", "ARM", why), acell("limoff", "OFF", s && (s.armed || s.forged.length) ? false : "Limit is off")]) + '<div class="k-hint">Arming resets a live link: charging stops briefly</div>' : ""));
+  }
+  function refreshLimit() {
+    S.due.lim = Date.now();
+    return guarded("PD limit", async function () {
+      try { K.lim = await S.k2.pdLimit(); K.limCfg = await S.k2.pdLimitConfig(); K.limOk = true; }
+      catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) K.limOk = false; else throw e; }
+      kitPaint();
+    }, true);
+  }
+
+  // ---- Battery (ring): the recorder's run, totals and phases; start and end stay on the K2 -------------------------------------------
+  function hms(s) { return Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+  function whText(uwh) { return (uwh / 1e6).toFixed(3) + "Wh"; }
+  function mahText(uah) { return Math.round(uah / 1000) + "mAh"; }
+  function paintBattery() {
+    var s = K.bat, r = K.batRec, h;
+    if (!S.k2) h = noteHtml("Not connected.");
+    else if (K.batOk === false) h = noteHtml("This firmware has no battery recorder.");
+    else if (!s) h = noteHtml("Reading the recorder.");
+    else {
+      var on = s.state !== "idle", eff = s.efficiency_permille;
+      h = KK.idBlockHtml(on ? "Run " + s.id + ", " + s.mode : "No run", on ? s.state + ", " + s.wiring + ", phase " + s.phases : "Start one on the K2: Battery") + KK.kvTableHtml([
+        { label: "Time", value: on ? hms(s.run_s) + " (phase " + hms(s.phase_s) + ")" : "n/a" },
+        { label: "In", value: on ? whText(s.in_uwh) + " " + mahText(s.in_uah) : "n/a" }, { label: "Out", value: on ? whText(s.out_uwh) + " " + mahText(s.out_uah) : "n/a" },
+        { label: "Efficiency", value: eff === null ? "n/a" : (eff / 10).toFixed(1) + "%" + (s.efficiency_final ? "" : " so far") },
+        { label: "Ends", value: "under " + s.end_ma + "mA for " + s.end_s + "s" }, { label: "Next wiring", value: s.next_wiring },
+        { label: "Runs stored", value: String(s.runs_stored) },
+        { label: "Monitor", value: s.monitor ? "online" : "offline", level: s.monitor ? undefined : "error", word: s.monitor ? undefined : "OFFLINE" },
+        { label: "Record", value: s.write_failed ? "write failed" : s.unwritten ? "not written yet" : s.empty ? "empty run, not saved" : "saved", level: s.write_failed ? "error" : undefined, word: s.write_failed ? "FAILED" : undefined }]);
+    }
+    setHtml("bat-run", KK.sectionHeadHtml("Run", s && s.state !== "idle" ? s.state : "") + h);
+    var ph = '<div class="k-hint">' + (K.batRec === null ? "No run recorded" : "Reading the phases") + "</div>";
+    if (r) {
+      ph = KK.idBlockHtml("Run " + r.id + ", " + r.mode, r.state + (r.resumes ? ", resumed " + r.resumes + "x" : "")) + r.phases.map(function (p, i) {
+        return KK.secHtml("Phase " + (i + 1), p.kind + ", " + p.end, KK.kvTableHtml([{ label: "Time", value: hms(p.time_s) }, { label: "In", value: whText(p.in_uwh) + " " + mahText(p.in_uah) },
+          { label: "Out", value: whText(p.out_uwh) + " " + mahText(p.out_uah) }, { label: "Gaps", value: String(p.gaps) }]));
+      }).join("") + (r.efficiency_permille !== null ? KK.kvTableHtml([{ label: "Efficiency", value: (r.efficiency_permille / 10).toFixed(1) + "% Wh, " + (r.charge_ratio_permille / 10).toFixed(1) + "% mAh" }]) : "") +
+        (r.resumes ? '<div class="k-hint">At least ' + r.gap_s + " s not measured across the resets</div>" : "");
+    }
+    setHtml("bat-phases", KK.sectionHeadHtml("Phases", r ? r.phases.length + " of 2" : "") + ph);
+  }
+  // The status every 2 s; the run's record (the one in RAM, else the newest stored) when its phase count or state moves, else every 10 s.
+  function refreshBattery() {
+    S.due.bat = Date.now();
+    return guarded("battery", async function () {
+      try {
+        var s = K.bat = await S.k2.battery(), key = s.id + ":" + s.phases + ":" + s.state;
+        K.batOk = true;
+        if (key !== K.batKey || isDue("batrec", 10000)) {
+          S.due.batrec = Date.now(); K.batKey = key;
+          var r = await S.k2.batteryRecord(0);
+          if (!r) { var ids = await S.k2.batteryList(); r = ids.length ? await S.k2.batteryRecord(ids[0]) : null; }
+          K.batRec = r;
+        }
+      } catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) K.batOk = false; else if (e instanceof P.FrameError) K.batRec = null; else throw e; }
+      kitPaint();
+    }, true);
   }
   function paintLog() {
     var b = K.spBlob, h;
@@ -11176,10 +11780,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }, true);
   }
   var BODY = { home: paintHome, numbers: paintNumbers, graph: paintGraph, lines: paintLines, link: paintLink, charger: paintCharger, cable: paintCable,
-               sink: paintSink, tools: paintTools, log: paintLog, k2: paintK2, settings: paintSettings };
+               sink: paintSink, tools: paintTools, log: paintLog, k2: paintK2, settings: paintSettings, twins: paintTwins, pdlimit: paintLimit, battery: paintBattery };
 
   KIT_PAINT = { pdreq: [paintPd], sink: [paintPd], log: [paintPd], fc: [paintFc], spec: [paintSpec], cable: [paintCables], cards: [paintCables], resistance: [paintCables],
-                charger: [], k2: [], numbers: [], graph: [], settings: [] };
+                charger: [], k2: [], numbers: [], graph: [], settings: [], twins: [], pdlimit: [], battery: [] };
   function kitPaint() {
     var ps = KIT_PAINT[S.route], on = !!ps;
     if (BODY[S.route]) BODY[S.route]();
@@ -11229,6 +11833,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       }
       kitPaint();
     }, true);
+  }
+  // While a spoof is armed its Asked / Replied counters move: read them every second on the Cable page.
+  function refreshSpoof() {
+    S.due.spoof = Date.now();
+    return guarded("spoof", async function () { K.spoof = await S.k2.emSpoof("status"); kitPaint(); }, true);
   }
   function refreshCables() {
     S.due.kcab = Date.now(); S.emDirty = false;
@@ -11415,18 +12024,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     summary.textContent = "Every step with its evidence (" + r.steps.length + ")";
     detail.appendChild(summary);
     var scroll = el("div", undefined, "test-scroll"), table = el("table"), head = el("tr");
-    ["Unit", "Algorithm / scope", "Target", "Request setting", "Measured", "Result / reason"].forEach(function (s) { head.appendChild(el("th", s)); });
+    ["Unit", "Algorithm / scope", "Target", "Request setting", "Measured", "Window", "Result / reason"].forEach(function (s) { head.appendChild(el("th", s)); });
     table.appendChild(head);
-    r.steps.forEach(function (s) {
-      var tr = el("tr"), result = el("td");
+    r.steps.forEach(function (s, i) {
+      var tr = el("tr"), result = el("td"), x = K2Report.stepExtras(r.steps, i);
       tr.appendChild(el("td", s.group.toUpperCase(), "mono"));
       tr.appendChild(el("td", s.protocol, "mono"));
       tr.appendChild(el("td", s.target_mv ? volts(s.target_mv, 2) + " V" : "—", "mono"));
       tr.appendChild(el("td", s.request_ma ? num(s.request_ma / 1000) + " A limit" : "—", "mono"));
       tr.appendChild(el("td", s.measured_mv ? volts(s.measured_mv, 3) + " V" : "—", "mono"));
+      tr.appendChild(el("td", x.lo_mv ? volts(x.lo_mv, 2) + "-" + volts(x.hi_mv, 2) + " V" : "—", "mono"));
       result.appendChild(el("span", s.result.toUpperCase(), "pill " + (s.result === "pass" ? "ok" : s.result === "fail" ? "bad" : "warn")));
       var reason = s.explanation || s.reason;
       if (s.detail) reason += " / " + s.detail_reason;
+      if (x.mode) reason += " / mode " + x.mode;
+      if (x.after) reason += " / now " + x.after;
       result.appendChild(el("div", reason, "note")); tr.appendChild(result); table.appendChild(tr);
     });
     scroll.appendChild(table); detail.appendChild(scroll); box.appendChild(detail);
@@ -11859,8 +12471,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       [S.pdoDirty || isDue("pdos", EVERY.pdos), function () { S.due.pdos = Date.now(); return refreshPdos(); }],
       [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
       [["home", "link", "sink"].indexOf(S.route) >= 0 && K.matchOk !== false && isDue("match", EVERY.match), refreshMatch],
+      [S.route === "cable" && K.spoof && K.spoof.active && isDue("spoof", EVERY.spoof), refreshSpoof],
       [S.route === "numbers" && K.sessOk !== false && isDue("sess", EVERY.sess), refreshSess],
       [S.route === "settings" && isDue("power", EVERY.power), refreshSettings],
+      [S.route === "twins" && K.twOk !== false && isDue("twins", EVERY.twins), refreshTwins],
+      [S.route === "pdlimit" && K.limOk !== false && isDue("lim", EVERY.lim), refreshLimit],
+      [S.route === "battery" && K.batOk !== false && isDue("bat", EVERY.bat), refreshBattery],
       [isDue("adc", EVERY.adc), refreshAdc],
       [isDue("ping", EVERY.ping), refreshPing],
       [isDue("lease", EVERY.lease), refreshLease]

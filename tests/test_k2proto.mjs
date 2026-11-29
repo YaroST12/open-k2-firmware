@@ -2408,7 +2408,7 @@ test("dashboard: every page of the mirror has content, the rail lists them, the 
   const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
   assert.equal(cards.length, 10);
   const bodies = [...html.matchAll(/<div class="k-body [^"]*" data-page="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(bodies.sort(), ["cable", "charger", "graph", "history", "home", "k2", "lines", "link", "log", "numbers", "ripple", "settings", "sink", "terminal", "tools"]);
+  assert.deepEqual(bodies.sort(), ["battery", "cable", "charger", "graph", "history", "home", "k2", "lines", "link", "log", "numbers", "pdlimit", "ripple", "settings", "sink", "terminal", "tools", "twins"]);
 });
 
 test("dashboard: the Charger test page starts only from its confirmation, through the K2's own START", () => {
@@ -2612,4 +2612,46 @@ test("settings: bootInfo reads the K2B1 text in 48-byte windows", async () => {
   assert.equal(b.warm, true);
   assert.equal(sent.length, 2);
   assert.ok(sent.every(([c]) => c === 0x35));
+});
+
+test("twin, PD limit and battery calls: the bytes they send and the replies they read back in parts", async () => {
+  const sent = [], hex = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+  const rec = hex("4b3254010501d118e14ea0010203506978656c203900000000000000000000000000000000002c9101002cd102002c21dcc82cb104102cb10400a8b5");
+  const crc = (b) => { let c = 0xFFFF; for (const x of b) { c ^= x << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c; };
+  const bat = new Uint8Array(250); bat.set([0x42, 0x52, 2, 0x12, 0x82, 1]); bat[6] = 7; bat[14] = 0; bat[15] = 0xFF; bat[16] = 0x81; bat[17] = 2;   // discharge, in_rev flag; ended manual
+  new DataView(bat.buffer).setUint32(20, 3600, true); new DataView(bat.buffer).setUint32(24, 5000000, true);
+  new DataView(bat.buffer).setUint16(248, crc(bat.subarray(0, 248)), true);
+  const link = { call: async (cmd, payload) => {
+    const p = Array.from(payload || []); sent.push([cmd, p]);
+    if (cmd === P.CMD.TWIN && p[0] === 1) { const part = rec.subarray(p[2] * 48, p[2] * 48 + 48); return { payload: u8(0, p[1], p[2], 2, part.length, ...part) }; }
+    if (cmd === P.CMD.TWIN && p[0] === 2) return { payload: u8(8) };
+    if (cmd === P.CMD.TWIN) return { payload: u8(0, p[1] || 0) };
+    if (cmd === P.CMD.PD_LIMIT) return { payload: new Uint8Array(48) };
+    if (cmd === P.CMD.BATTERY && p[0] === 7) {
+      const id = p[1] | p[2] << 8, off = p[3] | p[4] << 8;
+      if (id === 9) return { payload: u8(0, 0, 0, 0, 0) };
+      const n = Math.min(48, 250 - off); return { payload: u8(off & 255, off >> 8, 250, 0, n, ...bat.subarray(off, off + n)) };
+    }
+    return { payload: new Uint8Array(40) };
+  } };
+  const k = new P.K2Remote(link);
+  const t = await k.twinGet(5);
+  assert.deepEqual(sent.map((s) => s[1]), [[1, 5, 0], [1, 5, 1]], "two GET parts");
+  assert.equal(t.name, "Pixel 9"); assert.deepEqual(t.request, { rdo: 0x1004B12C, pdo: 0x0004B12C });
+  assert.equal(await k.twinPredict(5), null, "err 8: no charger list");
+  sent.length = 0;
+  await k.twinRename(5, "Work 1"); await k.twinDelete(5);
+  assert.deepEqual(sent.map((s) => s[1]), [[4, 5, 87, 111, 114, 107, 32, 49], [5, 5, 1]]);
+  await assert.rejects(k.twinRename(5, "bad/name"), RangeError);
+  sent.length = 0;
+  const cfg = { fixed: { enabled: true, max_mv: 15000, max_ma: 3250 }, pps: { enabled: false, max_mv: 0, max_ma: 0 }, avs: { enabled: true, max_mv: 20000, max_ma: 2000 }, limit_mw: 27000, keep_cut: true };
+  await k.pdLimitArm(cfg); await k.pdLimitOff();
+  assert.equal(sent[0][0], P.CMD.PD_LIMIT); assert.equal(sent[0][1][0], 3, "op 3: arm per kind");
+  assert.deepEqual(P.decodePdLimitConfig(Uint8Array.from(sent[0][1].slice(1))), cfg, "the arm payload is the config the K2 reads back");
+  assert.deepEqual(sent[1][1], [2]);
+  sent.length = 0;
+  const r = await k.batteryRecord(0);
+  assert.deepEqual(sent.map((s) => s[1].slice(3)), [[0, 0], [48, 0], [96, 0], [144, 0], [192, 0], [240, 0]], "chunks by offset");
+  assert.equal(r.id, 7); assert.equal(r.mode, "round-trip"); assert.equal(r.phases[0].kind, "discharge"); assert.equal(r.phases[0].time_s, 3600);
+  assert.equal(await k.batteryRecord(9), null, "no such run");
 });

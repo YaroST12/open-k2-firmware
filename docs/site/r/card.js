@@ -1050,10 +1050,20 @@ var K2Card = (function () {
 
   function pdRevision(n) { return n === 2 ? "PD 3.x" : n === 1 ? "PD 2.0" : ""; }
 
+  // The card's name as the K2 shows it (ui_cards.cpp cards_title_text, tools/report_card.py title): a typed name as typed; else the
+  // auto name (an old "VID xxxx" one is rebuilt), or the VID's vendor (the table's capitals) or "VVVV:PPPP", then the PDP; "Charger"
+  // with neither; then " N" and the card number ("ANKER 100W N3").
   function title(card) {
-    if (card.name) return card.name;
-    if (card.vid || card.pid) return hex4(card.vid) + ":" + hex4(card.pid);
-    return "#" + card.fp;
+    var name = card.name || "";
+    if (name && !card.name_auto) return name;
+    var base = "";
+    if (name && name.indexOf("VID ") !== 0) base = name;
+    else {
+      var vid = card.vid || 0, brand = "brand" in card ? card.brand : BRANDS[vid];
+      if (vid !== 0 && vid !== 0xFFFF) base = brand || hex4(vid) + ":" + hex4(card.pid || 0);
+      if (card.pdp_w) base = base ? base + " " + card.pdp_w + "W" : card.pdp_w + "W";
+    }
+    return (base || "Charger") + " N" + (card.no || 0);
   }
   function hex4(n) { var s = n.toString(16).toUpperCase(); return "0000".slice(s.length) + s; }
 
@@ -1292,7 +1302,7 @@ var K2Card = (function () {
     base64urlDecode: base64urlDecode, lz4Inflate: lz4Inflate, crc16: crc16,
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,
     decodePayload: decodePayload, decodeRecord: decodeRecord, parseLink: parseLink, splitLink: splitLink,
-    badges: badges, sections: sections, header: header, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
+    badges: badges, sections: sections, header: header, title: title, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
     rangeVerdict: rangeVerdict, volts: volts, BRANDS: BRANDS
   };
 })();

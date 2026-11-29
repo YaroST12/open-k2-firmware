@@ -13,7 +13,7 @@ import { findChrome, launch, startServer, sleep } from "./support/chrome.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kit = readFileSync(path.join(here, "../tools/web/k2kit.js"), "utf8");
 const ROUTES = kit.match(/var ROUTES = \[([^\]]*)\]/)[1].match(/"(\w+)"/g).map((s) => s.slice(1, -1));
-const NW = ["Battery", "Twins", "PD Limit", "PD Stress", "Loop probe"];
+const NW = ["PD Stress", "Loop probe"];
 const skip = findChrome() ? false : "no chrome";
 // Runs inside the page (serialised with toString), so it uses nothing from this module.
 function measure(atEnd) {
@@ -94,6 +94,13 @@ async function sweep(width, connected, seeded) {
           await sleep(120);
           for (const x of await page.eval(MEASURE)) viol.push(r + "@" + width + "/seed/" + it + " " + x.k + " " + (x.t || "") + (x.d ? " by " + x.d : ""));
         }
+      }
+      if (connected && r === "twins") {   // the Details pane of the first twin
+        await page.until('document.querySelector("#tw-list .k-rl-row")', 4000, "twin list");
+        await page.eval('document.querySelector("#tw-list .k-rl-row").click()');
+        await page.until('document.querySelector("#tw-det .k-kv")', 4000, "twin details");
+        await sleep(300);
+        for (const x of await page.eval(MEASURE)) viol.push(r + "@" + width + (seeded ? "/seed" : "") + "/details " + x.k + " " + (x.t || "") + (x.d ? " by " + x.d : ""));
       }
       const ve = await page.eval(MEASURE_END);
       await page.eval("(function(){var c=document.querySelector('.k-content');if(c)c.scrollTop=0;})()");
