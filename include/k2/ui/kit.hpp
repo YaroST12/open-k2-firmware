@@ -484,12 +484,19 @@ struct ResultRowSpec {
     bool section = false;       // 2 px rule above
     bool focus = false;         // the unit under the cursor
     int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
+    std::string_view heading;   // the row's group: with section, a kResultHeadH overline replaces the 2 px rule (a pinned grid shows it on top)
 };
+constexpr int16_t kResultHeadH = 16;                        // a group heading: font-12 overline at x4 + hairline to the edge
+constexpr int16_t result_section_h(const ResultRowSpec &r) {
+    return r.section ? (r.heading.empty() ? kResultSectionH : kResultHeadH) : int16_t(0);
+}
 constexpr int16_t result_row_h(const ResultRowSpec &r) {
     bool cur = false;
     for (int i = 0; i < r.n; i++) cur = cur || !r.cells[i].current.empty();
-    return static_cast<int16_t>((cur ? kResultRowHCur : kResultRowH) + (r.section ? kResultSectionH : 0));
+    return static_cast<int16_t>((cur ? kResultRowHCur : kResultRowH) + result_section_h(r));
 }
+// A group heading band at y (kResultHeadH tall, every pixel written): the dim font-12 word at x4, a kRule hairline after it.
+void draw_overline(const Surface &s, int16_t y, std::string_view text);
 // A verdict cell's box on the surface.
 struct CellRect {
     int16_t x = 0, y = 0, w = 0, h = 0;
@@ -503,7 +510,7 @@ bool mark_hits_label(const CellRect &cell, std::string_view label, bool sweep = 
 CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i, int16_t label_w = 0);
 // One row at y (h from result_row_h). Every pixel of the row is streamed exactly once, so repainting it needs no erase.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus = false, bool section = false, int16_t label_w = 0);
+                     bool focus = false, bool section = false, int16_t label_w = 0, std::string_view heading = {});
 
 // The scrolling body: rows of different heights from `first`, only whole rows draw. Each visible slot has a signature, so a
 // repaint writes the rows that changed and nothing else (the grid repaints between steps, never inside one).
@@ -513,6 +520,8 @@ public:
     static constexpr int kMaxSlots = 8;
     // The grid fills y .. bottom of the surface. A different ctx than the last bind restarts at the top.
     void init(const Surface &s, int16_t y, int16_t bottom, RowFn fn, void *ctx);
+    // A pinned heading: a kResultHeadH band at y names the group of the top row (ResultRowSpec::heading); rows start below it.
+    void pin_heading(bool on) { pinned_ = on; head_sig_ = 0; }
     void set_count(int n) { count_ = n < 0 ? 0 : n; }
     int count() const { return count_; }
     // Scrolls (in whole rows, by pixel height) until `index` is fully visible; `lead` rows above it stay visible when they fit.
@@ -545,6 +554,9 @@ public:
 private:
     Surface surf_{};
     int16_t y_ = 0, bottom_ = 0;
+    bool pinned_ = false;
+    uint32_t head_sig_ = 0;             // the pinned heading on screen (0: none)
+    int16_t top() const { return static_cast<int16_t>(y_ + (pinned_ ? kResultHeadH : 0)); }
     RowFn fn_ = nullptr;
     void *ctx_ = nullptr;
     int count_ = 0, first_ = 0, vis_ = 0;

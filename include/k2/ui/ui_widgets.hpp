@@ -157,6 +157,7 @@ constexpr int16_t kToastMarginBottom = 4;
 constexpr uint32_t kToastDefaultMs = 2500;
 constexpr int kToastCells = (kTwinContentW - 24) / static_cast<int>(kLabelAdv);   // 30 cells of font 12 in 208 px
 constexpr int kToastTextPx = kToastCells * static_cast<int>(kLabelAdv);           // 180 px
+constexpr int16_t kToastTopY = kToastMarginBottom;   // a top toast floats over the page's fixed head (counter strip, card head), never a focused row
 
 struct Toast {
     char text[32] K2_BSS_ZERO;
@@ -166,9 +167,13 @@ struct Toast {
     bool drawn K2_BSS_INIT(false);
     bool erase_pending K2_BSS_INIT(false);   // pixels of a longer or dropped pill are on screen: the page under them needs repainting
     uint8_t ink K2_BSS_INIT(0);              // the longest pill drawn since the last restore (a pill is centred and its width follows its length)
+    bool top K2_BSS_INIT(false);             // anchored at kToastTopY instead of the bottom
+    bool ink_top K2_BSS_INIT(false);         // where the pill on screen is (the band an erase wipes)
 
-    void show(FooterTone t, std::string_view msg, uint32_t now_ms, uint32_t dwell_ms = kToastDefaultMs) {
+    void show(FooterTone t, std::string_view msg, uint32_t now_ms, uint32_t dwell_ms = kToastDefaultMs, bool at_top = false) {
         if (drawn && len > ink) ink = len;
+        if (drawn && at_top != ink_top) ink = sizeof(text);   // the old pill is elsewhere: it must go
+        top = at_top;
         tone = t;
         if (strpack::is_packed(msg)) {
             const std::size_t n = strpack::decode(msg.data(), text, sizeof(text));
@@ -206,9 +211,11 @@ bool status_toast(Toast &t, uint32_t now_ms, uint32_t &shown, FooterTone tone, s
 // Draws the 16 px floating toast pill centred near the bottom of `s` (s.h - kToastH - kToastMarginBottom).
 // Single-pass fill + 1 px tone border + S12 text; sets footer_error_shown() when tone == FooterTone::Error.
 void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DECL);
+// The same pill at the top (kToastTopY) when `top`.
+void draw_toast_at(const Surface &s, FooterTone tone, std::string_view text, bool top K2_TRUNC_DECL);
 // Wipes the toast band of `s` to kBg; returns its top row. Under a squeeze it takes the margin under the band too, where the
-// native pill hangs from the band's top row.
-int16_t erase_toast(const Surface &s);
+// native pill hangs from the band's top row. `top`: the top band (rows 0 .. under the pill).
+int16_t erase_toast(const Surface &s, bool top = false);
 
 // ---- top chrome bar (micro-GUI phase 1): 20 px band + 1 px hairline at y kBarH-1 -----------------
 // Page name left; on every page except Home the right side carries the compact fmt3(V) x fmt3(A)

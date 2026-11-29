@@ -335,7 +335,7 @@ void Ui::draw_rotation_notice(uint32_t now_ms) {
 bool Ui::restore_under_toast() {
     ctx_.toast.drop_erase();
     ctx_.toast.drawn = false;
-    if (depth_ == 0 && page_ == Page::ChargerTest) {   // it repaints what it had in the band itself
+    if (depth_ == 0 && page_ == Page::ChargerTest && !ctx_.toast.ink_top) {   // it repaints what it had in the band itself
         top_as<ChargerTestPage>().toast_erased(erase_toast(ctx_.content));
         return false;
     }
@@ -354,8 +354,10 @@ void Ui::draw_toast_overlay(uint32_t now_ms) {
     if (!ctx_.toast.active(now_ms)) return;
     uint16_t first = 0, last = 0;
     if (ctx_.toast.drawn && !ContentViewport::panel_band(first, last)) return;
-    draw_toast(ctx_.content, ctx_.toast.tone, ctx_.toast.view());
+    if (ctx_.toast.top) draw_toast_at(ctx_.content, ctx_.toast.tone, ctx_.toast.view(), true);
+    else draw_toast(ctx_.content, ctx_.toast.tone, ctx_.toast.view());
     ctx_.toast.drawn = true;
+    ctx_.toast.ink_top = ctx_.toast.top;
 }
 
 // Opaque pages: the full paint (draw_static + update with ctx_.blank false) writes every content pixel, panel strip aside

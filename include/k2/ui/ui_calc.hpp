@@ -189,6 +189,7 @@ public:
     const char *c_str() const { return data(); }
     uint16_t size() const { return n_; }
     bool empty() const { return n_ == 0; }
+    void truncate(uint16_t n) { if (n < n_) { n_ = n; data()[n] = '\0'; } }
 
 protected:
     StrBufBase() = default;
