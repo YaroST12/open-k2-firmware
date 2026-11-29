@@ -2885,10 +2885,7 @@ void test_cc_detach_drops_rd_for_longer_than_the_debounce() {
 
 // The warm START (k2/wake-gap): the Ra goes on over a live attach, the Rd is paused, and nothing may put the Rd back for the
 // whole gap (kRdOffGapMs, what the source needs to see a real detach). Only then rd_for_run(true) presents it again.
-void test_warm_start_gap_keeps_the_rd_off_for_the_whole_gap() {
-    start_attach_to_ready();
-    spoof_hook_on();
-    CHECK_EQ(sw0_rd() != 0, true);
+static void gap_keeps_the_rd_off() {
     CHECK_EQ(fusb302::ra_set(true), true);
     fusb302::rd_for_run_pause();                              // (the Ra's own write before it is the same tick: no time passes)
     g_log.clear();
@@ -2904,6 +2901,27 @@ void test_warm_start_gap_keeps_the_rd_off_for_the_whole_gap() {
     CHECK_EQ(sw0_rd(), 0u);
     CHECK_EQ(fusb302::rd_for_run(true), true);                // the gap is over: the Rd on one line
     CHECK_EQ(sw0_rd() != 0, true);
+}
+// PD Spec after `pd attach` (the shell's unit_attach: the run-start Rd is on, the contract is the K2's own).
+void test_warm_start_gap_after_pd_attach() {
+    start_attach_to_ready();
+    spoof_hook_on();
+    CHECK_EQ(sw0_rd() != 0, true);
+    gap_keeps_the_rd_off();
+    clean_up_rd_tests();
+}
+// The charger test's order: a finished run's leftover contract (marked, Rd released), then the Ra, then the pause.
+void test_warm_start_gap_after_a_finished_run() {
+    start_attach_to_ready();
+    spoof_hook_on();
+    trigger_9v();                            // a step above 5 V, then back (the run's own contract)
+    release_to_5v();
+    fusb302::rd_for_run(false);              // release_run(): the run is over
+    fusb302::run_left_mark();
+    fusb302::rd_for_run(false);              // START's own release_run() keeps the mark
+    settle_ms(2000);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    gap_keeps_the_rd_off();
     clean_up_rd_tests();
 }
 
@@ -6252,7 +6270,8 @@ int main() {
     test_ra_off_then_abort_releases_rd();
     test_cc_detach_drops_rd_for_longer_than_the_debounce();
     test_cc_detach_refused_inline();
-    test_warm_start_gap_keeps_the_rd_off_for_the_whole_gap();
+    test_warm_start_gap_after_pd_attach();
+    test_warm_start_gap_after_a_finished_run();
     test_trigger_on_the_rereads_own_pdo_stays_held();
     test_trigger_on_another_pdo_after_a_reread_stays_held();
     test_a_reread_nobody_took_over_still_releases_after_the_linger();
