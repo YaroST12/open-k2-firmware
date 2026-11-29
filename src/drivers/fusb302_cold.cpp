@@ -1691,7 +1691,7 @@ void unit_detach() {
     g_rd_gate.reset();
     reset_contract_linger();
     apply_rd();
-    if (!pinned) cc_open_begin(2 * pd::kRdOffGapMs);   // the unit gap is a detach too (unit_attach closes the path)
+    if (!pinned) cc_open_begin(pd::kDetachDarkMs + kCcOpenSlackMs);   // the unit gap is a detach too: held for the caller's longest dark wait (unit_attach closes it)
     sink().detach();
     g_legacy_only = false;
     g_detach.reset();
@@ -2354,7 +2354,7 @@ bool cc_open_begin(std::uint32_t ms) {
     pins::cc_vconn_gnd.clear();
     pins::cc1_switch.clear();
     pins::cc2_switch.clear();
-    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms)\n", int(g_ra), unsigned(ms));
+    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n", int(g_ra), unsigned(ms), int(g_vbus_mv));
     return true;
 }
 
@@ -2363,8 +2363,8 @@ void cc_open_close(bool expired) {
     g_cc_open = false;
     pc13_write(emkra::pc13_high(g_vconn_applied, g_ra) || g_ra_early);   // the Ra first: a source samples it at the Rd's edge
     cc_switches(g_vconn_applied, cc_mask());                             // then the chip's switches (and so the Rd the caller writes next)
-    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u\n", int(g_ra), unsigned(cc_mask() & 3));
-    else K2LOG("[CC] path closed: Ra %d, switches %u\n", int(g_ra), unsigned(cc_mask() & 3));
+    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
+    else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
 }
 
 }  // namespace detail

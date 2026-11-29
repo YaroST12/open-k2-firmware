@@ -3022,6 +3022,7 @@ void test_unit_detach_opens_the_path_and_unit_attach_restores_it() {
     CHECK_EQ(cc_path_open(), true);
     for (int i = 0; i < 40; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); CHECK_EQ(cc_path_open(), true); }
     CHECK_EQ(fusb302::ra_active(), true);
+    for (int i = 0; i < 450; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); CHECK_EQ(cc_path_open(), true); }   // 9.8 s: a dark wait that runs to its 10 s max keeps the detach
     g_log.clear();
     fusb302::unit_attach(false);
     CHECK_EQ(g_pin[0], true);
@@ -3042,11 +3043,15 @@ void test_rd_gap_is_a_real_detach_for_a_free_k2() {
     CHECK_EQ(sw0_rd(), 0u);
     const std::uint32_t t0 = g_ms;
     fusb302::set_vbus_source(gap_vbus);
+    const int cc_before = int(fusb302::active_cc());
+    g_usb.clear();
     while (g_ms - t0 < 2400) {   // longer than the shared 1.5 s gap: the caller's own length rules, the safety expiry comes after it
         g_gap_vbus = g_ms - t0 < 300 ? 5000 : 0;
+        fusb302::sink_vbus(g_gap_vbus);
         g_ms += 20; fusb302::poll(); fusb302::service();
         CHECK_EQ(cc_path_open(), true);
     }
+    for (const std::string& e : g_log) if (e.rfind("W 02=", 0) == 0) CHECK_EQ(std::stoi(e.substr(5), nullptr, 16) & 3, 0);   // the detach never wrote the Rd back mid-gap
     CHECK_EQ(sw0_rd(), 0u);
     g_log.clear();
     g_gap_vbus = 5000;
@@ -3055,6 +3060,38 @@ void test_rd_gap_is_a_real_detach_for_a_free_k2() {
     CHECK_EQ(g_pin[0], true);
     check_restore_order(0);
     fusb302::set_vbus_source(nullptr);
+    clean_up_rd_tests();
+}
+// The same on a live attach with no Ra mode (the detach family's case): the unit is still attached when the path opens, so the tracker runs
+// in the gap, sees VBUS and the Rp go (hardware: "Detach: no Rp" ~500 ms after the open path), and its detach_reset must not close the
+// path before rd_gap_end. Its apply_rd loads the idle Rd into the chip (behind the open switches, invisible to the source).
+void test_rd_gap_detach_tracker_fires_inside_the_gap() {
+    start_attach_to_ready();
+    CHECK_EQ(int(fusb302::active_cc()), 1);
+    g_log.clear();
+    g_usb.clear();
+    CHECK_EQ(fusb302::rd_gap_begin(3000), true);
+    CHECK_EQ(cc_path_open(), true);
+    g_reg[0x40] = 0x00;                                        // no Rp on the line: the chip's comparator goes quiet with the open switches
+    const std::uint32_t t0 = g_ms;
+    while (g_ms - t0 < 2400) {
+        fusb302::sink_vbus(g_ms - t0 < 250 ? 5000 : 0);
+        g_ms += 20; fusb302::poll(); fusb302::service();
+        CHECK_EQ(cc_path_open(), true);
+    }
+    CHECK_EQ(usb_has("Detach"), true);                         // the tracker fired inside the gap
+    CHECK_EQ(int(fusb302::active_cc()), 0);
+    for (const std::string& e : g_log) {
+        CHECK_EQ(e == "PC13=1" || e == "PC14=1" || e == "PC15=1", false);   // detach_reset closed nothing
+        // (it does write the idle Rd into the chip, behind the open switches: the connector sees nothing until rd_gap_end closes them)
+    }
+    g_log.clear();
+    fusb302::sink_vbus(-1);
+    fusb302::rd_gap_end();
+    CHECK_EQ(sw0_rd() != 0, true);
+    const int c1 = log_at("PC14=1"), c2 = log_at("PC15=1");
+    CHECK_EQ(c1 >= 0 || c2 >= 0, true);
+    CHECK_EQ((c1 >= 0 ? c1 : c2) < first_pd_write(0), true);   // switches before the Rd
     clean_up_rd_tests();
 }
 void power_cycle_forget_pin();
@@ -6444,6 +6481,7 @@ int main() {
     test_reread_abort_with_the_spoof_armed_releases_rd();
     test_ra_off_then_abort_releases_rd();
     test_cc_detach_drops_rd_for_longer_than_the_debounce();
+    test_rd_gap_detach_tracker_fires_inside_the_gap();
     test_emarker_read_inside_a_gap();
     test_unit_detach_pinned_keeps_the_path();
     test_cc_detach_refused_inline();
