@@ -237,12 +237,12 @@ var K2Kit = (function () {
   // web-only Terminal. Link has the places Charger, Cable and Sink; Tools holds the tool pages. "menu" is the phone's page list.
   // "nw" is a page that is not on the web yet: #nw:Name carries the name.
   var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
-                "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
+                "spec", "cards", "history", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
-  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools" };
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools" };
   var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];   // battery is not on the web: it opens #nw:Battery
   var KIDS = { link: ["charger", "cable", "sink"] };
   var NW_PAGES = ["Battery", "PD Limit", "Twins", "Loop probe", "PD Stress"];

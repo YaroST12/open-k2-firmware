@@ -406,7 +406,7 @@ var K2Report = (function () {
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], pdos = words.map(pdoDecode), pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = words.length ? fingerprint(words, o.rev || 0) : null;
-    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs, no SCE"));
+    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(pdos.some(function (p) { return p.max_mv > 20000; }) ? "offered" : words.length && words[0] & (1 << 23) ? "capable, not in this list" : "not offered")],
@@ -662,7 +662,7 @@ var K2Report = (function () {
   function historyHtml(model, o) {
     o = o || {};
     var n = !!o.narrow, ch = chargersOf(model.entries || []), sel = model.sel;
-    if (!ch.length) return sec("History", "this browser", hint("Nothing saved yet. Scanned QR results, pasted texts and runs read from the K2 land here."));
+    if (!ch.length) return sec("History", "this browser", hint("Nothing saved yet"));
     if (sel === undefined || !ch.some(function (c) { return c.fp === sel; })) sel = ch[0].fp;
     var cur = ch.filter(function (c) { return c.fp === sel; })[0], picks = model.picks || [];
     var left = sec("Chargers", "by fingerprint", K.itemRowsHtml(ch.map(function (c) {
@@ -715,12 +715,50 @@ var K2Report = (function () {
     if (at >= 0) s = s.slice(at + 1).trim();
     else if (/^https?:\/\//i.test(s)) return null;
     if (/^K2:/.test(s)) return s;
+    if (/^K2B\.s\.[A-Za-z0-9_\-]+$/.test(s)) return s;
     return /^\d[a-zA-Z]\.[A-Za-z0-9_\-=]*$/.test(s) ? s : null;
   }
   // The /r/ address of a share text (a K2: frame text goes in the fragment too: card.js splitLink reads both).
   function linkFor(text, base) {
     var b = String(base || "https://yarost12.github.io/open-k2-firmware/r/").replace(/#.*$/, "");
     return b + "#" + (/\n/.test(text) ? text.split("\n")[0] : text);
+  }
+
+  // ---- results read from the K2 as share texts ------------------------------------------------------------------------------------
+  var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  function b64url(b) {
+    var s = "";
+    for (var i = 0; i < b.length; i += 3) {
+      var n = (b[i] << 16) | ((b[i + 1] || 0) << 8) | (b[i + 2] || 0);
+      s += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < b.length ? B64[(n >> 6) & 63] : "") + (i + 2 < b.length ? B64[n & 63] : "");
+    }
+    return s;
+  }
+  function unb64url(s) {
+    var out = [], acc = 0, bits = 0;
+    for (var i = 0; i < s.length; i++) {
+      var v = B64.indexOf(s[i]);
+      if (v < 0) continue;
+      acc = (acc << 6) | v; bits += 6;
+      if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
+    }
+    return new Uint8Array(out);
+  }
+  // A card the K2 sent over the link (its payload) as the version-1 link text "1c.<record>", the text its QR would carry:
+  // 0xA6, type 4, length, 0, payload, CRC-16 (docs/QR_SHARE.md). /r/ and every K2 link reader take it.
+  function cardText(payload) {
+    var n = payload.length, rec = new Uint8Array(n + 6);
+    rec[0] = 0xA6; rec[1] = 4; rec[2] = n; rec[3] = 0; rec.set(payload, 4);
+    var c = C().crc16(rec, n + 4);
+    rec[n + 4] = c & 255; rec[n + 5] = c >> 8;
+    return "1c." + b64url(rec);
+  }
+  // A PD Spec result blob read from the K2 (it holds more than the QR record): "K2B.s.<blob>". The dashboard and /r/ read it.
+  function blobText(blob) { return "K2B.s." + b64url(blob); }
+  // The {kind, data, view} of a saved text: a K2 link text (K2Records.read) or a blob text.
+  function readEntry(text) {
+    if (/^K2B\.s\./.test(text)) return { version: "b", letter: "s", kind: "pdspec", data: P().decodePdSpecBlob(unb64url(text.slice(6))), view: null };
+    return (typeof K2Records !== "undefined" ? K2Records : require("../../docs/site/r/records.js")).read(text);
   }
 
   return {
@@ -730,7 +768,7 @@ var K2Report = (function () {
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml,
     cardReportHtml: cardReportHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
-    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, hex8: hex8, fv: fv, fa: fa
+    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Report;

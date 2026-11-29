@@ -54,7 +54,7 @@
     var t = R.shareText(text);
     if (!t) { if (source !== "qr" || text) problem(source === "qr" ? "This link has no K2 result in it." : "That text is not a K2 result: paste the text from COPY TEXT, or the whole link."); return false; }
     var rd;
-    try { rd = K2Records.read(t); } catch (e) { problem(e && e.message ? e.message : "This result could not be read."); return false; }
+    try { rd = R.readEntry(t); } catch (e) { problem(e && e.message ? e.message : "This result could not be read."); return false; }
     problem("");
     S.text = t; S.rd = rd;
     drawReport();
@@ -94,7 +94,7 @@
     if (es.length !== 2 || !es[0] || !es[1]) return;
     if (es[0].kind !== es[1].kind || (es[0].kind !== "pdspec" && es[0].kind !== "card")) { problem("Compare takes two PD Spec runs or two charger cards."); return; }
     try {
-      var a = K2Records.read(es[0].payload).data, b = K2Records.read(es[1].payload).data;
+      var a = R.readEntry(es[0].payload).data, b = R.readEntry(es[1].payload).data;
       S.cmp = { kind: es[0].kind, a: a, b: b, wa: es[0].saved.replace("T", " ").slice(0, 16), wb: es[1].saved.replace("T", " ").slice(0, 16) };
       problem(""); drawReport(); window.scrollTo(0, 0);
     } catch (e) { problem(e.message); }

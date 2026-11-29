@@ -13,6 +13,7 @@ k2.html must stay one self-contained file, so these are embedded verbatim:
                                          the report renderer, its styles and the browser history (shared with /r/)
   docs/site/r/{vendors,deep,card,pdspec,records}.js -> <script id="r-...">  the QR record decoders of the results page
   cardsteps.js / transcap.js -> <script id="cardsteps"> <script id="transcap">  a card's per-step block, the K2TD capture stream
+  k2dash.js   -> <script id="k2dash">    the dashboard's report views (card, PD Spec, offers, Saved results, step curves)
 tests/test_k2proto.mjs and tests/test_ctgrid.mjs fail when an embed drifts. Run via `make web-sync`.
 """
 import re
@@ -27,7 +28,8 @@ EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
           ("script", "k2history", "k2history.js"), ("script", "r-vendors", "../../docs/site/r/vendors.js"),
           ("script", "r-deep", "../../docs/site/r/deep.js"), ("script", "r-card", "../../docs/site/r/card.js"),
           ("script", "r-pdspec", "../../docs/site/r/pdspec.js"), ("script", "r-records", "../../docs/site/r/records.js"),
-          ("script", "cardsteps", "cardsteps.js"), ("script", "transcap", "transcap.js"))
+          ("script", "cardsteps", "cardsteps.js"), ("script", "transcap", "transcap.js"),
+          ("script", "k2dash", "k2dash.js"))
 text = new = html.read_text()
 for tag, ident, name in EMBEDS:
     src = (web / name).read_text()

@@ -175,3 +175,19 @@ test("charts: band, markers and the sample line", () => {
   assert.match(svg, /Accept 12\.0 ms/);
   assert.match(svg, /PS_RDY 130\.0 ms/);
 });
+
+test("a card read over the link becomes the version-1 link text its QR carries; a PD Spec blob becomes a K2B text", () => {
+  const C = require("../docs/site/r/card.js");
+  for (const name of ["fh22_full", "ufcs_modes", "fh22_lz"]) {
+    const t = link(name).slice(link(name).indexOf("#") + 1), rec = C.splitLink(t).record, pay = rec.subarray(4, 4 + rec[2]);
+    const text = R.cardText(pay), a = Rec.read(t).data, b = R.readEntry(text).data;
+    delete a.deep; delete a.deep_error; delete b.deep;
+    assert.match(text, /^1c\./);
+    assert.deepEqual(b, a, name);
+    assert.equal(R.shareText(R.linkFor(text)), text, "the /r/ link of it reads back");
+  }
+  const blob = gold(), text = R.blobText(blob);
+  assert.equal(R.shareText(text), text);
+  assert.deepEqual(R.readEntry(text).data, P.decodePdSpecBlob(blob));
+  assert.deepEqual(Array.from(R.unb64url(R.b64url(Uint8Array.of(0, 255, 7, 8)))), [0, 255, 7, 8]);
+});
