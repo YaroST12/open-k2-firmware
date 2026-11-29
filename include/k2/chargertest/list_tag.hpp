@@ -36,6 +36,9 @@ struct ListTag {
     std::uint16_t w = 0;                        // the list's largest power in watts, currents unclamped
     std::array<std::uint32_t, pd::kMaxPdos> pdo{};   // normalised words
     bool same_list(const ListTag& o) const;
+    // The same voltage shape: every PDO of the shorter list (at least two) has its twin in the longer one with any current or power. The lists
+    // of one charger tell it apart from the others when its stable id is not known yet.
+    bool similar(const ListTag& o) const;
 };
 
 // A normalised PDO word (see the header).

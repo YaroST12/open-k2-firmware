@@ -95,11 +95,35 @@ static std::uint8_t lane(std::uint8_t cls) { return cls == kClsFiveA ? kClsPlain
 bool Store::last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const {
     ensure();
     if (sid == 0) return false;
-    int best = -1;
-    for (unsigned i = 0; i < n_; ++i)
-        if (idx_[i].sid == sid && lane(idx_[i].cls) == lane(cls) && !idx_[i].staged && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) best = int(i);
-    std::uint32_t got = 0;
-    return best >= 0 && list_of(idx_[unsigned(best)].card_no, got, t);
+    // An OEM lane the charger has no list in yet compares against its plain one (currents clamped at 3 A on both sides).
+    for (std::uint8_t want : {lane(cls), kClsPlain}) {
+        int best = -1;
+        for (unsigned i = 0; i < n_; ++i)
+            if (idx_[i].sid == sid && lane(idx_[i].cls) == want && !idx_[i].staged && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) best = int(i);
+        if (best >= 0) { std::uint32_t got = 0; return list_of(idx_[unsigned(best)].card_no, got, t); }
+        if (want == kClsPlain) break;
+    }
+    return false;
+}
+
+bool Store::similar_list(const ListTag& now, std::uint8_t cls, ListTag& t) const {
+    ensure();
+    if (now.n == 0) return false;
+    for (std::uint8_t want : {lane(cls), kClsPlain}) {
+        int best = -1;
+        ListTag bt;
+        for (unsigned i = 0; i < n_; ++i) {
+            if (idx_[i].sid == 0 || lane(idx_[i].cls) != want || idx_[i].staged) continue;
+            std::uint32_t sid = 0;
+            ListTag x;
+            if (!list_of(idx_[i].card_no, sid, x)) continue;
+            if (x.same_list(now)) return false;   // a list some card ran on: nothing changed
+            if (now.similar(x) && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) { best = int(i); bt = x; }
+        }
+        if (best >= 0) { t = bt; return true; }
+        if (want == kClsPlain) break;
+    }
+    return false;
 }
 
 std::uint16_t Store::entry_for(const Identity& id) const {

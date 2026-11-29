@@ -1150,8 +1150,31 @@ static void test_a_cable_alone_is_the_same_entry_a_class_is_not() {
     CHECK_EQ(s.last_list(9, rc::kClsFiveA, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
     CHECK_EQ(s.last_list(9, rc::kClsPlain, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);   // plain and 5 A are one lane: the newest of the two
     CHECK_EQ(s.last_list(9, rc::kClsXiaomi, last), 1); CHECK_EQ(last.cls, rc::kClsXiaomi);
-    CHECK_EQ(s.last_list(9, rc::kClsOnePlus, last), 0);
+    CHECK_EQ(s.last_list(9, rc::kClsOnePlus, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);   // an OEM lane with no list of its own falls back to the plain one
     CHECK_EQ(s.last_list(8, rc::kClsFiveA, last), 0);
+}
+
+// No stable id at START: the card whose list has the same voltage shape stands in; a list some card ran on is a known one.
+static void test_similar_list_stands_in_without_an_id() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65, 0, 3000), b = lt(65, 0, 2250);   // lt(): the same voltage steps, another current
+    rc::Card ca = tcard(7, a, 0x100); CHECK_EQ(int(s.put(ca)), 0);
+    rc::ListTag got;
+    CHECK_EQ(s.similar_list(a, rc::kClsPlain, got), 0);                        // the very list a card ran on: nothing changed
+    CHECK_EQ(s.similar_list(b, rc::kClsPlain, got), 1); CHECK_EQ(got.same_list(a), 1);   // found while its tag is still pending
+    CHECK_EQ(s.similar_list(b, rc::kClsFiveA, got), 1);                          // plain and 5 A are one lane
+    CHECK_EQ(s.similar_list(b, rc::kClsXiaomi, got), 1);                         // an OEM lane with none looks at the plain one
+    CHECK_EQ(int(s.flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->similar_list(b, rc::kClsPlain, got), 1); CHECK_EQ(got.same_list(a), 1);
+    rc::ListTag other = lt(65, 0, 3000); other.pdo[1] ^= 0x400u;                  // another voltage: another charger
+    CHECK_EQ(v.s->similar_list(other, rc::kClsPlain, got), 0);
+    rc::ListTag one; one.n = 1; one.pdo[0] = a.pdo[0];                           // one PDO says nothing
+    CHECK_EQ(v.s->similar_list(one, rc::kClsPlain, got), 0);
+    // the newest similar entry is the one compared against
+    rc::Card cb = tcard(7, b, 0x200); CHECK_EQ(int(v.s->put(cb)), 0);
+    rc::ListTag c3 = lt(65, 0, 1500);
+    CHECK_EQ(v.s->similar_list(c3, rc::kClsPlain, got), 1); CHECK_EQ(got.same_list(b), 1);
+    CHECK_EQ(v.s->similar_list(rc::ListTag{}, rc::kClsPlain, got), 0);
 }
 
 static void test_fourth_list_drops_the_oldest_but_not_the_lead() {
@@ -1430,6 +1453,7 @@ int main() {
     test_a_sidecar_left_by_a_cut_never_tags_another_card();
     test_rename_takes_the_whole_group_remove_one_list();
     test_the_tag_is_written_later();
+    test_similar_list_stands_in_without_an_id();
     test_the_group_moves_up_with_its_newest_save();
     test_the_row_wears_the_leads_name();
     test_spec_sections_follow_their_list();

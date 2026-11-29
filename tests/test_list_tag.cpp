@@ -129,6 +129,18 @@ static void test_diff_and_describe() {
     CHECK_EQ(strlen(t), 7u);
 }
 
+static void test_similar_shapes() {
+    const auto a = list({fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3000), pps(3300, 21000, 3000)});
+    CHECK_EQ(a.similar(a), 1);
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), fixed(9000, 2250), fixed(20000, 1500), pps(3300, 21000, 2250)})), 1);   // currents only
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3000)})), 1);   // a PDO fewer
+    CHECK_EQ(list({fixed(5000, 3000), fixed(9000, 3000)}).similar(a), 1);                        // either way round
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), fixed(12000, 3000), fixed(20000, 3000)})), 0);  // another voltage
+    CHECK_EQ(a.similar(list({fixed(5000, 3000), pps(3300, 11000, 3000)})), 0);                   // another PPS range
+    CHECK_EQ(list({fixed(5000, 3000)}).similar(a), 0);                                            // one PDO is no shape
+    CHECK_EQ(a.similar(rc::ListTag{}), 0);
+}
+
 static std::string warn_text(const rc::ListTag& last, const rc::ListTag& now, bool pair) {
     rc::ListWarn w;
     if (!rc::make_warn(last, now, w)) return "same";
@@ -202,5 +214,6 @@ int main() {
     test_stable_id();
     test_sidecar_round_trip();
     test_diff_and_describe();
+    test_similar_shapes();
     return test_report("test_list_tag");
 }

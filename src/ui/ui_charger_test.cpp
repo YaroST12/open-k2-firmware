@@ -848,14 +848,16 @@ report_card::ListTag live_list(std::uint8_t cls) {
     if (!caps.valid) return {};
     return report_card::make_list(std::span<const pd::Pdo>(&caps.pdos[0], caps.num_pdos), caps.num_pdos, cls);
 }
-// The identity decoded now names the charger (stable id), its list through cable class `cls` differs from what that charger's card ran on last:
-// `w` says how. False with no stable id (nothing to compare against), no caps, no earlier list of that class, or the same list.
+// The list now offered through cable class `cls` differs from what the charger's card ran on last: `w` says how. The identity decoded now names the
+// charger (stable id); with none known the card whose list has the same voltage shape stands in (PDO-set similarity, no probe).
+// False with no caps, no earlier list of that lane (an OEM lane falls back to the plain one), or the same list.
 bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w) {
     const auto id = live_card_identity();
-    if (id.sid == 0) return false;
     const auto now = live_list(cls);
+    if (now.n == 0) return false;
     report_card::ListTag last;
-    return now.n != 0 && report_card::hw::last_list(id.sid, now.cls, last) && report_card::make_warn(last, now, w);
+    const bool found = id.sid != 0 ? report_card::hw::last_list(id.sid, now.cls, last) : report_card::hw::similar_list(now, now.cls, last);
+    return found && report_card::make_warn(last, now, w);
 }
 report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;

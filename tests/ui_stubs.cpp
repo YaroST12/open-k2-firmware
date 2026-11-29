@@ -1361,6 +1361,7 @@ std::size_t all_numbers(std::span<std::uint16_t> out) { return scratch::held() ?
 bool list_of(std::uint16_t no, std::uint32_t& sid, ListTag& t) { return !scratch::held() && g_cf->store.list_of(no, sid, t); }
 std::size_t group(std::uint16_t no, std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.group(no, out); }
 bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) { return !scratch::held() && g_cf->store.last_list(sid, cls, t); }
+bool similar_list(const ListTag& now, std::uint8_t cls, ListTag& t) { return !scratch::held() && g_cf->store.similar_list(now, cls, t); }
 std::uint32_t generation() { return g_card_gen; }
 bool find(std::uint32_t fp, Card& c) { return !scratch::held() && g_cf->store.find(fp, c); }
 bool get(std::uint16_t no, Card& c) { ++k2_stub_card_gets; return !scratch::held() && g_cf->store.get(no, c); }
