@@ -7914,7 +7914,7 @@ int main() {
         g_stub.vdm.identity.vid = 0xFFFF;
         g_stub.vdm.identity.pid = 0xFFFF;
         g_stub.ext.caps_ext.valid = true;
-        g_stub.ext.caps_ext.vid = 0x2D95;   // vivo: the VIVO rows run (ct::bbk_vid)
+        g_stub.ext.caps_ext.vid = 0x2717;   // not a BBK VID: the VIVO rows are skipped "VID not OPPO/OnePlus/vivo", and the card is still saved
         g_stub.ext.caps_ext.pid = 0x4321;
         g_stub.ext.caps_ext.pdp_w = 67;
         Ui ui; open(ui); only_vivo_review(ui);
@@ -7925,7 +7925,7 @@ int main() {
         const size_t n = report_card::hw::numbers(nums);
         report_card::Card c;
         CHECK_EQ(n && report_card::hw::get(nums[0], c), true);
-        CHECK_EQ(c.id.vid, 0x2D95);
+        CHECK_EQ(c.id.vid, 0x2717);
         CHECK_EQ(c.id.pid, 0x4321);
         CHECK_EQ(c.id.pdp_w, 67);
     }

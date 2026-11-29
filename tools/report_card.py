@@ -286,6 +286,8 @@ def group_why(group, detail, reason, skipped=False):
         return "no QC3+"   # the engine code is "no response"; the group says "no QC3+" (report_card.hpp group_why)
     if reason == LINES_OPEN:
         return "lines open"   # the engine code stays as detail; the cell says the cause (charger_test.hpp kLinesOpenCell)
+    if reason == "VID not OPPO/OnePlus/vivo":
+        return "other vendor"   # report_card.cpp group_why: the cell word; the full cause is the reason's name
     if detail:
         if group == "PD":
             if detail in EPR_DETAILS:   # an EPR skip: the monitor ceiling or Enter_Failed's reason (charger_test.hpp kDetailEprFail)
