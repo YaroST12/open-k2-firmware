@@ -87,8 +87,14 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
     const std::size_t rn = rc::encode_card(rec, card);
     const std::size_t vn = qrshare::records::pack_v2(qrshare::Type::Card, std::span<const std::uint8_t>(rec.data(), rn), v2, {},
                                                      std::span<const std::uint8_t>(blob.data(), bn));
+    // Each step's judged window (charger_test step_band: what the K2's step toast names, "7.14V in 6.78-7.50V"); hi < lo = none.
+    std::string bands;
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const ct::PassBand pb = ct::step_band(std::span<const ct::Step>(steps.data(), steps.size()), i);
+        bands += std::string(i ? ", " : "") + "[" + std::to_string(pb.lo) + ", " + std::to_string(pb.hi) + "]";
+    }
     std::string o = "    {\"name\": " + js(name) + ", \"vid\": " + std::to_string(vid) + ", \"blob_hex\": \"" + hex(blob.data(), bn) + "\", \"link\": \"2c." + b64url(v2.data(), vn) +
-                    "\", \"lines\": [\n";
+                    "\", \"bands\": [" + bands + "], \"lines\": [\n";
     for (std::size_t i = 0; i < ln; ++i) {
         GridRowBuf buf{};
         kit::ResultRowSpec spec{};

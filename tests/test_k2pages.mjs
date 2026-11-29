@@ -178,6 +178,17 @@ test("PD Spec Check: a START held at the list warning goes on with a second STAR
   await page.eval("__fake.specHold = false; __fake.spec.state = 'idle'");
 });
 
+test("Cables: the spoof state with its asked / replied counters, read again while armed", { skip }, async () => {
+  await page.eval("__fake.spoof = { active: true, seq: 1, requests: 3, replies: 2 }");
+  await go("cable");
+  await page.until(`/ARMED/.test(${$("saved")}.textContent) && /3 \\/ 2/.test(${$("saved")}.textContent)`, 6000, "armed, 3 / 2");
+  await page.eval("__fake.spoof.requests = 7; __fake.spoof.replies = 7");
+  await page.until(`/7 \\/ 7/.test(${$("saved")}.textContent)`, 4000, "the counters refresh");
+  await page.eval("__fake.spoof = { active: false, seq: 0, requests: 0, replies: 0 }");
+  await page.until(`!/ARMED/.test(${$("saved")}.textContent)`, 15000, "off again");
+  assert.deepEqual([...await page.errors], []);
+});
+
 test("Cables: DELETE of a saved cable and of a report card each need two presses; rename is one", { skip }, async () => {
   await go("cable");
   await page.until('document.querySelectorAll("#saved .k-rl-row").length === 1', 6000, "saved list");

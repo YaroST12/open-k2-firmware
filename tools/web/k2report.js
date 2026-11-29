@@ -445,6 +445,7 @@ var K2Report = (function () {
   // ---- a charger card -------------------------------------------------------------------------------------------------------------
   var TONE_V = { pass: "pass", fail: "fail", partial: "partial", skip: "skip", noted: "none", info: "none", "": "none" };
   function C() { return typeof K2Card !== "undefined" ? K2Card : require("../../docs/site/r/card.js"); }
+  function D() { return typeof K2Deep !== "undefined" ? K2Deep : require("../../docs/site/r/deep.js"); }
   function dur(s) { return s >= 3600 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : s >= 60 ? Math.floor(s / 60) + " min " + s % 60 + " s" : s + " s"; }
   function hex4(v) { return hex8(v).slice(4); }
   function groupTally(card) {
@@ -542,7 +543,7 @@ var K2Report = (function () {
       else all += sectionHtml(s, n);
     });
     if (all) out += '<details class="k-det r-all"><summary>Every recorded field</summary>' + all + "</details>";
-    var rows = o.steps || (steps ? stepRows(steps) : []);
+    var rows = o.steps || (steps ? stepRows(steps, null, card.deep && card.deep.xiaomi) : []);
     if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "Step curves: on the dashboard" : "Step volts and curves: on the dashboard");
     if (o.lists && o.lists.length) out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "sid", "words"],
       o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W")] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
@@ -550,25 +551,82 @@ var K2Report = (function () {
     if (o.actions) out += acts(o.actions);
     return out;
   }
-  // steps: [{verdict, label (family + PDO), pos, mv, meas_mv, ma, pdo (raw), reason, rdo?}]
+  // steps: [{verdict, label (family + PDO), pos, mv, meas_mv, ma, pdo (raw), reason, rdo?, lo_mv/hi_mv (the judged window), mode (UFCS),
+  // before/after (a Xiaomi mode)}]. A reading shows whenever the K2 shows one (measured_shown: not on a skip or a pending row).
   function stepsTable(steps, n) {
-    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "offset", "draw", "PDO raw", "reason"], steps.map(function (s) {
-      var m = s.meas_mv && s.verdict === "pass" ? (s.meas_mv / 1000).toFixed(3) + "V" : null, d = m ? s.meas_mv - s.mv : null;
+    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "window", "offset", "draw", "PDO raw", "reason, detail"], steps.map(function (s) {
+      var m = shownMv(s) ? (s.meas_mv / 1000).toFixed(3) + "V" : null, d = m ? s.meas_mv - s.mv : null;
       if (n) return [vcell(s.verdict), esc(s.label + (s.pos ? " " + s.pos : "")), esc(s.mv ? fv(s.mv) : "-"), m ? esc(m) : dim("n/a")];
-      return [vcell(s.verdict), esc(s.label), esc(s.pos || ""), esc(s.mv ? fv(s.mv) : "-"), m ? unit("v", m.slice(0, -1), "V") : dim("n/a"), d === null ? "" : esc((d >= 0 ? "+" : "") + d + " mV"),
-        s.ma ? esc(fa(s.ma)) : "", s.pdo ? esc(hex8(s.pdo)) : "", s.verdict === "pass" ? "" : esc(s.reason || "")];
+      var why = [s.verdict === "pass" ? "" : s.reason || "", s.mode ? "mode " + s.mode : "", s.before ? s.before + " -> " + (s.after || "?") : ""].filter(Boolean).join("; ");
+      return [vcell(s.verdict), esc(s.label), esc(s.pos || ""), esc(s.mv ? fv(s.mv) : "-"), m ? unit("v", m.slice(0, -1), "V") : dim("n/a"),
+        s.lo_mv ? esc(fv(s.lo_mv) + "-" + fv(s.hi_mv)) : "", d === null ? "" : esc((d >= 0 ? "+" : "") + d + " mV"),
+        s.ma ? esc(fa(s.ma)) : "", s.pdo ? esc(hex8(s.pdo)) : "", esc(why)];
     }));
+  }
+  function shownMv(s) { return !!s.meas_mv && s.verdict !== "skip" && s.verdict !== "pending"; }
+
+  // ---- a step's judged window (charger_test.cpp pass_band / step_band; golden: web_card_golden.json bands) -------------------------
+  function ceilMv(t) { return t + Math.max(Math.trunc(t / 10), 600); }   // pd::programmable_ceiling_mv (kUnloadedFloorMv 600)
+  // r: a remote row (k2proto testRow: group, algorithm, target_mv); from: the rail it moved from (0 = unknown); prev: the row's rail start.
+  function passBand(r, from, prev) {
+    var t = r.target_mv, g = r.group, a = r.algorithm, safe = [4750, 5500], m;
+    if (g === "qc2") return t === 5000 ? safe : [t - Math.trunc(2 * t / 100), t + Math.trunc(3 * t / 100)];
+    if (g === "qc3" || g === "qc3+") return t === 5000 ? safe : [t - 300, t + 150];   // qc::kBandBelowMv / kBandAboveMv
+    if (g === "vooc" || g === "svooc" || g === "svooc65") return [4250, 12100];
+    if (t === 5000 && (a === "pd2-fixed" || a === "pd3x-fixed")) return safe;
+    if (a === "pps" || a === "spr-avs" || a === "epr-avs") { m = Math.max(100, Math.trunc(t / 20)); return [t - m, from > t || from <= 0 ? ceilMv(t) : t + m]; }
+    if (g === "pd") { m = Math.max(100, Math.trunc(t / 20)); return [t - m, t + m]; }
+    if (t === 5000) return safe;
+    m = Math.max(150, Math.trunc(t / 20));
+    return [t - m, t < prev ? ceilMv(t) : t + m];
+  }
+  // A finished row's window, as the K2's step toast names it: [lo, hi] mV, or null for a row with no voltage.
+  function stepBand(rows, i) {
+    var r = rows[i], start = 5000;
+    if (!r || !r.target_mv) return null;
+    if (r.continuous)
+      for (var n = i - 1; n >= 0 && rows[n].group === r.group; n--) if (rows[n].result === "pass") { start = rows[n].target_mv; break; }
+    return passBand(r, 0, start);
+  }
+  // The toast's reading: "7.14V in 6.78-7.50V" ("out of" on a fail); "" when the K2 shows none.
+  function readingText(s) {
+    if (!shownMv(s) || !s.lo_mv) return "";
+    var v = function (mv) { return (mv / 1000).toFixed(2) + "V"; };
+    return v(s.meas_mv) + (s.verdict === "fail" ? " out of " : " in ") + v(s.lo_mv).slice(0, -1) + "-" + v(s.hi_mv);
+  }
+  // A UFCS row's mode from its PDO word (charger_test pack_ufcs_mode; step_label ufcs_range, the long form): "5-20V 1-3A".
+  function ufcsModeText(w) {
+    var lo = (w & 511) * 100, hi = (w >>> 9 & 511) * 100, ilo = (w >>> 18 & 127) * 50, ihi = (w >>> 25 & 127) * 50;
+    if (!hi) return "";
+    return milli(lo, 2) + "-" + milli(hi, 2) + "V" + (ihi ? " " + (ilo && ilo !== ihi ? milli(ilo, 2) + "-" : "") + milli(ihi, 2) + "A" : "");
+  }
+  // The remote rows' details for the step views: the window, the reading, a UFCS mode, a Xiaomi mode's before and after (deep: the
+  // card's Xiaomi section; live rows have only the after, the row's own offer).
+  function stepExtras(rows, i, deepMi) {
+    var r = rows[i], out = {}, b = stepBand(rows, i);
+    if (b && b[1] >= b[0]) { out.lo_mv = b[0]; out.hi_mv = b[1]; }
+    if (r.group === "ufcs" && r.raw_pdo) out.mode = ufcsModeText(r.raw_pdo);
+    if (r.mi && r.reason !== "Xiaomi chain") {
+      var md = deepMi && deepMi.modes ? deepMi.modes.filter(function (x) { return x.mv === r.target_mv && x.ma === r.request_ma; })[0] : null;
+      if (md) { out.before = md.before; out.after = md.after; }
+      else if (r.raw_pdo) out.after = D().pdoText(r.raw_pdo);
+    }
+    return out;
   }
   // The focused step: verdict band, the reason, measured / window / draw / RDO (derived) / PDO raw, and its curve or why there is none.
   function stepBoxHtml(s, o) {
     o = o || {};
     var rows = [["Measured", s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") : dim("n/a")]];
     if (s.lo_mv) rows.push(["Window", esc(fv(s.lo_mv) + " .. " + fv(s.hi_mv))]);
+    if (s.reading) rows.push(["Reading", esc(s.reading)]);
+    if (s.mode) rows.push(["Mode", esc(s.mode)]);
+    if (s.before) rows.push(["Before", esc(s.before)]);
+    if (s.after) rows.push(["After", esc(s.after)]);
     if (s.ma) rows.push(["Draw", unit("a", (s.ma / 1000).toFixed(3), "A")]);
     if (s.rdo !== undefined) rows.push(["RDO", esc(hex8(s.rdo) + ", derived")]);
     if (s.pdo) rows.push(["PDO raw", esc(hex8(s.pdo))]);
     var tone = s.verdict === "fail" ? "fail" : s.verdict === "pass" ? "pass" : "none";
-    return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict === "fail" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
+    return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict !== "pass" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
       kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));
   }
 
@@ -638,13 +696,17 @@ var K2Report = (function () {
   var ALG = ["PD2 fixed", "PD fixed", "EPR", "SPR AVS", "PPS", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO",
              "PD3.0 rev", "PD3.1 rev", "PD3.2 rev", "EPR AVS", "QC2 B", "QC3 B"];
   var VERD = ["pending", "running", "pass", "fail", "skip"];
-  function stepRows(steps, reasons) {
+  // deepMi: the card's Xiaomi section (card.deep.xiaomi), for a mode row's before and after.
+  function stepRows(steps, reasons, deepMi) {
     if (!reasons) reasons = P().TEST_REASONS;
-    return (steps || []).map(function (s) {
+    var wire = cardWireRows(steps);
+    return (steps || []).map(function (s, i) {
       var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
       var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
                 reason: (reasons && reasons[s.reason]) || "" };
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
+      Object.assign(r, stepExtras(wire, i, deepMi));
+      r.reading = readingText(r);
       return r;
     });
   }
@@ -903,7 +965,7 @@ var K2Report = (function () {
     withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml, curvesHtml: curvesHtml,
     chartSvg: chartSvg, curveSvg: curveSvg, errBandSvg: errBandSvg,
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
-    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
+    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa
   };
