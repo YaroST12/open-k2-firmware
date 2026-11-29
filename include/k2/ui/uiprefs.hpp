@@ -12,7 +12,7 @@
 // default level (charger_test::Level: 0 Medium, the default, 1 Light, 2 Deep; 3 reads Medium); older firmware reads only
 // bits 0..3 (and 4..5) of the byte, so the file reads both ways.
 // Optional 9th byte: bits 0..5 Settings > Long Back, the ring position long Back jumps to (ring::Pos, 0 Home = the default);
-// bits 6..7 Settings > Sweep depth, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, 2 20 mV, 3 100 mV). Written
+// bits 6..7 Settings > Sweep resolution, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, 2 20 mV, 3 100 mV). Written
 // only when either is not 0, so the defaults keep the 8-byte file older firmware wrote; a value past the ring reads Home. Older
 // firmware wants exactly 8 bytes: a file with a chosen target or depth is a default file to it.
 // Orientation byte (the last byte, written 0 by older firmware and never checked by its decode, so the file reads
@@ -55,7 +55,7 @@ struct Prefs {
     std::uint8_t ct_level = 0;         // Settings > Test level: the charger test's default level (charger_test::Level; 0 Medium)
     std::uint8_t long_back = 0;        // Settings > Long Back: the ring::Pos long Back jumps to (0 Home)
     bool legacy_units = false;         // Settings > Huawei/Samsung tests: FCP, SCP and AFC in the charger test (off = hidden)
-    std::uint8_t sweep_depth = 1;      // Settings > Sweep depth: ctsweep::Depth of the deep sweeps (1 = Step200, the default)
+    std::uint8_t sweep_depth = 1;      // Settings > Sweep resolution: ctsweep::Depth of the deep sweeps (1 = Step200, the default)
     std::array<std::uint8_t, 3> home_boxes = kDefaultHomeBoxes;   // Settings > Home boxes (home::BoxKind per slot)
     bool operator==(const Prefs&) const = default;
 };

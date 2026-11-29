@@ -236,7 +236,7 @@ One card per charger: the PD, PPS, AVS and legacy results of its last tests, and
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes) and opens the Black Box.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Screenshot, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep depth, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Screenshot, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep resolution, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
 - **USB Link** turns HID, Drive and WebUSB on; the change applies after a replug.
 
 ### Regenerating the pictures

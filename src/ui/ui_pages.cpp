@@ -2330,7 +2330,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 #if K2_SCREENSHOT
         K2_P("Screenshot"),
 #endif
-        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep depth"), K2_P("Long Back"), K2_P("Home boxes"), K2_P("Display"), K2_P("System state"), K2_P("Memory"), K2_P("Boot info")};
+        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep resolution"), K2_P("Long Back"), K2_P("Home boxes"), K2_P("Display"), K2_P("System state"), K2_P("Memory"), K2_P("Boot info")};
     static constexpr const char *kPresets[smoothing::kPresetCount] = {"Off", "Low", K2_P("Medium"), "High"};
     static constexpr const char *kPresetNotes[smoothing::kPresetCount] = {K2_P("Raw readings"), K2_P("Light calming"), K2_P("Balanced"), K2_P("Steady, slower")};
     // charger_test::Level order (Medium 0, Light 1, Deep 2): the charger test's default level and what it runs.
@@ -2344,8 +2344,8 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 #endif
     };
     // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
-    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV, quickest"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS, slowest")};
-    static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep depth note is wider than the row note");
+    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};
+    static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep resolution note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     strpack::assign_sv(out.text, kTitles[i]);
     auto set_toggle = [&](bool on, std::string_view on_note, std::string_view off_note) {

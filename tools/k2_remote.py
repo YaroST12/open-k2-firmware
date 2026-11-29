@@ -6363,7 +6363,7 @@ def build_parser():
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the PPS and AVS deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
-    csd = sub.add_parser("charger-sweep-depth", help="deep-sweep step of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
+    csd = sub.add_parser("charger-sweep-depth", help="sweep resolution (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
                          "20 mV points in the 6.8-11 V and 14-19 V PPS windows), 20; no argument reads it")
     csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "

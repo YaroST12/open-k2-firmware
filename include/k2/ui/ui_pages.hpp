@@ -392,7 +392,7 @@ public:
     bool avs_sweep_on() const { return options_.avs_sweep; }
     void set_avs_sweep(bool on) { options_.avs_sweep = on; }
     charger_test::Level level() const { return options_.level; }
-    // Settings > Sweep depth: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
+    // Settings > Sweep resolution: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
     ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
     void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
     void set_level(charger_test::Level l);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
@@ -1390,7 +1390,7 @@ public:
     static constexpr int kScreenshotRows = K2_SCREENSHOT ? 1 : 0;
     static constexpr int kRows = 14 + kScreenshotRows;
     static constexpr int kUnitsRow = 6 + kScreenshotRows;   // Huawei/Samsung: FCP, SCP, AFC in the charger test
-    static constexpr int kSweepRow = 7 + kScreenshotRows;   // Sweep depth of the deep sweeps
+    static constexpr int kSweepRow = 7 + kScreenshotRows;   // Sweep resolution of the deep sweeps
     static constexpr int kHomeBoxesRow = 9 + kScreenshotRows;
     static constexpr int kDisplayRow = 10 + kScreenshotRows;
     static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
@@ -1405,7 +1405,7 @@ private:
     Elem foot_, id_, line_;
     uint8_t static_step_ = 0;
     uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
-    uint8_t sweep_depth_ = 1;             // Sweep depth: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
+    uint8_t sweep_depth_ = 1;             // Sweep resolution: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char display_tail_[16];       // the Display row's summary ("100%, 60s/5m")
 };
