@@ -3465,9 +3465,10 @@ bool ChargerTestPage::on_event(Event e) {
     if (s.verdict == ct::Verdict::Skip || s.verdict == ct::Verdict::Pending) {
         t.put(K2_P("Not run"));
         if (r && *r) t.put(": ").put(r);
-    } else if (s.mv && measured_shown(s)) {
+    } else if (const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
+               s.mv && measured_shown(s) && (s.verdict == ct::Verdict::Fail) != (int(s.measured_mv) >= b.lo && int(s.measured_mv) <= b.hi)) {
+        // the reading form only when the word and the span agree (a timing fail inside the band reads its reason instead)
         t.put_fixed(s.measured_mv, 2).put_char('V').put(s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
-        const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
         t.put_fixed(b.lo, 2).put_char('-').put_fixed(b.hi, 2).put_char('V');
     } else {
         put_sentence(t, result_layout::verdict_word(s, view));

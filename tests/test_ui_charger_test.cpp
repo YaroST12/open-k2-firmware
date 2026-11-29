@@ -1711,8 +1711,23 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     mark(ct::Verdict::Pass);
     open_steps();
     CHECK_EQ(volt_ink() > 50, true);   // a measured step keeps its reading
-    CHECK_EQ(ok_toast(ui, t).starts_with("12.00V in "), true);
-    CHECK_EQ(ui.context().toast.top, true);
+    {   // every pass reads its reading only inside the span it shows; the 12V row does
+        bool in12 = false;
+        for (int n = 0; n < 8; ++n) {
+            const std::string said = ok_toast(ui, t);
+            double m = 0, lo = 0, hi = 0;
+            const size_t at = said.find(" in ");
+            if (at != std::string::npos && std::sscanf(said.c_str(), "%lfV", &m) == 1 && std::sscanf(said.c_str() + at + 4, "%lf-%lfV", &lo, &hi) == 2) {
+                CHECK_EQ(m >= lo && m <= hi, true);
+                in12 = true;
+            }
+            CHECK_EQ(ui.context().toast.top, true);
+            calm();
+            press(ui, Button::Plus); ui.tick(t += 100); calm();
+        }
+        CHECK_EQ(in12, true);
+        top(ui, t); calm();
+    }
     CHECK_EQ(ui.charger_test_stage(), 7);   // OK raises the step's toast, the list stays
     calm();
     press(ui, Button::Back); ui.tick(t += 100); calm();
@@ -1723,6 +1738,18 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     CHECK_EQ(ok_toast(ui, t) == "Not run", true);   // a skip with no reason: never a bare "SKIP:"
     dump_screen("skip_toast");
     calm();
+    press(ui, Button::Back); ui.tick(t += 100); calm();
+    mark(ct::Verdict::Fail);   // a fail whose reading sits inside the band (a timing fail): never "out of" a span that holds it
+    open_steps();
+    for (int n = 0; n < 8; ++n) {
+        const std::string said = ok_toast(ui, t);
+        double m = 0, lo = 0, hi = 0;
+        const size_t at = said.find(" out of ");
+        if (at != std::string::npos && std::sscanf(said.c_str(), "%lfV", &m) == 1 && std::sscanf(said.c_str() + at + 8, "%lf-%lfV", &lo, &hi) == 2)
+            CHECK_EQ(m < lo || m > hi, true);
+        calm();
+        press(ui, Button::Plus); ui.tick(t += 100); calm();
+    }
 }
 // A reading toast ("5.12V in 4.75-5.50V") names the window the verdict judged (charger_test pass_band): never "in" beside a span
 // that excludes the reading, never "out of" one that holds it (5 V vSafe5V, QC -2/+3 %, PPS one-sided, legacy +-5 %).
