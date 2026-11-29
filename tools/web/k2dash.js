@@ -240,10 +240,7 @@ var K2Dash = (function () {
     }
     if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: "full", narrow: n, focus: S.hist.focus }) +
       (x.pdos ? R.offersHtml({ words: x.pdos, rev: x.rev, header: null, narrow: n }) : "");
-    if (rd.kind === "pdcaps") {
-      var w = (rd.data.pdos || []).map(function (p) { return p.raw >>> 0; });
-      return R.offersHtml({ words: w, rev: rd.data.spec_rev || 0, header: rd.data.header === undefined ? null : rd.data.header, narrow: n });
-    }
+    if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
   }
   function openHtml(n) {

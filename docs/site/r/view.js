@@ -17,6 +17,7 @@
   function reportHtml(rd, n) {
     if (rd.kind === "card") return R.cardReportHtml(rd.data, { tier: "qr", narrow: n });
     if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: "qr", narrow: n });
+    if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
   }
   var TITLES = { card: "Charger results", pdspec: "PD Spec", emarker: "Cable", pdcaps: "Offers", identity: "Firmware", boot: "Boot report", text: "Text" };
