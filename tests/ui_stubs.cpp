@@ -775,6 +775,8 @@ bool matches(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {
     return g_stub.spoof_on && rec == g_stub.spoof_record && quirks == g_stub.spoof_quirks;
 }
 std::uint32_t generation() { return g_stub.spoof_generation; }
+std::uint16_t oppo_auth() { return g_stub.oppo_auth; }
+void oppo_auth_reset() { g_stub.oppo_auth = 0; }
 std::uint32_t replies() { return 0; }
 std::uint32_t requests() { return g_stub.spoof_requests; }
 std::uint32_t unmatched() { return 0; }
