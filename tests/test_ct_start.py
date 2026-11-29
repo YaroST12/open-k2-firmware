@@ -332,20 +332,21 @@ class SvoocCapOption(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 ct_start.main(["--svooc-cap", bad])
 
-    def test_svooc_cap_alone_means_deep(self):
-        # the ceiling stage runs at Deep only (Light / Medium stop at the detection and its ident)
-        self.assertEqual(ct_start.run_level(ct_start.parse_args(["--svooc-cap", "usb-a"])), "deep")
+    def test_svooc_cap_alone_means_medium(self):
+        # the OPPO test's trigger runs from Medium up (Light stops at the detection and its ident)
+        self.assertEqual(ct_start.run_level(ct_start.parse_args(["--svooc-cap", "usb-a"])), "medium")
 
-    def test_svooc_cap_below_deep_is_refused(self):
-        for level in ("light", "medium"):
-            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                ct_start.parse_args(["--level", level, "--svooc-cap", "on"])
+    def test_svooc_cap_at_light_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ct_start.parse_args(["--level", "light", "--svooc-cap", "on"])
+        ct_start.parse_args(["--level", "medium", "--svooc-cap", "on"])
 
     def test_a_deep_run_sends_its_ceiling_mode(self):
         # sent explicitly on every deep run, so a usb-a waiver from an earlier run never carries over unasked
         self.assertEqual(ct_start.svooc_mode(ct_start.parse_args(["--level", "deep"])), "on")
         self.assertEqual(ct_start.svooc_mode(ct_start.parse_args(["--svooc-cap", "usb-a"])), "usb-a")
-        self.assertIsNone(ct_start.svooc_mode(ct_start.parse_args([])))
+        self.assertIsNone(ct_start.svooc_mode(ct_start.parse_args([])))   # medium: the level turns the stage on by itself
+        self.assertIsNone(ct_start.svooc_mode(ct_start.parse_args(["--level", "medium"])))
         self.assertIsNone(ct_start.svooc_mode(ct_start.parse_args(["--level", "light"])))
 
 

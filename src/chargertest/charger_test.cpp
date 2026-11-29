@@ -1748,6 +1748,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
     s.tries = vooc_family ? in.fc_tries : 0;
     if (vooc_family && v == Verdict::Pass && detail == uint8_t(fc::Fail::Detected) && in.fc_ident) evidence_.vooc_ident = in.fc_ident;
+    if (vooc_family && evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
     if (s.group == Group::Pd) {
         // Item G: the row's PS_RDY quirks go to the run's evidence and the log (no verdict reads them, the card does not show them yet).
         evidence_.ps_rdy_max = std::max<uint8_t>(evidence_.ps_rdy_max, uint8_t(std::min<unsigned>(row_ps_rdy_ms_ / 20u, 255u)));
@@ -2068,6 +2069,10 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
 }
 // The run's one scheduler: the unit in progress goes on with its next row; when it has none left it ends with its detach, and
 // the next detached state starts the next unit (docs/CHARGER_TEST_FLOW.md).
+// The VOOC family's units wear the OPPO cable identity from their attach on (Env::identity_oppo): the identity can only change at
+// an attach, so (when the identity is available) a Legacy -> Legacy hand-over into or out of the family detaches and attaches again
+// instead of keeping the session.
+static constexpr bool vooc_unit(Unit u) { return u >= Unit::Vooc && u <= Unit::SuperVooc65; }
 void Runner::next(const Input& in) {
     ceil_recover_ = false;   // the release after the stage is over
     // The SVOOC ceiling stage runs once the VOOC family's session is let go: D+/D- free, VBUS back at 5 V, nothing drawn.
@@ -2116,7 +2121,7 @@ void Runner::next(const Input& in) {
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
         if (i != SIZE_MAX && mode_ == Mode::Legacy && mode(unit_of(steps_[i])) == Mode::Legacy && legacy_active_ && silent_ &&
-            safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
+            (vooc_unit(unit_of(steps_[i])) == vooc_unit(unit_) || !env_.oppo_available()) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
         ending_ = true; begin_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
@@ -2312,7 +2317,9 @@ void Runner::begin_attach(const Input& in) {
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (selfpwr_) { env_.hold(mode_); return; }
-    env_.identity(mode_ != Mode::Legacy);   // the Ra mode + spoof only for the PD units (pattern ra-disables-legacy)
+    // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
+    if (mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo()) evidence_.oppo_cable = true;
+    else env_.identity(mode_ != Mode::Legacy);
     env_.attach(mode_);
 }
 // The unit's charger never came back: the rows fail with NoReattach, or, when no list was ever heard (not a PD source), are skipped.
@@ -2412,7 +2419,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
 // plan holds an SVOOC row. NO LOAD: the guarded trigger asks the adapter for 1.5 / 4 / 6.3 / 10.9 A in protocol words only, and
 // the highest ask the adapter went on under is the result. It runs at 5 V with the family session already released.
 bool Runner::ceiling_wanted() const {
-    if (opts_.svooc_cap == svooc_ceiling::Mode::Off || opts_.level != Level::Deep || ceiling_done_) return false;   // Deep only
+    if (opts_.level == Level::Light || ceiling_done_) return false;   // Light = detection only; svooc_cap no longer gates it
     for (size_t n = 0; n < count_; ++n)
         if (steps_[n].group == Group::SuperVooc || steps_[n].group == Group::SuperVooc65) return true;
     return false;
@@ -2435,6 +2442,7 @@ bool Runner::begin_ceiling(const Input& in) {
 // What the trigger has shown so far goes to the evidence (the word only ever rises: the highest ask accepted).
 void Runner::note_ceiling(const Input& in, svooc_ceiling::End e) {
     evidence_.svooc_end = static_cast<uint8_t>(e);
+    if (evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
     evidence_.svooc_word = std::max(evidence_.svooc_word, in.svooc_word);
     evidence_.svooc_asks = std::max(evidence_.svooc_asks, in.svooc_asks);
     evidence_.svooc_vmax_mv = std::max(evidence_.svooc_vmax_mv, in.svooc_vmax_mv);
