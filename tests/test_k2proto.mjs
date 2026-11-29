@@ -2196,6 +2196,15 @@ test("charger units and cable: wire frames and the cable reply", async () => {
   assert.throws(() => P.decodeChargerCable(u8(...reply.slice(0, 29))), P.FrameError);
 });
 
+test("chargerSweepDepth: read and set frames mirror k2_remote.charger_sweep_depth", async () => {
+  const { remote, sent } = ctRig((cmd, p) => [p.length ? p[0] : 1]);
+  assert.equal(await remote.chargerSweepDepth(), "200");
+  assert.equal(await remote.chargerSweepDepth("phone"), "phone");
+  assert.deepEqual(sent, [[0x5D, []], [0x5D, [2]]]);
+  await assert.rejects(() => remote.chargerSweepDepth("50"), RangeError);
+  assert.deepEqual(P.SWEEP_DEPTHS, ["100", "200", "phone", "20"]);
+});
+
 test("chargerSvoocCap: the ceiling words and the ident mirror k2_remote.charger_svooc_cap", async () => {
   const le = (v) => [v & 255, v >> 8];
   // [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident]: a deep run stopped by a quiet adapter
@@ -2346,8 +2355,11 @@ test("dashboard: every page of the mirror has content, the rail lists them, the 
   assert.match(html, /<nav id="rail" class="k-rail"/, "the rail");
   assert.match(html, /main > \[data-page\]\.on \{ display: flex; \}/, "CSS shows the page in view");
   assert.match(html, /main\.off > \[data-page\] \{ display: none !important; \}/, "nothing shows while not connected");
+  assert.match(html, /main > \.k-body\.on \{ display: grid; \}/, "CSS shows a page body in view");
   const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
-  assert.equal(cards.length, 34);
+  assert.equal(cards.length, 10);
+  const bodies = [...html.matchAll(/<div class="k-body [^"]*" data-page="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(bodies.sort(), ["cable", "charger", "graph", "home", "k2", "lines", "link", "log", "numbers", "ripple", "settings", "sink", "terminal", "tools"]);
 });
 
 test("dashboard: the Charger test page starts only from its confirmation, through the K2's own START", () => {

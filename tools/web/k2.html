@@ -250,6 +250,108 @@
 .k-in:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 2px; }
 .k-pagefoot { position: sticky; bottom: 0; z-index: 5; }
 .k-pagefoot .k-foot { max-width: none; margin: 0; padding: 8px 12px; }
+
+/* Page bodies (lab runs/ui-web-mirror): edge-to-edge sections with 2 px between them, no padded cards. The grids: gw = 1.35 : 1,
+   gl = list 460 px : detail, g2 / g3 equal columns; all fold to one column on a phone. */
+:root { --k-volt-t: #212400; --k-amp-t: #002421; --k-watt-t: #311019; --k-volt-l: #6b6900; --k-amp-l: #006984; --k-watt-l: #6b2829; }
+.k-body { display: grid; gap: 2px; align-items: start; align-content: start; min-width: 0; font-family: var(--k-font); font-size: 16px; line-height: 1.2; }
+.k-gw { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.k-gl { grid-template-columns: minmax(0, 460px) minmax(0, 1fr); }
+.k-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.k-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.k-g1 { grid-template-columns: minmax(0, 1fr); }
+.k-body .k-g2, .k-body .k-g3 { display: grid; gap: 2px; }
+.k-sec[hidden] { display: none; }
+.k-span { grid-column: 1 / -1; }
+.k-pad { padding: 8px 10px; }
+.k-det > summary { display: flex; align-items: center; height: 32px; padding: 0 10px; border-top: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim);
+                   letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.k-det[open] > :not(summary) { margin: 0 10px 8px; }
+.k-stk { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.k-sec { display: flex; flex-direction: column; min-width: 0; background: var(--k-bg); }
+.k-sec > .k-shd, .k-stk > .k-shd { padding: 0 10px; height: 22px; align-items: center; }
+.k-body .k-kv { max-width: none; }
+.k-body .k-shd-r { text-transform: none; letter-spacing: 0; }
+.k-body .k-pad > .k-kv { font-size: 14px; }
+.k-kv2 { font-size: 16px; border-bottom: 0; }
+.k-kv2 .k-kv-row { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); gap: 0; padding: 0; min-height: 32px; align-items: center; }
+.k-kv2 .k-kv-k { padding: 0 10px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.k-kv2 .k-kv-v { padding: 0 10px; text-align: left; }
+.k-kv2 .k-kv-row:first-child { border-top: 1px solid var(--k-rule); }
+.k-idb { display: flex; flex-direction: column; padding: 8px 10px; border-top: 1px solid var(--k-rule); }
+.k-id1 { font-size: 28px; font-weight: 700; white-space: nowrap; }
+.k-id2 { font-size: 12px; color: var(--k-dim); white-space: nowrap; min-height: 14px; }
+.k-cells { display: grid; grid-template-columns: repeat(var(--k-n, 4), minmax(0, 1fr)); gap: 2px; }
+.k-cell { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px 8px; border-top: 1px solid var(--k-rule); min-width: 0; }
+.k-cell-t { font-size: 12px; color: var(--k-dim); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.k-cell-v { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.k-seg { display: grid; grid-template-columns: repeat(var(--k-n, 4), minmax(0, 1fr)); gap: 2px; }
+.k-seg-b { height: 36px; border: 1px solid var(--k-rule); border-radius: 0; background: var(--k-bg); color: var(--k-dim); font: 12px var(--k-font); cursor: pointer; padding: 0; }
+.k-seg-b.k-on { background: var(--k-focus-t); border-color: var(--k-focus); color: var(--k-focus); }
+.k-seg-b:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.k-pbr { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px 8px; border-top: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim); }
+.k-pbr-h { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.k-pb { height: 8px; background: #101010; }
+.k-pb i { display: block; height: 100%; background: var(--k-focus); }
+.k-pbr.k-caution .k-pb i { background: var(--k-caution); } .k-pbr.k-error .k-pb i { background: var(--k-error); }
+.k-cnt { display: grid; grid-template-columns: repeat(var(--k-n, 3), minmax(0, 1fr)); gap: 2px; }
+.k-cnt-c { height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.k-cnt-c b { font-size: 28px; letter-spacing: 0; }
+.k-cnt-pass { background: var(--k-ok-t); color: var(--k-ok); }
+.k-cnt-fail { background: var(--k-error); color: var(--k-ink-on-error); }
+.k-cnt-skip, .k-cnt-plain { background: var(--k-bg2); color: var(--k-dim); }
+.k-slice { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--k-rule); color: var(--k-ink); text-decoration: none; background: var(--k-bg); }
+.k-slice:hover { background: var(--k-dim-t); }
+.k-slice:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.k-slice-n { height: 22px; display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--k-faint); letter-spacing: .1em; text-transform: uppercase; }
+.k-slice-id { padding: 2px 12px; white-space: nowrap; }
+.k-slice-h { padding: 4px 12px; font-size: 28px; font-weight: 700; white-space: nowrap; }
+.k-slice-h .k-un { font-size: 18px; }
+.k-chips { display: flex; gap: 6px; padding: 6px 12px; height: 36px; align-items: center; }
+.k-chip { border: 1px solid var(--k-faint); color: var(--k-dim); font-size: 12px; padding: 1px 6px; white-space: nowrap; }
+.k-chip.k-cau { border-color: var(--k-caution); color: var(--k-caution); }
+.k-vband { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; white-space: nowrap; }
+.k-vband b { font-size: 24px; letter-spacing: .06em; }
+.k-vb-fail { background: var(--k-error); color: var(--k-ink-on-error); }
+.k-vb-pass { background: var(--k-ok-t); color: var(--k-ok); }
+.k-tri { width: 16px; height: 14px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.k-its { display: flex; flex-direction: column; min-width: 0; }
+.k-it { background: var(--k-bg); }
+.k-it .k-nm { }
+.k-sq.k-none { box-shadow: none; }
+.k-it-note { padding: 0 10px 6px 30px; margin-top: -2px; font-size: 12px; color: var(--k-dim); background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); white-space: nowrap; }
+.k-hint { min-height: 24px; display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--k-dim); white-space: nowrap; }
+.k-tx { background: var(--k-surface); color: var(--k-ink); font: 12px/1.45 var(--k-font); padding: 8px 10px; white-space: pre; overflow: auto; border-top: 1px solid var(--k-rule); margin: 0; }
+.k-trend { display: block; width: 100%; }
+.k-trow { display: grid; grid-template-columns: 132px minmax(0, 1fr); border-top: 1px solid var(--k-rule); align-items: stretch; }
+.k-trow-l { padding: 8px 10px; white-space: nowrap; font-size: 28px; font-variant-numeric: tabular-nums; }
+.k-trow-l small { display: block; font-size: 12px; color: var(--k-dim); margin-bottom: 8px; }
+.k-trow-l .k-un { font-size: 16px; }
+.k-hero { position: relative; display: flex; align-items: flex-end; gap: 10px; padding: 8px 12px 4px; height: 106px; }
+.k-hero .k-trend { position: absolute; left: 0; right: 0; bottom: 0; height: 80px; }
+.k-hero-v { position: relative; font-size: 72px; line-height: 1; color: var(--k-watt); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.k-hero-u { position: relative; font-size: 28px; color: var(--k-watt); }
+.k-hero .k-flow { position: relative; font-size: 28px; }
+.k-track { position: relative; height: 10px; background: #101010; margin: 0 12px; }
+.k-track i.k-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--k-watt); }
+.k-track.k-caution i.k-fill { background: var(--k-caution); } .k-track.k-error i.k-fill { background: var(--k-error); }
+.k-track i.k-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--k-ink); }
+.k-lvl { min-height: 24px; display: flex; align-items: center; padding: 0 12px; font-size: 12px; color: var(--k-dim); white-space: nowrap; }
+.k-vals { display: grid; grid-template-columns: repeat(var(--k-n, 2), minmax(0, 1fr)); gap: 2px; }
+.k-vals > div { padding: 8px 12px; font-size: 28px; white-space: nowrap; font-variant-numeric: tabular-nums; border-top: 1px solid var(--k-rule); }
+.k-vals > div .k-un { font-size: 16px; }
+.k-vals.k-big > div { font-size: 72px; padding: 12px 12px 8px; }
+.k-vals.k-big > div .k-un { font-size: 28px; }
+.k-acts { display: grid; grid-template-columns: repeat(var(--k-n, 2), minmax(0, 1fr)); gap: 2px; }
+.k-acts .k-act { width: 100%; min-height: 48px; font-size: 16px; }
+@container (max-width: 699px) {
+  .k-gw, .k-gl, .k-g2, .k-g3 { grid-template-columns: minmax(0, 1fr); }
+  .k-cells.k-fold { grid-template-columns: minmax(0, 1fr); }
+  .k-hero-v { font-size: 64px; }
+  .k-trow { grid-template-columns: 118px minmax(0, 1fr); }
+  .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
+  .k-kv2 { font-size: 14px; }
+}
 </style>
 <style>
 :root {
@@ -340,33 +442,23 @@ details > *:not(summary) { margin-top: 8px; }
 #log .fault { color: #ff7b72; }
 
 /* pages: hash routes inside this one file (see K2Kit.ROUTES); route() puts .on on the pages of the current route, one set shows at a time.
-   A wrapper (.k-cols: Info | Actions, .k-logpage) can carry the data-page itself. Nothing shows while main.off (not connected): #c-off does. */
+   A page body (.k-body) carries the data-page itself. Nothing shows while main.off (not connected): #c-off does. */
 main > [data-page] { display: none; }
 main > [data-page].on { display: flex; }
-main > .k-cols.on { display: grid; }
+main > .k-body.on { display: grid; }
+main > .k-body { grid-column: span 12; }
+main:has(> .k-body.on) { padding: 0; }
 main.off > [data-page] { display: none !important; }
 #c-off, #c-nw { display: none; }
 main.off > #c-off { display: flex; }
 main[data-route="nw"] > #c-nw { display: flex; }
 main.off > #c-nw { display: none; }
 #route-note { grid-column: span 12; margin: 0; }
-.k-cols { grid-column: span 12; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-.k-col, .k-logpage { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.k-logpage { grid-column: span 12; }
-.k-logpage.on { display: flex; }
-.k-col > .card, .k-logpage > .card { grid-column: auto; }
-.hm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 36px; padding: 6px 0 4px; }
-.hm-w { font-size: 72px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-w .k-un { font-size: 24px; margin-left: 6px; }
-.hm-w .k-flow { font-size: 48px; margin-left: 14px; }
-.hm-va { font-size: 28px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-va .k-un { font-size: 16px; margin: 0 14px 0 4px; }
 .k-offline .k-mast .k-conn button { display: inline-block; }
 @container (max-width: 1100px) { .card, .card.s4 { grid-column: span 6; } }
 @container (max-width: 699px) {
   main { padding: 10px 8px 24px; gap: 10px; } .card { padding: 10px; }
   .card, .card.s4, .card.s6 { grid-column: span 12; }
-  .k-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* the K2 kit pages (PD, Fast charge, Spec check, Cables): square panels on the kit surface, a TopBar with the live V and A,
@@ -425,208 +517,80 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <section class="card k-pan s12" id="c-off" aria-label="Not connected"></section>
   <section class="card k-pan s12" id="c-nw" data-page="nw" aria-label="Not on web yet"></section>
 
-  <section class="card k-pan s12" id="c-home" data-page="home" aria-label="Home">
-    <h2 class="k-h">Now <span class="k-sub" id="hm-sub"></span></h2>
-    <div class="hm">
-      <div class="hm-w"><span class="k-u-w" id="h-w">n/a</span><span class="k-un k-u-w">W</span><span class="k-flow" id="h-flow"></span></div>
-      <div class="hm-va"><span class="k-u-v" id="h-v">n/a</span><span class="k-un k-u-v">V</span> <span class="k-u-a" id="h-a">n/a</span><span class="k-un k-u-a">A</span></div>
-    </div>
-    <dl class="kv">
-      <dt>USB-PD</dt><dd class="mono" id="h-pd">-</dd>
-      <dt>Source caps</dt><dd class="mono" id="h-caps">-</dd>
-      <dt>Energy</dt><dd class="mono" id="h-e">-</dd>
-      <dt>Timer</dt><dd class="mono" id="h-t">-</dd>
-    </dl>
-  </section>
-
-  <section class="card k-pan s12" id="c-power" data-page="numbers" aria-label="Power">
-    <h2 class="k-h">Numbers <span class="sub mono" id="p-meta"></span></h2>
-    <div class="tiles">
-      <div class="tile" id="t-v"><div class="lab">Voltage</div><div><span class="val" id="r-v">-</span><span class="unit">V</span></div></div>
-      <div class="tile" id="t-a"><div class="lab">Current (magnitude)</div><div><span class="val" id="r-a">-</span><span class="unit">A</span></div></div>
-      <div class="tile" id="t-w"><div class="lab">Power</div><div><span class="val" id="r-w">-</span><span class="unit">W</span></div></div>
-      <div class="tile"><div class="lab">Flow <span id="r-dir"></span></div><div class="val" id="arrow" aria-live="polite">&middot;</div></div>
-      <div class="tile"><div class="lab">Energy</div><div><span class="val" id="r-e">-</span><span class="unit">mWh</span></div></div>
-      <div class="tile"><div class="lab">Timer <span class="note">(since connect / reset)</span></div><div><span class="val sm" id="r-timer">-</span></div></div>
-    </div>
-    <div class="row">
-      <button id="energy-reset" class="needs-link" disabled>Reset energy</button>
-      <span class="msg" id="m-power"></span>
-    </div>
-  </section>
-
-  <section class="card k-pan s12" id="c-graph" data-page="graph" aria-label="Graph">
-    <h2 class="k-h">Graph</h2>
-    <div class="row">
-      <label for="span">Window</label>
-      <select id="span"><option value="1">1 min</option><option value="5" selected>5 min</option><option value="15">15 min</option><option value="60">60 min</option></select>
-      <button id="clear-chart">Clear chart</button>
-      <span class="legend"><span><i style="background:var(--v)"></i>V</span><span><i style="background:var(--a)"></i>A</span><span><i style="background:var(--w)"></i>W</span></span>
-    </div>
-    <canvas id="chart" class="plot" role="img" aria-label="Voltage, current and power over time"></canvas>
-  </section>
-
-  <section class="card k-pan s12" id="c-link" data-page="link" aria-label="Link">
-    <h2 class="k-h">Link <span class="k-sub" id="pd-link"></span></h2>
-    <dl class="kv">
-      <dt>Spec revision</dt><dd class="mono" id="pd-rev">-</dd>
-      <dt>Active CC</dt><dd class="mono" id="pd-cc">-</dd>
-      <dt>PDOs received</dt><dd class="mono" id="pd-n">-</dd>
-    </dl>
-    <div id="lnk-nav"></div>
-  </section>
-
-  <div class="k-cols" data-page="charger">
-    <div class="k-col">
-      <section class="card k-pan" id="c-pd" aria-label="Charger">
-        <h2 class="k-h">Charger <span class="k-sub">Info</span></h2>
-        <div id="pdos" class="empty">Not connected.</div>
-        <div class="msg" id="m-pd"></div>
-    <details>
-      <summary>Debug (web only)</summary>
-      <div class="row">
-        <label for="fake">Fake source caps</label>
-        <select id="fake"></select>
-        <button id="fake-go" class="needs-link" disabled>Load</button>
-        <span class="note">0 clears them; a rescan restores the real ones.</span>
-      </div>
-    </details>
-      </section>
-    </div>
-    <div class="k-col">
-      <section class="card k-pan" id="c-pdact" aria-label="Charger actions">
-        <h2 class="k-h">Actions</h2>
-        <div class="row">
-          <button id="pd-refresh" class="needs-link" disabled>Refresh</button>
-          <button id="pd-rescan" class="needs-link" disabled>Rescan</button>
-          <button id="pd-force" class="danger" hidden>Rescan anyway</button>
-        </div>
-        <div id="chg-nav"></div>
-      </section>
-    </div>
+  <div class="k-body k-gw" data-page="home" id="b-home" aria-label="Home">
+    <div class="k-stk"><div id="hm-top"></div><section class="k-sec"><div id="hm-trend"></div><div id="hm-win"></div></section></div>
+    <div class="k-stk" id="hm-right"></div>
+  </div>
+  <div class="k-body k-g1" data-page="numbers" id="b-numbers" aria-label="Numbers"><div id="nb-live"></div><div id="nb-acts"></div></div>
+  <div class="k-body k-g1" data-page="graph" id="b-graph" aria-label="Graph"><div id="gr-win"></div><div id="gr-live"></div><div id="gr-acts"></div></div>
+  <div class="k-body k-g1" data-page="link" id="b-link" aria-label="Link">
+    <div class="k-g3"><a class="k-slice" href="#charger" id="lk-chg"></a><a class="k-slice" href="#cable" id="lk-cab"></a><a class="k-slice" href="#sink" id="lk-snk"></a></div>
+    <div class="k-g2" id="lk-low"></div>
   </div>
 
-    <div class="k-cols" data-page="cable">
-    <div class="k-col">
-    <section class="card k-pan" id="c-cable" aria-label="Cable e-marker">
-    <h2 class="k-h">Cable / e-marker <span class="k-sub" id="em-age"></span></h2>
-    <div id="emarker"></div>
-  </section>
-
-        </div>
-    <div class="k-col">
-  <section class="card k-pan" id="c-saved" aria-label="Saved cables">
-    <h2 class="k-h">Saved cables <span class="k-sub" id="sv-spoof"></span></h2>
-    <div id="saved"></div>
-  </section>
-
-
-  <section class="card k-pan" id="c-learn" aria-label="E-marker learn" hidden>
-    <h2 class="k-h">Learn a cable</h2>
-    <div id="learn"></div>
-  </section>
-    <section class="card k-pan" id="c-cabact" aria-label="Cable actions">
-      <h2 class="k-h">Actions</h2>
-      <div id="cab-nav"></div>
-    </section>
+  <div class="k-body k-g2" data-page="charger" aria-label="Charger">
+    <div class="k-stk"><div id="chg-info"></div>
+      <section class="k-sec" id="c-pd" aria-label="Offers"><div id="chg-offers"></div>
+        <details class="k-det"><summary>PDO words, fake caps (web only)</summary>
+          <div id="pdos" class="empty">Not connected.</div>
+          <div class="row">
+            <label for="fake">Fake source caps</label>
+            <select id="fake"></select>
+            <button id="fake-go" class="needs-link" disabled>Load</button>
+            <span class="note">0 clears them; a rescan restores the real ones.</span>
+          </div>
+        </details>
+      </section>
     </div>
+    <div class="k-stk"><div id="chg-acts"></div></div>
+  </div>
+
+  <div class="k-body k-g2" data-page="cable" aria-label="Cable">
+    <div class="k-stk"><div id="cab-info"></div>
+      <section class="k-sec" id="c-cable" aria-label="Cable e-marker"><div class="k-shd"><span>E-marker</span><span class="k-shd-r" id="em-age"></span></div><div class="k-pad" id="emarker"></div></section>
+    </div>
+    <div class="k-stk"><div id="cab-acts"></div>
+      <section class="k-sec" id="c-learn" aria-label="E-marker learn" hidden><div class="k-shd"><span>Learn a cable</span><span></span></div><div class="k-pad" id="learn"></div></section>
+    </div>
+    <section class="k-sec k-span" id="c-saved" aria-label="Saved cables"><div class="k-shd"><span>Saved cables (Tools: Spoof)</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
   </div>
 
     <section class="card k-pan" id="c-cards" data-page="cards" aria-label="Charger results">
     <h2 class="k-h">Charger results <span class="k-sub" id="rc-count"></span></h2>
     <div id="cards"></div>
+  <div id="cd-report"></div>
   </section>
 
-  <section class="card k-pan s12" id="c-lines" data-page="lines" aria-label="Lines and analog">
-    <h2 class="k-h">Lines / analog <span class="k-sub" id="ln-fc-wrap">fast charge <span class="mono" id="ln-fc">-</span></span></h2>
-    <div class="tiles">
-      <div class="tile"><div class="lab">D+</div><div><span class="val sm" id="ln-dp">-</span><span class="unit">V</span></div></div>
-      <div class="tile"><div class="lab">D-</div><div><span class="val sm" id="ln-dm">-</span><span class="unit">V</span></div></div>
-      <div class="tile"><div class="lab">CC1</div><div><span class="val sm" id="ln-cc1">-</span><span class="unit">V</span></div></div>
-      <div class="tile"><div class="lab">CC2</div><div><span class="val sm" id="ln-cc2">-</span><span class="unit">V</span></div></div>
-      <div class="tile"><div class="lab">Aux (PA0)</div><div><span class="val sm" id="ln-aux">-</span><span class="unit">V</span></div></div>
-      <div class="tile"><div class="lab">Board NTC</div><div><span class="val sm" id="ln-ntc">-</span><span class="unit">&deg;C</span></div></div>
-      <div class="tile"><div class="lab">MCU temp</div><div><span class="val sm" id="ln-mcu">-</span><span class="unit">&deg;C</span></div></div>
-      <div class="tile"><div class="lab">VDD <span class="note">(from VREFINT)</span></div><div><span class="val sm" id="ln-vdd">-</span><span class="unit">V</span></div></div>
-      <div class="tile"><div class="lab">VREFINT <span class="note">(raw)</span></div><div><span class="val sm" id="ln-vref">-</span><span class="unit">cnt</span></div></div>
-    </div>
-    <div class="msg" id="m-lines"></div>
-    <details id="adc-details">
-      <summary>ADC raw</summary>
-      <div id="adc-raw" class="empty">Not read yet.</div>
-    </details>
-  </section>
-
-  <section class="card k-pan s12" id="c-ripple" data-page="ripple" aria-label="Ripple">
-    <h2>Ripple <span class="sub mono" id="rp-meta">PA1, AC coupled</span></h2>
-    <div class="row">
-      <label for="rp-code">Sample time</label>
-      <select id="rp-code"></select>
-      <button id="rp-go" class="needs-link primary" disabled>Capture</button>
-      <span class="msg" id="m-rp"></span>
-    </div>
-    <canvas id="ripple-plot" class="plot" role="img" aria-label="Captured ripple samples"></canvas>
-    <dl class="kv" id="rp-stats"></dl>
-  </section>
-
-  <div class="k-cols" data-page="k2">
-    <div class="k-col">
-  <section class="card k-pan" id="c-device" aria-label="K2">
-    <h2 class="k-h">K2 <span class="k-sub mono" id="dv-chip"></span></h2>
-    <dl class="kv">
-      <dt>Firmware</dt><dd class="mono" id="dv-fw">-</dd>
-      <dt>Git</dt><dd class="mono" id="dv-git">-</dd>
-      <dt>Protocol</dt><dd class="mono" id="dv-proto">-</dd>
-      <dt>Uptime</dt><dd class="mono" id="dv-up">-</dd>
-      <dt>USB resets</dt><dd class="mono" id="dv-rst">-</dd>
-      <dt>USB interrupts</dt><dd class="mono" id="dv-isr">-</dd>
-      <dt>Log TX / dropped</dt><dd class="mono" id="dv-tx">-</dd>
-      <dt>Poll gap (max)</dt><dd class="mono" id="dv-gap">-</dd>
-      <dt>Reset cause</dt><dd class="mono" id="dv-reset">-</dd>
-      <dt>Last fault</dt><dd class="mono" id="dv-fault">none seen</dd>
-    </dl>
-    <div class="note" id="dv-note">USB statistics come from the [USB] log line printed with each heartbeat, so they need the log on. The reset cause is printed once at boot.</div>
-    <div class="msg" id="m-dv"></div>
-  </section>
-
-  <section class="card k-pan" id="c-memory" aria-label="Memory" hidden>
-    <h2 class="k-h">Memory <span class="k-sub mono" id="mem-age"></span></h2>
-    <div id="mem" class="empty">No answer yet.</div>
-    <div class="note">Stack figures are free bytes. Stack low is the deepest point since boot. FS free turns amber when under 20 % of the file storage is left and red under 10 %: delete cards or logs to free it. Refreshes every few seconds while this page is open.</div>
-  </section>
-    </div>
-    <div class="k-col">
-      <section class="card k-pan" id="c-k2act" aria-label="K2 actions">
-        <h2 class="k-h">Actions</h2>
-        <div class="row">
-          <button id="reboot" class="needs-link" disabled>Reboot</button>
-          <button id="dfu" class="needs-link danger" disabled>Enter DFU...</button>
-          <a class="note" href="./" title="Firmware flasher">Flasher</a>
-        </div>
-        <div id="k2-nav"></div>
-      </section>
-    </div>
+  <div class="k-body k-g1" data-page="lines" aria-label="Lines">
+    <div id="b-lines"></div>
+    <section class="k-sec"><details id="adc-details" class="k-det"><summary>ADC raw</summary><div id="adc-raw" class="empty">Not read yet.</div></details></section>
   </div>
 
+  <div class="k-body k-g1" data-page="ripple" aria-label="Ripple">
+    <section class="k-sec" id="c-ripple" aria-label="Ripple"><div class="k-shd"><span>PA1, AC coupled</span><span class="k-shd-r" id="rp-meta">capture on demand</span></div>
+      <div class="row k-pad">
+        <label for="rp-code">Sample time</label>
+        <select id="rp-code"></select>
+        <button id="rp-go" class="needs-link primary" disabled>Capture</button>
+        <span class="msg" id="m-rp"></span>
+      </div>
+      <canvas id="ripple-plot" class="plot" role="img" aria-label="Captured ripple samples"></canvas>
+      <dl class="kv k-pad" id="rp-stats"></dl>
+    </section>
+  </div>
 
+  <div class="k-body k-g2" data-page="k2" aria-label="K2">
+    <div class="k-stk"><div id="k2-info"></div></div>
+    <div class="k-stk"><div id="k2-acts"></div></div>
+    <section class="k-sec k-span" id="c-memory" aria-label="Memory" hidden><div class="k-shd"><span>Memory</span><span class="k-shd-r" id="mem-age"></span></div>
+      <div id="k2-bars"></div>
+      <div class="k-pad"><div id="mem" class="empty">No answer yet.</div>
+        <div class="note">Stack figures are free bytes. Stack low is the deepest point since boot. FS free turns amber under 20 % of the file storage left and red under 10 %: delete cards or logs to free it.</div></div>
+    </section>
+    <section class="k-sec k-span" aria-label="USB statistics"><div id="k2-usb"></div></section>
+  </div>
 
-
-
-
-
-
-
-
-  
-
-
-
-
-
-<section class="card k-pan s12" id="c-tools" data-page="tools" aria-label="Tools">
-    <h2 class="k-h">Tools</h2>
-    <div id="tools-nav"></div>
-  </section>
+<div class="k-body k-gl" data-page="tools" id="b-tools" aria-label="Tools"></div>
 
   <section class="card k-pan" id="c-pdtrig" data-page="pdreq" aria-label="PD request" hidden>
     <h2 class="k-h">Request <span class="k-sub" id="pt-sub"></span></h2>
@@ -651,25 +615,15 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec" hidden>
     <h2 class="k-h">PD Spec</h2>
     <div id="sp-body"></div>
+  <div id="sp-result"></div>
   </section>
 
-  <div class="k-cols" data-page="sink">
-    <div class="k-col">
-  <section class="card k-pan" id="c-ident" aria-label="Source identity" hidden>
-    <h2 class="k-h">Identity</h2>
-    <div id="id-body"></div>
-  </section>
-  <section class="card k-pan" id="c-lab" aria-label="Lab tools">
-    <h2 class="k-h">Lab tools <span class="k-sub">web only</span></h2>
-    <div id="lab-body"></div>
-  </section>
+  <div class="k-body k-g2" data-page="sink" aria-label="Sink">
+    <div class="k-stk"><div id="sink-info"></div>
+      <section class="k-sec" id="c-ident" aria-label="Identify" hidden><div class="k-shd"><span>Identify</span><span class="k-shd-r">asks the attached device</span></div><div class="k-pad" id="id-body"></div></section>
+      <section class="k-sec" id="c-lab" aria-label="Lab tools"><div class="k-shd"><span>Hand back, Apple read</span><span class="k-shd-r">web lab tools</span></div><div class="k-pad" id="lab-body"></div></section>
     </div>
-    <div class="k-col">
-      <section class="card k-pan" id="c-sinkact" aria-label="Sink actions">
-        <h2 class="k-h">Actions</h2>
-        <div id="sink-nav"></div>
-      </section>
-    </div>
+    <div class="k-stk"><div id="sink-acts"></div></div>
   </div>
 
   <section class="card s12" id="c-ctrun" data-page="test" aria-label="Run a charger test" hidden>
@@ -739,55 +693,49 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div class="msg" id="m-ct"></div>
   </section>
 
-  <div class="k-logpage" data-page="log">
-  <section class="card k-pan" id="c-bb" aria-label="PD black box" hidden>
-    <h2>PD black box <span class="sub"><span class="pill mono" id="bb-count">-</span></span></h2>
-    <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
-    <div id="bb-list" class="empty">No captures.</div>
-    <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
-    <div id="bb-events"></div>
-    <div class="row">
-      <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
-      <button id="bb-json" class="needs-link" disabled>Download JSON</button>
-      <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
+  <div class="k-body k-gl" data-page="log" aria-label="Log">
+    <div class="k-stk"><div id="log-find"></div>
+      <section class="k-sec" id="c-bb" aria-label="PD black box" hidden><div class="k-shd"><span>Black Box captures</span><span class="k-shd-r" id="bb-count">-</span></div>
+        <div class="k-pad">
+          <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
+          <div id="bb-list" class="empty">No captures.</div>
+          <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
+          <div id="bb-events"></div>
+          <div class="row">
+            <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
+            <button id="bb-json" class="needs-link" disabled>Download JSON</button>
+            <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
+          </div>
+          <div class="msg" id="m-bb"></div>
+        </div>
+      </section>
     </div>
-    <div class="msg" id="m-bb"></div>
-  </section>
-  <section class="card k-pan k-wide" id="c-pdmsg" aria-label="Recent PD messages" hidden>
-    <h2 class="k-h">Recent PD messages</h2>
-    <div id="pm-body"></div>
-  </section>
-  <section class="card k-pan s12" id="c-log" aria-label="Log console">
-    <h2>Log console <span class="sub row">
-      <label class="switch"><input type="checkbox" id="log-follow" checked> follow</label>
-      <button id="log-clear">Clear</button></span></h2>
-    <div id="log" role="log" aria-live="off"></div>
-  </section>
+    <div class="k-stk">
+      <section class="k-sec" id="c-pdmsg" aria-label="Recent PD messages" hidden><div class="k-shd"><span>Black Box</span><span class="k-shd-r">Recent PD messages</span></div><div class="k-pad" id="pm-body"></div></section>
+      <section class="k-sec" id="c-log" aria-label="Firmware log"><div class="k-shd"><span>Firmware log</span><span class="k-shd-r">web only</span></div>
+        <div id="log" role="log" aria-live="off"></div>
+        <div class="row k-pad"><label class="switch"><input type="checkbox" id="log-follow" checked> follow</label><button id="log-clear">Clear</button></div>
+      </section>
+    </div>
   </div>
 
-  <section class="card k-pan s12" id="c-settings" data-page="settings" aria-label="Settings">
-    <h2 class="k-h">Settings <span class="k-sub">web only</span></h2>
-    <div class="row">
-      <label for="poll">Poll rate</label>
-      <select id="poll"><option value="250">250 ms</option><option value="500" selected>500 ms</option><option value="1000">1 s</option><option value="2000">2 s</option></select>
-    </div>
-    <div class="row"><label class="switch"><input type="checkbox" id="log-on" class="needs-link" disabled> Firmware log</label></div>
-    <div class="note">The poll rate is this page's own; the K2 keeps no setting for it. A lease pill shows in the header bar only while this page holds a lease: the K2 stops (back to 5 V) when the page goes quiet or the USB link drops.</div>
-  </section>
+  <div class="k-body k-gl" data-page="settings" id="b-settings" aria-label="Settings"><div class="k-stk" id="set-list"></div><div class="k-stk" id="set-det"></div></div>
 
-  <section class="card s12" id="c-term" data-page="terminal" aria-label="Terminal">
-    <h2>Terminal <span class="sub note">commands as in k2_remote.py; help lists them</span></h2>
-    <pre id="term-out" role="log" aria-live="polite"></pre>
-    <form id="term-form" class="row" autocomplete="off">
-      <label for="term-in" class="mono">k2&gt;</label>
-      <input id="term-in" class="mono" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Command">
-      <button type="submit">Run</button>
-    </form>
-    <div class="row">
-      <button type="button" data-term="tab">Tab</button><button type="button" data-term="up">Up</button><button type="button" data-term="down">Down</button>
-      <button type="button" data-term="clear">Clear</button><button type="button" id="term-stop" disabled>Stop</button>
-    </div>
-  </section>
+  <div class="k-body k-g1" data-page="terminal" aria-label="Terminal">
+    <section class="k-sec" id="c-term" aria-label="Terminal"><div class="k-shd"><span>k2sh</span><span class="k-shd-r">commands as in k2_remote.py</span></div>
+      <pre id="term-out" class="k-tx" role="log" aria-live="polite"></pre>
+      <form id="term-form" class="row k-pad" autocomplete="off">
+        <label for="term-in" class="mono">k2&gt;</label>
+        <input id="term-in" class="mono" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Command">
+        <button type="submit">Run</button>
+      </form>
+      <div class="row k-pad">
+        <button type="button" data-term="tab">Tab</button><button type="button" data-term="up">Up</button><button type="button" data-term="down">Down</button>
+        <button type="button" data-term="clear">Clear</button><button type="button" id="term-stop" disabled>Stop</button>
+      </div>
+      <div class="k-hint">Enter runs, Up recalls, Tab completes</div>
+    </section>
+  </div>
 
   <p id="route-note" class="empty" hidden></p>
 
@@ -3323,6 +3271,20 @@ var K2Proto = (function () {
     return decodeChargerSvoocCap((await this.link.call(CMD.CHARGER_SVOOC_CAP, payload)).payload);
   };
 
+  // 0x5D: read (no argument) or set the deep-sweep step of the next charger-test run (k2_remote.charger_sweep_depth); the depth name back.
+  var SWEEP_DEPTHS = ["100", "200", "phone", "20"];   // ctsweep::Depth order (mV; phone = 100 mV plus 20 mV windows, PPS only)
+  K2Remote.prototype.chargerSweepDepth = async function (depth) {
+    var payload = [];
+    if (depth !== undefined) {
+      var i = SWEEP_DEPTHS.indexOf(String(depth));
+      if (i < 0) throw new RangeError("sweep depth is 100, 200, phone or 20");
+      payload = [i];
+    }
+    var p = (await this.link.call(CMD.CHARGER_SWEEP_DEPTH, payload)).payload;
+    need(p, 1, "charger sweep depth");
+    return p[0] < SWEEP_DEPTHS.length ? SWEEP_DEPTHS[p[0]] : String(p[0]);
+  };
+
   // 0x0B [4, flags] reply: result (0 accepted, 1 refused), reason (TEST_REASONS), the VBUS behind the refusal (LE16 mV).
   function decodeChargerTestStart(p) {
     if (p.length !== 4 || p[0] > 1 || p[1] >= TEST_REASONS.length) throw new FrameError("invalid charger-test start reply");
@@ -3617,7 +3579,7 @@ var K2Proto = (function () {
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
     directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo,
-    decodeChargerTest: decodeChargerTest, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS,
+    decodeChargerTest: decodeChargerTest, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
     CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL, CT_LIST_WARNING: CT_LIST_WARNING,
@@ -4231,6 +4193,185 @@ var K2Kit = (function () {
     };
   }
 
+  // ---- page bodies (approved lab runs/ui-web-mirror): edge-to-edge sections, the id block, tag-over-value cells, a picker, bars,
+  // tallies, the Link slices, plain item rows and the SVG trends. Strings in, strings out; html fields are kit markup (unitHtml).
+  function unitHtml(k, value, unit) {
+    return '<span class="k-u-' + k + '">' + esc(value) + "</span>" + (unit ? '<span class="k-un k-u-' + k + '">' + esc(unit) + "</span>" : "");
+  }
+  function secHtml(left, right, inner, cls) {
+    return '<section class="k-sec' + (cls ? " " + esc(cls) : "") + '">' + sectionHeadHtml(left, right) + inner + "</section>";
+  }
+  function idBlockHtml(name, sub) {
+    return '<div class="k-idb"><div class="k-id1">' + esc(name) + '</div><div class="k-id2">' + esc(sub || "") + "</div></div>";
+  }
+  // cells: [{tag, value, html?, k?}]: a dim tag over a one-line value (Home info boxes, the Lines D+/D-/CC1/CC2 cells)
+  function cellsHtml(cells) {
+    return '<div class="k-cells" style="--k-n:' + cells.length + '">' + cells.map(function (c) {
+      return '<div class="k-cell"><span class="k-cell-t">' + esc(c.tag) + '</span><span class="k-cell-v' + (c.k ? " k-u-" + esc(c.k) : "") + '">' +
+        (c.html !== undefined ? c.html : esc(c.value)) + "</span></div>";
+    }).join("") + "</div>";
+  }
+  // A one-of picker (trend window): buttons carry data-seg="name:id"; the page keeps the choice.
+  function segHtml(name, items, on) {
+    return '<div class="k-seg" role="group" aria-label="' + esc(name) + '" style="--k-n:' + items.length + '">' + items.map(function (it) {
+      var sel = it.id === on;
+      return '<button type="button" class="k-seg-b' + (sel ? " k-on" : "") + '" data-seg="' + esc(name + ":" + it.id) + '" aria-pressed="' + sel + '">' + esc(it.label) + "</button>";
+    }).join("") + "</div>";
+  }
+  // A labelled bar (memory): pct 0..100, tone caution|error colours the fill (and the right text says why).
+  function barRowHtml(b) {
+    var pct = Math.max(0, Math.min(100, Math.round(b.pct || 0))), tone = b.tone === "caution" || b.tone === "error" ? " k-" + b.tone : "";
+    return '<div class="k-pbr' + tone + '"><div class="k-pbr-h"><span>' + esc(b.label) + "</span><span>" + esc(b.right) + "</span></div>" +
+      '<div class="k-pb"><i style="width:' + pct + '%"></i></div></div>';
+  }
+  // Counter cells: [{tone: pass|fail|skip|plain, n, word}]; a zero fail stays plain (exception colour only for a real fail).
+  function tallyHtml(cells) {
+    return '<div class="k-cnt" style="--k-n:' + cells.length + '">' + cells.map(function (c) {
+      var t = c.tone === "fail" && !c.n ? "plain" : c.tone;
+      return '<div class="k-cnt-c k-cnt-' + esc(t || "plain") + '"><b>' + esc(c.n) + "</b>" + esc(c.word) + "</div>";
+    }).join("") + "</div>";
+  }
+  // One Link slice: place name, identity line, a hero value with its unit word, chips [{text, tone}] (tone caution = exception).
+  function sliceHtml(s) {
+    return '<a class="k-slice" href="' + esc(s.href) + '"><span class="k-slice-n">' + esc(s.name) + '</span><span class="k-slice-id">' + esc(s.id) + "</span>" +
+      '<span class="k-slice-h">' + (s.value === null || s.value === undefined ? '<span class="k-dim">' + esc(s.none || "n/a") + "</span>" :
+        unitHtml(s.k, s.value, s.unit)) + "</span>" +
+      '<span class="k-chips">' + (s.chips || []).map(function (c) { return '<span class="k-chip' + (c.tone === "caution" ? " k-cau" : "") + '">' + esc(c.text) + "</span>"; }).join("") +
+      "</span></a>";
+  }
+  // Plain item rows (the lab's rows): lead square (solid, hollow or none), name, dim tail, chevron; a focused row shows its note.
+  // row: {label, tail, href, id, mark, chev, nw, note, focus, pill}. href makes a link; id makes a focusable row (data-item).
+  function itemRowsHtml(rows, opts) {
+    return '<div class="k-its"' + (opts && opts.name ? ' aria-label="' + esc(opts.name) + '"' : "") + ">" + rows.map(function (r) {
+      var tag = r.href ? "a" : "div", foc = !!r.focus;
+      var tail = (r.pill ? '<span class="k-chip k-cau">' + esc(r.pill) + "</span>" : "") +
+        (r.nw ? '<span class="k-nwp">not on web yet</span>' : esc(r.tail === undefined || r.tail === null ? "" : r.tail)) + (r.chev ? '<i class="k-chev"></i>' : "");
+      return "<" + tag + ' class="k-rw k-it' + (foc ? " k-cur" : "") + (r.nw ? " k-nw" : "") + '"' + (r.href ? ' href="' + esc(r.href) + '"' : "") +
+        (r.id !== undefined ? ' data-item="' + esc(r.id) + '"' + (r.href ? "" : ' tabindex="0"') : "") + ">" +
+        '<span class="k-lead"><i class="k-sq' + (r.mark === "solid" ? " k-solid" : r.mark === "hollow" ? "" : " k-none") + '"></i></span>' +
+        '<span class="k-nm">' + esc(r.label) + '</span><span class="k-tl">' + tail + "</span></" + tag + ">" +
+        (foc && r.note ? '<div class="k-it-note">' + esc(r.note) + "</div>" : "");
+    }).join("") + "</div>";
+  }
+  // A trend range: min..max of the values, at least minSpan wide, from zero for A and W; a small pad keeps the line off the edges.
+  function trendRange(vals, minSpan, zero) {
+    var lo = vals.length ? Math.min.apply(null, vals) : 0, hi = vals.length ? Math.max.apply(null, vals) : minSpan;
+    if (zero) lo = Math.min(lo, 0);
+    if (hi - lo < minSpan) { if (zero) hi = lo + minSpan; else { var mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; } }
+    var pad = (hi - lo) * 0.08;
+    return [zero ? lo : lo - pad, hi + pad];
+  }
+  // A trend: samples [{t, y}] between t0 and t1, a tint fill, the line, a dashed level line (the contract) when o.level is a number.
+  // kind is v, a or w (the unit colours). The SVG stretches to its box (preserveAspectRatio none); no text inside.
+  function trendSvg(samples, o) {
+    var W = 600, h = o.h || 96, lo = o.lo, hi = o.hi, span = Math.max(1, o.t1 - o.t0), k = { v: "volt", a: "amp", w: "watt" }[o.kind] || "watt";
+    var Y = function (y) { return (h - 2 - (y - lo) / Math.max(1e-9, hi - lo) * (h - 4)).toFixed(1); };
+    var pts = samples.filter(function (s) { return s.t >= o.t0; }).map(function (s) { return ((s.t - o.t0) / span * W).toFixed(1) + "," + Y(s.y); });
+    var out = '<svg class="k-trend" viewBox="0 0 ' + W + " " + h + '" preserveAspectRatio="none" height="' + h + '" role="img" aria-label="' + esc(o.label || "trend") + '">';
+    if (pts.length > 1) {
+      var x0 = pts[0].split(",")[0], x1 = pts[pts.length - 1].split(",")[0];
+      out += '<polygon points="' + x0 + "," + h + " " + pts.join(" ") + " " + x1 + "," + h + '" fill="var(--k-' + k + '-t)"/>';
+    }
+    if (typeof o.level === "number" && o.level >= lo && o.level <= hi) {
+      var ly = Y(o.level);
+      out += '<line x1="0" x2="' + W + '" y1="' + ly + '" y2="' + ly + '" stroke="var(--k-' + k + '-l)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>';
+    }
+    if (pts.length > 1) out += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="var(--k-' + k + ')" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
+    return out + "</svg>";
+  }
+
+  // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
+  function lvl(milli) { return (milli / 1000).toFixed(2).replace(/\.?0+$/, ""); }   // "20", "3.3", "9.25" (the device's fmt_level)
+  function pdoLabel(p) {
+    var epr = p.max_mv > 20000;
+    if (p.type === "fixed") return (epr ? "EPR Fixed " : "Fixed ") + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
+    if (p.type === "pps") return "PPS " + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
+    if (p.type === "avs") return (epr ? "EPR AVS " : "AVS ") + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
+    return p.type.charAt(0).toUpperCase() + p.type.slice(1) + " " + (p.min_mv === p.max_mv ? lvl(p.max_mv) : lvl(p.min_mv) + "-" + lvl(p.max_mv)) + "V";
+  }
+  function pdoWatts(p) { return Math.round((p.max_mw || p.max_mv * p.max_ma / 1000) / 1000) + "W"; }
+  // The offers list; pos (1-based) is the contract's PDO, the solid square.
+  function offerRows(pdos, pos) {
+    return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === i + 1 ? "solid" : "" }; });
+  }
+  // The richest offer, by power: "PPS 3.3-21V 5A 105W".
+  function maxOffer(pdos) {
+    var best = null;
+    (pdos || []).forEach(function (p) { if (!best || (p.max_mw || 0) > (best.max_mw || 0)) best = p; });
+    return best ? pdoLabel(best) + " " + pdoWatts(best) : null;
+  }
+  function maxOfferW(pdos) {
+    var w = 0;
+    (pdos || []).forEach(function (p) { w = Math.max(w, p.max_mw || 0); });
+    return w ? Math.round(w / 1000) : null;
+  }
+  // "8 PDO, PPS, AVS, EPR" from the list itself.
+  function capsText(pdos) {
+    if (!pdos || !pdos.length) return null;
+    var t = [pdos.length + " PDO"], has = function (f) { return pdos.some(f); };
+    if (has(function (p) { return p.type === "pps"; })) t.push("PPS");
+    if (has(function (p) { return p.type === "avs"; })) t.push("AVS");
+    if (has(function (p) { return p.max_mv > 20000; })) t.push("EPR");
+    return t.join(", ");
+  }
+  // Fixed PDO 1 flag bits (USB PD source PDO): B27 unconstrained power, B23 EPR mode capable. null with no fixed PDO 1.
+  function pdo1Bit(pdos, bit) {
+    var p = pdos && pdos[0];
+    return p && p.type === "fixed" && typeof p.raw === "number" ? !!((p.raw >>> bit) & 1) : null;
+  }
+  function eprText(pdos) {
+    var cap = pdo1Bit(pdos, 23), w = 0;
+    (pdos || []).forEach(function (p) { if (p.max_mv > 20000) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
+    if (w) return "yes " + w + "W";
+    return cap === null ? null : cap ? "capable" : "no";
+  }
+  // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
+  function contractOf(s) {
+    if (!s) return null;
+    var mv = s.held && s.mv ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = s.held && s.mv ? s.ma : s.obs_ma;
+    if (!mv) return null;
+    var pos = s.held && s.mv ? s.pos : s.obs_pos;
+    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !(s.held && s.mv), text: lvl(mv) + "V " + lvl(ma) + "A" };
+  }
+  // The hero bar: power against the contract. The track is 125 % of the contract (the tick at 80 %); caution from 90 %, error over 100 %.
+  function contractFill(mw, c) {
+    if (!c || !c.mw || !c.ma) return null;
+    var pct = Math.round(100 * Math.abs(mw) / c.mw);
+    return { pct: pct, fill: Math.min(100, Math.abs(mw) / (c.mw * 1.25) * 100), tick: 80, tone: pct > 100 ? "error" : pct >= 90 ? "caution" : "",
+             text: pct + "% of the " + c.text + " contract" + (pct > 100 ? ", over it" : "") + ". Tick = contract power" };
+  }
+  // Load resistance from the live V and A; under 20 mA there is no load to speak of.
+  function loadText(mv, ma) {
+    ma = Math.abs(ma);
+    if (ma < 20 || mv <= 0) return "open";
+    var r = mv / ma;
+    return (r >= 100 ? r.toFixed(0) : r.toFixed(2)) + " ohm";
+  }
+  // This page's session (since connect or the last energy reset): peak and mean power, lowest VBUS while VBUS is up (1 V or more).
+  function sessionNew() { return { n: 0, peak_mw: 0, min_mv: 0, sum_mw: 0 }; }
+  function sessionAdd(s, st) {
+    var mw = Math.abs(st.power_mw);
+    s.n++; s.sum_mw += mw; s.peak_mw = Math.max(s.peak_mw, mw);
+    if (st.vbus_mv >= 1000 && (!s.min_mv || st.vbus_mv < s.min_mv)) s.min_mv = st.vbus_mv;
+    return s;
+  }
+  function sessionRows(s) {
+    var none = !s || !s.n;
+    return [{ label: "Peak", html: none ? '<span class="k-dim">none</span>' : unitHtml("w", (s.peak_mw / 1000).toFixed(1), "W") },
+            { label: "Min V", html: none || !s.min_mv ? '<span class="k-dim">none</span>' : unitHtml("v", (s.min_mv / 1000).toFixed(2), "V") },
+            { label: "Mean", html: none ? '<span class="k-dim">none</span>' : unitHtml("w", (s.sum_mw / s.n / 1000).toFixed(1), "W") }];
+  }
+  // A verdict band (heads a result): fill, a triangle on a fail, the word, then the item. v: pass | fail.
+  function verdictBandHtml(v, word, text) {
+    var fail = v === "fail";
+    return '<div class="k-vband k-vb-' + (fail ? "fail" : "pass") + '" role="status">' + (fail ? '<i class="k-tri"></i>' : "") + "<b>" + esc(word) + "</b><span>" + esc(text) + "</span></div>";
+  }
+  // A KvTable whose values may be kit markup (unit colours): rows [{label, value | html}].
+  function kvHtml(rows) {
+    return '<div class="k-kv k-kv2">' + rows.map(function (r) {
+      return '<div class="k-kv-row"><span class="k-kv-k">' + esc(r.label) + '</span><span class="k-kv-v">' + (r.html !== undefined ? r.html : esc(r.value)) + "</span></div>";
+    }).join("") + "</div>";
+  }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
@@ -4244,7 +4385,11 @@ var K2Kit = (function () {
     CEILING_MV: CEILING_MV, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
-    fmtV: fmtV, fmtA: fmtA, fmtW: fmtW
+    fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
+    unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
+    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Kit;
@@ -5149,10 +5294,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   var VID = 0x0716, PID = 0x5060;
   var S = { dev: null, link: null, k2: null, gen: 0, samples: [], pdoKey: "", pdoDirty: true, emDirty: true, lastCableAge: null, pdos: null,
             timerStart: 0, lastEnergy: null, emScanAt: 0, st: null, due: {}, ping: null, pingAt: 0, vdd: null,
-            stats: { usb: null, rst: null, fault: null }, rippleBusy: false, ripple: null };
+            stats: { usb: null, rst: null, fault: null }, rippleBusy: false, ripple: null,
+            sess: K2Kit.sessionNew(), win: 5, toolFocus: "spec", setFocus: "display", poll: 500, via: "", vref: null, mem: null, lease: null };
   var MAX_MIN = 60;                                  // history kept, minutes
   // Slower data is refreshed at these intervals (ms) from the poll loop; state itself runs at the poll select.
-  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, cabler: 1000, kcab: 10000, bb: 5000, ct: 4000, mem: 3000 };
+  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, cabler: 1000, kcab: 10000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000 };
   var RIPPLE_CYCLES = ["1.5", "7.5", "13.5", "28.5", "41.5", "55.5", "71.5", "239.5"];
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -5185,7 +5331,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   S.route = "home"; S.view = "home"; S.arg = "";
   function onRoute(page) { return (" " + page.getAttribute("data-page") + " ").indexOf(" " + S.view + " ") >= 0; }
   function routeNote() {
-    var any = Array.prototype.some.call($("main").querySelectorAll("section.card"), function (c) {
+    var any = Array.prototype.some.call($("main").querySelectorAll("section.card, .k-body"), function (c) {
       var pg = c.closest("[data-page]"); return pg && onRoute(pg) && !c.hidden;
     });
     var n = $("route-note");
@@ -5198,17 +5344,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     if (!t) return;
     if (n && n.nodeType === 3) n.nodeValue = text; else t.insertBefore(document.createTextNode(text), t.firstChild);
   }
-  var NAV = {
-    "lnk-nav": [{ href: "#charger", label: "Charger", tail: "source" }, { href: "#cable", label: "Cable", tail: "e-marker" }, { href: "#sink", label: "Sink", tail: "identity" }],
-    "chg-nav": [{ href: "#test", label: "Test charger" }, { href: "#cards", label: "Charger results" }, { href: "#spec", label: "PD Spec" }, { label: "PD Stress", nw: true }],
-    "cab-nav": [{ href: "#resistance", label: "Resistance" }, { href: "#cards", label: "Charger results" }],
-    "sink-nav": [{ href: "#pdreq", label: "PD Request" }, { href: "#fc", label: "Fast charge" }, { label: "Twins", nw: true }],
-    "k2-nav": [{ href: "#log", label: "Black Box" }, { href: "#settings", label: "Settings", tail: "web only" }],
-    "tools-nav": [{ href: "#pdreq", label: "PD Request" }, { label: "PD Limit", nw: true }, { href: "#fc", label: "Fast charge" }, { href: "#resistance", label: "Resistance" },
-                  { href: "#cable", label: "Spoof", tail: "Cable" }, { href: "#cards", label: "Charger results" }, { href: "#log", label: "Black Box" },
-                  { label: "Twins", nw: true }, { label: "Loop probe", nw: true }, { label: "PD Stress", nw: true }, { href: "#spec", label: "PD Spec" }]
-  };
-  Object.keys(NAV).forEach(function (id) { $(id).innerHTML = K2Kit.navRowsHtml(NAV[id], { name: id }); });
   // Connection and live state on the shell: the offline screen, the strip, the Home numbers, the rail tails. Cheap; called from every state.
   function paintShell() {
     var on = !!S.k2, st = on ? S.st : null, f = K2Kit.stripFields(st), sp = $("strip");
@@ -5218,9 +5353,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     put("s-v", f.v); put("s-a", f.a); put("s-w", f.w); put("s-flow", f.flow); put("s-wh", f.wh); put("s-pd", f.pd);
     put("s-state", f.off ? "" : f.state === "last" ? "LAST" : "live");
     if (!on) put("s-timer", "-");
-    put("h-w", f.w); put("h-v", f.v); put("h-a", f.a); put("h-flow", f.flow); put("h-pd", f.off ? "-" : f.pd);
-    put("h-caps", st ? String(st.num_pdos) : "-"); put("h-e", st ? st.energy_mwh + " mWh" : "-");
-    put("hm-sub", st ? (f.state === "last" ? "LAST reading" : "live") : "");
     setTail("rt-home", st ? f.w + "W" : ""); setTail("rt-link", st ? f.pd : ""); setTail("rt-k2", on && S.fwText ? S.fwText : "");
   }
   function route() {
@@ -5228,7 +5360,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     if (S.route !== r && K) { K.arm = null; K.error = ""; K.info = ""; }   // an armed press never follows you to another page
     S.route = r; S.arg = arg; S.view = r === "menu" ? "home" : r;
     if (r === "k2" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
-    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
+    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab", "match", "sess", "power"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
     $("main").setAttribute("data-route", r); $("shell").setAttribute("data-route", r);
     Array.prototype.forEach.call($("main").querySelectorAll("[data-page]"), function (p) { p.classList.toggle("on", onRoute(p)); });
     if (r === "nw") setHtml("c-nw", K2Kit.nwPageHtml(arg));
@@ -5238,7 +5370,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     cr.hidden = !par; if (par) { cr.href = "#" + par; cr.innerHTML = "&lsaquo;<span class=\"k-ph-hide\"> " + K2Kit.esc(K2Kit.pageTitle(par)) + "</span>"; }
     paintShell(); routeNote(); kitPaint();
     if (r === "test") ctEnter();
-    drawChart(); drawRipple(); if (BBV.meta) drawBb();   // canvases measure themselves only while shown
+    drawRipple(); if (BBV.meta) drawBb();   // canvases measure themselves only while shown
   }
   window.addEventListener("hashchange", route);
   $("c-off").innerHTML = (K2Kit.offScreenHtml({ hid: !!navigator.hid, usb: !!navigator.usb }));
@@ -5344,68 +5476,28 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     else if (st.kind === "rst") { S.stats.rst = st; showStats(); }
     else if (st.kind === "fault") { S.stats.fault = st; showStats(); }
   }
-  function showStats() {
-    var u = S.stats.usb, r = S.stats.rst, f = S.stats.fault;
-    put("dv-rst", u ? String(u.resets) : "-");
-    put("dv-isr", u ? String(u.isr) : "-");
-    put("dv-tx", u ? u.sent + " / " + u.dropped : "-");
-    put("dv-gap", u ? u.gap_ms + " ms" : "-");
-    put("dv-reset", r ? (r.flags || "none") + " (" + hex(r.ctrlsts, 8) + ")" : "not seen (printed at boot)");
-    put("dv-fault", f ? f.text : "none seen");
-  }
+  function showStats() { if (S.route === "k2") kitPaint(); }
 
   // ---- power ---------------------------------------------------------------------------------------------
   function showState(st) {
     S.st = st;
-    put("r-v", volts(st.vbus_mv));
-    put("r-a", volts(Math.abs(st.current_ma)));
-    put("r-w", volts(Math.abs(st.power_mw)));
-    put("r-e", String(st.energy_mwh));
-    if (S.lastEnergy !== null && st.energy_mwh < S.lastEnergy) S.timerStart = Date.now();   // counter was reset (page, button or remote)
+    if (S.lastEnergy !== null && st.energy_mwh < S.lastEnergy) { S.timerStart = Date.now(); S.sess = K2Kit.sessionNew(); }   // counter was reset (page, button or remote)
     S.lastEnergy = st.energy_mwh;
-    var ar = $("arrow");
-    ar.textContent = st.direction === "up" ? "↑" : st.direction === "down" ? "↓" : "·";
-    ar.className = "val " + st.direction;
-    put("r-dir", st.direction);
-    put("p-meta", st.chip + (st.pm_online ? "" : " (offline)") + " | page " + st.page_name);
-    $("log-on").checked = st.log_on;
-
-    // USB-PD
-    put("pd-rev", st.pd_valid ? st.spec_rev : "no contract");
-    put("pd-cc", st.active_cc ? "CC" + st.active_cc : "none");
-    put("pd-n", String(st.num_pdos));
-    var lk = st.link;
-    put("pd-link", lk ? [lk.inline ? "inline" : "sink", lk.waiting ? "waiting for source" : lk.stale ? "stale" : "live",
-                         "caps " + P.formatAgo(lk.age_s)].join(", ") : "");
+    K2Kit.sessionAdd(S.sess, st);
     var key = st.pd_valid + "/" + st.num_pdos + "/" + st.spec_rev + "/" + st.active_cc;
     if (key !== S.pdoKey) { S.pdoKey = key; S.pdoDirty = true; }
+    var lk = st.link;
     if (lk) {
       if (S.lastCableAge !== null && lk.cable_age_s < S.lastCableAge) S.emDirty = true;   // a new scan happened
       S.lastCableAge = lk.cable_age_s;
     }
-
-    // lines
-    var ok = st.adc_valid;
-    put("ln-dp", ok ? volts(st.dp_mv) : "-"); put("ln-dm", ok ? volts(st.dm_mv) : "-");
-    put("ln-cc1", ok ? volts(st.cc1_mv) : "-"); put("ln-cc2", ok ? volts(st.cc2_mv) : "-");
-    put("ln-aux", ok ? volts(st.aux_mv) : "-");
-    put("ln-ntc", st.temp_valid ? st.temp_c.toFixed(1) : "-");
-    put("ln-mcu", st.mcu_valid ? st.mcu_temp_c.toFixed(1) : "-");
-    put("ln-fc", ok || st.fc_code ? st.fc : "-");
-    msg("m-lines", !("dp_mv" in st) ? "This firmware does not report the analog lines." :
-        st.temp_valid && !st.temp_calibrated ? "Board NTC is not calibrated: the value is approximate." : "");
     addSample(st);
     paintShell(); kitPaint();
   }
   setInterval(function () {
     var tm = S.k2 && S.timerStart ? P.formatUptime(Date.now() - S.timerStart) : "-";
-    put("r-timer", tm); put("s-timer", tm); put("h-t", tm);
-    if (S.ping) put("dv-up", P.formatUptime(S.ping.uptime_ms + (Date.now() - S.pingAt)));
+    put("s-timer", tm);
   }, 500);
-
-  $("energy-reset").onclick = function () {
-    guarded("energy reset", async function () { await S.k2.action("energy-reset"); S.timerStart = Date.now(); S.lastEnergy = null; msg("m-power", "Energy counter cleared."); });
-  };
 
   // ---- chart --------------------------------------------------------------------------------------------
   function addSample(st) {
@@ -5414,7 +5506,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var cut = now - MAX_MIN * 60000, i = 0;
     while (i < S.samples.length && S.samples[i].t < cut) i++;
     if (i) S.samples.splice(0, i);
-    drawChart();
   }
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function prep(cv) {
@@ -5426,46 +5517,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     g.font = "11px ui-monospace, Menlo, Consolas, monospace";
     return { g: g, cw: cw, ch: ch };
   }
-  function niceRange(lo, hi, minSpan, zero) {
-    if (zero) lo = Math.min(lo, 0);
-    if (hi - lo < minSpan) { var mid = (hi + lo) / 2; lo = zero ? lo : mid - minSpan / 2; hi = zero ? lo + minSpan : mid + minSpan / 2; }
-    var pad = (hi - lo) * 0.08;
-    return [zero ? lo : lo - pad, hi + pad];
-  }
-  function drawChart() {
-    var c = prep($("chart")); if (!c) return;
-    var g = c.g, cw = c.cw, ch = c.ch;
-    var spanMs = Number($("span").value) * 60000, tEnd = Date.now(), tStart = tEnd - spanMs;
-    var data = S.samples.filter(function (s) { return s.t >= tStart; });
-    var lanes = [{ k: "v", unit: "V", c: css("--v"), min: 1, zero: false, d: 2 }, { k: "a", unit: "A", c: css("--a"), min: 0.5, zero: true, d: 2 },
-                 { k: "w", unit: "W", c: css("--w"), min: 5, zero: true, d: 1 }];
-    var left = 46, right = 8, top = 4, bottom = 18, gap = 8, lh = (ch - top - bottom - gap * 2) / 3;
-    var muted = css("--muted"), line = css("--line");
-    lanes.forEach(function (ln, li) {
-      var y0 = top + li * (lh + gap), y1 = y0 + lh;
-      var vals = data.map(function (s) { return s[ln.k]; });
-      var lo = vals.length ? Math.min.apply(null, vals) : 0, hi = vals.length ? Math.max.apply(null, vals) : ln.min;
-      var r = niceRange(lo, hi, ln.min, ln.zero);
-      var X = function (t) { return left + (t - tStart) / spanMs * (cw - left - right); };
-      var Y = function (v) { return y1 - (v - r[0]) / (r[1] - r[0]) * lh; };
-      g.strokeStyle = line; g.lineWidth = 1; g.strokeRect(left + 0.5, y0 + 0.5, cw - left - right - 1, lh - 1);
-      g.fillStyle = muted; g.textAlign = "right";
-      g.fillText(r[1].toFixed(ln.d), left - 5, y0 + 10);
-      g.fillText(r[0].toFixed(ln.d), left - 5, y1 - 2);
-      g.textAlign = "left"; g.fillStyle = ln.c; g.fillText(ln.unit, 6, (y0 + y1) / 2 + 4);
-      if (data.length) {
-        g.save(); g.beginPath(); g.rect(left, y0, cw - left - right, lh); g.clip();
-        g.strokeStyle = ln.c; g.lineWidth = 1.75; g.lineJoin = "round"; g.beginPath();
-        data.forEach(function (s, i) { var x = X(s.t), y = Y(s[ln.k]); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-        g.stroke(); g.restore();
-      }
-    });
-    g.fillStyle = muted; g.textAlign = "left"; g.fillText("-" + Number($("span").value) + " min", left, ch - 4);
-    g.textAlign = "right"; g.fillText("now", cw - right, ch - 4);
-  }
-  $("span").onchange = drawChart;
-  $("clear-chart").onclick = function () { S.samples = []; drawChart(); };
-  window.addEventListener("resize", function () { drawChart(); drawRipple(); });
+  window.addEventListener("resize", function () { drawRipple(); });
 
   // ---- USB-PD -----------------------------------------------------------------------------------------------
   function renderPdos(r) {
@@ -5486,22 +5538,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     box.appendChild(t);
   }
   function refreshPdos() { S.pdoDirty = false; return guarded("PDOs", async function () { renderPdos(await S.k2.pdos()); kitPaint(); }); }
-  $("pd-refresh").onclick = refreshPdos;
-  $("pd-rescan").onclick = function () { rescan(false); };
-  $("pd-force").onclick = function () { rescan(true); };
-  async function rescan(confirm) {
-    $("pd-force").hidden = true; msg("m-pd", "Rescanning...");
-    try {
-      await S.k2.action("pd-rescan", confirm);
-      msg("m-pd", "Rescan requested."); await refreshPdos();
-    } catch (e) {
-      if (e instanceof P.RemoteError && e.status === P.STATUS.NEED_CONFIRM) {
-        msg("m-pd", "The firmware refused: the charger link is inline, a rescan can interrupt charging.", "warn");
-        $("pd-force").hidden = false;
-      } else if (e instanceof P.RemoteError) msg("m-pd", "The firmware refused the rescan: " + e.message, "bad");
-      else { msg("m-pd", ""); reportError("rescan", e); }
-    }
-  }
   for (var i = 0; i < 8; i++) { var o = el("option", i === 0 ? "0 (clear)" : i + " PDOs"); o.value = String(i); $("fake").appendChild(o); }
   $("fake-go").onclick = function () {
     guarded("debug pdos", async function () { await S.k2.debugPdos(Number($("fake").value)); S.pdoKey = ""; await refreshPdos(); });
@@ -5527,7 +5563,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     table("Channel", P.ADC_CHANNELS.map(function (c) { return ["CH" + c + (CH_NOTE[c] ? " " + CH_NOTE[c] : ""), a.channels[c]]; }));
     box.appendChild(el("div", undefined, "note")).textContent = "Scan slots (the firmware's averaged readings)";
     table("Slot", P.ADC_SCAN.map(function (n) { return [n, a.scan[n]]; }));
-    if (vr > 0) { put("ln-vdd", S.vdd.toFixed(3)); put("ln-vref", String(vr)); }
+    if (vr > 0) S.vref = vr;
   }
   function refreshAdc() { S.due.adc = Date.now(); return guarded("adc raw", async function () { renderAdc(await S.k2.adcRaw()); }, true); }
 
@@ -5572,9 +5608,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     S.due.ping = Date.now();
     return guarded("ping", async function () {
       var p = await S.k2.ping(); S.ping = p; S.pingAt = Date.now();
-      put("dv-fw", p.version); put("dv-git", p.git); put("dv-proto", String(p.proto));
       var f = $("fw"); f.hidden = false; f.textContent = "fw " + p.version; S.fwText = p.version; setTail("rt-k2", p.version);
-      if (S.st) put("dv-chip", S.st.chip + (S.st.pm_online ? "" : " (offline)"));
     }, true);
   }
   // The dead-man lease: armed by a host command that can leave VBUS above 5 V; every request (this page's own poll, at most
@@ -5582,6 +5616,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   var LEASE_END_TEXT = { expired: "lease expired: the K2 stopped", "host gone": "link lost: the K2 stopped" };
   var leaseSeenArmed = false;
   function showLease(l) {
+    S.lease = l;
     var el = $("lease");
     if (l.armed) { leaseSeenArmed = true; el.hidden = false; el.textContent = "lease " + l.left_s + " s / " + l.length_s + " s"; return; }
     if (leaseSeenArmed && LEASE_END_TEXT[l.ended]) {
@@ -5594,34 +5629,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     S.due.lease = Date.now();
     return guarded("lease", async function () { showLease(await S.k2.lease()); }, true);
   }
-  $("log-on").onchange = function () {
-    var on = $("log-on").checked;
-    guarded("log", async function () { $("log-on").checked = await S.k2.log(on); });
-  };
-  $("reboot").onclick = async function () {
-    if (!S.k2 || !window.confirm("Reboot the K2? The USB link drops and reconnects.")) return;
-    try { await S.k2.reboot(); logAppend("[web] reboot requested", true); setStatus("rebooting", "warn"); } catch (e) { reportError("reboot", e); }
-  };
-  $("dfu").onclick = async function () {
-    if (!S.k2) return;
-    if (!window.confirm("Enter the bootloader (DFU)?\n\nThe K2 stops running the app and stays in DFU until it is flashed again. " +
-                        "If it does not show up, hold MINUS while plugging in USB.")) return;
-    try {
-      await S.k2.dfuEnter();
-      logAppend("[web] DFU_ENTER accepted, the K2 resets into the bootloader", true);
-      setStatus("entering DFU", "bad"); stopSession();
-    } catch (e) { reportError("dfu", e); }
-  };
-
   function renderMemory(m) {
     var v = P.memoryView(m);
+    S.mem = m; if (S.route === "k2" || S.route === "settings") kitPaint();
     $("mem").className = "";
     $("mem").innerHTML = K2Kit.kvTableHtml(v.rows, { footer: v.footer, tone: v.tone });
     put("mem-age", new Date().toLocaleTimeString());
   }
   // The memory card: the firmware's cached figures (about 1 Hz), asked only while the Device page is open.
   function refreshMemory() {
-    if (S.route !== "k2" && S.memShown) return Promise.resolve();   // nothing to repaint on another page; the probe paints once
+    if (S.route !== "k2" && S.route !== "settings" && S.memShown) return Promise.resolve();   // nothing to repaint on another page; the probe paints once
     S.due.mem = Date.now(); S.memShown = true;
     return guarded("memory", async function () { renderMemory(await S.k2.memory()); }, true);
   }
@@ -5636,7 +5653,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
              ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null,
              spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, ren: { saved: null, card: null },
-             learn: null, learnSweep: false, unmatched: null, cr: null };
+             learn: null, learnSweep: false, unmatched: null, cr: null,
+             match: null, matchOk: null, session: null, sessOk: null, power: null, depth: null };
   }
   var K = kitNew();
   function kitReset() { K = kitNew(); kitCache = {}; }
@@ -5646,7 +5664,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var ae = document.activeElement, keep = null;
     if (ae && box.contains(ae)) {
       if (ae.tagName === "INPUT" && ae.type === "text") return;   // never rebuild under a text field
-      var at = ["data-act", "data-id", "data-step", "data-fam", "data-sweep"].filter(function (a) { return ae.hasAttribute(a); })[0];
+      var at = ["data-act", "data-id", "data-step", "data-fam", "data-sweep", "data-seg", "data-item"].filter(function (a) { return ae.hasAttribute(a); })[0];
       if (at) keep = "[" + at + '="' + ae.getAttribute(at) + '"]';
     }
     box.innerHTML = html; kitCache[id] = html;
@@ -5774,7 +5792,23 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     crmode: { arm: false, what: function () { return "switch the cable resistance mode"; },
       run: async function () { K.cr = await S.k2.cableR(K.cr && K.cr.kelvin ? "passive" : "kelvin"); return ""; } },
     crreset: { arm: false, what: function () { return "reset the cable resistance reading"; },
-      run: async function () { K.cr = await S.k2.cableR("reset"); return "Reading reset."; } }
+      run: async function () { K.cr = await S.k2.cableR("reset"); return "Reading reset."; } },
+    rescan: { arm: false, escalate: true, what: function () { return "rescan the source (an inline link can drop charging)"; },
+      run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
+    readoffers: { arm: false, what: function () { return "read the offers again"; },
+      run: async function () { await refreshPdos(); return "Offers read."; } },
+    energyreset: { arm: true, what: function () { return "clear the energy counter"; },
+      run: async function () { await S.k2.action("energy-reset"); S.timerStart = Date.now(); S.lastEnergy = null; S.sess = K2Kit.sessionNew(); return "Energy counter cleared."; } },
+    clearchart: { arm: false, what: function () { return "clear the chart"; },
+      run: async function () { S.samples = []; return "Chart cleared."; } },
+    reboot: { arm: true, what: function () { return "reboot the K2 (the USB link drops and reconnects)"; },
+      run: async function () { await S.k2.reboot(); logAppend("[web] reboot requested", true); setStatus("rebooting", "warn"); return "Reboot requested."; } },
+    dfu: { arm: true, what: function () { return "enter the bootloader (DFU); the K2 stays there until flashed"; },
+      run: async function () {
+        await S.k2.dfuEnter();
+        logAppend("[web] DFU_ENTER accepted, the K2 resets into the bootloader", true);
+        setStatus("entering DFU", "bad"); stopSession(); return "";
+      } }
   };
   async function fcEngage(override) {
     var s = fcState().sel;
@@ -5850,10 +5884,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   $("main").addEventListener("click", function (ev) {
     var t = ev.target, b;
     if ((b = t.closest(".k-act[data-act]"))) { kitPress(b.getAttribute("data-act")); return; }
+    if ((b = t.closest("[data-seg]"))) { bodySeg(b.getAttribute("data-seg")); return; }
+    if ((b = t.closest("[data-item]")) && !b.href) { bodyItem(b.getAttribute("data-item")); return; }
     if ((b = t.closest(".k-btn[data-step]"))) { kitStep(b.getAttribute("data-step")); return; }
     if ((b = t.closest(".k-rl-row[data-id]"))) kitPick(b);
   });
   $("main").addEventListener("keydown", function (ev) {
+    var it = ev.target.closest && ev.target.closest("div[data-item]");
+    if (it && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); bodyItem(it.getAttribute("data-item")); return; }
     var row = ev.target.closest && ev.target.closest(".k-rl-row[data-id]");
     if (!row) return;
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); kitPick(row); return; }
@@ -5862,6 +5900,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var all = Array.prototype.filter.call(row.parentNode.querySelectorAll(".k-rl-row[data-id]"), function (r) { return r.getAttribute("aria-disabled") !== "true"; });
     var n = all[all.indexOf(row) + (ev.key === "ArrowDown" ? 1 : -1)];
     if (n) kitPick(n);
+  });
+  ["mouseover", "focusin"].forEach(function (ty) {
+    $("main").addEventListener(ty, function (ev) {
+      var it = ev.target.closest && ev.target.closest("[data-item^='tool:']");
+      if (it && S.toolFocus !== it.getAttribute("data-item").slice(5)) { S.toolFocus = it.getAttribute("data-item").slice(5); kitPaint(); }
+    });
   });
   $("main").addEventListener("change", function (ev) {
     var t = ev.target;
@@ -5970,10 +6014,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       "><i></i><span>PPS 20 mV, whole window<small>Every 20 mV step of each PPS range (about 770 moves on 3.3-11 V) instead of three 10-step windows; may not fit the 20 min cap beside the other families</small></span></label>";
     h += actions(acell("specstart", "START", running ? "A run is in progress" : mask ? false : "Pick a family"), acell("specstop", "STOP", running ? false : "No run in progress"),
                  acell("specread", "READ RESULT", st && st.blob_len ? false : "No result yet"));
-    h += K2Kit.alertBandHtml(prog);
-    return h + (K.spBlob ? K2Kit.specResultHtml(K.spBlob, P) : "");
+    return h + K2Kit.alertBandHtml(prog);
   }
-  function paintSpec() { setHtml("sp-body", specPanel()); }
+  // The PD Spec result has its own container (#sp-result): the seam for its report view.
+  function paintSpec() { setHtml("sp-body", specPanel()); setHtml("sp-result", S.k2 && K.spBlob ? K2Kit.specResultHtml(K.spBlob, P) : ""); }
   // The K2 holds the START: the charger lists other PDOs than its card's last run. The confirmed START goes past it: say so, then START again.
   async function specListGoOn() {
     K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20);
@@ -6055,9 +6099,309 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     put("em-age", t);
   }
 
-  KIT_PAINT = { pdreq: [paintPd], sink: [paintPd], log: [paintPd], fc: [paintFc], spec: [paintSpec], cable: [paintCables], cards: [paintCables], resistance: [paintCables] };
+
+  // ---- page bodies (the approved lab, runs/ui-web-mirror): every value from a reply; no reply, a dim word ------------------------
+  var KK = K2Kit, CABLE_ROUTES = ["cable", "cards", "home", "link", "charger", "tools"];
+  var WINS = [{ id: "1", label: "1 min" }, { id: "5", label: "5 min" }, { id: "15", label: "15 min" }, { id: "60", label: "60 min" }];
+  var POLLS = [250, 500, 1000, 2000];
+  var DIMS = [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]];
+  var OFFS = [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]];
+  var LEVEL_TAILS = { light: "each offered voltage", medium: "what the charger offers", deep: "sweeps, accuracy" };
+  var TOOLS = [
+    { k: "pdreq", label: "PD Request", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Request", "request, attach, release"] },
+    { k: "pdlimit", label: "PD Limit", nw: true, note: "Cap the charger power", info: ["", "", "Tools, 2nd row", ""] },
+    { k: "fc", label: "Fast charge", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Fast charge", "detect, engage, scan"] },
+    { k: "res", label: "Resistance", href: "#resistance", note: "Needs a load on the port", info: ["charger, cable, load", "cable mohm and grade", "Tools, Resistance", "live reading"] },
+    { k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
+    { k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },
+    { k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
+    { k: "twins", label: "Twins", nw: true, note: "Learn a device, stand in", info: ["", "", "Sink, Actions", ""] },
+    { k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] },
+    { k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
+    { k: "spec", label: "PD Spec", href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, PD Spec", "run, review, results"] }
+  ];
+  function dimHtml(t) { return '<span class="k-dim">' + KK.esc(t) + "</span>"; }
+  function vHtml(mv, d) { return KK.unitHtml("v", (mv / 1000).toFixed(d === undefined ? 2 : d), "V"); }
+  function aHtml(ma, d) { return KK.unitHtml("a", (Math.abs(ma) / 1000).toFixed(d === undefined ? 2 : d), "A"); }
+  function wHtml(mw, d) { return KK.unitHtml("w", (Math.abs(mw) / 1000).toFixed(d === undefined ? 1 : d), "W"); }
+  function or(v, word) { return v === null || v === undefined || v === "" ? dimHtml(word || "n/a") : KK.esc(v); }
+  function actsHtml(cells) { return '<div class="k-acts" style="--k-n:' + cells.length + '">' + cells.join("") + "</div>"; }
+  function curContract() { return KK.contractOf(K.contract); }
+  function contractHtml(c) { return c ? vHtml(c.mv) + " " + aHtml(c.ma) + " " + KK.unitHtml("w", String(Math.round(c.mw / 1000)), "W") : dimHtml("none"); }
+  function sourceName() { var d = K.ident; return d && d.valid ? d.model || d.vendor || hex(d.vid, 4) : null; }
+  function cableText() { var e = K.em; return e ? e.valid ? e.max_current_a + "A e-marked" : "no e-marker" : null; }
+  function sinkText() {
+    var m = K.match;
+    if (!m) return null;
+    return m.request_seen ? KK.lvl(m.want_mv) + "V " + KK.lvl(m.want_ma) + "A " + Math.round(m.want_mv * m.want_ma / 1e6) + "W" : "no request";
+  }
+  function offersSec(pos) {
+    var p = S.pdos || [];
+    return KK.secHtml("Offers", p.length + " PDOs", p.length ? KK.itemRowsHtml(KK.offerRows(p, pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>');
+  }
+  function winSamples(min) { var t0 = Date.now() - min * 60000; return S.samples.filter(function (s) { return s.t >= t0; }); }
+  function trendOf(list, key, min, kind, h, level, minSpan, zero) {
+    var vals = list.map(function (s) { return s[key]; }), r = KK.trendRange(level ? vals.concat([level]) : vals, minSpan, zero), t1 = Date.now();
+    return KK.trendSvg(list.map(function (s) { return { t: s.t, y: s[key] }; }), { t0: t1 - min * 60000, t1: t1, lo: r[0], hi: r[1], kind: kind, level: level, h: h, label: key.toUpperCase() + " trend" });
+  }
+  function timerText() { return S.k2 && S.timerStart ? P.formatUptime(Date.now() - S.timerStart) : "n/a"; }
+  function lineCells(st) {
+    var ok = st && st.adc_valid, c = function (tag, mv) { return { tag: tag, value: ok ? volts(mv, 2) + "V" : "n/a" }; };
+    return KK.cellsHtml([c("D+", st && st.dp_mv), c("D-", st && st.dm_mv), c("CC1", st && st.cc1_mv), c("CC2", st && st.cc2_mv)]);
+  }
+
+  function paintHome() {
+    var st = S.st, f = KK.stripFields(st), c = curContract(), fill = st && KK.contractFill(st.power_mw, c), s = S.sess;
+    var peak = s.n ? (s.peak_mw / 1000).toFixed(1) + "W" : "n/a", max = c ? Math.round(c.mw / 1000) + "W" : "n/a";
+    var spark = trendOf(winSamples(1), "w", 1, "w", 80, null, 5, true);
+    var hero = '<section class="k-sec">' + KK.sectionHeadHtml("Power", "Max/Peak " + max + "/" + peak) +
+      '<div class="k-hero">' + spark + '<span class="k-hero-v">' + KK.esc(f.w) + '</span><span class="k-hero-u">W</span><span class="k-flow">' + KK.esc(f.flow) + "</span></div>" +
+      '<div class="k-track' + (fill && fill.tone ? " k-" + fill.tone : "") + '"><i class="k-fill" style="width:' + (fill ? fill.fill.toFixed(1) : 0) + '%"></i>' +
+      (fill ? '<i class="k-tick" style="left:' + fill.tick + '%"></i>' : "") + "</div>" +
+      '<div class="k-lvl">' + KK.esc(fill ? fill.text : "No contract to measure against") + "</div></section>";
+    var vals = '<div class="k-vals"><div>' + KK.unitHtml("v", f.v, "V") + "</div><div>" + KK.unitHtml("a", f.a, "A") + "</div></div>";
+    var cells = KK.cellsHtml([{ tag: c && c.inline ? "Contract seen" : "Contract", value: c ? c.text + " " + Math.round(c.mw / 1000) + "W" : "none" },
+      { tag: "Energy", value: st ? st.energy_mwh + "mWh " + timerText() : "n/a" }, { tag: "Load R", value: st ? KK.loadText(st.vbus_mv, st.current_ma) : "n/a" }]).replace('class="k-cells"', 'class="k-cells k-fold"');
+    var wl = winSamples(S.win);
+    var trend = KK.sectionHeadHtml("Trend", "Window " + S.win + " min") + '<div class="k-trow"><div class="k-trow-l"><small>W</small>' + KK.unitHtml("w", f.w, "W") + "</div><div>" +
+      trendOf(wl, "w", S.win, "w", 112, c ? c.mw / 1000 : null, 5, true) + "</div></div>";
+    var right = KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
+      { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
+      { label: "Source", html: or(sourceName(), "not identified") }, { label: "Cable", html: or(cableText(), "not read") }, { label: "Sink", html: or(sinkText(), "not read") }])) +
+      offersSec(c && c.pos) + KK.secHtml("Lines", "fast charge " + (st && st.fc ? st.fc : "n/a"), lineCells(st)) +
+      KK.secHtml("Session", "this page", KK.kvHtml(KK.sessionRows(s)));
+    setHtml("hm-top", hero + vals + cells); setHtml("hm-trend", trend); setHtml("hm-win", KK.segHtml("win", WINS, String(S.win))); setHtml("hm-right", right);
+  }
+  function paintNumbers() {
+    var st = S.st, f = KK.stripFields(st), ss = K.session;
+    setHtml("nb-live", '<div class="k-vals k-big" style="--k-n:1"><div>' + KK.unitHtml("v", f.v, "V") + "</div><div>" + KK.unitHtml("a", f.a, "A") + "</div><div>" +
+      KK.unitHtml("w", f.w, "W") + "</div></div>" + KK.secHtml("Totals", "since the last reset", KK.kvHtml([
+        { label: "Energy", html: st ? KK.unitHtml("wh", String(st.energy_mwh), "mWh") : dimHtml("n/a") },
+        { label: "Charge", html: ss ? KK.unitHtml("ah", String(ss.mah), "mAh") : dimHtml("n/a") },
+        { label: "Load R", html: st ? KK.esc(KK.loadText(st.vbus_mv, st.current_ma)) : dimHtml("n/a") },
+        { label: "Timer", html: dimHtml(timerText()) }])));
+    setHtml("nb-acts", actsHtml([acell("energyreset", "RESET ENERGY")]));
+  }
+  function paintGraph() {
+    var st = S.st, f = KK.stripFields(st), wl = winSamples(S.win), c = curContract(), peak = 0, minv = 0;
+    wl.forEach(function (x) { peak = Math.max(peak, x.w); if (x.v >= 1 && (!minv || x.v < minv)) minv = x.v; });
+    function row(tag, val, k, key, minSpan, zero, level) {
+      return '<div class="k-trow"><div class="k-trow-l"><small>' + tag + "</small>" + val + "</div><div>" + trendOf(wl, key, S.win, k, 96, level, minSpan, zero) + "</div></div>";
+    }
+    setHtml("gr-win", KK.segHtml("win", WINS, String(S.win)));
+    setHtml("gr-live", '<section class="k-sec">' +
+      row("V", KK.unitHtml("v", f.v, "V"), "v", "v", 1, false, c ? c.mv / 1000 : null) + row("A", KK.unitHtml("a", f.a, "A"), "a", "a", 0.5, true, c ? c.ma / 1000 : null) +
+      row("W", KK.unitHtml("w", f.w, "W"), "w", "w", 5, true, c ? c.mw / 1000 : null) + "</section>" +
+      KK.secHtml("Window", S.win + " min", KK.kvHtml([{ label: "Peak W", html: wl.length ? KK.unitHtml("w", peak.toFixed(1), "W") : dimHtml("none") },
+        { label: "Min V", html: minv ? KK.unitHtml("v", minv.toFixed(2), "V") : dimHtml("none") }, { label: "Samples", value: String(wl.length) }])));
+    setHtml("gr-acts", actsHtml([acell("clearchart", "CLEAR CHART"), acell("energyreset", "RESET ENERGY")]));
+  }
+  function paintLines() {
+    var st = S.st, note = st && !("dp_mv" in st) ? "This firmware does not report the analog lines" : st && st.temp_valid && !st.temp_calibrated ? "Board NTC not calibrated: approximate" : "";
+    setHtml("b-lines", KK.secHtml("Data and CC", "fast charge " + (st && st.fc ? st.fc : "n/a"), lineCells(st)) +
+      KK.secHtml("Analog", "", KK.cellsHtml([{ tag: "Aux PA0", value: st && st.adc_valid ? volts(st.aux_mv, 2) + "V" : "n/a" },
+        { tag: "NTC", value: st && st.temp_valid ? st.temp_c.toFixed(1) + "C" : "n/a" }, { tag: "MCU temp", value: st && st.mcu_valid ? st.mcu_temp_c.toFixed(1) + "C" : "n/a" },
+        { tag: "VDD", value: S.vdd ? S.vdd.toFixed(2) + "V" : "n/a" }]) + (note ? '<div class="k-hint">' + KK.esc(note) + "</div>" : "")) +
+      KK.secHtml("Reference", "", KK.kvHtml([{ label: "VREFINT", html: S.vref ? KK.esc(S.vref + " counts") : dimHtml("n/a") }])));
+  }
+  function sliceInner(s) { return KK.sliceHtml(s).replace(/^<a[^>]*>/, "").replace(/<\/a>$/, ""); }   // the anchor stays put: a click never lands on a swapped node
+  function paintLink() {
+    var st = S.st, c = curContract(), e = K.em, m = K.match, p = S.pdos || [], ch = [];
+    if (p.some(function (x) { return x.max_mv > 20000; })) ch.push({ text: "EPR" });
+    if (p.some(function (x) { return x.type === "pps"; })) ch.push({ text: "PPS" });
+    if (p.some(function (x) { return x.type === "avs"; })) ch.push({ text: "AVS" });
+    var l = S.lease;
+    setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: KK.maxOfferW(p), unit: "W max", none: "no offers", chips: ch }));
+    setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
+                                   k: "a", value: e && e.valid ? String(e.max_current_a) : null, unit: "A e-marked", none: "no e-marker", chips: e && e.valid && e.speed ? [{ text: e.speed }] : [] }));
+    setHtml("lk-snk", sliceInner({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
+                                   chips: m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : [] }));
+    setHtml("lk-low", KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
+        { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(p), "none") },
+        { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + offersSec(c && c.pos));
+  }
+  function paintCharger() {
+    var st = S.st, p = S.pdos || [], d = K.ident, c = curContract(), unc = KK.pdo1Bit(p, 27);
+    var sub = [st && st.pd_valid ? st.spec_rev : "no PD", KK.eprText(p) && KK.eprText(p).indexOf("yes") === 0 ? "EPR" : "", c ? Math.round(c.mw / 1000) + "W at " + KK.lvl(c.mv) + "V" : ""]
+      .filter(Boolean).join("  ");
+    setHtml("chg-info", KK.sectionHeadHtml("Info", "source identity") + KK.idBlockHtml(sourceName() || (p.length ? "Source not identified" : "No source"), sub) + KK.kvHtml([
+      { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
+      { label: "Source caps", html: or(KK.capsText(p), "none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
+      { label: "EPR", html: or(KK.eprText(p)) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
+    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? KK.itemRowsHtml(KK.offerRows(p, c && c.pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>'));
+    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + KK.itemRowsHtml([
+      { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },
+      { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
+  }
+  function paintCable() {
+    var e = K.em;
+    setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "))
+      : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
+    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + KK.itemRowsHtml([{ label: "Resistance", href: "#resistance", tail: "load", chev: true },
+      { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
+  }
+  function paintSink() {
+    var m = K.match;
+    var name = !m ? "Sink not read" : m.request_seen ? "requests " + KK.lvl(m.want_mv) + "V " + KK.lvl(m.want_ma) + "A" : "No PD request";
+    setHtml("sink-info", KK.sectionHeadHtml("Info", "PD match") + KK.idBlockHtml(name, m ? "verdict " + m.verdict : "") + KK.kvHtml([
+      { label: "Request", html: or(sinkText(), "not read") }, { label: "Match", html: or(m && m.verdict) },
+      { label: "Sink OK", html: m ? m.sink_ok ? "yes" : "no" : dimHtml("n/a") },
+      { label: "Current", html: m && m.request_seen ? KK.esc("need " + KK.lvl(m.need_ma) + "A, have " + KK.lvl(m.have_ma) + "A") : dimHtml("n/a") }]));
+    setHtml("sink-acts", KK.sectionHeadHtml("Actions", "") + KK.itemRowsHtml([{ label: "PD Request", href: "#pdreq", chev: true }, { label: "Fast charge", href: "#fc", chev: true },
+      { label: "Twins", href: "#nw:Twins", nw: true }], { name: "Sink actions" }));
+  }
+  function newestCard() { var n = null; K.cards.forEach(function (c) { if (!n || c.no > n.no) n = c; }); return n; }
+  function paintTools() {
+    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[10], i = cur.info, last = "";
+    var rows = TOOLS.map(function (t) { return { label: t.label, href: t.nw ? "#nw:" + encodeURIComponent(t.label) : t.href, id: "tool:" + t.k, nw: t.nw, chev: !t.nw, focus: t === cur, note: t.note }; });
+    var kv = cur.nw ? [{ label: "K2 place", value: i[2] }, { label: "What it does", value: cur.note }, { label: "On web", html: dimHtml("no page yet") }]
+      : [{ label: "Needs", value: i[0] }, { label: "Output", value: i[1] }, { label: "K2 place", value: i[2] }, { label: "On web", value: i[3] }];
+    if (cur.k === "spec") {
+      var b = K.spBlob;
+      last = KK.secHtml("Last run", b ? "PD Spec, " + b.state : "PD Spec", b ? KK.tallyHtml([{ tone: "pass", n: b.tally.pass, word: "pass" }, { tone: "fail", n: b.tally.fail, word: "fail" }, { tone: "skip", n: b.tally.skip, word: "skip" }])
+        : '<div class="k-hint">No result read yet</div>');
+    } else if (cur.k === "cards") {
+      var nc = newestCard();
+      last = KK.secHtml("Last run", nc ? "#" + nc.no : "cards", nc ? KK.tallyHtml([{ tone: "pass", n: nc.pass, word: "pass" }, { tone: "fail", n: nc.fail, word: "fail" }, { tone: "skip", n: nc.skip, word: "skip" }])
+        : '<div class="k-hint">No charger results yet</div>');
+    }
+    var on = TOOLS.filter(function (t) { return !t.nw; }).length;
+    setHtml("b-tools", '<div class="k-stk">' + KK.itemRowsHtml(rows, { name: "Tools" }) + '<div class="k-hint">' + on + " of " + TOOLS.length + " tools on the web</div></div>" +
+      '<div class="k-stk">' + KK.secHtml(cur.label, "Tools row", KK.kvHtml(kv)) + last + "</div>");
+  }
+  function paintLog() {
+    var b = K.spBlob, h;
+    if (!b) h = KK.sectionHeadHtml("Findings", "PD Spec") + '<div class="k-hint">No PD Spec result read. Tools, PD Spec runs one</div>';
+    else {
+      var t = b.tally, fails = b.checks.filter(function (c) { return c.verdict === "fail"; }).map(function (c) { return { label: c.label, tail: "fail", mark: "none" }; });
+      if (b.caps_change) fails.push({ label: "List changed", tail: b.caps_change.why, mark: "none" });
+      h = KK.verdictBandHtml(t.fail ? "fail" : "pass", t.fail ? "FAIL" : "PASS", "PD Spec " + t.pass + " / " + t.fail + " / " + t.skip) +
+        KK.sectionHeadHtml("Findings", String(fails.length)) + (fails.length ? KK.itemRowsHtml(fails, { name: "Findings" }) : '<div class="k-hint">No failed checks</div>');
+    }
+    setHtml("log-find", h);
+  }
+  function paintK2() {
+    var p = S.ping, m = S.mem, u = S.stats.usb, r = S.stats.rst, f = S.stats.fault;
+    setHtml("k2-info", KK.sectionHeadHtml("Info", "this K2") + KK.idBlockHtml("WITRN K2", p ? p.version : "") + KK.kvHtml([
+      { label: "Hardware", html: or(p && p.hw) }, { label: "Monitor", html: or(p && p.monitor) }, { label: "Accel", html: or(p && p.accel) },
+      { label: "USB link", html: or(S.via) }, { label: "Uptime", html: p ? KK.esc(P.formatUptime(p.uptime_ms + (Date.now() - S.pingAt))) : dimHtml("n/a") },
+      { label: "Image free", html: m && m.ok ? KK.esc((m.image_free / 1024).toFixed(1) + " KB") : dimHtml("n/a") },
+      { label: "Git", html: or(p && p.git) }, { label: "Protocol", html: or(p ? String(p.proto) : null) }]));
+    setHtml("k2-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("reboot", "REBOOT"), acell("dfu", "ENTER DFU")]) + KK.itemRowsHtml([
+      { label: "Flasher", href: "./", tail: "web only", chev: true }, { label: "Black Box", href: "#log", chev: true }, { label: "Settings", href: "#settings", chev: true }], { name: "K2 actions" }));
+    var bars = "";
+    if (m && m.ok) {
+      bars = KK.barRowHtml({ label: "RAM static", right: (m.ram_static / 1024).toFixed(1) + " of " + (m.ram_total / 1024).toFixed(0) + " KB", pct: 100 * m.ram_static / m.ram_total }) +
+        KK.barRowHtml({ label: "Stack", right: "low " + m.psp_low + " B free of " + m.psp_size + " B", pct: m.psp_size ? 100 * (m.psp_size - m.psp_low) / m.psp_size : 0 }) +
+        (m.fs_valid && m.fs_blocks ? KK.barRowHtml({ label: "FS used", right: m.fs_used + " of " + m.fs_blocks + " blocks", pct: 100 * m.fs_used / m.fs_blocks, tone: m.level }) : "");
+    }
+    setHtml("k2-bars", bars);
+    setHtml("k2-usb", KK.sectionHeadHtml("USB and resets", "from the log") + KK.kvHtml([
+      { label: "USB resets", html: u ? KK.esc(String(u.resets)) : dimHtml("n/a") }, { label: "ISR", html: u ? KK.esc(String(u.isr)) : dimHtml("n/a") },
+      { label: "TX sent/drop", html: u ? KK.esc(u.sent + " / " + u.dropped) : dimHtml("n/a") }, { label: "Gap", html: u ? KK.esc(u.gap_ms + " ms") : dimHtml("n/a") },
+      { label: "Reset cause", html: r ? KK.esc((r.flags || "none") + " (" + hex(r.ctrlsts, 8) + ")") : dimHtml("printed at boot") },
+      { label: "Last fault", html: f ? KK.esc(f.text) : dimHtml("none seen") }]));
+  }
+  function pickRows(list, cur, name) {
+    return list.map(function (x) { return { label: x[1], id: "pick:" + name + ":" + x[0], mark: x[0] === cur ? "solid" : "hollow", tail: x[2] || "" }; });
+  }
+  function settingRows() {
+    var w = K.power, ct = S.chargerTest && S.chargerTest.selection, m = S.mem, st = S.st;
+    var dimT = w ? (w.dim_after_s ? "dim " + (DIMS.filter(function (d) { return d[0] === w.dim_after_s; })[0] || [0, w.dim_after_s + " s"])[1] : "dim never") : "not read";
+    return [
+      { k: "display", label: "Display", tail: dimT },
+      { k: "level", label: "Test level", tail: ct && ct.level ? ct.level : "not read" },
+      { k: "sweep", label: "Sweep depth", tail: K.depth || "not read" },
+      { k: "memory", label: "Memory", tail: m && m.ok ? Math.round(100 * m.ram_static / m.ram_total) + "% RAM" : "n/a", href: "#k2" },
+      { k: "boot", label: "Boot info", tail: S.ping ? S.ping.version : "n/a", href: "#k2" },
+      { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
+      { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
+      { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
+  }
+  function paintSettings() {
+    var rows = settingRows(), cur = rows.filter(function (r) { return r.k === S.setFocus; })[0] || rows[0], w = K.power, st = S.st, det;
+    var toRow = function (r) { return { label: r.label, tail: r.tail, href: r.href, id: r.href ? undefined : "set:" + r.k, chev: !!r.href, focus: r === cur, note: SET_NOTES[r.k] }; };
+    if (cur.k === "display") {
+      det = w ? KK.secHtml("Brightness", w.brightness + "%", KK.segHtml("bright", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) { return { id: String(n * 10), label: String(n * 10) }; }), String(w.brightness))) +
+        KK.secHtml("Dim after", "saved on the K2", KK.itemRowsHtml(pickRows(DIMS, w.dim_after_s, "dim"), { name: "Dim after" })) +
+        KK.secHtml("Off after", "never with VBUS", KK.itemRowsHtml(pickRows(OFFS, w.off_after_s, "off"), { name: "Off after" }))
+        : KK.secHtml("Display", "", '<div class="k-hint">This firmware has no display read</div>');
+    } else if (cur.k === "level") {
+      var lv = S.chargerTest && S.chargerTest.selection && S.chargerTest.selection.level;
+      det = KK.secHtml("Test level", "read only", KK.itemRowsHtml(P.TEST_LEVELS.map(function (x) { return { label: x.charAt(0).toUpperCase() + x.slice(1), tail: LEVEL_TAILS[x], mark: x === lv ? "solid" : "hollow" }; }), { name: "Test level" }) +
+        '<div class="k-hint">Set on the K2: Settings, Test level</div>');
+    } else if (cur.k === "sweep") {
+      det = KK.secHtml("Sweep depth", "read only", KK.itemRowsHtml(P.SWEEP_DEPTHS.map(function (x) { return { label: x, mark: x === K.depth ? "solid" : "hollow" }; }), { name: "Sweep depth" }) +
+        '<div class="k-hint">Set on the K2: Settings, Sweep depth</div>');
+    } else if (cur.k === "poll") {
+      det = KK.secHtml("Poll rate", "this page", KK.itemRowsHtml(pickRows(POLLS.map(function (n) { return [n, n + " ms"]; }), S.poll, "poll"), { name: "Poll rate" }));
+    } else if (cur.k === "log") {
+      det = KK.secHtml("Firmware log", "web only", KK.itemRowsHtml(pickRows([[1, "On"], [0, "Off"]], st ? st.log_on ? 1 : 0 : -1, "log"), { name: "Firmware log" }));
+    } else {
+      var l = S.lease;
+      det = KK.secHtml("Page lease", "dead-man", KK.kvHtml([{ label: "State", html: l ? l.armed ? "armed" : dimHtml("off") : dimHtml("n/a") },
+        { label: "Left", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("n/a") }, { label: "Ended", html: or(l && l.ended !== "none" ? l.ended : null, "none") }]));
+    }
+    setHtml("set-list", KK.itemRowsHtml(rows.filter(function (r) { return !r.web; }).map(toRow), { name: "K2 settings" }) +
+      KK.sectionHeadHtml("Web only", "") + KK.itemRowsHtml(rows.filter(function (r) { return r.web; }).map(toRow), { name: "Web settings" }));
+    setHtml("set-det", det);
+  }
+  var SET_NOTES = { display: "Brightness, dim and off timers", level: "Tests each advertised voltage", sweep: "How far sweeps go", poll: "How often this page asks",
+                    log: "The firmware log in the Log page", lease: "The K2 goes back to 5 V when the page stops asking" };
+  function bodySeg(v) {
+    var i = v.indexOf(":"), name = v.slice(0, i), val = v.slice(i + 1);
+    if (name === "win") { S.win = Number(val); kitPaint(); }
+    else if (name === "bright") setPower({ brightness: Number(val) }, "Brightness " + val + "%.");
+  }
+  function bodyItem(id) {
+    var a = id.split(":");
+    if (a[0] === "tool") { S.toolFocus = a[1]; kitPaint(); }
+    else if (a[0] === "set") { S.setFocus = a[1]; kitPaint(); }
+    else if (a[0] === "pick") {
+      var n = Number(a[2]);
+      if (a[1] === "poll") { S.poll = n; K.info = "Polling every " + n + " ms."; kitPaint(); }
+      else if (a[1] === "dim") setPower({ dim_after: n }, "Dim after set.");
+      else if (a[1] === "off") setPower({ off_after: n }, "Off after set.");
+      else if (a[1] === "log" && S.k2) guarded("log", async function () { var on = await S.k2.log(!!n); if (S.st) S.st.log_on = on; K.info = "Firmware log " + (on ? "on." : "off."); kitPaint(); });
+    }
+  }
+  function setPower(o, done) {
+    if (!S.k2 || K.busy) return;
+    K.error = ""; K.info = "";
+    guarded("display", async function () {
+      try { K.power = await S.k2.power(o); K.info = done; }
+      catch (e) { if (e instanceof P.RemoteError) K.error = "The K2 refused: " + e.message + "."; else throw e; }
+      kitPaint();
+    });
+  }
+  // Passive reads for the bodies; a firmware without the command answers once and is not asked again this session.
+  function refreshMatch() {
+    S.due.match = Date.now();
+    return guarded("match", async function () {
+      try { K.match = await S.k2.match(); } catch (e) { if (e instanceof P.RemoteError) K.matchOk = false; else throw e; }
+      kitPaint();
+    }, true);
+  }
+  function refreshSess() {
+    S.due.sess = Date.now();
+    return guarded("session", async function () { K.session = await S.k2.stateSession(); if (!K.session) K.sessOk = false; kitPaint(); }, true);
+  }
+  function refreshSettings() {
+    S.due.power = Date.now();
+    return guarded("settings", async function () {
+      try { K.power = await S.k2.power(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
+      try { K.depth = await S.k2.chargerSweepDepth(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
+      kitPaint();
+    }, true);
+  }
+  var BODY = { home: paintHome, numbers: paintNumbers, graph: paintGraph, lines: paintLines, link: paintLink, charger: paintCharger, cable: paintCable,
+               sink: paintSink, tools: paintTools, log: paintLog, k2: paintK2, settings: paintSettings };
+
+  KIT_PAINT = { pdreq: [paintPd], sink: [paintPd], log: [paintPd], fc: [paintFc], spec: [paintSpec], cable: [paintCables], cards: [paintCables], resistance: [paintCables],
+                charger: [], k2: [], numbers: [], graph: [], settings: [] };
   function kitPaint() {
     var ps = KIT_PAINT[S.route], on = !!ps;
+    if (BODY[S.route]) BODY[S.route]();
     $("k-foot").hidden = !on || !S.k2;
     if (!on) return;
     ps.forEach(function (p) { p(); });
@@ -6666,11 +7010,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   // succeeds; "unknown command" keeps it hidden. PD trigger has no command on any branch yet: add its probe here.
   var PROBES = [
     { card: "c-memory", run: function () { return S.k2.probe(async function () { renderMemory(await S.k2.memory()); S.memShown = true; }); }, refresh: refreshMemory, every: EVERY.mem, key: "mem" },
-    { card: "c-ident", run: function () { return S.k2.probe(async function () { K.ident = await S.k2.identity(); }); }, refresh: refreshIdent, every: EVERY.ident, key: "ident", route: ["sink"] },
-    { card: "c-pdtrig", run: function () { return S.k2.probe(async function () { K.contract = await S.k2.pdStatus(); }); }, refresh: refreshTrig, every: EVERY.trig, key: "trig", route: ["pdreq"] },
+    { card: "c-ident", run: function () { return S.k2.probe(async function () { K.ident = await S.k2.identity(); }); }, refresh: refreshIdent, every: EVERY.ident, key: "ident", route: ["sink", "home", "link", "charger"] },
+    { card: "c-pdtrig", run: function () { return S.k2.probe(async function () { K.contract = await S.k2.pdStatus(); }); }, refresh: refreshTrig, every: EVERY.trig, key: "trig", route: ["pdreq", "home", "link", "charger"] },
     { card: "c-pdmsg", run: function () { return S.k2.probe(async function () { await S.k2.blackboxRead(); }); }, refresh: refreshMsgs, every: EVERY.msg, key: "msg", route: ["log"] },
     { card: "c-fc", run: function () { return S.k2.probe(async function () { K.fc = await S.k2.fc("status"); }); }, refresh: refreshFc, every: EVERY.fc, key: "fc", route: ["fc"] },
-    { card: "c-spec", run: function () { return S.k2.probe(async function () { K.spStatus = await S.k2.pdSpecStatus(); }); }, refresh: refreshSpec, every: EVERY.spec, key: "spec", route: ["spec"] },
+    { card: "c-spec", run: function () { return S.k2.probe(async function () { K.spStatus = await S.k2.pdSpecStatus(); }); }, refresh: refreshSpec, every: EVERY.spec, key: "spec", route: ["spec", "log", "tools"] },
     { card: "c-learn", run: function () { return S.k2.probe(async function () { K.learn = await S.k2.emLearned(); }); }, refresh: function () { return Promise.resolve(); }, every: EVERY.learn, key: "learn", route: ["cable"] },
     { card: "c-cabler", run: function () { return S.k2.probe(async function () { K.cr = await S.k2.cableR("status"); }); }, refresh: refreshCableR, every: EVERY.cabler, key: "cabler", route: ["resistance"] },
     { card: "c-bb", run: function () { return S.k2.probe(async function () { renderBbList(await S.k2.blackboxCaptures()); }); }, refresh: refreshBb, every: EVERY.bb, key: "bb" },
@@ -6709,12 +7053,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     $("ct-kv").textContent = $("ct-evidence").textContent = "";
     $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";
-    $("pd-force").hidden = true; ["m-pd", "m-power", "m-rp", "m-dv", "m-bb", "m-ct"].forEach(function (id) { msg(id, ""); });
+    S.sess = K2Kit.sessionNew(); S.vref = null; S.mem = null; S.lease = null;
+    ["m-rp", "m-bb", "m-ct"].forEach(function (id) { msg(id, ""); });
     $("rp-stats").textContent = "";
     ["c-memory", "c-ident", "c-pdtrig", "c-pdmsg", "c-fc", "c-spec", "c-learn", "c-cabler", "c-bb", "c-chargertest", "c-ctrun"].forEach(function (id) { $(id).hidden = true; });
     PROBES.forEach(function (p) { p.on = false; });
     ctReset(); paintShell(); routeNote();
-    showStats(); drawChart(); drawRipple();
+    drawRipple();
   }
   function stopSession() {
     S.gen++; S.k2 = null; S.fwText = ""; kitReset(); kitPaint(); paintShell(); routeNote();
@@ -6729,7 +7074,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   async function slowTasks(gen) {
     var steps = [
       [S.pdoDirty || isDue("pdos", EVERY.pdos), function () { S.due.pdos = Date.now(); return refreshPdos(); }],
-      [(S.route === "cable" || S.route === "cards") && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
+      [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
+      [["home", "link", "sink"].indexOf(S.route) >= 0 && K.matchOk !== false && isDue("match", EVERY.match), refreshMatch],
+      [S.route === "numbers" && K.sessOk !== false && isDue("sess", EVERY.sess), refreshSess],
+      [S.route === "settings" && isDue("power", EVERY.power), refreshSettings],
       [isDue("adc", EVERY.adc), refreshAdc],
       [isDue("ping", EVERY.ping), refreshPing],
       [isDue("lease", EVERY.lease), refreshLease]
@@ -6753,7 +7101,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
         setStatus("no response (" + fails + ")", fails > 2 ? "bad" : "warn");
         if (fails === 3) logAppend("[web] no answer to GET_STATE; busy, DFU, or firmware without remote support", true);
       }
-      await sleep(Number($("poll").value));
+      await sleep(S.poll);
     }
   }
 
@@ -6766,7 +7114,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     catch (e) { setStatus("open failed", "bad"); banner("Cannot open the device: " + e.message + ". On Linux the hidraw node needs permission (udev rule with MODE=\"0666\" for VID 0716), and close other programs using it (k2_remote.py, k2_flasher.py)."); return; }
     var gen = ++S.gen;
     var t = P.hidTransport(dev);
-    S.dev = t;
+    S.dev = t; S.via = "WebHID";
     attachLink(new P.Link(t, { timeoutMs: 1500 }), gen);   // the Link hooks the transport's input reports itself
     await handshake(gen);
   }
@@ -6785,7 +7133,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       return;
     }
     var gen = ++S.gen;
-    S.dev = t;
+    S.dev = t; S.via = "WebUSB";
     t.onClose = function () { if (S.gen === gen) { stopSession(); setStatus("unplugged", "bad"); logAppend("[web] USB link closed", true); } };
     attachLink(new P.Link(t, { timeoutMs: 1500 }), gen);
     await handshake(gen);
@@ -6815,7 +7163,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     stopSession(); resetView();
     banner("");
     var gen = ++S.gen;
-    S.dev = { close: function () { return Promise.resolve(); } };
+    S.dev = { close: function () { return Promise.resolve(); } }; S.via = "HTTP";
     attachLink(new P.Link(P.httpTransport(""), { timeoutMs: 3000 }), gen);
     await handshake(gen);
   }
@@ -6827,7 +7175,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       var info = await S.k2.ping();
       if (S.gen !== gen) return;
       S.ping = info; S.pingAt = Date.now(); S.timerStart = Date.now();
-      put("dv-fw", info.version); put("dv-git", info.git); put("dv-proto", String(info.proto));
       var fw = $("fw"); fw.hidden = false; fw.textContent = "fw " + info.version; S.fwText = info.version;
       setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");
       logAppend("[web] connected: proto " + info.proto + ", uptime " + (info.uptime_ms / 1000).toFixed(1) + " s", true);
@@ -6891,7 +7238,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     banner("Neither WebHID nor WebUSB is available. Use Chrome or Edge (desktop or Android), and open this page from http://localhost or https (a secure context).");
   }
   route();
-  showStats(); drawChart(); drawRipple();
+  drawRipple();
 })();
 </script>
 </body>
