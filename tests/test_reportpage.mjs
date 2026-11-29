@@ -6,7 +6,7 @@
 // origin lists it (one history for both pages). The Chrome part skips without Chrome.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, mkdirSync, cpSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,5 +92,34 @@ test("/r/ keeps a K2B text in full when a check is focused", { skip, timeout: 60
     await page.eval('document.querySelector("#r-report [data-ck]").click()');
     await sleep(200);
     assert.match(await page.eval('document.getElementById("r-report").textContent'), /Transitions/, "still full after the click");
+  } finally { await page.close(); await srv.close(); }
+});
+
+// A shared file that fails to load leaves the page saying so, never a blank page: k2proto.js removed from the staged site.
+test("/r/ says the tables did not load when a shared file is missing", { skip, timeout: 60000 }, async () => {
+  const out = path.join(site, "out"), broken = path.join(site, "broken");
+  cpSync(out, broken, { recursive: true });
+  rmSync(path.join(broken, "k2proto.js"));
+  const srv = await serve(broken), L = goldenLinks();
+  try {
+    for (const w of [1280, 420]) {
+      const page = await launch({ width: w, height: 900 });
+      try {
+        await page.goto(srv.url + "/r/" + L.fh22_full.slice(L.fh22_full.indexOf("#")));
+        await page.until('(function(){var e=document.getElementById("r-load");return !!e&&!e.hidden&&getComputedStyle(e).visibility!=="hidden"&&e.offsetHeight>0})()', 6000, "the message at " + w);
+        assert.match(await page.eval('document.getElementById("r-load").textContent'), /did not load/);
+        assert.equal(await page.eval('document.getElementById("r-report").innerHTML.length'), 0, "no report drawn");
+      } finally { await page.close(); }
+    }
+  } finally { await srv.close(); }
+});
+
+test("/r/ hides the load message once the files are in", { skip, timeout: 60000 }, async () => {
+  const srv = await serve(path.join(site, "out")), L = goldenLinks(), page = await launch({ width: 1280, height: 900 });
+  try {
+    await page.goto(srv.url + "/r/" + L.fh22_full.slice(L.fh22_full.indexOf("#")));
+    await page.until('!!document.getElementById("r-report").innerHTML.length', 6000, "the report");
+    await sleep(2300);   // past the CSS delay that shows the message when no script runs at all
+    assert.equal(await page.eval('document.getElementById("r-load").offsetHeight'), 0);
   } finally { await page.close(); await srv.close(); }
 });

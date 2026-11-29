@@ -128,7 +128,7 @@
 .k-rg { max-width: var(--k-rg-max, 640px); font-family: var(--k-font); }
 .k-rg-row { display: grid; grid-template-columns: var(--k-rg-label, 76px) minmax(0, 1fr); border-top: 1px solid var(--k-rule); }
 .k-rg-row:first-child { border-top: 0; }
-.k-rg-row.k-sec { border-top: 2px solid var(--k-rule); }
+.k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
               border-right: 1px solid var(--k-rule); }
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;

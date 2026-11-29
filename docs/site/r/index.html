@@ -12,6 +12,10 @@
 <!-- the kit and the report renderer are the dashboard's own, served from the site root (make site) -->
 <link rel="stylesheet" href="../k2kit.css">
 <link rel="stylesheet" href="../k2report.css">
+<!-- shown when view.js never ran (a script did not load); view.js hides it, or names the missing files -->
+<style>@keyframes r-late { to { visibility: visible; } }
+#r-load { visibility: hidden; animation: r-late 0s 2s forwards; margin: 0; padding: 10px 12px; background: #4a1414; color: #fff; font: 14px sans-serif; }
+#r-load[hidden] { display: none; }</style>
 </head>
 <body style="margin:0;background:#000">
 <div class="r-app">
@@ -26,6 +30,7 @@
       <div class="k-shd"><span>Open-K2 results</span><span class="k-shd-r">no K2 needed</span></div>
       <p class="r-welcome">Scan the code on the K2 screen with your phone camera to see it here: charger test results, a charger's offers, a cable's e-marker, a PD Spec check, or the firmware and boot facts. On the K2, open the screen and long-press OK to share it. Every reading is kept in this browser's history below; paste a shared text or link to open one on another device.</p>
     </section>
+    <p id="r-load" role="alert">The page's tables did not load. Reload the page.</p>
     <div class="r-msg r-bad" id="r-problem" role="alert" hidden></div>
     <article class="k-body" id="r-report" hidden></article>
     <section class="k-sec r-share" id="r-share" hidden>
@@ -52,6 +57,8 @@
 <script src="../k2kit.js"></script>
 <script src="../k2report.js"></script>
 <script src="../k2history.js"></script>
+<script src="../ctgrid.js"></script>
+<script src="../cardsteps.js"></script>
 <script src="vendors.js"></script>
 <script src="deep.js"></script>
 <script src="card.js"></script>

@@ -33,7 +33,9 @@ export function goldenLinks() {
 async function main() {
   const [site, outDir] = process.argv.slice(2);
   const srv = await serve(site), L = goldenLinks(), found = {};
-  const pick = { "r-card": "fh22_full", "r-spec": "pdspec_v3", "r-cable": "emk_rows4", "r-offers": "pdcaps_epr", "r-boot": "boot", "r-card2": "ufcs_modes" };
+  const pick = { "r-card": "fh22_full", "r-spec": "pdspec_v3", "r-cable": "emk_rows4", "r-offers": "pdcaps_epr", "r-boot": "boot", "r-card2": "ufcs_modes", "r-card-grid": "card_grid" };
+  const grids = JSON.parse(readFileSync(path.join(here, "../../tests/fixtures/web_card_golden.json"), "utf8")).grids;
+  L.card_grid = "#" + grids.find((g) => g.name === "realistic_112").link;   // a v2 card link that carries its steps: /r/ draws the grid
   for (const w of [1280, 420]) {
     const page = await launch({ width: w, height: 900 });
     await page.size(w, 900);

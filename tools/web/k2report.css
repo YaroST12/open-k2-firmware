@@ -22,7 +22,6 @@
 .r-pill { border: 1px solid var(--k-caution); color: var(--k-caution); padding: 0 5px; font-size: 11px; white-space: nowrap; }
 .r-pkd { background: var(--k-focus); color: #000; padding: 0 7px; font-weight: 700; }
 .r-rsn { min-height: 32px; padding: 0 12px; display: flex; align-items: center; background: var(--k-error-t); }
-.r-note { padding: 6px 10px; border-top: 1px solid var(--k-rule); font-size: 14px; line-height: 1.35; }
 .r-kv .k-kv-k { white-space: normal; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
 .r-idw .k-id2 { white-space: normal; }
 .r-rows { display: flex; flex-direction: column; }
@@ -62,6 +61,7 @@
 .r-trw { grid-template-columns: minmax(0, 1fr) 96px 96px 96px 96px 100px 90px 90px 112px; }
 .r-trn { grid-template-columns: minmax(0, 1fr) 84px 84px 84px; }
 .r-psw { grid-template-columns: minmax(0, 1fr) 110px 64px 96px 96px 96px 96px 150px 64px; }
+.r-psw.r-pst { grid-template-columns: minmax(0, 1fr) 110px 64px 90px 90px 90px 90px 130px 52px 112px; }
 .r-psn { grid-template-columns: minmax(0, 1fr) 72px 104px; }
 .r-ccw { grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr) 110px 110px 110px; }
 .r-ccn { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); }

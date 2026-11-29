@@ -194,16 +194,17 @@ var K2Report = (function () {
       return [st, ms(t.accept_ms), ms(t.start_ms), ms(t.band_ms), ms(t.psrdy_ms), vv(t.psrdy_mv), vv(t.peak_mv), vv(t.final_mv), th ? th : dim("none")];
     }));
   }
-  function passTable(ps, n) {
-    var hd = n ? ["APDO pass", "steps", "worst err"] : ["APDO pass", "range", "steps", "in band", "PS_RDY", "worst err", "min move", "status", "fails"];
+  function passTable(ps, n, thumbs) {
+    var hd = n ? ["APDO pass", "steps", "worst err"] : ["APDO pass", "range", "steps", "in band", "PS_RDY", "worst err", "min move", "status", "fails"].concat(thumbs ? ["curve"] : []);
     var na = function (v, u) { return v === null || v === undefined ? dim("n/a") : esc(v + u); };
-    return tbl(n ? "r-psn" : "r-psw", hd, ps.map(function (p) {
+    return tbl(n ? "r-psn" : "r-psw" + (thumbs ? " r-pst" : ""), hd, ps.map(function (p, i) {
       var nm = esc("APDO " + p.pos + " " + String(p.kind).toUpperCase() + " " + p.step);
       var f = 0;
       Object.keys(p.fails || {}).forEach(function (k) { f += p.fails[k]; });
       if (n) return [nm, esc(p.steps), esc(p.worst_err_mv + " mV")];
-      return [nm, esc(fv(p.lo_mv) + "-" + fv(p.hi_mv)), esc(p.steps), na(p.band_ms, " ms"), na(p.psrdy_ms, " ms"), esc(p.worst_err_mv + " mV"),
+      var row = [nm, esc(fv(p.lo_mv) + "-" + fv(p.hi_mv)), esc(p.steps), na(p.band_ms, " ms"), na(p.psrdy_ms, " ms"), esc(p.worst_err_mv + " mV"),
         na(p.min_delta_mv, " mV"), p.status_text ? esc(p.status_text) : dim("n/a"), f ? '<span class="k-u-err">' + f + "</span>" : "0"];
+      return thumbs ? row.concat([thumbs[i] || dim("none")]) : row;
     }));
   }
   function timersKv(t) {
@@ -214,8 +215,9 @@ var K2Report = (function () {
       ["PPS timeout", t.pps_ka_ms === null || t.pps_ka_ms === undefined ? dim("n/a") : esc((t.pps_ka_ms / 1000).toFixed(1) + " s")],
       ["EPR timeout", ms(t.epr_ka_ms)], ["Poll gap max", ms(t.poll_gap_ms)]]);
   }
-  // d: a decodePdSpecBlob (tier full) or a pdspec.js record decode (tier qr). o: {tier, narrow, focus, curve (html | null), thumbs,
-  // charger (name), when, actions}. A run the web watched passes curve; null says the web was not attached.
+  // d: a decodePdSpecBlob (tier full) or a pdspec.js record decode (tier qr). o: {tier, narrow, focus, curve (html | null), thumbs
+  // (per transition), passThumbs (per pass), curves ([{title, html}]: the step curves the web read), charger (name), when, actions}.
+  // A run the web watched passes curve; null says the web was not attached.
   function specReportHtml(d, o) {
     o = o || {};
     withWords(d);
@@ -242,10 +244,18 @@ var K2Report = (function () {
     });
     if (qr) return out + hint("Curves and step tables: on the dashboard");
     if (d.transitions && d.transitions.length) out += sec("Transitions", d.transitions.length + " fixed steps", trTable(d.transitions, n, o.thumbs));
-    if (d.passes && d.passes.length) out += sec("Programmable passes", d.passes.length + " passes", passTable(d.passes, n));
+    if (d.passes && d.passes.length) out += sec("Programmable passes", d.passes.length + " passes", passTable(d.passes, n, n ? null : o.passThumbs));
+    if (o.curves && o.curves.length) out += curvesHtml(o.curves, n);
     if (d.timers) out += sec("Hard Reset and detach", "timers", timersKv(d.timers));
     if (o.actions) out += acts(o.actions);
     return out;
+  }
+
+  // Step curves read live from the K2 ([{title, sub, html}]): one chart each, two to a row on a wide page.
+  function curvesHtml(cs, n) {
+    return sec("Step curves", cs.length + " captured", '<div class="' + (n ? "k-stk" : "r-g2") + '">' + cs.map(function (c) {
+      return '<div class="k-stk">' + hint(c.title + (c.sub ? "  " + c.sub : "")) + '<div class="r-gfx">' + c.html + "</div></div>";
+    }).join("") + "</div>");
   }
 
   // ---- charts (SVG strings; every label sits in its own lane so labels never meet) -------------------------------------------------
@@ -496,8 +506,9 @@ var K2Report = (function () {
         errBandSvg({ data: g, limits: [100, 300] }, n ? 414 : 340, 150) + "</div></div>";
     }).join("") + "</div>");
   }
-  // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, grid (ResultGrid html, tier full), step (focused step box html),
-  // steps: [{...}] (the steps table rows: see stepsTable), lists (offersHtml lists), notes: [sentence], actions}
+  // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
+  // table), steps (stepsTable rows, else from cardSteps), step (focused step box html), lists (offersHtml lists), listW (the watts of
+  // every list of the charger: the Lists note), actions}
   function cardReportHtml(card, o) {
     o = o || {};
     var n = !!o.narrow, qr = o.tier === "qr", h = C().header(card);
@@ -510,7 +521,14 @@ var K2Report = (function () {
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
       ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", esc(card.fw)]]);
     out += g2(n, left, right);
-    if (!qr && o.grid) out += '<div class="' + (n ? "k-stk" : "k-gw") + '"><div class="k-stk">' + sec("Results", "per step, measured V", o.grid) + '</div><div class="k-stk">' + (o.step || "") + "</div></div>";
+    // The K2's ResultGrid from the stored steps (any tier that carries them), the card's notes beside it.
+    var steps = o.cardSteps || null, notes = cardNotes(card, { lists: o.listW });
+    var notesHtml = sec("Notes", "facts beside the results", kv(notes.map(function (x) {
+      return [x.key, x.tone === "fail" ? '<span class="k-u-err">' + esc(x.text) + "</span>" : esc(x.text)];
+    })));
+    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps)) +
+      '</div><div class="k-stk">' + notesHtml + (o.step || "") + "</div></div>";
+    else out += notesHtml;
     out += sec("Groups", "what this charger did", badgeTable(card, n));
     if ((card.ranges || []).length) out += sec("Ranges and sweeps", card.ranges.length + " ranges", rangesTable(card, n));
     out += sweepsHtml(card, n);
@@ -524,11 +542,11 @@ var K2Report = (function () {
       else all += sectionHtml(s, n);
     });
     if (all) out += '<details class="k-det r-all"><summary>Every recorded field</summary>' + all + "</details>";
-    if (o.notes && o.notes.length) out += sec("Notes", "the K2's Notes sheet", o.notes.map(function (t) { return '<div class="r-note">' + esc(t) + "</div>"; }).join(""));
-    if (qr) return out + hint("Step volts and curves: on the dashboard");
+    var rows = o.steps || (steps ? stepRows(steps) : []);
+    if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "Step curves: on the dashboard" : "Step volts and curves: on the dashboard");
     if (o.lists && o.lists.length) out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "sid", "words"],
       o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W")] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
-    if (o.steps && o.steps.length) out += sec("Steps", o.steps.length + " steps", stepsTable(o.steps, n));
+    if (rows.length) out += sec("Steps", rows.length + " steps", stepsTable(rows, n));
     if (o.actions) out += acts(o.actions);
     return out;
   }
@@ -553,6 +571,101 @@ var K2Report = (function () {
     return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict === "fail" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
       kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));
   }
+
+
+
+  // ---- the card's notes (the K2's Notes: the facts that are not a protocol's result) ----------------------------------------
+  // report_card.cpp Out::milli: whole units, then up to dec decimals with trailing zeros dropped.
+  function milli(v, dec) {
+    var w = Math.floor(v / 1000), f = String(v % 1000 + 1000).slice(1, 1 + dec).replace(/0+$/, "");
+    return w + (f ? "." + f : "");
+  }
+  function ampsText(ma) {   // Out::amps: two decimals cut, never rounded; a whole amp keeps none
+    var f = ma % 1000;
+    return Math.floor(ma / 1000) + (f ? "." + String(f + 1000).slice(1, 3) : "") + "A";
+  }
+  function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
+  var HANDOVER_WORDS = { "not tried": "not tried", "fell back": "fell back", "stayed PD": "stayed in PD", fault: "fault", reboot: "rebooted",
+                         "in PD contract": "in PD contract" };
+  var OPPO_NOTE = "OPPO SVID 0x22D9 (discovery only)";
+  var MARK = { pass: "✓", fail: "✗" };
+  // report_card qc_label_justification: why the passive label applies ("via PPS 3.3-11V 3A", "via PD 20V 5A").
+  function qcWhy(card) {
+    var pps = (card.ranges || []).filter(function (r) { return r.alg === "PPS (PD3.x)"; });
+    var span = "", va = "";
+    if (pps.length) {
+      var lo = Math.min.apply(null, pps.map(function (r) { return r.lo_mv; })), hi = Math.max.apply(null, pps.map(function (r) { return r.hi_mv; }));
+      var ma = Math.max.apply(null, pps.map(function (r) { return r.max_ma || 0; }));
+      span = dvText(lo) + "-" + dvText(hi) + "V";
+      va = span + (ma ? " " + ampsText(ma) : "");
+    }
+    var pd = (card.groups || {}).PD, pdVa = pd && pd.max_ma && pd.max_mv ? Math.floor(pd.max_mv / 1000) + "V " + ampsText(pd.max_ma) : "";
+    if (card.qc === "QC5") return pdVa ? "via PD " + pdVa : span ? "Qualcomm VID, PPS " + span : "";
+    if (va) return "via PPS " + va;
+    return span ? (card.qc === "QC4+" ? "Qualcomm VID, PPS " : "PPS ") + span : "";
+  }
+  // The Xiaomi chain in words: each unlocked mode by its watts with a check or a cross, "done, no new modes", or where it stopped.
+  function miNote(x) {
+    if (!x || !x.chain) return "";
+    if (!x.done) return x.chain_text;
+    if (!x.modes.length) return "done, no new modes";
+    return x.modes.map(function (m) { return m.watts + "W" + (MARK[m.verdict] || " skip"); }).join(" ");
+  }
+  // card: card.js decodeRecord(). o.lists: the rated watts of every list the charger's cards hold (CARDS op 6 of each card with the
+  // same source id). Returns [{key, text, tone}] in the K2's order: Handover, QC, OPPO, SCP, Lists, Xiaomi; the web never shortens one.
+  function cardNotes(card, o) {
+    o = o || {};
+    var out = [], ho = card.handover || "not tried";
+    var hoText = (HANDOVER_WORDS[ho] || ho) + (ho !== "not tried" && card.handover_ms ? " " + (card.handover_ms / 1000).toFixed(1) + "s" : "");
+    out.push({ key: "Handover", text: hoText, tone: ho === "fault" || ho === "reboot" ? "fail" : "" });
+    if (card.qc) { var why = qcWhy(card); out.push({ key: "QC", text: card.qc + (why ? " (" + why + ")" : ""), tone: "" }); }
+    if (card.oppo_svid) out.push({ key: "OPPO", text: OPPO_NOTE, tone: "" });
+    if (card.scp_ma) {
+      var g = (card.groups || {}).SCP;
+      out.push({ key: "SCP", text: "SCP cap " + (g && g.verdict === "pass" && g.max_mv >= 1000 ? milli(g.max_mv, 1) + "V " : "") + milli(card.scp_ma, 2) + "A", tone: "" });
+    }
+    var w = (o.lists || []).slice().sort(function (a, b) { return b - a; });
+    if (w.length >= 2) out.push({ key: "Lists", text: w.map(function (x) { return x + "W"; }).join(" "), tone: "" });
+    var mi = miNote(card.deep && card.deep.xiaomi);
+    if (mi) out.push({ key: "Xiaomi", text: mi, tone: "" });
+    return out;
+  }
+
+
+  // The card's steps block (K2CardSteps) as stepsTable rows; the RDO is derived from the step, as pd_sink builds it.
+  var ALG = ["PD2 fixed", "PD fixed", "EPR", "SPR AVS", "PPS", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO",
+             "PD3.0 rev", "PD3.1 rev", "PD3.2 rev", "EPR AVS", "QC2 B", "QC3 B"];
+  var VERD = ["pending", "running", "pass", "fail", "skip"];
+  function stepRows(steps, reasons) {
+    if (!reasons) reasons = P().TEST_REASONS;
+    return (steps || []).map(function (s) {
+      var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
+      var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
+                reason: (reasons && reasons[s.reason]) || "" };
+      if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
+      return r;
+    });
+  }
+  // A read entry's per-step block (a v2 card link carries it when it fits one code), decoded; null when it has none.
+  function CS() { return typeof K2CardSteps !== "undefined" ? K2CardSteps : require("./cardsteps.js"); }
+  function stepsOf(rd) { return rd && rd.steps ? CS().decodeSteps(rd.steps) : null; }
+
+  // ---- a card's stored steps as the K2's ResultGrid ----------------------------------------------------------------------
+  function G() { return typeof CtGrid !== "undefined" ? CtGrid : require("./ctgrid.js"); }
+  var SWEEP_MARK = 161, PPS_ALGS = [3, 4, 19];   // charger_test kDetailSweep; the PPS / AVS algorithms (kPpsAlgorithms)
+  // The steps block (K2CardSteps.decodeSteps) as the remote's rows (k2proto testRow), so CtGrid lays a card out as the live run.
+  function cardWireRows(steps) {
+    var p = P();
+    return (steps || []).map(function (s, i) {
+      var sweep = s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 && s.detail === SWEEP_MARK;
+      var flags = (s.flags & 3) | (Math.min(s.tries || 0, 7) << 2) | (sweep ? 32 : 0) | (s.flags & 4 ? 64 : 0);
+      return p.testRow(true, i, s.alg, s.pos, flags, s.mv, s.ma, s.measured_mv, s.verdict, s.reason, s.detail, s.pdo >>> 0, 0);
+    });
+  }
+  // The card page's grid metrics (result_layout kGridMetrics: 153 px of cells, 5 at most), the finished-run fold.
+  var CARD_AVAIL = 153;
+  function cardGridLines(steps) { return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }); }
+  function cardGridHtml(steps) { return K.resultGridHtml(cardGridLines(steps)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {
@@ -772,10 +885,10 @@ var K2Report = (function () {
 
   return {
     esc: esc, WHY: WHY, VWORD: VWORD, vcell: vcell, tbl: tbl, kv: kv, sec: sec, hint: hint, tally: tally, vband: vband, alertb: alertb,
-    withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml,
+    withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml, curvesHtml: curvesHtml,
     chartSvg: chartSvg, curveSvg: curveSvg, errBandSvg: errBandSvg,
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
-    cardReportHtml: cardReportHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
+    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa
   };

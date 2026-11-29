@@ -173,7 +173,7 @@ test("the page loads the shared modules, then the decoders, then the view", () =
   const html = readFileSync(new URL("../docs/site/r/index.html", import.meta.url), "utf8");
   const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
   const at = (f) => scripts.indexOf(f);
-  for (const f of ["../k2proto.js", "../k2kit.js", "../k2report.js", "../k2history.js"]) {
+  for (const f of ["../k2proto.js", "../k2kit.js", "../k2report.js", "../k2history.js", "../ctgrid.js", "../cardsteps.js"]) {
     assert.ok(at(f) >= 0 && at(f) < at("card.js"), f + " before the decoders");
     assert.ok(existsSync(new URL("../tools/web/" + f.slice(3), import.meta.url)), f + " has a source in tools/web");
   }

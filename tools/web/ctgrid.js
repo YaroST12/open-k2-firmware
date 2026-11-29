@@ -567,7 +567,7 @@ var CtGrid = (function () {
       var head = true, pendingLines = [], solo = false;
       r.chips.forEach(function (c) {
         var gw = cellWidth(c);
-        var full = (cur.length + 1) * (Math.max(widest, gw) + GAP) - GAP > AVAIL;
+        var full = (cur.length + 1) * (Math.max(widest, gw) + GAP) - GAP > (opts.avail || AVAIL);
         if (cur.length && (full || cur.length >= MAX_CELLS || c.kind || solo)) {   // a range chip has its line to itself
           pendingLines.push({ head: head, cells: cur });
           head = false; cur = []; widest = 0;
