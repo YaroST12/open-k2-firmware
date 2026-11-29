@@ -8,6 +8,7 @@
 #include "test_util.h"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/ui/spec_text.hpp"
+#include "k2/ui/spec_row.hpp"
 
 using namespace k2;
 namespace sc = pdspec;
@@ -509,7 +510,30 @@ static void test_caps_rule_words() {
     }
 }
 
+// UI consistency audit: a judged PDP fail wears the VerdictCell fail look on the grid (solid kError, black ink), like a timing fail;
+// the white no-fill rows are notes (a finding below the revision it fails from, an inferred limit), never judged fails.
+static void test_pdp_fail_look_on_the_grid() {
+    const int pdp = static_cast<int>(sc::Check::PdpAvs);
+    std::size_t row = 0;
+    for (std::size_t i = 0; i < specsec::kToolOrder.size(); ++i) if (static_cast<int>(specsec::kToolOrder[i]) == pdp) row = i;
+    for (const sc::Verdict v : {sc::Verdict::Fail, sc::Verdict::Unverified}) {
+        StrBuf<24> t;
+        kit::ResultRowSpec spec;
+        spectext::tool_row(static_cast<int>(row), specsec::make_cell(v, sc::Skip::None, v == sc::Verdict::Fail ? 1 : 0, 100), false, t, spec);
+        const kit::Verdict kv = spec.cells[0].verdict;
+        const kit::VerdictStyle st = kit::verdict_style(kv);
+        if (v == sc::Verdict::Fail) {
+            CHECK_EQ(int(kv), int(kit::Verdict::Fail));
+            CHECK_COND(st.filled && st.fill == kError && st.ink == kErrInk);
+        } else {
+            CHECK_EQ(int(kv), int(kit::Verdict::Noted));
+            CHECK_COND(!st.filled);
+        }
+    }
+}
+
 int main() {
+    test_pdp_fail_look_on_the_grid();
     test_caps_rule_words();
     test_range_texts();
     test_from_aggs_and_wire();
