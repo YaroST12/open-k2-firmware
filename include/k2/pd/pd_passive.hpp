@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "k2/core/bss_zero.hpp"
+#include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_spec_timing.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -17,7 +18,7 @@ inline constexpr std::uint32_t kDetachCcMs = 500;      // no Rp on the active CC
 
 inline constexpr std::uint32_t kDetachSinkMs = 500;   // inline: no sink Rd on the active CC for this long
 inline constexpr std::int32_t kSinkBandCenterMv = 1500, kSinkBandMv = 700;  // inline sink-present band
-inline constexpr std::uint32_t kRdHoldMs = 1500;       // Rd off after a detach: the charger sees an open line
+inline constexpr std::uint32_t kRdHoldMs = kRdOffGapMs;   // Rd off after a detach: the charger sees an open line (the shared gap)
 // A Hard Reset (either side) takes VBUS to vSafe0V on purpose and brings it back: tPSHardReset + tSafe0V to get there, tSrcRecover
 // dark (the EPR maximum: a reset that leaves EPR mode) and tSrcTurnOn back up (derived, 2385 ms). VBUS low inside this window is
 // the reset, not a detach; the 1 s rule alone fired inside a compliant reset (Anker IQ4: ~0.93 s under 3 V, hardware 2026-11-14).

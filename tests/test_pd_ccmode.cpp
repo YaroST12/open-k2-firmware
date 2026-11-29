@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_ccmode.hpp"
+#include "k2/pd/pd_passive.hpp"
 #include <cstdio>
 using namespace k2::pd;
 static int g_n = 0, g_bad = 0;
@@ -151,17 +152,18 @@ int main() {
         CHECK(kSelfHoldMa >= 500 && kSelfHoldMa <= 1000);   // modest operating current, the RDO max stays the PDO's
     }
     {   // the Rd-off gap: one timer, one length
-        CHECK(kRdOffGapMs == 1000);
+        CHECK(kRdOffGapMs == 1500);                   // one length for every Rd-off gap (hardware 2026-11-29: 1 s was too short to count as a detach)
+        CHECK(kRdHoldMs == kRdOffGapMs);              // cc_detach's hold is the same rule
         RdGap g;
         CHECK(!g.active() && !g.over(5000));
         g.begin(5000);
-        CHECK(g.active() && !g.over(5999) && g.over(6000) && g.over(9000));
+        CHECK(g.active() && !g.over(6499) && g.over(6500) && g.over(9000));
         g.cancel();
         CHECK(!g.active() && !g.over(9000));
         g.begin(0xFFFFFF00u);                          // wraps with the clock
-        CHECK(!g.over(0xFFFFFFFFu) && !g.over(0x2E7u) && g.over(0x2E8u));
+        CHECK(!g.over(0xFFFFFFFFu) && !g.over(0x4DBu) && g.over(0x4DCu));
         g.arm();                                       // no clock at hand: counted from the first look
-        CHECK(g.active() && !g.over(100) && !g.over(1099) && g.over(1100));
+        CHECK(g.active() && !g.over(100) && !g.over(100 + kRdOffGapMs - 1) && g.over(100 + kRdOffGapMs));
     }
     {   // the detach rule: dark for kDetachDarkHoldMs ends it, else kDetachDarkMs (kDetachQuickMs once a source never let go)
         CHECK(kDetachDarkMs == 10000 && kDetachDarkHoldMs == 300 && kDetachQuickMs == 1500);
@@ -221,6 +223,13 @@ int main() {
         CHECK(w.retried() && w.state() == St::Waiting && w.scan_due(5000));
         w.begin(7000);
         CHECK(!w.retried());
+        // A START on a live source: the Rd-off gap comes first, the retry is not spent by it (a source that stays dark may still get one).
+        w.begin_gapped(9000, gap);
+        CHECK(w.paused() && !w.retried() && gap.active());
+        CHECK(!w.gap_over(9000 + kRdOffGapMs - 1, gap) && w.gap_over(9000 + kRdOffGapMs, gap) && !w.paused());
+        w.restart(9000 + kRdOffGapMs);
+        CHECK(w.state() == St::Waiting && !w.retried() && w.scan_due(9000 + kRdOffGapMs));
+        w.begin(7000);
         w.end();
         CHECK(w.state() == St::Idle && !w.paused() && !w.retried());
     }

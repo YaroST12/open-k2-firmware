@@ -574,7 +574,8 @@ private:
     pd::StartWait wait_;             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry
     uint32_t wait_t0_ K2_BSS_INIT(0);               // when the press began the wait (the elapsed time on screen and in the log)
     waitplus::PlusWatch plus_watch_;     // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
-    pd::RdGap wait_gap_;                            // the Rd-off between the two attempts
+    pd::RdGap wait_gap_;                            // the Rd-off between the two attempts (and the warm START's detach gap)
+    bool ra_live_ K2_BSS_INIT(false);               // the Ra mode just detached a live source: present_rd holds the Rd off for the gap
     raguard::PeakWindow guard_;          // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
     uint32_t guard_t_ K2_BSS_INIT(0);               // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);

@@ -124,7 +124,7 @@ constexpr bool start_wait_vbus_due(std::uint32_t now, std::uint32_t last_ms, std
 }
 
 inline constexpr std::uint32_t kStartWakeAfterMs = 1500;   // a PD Spec wait that took the source dark (the warm re-attach) wakes it once if VBUS is still down this long after
-inline constexpr std::uint32_t kRdOffGapMs = 1000;        // every Rd-off before an Rd attach: a source that went dark needs a clean detach before it sees a sink again (the wait's retry, the plain wake, a dark give-up)
+inline constexpr std::uint32_t kRdOffGapMs = 1500;        // THE Rd-off gap, one value everywhere (the detach hold, the wait's retry, the plain wake, a dark give-up, the warm START's emulated plug): a source needs a clean detach this long before it sees a sink again
 inline constexpr std::uint32_t kStartCableReadMs = 4000;   // after the Hard Reset that shows the presented cable: how long the source gets to send its SOP' Discover Identity
 inline constexpr std::uint32_t kStartVbusAttachedWaitMs = 10000;  // a charger is attached (Rp seen) but still silent: C135 after a hard reset at the Rd, 2026-11-03
 constexpr std::uint32_t start_vbus_wait_ms(bool attached) { return attached ? kStartVbusAttachedWaitMs : kStartVbusWaitMs; }   // how long the wait for VBUS lasts (the screen's countdown too)
@@ -215,6 +215,7 @@ public:
     }
     bool retry_due() const { return vw_.state() == State::TimedOut && !retry_; }
     void pause(std::uint32_t now, RdGap& gap);
+    void begin_gapped(std::uint32_t now, RdGap& gap) { begin(now); paused_ = true; gap.begin(now); }   // a START whose Rd is already off: the gap runs from now, the wait resumes when gap_over() says so
     bool gap_over(std::uint32_t now, RdGap& gap);
 
 private:

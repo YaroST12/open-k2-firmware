@@ -2875,7 +2875,7 @@ void test_cc_detach_drops_rd_for_longer_than_the_debounce() {
     CHECK_EQ(fusb302::cc_detach(), true);
     CHECK_EQ(sw0_rd(), 0u);
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Idle));
-    while (g_ms - t0 < 1400) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // > 100..200 ms debounce, inside the hold
+    while (g_ms - t0 < k2::pd::kRdHoldMs - 100) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // > 100..200 ms debounce, inside the hold
     for (const std::string& e : g_log)
         if (e.rfind("W 02=", 0) == 0) CHECK_EQ(std::stoi(e.substr(5), nullptr, 16) & 3, 0);
     settle_ms(3000);
