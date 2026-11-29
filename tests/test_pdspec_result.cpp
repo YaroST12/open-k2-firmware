@@ -125,8 +125,8 @@ void blob_change_trailer() {
     CHECK_EQ(int(r.read(0, b)), int(b.size()));
     CHECK_EQ(int(a[23]), 0);
     CHECK_EQ(int(b[23]), 1);
-    for (std::size_t i = 0; i < a.size(); ++i) if (i != 23) CHECK_EQ(int(b[i]), int(a[i]));
-    const std::size_t o = a.size();
+    for (std::size_t i = 0; i + kFpBytes < a.size(); ++i) if (i != 23) CHECK_EQ(int(b[i]), int(a[i]));
+    const std::size_t o = a.size() - kFpBytes;
     const int want[12] = {int(ChgWhy::Less), 3, 2, 1, 4, 5, 6, 0, 4, 3, 2, 1};
     for (int i = 0; i < 12; ++i) CHECK_EQ(int(b[o + i]), want[i]);
     CHECK_EQ(int(b[o + 12]), 0x44);
@@ -199,7 +199,7 @@ void blob_layout() {
     CHECK_EQ(int(b[p0 + 4] | b[p0 + 5] << 8), 3300);
     CHECK_EQ(int(b[p0 + 26]), int(kPsOmf));
     CHECK_EQ(int(b[p0 + 27]), 1);   // the fold / track break flag
-    CHECK_EQ(int(b.size()), int(p0 + sizeof(PassRec)));
+    CHECK_EQ(int(b.size()), int(p0 + sizeof(PassRec) + kFpBytes));
     // Chunked reads give the same bytes.
     std::array<std::uint8_t, 48> c{};
     CHECK_EQ(int(r.read(48, c)), 48);
@@ -209,7 +209,30 @@ void blob_layout() {
 
 }  // namespace
 
+// The fingerprint tail: the blob's last 4 bytes, after the passes or after the list-change trailer.
+void blob_fingerprint_tail() {
+    BlobHead h;
+    h.fp = 0xA1B2C3D4u;
+    std::array<Agg, kChecks> agg{};
+    Timers t;
+    std::array<TransRec, 2> tr{};
+    std::array<PassRec, 1> pp{};
+    CapsChange c;
+    c.why = ChgWhy::Added;
+    for (const CapsChange* chg : {static_cast<const CapsChange*>(nullptr), static_cast<const CapsChange*>(&c)}) {
+        const BlobReader r(h, agg, t, tr, pp, chg);
+        CHECK_EQ(int(r.size()), int(kBlobHeader + kChecks * kAggBytes + kTimerBytes + 2 * kTransBytes + kPassBytes + (chg ? kChangeBytes : 0) + kFpBytes));
+        std::vector<std::uint8_t> b(r.size());
+        CHECK_EQ(int(r.read(0, b)), int(b.size()));
+        const std::size_t e = b.size();
+        CHECK_EQ(int(b[e - 4]), 0xD4);
+        CHECK_EQ(int(b[e - 1]), 0xA1);
+        if (chg) CHECK_EQ(int(b[e - 4 - kChangeBytes]), int(ChgWhy::Added));
+    }
+}
+
 int main() {
+    blob_fingerprint_tail();
     bracket_counts_in_the_measurements_favour();
     aggregate_keeps_the_worst();
     a_pass_on_its_bracket_is_kept_at_its_limit();

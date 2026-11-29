@@ -55,6 +55,7 @@
 #include "k2/drivers/sysreset.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/pd/transcap.hpp"
+#include "k2/pdspec/plan.hpp"
 #include "k2/drivers/usb.hpp"
 #if K2_TWIN
 #include "k2/twin/twin_hw.hpp"
@@ -454,6 +455,13 @@ remote::PdoSnapshot Remote::pdos() {
         const pd::Pdo &p = caps->pdos[i];
         snap.pdo[i] = {static_cast<uint8_t>(p.type), p.raw, p.min_mv, p.max_mv, p.max_ma, p.max_mw};
     }
+    snap.raw_header = caps->raw_header;
+    const pd::SourceCapsExt &x = fusb302::ext().caps_ext;
+    const uint8_t sce = x.valid ? x.pdp_w : 0;
+    const uint32_t mw = caps->valid ? pdspec::max_pdp_mw(*caps, sce) : 0;
+    snap.pdp_w = static_cast<uint8_t>((mw + 500) / 1000);
+    snap.pdp_src = sce ? remote::kPdpSce : snap.pdp_w ? remote::kPdpDerived : remote::kPdpNone;
+    snap.epr_pdp_w = x.valid ? x.epr_pdp_w : 0;
     return snap;
 }
 
@@ -1725,9 +1733,12 @@ struct CardsApi {
     report_card::Err steps_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
         return report_card::hw::steps_chunk(n, chunk, chunk_sz, out, n_out);
     }
+    report_card::Err deep_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
+        return report_card::hw::deep_chunk(n, chunk, chunk_sz, out, n_out);
+    }
 };
 static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps &&
-              remote::kCardsTag == report_card::remote::kTag);
+              remote::kCardsTag == report_card::remote::kTag && remote::kCardsDeep == report_card::remote::kDeep);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&
@@ -1836,6 +1847,9 @@ size_t Remote::transcap(std::span<const uint8_t> p, std::span<uint8_t> out) {
         wr16(&out[3], static_cast<uint16_t>(s.samples)); out[5] = s.markers;
         wr32(&out[6], s.lost); wr32(&out[10], s.span_us);
         wr32(&out[14], s.max_gap_us); wr32(&out[18], s.trigger_age_ms); wr32(&out[22], s.saved_seq);
+        wr32(&out[26], s.tag.run_id); wr16(&out[30], s.tag.step); wr16(&out[32], s.tag.seq); out[34] = s.tag.pos;
+        wr16(&out[35], s.tag.mv); out[37] = s.tag.flags;
+        static_assert(remote::kTcStatusBytes == 38 && remote::kTcStatusBytes <= remote::kMaxRspPayload);
         return remote::kTcStatusBytes;
     }
     case remote::kTcArm:

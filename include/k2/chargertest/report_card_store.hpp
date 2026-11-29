@@ -118,6 +118,8 @@ public:
     std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out) const;
     // Copies `chunk` (of `chunk_sz` bytes) of `card_no`'s steps blob into `out`; sets `n_out` to copied bytes.
     Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const;
+    // The same over the card's Deep block (deep::build's bytes, length prefix included): NotFound when the card has none.
+    Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const;
     // The PD Spec section of the charger `seed.id.fp` names: `blob` (specsec::to_wire of a ToolResult) replaces the one stored with its
     // card (found by find_card(seed.id)). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
     Err put_spec(Card& seed, std::span<const std::uint8_t> blob);

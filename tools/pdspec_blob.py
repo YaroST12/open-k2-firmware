@@ -21,6 +21,7 @@ AGG = 20
 TIMERS = 32
 TRANS = 20
 PPS = 14                # PSC1 PPS point record
+FP_BYTES = 4            # pdspec::kFpBytes: the fingerprint tail after everything else (1.4 on; length-gated)
 CHANGE = 68             # pdspec::kChangeBytes: the list-change trailer of a "source list changed" stop (PSC3 header byte 23 = 1)
 PASS = 28               # PSC2 pass record (pdspec::PassRec)
 PSC1_CHECKS = 21
@@ -599,8 +600,12 @@ def decode_blob(b):
         caps_change = {"why": _name(t["chg_whys"], why), "fault": _name(t["caps_faults"], fault) if fault else None, "pos": pos,
                        "epr": bool(fl & 1), "family": _name(t["families"], fam), "item": item, "items": items, "at_ms": at_ms,
                        "old": list(old), "new": list(new)}
+    # The fingerprint tail (pdspec::kFpBytes, 1.4 on): the charger's report_card fingerprint, the blob's last 4 bytes; older blobs end
+    # without it (None), 0 = no fingerprint was taken.
+    end = total + (CHANGE if caps_change is not None else 0)
+    fp = struct.unpack_from("<I", b, end)[0] if version >= 3 and len(b) >= end + FP_BYTES else None
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
-    return {"version": version, "caps_change": caps_change, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
+    return {"version": version, "caps_change": caps_change, "fp": fp, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
             "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
             "groups": group_summary(checks) if version >= 3 else None,

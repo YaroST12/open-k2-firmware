@@ -490,6 +490,30 @@ constexpr bool unkept_frozen(State s, bool keep, std::uint32_t saved_seq) {
     return s == State::Frozen && (!keep || saved_seq != 0);
 }
 
+// Who a capture belongs to and which step it is (the remote's status reports it, so a reader binds a frozen capture to its step).
+// arm() starts a fresh tag with the next seq; the tool labels it. Charger test: run id + row index; PD Spec: run id (uptime ms at its
+// START) + TransRec index, or kTagPass | PassRec index for a programmable move.
+enum class Tool : std::uint8_t { Remote, Charger, PdSpec };
+inline constexpr std::uint8_t kTagToolMask = 3;
+inline constexpr std::uint8_t kTagHold = 4;    // triggered at the step's hold start (it ends kPostUs after it)
+inline constexpr std::uint8_t kTagEarly = 8;   // kept for a failure that came after it had frozen: the curve ends before the failure
+inline constexpr std::uint16_t kTagPass = 0x8000;
+struct Tag {
+    std::uint32_t run_id = 0;
+    std::uint16_t step = 0xFFFF, seq = 0, mv = 0;
+    std::uint8_t pos = 0, flags = 0;
+    constexpr Tool tool() const { return Tool(flags & kTagToolMask); }
+    constexpr bool is(Tool t, std::uint32_t run, std::uint16_t s) const { return tool() == t && run_id == run && step == s; }
+};
+// May a charger-test row (run, step) start a recording now? Not over a kept capture still due for its write, nor over a finished
+// one an event of this row froze (its verdict may keep it); another row's finished capture (kept for the web) is recorded over.
+constexpr bool may_record_over(State s, bool keep, std::uint32_t saved_seq, const Tag& t, std::uint32_t run, std::uint16_t step) {
+    if (s == State::Off || s == State::Armed) return true;
+    return unkept_frozen(s, keep, saved_seq) && !t.is(Tool::Charger, run, step);
+}
+// A failing row's capture that the hold start triggered and that froze before the failure came: kept, but its curve ends early.
+constexpr bool ends_early(const Tag& t, State s) { return (t.flags & kTagHold) && s == State::Frozen; }
+
 // A decoded capture as a Recorder-shaped view (for make_thumb / the host plot code paths).
 struct View {
     std::span<const Sample> s;

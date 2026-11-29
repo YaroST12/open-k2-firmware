@@ -332,10 +332,14 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
 // resolution. arm() is cheap and refuses by itself while another tool owns the overlay.
 pd::Err ChargerTestSession::request_pd(pd::Choice c) {
     if (c.pos > 1 || c.mv > 5000) {
-        const auto st = transcap::status().state;
-        // Not over a capture still being written, nor over one an event of this row froze (its evidence: the step's verdict keeps it).
-        if (st == transcap::State::Off || st == transcap::State::Armed) {
-            if (transcap::arm(c.pos, c.mv) == transcap::ArmResult::Ok) capture_kept_ = false;   // a new recording: its row may keep it
+        const auto st = transcap::status();
+        const auto run = runner_.run_id();
+        const auto row = static_cast<uint16_t>(runner_.index());
+        // Not over a capture still being written, nor over one an event of this row froze (its evidence: the step's verdict keeps it);
+        // another row's finished capture (held for the web) is recorded over.
+        if (transcap::may_record_over(st.state, st.keep, st.saved_seq, st.tag, run, row) && transcap::arm(c.pos, c.mv) == transcap::ArmResult::Ok) {
+            capture_kept_ = false;   // a new recording: its row may keep it
+            transcap::label(transcap::Tool::Charger, run, row, c.pos, c.mv);
         }
     }
     return fusb302::sink_request(c, true);
@@ -415,13 +419,16 @@ uint8_t ChargerTestSession::ceiling_start() {
     return static_cast<uint8_t>(svooc_trig::start(true, false, svooc_ceiling::kCapS, false, p));
 }
 void ChargerTestSession::ceiling_stop() { svooc_trig::stop(); }
-// The Deep transition check: the row's own request armed the recorder (request_pd); the hold's start freezes it kPostMs on, so it
-// holds the Accept, the ramp and the first of the hold. Not over a capture an earlier event of this row already froze.
+// The hold start of every PD row (the Deep transition check reads it, the web reads every row's curve after the row): the row's own
+// request armed the recorder (request_pd); the hold's start freezes it kPostMs on, so it holds the Accept, the ramp and the first of
+// the hold. Not over a capture an earlier event of this row already froze.
 static_assert(transcap::kPostUs == ct::progcheck::kPostMs * 1000, "the runner's hold timing assumes the recorder's post window");
 bool ChargerTestSession::prog_begin(const ct::Step&) {
     if (transcap::status().state != transcap::State::Armed) return false;
     transcap::trigger(transcap::Reason::Voltage);   // a hold that then fails keeps this capture as its evidence
-    return transcap::triggered();
+    if (!transcap::triggered()) return false;
+    transcap::tag_flags(transcap::kTagHold);
+    return true;
 }
 uint8_t ChargerTestSession::prog_take(const ct::Step& s) {
     const auto* rec = transcap::frozen();
@@ -646,22 +653,27 @@ void ChargerTestSession::closing(ct::Reason r) {
     charger_journal::hw::finish(static_cast<uint8_t>(ct::State::Stopped), static_cast<uint8_t>(r));
     journal_closed_ = true;
 }
-// A failed step freezes the capture and asks for it to be stored with the run; a passed step just ends the
-// recording (it is overwritten by the next arm). Skip rows (the followers of a failure) change nothing.
+// A failed step freezes the capture and asks for it to be stored with the run; a passed step's frozen capture stays readable for the
+// web until the next arm (another row's request, the PD spec section, a tenant that claims the overlay). A recording that never
+// froze (a walk) just ends. Skip rows (the followers of a failure) change nothing.
 void ChargerTestSession::note_transition(const ct::Step& s) {
-    // The recorder goes back to free for whatever step follows (the PD spec section's captures included): an armed or frozen
-    // capture that no row keeps would hold it for the rest of the run (hardware 2026-11-17).
-    if (s.verdict == ct::Verdict::Pass) { transcap::disarm_if_armed(); transcap::release_unkept(); return; }
+    if (s.verdict == ct::Verdict::Pass) { transcap::disarm_if_armed(); return; }
     if (s.verdict != ct::Verdict::Fail) return;
     const transcap::Reason r = ct::capture_reason(s.reason);
-    if (r == transcap::Reason::None) { transcap::disarm_if_armed(); transcap::release_unkept(); return; }
+    if (r == transcap::Reason::None) { transcap::disarm_if_armed(); return; }
     const auto idx = static_cast<size_t>(&s - runner_.steps().data());
     if (idx >= runner_.steps().size()) return;
     // The units no longer end on the PD rows: a Legacy row that fails after a PD failure finds that failure's frozen capture still
-    // waiting to be written and must not re-key it to itself.
-    if (capture_kept_) return;
-    transcap::trigger(r);   // refused when an earlier event (the detach of the cut) already froze the capture...
-    if (transcap::triggered()) { transcap::keep(runner_.run_id(), static_cast<uint16_t>(idx)); capture_kept_ = true; }   // ...which is still this step's
+    // waiting to be written and must not re-key it to itself; nor may a row that recorded nothing (5 V, legacy) take a passed row's.
+    const auto st = transcap::status();
+    if (capture_kept_ || !st.tag.is(transcap::Tool::Charger, runner_.run_id(), static_cast<uint16_t>(idx))) return;
+    const bool early = transcap::ends_early(st.tag, st.state);   // the hold start froze it before this failure came
+    transcap::trigger(r);   // refused when an earlier event (the detach of the cut, the hold start) already froze the capture...
+    if (transcap::triggered()) {   // ...which is still this step's
+        if (early) transcap::tag_flags(transcap::kTagEarly);
+        transcap::keep(runner_.run_id(), static_cast<uint16_t>(idx));
+        capture_kept_ = true;
+    }
 }
 void ChargerTestSession::phase(ct::Phase p, size_t index) {
     runev::emit(runev::Code::Phase, ctx_.now, static_cast<uint8_t>(p), ev8(index));
@@ -1174,7 +1186,7 @@ void ChargerTestSession::poll(uint32_t now) {
             emit_end(now);
             release_run();   // the run is over: passive again (Ra mode and the dialog's spoof end with it)
             fusb302::run_left_mark();   // its 5 V contract lingers: the next START may take it over
-            transcap::disarm_if_armed(); transcap::release_unkept();
+            transcap::disarm_if_armed();   // the last row's frozen capture stays readable (the web)
             freeze_facts();   // the Results grid is the run's, whatever the source does after this
             set_stage(Stage::Results);
         }
@@ -1231,7 +1243,7 @@ void ChargerTestSession::cancel() {
     if (ended) emit_end(ctx_.now);
     release_run();
     if (ended) fusb302::run_left_mark();
-    transcap::disarm_if_armed(); transcap::release_unkept();
+    transcap::disarm_if_armed();
 }
 // The run is over (Done or Stopped): how it ended and how many rows got a verdict, for the live stream.
 void ChargerTestSession::emit_end(uint32_t now) {

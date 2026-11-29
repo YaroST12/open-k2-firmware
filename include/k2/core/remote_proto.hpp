@@ -71,7 +71,11 @@
 //                                    also covers an unknown power-monitor chip, for which no warning is raised
 //   0x04 GET_PDOS    req [index(1)]   rsp valid spec_rev num_pdos index (4 x u8) and, when
 //                                    index < num_pdos: type(1) raw(4) min_mv(2) max_mv(2)
-//                                    max_ma(2) max_mw(4)
+//                                    max_ma(2) max_mw(4); then (1.4 on) the tail: pdp_w(1) pdp_src(1: 0 none,
+//                                    1 Source_Capabilities_Extended, 2 derived: the largest SPR fixed PDO up to
+//                                    20 V; both capped at 100 W, as the PD Spec caps rules) epr_pdp_w(1, SCEDB, 0
+//                                    none) raw_header(2, the Source_Capabilities message header). Lengths 9 / 24
+//                                    with the tail, 4 / 19 without (older firmware)
 //   0x05 GET_EMARKER req [part(1)]    part 0: valid active vid(2) pid(2) xid(4) hw_rev fw_rev
 //                                    max_a max_v max_w(2) num_vdos, then "vendor\0speed";
 //                                    part 1: num_vdos raw VDOs (4 bytes each); part 2: cable detail;
@@ -317,7 +321,14 @@
 //                                      span_us(4) max_gap_us(4) trigger_age_ms(4) saved_seq(4) (26 bytes);
 //                                      state 0 off 1 armed 2 post 3 frozen; reason 0 none 1 manual 2 shutoff
 //                                      3 no-psrdy 4 hardreset 5 detach 6 timeout 7 voltage 8 other; flags
-//                                      bit0 fast VBUS mode, bit1 a persist is pending.
+//                                      bit0 fast VBUS mode, bit1 a persist is pending. Then the tag (38 bytes;
+//                                      26 from older firmware): run_id(4) step(2) seq(2) pos(1) mv(2) tag(1);
+//                                      seq counts arms (a new value = a new capture), tag bits0-1 owner 0 remote
+//                                      1 charger test (step = row index) 2 PD Spec (step = TransRec index, or
+//                                      0x8000 | PassRec index; run_id = uptime ms at its START), bit2 frozen at the
+//                                      step's hold start, bit3 kept for a failure that came after it froze (the
+//                                      curve ends before the failure). A frozen capture stays readable until the
+//                                      next arm (or another overlay tenant's claim).
 //                                    1 arm: rsp result(1) 0 ok 1 busy (Net / Drive / Sniff own the overlay)
 //                                      2 no power monitor. Restarts an armed capture.
 //                                    2 trigger: rsp ok(1); 1 = it was armed and now records the post window.
@@ -863,6 +874,7 @@ inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCards
 inline constexpr uint8_t kCardsSetId = 4;   // [4, no u16, vid u16, pid u16]: fills a card saved without a charger VID/PID
 inline constexpr uint8_t kCardsSteps = 5;   // [5, no u16, chunk u8]: chunked per-step blob (48 B chunks)
 inline constexpr uint8_t kCardsTag = 6;     // [6, no u16]: the card's list sidecar (PDO list, charger id, cable class); LIST [0, offset, flags] names the leads, flags bit0 every list of a charger
+inline constexpr uint8_t kCardsDeep = 7;    // [7, no u16, chunk u8]: chunked Deep block (48 B chunks, as kCardsSteps)
 inline constexpr uint8_t kCardsErrBusy = 5;   // Ok + [kCardsErrBusy]: a rename / delete while a run or an FC release owns the link (report_card::remote::kErrBusy)
 inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 48 = 5.2 -> 6 chunks (v10 payload; report_card::remote::kChunks, static_asserted in remote.cpp)
 
@@ -933,7 +945,7 @@ constexpr uint8_t kBbRead = 0, kBbClear = 1, kBbFreeze = 2, kBbStatus = 3, kBbCa
 // TRANSCAP op codes (first payload byte of Cmd::TransCap); the status response is kTcStatusBytes long.
 constexpr uint8_t kTcStatus = 0, kTcArm = 1, kTcTrigger = 2, kTcDisarm = 3, kTcSave = 4, kTcLive = 5, kTcList = 6,
                   kTcStored = 7, kTcClear = 8;
-constexpr size_t kTcStatusBytes = 26;
+constexpr size_t kTcStatusBytes = 38;      // 26 before the tag (run_id .. flags); readers take 26 from older firmware
 constexpr size_t kTcListEntry = 11;   // seq(4) run_id(4) step(2) reason(1)
 // TRACE_HID op codes (first payload byte of Cmd::TraceHid); the response is kThRspBytes long for every op.
 constexpr uint8_t kThStop = 0, kThStart = 1, kThKeepalive = 2, kThStatus = 3;
@@ -1391,7 +1403,12 @@ struct PdoRec {
 struct PdoSnapshot {
     uint8_t valid = 0, spec_rev = 0, num_pdos = 0;
     std::array<PdoRec, kMaxPdos> pdo{};
+    // The tail (every reply): the Max PDP the caps rules use, its source, the SCEDB's EPR PDP and the message header.
+    uint8_t pdp_w = 0, pdp_src = 0, epr_pdp_w = 0;   // pdp_src kPdpNone / kPdpSce / kPdpDerived
+    uint16_t raw_header = 0;
 };
+inline constexpr uint8_t kPdpNone = 0, kPdpSce = 1, kPdpDerived = 2;
+inline constexpr size_t kPdoHead = 4, kPdoRecBytes = 15, kPdoTail = 5;
 struct EmarkerSnapshot {
     uint8_t valid = 0, is_active = 0;
     uint16_t vid = 0, pid = 0;

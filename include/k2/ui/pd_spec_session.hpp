@@ -151,6 +151,7 @@ private:
     pdspec::TransitionOut capture_transition(const pdspec::TransitionIn& in) override;
     pdspec::StepOut capture_step(const pdspec::StepIn& in) override;
     void capture_stop() override;
+    void capture_label(std::uint8_t pos, std::uint16_t mv, std::size_t row, bool pass) override;
     void on_item(pdspec::Family f, std::uint8_t idx, std::uint8_t total) override;
     void on_note(const char* why) override;
     void on_caps(pdspec::CapsEv ev, pd::CapsFault why, std::uint8_t pos) override;
@@ -198,6 +199,7 @@ private:
     bool cancel_asked_ K2_BSS_INIT(false);
     std::uint8_t last_start_ K2_BSS_INIT(0);        // pdspec::StartResult of the last start() call
     std::uint16_t run_no_ K2_BSS_INIT(0);
+    std::uint32_t run_id_ K2_BSS_INIT(0);           // the live capture's run id: uptime ms at START (transcap::Tag)
     // The wait for the charger (start_waiting): the charger test's Waiting state.
     bool waiting_ K2_BSS_INIT(false);
     bool wait_warm_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it off its Rd) / the wake went out

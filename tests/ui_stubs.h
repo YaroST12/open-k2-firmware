@@ -295,6 +295,7 @@ struct StubState {
     bool tc_keep_pending = false;    // keep() was called and the (never written) save has not come: status().keep
     int tc_arms = 0, tc_disarms = 0, tc_triggers = 0, tc_keeps = 0;
     int tc_arm_pos = 0, tc_arm_mv = 0;
+    k2::transcap::Tag tc_tag{};      // label() / tag_flags(); arm() starts it fresh (Tool::Remote)
     k2::transcap::Reason tc_reason = k2::transcap::Reason::None;
     uint32_t tc_keep_run = 0;
     int tc_keep_step = -1;

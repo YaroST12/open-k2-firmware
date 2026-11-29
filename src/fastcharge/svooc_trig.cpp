@@ -294,8 +294,7 @@ svooc::Refusal start(bool confirmed, bool ports_busy, std::uint32_t cap_s, bool 
     f.inline_mode = l.inline_mode;
     f.inline_cause = l.inline_cause;
     f.contract = l.contract;
-    const mode_ram::Tenant owner = mode_ram::owner();
-    f.ram_free = owner == mode_ram::Tenant::None || owner == mode_ram::Tenant::Sniff;
+    f.ram_free = mode_ram::claimable(mode_ram::Tenant::Sniff);   // a finished transition capture yields the RAM
     bool claimed = false;
     if (svooc::refusal(f) == svooc::Refusal::None) {   // everything else holds: take the RAM and the ISR now
         // The passive monitor listens on the same lines (and hook_claim refuses while it runs): the trigger takes over. It

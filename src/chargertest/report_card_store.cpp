@@ -257,6 +257,20 @@ Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t ch
     return Err::Ok;
 }
 
+Err Store::deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
+    n_out = 0;
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0 || !idx_[unsigned(i)].deep) return Err::NotFound;
+    const std::size_t n = raw(idx_[unsigned(i)]);
+    if (n <= kRecBytes) return Err::NotFound;
+    const std::size_t len = n - kRecBytes, at = std::size_t(chunk) * chunk_sz;
+    if (at >= len) return Err::Invalid;
+    n_out = std::min(chunk_sz, std::min(out.size(), len - at));
+    std::memcpy(out.data(), rec_buf().data() + kRecBytes + at, n_out);
+    return Err::Ok;
+}
+
 Err Store::rename(std::uint16_t card_no, std::string_view name) {
     if (!valid_name(name)) return Err::Invalid;
     flush_tag();

@@ -1214,19 +1214,22 @@ static void test_ripple_frame() {
 static void test_pdos() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x04, 1, {}), r), 1);                // nothing decoded yet
-    check_header(r, 0x04, 1, Status::Ok, 4);
-    check_bytes(r, kRspHeader, {0, 0, 0, 0});
+    check_header(r, 0x04, 1, Status::Ok, 9);
+    check_bytes(r, kRspHeader, {0, 0, 0, 0, 0, 0, 0, 0, 0});     // + the tail: pdp_w pdp_src epr_pdp_w raw_header
 
     f.snap.valid = 1; f.snap.spec_rev = 2; f.snap.num_pdos = 2;
     f.snap.pdo[0] = {1, 0x0001912C, 5000, 5000, 3000, 15000};    // fixed 5 V 3 A
     f.snap.pdo[1] = {4, 0xC0A4C8C8, 3300, 11000, 5000, 55000};   // PPS
+    f.snap.pdp_w = 65; f.snap.pdp_src = kPdpSce; f.snap.epr_pdp_w = 0; f.snap.raw_header = 0x21A1;
     CHECK_EQ(run(f, request(0x04, 2, {0}), r), 1);
-    check_header(r, 0x04, 2, Status::Ok, 19);
+    check_header(r, 0x04, 2, Status::Ok, 24);
     check_bytes(r, kRspHeader, {1, 2, 2, 0,
-                                1, 0x2C, 0x91, 0x01, 0x00, 0x88, 0x13, 0x88, 0x13, 0xB8, 0x0B, 0x98, 0x3A, 0x00, 0x00});
+                                1, 0x2C, 0x91, 0x01, 0x00, 0x88, 0x13, 0x88, 0x13, 0xB8, 0x0B, 0x98, 0x3A, 0x00, 0x00,
+                                65, 1, 0, 0xA1, 0x21});
     CHECK_EQ(run(f, request(0x04, 3, {1}), r), 1);
-    check_header(r, 0x04, 3, Status::Ok, 19);
-    check_bytes(r, kRspHeader, {1, 2, 2, 1, 4, 0xC8, 0xC8, 0xA4, 0xC0, 0xE4, 0x0C, 0xF8, 0x2A, 0x88, 0x13, 0xD8, 0xD6, 0x00, 0x00});
+    check_header(r, 0x04, 3, Status::Ok, 24);
+    check_bytes(r, kRspHeader, {1, 2, 2, 1, 4, 0xC8, 0xC8, 0xA4, 0xC0, 0xE4, 0x0C, 0xF8, 0x2A, 0x88, 0x13, 0xD8, 0xD6, 0x00, 0x00,
+                                65, 1, 0, 0xA1, 0x21});
     CHECK_EQ(run(f, request(0x04, 4, {2}), r), 1);               // one past the end
     check_header(r, 0x04, 4, Status::BadArg, 0);
 }

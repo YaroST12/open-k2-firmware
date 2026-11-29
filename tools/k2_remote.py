@@ -825,10 +825,22 @@ def decode_ripple_info(p):
             "min": u16(7), "max": u16(9), "mean": u16(11)}
 
 
+PDP_SOURCES = {0: "none", 1: "sce", 2: "derived"}
+
+
 def decode_pdo(p):
+    """GET_PDOS: the 4-byte head, the PDO record (15 bytes) when index < num_pdos, then (1.4 on) the 5-byte tail: the Max PDP the PD Spec
+    caps rules use (W), its source (Source_Capabilities_Extended or derived from the largest SPR fixed PDO), the SCEDB EPR PDP and the
+    raw Source_Capabilities header. Lengths 4 / 19 without the tail (older firmware: the tail keys are None), 9 / 24 with it."""
     _need(p, 4, "pdo")
-    head = {"valid": bool(p[0]), "spec_rev": _name(SPEC_REVS, p[1]), "num_pdos": p[2], "index": p[3]}
-    if len(p) < 19:
+    head = {"valid": bool(p[0]), "spec_rev": _name(SPEC_REVS, p[1]), "num_pdos": p[2], "index": p[3],
+            "pdp_w": None, "pdp_src": None, "epr_pdp_w": None, "raw_header": None}
+    has_pdo = p[3] < p[2] and len(p) >= 19
+    t = 19 if has_pdo else 4
+    if len(p) >= t + 5:
+        head.update({"pdp_w": p[t], "pdp_src": _name(PDP_SOURCES, p[t + 1]), "epr_pdp_w": p[t + 2],
+                     "raw_header": int.from_bytes(p[t + 3:t + 5], "little")})
+    if not has_pdo:
         return head, None
     u16 = lambda o: int.from_bytes(p[o:o + 2], "little")
     pdo = {"type": _name(PDO_TYPES, p[4]), "raw": int.from_bytes(p[5:9], "little"),
@@ -3082,6 +3094,37 @@ def _card_steps(link, no):
         k += 1
 
 
+def _card_deep_raw(link, no):
+    """CARDS op 7 (1.4 on): the card's Deep block, chunk by chunk as op 5; None when the card has none (NotFound) or the firmware
+    predates the op (BadArg)."""
+    raw = bytearray()
+    k = 0
+    while True:
+        try:
+            p = _cards(link, [7, no & 255, no >> 8, k], "deep")
+        except (CardsFailed, RemoteError):
+            return bytes(raw) if k else None
+        _need(p, 2, "cards deep")
+        raw.extend(p[2:])
+        if len(raw) >= 2:
+            nbits = int.from_bytes(raw[:2], "little")
+            if len(raw) >= 2 + (nbits + 7) // 8:
+                return bytes(raw[:2 + (nbits + 7) // 8])
+        if len(p) - 2 < CARD_CHUNK:
+            return bytes(raw)
+        k += 1
+
+
+def _card_deep(link, no):
+    blob = _card_deep_raw(link, no)
+    if blob is None:
+        return None
+    try:
+        return report_card.decode_deep(blob, _card_get(link, no).get("ranges", ()))
+    except report_card.BadCard as e:
+        raise CardsFailed(f"cards deep: {e}") from None
+
+
 def cmd_cards(link, a):
     """Charger report cards in the flash store; ids are the card numbers shown by list."""
     c = a.cards_cmd
@@ -3096,6 +3139,8 @@ def cmd_cards(link, a):
         return {"cards": "show", "card": _card_with_tag(link, a.id)}
     if c == "steps":
         return {"cards": "steps", "no": a.id, "steps": _card_steps(link, a.id)}
+    if c == "deep":
+        return {"cards": "deep", "no": a.id, "deep": _card_deep(link, a.id)}
     if c == "delete":
         if not a.confirm:
             raise FcRefused("delete removes a report card: add --confirm")
@@ -5213,14 +5258,31 @@ def _tc_name(table, i):
     return table[i] if i < len(table) else str(i)
 
 
-def transcap_status(link):
-    p = link.call(CMD_TRANS_CAP, bytes([TC_STATUS])).payload
+TC_TOOLS = ["remote", "charger-test", "pd-spec", "3"]
+TC_TAG_HOLD, TC_TAG_EARLY, TC_TAG_PASS = 4, 8, 0x8000
+
+
+def decode_transcap_status(p):
+    """0x71 op 0: 26 bytes, 38 with the tag (1.4 on): run_id, step, seq (counts arms), pos, mv and the owner / hold / early bits.
+    Older firmware leaves the tag keys None."""
     _need(p, 26, "transcap status")
     samples, = struct.unpack_from("<H", p, 3)
     lost, span, gap, age, seq = struct.unpack_from("<IIIII", p, 6)
-    return {"state": _tc_name(TC_STATES, p[0]), "reason": _tc_name(TC_REASONS, p[1]), "fast": bool(p[2] & 1),
-            "keep": bool(p[2] & 2), "samples": samples, "markers": p[5], "lost": lost, "span_us": span,
-            "max_gap_us": gap, "trigger_age_ms": age, "saved_seq": seq}
+    r = {"state": _tc_name(TC_STATES, p[0]), "reason": _tc_name(TC_REASONS, p[1]), "fast": bool(p[2] & 1),
+         "keep": bool(p[2] & 2), "samples": samples, "markers": p[5], "lost": lost, "span_us": span,
+         "max_gap_us": gap, "trigger_age_ms": age, "saved_seq": seq,
+         "run_id": None, "step": None, "seq": None, "pos": None, "mv": None, "tool": None, "hold": None, "early": None, "pass_row": None}
+    if len(p) >= 38:
+        run_id, step, cseq, pos, mv, fl = struct.unpack_from("<IHHBHB", p, 26)
+        tool = TC_TOOLS[fl & 3]
+        r.update({"run_id": run_id, "step": step, "seq": cseq, "pos": pos, "mv": mv, "tool": tool,
+                  "hold": bool(fl & TC_TAG_HOLD), "early": bool(fl & TC_TAG_EARLY),
+                  "pass_row": bool(step & TC_TAG_PASS) if tool == "pd-spec" else None})
+    return r
+
+
+def transcap_status(link):
+    return decode_transcap_status(link.call(CMD_TRANS_CAP, bytes([TC_STATUS])).payload)
 
 
 def transcap_list(link):
@@ -5235,8 +5297,21 @@ def transcap_list(link):
     return out
 
 
+class TransCapChanged(Exception):
+    """The live capture was re-armed while it was read (its seq moved): the bytes are a mix of two captures."""
+
+
 def transcap_read(link, seq=None):
-    """The whole encoded stream: the live frozen capture (seq None) or a stored one. Chunks of up to 58 bytes."""
+    """The whole encoded stream: the live frozen capture (seq None) or a stored one. Chunks of up to 58 bytes. A live read checks
+    the status seq before and after (1.4 on): 0 bytes means the end or a re-arm, and a moved seq raises TransCapChanged."""
+    before = transcap_status(link)["seq"] if seq is None else None
+    data = _transcap_stream(link, seq)
+    if before is not None and transcap_status(link)["seq"] != before:
+        raise TransCapChanged("the live capture was re-armed during the read")
+    return data
+
+
+def _transcap_stream(link, seq):
     data = bytearray()
     while True:
         if seq is None:
@@ -6111,6 +6186,9 @@ def _render(name, r):
         for i, p in enumerate(r["pdos"]):
             lines.append(f"  [{i}] {p['type']:8} {p['min_mv'] / 1000:g}-{p['max_mv'] / 1000:g} V "
                          f"{p['max_ma'] / 1000:g} A {p['max_mw'] / 1000:g} W  raw=0x{p['raw']:08X}")
+        if r.get("pdp_src") is not None:
+            lines.append(f"  PDP {r['pdp_w']} W ({r['pdp_src']})" + (f", EPR PDP {r['epr_pdp_w']} W" if r.get("epr_pdp_w") else "")
+                         + f", header 0x{r['raw_header']:04X}")
         return "\n".join(lines)
     if r.get("twin"):
         return render_twin(r)
@@ -6145,6 +6223,11 @@ def _render(name, r):
                 v = {2: "PASS", 3: "FAIL", 4: "SKIP"}.get(s["verdict"], str(s["verdict"]))
                 lines.append(f"  [{i:2}] g={s['group']} a={s['alg']} {s['mv']}mV (meas {s['measured_mv']}mV) {s['ma']}mA {v}")
             return "\n".join(lines)
+        if k == "deep":
+            d = r["deep"]
+            if d is None:
+                return f"card {r['no']}: no Deep block"
+            return f"card {r['no']}: Deep block with " + (", ".join(sorted(d)) or "nothing") + " (--json for the values)"
         return f"card {r['no']} is now {r['card']['name']}"
     if r.get("emlib"):
         k = r["emlib"]
@@ -6477,6 +6560,8 @@ def build_parser():
     si.add_argument("--pid", required=True)
     sst = scs.add_parser("steps", help="per-step results of a card")
     sst.add_argument("id", type=int)
+    sdp = scs.add_parser("deep", help="a card's Deep block: sweep error graphs, PD spec cells, Xiaomi section (op 7)")
+    sdp.add_argument("id", type=int)
     sub.add_parser("identity", help="source identity: VID/PID, SVIDs, Apple model")
     sub.add_parser("usblink", help="USB / Thunderbolt link seen in sniffed PD traffic (passive, see k2/pd/usb_link.hpp)")
     sub.add_parser("memory", help="stack headroom (now / low-water), interrupt stack, static RAM, files and flash image use; read-only, cached 1 Hz figures (--json for tools)")

@@ -497,8 +497,9 @@ class Decoders(unittest.TestCase):
     def test_pdo_fixed(self):
         payload = bytes([1, 2, 2, 0, 1, 0x2C, 0x91, 0x01, 0x00, 0x88, 0x13, 0x88, 0x13,
                          0xB8, 0x0B, 0x98, 0x3A, 0, 0])
-        head, pdo = kr.decode_pdo(payload)
-        self.assertEqual(head, {"valid": True, "spec_rev": "PD3.x", "num_pdos": 2, "index": 0})
+        head, pdo = kr.decode_pdo(payload)   # older firmware: no tail
+        self.assertEqual(head, {"valid": True, "spec_rev": "PD3.x", "num_pdos": 2, "index": 0,
+                                "pdp_w": None, "pdp_src": None, "epr_pdp_w": None, "raw_header": None})
         self.assertEqual(pdo, {"type": "fixed", "raw": 0x0001912C, "min_mv": 5000, "max_mv": 5000,
                                "max_ma": 3000, "max_mw": 15000})
 
@@ -506,6 +507,28 @@ class Decoders(unittest.TestCase):
         head, pdo = kr.decode_pdo(bytes([0, 0, 0, 0]))
         self.assertFalse(head["valid"])
         self.assertIsNone(pdo)
+
+    def test_pdo_tail(self):   # 1.4: pdp_w pdp_src epr_pdp_w raw_header after the PDO record, or after the head when there is none
+        payload = bytes([1, 2, 2, 0, 1, 0x2C, 0x91, 0x01, 0x00, 0x88, 0x13, 0x88, 0x13,
+                         0xB8, 0x0B, 0x98, 0x3A, 0, 0, 65, 1, 0, 0xA1, 0x21])
+        head, pdo = kr.decode_pdo(payload)
+        self.assertEqual((head["pdp_w"], head["pdp_src"], head["epr_pdp_w"], head["raw_header"]), (65, "sce", 0, 0x21A1))
+        self.assertEqual(pdo["max_mw"], 15000)
+        head, pdo = kr.decode_pdo(bytes([1, 2, 0, 0, 45, 2, 0, 0x61, 0x11]))
+        self.assertIsNone(pdo)
+        self.assertEqual((head["pdp_w"], head["pdp_src"], head["raw_header"]), (45, "derived", 0x1161))
+
+    def test_transcap_status_tag(self):   # 26 bytes from older firmware, 38 with the tag
+        base = bytes([3, 7, 0, 0x40, 0x06, 5]) + bytes(20)
+        r = kr.decode_transcap_status(base)
+        self.assertEqual((r["state"], r["reason"], r["samples"], r["seq"], r["tool"]), ("frozen", "voltage", 1600, None, None))
+        import struct
+        tag = struct.pack("<IHHBHB", 0x1234, 6, 9, 2, 9000, 1 | 4 | 8)
+        r = kr.decode_transcap_status(base + tag)
+        self.assertEqual((r["run_id"], r["step"], r["seq"], r["pos"], r["mv"]), (0x1234, 6, 9, 2, 9000))
+        self.assertEqual((r["tool"], r["hold"], r["early"], r["pass_row"]), ("charger-test", True, True, None))
+        r = kr.decode_transcap_status(base + struct.pack("<IHHBHB", 77, 0x8003, 10, 4, 11000, 2))
+        self.assertEqual((r["tool"], r["pass_row"], r["step"] & 0x7FFF), ("pd-spec", True, 3))
 
     def test_emarker(self):
         part0 = (bytes([1, 1, 0xAC, 0x05, 0x34, 0x12, 0x44, 0x33, 0x22, 0x11, 2, 3, 5, 50, 240, 0, 2])

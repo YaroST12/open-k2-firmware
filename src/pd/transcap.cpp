@@ -35,6 +35,8 @@ bool g_keep;
 std::uint32_t g_keep_run;
 std::uint16_t g_keep_step;
 std::uint32_t g_saved_seq;
+std::uint16_t g_seq;         // the last arm's tag seq (never 0 once armed); .bss, so it survives a release
+Tag g_tag;
 
 // In the debug ring beside the Black Box (empty until fs::rings_ready()).
 Store& store() {
@@ -62,6 +64,8 @@ void on_pd_event(std::uint8_t kind, std::uint16_t a, std::uint32_t b) {
     default: break;
     }
 }
+
+bool yield_unkept();
 
 void hold_release() {
     if (!g_held) return;
@@ -118,8 +122,11 @@ ArmResult arm(std::uint8_t step, std::uint16_t arg) {
     }
     if (fresh) {
         pdtrace::set_event_sink(on_pd_event);
+        mode_ram::set_yield(yield_unkept);
         g_held = true;
     }
+    if (++g_seq == 0) g_seq = 1;
+    g_tag = Tag{0, 0xFFFF, g_seq, arg, step, std::uint8_t(Tool::Remote)};
     g_rec.arm();
     g_pacer.reset(systick::micros());
     g_last_ts_us = 0;
@@ -143,6 +150,29 @@ void disarm_if_armed() {
 void release_unkept() {
     if (g_held && unkept_frozen(g_rec.state(), g_keep, g_saved_seq)) disarm();
 }
+
+namespace {
+// mode_ram's yield hook: another tenant wants the overlay; a capture nobody waits to write gives it up.
+bool yield_unkept() {
+    release_unkept();
+    return !g_held;
+}
+}  // namespace
+
+void label(Tool tool, std::uint32_t run_id, std::uint16_t step, std::uint8_t pos, std::uint16_t mv) {
+    if (!g_held) return;
+    g_tag.run_id = run_id;
+    g_tag.step = step;
+    g_tag.pos = pos;
+    g_tag.mv = mv;
+    g_tag.flags = std::uint8_t((g_tag.flags & ~kTagToolMask) | std::uint8_t(tool));
+}
+
+void tag_flags(std::uint8_t bits) {
+    if (g_held) g_tag.flags |= bits;
+}
+
+Tag tag() { return g_held ? g_tag : Tag{}; }
 
 bool trigger(Reason r) {
     return g_held && g_rec.trigger(systick::micros(), r);
@@ -201,9 +231,8 @@ void poll_once() {
 void persist_kept() {
     if (persist_due(g_keep, g_saved_seq, systick::millis() - g_frozen_ms, pdtrace::since_activity_ms(), kQuietMs,
                     kPersistMaxWaitMs, scratch::held())) {
-        const std::uint32_t seq = save_frozen(g_keep_run, g_keep_step);
-        g_keep = false;
-        if (seq != 0) hold_release();   // the flash holds it now; the overlay is free again
+        save_frozen(g_keep_run, g_keep_step);
+        g_keep = false;   // stored (or failed): the frozen copy stays readable until the next arm or another tenant's claim
     }
 }
 
@@ -240,6 +269,7 @@ Status status() {
     s.max_gap_us = g_max_gap_us;
     if (g_rec.state() == State::Post || g_rec.state() == State::Frozen) s.trigger_age_ms = (systick::micros() - g_rec.trigger_us()) / 1000;
     s.saved_seq = g_saved_seq;
+    s.tag = g_tag;
     return s;
 }
 

@@ -660,10 +660,18 @@ var K2Proto = (function () {
     return s + " s";
   }
 
+  // GET_PDOS: head, the PDO record when index < num_pdos, then (1.4 on) the tail: the Max PDP the PD Spec caps rules use (W), its source
+  // (sce = Source_Capabilities_Extended, derived = the largest SPR fixed PDO), the SCEDB EPR PDP and the raw Source_Capabilities header.
+  // Lengths 4 / 19 without the tail (older firmware: the tail keys are null), 9 / 24 with it.
+  var PDP_SOURCES = ["none", "sce", "derived"];
   function decodePdo(p) {
     need(p, 4, "pdo");
-    var head = { valid: !!p[0], spec_rev: name(SPEC_REVS, p[1]), num_pdos: p[2], index: p[3] };
-    if (p.length < 19) return { head: head, pdo: null };
+    var head = { valid: !!p[0], spec_rev: name(SPEC_REVS, p[1]), num_pdos: p[2], index: p[3], pdp_w: null, pdp_src: null, epr_pdp_w: null, raw_header: null };
+    var hasPdo = p[3] < p[2] && p.length >= 19, t = hasPdo ? 19 : 4;
+    if (p.length >= t + 5) {
+      head.pdp_w = p[t]; head.pdp_src = PDP_SOURCES[p[t + 1]] || String(p[t + 1]); head.epr_pdp_w = p[t + 2]; head.raw_header = p[t + 3] | (p[t + 4] << 8);
+    }
+    if (!hasPdo) return { head: head, pdo: null };
     var v = dv(p);
     return { head: head, pdo: { type: name(PDO_TYPES, p[4]), raw: v.getUint32(5, true), min_mv: v.getUint16(9, true),
              max_mv: v.getUint16(11, true), max_ma: v.getUint16(13, true), max_mw: v.getUint32(15, true) } };
@@ -1160,6 +1168,26 @@ var K2Proto = (function () {
       out.push(decodeCardSummary(raw));
     }
     return out;
+  };
+  // CARDS op 7 (1.4 on): the card's Deep block (report_card_deep.hpp: bits u16 then the stream; docs/site/r/deep.js decodes it),
+  // 48-byte chunks as op 5. null when the card has none or the firmware predates the op.
+  K2Remote.prototype.cardsDeep = async function (no) {
+    var raw = [], k = 0;
+    for (;;) {
+      var p;
+      try { p = (await this.link.call(CMD.CARDS, [7, no & 255, (no >> 8) & 255, k])).payload; }
+      catch (e) { if (e instanceof RemoteError) return k === 0 ? null : new Uint8Array(raw); throw e; }
+      need(p, 1, "cards deep");
+      if (p[0]) return k === 0 ? null : new Uint8Array(raw);
+      need(p, 2, "cards deep");
+      raw = raw.concat(Array.prototype.slice.call(p, 2));
+      if (raw.length >= 2) {
+        var nbits = raw[0] | (raw[1] << 8);
+        if (raw.length >= 2 + ((nbits + 7) >> 3)) return new Uint8Array(raw.slice(0, 2 + ((nbits + 7) >> 3)));
+      }
+      if (p.length - 2 < 48) return new Uint8Array(raw);
+      k++;
+    }
   };
   K2Remote.prototype.cardsSteps = async function (no) {
     var raw = [], k = 0;
@@ -2011,9 +2039,12 @@ var K2Proto = (function () {
                       family: pdSpecName(PDSPEC_FAMILIES, b[o + 4]), item: b[o + 5], items: b[o + 6], at_ms: rd32(b, o + 8),
                       old: words(o + 12), "new": words(o + 40) };
     }
+    // The fingerprint tail (pdspec::kFpBytes, 1.4 on): the charger's report_card fingerprint, the blob's last 4 bytes, after the
+    // trailer; an older blob ends without it (fp null).
+    var end = o + (caps_change ? 68 : 0), fp = version >= 3 && b.length >= end + 4 ? rd32(b, end) : null;
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
-    return { version: version, caps_change: caps_change, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
+    return { version: version, caps_change: caps_change, fp: fp, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
@@ -2113,6 +2144,50 @@ var K2Proto = (function () {
     }
     return c.a ? "PDO " + c.a : "the source";
   }
+  // TRANS_CAP (0x71). Status: 26 bytes, 38 with the tag (1.4 on): which capture it is (seq counts arms), whose (owner: remote, charger
+  // test with step = row index, PD Spec with step = TransRec index or 0x8000 | PassRec index), the PDO and set mV, frozen at the hold
+  // start, and early = kept for a failure that came after it froze (the curve ends before the failure). The stream is
+  // k2/pd/transcap_calc.hpp encode() (tools/transcap.py decodes it).
+  var TC_STATES = ["off", "armed", "post", "frozen"], TC_REASONS = ["none", "manual", "shutoff", "no-psrdy", "hardreset", "detach", "timeout", "voltage", "other"];
+  var TC_TOOLS = ["remote", "charger-test", "pd-spec", "3"];
+  function decodeTransCapStatus(p) {
+    need(p, 26, "transcap status");
+    var r = { state: TC_STATES[p[0]] || String(p[0]), reason: TC_REASONS[p[1]] || String(p[1]), fast: !!(p[2] & 1), keep: !!(p[2] & 2),
+              samples: u16(p, 3), markers: p[5], lost: rd32(p, 6), span_us: rd32(p, 10), max_gap_us: rd32(p, 14), trigger_age_ms: rd32(p, 18),
+              saved_seq: rd32(p, 22), run_id: null, step: null, seq: null, pos: null, mv: null, tool: null, hold: null, early: null, pass_row: null };
+    if (p.length >= 38) {
+      var fl = p[37], step = u16(p, 30);
+      r.run_id = rd32(p, 26); r.step = step; r.seq = u16(p, 32); r.pos = p[34]; r.mv = u16(p, 35);
+      r.tool = TC_TOOLS[fl & 3]; r.hold = !!(fl & 4); r.early = !!(fl & 8); r.pass_row = r.tool === "pd-spec" ? !!(step & 0x8000) : null;
+    }
+    return r;
+  }
+  K2Remote.prototype.transCapStatus = async function () { return decodeTransCapStatus((await this.link.call(CMD.TRANS_CAP, [0])).payload); };
+  // The stored captures, newest first: [{seq, run_id, step, reason}] (failed charger-test steps, at most 4).
+  K2Remote.prototype.transCapList = async function () {
+    var p = (await this.link.call(CMD.TRANS_CAP, [6])).payload;
+    need(p, 1, "transcap list"); need(p, 1 + 11 * p[0], "transcap list");
+    var out = [];
+    for (var i = 0; i < p[0]; i++) {
+      var o = 1 + 11 * i;
+      out.push({ seq: rd32(p, o), run_id: rd32(p, o + 4), step: u16(p, o + 8), reason: TC_REASONS[p[o + 10]] || String(p[o + 10]) });
+    }
+    return out;
+  };
+  // The encoded stream: the live frozen capture (seq undefined) or a stored one. 0 bytes ends it (the end, or a re-arm): a live read
+  // compares the status seq before and after and comes back with changed = true when the capture moved under it (discard the bytes).
+  K2Remote.prototype.transCapRead = async function (seq) {
+    var live = seq === undefined || seq === null, before = live ? await this.transCapStatus() : null, data = [];
+    for (;;) {
+      var off = data.length, req = live ? [5, off & 255, (off >> 8) & 255, (off >> 16) & 255, off >>> 24]
+        : [7, seq & 255, (seq >> 8) & 255, (seq >> 16) & 255, seq >>> 24, off & 255, (off >> 8) & 255, (off >> 16) & 255, off >>> 24];
+      var p = (await this.link.call(CMD.TRANS_CAP, req)).payload;
+      if (!p.length) break;
+      data = data.concat(Array.prototype.slice.call(p));
+    }
+    var after = live ? await this.transCapStatus() : null;
+    return { status: after || before, bytes: new Uint8Array(data), changed: live && before.seq !== after.seq };
+  };
   K2Remote.prototype.pdSpecStatus = async function () { return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, [0])).payload); };
   // Steps the charger through its levels, Hard Resets it and detaches it (no load, inside the PD rules): it needs `confirm`. full20 sweeps
   // the PPS 20 mV class over the whole APDO window (else three 10-step windows). A charger whose list differs from its
@@ -2819,7 +2894,7 @@ var K2Proto = (function () {
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
