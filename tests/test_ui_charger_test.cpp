@@ -7103,7 +7103,7 @@ static void test_oppo_test_results_line() {
 
 // The Xiaomi (SVID 0x2717) unit on the three hardware cases and a source without the SVID: a PD-only run on the list the source
 // re-announced after the chain (the sink's trace keeps the list from before it). K2_DUMP=dir writes dir/k2_mi_<case>_rot<r>.panel
-// (the Results grid, scrolled to the Xiaomi row) and k2_mi_<case>_steps / _detail (the row's Steps and its first mode's Detail).
+// (the Results grid, scrolled to the Xiaomi row) and k2_mi_<case>_steps / _toast (the row's Steps and its first mode's toast).
 struct MiCase { const char* name; std::array<uint32_t, 7> before, after; uint8_t n; bool svid, authed; uint8_t finish, modes; uint16_t cable_ma = 5000; };
 static const MiCase kMiCases[] = {
     {"bank", {0x0201912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC323C, 0xC1903228},
@@ -7215,14 +7215,13 @@ static void test_xiaomi_unit_scenes() {
             for (int k = 0; k < line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
             char name[48]; std::snprintf(name, sizeof name, "mi_%s_rot%u", c.name, unsigned(rot));
             dump_screen(name);
-            if (line >= 0) {   // the row's Steps and its first mode's Detail, every rotation
+            if (line >= 0) {   // the row's Steps and its first mode's toast, every rotation
                 press(ui, Button::Ok); ui.tick(t += 100); calm();
                 std::snprintf(name, sizeof name, "mi_%s_steps_rot%u", c.name, unsigned(rot)); dump_screen(name);
                 if (ui.charger_test_stage() == 7) {
                     if (ui.list_state().count > 1) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
                     press(ui, Button::Ok); ui.tick(t += 100); calm();
-                    std::snprintf(name, sizeof name, "mi_%s_detail_rot%u", c.name, unsigned(rot)); dump_screen(name);
-                    press(ui, Button::Back); ui.tick(t += 100); calm();
+                    std::snprintf(name, sizeof name, "mi_%s_toast_rot%u", c.name, unsigned(rot)); dump_screen(name);
                 }
                 press(ui, Button::Back); ui.tick(t += 100); calm();
             }

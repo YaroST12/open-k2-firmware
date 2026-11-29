@@ -334,9 +334,8 @@ voltage window and current range (`pack_ufcs_mode` / `ufcs_mode_of`, 9 + 9 + 7 +
 mode, so the fixed rows and a journal written before this change read as before). The Results and Running grids word a
 UFCS chip with the mode's top current, `5V 3A`, `12.5V 3.25A`, exactly like a PD fixed row, so the grid draws one bracket
 per run of equal current (a charger with 5-11 V 3 A and 5-20 V 3 A shows `5V 8V 11V` and `12.5V 20V` under one `3A` each; a
-mode at 4 A, the 44 W Baseus brick, shows `5V 5.5V 8.2V 11V` under `4A`). The Detail page of a UFCS step replaces its
-`Header` row with `Mode`: the whole mode, `5-20V 1-3A` (the top current only when the range would not fit the 16-cell
-value column). The Steps and Running name lines stay volts only. Report card format 6 carries the modes of the latest run
+mode at 4 A, the 44 W Baseus brick, shows `5V 5.5V 8.2V 11V` under `4A`). The whole mode, `5-20V 1-3A`, is in the card
+and the report (the K2 has no step Detail page since 1.4.0). The Steps and Running name lines stay volts only. Report card format 6 carries the modes of the latest run
 (`report_card::UfcsRange`, up to 4, in planner order: deduped, first appearance; a fifth mode is dropped): three bytes per
 mode at payload offset 178, bits 0..7 the low voltage and bits 8..16 the high voltage in 100 mV units (the low saturates at
 25.5 V), bits 17..23 the current in 50 mA units (saturates at 6.35 A); a slot with a high voltage of 0 is unused and ends the
@@ -492,12 +491,12 @@ rows and their evidence side table). Detection is by the SVID in the source's Di
   (`used_cable_ma`, a spoofed identity counts; above 5 A `over5_cable_ma`). A mode the cable cannot carry is a Skip, "cable
   limit" (`Reason::CableLimit`). A Light run lists the modes as "advertised" and asks none.
 - **Labels.** A mode is named by its power level, `step_label::mi_watts` (volts asked x current asked, whole watts): "Mi 55W"
-  (PPS 5-11 V 5 A at 11 V), "Mi 66W" (11 V 6 A), "Mi 120W" (20 V 6 A). The before -> after detail is the row's Detail page
-  ("Before" / "After") and the report text. The same rule lives in `tools/step_label.py` (`mi_watts`) and the web grid
+  (PPS 5-11 V 5 A at 11 V), "Mi 66W" (11 V 6 A), "Mi 120W" (20 V 6 A). The before -> after detail is in the card's Xiaomi section
+  and the report text; the step toast names the chain. The same rule lives in `tools/step_label.py` (`mi_watts`) and the web grid
   (`miWatts`).
 - **Results grid.** One "Xiaomi" row: one chip per unlocked mode ("55W"), no auth chip. With no mode, one "auth"
-  chip: passed (the chain finished, nothing changed) or struck as a skip (no SVID, no answer, stalled; the reason is on the Steps
-  and Detail pages and in the report text). While the chain waits, the pending "auth" chip.
+  chip: passed (the chain finished, nothing changed) or struck as a skip (no SVID, no answer, stalled; the reason is in the Steps
+  row's note and toast and in the report text). While the chain waits, the pending "auth" chip.
 - **Report card** (format 12): the card record carries no Xiaomi row; the card's extension block carries a **Xiaomi section** at
   its tail (`report_card_deep.hpp`: chain u5, n u3, then per mode before / after PDO, level, verdict, reason), on a card of any
   level, when the source listed the SVID (no section for "no SVID"). The device card shows it as a "Xiaomi" fact line
@@ -520,8 +519,8 @@ the pick that was made.
 1. **Tests** (stage 0). Four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`), then `Custom...`, then
    `Last results` once a run exists (six rows). The solid square (hollow when not picked) marks the preset matching the mask (on `Custom...` when the
    mask matches no preset). OK on a preset selects it and goes to Cable; each preset carries a
-   note on the focused row: `All tests` = "Everything, QC Class B 20V too", `PD only` = "PD fixed, PPS, EPR, Xiaomi", `Legacy only` =
-   "D+/D-: vendor modes + QC/UFCS" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo"). Steps are
+   note on the focused row: `All tests` = "PD, QC, UFCS, vendor modes", `PD only` = "PD fixed, PPS, EPR, Xiaomi", `Legacy only` =
+   "QC, UFCS, vendor modes" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo"). Steps are
    named by one label, `<protocol> <V> <A>` (`PPS 20V 5A`,
    `PPS 11→8V`, `QC3 12V`, `Mi 55W`), the same on rows, details, chips, summary and report card text. `Custom...` opens the per-family list (stage 14,
    "Custom tests": the six families in run order with `ON` / `OFF` / `PART` counts: `Huawei / Honor` (FCP, SCP),

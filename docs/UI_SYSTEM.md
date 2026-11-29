@@ -734,9 +734,8 @@ both mappings by `static_assert`).
 | armed | `Press again to start` |
 | alert | `Direct plug is the sure way` |
 | running | none on screen; the remote view's message keeps `FCP: step 1 of 3` |
-| results | `FCP: 1 pass, 1 fail` |
-| steps | `25 steps, 5 failed`; a PD grid row's page `PPS: 3 pass, 1 caution` (the row's name, then every non-zero count that fits the 27 cells; a skip or listed count that does not fit is left off, a pass, fail or caution count that would not fit sends the name away) |
-| detail | `Kept until the next start` |
+| results | none (the counts are the page's); `Card not saved: storage off` / `Card waits: storage full` |
+| steps | as results; OK on a row raises the step's toast (`7.14V in 6.78-7.50V`, `Not run: no VCONN from source`) |
 
 ### 6.2 Strip vocabulary (`label_violation`, `kOkVerbs`)
 
@@ -757,7 +756,7 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 
 - **Row text.** A name. Sentence case. No verb unless the row is an action (`Start anyway`).
 - **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. It says what the row means or why it is in
-  its state: `Everything, QC Class B 20V too`, `FAIL: timeout`.
+  its state: `PD, QC, UFCS, vendor modes`, `Fail: timeout`.
 - **Tail.** A number with no label when the column is obvious (`15`), else a value (`5.0V`), else a short word.
 - **Upper case** only for the alert word, the verdict word, the action verb and pills.
 - **Ports** are "top port" and "bottom port".

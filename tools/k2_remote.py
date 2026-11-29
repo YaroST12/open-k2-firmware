@@ -2142,7 +2142,7 @@ def charger_sweep_depth(link, depth=None):
     else:
         idx = SWEEP_DEPTHS.index(str(depth)) if str(depth) in SWEEP_DEPTHS else int(depth)
         p = link.call(CMD_CHARGER_SWEEP_DEPTH, bytes([idx])).payload
-    _need(p, 1, "charger sweep depth")
+    _need(p, 1, "charger sweep resolution")
     return SWEEP_DEPTHS[p[0]] if p[0] < len(SWEEP_DEPTHS) else str(p[0])
 
 
