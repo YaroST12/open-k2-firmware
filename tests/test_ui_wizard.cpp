@@ -54,7 +54,8 @@ static void test_pages() {
     press(ui, Button::Ok); settle(ui);                // START: the confirm window opens on Review (no dialog)
     CHECK_EQ(ui.charger_test_stage(), 4); dump("5b_confirm");
     press(ui, Button::Ok);                            // the confirming press
-    for (int i = 0; i < 4000 && ui.charger_test_busy(); ++i) { ui.tick(g_t += 100); if (i == 20) dump("6_running"); }
+    // The picked identity's Ra detaches the attached source: START holds the Rd off 1500 ms (the Waiting stage, 13) before the run begins.
+    for (int i = 0; i < 4000 && (ui.charger_test_busy() || ui.charger_test_stage() == 13); ++i) { ui.tick(g_t += 100); if (i == 40) dump("6_running"); }
     settle(ui);
     CHECK_EQ(ui.charger_test_stage(), 6);
     dump("7_results");
