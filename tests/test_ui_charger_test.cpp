@@ -7493,6 +7493,29 @@ static void test_start_does_not_warn_without_a_known_charger() {
     CHECK_EQ(ui.charger_test_busy(), true);
 }
 
+// The warning's longest line (an APDO shrinking: the pair does not fit, the new one stands alone, "+N" after it) in all four rotations.
+static void test_start_warning_worst_text() {
+    fixture(); stub_cards_reset(); known_charger();
+    const auto apdo = [](unsigned ma) { g_stub.caps.num_pdos = 3; g_stub.caps.pdos[0] = pd::decode_pdo((100u << 10) | 300);
+        g_stub.caps.pdos[1] = pd::decode_pdo(0xC0000000u | (210u << 17) | (33u << 8) | (ma / 50));
+        g_stub.caps.pdos[2] = pd::decode_pdo(0xC0000000u | (110u << 17) | (33u << 8) | (ma / 50)); };
+    apdo(3000);
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = run_to_end(ui, 1500);
+    apdo(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    ui.tick(t + 100); settle(ui, t + 100);
+    dump_screen("list_warn_apdo");
+    for (int rot = 1; rot < 4; rot++) {
+        ui.set_rotation(uint8_t(rot), t + 110); settle(ui, t + 110);
+        char nm[24]; std::snprintf(nm, sizeof nm, "list_warn_apdo_rot%d", rot);
+        dump_screen(nm);
+    }
+    ui.set_rotation(0, t + 120); settle(ui, t + 120);
+}
+
 // A spoofed cable is its own entry: the plain cable's last list is not the one to compare against.
 static void test_start_compares_within_one_cable_class() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
@@ -7697,6 +7720,6 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 67);
     }
     test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
-    test_start_compares_within_one_cable_class();
+    test_start_compares_within_one_cable_class(); test_start_warning_worst_text();
     return test_report("test_ui_charger_test");
 }

@@ -157,8 +157,37 @@ static void test_warn_lines() {
     CHECK_EQ(warn_text(list({fixed(5000, 3000), fixed(20000, 3000)}, 100000), list({fixed(5000, 3000), fixed(20000, 2250)}, 100000), true).size() <= rc::kWarnChars, 1);
 }
 
+// The worst case of both lines, every PDO kind against every other: each fits kWarnChars (a 64 B buffer, so a cut cannot hide), with the
+// largest powers (3 digits) and a "+N" of two digits. The pages draw these at 8 px a character into the 208 px body (static_assert there).
+static void test_warn_lines_fit_in_the_worst_case() {
+    const std::uint32_t kinds[] = {
+        fixed(5000, 3000), fixed(20000, 2250), fixed(51000, 10200), fixed(5000, 10), 0x40000000u | 0x3FFu << 20 | 0x3FFu,   // fixed, battery
+        0x80000000u | 0x3FFu << 20 | 0x3FFu << 10 | 0x3FFu,                                                              // variable
+        pps(3300, 21000, 3000), pps(10000, 25500, 5000), pps(15500, 25500, 2250), avs(3250, 3250), avs(5000, 5000),
+        epr(15000, 28000, 140), epr(15500, 51100, 240), epr(10000, 48000, 255), 0};
+    const std::uint16_t ws[] = {0, 5, 45, 100, 240, 523, 999};
+    unsigned worst_pair = 0, worst_head = 0;
+    for (auto la : kinds)
+        for (auto lb : kinds)
+            for (unsigned more : {0u, 1u, 9u, 10u})
+                for (auto wl : ws)
+                    for (auto wn : ws) {
+                        rc::ListWarn w;
+                        w.last_pdo = la; w.now_pdo = lb; w.more = std::uint8_t(more); w.last_w = wl; w.now_w = wn;
+                        char p[64], h[64];
+                        const std::size_t np = rc::warn_pair(w, p, sizeof p), nh = rc::warn_head(w, h, sizeof h);
+                        CHECK_EQ(np <= rc::kWarnChars, 1);
+                        CHECK_EQ(nh <= rc::kWarnChars, 1);
+                        CHECK_EQ(strlen(p), np);
+                        worst_pair = std::max<unsigned>(worst_pair, unsigned(np)); worst_head = std::max<unsigned>(worst_head, unsigned(nh));
+                    }
+    std::printf("[warn] longest pair line %u, longest head line %u of %u chars\n", worst_pair, worst_head, unsigned(rc::kWarnChars));
+    CHECK_EQ(worst_head, 24u);   // "523W now, 999W last time" is the worst head
+}
+
 int main() {
     test_warn_lines();
+    test_warn_lines_fit_in_the_worst_case();
     test_normalise_masks_flags_and_clamps_current();
     test_cable_alone_is_the_same_list_power_sharing_is_not();
     test_cable_class();
