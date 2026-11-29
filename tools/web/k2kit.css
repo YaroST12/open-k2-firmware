@@ -308,6 +308,7 @@
 .k-it .k-nm { }
 .k-sq.k-none { box-shadow: none; }
 .k-it-note { padding: 0 10px 6px 30px; margin-top: -2px; font-size: 12px; color: var(--k-dim); background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); white-space: nowrap; }
+.k-hint.k-warn { color: var(--k-caution); }
 .k-hint { min-height: 24px; display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--k-dim); white-space: nowrap; }
 .k-tx { background: var(--k-surface); color: var(--k-ink); font: 12px/1.45 var(--k-font); padding: 8px 10px; white-space: pre; overflow: auto; border-top: 1px solid var(--k-rule); margin: 0; }
 .k-trend { display: block; width: 100%; }

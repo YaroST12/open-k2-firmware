@@ -2682,5 +2682,86 @@ class LeaseCommand(unittest.TestCase):
         self.assertIn("expired", idle)
 
 
+class SettingsCommand(unittest.TestCase):
+    """CMD_SETTINGS (0x38): every K2 Settings row read and written by its fixed id (k2/ui/settings_wire.hpp)."""
+
+    @staticmethod
+    def reply(values, usb_now=1, build=7):
+        p = bytes([len(values), build, usb_now])
+        for v in values:
+            p += v.to_bytes(2, "little")
+        return p
+
+    VALUES = [9, 0, 1, 1, 2, 0, 2, 0, 3, 4, 1, 2, 0, 80, 60, 300]
+
+    def link(self, sent, status=0):
+        outer = self
+
+        class Link:
+            def call(self, cmd, payload=b""):
+                sent.append((cmd, bytes(payload)))
+                vals = list(outer.VALUES)
+                if payload and payload[0] == 1:
+                    vals[payload[1]] = int.from_bytes(payload[2:4], "little")
+                if status:
+                    raise kr.RemoteError(status, cmd)
+                return kr.parse_response(rsp(cmd, 1, 0, outer.reply(vals)))
+        return Link()
+
+    def test_read_all_names_every_row_in_the_k2_words(self):
+        sent = []
+        a = kr.build_parser().parse_args(["settings"])
+        r = kr.COMMANDS["settings"](self.link(sent), a)
+        self.assertEqual(sent, [(kr.CMD_SETTINGS, b"")])
+        t = {x["key"]: x["text"] for x in r["settings"]}
+        self.assertEqual(t["usb_link"], "HID+WebUSB")
+        self.assertEqual(t["test_level"], "Deep")
+        self.assertEqual(t["sweep_resolution"], "20mV")
+        self.assertEqual(t["long_back"], "Ripple")
+        self.assertEqual(t["home_box_1"], "PD Req")
+        self.assertEqual(t["brightness"], "80%")
+        self.assertEqual(t["dim_after"], "60 s")
+        self.assertEqual(t["screen_off"], "5 min")
+        self.assertEqual(r["usb_now"], "HID")
+        out = kr.render("settings", r)
+        self.assertIn("Sweep resolution", out)
+        self.assertIn("replug to apply", out)
+
+    def test_set_by_word_or_number(self):
+        sent = []
+        a = kr.build_parser().parse_args(["settings", "set", "test_level", "light"])
+        r = kr.COMMANDS["settings"](self.link(sent), a)
+        self.assertEqual(sent[0], (kr.CMD_SETTINGS, bytes([1, 6, 1, 0, 0])))
+        self.assertEqual(r["set"]["text"], "Light")
+        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "WebUSB+Drive", "--confirm"])
+        kr.COMMANDS["settings"](self.link(sent), a)
+        self.assertEqual(sent[1], (kr.CMD_SETTINGS, bytes([1, 0, 10, 0, 1])))
+        a = kr.build_parser().parse_args(["settings", "set", "screen_off", "1800"])
+        kr.COMMANDS["settings"](self.link(sent), a)
+        self.assertEqual(sent[2], (kr.CMD_SETTINGS, bytes([1, 15]) + (1800).to_bytes(2, "little") + b"\x00"))
+        with self.assertRaises(kr.FrameError):
+            kr.COMMANDS["settings"](self.link(sent), kr.build_parser().parse_args(["settings", "set", "smoothing", "fast"]))
+
+    def test_get_one_row(self):
+        a = kr.build_parser().parse_args(["settings", "get", "wake_port"])
+        r = kr.COMMANDS["settings"](self.link([]), a)
+        self.assertEqual((r["key"], r["text"]), ("wake_port", "Off"))
+
+    def test_usb_guard_refusal_says_to_confirm(self):
+        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "Drive"])
+        with self.assertRaises(kr.RemoteError) as e:
+            kr.COMMANDS["settings"](self.link([], status=kr.STATUS_NEED_CONFIRM), a)
+        self.assertIn("--confirm", str(e.exception))
+        self.assertIn("drops the function", str(e.exception))
+
+    def test_link_reset_action_reports_the_result(self):
+        class Link:
+            timeout_s = 1.0
+            def call(self, cmd, payload=b""):
+                return kr.parse_response(rsp(cmd, 1, 0, bytes([1])))
+        a = kr.build_parser().parse_args(["action", "link-reset", "--confirm"])
+        self.assertEqual(kr.COMMANDS["action"](Link(), a), {"action": "link-reset", "result": "resetting link (Hard Reset)"})
+
+
 if __name__ == "__main__":
     unittest.main()

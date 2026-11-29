@@ -61,6 +61,32 @@
       return clone(F.power);
     };
     R.chargerSweepDepth = async function () { return "phone"; };
+    // SETTINGS (0x38) through the page's own decoder: worst-case tails (the longest USB mode, saved but not yet replugged), and a
+    // USB mode without HID answers NEED_CONFIRM until the confirm flag, as the firmware does for a WebHID session.
+    F.settings = [10, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800];
+    var setReply = function () {
+      var b = [F.settings.length, F.setBuild === undefined ? 7 : F.setBuild, 9];
+      F.settings.forEach(function (v) { b.push(v & 255, v >> 8); });
+      return P.decodeSettings(Uint8Array.from(b));
+    };
+    R.settings = async function () { return setReply(); };
+    R.settingsSet = async function (key, v, o) {
+      var bytes = P.settingsSetBytes(key, v, o && o.confirm);
+      F.sent.push({ call: "settingsSet", key: key, value: v, confirm: !!(o && o.confirm) });
+      if (F.setBusyOnce) { F.setBusyOnce = false; throw new P.RemoteError(P.STATUS.BUSY, P.CMD.SETTINGS); }
+      if (key === "usb_link" && !(v & 1) && !(o && o.confirm)) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.SETTINGS);
+      F.settings[bytes[1]] = v;
+      if (key === "brightness") F.power = Object.assign(F.power || {}, { brightness: v });
+      return setReply();
+    };
+    R.linkReset = async function (confirm) { F.sent.push({ call: "linkReset", confirm: !!confirm }); return "resetting link (Hard Reset)"; };
+    R.bootInfo = async function () {
+      return P.parseBootInfo("K2B1 fw=1.4.0-9999-489244e0 g=489244e0-dirty p=1 t=99999 vb=36000 c1=3300 c2=3300 pl=0 m=app k=0 pa=ff rf=ff w=1 pin=0,0,0,0 mk=-");
+    };
+    R.stateDiag = async function () {
+      return { fusb_id: 0x91, pd_rx: 4294967295, usb_resets: 99999, usb_isrs: 4294967295, log_sent: 4294967295, log_dropped: 4294967295,
+               poll_gap_max_ms: 99999, usb_configured: true, i2c: { nacks: 65535, stretch_timeouts: 65535 }, vconn_fault: "over-current" };
+    };
     R.lease = async function () { return { armed: true, left_s: 600, length_s: 600, ended: "none" }; };
     F.spec = Object.assign(F.spec, { state: "finished", blob_len: 64 });
     R.pdSpecRead = async function () {

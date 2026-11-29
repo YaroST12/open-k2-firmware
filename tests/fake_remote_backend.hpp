@@ -88,6 +88,15 @@ struct Fake {
     IdentitySnapshot identity() { calls++; return id; }
     bool last_confirm = false;
     Status action(uint8_t id, bool confirm) { calls++; last_action = id; last_confirm = confirm; return Status::Ok; }
+    uint8_t link_reset_answer = 0; int link_resets = 0;   // ACTION 8: what link_reset() answers (Ui::LinkResetResult)
+    uint8_t link_reset(bool confirm) { calls++; link_resets++; last_confirm = confirm; return link_reset_answer; }
+    k2::setwire::Values set_values{}; int settings_writes = 0; uint8_t set_id = 0xFF; uint16_t set_value = 0; Status set_status = Status::Ok;
+    k2::setwire::Values settings() { calls++; return set_values; }
+    Status settings_write(uint8_t id, uint16_t v, bool confirm) {
+        calls++; settings_writes++; set_id = id; set_value = v; last_confirm = confirm;
+        if (set_status == Status::Ok) set_values.v[id] = v;
+        return set_status;
+    }
     Status set_page(uint8_t p) { calls++; last_page = p; return page_status; }
     void reboot() { calls++; reboots++; }
     int dfus = 0;

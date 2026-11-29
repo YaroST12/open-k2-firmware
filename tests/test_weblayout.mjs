@@ -144,9 +144,34 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     await page.eval("document.querySelector('[data-item=\"tool:cards\"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
     await page.until("/Charger results/.test(document.querySelector('#b-tools .k-stk:last-child').textContent) && document.querySelectorAll('#b-tools .k-cnt-c').length === 3", 4000, "the cards tally");
     await page.eval("location.hash = '#settings'");
-    await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /phone/.test(" + t("b-settings") + ")", 8000, "settings tails");
+    await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /Phone/.test(" + t("b-settings") + ") && /WebUSB\\+Drive, replug/.test(" + t("set-list") + ")", 8000, "settings tails");
     await page.eval("document.querySelector('[data-seg=\"bright:50\"]').click()");
     await page.until("document.querySelector('[data-seg=\"bright:50\"]').getAttribute('aria-pressed') === 'true' && /Brightness 50%/.test(" + t("k-foot") + ")", 4000, "a brightness write");
+    // every K2 row is on the list; a pick writes the saved setting through SETTINGS
+    for (const k of ["usb_link", "autorotate", "rotate_buttons", "screenshot", "smoothing", "wake_port", "test_level", "legacy_units", "sweep_resolution", "long_back", "home_boxes", "display", "state", "boot"])
+      assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:" + k + "\"]')"), true, "row " + k);
+    await page.eval("document.querySelector('[data-item=\"set:test_level\"]').click()");
+    await page.until("!!document.querySelector('[data-item=\"pick:sw:test_level:2\"]')", 4000, "the Test level picker");
+    await page.eval("document.querySelector('[data-item=\"pick:sw:test_level:2\"]').click()");
+    await page.until("/Test level Deep saved/.test(" + t("k-foot") + ")", 4000, "a Test level write");
+    // USB Link: a mode that drops the page's HID link arms first (NEED_CONFIRM), the second press saves with confirm
+    await page.eval("document.querySelector('[data-item=\"set:usb_link\"]').click()");
+    await page.until("!!document.querySelector('[data-item=\"pick:sw:usb_link:8\"]')", 4000, "the USB Link picker");
+    await page.eval("document.querySelector('[data-item=\"pick:sw:usb_link:8\"]').click()");
+    await page.until("/Press again to save/.test(" + t("set-det") + ")", 4000, "the USB Link warning");
+    assert.equal(await page.eval("__fake.settings[0]"), 10, "the first press stores nothing");
+    await page.eval("document.querySelector('[data-item=\"pick:sw:usb_link:8\"]').click()");
+    await page.until("__fake.settings[0] === 8 && /Replug to apply/.test(" + t("k-foot") + ")", 4000, "the confirmed USB Link write");
+    assert.deepEqual(await page.eval("__fake.sent.filter(function(s){return s.key==='usb_link';}).map(function(s){return s.confirm;})"), [false, true]);
+    await page.eval("document.querySelector('[data-item=\"set:boot\"]').click()");
+    await page.until("/489244e0-dirty/.test(" + t("set-det") + ")", 4000, "Boot info");
+    // Reset & re-read: two presses on the Charger action list, confirm sent
+    await page.eval("location.hash = '#charger'");
+    await page.until("!!document.querySelector('#chg-acts [data-act=\"resetlink\"]')", 4000, "the Reset & re-read cell");
+    await page.eval("document.querySelector('#chg-acts [data-act=\"resetlink\"]').click()");
+    assert.equal(await page.eval("__fake.sent.filter(function(s){return s.call==='linkReset';}).length"), 0, "the first press only arms");
+    await page.eval("document.querySelector('#chg-acts [data-act=\"resetlink\"]').click()");
+    await page.until("__fake.sent.some(function(s){return s.call==='linkReset' && s.confirm;}) && /Resetting the link/.test(" + t("k-foot") + ")", 4000, "Reset & re-read");
     await page.eval("location.hash = '#k2'");
     await page.until("document.querySelectorAll('#k2-bars .k-pbr').length === 3 && /Q6.03/.test(" + t("k2-info") + ")", 8000, "K2 memory bars and hardware");
     assert.deepEqual([...page.errors], []);

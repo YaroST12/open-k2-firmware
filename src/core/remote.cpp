@@ -7,6 +7,7 @@
 #include "k2/battery/battery_hw.hpp"
 #include "k2/ui/capture.hpp"
 #include "k2/ui/uiprefs.hpp"
+#include "k2/ui/settings_set.hpp"
 #include <algorithm>
 #include <array>
 #include <span>
@@ -558,6 +559,22 @@ remote::Status Remote::action(uint8_t id, bool confirm) {
     // A declined run (a charger test or an FC release owns the ports, a negotiation is in flight) is Busy with no
     // payload; NeedConfirm is only the confirm check above.
     return remote::action_start_status(ui_.run_action(static_cast<Action>(id), systick::millis(), confirm));
+}
+
+static_assert(static_cast<uint8_t>(Ui::LinkResetResult::NeedConfirm) == remote::kLinkResetNeedConfirm);
+uint8_t Remote::link_reset(bool confirm) {   // the K2 row's call; the page's own toast is the host's to show
+    return static_cast<uint8_t>(ui_.link_reset(confirm, systick::millis()));   // Ui::link_reset logs what it sent
+}
+
+setwire::Values Remote::settings() { return settings::read(ui_); }
+
+remote::Status Remote::settings_write(uint8_t id, uint16_t v, bool confirm) {
+    switch (settings::write(ui_, static_cast<setwire::Id>(id), v, confirm, usb::reply_route() == usb::Route::Vendor)) {
+    case settings::WriteErr::Ok: return remote::Status::Ok;
+    case settings::WriteErr::NeedConfirm: return remote::Status::NeedConfirm;
+    case settings::WriteErr::BadArg: return remote::Status::BadArg;
+    default: return remote::Status::Busy;   // a run owns the ports, or flash refused the write
+    }
 }
 
 remote::IdentifyResult Remote::identify_device(uint8_t op) {

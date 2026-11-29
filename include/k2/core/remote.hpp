@@ -73,6 +73,9 @@ public:
     remote::EmarkerSnapshot emarker();
     remote::IdentitySnapshot identity();
     remote::Status action(uint8_t id, bool confirm);
+    uint8_t link_reset(bool confirm);   // ACTION 8: the place pages' Reset & re-read (Ui::link_reset) -> Ui::LinkResetResult
+    setwire::Values settings();         // 0x38: every Settings row (k2/ui/settings_set.hpp)
+    remote::Status settings_write(uint8_t id, uint16_t v, bool confirm);   // 0x38 write; the request's route picks the USB guard
     remote::Status set_page(uint8_t page);
     void reboot();
     void dfu_enter(uint8_t reset_mode);   // DFU_ENTER confirmed: poll() returns Dfu after the response

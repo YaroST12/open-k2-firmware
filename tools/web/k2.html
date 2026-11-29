@@ -320,6 +320,7 @@
 .k-it .k-nm { }
 .k-sq.k-none { box-shadow: none; }
 .k-it-note { padding: 0 10px 6px 30px; margin-top: -2px; font-size: 12px; color: var(--k-dim); background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); white-space: nowrap; }
+.k-hint.k-warn { color: var(--k-caution); }
 .k-hint { min-height: 24px; display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--k-dim); white-space: nowrap; }
 .k-tx { background: var(--k-surface); color: var(--k-ink); font: 12px/1.45 var(--k-font); padding: 8px 10px; white-space: pre; overflow: auto; border-top: 1px solid var(--k-rule); margin: 0; }
 .k-trend { display: block; width: 100%; }
@@ -757,7 +758,7 @@ var K2Proto = (function () {
   var FACTORY_WIPE_MAGIC = [0x57, 0x49, 0x50, 0x45];   // "WIPE", u32 0x45504957 little endian (kFactoryWipeMagic)
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
-              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
+              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
               STORE: 0x60,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
@@ -767,7 +768,7 @@ var K2Proto = (function () {
   var BUTTONS = { back: 0, minus: 1, ok: 2, plus: 3 };
   // fc-scan raises the output above 5 V: the firmware refuses it (NEED_CONFIRM) unless action() is given confirm = true.
   var ACTIONS = { "pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
-                  "twin-save": 7 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
+                  "twin-save": 7, "link-reset": 8 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
   // include/k2/pd/pd_sink.hpp and include/k2/pd/pd_identify.hpp enums, in order
   var PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
                  "inline: a live sink is attached", "busy", "PDO advertises no current"];
@@ -1506,6 +1507,81 @@ var K2Proto = (function () {
     if (o.wake !== undefined) { mask |= 64; body.push(o.wake ? 1 : 0); }
     return mask ? [mask].concat(body) : [];
   }
+  // SETTINGS (0x38): every K2 Settings row by id (k2/ui/settings_wire.hpp; the same table as tools/k2_remote.py SETTINGS).
+  // Read: [] -> n, build, usb_now, then n values u16 LE in id order. Write: [1, id, value u16 LE, flags]; flags bit 0 =
+  // confirm (a USB mode that drops the function this session talks over answers NEED_CONFIRM without it).
+  var SETTINGS_USB_MODES = [[0, "off"], [1, "HID"], [2, "Drive"], [3, "HID+Drive"], [5, "HID+Net"], [8, "WebUSB"],
+                            [10, "WebUSB+Drive"], [9, "HID+WebUSB"]];
+  var SET_ONOFF = ["Off", "On"], SET_HOME_BOXES = ["Rotating", "PD Req", "Energy", "Drop", "E-Marker", "CC1/2", "D+/D-", "Battery", "Load R", "Off"];
+  var SETTINGS = [
+    { key: "usb_link", label: "USB Link", kind: "usb", min: 0, max: 15, choices: SETTINGS_USB_MODES },
+    { key: "autorotate", label: "Autorotate", kind: "pick", min: 0, max: 4,
+      choices: ["Auto", "Manual 0 deg", "Manual 90 deg", "Manual 180 deg", "Manual 270 deg"] },
+    { key: "rotate_buttons", label: "Rotate buttons", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "smoothing", label: "Smoothing", kind: "pick", min: 0, max: 3, choices: ["Off", "Low", "Medium", "High"] },
+    { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
+    { key: "legacy_units", label: "Huawei/Samsung", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "sweep_resolution", label: "Sweep resolution", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
+    { key: "long_back", label: "Long Back", kind: "pick", min: 0, max: 9,
+      choices: ["Home", "Lines", "Numbers", "Graphs", "Ripple", "Link", "Tools", "Battery", "Log", "K2"] },
+    { key: "home_box_1", label: "Home box 1", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },
+    { key: "home_box_2", label: "Home box 2", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },
+    { key: "home_box_3", label: "Home box 3", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },
+    { key: "brightness", label: "Brightness", kind: "range", min: 10, max: 100, choices: null },
+    { key: "dim_after", label: "Dim after", kind: "list", min: 0, max: 300,
+      choices: [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]] },
+    { key: "screen_off", label: "Screen off", kind: "list", min: 0, max: 1800,
+      choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] }
+  ];
+  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4 };
+  // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
+  var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
+                            "busy, retry", "no active link"];
+  function settingText(s, v) {
+    if (s.kind === "toggle" || s.kind === "pick") return v < s.choices.length ? s.choices[v] : String(v);
+    if (s.kind === "list" || s.kind === "usb") {
+      for (var i = 0; i < s.choices.length; i++) if (s.choices[i][0] === v) return s.choices[i][1];
+      return s.kind === "list" ? v + " s" : "0x" + v.toString(16).toUpperCase();
+    }
+    return v + "%";
+  }
+  // The values a row accepts, as [value, words] pairs (a range row lists none).
+  function settingChoices(s) {
+    if (s.kind === "toggle" || s.kind === "pick") return s.choices.map(function (w, i) { return [i, w]; });
+    return s.choices ? s.choices.slice() : [];
+  }
+  function decodeSettings(p) {
+    need(p, 3, "settings");
+    var n = p[0], build = p[1];
+    need(p, 3 + 2 * n, "settings");
+    var rows = [];
+    for (var i = 0; i < n && i < SETTINGS.length; i++) {
+      var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
+      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
+                  present: s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot) });
+    }
+    return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
+             build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
+                      webusb: !!(build & SETTINGS_BUILD.webusb) } };
+  }
+  function settingsSetBytes(key, value, confirm) {
+    var i = -1;
+    for (var k = 0; k < SETTINGS.length; k++) if (SETTINGS[k].key === key) i = k;
+    if (i < 0) throw new RangeError("unknown setting " + key);
+    var s = SETTINGS[i], v = Number(value);
+    if (!(v >= s.min && v <= s.max) || Math.floor(v) !== v) throw new RangeError(key + " takes " + s.min + ".." + s.max);
+    return [1, i, v & 255, v >> 8, confirm ? 1 : 0];
+  }
+  // The K2B1 boot-info line (k2/core/bootinfo.hpp) as key=value fields, plus the raw text.
+  function parseBootInfo(text) {
+    var toks = String(text).trim().split(/\s+/), f = {};
+    if (toks[0] !== "K2B1") throw new FrameError("not a K2B1 boot-info line");
+    toks.slice(1).forEach(function (t) { var e = t.indexOf("="); if (e > 0) f[t.slice(0, e)] = t.slice(e + 1); });
+    return { text: text, fields: f, fw: f.fw, git: f.g, t_ms: Number(f.t), vbus_mv: Number(f.vb), mode: f.m,
+             reset_flags: f.rf !== undefined ? parseInt(f.rf, 16) : null, warm: f.w === "1" };
+  }
   // The rows the K2's Memory page shows, with the same labels, units and levels (k2/core/memstat.hpp row_text / row_level).
   function kb1(b) { var t = Math.floor((b * 10 + 512) / 1024); return Math.floor(t / 10) + "." + (t % 10); }
   function memoryView(m) {
@@ -2190,6 +2266,33 @@ var K2Proto = (function () {
     await this.link.call(CMD.ACTION, confirm ? [a, 1] : [a], { timeoutMs: ACTION_TIMEOUT_MS });   // an e-marker scan blocks the firmware
   };
 
+  // Every K2 Settings row (decodeSettings). settingsSet writes one row the way the K2's Settings page does and resolves
+  // the rows read back; NEED_CONFIRM (a USB mode that drops this session's transport) throws unless o.confirm.
+  K2Remote.prototype.settings = async function () { return decodeSettings((await this.link.call(CMD.SETTINGS)).payload); };
+  K2Remote.prototype.settingsSet = async function (key, value, o) {
+    return decodeSettings((await this.link.call(CMD.SETTINGS, settingsSetBytes(key, value, o && o.confirm))).payload);
+  };
+  // Reset & re-read (ACTION 8): a live charger link gets a Hard Reset, so the firmware wants confirm; resolves the result word.
+  K2Remote.prototype.linkReset = async function (confirm) {
+    var p = (await this.link.call(CMD.ACTION, confirm ? [8, 1] : [8], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
+    return p.length ? name(LINK_RESET_RESULTS, p[0]) : "rescanning";
+  };
+  // BOOT_INFO (0x35) part 0: the K2B1 text, 48 bytes a request.
+  K2Remote.prototype.bootInfo = async function () {
+    var off = 0, total = null, text = "";
+    while (total === null || off < total) {
+      var p = (await this.link.call(CMD.BOOT_INFO, [0, off & 255, off >> 8])).payload;
+      need(p, 6, "boot info");
+      var n = p[5];
+      need(p, 6 + n, "boot info");
+      if (p[0] !== 0 || u16(p, 1) !== off) throw new FrameError("boot info: reply for a different window");
+      total = u16(p, 3);
+      for (var i = 0; i < n; i++) text += String.fromCharCode(p[6 + i]);
+      off += n;
+      if (!n) break;
+    }
+    return parseBootInfo(text);
+  };
   K2Remote.prototype.setPage = async function (n) { await this.link.call(CMD.SET_PAGE, [n]); };
   K2Remote.prototype.debugPdos = async function (n) { await this.link.call(CMD.DEBUG_PDOS, [n]); };
   K2Remote.prototype.reboot = async function () { await this.link.call(CMD.REBOOT); };
@@ -3661,7 +3764,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
@@ -5729,7 +5832,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
              ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null,
              spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, ren: { saved: null, card: null },
              learn: null, learnSweep: false, unmatched: null, cr: null,
-             match: null, matchOk: null, session: null, sessOk: null, power: null, depth: null };
+             match: null, matchOk: null, session: null, sessOk: null, power: null, settings: null, setOk: null, setArm: null, diag: null, boot: null, bootOk: null };
   }
   var K = kitNew();
   function kitReset() { K = kitNew(); kitCache = {}; }
@@ -5870,6 +5973,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       run: async function () { K.cr = await S.k2.cableR("reset"); return "Reading reset."; } },
     rescan: { arm: false, escalate: true, what: function () { return "rescan the source (an inline link can drop charging)"; },
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
+    resetlink: { arm: true, what: function () { return "reset the link and re-read (Hard Reset: charging stops briefly)"; },
+      run: async function () {
+        var r = await S.k2.linkReset(true);
+        if (r === "busy, retry") throw new RangeError("Busy. Try again.");
+        if (r === "no active link") throw new RangeError("No active link to reset.");
+        if (r === "power the K2 via its USB port") throw new RangeError("Self-powered: power the K2 via its USB port first.");
+        await refreshPdos();
+        return r === "rescanning" ? "Rescanning." : "Resetting the link. Re-reading.";
+      } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
       run: async function () { await refreshPdos(); return "Offers read."; } },
     energyreset: { arm: true, what: function () { return "clear the energy counter"; },
@@ -6181,7 +6293,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   var POLLS = [250, 500, 1000, 2000];
   var DIMS = [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]];
   var OFFS = [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]];
-  var LEVEL_TAILS = { light: "each offered voltage", medium: "what the charger offers", deep: "sweeps, accuracy" };
   var TOOLS = [
     { k: "pdreq", label: "PD Request", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Request", "request, attach, release"] },
     { k: "pdlimit", label: "PD Limit", nw: true, note: "Cap the charger power", info: ["", "", "Tools, 2nd row", ""] },
@@ -6304,7 +6415,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       { label: "Source caps", html: or(KK.capsText(p), "none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(KK.eprText(p)) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? KK.itemRowsHtml(KK.offerRows(p, c && c.pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>'));
-    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + KK.itemRowsHtml([
+    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },
       { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }
@@ -6312,7 +6423,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var e = K.em;
     setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "))
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
-    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + KK.itemRowsHtml([{ label: "Resistance", href: "#resistance", tail: "load", chev: true },
+    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([{ label: "Resistance", href: "#resistance", tail: "load", chev: true },
       { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
   }
   function paintSink() {
@@ -6322,7 +6433,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       { label: "Request", html: or(sinkText(), "not read") }, { label: "Match", html: or(m && m.verdict) },
       { label: "Sink OK", html: m ? m.sink_ok ? "yes" : "no" : dimHtml("n/a") },
       { label: "Current", html: m && m.request_seen ? KK.esc("need " + KK.lvl(m.need_ma) + "A, have " + KK.lvl(m.have_ma) + "A") : dimHtml("n/a") }]));
-    setHtml("sink-acts", KK.sectionHeadHtml("Actions", "") + KK.itemRowsHtml([{ label: "PD Request", href: "#pdreq", chev: true }, { label: "Fast charge", href: "#fc", chev: true },
+    setHtml("sink-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([{ label: "PD Request", href: "#pdreq", chev: true }, { label: "Fast charge", href: "#fc", chev: true },
       { label: "Twins", href: "#nw:Twins", nw: true }], { name: "Sink actions" }));
   }
   function newestCard() { var n = null; K.cards.forEach(function (c) { if (!n || c.no > n.no) n = c; }); return n; }
@@ -6380,58 +6491,152 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   function pickRows(list, cur, name) {
     return list.map(function (x) { return { label: x[1], id: "pick:" + name + ":" + x[0], mark: x[0] === cur ? "solid" : "hollow", tail: x[2] || "" }; });
   }
+  // The K2's Settings rows, read and written through SETTINGS (0x38) exactly as the K2's own page stores them. A firmware
+  // without the command keeps the Display rows (POWER) and says so for the rest.
+  function setRow(key) { var s = K.settings; return s ? s.settings.filter(function (r) { return r.key === key; })[0] || null : null; }
+  function setDef(key) { return P.SETTINGS.filter(function (s) { return s.key === key; })[0]; }
+  function setTail(key) { var r = setRow(key); return r ? r.text : K.setOk === false ? "not on fw" : "not read"; }
+  var SET_TOGGLE_ROWS = ["rotate_buttons", "screenshot", "wake_port", "legacy_units"];
   function settingRows() {
-    var w = K.power, ct = S.chargerTest && S.chargerTest.selection, m = S.mem, st = S.st;
-    var dimT = w ? (w.dim_after_s ? "dim " + (DIMS.filter(function (d) { return d[0] === w.dim_after_s; })[0] || [0, w.dim_after_s + " s"])[1] : "dim never") : "not read";
-    return [
+    var w = K.power, m = S.mem, st = S.st, s = K.settings, usb = setRow("usb_link"), rot = setRow("autorotate"), dsp = setRow("dim_after");
+    var dimS = dsp ? dsp.value : w ? w.dim_after_s : null;
+    var dimT = dimS === null ? "not read" : dimS ? "dim " + (DIMS.filter(function (d) { return d[0] === dimS; })[0] || [0, dimS + " s"])[1] : "dim never";
+    var boxes = ["home_box_1", "home_box_2", "home_box_3"].filter(function (k) { var r = setRow(k); return r && r.text !== "Off"; }).length;
+    var rows = [
+      { k: "usb_link", label: "USB Link", tail: usb ? usb.text + (s.usb_now_flags !== usb.value ? ", replug" : "") : setTail("usb_link") },
+      { k: "autorotate", label: "Autorotate", tail: rot ? rot.value ? "Locked" : "Auto" : setTail("autorotate") },
+      { k: "rotate_buttons", label: "Rotate buttons", tail: setTail("rotate_buttons") },
+      { k: "screenshot", label: "Screenshot", tail: setTail("screenshot") },
+      { k: "smoothing", label: "Smoothing", tail: setTail("smoothing") },
+      { k: "wake_port", label: "Wake port", tail: setTail("wake_port") },
+      { k: "test_level", label: "Test level", tail: setTail("test_level") },
+      { k: "legacy_units", label: "Huawei/Samsung", tail: setTail("legacy_units") },
+      { k: "sweep_resolution", label: "Sweep resolution", tail: setTail("sweep_resolution") },
+      { k: "long_back", label: "Long Back", tail: setTail("long_back") },
+      { k: "home_boxes", label: "Home boxes", tail: s ? String(boxes) : setTail("home_box_1") },
       { k: "display", label: "Display", tail: dimT },
-      { k: "level", label: "Test level", tail: ct && ct.level ? ct.level : "not read" },
-      { k: "sweep", label: "Sweep depth", tail: K.depth || "not read" },
+      { k: "state", label: "System state", tail: K.diag ? K.diag.usb_configured ? "ok" : "USB not configured" : "n/a", chev: true },
       { k: "memory", label: "Memory", tail: m && m.ok ? Math.round(100 * m.ram_static / m.ram_total) + "% RAM" : "n/a", href: "#k2" },
-      { k: "boot", label: "Boot info", tail: S.ping ? S.ping.version : "n/a", href: "#k2" },
+      { k: "boot", label: "Boot info", tail: S.ping ? S.ping.version : "n/a", chev: true },
       { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
       { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
       { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
+    var shot = setRow("screenshot");
+    return rows.filter(function (r) { return r.k !== "screenshot" || !shot || shot.present; });
   }
-  function paintSettings() {
-    var rows = settingRows(), cur = rows.filter(function (r) { return r.k === S.setFocus; })[0] || rows[0], w = K.power, st = S.st, det;
-    var toRow = function (r) { return { label: r.label, tail: r.tail, href: r.href, id: r.href ? undefined : "set:" + r.k, chev: !!r.href, focus: r === cur, note: SET_NOTES[r.k] }; };
-    if (cur.k === "display") {
-      det = w ? KK.secHtml("Brightness", w.brightness + "%", KK.segHtml("bright", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) { return { id: String(n * 10), label: String(n * 10) }; }), String(w.brightness))) +
-        KK.secHtml("Dim after", "saved on the K2", KK.itemRowsHtml(pickRows(DIMS, w.dim_after_s, "dim"), { name: "Dim after" })) +
-        KK.secHtml("Off after", "never with VBUS", KK.itemRowsHtml(pickRows(OFFS, w.off_after_s, "off"), { name: "Off after" }))
-        : KK.secHtml("Display", "", '<div class="k-hint">This firmware has no display read</div>');
-    } else if (cur.k === "level") {
-      var lv = S.chargerTest && S.chargerTest.selection && S.chargerTest.selection.level;
-      det = KK.secHtml("Test level", "read only", KK.itemRowsHtml(P.TEST_LEVELS.map(function (x) { return { label: x.charAt(0).toUpperCase() + x.slice(1), tail: LEVEL_TAILS[x], mark: x === lv ? "solid" : "hollow" }; }), { name: "Test level" }) +
-        '<div class="k-hint">Set on the K2: Settings, Test level</div>');
-    } else if (cur.k === "sweep") {
-      det = KK.secHtml("Sweep depth", "read only", KK.itemRowsHtml(P.SWEEP_DEPTHS.map(function (x) { return { label: x, mark: x === K.depth ? "solid" : "hollow" }; }), { name: "Sweep depth" }) +
-        '<div class="k-hint">Set on the K2: Settings, Sweep depth</div>');
-    } else if (cur.k === "poll") {
-      det = KK.secHtml("Poll rate", "this page", KK.itemRowsHtml(pickRows(POLLS.map(function (n) { return [n, n + " ms"]; }), S.poll, "poll"), { name: "Poll rate" }));
-    } else if (cur.k === "log") {
-      det = KK.secHtml("Firmware log", "web only", KK.itemRowsHtml(pickRows([[1, "On"], [0, "Off"]], st ? st.log_on ? 1 : 0 : -1, "log"), { name: "Firmware log" }));
-    } else {
+  // One row's choices as a pick list; the armed USB mode (NEED_CONFIRM answered) reads CONFIRM until the second press.
+  function setPickHtml(key, title, sub, tails) {
+    var d = setDef(key), r = setRow(key), arm = setArmed(), b = K.settings && K.settings.build;
+    var ch = P.settingChoices(d).filter(function (c) {
+      if (key !== "usb_link" || !b) return true;
+      return (b.net || !(c[0] & 4)) && (b.webusb || !(c[0] & 8));
+    });
+    var rows = ch.map(function (c, i) {
+      var armed = arm && arm.key === key && arm.v === c[0];
+      return { label: c[1], id: "pick:sw:" + key + ":" + c[0], mark: r && r.value === c[0] ? "solid" : "hollow",
+               tail: armed ? "CONFIRM" : tails ? tails[i] || "" : "" };
+    });
+    return KK.secHtml(title, sub, KK.itemRowsHtml(rows, { name: title }));
+  }
+  function setArmed() { var a = K.setArm; return a && Date.now() - a.at < K2Kit.ARM_MS ? a : null; }
+  var SET_PICK_TAILS = {
+    smoothing: ["raw readings", "light calming", "balanced", "steady, slower"],
+    test_level: ["each advertised voltage", "what the charger offers", "sweeps, accuracy"],
+    sweep_resolution: ["every 100mV, PPS and AVS", "every 200mV, quickest", "100mV, 20mV in phone zones", "every 20mV on PPS, slowest"],
+    autorotate: ["follows gravity", "fixed", "fixed", "fixed", "fixed"]
+  };
+  function settingDetail(cur) {
+    var k = cur.k, w = K.power, st = S.st, s = K.settings;
+    var noFw = '<div class="k-hint">Old firmware: set it on the K2</div>';
+    if (k === "display") {
+      var br = setRow("brightness"), bv = br ? br.value : w ? w.brightness : null;
+      if (bv === null) return KK.secHtml("Display", "", '<div class="k-hint">This firmware has no display read</div>');
+      var seg = KK.secHtml("Brightness", bv + "%", KK.segHtml("bright", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) { return { id: String(n * 10), label: String(n * 10) }; }), String(bv)));
+      if (s) return seg + setPickHtml("dim_after", "Dim after", "saved on the K2") + setPickHtml("screen_off", "Screen off", "never with VBUS");
+      return seg + KK.secHtml("Dim after", "saved on the K2", KK.itemRowsHtml(pickRows(DIMS, w.dim_after_s, "dim"), { name: "Dim after" })) +
+        KK.secHtml("Off after", "never with VBUS", KK.itemRowsHtml(pickRows(OFFS, w.off_after_s, "off"), { name: "Off after" }));
+    }
+    if (k === "state") {
+      var dg = K.diag;
+      return KK.secHtml("System state", "read live", dg ? KK.kvHtml([
+        { label: "USB", html: dg.usb_configured ? "configured" : dimHtml("not configured") }, { label: "USB resets", value: String(dg.usb_resets) },
+        { label: "PD frames", value: String(dg.pd_rx) }, { label: "Poll gap max", value: dg.poll_gap_max_ms + " ms" },
+        { label: "Log sent/drop", value: dg.log_sent + " / " + dg.log_dropped },
+        { label: "I2C NACKs", html: dg.i2c ? KK.esc(String(dg.i2c.nacks)) : dimHtml("n/a") },
+        { label: "VCONN fault", html: or(dg.vconn_fault, "n/a") }]) : '<div class="k-hint">Not read yet</div>');
+    }
+    if (k === "boot") {
+      var bi = K.boot;
+      return KK.secHtml("Boot info", "this boot", bi ? KK.kvHtml([
+        { label: "Firmware", value: bi.fw }, { label: "Commit", value: bi.git }, { label: "Mode", value: bi.mode },
+        { label: "Boot VBUS", html: vHtml(bi.vbus_mv) }, { label: "Reset flags", value: bi.reset_flags === null ? "n/a" : hex(bi.reset_flags, 2) },
+        { label: "Warm boot", value: bi.warm ? "yes" : "no" }, { label: "Booted at", value: bi.t_ms + " ms" }]) : K.bootOk === false ? '<div class="k-hint">This firmware has no boot info read</div>' : '<div class="k-hint">Not read yet</div>');
+    }
+    if (k === "poll") return KK.secHtml("Poll rate", "this page", KK.itemRowsHtml(pickRows(POLLS.map(function (n) { return [n, n + " ms"]; }), S.poll, "poll"), { name: "Poll rate" }));
+    if (k === "log") return KK.secHtml("Firmware log", "web only", KK.itemRowsHtml(pickRows([[1, "On"], [0, "Off"]], st ? st.log_on ? 1 : 0 : -1, "log"), { name: "Firmware log" }));
+    if (k === "lease") {
       var l = S.lease;
-      det = KK.secHtml("Page lease", "dead-man", KK.kvHtml([{ label: "State", html: l ? l.armed ? "armed" : dimHtml("off") : dimHtml("n/a") },
+      return KK.secHtml("Page lease", "dead-man", KK.kvHtml([{ label: "State", html: l ? l.armed ? "armed" : dimHtml("off") : dimHtml("n/a") },
         { label: "Left", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("n/a") }, { label: "Ended", html: or(l && l.ended !== "none" ? l.ended : null, "none") }]));
     }
+    if (!s) return KK.secHtml(cur.label, K.setOk === false ? "not on this firmware" : "not read", K.setOk === false ? noFw : '<div class="k-hint">Not read yet</div>');
+    if (k === "home_boxes")
+      return setPickHtml("home_box_1", "Home box 1", "top") + setPickHtml("home_box_2", "Home box 2", "middle") + setPickHtml("home_box_3", "Home box 3", "bottom");
+    if (k === "usb_link") {
+      var u = setRow("usb_link"), arm = setArmed(), diff = s.usb_now_flags !== u.value;
+      return KK.secHtml("USB Link", "next replug", KK.kvHtml([{ label: "Now", value: s.usb_now }, { label: "Saved", value: u.text }])) +
+        setPickHtml("usb_link", "Mode", "OK picks") +
+        (arm ? '<div class="k-hint k-warn">Drops this page\'s link. Press again to save</div>'
+             : diff ? '<div class="k-hint">Replug to apply</div>' : "");
+    }
+    if (k === "autorotate") return setPickHtml("autorotate", "Autorotate", "OK picks", SET_PICK_TAILS.autorotate);
+    return setPickHtml(k, cur.label, "OK picks", SET_PICK_TAILS[k]);
+  }
+  function paintSettings() {
+    var rows = settingRows(), cur = rows.filter(function (r) { return r.k === S.setFocus; })[0] || rows[0];
+    var toRow = function (r) { return { label: r.label, tail: r.tail, href: r.href, id: r.href ? undefined : "set:" + r.k, chev: !!(r.href || r.chev), focus: r === cur, note: SET_NOTES[r.k] }; };
     setHtml("set-list", KK.itemRowsHtml(rows.filter(function (r) { return !r.web; }).map(toRow), { name: "K2 settings" }) +
       KK.sectionHeadHtml("Web only", "") + KK.itemRowsHtml(rows.filter(function (r) { return r.web; }).map(toRow), { name: "Web settings" }));
-    setHtml("set-det", det);
+    setHtml("set-det", settingDetail(cur));
   }
-  var SET_NOTES = { display: "Brightness, dim and off timers", level: "Tests each advertised voltage", sweep: "How far sweeps go", poll: "How often this page asks",
+  // The K2 Settings page's row notes.
+  var SET_NOTES = { usb_link: "Applies at the next replug", autorotate: "Follows gravity or stays fixed", rotate_buttons: "Keys follow the display",
+                    screenshot: "Remote and web capture", smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
+                    test_level: "What a charger test runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
+                    long_back: "Where Long Back jumps", home_boxes: "Configure 3 Home info boxes", display: "Brightness, dim, screen off",
+                    state: "meter, USB, FUSB302, MCU", boot: "This boot's record", poll: "How often this page asks",
                     log: "The firmware log in the Log page", lease: "The K2 goes back to 5 V when the page stops asking" };
+  // Writes one row; a USB mode that drops this page's transport arms on the first press (the K2 answers NEED_CONFIRM) and
+  // saves on the second.
+  function setWrite(key, v) {
+    if (!S.k2 || K.busy) return;
+    var arm = setArmed(), confirm = !!(arm && arm.key === key && arm.v === v), d = setDef(key);
+    K.error = ""; K.info = "";
+    guarded("settings", async function () {
+      try {
+        K.settings = await S.k2.settingsSet(key, v, { confirm: confirm }); K.setArm = null;
+        var r = setRow(key);
+        K.info = d.label + " " + (r ? r.text : v) + " saved." + (key === "usb_link" ? " Replug to apply." : "");
+        if (key === "brightness" || key === "dim_after" || key === "screen_off") { try { K.power = await S.k2.power(); } catch (e) { /* display read is optional */ } }
+      } catch (e) {
+        if (!(e instanceof P.RemoteError)) throw e;
+        if (e.status === P.STATUS.NEED_CONFIRM) { K.setArm = { key: key, v: v, at: Date.now() }; K.info = ""; }
+        else if (e.status === P.STATUS.BUSY) { K.setArm = null; K.error = "Busy. A test or tool owns the port; try after it."; }
+        else { K.setArm = null; K.error = "The K2 refused: " + e.message + "."; }
+      }
+      kitPaint();
+    });
+  }
   function bodySeg(v) {
     var i = v.indexOf(":"), name = v.slice(0, i), val = v.slice(i + 1);
     if (name === "win") { S.win = Number(val); kitPaint(); }
-    else if (name === "bright") setPower({ brightness: Number(val) }, "Brightness " + val + "%.");
+    else if (name === "bright") { if (K.settings) setWrite("brightness", Number(val)); else setPower({ brightness: Number(val) }, "Brightness " + val + "%."); }
   }
   function bodyItem(id) {
     var a = id.split(":");
     if (a[0] === "tool") { S.toolFocus = a[1]; kitPaint(); }
-    else if (a[0] === "set") { S.setFocus = a[1]; kitPaint(); }
+    else if (a[0] === "set") { S.setFocus = a[1]; K.setArm = null; kitPaint(); if ((a[1] === "state" || a[1] === "boot") && S.k2) refreshSettings(); }
+    else if (a[0] === "pick" && a[1] === "sw") setWrite(a[2], Number(a[3]));
     else if (a[0] === "pick") {
       var n = Number(a[2]);
       if (a[1] === "poll") { S.poll = n; K.info = "Polling every " + n + " ms."; kitPaint(); }
@@ -6465,7 +6670,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     S.due.power = Date.now();
     return guarded("settings", async function () {
       try { K.power = await S.k2.power(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
-      try { K.depth = await S.k2.chargerSweepDepth(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
+      if (K.setOk !== false) {
+        try { K.settings = await S.k2.settings(); K.setOk = true; }
+        catch (e) { if (!(e instanceof P.RemoteError)) throw e; if (e.status === P.STATUS.UNKNOWN_CMD) K.setOk = false; }
+      }
+      { try { K.diag = await S.k2.stateDiag(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; } }
+      if (S.setFocus === "boot" && !K.boot && K.bootOk !== false) {
+        try { K.boot = await S.k2.bootInfo(); } catch (e) { if (e instanceof P.RemoteError || e instanceof P.FrameError) K.bootOk = false; else throw e; }
+      }
       kitPaint();
     }, true);
   }
