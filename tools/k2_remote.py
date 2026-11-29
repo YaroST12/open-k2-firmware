@@ -79,6 +79,7 @@ CMD_FLASH_DUMP = 0x34     # read-only window into the native device storage
 FLASH_DUMP_BASE, FLASH_DUMP_END, FLASH_DUMP_CHUNK = 0x080E0000, 0x08100000, 48
 CMD_MEMORY = 0x36         # stacks, RAM budget, littlefs and flash image figures (cached by the firmware, ~1 Hz)
 CMD_POWER = 0x37          # idle power: backlight, dim / off timeouts, forced state and AHB divider (the get is read-only)
+CMD_SETTINGS = 0x38       # every K2 Settings row: read all, write one by id (k2/ui/settings_wire.hpp)
 MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT = 20, 10   # file storage free share, k2::memstat kFsCautionPct / kFsErrorPct (the only warning)
 CMD_BOOT_INFO = 0x35      # how this boot decided its mode: the K2B1 text line and the first-seconds power samples (RAM only)
 BOOT_INFO_TEXT, BOOT_INFO_SAMPLES = 0, 1
@@ -192,9 +193,43 @@ STATUS_NAMES = {0: "ok", 1: "unknown command", 2: "bad length", 3: "bad argument
 
 BUTTONS = {"back": 0, "minus": 1, "ok": 2, "plus": 3}
 ACTIONS = {"pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
-           "twin-save": 7}   # Link > Sink "Save as twin" (K2_TWIN); asking the device inline resets the link: --confirm
+           "twin-save": 7,   # Link > Sink "Save as twin" (K2_TWIN); asking the device inline resets the link: --confirm
+           "link-reset": 8}  # the place pages' Reset & re-read; an inline Hard Reset asks for --confirm (the K2's second press)
 # Actions the firmware refuses without the confirm byte (remote::action_needs_confirm): they raise VBUS above 5 V.
 ACTIONS_NEED_CONFIRM = ("fc-scan",)
+
+# Cmd::Settings (0x38): every K2 Settings row by its fixed id (include/k2/ui/settings_wire.hpp setwire::Id, same order; the
+# web's tools/web/k2proto.js SETTINGS is the same table: tests/test_settings_table.py compares all three). kind: toggle,
+# pick (choices = labels in value order), range (min..max), list (choices = (value, label)), usb (choices = (flags, label);
+# net and webusb modes only on builds that have them).
+SETTINGS_USB_MODES = [(0, "off"), (1, "HID"), (2, "Drive"), (3, "HID+Drive"), (5, "HID+Net"), (8, "WebUSB"),
+                      (10, "WebUSB+Drive"), (9, "HID+WebUSB")]
+SETTINGS = [
+    {"key": "usb_link", "label": "USB Link", "kind": "usb", "min": 0, "max": 15, "choices": SETTINGS_USB_MODES},
+    {"key": "autorotate", "label": "Autorotate", "kind": "pick", "min": 0, "max": 4,
+     "choices": ["Auto", "Manual 0 deg", "Manual 90 deg", "Manual 180 deg", "Manual 270 deg"]},
+    {"key": "rotate_buttons", "label": "Rotate buttons", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
+    {"key": "screenshot", "label": "Screenshot", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
+    {"key": "smoothing", "label": "Smoothing", "kind": "pick", "min": 0, "max": 3, "choices": ["Off", "Low", "Medium", "High"]},
+    {"key": "wake_port", "label": "Wake port", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
+    {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 2, "choices": ["Medium", "Light", "Deep"]},
+    {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
+    {"key": "sweep_resolution", "label": "Sweep resolution", "kind": "pick", "min": 0, "max": 3,
+     "choices": ["100mV", "200mV", "Phone", "20mV"]},
+    {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 9,
+     "choices": ["Home", "Lines", "Numbers", "Graphs", "Ripple", "Link", "Tools", "Battery", "Log", "K2"]},
+] + [{"key": f"home_box_{i}", "label": f"Home box {i}", "kind": "pick", "min": 0, "max": 9,
+      "choices": ["Rotating", "PD Req", "Energy", "Drop", "E-Marker", "CC1/2", "D+/D-", "Battery", "Load R", "Off"]} for i in (1, 2, 3)] + [
+    {"key": "brightness", "label": "Brightness", "kind": "range", "min": 10, "max": 100, "choices": None},
+    {"key": "dim_after", "label": "Dim after", "kind": "list", "min": 0, "max": 300,
+     "choices": [(0, "Never"), (30, "30 s"), (60, "60 s"), (120, "2 min"), (300, "5 min")]},
+    {"key": "screen_off", "label": "Screen off", "kind": "list", "min": 0, "max": 1800,
+     "choices": [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]},
+]
+SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB = 1, 2, 4
+# ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as the need-confirm status instead.
+LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
+                      "busy, retry", "no active link"]
 SOPS = {"sop": 0, "sop1": 1, "sop2": 2}
 # Rotation pages (settable with `page`; they land entered, not in the ring view), then the submenus (opened from a ring page's
 # actions or from Settings): the state reports a showing submenu as 7 + its index. Connection and Diag can also be opened remotely.
@@ -365,6 +400,11 @@ class RemoteError(RuntimeError):
             text += " (a charger test or an FC release owns the link: the flash save waits for it)"
         if cmd == CMD_TWIN and status == STATUS_BUSY:
             text += " (a twin run, a charger test or an FC release owns the link: the write waits for it; `twin status`, `twin cancel`)"
+        if cmd == CMD_SETTINGS and status == STATUS_NEED_CONFIRM:
+            text = (f"command {cmd} failed: refused: that USB mode drops the function this session talks over "
+                    "(after the replug this host cannot reach the K2): add --confirm")
+        if cmd == CMD_SETTINGS and status == STATUS_BUSY:
+            text += " (a charger test or a tool owns the ports, or flash refused the write)"
         if cmd == CMD_ACTION and status == STATUS_BUSY:
             text += " (a charger test or an FC release owns the ports, or a negotiation is in flight: the action did not run)"
         if cmd == CMD_IDENTIFY_DEVICE and payload and payload[0] == PD_ERR_INLINE:
@@ -1270,6 +1310,75 @@ def cmd_power(link, a):
     req = encode_power_set(a.brightness, a.dim_brightness, a.dim_after, a.off_after, a.force, a.hclk,
                            None if a.wake_on_remote is None else a.wake_on_remote == "on")
     return decode_power(link.call(CMD_POWER, req).payload)
+
+
+def _setting_text(s, v):
+    """The K2's words for one Settings value."""
+    if s["kind"] in ("toggle", "pick"):
+        return s["choices"][v] if 0 <= v < len(s["choices"]) else str(v)
+    if s["kind"] in ("list", "usb"):
+        return dict(s["choices"]).get(v, f"{v} s" if s["kind"] == "list" else f"0x{v:X}")
+    return f"{v}%"
+
+
+def decode_settings(p):
+    """CMD_SETTINGS reply: n, build, usb_now, then n values u16 LE in setwire::Id order."""
+    _need(p, 3, "settings")
+    n, build = p[0], p[1]
+    _need(p, 3 + 2 * n, "settings")
+    present = lambda s: s["key"] != "screenshot" or bool(build & SETTINGS_BUILD_SCREENSHOT)
+    rows = []
+    for i, s in enumerate(SETTINGS[:n]):
+        v = int.from_bytes(p[3 + 2 * i:5 + 2 * i], "little")
+        rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": present(s)})
+    return {"settings": rows, "usb_now": _setting_text(SETTINGS[0], p[2]), "usb_now_flags": p[2],
+            "build": {"screenshot": bool(build & SETTINGS_BUILD_SCREENSHOT), "net": bool(build & SETTINGS_BUILD_NET),
+                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB)}}
+
+
+def parse_setting_value(key, text):
+    """KEY and VALUE as typed: a number, or one of the row's words (on/off, Deep, 20mV, HID+WebUSB, ...)."""
+    s = next((x for x in SETTINGS if x["key"] == key), None)
+    if s is None:
+        raise FrameError(f"settings: unknown key {key!r} (one of {', '.join(x['key'] for x in SETTINGS)})")
+    t = str(text).strip()
+    if t.isdigit():
+        return s, int(t)
+    words = list(enumerate(s["choices"])) if s["kind"] in ("toggle", "pick") else [(v, w) for v, w in (s["choices"] or [])]
+    for v, w in words:
+        if w.lower().replace(" ", "") == t.lower().replace(" ", ""):
+            return s, v
+    raise FrameError(f"settings: {key} takes " + (", ".join(w for _, w in words) if words else f"{s['min']}..{s['max']}"))
+
+
+def cmd_settings(link, a):
+    """Read every K2 Settings row, or write one (`settings set KEY VALUE`) the way the K2's own Settings page does."""
+    if getattr(a, "settings_cmd", None) == "set":
+        s, v = parse_setting_value(a.key, a.value)
+        i = SETTINGS.index(s)
+        req = bytes([1, i]) + v.to_bytes(2, "little") + bytes([1 if a.confirm else 0])
+        r = decode_settings(link.call(CMD_SETTINGS, req).payload)
+        r["set"] = {"key": s["key"], "value": v, "text": _setting_text(s, v)}
+        return r
+    r = decode_settings(link.call(CMD_SETTINGS, b"").payload)
+    if getattr(a, "settings_cmd", None) == "get":
+        row = next((x for x in r["settings"] if x["key"] == a.key), None)
+        if row is None:
+            raise FrameError(f"settings: unknown key {a.key!r}")
+        return {**row, "usb_now": r["usb_now"]} if a.key == "usb_link" else row
+    return r
+
+
+def render_settings(r):
+    if "settings" not in r:   # settings get
+        return f"{r['label']:<18} {r['text']}" + (f" (this boot: {r['usb_now']})" if "usb_now" in r and r["usb_now"] != r["text"] else "")
+    lines = [f"{x['label']:<18} {x['text'] if x['present'] else 'not in this build'}" for x in r["settings"]]
+    usb = r["settings"][0]
+    if usb["text"] != r["usb_now"]:
+        lines[0] += f" (this boot: {r['usb_now']}; replug to apply)"
+    if "set" in r:
+        lines.insert(0, f"set {r['set']['key']} = {r['set']['text']}")
+    return "\n".join(lines)
 
 
 def render_power(r):
@@ -5329,9 +5438,11 @@ def diagnose_text(r):
 def cmd_action(link, a):
     saved, link.timeout_s = link.timeout_s, max(link.timeout_s, ACTION_TIMEOUT_S)
     try:
-        link.call(CMD_ACTION, bytes([ACTIONS[a.name], 1 if getattr(a, "confirm", False) else 0]))
+        p = link.call(CMD_ACTION, bytes([ACTIONS[a.name], 1 if getattr(a, "confirm", False) else 0])).payload
     finally:
         link.timeout_s = saved
+    if a.name == "link-reset" and p:
+        return {"action": a.name, "result": _name_of(LINK_RESET_RESULTS, p[0])}
     return {"action": a.name}
 
 
@@ -6212,6 +6323,8 @@ def _render(name, r):
         return render_fs(r)
     if name == "power":
         return render_power(r)
+    if name == "settings":
+        return render_settings(r)
     if name == "factory-wipe":
         return (f"factory wipe done: {r['sectors']} sectors erased and verified blank "
                 f"({r['verified']} verified; the volume and debug ring 0x080CB000..0x080FF800, the native pages in it "
@@ -6301,7 +6414,7 @@ def _render(name, r):
 
 
 COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd_state, "pdos": cmd_pdos,
-            "emarker": cmd_emarker, "identity": cmd_identity, "match": cmd_match, "usblink": cmd_usblink, "memory": cmd_memory, "power": cmd_power,
+            "emarker": cmd_emarker, "identity": cmd_identity, "match": cmd_match, "usblink": cmd_usblink, "memory": cmd_memory, "power": cmd_power, "settings": cmd_settings,
             "sink": cmd_sink, "action": cmd_action, "page": cmd_page,
             "reboot": cmd_reboot, "dfu": cmd_dfu, "factory-wipe": cmd_factory_wipe, "flash-dump": cmd_flash_dump, "bootinfo": cmd_bootinfo, "fault": cmd_fault, "log": cmd_log, "watch": cmd_watch,
             "screenshot": cmd_screenshot, "debug": cmd_debug,
@@ -6488,6 +6601,14 @@ def build_parser():
     sp.add_argument("--force", choices=POWER_FORCES, help="hold a state for measuring (RAM only); auto = the timers decide")
     sp.add_argument("--hclk", choices=("auto", "1", "2", "4", "8"), help="hold the AHB divider (240 MHz / n, RAM only); refused while a cycle-timed lab runs")
     sp.add_argument("--wake-on-remote", choices=("on", "off"), help="whether a state-changing remote command counts as activity (RAM only)")
+    sst = sub.add_parser("settings", help="the K2 Settings rows: read all (no subcommand), get KEY, or set KEY VALUE (saved as the K2 page saves it)")
+    sst_sub = sst.add_subparsers(dest="settings_cmd")
+    sg = sst_sub.add_parser("get", help="one row")
+    sg.add_argument("key", choices=[s["key"] for s in SETTINGS])
+    ss = sst_sub.add_parser("set", help="write one row; the value is a number or the row's word (on, Deep, 20mV, HID+WebUSB, ...)")
+    ss.add_argument("key", choices=[s["key"] for s in SETTINGS])
+    ss.add_argument("value")
+    ss.add_argument("--confirm", action="store_true", help="needed for a USB Link mode without the function this session uses (HID or WebUSB)")
     sub.add_parser("match", help="wants vs offers: the request against the charger caps (passive)")
     sub.add_parser("sink", help="Connection page Sink tab, field for field (read-only; Identify status only, never starts a run)")
     sa = sub.add_parser("action", help="run a page action (fc-scan raises VBUS above 5 V and needs --confirm)")
