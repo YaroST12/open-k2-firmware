@@ -101,9 +101,9 @@ class K2Proto(unittest.TestCase):
 
     def test_start_cancel_ids_and_flags(self):
         def check(js):
-            m = re.search(r"var CT_START_REQ = (\d+), CT_CANCEL_REQ = (\d+), CT_START_CONFIRM = (\d+), CT_START_ALL_TESTS = (\d+);", js)
+            m = re.search(r"var CT_START_REQ = (\d+), CT_CANCEL_REQ = (\d+), CT_START_CONFIRM = (\d+), CT_START_ALL_TESTS = (\d+), CT_START_ANY_LIST = (\d+);", js)
             self.assertEqual([int(g) for g in m.groups()],
-                             [kr.CT_START_REQ, kr.CT_CANCEL_REQ, kr.CT_START_CONFIRM, kr.CT_START_ALL_TESTS])
+                             [kr.CT_START_REQ, kr.CT_CANCEL_REQ, kr.CT_START_CONFIRM, kr.CT_START_ALL_TESTS, kr.CT_START_ANY_LIST])
             self.assertEqual(js_strings(js, "CT_STOPPED"), kr.CT_STOPPED)
             self.assertEqual(js_strings(js, "CT_CABLE_KINDS"), kr.CABLE_KINDS)
             self.assertEqual(re.search(r'var CT_GUARD_REFUSAL = "([^"]*)";', js).group(1), kr.CT_GUARD_REFUSAL)
