@@ -2108,12 +2108,12 @@ var K2Proto = (function () {
   // The header and the verdict counts of one card payload (what the dashboard lists).
   function decodeCardSummary(b) {
     if (b.length < 144 || b.length > 250 || b[29] >= CARD_STATES.length) throw new FrameError("card payload is not a valid report card: length=" + b.length);
-    var n = 34; while (n < 56 && b[n]) n++;
+    var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
     var cnt = { pass: 0, fail: 0, skip: 0 };
     for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
     return { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
-             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip };
+             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
   }
   K2Remote.prototype.cardsList = async function () {
     var p = cardsOk((await this.link.call(CMD.CARDS, [0])).payload, "cards list");
@@ -4401,10 +4401,11 @@ var K2Kit = (function () {
       return { id: String(c.seq), label: c.name || "(unnamed)", value: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) };
     });
   }
-  function cardRows(list) {
+  // title(card): the K2's card name (K2Card.title: "ANKER 100W N3", a typed name as typed); the number leads the note.
+  function cardRows(list, title) {
     return list.map(function (c) {
-      return { id: String(c.no), label: "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
-               note: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
+      return { id: String(c.no), label: title ? title(c) : "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
+               note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
   function hexw(n, w) { return (n >>> 0).toString(16).toUpperCase().padStart(w, "0"); }
@@ -8257,10 +8258,20 @@ var K2Card = (function () {
 
   function pdRevision(n) { return n === 2 ? "PD 3.x" : n === 1 ? "PD 2.0" : ""; }
 
+  // The card's name as the K2 shows it (ui_cards.cpp cards_title_text, tools/report_card.py title): a typed name as typed; else the
+  // auto name (an old "VID xxxx" one is rebuilt), or the VID's vendor (the table's capitals) or "VVVV:PPPP", then the PDP; "Charger"
+  // with neither; then " N" and the card number ("ANKER 100W N3").
   function title(card) {
-    if (card.name) return card.name;
-    if (card.vid || card.pid) return hex4(card.vid) + ":" + hex4(card.pid);
-    return "#" + card.fp;
+    var name = card.name || "";
+    if (name && !card.name_auto) return name;
+    var base = "";
+    if (name && name.indexOf("VID ") !== 0) base = name;
+    else {
+      var vid = card.vid || 0, brand = "brand" in card ? card.brand : BRANDS[vid];
+      if (vid !== 0 && vid !== 0xFFFF) base = brand || hex4(vid) + ":" + hex4(card.pid || 0);
+      if (card.pdp_w) base = base ? base + " " + card.pdp_w + "W" : card.pdp_w + "W";
+    }
+    return (base || "Charger") + " N" + (card.no || 0);
   }
   function hex4(n) { var s = n.toString(16).toUpperCase(); return "0000".slice(s.length) + s; }
 
@@ -8499,7 +8510,7 @@ var K2Card = (function () {
     base64urlDecode: base64urlDecode, lz4Inflate: lz4Inflate, crc16: crc16,
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,
     decodePayload: decodePayload, decodeRecord: decodeRecord, parseLink: parseLink, splitLink: splitLink,
-    badges: badges, sections: sections, header: header, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
+    badges: badges, sections: sections, header: header, title: title, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
     rangeVerdict: rangeVerdict, volts: volts, BRANDS: BRANDS
   };
 })();
@@ -10733,7 +10744,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedCard(), none = sel ? false : "Select a card";
-    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
+    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
                            : noteHtml("No charger results yet. A charger test writes one.");
     if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
     return h + actions(acell("cdrename", "RENAME", none), acell("cddel", "DELETE", none));
@@ -10939,7 +10950,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         : '<div class="k-hint">No result read yet</div>');
     } else if (cur.k === "cards") {
       var nc = newestCard();
-      last = KK.secHtml("Last run", nc ? "#" + nc.no : "cards", nc ? KK.tallyHtml([{ tone: "pass", n: nc.pass, word: "pass" }, { tone: "fail", n: nc.fail, word: "fail" }, { tone: "skip", n: nc.skip, word: "skip" }])
+      last = KK.secHtml("Last run", nc ? K2Card.title(nc) : "cards", nc ? KK.tallyHtml([{ tone: "pass", n: nc.pass, word: "pass" }, { tone: "fail", n: nc.fail, word: "fail" }, { tone: "skip", n: nc.skip, word: "skip" }])
         : '<div class="k-hint">No charger results yet</div>');
     }
     var on = TOOLS.filter(function (t) { return !t.nw; }).length;

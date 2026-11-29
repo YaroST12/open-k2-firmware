@@ -450,6 +450,9 @@ test("savedRows and cardRows: the id is the number the firmware renames or delet
   assert.match(cards[0].label, /IQ4/);
   assert.match(cards[0].value, /40/);
   assert.match(cards[0].note, /6 PDOs/);
+  assert.match(cards[0].note, /^#3, /);
+  const named = K.cardRows([{ no: 3, name: "", vid: 0x291a, pid: 0x4003, pdp_w: 100, pdos: 6, runs: 2, pass: 1, fail: 0, skip: 0, state: "ok" }], (c) => "T" + c.no);
+  assert.equal(named[0].label, "T3");
   assert.deepEqual(K.savedRows([]), []);
 });
 
