@@ -57,7 +57,7 @@ static void test_canonical_builtin_ids() {
 static void test_facts_of_every_dialog_builtin() {
     struct Row { unsigned id, vid, pid, mv, ma; };
     const Row rows[] = {{1, 0x2B01, 0x4051, 50000, 5000}, {2, 0x2717, 0x0000, 20000, 5000},   // 2: the Xiaomi-VID cable, no EPR
-                        {3, 0x22D9, 0x6116, 30000, 5000}, {4, 0x22D9, 0x6116, 30000, 5000}};   // 3 retired: reads as 4
+                        {3, 0x22D9, 0x6116, 20000, 5000}, {4, 0x22D9, 0x6116, 20000, 5000}};   // 3 retired: reads as 4; its Max VBUS 01b is the deprecated 30 V: 20 V
     for (const Row& r : rows) {
         const auto f = ctcable::facts(emrec::builtin_cable(r.id));
         CHECK_EQ(f.vid, r.vid); CHECK_EQ(f.pid, r.pid); CHECK_EQ(f.max_mv, r.mv); CHECK_EQ(f.max_ma, r.ma);
@@ -69,8 +69,13 @@ static void test_facts_read_the_vdos() {
     const auto f = ctcable::facts(emrec::make(vdos, 2, "x"));
     CHECK_EQ(f.vid, 0x2B01);
     CHECK_EQ(f.pid, 0x1234);
-    CHECK_EQ(f.max_mv, 30000);                                    // voltage code 1
+    CHECK_EQ(f.max_mv, 20000);                                    // voltage code 1 (the deprecated 30 V) reads 20 V
     CHECK_EQ(f.max_ma, 3000);                                     // current code 1
+    // 11b is 50 V only on an SVDM 2.x answer (VDM header bits 14:13); an SVDM 1.0 header reads 20 V
+    const std::uint32_t v2[] = {0xFF00A041u, 0x18000000u | 0x2B01u, 0, 0, (2u << 5) | (3u << 9)};
+    const std::uint32_t v1[] = {0xFF008041u, 0x18000000u | 0x2B01u, 0, 0, (2u << 5) | (3u << 9)};
+    CHECK_EQ(ctcable::facts(emrec::make(v2, 2, "x")).max_mv, 50000);
+    CHECK_EQ(ctcable::facts(emrec::make(v1, 2, "x")).max_mv, 20000);
 }
 
 int main() {

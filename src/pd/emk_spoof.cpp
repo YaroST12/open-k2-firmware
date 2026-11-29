@@ -20,6 +20,7 @@ std::uint32_t g_replies = 0;
 std::uint32_t g_mi_answered = 0;   // cable-auth challenges answered (a subset of g_replies)
 std::uint32_t g_requests = 0;
 std::uint32_t g_unmatched = 0;
+std::uint16_t g_oppo_auth = 0;   // OnePlus cable challenges seen (never reset by arm(), see oppo_auth_reset)
 std::uint32_t g_generation = 0;
 MiAuthCfg g_mi_auth = kMiAuthDefault;   // a remote set replaces it until the next set or a reboot; arm() never touches it
 
@@ -34,6 +35,13 @@ bool is_mi_cable_challenge(std::uint16_t header, std::span<const std::uint8_t> p
     if ((header & 0x8000) != 0) return false;                       // extended
     if ((header & 0x1F) != kMsgVendorDefined || ((header >> 12) & 7) < 5 || payload.size() < 20) return false;
     return word(payload, 0) == 0x27170104u;
+}
+
+// True for an SOP' VDM whose first word is 0x22D9A11F (the OnePlus source's cable challenge) carrying 4 more words.
+bool is_oppo_cable_challenge(std::uint16_t header, std::span<const std::uint8_t> payload) {
+    if ((header & 0x8000) != 0) return false;
+    if ((header & 0x1F) != kMsgVendorDefined || ((header >> 12) & 7) < 5 || payload.size() < 20) return false;
+    return word(payload, 0) == 0x22D9A11Fu;
 }
 
 // FIFO tokens of the 0x27170105 answer: sync, PACKSYM, cable header (5 objects), VDM header + 4 digest words.
@@ -97,6 +105,12 @@ void on_sop_prime(std::uint8_t sop, std::uint16_t header, std::span<const std::u
         g_msg_id = (g_msg_id + 1) & 7;
         g_replies++;
         g_mi_answered++;
+        return;
+    }
+    // The OnePlus challenge repeats every ~20 ms while unanswered: counted, one log line, no reply, never "unmatched".
+    if (is_oppo_cable_challenge(header, payload)) {
+        if (g_oppo_auth < 0xFFFFu) g_oppo_auth = std::uint16_t(g_oppo_auth + 1);
+        if (g_oppo_auth == 1) K2LOG("[EMK] oppo cable challenge seen, unanswered\n");
         return;
     }
     const Outcome o = respond(g_rec, g_quirks, emk_quirk::kSopP, header, payload, g_msg_id);
@@ -168,6 +182,8 @@ emk_quirk::Quirks& scratch_quirks() { return g_quirks; }
 
 void set_mi_auth(const MiAuthCfg& c) { g_mi_auth = c; }
 std::uint32_t mi_answered() { return g_mi_answered; }
+std::uint16_t oppo_auth() { return g_oppo_auth; }
+void oppo_auth_reset() { g_oppo_auth = 0; }
 MiAuthCfg mi_auth() { return g_mi_auth; }
 
 }  // namespace k2::emk_spoof

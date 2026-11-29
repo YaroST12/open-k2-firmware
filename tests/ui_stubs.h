@@ -141,6 +141,15 @@ struct StubState {
     // caps and contract, and the source says nothing again until a Hard Reset or a Get_Source_Cap (both bring caps and the 5 V contract back,
     // not the cable read: the test raises spoof_requests), unless ra_deaf (a source that answers neither: a non-PD one).
     bool ra_unseen = false;
+    // needs_gap (with ra_detach): a detached source reads the presented cable again (spoof_requests++, as a source that attaches does) at
+    // the Rd that follows a real gap only: the Rd must have been off for kRdOffGapMs of *clock (the test's clock) since the Ra detached it
+    // (ra_set) or the K2 took the Rd off (rd_for_run_pause / unit_detach); a shorter Rd-off is no detach to the source and it stays as it
+    // was (dark, no caps). Without needs_gap the source is back at the first Rd and reads the cable at once.
+    bool needs_gap = false;
+    bool no_ask = false, hr_asks = false;    // the returning source never asks the cable / a Hard Reset makes it ask (spoof_requests++ with the Ra and the spoof on)
+    const std::uint32_t* clock = nullptr;
+    std::uint32_t rd_off_t0 = 0;
+    int rd_on_while_gap = 0;                 // set_rd(true) calls that came before the gap was over (needs_gap)
     int ra_wakes = 0, ra_attached_ons = 0;
     k2::pd::SourceCaps ra_held_caps{};
     k2::emkra::Refuse ra_why = k2::emkra::Refuse::None;
@@ -255,6 +264,7 @@ struct StubState {
     k2::emlib::Err lib_err = k2::emlib::Err::Ok;   // forced error for lib_save_current / lib_remove
     int lib_saves = 0, lib_removes = 0;
     std::uint32_t spoof_requests = 0;
+    std::uint16_t oppo_auth = 0;   // emk_spoof::oppo_auth(): the OnePlus cable challenges the spoof saw, left unanswered
     bool spoof_on = false;
     int spoof_arms = 0, spoof_disarms = 0;
     uint32_t spoof_generation = 0;

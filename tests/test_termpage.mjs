@@ -13,7 +13,7 @@ before(async () => {
   if (skip) return;
   srv = await startServer();
   page = await launch({ width: 360, height: 800, mobile: true });
-  await page.goto(srv.url + "#term");
+  await page.goto(srv.url + "#terminal");
   await page.until('document.getElementById("c-term").offsetHeight > 0', 10000, "the Terminal card");
   await page.until("window.__fake && __fake.connected !== false", 10000, "the fake link");
   await sleep(500);

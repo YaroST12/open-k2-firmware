@@ -289,7 +289,7 @@ struct Captured {
 static const Captured kCaptured[] = {
     {1, "[EPR 50V 5A]", "EPR 50V 5A", {0xFF00A041u, 0x18002B01u, 0x00000910u, 0x40516910u, 0x000A2640u}, 0x2B01, 0x4051, 5, 50, true, false},
     {2, "[Xiaomi 6A]", "Xiaomi 6A", {0xFF00A041u, 0x18602717u, 0x00000000u, 0x00000000u, 0x00082040u}, 0x2717, 0x0000, 5, 20, false, false},
-    {4, "[OnePlus 100W]", "OnePlus 100W", {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u}, 0x22D9, 0x6116, 5, 30, false, true},
+    {4, "[OnePlus 100W]", "OnePlus 100W", {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u}, 0x22D9, 0x6116, 5, 20, false, true},
 };
 
 static void test_builtin_table_round_trips() {
@@ -321,7 +321,7 @@ static void test_builtin_table_ratings() {
         CHECK_EQ(id & 0xFFFF, c.vid);
         CHECK_EQ(vdo(r, 3) >> 16, c.pid);
         CHECK_EQ(((cable >> 5) & 3) == 2 ? 5u : 0u, c.amps);
-        CHECK_EQ(20 + 10 * ((cable >> 9) & 3), c.volts);
+        CHECK_EQ(((cable >> 9) & 3) == 3 ? 50 : 20, c.volts);   // 01b / 10b are deprecated and read 20 V
         CHECK_EQ(((cable >> 17) & 1) != 0, c.epr);
         CHECK_EQ(((cable >> 11) & 3) != 0, c.vconn);        // VCONN required bit
         CHECK_EQ((cable >> 21) & 7, 0u);                    // VDO version 1.0
@@ -339,7 +339,7 @@ static void test_builtin_table_ratings() {
     CHECK_EQ(x.find("voltage: 20 V\n") != std::string::npos, true);
     const std::size_t m = describe(builtin_cable(4), buf);
     const std::string t(buf, m);
-    CHECK_EQ(t.find("voltage: 30 V\n") != std::string::npos, true);
+    CHECK_EQ(t.find("voltage: 20 V\n") != std::string::npos, true);   // the OnePlus cable's 01b (the deprecated 30 V) reads 20 V
 }
 
 static void test_builtin_ids_out_of_range_fall_back_to_generic() {

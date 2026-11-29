@@ -124,9 +124,10 @@ constexpr bool start_wait_vbus_due(std::uint32_t now, std::uint32_t last_ms, std
 }
 
 inline constexpr std::uint32_t kStartWakeAfterMs = 1500;   // a PD Spec wait that took the source dark (the warm re-attach) wakes it once if VBUS is still down this long after
-inline constexpr std::uint32_t kRdOffGapMs = 1000;        // every Rd-off before an Rd attach: a source that went dark needs a clean detach before it sees a sink again (the wait's retry, the plain wake, a dark give-up)
+inline constexpr std::uint32_t kRdOffGapMs = 1500;        // THE Rd-off gap, one value everywhere (the detach hold, the wait's retry, the plain wake, a dark give-up, the warm START's emulated plug): a source needs a clean detach this long before it sees a sink again
 inline constexpr std::uint32_t kStartCableReadMs = 4000;   // after the Hard Reset that shows the presented cable: how long the source gets to send its SOP' Discover Identity
 inline constexpr std::uint32_t kStartVbusAttachedWaitMs = 10000;  // a charger is attached (Rp seen) but still silent: C135 after a hard reset at the Rd, 2026-11-03
+constexpr std::uint32_t start_vbus_wait_ms(bool attached) { return attached ? kStartVbusAttachedWaitMs : kStartVbusWaitMs; }   // how long the wait for VBUS lasts (the screen's countdown too)
 
 // The Rd-off gap as one timer: begin(now) when the Rd goes off, over(now) once kRdOffGapMs have passed, cancel() when anything else takes the
 // line or the attach is no longer wanted. arm() is begin() for a caller with no clock at hand: the gap counts from the next over() call.
@@ -166,7 +167,7 @@ public:
             if (caps_valid) {
                 if (!request_pending || static_cast<std::int32_t>(now - t_caps_) >= static_cast<std::int32_t>(kStartContractWaitMs)) st_ = State::Ready;
             } else if (static_cast<std::int32_t>(now - t_up_) >= static_cast<std::int32_t>(kStartCapsWaitMs)) st_ = State::Ready;
-        } else if (static_cast<std::int32_t>(now - t0_) >= static_cast<std::int32_t>(attached ? kStartVbusAttachedWaitMs : kStartVbusWaitMs)) st_ = State::TimedOut;
+        } else if (static_cast<std::int32_t>(now - t0_) >= static_cast<std::int32_t>(start_vbus_wait_ms(attached))) st_ = State::TimedOut;
         return st_;
     }
     State state() const { return st_; }
@@ -174,6 +175,53 @@ private:
     std::uint32_t t0_ K2_BSS_INIT(0), t_up_ K2_BSS_INIT(0), t_caps_ K2_BSS_INIT(0);
     bool up_ K2_BSS_INIT(false), caps_ K2_BSS_INIT(false);
     State st_ K2_BSS_INIT(State::Idle);
+};
+
+// The detach rule of the charger test and the twin: Rd is off (the unit detached); the source has dropped its output once VBUS has been
+// below vSafe0V for kDetachDarkHoldMs. At most kDetachDarkMs, and kDetachQuickMs where the source never lets go: a USB-A port has no CC
+// (never_dark(): a detach that never dipped makes every later one short), or the caller says so (quick: no source list heard, VBUS never
+// left 5 V). reset() = a new run (reset(true): a port with no CC, the first detach is the short one too); begin(now) = the Rd just went
+// off; update() is true once the wait is over. A negative reading (no measurement) is neither a dip nor a dark line.
+inline constexpr std::uint32_t kDetachDarkMs = 10000, kDetachDarkHoldMs = 300, kDetachQuickMs = 1500;
+class DarkWait {
+public:
+    void reset(bool never_dark = false) { never_dark_ = never_dark; }
+    void begin(std::uint32_t now);
+    bool update(std::uint32_t now, std::int32_t vbus_mv, bool quick = false);
+    bool never_dark() const { return never_dark_; }
+
+private:
+    std::uint32_t t0_ K2_BSS_INIT(0), dark_ms_ K2_BSS_INIT(0);
+    bool dark_ K2_BSS_INIT(false), dipped_ K2_BSS_INIT(false), never_dark_ K2_BSS_INIT(false);
+};
+
+// The START's wait for a source after the Rd went on, shared by the charger test and PD Spec: one VbusWait, the attach scan every
+// kStartWaitSlowMs (scan_due), and ONE retry when the source never showed VBUS (retry_due, then pause() with the caller's RdGap: the caller
+// takes the Rd off, gap_over() says when it may go on, restart() runs a fresh VBUS wait once the Rd is back; a refused Rd just leaves the wait
+// as it was). The caller owns the Rd calls, the log and the screen's own clock. mark_retried() = a wake that stands in for the retry.
+class StartWait {
+public:
+    using State = VbusWait::State;
+    void begin(std::uint32_t now) { retry_ = paused_ = false; restart(now); }
+    void restart(std::uint32_t now);
+    void end() { vw_ = VbusWait(); retry_ = paused_ = false; }
+    void mark_retried() { retry_ = true; }
+    State state() const { return vw_.state(); }
+    bool paused() const { return paused_; }
+    bool retried() const { return retry_; }
+    bool scan_due(std::uint32_t now);
+    State update(std::uint32_t now, std::int32_t vbus_mv, bool attached = false, bool caps_valid = false, bool request_pending = false) {
+        return vw_.update(now, vbus_mv, attached, caps_valid, request_pending);
+    }
+    bool retry_due() const { return vw_.state() == State::TimedOut && !retry_; }
+    void pause(std::uint32_t now, RdGap& gap);
+    void begin_gapped(std::uint32_t now, RdGap& gap) { begin(now); paused_ = true; gap.begin(now); }   // a START whose Rd is already off: the gap runs from now, the wait resumes when gap_over() says so
+    bool gap_over(std::uint32_t now, RdGap& gap);
+
+private:
+    VbusWait vw_;
+    std::uint32_t slow_ K2_BSS_INIT(0);
+    bool retry_ K2_BSS_INIT(false), paused_ K2_BSS_INIT(false);
 };
 
 }  // namespace k2::pd

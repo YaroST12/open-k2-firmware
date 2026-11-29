@@ -597,7 +597,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/pd/diag.cpp $(SRC_DIR)/pd/diag_screen.cpp $(SRC_DIR)
 TEST_CXX_LIB  += $(SRC_DIR)/battery/battery.cpp $(SRC_DIR)/battery/battery_store.cpp $(SRC_DIR)/battery/battery_wire.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/battery_view.cpp $(SRC_DIR)/ui/ui_battery.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/math_selftest.cpp $(SRC_DIR)/core/memstat.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_interrogate.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_interrogate.cpp $(SRC_DIR)/pd/pd_ccmode.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_limiter.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/limit_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_limit.cpp
@@ -766,7 +766,7 @@ test-py: test-run $(HOST_DIR)/bbdiag
 	# --test-timeout is only a hang guard: the functional node rigs disable their own wall-clock watchdogs
 	# (count work, not time), so a rig that stops replying would otherwise hang `make gate` forever. 10 min is
 	# far beyond any load-induced slowness of these tests, so the guard itself cannot flake.
-	@if command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs; \
+	@if command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs tests/test_weblayout.mjs; \
 	else echo "node not found: skipping node tests"; fi
 test: test-py
 

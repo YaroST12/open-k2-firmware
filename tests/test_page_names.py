@@ -81,6 +81,21 @@ class PageNames(unittest.TestCase):
         self.assertEqual(kr.page_index("diag"), kr.ROTATION_PAGES + self.menus.index("diag"))
         self.assertEqual(kr.page_name(kr.CONN_ALIAS_BASE + 2), "tools/connection/sink")
 
+    def test_page_opens_every_menu_the_firmware_opens(self):
+        # Ui::goto_page refuses exactly Share and QrTest; k2_remote's `page` accepts every other menu by name
+        cpp = (ROOT / "src" / "ui" / "ui.cpp").read_text()
+        m = re.search(r"m == Menu::(\w+) \|\| m == Menu::(\w+)\) return false;", cpp)
+        self.assertIsNotNone(m, "the Share / QrTest refusal in Ui::goto_page moved")
+        refused = {m.group(1).lower(), m.group(2).lower()}
+        self.assertEqual(set(kr.OPENABLE_MENUS), set(self.menus) - refused)
+        for name in kr.OPENABLE_MENUS:
+            if name == "emarker":
+                continue   # the old name of the Connection Cable tab wins (CONN_ALIASES)
+            self.assertEqual(kr.page_index(name), kr.ROTATION_PAGES + self.menus.index(name))
+        for name in refused:
+            with self.assertRaises(ValueError):
+                kr.page_index(name)
+
     def test_page_index_past_the_last_alias_is_numeric(self):
         n = kr.CONN_ALIAS_BASE + 3
         self.assertEqual(kr.page_name(n), str(n))

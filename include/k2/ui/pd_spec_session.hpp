@@ -71,7 +71,7 @@ public:
     std::uint32_t wait_total_ms() const { return wait_total_; }
     std::uint32_t wait_left_ms(std::uint32_t now_ms) const {   // the give-up clock (a retry's Rd-off reads empty)
         const std::uint32_t spent = now_ms - wait_t0_;
-        return wait_paused_ || spent >= wait_total_ ? 0 : wait_total_ - spent;
+        return wait_.paused() || spent >= wait_total_ ? 0 : wait_total_ - spent;
     }
     std::uint8_t last_start() const { return last_start_; }   // pdspec::StartResult of the last start() / start_waiting()
     std::uint16_t run_no() const { return run_no_; }           // counts the started standalone runs (the page's "result seen" marker)
@@ -167,10 +167,12 @@ private:
     void drop_cable();      // the spoof this tool armed goes off again
     void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back (after the Rd-off gap)
     void dark_gap_poll(std::uint32_t now);
-    // The warm START's way back for a source the Ra blink left dark (a power bank), bounded to one plain wake and one Hard Reset: Gap =
-    // Ra and Rd off for kRdOffGapMs, Plain = the Rd as `pd attach` presents it until the 5 V contract is back, Cable = the Ra armed
-    // on the attached source and a Hard Reset sent, the source's SOP' request is awaited. None = the ordinary wait.
-    enum class Wake : std::uint8_t { None, Gap, Plain, Cable };
+    // The warm START emulates a fresh plug: Warm = the Ra and the spoof armed and the Rd off for kRdOffGapMs, Check = the Rd back, the
+    // source has kStartCableReadMs to send its SOP' request (then one Hard Reset: Cable). For a source the K2 left dark (a power bank),
+    // bounded to one plain wake and one Hard Reset: Gap = Ra and Rd off for kRdOffGapMs, Plain = the Rd as `pd attach` presents it
+    // until the 5 V contract is back, Cable = the Ra armed on the attached source and a Hard Reset sent, its SOP' request awaited.
+    // None = the ordinary wait.
+    enum class Wake : std::uint8_t { None, Warm, Check, Gap, Plain, Cable };
     void wake_plain(std::uint32_t now);
     bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
     bool list_hold(std::uint8_t cls, bool go_on, std::uint16_t families, std::uint8_t opts, bool after_wait);   // the list check before a start: true = held, nothing starts
@@ -197,21 +199,21 @@ private:
     std::uint8_t last_start_ K2_BSS_INIT(0);        // pdspec::StartResult of the last start() call
     std::uint16_t run_no_ K2_BSS_INIT(0);
     // The wait for the charger (start_waiting): the charger test's Waiting state.
-    bool waiting_ K2_BSS_INIT(false), wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);
+    bool waiting_ K2_BSS_INIT(false);
+    bool wait_warm_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it off its Rd) / the wake went out
     bool warn_hold_ K2_BSS_INIT(false), warn_wait_ K2_BSS_INIT(false), list_ok_ K2_BSS_INIT(false);   // the list warning holds / it came after a wait (the Rd is ours) / go past it
     report_card::ListWarn warn_ K2_BSS_ZERO;                                                          // what differs (12 B)
-    bool wait_blink_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // the wait re-attached a live source (the K2 took it dark) / the wake went out
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     Wake wake_ K2_BSS_INIT(Wake::None);
-    std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out
+    std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out / the warm gap ended
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint8_t wait_opts_ K2_BSS_INIT(0);
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.
     std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
     bool cable_own_ K2_BSS_ZERO;
-    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_slow_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);   // wait_pause_until_: the cable-read window
+    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);   // wait_pause_until_: the cable-read window
     pd::RdGap gap_;   // the Rd-off gap before a plain attach: the retry's, the plain wake's, and a dark give-up's (it outlives the wait)
-    pd::VbusWait wait_;
+    pd::StartWait wait_;   // the VBUS wait, the scan pace and the one retry (the plain wake stands in for it: mark_retried)
     Save save_ K2_BSS_INIT(Save::None);
     std::uint16_t card_no_ K2_BSS_INIT(0);
     std::uint32_t save_t_ K2_BSS_INIT(0);           // when the run ended (the give-up clock)

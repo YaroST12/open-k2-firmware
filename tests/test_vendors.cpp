@@ -71,6 +71,9 @@ static void test_ends_gaps_and_unknown() {
     CHECK_EQ(bool(vendor_find(0x1234)), false);
     CHECK_STR(vendor_name(0x1234).c_str(), "Unknown");
     CHECK_STR(vendor_name(0xFFFF).c_str(), "Unknown");
+    CHECK_COND(!vendor_known(vendor_name(0x1234).view()));   // rows show the ids alone or their absent word, never "Unknown"
+    CHECK_COND(!vendor_known(""));
+    CHECK_COND(vendor_known("APPLE"));
 }
 
 // The two old tables disagreed on 0x291A: the USB-IF list gives it to Anker, Hynetek is 0x2E99.

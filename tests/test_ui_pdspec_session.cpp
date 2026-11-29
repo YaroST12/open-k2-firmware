@@ -25,7 +25,9 @@ namespace {
 
 // A 5 / 9 / 15 / 20 V, 3 A charger (no PPS) on a monitor-equipped K2 whose stub converter follows every Request. The transition
 // recorder refuses (the stub has no ring): every timing comes from the sink's stamps and live polling.
+uint32_t g_now = 1000;
 void fixture() {
+    g_now = 1000;   // each test starts on a fresh clock: the virtual time the earlier ones spent must not decide a later one
     g_stub = {};
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
     g_stub.vbus_ceiling_mv = 20000;
@@ -40,7 +42,6 @@ void fixture() {
     g_stub.tc_arm_result = transcap::ArmResult::Busy;
 }
 
-uint32_t g_now = 1000;
 void run(Ui &ui, uint32_t ms) {
     for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); }
 }
@@ -449,8 +450,8 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.ra_detaches, 1);
     CHECK_EQ(g_stub.ra_on, true);
-    CHECK_EQ(g_stub.ra_at_first_rd, 1);   // the Ra went on before the Rd edge
-    CHECK_EQ(g_stub.rd_run, true);
+    CHECK_EQ(g_stub.rd_run, false);       // the Rd is really off for the gap, the Ra and the spoof are on
+    CHECK_EQ(g_stub.ra_at_first_rd, -1);
     CHECK_EQ(g_stub.run_owner, true);
     {   // the remote sees the wait: Idle with bit1 (a poll that read plain Idle would call it a reboot)
         const PdSpecSession::Status w = s.status(g_now);
@@ -458,6 +459,9 @@ void test_warm_start_presents_the_cable() {
         CHECK_EQ(int(w.flags), 2);
         CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
     }
+    run(ui, k2::pd::kRdOffGapMs + 40);
+    CHECK_EQ(g_stub.ra_at_first_rd, 1);   // the Ra went on before the Rd edge
+    CHECK_EQ(g_stub.rd_run, true);
     run(ui, 4000);
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), true);
@@ -471,6 +475,97 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(emk_spoof::active(), false);
     CHECK_EQ(g_stub.force_line, 0);   // the attach scan is free again: a charger on the other orientation attaches
     CHECK_EQ(g_stub.ra_run, false);
+}
+
+// A warm START emulates a fresh plug (hardware 2026-11-29: after `pd attach` the zero-length Ra blink was never a detach, so UGREEN, Xiaomi
+// and OnePlus never read the cable): the Ra and the spoof go on, the Rd is then really off for kRdOffGapMs, and only after it the Rd comes
+// back and the source reads the cable. needs_gap: the stub source reads it only after a real gap, measured on the test's clock.
+void test_warm_start_real_rd_off_gap() {
+    warm_fixture();
+    g_stub.needs_gap = true; g_stub.clock = &g_now;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    const std::uint32_t reads0 = g_stub.spoof_requests;
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(g_stub.ra_detaches, 1);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(g_stub.rd_run, false);          // the Rd is off, not blinked
+    CHECK_EQ(g_stub.run_owner, true);
+    CHECK_EQ(s.waiting(), true);
+    run(ui, k2::pd::kRdOffGapMs - 20);
+    CHECK_EQ(g_stub.rd_run, false);          // off for the whole gap, whatever the poll and the scan do
+    CHECK_EQ(g_stub.rd_run_changes, 0);
+    CHECK_EQ(g_stub.hard_resets, 0);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    CHECK_EQ(g_stub.ra_on, true);
+    run(ui, 40);                             // the gap is over: the Rd on, the source attaches and asks
+    CHECK_EQ(g_stub.rd_run, true);
+    CHECK_EQ(g_stub.rd_on_while_gap, 0);
+    CHECK_EQ(g_stub.spoof_requests, reads0 + 1);
+    CHECK_EQ(g_stub.ra_on, true);
+    run(ui, 4000);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.hard_resets, 0);         // the gap alone did it: no Hard Reset
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(blob_cable(s), sc::kCableEpr);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.ra_run, false);
+    CHECK_EQ(g_stub.force_line, 0);
+}
+
+// The source is back after the gap but did not ask the cable: one Ra-armed Hard Reset after kStartCableReadMs makes it ask; the run then
+// starts with the presented cable. A source that still does not ask ends with the cable refused, never a second Hard Reset.
+void test_warm_start_gap_fallback_hard_reset() {
+    for (const bool asks : {true, false}) {
+        warm_fixture();
+        g_stub.needs_gap = true; g_stub.clock = &g_now;
+        g_stub.no_ask = true; g_stub.hr_asks = asks;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, k2::pd::kRdOffGapMs + 3000);         // caps are back, the window is open
+        CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(g_stub.hard_resets, 0);
+        CHECK_EQ(s.waiting(), true);         // the run waits for the cable, it does not start blind
+        run(ui, 2500);                       // kStartCableReadMs is over
+        CHECK_EQ(g_stub.hard_resets, 1);
+        CHECK_EQ(g_stub.ra_on, true);
+        run(ui, 6000);
+        CHECK_EQ(g_stub.hard_resets, 1);
+        CHECK_EQ(s.waiting(), false);          // the run started (with the cable the result records)
+        s.cancel();
+        finish(ui);
+        CHECK_EQ(blob_cable(s), asks ? sc::kCableEpr : sc::kCableRefused);
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(emk_spoof::active(), false);
+    }
+}
+
+// BACK inside the gap: the Ra and the spoof go, the Rd stays off until the shared gap has run again and then a plain Rd (what `pd attach`
+// presents) is the source's way back: it is never left dark.
+void test_warm_start_back_inside_the_gap() {
+    warm_fixture();
+    g_stub.needs_gap = true; g_stub.clock = &g_now;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    run(ui, 500);
+    s.cancel();
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(g_stub.run_owner, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.force_line, 0);
+    run(ui, k2::pd::kRdOffGapMs + 100);
+    CHECK_EQ(g_stub.unit_attaches, 1);       // the plain attach after the gap
+    CHECK_EQ(g_stub.rd_run, true);
 }
 
 // BACK in that wait puts everything back: the Rd, the Ra mode and the spoof, and nothing starts.
@@ -640,8 +735,9 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     g_stub.caps = {}; g_stub.sink = {}; g_stub.pm.vbus_mv = 0;   // the charger went away
     g_stub.model_units = false;   // an attach no longer brings VBUS back
-    run(ui, 20000);
-    run(ui, 1100);   // the give-up's Rd-off gap
+    g_stub.ra_dark = g_stub.ra_deaf = true;   // nor does the Rd after the gap: nothing is on the other end
+    for (int i = 0; i < 100 && s.waiting(); i++) run(ui, 500);   // the wait's whole length: gap, plain wake, its gap, the VBUS window
+    run(ui, k2::pd::kRdOffGapMs + 100);   // the give-up's Rd-off gap
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
     const PdSpecSession::Status st = s.status(g_now);
@@ -676,12 +772,18 @@ void test_warm_wait_wakes_a_dark_source() {
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(g_stub.ra_detaches, 1);
-    run(ui, 1000);   // dark, nothing to wake yet
+    run(ui, 1000);   // inside the warm gap: the Rd is off, dark, nothing to wake yet
     CHECK_EQ(s.waiting(), true);
     CHECK_EQ(int(s.status(g_now).flags & 2), 2);   // "waiting for the charger", device and remote alike
     CHECK_EQ(g_stub.pm.vbus_mv, 0);
     CHECK_EQ(g_stub.unit_attaches, 0);
-    run(ui, 800);    // kStartWakeAfterMs: the plain wake begins, its gap is open
+    CHECK_EQ(g_stub.rd_run, false);
+    run(ui, 1000);   // the gap is over: the Rd is back with the Ra on, the source stays dark
+    CHECK_EQ(g_stub.rd_run, true);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    CHECK_EQ(g_stub.hard_resets, 0);
+    run(ui, 1400);   // kStartWakeAfterMs after the gap: the plain wake begins, its gap is open
     CHECK_EQ(g_stub.rescan_requests, 0);   // not the CC cycle
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, false);
@@ -689,7 +791,7 @@ void test_warm_wait_wakes_a_dark_source() {
     CHECK_EQ(g_stub.unit_attaches, 0);
     CHECK_EQ(emk_spoof::active(), true);   // the armed spoof waits
     CHECK_EQ(s.waiting(), true);
-    run(ui, 900);    // the gap is over: the Rd as `pd attach` presents it wakes the source, the Ra goes on without a detach, the Hard Reset is out
+    run(ui, 1600);   // the gap is over: the Rd as `pd attach` presents it wakes the source, the Ra goes on without a detach, the Hard Reset is out
     CHECK_EQ(g_stub.unit_attaches, 1);
     CHECK_EQ(g_stub.ra_wakes, 1);
     CHECK_EQ(g_stub.rd_run, true);
@@ -726,7 +828,7 @@ void test_warm_wait_cable_not_read_is_refused() {
     PdSpecSession &s = ui.pd_spec();
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
-    run(ui, 2800);
+    run(ui, 5300);   // the warm gap, kStartWakeAfterMs, the plain wake's gap
     CHECK_EQ(g_stub.hard_resets, 1);
     CHECK_EQ(g_stub.ra_on, true);
     CHECK_EQ(s.waiting(), true);
@@ -755,7 +857,7 @@ void test_warm_wait_wrong_line_is_refused() {
     PdSpecSession &s = ui.pd_spec();
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
-    run(ui, 6000);
+    run(ui, 7000);
     CHECK_EQ(g_stub.unit_attaches, 1);
     CHECK_EQ(g_stub.ra_wakes, 1);
     CHECK_EQ(g_stub.ra_attached_ons, 0);
@@ -788,7 +890,9 @@ void test_warm_wait_unseen_blink_hard_resets_for_the_cable() {
     CHECK_EQ(g_stub.caps.valid, false);    // and silent
     CHECK_EQ(g_stub.hard_resets, 0);
     CHECK_EQ(s.waiting(), true);
-    run(ui, 900);                          // kStartCapsWaitMs is over: the Ra stays on, the Hard Reset goes out
+    run(ui, 900);                          // kStartCapsWaitMs is over: the wait is ready, but the source has not asked the cable yet
+    CHECK_EQ(g_stub.hard_resets, 0);
+    run(ui, 3300);                         // kStartCableReadMs after the gap: the Ra stays on, the Hard Reset goes out
     CHECK_EQ(g_stub.hard_resets, 1);
     CHECK_EQ(g_stub.ra_on, true);
     CHECK_EQ(g_stub.ra_attached_ons, 0);   // armed by the blink already
@@ -820,7 +924,7 @@ void test_warm_wait_unseen_blink_cable_not_read_is_refused() {
     PdSpecSession &s = ui.pd_spec();
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
-    run(ui, 2500);
+    run(ui, 6000);
     CHECK_EQ(g_stub.hard_resets, 1);
     run(ui, 8000);
     CHECK_EQ(g_stub.hard_resets, 1);
@@ -877,14 +981,14 @@ void test_dark_source_gives_up_and_is_reattached_plainly() {
     PdSpecSession &s = ui.pd_spec();
     s.set_cable(sc::kPickEpr);
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
-    run(ui, 3000);
+    run(ui, 5000);
     CHECK_EQ(s.waiting(), true);
     CHECK_EQ(g_stub.unit_attaches, 1);     // the plain wake's Rd
     CHECK_EQ(g_stub.ra_wakes, 0);          // deaf
     CHECK_EQ(g_stub.rescan_requests, 0);
     CHECK_EQ(ui.wake_source(), false);     // the page's own wake stays refused during the wait
     run(ui, 20000);
-    run(ui, 1100);   // the give-up's Rd-off gap
+    run(ui, k2::pd::kRdOffGapMs + 100);   // the give-up's Rd-off gap
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.rescan_requests, 0);
@@ -916,9 +1020,9 @@ void test_back_in_a_dark_wait_reattaches_plainly() {
     CHECK_EQ(g_stub.pm.vbus_mv, 0);
     s.cancel();
     CHECK_EQ(s.waiting(), false);
-    CHECK_EQ(g_stub.unit_attaches, 0);     // the Rd stays off for the gap (kRdOffGapMs), whatever the page does meanwhile
+    CHECK_EQ(g_stub.unit_attaches, 0);     // the Rd stays off for the gap (k2::pd::kRdOffGapMs), whatever the page does meanwhile
     CHECK_EQ(g_stub.rd_run, false);
-    run(ui, 900);
+    run(ui, k2::pd::kRdOffGapMs - 100);
     CHECK_EQ(g_stub.unit_attaches, 0);
     run(ui, 200);
     CHECK_EQ(g_stub.unit_attaches, 1);
@@ -948,9 +1052,9 @@ void test_dark_gap_yields_to_a_new_owner_and_to_inline() {
         run(ui, 400);
         if (why == 0) {
             CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // another START inside the gap
-            CHECK_EQ(g_stub.rd_run, true);
+            CHECK_EQ(g_stub.rd_run, true);                                             // the line is its: the Rd goes on at once (nothing is attached)
             const int attaches = g_stub.unit_attaches;
-            run(ui, 300);                                                              // the first gap would end here
+            run(ui, 1200);                                                             // the first gap would end here
             CHECK_EQ(g_stub.unit_attaches, attaches);
             s.cancel();
         } else {
@@ -1129,6 +1233,9 @@ void test_wait_start_holds_after_the_caps() {
 }
 
 int main() {
+    test_warm_start_real_rd_off_gap();
+    test_warm_start_gap_fallback_hard_reset();
+    test_warm_start_back_inside_the_gap();
     test_warm_start_presents_the_cable();
     test_warm_wait_abort_gives_back();
     test_warm_start_without_a_spoof_is_unchanged();

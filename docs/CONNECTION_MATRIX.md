@@ -65,7 +65,7 @@ caps by 1500 ms = released (Rd, Ra, spoof and the record dropped).
 |---|---|---|
 | `direct` | No cable, plug straight in | Rp on both lines on a receptacle (Ra guard) |
 | `p3` | Passive 3 A, no e-marker | e-marker read returns `valid=False`, no SOP' answer |
-| `e5` | E-marked 5 A (30 V, 100 W) | e-marker read: SOP' Discover Identity, cable VDO says 5 A |
+| `e5` | E-marked 5 A (20 V, 100 W) | e-marker read: SOP' Discover Identity, cable VDO says 5 A |
 | `epr` | EPR 50 V 5 A | e-marker read: 50 V 5 A 240 W, `EPR cable` |
 | `act` | Active cable | e-marker read: active bit set, VCONN required |
 | `c2a` | C-to-A or A-to-C, legacy Rp 56 kOhm | One line only, no PD traffic, 5 V without negotiation |
@@ -110,7 +110,7 @@ Evidence and witness lines are in section 3 by id.
 | H12 | legacy (a C-port charger, QC / UFCS / FCP / SCP / AFC) | none | direct | the legacy handshake on D+/D- | CT Legacy mode (PD-silent attach), legacy units first; `silent-sink-*` quirks handled by the CT | U |
 | H13 | sink (phone) alone | none | direct | no source: a phone is not a source | passive: Rd none, VBUS 0 stays 0; if a DRP phone sources 5 V, it is a `DRPsrc` and the K2 follows H6 / H7 | U |
 | H14 | DRPsrc (power bank, Xiaomi 20K) | none | direct | a DRP source as a source | pd-reread or CT START: Rd on the Rp line, Req within ~25 ms of caps, no PR_Swap offered | U |
-| H15 | PDsrc (port not recorded) | none | `e5` (OnePlus 100 W C-C) | cable read by VCONN | Read cable: VCONN on the inactive CC (PC13), 30 V 5 A reported; VCONN off after | V |
+| H15 | PDsrc (port not recorded) | none | `e5` (OnePlus 100 W C-C) | cable read by VCONN | Read cable: VCONN on the inactive CC (PC13), 20 V 5 A reported (the old capture said 30 V: the cable's 01b code is deprecated and reads 20 V); VCONN off after | V |
 | H16 | PDsrc (port not recorded) | none | `epr` | cable read, EPR 50 V 5 A | Read cable: 50 V 5 A, `EPR cable` | V |
 | H17 | PDsrc (port not recorded) | none | `p3` or `c2a` | no e-marker | Read cable: `valid=False`, no VCONN left on | V |
 | H18 | PDsrc | none | `act` | active cable | Read cable: active bit, VCONN required | U |
@@ -189,7 +189,7 @@ say what differed, see X9 in section 5.
 ### H15 / H16 / H17: e-marker reads (2026-11-06 02:23-02:35, builds unstamped)
 
 `runs/cable-reads/oneplus-c2c-2.txt`: `e-marker valid=True ... vid=0x22D9 pid=0x6116 speed='USB 2.0 (480M)'`,
-`30 V 5 A 100 W  VDOs: 0xFF00A041 0x180022D9 ...`, `SOP' PD 3.x VDO v0 ... Passive (VCONN required)`.
+`30 V 5 A 100 W  VDOs: 0xFF00A041 0x180022D9 ...` (before the 01b fix; now `20 V 5 A 100 W`), `SOP' PD 3.x VDO v0 ... Passive (VCONN required)`.
 `runs/cable-reads/cuktech6a.txt`: `e-marker valid=True active=False ... vid=0x2B01 pid=0x4051`, `50 V 5 A 240 W ... EPR cable`
 (the file is named after the identity that was saved; the cable it read is an EPR 5 A one; the brief's "CUKTECH 6 A cable has no readable e-marker" is
 therefore about the 6 A chain, not about this cable. Listed as an open question in section 5).

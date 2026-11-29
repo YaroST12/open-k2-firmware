@@ -832,9 +832,18 @@
   "835": "[PDSPEC] caps refused: %s pdo=%u\n",
   "836": "[PDSPEC] caps settle: %u lists, %u ms\n",
   "837": "[PDSPEC] caps changed: %s pdo=%u fault=%s at_ms=%u\n",
-  "838": "[TEST] list changed since the card's last run: %uW now, %uW before\n",
-  "839": "[TEST] START cancelled at the list warning\n",
-  "840": "[PDSPEC] list changed since the card's last run: %uW now, %uW before\n",
-  "841": "[PDSPEC] START cancelled at the list warning\n"
+  "838": "[TEST] START: warm, Ra + identity armed, Rd off %u ms (VBUS %d mV)\n",
+  "839": "[TEST] START: Rd gap over, Rd on (VBUS %d mV)\n",
+  "840": "[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n",
+  "841": "[PDSPEC] warm gap over: Rd on (VBUS %d mV)\n",
+  "842": "[PDSPEC] cable asked\n",
+  "843": "[PDSPEC] cable not asked: VBUS %d mV%s\n",
+  "844": "[EMK] oppo cable challenge seen, unanswered\n",
+  "845": "[TEST] Tools spoof: could not be put back after the OPPO unit\n",
+  "846": "[TEST] OPPO cable identity: could not be armed\n",
+  "847": "[TEST] list changed since the card's last run: %uW now, %uW before\n",
+  "848": "[TEST] START cancelled at the list warning\n",
+  "849": "[PDSPEC] list changed since the card's last run: %uW now, %uW before\n",
+  "850": "[PDSPEC] START cancelled at the list warning\n"
  }
 }

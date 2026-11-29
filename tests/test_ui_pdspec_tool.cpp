@@ -30,6 +30,8 @@ using Stage = PdSpecPage::Stage;
 
 namespace {
 
+uint32_t g_now = 1000;
+
 // A 5 / 9 / 15 / 20 V, 3 A charger (no PPS) on a monitor-equipped K2 whose stub converter follows every Request.
 void fixture() {
     g_stub = {};
@@ -44,9 +46,11 @@ void fixture() {
     g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok;
     g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ps_rdy_inferred = true;
     g_stub.tc_arm_result = transcap::ArmResult::Busy;
+    // The source the warm START re-attaches: the Ra detaches it, it returns and reads the presented cable at the Rd after a real 1500 ms gap.
+    g_stub.model_ra = g_stub.ra_detach = true;
+    g_stub.needs_gap = true; g_stub.clock = &g_now;
 }
 
-uint32_t g_now = 1000;
 void run(Ui &ui, uint32_t ms) {
     for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); }
 }

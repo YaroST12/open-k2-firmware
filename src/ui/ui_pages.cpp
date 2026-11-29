@@ -728,7 +728,7 @@ void DiagPage::update(uint32_t now_ms) {
             break;
         case 3: t.put(K2_P("ID 0x")).put_hex(fusb_id, 2); break;
         case 4: t.put_u32(live_.rx_count).put(live_.cc == 1 ? K2_P(" on CC1") : live_.cc == 2 ? K2_P(" on CC2") : K2_P(" on CC-")); break;
-        case 5: t.put_u32(live_.poll_gap_max).put(" ms"); break;
+        case 5: t.put_u32(live_.poll_gap_max).put("ms"); break;
         case 6:
             if (on) t.put(power::name(power::chip()));
             else { t.put(meter_wait ? "wait" : K2_P("missing")); if (!meter_wait) col = kError; }

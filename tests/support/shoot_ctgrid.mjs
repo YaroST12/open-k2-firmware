@@ -1,5 +1,5 @@
 // Screenshots of the dashboard's Charger test tab against the fake K2: setup, running, done and cancelled, at a phone
-// width and a desktop width, light and dark. Usage: node tests/support/shoot_ctgrid.mjs [outdir]  (default runs/web-ct-grid/web)
+// width and a desktop width, Classic. Usage: node tests/support/shoot_ctgrid.mjs [outdir]  (default runs/web-ct-grid/web)
 import path from "node:path";
 import { launch, startServer, sleep, root } from "./chrome.mjs";
 import { S, PD, REQ, NOOFFER, baseus, withIndex } from "./ctfixture.mjs";
@@ -30,7 +30,7 @@ try {
   for (const c of cfg) {
     const page = await launch({ width: c.width, height: c.height, mobile: c.mobile });
     try {
-      await page.goto(srv.url + "#/test");
+      await page.goto(srv.url + "#test");
       await page.until("!" + g("c-ctrun") + ".hidden", 10000, "the run card");
       await page.eval("__fake.plan = " + JSON.stringify(plan));
       const shot = async (theme, state) => {
@@ -41,8 +41,7 @@ try {
         const before = await page.eval("__fake.run ? __fake.run.id : 0");
         await click(page, "ctr-start"); await click(page, "ctr-go");
         await page.until("__fake.run && __fake.run.id > " + before + " && __fake.rowReads.length >= " + plan.length, 12000, "rows read"); };
-      for (const theme of ["light", "dark"]) {
-        await page.theme(theme);
+      for (const theme of ["classic"]) {
         await page.eval("(function(){var a=" + g("ctr-again") + "; if (a && !a.hidden) a.click();})()");
         await sleep(300);
         await shot(theme, "1-setup");
@@ -71,17 +70,17 @@ try {
 } finally { await srv.close(); }
 
 // The comparison sheet: the device's own renders (docs/UI_SYSTEM.md pages, 2x PNGs from tools/panel2png.py) beside the
-// page's grid in both themes, one row per state. The device PNGs come from runs/web-ct-grid/png (see the report).
+// page's grid in Classic, one row per state. The device PNGs come from runs/web-ct-grid/png (see the report).
 const png = path.join(root, "runs/web-ct-grid/png");
-const row = (title, dev, a, b) => '<tr><td class="cap">' + title + '</td><td><img src="file://' + path.join(png, dev) + '"></td>' +
+const row = (title, dev, a) => '<tr><td class="cap">' + title + '</td><td><img src="file://' + path.join(png, dev) + '"></td>' +
   '<td><img src="file://' + path.join(out, a) + '"></td><td><img src="file://' + path.join(out, b) + '"></td></tr>';
 const sheet = path.join(out, "compare.html");
 const { writeFileSync } = await import("node:fs");
 writeFileSync(sheet, '<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:16px;background:#888;font:14px sans-serif;color:#111}' +
   'table{border-collapse:separate;border-spacing:12px}td{vertical-align:top}.cap{width:110px;font-weight:600}img{display:block}' +
-  'th{text-align:left;padding-bottom:4px}</style><table><tr><th></th><th>K2 device (240x240, 2x)</th><th>Web, light</th><th>Web, dark</th></tr>' +
-  row("Running", "flight_step24.png", "crop-light-running.png", "crop-dark-running.png") +
-  row("Finished", "ufcs_cuktech_results.png", "crop-light-done.png", "crop-dark-done.png") + '</table>');
+  'th{text-align:left;padding-bottom:4px}</style><table><tr><th></th><th>K2 device (240x240, 2x)</th><th>Web</th></tr>' +
+  row("Running", "flight_step24.png", "crop-classic-running.png") +
+  row("Finished", "ufcs_cuktech_results.png", "crop-classic-done.png") + '</table>');
 const cp = await launch({ width: 1400, height: 1000 });
 try { await cp.goto("file://" + sheet); await sleep(600); await cp.shot(path.join(out, "compare.png")); files.push(path.join(out, "compare.png")); }
 finally { await cp.close(); }

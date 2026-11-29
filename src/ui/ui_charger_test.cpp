@@ -131,7 +131,7 @@ const char *level_note(ct::Level l) { return kLevelNotes[unsigned(l) < ct::kLeve
 // k2-plain-begin: tests search the chip for these words
 constexpr const char* kFcpWords = "FCP: handshake";
 constexpr const char* kScpWords = "SCP: handshake";
-constexpr const char* kVoocWords = "VOOC: listening";
+constexpr const char* kVoocWords = "OPPO: listening";
 constexpr const char* kUfcsWords = "UFCS: handshake";
 constexpr const char* kVivoWords = "VIVO: handshake";
 // k2-plain-end
@@ -291,6 +291,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.cable_mv = physical.max_mv; in.cable_ma = physical.max_ma; in.cable_observed = physical.observed;
     in.reported = fusb302::source_revision(); in.pd_traffic = fusb302::pd_traffic(); in.pd_seen_attach = fusb302::pd_seen_attach();
     in.spoof_on = emk_spoof::active();
+    in.oppo_auth = oppo_challenges();
     if (in.spoof_on && run_cable_.kind != ctcable::Kind::Off) { in.spoof_mv = run_facts_.max_mv; in.spoof_ma = run_facts_.max_ma; }   // the identity this run armed
     in.self_powered = self_supplied();
     in.vbus_mv = ctx_.pm_online ? ctx_.vbus_fast_mv : -1;
@@ -770,7 +771,7 @@ void ChargerTestSession::resume_run(uint32_t now) {
     if (r != ct::Reason::None) { auto_resume_ = false; message(ct::refusal_words(r)); return; }
     resume_pending_ = false; auto_resume_ = false;
     resume_rd_ = resume_hold_ = false;   // the Rd (if we presented it) belongs to the run now; release_run() ends it with the run
-    wait_ = pd::VbusWait();
+    wait_.end();
     capture_identity();
     fusb302::set_run_owner(true);
     charger_journal::hw::resumed(runner_.resumed());
@@ -785,7 +786,7 @@ void ChargerTestSession::resume_run(uint32_t now) {
 void ChargerTestSession::resume_rd_step(uint32_t now) {
     using State = pd::VbusWait::State;
     if (resume_rd_) {
-        if (!wait_paused_ && wait_.state() != State::Waiting) return;   // settled: the gate decides from here
+        if (!wait_.paused() && wait_.state() != State::Waiting) return;   // settled: the gate decides from here
         if (wait_tick(now) != State::Waiting) K2LOG("[TEST] resume: charger wait over (%s), VBUS %d mV\n",
                                                     wait_.state() == State::Ready ? "up" : K2_P("timeout"), int(ctx_.vbus_fast_mv));
         return;
@@ -810,7 +811,7 @@ void ChargerTestSession::resume_rd_step(uint32_t now) {
 }
 // BACK: nothing is presented again, whatever the resume had put on the line goes back.
 void ChargerTestSession::resume_rd_drop() {
-    wait_ = pd::VbusWait(); wait_paused_ = wait_retry_ = false;
+    wait_.end();
     resume_rd_ = resume_hold_ = resume_refused_ = false;
 }
 resumetext::In ChargerTestSession::resume_words(uint32_t now) const {
@@ -818,7 +819,7 @@ resumetext::In ChargerTestSession::resume_words(uint32_t now) const {
     in.self_now = self_supplied();
     in.gate_ready = gate_.ready(now);
     in.rd_on = resume_rd_;
-    in.wait_over = !wait_paused_ && wait_.state() != pd::VbusWait::State::Waiting;
+    in.wait_over = !wait_.paused() && wait_.state() != pd::VbusWait::State::Waiting;
     in.behind_cable = resume_refused_ && !resume_rd_;
     in.held = resume_hold_;
     return in;
@@ -987,11 +988,19 @@ bool ChargerTestSession::present_rd(uint32_t now) {
               cablefact::name(cablefact::classify(cable.observed, fusb302::last_cable_read(), fusb302::pull_down())),
               unsigned(cable.max_mv), unsigned(cable.max_ma));
     } else K2LOG("[TEST] START: no e-marker scan (VBUS %d mV, Rp on the wire %d), cable not read\n", int(ctx_.vbus_fast_mv), int(rp));
-    if (!fusb302::rd_for_run(true)) { K2LOG("[TEST] START: Rd refused (sink inline)\n"); return false; }
-    wait_ = pd::VbusWait();
-    wait_.begin(now);
-    wait_t0_ = now; wait_slow_ = now - pd::kStartWaitSlowMs;   // the first scan is due at once
-    wait_retry_ = wait_paused_ = false;
+    // A live source the Ra mode just detached (arm_cable) needs a real Rd-off for the shared gap before the Rd, or it never sees a
+    // new plug and does not read the presented cable (hardware 2026-11-29). The wait below runs the gap and puts the Rd on.
+    const bool gapped = ra_live_;
+    ra_live_ = false;
+    if (gapped) {
+        fusb302::rd_for_run_pause();   // the Rd stays off (the Ra mode stays on)
+        K2LOG("[TEST] START: warm, Ra + identity armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
+        wait_.begin_gapped(now, wait_gap_);
+    } else {
+        if (!fusb302::rd_for_run(true)) { K2LOG("[TEST] START: Rd refused (sink inline)\n"); return false; }
+        wait_.begin(now);   // the first attach scan is due at once
+    }
+    wait_t0_ = now;
     return true;
 }
 // The start's own Request (PDO 1) goes out from fusb302's frame handler on the first caps: the wait holds until the sink
@@ -1006,8 +1015,7 @@ bool ChargerTestSession::request_pending() const {
 void ChargerTestSession::wait_step(uint32_t now) {
     if (ctx_.inline_mode) {   // the latch set while START waited: the Rd, the identity and the VCONN read go back, the charge is left alone
         K2LOG("[TEST] START cancelled in the wait: load attached\n");
-        wait_paused_ = wait_retry_ = false;
-        wait_ = pd::VbusWait();
+        wait_.end();
         start_failed(ct::Reason::Inline, ctx_.ui->busy_reason(), ctx_.vbus_fast_mv);
         return;
     }
@@ -1016,26 +1024,22 @@ void ChargerTestSession::wait_step(uint32_t now) {
 // Waiting while the wait goes on (also during the retry's Rd-off); anything else = the wait is over (Ready or TimedOut).
 pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {
     using State = pd::VbusWait::State;
-    if (wait_paused_) {   // the Rd-off gap of the retry: the source sees a clean detach
-        if (!wait_gap_.over(now)) return State::Waiting;
-        wait_gap_.cancel();
-        wait_paused_ = false;
+    if (wait_.paused()) {   // the Rd-off gap of the retry: the source sees a clean detach
+        if (!wait_.gap_over(now, wait_gap_)) return State::Waiting;
         if (!fusb302::rd_for_run(true)) return wait_.state();   // refused: the wait ends with the state it had
-        wait_ = pd::VbusWait();
-        wait_.begin(now);
-        wait_slow_ = now - pd::kStartWaitSlowMs;
+        wait_.restart(now);
+        K2LOG("[TEST] START: Rd gap over, Rd on (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
     }
-    if (pd::start_wait_slow_due(now, wait_slow_)) { fusb302::attach_scan(); wait_slow_ = now; }   // notice the charger's Rp
+    if (wait_.scan_due(now)) fusb302::attach_scan();   // notice the charger's Rp
     const auto& caps = fusb302::caps();
     const auto state = wait_.update(now, ctx_.vbus_fast_mv, caps.active_cc != 0, caps.valid, request_pending());
     if (state == State::Waiting) return state;
     // A charger that hard-resets right after the Rd and stays silent (C135 after the e-marker scan, hardware 2026-11-03)
-    // gets one more attach: Rd off for 1 s so it sees a clean detach, then Rd on again.
-    if (state == State::TimedOut && !wait_retry_) {
+    // gets one more attach: Rd off for the shared gap so it sees a clean detach, then Rd on again.
+    if (wait_.retry_due()) {
         K2LOG("[TEST] START: no VBUS after Rd, re-presenting Rd once\n");
         fusb302::rd_for_run_pause();   // not rd_for_run(false): that forgets the cable scanned in start_begin()
-        wait_retry_ = wait_paused_ = true;
-        wait_gap_.begin(now);
+        wait_.pause(now, wait_gap_);
         return State::Waiting;
     }
     return state;
@@ -1056,8 +1060,7 @@ void ChargerTestSession::wait_done(uint32_t now) {
 // BACK, a second OK or leaving the page during the wait: nothing started, the Rd (and the dialog's identity) goes back.
 void ChargerTestSession::wait_abort() {
     K2LOG("[TEST] START cancelled in the wait (%u ms)\n", unsigned(ctx_.now - wait_t0_));
-    wait_paused_ = wait_retry_ = false;
-    wait_ = pd::VbusWait();
+    wait_.end();
     release_run();
     set_stage(Stage::Review, kStartRow);
 }
@@ -1074,7 +1077,7 @@ void ChargerTestSession::poll(uint32_t now) {
         // (Not before the supply is known: a bus-powered K2 resumes as a self-powered one.)
         // A host-powered K2 has no Rd on the line, so it presents one (resume_rd_step) and resumes once that wait is over too.
         if (auto_resume_) resume_rd_step(now);
-        const bool wait_over = !resume_rd_ || (!wait_paused_ && wait_.state() != pd::VbusWait::State::Waiting);
+        const bool wait_over = !resume_rd_ || (!wait_.paused() && wait_.state() != pd::VbusWait::State::Waiting);
         if (auto_resume_ && ct::resume_wanted(false, wait_over && gate_.ready(now) && power_source::decided())) resume_run(now);
         return;
     }
@@ -1237,21 +1240,60 @@ void ChargerTestSession::release_run() {
 // The Ra mode, the forced scan line and the spoof off. The identity the run was started with (run_cable_) is kept: the card
 // header names it and identity(true) arms it again.
 void ChargerTestSession::drop_identity() {
+    ra_live_ = false;
+    const bool back_to_user = oppo_forced_ && oppo_user_;
+    if (oppo_forced_) { oppo_seen_ = static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + (emk_spoof::oppo_auth() - oppo_base_))); oppo_forced_ = oppo_user_ = false; }
     if (dialog_ra_) { fusb302::ra_set(false); fusb302::set_force_line(0); }
-    if (dialog_spoof_ && !spoof_user_) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
+    if (dialog_spoof_ && !spoof_user_ && !back_to_user) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
     dialog_ra_ = dialog_spoof_ = spoof_user_ = false;
+    if (back_to_user) {   // the OPPO window had taken the user's Tools spoof over: its record goes back (no Ra), armed as the user left it
+        ctcable::Facts facts{};
+        char name[emlib::kNameMax + 1] = {};
+        if (ctx_.cables.arm(run_cable_, facts, name) != CableIdentityList::ArmErr::Ok) K2LOG("[TEST] Tools spoof: could not be put back after the OPPO unit\n");
+    }
 }
 // The identity per unit mode (charger_test::Env::identity): on for the Pd-mode units, off for the Legacy ones. Baseus 70W
 // (2026-11-07): under the Ra mode every D+/D- handshake got no answer; with plain Rd 27 of 54 rows passed. Called by the runner
 // while detached (Rd off), so the Ra and the spoof are in place before the Rd of the next attach. No identity selected = no-op.
 // Re-arming fails only when a tool or the 5 V handover is busy (footer message): the Pd unit then runs without the identity.
 void ChargerTestSession::identity(bool on) {
-    if (run_cable_.kind == ctcable::Kind::Off) return;
+    if (run_cable_.kind == ctcable::Kind::Off && !oppo_forced_) return;
     if (!on) { drop_identity(); runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
-    if (dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
-    drop_identity();
+    if (!oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
+    drop_identity();   // an OPPO identity goes here: the run's own choice (none: nothing) is what the next unit wears
+    if (run_cable_.kind == ctcable::Kind::Off) { runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
     if (arm_cable(run_cable_, true)) { fusb302::ra_run_own(); runev::emit(runev::Code::Identity, ctx_.now, 1); }
     else K2LOG("[TEST] cable identity: could not be re-armed for the Pd unit\n");
+}
+// The OPPO units (VOOC family, D+/D-) always present the built-in OnePlus cable (VID 22D9, 20 V 5 A) on SOP', whatever the run's
+// cable step picked (docs/CHARGER_TEST_FLOW.md). Called by the runner while detached, like identity(). run_cable_, run_facts_
+// and the card header's name stay the run's own: the next identity(true) / identity(false) puts the run's choice back.
+// The charger's SOP' AUTH challenge stays unanswered (no keys); the spoof counts the ones it sees.
+bool ChargerTestSession::oppo_available() const { return !ctx_.inline_mode; }
+bool ChargerTestSession::identity_oppo() {
+    if (oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return true;   // OPPO unit after an OPPO unit
+    // The Tools spoof the run presents as its own pick: armed and the run's choice, but not armed by the run (an earlier drop_identity()
+    // cleared the flags and left it armed).
+    const bool user = oppo_user_ || (!oppo_forced_ && run_cable_.kind != ctcable::Kind::Off && emk_spoof::active() &&
+                                     (spoof_user_ || !dialog_spoof_) && ctx_.cables.armed_choice() == run_cable_);
+    drop_identity();
+    const auto keep_cable = run_cable_;
+    const auto keep_facts = run_facts_;
+    char keep_name[sizeof run_cable_name_];
+    std::memcpy(keep_name, run_cable_name_, sizeof keep_name);
+    const bool ok = arm_cable(ctcable::Choice{ctcable::Kind::Builtin, static_cast<uint16_t>(emrec::kOnePlusId)}, true);
+    run_cable_ = keep_cable; run_facts_ = keep_facts;
+    std::memcpy(run_cable_name_, keep_name, sizeof keep_name);
+    if (!ok) { K2LOG("[TEST] OPPO cable identity: could not be armed\n"); return false; }
+    fusb302::ra_run_own();
+    oppo_forced_ = true; oppo_user_ = user;
+    oppo_base_ = emk_spoof::oppo_auth();
+    runev::emit(runev::Code::Identity, ctx_.now, 1);
+    return true;
+}
+uint16_t ChargerTestSession::oppo_challenges() const {
+    const unsigned open = oppo_forced_ ? emk_spoof::oppo_auth() - oppo_base_ : 0u;
+    return static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + open));
 }
 // The Ra guard (include/k2/pd/ra_guard.hpp): the lines are read while the dialog is open, with the K2 passive, so the
 // Ra mode is never turned on across a cable. A sample every raguard::kSampleMs; the verdict follows the peak of the last 8.
@@ -1313,18 +1355,27 @@ ctcable::Info ChargerTestSession::cable_info() const {
 // whatever is armed now (a Tools -> Spoof arming, a boot arming, the remote) is disarmed unless it is the pick, which
 // arms again below; Off arms nothing, so a START with Off leaves nothing armed. False = refused with the reason on
 // the footer, nothing left armed by this call.
+// A source attached and powered with the K2 on a host (not pinned, not charger-fed): the Ra mode detaches it.
+static bool live_attach(const UiContext& ctx) {
+    return !self_supplied() && fusb302::caps().active_cc != 0 && fusb302::pin_rd() == 0 &&
+           !pd::start_needs_rd(ctx.inline_mode, ctx.vbus_fast_mv);
+}
 bool ChargerTestSession::apply_cable(ctcable::Choice c) {
     const bool applied = c == run_cable_ &&
         (c.kind == ctcable::Kind::Off ? !dialog_spoof_ && !emk_spoof::active() : dialog_spoof_ && dialog_ra_ && emk_spoof::active());
     if (applied) return true;   // the confirm window was dropped and START is pressed again: same identity, nothing to redo
+    const bool live = live_attach(ctx_) && (!fusb302::ra_active() || dialog_ra_);   // sampled before the release: it may end the attach's bookkeeping
     release_run();
     if (emk_spoof::active() && !(ctx_.cables.armed() && ctx_.cables.armed_choice() == c)) ctx_.cables.disarm();
-    return arm_cable(c);
+    if (!arm_cable(c)) return false;
+    ra_live_ = ra_live_ || (live && dialog_ra_);
+    return true;
 }
 // The arming half of apply_cable (also the resume path, which must not drop the Rd the run already owns).
 // `in_run`: the run itself re-arms the identity for a Pd unit. Its own run is "busy" to spoof_busy() and must not refuse it, and a
 // refusal leaves the run's identity (card header, facts) as it was.
 __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, bool in_run) {
+    ra_live_ = false;   // the flag belongs to the arm that set it (present_rd consumes it right after)
     if (!in_run) { run_cable_ = {}; run_facts_ = {}; run_cable_name_[0] = 0; }
     if (c.kind == ctcable::Kind::Off) return true;
     c = ctcable::canonical(c);   // a journal written before id 3 was retired resumes as id 4 (the card kind records the canonical id)
@@ -1337,6 +1388,9 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
     }
     ctcable::Facts facts{};
     char name[emlib::kNameMax + 1] = {};
+    // The Ra mode on an attached source detaches it (the driver's rule): START then holds the Rd off for the gap (present_rd).
+    // (A source whose VBUS is down is cold already: the Rd it needs goes on at once.)
+    const bool detaches = !in_run && live_attach(ctx_) && !fusb302::ra_active();
     // Callers drop the run's own arming first (release_run / identity), so an identity still armed for `c` is the user's
     // (Tools -> Spoof): it is presented, not owned, and the run's end must not disarm it.
     bool already = false, ra_ok = false;
@@ -1351,6 +1405,7 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
         return false;
     }
     dialog_spoof_ = dialog_ra_ = true;
+    ra_live_ = detaches;
     spoof_user_ = already;
     run_cable_ = c; run_facts_ = facts;
     std::strncpy(run_cable_name_, name, sizeof run_cable_name_ - 1);
@@ -1487,6 +1542,7 @@ void ChargerTestSession::begin_run() {
     ctx_.ui->pd_spec().yield_record();
 #endif
     seen_cable_ = false;   // a new run reads its own cable
+    oppo_seen_ = 0;        // the OPPO challenge count is per run
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
@@ -1630,9 +1686,10 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
     char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
     if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Deep only; nothing when it did not
+    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Medium and Deep; nothing when it did not
     // run), and the VOOC family's ident the detection heard ("0xA8", every level)
     char svooc_note[svooc_ceiling::kCapChars] = {};
+    char oppo_note[svooc_ceiling::kOppoChars] = {};
     char ident_note[6] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
@@ -1641,6 +1698,12 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     if (ev.svooc_end != 0) {
         svooc_ceiling::format_cap(sr, svooc_note);
         oem.svooc_cap = svooc_note;
+    }
+    // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
+    // stage ran); a charger that never spoke VOOC reads as its skipped row alone. Facts, no verdict.
+    if (ev.oppo_cable && (ev.vooc_ident || ev.oppo_auth || ev.svooc_end != 0)) {
+        svooc_ceiling::format_oppo(ev.oppo_auth, sr, ev.svooc_end != 0, oppo_note);
+        oem.oppo_cable = oppo_note;
     }
     // The VOOC family by its levels' watts: what the ceiling stage claimed of each (every level not tested without one)
     oem.vooc_watts = true;
@@ -1745,11 +1808,20 @@ unsigned ChargerTestSession::avs_sweep_points() const {
 }
 
 uint32_t ChargerTestSession::wait_total_ms() {
-    return fusb302::caps().active_cc != 0 ? pd::kStartVbusAttachedWaitMs : pd::kStartVbusWaitMs;
+    return pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
 }
 
 void ChargerTestSession::update_summary(const ct::Input& in) {
-    if (stage_ <= Stage::Review || stage_ == Stage::Custom) summary_ = ct::Runner::preview(fusb302::caps(), plan_options(), in);
+    if (stage_ <= Stage::Review || stage_ == Stage::Custom) {
+        const auto& caps = fusb302::caps();
+        const auto o = plan_options();
+        summary_ = ct::Runner::preview(caps, o, in);
+        // No list yet: Review counts the nominal source, the same plan as the picker's "All tests N" (ct::planned_tests); refusals stay real
+        if (!caps.valid) {
+            const auto n = ct::Runner::preview(ct::nominal_caps(), o, in);
+            summary_.total = n.total; summary_.runnable = n.runnable; summary_.skipped = n.skipped; summary_.estimate_ms = n.estimate_ms;
+        }
+    }
     if (stage_ == Stage::Algorithms) update_preset_counts(in);
 }
 
@@ -1763,9 +1835,10 @@ void ChargerTestSession::update_preset_counts(const ct::Input& in) {
         uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep,
         in.cap_mv, in.cable_mv, in.cable_ma, in.cable_observed, in.pd.xiaomi_svid,
         in.spoof_on, in.spoof_mv, in.spoof_ma, legacy_hidden(),
-        caps.valid, caps.num_pdos,
+        caps.valid, caps.num_pdos, uint32_t(options_.units.n),
     };
     key = pg::mix_u32s(key, w, std::size(w));
+    for (size_t n = 0; n < options_.units.n; ++n) key = mix_u32(key, uint32_t(options_.units.u[n]) + 1);   // a remote START's unit list narrows every preset
     for (size_t n = 0; caps.valid && n < std::min<size_t>(caps.num_pdos, caps.pdos.size()); ++n) key = mix_u32(key, caps.pdos[n].raw);
     key |= 1;   // 0 is "not computed"
     if (key == preset_key_) return;
@@ -1797,8 +1870,8 @@ ChargerTestSession::View ChargerTestSession::view() {
     if (stage_ == Stage::Waiting) {
         v.wait_elapsed_ms = now - wait_t0_;
         v.wait_total_ms = wait_total_ms();
-        v.wait_paused = wait_paused_;
-        v.wait_retry = wait_retry_;
+        v.wait_paused = wait_.paused();
+        v.wait_retry = wait_.retried();
     }
     if (stage_ == Stage::Running) v.run_elapsed_s = (now - run_t0_) / 1000;
     v.card_no = card_no_;
@@ -2804,7 +2877,7 @@ void ChargerTestPage::paint_waiting(uint32_t now) {
     // The give-up clock: a 2 px bar that drains over the wait (the whole wait of the first attempt; a retry reads empty).
     const uint32_t total = ChargerTestSession::wait_total_ms();
     const uint32_t spent = now - s_.wait_t0_;
-    const uint32_t left = (s_.wait_paused_ || spent >= total) ? 0 : total - spent;
+    const uint32_t left = (s_.wait_.paused() || spent >= total) ? 0 : total - spent;
     const int px = static_cast<int>(math::mul_div_u32(left, static_cast<uint32_t>(c.w), total));
     const uint32_t bsig = mix_u32(static_cast<uint32_t>(px)) | 1u;
     if (bsig != cell_sig_[4] && bg.admit(c.w * 2)) {

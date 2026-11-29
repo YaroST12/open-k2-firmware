@@ -1538,6 +1538,43 @@ static void test_svooc_ceiling_note_row() {
     CHECK_EQ(find(dense, "SV cap") != nullptr, true);
     CHECK_EQ(dense.cuts, 0u);
 }
+// The OPPO test's line (svooc_ceiling::format_oppo) is a passive fact row of the same section under "OPPO"; it carries the ceiling
+// words, so the "SV cap" row steps aside; the SVID row ("OPPO SVID ...") may stand beside it. The longest phrase (90 characters) wraps
+// whole, nothing is cut.
+static void test_oppo_cable_note_row() {
+    rl::OemNotes n;
+    n.oppo_cable = "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed";
+    n.svooc_cap = "stopped at 3.3s, <=11.0V, 10.9A 120W claimed";
+    rl::Layout l;
+    rl::build(l, baseus(), n);
+    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed");
+    CHECK_EQ(find(l, "SV cap") == nullptr, true);
+    CHECK_EQ(l.cuts, 0u);
+    n.oppo_cable = "cable presented, auth unanswered (65535), aborted: off-script, <=11.1V, 10.9A 121W claimed";   // 90 characters
+    n.oppo_svid = true;
+    n.vooc_ident = "0xAC";
+    rl::Layout w;
+    rl::build(w, baseus(), n);
+    {   // a grid cell paints 13 characters: no phrase token of the row may be longer, and none may be dropped
+        std::string all;
+        for (size_t r = 0; r < w.row_count; ++r) if (std::string(w.rows[r].label) == "OPPO" && std::string(chips(w, r)).find("cable") == 0) all = chips(w, r);
+        CHECK_STR(all.c_str(), "cable presented, auth unanswered (65535), aborted: off-script, <=11.1V, 10.9A 121W claimed");
+        CHECK_EQ(w.token_count + 20 <= rl::kMaxTokens, true);   // headroom: phrase() drops what no longer fits, silently
+        for (size_t r = 0; r < w.row_count; ++r)
+            for (unsigned i = w.rows[r].first; i < unsigned(w.rows[r].first) + w.rows[r].count; ++i)
+                if (std::string(w.rows[r].label) == "OPPO") CHECK_EQ(std::string(w.tokens[i].text).size() <= 13, true);
+    }
+    CHECK_EQ(find(w, "VOOC id") != nullptr, true);
+    CHECK_EQ(w.cuts, 0u);
+    n.headers = false;
+    rl::Layout dense;
+    rl::build(dense, baseus(), n);
+    CHECK_EQ(dense.cuts, 0u);
+    rl::OemNotes none;
+    rl::Layout nothing;
+    rl::build(nothing, baseus(), none);
+    CHECK_EQ(find(nothing, "OPPO") == nullptr, true);
+}
 // A passive label longer than the 8-character row label and the 15-character token is split into words, never cut
 // (2026-11-08: "Samsung" read "via PPS 5-2" on the K2). The first word is the row label; the rest wraps in the grid.
 static void test_long_passive_labels_split_into_words_and_never_cut() {
@@ -2168,6 +2205,7 @@ int main() {
     test_oppo_svid_note_row();
     test_scp_capability_note_row();
     test_svooc_ceiling_note_row();
+    test_oppo_cable_note_row();
     test_long_passive_labels_split_into_words_and_never_cut();
     test_wrap_emits_each_header_as_its_own_line();
     test_note_row_is_appended_as_plain_words();

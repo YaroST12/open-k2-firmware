@@ -90,7 +90,7 @@ enum class PowerKind : uint8_t { None, Pd, Legacy, Plain };
 
 // Power half of the negotiated row. Pd: contract mv x ma -> "PD 100W". Legacy: detected fast-charge
 // protocol `name` at the measured `mv` -> "QC3 9V". Plain: no PD and no protocol, the Rp current
-// advertised on CC (ma, 0 = unknown) -> "5V 15W" / "5V". None: empty (shown as "?").
+// advertised on CC (ma, 0 = unknown) -> "5V 15W" / "5V". None: empty (shown as "n/a").
 K2_HOT constexpr std::size_t power_half(std::span<char> out, PowerKind kind, uint32_t mv, uint32_t ma, std::string_view name) {
     detail::Out o{out};
     char w[8];
@@ -111,12 +111,12 @@ K2_HOT constexpr std::size_t power_half(std::span<char> out, PowerKind kind, uin
     return o.end();
 }
 
-// "data / power"; an empty or "--" half is "?" so both halves always show.
+// "data / power"; an empty or "--" half is "n/a" so both halves always show.
 constexpr std::size_t negotiated_row(std::span<char> out, std::string_view data, std::string_view power) {
     detail::Out o{out};
-    o.put(data.empty() || data == "--" || data == "Unknown" ? std::string_view("?") : data);
+    o.put(data.empty() || data == "--" || data == "n/a" ? std::string_view("n/a") : data);
     o.put(" / ");
-    o.put(power.empty() ? std::string_view("?") : power);
+    o.put(power.empty() ? std::string_view("n/a") : power);
     return o.end();
 }
 

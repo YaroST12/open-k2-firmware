@@ -187,6 +187,33 @@ inline std::size_t format_cap(const Outcome& c, std::span<char> out) {
     return n;
 }
 
+// The Results "OPPO" fact row: the OPPO test's cable and its outcome in one line. The charger's SOP' AUTH challenge is never answered
+// (no keys), so it reads "auth unanswered (N)" with the count seen; the ceiling stage's words (format_cap) follow when it ran
+// (`with_cap`): "cable presented, auth unanswered (3), <=11.1V, 10.9A 121W claimed". Facts of the protocol, never a verdict, and no
+// hold time is judged. The longest phrase is 90 characters (kOppoChars). Returns the length; a short buffer cuts the text.
+inline constexpr std::size_t kOppoChars = 96;
+inline std::size_t format_oppo(std::uint16_t auth, const Outcome& c, bool with_cap, std::span<char> out) {
+    if (out.empty()) return 0;
+    char tmp[kOppoChars] = {};
+    std::size_t n = 0;
+    const auto put = [&](const char* s) { strpack::for_chars(s, [&](char ch) { if (n + 1 < sizeof tmp) tmp[n++] = ch; }); };
+    put(K2_P("cable presented, auth unanswered ("));
+    char d[6];
+    std::size_t k = 0;
+    std::uint32_t v = auth;
+    do { d[k++] = char('0' + v % 10u); v /= 10u; } while (v && k < sizeof d);
+    while (k && n + 1 < sizeof tmp) tmp[n++] = d[--k];
+    put(")");
+    if (with_cap) {
+        put(", ");
+        n += format_cap(c, std::span<char>(tmp + n, sizeof tmp - n));
+    }
+    n = n < out.size() - 1 ? n : out.size() - 1;
+    for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];
+    out[n] = '\0';
+    return n;
+}
+
 // The VOOC family's ident command as the Results "VOOC id" row reads it: "0xAC". 0 (none heard) or a buffer shorter than the
 // whole word writes "" (never a cut). Returns the length.
 inline std::size_t format_ident(std::uint8_t ident, std::span<char> out) {

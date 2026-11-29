@@ -38,7 +38,7 @@ static void test_rp() {
     CHECK_STR(rp(400, 0).c_str(), "USB on CC1");
     CHECK_STR(rp(0, 0).c_str(), "none on CC");
     CHECK_STR(rp(150, 120).c_str(), "none on CC");
-    CHECK_STR(rp(2300, 0).c_str(), "? on CC1");   // above the 3 A window: not a sane Rp
+    CHECK_STR(rp(2300, 0).c_str(), "n/a on CC1");   // above the 3 A window: not a sane Rp
     CHECK_STR(rp(0, 0, 0, false).c_str(), "n/a");
     // Both pins live (a debug-accessory or a 5.1k pair): the higher one is reported.
     CHECK_STR(rp(400, 900).c_str(), "1.5A on CC2");

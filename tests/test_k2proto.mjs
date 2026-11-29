@@ -2225,6 +2225,13 @@ test("chargerSvoocCap: the ceiling words and the ident mirror k2_remote.charger_
   assert.deepEqual(P.svoocLines(light), ["VOOC family ident 0xA8"]);
   assert.deepEqual(P.svoocLines(s), ["VOOC family ident 0xAC", "SVOOC ceiling: stopped at 3.3s, <=9.1V, 4.0A 36W claimed (protocol read, no load)"]);
   assert.deepEqual(P.svoocLines(P.decodeChargerSvoocCap(u8(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))), []);
+  // the OPPO test (appended 2026-11-29): [.., ident, oppo_cable, oppo_auth(2)]; its line replaces the ceiling line
+  const op = P.decodeChargerSvoocCap(u8(1, 7, 0, 4, ...le(0x6D), ...le(11020), ...le(3300), 0xAC, 1, ...le(3)));
+  assert.deepEqual([op.oppo.cable, op.oppo.auth], [true, 3]);
+  assert.equal(op.oppo.text, "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed");
+  assert.deepEqual(P.svoocLines(op), ["VOOC family ident 0xAC", "OPPO test: " + op.oppo.text + " (protocol read, no load)"]);
+  assert.equal(P.decodeChargerSvoocCap(u8(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAC, 1, ...le(0))).oppo.text, "cable presented, auth unanswered (0)");
+  assert.equal(s.oppo, null);   // an 11-byte reply has none
   assert.deepEqual(P.svoocLines(null), []);
 });
 
@@ -2324,19 +2331,21 @@ test("chargerTestRow reads one row of the table a status read describes", async 
 });
 
 // ---- the dashboard's pages (hash routes in the one file) and the Charger test page (k2/web-ct) ------------------------------
-test("dashboard: every card belongs to a page, and every page has a tab", () => {
+test("dashboard: every page of the mirror has content, the rail lists them, the CSS shows the page in view", () => {
   const html = readFileSync(path.join(here, "../tools/web/k2.html"), "utf8");
-  const routes = ["live", "test", "pd", "fc", "spec", "cables", "device", "term"];
-  assert.match(html, /ROUTES: \["live", "test", "pd", "fc", "spec", "cables", "device", "term"\]|ROUTES = \["live", "test", "pd", "fc", "spec", "cables", "device", "term"\]/, "the kit's route list");
-  const tabs = [...html.match(/<nav id="tabs"[\s\S]*?<\/nav>/)[0].matchAll(/href="#(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tabs, routes);
-  const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"([^>]*)>/g)];
-  assert.equal(cards.length, 23);
-  for (const [, id, attrs] of cards) {
-    const page = (attrs.match(/data-page="([^"]+)"/) || [])[1];
-    assert.ok(page && page.split(" ").every((p) => routes.includes(p)), id + " has no page");
-  }
-  for (const r of routes) assert.match(html, new RegExp('main\\[data-route="' + r + '"\\] > \\[data-page~="' + r + '"\\]'), "CSS shows " + r);
+  const kit = readFileSync(path.join(here, "../tools/web/k2kit.js"), "utf8");
+  const routes = kit.match(/var ROUTES = \[([^\]]*)\]/)[1].match(/"(\w+)"/g).map((s) => s.slice(1, -1));
+  assert.ok(routes.includes("home") && routes.includes("terminal") && routes.includes("nw"), "the kit's route list");
+  assert.match(html, /ROUTES = \[/, "the kit is embedded");
+  const pages = new Set();
+  for (const m of html.matchAll(/data-page="([^"]+)"/g)) for (const p of m[1].split(" ")) pages.add(p);
+  for (const p of pages) assert.ok(routes.includes(p), p + " is not a route");
+  for (const r of routes) if (r !== "menu") assert.ok(pages.has(r), r + " has no page");
+  assert.match(html, /<nav id="rail" class="k-rail"/, "the rail");
+  assert.match(html, /main > \[data-page\]\.on \{ display: flex; \}/, "CSS shows the page in view");
+  assert.match(html, /main\.off > \[data-page\] \{ display: none !important; \}/, "nothing shows while not connected");
+  const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
+  assert.equal(cards.length, 34);
 });
 
 test("dashboard: the Charger test page starts only from its confirmation, through the K2's own START", () => {
@@ -2484,7 +2493,7 @@ test("memory: a short payload is a FrameError, and the call sends command 0x36",
 test("memory: the Memory page has a name and the dashboard card is wired", () => {
   assert.equal(P.pageName(P.PAGES.length + P.MENUS.indexOf("memory")), "settings/memory");
   const html = readFileSync(path.join(here, "../tools/web/k2.html"), "utf8");
-  assert.match(html, /id="c-memory"[^>]*data-page="device"/);
+  assert.match(html, /id="c-memory"/);
   assert.match(html, /K2Kit\.kvTableHtml/);
 });
 

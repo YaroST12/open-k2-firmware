@@ -342,7 +342,7 @@ Save the cable currently read by the K2 with `python3 tools/k2_remote.py store s
 
 ## Browser dashboard (prototype)
 
-`tools/web/k2.html` is a card dashboard over WebHID (Chrome or Edge): power with a V/A/W chart, USB-PD, cable e-marker, lines and ADC, ripple capture, device and DFU controls, and the log. Sections for identity (with Identify device), PD trigger and fast-charge trigger appear only when the firmware answers their commands.
+`tools/web/k2.html` mirrors the K2's own page ring over WebHID (Chrome or Edge): Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus a web-only Terminal, with a live strip on every page. Sections for identity (with Identify device), PD trigger and fast-charge trigger appear only when the firmware answers their commands.
 
 ```bash
 make web      # serves tools/web on http://localhost:8765/k2.html

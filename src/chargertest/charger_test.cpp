@@ -1340,7 +1340,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     session_ = in.session; resets_ = link_resets(in.pd);
     ceiling_done_ = false; ceil_ms_ = ceil_stop_ms_ = ceil_low_ms_ = 0; ceil_why_ = 0;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
-    never_dark_ = in.no_cc;   // a port with no CC does not go dark: the first detach is the short one too
+    dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
     own_rel_ = false; reann_ = 0;
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
@@ -1748,6 +1748,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
     s.tries = vooc_family ? in.fc_tries : 0;
     if (vooc_family && v == Verdict::Pass && detail == uint8_t(fc::Fail::Detected) && in.fc_ident) evidence_.vooc_ident = in.fc_ident;
+    if (vooc_family && evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
     if (s.group == Group::Pd) {
         // Item G: the row's PS_RDY quirks go to the run's evidence and the log (no verdict reads them, the card does not show them yet).
         evidence_.ps_rdy_max = std::max<uint8_t>(evidence_.ps_rdy_max, uint8_t(std::min<unsigned>(row_ps_rdy_ms_ / 20u, 255u)));
@@ -2068,6 +2069,10 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
 }
 // The run's one scheduler: the unit in progress goes on with its next row; when it has none left it ends with its detach, and
 // the next detached state starts the next unit (docs/CHARGER_TEST_FLOW.md).
+// The VOOC family's units wear the OPPO cable identity from their attach on (Env::identity_oppo): the identity can only change at
+// an attach, so (when the identity is available) a Legacy -> Legacy hand-over into or out of the family detaches and attaches again
+// instead of keeping the session.
+static constexpr bool vooc_unit(Unit u) { return u >= Unit::Vooc && u <= Unit::SuperVooc65; }
 void Runner::next(const Input& in) {
     ceil_recover_ = false;   // the release after the stage is over
     // The SVOOC ceiling stage runs once the VOOC family's session is let go: D+/D- free, VBUS back at 5 V, nothing drawn.
@@ -2116,7 +2121,7 @@ void Runner::next(const Input& in) {
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
         if (i != SIZE_MAX && mode_ == Mode::Legacy && mode(unit_of(steps_[i])) == Mode::Legacy && legacy_active_ && silent_ &&
-            safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
+            (vooc_unit(unit_of(steps_[i])) == vooc_unit(unit_) || !env_.oppo_available()) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
         ending_ = true; begin_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
@@ -2282,22 +2287,19 @@ void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
         // The K2 runs on this source's VBUS through its pinned Rd: CC is never opened. The boundary is only a bookkeeping step; the
         // next attach is a hold (Soft_Reset or PD-silent). legacy_active_ stays so the run's end gives the PD policy back.
-        attached_ = false; detached_ = true; hot_ = false; dark_ = dipped_ = stable_ = false;
+        attached_ = false; detached_ = true; hot_ = false; stable_ = false;
         if (ending_) { ending_ = false; next(in); } else begin_attach(in);
         return;
     }
-    state_ = State::Detach; att_ms_ = in.now; dark_ = dipped_ = sagged_ = stable_ = false;
+    state_ = State::Detach; att_ms_ = in.now; sagged_ = stable_ = false; dark_wait_.begin(in.now);
     attached_ = legacy_active_ = false;
     env_.detach();
 }
 void Runner::poll_detach(const Input& in) {
-    if (in.vbus_mv < pd::kVSafe0Mv) { dipped_ = true; if (!dark_) { dark_ = true; dark_ms_ = in.now; } } else dark_ = false;
     if (!safe5(in.vbus_mv)) sagged_ = true;
     // No list ever heard and VBUS never left 5 V: an always-on port (A-to-C cable, Rp present), not a charger that is slow to drop.
     const bool always_on = !sagged_ && !evidence_.num_pdos;
-    const uint32_t limit = never_dark_ || always_on ? kDetachQuickMs : kDetachDarkMs;
-    if (!((dark_ && in.now - dark_ms_ >= kDetachDarkHoldMs) || in.now - att_ms_ >= limit)) return;
-    if (!dipped_) never_dark_ = true;   // a source that kept its output up (a USB-A port has no CC): later detaches do not wait long
+    if (!dark_wait_.update(in.now, in.vbus_mv, always_on)) return;
     detached_ = true; hot_ = false;
     if (rel_rd_) {
         rel_rd_ = false; ending_ = false;
@@ -2310,12 +2312,14 @@ void Runner::poll_detach(const Input& in) {
     else begin_attach(in);
 }
 void Runner::begin_attach(const Input& in) {
-    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = dark_ = false;
+    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (selfpwr_) { env_.hold(mode_); return; }
-    env_.identity(mode_ != Mode::Legacy);   // the Ra mode + spoof only for the PD units (pattern ra-disables-legacy)
+    // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
+    if (mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo()) evidence_.oppo_cable = true;
+    else env_.identity(mode_ != Mode::Legacy);
     env_.attach(mode_);
 }
 // The unit's charger never came back: the rows fail with NoReattach, or, when no list was ever heard (not a PD source), are skipped.
@@ -2415,7 +2419,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
 // plan holds an SVOOC row. NO LOAD: the guarded trigger asks the adapter for 1.5 / 4 / 6.3 / 10.9 A in protocol words only, and
 // the highest ask the adapter went on under is the result. It runs at 5 V with the family session already released.
 bool Runner::ceiling_wanted() const {
-    if (opts_.svooc_cap == svooc_ceiling::Mode::Off || opts_.level != Level::Deep || ceiling_done_) return false;   // Deep only
+    if (opts_.level == Level::Light || ceiling_done_) return false;   // Light = detection only; svooc_cap no longer gates it
     for (size_t n = 0; n < count_; ++n)
         if (steps_[n].group == Group::SuperVooc || steps_[n].group == Group::SuperVooc65) return true;
     return false;
@@ -2438,6 +2442,7 @@ bool Runner::begin_ceiling(const Input& in) {
 // What the trigger has shown so far goes to the evidence (the word only ever rises: the highest ask accepted).
 void Runner::note_ceiling(const Input& in, svooc_ceiling::End e) {
     evidence_.svooc_end = static_cast<uint8_t>(e);
+    if (evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
     evidence_.svooc_word = std::max(evidence_.svooc_word, in.svooc_word);
     evidence_.svooc_asks = std::max(evidence_.svooc_asks, in.svooc_asks);
     evidence_.svooc_vmax_mv = std::max(evidence_.svooc_vmax_mv, in.svooc_vmax_mv);
@@ -2650,7 +2655,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
-    attached_ = detached_ = ending_ = silent_ = legacy_active_ = never_dark_ = dipped_ = dark_ = rel_rd_ = false; attach_try_ = 0;
+    attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = false; attach_try_ = 0;
+    dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
     pd_retry_ = cut_index_ = SIZE_MAX;

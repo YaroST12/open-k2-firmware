@@ -177,6 +177,9 @@ struct OemNotes {
     // The VOOC family's ident command the detection row heard (svooc_ceiling::format_ident: "0xAC"): a passive "VOOC id" row at
     // every level. One ident proves the family, not the variant. nullptr = none heard.
     const char* vooc_ident = nullptr;
+    // The OPPO test's line (svooc_ceiling::format_oppo, which carries the ceiling words: the "SV cap" row is left out then): the VOOC
+    // family's units wore the OnePlus cable, "cable presented, auth unanswered (N), <=11.1V, 10.9A 121W claimed". nullptr = none.
+    const char* oppo_cable = nullptr;
     unsigned rebalanced = 0;   // how often the source re-announced its list mid-run (budget-reannounce-mid-run): a passive "SOURCE rebalanced Nx" row
     // OEM levels by their watts (oem_watts.hpp): the VOOC family's units (VOOC, SVOOC, SVOOC65; one shared detection) read as
     // level rows, "VOOC" [detection, 20W] and "SVOOC" [50W 65W 100W 120W], each level chip claimed (Noted), not reached (Dim) or

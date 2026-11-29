@@ -152,5 +152,9 @@ inline constexpr MiAuthCfg kMiAuthDefault{.on = true, .key = 7, .trailing = 0, .
 void set_mi_auth(const MiAuthCfg& c);
 MiAuthCfg mi_auth();
 std::uint32_t mi_answered();   // cable-auth challenges answered since arm() (replies() also counts identity / row / policy answers)
+// The OnePlus source's cable challenge (SOP' unstructured 0x22D9A11F + 4 words, repeated while unanswered) is counted and left
+// unanswered (no key). The count survives arm() (the charger test's OPPO units reset it at their start), saturates at 0xFFFF.
+std::uint16_t oppo_auth();
+void oppo_auth_reset();
 
 }  // namespace k2::emk_spoof

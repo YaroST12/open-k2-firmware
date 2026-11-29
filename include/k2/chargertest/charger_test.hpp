@@ -240,7 +240,7 @@ inline constexpr uint32_t kOwnReleaseCapsMs = kLegacyGapMs + kRestartCapsMs, kOw
 // Detach: Rd off, wait until VBUS has been below vSafe0V for kDetachDarkHoldMs (at most kDetachDarkMs; a source that never lets
 // go, a USB-A port, gets kDetachQuickMs from the second unit on, and from the first when no source list was ever heard and VBUS
 // stays at 5 V throughout).
-inline constexpr uint32_t kDetachDarkMs = 10000, kDetachDarkHoldMs = 300, kDetachQuickMs = 1500;
+inline constexpr uint32_t kDetachDarkMs = pd::kDetachDarkMs, kDetachDarkHoldMs = pd::kDetachDarkHoldMs, kDetachQuickMs = pd::kDetachQuickMs;
 // Pd attach: kAttachContractMs for the 5 V contract after the caps (pd::VbusWait covers VBUS + caps). Nothing back in time: the
 // unit's rows fail with Reason::NoReattach; a PDO 1 contract whose PS_RDY was seen during the wait (latched in poll_attach)
 // with VBUS outside vSafe5V fails with Reason::WrongVoltage instead (pattern shared-bus-split), measured_mv = the highest
@@ -318,18 +318,20 @@ struct Options {
 //   Light  - VBUS stays at 5 V. The PD part only asks for what the source offers: no PD Request at all (not even the 5 V one),
 //            every PDO / APDO (5 V too) recorded as an Advertised row, the EPR levels read in SPR mode with one EPR_Get_Source_Cap
 //            (only when PDO 1 is EPR-capable; never an EPR entry). The legacy units keep their 5 V handshake row ("speaks it" /
-//            "no reply"); no sweeps, no SVOOC ceiling, no PdLow unit.
-//   Medium - the fixed levels, the PPS / AVS points, the legacy level steps; no deep sweeps, no SVOOC ceiling.
-//   Deep   - Medium plus the PPS and AVS deep sweeps over every APDO and the SVOOC ceiling stage. (The PD spec checks are the
-//            Tools > PD Spec entry, not a stage of the charger test.)
+//            "no reply"); no sweeps, no SVOOC ceiling (the OPPO test is detection only: wake and listen), no PdLow unit.
+//   Medium - the fixed levels, the PPS / AVS points, the legacy level steps, and the OPPO test (the guarded SuperVOOC trigger
+//            after a detected VOOC family); no deep sweeps.
+//   Deep   - Medium plus the PPS and AVS deep sweeps over every APDO. (The PD spec checks are the Tools > PD Spec entry, not a
+//            stage of the charger test.)
 // The sweep flags stay their own switches afterwards (the Custom flow's sweep rows and the remote commands toggle them).
-// The SVOOC ceiling stage (the guarded trigger, VBUS up to the adapter's ceiling) is Deep only: Light and Medium stop at the
-// VOOC family's detection and its ident. Deep turns it on, keeping the mode the operator set (UsbA is the retired waiver and
-// runs as On).
+// The SVOOC ceiling stage (the guarded trigger, VBUS up to the adapter's ceiling, no load) is the OPPO test's second half: Medium
+// and Deep run it after a detected VOOC family, Light stops at the detection and its ident (the Runner follows the level, not
+// svooc_cap; the switch stays for the wire and the card). Medium / Deep turn it on, keeping the mode the operator set (UsbA is
+// the retired waiver and runs as On).
 constexpr Options with_level(Options o, Level l) {
     o.level = l;
     o.pps_sweep = o.avs_sweep = l == Level::Deep;
-    if (l != Level::Deep) o.svooc_cap = svooc_ceiling::Mode::Off;
+    if (l == Level::Light) o.svooc_cap = svooc_ceiling::Mode::Off;
     else if (o.svooc_cap == svooc_ceiling::Mode::Off) o.svooc_cap = svooc_ceiling::Mode::On;
     return o;
 }
@@ -443,6 +445,8 @@ struct Input {
     uint8_t svooc_asks = 0;    // the asks answered so far
     uint16_t svooc_vmax_mv = 0;   // the highest VBUS the trigger saw (svooc::Report::vbus_max_mv)
     uint16_t svooc_last_ms = 0;   // the adapter's last edge, ms after the wake (svooc::Log::last_edge_ms)
+    // The OnePlus source's SOP' cable challenges seen and left unanswered since the OPPO identity was armed (emk_spoof::oppo_auth).
+    uint16_t oppo_auth = 0;
     // D+/D- are free for the ceiling stage's trigger: no owner holds them and they sit at the passive idle (the trigger's own
     // start check, svooc_trig::lines_free()). False for 500 ms after a legacy session's release (the engine's 0 V discharge).
     bool lines_free = true;
@@ -514,6 +518,10 @@ struct Evidence {
     // The VOOC family's ident command (0xA8 / 0xAC / 0xA6) when its detection row passed; 0 = none heard. One ident proves the
     // family, not the variant. Not journaled, not on the card.
     uint8_t vooc_ident = 0;
+    // The OPPO test (not journaled, not on the card): the VOOC family's units presented the OPPO cable identity (oppo_cable), and the
+    // most unanswered SOP' challenges (0x22D9A11F) the source sent in one session (Input::oppo_auth, never falls).
+    bool oppo_cable = false;
+    uint16_t oppo_auth = 0;
     // pattern usb-a-no-load-auto-off: rows asked again after a cut of the port's output (cut_retry), and the period of the cuts seen
     // (the median gap between the last kCutOnsets onsets, in 100 ms units; 0 = fewer than two cuts seen or over 25.5 s). Only cut_retries
     // is exported (timing byte bits 3..7, saturating at 31: the 42-byte page header is full); the period is a [CT] cut period log line.
@@ -640,6 +648,15 @@ struct Env {
     // some (Baseus 70W) then ignore every D+/D- handshake, so only the PD units run under it. Never called on a self-powered run:
     // its pinned Rd cannot be opened, so the boot-time Ra stays for the whole run.
     virtual void identity(bool on) { (void)on; }
+    // The OPPO test's cable identity (user decision 2026-11-29): the units of the VOOC family present the built-in OnePlus cable
+    // (Ra mode + the SOP' e-marker spoof) whatever the run picked, from their attach on; the next unit's identity(bool) restores
+    // the run's own choice. Called instead of identity() before a VOOC-family attach, while detached. False = refused (a live sink
+    // inline, a build without the spoof): the Runner then asks for the Legacy "off" as before. Resets the count of the source's
+    // unanswered cable challenges (Input::oppo_auth) when it arms. Never called on a self-powered run.
+    virtual bool identity_oppo() { return false; }
+    // Whether identity_oppo() can arm at all (the e-marker spoof is built in and no sink is inline). The Runner re-attaches at the
+    // border of the VOOC family only then (the identity changes at an attach); otherwise the legacy session carries on as before.
+    virtual bool oppo_available() const { return false; }
     // A self-powered K2's unit boundary (the run latched Input::self_powered): the pinned Rd stays, CC is never opened and VBUS
     // never drops. hold(Pd) = PD Soft_Reset, the sink PD-active again (fresh caps, PDO 1 request); hold(Legacy) = the sink goes
     // PD-silent. The runner never calls detach() or pd_rescan() on such a run.
@@ -1156,9 +1173,7 @@ private:
     bool ending_ K2_BSS_INIT(false);         // the running detach ends the unit (not a Legacy retry)
     bool silent_ K2_BSS_INIT(false);         // a Legacy attach was verified PD-quiet (a resumed run has no such proof)
     bool legacy_active_ K2_BSS_INIT(false);  // the last attach was Legacy: legacy_only(false) + pd_rescan() restore the sink at the end
-    bool never_dark_ K2_BSS_INIT(false);     // a detach that left VBUS up (a USB-A port has no CC): later detaches do not wait long
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
-    bool dipped_ K2_BSS_INIT(false);         // VBUS fell during this detach
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
     bool late_pd_ K2_BSS_INIT(false);        // no source caps at START: the PD rows are planned from the first list heard
     uint32_t plan_sig_ K2_BSS_INIT(0);       // caps_sig() of the list the PD rows were last planned from
@@ -1211,7 +1226,6 @@ private:
     bool info_rows_ K2_BSS_INIT(false);  // the EPR rows are laid out from Input::epr_info (the levels the charger offers) instead of one row per algorithm
     bool epr_proof_ K2_BSS_INIT(false);   // the source accepted EPR entry in this run: it checked the cable (50 V / 5 A) itself
     pd::VbusWait wait_;
-    uint32_t dark_ms_ K2_BSS_INIT(0);   // VBUS below vSafe0V since
-    bool dark_ K2_BSS_INIT(false);
+    pd::DarkWait dark_wait_;   // Detach: the shared detach rule (pd_ccmode.hpp), it also remembers a source that never lets go
 };
 }  // namespace k2::charger_test

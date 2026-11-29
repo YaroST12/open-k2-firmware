@@ -208,8 +208,9 @@ CONN_TABS = ["source", "cable", "sink"]
 CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "cable": CONN_ALIAS_BASE + 1, "emarker": CONN_ALIAS_BASE + 1,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
-# Menu pages `page` can open directly (the firmware accepts kMenuPageBase + Menu for these).
-OPENABLE_MENUS = ("connection", "diag", "tools")
+# Menu pages `page` can open directly: every menu but Share (needs a record) and QrTest (needs its params), as Ui::goto_page refuses
+# those two (tests/test_page_names.py pins the pair against src/ui/ui.cpp).
+OPENABLE_MENUS = tuple(m for m in PAGES[ROTATION_PAGES:] if m not in ("share", "qrtest"))
 
 
 def page_name(i):
@@ -2177,7 +2178,9 @@ def charger_svooc_cap(link, mode=None):
     run's result. Reply [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident] (vmax/stop and then ident appended
     2026-11-15; an older reply reads the missing ones as None). Setting the mode changes nothing on the wire; the stage runs only
     in a Deep run, after a detected VOOC-family pass, and never loads the charger (the 50 mA guard stays). "text" is the
-    Results row's words (svooc_ceiling::format_cap); "ident" the VOOC family's ident command the detection row heard (0 = none)."""
+    Results row's words (svooc_ceiling::format_cap); "ident" the VOOC family's ident command the detection row heard (0 = none).
+    The OPPO test (2026-11-29, Medium and Deep): [.., oppo_cable, oppo_auth(2)] appended, "oppo" = {"cable", "auth", "text"}:
+    the VOOC family's units wore the OnePlus cable and the SOP' challenges it left unanswered (None on an older reply)."""
     payload = b"" if mode is None else bytes([SVOOC_CAP_MODES.index(mode)])
     p = link.call(CMD_CHARGER_SVOOC_CAP, payload).payload
     _need(p, 6, "charger svooc cap")
@@ -2193,10 +2196,23 @@ def charger_svooc_cap(link, mode=None):
     vmax_mv = int.from_bytes(p[6:8], "little") if len(p) >= 10 else None
     stop_ms = int.from_bytes(p[8:10], "little") if len(p) >= 10 else None
     ident = p[10] if len(p) >= 11 else None
+    oppo = None
+    if len(p) >= 14:
+        oppo = {"cable": bool(p[11]), "auth": int.from_bytes(p[12:14], "little")}
+        oppo["text"] = oppo_text(oppo["auth"], end, word, vmax_mv, stop_ms, abort_word)
     ceiling = {"word": word, "ma": word * SVOOC_MA_PER_COUNT, "text": svooc_claim(word)} if word else None
     return {"mode": name(SVOOC_CAP_MODES, p[0]), "end": end, "why": why, "asks": p[3], "ceiling": ceiling,
             "vmax_mv": vmax_mv, "stop_ms": stop_ms, "text": svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word),
-            "ident": ident, "note": SVOOC_CAP_NOTE}
+            "ident": ident, "oppo": oppo, "note": SVOOC_CAP_NOTE}
+
+
+def oppo_text(auth, end, word, vmax_mv, stop_ms, abort_word=""):
+    """The Results "OPPO" row's words (svooc_ceiling::format_oppo): the cable, the unanswered challenges, then the ceiling words
+    when the stage ran. Facts of the protocol, no verdict."""
+    text = f"cable presented, auth unanswered ({auth})"
+    if end != "not run":
+        text += ", " + svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word)
+    return text
 
 
 def svooc_claim(word, vmax_mv=0):
@@ -2478,7 +2494,7 @@ CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"]   #
 CT_START_FOLLOW_S = 45.0   # the K2's own START wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present) plus the ~0.8 s guard window
 CT_START_POLL_S = 0.5
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (tools/ct_start.py REFUSAL_TEXT).
-CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top plug); "
+CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top port); "
                     "through a cable the cable itself answers")
 
 
@@ -2550,7 +2566,7 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
             continue
         if v["stage"] == "refuse":
             charger_test_cancel(link)
-            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top plug)")
+            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)")
         if v["stage"] == "listwarn":   # nothing started, the Rd is held: CANCEL gives it back
             charger_test_cancel(link)
             raise FcRefused(LIST_WARN_TEXT)
@@ -5401,7 +5417,7 @@ def page_index(text):
         return PAGES.index(t)
     if t.isdigit() and int(t) < ROTATION_PAGES:
         return int(t)
-    names = list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)
+    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)))
     raise ValueError(f"page must be one of {', '.join(names)} (old names: pd emarker identify) or 0..{ROTATION_PAGES - 1}")
 
 

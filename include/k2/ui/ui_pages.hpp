@@ -496,6 +496,9 @@ private:
     void attach(charger_test::Mode) override;
     void identity(bool) override;      // Ra mode + spoof on for the Pd-mode units, off for the Legacy ones (only while detached)
     void drop_identity();              // Ra, forced scan line and spoof off; run_cable_ stays for the card header
+    bool oppo_available() const override;   // the OPPO units may take the built-in OnePlus cable (no sink inline)
+    bool identity_oppo() override;     // the OnePlus cable identity + Ra mode for a D+/D- OPPO unit (run_cable_ untouched); false = refused
+    uint16_t oppo_challenges() const;  // SOP' auth challenges left unanswered during the OPPO identity windows of this run
     void hold(charger_test::Mode) override;
     bool probe_identity(bool) override;
     pd::Err epr_info_ask() override;
@@ -583,11 +586,11 @@ private:
     // The identity the next START presents lives in ctx_.cables (the list Tools -> Spoof shares), not here.
     ctcable::Choice run_cable_ K2_BSS_ZERO;        // the identity of the current / last run
     ctcable::Facts run_facts_ K2_BSS_ZERO;         // its VID / PID / limits, for the report card
-    pd::VbusWait wait_;              // Waiting: the VBUS / caps judgement
+    pd::StartWait wait_;             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry
     uint32_t wait_t0_ K2_BSS_INIT(0);               // when the press began the wait (the elapsed time on screen and in the log)
-    uint32_t wait_slow_ K2_BSS_INIT(0);             // the last attach scan (every pd::kStartWaitSlowMs)
     waitplus::PlusWatch plus_watch_;     // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
-    pd::RdGap wait_gap_;                            // the Rd-off between the two attempts
+    pd::RdGap wait_gap_;                            // the Rd-off between the two attempts (and the warm START's detach gap)
+    bool ra_live_ K2_BSS_INIT(false);               // the Ra mode just detached a live source: present_rd holds the Rd off for the gap
     raguard::PeakWindow guard_;          // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
     uint32_t guard_t_ K2_BSS_INIT(0);               // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);
@@ -631,8 +634,11 @@ private:
     bool dialog_spoof_ K2_BSS_INIT(false);          // the run presents the spoof (release_run lets go of it)
     bool spoof_user_ K2_BSS_INIT(false);            // ... but the user had armed that very identity in Tools first: release_run leaves it armed
     bool dialog_ra_ K2_BSS_INIT(false);             // the dialog turned the Ra mode on (release_run turns it off)
+    bool oppo_forced_ K2_BSS_INIT(false);           // the armed identity is the OPPO units' OnePlus cable, not the run's choice
+    bool oppo_user_ K2_BSS_INIT(false);             // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
+    uint16_t oppo_seen_ K2_BSS_INIT(0);             // unanswered OPPO cable challenges of the closed OPPO windows (this run)
+    uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
     bool confirming_ K2_BSS_INIT(false);
-    bool wait_retry_ K2_BSS_INIT(false), wait_paused_ K2_BSS_INIT(false);   // the second attempt is running / the Rd is off between the two
     report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (or the remote's flag): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
