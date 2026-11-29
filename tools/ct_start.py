@@ -135,7 +135,7 @@ def run_id_of(link, tries=8, sleep=time.sleep):
     for _ in range(tries):
         try:
             return kr.cmd_charger_test(link, Namespace(test_cmd="status"))["run_id"]
-        except kr.RemoteTimeout:
+        except (kr.RemoteTimeout, kr.FrameError):   # silent, or a short reply while the run sets up: ask again
             sleep(1)
     return None
 
