@@ -767,7 +767,7 @@ test-py: test-run $(HOST_DIR)/bbdiag
 	# --test-timeout is only a hang guard: the functional node rigs disable their own wall-clock watchdogs
 	# (count work, not time), so a rig that stops replying would otherwise hang `make gate` forever. 10 min is
 	# far beyond any load-induced slowness of these tests, so the guard itself cannot flake.
-	@if command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_report.mjs tests/test_reportpage.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_dashreport.mjs; \
+	@if command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_report.mjs tests/test_reportpage.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_dashreport.mjs tests/test_webcard.mjs; \
 	else echo "node not found: skipping node tests"; fi
 test: test-py
 
@@ -810,7 +810,7 @@ site:
 	@rm -rf $(SITE_DIR)
 	@mkdir -p $(SITE_DIR)
 	@cp webhid-flasher/index.html webhid-flasher/k2boot.js tools/web/k2proto.js $(SITE_DIR)/
-	@cp tools/web/k2kit.js tools/web/k2kit.css tools/web/k2report.js tools/web/k2report.css tools/web/k2history.js $(SITE_DIR)/
+	@cp tools/web/k2kit.js tools/web/k2kit.css tools/web/k2report.js tools/web/k2report.css tools/web/k2history.js tools/web/ctgrid.js tools/web/cardsteps.js $(SITE_DIR)/
 	@cp tools/web/k2.html $(SITE_DIR)/k2.html
 	@cp -r docs/site/. $(SITE_DIR)/
 	@$(PYTHON) tools/stage_fw.py --build $(BUILD_DIR) --out $(SITE_DIR) --optional

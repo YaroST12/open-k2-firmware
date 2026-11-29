@@ -10,6 +10,7 @@
 //   K2Dash.offers()                  the Charger page's offers table (flags, caps rules, PDP, fingerprint) from the live PDO words
 //   K2Dash.history()                 the Saved results page: history by charger, open, rename, delete, compare, Paste box
 //   K2Dash.ctTick(k2, meta, rows)    the Charger test page, once per poll: reads a step's capture after the step (version-gated)
+//   K2Dash.specTick(k2)              the PD Spec page, once per poll: reads a transition's (or a pass's hold) capture; specLive() mid-run
 // Each view paints into its own element (#rd-card, #rd-spec, #rd-offers, #rd-hist, #rd-curves) and handles its own clicks there.
 var K2Dash = (function () {
   var R = typeof K2Report !== "undefined" ? K2Report : require("./k2report.js");
@@ -60,6 +61,17 @@ var K2Dash = (function () {
         if (p.length - 2 < CHUNK) break;
       }
       return new Uint8Array(raw);
+    });
+    // op 0 with the every-list flag: every card number (one per list of a charger); null on firmware without the flag.
+    add("cardNosAll", async function () {
+      var out = [];
+      for (var g = 0; g < 64; g++) {
+        var p;
+        try { p = await cards(this, [0, out.length & 255, 1]); } catch (e) { return out.length ? out : null; }
+        for (var i = 0; i < p[2]; i++) out.push(u16(p, 3 + 2 * i));
+        if (!p[2] || out.length >= p[1]) break;
+      }
+      return out;
     });
     add("cardTag", async function (no) {
       try { return tagOf(await cards(this, [6, no & 255, (no >> 8) & 255])); } catch (e) { return null; }
@@ -130,7 +142,7 @@ var K2Dash = (function () {
   // ---- state -------------------------------------------------------------------------------------------------------------------
   var env = { k2: function () { return null; }, pdos: function () { return []; }, specRev: function () { return 2; }, paint: function () {} };
   var store = null;
-  var S = { card: null, specKey: null, hist: { entries: [], sel: undefined, picks: [], editing: null, armed: null, open: null, cmp: null, msg: "" },
+  var S = { tags: {}, sp: { run: null, seq: -1, tr: {}, pass: {} }, spBusy: false, card: null, specKey: null, hist: { entries: [], sel: undefined, picks: [], editing: null, armed: null, open: null, cmp: null, msg: "" },
             curves: [], ctSeq: -1, ctBusy: false, ctRun: 0, stored: null };
   function hs() { if (!store) store = new H.Store(); return store; }
   function $(id) { return typeof document !== "undefined" ? document.getElementById(id) : null; }
@@ -141,19 +153,8 @@ var K2Dash = (function () {
   function refresh() { return hs().list().then(function (a) { S.hist.entries = a; paintHistory(); }, function () { S.hist.entries = []; paintHistory(); }); }
 
   // ---- labels -------------------------------------------------------------------------------------------------------------------
-  var ALG = ["PD2 fixed", "PD fixed", "EPR", "SPR AVS", "PPS", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO",
-             "PD3.0 rev", "PD3.1 rev", "PD3.2 rev", "EPR AVS", "QC2 B", "QC3 B"];
-  var VERD = ["pending", "running", "pass", "fail", "skip"];
-  // The card's steps block (K2CardSteps) as K2Report.stepsTable rows; the RDO is derived from the step, as pd_sink builds it.
-  function stepRows(steps, reasons) {
-    return (steps || []).map(function (s) {
-      var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
-      var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
-                reason: (reasons && reasons[s.reason]) || "" };
-      if (pd) r.rdo = R.rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
-      return r;
-    });
-  }
+  var ALG = R.ALG;
+  var stepRows = R.stepRows;   // the card's steps block as stepsTable rows (k2report.js)
 
   // ---- Charger results: the selected card -------------------------------------------------------------------------------------
   // stamp: what changes when the card is rewritten (its run count); a failed read (Busy during a run) is retried after 5 s.
@@ -174,24 +175,34 @@ var K2Dash = (function () {
       try { tag = await k2.cardTag(no); } catch (e) { tag = null; }
       try { blob = await k2.cardsSteps(no); } catch (e) { blob = null; }
       c.tag = tag; c.steps = blob ? CS().decodeSteps(blob) : null;
+      c.listW = tag && tag.sid ? await groupWatts(k2, tag.sid) : [];
       c.loading = false;
       if (S.card !== c) return;
       var e = R.entryOf({ kind: "card", data: c.card }, text, "k2");
       if (tag && tag.fp) e.fp = tag.fp;
-      e.extra = { steps: c.steps, tag: tag, deep: !!deep };
+      e.extra = { steps: c.steps, tag: tag, deep: !!deep, listW: c.listW };
       save(e);
     } catch (err) {
       c.loading = false; c.error = err && err.message ? err.message : String(err);
     }
     if (S.card === c) paintCard();
   }
+  // The rated watts of every list the charger's cards hold (the K2's Lists note): the tags (op 6) that share the card's source id.
+  async function groupWatts(k2, sid) {
+    var nos = null, out = [];
+    try { nos = k2.cardNosAll ? await k2.cardNosAll() : null; } catch (e) { nos = null; }
+    for (var i = 0; nos && i < nos.length; i++) {
+      var t = S.tags[nos[i]];
+      if (t === undefined) { try { t = await k2.cardTag(nos[i]); } catch (e) { t = null; } S.tags[nos[i]] = t; }
+      if (t && t.sid === sid) out.push(t.w);
+    }
+    return out;
+  }
   function cardHtml(c, n) {
-    var P = typeof K2Proto !== "undefined" ? K2Proto : null, reasons = P ? P.TEST_REASONS : null;
     if (c.loading) return R.hint("Reading card #" + c.no + " from the K2.");
     if (c.error) return R.hint("Card #" + c.no + " could not be read: " + c.error);
     var lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" ") }] : [];
-    var steps = stepRows(c.steps, reasons);
-    return R.cardReportHtml(c.card, { tier: "full", narrow: n, steps: steps, lists: lists }) +
+    return R.cardReportHtml(c.card, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
       (c.card.deep ? "" : R.hint("Sweep graphs: in the card's QR"));
   }
   function paintCard() {
@@ -202,6 +213,55 @@ var K2Dash = (function () {
   }
 
   // ---- PD Spec ------------------------------------------------------------------------------------------------------------------
+  // Live step curves: a capture tagged PD Spec (0x71 status flags bits 0-1 = 2) names a transition (step = TransRec index) or a
+  // programmable pass (0x8000 | PassRec index). Fixed transitions are read every time; a pass only when its capture froze at the
+  // hold start (a frozen hold capture: the walk's own steps move too fast for one). A capture lives until the next arm, so one the
+  // poll missed is "none" in its row. A new run id clears the run's curves.
+  var PASS_TAG = 0x8000;
+  async function specTick(k2) {
+    if (!k2 || !k2.tcStatus || S.spBusy) return;
+    S.spBusy = true;
+    var got = false;
+    try {
+      var st = await k2.tcStatus(), t = st.tag;
+      S.spTag = !!t;
+      if (t && t.owner === "pdspec" && t.run_id !== S.sp.run) { S.sp = { run: t.run_id, seq: -1, tr: {}, pass: {} }; got = true; }
+      if (t && st.state === "frozen" && t.owner === "pdspec" && t.seq !== S.sp.seq) {
+        S.sp.seq = t.seq;
+        var pass = !!(t.step & PASS_TAG), idx = t.step & 0x7FFF;
+        if (!pass || t.hold) {
+          var bytes = await k2.tcRead(null), after = await k2.tcStatus();
+          if (after.state === "frozen" && after.tag && after.tag.seq === t.seq) {
+            (pass ? S.sp.pass : S.sp.tr)[idx] = { pos: t.pos, mv: t.mv, cap: curveOf(T().decode(bytes)) };
+            got = true;
+          }
+        }
+      }
+    } catch (e) { /* the result carries every number; curves are extra */ }
+    finally { S.spBusy = false; }
+    if (got) env.paint();
+  }
+  function specThumb(c) { return c ? R.curveSvg(c.cap, { set_mv: c.mv || undefined, w: 112, h: 34, thumb: true, label: "step curve" }) : null; }
+  // The curves of the run in hand: [{title, sub, html}], labelled from the result when there is one, else from the capture's tag.
+  function specCurves(d, n) {
+    var out = [], w = n ? 414 : 640, h = n ? 180 : 200, sp = S.sp;
+    Object.keys(sp.tr).map(Number).sort(function (a, b) { return a - b; }).forEach(function (i) {
+      var c = sp.tr[i], t = d && d.transitions && d.transitions[i];
+      out.push({ title: t ? "PDO " + t.from + " to " + t.to : "Transition " + (i + 1), sub: (c.pos ? "PDO " + c.pos + ", " : "") + (c.mv ? R.fv(c.mv) : ""),
+                 html: R.curveSvg(c.cap, { set_mv: c.mv || undefined, w: w, h: h }) });
+    });
+    Object.keys(sp.pass).map(Number).sort(function (a, b) { return a - b; }).forEach(function (i) {
+      var c = sp.pass[i], p = d && d.passes && d.passes[i];
+      out.push({ title: p ? "APDO " + p.pos + " " + String(p.kind).toUpperCase() + " " + p.step : "Pass " + (i + 1), sub: "hold" + (c.mv ? " at " + R.fv(c.mv) : ""),
+                 html: R.curveSvg(c.cap, { set_mv: c.mv || undefined, w: w, h: h }) });
+    });
+    return out;
+  }
+  // The PD Spec page while a run is in flight: the curves read so far (the result follows when the run ends).
+  function specLive() {
+    var el = $("rd-spec") || $("sp-result"), cs = specCurves(null, narrowOf(el));
+    return cs.length ? '<div id="rd-spec">' + R.curvesHtml(cs, narrowOf(el)) + "</div>" : "";
+  }
   function liveWords() { return (env.pdos() || []).map(function (p) { return p.raw >>> 0; }).filter(function (w) { return w; }); }
   // The full report of a PD Spec result; the first time a result shows, its blob is read raw and saved under the live charger.
   function spec(d) {
@@ -219,8 +279,10 @@ var K2Dash = (function () {
         })["catch"](function () { /* the result still shows */ });
       }
     }
-    var el = $("rd-spec");
-    return '<div id="rd-spec">' + R.specReportHtml(d, { tier: "full", narrow: narrowOf(el || $("sp-result")), focus: S.specFocus }) + "</div>";
+    var el = $("rd-spec"), n = narrowOf(el || $("sp-result")), sp = S.sp;
+    var thumbs = (d.transitions || []).map(function (_, i) { return specThumb(sp.tr[i]); });
+    var passThumbs = (d.passes || []).map(function (_, i) { return specThumb(sp.pass[i]); });
+    return '<div id="rd-spec">' + R.specReportHtml(d, { tier: "full", narrow: n, focus: S.specFocus, thumbs: thumbs, passThumbs: passThumbs, curves: specCurves(d, n) }) + "</div>";
   }
 
   // ---- offers ------------------------------------------------------------------------------------------------------------------
@@ -236,9 +298,8 @@ var K2Dash = (function () {
   function reportOf(e, n) {
     var rd = R.readEntry(e.payload), x = e.extra || {};
     if (rd.kind === "card") {
-      var P = typeof K2Proto !== "undefined" ? K2Proto : null;
       var lists = x.tag ? [{ n: x.tag.n, cls: x.tag.cls, w: x.tag.w, pdos: x.tag.n, sid: x.tag.sid, words: (x.tag.pdos || []).map(R.hex8).join(" ") }] : [];
-      return R.cardReportHtml(rd.data, { tier: "full", narrow: n, steps: stepRows(x.steps, P ? P.TEST_REASONS : null), lists: lists });
+      return R.cardReportHtml(rd.data, { tier: "full", narrow: n, cardSteps: x.steps || R.stepsOf(rd), listW: x.listW, lists: lists });
     }
     if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus }) +
       (x.pdos ? R.offersHtml({ words: x.pdos, rev: x.rev, header: null, narrow: n }) : "");
@@ -443,7 +504,7 @@ var K2Dash = (function () {
     }
   }
 
-  return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick,
+  return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick, specTick: specTick, specLive: specLive, specCurves: specCurves,
            curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Dash;

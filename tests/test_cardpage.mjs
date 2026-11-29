@@ -22,8 +22,6 @@ const toB64url = (b) => Buffer.from(b).toString("base64url");
 // The firmware's JSON writes an EPR level's key as millivolts ("28000V"); tools/report_card.py and this page say "28V".
 function normalise(card) {
   const c = JSON.parse(JSON.stringify(card));
-  delete c.qc;   // row B item 5: the no-brand-without-VID rule is in the firmware renderer and tools/report_card.py,
-                 // not yet in this page's own decoder (docs/site/r/card.js)
   if (c.epr_levels) {
     c.epr_levels = Object.fromEntries(Object.entries(c.epr_levels).map(([k, v]) => [/^\d{5}V$/.test(k) ? `${k.slice(0, 2)}V` : k, v]));
   }
@@ -189,10 +187,10 @@ test("the all-pass card: every badge green, nothing grey", () => {
   assert.ok(b.every((x) => x.tone === "pass"));
   const h = K2Card.header(card);
   assert.equal(h.title, "Desk 65W");
-  assert.deepEqual(h.facts, ["65W", "XIAOMI", "Samsung SFC 3.0"]);   // the fixture's spec_rev is 3, which is not a revision a source can send
+  assert.deepEqual(h.facts, ["65W", "XIAOMI"]);   // the fixture's spec_rev is 3, which is not a revision a source can send; no SFC label without Samsung's VID
   assert.equal(h.fingerprint, "00C0FFEE");
   assert.match(h.ident, /^Card #\d+ · run \d+ · boot \d+ · up .* · fingerprint 00C0FFEE$/);
-  assert.deepEqual(K2Card.header({ ...card, spec_rev: 2 }).facts, ["PD 3.x", "65W", "XIAOMI", "Samsung SFC 3.0"]);
+  assert.deepEqual(K2Card.header({ ...card, spec_rev: 2 }).facts, ["PD 3.x", "65W", "XIAOMI"]);
   assert.deepEqual(K2Card.header({ ...card, spec_rev: 1, qc: "QC4+" }).facts, ["PD 2.0", "65W", "XIAOMI", "QC4+"]);
 });
 
@@ -208,11 +206,13 @@ test("the passive OEM label follows the firmware's rule: Moto TurboPower, Samsun
   const pps = (p) => assert.equal(K2Card.decodePayload(p).ranges[0].alg, "PPS (PD3.x)");
   assert.equal(label((p) => { pps(p); setRange(p, 3300, 6250); setHi(p, 20000); setVid(p, 0x22B8); }), "Moto TurboPower");
   assert.equal(label((p) => { setRange(p, 3300, 6250); setHi(p, 20000); setVid(p, 0x17EF); }), "Moto TurboPower");
-  assert.equal(label((p) => { setRange(p, 3300, 6250); setHi(p, 20000); setVid(p, 0x2717); }), "Samsung SFC 3.0");   // no VID, no Moto
-  assert.equal(label((p) => { setRange(p, 3300, 3000); setHi(p, 16000); }), "Samsung SFC 2.0");
-  assert.equal(label((p) => { setRange(p, 3300, 2000); setHi(p, 21000); }), undefined);
-  assert.equal(label((p) => { setRange(p, 3300, 4050); setHi(p, 11000); }), "Samsung SFC 2.0");   // the fixture's cable is 5 A
-  assert.equal(label((p) => { setRange(p, 3300, 4050); setHi(p, 11000); p[170] = 0xB8; p[171] = 0x0B; }), undefined);   // a 3 A cable
+  assert.equal(label((p) => { setRange(p, 3300, 6250); setHi(p, 20000); setVid(p, 0x2717); }), undefined);   // no Moto VID, no Samsung VID
+  assert.equal(label((p) => { setRange(p, 3300, 6250); setHi(p, 20000); setVid(p, 0x04E8); }), "Samsung SFC 3.0");
+  assert.equal(label((p) => { setRange(p, 3300, 3000); setHi(p, 16000); setVid(p, 0x04E8); }), "Samsung SFC 2.0");
+  assert.equal(label((p) => { setRange(p, 3300, 3000); setHi(p, 16000); }), undefined);   // the brand's label needs the brand's VID
+  assert.equal(label((p) => { setRange(p, 3300, 2000); setHi(p, 21000); setVid(p, 0x04E8); }), undefined);
+  assert.equal(label((p) => { setRange(p, 3300, 4050); setHi(p, 11000); setVid(p, 0x04E8); }), "Samsung SFC 2.0");   // the fixture's cable is 5 A
+  assert.equal(label((p) => { setRange(p, 3300, 4050); setHi(p, 11000); setVid(p, 0x04E8); p[172] = 0xB8; p[173] = 0x0B; }), undefined);   // a 3 A cable (max_ma)
 });
 
 test("the full results hold the numbers the badges leave out", () => {

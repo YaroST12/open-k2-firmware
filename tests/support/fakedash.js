@@ -12,7 +12,7 @@
   R.pdSpecRead = async function () { return K2Proto.decodePdSpecBlob(bytes(D.blob)); };
   F.spec = Object.assign(F.spec, { state: "finished", blob_len: D.blob.length / 2 });
   F.tc = { seq: 0 };
-  R.tcStatus = async function () { return { state: F.tc.seq ? "frozen" : "off", tag: { run_id: 77, step: 0, seq: F.tc.seq, pos: 1, mv: 5000, owner: "charger" } }; };
+  R.tcStatus = async function () { return { state: F.tc.seq ? "frozen" : "off", tag: Object.assign({ run_id: 77, step: 0, seq: F.tc.seq, pos: 1, mv: 5000, owner: "charger" }, F.tc.tag) }; };
   R.tcRead = async function () { return bytes(D.stream); };
   R.tcList = async function () { return []; };
   return 1;

@@ -454,12 +454,14 @@ var K2Records = (function () {
     return DECODERS[kind](bytes);
   }
 
-  // What the page is given (an address, a fragment or "1e.xxx") -> {version, letter, kind, data, view}.
+  // What the page is given (an address, a fragment or "1e.xxx") -> {version, letter, kind, data, view}, plus steps (the raw per-step block) when a card link carries it.
   function read(text) {
     var l = C.splitLink(text);
     if (l.record.length === 0) throw fail("bad-record", "The link carries no record.");
     var data = decode(l.kind, l.record);
-    return {version: l.version, letter: l.letter, kind: l.kind, data: data, view: l.kind === "card" ? C.view(data) : VIEWS[l.kind](data)};
+    var out = {version: l.version, letter: l.letter, kind: l.kind, data: data, view: l.kind === "card" ? C.view(data) : VIEWS[l.kind](data)};
+    if (l.record.steps) out.steps = l.record.steps;   // a v2 card link's per-step block (K2Report.stepsOf decodes it)
+    return out;
   }
 
   return {read: read, decode: decode, decodePdo: decodePdo, VIEWS: VIEWS};

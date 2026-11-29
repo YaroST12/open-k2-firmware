@@ -273,13 +273,23 @@ var K2Proto = (function () {
       if (code >= (modern ? TEST_ALGORITHMS.length : 10) || pos > 11 || verdict >= TEST_RESULTS.length ||
           why >= reasons || flags & ~127 || (verdict === 4 && why === 0))   // bits 0-4, bit 5 a deep-sweep row, bit 6 Xiaomi
         throw new FrameError("invalid charger-test row");
-      var group = modern ? TEST_ALGORITHM_GROUPS[code] : code, protocol = TEST_GROUPS[group];
       if (modern) {
         if (!(runMask & (1 << code))) throw new FrameError("charger-test row was not selected");
         if (code >= 14 && code <= 18 && (verdict !== 4 || why !== (code < 16 ? 4 : 20)))
           throw new FrameError("unavailable charger-test algorithm must SKIP");
         if (code < 2 && (verdict === 2 || verdict === 3) && wire !== code + 1)   // warn, as k2_remote.py: one odd row must not lose the read
           console.warn("charger-test row contradicts negotiated wire revision");
+      }
+      out.steps.push(testRow(modern, start + i, code, pos, flags, v.getUint16(at + 3, true), v.getUint16(at + 5, true),
+                             v.getUint16(at + 7, true), verdict, why, detail, raw, wire));
+    }
+    return out;
+  }
+
+  // One charger-test row from its wire fields (decodeChargerTest); a card's stored steps (k2report cardWireRows) are read the same way.
+  function testRow(modern, index, code, pos, flags, target, request, measured, verdict, why, detail, raw, wire) {
+      var group = modern ? TEST_ALGORITHM_GROUPS[code] : code, protocol = TEST_GROUPS[group];
+      if (modern) {
         protocol = code === 0 ? "pd2-fixed" : code === 1 ? "pd3x-fixed" :
                    code === 2 ? (flags & 2 ? "epr-avs" : "epr-fixed") : TEST_ALGORITHMS[code];
         if (code >= 11 && code <= 13) protocol += "-5v-handshake";
@@ -289,9 +299,9 @@ var K2Proto = (function () {
       }
       var names = group === 0 ? (detail >= 128 ? PD_ERRS : SINK_RESULTS) : FC_FAILS;
       var detailCode = group === 0 && detail >= 128 ? detail - 128 : detail;
-      var row = { index: start + i, group: TEST_GROUPS[group], protocol: protocol, pos: pos,
-                  target_mv: v.getUint16(at + 3, true), request_ma: v.getUint16(at + 5, true),
-                  measured_mv: v.getUint16(at + 7, true), result: TEST_RESULTS[verdict], reason: TEST_REASONS[why],
+      var row = { index: index, group: TEST_GROUPS[group], protocol: protocol, pos: pos,
+                  target_mv: target, request_ma: request,
+                  measured_mv: measured, result: TEST_RESULTS[verdict], reason: TEST_REASONS[why],
                   detail: detail, detail_reason: flags & 32 && group === 0 ? "deep sweep (" + detail + " points)" :
                     group === 0 && why === TEST_REASONS.indexOf("transition check") ? (progCheckText(detail) || "none") :
                     group === 0 && EPR_DETAILS[detail] ? EPR_DETAILS[detail] :
@@ -318,9 +328,7 @@ var K2Proto = (function () {
           why === 53 ? (progCheckText(detail).split(",")[0] || TEST_REASONS[why]) :
           why === 22 && code === 10 ? "SCP 5A modes need an observed 5A cable" : TEST_REASONS[why];
       }
-      out.steps.push(row);
-    }
-    return out;
+      return row;
   }
 
   // 0x0B req [3]: the charger-test screens as data (remote_proto.cpp encode_charger_test_view): 30 fixed bytes, then the
@@ -3011,7 +3019,7 @@ var K2Proto = (function () {
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
     directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
-    decodeChargerTest: decodeChargerTest, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
+    decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
     CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL, CT_LIST_WARNING: CT_LIST_WARNING,

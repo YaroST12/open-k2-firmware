@@ -430,7 +430,15 @@ def step_tests():
     for target in ("test", "test-specrows") if HARD else ("test",):
         r = run(["make", f"-j{os.environ.get('K2_J', '4')}", "-Otarget", target])
         if r.returncode:
-            raise GateError(f"make {target} failed:\n" + "\n".join((r.stdout + r.stderr).splitlines()[-25:]))
+            raise GateError(f"make {target} failed:\n" + failed_tests(r.stdout + r.stderr))
+
+
+def failed_tests(log):
+    """The failing test names (node's ✖ lines, make's *** lines, host tests' FAIL lines), then the last 25 lines of the log: a node
+    failure early in a parallel run scrolls out of the tail."""
+    lines = log.splitlines()
+    names = list(dict.fromkeys(l.strip() for l in lines if re.match(r"\s*(✖ |not ok |make: \*\*\*|FAIL\b)", l)))[:40]
+    return ("failing:\n" + "\n".join(names) + "\n---\n" if names else "") + "\n".join(lines[-25:])
 
 
 def step_size():

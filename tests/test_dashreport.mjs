@@ -55,6 +55,35 @@ test("step curves: one per new capture of this run; dropped when the capture mov
   await D.ctTick(fakeK2({ seq: 7, tag: false }), { run_id: 78, state: "holding" }, []);
   assert.equal(S.tcTag, false, "older firmware: no tag, the page shows a hint");
 });
+
+function specK2(t, o = {}) {
+  let reads = 0;
+  return {
+    tcStatus: async () => ({ state: o.state || "frozen", tag: { run_id: 5, pos: 2, mv: 9000, owner: "pdspec", hold: false, ...t, seq: reads && o.moveDuringRead ? t.seq + 1 : t.seq } }),
+    tcRead: async () => { reads++; return bytes(tc.streams[0].hex); },
+  };
+}
+test("PD Spec curves: every transition, a pass only at its hold, one read per capture, a new run starts over", async () => {
+  const S = D.state;
+  await D.specTick(specK2({ step: 1, seq: 10 }));
+  assert.deepEqual(Object.keys(S.sp.tr), ["1"]);
+  assert.ok(S.sp.tr[1].cap.samples.length > 10);
+  await D.specTick(specK2({ step: 1, seq: 10 }));
+  await D.specTick(specK2({ step: 0x8000, seq: 11 }));
+  assert.deepEqual(Object.keys(S.sp.pass), [], "a walk step of a pass: no curve");
+  await D.specTick(specK2({ step: 0x8000 | 2, seq: 12, hold: true }));
+  assert.deepEqual(Object.keys(S.sp.pass), ["2"], "the frozen hold capture");
+  await D.specTick(specK2({ step: 3, seq: 13 }, { moveDuringRead: true }));
+  assert.equal(S.sp.tr[3], undefined, "overwritten mid-read: dropped");
+  await D.specTick(specK2({ step: 3, seq: 14, owner: "charger" }));
+  assert.equal(S.sp.tr[3], undefined, "a charger-test capture is not PD Spec's");
+  const cs = D.specCurves({ transitions: [{ from: 1, to: 2 }, { from: 2, to: 3 }], passes: [{}, {}, { pos: 4, kind: "pps", step: "5V" }] }, false);
+  assert.deepEqual(cs.map((c) => c.title), ["PDO 2 to 3", "APDO 4 PPS 5V"]);
+  assert.match(cs[0].html, /<svg/);
+  await D.specTick(specK2({ step: 0, seq: 1, run_id: 6 }));
+  assert.deepEqual(Object.keys(S.sp.tr), ["0"], "a new run clears the old curves");
+  assert.deepEqual(Object.keys(S.sp.pass), []);
+});
 test("rows are looked up when painting; the failed steps' captures the K2 kept are read on any firmware once the run is over", async () => {
   const S = D.state;
   await D.ctTick(fakeK2({ seq: 1 }), { run_id: 77, state: "holding" }, []);
@@ -149,7 +178,15 @@ for (const width of [1280, 420]) {
       await view(page, "cards", 'document.getElementById("rd-card").textContent.indexOf("Steps") >= 0', "card", width);
       const html = await page.eval('document.getElementById("rd-card").innerHTML');
       assert.match(html, /Source lists/); assert.match(html, /PD fixed/);
-      await view(page, "spec", '!!document.getElementById("rd-spec")', "spec", width);
+      // the PD Spec page: transition 0's capture, read by the page's own poll, draws in the result
+      await page.eval("__fake.tc = { seq: 21, tag: { owner: 'pdspec', run_id: 9, step: 0, pos: 1, mv: 9000 } }");
+      await view(page, "spec", '(function(){var e=document.getElementById("rd-spec");return !!e&&/Step curves/.test(e.textContent)&&!!e.querySelector(".r-gfx svg")})()', "spec", width);
+      await page.eval("__fake.tc = { seq: 0 }");
+      if (shots) {
+        await page.eval('document.querySelector("#rd-spec .r-gfx").closest(".k-sec").scrollIntoView()');
+        await sleep(200);
+        await page.shot(path.join(shots, "dash-spec-curves-" + width + ".png"), { full: false });
+      }
       await page.eval("location.hash = '#charger'");
       await page.until('document.getElementById("rd-offers").textContent.indexOf("Fingerprint") >= 0', 6000, "offers");
       await page.eval('document.getElementById("rd-offers").parentNode.open = true');

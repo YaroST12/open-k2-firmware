@@ -8,6 +8,16 @@
 // device. Every value is escaped by the renderer; nothing here talks to a network.
 (function () {
   var $ = function (id) { return document.getElementById(id); };
+  // The shared modules come from the site root (make site): one that did not load is said, never drawn as an empty page.
+  var NEED = { K2Proto: "k2proto.js", K2Kit: "k2kit.js", K2Report: "k2report.js", K2History: "k2history.js", CtGrid: "ctgrid.js",
+               K2CardSteps: "cardsteps.js", K2Card: "card.js", K2Records: "records.js" };
+  var missing = Object.keys(NEED).filter(function (k) { return typeof window[k] === "undefined"; }).map(function (k) { return NEED[k]; });
+  var late = $("r-load");
+  if (late) late.hidden = !missing.length;
+  if (missing.length) {
+    if (late) late.textContent = "The page's tables did not load (" + missing.join(", ") + "). Reload the page.";
+    return;
+  }
   var R = K2Report, H = new K2History.Store();
   var S = { text: null, rd: null, sel: undefined, picks: [], editing: null, armed: null, entries: [], cmp: null, narrow: null, open: null };
 
@@ -16,7 +26,7 @@
 
   function specTier(rd) { return rd.version === "b" ? "full" : "qr"; }   // a K2B text holds the whole blob
   function reportHtml(rd, n) {
-    if (rd.kind === "card") return R.cardReportHtml(rd.data, { tier: "qr", narrow: n });
+    if (rd.kind === "card") return R.cardReportHtml(rd.data, { tier: "qr", narrow: n, cardSteps: R.stepsOf(rd) });
     if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: specTier(rd), narrow: n });
     if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
