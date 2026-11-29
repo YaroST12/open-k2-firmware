@@ -489,7 +489,7 @@ def decode(b):
 
 def title(card):
     """The card's name as the K2 shows it (ui_cards.cpp cards_title_text): the user's name; else the auto name (an old "VID xxxx"
-    one rebuilt), the vendor of the VID or "VVVV:PPPP", and the PDP, then " N<card no>" ("Anker 100W N3"; "Charger N3" with neither)."""
+    one rebuilt), the vendor of the VID or "VVVV:PPPP", and the PDP, then " N<card no>" ("ANKER 100W N3"; "Charger N3" with neither)."""
     name = card.get("name") or ""
     if name and not card.get("name_auto"):
         return name

@@ -54,6 +54,11 @@ static void test_text() {
     const pd::VendorName vn = pd::vendor_find(0x0B05);
     s.clear(); cards_title_text(c, s);
     CHECK_STR(s.view().data(), ((vn.empty() ? std::string("0B05:1234") : std::string(vn.view())) + " 100W N3").c_str());
+    for (const auto &[vid, want] : {std::pair{uint16_t(0x291A), "ANKER 100W N3"}, std::pair{uint16_t(0x2B01), "ZIMI 100W N3"}}) {
+        c.id.vid = vid;   // the same words as report_card.title() (test_report_card_py.py test_title_matches_the_k2)
+        s.clear(); cards_title_text(c, s);
+        CHECK_STR(s.view().data(), want);
+    }
     c.id.vid = 0x1D6B ^ 0x7FFF; c.id.pid = 0x0001;   // a VID with no vendor name: the ids
     if (pd::vendor_find(c.id.vid).empty()) {
         s.clear(); cards_title_text(c, s);

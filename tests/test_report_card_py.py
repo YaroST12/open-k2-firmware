@@ -479,3 +479,5 @@ def test_title_matches_the_k2():
     assert report_card.title({"no": 12, "name": "Baseus 65W", "name_auto": True}) == "Baseus 65W N12"
     assert report_card.title({"no": 1, "name": "", "vid": 0, "pid": 0}) == "Charger N1"
     assert report_card.title({"no": 1, "name": "Mine"}) == "Mine"
+    for vid, want in ((0x291A, "ANKER 100W N3"), (0x2B01, "ZIMI 100W N3")):   # the brand decode() sets, as test_ui_cards.cpp test_text
+        assert report_card.title({"no": 3, "name": "", "vid": vid, "pid": 1, "brand": report_card.BRANDS[vid], "pdp_w": 100}) == want
