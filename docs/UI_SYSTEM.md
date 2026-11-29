@@ -839,7 +839,7 @@ is a real choice, the options are listed and none is marked.
 
 The attach's auto read (the charger's identity, modes and extended caps, once per attach, only on the K2's own contract) shows as
 a toast `Reading charger n/m`, then `Read: 4 got, 1 unsupported`, while the rows move from `Asking...` to the answer. A row
-nothing asked reads `Not asked`; an aborted read leaves `Inline: blocked` / `Charger test` on the rest.
+nothing asked reads `not asked`; an aborted read leaves `Inline: blocked` / `Charger test` on the rest.
 
 The Source tab (the Charger place) leads with the offers, pure logic in `include/k2/ui/offer_rows.hpp` (`test_offer_rows`): the hero is the
 Source_Capabilities_Extended PDP (EPR PDP when set), else the best offer's watts; the sub-line counts the real offers (EPR survey
