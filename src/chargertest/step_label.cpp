@@ -114,7 +114,7 @@ Text params(const ct::Step& s, const ct::Step* prev) {
 Text interlude_label(ct::Interlude i) {
     Text t;
     Out o{t};
-    o.put(i == ct::Interlude::Probe ? K2_P("Charger ID") : i == ct::Interlude::Ceiling ? K2_P("SVOOC ceiling") : "");
+    o.put(i == ct::Interlude::Probe ? K2_P("Charger ID") : i == ct::Interlude::Ceiling ? K2_P("OPPO test") : "");
     return t;
 }
 

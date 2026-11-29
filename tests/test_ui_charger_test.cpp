@@ -4802,7 +4802,7 @@ static std::string_view handshake_words(int proto) {
     switch (proto) {
     case int(k2::fc::Proto::Fcp): return "FCP: handshake";
     case int(k2::fc::Proto::Scp): return "SCP: handshake";
-    case int(k2::fc::Proto::Vooc): case int(k2::fc::Proto::SuperVooc): case int(k2::fc::Proto::SuperVooc65): return "VOOC: listening";
+    case int(k2::fc::Proto::Vooc): case int(k2::fc::Proto::SuperVooc): case int(k2::fc::Proto::SuperVooc65): return "OPPO: listening";
     case int(k2::fc::Proto::Ufcs): return "UFCS: handshake";
     case int(k2::fc::Proto::Vivo): return "VIVO: handshake";
     default: return {};
@@ -6812,7 +6812,9 @@ static void test_inline_latch_during_the_wait_restores_the_port() {
 // OEM levels by their watts (oem_watts.hpp): a VOOC-family charger detected at 5 V (opener 0xA8). Medium: the ident alone, every
 // level not tested. Deep: the ceiling stage stood at 0x06D under 11.02 V (120 W claimed): every SuperVOOC level claimed. The Results
 // grid reads "VOOC" [detected, 20W] and "SVOOC" [50W 65W 100W 120W]; the renders (K2_DUMP) cover all four rotations.
+static bool g_oppo_bump = false;   // vooc_detects: the OnePlus source's SOP' challenge arrived (3 unanswered), as a OnePlus charger does
 static void vooc_detects(int proto) {   // the adapter clocked the ident (0xA8): a VOOC-family session ends Detected, no voltage proof
+    if (g_oppo_bump) g_stub.oppo_auth = 3;
     const auto p = static_cast<k2::fc::Proto>(proto);
     const bool vooc = p == k2::fc::Proto::Vooc || p == k2::fc::Proto::SuperVooc || p == k2::fc::Proto::SuperVooc65;
     g_stub.fc_status_fail = vooc ? int(k2::fc::Fail::Detected) : 0;
@@ -7123,6 +7125,33 @@ static void test_vooc_family_results_read_watts_levels() {
             CHECK_EQ(ui.charger_test_stage(), 8);
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_detail", lv, unsigned(rot)); dump_panel(name);
         }
+}
+
+// The OPPO test (2026-11-29): the VOOC family's units wore the OnePlus cable; Results reads it on one fact line, the ceiling's words
+// after the unanswered-challenge count (no separate "SV cap" row). A Light run (detect only) carries the cable and the count alone.
+// K2_DUMP: oppo_results_<level>_rot<r>_k<n> (the grid scrolled down n units).
+static void test_oppo_test_results_line() {
+    struct Scene { const char* name; ct::Level level; bool bump; };
+    constexpr Scene kScenes[] = {{"deep", ct::Level::Deep, true}, {"medium", ct::Level::Medium, true}, {"light", ct::Level::Light, true},
+                                 {"quiet", ct::Level::Medium, false}};
+    for (const Scene& sc : kScenes)
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            if (rot && !std::getenv("K2_DUMP")) break;
+            g_oppo_bump = sc.bump;
+            Ui ui; uint32_t t;
+            vooc_watts_run(ui, t, sc.level, rot);
+            g_oppo_bump = false;
+            const auto& ev = ui.charger_test_results().evidence();
+            CHECK_EQ(ev.oppo_cable, true);                       // the family wore the OnePlus cable at every level
+            CHECK_EQ(ev.oppo_auth, sc.bump ? 3u : 0u);
+            CHECK_EQ(ev.svooc_end != 0, sc.level != ct::Level::Light);   // the trigger follows Medium and Deep, never Light
+            for (unsigned k = 0; k < 8 && std::getenv("K2_DUMP"); ++k) {
+                char name[64];
+                std::snprintf(name, sizeof name, "oppo_results_%s_rot%u_k%u", sc.name, unsigned(rot), k); dump_panel(name);
+                press(ui, Button::Plus, t); settle(ui, t); t += 200;
+            }
+        }
+    g_stub.oppo_auth = 0;
 }
 
 // The Xiaomi (SVID 0x2717) unit on the three hardware cases and a source without the SVID: a PD-only run on the list the source
@@ -7590,6 +7619,7 @@ int main() {
     test_decisions_use_the_unaveraged_vbus();
     test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
     test_vooc_family_results_read_watts_levels();
+    test_oppo_test_results_line();
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();
     test_silent_qc_reads_no_reply_not_a_fail();

@@ -145,6 +145,7 @@ static void test_phase_words_fit() {
     CHECK_STR(runview::phase_word(S::Holding, ct::Interlude::None, true), "Sweep");
     CHECK_STR(runview::phase_word(S::Releasing, ct::Interlude::None, false), "Release");
     CHECK_STR(runview::phase_word(S::Baseline, ct::Interlude::Probe, false), "Charger ID");
+    CHECK_STR(runview::phase_word(S::Ceiling, ct::Interlude::Ceiling, false), "Trigger");   // the OPPO test's third phase
     for (int s = 0; s <= int(S::Ceiling); ++s)
         for (const bool sw : {false, true}) CHECK_EQ(text_cells(runview::phase_word(S(s), ct::Interlude::None, sw)) <= runview::kPhaseCells, true);
 }

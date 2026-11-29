@@ -131,7 +131,7 @@ const char *level_note(ct::Level l) { return kLevelNotes[unsigned(l) < ct::kLeve
 // k2-plain-begin: tests search the chip for these words
 constexpr const char* kFcpWords = "FCP: handshake";
 constexpr const char* kScpWords = "SCP: handshake";
-constexpr const char* kVoocWords = "VOOC: listening";
+constexpr const char* kVoocWords = "OPPO: listening";
 constexpr const char* kUfcsWords = "UFCS: handshake";
 constexpr const char* kVivoWords = "VIVO: handshake";
 // k2-plain-end
@@ -1604,9 +1604,10 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
     char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
     if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Deep only; nothing when it did not
+    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Medium and Deep; nothing when it did not
     // run), and the VOOC family's ident the detection heard ("0xA8", every level)
     char svooc_note[svooc_ceiling::kCapChars] = {};
+    char oppo_note[svooc_ceiling::kOppoChars] = {};
     char ident_note[6] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
@@ -1615,6 +1616,12 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     if (ev.svooc_end != 0) {
         svooc_ceiling::format_cap(sr, svooc_note);
         oem.svooc_cap = svooc_note;
+    }
+    // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
+    // stage ran); a charger that never spoke VOOC reads as its skipped row alone. Facts, no verdict.
+    if (ev.oppo_cable && (ev.vooc_ident || ev.oppo_auth || ev.svooc_end != 0)) {
+        svooc_ceiling::format_oppo(ev.oppo_auth, sr, ev.svooc_end != 0, oppo_note);
+        oem.oppo_cable = oppo_note;
     }
     // The VOOC family by its levels' watts: what the ceiling stage claimed of each (every level not tested without one)
     oem.vooc_watts = true;

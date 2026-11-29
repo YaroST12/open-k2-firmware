@@ -832,6 +832,8 @@
   "835": "[PDSPEC] caps refused: %s pdo=%u\n",
   "836": "[PDSPEC] caps settle: %u lists, %u ms\n",
   "837": "[PDSPEC] caps changed: %s pdo=%u fault=%s at_ms=%u\n",
-  "838": "[EMK] oppo cable challenge seen, unanswered\n"
+  "838": "[EMK] oppo cable challenge seen, unanswered\n",
+  "839": "[TEST] Tools spoof: could not be put back after the OPPO unit\n",
+  "840": "[TEST] OPPO cable identity: could not be armed\n"
  }
 }
