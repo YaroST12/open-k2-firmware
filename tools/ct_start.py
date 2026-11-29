@@ -409,7 +409,7 @@ def main(argv=None):
         with k2_lock.hold():
             try:
                 st = kr.cmd_charger_test(link, Namespace(test_cmd="status"))
-            except kr.RemoteTimeout:    # the K2 is busy bit-banging a handshake: ask again
+            except (kr.RemoteTimeout, kr.FrameError):   # busy bit-banging a handshake, or a short reply while the run sets up: ask again
                 st = None
         if st is not None and st["state"] in TERMINAL:
             break
