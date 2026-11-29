@@ -1341,12 +1341,13 @@ static void test_staged_list_is_tagged_when_it_merges() {
     v.reboot();
     CHECK_EQ(nums(*v.s).size(), 1u);
     // a cut between the staged card and its merge leaves an untagged card; its list adopts it on the next run
-    rc::Card cc = tcard(1, lt(30), 0x300);
+    const auto l30 = lt(30);   // named: the card keeps a pointer to its list
+    rc::Card cc = tcard(1, l30, 0x300);
     CHECK_EQ(int(v.s->stage(cc, prev, had)), 0);
     v.reboot();
     CHECK_EQ(int(v.s->merge()), 0);
     CHECK_EQ(alln(*v.s).size(), 3u); CHECK_EQ(nums(*v.s).size(), 2u);
-    rc::Card cc2 = tcard(1, lt(30), 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
+    rc::Card cc2 = tcard(1, l30, 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
     CHECK_EQ(cc2.card_no, cc.card_no); CHECK_EQ(nums(*v.s).size(), 1u);
 }
 
@@ -1365,17 +1366,19 @@ static void test_the_tag_is_written_later() {
     CHECK_EQ(int(s.flush_tag()), 0); CHECK_EQ(side_keys(s), 1u);   // nothing staged: no write
     // the next save flushes the earlier tag first
     CHECK_EQ(int(s.put(cb)), 0); CHECK_EQ(side_keys(s), 1u);
-    rc::Card cc = tcard(4, lt(30), 0x300);
+    const auto l30 = lt(30);   // named: the card keeps a pointer to its list
+    rc::Card cc = tcard(4, l30, 0x300);
     CHECK_EQ(int(s.put(cc)), 0); CHECK_EQ(side_keys(s), 2u);       // cb's tag went with cc's save
     // power fails before cc's tag: an untagged card, not a lost charger
     v.reboot();
     CHECK_EQ(alln(*v.s).size(), 3u); CHECK_EQ(nums(*v.s).size(), 2u);
     CHECK_EQ(v.s->list_of(cc.card_no, sid, t), 0);
-    rc::Card cc2 = tcard(4, lt(30), 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
+    rc::Card cc2 = tcard(4, l30, 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
     CHECK_EQ(cc2.card_no, cc.card_no); CHECK_EQ(int(v.s->flush_tag()), 0);
     CHECK_EQ(nums(*v.s).size(), 1u); CHECK_EQ(side_keys(*v.s), 3u);
     // a pending tag is dropped with its card
-    rc::Card cd = tcard(5, lt(20), 0x400); CHECK_EQ(int(v.s->put(cd)), 0);
+    const auto l20 = lt(20);   // named: the card keeps a pointer to its list
+    rc::Card cd = tcard(5, l20, 0x400); CHECK_EQ(int(v.s->put(cd)), 0);
     CHECK_EQ(int(v.s->remove(cd.card_no)), 0); CHECK_EQ(v.s->tag_pending(), 0); CHECK_EQ(side_keys(*v.s), 3u);
 }
 
