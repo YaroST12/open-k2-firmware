@@ -6700,6 +6700,22 @@ static void test_bbk_unit_on_a_pd_source_gives_up_quick() {
         CHECK_EQ(f.attaches_legacy, 1);   // no second attach
     }
 }
+// User 2026-11-29: the first VOOC-family unit blocked by PD on a PD source skips the family's other units with it (one wait, not three);
+// VIVO is not in the family and still gets its own attach.
+static void test_vooc_family_blocked_once_skips_the_rest() {
+    Fake f; ct::Runner r(f);
+    wait_quiet();
+    f.stays_pd = true;
+    const auto o = with_units(ct::bit(A::Vooc) | ct::bit(A::SuperVooc) | ct::bit(A::SuperVooc65) | ct::bit(A::Vivo),
+                              {ct::Unit::Vooc, ct::Unit::SuperVooc, ct::Unit::SuperVooc65, ct::Unit::Vivo});
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    const uint32_t t0 = f.in.now;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
+    for (const auto u : {ct::Unit::Vooc, ct::Unit::SuperVooc, ct::Unit::SuperVooc65, ct::Unit::Vivo})
+        CHECK_EQ(count_unit_verdict(r, u, ct::Verdict::Skip, ct::Reason::BlockedByPd, false) > 0, true);
+    CHECK_EQ(f.attaches_legacy, 2);                                       // VOOC's and VIVO's
+    CHECK_EQ(f.in.now - t0 < 2 * ct::kLegacyGiveUpMs + 10000, true);
+}
 // User 2026-11-29: the VOOC and VIVO rows run only on OPPO / OnePlus / vivo chargers. A known VID outside them skips the rows at
 // the plan, nothing asked; an unknown VID, a BBK VID or the OPPO SVID on the wire keeps them. Other units never follow the VID.
 static void test_bbk_rows_follow_the_vid() {
@@ -9605,7 +9621,7 @@ int main() {
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
     test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units();
-    test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
+    test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();

@@ -2381,6 +2381,11 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         if (!quick && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) { attach_try_ = 1; begin_detach(in); return; }   // once more, longer
         if (handover_.outcome == HandoverOutcome::NotTried) handover_ = {HandoverOutcome::StayedPd, in.now - unit_ms_};
         skip_unit(Reason::BlockedByPd);
+        // User 2026-11-29: a PD source that kept PD up through one VOOC-family attach keeps it up through the next ones (the attach
+        // is the same PD-silent wait whatever the protocol): the family's other units are skipped with it, not waited out again.
+        if (quick && vooc_unit(unit_))
+            for (auto& s : std::span<Step>(steps_.data(), count_))
+                if (s.verdict == Verdict::Pending && vooc_unit(unit_of(s))) record_skip(s, Reason::BlockedByPd);
         ending_ = true; begin_detach(in);
         return;
     }
