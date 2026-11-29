@@ -60,7 +60,7 @@ CC_STANDBY_LO_MV, CC_STANDBY_HI_MV = 2800, 3150
 MAX_PRESSES = 3         # open the confirmation, confirm; one more is slack for a press lost on the way
 STARTED, REFUSED, FAILED = "started", "refused", "failed"
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (the dialog's wrapped lines say it too).
-REFUSAL_TEXT = ("spoof needs the charger plugged into the K2 directly (top plug); "
+REFUSAL_TEXT = ("spoof needs the charger plugged into the K2 directly (top port); "
                 "through a cable the cable itself answers")
 
 
@@ -379,7 +379,7 @@ def main(argv=None):
         finally:
             link.tap = None
         if started == REFUSED:
-            print(f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top plug)"
+            print(f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top port)"
                   + ("; the identity was the device's own choice, and --cable off is remembered by it" if a.cable is None else ""),
                   file=sys.stderr)
             return 6

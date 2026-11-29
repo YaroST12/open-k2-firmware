@@ -2476,7 +2476,7 @@ CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"]   #
 CT_START_FOLLOW_S = 45.0   # the K2's own START wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present) plus the ~0.8 s guard window
 CT_START_POLL_S = 0.5
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (tools/ct_start.py REFUSAL_TEXT).
-CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top plug); "
+CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top port); "
                     "through a cable the cable itself answers")
 
 
@@ -2543,7 +2543,7 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
             continue
         if v["stage"] == "refuse":
             charger_test_cancel(link)
-            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top plug)")
+            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)")
         if v["stage"] == "waiting" or (v["stage"] == "review" and v["confirming"]):
             moved = True
         elif v["stage"] == "review" and moved:

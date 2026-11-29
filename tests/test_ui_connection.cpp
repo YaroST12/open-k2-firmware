@@ -44,7 +44,7 @@ static void test_tab_empty() {
 }
 
 static void test_topology_word() {
-    CHECK_STR(topology_word(Topology::DirectReceptacle), "top plug");
+    CHECK_STR(topology_word(Topology::DirectReceptacle), "top port");
     CHECK_STR(topology_word(Topology::CableSingleCc), "via cable");
     CHECK_STR(topology_word(Topology::NoSource), "");
     CHECK_STR(topology_word(Topology::Unknown), "");

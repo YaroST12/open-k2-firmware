@@ -6,11 +6,11 @@
 //
 // Port-aware empty states use ONLY detection that already exists and never touch a live link:
 //   - raguard::classify over the CC levels the ADC already averages (Rp on both lines = a receptacle
-//     charger straight on the top plug, Rp on one line = a cable in between). It is valid only while the
+//     charger straight on the top port, Rp on one line = a cable in between). It is valid only while the
 //     K2 is passive and VBUS is down (a charger waiting for a sink); anything else is Unknown.
 //   - the inline-sink detector (pd::Link::inline_mode) and the e-marker data held in the driver.
 // Which side the ADC taps is not hardware-proven (docs/K2_PORTS_SPEC.md), so the words below name what the
-// lines show ("top plug", "via cable"), and the Unknown topology gets a generic hint that names no port.
+// lines show ("top port", "via cable"), and the Unknown topology gets a generic hint that names no port.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -210,9 +210,9 @@ constexpr bool tab_empty(Tab t, const Facts &f) {
     return t == Tab::Source ? !f.charger : t == Tab::Cable ? !f.cable : !(f.inline_sink || f.sink_seen);
 }
 
-// "top plug" / "via cable" when the lines say so, "" otherwise (status bar).
+// "top port" / "via cable" when the lines say so, "" otherwise (status bar).
 constexpr const char *topology_word(Topology t) {
-    return t == Topology::DirectReceptacle ? K2_P("top plug") : t == Topology::CableSingleCc ? K2_P("via cable") : "";
+    return t == Topology::DirectReceptacle ? K2_P("top port") : t == Topology::CableSingleCc ? K2_P("via cable") : "";
 }
 
 // Empty state of a tab: the verdict band's word and the one line under it (text::conn, width-checked there).

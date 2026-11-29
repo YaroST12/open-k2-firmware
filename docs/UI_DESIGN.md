@@ -693,7 +693,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
 
   | Empty tab | No source | Direct receptacle | Single-CC cable |
   | :--- | :--- | :--- | :--- |
-  | Source | NO CHARGER: plug a charger into the top plug or bottom port | CHARGER WAITING: charger waits for a sink, start a charger test | same |
+  | Source | NO CHARGER: plug a charger into the top port or bottom port | CHARGER WAITING: charger waits for a sink, start a charger test | same |
   | Sink | NO DEVICE: plug a device into the bottom port | NO DEVICE: plug a device into the bottom port | NO DEVICE: charger is on the bottom port, no device side in this setup |
   | Cable | NO CABLE READ: plug a cable into the bottom port, then Read cable | NO CABLE: charger is plugged straight in | CABLE NOT READ: OK -> Read cable (unplug the charger first) |
 
@@ -705,12 +705,12 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   `Flip a cable?` (caution colour); the value field is 17 characters wide. A charger or an inline sink wins over
   the verdict.
 
-  The bottom status bar adds the topology word ("top plug" for a direct receptacle, "via cable" for a single-CC
+  The bottom status bar adds the topology word ("top port" for a direct receptacle, "via cable" for a single-CC
   cable). The hint is text only: it reads the ADC the page already samples and never starts an active CC
   operation (host-tested per combination in `tests/test_ui_connection_page.cpp`, counters of Ra, Rd, scan,
   hard reset and capability requests stay at 0).
   **Limit:** which side of the CC analog switches the ADC taps is not hardware-proven
-  (`docs/K2_PORTS_SPEC.md`, Q1), and the classification is passive, so "top plug" / "via cable" is the likely
+  (`docs/K2_PORTS_SPEC.md`, Q1), and the classification is passive, so "top port" / "via cable" is the likely
   reading of the Rp pattern, not a measurement of the port.
 - **Images:** `docs/ui_review_2026-11-06/connection/conn_gal_rot{0,3}_*.png` (three tabs filled and empty,
   pop-ups, Tools). Regenerate with `K2_DUMP` on `host-build/test_ui_capture`.
