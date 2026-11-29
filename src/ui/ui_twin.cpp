@@ -33,9 +33,7 @@ namespace present = twin::present;
 // that does not fit fails the build, it is never cut.
 constexpr const char kLearnText[] = "Learn from device";
 constexpr const char kAskAgainText[] = "Ask charger again";
-constexpr const char kAskAgainNote[] = "resets the link, it relists";
 constexpr const char *kActionText[] = {"Details", "Prove live", "Re-learn from device", "Delete twin"};
-constexpr const char kDetailsNote[] = "Everything the twin holds";
 constexpr const char *kFooters[] = {
     "Asks the charger. Confirm", "Stopped. 5 V back", "Tool or test running", "Device inline: unplug it",
     "Power monitor not ready", "No charger to run against", "No twin yet. Learn one", "Twin learned", "Twin updated",
@@ -64,7 +62,7 @@ constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop =
               kFootIqOwn = 35, kFootNoPower = 36, kFootIqResets = 37, kFootIqRestarts = 38;
 constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42, kFootAsleep = 43;
 constexpr const char *kNotes[] = {
-    "no charger to predict from", "reads a device alone on K2", "live proof running", "removes it from the K2",
+    "no charger to predict from", "", "live proof running", "",   // 1, 3: retired explainers (indices kept)
     "no contract, charger", "stopped", "charger sent no caps", "unsafe VBUS, stopped", "gets 100 of 240W, charger",
     "charger refused 20V", "no PS_RDY at 20V", "charger reset at 20V", "out of band 20.0V", "asks the charger for 20V5A",
     "asks for PPS 20.5V5A",
@@ -77,10 +75,8 @@ constexpr const char *kLimit[] = {"full power", "limit: device", "limit: charger
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
-static_assert(fits_px(kLabelAdv, kDetailsNote, kit::kNoteMaxPx), "the Details note is wider than the note box");
 static_assert(fits_px(kSmallAdvPx, kLearnText, 208 - ListView::kBarW - kit::kTextX), "the Learn row text runs into the scroll lane");
 static_assert(fits_px(kSmallAdvPx, kAskAgainText, 208 - ListView::kBarW - kit::kTextX), "the Ask charger again row text runs into the scroll lane");
-static_assert(fits_px(kLabelAdv, kAskAgainNote, kit::kNoteMaxPx), "the Ask charger again note is wider than the note box");
 
 // The runner's verdict as the kit's verdict cell shows it: a charger that said no or never answered is a fail, a run the
 // user stopped is dim. A twin the K2 skipped (nothing sent) keeps its prediction shape: None here.
@@ -361,14 +357,12 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
         out.marker = kit::Marker::Icon;
         out.icon = Icon::Chip;
         out.text = kLearnText;
-        if (focused) out.note = kNotes[1];
-        return;
+        return;   // no note: the row says it (user 2026-11-29: explainers go)
     }
     if (index == n_ + 1) {   // "Ask charger again": only while a device is inline and the charger listed nothing
         out.marker = kit::Marker::Icon;
         out.icon = Icon::Rotate;
         out.text = kAskAgainText;
-        if (focused) out.note = kAskAgainNote;
         return;
     }
     const Entry &e = list_[static_cast<std::size_t>(index)];
@@ -474,7 +468,6 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
     out.text = kActionText[std::clamp(index, 0, kActions - 1)];
     if (index == kActDetails) {
         out.chevron = true;
-        if (focused) out.note = kDetailsNote;
         return;
     }
     index--;   // the rows below keep their own order
@@ -514,8 +507,7 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
         out.note = row_note_.view();
         return;
     }
-    if (focused) out.note = index == 1 ? kNotes[1] : kNotes[3];
-}
+}   // Re-learn, Delete: no note, the row says it
 
 void TwinPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     static_cast<TwinPage *>(self)->build_row(index, focused, out);

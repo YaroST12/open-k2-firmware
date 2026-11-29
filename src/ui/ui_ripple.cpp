@@ -54,26 +54,22 @@ void RipplePage::build_row(void *ctx, int index, bool focused, kit::RowSpec &out
         out.text = K2_PSV("Capture");
         out.tail = cfg.hold ? "Hold"sv : "Live"sv;
         out.tail_color = cfg.hold ? kCaution : kOk;
-        if (focused) out.note = K2_PSV("Freeze or resume waveform");
         break;
     case 1:
         out.text = K2_PSV("Time / div");
         strpack::assign_sv(out.tail, ripple::timebase_menu_label(cfg.timebase));
         out.tail_color = kDim;
-        if (focused) out.note = K2_PSV("Auto or fixed span (4 divs)");
         break;
     case 2:
         out.text = K2_PSV("Scale");
         strpack::assign_sv(out.tail, ripple::kScaleMenu[sc]);
         out.tail_color = kDim;
-        if (focused) out.note = K2_PSV("Vertical scale (+-2 divs)");
         break;
     case 3:
     default:
         out.text = K2_PSV("Trigger");
         out.tail = free_trig ? "Free"sv : "Auto"sv;
         out.tail_color = kDim;
-        if (focused) out.note = K2_PSV("Rising edge or free run");
         break;
     }
 }

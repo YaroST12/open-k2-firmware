@@ -2967,8 +2967,8 @@ static void test_overview_3slice_focus_and_navigation() {
     CHECK_EQ(cp(ui).action_row(), 0);
     CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
     CHECK_STR(ok_label(ui), "Reset");
-    // Row 0 is focused (expanded by kFocusExtra = 14 px -> height 40 px), so Row 1 starts at kPlaceListY + 40 = 86.
-    const int div_y = kit::kPlaceListY + kit::kRowH + kit::kFocusExtra;
+    // Row 0 is focused but has no note until armed (no explainers), so it does not open: Row 1 starts at kPlaceListY + kRowH.
+    const int div_y = kit::kPlaceListY + kit::kRowH;
     CHECK_EQ(g_panel[div_y * LCD_WIDTH + kOppRailThickness + 20], kRule);
     CHECK_EQ(g_panel[(div_y + 1) * LCD_WIDTH + kOppRailThickness + 20], kRule);
 

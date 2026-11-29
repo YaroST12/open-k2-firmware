@@ -23,24 +23,16 @@ using view::Act;
 
 constexpr uint32_t kNoteMs = 2500;   // a refusal holds the footer this long
 
-// The focused rows' notes (font 12, <= kNoteMaxPx).
+// The focused rows' notes (font 12, <= kNoteMaxPx): only the wiring a row needs and what a value is; a row that only
+// restates its name has none (user, 2026-11-29).
 constexpr const char *kNotes[] = {
     K2_P("charger in, bank on output"),        // StartCharge
     K2_P("bank on output, load on input"),     // StartDischarge, same port
     K2_P("bank on input, load on output"),     // StartDischarge, moved
-    K2_P("charge, then discharge"),            // StartRoundTrip
-    K2_P("ends this phase now"),               // EndPhase
-    K2_P("the discharge starts now"),          // Next
-    K2_P("ends the run here"),                 // Finish
     K2_P("the bank stays on the output"),      // Wiring, same port
     K2_P("the bank moves to the input"),       // Wiring, moved
-    K2_P("phase ends under this current"),     // EndMa
-    K2_P("for this long"),                     // EndS
-    K2_P("the newest runs kept on flash"),     // Runs
-    K2_P("the run as a QR code"),              // Share
     K2_P("Wh out / Wh in, so far"),            // Eff, running
     K2_P("Wh out / Wh in"),                    // Eff, final
-    K2_P("measures its last phase again"),     // Continue
 };
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Battery note is wider than the note box");
 
@@ -207,36 +199,30 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
         if (s.eff != bt::kNoRatio) tail_.put(view::pct(s.eff).view());
         else tail_.put("none");
         out.tail_color = s.eff_final ? kInk : kInk2;
-        note = s.eff_final ? kNotes[14] : kNotes[13];
+        note = s.eff_final ? kNotes[6] : kNotes[5];
         break;
     case Act::StartCharge: note = kNotes[0]; break;
     case Act::StartDischarge: note = same ? kNotes[1] : kNotes[2]; break;
-    case Act::StartRoundTrip: note = kNotes[3]; break;
-    case Act::EndPhase: note = kNotes[4]; break;
-    case Act::Next: note = kNotes[5]; break;
-    case Act::Finish: note = kNotes[6]; break;
+    case Act::StartRoundTrip:
+    case Act::EndPhase:
+    case Act::Next:
+    case Act::Finish: break;
     case Act::Wiring:
         tail_.put(same ? K2_P("Same port") : K2_P("Moved"));
-        note = same ? kNotes[7] : kNotes[8];
+        note = same ? kNotes[3] : kNotes[4];
         break;
     case Act::EndMa:
         tail_.put_u32(cfg.end_ma).put("mA");
-        note = kNotes[9];
         break;
     case Act::EndS:
         if (cfg.end_s >= 120 && cfg.end_s % 60 == 0) tail_.put_u32(cfg.end_s / 60u).put_char('m');
         else tail_.put_u32(cfg.end_s).put_char('s');
-        note = kNotes[10];
         break;
     case Act::Runs:
         out.chevron = true;
-        note = kNotes[11];
         break;
     case Act::Share:
-        note = kNotes[12];
-        break;
     case Act::Continue:
-        note = kNotes[15];
         break;
     }
     if (armed_until_ && a == armed_act_ && armed()) out.text_color = kCaution;

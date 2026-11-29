@@ -33,18 +33,6 @@ static void test_default_tab() {
 }
 
 // "Reset & re-read" says what it does on its own tab: the Charger note must not appear on Cable or Sink
-static void test_reset_note() {
-    char b[64];
-    auto note = [&](Tab t, bool inl) { return std::string(strpack::unpack(reset_note(t, inl), b)); };
-    CHECK_STR(note(Tab::Source, false).c_str(), "Wake / rescan source caps");
-    CHECK_STR(note(Tab::Cable, false).c_str(), "Drop cable read, rescan link");
-    CHECK_STR(note(Tab::Sink, false).c_str(), "Rescan link for the device");
-    for (Tab t : {Tab::Source, Tab::Cable, Tab::Sink}) CHECK_STR(note(t, true).c_str(), "Force fresh PD negotiation");
-    CHECK(note(Tab::Cable, false) != note(Tab::Source, false));
-    CHECK(note(Tab::Sink, false) != note(Tab::Source, false));
-    CHECK(note(Tab::Sink, false) != note(Tab::Cable, false));
-}
-
 static void test_tab_empty() {
     CHECK_EQ(tab_empty(Tab::Source, facts(false, false, false)), true);
     CHECK_EQ(tab_empty(Tab::Source, facts(false, true, false)), false);
@@ -980,7 +968,6 @@ int main() {
     test_default_tab();
     test_tab_empty();
     test_topology_word();
-    test_reset_note();
     test_empty_states();
     test_empty_states_when_possibly_inline();
     test_empty_footer_never_repeats_the_band();

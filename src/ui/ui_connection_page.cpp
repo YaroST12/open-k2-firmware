@@ -2541,17 +2541,6 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
 }
 
 void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
-    static constexpr const char *kNotes[] = {
-        K2_P("Read chip, open its details"),
-        K2_P("Save read to library"),
-        K2_P("View or arm saved clones"),
-        K2_P("Spoof e-marker to charger"),
-        K2_P("Identify attached device"),
-#if K2_TWIN
-        K2_P("Store device in twins"),
-#endif
-    };
-    static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "an action note is wider than the note box");
     auto *p = static_cast<ConnectionPage *>(ctx);
     out = kit::RowSpec{};
     const int idx = index;
@@ -2570,8 +2559,7 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         } else {
             out.text_color = kText;
             strpack::assign_sv(out.tail, it.tag);
-            out.tail_color = kDim;
-            if (focused) out.note = conn::reset_note(p->tab_, it.caution);
+            out.tail_color = kDim;   // no note until armed: the row says it (explainers go, user 2026-11-29)
         }
         return;
     }
@@ -2588,26 +2576,12 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         out.chevron = !it.caution && (it.act == conn::Act::Details || it.act == conn::Act::Bench ||
                                       it.act == conn::Act::SavedCables || it.act == conn::Act::SpoofAs);
     }
-    if (focused) {
+    if (focused) {   // a blocked reason, else the setup a tool needs; no explainers
         if ((!it.enabled || it.caution) && it.why && it.why[0]) {
             strpack::assign_sv(out.note, it.why);
-        } else if (it.act == conn::Act::Details) {
-            out.note = p->tab_ == conn::Tab::Source ? text::conn::kNoteSpecSource : text::conn::kNoteSpecSink;
         } else if (it.act == conn::Act::Bench) {
             const bench::Acts b = bench::actions(conn::place_of(p->tab_));
             if (it.arg >= 0 && it.arg < b.n) strpack::assign_sv(out.note, bench::act_hint(b.a[it.arg]));
-        } else {
-            switch (it.act) {
-            case conn::Act::ReadCable:   strpack::assign_sv(out.note, kNotes[0]); break;
-            case conn::Act::SaveCable:   strpack::assign_sv(out.note, kNotes[1]); break;
-            case conn::Act::SavedCables: strpack::assign_sv(out.note, kNotes[2]); break;
-            case conn::Act::SpoofAs:     strpack::assign_sv(out.note, kNotes[3]); break;
-            case conn::Act::Identify:    strpack::assign_sv(out.note, kNotes[4]); break;
-#if K2_TWIN
-            case conn::Act::TwinSave:    strpack::assign_sv(out.note, kNotes[5]); break;
-#endif
-            default: break;
-            }
         }
     }
 }

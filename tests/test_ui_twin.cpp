@@ -237,7 +237,7 @@ void test_detail_opens_and_closes() {
     for (int i = 0; i < 3; i++) press(ui, Button::Minus);
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDetails);
     CHECK_STR(label(ui, Button::Ok), "Open");
-    CHECK_STR(note_of(ui, 0).c_str(), "Everything the twin holds");
+    CHECK_STR(note_of(ui, 0).c_str(), "");                    // a drill-in: no explainer note
     press(ui, Button::Back);                     // back to the list, on the same twin
     CHECK_EQ(ui.twin_page().in_detail() ? 1 : 0, 0);
     CHECK_EQ(ui.menu() == Menu::Twin, 1);
@@ -1153,7 +1153,7 @@ void test_navigation_and_detail_bounded_paint() {
     settle_ui(ui);
     const uint32_t det_move_px = g_lcd_pixels - px0;
     std::printf("detail action move: %u px\n", det_move_px);
-    CHECK_COND(det_move_px > 0 && det_move_px <= 16000);
+    CHECK_COND(det_move_px > 0 && det_move_px <= 24000);   // Re-learn has no note (2026-11-29): the focus closes, the rows below move up
 
     // Details: open and test clamp at top (0 -> 0) = 0 px, and scroll 1 line (no full-body wipe)
     press(ui, Button::Minus);

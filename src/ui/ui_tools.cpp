@@ -106,7 +106,7 @@ constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 // Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
 constexpr Act kCharger[] = {
-    {K2_P("Test charger"), K::Page, pg(Page::ChargerTest), K2_P("grades every offer")},
+    {K2_P("Test charger"), K::Page, pg(Page::ChargerTest), nullptr},
     {K2_P("Charger results"), K::Tool, 9, nullptr},
 #if K2_PDSTRESS
     {K2_P("PD Stress"), K::Tool, 13, nullptr},

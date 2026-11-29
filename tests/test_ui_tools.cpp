@@ -20,7 +20,6 @@ static SetupState st(bool attached, bool inl, bool caps, bool vbus = false, int 
 static void test_every_tool_has_text() {
     for (int t = 0; t < kToolCount; t++) {
         CHECK_EQ(k2::strpack::cells_rt(tool_hint(t)) <= 24, 1);
-        CHECK_EQ(std::strlen(tool_hint(t)) > 0, 1);
         for (int mask = 0; mask < 32; mask++) {
             const Readiness r = tool_readiness(t, st(mask & 1, mask & 2, mask & 4, mask & 8, mask & 16 ? 5000 : 0), mask & 8);
             CHECK_EQ(std::strlen(r.tag) <= 6, 1);
@@ -114,7 +113,7 @@ static void test_tool_slots_end() {
 
 // PD Spec needs an empty output and the power monitor; a cold charger is no blocker (its Waiting stage wakes it).
 static void test_pd_spec_tool() {
-    CHECK_STR(tool_hint(kToolPdSpec), "charger vs the PD spec");
+    CHECK_STR(tool_hint(kToolPdSpec), "PD charger, no load");   // the setup it needs (explainer notes went 2026-11-29)
     CHECK_STR(tool_readiness(kToolPdSpec, st(true, false, true), true).tag, "ready");
     CHECK_STR(tool_readiness(kToolPdSpec, st(true, true, true), true).tag, "load");
     CHECK_STR(tool_readiness(kToolPdSpec, st(true, false, true), false).tag, "no PM");
@@ -179,7 +178,6 @@ static void test_bench_places_cover_every_tool() {
         for (int i = 0; i < a.n; i++) {
             char nb[40], hb[40];   // names and hints are packed
             CHECK_EQ(strpack::unpack(a.a[i].name, nb).size() <= 22, true);   // font 16 from x28 to the chevron
-            CHECK_EQ(strpack::unpack(act_hint(a.a[i]), hb).size() > 0, true);
             CHECK_EQ(strpack::unpack(act_hint(a.a[i]), hb).size() <= 27, true);
             if (a.a[i].kind == ActKind::Tool) seen[a.a[i].arg]++;
         }
@@ -199,7 +197,6 @@ static void test_bench_places_cover_every_tool() {
     CHECK_STR(tl.a[4].name, "Charger results");
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);
-        CHECK_EQ(std::strlen(act_hint(tl.a[i])) > 0, true);
         CHECK_EQ(k2::strpack::cells_rt(act_hint(tl.a[i])) <= 27, true);
     }
     CHECK_EQ(std::strcmp(place_name(Place::Battery), "Battery"), 0);

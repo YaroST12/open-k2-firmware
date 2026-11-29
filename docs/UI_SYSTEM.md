@@ -755,8 +755,12 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 ### 6.3 Row copy
 
 - **Row text.** A name. Sentence case. No verb unless the row is an action (`Start anyway`).
-- **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. It says what the row means or why it is in
-  its state: `PD, QC, UFCS, vendor modes`, `Fail: timeout`.
+- **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. A row has
+  one only for a blocked reason (`Load attached: unplug it`), a needed action (`Charger in, bank on output`, `Replug to apply`) or a
+  data value (`Fail: timeout`, a twin's `PPS up to 33W`); an option note stays compact (`PD, QC, UFCS, vendor modes`). A note that
+  restates the row's name goes (user, 2026-11-29); a row without one does not open.
+- **Raw ids** (PDO positions, SVID numbers, VDO words, XID, counters) stay off the K2 screen; the shell and the web have them. Vendor
+  names and VID:PID stay.
 - **Tail.** A number with no label when the column is obvious (`15`), else a value (`5.0V`), else a short word.
 - **Upper case** only for the alert word, the verdict word, the action verb and pills.
 - **Ports** are "top port" and "bottom port".
@@ -1110,7 +1114,7 @@ Focused row, 40 px, note in font 12 `kDim` at x28:
 | refused | `charger refused 12V` |
 | other failures **(system default)** | `no PS_RDY at 12V`, `out of band 7.4V`, `charger sent no caps`, `charger reset at 12V`, `unsafe VBUS, stopped` |
 | stopped **(system default)** | `stopped` |
-| Learn row | `reads a device alone on the K2` |
+| Learn row | none (no explainer notes, 2026-11-29) |
 
 The longest note, `gets 100 of 240 W, charger`, is 26 characters; the box holds 31.
 
@@ -1120,7 +1124,7 @@ Footer, Info tone:
 |---|---|
 | charger on the port | `<top offer>: <full> of <n> full`, for example `PD 20V3A: 2 of 5 full` |
 | no charger | `No charger: no predictions` |
-| no charger list, a device inline | the list gets a last row `Ask charger again` (rotate icon, note `resets the link, it relists`, OK label `Ask`). Armed: `Resets the link. Confirm` (Caution); sent: `Asking the charger again`; then for 2.5 s `Charger offered again` (Ok) or `Charger did not offer` / `Reset not sent` / `Tool or test running` (Caution) |
+| no charger list, a device inline | the list gets a last row `Ask charger again` (rotate icon, no note, OK label `Ask`). Armed: `Resets the link. Confirm` (Caution); sent: `Asking the charger again`; then for 2.5 s `Charger offered again` (Ok) or `Charger did not offer` / `Reset not sent` / `Tool or test running` (Caution) |
 | empty library | `No twin yet. Learn one` |
 | learning | `Reading the device`, then for 2.5 s `Twin learned`, `Twin updated`, `Already known`, `Plug a device in alone`, `Device did not answer`, `Library full` |
 | learning inline (a device behind its charger) | armed: `Resets the link. Confirm` (Caution, OK label `Confirm`); running: `Resetting the link` / `Asking the device` (Back label `Stop`); then for 2.5 s `Twin learned`, `Learned. Contract changed` (Caution), `Device did not answer`, `Stopped. Link reset`; refusals `Tool or test running`, `K2 holds the contract`, `K2 runs on this VBUS` |
@@ -1227,7 +1231,7 @@ Action rows: a kit RowList right under the last facts row.
 
 | row | note on focus | strip verb | marker |
 |---|---|---|---|
-| `Details` | `Everything the twin holds` | `Open` | chevron; opens 9.10 |
+| `Details` | none | `Open` | chevron; opens 9.10 |
 | `Prove live` | `asks the charger for 12V 3A` | `Run` | none; a VerdictCell after a proof |
 | `Re-learn from device` | `reads the device alone on the K2` | `Learn` | none |
 | `Delete twin` | `removes it from the K2` | `Delete` | none |

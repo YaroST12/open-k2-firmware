@@ -2378,7 +2378,6 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
         break;
     case SettingRow::Autorotate:
         out.tail = self->ctx_.ui->rotation_locked() ? K2_PSV("Locked") : "Auto"sv;
-        out.note = self->ctx_.ui->rotation_locked() ? K2_PSV("Fixed orientation") : K2_PSV("Follows gravity");
         break;
     case SettingRow::RotateButtons:
         set_toggle(self->ctx_.ui->rotate_buttons(), K2_PSV("Follow the display"), K2_PSV("Physical keys"));
@@ -2415,27 +2414,12 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     }
     case SettingRow::LongBack:   // the ring view's long Back target (ring::view_key)
         strpack::assign_sv(out.tail, ring::name(ring::sanitize_target(self->ctx_.keep.long_back)));
-        out.note = K2_PSV("Where Long Back jumps");
-        break;
-    case SettingRow::HomeBoxes:
-        out.chevron = true;
-        out.note = K2_PSV("Configure 3 Home info boxes");
         break;
     case SettingRow::Display:
         out.tail = {self->display_tail_, uidisp::format_summary(self->display_tail_, idle_hw::config())};
-        out.note = K2_PSV("Brightness, dim, screen off");
         break;
-    case SettingRow::SystemState:
+    default:   // HomeBoxes, SystemState, Memory, BootInfo: drill-ins, the name says it (no explainer notes, user 2026-11-29)
         out.chevron = true;
-        out.note = K2_PSV("meter, USB, FUSB302, MCU");
-        break;
-    case SettingRow::Memory:
-        out.chevron = true;
-        out.note = K2_PSV("stacks, RAM, flash, files");
-        break;
-    default:   // SettingRow::BootInfo
-        out.chevron = true;
-        out.note = K2_PSV("this boot's log as a QR code");
         break;
     }
 }
@@ -2553,14 +2537,13 @@ void AutorotatePage::draw_static() {
     foot_.invalidate();
 }
 
-// The active choice carries the radio dot; the focused row says what it does.
+// The active choice carries the radio dot; no note: the names say it.
 void AutorotatePage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     static constexpr const char *kNames[5] = {"Auto", K2_P("Manual 0 deg"), K2_P("Manual 90 deg"), K2_P("Manual 180 deg"), K2_P("Manual 270 deg")};
     const auto *self = static_cast<const AutorotatePage *>(ctx);
     out.marker = kit::Marker::Radio;
     out.state = rotation_choice(*self->ctx_.ui) == i ? 1 : 0;
     strpack::assign_sv(out.text, kNames[i]);
-    out.note = i == 0 ? K2_PSV("Follows gravity") : K2_PSV("Fixed orientation");
 }
 
 void AutorotatePage::update(uint32_t) {
@@ -2715,7 +2698,6 @@ void DisplayPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     if (i == 0) {
         out.tail = {t, uidisp::format_percent(buf, c.brightness)};
         out.tail_color = self->view_ == View::Adjust ? kFocus : kDim;
-        out.note = self->view_ == View::Adjust ? K2_PSV("Changes live") : K2_PSV("Backlight level");
     } else {
         out.tail = {t, uidisp::format_span(buf, i == 1 ? c.dim_after_s : c.off_after_s, false)};
         out.note = i == 1 ? K2_PSV("Dims the backlight") : K2_PSV("Only with nothing plugged in");
