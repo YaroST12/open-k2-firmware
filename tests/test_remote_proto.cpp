@@ -4058,7 +4058,22 @@ static void test_pd_trigger_observed_contract() {
     CHECK_EQ(out[25] | out[26] << 8, 3000);
 }
 
+// Cards TAG is a read: [6, no u16] exactly, never a write.
+static void test_cards_tag_request() {
+    bool w = true;
+    const uint8_t ok[] = {k2::remote::kCardsTag, 3, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(ok, w)), int(k2::remote::Status::Ok));
+    CHECK_EQ(w, false);
+    const uint8_t shorter[] = {k2::remote::kCardsTag, 3};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(shorter, w)), int(k2::remote::Status::BadLength));
+    const uint8_t longer[] = {k2::remote::kCardsTag, 3, 0, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(longer, w)), int(k2::remote::Status::BadLength));
+    const uint8_t unknown[] = {7, 3, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(unknown, w)), int(k2::remote::Status::BadArg));
+}
+
 int main() {
+    test_cards_tag_request();
     test_pd_trigger_observed_contract();
     test_lease_arms_only_for_what_was_raised();
     test_lease_wire();

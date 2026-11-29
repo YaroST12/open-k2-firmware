@@ -1716,8 +1716,9 @@ size_t Remote::blackbox(uint8_t op, uint32_t arg, std::span<uint8_t> out) {
 namespace {
 // The Cards command's store, bound to the flash-backed report_card::hw.
 struct CardsApi {
-    std::size_t numbers(std::span<uint16_t> o) { return report_card::hw::numbers(o); }
+    std::size_t numbers(std::span<uint16_t> o) { return report_card::hw::all_numbers(o); }   // every list of a charger: the sid ties them
     bool get(uint16_t n, report_card::Card& c) { return report_card::hw::get(n, c); }
+    bool list_of(uint16_t n, uint32_t& sid, report_card::ListTag& t) { return report_card::hw::list_of(n, sid, t); }
     report_card::Err rename(uint16_t n, std::string_view v) { return report_card::hw::rename(n, v); }
     report_card::Err remove(uint16_t n) { return report_card::hw::remove(n); }
     report_card::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return report_card::hw::set_id(n, v, p); }
@@ -1725,7 +1726,8 @@ struct CardsApi {
         return report_card::hw::steps_chunk(n, chunk, chunk_sz, out, n_out);
     }
 };
-static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps);
+static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps &&
+              remote::kCardsTag == report_card::remote::kTag);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&

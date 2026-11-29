@@ -3010,6 +3010,35 @@ def _card_get(link, no):
         raise CardsFailed(f"cards get: {e}") from None
 
 
+CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus")   # report_card list_tag.hpp cable classes
+
+
+def _card_tag(link, no):
+    """The card's PDO-list sidecar (op 6), None for a card without one or an older firmware (its card list is one entry per charger)."""
+    try:
+        p = _cards(link, [6, no & 255, no >> 8], "tag")
+    except CardsFailed:
+        return None
+    except RemoteError as e:
+        if e.status in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
+            return None
+        raise
+    if len(p) < 14 or len(p) < 14 + 4 * p[2]:
+        return None
+    n = p[2]
+    return {"cls": CARD_CLS[p[1]] if p[1] < len(CARD_CLS) else str(p[1]), "n": n, "fp": int.from_bytes(p[4:8], "little"),
+            "sid": int.from_bytes(p[8:12], "little"), "w": int.from_bytes(p[12:14], "little"),
+            "pdos": [int.from_bytes(p[14 + 4 * i:18 + 4 * i], "little") for i in range(n)]}
+
+
+def _card_with_tag(link, no):
+    c = _card_get(link, no)
+    t = _card_tag(link, no)
+    if t:
+        c["list"] = t
+    return c
+
+
 def _card_steps(link, no):
     raw = bytearray()
     k = 0
@@ -3033,14 +3062,14 @@ def cmd_cards(link, a):
     """Charger report cards in the flash store; ids are the card numbers shown by list."""
     c = a.cards_cmd
     if c in ("list", "export"):
-        cards = [_card_get(link, q) for q in _card_numbers(link)]
+        cards = [_card_with_tag(link, q) for q in _card_numbers(link)]
         if c == "list":
             return {"cards": "list", "list": cards}
         with open(a.out, "w") as f:
             f.write("[\n" + ",\n".join(report_card.dumps(x) for x in cards) + "\n]\n")
         return {"cards": "export", "file": a.out, "count": len(cards)}
     if c == "show":
-        return {"cards": "show", "card": _card_get(link, a.id)}
+        return {"cards": "show", "card": _card_with_tag(link, a.id)}
     if c == "steps":
         return {"cards": "steps", "no": a.id, "steps": _card_steps(link, a.id)}
     if c == "delete":
@@ -6071,9 +6100,12 @@ def _render(name, r):
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)
                              + (f" level={c['level']}" if c.get("level") else "")   # the run's level (offset 197; Medium has no key)
+                             + (f" list {c['list']['w']}W {c['list']['cls']} {c['list']['n']} PDOs id={c['list']['sid']:08X}" if c.get("list") else "")   # op 6
                              for c in r["list"])
         if k == "show":
-            return charger_summary.summarize_card(r["card"])
+            t = r["card"].get("list")
+            return charger_summary.summarize_card(r["card"]) + (
+                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {t['sid']:08X}" if t else "")
         if k == "export":
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":

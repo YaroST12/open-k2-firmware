@@ -30,7 +30,8 @@ struct Store : rc::Store {
 
 struct Api {
     Store& s;
-    size_t numbers(std::span<uint16_t> o) { return s.numbers(o); }
+    size_t numbers(std::span<uint16_t> o) { return s.all_numbers(o); }
+    bool list_of(uint16_t n, uint32_t& sid, rc::ListTag& t) { return s.list_of(n, sid, t); }
     bool get(uint16_t n, rc::Card& c) { return s.get(n, c); }
     rc::Err rename(uint16_t n, std::string_view v) { return s.rename(n, v); }
     rc::Err remove(uint16_t n) { return s.remove(n); }
@@ -164,7 +165,39 @@ static void test_steps_chunks() {
     CHECK_EQ(call(api, {rr::kSteps, 99, 0, 0})[0], int(rc::Err::NotFound));
 }
 
+// LIST names every list of a charger, TAG says which is which: [6, no] -> [0, cls, n, 0, fp u32, sid u32, w u16, pdo u32 * n].
+static void test_tag() {
+    FakeFlash f; Store s(f); Api api{s};
+    pd::Pdo p[2];
+    p[0].raw = 100u << 10 | 300u;
+    p[1].raw = (1100u / 10) << 10 | 450u;   // 22 V 4.5 A: the cable's 4.5 A clamps at 3 A
+    p[1].max_mw = 99000;
+    const rc::ListTag t = rc::make_list({p, 2}, 2, rc::kClsFiveA);
+    rc::Card c = card(7), plain = card(9);
+    c.id.sid = 0xABCD; c.id.list = &t;
+    CHECK_EQ(int(s.put(c)), 0);
+    CHECK_EQ(int(s.put(plain)), 0);                 // no list: no tag
+    auto r = call(api, {rr::kTag, uint8_t(c.card_no), 0});
+    CHECK_EQ(r.size(), size_t(14 + 8));
+    CHECK_EQ(r[0], 0); CHECK_EQ(r[1], rc::kClsFiveA); CHECK_EQ(r[2], 2); CHECK_EQ(r[3], 0);
+    CHECK_EQ(r[4], 7); CHECK_EQ(r[8], 0xCD); CHECK_EQ(r[9], 0xAB);   // fp, sid (little endian)
+    CHECK_EQ(r[13], uint8_t(t.w >> 8)); CHECK_EQ(r[12], uint8_t(t.w));
+    CHECK_EQ(r[14], uint8_t(t.pdo[0])); CHECK_EQ(r[18], uint8_t(t.pdo[1]));
+    CHECK_EQ(call(api, {rr::kTag, uint8_t(plain.card_no), 0})[0], int(rc::Err::NotFound));
+    CHECK_EQ(call(api, {rr::kTag, 99, 0})[0], int(rc::Err::NotFound));
+    // a second list of the charger: LIST shows both entries
+    pd::Pdo q[2] = {p[0], p[1]};
+    q[1].raw = (1100u / 10) << 10 | 225u;
+    q[1].max_mw = 45000;
+    const rc::ListTag t2 = rc::make_list({q, 2}, 2, 0);
+    rc::Card c2 = card(8);
+    c2.id.sid = 0xABCD; c2.id.list = &t2;
+    CHECK_EQ(int(s.put(c2)), 0);
+    CHECK_EQ(call(api, {rr::kList})[1], 3);         // two lists of one charger and the other card
+}
+
 int main() {
+    test_tag();
     test_steps_chunks();
     test_set_id();
     test_list_newest_first();
