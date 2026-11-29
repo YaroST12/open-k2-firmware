@@ -76,7 +76,7 @@ Faces (MINUS / PLUS flips, wraps)            OK opens the Bench     BACK returns
   Cable ......... the e-marker; own read: Read e-marker
    |                Save cable, Saved cables, Spoof as..., Resistance (Cable R)
    |                [Loop probe: only in builds that carry it]
-  Device ........ what it asks for; own read: Ask device
+  Sink .......... what it asks for; own read: Ask device
    |                Twins (Device twins)
   Battery ....... the charge-efficiency recorder
   Log ........... the PD diagnosis, its findings and the Black Box
@@ -147,7 +147,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Fast charge** in the same place (t
 
 - [Controls in detail](#controls-in-detail)
 - [The faces](#the-faces): [Home](#home), [Graphs](#graphs), [Numbers](#numbers), [Lines](#lines)
-- [The Bench and its places](#the-bench-and-its-places): [Bench](#bench), [Charger, Cable and Device](#the-charger-cable-and-device-places), [Charger test](#charger-test), [Settings](#settings)
+- [The Bench and its places](#the-bench-and-its-places): [Bench](#bench), [Charger, Cable and Sink](#the-charger-cable-and-sink-places), [Charger test](#charger-test), [Settings](#settings)
 - [Tools](#tools-reference) (reached from the places): [FC trigger](#fc-trigger), [PD trigger](#pd-trigger), [Spoof](#spoof), [Cable R](#cable-r), [Who's attached](#whos-attached), [Saved cables](#saved-cables), [Black Box](#black-box), [Report cards](#report-cards), [Device twins](#device-twins), [PD Stress](#pd-stress), [PD Spec Check](#pd-spec-check), [Diag](#diag)
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
@@ -265,14 +265,14 @@ The list of seven places. Each row shows a one-line status. MINUS / PLUS select 
 | Meter | "No VBUS", or the live W, V and A | the last face |
 | Charger | "PD3.x 100W, 6 offers", "<protocol> on the lines" or "None on either port" | the Charger place: the offers and these actions: **Test charger**, **Request voltage**, **Fast charge**, **Report cards**, and in builds that carry them **Stress test** and **Spec check** |
 | Cable | "5A 20V, 100W" or "Not read" | the Cable place: the e-marker, with **Read e-marker**, **Save cable**, **Saved cables**, **Spoof as...**, **Resistance** (Cable R) and, in builds made with `K2_LOOPPROBE=1`, **Loop probe** |
-| Device | "Asks 20V 3A, gets 60W" or "None inline" | the Device place: what the attached device asks for, with **Ask device** and **Twins** |
+| Sink | "Asks 20V 3A, gets 60W" or "No sink" | the Sink place: what the attached device asks for, with **Ask device** and **Twins** |
 | Battery | "No run", "Charging 1h05m, 12.34Wh", "Round trip 80.0%" | the [Battery recorder](#battery-recorder) |
 | Log | the PD diagnosis and the number of captures | the PD diagnosis with its findings and the [Black Box](#black-box) |
 | K2 | the version and the USB mode | [Settings](#settings) |
 
-### The Charger, Cable and Device places
+### The Charger, Cable and Sink places
 
-Three places share one page, the same one that [Who's attached](#whos-attached) describes: Charger shows the **Source** record, Cable the **Cable** record (the e-marker) and Device the **Sink** record. MINUS / PLUS move the focus down the action rows under the record; OK on a focused row opens it; with no row focused, OK runs the place's own read: **Read again** (Charger), **Read e-marker** (Cable) or **Ask device** (Device). Long OK shares the Source caps or the Cable record as a QR code. BACK returns to the Bench with the place still selected. A row that is not ready (a live sink inline, no cable read yet) still opens and says why. Opening a place sends nothing. Charger shows the offers of the last read, and "No offers read" with "Tests: Light, PD" before there is one: a Light charger test with the PD pick lists the offers at 5 V. Cable shows "Not read" with "Actions: Read e-marker" until you read it. **Read again** (Charger) and **Read e-marker** are your own reads (the cable read ends on the chip details sheet; there is no separate Chip details row); with a device inline nothing is sent (Read again says "Inline: listens only", the cable read only listens). Held data stays for the same charger and the same cable: sleep or unplug does not clear it, and a different renegotiation (offers) or a different identity or SVID set (cable) replaces it.
+Three places share one page, the same one that [Who's attached](#whos-attached) describes: Charger shows the **Source** record, Cable the **Cable** record (the e-marker) and Sink the record of the device on the other port. MINUS / PLUS move the focus down the action rows under the record; OK on a focused row opens it; with no row focused, OK runs the place's own read: **Read again** (Charger), **Read e-marker** (Cable) or **Ask device** (Device). Long OK shares the Source caps or the Cable record as a QR code. BACK returns to the Bench with the place still selected. A row that is not ready (a live sink inline, no cable read yet) still opens and says why. Opening a place sends nothing. Charger shows the offers of the last read, and "No offers read" with "Tests: Light, PD" before there is one: a Light charger test with the PD pick lists the offers at 5 V. Cable shows "Not read" with "Actions: Read e-marker" until you read it. **Read again** (Charger) and **Read e-marker** are your own reads (the cable read ends on the chip details sheet; there is no separate Chip details row); with a device inline nothing is sent (Read again says "Inline: listens only", the cable read only listens). Held data stays for the same charger and the same cable: sleep or unplug does not clear it, and a different renegotiation (offers) or a different identity or SVID set (cable) replaces it.
 
 ### Charger test
 
@@ -364,7 +364,7 @@ MINUS / PLUS select (they stop at the first and last row). OK opens, toggles or 
 
 ## Tools reference
 
-Each tool opens from a place on the Bench: the Charger place has Request voltage (PD trigger), Fast charge (FC trigger), Report cards and, in builds that carry them, Stress test and Spec check; the Cable place has Resistance (Cable R), Saved cables and Spoof as... and, in builds made with `K2_LOOPPROBE=1`, Loop probe (a build option since 2026-11-16: the default build does not have it); the Device place has Twins; the Log place holds the PD diagnosis and the Black Box; the K2 place holds System state (Diag). BACK from a tool returns to its place.
+Each tool opens from a place on the Bench: the Charger place has Request voltage (PD trigger), Fast charge (FC trigger), Report cards and, in builds that carry them, Stress test and Spec check; the Cable place has Resistance (Cable R), Saved cables and Spoof as... and, in builds made with `K2_LOOPPROBE=1`, Loop probe (a build option since 2026-11-16: the default build does not have it); the Sink place has Twins; the Log place holds the PD diagnosis and the Black Box; the K2 place holds System state (Diag). BACK from a tool returns to its place.
 
 ### FC trigger
 
@@ -438,14 +438,14 @@ Buttons: OK = Reset (clear the readings), PLUS = Mode (**Passive** <-> **Kelvin*
 
 ![Who's attached, Source tab](guide/img/connection-source.png)
 
-The default build shows one tab at a time as the **Charger** (Source), **Cable** and **Device** (Sink) places, with their actions as rows under the record (see [The Charger, Cable and Device places](#the-charger-cable-and-device-places)). The tabbed page below, with its Actions pop-up and Tab+ / Tab- keys, is what a build made with `K2_WHOS_ATTACHED=1` opens; the records, the actions and the refusals are the same.
+The default build shows one tab at a time as the **Charger** (Source), **Cable** and **Sink** places, with their actions as rows under the record (see [The Charger, Cable and Sink places](#the-charger-cable-and-sink-places)). The tabbed page below, with its Actions pop-up and Tab+ / Tab- keys, is what a build made with `K2_WHOS_ATTACHED=1` opens; the records, the actions and the refusals are the same.
 
 One screen for the three parties on the two ports: **Source** (charger), **Cable** and **Sink** (device). Background: [`SOURCE_SINK_DETECTION.md`](SOURCE_SINK_DETECTION.md).
 
 - **+ / -** (labels Tab+ and Tab-) switch tabs. OK opens the **Actions** pop-up. Long OK shares the Source caps or the Cable record as a QR code.
 - **The offers** (Charger / Source). The headline is the charger's rated watts (its extended capabilities' PDP, the EPR rating when it has one), else its best offer; the line under it counts the offers and says what the identity read found. Then one group per kind, always in this order: **SPR** (the fixed voltages up to 20 V, grouped by current: `5/9/15V 3A`, `20V 5A`), **EPR** (28 V and up), **PPS** (one row per range: `3.3-21V 5A`) and **AVS** (`15-28V 140W`, rated in watts). A kind the charger does not offer reads a dim `none`; EPR on a charger that can do it but was not read yet says why (the survey's word) instead. Then the contract in use and the identity rows.
 - The tab it opens on: Sink if a live device is inline, else Source if a charger is seen, else Cable if a cable is held, else Source.
-- The **status bar** says "Charger / No charger", "Cable read / No cable", "Device inline / No device", with ", top port" or ", via cable" when the CC lines show which. When a spoof is armed and a charger is already attached it says "Armed, replug to apply".
+- The **status bar** says "Charger / No charger", "Cable read / No cable", "Device inline / No sink", with ", top port" or ", via cable" when the CC lines show which. When a spoof is armed and a charger is already attached it says "Armed, replug to apply".
 - **On attach** the K2 asks the charger for its identity, vendor name, modes and extended capabilities by itself, once, when it holds the contract and nothing else uses the link. A toast shows "Reading charger 3/5", then "Read: 4 got, 1 unsupported", while the rows fill in. Load current or another device's request stops it; the rows then say "Inline: blocked". Rows never asked read "Not asked", (the Actions list's first row, Reset & re-read, asks). Reset & re-read asks everything again.
 - **A sleeping charger or power bank** (no VBUS and nothing else on the port, for example a bank that idles dark, or after a K2 reboot on the PC's USB) is woken by the overview's Charger tab once: the K2 presents Rd, the toast says "Waking charger", then the read above follows. An empty port gets the same single try and then says NO CHARGER. A dual-role bank and a charger waiting with VBUS off are woken the same way. It does not retry by itself: one try per page open and one per replug (up to three), otherwise leave the page and come back, or press Refresh (Refresh, Reset & re-read and the Tools Reset link all wake a dark port the same way). After a Reset & re-read Hard Reset, a bank that drops VBUS and falls asleep is woken once more after about 2 s. It never runs while a load, a test or a spoof is on the port.
 - Empty states: CHARGER WAITING (a charger is attached but waiting for a sink), NO CHARGER, NO DEVICE, NO CABLE, CABLE NOT READ, NO CABLE READ, each with a hint.
@@ -532,7 +532,7 @@ Cards are saved in flash and exported on the USB drive and with `k2_remote.py ca
 
 ### Device twins
 
-Opens from the Device place, **Twins**.
+Opens from the Sink place, **Twins**.
 
 **Will this charger charge my device, and how fast?** A twin is a stored device: its sink capabilities (what it asks a charger for), and optionally the Request it was seen to make. The page lists your twins against the charger that is attached now. Each row shows the contract that device would get (for example `PPS up to 33W`, `36W of 55W`, `5V only`, `no contract`; a PPS charger gives a range, so the figure is the ceiling, not the voltage the device settles on), and the focused row says what limits it: the device, this charger or the cable. Nothing is sent for the prediction.
 

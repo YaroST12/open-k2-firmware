@@ -30,7 +30,7 @@ inline constexpr const char *kNoCharger = K2_P("NO CHARGER"),        *kNoCharger
 // Sink tab
 inline constexpr const char *kDevInUse = K2_P("DEVICE IN USE"),      *kDevInUseL = K2_P("Press OK to interrogate");
 inline constexpr const char *kDualRoleSinkL = K2_P("Ask to identify device");
-inline constexpr const char *kNoDevice = K2_P("NO DEVICE");
+inline constexpr const char *kNoDevice = K2_P("NO SINK");
 inline constexpr const char *kNoDevDirectL = K2_P("Plug into the other port"), *kNoDevViaL = K2_P("Charger only in this setup"),
                             *kNoDevL = K2_P("Plug into either port");
 // Cable tab

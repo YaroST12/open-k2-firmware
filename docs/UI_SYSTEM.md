@@ -95,7 +95,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
 - Remote page names: `page N` is 0..6 for Home, Detail, ChargerTest, Lines, Settings, Graphs, Ripple; a showing submenu is 7 + its
   `Menu` index (`Menu::Tools` = index 20 -> page 27, `"tools/tools"`). Menu page names keep the `tools/` prefix.
 
-### 0.3 Place page (Charger, Cable, Device)
+### 0.3 Place page (Charger, Cable, Sink)
 
 | part | geometry |
 |---|---|
@@ -168,7 +168,8 @@ pure in `k2/ui/battery_view.hpp` (`tests/test_ui_battery.cpp`).
 5. **One thing per key.** OK does the one verb on the strip. PLUS and MINUS move or change. BACK retreats, and it
    stops a live run first.
 6. **The footer states one fact.** It never names a key.
-7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box, never `--`: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Not `Unknown`, `?` or `None`; a survey reason reads `not asked`, `no answer`.
+7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box, never `--`: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Not `Unknown`, `?` or `None`; a survey reason reads `not asked`, `no answer`. A head word (the title of a band or slice, not a row value) keeps Title case: `None`, `No cable`, `Not read`, `No charger`, `No PD`, `No sink`, `No source info`.
+   The device on the other port is the **Sink** everywhere (place, tool, tab, slice tag) and `No sink` when nothing is attached; never `Device` or `NO DEVICE` (user, 2026-11-29).
 8. **Paint only what changed.** There is no framebuffer. Every part has a signature and repaints on a change only.
 
 ## 2 Grid
@@ -945,7 +946,7 @@ Render: `mock_detail.png`. The grid (8 rows of 25 px, two columns) is an approve
 
 | diverges | proposal |
 |---|---|
-| Cut words: `Unkn`, `FastChg` | `Unknown`, `Fast chg`; both fit their cells |
+| Cut words: `Unkn`, `FastChg` | `n/a` for an absent value (never `Unknown`), `Fast chg`; both fit their cells |
 | Idle, most cells are placeholders in several spellings (`-.-/-.-`, `--`, a lone dash) | One placeholder, `--`, in `kFaint` |
 | No footer and no OK action | Option A: keep (a pure instrument). Option B: 7 rows of 26 px and a footer for the stale state; frees a row by dropping the parked USB and Alt cells |
 
@@ -1019,7 +1020,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
    carries the red.
 4. **Who's attached tabs: option B.** The active tab is filled `kFocusT`, so it reads as focus, not progress.
 5. **Who's attached is split into three tools** (later the same day; the tabbed page did not work well). Tools lists
-   `Charger ID`, `Cable read` and `Device ID`. Each is `ConnectionPage` locked to one tab (`lock()`):
+   `Charger ID`, `Cable read` and `Sink ID` (renamed from `Device ID`, 2026-11-29). Each is `ConnectionPage` locked to one tab (`lock()`):
    - no tab strip, rows from `kBodyY`; Plus/Minus never switch the tab;
    - OK runs the tool's own action (`Refresh`, `Read`, `Ask`); the other actions are plain rows under the result
      (RowList look: label at x10, focus `kFocusT` + 3 px bar), walked with Up/Dn; Up past the first row returns to the
@@ -1412,7 +1413,7 @@ Sections are split by 2 px rules:
 ## 10 Twin-rail walkthrough
 
 1. Start in `Home`: the single 224 x 240 content body keeps the button strip on the physical button edge.
-2. Step the ring to Charger, Cable or Device and press `OK`. The opposite rail shows the place name; `OK` enters
+2. Step the ring to Charger, Cable or Sink and press `OK`. The opposite rail shows the place name; `OK` enters
    `Actions` and `Back` returns to `Info`, then to the ring. Short `Back` in the ring is Home; `Long Back` goes to the
    Settings target.
 3. Check the four rotations. The button rail and opposite telemetry rail must frame one body rectangle:

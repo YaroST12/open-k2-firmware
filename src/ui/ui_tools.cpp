@@ -146,7 +146,7 @@ constexpr Act kDevice[] = {
 // Battery, Log and K2 are pages of their own (the efficiency recorder, the PD diagnosis with its Black Box row, the settings
 // with System state and Boot info): they add no Bench tools.
 // k2-plain-begin: tests strcmp/print place names
-constexpr const char *kPlaceNames[kPlaces] = {"Meter", "Charger", "Cable", "Device", "Battery", "Log", "K2"};
+constexpr const char *kPlaceNames[kPlaces] = {"Meter", "Charger", "Cable", "Sink", "Battery", "Log", "K2"};
 // k2-plain-end
 
 template <size_t N> constexpr Acts acts(const Act (&a)[N]) { return {a, static_cast<int>(N)}; }
