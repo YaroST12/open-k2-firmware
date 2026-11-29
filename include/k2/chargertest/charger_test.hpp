@@ -101,9 +101,13 @@ enum class Reason : uint8_t {
                          // (with or without new modes), Skip = no SVID 0x2717, no answer or a stall; nothing is requested on this row
     ProgCheck,           // a Deep PPS / AVS row whose transition capture broke a spec limit (progcheck::Flag bits in detail: overshoot, slow rise,
                          // transient, level off): a CAUTION on a Pass, never a fail - the level was delivered
-    LinesOpen            // a D+/D- unit skipped because the DCP check found the lines open (Lines::Open) on a source that never spoke PD and the first
+    LinesOpen,           // a D+/D- unit skipped because the DCP check found the lines open (Lines::Open) on a source that never spoke PD and the first
                          // attempt got no reply: one cause for the whole D+/D- family. detail = silent_code(group), the same word as its no-reply skip
+    NotBbk               // user 2026-11-29: a VOOC-family or VIVO row of a source whose VID is known and is none of bbk_vid() (and no OPPO SVID seen):
+                         // only OPPO / OnePlus / vivo chargers speak those protocols. A skip, nothing asked
 };
+// The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
+constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
 // Step.detail of a PPS step-walk row while it is Pending/Running (finish() overwrites it with the result); sits above every
 // engine code and the EPR skip codes so the card and the tools never mistake it for one.
 // Charger-test thoroughness (Options::level, with_level). The values are the wire values: 0 = Medium. 3 was a retired preset:
@@ -428,6 +432,7 @@ struct Input {
     fc::State fc_state = fc::State::Idle;
     fc::Fail fc_fail = fc::Fail::None;
     uint8_t fc_tries = 0;   // fctrig::Status::tries
+    uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)

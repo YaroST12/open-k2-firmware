@@ -956,6 +956,7 @@ void ChargerTestSession::capture_identity() {
 // presents it (no sink inline) and enters Waiting, which poll() carries until VBUS and the caps are up (or the wait
 // gave up), then the usual preflight runs on the fresh reading. True = Waiting entered; false = nothing to wait for.
 bool ChargerTestSession::start_begin() {
+    vid_read_ = 0;
     // A dialog identity (Ra mode on) takes the Rd path whatever VBUS shows: the Rd is what the run owns the Ra mode through.
     if (!ctx_.pm_online || fusb302::rd_for_run_on() || !(dialog_ra_ || pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv))) {
         // Rd already on: a finished re-read's attach is still lingering. The run takes the Rd and the contract over
@@ -1073,7 +1074,7 @@ void ChargerTestSession::poll(uint32_t now) {
     // The run owns the line in every phase, the unit cycle's Rd-off / VBUS-dark gaps included: the idle wake (a sleeping-port
     // helper) must never read them as a sleeping port (bench 2026-11-10: every PD row "no PD after re-attach" with the setting on).
     // Derived each tick, so no path out of a run can leave it set; release_run() clears it at once.
-    fusb302::set_run_owner(resume_pending_ || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || runner_.busy());
+    fusb302::set_run_owner(resume_pending_ || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || vid_read_ == 1 || runner_.busy());
     if (resume_pending_) {
         gate_.update(now, input(now).vbus_mv);
         // An interrupted run goes on by itself once VBUS has been steady (no OK press in any power mode).
@@ -1098,7 +1099,8 @@ void ChargerTestSession::poll(uint32_t now) {
             else K2LOG("[WAKE] t=%d ms key=%d CC1 %d mV CC2 %d mV VBUS %d mV\n", ms, plus_watch_.down() ? 1 : 0, cc1, cc2, vbus);
         }
     }
-    if (stage_ == Stage::Waiting) wait_step(now);
+    if (vid_read_ == 1) { if (!vid_wait()) launch(); }   // the VID read before the run: the start goes on once it is in
+    else if (stage_ == Stage::Waiting) wait_step(now);
     // The confirm window ran out without the second START press: nothing was touched (no Rd, no identity), so only the window goes.
     if (confirming_ && static_cast<int32_t>(now - confirm_until_) >= 0) invalidate_confirmation();
     if (guard_stage(stage_) && static_cast<int32_t>(now - guard_t_) >= static_cast<int32_t>(raguard::kSampleMs)) guard_sample(now);
@@ -1211,6 +1213,7 @@ ChargerTestSession::RemoteStart ChargerTestSession::remote_start(bool all_tests)
 ChargerTestSession::Stopped ChargerTestSession::stop() {
     if (stage_ == Stage::Resume) { abandon_run(); return Stopped::Resume; }
     if (runner_.busy()) { cancel(); return Stopped::Run; }
+    if (vid_read_ == 1) { K2LOG("[TEST] START cancelled in the VID read\n"); invalidate_confirmation(); release_run(); return Stopped::Wait; }
     if (confirming_) { invalidate_confirmation(); return Stopped::Confirmation; }   // nothing was touched
     if (stage_ == Stage::Waiting) { wait_abort(); return Stopped::Wait; }           // Rd back, nothing started
     if (stage_ == Stage::Refuse) { set_stage(Stage::Review, kStartRow); return Stopped::Refusal; }   // nothing was touched
@@ -1220,6 +1223,7 @@ ChargerTestSession::Stopped ChargerTestSession::stop() {
 void ChargerTestSession::cancel() {
     if (stage_ == Stage::Waiting) { wait_abort(); return; }   // release_run() and the stage are its business
     if (stage_ == Stage::ListWarn) { list_abort(); return; }
+    if (vid_read_ == 1) { release_run(); return; }   // the VID read before START: nothing started
     if (resume_pending_ && resume_rd_) return;   // a page change keeps the resume's Rd: the resume goes on in the background, only BACK on its page ends it
     const auto before = runner_.state();
     runner_.cancel(input(ctx_.now)); invalidate_confirmation();
@@ -1241,6 +1245,7 @@ void ChargerTestSession::emit_end(uint32_t now) {
 void ChargerTestSession::release_run() {
     reattach_drop();   // a run that ends inside the planned re-attach gives the Rd back and the marker to the follower first
     rdcomeback::set_run_cable({});   // no run: the intent marker follows a session without an identity
+    vid_read_ = 0;                   // a VID read in flight starts nothing now
     fusb302::set_run_owner(false);   // the sleeping-port wake may act again
     fusb302::rd_for_run(false);
     drop_identity();
@@ -1518,6 +1523,7 @@ void ChargerTestSession::launch() {
         start_failed(preview.refusal, ctx_.ui->busy_reason(), in.vbus_mv);   // the wait ended in a refusal: the log says why
         return;
     }
+    if (vid_wait()) return;   // reading the charger's VID for the VOOC / VIVO rows: poll() calls launch() again once it is in
     if (!list_ok && list_changed()) {   // the caps are in and the charger is attached: say what changed before the run takes its slot
         K2LOG("[TEST] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
         set_stage(Stage::ListWarn);
@@ -1542,6 +1548,29 @@ uint8_t ChargerTestSession::provisional_cls() const {
     }
     return report_card::cable_class(c);
 }
+// User 2026-11-29: the VOOC family and VIVO run only on OPPO / OnePlus / vivo chargers (ct::bbk_vid). A run that plans their rows on a
+// PD source whose VID is not decoded yet asks the charger first (Discover Identity, Source_Capabilities_Extended), bounded; no answer
+// leaves the VID unknown and the rows run (with the quick give-up). true = still reading.
+bool ChargerTestSession::vid_wait() {
+    constexpr uint32_t kVidReadMs = 4000;
+    if (vid_read_ == 2) return false;
+    if (vid_read_ == 1) {
+        if (fusb302::reread_status().state == pd::RereadState::Running && ctx_.now - vid_t0_ < kVidReadMs) return true;
+        vid_read_ = 2;
+        K2LOG("[TEST] VID read: 0x%04X (%u ms)\n", unsigned(live_card_identity().vid), unsigned(ctx_.now - vid_t0_));
+        return false;
+    }
+    vid_read_ = 2;
+    const auto o = plan_options();
+    const bool bbk = o.contains(ct::Algorithm::Vooc) || o.contains(ct::Algorithm::SuperVooc) || o.contains(ct::Algorithm::SuperVooc65) ||
+                     o.contains(ct::Algorithm::Vivo);
+    if (!bbk || !fusb302::caps().valid || pd::real_vid(live_card_identity().vid) || fusb302::sink_status().oppo_svid) return false;
+    if (!fusb302::reread_start(pd::kRereadIdentity | pd::kRereadCapsExt)) { K2LOG("[TEST] VID read refused\n"); return false; }
+    if (fusb302::reread_status().state != pd::RereadState::Running) return false;   // over at once (nothing to ask): start now
+    vid_read_ = 1; vid_t0_ = ctx_.now;
+    message(K2_P("Reading charger VID"));
+    return true;
+}
 void ChargerTestSession::list_abort() {
     K2LOG("[TEST] START cancelled at the list warning\n");
     release_run();
@@ -1558,6 +1587,7 @@ void ChargerTestSession::begin_run() {
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
     journal_active_ = false; capture_kept_ = false; reattach_plan_ = false; reattach_ask_ = false; reattach_ = 0;
     capture_identity();
+    in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)
     const auto run_options = plan_options();
     run_extra_ = run_options.selected & ~options_.selected;
     const auto r = runner_.start(fusb302::caps(), run_options, in, true);

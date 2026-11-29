@@ -62,9 +62,10 @@ const char* name(Reason r) {
         K2_P("Class A only (12 V max)"), K2_P("not unlocked"), K2_P("20 V via QC3 only"), K2_P("PD only (output off)"), K2_P("capped below target"),
         K2_P("withdrawn by source"), K2_P("wrong voltage on 5V contract"), K2_P("needs load"), K2_P("floored above target"), K2_P("step resolution"),
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
-        K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable")   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
+        K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
+        K2_P("VID not OPPO/OnePlus/vivo")
     };
-    static_assert(std::size(names) == unsigned(Reason::LinesOpen) + 1);
+    static_assert(std::size(names) == unsigned(Reason::NotBbk) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -693,6 +694,10 @@ void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in
         const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, algorithm));
         if (algorithm >= Algorithm::Pd30Revision && algorithm <= Algorithm::Pd32Revision) { plan_skip(ctx, s, Reason::RevisionUntestable); continue; }
         if (s.group != Group::Pd) {
+            // User 2026-11-29: the VOOC family and VIVO are OPPO / OnePlus / vivo protocols. A source whose VID is known and is none of
+            // them (and that never listed the OPPO SVID) gets its rows skipped, nothing asked; an unknown VID still runs them.
+            const bool bbk_group = (s.group >= Group::Vooc && s.group <= Group::SuperVooc65) || s.group == Group::Vivo;
+            if (bbk_group && in.src_vid && !bbk_vid(in.src_vid) && !in.pd.oppo_svid) { plan_skip(ctx, s, Reason::NotBbk); continue; }
             // pattern qc-redetect-after-reset (power strip USB-A, 2026-11-07): a QC row that opened its own session started 0.5-0.7 s
             // after the previous row's reset of D+/D- and got no handshake, right after the same charger passed the row before it
             // (QC2 12 V after 9 V, the QC3 Class B 5 V after the QC3 unit). So one HVDCP handshake per unit: the first QC2 row (5 V)
@@ -2073,6 +2078,7 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
 // an attach, so (when the identity is available) a Legacy -> Legacy hand-over into or out of the family detaches and attaches again
 // instead of keeping the session.
 static constexpr bool vooc_unit(Unit u) { return u >= Unit::Vooc && u <= Unit::SuperVooc65; }
+static constexpr bool bbk_unit(Unit u) { return vooc_unit(u) || u == Unit::Vivo; }
 void Runner::next(const Input& in) {
     ceil_recover_ = false;   // the release after the stage is over
     // The SVOOC ceiling stage runs once the VOOC family's session is let go: D+/D- free, VBUS back at 5 V, nothing drawn.
@@ -2368,8 +2374,11 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             K2LOG("[CT] Rp without VBUS %ums into the attach: Rd cycle\n", unsigned(in.now - att_ms_));
             attach_try_ = 1; begin_detach(in); return;
         }
-        if (in.now - att_ms_ < (attach_try_ ? kLegacyRetryMs : kLegacyGiveUpMs)) return;
-        if (!selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) { attach_try_ = 1; begin_detach(in); return; }   // once more, longer
+        // User 2026-11-29: a VOOC-family / VIVO unit on a source that speaks PD gives up quicker: no longer second try (its Rd cycle
+        // retry, if taken, waits kLegacyGiveUpMs too). Those protocols live on their vendors' bricks, which a PD source rarely is.
+        const bool quick = bbk_unit(unit_) && (evidence_.num_pdos || caps.valid);
+        if (in.now - att_ms_ < (attach_try_ && !quick ? kLegacyRetryMs : kLegacyGiveUpMs)) return;
+        if (!quick && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) { attach_try_ = 1; begin_detach(in); return; }   // once more, longer
         if (handover_.outcome == HandoverOutcome::NotTried) handover_ = {HandoverOutcome::StayedPd, in.now - unit_ms_};
         skip_unit(Reason::BlockedByPd);
         ending_ = true; begin_detach(in);

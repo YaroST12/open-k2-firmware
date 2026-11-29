@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #pragma once
 #include "k2/drivers/usbcfg.hpp"
+#include "k2/pd/pd_reread.hpp"
 #include "k2/ui/uiprefs.hpp"
 #include "k2/chargertest/cablepref.hpp"
 #include "k2/core/memstat.hpp"
@@ -119,7 +120,8 @@ struct StubState {
     bool usb_configured = true;              // usb::configured(): a host enumerated the HID link (the reboot world has none)
     bool rd_run = false, vbus_on_rd = false, pm_after_rd = false;
     bool reread_hold = false;                // fusb302::reread_own_hold(): a finished re-read's own leftover PDO 1 hold
-    int reread_starts = 0; bool reread_start_ok = true;   // fusb302::reread_start(): the Rd-presenting wake (asks counted, refusal settable)
+    int reread_starts = 0; bool reread_start_ok = true;
+    k2::pd::RereadStatus reread_st{};   // fusb302::reread_status(): Idle by default (a VID read before START ends on the next tick)   // fusb302::reread_start(): the Rd-presenting wake (asks counted, refusal settable)
     int reread_take_overs = 0;               // fusb302::reread_take_over(): a tool (PD Stress, twin run) took the re-read's attach over
     std::uint8_t idle_wake_hold = 0;         // fusb302::idle_wake_line(): the Wake sleeping port's Rd hold
     std::int32_t open_cc_mv[2] = {-1, -1};   // fusb302::open_cc_mv(): the settled open readings of CC1 / CC2

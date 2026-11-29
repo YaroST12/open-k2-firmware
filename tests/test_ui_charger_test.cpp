@@ -7539,13 +7539,43 @@ static void set_pdos(unsigned ma20) {   // 5 V 3 A, then 20 V at ma20
     g_stub.caps.pdos[0] = pd::decode_pdo((100u << 10) | 300);
     g_stub.caps.pdos[1] = pd::decode_pdo((400u << 10) | (ma20 / 10));
 }
-static void known_charger() { g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.vid = 0x2717; g_stub.ext.caps_ext.pid = 0x4321; }
+static void known_charger() { g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.vid = 0x2D95;   // vivo: the VIVO rows run (ct::bbk_vid)
+    g_stub.ext.caps_ext.pid = 0x4321; }
 static uint32_t run_to_end(Ui& ui, uint32_t t) { for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t); ui.tick(t); ui.tick(t + 200); return t + 300; }
 // The remote START (the selection kept), confirmed once the guard's window is full.
 static uint32_t remote_go(Ui& ui, uint32_t t) {
     CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
     ticks(ui, t, t + 3000);
     return t + 3000;
+}
+// User 2026-11-29: a run with VIVO rows on a PD charger whose VID is not decoded reads it first (one re-read), then starts; a known
+// VID asks nothing, and BACK ... a release during the read starts nothing.
+static void test_start_reads_the_vid_before_vivo_rows() {
+    for (int c = 0; c < 3; ++c) {
+        fixture(); stub_cards_reset(); set_pdos(3000);
+        if (c == 1) known_charger();
+        g_stub.reread_st.state = pd::RereadState::Running;   // the read takes its time
+        Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+        const int before = g_stub.reread_starts;
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        for (uint32_t t = 1500; t < 2500; t += 100) ui.tick(t);
+        if (c == 1) { CHECK_EQ(g_stub.reread_starts, before); CHECK_EQ(ui.charger_test_busy(), true); g_stub.reread_st = {}; continue; }
+        CHECK_EQ(g_stub.reread_starts, before + 1);
+        CHECK_EQ(ui.charger_test_busy(), false);              // the run waits for the answer
+        if (c == 2) {                                         // BACK during the read: nothing starts, even once the read is over
+            press(ui, Button::Back, 2500);
+            g_stub.reread_st.state = pd::RereadState::Done;
+            for (uint32_t t = 2600; t < 4000; t += 100) ui.tick(t);
+            CHECK_EQ(ui.charger_test_busy(), false);
+            g_stub.reread_st = {};
+            continue;
+        }
+        known_charger();                                      // the answer: a vivo VID
+        g_stub.reread_st.state = pd::RereadState::Done;
+        ui.tick(2600); ui.tick(2700);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        g_stub.reread_st = {};
+    }
 }
 static void test_start_warns_when_the_list_changed() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
@@ -7884,7 +7914,7 @@ int main() {
         g_stub.vdm.identity.vid = 0xFFFF;
         g_stub.vdm.identity.pid = 0xFFFF;
         g_stub.ext.caps_ext.valid = true;
-        g_stub.ext.caps_ext.vid = 0x2717;
+        g_stub.ext.caps_ext.vid = 0x2D95;   // vivo: the VIVO rows run (ct::bbk_vid)
         g_stub.ext.caps_ext.pid = 0x4321;
         g_stub.ext.caps_ext.pdp_w = 67;
         Ui ui; open(ui); only_vivo_review(ui);
@@ -7895,11 +7925,11 @@ int main() {
         const size_t n = report_card::hw::numbers(nums);
         report_card::Card c;
         CHECK_EQ(n && report_card::hw::get(nums[0], c), true);
-        CHECK_EQ(c.id.vid, 0x2717);
+        CHECK_EQ(c.id.vid, 0x2D95);
         CHECK_EQ(c.id.pid, 0x4321);
         CHECK_EQ(c.id.pdp_w, 67);
     }
-    test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
+    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
     test_start_warns_by_similarity_when_the_id_is_unknown();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
     return test_report("test_ui_charger_test");

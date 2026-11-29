@@ -466,7 +466,8 @@ private:
     void launch();                 // the preflight on the final reading, then the list check (ListWarn), then begin_run() (or start_failed)
     [[gnu::noinline]] bool list_changed();           // the offered list differs from the known charger's last list of this cable class (warn_ filled)
     uint8_t provisional_cls() const;                 // the cable class the card will most likely carry (the final one is known at the save)
-    void list_abort();             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
+    void list_abort();
+    bool vid_wait();               // launch() waits for the charger's VID before a run with VOOC / VIVO rows (user, 2026-11-29)             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
     void start_failed(const char* why);              // passive again on Review, the reason on the footer
     void start_failed(charger_test::Reason, const char* busy, int vbus_mv);   // refused START: log line + recorded reason + footer words
     bool confirm_live() const;     // the confirm window is open, unexpired and still describes this proposal
@@ -641,6 +642,8 @@ private:
     uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
     bool confirming_ K2_BSS_INIT(false);
     report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
+    uint8_t vid_read_ K2_BSS_INIT(0);                // the VID read before a run with VOOC / VIVO rows: 0 not asked, 1 reading, 2 done (start_begin clears it)
+    uint32_t vid_t0_ K2_BSS_ZERO;
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays

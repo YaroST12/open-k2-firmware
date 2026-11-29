@@ -857,6 +857,9 @@
   "860": "[TEST] list changed since the card's last run: %uW now, %uW before\n",
   "861": "[TEST] START cancelled at the list warning\n",
   "862": "[PDSPEC] list changed since the card's last run: %uW now, %uW before\n",
-  "863": "[PDSPEC] START cancelled at the list warning\n"
+  "863": "[PDSPEC] START cancelled at the list warning\n",
+  "864": "[TEST] START cancelled in the VID read\n",
+  "865": "[TEST] VID read: 0x%04X (%u ms)\n",
+  "866": "[TEST] VID read refused\n"
  }
 }
