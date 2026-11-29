@@ -1409,6 +1409,8 @@ private:
     uint8_t static_step_ = 0;
     uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
     uint8_t sweep_depth_ = 1;             // Sweep depth: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
+    uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read: a remote write re-reads them
+    void sync_stored();                   // re-reads them after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char display_tail_[16];       // the Display row's summary ("100%, 60s/5m")
 };
@@ -1494,6 +1496,8 @@ private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     usbcfg::Setting pending_{};
     int sel_ = 0;
+    uint8_t epoch_ = 0;          // settings::remote_epoch when pending_ was read: a remote write re-reads it
+    void sync_stored();          // re-reads it after a remote write (update and on_event)
     Elem foot_;                  // footer element cache (draw_footer_cached)
 };
 

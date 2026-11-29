@@ -5,6 +5,7 @@
 #include "k2/ui/readout_fmt.hpp"
 #include "k2/ui/trend.hpp"
 #include "k2/ui/uiprefs.hpp"
+#include "k2/ui/settings_set.hpp"
 #include "k2/ui/ui_display.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/idle_hw.hpp"
@@ -2234,6 +2235,7 @@ void SettingsPage::enter() {
     const auto stored = uiprefs::stored();   // one volume read per visit; row_fn paints from the copy
     ct_level_ = stored.ct_level;
     sweep_depth_ = stored.sweep_depth;
+    epoch_ = settings::remote_epoch;
     ctx_.rows.init(ctx_.content, kListY, row_fn, this);
     ctx_.rows.set_count(kSettingsRows);
     ctx_.rows.select(sel_);
@@ -2424,8 +2426,18 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     }
 }
 
+void SettingsPage::sync_stored() {
+    if (epoch_ == settings::remote_epoch) return;   // the remote wrote a row: take the stored copies again
+    const auto stored = uiprefs::stored();
+    ct_level_ = stored.ct_level;
+    sweep_depth_ = stored.sweep_depth;
+    epoch_ = settings::remote_epoch;
+    ctx_.rows.invalidate();
+}
+
 void SettingsPage::update(uint32_t) {
     PaintBudget *const bg = ctx_.budget;
+    sync_stored();
     title_badge(false);
     if (bg && bg->more) return;
     paint_identity();
@@ -2436,6 +2448,7 @@ void SettingsPage::update(uint32_t) {
 }
 
 bool SettingsPage::on_event(Event e) {
+    sync_stored();
     if (e.press == Press::Short && (e.button == Button::Plus || e.button == Button::Minus)) {
         sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, kSettingsRows - 1);
         update(ctx_.now);
@@ -2944,6 +2957,7 @@ bool ul_on(const usbcfg::Setting &s, usbcfg::Row r) {
 
 void UsbLinkPage::enter() {
     pending_ = usbcfg::stored();
+    epoch_ = settings::remote_epoch;
     sel_ = 0;
 }
 
@@ -2969,7 +2983,15 @@ void UsbLinkPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     else out.note = K2_PSV("Replug to apply");
 }
 
+void UsbLinkPage::sync_stored() {
+    if (epoch_ == settings::remote_epoch) return;   // the remote wrote the next-boot mode
+    pending_ = usbcfg::stored();
+    epoch_ = settings::remote_epoch;
+    ctx_.rows.invalidate();
+}
+
 void UsbLinkPage::update(uint32_t) {
+    sync_stored();
     title_badge(false);
     ctx_.rows.select(sel_);
     ctx_.rows.draw(ctx_.now, ctx_.budget);
@@ -2977,6 +2999,7 @@ void UsbLinkPage::update(uint32_t) {
 
 bool UsbLinkPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
+    sync_stored();
     if (e.button == Button::Plus || e.button == Button::Minus) {
         sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, kUlRows - 1);   // stops at the ends, as every list
         update(ctx_.now);

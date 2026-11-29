@@ -20,6 +20,7 @@ using namespace k2::remote;
 static_assert(kCardsChunks == k2::report_card::remote::kChunks);
 
 #include "fake_remote_backend.hpp"
+namespace setwire = k2::setwire;
 
 #define CHECK(cond) CHECK_EQ((cond) ? 1 : 0, 1)
 
@@ -2039,6 +2040,100 @@ static void test_memory() {
 }
 
 // POWER (0x37): no payload reads the 18-byte state; a mask byte plus its fields changes it and replies with the state after.
+// 0x38 SETTINGS: read all rows, write one by id (the dispatcher checks the id and the value against setwire::kDefs).
+static void test_settings_command() {
+    Fake f; Frame r;
+    f.set_values.usb_now = 1;
+    f.set_values.v[size_t(setwire::Id::UsbLink)] = 9;          // HID + WebUSB stored
+    f.set_values.v[size_t(setwire::Id::Brightness)] = 0x0164;  // 356: two bytes, low first
+    CHECK_EQ(run(f, request(0x38, 1, {}), r), 1);
+    check_header(r, 0x38, 1, Status::Ok, uint8_t(setwire::kReplyLen));
+    check_bytes(r, kRspHeader, {uint8_t(setwire::kCount), setwire::kBuild, 1, 9, 0});
+    check_bytes(r, kRspHeader + setwire::kHead + 2 * size_t(setwire::Id::Brightness), {0x64, 0x01});
+    CHECK_EQ(run(f, request(0x38, 2, {0}), r), 1);
+    check_header(r, 0x38, 2, Status::Ok, uint8_t(setwire::kReplyLen));
+    CHECK_EQ(f.settings_writes, 0);
+    // a write: Test level Deep, then the reply carries the new value
+    CHECK_EQ(run(f, request(0x38, 3, {1, uint8_t(setwire::Id::TestLevel), 2, 0, 0}), r), 1);
+    check_header(r, 0x38, 3, Status::Ok, uint8_t(setwire::kReplyLen));
+    CHECK_EQ(f.settings_writes, 1);
+    CHECK_EQ(int(f.set_id), int(setwire::Id::TestLevel));
+    CHECK_EQ(int(f.set_value), 2);
+    CHECK_EQ(f.last_confirm ? 1 : 0, 0);
+    check_bytes(r, kRspHeader + setwire::kHead + 2 * size_t(setwire::Id::TestLevel), {2, 0});
+    // confirm flag reaches the backend
+    CHECK_EQ(run(f, request(0x38, 4, {1, uint8_t(setwire::Id::UsbLink), 2, 0, 1}), r), 1);
+    check_header(r, 0x38, 4, Status::Ok, uint8_t(setwire::kReplyLen));
+    CHECK_EQ(f.last_confirm ? 1 : 0, 1);
+    // refused before the backend: unknown id, values out of range or off the list, a mode normalize would change, flags
+    const int before = f.settings_writes;
+    const std::initializer_list<uint8_t> bad[] = {
+        {1, uint8_t(setwire::kCount), 0, 0, 0},
+        {1, uint8_t(setwire::Id::TestLevel), 3, 0, 0},
+        {1, uint8_t(setwire::Id::SweepRes), 4, 0, 0},
+        {1, uint8_t(setwire::Id::Autorotate), 5, 0, 0},
+        {1, uint8_t(setwire::Id::RotateButtons), 2, 0, 0},
+        {1, uint8_t(setwire::Id::LongBack), 10, 0, 0},
+        {1, uint8_t(setwire::Id::HomeBox2), 10, 0, 0},
+        {1, uint8_t(setwire::Id::Brightness), 5, 0, 0},
+        {1, uint8_t(setwire::Id::Brightness), 101, 0, 0},
+        {1, uint8_t(setwire::Id::DimAfter), 45, 0, 0},
+        {1, uint8_t(setwire::Id::ScreenOff), 60, 0, 0},         // 60 s is a Dim value, not an Off one
+        {1, uint8_t(setwire::Id::UsbLink), 6, 0, 0},            // Drive + Net does not fit: normalize turns it off
+        {1, uint8_t(setwire::Id::UsbLink), 11, 0, 0},           // HID + Drive + WebUSB does not fit
+        {1, uint8_t(setwire::Id::UsbLink), 16, 0, 0},
+        {1, uint8_t(setwire::Id::TestLevel), 0, 0, 2},          // unknown flag bit
+    };
+    uint8_t seq = 10;
+    for (const auto &p : bad) {
+        CHECK_EQ(run(f, request(0x38, seq, p), r), 1);
+        check_header(r, 0x38, seq, Status::BadArg, 0);
+        seq++;
+    }
+    CHECK_EQ(f.settings_writes, before);
+    CHECK_EQ(run(f, request(0x38, 40, {1, 6, 0, 0}), r), 1);   // short write
+    check_header(r, 0x38, 40, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x38, 41, {2}), r), 1);
+    check_header(r, 0x38, 41, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x38, 42, {0, 0}), r), 1);
+    check_header(r, 0x38, 42, Status::BadLength, 0);
+    // the backend's refusals come back as they are, with no reply body
+    f.set_status = Status::NeedConfirm;
+    CHECK_EQ(run(f, request(0x38, 43, {1, uint8_t(setwire::Id::UsbLink), 2, 0, 0}), r), 1);
+    check_header(r, 0x38, 43, Status::NeedConfirm, 0);
+    f.set_status = Status::Busy;
+    CHECK_EQ(run(f, request(0x38, 44, {1, uint8_t(setwire::Id::Smoothing), 1, 0, 0}), r), 1);
+    check_header(r, 0x38, 44, Status::Busy, 0);
+    // reads do not wake the screen or count as shell control; a write does both
+    const uint8_t rd[1] = {0}, wr[5] = {1, 6, 0, 0, 0};
+    CHECK_EQ(wakes_screen(Cmd::Settings, 0) ? 1 : 0, 0);
+    CHECK_EQ(wakes_screen(Cmd::Settings, 1) ? 1 : 0, 0);
+    CHECK_EQ(wakes_screen(Cmd::Settings, 5) ? 1 : 0, 1);
+    CHECK_EQ(shell_control(Cmd::Settings, std::span<const uint8_t>(rd, 1)) ? 1 : 0, 0);
+    CHECK_EQ(shell_control(Cmd::Settings, std::span<const uint8_t>(wr, 5)) ? 1 : 0, 1);
+    CHECK_EQ(int(detail::lookup_cmd_group(0x38)), int(detail::CmdGroup::State));
+}
+
+// ACTION 8 (Reset & re-read): the result byte is Ui::LinkResetResult; NeedConfirm (an inline Hard Reset) has no payload.
+static void test_action_link_reset() {
+    Fake f; Frame r;
+    f.link_reset_answer = 1;   // HardReset
+    CHECK_EQ(run(f, request(0x06, 1, {kActionLinkReset}), r), 1);
+    check_header(r, 0x06, 1, Status::Ok, 1);
+    check_bytes(r, kRspHeader, {1});
+    CHECK_EQ(f.last_confirm ? 1 : 0, 0);
+    CHECK_EQ(f.link_resets, 1);
+    f.link_reset_answer = kLinkResetNeedConfirm;
+    CHECK_EQ(run(f, request(0x06, 2, {kActionLinkReset}), r), 1);
+    check_header(r, 0x06, 2, Status::NeedConfirm, 0);
+    f.link_reset_answer = 0;   // Cycled
+    CHECK_EQ(run(f, request(0x06, 3, {kActionLinkReset, 1}), r), 1);
+    check_header(r, 0x06, 3, Status::Ok, 1);
+    check_bytes(r, kRspHeader, {0});
+    CHECK_EQ(f.last_confirm ? 1 : 0, 1);
+    CHECK_EQ(f.calls > 0 && f.last_action != kActionLinkReset ? 1 : 0, 1);   // never the generic action path
+}
+
 static void test_power() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x37, 1, {}), r), 1);
@@ -4075,6 +4170,8 @@ static void test_cards_tag_request() {
 }
 
 int main() {
+    test_settings_command();
+    test_action_link_reset();
     test_cards_tag_request();
     test_pd_trigger_observed_contract();
     test_lease_arms_only_for_what_was_raised();

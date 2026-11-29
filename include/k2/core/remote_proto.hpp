@@ -267,6 +267,18 @@
 //                                    Block bits); idle_s = seconds since the last activity. BadLength for a payload that does not match
 //                                    its mask (or a mask above 0x7F), BadArg for a value out of range. Any request other than the
 //                                    read-only ones counts as activity while wake_remote is 1 (remote::wakes_screen).
+//   0x38 SETTINGS    req [] / [0]     rsp n(1) build(1) usb_now(1) value u16 LE x n   (k2/ui/settings_wire.hpp)
+//                    req [1, id, value u16 LE, flags]   write one K2 Settings row, then the same reply
+//                                    Every row of the K2 Settings page by a fixed id (setwire::Id: 0 USB Link, 1 Autorotate,
+//                                    2 Rotate buttons, 3 Screenshot, 4 Smoothing, 5 Wake port, 6 Test level, 7 Huawei/Samsung,
+//                                    8 Sweep resolution, 9 Long Back, 10..12 Home boxes, 13 Brightness, 14 Dim after, 15 Screen off).
+//                                    A write takes the K2 page's own setter and store (k2/ui/settings_set.hpp). build = the
+//                                    setwire::kBuild* bits (Screenshot row, Net, WebUSB); usb_now = this boot's USB mode, the
+//                                    USB Link value is the stored next-boot one. flags bit0 = confirm: a USB Link mode without
+//                                    the function this request came in on (HID or the WebUSB pipe) answers NeedConfirm without it.
+//                                    BadLength for another shape, BadArg for an unknown id, a row this build lacks, a value
+//                                    out of range or a USB mode usbcfg::normalize would change; Busy while a run or tool owns
+//                                    the ports or the store refused the write.
 //   0x46 USB_LINK    req -            rsp family(1) tbt(1) conf(1) source(1) flags(1) mbps(4) text(rest)
 //                                    USB / Thunderbolt link classified from sniffed PD (k2/pd/usb_link.hpp); see UsbLinkSnapshot.
 //   0x47 PD_REREAD   req op(1) [mask]  rsp state(1) step(1) mask(1) ok(1) skipped(1) pdos_before(1) pdos_last(1) caps_rx(1) flags(1)
@@ -616,6 +628,7 @@
 #include "k2/fastcharge/ufcs_tune.hpp"
 #include "k2/fastcharge/vooc_decode.hpp"
 #include "k2/ui/ui_qrtest.hpp"
+#include "k2/ui/settings_wire.hpp"
 
 namespace k2::remote {
 
@@ -656,6 +669,7 @@ enum class Cmd : uint8_t {
     BootInfo = 0x35,    // how this boot decided its mode: K2B1 text and first-seconds samples, see above
     Memory = 0x36,      // memory readout: stacks, static RAM, littlefs volume, firmware image -> memstat::Snapshot (see encode_memory)
     Power = 0x37,       // idle power: backlight, dim / off timeouts, forced state and AHB divider -> PowerSnapshot (see the 0x37 block)
+    Settings = 0x38,    // every K2 Settings row: read all / write one by id (k2/ui/settings_wire.hpp), see the 0x38 block
     // Active PD (wave 2C). Every one of them is refused inline; a request above 5 V needs the
     // confirm flag (Status::NeedConfirm without it). Ids 0x31/0x32 belong to DebugFault/Fc.
     IdentifyDevice = 0x40,  // [op] 0 status, 1 start, 2 start (same as 1; the inline refusal has no confirm) -> IdentifySnapshot
@@ -734,6 +748,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
+    Cmd::Settings,
 };
 
 constexpr bool cmd_ids_unique() {
@@ -755,6 +770,10 @@ constexpr bool action_needs_confirm(uint8_t id) { return id == kActionFcScan; }
 // 7 TwinSave (K2_TWIN, Link > Sink "Save as twin"): saves the device record the K2 holds; with none it asks the device inline,
 // which resets the link: without the confirm byte that answers NeedConfirm (Remote::action), never a reset.
 constexpr uint8_t kActionTwinSave = 7;
+// 8 LinkReset: the place pages' "Reset & re-read" (Ui::link_reset). Like the K2 row it needs the confirm byte only where the
+// K2 asks for the second press (an inline Hard Reset): NeedConfirm then; otherwise Ok + [Ui::LinkResetResult].
+constexpr uint8_t kActionLinkReset = 8;
+constexpr uint8_t kLinkResetNeedConfirm = 2;   // Ui::LinkResetResult::NeedConfirm (static_assert in remote.cpp)
 
 constexpr uint8_t kPdFlagConfirm = 1 << 0;
 // Lab-only (k2_remote `pd request --over-load`, never the UI / WebHID / charger test): lift the inline
@@ -775,6 +794,7 @@ static_assert(5 + kFlashDumpMax <= kMaxRspPayload);
 constexpr uint8_t kBootInfoText = 0, kBootInfoSamplePart = 1;
 constexpr size_t kBootInfoChunk = 48, kBootInfoSamples = 5, kBootInfoSampleBytes = 9;
 static_assert(6 + kBootInfoChunk <= kMaxRspPayload);
+static_assert(setwire::kReplyLen <= kMaxRspPayload);
 static_assert(6 + kBootInfoSamples * kBootInfoSampleBytes <= kMaxRspPayload);
 
 
@@ -1517,6 +1537,8 @@ constexpr bool wakes_screen(Cmd cmd, size_t payload_len) {
         return false;
     case Cmd::Power:
         return payload_len != 0;
+    case Cmd::Settings:   // [] and [0] read
+        return payload_len > 1;
     default:
         return true;
     }
@@ -1553,6 +1575,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::ChargerSvoocCap, ShellKind::Ops, kShellAnyOp}, {Cmd::ChargerSweep, ShellKind::Ops, kShellAnyOp},
     {Cmd::ChargerAvsSweep, ShellKind::Ops, kShellAnyOp}, {Cmd::ChargerLevel, ShellKind::Ops, kShellAnyOp},
     {Cmd::ChargerSweepDepth, ShellKind::Ops, kShellAnyOp},
+    {Cmd::Settings, ShellKind::Ops, shell_ops(setwire::kOpWrite)},
     {Cmd::ChargerTest, ShellKind::ChargerTest}, {Cmd::Fc, ShellKind::Fc},
     {Cmd::CableR, ShellKind::Ops, shell_ops(kCableReset, kCablePassive, kCableKelvin)},
     {Cmd::IdentifyDevice, ShellKind::Ops, ~uint32_t{1}}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
@@ -1816,6 +1839,9 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.emarker() } -> std::same_as<EmarkerSnapshot>;
     { b.identity() } -> std::same_as<IdentitySnapshot>;
     { b.action(u8, true) } -> std::same_as<Status>;
+    { b.link_reset(true) } -> std::same_as<uint8_t>;   // ACTION 8: Ui::LinkResetResult (confirm = the second press)
+    { b.settings() } -> std::same_as<setwire::Values>;   // 0x38: every Settings row, a read
+    { b.settings_write(u8, u16, true) } -> std::same_as<Status>;   // 0x38 [1, ...]: one row (checked by the dispatcher); confirm
     { b.set_page(u8) } -> std::same_as<Status>;
     { b.reboot() } -> std::same_as<void>;
     { b.debug_fault(u8) } -> std::same_as<void>;  // the fault follows the response
@@ -2052,6 +2078,10 @@ template <Backend B>
     case Cmd::Action: {
         if (p.size() != 1 && p.size() != 2) return reply_bad_len(f);
         const bool confirm = p.size() == 2 && p[1] != 0;
+        if (p[0] == kActionLinkReset) {
+            const uint8_t r = backend.link_reset(confirm);
+            return r == kLinkResetNeedConfirm ? reply_need_confirm(f) : reply_ok_byte(f, r);
+        }
         if (action_needs_confirm(p[0]) && !confirm) return reply_need_confirm(f);
         if (p[0] == kActionFcScan && backend.lines_locked()) return reply_status(f, Status::Busy);
         const Status st = backend.action(p[0], confirm);
@@ -2181,6 +2211,18 @@ template <Backend B>
     case Cmd::UsbLink:
         if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_usb_link(f.span(), backend.usb_link()));
+    case Cmd::Settings: {
+        if (!p.empty() && p[0] == setwire::kOpWrite && p.size() == setwire::kWriteLen) {
+            if (p[1] >= setwire::kCount || (p[4] & ~setwire::kFlagConfirm) ||
+                !setwire::valid(static_cast<setwire::Id>(p[1]), rd16(&p[2])))
+                return reply_bad_arg(f);
+            const Status st = backend.settings_write(p[1], rd16(&p[2]), (p[4] & setwire::kFlagConfirm) != 0);
+            if (st != Status::Ok) return reply_status(f, st);
+        } else if (p.size() > 1 || (p.size() == 1 && p[0] != setwire::kOpRead)) {
+            return reply_bad_len(f);
+        }
+        return reply_ok(f, setwire::encode(f.span(), backend.settings()));
+    }
     case Cmd::PdMatch:
         if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_match(f.span(), backend.match_info()));
@@ -2910,7 +2952,7 @@ constexpr CmdGroup cmd_group_of(Cmd cmd) {
         return CmdGroup::Control;
     case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::GetIdentity:
     case Cmd::FactoryWipe: case Cmd::FlashDump: case Cmd::BootInfo: case Cmd::Screenshot:
-    case Cmd::Memory: case Cmd::Power: case Cmd::UsbLink: case Cmd::PdMatch:
+    case Cmd::Memory: case Cmd::Power: case Cmd::UsbLink: case Cmd::PdMatch: case Cmd::Settings:
         return CmdGroup::State;
     case Cmd::ChargerTest: case Cmd::ChargerUnits: case Cmd::ChargerCable: case Cmd::ChargerSvoocCap:
     case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerLevel:
