@@ -110,7 +110,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
-- **START refused "PD request: wait" right after `pd attach` on a dark charger** (2026-11-29, OnePlus 120W after an OPPO-unit Hard Reset loop, source_hard_resets=99): `pd attach` left the sink mid-request while VBUS stayed 0, and `ct_start.py` START hit `BusyWhy::PdRequest`. START without `pd attach` woke the charger and ran. START should take over a pending wake request instead of refusing.
+- **START refused right after `pd attach`** (2026-11-29, OnePlus 120W): FIXED in 6fa66e4d + the next commit, HW verified on 1.3.0-595 (runs/wake-bug). Deterministic, not intermittent: `pd attach` holds a 5 V PDO 1 contract. START released it, `Sink::release` asked for PDO 1 again and the cable arm saw "PD request: wait"; with that gone, the Ra mode refused "contract live". Now a release at PDO 1 only drops the hold, and a released 5 V PDO 1 contract (`pd::free_5v_hold`) is take-over-able like the K2's own holds: START detaches warm (path open, VBUS 340 mV) and runs. A dark charger never had a contract, which is why START without `pd attach` always worked.
 - **Results grid may keep a stale partial row after an incremental paint** (2026-11-28, host, unconfirmed): on k2/pdo-order, while
   the stub answered Get_Revision with Busy (the spec stage started 3 s later; that stage is gone since `k2/pdspec-tool`, re-check the stale-row case on a Deep run without it), `test_ui_paint_census` scenario `ct.results` ended
   307 px off a whole render, in the grid's partly visible last row. With the stub answering Ok (timing as before) it is exact, so

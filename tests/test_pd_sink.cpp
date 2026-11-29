@@ -518,6 +518,7 @@ int main() {
         CHECK_EQ(r.sent.size(), n);
         CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
         CHECK_EQ(int(r.sink.status().held), 0);
+        CHECK_EQ(int(free_5v_hold(r.sink.status())), 1);   // nobody's contract now: the Ra mode may take it over
     }
 
     // ---- release while the Request for 5 V (PDO 1) is already in flight: one Request, no second one racing the Accept ----
