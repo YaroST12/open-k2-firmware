@@ -44,11 +44,12 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
 
 | state | PLUS / MINUS | OK | short Back | long Back |
 |---|---|---|---|---|
-| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Lines and Numbers only look: no entry) | Home | the page chosen in Settings > Long Back |
+| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Lines and Numbers too: entered they show the navy masthead and a Back-only strip, nothing else moves) | Home | the page chosen in Settings > Long Back |
 | Entered (the page's own rows and actions) | scroll the rows (or step Charger / Cable / Sink slice on Link) | the focused slice / row's action | up one level; at the top level back to the ring view | the ring view on the same page |
 
 - Boot lands on Home in the ring view. `Ui::goto_page`, the remote `page N`, `open_connection`, `open_place` and a started
   charger test land entered (the page was asked for by name).
+- Lines and Numbers entered (user 2026-11-29): same masthead and chrome as every entered page, strip `Back` with the other three slots blank (no cursor, no action); short Back leaves to the ring view. `goto_page` / remote `page 3`, `page 1` still show them in the ring view.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS / MINUS blank.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238` (no permanent bottom footer),

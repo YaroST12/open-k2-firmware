@@ -161,7 +161,6 @@ namespace sl {
     X(HomeJump, "Home", "Jump", "", false)                                                                             \
     X(Jump, "", "Jump", "", false)                                                                                     \
     X(Enter, "Enter", "", "", false)                                                                                   \
-    X(EnterDim, "Enter", "", "", true)                                                                                 \
     X(HeroPrev, "Hero-", "", "", false)                                                                                \
     X(HeroNext, "Hero+", "", "", false)                                                                                \
     X(ZoomReset, "Zoom", "Reset", "", false)

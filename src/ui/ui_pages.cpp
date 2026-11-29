@@ -1117,11 +1117,11 @@ void LinesPage::update(uint32_t now_ms) {
 }
 
 bool LinesPage::on_event(Event) {
-    return false;   // view-only in the ring
+    return false;   // entered: BACK leaves to the ring
 }
 
 Strip LinesPage::labels() const {
-    return base_labels();
+    return {{sl::Back, sl::None, sl::None, sl::None}};   // nothing to scroll or act on: only Back
 }
 
 void LinesPage::invalidate() {

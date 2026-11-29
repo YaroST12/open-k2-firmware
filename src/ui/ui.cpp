@@ -1307,7 +1307,7 @@ kit::OppRailSpec Ui::opp_spec() const {
 
 // The view-only pages have nothing to enter, so they are always in the ring view.
 void Ui::ring_settle() {
-    if (depth_ == 0 && (page_ == Page::Lines || page_ == Page::Detail)) ring_view_ = true;
+    if (depth_ == 0 && (page_ == Page::Lines || page_ == Page::Detail)) ring_view_ = true;   // asked for by name: shown in the ring; OK enters
     kit::set_browse(ring_view_);
 }
 

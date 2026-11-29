@@ -113,13 +113,22 @@ static void test_ring_navigation() {
     key(Button::Plus, ButtonEvent::Long);                              // long presses move nothing
     key(Button::Minus, ButtonEvent::Long);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
-    // Back goes Home; OK on the view-only pages does nothing, on the others it enters.
+    // Back goes Home; OK enters the page in view, Lines and Numbers too.
     key(Button::Back);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
     key(Button::Plus);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Lines));
     key(Button::Ok);
-    CHECK_EQ(ui.ring_view(), true);                                    // Lines: nothing to enter
+    CHECK_EQ(ui.ring_view(), false);                                   // Lines entered: Back only, the other keys move nothing
+    {
+        const PanelLabels pl = ui.labels();   // the slots in strip order: Back, -, OK, +
+        CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[1].shrt && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
+    }
+    key(Button::Plus);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Lines));
+    key(Button::Back);
+    CHECK_EQ(ui.ring_view(), true);                                    // out to the ring, same page
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Lines));
     key(Button::Plus); key(Button::Plus); key(Button::Plus);           // Numbers, Graph, Ripple
     CHECK_EQ(ui.page() == Page::Ripple, 1);
     key(Button::Ok);
@@ -3405,6 +3414,32 @@ static void test_bbox_timeline_renders() {
     }
 }
 
+static void test_lines_numbers_entered_renders() {
+    for (int rot = 0; rot < 4; rot++) {
+        for (const Page pg : {Page::Lines, Page::Detail}) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 41000;
+            ui.set_rotation(uint8_t(rot), t);
+            ui.goto_page(static_cast<uint8_t>(pg), t += 100);
+            for (int i = 0; i < 4; i++) ui.tick(t += 100);
+            t = settle(ui, t);
+            CHECK_EQ(ui.ring_view(), true);
+            const bool lines = pg == Page::Lines;
+            if (std::getenv("K2_DUMP")) dump_ui(lines ? "lines_ring" : "numbers_ring", rot);
+            press(ui, Button::Ok, ButtonEvent::Short, t += 20);
+            for (int i = 0; i < 4; i++) ui.tick(t += 100);
+            t = settle(ui, t);
+            CHECK_EQ(ui.ring_view(), false);
+            const PanelLabels pl = ui.labels();
+            CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[1].shrt && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
+            if (std::getenv("K2_DUMP")) dump_ui(lines ? "lines_entered" : "numbers_entered", rot);
+            press(ui, Button::Back, ButtonEvent::Short, t += 20);
+            CHECK_EQ(ui.ring_view(), true);
+            CHECK_EQ(ui.page() == pg, 1);
+        }
+    }
+}
+
 static void test_strip_fix_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < 4; rot++) {
@@ -3589,6 +3624,7 @@ int main() {
     test_pd_limit_renders();
     test_strip_fix_renders();
     test_bbox_timeline_renders();
+    test_lines_numbers_entered_renders();
     test_list_end_renders();
     test_pd_limit_live_contract_resets_then_arms();
     test_pd_limit_confirm_window();
