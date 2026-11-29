@@ -4073,7 +4073,9 @@ static void test_cards_tag_request() {
     CHECK_EQ(int(k2::remote::detail::validate_cards(shorter, w)), int(k2::remote::Status::BadLength));
     const uint8_t longer[] = {k2::remote::kCardsTag, 3, 0, 0};
     CHECK_EQ(int(k2::remote::detail::validate_cards(longer, w)), int(k2::remote::Status::BadLength));
-    const uint8_t unknown[] = {7, 3, 0};
+    const uint8_t deep[] = {k2::remote::kCardsDeep, 3, 0, 1};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(deep, w)), int(k2::remote::Status::Ok));
+    const uint8_t unknown[] = {k2::remote::kCardsDeep + 1, 3, 0};
     CHECK_EQ(int(k2::remote::detail::validate_cards(unknown, w)), int(k2::remote::Status::BadArg));
 }
 

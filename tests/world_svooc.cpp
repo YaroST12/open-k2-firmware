@@ -309,6 +309,7 @@ void service_hs() {}
 
 namespace mode_ram {
 Tenant owner() { return Tenant::None; }
+bool claimable(Tenant) { return true; }
 }  // namespace mode_ram
 
 namespace link {
