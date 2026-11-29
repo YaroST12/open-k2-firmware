@@ -1988,6 +1988,11 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   `ra-disables-legacy`); (4) extra attaches: the border re-attach of a VOOC unit swaps the identity, count the Rd gaps and
   confirm the charger does not drop VBUS; (5) the user's Tools spoof is restored after the OPPO window; (6) Medium run: the
   trigger reaches the same top step as Deep did before this change.
+  **2026-11-29 hardware, OnePlus 120W (1.3.0-545), PARKED:** check (3) fails. With the OnePlus identity on SOP' the brick sends
+  the AUTH challenge, gets no answer, Hard Resets every ~1 s and never raises VBUS; VOOC skips "blocked by PD"
+  (runs/ct-oppo-hw/medium). Open: run the OPPO units with no Ra / no identity to see whether the brick falls back to D+/D-
+  (not yet proven on hardware), then decide whether the identity stays, moves to a short window before the D+/D- session,
+  or goes.
 - **Inline interrogation** (k2/inline-interrogate, built and host-tested only; `docs/DEVICE_TWIN.md` 9.1, the one inline
   TX exception, `CONNECTION_MATRIX.md` X11). With a device inline behind its charger the K2 hard-resets the link (unless
   a fresh contract was sniffed), asks the device as its source (Discover Identity, Get_Sink_Cap, Get_Sink_Cap_Extended,
