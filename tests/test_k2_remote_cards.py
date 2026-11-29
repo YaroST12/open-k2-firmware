@@ -92,10 +92,13 @@ class Cards(unittest.TestCase):
             def call(self, cmd, payload=b""):
                 if payload[:1] == bytes([6]):
                     raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
+                if payload[:1] == bytes([0]) and len(payload) == 3:   # LIST with flags: the older validator takes 1 or 2 bytes
+                    raise kr.RemoteError(kr.STATUS_BAD_LENGTH, cmd)
                 return super().call(cmd, payload)
         link = Old([bytes([0, 1, 1, 3, 0])] + chunks())
         out = kr.COMMANDS["cards"](link, kr.build_parser().parse_args(["cards", "list"]))
         self.assertNotIn("list", out["list"][0])
+        self.assertEqual(link.sent[0], (0x62, bytes([0, 0])))   # the flagged LIST was refused, the plain one went through
 
     def test_export_writes_a_json_array(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1143,9 +1143,11 @@ static void test_a_cable_alone_is_the_same_entry_a_class_is_not() {
     CHECK_EQ(s.get(3, g), 1); CHECK_EQ(g.id.fp == d.id.fp, 1);
     rc::Card d2 = tcard(9, xi, 0x102); CHECK_EQ(int(s.put(d2)), 0);        // and runs again into it
     CHECK_EQ(d2.card_no, 3u); CHECK_EQ(alln(s).size(), 3u);
-    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(nums(s)[0], 3);                // the lead: the most power, the newer among equals (the Xiaomi list, run last)
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(nums(s)[0], 2);                // the lead: the most power, then the 5 A / EPR entry (the judged state) over the newer Xiaomi one
     rc::ListTag last;
     CHECK_EQ(s.last_list(9, rc::kClsFiveA, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
+    CHECK_EQ(s.last_list(9, rc::kClsPlain, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);   // plain and 5 A are one lane: the newest of the two
+    CHECK_EQ(s.last_list(9, rc::kClsXiaomi, last), 1); CHECK_EQ(last.cls, rc::kClsXiaomi);
     CHECK_EQ(s.last_list(9, rc::kClsOnePlus, last), 0);
     CHECK_EQ(s.last_list(8, rc::kClsFiveA, last), 0);
 }

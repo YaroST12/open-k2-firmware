@@ -87,12 +87,16 @@ std::size_t Store::group(std::uint16_t card_no, std::span<std::uint16_t> out) co
     return n;
 }
 
+// The plain and the 5 A cable offer one clamped list (an e-marked cable only lifts currents above the 3 A clamp): one lane. An OEM spoof
+// (Xiaomi, OnePlus) can add PDOs of its own, so each stays its own lane.
+static std::uint8_t lane(std::uint8_t cls) { return cls == kClsFiveA ? kClsPlain : cls; }
+
 bool Store::last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const {
     ensure();
     if (sid == 0) return false;
     int best = -1;
     for (unsigned i = 0; i < n_; ++i)
-        if (idx_[i].sid == sid && idx_[i].cls == cls && !idx_[i].staged && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) best = int(i);
+        if (idx_[i].sid == sid && lane(idx_[i].cls) == lane(cls) && !idx_[i].staged && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) best = int(i);
     std::uint32_t got = 0;
     return best >= 0 && list_of(idx_[unsigned(best)].card_no, got, t);
 }
@@ -415,7 +419,8 @@ int Store::rep_of(std::uint32_t sid) const {
         if (idx_[i].sid != sid) continue;
         if (r < 0) { r = int(i); continue; }
         const Ent &a = idx_[i], &b = idx_[unsigned(r)];
-        if (a.w != b.w ? a.w > b.w : a.stamp != b.stamp ? a.stamp > b.stamp : a.card_no < b.card_no) r = int(i);
+        const auto rank = [](std::uint8_t c) { return c == kClsFiveA ? 0 : c == kClsPlain ? 1 : 2; };   // at equal power the judged state leads: 5 A / EPR, then plain, then an OEM spoof
+        if (a.w != b.w ? a.w > b.w : rank(a.cls) != rank(b.cls) ? rank(a.cls) < rank(b.cls) : a.stamp != b.stamp ? a.stamp > b.stamp : a.card_no < b.card_no) r = int(i);
     }
     return r;
 }

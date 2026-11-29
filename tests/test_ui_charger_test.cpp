@@ -7516,13 +7516,33 @@ static void test_start_warning_worst_text() {
     ui.set_rotation(0, t + 120); settle(ui, t + 120);
 }
 
-// A spoofed cable is its own entry: the plain cable's last list is not the one to compare against.
+// The user's case with the cable swapped: a 5 A cable run, the list shrinks (a second device took power), START on the plain cable still warns.
+static void test_start_warns_across_plain_and_five_amp_cables() {
+    fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+    g_stub.em.valid = true; g_stub.em.max_current_a = 5;   // the e-marked 5 A cable
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = run_to_end(ui, 1500);
+    report_card::ListTag lt; uint32_t sid = 0; std::array<uint16_t, 8> nums{};
+    CHECK_EQ(report_card::hw::all_numbers(nums), 1u);
+    CHECK_EQ(report_card::hw::list_of(nums[0], sid, lt), true); CHECK_EQ(lt.cls, report_card::kClsFiveA);
+    g_stub.em.valid = false;                                // the plain cable now, the other device on the other port
+    set_pdos(2250);
+    t = remote_go(ui, t + 100);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    press(ui, Button::Back, t + 200);
+    g_stub.em.valid = true; set_pdos(3000);                 // the same list behind the plain cable run: no warning either way
+    t = remote_go(ui, t + 300);
+    CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
+}
+
+// An OEM spoof is its own entry: the plain cable's last list is not the one to compare against.
 static void test_start_compares_within_one_cable_class() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = run_to_end(ui, 1500);
-    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);   // a Xiaomi or OnePlus identity: its own cable class
+    CHECK_EQ(ui.charger_test_set_cable(Choice{Kind::Builtin, 2}), true);   // the Xiaomi identity: its own cable class (the plain and the 5 A cable share a lane)
     set_pdos(2250);
     t = remote_go(ui, t + 100);
     CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
@@ -7720,6 +7740,6 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 67);
     }
     test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
-    test_start_compares_within_one_cable_class(); test_start_warning_worst_text();
+    test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
     return test_report("test_ui_charger_test");
 }

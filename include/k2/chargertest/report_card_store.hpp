@@ -87,7 +87,7 @@ public:
     bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const;
     // The entries of the group of `card_no` (itself included), newest first; 1 for a card without a sid.
     std::size_t group(std::uint16_t card_no, std::span<std::uint16_t> out) const;
-    // The newest list of charger `sid` seen through cable class `cls`: false when the group has none.
+    // The newest list of charger `sid` seen through the cable lane of `cls` (plain and 5 A are one, each OEM spoof its own): false when the group has none.
     bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const;
     // The entry a run with this identity would join: the group's entry of the same list and cable class, else the card of the same
     // fingerprint. Its number, 0 when the run would make a new entry.

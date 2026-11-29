@@ -54,7 +54,7 @@ public:
     // The tool's START. A charger already up (caps read) is start(); with nothing on the line it presents the Rd and waits for VBUS and
     // the caps as the charger test's Waiting does (waiting() until the run starts or the wait gave up; last_start() then names why),
     // then starts. Ok = running or waiting. cancel() / wait_abort() end a wait with nothing started: the Rd goes back.
-    // A charger whose list differs from its card's last one (same cable class) is not started: the session holds with the Rd, the cable and the
+    // A charger whose list differs from its card's last one (same cable lane: plain and 5 A together, each OEM spoof its own) is not started: the session holds with the Rd, the cable and the
     // run ownership kept (list_held()), list_warning() says what changed, and list_continue() (Start anyway) / list_abort() (Cancel, cancel(),
     // the page's BACK) answer it. `any_list` goes past the warning for this START.
     pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0, bool any_list = false);

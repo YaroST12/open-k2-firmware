@@ -2986,8 +2986,15 @@ def _cards(link, payload, what):
 
 def _card_numbers(link):
     out = []
+    every = True   # flags bit0: every list of a charger; an older K2 refuses the third byte (BadLength) and lists one card per charger
     while True:
-        p = _cards(link, [0, len(out), 1], "list")   # flags bit0: every list of a charger (an older K2 ignores the byte)
+        try:
+            p = _cards(link, [0, len(out)] + ([1] if every else []), "list")
+        except RemoteError as e:
+            if not every or e.status != STATUS_BAD_LENGTH:
+                raise
+            every = False
+            continue
         _need(p, 3, "cards list")
         total, n = p[1], p[2]
         _need(p, 3 + 2 * n, "cards list")
