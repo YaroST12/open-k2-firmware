@@ -385,8 +385,7 @@ main.off > #c-nw { display: none; }
 
 /* charger test page */
 .units { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-.units label { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 0;
-               cursor: pointer; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.units .k-chk { align-items: center; border: 1px solid var(--k-rule); }
 .confirm { border: 1px solid var(--warn); background: var(--warn-bg); border-radius: 0; padding: 10px 12px; display: flex;
            flex-direction: column; gap: 8px; }
 .confirm h3 { margin: 0; font-size: 15px; }
@@ -6327,9 +6326,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   function unitLabel(u) { return P.TEST_UNIT_LABELS[P.TEST_UNITS.indexOf(u)] || u; }
   function ctUnitBoxes() { return Array.prototype.slice.call($("ctr-units").querySelectorAll("input")); }
   P.TEST_DEFAULT_UNITS.forEach(function (u) {
-    var lab = el("label"), cb = el("input");
+    var lab = el("label"), cb = el("input");   // the kit square marker (.k-chk): the input is hidden, the <i> is the square
+    lab.className = "k-chk";
     cb.type = "checkbox"; cb.checked = true; cb.value = u;
-    lab.appendChild(cb); lab.appendChild(document.createTextNode(unitLabel(u)));
+    lab.appendChild(cb); lab.appendChild(el("i")); lab.appendChild(el("span", unitLabel(u)));
     $("ctr-units").appendChild(lab);
   });
   $("ctr-all").onclick = function () { ctUnitBoxes().forEach(function (b) { b.checked = true; }); };
