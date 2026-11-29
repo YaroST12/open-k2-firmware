@@ -156,11 +156,13 @@ var K2Dash = (function () {
   }
 
   // ---- Charger results: the selected card -------------------------------------------------------------------------------------
-  async function card(no) {
+  // stamp: what changes when the card is rewritten (its run count); a failed read (Busy during a run) is retried after 5 s.
+  async function card(no, stamp) {
     var k2 = env.k2();
     if (!k2 || no === null || no === undefined) { S.card = null; paintCard(); return; }
-    if (S.card && S.card.no === no && !S.card.error) { paintCard(); return; }
-    var c = S.card = { no: no, loading: true };
+    var old = S.card;
+    if (old && old.no === no && old.stamp === stamp && (old.loading || !old.error || Date.now() - old.at < 5000)) { paintCard(); return; }
+    var c = S.card = { no: no, stamp: stamp, at: Date.now(), loading: true };
     paintCard();
     try {
       var payload = await k2.cardPayload(no), text = R.cardText(payload), rec = C().splitLink(text).record;
@@ -218,7 +220,7 @@ var K2Dash = (function () {
       }
     }
     var el = $("rd-spec");
-    return '<div id="rd-spec">' + R.specReportHtml(d, { tier: "full", narrow: narrowOf(el || $("sp-body")), focus: S.specFocus }) + "</div>";
+    return '<div id="rd-spec">' + R.specReportHtml(d, { tier: "full", narrow: narrowOf(el || $("sp-result")), focus: S.specFocus }) + "</div>";
   }
 
   // ---- offers ------------------------------------------------------------------------------------------------------------------
@@ -342,33 +344,40 @@ var K2Dash = (function () {
   }
 
   // ---- Charger test: the step's capture after the step -------------------------------------------------------------------------
-  // Needs firmware whose 0x71 status carries the step tag (38 bytes): the tag names the run and row, a new seq a new capture; it
-  // stays readable until the next arm. The stream is kept only when the status is the same frozen capture after the read.
-  // PPS / AVS walks and sweeps get no curve (their steps move every few hundred ms). Older firmware: a hint, no curves.
+  // Live curves need firmware whose 0x71 status carries the step tag (38 bytes): the tag names the run and row, a new seq a new
+  // capture, which stays readable until the next arm. The stream is kept only when the status still shows the same frozen capture
+  // after the read. PPS / AVS walks and sweeps get no curve (their steps move every few hundred ms): the row says so, or the live
+  // PDO at the tag's position is PPS / AVS. Once the run is over, the failed steps' captures the K2 kept (op 6 list, op 7 read) are
+  // read on any firmware. Rows are looked up when painting, so a row read after its capture still labels it.
+  function walkStep(row, pos) {
+    if (row && (row.continuous || row.avs || row.sweep)) return true;
+    var p = (env.pdos() || [])[pos - 1];
+    return !!p && (p.type === "pps" || p.type === "avs");
+  }
   async function ctTick(k2, meta, rows) {
     if (!k2 || S.ctBusy || !k2.tcStatus) return;
     S.ctBusy = true;
     try {
       if (meta && meta.run_id && meta.run_id !== S.ctRun) { S.ctRun = meta.run_id; S.curves = []; S.ctSeq = -1; S.stored = null; }
+      S.ctRows = rows || [];
       var st = await k2.tcStatus();
       S.tcTag = !!st.tag;
       if (st.tag && st.state === "frozen" && st.tag.owner === "charger" && st.tag.seq !== S.ctSeq && (!meta || st.tag.run_id === meta.run_id)) {
-        var row = (rows || [])[st.tag.step];
         S.ctSeq = st.tag.seq;
-        if (!row || !(row.continuous || row.avs || row.sweep)) {
+        if (!walkStep(S.ctRows[st.tag.step], st.tag.pos)) {
           var bytes = await k2.tcRead(null), after = await k2.tcStatus();
           if (after.state === "frozen" && after.tag && after.tag.seq === st.tag.seq) {
-            S.curves.unshift({ step: st.tag.step, pos: st.tag.pos, mv: st.tag.mv, row: row || null, cap: curveOf(T().decode(bytes)) });
+            S.curves.unshift({ step: st.tag.step, pos: st.tag.pos, mv: st.tag.mv, cap: curveOf(T().decode(bytes)) });
             if (S.curves.length > 12) S.curves.pop();
           }
         }
       }
       var done = meta && ["done", "stopped", "unsafe"].indexOf(meta.state) >= 0;
-      if (done && S.stored === null && st.tag) {   // the run is over: the failed steps' captures the K2 kept (op 6 list, op 7 read)
+      if (done && S.stored === null && k2.tcList) {
         S.stored = [];
         var list = (await k2.tcList()).filter(function (c) { return !meta.run_id || c.run_id === meta.run_id; });
         for (var i = 0; i < list.length; i++) {
-          try { S.stored.push({ step: list[i].step, reason: list[i].reason, row: (rows || [])[list[i].step] || null, cap: curveOf(T().decode(await k2.tcRead(list[i].seq))) }); }
+          try { S.stored.push({ step: list[i].step, reason: list[i].reason, cap: curveOf(T().decode(await k2.tcRead(list[i].seq))) }); }
           catch (e) { /* a capture that does not decode is left out */ }
         }
       }
@@ -377,7 +386,7 @@ var K2Dash = (function () {
     paintCurves();
   }
   function curveBox(c, n, kept) {
-    var P = typeof K2Proto !== "undefined" ? K2Proto : null, r = c.row, ai = r && r.algorithm && P ? P.TEST_ALGORITHMS.indexOf(r.algorithm) : -1;
+    var P = typeof K2Proto !== "undefined" ? K2Proto : null, r = (S.ctRows || [])[c.step] || null, ai = r && r.algorithm && P ? P.TEST_ALGORITHMS.indexOf(r.algorithm) : -1;
     var label = r ? (ai >= 0 ? ALG[ai] : r.algorithm || r.protocol || "step") + (r.pos ? " PDO " + r.pos : "") : "step " + (c.step + 1);
     var set = c.mv || (r && r.target_mv) || 0;
     var s = { verdict: r ? r.result : "none", label: label, title: (set ? R.fv(set) + ", " : "") + (kept ? "kept by the K2: " + c.reason : "after the step"),
@@ -388,12 +397,11 @@ var K2Dash = (function () {
   function paintCurves() {
     var el = $("rd-curves");
     if (!el) return;
+    el.hidden = false;
     var n = narrowOf(el), h = "";
-    if (S.tcTag === false) h = R.hint("Step curves need newer K2 firmware (the capture's step tag); the grid above has every number");
-    else {
-      if (S.curves.length) h += S.curves.map(function (c) { return curveBox(c, n, false); }).join("");
-      if (S.stored && S.stored.length) h += S.stored.map(function (c) { return curveBox(c, n, true); }).join("");
-    }
+    h += S.curves.map(function (c) { return curveBox(c, n, false); }).join("");
+    if (S.stored && S.stored.length) h += S.stored.map(function (c) { return curveBox(c, n, true); }).join("");
+    if (S.tcTag === false && !h) h = R.hint("Step curves need newer K2 firmware; the grid above has every number");
     el.hidden = !h;
     put("rd-curves", h);
   }
@@ -413,7 +421,7 @@ var K2Dash = (function () {
       });
       h.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.rename !== undefined) commitRename(ev.target); });
     }
-    ["rd-card", "sp-body"].forEach(function (id) {
+    ["rd-card", "sp-result"].forEach(function (id) {
       var el = $(id);
       if (el) el.addEventListener("click", function (ev) {
         var t = ev.target.closest("[data-ck]");
@@ -436,6 +444,6 @@ var K2Dash = (function () {
   }
 
   return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick,
-           curveOf: curveOf, tcStatusOf: tcStatusOf, tagOf: tagOf, stepRows: stepRows, state: S };
+           curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Dash;

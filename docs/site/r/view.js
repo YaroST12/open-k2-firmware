@@ -16,7 +16,7 @@
 
   function reportHtml(rd, n) {
     if (rd.kind === "card") return R.cardReportHtml(rd.data, { tier: "qr", narrow: n });
-    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: "qr", narrow: n });
+    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n });   // a K2B text holds the whole blob
     if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
   }

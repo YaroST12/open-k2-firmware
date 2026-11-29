@@ -190,4 +190,6 @@ test("a card read over the link becomes the version-1 link text its QR carries; 
   assert.equal(R.shareText(text), text);
   assert.deepEqual(R.readEntry(text).data, P.decodePdSpecBlob(blob));
   assert.deepEqual(Array.from(R.unb64url(R.b64url(Uint8Array.of(0, 255, 7, 8)))), [0, 255, 7, 8]);
+  assert.equal(R.fingerprint([0x01020304], 2), "ACBED7F5", "tests/test_report_card.cpp known answer");
+  assert.match(R.specReportHtml(R.readEntry(text).data, { tier: "full" }), /Transitions/, "a K2B text draws in full");
 });

@@ -55,6 +55,52 @@ test("step curves: one per new capture of this run; dropped when the capture mov
   await D.ctTick(fakeK2({ seq: 7, tag: false }), { run_id: 78, state: "holding" }, []);
   assert.equal(S.tcTag, false, "older firmware: no tag, the page shows a hint");
 });
+test("rows are looked up when painting; the failed steps' captures the K2 kept are read on any firmware once the run is over", async () => {
+  const S = D.state;
+  await D.ctTick(fakeK2({ seq: 1 }), { run_id: 77, state: "holding" }, []);
+  assert.equal(S.curves.length, 1, "a capture whose row is not read yet is still kept");
+  assert.equal(S.curves[0].row, undefined, "the row is not stored with it");
+  const old = { tcStatus: async () => ({ state: "off" }), tcList: async () => [{ seq: 5, run_id: 91, step: 3, reason: "no-psrdy" }, { seq: 6, run_id: 12, step: 1, reason: "other" }],
+                tcRead: async (seq) => { assert.equal(seq, 5); return bytes(tc.streams[0].hex); } };
+  await D.ctTick(old, { run_id: 91, state: "done" }, []);
+  assert.equal(S.tcTag, false);
+  assert.equal(S.stored.length, 1, "only this run's kept capture");
+  assert.equal(S.stored[0].step, 3);
+});
+
+// The wire reads K2Dash.install adds, against a scripted link: the request bytes of tools/k2_remote.py and loops that end.
+test("wire: card payload, tag, Deep block, capture status, stream and the raw PD Spec blob", async () => {
+  function Remote(link) { this.link = link; }
+  D.install({ K2Remote: Remote, CMD: { CARDS: 0x62, TRANS_CAP: 0x71, PD_SPEC: 0x5A } });
+  const sent = [];
+  const script = (fn) => new Remote({ call: async (cmd, req) => { sent.push([cmd, Array.from(req)]); return { payload: Uint8Array.from(fn(cmd, Array.from(req))) }; } });
+  let k2 = script((cmd, r) => r[0] === 1 ? [0, r[3]].concat(Array(r[3] < 5 ? 48 : 10).fill(r[3])) : [3]);
+  const pay = await k2.cardPayload(0x0102);
+  assert.equal(pay.length, 250);
+  assert.deepEqual(sent.map((s) => s[1]), [0, 1, 2, 3, 4, 5].map((k) => [1, 2, 1, k]));
+  assert.equal(await k2.cardDeep(0x0102), null, "older firmware refuses op 7");
+  const tag = [0, 1, 2, 0, 0x3C, 0x1F, 0x8A, 0x6B, 3, 0, 0, 0, 100, 0, 0x2C, 0x91, 0x01, 0x00, 0x2C, 0xD1, 0x02, 0x00];
+  k2 = script(() => tag);
+  assert.deepEqual(await k2.cardTag(7), { cls: "5A", n: 2, fp: "6B8A1F3C", sid: 3, w: 100, pdos: [0x0001912C, 0x0002D12C] });
+  sent.length = 0;
+  const parts = [Array(58).fill(1), Array(58).fill(2), Array(20).fill(3), []];
+  k2 = script((cmd, r) => parts[sent.length - 1]);
+  assert.equal((await k2.tcRead(null)).length, 136);
+  assert.deepEqual(sent.map((s) => s[1]), [[5, 0, 0, 0, 0], [5, 58, 0, 0, 0], [5, 116, 0, 0, 0], [5, 136, 0, 0, 0]]);
+  sent.length = 0;
+  k2 = script(() => []);
+  await k2.tcRead(0x01020304);
+  assert.deepEqual(sent[0][1], [7, 4, 3, 2, 1, 0, 0, 0, 0], "op 7: seq u32, offset u32");
+  const st = new Uint8Array(38); st[0] = 3; st[37] = 1;
+  k2 = script(() => st);
+  assert.equal((await k2.tcStatus()).tag.owner, "charger");
+  sent.length = 0;
+  const blob = Array.from({ length: 100 }, (_, i) => i);
+  k2 = script((cmd, r) => { const off = r[1] | (r[2] << 8), n = Math.min(48, 100 - off); return [0, 0, 100, 0, n].concat(blob.slice(off, off + n)); });
+  assert.deepEqual(Array.from(await k2.pdSpecBlob()), blob);
+  assert.deepEqual(sent.map((s) => s[1]), [[2, 0, 0], [2, 48, 0], [2, 96, 0]]);
+});
+
 test("a decoded capture becomes a curve with the request, accept and PS_RDY marks in ms from its start", () => {
   const c = D.curveOf(T.decode(bytes(tc.streams[0].hex)));
   assert.ok(c.samples.every((s, i) => !i || s[0] >= c.samples[i - 1][0]));
@@ -124,6 +170,19 @@ for (const width of [1280, 420]) {
       await page.until('document.getElementById("rd-text") && document.getElementById("rd-text").value === ' + JSON.stringify(links.ufcs_modes.slice(links.ufcs_modes.indexOf("#") + 1)), 4000, "the pasted card");
       await sleep(200);
       assert.deepEqual(await page.eval(MEASURE), [], "pasted at " + width);
+      // two runs of one charger, picked and compared
+      for (const k of ["fh22", "fh22_repeat"]) {
+        await page.eval("document.getElementById('rd-paste').value = " + JSON.stringify(links[k]) + "; document.querySelector('[data-act=rd-show]').click()");
+        await sleep(400);
+      }
+      await page.until('document.querySelectorAll("#rd-hist [data-pick]").length >= 2', 4000, "two runs of one charger");
+      await page.eval('document.querySelectorAll("#rd-hist [data-pick]")[0].click()');   // each click redraws the list: look the second one up again
+      await page.eval('document.querySelectorAll("#rd-hist [data-pick]")[1].click()');
+      await page.eval('document.querySelector("#rd-hist [data-act=h-compare]").click()');
+      await page.until('/Run A/.test(document.getElementById("rd-open").textContent) && document.querySelectorAll("#rd-open .r-tb").length > 0', 4000, "the compare view");
+      await sleep(200);
+      assert.deepEqual(await page.eval(MEASURE), [], "compare at " + width);
+      if (shots) await page.shot(path.join(shots, "dash-compare-" + width + ".png"), { full: false });
       // the Charger test page: a step's capture after the step (the fake's tag names run 77, row 0)
       await page.eval("location.hash = '#test'");
       await page.until("document.getElementById('main').getAttribute('data-route') === 'test'", 3000, "test");
