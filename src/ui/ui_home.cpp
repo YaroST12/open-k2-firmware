@@ -53,13 +53,13 @@ constexpr int16_t kAttnDot = 5;                       // the kit running dot (ch
 // ---- info block ----------------------------------------------------------------------------------
 constexpr int16_t kInfoRow1Top = 201, kInfoRow2Top = 223;
 constexpr int kDiagChars = 16, kElChars = 5;
-constexpr int16_t kElX = 166, kRoleX = 196;   // kElX leaves room for the PC-link icon after the elapsed time
+constexpr int16_t kElX = 166, kRoleX = 184;   // kElX leaves room for the PC-link icon after the elapsed time
 constexpr int16_t kLinkX = 208;                 // the icon box, kLinkBox wide, at row 1's top
 constexpr int16_t kRowTop[2] = {kInfoRow1Top, kInfoRow2Top};
 // Row 1's diagnosis word (hm::format_diag) and its tag fit between the tag column and the elapsed time.
 static_assert(pd::diag::screen::kLabelChars <= static_cast<std::size_t>(kDiagChars), "the diagnosis word runs into the elapsed time");
 static_assert(hm::kInfoValX + kDiagChars * static_cast<int>(kSmallAdvPx) <= kRoleX, "the diagnosis word overlaps the boot role");
-static_assert(kRoleX + 2 + 6 * static_cast<int>(kLabelAdv) <= 240, "the role word \"inline\" runs off the panel");
+static_assert(kRoleX + 2 + 6 * static_cast<int>(kLabelAdv) <= hm::kW, "the role word \"inline\" runs under the key strip");
 static_assert(hm::kInfoValX + 15 * static_cast<int>(kSmallAdvPx) <= kLinkX - 2, "idle wait text overlaps the PC-link icon");
 static_assert(hm::kInfoValX + hm::kProtoChars * static_cast<int>(kSmallAdvPx) <= kElX, "the protocol value overlaps the elapsed time");
 static_assert(kElX + kElChars * static_cast<int>(kSmallAdvPx) + 2 <= kLinkX && kLinkX + hm::kLinkBox <= hm::kW - 2, "the PC-link icon overlaps the elapsed time or runs off the card");
