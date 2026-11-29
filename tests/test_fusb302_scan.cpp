@@ -2400,7 +2400,9 @@ void release_to_5v() {
 void check_rd_gone(bool spoof_armed) {
     CHECK_EQ(sw0_rd(), 0u);
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Idle));
-    CHECK_EQ(auto_crc(), spoof_armed);       // the spoof keeps Auto-CRC on, nothing else may
+    // No Rd of ours: not even the armed spoof keeps Auto-CRC, the source's traffic is another sink's (2026-11-29).
+    CHECK_EQ(auto_crc(), false);
+    (void)spoof_armed;
 }
 void clean_up_rd_tests() {
     fusb302::set_sop_prime_hook(nullptr);
@@ -2548,13 +2550,18 @@ void test_ra_take_over_after_a_spoofed_run_with_unit_cycles() {
     CHECK_EQ(fusb302::ra_active(), true);
     clean_up_rd_tests();
 }
-// The armed spoof with nobody sinking: Auto-CRC on (SOP' needs the GoodCRC), Rd never. Before: Auto-CRC demand was Rd demand.
+// The armed spoof with nobody sinking: never an Rd, and no Auto-CRC either without an Rd of ours (a sink behind the K2 may
+// own the attach before the inline latch, OnePlus 15 2026-11-29). With the run-start Rd it ACKs.
 void test_armed_spoof_alone_never_presents_rd() {
     passive_attach();
     spoof_hook_on();
     settle_ms(2000);
-    CHECK_EQ(auto_crc(), true);
+    CHECK_EQ(auto_crc(), false);
     CHECK_EQ(sw0_rd(), 0u);
+    fusb302::rd_for_run(true);
+    settle_ms(100);
+    CHECK_EQ(auto_crc(), true);
+    fusb302::rd_for_run(false);
     fusb302::set_sop_prime_hook(nullptr);
     settle_ms(1000);
     CHECK_EQ(auto_crc(), false);
@@ -3789,6 +3796,7 @@ void test_boot_ra_before_the_attach_then_the_5v_contract() {
 void test_cable_read_listens_on_sop_prime_and_sop_pp_with_auto_crc_on() {
     passive_attach();
     spoof_hook_on();
+    fusb302::rd_for_run(true);   // an Rd of ours: the armed spoof's Auto-CRC needs one
     settle_ms(2000);
     CHECK_EQ(auto_crc(), true);
     CHECK_EQ(int(g_reg[0x07]), 0x05);
@@ -3818,6 +3826,8 @@ void test_sop_pp_frames_reach_the_hook_with_their_sop() {
     fusb302::set_sop_prime_hook(+[](std::uint8_t sop, std::uint16_t h, std::span<const std::uint8_t>) {
         if (g_hook_n < 8) { g_hook_sop[g_hook_n] = sop; g_hook_hdr[g_hook_n] = h; g_hook_n++; }
     });
+    fusb302::rd_for_run(true);   // the hook answers only with Auto-CRC on, which needs an Rd of ours
+    settle_ms(100);
     const std::uint16_t di = 0x118F;
     fusb302::feed(2, di, {});
     CHECK_EQ(g_hook_n, 1);
@@ -3838,6 +3848,7 @@ void test_sop_pp_frames_reach_the_hook_with_their_sop() {
     push_frame(0xA0, 0x118F, {0xFF008001});
     fusb302::service();
     CHECK_EQ(g_hook_n, 3);                                   // no hook, no call
+    fusb302::rd_for_run(false);
     g_reg[0x40] = 0;
     for (unsigned i = 0; i < 40; ++i) { g_ms += 20; fusb302::poll(); }   // ends with a detach
 }

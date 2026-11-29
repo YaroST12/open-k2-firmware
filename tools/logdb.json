@@ -860,6 +860,7 @@
   "863": "[PDSPEC] START cancelled at the list warning\n",
   "864": "[TEST] START cancelled in the VID read\n",
   "865": "[TEST] VID read: 0x%04X (%u ms)\n",
-  "866": "[TEST] VID read refused\n"
+  "866": "[TEST] VID read refused\n",
+  "867": "[LOOP] %s skipped: not our supply (inline=%d) vbus=%d\n"
  }
 }

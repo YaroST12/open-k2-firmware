@@ -679,6 +679,8 @@ bool downstream_now() { return (g_inline && !g_lh) || far_sink_seen(); }
 
 }  // namespace detail
 
+bool own_rd() { return detail::g_rd_op || detail::g_rd_start || detail::g_ra || detail::g_pin_rd != 0 || detail::idle_rd() != 0; }
+
 namespace {
 bool sole_sink() { return !detail::downstream_now(); }
 
@@ -901,7 +903,8 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     }
     // Inline, the spoof answers only inside the run's window and only a frame the chip acknowledged (Auto-CRC on): the first
     // query arrives unacknowledged (the window opens on it), and an answer to a message the charger counts as lost would confuse it.
-    if (sop != pd::Sop::Sop && g_sop_prime_hook && (!inline_now() || (g_crc_on && iq().sopp_window(systick::millis()))))
+    // Never without Auto-CRC: the spoof's demand is what turns it on (pd::spoof_demand), so no Rd of ours = no answer.
+    if (sop != pd::Sop::Sop && g_sop_prime_hook && g_crc_on && (!inline_now() || iq().sopp_window(systick::millis())))
         g_sop_prime_hook(sop == pd::Sop::SopP ? 1 : 2, header, payload);
     if (sop != pd::Sop::Sop) {  // passive SOP'/SOP'' traffic: report, never answer
         K2LOG("[PD] SOP%s %s 0x%04X, %d objects\n", sop == pd::Sop::SopP ? "'" : "''",
@@ -1122,13 +1125,13 @@ K2_HOT void active_tick() {
                         .getcap = g_getcap_armed || g_vconn.state() != pd::VconnState::Off,   // a VCONN swap needs our GoodCRC
                         .prep = g_prep.crc_wanted(),
                         .run_start = g_rd_start && !inline_now() && !g_legacy_only,   // legacy-only: no GoodCRC for the source's caps
-                        // the armed spoof needs our GoodCRC on SOP', no Rd; inline only while the run's window is open
-                        .spoof = g_sop_prime_hook != nullptr && (!inline_now() || iq().sopp_window(now)),
                         .self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || g_lh};   // Host report: the host feeds us   // pinned Rd: the brick feeds us, keep its PD alive
         // A Ready contract nobody holds counts only for kSinkIdleLingerMs after the last thing that used it.
         const bool engaged = in_flight || pd::rd_demand(d);
         const bool counts = g_contract_linger.update(now, engaged);
         d.sink_active = in_flight || (ready && counts);
+        // the armed spoof needs our GoodCRC on SOP', no Rd: inline only in the run's window, else only beside an Rd of ours
+        d.spoof = pd::spoof_demand(g_sop_prime_hook != nullptr, inline_now(), iq().sopp_window(now), pd::rd_demand(d) || own_rd());
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.
         if (inline_now() && g_sop_prime_hook != nullptr && !pd::crc_demand(d)) g_crc.reset();

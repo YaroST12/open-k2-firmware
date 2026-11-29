@@ -63,6 +63,9 @@ static void test_needs_a_second_of_observation() {
 static void test_ra_line_with_nothing_on_the_other_is_a_hint() {
     CHECK_EQ(int(run(0, 1400, [](std::uint32_t) { return 0; }, loaded)), int(CrossKind::Hint));
     CHECK_EQ(int(run(0, 1400, loaded, [](std::uint32_t) { return 1707; })), int(CrossKind::Hint));   // the idle CC2 net
+    // A plug charger's unloaded Rp on the other line (OnePlus 15 inline 2026-11-29: CC1 3.29 V, CC2 0.55 V, VBUS dark).
+    CHECK_EQ(int(run(0, 1400, rp, loaded)), int(CrossKind::Hint));
+    CHECK_EQ(int(run(0, 1400, loaded, rp)), int(CrossKind::Hint));
 }
 
 // Negative: a charger alone (Rp on one line, the other idle; or a receptacle charger with Rp on both) is not crossed.

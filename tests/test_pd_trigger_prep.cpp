@@ -18,6 +18,12 @@ int main() {
     // The armed e-marker spoof needs Auto-CRC, never Rd.
     CHECK_EQ(int(crc_demand({.spoof = true})), 1);
     CHECK_EQ(int(rd_demand({.spoof = true})), 0);
+    // The armed spoof ACKs only beside an Rd of ours, inline only in the run's window (OnePlus 15 inline, 2026-11-29).
+    CHECK_EQ(int(spoof_demand(true, false, false, true)), 1);
+    CHECK_EQ(int(spoof_demand(true, false, true, false)), 0);   // attach before the inline latch, no Rd of ours
+    CHECK_EQ(int(spoof_demand(true, true, true, false)), 1);
+    CHECK_EQ(int(spoof_demand(true, true, false, true)), 0);
+    CHECK_EQ(int(spoof_demand(false, false, true, true)), 0);
     CHECK_EQ(int(rd_demand({})), 0);
     CHECK_EQ(int(rd_demand({.sink_active = true})), 1);
     CHECK_EQ(int(rd_demand({.sink_held = true})), 1);

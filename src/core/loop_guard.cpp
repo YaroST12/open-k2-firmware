@@ -29,6 +29,12 @@ Sample sample() {
 // VBUS that is still (or again) high: ask the sink for 5 V, then the Hard Reset, then the CC detach.
 void act(Action a, std::int32_t vbus_mv) {
     if (a == Action::None) return;
+    // Only a supply the K2 sinks itself is the K2's to lower. Inline, or with no Rd of ours, the source feeds another sink: a
+    // release, Hard Reset or detach would cut that device's power, and an inline K2 transmits nothing (2026-11-29).
+    if (fusb302::inline_mode() || !fusb302::own_rd()) {
+        K2LOG("[LOOP] %s skipped: not our supply (inline=%d) vbus=%d\n", action_name(a), int(fusb302::inline_mode()), int(vbus_mv));
+        return;
+    }
     K2LOG("[LOOP] %s vbus=%d\n", action_name(a), int(vbus_mv));
     switch (a) {
         case Action::Order5V:

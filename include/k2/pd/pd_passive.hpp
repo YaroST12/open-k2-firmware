@@ -340,6 +340,10 @@ constexpr bool rd_demand(const CrcDemand& d) {
     return d.sink_active || d.sink_held || d.ident || d.getcap || d.prep || d.run_start || d.self_hold;
 }
 constexpr bool crc_demand(const CrcDemand& d) { return rd_demand(d) || d.spoof; }
+// The armed spoof's demand: inline only inside the run's window, else only while the K2 presents an Rd of its own. A charger
+// attaches to an Rd, so with none of ours its attach and its SOP' cable query belong to a sink behind the K2, also in the
+// ~170 ms before the link latches inline (load or Request; OnePlus 15 inline, 2026-11-29).
+constexpr bool spoof_demand(bool hook, bool inline_now, bool window, bool own_rd) { return hook && (inline_now ? window : own_rd); }
 
 // A contract nobody holds (Ready at 5 V after `pd release`, after a run, after a re-read on a contract that was already
 // there) keeps the sink "active" for this long after the last thing that used it, then the driver forgets it and Rd goes:

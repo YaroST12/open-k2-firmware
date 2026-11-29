@@ -12,7 +12,9 @@
 //   Crossed = one line steady (Rp loaded by an Ra: 0.2 - 0.8 V, or a plain cable's steady charger Rp: >= kRpMinMv) AND the
 //             other line toggling (>= kToggleEdges level-band changes in the window),
 //   Hint    = Rp-vs-Ra steady on one line and NOTHING on the other (a charger behind an e-marked cable, nothing at the far
-//             end, or the phone's wire on the line we cannot see): "flip a cable?" only,
+//             end, or the phone's wire on the line we cannot see), or a steady unloaded Rp on the other (a charger on the top
+//             plug shows its Rp on both pins; a phone that holds Rp instead of toggling, or a CC contact that does not touch,
+//             OnePlus 15 2026-11-29): "flip a cable?" only,
 //   None    = everything else: a charger alone (steady Rp, the other line idle), a dual-role phone alone (one or both lines
 //             toggle, no steady partner), nothing plugged in, an unplug (one edge, not a toggle).
 // The owner feeds it only while the K2 is passive and VBUS is dark and calls clear() the moment a gate drops; no verdict
@@ -65,7 +67,7 @@ public:
         if (m == 0) return CrossKind::None;
         const bool a_steady = a.steady_loaded() || a.steady_rp(), b_steady = b.steady_loaded() || b.steady_rp();
         if ((a_steady && b.toggling()) || (b_steady && a.toggling())) return CrossKind::Crossed;
-        if ((a.steady_loaded() && b.quiet()) || (b.steady_loaded() && a.quiet())) return CrossKind::Hint;
+        if ((a.steady_loaded() && (b.quiet() || b.steady_rp())) || (b.steady_loaded() && (a.quiet() || a.steady_rp()))) return CrossKind::Hint;
         return CrossKind::None;
     }
 

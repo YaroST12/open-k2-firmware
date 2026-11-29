@@ -134,6 +134,9 @@ std::uint32_t pd_quiet_ms();
 // Inline does not change the chip: it is passive (Auto-CRC off) except during an active operation.
 void set_inline(bool on);
 bool inline_mode();
+// The K2 presents an Rd of its own on CC (a sink operation, a run start, the Ra mode, a pinned or idle-wake Rd). A source can
+// only be feeding the K2 itself while this holds; without it any VBUS is another sink's.
+bool own_rd();
 // The caller (Ui, through pd::Link) feeds the link's waiting verdict in, next to set_inline(): the Rp-trace
 // classification of the passive CC lines. DualRolePort = a dual-role device (a phone) alone on the port,
 // toggling Rp/Rd every ~100 ms. The driver needs it for the alone-Identify decision (pd::identify_alone).
