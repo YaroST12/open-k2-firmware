@@ -16,6 +16,61 @@
   F.cards = [{ no: 1, name: "Baseus", pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 7, runs: 2, state: "done" }];
   F.spoof = { active: false, seq: 0, replies: 0 };
 
+  // F.seed(): opt-in worst-case data for the page bodies (layout sweep, screenshots): the longest values each field can show.
+  // Off by default, so the page tests keep their three-PDO idle K2.
+  F.seed = function () {
+    F.pd.pdos = [
+      { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000, raw: 0x2A01912C },
+      { type: "fixed", min_mv: 9000, max_mv: 9000, max_ma: 3000, max_mw: 27000, raw: 0x0002D12C },
+      { type: "fixed", min_mv: 15000, max_mv: 15000, max_ma: 3000, max_mw: 45000, raw: 0x0004B12C },
+      { type: "fixed", min_mv: 20000, max_mv: 20000, max_ma: 5000, max_mw: 100000, raw: 0x000641F4 },
+      { type: "pps", min_mv: 3300, max_mv: 21000, max_ma: 5000, max_mw: 105000, raw: 0xC1A42164 },
+      { type: "fixed", min_mv: 28000, max_mv: 28000, max_ma: 5000, max_mw: 140000, raw: 0x0008C1F4 },
+      { type: "fixed", min_mv: 36000, max_mv: 36000, max_ma: 5000, max_mw: 180000, raw: 0x000B41F4 },
+      { type: "avs", min_mv: 15000, max_mv: 36000, max_ma: 6000, max_mw: 216000, raw: 0xC5A0FAD8 }
+    ];
+    F.pd.status = { state: "ready", result: "ok", held: true, epr: true, pos: 8, mv: 36000, ma: 6000, hard_resets: 0, auto_hold: false };
+    F.mem = { ram_total: 98304, ram_static: 69632, psp_size: 8192, psp_now: 5100, psp_low: 2100, msp_size: 2048, msp_low: 900,
+              fs_blocks: 146, fs_used: 131, image_bytes: 495000, flash_bytes: 508928, fs_block_bytes: 4096, fs_valid: true, ok: true };
+    R.state = async function () {
+      return { page: 0, page_name: "home", active_cc: 2, spec_rev: "PD3.x", num_pdos: 8, pd_valid: true, chip: "INA228", pm_online: true, log_on: true,
+               vbus_mv: 36000, current_ma: 6000, power_mw: 216000, energy_mwh: 99999, direction: "down",
+               adc_valid: true, dp_mv: 3300, dm_mv: 3300, cc1_mv: 2600, cc2_mv: 2600, aux_mv: 3300, temp_c: 99.9, fc_code: 1, fc: "QC3.0 Class B",
+               temp_valid: true, temp_calibrated: true, mcu_valid: true, mcu_temp_c: 99.9,
+               link: { stale: false, waiting: false, inline: true, cable_stale: false, cable_scanned: true, age_s: 99999, cable_age_s: 99999 } };
+    };
+    R.ping = async function () { return { version: "1.4.0-9999-489244e0", git: "489244e0-dirty", proto: 1, uptime_ms: 4294967295, hw: "Q6.03", accel: "LIS2DH12", monitor: "INA228" }; };
+    R.identity = async function () {
+      return { valid: true, epr: true, epr_partial: false, cuktech: false, xiaomi: false, vid: 0x291A, pid: 0x2000, bcd: 0x100, svids: [0xFF01],
+               vendor: "Anker Innovations Limited", model: "Anker 737 Prime 300W" };
+    };
+    R.emarker = async function () {
+      return { valid: true, vendor: "Shenzhen Cable Works Co", vid: 0x2E99, pid: 0x0001, speed: "USB4 Gen 4", max_voltage_v: 50, max_current_a: 5, max_power_w: 240,
+               active: true, xid: 0, hw_rev: 1, fw_rev: 1, num_vdos: 0, vdos: [], detail: null };
+    };
+    R.match = async function () {
+      return { caps_seen: true, request_seen: true, sink_ok: false, flags: ["current-limited"], verdict: "current-limited", want_pos: 8, want_mv: 36000, want_ma: 6000,
+               need_ma: 6000, have_ma: 5000, src_max_mv: 36000, src_max_w: 216, rows: [] };
+    };
+    R.stateSession = async function () { return { mah: 99999, elapsed_s: 99999, proto: { kind: "avs", limit_ma: 6000, max_mv: 36000 } }; };
+    R.power = async function (o) {
+      F.power = Object.assign(F.power || { brightness: 100, dim_after_s: 300, off_after_s: 1800 }, o && o.brightness !== undefined ? { brightness: o.brightness } : {},
+        o && o.dim_after !== undefined ? { dim_after_s: o.dim_after } : {}, o && o.off_after !== undefined ? { off_after_s: o.off_after } : {});
+      return clone(F.power);
+    };
+    R.chargerSweepDepth = async function () { return "phone"; };
+    R.lease = async function () { return { armed: true, left_s: 600, length_s: 600, ended: "none" }; };
+    F.spec = Object.assign(F.spec, { state: "finished", blob_len: 64 });
+    R.pdSpecRead = async function () {
+      var chk = function (label, verdict) { return { key: "fixed_v", label: label, verdict: verdict, kind: "max", unit: "mv", lo: 0, hi: 20500, worst: null, b: 0 }; };
+      return { state: "finished", stop: "done", score: 999, elapsed_s: 1200, tally: { pass: 99, fail: 99, skip: 99, unverified: 0 },
+               checks: [chk("Fixed 20V", "fail"), chk("PPS 9V", "fail"), chk("Fixed 5V", "pass")],
+               caps_change: { why: "source sent new caps", fault: "", pos: 8, at_ms: 1000, family: "Transitions", items: 0, item: 0, old: [], "new": [], epr: false } };
+    };
+    F.cards = [{ no: 999, name: "Anker 737 Prime 300W", pass: 99, fail: 99, skip: 99, vid: 0x291A, pid: 0x2000, pdos: 8, runs: 99, state: "done" }];
+    return 1;
+  };
+
   R.pdos = async function () { return { valid: true, num_pdos: F.pd.pdos.length, pdos: clone(F.pd.pdos) }; };
   R.pdStatus = async function () { return clone(F.pd.status); };
   R.pdRequest = async function (pos, o) {

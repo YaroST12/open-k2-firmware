@@ -134,5 +134,5 @@ test("k2.html embeds k2term.js byte for byte and is on the rail", () => {
   assert.ok(m, "k2.html has no <script id=\"k2term\"> block");
   assert.equal(m[1], readFileSync(path.join(here, "../tools/web/k2term.js"), "utf8"));
   assert.match(html, /K2Kit\.railHtml/);
-  assert.match(html, /id="c-term" data-page="terminal"/);
+  assert.match(html, /data-page="terminal"[^>]*>\s*<section class="k-sec" id="c-term"/);
 });

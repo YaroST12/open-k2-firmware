@@ -2355,8 +2355,11 @@ test("dashboard: every page of the mirror has content, the rail lists them, the 
   assert.match(html, /<nav id="rail" class="k-rail"/, "the rail");
   assert.match(html, /main > \[data-page\]\.on \{ display: flex; \}/, "CSS shows the page in view");
   assert.match(html, /main\.off > \[data-page\] \{ display: none !important; \}/, "nothing shows while not connected");
+  assert.match(html, /main > \.k-body\.on \{ display: grid; \}/, "CSS shows a page body in view");
   const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
-  assert.equal(cards.length, 34);
+  assert.equal(cards.length, 10);
+  const bodies = [...html.matchAll(/<div class="k-body [^"]*" data-page="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(bodies.sort(), ["cable", "charger", "graph", "home", "k2", "lines", "link", "log", "numbers", "ripple", "settings", "sink", "terminal", "tools"]);
 });
 
 test("dashboard: the Charger test page starts only from its confirmation, through the K2's own START", () => {
