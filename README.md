@@ -396,13 +396,25 @@ Save the cable currently read by the K2 with `python3 tools/k2_remote.py store s
 
 `tools/web/k2.html` mirrors the K2's page ring in Chrome or Edge, on desktop and Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Battery, Log, K2 and Settings, plus a web-only **Terminal**. A live strip sits on every page; on a phone a MENU button opens the page list.
 
+The web is the full report; the K2 screen keeps a shorter one and the QR card the shortest. Reports on the web show every
+recorded field: per-check measured, pass window and where it happened, every step with its window, offset and raw PDO,
+and the curves the K2 stored.
+
 <table>
 <tr>
-<td align="center"><img src="docs/img/web/charger.png" width="640" alt="Dashboard: Link > Charger"></td>
+<td align="center"><img src="docs/img/web/results.png" width="420" alt="Dashboard: Charger results"></td>
+<td align="center"><img src="docs/img/web/pdspec.png" width="420" alt="Dashboard: PD Spec results"></td>
+</tr>
+<tr>
+<td align="center"><sub>Charger results: grid, groups, ranges, every step</sub></td>
+<td align="center"><sub>PD Spec: checks grouped, measured vs window</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/img/web/charger.png" width="420" alt="Dashboard: Link > Charger"></td>
 <td align="center"><img src="docs/img/web/home-phone.png" width="210" alt="Dashboard on a phone: Home"></td>
 </tr>
 <tr>
-<td align="center"><sub>Link > Charger: offers and actions</sub></td>
+<td align="center"><sub>Link > Charger: offers, PDP, raw words, caps rules</sub></td>
 <td align="center"><sub>Home on a phone</sub></td>
 </tr>
 </table>
@@ -412,7 +424,17 @@ Save the cable currently read by the K2 with `python3 tools/k2_remote.py store s
 - **Open it** at <https://yarost12.github.io/open-k2-firmware/k2.html>. With WebUSB on, the K2 announces this page: desktop Chrome offers it when the K2 is plugged in. Locally: `make web` serves `tools/web` on http://localhost:8765/k2.html.
 - **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.
 - **Terminal**: the `k2_remote.py` commands (state, pdos, emarker, identity, memory, press, page, stop, ...) with help, Tab completion, history and watch, plus Stop and key buttons for phones.
-- The charger test starts from Link > Charger > Actions > Test charger, as on the K2. PD Limit, Twins, Battery, PD Stress and Loop probe are not on the web yet and say so.
+- **Reports**: Charger results and PD Spec read the K2's cards and draw the same report as the results page (one
+  renderer, `tools/web/k2report.js`), plus live charts of the run in progress and the stored curves of failed steps.
+- **History**: every report read is saved in the browser (IndexedDB), grouped by charger fingerprint (Tools > Saved results; it opens without a K2). Two PD Spec
+  runs of one charger can be compared check by check; a value that moves by more than 5 % of its pass window is marked changed. Nothing is uploaded.
+- **Paste**: a text copied from the results page on a phone (`2c.` card or `K2B.s.` PD Spec) opens and saves here.
+- **Settings** reads and writes the K2's settings over USB. A USB Link mode that would drop the dashboard's own
+  connection asks for a confirm first.
+- **Link > Charger** adds Reset & re-read (a Hard Reset, then the offers again), the PDP, the raw PDO words and the caps
+  rules for R3.2 and R3.3.
+- The charger test starts from Link > Charger > Actions > Test charger, as on the K2. Twins, PD Limit and Battery have
+  their pages; PD Stress and Loop probe are not on the web yet and say so.
 - **Linux**: WebHID needs a udev rule for the hidraw node (`SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0716", MODE="0666"`), WebUSB one for the USB node (`SUBSYSTEM=="usb", ATTR{idVendor}=="0716", ATTR{idProduct}=="5060", TAG+="uaccess"`). Only one program can hold the K2: close `k2_remote.py` and the flasher first.
 
 Details: `docs/ARCHITECTURE.md`, section "WebHID dashboard".
@@ -441,10 +463,15 @@ The Pages site is the flasher at the root plus everything under `docs/site/`, wh
 | `/r/` | `docs/site/r/` | charger-test results: the page a K2 report-card QR code opens |
 
 The K2 shows a report card as a link code (long OK on the charger test Results page or in Tools > Charger results); a phone
-camera opens `https://yarost12.github.io/open-k2-firmware/r/#<card>` and the page shows one badge per capability the charger
-achieved, with the full results below. The card travels after the `#`, so it never reaches the server; the page is static
-(`card.js` decoder and badge model, `view.js` drawing, `index.html`), loads nothing from the network and works offline once
-opened. Format and golden tests: `docs/QR_SHARE.md`, `tests/test_cardpage.mjs`. `make site` stages the whole tree under
+camera opens `https://yarost12.github.io/open-k2-firmware/r/#<card>` and the page shows the report in the dashboard's
+style (same renderer), with the sweep graphs the QR carries. The card travels after the `#`, so it never reaches the
+server; the page is static, loads only its own files and works offline once opened.
+
+- **History**: every opened card is saved in the browser, shared with the dashboard on the same site.
+- **Copy text / Share link** hand the card to another device: copy on the phone, paste into **Paste** on the PC (here or
+  in the dashboard) to see it on a large screen.
+
+<img src="docs/img/web/r-phone.png" width="210" alt="Results page on a phone"> Format and golden tests: `docs/QR_SHARE.md`, `tests/test_cardpage.mjs`. `make site` stages the whole tree under
 `build/site/` the way the workflow does.
 
 ---
