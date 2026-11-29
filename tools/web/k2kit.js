@@ -24,7 +24,7 @@
 //   snapMv / stepMv / clampMa / pdoRows            the PD set point maths and the PDO list model, capped at the K2's 36 V monitor
 //   pdStep / pdSelection / contractView            the stepper buttons, the selected row, the contract KvTable rows
 //   errorText(e, what)                             a failure in plain words for the footer (never a status code)
-//   messageTableHtml / specResultHtml              the recent PD messages; the PD Spec Check blob as KvTable + ResultGrid
+//   messageTableHtml                               the recent PD messages
 //   fcOffers / fcNeedsConfirm / fcDetected         what fast charge the page offers: QC at or below 12 V, never a VOOC family trigger
 //   fcSelection / fcStepLevel                      the picked protocol and level, and one step through an offer's levels
 //   ROUTES / routeFor / routeArg / pageTitle       the dashboard's pages; the old #live, #pd, #cables, #device, #term, #triggers addresses still open
@@ -433,100 +433,6 @@ var K2Kit = (function () {
     return out + "</div>";
   }
 
-  // ---- PD Spec Check result ------------------------------------------------------------------------------------------------
-  // The blob (k2proto decodePdSpecBlob) as a KvTable head, a ResultGrid with one line per check in the device's order
-  // (the engine's check order, pdspec/result.hpp: the transitions, the PPS/AVS checks, the timeouts, Hard Reset, detach, source), one line per
-  // programmable pass, and one tone footer. p is the k2proto namespace (value / limit formatting in the K2's own words). Inferred
-  // checks carry no penalty and show as the outlined amber "unverified" cell.
-  var SPEC_ORDER = ["accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
-                    "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status",
-                    "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot",
-                    "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach",
-                    "reattach_caps", "source_reset", "pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr",
-                    "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track"];
-  var SPEC_SECTIONS = { accept_time: "Transitions", pps_monotonic: "PPS", avs_monotonic: "AVS", pps_keepalive: "Timeouts", hr_safe0v: "Hard Reset",
-                        detach_safe0v: "Detach", source_reset: "Source", eavs_monotonic: "EPR AVS" };
-  var SPEC_CELL = { pass: "pass", fail: "fail", skip: "skip", pending: "pending", unverified: "unverified" };
-  function specRank(key) { var i = SPEC_ORDER.indexOf(key); return i < 0 ? SPEC_ORDER.length : i; }
-  function msText(v) { return v === null || v === undefined ? "not seen" : v.toFixed(1) + " ms"; }
-  function failText(label, n) { return n ? label + ", " + n + " fail" : label; }
-  // One programmable pass (k2proto passes[]): the band entry (the 20 mV class: the settle on the final level, unverified), PS_RDY,
-  // the level (worst error; monotonic, accuracy, overshoot and transient fails) and PPS_Status (PPS only).
-  function specPassLine(ps) {
-    var f = ps.fails, settle = ps.kind === "pps" && ps["class"] === 0;
-    var band = settle ? { verdict: "unverified", label: msText(ps.band_ms), current: "settle", title: "Settle on the final level: inferred, not counted" }
-                      : { verdict: f.band || ps.band_ms === null ? "fail" : "pass", label: msText(ps.band_ms), current: "band",
-                          title: failText("worst entry into the band of " + ps.steps + " moves", f.band) };
-    var rdy = { verdict: f.ps_rdy || ps.psrdy_ms === null ? "fail" : "pass", label: msText(ps.psrdy_ms), current: "PS_RDY",
-                title: failText("worst Accept to PS_RDY of " + ps.steps + " moves", f.ps_rdy) };
-    var nLevel = f.monotonic + f.accuracy + f.overshoot + f.transient + (ps.track ? 1 : 0);
-    var lvl = { verdict: nLevel ? "fail" : "pass", label: (ps.worst_err_mv >= 0 ? "+" : "") + ps.worst_err_mv + " mV", current: "level",
-                title: "worst level error; fails: monotonic " + f.monotonic + ", accuracy " + f.accuracy + ", overshoot " + f.overshoot +
-                       ", transient " + f.transient + (ps.track ? "; a fold or track break was named" : "") };
-    var st = ps.kind === "pps" ? { verdict: ps.status ? "fail" : "pass", label: ps.status_text || "clean", current: "status" }
-                               : { verdict: "none", label: "-", current: "status" };
-    return { label: ps.kind.toUpperCase() + " " + ps.step, cells: [band, rdy, lvl, st] };
-  }
-  function specResultHtml(b, p) {
-    var checks = b.checks.slice().sort(function (x, y) { return specRank(x.key) - specRank(y.key); });
-    var lines = checks.map(function (c) {
-      var v = SPEC_CELL[c.verdict] || "pending", unver = c.verdict === "unverified", note = unver && p.pdSpecWordCheck(c.key);
-      var label = c.verdict === "skip" ? (c.skip || "skip") : c.verdict === "pending" || c.worst === null ? "-" : p.pdSpecCellText(c.key, c.unit, c.worst, c.b);
-      // the note of a check that reads in words (PDO order, caps power rules): an R3.2 rule from a source before it (no verdict, no penalty)
-      var cell = { verdict: v, label: label, title: note ? "Note: " + p.pdSpecNoteText(c.key, c.worst) : unver ? "Inferred check: not counted in the penalty" : "" };
-      if (v !== "skip" && v !== "pending") cell.current = p.pdSpecLimit(c);
-      return { label: c.label + (note ? " (note)" : unver ? " (unverified)" : ""), section: !!SPEC_SECTIONS[c.key], cells: [cell] };
-    });
-    var t = b.tally, running = b.state === "running";
-    var head = [
-      { label: "State", value: running ? "running" : b.state },
-      { label: "Penalty", value: String(b.score), level: b.score > 0 ? "caution" : undefined, word: "PENALTY" },
-      { label: "Checks", value: t.pass + "P " + t.fail + "F " + t.skip + "S" + (t.unverified ? ", " + t.unverified + " unverified" : "") },
-      { label: "Time", value: b.elapsed_s + " s" }
-    ];
-    if (b.caps_note) head.push({ label: "Caps note", value: b.caps_note });
-    if (b.caps_change) {   // the source list changed: why, when and where in the run, the run's list and the one that replaced it
-      var cc = b.caps_change;
-      head.push({ label: "List changed", level: "caution", value: cc.why + (cc.fault ? " (" + cc.fault + ")" : "") + (cc.pos ? " at PDO " + cc.pos : "") + ", " +
-                 (cc.at_ms / 1000).toFixed(1) + " s in, " + cc.family + (cc.items ? " " + (cc.item + 1) + "/" + cc.items : "") },
-                { label: "Run list", value: p.pdSpecListText(cc.old, false) },
-                { label: "New list" + (cc.epr ? " (EPR)" : ""), value: p.pdSpecListText(cc["new"], cc.epr) });
-    }
-    if (b.passes && b.passes.length) head.push({ label: "PPS 20 mV", value: b.full20 ? "whole window" : "three 10-step windows" });
-    // PSC3: what the run judged (families, the cable it presented, the revision the source reported) and one line per group
-    if (b.meta) {
-      head.push({ label: "Families", value: b.meta.families_text }, { label: "Cable", value: b.meta.cable_text },
-                { label: "Source revision", value: b.meta.revision_text });
-      if (b.meta.notes) head.push({ label: "Notes", value: String(b.meta.notes) });
-    }
-    (b.groups || []).forEach(function (g) {
-      if (g.pass + g.fail + g.notes + g.unverified === 0) return;   // a group that never ran
-      head.push({ label: g.group, value: g.pass + " pass, " + g.fail + " fail" + (g.notes ? ", " + g.notes + " note" + (g.notes > 1 ? "s" : "") : "") +
-                 (g.worst ? "; worst " + g.worst.label + " " + g.worst.text : ""), level: g.fail ? "caution" : undefined });
-    });
-    (b.caps_families || []).forEach(function (f) {   // the caps findings by the PD revision their rule comes from (the PDO order apart)
-      if (!f.selected) return;
-      head.push({ label: f.name, value: f.fail || f.notes ? [f.fail ? f.fail + " fail" : "", f.notes ? f.notes + " note" + (f.notes > 1 ? "s" : "") : ""].filter(Boolean).join(", ") +
-                 (f.worst ? "; worst " + f.worst.label + " " + f.worst.text : "") : "no finding", level: f.fail ? "caution" : undefined });
-    });
-    var parts = [], tone = "ok";
-    var raise = function (x) { if (x === "error" || (x === "caution" && tone !== "error") || (x === "info" && tone === "ok")) tone = x; };
-    if (running) { parts.push("Check running."); raise("info"); }
-    if (t.fail > 0) { parts.push(t.fail + " check" + (t.fail > 1 ? "s" : "") + " failed."); raise("error"); }
-    if (!running && b.stop !== "done" && b.stop !== "running") { parts.push("Stopped early: " + b.stop + "."); raise("caution"); }
-    if (b.release_unconfirmed) { parts.push("The 5 V release was not confirmed."); raise("caution"); }
-    if (!parts.length) parts.push("All checks passed.");
-    var out = kvTableHtml(head, { footer: parts.join(" "), tone: tone }) + resultGridHtml(lines, { cls: "k-spec" });
-    if (b.passes && b.passes.length) {
-      var pl = b.passes.map(specPassLine), many = {};
-      b.passes.forEach(function (ps) { many[ps.pos] = 1; });
-      if (Object.keys(many).length > 1) pl.forEach(function (ln, i) { ln.label = "A" + b.passes[i].pos + " " + ln.label; });
-      pl.forEach(function (ln, i) { ln.section = i === 0 || b.passes[i].pos !== b.passes[i - 1].pos; });
-      out += '<div class="k-sub">Programmable passes</div>' + resultGridHtml(pl, { cls: "k-spec" });
-    }
-    return out;
-  }
-
   // ---- the shared arm state as ActionCells, steppers, the spec picker and the cable lists ------------------------------------------
   // a: {id, label, armedLabel?, reason?}; arm is the one shared {id, at} or null; off is "busy", any other truthy value (disabled) or falsy.
   function actCell(a, arm, now, off) {
@@ -770,7 +676,6 @@ var K2Kit = (function () {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
-    specResultHtml: specResultHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
     rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml,
     flowGlyph: flowGlyph, stripFields: stripFields, stripHtml: stripHtml, railHtml: railHtml, navRowsHtml: navRowsHtml, sectionHeadHtml: sectionHeadHtml,
