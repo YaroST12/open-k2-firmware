@@ -522,10 +522,10 @@ Row summary, for example `2P 1~ 1F`: tests passed (P), partly (~; capped or stop
 | :--- | :--- | :--- |
 | List | +/- | Move |
 | List | OK | Open the card |
-| List | long BACK | Delete (then Confirm) |
 | Card | +/- | Move between rows |
 | Card | OK | Open the row's sheet (full values) |
 | Card | long OK | Share (QR) |
+| Card | + past the last row | Delete page: OK arms, OK again deletes |
 | Card | BACK | Step back |
 
 Cards are saved in flash and exported on the USB drive and with `k2_remote.py cards list | show | export | rename | delete`. Format: [`QR_SHARE.md`](QR_SHARE.md).

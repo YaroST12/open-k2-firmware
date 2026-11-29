@@ -526,9 +526,9 @@ Source: `k2/chargertest/report_card_hw.hpp` (`list` newest first, `remove`); pag
 | Empty | `No report cards yet`, three dim explanation lines, footer `0 cards saved`. OK is blank, long BACK does nothing. |
 | List | Up to 8 rows (`ListView`, 20 px): title (name, else `VID:PID`, else `#fingerprint`), `b<boots>` (the card's boot counter; there is no RTC, so no date), `nP nF` passed/failed groups. Full title under the list, footer `i/N chargers`. |
 | Card | Title and overall PASS/FAIL pill, id line `VID:PID  fp XXXXXXXX`, `PD fixed` verdict with highest passing V, one row per PPS/AVS range (`3.3-21V`, `max 20V`, `fail 13V`), `Handover` outcome and PD give-up time (`fell back 3.2s`), then the legacy groups in two columns (name coloured by verdict, max V, `fail` or `skip`; the name of a skipped row is dim and struck through like a skipped Results cell, the row's verdict glyph being a label-less dash). Footer: `run 3  boot 4  fw 0FF2C610`. The worst case (12 groups, 4 ranges, long name) fits above the footer line. |
-| Delete confirm | `Delete this card?`, the charger name, what is lost; OK `Delete`, BACK `Cancel`. A note (`Card deleted` / `Delete failed`) shows in the footer on return. |
+| Delete | The card head, then a `DELETE` ActionCell past the card's last row (OK arms to `CONFIRM`, a second OK deletes; BACK or any other key disarms). A note (`Card deleted` / `Delete failed`) shows in the footer on return. |
 
-Buttons: the BACK slot reads `Back/Del` in the list and `List/Del` on a card (long press deletes; the full word does not fit the slot).
+Buttons: the BACK slot reads `Back`; Delete is reached with Dn past the card's last row.
 
 ### 4.5 PD Stress (Tools > PD Stress)
 
@@ -617,9 +617,8 @@ RAM: the page lives in the page arena (1184 B on the target, below `LoopProbePag
          Diag: long OK shares the log.
   Who's attached (5.1): three tabs Source / Cable / Sink; short +/- switch tabs, OK opens the Actions pop-up,
          BACK closes the pop-up, else leaves to Tools. Long OK = Share.
-  Report cards: list; -/+ select, OK opens a card, long BACK asks to delete.
-         Card: -/+ flip between chargers, BACK returns to the list, long BACK asks to delete.
-         Delete confirm: OK deletes, BACK keeps. An empty store shows an explanation.
+  Report cards: list; -/+ select, OK opens a card.
+         Card: -/+ move over the units, BACK returns to the list; + past the last row is Delete (ActionCell: OK arms, OK confirms). An empty store shows an explanation.
   Share (QR): long OK on a thing worth handing to a phone opens the share view: saved cable detail (Who's attached,
          Cable tab), Who's attached Source tab (source caps), Report cards detail, charger test Results (the run's card), Diag (the
          newest log entries as a LOG record; the label reads "Share*", short OK does nothing). The view

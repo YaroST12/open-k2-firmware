@@ -171,7 +171,6 @@ static void test_pool() {
     CHECK_EQ(is(sl::None, "", "", "", false), true);
     CHECK_EQ(is(sl::Dim, "", "", "", true), true);
     CHECK_EQ(is(sl::Hero, "", "Hero", "", false), true);
-    CHECK_EQ(is(sl::BackDel, "Back", "Delete", "Del", false), true);
     CHECK_EQ(is(sl::Actions, "Actions", "", "", false), true);
     CHECK_EQ(is(sl::ActionsShare, "Actions", "Share", "", false), true);
     CHECK_EQ(is(sl::BenchReset, "Bench", "Reset", "", false), true);

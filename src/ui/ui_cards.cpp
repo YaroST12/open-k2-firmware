@@ -77,7 +77,7 @@ uint16_t tone_color(tone::Tone t) { return tone_meta(t).color; }
 // Every firmware string this screen draws goes through these two (the one place that calls gfx_text; tests/test_ui_no_truncation
 // scans this file for any other). `max_px` is the box the text must fit: x to the next thing on the row. On the host a text that
 // does not fit is a gate failure (K2_TRUNC_LOG); on the device fit_text is the last-resort cut. Names the user typed use
-// fit_data / fit_text_mid in paint_head and paint_confirm only.
+// fit_data / fit_text_mid in paint_head only.
 [[gnu::noinline]] void put_line(const Surface &c, const Font &f, int16_t x, int16_t y, int max_px, std::string_view s, uint16_t fg, uint16_t bg K2_TRUNC_DECL) {
     char buf[kFitBuf];
     const int lim = std::min<int>(max_px, std::max<int>(0, c.w - x));
@@ -836,12 +836,6 @@ void CardsPage::invalidate() {
 }
 
 bool CardsPage::on_event(Event e) {
-    if (e.press == Press::Long && e.button == Button::Back) {   // long BACK: delete, after a confirm
-        if (mode_ == Mode::Confirm || mode_ == Mode::Group || n_ == 0) return true;
-        mode_ = Mode::Confirm;
-        painted_ = false;
-        return true;
-    }
     if (e.press == Press::Long && e.button == Button::Ok && mode_ == Mode::Detail) {   // Share: the card as QR
         share_cur();
         return true;
@@ -871,6 +865,13 @@ bool CardsPage::on_event(Event e) {
             painted_ = false;
             return true;
         }
+        if (e.button == Button::Plus && row_ >= int(specsec::kToolCells) - 1) {   // down past the last check: Delete
+            back_mode_ = Mode::Spec;
+            mode_ = Mode::Delete;
+            confirm_until_ = 0;
+            painted_ = false;
+            return true;
+        }
         if (e.button == Button::Plus || e.button == Button::Minus) {
             row_ = std::clamp(row_ + (e.button == Button::Plus ? 1 : -1), 0, int(specsec::kToolCells) - 1);
             painted_ = false;
@@ -885,9 +886,15 @@ bool CardsPage::on_event(Event e) {
         return e.button == Button::Ok;
     case Mode::Detail:
     case Mode::Group:
-        if (e.button == Button::Plus && mode_ == Mode::Detail && cur_has_spec_ && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section
-            mode_ = Mode::Spec;
-            row_ = 0;
+        if (e.button == Button::Plus && mode_ == Mode::Detail && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section, else Delete
+            if (cur_has_spec_) {
+                mode_ = Mode::Spec;
+                row_ = 0;
+            } else {
+                back_mode_ = Mode::Detail;
+                mode_ = Mode::Delete;
+                confirm_until_ = 0;
+            }
             painted_ = false;
             return true;
         }
@@ -902,7 +909,14 @@ bool CardsPage::on_event(Event e) {
         }
         if (e.button == Button::Back) { mode_ = mode_ == Mode::Group ? Mode::Detail : Mode::List; painted_ = false; return true; }
         return false;
-    case Mode::Confirm:
+    case Mode::Delete: {
+        const bool armed = confirm_until_ != 0 && int32_t(ctx_.now - confirm_until_) < 0;
+        if (e.button == Button::Ok && !armed) {   // first OK arms, the bar drains over the confirm window
+            confirm_until_ = ctx_.now + Ui::kConfirmWindowMs;
+            if (confirm_until_ == 0) confirm_until_ = 1;
+            return true;
+        }
+        confirm_until_ = 0;
         if (e.button == Button::Ok) {
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
@@ -915,13 +929,15 @@ bool CardsPage::on_event(Event e) {
             painted_ = false;
             return true;
         }
-        if (e.button == Button::Back) {
-            if (n_ > 0) { load_cur(); row_ = spec_only() ? 0 : row_; }
-            mode_ = n_ > 0 ? (spec_only() || from_spec_ ? Mode::Spec : Mode::Detail) : Mode::List;
+        if (armed) return true;   // any other key only disarms
+        if (e.button == Button::Back || e.button == Button::Minus) {
+            if (n_ > 0) load_cur();
+            mode_ = n_ > 0 ? back_mode_ : Mode::List;
             painted_ = false;
             return true;
         }
-        return true;   // +/- do nothing while asking
+        return true;   // + does nothing: Delete is the last page
+    }
     }
     return false;
 }
@@ -932,19 +948,18 @@ Strip CardsPage::labels() const {
     case Mode::List:
         l = list_strip(l, idx_, n_);
         l[Button::Ok] = n_ > 0 ? sl::Open : sl::None;
-        l[Button::Back] = n_ > 0 ? sl::BackDel : sl::Back;
         break;
     case Mode::Detail:
-        l = {{sl::BackDel, sl::Up, sl::OpenShare, sl::Dn}};
+        l = {{sl::Back, sl::Up, sl::OpenShare, sl::Dn}};
         break;
     case Mode::Group:
         l = {{sl::Back, sl::Up, sl::Dim, sl::Dn}};
         break;
     case Mode::Spec:
-        l = {{sl::BackDel, sl::Up, sl::Dim, sl::Dn}};
+        l = {{sl::Back, sl::Up, sl::Dim, sl::Dn}};
         break;
-    case Mode::Confirm:
-        l = {{sl::Back, sl::Dim, sl::Delete, sl::Dim}};
+    case Mode::Delete:
+        l = {{sl::Back, sl::Up, confirm_until_ != 0 ? sl::Confirm : sl::Delete, sl::Dim}};
         break;
     }
     return l;
@@ -973,11 +988,12 @@ void CardsPage::update(uint32_t now_ms) {
         case Mode::Detail:  paint_detail(); break;
         case Mode::Group:   paint_group(); break;
         case Mode::Spec:    paint_spec(); break;
-        case Mode::Confirm: paint_confirm(); break;
+        case Mode::Delete:  paint_delete(now_ms, true); break;
         }
         painted_ = !(ctx_.budget && ctx_.budget->more);
         return;
     }
+    if (mode_ == Mode::Delete) { paint_delete(now_ms, false); return; }   // the armed bar drains every tick
     if (painted_ && msig == sig_) return;
     sig_ = msig;
     // Navigation-only change (or continuing a sliced list draw): no body wipe; the list writes only the rows that changed,
@@ -1291,17 +1307,28 @@ void CardsPage::paint_group() {
     }
 }
 
-void CardsPage::paint_confirm() {
+// The page past the card's last row: the card's head, then the one thing OK can do here (the kit ActionCell).
+void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     const Surface &c = ctx_.content;
-    load_cur();
-    StrBuf<24> t;
-    cards_title_text(cur_, t);
-    char fitted[kFitBuf];
-    kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("DELETE?"));
-    gfx_text(c, kSmall, 8, 68, fit_text_mid(kSmall, t.view(), c.w - 16, fitted), kText, kBg);
-    put_line(c, kLabelFont, 8, 92, c.w - 16, K2_PSV("History of this charger is lost."), kDim, kBg);
-    put_line(c, kLabelFont, 8, 106, c.w - 16, K2_PSV("The next test starts a new card."), kDim, kBg);
-    draw_footer_cached(c, FooterTone::Caution, K2_PSV("History is lost for good"), foot_);
+    if (full) {
+        load_cur();
+        StrBuf<24> t;
+        cards_title_text(cur_, t);
+        StrBuf<32> id;
+        cards_id_text(cur_, id);
+        paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, false);
+        action_.init(c, kDY + 8, 64);
+    }
+    if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
+    if (confirm_until_ != 0) {
+        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
+        const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
+        StrBuf<24> sub;
+        sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+        action_.draw_armed(K2_PSV("CONFIRM"), sub.view(), permille);
+    } else {
+        action_.draw_idle(K2_PSV("DELETE"), K2_PSV("History is lost for good"));
+    }
 }
 
 }  // namespace k2
