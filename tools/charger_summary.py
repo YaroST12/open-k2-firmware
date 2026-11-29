@@ -331,11 +331,14 @@ def _spec_row_lines(c):
 
 def _svooc_lines(sv):
     """ct_start's VOOC-family readout (k2_remote.charger_svooc_cap): the ident the detection heard (every level), and the
-    ceiling stage's words when it ran (Deep). Nothing for a run without either, or firmware without the readout."""
+    ceiling stage's words when it ran (Medium, Deep; with the OPPO test's cable and challenge count, "- OPPO test: ..." instead). Nothing for a run without either, or firmware without the readout."""
     if not sv:
         return []
     out = [f"- VOOC family ident 0x{sv['ident']:02X}"] if sv.get("ident") else []
-    if sv.get("end") not in (None, "not run"):
+    oppo = sv.get("oppo")   # the OPPO test: shown when the family spoke (an ident, a challenge, or the stage ran)
+    if oppo and oppo.get("cable") and (sv.get("ident") or oppo.get("auth") or sv.get("end") not in (None, "not run")):
+        out.append(f"- OPPO test: {oppo['text']} (protocol read, no load)")
+    elif sv.get("end") not in (None, "not run"):
         out.append(f"- SVOOC ceiling: {sv['text']} (protocol read, no load)")
     return out
 

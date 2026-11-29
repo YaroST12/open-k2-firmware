@@ -3265,8 +3265,8 @@ var K2Proto = (function () {
     return decodeChargerCable((await this.link.call(CMD.CHARGER_CABLE, payload)).payload);
   };
 
-  // CMD 0x59 (k2_remote.charger_svooc_cap): the SuperVOOC ceiling stage of the next run (Deep only) and the latest run's
-  // VOOC-family readout. Reply [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident]; an older reply stops after the
+  // CMD 0x59 (k2_remote.charger_svooc_cap): the SuperVOOC ceiling stage of the next run (Medium and Deep) and the latest run's
+  // VOOC-family readout. Reply [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident, oppo_cable, oppo_auth(2)]; an older reply stops after the
   // word (6 bytes) or stop_ms (10): the missing fields read null. word = the highest 0x86 ask the adapter went on under, 100 mA
   // per count: what the K2 claimed, never a drawn current. text = the Results "SV cap" row (svooc_ceiling::format_cap).
   var SVOOC_CAP_MODES = ["off", "on", "usb-a"];
@@ -3292,15 +3292,22 @@ var K2Proto = (function () {
     var end = at(SVOOC_CAP_ENDS, p[1]), word = v.getUint16(4, true);
     var vmax = p.length >= 10 ? v.getUint16(6, true) : null, stop = p.length >= 10 ? v.getUint16(8, true) : null;
     var abortWord = end === "aborted" ? at(SVOOC_ABORT_WORDS, p[2]) : "";
+    // The OPPO test (appended 2026-11-29): the cable the units wore and the unanswered SOP' challenges; null on an older reply.
+    var oppo = null;
+    if (p.length >= 14) {
+      oppo = { cable: p[11] !== 0, auth: v.getUint16(12, true) };
+      oppo.text = "cable presented, auth unanswered (" + oppo.auth + ")" + (end !== "not run" ? ", " + svoocCapText(end, word, vmax, stop, abortWord) : "");
+    }
     return { mode: at(SVOOC_CAP_MODES, p[0]), end: end, why: p[2], abort_word: abortWord, asks: p[3], word: word, ma: word * 100,
-             vmax_mv: vmax, stop_ms: stop, ident: p.length >= 11 ? p[10] : null, text: svoocCapText(end, word, vmax, stop, abortWord) };
+             vmax_mv: vmax, stop_ms: stop, ident: p.length >= 11 ? p[10] : null, oppo: oppo, text: svoocCapText(end, word, vmax, stop, abortWord) };
   }
   // The run summary's VOOC-family lines (tools/charger_summary.py _svooc_lines): the ident the detection heard (every level),
-  // then the ceiling stage's words when it ran (Deep). [] for a run without either, or a null readout (older firmware).
+  // then the ceiling stage's words when it ran (Medium, Deep; the OPPO test's line instead when the cable was presented). [] for a run without either, or a null readout (older firmware).
   function svoocLines(sv) {
     if (!sv) return [];
     var out = sv.ident ? ["VOOC family ident 0x" + sv.ident.toString(16).toUpperCase().padStart(2, "0")] : [];
-    if (sv.end !== "not run") out.push("SVOOC ceiling: " + sv.text + " (protocol read, no load)");
+    if (sv.oppo && sv.oppo.cable && (sv.ident || sv.oppo.auth || sv.end !== "not run")) out.push("OPPO test: " + sv.oppo.text + " (protocol read, no load)");
+    else if (sv.end !== "not run") out.push("SVOOC ceiling: " + sv.text + " (protocol read, no load)");
     return out;
   }
   // mode: undefined = read; "off" | "on" | "usb-a" = set (Busy while a run is active). "usb-a" stays on the wire and runs as "on":
