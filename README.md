@@ -14,7 +14,7 @@ components and their licences.
 - **Power meter**: volts, amps, watts and energy, trend graphs, a ripple scope, D+/D-/CC1/CC2 line levels.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR), the cable's e-marker and the device's request, inline or standalone. **PD Request** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
-- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits.
+- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
 - **Cables**: e-marker read and save, cable-identity Spoof, cable resistance. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
 - **Devices**: Twins, saved devices checked against the attached charger.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
@@ -90,9 +90,10 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Save cable, Saved cables, Spoof as... and Resistance; Sink adds Sink details, Ask device, Save as twin and Twins.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Resistance, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
+- Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
 
 ### Tools
 
@@ -155,18 +156,18 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 
 - **Running** shows the step count, pass/fail/skip counters and the clock, a volts ladder with the pass window and the VBUS needle, the requested and measured volts, and the unit's cells.
 - **Results** counts pass, fail and skip; green passed, red failed, struck out skipped. **OK** opens the focused unit's steps, **long OK** shows a QR code that opens the full result on a phone. The result is saved to Charger results.
-- **Steps** lists each step with the volts it measured; **OK** opens one step's detail.
-- A level that holds its voltage but folds back on a step up is a **caution**: the step stays a pass, the detail band turns amber.
+- **Steps** lists each step with the volts it measured; **OK** shows a toast with the reading against its pass window (`15.00V in 14.25-15.75V`) or why the step did not run.
+- A level that holds its voltage but folds back on a step up is a **caution**: the step stays a pass, its cell turns amber and its toast names the fold.
 - OPPO, OnePlus and vivo chargers (read from the PD vendor ID before START) get the VOOC tests; others skip them.
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/ct-detail.png" width="240" alt="Step detail"></td>
+<td align="center"><img src="docs/img/ui/ct-toast.png" width="240" alt="Step toast over the Steps list"></td>
 <td align="center"><img src="docs/img/ui/ct-light.png" width="240" alt="Light results"></td>
 <td align="center"><img src="docs/img/ui/sweep-running.png" width="240" alt="Deep run: PPS sweep"></td>
 </tr>
 <tr>
-<td align="center"><sub>Detail: target, measured, window</sub></td>
+<td align="center"><sub>OK on a step: reading and window</sub></td>
 <td align="center"><sub>Light: listed, not measured</sub></td>
 <td align="center"><sub>Deep: a PPS sweep</sub></td>
 </tr>
@@ -185,7 +186,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. Each check has a verdict; **OK** opens its value, limit and verdict. It never asks for more than the charger advertises. The results are added to the charger's card in Charger results. Details: `docs/PD_SPEC_CHECK.md`.
+**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger results. Details: `docs/PD_SPEC_CHECK.md`.
 
 ### Charger results
 
@@ -198,7 +199,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-One card per charger: the PD, PPS, AVS and legacy results of its last tests, and the PD Spec section. **Long OK** shares a card as a QR code.
+One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`): the PD, PPS, AVS and legacy results of its last tests, a NOTES section and the PD Spec section. **OK** on a row shows its value as a toast; the full sentences and the notes text are in the web report. **Long OK** shares a card as a QR code.
 
 ### Battery
 
@@ -244,9 +245,10 @@ One card per charger: the PD, PPS, AVS and legacy results of its last tests, and
 The host tests draw each page to a 240x240 buffer. With `K2_DUMP=<dir>` set, the UI test programs write the frames, and `tools/panel2png.py <dir> <out> --scale 2` turns them into PNG files (480x480). No firmware build or K2 is needed:
 
 ```bash
-make host-build/test_ui_mockup host-build/test_ui_charger_test host-build/test_ui_pdspec_tool host-build/test_ui_cards
+make host-build/test_ui_mockup host-build/test_ui_charger_test host-build/test_ui_pdspec_tool host-build/test_ui_cards \
+     host-build/test_ui_pages host-build/test_ui_connection_page host-build/test_ui_capture
 mkdir -p runs/shots runs/png
-for t in mockup charger_test pdspec_tool cards; do K2_DUMP=runs/shots ./host-build/test_ui_$t; done
+for t in capture mockup charger_test pdspec_tool cards pages connection_page; do K2_DUMP=runs/shots ./host-build/test_ui_$t; done
 python3 tools/panel2png.py runs/shots runs/png --scale 2
 ```
 
@@ -257,10 +259,23 @@ Each picture is one frame of `runs/png` (the dump name without `k2_` and `.panel
 | `home`, `lines`, `numbers`, `graphs`, `link`, `tools`, `log`, `settings` | `mock_ring00_home`, `mock_ring01_lines`, `mock_ring02_numbers`, `mock_ring03_graph`, `mock_ring05_link_live`, `mock_ring06_tools_in`, `mock_ring08_log`, `mock_ring09_k2_in` | `test_ui_mockup` |
 | `place-battery`, `place-battery-charging`, `place-battery-done` | `mock_readme_place_battery`, `_charging`, `_done` | `test_ui_mockup` |
 | `usblink`, `ct-tests` | `mock_usblink`, `mock_ct_setup` | `test_ui_mockup` |
-| `ct-review`, `ct-confirm`, `ct-running`, `ct-results`, `ct-steps`, `ct-detail`, `ct-light` | `readme_ct_review`, `_confirm`, `_running`, `_results`, `_steps`, `_detail`, `_light` | `test_ui_charger_test` |
+| `ct-review`, `ct-confirm`, `ct-running`, `ct-results`, `ct-steps`, `ct-toast`, `ct-light` | `readme_ct_review`, `_confirm`, `_running`, `_results`, `_steps`, `_toast`, `_light` | `test_ui_charger_test` |
 | `sweep-running` | `running_sweep_pps_rot3` | `test_ui_charger_test` |
 | `pdspec-review`, `pdspec-results` | `pdspec_review_r0`, `pdspec_results_r0` | `test_ui_pdspec_tool` |
 | `results-card` | `cards_card` | `test_ui_cards` |
+
+The user guide's pictures in `docs/guide/img` come from the same run:
+
+| Picture in `docs/guide/img` | Frame | Driver |
+| :--- | :--- | :--- |
+| `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring05_link_act` | `test_ui_mockup` |
+| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `resistance`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_cabler_live_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
+| `cable-sheet` | `cable_full_00` | `test_ui_connection_page` |
+| `charger-results` | `cards_list` | `test_ui_cards` |
+| `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
+| `fast-charge`, `pd-request` | K2 screenshots (`k2_remote.py screenshot --scale 2`) | |
+
+`test_ui_capture` runs first: its `cards_list` frame has the same name as the guide's, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (PD Stress in `link-actions`, Network in `usblink`).
 
 What the host pictures cannot show: LCD timing and SPI glitches, real readings, a real voltage fold and QR codes that scan.
 
