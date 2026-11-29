@@ -3381,6 +3381,30 @@ static void test_list_end_renders() {
     }
 }
 
+// K2_DUMP=dir: the Black Box timeline (messages in and out, a hard reset) at every rotation.
+static void test_bbox_timeline_renders() {
+    if (!std::getenv("K2_DUMP")) return;
+    for (int rot = 0; rot < 4; rot++) {
+        Ui &ui = fresh_ui();
+        pdtrace::init();
+        uint32_t t = kT0;
+        ui.set_rotation(uint8_t(rot), t);
+        open_act(ui, bench::Place::Log, 7, t);
+        const uint8_t obj[8] = {0x2C, 0x91, 0x01, 0x04, 0, 0, 0, 0};
+        pdtrace::rx(0xE0, 0x1181, std::span<const uint8_t>(obj, 8));   // Source_Capabilities
+        pdtrace::tx(0x1082, std::span<const uint8_t>(obj, 4));         // Request
+        pdtrace::rx(0xE0, 0x0343, std::span<const uint8_t>(obj + 4, 4));   // Accept
+        pdtrace::rx(0xE0, 0x0646, std::span<const uint8_t>(obj + 4, 4));   // PS_RDY
+        pdtrace::reset(pdtrace::ResetKind::HardRx);
+        ui.tick(t += 100);
+        press(ui, Button::Ok, ButtonEvent::Short, t += 20);   // open the timeline
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        t = settle(ui, t);
+        dump_ui("bbox_timeline", rot);
+        pdtrace::init();
+    }
+}
+
 static void test_strip_fix_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < 4; rot++) {
@@ -3564,6 +3588,7 @@ static void test_pd_limit_renders() {
 int main() {
     test_pd_limit_renders();
     test_strip_fix_renders();
+    test_bbox_timeline_renders();
     test_list_end_renders();
     test_pd_limit_live_contract_resets_then_arms();
     test_pd_limit_confirm_window();

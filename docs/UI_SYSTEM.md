@@ -1004,7 +1004,7 @@ No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-gu
 | page | diverges | proposal |
 |---|---|---|
 | Black Box | the footer in the old render is cut (`3 captures. Idle, not sa...`) | Check it against the gate; reword to 27 characters |
-| Black Box timeline | a colour-coded message log in upper case and many colours | Out of scope here: it is a log view. Keep the colours to the message direction only |
+| Black Box timeline | a colour-coded message log in upper case and many colours | Done (round 2): power-flow direction (received, K2 as sink) in kFlow green with a left arrow, sent dim with a right arrow; events stay red; unit colours only on values |
 | Report cards | `Back/Del` on BACK | Done (2026-11-29): BACK reads `Back`; Delete is an ActionCell page past the open card's last row (OK arms, OK confirms, any other key disarms) |
 | Report cards, open card | was a list of protocol rows | Done: the Results grid (section 5.10, "Report card") |
 | Saved cables | RowList with chevrons, then a table | Fine |

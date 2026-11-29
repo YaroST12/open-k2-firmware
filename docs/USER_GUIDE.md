@@ -498,7 +498,7 @@ A passive recorder of the PD conversation, always running. Trigger events freeze
 
 The list shows captures newest first and a final **Live link** row. +/- selects, OK opens.
 
-- **Timeline**: a strip chart of VBUS with a scrollable list of messages (ATTACH, `<VDM`, `>Request`...) and relative times. +/- scroll, OK switches to Link, BACK returns to the list.
+- **Timeline**: a strip chart of VBUS with a scrollable list of messages (ATTACH, `←VDM`, `→Request`...) and relative times; received messages (power flow towards the K2) are green with a left arrow, sent ones dim with a right arrow, events red. +/- scroll, OK switches to Link, BACK returns to the list.
 
   ![Black Box timeline](guide/img/black-box-timeline.png)
 

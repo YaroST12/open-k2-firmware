@@ -324,9 +324,19 @@ void BlackBoxPage::draw_line_row(void *self, int index, const Rect &, bool, Fiel
     uint16_t col = kDim;
     if (view::row_at(p.data(), size_t(index), r)) {
         n = view::format_row(r, buf);
-        col = r.dir == '!' ? kError : r.dir == '<' ? kAmp : kVolt;
+        // Power flows source -> K2: a message that came in goes the same way (kFlow green), one the K2 sent goes against it (dim).
+        // Both lead with an arrow; the unit colours stay on the values. An event keeps its exception colour.
+        col = r.dir == '!' ? kError : r.dir == '<' ? kFlow : kDim;
     }
     f.set_colors(col, kBg);
+    if (n > 1 && (buf[0] == '<' || buf[0] == '>')) {   // the arrow is one cell: three bytes of UTF-8 for the one the row shows
+        char row[40];
+        static constexpr char kIn[] = "\xE2\x86\x90", kOut[] = "\xE2\x86\x92";   // left (received), right (sent)
+        std::memcpy(row, buf[0] == '<' ? kIn : kOut, 3);
+        std::memcpy(row + 3, buf + 1, n - 1);
+        f.draw(std::string_view(row, n + 2));
+        return;
+    }
     f.draw(std::string_view(buf, n));
 }
 
