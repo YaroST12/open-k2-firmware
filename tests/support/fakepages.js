@@ -65,7 +65,7 @@
     // USB mode without HID answers NEED_CONFIRM until the confirm flag, as the firmware does for a WebHID session.
     F.settings = [10, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800];
     var setReply = function () {
-      var b = [F.settings.length, 7, 9];
+      var b = [F.settings.length, F.setBuild === undefined ? 7 : F.setBuild, 9];
       F.settings.forEach(function (v) { b.push(v & 255, v >> 8); });
       return P.decodeSettings(Uint8Array.from(b));
     };
@@ -73,6 +73,7 @@
     R.settingsSet = async function (key, v, o) {
       var bytes = P.settingsSetBytes(key, v, o && o.confirm);
       F.sent.push({ call: "settingsSet", key: key, value: v, confirm: !!(o && o.confirm) });
+      if (F.setBusyOnce) { F.setBusyOnce = false; throw new P.RemoteError(P.STATUS.BUSY, P.CMD.SETTINGS); }
       if (key === "usb_link" && !(v & 1) && !(o && o.confirm)) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.SETTINGS);
       F.settings[bytes[1]] = v;
       if (key === "brightness") F.power = Object.assign(F.power || {}, { brightness: v });

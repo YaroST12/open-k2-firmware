@@ -14,6 +14,9 @@
 #include "k2/ui/ui.hpp"
 #include "k2/ui/uiprefs.hpp"
 #include "k2/core/idle_hw.hpp"
+#include "k2/chargertest/sweep.hpp"
+#include "k2/ui/home_cards.hpp"
+#include "k2/ui/ui_ring.hpp"
 
 using namespace k2;
 using setwire::Id;
@@ -233,6 +236,20 @@ void dump_table() {
                     std::fprintf(f, "%s%u", first ? "" : ", ", v);
                     first = false;
                 }
+        std::fputs("], \"names\": [", f);
+        // the firmware's own words where a shared name function exists (the Settings tails)
+        const unsigned n = d.max + 1U;
+        for (unsigned v = 0; v < n; ++v) {
+            const char* w = nullptr;
+            if (i == static_cast<std::size_t>(Id::LongBack)) w = ring::name(static_cast<ring::Pos>(v));
+            else if (i == static_cast<std::size_t>(Id::SweepRes)) w = ctsweep::depth_name(static_cast<ctsweep::Depth>(v));
+            else if (i >= static_cast<std::size_t>(Id::HomeBox1) && i <= static_cast<std::size_t>(Id::HomeBox3))
+                w = home::box_short_name(static_cast<home::BoxKind>(v));
+            if (w == nullptr) break;
+            char buf[32];
+            const std::string_view u = strpack::unpack(w, buf);
+            std::fprintf(f, "%s\"%.*s\"", v ? ", " : "", static_cast<int>(u.size()), u.data());
+        }
         std::fputs("]}", f);
     }
     std::fputs("\n]\n", f);

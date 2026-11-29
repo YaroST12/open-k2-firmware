@@ -310,3 +310,25 @@ test("PD at 360 px: every stepper button label is one line and no stepper row sp
     assert.ok(m.page <= m.view, "the page scrolls sideways: " + m.page + " > " + m.view);
   } finally { await p2.close(); }
 });
+
+test("Settings: a firmware without SETTINGS says so per row and sends nothing", { skip }, async () => {
+  await go("settings");
+  await page.until("/not on fw/.test(" + $("set-list") + ".textContent)", 8000, "old-firmware tails");
+  await page.eval("document.querySelector('[data-item=\"set:test_level\"]').click()");
+  await page.until("/Old firmware: set it on the K2/.test(" + $("set-det") + ".textContent)", 4000, "the old-firmware hint");
+  assert.equal((await sent()).filter((s) => s.call === "settingsSet").length, 0);
+});
+
+test("Settings: a busy K2 refuses a write in plain words; a build without screenshots has no Screenshot row", { skip }, async () => {
+  await page.eval("__fake.seed(); __fake.setBuild = 6; document.getElementById('connect').click(); document.getElementById('connect').click()");
+  await go("settings");
+  await page.until("/WebUSB\\+Drive/.test(" + $("set-list") + ".textContent)", 8000, "the seeded settings");
+  assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:screenshot\"]')"), false, "no Screenshot row");
+  await page.eval("document.querySelector('[data-item=\"set:smoothing\"]').click()");
+  await page.until("!!document.querySelector('[data-item=\"pick:sw:smoothing:3\"]')", 4000, "the Smoothing picker");
+  await page.eval("__fake.setBusyOnce = true; document.querySelector('[data-item=\"pick:sw:smoothing:3\"]').click()");
+  await page.until("/Busy. A test or tool owns the port/.test(" + $("k-foot") + ".textContent)", 4000, "the Busy text");
+  assert.equal(await page.eval("__fake.settings[4]"), 2, "nothing stored");
+  await page.eval("document.querySelector('[data-item=\"pick:sw:smoothing:3\"]').click()");
+  await page.until("__fake.settings[4] === 3 && /Smoothing High saved/.test(" + $("k-foot") + ".textContent)", 4000, "the retried write");
+});
