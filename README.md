@@ -108,7 +108,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | Row | What it does |
 | :--- | :--- |
 | PD Request | asks the charger for a fixed PDO or a PPS / AVS voltage |
-| PD Limit | inline: offers the device only the protocols, voltage and current you pick (4-step wizard: protocols, volts, amps, review) |
+| PD Limit | inline: offers the device only the levels you keep (Fixed, PPS, SPR AVS: top volts and amps per kind), applied with a link reset |
 | Fast charge | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
 | Resistance | measures the cable resistance |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
@@ -121,7 +121,7 @@ A row the current setup blocks is grey with a short reason (for example `load`: 
 
 ### Charger test
 
-Start it from **Link > Charger > Test charger**, with the charger on the bottom port and **nothing on the output** or on the other port. It steps through what the charger offers and grades each level.
+Start it from **Link > Charger > Test charger**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level.
 
 <table>
 <tr>
@@ -380,6 +380,19 @@ Save the cable currently read by the K2 with `python3 tools/k2_remote.py store s
 ## Browser dashboard
 
 `tools/web/k2.html` mirrors the K2's page ring in Chrome or Edge, on desktop and Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Battery, Log, K2 and Settings, plus a web-only **Terminal**. A live strip sits on every page; on a phone a MENU button opens the page list.
+
+<table>
+<tr>
+<td align="center"><img src="docs/img/web/charger.png" width="640" alt="Dashboard: Link > Charger"></td>
+<td align="center"><img src="docs/img/web/home-phone.png" width="210" alt="Dashboard on a phone: Home"></td>
+</tr>
+<tr>
+<td align="center"><sub>Link > Charger: offers and actions</sub></td>
+<td align="center"><sub>Home on a phone</sub></td>
+</tr>
+</table>
+
+<sub>Rendered against the simulated K2 of the web tests (`tests/support/fakek2.js`), not a real session.</sub>
 
 - **Open it** at <https://yarost12.github.io/open-k2-firmware/k2.html>. With WebUSB on, the K2 announces this page: desktop Chrome offers it when the K2 is plugged in. Locally: `make web` serves `tools/web` on http://localhost:8765/k2.html.
 - **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.

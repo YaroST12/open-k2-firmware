@@ -176,18 +176,13 @@ The K2 starts on **Home** in the ring view. Home, Lines, Numbers, Graph and Ripp
 
 The live meter; the K2 boots into it.
 
-- **One big number** at the top: power (W) by default, with `max NNW` (the contract) at the top right, a **limit bar**
-  with a tick at 90 % of the contract and a sweeping trace behind it. On entered Home, PLUS / MINUS make V or A the big number instead.
-- **Two rows** below on the left: the other two readings, each with its own trace, and the flow arrow beside the amps.
-- **Two cards** on the right that take turns every few seconds: **PEAK** (highest W, V and A since the plug-in),
-  **DROP / SAG** (how far the voltage dips under load), **CABLE** (only with a read e-marker), **LINES** (D+, D-, CC),
-  and **Energy** (Wh over Ah) in the lower card every other turn. A card whose reading starts to move takes the upper
-  cell and shows a small cyan dot for a few seconds. Cards with nothing to show are skipped. Unplugged
-  or idle, PEAK and Energy stay in grey.
+- **One big number** at the top: power (W) by default, with `Max/Peak` (the contract maximum and the session peak) at the top right, the flow arrow, and a **limit bar** with a tick at 90 % of the contract. On entered Home, PLUS / MINUS make V or A the big number instead.
+- **V and A** below: each with its contract value and live value (`20V/20.04V`, `5A/1.83A`) and a trend.
+- **Three info boxes**: by default PD CHG/SNK (what the charger offers and what the sink took), ENERGY (Wh and Ah) and E-MARKER (the cable rating and USB speed). Settings > Home boxes picks each from PD CHG/SNK, ENERGY, DROP, E-MARKER, CC1/2, D+/D-, BATT and LOAD R. A box whose reading starts to move shows a small cyan dot for 5 s.
 - **Alarms**: power turns amber from 90 % of the contract ("93% OF 100W") and red above it ("OVER 100W LIMIT"); the
   current does the same against the contract current, except on PPS, where the charger runs at its current limit by design.
   Volts have no alarm.
-- Two info rows at the bottom: the PD diagnosis (or the line levels when there is no PD) with the elapsed time, and the protocol in use with the source/role.
+- Two info rows at the bottom: the trend window, the protocol and CC line and the elapsed time; then the PD diagnosis.
 - Pills: **NO VBUS** (top right) when the port has no voltage; **PAS** (bottom right) while the K2 is passive.
 
 | Button | In the ring | Entered |
@@ -235,7 +230,7 @@ Four bars for **D+**, **D-**, **CC1** and **CC2** with ticks at 0.4 V and 2.0 V 
 - a status badge ("No VBUS", and so on),
 - an **Rp** row naming the current advertisement on a CC line (for example "3.0A on CC2") when a source is attached,
 - the **MCU temperature**,
-- a footer hint ("Plug in a source").
+- a toast hint when nothing is attached ("Plug in a source").
 
 Read-only. Use it to see whether a charger is waiting, which CC line the cable uses and what D+/D- are doing.
 
@@ -286,7 +281,7 @@ Start it from **Link > Charger > Test charger** (enter Link, select the Charger 
 
 Steps of the wizard:
 
-1. **Tests (step 1 of 3)**: pick what to run. OK picks a preset and moves to Spoof cable; the footer shows "Picked: ...".
+1. **Tests** (first of three step dots on the rail): the **Depth** row, then the presets. OK picks a preset and moves to Spoof cable.
 
    | Preset | What |
    | :--- | :--- |
@@ -303,19 +298,19 @@ Steps of the wizard:
 
    **Custom**: six families (Huawei/Honor, Samsung, OPPO/OnePlus/vivo, Xiaomi/Redmi, USB PD, QC/UFCS; four with the switch OFF, without Huawei/Honor and Samsung) with counts as ON, OFF or PART. Short OK toggles a family, long OK opens its group (inside, short OK sets one test, long OK toggles the whole group). The Xiaomi family cannot be toggled on its own because it rides on PD. The last row is Next.
 
-2. **Spoof cable (2 of 3)**: the cable identity the K2 presents to the charger (it answers the charger's cable query). The list is the shared one: **Off (real cable)** (no identity), built-ins (for example EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W) and your saved cables. **Xiaomi 6A** is a Xiaomi-branded 20 V 5 A cable without EPR (the K2 still tries EPR entry with it; an EPR charger that checks the cable is expected to refuse, so its EPR levels usually end skipped); it also answers the charger's Xiaomi cable check, which some Xiaomi-family chargers ask before they offer their 6 A mode. The dialog opens on **EPR 50 V 5 A** (the default): with nothing picked yet, the K2 presents that cable, so a charger that advertises EPR gets its EPR levels and EPR AVS tested instead of being skipped for an unread cable. OK picks the row under the cursor and goes to Review; the choice is remembered, **Off (real cable)** included (an explicit Off stays Off). The default itself is never written to flash, and a boot that has nothing remembered arms nothing. It applies to the PD units only.
+2. **Spoof cable**: the cable identity the K2 presents to the charger (it answers the charger's cable query). The list is the shared one: **Off (real cable)** (no identity), built-ins (for example EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W) and your saved cables. **Xiaomi 6A** is a Xiaomi-branded 20 V 5 A cable without EPR (the K2 still tries EPR entry with it; an EPR charger that checks the cable is expected to refuse, so its EPR levels usually end skipped); it also answers the charger's Xiaomi cable check, which some Xiaomi-family chargers ask before they offer their 6 A mode. The dialog opens on **EPR 50 V 5 A** (the default): with nothing picked yet, the K2 presents that cable, so a charger that advertises EPR gets its EPR levels and EPR AVS tested instead of being skipped for an unread cable. OK picks the row under the cursor and goes to Review; the choice is remembered, **Off (real cable)** included (an explicit Off stays Off). The default itself is never written to flash, and a boot that has nothing remembered arms nothing. It applies to the PD units only.
 
-3. **Review (3 of 3)**: a short summary (Tests, Depth, Spoof, Peak, Power) and START. START is the only control; the depth is picked on the Tests step (see [Test levels](#test-levels)). START has the focus and reads "other port must be empty": its own arm and CONFIRM are the acknowledgement, so make sure the other port is empty before the first press.
+3. **Review**: a short summary (Tests, Depth, Spoof, Peak, Power) and START. START is the only control; the depth is picked on the Tests step (see [Test levels](#test-levels)). START has the focus and reads "other port must be empty": its own arm and CONFIRM are the acknowledgement, so make sure the other port is empty before the first press.
    - The level of each new run starts at Settings > Test level.
    - The first OK on START opens a confirmation window: "No load! OK twice within 5 s".
    - The second OK starts the test. BACK, a changed setting, or 5 s with no OK closes the window.
    - If a real cable is between the charger and the K2 (an Ra guard check), the screen says "Cable connected: the spoof won't reach the charger." and offers **Start anyway** or **Start, skip spoof** (this run without the identity; the remembered pick stays). BACK also returns to Review.
 
-4. **Waiting for charger**: a bar counts down while the K2 waits for a source. OK or BACK cancels. On a direct plug with no VBUS the K2 tries one CC line at a time (never both): the footer reads "CC1 picked. Waking charger", then "Now on CC2. Waking charger" after a move, and the checklist row says which line holds the Rd. If nothing wakes, the footer reads "No VBUS. Hold + few secs": hold PLUS for a few seconds, which wakes some chargers.
+4. **Waiting for charger**: a bar counts down while the K2 waits for a source. OK or BACK cancels. On a direct plug with no VBUS the K2 tries one CC line at a time (never both): the hint reads "CC1 picked. Waking charger", then "Now on CC2. Waking charger" after a move, and the checklist row says which line holds the Rd. If nothing wakes, it reads "No VBUS. Hold + few secs": hold PLUS for a few seconds, which wakes some chargers.
 
-5. **Running**: the hero readout shows the step in flight, VBUS against the target on a pass-band gauge, and a grid of verdicts per step. On a PPS or AVS sweep row of a Deep run the hero shows VBUS with three decimals (for example "9.000 V") and a line under it reads "set 9.000  err +0 mV": the setpoint whose request is out and VBUS minus that setpoint. Other rows keep the two-decimal hero. +/- scroll the grid, OK opens a step view. OK shows **Stop** while a step is busy. A BACK hold cancels. When it ends or stops, the K2 returns to 5 V and checks it.
+5. **Running** (see the picture in the [README](../README.md#charger-test)): a run strip on top (steps done / total, pass, fail and skip counts, the clock) with the progress bar under it. On the left a **volts ladder**: a zoomed scale with its end labels, the pass bracket and the VBUS needle. On the right the step chip (for example `AVS 9-15V`), the phase and limit, VBUS in large digits, `min - set - max` with the error, and the unit's cells. On a PPS or AVS sweep row the ladder zooms on the set point and VBUS shows to the mV. BACK reads **Stop**: it stops the run; a BACK hold cancels too. When it ends or stops, the K2 returns to 5 V and checks it.
 
-6. **Results**: counters (N pass, N fail, N skip, plus a "caution" counter between pass and fail when a step is a caution), a summary strip and a grid of units. OK opens the Steps list (on a "Changes" row it opens the diff against the previous run; its footer reads like "25 steps, 0 failed", or "25 steps, 2 caution" when there are cautions and no failure). A step opens its Detail (OK = Steps, long OK = Share). Long OK on Results shares the saved card once it exists.
+6. **Results**: counters (N pass, N fail, N skip, plus a "caution" counter between pass and fail when a step is a caution), a summary strip and a grid of units. OK opens the Steps list of the focused unit (on a "Changes" row, the diff against the previous run); a toast counts its steps, for example "PD: 4 pass". A step opens its Detail (OK = Steps, long OK = Share). Long OK on Results shares the saved card once it exists.
    - A **voltage fold** is a **caution**, not a failure: a PPS or AVS level that holds its voltage but whose output drops back on a step up keeps its pass, gets an amber **CAUTION** band and the reason "folds back", and the fold is named ("folds to 9.2V above 10.5V": the lowest value measured from the fold on, and the last setpoint that still tracked). A real track break keeps its own verdict.
    - **Probe rows**: the Xiaomi 6 A probe at a level has a grid row of its own.
    - **SV cap** (Deep runs on a SuperVOOC charger only): the highest current ask the charger kept the session going under, for example "6.3A claimed", "<=11.1V, 10.9A 121W claimed" or "stopped at 3.3s, <=11.0V, 10.9A 120W claimed". It is the K2's own ask read from the protocol, never a drawn current or power (the watts are VBUS times the ask); the K2 does not load the charger. Status: host-tested only; the hardware check was parked because the probe ends about 3.3 s after the wake.
@@ -324,8 +319,8 @@ Steps of the wizard:
 
 Notes:
 
-- VOOC tests run only on chargers whose PD vendor ID is OPPO, OnePlus or vivo; the K2 reads the ID before START when it does not hold one. A VOOC unit that gets no answer gives up after 20 s and skips the rest of its family.
-- START takes over a released 5 V contract (for example after PD Request); a contract still held above 5 V refuses it.
+- VOOC tests run only on chargers whose PD vendor ID is OPPO, OnePlus or vivo; the K2 reads the ID before START when it does not hold one. A VOOC unit that gets no answer gives up after 20 s; a PD block skips the rest of the VOOC family.
+- START takes over a released 5 V contract (for example after PD Request); a contract still held refuses it.
 - Units run in two session modes: **PD** (the PD link stays up) and **Legacy** (PD-silent, D+/D- only). Legacy units run first.
 - QC at 20 V failing is normal (Class B) and is not a finding. QC2 and QC3 are limited to 12 V in the normal tests.
 - Never put a load on the output during a run.
@@ -339,7 +334,7 @@ Notes:
 | **Medium** (default) | Every selected test at every level, no deep sweeps | each level the tests ask for |
 | **Deep** | Medium plus the PPS deep sweep and the AVS deep sweep over every APDO (at 1 A, in steps set by Settings > Sweep depth: 200 mV by default), a step walk on every PPS and AVS APDO (five small requests; a source that moves in bigger steps turns the range amber, never red), and the SuperVOOC ceiling step on a SuperVOOC charger | the whole range of each APDO |
 
-- A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **LISTED** in its Detail and a legacy level above 5 V reads **NOT RUN**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips; a grid row's footer counts them apart ("PD: 7 listed, 2 skip"), and the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
+- A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **LISTED** in its Detail and a legacy level above 5 V reads **NOT RUN**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips; a grid row's toast counts them apart ("PD: 7 listed, 2 skip"), and the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
 - The run summary (`charger_summary.py`) says "advertised" for a listed level and "not asked" for a legacy level above 5 V.
 - A Light card says "Light run" in its header, and its rows read "detected" and "advertised", never a tick. A Deep card says "Deep run".
 - From the computer: `python3 tools/ct_start.py --level light|medium|deep` (default medium). `--cable` follows the K2's own choice (EPR 50 V 5 A until somebody picks another, `--cable off` or a pick on the K2 is remembered); the script prints which cable the run will present. `--avs-sweep` alone means deep. `--sweep` / `--no-sweep` turn the PPS deep sweep on or off on top of the level. `k2_remote.py charger-level light|medium|deep` sets the level of the next run without starting it.
@@ -415,7 +410,14 @@ If it refuses, a checklist shows why: **Charger seen**, **PD caps read**, **Othe
 
 ![PD Limit](guide/img/pd-limit.png)
 
-Opens from **Tools > PD Limit**. With the K2 inline, it rewrites the charger's offers before the device sees them, so the device can only ask for what you allow. A four-step wizard: **Protocols** (Fixed, PPS, SPR AVS, Review & Apply), **Voltage** (Fixed snaps to the charger's levels, PPS in 0.5 V steps, SPR AVS Off / 15 V / Max), **Amperage** (0.25 A steps with the watt ceiling), **Review & Apply** (the forged offer list, Apply, Off, Reset link). Apply asks for a confirm. While armed, the Tools row, Link and Home show an amber `LIM` pill with the limit. Status: **partly verified** (a 100 W charger with a laptop inline).
+Opens from **Tools > PD Limit**. With the K2 inline, it rewrites the charger's offers before the device sees them, so the device can only ask for what you keep. One screen, one row per kind: **Fixed** (the charger's levels), **PPS**, **SPR AVS** (a kind the charger lacks reads `not offered`), then **Apply** with the resulting list (for example `4 PDO 65W`).
+
+- OK on a kind edits it: PLUS / MINUS pick the top voltage kept, OK goes on to the current (0.25 A steps), OK saves.
+- A Fixed cut that leaves no room for PPS strikes the PPS row (`cut by Fixed`); Confirm then offers **Cut**: drop PPS, or keep it.
+- **Apply** opens CONFIRM ("resets link"); a second OK resets the link and the device sees the new list.
+- While armed, the Tools row shows the limit in amber (for example `9V`, note "Limit active: 9V"), and Link and Home show an amber `LIM` pill. Off removes it.
+
+Status: **partly verified** (a 100 W charger with a laptop inline).
 
 ### Spoof
 
@@ -425,7 +427,7 @@ Opens from **Tools > Spoof**, or **Link > Cable > Spoof as...** for a saved cabl
 
 Makes the K2 answer a charger's cable query (SOP') as if it were a chosen cable, so you can see how a charger reacts to, say, a 5 A or EPR cable without owning one. Facts and measurements: [`K2_PORTS_SPEC.md`](K2_PORTS_SPEC.md). Status: **verified** on the top port with a charger and no cable (a 5 A and an EPR 28 V contract were obtained with a spoofed identity).
 
-The page shows State (OFF or ARMED), "Asked / Replied" counts and the cable list: "Off (real cable)", built-ins (EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W), then your saved cables (marked "saved"). OK = **Arm**, **Disarm** or **Off**. The armed row wears an amber ARMED pill. Footer: "Plug in charger only": arm first, then plug the charger so the identity is presented at attach. Refused while a live sink is inline. Do not use with a phone or laptop attached.
+The page shows State (OFF or ARMED), "Asked / Replied" counts and the cable list: "Off (real cable)", built-ins (EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W), then your saved cables (marked "saved"). OK = **Arm**, **Disarm** or **Off**. The armed row wears an amber ARMED pill. Arm first, then plug the charger in alone, so the identity is presented at attach. Refused while a live sink is inline. Do not use with a phone or laptop attached.
 
 ### Resistance
 
@@ -488,7 +490,7 @@ The list shows captures newest first and a final **Live link** row. +/- selects,
 
   ![Black Box timeline](guide/img/black-box-timeline.png)
 
-- **Link**: five rows, USB, Thunderbolt, DisplayPort, Cable, Partner USB, from what the PD traffic announced ("not seen" if nothing was). Footer "CC wire only, no data": this is what was announced on CC, not a live data check.
+- **Link**: five rows, USB, Thunderbolt, DisplayPort, Cable, Partner USB, from what the PD traffic announced ("not seen" if nothing was). This is what was announced on CC, not a live data check.
 
 For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](DEBUG_STREAMING.md). Status: capture and persistence **verified**.
 
@@ -498,9 +500,7 @@ For the raw trace use `python3 tools/pd_trace.py live | dump | captures | captur
 
 Opens from **Tools > Charger results** or **Link > Charger > Charger results**.
 
-Every charger test run is stored as a card for that charger. The list shows a badge, the name (the name you set, else `VID:PID`, else `#` plus a fingerprint), a row summary and the boot count. Footer: "1/44 chargers" (the selected row, then how many cards are held). The store holds up to 64 cards; saving a new charger when full drops the oldest.
-
-Row summary, for example `2P 1~ 1F`: tests passed (P), partly (~; capped or stopped early) and failed (F). Protocols the charger never answered are grey and not counted.
+Every charger test run is stored as a card for that charger. The list shows the name (the name you set, else the vendor and power, else `#` plus a fingerprint), two icons (charger test **T** and PD Spec **S**: pass, caution, fail or not run) and, on the focused row, the counts, for example `T 1P 0F 4S  S 24P 3F 20S` (pass, fail, skip). The store holds up to 64 cards; saving a new charger when full drops the oldest. A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then the PD Spec section; delete is inside the opened card.
 
 | Where | Button | Action |
 | :--- | :--- | :--- |
@@ -521,7 +521,7 @@ Opens from **Tools > Twins** or **Link > Sink > Twins**.
 **Will this charger charge my device, and how fast?** A twin is a stored device: its sink capabilities (what it asks a charger for), and optionally the Request it was seen to make. The page lists your twins against the charger that is attached now. Each row shows the contract that device would get (for example `PPS up to 33W`, `36W of 55W`, `5V only`, `no contract`; a PPS charger gives a range, so the figure is the ceiling, not the voltage the device settles on), and the focused row says what limits it: the device, this charger or the cable. Nothing is sent for the prediction.
 
 - **Learn** (last row): learns a twin from the last **Ask device** (Identify) of a device that sat alone on the K2. From the shell or host: `twin learn identify` (device alone) or `twin learn sniff` (a device and its charger, K2 between them).
-- **Learn with the device inline** (the device charging from its charger through the K2): OK shows "Resets the link. Confirm"; a second OK lets the K2 reset the link, ask the device itself (identity, what it can take, its PD revision) and reset the link again, so the device's charging stops for a moment twice. The footer follows it ("Resetting the link", "Asking the device"); BACK stops it. It is refused while a test or tool runs, while the K2 holds its own contract, or when the K2 is powered from that line. From the shell or host: `twin learn inline confirm` / `twin learn inline --confirm`.
+- **Learn with the device inline** (the device charging from its charger through the K2): OK shows "Resets the link. Confirm"; a second OK lets the K2 reset the link, ask the device itself (identity, what it can take, its PD revision) and reset the link again, so the device's charging stops for a moment twice. A toast follows it ("Resetting the link", "Asking the device"); BACK stops it. It is refused while a test or tool runs, while the K2 holds its own contract, or when the K2 is powered from that line. From the shell or host: `twin learn inline confirm` / `twin learn inline --confirm`.
 - **Ask charger again** (a device inline, but the K2 never saw the charger's list, so the page says "No charger: no predictions"): the last row of the list. OK shows "Resets the link. Confirm"; a second OK sends one Hard Reset, the charger restarts and lists again ("Asking the charger again", then "Charger offered again"), and the predictions fill in. The device's charging stops for a moment. It is refused while a test or tool runs.
 - **Prove it** (OK on a twin, OK again within 5 s): the K2 answers the charger as that device, sends the Request it predicted and checks that the charger accepts it and VBUS settles. It needs a PD charger attached and the K2 as an active sink (not inline with a live device), asks for a confirmation (the contract changes), and returns to 5 V when done. BACK stops it.
 - A twin cannot predict vendor fast-charge modes or what a battery will pull; see [`DEVICE_TWIN.md`](DEVICE_TWIN.md) for the rules, the record format, the USB data a twin keeps and the limits.
@@ -530,7 +530,7 @@ Shell: `twin list | predict | run n confirm | status | cancel | learn | rename |
 
 ### PD Stress
 
-A separate tool, started from the computer (a build made with `K2_PDSTRESS=1` also lists **PD Stress** in Tools and the Charger actions): it renegotiates the attached charger hard, inside the PD protocol and with nothing on the output, and scores the result (0 = ideal). While it runs, a one-line footer on whatever page is up shows the sequence. Start it with `python3 tools/pd_stress.py run --charger NAME --confirm`. Sequences, safety rules, the score table and how to retune it: [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md), appendix PD Stress.
+A separate tool, started from the computer (a build made with `K2_PDSTRESS=1` also lists **PD Stress** in Tools and the Charger actions): it renegotiates the attached charger hard, inside the PD protocol and with nothing on the output, and scores the result (0 = ideal). While it runs, a one-line note on whatever page is up shows the sequence. Start it with `python3 tools/pd_stress.py run --charger NAME --confirm`. Sequences, safety rules, the score table and how to retune it: [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md), appendix PD Stress.
 
 ### PD Spec
 
@@ -544,7 +544,7 @@ Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it ou
 
 Opens from **K2 > System state**.
 
-Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC line), Poll gap, Meter (power monitor chip), Uptime, Model. The footer says "All subsystems up" when nothing is wrong. Long OK shares the recent log as a QR code. Buttons: Up, Share, Dn.
+Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC line), Poll gap, Meter (power monitor chip), Uptime, Model. Each healthy row carries a green tick. Long OK shares the recent log as a QR code. Buttons: Up, Share, Dn.
 
 ### Battery recorder
 
@@ -580,7 +580,7 @@ Captions say what the code contains: "Scan: full results" (card), "Scan: cable d
 
 ![USB Link](img/ui/usblink.png)
 
-Toggles: **HID** (logs and remote), **Drive** (read-only files) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, Drive, HID + Drive, WebUSB, WebUSB + Drive, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The footer says:
+Toggles: **HID** (logs and remote), **Drive** (read-only files) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, Drive, HID + Drive, WebUSB, WebUSB + Drive, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row's note says:
 
 - "Replug to apply" (amber): the stored choice differs from what is running,
 - "Active this boot" (green): matches,
@@ -592,7 +592,7 @@ A network row exists only in `K2_NET=1` builds, which are not released. Stored i
 
 ![Autorotate](guide/img/autorotate.png)
 
-Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees. OK applies at once. Footer: "Applies now. Remembered".
+Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees. OK on Apply applies it; the choice is remembered.
 
 ### Other settings
 
@@ -653,6 +653,8 @@ With HID on, from a computer:
 | `python3 tools/ct_start.py` | start a charger test remotely |
 
 `k2_remote.py --help` lists everything. One device tool at a time: they share a lock.
+
+![Dashboard: Link > Charger (simulated K2)](img/web/charger.png)
 
 The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge, desktop or Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Battery, Log, K2 and Settings, plus a web-only **Terminal** (the `k2_remote.py` commands with help, Tab completion, history and watch). Open it at <https://yarost12.github.io/open-k2-firmware/k2.html> (desktop Chrome offers it when a K2 with WebUSB on is plugged in), or run `make web` and open http://localhost:8765/k2.html. **Connect** uses WebHID, **Connect via WebUSB** the vendor interface. PD Limit, Twins, Battery, PD Stress and Loop probe say "not on web yet". On Linux, WebHID needs a udev rule for the hidraw node (`MODE="0666"` for VID 0716) and WebUSB one for the USB node (`TAG+="uaccess"`). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
