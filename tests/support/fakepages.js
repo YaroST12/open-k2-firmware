@@ -32,12 +32,14 @@
     F.pd.status = { state: "ready", result: "ok", held: true, epr: true, pos: 8, mv: 36000, ma: 6000, hard_resets: 0, auto_hold: false };
     F.mem = { ram_total: 98304, ram_static: 69632, psp_size: 8192, psp_now: 5100, psp_low: 2100, msp_size: 2048, msp_low: 900,
               fs_blocks: 146, fs_used: 131, image_bytes: 495000, flash_bytes: 508928, fs_block_bytes: 4096, fs_valid: true, ok: true };
-    R.state = async function () {
-      return { page: 0, page_name: "home", active_cc: 2, spec_rev: "PD3.x", num_pdos: 8, pd_valid: true, chip: "INA228", pm_online: true, log_on: true,
-               vbus_mv: 36000, current_ma: 6000, power_mw: 216000, energy_mwh: 99999, direction: "down",
-               adc_valid: true, dp_mv: 3300, dm_mv: 3300, cc1_mv: 2600, cc2_mv: 2600, aux_mv: 3300, temp_c: 99.9, fc_code: 1, fc: "QC3.0 Class B",
-               temp_valid: true, temp_calibrated: true, mcu_valid: true, mcu_temp_c: 99.9,
-               link: { stale: false, waiting: false, inline: true, cable_stale: false, cable_scanned: true, age_s: 99999, cable_age_s: 99999 } };
+    R.state = async function () {   // the bytes the firmware sends (GET_STATE, 49 bytes), through the page's own decoder
+      var b = new Uint8Array(49), v = new DataView(b.buffer);
+      b[1] = 2; b[2] = 2; b[3] = 8; b[4] = 1; b[5] = 1; b[6] = 1; b[7] = 1;
+      v.setInt32(8, 36000, true); v.setInt32(12, -6000, true); v.setInt32(16, 216000, true); v.setInt32(20, 99999, true);
+      v.setUint16(24, 3300, true); v.setUint16(26, 3300, true); v.setUint16(28, 2600, true); v.setUint16(30, 2600, true); v.setUint16(32, 3300, true);
+      v.setInt16(34, 999, true); b[36] = 1; b[37] = 1 | 2 | 4 | 8; v.setInt16(38, 999, true);
+      b[40] = 4 | 16; v.setUint32(41, 99999, true); v.setUint32(45, 99999, true);
+      return P.decodeState(b);
     };
     R.ping = async function () { return { version: "1.4.0-9999-489244e0", git: "489244e0-dirty", proto: 1, uptime_ms: 4294967295, hw: "Q6.03", accel: "LIS2DH12", monitor: "INA228" }; };
     R.identity = async function () {

@@ -758,3 +758,10 @@ test("k2.html embeds the current k2kit.js and k2kit.css", () => {
     assert.equal(m[1].replace(/\n$/, ""), readFileSync(path.join(root, "tools/web", file), "utf8").replace(/\n$/, ""), id);
   }
 });
+
+test("verdictBandHtml: a fail has the triangle and the word; a pass has the word only", () => {
+  const f = K.verdictBandHtml("fail", "FAIL", "PD Spec 27 / 3 / 10");
+  assert.match(f, /k-vb-fail/); assert.match(f, /k-tri/); assert.match(f, /<b>FAIL<\/b><span>PD Spec 27 \/ 3 \/ 10<\/span>/);
+  const p = K.verdictBandHtml("pass", "PASS", "x");
+  assert.match(p, /k-vb-pass/); assert.ok(!/k-tri/.test(p));
+});

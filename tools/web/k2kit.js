@@ -755,6 +755,11 @@ var K2Kit = (function () {
             { label: "Min V", html: none || !s.min_mv ? '<span class="k-dim">none</span>' : unitHtml("v", (s.min_mv / 1000).toFixed(2), "V") },
             { label: "Mean", html: none ? '<span class="k-dim">none</span>' : unitHtml("w", (s.sum_mw / s.n / 1000).toFixed(1), "W") }];
   }
+  // A verdict band (heads a result): fill, a triangle on a fail, the word, then the item. v: pass | fail.
+  function verdictBandHtml(v, word, text) {
+    var fail = v === "fail";
+    return '<div class="k-vband k-vb-' + (fail ? "fail" : "pass") + '" role="status">' + (fail ? '<i class="k-tri"></i>' : "") + "<b>" + esc(word) + "</b><span>" + esc(text) + "</span></div>";
+  }
   // A KvTable whose values may be kit markup (unit colours): rows [{label, value | html}].
   function kvHtml(rows) {
     return '<div class="k-kv k-kv2">' + rows.map(function (r) {
@@ -776,7 +781,7 @@ var K2Kit = (function () {
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
-    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };

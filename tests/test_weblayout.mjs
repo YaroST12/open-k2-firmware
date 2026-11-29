@@ -40,8 +40,9 @@ function measure(atEnd) {
     var rg = document.createRange(); rg.selectNodeContents(e);
     var rects = Array.prototype.filter.call(rg.getClientRects(), function (q) { return q.width > 0 && q.height > 0; });
     if (!rects.length) return;
-    // two rects on separate lines: one starts below the other's bottom (mixed type sizes on one line still overlap vertically)
-    var lines2 = rects.some(function (q) { return rects.some(function (p) { return q.top >= p.bottom - 1; }); });
+    // two rects on separate lines: their centres differ by more than 0.6 of the taller box (mixed sizes on one baseline do not)
+    var lines2 = rects.some(function (q) { return rects.some(function (p) {
+      return Math.abs((q.top + q.bottom) - (p.top + p.bottom)) / 2 > 0.6 * Math.max(q.height, p.height); }); });
     // one-line cells: strip, rail, masthead, buttons, pills, tails, units never wrap
     if (lines2 && e.closest(".k-strip,.k-rail,.k-mast,button,.k-act,.k-pill,.k-btn,.k-rl-row,.k-vc,.k-kv-v,.k-kv-l,.k-kv-k,.k-cell,.k-idb,.k-slice,.k-it,.k-cnt-c,.k-hint,.k-lvl,.k-shd,.k-trow-l,.k-vals,.k-hero,.k-pbr-h,.k-chip")) out.push({ k: "wrapped", t: label(e) + " " + t });
     var b = rg.getBoundingClientRect();
@@ -86,6 +87,14 @@ async function sweep(width, connected, seeded) {
       await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r.split(":")[0]), 3000, "route " + r);
       await sleep(350);
       const v = await page.eval(MEASURE);
+      if (seeded && (r === "settings" || r === "tools")) {   // every detail pane: each settings row picked, each tool hovered
+        const items = await page.eval("JSON.stringify([...document.querySelectorAll('[data-item^=\"set:\"],[data-item^=\"tool:\"]')].map(function (e) { return e.getAttribute('data-item'); }))");
+        for (const it of JSON.parse(items)) {
+          await page.eval("(function(){var e=document.querySelector('[data-item=\"" + it + "\"]');e.dispatchEvent(new MouseEvent(" + (it.startsWith("set:") ? "'click'" : "'mouseover'") + ",{bubbles:true}));})()");
+          await sleep(120);
+          for (const x of await page.eval(MEASURE)) viol.push(r + "@" + width + "/seed/" + it + " " + x.k + " " + (x.t || "") + (x.d ? " by " + x.d : ""));
+        }
+      }
       const ve = await page.eval(MEASURE_END);
       await page.eval("(function(){var c=document.querySelector('.k-content');if(c)c.scrollTop=0;})()");
       for (const x of v.concat(ve)) viol.push(r + "@" + width + (connected ? "" : "/off") + (seeded ? "/seed" : "") + " " + x.k + " " + (x.t || "") + (x.d ? " by " + x.d : ""));
@@ -113,10 +122,20 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     await page.eval("__fake.seed(); document.getElementById('connect').click(); document.getElementById('connect').click()");
     const t = (id) => "document.getElementById(" + JSON.stringify(id) + ").textContent";
     await page.until(t("b-home") + ".indexOf('216.0') >= 0 && document.querySelectorAll('#b-home .k-it').length === 8", 8000, "Home: power and 8 offers");
-    await page.until("/Anker 737 Prime 300W/.test(" + t("b-home") + ") && /5A e-marked/.test(" + t("b-home") + ") && /36V 6A 216W/.test(" + t("b-home") + ")", 8000, "Home: source, cable, sink");
+    const kvv = (box, key) => "(function(){var r=[...document.querySelectorAll('#" + box + " .k-kv-row')].filter(function(x){return x.querySelector('.k-kv-k').textContent===" + JSON.stringify(key) + ";})[0];return r?r.querySelector('.k-kv-v').textContent:'';})()";
+    await page.until(kvv("hm-right", "Source") + " === 'Anker 737 Prime 300W' && " + kvv("hm-right", "Cable") + " === '5A e-marked' && " + kvv("hm-right", "Sink") + " === '36V 6A 216W'", 8000, "Home: source, cable, sink");
+    // controls are not rebuilt by the poll: a click between press and release lands on the same node
+    await page.eval("window.__seg = document.querySelector('#hm-win [data-seg]')");
+    await sleep(1500);
+    assert.equal(await page.eval("window.__seg.isConnected"), true, "the window picker survives the poll");
+    // the wrap check flags a forced wrap (the sweep's predicate is live)
+    const forced = await page.eval("(function(){var d=document.createElement('div');d.className='k-hint';d.style.cssText='white-space:normal;width:60px';d.textContent='one two three four';document.getElementById('hm-right').appendChild(d);var v=" + MEASURE + ";d.remove();return v.filter(function(x){return x.k==='wrapped';}).length;})()");
+    assert.ok(forced >= 1, "a forced wrap is reported");
     assert.match(await page.eval(t("b-home")), /100% of the 36V 6A contract/);
     await page.eval("location.hash = '#link'");
     await page.until("document.querySelectorAll('#b-link .k-slice').length === 3 && /216W max/.test(" + t("b-link") + ")", 8000, "Link slices");
+    await page.eval("window.__sl = document.getElementById('lk-snk')"); await sleep(1500);
+    assert.equal(await page.eval("window.__sl.isConnected && window.__sl === document.getElementById('lk-snk')"), true, "the Sink slice link survives the poll");
     await page.eval("location.hash = '#charger'");
     await page.until("/Anker Innovations Limited/.test(" + t("chg-info") + ") && /291A:2000/i.test(" + t("chg-info") + ")", 8000, "Charger identity");
     assert.match(await page.eval(t("chg-info")), /8 PDO, PPS, AVS, EPR/);

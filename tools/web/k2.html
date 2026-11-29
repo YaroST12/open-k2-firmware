@@ -310,6 +310,11 @@
 .k-chips { display: flex; gap: 6px; padding: 6px 12px; height: 36px; align-items: center; }
 .k-chip { border: 1px solid var(--k-faint); color: var(--k-dim); font-size: 12px; padding: 1px 6px; white-space: nowrap; }
 .k-chip.k-cau { border-color: var(--k-caution); color: var(--k-caution); }
+.k-vband { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; white-space: nowrap; }
+.k-vband b { font-size: 24px; letter-spacing: .06em; }
+.k-vb-fail { background: var(--k-error); color: var(--k-ink-on-error); }
+.k-vb-pass { background: var(--k-ok-t); color: var(--k-ok); }
+.k-tri { width: 16px; height: 14px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .k-its { display: flex; flex-direction: column; min-width: 0; }
 .k-it { background: var(--k-bg); }
 .k-it .k-nm { }
@@ -512,10 +517,16 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <section class="card k-pan s12" id="c-off" aria-label="Not connected"></section>
   <section class="card k-pan s12" id="c-nw" data-page="nw" aria-label="Not on web yet"></section>
 
-  <div class="k-body k-gw" data-page="home" id="b-home" aria-label="Home"></div>
-  <div class="k-body k-g1" data-page="numbers" id="b-numbers" aria-label="Numbers"></div>
-  <div class="k-body k-g1" data-page="graph" id="b-graph" aria-label="Graph"></div>
-  <div class="k-body k-g1" data-page="link" id="b-link" aria-label="Link"></div>
+  <div class="k-body k-gw" data-page="home" id="b-home" aria-label="Home">
+    <div class="k-stk"><div id="hm-top"></div><section class="k-sec"><div id="hm-trend"></div><div id="hm-win"></div></section></div>
+    <div class="k-stk" id="hm-right"></div>
+  </div>
+  <div class="k-body k-g1" data-page="numbers" id="b-numbers" aria-label="Numbers"><div id="nb-live"></div><div id="nb-acts"></div></div>
+  <div class="k-body k-g1" data-page="graph" id="b-graph" aria-label="Graph"><div id="gr-win"></div><div id="gr-live"></div><div id="gr-acts"></div></div>
+  <div class="k-body k-g1" data-page="link" id="b-link" aria-label="Link">
+    <div class="k-g3"><a class="k-slice" href="#charger" id="lk-chg"></a><a class="k-slice" href="#cable" id="lk-cab"></a><a class="k-slice" href="#sink" id="lk-snk"></a></div>
+    <div class="k-g2" id="lk-low"></div>
+  </div>
 
   <div class="k-body k-g2" data-page="charger" aria-label="Charger">
     <div class="k-stk"><div id="chg-info"></div>
@@ -547,6 +558,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <section class="card k-pan" id="c-cards" data-page="cards" aria-label="Charger results">
     <h2 class="k-h">Charger results <span class="k-sub" id="rc-count"></span></h2>
     <div id="cards"></div>
+  <div id="cd-report"></div>
   </section>
 
   <div class="k-body k-g1" data-page="lines" aria-label="Lines">
@@ -603,6 +615,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec" hidden>
     <h2 class="k-h">PD Spec</h2>
     <div id="sp-body"></div>
+  <div id="sp-result"></div>
   </section>
 
   <div class="k-body k-g2" data-page="sink" aria-label="Sink">
@@ -706,7 +719,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     </div>
   </div>
 
-  <div class="k-body k-gl" data-page="settings" id="b-settings" aria-label="Settings"></div>
+  <div class="k-body k-gl" data-page="settings" id="b-settings" aria-label="Settings"><div class="k-stk" id="set-list"></div><div class="k-stk" id="set-det"></div></div>
 
   <div class="k-body k-g1" data-page="terminal" aria-label="Terminal">
     <section class="k-sec" id="c-term" aria-label="Terminal"><div class="k-shd"><span>k2sh</span><span class="k-shd-r">commands as in k2_remote.py</span></div>
@@ -4348,6 +4361,11 @@ var K2Kit = (function () {
             { label: "Min V", html: none || !s.min_mv ? '<span class="k-dim">none</span>' : unitHtml("v", (s.min_mv / 1000).toFixed(2), "V") },
             { label: "Mean", html: none ? '<span class="k-dim">none</span>' : unitHtml("w", (s.sum_mw / s.n / 1000).toFixed(1), "W") }];
   }
+  // A verdict band (heads a result): fill, a triangle on a fail, the word, then the item. v: pass | fail.
+  function verdictBandHtml(v, word, text) {
+    var fail = v === "fail";
+    return '<div class="k-vband k-vb-' + (fail ? "fail" : "pass") + '" role="status">' + (fail ? '<i class="k-tri"></i>' : "") + "<b>" + esc(word) + "</b><span>" + esc(text) + "</span></div>";
+  }
   // A KvTable whose values may be kit markup (unit colours): rows [{label, value | html}].
   function kvHtml(rows) {
     return '<div class="k-kv k-kv2">' + rows.map(function (r) {
@@ -4369,7 +4387,7 @@ var K2Kit = (function () {
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
-    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
@@ -5779,7 +5797,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
       run: async function () { await refreshPdos(); return "Offers read."; } },
-    energyreset: { arm: false, what: function () { return "clear the energy counter"; },
+    energyreset: { arm: true, what: function () { return "clear the energy counter"; },
       run: async function () { await S.k2.action("energy-reset"); S.timerStart = Date.now(); S.lastEnergy = null; S.sess = K2Kit.sessionNew(); return "Energy counter cleared."; } },
     clearchart: { arm: false, what: function () { return "clear the chart"; },
       run: async function () { S.samples = []; return "Chart cleared."; } },
@@ -5996,10 +6014,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       "><i></i><span>PPS 20 mV, whole window<small>Every 20 mV step of each PPS range (about 770 moves on 3.3-11 V) instead of three 10-step windows; may not fit the 20 min cap beside the other families</small></span></label>";
     h += actions(acell("specstart", "START", running ? "A run is in progress" : mask ? false : "Pick a family"), acell("specstop", "STOP", running ? false : "No run in progress"),
                  acell("specread", "READ RESULT", st && st.blob_len ? false : "No result yet"));
-    h += K2Kit.alertBandHtml(prog);
-    return h + (K.spBlob ? K2Kit.specResultHtml(K.spBlob, P) : "");
+    return h + K2Kit.alertBandHtml(prog);
   }
-  function paintSpec() { setHtml("sp-body", specPanel()); }
+  // The PD Spec result has its own container (#sp-result): the seam for its report view.
+  function paintSpec() { setHtml("sp-body", specPanel()); setHtml("sp-result", S.k2 && K.spBlob ? K2Kit.specResultHtml(K.spBlob, P) : ""); }
   // The K2 holds the START: the charger lists other PDOs than its card's last run. The confirmed START goes past it: say so, then START again.
   async function specListGoOn() {
     K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20);
@@ -6091,7 +6109,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
   var LEVEL_TAILS = { light: "each offered voltage", medium: "what the charger offers", deep: "sweeps, accuracy" };
   var TOOLS = [
     { k: "pdreq", label: "PD Request", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Request", "request, attach, release"] },
-    { k: "pdlimit", label: "PD Limit", nw: true, note: "Cap the power a charger may deliver", info: ["", "", "Tools, 2nd row", ""] },
+    { k: "pdlimit", label: "PD Limit", nw: true, note: "Cap the charger power", info: ["", "", "Tools, 2nd row", ""] },
     { k: "fc", label: "Fast charge", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Fast charge", "detect, engage, scan"] },
     { k: "res", label: "Resistance", href: "#resistance", note: "Needs a load on the port", info: ["charger, cable, load", "cable mohm and grade", "Tools, Resistance", "live reading"] },
     { k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
@@ -6145,23 +6163,24 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     var cells = KK.cellsHtml([{ tag: c && c.inline ? "Contract seen" : "Contract", value: c ? c.text + " " + Math.round(c.mw / 1000) + "W" : "none" },
       { tag: "Energy", value: st ? st.energy_mwh + "mWh " + timerText() : "n/a" }, { tag: "Load R", value: st ? KK.loadText(st.vbus_mv, st.current_ma) : "n/a" }]).replace('class="k-cells"', 'class="k-cells k-fold"');
     var wl = winSamples(S.win);
-    var trend = KK.secHtml("Trend", "Window " + S.win + " min", '<div class="k-trow"><div class="k-trow-l"><small>W</small>' + KK.unitHtml("w", f.w, "W") + "</div><div>" +
-      trendOf(wl, "w", S.win, "w", 112, c ? c.mw / 1000 : null, 5, true) + "</div></div>" + KK.segHtml("win", WINS, String(S.win)));
+    var trend = KK.sectionHeadHtml("Trend", "Window " + S.win + " min") + '<div class="k-trow"><div class="k-trow-l"><small>W</small>' + KK.unitHtml("w", f.w, "W") + "</div><div>" +
+      trendOf(wl, "w", S.win, "w", 112, c ? c.mw / 1000 : null, 5, true) + "</div></div>";
     var right = KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
       { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
       { label: "Source", html: or(sourceName(), "not identified") }, { label: "Cable", html: or(cableText(), "not read") }, { label: "Sink", html: or(sinkText(), "not read") }])) +
       offersSec(c && c.pos) + KK.secHtml("Lines", "fast charge " + (st && st.fc ? st.fc : "n/a"), lineCells(st)) +
       KK.secHtml("Session", "this page", KK.kvHtml(KK.sessionRows(s)));
-    setHtml("b-home", '<div class="k-stk">' + hero + vals + cells + trend + '</div><div class="k-stk">' + right + "</div>");
+    setHtml("hm-top", hero + vals + cells); setHtml("hm-trend", trend); setHtml("hm-win", KK.segHtml("win", WINS, String(S.win))); setHtml("hm-right", right);
   }
   function paintNumbers() {
     var st = S.st, f = KK.stripFields(st), ss = K.session;
-    setHtml("b-numbers", '<div class="k-vals k-big" style="--k-n:1"><div>' + KK.unitHtml("v", f.v, "V") + "</div><div>" + KK.unitHtml("a", f.a, "A") + "</div><div>" +
+    setHtml("nb-live", '<div class="k-vals k-big" style="--k-n:1"><div>' + KK.unitHtml("v", f.v, "V") + "</div><div>" + KK.unitHtml("a", f.a, "A") + "</div><div>" +
       KK.unitHtml("w", f.w, "W") + "</div></div>" + KK.secHtml("Totals", "since the last reset", KK.kvHtml([
         { label: "Energy", html: st ? KK.unitHtml("wh", String(st.energy_mwh), "mWh") : dimHtml("n/a") },
         { label: "Charge", html: ss ? KK.unitHtml("ah", String(ss.mah), "mAh") : dimHtml("n/a") },
         { label: "Load R", html: st ? KK.esc(KK.loadText(st.vbus_mv, st.current_ma)) : dimHtml("n/a") },
-        { label: "Timer", html: dimHtml(timerText()) }])) + actsHtml([acell("energyreset", "RESET ENERGY")]));
+        { label: "Timer", html: dimHtml(timerText()) }])));
+    setHtml("nb-acts", actsHtml([acell("energyreset", "RESET ENERGY")]));
   }
   function paintGraph() {
     var st = S.st, f = KK.stripFields(st), wl = winSamples(S.win), c = curContract(), peak = 0, minv = 0;
@@ -6169,12 +6188,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     function row(tag, val, k, key, minSpan, zero, level) {
       return '<div class="k-trow"><div class="k-trow-l"><small>' + tag + "</small>" + val + "</div><div>" + trendOf(wl, key, S.win, k, 96, level, minSpan, zero) + "</div></div>";
     }
-    setHtml("b-graph", KK.segHtml("win", WINS, String(S.win)) + '<section class="k-sec">' +
+    setHtml("gr-win", KK.segHtml("win", WINS, String(S.win)));
+    setHtml("gr-live", '<section class="k-sec">' +
       row("V", KK.unitHtml("v", f.v, "V"), "v", "v", 1, false, c ? c.mv / 1000 : null) + row("A", KK.unitHtml("a", f.a, "A"), "a", "a", 0.5, true, c ? c.ma / 1000 : null) +
       row("W", KK.unitHtml("w", f.w, "W"), "w", "w", 5, true, c ? c.mw / 1000 : null) + "</section>" +
       KK.secHtml("Window", S.win + " min", KK.kvHtml([{ label: "Peak W", html: wl.length ? KK.unitHtml("w", peak.toFixed(1), "W") : dimHtml("none") },
-        { label: "Min V", html: minv ? KK.unitHtml("v", minv.toFixed(2), "V") : dimHtml("none") }, { label: "Samples", value: String(wl.length) }])) +
-      actsHtml([acell("clearchart", "CLEAR CHART"), acell("energyreset", "RESET ENERGY")]));
+        { label: "Min V", html: minv ? KK.unitHtml("v", minv.toFixed(2), "V") : dimHtml("none") }, { label: "Samples", value: String(wl.length) }])));
+    setHtml("gr-acts", actsHtml([acell("clearchart", "CLEAR CHART"), acell("energyreset", "RESET ENERGY")]));
   }
   function paintLines() {
     var st = S.st, note = st && !("dp_mv" in st) ? "This firmware does not report the analog lines" : st && st.temp_valid && !st.temp_calibrated ? "Board NTC not calibrated: approximate" : "";
@@ -6184,21 +6204,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
         { tag: "VDD", value: S.vdd ? S.vdd.toFixed(2) + "V" : "n/a" }]) + (note ? '<div class="k-hint">' + KK.esc(note) + "</div>" : "")) +
       KK.secHtml("Reference", "", KK.kvHtml([{ label: "VREFINT", html: S.vref ? KK.esc(S.vref + " counts") : dimHtml("n/a") }])));
   }
+  function sliceInner(s) { return KK.sliceHtml(s).replace(/^<a[^>]*>/, "").replace(/<\/a>$/, ""); }   // the anchor stays put: a click never lands on a swapped node
   function paintLink() {
-    var st = S.st, c = curContract(), d = K.ident, e = K.em, m = K.match, p = S.pdos || [], ch = [];
+    var st = S.st, c = curContract(), e = K.em, m = K.match, p = S.pdos || [], ch = [];
     if (p.some(function (x) { return x.max_mv > 20000; })) ch.push({ text: "EPR" });
     if (p.some(function (x) { return x.type === "pps"; })) ch.push({ text: "PPS" });
     if (p.some(function (x) { return x.type === "avs"; })) ch.push({ text: "AVS" });
     var l = S.lease;
-    setHtml("b-link", '<div class="k-g3">' +
-      KK.sliceHtml({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: KK.maxOfferW(p), unit: "W max", none: "no offers", chips: ch }) +
-      KK.sliceHtml({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
-                     k: "a", value: e && e.valid ? String(e.max_current_a) : null, unit: "A e-marked", none: "no e-marker", chips: e && e.valid && e.speed ? [{ text: e.speed }] : [] }) +
-      KK.sliceHtml({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
-                     chips: m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : [] }) +
-      '</div><div class="k-g2">' + KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
+    setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: KK.maxOfferW(p), unit: "W max", none: "no offers", chips: ch }));
+    setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
+                                   k: "a", value: e && e.valid ? String(e.max_current_a) : null, unit: "A e-marked", none: "no e-marker", chips: e && e.valid && e.speed ? [{ text: e.speed }] : [] }));
+    setHtml("lk-snk", sliceInner({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
+                                   chips: m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : [] }));
+    setHtml("lk-low", KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
         { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(p), "none") },
-        { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + offersSec(c && c.pos) + "</div>");
+        { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + offersSec(c && c.pos));
   }
   function paintCharger() {
     var st = S.st, p = S.pdos || [], d = K.ident, c = curContract(), unc = KK.pdo1Bit(p, 27);
@@ -6255,7 +6275,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
     else {
       var t = b.tally, fails = b.checks.filter(function (c) { return c.verdict === "fail"; }).map(function (c) { return { label: c.label, tail: "fail", mark: "none" }; });
       if (b.caps_change) fails.push({ label: "List changed", tail: b.caps_change.why, mark: "none" });
-      h = KK.alertBandHtml({ tone: t.fail ? "error" : "ok", text: (t.fail ? "FAIL" : "PASS") + "  PD Spec " + t.pass + " / " + t.fail + " / " + t.skip }) +
+      h = KK.verdictBandHtml(t.fail ? "fail" : "pass", t.fail ? "FAIL" : "PASS", "PD Spec " + t.pass + " / " + t.fail + " / " + t.skip) +
         KK.sectionHeadHtml("Findings", String(fails.length)) + (fails.length ? KK.itemRowsHtml(fails, { name: "Findings" }) : '<div class="k-hint">No failed checks</div>');
     }
     setHtml("log-find", h);
@@ -6296,7 +6316,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       { k: "boot", label: "Boot info", tail: S.ping ? S.ping.version : "n/a", href: "#k2" },
       { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
       { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
-      { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? S.lease.left_s + " s left" : "off" : "n/a" }];
+      { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
   }
   function paintSettings() {
     var rows = settingRows(), cur = rows.filter(function (r) { return r.k === S.setFocus; })[0] || rows[0], w = K.power, st = S.st, det;
@@ -6322,9 +6342,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
       det = KK.secHtml("Page lease", "dead-man", KK.kvHtml([{ label: "State", html: l ? l.armed ? "armed" : dimHtml("off") : dimHtml("n/a") },
         { label: "Left", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("n/a") }, { label: "Ended", html: or(l && l.ended !== "none" ? l.ended : null, "none") }]));
     }
-    setHtml("b-settings", '<div class="k-stk">' + KK.itemRowsHtml(rows.filter(function (r) { return !r.web; }).map(toRow), { name: "K2 settings" }) +
-      KK.sectionHeadHtml("Web only", "") + KK.itemRowsHtml(rows.filter(function (r) { return r.web; }).map(toRow), { name: "Web settings" }) + "</div>" +
-      '<div class="k-stk">' + det + "</div>");
+    setHtml("set-list", KK.itemRowsHtml(rows.filter(function (r) { return !r.web; }).map(toRow), { name: "K2 settings" }) +
+      KK.sectionHeadHtml("Web only", "") + KK.itemRowsHtml(rows.filter(function (r) { return r.web; }).map(toRow), { name: "Web settings" }));
+    setHtml("set-det", det);
   }
   var SET_NOTES = { display: "Brightness, dim and off timers", level: "Tests each advertised voltage", sweep: "How far sweeps go", poll: "How often this page asks",
                     log: "The firmware log in the Log page", lease: "The K2 goes back to 5 V when the page stops asking" };

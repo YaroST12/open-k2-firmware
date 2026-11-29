@@ -298,6 +298,11 @@
 .k-chips { display: flex; gap: 6px; padding: 6px 12px; height: 36px; align-items: center; }
 .k-chip { border: 1px solid var(--k-faint); color: var(--k-dim); font-size: 12px; padding: 1px 6px; white-space: nowrap; }
 .k-chip.k-cau { border-color: var(--k-caution); color: var(--k-caution); }
+.k-vband { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; white-space: nowrap; }
+.k-vband b { font-size: 24px; letter-spacing: .06em; }
+.k-vb-fail { background: var(--k-error); color: var(--k-ink-on-error); }
+.k-vb-pass { background: var(--k-ok-t); color: var(--k-ok); }
+.k-tri { width: 16px; height: 14px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .k-its { display: flex; flex-direction: column; min-width: 0; }
 .k-it { background: var(--k-bg); }
 .k-it .k-nm { }
