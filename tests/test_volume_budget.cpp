@@ -3,7 +3,7 @@
 // Volume budget (docs/ARCHITECTURE.md "Volume budget"): what every store of the littlefs volume costs at its cap, and what
 // the debug ring beside it holds. Each littlefs store is filled alone on a large RAM disk (so none runs out) and must stay
 // within its row of the table below, the same numbers as the document: a store that grows goes red here first. Then every
-// store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 105 blocks), in the order the device fills it,
+// store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 89 blocks), in the order the device fills it,
 // and the journal of the largest plan must still fit. The cables and report cards are packed stores
 // (k2/core/packstore.hpp), filled through their own classes; the Black Box lives in the debug ring (k2/core/ringlog.hpp).
 //
@@ -187,7 +187,7 @@ const Row kRows[] = {
     {"/ps results (8 x 1376 B + 1 in flight)", fill_psr, 11, true},
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
-    {"/rc (64 cards, packed)", fill_rc, 18},
+    {"/rc (64 cards, packed, each with its list sidecar)", fill_rc, 19},
     {"/jr (largest plan)", fill_journal, 7},
 };
 constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};
@@ -282,12 +282,20 @@ rc::Card card(std::uint32_t fp, unsigned variant) {
     c.id.fp = fp; c.fw = 0xABCD; c.uptime_s = fp;
     for (unsigned g = 0; g < 6; ++g) c.group[g] = {rc::GV::Pass, std::uint16_t(9000 + 1000 * ((g + variant) % 4)), 0, 0};
     rc::set_name(c, "Budget charger");
+    // the worst-case list sidecar (every PDO slot used) beside each card: its own key in the same packed files
+    static rc::ListTag tag = [] {
+        rc::ListTag t;
+        t.n = std::uint8_t(pd::kMaxPdos); t.w = 240;
+        for (unsigned i = 0; i < pd::kMaxPdos; ++i) t.pdo[i] = 0x01000000u | (i * 0x3333u);
+        return t;
+    }();
+    c.id.sid = fp | 0x10000u; c.id.list = &tag;
     return c;
 }
 
 // The card store (/rc, k2/chargertest/report_card_store.hpp): kMaxCards cards, then 400 re-tests of random cards with new
 // results (the steady state of a used device). Every card stays listed, the files take about one block per four cards,
-// and no save holds the main loop much past 250 ms (cost model of tests/ramdisk.hpp).
+// and no save holds the main loop past 500 ms (cost model of tests/ramdisk.hpp; a first save of a charger is two writes).
 std::array<std::uint8_t, rc::kWork> g_card_work;
 std::span<std::uint8_t> card_work() { return g_card_work; }
 void test_card_store_budget() {
@@ -313,7 +321,7 @@ void test_card_store_budget() {
     const std::uint32_t blocks = s.db().blocks();
     std::printf("[budget] card store: %u cards in %u blocks, worst save %.0f ms\n", unsigned(s.count()), unsigned(blocks), worst);
     CHECK_EQ(blocks <= (rc::kMaxCards * (rc::kRecBytes + packstore::kOverhead) + packstore::kFileMax - 1) / packstore::kFileMax + 4, 1);
-    CHECK_EQ(worst < 300.0, 1);
+    CHECK_EQ(worst < 500.0, 1);   // a charger's first save writes its card, then its list sidecar: two file writes (240 ms before the sidecar)
 }
 
 // The Black Box ring: captures of a typical size (two to a sector) fill more than the 32 a boot lists; incompressible ones
