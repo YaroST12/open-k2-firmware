@@ -44,7 +44,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
 
 | state | PLUS / MINUS | OK | short Back | long Back |
 |---|---|---|---|---|
-| Ring view (the page is shown, the masthead carries its 4-char name) | previous / next page, wrapping | enter the page (Lines and Numbers only look: no entry) | Home | the page chosen in Settings > Long Back |
+| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Lines and Numbers only look: no entry) | Home | the page chosen in Settings > Long Back |
 | Entered (the page's own rows and actions) | scroll the rows (or step Charger / Cable / Sink slice on Link) | the focused slice / row's action | up one level; at the top level back to the ring view | the ring view on the same page |
 
 - Boot lands on Home in the ring view. `Ui::goto_page`, the remote `page N`, `open_connection`, `open_place` and a started
@@ -89,8 +89,8 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
   `RowList` paints as if nothing were selected and keeps the selection and window; entering lights the remembered row again.
   Entering or leaving repaints the focused row and the rows below it (they move by the 14 px the open row gives back), never
   the rows above.
-- Ring vs entered is visible: the masthead (slot 0 of the opposite rail) shows the page's own 4-character rail name (`LINK`, `TOOL`)
-  in the ring view, and the place's name (`LINK`, `CHRG`, `CABL`, `DEV`, `TOOL`) when entered. Session flag `RingView` (bit 6)
+- Ring vs entered is visible: the masthead (slot 0 of the opposite rail) shows the page's own rail name (`LINK`, `TOOLS`)
+  in the ring view, and the place's name (`LINK`, `CHARGER`, `CABLE`, `SINK`, `TOOLS`) when entered. Session flag `RingView` (bit 6)
   is reported by GET_STATE (`ring_view`).
 - Remote page names: `page N` is 0..6 for Home, Detail, ChargerTest, Lines, Settings, Graphs, Ripple; a showing submenu is 7 + its
   `Menu` index (`Menu::Tools` = index 20 -> page 27, `"tools/tools"`). Menu page names keep the `tools/` prefix.
@@ -203,8 +203,10 @@ There is no permanent horizontal TopBar or Footer. Page names, wizard dots and l
 The rail stays physically anchored to the K2 bezel in every rotation: title (54 px) at the female-port end, then three telemetry
 cells (62 px each) toward the male-plug end, and the PC-link icon at the male-plug corner of the last cell (`kOppSlotLen`,
 `opp_slot_rect`, `rail_text_dir`). Flipping 180 degrees never swaps which physical end holds the title or icon, while horizontal
-cells still read left-to-right. A title is at most
-4 characters (`rail::Title`, `include/k2/ui/rail_title.hpp`: consteval, a compile-time width check, unique names). Icons
+cells still read left-to-right. A masthead is the page's own name, the row or page you came from, upper case, shortened only when it
+does not fit: at most 8 characters, 5 with three step dots (`rail::Title`, `include/k2/ui/rail_title.hpp`: consteval, a compile-time
+width check, unique names; the Charger results cards and the Charger results rail say `RESULTS`, the cable read says `CABLE`).
+Shortened: `FAST CHG`, `PD REQ`, `RESIST`, `BLK BOX`, `STRESS` (PD Stress), `PROBE` (Loop probe), `SYSTEM` (System state), `HOME BOX`, `AUTOROT`. Icons
 (`Icon`, 12x12) are always drawn at native pixel scale; a landscape viewport stretches fills around them, never the bitmap. Pills
 (chips, unit badges, the toast: `draw_pill_box`), verdict marks and leader dots too: native size from their mapped origin, the
 toast centred.

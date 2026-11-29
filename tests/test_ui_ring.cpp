@@ -104,15 +104,15 @@ int main() {
     CHECK(target(Pos::Log).menu == Menu::Diagnosis && target(Pos::Battery).menu == Menu::Battery);
     CHECK(target(Pos::K2).menu == Menu::Count && target(Pos::K2).page == Page::Settings);
 
-    // The masthead is the page's own rail name: non-empty, at most 4 characters, one per position.
+    // The masthead is the page's own rail name: non-empty, at most 8 characters, one per position.
     for (int i = 0; i < kCount; ++i) {
         const std::string_view m = mast_name(static_cast<Pos>(i));
-        CHECK(!m.empty() && m.size() <= 4);
+        CHECK(!m.empty() && m.size() <= 8);
         for (int j = i + 1; j < kCount; ++j) CHECK(m != std::string_view(mast_name(static_cast<Pos>(j))));
     }
-    CHECK(std::string_view(mast_name(Pos::Graph)) == "GRPH");
+    CHECK(std::string_view(mast_name(Pos::Graph)) == "GRAPHS");
     CHECK(std::string_view(mast_name(Pos::Link)) == "LINK");
-    CHECK(std::string_view(mast_name(Pos::Tools)) == "TOOL");
+    CHECK(std::string_view(mast_name(Pos::Tools)) == "TOOLS");
 
     // The persisted long-back target: out of range falls back to Home.
     CHECK(sanitize_target(0) == Pos::Home && sanitize_target(9) == Pos::K2);
