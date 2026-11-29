@@ -65,6 +65,7 @@ bool Store::list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const
     ensure();
     const int i = by_no(card_no);
     if (i < 0 || idx_[unsigned(i)].sid == 0 || idx_[unsigned(i)].staged) return false;
+    if (tag_pending_ && tag_no_ == card_no) { sid = tag_sid_; t = tag_; return true; }   // staged, not written yet
     std::size_t n = 0;
     std::uint32_t fp = 0;
     return db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
@@ -234,6 +235,7 @@ Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t ch
 
 Err Store::rename(std::uint16_t card_no, std::string_view name) {
     if (!valid_name(name)) return Err::Invalid;
+    flush_tag();
     ensure();
     const int i = by_no(card_no);
     if (i < 0) return Err::NotFound;
@@ -278,18 +280,11 @@ Err Store::set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
 }
 
 Err Store::remove(std::uint16_t card_no) {
+    flush_tag();
     ensure();
     const int i = by_no(card_no);
     if (i < 0) return Err::NotFound;
-    const std::uint32_t sid = idx_[unsigned(i)].sid;
-    Err r = drop_entry(unsigned(i));
-    while (r == Err::Ok && sid != 0) {   // the lists of one charger are one card: the whole group goes
-        unsigned j = 0;
-        while (j < n_ && idx_[j].sid != sid) ++j;
-        if (j >= n_) break;
-        r = drop_entry(j);
-    }
-    return r;
+    return drop_entry(unsigned(i));   // this list only; the charger goes with its last list
 }
 
 Err Store::drop_entry(unsigned i) {
@@ -308,6 +303,7 @@ Err Store::drop_entry(unsigned i) {
         const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work());
         if (ec != packstore::Err::Ok && ec != packstore::Err::NotFound) return err_of(ec);
     }
+    if (e.card_no == tag_no_) tag_pending_ = false;
     idx_[i] = idx_[--n_];
     if (e.card_no == last_spec_no_) valid_ = false;   // the next newest section is found again
     return Err::Ok;
@@ -315,6 +311,7 @@ Err Store::drop_entry(unsigned i) {
 
 Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
+    flush_tag();
     ensure();
     int i = find_entry(seed.id);
     std::uint16_t no;
@@ -446,6 +443,9 @@ void Store::set_tag(const Identity& id) {
     if (id.sid != 0 && id.list != nullptr) { tag_sid_ = id.sid; tag_ = *id.list; }
 }
 
+// The run's tag is staged, not written: the entry is tagged in the index now (the next START's comparison and the lists see it at once),
+// the sidecar record and the group cap follow in flush_tag() from the idle poll. The card file is the only write of the save; a power
+// cut before the flush leaves a card without its tag, an untagged lead the next run of its list adopts.
 Err Store::apply_tag(std::uint16_t no) {
     if (tag_sid_ == 0 || tag_no_ != no) return Err::Ok;
     const int i = by_no(no);
@@ -453,11 +453,29 @@ Err Store::apply_tag(std::uint16_t no) {
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t lh = list_hash(tag_);
     if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w)) {
-        std::array<std::uint8_t, kSideMax> b;
-        const std::size_t n = side_encode(e.fp, tag_sid_, tag_, b);
-        if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), std::span<const std::uint8_t>(b.data(), n), pack_work()); pe != packstore::Err::Ok) return err_of(pe);
         e.sid = tag_sid_; e.lh = lh; e.w = tag_.w; e.cls = tag_.cls;
+        tag_pending_ = true;
+    } else if (group_size(tag_sid_) > kMaxLists) {
+        tag_pending_ = true;   // an earlier cut left the cap undone
     }
+    return Err::Ok;
+}
+
+Err Store::flush_tag() {
+    if (!tag_pending_) return Err::Ok;
+    tag_pending_ = false;
+    ensure();
+    const int i = by_no(tag_no_);
+    if (i < 0 || tag_sid_ == 0) return Err::Ok;
+    Ent& e = idx_[unsigned(i)];
+    const std::uint16_t no = tag_no_;
+    std::array<std::uint8_t, kSideMax> b;
+    const std::size_t n = side_encode(e.fp, tag_sid_, tag_, b);
+    if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), std::span<const std::uint8_t>(b.data(), n), pack_work()); pe != packstore::Err::Ok) {
+        e.sid = 0;   // not on flash: the entry stays an untagged card
+        return err_of(pe);
+    }
+    e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls;
     // At most kMaxLists lists: the oldest of the others goes, never the lead and never the one just saved.
     while (group_size(tag_sid_) > kMaxLists) {
         const int lead = rep_of(tag_sid_);
@@ -599,6 +617,7 @@ void Store::ensure() const {
 [[gnu::noinline]] std::size_t Store::prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
     had = false;
     if (c.id.fp == 0) return 0;
+    flush_tag();   // the last run's tag first: tag_ is about to name this run
     ensure();
     const int i = find_entry(c.id);
     set_tag(c.id);

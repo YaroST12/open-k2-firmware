@@ -295,7 +295,7 @@ rc::Card card(std::uint32_t fp, unsigned variant) {
 
 // The card store (/rc, k2/chargertest/report_card_store.hpp): kMaxCards cards, then 400 re-tests of random cards with new
 // results (the steady state of a used device). Every card stays listed, the files take about one block per four cards,
-// and no save holds the main loop past 500 ms (cost model of tests/ramdisk.hpp; a first save of a charger is two writes).
+// and no write holds the main loop past 350 ms (cost model of tests/ramdisk.hpp): a save is the card file, its list tag is a write of its own from the idle poll.
 std::array<std::uint8_t, rc::kWork> g_card_work;
 std::span<std::uint8_t> card_work() { return g_card_work; }
 void test_card_store_budget() {
@@ -308,20 +308,24 @@ void test_card_store_budget() {
     std::vector<std::uint32_t> fps;
     for (unsigned i = 0; i < rc::kMaxCards; ++i) fps.push_back(rng() | 1u);
     unsigned refused = 0;
-    double worst = 0;
+    double worst = 0, worst_tag = 0;
     const auto put = [&](rc::Card& c) {
         disk.reset_counters();
         if (s.put(c) != rc::Err::Ok) ++refused;
         worst = std::max(worst, disk.cost_ms());
+        disk.reset_counters();   // the idle poll: the tag's sidecar and the group cap
+        if (s.flush_tag() != rc::Err::Ok) ++refused;
+        worst_tag = std::max(worst_tag, disk.cost_ms());
     };
     for (unsigned i = 0; i < rc::kMaxCards; ++i) { rc::Card c = card(fps[i], 0); put(c); }
     for (unsigned k = 1; k <= 400; ++k) { rc::Card c = card(fps[rng() % fps.size()], k); put(c); }
     CHECK_EQ(refused, 0u);
     CHECK_EQ(s.count(), std::size_t(rc::kMaxCards));
     const std::uint32_t blocks = s.db().blocks();
-    std::printf("[budget] card store: %u cards in %u blocks, worst save %.0f ms\n", unsigned(s.count()), unsigned(blocks), worst);
+    std::printf("[budget] card store: %u cards in %u blocks, worst save %.0f ms, worst tag write %.0f ms\n", unsigned(s.count()), unsigned(blocks), worst, worst_tag);
     CHECK_EQ(blocks <= (rc::kMaxCards * (rc::kRecBytes + packstore::kOverhead) + packstore::kFileMax - 1) / packstore::kFileMax + 4, 1);
-    CHECK_EQ(worst < 500.0, 1);   // a charger's first save writes its card, then its list sidecar: two file writes (240 ms before the sidecar)
+    CHECK_EQ(worst < 350.0, 1);   // one file write, a little over the old 300 ms: every card now carries its worst-case list sidecar in the same files
+    CHECK_EQ(worst_tag < 300.0, 1);
 }
 
 // The Black Box ring: captures of a typical size (two to a sector) fill more than the 32 a boot lists; incompressible ones

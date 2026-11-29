@@ -51,6 +51,12 @@ void poll(bool may_write) {
     if (!may_write || !g_ready) return;
     if (g_full && !fs::instance().keeps_floor()) return;
     K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
+    if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
+        const Err t = g_store.flush_tag();
+        K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
+        if (t == Err::Ok) ++g_gen;
+        return;
+    }
     if (!g_store.staged()) { g_full = false; return; }
     const Err e = g_store.merge();
     g_full = e == Err::Full;

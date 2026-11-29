@@ -25,7 +25,8 @@
 // One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
 // PDO list and cable class, up to kMaxLists, each with a sidecar record card_no | kSideKeyBit (the id, the list, the cable class). The
 // entries of one sid are a group: numbers() and list() show the group once, by its representative (the list with the most power), and
-// order it by the group's newest save; get() and find() stay per entry; remove() and rename() take the whole group. A card without a
+// order it by the group's newest save; get() and find() stay per entry; rename() takes the whole group, remove() one list (the charger goes with its last).
+// The sidecar of a save is written later (flush_tag, from the idle poll): the index tags the entry at once. A card without a
 // sidecar (older builds, a power cut between the card and its sidecar) is a group of one; the next run of its list adopts it.
 #pragma once
 #include <array>
@@ -127,7 +128,7 @@ public:
     // Fills the charger VID/PID of a card saved without one (backfill from logs); Invalid when the card already has one
     // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
     Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);
-    Err remove(std::uint16_t card_no);
+    Err remove(std::uint16_t card_no);   // this entry (one list) only
     // A ring record of an older build (stamp, framed card, Deep block) as card `card_no`, skipped when the database holds
     // that number already (a move cut short). Records are packed into whole new files (one write per file, not per card);
     // adopt_end() writes the last one. Nothing else may run on the store between the first adopt() and adopt_end().
@@ -157,6 +158,7 @@ private:
     ListTag tag_;
     std::uint32_t tag_sid_ = 0;
     std::uint16_t tag_no_ = 0;
+    bool tag_pending_ = false;   // the staged tag's sidecar and group cap are not written yet (flush_tag)
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
@@ -176,6 +178,12 @@ private:
     void set_tag(const Identity& id);
     // The run's sidecar for card `no` (kept in tag_), the entry's index fields, then the group cap. Ok when there is no list to tag.
     Err apply_tag(std::uint16_t no);
+public:
+    // Writes the staged tag's sidecar record and trims the group to kMaxLists: one flash write, called from the idle poll (and first
+    // thing by the writes that would replace the tag). Ok when nothing is staged.
+    Err flush_tag();
+    bool tag_pending() const { return tag_pending_; }
+private:
     // Entry i out of the database (card, steps, section, sidecar) and the index.
     Err drop_entry(unsigned i);
     Err rename_one(std::uint16_t card_no, std::string_view name);

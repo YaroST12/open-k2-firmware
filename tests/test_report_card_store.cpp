@@ -1122,7 +1122,9 @@ static void test_lists_of_one_charger_are_one_card() {
     std::array<std::uint16_t, 4> gn;
     CHECK_EQ(s.group(3, gn), 3u);
     CHECK_EQ(gn[0], 3); CHECK_EQ(gn[1], 2); CHECK_EQ(gn[2], 1);   // newest first
-    // it all survives a reboot
+    // it all survives a reboot (the idle poll's flush of the last tag)
+    CHECK_EQ(s.tag_pending(), 1);
+    CHECK_EQ(int(s.flush_tag()), 0); CHECK_EQ(s.tag_pending(), 0);
     v.reboot();
     CHECK_EQ(nums(v.s.operator*()).size(), 1u); CHECK_EQ(alln(*v.s).size(), 3u);
     std::uint32_t sid = 0; rc::ListTag t;
@@ -1156,9 +1158,11 @@ static void test_fourth_list_drops_the_oldest_but_not_the_lead() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45), c3 = lt(30), d = lt(20);
     rc::Card ca = tcard(5, a, 0x100), cb = tcard(5, b, 0x200), cc = tcard(5, c3, 0x300), cd = tcard(5, d, 0x400);
-    s.put(ca); s.put(cb); s.put(cc);
+    s.put(ca); s.put(cb); s.put(cc); s.flush_tag();
     CHECK_EQ(side_keys(s), 3u);
     CHECK_EQ(int(s.put(cd)), 0);
+    CHECK_EQ(alln(s).size(), 4u);                // the cap waits for the flush
+    CHECK_EQ(int(s.flush_tag()), 0);
     CHECK_EQ(alln(s).size(), 3u); CHECK_EQ(side_keys(s), 3u);
     rc::Card g;
     CHECK_EQ(s.get(ca.card_no, g), 1);         // the lead is the oldest and stays
@@ -1193,7 +1197,7 @@ static void test_a_card_without_a_sidecar_is_a_card_of_its_own() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45);
     rc::Card ca = tcard(4, a, 0x100), cb = tcard(4, b, 0x200);
-    s.put(ca); s.put(cb);
+    s.put(ca); s.put(cb); s.flush_tag();
     CHECK_EQ(nums(s).size(), 1u);
     CHECK_EQ(int(s.db().remove(std::uint16_t(cb.card_no | rc::kSideKeyBit), work().first(packstore::kWork))), 0);
     v.reboot();
@@ -1222,7 +1226,7 @@ static void test_a_sidecar_left_by_a_cut_never_tags_another_card() {
     CHECK_EQ(nums(*v.s).size(), 2u);
 }
 
-static void test_remove_and_rename_take_the_whole_group() {
+static void test_rename_takes_the_whole_group_remove_one_list() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45);
     rc::Card ca = tcard(6, a, 0x100), cb = tcard(6, b, 0x200), other = card(0x700);
@@ -1234,12 +1238,19 @@ static void test_remove_and_rename_take_the_whole_group() {
     const auto c3 = lt(30);
     rc::Card cc = tcard(6, c3, 0x300); s.put(cc);
     CHECK_EQ(s.get(cc.card_no, g), 1); CHECK_STR(g.name, "Bench brick");
+    s.flush_tag();
     CHECK_EQ(side_keys(s), 3u);
-    CHECK_EQ(int(s.remove(cb.card_no)), 0);        // any entry: the group goes
-    CHECK_EQ(alln(s).size(), 1u); CHECK_EQ(side_keys(s), 0u);
-    CHECK_EQ(s.get(other.card_no, g), 1);
+    CHECK_EQ(int(s.remove(cb.card_no)), 0);        // one list: its card and sidecar, the charger stays
+    CHECK_EQ(alln(s).size(), 3u); CHECK_EQ(side_keys(s), 2u); CHECK_EQ(nums(s).size(), 2u);
+    CHECK_EQ(s.get(cb.card_no, g), 0); CHECK_EQ(s.get(ca.card_no, g), 1); CHECK_EQ(s.get(cc.card_no, g), 1);
+    CHECK_EQ(int(s.remove(ca.card_no)), 0);        // the lead goes: the next list leads
+    CHECK_EQ(nums(s).size(), 2u); CHECK_COND(nums(s)[0] == cc.card_no || nums(s)[1] == cc.card_no);
     v.reboot();
+    CHECK_EQ(alln(*v.s).size(), 2u); CHECK_EQ(side_keys(*v.s), 1u);
+    CHECK_EQ(int(v.s->remove(cc.card_no)), 0);     // the last list: the charger is gone
     CHECK_EQ(alln(*v.s).size(), 1u); CHECK_EQ(side_keys(*v.s), 0u);
+    CHECK_EQ(v.s->get(other.card_no, g), 1);
+    CHECK_EQ(int(v.s->remove(999)), int(rc::Err::NotFound));
 }
 
 static void test_the_group_moves_up_with_its_newest_save() {
@@ -1303,7 +1314,7 @@ static void test_staged_list_is_tagged_when_it_merges() {
     CHECK_EQ(int(s.stage(cb, prev, had)), 0);
     CHECK_EQ(s.staged(), 1); CHECK_EQ(side_keys(s), 1u);   // the run file only: no database write yet
     CHECK_EQ(int(s.merge()), 0);
-    CHECK_EQ(side_keys(s), 2u); CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(alln(s).size(), 2u);
+    CHECK_EQ(side_keys(s), 1u); CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(int(s.flush_tag()), 0); CHECK_EQ(side_keys(s), 2u); CHECK_EQ(alln(s).size(), 2u);
     v.reboot();
     CHECK_EQ(nums(*v.s).size(), 1u);
     // a cut between the staged card and its merge leaves an untagged card; its list adopts it on the next run
@@ -1314,6 +1325,35 @@ static void test_staged_list_is_tagged_when_it_merges() {
     CHECK_EQ(alln(*v.s).size(), 3u); CHECK_EQ(nums(*v.s).size(), 2u);
     rc::Card cc2 = tcard(1, lt(30), 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
     CHECK_EQ(cc2.card_no, cc.card_no); CHECK_EQ(nums(*v.s).size(), 1u);
+}
+
+// A save writes its card file only; the sidecar follows from the idle poll. Meanwhile the index and the lists already see the tag, and a
+// cut between the two leaves an untagged lead that the next run of its list adopts.
+static void test_the_tag_is_written_later() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ca = tcard(4, a, 0x100), cb = tcard(4, b, 0x200);
+    CHECK_EQ(int(s.put(ca)), 0); CHECK_EQ(s.tag_pending(), 1);
+    CHECK_EQ(side_keys(s), 0u);                        // card only
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(s.list_of(ca.card_no, sid, t), 1); CHECK_EQ(sid, 4u); CHECK_EQ(t.same_list(a), 1);   // served from the staged tag
+    CHECK_EQ(s.last_list(4, rc::kClsPlain, t), 1); CHECK_EQ(t.w, 65);
+    CHECK_EQ(int(s.flush_tag()), 0); CHECK_EQ(s.tag_pending(), 0); CHECK_EQ(side_keys(s), 1u);
+    CHECK_EQ(int(s.flush_tag()), 0); CHECK_EQ(side_keys(s), 1u);   // nothing staged: no write
+    // the next save flushes the earlier tag first
+    CHECK_EQ(int(s.put(cb)), 0); CHECK_EQ(side_keys(s), 1u);
+    rc::Card cc = tcard(4, lt(30), 0x300);
+    CHECK_EQ(int(s.put(cc)), 0); CHECK_EQ(side_keys(s), 2u);       // cb's tag went with cc's save
+    // power fails before cc's tag: an untagged card, not a lost charger
+    v.reboot();
+    CHECK_EQ(alln(*v.s).size(), 3u); CHECK_EQ(nums(*v.s).size(), 2u);
+    CHECK_EQ(v.s->list_of(cc.card_no, sid, t), 0);
+    rc::Card cc2 = tcard(4, lt(30), 0x300); CHECK_EQ(int(v.s->put(cc2)), 0);
+    CHECK_EQ(cc2.card_no, cc.card_no); CHECK_EQ(int(v.s->flush_tag()), 0);
+    CHECK_EQ(nums(*v.s).size(), 1u); CHECK_EQ(side_keys(*v.s), 3u);
+    // a pending tag is dropped with its card
+    rc::Card cd = tcard(5, lt(20), 0x400); CHECK_EQ(int(v.s->put(cd)), 0);
+    CHECK_EQ(int(v.s->remove(cd.card_no)), 0); CHECK_EQ(v.s->tag_pending(), 0); CHECK_EQ(side_keys(*v.s), 3u);
 }
 
 static void test_cap_eviction_takes_the_sidecar() {
@@ -1388,7 +1428,8 @@ int main() {
     test_older_cards_are_adopted_not_doubled();
     test_a_card_without_a_sidecar_is_a_card_of_its_own();
     test_a_sidecar_left_by_a_cut_never_tags_another_card();
-    test_remove_and_rename_take_the_whole_group();
+    test_rename_takes_the_whole_group_remove_one_list();
+    test_the_tag_is_written_later();
     test_the_group_moves_up_with_its_newest_save();
     test_the_row_wears_the_leads_name();
     test_spec_sections_follow_their_list();
