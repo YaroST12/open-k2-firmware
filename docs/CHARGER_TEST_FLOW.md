@@ -349,7 +349,7 @@ The UFCS current words: `test_charger_test` (`test_ufcs_steps_carry_their_mode`)
 
 ## Repeated runs (report card format 7)
 
-A charger has one card (`/cards/<fp>.card`, the newest run). When a finished run gives the same results as the stored card, no
+A charger has one card (`/cards/<fp>.card`, the newest run) per PDO list: a charger whose list changed (another device took power on the other port) keeps up to 3 entries under one stable id (`report_card::ListTag` sidecar `card_no|0xC000`; see ROADMAP "One charger, several PDO lists"), each tagged with the clamped list and cable class it saw, and START warns (stage `ListWarn`) when the live list differs from the card's last one. When a finished run gives the same results as the stored card, no
 second copy is written: the store folds the run into the stored card (`report_card::same_results`, `fold_repeat`, applied in
 `Store::put`). The card keeps its rows and the boot / uptime of the run that was stored first; `runs` goes up (the charger was
 tested again), and a repeat block records how often and when:
