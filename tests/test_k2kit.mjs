@@ -646,6 +646,109 @@ test("fcStepLevel: walks the offered levels and stops at both ends", () => {
   assert.equal(K.fcStepLevel(offer, 7777, -1), 5000);
 });
 
+// ---- page bodies and models (lab runs/ui-web-mirror) ------------------------------------------------------------------------
+const PD8 = [
+  { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000, raw: (1 << 27) | (1 << 23) | 0x0001912C },
+  { type: "fixed", min_mv: 20000, max_mv: 20000, max_ma: 5000, max_mw: 100000, raw: 0 },
+  { type: "pps", min_mv: 3300, max_mv: 21000, max_ma: 5000, max_mw: 105000, raw: 0 },
+  { type: "avs", min_mv: 15000, max_mv: 28000, max_ma: 5000, max_mw: 140000, raw: 0 },
+  { type: "fixed", min_mv: 28000, max_mv: 28000, max_ma: 5000, max_mw: 140000, raw: 0 }
+];
+test("pdo labels follow the device's compact levels; EPR above 20 V", () => {
+  assert.deepEqual(PD8.map(K.pdoLabel), ["Fixed 5V 3A", "Fixed 20V 5A", "PPS 3.3-21V 5A", "EPR AVS 15-28V", "EPR Fixed 28V 5A"]);
+  assert.equal(K.pdoLabel({ type: "avs", min_mv: 9000, max_mv: 20000, max_ma: 3000 }), "AVS 9-20V");
+  assert.equal(K.lvl(9250), "9.25"); assert.equal(K.lvl(20000), "20");
+});
+test("offers: watts tail, the contract's PDO is the solid square; summaries from the list", () => {
+  const r = K.offerRows(PD8, 2);
+  assert.deepEqual(r[1], { label: "Fixed 20V 5A", tail: "100W", mark: "solid" });
+  assert.equal(r[0].mark, "");
+  assert.deepEqual(K.offerRows(null, 1), []);
+  assert.equal(K.maxOffer(PD8), "EPR AVS 15-28V 140W");
+  assert.equal(K.maxOffer([]), null);
+  assert.equal(K.maxOfferW(PD8), 140);
+  assert.equal(K.capsText(PD8), "5 PDO, PPS, AVS, EPR");
+  assert.equal(K.capsText([PD8[0]]), "1 PDO");
+  assert.equal(K.capsText([]), null);
+});
+test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
+  assert.equal(K.pdo1Bit(PD8, 27), true);
+  assert.equal(K.pdo1Bit([PD8[1]], 27), false);
+  assert.equal(K.pdo1Bit([PD8[2]], 27), null, "PDO 1 must be fixed");
+  assert.equal(K.pdo1Bit([], 27), null);
+  assert.equal(K.eprText(PD8), "yes 140W");
+  assert.equal(K.eprText([PD8[0]]), "capable");
+  assert.equal(K.eprText([PD8[1]]), "no");
+  assert.equal(K.eprText([]), null);
+});
+test("contract: the held request, else the one seen inline, else none", () => {
+  assert.equal(K.contractOf(null), null);
+  assert.equal(K.contractOf({ held: false, mv: 0, observed: false }), null);
+  assert.deepEqual(K.contractOf({ held: true, mv: 20000, ma: 5000, pos: 2, observed: false }), { mv: 20000, ma: 5000, mw: 100000, pos: 2, inline: false, text: "20V 5A" });
+  const c = K.contractOf({ held: false, mv: 0, observed: true, obs_mv: 9000, obs_ma: 3000, obs_pos: 2 });
+  assert.equal(c.text, "9V 3A"); assert.equal(c.inline, true); assert.equal(c.pos, 2);
+});
+test("contract fill: 125 % track, caution from 90 %, error over 100 %, nothing without a contract", () => {
+  const c = K.contractOf({ held: true, mv: 20000, ma: 5000, pos: 2 });
+  const f = K.contractFill(62000, c);
+  assert.equal(f.pct, 62); assert.equal(f.tick, 80); assert.equal(f.tone, ""); assert.ok(Math.abs(f.fill - 49.6) < 1e-9);
+  assert.match(f.text, /^62% of the 20V 5A contract\. Tick = contract power$/);
+  assert.equal(K.contractFill(-90000, c).tone, "caution", "a magnitude: direction never matters");
+  const o = K.contractFill(130000, c);
+  assert.equal(o.tone, "error"); assert.equal(o.fill, 100); assert.match(o.text, /over it/);
+  assert.equal(K.contractFill(1000, null), null);
+  assert.equal(K.contractFill(1000, { mw: 0, ma: 0 }), null);
+});
+test("load resistance: open under 20 mA, ohms from V and A", () => {
+  assert.equal(K.loadText(20000, 5000), "4.00 ohm");
+  assert.equal(K.loadText(20000, -5000), "4.00 ohm");
+  assert.equal(K.loadText(5000, 10), "open");
+  assert.equal(K.loadText(0, 0), "open");
+  assert.equal(K.loadText(20000, 100), "200 ohm");
+});
+test("session stats: peak, mean, lowest VBUS while up; none before a sample", () => {
+  assert.match(K.sessionRows(K.sessionNew()).map((r) => r.html).join(""), /none/);
+  const s = K.sessionNew();
+  [{ power_mw: 100000, vbus_mv: 20010 }, { power_mw: -50000, vbus_mv: 19970 }, { power_mw: 0, vbus_mv: 0 }].forEach((st) => K.sessionAdd(s, st));
+  assert.equal(s.peak_mw, 100000); assert.equal(s.min_mv, 19970, "0 V is no VBUS, not a minimum");
+  const h = K.sessionRows(s).map((r) => r.html);
+  assert.match(h[0], /100\.0/); assert.match(h[1], /19\.97/); assert.match(h[2], /50\.0/);
+});
+test("trend: range from zero for A/W, a minimum span, the polyline and the contract line", () => {
+  assert.deepEqual(K.trendRange([], 5, true).map((x) => +x.toFixed(2)), [0, 5.4]);
+  const r = K.trendRange([20, 20.02], 1, false);
+  assert.ok(r[0] < 19.6 && r[1] > 20.4);
+  const svg = K.trendSvg([{ t: 0, y: 1 }, { t: 50, y: 3 }, { t: 100, y: 2 }], { t0: 0, t1: 100, lo: 0, hi: 4, kind: "w", level: 3.5, h: 100 });
+  assert.match(svg, /<polyline points="0\.0,[\d.]+ 300\.0,[\d.]+ 600\.0,/);
+  assert.match(svg, /var\(--k-watt-t\)/); assert.match(svg, /stroke-dasharray/);
+  assert.doesNotMatch(K.trendSvg([{ t: 0, y: 1 }], { t0: 0, t1: 10, lo: 0, hi: 2, kind: "v" }), /polyline/, "one sample draws no line");
+  assert.doesNotMatch(K.trendSvg([], { t0: 0, t1: 10, lo: 0, hi: 2, kind: "v", level: 9 }), /<line/, "a level off the scale is not drawn");
+});
+test("item rows: links, focusable rows, square marks, the focused row's note, not on web", () => {
+  const h = K.itemRowsHtml([{ label: "PD Spec", href: "#spec", chev: true, focus: true, note: "charger vs the PD spec", id: "spec" },
+                            { label: "Twins", nw: true }, { label: "Light", mark: "hollow", id: "light" }, { label: "A<b>", mark: "solid", tail: "5" }]);
+  assert.match(h, /<a class="k-rw k-it k-cur" href="#spec" data-item="spec">/);
+  assert.match(h, /k-it-note">charger vs the PD spec/);
+  assert.match(h, /not on web yet/);
+  assert.match(h, /<div class="k-rw k-it" data-item="light" tabindex="0">/);
+  assert.match(h, /A&lt;b&gt;/); assert.match(h, /k-sq k-solid/);
+  assert.doesNotMatch(K.itemRowsHtml([{ label: "x", note: "n" }]), /k-it-note/, "only the focused row opens");
+});
+test("body parts: cells, picker, bar, tally, slice, id block, section", () => {
+  assert.match(K.cellsHtml([{ tag: "D+", value: "0.61V", k: "v" }, { tag: "E", html: K.unitHtml("wh", "12", "mWh") }]), /--k-n:2.*k-cell-v k-u-v">0\.61V.*k-u-wh">12/);
+  const s = K.segHtml("home", [{ id: "1", label: "1 min" }, { id: "5", label: "5 min" }], "5");
+  assert.match(s, /data-seg="home:5" aria-pressed="true"/); assert.match(s, /data-seg="home:1" aria-pressed="false"/);
+  assert.match(K.barRowHtml({ label: "RAM", right: "68 of 96 KB", pct: 140, tone: "error" }), /k-pbr k-error.*width:100%/);
+  const t = K.tallyHtml([{ tone: "pass", n: 27, word: "pass" }, { tone: "fail", n: 0, word: "fail" }, { tone: "fail", n: 3, word: "fail" }]);
+  assert.match(t, /k-cnt-pass"><b>27/); assert.match(t, /k-cnt-plain"><b>0/); assert.match(t, /k-cnt-fail"><b>3/);
+  assert.match(K.sliceHtml({ href: "#cable", name: "CABLE", id: "no e-marker", value: null, none: "not read" }), /href="#cable".*k-dim">not read/);
+  assert.match(K.sliceHtml({ href: "#charger", name: "CHARGER", id: "x", value: "100", k: "w", unit: "W max", chips: [{ text: "EPR" }, { text: "LIM", tone: "caution" }] }),
+    /k-u-w">100.*W max.*k-chip">EPR.*k-chip k-cau">LIM/);
+  assert.match(K.idBlockHtml("WITRN K2", "1.4.0"), /k-id1">WITRN K2.*k-id2">1\.4\.0/);
+  assert.match(K.secHtml("Offers", "8 PDOs", "<i></i>"), /^<section class="k-sec"><div class="k-shd"><span>Offers<\/span><span class="k-shd-r">8 PDOs/);
+  assert.match(K.kvHtml([{ label: "Contract", html: K.unitHtml("v", "20.00", "V") }, { label: "Max", value: "a<b" }]), /k-u-v">20\.00.*a&lt;b/);
+});
+
 // ---- the embed in k2.html stays in sync ------------------------------------------------------------------------------------
 test("k2.html embeds the current k2kit.js and k2kit.css", () => {
   const html = readFileSync(path.join(root, "tools/web/k2.html"), "utf8");

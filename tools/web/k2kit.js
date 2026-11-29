@@ -587,6 +587,180 @@ var K2Kit = (function () {
     };
   }
 
+  // ---- page bodies (approved lab runs/ui-web-mirror): edge-to-edge sections, the id block, tag-over-value cells, a picker, bars,
+  // tallies, the Link slices, plain item rows and the SVG trends. Strings in, strings out; html fields are kit markup (unitHtml).
+  function unitHtml(k, value, unit) {
+    return '<span class="k-u-' + k + '">' + esc(value) + "</span>" + (unit ? '<span class="k-un k-u-' + k + '">' + esc(unit) + "</span>" : "");
+  }
+  function secHtml(left, right, inner, cls) {
+    return '<section class="k-sec' + (cls ? " " + esc(cls) : "") + '">' + sectionHeadHtml(left, right) + inner + "</section>";
+  }
+  function idBlockHtml(name, sub) {
+    return '<div class="k-idb"><div class="k-id1">' + esc(name) + '</div><div class="k-id2">' + esc(sub || "") + "</div></div>";
+  }
+  // cells: [{tag, value, html?, k?}]: a dim tag over a one-line value (Home info boxes, the Lines D+/D-/CC1/CC2 cells)
+  function cellsHtml(cells) {
+    return '<div class="k-cells" style="--k-n:' + cells.length + '">' + cells.map(function (c) {
+      return '<div class="k-cell"><span class="k-cell-t">' + esc(c.tag) + '</span><span class="k-cell-v' + (c.k ? " k-u-" + esc(c.k) : "") + '">' +
+        (c.html !== undefined ? c.html : esc(c.value)) + "</span></div>";
+    }).join("") + "</div>";
+  }
+  // A one-of picker (trend window): buttons carry data-seg="name:id"; the page keeps the choice.
+  function segHtml(name, items, on) {
+    return '<div class="k-seg" role="group" aria-label="' + esc(name) + '" style="--k-n:' + items.length + '">' + items.map(function (it) {
+      var sel = it.id === on;
+      return '<button type="button" class="k-seg-b' + (sel ? " k-on" : "") + '" data-seg="' + esc(name + ":" + it.id) + '" aria-pressed="' + sel + '">' + esc(it.label) + "</button>";
+    }).join("") + "</div>";
+  }
+  // A labelled bar (memory): pct 0..100, tone caution|error colours the fill (and the right text says why).
+  function barRowHtml(b) {
+    var pct = Math.max(0, Math.min(100, Math.round(b.pct || 0))), tone = b.tone === "caution" || b.tone === "error" ? " k-" + b.tone : "";
+    return '<div class="k-pbr' + tone + '"><div class="k-pbr-h"><span>' + esc(b.label) + "</span><span>" + esc(b.right) + "</span></div>" +
+      '<div class="k-pb"><i style="width:' + pct + '%"></i></div></div>';
+  }
+  // Counter cells: [{tone: pass|fail|skip|plain, n, word}]; a zero fail stays plain (exception colour only for a real fail).
+  function tallyHtml(cells) {
+    return '<div class="k-cnt" style="--k-n:' + cells.length + '">' + cells.map(function (c) {
+      var t = c.tone === "fail" && !c.n ? "plain" : c.tone;
+      return '<div class="k-cnt-c k-cnt-' + esc(t || "plain") + '"><b>' + esc(c.n) + "</b>" + esc(c.word) + "</div>";
+    }).join("") + "</div>";
+  }
+  // One Link slice: place name, identity line, a hero value with its unit word, chips [{text, tone}] (tone caution = exception).
+  function sliceHtml(s) {
+    return '<a class="k-slice" href="' + esc(s.href) + '"><span class="k-slice-n">' + esc(s.name) + '</span><span class="k-slice-id">' + esc(s.id) + "</span>" +
+      '<span class="k-slice-h">' + (s.value === null || s.value === undefined ? '<span class="k-dim">' + esc(s.none || "n/a") + "</span>" :
+        unitHtml(s.k, s.value, s.unit)) + "</span>" +
+      '<span class="k-chips">' + (s.chips || []).map(function (c) { return '<span class="k-chip' + (c.tone === "caution" ? " k-cau" : "") + '">' + esc(c.text) + "</span>"; }).join("") +
+      "</span></a>";
+  }
+  // Plain item rows (the lab's rows): lead square (solid, hollow or none), name, dim tail, chevron; a focused row shows its note.
+  // row: {label, tail, href, id, mark, chev, nw, note, focus, pill}. href makes a link; id makes a focusable row (data-item).
+  function itemRowsHtml(rows, opts) {
+    return '<div class="k-its"' + (opts && opts.name ? ' aria-label="' + esc(opts.name) + '"' : "") + ">" + rows.map(function (r) {
+      var tag = r.href ? "a" : "div", foc = !!r.focus;
+      var tail = (r.pill ? '<span class="k-chip k-cau">' + esc(r.pill) + "</span>" : "") +
+        (r.nw ? '<span class="k-nwp">not on web yet</span>' : esc(r.tail === undefined || r.tail === null ? "" : r.tail)) + (r.chev ? '<i class="k-chev"></i>' : "");
+      return "<" + tag + ' class="k-rw k-it' + (foc ? " k-cur" : "") + (r.nw ? " k-nw" : "") + '"' + (r.href ? ' href="' + esc(r.href) + '"' : "") +
+        (r.id !== undefined ? ' data-item="' + esc(r.id) + '"' + (r.href ? "" : ' tabindex="0"') : "") + ">" +
+        '<span class="k-lead"><i class="k-sq' + (r.mark === "solid" ? " k-solid" : r.mark === "hollow" ? "" : " k-none") + '"></i></span>' +
+        '<span class="k-nm">' + esc(r.label) + '</span><span class="k-tl">' + tail + "</span></" + tag + ">" +
+        (foc && r.note ? '<div class="k-it-note">' + esc(r.note) + "</div>" : "");
+    }).join("") + "</div>";
+  }
+  // A trend range: min..max of the values, at least minSpan wide, from zero for A and W; a small pad keeps the line off the edges.
+  function trendRange(vals, minSpan, zero) {
+    var lo = vals.length ? Math.min.apply(null, vals) : 0, hi = vals.length ? Math.max.apply(null, vals) : minSpan;
+    if (zero) lo = Math.min(lo, 0);
+    if (hi - lo < minSpan) { if (zero) hi = lo + minSpan; else { var mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; } }
+    var pad = (hi - lo) * 0.08;
+    return [zero ? lo : lo - pad, hi + pad];
+  }
+  // A trend: samples [{t, y}] between t0 and t1, a tint fill, the line, a dashed level line (the contract) when o.level is a number.
+  // kind is v, a or w (the unit colours). The SVG stretches to its box (preserveAspectRatio none); no text inside.
+  function trendSvg(samples, o) {
+    var W = 600, h = o.h || 96, lo = o.lo, hi = o.hi, span = Math.max(1, o.t1 - o.t0), k = { v: "volt", a: "amp", w: "watt" }[o.kind] || "watt";
+    var Y = function (y) { return (h - 2 - (y - lo) / Math.max(1e-9, hi - lo) * (h - 4)).toFixed(1); };
+    var pts = samples.filter(function (s) { return s.t >= o.t0; }).map(function (s) { return ((s.t - o.t0) / span * W).toFixed(1) + "," + Y(s.y); });
+    var out = '<svg class="k-trend" viewBox="0 0 ' + W + " " + h + '" preserveAspectRatio="none" height="' + h + '" role="img" aria-label="' + esc(o.label || "trend") + '">';
+    if (pts.length > 1) {
+      var x0 = pts[0].split(",")[0], x1 = pts[pts.length - 1].split(",")[0];
+      out += '<polygon points="' + x0 + "," + h + " " + pts.join(" ") + " " + x1 + "," + h + '" fill="var(--k-' + k + '-t)"/>';
+    }
+    if (typeof o.level === "number" && o.level >= lo && o.level <= hi) {
+      var ly = Y(o.level);
+      out += '<line x1="0" x2="' + W + '" y1="' + ly + '" y2="' + ly + '" stroke="var(--k-' + k + '-l)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>';
+    }
+    if (pts.length > 1) out += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="var(--k-' + k + ')" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
+    return out + "</svg>";
+  }
+
+  // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
+  function lvl(milli) { return (milli / 1000).toFixed(2).replace(/\.?0+$/, ""); }   // "20", "3.3", "9.25" (the device's fmt_level)
+  function pdoLabel(p) {
+    var epr = p.max_mv > 20000;
+    if (p.type === "fixed") return (epr ? "EPR Fixed " : "Fixed ") + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
+    if (p.type === "pps") return "PPS " + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
+    if (p.type === "avs") return (epr ? "EPR AVS " : "AVS ") + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
+    return p.type.charAt(0).toUpperCase() + p.type.slice(1) + " " + (p.min_mv === p.max_mv ? lvl(p.max_mv) : lvl(p.min_mv) + "-" + lvl(p.max_mv)) + "V";
+  }
+  function pdoWatts(p) { return Math.round((p.max_mw || p.max_mv * p.max_ma / 1000) / 1000) + "W"; }
+  // The offers list; pos (1-based) is the contract's PDO, the solid square.
+  function offerRows(pdos, pos) {
+    return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === i + 1 ? "solid" : "" }; });
+  }
+  // The richest offer, by power: "PPS 3.3-21V 5A 105W".
+  function maxOffer(pdos) {
+    var best = null;
+    (pdos || []).forEach(function (p) { if (!best || (p.max_mw || 0) > (best.max_mw || 0)) best = p; });
+    return best ? pdoLabel(best) + " " + pdoWatts(best) : null;
+  }
+  function maxOfferW(pdos) {
+    var w = 0;
+    (pdos || []).forEach(function (p) { w = Math.max(w, p.max_mw || 0); });
+    return w ? Math.round(w / 1000) : null;
+  }
+  // "8 PDO, PPS, AVS, EPR" from the list itself.
+  function capsText(pdos) {
+    if (!pdos || !pdos.length) return null;
+    var t = [pdos.length + " PDO"], has = function (f) { return pdos.some(f); };
+    if (has(function (p) { return p.type === "pps"; })) t.push("PPS");
+    if (has(function (p) { return p.type === "avs"; })) t.push("AVS");
+    if (has(function (p) { return p.max_mv > 20000; })) t.push("EPR");
+    return t.join(", ");
+  }
+  // Fixed PDO 1 flag bits (USB PD source PDO): B27 unconstrained power, B23 EPR mode capable. null with no fixed PDO 1.
+  function pdo1Bit(pdos, bit) {
+    var p = pdos && pdos[0];
+    return p && p.type === "fixed" && typeof p.raw === "number" ? !!((p.raw >>> bit) & 1) : null;
+  }
+  function eprText(pdos) {
+    var cap = pdo1Bit(pdos, 23), w = 0;
+    (pdos || []).forEach(function (p) { if (p.max_mv > 20000) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
+    if (w) return "yes " + w + "W";
+    return cap === null ? null : cap ? "capable" : "no";
+  }
+  // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
+  function contractOf(s) {
+    if (!s) return null;
+    var mv = s.held && s.mv ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = s.held && s.mv ? s.ma : s.obs_ma;
+    if (!mv) return null;
+    var pos = s.held && s.mv ? s.pos : s.obs_pos;
+    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !(s.held && s.mv), text: lvl(mv) + "V " + lvl(ma) + "A" };
+  }
+  // The hero bar: power against the contract. The track is 125 % of the contract (the tick at 80 %); caution from 90 %, error over 100 %.
+  function contractFill(mw, c) {
+    if (!c || !c.mw || !c.ma) return null;
+    var pct = Math.round(100 * Math.abs(mw) / c.mw);
+    return { pct: pct, fill: Math.min(100, Math.abs(mw) / (c.mw * 1.25) * 100), tick: 80, tone: pct > 100 ? "error" : pct >= 90 ? "caution" : "",
+             text: pct + "% of the " + c.text + " contract" + (pct > 100 ? ", over it" : "") + ". Tick = contract power" };
+  }
+  // Load resistance from the live V and A; under 20 mA there is no load to speak of.
+  function loadText(mv, ma) {
+    ma = Math.abs(ma);
+    if (ma < 20 || mv <= 0) return "open";
+    var r = mv / ma;
+    return (r >= 100 ? r.toFixed(0) : r.toFixed(2)) + " ohm";
+  }
+  // This page's session (since connect or the last energy reset): peak and mean power, lowest VBUS while VBUS is up (1 V or more).
+  function sessionNew() { return { n: 0, peak_mw: 0, min_mv: 0, sum_mw: 0 }; }
+  function sessionAdd(s, st) {
+    var mw = Math.abs(st.power_mw);
+    s.n++; s.sum_mw += mw; s.peak_mw = Math.max(s.peak_mw, mw);
+    if (st.vbus_mv >= 1000 && (!s.min_mv || st.vbus_mv < s.min_mv)) s.min_mv = st.vbus_mv;
+    return s;
+  }
+  function sessionRows(s) {
+    var none = !s || !s.n;
+    return [{ label: "Peak", html: none ? '<span class="k-dim">none</span>' : unitHtml("w", (s.peak_mw / 1000).toFixed(1), "W") },
+            { label: "Min V", html: none || !s.min_mv ? '<span class="k-dim">none</span>' : unitHtml("v", (s.min_mv / 1000).toFixed(2), "V") },
+            { label: "Mean", html: none ? '<span class="k-dim">none</span>' : unitHtml("w", (s.sum_mw / s.n / 1000).toFixed(1), "W") }];
+  }
+  // A KvTable whose values may be kit markup (unit colours): rows [{label, value | html}].
+  function kvHtml(rows) {
+    return '<div class="k-kv k-kv2">' + rows.map(function (r) {
+      return '<div class="k-kv-row"><span class="k-kv-k">' + esc(r.label) + '</span><span class="k-kv-v">' + (r.html !== undefined ? r.html : esc(r.value)) + "</span></div>";
+    }).join("") + "</div>";
+  }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
@@ -600,7 +774,11 @@ var K2Kit = (function () {
     CEILING_MV: CEILING_MV, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
-    fmtV: fmtV, fmtA: fmtA, fmtW: fmtW
+    fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
+    unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
+    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Kit;
