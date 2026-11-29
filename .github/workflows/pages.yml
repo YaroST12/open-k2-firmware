@@ -1,6 +1,6 @@
 # Publish the WebHID firmware flasher (webhid-flasher/) and the results viewer (docs/site/r/, opened by the QR link a K2
 # shows after a charger test) to GitHub Pages. `make site SITE_DIR=_site` stages the tree (the same target a local
-# `make site` runs), then the newest published release's firmware is added as fw/open_k2.k2 + fw/latest.json.
+# `make site` runs; it also puts the shared report files k2kit, k2report and k2history beside r/), then the newest published release's firmware is added as fw/open_k2.k2 + fw/latest.json.
 # One-time repo setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
 # The page then lives at https://<owner>.github.io/<repo>/
 #
