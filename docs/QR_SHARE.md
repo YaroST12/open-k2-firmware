@@ -435,7 +435,9 @@ the BI record.
   Tests: `tests/test_dataframes.mjs` (the boot screen's real frame, every single-part golden of `tests/fixtures/qrshare.tsv`,
   two-part cables, damaged and mixed sets).
 - **One renderer, one history, sharing.** The page draws with the dashboard's renderer (`tools/web/k2report.js`, tier "qr": only
-  what the code carries; the dashboard draws the same reports in full). Every reading is saved in the browser (IndexedDB, `tools/web/k2history.js`)
+  what the code carries; the dashboard draws the same reports in full). A v2 card link that carries the steps block draws the card's
+  ResultGrid (the K2's lines, `tools/web/ctgrid.js`) and Notes above the steps table; a shared file that failed to load is said in a
+  red line ("tables did not load"), never a blank page. Every reading is saved in the browser (IndexedDB, `tools/web/k2history.js`)
   under its charger fingerprint; the dashboard on the same site sees the same history (Saved results). A PD Spec record and a cable carry
   no fingerprint and go under "Unfiled". The history lists readings by charger: open, rename, delete, clear all, and compare two runs of
   one charger (a value counts as changed when it moves more than 5 % of its pass window; a one-sided limit uses the limit, a word check its
