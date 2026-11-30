@@ -1588,13 +1588,10 @@ void Ui::stop_fc(uint32_t now_ms) {
 }
 
 void Ui::reset_fc(uint32_t now_ms) {
-    const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
-    if (unsafe) fc_release_.rearm(now_ms);   // stop_fc's start() then keeps the new window
-    stop_fc(now_ms);
-    if (!unsafe) return;
-    current().invalidate();   // the "Unsafe VBUS" toast becomes the releasing one (tick sees no change: rearm ran outside it)
-    paint_pending_ = true;
-    K2LOG("[UI] fc release rearmed vbus=%d\n", static_cast<int>(ctx_.vbus_fast_mv));
+    if (fc_release_.state() != trig::Release::State::Unsafe) return stop_fc(now_ms);
+    fctrig::stop();
+    fc_release_.reset(now_ms);                        // Unsafe ends here, whatever VBUS reads
+    fc_release_changed(trig::Release::State::Unsafe);   // repaint and log: tick sees no change (this ran outside it)
 }
 
 void Ui::fc_release_changed(trig::Release::State previous) {
@@ -1603,8 +1600,10 @@ void Ui::fc_release_changed(trig::Release::State previous) {
     if (now != trig::Release::State::Safe && now != trig::Release::State::Unsafe && !was_busy) return;
     current().invalidate();   // the toast / footer goes or changes
     paint_pending_ = true;
+    const auto end = fc_release_.end();
     K2LOG("[UI] fc release %s vbus=%d\n", now == trig::Release::State::Safe ? K2_P("safe") : now == trig::Release::State::Unsafe ?
-          K2_P("unsafe") : K2_P("ended: no source"), static_cast<int>(ctx_.vbus_fast_mv));
+          K2_P("unsafe") : end == trig::Release::End::Timeout ? K2_P("ended: timeout") : end == trig::Release::End::Reset ?
+          K2_P("ended: reset") : K2_P("ended: no source"), static_cast<int>(ctx_.vbus_fast_mv));
 }
 
 bool Ui::trigger_hard_reset(uint32_t now_ms, bool lab_inline) {

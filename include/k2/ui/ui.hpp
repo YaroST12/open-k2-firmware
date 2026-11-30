@@ -506,7 +506,7 @@ public:
     bool spoof_busy() const { return busy_reason() != nullptr; }
     const trig::Release &fc_release() const { return fc_release_; }
     void stop_fc(uint32_t now_ms);
-    void reset_fc(uint32_t now_ms);   // an explicit fc reset (remote, shell): stop_fc, and a stuck Unsafe release measures again
+    void reset_fc(uint32_t now_ms);   // an explicit fc reset (remote, shell): stop_fc; a stuck Unsafe release ends at once
     bool boot_restore_charger_test(bool cancel = false) { return charger_test_.boot_restore(cancel); }
     void cancel_charger_test() { charger_test_.cancel(); }
     // Cmd::ChargerTest START / CANCEL (the remote): the device's own START - the page opens on Review and the session confirms it
