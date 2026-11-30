@@ -246,11 +246,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
         (sk.state == pd::SinkState::Idle || sk.state == pd::SinkState::Failed ||
          (sk.state == pd::SinkState::Ready && sk.mv == 5000));
     fc_release_.poll(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, released);
-    if (previous_release != fc_release_.state() &&
-        (fc_release_.state() == trig::Release::State::Safe || fc_release_.state() == trig::Release::State::Unsafe)) {
-        current().invalidate();
-        paint_pending_ = true;
-    }
+    if (previous_release != fc_release_.state()) fc_release_changed(previous_release);
     const bool live_now = ctx_.pm_online && ctx_.pm.vbus_mv >= 1000;
     if (live_now && !extremes_live_) {   // an attach: Home's peaks, sag and card cycle start over (they stay frozen while stale)
         ctx_.extremes.reset();

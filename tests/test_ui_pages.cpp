@@ -238,6 +238,34 @@ static void test_ring_flag_and_busy_skip() {
     ui.goto_page(uint8_t(Page::Home), t += 100);
 }
 
+// HW 2026-11-30: an fc reset with no source (VBUS 0) started the 5 V release, which went Unsafe and held the ports for good: START
+// and pd attach refused, so a passive K2 never put Rd back for the next charger. VBUS dark ends it; an explicit fc reset rearms
+// a stuck Unsafe one.
+static void test_fc_release_ends_without_source() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 30000;
+    g_stub.pm.vbus_mv = 0;
+    ui.stop_fc(t += 100);
+    ui.tick(t += 10);
+    CHECK_EQ(ui.ports_busy(), true);
+    CHECK_EQ(ui.busy_reason() != nullptr, true);
+    for (int i = 0; i < 120; i++) ui.tick(t += 100);   // 12 s at 0 V: past the 8 s window and the dark one
+    CHECK_EQ(ui.ports_busy(), false);
+    CHECK_EQ(ui.busy_reason() == nullptr, true);
+    // VBUS stuck high: Unsafe holds; an explicit fc reset measures again, and 5 V then verifies it
+    g_stub.pm.vbus_mv = 12000;
+    ui.stop_fc(t += 100);
+    for (int i = 0; i < 100; i++) ui.tick(t += 100);
+    CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Unsafe));
+    ui.reset_fc(t += 100);
+    CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Releasing));
+    g_stub.pm.vbus_mv = 5000;
+    for (int i = 0; i < 10; i++) ui.tick(t += 100);
+    CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Safe));
+    CHECK_EQ(ui.ports_busy(), false);
+    ui.goto_page(uint8_t(Page::Home), t += 100);
+}
+
 // The Link keeps its card through the ring as the other ring pages keep their row: leave it on Cable (Overview or Cable
 // Actions), walk to Tools and back, and OK opens the Cable card again.
 static void test_ring_link_keeps_card() {
@@ -3685,6 +3713,7 @@ int main() {
     test_label_sets();
     test_ring_navigation();
     test_ring_flag_and_busy_skip();
+    test_fc_release_ends_without_source();
     test_ring_link_keeps_card();
     test_still_pages_dim_arrows();
     test_short_presses_do_not_page();

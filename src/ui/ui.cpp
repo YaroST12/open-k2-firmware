@@ -1505,7 +1505,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         fctrig::scan_start(confirm);
         break;
     case Action::FcReset:
-        stop_fc(now_ms);
+        reset_fc(now_ms);
         break;
     }
     return true;
@@ -1582,7 +1582,26 @@ void Ui::trigger_release(uint32_t now_ms) {
 
 void Ui::stop_fc(uint32_t now_ms) {
     fctrig::stop();
+    const bool was = fc_release_.busy();
     fc_release_.start(now_ms);
+    if (!was) K2LOG("[UI] fc release start vbus=%d\n", static_cast<int>(ctx_.vbus_fast_mv));
+}
+
+void Ui::reset_fc(uint32_t now_ms) {
+    const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
+    if (unsafe) fc_release_.rearm(now_ms);   // stop_fc's start() then keeps the new window
+    stop_fc(now_ms);
+    if (unsafe) K2LOG("[UI] fc release rearmed vbus=%d\n", static_cast<int>(ctx_.vbus_fast_mv));
+}
+
+void Ui::fc_release_changed(trig::Release::State previous) {
+    const auto now = fc_release_.state();
+    const bool was_busy = previous == trig::Release::State::Releasing || previous == trig::Release::State::Unsafe;
+    if (now != trig::Release::State::Safe && now != trig::Release::State::Unsafe && !was_busy) return;
+    current().invalidate();   // the toast / footer goes or changes
+    paint_pending_ = true;
+    K2LOG("[UI] fc release %s vbus=%d\n", now == trig::Release::State::Safe ? K2_P("safe") : now == trig::Release::State::Unsafe ?
+          K2_P("unsafe") : K2_P("ended: no source"), static_cast<int>(ctx_.vbus_fast_mv));
 }
 
 bool Ui::trigger_hard_reset(uint32_t now_ms, bool lab_inline) {
