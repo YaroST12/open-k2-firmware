@@ -710,7 +710,8 @@ both mappings by `static_assert`).
 - Footer: the focused unit's counts. Tone follows the unit: Caution when it has a fail.
 - OK opens the focused row's own Steps (only that row's steps, its grid lines on top, at most two, the second with no label; a folded
   row its units, without a header; a fact row, under its own lines (every fact fits two grid lines in all four rotations: the K2 words
-  are short, the long ones the web's, 2026-11-30), the steps of the protocol it is about: `SV cap` and the `OPPO` cable word the VOOC family, `SCP cap` SCP, the notes read from PD
+  are short, the long ones the web's; the QC label keeps "via PPS" / "via PD" / "Qualcomm VID" except Moto TurboPower, an aborted
+  `SV cap` shows its cause, 2026-11-30), the steps of the protocol it is about: `SV cap` and the `OPPO` cable word the VOOC family, `SCP cap` SCP, the notes read from PD
   data (`SOURCE`, the QC label, `OEM`, the `OPPO` SVID, `Mi Turbo`) every PD step; none: an empty page, whose strip leaves Up/Dn and
   OK blank). Strip: `Steps`. Long OK shares the card.
 
