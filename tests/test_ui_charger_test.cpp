@@ -7725,10 +7725,10 @@ static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot, std::span<const uint8_
     settle(ui, t);
 }
 // A fact (note) row's protocol by its label (user, 2026-11-30): 0 every PD step (SOURCE, a QC label, OEM), 1 the hunt steps (Mi Turbo),
-// 2 SCP, 3 the VOOC family (SV cap), 4 OPPO (the SVID note lists PD, the cable word the VOOC family: either set, exactly); -1 not a fact.
+// 2 SCP, 3 the VOOC family (SV cap, OPPO: these stub runs never see the OPPO SVID, so OPPO is the cable word); -1 not a fact.
 static int fact_protocol(const std::string& label) {
     if (label == "SOURCE" || label == "OEM" || label == "QC4+" || label == "QC5" || label == "Moto" || label == "Samsung") return 0;
-    return label == "Mi Turbo" ? 1 : label == "SCP cap" ? 2 : label == "SV cap" ? 3 : label == "OPPO" ? 4 : -1;
+    return label == "Mi Turbo" ? 1 : label == "SCP cap" ? 2 : label == "SV cap" || label == "OPPO" ? 3 : -1;
 }
 static bool fact_owns(int p, const ct::Step& s) {
     if (p == 1) return s.hunt;
@@ -7743,7 +7743,7 @@ static int check_fact_steps(Ui& ui, uint32_t& t, const std::string& label, std::
     std::vector<bool> on(steps.size(), false);
     for (size_t i : listed) on[i] = true;
     auto exact = [&](int q) { for (size_t i = 0; i < steps.size(); ++i) if (bool(on[i]) != fact_owns(q, steps[i])) return false; return true; };
-    const bool ok = p == 4 ? exact(0) || exact(3) : exact(p);
+    const bool ok = exact(p);
     if (!ok) std::fprintf(stderr, "[fact-row] %s lists %zu steps, not its protocol's\n", label.c_str(), listed.size());
     CHECK_EQ(ok, true);
     if (listed.empty()) {   // an empty Steps page: OK and the arrows are safe, nothing to raise
@@ -7807,7 +7807,8 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
                 for (size_t i : listed) if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) ++owners[i];
             }
         }
-        const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" : nullptr;
+        const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" :
+                           label == "SV cap" ? "fact_svcap" : label == "OPPO" ? "fact_oppo" : label == "OEM" ? "fact_oem" : nullptr;
         if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s", tag, shot); dump_panel(nm); }
         press(ui, Button::Back, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 6);
