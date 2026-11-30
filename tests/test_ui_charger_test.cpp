@@ -7124,6 +7124,32 @@ static void test_vooc_family_results_read_watts_levels() {
             const char* lv = sc.name;
             char name[64];
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u", lv, unsigned(rot)); dump_panel(name);
+            if (sc.ceiling == 0x06D) {   // "SV cap <=11.0V 10.9A 120W": two grid lines, both on top of its Steps page (user, 2026-11-30)
+                bool found = false;
+                for (unsigned k = 0; k < 24 && !found; ++k) {
+                    top(ui, t); move(ui, k, t); settle(ui, t);
+                    if (ui.charger_test_cursor() != k) break;
+                    press(ui, Button::Ok, t); settle(ui, t);
+                    found = ui.charger_test_stage() == 7 && std::string(ui.charger_test_steps_label()) == "SV cap";
+                    if (found) {
+                        if (rot == 0) {
+                            const int top_y = family_list_top();
+                            if (top_y < kit::kBodyY + kit::kResultRowH + kit::kResultRowH / 2) std::fprintf(stderr, "[sv-cap] list top %d\n", top_y);
+                            CHECK_EQ(top_y >= kit::kBodyY + kit::kResultRowH + kit::kResultRowH / 2, true);   // the second line too
+                            int ink = 0;   // the second line carries no label of its own, as on the grid
+                            for (int y = kit::kBodyY + kit::kResultRowH + 2; y < kit::kBodyY + 2 * kit::kResultRowH - 2; ++y)
+                                for (int x = 4; x < kit::kResultLabelW - 4; ++x) ink += PANEL[y * LCD_WIDTH + x] != kBg;
+                            CHECK_EQ(ink, 0);
+                        }
+                        std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_svcap", lv, unsigned(rot)); dump_panel(name);
+                    }
+                    press(ui, Button::Back, t); settle(ui, t);
+                    CHECK_EQ(ui.charger_test_stage(), 6);
+                    CHECK_EQ(unsigned(ui.charger_test_cursor()), k);   // BACK lands on the same row
+                }
+                CHECK_EQ(found, true);
+                top(ui, t); settle(ui, t);
+            }
             press(ui, Button::Plus, t); settle(ui, t); t += 200;   // the second row: SVOOC, its footer
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_row2", lv, unsigned(rot)); dump_panel(name);
             if (rot != 0 && rot != 3) continue;

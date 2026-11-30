@@ -3223,6 +3223,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     if (s_.stage_ == Stage::Running) { unit_row(index, out); return; }
     out = {};
     const bool header = s_.stage_ == Stage::Steps;   // the Steps page's header: the picked row's own lines, never focused, no section rule
+    const int hdr_line = index;
     if (header) index += hdr_first_;
     const bool results = s_.stage_ == Stage::Results;
     if (index >= static_cast<int>(line_n_)) {
@@ -3244,6 +3245,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
                          -1,
                          s_.selection_};
     build_grid_row(ga, index, grid_buf_, out);
+    if (header && hdr_line > 0) out.label = {};   // a row's second header line reads as on the grid: no label of its own
 }
 
 void ChargerTestPage::paint_results() {
