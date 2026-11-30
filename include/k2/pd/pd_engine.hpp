@@ -6,6 +6,7 @@
 // they come off the wire, without the SOP token and the CRC. The engine only reads: it
 // builds no message to transmit; the sink and Identify engines (pd_sink.hpp, pd_identify.hpp) do.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,15 @@ ExtHeader decode_ext_header(std::uint16_t raw);
 
 inline constexpr std::uint8_t kExtEprSourceCaps = 0x11;  // extended message type
 inline constexpr std::size_t kChunkBytes = 26;           // payload of a full chunk (28 - 2)
+
+// The data of a one-chunk extended reply (payload starts with the extended header): at most kChunkBytes, clamped to its
+// data size. Empty for a chunk request, a later chunk or a header-only payload.
+inline std::span<const std::uint8_t> ext_chunk0_data(std::span<const std::uint8_t> payload) {
+    if (payload.size() < 2) return {};
+    const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    if (x.request || (x.chunked && x.chunk_number != 0)) return {};
+    return payload.subspan(2, std::min<std::size_t>(payload.size() - 2, std::min<std::size_t>(x.data_size, kChunkBytes)));
+}
 
 // Apple cable metadata: the VDOs (after the VDM header) of up to six SOP' VDMs of VID 0x05AC,
 // stored in arrival order, 24 bytes per message. We never request them (passive rule), so this

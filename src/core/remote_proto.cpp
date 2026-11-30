@@ -756,6 +756,15 @@ size_t encode_identify_progress(std::span<uint8_t> out, const IdentifyProgress &
     return w.size();
 }
 
+size_t encode_identify_ext(std::span<uint8_t> out, const IdentifyProgress &p) {
+    Writer w(out);
+    const size_t n = std::min<size_t>(p.sink_ext_len, p.sink_ext.size());
+    w.u16(p.ok_full); w.u16(p.skipped_full); w.u8(p.dual_role);
+    w.u8(static_cast<uint8_t>(n));
+    for (size_t i = 0; i < n; i++) w.u8(p.sink_ext[i]);
+    return w.size();
+}
+
 size_t encode_reread(std::span<uint8_t> out, const RereadInfo &i) {
     Writer w(out);
     w.u8(i.state); w.u8(i.step); w.u8(i.mask); w.u8(i.ok_mask); w.u8(i.skipped_mask);

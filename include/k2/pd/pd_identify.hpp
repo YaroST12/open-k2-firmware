@@ -3,7 +3,8 @@
 // "Identify device" sequencer, pure logic (host-tested in tests/test_pd_identify.cpp).
 // With the CC line idle it asks the port partner, one message at a time:
 //   Discover Identity, Discover SVIDs, Discover Modes (first kIdModeSvids SVIDs), Get_Sink_Cap,
-//   Get_Status and Get_Revision (the last two PD 3.x only).
+//   Get_Status and Get_Revision (the last two PD 3.x only), then the battery and manufacturer reads and
+//   Get_Sink_Cap_Extended (PD 3.x only: the partner's sink PDPs and modes, kept raw).
 // A step is retried (up to kMaxAttempts, backing off kBackoffMs * attempt) when the partner stays
 // silent, answers BUSY or the transmit fails (a collision on the wire); NAK / Not_Supported /
 // Reject skip the step. Answers are decoded elsewhere (the engine's VdmInfo); this class only
@@ -22,7 +23,9 @@ inline constexpr std::uint8_t kIdModeSvids = 2;
 inline constexpr std::uint8_t kIdMaxAttempts = 3;
 inline constexpr std::uint32_t kIdRespMs = 300, kIdBackoffMs = 40;
 
-enum class IdStep : std::uint8_t { Identity, Svids, Modes, SinkCap, Status, Revision, BatCap, BatStatus, MfrInfo, BattMfrInfo, Done };
+// Bit positions of ok_mask / skipped_mask (wire and tools decode them by index: new steps go before Done). The asking order
+// is id_next_step(), not the enum order.
+enum class IdStep : std::uint8_t { Identity, Svids, Modes, SinkCap, Status, Revision, BatCap, BatStatus, MfrInfo, BattMfrInfo, SinkCapExt, Done };
 enum class IdState : std::uint8_t { Idle, Running, Done, Aborted };
 // Why a running identify was cut short: Other = the driver did not say (shown as "link dropped").
 enum class IdWhy : std::uint8_t { None, Other, Detached, HardReset, Stopped };
@@ -31,6 +34,14 @@ enum class IdWhy : std::uint8_t { None, Other, Detached, HardReset, Stopped };
 constexpr std::uint32_t vdm_header(std::uint16_t svid, std::uint8_t cmd, std::uint8_t rev) {
     return (std::uint32_t(svid) << 16) | 0x8000u | (rev >= 2 ? 0x2000u : 0u) | cmd;
 }
+
+inline constexpr std::size_t kIdSinkExtBytes = 24;   // a Sink_Capabilities_Extended data block (PD 3.1 and later)
+
+// Why the partner reads as dual-role (IdStatus::dual_role bits). Its PDO bit 29 alone is not trusted: a power bank that
+// toggles and answers Get_Sink_Cap leaves it 0 in both lists (HW 2026-11-30).
+inline constexpr std::uint8_t kIdDrpToggle = 1;   // its CC toggled Rp <-> open before the attach (raguard::WaitKind::DualRolePort)
+inline constexpr std::uint8_t kIdDrpSinkPdo = 2;  // as the source it answered Get_Sink_Cap with a Sink PDO that draws current
+inline constexpr std::uint8_t kIdDrpBit = 4;      // Dual-Role Power (bit 29) in its source PDO1 or sink PDO1
 
 struct IdStatus {
     IdState state = IdState::Idle;
@@ -46,7 +57,33 @@ struct IdStatus {
     std::uint8_t num_modes = 0;
     std::array<std::uint16_t, kIdModeSvids> mode_svid{};
     std::array<std::uint32_t, kIdModeSvids> mode_vdo{};
+    std::uint8_t dual_role = 0;     // kIdDrp* bits, 0 = no sign of a dual-role port
+    std::uint8_t sink_ext_len = 0;  // Sink_Capabilities_Extended bytes kept (0 = not read)
+    std::array<std::uint8_t, kIdSinkExtBytes> sink_ext{};
 };
+
+// A Sink PDO the partner would really draw from: a Fixed or Variable one with current, a Battery one with power, or an APDO.
+constexpr bool id_sink_pdo_real(std::uint32_t pdo) {
+    return (pdo >> 30) == 3 ? (pdo & 0x3FFFFFFFu) != 0 : (pdo & 0x3FFu) != 0;
+}
+
+// The asking order: Get_Sink_Cap_Extended right after Get_Sink_Cap; PD 2.0 stops after Get_Sink_Cap.
+constexpr IdStep id_next_step(IdStep s, std::uint8_t rev) {
+    switch (s) {
+        case IdStep::Identity: return IdStep::Svids;
+        case IdStep::Svids: return IdStep::Modes;
+        case IdStep::Modes: return IdStep::SinkCap;
+        case IdStep::SinkCap: return rev >= 2 ? IdStep::SinkCapExt : IdStep::Done;
+        case IdStep::SinkCapExt: return IdStep::Status;
+        case IdStep::Status: return IdStep::Revision;
+        case IdStep::Revision: return IdStep::BatCap;
+        case IdStep::BatCap: return IdStep::BatStatus;
+        case IdStep::BatStatus: return IdStep::MfrInfo;
+        case IdStep::MfrInfo: return IdStep::BattMfrInfo;
+        default: return IdStep::Done;
+    }
+}
+constexpr bool id_pdo_drp(std::uint32_t pdo1) { return (pdo1 >> 30) == 0 && (pdo1 & (1u << 29)); }
 
 // The SVID Discover Modes asks about at position `idx` (0 = first): DisplayPort (0xFF01) and Thunderbolt (0x8087) when the
 // partner listed them, then the rest in list order. 0 when there is none at that position.
@@ -66,8 +103,9 @@ constexpr bool identify_no_device(std::int32_t cc1_mv, std::int32_t cc2_mv, std:
 
 class Identify {
 public:
-    // rev = wire spec revision of the partner (1 = PD 2.0, 2 = PD 3.x).
-    void start(std::uint8_t rev, std::uint32_t now);
+    // rev = wire spec revision of the partner (1 = PD 2.0, 2 = PD 3.x). drp_toggle = its CC toggled before the attach;
+    // src_pdo1 = the first PDO of the Source_Capabilities it sent (0 = none): both feed IdStatus::dual_role.
+    void start(std::uint8_t rev, std::uint32_t now, bool drp_toggle = false, std::uint32_t src_pdo1 = 0);
     // Only a running identify can be aborted: with nothing running (a detach, a hard reset) the state stays Idle / Done.
     void abort(IdWhy why = IdWhy::Other) {
         if (st_.state == IdState::Running) { st_.state = IdState::Aborted; st_.why = why; }

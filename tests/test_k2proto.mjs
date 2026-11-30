@@ -1590,6 +1590,17 @@ test("identify progress decodes masks and sink PDOs", () => {
   assert.equal(p.revision, 0x31200000);
 });
 
+test("identify op 3 decodes the full masks, dual-role reasons and the SKEDB", () => {
+  const x = P.decodeIdentifyExt(u8(0x0B, 0x04, 0x24, 0x00, 3, 3, 0x16, 0x07, 0x60));
+  assert.deepEqual(x.answered, ["identity", "svids", "sink-cap", "sink-cap-ext"]);
+  assert.deepEqual(x.no_answer, ["modes", "revision"]);
+  assert.equal(x.dual_role, true);
+  assert.deepEqual(x.dual_role_why, ["cc-toggle", "sink-pdo"]);
+  assert.equal(x.sink_ext, "160760");
+  assert.equal(P.decodeIdentifyExt(u8(0, 0, 0, 0, 0, 0)).sink_ext, null);
+  assert.throws(() => P.decodeIdentifyExt(u8(0, 0, 0, 0, 0, 2, 1)), P.FrameError);
+});
+
 test("RemoteError names the pd::Err byte of a PD command", () => {
   const e = new P.RemoteError(P.STATUS.BAD_ARG, P.CMD.PD_REQUEST, u8(5));
   assert.match(e.message, /inline/);

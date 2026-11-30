@@ -68,6 +68,7 @@ static void test_sub_ops_split_by_op_byte() {
     CHECK_EQ(ctl(Cmd::Lease, {1, 30, 0}), true);
     CHECK_EQ(ctl(Cmd::IdentifyDevice, {0}), false);
     CHECK_EQ(ctl(Cmd::IdentifyDevice, {1}), true);
+    CHECK_EQ(ctl(Cmd::IdentifyDevice, {remote::kIdentifyOpExt}), false);   // the second status part is a read
     CHECK_EQ(ctl(Cmd::PdReread, {0}), false);
     CHECK_EQ(ctl(Cmd::PdReread, {1, 31}), true);
     CHECK_EQ(ctl(Cmd::Store, {remote::kStoreList}), false);

@@ -47,6 +47,25 @@ struct Rig {
         id.on_message(Sop::Sop, make_header(kMsgVendorDefined, 2, 2), {p, 8}, now);
     }
     void ctl(std::uint8_t type) { id.on_message(Sop::Sop, make_header(type, 0, 2), {}, now); }
+    // Identity, SVIDs and Modes refused: the next message out is Get_Sink_Cap.
+    void to_sink_cap() {
+        svids.clear();
+        next(); vdm(2, 1, 0xFF00);
+        next(); vdm(2, 2, 0xFF00);
+        next();
+        CHECK_EQ(int(last_type()), int(kCtlGetSinkCap));
+    }
+    void sink_cap(std::uint32_t pdo) {
+        const std::uint8_t p[4] = {std::uint8_t(pdo), std::uint8_t(pdo >> 8), std::uint8_t(pdo >> 16), std::uint8_t(pdo >> 24)};
+        id.on_message(Sop::Sop, make_header(kDataSinkCap, 1, 2), p, now);
+    }
+    // The K2's own answer as pd::Sink sends it (pd_sink.cpp): extended header 0x8018, make_skedb(), two pad bytes.
+    void skedb() {
+        std::uint8_t p[28] = {0x18, 0x80};
+        const auto s = make_skedb();
+        for (std::size_t i = 0; i < s.size(); i++) p[2 + i] = s[i];
+        id.on_message(Sop::Sop, make_header(kExtSinkCapsExt, 7, 2, true), p, now);
+    }
     std::uint8_t last_type() const { return sent.back().header & 0x1F; }
     std::uint32_t last_word() const {
         const auto& d = sent.back().data;
@@ -91,6 +110,12 @@ int main() {
         CHECK_EQ(int(r.id.status().num_sink_pdos), 2);
         CHECK_EQ(r.id.status().sink_pdos[0], 0x3601912Cu);
         CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetSinkCapExt));   // right after Get_Sink_Cap
+        CHECK_EQ(int(r.sent.back().header & 0x8000u), 0);       // a control message
+        r.skedb();
+        CHECK_EQ(int(r.id.status().sink_ext_len), 24);
+        CHECK_EQ(int(r.id.status().sink_ext[20]), 33);          // SPR Sink max PDP
+        CHECK_EQ(bool(r.next()), true);
         CHECK_EQ(int(r.last_type()), int(kCtlGetStatus));
         const std::uint8_t st[8] = {7, 0x80, 0, 0, 0, 0, 0, 0};
         r.id.on_message(Sop::Sop, make_header(kExtStatusMsg, 2, 2, true), st, r.now);
@@ -121,10 +146,10 @@ int main() {
         r.id.on_message(Sop::Sop, make_header(kExtManufacturerInfo, 3, 2, true), bmi, r.now);
         r.run(50);
         CHECK_EQ(int(r.id.status().state), int(IdState::Done));
-        CHECK_EQ(int(r.id.status().ok_mask), 0x3FF);
+        CHECK_EQ(int(r.id.status().ok_mask), 0x7FF);
         CHECK_EQ(int(r.id.status().skipped_mask), 0);
         CHECK_EQ(r.id.status().revision, 0x31200000u);
-        CHECK_EQ(r.sent.size(), 11u);
+        CHECK_EQ(r.sent.size(), 12u);
     }
 
     // ---- PD 2.0 partner: no Status / Revision, VDM version bit clear ----
@@ -144,6 +169,85 @@ int main() {
         CHECK_EQ(r.sent.size(), 3u);
         CHECK_EQ(bool(r.id.status().skipped_mask & (1u << unsigned(IdStep::Modes))), true);
         CHECK_EQ(bool(r.id.status().skipped_mask & (1u << unsigned(IdStep::SinkCap))), true);
+        CHECK_EQ(bool((r.id.status().ok_mask | r.id.status().skipped_mask) & (1u << unsigned(IdStep::SinkCapExt))), false);
+        for (const TxMsg &m : r.sent) CHECK_EQ(bool((m.header & 0x1F) == kCtlGetSinkCapExt && !(m.header & 0x8000u)), false);
+    }
+
+    // ---- Get_Sink_Cap_Extended refused or unanswered: skipped, the run goes on to Get_Status ----
+    {
+        Rig r;
+        r.start();
+        r.to_sink_cap();
+        r.sink_cap(0x1A01912Cu);
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetSinkCapExt));
+        r.ctl(kCtlNotSupported);
+        CHECK_EQ(bool(r.next(100)), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetStatus));
+        CHECK_EQ(bool(r.id.status().skipped_mask & (1u << unsigned(IdStep::SinkCapExt))), true);
+        CHECK_EQ(int(r.id.status().sink_ext_len), 0);
+    }
+    {
+        Rig r;
+        r.start();
+        r.to_sink_cap();
+        r.sink_cap(0x1A01912Cu);
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetSinkCapExt));
+        CHECK_EQ(bool(r.next()), true);   // silence: asked again, three times in all
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetSinkCapExt));
+        CHECK_EQ(bool(r.next(1000)), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetStatus));
+        CHECK_EQ(bool(r.id.status().skipped_mask & (1u << unsigned(IdStep::SinkCapExt))), true);
+    }
+    {   // a 21-byte block (no EPR PDPs) is kept as sent; a chunk request is not the answer
+        Rig r;
+        r.start();
+        r.to_sink_cap();
+        r.sink_cap(0x1A01912Cu);
+        r.next();
+        const std::uint8_t req[4] = {0x00, 0x84, 0, 0};   // chunk request, chunk 0
+        r.id.on_message(Sop::Sop, make_header(kExtSinkCapsExt, 1, 2, true), req, r.now);
+        CHECK_EQ(int(r.id.status().sink_ext_len), 0);
+        std::uint8_t b[24] = {0x15, 0x80};
+        b[2 + 18] = 5; b[2 + 19] = 45; b[2 + 20] = 65;
+        r.id.on_message(Sop::Sop, make_header(kExtSinkCapsExt, 6, 2, true), b, r.now);
+        CHECK_EQ(int(r.id.status().sink_ext_len), 21);
+        CHECK_EQ(int(r.id.status().sink_ext[19]), 45);
+        CHECK_EQ(bool(r.id.status().ok_mask & (1u << unsigned(IdStep::SinkCapExt))), true);
+    }
+
+    // ---- dual-role: the Baseus bank (HW 2026-11-30): toggled before the attach, answered Get_Sink_Cap, bit 29 clear ----
+    {
+        Rig r;
+        r.id.start(2, r.now, true, 0x0A01912Cu);
+        CHECK_EQ(int(r.id.status().dual_role), int(kIdDrpToggle));
+        r.to_sink_cap();
+        r.sink_cap(0x1A01912Cu);
+        CHECK_EQ(int(r.id.status().dual_role), int(kIdDrpToggle | kIdDrpSinkPdo));
+    }
+    {   // no toggle seen (pd attach first): the answered Sink PDO alone marks it
+        Rig r;
+        r.id.start(2, r.now, false, 0x0A01912Cu);
+        r.to_sink_cap();
+        r.sink_cap(0x1A01912Cu);
+        CHECK_EQ(int(r.id.status().dual_role), int(kIdDrpSinkPdo));
+    }
+    {   // a wall charger: steady Rp, Get_Sink_Cap refused, no bit 29
+        Rig r;
+        r.id.start(2, r.now, false, 0x0801912Cu);
+        r.to_sink_cap();
+        r.ctl(kCtlNotSupported);
+        CHECK_EQ(int(r.id.status().dual_role), 0);
+    }
+    {   // a phone sourcing: bit 29 in its source PDO1; a 0 A sink PDO is not a real one
+        Rig r;
+        r.id.start(2, r.now, false, 0x2601905Au);
+        CHECK_EQ(int(r.id.status().dual_role), int(kIdDrpBit));
+        CHECK_EQ(int(id_sink_pdo_real(0x00019000u)), 0);
+        CHECK_EQ(int(id_sink_pdo_real(0x0001912Cu)), 1);
+        CHECK_EQ(int(id_sink_pdo_real(0xC8DC213Cu)), 1);   // a PPS APDO
     }
 
     // ---- Thunderbolt and DisplayPort go first, whatever the list order; a refused SVID records nothing ----
@@ -293,6 +397,11 @@ int main() {
         CHECK_STR(id_step_short(IdStep::Revision), "Revision");
         CHECK_STR(id_step_short(IdStep::BattMfrInfo), "Batt mfr");
         CHECK_STR(id_step_name(IdStep::BattMfrInfo), "Get_Manufacturer_Info (batt)");
+        CHECK_STR(id_step_name(IdStep::SinkCapExt), "Get_Sink_Cap_Extended");
+        CHECK_EQ(int(IdStep::SinkCapExt), 10);   // mask bits 0..9 keep their place for the tools
+        CHECK_EQ(int(id_next_step(IdStep::SinkCap, 2)), int(IdStep::SinkCapExt));
+        CHECK_EQ(int(id_next_step(IdStep::SinkCap, 1)), int(IdStep::Done));
+        CHECK_EQ(int(id_next_step(IdStep::BattMfrInfo, 2)), int(IdStep::Done));
     }
 
     return test_report("test_pd_identify");

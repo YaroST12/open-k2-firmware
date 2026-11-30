@@ -1559,6 +1559,9 @@ class ActivePd(unittest.TestCase):
     IDENT_RUN = bytes([1, 1, 0, 0, 0, 0, 0, 0, 0, 0])
     IDENT_DONE = bytes([2, 6, 0x0B, 0x24, 1, 1, 0x00, 0x00, 0x20, 0x31, 0x2C, 0x91, 0x01, 0x00])
     IDENTITY = bytes([0, 1, 0xAC, 0x05, 0x34, 0x12, 0, 0, 0]) + b"Apple\x00iPad"
+    # op 3: ok 0x40B (identity, svids, sink-cap, sink-cap-ext), skipped 0x24, dual-role toggle + sink PDO, a 24-byte SKEDB
+    SKEDB = bytes([0x16, 0x07, 0x60, 0x50, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0x23, 1, 15, 33, 0, 0, 0])
+    IDENT_EXT = bytes([0x0B, 0x04, 0x24, 0x00, 3, 24]) + SKEDB
 
     def test_identify_polls_until_done(self):
         replies = [self.IDENT_RUN, self.IDENT_RUN, self.IDENT_DONE]
@@ -1566,6 +1569,8 @@ class ActivePd(unittest.TestCase):
         class L(self.Link):
             def call(s, cmd, payload=b""):
                 s.calls.append((cmd, bytes(payload)))
+                if cmd == kr.CMD_IDENTIFY_DEVICE and payload == bytes([kr.ID_OP_EXT]):
+                    return kr.Response(cmd, 0, 0, self.IDENT_EXT)
                 if cmd == kr.CMD_IDENTIFY_DEVICE:
                     return kr.Response(cmd, 0, 0, replies.pop(0))
                 return kr.Response(cmd, 0, 0, self.IDENTITY)
@@ -1575,12 +1580,35 @@ class ActivePd(unittest.TestCase):
         self.assertEqual(link.calls[0], (kr.CMD_IDENTIFY_DEVICE, bytes([1])))
         self.assertEqual(link.calls[1], (kr.CMD_IDENTIFY_DEVICE, bytes([0])))
         self.assertEqual(out["identify"]["state"], "done")
-        self.assertEqual(out["identify"]["answered"], ["identity", "svids", "sink-cap"])
-        self.assertEqual(out["identify"]["no_answer"], ["modes", "revision"][:0] + ["sink-cap", "revision"][:0] + ["modes", "revision"])
+        self.assertEqual(link.calls[3], (kr.CMD_IDENTIFY_DEVICE, bytes([kr.ID_OP_EXT])))
+        self.assertEqual(out["identify"]["answered"], ["identity", "svids", "sink-cap", "sink-cap-ext"])
+        self.assertEqual(out["identify"]["no_answer"], ["modes", "revision"])
+        self.assertEqual((out["identify"]["dual_role"], out["identify"]["dual_role_why"]), (True, ["cc-toggle", "sink-pdo"]))
+        self.assertEqual(out["identify"]["sink_ext"], self.SKEDB.hex())
+        s = out["identify"]["skedb"]
+        self.assertEqual((s["spr_min_w"], s["spr_op_w"], s["spr_max_w"], s["modes"]), (1, 15, 33, ["PPS", "VBUS powered", "AVS"]))
+        text = kr.render("identify-device", out)
+        self.assertIn("dual-role (cc-toggle, sink-pdo)", text)
+        self.assertIn("SPR PDP min 1W op 15W max 33W", text)
         self.assertEqual(out["identify"]["sink_pdos"], [0x0001912C])
         self.assertEqual(out["identity"]["vendor"], "Apple")
         self.assertEqual(len(naps), 2)
         self.assertIn("Apple", kr.render("identify-device", out))
+
+    def test_identify_old_firmware_refuses_op_3(self):
+        class L(self.Link):
+            def call(s, cmd, payload=b""):
+                s.calls.append((cmd, bytes(payload)))
+                if cmd == kr.CMD_IDENTIFY_DEVICE and payload == bytes([kr.ID_OP_EXT]):
+                    raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
+                if cmd == kr.CMD_IDENTIFY_DEVICE:
+                    return kr.Response(cmd, 0, 0, self_done)
+                return kr.Response(cmd, 0, 0, self_identity)
+        self_done, self_identity = self.IDENT_DONE, self.IDENTITY
+        out = kr.cmd_identify_device(L({}), self.args(confirm=False, wait=1), sleep=lambda s: None)
+        self.assertEqual(out["identify"]["answered"], ["identity", "svids", "sink-cap"])
+        self.assertNotIn("dual_role", out["identify"])
+        self.assertNotIn("dual-role", kr.render("identify-device", out))
 
     def test_identify_confirm_uses_op_2(self):
         link = self.Link({kr.CMD_IDENTIFY_DEVICE: self.IDENT_DONE, kr.CMD_GET_IDENTITY: self.IDENTITY})

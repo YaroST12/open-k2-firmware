@@ -119,8 +119,11 @@ inline bool from_identify(const pd::Identity& id, const pd::IdStatus& st, std::u
     out.method = Method::Alone;
     out.num_pdos = std::uint8_t(std::min<std::size_t>(st.num_sink_pdos, kMaxSinkPdos));
     for (std::size_t i = 0; i < out.num_pdos; ++i) out.pdos[i] = st.sink_pdos[i];
+    out.sink_ext_len = std::uint8_t(std::min<std::size_t>(st.sink_ext_len, kSinkExtBytes));   // Get_Sink_Cap_Extended, 0 = none
+    std::copy_n(st.sink_ext.begin(), out.sink_ext_len, out.sink_ext.begin());
     return true;
 }
+static_assert(kSinkExtBytes == pd::kIdSinkExtBytes, "the twin keeps the whole extended block Identify reads");
 
 // Without the SVIDs (the engine kept none): identity words and the recorded modes only.
 inline bool from_identify(const pd::Identity& id, const pd::IdStatus& st, std::uint8_t pd_rev, Twin& out) {

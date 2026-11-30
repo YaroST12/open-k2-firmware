@@ -598,6 +598,11 @@ remote::IdentifyResult Remote::identify_device(uint8_t op) {
     r.progress.num_sink_pdos = s.num_sink_pdos;
     for (unsigned i = 0; i < r.progress.sink_pdos.size(); i++) r.progress.sink_pdos[i] = s.sink_pdos[i];
     r.progress.revision = s.revision;
+    r.progress.ok_full = s.ok_mask;
+    r.progress.skipped_full = s.skipped_mask;
+    r.progress.dual_role = s.dual_role;
+    r.progress.sink_ext_len = s.sink_ext_len;
+    r.progress.sink_ext = s.sink_ext;
     return r;
 }
 

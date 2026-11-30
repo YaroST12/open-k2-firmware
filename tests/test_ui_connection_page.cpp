@@ -2326,6 +2326,46 @@ static void test_device_place_standalone_and_self_powered_identify() {
 #ifdef K2_TRUNC_LOG
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
+        // The same Identify marked it dual-role and read its Sink_Capabilities_Extended: Role, PDP and Sink rows
+        // (the existing SKEDB rows, fed from Identify when no inline interrogation ran).
+        g_stub.ident.dual_role = pd::kIdDrpToggle | pd::kIdDrpSinkPdo;
+        g_stub.ident.ok_mask = uint16_t(g_stub.ident.ok_mask | (1u << int(pd::IdStep::SinkCapExt)));
+        g_stub.ident.sink_ext_len = 24;
+        g_stub.ident.sink_ext = {};
+        g_stub.ident.sink_ext[17] = 0x0B;   // PPS | VBUS | Batt
+        g_stub.ident.sink_ext[18] = 5; g_stub.ident.sink_ext[19] = 60; g_stub.ident.sink_ext[20] = 100;
+        ui.tick(t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).result_rows(), 9);   // + Role, PDP, Sink
+        auto visible_is = [&](int row_idx, const char *val) {
+            while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= row_idx) {
+                ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+                settle(ui, t);
+            }
+            return row_value_is(row_idx - cp(ui).window_first(), val);
+        };
+        auto dump = [&](int n) {   // K2_DUMP: the Sink tab of the bank as panel files (tools/panel2png.py)
+            if (const char *dir = std::getenv("K2_DUMP")) {
+                char path[256];
+                std::snprintf(path, sizeof path, "%s/k2_drp_bank_%d.panel", dir, n);
+                if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
+            }
+        };
+        CHECK(visible_is(4, "Dual-role"));
+        dump(0);
+        CHECK(visible_is(5, "SPR 60/100W PPS"));
+        CHECK(visible_is(6, "VBUS Batt"));
+        dump(1);
+        for (uint8_t rot = 1; rot < 4; rot++) {   // the new rows in every rotation (no cut: the trunc log below)
+            ui.set_rotation(rot, t += 100);
+            settle(ui, t);
+            dump(1 + rot);
+        }
+        ui.set_rotation(0, t += 100);
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+        g_stub.ident = pd::IdStatus{};
     }
     {   // Self-powered Identify: self_powered == true, identify_current() == true
         Ui &ui = fresh_ui();
@@ -2361,6 +2401,28 @@ static void test_device_place_standalone_and_self_powered_identify() {
 #ifdef K2_TRUNC_LOG
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
+        // pd attach, then Identify: no toggle seen, but it answered Get_Sink_Cap while sourcing and read its SKEDB
+        g_stub.ident.dual_role = pd::kIdDrpSinkPdo;
+        g_stub.ident.sink_ext_len = 24;
+        g_stub.ident.sink_ext = {};
+        g_stub.ident.sink_ext[17] = 0x02;   // VBUS powered
+        g_stub.ident.sink_ext[19] = 27; g_stub.ident.sink_ext[20] = 45;
+        ui.tick(t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).result_rows(), 9);   // + Role, PDP, Sink; the pre-Identify "Sink: K2" row stays gone
+        while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= 6) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); settle(ui, t); }
+        CHECK(row_value_is(4 - cp(ui).window_first(), "Dual-role"));
+        CHECK(row_value_is(5 - cp(ui).window_first(), "SPR 27/45W"));
+        CHECK(row_value_is(6 - cp(ui).window_first(), "VBUS"));
+        if (const char *dir = std::getenv("K2_DUMP")) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_drp_selfpwr.panel", dir);
+            if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
+        }
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+        g_stub.ident = pd::IdStatus{};
     }
 }
 

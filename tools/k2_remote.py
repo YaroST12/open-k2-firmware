@@ -290,7 +290,11 @@ HUNT_CAUSES = ["none", "no-chain", "chain-stalled", "inside-chain", "request-hel
                "apdo-stale", "capped-5a", "refused-offer", "unexplained"]
 HUNT_ANSWERS = ["none", "accept", "reject", "wait"]
 ID_STATES = ["idle", "running", "done", "aborted"]
-ID_STEPS =["identity", "svids", "modes", "sink-cap", "status", "revision", "done"]
+# include/k2/pd/pd_identify.hpp IdStep: the mask bit of a step is 1 << its index (the asking order differs: sink-cap-ext follows sink-cap)
+ID_STEPS = ["identity", "svids", "modes", "sink-cap", "status", "revision", "battery-cap", "battery-status", "mfr-info",
+            "batt-mfr-info", "sink-cap-ext", "done"]
+ID_OP_EXT = 3   # remote::kIdentifyOpExt: the second status part (full masks, dual-role reasons, Sink_Capabilities_Extended)
+ID_DRP_WHY = [(1, "cc-toggle"), (2, "sink-pdo"), (4, "drp-bit")]   # pd::kIdDrp*
 ID_POLL_S = 8.0
 # include/k2/pd/pd_reread.hpp: RereadState, RereadStep (the mask bit of a step is 1 << its index)
 REREAD_STATES = ["idle", "running", "done", "aborted"]
@@ -1587,6 +1591,30 @@ def decode_identify_progress(p):
             "answered": [ID_STEPS[i] for i in range(6) if ok & (1 << i)],
             "no_answer": [ID_STEPS[i] for i in range(6) if skipped & (1 << i)],
             "retries": p[4], "revision": u32(6), "sink_pdos": [u32(10 + 4 * i) for i in range(n)]}
+
+
+def decode_identify_ext(p):
+    """IDENTIFY_DEVICE op 3: ok_mask u16, skipped_mask u16, dual_role, sink_ext_len, sink_ext bytes."""
+    _need(p, 6, "identify ext")
+    n = p[5]
+    _need(p, 6 + n, "identify sink ext")
+    ok, skipped, drp = int.from_bytes(p[0:2], "little"), int.from_bytes(p[2:4], "little"), p[4]
+    steps = ID_STEPS[:-1]
+    ext = bytes(p[6:6 + n])
+    return {"answered": [s for i, s in enumerate(steps) if ok & (1 << i)],
+            "no_answer": [s for i, s in enumerate(steps) if skipped & (1 << i)],
+            "dual_role": bool(drp), "dual_role_why": [n_ for bit, n_ in ID_DRP_WHY if drp & bit],
+            "sink_ext": ext.hex() if ext else None, "skedb": decode_skedb_fields(ext) if ext else None}
+
+
+def decode_skedb_fields(d):
+    """Sink_Capabilities_Extended data block (USB PD 3.2 table 6.61); a short block reads as zeros past its end."""
+    d = bytes(d) + bytes(max(0, 24 - len(d)))
+    modes = [n for bit, n in ((0x01, "PPS"), (0x02, "VBUS powered"), (0x04, "AC powered"), (0x08, "battery powered"),
+                              (0x10, "battery unlimited"), (0x20, "AVS")) if d[17] & bit]
+    return {"vid": d[0] | d[1] << 8, "pid": d[2] | d[3] << 8, "xid": int.from_bytes(d[4:8], "little"), "fw": d[8], "hw": d[9],
+            "version": d[10], "load_step": d[11] & 3, "batteries": d[16], "sink_modes": d[17], "modes": modes,
+            "spr_min_w": d[18], "spr_op_w": d[19], "spr_max_w": d[20], "epr_min_w": d[21], "epr_op_w": d[22], "epr_max_w": d[23]}
 
 
 def decode_reread(p):
@@ -5585,6 +5613,10 @@ def cmd_identify_device(link, a, sleep=time.sleep, clock=time.monotonic):
     while prog["state"] in ("running", "idle") and clock() < deadline:
         sleep(0.1)
         prog = decode_identify_progress(link.call(CMD_IDENTIFY_DEVICE, bytes([0])).payload)
+    try:   # the second part: an older firmware refuses op 3 (BadArg) and the first part stands alone
+        prog.update(decode_identify_ext(link.call(CMD_IDENTIFY_DEVICE, bytes([ID_OP_EXT])).payload))
+    except RemoteError:
+        pass
     out = {"identify": prog}
     out["identity"] = decode_identity(link.call(CMD_GET_IDENTITY).payload)
     return out
@@ -6278,6 +6310,14 @@ def _render(name, r):
             lines.append(f"  sink pdo {n}: 0x{raw:08X}")
         if p["revision"]:
             lines.append(f"  revision 0x{p['revision']:08X}")
+        if p.get("dual_role"):
+            lines.append(f"  dual-role ({', '.join(p['dual_role_why'])})")
+        s = p.get("skedb")
+        if s:
+            lines.append(f"  sink ext: SPR PDP min {s['spr_min_w']}W op {s['spr_op_w']}W max {s['spr_max_w']}W"
+                         + (f", EPR PDP min {s['epr_min_w']}W op {s['epr_op_w']}W max {s['epr_max_w']}W" if s["epr_max_w"] else "")
+                         + f", modes {' + '.join(s['modes']) or 'none'}")
+            lines.append(f"  sink ext raw {p['sink_ext']}")
         return "\n".join(lines)
     if name == "ping":
         return (f"K2 firmware {r['version']}" + (f" HW {r['hw']}" if "hw" in r else "") +
