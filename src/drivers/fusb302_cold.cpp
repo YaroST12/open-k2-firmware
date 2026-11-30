@@ -2337,6 +2337,7 @@ void detach_reset(std::uint8_t status0) {
     g_engine.reset_source();
     g_new_source = true;
     g_caps_acked = false;
+    g_drp_seen = false;   // the partner left: a later one proves its own toggle (Rd can outlive the unplug)
     g_session.detach();
     g_engine.sink = {};
 #if K2_HOST_REPORT
