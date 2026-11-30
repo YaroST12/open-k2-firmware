@@ -7736,7 +7736,8 @@ static bool fact_owns(int p, const ct::Step& s) {
     if (p == 3) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
     return ct::group(s.algorithm) == ct::Group::Pd;
 }
-// Checks an open fact row's Steps list: exactly its protocol's steps (none: an empty page), no grid line on top. Returns the protocol.
+// Checks an open fact row's Steps list: exactly its protocol's steps (none: an empty page), under the fact's own grid lines (at most
+// two, user 2026-11-30): the label strip's text sits in the first grid line. Returns the protocol.
 static int check_fact_steps(Ui& ui, uint32_t& t, const std::string& label, std::span<const ct::Step> steps, const std::vector<size_t>& listed) {
     const int p = fact_protocol(label);
     std::vector<bool> on(steps.size(), false);
@@ -7756,7 +7757,17 @@ static int check_fact_steps(Ui& ui, uint32_t& t, const std::string& label, std::
         CHECK_EQ(ui.charger_test_stage(), 7);
         CHECK_EQ(ui.list_state().count, 0);
     } else if (ui.rotation() == 0) {
-        CHECK_EQ(family_list_top() < kit::kBodyY + kit::kResultRowH, true);   // a note has no grid line on top
+        const int top_y = family_list_top();
+        if (top_y < kit::kBodyY + kit::kResultRowH) std::fprintf(stderr, "[fact-row] %s list top %d: no header\n", label.c_str(), top_y);
+        CHECK_EQ(top_y >= kit::kBodyY + kit::kResultRowH, true);   // the fact's grid line heads the list
+        CHECK_EQ(top_y <= kit::kBodyY + 2 * kit::kResultRowH + 2, true);   // at most two lines
+    }
+    if (ui.rotation() == 0) {   // the header's label strip carries the label's text (an empty page too)
+        int ink = 0;
+        for (int y = kit::kBodyY; y < kit::kBodyY + kit::kResultRowH; ++y)
+            for (int x = 4; x < kit::kResultLabelW; ++x) ink += PANEL[y * LCD_WIDTH + x] != kBg;
+        if (!ink) std::fprintf(stderr, "[fact-row] %s: no header label\n", label.c_str());
+        CHECK_EQ(ink > 0, true);
     }
     return p;
 }

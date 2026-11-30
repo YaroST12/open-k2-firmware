@@ -2387,13 +2387,14 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
 }
 
 // RowList stages: bind the list on first paint after an invalidate, then apply count and selection (the window follows).
-// The Steps stage of a protocol row has the row's own grid lines on top (a range or level chips as the Results grid shows them, at
-// most two lines; the PD block shows the line that was opened); a fact or folded row, and every other list, has no header.
+// The Steps stage of a protocol or fact row has the row's own grid lines on top (a range, level chips or a fact's words as the Results
+// grid shows them, at most two lines: every fact fits two; the PD block shows the line that was opened); a folded row, and every other
+// list, has no header.
 void ChargerTestPage::paint_list() {
     if (!laid_) {
         int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : s_.stage_ == Stage::ListWarn ? runlay::kListWarnRowsY : kit::kBodyY;
         hdr_n_ = 0;
-        if (s_.stage_ == Stage::Steps && s_.picked() && s_.result_row_.kind != result_layout::CompactKind::Fact && results_row_ >= 0 &&
+        if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 &&
             static_cast<size_t>(results_row_) < line_n_) {
             size_t first = static_cast<size_t>(results_row_);
             const bool block = layout_.rows[lines_[first].row()].kind == result_layout::CompactKind::Pd;   // the PD block: the opened line alone
