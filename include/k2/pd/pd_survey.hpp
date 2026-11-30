@@ -102,7 +102,7 @@ private:
 };
 
 // Whether the attach's auto read starts, and when it stops: pure, one decision per main-loop tick (core/survey.cpp feeds it the
-// live facts). Rules: once per attach (spent at the start, so an abort never reruns); only on a contract the K2 sent the Request
+// live facts). Rules: once per attach, or once more after rearm (spent at the start, so an abort never reruns); only on a contract the K2 sent the Request
 // for; never inline and never beside a tool (block != None), and an attach that met a block at its first Ready stays spent
 // even when the block clears later; a manual Refresh spends it too. A read that was cut by the link going away blocks the
 // auto read of an attach that follows within kAutoLostMs: a charger that Hard Resets on a question must not loop.
@@ -122,10 +122,15 @@ class AutoRead {
 public:
     AutoAct step(const AutoIn& in, std::uint32_t now);
     void spend(std::uint32_t session);   // a manual Refresh ran its own survey on this attach
+    // The K2's own Hard Reset (Reset & re-read) on this attach: the source state is gone (SCEDB too), so the contract that follows
+    // is read once more, as an attach's, under the same gates. Counts only once the old contract has dropped.
+    void rearm(std::uint32_t session);
+    // The pending or running read is the one rearm armed (the user's own question): the glue lifts the user-hold block for it.
+    bool asked() const { return asked_ && (!spent_ || active_); }
 private:
     void new_session(std::uint32_t session, bool lost, std::uint32_t now);
     std::uint32_t session_ = 0, ready_at_ = 0, lost_at_ = 0;
-    bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false;
+    bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false, drop_ = false, asked_ = false;
 };
 
 }  // namespace k2::pd

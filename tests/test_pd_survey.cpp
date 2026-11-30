@@ -463,7 +463,7 @@ void test_a_manual_refresh_takes_the_attach() {
     AutoRead a;
     std::uint32_t now = kT0;
     CHECK_EQ(int(drive(a, owned(1), now, 300)), int(AutoAct::None));
-    a.spend(1);   // Reset & re-read ran its own survey
+    a.spend(1);   // a manual Refresh ran its own survey
     CHECK_EQ(int(drive(a, owned(1), now, 20000)), int(AutoAct::None));
     AutoRead b;
     CHECK_EQ(int(drive(b, owned(1, true), now, 5000)), int(AutoAct::None));   // a survey already reading is never asked over
@@ -471,6 +471,62 @@ void test_a_manual_refresh_takes_the_attach() {
     c.spend(7);
     CHECK_EQ(int(drive(c, owned(7), now, 20000)), int(AutoAct::None));
     CHECK_EQ(int(drive(c, owned(8), now, 3000)), int(AutoAct::Start));
+}
+
+// Reset & re-read (the K2's own Hard Reset, same session): the source state and its SCEDB are gone, so the contract that follows is
+// read once more, as an attach's. Hardware 2026-11-30 (ZIMI 50W bank): the PDP read "derived" after it until a pd-rescan.
+void test_auto_runs_again_after_the_k2s_own_hard_reset() {
+    AutoRead a;
+    std::uint32_t now = kT0;
+    CHECK_EQ(int(drive(a, owned(1), now, 3000)), int(AutoAct::Start));
+    CHECK_EQ(int(drive(a, owned(1, true), now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(a, owned(1), now, 3000)), int(AutoAct::None));   // read: spent
+    a.rearm(1);
+    // The old contract still reads Ready for a tick: nothing is counted until it drops (no read into the Hard Reset).
+    CHECK_EQ(int(drive(a, owned(1), now, 3000)), int(AutoAct::None));
+    AutoIn reset = owned(1);
+    reset.contract = false;   // the Hard Reset: no contract, same session
+    CHECK_EQ(int(drive(a, reset, now, 1500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(a, owned(1), now, kAutoSettleMs - 20)), int(AutoAct::None));   // the new contract settles first
+    CHECK_EQ(int(drive(a, owned(1), now, 200)), int(AutoAct::Start));
+    CHECK_EQ(int(drive(a, owned(1), now, 20000)), int(AutoAct::None));                // once per reset
+    // asked(): the re-armed read is the user's question while pending or running, then no longer.
+    AutoRead q;
+    CHECK_EQ(int(drive(q, owned(1), now, 3000)), int(AutoAct::Start));
+    CHECK_EQ(q.asked() ? 1 : 0, 0);   // the attach's own read
+    CHECK_EQ(int(drive(q, owned(1, true), now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(q, owned(1), now, 100)), int(AutoAct::None));
+    q.rearm(1);
+    CHECK_EQ(q.asked() ? 1 : 0, 1);
+    CHECK_EQ(int(drive(q, reset, now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(q, owned(1), now, 3000)), int(AutoAct::Start));
+    CHECK_EQ(q.asked() ? 1 : 0, 1);
+    CHECK_EQ(int(drive(q, owned(1, true), now, 500)), int(AutoAct::None));
+    CHECK_EQ(q.asked() ? 1 : 0, 1);   // still reading
+    CHECK_EQ(int(drive(q, owned(1), now, 100)), int(AutoAct::None));
+    CHECK_EQ(q.asked() ? 1 : 0, 0);  // done
+    q.rearm(1);
+    q.spend(1);
+    CHECK_EQ(q.asked() ? 1 : 0, 0);  // a manual Refresh took it
+    q.rearm(1);
+    CHECK_EQ(int(drive(q, owned(2), now, 100)), int(AutoAct::None));
+    CHECK_EQ(q.asked() ? 1 : 0, 0);  // a new attach is the attach's own read
+    // A manual Refresh after the reset still takes the attach.
+    AutoRead b;
+    CHECK_EQ(int(drive(b, owned(1), now, 3000)), int(AutoAct::Start));
+    b.rearm(1);
+    b.spend(1);
+    CHECK_EQ(int(drive(b, reset, now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(b, owned(1), now, 20000)), int(AutoAct::None));
+    // The same gates: a block at the new contract's first Ready spends it.
+    AutoRead c;
+    CHECK_EQ(int(drive(c, owned(1), now, 3000)), int(AutoAct::Start));
+    c.rearm(1);
+    CHECK_EQ(int(drive(c, reset, now, 500)), int(AutoAct::None));
+    AutoIn blocked = owned(1);
+    blocked.block = SvWhy::Inline;
+    CHECK_EQ(int(drive(c, blocked, now, 3000)), int(AutoAct::None));
+    CHECK_EQ(int(drive(c, owned(1), now, 20000)), int(AutoAct::None));
 }
 
 }  // namespace
@@ -503,5 +559,6 @@ int main() {
     test_auto_runs_again_on_a_reattach();
     test_auto_does_not_loop_on_a_charger_that_resets_on_the_questions();
     test_a_manual_refresh_takes_the_attach();
+    test_auto_runs_again_after_the_k2s_own_hard_reset();
     return test_report("test_pd_survey");
 }

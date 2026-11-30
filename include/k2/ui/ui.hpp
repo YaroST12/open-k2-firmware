@@ -442,7 +442,9 @@ public:
     bool port_owner_busy() const;
     // The attach's auto read gate (core/survey.cpp): Inline = the inline latch (a downstream sink or load); ChargerTest = a tool,
     // a spoof, the Ra mode or any other owner holds the link; None = free to ask.
-    pd::SvWhy auto_read_block() const;
+    // `asked`: the read the user's own Reset & re-read re-armed (survey::user_asked): the user's held contract does not block it,
+    // as it does not block a Refresh; inline and every tool still do.
+    pd::SvWhy auto_read_block(bool asked = false) const;
     // PD limiter arm through the remote's path (same gate, same refusals); runtime state is RAM only.
     // `seed` false: the sniffer's contract is not taken (a link reset was asked for).
     pd::LimRefusal pd_limit_arm(const pd::LimConfig &cfg, bool seed = true) const;
@@ -468,7 +470,7 @@ public:
     [[gnu::noinline]] void poll_twin(uint32_t now_ms);
 #endif
     void cancel_twin();                  // BACK, the remote `stop`: ends a live proof / inline interrogation
-    BusyWhy busy_why() const;          // why an identity / START is refused right now, BusyWhy::None = free
+    BusyWhy busy_why(bool hold_ok = false) const;   // why an identity / START is refused right now, BusyWhy::None = free (hold_ok: the user's held contract is not a reason)
     const char *busy_reason() const;   // the footer text of busy_why(), nullptr = free
     // ---- PD Stress (the resident session; the remote and the shell start and read it through these) ----
 #if K2_PDSTRESS

@@ -406,9 +406,9 @@ bool Ui::port_owner_busy() const {
            fctrig::ufcs_exiting() || fctrig::svooc_running() || dpsniff::armed();
 }
 
-pd::SvWhy Ui::auto_read_block() const {
+pd::SvWhy Ui::auto_read_block(bool asked) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
-    if (port_owner_busy() || busy_why() != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || emk_spoof::active() ||
+    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || emk_spoof::active() ||
         fusb302::ra_active())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
@@ -576,7 +576,7 @@ bool Ui::loop_probe_busy() const {
 // What keeps an identity (or a START) out, said as a footer line (at most 24 characters) that names the cause and the way out;
 // nullptr = nothing does. An identity armed in Tools -> Spoof is not one of them either: START disarms whatever is armed and
 // the pick takes over ("Off" arms nothing).
-BusyWhy Ui::busy_why() const {
+BusyWhy Ui::busy_why(bool hold_ok) const {
     const auto& sink = fusb302::sink_status();
     const auto fs = fctrig::status();
     if (charger_test_busy()) return BusyWhy::TestRunning;
@@ -588,7 +588,7 @@ BusyWhy Ui::busy_why() const {
     if (fctrig::scan_running() || fs.state == fc::State::Negotiating || fs.state == fc::State::Active ||
         fctrig::svooc_running())
         return BusyWhy::QcTrigger;
-    if (pd::user_hold(sink) && !fusb302::rd_for_run_on() && !fusb302::reread_own_hold() && !fusb302::self_powered() && !power_source::bus_powered())
+    if (!hold_ok && pd::user_hold(sink) && !fusb302::rd_for_run_on() && !fusb302::reread_own_hold() && !fusb302::self_powered() && !power_source::bus_powered())
         return BusyWhy::PdHold;
     if (sink.epr_mode) return BusyWhy::Epr;
     if (sink.state != pd::SinkState::Idle && sink.state != pd::SinkState::Ready && sink.state != pd::SinkState::Failed)
@@ -1631,7 +1631,7 @@ Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_b
         const bool epr = sk.epr_mode;
         if (fusb302::sink_hard_reset(false)) {
             hr_recover_.arm(now_ms, epr);
-            if (!survey::running()) survey::on_refresh(rescan::Result::Cycled, false);
+            survey::on_link_reset();   // the new contract is read again, SCEDB included (an on_refresh would spend the attach)
             K2LOG("[UI] link reset (sink Hard Reset): sent\n");
             return LinkResetResult::HardReset;
         }
