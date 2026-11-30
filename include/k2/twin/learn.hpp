@@ -57,19 +57,8 @@ inline std::array<char, kNameMax + 1> auto_name(std::uint16_t vid, std::uint32_t
     out[n] = 0;
     return out;
 }
-// The operational PDP a twin learned alone declared in its Sink_Capabilities_Extended (SPR byte 19, EPR byte 22), in mW; 0 when
-// it has none. A power bank lists one 5 V Sink PDO with Higher Capability set and declares its real draw only here (Baseus 100W:
-// 5V 3A, op PDP 100W, HW 2026-11-30).
-inline std::uint32_t skedb_op_mw(const Twin& t) {
-    if (t.method != Method::Alone || t.sink_ext_len < 20) return 0;
-    const std::uint32_t epr = t.sink_ext_len >= 23 ? t.sink_ext[22] : 0u;
-    return std::max<std::uint32_t>(t.sink_ext[19], epr) * 1000u;
-}
-// What the twin's name and its "wants" show: twin::want_mw, or the SKEDB operational PDP when that is higher. Display only:
-// twin::predict still grades against want_mw (the sink PDOs).
-inline std::uint32_t shown_want_mw(const Twin& t) { return std::max(want_mw(t), skedb_op_mw(t)); }
-// What the twin wants, whole watts (shown_want_mw).
-inline std::uint32_t want_w(const Twin& t) { return (shown_want_mw(t) + 500u) / 1000u; }
+// What the twin wants (twin::want_mw: every sink PDO incl. Variable and Battery, and its sniffed Request), whole watts.
+inline std::uint32_t want_w(const Twin& t) { return (want_mw(t) + 500u) / 1000u; }
 inline std::array<char, kNameMax + 1> auto_name(const Twin& t) { return auto_name(t.vid, want_w(t)); }
 
 // The watts the auto name carried before Variable / Battery sink PDOs and the Request counted (fixed and PPS levels only): a saved

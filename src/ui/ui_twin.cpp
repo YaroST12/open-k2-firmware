@@ -56,11 +56,14 @@ constexpr const char *kFooters[] = {
     "Storage full",
     // A charger on the plug that is asleep (Rp, VBUS dark): Learn wakes it with the K2's own Rd, never inline.
     "Charger asleep. Waking",
+    // A dual-role device learned alone (a power bank): inline it lists what it really draws.
+    "Saved. Best: learn inline",
 };
 constexpr int kFootWakeArm = 24, kFootWaking = 25, kFootSilent = 26, kFootNoOffer = 27, kFootWakeStop = 28;
 constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop = 32, kFootIqDiffers = 33, kFootIqSelf = 34,
               kFootIqOwn = 35, kFootNoPower = 36, kFootIqResets = 37, kFootIqRestarts = 38;
-constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42, kFootAsleep = 43;
+constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42, kFootAsleep = 43,
+              kFootDrpAlone = 44;
 constexpr const char *kNotes[] = {
     "no charger to predict from", "", "live proof running", "",   // 1, 3: retired explainers (indices kept)
     "no contract, charger", "stopped", "charger sent no caps", "unsafe VBUS, stopped", "gets 100 of 240W, charger",
@@ -68,8 +71,9 @@ constexpr const char *kNotes[] = {
     "asks for PPS 20.5V5A",
     "wakes the charger first", "waking the charger", "charger has not offered",
     "no charger: device is source",
+    "Best inline: K2 on a charger",   // Learn / Re-learn: charger on the top plug, device on the bottom port
 };
-constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18;
+constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19;
 // What limits the contract, right-aligned to kRight: clear of the hairline by 4 px at font 12 (the contract line carries the amps).
 constexpr const char *kLimit[] = {"full power", "limit: device", "limit: charger", "limit: cable"};
 static_assert(all_fit(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
@@ -281,7 +285,7 @@ void TwinPage::leave() {
     if (have_det) {
         det_ = det_copy;
         det_pdos_ = det_copy.num_pdos;
-        det_want_mw_ = twin::shown_want_mw(det_copy);
+        det_want_mw_ = twin::want_mw(det_copy);
         build_info(det_copy);
     }
     det_sig_ = 0;
@@ -357,7 +361,8 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
         out.marker = kit::Marker::Icon;
         out.icon = Icon::Chip;
         out.text = kLearnText;
-        return;   // no note: the row says it (user 2026-11-29: explainers go)
+        if (focused) out.note = kNotes[kNoteInline];   // the setup a learn needs (user 2026-12-01)
+        return;
     }
     if (index == n_ + 1) {   // "Ask charger again": only while a device is inline and the charger listed nothing
         out.marker = kit::Marker::Icon;
@@ -507,7 +512,8 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
         out.note = row_note_.view();
         return;
     }
-}   // Re-learn, Delete: no note, the row says it
+    if (index == kActLearn - 1 && focused) out.note = kNotes[kNoteInline];   // the setup a learn needs; Delete: no note
+}
 
 void TwinPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     static_cast<TwinPage *>(self)->build_row(index, focused, out);
@@ -608,6 +614,7 @@ void TwinPage::learned(const twin_hw::Learned &r, bool contract_changed) {
     case twin_hw::Learn::Ok:
         if (detail_ && r.store.seq != det_seq_) say(kFooters[18], kCaution);   // another device answered: this twin is kept
         else if (contract_changed) say(kFooters[kFootIqDiffers], kCaution);
+        else if (!r.store.unchanged && twin_hw::learned_drp_alone(r)) say(kFooters[kFootDrpAlone], kCaution);
         else say(r.store.unchanged ? kFooters[9] : r.store.existed ? kFooters[8] : kFooters[7], r.store.unchanged ? kDim : kOk);
         reload();
         if (!detail_)
@@ -796,7 +803,7 @@ void TwinPage::open_detail() {
     detail_ = true;
     det_seq_ = e.seq;
     det_pdos_ = det.num_pdos;
-    det_want_mw_ = twin::shown_want_mw(det);
+    det_want_mw_ = twin::want_mw(det);
     det_ = det;
     details_ = false;
     act_ = kActProve;   // the page opens on its main action, as before Details came

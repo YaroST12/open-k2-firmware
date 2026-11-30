@@ -1073,7 +1073,8 @@ Flow: Tools, Device twins (list), OK on a twin, twin detail.
 
 ### 9.1 List
 
-Title `Device twins` with the phone icon. Kit RowList at y24. One row per twin, then `Learn from device`.
+Title `Device twins` with the phone icon. Kit RowList at y24. One row per twin, then `Learn from device` (focused note
+`Best inline: K2 on a charger`; the Sink tab's `Save as twin` row has the same note).
 
 ```
 y0   +--------------------------------------------------------+
@@ -1238,8 +1239,8 @@ Action rows: a kit RowList right under the last facts row.
 |---|---|---|---|
 | `Details` | none | `Open` | chevron; opens 9.10 |
 | `Prove live` | `asks the charger for 12V 3A` | `Run` | none; a VerdictCell after a proof |
-| `Re-learn from device` | `reads the device alone on the K2` | `Learn` | none |
-| `Delete twin` | `removes it from the K2` | `Delete` | none |
+| `Re-learn from device` | `Best inline: K2 on a charger` | `Learn` | none |
+| `Delete twin` | none | `Delete` | none |
 
 - The detail opens on `Prove live`; `Details` sits above it. The list starts at y120 or y140 for one or two facts rows.
   It shows the rows that fit (the page also
@@ -1349,6 +1350,7 @@ Re-learn from device **(system default: no confirm; it reads and never asks for 
 |---|---|
 | OK | footer `Reading the device`; BACK reads `Stop` |
 | read done, same device | footer for 2.5 s, Ok: `Twin updated`, or Info: `Already known` |
+| a dual-role device learned alone (a power bank) | Caution: `Saved. Best: learn inline` (here and on Sink `Save as twin`; the Learn rows' note says the same) |
 | another device answered | the twin is kept. Caution: `Other device: twin kept` |
 | nothing alone on the K2 | Caution: `Plug a device in alone` |
 | no answer | Caution: `Device did not answer` |

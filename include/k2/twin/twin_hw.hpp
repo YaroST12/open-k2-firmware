@@ -84,6 +84,8 @@ struct Learned {
 // `name` empty = the auto name. Saves into the library (merging by VID:PID) unless `save` is false (a dry look).
 Learned learn_from_identify(std::string_view name, bool save = true);
 Learned learn_from_sniff(std::string_view name, bool save = true);
+// A device learned alone that Identify marked dual-role (a power bank): inline it lists what it draws, so the UI says learn inline.
+bool learned_drp_alone(const Learned& l);
 
 // ---- learning inline: the device asked on its own charger's link (fusb302::interrogate_*, k2/pd/pd_interrogate.hpp) ----
 // The K2 resets the link when it has no fresh sniffed contract, asks the device as its source, resets the link again and learns
@@ -118,6 +120,7 @@ struct SaveOut {
     What what = What::Nothing;
     Learn how = Learn::NotReady;                   // Saved: what the learner said
     twin::Result store{};
+    bool drp_alone = false;                        // Saved: learned_drp_alone
     pd::IqRefusal refusal = pd::IqRefusal::None;   // Refused: why the interrogation did not start
 };
 // Saves what the K2 holds of this attach's device (twin::save_from), else starts the inline interrogation (needs `confirmed`;

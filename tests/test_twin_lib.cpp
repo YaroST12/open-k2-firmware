@@ -507,22 +507,16 @@ static void test_from_identify() {
         CHECK_EQ(tr.revision, 0x31200000u);
         CHECK_EQ(t.revision, 0u);
     }
-    {   // the Baseus bank alone (HW 2026-11-30): one 5V 3A Higher Capability PDO, SKEDB op PDP 100 W -> named and shown at 100 W
+    {   // the Baseus bank alone (HW 2026-11-30): one 5V 3A PDO, SKEDB op PDP 100 W. The name and wants follow the sink PDOs only:
+        // the SKEDB PDP may be the bank's output, not its input (inline it asks 20V 5A).
         pd::IdStatus b = done_with_caps({0x1A01912C});
         b.sink_ext_len = 24;
         b.sink_ext[18] = 5; b.sink_ext[19] = 100; b.sink_ext[20] = 100;
         Twin bank;
         CHECK_EQ(from_identify(pd::Identity{}, b, 2, bank) ? 1 : 0, 1);
-        CHECK_EQ(want_mw(bank), 15000u);          // predict still grades against the sink PDOs
-        CHECK_EQ(skedb_op_mw(bank), 100000u);
-        CHECK_EQ(shown_want_mw(bank), 100000u);
-        CHECK_EQ(want_w(bank), 100u);
-        CHECK_STR(auto_name(bank).data(), "Device 100W");
-        bank.sink_ext[19] = 10;                    // an op PDP below the sink PDOs never lowers it
+        CHECK_EQ(want_mw(bank), 15000u);
         CHECK_EQ(want_w(bank), 15u);
-        bank.sink_ext[19] = 100;
-        bank.method = Method::Asked;               // only a twin learned alone (the brief's scope)
-        CHECK_EQ(want_w(bank), 15u);
+        CHECK_STR(auto_name(bank).data(), "Device 15W");
     }
     {   // the bank's Sink_Capabilities_Extended (Identify alone) is kept raw and survives a save and load
         pd::IdStatus sx = st;
