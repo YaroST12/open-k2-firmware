@@ -157,7 +157,8 @@ struct Tokens {
 }
 
 [[gnu::noinline]] void cmd_fc(Backend& b, const Tokens& k) {
-    if (k.n == 2 && same(k.t[1], "reset")) return done(b, b.fc_reset());
+    // --json: the lab client's flag on every line (no output to format: ok or err either way)
+    if (k.n >= 2 && same(k.t[1], "reset") && (k.n == 2 || (k.n == 3 && same(k.t[2], "--json")))) return done(b, b.fc_reset());
     if (k.n >= 2 && same(k.t[1], "vooc")) {
         if (k.n == 2) return done(b, b.vooc_monitor(2));
         if (k.n == 3 && same(k.t[2], "on")) return locked(b) ? void() : done(b, b.vooc_monitor(1));
