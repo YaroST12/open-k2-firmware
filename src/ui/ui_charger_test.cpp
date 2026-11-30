@@ -244,7 +244,7 @@ struct Counts {
     unsigned none = 0;   // never offered (result_layout::never_offered, the "No offer" row), also in skip: the headers' skip count leaves it out
 };
 // The Steps page's one filter: a PD line or folded row the steps behind it (`line`, result_layout::line_has), else the picked grid
-// row (`row`, result_layout::row_has) within its protocol family (`f`); no line, no row, no family: every step.
+// row (`row`, result_layout::row_has; a fact row its protocol's steps) within its protocol family (`f`, -1 none); neither: every step.
 bool listed(std::span<const ct::Step> steps, size_t n, const result_layout::CompactRow* row, int f, const result_layout::LinePick* line) {
     if (line) return result_layout::line_has(*line, steps, n);
     return (!row || result_layout::row_has(*row, steps[n])) && (f < 0 || family(steps[n]) == f);
@@ -1819,9 +1819,9 @@ A ChargerTestSession::algorithm_at(int row) const {
     return A::Count;
 }
 // Every protocol row (PD, Xiaomi, a legacy unit, a VOOC level row) opens its own steps under its grid line, never its family's
-// (user, 2026-11-30); a fact or a folded row (family -1) has none (a folded row lists through picked_line()).
+// (user, 2026-11-30); a fact row (family -1) its protocol's steps (result_layout::FactOf); a folded row lists through picked_line().
 const result_layout::CompactRow* ChargerTestSession::picked() const {
-    return result_family_ >= 0 ? &result_row_ : nullptr;
+    return result_family_ >= 0 || result_row_.kind == result_layout::CompactKind::Fact ? &result_row_ : nullptr;
 }
 const result_layout::LinePick* ChargerTestSession::picked_line() const {
     return (result_family_ == kFamPd && result_row_.kind == result_layout::CompactKind::Pd) ||
@@ -2385,7 +2385,8 @@ void ChargerTestPage::paint_list() {
     if (!laid_) {
         int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : s_.stage_ == Stage::ListWarn ? runlay::kListWarnRowsY : kit::kBodyY;
         hdr_n_ = 0;
-        if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 && static_cast<size_t>(results_row_) < line_n_) {
+        if (s_.stage_ == Stage::Steps && s_.picked() && s_.result_row_.kind != result_layout::CompactKind::Fact && results_row_ >= 0 &&
+            static_cast<size_t>(results_row_) < line_n_) {
             size_t first = static_cast<size_t>(results_row_);
             const bool block = layout_.rows[lines_[first].row()].kind == result_layout::CompactKind::Pd;   // the PD block: the opened line alone
             while (!block && first > 0 && !lines_[first].head()) --first;

@@ -2187,6 +2187,87 @@ static void test_levels_footer_names_the_top_claim() {
     CHECK_EQ(int(rl::levels_footer(r, "SCP").len), 0);
 }
 
+// Fact rows (user, 2026-11-30): OK on a note lists only the steps of the protocol it is about. The oracle reads the row's label and
+// first word, never row_has: SV cap / the OPPO cable word the VOOC family, SCP cap the SCP unit, Mi Turbo the hunt steps, every
+// note read from PD data (SOURCE, the QC label, OEM, the OPPO SVID) every PD step.
+static int fact_owns(const std::string& label, const std::string& word, const ct::Step& s) {
+    if (label == "Mi Turbo") return s.hunt;
+    if (s.hunt) return 0;
+    if (label == "SV cap" || (label == "OPPO" && word.rfind("SVID", 0) != 0)) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
+    if (label == "SCP cap") return s.algorithm == A::Scp;
+    if (label == "SOURCE" || label == "QC5" || label == "OEM" || label == "OPPO") return ct::group(s.algorithm) == ct::Group::Pd;
+    return -1;
+}
+static std::vector<ct::Step> fact_steps(bool hunt) {
+    auto s = baseus();
+    s.push_back(step(A::Scp, 5000, V::Pass)); s.push_back(step(A::Scp, 10000, V::Pass));
+    for (A a : {A::Vooc, A::SuperVooc, A::SuperVooc65}) { auto x = step(a, 5000, V::Pass); x.detail = uint8_t(fc::Fail::Detected); s.push_back(x); }
+    s.push_back(step(A::Vivo, 5000, V::Fail));
+    if (hunt) { auto x = step(A::Pd3Fixed, 9000, V::Pass, 2, 184620u); x.hunt = true; s.push_back(x); }
+    return s;
+}
+static rl::OemNotes every_fact() {
+    rl::OemNotes n;
+    n.headers = false;
+    n.rebalanced = 2; n.qc_label = "QC5"; n.qc_why = "PPS 3.3-21V"; n.vendor = "Anker"; n.oppo_svid = true;
+    n.scp_cap = "20V 6A"; n.oppo_cable = "no auth"; n.svooc_cap = "6.3A claimed"; n.mi_auth = true;
+    return n;
+}
+static void test_each_fact_row_lists_only_its_protocols_steps() {
+    for (bool hunt : {true, false}) {   // with hunt steps the Xiaomi row names the vendor; without, "Mi Turbo" is a fact of its own
+        const auto s = fact_steps(hunt);
+        const auto n = every_fact();
+        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+        rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+        std::vector<std::string> seen;
+        for (size_t r = 0; r < g.row_count; ++r) {
+            if (g.rows[r].kind != rl::CompactKind::Fact) continue;
+            rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
+            const std::string label = label_of(g, r), word = rt.count ? std::string(rt.toks[0].text) : "";
+            seen.push_back(label + " " + word);
+            CHECK_EQ(int(rt.label_tone), int(label == "SOURCE" ? rl::Tone::Caution : label == "QC5" || label == "Mi Turbo" ? rl::Tone::Pass : rl::Tone::Dim));
+            for (const auto& x : s) {
+                const int want = fact_owns(label, word, x);
+                if (want < 0) std::fprintf(stderr, "[fact] unknown row %s\n", label.c_str());
+                if (rl::row_has(g.rows[r], x) != (want == 1)) std::fprintf(stderr, "[fact] %s %s: %s\n", label.c_str(), word.c_str(), rl::display_name(x.algorithm));
+                CHECK_EQ(rl::row_has(g.rows[r], x), want == 1);
+            }
+        }
+        CHECK_EQ(seen.size(), hunt ? 7u : 8u);   // SOURCE, QC5, OEM, OPPO SVID, SCP cap, OPPO cable, SV cap (+ Mi Turbo)
+        CHECK_EQ(std::find(seen.begin(), seen.end(), "Mi Turbo auth ok") != seen.end(), !hunt);
+        // The Layout rows of the same notes own the same steps.
+        rl::Layout l; rl::build(l, s, n);
+        size_t facts = 0;
+        for (size_t r = 0; r < l.row_count; ++r) {
+            const auto& row = l.rows[r];
+            if (row.header || row.probe || row.pd || row.levels || row.algorithm != A::Count) continue;
+            const std::string label = row.label, word = row.count ? std::string(l.tokens[row.first].text) : "";
+            if (fact_owns(label, word, s[0]) < 0) continue;   // a folded row
+            ++facts;
+            for (const auto& x : s) CHECK_EQ(rl::row_has(row, x), fact_owns(label, word, x) == 1);
+        }
+        CHECK_EQ(facts, seen.size());
+    }
+    // Mi Turbo without hunt steps: the Xiaomi protocol ran no step, its Steps page is empty.
+    {
+        const auto s = fact_steps(false);
+        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+        rl::build_compact(g, rl::kGridMetrics, lines, s, every_fact());
+        bool mi = false;
+        for (size_t r = 0; r < g.row_count; ++r) {
+            if (label_of(g, r) != "Mi Turbo") continue;
+            mi = true;
+            for (const auto& x : s) CHECK_EQ(rl::row_has(g.rows[r], x), false);
+        }
+        CHECK_EQ(mi, true);
+    }
+    // add_note (no firmware caller; the tests' QC labels): a note read from PD data, every PD step.
+    rl::Layout l; const auto s = fact_steps(false); rl::build(l, s);
+    rl::add_note(l, "QC5", rl::Tone::Caution, {"VID 05C6"});
+    const rl::Row& note = l.rows[l.row_count - 1];
+    for (const auto& x : s) CHECK_EQ(rl::row_has(note, x), !x.hunt && ct::group(x.algorithm) == ct::Group::Pd);
+}
+
 int main() {
     test_run_progress_counts_executed_rows_only();
     test_pps_needs_load_reads_as_a_skip_not_a_fail();
@@ -2276,6 +2357,7 @@ int main() {
     test_default_sweep_rows_fit_without_a_cut();
     test_light_run_chips_read_noted();
     test_vooc_family_reads_as_watts_levels();
+    test_each_fact_row_lists_only_its_protocols_steps();
     test_a_silent_vooc_family_folds_as_one_word();
     test_a_silent_protocol_folds_as_no_reply_and_a_heard_one_stays_red();
     test_open_dpdm_units_fold_as_one_cause();

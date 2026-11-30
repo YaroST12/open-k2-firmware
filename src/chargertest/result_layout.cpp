@@ -274,6 +274,7 @@ struct Sink {
             lrow->header = kind == CompactKind::Header;
             lrow->levels = kind == CompactKind::Levels;
             lrow->pd = kind == CompactKind::Pd;
+            lrow->fact = kind == CompactKind::Fact;
             if (kind == CompactKind::Probe) lrow->mv = mv;
             active = true;
             return;
@@ -290,6 +291,13 @@ struct Sink {
                     static_cast<uint8_t>(a);
         crow.mv = mv;
         active = true;
+    }
+
+    // The open fact row's protocol (default Pd): bits 3..4 of CompactRow::algo, above the label Tone.
+    void fact(FactOf f) {
+        if (!active) return;
+        if (l) { if (lrow) lrow->fact_of = static_cast<uint8_t>(f); }
+        else crow.algo = static_cast<uint8_t>((crow.algo & 7u) | unsigned(f) << 3);
     }
 
     void levels(uint8_t first, uint8_t count) {
@@ -833,10 +841,10 @@ namespace {
     }
     if (vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(vendor, Tone::Dim, false); }
     if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase(K2_PSV("SVID 0x22D9 (discovery only)"), Tone::Dim, false); }
-    if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
+    if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.fact(FactOf::Scp); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
     // the VOOC ident byte is the shell's (vooc_ident stays in the evidence); OPPO reads one word, the ceiling its own row
-    if (oem.oppo_cable) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase_cstr(oem.oppo_cable, Tone::Dim, false); }
-    if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
+    if (oem.oppo_cable) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.oppo_cable, Tone::Dim, false); }
+    if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 
 // The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that
@@ -926,6 +934,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         if (!o.mi_auth || shown) return;
         shown = true;
         s.begin(CompactKind::Fact, K2_P("Mi Turbo"), Tone::Pass, A::Count);
+        s.fact(FactOf::Xiaomi);
         s.word(K2_P("auth ok"), Tone::Dim);
     };
     bool facts_done = false, vooc_done = false, pd_chips = false;
@@ -1044,8 +1053,21 @@ size_t build_compact(CompactGrid& g, const Metrics& m, std::span<CompactLine> ou
     return line_n;
 }
 
+namespace {
+static_assert(unsigned(Tone::Noted) < 8, "a fact row packs its label Tone in 3 bits");
+bool fact_has(FactOf f, const ct::Step& s) {
+    switch (f) {
+    case FactOf::Xiaomi: return s.hunt;
+    case FactOf::Scp: return !s.hunt && !ct::is_sweep(s) && s.algorithm == A::Scp;
+    case FactOf::Vooc: return !s.hunt && oem_watts::in_family(oem_watts::Family::Vooc, s.algorithm);
+    default: return !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
+    }
+}
+}  // namespace
+
 bool row_has(const CompactRow& r, const ct::Step& s) {
-    if (r.kind == CompactKind::Header || r.kind == CompactKind::Fact || r.kind == CompactKind::Collapsed) return false;
+    if (r.kind == CompactKind::Fact) return fact_has(fact_of(r), s);
+    if (r.kind == CompactKind::Header || r.kind == CompactKind::Collapsed) return false;
     if (r.kind == CompactKind::Probe) return s.hunt;
     if (r.kind == CompactKind::Levels) {   // the family's first row draws its lead unit's chips, the later rows the other units
         const auto fam = oem_watts::kLevels[r.first].family;
@@ -1083,7 +1105,7 @@ const char* row_label(const CompactGrid& g, size_t row) {
 void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> steps, const ctsweep::View& sweep, RowTokens& out) {
     out.count = 0;
     const CompactRow& cr = g.rows[row];
-    out.label_tone = (cr.kind == CompactKind::Fact || cr.kind == CompactKind::Collapsed) ? static_cast<Tone>(cr.algo)
+    out.label_tone = cr.kind == CompactKind::Fact ? static_cast<Tone>(cr.algo & 7u) : cr.kind == CompactKind::Collapsed ? static_cast<Tone>(cr.algo)
                      : cr.kind == CompactKind::Header ? Tone::Caution : Tone::Dim;
     const char* lbl = row_label(g, row);
     uint8_t dummy_cuts = 0;
@@ -1174,6 +1196,7 @@ const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
 
 bool row_has(const Row& r, const ct::Step& s) {
     if (r.header) return false;
+    if (r.fact) return fact_has(static_cast<FactOf>(r.fact_of), s);
     if (r.probe) return s.hunt;
     if (r.levels) {   // pos: its first level; the family's first row its lead unit, the later rows the other units (as CompactRow)
         const auto fam = oem_watts::kLevels[r.pos].family;
