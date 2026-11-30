@@ -506,6 +506,7 @@ public:
     bool spoof_busy() const { return busy_reason() != nullptr; }
     const trig::Release &fc_release() const { return fc_release_; }
     void stop_fc(uint32_t now_ms);
+    void reset_fc(uint32_t now_ms);   // an explicit fc reset (remote, shell): stop_fc, and a stuck Unsafe release measures again
     bool boot_restore_charger_test(bool cancel = false) { return charger_test_.boot_restore(cancel); }
     void cancel_charger_test() { charger_test_.cancel(); }
     // Cmd::ChargerTest START / CANCEL (the remote): the device's own START - the page opens on Review and the session confirms it
@@ -629,6 +630,7 @@ private:
     PdSpecSession pdspec_;          // owns its engine (the result stays readable after the run)
 #endif
     trig::Release fc_release_;
+    [[gnu::noinline]] void fc_release_changed(trig::Release::State previous);   // cold: repaint and log a release's end
     ShareRecord share_rec_;         // the record the Share view shows: filled by the opener before the page exists
     StackArena<PageIf, kPageArenaBytes, kPageArenaDepth> pages_;
 

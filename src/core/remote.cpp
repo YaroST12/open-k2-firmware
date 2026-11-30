@@ -1388,7 +1388,7 @@ remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t fl
     fctrig::Fail f = fctrig::Fail::None;
     switch (op) {
     case remote::kFcStatus: return remote::Status::Ok;
-    case remote::kFcReset: lease_.clear(); ui_.stop_fc(systick::millis()); return remote::Status::Ok;
+    case remote::kFcReset: lease_.clear(); ui_.reset_fc(systick::millis()); return remote::Status::Ok;
     case remote::kFcScan: f = fctrig::scan_start(confirm, allow_inline); break;
     case remote::kFcTrigger:
         if (proto >= remote::kFcProtoCount) return remote::Status::BadArg;

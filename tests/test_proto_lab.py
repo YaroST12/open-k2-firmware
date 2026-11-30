@@ -21,7 +21,7 @@ class FakePort:
         for line in data.decode().splitlines():
             self.sent.append(line)
             key = line.replace(" --json", "")
-            rep = self.replies.get(key)
+            rep = self.replies.get(line, self.replies.get(key))   # an exact line (with its flags) first
             if rep is None:
                 rep = ['{"cmd":"vbus","mv":5000,"ma":0}'] if key == "vbus" else []
                 rep = rep + ["ok"]
@@ -118,3 +118,25 @@ def test_all_scripts_run_against_fake(tmp_path, monkeypatch):
     for n in proto_lab.SCRIPTS:
         p = FakePort()
         assert proto_lab.main(["--no-trace", "script", n], port=p) == 0, n
+
+
+# The shell's own commands (not lab words) take no --json: the 1.3.0-723 shell refused `fc reset --json` with its usage line
+# (HW 2026-11-30, script ufcs), so the reset after the request never ran.
+FC_USAGE = "err: usage: fc trigger <proto> <mV> [confirm] | fc reset"
+
+
+def test_shell_words_go_without_json(tmp_path):
+    p, lab = make(tmp_path)
+    for line in ("fc reset", "stop", "pd reset", "pd rescan", "cc open 100", "dp hiz"):
+        lab.cmd(line, sample=False)
+    lab.cmd("pd caps", sample=False)
+    lab.cmd("cc rd", sample=False)
+    assert p.sent == ["fc reset", "stop", "pd reset", "pd rescan", "cc open 100", "dp hiz", "pd caps --json", "cc rd --json"]
+
+
+def test_script_ufcs_resets_against_the_shell(tmp_path):
+    p = FakePort({"fc reset --json": [FC_USAGE]})
+    lab = proto_lab.Lab(p, tmp_path / "u.log", trace=False, clock=TickClock())
+    res = proto_lab.SCRIPTS["ufcs"][0](lab, None)
+    assert not [r for r in res if "error" in r], res
+    assert p.sent == ["ufcs ping --json", "ufcs request 9000 2000 --confirm --json", "fc reset"]

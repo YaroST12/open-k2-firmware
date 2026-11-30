@@ -123,6 +123,10 @@ int main() {
     CHECK_STR((run(f, "sniff synth 0")).c_str(), "");
     CHECK_STR((run(f, "sniff")).c_str(), "");
     CHECK_STR((run(f, "fc reset")).c_str(), "fcreset;");
+    // HW 2026-11-30: tools/proto_lab.py sends every line with --json; the shell answered its usage line instead of resetting
+    CHECK_STR((run(f, "fc reset --json")).c_str(), "fcreset;");
+    CHECK_EQ(said(f, "ok"), true);
+    CHECK_STR((run(f, "fc reset now")).c_str(), "");
     // stop: the same one-call path as the HID `stop` command; no arguments, no confirm
     CHECK_STR((run(f, "stop")).c_str(), "stop;");
     CHECK_EQ(said(f, "ok"), true);

@@ -7,7 +7,7 @@
   proto_lab.py script accp-dump [--port /dev/ttyACM0]
   proto_lab.py run "accp read 0x80" "scp 9000 3000 --confirm" ...
 
-Every command is sent with --json (when the grammar allows it), the replies are parsed, and one log file per
+Every lab command is sent with --json (the shell's own words, e.g. `fc reset`, go plain), the replies are parsed, and one log file per
 run is written to build/lab/ (commands, replies, a VBUS/IBUS sample after each command). On exit or error
 the client sends `fc reset`, `dp hiz` and `dm hiz`, so the charger is back at 5 V. Needs the K2 with the
 shell enabled (Tools -> USB link) and a free port; nothing here flashes the device.
@@ -29,6 +29,20 @@ DEFAULT_PORT = "/dev/ttyACM0"
 
 class LabError(Exception):
     pass
+
+
+# The shell's own words take no --json (src/core/shell.cpp; an older shell refuses `fc reset --json`). Lab words
+# (src/core/lab.cpp kTable) all do; `cc` and `pd` are both, by verb.
+SHELL_WORDS = {"fc", "stop", "state", "help", "log", "dp", "dm", "sniff", "trace", "stream", "twin", "diag", "mem",
+               "selftest"}
+SHELL_VERBS = {("cc", "open"), ("pd", "silent"), ("pd", "reset"), ("pd", "rescan")}
+
+
+def takes_json(line):
+    w = line.lower().split()
+    if not w or "--json" in w or w[0] in SHELL_WORDS:
+        return False
+    return len(w) < 2 or (w[0], w[1]) not in SHELL_VERBS
 
 
 class SerialPort:
@@ -93,7 +107,7 @@ class Lab:
 
     def cmd(self, line, timeout=15.0, sample=True):
         """Send one shell line. Returns the parsed reply objects; raises LabError on `err:` or timeout."""
-        if "--json" not in line.split():
+        if takes_json(line):
             line += " --json"
         self.buf = b""
         self._log("TX", line)

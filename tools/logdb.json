@@ -863,6 +863,9 @@
   "866": "[TEST] VID read refused\n",
   "867": "[LOOP] %s skipped: not our supply (inline=%d) vbus=%d\n",
   "868": "[SET] remote row=%u value=%u ok=%d\n",
-  "869": "[SURVEY] link reset: auto read re-armed\n"
+  "869": "[SURVEY] link reset: auto read re-armed\n",
+  "870": "[UI] fc release start vbus=%d\n",
+  "871": "[UI] fc release rearmed vbus=%d\n",
+  "872": "[UI] fc release %s vbus=%d\n"
  }
 }
