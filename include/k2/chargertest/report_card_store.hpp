@@ -68,6 +68,9 @@ static_assert(kMaxRec <= packstore::kMaxData, "a card with its worst Deep block 
 
 enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full, Busy };   // Busy: the scratch arena is held, retry
 
+// each_row's visitor: one call per entry with its card (spec empty), one per PD Spec section (card null); card_no names the entry.
+using RowVisit = void (*)(void* ctx, std::uint16_t card_no, const Card* card, std::span<const std::uint8_t> spec);
+
 class Store {
 public:
     // `work`: hands out kWork bytes the store may use during a call (the device: the scratch arena under the caller's lease).
@@ -124,6 +127,9 @@ public:
     // card (found by find_card(seed.id)). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
     Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
     bool has_spec(std::uint16_t card_no) const;
+    // Every entry's card and every PD Spec section in one pass over the database (a list page's rows: one read of each file, not
+    // one get() per row). Order is file order; a card and its section come in either order.
+    void each_row(RowVisit v, void* ctx) const;
     // The card whose PD Spec section was stored last (the section's sequence number; an older section without one ranks below every numbered
     // one, the newer card among those first): 0 when no card has a section.
     std::uint16_t last_spec() const;

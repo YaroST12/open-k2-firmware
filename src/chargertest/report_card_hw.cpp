@@ -151,6 +151,11 @@ bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag
     return g_store.has_spec(card_no);
 }
+bool each_row(RowVisit v, void* ctx) {
+    K2_CARD_LEASE("card.rows", false);   // k2-plain: scratch owner tag
+    g_store.each_row(v, ctx);
+    return true;
+}
 bool last_spec(std::uint16_t& card_no) {
     K2_CARD_LEASE("card.lspec", false);   // k2-plain: scratch owner tag
     card_no = g_store.last_spec();

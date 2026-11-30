@@ -1302,6 +1302,7 @@ std::unique_ptr<CardFs> g_cf = std::make_unique<CardFs>();
 std::uint32_t g_card_gen = 0;
 }  // namespace
 void stub_cards_reset() { g_cf = std::make_unique<CardFs>(); ++g_card_gen; }
+unsigned long long stub_card_read_bytes() { return g_cf->disk.read_bytes; }
 
 // PD Stress saved results: the real store over littlefs on its own RAM disk.
 namespace {
@@ -1402,6 +1403,7 @@ int k2_stub_spec_busy = 0;   // a test sets it: writable() reads false that many
 bool writable() { if (k2_stub_spec_busy > 0) { --k2_stub_spec_busy; return false; } return !scratch::held(); }
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob) { const Err e = g_cf->store.put_spec(seed, blob); if (e == Err::Ok) ++g_card_gen; return e; }
 bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
+bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }
 std::size_t spec_blob(std::uint16_t no, std::span<std::uint8_t> buf) { return scratch::held() ? 0 : g_cf->store.spec_blob(no, buf).size(); }
 Err rename(std::uint16_t no, std::string_view n) { const Err e = g_cf->store.rename(no, n); if (e == Err::Ok) ++g_card_gen; return e; }

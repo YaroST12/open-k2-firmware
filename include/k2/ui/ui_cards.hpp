@@ -175,13 +175,17 @@ private:
     StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)
     GridRowBuf grid_buf_{};
     kit::ResultGrid grid_;
-    // What the visible list rows draw, slot index % kRowSlots, keyed by card number: a paint (and each screenshot strip)
-    // reads no card. Cleared by refresh() and by a store write (generation).
-    static constexpr int kRowSlots = 10;
-    struct RowCache { uint16_t no; uint8_t icon[2]; char text[28]; };
-    std::array<RowCache, kRowSlots> row_cache_{};
-    uint16_t note_no_ = 0;          // the card note_text_ belongs to (the focused row's note)
-    char note_text_[32] = {};
+    // What every list row draws, one kRowBytes record per list index, filled by one pass over the store (rc::hw::each_row): a
+    // cursor move (and each screenshot strip) reads no flash. The records live in steps_' bytes (List mode has no open card):
+    // load_cur / load_spec drop them, a refill drops the open card's steps. Byte layout: [0] T icon, [1] S icon, [2] flags,
+    // [3..6] test ok/ran, spec ok/ran, [7..] the fitted title (NUL-terminated).
+    static constexpr std::size_t kRowBytes = 34;
+    static constexpr std::size_t kRowText = kRowBytes - 7;
+    std::uint8_t *row_rec(int index) { return spec_w() + std::size_t(index) * kRowBytes; }
+    bool fill_rows();               // the row records of nums_ (true: filled; false: the arena is held, rows draw nothing)
+    static void row_visit(void *self, std::uint16_t no, const report_card::Card *card, std::span<const std::uint8_t> spec);
+    bool rows_ok_ = false;          // the row records are current (store generation cache_gen_)
+    char note_text_[32] = {};       // the focused row's note (valid until the next row callback)
     uint16_t cur_no_ = 0;           // the card cur_ holds (0: none or unknown)
     uint16_t grid_no_ = 0;          // the card mi_, notes_ and grid_data_ were built from: load_cur reads only when the selection moves
     uint32_t cache_gen_ = 0;        // hw::generation() the caches were filled at
