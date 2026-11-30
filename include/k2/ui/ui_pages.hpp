@@ -372,7 +372,7 @@ public:
     };
     // A run, the wait, a resume or a remote START already holds the session: a START now is Busy and changes nothing.
     bool list_warning() const { return stage_ == Stage::ListWarn; }
-    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || resume_pending_ || remote_confirm_; }
+    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || vid_read_ == 1 || resume_pending_ || remote_confirm_; }
     RemoteStart remote_start(bool all_tests);   // a START that finds the list warning up goes past it (the remote's confirmation of the warning)
     // The device's own stop (BACK on the page, the remote CANCEL), in BACK's order: what it did. The values are the remote's
     // kCtStop* bytes.
@@ -465,10 +465,10 @@ private:
     void confirmed_start();        // the second START press: the Ra guard for an identity, then apply_cable() and press_start()
     [[gnu::noinline]] void press_start();            // after the identity is settled: Rd and the wait as the last stage, then launch()
     void launch();                 // the preflight on the final reading, then the list check (ListWarn), then begin_run() (or start_failed)
-    [[gnu::noinline]] bool list_changed();           // the offered list differs from the known charger's last list of this cable class (warn_ filled)
+    [[gnu::noinline]] bool list_changed();           // the offered list differs from the charger's (stable id) last list of this cable class (warn_ filled)
     uint8_t provisional_cls() const;                 // the cable class the card will most likely carry (the final one is known at the save)
-    void list_abort();
-    bool vid_wait();               // launch() waits for the charger's VID before a run with VOOC / VIVO rows (user, 2026-11-29)             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
+    void list_abort();             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
+    bool vid_wait();               // launch() reads the charger's ID (VID) before the list check and the run when none is decoded yet
     void start_failed(const char* why);              // passive again on Review, the reason on the footer
     void start_failed(charger_test::Reason, const char* busy, int vbus_mv);   // refused START: log line + recorded reason + footer words
     bool confirm_live() const;     // the confirm window is open, unexpired and still describes this proposal
@@ -645,7 +645,7 @@ private:
     uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
     bool confirming_ K2_BSS_INIT(false);
     report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
-    uint8_t vid_read_ K2_BSS_INIT(0);                // the VID read before a run with VOOC / VIVO rows: 0 not asked, 1 reading, 2 done (start_begin clears it)
+    uint8_t vid_read_ K2_BSS_INIT(0);                // the ID read before START's list check and run: 0 not asked, 1 reading, 2 done (start_begin clears it)
     uint32_t vid_t0_ K2_BSS_ZERO;
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless

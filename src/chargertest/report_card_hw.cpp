@@ -88,10 +88,6 @@ bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) {
     K2_CARD_LEASE("card.lastlist", false);   // k2-plain: scratch owner tag
     return g_store.last_list(sid, cls, t);
 }
-bool similar_list(const ListTag& now, std::uint8_t cls, ListTag& t) {
-    K2_CARD_LEASE("card.similar", false);   // k2-plain: scratch owner tag
-    return g_store.similar_list(now, cls, t);
-}
 std::uint32_t generation() { return g_gen; }
 bool find(std::uint32_t fp, Card& c) {
     K2_CARD_LEASE("card.find", false);   // k2-plain: scratch owner tag

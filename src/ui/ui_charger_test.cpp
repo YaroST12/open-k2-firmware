@@ -867,16 +867,15 @@ report_card::ListTag live_list(std::uint8_t cls) {
     if (!caps.valid) return {};
     return report_card::make_list(std::span<const pd::Pdo>(&caps.pdos[0], caps.num_pdos), caps.num_pdos, cls);
 }
-// The list now offered through cable class `cls` differs from what the charger's card ran on last: `w` says how. The identity decoded now names the
-// charger (stable id); with none known the card whose list has the same voltage shape stands in (PDO-set similarity, no probe).
-// False with no caps, no earlier list of that lane (an OEM lane falls back to the plain one), or the same list.
+// The list now offered through cable class `cls` differs from what the charger's card ran on last: `w` says how. Only the identity decoded
+// now names the charger (stable id): the PD default voltages (5/9/15/20 V) are shared by most chargers, so a list says nothing (user, 2026-11-30).
+// False with no caps, no stable id, no earlier list of that lane (an OEM lane falls back to the plain one), or the same list.
 bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w) {
     const auto id = live_card_identity();
     const auto now = live_list(cls);
     if (now.n == 0) return false;
     report_card::ListTag last;
-    const bool found = id.sid != 0 ? report_card::hw::last_list(id.sid, now.cls, last) : report_card::hw::similar_list(now, now.cls, last);
-    return found && report_card::make_warn(last, now, w);
+    return id.sid != 0 && report_card::hw::last_list(id.sid, now.cls, last) && report_card::make_warn(last, now, w);
 }
 report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;
@@ -1542,7 +1541,7 @@ void ChargerTestSession::launch() {
         start_failed(preview.refusal, ctx_.ui->busy_reason(), in.vbus_mv);   // the wait ended in a refusal: the log says why
         return;
     }
-    if (vid_wait()) return;   // reading the charger's VID for the VOOC / VIVO rows: poll() calls launch() again once it is in
+    if (vid_wait()) return;   // reading the charger's ID first: poll() calls launch() again once it is in
     if (!list_ok && list_changed()) {   // the caps are in and the charger is attached: say what changed before the run takes its slot
         K2LOG("[TEST] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
         set_stage(Stage::ListWarn);
@@ -1567,9 +1566,10 @@ uint8_t ChargerTestSession::provisional_cls() const {
     }
     return report_card::cable_class(c);
 }
-// User 2026-11-29: the VOOC family and VIVO run only on OPPO / OnePlus / vivo chargers (ct::bbk_vid). A run that plans their rows on a
-// PD source whose VID is not decoded yet asks the charger first (Discover Identity, Source_Capabilities_Extended), bounded; no answer
-// leaves the VID unknown and the rows run (with the quick give-up). true = still reading.
+// START on a PD source whose VID is not decoded yet asks the charger first (Discover Identity, Source_Capabilities_Extended), bounded:
+// the list check knows the charger only by its id (user, 2026-11-30), and the VOOC family and VIVO rows run only on OPPO / OnePlus / vivo
+// chargers (ct::bbk_vid, user 2026-11-29). No answer leaves the VID unknown: no list warning, and those rows run (with the quick give-up).
+// true = still reading.
 bool ChargerTestSession::vid_wait() {
     constexpr uint32_t kVidReadMs = 4000;
     if (vid_read_ == 2) return false;
@@ -1580,10 +1580,7 @@ bool ChargerTestSession::vid_wait() {
         return false;
     }
     vid_read_ = 2;
-    const auto o = plan_options();
-    const bool bbk = o.contains(ct::Algorithm::Vooc) || o.contains(ct::Algorithm::SuperVooc) || o.contains(ct::Algorithm::SuperVooc65) ||
-                     o.contains(ct::Algorithm::Vivo);
-    if (!bbk || !fusb302::caps().valid || pd::real_vid(live_card_identity().vid) || fusb302::sink_status().oppo_svid) return false;
+    if (!fusb302::caps().valid || pd::real_vid(live_card_identity().vid)) return false;
     if (!fusb302::reread_start(pd::kRereadIdentity | pd::kRereadCapsExt)) { K2LOG("[TEST] VID read refused\n"); return false; }
     if (fusb302::reread_status().state != pd::RereadState::Running) return false;   // over at once (nothing to ask): start now
     vid_read_ = 1; vid_t0_ = ctx_.now;
@@ -3518,7 +3515,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         update(ctx_.now);
         return;
     }
-    if (s_.runner_.busy()) return;   // BACK reads Stop while a run is live (UI_SYSTEM.md 7.13.1); OK is free
+    if (s_.runner_.busy() || s_.vid_read_ == 1) return;   // BACK reads Stop while a run (or START's ID read) is live (UI_SYSTEM.md 7.13.1); OK is free
     switch (s_.stage_) {
     case Stage::Algorithms:   // Depth cycles; a preset picks and advances; "Custom..." opens the per-family list
         if (s_.selection_ == kDepthRow) {

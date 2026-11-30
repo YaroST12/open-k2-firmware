@@ -106,26 +106,6 @@ bool Store::last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const {
     return false;
 }
 
-bool Store::similar_list(const ListTag& now, std::uint8_t cls, ListTag& t) const {
-    ensure();
-    if (now.n == 0) return false;
-    for (std::uint8_t want : {lane(cls), kClsPlain}) {
-        int best = -1;
-        ListTag bt;
-        for (unsigned i = 0; i < n_; ++i) {
-            if (idx_[i].sid == 0 || lane(idx_[i].cls) != want || idx_[i].staged) continue;
-            std::uint32_t sid = 0;
-            ListTag x;
-            if (!list_of(idx_[i].card_no, sid, x)) continue;
-            if (x.same_list(now)) return false;   // a list some card ran on: nothing changed
-            if (now.similar(x) && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) { best = int(i); bt = x; }
-        }
-        if (best >= 0) { t = bt; return true; }
-        if (want == kClsPlain) break;
-    }
-    return false;
-}
-
 std::uint16_t Store::entry_for(const Identity& id) const {
     ensure();
     const int i = find_entry(id);

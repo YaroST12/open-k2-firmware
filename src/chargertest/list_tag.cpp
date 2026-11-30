@@ -64,32 +64,6 @@ bool ListTag::same_list(const ListTag& o) const {
     return true;
 }
 
-// A PDO word without its current / power field: the voltage shape the list is recognised by.
-static std::uint32_t shape(std::uint32_t w) {
-    switch (w >> 30) {
-    case 3:
-        switch ((w >> 28) & 3) {
-        case 0: return w & ~0x7Fu;
-        case 2: return w & ~0xFFFFFu;
-        case 1: return w & ~0xFFu;
-        default: return w;
-        }
-    default: return w & ~0x3FFu;
-    }
-}
-
-bool ListTag::similar(const ListTag& o) const {
-    const ListTag& s = n <= o.n ? *this : o;   // the shorter list's shapes all stand in the longer one
-    const ListTag& l = n <= o.n ? o : *this;
-    if (s.n < 2) return false;
-    for (unsigned i = 0; i < s.n; ++i) {
-        bool hit = false;
-        for (unsigned k = 0; k < l.n && !hit; ++k) hit = shape(s.pdo[i]) == shape(l.pdo[k]);
-        if (!hit) return false;
-    }
-    return true;
-}
-
 ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
     ListTag t;
     t.n = std::uint8_t(std::min<std::size_t>({n, pdos.size(), t.pdo.size()}));
