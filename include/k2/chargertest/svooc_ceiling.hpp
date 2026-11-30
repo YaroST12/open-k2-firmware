@@ -189,9 +189,10 @@ inline std::size_t format_cap(const Outcome& c, std::span<char> out) {
 }
 
 // The K2 Results "SV cap" row, at most two grid lines (user, 2026-11-30): the ceiling volts, amps and watts, "<=11.0V 10.9A 120W".
-// The stop time, the abort cause and "claimed" stay on the web (format_cap's words); an abort reads "<=12.0V 10.9A 131W aborted",
-// no accepted ask "<=8.0V none". "refused" / "no adapter" / "-" as format_cap. Returns the length; a short buffer cuts.
-inline constexpr std::size_t kRowChars = 28;   // "<=12.0V 10.9A 131W aborted": 26 characters
+// An abort shows its cause (abort_word) where the watts were, "<=12.0V 10.9A edge storm"; "aborted" after the watts when no cause
+// was recorded, "none aborted" without an accepted ask. The stop time and "claimed" stay on the web (format_cap's words); no
+// accepted ask "<=8.0V none". "refused" / "no adapter" / "-" as format_cap. Returns the length; a short buffer cuts.
+inline constexpr std::size_t kRowChars = 28;   // "<=36.0V 51.1A 1840W aborted": 27 characters
 inline std::size_t format_row(const Outcome& c, std::span<char> out) {
     if (out.empty()) return 0;
     char tmp[kRowChars] = {};
@@ -213,9 +214,14 @@ inline std::size_t format_row(const Outcome& c, std::span<char> out) {
         if (c.word) {
             num(ceiling_ma(c.word) / 100u, true);
             put("A");
-            if (c.vmax_mv) { put(" "); num(claim_w(c.vmax_mv, c.word), false); put("W"); }
-        } else put(K2_P("none"));
-        if (c.end == End::Aborted) put(K2_P(" aborted"));
+            const char* why = c.end == End::Aborted ? abort_word(c.why) : "";
+            if (*why) { put(" "); put(why); }   // the cause in the watts' place
+            else if (c.vmax_mv) { put(" "); num(claim_w(c.vmax_mv, c.word), false); put("W"); }
+            if (c.end == End::Aborted && !*why) put(K2_P(" aborted"));
+        } else {
+            put(K2_P("none"));
+            if (c.end == End::Aborted) put(K2_P(" aborted"));
+        }
     }
     n = n < out.size() - 1 ? n : out.size() - 1;
     for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];

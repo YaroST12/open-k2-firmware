@@ -7862,7 +7862,8 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
         const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" :
                            label == "SV cap" ? "fact_svcap" : label == "OPPO" ? "fact_oppo" : label == "OEM" ? "fact_oem" :
                            label == "Mi Turbo" ? "fact_mi" : label == "Moto" ? "fact_moto" : label == "SCP cap" ? "fact_scp" :
-                           label == "SOURCE" ? "fact_source" : nullptr;
+                           label == "SOURCE" ? "fact_source" : label == "Samsung" ? "fact_samsung" :
+                           label == "QC4+" || label == "QC5" ? "fact_qc" : nullptr;
         if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s_k%u", tag, shot, k); dump_panel(nm); }
         press(ui, Button::Back, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 6);
@@ -7951,24 +7952,27 @@ static void test_a_fact_row_opens_its_protocols_steps_or_none() {
     stub_cards_reset();
 }
 
-// The long fact words (user, 2026-11-30): a Motorola charger with a 6.35A PPS APDO ("Moto TurboPower 3.3-21V 6.35A", two grid
-// lines) and the OPPO SVID ("OPPO SVID 0x22D9") beside the VOOC rows. Each fact opens under its own lines (check_fact_steps: one or
-// two grid lines, the label in the strip), BACK lands on the same row, in all four rotations; a third line would be a host cut.
+// The long fact words (user, 2026-11-30): a charger with a 6.35A PPS APDO and the OPPO SVID ("OPPO SVID 0x22D9") beside the VOOC
+// rows, under three VIDs: Motorola ("Moto TurboPower 3.3-21V 6.35A", the values alone), Samsung ("Samsung SFC 3.0 via PPS 3.3-21V
+// 6.35A") and Qualcomm (QC4+/QC5 with their words), each two grid lines at most. Each fact opens under its own lines (check_fact_steps:
+// one or two grid lines, the label in the strip), BACK lands on the same row, in all four rotations; a third line would be a host cut.
 static void test_long_fact_rows_head_their_steps() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
-        g_long_facts = true;
-        Ui ui; uint32_t t = 0;
-        per_row_run(ui, t, rot, {}, 0x22B8);
-        g_long_facts = false;
-        char tag[32]; std::snprintf(tag, sizeof tag, "longfact_rot%u", unsigned(rot));
-        const auto opened = per_row_walk(ui, t, tag);
-        unsigned oppo = 0;
-        for (const auto& o : opened) oppo += o == "fact:OPPO";
-        const bool moto = std::find(opened.begin(), opened.end(), "fact:Moto") != opened.end();
-        if (!moto || oppo < 2) std::fprintf(stderr, "[long-fact] %s: Moto %d, OPPO rows %u\n", tag, int(moto), oppo);
-        CHECK_EQ(moto, true);
-        CHECK_EQ(oppo >= 2u, true);   // the SVID row and the cable word
-    }
+    struct V { uint16_t vid; const char* a; const char* b; };
+    for (const V v : {V{0x22B8, "fact:Moto", nullptr}, V{0x04E8, "fact:Samsung", nullptr}, V{0x05C6, "fact:QC4+", "fact:QC5"}})
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            g_long_facts = true;
+            Ui ui; uint32_t t = 0;
+            per_row_run(ui, t, rot, {}, v.vid);
+            g_long_facts = false;
+            char tag[40]; std::snprintf(tag, sizeof tag, "longfact_%04x_rot%u", unsigned(v.vid), unsigned(rot));
+            const auto opened = per_row_walk(ui, t, tag);
+            unsigned oppo = 0;
+            for (const auto& o : opened) oppo += o == "fact:OPPO";
+            const bool qc = std::find_if(opened.begin(), opened.end(), [&](const std::string& o) { return o == v.a || (v.b && o == v.b); }) != opened.end();
+            if (!qc || oppo < 2) std::fprintf(stderr, "[long-fact] %s: QC label %d, OPPO rows %u\n", tag, int(qc), oppo);
+            CHECK_EQ(qc, true);
+            CHECK_EQ(oppo >= 2u, true);   // the SVID row and the cable word
+        }
     stub_cards_reset();
 }
 

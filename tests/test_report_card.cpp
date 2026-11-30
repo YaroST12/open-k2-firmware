@@ -428,6 +428,8 @@ static void test_qc_label_justification() {
     CHECK_EQ(std::string(t) == "QC5 (via PD 20V 5A)", true);
     CHECK_EQ(rc::qc_label_justification(c5_custom, t, sizeof t) > 0, 1);
     CHECK_EQ(std::string(t) == "via PD 20V 5A", true);
+    CHECK_EQ(rc::qc_label_justification(c5_custom, t, sizeof t, true) > 0, 1);   // the K2 Results row keeps QC5's words
+    CHECK_STR(t, "via PD 20V 5A");
     // Non-Qualcomm VID => no label
     rc::Card no_label = make(0x2717, 140, steps);
     no_label.range[0].ma = 2000;   // a 2 A APDO: no SFC reading either
@@ -445,8 +447,8 @@ static void test_qc_label_justification() {
     c4_frac.range[0].ma = 3250; // 3.25 A
     CHECK_EQ(rc::qc_label_text(c4_frac, t, sizeof t) > 0, 1);
     CHECK_EQ(std::string(t) == "QC4+ (via PPS 3.3-21V 3.25A)", true);
-    CHECK_EQ(rc::qc_label_justification(c4_frac, t, sizeof t, true) > 0, 1);   // the K2 Results row: the values alone
-    CHECK_EQ(std::string(t) == "3.3-21V 3.25A", true);
+    CHECK_EQ(rc::qc_label_justification(c4_frac, t, sizeof t, true) > 0, 1);   // the K2 Results row keeps QC4+'s words
+    CHECK_STR(t, "via PPS 3.3-21V 3.25A");
 }
 
 // Passive OEM labels read off the card's own fields: Motorola TurboPower (a Motorola / Lenovo vendor ID plus a PPS APDO above
@@ -464,6 +466,8 @@ static void test_moto_turbopower_label() {
         CHECK_EQ(int(rc::qc_label(c)), int(rc::QcLabel::MotoTurbo));
         CHECK_EQ(rc::qc_label_text(c, t, sizeof t) > 0, 1);
         CHECK_STR(t, "Moto TurboPower (via PPS 5-20V 6.25A)");
+        CHECK_EQ(rc::qc_label_justification(c, t, sizeof t, true) > 0, 1);   // the K2 Results row: the values alone (a third line)
+        CHECK_STR(t, "5-20V 6.25A");
     }
     CHECK_EQ(int(rc::qc_label(pps_card(0x22B8, 50, 200, 2000, 5000))), int(rc::QcLabel::None));       // a Motorola VID without the >5 A APDO
     CHECK_EQ(int(rc::qc_label(pps_card(0x2717, 50, 200, 6250, 5000))) != int(rc::QcLabel::MotoTurbo), 1);   // another VID: no TurboPower label
