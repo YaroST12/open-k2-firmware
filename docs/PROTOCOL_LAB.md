@@ -108,5 +108,6 @@ never adds load. See [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md), appendix PD Stress.
 
 `proto_lab.py list`; `proto_lab.py script <name> [--mv --ma]`; `proto_lab.py run "<cmd>" ...`.
 Scripts: accp-dump, scp-sweep, fcp-steps, qc3-steps, qc2, afc, vooc, ufcs, vivo, pd. Add one to the
-`SCRIPTS` dict. Each run writes `build/lab/<name>-<time>.log` (TX/RX lines and a VBUS/IBUS sample after
+`SCRIPTS` dict. Lab commands go out with `--json`; the shell's own words (`fc reset`, `stop`, `pd reset`, `cc open`, `dp`/`dm` ...)
+go plain (`fc reset` takes `--json` too since 2026-11-30, older firmware refuses it). Each run writes `build/lab/<name>-<time>.log` (TX/RX lines and a VBUS/IBUS sample after
 each command) and ends with `fc reset`, `dp hiz`, `dm hiz`.
