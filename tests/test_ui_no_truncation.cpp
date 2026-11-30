@@ -132,6 +132,9 @@ void apply(const Scenario &sc) {
         w.rdo = (3u << 28) | (1023u << 10) | 1000u;
         w.rdo_pdo = (1u << 30) | (430u << 20) | (95u << 10) | 1023u;
         w.revision = 0xFFFF0000u;
+        w.method = twin::Method::Alone;                 // shown wants from the SKEDB op PDP (255 W)
+        w.sink_ext_len = 24;                            // the widest PDP row: "SPR 255W EPR 255W PPS AVS" wraps
+        w.sink_ext[17] = 0x21; w.sink_ext[18] = 255; w.sink_ext[19] = 255; w.sink_ext[20] = 255; w.sink_ext[23] = 255;
         w.decl.n_pt = 2;
         w.decl.pt = {0xFFFFFFFFu, 0xFFFFFFFFu};
         w.decl.n_svids = 6;

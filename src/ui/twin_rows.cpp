@@ -98,6 +98,23 @@ void put_range(StrBufBase &b, const pd::Pdo &p, std::size_t max_cells) {
     else b.put(v.substr(0, v.find(' ')));   // the range alone
 }
 
+void put_skedb_pdp(StrBufBase &b, const std::uint8_t *s, std::size_t n) {
+    if (n < 21) return;
+    const std::uint8_t modes = s[17], spr_min = s[18], spr_op = s[19], spr_max = s[20], epr_max = n >= 24 ? s[23] : 0;
+    const std::size_t at = b.view().size();
+    auto sep = [&] { if (b.view().size() != at) b.put_char(' '); };
+    if (spr_max) {
+        b.put("SPR ");
+        if (spr_op && spr_op != spr_max && !epr_max) b.put_u32(spr_op).put_char('/');
+        b.put_u32(spr_max).put_char('W');
+    }
+    if (epr_max) { sep(); b.put("EPR ").put_u32(epr_max).put_char('W'); }
+    if (modes & 0x01) { sep(); b.put("PPS"); }
+    if (modes & 0x20) { sep(); b.put("AVS"); }
+    if (spr_max && spr_min && spr_min != spr_max && !spr_op && !epr_max) { sep(); b.put("min ").put_u32(spr_min); }
+    if (b.view().size() == at) b.put(K2_P("Present"));
+}
+
 std::size_t wrap(std::string_view text, std::size_t max) {
     if (text.size() <= max) return text.size();
     for (std::size_t i = max; i > 0; i--)
@@ -179,6 +196,11 @@ int row(const twin::Twin &t, int index, Row &out) {
     if (t.num_pdos == 0) e.put(K2_P("Sink caps"), K2_P("not asked"), kFDim);
     else if (pd::decode_pdo(t.pdos[0]).type == pd::PdoType::Fixed && (t.pdos[0] & twin::kPdoHigherCapability))
         e.put(K2_P("Needs"), K2_P("more than 5V"), kFUnits);
+    if (t.sink_ext_len >= 21) {   // the Sink tab's PDP row, from the twin's Sink_Capabilities_Extended
+        v.clear();
+        put_skedb_pdp(v, t.sink_ext.data(), t.sink_ext_len);
+        e.lines("PDP", v.view());
+    }
 
     if (t.has_request()) {
         e.section();

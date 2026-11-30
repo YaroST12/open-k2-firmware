@@ -128,6 +128,22 @@ void test_rows_full() {
     CHECK_EQ(rows_of(e).find("Sink caps=not asked|R|D;") != std::string::npos, true);
     e.pdos[e.num_pdos++] = kFix5v3a | twin::kPdoHigherCapability;
     CHECK_EQ(rows_of(e).find("Needs=more than 5V|R;") != std::string::npos, true);
+    // the bank learned alone (HW 2026-11-30): its SKEDB PDPs in the Sink tab's PDP form, under the Needs row
+    e.sink_ext_len = 24;
+    e.sink_ext[18] = 5; e.sink_ext[19] = 100; e.sink_ext[20] = 100;
+    CHECK_EQ(rows_of(e).find("Needs=more than 5V|R;PDP=SPR 100W;") != std::string::npos, true);
+    e.sink_ext[17] = 0x21; e.sink_ext[19] = 60;   // PPS + AVS, operational below max: wraps, never cut
+    CHECK_EQ(rows_of(e).find("PDP=SPR 60/100W;=PPS AVS;") != std::string::npos, true);
+    e.sink_ext_len = 20;   // too short for the PDPs: no row
+    CHECK_EQ(rows_of(e).find("PDP=") == std::string::npos, true);
+    StrBuf<32> p;
+    const std::uint8_t epr[24] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65, 0, 0, 140};
+    put_skedb_pdp(p, epr, 24);
+    CHECK_STR(std::string(p.view()).c_str(), "SPR 65W EPR 140W");
+    p.clear();
+    const std::uint8_t zero[21] = {};
+    put_skedb_pdp(p, zero, 21);
+    CHECK_STR(std::string(p.view()).c_str(), "Present");
 }
 
 // The sink PDOs as the charger results' ResultGrid: "^" a section rule, the label strip, then each cell as volts/current.

@@ -295,6 +295,48 @@ void test_details_page() {
     press(ui, Button::Back);
 }
 
+// The Baseus bank learned alone (HW 2026-11-30): its SKEDB PDPs show as the Sink tab's PDP row on Details, and its detail
+// "wants" the op PDP (100 W), not its one 5 V Sink PDO's 15 W. K2_DUMP: the detail and Details in every rotation.
+void settle_ui(Ui &ui);
+void test_details_bank_pdp() {
+    reset();
+    stub_twin_add("Device 100W", {0x1A01912Cu});
+    twin::Twin &b = g_stub.twins.back().second;
+    b.method = twin::Method::Alone;
+    b.sink_ext_len = 24;
+    b.sink_ext[18] = 5; b.sink_ext[19] = 100; b.sink_ext[20] = 100;
+    g_stub.twin_gen++;
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    step(ui, 50);
+    auto dump = [&](const char *what, int rot) {
+        if (const char *dir = std::getenv("K2_DUMP")) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_twin_bank_%s_rot%d.panel", dir, what, rot);
+            if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
+        }
+    };
+    settle_ui(ui);
+    dump("detail", 0);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 1);
+    std::string all;
+    for (int i = 0; i < ui.twin_page().list_state().count; i++) all += tail_of(ui, i) + ";";
+    CHECK_EQ(all.find(";more than 5V;SPR 100W;") != std::string::npos, true);   // Needs, then PDP
+    for (int r = 0; r < 4; r++) {
+        ui.set_rotation(static_cast<uint8_t>(r), g_t);
+        settle_ui(ui);
+        for (int i = 0; i < 8; i++) { press(ui, Button::Plus); settle_ui(ui); }
+        dump("details", r);
+    }
+    ui.set_rotation(0, g_t);
+    settle_ui(ui);
+    press(ui, Button::Back);
+    press(ui, Button::Back);
+}
+
 // The device column shows a variable (or battery) sink PDO in the range row, like PPS: "5V" then "var 5-20V 3.2A".
 void test_device_column_shows_variable() {
     reset();
@@ -1238,6 +1280,7 @@ int main() {
     test_wake_not_before_confirm();
     test_wake_then_prove();
     test_wake_refused_without_a_charger();
+    test_details_bank_pdp();
     test_wake_no_offer();
     test_wake_back_stops();
     test_wake_leaving_releases();

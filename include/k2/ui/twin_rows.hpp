@@ -44,6 +44,9 @@ struct Row {
     std::uint8_t flags = 0;
 };
 inline constexpr std::size_t kValMax = 14;   // characters of a value beside a key (kit RowList tail: 112 px of font 16)
+// A Sink_Capabilities_Extended block's PDPs as the Sink tab's PDP row reads them: "SPR 100W", "SPR 27/37W PPS AVS" (operational /
+// max), "SPR 100W EPR 140W", "SPR 65W min 5"; "Present" when no PDP is set. Nothing for a block under 21 bytes.
+void put_skedb_pdp(StrBufBase &b, const std::uint8_t *s, std::size_t n);
 // Fills row `index` of the twin's Details page (when it exists) and returns the number of rows.
 int row(const twin::Twin &t, int index, Row &out);
 // The length of the next line of `text` at most `max` characters long: up to the last space that fits, or `max` when no
