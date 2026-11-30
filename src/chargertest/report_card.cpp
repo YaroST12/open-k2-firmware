@@ -197,7 +197,7 @@ size_t qc_pd_va_text(const Card& c, char* out, size_t cap) {
     return o.n;
 }
 
-size_t qc_label_justification(const Card& c, char* out, size_t cap) {
+size_t qc_label_justification(const Card& c, char* out, size_t cap, bool bare) {
     if (cap == 0) return 0;
     out[0] = 0;
     const QcLabel l = qc_label(c);
@@ -206,17 +206,17 @@ size_t qc_label_justification(const Card& c, char* out, size_t cap) {
     char sub[20];
     if (l == QcLabel::Qc5) {
         if (qc_pd_va_text(c, sub, sizeof sub)) {
-            o.str(K2_P("via PD "));
+            if (!bare) o.str(K2_P("via PD "));
             o.str(sub);
         } else if (qc_pps_span_text(c, sub, sizeof sub)) {
-            o.str(K2_P("Qualcomm VID, PPS "));
+            if (!bare) o.str(K2_P("Qualcomm VID, PPS "));
             o.str(sub);
         }
     } else if (qc_pps_va_text(c, sub, sizeof sub)) {
-        o.str(K2_P("via PPS "));
+        if (!bare) o.str(K2_P("via PPS "));
         o.str(sub);
     } else if (qc_pps_span_text(c, sub, sizeof sub)) {
-        o.str(l == QcLabel::Qc4Plus ? K2_P("Qualcomm VID, PPS ") : "PPS ");
+        if (!bare) o.str(l == QcLabel::Qc4Plus ? K2_P("Qualcomm VID, PPS ") : "PPS ");
         o.str(sub);
     }
     return o.n;

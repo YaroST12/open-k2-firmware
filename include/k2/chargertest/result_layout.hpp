@@ -171,9 +171,9 @@ struct OemNotes {
     // The Running grid keeps such a unit's row where the plan put it (fold = false): a row that jumps to the end when its unit
     // fails would take the finished rows from above the running one and shuffle the window mid-run.
     bool fold = true;
-    bool oppo_svid = false;   // the source listed OPPO's SVID: a passive "OPPO SVID 0x22D9 (discovery only)" row, nothing sent
+    bool oppo_svid = false;   // the source listed OPPO's SVID: a passive "OPPO SVID 0x22D9" row, nothing sent
     const char* scp_cap = nullptr;   // what the adapter's SCP readout reported, the words after "SCP cap " of report_card::scp_note ("20V 6A")
-    // The SuperVOOC ceiling stage's result, the words of svooc_ceiling::format_cap ("<=11.1V, 10.9A claimed", "refused"): the highest
+    // The SuperVOOC ceiling stage's result, the words of svooc_ceiling::format_row ("<=11.1V 10.9A 121W", "refused"): the highest
     // current limit the K2 asked for under which the charger kept the session going. Never a drawn current. nullptr = no stage ran.
     const char* svooc_cap = nullptr;
     // The VOOC family's ident command the detection row heard (svooc_ceiling::format_ident: "0xAC"): a passive "VOOC id" row at

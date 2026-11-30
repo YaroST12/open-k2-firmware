@@ -1745,14 +1745,14 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
     char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
     if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Medium and Deep; nothing when it did not
-    // run), and the VOOC family's ident the detection heard ("0xA8", every level)
-    char svooc_note[svooc_ceiling::kCapChars] = {};
+    // "<=11.1V 10.9A 121W": the SuperVOOC ceiling stage's result in two grid lines (format_row; the stop time, the abort cause and
+    // "claimed" are the web's). Medium and Deep; nothing when it did not run.
+    char svooc_note[svooc_ceiling::kRowChars] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
                                     ev.svooc_vmax_mv, ev.svooc_stop_ms, ev.svooc_why};
     if (ev.svooc_end != 0) {
-        svooc_ceiling::format_cap(sr, svooc_note);
+        svooc_ceiling::format_row(sr, svooc_note);
         oem.svooc_cap = svooc_note;
     }
     // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
@@ -1763,13 +1763,21 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.vooc_claims = oem_watts::claims(oem_watts::Family::Vooc, sr);
     char justification[48] = {};
     if (const auto label = report_card::qc_label(card); label != report_card::QcLabel::None) {
-        report_card::qc_label_justification(card, justification, sizeof justification);
+        report_card::qc_label_justification(card, justification, sizeof justification, true);   // "3.3-21V 6.35A": the words are the web's
         oem.qc_label = report_card::qc_label_name(label);
         oem.qc_why = justification;   // build() copies the words into tokens inside this scope
     }
     line_n_ = result_layout::build_compact(layout_, kGridMetrics, lines_, s_.runner_.steps(), oem, s_.runner_.sweep_view());
     // build_compact() counts a row label or word it had to shorten: the gate fails on it like on any other cut.
     if (note_cuts && layout_.cuts) K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results grid label or word", layout_.cuts);   // k2-plain: host truncation note
+#ifdef K2_TRUNC_LOG
+    // Every fact row fits two grid lines (user, 2026-11-30): its Steps header shows at most two, so a third would be lost.
+    for (size_t i = 0, run = 0; note_cuts && i < line_n_; ++i) {
+        run = lines_[i].head() ? 1 : run + 1;
+        if (run == 3 && layout_.rows[lines_[i].row()].kind == result_layout::CompactKind::Fact)
+            K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results fact row over two lines", 3);   // k2-plain: host truncation note
+    }
+#endif
 }
 void ChargerTestPage::build_results() {
     build_grid(false, true);

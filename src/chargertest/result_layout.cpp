@@ -840,7 +840,7 @@ namespace {
         b.phrase_cstr(oem.qc_why, Tone::Dim, true);
     }
     if (vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(vendor, Tone::Dim, false); }
-    if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.phrase(K2_PSV("SVID 0x22D9 (discovery only)"), Tone::Dim, false); }
+    if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.word(K2_P("SVID 0x22D9"), Tone::Dim); }   // "discovery only": the web's (k2report OPPO_NOTE)
     if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.fact(FactOf::Scp); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
     // the VOOC ident byte is the shell's (vooc_ident stays in the evidence); OPPO reads one word, the ceiling its own row
     if (oem.oppo_cable) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.oppo_cable, Tone::Dim, false); }

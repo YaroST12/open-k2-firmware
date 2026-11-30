@@ -133,7 +133,8 @@ constexpr std::uint32_t claim_w(std::uint16_t vmax_mv, std::uint16_t word) {
 }
 inline constexpr std::size_t kCapChars = 56;   // the buffer every caller of format_cap holds (the longest phrase is 48 characters)
 
-// The Results row's words. The ask is what the K2 claimed in the protocol (100 mA per count), never a drawn current:
+// The full words (the shell and the web dashboard mirror them: k2_remote.svooc_cap_text, k2proto svoocCapText; the K2's Results row
+// reads format_row). The ask is what the K2 claimed in the protocol (100 mA per count), never a drawn current:
 //   Stopped: "stopped at 3.3s, <=11.0V, 10.9A 120W claimed" (the adapter's last edge, the top VBUS, the ask it went on under,
 //            and the power that pair claims);
 //   Aborted: "aborted: sink, <=8.0V, none claimed" (the cause's short word; "aborted, ..." with none recorded);
@@ -180,6 +181,41 @@ inline std::size_t format_cap(const Outcome& c, std::span<char> out) {
             put(K2_P("claimed"));
         }
         else put(K2_P("none claimed"));
+    }
+    n = n < out.size() - 1 ? n : out.size() - 1;
+    for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];
+    out[n] = '\0';
+    return n;
+}
+
+// The K2 Results "SV cap" row, at most two grid lines (user, 2026-11-30): the ceiling volts, amps and watts, "<=11.0V 10.9A 120W".
+// The stop time, the abort cause and "claimed" stay on the web (format_cap's words); an abort reads "<=12.0V 10.9A 131W aborted",
+// no accepted ask "<=8.0V none". "refused" / "no adapter" / "-" as format_cap. Returns the length; a short buffer cuts.
+inline constexpr std::size_t kRowChars = 28;   // "<=12.0V 10.9A 131W aborted": 26 characters
+inline std::size_t format_row(const Outcome& c, std::span<char> out) {
+    if (out.empty()) return 0;
+    char tmp[kRowChars] = {};
+    std::size_t n = 0;
+    const auto put = [&](const char* s) { strpack::for_chars(s, [&](char ch) { if (n + 1 < sizeof tmp) tmp[n++] = ch; }); };
+    const auto num = [&](std::uint32_t v, bool tenth) {   // "12.5" (tenths) or "131"
+        char d[8];
+        std::size_t k = 0;
+        std::uint32_t whole = tenth ? v / 10u : v;
+        do { d[k++] = char('0' + whole % 10u); whole /= 10u; } while (whole && k < sizeof d);
+        while (k && n + 1 < sizeof tmp) tmp[n++] = d[--k];
+        if (tenth && n + 3 < sizeof tmp) { tmp[n++] = '.'; tmp[n++] = char('0' + v % 10u); }
+    };
+    if (c.end == End::Refused) put(K2_P("refused"));
+    else if (c.end == End::NoAdapter) put(K2_P("no adapter"));
+    else if (c.end == End::None) put("-");
+    else {
+        if (c.vmax_mv) { put("<="); num((std::uint32_t(c.vmax_mv) + 50u) / 100u, true); put("V "); }
+        if (c.word) {
+            num(ceiling_ma(c.word) / 100u, true);
+            put("A");
+            if (c.vmax_mv) { put(" "); num(claim_w(c.vmax_mv, c.word), false); put("W"); }
+        } else put(K2_P("none"));
+        if (c.end == End::Aborted) put(K2_P(" aborted"));
     }
     n = n < out.size() - 1 ? n : out.size() - 1;
     for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];
