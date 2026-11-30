@@ -57,8 +57,11 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
   (including live debounced `W`/`V`/`A` on inline links when K2 attached mid-session without sniffing PD caps or Requests),
   debounced port sense, cable resistance (`mΩ`), and bottleneck highlights (the cable's power `LIMIT` is judged in the kind
   of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one; a cable
-  that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V). Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `CHIP`,
-  `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `EPR`, `OK`, `SELF`); no provenance letter and no `LIVE` / `INLINE` chip: an
+  that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V). A slice with data (the
+  charger's offers, a read or plain cable or a direct plug, a request or an Identify read) is a Stack slice (5.17): hero
+  column, then one badge row per offer sorted by watts with the active mode always shown; a state slice (`No charger`,
+  `Not read`, `Missed PD`, `Type-C` ...) keeps the identity block. Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `LIM`, `CHIP`,
+  `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`); no provenance letter and no `LIVE` / `INLINE` chip: an
   inline link is a normal state, and the offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
   Entering (`OK`) enables Direct Slice Focus (`-/+` steps across the three slices, `OK` opens that slice's `View::Actions` page).
 - A detach ends the session: the held Charger and Cable slices stay readable but stale (grey hero, a `LAST` pill
@@ -355,6 +358,7 @@ Rules:
 | Focus | `kFocusT` fill on the row and a 3 px `kFocus` bar at x0..2 |
 | A never-offered mode | no fill, `kDim` ink. It is never red |
 | Stale | grey everywhere plus the `LAST` pill |
+| Offer-kind badges (accepted deviation, user 2026-12-01) | The Link Stack slices (5.17) fill a kind badge in a fixed colour per kind, a normal state: `PD` #d9c800, `PPS` #19c7d6, `AVS` #b47cff, `EPR` #ff6f8f; the cable's `5A` amber, `EPR` #ff6f8f, `3A` / `USB` / `PAS` / `R` grey, `ACT` #b47cff. Black text on the fill; stale badges are grey |
 
 ### 4.3 Footer tones (`footer_style`)
 
@@ -722,6 +726,26 @@ both mappings by `static_assert`).
   reason), then one item: verdict band and KvTable.
 - Each level's title names what it shows. BACK goes one level up.
 - A detail page has no cursor: the PLUS and MINUS labels are blank.
+
+### 5.17 Stack slice (Link Overview): `kit::Stack`, `kit::paint_stack`
+
+A Link Overview slice with data (lab `runs/ui-link-offers/lab.html`, variant "A Stack"; constants `kStack*` in `kit.hpp`).
+
+| part | geometry |
+|---|---|
+| Tag line | overline font 12 `kDim` at x8, y+5; chips (`Ident::Chip` kinds) right-aligned to `kStackChipEnd` (clear of the drill chevron), left out whole when they do not fit. Charger: `LIM`, `PEAK`, `3A?` or the revision; Cable: `LIMIT`; Sink: `Dual-role` (Identify flagged it), the request state when not ready, the Identify revision |
+| Hero column | x8..65: hero font 24 at y+19 (4 cells: `140W`, `none` faint); `now ` dim + the live watts in `kWatt` at y+47 (its own signature: a reading repaints 58 x 12 px); foot font 12 dim at y+61 (`9 offers`, the cable maker or `no e-mark`, the sink's name through `fit_data`) |
+| Divider | 1 px `kRule` at x66 over the rows |
+| Rows | 4 rows of 14 px from y+19, font 12: badge 22 x 12 at x71, value at x96 (volts `kVolt`, then the tail: amps `kAmp` (an AVS row: PDP / top volts), text `kText`, dim), watts dim right-aligned at x205. Values fit 13 cells next to 4-cell watts (`static_assert`) |
+| Active row | `kFocusT` fill + 2 px `kFocus` bar at x67; in a focused slice the ground is the same tint, the bar marks it |
+| Order | watts first, equal watts the higher volts first (`offers::build_stack`). Fixed PDOs of one kind and current share a row, `5/9/12/15V 3A` (volts ascending, the V once, the watts of the top level), split where the text would pass 13 cells; the active fixed level is its own row |
+| Overflow | 3 rows + `+N more` (dim); the active row is pinned into the third slot when it would be hidden. A throttled charger gives its last slot to `Now offering 60W` in caution ink |
+
+Rows per slice: Charger = its offers (the live contract's PDO active, a contract outside the list its own row); Cable = the
+rating (`EPR` / `5A` / `3A` badge, `20V 5A 100W`), `USB` speed (`unknown` for a plain cable), `PAS Passive` or
+`ACT Active, re-timer`, `R 42mΩ` when measured; a direct plug: hero `none`, one dim row `Direct plug`; Sink = its sink PDOs
+(Get_Sink_Cap or Identify) with the requested one active, or the request alone and a dim `Request only`. Stale: grey text
+and badges, the `LAST` pill.
 
 ## 6 Copy
 

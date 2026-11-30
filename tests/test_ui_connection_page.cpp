@@ -3226,8 +3226,8 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     settle(ui, t);
     CHECK_EQ(held::offer_throttled(), true);
     CHECK_EQ(held::live_offer_mw(), 60000u);
-    // PEAK is an exception chip and stays.
-    CHECK(count_px(2 + 24, 2 + 38, kOppRailThickness, kOppRailThickness + 208, kOkT) > 0);
+    // PEAK is an exception chip and stays (the tag line's right slot).
+    CHECK(count_px(2 + 4, 2 + 18, kOppRailThickness, kOppRailThickness + 208, kOkT) > 0);
 
     // Cable Spec view includes measured Res. row.
     ui.goto_page(kConnTabAlias + 1, t += 100);
@@ -3313,16 +3313,16 @@ static void test_charger_slice_lim_chip_while_armed() {
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
     const int x0 = kOppRailThickness, x1 = x0 + 208;
-    CHECK_EQ(count_px(2 + 24, 2 + 38, x0, x1, kCautionT), 0);
+    CHECK_EQ(count_px(2 + 4, 2 + 18, x0, x1, kCautionT), 0);
     g_stub.lim.state = pd::LimState::Armed; g_stub.lim.limit_mw = 100000;   // the widest text: LIM 100W
     g_stub.lim.cfg = pd::lim_config_watts(100000);
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
     settle(ui, t);
-    CHECK(count_px(2 + 24, 2 + 38, x0, x1, kCautionT) > 0);
+    CHECK(count_px(2 + 4, 2 + 18, x0, x1, kCautionT) > 0);
     g_stub.lim.state = pd::LimState::Off;
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
     settle(ui, t);
-    CHECK_EQ(count_px(2 + 24, 2 + 38, x0, x1, kCautionT), 0);
+    CHECK_EQ(count_px(2 + 4, 2 + 18, x0, x1, kCautionT), 0);
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif
@@ -3362,10 +3362,11 @@ static void test_inline_sink_is_not_the_k2_with_boot_pin_latched() {
         CHECK_EQ(cp(ui).overview_mode(), true);
         CHECK_EQ(ui.link().inline_mode(), true);
         const int x0 = kOppRailThickness, x1 = x0 + 208;
-        // The sniffed Request slice has the dim OK word (no green pill) and no solid SELF chip (kChip fill) in its chip row.
-        CHECK_EQ(count_px(160 + 24, 160 + 38, x0, x1, kOkT), 0);
-        CHECK(count_px(160 + 24, 160 + 38, x0, x1, kDim) > 0);
-        CHECK_EQ(count_px(160 + 24, 160 + 38, x0, x1, kChip), 0);
+        // The sniffed Request slice: no green pill and no solid SELF chip (kChip fill) on its tag line; the request is the
+        // focused row (a Stack slice, not the K2's own SELF state).
+        CHECK_EQ(count_px(160 + 4, 160 + 18, x0, x1, kOkT), 0);
+        CHECK_EQ(count_px(160 + 4, 160 + 18, x0, x1, kChip), 0);
+        CHECK(count_px(160 + 19, 160 + 33, x0 + kit::kStackRowX, x1, kFocusT) > 0);
     }
     g_stub.self_powered = false;
     g_stub.pin = 0;
@@ -3581,9 +3582,10 @@ static void test_tools_ring_position_and_triggers() {
 struct SliceInk { int last, amber, green, hero; };
 static SliceInk slice_ink(int slice) {
     const int sy = slice == 0 ? 2 : slice == 1 ? 81 : 160, x0 = kOppRailThickness, x1 = x0 + 208;
-    return {count_px(sy + 24, sy + 38, x0, x1, kStale),
+    // chips sit on the tag line (y+4..17); a Stack slice's hero is in its left column
+    return {count_px(sy + 4, sy + 18, x0, x1, kStale),
             count_px(sy + 1, sy + 77, x0, x1, kCaution) + count_px(sy + 1, sy + 77, x0, x1, kCautionT),
-            count_px(sy + 24, sy + 38, x0, x1, kOkT), count_px(sy + 19, sy + 43, x0, x1, kInk)};
+            count_px(sy + 4, sy + 18, x0, x1, kOkT), count_px(sy + 19, sy + 43, x0, x0 + kit::kStackRuleX, kInk)};
 }
 
 // The charger and its cable go away (VBUS and CC down, the driver forgets the source, the far Request and the cable).
@@ -4013,12 +4015,13 @@ static void test_charger_slice_revision_chip_names_the_wire_revision() {
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
     const int x0 = kOppRailThickness, x1 = x0 + 208;
-    // A normal-state revision is dim text: its full-ink pixels tell "x" from "0". x0+4 clears the focus bar.
-    const int ink = count_px(2 + 24, 2 + 38, x0 + 4, x1, kDim);
+    // A normal-state revision is dim text on the tag line's right slot: its full-ink pixels tell "x" from "0". x0+60 clears
+    // the CHARGER overline; the drill chevron is kFocusBar ink.
+    const int ink = count_px(2 + 4, 2 + 18, x0 + 60, x1, kDim);
     CHECK(ink > 0);
-    CHECK_EQ(count_px(2 + 24, 2 + 38, x0 + 4, x1, kChip), 0);
+    CHECK_EQ(count_px(2 + 4, 2 + 18, x0 + 60, x0 + kit::kStackChipEnd, kChip), 0);
     const Surface s{0, 0, LCD_WIDTH, LCD_HEIGHT};
-    const uint16_t ground = g_panel[(2 + 24) * LCD_WIDTH + x1 - 2];
+    const uint16_t ground = g_panel[(2 + 10) * LCD_WIDTH + x0 + 100];
     auto ref_ink = [&](const char *txt) {
         gfx_fill(s, 0, 100, LCD_WIDTH, 20, ground);
         kit::draw_chip(s, 60, 102, txt, ground, kDim, 0, ground);
@@ -4134,6 +4137,19 @@ static int slice_line_ink(int idx, int line) {
     return n;
 }
 
+// A Stack slice's row `row` (portrait): the pixels unlike the ground right of the divider.
+static int stack_row_ink(int idx, int row) {
+    const int sy[3] = {2, 81, 160};
+    const int y0 = sy[idx] + kit::kStackRowDy + row * kit::kStackRowH, x0 = kOppRailThickness + kit::kStackRowX + 3;
+    const int x1 = kOppRailThickness + 200;
+    int n = 0;
+    for (int y = y0; y < y0 + kit::kStackRowH; y++) {
+        const uint16_t ref = g_panel[y * LCD_WIDTH + kOppRailThickness + 207];
+        for (int x = x0; x < x1; x++) n += g_panel[y * LCD_WIDTH + x] != ref;
+    }
+    return n;
+}
+
 static void slice_dump(Ui &ui, uint32_t &t, const char *state, bool all_rot = false) {
     t = run_ticks(ui, t, 30);   // past the wake toast
     for (int r = 0; r < (all_rot ? 4 : 1); r++) {
@@ -4167,14 +4183,15 @@ static void test_overview_slices_facts_only() {
         CHECK_EQ(slice_line_ink(0, 0) + slice_line_ink(0, 1), 0);
         CHECK_EQ(slice_line_ink(2, 0) + slice_line_ink(2, 1), 0);
     }
-    {   // a chipless cable probed alone: 60W PLAIN, one line (20V 3A)
+    {   // a chipless cable probed alone: a Stack slice, 60W, rows 3A 20V 3A and USB unknown, foot "no e-mark"
         Ui &ui = blank_ui();
         g_stub.pm_online = true;
         g_stub.pull_down = raclass::PullDown::None;
         uint32_t t = open_overview(ui, 20000);
         slice_dump(ui, t, "plain", true);
-        CHECK(slice_line_ink(1, 0) > 0);
-        CHECK_EQ(slice_line_ink(1, 1), 0);
+        CHECK(stack_row_ink(1, 0) > 0);
+        CHECK(stack_row_ink(1, 1) > 0);
+        CHECK_EQ(stack_row_ink(1, 2), 0);
     }
     {   // a chip on CC that did not answer
         Ui &ui = blank_ui();
@@ -4478,6 +4495,56 @@ static void test_sink_twin_save_asks_after_confirm() {
     }
 }
 
+// The Stack slices (docs/UI_SYSTEM.md 5.17): the live contract is always a row with the focus bar, pinned into the last item
+// slot when the offers overflow ("+N more" under it), and a reading tick repaints only the "now" watts, not the slice.
+static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
+    Ui &ui = fresh_ui();
+    make_inline(ui, 50000);
+    g_stub.pm_online = true;
+    g_stub.pd_seen_attach = true;
+    g_stub.caps = {};
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 9;
+    const uint16_t fx[5][2] = {{5000, 3000}, {9000, 3000}, {12000, 2250}, {15000, 1800}, {20000, 1350}};
+    for (int i = 0; i < 5; i++)
+        g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, fx[i][0], fx[i][0], fx[i][1], uint32_t(fx[i][0]) * fx[i][1] / 1000u};
+    const uint16_t pp[4][2] = {{5900, 3000}, {11000, 6100}, {16000, 4100}, {21000, 3000}};
+    for (int i = 0; i < 4; i++)
+        g_stub.caps.pdos[5 + i] = {pd::PdoType::Pps, 0, 3300, pp[i][0], pp[i][1], uint32_t(pp[i][0]) * pp[i][1] / 1000u};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 5;   // the lowest-watt offer
+    g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 1350;
+    uint32_t t = 51000;
+    for (int i = 0; i < 12; i++) ui.tick(t += 100);
+    ui.open_place(bench::Place::Cable, t += 100);   // the Charger slice unfocused: its live row keeps the kFocusT fill
+    settle(ui, t);
+    CHECK_EQ(cp(ui).overview_mode(), true);
+    const int x0 = kOppRailThickness, bar_x = x0 + kit::kStackRowX;
+    auto bar_rows = [&](int row) {
+        const int y = 2 + kit::kStackRowDy + row * kit::kStackRowH + kit::kStackRowH / 2;
+        return g_panel[y * LCD_WIDTH + bar_x] == kFocus && g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW + 1] == kFocusT;
+    };
+    CHECK(!bar_rows(0));
+    CHECK(!bar_rows(1));
+    CHECK(bar_rows(2));                      // 20V 1.35A pinned into the last item slot
+    CHECK(stack_row_ink(0, 3) > 0);          // "+5 more"
+    CHECK(!bar_rows(3));
+    // a new reading: the "now" box alone
+    g_stub.pm.vbus_mv = 20040; g_stub.pm.current_ma = 1500; g_stub.pm.power_mw = 30060;
+    for (int i = 0; i < 4; i++) ui.tick(t += 100);
+    settle(ui, t);
+    const unsigned before = g_lcd_pixels;
+    g_stub.pm.current_ma = 2500; g_stub.pm.power_mw = 50100;
+    for (int i = 0; i < 4; i++) ui.tick(t += 100);
+    settle(ui, t);
+    const unsigned px = g_lcd_pixels - before;
+    std::printf("stack now tick: %u px\n", px);
+    CHECK(px < 208u * 79u);                  // not a whole slice
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    g_stub.caps = {}; g_stub.contract = {};
+}
+
 int main() {
     test_sink_twin_save_row();
     test_sink_twin_save_direct();
@@ -4692,5 +4759,6 @@ int main() {
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
     }
+    test_overview_stack_pins_live_row_and_repaints_now_alone();
     return test_report("test_ui_connection_page");
 }

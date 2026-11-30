@@ -1036,6 +1036,7 @@ private:
     void read_failed(uint32_t now_ms);
     void paint_status(uint32_t now_ms);
     [[gnu::noinline]] bool paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
+    [[gnu::noinline]] bool paint_slice_stack(int i, const void *tab_data, bool focused, bool &painted);
     bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
@@ -1065,6 +1066,7 @@ private:
     uint32_t id_sig_ = 0;                  // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ = 0;               // scroll thumb's (first, total) as painted
     std::array<uint32_t, 3> slice_sig_{};  // 3-slice Overview per-slice hashes (Charger / Cable / Sink)
+    std::array<uint32_t, 3> now_sig_{};    // a Stack slice's "now" watts as painted (kit::paint_stack)
     uint32_t reset_armed_until_ = 0;       // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier

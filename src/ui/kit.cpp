@@ -406,6 +406,21 @@ bool id_line_put(StrBufBase &line, std::string_view seg) {
     return true;
 }
 
+namespace {
+// One identity chip by its kind: a fill and ink, Outline a frame, Plain dim text on the ground (no pill).
+void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &ch, uint16_t ground, bool inv) {
+    static constexpr struct { uint16_t fill, ink; } kChipCols[8] = {
+        {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
+        {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
+    };
+    const auto &cc = kChipCols[ch.k];
+    if (ch.k == Ident::Plain) draw_chip(c, x, y, ch.t.view(), ground, inv ? kOnFocusDim : cc.ink, 0, ground);
+    else if (ch.k == Ident::Outline) draw_chip_frame(c, x, y, ch.t.view(), cc.fill, cc.ink, ground);
+    else draw_chip(c, x, y, ch.t.view(), cc.fill, cc.ink, 0, ground);
+}
+int16_t chip_w(const Ident::Chip &ch) { return static_cast<int16_t>(badge_text_bounds(kLabelFont, ch.t.view()).w + 8); }
+}  // namespace
+
 bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg, const IdentLayout &l) {
     uint32_t h = mix_u32(uint32_t(id.dim) | uint32_t(id.n) << 1 | uint32_t(id.focused) << 3 | uint32_t(id.warn) << 4 |
                          uint32_t(id.line2_warn) << 5 | uint32_t(l.y) << 8);
@@ -452,7 +467,7 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
     int16_t cx[3] = {};
     int shown = 0;
     for (int16_t x = static_cast<int16_t>(8 + hw + 8); shown < id.n; shown++) {   // a chip that does not fit is left out whole
-        const int16_t cw = static_cast<int16_t>(badge_text_bounds(kLabelFont, id.chip[shown].t.view()).w + 8);
+        const int16_t cw = chip_w(id.chip[shown]);
         if (x + cw > c.w - 8) break;
         cx[shown] = x;
         holes[nh++] = {x, chip_y, cw, kChipH};
@@ -472,17 +487,7 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
     if (tw > 0) gfx_text(c, kLabelFont, 8, tag_y, id.tag, tag_col, ground);
     if (id.focused) draw_drill(c, kTailX, static_cast<int16_t>(l.y + 11), inv ? kOnFocus : kFocusBar);
     if (hw > 0) gfx_text(c, kMid, 8, head_y, id.head.view(), head_col, ground);
-    static constexpr struct { uint16_t fill, ink; } kChipCols[8] = {
-        {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
-        {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
-    };
-    for (int i = 0; i < shown; i++) {
-        const Ident::Chip &ch = id.chip[i];
-        const auto &cc = kChipCols[ch.k];
-        if (ch.k == Ident::Plain) draw_chip(c, cx[i], chip_y, ch.t.view(), ground, inv ? kOnFocusDim : cc.ink, 0, ground);
-        else if (ch.k == Ident::Outline) draw_chip_frame(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, ground);
-        else draw_chip(c, cx[i], chip_y, ch.t.view(), cc.fill, cc.ink, 0, ground);
-    }
+    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, id.chip[i], ground, inv);
     if (lw > 0) gfx_text(c, kLabelFont, 8, line_y, line_v, line_col, ground);
     if (lw2 > 0) gfx_text(c, kLabelFont, 8, line2_y, line2_v, line2_col, ground);
     if (l.dash) ident_dash(c, static_cast<int16_t>(l.y + l.h - 2));
@@ -494,6 +499,150 @@ void ident_dash(const Surface &c, int16_t dy) {
     draw_dashed(c, 8, static_cast<int16_t>(c.w - 8), dy, kInk3, kBg);
     gfx_fill(c, static_cast<int16_t>(c.w - 8), dy, 8, 1, kBg);
     gfx_fill(c, 0, static_cast<int16_t>(dy + 1), c.w, 1, kBg);
+}
+
+// ---- Stack slice ---------------------------------------------------------------------------------------------------------
+namespace {
+constexpr uint16_t rgb565(uint32_t rgb) {
+    return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
+}
+// Offer-kind badges (user 2026-12-01, an accepted deviation from exception-only colour): PD, PPS, AVS, EPR; the cable's
+// 5 A amber, 3 A / USB / PAS / R grey, an active cable violet.
+constexpr uint16_t kBadgeFill[8] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f), kCaution, kInk2,
+                                    rgb565(0xb47cff)};
+
+uint32_t stack_hash(const Stack &s, const IdentLayout &l) {
+    uint32_t h = mix_u32(uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(s.hero_faint) << 3 |
+                         uint32_t(s.rows) << 4 | uint32_t(s.n) << 8 | uint32_t(l.y) << 12);
+    h = mix(mix(mix(h, s.tag), s.hero.view()), s.foot.view());
+    for (int i = 0; i < s.n; i++) h = mix(mix_u32(h, 0x100u | s.chip[i].k), s.chip[i].t.view());
+    for (int i = 0; i < s.rows; i++) {
+        const StackRow &r = s.row[i];
+        h = mix_u32(h, 0x200u | r.badge | uint32_t(r.tail) << 4 | uint32_t(r.cut) << 8 | uint32_t(r.live) << 16);
+        h = mix(mix(mix(h, r.key), r.v.view()), r.w.view());
+    }
+    return h | 1u;
+}
+
+// The live watts after "now ": its own box, so a reading tick repaints 58 x 12 px, not the slice.
+void paint_stack_now(const Surface &c, const Stack &s, int16_t x0, int16_t y, uint16_t ground) {
+    const std::string_view lead = "now ";
+    const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, lead));
+    const int16_t ww = s.now.view().empty() ? int16_t(0) : static_cast<int16_t>(text_width(kLabelFont, s.now.view()));
+    const Box hole{8, y, static_cast<int16_t>(ww ? lw + ww : 0), static_cast<int16_t>(kLabelFont.height)};   // one run: native under a stretch
+    fill_except(c, {x0, y, static_cast<int16_t>(kStackRuleX - x0), static_cast<int16_t>(kLabelFont.height)}, &hole, ww ? 1 : 0, ground);
+    if (!ww) return;
+    gfx_text(c, kLabelFont, 8, y, lead, kInk2, ground);
+    gfx_text(c, kLabelFont, 8, y, s.now.view(), s.dim ? kInk2 : kWatt, ground, lw);
+}
+
+void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_t y, uint16_t ground) {
+    const bool live = r.live;
+    const uint16_t fill = live ? (s.focused ? ground : kFocusT) : ground;
+    int16_t x0 = kStackRowX;
+    if (live) {
+        gfx_fill(c, kStackRowX, y, kStackBarW, kStackRowH, s.dim ? kInk2 : kFocus);
+        x0 = static_cast<int16_t>(kStackRowX + kStackBarW);
+    }
+    const std::string_view v = r.v.view();
+    const std::string_view v1 = v.substr(0, r.cut), v2 = v.substr(r.cut);
+    const int16_t tx = r.badge == StackRow::None ? kStackBadgeX : kStackValX;
+    const int16_t w1 = static_cast<int16_t>(text_width(kLabelFont, v1)), w2 = static_cast<int16_t>(text_width(kLabelFont, v2));
+    const int16_t ww = static_cast<int16_t>(text_width(kLabelFont, r.w.view()));
+    const int16_t ty = static_cast<int16_t>(y + 1);
+    Box holes[3];
+    int nh = 0;
+    if (r.badge != StackRow::None) holes[nh++] = {kStackBadgeX, ty, kStackBadgeW, kStackBadgeH};
+    if (w1 + w2) holes[nh++] = {tx, ty, static_cast<int16_t>(w1 + w2), static_cast<int16_t>(kLabelFont.height)};   // one run
+    if (ww) holes[nh++] = {static_cast<int16_t>(kStackRight - ww), ty, ww, static_cast<int16_t>(kLabelFont.height)};
+    fill_except(c, {x0, y, static_cast<int16_t>(c.w - x0), kStackRowH}, holes, nh, fill);
+    if (r.badge != StackRow::None)
+        draw_pill_box(c, kStackBadgeX, ty, kStackBadgeW, kStackBadgeH, r.key, kOnChip, s.dim ? kInk2 : kBadgeFill[r.badge],
+                      s.dim ? kInk2 : kBadgeFill[r.badge], fill);
+    static constexpr uint16_t kTailInk[5] = {kAmp, kWatt, kInk, kInk2, kCaution};
+    if (w1) gfx_text(c, kLabelFont, tx, ty, v1, s.dim ? kInk2 : kVolt, fill);
+    if (w2) gfx_text(c, kLabelFont, tx, ty, v2, s.dim ? kInk2 : kTailInk[r.tail], fill, w1);
+    if (ww) gfx_text(c, kLabelFont, static_cast<int16_t>(kStackRight - ww), ty, r.w.view(), kInk2, fill);
+}
+}  // namespace
+
+bool paint_stack(const Surface &c, const Stack &s, bool full, uint32_t &sig, uint32_t &now_sig, PaintBudget *bg,
+                 const IdentLayout &l) {
+    const uint32_t h = stack_hash(s, l);
+    const uint32_t hn = mix(mix_u32(uint32_t(s.dim) | 0x400u), s.now.view()) | 1u;
+    const bool body = full || h != sig;
+    if (!body && hn == now_sig) return true;
+    const bool focus_bar = s.focused && kFocusBar != 0;
+    const bool has_bar = focus_bar || (!s.focused && s.warn);
+    const uint16_t ground = s.focused ? kFocusFill : (s.warn ? kCautionT : kBg);
+    const int16_t gx = has_bar ? 3 : 0;
+    if (!body) {
+        if (bg && !bg->admit(kStackRuleX * kLabelFont.height, true)) return false;
+        now_sig = hn;
+        paint_stack_now(c, s, gx, static_cast<int16_t>(l.y + kStackNowDy), ground);
+        return true;
+    }
+    if (bg && !bg->admit(static_cast<int>(c.w) * (l.h + l.lead), true)) return false;
+    sig = h;
+    now_sig = hn;
+
+    const int16_t body_y = static_cast<int16_t>(l.y + (l.top != IdentLayout::NoTop ? 1 : 0));
+    const int16_t body_end = static_cast<int16_t>(l.y + l.h);
+    const int16_t top_y = static_cast<int16_t>(l.y + kStackRowDy);
+    if (l.lead > 0) gfx_fill(c, 0, static_cast<int16_t>(l.y - l.lead), c.w, l.lead, kBg);
+    if (l.top != IdentLayout::NoTop)
+        gfx_fill(c, 0, l.y, c.w, 1, s.focused ? (kFocusBar ? kFocusBar : kFocusFill) : (l.top == IdentLayout::RuleTop ? kRule : kBg));
+    if (has_bar) gfx_fill(c, 0, body_y, 3, static_cast<int16_t>(body_end - body_y), focus_bar ? kFocusBar : kCaution);
+
+    // the tag line: the overline, then the chips that fit, right-aligned before the drill lane
+    const int16_t tag_y = static_cast<int16_t>(l.y + 5), chip_y = static_cast<int16_t>(l.y + 4);
+    const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, s.tag));
+    int shown = 0;
+    int16_t used = 0;
+    for (; shown < s.n; shown++) {
+        const int16_t cw = static_cast<int16_t>(chip_w(s.chip[shown]) + (shown ? 4 : 0));
+        if (kStackChipEnd - used - cw < 8 + tw + 6) break;
+        used = static_cast<int16_t>(used + cw);
+    }
+    Box holes[4];
+    int nh = 0;
+    if (tw) holes[nh++] = {8, tag_y, tw, static_cast<int16_t>(kLabelFont.height)};
+    int16_t cx[3] = {};
+    for (int i = 0, x = kStackChipEnd - used; i < shown; i++) {
+        cx[i] = static_cast<int16_t>(x);
+        holes[nh++] = {cx[i], chip_y, chip_w(s.chip[i]), kChipH};
+        x += chip_w(s.chip[i]) + 4;
+    }
+    fill_except(c, {gx, body_y, static_cast<int16_t>(c.w - gx), static_cast<int16_t>(top_y - body_y)}, holes, nh, ground);
+    if (tw) gfx_text(c, kLabelFont, 8, tag_y, s.tag, s.warn ? kCaution : kInk2, ground);
+    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false);
+    if (s.focused) draw_drill(c, kTailX, static_cast<int16_t>(l.y + 11), kFocusBar ? kFocusBar : kOnFocus);
+
+    // the hero column
+    char fb[kFitBuf];
+    const std::string_view foot = s.foot.view().empty() ? std::string_view{} : fit_data(kLabelFont, s.foot.view(), kStackColW, fb);
+    const int16_t hw = static_cast<int16_t>(text_width(kMid, s.hero.view()));
+    const int16_t fw = static_cast<int16_t>(text_width(kLabelFont, foot));
+    const int16_t foot_y = static_cast<int16_t>(l.y + kStackFootDy), now_y = static_cast<int16_t>(l.y + kStackNowDy);
+    nh = 0;
+    if (hw) holes[nh++] = {8, top_y, hw, static_cast<int16_t>(kMid.height)};
+    if (fw) holes[nh++] = {8, foot_y, fw, static_cast<int16_t>(kLabelFont.height)};
+    holes[nh++] = {gx, now_y, static_cast<int16_t>(kStackRuleX - gx), static_cast<int16_t>(kLabelFont.height)};
+    fill_except(c, {gx, top_y, static_cast<int16_t>(kStackRuleX - gx), static_cast<int16_t>(body_end - top_y)}, holes, nh, ground);
+    if (hw) gfx_text(c, kMid, 8, top_y, s.hero.view(), s.hero_faint ? kInk3 : (s.dim ? kInk2 : kInk), ground);
+    if (fw) gfx_text(c, kLabelFont, 8, foot_y, foot, kInk2, ground);
+    paint_stack_now(c, s, gx, now_y, ground);
+    gfx_fill(c, kStackRuleX, top_y, 1, static_cast<int16_t>(kStackRows * kStackRowH), kRule);
+
+    // the rows, then the ground under them
+    for (int i = 0; i < kStackRows; i++) {
+        const int16_t y = static_cast<int16_t>(top_y + i * kStackRowH);
+        if (i < s.rows) paint_stack_row(c, s, s.row[i], y, ground);
+        else gfx_fill(c, kStackRowX, y, static_cast<int16_t>(c.w - kStackRowX), kStackRowH, ground);
+    }
+    const int16_t rows_end = static_cast<int16_t>(top_y + kStackRows * kStackRowH);
+    if (rows_end < body_end) gfx_fill(c, kStackRuleX, rows_end, static_cast<int16_t>(c.w - kStackRuleX), static_cast<int16_t>(body_end - rows_end), ground);
+    return true;
 }
 
 void fill_list_gap(const Surface &s, int16_t y) {

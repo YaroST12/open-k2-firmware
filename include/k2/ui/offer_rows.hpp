@@ -5,6 +5,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <string_view>
 
@@ -161,6 +162,143 @@ void rows(const pd::SourceCaps &c, std::size_t nrows, std::span<const uint32_t> 
     if (!fixed_rows(Kind::Epr, "EPR", c, nrows, epr, cells, emit)) none("EPR", epr_is_capable && epr_word[0] ? epr_word : "none");
     if (!range_rows(Kind::Pps, "PPS", c, nrows, epr, emit)) none("PPS", "none");
     if (!range_rows(Kind::Avs, "AVS", c, nrows, epr, emit)) none("AVS", "none");
+}
+
+// ---- The Link Overview's Stack rows (UI_SYSTEM 5.17) --------------------------------------------------------------------
+// One row per offer, best first: fixed PDOs of one kind and current share a row ("5/9/12/15V 3A", the watts of the top
+// level), PPS / AVS / EPR fixed one row each; the active mode (the live contract, the requested PDO) is always its own row.
+enum class StackKind : uint8_t { Pd, Pps, Avs, Epr };
+inline constexpr std::size_t kStackCells = 13;   // the value text's cells: "5/9/12/15V 3A", "3.3-21V 3.25A"
+inline constexpr char kStackSep = '/';           // between the volts of a shared row
+
+struct StackItem {
+    StackKind kind = StackKind::Pd;
+    uint16_t mask = 0;     // its PDOs (bit i = pdos[i]); 0 = a row from the request alone
+    uint16_t ma = 0;       // a fixed row's current; a request row's current
+    uint16_t top_mv = 0;   // the highest level (a range's top; a request row's volts)
+    uint32_t mw = 0;       // its watts: the top level's, a range's PDP
+    bool live = false;
+};
+struct StackModel {
+    StackItem item[pd::kMaxPdos + 1];
+    uint8_t n = 0;
+};
+
+constexpr StackKind stack_kind(const pd::Pdo &p) {
+    return p.type == pd::PdoType::Pps ? StackKind::Pps
+         : p.type == pd::PdoType::Avs ? StackKind::Avs
+         : p.max_mv > 20000           ? StackKind::Epr
+                                      : StackKind::Pd;
+}
+inline uint32_t pdo_mw(const pd::Pdo &p) { return p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u; }
+inline std::size_t volt_cells(uint32_t mv) { StrBuf<8> s; put_v(s, mv); return s.view().size(); }
+inline std::size_t amp_cells(uint32_t ma) { StrBuf<8> s; put_a(s, ma); return s.view().size(); }
+
+// Inserts "it" in order: more watts first, equal watts the higher volts first, else after the rows already there.
+inline void stack_add(StackModel &m, const StackItem &it) {
+    if (m.n >= std::size(m.item)) return;
+    std::size_t at = m.n;
+    while (at > 0 && (m.item[at - 1].mw < it.mw || (m.item[at - 1].mw == it.mw && m.item[at - 1].top_mv < it.top_mv))) {
+        m.item[at] = m.item[at - 1];
+        at--;
+    }
+    m.item[at] = it;
+    m.n++;
+}
+
+// The rows of a PDO list (a source's caps or a sink's PDOs). live = the 0-based index of the active PDO, -1 for none.
+// Battery and variable PDOs have no row. A shared row takes its levels from the lowest up while its text stays within
+// "cells", so a long run splits ("5/9/12/15V 3A" + "20V 3A").
+inline StackModel build_stack(std::span<const pd::Pdo> p, int live, std::size_t cells = kStackCells) {
+    StackModel m;
+    const std::size_t np = p.size() < 16 ? p.size() : 16;
+    uint16_t done = 0;
+    for (std::size_t i = 0; i < np; i++)
+        if (p[i].type != pd::PdoType::Fixed && p[i].type != pd::PdoType::Pps && p[i].type != pd::PdoType::Avs)
+            done = uint16_t(done | 1u << i);   // no row
+    for (;;) {
+        int lo = -1;   // the lowest open PDO starts the next row
+        for (std::size_t i = 0; i < np; i++)
+            if (!(done & 1u << i) && (lo < 0 || p[i].max_mv < p[std::size_t(lo)].max_mv)) lo = int(i);
+        if (lo < 0) break;
+        const pd::Pdo &a = p[std::size_t(lo)];
+        StackItem it{stack_kind(a), uint16_t(1u << lo), a.max_ma, a.max_mv, pdo_mw(a), lo == live};
+        done = uint16_t(done | it.mask);
+        if (a.type == pd::PdoType::Fixed && !it.live) {
+            std::size_t used = volt_cells(a.max_mv);
+            for (;;) {   // the next level up of the same kind and current
+                int nx = -1;
+                for (std::size_t i = 0; i < np; i++) {
+                    const pd::Pdo &b = p[i];
+                    if ((done & 1u << i) || int(i) == live || b.type != pd::PdoType::Fixed || b.max_ma != a.max_ma ||
+                        stack_kind(b) != it.kind)
+                        continue;
+                    if (nx < 0 || b.max_mv < p[std::size_t(nx)].max_mv) nx = int(i);
+                }
+                if (nx < 0) break;
+                const pd::Pdo &b = p[std::size_t(nx)];
+                const std::size_t more = used + 1 + volt_cells(b.max_mv);
+                if (more + 2 + amp_cells(a.max_ma) > cells) break;
+                used = more;
+                done = uint16_t(done | 1u << nx);
+                it.mask = uint16_t(it.mask | 1u << nx);
+                it.top_mv = b.max_mv;
+                it.mw = pdo_mw(b);
+            }
+        }
+        stack_add(m, it);
+    }
+    return m;
+}
+
+// The rows a slice of "slots" shows: all when they fit, else slots - 1 rows and "+N more" in the last slot, the live row
+// pinned into the last item slot when it would be hidden.
+struct StackWindow {
+    uint8_t idx[pd::kMaxPdos + 1];
+    uint8_t n = 0, more = 0;
+};
+inline StackWindow stack_window(const StackModel &m, int slots) {
+    StackWindow w;
+    const int n = m.n, shown = n <= slots ? n : slots - 1;
+    for (int i = 0; i < shown; i++) w.idx[w.n++] = uint8_t(i);
+    if (shown < n) {
+        w.more = uint8_t(n - shown);
+        for (int i = shown; i < n && shown > 0; i++)
+            if (m.item[i].live) w.idx[shown - 1] = uint8_t(i);
+    }
+    return w;
+}
+
+// A row's text: v = the volts ("5/9/12/15V", "3.3-21V"), cut = their length, then the amps ("3A"; an AVS row's PDP over
+// its top volts); w = the right-hand watts ("45W").
+inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBase &v, uint8_t &cut, StrBufBase &w) {
+    const std::size_t np = p.size() < 16 ? p.size() : 16;
+    int first = -1;
+    for (std::size_t i = 0; i < np && first < 0; i++)
+        if (it.mask & 1u << i) first = int(i);
+    if ((it.kind == StackKind::Pps || it.kind == StackKind::Avs) && first >= 0) {
+        const pd::Pdo &a = p[std::size_t(first)];
+        if (a.min_mv != a.max_mv) { put_v(v, a.min_mv); v.put_char('-'); }
+        put_v(v, a.max_mv);
+    } else if (first >= 0) {
+        uint16_t last = 0;   // the levels upwards
+        for (;;) {
+            int nx = -1;
+            for (std::size_t i = 0; i < np; i++)
+                if ((it.mask & 1u << i) && p[i].max_mv > last && (nx < 0 || p[i].max_mv < p[std::size_t(nx)].max_mv)) nx = int(i);
+            if (nx < 0) break;
+            if (last) v.put_char(kStackSep);
+            last = p[std::size_t(nx)].max_mv;
+            put_v(v, last);
+        }
+    } else {
+        put_v(v, it.top_mv);
+    }
+    v.put_char('V');
+    cut = static_cast<uint8_t>(v.view().size());
+    v.put_char(' ');
+    put_a(v, it.ma);
+    w.put_u32((it.mw + 500u) / 1000u).put_char('W');
 }
 
 }  // namespace k2::offers
