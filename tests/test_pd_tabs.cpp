@@ -115,6 +115,19 @@ static void test_power_line() {
 // The Type-C default budget of a link without a decoded PD contract, labelled as a budget ("up to ..."),
 // never as a measurement: exact (5 V x mA is a whole mW, so no rounding that changes the number) and
 // within the 19-cell value column of the Connection page in every case.
+// The cable LIMIT in the contract's kind (user, 2026-12-01): watts first, then the by-current and by-voltage carry.
+static void test_cable_limits_power() {
+    CHECK_EQ(cable_limits_power(100000, 20000, 5000, 100, 20, 5), false);   // fixed 20V 5A on a 100W cable
+    CHECK_EQ(cable_limits_power(105000, 21000, 5000, 100, 20, 5), false);   // PPS 21V 5A: a 20V cable carries SPR's 21V
+    CHECK_EQ(cable_limits_power(105000, 21000, 5000, 60, 20, 3), true);     // a 3A cable does not
+    CHECK_EQ(cable_limits_power(65000, 20000, 3250, 60, 20, 3), true);      // 3.25A over a 3A cable
+    CHECK_EQ(cable_limits_power(63000, 21000, 3000, 60, 20, 3), false);     // PPS 21V 3A: by current, no limit
+    CHECK_EQ(cable_limits_power(140000, 28000, 5000, 100, 20, 5), true);    // EPR 28V: a 20V cable does not carry it
+    CHECK_EQ(cable_limits_power(140000, 28000, 5000, 240, 50, 5), false);
+    CHECK_EQ(cable_limits_power(0, 0, 0, 60, 20, 3), false);                // nothing offered
+    CHECK_EQ(cable_limits_power(100000, 20000, 5000, 0, 0, 0), false);      // cable unknown
+}
+
 static void test_budget_line() {
     struct C { std::uint32_t ma; const char *text; };
     static const C cases[] = {
@@ -181,6 +194,7 @@ static void test_speed_short() {
 }
 
 int main() {
+    test_cable_limits_power();
     test_speed_short();
     test_power_line();
     test_budget_line();

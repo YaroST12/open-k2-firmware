@@ -132,6 +132,25 @@ MatchResult match_compute(const MatchInput &in) {
         r.want_mw = r.want_mv * r.want_ma / 1000;
     }
 
+    {   // the best offer of the contract's kind
+        pd::PdoType kind = pd::PdoType::Fixed;
+        if (inside) {
+            const pd::PdoType t = caps.pdos[r.want_pos - 1].type;
+            if (t == pd::PdoType::Pps || t == pd::PdoType::Avs) kind = t;
+        }
+        for (int i = 0; i < r.rows; i++) {
+            if (!(in.offered >> i & 1)) continue;
+            const pd::Pdo &p = caps.pdos[i];
+            const bool fixed = p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Battery || p.type == pd::PdoType::Variable;
+            if (kind == pd::PdoType::Fixed ? !fixed : p.type != kind) continue;
+            const uint32_t mw = p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u;
+            if (mw <= r.kind_mw) continue;
+            r.kind_mw = mw;
+            r.kind_mv = p.max_mv;
+            r.kind_ma = p.max_ma ? p.max_ma : (p.max_mv ? mw * 1000u / p.max_mv : 0u);
+        }
+    }
+
     for (int i = 0; i < r.rows; i++) {
         const pd::Pdo &src = caps.pdos[i];
         const bool selected = r.request_seen && i + 1 == r.want_pos;

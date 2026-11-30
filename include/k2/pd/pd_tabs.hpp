@@ -58,6 +58,19 @@ constexpr Limited limit(const Terms &t) {
     return r;
 }
 
+// ---- the cable power LIMIT, judged in the kind of the live contract (user, 2026-12-01) ----
+// `best_*` is the charger's best offer of the contract's kind (ui_match: MatchResult::kind_*): its watts, volts and amps.
+// The cable holds the link down when that offer is above the cable's watts, unless the cable carries it anyway: its amps
+// cover the offer's and its volts do too (a 20V cable carries every SPR level, PPS 21V included). Unknown terms (0) never
+// limit.
+constexpr bool cable_limits_power(std::uint32_t best_mw, std::uint32_t best_mv, std::uint32_t best_ma, std::uint32_t cable_w,
+                                  std::uint32_t cable_v, std::uint32_t cable_a) {
+    if (best_mw == 0 || cable_w == 0 || best_mw <= cable_w * 1000u) return false;
+    const bool amps = cable_a > 0 && best_ma > 0 && cable_a * 1000u >= best_ma;
+    const bool volts = cable_v > 0 && (cable_v * 1000u >= best_mv || (cable_v >= 20 && best_mv <= 21000));
+    return !(amps && volts);
+}
+
 // Data rate in Mbit/s as a short word: "480M" "5G" "10G" "20G" "40G" "80G", "?" when unknown.
 constexpr std::size_t fmt_rate(std::span<char> out, std::int32_t mbps) {
     std::size_t n = 0;
