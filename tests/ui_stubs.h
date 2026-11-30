@@ -184,7 +184,7 @@ struct StubState {
     int refresh_asks = 0; k2::pd::Err refresh_err = k2::pd::Err::Ok; bool legacy_active = false;
     int rdc_rescan_begins = 0; bool rdc_rescan_ok = true, rdc_rescan_landing = false;
     // The survey (core/survey.hpp): the page reads this table; tests fill it through start()/set(), on_refresh() is counted.
-    k2::pd::Survey survey; int survey_refreshes = 0; k2::rescan::Result survey_last = k2::rescan::Result::Busy;
+    k2::pd::Survey survey; int survey_refreshes = 0; int survey_link_resets = 0; k2::rescan::Result survey_last = k2::rescan::Result::Busy;
     k2::pd::EmarkerMode last_scan_mode = k2::pd::EmarkerMode::Vconn;
     bool scan_result = true;           // what read_emarker() returns
     void (*on_scan)() = nullptr;   // called inside read_emarker: lets a test capture the scanning screen

@@ -1631,7 +1631,7 @@ Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_b
         const bool epr = sk.epr_mode;
         if (fusb302::sink_hard_reset(false)) {
             hr_recover_.arm(now_ms, epr);
-            if (!survey::running()) survey::on_refresh(rescan::Result::Cycled, false);
+            survey::on_link_reset();   // the new contract is read again, SCEDB included (an on_refresh would spend the attach)
             K2LOG("[UI] link reset (sink Hard Reset): sent\n");
             return LinkResetResult::HardReset;
         }

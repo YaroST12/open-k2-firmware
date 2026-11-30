@@ -19,6 +19,9 @@ namespace k2::survey {
 // A Refresh just ran rescan::request() and got `r`. Builds the survey's gating from the live state and starts the run; a Busy
 // request starts nothing. No contract (a CC cycle, PD-silent) leaves every field NotAsked; a sink inline blocks them all.
 void on_refresh(rescan::Result r, bool charger_test);
+// Ui::link_reset sent the K2's own Hard Reset: the view is cleared and the attach's auto read re-armed (pd::AutoRead::rearm), so
+// the new contract gets its Get_Source_Cap_Extended and the rest again, as after an attach. Nothing is sent from here.
+void on_link_reset();
 // Main loop. `charger_test`: a charger test owns the line (a run in progress is abandoned, never sent over it). `block` is the
 // auto read's gate (Ui::auto_read_block): Inline or a tool on the link stops a running auto read at once (the open fields read
 // "Blocked") and keeps a new one from starting; None = free.

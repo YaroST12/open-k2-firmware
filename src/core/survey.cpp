@@ -133,6 +133,17 @@ void on_refresh(rescan::Result r, bool charger_test) {
           int(c.inline_sink), int(c.charger_test), int(c.xiaomi_chain), int(c.pd20), int(c.epr_capable), g_s.planned(), g_s.blocked());
 }
 
+void on_link_reset() {
+    if (g_wire_started) fusb302::survey_wire_abort();   // what was read belongs to the source state the Hard Reset ended
+    g_s.clear();
+    g_wire_started = false;
+    g_auto_run = false;
+    g_logged = true;
+    g_session = fusb302::session();   // a Hard Reset keeps the attach session
+    g_auto.rearm(g_session);
+    K2LOG("[SURVEY] link reset: auto read re-armed\n");
+}
+
 // The attach's auto read: a Refresh's survey without the caps question and the cable, on the contract the K2 already holds.
 void start_auto(std::uint32_t now) {
     g_s.clear();

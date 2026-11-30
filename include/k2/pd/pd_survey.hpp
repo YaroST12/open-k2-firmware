@@ -122,10 +122,13 @@ class AutoRead {
 public:
     AutoAct step(const AutoIn& in, std::uint32_t now);
     void spend(std::uint32_t session);   // a manual Refresh ran its own survey on this attach
+    // The K2's own Hard Reset (Reset & re-read) on this attach: the source state is gone (SCEDB too), so the contract that follows
+    // is read once more, as an attach's, under the same gates. Counts only once the old contract has dropped.
+    void rearm(std::uint32_t session);
 private:
     void new_session(std::uint32_t session, bool lost, std::uint32_t now);
     std::uint32_t session_ = 0, ready_at_ = 0, lost_at_ = 0;
-    bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false;
+    bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false, drop_ = false;
 };
 
 }  // namespace k2::pd

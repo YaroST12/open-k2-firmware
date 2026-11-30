@@ -1351,6 +1351,7 @@ static void test_link_reset_sleeping_source_falls_back_to_one_wake() {
     Ui &ui = ready_contract_ui(t);
     CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::HardReset));
     CHECK_EQ(g_stub.hard_resets, 1);
+    CHECK_EQ(g_stub.survey_link_resets, 1);
     CHECK_EQ(wake_asks(), 0);
     hr_set_vbus(0);                                             // the bank drops VBUS and goes to sleep
     g_stub.sink.state = pd::SinkState::Idle;
@@ -3333,6 +3334,7 @@ static void test_link_reset_mid_session_inline_and_k2_contract() {
         CHECK_EQ(int(ui.link_reset(true, t += 50)), int(Ui::LinkResetResult::HardReset));
         CHECK_EQ(g_stub.hard_resets, 1);
         CHECK_EQ(g_stub.lab_hard_resets, 1);
+        CHECK_EQ(g_stub.survey_link_resets, 0);   // inline: nothing re-armed, the K2 never asks on its own
     }
     // 2. Mid-session 5V inline link with Rp/Rd divider in sink band on active CC while K2 is not pulling Rd.
     {
@@ -3367,6 +3369,8 @@ static void test_link_reset_mid_session_inline_and_k2_contract() {
         CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::HardReset));
         CHECK_EQ(g_stub.hard_resets, 1);
         CHECK_EQ(g_stub.lab_hard_resets, 0);
+        CHECK_EQ(g_stub.survey_link_resets, 1);   // the new contract is read again (its SCEDB): the auto read re-armed
+        CHECK_EQ(g_stub.survey_refreshes, 0);     // not a Refresh: that would spend the attach and ask nothing
     }
     // 4. Standalone K2-owned PD contract while bus-powered: falls back to safe PdRescan (Cycled), never unbridged Hard Reset.
     {
@@ -3379,6 +3383,7 @@ static void test_link_reset_mid_session_inline_and_k2_contract() {
         CHECK_EQ(ui.link_reset_inline(), false);
         CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::Cycled));
         CHECK_EQ(g_stub.hard_resets, 0);
+        CHECK_EQ(g_stub.survey_link_resets, 0);   // the rescan's own survey asks
     }
     // 5. Standalone charger with open Rp (~3300 mV, no downstream sink): stays standalone PdRescan (Cycled).
     {
