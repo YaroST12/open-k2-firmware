@@ -7791,7 +7791,7 @@ static void test_every_results_row_opens_only_its_own_steps() {
         per_row_run(ui, t, rot);
         char tag[32]; std::snprintf(tag, sizeof tag, "perrow_rot%u", unsigned(rot));
         const auto opened = per_row_walk(ui, t, tag);
-        // (AFC folds into a shared row on this stub; when it has a row the walk above checks it like any other)
+        // (AFC folds into "No reply" on this stub: it never answers; when it has a row the walk above checks it like any other)
         for (const char* want : {"QC2", "QC2B", "QC3", "QC3B", "QC3+", "UFCS", "FCP", "SCP", "VOOC", "SVOOC", "VIVO", "PPS", "PD"}) {
             const bool found = std::find(opened.begin(), opened.end(), want) != opened.end();
             if (!found) std::fprintf(stderr, "[per-row] rot%u: no %s row opened\n", unsigned(rot), want);
