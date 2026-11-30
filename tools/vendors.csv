@@ -255,6 +255,7 @@ vid,name,cat,usbif,why
 0x3159,Chenyang,cable,Dongguan City Chenyang Electronics Co. Ltd.,cable assembler
 0x315B,Times,cable,Shenzhen Times Innovation Technology Co. Ltd,bench EPR 5 A cable e-marker
 0x315C,Convpower,chip,Chengdu Convenientpower Semiconductor Co. LTD,PD controllers
+0x3188,Xfanic,oem,Shenzhen Xfanic Technology Co. Ltd.,docks/chargers
 0x31D1,Schinrich,cable,NingBo Schinrich Cable Manufacturing Co. Ltd.,wire & cable
 0x3271,Aohai,psu,Dongguan Aohai Technology Co. Ltd.,charger ODM
 0x32AC,Framework,oem,Framework Computer Inc,laptops/expansion cards

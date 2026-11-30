@@ -246,6 +246,7 @@
     {0x3159, "CHENYANG"},
     {0x315B, "TIMES"},
     {0x315C, "CONVPOWER"},
+    {0x3188, "XFANIC"},
     {0x31D1, "SCHINRICH"},
     {0x3271, "AOHAI"},
     {0x32AC, "FRAMEWORK"},
