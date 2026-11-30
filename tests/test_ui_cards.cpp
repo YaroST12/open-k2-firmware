@@ -1208,6 +1208,70 @@ static void test_delete_one_list() {
     stub_cards_reset();
 }
 
+// Scrolling the list touches no flash: a cursor move reads no card (22 cards, steps and spec sections, HW 2026-11-30).
+static void test_scroll_reads() {
+    g_stub = StubState();
+    stub_cards_reset();
+    const auto steps = stepsfx::example_100w();
+    for (unsigned i = 0; i < 22; ++i) {
+        rc::Card c = cardfx::fh22_full();
+        c.id.fp = 0x5000 + i; c.id.pdp_w = uint8_t(30 + i);
+        c.name[0] = 0;
+        rc::set_auto_name(c, "Brick");
+        rc::Card prev;
+        bool had = false;
+        CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+        if (i % 2) {
+            rc::Card seed = c;
+            CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, i % 3, 2))), int(rc::Err::Ok));
+        }
+    }
+    uint32_t t = 300000;
+    const unsigned long long e0 = stub_card_read_bytes();
+    Ui &ui = open_cards(t);
+    CardsPage &p = *ui.cards_page();
+    CHECK_EQ(p.count(), 22);
+    const auto settle = [&] { ui.tick(t += 50); for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20); };
+    settle();
+    const unsigned long long enter = stub_card_read_bytes() - e0;
+    unsigned long long worst = 0, total = 0;
+    for (int i = 0; i < 25; ++i) {
+        const unsigned long long r0 = stub_card_read_bytes();
+        ui.on_button(i < 21 ? Button::Plus : Button::Minus, ButtonEvent::Short, t += 150);
+        settle();
+        const unsigned long long d = stub_card_read_bytes() - r0;
+        worst = std::max(worst, d);
+        total += d;
+    }
+    // The card-open path and its grid: what OK, a unit move and BACK to the list read (reported, not bounded: the open card is read once).
+    unsigned long long r0 = stub_card_read_bytes();
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 150);
+    settle();
+    const unsigned long long open = stub_card_read_bytes() - r0;
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
+    unsigned long long unit_worst = 0;
+    for (int i = 0; i < 6; ++i) {
+        r0 = stub_card_read_bytes();
+        ui.on_button(Button::Plus, ButtonEvent::Short, t += 150);
+        settle();
+        unit_worst = std::max(unit_worst, stub_card_read_bytes() - r0);
+    }
+    CHECK_EQ(unit_worst, 0ull);   // the open card's units move without a read
+    r0 = stub_card_read_bytes();
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 150);
+    settle();
+    const unsigned long long back = stub_card_read_bytes() - r0;
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
+    r0 = stub_card_read_bytes();
+    ui.on_button(Button::Minus, ButtonEvent::Short, t += 150);
+    settle();
+    CHECK_EQ(stub_card_read_bytes() - r0, 0ull);   // the list after BACK moves without a read again
+    std::printf("cards scroll: enter %llu B, move worst %llu B (%llu B over 25), open %llu B, unit move worst %llu B, back %llu B\n", enter, worst,
+                total, open, unit_worst, back);
+    CHECK_EQ(worst, 0ull);
+    stub_cards_reset();
+}
+
 int main() {
     test_delete_one_list();
     test_grid_cells();
@@ -1231,5 +1295,6 @@ int main() {
     test_storage_off();
     test_card_from_a_list_mid_paint();
     test_card_toasts_page();
+    test_scroll_reads();
     return test_report("test_ui_cards");
 }

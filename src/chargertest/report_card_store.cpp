@@ -370,6 +370,29 @@ bool Store::has_spec(std::uint16_t card_no) const {
     return i >= 0 && idx_[unsigned(i)].spec;
 }
 
+void Store::each_row(RowVisit v, void* ctx) const {
+    ensure();
+    Card c;
+    db_.each(pack_work(), [&](std::uint16_t key, std::span<const std::uint8_t> rec) {
+        if ((key & kSideKeyBit) == kSideKeyBit || (key & kStepKeyBit)) return true;   // both bits: before the single-bit tests
+        if (key & kSpecKeyBit) {
+            const auto no = std::uint16_t(key & ~kSpecKeyBit);
+            const int i = by_no(no);
+            if (i >= 0 && idx_[unsigned(i)].spec && specsec::wire_valid(rec.data(), rec.size())) v(ctx, no, nullptr, rec);
+            return true;
+        }
+        const int i = by_no(key);
+        if (i < 0 || idx_[unsigned(i)].staged || rec.size() < kRecBytes || !decode_card(payload(rec), c) || c.id.fp != idx_[unsigned(i)].fp)
+            return true;
+        migrate_to_current(c);
+        c.card_no = key;
+        v(ctx, key, &c, {});
+        return true;
+    });
+    for (unsigned i = 0; i < n_; ++i)   // the staged card lives in the run file
+        if (idx_[i].staged && load(idx_[i], c)) v(ctx, idx_[i].card_no, &c, {});
+}
+
 std::span<const std::uint8_t> Store::spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const {
     ensure();
     const int i = by_no(card_no);

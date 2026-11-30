@@ -228,17 +228,27 @@ void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::uin
 }
 
 // The focused row's note: "Test 3/6 pass, spec 30/37" (what passed of what ran; a missing side is left out, the other leads).
-void cards_tally_note_text(const rc::Card &c, const unsigned (*spec)[3], StrBuf<32> &out) {
-    if (cards_has_test(c)) {
-        const tone::Counts t = tone::counts(c);
-        const unsigned ok = unsigned(t.pass) + unsigned(t.partial), ran = ok + unsigned(t.fail);   // a caution passed its level
-        out.put(K2_P("Test ")).put_u32(std::min(ok, 99u)).put_char('/').put_u32(std::min(ran, 99u)).put(K2_P(" pass"));
-    }
+// test / spec: {passed, ran}, or null for a side that never ran.
+static void put_tally(const unsigned (*test)[2], const unsigned (*spec)[2], StrBuf<32> &out) {
+    if (test) out.put(K2_P("Test ")).put_u32(std::min((*test)[0], 99u)).put_char('/').put_u32(std::min((*test)[1], 99u)).put(K2_P(" pass"));
     if (spec) {
         const bool lead = !out.size();
-        out.put(lead ? K2_P("Spec ") : K2_P(", spec ")).put_u32(std::min((*spec)[0], 99u)).put_char('/').put_u32(std::min((*spec)[0] + (*spec)[1], 99u));
+        out.put(lead ? K2_P("Spec ") : K2_P(", spec ")).put_u32(std::min((*spec)[0], 99u)).put_char('/').put_u32(std::min((*spec)[1], 99u));
         if (lead) out.put(K2_P(" pass"));
     }
+}
+
+static void test_tally(const rc::Card &c, unsigned (&n)[2]) {
+    const tone::Counts t = tone::counts(c);
+    n[0] = unsigned(t.pass) + unsigned(t.partial);   // a caution passed its level
+    n[1] = n[0] + unsigned(t.fail);
+}
+
+void cards_tally_note_text(const rc::Card &c, const unsigned (*spec)[3], StrBuf<32> &out) {
+    unsigned t[2], s[2];
+    if (cards_has_test(c)) test_tally(c, t);
+    if (spec) { s[0] = (*spec)[0]; s[1] = (*spec)[0] + (*spec)[1]; }
+    put_tally(cards_has_test(c) ? &t : nullptr, spec ? &s : nullptr, out);
 }
 
 // The verdict of a card with a section: the worse of the test's tone and the section's (a failed check is a fail).
@@ -682,8 +692,7 @@ void CardsPage::refresh() {
 }
 
 void CardsPage::drop_caches() {
-    for (RowCache &r : row_cache_) r.no = 0;
-    note_no_ = 0;
+    rows_ok_ = false;
     cur_no_ = 0;
     grid_no_ = 0;
     spec_no_ = 0;
@@ -728,6 +737,7 @@ void CardsPage::load_cur() {
     }
     steps_clobbered_ = false;
     spec_no_ = 0;
+    rows_ok_ = false;   // steps_ holds the list's row records until now
     steps_n_ = rc::hw::steps(cur_.card_no, steps_);
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
@@ -989,50 +999,89 @@ void CardsPage::paint_empty() {
     if (note_.view().size()) draw_footer_cached(c, FooterTone::Info, note_.view(), foot_);
 }
 
+// Row record flags (byte 2): the entry's card was read, it has test results, it has a PD Spec section.
+static constexpr std::uint8_t kRowCard = 1, kRowTest = 2, kRowSpec = 4;
+
 // One saved charger: the name, then the T and S icons at the right; the open row's note is the pass/fail/skip tallies.
+// Everything comes from the row records (fill_rows): no store read per row or per cursor move.
 void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     out = kit::RowSpec{};
-    if (index < 0 || index >= p.n_) return;
-    p.check_gen();
-    const uint16_t no = p.nums_[index];
-    RowCache &rc_ = p.row_cache_[unsigned(index) % kRowSlots];
-    const bool need_note = focused && p.note_no_ != no;
-    if (rc_.no != no || need_note) {   // a miss reads the card into cur_ (List mode: no open card to keep)
-        if (p.cur_no_ != no) {
-            p.cur_no_ = 0;
-            p.grid_no_ = 0;
-            if (!rc::hw::get(no, p.cur_)) return;   // refused: draw nothing, cache nothing
-            p.cur_no_ = no;
-        }
-        const rc::Card &cd = p.cur_;
-        unsigned sn[3] = {};
-        const bool has_spec = rc::hw::has_spec(no);
-        const bool spec = has_spec && p.load_spec(no);
-        if (has_spec && !spec) return;   // the section is not readable now: draw nothing, cache nothing
-        if (spec) cards_spec_counts(p.spec_w(), sn);
+    if (index < 0 || index >= p.n_ || !p.fill_rows()) return;   // refused: draw nothing
+    const std::uint8_t *r = p.row_rec(index);
+    if (!(r[2] & kRowCard)) return;   // the store gave no card for this number
+    out.tail_icons = true;
+    out.tail_icon[0] = r[0];
+    out.tail_icon[1] = r[1];
+    out.data = true;
+    out.text = reinterpret_cast<const char *>(r + 7);
+    if (focused) {
+        const unsigned t[2] = {r[3], r[4]}, s[2] = {r[5], r[6]};
+        StrBuf<32> note;
+        put_tally(r[2] & kRowTest ? &t : nullptr, r[2] & kRowSpec ? &s : nullptr, note);
+        pg::stash_str(p.note_text_, sizeof p.note_text_, note.view());
+        out.note = p.note_text_;
+    }
+}
+
+// One pass over the store fills every row record (List mode only: the records share steps_ with the open card).
+bool CardsPage::fill_rows() {
+    check_gen();
+    if (rows_ok_) return true;
+    if (mode_ != Mode::List) return false;
+    static_assert(sizeof(steps_) >= std::size_t(rc::kMaxCards) * kRowBytes, "the row records fit the open card's steps");
+    std::memset(spec_w(), 0, std::size_t(n_) * kRowBytes);
+    for (int i = 0; i < n_; ++i) row_rec(i)[0] = row_rec(i)[1] = std::uint8_t(kit::Verdict::None);   // never ran, until a visit says so
+    steps_n_ = 0;   // steps_ is the rows' now: the open card reads its steps again
+    compact_line_n_ = 0;
+    spec_no_ = 0;
+    steps_clobbered_ = true;
+    if (!rc::hw::each_row(&CardsPage::row_visit, this)) return false;
+    rows_ok_ = true;
+    return true;
+}
+
+void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, std::span<const std::uint8_t> spec) {
+    CardsPage &p = *static_cast<CardsPage *>(self);
+    int i = 0;
+    while (i < p.n_ && p.nums_[i] != no) ++i;
+    if (i == p.n_) return;   // another list of a shown charger: not a row
+    std::uint8_t *r = p.row_rec(i);
+    if (card) {
+        if (r[2] & kRowCard) return;   // a stale copy after the first: get() reads the first one too
         std::uint8_t icon[2];
-        cards_tail_icons(cd, spec ? p.spec_w() : nullptr, icon);
-        rc_.icon[0] = icon[0];
-        rc_.icon[1] = icon[1];
+        cards_tail_icons(*card, nullptr, icon);
+        r[0] = icon[0];
+        r[2] |= kRowCard;
+        if (cards_has_test(*card)) {
+            unsigned t[2];
+            test_tally(*card, t);
+            r[2] |= kRowTest;
+            r[3] = std::uint8_t(std::min(t[0], 99u));
+            r[4] = std::uint8_t(std::min(t[1], 99u));
+        }
         StrBuf<32> title;
-        cards_title_text(cd, title);
+        cards_title_text(*card, title);
         char fitted[kFitBuf];
-        pg::stash_str(rc_.text, sizeof rc_.text, fit_text_mid(kSmall, title.view(), kit::kTailIconX0 - 4 - kit::kMarkX, fitted));
-        rc_.no = no;
-        if (focused) {
-            StrBuf<32> note;
-            cards_tally_note_text(cd, spec ? &sn : nullptr, note);
-            pg::stash_str(p.note_text_, sizeof p.note_text_, note.view());
-            p.note_no_ = no;
+        pg::stash_str(reinterpret_cast<char *>(r + 7), kRowText, fit_text_mid(kSmall, title.view(), kit::kTailIconX0 - 4 - kit::kMarkX, fitted));
+        return;
+    }
+    if (r[2] & kRowSpec) return;
+    // As cards_spec_counts / cards_tail_icons over the record in place: a version 1 record's missing cells read pending.
+    const std::size_t cells = spec.size() >= specsec::kToolWireV2 ? specsec::kToolCells : specsec::kToolCellsV1;
+    unsigned n[3] = {}, unverified = 0;
+    for (std::size_t k = 0; k < cells; ++k) {
+        switch (specsec::get_cell(spec.data(), k).verdict()) {
+        case pdspec::Verdict::Pass: ++n[0]; break;
+        case pdspec::Verdict::Fail: ++n[1]; break;
+        case pdspec::Verdict::Unverified: ++unverified; break;
+        default: break;
         }
     }
-    out.tail_icons = true;
-    out.tail_icon[0] = rc_.icon[0];
-    out.tail_icon[1] = rc_.icon[1];
-    out.data = true;
-    out.text = rc_.text;
-    if (focused) out.note = p.note_text_;
+    r[1] = std::uint8_t(n[1] ? kit::Verdict::Fail : unverified ? kit::Verdict::Partial : kit::Verdict::Pass);
+    r[2] |= kRowSpec;
+    r[5] = std::uint8_t(std::min(n[0], 99u));
+    r[6] = std::uint8_t(std::min(n[0] + n[1], 99u));
 }
 
 void CardsPage::paint_list(bool rebuild) {
@@ -1148,6 +1197,7 @@ bool CardsPage::load_spec(uint16_t no) {
     spec_no_ = 0;
     steps_clobbered_ = true;
     steps_n_ = 0;
+    rows_ok_ = false;
     static_assert(sizeof(steps_) >= specsec::kToolWireBytes);
     const std::size_t n = rc::hw::spec_blob(no, std::span<std::uint8_t>(spec_w(), specsec::kToolWireBytes));
     if (!specsec::wire_valid(spec_w(), n)) return false;

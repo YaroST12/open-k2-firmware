@@ -364,6 +364,7 @@ struct StubState {
 extern StubState g_stub;
 extern unsigned k2_stub_card_gets;   // hw::get calls (read or refused), for the capture read count
 void stub_cards_reset();   // empties the RAM-backed report card store
+unsigned long long stub_card_read_bytes();   // bytes the card store's volume read since the last stub_cards_reset (flash cost proxy)
 void stub_ps_saved_reset();   // empties the RAM-backed PD Stress saved results
 void stub_memstat_set(const k2::memstat::Snapshot& s);   // the snapshot k2::memstat::snapshot() returns in host tests
 void stub_memstat_scrub(bool ok, uint32_t erased);       // controls k2::memstat::scrub_storage() in host tests

@@ -1385,7 +1385,51 @@ static void test_runs_without_identity_stay_as_before() {
     CHECK_EQ(s.entry_for(a.id), a.card_no);
 }
 
+// each_row (the cards list's one pass) visits every entry once with what get() reads, the staged run file's card
+// included (the database copy of a staged entry is skipped), and every section with spec_blob()'s bytes.
+static void test_each_row_matches_get() {
+    Vol v;
+    rc::Card a = card(0x1111, 2), b = card(0x2222);
+    CHECK_EQ(int(v.put(a)), int(rc::Err::Ok));
+    CHECK_EQ(int(v.put(b)), int(rc::Err::Ok));
+    rc::Card seed = card(0x2222);
+    CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(7))), int(rc::Err::Ok));
+    rc::Card r = card(0x1111, 3), prev;   // a's next run, staged: the run file's copy wins
+    bool had = false;
+    CHECK_EQ(int(v.s->stage(r, prev, had)), int(rc::Err::Ok));
+    struct Seen { std::uint16_t no; unsigned cards, specs; rc::Card c; std::vector<std::uint8_t> spec; };
+    std::vector<Seen> seen;
+    std::array<std::uint16_t, rc::kMaxCards> nn{};
+    const std::size_t n = v.s->all_numbers(nn);
+    CHECK_EQ(n, 2u);
+    for (std::size_t i = 0; i < n; ++i) seen.push_back({nn[i], 0, 0, {}, {}});
+    v.s->each_row([](void* ctx, std::uint16_t no, const rc::Card* c, std::span<const std::uint8_t> spec) {
+        auto& s = *static_cast<std::vector<Seen>*>(ctx);
+        for (Seen& e : s) {
+            if (e.no != no) continue;
+            if (c) { ++e.cards; e.c = *c; }
+            else { ++e.specs; e.spec.assign(spec.begin(), spec.end()); }
+        }
+    }, &seen);
+    for (const Seen& e : seen) {
+        CHECK_EQ(e.cards, 1u);
+        rc::Card g;
+        CHECK_EQ(v.s->get(e.no, g), 1);
+        CHECK_EQ(e.c.id.fp, g.id.fp); CHECK_EQ(e.c.runs, g.runs); CHECK_EQ(e.c.card_no, g.card_no);
+        CHECK_EQ(e.c.times, g.times); CHECK_EQ(e.c.num_pdos, g.num_pdos);
+        std::array<std::uint8_t, specsec::kToolWireBytes> buf{};
+        const auto want = v.s->spec_blob(e.no, buf);
+        CHECK_EQ(e.specs, want.empty() ? 0u : 1u);
+        CHECK_EQ(e.spec.size(), want.size());
+        CHECK_EQ(std::equal(e.spec.begin(), e.spec.end(), want.begin()), 1);
+    }
+    rc::Card g;
+    CHECK_EQ(v.s->get(a.card_no, g), 1);
+    CHECK_EQ(g.runs, r.runs);   // the staged run is what get() and each_row read
+}
+
 int main() {
+    test_each_row_matches_get();
     test_last_spec_follows_the_newest_section();
     test_spec_cap_keeps_the_newest();
     test_spec_true_fail_counts();
