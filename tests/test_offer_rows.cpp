@@ -209,7 +209,121 @@ static void test_real_words_and_empty_raw_slots() {
     CHECK_EQ(offers::count(c, c.num_pdos, epr), 5);   // the two empty raw slots (7, 9) add nothing
 }
 
+// ---- the Link Overview's Stack rows ----
+static std::vector<std::string> stack_of(std::initializer_list<uint32_t> raws, int live, int slots = 0, int *more = nullptr) {
+    std::vector<pd::Pdo> p;
+    for (uint32_t w : raws) p.push_back(pd::decode_pdo(w));
+    const offers::StackModel m = offers::build_stack(p, live);
+    std::vector<std::string> out;
+    offers::StackWindow win;
+    if (slots) win = offers::stack_window(m, slots);
+    else for (int i = 0; i < m.n; i++) win.idx[win.n++] = uint8_t(i);
+    if (more) *more = win.more;
+    static const char *const kKey[] = {"PD", "PPS", "AVS", "EPR"};
+    for (int k = 0; k < win.n; k++) {
+        const offers::StackItem &it = m.item[win.idx[k]];
+        StrBuf<32> v, w;
+        uint8_t cut = 0;
+        bool tw = false;
+        offers::stack_text(it, p, v, cut, tw, w);
+        CHECK(v.view().size() <= offers::kStackCells);
+        CHECK(v.view()[cut - 1] == 'V');
+        std::string s = std::string(it.live ? "*" : "") + kKey[int(it.kind)] + " " + std::string(v.view());
+        if (!w.view().empty()) s += " | " + std::string(w.view());
+        out.push_back(s);
+    }
+    return out;
+}
+
+static void test_stack_compacts_equal_currents_and_sorts_by_watts() {
+    // the Baseus bank: 20V 5A live, 5..15V 3A share a row
+    const auto r = stack_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000), fixed(20000, 5000),
+                             pps(5000, 21000, 5000)}, 4);
+    CHECK_EQ(r.size(), 3);
+    CHECK_STR(r[0].c_str(), "PPS 5-21V 5A | 105W");
+    CHECK_STR(r[1].c_str(), "*PD 20V 5A | 100W");
+    CHECK_STR(r[2].c_str(), "PD 5 9 12 15V 3A | 45W");
+}
+
+static void test_stack_live_level_splits_out_of_its_group() {
+    const auto r = stack_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000)}, 1);
+    CHECK_EQ(r.size(), 2);
+    CHECK_STR(r[0].c_str(), "PD 5 12 15V 3A | 45W");
+    CHECK_STR(r[1].c_str(), "*PD 9V 3A | 27W");
+    // no contract: one row
+    const auto n = stack_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000)}, -1);
+    CHECK_EQ(n.size(), 1);
+    CHECK_STR(n[0].c_str(), "PD 5 9 12 15V 3A | 45W");
+}
+
+static void test_stack_long_run_splits_at_the_cell_cap() {
+    // a 60 W charger with every level at 3 A: "5 9 12 15 20V 3A" is 16 cells, the top level gets its own row
+    const auto r = stack_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000), fixed(20000, 3000)}, -1);
+    CHECK_EQ(r.size(), 2);
+    CHECK_STR(r[0].c_str(), "PD 20V 3A | 60W");
+    CHECK_STR(r[1].c_str(), "PD 5 9 12 15V 3A | 45W");
+}
+
+static void test_stack_groups_equal_currents_apart_in_the_list() {
+    // a laptop's sink PDOs: 12V 1.5A between the 3 A levels; EPR 28V its own kind
+    const auto r = stack_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 1500), fixed(15000, 3000), fixed(20000, 5000),
+                             fixed(28000, 5000)}, 5);
+    CHECK_EQ(r.size(), 4);
+    CHECK_STR(r[0].c_str(), "*EPR 28V 5A | 140W");
+    CHECK_STR(r[1].c_str(), "PD 20V 5A | 100W");
+    CHECK_STR(r[2].c_str(), "PD 5 9 15V 3A | 45W");
+    CHECK_STR(r[3].c_str(), "PD 12V 1.5A | 18W");
+}
+
+static void test_stack_ranges_and_avs_tail() {
+    const auto r = stack_of({fixed(5000, 3000), pps(3300, 21000, 3250), avs_epr(15000, 28000, 140)}, -1);
+    CHECK_EQ(r.size(), 3);
+    CHECK_STR(r[0].c_str(), "AVS 15-28V 140W");   // the PDP is the tail, no right-hand watts
+    CHECK_STR(r[1].c_str(), "PPS 3.3-21V 3.25A | 68W");
+    CHECK_STR(r[2].c_str(), "PD 5V 3A | 15W");
+}
+
+static void test_stack_window_pins_the_live_row() {
+    // Xiaomi 120W: 4 PPS ranges above a live 20V 1.35A
+    int more = 0;
+    const auto r = stack_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 2250), fixed(15000, 1800), fixed(20000, 1350),
+                             pps(3300, 5900, 3000), pps(3300, 11000, 6100), pps(3300, 16000, 4100), pps(3300, 21000, 3000)},
+                            4, 4, &more);
+    CHECK_EQ(r.size(), 3);
+    CHECK_STR(r[0].c_str(), "PPS 3.3-11V 6.1A | 67W");
+    CHECK_STR(r[1].c_str(), "PPS 3.3-16V 4.1A | 66W");
+    CHECK_STR(r[2].c_str(), "*PD 20V 1.35A | 27W");   // pinned into the last item slot
+    CHECK_EQ(more, 5);   // 8 rows: 4 PPS, "5 9V 3A", 12V, 15V, 20V; 3 shown
+    // everything fits: no "+N more"
+    more = -1;
+    const auto f = stack_of({fixed(5000, 3000), fixed(9000, 2000)}, 0, 4, &more);
+    CHECK_EQ(f.size(), 2);
+    CHECK_EQ(more, 0);
+}
+
+static void test_stack_request_row() {
+    offers::StackModel m;
+    offers::stack_add(m, {offers::StackKind::Pd, 0, 3000, 20000, 60000, true});
+    offers::stack_add(m, {offers::StackKind::Pd, 0, 3000, 9000, 27000, false});
+    CHECK_EQ(m.n, 2);
+    CHECK_EQ(m.item[0].top_mv, 20000);
+    StrBuf<32> v, w;
+    uint8_t cut = 0;
+    bool tw = false;
+    offers::stack_text(m.item[0], {}, v, cut, tw, w);
+    CHECK_STR(std::string(v.view()).c_str(), "20V 3A");
+    CHECK_STR(std::string(w.view()).c_str(), "60W");
+    CHECK_EQ(cut, 3);
+}
+
 int main() {
+    test_stack_compacts_equal_currents_and_sorts_by_watts();
+    test_stack_live_level_splits_out_of_its_group();
+    test_stack_long_run_splits_at_the_cell_cap();
+    test_stack_groups_equal_currents_apart_in_the_list();
+    test_stack_ranges_and_avs_tail();
+    test_stack_window_pins_the_live_row();
+    test_stack_request_row();
     test_real_words_and_empty_raw_slots();
     test_hero_is_pdp_else_best_offer();
     test_bank_100w();

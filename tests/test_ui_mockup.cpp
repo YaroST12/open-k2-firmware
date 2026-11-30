@@ -688,6 +688,76 @@ int main() {
         render(gone, tg, "ring05_link_last");
     }
 
+    // The Link overview's Stack slices (docs/UI_SYSTEM.md 5.17) on the worst cases: a 140 W EPR + AVS charger with an active
+    // 240 W cable and a laptop asking EPR 28 V; a Xiaomi 120 W with four PPS ranges on a low live 20 V 1.35 A, a request alone;
+    // a 45 W port with a phone on PPS and a plain cable. Frames: link_stack_140w, link_stack_mi120, link_stack_pps.
+    {
+        const auto fx = [](uint16_t mv, uint16_t ma) { return pd::Pdo{pd::PdoType::Fixed, 0, mv, mv, ma, uint32_t(mv) * ma / 1000u}; };
+        const auto pps = [](uint16_t lo, uint16_t hi, uint16_t ma) { return pd::Pdo{pd::PdoType::Pps, 0, lo, hi, ma, uint32_t(hi) * ma / 1000u}; };
+        const auto fxw = [](uint32_t mv, uint32_t ma) { return (mv / 50) << 10 | ma / 10; };
+        const auto ppsw = [](uint32_t lo, uint32_t hi, uint32_t ma) { return 3u << 30 | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; };
+        uint32_t sess = 100;
+        const auto open_link = [&](Ui &u, uint32_t &tt, const char *name) {
+            g_stub.session = ++sess;   // a new attach: the offer book starts over
+            u.init(0);
+            u.configure_rotation(false, rot_pages());
+            u.goto_page(uint8_t(Page::Home), tt);
+            u.on_button(Button::Back, ButtonEvent::Short, tt += 100);
+            for (int i = 0; i < int(ring::Pos::Link); ++i) u.on_button(Button::Plus, ButtonEvent::Short, tt += 100);
+            u.on_button(Button::Ok, ButtonEvent::Short, tt += 100);
+            g_stub.cable_seq++;
+            for (int i = 0; i < 3; i++) u.tick(tt += 100);
+            render(u, tt, name);
+        };
+        static Ui st;
+        uint32_t ts = 1000;
+        fixture();
+        const pd::Pdo c140[9] = {fx(5000, 3000), fx(9000, 3000), fx(12000, 3000), fx(15000, 3000), fx(20000, 5000),
+                                 pps(3300, 21000, 3250), pps(3300, 11000, 5000), fx(28000, 5000),
+                                 {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000}};
+        for (int i = 0; i < 9; i++) g_stub.caps.pdos[i] = c140[i];
+        g_stub.caps.num_pdos = 9; g_stub.caps.epr = true;
+        g_stub.contract.pos = 8; g_stub.contract.mv = 28000; g_stub.contract.op_ma = g_stub.contract.max_ma = 5000; g_stub.contract.epr = true;
+        g_stub.pm.vbus_mv = 28010; g_stub.pm.current_ma = 3430; g_stub.pm.power_mw = 96074;
+        g_stub.em.max_voltage_v = 50; g_stub.em.max_current_a = 5; g_stub.em.max_power_w = 240; g_stub.em.epr_capable = true;
+        g_stub.em.is_active = true; g_stub.em.vdo2_valid = true; g_stub.em.vdo_version = 3; g_stub.em.raw_vdos[5] = 1u << 9;
+        g_stub.em.speed_str = "USB4 Gen3 (40G)"; g_stub.em.vendor_str = "UGREEN";
+        const uint32_t lap[6] = {fxw(5000, 3000), fxw(9000, 3000), fxw(12000, 1500), fxw(15000, 3000), fxw(20000, 5000), fxw(28000, 5000)};
+        g_stub.sink_seen.valid = true; g_stub.sink_seen.n = 6;
+        for (int i = 0; i < 6; i++) g_stub.sink_seen.raw[i] = lap[i];
+        g_stub.ident.dual_role = 1;
+        g_stub.ident_current = true;
+        open_link(st, ts, "link_stack_140w");
+
+        fixture();
+        const pd::Pdo mi[9] = {fx(5000, 3000), fx(9000, 3000), fx(12000, 2250), fx(15000, 1800), fx(20000, 1350),
+                               pps(3300, 5900, 3000), pps(3300, 11000, 6100), pps(3300, 16000, 4100), pps(3300, 21000, 3000)};
+        for (int i = 0; i < 9; i++) g_stub.caps.pdos[i] = mi[i];
+        g_stub.caps.num_pdos = 9;
+        g_stub.contract.pos = 5; g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 1350;
+        g_stub.em.max_voltage_v = 20; g_stub.em.max_current_a = 3; g_stub.em.max_power_w = 60; g_stub.em.speed_str = "USB 2.0 (480M)";
+        static Ui mi120;
+        ts = 1000;
+        open_link(mi120, ts, "link_stack_mi120");
+
+        fixture();
+        const pd::Pdo p45[5] = {fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 2250), pps(3300, 11000, 3000)};
+        for (int i = 0; i < 5; i++) g_stub.caps.pdos[i] = p45[i];
+        g_stub.caps.num_pdos = 5;
+        g_stub.contract.pos = 5; g_stub.contract.mv = 9200; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        g_stub.pm.vbus_mv = 9210; g_stub.pm.current_ma = 2710; g_stub.pm.power_mw = 24959;
+        g_stub.em = {};
+        g_stub.pull_down = raclass::PullDown::None;
+        const uint32_t ph[3] = {fxw(5000, 3000), ppsw(3300, 11000, 3000), fxw(9000, 3000)};
+        g_stub.sink_seen.valid = true; g_stub.sink_seen.n = 3;
+        for (int i = 0; i < 3; i++) g_stub.sink_seen.raw[i] = ph[i];
+        static Ui p45u;
+        ts = 1000;
+        open_link(p45u, ts, "link_stack_pps");
+        fixture();
+        g_stub.session = ++sess;
+    }
+
     // The PD limit (docs/UI_SYSTEM.md 5.4, 6.5, 7.4, 7.9): the Tools row armed, the picker for a 100 W and a 65 W charger,
     // the LINK chip and the Home protocol suffix. Frames: pdlimit_*.
     {
