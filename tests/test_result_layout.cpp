@@ -2275,6 +2275,8 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
 // Every fact row fits two grid lines (user, 2026-11-30): its Steps page shows the row's lines on top, at most two. Each producer's
 // widest words, built by the real formatters: the QC labels (report_card::qc_label_justification, bare), every SuperVOOC ceiling end
 // and abort cause at the widest numbers (svooc_ceiling::format_row), the vendor names, the SCP readout, the rebalance count.
+// Bound: a PPS span of at most 15 characters with its amps ("3.3-20.5V 6.35A"); a two-digit minimum with a tenth ("10.5-20.5V
+// 6.35A", no PPS APDO the spec defines) would put Moto TurboPower on three lines.
 static rc::Card qc_card(uint16_t vid, unsigned pdp_w, unsigned lo_dv, unsigned hi_dv, unsigned ma, unsigned pd_mv, unsigned pd_ma) {
     rc::Card c; c.id.vid = vid; c.id.pdp_w = uint16_t(pdp_w); c.n_ranges = 1;
     c.range[0] = rc::Range{uint8_t(A::Pps), 1, uint16_t(lo_dv), uint16_t(hi_dv), uint16_t(hi_dv), 0, uint16_t(ma)};
@@ -2293,6 +2295,7 @@ static void test_every_fact_row_fits_two_grid_lines() {
         {qc_card(0x22B8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // Moto TurboPower
         {qc_card(0x04E8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // Samsung SFC 3.0
         {qc_card(0x04E8, 0, 33, 160, 6350, 0, 0), "3.3-16V 6.35A"},       // Samsung SFC 2.0
+        {qc_card(0x22B8, 0, 33, 205, 6350, 0, 0), "3.3-20.5V 6.35A"},     // a tenth on the top: 15 characters, the widest that fits
     };
     std::vector<std::string> caps;
     for (unsigned end = 1; end < sc::kEndCount; ++end)

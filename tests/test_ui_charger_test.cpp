@@ -7727,9 +7727,14 @@ static int owns_by_label(const std::string& label, const ct::Step& s, bool level
     }
     return -1;
 }
+// The long-fact run (test_long_fact_rows_head_their_steps): the 3.3-21V PPS APDO at 6.35A (TurboPower class with a Motorola VID) and
+// the OPPO SVID in the source's Discover SVIDs.
+static bool g_long_facts = false;
 static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot, std::span<const uint8_t> units = {}, uint16_t vid = 0) {
-    const uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    if (g_long_facts) offer[5] = 0xC1A4217F;   // PPS 3.3-21V 6.35A
     fixture(); stub_cards_reset(); known_charger();
+    g_stub.sink.oppo_svid = g_long_facts;
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
     g_stub.caps.num_pdos = 9;
@@ -7769,7 +7774,9 @@ static int check_fact_steps(Ui& ui, uint32_t& t, const std::string& label, std::
     std::vector<bool> on(steps.size(), false);
     for (size_t i : listed) on[i] = true;
     auto exact = [&](int q) { for (size_t i = 0; i < steps.size(); ++i) if (bool(on[i]) != fact_owns(q, steps[i])) return false; return true; };
-    const bool ok = exact(p);
+    // OPPO names two facts: the cable word (the VOOC family) and the SVID (a PD note, every PD step; result_layout row_has
+    // tells them apart by the word, test_result_layout checks it)
+    const bool ok = exact(p) || (label == "OPPO" && exact(0));
     if (!ok) std::fprintf(stderr, "[fact-row] %s lists %zu steps, not its protocol's\n", label.c_str(), listed.size());
     CHECK_EQ(ok, true);
     if (listed.empty()) {   // an empty Steps page: no cursor, so the strip leaves Up/Dn and OK blank; the keys are safe, nothing to raise
@@ -7802,9 +7809,12 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
     const auto steps = ui.charger_test_results().steps();
     std::vector<int> owners(steps.size(), 0);
     std::vector<std::string> opened, seen_rows;
-    for (unsigned k = 0; k < 40; ++k) {
-        top(ui, t); move(ui, k, t); settle(ui, t);
-        if (ui.charger_test_cursor() != k) break;
+    int prev = -1;
+    for (unsigned p = 0; p < 40; ++p) {   // p presses down: the cursor steps by row, so a two-line row takes one press
+        top(ui, t); move(ui, p, t); settle(ui, t);
+        const unsigned k = unsigned(ui.charger_test_cursor());
+        if (int(k) == prev) break;   // the last row
+        prev = int(k);
         if (k == 0) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_results", tag); dump_panel(nm); }
         press(ui, Button::Ok, t); settle(ui, t);
         if (ui.charger_test_stage() != 7) continue;
@@ -7851,8 +7861,9 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
         }
         const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" :
                            label == "SV cap" ? "fact_svcap" : label == "OPPO" ? "fact_oppo" : label == "OEM" ? "fact_oem" :
-                           label == "Mi Turbo" ? "fact_mi" : nullptr;
-        if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s", tag, shot); dump_panel(nm); }
+                           label == "Mi Turbo" ? "fact_mi" : label == "Moto" ? "fact_moto" : label == "SCP cap" ? "fact_scp" :
+                           label == "SOURCE" ? "fact_source" : nullptr;
+        if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s_k%u", tag, shot, k); dump_panel(nm); }
         press(ui, Button::Back, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         CHECK_EQ(unsigned(ui.charger_test_cursor()), k);   // BACK returns to the same Results row
@@ -7940,6 +7951,27 @@ static void test_a_fact_row_opens_its_protocols_steps_or_none() {
     stub_cards_reset();
 }
 
+// The long fact words (user, 2026-11-30): a Motorola charger with a 6.35A PPS APDO ("Moto TurboPower 3.3-21V 6.35A", two grid
+// lines) and the OPPO SVID ("OPPO SVID 0x22D9") beside the VOOC rows. Each fact opens under its own lines (check_fact_steps: one or
+// two grid lines, the label in the strip), BACK lands on the same row, in all four rotations; a third line would be a host cut.
+static void test_long_fact_rows_head_their_steps() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        g_long_facts = true;
+        Ui ui; uint32_t t = 0;
+        per_row_run(ui, t, rot, {}, 0x22B8);
+        g_long_facts = false;
+        char tag[32]; std::snprintf(tag, sizeof tag, "longfact_rot%u", unsigned(rot));
+        const auto opened = per_row_walk(ui, t, tag);
+        unsigned oppo = 0;
+        for (const auto& o : opened) oppo += o == "fact:OPPO";
+        const bool moto = std::find(opened.begin(), opened.end(), "fact:Moto") != opened.end();
+        if (!moto || oppo < 2) std::fprintf(stderr, "[long-fact] %s: Moto %d, OPPO rows %u\n", tag, int(moto), oppo);
+        CHECK_EQ(moto, true);
+        CHECK_EQ(oppo >= 2u, true);   // the SVID row and the cable word
+    }
+    stub_cards_reset();
+}
+
 // Mi Turbo (the Xiaomi auth, no Xiaomi unit run) is a PD note: its Steps page lists every PD step (user, 2026-11-30). The row shows
 // only on a run without the Xiaomi unit, here UFCS alone, so the page opens empty and its strip leaves OK and Up/Dn blank.
 static void test_mi_turbo_fact_lists_the_pd_steps() {
@@ -7984,6 +8016,7 @@ int main() {
     test_every_results_row_opens_only_its_own_steps();
     test_a_fact_row_opens_its_protocols_steps_or_none();
     test_mi_turbo_fact_lists_the_pd_steps();
+    test_long_fact_rows_head_their_steps();
     test_resume_goes_on_while_another_page_shows();
     test_ra_guard_refuses_a_cable();
     test_refuse_stage_wording_and_skip_spoof_keeps_the_pick();
