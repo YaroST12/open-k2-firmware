@@ -1941,9 +1941,12 @@ static void test_vooc_family_reads_as_watts_levels() {
     for (size_t r = 0; r < l.row_count; ++r) {   // the Layout rows own the same steps as the compact rows below
         if (!l.rows[r].levels) continue;
         const auto st = vooc_detected();
-        CHECK_EQ(rl::row_has(l.rows[r], st[0]) && rl::row_has(l.rows[r], st[2]) && !rl::row_has(l.rows[r], st[3]), true);
+        const bool vooc = std::string_view(l.rows[r].label) == "VOOC";
+        CHECK_EQ(rl::row_has(l.rows[r], st[0]), vooc);
+        CHECK_EQ(rl::row_has(l.rows[r], st[1]) && rl::row_has(l.rows[r], st[2]), !vooc);
+        CHECK_EQ(rl::row_has(l.rows[r], st[3]), false);
     }
-    // Every family step stays reachable from both rows (the Steps drill-in lists the detection).
+    // Each level row lists what it draws (user, 2026-11-30): VOOC its lead unit's detection, SVOOC the SVOOC and SVOOC65 units.
     rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
     const auto steps = vooc_detected();
     const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, steps, n);
@@ -1952,7 +1955,8 @@ static void test_vooc_family_reads_as_watts_levels() {
     for (size_t r = 0; r < g.row_count; ++r) {
         if (g.rows[r].kind != rl::CompactKind::Levels) continue;
         ++level_rows;
-        for (size_t i = 0; i < 3; ++i) CHECK_EQ(rl::row_has(g.rows[r], steps[i]), true);
+        const bool vooc = label_of(g, r) == "VOOC";
+        for (size_t i = 0; i < 3; ++i) CHECK_EQ(rl::row_has(g.rows[r], steps[i]), (i == 0) == vooc);
         CHECK_EQ(rl::row_has(g.rows[r], steps[3]), false);
         CHECK_EQ(rl::row_section(g, r), int(rl::Section::Oppo));
         rl::RowTokens rt;
@@ -1963,6 +1967,16 @@ static void test_vooc_family_reads_as_watts_levels() {
         CHECK_STR(got.c_str(), want.c_str());
     }
     CHECK_EQ(level_rows, 2);
+    {   // a plan without the VOOC unit: the first row draws its lead (SVOOC), the SVOOC row the rest; every step on exactly one row
+        std::vector<ct::Step> s2(steps.begin() + 1, steps.end());
+        rl::CompactGrid g2; std::array<rl::CompactLine, rl::kMaxLines> l2;
+        rl::build_compact(g2, rl::kGridMetrics, l2, s2, n);
+        for (size_t i = 0; i + 1 < s2.size(); ++i) {
+            int owners = 0;
+            for (size_t r = 0; r < g2.row_count; ++r) owners += g2.rows[r].kind == rl::CompactKind::Levels && rl::row_has(g2.rows[r], s2[i]);
+            CHECK_EQ(owners, 1);
+        }
+    }
     {   // a Medium run: the ident alone, every level not tested
         rl::OemNotes m;
         m.vooc_watts = true;

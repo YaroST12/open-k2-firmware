@@ -243,8 +243,8 @@ struct Counts {
     unsigned pass = 0, fail = 0, skip = 0, caution = 0, listed = 0, adv = 0, total = 0;   // listed, adv: a Light run's listing (also in skip)
     unsigned none = 0;   // never offered (result_layout::never_offered, the "No offer" row), also in skip: the headers' skip count leaves it out
 };
-// The Steps page's one filter: a PD line the steps behind its chips (`line`, result_layout::line_has), else the picked grid row (`row`,
-// result_layout::row_has) and one protocol family (`f`); no line, no row, no family: every step.
+// The Steps page's one filter: a PD line or folded row the steps behind it (`line`, result_layout::line_has), else the picked grid
+// row (`row`, result_layout::row_has) within its protocol family (`f`); no line, no row, no family: every step.
 bool listed(std::span<const ct::Step> steps, size_t n, const result_layout::CompactRow* row, int f, const result_layout::LinePick* line) {
     if (line) return result_layout::line_has(*line, steps, n);
     return (!row || result_layout::row_has(*row, steps[n])) && (f < 0 || family(steps[n]) == f);
@@ -1818,9 +1818,10 @@ A ChargerTestSession::algorithm_at(int row) const {
     }
     return A::Count;
 }
-// A PD row and the Xiaomi row open their own steps under their grid line; any other family opens its whole step list.
+// Every protocol row (PD, Xiaomi, a legacy unit, a VOOC level row) opens its own steps under its grid line, never its family's
+// (user, 2026-11-30); a fact or a folded row (family -1) has none (a folded row lists through picked_line()).
 const result_layout::CompactRow* ChargerTestSession::picked() const {
-    return result_family_ == kFamPd || result_family_ == kFamXiaomi ? &result_row_ : nullptr;
+    return result_family_ >= 0 ? &result_row_ : nullptr;
 }
 const result_layout::LinePick* ChargerTestSession::picked_line() const {
     return (result_family_ == kFamPd && result_row_.kind == result_layout::CompactKind::Pd) ||
@@ -2378,8 +2379,8 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
 }
 
 // RowList stages: bind the list on first paint after an invalidate, then apply count and selection (the window follows).
-// The Steps stage of a PD row has the row's own grid lines on top (a range or level chips as the Results grid shows them, at most
-// two lines; the PD block shows the line that was opened); any other unit, and every other list, has no header and the list takes the whole body.
+// The Steps stage of a protocol row has the row's own grid lines on top (a range or level chips as the Results grid shows them, at
+// most two lines; the PD block shows the line that was opened); a fact or folded row, and every other list, has no header.
 void ChargerTestPage::paint_list() {
     if (!laid_) {
         int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : s_.stage_ == Stage::ListWarn ? runlay::kListWarnRowsY : kit::kBodyY;
@@ -3585,7 +3586,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
                 // a PD line opens the steps behind its chips (a range with its sweep, fixed levels), a folded row its units
                 s_.result_line_ = row.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(layout_, r_idx, s_.runner_.steps())
                                                                                      : pick_line(s_.selection_);
-                s_.result_row_ = row;   // the Xiaomi row its hunt steps, the others their family
+                s_.result_row_ = row;   // every protocol row its own steps (row_has)
                 char dec[sizeof s_.result_label_];
                 const std::string_view lbl = strpack::unpack(row.kind == result_layout::CompactKind::Pd ? result_layout::line_word(s_.result_line_, s_.runner_.steps())
                                                                                                        : result_layout::row_label(layout_, r_idx), dec);
