@@ -327,10 +327,15 @@ size_t qc_pps_va_text(const Card& c, char* out, size_t cap);
 // (0 and an empty string when the card has no fixed PDO current info or no measured voltage).
 size_t qc_pd_va_text(const Card& c, char* out, size_t cap);
 
-// The justification part of the QC label, e.g. "via PPS 5-20V 5A" or "via PD 20V 5A". `bare`: the values alone ("5-20V 5A",
-// "20V 5A"), the K2 Results row's two grid lines (user, 2026-11-30); the words stay on the card toast and the web.
+// Whether the K2 Results row keeps a label kind's words ("via PPS", "via PD", "Qualcomm VID, PPS"): decided per kind from its worst
+// case (a "3.3-20.5V 6.35A" span, "48V 4.75A"), never from the run's values (user, 2026-11-30). Only Moto TurboPower would take a
+// third grid line with them; test_result_layout proves each kind both ways.
+constexpr bool qc_row_words(QcLabel l) { return l != QcLabel::MotoTurbo; }
+
+// The justification part of the QC label, e.g. "via PPS 5-20V 5A" or "via PD 20V 5A". `k2_row`: the K2 Results row's two grid
+// lines, the values alone ("5-20V 6.25A") for a kind qc_row_words drops; the words stay on the card toast and the web.
 // Returns the length written (0 and an empty string when the card has no label).
-size_t qc_label_justification(const Card& c, char* out, size_t cap, bool bare = false);
+size_t qc_label_justification(const Card& c, char* out, size_t cap, bool k2_row = false);
 
 // The fact line behind the label, e.g. "QC5 (via PD 20V 5A)" or "QC4+ (via PPS 5-20V 5A)".
 // Returns the length written (0 and an empty string when the card has no label).

@@ -1745,8 +1745,8 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
     char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
     if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V 10.9A 121W": the SuperVOOC ceiling stage's result in two grid lines (format_row; the stop time, the abort cause and
-    // "claimed" are the web's). Medium and Deep; nothing when it did not run.
+    // "<=11.1V 10.9A 121W" / "<=12.0V 10.9A edge storm": the SuperVOOC ceiling stage's result in two grid lines (format_row; the stop
+    // time and "claimed" are the web's). Medium and Deep; nothing when it did not run.
     char svooc_note[svooc_ceiling::kRowChars] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
@@ -1763,7 +1763,7 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.vooc_claims = oem_watts::claims(oem_watts::Family::Vooc, sr);
     char justification[48] = {};
     if (const auto label = report_card::qc_label(card); label != report_card::QcLabel::None) {
-        report_card::qc_label_justification(card, justification, sizeof justification, true);   // "3.3-21V 6.35A": the words are the web's
+        report_card::qc_label_justification(card, justification, sizeof justification, true);   // the K2 row: Moto TurboPower's values alone
         oem.qc_label = report_card::qc_label_name(label);
         oem.qc_why = justification;   // build() copies the words into tokens inside this scope
     }

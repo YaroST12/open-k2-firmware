@@ -2273,10 +2273,10 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
 }
 
 // Every fact row fits two grid lines (user, 2026-11-30): its Steps page shows the row's lines on top, at most two. Each producer's
-// widest words, built by the real formatters: the QC labels (report_card::qc_label_justification, bare), every SuperVOOC ceiling end
-// and abort cause at the widest numbers (svooc_ceiling::format_row), the vendor names, the SCP readout, the rebalance count.
+// widest words, built by the real formatters: the QC labels (report_card::qc_label_justification for the K2 row), every SuperVOOC
+// ceiling end and abort cause at the widest numbers (svooc_ceiling::format_row), the vendor names, the SCP readout, the rebalance count.
 // Bound: a PPS span of at most 15 characters with its amps ("3.3-20.5V 6.35A"); a two-digit minimum with a tenth ("10.5-20.5V
-// 6.35A", no PPS APDO the spec defines) would put Moto TurboPower on three lines.
+// 6.35A", no PPS APDO the spec defines) would put Moto TurboPower on three lines even without its words.
 static rc::Card qc_card(uint16_t vid, unsigned pdp_w, unsigned lo_dv, unsigned hi_dv, unsigned ma, unsigned pd_mv, unsigned pd_ma) {
     rc::Card c; c.id.vid = vid; c.id.pdp_w = uint16_t(pdp_w); c.n_ranges = 1;
     c.range[0] = rc::Range{uint8_t(A::Pps), 1, uint16_t(lo_dv), uint16_t(hi_dv), uint16_t(hi_dv), 0, uint16_t(ma)};
@@ -2284,18 +2284,65 @@ static rc::Card qc_card(uint16_t vid, unsigned pdp_w, unsigned lo_dv, unsigned h
     c.pd_ma = uint16_t(pd_ma); c.group[unsigned(ct::Group::Pd)].max_mv = uint16_t(pd_mv);
     return c;
 }
+// The grid lines of the QC label row with these words.
+static size_t qc_row_lines(const char* label, const char* why) {
+    rl::OemNotes n = every_fact();
+    n.qc_label = label; n.qc_why = why;
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, fact_steps(false), n);
+    const std::string first = std::string(label).substr(0, std::string(label).find(' '));
+    for (size_t r = 0; r < g.row_count; ++r)
+        if (g.rows[r].kind == rl::CompactKind::Fact && label_of(g, r) == first) {
+            size_t k = 0;
+            for (size_t i = 0; i < ln; ++i) k += lines[i].row() == r;
+            return k;
+        }
+    return 0;
+}
+// The words ("via PPS", "via PD", "Qualcomm VID, PPS") stay on the K2 row per label kind, decided from the kind's worst case, never
+// from the run's values (user, 2026-11-30): report_card::qc_row_words. Proved both ways at the worst case: a kept kind fits two
+// lines with its words, a dropped kind would take three with them and fits two without.
+static void test_qc_row_words_per_kind() {
+    struct Kind { rc::Card c; rc::QcLabel l; };
+    const Kind kinds[] = {
+        {qc_card(0x05C6, 45, 33, 205, 6350, 0, 0), rc::QcLabel::Qc4Plus},          // via PPS
+        {qc_card(0x05C6, 140, 33, 205, 0, 48000, 4750), rc::QcLabel::Qc5},         // via PD
+        {qc_card(0x05C6, 140, 33, 205, 0, 0, 0), rc::QcLabel::Qc5},                // Qualcomm VID, PPS (span)
+        {qc_card(0x22B8, 0, 33, 205, 6350, 0, 0), rc::QcLabel::MotoTurbo},         // via PPS
+        {qc_card(0x04E8, 0, 33, 195, 6350, 0, 0), rc::QcLabel::Sfc2},              // via PPS
+        {qc_card(0x04E8, 0, 33, 205, 6350, 0, 0), rc::QcLabel::Sfc3},              // via PPS
+    };
+    bool seen[6] = {};
+    for (const auto& k : kinds) {
+        CHECK_EQ(int(rc::qc_label(k.c)), int(k.l));
+        seen[unsigned(k.l)] = true;
+        char full[48] = {}, row[48] = {};
+        rc::qc_label_justification(k.c, full, sizeof full);
+        rc::qc_label_justification(k.c, row, sizeof row, true);
+        const char* name = rc::qc_label_name(k.l);
+        const size_t with = qc_row_lines(name, full), shown = qc_row_lines(name, row);
+        if (rc::qc_row_words(k.l) != (with <= 2) || shown < 1 || shown > 2)
+            std::fprintf(stderr, "[qc-kind] %s | %s: %zu lines; row \"%s\": %zu\n", name, full, with, row, shown);
+        CHECK_EQ(rc::qc_row_words(k.l), with <= 2);
+        CHECK_EQ(shown >= 1 && shown <= 2, true);
+        CHECK_EQ(std::string(row) == full, rc::qc_row_words(k.l));
+    }
+    for (unsigned l = 1; l < 6; ++l) CHECK_EQ(seen[l], true);   // every label kind
+}
 static void test_every_fact_row_fits_two_grid_lines() {
     namespace sc = svooc_ceiling;
     const auto s = fact_steps(false);
     struct Qc { rc::Card c; const char* want; };
     const Qc qcs[] = {
-        {qc_card(0x05C6, 45, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // QC4+ with the widest PPS current (127 x 50 mA)
-        {qc_card(0x05C6, 140, 33, 210, 0, 48000, 5000), "48V 5A"},         // QC5 by its PD level
-        {qc_card(0x05C6, 140, 33, 210, 0, 0, 0), "3.3-21V"},               // QC5 by the Qualcomm VID and the span
-        {qc_card(0x22B8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // Moto TurboPower
-        {qc_card(0x04E8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // Samsung SFC 3.0
-        {qc_card(0x04E8, 0, 33, 160, 6350, 0, 0), "3.3-16V 6.35A"},       // Samsung SFC 2.0
-        {qc_card(0x22B8, 0, 33, 205, 6350, 0, 0), "3.3-20.5V 6.35A"},     // a tenth on the top: 15 characters, the widest that fits
+        {qc_card(0x05C6, 45, 33, 210, 6350, 0, 0), "via PPS 3.3-21V 6.35A"},       // QC4+ with the widest PPS current (127 x 50 mA)
+        {qc_card(0x05C6, 140, 33, 210, 0, 48000, 5000), "via PD 48V 5A"},          // QC5 by its PD level
+        {qc_card(0x05C6, 140, 33, 210, 0, 0, 0), "Qualcomm VID, PPS 3.3-21V"},     // QC5 by the Qualcomm VID and the span
+        {qc_card(0x22B8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},               // Moto TurboPower: the values alone
+        {qc_card(0x04E8, 0, 33, 210, 6350, 0, 0), "via PPS 3.3-21V 6.35A"},       // Samsung SFC 3.0
+        {qc_card(0x04E8, 0, 33, 160, 6350, 0, 0), "via PPS 3.3-16V 6.35A"},       // Samsung SFC 2.0
+        {qc_card(0x22B8, 0, 33, 205, 6350, 0, 0), "3.3-20.5V 6.35A"},             // a tenth on the top: 15 characters, the widest that fits
+        {qc_card(0x05C6, 45, 33, 205, 6350, 0, 0), "via PPS 3.3-20.5V 6.35A"},
+        {qc_card(0x05C6, 140, 33, 210, 0, 48000, 4750), "via PD 48V 4.75A"},
     };
     std::vector<std::string> caps;
     for (unsigned end = 1; end < sc::kEndCount; ++end)
@@ -2346,7 +2393,7 @@ static void test_fact_words_read_short() {
     sc::format_row({0x06D, sc::End::Judged, 11100, 0, 0}, b);
     CHECK_STR(b, "<=11.1V 10.9A 121W");
     sc::format_row({0x06D, sc::End::Aborted, 11999, 12000, uint8_t(svooc::Abort::ContractChanged)}, b);
-    CHECK_STR(b, "<=12.0V 10.9A 131W aborted");
+    CHECK_STR(b, "<=12.0V 10.9A PD changed");   // an abort's cause where the watts were
     sc::format_row({0, sc::End::Aborted, 8000, 0, 0}, b);
     CHECK_STR(b, "<=8.0V none aborted");
     sc::format_row({0x06D, sc::End::Judged, 0, 0, 0}, b);
@@ -2365,6 +2412,7 @@ static void test_fact_words_read_short() {
 }
 
 int main() {
+    test_qc_row_words_per_kind();
     test_every_fact_row_fits_two_grid_lines();
     test_fact_words_read_short();
     test_run_progress_counts_executed_rows_only();

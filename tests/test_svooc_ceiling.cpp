@@ -127,6 +127,29 @@ void test_result_text() {
         CHECK(w != nullptr && k2::strpack::cells_rt(w) <= 10);   // packed: the decoded word
         CHECK_EQ(int(cap_text(0x06D, End::Aborted, 11120, 0, svooc::Abort(a)).size()) <= 55, true);
     }
+    // The K2 Results row (format_row): an abort shows its cause where the watts were (user, 2026-11-30), every cause whole at
+    // the widest numbers; no cause recorded keeps "aborted", no accepted ask reads "none aborted".
+    {
+        char r[sc::kRowChars];
+        sc::format_row({0x06D, End::Stopped, 11020, 3300, 0}, r);
+        CHECK_STR(r, "<=11.0V 10.9A 120W");
+        sc::format_row({0x06D, End::Aborted, 11999, 12000, std::uint8_t(svooc::Abort::Storm)}, r);
+        CHECK_STR(r, "<=12.0V 10.9A edge storm");
+        sc::format_row({0x06D, End::Aborted, 0, 0, std::uint8_t(svooc::Abort::OffScript)}, r);
+        CHECK_STR(r, "10.9A off-script");
+        sc::format_row({0x1FF, End::Aborted, 36000, 0, 0}, r);
+        CHECK_STR(r, "<=36.0V 51.1A 1840W aborted");   // the widest row: 27 characters
+        sc::format_row({0, End::Aborted, 7983, 1305, std::uint8_t(svooc::Abort::Sink)}, r);
+        CHECK_STR(r, "<=8.0V none aborted");
+        sc::format_row({0, End::Judged, 7983, 0, 0}, r);
+        CHECK_STR(r, "<=8.0V none");
+        for (unsigned a = 1; a <= unsigned(svooc::Abort::ContractChanged); ++a) {
+            char w[16];
+            const std::string want = "<=36.0V 51.1A " + std::string(k2::strpack::unpack(sc::abort_word(std::uint8_t(a)), w));
+            CHECK_EQ(int(sc::format_row({0x1FF, End::Aborted, 36000, 0, std::uint8_t(a)}, r)), int(want.size()));
+            CHECK_STR(r, want.c_str());
+        }
+    }
     // The VOOC family's ident as the "VOOC id" row reads it; 0 (none heard) writes nothing.
     {
         char id[8];

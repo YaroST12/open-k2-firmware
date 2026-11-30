@@ -197,11 +197,12 @@ size_t qc_pd_va_text(const Card& c, char* out, size_t cap) {
     return o.n;
 }
 
-size_t qc_label_justification(const Card& c, char* out, size_t cap, bool bare) {
+size_t qc_label_justification(const Card& c, char* out, size_t cap, bool k2_row) {
     if (cap == 0) return 0;
     out[0] = 0;
     const QcLabel l = qc_label(c);
     if (l == QcLabel::None) return 0;
+    const bool bare = k2_row && !qc_row_words(l);
     Out o{out, cap};
     char sub[20];
     if (l == QcLabel::Qc5) {
