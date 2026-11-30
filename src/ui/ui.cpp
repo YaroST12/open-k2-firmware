@@ -1591,7 +1591,10 @@ void Ui::reset_fc(uint32_t now_ms) {
     const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
     if (unsafe) fc_release_.rearm(now_ms);   // stop_fc's start() then keeps the new window
     stop_fc(now_ms);
-    if (unsafe) K2LOG("[UI] fc release rearmed vbus=%d\n", static_cast<int>(ctx_.vbus_fast_mv));
+    if (!unsafe) return;
+    current().invalidate();   // the "Unsafe VBUS" toast becomes the releasing one (tick sees no change: rearm ran outside it)
+    paint_pending_ = true;
+    K2LOG("[UI] fc release rearmed vbus=%d\n", static_cast<int>(ctx_.vbus_fast_mv));
 }
 
 void Ui::fc_release_changed(trig::Release::State previous) {
