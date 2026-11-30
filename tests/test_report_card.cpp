@@ -445,6 +445,8 @@ static void test_qc_label_justification() {
     c4_frac.range[0].ma = 3250; // 3.25 A
     CHECK_EQ(rc::qc_label_text(c4_frac, t, sizeof t) > 0, 1);
     CHECK_EQ(std::string(t) == "QC4+ (via PPS 3.3-21V 3.25A)", true);
+    CHECK_EQ(rc::qc_label_justification(c4_frac, t, sizeof t, true) > 0, 1);   // the K2 Results row: the values alone
+    CHECK_EQ(std::string(t) == "3.3-21V 3.25A", true);
 }
 
 // Passive OEM labels read off the card's own fields: Motorola TurboPower (a Motorola / Lenovo vendor ID plus a PPS APDO above

@@ -126,6 +126,8 @@ struct Row {
     uint8_t pos = 0;                // Levels: the family's first level index, else 0
     uint16_t mv = 0;                // Levels: the claim bits, else 0
     bool levels = false;            // an OEM level row (CompactKind::Levels): the family's first row owns its lead unit, the others the rest
+    bool fact = false;              // a fact row (CompactKind::Fact): owns the steps of its protocol (fact_of)
+    uint8_t fact_of = 0;            // FactOf
     uint8_t first = 0, count = 0;   // tokens
 };
 inline constexpr size_t kMaxTokens = 80, kMaxRows = 24, kMaxLines = 48;
@@ -169,9 +171,9 @@ struct OemNotes {
     // The Running grid keeps such a unit's row where the plan put it (fold = false): a row that jumps to the end when its unit
     // fails would take the finished rows from above the running one and shuffle the window mid-run.
     bool fold = true;
-    bool oppo_svid = false;   // the source listed OPPO's SVID: a passive "OPPO SVID 0x22D9 (discovery only)" row, nothing sent
+    bool oppo_svid = false;   // the source listed OPPO's SVID: a passive "OPPO SVID 0x22D9" row, nothing sent
     const char* scp_cap = nullptr;   // what the adapter's SCP readout reported, the words after "SCP cap " of report_card::scp_note ("20V 6A")
-    // The SuperVOOC ceiling stage's result, the words of svooc_ceiling::format_cap ("<=11.1V, 10.9A claimed", "refused"): the highest
+    // The SuperVOOC ceiling stage's result, the words of svooc_ceiling::format_row ("<=11.1V 10.9A 121W", "refused"): the highest
     // current limit the K2 asked for under which the charger kept the session going. Never a drawn current. nullptr = no stage ran.
     const char* svooc_cap = nullptr;
     // The VOOC family's ident command the detection row heard (svooc_ceiling::format_ident: "0xAC"): a passive "VOOC id" row at
@@ -201,7 +203,7 @@ void build(Layout&, std::span<const charger_test::Step>, const OemNotes& = {}, c
 // the revision rows of a Custom run); a VOOC level row the units it draws (the first row its lead unit, the later rows the other
 // units of the family); any other protocol row the protocol's steps.
 bool row_has(const Row& r, const charger_test::Step& s);
-// Appends a fact row of plain words after the protocol rows (its OK opens the whole step list).
+// Appends a fact row of plain words after the protocol rows (a note read from PD data: its OK lists the PD steps).
 // Dropped when the layout is full.
 void add_note(Layout&, const char* label, Tone, std::initializer_list<const char*> words);
 // The Results summary card: the best passing mode of each protocol family, as words with volts and amps.
@@ -263,7 +265,7 @@ enum class CompactKind : uint8_t {
 };
 struct CompactRow {
     CompactKind kind = CompactKind::Header;
-    uint8_t algo = 0;      // charger_test::Algorithm, Section (Header), or Tone (Fact / Collapsed label tone)
+    uint8_t algo = 0;      // charger_test::Algorithm, Section (Header), Tone (Collapsed label tone), Fact: bits 0..2 Tone, 3..4 FactOf
     uint16_t mv = 0;       // Pd: bit 0 = fold (skipped EPR levels get no chip), Fact label pool offset, or Collapsed (0=absent, 1=skipped, 2=lines open)
     uint8_t first = 0;     // Fact: first fact_tok index; Levels: first oem_watts::kLevels index
     uint8_t count = 0;     // Fact: fact_tok count; Levels: level count
@@ -301,6 +303,11 @@ struct RowTokens {
 size_t build_compact(CompactGrid&, const Metrics&, std::span<CompactLine> out_lines,
                      std::span<const charger_test::Step>, const OemNotes& = {}, const ctsweep::View& sweep = {});
 bool row_has(const CompactRow&, const charger_test::Step&);   // as row_has(Row): what a Results row's Steps page lists
+// The protocol a fact row is about (user, 2026-11-30): its Steps page lists that protocol's steps. Pd: a note read from PD data
+// (SOURCE, the QC label, OEM, the OPPO SVID, Mi Turbo: the auth is PD, and the row shows only when no hunt step ran), every PD
+// step; Scp: SCP cap; Vooc: SV cap and the OPPO cable word, the VOOC family's units.
+enum class FactOf : uint8_t { Pd, Scp, Vooc };
+inline FactOf fact_of(const CompactRow& r) { return static_cast<FactOf>(r.algo >> 3 & 3u); }
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);
 void row_tokens(const CompactGrid&, size_t row, std::span<const charger_test::Step>, const ctsweep::View&, RowTokens& out);

@@ -7124,6 +7124,32 @@ static void test_vooc_family_results_read_watts_levels() {
             const char* lv = sc.name;
             char name[64];
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u", lv, unsigned(rot)); dump_panel(name);
+            if (sc.ceiling == 0x06D) {   // "SV cap <=11.0V 10.9A 120W": two grid lines, both on top of its Steps page (user, 2026-11-30)
+                bool found = false;
+                for (unsigned k = 0; k < 24 && !found; ++k) {
+                    top(ui, t); move(ui, k, t); settle(ui, t);
+                    if (ui.charger_test_cursor() != k) break;
+                    press(ui, Button::Ok, t); settle(ui, t);
+                    found = ui.charger_test_stage() == 7 && std::string(ui.charger_test_steps_label()) == "SV cap";
+                    if (found) {
+                        if (rot == 0) {
+                            const int top_y = family_list_top();
+                            if (top_y < kit::kBodyY + kit::kResultRowH + kit::kResultRowH / 2) std::fprintf(stderr, "[sv-cap] list top %d\n", top_y);
+                            CHECK_EQ(top_y >= kit::kBodyY + kit::kResultRowH + kit::kResultRowH / 2, true);   // the second line too
+                            int ink = 0;   // the second line carries no label of its own, as on the grid
+                            for (int y = kit::kBodyY + kit::kResultRowH + 2; y < kit::kBodyY + 2 * kit::kResultRowH - 2; ++y)
+                                for (int x = 4; x < kit::kResultLabelW - 4; ++x) ink += PANEL[y * LCD_WIDTH + x] != kBg;
+                            CHECK_EQ(ink, 0);
+                        }
+                        std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_svcap", lv, unsigned(rot)); dump_panel(name);
+                    }
+                    press(ui, Button::Back, t); settle(ui, t);
+                    CHECK_EQ(ui.charger_test_stage(), 6);
+                    CHECK_EQ(unsigned(ui.charger_test_cursor()), k);   // BACK lands on the same row
+                }
+                CHECK_EQ(found, true);
+                top(ui, t); settle(ui, t);
+            }
             press(ui, Button::Plus, t); settle(ui, t); t += 200;   // the second row: SVOOC, its footer
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_row2", lv, unsigned(rot)); dump_panel(name);
             if (rot != 0 && rot != 3) continue;
@@ -7701,9 +7727,14 @@ static int owns_by_label(const std::string& label, const ct::Step& s, bool level
     }
     return -1;
 }
-static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot) {
-    const uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+// The long-fact run (test_long_fact_rows_head_their_steps): the 3.3-21V PPS APDO at 6.35A (TurboPower class with a Motorola VID) and
+// the OPPO SVID in the source's Discover SVIDs.
+static bool g_long_facts = false;
+static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot, std::span<const uint8_t> units = {}, uint16_t vid = 0) {
+    uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    if (g_long_facts) offer[5] = 0xC1A4217F;   // PPS 3.3-21V 6.35A
     fixture(); stub_cards_reset(); known_charger();
+    g_stub.sink.oppo_svid = g_long_facts;
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
     g_stub.caps.num_pdos = 9;
@@ -7711,8 +7742,9 @@ static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot) {
     constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Qc2), uint8_t(ct::Unit::Qc3), uint8_t(ct::Unit::Qc3Plus),
                                   uint8_t(ct::Unit::Afc), uint8_t(ct::Unit::Fcp), uint8_t(ct::Unit::Scp), uint8_t(ct::Unit::Vooc),
                                   uint8_t(ct::Unit::SuperVooc), uint8_t(ct::Unit::SuperVooc65), uint8_t(ct::Unit::Ufcs), uint8_t(ct::Unit::Vivo)};
+    if (vid) g_stub.ext.caps_ext.vid = vid;
     open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050);
-    CHECK_EQ(ui.charger_test_set_units(kUnits), true);
+    CHECK_EQ(ui.charger_test_set_units(units.empty() ? std::span<const uint8_t>(kUnits) : units), true);
     review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     g_stub.fc_start_hook = vooc_detects;
@@ -7723,14 +7755,66 @@ static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot) {
     ui.tick(t); t += 200; ui.tick(t); t += 200;
     settle(ui, t);
 }
+// A fact (note) row's protocol by its label (user, 2026-11-30): 0 every PD step (SOURCE, a QC label, OEM, Mi Turbo: the auth is PD),
+// 2 SCP, 3 the VOOC family (SV cap, OPPO: these stub runs never see the OPPO SVID, so OPPO is the cable word); -1 not a fact.
+static int fact_protocol(const std::string& label) {
+    if (label == "SOURCE" || label == "OEM" || label == "QC4+" || label == "QC5" || label == "Moto" || label == "Samsung" || label == "Mi Turbo") return 0;
+    return label == "SCP cap" ? 2 : label == "SV cap" || label == "OPPO" ? 3 : -1;
+}
+static bool fact_owns(int p, const ct::Step& s) {
+    if (s.hunt) return false;
+    if (p == 2) return s.algorithm == A::Scp;
+    if (p == 3) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
+    return ct::group(s.algorithm) == ct::Group::Pd;
+}
+// Checks an open fact row's Steps list: exactly its protocol's steps (none: an empty page), under the fact's own grid lines (at most
+// two, user 2026-11-30): the label strip's text sits in the first grid line. Returns the protocol.
+static int check_fact_steps(Ui& ui, uint32_t& t, const std::string& label, std::span<const ct::Step> steps, const std::vector<size_t>& listed) {
+    const int p = fact_protocol(label);
+    std::vector<bool> on(steps.size(), false);
+    for (size_t i : listed) on[i] = true;
+    auto exact = [&](int q) { for (size_t i = 0; i < steps.size(); ++i) if (bool(on[i]) != fact_owns(q, steps[i])) return false; return true; };
+    // OPPO names two facts: the cable word (the VOOC family) and the SVID (a PD note, every PD step; result_layout row_has
+    // tells them apart by the word, test_result_layout checks it)
+    const bool ok = exact(p) || (label == "OPPO" && exact(0));
+    if (!ok) std::fprintf(stderr, "[fact-row] %s lists %zu steps, not its protocol's\n", label.c_str(), listed.size());
+    CHECK_EQ(ok, true);
+    if (listed.empty()) {   // an empty Steps page: no cursor, so the strip leaves Up/Dn and OK blank; the keys are safe, nothing to raise
+        for (Button b : {Button::Ok, Button::Minus, Button::Plus}) {
+            char txt[24];
+            const unsigned n = label_text(txt, ui.labels().b[static_cast<int>(b)], 20);
+            if (n) std::fprintf(stderr, "[fact-row] %s: empty Steps strip reads %s\n", label.c_str(), txt);
+            CHECK_EQ(n, 0u);
+        }
+        press(ui, Button::Ok, t); settle(ui, t); press(ui, Button::Plus, t); settle(ui, t); press(ui, Button::Minus, t); settle(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 7);
+        CHECK_EQ(ui.list_state().count, 0);
+    } else if (ui.rotation() == 0) {
+        const int top_y = family_list_top();
+        if (top_y < kit::kBodyY + kit::kResultRowH) std::fprintf(stderr, "[fact-row] %s list top %d: no header\n", label.c_str(), top_y);
+        CHECK_EQ(top_y >= kit::kBodyY + kit::kResultRowH, true);   // the fact's grid line heads the list
+        CHECK_EQ(top_y <= kit::kBodyY + 2 * kit::kResultRowH + 2, true);   // at most two lines
+    }
+    if (ui.rotation() == 0) {   // the header's label strip carries the label's text (an empty page too)
+        int ink = 0;
+        for (int y = kit::kBodyY; y < kit::kBodyY + kit::kResultRowH; ++y)
+            for (int x = 4; x < kit::kResultLabelW; ++x) ink += PANEL[y * LCD_WIDTH + x] != kBg;
+        if (!ink) std::fprintf(stderr, "[fact-row] %s: no header label\n", label.c_str());
+        CHECK_EQ(ink > 0, true);
+    }
+    return p;
+}
 // Opens every Results line, checks its Steps page against what the row owns, and returns the labels it opened. tag: the dump names.
 static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* tag) {
     const auto steps = ui.charger_test_results().steps();
     std::vector<int> owners(steps.size(), 0);
     std::vector<std::string> opened, seen_rows;
-    for (unsigned k = 0; k < 40; ++k) {
-        top(ui, t); move(ui, k, t); settle(ui, t);
-        if (ui.charger_test_cursor() != k) break;
+    int prev = -1;
+    for (unsigned p = 0; p < 40; ++p) {   // p presses down: the cursor steps by row, so a two-line row takes one press
+        top(ui, t); move(ui, p, t); settle(ui, t);
+        const unsigned k = unsigned(ui.charger_test_cursor());
+        if (int(k) == prev) break;   // the last row
+        prev = int(k);
         if (k == 0) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_results", tag); dump_panel(nm); }
         press(ui, Button::Ok, t); settle(ui, t);
         if (ui.charger_test_stage() != 7) continue;
@@ -7766,14 +7850,20 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
                 if ((a == A::Pps || a == A::SprAvs || a == A::EprAvs) && steps[i].pdo) { if (pos < 0) pos = steps[i].pos; mixed |= steps[i].pos != pos; }
             }
             CHECK_EQ(mixed, false);   // a range line: one APDO
+        } else if (fact_protocol(label) >= 0) {
+            check_fact_steps(ui, t, label, steps, listed);
+            opened.push_back("fact:" + label);
         } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "No offer") {
             if (std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end()) {
                 seen_rows.push_back(label);
                 for (size_t i : listed) if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) ++owners[i];
             }
         }
-        const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" : nullptr;
-        if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s", tag, shot); dump_panel(nm); }
+        const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" :
+                           label == "SV cap" ? "fact_svcap" : label == "OPPO" ? "fact_oppo" : label == "OEM" ? "fact_oem" :
+                           label == "Mi Turbo" ? "fact_mi" : label == "Moto" ? "fact_moto" : label == "SCP cap" ? "fact_scp" :
+                           label == "SOURCE" ? "fact_source" : nullptr;
+        if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s_k%u", tag, shot, k); dump_panel(nm); }
         press(ui, Button::Back, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         CHECK_EQ(unsigned(ui.charger_test_cursor()), k);   // BACK returns to the same Results row
@@ -7791,6 +7881,7 @@ static void test_every_results_row_opens_only_its_own_steps() {
         per_row_run(ui, t, rot);
         char tag[32]; std::snprintf(tag, sizeof tag, "perrow_rot%u", unsigned(rot));
         const auto opened = per_row_walk(ui, t, tag);
+        for (const char* want : {"fact:OPPO", "fact:SV cap"}) CHECK_EQ(std::find(opened.begin(), opened.end(), want) != opened.end(), true);
         // (AFC folds into "No reply" on this stub: it never answers; when it has a row the walk above checks it like any other)
         for (const char* want : {"QC2", "QC2B", "QC3", "QC3B", "QC3+", "UFCS", "FCP", "SCP", "VOOC", "SVOOC", "VIVO", "PPS", "PD"}) {
             const bool found = std::find(opened.begin(), opened.end(), want) != opened.end();
@@ -7813,14 +7904,22 @@ static void test_every_results_row_opens_only_its_own_steps() {
         const std::span<const ct::Step> ss(st.data(), sn);
         result_layout::CompactGrid g; std::array<result_layout::CompactLine, result_layout::kMaxLines> ln;
         result_layout::OemNotes oem;
+        oem.headers = false;
+        oem.vendor = "Lenovo";   // the card page's "OEM <vendor>" fact row: a note read from PD data, every stored PD step
         const size_t lines = result_layout::build_compact(g, result_layout::kGridMetrics, ln, ss, oem);
+        bool fact_seen = false;
         std::vector<int> own(sn, 0);
         for (size_t k = 0; k < lines; ++k) {
             if (!ln[k].head()) continue;
             const auto& cr = g.rows[ln[k].row()];
-            if (cr.kind == result_layout::CompactKind::Pd || cr.kind == result_layout::CompactKind::Fact || cr.kind == result_layout::CompactKind::Header) continue;
+            if (cr.kind == result_layout::CompactKind::Pd || cr.kind == result_layout::CompactKind::Header) continue;
             char dec[24];
             const std::string label(strpack::unpack(result_layout::row_label(g, ln[k].row()), dec));
+            if (cr.kind == result_layout::CompactKind::Fact) {
+                fact_seen |= label == "OEM";
+                for (size_t i = 0; i < sn; ++i) CHECK_EQ(result_layout::row_has(cr, ss[i]), fact_owns(fact_protocol(label), ss[i]));
+                continue;
+            }
             const auto p = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(g, ln[k].row(), ss) : result_layout::LinePick{};
             for (size_t i = 0; i < sn; ++i) {
                 const bool has = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::line_has(p, ss, i) : result_layout::row_has(cr, ss[i]);
@@ -7829,8 +7928,72 @@ static void test_every_results_row_opens_only_its_own_steps() {
             }
         }
         for (size_t i = 0; i < sn; ++i) if (ct::group(ss[i].algorithm) != ct::Group::Pd || ss[i].hunt) CHECK_EQ(own[i], 1);
+        CHECK_EQ(fact_seen, true);
     }
     stub_cards_reset();   // the saved card would raise the START list warning in the tests after this one
+}
+
+// A note read from PD data (OEM <vendor>) lists every PD step; on a run with no PD unit its Steps page opens empty, as an empty
+// protocol row's does (user, 2026-11-30). Lenovo's VID names the vendor.
+static void test_a_fact_row_opens_its_protocols_steps_or_none() {
+    const uint8_t pd_qc[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Qc2)}, qc[] = {uint8_t(ct::Unit::Qc2)};
+    for (uint8_t rot = 0; rot < 4; ++rot)
+        for (int with_pd = 1; with_pd >= 0; --with_pd) {
+            Ui ui; uint32_t t = 0;
+            per_row_run(ui, t, rot, with_pd ? std::span<const uint8_t>(pd_qc) : std::span<const uint8_t>(qc), 0x17EF);
+            char tag[32]; std::snprintf(tag, sizeof tag, "factrow_%s_rot%u", with_pd ? "pd" : "nopd", unsigned(rot));
+            const auto opened = per_row_walk(ui, t, tag);
+            if (!with_pd) for (const auto& s : ui.charger_test_results().steps()) CHECK_EQ(ct::group(s.algorithm) == ct::Group::Pd, false);   // OEM: empty
+            const bool oem = std::find(opened.begin(), opened.end(), "fact:OEM") != opened.end();
+            if (!oem) std::fprintf(stderr, "[fact-row] %s: no OEM row opened\n", tag);
+            CHECK_EQ(oem, true);
+        }
+    stub_cards_reset();
+}
+
+// The long fact words (user, 2026-11-30): a Motorola charger with a 6.35A PPS APDO ("Moto TurboPower 3.3-21V 6.35A", two grid
+// lines) and the OPPO SVID ("OPPO SVID 0x22D9") beside the VOOC rows. Each fact opens under its own lines (check_fact_steps: one or
+// two grid lines, the label in the strip), BACK lands on the same row, in all four rotations; a third line would be a host cut.
+static void test_long_fact_rows_head_their_steps() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        g_long_facts = true;
+        Ui ui; uint32_t t = 0;
+        per_row_run(ui, t, rot, {}, 0x22B8);
+        g_long_facts = false;
+        char tag[32]; std::snprintf(tag, sizeof tag, "longfact_rot%u", unsigned(rot));
+        const auto opened = per_row_walk(ui, t, tag);
+        unsigned oppo = 0;
+        for (const auto& o : opened) oppo += o == "fact:OPPO";
+        const bool moto = std::find(opened.begin(), opened.end(), "fact:Moto") != opened.end();
+        if (!moto || oppo < 2) std::fprintf(stderr, "[long-fact] %s: Moto %d, OPPO rows %u\n", tag, int(moto), oppo);
+        CHECK_EQ(moto, true);
+        CHECK_EQ(oppo >= 2u, true);   // the SVID row and the cable word
+    }
+    stub_cards_reset();
+}
+
+// Mi Turbo (the Xiaomi auth, no Xiaomi unit run) is a PD note: its Steps page lists every PD step (user, 2026-11-30). The row shows
+// only on a run without the Xiaomi unit, here UFCS alone, so the page opens empty and its strip leaves OK and Up/Dn blank.
+static void test_mi_turbo_fact_lists_the_pd_steps() {
+    static constexpr uint8_t kUfcsOnly[] = {uint8_t(ct::Unit::Ufcs)};
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        six_pdo_fixture(); g_stub.vdm.xiaomi = true; g_stub.sink.xiaomi_authed = true;
+        g_stub.mi_svid = g_stub.mi_authed = true;   // a unit boundary's attach keeps the auth (ui_stubs unit_attach)
+        Ui ui; uint32_t t = 1050;
+        open(ui); ui.set_rotation(rot, t); settle(ui, t);
+        CHECK_EQ(ui.charger_test_set_units(kUfcsOnly), true); review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        for (t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        ui.tick(t); t += 200; ui.tick(t); t += 200;
+        settle(ui, t);
+        char tag[32]; std::snprintf(tag, sizeof tag, "miturbo_rot%u", unsigned(rot));
+        const auto opened = per_row_walk(ui, t, tag);
+        const bool mi = std::find(opened.begin(), opened.end(), "fact:Mi Turbo") != opened.end();
+        if (!mi) std::fprintf(stderr, "[fact-row] %s: no Mi Turbo row opened\n", tag);
+        CHECK_EQ(mi, true);
+    }
+    stub_cards_reset();
 }
 
 int main() {
@@ -7851,6 +8014,9 @@ int main() {
     test_the_run_owns_the_idle_wake_line_for_its_whole_run();
     test_results_and_cursor_outlive_the_page();
     test_every_results_row_opens_only_its_own_steps();
+    test_a_fact_row_opens_its_protocols_steps_or_none();
+    test_mi_turbo_fact_lists_the_pd_steps();
+    test_long_fact_rows_head_their_steps();
     test_resume_goes_on_while_another_page_shows();
     test_ra_guard_refuses_a_cable();
     test_refuse_stage_wording_and_skip_spoof_keeps_the_pick();

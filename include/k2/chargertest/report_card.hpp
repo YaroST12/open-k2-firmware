@@ -327,9 +327,10 @@ size_t qc_pps_va_text(const Card& c, char* out, size_t cap);
 // (0 and an empty string when the card has no fixed PDO current info or no measured voltage).
 size_t qc_pd_va_text(const Card& c, char* out, size_t cap);
 
-// The justification part of the QC label, e.g. "via PPS 5-20V 5A" or "via PD 20V 5A".
+// The justification part of the QC label, e.g. "via PPS 5-20V 5A" or "via PD 20V 5A". `bare`: the values alone ("5-20V 5A",
+// "20V 5A"), the K2 Results row's two grid lines (user, 2026-11-30); the words stay on the card toast and the web.
 // Returns the length written (0 and an empty string when the card has no label).
-size_t qc_label_justification(const Card& c, char* out, size_t cap);
+size_t qc_label_justification(const Card& c, char* out, size_t cap, bool bare = false);
 
 // The fact line behind the label, e.g. "QC5 (via PD 20V 5A)" or "QC4+ (via PPS 5-20V 5A)".
 // Returns the length written (0 and an empty string when the card has no label).

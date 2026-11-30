@@ -244,7 +244,7 @@ struct Counts {
     unsigned none = 0;   // never offered (result_layout::never_offered, the "No offer" row), also in skip: the headers' skip count leaves it out
 };
 // The Steps page's one filter: a PD line or folded row the steps behind it (`line`, result_layout::line_has), else the picked grid
-// row (`row`, result_layout::row_has) within its protocol family (`f`); no line, no row, no family: every step.
+// row (`row`, result_layout::row_has; a fact row its protocol's steps) within its protocol family (`f`, -1 none); neither: every step.
 bool listed(std::span<const ct::Step> steps, size_t n, const result_layout::CompactRow* row, int f, const result_layout::LinePick* line) {
     if (line) return result_layout::line_has(*line, steps, n);
     return (!row || result_layout::row_has(*row, steps[n])) && (f < 0 || family(steps[n]) == f);
@@ -1745,14 +1745,14 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
     char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
     if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V, 10.9A 121W claimed" / "stopped at 3.3s, ...": the SuperVOOC ceiling stage's result (Medium and Deep; nothing when it did not
-    // run), and the VOOC family's ident the detection heard ("0xA8", every level)
-    char svooc_note[svooc_ceiling::kCapChars] = {};
+    // "<=11.1V 10.9A 121W": the SuperVOOC ceiling stage's result in two grid lines (format_row; the stop time, the abort cause and
+    // "claimed" are the web's). Medium and Deep; nothing when it did not run.
+    char svooc_note[svooc_ceiling::kRowChars] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
                                     ev.svooc_vmax_mv, ev.svooc_stop_ms, ev.svooc_why};
     if (ev.svooc_end != 0) {
-        svooc_ceiling::format_cap(sr, svooc_note);
+        svooc_ceiling::format_row(sr, svooc_note);
         oem.svooc_cap = svooc_note;
     }
     // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
@@ -1763,13 +1763,21 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.vooc_claims = oem_watts::claims(oem_watts::Family::Vooc, sr);
     char justification[48] = {};
     if (const auto label = report_card::qc_label(card); label != report_card::QcLabel::None) {
-        report_card::qc_label_justification(card, justification, sizeof justification);
+        report_card::qc_label_justification(card, justification, sizeof justification, true);   // "3.3-21V 6.35A": the words are the web's
         oem.qc_label = report_card::qc_label_name(label);
         oem.qc_why = justification;   // build() copies the words into tokens inside this scope
     }
     line_n_ = result_layout::build_compact(layout_, kGridMetrics, lines_, s_.runner_.steps(), oem, s_.runner_.sweep_view());
     // build_compact() counts a row label or word it had to shorten: the gate fails on it like on any other cut.
     if (note_cuts && layout_.cuts) K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results grid label or word", layout_.cuts);   // k2-plain: host truncation note
+#ifdef K2_TRUNC_LOG
+    // Every fact row fits two grid lines (user, 2026-11-30): its Steps header shows at most two, so a third would be lost.
+    for (size_t i = 0, run = 0; note_cuts && i < line_n_; ++i) {
+        run = lines_[i].head() ? 1 : run + 1;
+        if (run == 3 && layout_.rows[lines_[i].row()].kind == result_layout::CompactKind::Fact)
+            K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results fact row over two lines", 3);   // k2-plain: host truncation note
+    }
+#endif
 }
 void ChargerTestPage::build_results() {
     build_grid(false, true);
@@ -1819,9 +1827,9 @@ A ChargerTestSession::algorithm_at(int row) const {
     return A::Count;
 }
 // Every protocol row (PD, Xiaomi, a legacy unit, a VOOC level row) opens its own steps under its grid line, never its family's
-// (user, 2026-11-30); a fact or a folded row (family -1) has none (a folded row lists through picked_line()).
+// (user, 2026-11-30); a fact row (family -1) its protocol's steps (result_layout::FactOf); a folded row lists through picked_line().
 const result_layout::CompactRow* ChargerTestSession::picked() const {
-    return result_family_ >= 0 ? &result_row_ : nullptr;
+    return result_family_ >= 0 || result_row_.kind == result_layout::CompactKind::Fact ? &result_row_ : nullptr;
 }
 const result_layout::LinePick* ChargerTestSession::picked_line() const {
     return (result_family_ == kFamPd && result_row_.kind == result_layout::CompactKind::Pd) ||
@@ -2379,13 +2387,15 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
 }
 
 // RowList stages: bind the list on first paint after an invalidate, then apply count and selection (the window follows).
-// The Steps stage of a protocol row has the row's own grid lines on top (a range or level chips as the Results grid shows them, at
-// most two lines; the PD block shows the line that was opened); a fact or folded row, and every other list, has no header.
+// The Steps stage of a protocol or fact row has the row's own grid lines on top (a range, level chips or a fact's words as the Results
+// grid shows them, at most two lines: every fact fits two; the PD block shows the line that was opened); a folded row, and every other
+// list, has no header.
 void ChargerTestPage::paint_list() {
     if (!laid_) {
         int16_t y = s_.stage_ == Stage::Resume ? runlay::kResumeRowsY : s_.stage_ == Stage::Refuse ? runlay::kRefuseRowsY : s_.stage_ == Stage::ListWarn ? runlay::kListWarnRowsY : kit::kBodyY;
         hdr_n_ = 0;
-        if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 && static_cast<size_t>(results_row_) < line_n_) {
+        if (s_.stage_ == Stage::Steps && s_.picked() && results_row_ >= 0 &&
+            static_cast<size_t>(results_row_) < line_n_) {
             size_t first = static_cast<size_t>(results_row_);
             const bool block = layout_.rows[lines_[first].row()].kind == result_layout::CompactKind::Pd;   // the PD block: the opened line alone
             while (!block && first > 0 && !lines_[first].head()) --first;
@@ -3213,6 +3223,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     if (s_.stage_ == Stage::Running) { unit_row(index, out); return; }
     out = {};
     const bool header = s_.stage_ == Stage::Steps;   // the Steps page's header: the picked row's own lines, never focused, no section rule
+    const int hdr_line = index;
     if (header) index += hdr_first_;
     const bool results = s_.stage_ == Stage::Results;
     if (index >= static_cast<int>(line_n_)) {
@@ -3234,6 +3245,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
                          -1,
                          s_.selection_};
     build_grid_row(ga, index, grid_buf_, out);
+    if (header && hdr_line > 0) out.label = {};   // a row's second header line reads as on the grid: no label of its own
 }
 
 void ChargerTestPage::paint_results() {
@@ -3629,7 +3641,7 @@ Strip ChargerTestPage::labels() const {
                : (s_.card_no_ != 0 ? sl::StepsShare : sl::Steps);
             break;
         case Stage::Changes: ok = sl::View; break;
-        case Stage::Steps: ok = sl::View; break;
+        case Stage::Steps: ok = row_count() ? sl::View : sl::None; break;   // an empty list has no cursor
         case Stage::Resume: ok = sl::Resume; break;
         case Stage::Running: ok = sl::View; break;
         default: break;   // Identity / Ask are retired
@@ -3638,7 +3650,7 @@ Strip ChargerTestPage::labels() const {
     Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
     if (s_.stage_ != Stage::Running && s_.stage_ != Stage::Results) l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
     if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Waiting ||
-        s_.stage_ == Stage::Running) {   // nothing to move the cursor over
+        s_.stage_ == Stage::Running || (s_.stage_ == Stage::Steps && row_count() == 0)) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;
         l[Button::Plus] = sl::None;
     }

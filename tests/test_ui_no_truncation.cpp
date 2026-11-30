@@ -944,7 +944,7 @@ void test_card_screens() {
                         if (kind == rc::QcLabel::None) continue;
                         ++labelled;
                         char why[48];
-                        rc::qc_label_justification(d, why, sizeof why);
+                        rc::qc_label_justification(d, why, sizeof why, true);   // the Results row's values (build_grid)
                         char scp[24] = {};
                         rc::scp_note(d, scp, sizeof scp);
                         rl::OemNotes oem;
@@ -986,7 +986,7 @@ void test_card_screens() {
         CHECK_EQ(labelled > 20, true);   // the sweep reaches Moto, QC4+, QC5 and Samsung labels
     }
     // The VOOC family's fact rows (ChargerTestPage::build_results): "VOOC id" with the ident at every level, and the Deep
-    // ceiling stage's words for every end and every abort cause at the widest numbers (10.9A 131W claimed, <=12.0V, 12.0s), built
+    // ceiling stage's row for every end and every abort cause at the widest numbers ("<=12.0V 10.9A 131W aborted", format_row), built
     // through the real formatters and checked like the rows above: the label against the strip, each grid line against its width.
     // The family is detected (a "handshake ok" or a "detected" chip), so its level rows ("VOOC" detection + 20W, "SVOOC" 50..120W)
     // carry every claim state, and each level row's Results footer fits the band.
@@ -997,8 +997,8 @@ void test_card_screens() {
         for (unsigned end = 0; end < sc::kEndCount; ++end)
             for (unsigned why = 0; why <= unsigned(svooc::Abort::ContractChanged); ++why) {
                 if (end != unsigned(sc::End::Aborted) && why) continue;
-                char cap[sc::kCapChars] = {}, id[6] = {};
-                sc::format_cap({0x06D, sc::End(end), 11999, 12000, uint8_t(why)}, cap);
+                char cap[sc::kRowChars] = {}, id[6] = {};
+                sc::format_row({0x06D, sc::End(end), 11999, 12000, uint8_t(why)}, cap);   // the K2's Results words
                 sc::format_ident(0xAC, id);
                 rl::OemNotes oem;
                 oem.headers = false;

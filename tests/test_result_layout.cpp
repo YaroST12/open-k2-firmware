@@ -7,6 +7,8 @@
 #include "k2/core/strpack.hpp"
 #include "k2/chargertest/oem_watts.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
+#include "k2/chargertest/report_card.hpp"
+#include "k2/chargertest/svooc_ceiling.hpp"
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -15,6 +17,7 @@
 using namespace k2;
 namespace ct = k2::charger_test;
 namespace rl = k2::result_layout;
+namespace rc = k2::report_card;
 using A = ct::Algorithm;
 using V = ct::Verdict;
 
@@ -1457,7 +1460,7 @@ static void test_oppo_svid_note_row() {
     rl::build(l, baseus(), notes);
     const rl::Row* r = find(l, "OPPO");
     CHECK_EQ(r != nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "SVID 0x22D9 (discovery only)");
+    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "SVID 0x22D9");
     CHECK_EQ(int(r->algorithm), int(A::Count));
     // Beside a QC label it shares the OEM section: one header, both rows.
     notes.qc_label = "QC5";
@@ -1494,28 +1497,28 @@ static void test_scp_capability_note_row() {
     CHECK_EQ(find(dense, "SCP cap") != nullptr, true);
 }
 // The SuperVOOC ceiling stage's result is a passive fact row of the same section: the highest 0x86 ask the session went on
-// under ("6.3A claimed", the charger's accepted ceiling, never a drawn current), the words of svooc_ceiling::format_cap.
+// under ("<=11.0V 10.9A 120W", the charger's accepted ceiling, never a drawn current), the words of svooc_ceiling::format_row.
 static void test_svooc_ceiling_note_row() {
     rl::Layout none;
     rl::build(none, baseus());
     CHECK_EQ(find(none, "SV cap") == nullptr, true);
     rl::OemNotes notes;
-    notes.svooc_cap = "6.3A claimed";
+    notes.svooc_cap = "6.3A";
     rl::Layout l;
     rl::build(l, baseus(), notes);
     const rl::Row* r = find(l, "SV cap");
     CHECK_EQ(r != nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "SV cap")).c_str(), "6.3A claimed");
-    {   // the longest words (the no-load stop) are laid out whole: the phrase wraps, nothing is cut
+    CHECK_STR(chips(l, row_of(l, "SV cap")).c_str(), "6.3A");
+    {   // the longest words (an abort at the widest numbers) are laid out whole: the phrase wraps, nothing is cut
         rl::OemNotes stop;
-        stop.svooc_cap = "stopped at 12.0s, <=11.0V, 10.9A 120W claimed";
+        stop.svooc_cap = "<=11.0V 10.9A 120W";
         rl::Layout s;
         rl::build(s, baseus(), stop);
-        CHECK_STR(chips(s, row_of(s, "SV cap")).c_str(), "stopped at 12.0s, <=11.0V, 10.9A 120W claimed");
-        stop.svooc_cap = "aborted: off-script, <=11.1V, 10.9A 121W claimed";   // the longest abort phrase (48 characters)
+        CHECK_STR(chips(s, row_of(s, "SV cap")).c_str(), "<=11.0V 10.9A 120W");
+        stop.svooc_cap = "<=12.0V 10.9A 131W aborted";   // the longest row (format_row, 26 characters)
         rl::Layout a;
         rl::build(a, baseus(), stop);
-        CHECK_STR(chips(a, row_of(a, "SV cap")).c_str(), "aborted: off-script, <=11.1V, 10.9A 121W claimed");
+        CHECK_STR(chips(a, row_of(a, "SV cap")).c_str(), "<=12.0V 10.9A 131W aborted");
         CHECK_EQ(s.cuts + a.cuts, 0u);
     }
     {   // the ident byte is the shell's: no row of its own
@@ -1543,7 +1546,7 @@ static void test_svooc_ceiling_note_row() {
 static void test_oppo_cable_note_row() {
     rl::OemNotes n;
     n.oppo_cable = "no auth";
-    n.svooc_cap = "stopped at 3.3s, <=11.0V, 10.9A 120W claimed";
+    n.svooc_cap = "<=11.0V 10.9A 120W";
     rl::Layout l;
     rl::build(l, baseus(), n);
     CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "no auth");
@@ -2187,7 +2190,183 @@ static void test_levels_footer_names_the_top_claim() {
     CHECK_EQ(int(rl::levels_footer(r, "SCP").len), 0);
 }
 
+// Fact rows (user, 2026-11-30): OK on a note lists only the steps of the protocol it is about. The oracle reads the row's label and
+// first word, never row_has: SV cap / the OPPO cable word the VOOC family, SCP cap the SCP unit, every note read from PD data
+// (SOURCE, the QC label, OEM, the OPPO SVID, Mi Turbo: the auth is PD) every PD step.
+static int fact_owns(const std::string& label, const std::string& word, const ct::Step& s) {
+    if (s.hunt) return 0;
+    if (label == "SV cap" || (label == "OPPO" && word.rfind("SVID", 0) != 0)) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
+    if (label == "SCP cap") return s.algorithm == A::Scp;
+    if (label == "SOURCE" || label == "QC5" || label == "OEM" || label == "OPPO" || label == "Mi Turbo") return ct::group(s.algorithm) == ct::Group::Pd;
+    return -1;
+}
+static std::vector<ct::Step> fact_steps(bool hunt) {
+    auto s = baseus();
+    s.push_back(step(A::Scp, 5000, V::Pass)); s.push_back(step(A::Scp, 10000, V::Pass));
+    for (A a : {A::Vooc, A::SuperVooc, A::SuperVooc65}) { auto x = step(a, 5000, V::Pass); x.detail = uint8_t(fc::Fail::Detected); s.push_back(x); }
+    s.push_back(step(A::Vivo, 5000, V::Fail));
+    if (hunt) { auto x = step(A::Pd3Fixed, 9000, V::Pass, 2, 184620u); x.hunt = true; s.push_back(x); }
+    return s;
+}
+static rl::OemNotes every_fact() {
+    rl::OemNotes n;
+    n.headers = false;
+    n.rebalanced = 2; n.qc_label = "QC5"; n.qc_why = "PPS 3.3-21V"; n.vendor = "Anker"; n.oppo_svid = true;
+    n.scp_cap = "20V 6A"; n.oppo_cable = "no auth"; n.svooc_cap = "6.3A"; n.mi_auth = true;
+    return n;
+}
+static void test_each_fact_row_lists_only_its_protocols_steps() {
+    for (bool hunt : {true, false}) {   // with hunt steps the Xiaomi row names the vendor; without, "Mi Turbo" is a fact of its own
+        const auto s = fact_steps(hunt);
+        const auto n = every_fact();
+        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+        rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+        std::vector<std::string> seen;
+        for (size_t r = 0; r < g.row_count; ++r) {
+            if (g.rows[r].kind != rl::CompactKind::Fact) continue;
+            rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
+            const std::string label = label_of(g, r), word = rt.count ? std::string(rt.toks[0].text) : "";
+            seen.push_back(label + " " + word);
+            CHECK_EQ(int(rt.label_tone), int(label == "SOURCE" ? rl::Tone::Caution : label == "QC5" || label == "Mi Turbo" ? rl::Tone::Pass : rl::Tone::Dim));
+            for (const auto& x : s) {
+                const int want = fact_owns(label, word, x);
+                if (want < 0) std::fprintf(stderr, "[fact] unknown row %s\n", label.c_str());
+                if (rl::row_has(g.rows[r], x) != (want == 1)) std::fprintf(stderr, "[fact] %s %s: %s\n", label.c_str(), word.c_str(), rl::display_name(x.algorithm));
+                CHECK_EQ(rl::row_has(g.rows[r], x), want == 1);
+            }
+        }
+        CHECK_EQ(seen.size(), hunt ? 7u : 8u);   // SOURCE, QC5, OEM, OPPO SVID, SCP cap, OPPO cable, SV cap (+ Mi Turbo)
+        CHECK_EQ(std::find(seen.begin(), seen.end(), "Mi Turbo auth ok") != seen.end(), !hunt);
+        // The Layout rows of the same notes own the same steps.
+        rl::Layout l; rl::build(l, s, n);
+        size_t facts = 0;
+        for (size_t r = 0; r < l.row_count; ++r) {
+            const auto& row = l.rows[r];
+            if (row.header || row.probe || row.pd || row.levels || row.algorithm != A::Count) continue;
+            const std::string label = row.label, word = row.count ? std::string(l.tokens[row.first].text) : "";
+            if (fact_owns(label, word, s[0]) < 0) continue;   // a folded row
+            ++facts;
+            for (const auto& x : s) CHECK_EQ(rl::row_has(row, x), fact_owns(label, word, x) == 1);
+        }
+        CHECK_EQ(facts, seen.size());
+    }
+    // Mi Turbo shows only on a run without hunt steps (user, 2026-11-30): its Steps page lists every PD step, never empty on a PD run.
+    {
+        const auto s = fact_steps(false);
+        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+        rl::build_compact(g, rl::kGridMetrics, lines, s, every_fact());
+        bool mi = false;
+        for (size_t r = 0; r < g.row_count; ++r) {
+            if (label_of(g, r) != "Mi Turbo") continue;
+            mi = true;
+            size_t n = 0;
+            for (const auto& x : s) { CHECK_EQ(rl::row_has(g.rows[r], x), ct::group(x.algorithm) == ct::Group::Pd); n += rl::row_has(g.rows[r], x); }
+            CHECK_EQ(n > 0, true);
+        }
+        CHECK_EQ(mi, true);
+    }
+    // add_note (no firmware caller; the tests' QC labels): a note read from PD data, every PD step.
+    rl::Layout l; const auto s = fact_steps(false); rl::build(l, s);
+    rl::add_note(l, "QC5", rl::Tone::Caution, {"VID 05C6"});
+    const rl::Row& note = l.rows[l.row_count - 1];
+    for (const auto& x : s) CHECK_EQ(rl::row_has(note, x), !x.hunt && ct::group(x.algorithm) == ct::Group::Pd);
+}
+
+// Every fact row fits two grid lines (user, 2026-11-30): its Steps page shows the row's lines on top, at most two. Each producer's
+// widest words, built by the real formatters: the QC labels (report_card::qc_label_justification, bare), every SuperVOOC ceiling end
+// and abort cause at the widest numbers (svooc_ceiling::format_row), the vendor names, the SCP readout, the rebalance count.
+// Bound: a PPS span of at most 15 characters with its amps ("3.3-20.5V 6.35A"); a two-digit minimum with a tenth ("10.5-20.5V
+// 6.35A", no PPS APDO the spec defines) would put Moto TurboPower on three lines.
+static rc::Card qc_card(uint16_t vid, unsigned pdp_w, unsigned lo_dv, unsigned hi_dv, unsigned ma, unsigned pd_mv, unsigned pd_ma) {
+    rc::Card c; c.id.vid = vid; c.id.pdp_w = uint16_t(pdp_w); c.n_ranges = 1;
+    c.range[0] = rc::Range{uint8_t(A::Pps), 1, uint16_t(lo_dv), uint16_t(hi_dv), uint16_t(hi_dv), 0, uint16_t(ma)};
+    c.cable.max_ma = 5000;
+    c.pd_ma = uint16_t(pd_ma); c.group[unsigned(ct::Group::Pd)].max_mv = uint16_t(pd_mv);
+    return c;
+}
+static void test_every_fact_row_fits_two_grid_lines() {
+    namespace sc = svooc_ceiling;
+    const auto s = fact_steps(false);
+    struct Qc { rc::Card c; const char* want; };
+    const Qc qcs[] = {
+        {qc_card(0x05C6, 45, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // QC4+ with the widest PPS current (127 x 50 mA)
+        {qc_card(0x05C6, 140, 33, 210, 0, 48000, 5000), "48V 5A"},         // QC5 by its PD level
+        {qc_card(0x05C6, 140, 33, 210, 0, 0, 0), "3.3-21V"},               // QC5 by the Qualcomm VID and the span
+        {qc_card(0x22B8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // Moto TurboPower
+        {qc_card(0x04E8, 0, 33, 210, 6350, 0, 0), "3.3-21V 6.35A"},       // Samsung SFC 3.0
+        {qc_card(0x04E8, 0, 33, 160, 6350, 0, 0), "3.3-16V 6.35A"},       // Samsung SFC 2.0
+        {qc_card(0x22B8, 0, 33, 205, 6350, 0, 0), "3.3-20.5V 6.35A"},     // a tenth on the top: 15 characters, the widest that fits
+    };
+    std::vector<std::string> caps;
+    for (unsigned end = 1; end < sc::kEndCount; ++end)
+        for (unsigned why = 0; why <= unsigned(svooc::Abort::ContractChanged); ++why) {
+            if (end != unsigned(sc::End::Aborted) && why) continue;
+            for (uint16_t word : {uint16_t(0), uint16_t(0x06D), uint16_t(0x1FF)})
+                for (uint16_t vmax : {uint16_t(0), uint16_t(11020), uint16_t(36000)}) {
+                    char b[sc::kRowChars] = {};
+                    sc::format_row({word, sc::End(end), vmax, 33300, uint8_t(why)}, b);
+                    caps.emplace_back(b);
+                }
+        }
+    int rows = 0;
+    for (const auto& q : qcs) {
+        char why[48] = {};
+        rc::qc_label_justification(q.c, why, sizeof why, true);
+        CHECK_STR(why, q.want);
+        for (const auto& cap : caps)
+            for (uint16_t vid : {uint16_t(0x17EF), uint16_t(0x03F0), uint16_t(0x2717)}) {
+                rl::OemNotes n = every_fact();
+                n.rebalanced = 255;
+                n.qc_label = rc::qc_label_name(rc::qc_label(q.c));
+                n.qc_why = why;
+                n.vendor = rl::vendor_oem_name(vid);
+                n.scp_cap = "21V 6.35A";   // report_card::scp_note's widest, after "SCP cap "
+                n.svooc_cap = cap.c_str();
+                rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+                const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+                CHECK_EQ(int(g.cuts), 0);
+                for (size_t r = 0; r < g.row_count; ++r) {
+                    if (g.rows[r].kind != rl::CompactKind::Fact) continue;
+                    ++rows;
+                    size_t k = 0;
+                    for (size_t i = 0; i < ln; ++i) k += lines[i].row() == r;
+                    if (k < 1 || k > 2) std::fprintf(stderr, "[fact] %s (%s, %s): %zu lines\n", label_of(g, r).c_str(), why, cap.c_str(), k);
+                    CHECK_EQ(k >= 1 && k <= 2, true);
+                }
+            }
+    }
+    CHECK_EQ(rows > 0, true);
+}
+// The K2 fact words (user, 2026-11-30): units with no space, quantities one space apart; the dropped words are the web's.
+static void test_fact_words_read_short() {
+    namespace sc = svooc_ceiling;
+    char b[sc::kRowChars] = {};
+    sc::format_row({0x06D, sc::End::Stopped, 11020, 3300, 0}, b);
+    CHECK_STR(b, "<=11.0V 10.9A 120W");
+    sc::format_row({0x06D, sc::End::Judged, 11100, 0, 0}, b);
+    CHECK_STR(b, "<=11.1V 10.9A 121W");
+    sc::format_row({0x06D, sc::End::Aborted, 11999, 12000, uint8_t(svooc::Abort::ContractChanged)}, b);
+    CHECK_STR(b, "<=12.0V 10.9A 131W aborted");
+    sc::format_row({0, sc::End::Aborted, 8000, 0, 0}, b);
+    CHECK_STR(b, "<=8.0V none aborted");
+    sc::format_row({0x06D, sc::End::Judged, 0, 0, 0}, b);
+    CHECK_STR(b, "10.9A");
+    sc::format_row({0, sc::End::Refused, 0, 0, 0}, b);
+    CHECK_STR(b, "refused");
+    rl::OemNotes n = every_fact();
+    const auto s = fact_steps(false);
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+    for (size_t r = 0; r < g.row_count; ++r)
+        if (g.rows[r].kind == rl::CompactKind::Fact && label_of(g, r) == "OPPO") {
+            rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
+            if (rt.count && std::string(rt.toks[0].text) != "no auth") CHECK_STR(rt.toks[0].text, "SVID 0x22D9");
+        }
+}
+
 int main() {
+    test_every_fact_row_fits_two_grid_lines();
+    test_fact_words_read_short();
     test_run_progress_counts_executed_rows_only();
     test_pps_needs_load_reads_as_a_skip_not_a_fail();
     test_ufcs_chips_carry_the_mode_current();
@@ -2276,6 +2455,7 @@ int main() {
     test_default_sweep_rows_fit_without_a_cut();
     test_light_run_chips_read_noted();
     test_vooc_family_reads_as_watts_levels();
+    test_each_fact_row_lists_only_its_protocols_steps();
     test_a_silent_vooc_family_folds_as_one_word();
     test_a_silent_protocol_folds_as_no_reply_and_a_heard_one_stays_red();
     test_open_dpdm_units_fold_as_one_cause();
