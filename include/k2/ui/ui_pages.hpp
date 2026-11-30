@@ -372,7 +372,7 @@ public:
     };
     // A run, the wait, a resume or a remote START already holds the session: a START now is Busy and changes nothing.
     bool list_warning() const { return stage_ == Stage::ListWarn; }
-    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || resume_pending_ || remote_confirm_; }
+    bool start_held() const { return runner_.busy() || stage_ == Stage::Waiting || stage_ == Stage::ListWarn || vid_read_ == 1 || resume_pending_ || remote_confirm_; }
     RemoteStart remote_start(bool all_tests);   // a START that finds the list warning up goes past it (the remote's confirmation of the warning)
     // The device's own stop (BACK on the page, the remote CANCEL), in BACK's order: what it did. The values are the remote's
     // kCtStop* bytes.

@@ -3515,7 +3515,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         update(ctx_.now);
         return;
     }
-    if (s_.runner_.busy()) return;   // BACK reads Stop while a run is live (UI_SYSTEM.md 7.13.1); OK is free
+    if (s_.runner_.busy() || s_.vid_read_ == 1) return;   // BACK reads Stop while a run (or START's ID read) is live (UI_SYSTEM.md 7.13.1); OK is free
     switch (s_.stage_) {
     case Stage::Algorithms:   // Depth cycles; a preset picks and advances; "Custom..." opens the per-family list
         if (s_.selection_ == kDepthRow) {

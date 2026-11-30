@@ -7664,7 +7664,11 @@ static void test_start_reads_the_id_before_the_list_check() {
     ticks(ui, t, t + 3000); t += 3000;
     CHECK_EQ(g_stub.reread_starts, before + 1);
     CHECK_EQ(ui.charger_test_busy(), false);                    // waiting for the answer
-    CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
+    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Busy, true);   // a repeated START waits for the read
+    press(ui, Button::Ok, t + 50);                              // so does OK (ct_start.py presses it while the stage reads "review")
+    ui.tick(t + 60);
+    CHECK_EQ(g_stub.reread_starts, before + 1);
+    CHECK_EQ(ui.charger_test_busy(), false);
     known_charger();                                            // the answer: the same charger
     g_stub.reread_st.state = pd::RereadState::Done;
     ui.tick(t + 100); ui.tick(t + 200);
