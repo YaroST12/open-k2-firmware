@@ -736,9 +736,9 @@ A Link Overview slice with data (lab `runs/ui-link-offers/lab.html`, variant "A 
 | Tag line | overline font 12 `kDim` at x8, y+5; chips (`Ident::Chip` kinds) right-aligned to `kStackChipEnd` (clear of the drill chevron), left out whole when they do not fit. Charger: `LIM`, `PEAK`, `3A?` or the revision; Cable: `LIMIT`; Sink: `Dual-role` (Identify flagged it), the request state when not ready, the Identify revision |
 | Hero column | x8..65: hero font 24 at y+19 (4 cells: `140W`, `none` faint); `now ` dim + the live watts in `kWatt` at y+47 (its own signature: a reading repaints 58 x 12 px); foot font 12 dim at y+61 (`9 offers`, the cable maker or `no e-mark`, the sink's name through `fit_data`) |
 | Divider | 1 px `kRule` at x66 over the rows |
-| Rows | 4 rows of 14 px from y+19, font 12: badge 22 x 12 at x71, value at x96 (volts `kVolt`, then the tail: amps `kAmp`, an AVS PDP `kWatt`, text `kText`, dim), watts dim right-aligned at x205. Values fit 13 cells next to 4-cell watts (`static_assert`) |
+| Rows | 4 rows of 14 px from y+19, font 12: badge 22 x 12 at x71, value at x96 (volts `kVolt`, then the tail: amps `kAmp` (an AVS row: PDP / top volts), text `kText`, dim), watts dim right-aligned at x205. Values fit 13 cells next to 4-cell watts (`static_assert`) |
 | Active row | `kFocusT` fill + 2 px `kFocus` bar at x67; in a focused slice the ground is the same tint, the bar marks it |
-| Order | watts first, equal watts the higher volts first (`offers::build_stack`). Fixed PDOs of one kind and current share a row, `5 9 12 15V 3A` (volts ascending, the V once, the watts of the top level), split where the text would pass 13 cells; the active fixed level is its own row |
+| Order | watts first, equal watts the higher volts first (`offers::build_stack`). Fixed PDOs of one kind and current share a row, `5/9/12/15V 3A` (volts ascending, the V once, the watts of the top level), split where the text would pass 13 cells; the active fixed level is its own row |
 | Overflow | 3 rows + `+N more` (dim); the active row is pinned into the third slot when it would be hidden. A throttled charger gives its last slot to `Now offering 60W` in caution ink |
 
 Rows per slice: Charger = its offers (the live contract's PDO active, a contract outside the list its own row); Cable = the

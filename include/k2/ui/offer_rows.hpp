@@ -165,11 +165,11 @@ void rows(const pd::SourceCaps &c, std::size_t nrows, std::span<const uint32_t> 
 }
 
 // ---- The Link Overview's Stack rows (UI_SYSTEM 5.17) --------------------------------------------------------------------
-// One row per offer, best first: fixed PDOs of one kind and current share a row ("5 9 12 15V 3A", the watts of the top
+// One row per offer, best first: fixed PDOs of one kind and current share a row ("5/9/12/15V 3A", the watts of the top
 // level), PPS / AVS / EPR fixed one row each; the active mode (the live contract, the requested PDO) is always its own row.
 enum class StackKind : uint8_t { Pd, Pps, Avs, Epr };
-inline constexpr std::size_t kStackCells = 13;   // the value text's cells: "5 9 12 15V 3A", "3.3-21V 3.25A"
-inline constexpr char kStackSep = ' ';           // between the volts of a shared row
+inline constexpr std::size_t kStackCells = 13;   // the value text's cells: "5/9/12/15V 3A", "3.3-21V 3.25A"
+inline constexpr char kStackSep = '/';           // between the volts of a shared row
 
 struct StackItem {
     StackKind kind = StackKind::Pd;
@@ -208,7 +208,7 @@ inline void stack_add(StackModel &m, const StackItem &it) {
 
 // The rows of a PDO list (a source's caps or a sink's PDOs). live = the 0-based index of the active PDO, -1 for none.
 // Battery and variable PDOs have no row. A shared row takes its levels from the lowest up while its text stays within
-// "cells", so a long run splits ("5 9 12 15V 3A" + "20V 3A").
+// "cells", so a long run splits ("5/9/12/15V 3A" + "20V 3A").
 inline StackModel build_stack(std::span<const pd::Pdo> p, int live, std::size_t cells = kStackCells) {
     StackModel m;
     const std::size_t np = p.size() < 16 ? p.size() : 16;
@@ -269,11 +269,9 @@ inline StackWindow stack_window(const StackModel &m, int slots) {
     return w;
 }
 
-// A row's text: v = the volts ("5 9 12 15V", "3.3-21V"), cut = their length, then the tail ("3A"; an AVS row's PDP
-// "140W", tail_w); w = the right-hand watts ("45W"; empty for an AVS row, its watts are the tail).
-inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBase &v, uint8_t &cut, bool &tail_w,
-                       StrBufBase &w) {
-    tail_w = false;
+// A row's text: v = the volts ("5/9/12/15V", "3.3-21V"), cut = their length, then the amps ("3A"; an AVS row's PDP over
+// its top volts); w = the right-hand watts ("45W").
+inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBase &v, uint8_t &cut, StrBufBase &w) {
     const std::size_t np = p.size() < 16 ? p.size() : 16;
     int first = -1;
     for (std::size_t i = 0; i < np && first < 0; i++)
@@ -299,11 +297,6 @@ inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBa
     v.put_char('V');
     cut = static_cast<uint8_t>(v.view().size());
     v.put_char(' ');
-    if (it.kind == StackKind::Avs && first >= 0) {
-        v.put_u32((it.mw + 500u) / 1000u).put_char('W');
-        tail_w = true;
-        return;
-    }
     put_a(v, it.ma);
     w.put_u32((it.mw + 500u) / 1000u).put_char('W');
 }

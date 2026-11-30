@@ -415,7 +415,7 @@ struct StackRow {
     enum Tail : uint8_t { Amp, Watt, Ink, Dim, Warn };
     Badge badge = None;
     const char *key = "";   // the badge word: PD, PPS, 5A, USB, R ...
-    StrBuf<20> v;           // "5 9 12 15V 3A", "Active, re-timer", "+4 more"
+    StrBuf<20> v;           // "5/9/12/15V 3A", "Active, re-timer", "+4 more"
     uint8_t cut = 0;        // v[0..cut) in kVolt, the rest in the tail's ink
     Tail tail = Amp;
     StrBuf<6> w;            // "100W": dim, right-aligned

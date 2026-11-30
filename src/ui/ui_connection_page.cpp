@@ -2038,9 +2038,8 @@ void put_offer_row(StackRow &row, const offers::StackItem &it, std::span<const p
     static constexpr const char *kKey[4] = {"PD", "PPS", "AVS", "EPR"};
     row.badge = kBadge[int(it.kind)];
     row.key = kKey[int(it.kind)];
-    bool tail_w = false;
-    offers::stack_text(it, p, row.v, row.cut, tail_w, row.w);
-    row.tail = tail_w ? StackRow::Watt : StackRow::Amp;
+    offers::stack_text(it, p, row.v, row.cut, row.w);
+    row.tail = StackRow::Amp;
     row.live = it.live;
 }
 
