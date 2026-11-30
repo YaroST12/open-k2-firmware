@@ -490,6 +490,27 @@ void test_auto_runs_again_after_the_k2s_own_hard_reset() {
     CHECK_EQ(int(drive(a, owned(1), now, kAutoSettleMs - 20)), int(AutoAct::None));   // the new contract settles first
     CHECK_EQ(int(drive(a, owned(1), now, 200)), int(AutoAct::Start));
     CHECK_EQ(int(drive(a, owned(1), now, 20000)), int(AutoAct::None));                // once per reset
+    // asked(): the re-armed read is the user's question while pending or running, then no longer.
+    AutoRead q;
+    CHECK_EQ(int(drive(q, owned(1), now, 3000)), int(AutoAct::Start));
+    CHECK_EQ(q.asked() ? 1 : 0, 0);   // the attach's own read
+    CHECK_EQ(int(drive(q, owned(1, true), now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(q, owned(1), now, 100)), int(AutoAct::None));
+    q.rearm(1);
+    CHECK_EQ(q.asked() ? 1 : 0, 1);
+    CHECK_EQ(int(drive(q, reset, now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(q, owned(1), now, 3000)), int(AutoAct::Start));
+    CHECK_EQ(q.asked() ? 1 : 0, 1);
+    CHECK_EQ(int(drive(q, owned(1, true), now, 500)), int(AutoAct::None));
+    CHECK_EQ(q.asked() ? 1 : 0, 1);   // still reading
+    CHECK_EQ(int(drive(q, owned(1), now, 100)), int(AutoAct::None));
+    CHECK_EQ(q.asked() ? 1 : 0, 0);  // done
+    q.rearm(1);
+    q.spend(1);
+    CHECK_EQ(q.asked() ? 1 : 0, 0);  // a manual Refresh took it
+    q.rearm(1);
+    CHECK_EQ(int(drive(q, owned(2), now, 100)), int(AutoAct::None));
+    CHECK_EQ(q.asked() ? 1 : 0, 0);  // a new attach is the attach's own read
     // A manual Refresh after the reset still takes the attach.
     AutoRead b;
     CHECK_EQ(int(drive(b, owned(1), now, 3000)), int(AutoAct::Start));

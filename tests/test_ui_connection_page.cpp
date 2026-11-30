@@ -1561,6 +1561,22 @@ static void test_auto_read_gate() {
     CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
     g_stub.legacy_active = false;
     CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));
+    // The user's held contract (pd request / pd attach) blocks the attach's read, not the one Reset & re-read re-armed: a Refresh asks
+    // under it too. Everything else still blocks that one.
+    g_stub.sink.held = true;
+    g_stub.sink.auto_hold = false;
+    CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
+    CHECK_EQ(int(ui.auto_read_block(true)), int(pd::SvWhy::None));
+    g_stub.ra_on = true;
+    CHECK_EQ(int(ui.auto_read_block(true)), int(pd::SvWhy::ChargerTest));
+    g_stub.ra_on = false;
+    g_stub.sink.epr_mode = true;   // hidden behind PdHold in busy_why: still a block
+    CHECK_EQ(int(ui.auto_read_block(true)), int(pd::SvWhy::ChargerTest));
+    g_stub.sink.epr_mode = false;
+    g_stub.sink.state = pd::SinkState::Requesting;
+    CHECK_EQ(int(ui.auto_read_block(true)), int(pd::SvWhy::ChargerTest));
+    g_stub.sink.state = pd::SinkState::Ready;
+    g_stub.sink.held = false;
 }
 
 // The Charger place's survey rows say what each field is and show the answers once they are in.

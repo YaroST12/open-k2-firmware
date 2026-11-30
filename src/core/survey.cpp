@@ -205,6 +205,7 @@ void poll(bool charger_test, pd::SvWhy block) {
     }
 }
 
+bool user_asked() { return g_auto.asked(); }
 const pd::Survey& state() { return g_s; }
 bool running() { return g_s.running(); }
 

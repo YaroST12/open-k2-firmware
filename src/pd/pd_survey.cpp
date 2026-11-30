@@ -160,7 +160,7 @@ SvAct Survey::poll(std::uint32_t now, bool sink_quiet, bool line_idle) {
 void AutoRead::new_session(std::uint32_t session, bool lost, std::uint32_t now) {
     session_ = session;
     seen_ = true;
-    ready_ = spent_ = active_ = drop_ = false;
+    ready_ = spent_ = active_ = drop_ = asked_ = false;
     if (lost) { lost_ = true; lost_at_ = now; }
 }
 
@@ -171,7 +171,7 @@ void AutoRead::spend(std::uint32_t session) {
 
 void AutoRead::rearm(std::uint32_t session) {
     new_session(session, false, 0);
-    drop_ = true;
+    drop_ = asked_ = true;
 }
 
 AutoAct AutoRead::step(const AutoIn& in, std::uint32_t now) {

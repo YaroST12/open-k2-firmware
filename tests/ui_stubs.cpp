@@ -452,6 +452,7 @@ namespace survey {
 // The page's Refresh starts the survey and the Connection page reads its table; the real runner is core/survey.cpp.
 void on_refresh(rescan::Result r, bool) { g_stub.survey_refreshes++; g_stub.survey_last = r; }
 void on_link_reset() { g_stub.survey_link_resets++; }
+bool user_asked() { return false; }
 void poll(bool, pd::SvWhy) {}
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }

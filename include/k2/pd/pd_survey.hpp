@@ -125,10 +125,12 @@ public:
     // The K2's own Hard Reset (Reset & re-read) on this attach: the source state is gone (SCEDB too), so the contract that follows
     // is read once more, as an attach's, under the same gates. Counts only once the old contract has dropped.
     void rearm(std::uint32_t session);
+    // The pending or running read is the one rearm armed (the user's own question): the glue lifts the user-hold block for it.
+    bool asked() const { return asked_ && (!spent_ || active_); }
 private:
     void new_session(std::uint32_t session, bool lost, std::uint32_t now);
     std::uint32_t session_ = 0, ready_at_ = 0, lost_at_ = 0;
-    bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false, drop_ = false;
+    bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false, drop_ = false, asked_ = false;
 };
 
 }  // namespace k2::pd
