@@ -546,8 +546,8 @@ the pick that was made.
    sits on exactly one row. Each has its grid line as the header. A folded row (`No reply`, `Skipped`, `No D+/D-`,
    `No offer`) lists the units it names, without a header. A fact row, also without a header, lists the steps of the protocol it
    is about (`result_layout::FactOf`, user 2026-11-30): `SV cap` and the `OPPO` cable word the VOOC family (VOOC, SVOOC, SVOOC65),
-   `SCP cap` the SCP steps, `Mi Turbo` the Xiaomi hunt steps, a note read from PD data (`SOURCE rebalanced`, the QC label, `OEM
-   <vendor>`, `OPPO SVID 0x22D9`) every PD step. A protocol that ran no step opens an empty Steps page.
+   `SCP cap` the SCP steps, a note read from PD data (`SOURCE rebalanced`, the QC label, `OEM <vendor>`, `OPPO SVID 0x22D9`,
+   `Mi Turbo auth ok`) every PD step. A protocol that ran no step opens an empty Steps page (no cursor: Up/Dn and OK blank).
 2. **Spoof cable** (stage 2). The shared cable-identity list (below); OK on a row picks it and goes to Review.
 3. **Review** (stage 4). The kv rows `Tests`, `Depth`, `Spoof` (the short identity name plus its
    rating, plain `Off` when the pick is Off — a START with Off disarms whatever is armed), `Peak` and `Power`, then the START ticket (the other-port reminder is its hint). The first OK on

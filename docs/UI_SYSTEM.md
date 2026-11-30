@@ -709,9 +709,9 @@ both mappings by `static_assert`).
 
 - Footer: the focused unit's counts. Tone follows the unit: Caution when it has a fail.
 - OK opens the focused row's own Steps (only that row's steps, its grid line on top; a folded row its units; a fact row, without a header,
-  the steps of the protocol it is about: `SV cap` and the `OPPO` cable word the VOOC family, `SCP cap` SCP, `Mi Turbo` the Xiaomi
-  steps, the notes read from PD data (`SOURCE`, the QC label, `OEM`, the `OPPO` SVID) every PD step; none: an empty page).
-  Strip: `Steps`. Long OK shares the card.
+  the steps of the protocol it is about: `SV cap` and the `OPPO` cable word the VOOC family, `SCP cap` SCP, the notes read from PD
+  data (`SOURCE`, the QC label, `OEM`, the `OPPO` SVID, `Mi Turbo`) every PD step; none: an empty page, whose strip leaves Up/Dn and
+  OK blank). Strip: `Steps`. Long OK shares the card.
 
 **Detail drill-in.** `b_ct_results.png` to `b_ct_steps.png` to `b_ct_detail.png`
 - Grid unit, then a RowList of its items (verdict marker, name, measured value in the unit colour, note with the
