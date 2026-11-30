@@ -245,7 +245,16 @@ int main() {
         CHECK_STR(rows[10].text.c_str(), "Revision");
         for (int i = 0; i < n; i++) CHECK_EQ(int(rows[i].text.view().size()) <= 21, 1);
         identify_status_text(st, s = {});
-        CHECK_STR(s.c_str(), "Done, 3/6 answered");
+        CHECK_STR(s.c_str(), "Done, 3/5 answered");   // of the steps asked: answered | no reply
+        {   // the bank (HW 2026-11-30): Identity, SVIDs, Modes silent; the rest of the 11 asked steps answered
+            pd::IdStatus b = st;
+            b.ok_mask = 0x7F8; b.skipped_mask = 0x007;
+            identify_status_text(b, s = {});
+            CHECK_STR(s.c_str(), "Done, 8/11 answered");
+            b.ok_mask = 0x008; b.skipped_mask = 0x007;   // PD 2.0 asks four steps
+            identify_status_text(b, s = {});
+            CHECK_STR(s.c_str(), "Done, 1/4 answered");
+        }
         // Nobody home is not the same as a device that stayed silent on some steps.
         st.ok_mask = 0;
         identify_status_text(st, s = {});

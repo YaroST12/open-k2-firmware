@@ -1407,7 +1407,7 @@ Sections are split by 2 px rules:
 | name | the name (`fit_data`, external data) |
 | how | `Learned` `inline asked` / `inline sniff` / `device alone`, as the learner stored it (record version 4), dim `not recorded` for an older record; `PD` `rev 3.1 v1.0`, else `rev 3.x` / `rev 2.0` / dim `not read` |
 | identity | `VID:PID` `18D1:4EE7` (dim `not asked`), the vendor on a key-less row, `UFP` / `DFP` product types |
-| sink caps | dim `Sink caps not asked` with none; `Needs more than 5V` (the PDOs themselves are the grid above) |
+| sink caps | dim `Sink caps not asked` with none; `Needs more than 5V` (the PDOs themselves are the grid above); `PDP SPR 100W` from the twin's Sink_Capabilities_Extended, the Sink tab's PDP form (`twin_rows::put_skedb_pdp`) |
 | Request | `Position 4, Fixed`, `Asked 20V 3.25A`, `Max` when it differs, `Against 20V 3.25A` |
 | modes | `SVIDs FF01 8087`, `Mode SVID VDO` |
 

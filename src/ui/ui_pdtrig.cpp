@@ -45,7 +45,8 @@ void identify_status_text(const pd::IdStatus &st, StrBuf<24> &out) {
         case pd::IdState::Running: out.put(pd::id_step_name(st.step)).put("..."); break;
         case pd::IdState::Done:
             if (!st.ok_mask) out.put(K2_P("Device didn't answer"));
-            else out.put(K2_P("Done, ")).put_u32(__builtin_popcount(st.ok_mask)).put(K2_P("/6 answered"));
+            else out.put(K2_P("Done, ")).put_u32(__builtin_popcount(st.ok_mask))   // of the steps it asked (PD 2.0 asks 4)
+                     .put_char('/').put_u32(__builtin_popcount(st.ok_mask | st.skipped_mask)).put(K2_P(" answered"));
             break;
         case pd::IdState::Aborted: {
             out.put(K2_P("Aborted: "));

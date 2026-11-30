@@ -281,7 +281,7 @@ void TwinPage::leave() {
     if (have_det) {
         det_ = det_copy;
         det_pdos_ = det_copy.num_pdos;
-        det_want_mw_ = twin::want_mw(det_copy);
+        det_want_mw_ = twin::shown_want_mw(det_copy);
         build_info(det_copy);
     }
     det_sig_ = 0;
@@ -796,7 +796,7 @@ void TwinPage::open_detail() {
     detail_ = true;
     det_seq_ = e.seq;
     det_pdos_ = det.num_pdos;
-    det_want_mw_ = twin::want_mw(det);
+    det_want_mw_ = twin::shown_want_mw(det);
     det_ = det;
     details_ = false;
     act_ = kActProve;   // the page opens on its main action, as before Details came
