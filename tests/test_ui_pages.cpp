@@ -239,8 +239,8 @@ static void test_ring_flag_and_busy_skip() {
 }
 
 // HW 2026-11-30: an fc reset with no source (VBUS 0) started the 5 V release, which went Unsafe and held the ports for good: START
-// and pd attach refused, so a passive K2 never put Rd back for the next charger. VBUS dark ends it; an explicit fc reset rearms
-// a stuck Unsafe one.
+// and pd attach refused, so a passive K2 never put Rd back for the next charger. VBUS dark ends it, 15 s with no reading ends
+// it, and an explicit fc reset ends a stuck Unsafe one.
 static void test_fc_release_ends_without_source() {
     Ui &ui = fresh_ui();
     uint32_t t = 30000;
