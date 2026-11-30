@@ -285,6 +285,20 @@ class PdtabsMirror(unittest.TestCase):
         self.assertEqual(kr._power_line({"source": -1, "cable": -1, "sink": -1}, False), "?")
         self.assertEqual(kr._power_line({"source": -1, "cable": 60, "sink": -1}, False), "60W")
 
+    def test_cable_limit_in_contract_kind(self):
+        # pdtabs::cable_limits_power over MatchResult::kind_* (2026-12-01): the 105W headline is PPS 21V only
+        p = lambda t, mv, ma, mw: {"type": t, "min_mv": 5000, "max_mv": mv, "max_ma": ma, "max_mw": mw}
+        pdos = [p("fixed", 5000, 3000, 15000), p("fixed", 20000, 5000, 100000), p("pps", 21000, 5000, 105000)]
+        m = {"request_seen": True, "want_pos": 2, "flags": [], "rows": ["ok", "selected", "ok"]}
+        self.assertEqual(kr._kind_best(m, pdos), (100000, 20000, 5000))
+        self.assertFalse(kr._cable_limits_power(kr._kind_best(m, pdos), 100, 20, 5))
+        self.assertTrue(kr._cable_limits_power(kr._kind_best(m, pdos), 60, 20, 3))
+        m["want_pos"] = 3
+        self.assertEqual(kr._kind_best(m, pdos), (105000, 21000, 5000))
+        self.assertFalse(kr._cable_limits_power(kr._kind_best(m, pdos), 100, 20, 5))   # a 20V cable carries PPS 21V
+        m["rows"][2] = "gone"
+        self.assertEqual(kr._kind_best(m, pdos)[0], 100000)
+
     def test_data_line(self):
         self.assertEqual(kr._data_line({"cable": 10000, "sink": 5000}, False), "5G of 10G")
         self.assertEqual(kr._data_line({"cable": 5000, "sink": 10000}, False), "5G by cable")

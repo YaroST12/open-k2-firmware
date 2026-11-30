@@ -79,6 +79,9 @@ struct MatchResult {
     uint32_t want_mv = 0, want_ma = 0, want_mw = 0;
     uint32_t need_ma = 0, have_ma = 0;  // selected row: what the sink wants / the charger gives
     uint32_t src_max_mv = 0, src_max_mw = 0, sink_max_mv = 0;
+    // The best offer of the live contract's kind (PPS, AVS; fixed for a fixed, Battery or Variable contract, none, or one
+    // outside the caps): what the cable LIMIT compares (pdtabs::cable_limits_power). src_max_mw stays the headline.
+    uint32_t kind_mw = 0, kind_mv = 0, kind_ma = 0;
     int flags = 0;
     uint32_t typec_ma = 0;   // source without PD (Rp only): its Type-C current, 0 when unknown
     bool typec_rp = false;   // a Type-C Rp advertisement exists at all (a source is attached), even when the current is unknown

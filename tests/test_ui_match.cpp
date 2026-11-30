@@ -444,6 +444,31 @@ void test_agreement_badge() {
 }
 
 // The armed PD limit's pill word, the same on Link and Home.
+// The best offer of the live contract's kind: fixed for fixed / none, the PPS APDOs for a PPS contract (2026-12-01).
+static void test_kind_best() {
+    pd::SourceCaps caps;
+    caps.valid = true; caps.num_pdos = 4;
+    caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+    caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    caps.pdos[3] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
+    pd::Contract c{};
+    MatchResult r = match_compute({caps, c, Tri::Unknown, {}, ~0u});
+    CHECK_EQ(r.src_max_mw, 105000u);   // the headline stays the best of all
+    CHECK_EQ(r.kind_mw, 100000u);      // no contract: fixed
+    CHECK_EQ(r.kind_mv, 20000u);
+    CHECK_EQ(r.kind_ma, 5000u);
+    c.valid = true; c.pos = 2; c.mv = 20000; c.op_ma = c.max_ma = 3250;
+    r = match_compute({caps, c, Tri::Unknown, {}, ~0u});
+    CHECK_EQ(r.kind_mw, 100000u);
+    c.pos = 3; c.mv = 9000;
+    r = match_compute({caps, c, Tri::Unknown, {}, ~0u});
+    CHECK_EQ(r.kind_mw, 105000u);      // PPS: the best APDO
+    CHECK_EQ(r.kind_mv, 21000u);
+    r = match_compute({caps, c, Tri::Unknown, {}, 0x3u});   // the PPS position is gone: fixed again
+    CHECK_EQ(r.kind_mw, 100000u);
+}
+
 static void test_lim_chip() {
     StrBuf<12> s;
     put_lim_chip(s, pd::lim_config_watts(27000));
@@ -451,6 +476,7 @@ static void test_lim_chip() {
 }
 
 int main() {
+    test_kind_best();
     test_lim_chip();
     test_agreement_badge();
     test_typec_only_source();

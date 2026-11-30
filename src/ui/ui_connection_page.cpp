@@ -1264,6 +1264,12 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
 // ("Pwr up to 2.5W", pdtabs::budget_line): never a bare wattage that reads as a measurement. The row is
 // amber only when the cable is what limits the link; a sink that draws less than it is offered is the
 // normal state.
+// The cable holds the power down, judged in the kind of the live contract (pdtabs::cable_limits_power): a 105W charger whose
+// best fixed offer is 100W is not held down by a 100W cable on a fixed contract.
+bool cable_power_limits(const MatchResult &r, uint32_t cable_w, uint32_t cable_v, uint32_t cable_a) {
+    return pdtabs::cable_limits_power(r.kind_mw, r.kind_mv, r.kind_ma, cable_w, cable_v, cable_a);
+}
+
 [[gnu::noinline]] void strip_rows(Rows &R, const MatchResult &r, const usblink::Link &ul) {
     const pd::Emarker &em = fusb302::emarker();
     const bool attached = r.caps_seen || r.typec_ma;
@@ -1279,8 +1285,11 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
         } else {
             pdtabs::Terms t;
             t.source = static_cast<int32_t>(r.src_max_mw / 1000);
-            if (em.valid) t.cable = em.max_power_w;
+            if (em.valid) t.cable = em.max_power_w ? em.max_power_w : em.max_voltage_v * em.max_current_a;
             else t.cable = 60;   // no e-marker: 3 A at 20 V assumed
+            // Judged in the contract's kind: a cable that carries the kind's best offer is not a term ("65W of 105W").
+            if (!(em.valid ? cable_power_limits(r, uint32_t(t.cable), em.max_voltage_v, em.max_current_a) : cable_power_limits(r, 60, 20, 3)))
+                t.cable = pdtabs::kUnknown;
             if (r.request_seen) t.sink = static_cast<int32_t>(r.want_mw / 1000);
             char line[24];
             bool warn = false;
@@ -2184,9 +2193,8 @@ void put_offers_summary(StrBufBase &out, const pd::SourceCaps &caps, int rows) {
     const uint32_t cable_w = em.valid
         ? (em.max_power_w ? uint32_t(em.max_power_w) : uint32_t(em.max_voltage_v) * uint32_t(em.max_current_a))
         : 0u;
-    const bool power_limits =
-        (r.caps_seen && em.valid && cable_w > 0 && cable_w * 1000u < r.src_max_mw) ||
-        (r.caps_seen && !em.valid && f.cable_fact == cablefact::Fact::NoChip && r.src_max_mw > 60000u);
+    const bool power_limits = r.caps_seen && (em.valid ? cable_power_limits(r, cable_w, em.max_voltage_v, em.max_current_a)
+                                                       : f.cable_fact == cablefact::Fact::NoChip && cable_power_limits(r, 60, 20, 3));
     const bool cable_limits = d.ul.cable_limited || power_limits;
     sl.warn = cable_limits;
     if (em.valid) {

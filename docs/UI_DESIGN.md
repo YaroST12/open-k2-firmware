@@ -407,7 +407,9 @@ reads `unknown` or `-`.
 | Cable | `ID` (e-marker VID:PID and vendor), `Speed`, `Current`, `Voltage`, `EPR`, `Type`, `Length` |
 | Sink | `ID` (`unknown` until Identify answers), `Request` (PDO, volts, amps, `PPS`) with `State`, `Pwr` and `Data` (the match rows below), `USB`, `Alt`, `Proto`, `Caps` (the sink's own capabilities, whole entries, ` +` when more follow); when the K2 draws the power itself the tab reads `K2 (sink mode PLUS)` or `K2 (sink mode OK)` |
 
-Match rows (Sink tab): `Pwr` reads `18W of 100W` (requested of offered) or `60W by cable` when the cable is the limit;
+Match rows (Sink tab): `Pwr` reads `18W of 100W` (requested of offered) or `60W by cable` when the cable is the limit
+(judged in the kind of the live contract, as the Overview's `LIMIT`: a 100W cable does not limit a fixed 20V 5A contract on a
+charger whose 105W is only PPS 21V 5A);
 without a decoded PD contract it reads the Type-C default budget instead, `up to 2.5W` / `up to 15W` (5 V x the advertised
 current, exact, `pdtabs::budget_line`), never a bare wattage that reads as a measurement. `Data` reads `5G of 10G` or
 `5G by cable`; amber only when the cable limits the link, `?` when the cable is assumed

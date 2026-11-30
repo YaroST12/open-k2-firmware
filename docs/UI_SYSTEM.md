@@ -55,7 +55,9 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238` (no permanent bottom footer),
   three equal bands (`CHARGER` 79 px, `CABLE` 79 px, `SINK` 80 px) showing consistent `W` heroes alongside `V`/`A` when known
   (including live debounced `W`/`V`/`A` on inline links when K2 attached mid-session without sniffing PD caps or Requests),
-  debounced port sense, cable resistance (`mΩ`), and bottleneck highlights. Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `CHIP`,
+  debounced port sense, cable resistance (`mΩ`), and bottleneck highlights (the cable's power `LIMIT` is judged in the kind
+  of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one; a cable
+  that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V). Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `CHIP`,
   `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `EPR`, `OK`, `SELF`); no provenance letter and no `LIVE` / `INLINE` chip: an
   inline link is a normal state, and the offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
   Entering (`OK`) enables Direct Slice Focus (`-/+` steps across the three slices, `OK` opens that slice's `View::Actions` page).

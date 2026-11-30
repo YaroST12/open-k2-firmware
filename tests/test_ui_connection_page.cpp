@@ -3240,6 +3240,59 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     g_stub.em = {};
 }
 
+// The cable LIMIT is judged in the kind of the live contract (user, 2026-12-01). Hardware 2026-12-01: Baseus 140W (fixed
+// 5/9/15V 3A, 20V 5A, PPS 5-11V 5A, PPS 5-21V 5A) -> K2 inline -> a bank on fixed PDO4 20V, through a 20V 5A (100W)
+// e-marked cable. The 105W headline is the PPS 21V headroom only: on a fixed contract the best fixed offer is 100W, and on
+// a PPS contract the cable's 5A covers the 5A APDO (a 20V cable carries SPR's 21V). A 3A cable limits both kinds.
+static void test_cable_limit_in_contract_kind() {
+    for (const uint8_t amps : {uint8_t(5), uint8_t(3)}) {
+        Ui &ui = fresh_ui();
+        make_inline(ui, 50000);
+        g_stub.pm_online = true;
+        g_stub.pd_seen_attach = true;
+        g_stub.caps = {};
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 6;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+        g_stub.caps.pdos[5] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 4;
+        g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
+        g_stub.em.valid = true; g_stub.em.vid = 0x22D9; g_stub.em.pid = 0x0001; g_stub.em.vendor_str = "OPPO";
+        g_stub.em.speed_str = "USB 2.0"; g_stub.em.latency_str = "<10 ns (~1 m)";
+        g_stub.em.max_current_a = amps; g_stub.em.max_voltage_v = 20; g_stub.em.max_power_w = uint16_t(20 * amps);
+        g_stub.contract.op_ma = g_stub.contract.max_ma = amps == 5 ? 3250 : 3000;
+        const int x_bar = kOppRailThickness + 1;
+        const bool lim = amps == 3;   // a 3A cable holds both kinds down
+        const char *tag = lim ? "3a_" : "";
+        char nm[48];
+        uint32_t t = 51000;
+        auto look = [&](const char *name) {
+            for (int i = 0; i < 12; i++) ui.tick(t += 100);
+            ui.open_place(bench::Place::Charger, t += 100);
+            settle(ui, t);
+            CHECK_EQ(cp(ui).overview_mode(), true);
+            dump_panel(name);
+            return g_panel[90 * LCD_WIDTH + x_bar] == kCaution;   // the Cable slice's amber bar
+        };
+        std::snprintf(nm, sizeof nm, "k2_link_limit_%sfixed", tag);
+        CHECK_EQ(look(nm), lim);                            // fixed contract: 100W best fixed vs a 100W cable
+        g_stub.contract.pos = 6;                            // PPS contract: 5A APDO, 5A cable, 21V within a 20V cable
+        std::snprintf(nm, sizeof nm, "k2_link_limit_%spps", tag);
+        CHECK_EQ(look(nm), lim);
+        g_stub.contract = {};                               // no contract: the fixed rule
+        std::snprintf(nm, sizeof nm, "k2_link_limit_%snone", tag);
+        CHECK_EQ(look(nm), lim);
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+        g_stub.em = {}; g_stub.contract = {}; g_stub.caps = {};
+    }
+}
+
 // The PD limit shows as an amber LIM chip on the Charger slice while armed, and goes with it.
 static void test_charger_slice_lim_chip_while_armed() {
     Ui &ui = fresh_ui();
@@ -4511,6 +4564,7 @@ int main() {
     test_overview_3slice_focus_and_navigation();
     test_reset_link_actions_standalone_inline_selfpowered();
     test_overview_provenance_throttled_and_bottleneck();
+    test_cable_limit_in_contract_kind();
     test_inline_sink_is_not_the_k2_with_boot_pin_latched();
     test_inline_overview_power_fields_and_w_hero_slices();
     test_link_reset_mid_session_inline_and_k2_contract();

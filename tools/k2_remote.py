@@ -1479,6 +1479,37 @@ def _power_line(t, cable_assumed):
     return s
 
 
+def _kind_best(m, pdos):
+    """MatchResult::kind_*: the best offer of the live contract's kind (PPS, AVS; fixed otherwise) as (mW, mV, mA)."""
+    rows = m.get("rows") or []
+    live = [(i, p) for i, p in enumerate(pdos) if p and not (i < len(rows) and rows[i] == "gone")]
+    pos = m["want_pos"] if m["request_seen"] and "outside-caps" not in m["flags"] else 0
+    kind = "fixed"
+    for i, p in live:
+        if i + 1 == pos and p["type"] in ("pps", "avs"):
+            kind = p["type"]
+    best = (0, 0, 0)
+    for _, p in live:
+        if (p["type"] not in ("fixed", "battery", "variable")) if kind == "fixed" else p["type"] != kind:
+            continue
+        mw = p["max_mw"] or p["max_mv"] * p["max_ma"] // 1000
+        if mw > best[0]:
+            ma = p["max_ma"] or (mw * 1000 // p["max_mv"] if p["max_mv"] else 0)
+            best = (mw, p["max_mv"], ma)
+    return best
+
+
+def _cable_limits_power(best, cable_w, cable_v, cable_a):
+    """pdtabs::cable_limits_power: the kind's best offer is above the cable's watts and the cable cannot carry it by current
+    and voltage (a 20V cable carries every SPR level, PPS 21V included)."""
+    mw, mv, ma = best
+    if not mw or not cable_w or mw <= cable_w * 1000:
+        return False
+    amps = cable_a > 0 and ma > 0 and cable_a * 1000 >= ma
+    volts = cable_v > 0 and (cable_v * 1000 >= mv or (cable_v >= 20 and mv <= 21000))
+    return not (amps and volts)
+
+
 def _data_line(t, dp):
     """pdtabs::data_line over the cable and sink terms only: "5G of 10G", "5G by cable", "10G cable", "480M"."""
     d = {"cable": t.get("cable", -1), "sink": t.get("sink", -1)}
@@ -1555,7 +1586,11 @@ def cmd_sink(link, a):
     # strip_rows: the Pwr / Data terms, worded by who holds the number down
     pwr = None
     if m["caps_seen"]:
-        t = {"source": m["src_max_w"], "cable": em["max_power_w"] if em["valid"] else 60,
+        cw = (em["max_power_w"] or em["max_voltage_v"] * em["max_current_a"]) if em["valid"] else 60
+        cv, ca = (em["max_voltage_v"], em["max_current_a"]) if em["valid"] else (20, 3)
+        t = {"source": m["src_max_w"],
+             # judged in the contract's kind (strip_rows): a cable that carries the kind's best offer is not a term
+             "cable": cw if _cable_limits_power(_kind_best(m, pdos), cw, cv, ca) else -1,
              "sink": m["want_mv"] * m["want_ma"] // 1000000 if m["request_seen"] else -1}
         pwr = _power_line(t, not em["valid"])
     dterms = {"cable": _cable_mbps(em["vdos"][4] & 7, em["vid"]) if em["valid"] and len(em["vdos"]) > 4 else -1,
