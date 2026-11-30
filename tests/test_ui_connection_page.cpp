@@ -4327,6 +4327,8 @@ static void test_sink_twin_save_row() {
         CHECK_EQ(int(cp(ui).item(3).act), int(conn::Act::TwinSave));
         CHECK_EQ(cp(ui).item(3).enabled, true);
         CHECK_EQ(int(cp(ui).item(4).act), int(conn::Act::Bench));   // the place's Twins tool stays after it
+        settle(ui, t);
+        dump_panel("k2_twinsave_row");                              // the focused row's note: learn inline
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // armed: the confirm toast over the focused row
         for (int r = 0; r < 4; r++) {
             ui.set_rotation(r, t += 50);
@@ -4351,6 +4353,13 @@ static void test_sink_twin_save_direct() {
     CHECK_EQ(int(g_stub.twins.size()), 1);
     CHECK_STR(ui.context().toast.view().data(), "Twin learned");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Ok));
+    g_stub.twin_learned.twin.pdos[0] = 0x1A01912Cu;              // a dual-role device learned alone (a power bank): learn inline
+    g_stub.twin_learned.twin.method = twin::Method::Alone;
+    g_stub.ident.dual_role = pd::kIdDrpToggle;
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    CHECK_STR(ui.context().toast.view().data(), "Saved. Best: learn inline");
+    CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
+    g_stub.ident.dual_role = 0;
     g_stub.twin_learned.how = twin_hw::Learn::Store;
     g_stub.twin_learned.store.err = twin::Err::Full;
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);

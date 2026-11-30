@@ -745,6 +745,9 @@ const InlineLearn& inline_learn() { return g_iq_learn; }
 const pd::IqStatus& inline_status() { return g_stub.twin_iq_status; }
 void mark_interrogated() {}
 Learned learn_from_interrogated(std::string_view, bool) { return g_stub.twin_iq_learned; }
+bool learned_drp_alone(const Learned& l) {
+    return l.how == Learn::Ok && l.twin.method == twin::Method::Alone && fusb302::identify_status().dual_role != 0;
+}
 SaveOut save_held(const LiveCtx& ctx, bool confirmed) {
     g_stub.twin_saves++;
     SaveOut o;
@@ -753,6 +756,7 @@ SaveOut save_held(const LiveCtx& ctx, bool confirmed) {
         o.what = SaveOut::What::Saved;
         o.how = l.how;
         o.store = l.store;
+        o.drp_alone = learned_drp_alone(l);
         return o;
     }
     if (!ctx.inline_link) return o;

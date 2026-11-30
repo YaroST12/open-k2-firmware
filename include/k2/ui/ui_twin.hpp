@@ -152,7 +152,7 @@ private:
     bool detail_ = false;
     uint8_t det_seq_ = 0;
     uint8_t det_pdos_ = 0;                                   // sink PDO count of open twin
-    uint32_t det_want_mw_ = 0;                               // what the open twin wants (twin::shown_want_mw; 0 if no sink PDOs)
+    uint32_t det_want_mw_ = 0;                               // what the open twin wants (0 if no sink PDOs)
     int act_ = 0;                                            // focused action row
     int first_ = 0;                                          // body lines scrolled off the top
     int16_t box_y_ = kit::kListBottom;                       // top of the action box (rows, the armed cell, the proof)

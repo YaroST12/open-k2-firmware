@@ -682,11 +682,13 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
 #if K2_TWIN
 namespace {
 // The longest toasts below fill the 25-cell pill exactly: a longer one would be cut.
-static_assert(sizeof("Learned. Contract changed") - 1 <= kFooterCells && sizeof("Charger resets when asked") - 1 <= kFooterCells);
+static_assert(sizeof("Learned. Contract changed") - 1 <= kFooterCells && sizeof("Charger resets when asked") - 1 <= kFooterCells &&
+              sizeof("Saved. Best: learn inline") - 1 <= kFooterCells);
 // The learn copy of docs/UI_SYSTEM.md section 9 for what a save stored, or why it stored nothing.
-void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contract_changed, uint32_t now_ms) {
+void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contract_changed, uint32_t now_ms, bool drp_alone = false) {
     if (how == twin_hw::Learn::Ok) {
         if (contract_changed) t.show(FooterTone::Caution, K2_PSV("Learned. Contract changed"), now_ms);
+        else if (drp_alone && !r.unchanged) t.show(FooterTone::Caution, K2_PSV("Saved. Best: learn inline"), now_ms);
         else if (r.unchanged) t.show(FooterTone::Info, K2_PSV("Already known"), now_ms);
         else t.show(FooterTone::Ok, r.existed ? K2_PSV("Twin updated") : K2_PSV("Twin learned"), now_ms);
     } else if (how == twin_hw::Learn::Store) {
@@ -705,7 +707,7 @@ void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contr
     const twin_hw::SaveOut o = twin_hw::save_held(ctx_.ui->twin_ctx(now_ms), confirm);
     Toast &t = ctx_.toast;
     switch (o.what) {
-    case twin_hw::SaveOut::What::Saved: say_learned(t, o.how, o.store, false, now_ms); break;
+    case twin_hw::SaveOut::What::Saved: say_learned(t, o.how, o.store, false, now_ms, o.drp_alone); break;
     case twin_hw::SaveOut::What::Asking:
         ts_wait_ = true;
         iq_have_ = true;   // the Sink tab shows the answers as they come, as after Ask device
@@ -2593,6 +2595,11 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
             const bench::Acts b = bench::actions(conn::place_of(p->tab_));
             if (it.arg >= 0 && it.arg < b.n) strpack::assign_sv(out.note, bench::act_hint(b.a[it.arg]));
         }
+#if K2_TWIN
+        else if (it.act == conn::Act::TwinSave) {
+            out.note = text::conn::kNoteLearnInline;   // the setup a learn needs (user 2026-12-01)
+        }
+#endif
     }
 }
 

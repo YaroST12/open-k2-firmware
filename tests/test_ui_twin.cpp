@@ -295,12 +295,12 @@ void test_details_page() {
     press(ui, Button::Back);
 }
 
-// The Baseus bank learned alone (HW 2026-11-30): its SKEDB PDPs show as the Sink tab's PDP row on Details, and its detail
-// "wants" the op PDP (100 W), not its one 5 V Sink PDO's 15 W. K2_DUMP: the detail and Details in every rotation.
+// The Baseus bank learned alone (HW 2026-11-30): its SKEDB PDPs show as the Sink tab's PDP row on Details (information only;
+// the name and wants follow the sink PDOs). K2_DUMP: the detail and Details in every rotation.
 void settle_ui(Ui &ui);
 void test_details_bank_pdp() {
     reset();
-    stub_twin_add("Device 100W", {0x1A01912Cu});
+    stub_twin_add("Device 15W", {0x1A01912Cu});
     twin::Twin &b = g_stub.twins.back().second;
     b.method = twin::Method::Alone;
     b.sink_ext_len = 24;
@@ -570,6 +570,46 @@ void test_delete_confirm() {
     CHECK_STR(footer_of(ui).c_str(), "Twin deleted");
     CHECK_EQ(ui.twin_page().list_state().count, 3);
     CHECK_STR(text_of(ui, 1).c_str(), "OP15");
+}
+
+// Learn and Re-learn say the setup a learn needs; a dual-role device learned alone (a power bank) is told to learn inline.
+void test_learn_inline_hint() {
+    reset();
+    Ui &ui = open_page();
+    CHECK_STR(note_of(ui, 0).c_str(), "Best inline: K2 on a charger");
+    auto dump = [](const char *what) {
+        if (const char *dir = std::getenv("K2_DUMP")) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_twin_learn_%s.panel", dir, what);
+            if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
+        }
+    };
+    settle_ui(ui);
+    dump("list");
+    twin::Twin t;
+    const char name[] = "BANK";
+    for (std::size_t i = 0; i + 1 < sizeof name; i++) t.name[i] = name[i];
+    t.pdos[t.num_pdos++] = 0x1A01912Cu;
+    t.method = twin::Method::Alone;
+    g_stub.twin_learned.how = twin_hw::Learn::Ok;
+    g_stub.twin_learned.twin = t;
+    g_stub.ident.dual_role = pd::kIdDrpToggle;
+    press(ui, Button::Ok);
+    CHECK_EQ(g_stub.twin_learns, 1);
+    CHECK_STR(footer_of(ui).c_str(), "Saved. Best: learn inline");
+    step(ui, 5);
+    dump("toast");
+    g_stub.ident.dual_role = 0;   // not dual-role: the plain toast
+    g_stub.twin_learned.twin.pdos[0] = 0x0A01912Cu;
+    open_twin(ui, 0);
+    CHECK_STR(note_of(ui, TwinPage::kActLearn).c_str(), "Best inline: K2 on a charger");
+    CHECK_STR(note_of(ui, TwinPage::kActDelete).c_str(), "");
+    press(ui, Button::Plus);
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActLearn);
+    settle_ui(ui);
+    dump("relearn");
+    press(ui, Button::Back);
+    reset();
 }
 
 void test_learn_row() {
@@ -1282,6 +1322,7 @@ int main() {
     test_wake_refused_without_a_charger();
     test_details_bank_pdp();
     test_wake_no_offer();
+    test_learn_inline_hint();
     test_wake_back_stops();
     test_wake_leaving_releases();
     test_steady_state_zero_paint_all_rotations();

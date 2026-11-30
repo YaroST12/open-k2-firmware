@@ -84,7 +84,8 @@ inline constexpr const char *kActionLabels[] = {kActResetLink, kActSpecOffers, k
 static_assert(all_fit_p(kActionLabels, 8, kActionLabelMaxPx), "an Actions row label is wider than the row box");
 
 inline constexpr std::string_view kNoteResetArmed = K2_PSV("Hard Reset drops VBUS ~0.8s");
-inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed};
+inline constexpr std::string_view kNoteLearnInline = K2_PSV("Best inline: K2 on a charger");   // Save as twin (user 2026-12-01)
+inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteLearnInline};
 static_assert(all_fit_p(kActionNotes, 6, kActionNoteMaxPx), "an Actions row note is wider than kit::kNoteMaxPx");
 
 inline constexpr const char *kSliceTagCharger = K2_P("CHARGER");
