@@ -7626,22 +7626,51 @@ static void test_start_does_not_warn_without_a_known_charger() {
     t = remote_go(ui, t + 100);
     CHECK_EQ(ui.charger_test_busy(), true);
 }
-// The card has a stable id from its earlier run but the identity is not decoded at START: the PDO-set similarity decides (answer 1, no
-// probe). The same voltage steps with a smaller current are the same charger and warn; other voltages are another charger and do not.
-static void test_start_warns_by_similarity_when_the_id_is_unknown() {
+// HW 2026-11-30: a card with a stable id is stored, and START sees a list of the same voltage shape with no id (another charger offering the
+// PD default voltages, no Discover Identity answer): the list says nothing about the charger, so no warning and the run starts.
+static void test_start_does_not_warn_by_list_shape_without_an_id() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = run_to_end(ui, 1500);
-    g_stub.ext.caps_ext.valid = false;                          // the identity is gone at START
+    g_stub.ext.caps_ext.valid = false;                          // no identity at START, none read either
     set_pdos(2250);
     t = remote_go(ui, t + 100);
-    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
-    press(ui, Button::Back, t + 200);
-    g_stub.caps.pdos[1] = pd::decode_pdo((180u << 10) | 300);   // 5 V and 9 V: no 20 V step, not the same charger
-    t = remote_go(ui, t + 300);
     CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
     CHECK_EQ(ui.charger_test_busy(), true);
+}
+// Only QC armed (no VOOC / VIVO rows): from the Tests step, clear the other toggleable families, then Done, the cable and Review.
+static void only_qc_review(Ui& ui, uint32_t now = 1200) {
+    custom(ui, now);
+    for (int fam : {kFamHuawei, kFamSamsung, kFamOppo, kFamPd}) { top(ui, now); move(ui, fam, now); press(ui, Button::Ok, now); }
+    CHECK_EQ(algos(ui) != 0u, true);
+    CHECK_EQ(algos(ui) & (ct::bit(A::Vivo) | ct::bit(A::Vooc) | ct::bit(A::SuperVooc) | ct::bit(A::SuperVooc65)), 0u);
+    custom_done_review(ui, now);
+}
+// User 2026-11-30: every START with no decoded VID reads the charger's ID first (not only a run with VOOC / VIVO rows), and the list check
+// waits for it: the id read in names the charger, and its changed list warns.
+static void test_start_reads_the_id_before_the_list_check() {
+    fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_qc_review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = run_to_end(ui, 1500);
+    std::array<uint16_t, 8> nums{};
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+    g_stub.ext.caps_ext.valid = false;                          // the id is not decoded at START
+    set_pdos(2250);
+    g_stub.reread_st.state = pd::RereadState::Running;          // the read takes its time
+    const int before = g_stub.reread_starts;
+    CHECK_EQ(ui.charger_test_start(false, t).result == RemoteStart::Result::Accepted, true);
+    ticks(ui, t, t + 3000); t += 3000;
+    CHECK_EQ(g_stub.reread_starts, before + 1);
+    CHECK_EQ(ui.charger_test_busy(), false);                    // waiting for the answer
+    CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
+    known_charger();                                            // the answer: the same charger
+    g_stub.reread_st.state = pd::RereadState::Done;
+    ui.tick(t + 100); ui.tick(t + 200);
+    CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    g_stub.reread_st = {};
 }
 
 // The warning's longest line (an APDO shrinking: the pair does not fit, the new one stands alone, "+N" after it) in all four rotations.
@@ -8189,7 +8218,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 67);
     }
     test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
-    test_start_warns_by_similarity_when_the_id_is_unknown();
+    test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
     return test_report("test_ui_charger_test");
 }
