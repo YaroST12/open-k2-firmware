@@ -2188,14 +2188,13 @@ static void test_levels_footer_names_the_top_claim() {
 }
 
 // Fact rows (user, 2026-11-30): OK on a note lists only the steps of the protocol it is about. The oracle reads the row's label and
-// first word, never row_has: SV cap / the OPPO cable word the VOOC family, SCP cap the SCP unit, Mi Turbo the hunt steps, every
-// note read from PD data (SOURCE, the QC label, OEM, the OPPO SVID) every PD step.
+// first word, never row_has: SV cap / the OPPO cable word the VOOC family, SCP cap the SCP unit, every note read from PD data
+// (SOURCE, the QC label, OEM, the OPPO SVID, Mi Turbo: the auth is PD) every PD step.
 static int fact_owns(const std::string& label, const std::string& word, const ct::Step& s) {
-    if (label == "Mi Turbo") return s.hunt;
     if (s.hunt) return 0;
     if (label == "SV cap" || (label == "OPPO" && word.rfind("SVID", 0) != 0)) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
     if (label == "SCP cap") return s.algorithm == A::Scp;
-    if (label == "SOURCE" || label == "QC5" || label == "OEM" || label == "OPPO") return ct::group(s.algorithm) == ct::Group::Pd;
+    if (label == "SOURCE" || label == "QC5" || label == "OEM" || label == "OPPO" || label == "Mi Turbo") return ct::group(s.algorithm) == ct::Group::Pd;
     return -1;
 }
 static std::vector<ct::Step> fact_steps(bool hunt) {
@@ -2248,7 +2247,7 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
         }
         CHECK_EQ(facts, seen.size());
     }
-    // Mi Turbo without hunt steps: the Xiaomi protocol ran no step, its Steps page is empty.
+    // Mi Turbo shows only on a run without hunt steps (user, 2026-11-30): its Steps page lists every PD step, never empty on a PD run.
     {
         const auto s = fact_steps(false);
         rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
@@ -2257,7 +2256,9 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
         for (size_t r = 0; r < g.row_count; ++r) {
             if (label_of(g, r) != "Mi Turbo") continue;
             mi = true;
-            for (const auto& x : s) CHECK_EQ(rl::row_has(g.rows[r], x), false);
+            size_t n = 0;
+            for (const auto& x : s) { CHECK_EQ(rl::row_has(g.rows[r], x), ct::group(x.algorithm) == ct::Group::Pd); n += rl::row_has(g.rows[r], x); }
+            CHECK_EQ(n > 0, true);
         }
         CHECK_EQ(mi, true);
     }

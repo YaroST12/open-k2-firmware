@@ -304,9 +304,9 @@ size_t build_compact(CompactGrid&, const Metrics&, std::span<CompactLine> out_li
                      std::span<const charger_test::Step>, const OemNotes& = {}, const ctsweep::View& sweep = {});
 bool row_has(const CompactRow&, const charger_test::Step&);   // as row_has(Row): what a Results row's Steps page lists
 // The protocol a fact row is about (user, 2026-11-30): its Steps page lists that protocol's steps. Pd: a note read from PD data
-// (SOURCE, the QC label, OEM, the OPPO SVID), every PD step; Xiaomi: Mi Turbo, the hunt steps; Scp: SCP cap; Vooc: SV cap and the
-// OPPO cable word, the VOOC family's units.
-enum class FactOf : uint8_t { Pd, Xiaomi, Scp, Vooc };
+// (SOURCE, the QC label, OEM, the OPPO SVID, Mi Turbo: the auth is PD, and the row shows only when no hunt step ran), every PD
+// step; Scp: SCP cap; Vooc: SV cap and the OPPO cable word, the VOOC family's units.
+enum class FactOf : uint8_t { Pd, Scp, Vooc };
 inline FactOf fact_of(const CompactRow& r) { return static_cast<FactOf>(r.algo >> 3 & 3u); }
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);

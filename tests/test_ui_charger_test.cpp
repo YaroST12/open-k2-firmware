@@ -7724,14 +7724,13 @@ static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot, std::span<const uint8_
     ui.tick(t); t += 200; ui.tick(t); t += 200;
     settle(ui, t);
 }
-// A fact (note) row's protocol by its label (user, 2026-11-30): 0 every PD step (SOURCE, a QC label, OEM), 1 the hunt steps (Mi Turbo),
+// A fact (note) row's protocol by its label (user, 2026-11-30): 0 every PD step (SOURCE, a QC label, OEM, Mi Turbo: the auth is PD),
 // 2 SCP, 3 the VOOC family (SV cap, OPPO: these stub runs never see the OPPO SVID, so OPPO is the cable word); -1 not a fact.
 static int fact_protocol(const std::string& label) {
-    if (label == "SOURCE" || label == "OEM" || label == "QC4+" || label == "QC5" || label == "Moto" || label == "Samsung") return 0;
-    return label == "Mi Turbo" ? 1 : label == "SCP cap" ? 2 : label == "SV cap" || label == "OPPO" ? 3 : -1;
+    if (label == "SOURCE" || label == "OEM" || label == "QC4+" || label == "QC5" || label == "Moto" || label == "Samsung" || label == "Mi Turbo") return 0;
+    return label == "SCP cap" ? 2 : label == "SV cap" || label == "OPPO" ? 3 : -1;
 }
 static bool fact_owns(int p, const ct::Step& s) {
-    if (p == 1) return s.hunt;
     if (s.hunt) return false;
     if (p == 2) return s.algorithm == A::Scp;
     if (p == 3) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
@@ -7746,7 +7745,13 @@ static int check_fact_steps(Ui& ui, uint32_t& t, const std::string& label, std::
     const bool ok = exact(p);
     if (!ok) std::fprintf(stderr, "[fact-row] %s lists %zu steps, not its protocol's\n", label.c_str(), listed.size());
     CHECK_EQ(ok, true);
-    if (listed.empty()) {   // an empty Steps page: OK and the arrows are safe, nothing to raise
+    if (listed.empty()) {   // an empty Steps page: no cursor, so the strip leaves Up/Dn and OK blank; the keys are safe, nothing to raise
+        for (Button b : {Button::Ok, Button::Minus, Button::Plus}) {
+            char txt[24];
+            const unsigned n = label_text(txt, ui.labels().b[static_cast<int>(b)], 20);
+            if (n) std::fprintf(stderr, "[fact-row] %s: empty Steps strip reads %s\n", label.c_str(), txt);
+            CHECK_EQ(n, 0u);
+        }
         press(ui, Button::Ok, t); settle(ui, t); press(ui, Button::Plus, t); settle(ui, t); press(ui, Button::Minus, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 7);
         CHECK_EQ(ui.list_state().count, 0);
@@ -7808,7 +7813,8 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
             }
         }
         const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" :
-                           label == "SV cap" ? "fact_svcap" : label == "OPPO" ? "fact_oppo" : label == "OEM" ? "fact_oem" : nullptr;
+                           label == "SV cap" ? "fact_svcap" : label == "OPPO" ? "fact_oppo" : label == "OEM" ? "fact_oem" :
+                           label == "Mi Turbo" ? "fact_mi" : nullptr;
         if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s", tag, shot); dump_panel(nm); }
         press(ui, Button::Back, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 6);
@@ -7897,6 +7903,30 @@ static void test_a_fact_row_opens_its_protocols_steps_or_none() {
     stub_cards_reset();
 }
 
+// Mi Turbo (the Xiaomi auth, no Xiaomi unit run) is a PD note: its Steps page lists every PD step (user, 2026-11-30). The row shows
+// only on a run without the Xiaomi unit, here UFCS alone, so the page opens empty and its strip leaves OK and Up/Dn blank.
+static void test_mi_turbo_fact_lists_the_pd_steps() {
+    static constexpr uint8_t kUfcsOnly[] = {uint8_t(ct::Unit::Ufcs)};
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        six_pdo_fixture(); g_stub.vdm.xiaomi = true; g_stub.sink.xiaomi_authed = true;
+        g_stub.mi_svid = g_stub.mi_authed = true;   // a unit boundary's attach keeps the auth (ui_stubs unit_attach)
+        Ui ui; uint32_t t = 1050;
+        open(ui); ui.set_rotation(rot, t); settle(ui, t);
+        CHECK_EQ(ui.charger_test_set_units(kUfcsOnly), true); review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        for (t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        ui.tick(t); t += 200; ui.tick(t); t += 200;
+        settle(ui, t);
+        char tag[32]; std::snprintf(tag, sizeof tag, "miturbo_rot%u", unsigned(rot));
+        const auto opened = per_row_walk(ui, t, tag);
+        const bool mi = std::find(opened.begin(), opened.end(), "fact:Mi Turbo") != opened.end();
+        if (!mi) std::fprintf(stderr, "[fact-row] %s: no Mi Turbo row opened\n", tag);
+        CHECK_EQ(mi, true);
+    }
+    stub_cards_reset();
+}
+
 int main() {
     overlap_enable();
     test_hidden_legacy_units_leave_the_tests_step();
@@ -7916,6 +7946,7 @@ int main() {
     test_results_and_cursor_outlive_the_page();
     test_every_results_row_opens_only_its_own_steps();
     test_a_fact_row_opens_its_protocols_steps_or_none();
+    test_mi_turbo_fact_lists_the_pd_steps();
     test_resume_goes_on_while_another_page_shows();
     test_ra_guard_refuses_a_cable();
     test_refuse_stage_wording_and_skip_spoof_keeps_the_pick();

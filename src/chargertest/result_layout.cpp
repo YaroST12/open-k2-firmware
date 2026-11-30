@@ -933,8 +933,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
     auto mi_auth_row = [](Sink& s, const OemNotes& o, bool& shown) {
         if (!o.mi_auth || shown) return;
         shown = true;
-        s.begin(CompactKind::Fact, K2_P("Mi Turbo"), Tone::Pass, A::Count);
-        s.fact(FactOf::Xiaomi);
+        s.begin(CompactKind::Fact, K2_P("Mi Turbo"), Tone::Pass, A::Count);   // FactOf::Pd
         s.word(K2_P("auth ok"), Tone::Dim);
     };
     bool facts_done = false, vooc_done = false, pd_chips = false;
@@ -1057,7 +1056,6 @@ namespace {
 static_assert(unsigned(Tone::Noted) < 8, "a fact row packs its label Tone in 3 bits");
 bool fact_has(FactOf f, const ct::Step& s) {
     switch (f) {
-    case FactOf::Xiaomi: return s.hunt;
     case FactOf::Scp: return !s.hunt && !ct::is_sweep(s) && s.algorithm == A::Scp;
     case FactOf::Vooc: return !s.hunt && oem_watts::in_family(oem_watts::Family::Vooc, s.algorithm);
     default: return !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;

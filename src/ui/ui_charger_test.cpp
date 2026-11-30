@@ -3630,7 +3630,7 @@ Strip ChargerTestPage::labels() const {
                : (s_.card_no_ != 0 ? sl::StepsShare : sl::Steps);
             break;
         case Stage::Changes: ok = sl::View; break;
-        case Stage::Steps: ok = sl::View; break;
+        case Stage::Steps: ok = row_count() ? sl::View : sl::None; break;   // an empty list has no cursor
         case Stage::Resume: ok = sl::Resume; break;
         case Stage::Running: ok = sl::View; break;
         default: break;   // Identity / Ask are retired
@@ -3639,7 +3639,7 @@ Strip ChargerTestPage::labels() const {
     Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
     if (s_.stage_ != Stage::Running && s_.stage_ != Stage::Results) l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
     if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Waiting ||
-        s_.stage_ == Stage::Running) {   // nothing to move the cursor over
+        s_.stage_ == Stage::Running || (s_.stage_ == Stage::Steps && row_count() == 0)) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;
         l[Button::Plus] = sl::None;
     }
