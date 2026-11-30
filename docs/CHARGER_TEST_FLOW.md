@@ -165,8 +165,10 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   0x82 polls like a phone and walks a 4-rung 0x86 ladder (100 mA per count: 0x00F 1.5 A, 0x028 4.0 A, 0x03F 6.3 A,
   0x06D 10.9 A), the first escape on the 12th poll (0.52 s) and one every 6 polls (0.26 s) after it, so all four are asked within about 1.0 s of the ramp end
   (06D about 2.6 s after the wake, its kept polls done by 2.8 s), before a no-load adapter's stop at about 3.3 s (`svooc::kProbeEscGapPolls`). The **measured ceiling** is the highest 0x86 word the adapter kept the session going under, shown in the
-  Results tab as `SV cap` ("<=11.1V, 10.9A 121W claimed": the highest VBUS the trigger saw, the claimed ask and the
-  claimed power, VBUS x ask in whole watts; the watts need both numbers). It is the K2's own ask that the charger did not
+  Results tab as `SV cap` ("<=11.1V 10.9A 121W": the highest VBUS the trigger saw, the claimed ask and the
+  claimed power, VBUS x ask in whole watts; the watts need both numbers; `svooc_ceiling::format_row`, two grid lines at most). The
+  shell and the web read the full words (`format_cap`: "<=11.1V, 10.9A 121W claimed", with the stop time and the abort cause;
+  user 2026-11-30, tiers QR < K2 < web). It is the K2's own ask that the charger did not
   abort, read from the protocol;
   it is **not a drawn current** and the watts are not a drawn power, and the K2 never loads the charger (the trigger's 50 mA guard and 12 V abort stay).
   Modes: `off` (Light, Medium), `on` (Deep; the trigger's start guards must pass), `usb-a` (accepted and run as `on`: the charger test
@@ -175,9 +177,10 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   for an empty other port). The stage starts only once D+/D- are free
   (`svooc_trig::lines_free()`): the family session's release holds them at 0 V for 500 ms first. An adapter that talked
   and then sent no edge for `kQuietMs` (500 ms) ended the session (every no-load session so far, ~3.3 s after the wake):
-  the stage stops the trigger and reads `stopped` ("stopped at 3.3s, <=11.0V, 10.9A 120W claimed"), a normal outcome. A
+  the stage stops the trigger and reads `stopped` (web "stopped at 3.3s, <=11.0V, 10.9A 120W claimed", K2 "<=11.0V 10.9A 120W"), a normal outcome. A
   refusal, a missing adapter answer or an abort ends the stage with its reason; the ceiling stays what had been accepted before.
-  An abort reads "aborted: <cause>, ..." ("aborted: sink, <=8.0V, none claimed": no ask, no watts); when the run's own guard (inline,
+  An abort reads "aborted: <cause>, ..." on the web ("aborted: sink, <=8.0V, none claimed": no ask, no watts) and
+  "<=8.0V none aborted" on the K2 (the cause is the web's); when the run's own guard (inline,
   monitor) stopped the trigger, the recorded cause is that guard's, not the trigger's "stopped". While the trigger runs
   (exit watch included) the Link counts the adapter's VBUS ramp as the K2's own (`own_contract`), so the PD-silent session's
   missing contract is not read as a foreign rise (hardware 2026-11-15: the Rise latch, retired since, took the Rd off and the brick
@@ -199,8 +202,8 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   re-attach of a `vooc_unit` swaps it in, and the run's own choice is restored for the next unit). The OPPO SOP' AUTH
   challenge (0x22D9A11F) stays unanswered and is only counted (`emk_spoof::oppo_auth()`, a saturating counter; the run
   takes deltas). Results keeps the VOOC row's verdict (ident reply = pass, frames without an ident = fail, silence = skip) and
-  adds an `OPPO` fact row ("cable presented, auth unanswered (N), <=11.0V, 10.9A 120W claimed"; the stop at about 3.3 s is a
-  fact). Results, the shell (`charger-svooc-cap`: `oppo`, `oppo_auth`) and the summary carry it; the card payload is full
+  adds an `OPPO` fact row ("no auth"; the shell's `oppo.text` keeps "cable presented, auth unanswered (N), <=11.0V, 10.9A 120W
+  claimed"; the stop at about 3.3 s is a fact). Results, the shell (`charger-svooc-cap`: `oppo`, `oppo_auth`) and the summary carry it; the card payload is full
   and does not. Not verified on hardware.
 - **AFC, FCP, SCP:** an unacknowledged first exchange (`Unsupported`) skips the unit's other rows.
 - **SCP, setpoint acked but VBUS flat:** the row fails "acked, no change" (`fc::Fail::NoChange`) `fc::kScpNoChangeMs` (2 s) after the
@@ -544,10 +547,15 @@ the pick that was made.
    steps (never QC2B, QC3, QC3B, QC3+ or UFCS), each legacy unit its own, `Xiaomi` its hunt steps; of the VOOC level rows
    `VOOC` lists its lead unit (the detection chip it draws) and `SVOOC` the other family units (SVOOC, SVOOC65), so every step
    sits on exactly one row. Each has its grid line as the header. A folded row (`No reply`, `Skipped`, `No D+/D-`,
-   `No offer`) lists the units it names, without a header. A fact row, also without a header, lists the steps of the protocol it
+   `No offer`) lists the units it names, without a header. A fact row, under its own grid lines (at most two: every fact's words
+   fit two lines in all four rotations, user 2026-11-30; a second line carries no label, as on the grid), lists the steps of the protocol it
    is about (`result_layout::FactOf`, user 2026-11-30): `SV cap` and the `OPPO` cable word the VOOC family (VOOC, SVOOC, SVOOC65),
    `SCP cap` the SCP steps, a note read from PD data (`SOURCE rebalanced`, the QC label, `OEM <vendor>`, `OPPO SVID 0x22D9`,
    `Mi Turbo auth ok`) every PD step. A protocol that ran no step opens an empty Steps page (no cursor: Up/Dn and OK blank).
+   The K2 fact words are short (units with no space, quantities one space apart): the QC label carries its values alone
+   (`QC4+ 3.3-21V 6.35A`, `QC5 20V 5A`, `Moto TurboPower 3.3-21V 6.35A`), `OPPO SVID 0x22D9`, `SV cap <=11.0V 10.9A 120W`; "via PPS",
+   "Qualcomm VID", "discovery only", the stop time, the abort cause and "claimed" are the web's (k2report `qcWhy`, `OPPO_NOTE`;
+   the dashboard's `svoocLines`; a Deep card's `SVOOC ceiling` section).
 2. **Spoof cable** (stage 2). The shared cable-identity list (below); OK on a row picks it and goes to Review.
 3. **Review** (stage 4). The kv rows `Tests`, `Depth`, `Spoof` (the short identity name plus its
    rating, plain `Off` when the pick is Off — a START with Off disarms whatever is armed), `Peak` and `Power`, then the START ticket (the other-port reminder is its hint). The first OK on

@@ -2866,7 +2866,7 @@ var K2Proto = (function () {
   // CMD 0x59 (k2_remote.charger_svooc_cap): the SuperVOOC ceiling stage of the next run (Medium and Deep) and the latest run's
   // VOOC-family readout. Reply [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident, oppo_cable, oppo_auth(2)]; an older reply stops after the
   // word (6 bytes) or stop_ms (10): the missing fields read null. word = the highest 0x86 ask the adapter went on under, 100 mA
-  // per count: what the K2 claimed, never a drawn current. text = the Results "SV cap" row (svooc_ceiling::format_cap).
+  // per count: what the K2 claimed, never a drawn current. text = svooc_ceiling::format_cap's full words (the K2's "SV cap" row is format_row: no stop time, cause or "claimed").
   var SVOOC_CAP_MODES = ["off", "on", "usb-a"];
   var SVOOC_CAP_ENDS = ["not run", "refused", "no adapter", "aborted", "cap", "judged", "cancelled", "stopped"];
   var SVOOC_ABORT_WORDS = ["", "over 12V", "current", "off-script", "host gone", "no monitor", "sink", "PD", "edge storm",

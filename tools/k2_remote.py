@@ -2299,7 +2299,7 @@ def charger_svooc_cap(link, mode=None):
     run's result. Reply [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2), ident] (vmax/stop and then ident appended
     2026-11-15; an older reply reads the missing ones as None). Setting the mode changes nothing on the wire; the stage runs only
     in a Deep run, after a detected VOOC-family pass, and never loads the charger (the 50 mA guard stays). "text" is the
-    Results row's words (svooc_ceiling::format_cap); "ident" the VOOC family's ident command the detection row heard (0 = none).
+    ceiling's full words (svooc_ceiling::format_cap; the K2 row is shorter); "ident" the VOOC family's ident command the detection row heard (0 = none).
     The OPPO test (2026-11-29, Medium and Deep): [.., oppo_cable, oppo_auth(2)] appended, "oppo" = {"cable", "auth", "text"}:
     the VOOC family's units wore the OnePlus cable and the SOP' challenges it left unanswered (None on an older reply)."""
     payload = b"" if mode is None else bytes([SVOOC_CAP_MODES.index(mode)])
@@ -2347,7 +2347,7 @@ def svooc_claim(word, vmax_mv=0):
 
 
 def svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word=""):
-    """The ceiling stage's words as the K2's Results row shows them (svooc_ceiling::format_cap, tenths rounded)."""
+    """The ceiling stage's full words (svooc_ceiling::format_cap, tenths rounded); the K2's Results row is the short format_row."""
     if end in ("refused", "no adapter"):
         return end
     if end == "not run":
