@@ -239,8 +239,8 @@ static void test_ring_flag_and_busy_skip() {
 }
 
 // HW 2026-11-30: an fc reset with no source (VBUS 0) started the 5 V release, which went Unsafe and held the ports for good: START
-// and pd attach refused, so a passive K2 never put Rd back for the next charger. VBUS dark ends it; an explicit fc reset rearms
-// a stuck Unsafe one.
+// and pd attach refused, so a passive K2 never put Rd back for the next charger. VBUS dark ends it, 15 s with no reading ends
+// it, and an explicit fc reset ends a stuck Unsafe one.
 static void test_fc_release_ends_without_source() {
     Ui &ui = fresh_ui();
     uint32_t t = 30000;
@@ -252,17 +252,36 @@ static void test_fc_release_ends_without_source() {
     for (int i = 0; i < 120; i++) ui.tick(t += 100);   // 12 s at 0 V: past the 8 s window and the dark one
     CHECK_EQ(ui.ports_busy(), false);
     CHECK_EQ(ui.busy_reason() == nullptr, true);
-    // VBUS stuck high: Unsafe holds; an explicit fc reset measures again, and 5 V then verifies it
+    // VBUS stuck high: Unsafe holds; an explicit fc reset ends it at once, whatever VBUS reads, and nothing restarts it
     g_stub.pm.vbus_mv = 12000;
     ui.stop_fc(t += 100);
     for (int i = 0; i < 100; i++) ui.tick(t += 100);
     CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Unsafe));
     ui.reset_fc(t += 100);
+    CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Idle));
+    CHECK_EQ(ui.ports_busy(), false);
+    CHECK_EQ(ui.busy_reason() == nullptr, true);
+    for (int i = 0; i < 100; i++) ui.tick(t += 100);
+    CHECK_EQ(ui.ports_busy(), false);
+    // a reset on a running (Releasing) release keeps it running
+    ui.stop_fc(t += 100);
+    ui.tick(t += 10);
+    ui.reset_fc(t += 100);
     CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Releasing));
     g_stub.pm.vbus_mv = 5000;
     for (int i = 0; i < 10; i++) ui.tick(t += 100);
     CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Safe));
+    // no power monitor: no reading at all, the release ends after 15 s and gives the ports back
+    g_stub.pm_online = false;
+    ui.stop_fc(t += 100);
+    ui.tick(t += 10);
+    for (int i = 0; i < 140; i++) ui.tick(t += 100);   // 14 s: Unsafe, still busy
+    CHECK_EQ(int(ui.fc_release().state()), int(trig::Release::State::Unsafe));
+    CHECK_EQ(ui.ports_busy(), true);
+    for (int i = 0; i < 20; i++) ui.tick(t += 100);
     CHECK_EQ(ui.ports_busy(), false);
+    CHECK_EQ(ui.busy_reason() == nullptr, true);
+    g_stub.pm_online = true;
     ui.goto_page(uint8_t(Page::Home), t += 100);
 }
 

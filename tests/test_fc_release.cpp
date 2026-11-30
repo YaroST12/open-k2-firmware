@@ -37,6 +37,7 @@ int main() {
         CHECK_EQ(r.busy(), true);
         run(r, trig::Release::kDarkMs - 1, 20000, 0);
         CHECK_EQ(int(r.state()), int(State::Idle));
+        CHECK_EQ(int(r.end()), int(trig::Release::End::NoSource));
         CHECK_EQ(r.busy(), false);
     }
     {   // Unsafe (VBUS stuck high), then the charger is unplugged: VBUS dark ends it
@@ -63,11 +64,37 @@ int main() {
         run(r, 0, 9000, 3270);
         CHECK_EQ(int(r.state()), int(State::Unsafe));
     }
-    {   // no power monitor (-1) is unknown, not dark: it stays Unsafe
+    {   // no power monitor (-1) is unknown, not dark: Unsafe at 8 s, then ended (timeout) after 15 s with no reading
         trig::Release r;
         r.start(0);
-        run(r, 0, 20000, -1);
+        run(r, 0, 9000, -1);
         CHECK_EQ(int(r.state()), int(State::Unsafe));
+        run(r, 9000, trig::Release::kBlindMs - 1, -1);
+        CHECK_EQ(r.busy(), true);
+        run(r, trig::Release::kBlindMs - 1, trig::Release::kBlindMs + 1, -1);
+        CHECK_EQ(int(r.state()), int(State::Idle));
+        CHECK_EQ(int(r.end()), int(trig::Release::End::Timeout));
+    }
+    {   // the monitor drops out late in an Unsafe release: the 15 s count from the first -1, not from start
+        trig::Release r;
+        r.start(0);
+        run(r, 0, 20000, 12000);
+        CHECK_EQ(int(r.state()), int(State::Unsafe));
+        run(r, 20000, 20000 + trig::Release::kBlindMs - 1, -1);
+        CHECK_EQ(r.busy(), true);
+        run(r, 20000 + trig::Release::kBlindMs - 1, 20000 + trig::Release::kBlindMs + 1, -1);
+        CHECK_EQ(int(r.end()), int(trig::Release::End::Timeout));
+        CHECK_EQ(r.busy(), false);
+    }
+    {   // a reading in between starts the blind count over; dark (0 mV) is its own, shorter exit
+        trig::Release r;
+        r.start(0);
+        run(r, 0, 10000, -1);
+        run(r, 10000, 10100, 12000);
+        run(r, 10100, 10100 + trig::Release::kBlindMs - 1, -1);
+        CHECK_EQ(r.busy(), true);
+        run(r, 25099, 25099 + trig::Release::kDarkMs + 1, 0);
+        CHECK_EQ(int(r.end()), int(trig::Release::End::NoSource));
     }
     {   // a polling gap breaks the dark streak (as it does the stable streak)
         trig::Release r;
@@ -87,23 +114,24 @@ int main() {
         run(r, 7000, 8001, 12000);
         CHECK_EQ(int(r.state()), int(State::Unsafe));
     }
-    {   // rearm (an explicit fc reset): Unsafe measures again from now; Releasing keeps its deadline
+    {   // reset (an explicit fc reset): Unsafe ends at once whatever VBUS reads; Releasing keeps its deadline
         trig::Release r;
         r.start(0);
         run(r, 0, 8001, 12000);
         CHECK_EQ(int(r.state()), int(State::Unsafe));
-        r.rearm(8001);
-        CHECK_EQ(int(r.state()), int(State::Releasing));
-        run(r, 8001, 8700, 5000);
-        CHECK_EQ(int(r.state()), int(State::Safe));
+        r.reset(8001);
+        CHECK_EQ(int(r.state()), int(State::Idle));
+        CHECK_EQ(int(r.end()), int(trig::Release::End::Reset));
+        run(r, 8001, 30000, 12000);
+        CHECK_EQ(int(r.state()), int(State::Idle));   // nothing restarts it
         trig::Release q;
         q.start(0);
         run(q, 0, 7000, 12000);
-        q.rearm(7000);
+        q.reset(7000);
         run(q, 7000, 8001, 12000);
         CHECK_EQ(int(q.state()), int(State::Unsafe));
         trig::Release i;
-        i.rearm(100);   // idle: a plain start
+        i.reset(100);   // idle: a plain start
         CHECK_EQ(int(i.state()), int(State::Releasing));
     }
     {   // engines still busy at 5 V: not verified, and 5 V is not dark either
