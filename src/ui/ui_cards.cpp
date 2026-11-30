@@ -1031,6 +1031,7 @@ bool CardsPage::fill_rows() {
     if (mode_ != Mode::List) return false;
     static_assert(sizeof(steps_) >= std::size_t(rc::kMaxCards) * kRowBytes, "the row records fit the open card's steps");
     std::memset(spec_w(), 0, std::size_t(n_) * kRowBytes);
+    for (int i = 0; i < n_; ++i) row_rec(i)[0] = row_rec(i)[1] = std::uint8_t(kit::Verdict::None);   // never ran, until a visit says so
     steps_n_ = 0;   // steps_ is the rows' now: the open card reads its steps again
     compact_line_n_ = 0;
     spec_no_ = 0;
