@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // "Who's attached" on the real hardware: runs the pure plan of k2/pd/pd_survey.hpp. A Refresh on the Connection page starts it,
 // and so does the attach's auto read (pd::AutoRead: once per attach, only on a contract the K2 sent the Request for, never inline
-// and never beside a tool); nothing else asks. The main loop polls it and it hands each action to its sender:
+// and never beside a tool; re-armed once by the K2's own Hard Reset, on_link_reset); nothing else asks. The main loop polls it
+// and it hands each action to its sender:
 //   Caps   the Refresh's own Get_Source_Cap (core/rescan.cpp, already asked by the page): Got when a Source_Capabilities came back;
 //          the auto read sends none (the caps the contract came with are Got)
 //   Wire   fusb302::survey_wire_start: Discover Identity / SVIDs / Modes, Get_Source_Cap_Extended, Get_Manufacturer_Info (the

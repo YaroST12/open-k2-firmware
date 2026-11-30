@@ -102,7 +102,7 @@ private:
 };
 
 // Whether the attach's auto read starts, and when it stops: pure, one decision per main-loop tick (core/survey.cpp feeds it the
-// live facts). Rules: once per attach (spent at the start, so an abort never reruns); only on a contract the K2 sent the Request
+// live facts). Rules: once per attach, or once more after rearm (spent at the start, so an abort never reruns); only on a contract the K2 sent the Request
 // for; never inline and never beside a tool (block != None), and an attach that met a block at its first Ready stays spent
 // even when the block clears later; a manual Refresh spends it too. A read that was cut by the link going away blocks the
 // auto read of an attach that follows within kAutoLostMs: a charger that Hard Resets on a question must not loop.
