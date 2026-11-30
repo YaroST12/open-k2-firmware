@@ -1340,14 +1340,24 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
          .put(" v").put_u32((rev >> 20) & 0xFu).put_char('.').put_u32((rev >> 16) & 0xFu);
     }
 
-    // Sink_Capabilities_Extended (SKEDB): SPR/EPR operational/max PDP and sink modes.
-    if (iq_ok && iq.sink_ext_len >= 21) {
+    // Dual-role: the port toggled before the attach, or as the source it answered Get_Sink_Cap (pd::kIdDrp*).
+    const pd::IdStatus &ids = fusb302::identify_status();
+    if (id_cur && ids.dual_role) R.add("Role", kText).put(K2_P("Dual-role"));
+
+    // Sink_Capabilities_Extended (SKEDB): from inline interrogation, else from Identify of the device alone.
+    const uint8_t *skx = nullptr;
+    std::size_t skn = 0;
+    if (iq_ok && iq.sink_ext_len) { skx = iq.sink_ext.data(); skn = iq.sink_ext_len; }
+    else if (id_cur && ids.sink_ext_len) { skx = ids.sink_ext.data(); skn = ids.sink_ext_len; }
+
+    // SPR/EPR operational/max PDP and sink modes.
+    if (skn >= 21) {
         StrBuf<28> &v = R.add("PDP", kText);
-        const uint8_t spr_min = iq.sink_ext[18];
-        const uint8_t spr_op = iq.sink_ext[19];
-        const uint8_t spr_max = iq.sink_ext[20];
-        const uint8_t epr_max = iq.sink_ext_len >= 24 ? iq.sink_ext[23] : 0;
-        const uint8_t modes = iq.sink_ext[17];
+        const uint8_t spr_min = skx[18];
+        const uint8_t spr_op = skx[19];
+        const uint8_t spr_max = skx[20];
+        const uint8_t epr_max = skn >= 24 ? skx[23] : 0;
+        const uint8_t modes = skx[17];
         if (spr_max) {
             if (spr_op && spr_op != spr_max && !epr_max)
                 v.put("SPR ").put_u32(spr_op).put_char('/').put_u32(spr_max).put_char('W');
@@ -1370,13 +1380,13 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     }
 
     // SKEDB Sink details: FW/HW versions, power source flags, battery count, and load step.
-    if (iq_ok && iq.sink_ext_len >= 18) {
+    if (skn >= 18) {
         StrBuf<28> sv;
-        const uint8_t fw = iq.sink_ext[8];
-        const uint8_t hw = iq.sink_ext[9];
-        const uint8_t load_step = iq.sink_ext[11] & 3u;
-        const uint8_t batt_info = iq.sink_ext[16];
-        const uint8_t modes = iq.sink_ext[17];
+        const uint8_t fw = skx[8];
+        const uint8_t hw = skx[9];
+        const uint8_t load_step = skx[11] & 3u;
+        const uint8_t batt_info = skx[16];
+        const uint8_t modes = skx[17];
         if (fw || hw) sv.put("FW").put_u32(fw).put(" HW").put_u32(hw);
         if (modes & 0x02) put_tag(sv, "VBUS");
         if (modes & 0x04) put_tag(sv, "AC");
@@ -2887,6 +2897,8 @@ void ConnectionPage::update(uint32_t now_ms) {
             const pd::Identity &iid = fusb302::identify_identity();
             const pd::ExtInfo &iext = fusb302::identify_ext();
             dev_sig = mix_u32(dev_sig, idst.revision);
+            dev_sig = mix_u32(dev_sig, uint32_t(idst.dual_role) | uint32_t(idst.sink_ext_len) << 8);
+            for (std::size_t i = 0; i < std::min<std::size_t>(idst.sink_ext_len, idst.sink_ext.size()); i++) dev_sig = mix_u32(dev_sig, idst.sink_ext[i]);
             dev_sig = mix_u32(dev_sig, uint32_t(iid.valid) | uint32_t(iid.vid) << 8 | uint32_t(iid.pid) << 16);
             if (iid.valid && !iid.vendor.empty()) dev_sig = pg::mix_cstr(dev_sig, iid.vendor.c_str());
             dev_sig = mix_bat_mfr(dev_sig, iext.battery, iext.battery_status, iext.mfr);

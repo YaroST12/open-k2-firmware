@@ -2903,8 +2903,19 @@ static void test_active_pd_commands() {
     run(f, request(0x40, 12, {1}), r);
     check_header(r, 0x40, 12, Status::BadArg, 1);
     check_bytes(r, kRspHeader, {static_cast<uint8_t>(k2::pd::Err::Inline)});
-    run(f, request(0x40, 13, {3}), r);
-    check_header(r, 0x40, 13, Status::BadArg, 0);   // op > 2 is refused before the backend: no payload
+    run(f, request(0x40, 13, {4}), r);
+    check_header(r, 0x40, 13, Status::BadArg, 0);   // op > 3 is refused before the backend: no payload
+    // op 3: the second status part (full masks, dual-role reasons, Sink_Capabilities_Extended); never starts anything
+    f.id_result.status = Status::Ok; f.id_result.err = 0;
+    f.id_result.progress.ok_full = 0x0438; f.id_result.progress.skipped_full = 0x0007; f.id_result.progress.dual_role = 3;
+    f.id_result.progress.sink_ext_len = 3; f.id_result.progress.sink_ext[0] = 0x16; f.id_result.progress.sink_ext[2] = 0x60;
+    run(f, request(0x40, 15, {3}), r);
+    check_header(r, 0x40, 15, Status::Ok, 9);
+    CHECK_EQ(f.id_op, 0);
+    check_bytes(r, kRspHeader, {0x38, 0x04, 0x07, 0x00, 3, 3, 0x16, 0x00, 0x60});
+    f.id_result.progress.sink_ext_len = 24;
+    run(f, request(0x40, 16, {3}), r);
+    check_header(r, 0x40, 16, Status::Ok, 30);
     run(f, request(0x40, 14, {}), r);
     check_header(r, 0x40, 14, Status::BadLength, 0);
     // PD_REREAD: [op (0 status, 1 start + mask, 2 abort), mask] -> state step mask ok skipped pdos_before pdos_last caps_rx flags

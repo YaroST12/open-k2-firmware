@@ -498,6 +498,26 @@ static void test_from_identify() {
     CHECK_EQ(t.pdos[2], 0xC0DC323Cu);
     CHECK_EQ(t.has_request() ? 1 : 0, 0);
     CHECK_EQ(t.name[0], 0);   // the library names it
+    CHECK_EQ(int(t.sink_ext_len), 0);   // no Get_Sink_Cap_Extended answer: no block
+    {   // the bank's Sink_Capabilities_Extended (Identify alone) is kept raw and survives a save and load
+        pd::IdStatus sx = st;
+        sx.sink_ext_len = 24;
+        sx.sink_ext = pd::make_skedb();
+        Twin tx;
+        CHECK_EQ(from_identify(id, sx, 2, tx) ? 1 : 0, 1);
+        CHECK_EQ(int(tx.sink_ext_len), 24);
+        CHECK_EQ(int(tx.sink_ext[20]), 33);
+        tx.name = {'B', 'A', 'N', 'K'};   // the library names a learned twin before it saves it
+        std::array<std::uint8_t, kMaxFileBytes> b{};
+        const std::size_t n = encode(tx, 3, b);
+        CHECK_EQ(n != 0 ? 1 : 0, 1);
+        std::uint8_t seq = 0;
+        Twin u;
+        CHECK_EQ(int(decode({b.data(), n}, seq, u)), int(Dec::Ok));
+        CHECK_EQ(int(u.sink_ext_len), 24);
+        CHECK_EQ(int(u.sink_ext[20]), 33);
+        CHECK_EQ(int(u.method), int(Method::Alone));
+    }
     // a run that did not finish or learned no sink PDOs is not a twin
     pd::IdStatus part = st;
     part.state = pd::IdState::Aborted;

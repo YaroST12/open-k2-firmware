@@ -650,6 +650,7 @@ constexpr size_t kReqHeader = 5;
 constexpr size_t kRspHeader = 6;
 constexpr size_t kMaxReqPayload = kFrameSize - kReqHeader;   // 59
 constexpr size_t kMaxRspPayload = kFrameSize - kRspHeader;   // 58
+inline constexpr uint8_t kIdentifyOpExt = 3;   // IdentifyDevice op: the second status part (IdentifyProgress)
 constexpr uint8_t kProtoVersion = 1;
 constexpr size_t kPingGitLen = 24;   // NUL padded; fits "<7-char hash>-dirty" and a tag-describe string
 
@@ -683,7 +684,8 @@ enum class Cmd : uint8_t {
     Settings = 0x38,    // every K2 Settings row: read all / write one by id (k2/ui/settings_wire.hpp), see the 0x38 block
     // Active PD (wave 2C). Every one of them is refused inline; a request above 5 V needs the
     // confirm flag (Status::NeedConfirm without it). Ids 0x31/0x32 belong to DebugFault/Fc.
-    IdentifyDevice = 0x40,  // [op] 0 status, 1 start, 2 start (same as 1; the inline refusal has no confirm) -> IdentifySnapshot
+    IdentifyDevice = 0x40,  // [op] 0 status, 1 start, 2 start (same as 1; the inline refusal has no confirm) -> IdentifySnapshot;
+                            // 3 status, second part: [ok_mask u16, skipped_mask u16, dual_role, sink_ext_len, sink_ext bytes]
     PdRequest = 0x41,       // [pos, flags (bit0 confirm, bit1 over-load lab-only), mv u16, ma u16] -> [pd::Err] or, for a Busy refusal, [pd::Err::Busy, pd::BusyWhy]
     PdReset = 0x42,         // optional [flags]: bit0 confirm, bit1 inline lab-only (kPdFlagResetInline, needs bit0; refused while a charger test runs) -> [pd::Err]
     PdTriggerStatus = 0x43, // -> PdTriggerSnapshot
@@ -1595,7 +1597,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::Settings, ShellKind::Ops, shell_ops(setwire::kOpWrite)},
     {Cmd::ChargerTest, ShellKind::ChargerTest}, {Cmd::Fc, ShellKind::Fc},
     {Cmd::CableR, ShellKind::Ops, shell_ops(kCableReset, kCablePassive, kCableKelvin)},
-    {Cmd::IdentifyDevice, ShellKind::Ops, ~uint32_t{1}}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
+    {Cmd::IdentifyDevice, ShellKind::Ops, ~(uint32_t{1} | uint32_t{1} << kIdentifyOpExt)}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::AppleRead, ShellKind::Ops, ~uint32_t{1}}, {Cmd::OppoProbe, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
@@ -1656,6 +1658,11 @@ struct IdentifyProgress {
     uint8_t state = 0, step = 0, ok_mask = 0, skipped_mask = 0, retries = 0, num_sink_pdos = 0;
     std::array<uint32_t, kMaxSinkPdos> sink_pdos{};
     uint32_t revision = 0;
+    // Op 3 (the first part's 38 B plus these would overflow kMaxRspPayload): the full step masks (bits past 7), the
+    // dual-role reasons (pd::kIdDrp*) and the Sink_Capabilities_Extended block.
+    uint16_t ok_full = 0, skipped_full = 0;
+    uint8_t dual_role = 0, sink_ext_len = 0;
+    std::array<uint8_t, 24> sink_ext{};
 };
 struct IdentifyResult { Status status = Status::Ok; uint8_t err = 0; IdentifyProgress progress{}; };   // err: pd::Err of a refusal, sent as the one-byte payload
 constexpr uint8_t kRereadMaxMask = 31;   // five steps (pd::kRereadMaskAll)
@@ -1745,6 +1752,7 @@ size_t encode_fs_check(std::span<uint8_t> out, const FsCheckInfo &c);
 size_t encode_fs_scrub(std::span<uint8_t> out, const FsScrubInfo &s);
 size_t encode_power(std::span<uint8_t> out, const PowerSnapshot &s);
 size_t encode_identify_progress(std::span<uint8_t> out, const IdentifyProgress &p);
+size_t encode_identify_ext(std::span<uint8_t> out, const IdentifyProgress &p);
 size_t encode_reread(std::span<uint8_t> out, const RereadInfo &i);
 size_t encode_apple_read(std::span<uint8_t> out, const AppleReadInfo &i, uint8_t part);   // part 0 header, 1..6 one field each
 #if K2_OPPO_PROBE
@@ -2353,10 +2361,11 @@ template <Backend B>
     switch (cmd) {
     case Cmd::IdentifyDevice: {
         if (p.size() != 1) return reply_bad_len(f);
-        if (p[0] > 2) return reply_bad_arg(f);
-        const IdentifyResult res = backend.identify_device(p[0]);
+        if (p[0] > kIdentifyOpExt) return reply_bad_arg(f);
+        const bool ext = p[0] == kIdentifyOpExt;
+        const IdentifyResult res = backend.identify_device(ext ? uint8_t{0} : p[0]);
         if (res.status != Status::Ok) return reply_byte(f, res.status, res.err);
-        return reply_ok(f, encode_identify_progress(f.span(), res.progress));
+        return reply_ok(f, ext ? encode_identify_ext(f.span(), res.progress) : encode_identify_progress(f.span(), res.progress));
     }
     case Cmd::PdReread: {
         const Status vst = validate_reread(p);

@@ -67,7 +67,7 @@ A twin is learned from one of three observations. The record keeps only what is 
 
 | Source | Command | When |
 | :--- | :--- | :--- |
-| Identify, device **alone** on the K2 | screen: Tools > Device twins > Learn row; shell `twin learn identify [dry] [name]`; host `k2_remote.py twin learn identify` | the device is attached to the K2 with no charger. Identify (`identify-device`, `pd::IdState`, `include/k2/pd/pd_identify.hpp`) asks it for identity, SVIDs, modes and its Sink_Capabilities. |
+| Identify, device **alone** on the K2 | screen: Tools > Device twins > Learn row; shell `twin learn identify [dry] [name]`; host `k2_remote.py twin learn identify` | the device is attached to the K2 with no charger. Identify (`identify-device`, `pd::IdState`, `include/k2/pd/pd_identify.hpp`) asks it for identity, SVIDs, modes, its Sink_Capabilities and (PD 3.x) its Sink_Capabilities_Extended, kept raw in the twin (record flag b4). |
 | A Request the K2 **sniffed** inline | shell `twin learn sniff [dry] [name]`; host `twin learn sniff` | a real charger and the real device, the K2 between them sending nothing. The sniffed Request (the contract the device really asked for) is stored next to the sink PDOs. |
 | The device **interrogated** inline | screen: the Learn row with a device inline (confirm first); shell `twin learn inline confirm [dry] [name]`; host `twin learn inline --confirm [--spoof TARGET] [--dry] [--name N]`, lab `pd interrogate --inline --confirm [--save]` | a real charger and the real device, the K2 between them. The K2 resets the link, asks the device as its source and resets it again (section 9). The twin gets the identity, SVIDs, modes, sink PDOs, the sniffed Request, the Revision and Sink_Capabilities_Extended. |
 

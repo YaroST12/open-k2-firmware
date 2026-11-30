@@ -371,6 +371,14 @@ void probe_set_modes(std::uint16_t m) {
     pins::cc2_switch.mode(reg::Mode((m >> 8) & 0xF));
 }
 
+bool g_drp_seen = false;   // the port toggled as a dual-role one since it was last empty or a steady Rp (set_wait_kind)
+
+// Starts Identify on the partner the K2 sinks from, with what marks it dual-role before it is asked anything.
+void ident_begin(std::uint32_t now) {
+    const pd::SourceCaps& c = g_engine.caps;
+    ident().start(c.valid ? c.spec_rev : 2, now, g_drp_seen, c.valid && c.num_pdos ? c.pdos[0].raw : 0);
+}
+
 }  // namespace
 
 void self_power_early(bootmode::Mode mode, bool warm) {
@@ -981,7 +989,7 @@ bool identify_start(bool confirmed) {
     g_ident_session = g_session.id();
     g_ident_result_valid = true;
     g_ident_alone_hold = false;
-    ident().start(g_engine.caps.valid ? g_engine.caps.spec_rev : 2, systick::millis());
+    ident_begin(systick::millis());
     g_ident_was_running = true;
     K2LOG("[ID] Identify started\n");
     return true;
@@ -1582,7 +1590,7 @@ void ident_service(std::uint32_t now2) {
             g_ident_session = g_session.id();
             g_ident_result_valid = true;
             g_ident_alone_hold = false;
-            ident().start(g_engine.caps.valid ? g_engine.caps.spec_rev : 2, now2);
+            ident_begin(now2);
             g_ident_was_running = true;
             K2LOG("[ID] alone: Ready contract after %u ms, Identify started\n", unsigned(g_ident_ready_at - g_ident_wait_at));
         } else if (now2 - g_ident_wait_at >= kIdentWaitTimeoutMs) {
@@ -1594,8 +1602,8 @@ void ident_service(std::uint32_t now2) {
         const pd::IdStatus& st = ident().status();
         g_ident_identity = g_engine.vdm.identity.valid ? g_engine.vdm.identity : g_engine.sink_vdm.identity;
         g_ident_ext = g_engine.ext;
-        K2LOG("[ID] result: state %d ok 0x%02X skipped 0x%02X retries %u why %d\n", int(st.state), unsigned(st.ok_mask),
-              unsigned(st.skipped_mask), unsigned(st.retries), int(st.why));
+        K2LOG("[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n", int(st.state), unsigned(st.ok_mask),
+              unsigned(st.skipped_mask), unsigned(st.retries), int(st.why), unsigned(st.dual_role), unsigned(st.sink_ext_len));
         if (g_ident_alone) alone_handback();
     }
     if (g_ident_owns_rd && !ident_running() && !g_ident_wait) {
@@ -1673,6 +1681,9 @@ void set_inline(bool on) {
 
 void set_wait_kind(raguard::WaitKind kind) {
     g_wait_kind = kind;
+    // The toggle outlives the attach (our Rd voids the trace: Unknown); an empty port or a steady Rp ends it.
+    if (kind == raguard::WaitKind::DualRolePort) g_drp_seen = true;
+    else if (kind == raguard::WaitKind::NoSource || kind == raguard::WaitKind::ChargerWaiting) g_drp_seen = false;
     ident_result_gate(systick::millis());
 }
 raguard::WaitKind wait_kind() { return g_wait_kind; }

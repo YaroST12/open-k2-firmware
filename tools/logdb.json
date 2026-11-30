@@ -866,6 +866,7 @@
   "869": "[SURVEY] link reset: auto read re-armed\n",
   "870": "[UI] fc release start vbus=%d\n",
   "871": "[UI] fc release rearmed vbus=%d\n",
-  "872": "[UI] fc release %s vbus=%d\n"
+  "872": "[UI] fc release %s vbus=%d\n",
+  "873": "[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n"
  }
 }

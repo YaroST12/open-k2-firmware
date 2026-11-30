@@ -924,7 +924,10 @@ var K2Proto = (function () {
                       155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                       158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)" };
   var ID_STATES = ["idle", "running", "done", "aborted"];
-  var ID_STEPS = ["identity", "svids", "modes", "sink-cap", "status", "revision", "done"];
+  // pd_identify.hpp IdStep: mask bit = index (sink-cap-ext is asked right after sink-cap).
+  var ID_STEPS = ["identity", "svids", "modes", "sink-cap", "status", "revision", "battery-cap", "battery-status", "mfr-info",
+                  "batt-mfr-info", "sink-cap-ext", "done"];
+  var ID_OP_EXT = 3, ID_DRP_WHY = [[1, "cc-toggle"], [2, "sink-pdo"], [4, "drp-bit"]];
   // Rotation pages 0..6; while a submenu is open GET_STATE.page is 7 + index into MENUS (include/k2/ui/ui_types.hpp).
   var PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"];
   var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec"];
@@ -1774,6 +1777,18 @@ var K2Proto = (function () {
     return { state: name(ID_STATES, p[0]), step: name(ID_STEPS, p[1]), answered: answered, no_answer: noAnswer,
              retries: p[4], revision: v.getUint32(6, true), sink_pdos: pdos };
   }
+  // IDENTIFY_DEVICE op 3: [ok_mask u16, skipped_mask u16, dual_role, sink_ext_len, sink_ext bytes] (k2_remote decode_identify_ext).
+  function decodeIdentifyExt(p) {
+    need(p, 6, "identify ext");
+    var v = dv(p), n = p[5];
+    need(p, 6 + n, "identify sink ext");
+    var ok = v.getUint16(0, true), sk = v.getUint16(2, true), drp = p[4], answered = [], noAnswer = [];
+    for (var i = 0; i < ID_STEPS.length - 1; i++) { if (ok & (1 << i)) answered.push(ID_STEPS[i]); if (sk & (1 << i)) noAnswer.push(ID_STEPS[i]); }
+    var hex = Array.prototype.map.call(p.subarray(6, 6 + n), function (x) { return (x + 0x100).toString(16).slice(1); }).join("");
+    return { answered: answered, no_answer: noAnswer, dual_role: drp !== 0,
+             dual_role_why: ID_DRP_WHY.filter(function (w) { return drp & w[0]; }).map(function (w) { return w[1]; }),
+             sink_ext: n ? hex : null };
+  }
 
   function decodeEmarker(p0, p1, p2, p3, p4) {
     need(p0, 17, "emarker");
@@ -2554,6 +2569,10 @@ var K2Proto = (function () {
       await sleep(100);
       prog = await this.identifyDevice(0);
     }
+    try {   // the second part; an older firmware refuses op 3 and the first part stands alone
+      var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
+      for (var key in x) prog[key] = x[key];
+    } catch (e) { /* refused: keep the first part */ }
     return { identify: prog, identity: decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload) };
   };
 
@@ -4118,7 +4137,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,

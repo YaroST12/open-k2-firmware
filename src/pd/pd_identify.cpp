@@ -37,6 +37,7 @@ const char* id_step_short(IdStep s) {
         case IdStep::BatStatus: return K2_P("Battery");
         case IdStep::MfrInfo: return K2_P("Mfr info");
         case IdStep::BattMfrInfo: return K2_P("Batt mfr");
+        case IdStep::SinkCapExt: return K2_P("Sink PDP");
         case IdStep::Done: return "done";
     }
     return "?";
@@ -54,20 +55,22 @@ const char* id_step_name(IdStep s) {
         case IdStep::BatStatus: return K2_P("Get_Battery_Status");
         case IdStep::MfrInfo: return K2_P("Get_Manufacturer_Info");
         case IdStep::BattMfrInfo: return K2_P("Get_Manufacturer_Info (batt)");
+        case IdStep::SinkCapExt: return K2_P("Get_Sink_Cap_Extended");
         case IdStep::Done: return "done";
     }
     return "?";
 }
 
-void Identify::start(std::uint8_t rev, std::uint32_t now) {
+void Identify::start(std::uint8_t rev, std::uint32_t now, bool drp_toggle, std::uint32_t src_pdo1) {
     st_ = IdStatus{};
     st_.state = IdState::Running;
+    st_.dual_role = std::uint8_t((drp_toggle ? kIdDrpToggle : 0) | (id_pdo_drp(src_pdo1) ? kIdDrpBit : 0));
     rev_ = rev >= 2 ? 2 : 1;
     mode_idx_ = 0;
     attempts_ = 0;
     awaiting_ = tx_pending_ = false;
     next_at_ = now;
-    // The first step is Identity; Status and Revision do not exist in PD 2.0.
+    // The first step is Identity; PD 2.0 stops after Get_Sink_Cap (id_next_step).
 }
 
 void Identify::advance() {
@@ -78,10 +81,7 @@ void Identify::advance() {
         mode_idx_++;  // stays on Modes until every wanted SVID has been asked (checked in build)
         return;
     }
-    st_.step = IdStep(unsigned(st_.step) + 1);
-    if (rev_ < 2) {
-        if (st_.step == IdStep::Status) st_.step = IdStep::Done;
-    }
+    st_.step = id_next_step(st_.step, rev_);
 }
 
 void Identify::step_ok() {
@@ -144,6 +144,7 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
         case IdStep::SinkCap: m.header = make_header(kCtlGetSinkCap, 0, rev_); break;
         case IdStep::Status: m.header = make_header(kCtlGetStatus, 0, rev_); break;
         case IdStep::Revision: m.header = make_header(kCtlGetRevision, 0, rev_); break;
+        case IdStep::SinkCapExt: m.header = make_header(kCtlGetSinkCapExt, 0, rev_); break;
         case IdStep::BatCap:
             m.header = make_header(kExtGetBatteryCap, 1, rev_, true);
             m.len = 4;
@@ -238,6 +239,17 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
                 for (unsigned i = 0; i < st_.num_sink_pdos; i++)
                     st_.sink_pdos[i] = payload[4 * i] | (payload[4 * i + 1] << 8) | (payload[4 * i + 2] << 16) |
                                        (std::uint32_t(payload[4 * i + 3]) << 24);
+                if (st_.num_sink_pdos && id_sink_pdo_real(st_.sink_pdos[0])) st_.dual_role |= kIdDrpSinkPdo;
+                if (st_.num_sink_pdos && id_pdo_drp(st_.sink_pdos[0])) st_.dual_role |= kIdDrpBit;
+                step_ok();
+            }
+            break;
+        case IdStep::SinkCapExt:
+            if (ext && type == kExtSinkCapsExt) {
+                const auto data = ext_chunk0_data(payload);
+                if (data.empty()) return;   // a chunk request or a later chunk: not the answer
+                st_.sink_ext_len = std::uint8_t(std::min<std::size_t>(data.size(), kIdSinkExtBytes));
+                std::copy_n(data.begin(), st_.sink_ext_len, st_.sink_ext.begin());
                 step_ok();
             }
             break;
