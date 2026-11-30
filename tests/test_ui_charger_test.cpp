@@ -1757,24 +1757,30 @@ static void test_step_toast_window_agrees_with_the_word() {
     six_pdo_fixture(); Ui ui; uint32_t t;
     finished_results(ui, t);
     settle(ui, t);
-    press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
-    CHECK_EQ(ui.charger_test_stage(), 7);
     int readings = 0;
-    for (int n = 0; n < 48; ++n) {
-        const std::string said = ok_toast(ui, t);
-        double m = 0, lo = 0, hi = 0;
-        char word[8] = {};
-        if (std::sscanf(said.c_str(), "%lfV %7s", &m, word) == 2) {
-            const bool in = std::string_view(word) == "in";
-            const char* span = std::strrchr(said.c_str(), ' ');
-            if (span && std::sscanf(span + 1, "%lf-%lfV", &lo, &hi) == 2) {
-                ++readings;
-                CHECK_EQ(lo <= hi, true);
-                CHECK_EQ(m >= lo - 0.005 && m <= hi + 0.005, in);
+    for (unsigned k = 0; k < 12 && readings <= 3; ++k) {   // each row opens its own steps (user, 2026-11-30): walk rows until enough
+        top(ui, t); move(ui, k, t); settle(ui, t);
+        if (ui.charger_test_cursor() != k) break;
+        press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
+        if (ui.charger_test_stage() != 7) continue;
+        const int rows = ui.list_state().count;
+        for (int n = 0; n < rows; ++n) {
+            const std::string said = ok_toast(ui, t);
+            double m = 0, lo = 0, hi = 0;
+            char word[8] = {};
+            if (std::sscanf(said.c_str(), "%lfV %7s", &m, word) == 2) {
+                const bool in = std::string_view(word) == "in";
+                const char* span = std::strrchr(said.c_str(), ' ');
+                if (span && std::sscanf(span + 1, "%lf-%lfV", &lo, &hi) == 2) {
+                    ++readings;
+                    CHECK_EQ(lo <= hi, true);
+                    CHECK_EQ(m >= lo - 0.005 && m <= hi + 0.005, in);
+                }
             }
+            settle(ui, t);
+            press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t);
         }
-        settle(ui, t);
-        press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t);
+        press(ui, Button::Back, t); settle(ui, t);
     }
     CHECK_EQ(readings > 3, true);
 }
@@ -7121,9 +7127,9 @@ static void test_vooc_family_results_read_watts_levels() {
             press(ui, Button::Plus, t); settle(ui, t); t += 200;   // the second row: SVOOC, its footer
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_row2", lv, unsigned(rot)); dump_panel(name);
             if (rot != 0 && rot != 3) continue;
-            press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;   // the level row opens the family's steps
+            press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;   // the SVOOC level row opens its own units' steps
             CHECK_EQ(ui.charger_test_stage(), 7);
-            CHECK_EQ(ui.list_state().count >= 3, true);   // the three detection steps (VOOC, SVOOC, SVOOC65)
+            CHECK_EQ(ui.list_state().count, 2);   // the SVOOC and SVOOC65 detections, not VOOC's (user, 2026-11-30)
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_steps", lv, unsigned(rot)); dump_panel(name);
             press(ui, Button::Ok, t); ui.tick(t); t += 20;
             CHECK_EQ(ui.charger_test_stage(), 7);   // the step's toast, no Detail page
@@ -7681,6 +7687,152 @@ static void test_start_compares_within_one_cable_class() {
     CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
 }
 
+// ---- per-row Steps (user, 2026-11-30): OK on any Results row lists that row's own steps, never its whole protocol family ----
+// The steps a non-PD Results row owns, read from its label alone (not through row_has, the code under test): a protocol row its own
+// algorithm, the VOOC family's level rows their own units (VOOC the lead it draws, SVOOC the SVOOC units), Xiaomi the hunt steps.
+// -1: a PD line, a folded row or a fact (checked apart).
+static int owns_by_label(const std::string& label, const ct::Step& s, bool levels = true) {
+    if (label == "Xiaomi") return s.hunt;
+    if (levels && label == "SVOOC") return !s.hunt && (s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65);
+    for (unsigned a = 0; a < unsigned(A::Count); ++a) {
+        if (ct::group(A(a)) == ct::Group::Pd) continue;
+        char dec[24];
+        if (label == strpack::unpack(result_layout::display_name(A(a)), dec)) return !s.hunt && s.algorithm == A(a);
+    }
+    return -1;
+}
+static void per_row_run(Ui& ui, uint32_t& t, uint8_t rot) {
+    const uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
+    fixture(); stub_cards_reset(); known_charger();
+    g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
+    g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+    g_stub.caps.num_pdos = 9;
+    for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(offer[i]);
+    constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Qc2), uint8_t(ct::Unit::Qc3), uint8_t(ct::Unit::Qc3Plus),
+                                  uint8_t(ct::Unit::Afc), uint8_t(ct::Unit::Fcp), uint8_t(ct::Unit::Scp), uint8_t(ct::Unit::Vooc),
+                                  uint8_t(ct::Unit::SuperVooc), uint8_t(ct::Unit::SuperVooc65), uint8_t(ct::Unit::Ufcs), uint8_t(ct::Unit::Vivo)};
+    open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050);
+    CHECK_EQ(ui.charger_test_set_units(kUnits), true);
+    review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    g_stub.fc_start_hook = vooc_detects;
+    for (t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    g_stub.fc_start_hook = nullptr;
+    g_stub.fc_status_fail = g_stub.fc_status_ident = 0;
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    ui.tick(t); t += 200; ui.tick(t); t += 200;
+    settle(ui, t);
+}
+// Opens every Results line, checks its Steps page against what the row owns, and returns the labels it opened. tag: the dump names.
+static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* tag) {
+    const auto steps = ui.charger_test_results().steps();
+    std::vector<int> owners(steps.size(), 0);
+    std::vector<std::string> opened, seen_rows;
+    for (unsigned k = 0; k < 40; ++k) {
+        top(ui, t); move(ui, k, t); settle(ui, t);
+        if (ui.charger_test_cursor() != k) break;
+        if (k == 0) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_results", tag); dump_panel(nm); }
+        press(ui, Button::Ok, t); settle(ui, t);
+        if (ui.charger_test_stage() != 7) continue;
+        const std::string label = ui.charger_test_steps_label();
+        std::vector<size_t> listed;
+        for (int r = 0; r < int(ct::kMaxSteps); ++r) {
+            const int i = ui.charger_test_step_index(r);
+            if (i < 0) break;
+            listed.push_back(size_t(i));
+        }
+        CHECK_EQ(unsigned(ui.list_state().count), unsigned(listed.size()));   // the strip and rail count the row's list
+        const int probe = steps.empty() ? -1 : owns_by_label(label, steps[0]);
+        const bool row_kind = probe >= 0;
+        if (row_kind) {
+            opened.push_back(label);
+            CHECK_EQ(listed.empty(), false);
+            std::vector<bool> on(steps.size(), false);
+            for (size_t i : listed) { on[i] = true; if (owns_by_label(label, steps[i]) != 1) std::fprintf(stderr, "[per-row] %s lists step %zu (%s)\n", label.c_str(), i, result_layout::display_name(steps[i].algorithm)); CHECK_EQ(owns_by_label(label, steps[i]), 1); }
+            for (size_t i = 0; i < steps.size(); ++i) if (owns_by_label(label, steps[i]) == 1) CHECK_EQ(bool(on[i]), true);   // and all of them
+            const bool first = std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end();
+            if (first) { seen_rows.push_back(label); for (size_t i : listed) ++owners[i]; }
+            if (ui.rotation() == 0) {   // the row's own grid line heads the list (PANEL reads rotation 0)
+                const int top_y = family_list_top();
+                if (top_y < kit::kBodyY + kit::kResultRowH) std::fprintf(stderr, "[per-row] %s list top %d\n", label.c_str(), top_y);
+                CHECK_EQ(top_y >= kit::kBodyY + kit::kResultRowH, true);
+            }
+        } else if (label == "PD" || label == "PPS" || label == "AVS" || label == "EPR AVS") {
+            opened.push_back(label);
+            for (size_t i : listed) CHECK_EQ(steps[i].group == ct::Group::Pd && !steps[i].hunt, true);
+            int pos = -1; bool mixed = false;
+            for (size_t i : listed) {
+                const A a = steps[i].algorithm;
+                if ((a == A::Pps || a == A::SprAvs || a == A::EprAvs) && steps[i].pdo) { if (pos < 0) pos = steps[i].pos; mixed |= steps[i].pos != pos; }
+            }
+            CHECK_EQ(mixed, false);   // a range line: one APDO
+        } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "No offer") {
+            if (std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end()) {
+                seen_rows.push_back(label);
+                for (size_t i : listed) if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) ++owners[i];
+            }
+        }
+        const char* shot = label == "QC2" ? "qc2" : label == "QC3" ? "qc3" : label == "UFCS" ? "ufcs" : label == "PPS" ? "pps" : nullptr;
+        if (shot) { char nm[64]; std::snprintf(nm, sizeof nm, "%s_%s", tag, shot); dump_panel(nm); }
+        press(ui, Button::Back, t); settle(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        CHECK_EQ(unsigned(ui.charger_test_cursor()), k);   // BACK returns to the same Results row
+    }
+    for (size_t i = 0; i < steps.size(); ++i)   // every non-PD step sits on exactly one row
+        if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) {
+            if (owners[i] != 1) std::fprintf(stderr, "[per-row] step %zu (%s) owned %d times\n", i, result_layout::display_name(steps[i].algorithm), owners[i]);
+            CHECK_EQ(owners[i], 1);
+        }
+    return opened;
+}
+static void test_every_results_row_opens_only_its_own_steps() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui ui; uint32_t t = 0;
+        per_row_run(ui, t, rot);
+        char tag[32]; std::snprintf(tag, sizeof tag, "perrow_rot%u", unsigned(rot));
+        const auto opened = per_row_walk(ui, t, tag);
+        // (AFC folds into "No reply" on this stub: it never answers; when it has a row the walk above checks it like any other)
+        for (const char* want : {"QC2", "QC2B", "QC3", "QC3B", "QC3+", "UFCS", "FCP", "SCP", "VOOC", "SVOOC", "VIVO", "PPS", "PD"}) {
+            const bool found = std::find(opened.begin(), opened.end(), want) != opened.end();
+            if (!found) std::fprintf(stderr, "[per-row] rot%u: no %s row opened\n", unsigned(rot), want);
+            CHECK_EQ(found, true);
+        }
+        if (rot) continue;
+        // "Last results": the same page reopened from the Tests list keeps the filter
+        press(ui, Button::Back, t); settle(ui, t);
+        top(ui, t); move(ui, 6, t); press(ui, Button::Ok, t); settle(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        if (ui.charger_test_stage() == 6) CHECK_EQ(per_row_walk(ui, t, "perrow_last").size(), opened.size());
+        // The saved card's steps (Tools > Charger results keeps them; its rows raise a toast, no Steps page): built as the card page
+        // builds its grid, every stored step sits on exactly one row by the same row_has / line_has.
+        std::array<uint16_t, 8> nums{};
+        CHECK_EQ(report_card::hw::all_numbers(nums) >= 1u, true);
+        static std::array<ct::Step, ct::kMaxSteps> st;
+        const size_t sn = report_card::hw::steps(nums[0], st);
+        CHECK_EQ(sn > 0, true);
+        const std::span<const ct::Step> ss(st.data(), sn);
+        result_layout::CompactGrid g; std::array<result_layout::CompactLine, result_layout::kMaxLines> ln;
+        result_layout::OemNotes oem;
+        const size_t lines = result_layout::build_compact(g, result_layout::kGridMetrics, ln, ss, oem);
+        std::vector<int> own(sn, 0);
+        for (size_t k = 0; k < lines; ++k) {
+            if (!ln[k].head()) continue;
+            const auto& cr = g.rows[ln[k].row()];
+            if (cr.kind == result_layout::CompactKind::Pd || cr.kind == result_layout::CompactKind::Fact || cr.kind == result_layout::CompactKind::Header) continue;
+            char dec[24];
+            const std::string label(strpack::unpack(result_layout::row_label(g, ln[k].row()), dec));
+            const auto p = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(g, ln[k].row(), ss) : result_layout::LinePick{};
+            for (size_t i = 0; i < sn; ++i) {
+                const bool has = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::line_has(p, ss, i) : result_layout::row_has(cr, ss[i]);
+                if (cr.kind != result_layout::CompactKind::Collapsed) CHECK_EQ(has, owns_by_label(label, ss[i], false) == 1);   // the card's grid: one row per VOOC unit
+                if (has && (ct::group(ss[i].algorithm) != ct::Group::Pd || ss[i].hunt)) ++own[i];
+            }
+        }
+        for (size_t i = 0; i < sn; ++i) if (ct::group(ss[i].algorithm) != ct::Group::Pd || ss[i].hunt) CHECK_EQ(own[i], 1);
+    }
+    stub_cards_reset();   // the saved card would raise the START list warning in the tests after this one
+}
+
 int main() {
     overlap_enable();
     test_hidden_legacy_units_leave_the_tests_step();
@@ -7698,6 +7850,7 @@ int main() {
     test_waiting_cc_cells_show_raw_mv_while_plus_is_down();
     test_the_run_owns_the_idle_wake_line_for_its_whole_run();
     test_results_and_cursor_outlive_the_page();
+    test_every_results_row_opens_only_its_own_steps();
     test_resume_goes_on_while_another_page_shows();
     test_ra_guard_refuses_a_cable();
     test_refuse_stage_wording_and_skip_spoof_keeps_the_pick();

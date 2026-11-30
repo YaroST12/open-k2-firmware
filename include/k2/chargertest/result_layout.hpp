@@ -125,7 +125,7 @@ struct Row {
     bool pd = false;                // the PD block (algorithm = its lead PD algorithm): owns every PD step
     uint8_t pos = 0;                // Levels: the family's first level index, else 0
     uint16_t mv = 0;                // Levels: the claim bits, else 0
-    bool levels = false;            // an OEM level row (CompactKind::Levels): owns every step of the level family's units
+    bool levels = false;            // an OEM level row (CompactKind::Levels): the family's first row owns its lead unit, the others the rest
     uint8_t first = 0, count = 0;   // tokens
 };
 inline constexpr size_t kMaxTokens = 80, kMaxRows = 24, kMaxLines = 48;
@@ -198,7 +198,8 @@ const char* vendor_oem_name(uint16_t vid);
 // "S" mark. The Running grid, the Results page and the Steps page read the same step list, so none keeps an order of its own.
 void build(Layout&, std::span<const charger_test::Step>, const OemNotes& = {}, const ctsweep::View& sweep = {});
 // Does step `s` belong to layout row `r`? The Xiaomi row owns the hunt steps; the PD block every PD step (fixed, PPS, AVS, sweeps,
-// the revision rows of a Custom run); any other protocol row the protocol's steps.
+// the revision rows of a Custom run); a VOOC level row the units it draws (the first row its lead unit, the later rows the other
+// units of the family); any other protocol row the protocol's steps.
 bool row_has(const Row& r, const charger_test::Step& s);
 // Appends a fact row of plain words after the protocol rows (its OK opens the whole step list).
 // Dropped when the layout is full.
@@ -299,7 +300,7 @@ struct RowTokens {
 
 size_t build_compact(CompactGrid&, const Metrics&, std::span<CompactLine> out_lines,
                      std::span<const charger_test::Step>, const OemNotes& = {}, const ctsweep::View& sweep = {});
-bool row_has(const CompactRow&, const charger_test::Step&);
+bool row_has(const CompactRow&, const charger_test::Step&);   // as row_has(Row): what a Results row's Steps page lists
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);
 void row_tokens(const CompactGrid&, size_t row, std::span<const charger_test::Step>, const ctsweep::View&, RowTokens& out);

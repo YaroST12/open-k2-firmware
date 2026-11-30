@@ -1047,8 +1047,11 @@ size_t build_compact(CompactGrid& g, const Metrics& m, std::span<CompactLine> ou
 bool row_has(const CompactRow& r, const ct::Step& s) {
     if (r.kind == CompactKind::Header || r.kind == CompactKind::Fact || r.kind == CompactKind::Collapsed) return false;
     if (r.kind == CompactKind::Probe) return s.hunt;
-    if (r.kind == CompactKind::Levels)   // every level row of a family lists the family's shared detection
-        return !s.hunt && oem_watts::in_family(oem_watts::kLevels[r.first].family, s.algorithm);
+    if (r.kind == CompactKind::Levels) {   // the family's first row draws its lead unit's chips, the later rows the other units
+        const auto fam = oem_watts::kLevels[r.first].family;
+        if (s.hunt || !oem_watts::in_family(fam, s.algorithm)) return false;
+        return (r.first == oem_watts::span(fam).first) == (s.algorithm == static_cast<A>(r.algo));
+    }
     if (s.hunt) return false;
     if (r.kind == CompactKind::Pd) return ct::group(s.algorithm) == ct::Group::Pd;   // every PD step: fixed, PPS, AVS, sweeps, revisions
     return !ct::is_sweep(s) && static_cast<A>(r.algo) == s.algorithm;
@@ -1172,7 +1175,10 @@ const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
 bool row_has(const Row& r, const ct::Step& s) {
     if (r.header) return false;
     if (r.probe) return s.hunt;
-    if (r.levels) return !s.hunt && oem_watts::in_family(oem_watts::kLevels[r.pos].family, s.algorithm);   // pos: its first level
+    if (r.levels) {   // pos: its first level; the family's first row its lead unit, the later rows the other units (as CompactRow)
+        const auto fam = oem_watts::kLevels[r.pos].family;
+        return !s.hunt && oem_watts::in_family(fam, s.algorithm) && (r.pos == oem_watts::span(fam).first) == (r.algorithm == s.algorithm);
+    }
     if (s.hunt) return false;
     if (r.pd) return ct::group(s.algorithm) == ct::Group::Pd;
     return !ct::is_sweep(s) && r.algorithm == s.algorithm;

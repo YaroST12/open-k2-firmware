@@ -396,6 +396,7 @@ public:
     uint8_t charger_test_cursor() const { return static_cast<uint8_t>(charger_test_.cursor()); }
     uint8_t charger_test_stage() const { return static_cast<uint8_t>(charger_test_.stage()); }
     int charger_test_step_index(int row) const { return charger_test_.listed_step(row); }
+    const char* charger_test_steps_label() const { return charger_test_.steps_label(); }
     bool charger_test_set_units(std::span<const uint8_t> units) { return charger_test_.set_units(units); }
     bool charger_test_set_cable(ctcable::Choice c) { return charger_test_.set_cable_choice(c); }
     ctcable::Info charger_test_cable_info() const { return charger_test_.cable_info(); }

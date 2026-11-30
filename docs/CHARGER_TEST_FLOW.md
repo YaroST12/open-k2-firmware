@@ -540,7 +540,11 @@ the pick that was made.
    A PD row (fixed levels, EPR, SPR AVS, EPR AVS, one PPS range, a sweep) opens a Steps page of THAT row only (`row_has`, the
    mapping the grid cells use): the row's own grid lines (at most two) as a header, only its steps below, title `<row> steps`,
    footer `<row>: n pass, m caution` (`result_layout::family_footer`). A PPS row is one APDO range; its sweep is a row of its own.
-   Back returns to the same Results row. The other units keep the whole-unit step list and the `N steps, M failed` footer.
+   Back returns to the same Results row. Every other protocol row does the same (user, 2026-11-30): `QC2` lists only the QC2
+   steps (never QC2B, QC3, QC3B, QC3+ or UFCS), each legacy unit its own, `Xiaomi` its hunt steps; of the VOOC level rows
+   `VOOC` lists its lead unit (the detection chip it draws) and `SVOOC` the other family units (SVOOC, SVOOC65), so every step
+   sits on exactly one row. Each has its grid line as the header. A folded row (`No reply`, `Skipped`, `No D+/D-`,
+   `No offer`) lists the units it names, without a header; a fact row lists every step.
 2. **Spoof cable** (stage 2). The shared cable-identity list (below); OK on a row picks it and goes to Review.
 3. **Review** (stage 4). The kv rows `Tests`, `Depth`, `Spoof` (the short identity name plus its
    rating, plain `Off` when the pick is Off — a START with Off disarms whatever is armed), `Peak` and `Power`, then the START ticket (the other-port reminder is its hint). The first OK on
@@ -844,7 +848,7 @@ the text layouts keep the defaults) and `summarize` picks, per protocol family, 
 with the most watts (volts and amps from the step: the PDO's advertised current for PD, the requested one on a full-current
 PPS row, the probed current for a Mi hunt).
 Legacy D+/D- steps carry volts only. The footer follows the focus (`describe_unit`: pass / fail / skip counts of that
-unit); OK opens its steps. The PD source revision no longer has a note line on this screen: Review's `Header` row keeps it.
+unit); OK opens that row's own steps. The PD source revision no longer has a note line on this screen: Review's `Header` row keeps it.
 Perf (host, `test_ui_perf`): first paint about 125 000 px (budget 138 000; the whole body once is about 45 000, then the
 hero strips, counters, rules and the 26 / 40 px rows, each filled and drawn), a selection move inside the window about
 32 000 px (budget 35 500: two rows plus the footer), a move that scrolls the window about 65 000 px (budget 72 000: the
