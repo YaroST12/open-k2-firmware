@@ -944,7 +944,7 @@ void test_card_screens() {
                         if (kind == rc::QcLabel::None) continue;
                         ++labelled;
                         char why[48];
-                        rc::qc_label_justification(d, why, sizeof why, true);   // the Results row's values (build_grid)
+                        rc::qc_label_justification(d, why, sizeof why, true);   // the Results row's words (build_grid)
                         char scp[24] = {};
                         rc::scp_note(d, scp, sizeof scp);
                         rl::OemNotes oem;
@@ -986,7 +986,7 @@ void test_card_screens() {
         CHECK_EQ(labelled > 20, true);   // the sweep reaches Moto, QC4+, QC5 and Samsung labels
     }
     // The VOOC family's fact rows (ChargerTestPage::build_results): "VOOC id" with the ident at every level, and the Deep
-    // ceiling stage's row for every end and every abort cause at the widest numbers ("<=12.0V 10.9A 131W aborted", format_row), built
+    // ceiling stage's row for every end and every abort cause at the widest numbers ("<=12.0V 10.9A edge storm", format_row), built
     // through the real formatters and checked like the rows above: the label against the strip, each grid line against its width.
     // The family is detected (a "handshake ok" or a "detected" chip), so its level rows ("VOOC" detection + 20W, "SVOOC" 50..120W)
     // carry every claim state, and each level row's Results footer fits the band.

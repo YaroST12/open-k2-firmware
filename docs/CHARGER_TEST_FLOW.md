@@ -167,7 +167,7 @@ aborts with `Overvoltage` and releases the lines), and the card and Results show
   (06D about 2.6 s after the wake, its kept polls done by 2.8 s), before a no-load adapter's stop at about 3.3 s (`svooc::kProbeEscGapPolls`). The **measured ceiling** is the highest 0x86 word the adapter kept the session going under, shown in the
   Results tab as `SV cap` ("<=11.1V 10.9A 121W": the highest VBUS the trigger saw, the claimed ask and the
   claimed power, VBUS x ask in whole watts; the watts need both numbers; `svooc_ceiling::format_row`, two grid lines at most). The
-  shell and the web read the full words (`format_cap`: "<=11.1V, 10.9A 121W claimed", with the stop time and "claimed";
+  shell and the web read the full words (`format_cap`: "<=11.1V, 10.9A 121W claimed", with the stop time, the full abort phrase and "claimed";
   user 2026-11-30, tiers QR < K2 < web). It is the K2's own ask that the charger did not
   abort, read from the protocol;
   it is **not a drawn current** and the watts are not a drawn power, and the K2 never loads the charger (the trigger's 50 mA guard and 12 V abort stay).

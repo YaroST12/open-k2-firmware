@@ -1515,10 +1515,10 @@ static void test_svooc_ceiling_note_row() {
         rl::Layout s;
         rl::build(s, baseus(), stop);
         CHECK_STR(chips(s, row_of(s, "SV cap")).c_str(), "<=11.0V 10.9A 120W");
-        stop.svooc_cap = "<=12.0V 10.9A 131W aborted";   // the longest row (format_row, 26 characters)
+        stop.svooc_cap = "<=36.0V 51.1A 1840W aborted";   // the longest row (format_row, 27 characters)
         rl::Layout a;
         rl::build(a, baseus(), stop);
-        CHECK_STR(chips(a, row_of(a, "SV cap")).c_str(), "<=12.0V 10.9A 131W aborted");
+        CHECK_STR(chips(a, row_of(a, "SV cap")).c_str(), "<=36.0V 51.1A 1840W aborted");
         CHECK_EQ(s.cuts + a.cuts, 0u);
     }
     {   // the ident byte is the shell's: no row of its own
