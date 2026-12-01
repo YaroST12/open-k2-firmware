@@ -60,13 +60,31 @@ test("Twins: rename is one press, delete two, save as twin turns into a confirm 
   await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 1', 4000, "one twin left");
   await clear();
   await page.eval("__fake.twinSaveNeedsConfirm = true");
+  await page.eval('__fake.twinInline = { polls: [{ running: true, pending: true, done: false, phase: "ask", step: "Get_Sink_Cap", why: "none", match: "unknown", learn: { how: "no identify", store_err: "ok", seq: 0, existed: false, unchanged: false } }, { running: false, pending: false, done: true, phase: "done", step: "done", why: "none", match: "same contract", learn: { how: "ok", store_err: "ok", seq: 2, existed: false, unchanged: false } }] }');
   await press("twsave");
   await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "the K2 asked for a confirm");
   assert.deepEqual(await sent(), [{ call: "action", name: "twin-save", confirm: false }]);
   await press("twsave");
-  await page.until("__fake.sent.length === 2", 3000, "confirmed save");
-  assert.deepEqual((await sent())[1], { call: "action", name: "twin-save", confirm: true });
   await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 2', 8000, "the list re-read");
+  assert.equal((await sent())[1].call, "action");
+  assert.equal((await sent())[1].confirm, true);
+  assert.ok((await sent()).some((s) => s.call === "twinInlineStatus"), "polled inline status");
+  assert.match(await foot(), /Saved as twin 2/);
+
+  await clear();
+  await page.eval("__fake.twinSaveNeedsConfirm = false; __fake.twinSaveNeedsIdentify = true; __fake.twinInline = null");
+  await press("twsave");
+  await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 3', 8000, "standalone identify + save");
+  const calls = (await sent()).map((s) => s.call);
+  assert.ok(calls.includes("identifyRun"), "auto-identified standalone device");
+  assert.match(await foot(), /Identified device and saved as a twin/);
+
+  await clear();
+  await page.eval('__fake.twinSaveNeedsConfirm = true; __fake.twinInline = { fail: true, polls: [{ running: false, pending: false, done: true, phase: "done", step: "done", why: "charger resets when asked", match: "unknown", learn: { how: "nothing sniffed", store_err: "ok", seq: 0, existed: false, unchanged: false } }] }');
+  await press("twsave");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "armed for fail test");
+  await press("twsave");
+  await page.until('/Charger resets when asked/.test(document.getElementById("k-foot").textContent)', 5000, "reported inline learn failure");
   assert.deepEqual([...await page.errors], []);
 });
 

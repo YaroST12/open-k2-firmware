@@ -2666,3 +2666,35 @@ test("twin, PD limit and battery calls: the bytes they send and the replies they
   assert.equal(r.id, 7); assert.equal(r.mode, "round-trip"); assert.equal(r.phases[0].kind, "discharge"); assert.equal(r.phases[0].time_s, 3600);
   assert.equal(await k.batteryRecord(9), null, "no such run");
 });
+
+test("twin learn and inline interrogation decoders and calls", async () => {
+  const sent = [];
+  const iq = new Uint8Array(55);
+  iq[2] = 0; iq[3] = 0; iq[4] = 1; iq[5] = 7; iq[6] = 6; iq[7] = 0; iq[8] = 1; iq[9] = 3;
+  iq[10] = 0x1F; iq[11] = 0x07; iq[19] = 0xD1; iq[20] = 0x18; iq[21] = 0xE1; iq[22] = 0x4E;
+  iq[25] = 3; iq[43] = 0; iq[45] = 2; iq[46] = 1; iq[47] = 0; iq[48] = 0x40; iq[49] = 0x06;
+  const link = { call: async (cmd, payload) => {
+    const p = Array.from(payload || []); sent.push([cmd, p]);
+    if (cmd === P.CMD.TWIN && p[0] === 3) {
+      if (p[2] === 1) return { payload: u8(9, 1) };
+      return { payload: u8(0, 0, 3, 1, 0, 0xD1, 0x18, 0xE1, 0x4E, 4, 7) };
+    }
+    if (cmd === P.CMD.TWIN && p[0] === 11 && p[1] === 0) return { payload: iq };
+    if (cmd === P.CMD.TWIN && p[0] === 11 && p[1] === 1) return { payload: u8(10, 1, 3) };
+    if (cmd === P.CMD.TWIN && p[0] === 11 && p[1] === 2) return { payload: u8(0, 1) };
+    return { payload: u8(0) };
+  } };
+  const k = new P.K2Remote(link);
+  const lr = await k.twinLearn("identify", { name: "Phone" });
+  assert.deepEqual(sent[0], [P.CMD.TWIN, [3, 0, 0, 80, 104, 111, 110, 101]]);
+  assert.deepEqual(lr, { seq: 3, existed: true, unchanged: false, vid: 0x18D1, pid: 0x4EE1, num_pdos: 4, flags: 7 });
+  await assert.rejects(k.twinLearn("identify", { dry: true }), /no identify/);
+  const st = await k.twinInlineStatus();
+  assert.equal(st.done, true); assert.equal(st.phase, "done"); assert.equal(st.match, "same contract");
+  assert.deepEqual(st.learn, { how: "ok", store_err: "ok", seq: 2, existed: true, unchanged: false });
+  assert.equal(st.ms, 1600);
+  const ist = await k.twinInlineStart({ dry: true, name: "Desk" });
+  assert.deepEqual(sent[3], [P.CMD.TWIN, [11, 1, 3, 68, 101, 115, 107]]);
+  assert.deepEqual(ist, { started: false, refusal: "no device inline" });
+  assert.equal(await k.twinInlineAbort(), true);
+});

@@ -1229,6 +1229,16 @@ var K2Proto = (function () {
   // ---- device twins (command 0x63, tools/twin_proto.py; op codes remote_proto.hpp kTw*) ------------------------------------
   var TWIN_ERRS = ["ok", "library full", "invalid twin", "no such twin", "flash error", "name in use", "storage full",
                    "busy (a twin run, a charger test or an FC release owns the link)", "no charger list", "learn failed"];
+  var TWIN_LEARN_NAMES = ["ok", "no identify", "not inline", "nothing sniffed", "not stored"];
+  var TWIN_IQ_PHASES = ["idle", "reset", "sniff", "settle", "ask", "reset back", "sniff back", "done", "aborted"];
+  var TWIN_IQ_STEPS = ["Discover Identity", "Get_Sink_Cap", "Get_Sink_Cap_Extended", "Get_Revision", "Discover SVIDs",
+                       "Discover Modes", "done", "EPR_Get_Sink_Cap"];
+  var TWIN_IQ_WHY = ["none", "stopped", "detached", "inline link lost", "no renegotiation", "too many resets", "time limit",
+                     "charger resets when asked", "charger restarts when asked"];
+  var TWIN_IQ_MATCH = ["unknown", "same contract", "contract changed", "no contract after the reset"];
+  var TWIN_IQ_REFUSALS = ["started", "another PD tool is running", "no CC line attached", "no device inline",
+                          "a test or trigger owns the ports", "the K2 holds its own contract", "the K2 runs on this VBUS",
+                          "needs the confirm", "the spoof target is unknown"];
   var TWIN_KINDS = ["none", "fixed", "pps", "five_v"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
   var TWIN_METHODS = ["not recorded", "device alone", "inline sniff", "inline asked"];
   var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
@@ -1324,13 +1334,78 @@ var K2Proto = (function () {
     need(p, 4 + p[3], "twin usb");
     return new TextDecoder("ascii").decode(p.subarray(4, 4 + p[3]));
   };
-  K2Remote.prototype.twinRename = async function (seq, nm) {
+  function iqSteps(mask) {
+    var out = [];
+    for (var i = 0; i < TWIN_IQ_STEPS.length; i++) if ((mask & (1 << i)) && TWIN_IQ_STEPS[i] !== "done") out.push(TWIN_IQ_STEPS[i]);
+    return out;
+  }
+  function decodeTwinLearn(p) {
+    if (p && p[0] === 9 && p.length >= 2) {
+      var e = new RemoteError(STATUS.BAD_ARG, CMD.TWIN, p);
+      e.message = "twin learn: " + name(TWIN_LEARN_NAMES, p[1]);
+      e.twinErr = 9;
+      throw e;
+    }
+    twinOk(p, 11, "learn");
+    var v = dv(p);
+    return { seq: p[2], existed: !!p[3], unchanged: !!p[4], vid: v.getUint16(5, true), pid: v.getUint16(7, true),
+             num_pdos: p[9], flags: p[10] };
+  }
+  function decodeTwinInlineStart(p) {
+    if (!p || p.length < 3 || p[1] !== 1 || (p[0] !== 0 && p[0] !== 10)) {
+      twinOk(p, 3, "inline start");
+      throw new FrameError("twin inline start: unexpected response");
+    }
+    return { started: p[0] === 0, refusal: name(TWIN_IQ_REFUSALS, p[2]) };
+  }
+  function decodeTwinInlineStatus(p) {
+    twinOk(p, 55, "inline status");
+    var v = dv(p);
+    var contract = function (o) { return { ready: !!p[o], pos: p[o + 1], rdo: v.getUint32(o + 2, true) }; };
+    return {
+      running: !!p[2], pending: !!p[3], done: !!p[4],
+      phase: name(TWIN_IQ_PHASES, p[5]), step: name(TWIN_IQ_STEPS, p[6]), why: name(TWIN_IQ_WHY, p[7]),
+      match: name(TWIN_IQ_MATCH, p[8]), rev: p[9],
+      asked: iqSteps(p[10]), answered: iqSteps(p[11]), refused: iqSteps(p[12]), silent: iqSteps(p[13]),
+      sent: p[14], dev_acks: p[15], resets_sent: p[16], resets_seen: p[17], skipped_first_reset: !!p[18],
+      vid: v.getUint16(19, true), pid: v.getUint16(21, true), num_svids: p[23], num_modes: p[24], num_sink_pdos: p[25],
+      sink_ext_len: p[26], revision: v.getUint32(27, true), first: contract(31), second: contract(37),
+      learn: { how: name(TWIN_LEARN_NAMES, p[43]), store_err: TWIN_ERRS[p[44]] || ("error " + p[44]), seq: p[45],
+               existed: !!p[46], unchanged: !!p[47] },
+      ms: v.getUint16(48, true),
+      late: iqSteps(p[50]), spoof: !!(p[51] & 1), epr_partial: !!(p[51] & 2), sopp_real: !!(p[51] & 4),
+      sopp_queries: p[52], sopp_replies: p[53], num_epr_pdos: p[54],
+    };
+  }
+  function twinNameBytes(nm) {
+    if (!nm) return [];
     if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
-    var b = [4, seq];
+    var b = [];
     for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
-    twinOk((await this.link.call(CMD.TWIN, b)).payload, 1, "rename");
+    return b;
+  }
+  K2Remote.prototype.twinRename = async function (seq, nm) {
+    twinOk((await this.link.call(CMD.TWIN, [4, seq].concat(twinNameBytes(nm)))).payload, 1, "rename");
   };
   K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
+  K2Remote.prototype.twinLearn = async function (source, o) {
+    o = o || {};
+    var how = source === "sniff" ? 1 : 0;
+    var b = [3, how, o.dry ? 1 : 0].concat(twinNameBytes(o.name));
+    return decodeTwinLearn((await this.link.call(CMD.TWIN, b)).payload);
+  };
+  K2Remote.prototype.twinInlineStatus = async function () {
+    return decodeTwinInlineStatus((await this.link.call(CMD.TWIN, [11, 0])).payload);
+  };
+  K2Remote.prototype.twinInlineStart = async function (o) {
+    o = o || {};
+    var flags = 2 | (o.dry ? 1 : 0);
+    return decodeTwinInlineStart((await this.link.call(CMD.TWIN, [11, 1, flags].concat(twinNameBytes(o.name)))).payload);
+  };
+  K2Remote.prototype.twinInlineAbort = async function () {
+    var p = twinOk((await this.link.call(CMD.TWIN, [11, 2])).payload, 2, "inline abort");
+    return !!p[1];
+  };
 
   // ---- PD limit (command 0x4E, k2_remote.py pd-limit; pd::LimState / LimWhy order) --------------------------------------------
   var LIM_STATES = ["off", "armed", "negotiating", "pending", "injected", "limited"];
@@ -3243,7 +3318,9 @@ var K2Proto = (function () {
     hidTransport: hidTransport, hidRole: hidRole, webusbTransport: webusbTransport, usbVendorInterface: usbVendorInterface,
     FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
     SHORT_PRESS_MS: SHORT_PRESS_MS, LONG_PRESS_MS: LONG_PRESS_MS,
-    decodeTwinRecord: decodeTwinRecord, decodeTwinPredict: decodeTwinPredict, TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
+    decodeTwinRecord: decodeTwinRecord, decodeTwinPredict: decodeTwinPredict, decodeTwinLearn: decodeTwinLearn,
+    decodeTwinInlineStart: decodeTwinInlineStart, decodeTwinInlineStatus: decodeTwinInlineStatus,
+    TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
     pdLimitConfigBytes: pdLimitConfigBytes, LIM_STATES: LIM_STATES, LIM_WHYS: LIM_WHYS, decodeBatteryStatus: decodeBatteryStatus, decodeBatteryRecord: decodeBatteryRecord,
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,

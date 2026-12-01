@@ -131,6 +131,7 @@
   R.identifyRun = async function (o) {
     F.sent.push({ call: "identifyRun", confirm: !!(o && o.confirm) });
     if (F.needConfirmOnce && !(o && o.confirm)) { F.needConfirmOnce = false; throw new P.RemoteError(P.STATUS.NEED_CONFIRM, 0x40); }
+    F.twinSaveNeedsIdentify = false;
     return { identify: { state: "done", answered: ["identity"], no_answer: [], retries: 0, sink_pdos: 3, revision: 3 }, identity: await R.identity() };
   };
   R.blackboxRead = async function () { return { overwritten: false, frozen: false, rebooted: false, next: 0, head: 0, events: [] }; };
@@ -227,10 +228,23 @@
   R.twinRename = async function (seq, name) { F.sent.push({ call: "twinRename", seq: seq, name: name }); F.twins.forEach(function (t) { if (t.seq === seq) t.name = name; }); };
   R.twinDelete = async function (seq) { F.sent.push({ call: "twinDelete", seq: seq }); F.twins = F.twins.filter(function (t) { return t.seq !== seq; }); };
   F.twinSaveNeedsConfirm = false;
+  F.twinSaveNeedsIdentify = false;
+  F.twinInline = null;
+  R.twinInlineStatus = async function () {
+    F.sent.push({ call: "twinInlineStatus" });
+    if (F.twinInline && F.twinInline.polls && F.twinInline.polls.length > 1) return clone(F.twinInline.polls.shift());
+    if (F.twinInline && F.twinInline.polls && F.twinInline.polls.length === 1) return clone(F.twinInline.polls[0]);
+    return { running: false, pending: false, done: true, phase: "done", step: "done", why: "none", match: "same contract",
+             learn: { how: "ok", store_err: "ok", seq: F.twins.length, existed: false, unchanged: false }, ms: 1200 };
+  };
   R.action = async function (name, confirm) {
     F.sent.push({ call: "action", name: name, confirm: !!confirm });
     if (name === "twin-save" && F.twinSaveNeedsConfirm && !confirm) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.ACTION);
-    if (name === "twin-save") setTimeout(function () { F.twins.push(twin(F.twins.length + 1, "New device")); }, 1500);   // an inline ask ends later
+    if (name === "twin-save" && F.twinSaveNeedsIdentify && !confirm) throw new P.RemoteError(P.STATUS.BUSY, P.CMD.ACTION);
+    if (name === "twin-save") {
+      if (confirm && (!F.twinInline || !F.twinInline.fail)) F.twins.push(twin(F.twins.length + 1, "New device"));
+      else if (!confirm) F.twins.push(twin(F.twins.length + 1, "Alone device"));
+    }
     return {};
   };
   R.pdLimit = async function () { return clone(F.lim); };
