@@ -88,12 +88,12 @@ K2_HOT void Engine::on_sop_control(std::uint8_t type, bool from_sink) {
     }
     if (type == 0x03) {  // Accept
         if (pr_swap_pending_) pr_swap_accepted_ = true;
-        if (contract.valid) { contract.accepted = true; contract.rejected = false; }
+        if (contract.valid) { contract.accepted = true; contract.rejected = contract.waited = false; }
         return;
     }
     if (type == 0x04 || type == 0x0C) {  // Reject / Wait
         pr_swap_pending_ = pr_swap_accepted_ = false;
-        if (contract.valid) { contract.rejected = true; contract.accepted = false; }
+        if (contract.valid) { contract.rejected = true; contract.waited = type == 0x0C; contract.accepted = false; }
         return;
     }
     if (type == 0x06) {  // PS_RDY
@@ -133,6 +133,7 @@ K2_HOT void Engine::on_request(std::uint16_t header, std::span<const std::uint8_
     contract.ready = false;
     contract.accepted = false;
     contract.rejected = false;
+    contract.waited = false;
     contract.epr = (header & 0x1F) == 0x09;
     contract.pos = std::uint8_t(pos);
     contract.rdo = rdo;

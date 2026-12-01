@@ -2066,7 +2066,7 @@ offers::StackKind request_kind(pd::PdoType t, uint32_t mv) {
 // waiting link: match_live drops the contract the builders still read).
 Stack::Mark live_mark(const TabData &d) {
     if (!d.r->request_seen) return Stack::Neutral;
-    const Compat c = live_compat({*d.r, *d.caps, fusb302::contract().rejected, sniffed_mismatch(), d.sink, d.k2_sink});
+    const Compat c = live_compat({*d.r, *d.caps, fusb302::contract(), sniffed_mismatch(), d.sink, d.k2_sink});
     static constexpr Stack::Mark kMark[4] = {Stack::Neutral, Stack::Ok, Stack::Caution, Stack::Error};
     return kMark[int(c)];
 }

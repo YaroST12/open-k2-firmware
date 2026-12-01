@@ -476,9 +476,11 @@ static void test_lim_chip() {
 }
 
 // The Link Stack live-row mark: "sink's best met" (UI_SYSTEM 5.17).
-Compat compat_of(const pd::SourceCaps &caps, const pd::Contract &c, Tri mm, std::span<const uint32_t> sink, bool own = false) {
+Compat compat_of(const pd::SourceCaps &caps, pd::Contract c, Tri mm, std::span<const uint32_t> sink, bool own = false,
+                 bool ready = true) {
+    c.ready = ready && !c.rejected;
     const MatchResult r = match_compute({caps, c, mm, sink});
-    return live_compat({r, caps, c.rejected, mm, sink, own});
+    return live_compat({r, caps, c, mm, sink, own});
 }
 
 void test_live_compat() {
@@ -498,16 +500,20 @@ void test_live_compat() {
     CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::Yes, {}), (int)Compat::Bad);
     CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::No, {}), (int)Compat::Ok);
     CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::Unknown, {}), (int)Compat::None);
-    // rejected, no contract: red
+    // Reject: red; Wait: amber; Requested / Accepted before PS_RDY: no verdict (even with the mismatch bit)
     pd::Contract rej = want(4, 20000, 3250, 3250);
     rej.rejected = true;
     CHECK_EQ((int)compat_of(c100, rej, Tri::No, bank), (int)Compat::Bad);
+    rej.waited = true;
+    CHECK_EQ((int)compat_of(c100, rej, Tri::No, bank), (int)Compat::Short);
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::No, bank, false, false), (int)Compat::None);
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::Yes, bank, false, false), (int)Compat::None);
     CHECK_EQ((int)compat_of(c100, kNoRequest, Tri::Unknown, bank), (int)Compat::Bad);
     // the K2's own request: judged by the bit alone, never against another device's PDOs
     CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::No, bank, true), (int)Compat::Ok);
     CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::Yes, bank, true), (int)Compat::Bad);
     CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::Unknown, bank, true), (int)Compat::None);
-    // an equal-watt tie: fixed 20V 5A and PPS 3.3-20V 5A are both the best, either one is green
+    // fixed 20V 5A and PPS 3.3-20V 5A: each kind's top, either one is green
     auto c100p = caps_of({fixed(5000, 3000), fixed(20000, 5000), pps(3300, 20000, 5000)});
     const uint32_t tie[] = {fixed(5000, 3000), fixed(20000, 5000), pps(3300, 20000, 5000)};
     CHECK_EQ((int)compat_of(c100p, want(3, 15000, 5000, 5000), Tri::No, tie), (int)Compat::Ok);
@@ -518,7 +524,13 @@ void test_live_compat() {
     const uint32_t phone[] = {fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)};
     CHECK_EQ((int)compat_of(cpps, want(3, 8240, 5000, 5000), Tri::No, phone), (int)Compat::Ok);
     CHECK_EQ((int)compat_of(cpps, want(3, 8240, 3000, 3000), Tri::No, phone), (int)Compat::Short);
-    CHECK_EQ((int)compat_of(cpps, want(2, 9000, 3000, 3000), Tri::No, phone), (int)Compat::Short);
+    // a fixed request is judged against the sink's top fixed PDO (9V 3A here), not its PPS range
+    CHECK_EQ((int)compat_of(cpps, want(2, 9000, 3000, 3000), Tri::No, phone), (int)Compat::Ok);
+    // a PPS ceiling above the fixed top (3.3-21V 3A 63W vs 20V 3A 60W): fixed 20V 3A is green
+    auto c100f = caps_of({fixed(5000, 3000), fixed(20000, 5000), pps(3300, 21000, 5000)});
+    const uint32_t pps63[] = {fixed(5000, 3000), fixed(20000, 3000), pps(3300, 21000, 3000)};
+    CHECK_EQ((int)compat_of(c100f, want(2, 20000, 3000, 3000), Tri::No, pps63), (int)Compat::Ok);
+    CHECK_EQ((int)compat_of(c100f, want(1, 5000, 3000, 3000), Tri::No, pps63), (int)Compat::Short);
     // a fixed request at the right volts but less current (the PD limit): amber
     CHECK_EQ((int)compat_of(c100, want(4, 20000, 1500, 1500), Tri::No, bank), (int)Compat::Short);
 }
