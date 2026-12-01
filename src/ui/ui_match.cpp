@@ -187,6 +187,28 @@ MatchResult match_compute(const MatchInput &in) {
     return r;
 }
 
+Compat live_compat(const CompatInput &in) {
+    const MatchResult &r = in.r;
+    if (in.own) return Compat::None;
+    if (!r.request_seen || in.rejected || in.mismatch == Tri::Yes) return Compat::Bad;
+    pd::Pdo best{};
+    uint32_t best_mw = 0;
+    for (uint32_t raw : in.sink) {   // offers::pdo_mw: the Sink slice's top row
+        const pd::Pdo p = pd::decode_pdo(raw);
+        const uint32_t mw = p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u;
+        if (usable(p) && mw > best_mw) { best = p; best_mw = mw; }
+    }
+    if (!best_mw) return in.mismatch == Tri::No ? Compat::Ok : Compat::None;
+    const bool inside = r.want_pos > 0 && r.want_pos <= in.caps.num_pdos && r.want_pos <= int(pd::kMaxPdos);
+    const pd::PdoType kind = inside ? in.caps.pdos[r.want_pos - 1].type : pd::PdoType::Fixed;
+    const uint32_t need_ma = best.max_ma ? best.max_ma : (best.max_mv ? best_mw * 1000u / best.max_mv : 0u);
+    if (best.type == pd::PdoType::Pps || best.type == pd::PdoType::Avs)   // the volts track the battery: judge the current
+        return kind == best.type && best.min_mv <= r.want_mv && r.want_mv <= best.max_mv && r.want_ma >= need_ma ? Compat::Ok
+                                                                                                             : Compat::Short;
+    const bool fixed = kind != pd::PdoType::Pps && kind != pd::PdoType::Avs;
+    return fixed && r.want_mv == best.max_mv && r.want_ma >= need_ma ? Compat::Ok : Compat::Short;
+}
+
 Agreement agreement(const MatchResult &r) {
     if (r.typec_ma && !r.caps_seen) return Agreement::TypeCOnly;
     if (!r.request_seen) return Agreement::NoContract;

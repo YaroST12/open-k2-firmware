@@ -2062,6 +2062,15 @@ offers::StackKind request_kind(pd::PdoType t, uint32_t mv) {
                                  : offers::StackKind::Pd;
 }
 
+// The live row's compat mark (ui_match live_compat). No mark while the match saw no request the slices show (fake PDOs, a
+// waiting link: match_live drops the contract the builders still read).
+Stack::Mark live_mark(const TabData &d) {
+    if (!d.r->request_seen) return Stack::Neutral;
+    const Compat c = live_compat({*d.r, *d.caps, fusb302::contract().rejected, sniffed_mismatch(), d.sink, d.k2_sink});
+    static constexpr Stack::Mark kMark[4] = {Stack::Neutral, Stack::Ok, Stack::Caution, Stack::Error};
+    return kMark[int(c)];
+}
+
 [[gnu::noinline]] bool stack_charger(Stack &s, const TabData &d, const conn::Facts &f) {
     const MatchResult &r = *d.r;
     if (!r.caps_seen) return false;
@@ -2091,6 +2100,7 @@ offers::StackKind request_kind(pd::PdoType t, uint32_t mv) {
     s.foot.put_u32(static_cast<uint32_t>(r.rows)).put(r.rows == 1 ? K2_P(" offer") : K2_P(" offers"));
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
+    s.mark = live_mark(d);
     const int live = ct.valid && ct.pos > 0 && ct.pos <= np ? ct.pos - 1 : -1;
     offers::StackModel m = offers::build_stack(p, live);
     if (live < 0 && ct.valid && ct.mv > 0) {
@@ -2213,6 +2223,7 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
     }
     const pd::Contract &ct = fusb302::contract();
     if (!ct.ready && !d.stale_sink) s.add(request_state_name(ct), Ident::Plain);
+    s.mark = live_mark(d);
     const uint32_t mv = r.want_mv ? r.want_mv : (d.vbus_mv >= 1000 ? static_cast<uint32_t>(d.vbus_mv) : 0u);
     const uint32_t ma = r.want_ma;
     const uint32_t mw = r.want_mw ? r.want_mw : mv * ma / 1000u;

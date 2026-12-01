@@ -475,7 +475,48 @@ static void test_lim_chip() {
     CHECK_STR(s.c_str(), "LIM 27W");
 }
 
+// The Link Stack live-row mark: "sink's best met" (UI_SYSTEM 5.17).
+Compat compat_of(const pd::SourceCaps &caps, const pd::Contract &c, Tri mm, std::span<const uint32_t> sink, bool own = false) {
+    const MatchResult r = match_compute({caps, c, mm, sink});
+    return live_compat({r, caps, c.rejected, mm, sink, own});
+}
+
+void test_live_compat() {
+    // a bank asking 20 V 3.25 A, its best sink PDO: green
+    auto c100 = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 5000)});
+    const uint32_t bank[] = {fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3250)};
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::No, bank), (int)Compat::Ok);
+    // the same bank at 9 V: below its best
+    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::No, bank), (int)Compat::Short);
+    // a 65 W sink on a 45 W charger: amber
+    auto c45 = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 2250)});
+    const uint32_t lap65[] = {fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 3250)};
+    CHECK_EQ((int)compat_of(c45, want(4, 20000, 2250, 2250), Tri::No, lap65), (int)Compat::Short);
+    // the same laptop with the mismatch bit: red
+    CHECK_EQ((int)compat_of(c45, want(4, 20000, 2250, 2250), Tri::Yes, lap65), (int)Compat::Bad);
+    // mismatch bit, no sink caps: red; mismatch clear: green; not retained: none
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::Yes, {}), (int)Compat::Bad);
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::No, {}), (int)Compat::Ok);
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::Unknown, {}), (int)Compat::None);
+    // rejected, no contract: red
+    pd::Contract rej = want(4, 20000, 3250, 3250);
+    rej.rejected = true;
+    CHECK_EQ((int)compat_of(c100, rej, Tri::No, bank), (int)Compat::Bad);
+    CHECK_EQ((int)compat_of(c100, kNoRequest, Tri::Unknown, bank), (int)Compat::Bad);
+    // the K2's own request: no verdict
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::No, bank, true), (int)Compat::None);
+    // a phone on PPS: any volts in its best range at full current is green, less current amber, a fixed level amber
+    auto cpps = caps_of({fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)});
+    const uint32_t phone[] = {fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)};
+    CHECK_EQ((int)compat_of(cpps, want(3, 8240, 5000, 5000), Tri::No, phone), (int)Compat::Ok);
+    CHECK_EQ((int)compat_of(cpps, want(3, 8240, 3000, 3000), Tri::No, phone), (int)Compat::Short);
+    CHECK_EQ((int)compat_of(cpps, want(2, 9000, 3000, 3000), Tri::No, phone), (int)Compat::Short);
+    // a fixed request at the right volts but less current (the PD limit): amber
+    CHECK_EQ((int)compat_of(c100, want(4, 20000, 1500, 1500), Tri::No, bank), (int)Compat::Short);
+}
+
 int main() {
+    test_live_compat();
     test_kind_best();
     test_lim_chip();
     test_agreement_badge();

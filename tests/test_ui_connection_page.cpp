@@ -3216,7 +3216,7 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     const int sy[3] = {2, 81, 160};
     CHECK_EQ(count_px(sy[0] + 24, sy[0] + 38, kOppRailThickness, kOppRailThickness + 208, kCaution), 0);
     // The sink slice's OK is a normal state: dim text, no green pill.
-    CHECK_EQ(count_px(sy[2] + 24, sy[2] + 38, kOppRailThickness, kOppRailThickness + 208, kOkT), 0);
+    CHECK_EQ(count_px(sy[2] + 4, sy[2] + 18, kOppRailThickness, kOppRailThickness + 208, kOkT), 0);   // the tag line
     CHECK(tag_ink(sy[2], ti));
 
     // Throttle charger from 140W down to 60W and settle > 800 ms -> PEAK / offer_throttled().
@@ -3363,10 +3363,10 @@ static void test_inline_sink_is_not_the_k2_with_boot_pin_latched() {
         CHECK_EQ(ui.link().inline_mode(), true);
         const int x0 = kOppRailThickness, x1 = x0 + 208;
         // The sniffed Request slice: no green pill and no solid SELF chip (kChip fill) on its tag line; the request is the
-        // focused row (a Stack slice, not the K2's own SELF state).
+        // live row with its compat mark (a Stack slice, not the K2's own SELF state): no mismatch bit, no sink caps = green.
         CHECK_EQ(count_px(160 + 4, 160 + 18, x0, x1, kOkT), 0);
         CHECK_EQ(count_px(160 + 4, 160 + 18, x0, x1, kChip), 0);
-        CHECK(count_px(160 + 19, 160 + 33, x0 + kit::kStackRowX, x1, kFocusT) > 0);
+        CHECK(count_px(160 + 19, 160 + 33, x0 + kit::kStackRowX, x1, kOkT) > 0);
     }
     g_stub.self_powered = false;
     g_stub.pin = 0;
@@ -4495,7 +4495,7 @@ static void test_sink_twin_save_asks_after_confirm() {
     }
 }
 
-// The Stack slices (docs/UI_SYSTEM.md 5.17): the live contract is always a row with the focus bar, pinned into the last item
+// The Stack slices (docs/UI_SYSTEM.md 5.17): the live contract is always a row with the compat mark, pinned into the last item
 // slot when the offers overflow ("+N more" under it), and a reading tick repaints only the "now" watts, not the slice.
 static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     Ui &ui = fresh_ui();
@@ -4515,13 +4515,13 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 1350;
     uint32_t t = 51000;
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
-    ui.open_place(bench::Place::Cable, t += 100);   // the Charger slice unfocused: its live row keeps the kFocusT fill
+    ui.open_place(bench::Place::Cable, t += 100);   // the Charger slice unfocused
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
     const int x0 = kOppRailThickness, bar_x = x0 + kit::kStackRowX;
     auto bar_rows = [&](int row) {
         const int y = 2 + kit::kStackRowDy + row * kit::kStackRowH + kit::kStackRowH / 2;
-        return g_panel[y * LCD_WIDTH + bar_x] == kFocus && g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW + 1] == kFocusT;
+        return g_panel[y * LCD_WIDTH + bar_x] == kOk && g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW] == kOkT;   // no sink caps, mismatch clear
     };
     CHECK(!bar_rows(0));
     CHECK(!bar_rows(1));
@@ -4539,6 +4539,15 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     const unsigned px = g_lcd_pixels - before;
     std::printf("stack now tick: %u px\n", px);
     CHECK(px < 208u * 79u);                  // not a whole slice
+    // the RDO's Capability Mismatch bit: the live row turns red (kError bar, kErrorT fill)
+    g_stub.contract.flags = pd::kRdoFMismatch;
+    for (int i = 0; i < 4; i++) ui.tick(t += 100);
+    settle(ui, t);
+    {
+        const int y = 2 + kit::kStackRowDy + 2 * kit::kStackRowH + kit::kStackRowH / 2;
+        CHECK_EQ(g_panel[y * LCD_WIDTH + bar_x], kError);
+        CHECK_EQ(g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW], kErrorT);
+    }
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif
