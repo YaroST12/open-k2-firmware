@@ -754,6 +754,49 @@ int main() {
         static Ui p45u;
         ts = 1000;
         open_link(p45u, ts, "link_stack_pps");
+
+        // The live row's compat mark, one scene per verdict: a bank on its best 20 V 3.25 A (green), a 65 W laptop on a 45 W
+        // charger (amber), the same with the RDO's Capability Mismatch bit (red). Frames: link_compat_ok/_short/_bad.
+        const pd::Pdo c45[4] = {fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 2250)};
+        const uint32_t lap65[4] = {fxw(5000, 3000), fxw(9000, 3000), fxw(15000, 3000), fxw(20000, 3250)};
+        const uint32_t bank[3] = {fxw(5000, 3000), fxw(9000, 3000), fxw(20000, 3250)};
+        for (int v = 0; v < 3; v++) {
+            fixture();
+            const bool ok = v == 0;
+            if (!ok) {
+                for (int i = 0; i < 4; i++) g_stub.caps.pdos[i] = c45[i];
+                g_stub.caps.num_pdos = 4;
+                g_stub.contract.pos = 4; g_stub.contract.op_ma = g_stub.contract.max_ma = 2250;
+                g_stub.pm.vbus_mv = 20010; g_stub.pm.current_ma = 2180; g_stub.pm.power_mw = 43622;
+            } else {
+                g_stub.contract.pos = 5; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
+                g_stub.pm.vbus_mv = 20010; g_stub.pm.current_ma = 3120; g_stub.pm.power_mw = 62431;
+            }
+            g_stub.contract.mv = 20000;
+            if (v == 2) g_stub.contract.flags = pd::kRdoFMismatch;
+            g_stub.sink_seen.valid = true; g_stub.sink_seen.n = ok ? 3 : 4;
+            for (int i = 0; i < g_stub.sink_seen.n; i++) g_stub.sink_seen.raw[i] = ok ? bank[i] : lap65[i];
+            static Ui cu;
+            ts = 1000;
+            open_link(cu, ts, v == 0 ? "link_compat_ok" : v == 1 ? "link_compat_short" : "link_compat_bad");
+            if (v == 0) {   // unplugged with the contract still held: the stale live row keeps a grey bar, no tint
+                g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+                for (int i = 0; i < 80; i++) cu.tick(ts += 100);
+                render(cu, ts, "link_compat_stale");
+            }
+        }
+        // A request with no sink caps: judged by the RDO's mismatch bit alone (clear: green).
+        fixture();
+        static Ui ku;
+        ts = 1000;
+        open_link(ku, ts, "link_compat_nocaps");
+        // Undecided: the contract on fake PDOs (match_live drops it), a grey bar and no tint.
+        fixture();
+        pd::set_fake(1);
+        static Ui nu;
+        ts = 1000;
+        open_link(nu, ts, "link_compat_none");
+        pd::set_fake(0);
         fixture();
         g_stub.session = ++sess;
     }

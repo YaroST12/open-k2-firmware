@@ -187,6 +187,33 @@ MatchResult match_compute(const MatchInput &in) {
     return r;
 }
 
+Compat live_compat(const CompatInput &in) {
+    const MatchResult &r = in.r;
+    if (!r.request_seen || in.rejected || in.mismatch == Tri::Yes) return Compat::Bad;
+    // offers::pdo_mw: the Sink slice's order. The K2's own request is judged by the bit alone (the sink PDOs are another's).
+    const auto mw_of = [](const pd::Pdo &p) { return p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u; };
+    const std::span<const uint32_t> sink = in.own ? std::span<const uint32_t>{} : in.sink;
+    uint32_t best_mw = 0;
+    for (uint32_t raw : sink)
+        if (const pd::Pdo p = pd::decode_pdo(raw); usable(p)) best_mw = std::max(best_mw, mw_of(p));
+    if (!best_mw) return in.mismatch == Tri::No ? Compat::Ok : Compat::None;
+    const bool inside = r.want_pos > 0 && r.want_pos <= in.caps.num_pdos && r.want_pos <= int(pd::kMaxPdos);
+    const pd::PdoType kind = inside ? in.caps.pdos[r.want_pos - 1].type : pd::PdoType::Fixed;
+    const bool range = kind == pd::PdoType::Pps || kind == pd::PdoType::Avs;
+    for (uint32_t raw : sink) {   // any PDO at the top watts (a fixed 20V 5A and a PPS 3.3-20V 5A tie)
+        const pd::Pdo b = pd::decode_pdo(raw);
+        if (!usable(b) || mw_of(b) != best_mw) continue;
+        const uint32_t need_ma = b.max_ma ? b.max_ma : (b.max_mv ? best_mw * 1000u / b.max_mv : 0u);
+        if (r.want_ma < need_ma) continue;
+        if (b.type == pd::PdoType::Pps || b.type == pd::PdoType::Avs) {   // the volts track the battery: judge the current
+            if (kind == b.type && b.min_mv <= r.want_mv && r.want_mv <= b.max_mv) return Compat::Ok;
+        } else if (!range && r.want_mv == b.max_mv) {
+            return Compat::Ok;
+        }
+    }
+    return Compat::Short;
+}
+
 Agreement agreement(const MatchResult &r) {
     if (r.typec_ma && !r.caps_seen) return Agreement::TypeCOnly;
     if (!r.request_seen) return Agreement::NoContract;

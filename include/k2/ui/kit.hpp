@@ -390,12 +390,13 @@ void ident_dash(const Surface &c, int16_t dy);
 // ---- Stack slice: a Link Overview slice (UI_SYSTEM 5.17, the Stack layout of runs/ui-link-offers) ----------------------
 // The tag line (the overline left, chips right-aligned before the drill lane), a left column (the hero in font 24, a dim
 // "now " + live watts, a dim foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value
-// (volts in kVolt, then the tail), the watts right-aligned and dim. The active row has the kFocusT fill and a kFocus bar.
+// (volts in kVolt, then the tail), the watts right-aligned and dim. The active row carries the compat mark (Stack::mark): a
+// 3 px bar in kOk / kCaution / kError with the matching tint fill, or a grey kInk2 bar and no tint when undecided or stale.
 // The caller sorts the rows; a list longer than the slots ends in a "+N more" row (offers::stack_window).
 constexpr int16_t kStackRuleX = 66;                       // the divider; the hero column is x 8..65
 constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / now / foot text width
 constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: the active row's bar, then its fill
-constexpr int16_t kStackBarW = 2;
+constexpr int16_t kStackBarW = 3;                        // 1 px clear before the badge
 constexpr int16_t kStackBadgeX = kStackRowX + 4, kStackBadgeW = 22, kStackBadgeH = 12;   // 3 cells of font 12 + 4
 constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
 constexpr int16_t kStackRight = 205;                      // the watts' right edge
@@ -432,6 +433,9 @@ struct Stack {
     StackRow row[kStackRows];
     int rows = 0;
     bool dim = false, focused = false, warn = false;
+    // the live row's compat verdict (live_compat, an accepted deviation: exception colours as a verdict, UI_SYSTEM 5.17)
+    enum Mark : uint8_t { Neutral, Ok, Caution, Error };
+    Mark mark = Neutral;
     void add(std::string_view t, Ident::Kind k) {
         if (n >= 3 || t.empty()) return;
         chip[n].t.clear();

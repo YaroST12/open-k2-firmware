@@ -513,7 +513,7 @@ constexpr uint16_t kBadgeFill[8] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb56
 
 uint32_t stack_hash(const Stack &s, const IdentLayout &l) {
     uint32_t h = mix_u32(uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(s.hero_faint) << 3 |
-                         uint32_t(s.rows) << 4 | uint32_t(s.n) << 8 | uint32_t(l.y) << 12);
+                         uint32_t(s.rows) << 4 | uint32_t(s.n) << 8 | uint32_t(l.y) << 12 | uint32_t(s.mark) << 28);
     h = mix(mix(mix(h, s.tag), s.hero.view()), s.foot.view());
     for (int i = 0; i < s.n; i++) h = mix(mix_u32(h, 0x100u | s.chip[i].k), s.chip[i].t.view());
     for (int i = 0; i < s.rows; i++) {
@@ -537,11 +537,14 @@ void paint_stack_now(const Surface &c, const Stack &s, int16_t x0, int16_t y, ui
 }
 
 void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_t y, uint16_t ground) {
+    static constexpr uint16_t kMarkBar[4] = {kInk2, kOk, kCaution, kError};
+    static constexpr uint16_t kMarkFill[4] = {0, kOkT, kCautionT, kErrorT};
     const bool live = r.live;
-    const uint16_t fill = live ? (s.focused ? ground : kFocusT) : ground;
+    const int mark = s.dim ? 0 : int(s.mark);
+    const uint16_t fill = live && mark ? kMarkFill[mark] : ground;
     int16_t x0 = kStackRowX;
     if (live) {
-        gfx_fill(c, kStackRowX, y, kStackBarW, kStackRowH, s.dim ? kInk2 : kFocus);
+        gfx_fill(c, kStackRowX, y, kStackBarW, kStackRowH, kMarkBar[mark]);
         x0 = static_cast<int16_t>(kStackRowX + kStackBarW);
     }
     const std::string_view v = r.v.view();
