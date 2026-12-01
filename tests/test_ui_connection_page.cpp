@@ -4140,7 +4140,7 @@ static int slice_line_ink(int idx, int line) {
 // A Stack slice's row `row` (portrait): the pixels unlike the ground right of the divider.
 static int stack_row_ink(int idx, int row) {
     const int sy[3] = {2, 81, 160};
-    const int y0 = sy[idx] + kit::kStackRowDy + row * kit::kStackRowH, x0 = kOppRailThickness + kit::kStackRowX + 3;
+    const int y0 = sy[idx] + kit::kStackRowDy + row * kit::kStackRowH, x0 = kOppRailThickness + kit::kStackRowX + kit::kStackBarW + 1;
     const int x1 = kOppRailThickness + 200;
     int n = 0;
     for (int y = y0; y < y0 + kit::kStackRowH; y++) {

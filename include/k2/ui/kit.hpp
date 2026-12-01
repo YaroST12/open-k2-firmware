@@ -391,20 +391,20 @@ void ident_dash(const Surface &c, int16_t dy);
 // The tag line (the overline left, chips right-aligned before the drill lane), a left column (the hero in font 24, a dim
 // "now " + live watts, a dim foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value
 // (volts in kVolt, then the tail), the watts right-aligned and dim. The active row carries the compat mark (Stack::mark): a
-// 3 px bar in kOk / kCaution / kError with the matching tint fill, or a grey kInk2 bar and no tint when undecided or stale.
+// 5 px bar in kOk / kCaution / kError with the matching tint fill, or a grey kInk2 bar and no tint when undecided or stale.
 // The caller sorts the rows; a list longer than the slots ends in a "+N more" row (offers::stack_window).
 constexpr int16_t kStackRuleX = 66;                       // the divider; the hero column is x 8..65
 constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / now / foot text width
 constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: the active row's bar, then its fill
-constexpr int16_t kStackBarW = 3;                        // 1 px clear before the badge
-constexpr int16_t kStackBadgeX = kStackRowX + 4, kStackBadgeW = 22, kStackBadgeH = 12;   // 3 cells of font 12 + 4
+constexpr int16_t kStackBarW = 5;                        // the verdict bar (user 2026-12-01: 5 px), then 1 px clear
+constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = 22, kStackBadgeH = 12;   // 3 cells of font 12 + 4
 constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
 constexpr int16_t kStackRight = 205;                      // the watts' right edge
 constexpr int16_t kStackRowDy = 19, kStackRowH = 14;      // the first row under the tag line; the row pitch
 constexpr int kStackRows = 4;
 constexpr int16_t kStackNowDy = 47, kStackFootDy = 61;
 constexpr int16_t kStackChipEnd = kTailX - 6 - 4;         // the tag line's chips end before the drill chevron
-static_assert(kStackValX + 13 * 6 + 6 + 4 * 6 <= kStackRight, "a 13-cell value and 4-cell watts share a row");
+static_assert(kStackValX + 13 * 6 + 4 + 4 * 6 <= kStackRight, "a 13-cell value and 4-cell watts share a row, 4 px apart");
 static_assert(kStackBadgeX + 16 * 6 <= kStackRight, "a 16-cell row with no badge or watts fits (Active, re-timer)");
 static_assert(kStackRowDy + kStackRows * kStackRowH <= 79 - 2, "four rows fit a 79 px slice");
 static_assert(8 + 4 * 12 <= kStackRuleX - 2, "a 4-cell hero in font 24 (240W, none) fits its column");

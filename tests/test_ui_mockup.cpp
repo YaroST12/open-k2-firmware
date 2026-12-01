@@ -776,7 +776,8 @@ int main() {
             if (v == 2) g_stub.contract.flags = pd::kRdoFMismatch;
             g_stub.sink_seen.valid = true; g_stub.sink_seen.n = ok ? 3 : 4;
             for (int i = 0; i < g_stub.sink_seen.n; i++) g_stub.sink_seen.raw[i] = ok ? bank[i] : lap65[i];
-            static Ui cu;
+            static Ui cus[3];   // one Ui per scene: the stale unplug of the first must not carry over
+            Ui &cu = cus[v];
             ts = 1000;
             open_link(cu, ts, v == 0 ? "link_compat_ok" : v == 1 ? "link_compat_short" : "link_compat_bad");
             if (v == 0) {   // unplugged with the contract still held: the stale live row keeps a grey bar, no tint
