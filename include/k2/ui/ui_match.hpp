@@ -121,16 +121,17 @@ constexpr bool legacy_row_protocol(fastcharge::Protocol p) {
 enum class Agreement : uint8_t { NoContract, Partial, Full, TypeCOnly };
 Agreement agreement(const MatchResult &r);
 
-// The Link Stack slices' live-row mark (UI_SYSTEM 5.17, "sink's best met"): Ok when the live request is the sink's
-// highest-power PDO (a range PDO: its kind, volts in range, its full current), or, sink caps unknown, the RDO says no
-// Capability Mismatch; Short when it runs below that best (the charger, the cable or the PD limit hold it down); Bad on the
-// mismatch bit, a rejected request or no contract; None when the data cannot say (no sink caps and the mismatch bit not
-// retained). The K2's own request is judged by the mismatch bit alone.
+// The Link Stack slices' live-row mark (UI_SYSTEM 5.17, "sink's best met", judged within the requested kind): Ok when the
+// ready request is the sink's top PDO of that kind (fixed: its volts at full current; PPS / AVS: volts in range at full
+// current), or, no sink PDO of that kind, the RDO says no Capability Mismatch; Short when it runs below that top (the
+// charger, the cable or the PD limit hold it down) or the source answered Wait; Bad on the mismatch bit, a Reject or no
+// contract; None before PS_RDY or when the data cannot say (no sink caps, the mismatch bit not retained). The K2's own
+// request is judged by the mismatch bit alone.
 enum class Compat : uint8_t { None, Ok, Short, Bad };
 struct CompatInput {
     const MatchResult &r;
     const pd::SourceCaps &caps;
-    bool rejected;                     // Reject or Wait after the latest Request
+    const pd::Contract &ct;            // ready / rejected / waited of the latest Request
     Tri mismatch;                      // the sniffed RDO's Capability Mismatch bit
     std::span<const uint32_t> sink;    // the requester's raw sink PDOs; empty when not seen
     bool own = false;                  // the K2 itself is the sink: the PDOs are another device's, ignored
