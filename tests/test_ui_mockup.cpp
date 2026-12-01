@@ -779,7 +779,24 @@ int main() {
             static Ui cu;
             ts = 1000;
             open_link(cu, ts, v == 0 ? "link_compat_ok" : v == 1 ? "link_compat_short" : "link_compat_bad");
+            if (v == 0) {   // unplugged with the contract still held: the stale live row keeps a grey bar, no tint
+                g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+                for (int i = 0; i < 80; i++) cu.tick(ts += 100);
+                render(cu, ts, "link_compat_stale");
+            }
         }
+        // A request with no sink caps: judged by the RDO's mismatch bit alone (clear: green).
+        fixture();
+        static Ui ku;
+        ts = 1000;
+        open_link(ku, ts, "link_compat_nocaps");
+        // Undecided: the contract on fake PDOs (match_live drops it), a grey bar and no tint.
+        fixture();
+        pd::set_fake(1);
+        static Ui nu;
+        ts = 1000;
+        open_link(nu, ts, "link_compat_none");
+        pd::set_fake(0);
         fixture();
         g_stub.session = ++sess;
     }

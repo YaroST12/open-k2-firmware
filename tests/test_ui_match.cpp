@@ -503,8 +503,16 @@ void test_live_compat() {
     rej.rejected = true;
     CHECK_EQ((int)compat_of(c100, rej, Tri::No, bank), (int)Compat::Bad);
     CHECK_EQ((int)compat_of(c100, kNoRequest, Tri::Unknown, bank), (int)Compat::Bad);
-    // the K2's own request: no verdict
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::No, bank, true), (int)Compat::None);
+    // the K2's own request: judged by the bit alone, never against another device's PDOs
+    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::No, bank, true), (int)Compat::Ok);
+    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::Yes, bank, true), (int)Compat::Bad);
+    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::Unknown, bank, true), (int)Compat::None);
+    // an equal-watt tie: fixed 20V 5A and PPS 3.3-20V 5A are both the best, either one is green
+    auto c100p = caps_of({fixed(5000, 3000), fixed(20000, 5000), pps(3300, 20000, 5000)});
+    const uint32_t tie[] = {fixed(5000, 3000), fixed(20000, 5000), pps(3300, 20000, 5000)};
+    CHECK_EQ((int)compat_of(c100p, want(3, 15000, 5000, 5000), Tri::No, tie), (int)Compat::Ok);
+    CHECK_EQ((int)compat_of(c100p, want(2, 20000, 5000, 5000), Tri::No, tie), (int)Compat::Ok);
+    CHECK_EQ((int)compat_of(c100p, want(3, 15000, 4000, 4000), Tri::No, tie), (int)Compat::Short);
     // a phone on PPS: any volts in its best range at full current is green, less current amber, a fixed level amber
     auto cpps = caps_of({fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)});
     const uint32_t phone[] = {fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)};

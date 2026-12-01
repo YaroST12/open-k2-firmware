@@ -4547,6 +4547,12 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
         const int y = 2 + kit::kStackRowDy + 2 * kit::kStackRowH + kit::kStackRowH / 2;
         CHECK_EQ(g_panel[y * LCD_WIDTH + bar_x], kError);
         CHECK_EQ(g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW], kErrorT);
+        // unplugged with the contract held: LAST, a grey bar and no verdict tint
+        g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+        for (int i = 0; i < 80; i++) ui.tick(t += 100);
+        settle(ui, t);
+        CHECK_EQ(g_panel[y * LCD_WIDTH + bar_x], kInk2);
+        CHECK(g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW] != kErrorT);
     }
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
