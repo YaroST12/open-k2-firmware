@@ -72,7 +72,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
  Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
  Ripple ....... VBUS / IBUS scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
-   Charger        Reset & re-read, Spec & offers, Test charger, Library
+   Charger        Reset & re-read, Spec & offers, Test charger, PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Resistance, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
  Tools ........ PD (PD Trigger, PD Limit, PD Spec, [PD Stress])
@@ -249,7 +249,7 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 
 | Slice | Actions |
 | :--- | :--- |
-| Charger | Reset & re-read, Spec & offers, Test charger, Library |
+| Charger | Reset & re-read, Spec & offers, Test charger, PD Spec, Library |
 | Cable | Reset & re-read, Read e-marker, Resistance, Save cable, Library, Spoof as... |
 | Sink | Reset & re-read, Sink details, Ask device, Save as twin, Library |
 

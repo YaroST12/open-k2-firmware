@@ -2081,20 +2081,33 @@ static void test_tools_rows_open_single_tools() {
     ui.on_button(Button::Back, ButtonEvent::Short, 20600);
     CHECK_EQ(ui.ring_view(), true);                                    // Overview -> out to the ring
 
-    // Charger Actions: 0=Reset & re-read, 1=Spec & offers, 2=Test charger, 3=Report cards (triggers moved to 7 TOOLS)
-    ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = 3;   // Report cards
+    // Charger Actions: 0=Reset & re-read, 1=Spec & offers, 2=Test charger, [3=PD Spec], 4=Library
+    constexpr int lib_row = K2_PDSPEC ? 4 : 3;
+    ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = lib_row;   // Library
     ui.open_place(bench::Place::Charger, 24000);
     CHECK_EQ(cp(ui).overview_mode(), true);
     ui.on_button(Button::Ok, ButtonEvent::Short, 24050);
     CHECK_EQ(cp(ui).actions_mode(), true);
-    CHECK_EQ(cp(ui).action_row(), 3);
-    CHECK_STR(cp(ui).item(3).label, "Library");
+    CHECK_EQ(cp(ui).action_row(), lib_row);
+    CHECK_STR(cp(ui).item(lib_row).label, "Library");
     ui.on_button(Button::Ok, ButtonEvent::Short, 24100);
     CHECK_EQ(int(ui.menu()), int(Menu::Cards));
     CHECK_EQ(int(ui.menu_depth()), 2);                                 // over the place page
     ui.on_button(Button::Back, ButtonEvent::Short, 24200);
     CHECK_EQ(on_pd(ui), 1);
     CHECK_EQ(cp(ui).actions_mode(), true);
+#if K2_PDSPEC
+    ui.on_button(Button::Minus, ButtonEvent::Short, 24250);            // PD Spec (row 3)
+    CHECK_EQ(cp(ui).action_row(), 3);
+    CHECK_STR(cp(ui).item(3).label, "PD Spec");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24270);
+    CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+    CHECK_EQ(int(ui.menu_depth()), 2);
+    ui.on_button(Button::Back, ButtonEvent::Short, 24290);
+    CHECK_EQ(on_pd(ui), 1);
+    CHECK_EQ(cp(ui).actions_mode(), true);
+    CHECK_EQ(cp(ui).action_row(), 3);
+#endif
     ui.on_button(Button::Minus, ButtonEvent::Short, 24300);            // Test charger (row 2)
     CHECK_EQ(cp(ui).action_row(), 2);
     ui.on_button(Button::Ok, ButtonEvent::Short, 24400);

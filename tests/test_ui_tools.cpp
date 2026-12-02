@@ -184,8 +184,11 @@ static void test_bench_places_cover_every_tool() {
     }
     // Triggers (0 FC, 1 PD) live at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
     // themselves (conn::place_actions below); Black Box (7), PD diagnosis (8) and System state (10) are Log / K2 rows.
-    for (int t = 0; t < kToolCount; t++)
-        CHECK_EQ(seen[t], t == 0 || t == 1 || t == kToolSpoof || t == kToolPdSpec || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10 ? 0 : 1);
+    for (int t = 0; t < kToolCount; t++) {
+        const int want = (t == 0 || t == 1 || t == kToolSpoof || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
+                       : (t == kToolPdSpec && !K2_PDSPEC) ? 0 : 1;
+        CHECK_EQ(seen[t], want);
+    }
     const Acts tl = tools();
     CHECK_EQ(tl.n >= 7, true);
     CHECK_STR(tl.a[0].name, "PD Trigger");
@@ -217,7 +220,8 @@ static std::string place_rows(conn::Tab t, const conn::ActFacts &a) {
 
 static void test_place_actions() {
     conn::ActFacts a;
-    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Test charger,Library") +
+    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Test charger") +
+                                                      (K2_PDSPEC ? ",PD Spec" : "") + ",Library" +
                                                       (K2_PDSTRESS ? ",PD Stress" : ""),
              true);
     CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker,Resistance") +
