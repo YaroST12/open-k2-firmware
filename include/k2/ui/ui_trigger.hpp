@@ -10,6 +10,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/core/bss_zero.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/fastcharge/fc_scan.hpp"
 #include "k2/ui/ui_calc.hpp"
@@ -323,7 +324,7 @@ inline void meter_text(int vbus_mv, int current_ma, StrBuf<24> &s) {
 inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
     s.put(fc::name(r.proto)).put_char(' ');
     switch (r.outcome) {
-    case fc::Outcome::Accepted: s.put("OK "); put_volts(s, (r.mv + 50) / 100 * 100); break;
+    case fc::Outcome::Accepted: s.put("OK "); put_volts(s, static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u))); break;
     case fc::Outcome::Rejected: s.put("no"); break;
     case fc::Outcome::Skipped:  s.put(K2_P("skipped")); break;
     default:                    s.put("-"); break;
@@ -371,8 +372,11 @@ inline int scan_accepted(const fc::ScanResult *r, std::size_t n) {
 }
 inline int scan_max_mv(const fc::ScanResult *r, std::size_t n) {
     int m = 0;
-    for (std::size_t i = 0; i < n; i++)
-        if (r[i].outcome == fc::Outcome::Accepted && (r[i].mv + 50) / 100 * 100 > m) m = (r[i].mv + 50) / 100 * 100;
+    for (std::size_t i = 0; i < n; i++) {
+        if (r[i].outcome != fc::Outcome::Accepted) continue;
+        const int mv = static_cast<int>(round::snap_u32(static_cast<uint32_t>(r[i].mv), 100u));
+        if (mv > m) m = mv;
+    }
     return m;
 }
 

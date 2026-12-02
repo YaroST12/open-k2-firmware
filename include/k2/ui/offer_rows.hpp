@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "k2/core/round.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/ui/ui_match.hpp"
 
@@ -50,7 +51,7 @@ inline std::size_t count(const pd::SourceCaps &c, std::size_t rows, std::span<co
 // The headline watts: the charger's rating (Source_Capabilities_Extended PDP, the EPR one when it has it), else its best offer.
 constexpr uint32_t hero_w(bool ext_valid, uint32_t pdp_w, uint32_t epr_pdp_w, uint32_t best_mw) {
     const uint32_t rated = ext_valid ? (epr_pdp_w > pdp_w ? epr_pdp_w : pdp_w) : 0;
-    return rated ? rated : best_mw / 1000;
+    return rated ? rated : round::mw_to_w(best_mw);
 }
 
 struct Summary { bool pps = false, avs = false, epr = false; };   // what the identity chips say
@@ -122,7 +123,7 @@ void range_line(const char *key, const pd::Pdo &p, bool watts, Emit &emit) {
     v.put_char('V');
     const uint8_t cut = static_cast<uint8_t>(v.view().size());
     v.put_char(' ');
-    if (watts) v.put_u32(p.max_mw / 1000).put_char('W');
+    if (watts) v.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
     else put_a(v, p.max_ma);
     emit(Line{key, v.view(), cut, watts, false});
 }
@@ -190,7 +191,7 @@ constexpr StackKind stack_kind(const pd::Pdo &p) {
          : p.max_mv > 20000           ? StackKind::Epr
                                       : StackKind::Pd;
 }
-inline uint32_t pdo_mw(const pd::Pdo &p) { return p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u; }
+inline uint32_t pdo_mw(const pd::Pdo &p) { return p.max_mw ? p.max_mw : round::mv_ma_to_mw(p.max_mv, p.max_ma); }
 inline std::size_t volt_cells(uint32_t mv) { StrBuf<8> s; put_v(s, mv); return s.view().size(); }
 inline std::size_t amp_cells(uint32_t ma) { StrBuf<8> s; put_a(s, ma); return s.view().size(); }
 

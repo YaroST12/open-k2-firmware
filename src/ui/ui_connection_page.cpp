@@ -12,6 +12,7 @@
 #include <type_traits>
 #include "k2/chargertest/pd_version.hpp"
 #include "k2/core/log.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/survey.hpp"
@@ -974,8 +975,8 @@ int32_t typec_ibus_ma(bool pm_online, int32_t current_ma) {
     if (!pm_online) return -1;
     const uint32_t ma = power::abs_sat(current_ma);
     if (ma < 25u) return 0;
-    if (ma < 1000u) return static_cast<int32_t>(((ma + 25u) / 50u) * 50u);
-    return static_cast<int32_t>(((ma + 50u) / 100u) * 100u);
+    if (ma < 1000u) return static_cast<int32_t>(round::snap_u32(ma, 50u));
+    return static_cast<int32_t>(round::snap_u32(ma, 100u));
 }
 
 uint16_t conf_colour(const usblink::Link &l) {
@@ -1028,7 +1029,7 @@ void put_request(StrBuf<28> &v, const MatchResult &r, const pd::SourceCaps &caps
     if (ty != pd::PdoType::Fixed) v.put(ty == pd::PdoType::Pps ? "PPS " : ty == pd::PdoType::Avs ? "AVS " : "BAT ");
     put_v(v, r.want_mv);
     v.put("V ");
-    if (ty == pd::PdoType::Battery) v.put_u32(r.want_mw / 1000).put_char('W');
+    if (ty == pd::PdoType::Battery) v.put_u32(round::mw_to_w(r.want_mw)).put_char('W');
     else put_a(v, r.want_ma);
 }
 
@@ -1258,7 +1259,7 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
         if (p.min_mv != p.max_mv) { put_v(v, p.min_mv); v.put_char('-'); }
         put_v(v, p.max_mv);
         v.put("V ");
-        v.put_u32(p.max_mw / 1000).put_char('W');
+        v.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
     }
 }
 
@@ -1288,13 +1289,13 @@ bool cable_power_limits(const MatchResult &r, uint32_t cable_w, uint32_t cable_v
             v.put(line);
         } else {
             pdtabs::Terms t;
-            t.source = static_cast<int32_t>(r.src_max_mw / 1000);
+            t.source = static_cast<int32_t>(round::mw_to_w(r.src_max_mw));
             if (em.valid) t.cable = em.max_power_w ? em.max_power_w : em.max_voltage_v * em.max_current_a;
             else t.cable = 60;   // no e-marker: 3 A at 20 V assumed
             // Judged in the contract's kind: a cable that carries the kind's best offer is not a term ("65W of 105W").
             if (!(em.valid ? cable_power_limits(r, uint32_t(t.cable), em.max_voltage_v, em.max_current_a) : cable_power_limits(r, 60, 20, 3)))
                 t.cable = pdtabs::kUnknown;
-            if (r.request_seen) t.sink = static_cast<int32_t>(r.want_mw / 1000);
+            if (r.request_seen) t.sink = static_cast<int32_t>(round::mw_to_w(r.want_mw));
             char line[24];
             bool warn = false;
             pdtabs::power_line(line, t, !em.valid, warn);
@@ -1902,7 +1903,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
             const pd::BatteryStatus &bst = iq.battery_status.valid ? iq.battery_status : ext.battery_status;
             add_soc_chip(id, bat, bst, false);
         }
-        id.line.put(K2_P("Asks ")).put_u32(r.want_mw / 1000).put(K2_P("W of ")).put_u32(r.src_max_mw / 1000).put(K2_P("W offered"));
+        id.line.put(K2_P("Asks ")).put_u32(round::mw_to_w(r.want_mw)).put(K2_P("W of ")).put_u32(round::mw_to_w(r.src_max_mw)).put(K2_P("W offered"));
         return;
     }
     }
@@ -2123,12 +2124,12 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     offers::StackModel m = offers::build_stack(p, live);
     if (live < 0 && ct.valid && ct.mv > 0) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;
-        offers::stack_add(m, {request_kind(pd::PdoType::Fixed, ct.mv), 0, uint16_t(ma), ct.mv, uint32_t(ct.mv) * ma / 1000u, true});
+        offers::stack_add(m, {request_kind(pd::PdoType::Fixed, ct.mv), 0, uint16_t(ma), ct.mv, round::mv_ma_to_mw(ct.mv, ma), true});
     }
     put_offer_rows(s, m, p, throttled ? kit::kStackRows - 1 : kit::kStackRows);
     if (throttled)
         if (StackRow *row = s.add_row()) {
-            row->v.put(K2_P("Now offering ")).put_u32(held::live_offer_mw() / 1000u).put_char('W');
+            row->v.put(K2_P("Now offering ")).put_u32(round::mw_to_w(held::live_offer_mw())).put_char('W');
             row->tail = StackRow::Warn;
         }
     return true;

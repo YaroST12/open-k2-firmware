@@ -18,6 +18,7 @@
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/loop_stats.hpp"
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/round.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/eeprom.hpp"
 #include "k2/pd/attach_pick.hpp"
@@ -460,7 +461,7 @@ remote::PdoSnapshot Remote::pdos() {
     const pd::SourceCapsExt &x = fusb302::ext().caps_ext;
     const uint8_t sce = x.valid ? x.pdp_w : 0;
     const uint32_t mw = caps->valid ? pdspec::max_pdp_mw(*caps, sce) : 0;
-    snap.pdp_w = static_cast<uint8_t>((mw + 500) / 1000);
+    snap.pdp_w = static_cast<uint8_t>(round::mw_to_w(mw));
     snap.pdp_src = sce ? remote::kPdpSce : snap.pdp_w ? remote::kPdpDerived : remote::kPdpNone;
     snap.epr_pdp_w = x.valid ? x.epr_pdp_w : 0;
     return snap;
@@ -1007,7 +1008,7 @@ remote::MatchSnapshot Remote::match_info() {
     m.want_mv = static_cast<uint16_t>(r.want_mv); m.want_ma = static_cast<uint16_t>(r.want_ma);
     m.need_ma = static_cast<uint16_t>(r.need_ma); m.have_ma = static_cast<uint16_t>(r.have_ma);
     m.src_max_mv = static_cast<uint16_t>(r.src_max_mv);
-    m.src_max_w = static_cast<uint16_t>(std::min<uint32_t>(r.src_max_mw / 1000, 0xFFFF));
+    m.src_max_w = static_cast<uint16_t>(std::min<uint32_t>(round::mw_to_w(r.src_max_mw), 0xFFFF));
     m.rows = static_cast<uint8_t>(std::min<int>(r.rows, remote::kMatchMaxRows));
     for (size_t i = 0; i < m.rows; i++) m.row[i] = static_cast<uint8_t>(r.row[i]);
     return m;

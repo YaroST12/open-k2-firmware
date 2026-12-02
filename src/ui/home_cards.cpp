@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/home_cards.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::home {
@@ -28,8 +29,8 @@ int finish(std::span<char> out, int n) {
 
 // "20V" or "9.2V" (one decimal unless whole), or the whole volts only ("11V").
 int put_level(std::span<char> out, int n, uint32_t mv, bool whole_only) {
-    if (whole_only) return put_char(out, put_uint(out, n, (mv + 500) / 1000), 'V');
-    const uint32_t tenths = (mv + 50) / 100;
+    if (whole_only) return put_char(out, put_uint(out, n, round::mv_to_v(mv)), 'V');
+    const uint32_t tenths = round::milli_to_tenths(mv);
     n = put_uint(out, n, tenths / 10);
     if (tenths % 10) n = put_uint(out, put_char(out, n, '.'), tenths % 10);
     return put_char(out, n, 'V');
@@ -91,12 +92,12 @@ void Extremes::sample(int32_t vbus_mv, int32_t ibus_ma, int32_t power_mw, uint32
 int fmt_sag(std::span<char> out, uint32_t sag_bp, uint32_t level_mv) {
     if (out.empty()) return 0;
     int n = 0;
-    const uint32_t tenths = (sag_bp + 5) / 10;
+    const uint32_t tenths = round::milli_to_hundredths(sag_bp);
     if (tenths < 100) {
         n = put_uint(out, n, tenths / 10);
         n = put_uint(out, put_char(out, n, '.'), tenths % 10);
     } else {
-        n = put_uint(out, n, (sag_bp + 50) / 100);
+        n = put_uint(out, n, round::milli_to_tenths(sag_bp));
     }
     n = put_char(out, put_char(out, n, '%'), ' ');
     const int head = n;

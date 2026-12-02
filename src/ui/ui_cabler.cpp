@@ -3,6 +3,7 @@
 #include "k2/ui/ui_cabler.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/drivers/power_calc.hpp"
 
 #include <span>
@@ -106,7 +107,7 @@ CrView cr_view(bool online, int32_t vbus_mv, int32_t ibus_ma, cable_r::Mode mode
         const int32_t drop = est->idle_mv - est->load_mv;
         const int64_t num = int64_t(drop) * est->load_ma + 500;
         const int32_t mw = math::div_i64_to_i32(drop < 0 ? int64_t(drop) * est->load_ma - 500 : num, 1000);   // mV * mA = uW; /1000 = mW
-        v.detail.put_fixed(drop, 2).put(K2_P("V drop, ")).put_fixed((mw + 50) / 100 * 100, 1).put(K2_P("W lost"));
+        v.detail.put_fixed(drop, 2).put(K2_P("V drop, ")).put_fixed(round::div_i32(mw, 100) * 100, 1).put(K2_P("W lost"));
         v.foot.put(K2_P("Passive two-point"));
     } else {
         v.foot.put(m.has_idle() ? K2_P("Draw at least 1A") : K2_P("Unload, then add 1A"));

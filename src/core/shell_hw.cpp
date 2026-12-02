@@ -23,6 +23,7 @@
 #include "k2/drivers/lcd_timing.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/round.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/fastcharge/qc.hpp"
 #include "k2/fastcharge/ufcs.hpp"
@@ -546,7 +547,7 @@ const char* lab_vbus(const lab::Cmd& c) {
     // GET_PDOS's tail: PDP W, its source (0 none, 1 extended caps, 2 derived), EPR PDP W, the raw header.
     const pd::SourceCapsExt& x = fusb302::ext().caps_ext;
     const std::uint8_t sce = x.valid ? x.pdp_w : 0;
-    const std::uint32_t pdp = caps.valid ? (pdspec::max_pdp_mw(caps, sce) + 500) / 1000 : 0;
+    const std::uint32_t pdp = caps.valid ? round::mw_to_w(pdspec::max_pdp_mw(caps, sce)) : 0;
     l.u(K2_P("pdp_w"), pdp);
     l.u(K2_P("pdp_src"), sce ? 1u : pdp ? 2u : 0u);
     l.u(K2_P("epr_pdp_w"), x.valid ? x.epr_pdp_w : 0);

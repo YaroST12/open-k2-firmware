@@ -15,6 +15,7 @@
 
 #include "k2/fastcharge/svooc_run.hpp"
 #include "k2/fastcharge/svooc_script.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::svooc_ceiling {
@@ -129,7 +130,7 @@ constexpr const char* abort_word(std::uint8_t why) {
 // The power the claim stands for: the highest VBUS the trigger saw x the ask, in whole watts (mV x mA / 1e6, rounded). A claim read
 // from the protocol, not a drawn power. 11020 mV x 0x06D (10.9 A) = 120 W.
 constexpr std::uint32_t claim_w(std::uint16_t vmax_mv, std::uint16_t word) {
-    return (std::uint32_t(vmax_mv) * ceiling_ma(word) + 500000u) / 1000000u;
+    return round::mv_ma_to_w(vmax_mv, ceiling_ma(word));
 }
 inline constexpr std::size_t kCapChars = 56;   // the buffer every caller of format_cap holds (the longest phrase is 48 characters)
 
@@ -161,12 +162,12 @@ inline std::size_t format_cap(const Outcome& c, std::span<char> out) {
     else if (c.end == End::NoAdapter) put(K2_P("no adapter"));
     else if (c.end == End::None) put("-");
     else {
-        if (c.end == End::Stopped) { put(K2_P("stopped at ")); tenths((std::uint32_t(c.stop_ms) + 50u) / 100u); put("s, "); }
+        if (c.end == End::Stopped) { put(K2_P("stopped at ")); tenths(round::milli_to_tenths(static_cast<std::uint32_t>(c.stop_ms))); put("s, "); }
         if (c.end == End::Aborted) {
             const char* w = abort_word(c.why);
             if (*w) { put(K2_P("aborted: ")); put(w); put(", "); } else put(K2_P("aborted, "));
         }
-        if (c.vmax_mv) { put("<="); tenths((std::uint32_t(c.vmax_mv) + 50u) / 100u); put("V, "); }
+        if (c.vmax_mv) { put("<="); tenths(round::milli_to_tenths(static_cast<std::uint32_t>(c.vmax_mv))); put("V, "); }
         if (c.word) {
             tenths(ceiling_ma(c.word) / 100u);
             put("A ");

@@ -4792,5 +4792,33 @@ int main() {
 #endif
     }
     test_overview_stack_pins_live_row_and_repaints_now_alone();
+    // 49.5 W charger (11 V x 4.5 A = 49500 mW, no SCEDB): Charger tab hero and Link Overview Charger slice both round to 50W.
+    {
+        auto render_charger_hero = [](uint32_t mv, uint32_t ma, uint32_t mw, uint64_t &tab_h, uint64_t &slice_h) {
+            Ui &ui = fresh_ui();
+            make_inline(ui, 11000);
+            g_stub.pm_online = true;
+            g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
+            g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+            g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, static_cast<uint16_t>(mv), static_cast<uint16_t>(ma), mw};
+            g_stub.caps.raw_header = 0x2181; g_stub.caps.rx_count++;
+            g_stub.pd_seen_attach = true;
+            uint32_t t = 21000;
+            for (int i = 0; i < 12; i++) ui.tick(t += 100);
+            ui.goto_page(kConnTabAlias, t += 100);
+            settle(ui, t);
+            slice_h = hero_hash();
+            show(ui, 0, t);
+            tab_h = hero_hash();
+        };
+        uint64_t tab50 = 0, slice50 = 0, tab495 = 0, slice495 = 0, tab49 = 0, slice49 = 0;
+        render_charger_hero(20000, 2500, 50000, tab50, slice50);
+        render_charger_hero(11000, 4500, 49500, tab495, slice495);
+        render_charger_hero(20000, 2450, 49000, tab49, slice49);
+        CHECK_EQ(tab495, tab50);
+        CHECK_EQ(slice495, slice50);
+        CHECK(tab495 != tab49);
+        CHECK(slice495 != slice49);
+    }
     return test_report("test_ui_connection_page");
 }

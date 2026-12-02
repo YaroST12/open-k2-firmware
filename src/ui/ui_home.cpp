@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 #include "k2/drivers/fusb302.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/pd/link.hpp"
@@ -355,9 +356,9 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     const uint16_t label_col = look.label;
     const char uc = qty_unit_char(q);
     // A W maximum shows in whole watts ("100W", "OVER 100W LIMIT"); the alarm itself compares the exact figure.
-    const uint32_t shown_max = q == hm::Qty::W ? (mx + 500) / 1000 * 1000 : mx;
+    const uint32_t shown_max = q == hm::Qty::W ? round::snap_u32(mx, 1000u) : mx;
     // W peak rounds to 0.1 W above 10 W (whole W >= 100 W); V/A keep up to 2 decimals via fmt_level.
-    const uint32_t shown_pk = q == hm::Qty::W ? (pk >= 100000 ? (pk + 500) / 1000 * 1000 : (pk + 50) / 100 * 100) : pk;
+    const uint32_t shown_pk = q == hm::Qty::W ? round::snap_u32(pk, pk >= 100000 ? 1000u : 100u) : pk;
     StrBuf<12> &ptxt = h.ptxt;
     StrBuf<20> &mtxt = h.mtxt;
     StrBuf<20> &atxt = h.atxt;

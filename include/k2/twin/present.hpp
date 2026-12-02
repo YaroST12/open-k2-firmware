@@ -21,6 +21,7 @@
 
 #include "k2/twin/live.hpp"
 #include "k2/twin/predict.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::twin::present {
@@ -44,7 +45,7 @@ struct Out {
     }
     // 9012 mV -> "9.0V" (one decimal, rounded).
     void volts(std::uint32_t mv) {
-        const std::uint32_t d = (mv + 50) / 100;
+        const std::uint32_t d = round::milli_to_tenths(mv);
         num(d / 10);
         ch('.');
         num(d % 10);
@@ -53,7 +54,7 @@ struct Out {
     int len() const { return int(n); }
 };
 
-constexpr std::uint32_t whole_w(std::uint32_t mw) { return (mw + 500) / 1000; }
+constexpr std::uint32_t whole_w(std::uint32_t mw) { return round::mw_to_w(mw); }
 
 }  // namespace detail
 

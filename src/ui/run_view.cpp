@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "k2/chargertest/step_label.hpp"
+#include "k2/core/round.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pdspec/plan.hpp"
 #include "k2/ui/trunc.hpp"
@@ -13,7 +14,7 @@
 namespace k2::runview {
 namespace ct = charger_test;
 namespace {
-int round10(int mv) { return (mv + 5) / 10 * 10; }
+int round10(int mv) { return static_cast<int>(round::snap_u32(static_cast<uint32_t>(mv), 10u)); }
 int digits(unsigned v) {
     int n = 1;
     while (v >= 10) { v /= 10; ++n; }
@@ -31,7 +32,7 @@ Limit limit_of(const ct::Step &s) {
         if (!s.pdo) return {};
         const pd::Pdo p = pd::decode_pdo(s.pdo);
         // An EPR AVS APDO announces its PDP in watts (bits 7:0), an SPR AVS one its current.
-        if (p.type == pd::PdoType::Avs && ((s.pdo >> 28) & 3u) == 1u) return {LimitKind::Watts, p.max_mw / 1000u};
+        if (p.type == pd::PdoType::Avs && ((s.pdo >> 28) & 3u) == 1u) return {LimitKind::Watts, round::mw_to_w(p.max_mw)};
         if (p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Pps || p.type == pd::PdoType::Variable || p.type == pd::PdoType::Avs)
             return p.max_ma ? Limit{LimitKind::Amps, p.max_ma} : Limit{};
         return {};

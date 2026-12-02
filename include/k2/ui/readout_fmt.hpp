@@ -14,6 +14,7 @@
 #include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 
 namespace k2::readout {
 
@@ -45,13 +46,13 @@ constexpr std::size_t fmt3(std::span<char> out, long long milli, char unit) {
     detail::Out o{out};
     uint64_t v = static_cast<uint64_t>(milli < 0 ? -milli : milli);
     if (v < 9995) {                                   // d.dd
-        const uint32_t c = (static_cast<uint32_t>(v) + 5u) / 10u;
+        const uint32_t c = round::milli_to_hundredths(static_cast<uint32_t>(v));
         o.digits(c / 100, 1); o.put('.'); o.digits(c % 100, 2);
     } else if (v < 99950) {                           // dd.d
-        const uint32_t d = (static_cast<uint32_t>(v) + 50u) / 100u;
+        const uint32_t d = round::milli_to_tenths(static_cast<uint32_t>(v));
         o.digits(d / 10, 1); o.put('.'); o.digits(d % 10, 1);
     } else {                                          // ddd (and wider, never expected)
-        o.digits(math::div_u64_to_u32(v + 500u, 1000u), 1);
+        o.digits(round::div_u64_to_u32(v, 1000u), 1);
     }
     if (unit) o.put(unit);
     return o.end();
@@ -70,7 +71,7 @@ constexpr std::size_t formula(std::span<char> out, long long mv, long long ma, l
 // Rated power in whole watts ("100W", "45W"), for the negotiated row's power half.
 K2_HOT constexpr std::size_t rated_watts(std::span<char> out, uint32_t mw) {
     detail::Out o{out};
-    o.digits((mw + 500) / 1000, 1);
+    o.digits(round::mw_to_w(mw), 1);
     o.put('W');
     return o.end();
 }
@@ -79,7 +80,7 @@ K2_HOT constexpr std::size_t rated_watts(std::span<char> out, uint32_t mw) {
 constexpr std::size_t short_watts(std::span<char> out, uint32_t mw) {
     if (mw >= 9950u) return rated_watts(out, mw);
     detail::Out o{out};
-    const uint32_t dw = mw >= 50u ? (mw + 50u) / 100u : 0u;
+    const uint32_t dw = mw >= 50u ? round::mw_to_dw(mw) : 0u;
     o.digits(dw / 10u, 1);
     if (dw % 10u) { o.put('.'); o.digits(dw % 10u, 1); }
     o.put('W');
@@ -100,10 +101,10 @@ K2_HOT constexpr std::size_t power_half(std::span<char> out, PowerKind kind, uin
         o.put("PD "); o.put(w);
         break;
     case PowerKind::Legacy:
-        o.put(name); o.put(' '); o.digits((mv + 500) / 1000, 1); o.put('V');
+        o.put(name); o.put(' '); o.digits(round::mv_to_v(mv), 1); o.put('V');
         break;
     case PowerKind::Plain:
-        o.digits((mv + 500) / 1000, 1); o.put('V');
+        o.digits(round::mv_to_v(mv), 1); o.put('V');
         if (ma) { rated_watts(w, math::mw_of(mv, ma)); o.put(' '); o.put(w); }
         break;
     case PowerKind::None: break;

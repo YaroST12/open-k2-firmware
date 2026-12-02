@@ -8,6 +8,7 @@
 #include <span>
 
 #include "k2/core/log.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/crm.hpp"
@@ -1360,7 +1361,7 @@ namespace detail {
 std::uint8_t g_iq_closed = 0;
 
 [[gnu::noinline]] void log_pdo(int n, const pd::Pdo& p) {
-    const int v = p.max_mv, vmin = p.min_mv, a = p.max_ma, w = int(p.max_mw / 1000);
+    const int v = p.max_mv, vmin = p.min_mv, a = p.max_ma, w = int(round::mw_to_w(p.max_mw));
     using T = pd::PdoType;
     switch (p.type) {
         case T::Fixed:

@@ -18,6 +18,7 @@
 #include <climits>
 #include <cstdint>
 #include "k2/core/bss_zero.hpp"
+#include "k2/core/round.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include <optional>
 #include <span>
@@ -147,11 +148,11 @@ inline int fmt_mohm(std::span<char> out, std::uint32_t mohm) {
         num(mohm);
         unit = "m\xCE\xA9";
     } else if (mohm < 10000) {
-        const std::uint32_t h = (mohm + 5) / 10;   // hundredths of an ohm
+        const std::uint32_t h = round::milli_to_hundredths(mohm);   // hundredths of an ohm
         num(h / 100); t[n++] = '.'; t[n++] = static_cast<char>('0' + h / 10 % 10); t[n++] = static_cast<char>('0' + h % 10);
         unit = "\xCE\xA9";
     } else {
-        const std::uint32_t d = (mohm + 50) / 100;   // tenths
+        const std::uint32_t d = round::milli_to_tenths(mohm);   // tenths
         num(d / 10); t[n++] = '.'; t[n++] = static_cast<char>('0' + d % 10);
         unit = "\xCE\xA9";
     }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/twin_rows.hpp"
 
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/home_model.hpp"
 #include "k2/pd/pd_vdm.hpp"
@@ -83,7 +84,7 @@ void put_pdo(StrBufBase &b, const pd::Pdo &p) {
     if (p.type == pd::PdoType::Fixed) home::put_level(b, p.max_mv, 'V');
     else range_v(b, p);
     b.put_char(' ');
-    if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) b.put_u32((p.max_mw + 500) / 1000).put_char('W');
+    if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) b.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
     else home::put_level(b, p.max_ma, 'A');
 }
 
@@ -150,7 +151,7 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
                 a.clear();
                 if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
                 else range_v(v, p);
-                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.put_u32((p.max_mw + 500) / 1000).put_char('W');
+                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
                 else home::put_level(a, p.max_ma, 'A');
                 out.cells[cell] = {kit::Verdict::Noted, v.view(), a.view()};
                 out.n = static_cast<uint8_t>(cell + 1);

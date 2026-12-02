@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/home_model.hpp"
 
@@ -72,7 +73,7 @@ int fmt_elapsed(std::span<char> out, uint32_t secs) {
 }
 
 int fmt_level(std::span<char> out, uint32_t milli) {
-    const uint32_t h = (milli + 5) / 10;   // hundredths
+    const uint32_t h = round::milli_to_hundredths(milli);   // hundredths
     StrBuf<12> s;
     s.put_u32(h / 100);
     if (h % 100 != 0) {
@@ -94,7 +95,7 @@ namespace {
 void level(StrBuf<20> &s, uint32_t milli, char unit) { put_level(s, milli, unit); }
 // A live reading at 0.1 resolution, always one decimal: "9.0", "10.0".
 void tenths(StrBuf<20> &s, uint32_t milli, char unit) {
-    const uint32_t t = (milli + 50) / 100;
+    const uint32_t t = round::milli_to_tenths(milli);
     s.put_u32(t / 10).put_char('.').put_char(static_cast<char>('0' + t % 10)).put_char(unit);
 }
 // "20V", "20V5A": the voltage, then the current when the rating is known. A measured pair: "9.0V3.6A".

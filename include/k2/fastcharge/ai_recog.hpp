@@ -14,6 +14,7 @@
 #include "k2/fastcharge/fastcharge_classify.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/ui/ui_calc.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::ai {
@@ -28,7 +29,7 @@ struct Banner {
 
 inline constexpr std::uint32_t kDotMs = 400;   // one step of the "AI." animation
 
-// Highest wattage per PDO class, in whole watts (rounded down).
+// Highest wattage per PDO class, in whole watts.
 struct PdPower {
     std::uint32_t fixed_w = 0;       // SPR fixed offers
     std::uint32_t epr_fixed_w = 0;   // fixed offers in an observed EPR table
@@ -45,7 +46,7 @@ inline PdPower summarize(const pd::SourceCaps &c) {
     PdPower p;
     for (unsigned i = 0; i < c.num_pdos && i < c.pdos.size(); i++) {
         const pd::Pdo &d = c.pdos[i];
-        const std::uint32_t w = d.max_mw / 1000;
+        const std::uint32_t w = round::mw_to_w(d.max_mw);
         std::uint32_t *slot = nullptr;
         switch (d.type) {
         case pd::PdoType::Fixed: slot = c.epr && i >= 7 ? &p.epr_fixed_w : &p.fixed_w; break;

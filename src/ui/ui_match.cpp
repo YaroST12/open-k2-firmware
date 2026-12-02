@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_match.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 #include <algorithm>
@@ -93,7 +94,7 @@ MatchResult match_compute(const MatchInput &in) {
         r.want_pos = in.contract.pos;
         r.want_mv = in.contract.mv;
         r.want_ma = in.contract.max_ma ? in.contract.max_ma : in.contract.op_ma;
-        r.want_mw = r.want_mv * r.want_ma / 1000u;
+        r.want_mw = round::mv_ma_to_mw(r.want_mv, r.want_ma);
     }
     if (!r.caps_seen) { r.verdict = Verdict::NoCaps; return r; }
 
@@ -101,7 +102,7 @@ MatchResult match_compute(const MatchInput &in) {
     for (int i = 0; i < r.rows; i++) {
         if (!(in.offered >> i & 1)) { r.gone++; continue; }
         const pd::Pdo &p = caps.pdos[i];
-        const uint32_t mw = p.max_mw ? p.max_mw : (p.max_mv > 0 && p.max_ma > 0 ? uint32_t(p.max_mv) * p.max_ma / 1000u : 0u);
+        const uint32_t mw = p.max_mw ? p.max_mw : (p.max_mv > 0 && p.max_ma > 0 ? round::mv_ma_to_mw(p.max_mv, p.max_ma) : 0u);
         r.src_max_mv = std::max<uint32_t>(r.src_max_mv, p.max_mv);
         r.src_max_mw = std::max<uint32_t>(r.src_max_mw, mw);
     }
@@ -129,7 +130,7 @@ MatchResult match_compute(const MatchInput &in) {
             r.want_mv = in.contract.mv;
             r.flags |= kFlagOutsideCaps;
         }
-        r.want_mw = r.want_mv * r.want_ma / 1000;
+        r.want_mw = round::mv_ma_to_mw(r.want_mv, r.want_ma);
     }
 
     {   // the best offer of the contract's kind
@@ -143,7 +144,7 @@ MatchResult match_compute(const MatchInput &in) {
             const pd::Pdo &p = caps.pdos[i];
             const bool fixed = p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Battery || p.type == pd::PdoType::Variable;
             if (kind == pd::PdoType::Fixed ? !fixed : p.type != kind) continue;
-            const uint32_t mw = p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u;
+            const uint32_t mw = p.max_mw ? p.max_mw : round::mv_ma_to_mw(p.max_mv, p.max_ma);
             if (mw <= r.kind_mw) continue;
             r.kind_mw = mw;
             r.kind_mv = p.max_mv;
@@ -201,7 +202,7 @@ Compat live_compat(const CompatInput &in) {
     const auto same_kind = [&](const pd::Pdo &p) {
         return usable(p) && (range ? p.type == kind : p.type != pd::PdoType::Pps && p.type != pd::PdoType::Avs);
     };
-    const auto mw_of = [](const pd::Pdo &p) { return p.max_mw ? p.max_mw : uint32_t(p.max_mv) * p.max_ma / 1000u; };
+    const auto mw_of = [](const pd::Pdo &p) { return p.max_mw ? p.max_mw : round::mv_ma_to_mw(p.max_mv, p.max_ma); };
     const std::span<const uint32_t> sink = in.own ? std::span<const uint32_t>{} : in.sink;
     uint32_t best_mw = 0;
     for (uint32_t raw : sink)

@@ -6,6 +6,7 @@
 // Fast chg, USB, Alt. The masthead carries the Meter pager instead of the live readout (the values are the page).
 // Rows are pure text over the measured values; the texts come from the home_*/detail_* helpers.
 #include "k2/ui/ui_pages.hpp"
+#include "k2/core/round.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -256,7 +257,7 @@ void DetailPage::update(uint32_t now_ms) {
         for (int i = 0; i < caps.num_pdos && caps.valid; i++) mw = caps.pdos[i].max_mw > mw ? caps.pdos[i].max_mw : mw;
         s.clear();
         if (caps.valid && mw >= 1000) {
-            s.put_u32((mw + 500) / 1000).put("W");
+            s.put_u32(round::mw_to_w(mw)).put("W");
             if (!put(SMaxW, s.view(), live_col)) return;
         } else {
             if (!put(SMaxW, "n/a", kDim)) return;

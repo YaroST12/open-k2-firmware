@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_tools.hpp"
 #include "k2/ui/rail_title.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/pd/pd_emarker_plan.hpp"
 #include "k2/ui/text/tools.hpp"
@@ -213,7 +214,7 @@ Row row(Place p, const Facts &f) {
         r.known = f.caps || f.fc;
         if (f.caps) {
             s.put(f.spec_rev >= 2 ? K2_P("PD3.x ") : f.spec_rev == 1 ? K2_P("PD2.0 ") : "PD ");
-            s.put_u32((f.max_mw + 500) / 1000).put("W, ").put_u32(f.offers).put(f.offers == 1 ? K2_P(" offer") : K2_P(" offers"));
+            s.put_u32(round::mw_to_w(f.max_mw)).put("W, ").put_u32(f.offers).put(f.offers == 1 ? K2_P(" offer") : K2_P(" offers"));
         } else if (f.fc) {
             s.put(f.fc).put(K2_P(" on the lines"));
         } else {
@@ -233,7 +234,7 @@ Row row(Place p, const Facts &f) {
         put_volts(s, f.ctr_mv);
         s.put_char(' ');
         put_amps(s, f.ctr_ma);
-        if (f.vbus && f.mw >= 1000) s.put(K2_P(", gets ")).put_u32(static_cast<uint32_t>((f.mw + 500) / 1000)).put_char('W');
+        if (f.vbus && f.mw >= 1000) s.put(K2_P(", gets ")).put_u32(round::mw_to_w(static_cast<uint32_t>(f.mw))).put_char('W');
         break;
     case Place::Battery:
         r.known = f.batt;

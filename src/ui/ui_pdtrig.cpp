@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/ui_style.hpp"
@@ -276,7 +277,7 @@ void pdo_text(const pd::Pdo &p, AmpsForm form, StrBuf<24> &out) {
     out.put_char(' ');
     if (form == AmpsForm::Exact) {
         if (p.max_ma < 10000) put_volts(out, p.max_ma);
-        else out.put_u32((p.max_ma + 500) / 1000);
+        else out.put_u32(round::ma_to_a(p.max_ma));
         out.put_char('A');
     } else {
         StrBuf<8> a;
@@ -290,7 +291,7 @@ static_assert(kPdoLineCells * static_cast<int>(kSmallAdvPx) <= kit::kTailX - kit
 
 void pdo_line(const pd::Pdo &p, PdoLine &out) {
     out = PdoLine{};
-    out.tail.put_u32(p.max_mw / 1000).put_char('W');
+    out.tail.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
     for (AmpsForm f : {AmpsForm::Exact, AmpsForm::Short, AmpsForm::None}) {
         out.text.clear();
         pdo_text(p, f, out.text);

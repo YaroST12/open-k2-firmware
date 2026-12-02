@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string_view>
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include "k2/pd/pdtrace_link.hpp"
 #include "k2/pd/pd.hpp"
@@ -190,7 +191,7 @@ void fingerprint(Identity& id, const std::uint8_t* objs, std::size_t n) {
     }
     std::size_t k = 0;
     const std::span<char> out(id.fp, sizeof id.fp - 1);
-    put_num(out, k, (best_mw + 500) / 1000);
+    put_num(out, k, round::mw_to_w(best_mw));
     put(out, k, 'W'); put(out, k, ' ');
     put_num(out, k, fixed);
     for (const char c : {'P', 'D', 'O'}) put(out, k, c);

@@ -3,6 +3,7 @@
 // PD Spec Check, the caps power rules of USB PD R3.2 / R3.3 (plan.hpp caps_rules): the fixed set, the SPR AVS APDO and the PPS APDOs per Port
 // PDP, and the EPR mode caps. Pure code over the lists, judged once per run (cold).
 #include "k2/pdspec/plan.hpp"
+#include "k2/core/round.hpp"
 
 #include <algorithm>
 
@@ -162,7 +163,7 @@ void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, boo
     if (iavs < n && itop < n) {
         const pd::Pdo& t = e.pdos[itop];
         const std::uint32_t got = (e.pdos[iavs].raw & 0xFFu) * 1000u;
-        if (got + 1000 <= t.max_mw || (t.max_ma < 5000 && !lim3 && got >= t.max_mw + 1000)) hit(f, 8, iavs + 1, (t.max_mw + 500) / 1000, sel);
+        if (got + 1000 <= t.max_mw || (t.max_ma < 5000 && !lim3 && got >= t.max_mw + 1000)) hit(f, 8, iavs + 1, round::mw_to_w(t.max_mw), sel);
     }
 }
 
@@ -197,7 +198,7 @@ CapsRules caps_rules(const CapsIn& in) {
     // 100 W.
     const std::uint32_t pmax = max_pdp_mw(*c, in.pdp_w);
     const std::uint32_t present = std::min(max_pdp_mw(*c, 0), pmax);
-    r.pdp_w = static_cast<std::uint8_t>((pmax + 500) / 1000);
+    r.pdp_w = static_cast<std::uint8_t>(round::mw_to_w(pmax));
     r.pdp_ext = in.pdp_w != 0;
     r.sce_lost = in.sce_lost && !r.pdp_ext && !in.epr_pdp_w;
     const bool epr_src = k && c->pdos[0].type == pd::PdoType::Fixed && (c->pdos[0].raw >> 23 & 1u);   // PDO 1: EPR Capable

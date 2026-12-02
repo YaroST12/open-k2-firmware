@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_wizard.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 #include <algorithm>
@@ -166,7 +167,7 @@ void Wizard::footer(const pd::SourceCaps &caps, uint32_t cap_mv, bool armed, Str
 }
 
 void put_short(StrBuf<8> &out, uint32_t milli, char unit) {
-    const uint32_t tenths = (milli + 50) / 100;
+    const uint32_t tenths = round::milli_to_tenths(milli);
     if (tenths % 10 == 0) out.put_u32(tenths / 10);
     else out.put_fixed(int32_t(tenths * 100), 1);
     out.put_char(unit);
@@ -180,11 +181,11 @@ bool wiz_summary(const pd::SourceCaps &caps, pd::Choice c, uint32_t cap_mv, WizS
     out.err = p.err;
     out.kind.put(d.type == pd::PdoType::Fixed ? "FIX" : d.type == pd::PdoType::Pps ? "PPS"
                  : d.type == pd::PdoType::Avs ? "AVS" : d.type == pd::PdoType::Battery ? "BAT" : "VAR");
-    out.offer_mw = d.max_mw ? d.max_mw : uint32_t(d.max_mv) * d.max_ma / 1000;
-    out.offer_w.put_u32((out.offer_mw + 500) / 1000).put_char('W');
+    out.offer_mw = d.max_mw ? d.max_mw : round::mv_ma_to_mw(d.max_mv, d.max_ma);
+    out.offer_w.put_u32(round::mw_to_w(out.offer_mw)).put_char('W');
     if (p.err != pd::Err::Ok) return true;
     out.needs_confirm = p.mv > pd::kVsafe5vMv;
-    out.req_mw = uint32_t(p.mv) * p.ma / 1000;
+    out.req_mw = round::mv_ma_to_mw(p.mv, p.ma);
     out.volts.put_fixed(int32_t(p.mv), 2).put_char('V');
     out.amps.put_fixed(int32_t(p.ma), 2).put_char('A');
     out.watts.put_fixed(int32_t(out.req_mw), 1).put_char('W');

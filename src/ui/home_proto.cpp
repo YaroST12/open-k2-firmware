@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/home_proto.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 
 namespace k2::home {
 namespace {
@@ -11,7 +12,7 @@ using fastcharge::Protocol;
 constexpr uint32_t kCableMaxMa = 5000;   // a standard cable carries 5 A: the cap of an AVS current figure
 
 uint32_t nominal_mv(int32_t vbus_mv) {
-    return vbus_mv <= 0 ? 0 : (static_cast<uint32_t>(vbus_mv) + 500) / 1000 * 1000;
+    return vbus_mv <= 0 ? 0 : round::snap_u32(static_cast<uint32_t>(vbus_mv), 1000u);
 }
 
 ProtoInfo from_pd(const ProtoSource &s) {
@@ -84,9 +85,9 @@ ProtoInfo derive_proto(const ProtoSource &s) {
         ProtoInfo p;
         p.kind = ProtoKind::Svooc;
         p.measured = true;
-        p.mv = s.vbus_mv > 0 ? (static_cast<uint32_t>(s.vbus_mv) + 50) / 100 * 100 : 0;
+        p.mv = s.vbus_mv > 0 ? round::snap_u32(static_cast<uint32_t>(s.vbus_mv), 100u) : 0;
         const uint32_t a = static_cast<uint32_t>(s.ibus_ma < 0 ? -s.ibus_ma : s.ibus_ma);
-        p.shown_ma = (a + 50) / 100 * 100;
+        p.shown_ma = round::snap_u32(a, 100u);
         return p;
     }
     // The K2's OWN sink holds the contract (SinkStatus ready/held, pos and PDO known via the caps):

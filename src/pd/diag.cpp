@@ -3,6 +3,7 @@
 // Black Box diagnosis, see k2/pd/diag.hpp. Pure logic over records: no I/O, no heap.
 #include "k2/pd/diag.hpp"
 
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 #include "k2/pd/diag_out.hpp"
@@ -1730,7 +1731,7 @@ namespace detail {
     unit("A");
 }
 [[gnu::noinline]] void Out::watts(std::int32_t mw) {
-    if (mw < 10000) milli(mw, 1); else u(std::uint32_t(mw + 500) / 1000);
+    if (mw < 10000) milli(mw, 1); else u(round::mw_to_w(static_cast<std::uint32_t>(mw)));
     unit("W");
 }
 [[gnu::noinline]] void Out::two(std::uint32_t v) { c(char('0' + v / 10 % 10)); c(char('0' + v % 10)); }

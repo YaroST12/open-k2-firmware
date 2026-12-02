@@ -5,6 +5,7 @@
 #include "k2/ui/ui_setup_page.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/run_layout.hpp"
 #include "k2/ui/run_view.hpp"
@@ -2675,7 +2676,7 @@ void ChargerTestPage::paint_review() {
         buf.put("V ");
         pg::put_volts_trim(buf, best->max_ma);
         buf.put_char('A');
-        if (best->max_mw) buf.put_char(' ').put_u32(best->max_mw / 1000).put_char('W');
+        if (best->max_mw) buf.put_char(' ').put_u32(round::mw_to_w(best->max_mw)).put_char('W');
     } else if (s_.summary_.max_mv) {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
         buf.put_char('V');

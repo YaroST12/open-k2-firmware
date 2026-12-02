@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd_link.hpp"
@@ -112,7 +113,7 @@ void put_level(StrBufBase &b, uint32_t milli, char unit) {
     b.put(std::string_view(t, static_cast<std::size_t>(n))).put_char(unit);
 }
 void put_w(StrBufBase &b, uint32_t mw) {
-    b.put_u32((mw + 500) / 1000).put_char('W');
+    b.put_u32(round::mw_to_w(mw)).put_char('W');
 }
 constexpr uint32_t kNoDraw = 0xFFFFFFFFu;   // no power monitor: the live draw is unknown
 const char *limiter_word(twin::Limiter l) {
@@ -342,7 +343,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         // observed: from the device's own Request, what it asked for. A predicted PPS contract is a range, so it says "up to":
         // the device picks its own voltage inside the overlap, the K2 does not claim one.
         out.put(o.observed ? "asked " : o.kind == twin::Kind::Pps ? "PPS up to " : "gets ");
-        const uint32_t got = (o.mw + 500) / 1000, want = (o.want_mw + 500) / 1000;
+        const uint32_t got = round::mw_to_w(o.mw), want = round::mw_to_w(o.want_mw);
         if (want > got) out.put_u32(got).put(" of ").put_u32(want).put("W, ").put(limiter_word(o.limiter));
         else out.put_u32(got).put(o.limiter == twin::Limiter::Device ? "W, device max" : "W, full");
     }
@@ -1065,7 +1066,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
                 draw_next_ = now_ms + 1000;
                 if (draw_next_ == 0) draw_next_ = 1;
                 const int32_t p = ctx_.pm.power_mw < 0 ? -ctx_.pm.power_mw : ctx_.pm.power_mw;
-                draw_mw_ = ctx_.pm_online ? static_cast<uint32_t>((p + 50) / 100) * 100u : kNoDraw;
+                draw_mw_ = ctx_.pm_online ? round::snap_u32(static_cast<uint32_t>(p), 100u) : kNoDraw;
             }
         }
     }

@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/core/round.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -113,7 +114,7 @@ void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
 
 uint16_t cable_watts(uint16_t mv, uint16_t ma) {
     if (mv > 20000 && ma >= 5000) return 240;
-    return static_cast<uint16_t>((static_cast<uint32_t>(mv) * ma + 500000u) / 1000000u);
+    return static_cast<uint16_t>(round::mv_ma_to_w(mv, ma));
 }
 
 // Draws a 12 px verdict glyph inside the VerdictBand (check for ok, triangle for caution/error).
@@ -814,7 +815,7 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
         StrBuf<32> nb;
         switch (row.verdict) {
         case compat::PdoVerdict::Pick: {
-            const uint32_t w = (math::mw_of(row.got_mv, row.got_ma) + 500u) / 1000u;
+            const uint32_t w = round::mv_ma_to_w(row.got_mv, row.got_ma);
             nb.put(K2_P("Picked: "));
             put_level(nb, row.got_mv, 'V');
             nb.put_char(' ');
@@ -823,7 +824,7 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
             break;
         }
         case compat::PdoVerdict::Ok: {
-            const uint32_t w = (math::mw_of(row.got_mv, row.got_ma) + 500u) / 1000u;
+            const uint32_t w = round::mv_ma_to_w(row.got_mv, row.got_ma);
             nb.put(K2_P("Match: "));
             put_level(nb, row.got_mv, 'V');
             nb.put_char(' ');

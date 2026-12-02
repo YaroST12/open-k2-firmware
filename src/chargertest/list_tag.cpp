@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::report_card {
@@ -73,7 +74,7 @@ ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
         t.pdo[i] = pdos[i].raw;
         mw = std::max(mw, pdos[i].max_mw);
     }
-    t.w = std::uint16_t(std::min<std::uint32_t>((mw + 500) / 1000, 0xFFFFu));
+    t.w = std::uint16_t(std::min<std::uint32_t>(round::mw_to_w(mw), 0xFFFFu));
     return t;
 }
 

@@ -56,6 +56,8 @@ static void test_hero_is_pdp_else_best_offer() {
     CHECK_EQ(offers::hero_w(true, 0, 140, 100000), 140);
     CHECK_EQ(offers::hero_w(false, 100, 140, 63000), 63);   // no extended caps read: the best offer
     CHECK_EQ(offers::hero_w(true, 0, 0, 63000), 63);   // a zero rating is no rating
+    CHECK_EQ(offers::hero_w(false, 0, 0, 49500), 50);  // half-up rounding: 49.5 W -> 50 W
+    CHECK_EQ(offers::hero_w(false, 0, 0, 49499), 49);
     CHECK_EQ(offers::hero_w(false, 0, 0, 0), 0);
 }
 

@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "k2/chargertest/step_label.hpp"
+#include "k2/core/round.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -21,7 +22,7 @@ struct Out : step_label::TextOut {
     }
     // The size of the offer: amps, or watts for an AVS APDO (its limit is a power).
     void size(const pd::Pdo& p) {
-        if (p.type == PdoType::Avs) { num(p.max_mw / 1000); put('W'); return; }
+        if (p.type == PdoType::Avs) { num(round::mw_to_w(p.max_mw)); put('W'); return; }
         milli(p.max_ma); put('A');
     }
 };

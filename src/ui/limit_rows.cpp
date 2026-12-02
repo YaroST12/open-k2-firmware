@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 
+#include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/pd/pd.hpp"
 
@@ -32,7 +33,7 @@ struct Out {   // a writer that never runs past its span
         while (k) ch(t[--k]);
     }
     void volts(std::uint16_t mv, bool unit) {
-        const unsigned t = (mv + 50u) / 100u;
+        const unsigned t = round::milli_to_tenths(mv);
         u(t / 10u);
         if (t % 10u) {
             ch('.');

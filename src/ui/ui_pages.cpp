@@ -18,6 +18,7 @@
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/pd/pd_emarker_plan.hpp"
 #include "k2/pd/pd_tabs.hpp"
 #include <algorithm>
@@ -234,7 +235,7 @@ void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &s) {
         return;
     }
     const int32_t d = r->mcu.deci_c;
-    const int32_t whole = d >= 0 ? (d + 5) / 10 : -((-d + 5) / 10);   // round half away from zero
+    const int32_t whole = round::div10_i32(d);   // round half away from zero
     if (whole > 99) s.put(K2_P("MCU>99"));        // keep the field at 6 characters
     else if (whole < -9) s.put(K2_P("MCU<-9"));
     else s.put("MCU").put_fixed(whole * 1000, 0).put_char('C');
@@ -338,7 +339,7 @@ void home_contract_text(const pd::Contract &c, fastcharge::Protocol p, int32_t v
     StrBuf<6> name;
     fc_pill_text(p, name);
     if (name.view().empty()) return;
-    out.put(name.view()).put_char(' ').put_u32(static_cast<uint32_t>((vbus_mv + 500) / 1000)).put_char('V');
+    out.put(name.view()).put_char(' ').put_u32(round::mv_to_v(static_cast<uint32_t>(vbus_mv))).put_char('V');
 }
 
 
@@ -2071,7 +2072,7 @@ void TriggerPage::paint_scan() {
         case fc::Outcome::None:     v = running ? kit::Verdict::Running : kit::Verdict::Pending; break;
         }
         StrBuf<8> volts;
-        if (o == fc::Outcome::Accepted) { volts.put_u32(static_cast<uint32_t>((res_[k].mv + 500) / 1000)).put_char('V'); tail = volts.c_str(); }
+        if (o == fc::Outcome::Accepted) { volts.put_u32(round::mv_to_v(static_cast<uint32_t>(res_[k].mv))).put_char('V'); tail = volts.c_str(); }
         const uint32_t ts = pg::mix_str(tail) * 31u + static_cast<uint32_t>(v) + 1u;
         if (ts == tile_sig_[k]) continue;
         tile_sig_[k] = ts;
