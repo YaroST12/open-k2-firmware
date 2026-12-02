@@ -61,10 +61,10 @@ The strip along the button edge **always shows what each button does right now**
 
 ## Navigation map
 
-Ten pages in one ring. PLUS / MINUS walk it (wrapping round), OK enters a page, BACK leaves it.
+Nine pages in one ring. PLUS / MINUS walk it (wrapping round), OK enters a page, BACK leaves it.
 
 ```
-Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (Home)
+Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 
  Home ......... W, V, A, three info boxes; entered: hero W/V/A, trend window, reset energy
  Lines ........ D+, D-, CC1, CC2 levels, Rp, PD revision
@@ -72,12 +72,12 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
  Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
  Ripple ....... VBUS / IBUS scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
-   Charger        Reset & re-read, Spec & offers, Test charger, Charger results
-   Cable          Reset & re-read, Read e-marker, Resistance, Save cable, Saved cables, Spoof as...
-   Sink           Reset & re-read, Sink details, Ask device, Save as twin, Twins
- Tools ........ PD Request, PD Limit, Fast charge, Resistance, Spoof, Charger results,
-                Black Box, Twins, PD Spec  [PD Stress, Loop probe: build options]
- Battery ...... the charge-efficiency recorder
+   Charger        Reset & re-read, Spec & offers, Test charger, Library
+   Cable          Reset & re-read, Read e-marker, Resistance, Save cable, Library, Spoof as...
+   Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
+ Tools ........ PD (PD Trigger, PD Limit, PD Spec, [PD Stress])
+                Other (FC Trigger, Battery, Resistance, Spoof, Charger results,
+                       Black Box, Sink library, [Loop probe])
  Log .......... the PD diagnosis and the Black Box
  K2 ........... version, uptime, USB mode and the settings
 ```
@@ -114,9 +114,9 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
 ### Ask a charger for a voltage
 
 1. Plug a PD charger in. Make sure **nothing is connected to the output**.
-2. **Tools > PD Request**: pick the offer, the voltage and the current, then press OK on Send. Anything above 5 V needs a confirm.
+2. **Tools > PD Trigger**: pick the offer, the voltage and the current, then press OK on Send. Anything above 5 V needs a confirm.
 3. BACK ends it and returns the charger to 5 V.
-For QC, AFC, FCP, SCP and VOOC chargers use **Tools > Fast charge** (start with **SCAN**).
+For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with **SCAN**).
 
 ### Check the system
 
@@ -126,7 +126,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > Fast charge** (start with 
 ## Safety in one place
 
 - Check your unit's voltage rating: the K2 comes as a **36 V** or a **48 V** model, and this firmware is tested on the 36 V one. Never trigger above your model's limit.
-- Only these features can put more than 5 V on the port: **Fast charge**, **PD Request**, the **Charger test**, **PD Spec** and **Twins** (Prove live). All of them expect **no load** on the output.
+- Only these features can put more than 5 V on the port: **FC Trigger**, **PD Trigger**, the **Charger test**, **PD Spec** and **Sink library** (Prove live). All of them expect **no load** on the output.
 - Every trigger above 5 V asks for a confirmation (two OK presses within a few seconds) and returns to 5 V when you leave.
 - **Spoof** and **Read e-marker** use the CC line and VCONN. Do not run them with a phone or laptop on the other port.
 - Quick Charge at 20 V failing is expected (the K2 is limited to 12 V for QC2/QC3 in normal use) and is not a fault.
@@ -140,7 +140,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > Fast charge** (start with 
 
 - [Controls in detail](#controls-in-detail)
 - [The ring pages](#the-ring-pages): [Home](#home), [Graphs](#graphs), [Numbers](#numbers), [Lines](#lines), [Ripple](#ripple), [Link](#link), [Tools](#tools), [Charger test](#charger-test), [Settings](#settings)
-- [Tools reference](#tools-reference): [Fast charge](#fast-charge), [PD Request](#pd-request), [PD Limit](#pd-limit), [Spoof](#spoof), [Resistance](#resistance), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box), [Charger results](#charger-results), [Device twins](#device-twins), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
+- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Resistance](#resistance), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box), [Charger results](#charger-results), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
 - [Settings](#settings-reference): [USB Link](#usb-link), [Autorotate](#autorotate), [Other settings](#other-settings)
@@ -249,9 +249,9 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 
 | Slice | Actions |
 | :--- | :--- |
-| Charger | Reset & re-read, Spec & offers, Test charger, Charger results |
-| Cable | Reset & re-read, Read e-marker, Resistance, Save cable, Saved cables, Spoof as... |
-| Sink | Reset & re-read, Sink details, Ask device, Save as twin, Twins |
+| Charger | Reset & re-read, Spec & offers, Test charger, Library |
+| Cable | Reset & re-read, Read e-marker, Resistance, Save cable, Library, Spoof as... |
+| Sink | Reset & re-read, Sink details, Ask device, Save as twin, Library |
 
 **Reset & re-read** rescans the link; with a device inline it is a Hard Reset behind a two-press confirm (VBUS drops for about 0.8 s), refused while the K2 is powered from that line. Details: [Link slices in detail](#link-slices-in-detail).
 
@@ -261,16 +261,19 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 
 | Row | Opens |
 | :--- | :--- |
-| PD Request | [PD Request](#pd-request) |
+| **PD** | |
+| PD Trigger | [PD Trigger](#pd-trigger) |
 | PD Limit | [PD Limit](#pd-limit) (tail: `Off` or the armed limit in amber) |
-| Fast charge | [Fast charge](#fast-charge) |
+| PD Spec | [PD Spec](#pd-spec) |
+| **Other** | |
+| FC Trigger | [FC Trigger](#fc-trigger) |
+| Battery | [Battery recorder](#battery-recorder) |
 | Resistance | [Resistance](#resistance) |
 | Spoof | [Spoof](#spoof) |
 | Charger results | [Charger results](#charger-results) |
 | Black Box | [Black Box](#black-box) |
-| Twins | [Device twins](#device-twins) |
-| PD Spec | [PD Spec](#pd-spec) |
-| PD Stress, Loop probe | only in builds made with `K2_PDSTRESS=1` / `K2_LOOPPROBE=1` |
+| Sink library | [Device twins](#device-twins) |
+| PD Stress, Loop probe | only in builds made with `K2_PDSTRESS=1` / `K2_LOOPPROBE=1` (in PD / Other respectively) |
 
 A row the setup blocks is grey with a short tail (for example `load`) and says why in its note.
 
@@ -370,13 +373,13 @@ Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK b
 
 ## Tools reference
 
-Each tool opens from **Tools** or from a slice's actions on **Link** (Test charger, Charger results, Read e-marker, Saved cables, Spoof as..., Resistance, Twins); the Black Box also opens from **Log**, Diag from **K2 > System state**. BACK from a tool returns where it was opened.
+Each tool opens from **Tools** or from a slice's actions on **Link** (Test charger, Library, Read e-marker, Spoof as..., Resistance); the Black Box also opens from **Log**, Diag from **K2 > System state**. BACK from a tool returns where it was opened.
 
-### Fast charge
+### FC Trigger
 
-![Fast charge](guide/img/fast-charge.png)
+![FC Trigger](guide/img/fast-charge.png)
 
-Opens from **Tools > Fast charge**.
+Opens from **Tools > Other > FC Trigger**.
 
 **Puts voltage on the output.** Requests a voltage over D+/D- from fast-charge chargers. Protocol facts: [`FASTCHARGE_PROTOCOLS.md`](FASTCHARGE_PROTOCOLS.md) (Quick Charge is its section 1). Status: **not verified on hardware in this build** (VOOC and related modes need a load to be meaningful); UFCS handshake verified on one charger.
 
@@ -397,11 +400,11 @@ Buttons: on Pick, Up/Dn choose and OK goes Next. On Edit, +/- change the voltage
 
 Safety: anything above 5 V needs **two OK presses within 3 s**. Targets are clamped to the monitor ceiling. While running, BACK shows "Stop"; leaving releases the charger to 5 V. Run with no load. 20 V results on QC are expected to fail.
 
-### PD Request
+### PD Trigger
 
-![PD Request with a load inline](guide/img/pd-request.png)
+![PD Trigger with a load inline](guide/img/pd-request.png)
 
-Opens from **Tools > PD Request**.
+Opens from **Tools > PD > PD Trigger**.
 
 **Puts voltage on the output.** A wizard that makes the K2 request a specific offer from a PD charger: **Offer** (choose a PDO, Next, Dn/Up), **Voltage** (+/- 1 V, for PPS/AVS), **Current** (+/- 0.5 A), **Confirm** (OK = Send), **Live** (the contract is active; BACK releases). Status: **verified** for fixed and PPS on a lone charger.
 
@@ -517,7 +520,7 @@ Cards are saved in flash and exported on the USB drive and with `k2_remote.py ca
 
 ### Device twins
 
-Opens from **Tools > Twins** or **Link > Sink > Twins**.
+Opens from **Tools > Other > Sink library** or **Link > Sink > Library**.
 
 **Will this charger charge my device, and how fast?** A twin is a stored device: its sink capabilities (what it asks a charger for), and optionally the Request it was seen to make. The page lists your twins against the charger that is attached now. Each row shows the contract that device would get (for example `PPS up to 33W`, `36W of 55W`, `5V only`, `no contract`; a PPS charger gives a range, so the figure is the ceiling, not the voltage the device settles on), and the focused row says what limits it: the device, this charger or the cable. Nothing is sent for the prediction.
 
@@ -528,6 +531,10 @@ Opens from **Tools > Twins** or **Link > Sink > Twins**.
 - A twin cannot predict vendor fast-charge modes or what a battery will pull; see [`DEVICE_TWIN.md`](DEVICE_TWIN.md) for the rules, the record format, the USB data a twin keeps and the limits.
 
 Shell: `twin list | predict | run n confirm | status | cancel | learn | rename | delete`. Host: `k2_remote.py twin ...`; `k2_remote.py twin show N` also gives the request position and the modes, which the K2 leaves out.
+
+### Compat
+
+Opens from a saved **Charger card** (Compat before Delete), **Saved cable** Detail (`Compat`), or **Sink twin** Detail (`Compat`). Picks a **Source**, **Cable** (default `Plain 3A`), and **Sink** in a 3-slice setup (pre-filling the caller's slot and any live-port Library matches) and automatically evaluates into the **Result** view as soon as all three slots are filled — showing the verdict band, predicted contract, bottleneck, and per-PDO breakdown (`Pick`, `Ok`, `CableCaps`, `Unused`). Nothing is sent on CC.
 
 ### PD Stress
 
@@ -549,7 +556,7 @@ Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC
 
 ### Battery recorder
 
-It is the **Battery** page of the ring (PLUS seven times from Home, or MINUS three times). It measures what flows into and out of a power bank over hours, from the power monitor, and keeps running while you use other pages. The page headline says where it stands: `No run`, `Charging 1h05m, 12.34Wh`, `Round trip 80.0%`.
+It opens from **Tools > Other > Battery**. It measures what flows into and out of a power bank over hours, from the power monitor, and keeps running while you use other pages. The page headline says where it stands: `No run`, `Charging 1h05m, 12.34Wh`, `Round trip 80.0%`.
 
 | Mode | What it records |
 | :--- | :--- |
@@ -659,7 +666,7 @@ With HID on, from a computer:
 
 ![Dashboard: Charger results (simulated K2)](img/web/results.png)
 
-The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge, desktop or Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Battery, Log, K2 and Settings, plus a web-only **Terminal** (the `k2_remote.py` commands with help, Tab completion, history and watch). Open it at <https://yarost12.github.io/open-k2-firmware/k2.html> (desktop Chrome offers it when a K2 with WebUSB on is plugged in), or run `make web` and open http://localhost:8765/k2.html. **Connect** uses WebHID, **Connect via WebUSB** the vendor interface. The web adds what the K2 screen leaves out: Twins with Position, SVID numbers and Modes, the spoof's asked / replied counts, each charger-test step's window and reading. PD Limit (state, both lists, the cut, two-press ARM and OFF), Twins (save, rename, delete) and Battery (run, totals, phases; start and end stay on the K2) are web pages; only PD Stress and Loop probe, off in the default build, say "not on web yet". The web **Settings** page reads and writes every K2 Settings row (stored on the K2 as if set there); a USB Link mode that would drop the page's own connection asks for a second press, and the change applies at the next replug. Charger, Cable and Sink carry **Reset & re-read** (two presses: a Hard Reset, charging stops briefly). `k2_remote.py settings` and `settings set KEY VALUE` do the same from a shell. On Linux, WebHID needs a udev rule for the hidraw node (`MODE="0666"` for VID 0716) and WebUSB one for the USB node (`TAG+="uaccess"`). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge, desktop or Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal** (the `k2_remote.py` commands with help, Tab completion, history and watch). Open it at <https://yarost12.github.io/open-k2-firmware/k2.html> (desktop Chrome offers it when a K2 with WebUSB on is plugged in), or run `make web` and open http://localhost:8765/k2.html. **Connect** uses WebHID, **Connect via WebUSB** the vendor interface. The web adds what the K2 screen leaves out: Twins with Position, SVID numbers and Modes, the spoof's asked / replied counts, each charger-test step's window and reading. PD Limit (state, both lists, the cut, two-press ARM and OFF), Sink library (save, rename, delete, `ASK DEVICE` and inline twin learning with live phase/step status, plus `SAVE AS TWIN` on `#sink`) and Battery (run, totals, phases; start and end stay on the K2) are web pages; only PD Stress and Loop probe, off in the default build, say "not on web yet". The web **Settings** page reads and writes every K2 Settings row (stored on the K2 as if set there); a USB Link mode that would drop the page's own connection asks for a second press, and the change applies at the next replug. Charger, Cable and Sink carry **Reset & re-read** (two presses: a Hard Reset, charging stops briefly). `k2_remote.py settings` and `settings set KEY VALUE` do the same from a shell. On Linux, WebHID needs a udev rule for the hidraw node (`MODE="0666"` for VID 0716) and WebUSB one for the USB node (`TAG+="uaccess"`). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 **Reports and Saved results.** Tools > Charger results shows the selected card in full: the results grid as the K2 draws it with its notes, groups, ranges, every step with set and measured volts, the source lists. PD Spec shows each check with what was measured, the pass window, where and why, and with newer firmware the VBUS curve of each fixed transition (and of a PPS/AVS pass's hold) as the run goes. Charger > Offer details decodes every PDO (flags, raw words, caps rules, fingerprint). Everything the dashboard reads is saved in the browser: Tools > **Saved results** lists it by charger, opens it again without a K2, compares two runs of one charger and takes a pasted result text or results link (from the phone's **Copy text** on the results page). With newer firmware the Charger test page also draws the VBUS curve of each fixed step after the step.
 

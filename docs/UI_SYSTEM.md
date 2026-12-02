@@ -34,12 +34,12 @@ white on `kError` with a `kErrD` bar track, near is the orange chip with orange 
 renders the charge, ramp, idle, LAST and unplugged scenes, asserts the line and tint pixels (and their absence after LAST
 and unplugged) and the digit/tint contrast (WCAG 2.x); `K2_DUMP=dir` writes the Flow scenes for `tools/panel2png.py`.
 
-### 0.2 Navigation (ring, 2026-11-22)
+### 0.2 Navigation (ring, 2026-11-22; 9-stop update 2026-12-02)
 
-One carousel of ten pages (Home through K2, with the unified 3-slice `6 LINK` page and dedicated `7 TOOLS` menu). `include/k2/ui/ui_ring.hpp` is the pure model (`tests/test_ui_ring.cpp`); `Ui::ring_*` wires it.
+One carousel of nine pages (Home through K2, with the unified 3-slice `6 LINK` page and dedicated `7 TOOLS` menu; Battery moved under `Tools > Other` on 2026-12-02 while preserving `Menu::Battery` wire ID). `include/k2/ui/ui_ring.hpp` is the pure model (`tests/test_ui_ring.cpp`); `Ui::ring_*` wires it.
 
 ```
-Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (Home)
+Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 ```
 
 | state | PLUS / MINUS | OK | short Back | long Back |
@@ -74,18 +74,18 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Battery > Log > K2 > (H
   host-powered; other standalone/detached states run rescan + survey), followed by the slice's own interrogation & tool entries
   (including `Spec & offers` / `Sink details` opening the full scrollable `View::Spec` sheet; on Cable `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held).
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): full-height `kit::RowList`
-  putting `Request voltage` (`Menu::PdTrigger`) and `Fast charge` (`Menu::Trigger`) at the top (moved out of `6 LINK` Charger
-  Actions), followed by `Cable R`, `Spoof cable`, `Report cards`, `Black Box`, and opt-in bench tools with live readiness tags/notes.
+  grouped under two dim non-selectable section headers: **PD** (`PD Trigger` [`Menu::PdTrigger`, rail `PD TRIG`], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`FC Trigger` [`Menu::Trigger`, rail `FC TRIG`], `Battery` [`Menu::Battery`], `Resistance`, `Spoof`, `Charger results`, `Black Box`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
+- Link Charger, Cable, and Sink saved lists are named `Library` (opening Charger results, Saved cables, and Sink library respectively); `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from Charger card, Saved cable Detail, and Sink twin Detail with a 3-slice `kit::Stack` Setup (`SOURCE` / `CABLE` / `SINK`, no CHECK button — auto-evaluates into Result once all 3 slots are filled).
 - Passive offer stability (`pd::HeldOffers::capture_settled`): 800 ms quiet-wire settle gate + high-water-mark protection prevents
   rapid multi-port renegotiation flicker and stops transient low fallback offers (e.g. 15 W / 60 W) from overwriting a known peak.
-- Battery is `BatteryPage`, Log is `DiagnosisPage::as_place`, K2 is `SettingsPage`. Pages with no actions (Battery, Log, K2, Meter
+- Battery (`Tools > Other > Battery`) is `BatteryPage`, Log is `DiagnosisPage::as_place`, K2 is `SettingsPage`. Pages with no actions (Battery, Log, K2, Meter
   faces) are scroll-only when entered.
 - A tool page opened from a place or `7 TOOLS` pops back to that page; Back from a tool over Lines exits to the
-  owner's ring page (`Menu::Trigger` and `Menu::PdTrigger` belong to `Pos::Tools`). A ring walk skips a target while `ports_busy()`
+  owner's ring page (`Menu::Trigger`, `Menu::PdTrigger`, and `Menu::Battery` belong to `Pos::Tools`). A ring walk skips a target while `ports_busy()`
   refuses a menu target (charger test, release guard, twin, PD stress, PD spec, loop probe).
 - ChargerTest: Back goes up to the Charger slice's Actions; long Back stops the run and shows the Link ring page.
-- Long Back target: `/prefs.cfg` optional 9th byte (written only when non-zero and below 10; older firmware reads a 9-byte
-  file as defaults). Settings row `Long Back` cycles the ten positions; Home is the default.
+- Long Back target: `/prefs.cfg` optional 9th byte (written only when non-zero and below 9; older firmware reads a 9-byte
+  file as defaults). Settings row `Long Back` cycles the nine ring positions; Home is the default.
 - Settings row `Huawei/Samsung` (toggle, between Test level and Long Back): OFF by default, hides the FCP, SCP and AFC
   units from the charger test (presets, Custom list, plan, Results). Stored as bit 7 of the `/prefs.cfg` orientation byte (set =
   shown, so old files read hidden); remote view flag bit 15 (set = shown).
@@ -132,9 +132,9 @@ on the place page.
 - A RowList that starts below an identity block or a stamp ends above y220; the page fills that gap once
   (`kit::fill_list_gap`).
 
-### 0.4a Battery place
+### 0.4a Battery tool
 
-The battery efficiency recorder (`docs/BATTERY_RECORDER.md`), `BatteryPage` (`src/ui/ui_battery.cpp`), its texts and rows
+The battery efficiency recorder (`docs/BATTERY_RECORDER.md`), `BatteryPage` (`src/ui/ui_battery.cpp`, opened from `Tools > Other > Battery`), its texts and rows
 pure in `k2/ui/battery_view.hpp` (`tests/test_ui_battery.cpp`).
 
 | part | geometry and copy |

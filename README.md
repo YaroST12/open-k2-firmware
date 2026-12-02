@@ -12,11 +12,11 @@ components and their licences.
 ## What it does
 
 - **Power meter**: volts, amps, watts and energy, trend graphs, a ripple scope, D+/D-/CC1/CC2 line levels.
-- **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR), the cable's e-marker and the device's request, inline or standalone. **PD Request** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
+- **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
 - **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
 - **Cables**: e-marker read and save, cable-identity Spoof, cable resistance. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
-- **Devices**: Twins, saved devices checked against the attached charger.
+- **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
 - **Black Box**: a PD trace recorder with trigger-frozen captures that survive power-off.
 - **USB**: remote control (`tools/k2_remote.py`, `tools/k2sh.py`), a serial shell (CDC-ACM, with HID or WebUSB on), the browser dashboard over WebHID or WebUSB, a read-only drive, and a WebHID flasher.
@@ -108,15 +108,18 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 
 | Row | What it does |
 | :--- | :--- |
-| PD Request | asks the charger for a fixed PDO or a PPS / AVS voltage |
+| **PD** | |
+| PD Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage |
 | PD Limit | inline: offers the device only the levels you keep (Fixed, PPS, SPR AVS: top volts and amps per kind), applied with a link reset |
-| Fast charge | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
+| PD Spec | no-load conformance checks of a PD charger against the specification limits |
+| **Other** | |
+| FC Trigger | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
+| Battery | charge, discharge and round-trip efficiency of a power bank |
 | Resistance | measures the cable resistance |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
 | Charger results | saved charger-test results, one card per charger, shareable as a QR code |
 | Black Box | the PD trace recorder: trigger-frozen captures that survive power-off |
-| Twins | saved devices: what each would get from the charger attached now |
-| PD Spec | no-load conformance checks of a PD charger against the specification limits |
+| Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
 A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`) are build options and not in the default image.
 
@@ -394,7 +397,7 @@ Save the cable currently read by the K2 with `python3 tools/k2_remote.py store s
 
 ## Browser dashboard
 
-`tools/web/k2.html` mirrors the K2's page ring in Chrome or Edge, on desktop and Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Battery, Log, K2 and Settings, plus a web-only **Terminal**. A live strip sits on every page; on a phone a MENU button opens the page list.
+`tools/web/k2.html` mirrors the K2's page ring in Chrome or Edge, on desktop and Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal**. A live strip sits on every page; on a phone a MENU button opens the page list.
 
 The web is the full report; the K2 screen keeps a shorter one and the QR card the shortest. Reports on the web show every
 recorded field: per-check measured, pass window and where it happened, every step with its window, offset and raw PDO,

@@ -1,8 +1,8 @@
 # Battery efficiency recorder
 
 What flows into and out of a power bank over hours, phase by phase, from the power monitor: Wh and mAh in, Wh and mAh out,
-the time, and for a round trip the efficiency Wh out / Wh in. It runs in the background on every page; the screen is the
-Battery page of the ring (page 9).
+the time, and for a round trip the efficiency Wh out / Wh in. It runs in the background on every page; the screen opens from
+**Tools > Other > Battery** (`Menu::Battery` wire ID preserved).
 
 | Part | Where |
 | :--- | :--- |
@@ -10,7 +10,7 @@ Battery page of the ring (page 9).
 | Stored runs and the service (writes, SRAM checkpoint, boot) | `src/battery/battery_store.cpp` |
 | K2 glue (volume, `.noinit` checkpoint, power monitor, `[BATT]` log lines) | `k2/battery/battery_hw.hpp`, `src/battery/battery_hw.cpp`; `main.cpp` (boot), `main_loop.cpp` (poll) |
 | Remote protocol (CMD_BATTERY 0x58) | `k2/battery/battery_wire.hpp`, `src/battery/battery_wire.cpp`; host test `tests/test_remote_proto.cpp` |
-| Screen (ring page 9 Battery) | `k2/ui/battery_view.hpp` (pure texts and rows), `k2/ui/ui_battery.hpp` (`BatteryPage`); host test `tests/test_ui_battery.cpp` |
+| Screen (`Tools > Battery`, `Menu::Battery`) | `k2/ui/battery_view.hpp` (pure texts and rows), `k2/ui/ui_battery.hpp` (`BatteryPage`); host test `tests/test_ui_battery.cpp` |
 | Host tools | `tools/k2_remote.py battery ...`, `tools/battery_rec.py` (record and status decoder), `tools/k2_qr.py` (BATT share) |
 
 ## Modes and wiring
@@ -175,7 +175,7 @@ exponential taper and the auto end, pauses longer and shorter than the end time,
 (gap), a continue, a round trip (80.0 %), the pair rule, and the real curves of runs 3..6 replayed point by point (within
 1.5 % of the recorded totals: the points average V and I apart and are quantised).
 
-## Screen (ring page 9 Battery)
+## Screen (`Tools > Battery`)
 
 - Bench row: `No run`, `Charging 1h05m, 12.34Wh`, `Charged 12.34Wh, waiting`, `Round trip 80.0%`, `Discharged 9.87Wh`,
   `Cut short, 12.34Wh`. A solid node while a run exists since boot.
