@@ -690,6 +690,14 @@ void caps_rules_r33() {
     const auto m45 = spr({k5, wf(9000, 2220)});
     CHECK_EQ(with(m45, rev(3, 2), false, 45).f[0].bits, 1);
     CHECK_EQ(with(m45, rev(3, 3), false, 45).f[0].bits, 0);
+    // R3.3 Table 3.2: a >45 W non-EPS source throttled to <= 27 W Present PDP may omit 20 V fixed and advertise 15 V SPR AVS.
+    const auto t65 = spr({k5, wf(9000, 3000), wf(15000, 1800), wsavs(1800, 0)});
+    check_find(with(t65, rev(3, 2), false, 65).f[1], 2, 4, 20);
+    check_find(with(t65, rev(3, 3), false, 65).f[1], 0, 0, 0);
+    CHECK_EQ(with(t65, rev(3, 3), false, 65).f[0].bits, 0);
+    // Advertising 20 V SPR AVS without 20 V fixed at <= 27 W still fails on R3.3 (wants 15 V max).
+    const auto t65_bad = spr({k5, wf(9000, 3000), wf(15000, 1800), wsavs(1800, 1350)});
+    check_find(with(t65_bad, rev(3, 3), false, 65).f[1], 2, 4, 15);
     // R3.3 Table 3.4 note 1: the PPS current from the Reported PDP (65 W of fixed PDOs, 67 W SCEDB, 5 A cable): either basis passes.
     const auto r65 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wsavs(3000, 3250), wpps(3300, 21000, 3250)});
     check_find(with(r65, rev(3, 2), true, 67, true).f[2], 2, 6, 67);
@@ -752,9 +760,31 @@ void caps_rules_cable3a() {
     check_find(caps_rules(in).f[3], 0, 0, 0);
 }
 
+// Gap 5: when a check's sel mask excludes a lower finding bit, hit() must ignore that bit so f.a/f.b latch from the selected bit
+// rather than carrying stale PDO/value from the masked-out bit.
+void caps_rules_masked_sel() {
+    const std::uint32_t k5 = wf(5000, 3000);
+    // PDO 3 = 12 V optional (bit 8, a=3, b=12); PDO 5 = 20 V 5 A over a 3 A presented cable (bit 32, a=5, b=100).
+    // PDO 6 = 9 V PPS at 3 A (bit 32, a=6, b=9); PDO 7 = 20 V PPS at 5 A over 3 A cable (bit 64, a=7, b=100).
+    const auto c = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000),
+                        wpps(5000, 11000, 3000), wpps(5000, 21000, 5000)});
+    CapsIn in{&c, nullptr, 100, 0, false, rev(3, 2), true};
+    in.cable_id = 1;
+    in.cable_ma = 3000;
+    const CapsRules all = caps_rules(in);
+    check_find(all.f[0], 8 | 32, 3, 12);
+    check_find(all.f[2], 32 | 64, 6, 9);
+    // Mask to R2.0 cable-limit bits only: f.a/f.b must name the over-cable PDOs (5 and 7, 100 = 5.0 A), not the masked R3.2 bits.
+    in.sel = {32, 32, 64, 64};
+    const CapsRules masked = caps_rules(in);
+    check_find(masked.f[0], 32, 5, 100);
+    check_find(masked.f[2], 64, 7, 100);
+}
+
 int main() {
     caps_split_fixture();
     caps_rules_cable3a();
+    caps_rules_masked_sel();
     walk_covers_every_ordered_pair_once();
     walk_of_four_levels();
     levels_of_a_typical_list();

@@ -249,7 +249,7 @@ void test_pd3_control_requests_each_get_their_answer() {
         if (r.sent.size() == m + 1) {
             CHECK_EQ(r.type_at(m), 12u);                   // Revision
             CHECK_EQ((r.sent[m].header >> 12) & 7, 1u);
-            CHECK_EQ(r.word_at(m, 0), 0x32100000u);        // USB PD 3.2, version 1.0
+            CHECK_EQ(r.word_at(m, 0), 0x33100000u);        // USB PD 3.3, version 1.0
         }
         m = r.mark();
         r.ctl(kCtlGetSinkCap);

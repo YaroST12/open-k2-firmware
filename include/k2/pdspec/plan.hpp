@@ -293,6 +293,9 @@ struct CapsIn {
     std::uint8_t cable_id = 0;
     std::uint16_t cable_ma = 3000;
     bool cable_epr = false;
+    // Per-check selected finding bits (default: all bits). Unselected bits are ignored inside caps_rules() so f.a/f.b never latch
+    // from a masked-out lower bit.
+    std::array<std::uint8_t, kCapsChecks> sel = {0xFF, 0xFF, 0xFF, 0xFF};
 };
 // One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
 // (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).

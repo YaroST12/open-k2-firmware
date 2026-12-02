@@ -278,9 +278,11 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
   PDP / 20 up to 3 A, 5 A only with a 5 A cable and not from an EPR source in SPR mode, so a >3 A 20 V offer limited by the cable is
   not a fail); a Table 3.1 voltage the Max PDP has no place for (`20V not allowed`, e.g. 20 V at 45 W or less): a fail from an R3.2
   source. An optional voltage (one not in Table 3.1) above 9 V, above the top required voltage, or from an EPR-capable source
-  (3.2.5.1 items 1, 3 and 5) reads `12V optional`: **a fail from a reported R3.2** (user decision 2026-11-28, replacing "a note at every revision"), a note
-  below R3.2 or with no Revision heard. It is a caps finding, so it asks the Revision like the others.
-- `pdp_avs`: `no 15V fixed`, `max V want 20V` (15 V up to 45 W, else 20 V; the 15-20 V current field is 0 when the maximum is 15 V),
+  (3.2.5.1 items 1, 3 and 5) reads `12V out of spec` (`# out of spec`, `note = true`): **a note at every revision** (user decision
+  2026-11-29: out of spec but useful to have; `rev = 0x32` records which revision's rule it is). It is a caps finding, so it asks
+  the Revision like the others.
+- `pdp_avs`: `no 15V fixed`, `max V want 20V` (15 V up to 45 W, else 20 V, except R3.3 Table 3.2 when a >45 W non-EPS source is
+  throttled to <= 27 W Present PDP and omits 20 V fixed; the 15-20 V current field is 0 when the maximum is 15 V),
   `9-15V want 3A` / `15-20V want 5A` (the fixed PDO's current). No SPR AVS: skipped ("no AVS").
 - `pdp_pps`: `9V Prog barred` (9 V Prog only between 15 and 45 W, 15 V between 27 and 60 W, 20 V above 45 W; the Prog is the APDO's
   maximum voltage class 11 / 16 / 21 V); `needs 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
@@ -323,21 +325,24 @@ revision)"; a lost SCEDB: "no SCE"). They take part in the one Get_Revision the 
 - Relaxed on R3.3: a 9 V Prog at exactly 45 W (Table 3.4 row 27 < x <= 45 W); a 9 V Prog above 45 W and a 15 V Prog at 60 W and up
   are not judged (Table 3.5 allows them on a port whose Guaranteed PDP is under its Max PDP, which the caps do not tell); the PPS
   current passes on either basis, the Max PDP or the Port Reported PDP (Table 3.4 note 1, the largest fixed PDO in whole watts); a
-  missing 15 V / 20 V fixed PDO at a Present PDP of 15-27 W is not judged (Table 3.2 note 4: required of an EPS only); an EPR list with
+  missing 15 V / 20 V fixed PDO at a Present PDP of 15-27 W is not judged (Table 3.2 note 4: required of an EPS only), and when 20 V
+  fixed is omitted there, 15 V SPR AVS is allowed (Table 3.2: SPR AVS Max Voltage = Max Fixed PDO Voltage); an EPR list with
   no EPR object at all is in order (6.5.18 items 2-3, 3.2.5.3: a 100 W EPR source may stay at 20 V).
-- Optional fixed voltages fail from a reported R3.2 (3.2.5.1; R3.1 10.2.3.1 already bars them on an EPR source), a note below it.
+- Optional fixed voltages (`# out of spec`, `note = true`) stay a note at every revision (3.2.5.1; R3.1 10.2.3.1 already bars them
+  on an EPR source — out of spec, but useful to have).
 - Not judged (candidates): SPR AVS required of every EPS (Table 3.1 note 3; the K2 cannot tell an EPS from the caps), the Fixed
   PDO power order (3.2.1 item 2, a R3.2 rule not yet checked), the first caps' 5 V current against Rp (3.2.1 item 5), the periodic
   Source_Capabilities of the Update Capabilities ECN, tSrcTransition and the transition-requirement ECNs (timing), Source_Info PDP
-  fields, Source_Capabilities_Extended required of a source with batteries (Get_Source_Cap_Extended answer), the EPR AVS minimum
-  voltage field widened to bits 16..8. Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
-judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
+  fields, Source_Capabilities_Extended required of a source with batteries (Get_Source_Cap_Extended answer), and the R3.3 Sink EPR
+  AVS APDO minimum voltage field widened to bits 16..8 (Table 6.17; Source EPR AVS APDO Table 6.16 keeps bit 16 Reserved and bits
+  15..8 for minimum voltage). Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
+  judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
 
 Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`, the rules alone: in a run a source that answers no Get_Source_Cap_Extended reads these findings as notes, "no SCE"): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS
-5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V optional` (PDO 3, a fail from R3.2), `9V Prog barred` (PDO 6), `15-20V want 5A` (PDO 7). UGREEN 65 W
-(SCEDB 65 W): fixed and AVS fit, `9V Prog barred` (PDO 5). Anker 60 W (PPS 3.3-16 V 3 A): `15V Prog barred` (PDO 5). A 140 W EPR
-brick (5/9/12/15 V, 20 V 5 A, PPS 5-11 / 5-21 V 5 A, EPR 28 V 5 A, EPR AVS 140 W): `12V optional` (an EPR source, a fail from R3.2), `9V Prog
-barred`, EPR caps fit.
+5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V out of spec` (PDO 3, note), `9V out of spec` (PDO 6, note), `15-20V want 5A` (PDO 7). UGREEN 65 W
+(SCEDB 65 W): fixed and AVS fit, `9V out of spec` (PDO 5, note). Anker 60 W (PPS 3.3-16 V 3 A): `15V Prog barred` (PDO 5). A 140 W EPR
+brick (5/9/12/15 V, 20 V 5 A, PPS 5-11 / 5-21 V 5 A, EPR 28 V 5 A, EPR AVS 140 W): `12V out of spec` (an EPR source, note), `9V out of spec`
+(note), EPR caps fit.
 
 The section record grew to 131 B (32 cells); the detail is split: `/jr/spd.rec` keeps the first 28 cells (224 B, remote `0x0B [7, off]`),
 `/jr/spx.rec` the rest (32 B, `0x0B [11, off]`). Records of 27 or 28 cells still load, with the cells past them skipped ("no data").

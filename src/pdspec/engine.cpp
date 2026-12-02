@@ -991,6 +991,8 @@ CapsRules Engine::caps_rules_now() {
     in.rev = env_->source_revision();
     in.skedb = env_->caps_after_skedb();
     in.sce_lost = sce_tried_ && !env_->sce_heard();
+    for (std::size_t i = 0; i < kCapsChecks; ++i)
+        in.sel[i] = static_cast<std::uint8_t>(caps_sel_bits(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), mask_));
     return caps_rules(in);
 }
 
@@ -1011,7 +1013,7 @@ void Engine::judge_order() {
         const std::int32_t sel = caps_sel_bits(c, mask_);
         if (!sel) skip(c, Skip::NotSelected);
         else if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
-        else { r.f[i].bits &= sel; meas(c, caps_meas(r, i, rev)); }   // a family left out hides its findings
+        else meas(c, caps_meas(r, i, rev));
     }
 }
 

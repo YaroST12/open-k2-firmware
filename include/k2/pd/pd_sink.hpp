@@ -687,8 +687,8 @@ inline constexpr std::uint32_t kSinkCapPdos[2] = {0x0001900A, 0xC0DC213C};
 inline constexpr std::uint32_t kXiaomiStep1ReplyVdo = 0x27170102;
 // Discover Identity ACK data objects:
 // [VDM header 0xFF00A041 (bit 13 set), ID header VDO 0x05C02717, Cert Stat 0, product VDO].
-// The Revision message the sink answers Get_Revision with: USB PD Revision 3.2, Version 1.0 (RMDO bits 31..16).
-inline constexpr std::uint32_t kSinkRmdo = 0x32100000;
+// The Revision message the sink answers Get_Revision with: USB PD Revision 3.3, Version 1.0 (RMDO bits 31..16).
+inline constexpr std::uint32_t kSinkRmdo = 0x33100000;
 inline constexpr std::uint32_t kXiaomiIdentityAckHeader = 0xFF00A041;
 inline constexpr std::uint32_t kXiaomiIdHeaderVdo = 0x05C02717;
 inline constexpr std::uint32_t kXiaomiProductVdo = 0x0000A486;

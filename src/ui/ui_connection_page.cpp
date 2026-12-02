@@ -10,6 +10,7 @@
 // reading them never starts an active CC operation. Active work (Refresh, Read cable, Identify) happens only
 // from the pop-up, through Ui::run_action and its inline confirm. Opening a tab starts nothing: the tests read the offers.
 #include <type_traits>
+#include "k2/chargertest/pd_version.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/held.hpp"
@@ -2071,6 +2072,21 @@ Stack::Mark live_mark(const TabData &d) {
     return kMark[int(c)];
 }
 
+pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd::Pdo> p, const pd::Revision &rev) {
+    pd_version::Inputs in;
+    in.wire_rev = caps.spec_rev;
+    if (rev.valid) { in.rmdo = true; in.rmdo_major = rev.rev_major; in.rmdo_minor = rev.rev_minor; }
+    in.epr = caps.epr;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        if (p[i].type == pd::PdoType::Pps) in.pps = true;
+        else if (p[i].type == pd::PdoType::Avs) {
+            if (i < 7 && (p[i].raw >> 28) == 0xEu) in.spr_avs = true;
+            else in.epr = true;
+        }
+    }
+    return pd_version::label(pd_version::derive(in));
+}
+
 [[gnu::noinline]] bool stack_charger(Stack &s, const TabData &d, const conn::Facts &f) {
     const MatchResult &r = *d.r;
     if (!r.caps_seen) return false;
@@ -2093,8 +2109,10 @@ Stack::Mark live_mark(const TabData &d) {
     }
     if (best_mw == 0) best_mw = r.src_max_mw;
     if (held::offer_source() == pd::OfferSource::Sniffed && f.inline_sink && max_ma > 0 && max_ma <= 3000u) s.add("3A?", Ident::Warn);
-    else if (caps.epr) s.add(K2_P("PD3.1"), Ident::Plain);
-    else if (caps.spec_rev == 1 || caps.spec_rev == 2) s.add(pd::wire_revision_name(caps.spec_rev), Ident::Plain);
+    else {
+        const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
+        if (vtxt.len) s.add(vtxt.view(), Ident::Plain);
+    }
     put_hero_w(s, best_mw);
     put_now(s, d);
     s.foot.put_u32(static_cast<uint32_t>(r.rows)).put(r.rows == 1 ? K2_P(" offer") : K2_P(" offers"));
@@ -2958,6 +2976,7 @@ void ConnectionPage::update(uint32_t now_ms) {
         const pd::ExtInfo &ext = fusb302::ext();
         dev_sig = mix_bat_mfr(dev_sig, ext.battery, ext.battery_status, ext.mfr);
         dev_sig = mix_dev_extra(dev_sig, ext.batt_mfr, ext.status);
+        dev_sig = mix_u32(dev_sig, uint32_t(ext.revision.valid) | uint32_t(ext.revision.rev_major) << 8 | uint32_t(ext.revision.rev_minor) << 16);
         if (iq_ok) {
             const pd::IqStatus &iq = fusb302::interrogate_status();
             dev_sig = mix_u32(dev_sig, uint32_t(iq.phase) | uint32_t(iq.ok_mask) << 8 | uint32_t(iq.num_sink_pdos) << 24);

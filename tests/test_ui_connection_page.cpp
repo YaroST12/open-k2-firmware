@@ -4006,19 +4006,19 @@ static void test_sink_slice_goes_stale_when_the_sink_leaves() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
-// The Charger slice's revision chip is the wire revision the other views name (PD3.x for a rev 2 source), not a guessed PD3.0.
+// The Charger slice's revision chip uses pd_version::derive() (PD3.0 for plain rev-2, PD3.1 for EPR, PD3.2 for SPR AVS, PD3.3 for RMDO 3.3).
 static void test_charger_slice_revision_chip_names_the_wire_revision() {
     Ui &ui = fresh_ui();
     uint32_t t = 90000;
-    attach_charger(ui, t);                               // spec_rev 2 caps, no EPR
+    attach_charger(ui, t);                               // spec_rev 2 caps, no EPR, no SPR AVS, no RMDO
     ui.open_place(bench::Place::Charger, t += 100);
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
     const int x0 = kOppRailThickness, x1 = x0 + 208;
-    // A normal-state revision is dim text on the tag line's right slot: its full-ink pixels tell "x" from "0". x0+60 clears
-    // the CHARGER overline; the drill chevron is kFocusBar ink.
-    const int ink = count_px(2 + 4, 2 + 18, x0 + 60, x1, kDim);
-    CHECK(ink > 0);
+    // A normal-state revision is dim text on the tag line's right slot. x0+60 clears the CHARGER overline; the drill chevron is kFocusBar ink.
+    auto chip_ink = [&]() { return count_px(2 + 4, 2 + 18, x0 + 60, x1, kDim); };
+    const int ink0 = chip_ink();
+    CHECK(ink0 > 0);
     CHECK_EQ(count_px(2 + 4, 2 + 18, x0 + 60, x0 + kit::kStackChipEnd, kChip), 0);
     const Surface s{0, 0, LCD_WIDTH, LCD_HEIGHT};
     const uint16_t ground = g_panel[(2 + 10) * LCD_WIDTH + x0 + 100];
@@ -4027,8 +4027,21 @@ static void test_charger_slice_revision_chip_names_the_wire_revision() {
         kit::draw_chip(s, 60, 102, txt, ground, kDim, 0, ground);
         return count_px(100, 120, 0, LCD_WIDTH, kDim);
     };
-    CHECK_EQ(ink, ref_ink(pd::wire_revision_name(2)));
-    CHECK(ref_ink("PD3.x") != ref_ink("PD3.1"));   // full-ink counts of x and 0 tie in dim text; 1 differs
+    CHECK_EQ(ink0, ref_ink("PD3.0"));
+    CHECK(ref_ink("PD3.0") != ref_ink("PD3.1"));
+
+    // Adding an SPR AVS APDO derives PD3.2.
+    g_stub.caps.pdos[g_stub.caps.num_pdos++] = {pd::PdoType::Avs, 0xE00190C8u, 9000, 20000, 2000, 40000};
+    g_stub.caps.rx_count++;
+    settle(ui, t += 100);
+    CHECK_EQ(chip_ink(), ref_ink("PD3.2"));
+
+    // An RMDO reporting 3.3 upgrades the badge to PD3.3.
+    g_stub.ext.revision = {true, 3, 3, 1, 0};
+    settle(ui, t += 100);
+    CHECK_EQ(chip_ink(), ref_ink("PD3.3"));
+
+    g_stub.ext = {};
     g_stub.caps = {};
 }
 
