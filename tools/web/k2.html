@@ -11036,9 +11036,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { K.cr = await S.k2.cableR("reset"); return "Reading reset."; } },
     rescan: { arm: false, escalate: true, what: function () { return "rescan the source (an inline link can drop charging)"; },
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
-    resetlink: { arm: true, what: function () { return "reset the link and re-read (Hard Reset: charging stops briefly)"; },
+    resetlink: { arm: true, what: function () { return S.route === "sink" && (!S.st || !S.st.inline) ? "re-interrogate the attached sink" : "reset the link and re-read (Hard Reset: charging stops briefly)"; },
       run: async function () {
-        var gen = S.gen, r = await S.k2.linkReset(true);
+        var gen = S.gen;
+        if (S.route === "sink" && (!S.st || !S.st.inline) && typeof S.k2.identifyRun === "function") {
+          var res = await S.k2.identifyRun({ confirm: false });
+          if (S.gen !== gen || !S.k2) return "Re-read cancelled.";
+          K.identify = res.identify; K.ident = res.identity;
+          await refreshMatch();
+          kitPaint();
+          var sp = res.identify && Array.isArray(res.identify.sink_pdos) ? res.identify.sink_pdos : [];
+          return sp.length ? "Re-read sink: " + sp.length + " PDOs." : "Re-read sink: " + (res.identify ? res.identify.state : "done") + ".";
+        }
+        var r = await S.k2.linkReset(true);
         if (r === "busy, retry") throw new RangeError("Busy. Try again.");
         if (r === "no active link") throw new RangeError("No active link to reset.");
         if (r === "power the K2 via its USB port") throw new RangeError("Self-powered: power the K2 via its USB port first.");
@@ -11211,9 +11221,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var p = K.identify;
     if (p) {
       var sp = p.sink_pdos, spCount = Array.isArray(sp) ? sp.length : Number(sp) || 0;
+      var revStr = p.revision > 0xFFFF
+        ? "PD " + (p.revision >>> 28) + "." + ((p.revision >>> 24) & 15) + " v" + ((p.revision >>> 20) & 15) + "." + ((p.revision >>> 16) & 15)
+        : String(p.revision);
       h += subHtml("Interrogation") + K2Kit.kvTableHtml([{ label: "State", value: p.state },
         { label: "Answered", value: (p.answered || []).join(", ") || "-" }, { label: "No answer", value: (p.no_answer || []).join(", ") || "-" },
-        { label: "Retries", value: String(p.retries) }, { label: "Sink PDOs", value: String(spCount) }, { label: "Revision", value: String(p.revision) }]);
+        { label: "Retries", value: String(p.retries) }, { label: "Sink PDOs", value: String(spCount) }, { label: "Revision", value: revStr }]);
       if (Array.isArray(sp) && sp.length) {
         var grid = K2Kit.twinGridLines(sp);
         if (grid.length) h += K2Kit.resultGridHtml(grid);
@@ -11522,9 +11535,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
   }
   function paintSink() {
-    var m = K.match;
-    var name = !m ? "Sink not read" : m.request_seen ? "requests " + KK.lvl(m.want_mv) + "V " + KK.lvl(m.want_ma) + "A" : "No PD request";
-    setHtml("sink-info", KK.sectionHeadHtml("Info", "PD match") + KK.idBlockHtml(name, m ? "verdict " + m.verdict : "") + KK.kvHtml([
+    var m = K.match, sp = K.identify && Array.isArray(K.identify.sink_pdos) ? K.identify.sink_pdos : [];
+    var name = m && m.request_seen ? "requests " + KK.lvl(m.want_mv) + "V " + KK.lvl(m.want_ma) + "A"
+      : sp.length ? sp.length + " sink PDOs" : !m ? "Sink not read" : "No PD request";
+    var sub = m && m.request_seen ? "verdict " + m.verdict : sp.length && K.identify.state ? K.identify.state : m ? "verdict " + m.verdict : "";
+    var grid = !m || !m.request_seen ? (sp.length ? K2Kit.twinGridLines(sp) : []) : [];
+    setHtml("sink-info", KK.sectionHeadHtml("Info", "PD match") + KK.idBlockHtml(name, sub) +
+      (grid.length ? K2Kit.resultGridHtml(grid) : "") + KK.kvHtml([
       { label: "Request", html: or(sinkText(), "not read") }, { label: "Match", html: or(m && m.verdict) },
       { label: "Sink OK", html: m ? m.sink_ok ? "yes" : "no" : dimHtml("n/a") },
       { label: "Current", html: m && m.request_seen ? KK.esc("need " + KK.lvl(m.need_ma) + "A, have " + KK.lvl(m.have_ma) + "A") : dimHtml("n/a") }]));
@@ -12016,7 +12033,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
 
   // Background refreshes (PROBES entries, asked only while their page is open).
   function refreshTrig() { S.due.trig = Date.now(); return guarded("PD status", async function () { K.contract = await S.k2.pdStatus(); kitPaint(); }, true); }
-  function refreshIdent() { S.due.ident = Date.now(); return guarded("identity", async function () { K.ident = await S.k2.identity(); kitPaint(); }, true); }
+  function refreshIdent() {
+    S.due.ident = Date.now();
+    return guarded("identity", async function () {
+      K.ident = await S.k2.identity();
+      if (S.route === "sink" && typeof S.k2.identifyDevice === "function") {
+        try {
+          var idp = await S.k2.identifyDevice(0);
+          if (idp && (idp.state !== "idle" || (Array.isArray(idp.sink_pdos) && idp.sink_pdos.length))) K.identify = idp;
+        } catch (e) { /* older firmware or fake without op 0 */ }
+      }
+      kitPaint();
+    }, true);
+  }
   function refreshFc() {
     S.due.fc = Date.now();
     return guarded("fast charge", async function () {
