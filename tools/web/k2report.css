@@ -23,6 +23,7 @@
 .r-pkd { background: var(--k-focus); color: #000; padding: 0 7px; font-weight: 700; }
 .r-rsn { min-height: 32px; padding: 0 12px; display: flex; align-items: center; background: var(--k-error-t); }
 .r-kv .k-kv-k { white-space: normal; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
+.r-kv .k-kv-v { white-space: normal; overflow-wrap: anywhere; }
 .r-idw .k-id2 { white-space: normal; }
 .r-rows { display: flex; flex-direction: column; }
 .r-row { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); border-top: 1px solid var(--k-rule); min-height: 32px; align-items: center; }

@@ -571,7 +571,7 @@ var K2Report = (function () {
   // steps: [{verdict, label (family + PDO), pos, mv, meas_mv, ma, pdo (raw), reason, rdo?, lo_mv/hi_mv (the judged window), mode (UFCS),
   // before/after (a Xiaomi mode)}]. A reading shows whenever the K2 shows one (measured_shown: not on a skip or a pending row).
   function stepsTable(steps, n) {
-    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "window", "offset", "draw", "PDO raw", "reason, detail"], steps.map(function (s) {
+    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "window", "offset", "limit", "PDO raw", "reason, detail"], steps.map(function (s) {
       var m = shownMv(s) ? (s.meas_mv / 1000).toFixed(3) + "V" : null, d = m ? s.meas_mv - s.mv : null;
       if (n) return [vcell(s.verdict), esc(s.label + (s.pos ? " " + s.pos : "")), esc(s.mv ? fv(s.mv) : "-"), m ? esc(m) : dim("n/a")];
       var why = [s.verdict === "pass" ? "" : s.reason || "", s.mode ? "mode " + s.mode : "", s.before ? s.before + " -> " + (s.after || "?") : ""].filter(Boolean).join("; ");
@@ -630,18 +630,19 @@ var K2Report = (function () {
     }
     return out;
   }
-  // The focused step: verdict band, the reason, measured / window / draw / RDO (derived) / PDO raw, and its curve or why there is none.
+  // The focused step: verdict band, the reason, compact measured (window) / req limit / wire (PDO + RDO), and its curve or why there is none.
   function stepBoxHtml(s, o) {
     o = o || {};
-    var rows = [["Measured", s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") : dim("n/a")]];
-    if (s.lo_mv) rows.push(["Window", esc(fv(s.lo_mv) + " .. " + fv(s.hi_mv))]);
-    if (s.reading) rows.push(["Reading", esc(s.reading)]);
+    var meas = s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") + (s.lo_mv ? ' <span class="k-dim">(' + esc(fv(s.lo_mv) + "–" + fv(s.hi_mv)) + ")</span>" : "") : dim("n/a");
+    var rows = [["Measured", meas]];
     if (s.mode) rows.push(["Mode", esc(s.mode)]);
     if (s.before) rows.push(["Before", esc(s.before)]);
     if (s.after) rows.push(["After", esc(s.after)]);
-    if (s.ma) rows.push(["Draw", unit("a", (s.ma / 1000).toFixed(3), "A")]);
-    if (s.rdo !== undefined) rows.push(["RDO", esc(hex8(s.rdo) + ", derived")]);
-    if (s.pdo) rows.push(["PDO raw", esc(hex8(s.pdo))]);
+    if (s.ma) rows.push(["Req limit", unit("a", (s.ma / 1000).toFixed(2), "A")]);
+    var wire = [];
+    if (s.pdo) wire.push("PDO " + hex8(s.pdo));
+    if (s.rdo !== undefined) wire.push("RDO " + hex8(s.rdo));
+    if (wire.length) rows.push(["Wire", esc(wire.join(" / "))]);
     var tone = s.verdict === "fail" ? "fail" : s.verdict === "pass" ? "pass" : "none";
     return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict !== "pass" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
       kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));

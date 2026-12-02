@@ -55,7 +55,7 @@ test("card steps carry the reading, window, UFCS mode and Xiaomi before / after 
   const ex = R.stepExtras([{ group: "pd", algorithm: "pps", target_mv: 11000, request_ma: 5000, mi: true, reason: "none", raw_pdo: 0, result: "pass" }], 0, mi);
   assert.equal(ex.before, "PPS 5-11V 3A"); assert.equal(ex.after, "PPS 5-11V 5A");
   const html = R.stepBoxHtml(Object.assign({ verdict: "pass", label: "Mi", meas_mv: 11020 }, ex, { reading: "11.02V in 10.45-12.10V" }));
-  assert.match(html, /Before/); assert.match(html, /Reading/);
+  assert.match(html, /Before/); assert.match(html, /11\.020/);
 });
 
 test("a v2 card link carries the steps when they fit one code, and they lay out the same grid", () => {

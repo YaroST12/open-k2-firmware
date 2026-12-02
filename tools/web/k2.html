@@ -383,6 +383,7 @@
 .r-pkd { background: var(--k-focus); color: #000; padding: 0 7px; font-weight: 700; }
 .r-rsn { min-height: 32px; padding: 0 12px; display: flex; align-items: center; background: var(--k-error-t); }
 .r-kv .k-kv-k { white-space: normal; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
+.r-kv .k-kv-v { white-space: normal; overflow-wrap: anywhere; }
 .r-idw .k-id2 { white-space: normal; }
 .r-rows { display: flex; flex-direction: column; }
 .r-row { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); border-top: 1px solid var(--k-rule); min-height: 32px; align-items: center; }
@@ -6484,7 +6485,7 @@ var K2Report = (function () {
   // steps: [{verdict, label (family + PDO), pos, mv, meas_mv, ma, pdo (raw), reason, rdo?, lo_mv/hi_mv (the judged window), mode (UFCS),
   // before/after (a Xiaomi mode)}]. A reading shows whenever the K2 shows one (measured_shown: not on a skip or a pending row).
   function stepsTable(steps, n) {
-    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "window", "offset", "draw", "PDO raw", "reason, detail"], steps.map(function (s) {
+    return tbl(n ? "r-stn" : "r-stw", n ? ["", "step", "set", "measured"] : ["", "family", "PDO", "set", "measured", "window", "offset", "limit", "PDO raw", "reason, detail"], steps.map(function (s) {
       var m = shownMv(s) ? (s.meas_mv / 1000).toFixed(3) + "V" : null, d = m ? s.meas_mv - s.mv : null;
       if (n) return [vcell(s.verdict), esc(s.label + (s.pos ? " " + s.pos : "")), esc(s.mv ? fv(s.mv) : "-"), m ? esc(m) : dim("n/a")];
       var why = [s.verdict === "pass" ? "" : s.reason || "", s.mode ? "mode " + s.mode : "", s.before ? s.before + " -> " + (s.after || "?") : ""].filter(Boolean).join("; ");
@@ -6543,18 +6544,19 @@ var K2Report = (function () {
     }
     return out;
   }
-  // The focused step: verdict band, the reason, measured / window / draw / RDO (derived) / PDO raw, and its curve or why there is none.
+  // The focused step: verdict band, the reason, compact measured (window) / req limit / wire (PDO + RDO), and its curve or why there is none.
   function stepBoxHtml(s, o) {
     o = o || {};
-    var rows = [["Measured", s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") : dim("n/a")]];
-    if (s.lo_mv) rows.push(["Window", esc(fv(s.lo_mv) + " .. " + fv(s.hi_mv))]);
-    if (s.reading) rows.push(["Reading", esc(s.reading)]);
+    var meas = s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") + (s.lo_mv ? ' <span class="k-dim">(' + esc(fv(s.lo_mv) + "–" + fv(s.hi_mv)) + ")</span>" : "") : dim("n/a");
+    var rows = [["Measured", meas]];
     if (s.mode) rows.push(["Mode", esc(s.mode)]);
     if (s.before) rows.push(["Before", esc(s.before)]);
     if (s.after) rows.push(["After", esc(s.after)]);
-    if (s.ma) rows.push(["Draw", unit("a", (s.ma / 1000).toFixed(3), "A")]);
-    if (s.rdo !== undefined) rows.push(["RDO", esc(hex8(s.rdo) + ", derived")]);
-    if (s.pdo) rows.push(["PDO raw", esc(hex8(s.pdo))]);
+    if (s.ma) rows.push(["Req limit", unit("a", (s.ma / 1000).toFixed(2), "A")]);
+    var wire = [];
+    if (s.pdo) wire.push("PDO " + hex8(s.pdo));
+    if (s.rdo !== undefined) wire.push("RDO " + hex8(s.rdo));
+    if (wire.length) rows.push(["Wire", esc(wire.join(" / "))]);
     var tone = s.verdict === "fail" ? "fail" : s.verdict === "pass" ? "pass" : "none";
     return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict !== "pass" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
       kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));
@@ -11036,12 +11038,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
     resetlink: { arm: true, what: function () { return "reset the link and re-read (Hard Reset: charging stops briefly)"; },
       run: async function () {
-        var r = await S.k2.linkReset(true);
+        var gen = S.gen, r = await S.k2.linkReset(true);
         if (r === "busy, retry") throw new RangeError("Busy. Try again.");
         if (r === "no active link") throw new RangeError("No active link to reset.");
         if (r === "power the K2 via its USB port") throw new RangeError("Self-powered: power the K2 via its USB port first.");
+        S.due.match = S.due.ident = S.due.kcab = 0; S.pdoDirty = true; S.emDirty = true;
+        if (r !== "rescanning") await sleep(1500);
+        if (S.gen !== gen || !S.k2) return "Link reset.";
         await refreshPdos();
-        return r === "rescanning" ? "Rescanning." : "Resetting the link. Re-reading.";
+        await refreshMatch();
+        await refreshIdent();
+        kitPaint();
+        return K.match && K.match.request_seen
+          ? "Resetting the link: sink requests " + KK.lvl(K.match.want_mv) + "V " + KK.lvl(K.match.want_ma) + "A."
+          : "Resetting the link. Re-read complete.";
       } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
       run: async function () { await refreshPdos(); return "Offers read."; } },
@@ -12595,13 +12605,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         " (claimed = the protocol's ask, no load)", "mono"));
     CT.svooc = sv; CT.sig = ""; ctDrawGrid(r, false);   // the grid's level cells follow the ceiling readout
     P.specLines(r.spec).forEach(function (line) { box.appendChild(el("div", line, "mono")); });   // a Deep run's PD spec section
-    var fails = r.steps.filter(function (s) { return s.result === "fail"; });
-    if (fails.length) {
-      var ul = el("ul");
-      fails.forEach(function (s) { ul.appendChild(el("li", stepText(s), "mono")); });
-      box.appendChild(el("div", "Failed steps:", "note")); box.appendChild(ul);
-    }
-    box.appendChild(el("div", "Every row, with the evidence and a JSON download: Charger Test results below.", "note"));
     put("ctr-headline", "Run #" + r.run_id + " " + how);
     $("ctr-progress").max = r.total || 1; $("ctr-progress").value = r.state === "done" ? r.total : r.current;
     kv($("ctr-now"), []);
