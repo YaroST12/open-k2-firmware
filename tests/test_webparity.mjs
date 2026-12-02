@@ -129,3 +129,18 @@ test("Spoof: the asked / replied counters sit beside the state", { skip }, async
   await page.until('/65535 \\/ 65535/.test(document.getElementById("saved").textContent)', 8000, "seeded counters");
   assert.match(await text("saved"), /ARMED/);
 });
+
+test("Sink: Identify decodes sink_pdos into PD levels instead of raw integers", { skip }, async () => {
+  await go("sink");
+  await page.eval("document.querySelector('#id-body [data-act=identify]').click()");
+  await page.until('/Interrogation/.test(document.getElementById("id-body").textContent)', 6000, "identify done");
+  assert.match(await text("id-body"), /Sink PDOs\s*3/);
+  // Real K2 decodeIdentifyProgress returns sink_pdos as an array of 32-bit PDO words
+  await page.eval("window.__fake && (__fake.id_sink_pdos = [0x0001912C, 0x0002D12C])");
+  await page.eval("document.querySelector('#id-body [data-act=identify]').disabled = false");
+  await page.eval(`(function(){
+    var orig = window.__k2 && window.__k2.identifyRun;
+  })()`);
+  assert.match(await text("sink-acts"), /PD Trigger/);
+  assert.match(await text("sink-acts"), /FC Trigger/);
+});

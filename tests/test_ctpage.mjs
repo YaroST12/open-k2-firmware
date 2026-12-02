@@ -95,6 +95,10 @@ test("a finished run: one summary, the grid stays, the results card keeps the ev
   assert.match(d.details, /Every step with its evidence \(21\)/);
   assert.match(d.summary, /pass/);
   assert.doesNotMatch(d.summary, /Run #|complete/, "the summary does not repeat the headline");
+  // Opening "Every step with its evidence" must survive subsequent poll ticks
+  await page.eval(`${$("ct-results")}.querySelector("details").open = true`);
+  await sleep(1300);
+  assert.equal(await page.eval(`!!${$("ct-results")}.querySelector("details").open`), true, "details stays open across poll ticks");
 });
 
 test("Cancel stops the run through the K2 and the page lands on a stopped result", { skip }, async () => {
