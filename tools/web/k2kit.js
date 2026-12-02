@@ -324,10 +324,10 @@ var K2Kit = (function () {
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Twins", battery: "Battery",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
-  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools" };
-  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
+  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "log", "k2"];
   var KIDS = { link: ["charger", "cable", "sink"] };
   var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
   function hashParts(hash) {

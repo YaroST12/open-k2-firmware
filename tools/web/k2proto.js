@@ -278,7 +278,7 @@ var K2Proto = (function () {
         throw new FrameError("invalid charger-test row");
       if (modern) {
         if (!(runMask & (1 << code))) throw new FrameError("charger-test row was not selected");
-        if (code >= 14 && code <= 18 && (verdict !== 4 || why !== (code < 16 ? 4 : 20)))
+        if (code >= 16 && code <= 18 && (verdict !== 4 || why !== 20))
           throw new FrameError("unavailable charger-test algorithm must SKIP");
         if (code < 2 && (verdict === 2 || verdict === 3) && wire !== code + 1)   // warn, as k2_remote.py: one odd row must not lose the read
           console.warn("charger-test row contradicts negotiated wire revision");

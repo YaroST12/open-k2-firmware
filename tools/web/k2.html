@@ -406,7 +406,8 @@
 .r-open { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; padding: 0 0 4px; }
 .r-open .k-kv2 { margin-left: 64px; }
 .r-gfx { border-top: 1px solid var(--k-rule); background: var(--k-bg); overflow: hidden; }
-.r-ch { display: block; }
+.r-ch { display: block; width: 100%; height: auto; }
+.r-ch.r-th { width: auto; }
 .r-ch .r-st, .r-st { font: 12px var(--k-font); fill: var(--k-dim); }
 /* tables: the column sets per view (w = wide, n = narrow) */
 .r-tb { display: grid; border-top: 1px solid var(--k-rule); }
@@ -427,7 +428,7 @@
 .r-gpw { grid-template-columns: minmax(0, 220px) 100px minmax(0, 1fr); }
 .r-gpn { grid-template-columns: minmax(0, 1fr) 100px; }
 .r-gpn > .r-td:nth-child(2n+3), .r-gpn > .r-td.r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
-.r-stw { grid-template-columns: 64px 116px 44px 72px 92px 136px 80px 64px 92px minmax(0, 1fr); }
+.r-stw { grid-template-columns: 64px 116px 44px 72px 92px 152px 96px 64px 92px minmax(0, 1fr); }
 .r-stn { grid-template-columns: 72px minmax(0, 1fr) 72px 92px; }
 .r-lsw { grid-template-columns: 110px 120px 70px 60px 60px minmax(0, 1fr); }
 .r-lsn { grid-template-columns: minmax(0, 1fr) 104px 70px; }
@@ -1159,7 +1160,7 @@ var K2Proto = (function () {
         throw new FrameError("invalid charger-test row");
       if (modern) {
         if (!(runMask & (1 << code))) throw new FrameError("charger-test row was not selected");
-        if (code >= 14 && code <= 18 && (verdict !== 4 || why !== (code < 16 ? 4 : 20)))
+        if (code >= 16 && code <= 18 && (verdict !== 4 || why !== 20))
           throw new FrameError("unavailable charger-test algorithm must SKIP");
         if (code < 2 && (verdict === 2 || verdict === 3) && wire !== code + 1)   // warn, as k2_remote.py: one odd row must not lose the read
           console.warn("charger-test row contradicts negotiated wire revision");
@@ -4558,10 +4559,10 @@ var K2Kit = (function () {
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Request", fc: "Fast charge", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Twins", battery: "Battery",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
-  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools" };
-  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"];
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
+  var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "log", "k2"];
   var KIDS = { link: ["charger", "cable", "sink"] };
   var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
   function hashParts(hash) {
@@ -6173,7 +6174,7 @@ var K2Report = (function () {
   // o: {w, h, t0, t1, y0, y1, s: [[t_ms, mv]...], cmp?: same (dashed, run B), band?: [lo_mv, hi_mv], set?: mv, marks?: [[t_ms, req|acc|rdy|trg]],
   //     thumb?: true (no lanes, no text), yl?: [mv], xt?: [ms], label}
   function chartSvg(o) {
-    var W = o.w, H = o.h || 210, th = !!o.thumb, Lm = th ? 2 : 60, Rm = th ? 2 : 10, T = th ? 4 : 50, B = th ? 4 : 22, pw = W - Lm - Rm, ph = H - T - B;
+    var W = o.w, H = o.h || 210, th = !!o.thumb, Lm = th ? 2 : 60, Rm = th ? 2 : 10, T = th ? 4 : 68, B = th ? 4 : 22, pw = W - Lm - Rm, ph = H - T - B;
     var X = function (t) { return Lm + (t - o.t0) / Math.max(1e-9, o.t1 - o.t0) * pw; };
     var Y = function (v) { return T + ph - (v - o.y0) / Math.max(1e-9, o.y1 - o.y0) * ph; };
     var cl = function (v, a, b) { return Math.max(a, Math.min(b, v)); }, f = function (x) { return x.toFixed(1); }, p = [];
@@ -6187,12 +6188,18 @@ var K2Report = (function () {
     if (o.set !== undefined && o.set !== null) p.push('<line x1="' + Lm + '" x2="' + (Lm + pw) + '" y1="' + f(Y(o.set)) + '" y2="' + f(Y(o.set)) + '" stroke="var(--k-faint)" stroke-dasharray="2 3"/>');
     p.push('<line x1="' + Lm + '" x2="' + Lm + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="var(--k-rule)"/><line x1="' + Lm + '" x2="' + (Lm + pw) + '" y1="' + (T + ph) + '" y2="' + (T + ph) + '" stroke="var(--k-rule)"/>');
     if (!th) {
-      (o.yl || []).forEach(function (v) { p.push('<text class="r-st" x="' + (Lm - 6) + '" y="' + f(Y(v) + 4) + '" text-anchor="end">' + esc((v / 1000).toFixed(2)) + "V</text>"); });
+      var yUsed = [];
+      (o.yl || []).forEach(function (v) {
+        var y = Y(v);
+        if (y < T - 2 || y > T + ph + 2 || yUsed.some(function (u) { return Math.abs(u - y) < 14; })) return;
+        yUsed.push(y);
+        p.push('<text class="r-st" x="' + (Lm - 6) + '" y="' + f(y + 4) + '" text-anchor="end">' + esc((v / 1000).toFixed(2)) + "V</text>");
+      });
       (o.xt || []).forEach(function (t, i, a) {
         p.push('<text class="r-st" x="' + f(X(t)) + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 ? "start" : i === a.length - 1 ? "end" : "middle") + '">' + esc(t) + (i === a.length - 1 ? " ms" : "") + "</text>");
       });
     }
-    var lane = { req: 14, acc: 30, rdy: 46, trg: 62 }, taken = {};   // a label that would run into the last one in its lane is left out (the line stays)
+    var lane = { req: 14, acc: 29, rdy: 44, trg: 59 }, taken = {};   // a label that would run into the last one in its lane is left out (the line stays)
     (o.marks || []).forEach(function (m) {
       var x = X(m[0]), k = MK[m[1]];
       if (!k || x < Lm || x > Lm + pw) return;
@@ -6210,7 +6217,8 @@ var K2Report = (function () {
     };
     if (o.cmp) p.push(poly(o.cmp, "var(--k-dim)", true));
     if (o.s) p.push(poly(o.s, "var(--k-volt)"));
-    return '<svg class="r-ch" width="' + (W >= 300 ? "100%" : W) + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' +
+    var sz = W >= 300 ? "" : ' width="' + W + '" height="' + H + '"';
+    return '<svg class="r-ch' + (th ? " r-th" : "") + '"' + sz + ' viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' +
       esc(o.label || "VBUS curve") + '">' + p.join("") + "</svg>";
   }
   // A capture as {samples: [[t_ms, mv]], marks: [[t_ms, kind]]} around a step to set_mv; band = +-5 % (fixed) or the caller's.
@@ -6219,13 +6227,19 @@ var K2Report = (function () {
     var s = cap.samples || [], lo = Infinity, hi = -Infinity;
     s.forEach(function (q) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); });
     if (!s.length) { lo = 0; hi = 5000; }
-    var set = o.set_mv, band = o.band || (set ? [set * 0.95, set * 1.05] : null);
+    var vMin = lo, vMax = hi, set = o.set_mv, band = o.band || (set ? [set * 0.95, set * 1.05] : null);
     if (band) { lo = Math.min(lo, band[0]); hi = Math.max(hi, band[1]); }
     var pad = (hi - lo) * 0.12 + 200, t0 = s.length ? s[0][0] : 0, t1 = s.length ? s[s.length - 1][0] : 400;
-    var xt = [], step = t1 - t0 > 900 ? 500 : t1 - t0 > 450 ? 200 : 100;
+    if (t1 <= t0) t1 = t0 + 1;
+    var span = t1 - t0, steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000], step = 5000;
+    for (var si = 0; si < steps.length; si++) { if (span / steps[si] <= 6) { step = steps[si]; break; } }
+    var xt = [];
     for (var t = Math.ceil(Math.max(0, t0) / step) * step; t <= t1; t += step) xt.push(t);
-    return chartSvg({ w: o.w || 516, h: o.h || 220, t0: t0, t1: t1, y0: lo - pad, y1: hi + pad * 0.4, s: s, cmp: o.cmp, band: band, set: set,
-      marks: cap.marks || [], thumb: o.thumb, yl: set ? [set] : [], xt: xt, label: o.label });
+    var yl = [];
+    if (set) yl.push(set);
+    if (s.length) { yl.push(Math.round(vMin / 500) * 500); yl.push(Math.round(vMax / 500) * 500); }
+    return chartSvg({ w: o.w || 516, h: o.h || 236, t0: t0, t1: t1, y0: lo - pad, y1: hi + pad * 0.4, s: s, cmp: o.cmp, band: band, set: set,
+      marks: cap.marks || [], thumb: o.thumb, yl: yl, xt: xt, label: o.label });
   }
   // A sweep's error band (card Deep block, K2Deep.plot geometry): mean, min..max band, dashed limit lines, labelled ends.
   function errBandSvg(gr, w, h) {
@@ -6241,7 +6255,7 @@ var K2Report = (function () {
       out.push('<path d="' + r.band + '" fill="var(--k-volt-t)"/>', '<path d="' + r.mean + '" fill="none" stroke="var(--k-volt)" stroke-width="1.6"/>');
     });
     out.push('<text class="r-st" x="' + pl.x0 + '" y="' + (h - 6) + '">' + esc(fv(pl.lo_mv)) + '</text><text class="r-st" x="' + pl.x1 + '" y="' + (h - 6) + '" text-anchor="end">' + esc(fv(pl.hi_mv)) + "</text>");
-    return '<svg class="r-ch" width="100%" height="' + h + '" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="sweep error, mV">' + out.join("") + "</svg>";
+    return '<svg class="r-ch" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="sweep error, mV">' + out.join("") + "</svg>";
   }
 
   // ---- offers: PDO decode, flags, caps rules ------------------------------------------------------------------------------------
@@ -6411,10 +6425,12 @@ var K2Report = (function () {
   function sweepsHtml(card, n) {
     var gs = (card.deep && card.deep.graphs) || [];
     if (!gs.length) return "";
-    return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + (n ? "k-stk" : "r-g3") + '">' + gs.map(function (g) {
+    var cls = n || gs.length === 1 ? "k-stk" : gs.length === 2 ? "r-g2" : "r-g3";
+    var w = n ? 414 : gs.length === 1 ? 760 : gs.length === 2 ? 480 : 340;
+    return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + cls + '">' + gs.map(function (g) {
       var hi = g.lo_mv + (g.n - 1) * g.step_mv;
       return '<div class="k-stk">' + hint((g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
-        errBandSvg({ data: g, limits: [100, 300] }, n ? 414 : 340, 150) + "</div></div>";
+        errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
@@ -9868,14 +9884,15 @@ var K2Dash = (function () {
   // 480 points (each bucket keeps its lowest and highest reading, so a dip stays visible).
   function curveOf(d) {
     var s = d.samples || [], t0 = s.length ? s[0][0] : 0, out = [], per = Math.max(1, Math.ceil(s.length / 240));
+    var dt = function (t) { return ((t - t0) >>> 0) / 1000; };
     for (var i = 0; i < s.length; i += per) {
       var lo = s[i], hi = s[i];
       for (var j = i; j < Math.min(s.length, i + per); j++) { if (s[j][1] < lo[1]) lo = s[j]; if (s[j][1] > hi[1]) hi = s[j]; }
-      var a = lo[0] <= hi[0] ? [lo, hi] : [hi, lo];
-      out.push([(a[0][0] - t0) / 1000, a[0][1]]);
-      if (a[1] !== a[0]) out.push([(a[1][0] - t0) / 1000, a[1][1]]);
+      var a = ((lo[0] - t0) >>> 0) <= ((hi[0] - t0) >>> 0) ? [lo, hi] : [hi, lo];
+      out.push([dt(a[0][0]), a[0][1]]);
+      if (a[1] !== a[0]) out.push([dt(a[1][0]), a[1][1]]);
     }
-    var marks = (d.markers || []).filter(function (m) { return MARK[m[1]]; }).map(function (m) { return [(m[0] - t0) / 1000, MARK[m[1]]]; });
+    var marks = (d.markers || []).filter(function (m) { return MARK[m[1]]; }).map(function (m) { return [dt(m[0]), MARK[m[1]]]; });
     return { samples: out, marks: marks, reason: d.reasonName };
   }
 
@@ -11333,18 +11350,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var DIMS = [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]];
   var OFFS = [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]];
   var TOOLS = [
-    { k: "pdreq", label: "PD Request", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Request", "request, attach, release"] },
-    { k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
-    { k: "fc", label: "Fast charge", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Fast charge", "detect, engage, scan"] },
-    { k: "res", label: "Resistance", href: "#resistance", note: "Needs a load on the port", info: ["charger, cable, load", "cable mohm and grade", "Tools, Resistance", "live reading"] },
-    { k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
-    { k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },
-    { k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
-    { k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
-    { k: "twins", label: "Twins", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Sink, Actions", "save, rename, delete"] },
-    { k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] },
-    { k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
-    { k: "spec", label: "PD Spec", href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, PD Spec", "run, review, results"] }
+    { grp: "PD", k: "pdreq", label: "PD Trigger", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Trigger", "request, attach, release"] },
+    { grp: "PD", k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
+    { grp: "PD", k: "spec", label: "PD Spec", href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, PD Spec", "run, review, results"] },
+    { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
+    { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, FC Trigger", "detect, engage, scan"] },
+    { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
+    { grp: "Other", k: "res", label: "Resistance", href: "#resistance", note: "Needs a load on the port", info: ["charger, cable, load", "cable mohm and grade", "Tools, Resistance", "live reading"] },
+    { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
+    { grp: "Other", k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },
+    { grp: "Other", k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
+    { grp: "Other", k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
+    { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
+    { grp: "Other", k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] }
   ];
   function dimHtml(t) { return '<span class="k-dim">' + KK.esc(t) + "</span>"; }
   function vHtml(mv, d) { return KK.unitHtml("v", (mv / 1000).toFixed(d === undefined ? 2 : d), "V"); }
@@ -11477,12 +11495,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("sink-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ"),
       acell("twsave", "SAVE AS TWIN", K.twins && K.twins.length >= 12 ? "Library full" : false)]) +
       '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([{ label: "PD Request", href: "#pdreq", chev: true }, { label: "Fast charge", href: "#fc", chev: true },
-      { label: "Twins", href: "#twins", tail: K.twins ? K.twins.length + " twins" : "", chev: true }], { name: "Sink actions" }));
+      { label: "Sink library", href: "#twins", tail: K.twins ? K.twins.length + " twins" : "", chev: true }], { name: "Sink actions" }));
   }
   function newestCard() { var n = null; K.cards.forEach(function (c) { if (!n || c.no > n.no) n = c; }); return n; }
   function paintTools() {
-    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[10], i = cur.info, last = "";
-    var rows = TOOLS.map(function (t) { return { label: t.label, href: t.nw ? "#nw:" + encodeURIComponent(t.label) : t.href, id: "tool:" + t.k, nw: t.nw, chev: !t.nw, focus: t === cur, note: t.note }; });
+    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[2], i = cur.info, last = "";
+    var rowOf = function (t) { return { label: t.label, href: t.nw ? "#nw:" + encodeURIComponent(t.label) : t.href, id: "tool:" + t.k, nw: t.nw, chev: !t.nw, focus: t === cur, note: t.note }; };
+    var pdRows = TOOLS.filter(function (t) { return t.grp === "PD"; }).map(rowOf);
+    var otherRows = TOOLS.filter(function (t) { return t.grp === "Other"; }).map(rowOf);
     var kv = cur.nw ? [{ label: "K2 place", value: i[2] }, { label: "What it does", value: cur.note }, { label: "On web", html: dimHtml("no page yet") }]
       : [{ label: "Needs", value: i[0] }, { label: "Output", value: i[1] }, { label: "K2 place", value: i[2] }, { label: "On web", value: i[3] }];
     if (cur.k === "spec") {
@@ -11495,7 +11515,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         : '<div class="k-hint">No charger results yet</div>');
     }
     var on = TOOLS.filter(function (t) { return !t.nw; }).length;
-    setHtml("b-tools", '<div class="k-stk">' + KK.itemRowsHtml(rows, { name: "Tools" }) + '<div class="k-hint">' + on + " of " + TOOLS.length + " tools on the web</div></div>" +
+    setHtml("b-tools", '<div class="k-stk">' + KK.secHtml("PD", "", KK.itemRowsHtml(pdRows, { name: "PD tools" })) +
+      KK.secHtml("Other", "", KK.itemRowsHtml(otherRows, { name: "Other tools" })) +
+      '<div class="k-hint">' + on + " of " + TOOLS.length + " tools on the web</div></div>" +
       '<div class="k-stk">' + KK.secHtml(cur.label, "Tools row", KK.kvHtml(kv)) + last + "</div>");
   }
   // ---- Twins (Tools; the K2's Sink > Actions > Twins): the library, each twin against the charger now on CC, Details, rename, delete --
@@ -11668,7 +11690,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     else if (!s) h = noteHtml("Reading the recorder.");
     else {
       var on = s.state !== "idle", eff = s.efficiency_permille;
-      h = KK.idBlockHtml(on ? "Run " + s.id + ", " + s.mode : "No run", on ? s.state + ", " + s.wiring + ", phase " + s.phases : "Start one on the K2: Battery") + KK.kvTableHtml([
+      h = KK.idBlockHtml(on ? "Run " + s.id + ", " + s.mode : "No run", on ? s.state + ", " + s.wiring + ", phase " + s.phases : "Start one on the K2: Tools, Battery") + KK.kvTableHtml([
         { label: "Time", value: on ? hms(s.run_s) + " (phase " + hms(s.phase_s) + ")" : "n/a" },
         { label: "In", value: on ? whText(s.in_uwh) + " " + mahText(s.in_uah) : "n/a" }, { label: "Out", value: on ? whText(s.out_uwh) + " " + mahText(s.out_uah) : "n/a" },
         { label: "Efficiency", value: eff === null ? "n/a" : (eff / 10).toFixed(1) + "%" + (s.efficiency_final ? "" : " so far") },
@@ -12394,7 +12416,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var v = CT.noView ? null : await ctSoft(function () { return k2.chargerTest("view", { now: false }); });   // st.now is read once, with the status
       if (S.gen !== gen) return;
       CT.meta = st; if (v) CT.view = v;
-      K2Dash.ctTick(k2, st, CT.rows);   // the step's curve after the step (needs the capture's step tag; older firmware: a hint)
       put("ctr-k2", v ? "K2: " + v.stage : st.state);
       var active = CT_ACTIVE.indexOf(st.state) >= 0 || !!(v && v.stage === "running");
       if (active && CT.phase !== "running") {   // started on the K2 itself, or this page reloaded mid-run: follow it
@@ -12405,6 +12426,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var showGrid = CT.phase === "running" || CT.phase === "setup" || CT.phase === "done";   // not while a START is being confirmed
       if (showGrid) await ctRead(k2, st, gen);   // setup and done too: a finished run on the K2 fills the grid on page load
       if (S.gen !== gen) return;
+      if (CT.phase !== "starting" && !CT.queue.length) K2Dash.ctTick(k2, st, CT.rows);   // step curves after the plan rows are read
       // the results card follows too once every row of this revision is read
       renderChargerTest(showGrid && CT.fetchKey === ctKey(st) && !CT.queue.length ? Object.assign({}, st, { steps: CT.rows.slice() }) : st);
       if (CT.phase !== "running") { ctBusyNote(v); ctDrawGrid(st, false); return; }
@@ -12517,6 +12539,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!r) { box.appendChild(el("p", "The run ended; its results did not read cleanly. Use Refresh results below.", "note")); return; }
     CT.rows = r.steps.slice(); CT.rowsFor = r.run_id + "/" + r.total; CT.fetchKey = ctKey(r); CT.queue = []; CT.sig = ""; CT.spec = r.spec || null;
     renderChargerTest(r); ctDrawGrid(r, false);
+    K2Dash.ctTick(k2, r, CT.rows);
     var c = { pass: 0, fail: 0, skip: 0 };
     r.steps.forEach(function (s) { if (s.result in c) c[s.result]++; });
     var secs = CT.view && CT.view.run_elapsed_s ? CT.view.run_elapsed_s : Math.round((Date.now() - CT.startedAt) / 1000);

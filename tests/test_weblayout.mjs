@@ -147,7 +147,7 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     await page.until("/Anker Innovations Limited/.test(" + t("chg-info") + ") && /291A:2000/i.test(" + t("chg-info") + ")", 8000, "Charger identity");
     assert.match(await page.eval(t("chg-info")), /8 PDO, PPS, AVS, EPR/);
     await page.eval("location.hash = '#tools'");
-    await page.until("document.querySelectorAll('#b-tools .k-it').length === 12", 4000, "the tool list");
+    await page.until("document.querySelectorAll('#b-tools .k-it').length === 13", 4000, "the tool list");
     await page.eval("document.querySelector('[data-item=\"tool:cards\"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
     await page.until("/Charger results/.test(document.querySelector('#b-tools .k-stk:last-child').textContent) && document.querySelectorAll('#b-tools .k-cnt-c').length === 3", 4000, "the cards tally");
     await page.eval("location.hash = '#settings'");

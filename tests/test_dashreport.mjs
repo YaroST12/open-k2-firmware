@@ -134,6 +134,10 @@ test("a decoded capture becomes a curve with the request, accept and PS_RDY mark
   const c = D.curveOf(T.decode(bytes(tc.streams[0].hex)));
   assert.ok(c.samples.every((s, i) => !i || s[0] >= c.samples[i - 1][0]));
   assert.ok(c.marks.length > 0 && c.marks.every((m) => ["req", "acc", "rdy", "trg"].includes(m[1])));
+  // 32-bit micros() wrap across 0xFFFFFFFF -> 0 keeps monotonic positive ms
+  const wrapped = D.curveOf({ samples: [[0xFFFFFF00, 5000, 0, 0], [1000, 9000, 0, 0]], markers: [[2000, 3]], reasonName: "voltage" });
+  assert.deepEqual(wrapped.samples, [[0, 5000], [1.256, 9000]]);
+  assert.deepEqual(wrapped.marks, [[2.256, "acc"]]);
 });
 
 // ---- Chrome --------------------------------------------------------------------------------------------------------------------

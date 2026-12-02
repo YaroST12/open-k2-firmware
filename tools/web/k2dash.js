@@ -128,14 +128,15 @@ var K2Dash = (function () {
   // 480 points (each bucket keeps its lowest and highest reading, so a dip stays visible).
   function curveOf(d) {
     var s = d.samples || [], t0 = s.length ? s[0][0] : 0, out = [], per = Math.max(1, Math.ceil(s.length / 240));
+    var dt = function (t) { return ((t - t0) >>> 0) / 1000; };
     for (var i = 0; i < s.length; i += per) {
       var lo = s[i], hi = s[i];
       for (var j = i; j < Math.min(s.length, i + per); j++) { if (s[j][1] < lo[1]) lo = s[j]; if (s[j][1] > hi[1]) hi = s[j]; }
-      var a = lo[0] <= hi[0] ? [lo, hi] : [hi, lo];
-      out.push([(a[0][0] - t0) / 1000, a[0][1]]);
-      if (a[1] !== a[0]) out.push([(a[1][0] - t0) / 1000, a[1][1]]);
+      var a = ((lo[0] - t0) >>> 0) <= ((hi[0] - t0) >>> 0) ? [lo, hi] : [hi, lo];
+      out.push([dt(a[0][0]), a[0][1]]);
+      if (a[1] !== a[0]) out.push([dt(a[1][0]), a[1][1]]);
     }
-    var marks = (d.markers || []).filter(function (m) { return MARK[m[1]]; }).map(function (m) { return [(m[0] - t0) / 1000, MARK[m[1]]]; });
+    var marks = (d.markers || []).filter(function (m) { return MARK[m[1]]; }).map(function (m) { return [dt(m[0]), MARK[m[1]]]; });
     return { samples: out, marks: marks, reason: d.reasonName };
   }
 

@@ -442,18 +442,25 @@ test("charger-test view on older firmware reports the missing form", async () =>
   await assert.rejects(() => remote.chargerTest("view"), (e) => e instanceof P.RemoteError);
 });
 
-test("charger-test unavailable revisions and protocols only SKIP with concrete reasons", async () => {
+test("charger-test unavailable revisions only SKIP with concrete reasons; UFCS and VIVO run", async () => {
   const meta = new Uint8Array(TEST_HEADER2); meta[11] = meta[12] = 5; meta[9] = 5;
-  const rows = [16, 17, 18, 14, 15].map((a) => u8(a, 0, 0, 0, 0, 0, 0, 0, 0, 4, a >= 16 ? 20 : 4, 0, 0, 0, 0, 0));
+  const skipRows = [16, 17, 18].map((a) => u8(a, 0, 0, 0, 0, 0, 0, 0, 0, 4, 20, 0, 0, 0, 0, 0));
+  const runRows = [
+    u8(14, 0, 0, 0x88, 0x13, 0, 0, 0, 0, 4, 11, 6, 0, 0, 0, 0),   // UFCS skipped (request failed)
+    u8(15, 0, 0, 0, 0, 0, 0, 0, 0, 4, 55, 0, 0, 0, 0, 0)          // VIVO skipped (VID not OPPO/OnePlus/vivo)
+  ];
+  const rows = [...skipRows, ...runRows];
   const { remote } = chargerRig([meta, ...rows.map((r, i) => testPage(meta, i, [r])), meta]);
   const r = await remote.chargerTest("results");
   assert.deepEqual(r.steps.map((s) => s.result), Array(5).fill("skip"));
-  assert.deepEqual(r.steps.map((s) => s.explanation), ["No independent PD3.0 test", "No independent PD3.1 test",
-    "No independent PD3.2 test", "not implemented", "not implemented"]);
-  for (const row of rows) {
+  assert.deepEqual(r.steps.slice(0, 3).map((s) => s.explanation), ["No independent PD3.0 test", "No independent PD3.1 test",
+    "No independent PD3.2 test"]);
+  assert.equal(r.steps[3].reason, "request failed");
+  assert.equal(r.steps[4].reason, "VID not OPPO/OnePlus/vivo");
+  for (const row of skipRows) {
     const bad = new Uint8Array(row); bad[9] = 2; bad[10] = 0;
     assert.throws(() => P.decodeChargerTest(testPage(meta, 0, [bad])), P.FrameError);
-    bad[9] = 4; bad[10] = row[10] === 20 ? 4 : 20;
+    bad[9] = 4; bad[10] = 4;
     assert.throws(() => P.decodeChargerTest(testPage(meta, 0, [bad])), P.FrameError);
   }
   // a row contradicting the negotiated wire revision only warns (k2proto.js, like k2_remote.py), it still decodes

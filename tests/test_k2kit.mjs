@@ -138,9 +138,9 @@ test("strip: values from a state reply, magnitudes and the firmware's flow arrow
 test("rail: the K2 ring, the places under Link only inside it, Settings, then the web-only Terminal", () => {
   const h = K.railHtml({ cur: "home" });
   const names = [...h.matchAll(/class="k-nm">([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(names, ["Home", "Lines", "Numbers", "Graph", "Ripple", "Link", "Tools", "Battery", "Log", "K2", "Settings", "Terminal"]);
+  assert.deepEqual(names, ["Home", "Lines", "Numbers", "Graph", "Ripple", "Link", "Tools", "Log", "K2", "Settings", "Terminal"]);
   assert.match(h, /k-ovl">web only</);
-  assert.match(h, /href="#battery"/, "Battery is a web page");
+  assert.doesNotMatch(h, /href="#battery"/, "Battery lives inside Tools, not on the ring");
   assert.doesNotMatch(h, /#nw:/, "every ring page is on the web");
   assert.doesNotMatch(h, /href="#charger"/, "the places show only while Link is the section");
   assert.match(h, /id="rt-link"/);
@@ -490,14 +490,14 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.equal(K.routeArg("#home:x"), "", "only #nw carries a name");
   assert.equal(K.routeArg("#nw:" + "x".repeat(100)).length, 40);
   for (const r of K.ROUTES) assert.ok(K.pageTitle(r).length > 0, r);
-  assert.equal(K.pageTitle("fc"), "Fast charge");
+  assert.equal(K.pageTitle("fc"), "FC Trigger");
   assert.equal(K.pageTitle("spec"), "PD Spec");
-  assert.equal(K.pageTitle("pdreq"), "PD Request");
+  assert.equal(K.pageTitle("pdreq"), "PD Trigger");
   assert.equal(K.pageTitle("k2"), "K2");
   assert.equal(K.parentOf("test"), "charger"); assert.equal(K.parentOf("charger"), "link"); assert.equal(K.parentOf("spec"), "tools");
-  assert.equal(K.parentOf("home"), ""); assert.equal(K.parentOf("battery"), ""); assert.equal(K.parentOf("nw", "PD Stress"), "tools");
+  assert.equal(K.parentOf("home"), ""); assert.equal(K.parentOf("battery"), "tools"); assert.equal(K.parentOf("nw", "PD Stress"), "tools");
   assert.equal(K.parentOf("twins"), "tools"); assert.equal(K.parentOf("pdlimit"), "tools");
-  assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "battery"); assert.equal(K.sectionOf("twins"), "tools");
+  assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "tools"); assert.equal(K.sectionOf("twins"), "tools");
   for (const r of K.RING) assert.ok(K.ROUTES.includes(r), r);
   assert.deepEqual(K.NW_PAGES, ["Loop probe", "PD Stress"], "only the tools a default build leaves out");
 });

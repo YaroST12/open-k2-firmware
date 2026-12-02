@@ -170,10 +170,33 @@ test("RDO derived as pd_sink rdo_fixed / rdo_pps / rdo_avs", () => {
 });
 
 test("charts: band, markers and the sample line", () => {
-  const svg = R.curveSvg({ samples: [[0, 15000], [50, 15010], [120, 19900], [300, 20050]], marks: [[0, "req"], [12, "acc"], [130, "rdy"]] }, { set_mv: 20000 });
+  const svg = R.curveSvg({ samples: [[0, 15000], [50, 15010], [120, 19900], [300, 20050]], marks: [[0, "req"], [12, "acc"], [130, "rdy"], [200, "trg"]] }, { set_mv: 20000 });
   assert.match(svg, /<polyline/);
   assert.match(svg, /Accept 12\.0 ms/);
   assert.match(svg, /PS_RDY 130\.0 ms/);
+  assert.match(svg, /Trigger 200\.0 ms/);
+  // Trigger lane (y=59) must sit strictly above plot top (T=68)
+  const trgY = Number(/y="([0-9.]+)"[^>]*>Trigger/.exec(svg)[1]);
+  const axisTop = Number(/y1="([0-9.]+)"[^>]*stroke="var\(--k-rule\)"/.exec(svg)[1]);
+  assert.ok(trgY < axisTop, `Trigger label y=${trgY} must be above plot top y=${axisTop}`);
+  // Multi-second capture gets adaptive X ticks and secondary Y tick without collision
+  const longSvg = R.curveSvg({ samples: [[0, 5000], [600, 12000], [1250, 20000]], marks: [] }, { set_mv: 20000 });
+  assert.match(longSvg, /1000 ms/);
+  assert.match(longSvg, /5\.00V/);
+  assert.match(longSvg, /20\.00V/);
+  assert.doesNotMatch(longSvg, /height="236"/, "responsive SVG omits fixed height");
+  // Thumbnails keep explicit width and height
+  const thumbSvg = R.curveSvg({ samples: [[0, 5000], [100, 9000]], marks: [] }, { set_mv: 9000, w: 112, h: 34, thumb: true });
+  assert.match(thumbSvg, /width="112" height="34"/);
+  // sweepsHtml: 1 graph uses single-column k-stk, 2 uses r-g2, 3 uses r-g3
+  const g0 = { range: 0, lo_mv: 3300, n: 10, step_mv: 100, buckets: [{ mean_mv: 1, min_mv: 0, max_mv: 2 }] };
+  const baseCard = { no: 1, state: "done", fp: "12345678", vid: 0, pid: 0, runs: 1, boots: 1, uptime_s: 10, fw: "test", handover: "none",
+    groups: [], ranges: [], deep: { graphs: [g0] } };
+  assert.match(R.cardReportHtml(baseCard, { tier: "full" }), /Sweep error.*class="k-stk"/s);
+  baseCard.deep.graphs = [g0, g0];
+  assert.match(R.cardReportHtml(baseCard, { tier: "full" }), /Sweep error.*class="r-g2"/s);
+  baseCard.deep.graphs = [g0, g0, g0];
+  assert.match(R.cardReportHtml(baseCard, { tier: "full" }), /Sweep error.*class="r-g3"/s);
 });
 
 test("a card read over the link becomes the version-1 link text its QR carries; a PD Spec blob becomes a K2B text", () => {

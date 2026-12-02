@@ -265,7 +265,7 @@ var K2Report = (function () {
   // o: {w, h, t0, t1, y0, y1, s: [[t_ms, mv]...], cmp?: same (dashed, run B), band?: [lo_mv, hi_mv], set?: mv, marks?: [[t_ms, req|acc|rdy|trg]],
   //     thumb?: true (no lanes, no text), yl?: [mv], xt?: [ms], label}
   function chartSvg(o) {
-    var W = o.w, H = o.h || 210, th = !!o.thumb, Lm = th ? 2 : 60, Rm = th ? 2 : 10, T = th ? 4 : 50, B = th ? 4 : 22, pw = W - Lm - Rm, ph = H - T - B;
+    var W = o.w, H = o.h || 210, th = !!o.thumb, Lm = th ? 2 : 60, Rm = th ? 2 : 10, T = th ? 4 : 68, B = th ? 4 : 22, pw = W - Lm - Rm, ph = H - T - B;
     var X = function (t) { return Lm + (t - o.t0) / Math.max(1e-9, o.t1 - o.t0) * pw; };
     var Y = function (v) { return T + ph - (v - o.y0) / Math.max(1e-9, o.y1 - o.y0) * ph; };
     var cl = function (v, a, b) { return Math.max(a, Math.min(b, v)); }, f = function (x) { return x.toFixed(1); }, p = [];
@@ -279,12 +279,18 @@ var K2Report = (function () {
     if (o.set !== undefined && o.set !== null) p.push('<line x1="' + Lm + '" x2="' + (Lm + pw) + '" y1="' + f(Y(o.set)) + '" y2="' + f(Y(o.set)) + '" stroke="var(--k-faint)" stroke-dasharray="2 3"/>');
     p.push('<line x1="' + Lm + '" x2="' + Lm + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="var(--k-rule)"/><line x1="' + Lm + '" x2="' + (Lm + pw) + '" y1="' + (T + ph) + '" y2="' + (T + ph) + '" stroke="var(--k-rule)"/>');
     if (!th) {
-      (o.yl || []).forEach(function (v) { p.push('<text class="r-st" x="' + (Lm - 6) + '" y="' + f(Y(v) + 4) + '" text-anchor="end">' + esc((v / 1000).toFixed(2)) + "V</text>"); });
+      var yUsed = [];
+      (o.yl || []).forEach(function (v) {
+        var y = Y(v);
+        if (y < T - 2 || y > T + ph + 2 || yUsed.some(function (u) { return Math.abs(u - y) < 14; })) return;
+        yUsed.push(y);
+        p.push('<text class="r-st" x="' + (Lm - 6) + '" y="' + f(y + 4) + '" text-anchor="end">' + esc((v / 1000).toFixed(2)) + "V</text>");
+      });
       (o.xt || []).forEach(function (t, i, a) {
         p.push('<text class="r-st" x="' + f(X(t)) + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 ? "start" : i === a.length - 1 ? "end" : "middle") + '">' + esc(t) + (i === a.length - 1 ? " ms" : "") + "</text>");
       });
     }
-    var lane = { req: 14, acc: 30, rdy: 46, trg: 62 }, taken = {};   // a label that would run into the last one in its lane is left out (the line stays)
+    var lane = { req: 14, acc: 29, rdy: 44, trg: 59 }, taken = {};   // a label that would run into the last one in its lane is left out (the line stays)
     (o.marks || []).forEach(function (m) {
       var x = X(m[0]), k = MK[m[1]];
       if (!k || x < Lm || x > Lm + pw) return;
@@ -302,7 +308,8 @@ var K2Report = (function () {
     };
     if (o.cmp) p.push(poly(o.cmp, "var(--k-dim)", true));
     if (o.s) p.push(poly(o.s, "var(--k-volt)"));
-    return '<svg class="r-ch" width="' + (W >= 300 ? "100%" : W) + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' +
+    var sz = W >= 300 ? "" : ' width="' + W + '" height="' + H + '"';
+    return '<svg class="r-ch' + (th ? " r-th" : "") + '"' + sz + ' viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' +
       esc(o.label || "VBUS curve") + '">' + p.join("") + "</svg>";
   }
   // A capture as {samples: [[t_ms, mv]], marks: [[t_ms, kind]]} around a step to set_mv; band = +-5 % (fixed) or the caller's.
@@ -311,13 +318,19 @@ var K2Report = (function () {
     var s = cap.samples || [], lo = Infinity, hi = -Infinity;
     s.forEach(function (q) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); });
     if (!s.length) { lo = 0; hi = 5000; }
-    var set = o.set_mv, band = o.band || (set ? [set * 0.95, set * 1.05] : null);
+    var vMin = lo, vMax = hi, set = o.set_mv, band = o.band || (set ? [set * 0.95, set * 1.05] : null);
     if (band) { lo = Math.min(lo, band[0]); hi = Math.max(hi, band[1]); }
     var pad = (hi - lo) * 0.12 + 200, t0 = s.length ? s[0][0] : 0, t1 = s.length ? s[s.length - 1][0] : 400;
-    var xt = [], step = t1 - t0 > 900 ? 500 : t1 - t0 > 450 ? 200 : 100;
+    if (t1 <= t0) t1 = t0 + 1;
+    var span = t1 - t0, steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000], step = 5000;
+    for (var si = 0; si < steps.length; si++) { if (span / steps[si] <= 6) { step = steps[si]; break; } }
+    var xt = [];
     for (var t = Math.ceil(Math.max(0, t0) / step) * step; t <= t1; t += step) xt.push(t);
-    return chartSvg({ w: o.w || 516, h: o.h || 220, t0: t0, t1: t1, y0: lo - pad, y1: hi + pad * 0.4, s: s, cmp: o.cmp, band: band, set: set,
-      marks: cap.marks || [], thumb: o.thumb, yl: set ? [set] : [], xt: xt, label: o.label });
+    var yl = [];
+    if (set) yl.push(set);
+    if (s.length) { yl.push(Math.round(vMin / 500) * 500); yl.push(Math.round(vMax / 500) * 500); }
+    return chartSvg({ w: o.w || 516, h: o.h || 236, t0: t0, t1: t1, y0: lo - pad, y1: hi + pad * 0.4, s: s, cmp: o.cmp, band: band, set: set,
+      marks: cap.marks || [], thumb: o.thumb, yl: yl, xt: xt, label: o.label });
   }
   // A sweep's error band (card Deep block, K2Deep.plot geometry): mean, min..max band, dashed limit lines, labelled ends.
   function errBandSvg(gr, w, h) {
@@ -333,7 +346,7 @@ var K2Report = (function () {
       out.push('<path d="' + r.band + '" fill="var(--k-volt-t)"/>', '<path d="' + r.mean + '" fill="none" stroke="var(--k-volt)" stroke-width="1.6"/>');
     });
     out.push('<text class="r-st" x="' + pl.x0 + '" y="' + (h - 6) + '">' + esc(fv(pl.lo_mv)) + '</text><text class="r-st" x="' + pl.x1 + '" y="' + (h - 6) + '" text-anchor="end">' + esc(fv(pl.hi_mv)) + "</text>");
-    return '<svg class="r-ch" width="100%" height="' + h + '" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="sweep error, mV">' + out.join("") + "</svg>";
+    return '<svg class="r-ch" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="xMinYMin meet" role="img" aria-label="sweep error, mV">' + out.join("") + "</svg>";
   }
 
   // ---- offers: PDO decode, flags, caps rules ------------------------------------------------------------------------------------
@@ -503,10 +516,12 @@ var K2Report = (function () {
   function sweepsHtml(card, n) {
     var gs = (card.deep && card.deep.graphs) || [];
     if (!gs.length) return "";
-    return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + (n ? "k-stk" : "r-g3") + '">' + gs.map(function (g) {
+    var cls = n || gs.length === 1 ? "k-stk" : gs.length === 2 ? "r-g2" : "r-g3";
+    var w = n ? 414 : gs.length === 1 ? 760 : gs.length === 2 ? 480 : 340;
+    return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + cls + '">' + gs.map(function (g) {
       var hi = g.lo_mv + (g.n - 1) * g.step_mv;
       return '<div class="k-stk">' + hint((g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
-        errBandSvg({ data: g, limits: [100, 300] }, n ? 414 : 340, 150) + "</div></div>";
+        errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
