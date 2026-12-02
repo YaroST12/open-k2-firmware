@@ -216,8 +216,8 @@ SETTINGS = [
     {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "sweep_resolution", "label": "Sweep resolution", "kind": "pick", "min": 0, "max": 3,
      "choices": ["100mV", "200mV", "Phone", "20mV"]},
-    {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 9,
-     "choices": ["Home", "Lines", "Numbers", "Graphs", "Ripple", "Link", "Tools", "Battery", "Log", "K2"]},
+    {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 8,
+     "choices": ["Home", "Lines", "Numbers", "Graphs", "Ripple", "Link", "Tools", "Log", "K2"]},
 ] + [{"key": f"home_box_{i}", "label": f"Home box {i}", "kind": "pick", "min": 0, "max": 9,
       "choices": ["Rotating", "PD Req", "Energy", "Drop", "E-Marker", "CC1/2", "D+/D-", "Battery", "Load R", "Off"]} for i in (1, 2, 3)] + [
     {"key": "brightness", "label": "Brightness", "kind": "range", "min": 10, "max": 100, "choices": None},

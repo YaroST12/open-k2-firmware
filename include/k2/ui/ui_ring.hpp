@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The page ring: ten pages in one loop (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2).
+// The page ring: nine pages in one loop (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Log, K2).
 // Pure (host-tested in tests/test_ui_ring.cpp); the Ui owns the one flag "ring view" and acts on what these return.
 //
 // In the ring view the keys only move: + next, - previous, OK enters the page, Back goes Home, long Back jumps to the page
@@ -16,8 +16,8 @@
 
 namespace k2::ring {
 
-enum class Pos : uint8_t { Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2 };
-inline constexpr int kCount = 10;
+enum class Pos : uint8_t { Home, Lines, Numbers, Graph, Ripple, Link, Tools, Log, K2 };
+inline constexpr int kCount = 9;
 
 constexpr Pos next(Pos p) { return static_cast<Pos>((static_cast<int>(p) + 1) % kCount); }
 constexpr Pos prev(Pos p) { return static_cast<Pos>((static_cast<int>(p) + kCount - 1) % kCount); }
@@ -27,13 +27,13 @@ constexpr bool can_enter(Pos) { return true; }
 
 // The masthead text in the ring view: the page's own rail name (at most 4 characters), so an entered page keeps its place.
 constexpr const rail::Title &mast_name(Pos p) {
-    static constexpr rail::Title kNames[kCount] = {rail::kHome, rail::kLine, rail::kNum, rail::kGraph, rail::kRipple, rail::kLink, rail::kTools, rail::kBattery, rail::kLog, rail::kK2};
+    static constexpr rail::Title kNames[kCount] = {rail::kHome, rail::kLine, rail::kNum, rail::kGraph, rail::kRipple, rail::kLink, rail::kTools, rail::kLog, rail::kK2};
     return kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
 }
 
 // The plain name for the Settings row's tail (at most 7 characters: the row's tail room).
 constexpr const char *name(Pos p) {
-    constexpr const char *kNames[kCount] = {K2_P("Home"), K2_P("Lines"), K2_P("Numbers"), K2_P("Graphs"), K2_P("Ripple"), K2_P("Link"), K2_P("Tools"), K2_P("Battery"), "Log", "K2"};
+    constexpr const char *kNames[kCount] = {K2_P("Home"), K2_P("Lines"), K2_P("Numbers"), K2_P("Graphs"), K2_P("Ripple"), K2_P("Link"), K2_P("Tools"), "Log", "K2"};
     return kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
 }
 
@@ -51,11 +51,10 @@ constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
     else if (base == Page::Settings) own = Pos::K2;
     else if (base == Page::ChargerTest) own = Pos::Link;
     switch (first) {
-    case Menu::Trigger: case Menu::PdTrigger: case Menu::Tools: return Pos::Tools;
+    case Menu::Trigger: case Menu::PdTrigger: case Menu::Tools: case Menu::Battery: return Pos::Tools;
     case Menu::Cards: case Menu::PdStress: case Menu::PdSpec:
     case Menu::Emarker: case Menu::CableR: case Menu::Spoof: case Menu::LoopProbe:
     case Menu::Twin: case Menu::Compat: case Menu::Connection: return Pos::Link;
-    case Menu::Battery: return Pos::Battery;
     case Menu::BlackBox: case Menu::Diagnosis: return Pos::Log;
     case Menu::Diag: case Menu::UsbLink: case Menu::Autorotate: case Menu::Memory: case Menu::Display: case Menu::HomeBoxes: return Pos::K2;
     case Menu::Share: case Menu::QrTest: case Menu::Count: break;
@@ -74,7 +73,6 @@ constexpr Target target(Pos p) {
     case Pos::Ripple: return {Page::Ripple, Menu::Count, 0};
     case Pos::Link: return {Page::Lines, Menu::Connection, 0};
     case Pos::Tools: return {Page::Lines, Menu::Tools, 0};
-    case Pos::Battery: return {Page::Lines, Menu::Battery, 0};
     case Pos::Log: return {Page::Lines, Menu::Diagnosis, 0};
     case Pos::K2: return {Page::Settings, Menu::Count, 0};
     }

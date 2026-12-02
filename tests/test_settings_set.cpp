@@ -122,9 +122,9 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(reloaded().sweep_depth), 3);
     CHECK_EQ(int(ui.charger_test_sweep_depth()), 3);
 
-    CHECK_EQ(int(put(ui, Id::LongBack, 9)), int(settings::WriteErr::Ok));
-    CHECK_EQ(int(reloaded().long_back), 9);
-    CHECK_EQ(int(val(ui, Id::LongBack)), 9);
+    CHECK_EQ(int(put(ui, Id::LongBack, 8)), int(settings::WriteErr::Ok));
+    CHECK_EQ(int(reloaded().long_back), 8);
+    CHECK_EQ(int(val(ui, Id::LongBack)), 8);
 
     CHECK_EQ(int(put(ui, Id::HomeBox2, 9)), int(settings::WriteErr::Ok));   // box 2 Off, the others kept
     const auto hb = reloaded().home_boxes;
@@ -147,7 +147,7 @@ static void test_bad_values_store_nothing() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     const int prefs = g_stub.prefs_sets, usb = g_stub.usb_sets;
     const struct { Id id; uint16_t v; } bad[] = {
-        {Id::TestLevel, 3}, {Id::SweepRes, 4}, {Id::Smoothing, 4}, {Id::Autorotate, 5}, {Id::WakePort, 2}, {Id::LongBack, 10},
+        {Id::TestLevel, 3}, {Id::SweepRes, 4}, {Id::Smoothing, 4}, {Id::Autorotate, 5}, {Id::WakePort, 2}, {Id::LongBack, 9},
         {Id::HomeBox1, 10}, {Id::Brightness, 9}, {Id::Brightness, 101}, {Id::DimAfter, 31}, {Id::ScreenOff, 60},
         {Id::UsbLink, 6}, {Id::UsbLink, 11}, {Id::UsbLink, 16}, {Id::Count, 0}};
     for (const auto& b : bad) CHECK_EQ(int(put(ui, b.id, b.v)), int(settings::WriteErr::BadArg));

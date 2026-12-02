@@ -14,11 +14,11 @@ static int g_n = 0, g_bad = 0;
 static Event ev(Button b, Press p) { return Event{b, p}; }
 
 int main() {
-    // The loop: next / prev wrap over all ten, in the user's order.
-    static_assert(kCount == 10);
+    // The loop: next / prev wrap over all nine, in the user's order.
+    static_assert(kCount == 9);
     CHECK(next(Pos::Home) == Pos::Lines && next(Pos::Lines) == Pos::Numbers && next(Pos::Numbers) == Pos::Graph);
     CHECK(next(Pos::Graph) == Pos::Ripple && next(Pos::Ripple) == Pos::Link && next(Pos::Link) == Pos::Tools);
-    CHECK(next(Pos::Tools) == Pos::Battery && next(Pos::Battery) == Pos::Log && next(Pos::Log) == Pos::K2 && next(Pos::K2) == Pos::Home);
+    CHECK(next(Pos::Tools) == Pos::Log && next(Pos::Log) == Pos::K2 && next(Pos::K2) == Pos::Home);
     CHECK(prev(Pos::Home) == Pos::K2);
     {
         Pos p = Pos::Home;
@@ -36,11 +36,11 @@ int main() {
         CHECK(s.what == Do::Enter);
         s = view_key(Pos::Lines, ev(Button::Ok, Press::Short), Pos::Home);
         CHECK(s.what == Do::Enter);
-        s = view_key(Pos::Battery, ev(Button::Back, Press::Short), Pos::Home);
+        s = view_key(Pos::Tools, ev(Button::Back, Press::Short), Pos::Home);
         CHECK(s.what == Do::Show && s.to == Pos::Home);
         s = view_key(Pos::Home, ev(Button::Back, Press::Short), Pos::Home);
         CHECK(s.what == Do::None);
-        s = view_key(Pos::Battery, ev(Button::Back, Press::Long), Pos::Link);
+        s = view_key(Pos::Tools, ev(Button::Back, Press::Long), Pos::Link);
         CHECK(s.what == Do::Show && s.to == Pos::Link);
         s = view_key(Pos::Link, ev(Button::Back, Press::Long), Pos::Link);   // already there
         CHECK(s.what == Do::None);
@@ -87,7 +87,7 @@ int main() {
     CHECK(owner(Page::Lines, Menu::Emarker, 0) == Pos::Link && owner(Page::Lines, Menu::CableR, 0) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Spoof, 0) == Pos::Link && owner(Page::Lines, Menu::LoopProbe, 0) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Twin, 0) == Pos::Link);
-    CHECK(owner(Page::Lines, Menu::Battery, 0) == Pos::Battery);
+    CHECK(owner(Page::Lines, Menu::Battery, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::BlackBox, 0) == Pos::Log && owner(Page::Lines, Menu::Diagnosis, 0) == Pos::Log);
     for (Menu m : {Menu::Diag, Menu::UsbLink, Menu::Autorotate, Menu::Memory, Menu::Display}) CHECK(owner(Page::Home, m, 0) == Pos::K2);
     CHECK(owner(Page::Graphs, Menu::Share, 0) == Pos::Graph && owner(Page::Home, Menu::QrTest, 0) == Pos::Home);
@@ -101,7 +101,7 @@ int main() {
     }
     CHECK(target(Pos::Link).menu == Menu::Connection && target(Pos::Link).tab == 0);
     CHECK(target(Pos::Tools).menu == Menu::Tools && target(Pos::Tools).tab == 0);
-    CHECK(target(Pos::Log).menu == Menu::Diagnosis && target(Pos::Battery).menu == Menu::Battery);
+    CHECK(target(Pos::Log).menu == Menu::Diagnosis);
     CHECK(target(Pos::K2).menu == Menu::Count && target(Pos::K2).page == Page::Settings);
 
     // The masthead is the page's own rail name: non-empty, at most 8 characters, one per position.
@@ -115,8 +115,8 @@ int main() {
     CHECK(std::string_view(mast_name(Pos::Tools)) == "TOOLS");
 
     // The persisted long-back target: out of range falls back to Home.
-    CHECK(sanitize_target(0) == Pos::Home && sanitize_target(9) == Pos::K2);
-    CHECK(sanitize_target(10) == Pos::Home && sanitize_target(255) == Pos::Home);
+    CHECK(sanitize_target(0) == Pos::Home && sanitize_target(8) == Pos::K2);
+    CHECK(sanitize_target(9) == Pos::Home && sanitize_target(255) == Pos::Home);
 
     // The ring strip: Prev / Next move, Enter dims where there is nothing to enter, Back goes Home (Jump names the long press).
     {

@@ -3548,7 +3548,7 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Tools));
-    // Enter 7 TOOLS -> Row 0 = PD Request (PD trigger), Row 1 = PD Limit (ToolsPage::kLimitRow), Row 2 = Fast charge.
+    // Enter 7 TOOLS -> PD section (PD Trigger, PD Limit, PD Spec, PD Stress), then Other (FC Trigger, Battery, ...).
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(ui.ring_view(), false);
@@ -3557,20 +3557,24 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::PdTrigger, true);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Tools, true);
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.context().keep.tools_sel, 1);
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.context().keep.tools_sel, 2);
+    for (int i = 0; i < ToolsPage::kPdItems; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.context().keep.tools_sel, ToolsPage::kPdItems);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Trigger, true);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Tools, true);
-    // Short Back from entered 7 TOOLS returns to ring view on Pos::Tools; Plus moves to 8 BATTERY.
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.context().keep.tools_sel, ToolsPage::kPdItems + 1);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.menu() == Menu::Battery, true);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.menu() == Menu::Tools, true);
+    // Short Back from entered 7 TOOLS returns to ring view on Pos::Tools; Plus moves to 8 LOG.
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Battery));
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif

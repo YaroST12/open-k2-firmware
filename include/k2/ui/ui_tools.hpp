@@ -72,6 +72,7 @@ struct Acts { const Act *a; int n; };
 
 Acts actions(Place p);
 Acts tools();
+inline constexpr int kToolsPdBase = 1 + K2_PDSPEC + K2_PDSTRESS;   // PD entries at the front of tools() (ToolsPage adds PD Limit)
 const char *place_name(Place p);
 const char *act_hint(const Act &a);
 

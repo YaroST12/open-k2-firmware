@@ -527,7 +527,6 @@ static void test_ring_leave_paint() {
     // 14 px the open focused row gives back (browse shows no focus); the rows above stay.
     struct { bench::Place place; ring::Pos pos; const char *name; unsigned px, body_px; } cases[] = {
         {bench::Place::Charger, ring::Pos::Link, "Link", 22500, 17000},
-        {bench::Place::Battery, ring::Pos::Battery, "Battery", 44600, 38900},
         {bench::Place::Log, ring::Pos::Log, "Log", 48300, 41000},
         {bench::Place::K2, ring::Pos::K2, "K2", 50300, 44800}};
     for (const auto &c : cases) {
@@ -587,7 +586,7 @@ static void test_ring_leave_paint() {
     std::printf("ring leave from Actions: incremental vs forced diff=%u\n", diff);
     CHECK_EQ(diff, 0u);
     // A list left on a lower row stays as it is (no rebuild): the ring view still converges to a full redraw.
-    for (bench::Place p : {bench::Place::Battery, bench::Place::Log}) {
+    for (bench::Place p : {bench::Place::K2, bench::Place::Log}) {
         fixture();
         Ui u;
         u.init(1000);

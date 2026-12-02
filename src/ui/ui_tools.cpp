@@ -113,8 +113,17 @@ constexpr Act kCharger[] = {
 #endif
 };
 constexpr Act kTools[] = {
-    {K2_P("PD Request"), K::Tool, 1, nullptr},
-    {K2_P("Fast charge"), K::Tool, 0, nullptr},
+    // PD section (ToolsPage inserts PD Limit right after PD Trigger)
+    {K2_P("PD Trigger"), K::Tool, 1, nullptr},
+#if K2_PDSPEC
+    {K2_P("PD Spec"), K::Tool, 14, nullptr},
+#endif
+#if K2_PDSTRESS
+    {K2_P("PD Stress"), K::Tool, 13, nullptr},
+#endif
+    // Other section
+    {K2_P("FC Trigger"), K::Tool, 0, nullptr},
+    {K2_P("Battery"), K::Menu, static_cast<uint8_t>(Menu::Battery), nullptr},
     {K2_P("Resistance"), K::Tool, 3, nullptr},
     {K2_P("Spoof"), K::Tool, 2, nullptr},
     {K2_P("Charger results"), K::Tool, 9, nullptr},
@@ -125,13 +134,8 @@ constexpr Act kTools[] = {
 #if K2_LOOPPROBE
     {K2_P("Loop probe"), K::Tool, 12, nullptr},
 #endif
-#if K2_PDSTRESS
-    {K2_P("PD Stress"), K::Tool, 13, nullptr},
-#endif
-#if K2_PDSPEC
-    {K2_P("PD Spec"), K::Tool, 14, nullptr},
-#endif
 };
+static_assert(kTools[kToolsPdBase].kind == K::Tool && kTools[kToolsPdBase].arg == 0, "kToolsPdBase ends right before FC Trigger");
 constexpr Act kCable[] = {
     {K2_P("Resistance"), K::Tool, 3, nullptr},
 #if K2_LOOPPROBE

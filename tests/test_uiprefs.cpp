@@ -268,7 +268,7 @@ void test_sweep_depth_bits() {
     CHECK_EQ(uiprefs::decode(backed).sweep_depth, 1);
     CHECK_EQ(uiprefs::decode(backed).long_back, 5);
     for (std::uint8_t d = 0; d < 4; d++) {                              // Step100, Step200, Phone, Step20
-        for (std::uint8_t lb : {std::uint8_t{0}, std::uint8_t{9}}) {
+        for (std::uint8_t lb : {std::uint8_t{0}, std::uint8_t{ring::kCount - 1}}) {
             Prefs in{};
             in.sweep_depth = d;
             in.long_back = lb;

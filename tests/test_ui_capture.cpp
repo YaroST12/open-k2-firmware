@@ -1783,8 +1783,8 @@ int main() {
         test_screen(ui, "bench_charger", 31300);
         CHECK_EQ(ui.menu() == Menu::Tools, 1);
         auto row_y = [&](int row) { return kit::kBodyY + row * kit::kRowH; };
-        CHECK_EQ(g_panel[(row_y(0) + 10) * 240 + kOx + 134], k2::kFocusFill);
-        const int req_row = 0;                                         // Row 0 in 7 TOOLS: Request voltage (blocked by load)
+        const int req_row = ToolsPage::visual_row(0);                  // Visual row 1 in 7 TOOLS (under "PD" header): PD Trigger (blocked by load)
+        CHECK_EQ(g_panel[(row_y(req_row) + 10) * 240 + kOx + 134], k2::kFocusFill);
         test_screen(ui, "bench_charger_blocked", 31500);
         CHECK_EQ(count_colours(kOx, kit::kBodyY, kOx + 3, 240, {k2::kFocus}) > 0, true);
         ui.on_button(Button::Plus, ButtonEvent::Short, 31510);         // Fast charge: Request voltage unfocused

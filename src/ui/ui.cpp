@@ -1382,7 +1382,6 @@ bool Ui::ring_page_rests() const {
     switch (t.menu) {
     case Menu::Connection: return connection_page().ring_rest();
     case Menu::Tools: return true;
-    case Menu::Battery: return battery_page()->ring_rest();
     case Menu::Diagnosis: return diagnosis_page().ring_rest();
     default: return false;
     }
@@ -1417,8 +1416,15 @@ void Ui::ring_key(Event e, uint32_t now_ms) {
 
 void Ui::open_place(bench::Place p, uint32_t now_ms) {
     BudgetScope scope(*this);
+    if (p == bench::Place::Battery) {
+        if (ring_show(ring::Pos::Tools, now_ms)) {
+            ring_enter(now_ms);
+            push_menu(Menu::Battery, now_ms);
+        }
+        return;
+    }
     constexpr ring::Pos kPos[bench::kPlaces] = {ring::Pos::Home, ring::Pos::Link, ring::Pos::Link, ring::Pos::Link,
-                                                ring::Pos::Battery, ring::Pos::Log, ring::Pos::K2};
+                                                ring::Pos::Tools, ring::Pos::Log, ring::Pos::K2};
     const ring::Pos pos = kPos[static_cast<int>(p) < bench::kPlaces ? static_cast<int>(p) : 0];
     if (pos == ring::Pos::Link) {
         const conn::Tab tab = p == bench::Place::Cable ? conn::Tab::Cable

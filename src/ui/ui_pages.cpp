@@ -1212,7 +1212,7 @@ void PdTriggerPage::paint_bar() {
     static constexpr PtBar kBar[5] = {
         {K2_P("PD offer"), 1}, {K2_P("PD voltage"), 2}, {K2_P("PD current"), 2}, {K2_P("PD confirm"), 3}, {K2_P("PD live"), 0}
     };
-    const char *title = refused ? K2_P("PD trigger") : kBar[static_cast<unsigned>(st)].title;
+    const char *title = refused ? K2_P("PD Trigger") : kBar[static_cast<unsigned>(st)].title;
     const int step = refused ? 0 : kBar[static_cast<unsigned>(st)].step;
     (void)title; (void)step;
     bar_valid_ = true;
@@ -1804,7 +1804,7 @@ void TriggerPage::paint_bar() {
     if (sg == barsig_) return;
     barsig_ = sg;
     bar_valid_ = false;   // the band repaint erased the readout: title_badge redraws it
-    const char *title = scan ? K2_P("FC scan") : retarget ? K2_P("Retarget") : K2_P("FC trigger");
+    const char *title = scan ? K2_P("FC scan") : retarget ? K2_P("Retarget") : K2_P("FC Trigger");
     const int step = scan || stage == trig::Stage::Live ? 0 : stage == trig::Stage::Pick ? 1 : stage == trig::Stage::Edit ? 2 : 3;
     (void)title; (void)step;
     bar_valid_ = true;
@@ -2787,17 +2787,17 @@ Strip DisplayPage::labels() const {
 }
 
 // ---------------------------------------------------------------------------------------
-// Ring position 7 TOOLS: triggers (PD Request, PD Limit, Fast charge) and active bench utilities
+// Ring position 7 TOOLS: PD tools (PD Trigger, PD Limit, PD Spec, PD Stress) and Other tools (FC Trigger, Battery, ...)
 // ---------------------------------------------------------------------------------------
 
-
-int ToolsPage::rows() const { return bench::tools().n + 1; }   // PD Request, PD Limit (row 1), then the remaining tools
+int ToolsPage::items() const { return bench::tools().n + 1; }   // PD Trigger, PD Limit (item 1), then the remaining tools
+int ToolsPage::rows() const { return items() + 2; }             // +2 non-selectable section header rows ("PD", "Other")
 
 void ToolsPage::enter() {
     view_ = View::List;
     edit_ = Edit::None;
     title_ = rail::kTools;
-    sel_ = std::clamp(sel_, 0, rows() - 1);
+    sel_ = std::clamp(sel_, 0, items() - 1);
     seen_ = fusb302::limit_status().state;   // a give-up while elsewhere shows on the Charger slice, not as a late result
 }
 
@@ -2863,12 +2863,20 @@ void ToolsPage::list_limit_row(bool focused, kit::RowSpec &out) const {
 }
 void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     auto *self = static_cast<ToolsPage *>(ctx);
-    const bench::Acts b = bench::tools();
-    if (index == kLimitRow) {
+    if (index == 0 || index == kPdItems + 1) {
+        out.section_before = (index > 0);
+        out.marker = kit::Marker::None;
+        out.text = index == 0 ? text::tools::kSecPd : text::tools::kSecOther;
+        out.text_color = kDim;
+        return;
+    }
+    const int item = row_to_item(index);
+    if (item == kLimitRow) {
         self->list_limit_row(focused, out);
         return;
     }
-    const int ti = index > kLimitRow ? index - 1 : index;
+    const bench::Acts b = bench::tools();
+    const int ti = item > kLimitRow ? item - 1 : item;
     if (ti < 0 || ti >= b.n) return;
     const bench::Act &a = b.a[ti];
     strpack::assign_sv(out.text, a.name);
@@ -2898,9 +2906,10 @@ void ToolsPage::update(uint32_t) {
         lim_paint();
         return;
     }
-    sel_ = std::clamp(sel_, 0, rows() - 1);
+    sel_ = std::clamp(sel_, 0, items() - 1);
+    if (sel_ == 0 && ctx_.rows.state().offset > 0) ctx_.rows.restart();
     ctx_.rows.set_count(rows());
-    ctx_.rows.select(sel_);
+    ctx_.rows.select(visual_row(sel_));
     ctx_.rows.draw(ctx_.now, ctx_.budget);
 }
 
@@ -2908,7 +2917,7 @@ bool ToolsPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
     if (view_ != View::List) return lim_event(e.button);
     if (e.button == Button::Plus || e.button == Button::Minus) {
-        sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, rows() - 1);
+        sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, items() - 1);
         update(ctx_.now);
         return true;
     }
@@ -2935,7 +2944,7 @@ bool ToolsPage::on_event(Event e) {
 
 Strip ToolsPage::labels() const {
     if (view_ != View::List) return lim_labels();
-    Strip l = list_strip(base_labels(), sel_, rows());
+    Strip l = list_strip(base_labels(), sel_, items());
     const bench::Acts b = bench::tools();
     bool blocked = false;
     const int ti = sel_ > kLimitRow ? sel_ - 1 : sel_;

@@ -116,7 +116,7 @@ static void battery_frames(Ui& ui, uint32_t& t, const char* prefix) {
 // action rows of the places. Frames: ring<NN>_<name>, ring<NN>_<name>_in, ring<NN>_<name>_act; the K2 page also scrolled to its
 // Long Back row.
 static void ring_frames(Ui& ui, uint32_t& t) {
-    static const char* const kNames[ring::kCount] = {"home", "lines", "numbers", "graph", "ripple", "link", "tools", "battery", "log", "k2"};
+    static const char* const kNames[ring::kCount] = {"home", "lines", "numbers", "graph", "ripple", "link", "tools", "log", "k2"};
     const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 100); };
     char nm[48];
     ui.goto_page(uint8_t(Page::Home), t); key(Button::Back);   // entered Home -> the ring view on Home

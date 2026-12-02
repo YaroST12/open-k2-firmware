@@ -143,9 +143,9 @@ static void test_ring_navigation() {
     // Long Back in the ring jumps to the chosen page (Home by default).
     key(Button::Back, ButtonEvent::Long);
     CHECK_EQ(ui.page() == Page::Home, 1);
-    ui.context().keep.long_back = static_cast<uint8_t>(ring::Pos::Battery);
+    ui.context().keep.long_back = static_cast<uint8_t>(ring::Pos::Tools);
     key(Button::Back, ButtonEvent::Long);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Battery));
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
     key(Button::Back);
     CHECK_EQ(ui.page() == Page::Home, 1);
     ui.context().keep.long_back = 0;
@@ -2558,7 +2558,7 @@ static void test_pd_limit_back_keeps_voltage() {
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 9000u);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_ma, 0u);
-    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);   // back on the Tools list
+    CHECK_EQ(ui.list_state().count, bench::tools().n + 3);   // back on the Tools list
     g_stub.caps = {};
 }
 
@@ -2637,7 +2637,7 @@ static void test_pd_limit_picker() {
     Ui &ui = fresh_ui();
     set_caps_65w();
     uint32_t t = open_limit_row(ui, 20000);
-    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);   // PD Limit sits at row 1 (after PD Request)
+    CHECK_EQ(ui.list_state().count, bench::tools().n + 3);   // PD Limit sits at row 1 (after PD Request)
     CHECK_STR(label(ui, Button::Ok), "Open");
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // overview
     settle(ui, t);
@@ -2653,7 +2653,7 @@ static void test_pd_limit_picker() {
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_mv, 9000u);
     CHECK_EQ(g_stub.lim_arm_cfg.fixed.max_ma, 0u);
-    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);   // back on Tools list
+    CHECK_EQ(ui.list_state().count, bench::tools().n + 3);   // back on Tools list
     // Confirm -> OFF disarms.
     g_stub.lim.cfg = g_stub.lim_arm_cfg;
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);      // overview on the armed limit
@@ -2837,7 +2837,7 @@ static void test_pd_limit_back_stays_on_tools() {
     const uint8_t depth = ui.menu_depth();
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
     CHECK_EQ(int(ui.menu_depth()), int(depth));              // the wizard closed, the page did not
-    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);
+    CHECK_EQ(ui.list_state().count, bench::tools().n + 3);
     CHECK_EQ(g_stub.lim_arms, 0);
     CHECK_EQ(ui.menu() == Menu::Tools, 1);
 }
@@ -2948,7 +2948,7 @@ static void test_pd_limit_live_contract_resets_then_arms() {
     CHECK_EQ(int(g_stub.lim_arm_resets), 1);                // armed after the reset went out
     CHECK_EQ(g_stub.lim_arm_seeded, false);                 // not from the contract that is ending
     CHECK_STR(ui.context().toast.view().data(), "Resetting link...");
-    CHECK_EQ(ui.list_state().count, bench::tools().n + 1);  // back on the list
+    CHECK_EQ(ui.list_state().count, bench::tools().n + 3);  // back on the list
     // Off while Limited resets too, so the sink sees the real list again.
     g_stub.lim.state = pd::LimState::Limited;
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // overview

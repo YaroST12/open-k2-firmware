@@ -187,14 +187,16 @@ static void test_bench_places_cover_every_tool() {
     for (int t = 0; t < kToolCount; t++)
         CHECK_EQ(seen[t], t == 0 || t == 1 || t == kToolSpoof || t == kToolPdSpec || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10 ? 0 : 1);
     const Acts tl = tools();
-    CHECK_EQ(tl.n >= 6, true);
-    CHECK_STR(tl.a[0].name, "PD Request");
+    CHECK_EQ(tl.n >= 7, true);
+    CHECK_STR(tl.a[0].name, "PD Trigger");
     CHECK_EQ(tl.a[0].kind == ActKind::Tool && tl.a[0].arg == 1, true);
-    CHECK_STR(tl.a[1].name, "Fast charge");
-    CHECK_EQ(tl.a[1].kind == ActKind::Tool && tl.a[1].arg == 0, true);
-    CHECK_STR(tl.a[2].name, "Resistance");
-    CHECK_STR(tl.a[3].name, "Spoof");
-    CHECK_STR(tl.a[4].name, "Charger results");
+    CHECK_STR(tl.a[kToolsPdBase].name, "FC Trigger");
+    CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Tool && tl.a[kToolsPdBase].arg == 0, true);
+    CHECK_STR(tl.a[kToolsPdBase + 1].name, "Battery");
+    CHECK_EQ(tl.a[kToolsPdBase + 1].kind == ActKind::Menu && tl.a[kToolsPdBase + 1].arg == static_cast<uint8_t>(Menu::Battery), true);
+    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Resistance");
+    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Spoof");
+    CHECK_STR(tl.a[kToolsPdBase + 4].name, "Charger results");
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);
         CHECK_EQ(k2::strpack::cells_rt(act_hint(tl.a[i])) <= 27, true);

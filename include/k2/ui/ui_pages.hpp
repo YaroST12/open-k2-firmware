@@ -1503,10 +1503,13 @@ private:
     Elem foot_;                  // footer element cache (draw_footer_cached)
 };
 
-// Ring position 7 TOOLS: triggers (PD Request, PD Limit, Fast charge) and active bench utilities.
+// Ring position 7 TOOLS: PD tools (PD Trigger, PD Limit, PD Spec, PD Stress) and Other tools (FC Trigger, Battery, ...).
 class ToolsPage final : public PageBase {
 public:
-    static constexpr int kLimitRow = 1;   // right after PD Request (row 0)
+    static constexpr int kLimitRow = 1;                         // item index right after PD Trigger (item 0)
+    static constexpr int kPdItems = bench::kToolsPdBase + 1;    // PD Trigger + PD Limit + PD Spec + PD Stress
+    static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
+    static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }
     explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools, Icon::Bolt), sel_(c.keep.tools_sel) {}
     void enter() override;
     void draw_static() override;
@@ -1528,6 +1531,7 @@ public:
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     void show(View v);
+    int items() const;
     int rows() const;
     void list_limit_row(bool focused, kit::RowSpec &out) const;
     // the limit editor
