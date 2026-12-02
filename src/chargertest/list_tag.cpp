@@ -60,7 +60,7 @@ std::uint32_t normalise(std::uint32_t raw) {
 bool ListTag::same_list(const ListTag& o) const {
     if (n != o.n) return false;
     for (unsigned i = 0; i < n; ++i)
-        if (pdo[i] != o.pdo[i]) return false;
+        if (normalise(pdo[i]) != normalise(o.pdo[i])) return false;
     return true;
 }
 
@@ -70,7 +70,7 @@ ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
     t.cls = cls;
     std::uint32_t mw = 0;
     for (unsigned i = 0; i < t.n; ++i) {
-        t.pdo[i] = normalise(pdos[i].raw);
+        t.pdo[i] = pdos[i].raw;
         mw = std::max(mw, pdos[i].max_mw);
     }
     t.w = std::uint16_t(std::min<std::uint32_t>((mw + 500) / 1000, 0xFFFFu));
@@ -79,7 +79,7 @@ ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
 
 std::uint16_t list_hash(const ListTag& t) {
     std::uint32_t h = fnv(2166136261u, t.n);
-    for (unsigned i = 0; i < t.n; ++i) h = fnv32(h, t.pdo[i]);
+    for (unsigned i = 0; i < t.n; ++i) h = fnv32(h, normalise(t.pdo[i]));
     return std::uint16_t(h ^ (h >> 16));
 }
 
@@ -108,7 +108,7 @@ std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid,
 std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out) {
     const std::size_t len = kSideHead + 4u * t.n;
     if (out.size() < len) return 0;
-    out[0] = 1; out[1] = t.cls; out[2] = t.n; out[3] = 0;
+    out[0] = 2; out[1] = t.cls; out[2] = t.n; out[3] = 0;
     put32le(&out[4], fp);
     put32le(&out[8], sid);
     put16(&out[12], t.w);
@@ -117,9 +117,10 @@ std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, s
 }
 
 bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t) {
-    if (in.size() < kSideHead || in[0] != 1 || in[2] > pd::kMaxPdos || in.size() != kSideHead + 4u * in[2]) return false;
+    if (in.size() < kSideHead || (in[0] != 1 && in[0] != 2) || in[2] > pd::kMaxPdos || in.size() != kSideHead + 4u * in[2]) return false;
     t = {};
     t.cls = in[1]; t.n = in[2];
+    t.clamped = in[0] == 1;
     fp = get32le(&in[4]);
     sid = get32le(&in[8]);
     t.w = std::uint16_t(in[12] | in[13] << 8);
@@ -127,10 +128,64 @@ bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint3
     return true;
 }
 
+void unclamp_v1(ListTag& t, const Card& c) {
+    if (!t.clamped) return;
+    const unsigned nr = std::min<unsigned>(c.n_ranges, kMaxRanges);
+    int top_spr = -1;
+    std::uint32_t top_spr_mv = 0;
+    for (unsigned i = 0; i < t.n && i < t.pdo.size(); ++i) {
+        std::uint32_t w = t.pdo[i];
+        if ((w >> 30) == 0) {
+            const std::uint32_t mv = ((w >> 10) & 0x3FFu) * 50u;
+            const std::uint32_t ma = (w & 0x3FFu) * 10u;
+            if (mv > 20000u) {
+                if (ma == kClampMa) {
+                    const std::uint32_t w_ma = t.w ? std::min<std::uint32_t>(5000u, (std::uint32_t(t.w) * 1000000u + mv / 2) / mv) : 0u;
+                    const std::uint32_t target = c.pd_ma > kClampMa ? (w_ma > kClampMa ? std::min<std::uint32_t>(c.pd_ma, w_ma) : c.pd_ma) : w_ma;
+                    if (target > kClampMa) t.pdo[i] = (w & ~0x3FFu) | std::min<std::uint32_t>(target / 10u, 0x3FFu);
+                }
+            } else if (mv > top_spr_mv) {
+                top_spr = int(i);
+                top_spr_mv = mv;
+            }
+        } else if ((w >> 30) == 3) {
+            const unsigned sub = (w >> 28) & 3u;
+            for (unsigned r = 0; r < nr; ++r) {
+                if (c.range[r].pos != i + 1 || c.range[r].ma == 0) continue;
+                if (sub == 0 && c.range[r].ma > (w & 0x7Fu) * 50u) {
+                    t.pdo[i] = (w & ~0x7Fu) | std::min<std::uint32_t>(c.range[r].ma / 50u, 0x7Fu);
+                } else if (sub == 2 && c.range[r].ma > ((w >> 10) & 0x3FFu) * 10u) {
+                    t.pdo[i] = (w & ~(0x3FFu << 10)) | (std::min<std::uint32_t>(c.range[r].ma / 10u, 0x3FFu) << 10);
+                }
+                break;
+            }
+        }
+    }
+    if (top_spr >= 0 && top_spr_mv > 0) {
+        const std::uint32_t w = t.pdo[unsigned(top_spr)];
+        if ((w & 0x3FFu) * 10u == kClampMa) {
+            const std::uint32_t w_ma = t.w ? std::min<std::uint32_t>(5000u, (std::uint32_t(t.w) * 1000000u + top_spr_mv / 2) / top_spr_mv) : 0u;
+            const std::uint32_t target = c.pd_ma > kClampMa ? (w_ma > kClampMa ? std::min<std::uint32_t>(c.pd_ma, w_ma) : c.pd_ma) : w_ma;
+            if (target > kClampMa) t.pdo[unsigned(top_spr)] = (w & ~0x3FFu) | std::min<std::uint32_t>(target / 10u, 0x3FFu);
+        }
+    }
+    t.clamped = false;
+}
+
+void to_source_caps(const ListTag& t, pd::SourceCaps& out, std::uint8_t spec_rev) {
+    out = pd::SourceCaps{};
+    if (t.n == 0) return;
+    out.valid = true;
+    out.num_pdos = std::uint8_t(std::min<std::size_t>(t.n, out.pdos.size()));
+    out.spec_rev = spec_rev ? spec_rev : 2;
+    out.epr = out.num_pdos > 7;
+    for (unsigned i = 0; i < out.num_pdos; ++i) out.pdos[i] = pd::decode_pdo(t.pdo[i]);
+}
+
 ListDiff diff_lists(const ListTag& last, const ListTag& now) {
     ListDiff d;
     for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
-        const std::uint32_t a = i < last.n ? last.pdo[i] : 0, b = i < now.n ? now.pdo[i] : 0;
+        const std::uint32_t a = i < last.n ? normalise(last.pdo[i]) : 0, b = i < now.n ? normalise(now.pdo[i]) : 0;
         if (a == b) continue;
         if (d.at < 0) d.at = int(i); else ++d.more;
     }
@@ -180,15 +235,15 @@ bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
     std::uint32_t best = 0;
     unsigned changed = 0;
     for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
-        const std::uint32_t a = i < last.n ? last.pdo[i] : 0, b = i < now.n ? now.pdo[i] : 0;
+        const std::uint32_t a = i < last.n ? normalise(last.pdo[i]) : 0, b = i < now.n ? normalise(now.pdo[i]) : 0;
         if (a == b) continue;
         ++changed;
         const std::uint32_t mw = std::max(pdo_mw(a), pdo_mw(b));
         if (at < 0 || mw > best) { at = int(i); best = mw; }
     }
     if (at >= 0) {
-        w.last_pdo = unsigned(at) < last.n ? last.pdo[at] : 0;
-        w.now_pdo = unsigned(at) < now.n ? now.pdo[at] : 0;
+        w.last_pdo = unsigned(at) < last.n ? normalise(last.pdo[at]) : 0;
+        w.now_pdo = unsigned(at) < now.n ? normalise(now.pdo[at]) : 0;
         w.more = std::uint8_t(changed - 1);
     }
     return true;

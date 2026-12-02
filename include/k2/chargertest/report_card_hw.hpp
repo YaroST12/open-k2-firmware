@@ -21,6 +21,9 @@ std::size_t all_numbers(std::span<std::uint16_t> out);   // every entry: the gro
 bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t);   // Store::list_of
 std::size_t group(std::uint16_t card_no, std::span<std::uint16_t> out);   // Store::group
 bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t);   // Store::last_list: the START warning compares against it
+std::uint16_t entry_for(const Identity& id);                       // Store::entry_for: lead card_no matching id, or 0
+// Loads card_no's ListTag (unclamping legacy v1 via Card if needed) into pd::SourceCaps (PD PDOs only) and rated pdp_w.
+bool load_caps(std::uint16_t card_no, pd::SourceCaps& out, std::uint16_t& pdp_w);
 std::uint32_t generation();                      // bumped by every successful write (the USB drive re-lists on it)
 bool find(std::uint32_t fp, Card& c);
 bool get(std::uint16_t card_no, Card& c);

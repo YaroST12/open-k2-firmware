@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Host tests for the pure Compat prediction engine (k2/twin/compat.hpp).
+#include "k2/twin/compat.hpp"
+
+#include "k2/pd/pd_sink.hpp"
+#include "test_util.h"
+
+using namespace k2;
+
+static std::uint32_t fixed_pdo(std::uint16_t mv, std::uint16_t ma) {
+    return (std::uint32_t(mv / 50u) << 10) | std::uint32_t(ma / 10u);
+}
+static std::uint32_t pps_pdo(std::uint16_t lo_mv, std::uint16_t hi_mv, std::uint16_t ma) {
+    return 0xC0000000u | (std::uint32_t(hi_mv / 100u) << 17) | (std::uint32_t(lo_mv / 100u) << 8) | std::uint32_t(ma / 50u);
+}
+static std::uint32_t var_pdo(std::uint16_t lo_mv, std::uint16_t hi_mv, std::uint16_t ma) {
+    return 0x80000000u | (std::uint32_t(hi_mv / 50u) << 20) | (std::uint32_t(lo_mv / 50u) << 10) | std::uint32_t(ma / 10u);
+}
+static std::uint32_t epr_avs_pdo(std::uint16_t lo_mv, std::uint16_t hi_mv, std::uint16_t pdp_w) {
+    return 0xD0000000u | (std::uint32_t(hi_mv / 100u) << 17) | (std::uint32_t(lo_mv / 100u) << 8) | std::uint32_t(pdp_w & 0xFFu);
+}
+
+static pd::SourceCaps make_caps(std::initializer_list<std::uint32_t> words) {
+    pd::SourceCaps c;
+    c.valid = true;
+    c.spec_rev = 2;
+    std::size_t i = 0;
+    for (std::uint32_t w : words) {
+        if (i >= c.pdos.size()) break;
+        c.pdos[i++] = pd::decode_pdo(w);
+    }
+    c.num_pdos = static_cast<std::uint8_t>(i);
+    c.epr = c.num_pdos > 7;
+    return c;
+}
+
+static twin::Twin make_twin(std::initializer_list<std::uint32_t> sink_words) {
+    twin::Twin t;
+    std::size_t i = 0;
+    for (std::uint32_t w : sink_words) {
+        if (i >= t.pdos.size()) break;
+        t.pdos[i++] = w;
+    }
+    t.num_pdos = static_cast<std::uint8_t>(i);
+    return t;
+}
+
+static void test_builtin_and_record_cables() {
+    const auto p3 = compat::builtin_cable(compat::BuiltinCable::Plain3A);
+    CHECK_EQ(p3.max_mv, 20000u);
+    CHECK_EQ(p3.max_ma, 3000u);
+    const auto a5 = compat::builtin_cable(compat::BuiltinCable::FiveA20V);
+    CHECK_EQ(a5.max_mv, 20000u);
+    CHECK_EQ(a5.max_ma, 5000u);
+    const auto epr = compat::builtin_cable(compat::BuiltinCable::FiveA50VEpr);
+    CHECK_EQ(epr.max_mv, 50000u);
+    CHECK_EQ(epr.max_ma, 5000u);
+
+    // Built-in emrec 0 = 5A 20V, kEprId = 5A 50V EPR.
+    const auto r_5a = compat::cable_from_record(emrec::builtin_cable(0));
+    CHECK_EQ(r_5a.max_mv, 20000u);
+    CHECK_EQ(r_5a.max_ma, 5000u);
+    const auto r_epr = compat::cable_from_record(emrec::builtin_cable(emrec::kEprId));
+    CHECK_EQ(r_epr.max_mv, 50000u);
+    CHECK_EQ(r_epr.max_ma, 5000u);
+
+    // Invalid record falls back to Plain 3A.
+    emrec::Record bad{};
+    const auto r_bad = compat::cable_from_record(bad);
+    CHECK_EQ(r_bad.max_mv, 20000u);
+    CHECK_EQ(r_bad.max_ma, 3000u);
+}
+
+static void test_laptop_on_100w_charger() {
+    const auto caps = make_caps({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(15000, 3000),
+                                 fixed_pdo(20000, 5000), pps_pdo(3300, 21000, 5000)});
+    const auto laptop = make_twin({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(15000, 3000), fixed_pdo(20000, 5000)});
+
+    // Plain 3A cable caps the 20V 5A Pick to 3A (60W). PPS 3.3-21V 5A is 105W.
+    const auto r3 = compat::evaluate(laptop, caps, 100, 20000, 3000);
+    CHECK_EQ(r3.src_max_w, 105u);
+    CHECK_EQ(r3.n_rows, 5u);
+    CHECK_EQ(r3.outcome.kind, twin::Kind::Fixed);
+    CHECK_EQ(r3.outcome.pos, 4u);
+    CHECK_EQ(r3.outcome.mv, 20000u);
+    CHECK_EQ(r3.outcome.ma, 3000u);
+    CHECK_EQ(r3.outcome.limiter, twin::Limiter::Cable);
+    CHECK_EQ(r3.rows[0].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r3.rows[1].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r3.rows[2].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r3.rows[3].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r3.rows[3].got_mv, 20000u);
+    CHECK_EQ(r3.rows[3].got_ma, 3000u);
+    CHECK_EQ(r3.rows[3].cap_ma, 3000u);
+    CHECK_EQ(r3.rows[4].verdict, compat::PdoVerdict::Unused);
+
+    // 5A 20V cable unlocks full 100W (charger advertises 105W PPS -> Limiter::Device).
+    const auto r5 = compat::evaluate(laptop, caps, 100, 20000, 5000);
+    CHECK_EQ(r5.outcome.ma, 5000u);
+    CHECK_EQ(r5.outcome.limiter, twin::Limiter::Device);
+    CHECK_EQ(r5.rows[3].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r5.rows[3].got_ma, 5000u);
+    CHECK_EQ(r5.rows[3].cap_ma, 0u);
+}
+
+static void test_pps_phone_marks_non_pick_cable_caps() {
+    const auto caps = make_caps({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(15000, 3000),
+                                 fixed_pdo(20000, 5000), pps_pdo(3300, 21000, 5000)});
+    const auto phone = make_twin({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(20000, 5000), pps_pdo(3300, 11000, 5000)});
+
+    // Plain 3A cable: PPS wins as Pick (capped to 3A), 20V 5A fixed is CableCaps, 15V is Unused.
+    const auto r3 = compat::evaluate(phone, caps, 100, 20000, 3000);
+    CHECK_EQ(r3.outcome.kind, twin::Kind::Pps);
+    CHECK_EQ(r3.outcome.pos, 5u);
+    CHECK_EQ(r3.rows[0].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r3.rows[1].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r3.rows[2].verdict, compat::PdoVerdict::Unused);
+    CHECK_EQ(r3.rows[3].verdict, compat::PdoVerdict::CableCaps);
+    CHECK_EQ(r3.rows[3].got_mv, 20000u);
+    CHECK_EQ(r3.rows[3].got_ma, 3000u);
+    CHECK_EQ(r3.rows[3].cap_ma, 3000u);
+    CHECK_EQ(r3.rows[4].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r3.rows[4].got_mv, 11000u);
+    CHECK_EQ(r3.rows[4].got_ma, 3000u);
+    CHECK_EQ(r3.rows[4].cap_ma, 3000u);
+
+    // 5A 20V cable: 20V 5A becomes Ok, PPS Pick has cap_ma == 0.
+    const auto r5 = compat::evaluate(phone, caps, 100, 20000, 5000);
+    CHECK_EQ(r5.rows[3].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r5.rows[3].got_ma, 5000u);
+    CHECK_EQ(r5.rows[3].cap_ma, 0u);
+    CHECK_EQ(r5.rows[4].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r5.rows[4].got_ma, 5000u);
+    CHECK_EQ(r5.rows[4].cap_ma, 0u);
+}
+
+static void test_epr_and_voltage_cable_cap() {
+    const auto caps = make_caps({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(15000, 3000),
+                                 fixed_pdo(20000, 5000), fixed_pdo(28000, 5000), epr_avs_pdo(15000, 28000, 140)});
+    const auto spr_laptop = make_twin({fixed_pdo(5000, 3000), fixed_pdo(20000, 5000)});
+
+    // SPR laptop on 140W EPR charger: 28V fixed and EPR AVS are Unused.
+    const auto r = compat::evaluate(spr_laptop, caps, 140, 50000, 5000);
+    CHECK_EQ(r.src_max_w, 140u);
+    CHECK_EQ(r.rows[3].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r.rows[4].verdict, compat::PdoVerdict::Unused);
+    CHECK_EQ(r.rows[5].verdict, compat::PdoVerdict::Unused);
+
+    // Sink with a Variable 5-28V 3A PDO: 28V fixed is CableCaps on a 20V cable, Pick on a 50V EPR cable.
+    const auto wide_sink = make_twin({fixed_pdo(5000, 3000), var_pdo(5000, 28000, 3000)});
+    const auto r20 = compat::evaluate(wide_sink, caps, 140, 20000, 3000);
+    CHECK_EQ(r20.rows[3].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r20.rows[4].verdict, compat::PdoVerdict::CableCaps);
+    CHECK_EQ(r20.rows[4].got_mv, 0u);
+    CHECK_EQ(r20.rows[4].got_ma, 0u);
+    CHECK_EQ(r20.rows[4].cap_ma, 3000u);
+
+    const auto r50 = compat::evaluate(wide_sink, caps, 140, 50000, 5000);
+    CHECK_EQ(r50.rows[4].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r50.rows[4].got_mv, 28000u);
+    CHECK_EQ(r50.rows[4].got_ma, 3000u);
+}
+
+static void test_request_only_and_empty_caps() {
+    const auto caps = make_caps({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(20000, 3000)});
+    twin::Twin req_twin;
+    req_twin.rdo_pdo = fixed_pdo(9000, 3000);
+    req_twin.rdo = pd::rdo_fixed(2, 2000, 2000, false);
+
+    const auto r = compat::evaluate(req_twin, caps, 65, 20000, 3000);
+    CHECK_EQ(r.src_max_w, 65u);   // src_pdp_w > max PDO (60W)
+    CHECK_EQ(r.outcome.kind, twin::Kind::Fixed);
+    CHECK_EQ(r.outcome.pos, 2u);
+    CHECK_EQ(r.rows[0].verdict, compat::PdoVerdict::Unused);
+    CHECK_EQ(r.rows[1].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r.rows[1].got_mv, 9000u);
+    CHECK_EQ(r.rows[1].got_ma, 2000u);
+    CHECK_EQ(r.rows[2].verdict, compat::PdoVerdict::Unused);
+
+    // Invalid SourceCaps produces empty Result.
+    pd::SourceCaps empty;
+    const auto re = compat::evaluate(req_twin, empty, 0, 20000, 3000);
+    CHECK_EQ(re.outcome.kind, twin::Kind::None);
+    CHECK_EQ(re.n_rows, 0u);
+    CHECK_EQ(re.src_max_w, 0u);
+}
+
+int main() {
+    test_builtin_and_record_cables();
+    test_laptop_on_100w_charger();
+    test_pps_phone_marks_non_pick_cable_caps();
+    test_epr_and_voltage_cable_cap();
+    test_request_only_and_empty_caps();
+    return test_report("test_compat");
+}

@@ -34,9 +34,16 @@ struct ListTag {
     std::uint8_t n = 0;
     std::uint8_t cls = 0;                       // cable class (not part of same_list(), part of the entry key)
     std::uint16_t w = 0;                        // the list's largest power in watts, currents unclamped
-    std::array<std::uint32_t, pd::kMaxPdos> pdo{};   // normalised words
+    std::array<std::uint32_t, pd::kMaxPdos> pdo{};   // raw PDO words (v2); normalised on the fly by same_list/list_hash/diff_lists/make_warn
+    bool clamped = false;                       // true when decoded from a legacy v1 sidecar (3 A-clamped)
     bool same_list(const ListTag& o) const;
 };
+
+// Best-effort unclamp of a legacy v1 (3 A-clamped) ListTag using the saved Card's APDO ranges and fixed current/power.
+// No-op when !t.clamped.
+void unclamp_v1(ListTag& t, const Card& c);
+// Decodes a ListTag's PDO words into a pd::SourceCaps (valid = false when t.n == 0).
+void to_source_caps(const ListTag& t, pd::SourceCaps& out, std::uint8_t spec_rev = 2);
 
 // A normalised PDO word (see the header).
 std::uint32_t normalise(std::uint32_t raw);

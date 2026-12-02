@@ -88,6 +88,24 @@ bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) {
     K2_CARD_LEASE("card.lastlist", false);   // k2-plain: scratch owner tag
     return g_store.last_list(sid, cls, t);
 }
+std::uint16_t entry_for(const Identity& id) {
+    K2_CARD_LEASE("card.entry", 0);   // k2-plain: scratch owner tag
+    return g_store.entry_for(id);
+}
+[[gnu::noinline]] bool load_caps(std::uint16_t card_no, pd::SourceCaps& out, std::uint16_t& pdp_w) {
+    out = pd::SourceCaps{};
+    pdp_w = 0;
+    K2_CARD_LEASE("card.caps", false);   // k2-plain: scratch owner tag
+    std::uint32_t sid = 0;
+    ListTag tag;
+    if (!g_store.list_of(card_no, sid, tag) || tag.n == 0) return false;
+    Card card;
+    const bool have_card = g_store.get(card_no, card);
+    if (tag.clamped && have_card) unclamp_v1(tag, card);
+    to_source_caps(tag, out, have_card ? card.spec_rev : 2);
+    pdp_w = have_card && card.id.pdp_w != 0 ? std::uint16_t(card.id.pdp_w) : tag.w;
+    return out.valid;
+}
 std::uint32_t generation() { return g_gen; }
 bool find(std::uint32_t fp, Card& c) {
     K2_CARD_LEASE("card.find", false);   // k2-plain: scratch owner tag

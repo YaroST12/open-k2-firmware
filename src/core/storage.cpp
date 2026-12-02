@@ -129,6 +129,21 @@ emlib::Result lib_save_current() {
     return lib_save(emrec::make({em.raw_vdos.data(), 5}, em.spec_rev));
 }
 
+[[gnu::noinline]] std::uint16_t lib_find_current() {
+    const pd::Emarker& em = fusb302::emarker();
+    if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2) || scratch::held()) return 0;
+    const emrec::Record rec = emrec::make({em.raw_vdos.data(), 5}, em.spec_rev);
+    emlib::Library lib(fs::instance());
+    std::array<std::uint16_t, emlib::kCapacity> seqs{};
+    const unsigned n = lib.list(seqs);
+    emlib::Entry e;
+    for (unsigned i = 0; i < n; ++i) {
+        if (lib.get(seqs[i], e) && std::memcmp(e.rec.data() + 0x14, rec.data() + 0x14, 0x41 - 0x14) == 0)
+            return seqs[i];
+    }
+    return 0;
+}
+
 bool volume_full() { return !fs::instance().keeps_floor(); }
 
 unsigned lib_list(std::span<std::uint16_t> out) { return emlib::Library(fs::instance()).list(out); }
@@ -157,6 +172,11 @@ emlib::Err lib_rename(std::uint16_t seq, std::string_view name) {
 unsigned twin_list(std::span<std::uint8_t> out) { return twin::Library(fs::instance()).list(out); }
 
 bool twin_get(std::uint8_t seq, twin::Twin& out) { return twin::Library(fs::instance()).get(seq, out); }
+
+std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid) {
+    if (scratch::held()) return 0;
+    return twin::Library(fs::instance()).find(vid, pid);
+}
 
 twin::Result twin_save(const twin::Twin& in) {
     const twin::Result r = twin::Library(fs::instance()).save(in);

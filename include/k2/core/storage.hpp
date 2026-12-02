@@ -35,6 +35,7 @@ Result save_log();                // RAM log ring -> flash snapshot
 // idempotent: the same cable (and quirks) answers existed = true; quirks are the clone's extra e-marker replies
 emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks = {});
 emlib::Result lib_save_current();                   // the cable identity held by fusb302; Err::Invalid when none
+std::uint16_t lib_find_current();                   // saved library seq matching fusb302::emarker(), or 0
 // The volume is down to fs::kJournalFloor: a save that answered Full was refused for storage, not for the library's cap.
 bool volume_full();
 unsigned lib_list(std::span<std::uint16_t> out);    // numbers in ascending order
@@ -45,6 +46,7 @@ emlib::Err lib_rename(std::uint16_t seq, std::string_view name);   // appends a 
 // The device twin library (k2/twin/library.hpp): up to twin::kCapacity devices, numbered 1..kCapacity.
 unsigned twin_list(std::span<std::uint8_t> out);    // numbers in ascending order
 bool twin_get(std::uint8_t seq, twin::Twin& out);
+std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid);   // saved twin seq for VID:PID, or 0
 twin::Result twin_save(const twin::Twin& in);
 twin::Err twin_remove(std::uint8_t seq);
 twin::Err twin_rename(std::uint8_t seq, std::string_view name);

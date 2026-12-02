@@ -195,6 +195,69 @@ static void test_warn_lines_fit_in_the_worst_case() {
     CHECK_EQ(worst_head, 24u);   // "523W now, 999W last time" is the worst head
 }
 
+static void test_v2_raw_and_unclamp_v1() {
+    // v2 encodes raw unclamped PDO words while keeping same_list/list_hash/diff_lists/make_warn normalised.
+    const auto raw5a = list({fixed(5000, 3000, 1u << 25), fixed(20000, 5000), pps(3300, 21000, 5000)}, 100000, rc::kClsFiveA);
+    CHECK_EQ(raw5a.clamped, false);
+    CHECK_EQ(raw5a.pdo[1], fixed(20000, 5000));
+    CHECK_EQ(raw5a.pdo[2], pps(3300, 21000, 5000));
+
+    std::uint8_t buf[rc::kSideMax];
+    const size_t n = rc::side_encode(0x12345678u, 0xCAFEBABEu, raw5a, buf);
+    CHECK_EQ(buf[0], 2u);
+    std::uint32_t fp = 0, sid = 0;
+    rc::ListTag dec;
+    CHECK_EQ(rc::side_decode({buf, n}, fp, sid, dec), 1);
+    CHECK_EQ(dec.clamped, false);
+    CHECK_EQ(dec.pdo[1], fixed(20000, 5000));
+    CHECK_EQ(dec.pdo[2], pps(3300, 21000, 5000));
+    CHECK_EQ(dec.same_list(raw5a), 1);
+
+    // Build a legacy v1 (3 A-clamped) sidecar by hand and verify side_decode + unclamp_v1.
+    rc::ListTag v1_src;
+    v1_src.n = 3;
+    v1_src.cls = rc::kClsFiveA;
+    v1_src.w = 100;
+    v1_src.pdo[0] = rc::normalise(fixed(5000, 3000));
+    v1_src.pdo[1] = rc::normalise(fixed(20000, 5000));          // clamped to 3 A
+    v1_src.pdo[2] = rc::normalise(pps(3300, 21000, 5000));      // clamped to 3 A
+    const size_t n1 = rc::side_encode(0x11111111u, 0x22222222u, v1_src, buf);
+    buf[0] = 1;   // simulate legacy v1 sidecar
+    rc::ListTag v1_dec;
+    CHECK_EQ(rc::side_decode({buf, n1}, fp, sid, v1_dec), 1);
+    CHECK_EQ(v1_dec.clamped, true);
+    CHECK_EQ(v1_dec.same_list(raw5a), 1);
+    CHECK_EQ(rc::list_hash(v1_dec), rc::list_hash(raw5a));
+
+    rc::Card card;
+    card.pd_ma = 5000;
+    card.n_ranges = 1;
+    card.range[0].pos = 3;
+    card.range[0].ma = 5000;
+    rc::unclamp_v1(v1_dec, card);
+    CHECK_EQ(v1_dec.clamped, false);
+    CHECK_EQ(v1_dec.pdo[1], fixed(20000, 5000));
+    CHECK_EQ(v1_dec.pdo[2], pps(3300, 21000, 5000));
+
+    // Older card without pd_ma: unclamp_v1 falls back to ListTag::w (65 W @ 20 V -> 3.25 A).
+    rc::ListTag v1_old = v1_src;
+    v1_old.w = 65;
+    v1_old.clamped = true;
+    rc::Card old_card;
+    rc::unclamp_v1(v1_old, old_card);
+    CHECK_EQ(v1_old.pdo[1], fixed(20000, 3250));
+
+    // to_source_caps decodes raw PDO words into pd::SourceCaps.
+    pd::SourceCaps caps;
+    rc::to_source_caps(dec, caps, 2);
+    CHECK_EQ(caps.valid, true);
+    CHECK_EQ(caps.num_pdos, 3u);
+    CHECK_EQ(caps.pdos[1].max_mv, 20000u);
+    CHECK_EQ(caps.pdos[1].max_ma, 5000u);
+    CHECK_EQ(caps.pdos[2].type, pd::PdoType::Pps);
+    CHECK_EQ(caps.pdos[2].max_ma, 5000u);
+}
+
 int main() {
     test_warn_lines();
     test_warn_lines_fit_in_the_worst_case();
@@ -204,5 +267,6 @@ int main() {
     test_stable_id();
     test_sidecar_round_trip();
     test_diff_and_describe();
+    test_v2_raw_and_unclamp_v1();
     return test_report("test_list_tag");
 }
