@@ -8,6 +8,7 @@
 #include <span>
 
 #include "k2/drivers/fusb302.hpp"
+#include "k2/drivers/i2c_retry.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/fusb_err.hpp"
 #include "k2/pd/pd_ccmode.hpp"
@@ -188,6 +189,8 @@ bool rd_st1(std::uint8_t& v);
 bool vconn_switch_on();
 void vconn_trip(pd::VconnFault f);
 void bus_check();
+void bus_nack_recover();
+extern i2c::retry::NackGuard g_bus_guard;
 bool fifo_read(std::span<std::uint8_t> out);
 // The first frame of the RX FIFO. Wait: still arriving (CRC_CHK clear), left in place; Bad: dropped (token or CRC) and the FIFO flushed.
 enum class Rx : std::uint8_t { Empty, Wait, Fail, Bad, Ok };

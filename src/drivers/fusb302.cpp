@@ -328,7 +328,12 @@ K2_HOT bool wr(Reg r, std::uint8_t v) {
     }
     return ok;
 }
-K2_HOT bool rd(Reg r, std::uint8_t& v) { return i2c::read_reg(Bus::Fusb, kAddr, r, v); }
+i2c::retry::NackGuard g_bus_guard;
+K2_HOT bool rd(Reg r, std::uint8_t& v) {
+    const bool ok = i2c::read_reg(Bus::Fusb, kAddr, r, v);
+    if (ok) g_bus_guard.ok();
+    return ok;
+}
 // The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
 // bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
 K2_HOT bool vconn_switch_on() { return (g_sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
@@ -1430,6 +1435,7 @@ K2_HOT void service() {
 
         g_rx_nonempty = false;
         bool deferred = false;   // a frame is still arriving: its INT_N edge (CRC good) or the next poll brings the next look
+        bool rx_failed = false;  // I2C NACK on STATUS1/FIFO: do not treat as non-empty, poison quiet_since, trace poll_gap, or spin passes
         for (int pkt = 0; pkt < 4; pkt++) {
             // A frame transmit() took out of the FIFO comes first (rx_ack_peek), then the FIFO.
             const bool held = g_rx_held.valid;
@@ -1437,6 +1443,7 @@ K2_HOT void service() {
             std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
             const Rx rx = held ? Rx::Ok : rx_take(pre, body);
             if (rx == Rx::Empty) break;
+            if (rx == Rx::Fail) { rx_failed = true; break; }
             g_rx_nonempty = true;
             g_last_rx_ms = systick::millis();
             if (rx == Rx::Wait) { deferred = true; break; }
@@ -1445,7 +1452,7 @@ K2_HOT void service() {
                 if (g_rxstamp.take(systick::micros(), edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
                 pdtrace::poll_gap();
             }
-            if (rx != Rx::Ok) break;   // unreadable, or dropped with the FIFO (rx_take traced it)
+            if (rx != Rx::Ok) break;   // dropped with the FIFO (rx_take traced it)
             if (held) {
                 pre = g_rx_held.pre;
                 body = g_rx_held.body;
@@ -1471,6 +1478,10 @@ K2_HOT void service() {
             sink().set_stamp_us(edge_us);   // consumed by the sink's on_message if this frame reaches it
             handle_frame(sop_from_token(pre[0]), header, {body.data(), num_do * 4});
             sink().set_stamp_us(0);
+        }
+        if (rx_failed) {
+            if (g_bus_guard.fail(systick::millis())) bus_nack_recover();
+            break;
         }
         if (!g_irq && (!g_rx_nonempty || deferred)) break;
     }

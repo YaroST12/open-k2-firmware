@@ -146,6 +146,8 @@ K2_HOT bool select_register(Bus bus, std::uint8_t dev, std::uint8_t reg) {
     return write_byte(bus, dev << 1) && write_byte(bus, reg);
 }
 
+}  // namespace
+
 // Bus recovery: 9 SCL pulses with SDA released, then START-less STOP.
 void recover(Bus bus) {
     const Lines& l = lines(bus);
@@ -165,8 +167,6 @@ void recover(Bus bus) {
     l.sda.set();
     half_bit(bus);
 }
-
-}  // namespace
 
 void init() {
     crm().APB2EN |= Crm::APB2EN_GPIOA | Crm::APB2EN_GPIOB;

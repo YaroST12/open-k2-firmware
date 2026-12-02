@@ -2080,6 +2080,14 @@ void bus_check() {
     K2LOG("[FUSB302] I2C fast timing failed its check, slow timing in use\n");
 }
 
+void bus_nack_recover() {
+    i2c::recover(i2c::Bus::Fusb);
+    if (i2c::fusb_speed() == i2c::FusbSpeed::Fast) {
+        i2c::set_fusb_speed(i2c::FusbSpeed::Slow);
+        K2LOG("[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n");
+    }
+}
+
 void vconn_trip(pd::VconnFault f) {
     if (f == pd::VconnFault::None) return;
     wr(kSwitches0, std::uint8_t(g_sw0 & ~(kVconnCc1 | kVconnCc2)));

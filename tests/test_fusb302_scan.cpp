@@ -18,6 +18,7 @@
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/drivers/i2c.hpp"
+#include "k2/drivers/i2c_retry.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/pd/cable_fact.hpp"
 #include "k2/pd/pd_crc.hpp"
@@ -30,7 +31,7 @@
 
 using namespace k2;
 
-namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on, g_cc_open; }   // the driver's RX gate state
+namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on, g_cc_open; extern i2c::retry::NackGuard g_bus_guard; }   // the driver's RX gate state
 
 namespace {
 
@@ -266,6 +267,9 @@ bool host_pin(Port p, std::uint8_t n, HostPin op, unsigned) {
 namespace i2c {
 FusbSpeed g_speed = FusbSpeed::Fast;   // reset_world() marks the boot bus check done; the bus-check tests clear it
 int g_slow_only_fail;                   // 1: every access fails or reads back wrong while the timing is Fast (the fast timing does not work on this board)
+unsigned g_recover_calls;
+unsigned g_read_calls;
+void recover(Bus) { g_recover_calls++; }
 void set_fusb_speed(FusbSpeed s) { g_speed = s; }
 FusbSpeed fusb_speed() { return g_speed; }
 Stats stats(Bus) { return {}; }
@@ -291,6 +295,7 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
     return true;
 }
 bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
+    g_read_calls++;
     if (g_i2c_fail) return false;
     if (g_slow_only_fail && g_speed != FusbSpeed::Slow) {
         if (g_slow_only_fail == 1) return false;
@@ -381,6 +386,8 @@ void reset_world() {
     g_adc = AdcWorld{};
     g_i2c_fail = false;
     i2c::g_speed = i2c::FusbSpeed::Fast; i2c::g_slow_only_fail = 0;
+    i2c::g_recover_calls = 0; i2c::g_read_calls = 0;
+    k2::fusb302::detail::g_bus_guard.reset();
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
     g_st1_extra = 0;
@@ -6392,6 +6399,83 @@ void test_bus_check_leaves_a_dead_chip_alone() {
     reset_world();
 }
 
+// An I2C NACK reading STATUS1 (Rx::Fail) must not spin all 8 service() passes, update g_last_rx_ms
+// (poisoning quiet_since), or emit fake TRACE POLL records. Consecutive Rx::Fail bursts recover the
+// bus once per cooldown window and step Fast -> Slow once (logging once), resetting on any good read.
+void test_service_rx_fail_no_spin_and_nack_recovery() {
+    reset_world();
+    g_reg[0x01] = 0x91;
+    fusb302::init();
+    pdtrace::init();
+    pdtrace::clear();
+    // Establish a clean baseline quiet_since, then advance 500 ms before injecting I2C NACKs.
+    fusb302::service();
+    g_ms += 500;
+    const std::uint32_t quiet_before = fusb302::pd_quiet_ms();
+    CHECK_EQ(quiet_before >= 500, true);
+
+    g_i2c_fail = true;
+    const unsigned reads_before = i2c::g_read_calls;
+    const std::uint32_t ring_before = pdtrace::live_ring().head();
+    fusb302::service();
+    // Single pass only (1 STATUS1 read when g_active_cc == 0), no 8x spin, no poll_gap, quiet_ms preserved.
+    CHECK_EQ(i2c::g_read_calls - reads_before, 1u);
+    CHECK_EQ(pdtrace::live_ring().head(), ring_before);
+    CHECK_EQ(fusb302::pd_quiet_ms(), quiet_before);
+    CHECK_EQ(i2c::g_recover_calls, 0u);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+
+    // Remaining fails up to threshold - 1 still do not recover.
+    for (int i = 1; i < i2c::retry::NackGuard::kThreshold - 1; i++) {
+        g_ms += 1;
+        fusb302::service();
+    }
+    CHECK_EQ(i2c::g_recover_calls, 0u);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+
+    // Threshold reached: recovers bus, steps Fast -> Slow, logs once.
+    g_ms += 1;
+    fusb302::service();
+    CHECK_EQ(i2c::g_recover_calls, 1u);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    auto burst_logs = [] {
+        int n = 0;
+        for (const auto& s : g_usb) if (s.find("I2C NACK burst: recovered bus") != std::string::npos) n++;
+        return n;
+    };
+    CHECK_EQ(burst_logs(), 1);
+
+    // Rate-limited within cooldown: 20 more fails (< 100 ms) do not re-trigger recover().
+    for (int i = 0; i < 20; i++) {
+        g_ms += 1;
+        fusb302::service();
+    }
+    CHECK_EQ(i2c::g_recover_calls, 1u);
+    CHECK_EQ(burst_logs(), 1);
+
+    // After cooldown elapses, another fail recovers again, without re-logging the Fast->Slow transition.
+    g_ms += i2c::retry::NackGuard::kCooldownMs;
+    fusb302::service();
+    CHECK_EQ(i2c::g_recover_calls, 2u);
+    CHECK_EQ(burst_logs(), 1);
+
+    // One successful read resets the consecutive-NACK streak.
+    g_i2c_fail = false;
+    g_ms += 1;
+    fusb302::service();
+    g_ms += i2c::retry::NackGuard::kCooldownMs;
+    g_i2c_fail = true;
+    for (int i = 0; i < i2c::retry::NackGuard::kThreshold - 1; i++) {
+        g_ms += 1;
+        fusb302::service();
+    }
+    CHECK_EQ(i2c::g_recover_calls, 2u);
+    g_ms += 1;
+    fusb302::service();
+    CHECK_EQ(i2c::g_recover_calls, 3u);
+    reset_world();
+}
+
 // Every wake that presents the Rd (unit_attach = `pd attach`, rd_for_run = the twin's and START's, reread_start = the wake press) ends in
 // the one inline guard: with a load downstream none of them puts an Rd on the line, whichever entry the caller picks.
 void test_inline_no_wake_entry_presents_rd() {
@@ -6673,6 +6757,7 @@ int main() {
     test_bus_check_falls_back_on_a_nak();
     test_bus_check_falls_back_on_a_readback_mismatch();
     test_bus_check_leaves_a_dead_chip_alone();
+    test_service_rx_fail_no_spin_and_nack_recovery();
 #if K2_OPPO_PROBE
     test_oppo_dr_swap_mirrors_the_data_role_into_switches1();          // ends with a detach
 #endif

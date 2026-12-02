@@ -17,6 +17,9 @@ enum class Bus : std::uint8_t { Fusb = 0, Ina = 1 };
 // buses with 9 clock pulses and a STOP so a slave stuck mid-byte releases SDA.
 void init();
 
+// Cold bus recovery: 9 SCL pulses with SDA released, then a START-less STOP to free a slave stuck mid-byte.
+void recover(Bus bus);
+
 // Write `data` to consecutive registers starting at `reg`. False on any NACK. On the Fusb bus a NACK of the address or register
 // byte is retried once (i2c_retry.hpp); a data byte NACK is not.
 bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data);

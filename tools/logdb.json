@@ -867,6 +867,7 @@
   "870": "[UI] fc release start vbus=%d\n",
   "871": "[UI] fc release rearmed vbus=%d\n",
   "872": "[UI] fc release %s vbus=%d\n",
-  "873": "[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n"
+  "873": "[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n",
+  "874": "[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n"
  }
 }

@@ -53,5 +53,26 @@ int main() {
         go(sc, st);
         CHECK_EQ(int(st.nacks), 0xFFFF); CHECK_EQ(int(st.nack_fail), 0xFFFF);
     }
+    {   // NackGuard: threshold, reset on ok(), cooldown rate-limit, and 32-bit wrap
+        retry::NackGuard g;
+        for (int i = 0; i < retry::NackGuard::kThreshold - 1; i++) CHECK_EQ(g.fail(100 + std::uint32_t(i)), false);
+        g.ok();   // a single success resets the streak
+        for (int i = 0; i < retry::NackGuard::kThreshold - 1; i++) CHECK_EQ(g.fail(110 + std::uint32_t(i)), false);
+        CHECK_EQ(g.fail(115), true);   // threshold reached -> first recovery fires
+        // Inside the cooldown window (< 100 ms), even a full burst of NACKs does not re-trigger
+        for (int i = 1; i < int(retry::NackGuard::kCooldownMs); i++) CHECK_EQ(g.fail(115 + std::uint32_t(i)), false);
+        CHECK_EQ(g.fail(115 + retry::NackGuard::kCooldownMs), true);   // cooldown elapsed -> recovers again
+        // A success during cooldown clears the streak: one fail after cooldown is not enough
+        for (int i = 0; i < retry::NackGuard::kThreshold; i++) CHECK_EQ(g.fail(220 + std::uint32_t(i)), false);
+        g.ok();
+        CHECK_EQ(g.fail(400), false);
+        // 32-bit millis wrap-around across 0xFFFFFFFF -> 0 respects cooldown
+        g.reset();
+        const std::uint32_t t0 = 0xFFFFFFD0u;
+        for (int i = 0; i < retry::NackGuard::kThreshold - 1; i++) CHECK_EQ(g.fail(t0), false);
+        CHECK_EQ(g.fail(t0), true);
+        for (int i = 0; i < retry::NackGuard::kThreshold; i++) CHECK_EQ(g.fail(t0 + 50u), false);
+        CHECK_EQ(g.fail(t0 + retry::NackGuard::kCooldownMs), true);
+    }
     return test_report("test_i2c_retry");
 }

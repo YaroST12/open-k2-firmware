@@ -1040,6 +1040,7 @@ void delay_ms(std::uint32_t ms) {   // systick.cpp: per ms, delay_us(1000), usb:
 
 namespace i2c {
 void init() {}
+void recover(Bus) {}
 void set_fusb_speed(FusbSpeed) {}
 FusbSpeed fusb_speed() { return FusbSpeed::Fast; }   // the model has no timing: the boot bus check is not run
 Stats stats(Bus) { return {}; }

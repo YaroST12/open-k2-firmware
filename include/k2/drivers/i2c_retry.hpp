@@ -28,4 +28,30 @@ template <class Attempt, class BusFree>
     return false;
 }
 
+// Consecutive-NACK tracker with a recovery cooldown: pure state so host tests reach it.
+// ok() resets the streak. fail(now_ms) increments the streak (capped at kThreshold) and returns true
+// once at least kThreshold consecutive failures have occurred and either no recovery has run yet or
+// kCooldownMs has elapsed since the last one.
+struct NackGuard {
+    static constexpr std::uint8_t kThreshold = 6;
+    static constexpr std::uint32_t kCooldownMs = 100;
+
+    std::uint8_t streak = 0;
+    bool recovered = false;
+    std::uint32_t last_recover_ms = 0;
+
+    void ok() { streak = 0; }
+    void reset() { *this = {}; }
+
+    bool fail(std::uint32_t now_ms) {
+        if (streak < kThreshold) streak++;
+        if (streak < kThreshold) return false;
+        if (recovered && std::uint32_t(now_ms - last_recover_ms) < kCooldownMs) return false;
+        streak = 0;
+        recovered = true;
+        last_recover_ms = now_ms;
+        return true;
+    }
+};
+
 }  // namespace k2::i2c::retry
