@@ -281,7 +281,9 @@ static void test_page() {
     ui.tick(41130 + Ui::kConfirmWindowMs);
     CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Detail));
     CHECK_EQ(ui.menu() == Menu::Cards, 1);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 41140 + Ui::kConfirmWindowMs);   // the focus was kept on the last unit
+    ui.on_button(Button::Plus, ButtonEvent::Short, 41140 + Ui::kConfirmWindowMs);   // the focus was kept on the last unit -> Compat
+    CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Compat));
+    ui.on_button(Button::Plus, ButtonEvent::Short, 41145 + Ui::kConfirmWindowMs);   // Compat -> Delete
     CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Delete));
     ui.on_button(Button::Ok, ButtonEvent::Short, 41150 + Ui::kConfirmWindowMs);
     ui.on_button(Button::Ok, ButtonEvent::Short, 41200 + Ui::kConfirmWindowMs);   // confirm
@@ -419,7 +421,9 @@ static void test_spec_section_page() {
         if (p.mode() != CardsPage::Mode::Spec) break;
         CHECK_EQ(p.row(), i + 1 < int(specsec::kToolCells) ? i + 1 : int(specsec::kToolCells) - 1);
     }
-    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));     // down past the last check: Delete, never a long BACK
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Compat));     // down past the last check: Compat (then Delete)
+    ui.on_button(Button::Plus, ButtonEvent::Short, 61400);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));
     CHECK_EQ(p.row(), int(specsec::kToolCells) - 1);
     ui.tick(61450);
     ui.on_button(Button::Back, ButtonEvent::Short, 61500);
@@ -449,7 +453,9 @@ static void test_spec_section_page() {
     ui.tick(62650);
     CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Detail));
     for (int i = 0; i < 40 && p.mode() == CardsPage::Mode::Detail; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 62700 + i * 10);
-    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));     // no section below the last unit: Delete
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Compat));     // no section below the last unit: Compat (then Delete)
+    ui.on_button(Button::Plus, ButtonEvent::Short, 63150);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));
     for (int i = 0; i < 5; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 63200 + i * 10);
     CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));     // and it stops there
     ui.on_button(Button::Back, ButtonEvent::Short, 63300);
@@ -554,7 +560,7 @@ static void test_spec_header_first_paint() {
 
 static void test_tools_hub_lists_cards() {
     CHECK_EQ(kToolCount, 15);   // Device twins, the Loop probe, PD Stress, then PD Spec (tests/test_ui_tools.cpp)
-    CHECK_STR(tool_name(11), "Twins");
+    CHECK_STR(tool_name(11), "Sink library");
     CHECK_EQ(tool_menu(11) == Menu::Twin, 1);
     CHECK_EQ(int(tool_readiness(11, SetupState{}, false).level), int(ToolLevel::Ready));
     CHECK_EQ(k2::strpack::cells_rt(tool_hint(11)) <= 24, 1);   // "" where the name says it (explainer notes went)

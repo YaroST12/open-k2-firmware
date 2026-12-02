@@ -492,6 +492,15 @@ emlib::Result lib_save_current() {
         return {emlib::Err::Invalid, 0, false};
     return lib_save(emrec::make({em.raw_vdos.data(), 5}, em.spec_rev), {});
 }
+std::uint16_t lib_find_current() {
+    const pd::Emarker& em = g_stub.em;
+    if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2)) return 0;
+    const emrec::Record rec = emrec::make({em.raw_vdos.data(), 5}, em.spec_rev);
+    for (const emlib::Entry& e : g_stub.lib) {
+        if (e.rec == rec) return e.seq;
+    }
+    return 0;
+}
 unsigned lib_list(std::span<std::uint16_t> out) {
     unsigned n = 0;
     for (const emlib::Entry& e : g_stub.lib) if (n < out.size()) out[n++] = e.seq;
@@ -525,6 +534,13 @@ unsigned twin_list(std::span<std::uint8_t> out) {
 bool twin_get(std::uint8_t seq, twin::Twin& out) {
     for (const auto& p : g_stub.twins) if (p.first == seq) { out = p.second; return true; }
     return false;
+}
+std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid) {
+    if (vid == 0) return 0;
+    for (const auto& p : g_stub.twins) {
+        if (p.second.vid == vid && p.second.pid == pid) return p.first;
+    }
+    return 0;
 }
 twin::Result twin_save(const twin::Twin& in) {
     g_stub.twin_gen++;
@@ -1379,6 +1395,21 @@ std::size_t all_numbers(std::span<std::uint16_t> out) { return scratch::held() ?
 bool list_of(std::uint16_t no, std::uint32_t& sid, ListTag& t) { return !scratch::held() && g_cf->store.list_of(no, sid, t); }
 std::size_t group(std::uint16_t no, std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.group(no, out); }
 bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) { return !scratch::held() && g_cf->store.last_list(sid, cls, t); }
+std::uint16_t entry_for(const Identity& id) { return scratch::held() ? 0 : g_cf->store.entry_for(id); }
+bool load_caps(std::uint16_t no, pd::SourceCaps& out, std::uint16_t& pdp_w) {
+    out = {};
+    pdp_w = 0;
+    if (scratch::held() || no == 0) return false;
+    std::uint32_t sid = 0;
+    ListTag tag{};
+    if (!g_cf->store.list_of(no, sid, tag) || tag.n == 0) return false;
+    Card c{};
+    const bool have_c = g_cf->store.get(no, c);
+    if (tag.clamped && have_c) unclamp_v1(tag, c);
+    to_source_caps(tag, out);
+    pdp_w = have_c && c.id.pdp_w ? c.id.pdp_w : tag.w;
+    return out.valid && out.num_pdos > 0;
+}
 std::uint32_t generation() { return g_card_gen; }
 bool find(std::uint32_t fp, Card& c) { return !scratch::held() && g_cf->store.find(fp, c); }
 bool get(std::uint16_t no, Card& c) { ++k2_stub_card_gets; return !scratch::held() && g_cf->store.get(no, c); }

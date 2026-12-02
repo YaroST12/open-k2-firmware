@@ -484,7 +484,7 @@ void EmarkerPage::update(uint32_t now_ms) {
         ctx_.rows.draw(now_ms, ctx_.budget);
     } else {
         const bool confirm = menu_.view == EmView::Confirm;
-        uint32_t sg = mix_u32(vsig) + static_cast<uint32_t>(have_cur_) * 3u;
+        uint32_t sg = mix_u32(vsig, static_cast<uint32_t>(menu_.act)) + static_cast<uint32_t>(have_cur_) * 3u;
         if (have_cur_) sg = pg::mix_str(mix_u32(sg, cur_.seq), cur_.name.data());
         body_.paint(sg, [&] {
             if (!have_cur_) return;
@@ -501,8 +501,22 @@ void EmarkerPage::update(uint32_t now_ms) {
                 em_detail_value(i, cur_, v);
                 kit::kv_row(c, i == 0 ? kEmNameKv : kEmKv, kit::kv_row_y(kEmKv, i), kEmKey[i], v.view(), kText);
             }
-            gfx_fill(c, 0, kit::kv_row_y(kEmKv, kEmDetailRows), c.w, 1, kRule);
+            const int16_t rule_y = kit::kv_row_y(kEmKv, kEmDetailRows);
+            gfx_fill(c, 0, rule_y, c.w, 1, kRule);
             draw_icon(c, kit::kMarkX, static_cast<int16_t>(kit::kBodyY + 7), Icon::Emark, kDim, kBg);
+            // Detail actions below the KV table: Compat (0) and Delete cable (1). Two 18 px rows fit y 183..219 (above foot_ at y 220).
+            static constexpr const char *kEmAct[2] = {K2_P("Compat"), K2_P("Delete cable")};
+            const int16_t ay0 = static_cast<int16_t>(rule_y + 1);
+            for (int a = 0; a < 2; a++) {
+                const int16_t ry = static_cast<int16_t>(ay0 + a * 18);
+                const bool foc = menu_.act == a;
+                const uint16_t bg = foc ? kFocusFill : kBg;
+                gfx_fill(c, 0, ry, c.w, 18, bg);
+                if (foc && kFocusBar) gfx_fill(c, 0, ry, 3, 18, kFocusBar);
+                gfx_text(c, kSmall, kit::text_x(false), static_cast<int16_t>(ry + 1), kEmAct[a],
+                         foc ? kOnFocus : (a == 1 ? kError : kText), bg);
+                if (a == 0) kit::draw_drill(c, kit::kTailX, static_cast<int16_t>(ry + 9), foc ? (kFocusBar ? kFocusBar : kOnFocus) : kDim);
+            }
         });
     }
     if (ctx_.budget && ctx_.budget->more) return;
@@ -590,6 +604,13 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
 }
 
 void EmarkerPage::run_cmd(EmCmd cmd) {
+    if (cmd == EmCmd::Compat) {
+#if K2_TWIN
+        load_cur();
+        if (have_cur_) ctx_.ui->open_compat(Ui::CompatSeed::cable(cur_.seq), ctx_.now);
+#endif
+        return;
+    }
     if (cmd != EmCmd::Delete) return;
     const int i = menu_.idx;
     if (i >= 0 && i < n_seqs_) {
@@ -633,8 +654,8 @@ Strip EmarkerPage::labels() const {
         l[Button::Ok] = n_seqs_ > 0 ? sl::View : sl::None;
         break;
     case EmView::Detail:
-        l = list_strip(l, menu_.idx, menu_.count);
-        l[Button::Ok] = sl::DeleteShare;
+        l = list_strip(l, menu_.act, 2);
+        l[Button::Ok] = menu_.act == 0 ? sl::OpenShare : sl::DeleteShare;
         break;
     case EmView::Confirm:
         l[Button::Ok] = sl::Delete;

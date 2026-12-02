@@ -2088,7 +2088,7 @@ static void test_tools_rows_open_single_tools() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 24050);
     CHECK_EQ(cp(ui).actions_mode(), true);
     CHECK_EQ(cp(ui).action_row(), 3);
-    CHECK_STR(cp(ui).item(3).label, "Charger results");
+    CHECK_STR(cp(ui).item(3).label, "Library");
     ui.on_button(Button::Ok, ButtonEvent::Short, 24100);
     CHECK_EQ(int(ui.menu()), int(Menu::Cards));
     CHECK_EQ(int(ui.menu_depth()), 2);                                 // over the place page

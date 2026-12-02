@@ -221,20 +221,22 @@ void test_detail_opens_and_closes() {
     CHECK_STR(text_of(ui, 0).c_str(), "Details");
     CHECK_EQ(plain_of(ui, 0).chevron ? 1 : 0, 1);
     CHECK_STR(text_of(ui, 1).c_str(), "Prove live");
-    CHECK_STR(text_of(ui, 2).c_str(), "Re-learn from device");
-    CHECK_STR(text_of(ui, 3).c_str(), "Delete twin");
+    CHECK_STR(text_of(ui, 2).c_str(), "Compat");
+    CHECK_STR(text_of(ui, 3).c_str(), "Re-learn from device");
+    CHECK_STR(text_of(ui, 4).c_str(), "Delete twin");
     CHECK_STR(note_of(ui, 1).c_str(), "asks for PPS up to 11V3A");   // OP15 on a 3 A PPS charger: PPS, not the 12 V level
     CHECK_STR(label(ui, Button::Ok), "Run");
     CHECK_STR(footer_of(ui).c_str(), "Basis: its sink caps");
+    press(ui, Button::Plus);
+    CHECK_STR(label(ui, Button::Ok), "Open");
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Learn");
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
-    CHECK_EQ(ui.twin_page().first_line(), 0);                // no USB row: all four actions fit under the body
     press(ui, Button::Plus);                     // clamped
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
-    for (int i = 0; i < 3; i++) press(ui, Button::Minus);
+    for (int i = 0; i < 4; i++) press(ui, Button::Minus);
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDetails);
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_STR(note_of(ui, 0).c_str(), "");                    // a drill-in: no explainer note
@@ -559,6 +561,7 @@ void test_delete_confirm() {
     open_twin(ui, 1);                            // Laptop
     press(ui, Button::Plus);
     press(ui, Button::Plus);
+    press(ui, Button::Plus);
     press(ui, Button::Ok);                       // arms, deletes nothing
     CHECK_EQ(ui.twin_page().armed() ? 1 : 0, 1);
     CHECK_EQ(int(g_stub.twins.size()), 3);
@@ -604,6 +607,7 @@ void test_learn_inline_hint() {
     open_twin(ui, 0);
     CHECK_STR(note_of(ui, TwinPage::kActLearn).c_str(), "Best inline: K2 on a charger");
     CHECK_STR(note_of(ui, TwinPage::kActDelete).c_str(), "");
+    press(ui, Button::Plus);
     press(ui, Button::Plus);
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActLearn);
     settle_ui(ui);

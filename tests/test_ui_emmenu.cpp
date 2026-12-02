@@ -17,16 +17,21 @@ static void test_flow() {
     m.on_event(S(Button::Plus), c); m.on_event(S(Button::Plus), c); m.on_event(S(Button::Plus), c);
     CHECK_EQ(m.idx, 2);                                                  // stops at the last
     m.on_event(S(Button::Ok), c); CHECK_EQ(int(m.view), int(EmView::Detail));
-    m.on_event(S(Button::Plus), c); CHECK_EQ(m.idx, 2);                  // the detail stops at the last too
-    m.on_event(S(Button::Minus), c); CHECK_EQ(m.idx, 1);                 // previous cable in the detail
-    m.on_event(S(Button::Ok), c);                     // delete asks first
+    CHECK_EQ(m.act, 0);
+    m.on_event(S(Button::Minus), c); CHECK_EQ(m.act, 0);                 // Detail action stops at top (Compat)
+    m.on_event(S(Button::Ok), c);                                        // Compat action on act == 0
+    CHECK_EQ(int(c), int(EmCmd::Compat)); CHECK_EQ(int(m.view), int(EmView::Detail));
+    m.on_event(S(Button::Plus), c); CHECK_EQ(m.act, 1);                  // step to Delete
+    m.on_event(S(Button::Plus), c); CHECK_EQ(m.act, 1);                  // stops at bottom (Delete)
+    m.on_event(S(Button::Ok), c);                                        // delete asks first
     CHECK_EQ(int(c), int(EmCmd::None)); CHECK_EQ(int(m.view), int(EmView::Confirm));
-    m.on_event(S(Button::Back), c);                   // keep it
+    m.on_event(S(Button::Back), c);                                      // keep it
     CHECK_EQ(int(c), int(EmCmd::None)); CHECK_EQ(int(m.view), int(EmView::Detail));
     m.on_event(S(Button::Back), c); CHECK_EQ(int(m.view), int(EmView::List));
-    m.on_event(S(Button::Ok), c);
-    m.on_event(S(Button::Ok), c);
-    m.on_event(S(Button::Ok), c);                     // confirm
+    m.on_event(S(Button::Ok), c); CHECK_EQ(m.act, 0);                    // re-entering resets act to Compat
+    m.on_event(S(Button::Plus), c); CHECK_EQ(m.act, 1);
+    m.on_event(S(Button::Ok), c);                                        // ask to delete
+    m.on_event(S(Button::Ok), c);                                        // confirm
     CHECK_EQ(int(c), int(EmCmd::Delete)); CHECK_EQ(int(m.view), int(EmView::List));
     CHECK_EQ(m.on_event({Button::Ok, Press::Long}, c) ? 1 : 0, 0);
 }

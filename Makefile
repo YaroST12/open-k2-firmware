@@ -150,7 +150,7 @@ LOOPPROBE_CXX_SRCS = $(wildcard $(SRC_DIR)/loopprobe/*.cpp) $(SRC_DIR)/ui/ui_loo
 ifneq ($(K2_LOOPPROBE),1)
 CXX_SRCS := $(filter-out $(LOOPPROBE_CXX_SRCS),$(CXX_SRCS))
 endif
-TWIN_CXX_SRCS = $(wildcard $(SRC_DIR)/twin/*.cpp) $(SRC_DIR)/ui/ui_twin.cpp $(SRC_DIR)/ui/twin_rows.cpp   # K2_TWIN=1 only
+TWIN_CXX_SRCS = $(wildcard $(SRC_DIR)/twin/*.cpp) $(SRC_DIR)/ui/ui_twin.cpp $(SRC_DIR)/ui/twin_rows.cpp $(SRC_DIR)/ui/ui_compat.cpp   # K2_TWIN=1 only
 ifneq ($(K2_TWIN),1)
 CXX_SRCS := $(filter-out $(TWIN_CXX_SRCS),$(CXX_SRCS))
 endif
@@ -586,7 +586,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card_json.cpp $(SRC_DIR)/chargert
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/sweep.cpp $(SRC_DIR)/chargertest/report_card_deep.cpp $(SRC_DIR)/chargertest/report_card_steps.cpp $(SRC_DIR)/core/ringlog.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/charger_test.cpp $(SRC_DIR)/ui/ui_charger_test.cpp $(SRC_DIR)/ui/ui_cable_list.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/qr.cpp $(SRC_DIR)/ui/qrview.cpp $(SRC_DIR)/core/bootinfo.cpp $(SRC_DIR)/ui/bootscreen.cpp $(SRC_DIR)/ui/qrshare.cpp $(SRC_DIR)/ui/qrshare_records.cpp $(SRC_DIR)/ui/qrshare_link.cpp $(SRC_DIR)/ui/ui_share.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_twin.cpp $(SRC_DIR)/ui/ui_places.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_twin.cpp $(SRC_DIR)/ui/ui_places.cpp $(SRC_DIR)/ui/ui_compat.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdstress.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/loopprobe/loop_probe.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/loopprobe/host_report.cpp $(SRC_DIR)/loopprobe/usb_fp.cpp

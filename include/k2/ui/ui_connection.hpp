@@ -461,7 +461,7 @@ constexpr int actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &out
         out[std::size_t(n++)] = {Act::ReadCable, K2_P("Read cable"), true, ""};
         out[std::size_t(n++)] = {Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read")};
         out[std::size_t(n++)] = {Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink};
-        out[std::size_t(n++)] = {Act::SavedCables, K2_P("Saved cables"), true, ""};
+        out[std::size_t(n++)] = {Act::SavedCables, K2_P("Library"), true, ""};
         out[std::size_t(n++)] = {Act::ShareCable, K2_P("Share (QR)"), a.cable_valid, K2_P("No cable read")};
         out[std::size_t(n++)] = {Act::Refresh, K2_P("Refresh"), true, ""};
         break;
@@ -499,7 +499,7 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
         put({Act::ReadCable, tx::kReadEmarker, true, ""});
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
         put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read"), -1, false, a.cable_valid ? "" : K2_P("no cable")});
-        put({Act::SavedCables, K2_P("Saved cables"), true, ""});
+        put({Act::SavedCables, K2_P("Library"), true, ""});
         put({Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
         break;
     case Tab::Sink: {

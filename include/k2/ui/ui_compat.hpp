@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
+// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and a missing-PD-list fallback.
+#pragma once
+#include <cstdint>
+
+#include "k2/twin/compat.hpp"
+#include "k2/ui/ui_pages.hpp"
+
+namespace k2 {
+
+// Initial slot seed passed when opening Menu::Compat from a Library Detail page.
+struct CompatSeed {
+    enum class Kind : std::uint8_t { None = 0, Source, Cable, Sink };
+    Kind kind = Kind::None;
+    std::uint8_t pad_ = 0;
+    std::uint16_t id = 0;  // card_no (Source), emlib seq (Cable), twin seq (Sink)
+
+    static constexpr CompatSeed source(std::uint16_t card_no) { return {Kind::Source, 0, card_no}; }
+    static constexpr CompatSeed cable(std::uint16_t seq) { return {Kind::Cable, 0, seq}; }
+    static constexpr CompatSeed sink(std::uint8_t seq) { return {Kind::Sink, 0, seq}; }
+};
+static_assert(sizeof(CompatSeed) == 4, "CompatSeed stays 4 bytes");
+
+class CompatPage final : public PageBase {
+public:
+    enum class View : std::uint8_t { Setup, Pick, Result, NoCaps };
+
+    CompatPage(UiContext &c, CompatSeed seed = {})
+        : PageBase(c, Page::Count, rail::kCompat, Icon::Plug), seed_(seed) {}
+
+    void enter() override;
+    void leave() override;
+    bool on_event(Event e) override;
+    void draw_static() override;
+    void update(std::uint32_t now_ms) override;
+    void invalidate() override;
+    Strip labels() const override;
+
+    ListState list_state() const;
+    View view() const { return view_; }
+    std::uint8_t slot() const { return slot_; }
+    std::uint16_t source_no() const { return src_no_; }
+    std::uint16_t cable_seq() const { return cab_seq_; }
+    std::uint8_t cable_builtin() const { return cab_builtin_; }
+    std::uint8_t sink_seq() const { return sink_seq_; }
+    const compat::Result &result() const { return u_.res.res; }
+
+private:
+    static constexpr std::size_t kMaxPickIds = 100;
+    static constexpr std::size_t kNameBytes = 24;
+
+    void prefill();
+    void load_source_meta();
+    void load_cable_meta();
+    void load_sink_meta();
+    void open_picker(std::uint8_t slot);
+    void select_picked(std::uint8_t idx);
+    void evaluate_and_show();
+    bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
+    std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
+
+    void paint_setup(bool full);
+    void paint_result_head(bool full);
+    void paint_no_caps(bool full);
+
+    static void pick_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
+    static void res_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
+
+    CompatSeed seed_{};
+    View view_ = View::Setup;
+    std::uint8_t slot_ = 0;        // Setup focus: 0 = Source, 1 = Cable, 2 = Sink
+    std::uint8_t pick_slot_ = 0;   // Active picker slot
+    std::uint8_t pick_sel_ = 0;    // Picker cursor
+    std::uint8_t pick_n_ = 0;      // Picker total rows (for Cable includes 3 built-ins)
+    std::uint8_t res_sel_ = 0;     // Result PDO list cursor
+    bool src_has_caps_ = false;
+    std::uint8_t src_pdos_ = 0;
+    std::uint8_t sink_pdos_ = 0;
+
+    std::uint16_t src_no_ = 0;
+    std::uint16_t cab_seq_ = 0;
+    std::uint8_t cab_builtin_ = 0;  // 0 = Plain 3A, 1 = 5A 20V, 2 = 5A 50V EPR
+    std::uint8_t sink_seq_ = 0;
+
+    std::uint16_t src_w_ = 0;
+    std::uint16_t cab_mv_ = 20000;
+    std::uint16_t cab_ma_ = 3000;
+    std::uint16_t sink_w_ = 0;
+
+    char src_name_[kNameBytes]{};
+    char cab_name_[kNameBytes]{};
+    char sink_name_[kNameBytes]{};
+
+    std::uint32_t slice_sig_[3]{};
+    std::uint32_t now_sig_[3]{};
+    Elem head_elem_{};
+    std::uint32_t view_sig_ = 0;
+
+    // Picker IDs and Result rows are mutually exclusive views, so they share one union along with their row_fn backing buffers.
+    struct PickData {
+        std::uint16_t ids[kMaxPickIds]{};
+        char text[28]{};
+        char tail[8]{};
+    };
+    struct ResData {
+        compat::Result res{};
+        char text[24]{};
+        char note[32]{};
+    };
+    union Payload {
+        PickData pick;
+        ResData res;
+        Payload() : pick{} {}
+    } u_{};
+};
+
+static_assert(sizeof(CompatPage) <= 480, "CompatPage fits the Connection + Cards + Compat arena budget");
+
+}  // namespace k2

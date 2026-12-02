@@ -103,6 +103,11 @@ PageIf *Ui::build_menu(Menu m) {
     case Menu::QrTest: return pages_.push<QrTestPage>(ctx_);
 #if K2_TWIN
     case Menu::Twin: return pages_.push<TwinPage>(ctx_);
+    case Menu::Compat: {
+        const CompatSeed seed = compat_seed_;
+        compat_seed_ = {};
+        return pages_.push<CompatPage>(ctx_, seed);
+    }
 #endif
 #if K2_LOOPPROBE
     case Menu::LoopProbe: return pages_.push<LoopProbePage>(ctx_);
@@ -140,6 +145,7 @@ ListState Ui::list_state() {
         case Menu::Autorotate: return top_as<AutorotatePage>().list_state();
 #if K2_TWIN
         case Menu::Twin: return top_as<TwinPage>().list_state();
+        case Menu::Compat: return top_as<CompatPage>().list_state();
 #endif
         case Menu::Diagnosis: return top_as<DiagnosisPage>().list_state();
         case Menu::Battery: return top_as<BatteryPage>().list_state();
@@ -648,7 +654,7 @@ Ui::Session Ui::session() {
     if (depth_) {
         switch (menu()) {
         case Menu::Trigger: case Menu::Emarker: case Menu::Cards: case Menu::PdTrigger: case Menu::Twin: case Menu::Diagnosis:
-        case Menu::Battery:
+        case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
         case Menu::Spoof: case Menu::UsbLink: case Menu::Autorotate: case Menu::BlackBox: case Menu::Display: case Menu::HomeBoxes: case Menu::Tools: rows = true; break;
@@ -873,6 +879,18 @@ bool Ui::open_share(qrshare::Type type, std::uint8_t schema, std::string_view ti
     K2LOG("[SHARE] type=%u %uB in %u part(s)\n", unsigned(type), unsigned(len), share_rec_.parts());
     return true;
 }
+
+#if K2_TWIN
+bool Ui::open_compat(CompatSeed seed, uint32_t now_ms) {
+    compat_seed_ = seed;
+    ctx_.now = now_ms;
+    if (!push_menu(Menu::Compat, now_ms)) {
+        compat_seed_ = {};
+        return false;
+    }
+    return true;
+}
+#endif
 
 bool Ui::pop_menu(uint32_t now_ms) { return depth_ > 0 && pop_to(depth_ - 1, now_ms); }
 

@@ -35,7 +35,7 @@ inline constexpr Title kMeter{"METER"}, kCharger{"CHARGER"}, kCable{"CABLE"}, kS
 inline constexpr Title kSys{"SYSTEM"}, kDiagnosis{"PD DIAG"}, kFcTrig{"FAST CHG"}, kPdTrig{"PD REQ"}, kCableR{"RESIST"}, kBlackBox{"BLK BOX"},
     kSpoof{"SPOOF"}, kUsb{"USB LINK"}, kRotate{"AUTOROT"}, kShare{"SHARE"}, kTwin{"TWIN"}, kTwins{"TWINS"}, kProbe{"PROBE"}, kStress{"STRESS"},
     kSpec{"PD SPEC"}, kMemory{"MEMORY"}, kDisplay{"DISPLAY"}, kHomeBoxes{"HOME BOX"}, kDim{"DIM"}, kOff{"OFF"}, kTools{"TOOLS"}, kLimit{"LIMIT"},
-    kQr{"QR"};
+    kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"};
 inline constexpr Title kCards = kResult, kEmarker = kCable;
 // k2-plain-end
 
@@ -47,7 +47,7 @@ constexpr const Title &place(unsigned i) { return kPlace[i < kPlaceCount ? i : 0
 inline constexpr std::array kAll = {kHome, kNum, kTest, kLine, kK2, kGraph, kRipple, kWait, kResult, kSteps, kDetail, kMeter, kCharger, kCable,
                                     kSink, kBattery, kLog, kLink, kSys, kDiagnosis, kFcTrig, kPdTrig, kCableR, kBlackBox, kSpoof, kUsb,
                                     kRotate, kShare, kTwin, kTwins, kProbe, kStress, kSpec, kMemory, kDisplay, kHomeBoxes, kDim, kOff, kTools, kLimit,
-                                    kQr};
+                                    kQr, kLibrary, kCompat};
 
 // Every name is present and unique: two pages never share a name.
 constexpr bool all_distinct() {

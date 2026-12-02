@@ -33,7 +33,7 @@ namespace present = twin::present;
 // that does not fit fails the build, it is never cut.
 constexpr const char kLearnText[] = "Learn from device";
 constexpr const char kAskAgainText[] = "Ask charger again";
-constexpr const char *kActionText[] = {"Details", "Prove live", "Re-learn from device", "Delete twin"};
+constexpr const char *kActionText[] = {"Details", "Prove live", "Compat", "Re-learn from device", "Delete twin"};
 constexpr const char *kFooters[] = {
     "Asks the charger. Confirm", "Stopped. 5 V back", "Tool or test running", "Device inline: unplug it",
     "Power monitor not ready", "No charger to run against", "No twin yet. Learn one", "Twin learned", "Twin updated",
@@ -471,7 +471,7 @@ void TwinPage::show_details(bool on) {
 void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
     out = kit::RowSpec{};
     out.text = kActionText[std::clamp(index, 0, kActions - 1)];
-    if (index == kActDetails) {
+    if (index == kActDetails || index == kActCompat) {
         out.chevron = true;
         return;
     }
@@ -1219,6 +1219,9 @@ bool TwinPage::on_event(Event e) {
             return true;
         } else if (act_ == kActProve) {
             if (const Entry *d = det_entry()) run_entry(*d);
+        } else if (act_ == kActCompat) {
+            if (const Entry *d = det_entry()) ctx_.ui->open_compat(Ui::CompatSeed::sink(d->seq), ctx_.now);
+            return true;
         } else if (act_ == kActLearn) {
             learn_row(ctx_.now);
         } else {
@@ -1244,7 +1247,7 @@ Strip TwinPage::labels() const {
     } else if (!detail_) {
         ok = sel_ > n_ ? sl::Ask : sel_ == n_ ? sl::Learn : sl::Open;
     } else {
-        ok = act_ == kActDetails ? sl::Open : act_ == kActProve ? sl::Run : act_ == kActLearn ? sl::Learn : sl::Delete;
+        ok = (act_ == kActDetails || act_ == kActCompat) ? sl::Open : act_ == kActProve ? sl::Run : act_ == kActLearn ? sl::Learn : sl::Delete;
     }
     l[Button::Ok] = ok;
     return l;

@@ -835,10 +835,14 @@ bool CardsPage::on_event(Event e) {
             painted_ = false;
             return true;
         }
-        if (e.button == Button::Plus && row_ >= int(specsec::kToolCells) - 1) {   // down past the last check: Delete
+        if (e.button == Button::Plus && row_ >= int(specsec::kToolCells) - 1) {   // down past the last check: Compat (then Delete)
             back_mode_ = Mode::Spec;
+#if K2_TWIN
+            mode_ = Mode::Compat;
+#else
             mode_ = Mode::Delete;
             confirm_until_ = 0;
+#endif
             painted_ = false;
             return true;
         }
@@ -864,14 +868,18 @@ bool CardsPage::on_event(Event e) {
         }
         return false;
     case Mode::Detail:
-        if (e.button == Button::Plus && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section, else Delete
+        if (e.button == Button::Plus && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section, else Compat (then Delete)
             if (cur_has_spec_) {
                 mode_ = Mode::Spec;
                 row_ = 0;
             } else {
                 back_mode_ = Mode::Detail;
+#if K2_TWIN
+                mode_ = Mode::Compat;
+#else
                 mode_ = Mode::Delete;
                 confirm_until_ = 0;
+#endif
             }
             painted_ = false;
             return true;
@@ -889,6 +897,26 @@ bool CardsPage::on_event(Event e) {
         }
         if (e.button == Button::Back) { mode_ = Mode::List; painted_ = false; return true; }
         return false;
+    case Mode::Compat:
+        if (e.button == Button::Ok) {
+#if K2_TWIN
+            if (n_ > 0) ctx_.ui->open_compat(Ui::CompatSeed::source(nums_[idx_]), ctx_.now);
+#endif
+            return true;
+        }
+        if (e.button == Button::Plus) {
+            mode_ = Mode::Delete;
+            confirm_until_ = 0;
+            painted_ = false;
+            return true;
+        }
+        if (e.button == Button::Back || e.button == Button::Minus) {
+            if (n_ > 0) load_cur();
+            mode_ = n_ > 0 ? back_mode_ : Mode::List;
+            painted_ = false;
+            return true;
+        }
+        return true;
     case Mode::Delete: {
         const bool armed = confirm_until_ != 0 && int32_t(ctx_.now - confirm_until_) < 0;
         if (e.button == Button::Ok && !armed) {   // first OK arms, the bar drains over the confirm window
@@ -912,6 +940,13 @@ bool CardsPage::on_event(Event e) {
             return true;
         }
         if (armed) return true;   // any other key only disarms
+        if (e.button == Button::Minus) {
+#if K2_TWIN
+            mode_ = Mode::Compat;
+            painted_ = false;
+            return true;
+#endif
+        }
         if (e.button == Button::Back || e.button == Button::Minus) {
             if (n_ > 0) load_cur();
             mode_ = n_ > 0 ? back_mode_ : Mode::List;
@@ -934,6 +969,9 @@ Strip CardsPage::labels() const {
     case Mode::Detail:
     case Mode::Spec:
         l = {{sl::Back, sl::Up, sl::ViewShare, sl::Dn}};
+        break;
+    case Mode::Compat:
+        l = {{sl::Back, sl::Up, sl::Open, sl::Dn}};
         break;
     case Mode::Delete:
         l = {{sl::Back, sl::Up, confirm_until_ != 0 ? sl::Confirm : sl::Delete, sl::Dim}};
@@ -965,6 +1003,7 @@ void CardsPage::update(uint32_t now_ms) {
         case Mode::List:    n_ ? paint_list(true) : paint_empty(); break;
         case Mode::Detail:  paint_detail(); break;
         case Mode::Spec:    paint_spec(); break;
+        case Mode::Compat:  paint_compat(true); break;
         case Mode::Delete:  paint_delete(now_ms, true); break;
         }
         painted_ = !(ctx_.budget && ctx_.budget->more);
@@ -1310,6 +1349,20 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     }
     if (!any) return FooterTone::Info;
     return sel.range ? cards_range_toast(cd, sel.idx, s) : cards_group_toast(cd, sel.idx, s);
+}
+
+void CardsPage::paint_compat(bool full) {
+    const Surface &c = ctx_.content;
+    if (full) {
+        load_cur();
+        StrBuf<32> t;
+        cards_title_text(cur_, t);
+        StrBuf<32> id;
+        cards_id_text(cur_, id);
+        paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+        action_.init(c, kDY + 8, 64);
+    }
+    action_.draw_idle(K2_PSV("COMPAT"), K2_PSV("check with cable + sink"), ctx_.budget);
 }
 
 // The page past the card's last row: the card's head, then the one thing OK can do here (the kit ActionCell).

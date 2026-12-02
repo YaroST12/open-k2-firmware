@@ -599,7 +599,7 @@ static void test_actions() {
     CHECK_EQ(it[1].enabled, true);
     CHECK_STR(it[2].label, "Spoof as...");
     CHECK_EQ(it[2].enabled, true);
-    CHECK_STR(it[3].label, "Saved cables");
+    CHECK_STR(it[3].label, "Library");
     CHECK_STR(it[4].label, "Share (QR)");
     CHECK_EQ(it[4].enabled, true);
     CHECK_EQ(int(it[5].act), int(Act::Refresh));
@@ -755,7 +755,7 @@ static void test_place_actions() {
     CHECK_EQ(int(it[std::size_t(save_i)].act), int(Act::SaveCable));
     CHECK_STR(it[std::size_t(save_i)].label, "Save cable");
     CHECK_EQ(int(it[std::size_t(save_i + 1)].act), int(Act::SavedCables));
-    CHECK_STR(it[std::size_t(save_i + 1)].label, "Saved cables");
+    CHECK_STR(it[std::size_t(save_i + 1)].label, "Library");
     CHECK_EQ(int(it[std::size_t(save_i + 2)].act), int(Act::SpoofAs));
     CHECK_STR(it[std::size_t(save_i + 2)].label, "Spoof as...");
     CHECK_EQ(it[std::size_t(save_i + 2)].enabled, true);

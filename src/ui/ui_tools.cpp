@@ -107,7 +107,7 @@ constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
 constexpr Act kCharger[] = {
     {K2_P("Test charger"), K::Page, pg(Page::ChargerTest), nullptr},
-    {K2_P("Charger results"), K::Tool, 9, nullptr},
+    {K2_P("Library"), K::Tool, 9, nullptr},
 #if K2_PDSTRESS
     {K2_P("PD Stress"), K::Tool, 13, nullptr},
 #endif
@@ -120,7 +120,7 @@ constexpr Act kTools[] = {
     {K2_P("Charger results"), K::Tool, 9, nullptr},
     {K2_P("Black Box"), K::Tool, 7, nullptr},
 #if K2_TWIN
-    {K2_P("Twins"), K::Tool, 11, nullptr},
+    {K2_P("Sink library"), K::Tool, 11, nullptr},
 #endif
 #if K2_LOOPPROBE
     {K2_P("Loop probe"), K::Tool, 12, nullptr},
@@ -140,7 +140,7 @@ constexpr Act kCable[] = {
 };
 #if K2_TWIN
 constexpr Act kDevice[] = {
-    {K2_P("Twins"), K::Tool, 11, nullptr},
+    {K2_P("Library"), K::Tool, 11, nullptr},
 };
 #endif
 // Battery, Log and K2 are pages of their own (the efficiency recorder, the PD diagnosis with its Black Box row, the settings

@@ -111,7 +111,7 @@ public:
     void enter() override;
     ListState list_state() const { return mode_ == Mode::List && n_ > 0 ? ctx_.rows.state() : ListState{}; }
 
-    enum class Mode : uint8_t { List, Detail, Delete, Spec };   // Spec: the PD SPEC section, a row per check; Delete: past the last row
+    enum class Mode : uint8_t { List, Detail, Delete, Spec, Compat };   // Spec: PD SPEC section; Compat / Delete: actions past the last row
     Mode mode() const { return mode_; }
     int count() const { return n_; }
     int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, the notes
@@ -124,6 +124,7 @@ private:
     void paint_grid();              // Detail: scroll the focused unit into view, then the grid's changed rows under the budget
     static void grid_row_fn(void *self, int index, kit::ResultRowSpec &out);   // the kit ResultGrid: one line of grid_data_
     void paint_delete(uint32_t now_ms, bool full);   // full: the head and the cell laid anew; then the cell (idle / armed, draining bar)
+    void paint_compat(bool full);                     // Compat entry past the last row (before Delete)
     [[gnu::noinline]] void paint_spec();              // the PD SPEC section of the open card
     bool load_spec(uint16_t card_no);                 // spec_w() holds the card's section (false: none, or the arena is held)
     static void spec_row_fn(void *self, int index, kit::ResultRowSpec &out);

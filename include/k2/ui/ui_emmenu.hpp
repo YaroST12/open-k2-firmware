@@ -12,12 +12,13 @@
 namespace k2 {
 
 enum class EmView : uint8_t { List, Detail, Confirm };
-enum class EmCmd : uint8_t { None, Delete };
+enum class EmCmd : uint8_t { None, Delete, Compat };
 
 struct EmMenu {
     EmView view = EmView::List;
     int idx = 0;                      // highlighted saved cable (List / Detail / Confirm)
     int count = 0;                    // saved cables, kept current by the page
+    int act = 0;                      // Detail action cursor: 0 = Compat, 1 = Delete
 
     // The library changed under the page: keep idx inside it, fall back to the list when the shown cable is gone.
     void set_count(int n) {
@@ -37,13 +38,18 @@ struct EmMenu {
             return true;
         case Button::Plus:
         case Button::Minus:
-            if (view != EmView::Confirm && count > 0) idx = std::clamp(idx + (e.button == Button::Plus ? 1 : -1), 0, count - 1);   // stops at its ends
+            if (view == EmView::List && count > 0) {
+                idx = std::clamp(idx + (e.button == Button::Plus ? 1 : -1), 0, count - 1);   // stops at its ends
+            } else if (view == EmView::Detail) {
+                act = std::clamp(act + (e.button == Button::Plus ? 1 : -1), 0, 1);
+            }
             return true;
         case Button::Ok:
             if (view == EmView::List) {
-                if (count > 0) view = EmView::Detail;
+                if (count > 0) { view = EmView::Detail; act = 0; }
             } else if (view == EmView::Detail) {
-                view = EmView::Confirm;
+                if (act == 0) cmd = EmCmd::Compat;
+                else view = EmView::Confirm;
             } else {   // Confirm
                 cmd = EmCmd::Delete;
                 view = EmView::List;

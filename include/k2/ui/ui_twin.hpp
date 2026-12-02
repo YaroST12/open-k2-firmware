@@ -70,8 +70,8 @@ public:
     // Row `index` as the list (or the detail's action list) paints it (views stay valid until the next call into the page).
     void peek(int index, bool focused, kit::RowSpec &out) { build_row(index, focused, out); }
 
-    static constexpr int kActions = 4;
-    static constexpr int kActDetails = 0, kActProve = 1, kActLearn = 2, kActDelete = 3;
+    static constexpr int kActions = 5;
+    static constexpr int kActDetails = 0, kActProve = 1, kActCompat = 2, kActLearn = 3, kActDelete = 4;
     static constexpr uint32_t kRenegWaitMs = 10000;   // after the Hard Reset: VBUS back and the charger's Source_Capabilities
 
 private:

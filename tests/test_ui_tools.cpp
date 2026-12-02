@@ -215,13 +215,13 @@ static std::string place_rows(conn::Tab t, const conn::ActFacts &a) {
 
 static void test_place_actions() {
     conn::ActFacts a;
-    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Test charger,Charger results") +
+    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Test charger,Library") +
                                                       (K2_PDSTRESS ? ",PD Stress" : ""),
              true);
     CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker,Resistance") +
-                                                    (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Saved cables,Spoof as...",
+                                                    (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Library,Spoof as...",
              true);
-    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read:Sink details,Ask device,Save as twin,Twins" : "Reset & re-read:Sink details,Ask device"), true);
+    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read:Sink details,Ask device,Save as twin,Library" : "Reset & re-read:Sink details,Ask device"), true);
     std::array<conn::Item, conn::kMaxItems> it{};
     const int n = conn::place_actions(conn::Tab::Cable, a, it);
     const int cb_n = bench::actions(bench::Place::Cable).n;

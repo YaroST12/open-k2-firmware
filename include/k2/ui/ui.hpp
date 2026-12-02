@@ -23,6 +23,7 @@
 #include "k2/ui/ui_cards.hpp"
 #if K2_TWIN
 #include "k2/ui/ui_twin.hpp"
+#include "k2/ui/ui_compat.hpp"
 #endif
 #include "k2/core/build_config.h"
 #if K2_LOOPPROBE
@@ -92,6 +93,9 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<ConnectionPage, CardsPage, SharePage>(), arena_bytes<ConnectionPage, CableRPage>(),
 #if K2_TWIN
               arena_bytes<ConnectionPage, TwinPage>(),
+              arena_bytes<ConnectionPage, CardsPage, CompatPage>(),
+              arena_bytes<ConnectionPage, EmarkerPage, CompatPage>(),
+              arena_bytes<ConnectionPage, TwinPage, CompatPage>(),
 #endif
               arena_bytes<ConnectionPage, SharePage>(),
 #if K2_LOOPPROBE
@@ -111,7 +115,9 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, BlackBoxPage, SharePage>(),
               arena_bytes<ToolsPage, SpoofPage>(), arena_bytes<ToolsPage, CableRPage>()
 #if K2_TWIN
-              , arena_bytes<ToolsPage, TwinPage>()
+              , arena_bytes<ToolsPage, TwinPage>(),
+              arena_bytes<ToolsPage, CardsPage, CompatPage>(),
+              arena_bytes<ToolsPage, TwinPage, CompatPage>()
 #endif
 #if K2_LOOPPROBE
               , arena_bytes<ToolsPage, LoopProbePage, SharePage>()
@@ -133,6 +139,7 @@ static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, Lo
 #if K2_TWIN
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, TwinPage>(), "charger test + twins");
 static_assert(kPageArenaBytes >= arena_bytes<DetailPage, ConnectionPage, TwinPage>(), "detail + twins");
+static_assert(arena_bytes<ConnectionPage, CardsPage, CompatPage>() <= kLongestMenuChain, "Compat fits Connection + Cards chain with 0 B .bss growth");
 #endif
 #if K2_LOOPPROBE
 static_assert(kPageArenaBytes >= arena_bytes<DetailPage, ConnectionPage, LoopProbePage>(), "detail + loop probe");
@@ -269,8 +276,12 @@ public:
     // The open QR scan-test page (host tests); it exists only while Menu::QrTest is on the stack.
     const QrTestPage &qrtest_page() const { return *find<QrTestPage>(Menu::QrTest); }
 #if K2_TWIN
+    using CompatSeed = k2::CompatSeed;
+    // Opens Menu::Compat seeded with the currently viewed Library item (Source, Cable, or Sink).
+    bool open_compat(CompatSeed seed, uint32_t now_ms);
     // The open Device twins page (host tests); it exists only while Menu::Twin is on the stack. Not const: peek() builds a row.
     TwinPage &twin_page() { return *find<TwinPage>(Menu::Twin); }
+    CompatPage *compat_page() const { return find<CompatPage>(Menu::Compat); }
 #endif
 #if K2_LOOPPROBE
     // The Loop probe page while Menu::LoopProbe is on the stack, else nullptr (host tests).
@@ -632,6 +643,9 @@ private:
     trig::Release fc_release_;
     [[gnu::noinline]] void fc_release_changed(trig::Release::State previous);   // cold: repaint and log a release's end
     ShareRecord share_rec_;         // the record the Share view shows: filled by the opener before the page exists
+#if K2_TWIN
+    CompatSeed compat_seed_{};      // initial slot seed consumed by build_menu(Menu::Compat)
+#endif
     StackArena<PageIf, kPageArenaBytes, kPageArenaDepth> pages_;
 
     uint32_t last_update_ms_ K2_BSS_INIT(0);
