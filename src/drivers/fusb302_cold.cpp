@@ -2081,11 +2081,23 @@ void bus_check() {
 }
 
 void bus_nack_recover() {
-    i2c::recover(i2c::Bus::Fusb);
+    bool stepped = false;
     if (i2c::fusb_speed() == i2c::FusbSpeed::Fast) {
         i2c::set_fusb_speed(i2c::FusbSpeed::Slow);
-        K2LOG("[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n");
+        stepped = true;
     }
+    i2c::recover(i2c::Bus::Fusb);
+    if (stepped) K2LOG("[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n");
+    std::uint8_t pwr = 0;
+    if (!rd(kPower, pwr)) return;
+    if (pwr != kPwrAll) {
+        K2LOG("[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n", unsigned(pwr));
+        for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
+        apply_rd();
+        if (g_active_cc != 0) write_sw1();
+        clear_irqs();
+    }
+    flush_rx();
 }
 
 void vconn_trip(pd::VconnFault f) {

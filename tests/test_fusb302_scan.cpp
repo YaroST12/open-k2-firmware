@@ -269,7 +269,13 @@ FusbSpeed g_speed = FusbSpeed::Fast;   // reset_world() marks the boot bus check
 int g_slow_only_fail;                   // 1: every access fails or reads back wrong while the timing is Fast (the fast timing does not work on this board)
 unsigned g_recover_calls;
 unsigned g_read_calls;
-void recover(Bus) { g_recover_calls++; }
+FusbSpeed g_speed_at_recover = FusbSpeed::Unchecked;
+bool g_recover_clears_fail;
+void recover(Bus) {
+    g_recover_calls++;
+    g_speed_at_recover = g_speed;
+    if (g_recover_clears_fail) g_i2c_fail = false;
+}
 void set_fusb_speed(FusbSpeed s) { g_speed = s; }
 FusbSpeed fusb_speed() { return g_speed; }
 Stats stats(Bus) { return {}; }
@@ -387,6 +393,8 @@ void reset_world() {
     g_i2c_fail = false;
     i2c::g_speed = i2c::FusbSpeed::Fast; i2c::g_slow_only_fail = 0;
     i2c::g_recover_calls = 0; i2c::g_read_calls = 0;
+    i2c::g_speed_at_recover = i2c::FusbSpeed::Unchecked;
+    i2c::g_recover_clears_fail = false;
     k2::fusb302::detail::g_bus_guard.reset();
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
@@ -6433,10 +6441,11 @@ void test_service_rx_fail_no_spin_and_nack_recovery() {
     CHECK_EQ(i2c::g_recover_calls, 0u);
     CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
 
-    // Threshold reached: recovers bus, steps Fast -> Slow, logs once.
+    // Threshold reached: steps Fast -> Slow BEFORE recover(), recovers bus, logs once.
     g_ms += 1;
     fusb302::service();
     CHECK_EQ(i2c::g_recover_calls, 1u);
+    CHECK_EQ(int(i2c::g_speed_at_recover), int(i2c::FusbSpeed::Slow));
     CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
     auto burst_logs = [] {
         int n = 0;
@@ -6473,6 +6482,57 @@ void test_service_rx_fail_no_spin_and_nack_recovery() {
     g_ms += 1;
     fusb302::service();
     CHECK_EQ(i2c::g_recover_calls, 3u);
+    reset_world();
+}
+
+// After i2c::recover() frees the bus, bus_nack_recover() checks POWER for a silent VDD brownout POR
+// (POWER=0x01) and restores registers without clobbering active session flags, and flushes any partial
+// RX FIFO frame left by a mid-frame NACK.
+void test_nack_recovery_restores_por_and_flushes_rx() {
+    // 1. Non-POR recovery: POWER stays 0x0F, no POR log, partial RX FIFO is flushed.
+    start_attach_to_ready(1);
+    const std::uint8_t sw0_before = g_reg[0x02];
+    const std::uint8_t sw1_before = g_reg[0x03];
+    CHECK_EQ(g_reg[0x0B], std::uint8_t(0x0F));
+    g_rx = {0xE0, 0x61, 0x11};
+    g_i2c_fail = true;
+    i2c::g_recover_clears_fail = true;
+    for (int i = 0; i < i2c::retry::NackGuard::kThreshold; i++) {
+        g_ms += 1;
+        fusb302::service();
+    }
+    CHECK_EQ(i2c::g_recover_calls, 1u);
+    CHECK_EQ(int(i2c::g_speed_at_recover), int(i2c::FusbSpeed::Slow));
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(usb_has("POR"), false);
+    CHECK_EQ(g_reg[0x02], sw0_before);
+    CHECK_EQ(g_reg[0x03], sw1_before);
+
+    // 2. Silent VDD brownout POR (datasheet defaults: POWER=0x01, SWITCHES0=0x03, SWITCHES1=0x20,
+    // CONTROL0=0x24 INT_MASK=1, CONTROL1=0x00): recovery restores all registers and active CC/Rd/SW1
+    // without clobbering active session flags, and flushes RX FIFO.
+    g_reg[0x0B] = 0x01;
+    g_reg[0x02] = 0x03;
+    g_reg[0x03] = 0x20;
+    g_reg[0x06] = 0x24;
+    g_reg[0x07] = 0x00;
+    g_rx = {0xE0, 0xAA};
+    g_ms += i2c::retry::NackGuard::kCooldownMs;
+    g_i2c_fail = true;
+    i2c::g_recover_clears_fail = true;
+    for (int i = 0; i < i2c::retry::NackGuard::kThreshold; i++) {
+        g_ms += 1;
+        fusb302::service();
+    }
+    CHECK_EQ(i2c::g_recover_calls, 2u);
+    CHECK_EQ(g_reg[0x0B], std::uint8_t(0x0F));
+    CHECK_EQ(g_reg[0x06], std::uint8_t(0x00));
+    CHECK_EQ(g_reg[0x02], sw0_before);
+    CHECK_EQ(g_reg[0x03], sw1_before);
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(fusb302::rd_for_run_on(), true);
+    CHECK_EQ(usb_has("POWER=0x01 (POR), restored registers"), true);
+    fusb302::rd_for_run(false);
     reset_world();
 }
 
@@ -6758,6 +6818,7 @@ int main() {
     test_bus_check_falls_back_on_a_readback_mismatch();
     test_bus_check_leaves_a_dead_chip_alone();
     test_service_rx_fail_no_spin_and_nack_recovery();
+    test_nack_recovery_restores_por_and_flushes_rx();
 #if K2_OPPO_PROBE
     test_oppo_dr_swap_mirrors_the_data_role_into_switches1();          // ends with a detach
 #endif
