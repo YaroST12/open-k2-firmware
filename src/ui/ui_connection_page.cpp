@@ -2155,8 +2155,15 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     }
     const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
     const uint32_t hw = offers::hero_w(ce.valid, ce.pdp_w, ce.epr_pdp_w, best_mw);
-    if (!limited && ce.valid && (ce.epr_pdp_w || ce.pdp_w)) s.hero.put_u32(hw).put_char('W');   // limited: the best real offer
-    else put_hero_w(s, best_mw);
+    if (!limited && ce.valid && (ce.epr_pdp_w || ce.pdp_w)) {
+        s.hero.put_u32(hw).put_char('W');
+    } else if (limited) {   // the best real offer: the EPR list is out of reach on this cable (HW 2026-12-03: 28V 5A listed, 63W real)
+        uint32_t spr_mw = 0;
+        for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) spr_mw = std::max(spr_mw, offers::pdo_mw(caps.pdos[i]));
+        put_hero_w(s, spr_mw ? spr_mw : best_mw);
+    } else {
+        put_hero_w(s, best_mw);
+    }
     put_now(s, d);
     const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
     s.foot.put_u32(static_cast<uint32_t>(n_offers)).put(n_offers == 1 ? K2_P(" offer") : K2_P(" offers"));

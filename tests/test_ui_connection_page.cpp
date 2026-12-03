@@ -4983,6 +4983,33 @@ int main() {
         CHECK(h140 != h105);
     }
     test_present_read();
+    // Cable-limited: the hero is the best SPR offer even when the EPR list (28 V 5 A, out of reach on this cable) is merged in.
+    {
+        auto lim_hero = [](bool epr_list) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 24000;
+            attach_charger(ui, t);
+            g_stub.sink.state = pd::SinkState::Ready;
+            g_stub.caps_this_attach = true;
+            g_stub.pm.current_ma = 40;
+            g_stub.caps.pdos[0].raw = 0x0A01912Cu | (1u << 23);
+            g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.pdp_w = 100; g_stub.ext.caps_ext.epr_pdp_w = 140;
+            g_stub.epr_info_caps = {};
+            if (epr_list) {
+                g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 8;
+                g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
+                g_stub.epr_info_caps.pdos[7].raw = (1400u << 10) | 500u;   // fixed 28 V 5 A
+            }
+            uint32_t tt = open_overview(ui, t);
+            settle(ui, tt);
+            uint64_t h = 1469598103934665603ull;   // the hero only: the rows beside it differ (the EPR row)
+            for (int y = 18; y < 46; y++)
+                for (int x = 16; x < 82; x++) h = (h ^ g_panel[y * LCD_WIDTH + x]) * 1099511628211ull;
+            g_stub.epr_info_caps = {};
+            return h;
+        };
+        CHECK_EQ(lim_hero(true), lim_hero(false));
+    }
     // A spoof armed blocks the attach's auto read (rev-fw finding 1: its SOP questions share the transmitter with the spoof's
     // answers); only the presented read's Refresh surveys over it, paced by survey::sop_quiet().
     {

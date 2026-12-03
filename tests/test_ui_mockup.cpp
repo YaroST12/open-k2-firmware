@@ -816,6 +816,12 @@ int main() {
             g_stub.sink.state = pd::SinkState::Ready;
             g_stub.caps_this_attach = true;
             g_stub.em = {};
+            // The EPR list (HW 2026-12-03: listed on the bare plug too) repeats the SPR offers in positions 1..7 (padded), the EPR
+            // ones from 8 (the raw words: pdo_at decodes them).
+            g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 9;
+            for (int i = 0; i < 6; i++) g_stub.epr_info_caps.pdos[i] = g_stub.caps.pdos[i];
+            g_stub.epr_info_caps.pdos[7].raw = fxw(28000, 5000);
+            g_stub.epr_info_caps.pdos[8].raw = 3u << 30 | 1u << 28 | (280u << 17) | (150u << 8) | 140u;
         };
         baseus(false);
         static Ui eb;
@@ -836,11 +842,6 @@ int main() {
         render(ek, ts, "link_epr_actions");
         emk_spoof::disarm();
         baseus(true);
-        // The EPR list repeats the SPR offers in positions 1..7 (padded), the EPR ones from 8 (the raw words: pdo_at decodes them).
-        g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 9;
-        for (int i = 0; i < 6; i++) g_stub.epr_info_caps.pdos[i] = g_stub.caps.pdos[i];
-        g_stub.epr_info_caps.pdos[7].raw = fxw(28000, 5000);
-        g_stub.epr_info_caps.pdos[8].raw = 3u << 30 | 1u << 28 | (280u << 17) | (150u << 8) | 140u;
         static Ui er;
         ts = 1000;
         open_link(er, ts, "link_epr_read");
