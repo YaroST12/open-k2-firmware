@@ -682,17 +682,32 @@ test("twins: the K2's Details rows and grid, plus Position, SVID numbers and Mod
   assert.equal(K.twinNote(null), "no charger to predict from");
 });
 
-test("offerGridLines groups PDOs by type with voltage chips, current brackets, and active contract pass", () => {
+test("offerGridLines: the K2's SPR / EPR / PPS / AVS groups by position, a dim none per empty group, the contract marked live", () => {
   const pdos = [
     { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000 },
     { type: "fixed", min_mv: 9000, max_mv: 9000, max_ma: 3000, max_mw: 27000 },
     { type: "pps", min_mv: 3300, max_mv: 11000, max_ma: 5000, max_mw: 55000 }
   ];
   const lines = K.offerGridLines(pdos, 2);
-  assert.equal(lines.length, 2);
-  assert.equal(lines[0].label, "PD");
-  assert.deepEqual(lines[0].cells.map((c) => [c.label, c.current, c.verdict]), [["5V", "3A", "none"], ["9V", "3A", "pass"]]);
-  assert.equal(lines[1].label, "PPS");
-  assert.equal(lines[1].section, true);
-  assert.deepEqual(lines[1].cells.map((c) => [c.label, c.current, c.verdict]), [["3.3-11V", "5A", "none"]]);
+  assert.deepEqual(lines.map((l) => l.label), ["SPR", "EPR", "PPS", "AVS"]);
+  assert.deepEqual(lines[0].cells.map((c) => [c.label, c.current, c.verdict, !!c.live]), [["5V", "3A", "none", false], ["9V", "3A", "none", true]]);
+  assert.deepEqual(lines[1].cells.map((c) => [c.label, c.verdict, c.dim]), [["none", "none", true]]);
+  assert.equal(lines[2].section, true);
+  assert.deepEqual(lines[2].cells.map((c) => [c.label, c.current, c.verdict]), [["3.3-11V", "5A", "none"]]);
+  assert.deepEqual(lines[3].cells.map((c) => c.label), ["none"]);
+  assert.ok(!lines.some((l) => l.cells.some((c) => c.verdict === "pass")), "the contract is never a pass verdict");
+  const html = K.resultGridHtml(lines);
+  assert.match(html, /k-vc k-none k-vc-live" role="img" aria-label="9V live contract"/);
+  assert.match(html, /k-vc k-none k-vc-dim"/);
+  // the survey's EPR offers come in at their positions (8+): fixed ones are the EPR group, the EPR AVS range joins AVS
+  const epr = pdos.concat([{ type: "fixed", min_mv: 28000, max_mv: 28000, max_ma: 5000, max_mw: 140000, pos: 8 },
+                           { type: "avs", min_mv: 15000, max_mv: 28000, max_ma: 5000, max_mw: 140000, pos: 9 }]);
+  const le = K.offerGridLines(epr, 8);
+  assert.deepEqual(le[1].cells.map((c) => [c.label, c.current, !!c.live]), [["28V", "5A", true]]);
+  assert.deepEqual(le[3].cells.map((c) => [c.label, c.current]), [["15-28V", "5A"]]);
+  assert.equal(K.offerRows(epr, 8)[3].mark, "solid", "the list rows mark by position too");
+  // an EPR-capable source whose EPR list was not read says why
+  assert.equal(K.offerGridLines(pdos, 0, { eprWord: "refused" })[1].cells[0].label, "refused");
+  assert.equal(K.isEprPdo({ type: "PPS", max_mv: 21000 }), false, "the report's upper-case type");
+  assert.equal(K.isEprPdo({ type: "EPR fixed", max_mv: 28000 }), true);
 });

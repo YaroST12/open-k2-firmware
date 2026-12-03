@@ -209,7 +209,9 @@ var CtGrid = (function () {
   }
   // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;
   // "light run: not asked" is noted without strikethrough (matches include/k2/chargertest/result_layout.hpp).
-  function isAdvertised(s) { return s.result === "skip" && s.reason === "advertised"; }
+  // advertised(): PD offers only (result_layout.cpp advertised: group == Pd); an SCP or UFCS listing stays noted.
+  function isPdStep(s) { return s.raw && s.raw.group !== undefined ? s.raw.group === "pd" : has(PD_GROUP, s.alg) || /^epr/.test(s.alg || ""); }
+  function isAdvertised(s) { return s.result === "skip" && s.reason === "advertised" && isPdStep(s); }
   function isNoted(s) { return s.result === "skip" && (s.reason === "advertised" || s.reason === "light run: not asked"); }
   function count(t, s) {
     if (s.result === "pass") { if (isCaution(s)) t.capped++; else t.pass++; }   // a caution is counted with the capped rows, never a pass
@@ -229,6 +231,16 @@ var CtGrid = (function () {
     return (ok || t.capped) ? "partial" : "fail";
   }
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
+  // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
+  // always, the others when not zero. adv is the tone's alone, never a word.
+  function tallyOf(rows) { var t = tally(); (rows || []).forEach(function (r, i) { if (r) count(t, norm(r, i)); }); return t; }
+  function tallyText(t) {
+    var p = [t.pass + " pass", t.fail + " fail"];
+    if (t.capped) p.push(t.capped + " caution");
+    if (t.noted) p.push(t.noted + " listed");
+    if (t.skip) p.push(t.skip + " skip");
+    return p.join(" · ");
+  }
   // A skipped VOOC sibling carries its first row's failure as the engine's words ("no answer") under the bare reason
   // "request failed": a cell's title says the words (the device's detail line and the summary say them too; its chip tag stays).
   function engineWhy(s) {
@@ -663,6 +675,6 @@ var CtGrid = (function () {
            ampsMa: ampsMa, params: params, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
            ufcsLevel: ufcsLevel, skipTag: skipTag, layout: layout, specLines: specLines, NAMES: NAMES,
            OEM_LEVELS: OEM_LEVELS, oemWatts: oemWatts, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels, stepMw: stepMw,
-           oemChip: oemChip };
+           oemChip: oemChip, tallyOf: tallyOf, tallyText: tallyText };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = CtGrid;

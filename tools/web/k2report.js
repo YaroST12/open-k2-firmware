@@ -359,7 +359,7 @@ var K2Report = (function () {
       var mv = ((w >>> 10) & 0x3FF) * 50, ma = (w & 0x3FF) * 10, pk = (w >>> 20) & 3;
       if (i === 0) FIXED_FLAGS.forEach(function (b) { if (w & (1 << b[0])) f.push(b[1]); });
       if (pk) f.push("Peak " + pk);
-      o.type = mv > 20000 ? "EPR fixed" : "Fixed"; o.v = fv(mv); o.a = fa(ma); o.w = mv * ma / 1e6; o.max_mv = mv; o.min_mv = mv; o.max_ma = ma;
+      o.type = K.isEprPdo({ type: "fixed", max_mv: mv }) ? "EPR fixed" : "Fixed"; o.v = fv(mv); o.a = fa(ma); o.w = mv * ma / 1e6; o.max_mv = mv; o.min_mv = mv; o.max_ma = ma;
       return o;
     }
     if (t === 1) { o.type = "Battery"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = trim2((w & 0x3FF) / 4) + "W"; o.w = (w & 0x3FF) / 4; return o; }
@@ -414,7 +414,7 @@ var K2Report = (function () {
     var p = P(), by = {}, rows = [];
     ((spec && spec.checks) || []).forEach(function (c) { by[c.key] = c; });
     var hasPps = pdos.some(function (x) { return x.type === "PPS"; }), hasAvs = pdos.some(function (x) { return x.type === "SPR AVS"; });
-    var hasEpr = pdos.some(function (x) { return x.type !== "PPS" && x.max_mv > 20000; });
+    var hasEpr = pdos.some(K.isEprPdo);
     CAPS_RULES.forEach(function (r) {
       var c = by[r[0]];
       if (c && shown(c)) {
@@ -437,7 +437,7 @@ var K2Report = (function () {
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
-    var eprOffered = pdos.some(function (p) { return p.type !== "PPS" && p.max_mv > 20000; });
+    var eprOffered = pdos.some(K.isEprPdo);
     var eprCap = words.length && (words[0] & (1 << 23));
     var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
       : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"

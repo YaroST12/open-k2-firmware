@@ -303,10 +303,11 @@
 #c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
 #rd-offers { padding: 10px 12px 12px; }
 .k-vc.k-vc-sel { outline: 2px solid var(--k-focus); outline-offset: -1px; }
+.k-vc.k-vc-live { outline: 1px solid var(--k-focus); outline-offset: -1px; }
+.k-vc.k-vc-dim .k-vl { color: var(--k-dim); }
 @container (max-width: 699px) {
   #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
   #hm-offers .k-it:nth-child(odd) { border-right: 0; }
-  #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }
@@ -4459,10 +4460,10 @@ var K2Kit = (function () {
   // One cell. The label is the volts (struck when skipped); the current belongs to the bracket row, not the cell.
   function verdictCellHtml(c, style) {
     var v = verdictOf(c), speak = v === "none" ? "" : " " + v;
-    return '<div class="k-vc k-' + v + '" role="img" aria-label="' + esc(c.label + speak) + '"' +
+    return '<div class="k-vc k-' + v + (c.live ? " k-vc-live" : "") + (c.dim ? " k-vc-dim" : "") + '" role="img" aria-label="' + esc(c.label + speak + (c.live ? " live contract" : "")) + '"' +
       (c.steps && c.steps.length ? ' data-steps="' + esc(c.steps.join(",")) + '"' : "") +
       (c.title ? ' title="' + esc(c.title) + '"' : "") + (style ? ' style="' + style + '"' : "") + ">" +
-      '<span class="k-vl">' + esc(c.label) + "</span>" + (v === "running" ? '<i class="k-dot"></i>' : "") + "</div>";
+      '<span class="k-vl">' + esc(c.label) + "</span>" + (v === "running" || c.live ? '<i class="k-dot"></i>' : "") + "</div>";
   }
   // One bracket per run of consecutive cells with the same non-empty current: [{from, to, text}] (cell indexes).
   function bracketRuns(cells) {
@@ -5093,7 +5094,8 @@ var K2Kit = (function () {
 
   // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
   function lvl(milli) { return (milli / 1000).toFixed(2).replace(/\.?0+$/, ""); }   // "20", "3.3", "9.25" (the device's fmt_level)
-  function isEprPdo(p) { return !!(p && p.type !== "pps" && p.max_mv > 20000); }
+  // The one EPR test of the web (the report and the QR decoders call it too): above 20 V and not a PPS range; the type in any case.
+  function isEprPdo(p) { return !!(p && String(p.type).toLowerCase() !== "pps" && p.max_mv > 20000); }
   function pdoLabel(p) {
     var epr = isEprPdo(p);
     if (p.type === "fixed") return (epr ? "EPR Fixed " : "Fixed ") + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
@@ -5104,27 +5106,34 @@ var K2Kit = (function () {
   function pdoWatts(p) { return Math.round((p.max_mw || p.max_mv * p.max_ma / 1000) / 1000) + "W"; }
   // The offers list; pos (1-based) is the contract's PDO, the solid square.
   function offerRows(pdos, pos) {
-    return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === i + 1 ? "solid" : "" }; });
+    return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
   }
-  function offerGridLines(pdos, pos) {
-    var kinds = [["fixed", "PD", 5], ["pps", "PPS", 3], ["avs", "AVS", 3], ["variable", "Var", 3], ["battery", "Bat", 3]], out = [];
-    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: p.pos || (i + 1) }; });
-    kinds.forEach(function (k) {
-      var n = 0;
-      indexed.forEach(function (item) {
-        var p = item.p;
-        if (p.type !== k[0]) return;
-        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], section: !n && out.length > 0, cells: [] });
-        var lab = p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
-        var cur = p.max_ma ? lvl(p.max_ma) + "A" : pdoWatts(p);
-        var active = pos === item.pos;
+  // The Charger tab's offer groups as the K2 lays them (include/k2/ui/offer_rows.hpp): SPR, EPR, PPS, AVS, in that order, a fixed
+  // PDO is EPR from position 8 (or above 20 V), an empty group reads a dim "none" (EPR: o.eprWord, why the EPR list was not
+  // read). The contract's PDO is marked live (outline and dot), never a verdict. Variable and battery PDOs have no group.
+  var EPR_POS = 8;
+  function offerGridLines(pdos, pos, o) {
+    var groups = [["SPR", 5], ["EPR", 5], ["PPS", 3], ["AVS", 3]], by = { SPR: [], EPR: [], PPS: [], AVS: [] }, out = [];
+    (pdos || []).forEach(function (p, i) {
+      var at = p.pos || i + 1;
+      var k = p.type === "fixed" ? (at >= EPR_POS || isEprPdo(p) ? "EPR" : "SPR") : p.type === "pps" ? "PPS" : p.type === "avs" ? "AVS" : "";
+      if (k) by[k].push({ p: p, pos: at });
+    });
+    groups.forEach(function (g) {
+      var list = by[g[0]];
+      if (!list.length) {
+        out.push({ label: g[0], section: out.length > 0, cells: [{ verdict: "none", dim: true, label: g[0] === "EPR" && o && o.eprWord ? o.eprWord : "none" }] });
+        return;
+      }
+      list.forEach(function (item, n) {
+        var p = item.p, live = pos === item.pos;
+        if (n % g[1] === 0) out.push({ label: n ? "" : g[0], section: !n && out.length > 0, cells: [] });
         out[out.length - 1].cells.push({
-          verdict: active ? "pass" : "none",
-          label: lab,
-          current: cur,
-          title: "PDO " + item.pos + ": " + pdoLabel(p) + " (" + pdoWatts(p) + ")" + (active ? " — active contract" : "")
+          verdict: "none", live: live,
+          label: p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V",
+          current: p.max_ma ? lvl(p.max_ma) + "A" : pdoWatts(p),
+          title: "PDO " + item.pos + ": " + pdoLabel(p) + " (" + pdoWatts(p) + ")" + (live ? ", the contract" : "")
         });
-        n++;
       });
     });
     return out;
@@ -5446,7 +5455,9 @@ var CtGrid = (function () {
   }
   // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;
   // "light run: not asked" is noted without strikethrough (matches include/k2/chargertest/result_layout.hpp).
-  function isAdvertised(s) { return s.result === "skip" && s.reason === "advertised"; }
+  // advertised(): PD offers only (result_layout.cpp advertised: group == Pd); an SCP or UFCS listing stays noted.
+  function isPdStep(s) { return s.raw && s.raw.group !== undefined ? s.raw.group === "pd" : has(PD_GROUP, s.alg) || /^epr/.test(s.alg || ""); }
+  function isAdvertised(s) { return s.result === "skip" && s.reason === "advertised" && isPdStep(s); }
   function isNoted(s) { return s.result === "skip" && (s.reason === "advertised" || s.reason === "light run: not asked"); }
   function count(t, s) {
     if (s.result === "pass") { if (isCaution(s)) t.capped++; else t.pass++; }   // a caution is counted with the capped rows, never a pass
@@ -5466,6 +5477,16 @@ var CtGrid = (function () {
     return (ok || t.capped) ? "partial" : "fail";
   }
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
+  // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
+  // always, the others when not zero. adv is the tone's alone, never a word.
+  function tallyOf(rows) { var t = tally(); (rows || []).forEach(function (r, i) { if (r) count(t, norm(r, i)); }); return t; }
+  function tallyText(t) {
+    var p = [t.pass + " pass", t.fail + " fail"];
+    if (t.capped) p.push(t.capped + " caution");
+    if (t.noted) p.push(t.noted + " listed");
+    if (t.skip) p.push(t.skip + " skip");
+    return p.join(" · ");
+  }
   // A skipped VOOC sibling carries its first row's failure as the engine's words ("no answer") under the bare reason
   // "request failed": a cell's title says the words (the device's detail line and the summary say them too; its chip tag stays).
   function engineWhy(s) {
@@ -5900,7 +5921,7 @@ var CtGrid = (function () {
            ampsMa: ampsMa, params: params, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
            ufcsLevel: ufcsLevel, skipTag: skipTag, layout: layout, specLines: specLines, NAMES: NAMES,
            OEM_LEVELS: OEM_LEVELS, oemWatts: oemWatts, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels, stepMw: stepMw,
-           oemChip: oemChip };
+           oemChip: oemChip, tallyOf: tallyOf, tallyText: tallyText };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = CtGrid;
 </script>
@@ -6496,7 +6517,7 @@ var K2Report = (function () {
       var mv = ((w >>> 10) & 0x3FF) * 50, ma = (w & 0x3FF) * 10, pk = (w >>> 20) & 3;
       if (i === 0) FIXED_FLAGS.forEach(function (b) { if (w & (1 << b[0])) f.push(b[1]); });
       if (pk) f.push("Peak " + pk);
-      o.type = mv > 20000 ? "EPR fixed" : "Fixed"; o.v = fv(mv); o.a = fa(ma); o.w = mv * ma / 1e6; o.max_mv = mv; o.min_mv = mv; o.max_ma = ma;
+      o.type = K.isEprPdo({ type: "fixed", max_mv: mv }) ? "EPR fixed" : "Fixed"; o.v = fv(mv); o.a = fa(ma); o.w = mv * ma / 1e6; o.max_mv = mv; o.min_mv = mv; o.max_ma = ma;
       return o;
     }
     if (t === 1) { o.type = "Battery"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = trim2((w & 0x3FF) / 4) + "W"; o.w = (w & 0x3FF) / 4; return o; }
@@ -6551,7 +6572,7 @@ var K2Report = (function () {
     var p = P(), by = {}, rows = [];
     ((spec && spec.checks) || []).forEach(function (c) { by[c.key] = c; });
     var hasPps = pdos.some(function (x) { return x.type === "PPS"; }), hasAvs = pdos.some(function (x) { return x.type === "SPR AVS"; });
-    var hasEpr = pdos.some(function (x) { return x.type !== "PPS" && x.max_mv > 20000; });
+    var hasEpr = pdos.some(K.isEprPdo);
     CAPS_RULES.forEach(function (r) {
       var c = by[r[0]];
       if (c && shown(c)) {
@@ -6574,7 +6595,7 @@ var K2Report = (function () {
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
-    var eprOffered = pdos.some(function (p) { return p.type !== "PPS" && p.max_mv > 20000; });
+    var eprOffered = pdos.some(K.isEprPdo);
     var eprCap = words.length && (words[0] & (1 << 23));
     var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
       : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"
@@ -7568,6 +7589,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Vendors;
 // same headers); tests/test_k2_qr.py runs this file and compares them with what tools/pdspec_blob.py parses from the headers.
 // Logic only, no DOM: view.js draws plot(). Loaded by the page as a script (window.K2Deep, before card.js) and by Node.
 var K2Deep = (function () {
+  function KIT() { return typeof K2Kit !== "undefined" ? K2Kit : require("../../../tools/web/k2kit.js"); }   // isEprPdo: the web's one EPR test
   var MAX_BITS = 4020;        // report_card::deep::kMaxBits (3853 before the caps power rules, 3813 before the PDO order cell, 3811 before the step tail, 3638 before format 13's ranges, 3274 before the Xiaomi section)
   var DEPTHS = ["100 mV", "200 mV", "Phone", "20 mV"];   // ctsweep::Depth order: the step tail's names
   var MAX_RANGES = 4;
@@ -7689,7 +7711,7 @@ var K2Deep = (function () {
     var kind = Math.floor(raw / 0x40000000), sub = Math.floor(raw / 0x10000000) & 3;
     if (kind === 0) {
       var mv = ((raw >>> 10) & 0x3FF) * 50, ma = (raw & 0x3FF) * 10;
-      return (mv > 20000 ? "EPR " : "PD ") + milli(mv) + "V " + milli(ma) + "A";
+      return (KIT().isEprPdo({ type: "fixed", max_mv: mv }) ? "EPR " : "PD ") + milli(mv) + "V " + milli(ma) + "A";
     }
     if (kind === 3) {
       var r = "";
@@ -10974,8 +10996,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.pdoDirty = false;
     return guarded("PDOs", async function () {
       renderPdos(await S.k2.pdos());
-      var ei = await S.k2.eprInfo().catch(function () { return null; });
-      S.eprPdos = ei && ei.state === 2 && ei.pdos ? ei.pdos : [];
+      var ei = await S.k2.eprInfo().catch(function (e) { if (e instanceof P.RemoteError || e instanceof P.FrameError) return null; throw e; });   // older firmware: no survey
+      S.eprPdos = ei && ei.state === 2 && ei.pdos ? ei.pdos : []; S.eprState = ei ? ei.state : 0;
       kitPaint();
     });
   }
@@ -11735,7 +11757,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return m.request_seen ? KK.lvl(m.want_mv) + "V " + KK.lvl(m.want_ma) + "A " + Math.round(m.want_mv * m.want_ma / 1e6) + "W" : "no request";
   }
   function offersSec(pos) {
-    var p = S.pdos || [];
+    var p = shownPdos();
     return KK.secHtml("Offers", p.length + " PDOs", p.length ? KK.itemRowsHtml(KK.offerRows(p, pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>');
   }
   function winSamples(min) { var t0 = Date.now() - min * 60000; return S.samples.filter(function (s) { return s.t >= t0; }); }
@@ -11765,7 +11787,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var trend = KK.sectionHeadHtml("Trend", "Window " + S.win + " min") + '<div class="k-trow"><div class="k-trow-l"><small>W</small>' + KK.unitHtml("w", f.w, "W") + "</div><div>" +
       trendOf(wl, "w", S.win, "w", 112, c ? c.mw / 1000 : null, 5, true, { unit: "W", dec: 1, winMin: S.win }) + "</div></div>";
     var right = KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
-      { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
+      { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(shownPdos()), "none") },
       { label: "Source", html: or(sourceName(), "not identified") }, { label: "Cable", html: or(cableText(), "not read") }, { label: "Sink", html: or(sinkText(), "not read") }])) +
       KK.secHtml("Lines", "fast charge " + (st && st.fc ? st.fc : "n/a"), lineCells(st)) +
       KK.secHtml("Session", "this page", KK.kvHtml(KK.sessionRows(s)));
@@ -11788,7 +11810,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     ];
     var rightRows = [
       { label: "Contract", html: contractHtml(c) },
-      { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
+      { label: "Max offered", html: or(KK.maxOffer(shownPdos()), "none") },
       { label: "Cable", html: or(cableText(), "not read") },
       { label: "Fast charge", html: or(st && st.fc, "n/a") },
       { label: "D+ / D-", html: ok ? KK.esc(volts(st.dp_mv, 2) + "V / " + volts(st.dm_mv, 2) + "V") : dimHtml("n/a") },
@@ -11829,7 +11851,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function sliceInner(s) { return KK.sliceHtml(s).replace(/^<a[^>]*>/, "").replace(/<\/a>$/, ""); }   // the anchor stays put: a click never lands on a swapped node
   function paintLink() {
-    var st = S.st, c = curContract(), e = K.em, m = K.match, p = S.pdos || [], pm = S.pdoMeta, ch = [];
+    var st = S.st, c = curContract(), e = K.em, m = K.match, p = shownPdos(), pm = S.pdoMeta, ch = [];
     if (p.some(KK.isEprPdo) || (pm && pm.epr_pdp_w > 0)) ch.push({ text: "EPR" });
     if (p.some(function (x) { return x.type === "pps"; })) ch.push({ text: "PPS" });
     if (p.some(function (x) { return x.type === "avs"; })) ch.push({ text: "AVS" });
@@ -11845,6 +11867,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(maxOff, "none") },
         { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + offersSec(c && c.pos));
   }
+  function linkInline() { return !!(S.st && S.st.link && S.st.link.inline); }   // GET_STATE link flags: a sink is attached through the K2
+  // The EPR group's word when the EPR list was not read (pd::EprInfo: none, pending, got, refused, timeout), for an EPR-capable source only.
+  function eprWord(p) { return KK.pdo1Bit(p, 23) ? ["not read", "asking", "", "refused", "no answer"][S.eprState || 0] || "" : ""; }
+  // The offers every page shows: the live list, plus the survey's EPR offers (positions 8+) while the live list has none.
   function shownPdos() {
     var p = S.pdos || [];
     if (!p.length || p.some(KK.isEprPdo) || !S.eprPdos || !S.eprPdos.length) return p;
@@ -11858,17 +11884,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
       { label: "Source caps", html: or(KK.capsText(p), "none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
-    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos)) + "</div>" : '<div class="k-hint">No source capabilities yet</div>'));
+    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : '<div class="k-hint">No source capabilities yet</div>'));
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },
       { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }
   function paintCable() {
-  function linkInline() { return !!(S.st && S.st.link && S.st.link.inline); }   // GET_STATE link flags: a sink is attached through the K2
-  // The EPR group's word when the EPR list was not read (pd::EprInfo: none, pending, got, refused, timeout), for an EPR-capable source only.
-  function eprWord(p) { return KK.pdo1Bit(p, 23) ? ["not read", "asking", "", "refused", "no answer"][S.eprState || 0] || "" : ""; }
-  // The offers every page shows: the live list, plus the survey's EPR offers (positions 8+) while the live list has none.
     var e = K.em;
     setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "))
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
@@ -11962,6 +11984,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     setHtml("tw-det", d);
   }
+  // Why `action twin-save` answered Busy, in the K2's words. The action carries no reason, so the page asks the inline start
+  // without its confirm bit: that never starts anything (the confirm is the K2's last check) and answers the refusal.
+  async function twinSaveWhy() {
+    var r = null;
+    try { if (typeof S.k2.twinInlineStart === "function") r = await S.k2.twinInlineStart({ confirm: false }); }
+    catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
+    if (!r) return "no device record held, or a tool owns the port";
+    if (r.refusal === "no device inline" || r.refusal === "no CC line attached") return "the K2 holds no record of this device (" + r.refusal + "). ASK DEVICE reads it";
+    if (r.refusal === "needs the confirm" || r.started) return "the K2 could not learn a twin from what it holds";
+    return r.refusal;
+  }
+  // Follows the inline interrogation a confirmed save started. null: none ran (the K2 saved what it held, or older firmware).
+  // Past TW_INLINE_MS the page aborts it on the K2 and returns the last status, still running.
+  var TW_INLINE_MS = 15000;
   async function waitTwinInline(gen) {
     if (typeof S.k2.twinInlineStatus !== "function") return null;
     var st, seen = false;
@@ -11994,20 +12030,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var m = {};
     for (var i = 0; i < K.twins.length; i++) {
       var s = K.twins[i].seq;
-  // Why `action twin-save` answered Busy, in the K2's words. The action carries no reason, so the page asks the inline start
-  // without its confirm bit: that never starts anything (the confirm is the K2's last check) and answers the refusal.
-  async function twinSaveWhy() {
-    var r = null;
-    try { if (typeof S.k2.twinInlineStart === "function") r = await S.k2.twinInlineStart({ confirm: false }); }
-    catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
-    if (!r) return "no device record held, or a tool owns the port";
-    if (r.refusal === "no device inline" || r.refusal === "no CC line attached") return "the K2 holds no record of this device (" + r.refusal + "). ASK DEVICE reads it";
-    if (r.refusal === "needs the confirm" || r.started) return "the K2 could not learn a twin from what it holds";
-    return r.refusal;
-  }
-  // Follows the inline interrogation a confirmed save started. null: none ran (the K2 saved what it held, or older firmware).
-  // Past TW_INLINE_MS the page aborts it on the K2 and returns the last status, still running.
-  var TW_INLINE_MS = 15000;
       try { m[s] = await S.k2.twinPredict(s); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
     }
     K.twPred = m;
@@ -12836,13 +12858,25 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   $("ctr-cancel").onclick = function () { ctCancel(); };
   $("ctr-stopk2").onclick = function () { ctCancel(); };
   $("ctr-again").onclick = function () { msg("m-ctr", ""); ctPhase("setup"); };   // the last run's grid stays under the setup form
+  // The picked chip: its steps (or, for a chip with none, its words). The grid is redrawn on every step, so the mark is put back
+  // from this key; a second click on the picked chip closes it. K2Dash.ctPick only sets.
+  function ctPickKey(c) { return c.getAttribute("data-steps") || "t:" + (c.getAttribute("title") || ""); }
+  function ctMarkPick() {
+    if (CT.pickKey && CT.pickKey.indexOf("t:") !== 0 && !K2Dash.state.pick) CT.pickKey = "";   // a new run dropped the pick
+    Array.prototype.forEach.call($("ctr-grid").querySelectorAll(".k-vc"), function (x) { x.classList.toggle("k-vc-sel", !!CT.pickKey && ctPickKey(x) === CT.pickKey); });
+  }
+  function ctUnpick() { CT.pickKey = ""; put("ctr-pick", ""); K2Dash.ctPick(null); ctMarkPick(); }
   $("ctr-grid").onclick = function (ev) {
     var c = ev.target.closest ? ev.target.closest(".k-vc") : null;
     if (!c || ctPickKey(c) === CT.pickKey) { ctUnpick(); return; }
     var title = c.getAttribute("title") || "";
+    var ds = (c.getAttribute("data-steps") || "").split(",").filter(Boolean).map(Number).filter(function (x) { return !isNaN(x); });
+    CT.pickKey = ctPickKey(c);
     put("ctr-pick", title);
     K2Dash.ctPick(ds, title);
+    ctMarkPick();
   };
+  $("rd-curves").addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-curve-close]")) ctUnpick(); });
 
   function ctRefusalText(r) {
     if (r.stage === "busy") return "The K2 did not start: " + r.refusal + ". Cancel it first.";
@@ -12854,14 +12888,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return t + ".";
   }
   function ctStartingView(v) {
-  // The picked chip: its steps (or, for a chip with none, its words). The grid is redrawn on every step, so the mark is put back
-  // from this key; a second click on the picked chip closes it. K2Dash.ctPick only sets.
-  function ctPickKey(c) { return c.getAttribute("data-steps") || "t:" + (c.getAttribute("title") || ""); }
-  function ctMarkPick() {
-    if (CT.pickKey && CT.pickKey.indexOf("t:") !== 0 && !K2Dash.state.pick) CT.pickKey = "";   // a new run dropped the pick
-    Array.prototype.forEach.call($("ctr-grid").querySelectorAll(".k-vc"), function (x) { x.classList.toggle("k-vc-sel", !!CT.pickKey && ctPickKey(x) === CT.pickKey); });
-  }
-  function ctUnpick() { CT.pickKey = ""; put("ctr-pick", ""); K2Dash.ctPick(null); ctMarkPick(); }
     var t = v.stage === "waiting" ? "waiting for the charger (" + Math.round(v.wait.elapsed_ms / 1000) + " of " + Math.round(v.wait.total_ms / 1000) + " s)"
       : v.stage === "review" && v.confirming ? "the K2 confirms START (cable guard window)"
       : v.stage === "refuse" ? "the K2 refused (cable guard)" : "K2 screen: " + v.stage;
@@ -12869,14 +12895,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     put("ctr-k2", "K2: " + v.stage);
   }
   async function ctStart() {
-    var ds = (c.getAttribute("data-steps") || "").split(",").filter(Boolean).map(Number).filter(function (x) { return !isNaN(x); });
-    CT.pickKey = ctPickKey(c);
     var ch = CT.plan, k2 = S.k2, gen = S.gen;
     if (!k2 || !ch) return;
     CT.cancelled = false; CT.runId = 0; ctGridClear();
-    ctMarkPick();
     ctPhase("starting");
-  $("rd-curves").addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-curve-close]")) ctUnpick(); });
     $("ctr-progress").value = 0; kv($("ctr-now"), []);
     put("ctr-headline", "Starting: the K2 runs its own START checks"); msg("m-ctr", "");
     try {
@@ -12889,6 +12911,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         try { K.settings = await k2.settingsSet("sweep_resolution", ch.sweep); }
         catch (e) { if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.UNKNOWN_CMD) throw e; }
       }
+      CT.depthDraft = CT.sweepDraft = false;   // written (or already the K2's): the form follows the K2 again
       var r = await k2.chargerTestRun({ units: ch.keep ? undefined : ch.all ? [] : ch.units, cable: ch.cable, allTests: ch.allTests, confirm: true,
         onStep: function (s) { if (S.gen === gen && s.view) ctStartingView(s.view); },
         onListWarning: function (t) {   // the confirmed START goes past it: the page says so and logs it
@@ -12911,7 +12934,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     } catch (e) {
       if (S.gen !== gen) return;
       ctPhase("setup");
-      CT.depthDraft = CT.sweepDraft = false;   // written (or already the K2's): the form follows the K2 again
       msg("m-ctr", "START failed: " + (e instanceof P.RemoteTimeout ? "the K2 did not answer" :
         e instanceof P.RemoteError && e.status === P.STATUS.BUSY ? "the K2 is busy with a run (units and cable cannot change now)" : e.message || e), "bad");
       reportError("charger test start", e);
@@ -13059,6 +13081,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     // a finished run reads the VOOC family by its levels' watts (the K2's Results grid), claimed by the ceiling readout (CT.svooc)
     $("ctr-grid").innerHTML = K2Kit.resultGridHtml(CtGrid.layout(CT.rows, { fold: false, absentCell: true, live: active, current: il ? null : st.current,
       stopped: st.state === "stopped", monitorMv: st.evidence ? st.evidence.monitor_mv : 0, spec: CT.spec, oemWatts: !active && !!CT.svooc, svooc: CT.svooc }));
+    ctMarkPick();
   }
   async function ctFinish(k2, gen) {
     CT.quiet = 0;
@@ -13077,21 +13100,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     CT.rows = r.steps.slice(); CT.rowsFor = r.run_id + "/" + r.total; CT.fetchKey = ctKey(r); CT.queue = []; CT.sig = ""; CT.spec = r.spec || null;
     renderChargerTest(r); ctDrawGrid(r, false);
     K2Dash.ctTick(k2, r, CT.rows);
-    var c = { pass: 0, fail: 0, skip: 0, adv: 0, noted: 0 };
-    r.steps.forEach(function (s) {
-      if (s.result === "skip" && s.reason === "advertised") c.adv++;
-      else if (s.result === "skip" && s.reason === "light run: not asked") c.noted++;
-    ctMarkPick();
-      else if (s.result in c) c[s.result]++;
-    });
+    var words = CtGrid.tallyText(CtGrid.tallyOf(r.steps));   // the grid's own counts: pass, fail, caution, listed, skip
     var secs = CT.view && CT.view.run_elapsed_s ? CT.view.run_elapsed_s : Math.round((Date.now() - CT.startedAt) / 1000);
     var how = r.state === "done" ? "complete" : r.state === "stopped" ? "stopped" + (r.reason !== "none" ? " (" + r.reason + ")" : "") : r.state;
     // the headline above (ctr-headline) already says "Run #N complete": the summary starts with the counts
-    var parts = [];
-    if (c.pass > 0 || !c.adv) parts.push(c.pass + " pass");
-    if (c.adv > 0) parts.push(c.adv + " advertised");
-    parts.push(c.fail + " fail", c.skip + " skip of " + r.steps.length + " steps", fmtSecs(secs));
-    box.appendChild(el("div", parts.join(" · "), "mono"));
+    box.appendChild(el("div", words + " of " + r.steps.length + " steps · " + fmtSecs(secs), "mono"));
     var pdv = CtGrid.pdVersionText(r.evidence);   // the PD version first (the device's Results line leads with it)
     if (pdv) box.appendChild(el("div", pdv, "mono"));
     // the VOOC family's ident and, on a Deep run, the SVOOC ceiling stage's words (command 0x59; older firmware: nothing)
@@ -13108,7 +13121,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     put("ctr-headline", "Run #" + r.run_id + " " + how);
     $("ctr-progress").max = r.total || 1; $("ctr-progress").value = r.state === "done" ? r.total : r.current;
     kv($("ctr-now"), []);
-    logAppend("[web] charger test: run #" + r.run_id + " " + how + ", " + c.pass + " pass" + (c.adv ? " / " + c.adv + " advertised" : "") + " / " + c.fail + " fail / " + c.skip + " skip", true);
+    logAppend("[web] charger test: run #" + r.run_id + " " + how + ", " + words.replace(/ · /g, " / "), true);
   }
   function ctReset() {
     CT.meta = CT.view = CT.plan = null; CT.noView = false; CT.busy = false; CT.quiet = 0;
@@ -13162,7 +13175,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
     S.chargerTest = null; $("ct-results").textContent = "No run read yet.";
     $("ct-kv").textContent = $("ct-evidence").textContent = "";
-    $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; kitReset();
+    $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";
     S.sess = K2Kit.sessionNew(); S.vref = null; S.mem = null; S.lease = null;
     ["m-rp", "m-bb", "m-ct"].forEach(function (id) { msg(id, ""); });
