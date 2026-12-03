@@ -10024,7 +10024,19 @@ var K2Dash = (function () {
   function $(id) { return typeof document !== "undefined" ? document.getElementById(id) : null; }
   function widthOf(el) { return el ? el.clientWidth || (el.parentNode && el.parentNode.clientWidth) || 0 : 0; }   // a hidden box: its parent's
   function narrowOf(el) { var w = widthOf(el); return w > 0 && w < 700; }
-  function put(id, html) { var e = $(id); if (e && e.innerHTML !== html) e.innerHTML = html; }
+  function put(id, html) {
+    var e = $(id);
+    if (!e || e._k2Html === html) return;
+    var open = {};
+    Array.prototype.forEach.call(e.querySelectorAll("details[open] > summary"), function (s) { open[s.textContent] = 1; });
+    e._k2Html = html;
+    e.innerHTML = html;
+    if (Object.keys(open).length) {
+      Array.prototype.forEach.call(e.querySelectorAll("details > summary"), function (s) {
+        if (open[s.textContent]) s.parentNode.open = true;
+      });
+    }
+  }
   function save(e) { return hs().save(e).then(function (r) { return refresh().then(function () { return r; }); }, function () { return null; }); }
   function refresh() { return hs().list().then(function (a) { S.hist.entries = a; paintHistory(); }, function () { S.hist.entries = []; paintHistory(); }); }
 

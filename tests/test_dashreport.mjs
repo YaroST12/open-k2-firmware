@@ -182,6 +182,11 @@ for (const width of [1280, 420]) {
       await view(page, "cards", 'document.getElementById("rd-card").textContent.indexOf("Steps") >= 0', "card", width);
       const html = await page.eval('document.getElementById("rd-card").innerHTML');
       assert.match(html, /Source lists/); assert.match(html, /PD fixed/);
+      if (width === 1280) {
+        await page.eval('document.querySelector("#rd-card details.r-all").open = true');
+        await sleep(1500);
+        assert.equal(await page.eval('document.querySelector("#rd-card details.r-all").open'), true, "Every recorded field stays open across poll ticks");
+      }
       // the PD Spec page: transition 0's capture, read by the page's own poll, draws in the result
       await page.eval("__fake.tc = { seq: 21, tag: { owner: 'pdspec', run_id: 9, step: 0, pos: 1, mv: 9000 } }");
       await view(page, "spec", '(function(){var e=document.getElementById("rd-spec");return !!e&&/Step curves/.test(e.textContent)&&!!e.querySelector(".r-gfx svg")})()', "spec", width);
