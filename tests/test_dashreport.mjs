@@ -233,6 +233,8 @@ for (const width of [1280, 420]) {
       await page.eval("location.hash = '#test'");
       await page.until("document.getElementById('main').getAttribute('data-route') === 'test'", 3000, "test");
       await page.eval("__fake.tc.seq = 3; K2Dash.ctTick(new K2Proto.K2Remote({ call: function () { return Promise.reject(new Error('x')); } }), { run_id: 77, state: 'holding' }, [{ result: 'pass', algorithm: 'pd3x-fixed', pos: 1, target_mv: 5000, measured_mv: 5012, request_ma: 3000, raw_pdo: 0x0001912C }])");
+      assert.equal(await page.eval("document.getElementById('rd-curves').hidden"), true, "curves stay hidden until a chip is clicked");
+      await page.eval("K2Dash.ctPick([0], '5V 3A')");
       await view(page, "test", '!!document.querySelector("#rd-curves svg")', "curves", width);
       assert.deepEqual([...page.errors], [], "page errors");
     } finally { await page.close(); }

@@ -107,6 +107,11 @@ test("Cancel stops the run through the K2 and the page lands on a stopped result
   await page.eval(`${$("ctr-start")}.click()`);
   await page.eval(`${$("ctr-go")}.click()`);
   await page.until(`__fake.run.id > ${before} && !${$("ctr-cancel")}.hidden && __fake.rowReads.length >= ${PLAN.length}`, 10000, "second run live");
+  assert.equal(await page.eval(`!${$("ctr-gauge")}.hidden`), true, "vertical VBUS gauge is visible while running");
+  await page.eval(`document.querySelector('#ctr-grid .k-vc[data-steps]').click()`);
+  assert.equal(await page.eval(`!document.getElementById('rd-curves').hidden`), true, "clicking a grid chip opens the single graph inspector");
+  await page.eval(`document.querySelector('#rd-curves [data-curve-close]').click()`);
+  assert.equal(await page.eval(`document.getElementById('rd-curves').hidden`), true, "Close hides the graph inspector");
   await page.eval("__fake.advance(3)");
   await page.eval(`${$("ctr-cancel")}.click()`);
   await page.until("__fake.cancels === 1", 4000, "cancel reached the K2");

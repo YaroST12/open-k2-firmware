@@ -144,7 +144,7 @@ var K2Dash = (function () {
   var env = { k2: function () { return null; }, pdos: function () { return []; }, specRev: function () { return 2; }, paint: function () {} };
   var store = null;
   var S = { tags: {}, sp: { run: null, seq: -1, tr: {}, pass: {} }, spBusy: false, card: null, specKey: null, hist: { entries: [], sel: undefined, picks: [], editing: null, armed: null, open: null, cmp: null, msg: "" },
-            curves: [], ctSeq: -1, ctBusy: false, ctRun: 0, stored: null };
+            curves: [], ctSeq: -1, ctBusy: false, ctRun: 0, stored: null, pick: null };
   function hs() { if (!store) store = new H.Store(); return store; }
   function $(id) { return typeof document !== "undefined" ? document.getElementById(id) : null; }
   function widthOf(el) { return el ? el.clientWidth || (el.parentNode && el.parentNode.clientWidth) || 0 : 0; }   // a hidden box: its parent's
@@ -432,7 +432,7 @@ var K2Dash = (function () {
     if (!k2 || S.ctBusy || !k2.tcStatus) return;
     S.ctBusy = true;
     try {
-      if (meta && meta.run_id && meta.run_id !== S.ctRun) { S.ctRun = meta.run_id; S.curves = []; S.ctSeq = -1; S.stored = null; }
+      if (meta && meta.run_id && meta.run_id !== S.ctRun) { S.ctRun = meta.run_id; S.curves = []; S.ctSeq = -1; S.stored = null; S.pick = null; }
       S.ctRows = rows || [];
       var st = await k2.tcStatus();
       S.tcTag = !!st.tag;
@@ -469,16 +469,27 @@ var K2Dash = (function () {
     if (r && r.pos && set && ai >= 0 && ai <= 4) s.rdo = R.rdoDerived({ kind: ai === 4 ? "pps" : ai === 3 ? "avs" : "fixed", pos: r.pos, mv: set, ma: r.request_ma, epr: ai === 2 });
     return R.stepBoxHtml(s, { curve: R.curveSvg(c.cap, { set_mv: set || undefined, w: n ? 414 : 760, h: n ? 180 : 220 }) });
   }
+  function ctPick(steps, title) {
+    var list = Array.isArray(steps) ? steps.filter(function (x) { return typeof x === "number" && !isNaN(x); }) : [];
+    if (!list.length || (S.pick && S.pick.steps.join(",") === list.join(","))) { S.pick = null; paintCurves(); return; }
+    S.pick = { steps: list, title: title || "" };
+    paintCurves();
+  }
   function paintCurves() {
     var el = $("rd-curves");
     if (!el) return;
+    if (!S.pick) { el.hidden = true; put("rd-curves", ""); return; }
     el.hidden = false;
-    var n = narrowOf(el), h = "";
-    h += S.curves.map(function (c) { return curveBox(c, n, false); }).join("");
-    if (S.stored && S.stored.length) h += S.stored.map(function (c) { return curveBox(c, n, true); }).join("");
-    if (S.tcTag === false && !h) h = R.hint("Step curves need newer K2 firmware; the grid above has every number");
-    el.hidden = !h;
-    put("rd-curves", h);
+    var n = narrowOf(el), steps = S.pick.steps;
+    var match = null, kept = false;
+    (S.stored || []).forEach(function (c) { if (!match && steps.indexOf(c.step) >= 0) { match = c; kept = true; } });
+    (S.curves || []).forEach(function (c) { if (!match && steps.indexOf(c.step) >= 0) { match = c; kept = false; } });
+    var body = match ? curveBox(match, n, kept)
+      : S.tcTag === false ? R.hint("Step curves need newer K2 firmware; the grid above has every number")
+      : R.hint("No waveform capture recorded for this step.");
+    var head = '<div class="k-shd"><span>Step curve</span><span class="k-shd-r">' +
+      '<button type="button" class="k-btn" data-curve-close style="min-height:22px;padding:0 8px;font-size:11px">Close</button></span></div>';
+    put("rd-curves", '<section class="k-sec">' + head + '<div class="k-pad">' + body + "</div></section>");
   }
 
   // ---- binding ----------------------------------------------------------------------------------------------------------------
@@ -505,6 +516,8 @@ var K2Dash = (function () {
         S.specFocus = t.getAttribute("data-ck"); env.paint();
       });
     });
+    var cv = $("rd-curves");
+    if (cv) cv.addEventListener("click", function (ev) { if (ev.target.closest("[data-curve-close]")) ctPick(null); });
     if (typeof ResizeObserver !== "undefined") {
       var last = {};
       new ResizeObserver(function () {
@@ -518,7 +531,7 @@ var K2Dash = (function () {
     }
   }
 
-  return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick, specTick: specTick, specLive: specLive, specCurves: specCurves,
+  return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
            curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Dash;
