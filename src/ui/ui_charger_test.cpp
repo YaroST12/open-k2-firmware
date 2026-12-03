@@ -2381,6 +2381,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     }
     if (focused && note) strpack::assign_sv(out.note, note);
     if (!row_text_.empty()) out.text = row_text_.view();
+    if (s_.stage_ == Stage::Steps) out.badge = kit::split_kind(out.text);   // "PPS 7.14V 3A": the kind is the row's badge
     if (!row_tail_.empty()) out.tail = row_tail_.view();
 }
 

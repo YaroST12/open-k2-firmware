@@ -260,7 +260,7 @@ enum class AmpsForm : uint8_t { Exact, Short, None };
 void pdo_text(const pd::Pdo &p, AmpsForm form, StrBuf<24> &out) {
     const char *type = "VAR";
     switch (p.type) {
-    case pd::PdoType::Fixed: type = "FIX"; break;
+    case pd::PdoType::Fixed: type = p.max_mv > 20000 ? "EPR" : "PD"; break;   // the kit's kind words: the page badges them (kit::split_kind)
     case pd::PdoType::Pps: type = "PPS"; break;
     case pd::PdoType::Avs: type = "AVS"; break;
     case pd::PdoType::Battery: type = "BAT"; break;

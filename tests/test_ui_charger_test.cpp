@@ -2447,13 +2447,21 @@ static void test_steps_rows_show_whole_labels() {
             for (size_t i = 0; i < steps.size() && !matched; ++i) {
                 const auto text = step_label::label(steps[i], i ? &steps[i - 1] : nullptr);
                 char fitted[kFitBuf];
-                const auto shown = fit_text(kSmall, text.view(), w, fitted);
+                std::string_view value = text.view();   // a kind word is the row's badge: the value follows it
+                const int dx = kit::split_kind(value) != kit::OfferKind::None ? kit::kBadgeW + kit::kBadgeGap : 0;
+                const auto shown = fit_text(kSmall, value, w - dx, fitted);
                 gfx_fill(kContent0, kit::kTextX, y, w, kSmall.height, bg);
-                gfx_text(kContent0, kSmall, kit::kTextX, y, shown, kText, bg);
+                gfx_text(kContent0, kSmall, static_cast<int16_t>(kit::kTextX + dx), y, shown, kText, bg);
                 std::vector<uint8_t> want;
                 for (int yy = y; yy < y + kSmall.height; ++yy)
                     for (int x = kit::kTextX; x < kit::kTextX + w; ++x) want.push_back(PANEL[yy * LCD_WIDTH + x] != bg);
-                matched = want == seen;
+                matched = true;
+                bool badge = false;   // the badge columns hold its box, the rest is the value's pixels
+                for (size_t p = 0; p < want.size(); ++p) {
+                    if (int(p % size_t(w)) < dx) badge = badge || seen[p];
+                    else matched = matched && want[p] == seen[p];
+                }
+                matched = matched && (dx == 0 || badge);
                 if (matched && text.view().find("\xE2\x86\x92") != std::string_view::npos) ++ramps;
                 if (matched && steps[i].verdict == ct::Verdict::Fail) ++failed_rows;
             }

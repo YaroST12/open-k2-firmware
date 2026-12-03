@@ -142,9 +142,9 @@ static void test_pdo_line() {
     c.pdos[3] = pd::decode_pdo(0x00064145);                    // 20 V 3.25 A
     PdoLine l;
     pdo_line(c.pdos[0], l);
-    CHECK_STR(l.text.c_str(), "FIX 5V 3A"); CHECK_STR(l.tail.c_str(), "15W");
-    pdo_line(c.pdos[1], l); CHECK_STR(l.text.c_str(), "FIX 9V 3A"); CHECK_STR(l.tail.c_str(), "27W");
-    pdo_line(c.pdos[3], l); CHECK_STR(l.text.c_str(), "FIX 20V 3.25A"); CHECK_STR(l.tail.c_str(), "65W");
+    CHECK_STR(l.text.c_str(), "PD 5V 3A"); CHECK_STR(l.tail.c_str(), "15W");
+    pdo_line(c.pdos[1], l); CHECK_STR(l.text.c_str(), "PD 9V 3A"); CHECK_STR(l.tail.c_str(), "27W");
+    pdo_line(c.pdos[3], l); CHECK_STR(l.text.c_str(), "PD 20V 3.25A"); CHECK_STR(l.tail.c_str(), "65W");
     pdo_line(c.pdos[4], l); CHECK_STR(l.text.c_str(), "PPS 3.3-11V 5A");
     pdo_line(c.pdos[5], l); CHECK_STR(l.text.c_str(), "PPS 3.3-21V 3A");
     pd::Pdo avs{}; avs.type = pd::PdoType::Avs; avs.min_mv = 15000; avs.max_mv = 48000; avs.max_ma = 5000; avs.max_mw = 240000;
@@ -156,13 +156,13 @@ static void test_pdo_line() {
     CHECK_STR(l.text.c_str(), "AVS 25.5-51.1V"); CHECK_STR(l.tail.c_str(), "255W");
     // 10 A and above: a whole number.
     pd::Pdo big{}; big.type = pd::PdoType::Fixed; big.max_mv = 48000; big.max_ma = 5000; big.max_mw = 240000;
-    pdo_line(big, l); CHECK_STR(l.text.c_str(), "FIX 48V 5A");
+    pdo_line(big, l); CHECK_STR(l.text.c_str(), "EPR 48V 5A");
     big.max_mv = 20000; big.max_ma = 10230; big.max_mw = 204000;
-    pdo_line(big, l); CHECK_STR(l.text.c_str(), "FIX 20V 10A"); CHECK_STR(l.tail.c_str(), "204W");
+    pdo_line(big, l); CHECK_STR(l.text.c_str(), "PD 20V 10A"); CHECK_STR(l.tail.c_str(), "204W");
     pd::Pdo var{}; var.type = pd::PdoType::Variable; var.max_mv = 12000; var.max_ma = 1000; var.max_mw = 12000;
     pdo_line(var, l); CHECK_STR(l.text.c_str(), "VAR 12V 1A");
     pd::Pdo none{}; none.type = pd::PdoType::Fixed; none.max_mv = 5000;
-    pdo_line(none, l); CHECK_STR(l.text.c_str(), "FIX 5V"); CHECK_STR(l.tail.c_str(), "0W");   // no current: no amps
+    pdo_line(none, l); CHECK_STR(l.text.c_str(), "PD 5V"); CHECK_STR(l.tail.c_str(), "0W");   // no current: no amps
     // Every shape fits: text and tail together stay within the cells the row has.
     for (uint32_t mv : {3300u, 5000u, 5050u, 9000u, 12500u, 20000u, 25500u, 51100u})
         for (uint32_t ma : {0u, 1u, 500u, 1000u, 3250u, 4990u, 9990u, 10230u, 16000u})
