@@ -915,8 +915,9 @@ nothing asked reads `not asked`; an aborted read leaves `Inline: blocked` / `Cha
 
 The Source tab (the Charger place) leads with the offers, pure logic in `include/k2/ui/offer_rows.hpp` (`test_offer_rows`): the hero is the
 Source_Capabilities_Extended PDP (EPR PDP when set), else the best offer's watts; the sub-line counts the real offers (EPR survey
-included, gap slots not) and the identity state. Then SPR, EPR, PPS and AVS, always in that order; a kind with no PDO is a dim
-`none` (EPR on an EPR-capable charger whose list was not read shows the survey word). SPR and EPR PDOs are grouped by current
+included, gap slots not) and the identity state. Then PD (the SPR fixed offers), EPR, PPS and AVS, always in that order, each keyed by
+its kind badge (5.18); a kind with no PDO is a dim `none` under a grey badge (EPR on an EPR-capable charger whose list was not read
+shows the survey word). PD and EPR PDOs are grouped by current
 (`5/9/15V 3A`, one current per row, a row never ends in another group's current); PPS and AVS take a row per APDO; an AVS range
 is rated in watts (`15-28V 140W`, `kWatt`). The row's tail run is drawn from the head's origin with a native pixel offset
 (`kit::TextRun::dx`): the landscape map stretches run origins, not glyphs, so a tail placed by its own origin drifted right.
