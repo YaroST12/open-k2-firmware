@@ -798,6 +798,52 @@ int main() {
         ts = 1000;
         open_link(nu, ts, "link_compat_none");
         pd::set_fake(0);
+
+        // The cable-limited charger (Link "Read as EPR cable"): a Baseus 140 W on the bare top plug offers 3 A only, PDO1 EPR bit,
+        // SCEDB PDP 100/140 W: the CABLE 3A pill and the best real offer as hero; the worst chip row with the PD limit armed; a spoof
+        // presented that the charger still holds at 3 A; the read that worked (20 V 5 A, PPS 5 A, EPR 28 V and AVS); the Actions
+        // with the read row on top. Frames: link_epr_bare, link_epr_bare_lim, link_epr_kept, link_epr_read, link_epr_actions.
+        const auto baseus = [&](bool five) {
+            fixture();
+            const uint16_t a = five ? 5000 : 3000;
+            const pd::Pdo bp[6] = {fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, a), pps(5000, 11000, a), pps(5000, 21000, a)};
+            for (int i = 0; i < 6; i++) g_stub.caps.pdos[i] = bp[i];
+            g_stub.caps.pdos[0].raw = fxw(5000, 3000) | 1u << 23;   // EPR capable
+            g_stub.caps.num_pdos = 6;
+            g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.pdp_w = 100; g_stub.ext.caps_ext.epr_pdp_w = 140;
+            g_stub.contract.pos = 4; g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = a;
+            g_stub.pm.vbus_mv = 20010; g_stub.pm.current_ma = 40; g_stub.pm.power_mw = 800;   // the K2 alone: its own contract, no load
+            g_stub.sink.state = pd::SinkState::Ready;
+            g_stub.caps_this_attach = true;
+            g_stub.em = {};
+        };
+        baseus(false);
+        static Ui eb;
+        ts = 1000;
+        open_link(eb, ts, "link_epr_bare");
+        baseus(false);
+        g_stub.lim.state = pd::LimState::Armed; g_stub.lim.limit_mw = 27000; g_stub.lim.cfg = pd::lim_config_watts(27000);
+        static Ui el;
+        ts = 1000;
+        open_link(el, ts, "link_epr_bare_lim");
+        g_stub.lim = {};
+        baseus(false);
+        emk_spoof::arm(emrec::builtin_cable(1), {});
+        static Ui ek;
+        ts = 1000;
+        open_link(ek, ts, "link_epr_kept");
+        ek.open_place_actions(bench::Place::Charger, ts += 100);
+        render(ek, ts, "link_epr_actions");
+        emk_spoof::disarm();
+        baseus(true);
+        // The EPR list repeats the SPR offers in positions 1..7 (padded), the EPR ones from 8 (the raw words: pdo_at decodes them).
+        g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 9;
+        for (int i = 0; i < 6; i++) g_stub.epr_info_caps.pdos[i] = g_stub.caps.pdos[i];
+        g_stub.epr_info_caps.pdos[7].raw = fxw(28000, 5000);
+        g_stub.epr_info_caps.pdos[8].raw = 3u << 30 | 1u << 28 | (280u << 17) | (150u << 8) | 140u;
+        static Ui er;
+        ts = 1000;
+        open_link(er, ts, "link_epr_read");
         fixture();
         g_stub.session = ++sess;
     }

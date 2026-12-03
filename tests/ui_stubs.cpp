@@ -424,7 +424,7 @@ bool begin_reattach(ctcable::Choice cable) {
     return g_stub.rdc_begin_ok;
 }
 void end_reattach() { g_stub.rdc_ends++; }
-bool begin_rescan() { g_stub.rdc_rescan_begins++; return g_stub.rdc_rescan_ok; }
+bool begin_rescan(ctcable::Choice) { g_stub.rdc_rescan_begins++; return g_stub.rdc_rescan_ok; }
 bool rescan_landing() { return g_stub.rdc_rescan_landing; }
 }  // namespace rdcomeback
 #endif
@@ -446,6 +446,7 @@ Result request() {
 }
 void poll() {}
 bool active() { return false; }
+bool present(ctcable::Choice c) { g_stub.rescan_presents++; g_stub.rescan_present_cable = c; return g_stub.rescan_present_ok; }
 }  // namespace rescan
 
 namespace survey {
@@ -1184,7 +1185,7 @@ bool set(Setting s) {
 }  // namespace k2::usbcfg
 
 namespace k2::eekeep {   // the settings EEPROM's spoof slot: nothing kept on the host
-void spoof_user_armed(ctcable::Choice) {}
+void spoof_user_armed(ctcable::Choice c) { g_stub.eekeep_armed = c; }
 ctcable::Choice spoof_user() { return {}; }
 void poll(std::uint32_t, bool) {}
 }  // namespace k2::eekeep

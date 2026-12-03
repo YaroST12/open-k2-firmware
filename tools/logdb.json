@@ -869,6 +869,13 @@
   "872": "[UI] fc release %s vbus=%d\n",
   "873": "[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n",
   "874": "[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n",
-  "875": "[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n"
+  "875": "[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n",
+  "876": "[RESCAN] present: Rescan marker with cable %u/%u, opening CC\n",
+  "877": "[LINK] present refused: %s\n",
+  "878": "[LINK] present: identity %u/%u + Ra, Rd off %u ms (VBUS %d mV)\n",
+  "879": "[LINK] present: stopped, inline\n",
+  "880": "[LINK] present: Rd back, re-read %s (VBUS %d mV)\n",
+  "881": "[LINK] present: cable %s, contract %d, Ra off\n",
+  "882": "[LINK] present: done, asked %d, limited %d\n"
  }
 }

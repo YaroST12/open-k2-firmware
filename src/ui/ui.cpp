@@ -8,6 +8,9 @@
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/eekeep.hpp"
+#include "k2/core/rd_comeback.hpp"
+#include "k2/core/rd_intent.hpp"
 #include "k2/core/rescan.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/survey.hpp"
@@ -16,6 +19,8 @@
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
+#include "k2/pd/emk_ra.hpp"
+#include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_emarker_plan.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -413,7 +418,9 @@ bool Ui::port_owner_busy() const {
 
 pd::SvWhy Ui::auto_read_block(bool asked) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
-    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || fusb302::ra_active())
+    // The Ra up (a tool's, or a presented read's until its survey): the source may be talking to the cable, and the read is not ours.
+    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || fusb302::ra_active() ||
+        present_.ra_phase())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
 }
@@ -1457,7 +1464,11 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     }
     switch (a) {
     case Action::PdRescan: {
-        const bool ok = wake_source();
+        // A spoof armed: a Get_Source_Cap would keep the list of the cable the charger read at its attach; present the identity.
+        ctx_.cables.sync();
+        const PresentResult pr = ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms) : PresentResult::Refused;
+        if (pr == PresentResult::Busy) return false;
+        const bool ok = pr == PresentResult::Started || pr == PresentResult::Comeback || wake_source();
         if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
         if (!ok) return false;
         break;
@@ -1815,8 +1826,90 @@ bool Ui::land_rescanned(uint32_t now_ms) {
     ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
     ConnectionPage &conn = top_as<ConnectionPage>();
     conn.say(K2_P("Rescanned (rebooted)"), now_ms);
+    // A presented read's comeback (rescan::present): the boot armed the identity and the Ra, the charger has read the cable.
+    if (rdcomeback::found().cable.kind != ctcable::Kind::Off && fusb302::ra_active()) {
+        present_req0_ = 0;
+        present_.begin_wait(now_ms);
+    }
     pump_paint(now_ms);
     return true;
+}
+
+Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
+    if (link_reset_inline() || link_.inline_mode() || ctx_.inline_mode) return PresentResult::Inline;   // inline never transmits
+    if (ports_busy() || port_owner_busy() || present_.active() || survey::running() || fusb302::reread_status().state == pd::RereadState::Running)
+        return PresentResult::Busy;
+    ctcable::Facts f{};
+    char name[emlib::kNameMax + 1] = {};
+    // A K2 the charger powers dies in the gap: the bridged Refresh carries the identity through its comeback boot.
+    if (fusb302::pin_rd() != 0 && !usb::configured()) {
+        if (ctx_.cables.arm(c, f, name) != CableIdentityList::ArmErr::Ok) return PresentResult::Refused;
+        eekeep::spoof_user_armed(c);
+        return rescan::present(c) ? PresentResult::Comeback : PresentResult::Refused;
+    }
+    bool already = false, ra_ok = false;
+    if (ctx_.cables.present(c, f, name, already, ra_ok) != CableIdentityList::ArmErr::Ok || !ra_ok) {
+        K2LOG("[LINK] present refused: %s\n", ra_ok ? K2_P("identity") : emkra::refuse_name(fusb302::ra_refusal()));
+        return PresentResult::Refused;
+    }
+    eekeep::spoof_user_armed(c);
+    fusb302::rd_gap_begin(pd::kRdOffGapMs);   // the Ra already detached the attach; the CC path opens so the source sees a real one
+    present_.begin_gap(now_ms);
+    K2LOG("[LINK] present: identity %u/%u + Ra, Rd off %u ms (VBUS %d mV)\n", unsigned(c.kind), unsigned(c.seq), unsigned(pd::kRdOffGapMs),
+          int(ctx_.vbus_fast_mv));
+    return PresentResult::Started;
+}
+
+void Ui::present_say(const char *text, uint32_t now_ms) {
+    if (menu() == Menu::Connection) top_as<ConnectionPage>().say(text, now_ms);
+}
+
+void Ui::present_poll(uint32_t now_ms) {
+    if (link_.inline_mode() || fusb302::inline_mode()) {   // a load came along: nothing more goes out, the Ra goes
+        if (present_.gap()) fusb302::rd_gap_end();
+        present_.cancel();
+        fusb302::ra_set(false);
+        fusb302::set_force_line(0);
+        K2LOG("[LINK] present: stopped, inline\n");
+        present_say(K2_P("Read stopped. Load on"), now_ms);
+        return;
+    }
+    pd::PresentRead::In in;
+    in.now = now_ms;
+    in.ready = fusb302::sink_status().state == pd::SinkState::Ready && fusb302::caps().valid && fusb302::caps_this_attach();
+    in.reread_running = fusb302::reread_status().state == pd::RereadState::Running;
+    in.survey_running = survey::running();
+    switch (present_.step(in)) {
+    case pd::PresentRead::Act::None: break;
+    case pd::PresentRead::Act::RdBack: {
+        fusb302::rd_gap_end();
+        present_req0_ = emk_spoof::requests();
+        const bool ok = fusb302::reread_start(pd::kRereadDefault);   // the attach, Rd on CC2 under the Ra (as `pd attach` with the Ra mode)
+        K2LOG("[LINK] present: Rd back, re-read %s (VBUS %d mV)\n", ok ? K2_P("started") : K2_P("refused"), int(ctx_.vbus_fast_mv));
+        break;
+    }
+    case pd::PresentRead::Act::Release:
+        present_asked_ = emk_spoof::requests() > present_req0_;
+        // The cable is read (or never will be on this attach): the Ra and the forced line go (a forced CC2 left behind keeps a
+        // charger replugged the other way round from attaching); the spoof stays armed, the user's pick.
+        fusb302::ra_set(false);
+        fusb302::set_force_line(0);
+        K2LOG("[LINK] present: cable %s, contract %d, Ra off\n", present_asked_ ? K2_P("asked") : K2_P("not asked"), int(in.ready));
+        if (in.ready) (void)rescan_source();   // the Refresh survey on the new contract: caps, wire fields, EPR list
+        break;
+    case pd::PresentRead::Act::Done: {
+        const pd::SourceCaps &c = fusb302::caps();
+        const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
+        const bool limited = rdintent::link_cable_limited(c, ce.valid ? std::max<uint32_t>(ce.pdp_w, ce.epr_pdp_w) : 0u);
+        const char *msg = !c.valid || !in.ready ? K2_P("No contract. Retry")
+                        : !present_asked_      ? K2_P("Cable not asked")
+                        : limited              ? K2_P("Charger kept 3A")
+                                               : K2_P("EPR cable read");
+        K2LOG("[LINK] present: done, asked %d, limited %d\n", int(present_asked_), int(limited));
+        present_say(msg, now_ms);
+        break;
+    }
+    }
 }
 
 ChargerTestSession::RemoteStart Ui::charger_test_start(bool all_tests, uint32_t now_ms) {

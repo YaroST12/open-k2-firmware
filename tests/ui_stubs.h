@@ -121,6 +121,8 @@ struct StubState {
     bool rd_run = false, vbus_on_rd = false, pm_after_rd = false;
     bool reread_hold = false;                // fusb302::reread_own_hold(): a finished re-read's own leftover PDO 1 hold
     int reread_starts = 0; bool reread_start_ok = true;
+    k2::ctcable::Choice eekeep_armed{};   // eekeep::spoof_user_armed (the remembered Spoof-page pick)
+    int rescan_presents = 0; bool rescan_present_ok = true; k2::ctcable::Choice rescan_present_cable{};   // rescan::present (a presented read's comeback)
     k2::pd::RereadStatus reread_st{};   // fusb302::reread_status(): Idle by default (a VID read before START ends on the next tick)   // fusb302::reread_start(): the Rd-presenting wake (asks counted, refusal settable)
     int reread_take_overs = 0;               // fusb302::reread_take_over(): a tool (PD Stress, twin run) took the re-read's attach over
     std::uint8_t idle_wake_hold = 0;         // fusb302::idle_wake_line(): the Wake sleeping port's Rd hold

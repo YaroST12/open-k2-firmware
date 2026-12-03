@@ -56,6 +56,7 @@
 
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_passive.hpp"
+#include "k2/pd/present_read.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/ui/orientation.hpp"
 
@@ -258,6 +259,12 @@ public:
     LinkResetResult link_reset(bool confirmed, uint32_t now_ms, bool allow_bus_powered = false, bool inline_known = false);
     // The comeback of a bridged Refresh (core/rescan.cpp): Connection on its Source tab, saying "Rescanned (rebooted)".
     bool land_rescanned(uint32_t now_ms);
+    // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
+    // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
+    // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
+    enum class PresentResult : uint8_t { Started, Comeback, Inline, Busy, Refused };
+    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms);
+    bool present_active() const { return present_.active(); }
     // Submenus: a small stack (depth 3: Tools > Connection > Saved cables > Share). While one is open it gets every event,
     // the global paging is off and a short BACK pops it. push_menu fails when the stack is full.
     bool push_menu(Menu m, uint32_t now_ms);
@@ -704,6 +711,11 @@ private:
     bool rotation_notice_drawn_ K2_BSS_INIT(false);
     pd::HrRecovery hr_recover_;   // link_reset's sink Hard Reset: a source that stays dark is woken once (hr_recover_poll)
     void hr_recover_poll(uint32_t now_ms);
+    pd::PresentRead present_;     // present_cable's re-attach and survey
+    uint32_t present_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Rd came back
+    bool present_asked_ K2_BSS_INIT(false);
+    void present_poll(uint32_t now_ms);
+    void present_say(const char *text, uint32_t now_ms);
     void lim_refused_poll();   // a give-up for a refusing charger: the off path hands the sink the real list
     int8_t conn_lock_ = -1;   // open_connection / open_place -> build_menu: the place tab (Charger / Cable / Device)
     bool conn_actions_next_ K2_BSS_INIT(false);   // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page

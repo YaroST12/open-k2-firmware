@@ -1494,6 +1494,69 @@ static void settle(Ui &ui, uint32_t &t) {
     while (ui.painting()) ui.tick(t += 2);
 }
 
+// Link "Read as EPR cable" on a host-powered K2: the identity and the Ra, the Rd-off gap with the path open, the re-read's attach,
+// then the Ra and the forced line go and the Refresh survey reads the new contract; the toast says what the charger did.
+static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const char *want) {
+    attach_charger(ui, t);
+    g_stub.sink.state = pd::SinkState::Ready;
+    g_stub.caps_this_attach = true;
+    if (epr_bit) g_stub.caps.pdos[0].raw = 0x0A01912Cu | (1u << 23);
+    ui.open_connection(conn::Tab::Source, false, t);
+    settle(ui, t);
+    const int gaps = g_stub.gap_begins, ends = g_stub.gap_ends, rr = g_stub.reread_starts, req = g_stub.rescan_requests;
+    CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Started));
+    CHECK(emk_spoof::active());
+    CHECK(g_stub.ra_on);
+    CHECK_EQ(g_stub.gap_begins, gaps + 1);
+    CHECK_EQ(int(g_stub.eekeep_armed.kind), int(ctcable::Kind::Builtin));   // remembered like a Spoof-page pick
+    CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
+    CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Busy));
+    const uint32_t t0 = t;
+    while (t - t0 < pd::kRdOffGapMs - 100) ui.tick(t += 100);
+    CHECK_EQ(g_stub.gap_ends, ends);
+    ui.tick(t += 200);
+    CHECK_EQ(g_stub.gap_ends, ends + 1);
+    CHECK_EQ(g_stub.reread_starts, rr + 1);
+    if (asked) g_stub.spoof_requests++;   // the charger's SOP' Discover Identity at its fresh attach
+    for (int i = 0; i < 12; i++) ui.tick(t += 100);   // the contract settles
+    CHECK(!g_stub.ra_on);
+    CHECK_EQ(g_stub.rescan_requests, req + 1);        // the Refresh survey
+    CHECK(emk_spoof::active());                       // the identity stays armed
+    settle(ui, t);
+    CHECK(!ui.present_active());
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), want);
+    emk_spoof::disarm();
+}
+
+static void test_present_read() {
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "EPR cable read"); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, true, "Charger kept 3A"); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, false, false, "Cable not asked"); }
+    {   // inline: nothing armed, nothing sent
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        attach_charger(ui, t);   // VBUS up, no K2 contract: a sink behind the K2
+        const int gaps = g_stub.gap_begins;
+        CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Inline));
+        CHECK(!g_stub.ra_on);
+        CHECK_EQ(g_stub.gap_begins, gaps);
+    }
+    {   // a K2 the charger powers: the bridged Refresh carries the identity
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        attach_charger(ui, t);
+        g_stub.sink.state = pd::SinkState::Ready;
+        g_stub.self_powered = true;
+        g_stub.usb_configured = false;
+        const int gaps = g_stub.gap_begins;
+        CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Comeback));
+        CHECK_EQ(g_stub.rescan_presents, 1);
+        CHECK_EQ(int(g_stub.rescan_present_cable.seq), 1);
+        CHECK_EQ(g_stub.gap_begins, gaps);
+        emk_spoof::disarm();
+    }
+}
+
 // Opening the place pages never asks the charger anything: only Refresh does.
 static void test_survey_nothing_active_before_refresh() {
     Ui &ui = fresh_ui();
@@ -4855,6 +4918,7 @@ int main() {
         const uint64_t h140 = render_slice(100, 140);
         CHECK(h140 != h105);
     }
+    test_present_read();
     // User spoof armed (without Ra mode) must not block auto_read_block().
     {
         Ui &ui = fresh_ui();

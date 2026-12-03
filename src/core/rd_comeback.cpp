@@ -197,7 +197,7 @@ void poll() {
 void set_run_cable(ctcable::Choice cable) { g_run_cable = cable; }
 
 void drop_identity() {
-    if (!g_spoof) return;
+    if (!g_spoof || g_found.kind == IntentKind::Rescan) return;   // a presented read's identity: the Link's read drops the Ra (Ui::present_poll)
     emk_spoof::disarm();
     g_spoof = false;
     fusb302::ra_set(false);
@@ -217,10 +217,10 @@ void end_reattach() {
     g_dirty = false;
 }
 
-bool begin_rescan() {
+bool begin_rescan(ctcable::Choice cable) {
     const std::uint8_t pin = fusb302::pin_rd();
     if (pin != 1 && pin != 2) return false;
-    const Intent in{IntentKind::Rescan, pin, {}};
+    const Intent in{IntentKind::Rescan, pin, ctcable::canonical(cable)};
     if (!save_marker(in)) return false;
     return rdintent::load(fs::instance()) == in;
 }
