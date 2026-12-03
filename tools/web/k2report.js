@@ -240,7 +240,7 @@ var K2Report = (function () {
     out += g2(n, left, facts);
     if (d.caps_change) out += capsChange(d.caps_change, n);
     groups.forEach(function (gr) {
-      out += sec(gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
+      out += sec(gr.g === "Fixed steps" ? { html: K.kindBadgeHtml("pd") + " steps" } : gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
         return ckRow(c, n, c.key === focus ? ckOpen(c, n, qr ? undefined : o.curve) : undefined);
       }).join(""));
     });

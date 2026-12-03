@@ -488,8 +488,9 @@ var K2Kit = (function () {
     });
     return out + "</div>";
   }
+  // left: text, or {html} for kit markup (a kind badge).
   function sectionHeadHtml(left, right) {
-    return '<div class="k-shd"><span>' + esc(left) + '</span><span class="k-shd-r">' + esc(right || "") + "</span></div>";
+    return '<div class="k-shd"><span>' + (left && left.html !== undefined ? left.html : esc(left)) + '</span><span class="k-shd-r">' + esc(right || "") + "</span></div>";
   }
   function bandHtml(tone, text) { return '<div class="k-band k-band-' + tone + '" role="status">' + esc(text) + "</div>"; }
   // A page that exists on the K2 but not here yet.
@@ -743,15 +744,15 @@ var K2Kit = (function () {
   function offerRows(pdos, pos) {
     return (pdos || []).map(function (p, i) { var k = pdoKind(p.pos ? p : Object.assign({ pos: i + 1 }, p)); return { label: k ? pdoBody(p) : pdoLabel(p), kind: k, tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
   }
-  // The Charger tab's offer groups as the K2 lays them (include/k2/ui/offer_rows.hpp): SPR, EPR, PPS, AVS, in that order, a fixed
+  // The Charger tab's offer groups as the K2 lays them (include/k2/ui/offer_rows.hpp): PD (SPR fixed), EPR, PPS, AVS, in that order, a fixed
   // PDO is EPR from position 8 (or above 20 V), an empty group reads a dim "none" (EPR: o.eprWord, why the EPR list was not
   // read). The contract's PDO is marked live (outline and dot), never a verdict. Variable and battery PDOs have no group.
-  var EPR_POS = 8, GROUP_KIND = { SPR: "pd", EPR: "epr", PPS: "pps", AVS: "avs" };
+  var EPR_POS = 8, GROUP_KIND = { PD: "pd", EPR: "epr", PPS: "pps", AVS: "avs" };
   function offerGridLines(pdos, pos, o) {
-    var groups = [["SPR", 5], ["EPR", 5], ["PPS", 3], ["AVS", 3]], by = { SPR: [], EPR: [], PPS: [], AVS: [] }, out = [];
+    var groups = [["PD", 5], ["EPR", 5], ["PPS", 3], ["AVS", 3]], by = { PD: [], EPR: [], PPS: [], AVS: [] }, out = [];
     (pdos || []).forEach(function (p, i) {
       var at = p.pos || i + 1;
-      var k = p.type === "fixed" ? (at >= EPR_POS || isEprPdo(p) ? "EPR" : "SPR") : p.type === "pps" ? "PPS" : p.type === "avs" ? "AVS" : "";
+      var k = p.type === "fixed" ? (at >= EPR_POS || isEprPdo(p) ? "EPR" : "PD") : p.type === "pps" ? "PPS" : p.type === "avs" ? "AVS" : "";
       if (k) by[k].push({ p: p, pos: at });
     });
     groups.forEach(function (g) {

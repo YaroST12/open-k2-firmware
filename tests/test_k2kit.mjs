@@ -573,6 +573,10 @@ test("offer-kind badges: the K2's kinds and colours, black text, a dim off look;
   for (const [k, c] of [["pd", "#d9c800"], ["pps", "#19c7d6"], ["avs", "#b47cff"], ["epr", "#ff6f8f"]]) assert.match(css, new RegExp("--k-kind-" + k + ": " + c + ";"));
   assert.match(css, /--k-kind-ink: #000000;/);
 });
+test("a section head takes kit markup: a kind badge", () => {
+  assert.match(K.sectionHeadHtml({ html: K.kindBadgeHtml("pd") + " steps" }, "1 pass"), /<span><b class="k-kb k-kb-pd">PD<\/b> steps<\/span>/);
+  assert.match(K.sectionHeadHtml("<x>", ""), /&lt;x&gt;/, "text stays escaped");
+});
 test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
   assert.equal(K.pdo1Bit(PD8, 27), true);
   assert.equal(K.pdo1Bit([PD8[1]], 27), false);
@@ -719,14 +723,14 @@ test("twins: the K2's Details rows and grid, plus Position, SVID numbers and Mod
   assert.equal(K.twinNote(null), "no charger to predict from");
 });
 
-test("offerGridLines: the K2's SPR / EPR / PPS / AVS groups by position, a dim none per empty group, the contract marked live", () => {
+test("offerGridLines: the K2's PD / EPR / PPS / AVS groups by position, a dim none per empty group, the contract marked live", () => {
   const pdos = [
     { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000 },
     { type: "fixed", min_mv: 9000, max_mv: 9000, max_ma: 3000, max_mw: 27000 },
     { type: "pps", min_mv: 3300, max_mv: 11000, max_ma: 5000, max_mw: 55000 }
   ];
   const lines = K.offerGridLines(pdos, 2);
-  assert.deepEqual(lines.map((l) => l.label), ["SPR", "EPR", "PPS", "AVS"]);
+  assert.deepEqual(lines.map((l) => l.label), ["PD", "EPR", "PPS", "AVS"]);
   assert.deepEqual(lines.map((l) => l.kind + (l.kindOff ? " off" : "")), ["pd", "epr off", "pps", "avs off"], "the group labels are badges, an empty group dim");
   assert.deepEqual(lines[0].cells.map((c) => [c.label, c.current, c.verdict, !!c.live]), [["5V", "3A", "none", false], ["9V", "3A", "none", true]]);
   assert.deepEqual(lines[1].cells.map((c) => [c.label, c.verdict, c.dim]), [["none", "none", true]]);
