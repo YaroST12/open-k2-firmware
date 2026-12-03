@@ -9,12 +9,14 @@
 
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/round.hpp"
+#include "k2/core/scratch.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/ui/home_model.hpp"
 #include "k2/ui/trunc.hpp"
+#include "k2/ui/ui_cable_list.hpp"
 #include "k2/ui/ui.hpp"
 
 namespace k2 {
@@ -252,60 +254,105 @@ void CompatPage::invalidate() {
     sink_w_ = static_cast<uint16_t>(round::mw_to_w(mw));
 }
 
+// The saved ids of the open picker, in list order (cards, saved cables, twins): one listing, no record read.
+[[gnu::noinline]] unsigned CompatPage::list_saved(std::uint16_t (&ids)[kMaxPickIds]) const {
+    if (pick_slot_ == 0) return static_cast<unsigned>(rc::hw::numbers(std::span<uint16_t>(ids, kMaxPickIds)));
+    if (pick_slot_ == 1) return std::min<unsigned>(storage::lib_list(std::span<uint16_t>(ids, kMaxPickIds)), kMaxPickIds);
+    uint8_t tmp[twin::kCapacity]{};
+    const unsigned n = std::min<unsigned>(storage::twin_list(std::span<uint8_t>(tmp)), twin::kCapacity);
+    for (unsigned i = 0; i < n; ++i) ids[i] = tmp[i];
+    return n;
+}
+
 [[gnu::noinline]] void CompatPage::open_picker(std::uint8_t slot) {
     pick_slot_ = slot;
     pick_sel_ = 0;
     pick_n_ = 0;
     u_.pick = PickData{};
 
-    if (slot == 0) {
-        const std::size_t n = rc::hw::numbers(std::span<uint16_t>(u_.pick.ids, kMaxPickIds));
-        pick_n_ = static_cast<uint8_t>(std::min<std::size_t>(n, kMaxPickIds));
-        for (uint8_t i = 0; i < pick_n_; ++i) {
-            if (u_.pick.ids[i] == src_no_) { pick_sel_ = i; break; }
-        }
-    } else if (slot == 1) {
-        const unsigned n = storage::lib_list(std::span<uint16_t>(u_.pick.ids, kMaxPickIds));
-        const std::size_t saved = std::min<std::size_t>(n, kMaxPickIds);
-        pick_n_ = static_cast<uint8_t>(std::min<std::size_t>(3u + saved, 255u));
-        if (cab_seq_ == 0) {
-            pick_sel_ = cab_builtin_;
-        } else {
-            for (std::size_t i = 0; i < saved; ++i) {
-                if (u_.pick.ids[i] == cab_seq_) { pick_sel_ = static_cast<uint8_t>(3u + i); break; }
-            }
-        }
-    } else {
-        uint8_t tmp[twin::kCapacity]{};
-        const unsigned n = storage::twin_list(std::span<uint8_t>(tmp));
-        const std::size_t cnt = std::min<std::size_t>(n, kMaxPickIds);
-        pick_n_ = static_cast<uint8_t>(cnt);
-        for (uint8_t i = 0; i < pick_n_; ++i) {
-            u_.pick.ids[i] = tmp[i];
-            if (tmp[i] == sink_seq_) pick_sel_ = i;
-        }
-    }
+    uint16_t ids[kMaxPickIds];
+    const unsigned n = list_saved(ids);
+    const unsigned base = slot == 1 ? 3u : 0u;   // the cable list opens with the three built-ins
+    pick_n_ = static_cast<uint8_t>(std::min(base + n, 254u));
+    const uint16_t cur = slot == 0 ? src_no_ : slot == 1 ? cab_seq_ : sink_seq_;
+    if (slot == 1 && cab_seq_ == 0) pick_sel_ = cab_builtin_;
+    else if (cur != 0)
+        for (unsigned i = 0; base + i < pick_n_; ++i)
+            if (ids[i] == cur) { pick_sel_ = static_cast<uint8_t>(base + i); break; }
     view_ = View::Pick;
     ctx_.rows.invalidate();
 }
 
+// Reads the saved rows of the window [first, first + kPickSlots) that are not cached yet: one listing and one record per
+// new row. A card read refused while the scratch arena is busy stays empty and is retried on the next tick.
+[[gnu::noinline]] void CompatPage::fill_pick(int first) {
+    static_assert(kPickSlots == kit::kWindowRows, "one cache slot per visible picker row");
+    const int base = pick_slot_ == 1 ? 3 : 0;
+    const int lo = std::max(first, base), end = std::min<int>(first + kPickSlots, pick_n_);
+    bool miss = false;
+    for (int r = lo; r < end; ++r) miss = miss || u_.pick.rows[r % kPickSlots].row != r;
+    if (!miss) return;
+    uint16_t ids[kMaxPickIds];
+    const unsigned n = list_saved(ids);
+    for (int r = lo; r < end; ++r) {
+        PickRow &pr = u_.pick.rows[r % kPickSlots];
+        if (pr.row == r || unsigned(r - base) >= n) continue;
+        const uint16_t id = ids[r - base];
+        uint32_t w = 0;
+        if (pick_slot_ == 0) {
+            if (scratch::held()) continue;
+            rc::Card c{};
+            if (rc::hw::get(id, c)) {
+                format_card_name(c, pr.name, sizeof(pr.name));
+                w = c.id.pdp_w;
+            } else {
+                StrBuf<12> nb;
+                nb.put(K2_P("Card N")).put_u32(id);
+                copy_str(pr.name, sizeof(pr.name), nb.view());
+            }
+            pr.on = id == src_no_;
+        } else if (pick_slot_ == 1) {
+            emlib::Entry ent{};
+            const char *name = kSavedCable;
+            if (storage::lib_get(id, ent)) {
+                const compat::CableSpec sp = compat::cable_from_record(ent.rec);
+                if (ent.name[0]) name = ent.name.data();
+                w = cable_watts(sp.max_mv, sp.max_ma);
+            }
+            copy_str(pr.name, sizeof(pr.name), name);
+            pr.on = id == cab_seq_;
+        } else {
+            twin::Twin t{};
+            const bool have = storage::twin_get(static_cast<uint8_t>(id), t);
+            copy_str(pr.name, sizeof(pr.name), have && t.name[0] ? t.name.data() : kSavedSink);
+            if (have) w = round::mw_to_w(twin::want_mw(t));
+            pr.on = id == sink_seq_;
+        }
+        pr.w = static_cast<uint16_t>(std::min<uint32_t>(w, 0xFFFFu));
+        pr.row = static_cast<uint8_t>(r);
+    }
+}
+
 [[gnu::noinline]] void CompatPage::select_picked(std::uint8_t idx) {
     if (pick_slot_ == 0) {
-        if (pick_n_ == 0 || idx >= pick_n_) { view_ = View::Setup; return; }
-        src_no_ = u_.pick.ids[idx];
+        uint16_t ids[kMaxPickIds];
+        if (idx >= list_saved(ids)) { view_ = View::Setup; return; }
+        src_no_ = ids[idx];
         load_source_meta();
     } else if (pick_slot_ == 1) {
         if (idx < 3) {
             cab_seq_ = 0;
             cab_builtin_ = idx;
         } else {
-            const uint8_t si = static_cast<uint8_t>(idx - 3);
-            if (si < kMaxPickIds) cab_seq_ = u_.pick.ids[si];
+            uint16_t ids[kMaxPickIds];
+            const unsigned si = idx - 3u;
+            if (si < list_saved(ids)) cab_seq_ = ids[si];
         }
         load_cable_meta();
     } else {
-        if (pick_n_ == 0 || idx >= pick_n_) { view_ = View::Setup; return; }
-        sink_seq_ = static_cast<uint8_t>(u_.pick.ids[idx]);
+        uint16_t ids[kMaxPickIds];
+        if (idx >= list_saved(ids)) { view_ = View::Setup; return; }
+        sink_seq_ = static_cast<uint8_t>(ids[idx]);
         load_sink_meta();
     }
 
@@ -470,6 +517,7 @@ void CompatPage::update(std::uint32_t now_ms) {
         const int n = pick_n_ > 0 ? pick_n_ : 1;
         ctx_.rows.set_count(n);
         ctx_.rows.select(pick_n_ > 0 ? pick_sel_ : 0);
+        if (pick_n_ > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, pick_sel_, kPickSlots, pick_n_));
         ctx_.rows.draw(now_ms, ctx_.budget);
         break;
     }
@@ -650,7 +698,6 @@ void CompatPage::update(std::uint32_t now_ms) {
 void CompatPage::pick_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out) {
     auto &self = *static_cast<CompatPage *>(self_ptr);
     auto &pk = self.u_.pick;
-    pk.text[0] = '\0';
     pk.tail[0] = '\0';
     const uint8_t slot = self.pick_slot_;
     if (slot != 1 && self.pick_n_ == 0) {
@@ -661,49 +708,20 @@ void CompatPage::pick_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out)
     uint32_t w = 0;   // the tail: the row's watts, none when unknown
     bool on = false;
     out.data = true;
-    if (slot == 0) {
-        const uint16_t no = pk.ids[index];
-        rc::Card c{};
-        if (rc::hw::get(no, c)) {
-            format_card_name(c, pk.text, sizeof(pk.text));
-            w = c.id.pdp_w;
-        } else {
-            StrBuf<12> nb;
-            nb.put(K2_P("Card N")).put_u32(no);
-            copy_str(pk.text, sizeof(pk.text), nb.view());
-        }
-        on = no == self.src_no_;
-    } else if (slot == 1) {
-        const int si = index - 3;
-        const uint16_t seq = (si >= 0 && si < int(kMaxPickIds)) ? pk.ids[si] : 0;
-        compat::CableSpec sp = compat::builtin_cable(static_cast<compat::BuiltinCable>(index));
-        const char *name = sp.label;
-        emlib::Entry ent{};
-        bool known = si < 0;
-        if (si >= 0) {
-            name = kSavedCable;
-            if (seq != 0 && storage::lib_get(seq, ent)) {
-                sp = compat::cable_from_record(ent.rec);
-                if (ent.name[0]) name = ent.name.data();
-                known = true;
-            }
-        }
-        copy_str(pk.text, sizeof(pk.text), name);
-        if (known) w = cable_watts(sp.max_mv, sp.max_ma);
-        on = si < 0 ? (self.cab_seq_ == 0 && self.cab_builtin_ == index) : (seq != 0 && seq == self.cab_seq_);
-        out.data = si >= 0;
-    } else {
-        const uint8_t seq = static_cast<uint8_t>(pk.ids[index]);
-        twin::Twin t{};
-        const bool have = storage::twin_get(seq, t);
-        copy_str(pk.text, sizeof(pk.text), have && t.name[0] ? t.name.data() : kSavedSink);
-        if (have) w = round::mw_to_w(twin::want_mw(t));
-        on = seq == self.sink_seq_;
+    if (slot == 1 && index < 3) {   // a built-in cable: no flash read
+        const compat::CableSpec sp = compat::builtin_cable(static_cast<compat::BuiltinCable>(index));
+        out.text = sp.label;
+        w = cable_watts(sp.max_mv, sp.max_ma);
+        on = self.cab_seq_ == 0 && self.cab_builtin_ == index;
+        out.data = false;
+    } else if (const PickRow &pr = pk.rows[index % kPickSlots]; pr.row == index) {   // filled by update(); else blank
+        out.text = pr.name;
+        w = pr.w;
+        on = pr.on;
     }
     if (w > 0) put_watts(pk.tail, sizeof(pk.tail), w);
     out.marker = kit::Marker::Radio;
     out.state = on ? 1 : 0;
-    out.text = pk.text;
     out.tail = pk.tail;
 }
 

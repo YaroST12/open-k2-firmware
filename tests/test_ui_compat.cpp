@@ -390,6 +390,70 @@ void test_result_worst_case_strings() {
     CHECK_EQ(result_of(ui, epr140, big_sink, "epr_5a_cable", 2), 0);
 }
 
+// The picker reads a row's name and watts from flash once, in update(), never inside the RowList paint: an idle repaint reads
+// nothing and a key reads at most the row it scrolls in (HW: 8 card decodes per repaint stalled the loop past the long press).
+unsigned picker_reads() { return k2_stub_card_gets + k2_stub_lib_gets + k2_stub_twin_gets; }
+
+void picker_bounded(Ui &ui, uint8_t slot, int n_rows) {
+    CompatPage *cp = ui.compat_page();
+    if (cp->view() != CompatPage::View::Setup) press(ui, Button::Back);
+    while (cp->slot() != slot) press(ui, cp->slot() < slot ? Button::Plus : Button::Minus);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Pick));
+    for (int i = 0; i < n_rows; i++) press(ui, Button::Minus);   // the top row
+    settle(ui);
+    unsigned before = picker_reads();
+    for (int i = 0; i < 10; i++) ui.tick(g_t += 20);
+    CHECK_EQ(int(picker_reads() - before), 0);                     // an idle repaint reads nothing
+    for (int i = 1; i < kit::kWindowRows; i++) {               // the cursor moves inside the window: nothing new to read
+        before = picker_reads();
+        press(ui, Button::Plus);
+        CHECK_EQ(int(picker_reads() - before), 0);
+    }
+    for (int i = kit::kWindowRows; i < n_rows; i++) {          // each step scrolls one row in: at most that row is read
+        before = picker_reads();
+        press(ui, Button::Plus);
+        settle(ui);
+        CHECK_COND(picker_reads() - before <= 1u);
+    }
+    CHECK_EQ(cp->list_state().offset, n_rows - cp->list_state().visible);   // scrolled to the last row
+    rotations(ui, slot == 0 ? "pick_many" : slot == 1 ? "pick_many_cable" : "pick_many_sink");
+    press(ui, Button::Back);
+}
+
+void test_picker_reads_bounded() {
+    g_stub = StubState();
+    stub_cards_reset();
+    stub_twin_reset();
+    Ui &ui = fresh_ui();
+    uint16_t first = 0;
+    for (uint16_t i = 0; i < 12; i++) {
+        char name[16];
+        std::snprintf(name, sizeof name, "Brick %u", unsigned(i));
+        const uint16_t no = save_charger_card(name, 0x291Au, uint16_t(0x3300u + i), uint16_t(30 + 5 * i),
+                                              {0x0A019000u + i, 0x0002D12Cu});
+        if (i == 0) first = no;
+    }
+    std::array<uint32_t, 5> vdos = {0xFF008041u, 0x18002E98u, 0x00000000u, 0x00010000u, 0x11082442u};
+    for (uint16_t i = 0; i < 12; i++) {
+        emlib::Entry e{};
+        e.seq = uint16_t(40 + i);
+        e.rec = emrec::make(vdos, 2);
+        std::snprintf(e.name.data(), e.name.size(), "Cable %u", unsigned(i));
+        g_stub.lib.push_back(e);
+    }
+    for (uint16_t i = 0; i < 11; i++) {
+        char name[16];
+        std::snprintf(name, sizeof name, "Phone %u", unsigned(i));
+        save_sink_twin(name, 0x18D1u, uint16_t(0x4E00u + i), {0x3601912Cu, 0x00064145u});
+    }
+    CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(first), g_t += 50), true);
+    ui.tick(g_t += 20);
+    picker_bounded(ui, 0, 12);
+    picker_bounded(ui, 1, 15);   // three built-ins, then the twelve saved cables
+    picker_bounded(ui, 2, 11);
+}
+
 }  // namespace
 
 int main() {
@@ -399,5 +463,6 @@ int main() {
     test_missing_pd_list_fallback();
     test_library_entry_points_and_rotations();
     test_result_worst_case_strings();
+    test_picker_reads_bounded();
     return test_report("test_ui_compat");
 }

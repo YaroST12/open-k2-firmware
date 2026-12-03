@@ -509,6 +509,7 @@ unsigned lib_list(std::span<std::uint16_t> out) {
     return n;
 }
 bool lib_get(std::uint16_t seq, emlib::Entry& out) {
+    ++k2_stub_lib_gets;
     for (const emlib::Entry& e : g_stub.lib) if (e.seq == seq) { out = e; return true; }
     return false;
 }
@@ -534,6 +535,7 @@ unsigned twin_list(std::span<std::uint8_t> out) {
     return n;
 }
 bool twin_get(std::uint8_t seq, twin::Twin& out) {
+    ++k2_stub_twin_gets;
     for (const auto& p : g_stub.twins) if (p.first == seq) { out = p.second; return true; }
     return false;
 }
@@ -1390,6 +1392,8 @@ Snapshot snapshot() { return g_memstat; }
 bool scrub_storage(std::uint32_t& erased) { erased = g_scrub_erased; return g_scrub_ok; }
 }  // namespace k2::memstat
 unsigned k2_stub_card_gets = 0;
+unsigned k2_stub_lib_gets = 0;
+unsigned k2_stub_twin_gets = 0;
 namespace k2::report_card::hw {
 // The reads follow report_card_hw.cpp: a held scratch arena (a screenshot's strips) reads as no card.
 std::size_t list(std::span<Card> out) { return scratch::held() ? 0 : g_cf->store.list(out); }

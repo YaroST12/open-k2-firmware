@@ -48,7 +48,8 @@ public:
     const compat::Result &result() const { return u_.res.res; }
 
 private:
-    static constexpr std::size_t kMaxPickIds = 100;
+    static constexpr std::size_t kMaxPickIds = emlib::kCapacity;   // the longest saved list (cables; cards 64, twins 12)
+    static constexpr int kPickSlots = 8;                            // kit::kWindowRows: the rows one picker window shows
     static constexpr std::size_t kNameBytes = emlib::kNameMax + 1;   // a saved cable's or twin's whole name
     static constexpr std::size_t kTitleBytes = 32;                 // a card's title (cards_title_text)
 
@@ -58,6 +59,8 @@ private:
     void load_sink_meta();
     void open_picker(std::uint8_t slot);
     void select_picked(std::uint8_t idx);
+    unsigned list_saved(std::uint16_t (&ids)[kMaxPickIds]) const;
+    void fill_pick(int first);
     void evaluate_and_show();
     bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
     std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
@@ -100,9 +103,16 @@ private:
     std::uint32_t view_sig_ = 0;
 
     // Picker IDs and Result rows are mutually exclusive views, so they share one union along with their row_fn backing buffers.
+    // A visible saved row, read once in update() (never in row_fn: the RowList calls it ~10 times per repaint). Slot
+    // row % kPickSlots; row 0xFF = empty.
+    struct PickRow {
+        std::uint8_t row = 0xFF;
+        bool on = false;
+        std::uint16_t w = 0;   // watts, 0 = unknown
+        char name[kTitleBytes]{};
+    };
     struct PickData {
-        std::uint16_t ids[kMaxPickIds]{};
-        char text[kTitleBytes]{};
+        PickRow rows[kPickSlots]{};
         char tail[8]{};
     };
     struct ResData {
@@ -117,6 +127,6 @@ private:
     } u_{};
 };
 
-static_assert(sizeof(CompatPage) <= 480, "CompatPage fits the Connection + Cards + Compat arena budget");
+static_assert(sizeof(CompatPage) <= 496, "CompatPage fits the Connection + Cards + Compat arena budget (ui.hpp checks the chain)");
 
 }  // namespace k2
