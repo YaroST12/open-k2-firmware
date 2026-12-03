@@ -295,16 +295,17 @@
                    letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-det[open] > :not(summary) { margin: 0 12px 10px; }
 .k-g2 > .k-sec:not(.k-span) { align-self: stretch; }
-#c-pd .k-its, #hm-offers .k-its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 1px solid var(--k-rule); }
+#c-pd { --k-rg-max: none; }
+#hm-offers .k-its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#hm-offers .k-it:nth-child(odd) { border-right: 1px solid var(--k-rule); }
 #c-pd-det .k-det, #c-pd-fake .k-det { border: 0; padding: 0; }
 #c-pd-det .k-det > summary, #c-pd-fake .k-det > summary { border-top: 0; }
 #c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
 #rd-offers { padding: 10px 12px 12px; }
 .k-vc.k-vc-sel { outline: 2px solid var(--k-focus); outline-offset: -1px; }
 @container (max-width: 699px) {
-  #c-pd .k-its, #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
-  #c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 0; }
+  #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
+  #hm-offers .k-it:nth-child(odd) { border-right: 0; }
   #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
@@ -5057,6 +5058,29 @@ var K2Kit = (function () {
   function offerRows(pdos, pos) {
     return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === i + 1 ? "solid" : "" }; });
   }
+  function offerGridLines(pdos, pos) {
+    var kinds = [["fixed", "PD", 5], ["pps", "PPS", 3], ["avs", "AVS", 3], ["variable", "Var", 3], ["battery", "Bat", 3]], out = [];
+    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: i + 1 }; });
+    kinds.forEach(function (k) {
+      var n = 0;
+      indexed.forEach(function (item) {
+        var p = item.p;
+        if (p.type !== k[0]) return;
+        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], section: !n && out.length > 0, cells: [] });
+        var lab = p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
+        var cur = p.max_ma ? lvl(p.max_ma) + "A" : pdoWatts(p);
+        var active = pos === item.pos;
+        out[out.length - 1].cells.push({
+          verdict: active ? "pass" : "none",
+          label: lab,
+          current: cur,
+          title: "PDO " + item.pos + ": " + pdoLabel(p) + " (" + pdoWatts(p) + ")" + (active ? " — active contract" : "")
+        });
+        n++;
+      });
+    });
+    return out;
+  }
   // The richest offer, by power: "PPS 3.3-21V 5A 105W".
   function maxOffer(pdos) {
     var best = null;
@@ -5151,7 +5175,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();
@@ -11763,7 +11787,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
       { label: "Source caps", html: or(KK.capsText(p), "none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(KK.eprText(p)) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
-    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? KK.itemRowsHtml(KK.offerRows(p, c && c.pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>'));
+    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos)) + "</div>" : '<div class="k-hint">No source capabilities yet</div>'));
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },

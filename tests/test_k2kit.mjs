@@ -673,3 +673,18 @@ test("twins: the K2's Details rows and grid, plus Position, SVID numbers and Mod
   assert.equal(K.twinNote({ kind: "none" }), "no contract, charger");
   assert.equal(K.twinNote(null), "no charger to predict from");
 });
+
+test("offerGridLines groups PDOs by type with voltage chips, current brackets, and active contract pass", () => {
+  const pdos = [
+    { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000 },
+    { type: "fixed", min_mv: 9000, max_mv: 9000, max_ma: 3000, max_mw: 27000 },
+    { type: "pps", min_mv: 3300, max_mv: 11000, max_ma: 5000, max_mw: 55000 }
+  ];
+  const lines = K.offerGridLines(pdos, 2);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].label, "PD");
+  assert.deepEqual(lines[0].cells.map((c) => [c.label, c.current, c.verdict]), [["5V", "3A", "none"], ["9V", "3A", "pass"]]);
+  assert.equal(lines[1].label, "PPS");
+  assert.equal(lines[1].section, true);
+  assert.deepEqual(lines[1].cells.map((c) => [c.label, c.current, c.verdict]), [["3.3-11V", "5A", "none"]]);
+});

@@ -692,6 +692,29 @@ var K2Kit = (function () {
   function offerRows(pdos, pos) {
     return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === i + 1 ? "solid" : "" }; });
   }
+  function offerGridLines(pdos, pos) {
+    var kinds = [["fixed", "PD", 5], ["pps", "PPS", 3], ["avs", "AVS", 3], ["variable", "Var", 3], ["battery", "Bat", 3]], out = [];
+    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: i + 1 }; });
+    kinds.forEach(function (k) {
+      var n = 0;
+      indexed.forEach(function (item) {
+        var p = item.p;
+        if (p.type !== k[0]) return;
+        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], section: !n && out.length > 0, cells: [] });
+        var lab = p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
+        var cur = p.max_ma ? lvl(p.max_ma) + "A" : pdoWatts(p);
+        var active = pos === item.pos;
+        out[out.length - 1].cells.push({
+          verdict: active ? "pass" : "none",
+          label: lab,
+          current: cur,
+          title: "PDO " + item.pos + ": " + pdoLabel(p) + " (" + pdoWatts(p) + ")" + (active ? " — active contract" : "")
+        });
+        n++;
+      });
+    });
+    return out;
+  }
   // The richest offer, by power: "PPS 3.3-21V 5A 105W".
   function maxOffer(pdos) {
     var best = null;
@@ -786,7 +809,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();
