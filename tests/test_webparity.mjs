@@ -35,7 +35,7 @@ test("Twins: the list with the K2's notes, Details with Position, SVID numbers a
   await page.until('/gets 27 of 45W, charger/.test(document.getElementById("tw-list").textContent)', 4000, "the focused note");
   await page.until('/USB 3.2 Gen2/.test(document.getElementById("tw-det").textContent)', 8000, "the USB text");
   const d = await text("tw-det");
-  for (const w of ["Laptop", "Position3, PD", "Asked15V 3A", "SVIDsDISPLAYPORT INTEL/TB +1", "SVID idsFF01 8087 1234", "ModeFF01 00000C45", "PDO 2 9V 3A", "Cable20V 3A"])
+  for (const w of ["Laptop", "Position3, Fixed", "Asked15V 3A", "SVIDsDISPLAYPORT INTEL/TB +1", "SVID idsFF01 8087 1234", "ModeFF01 00000C45", "PDO 2 9V 3A", "Cable20V 3A"])
     assert.ok(d.includes(w), w + " in " + d);
   assert.match(await page.eval('document.getElementById("tw-det").innerHTML'), /k-rg/, "the sink PDO grid");
   assert.deepEqual([...await page.errors], []);
@@ -119,8 +119,8 @@ test("Twins: rename is one press, delete two, save as twin turns into a confirm 
 test("PD Limit: the overview, the cut steppers, ARM needs two presses and sends the draft; OFF two presses", { skip }, async () => {
   await go("pdlimit");
   await page.until('/Sink asked/.test(document.getElementById("lim-over").textContent)', 6000, "overview");
-  assert.equal(await page.eval('Array.from(document.querySelectorAll("#lim-over .k-kv-k .k-kb")).map(function (e) { return e.textContent; }).join(" ")'), "PD PPS AVS",
-               "the kind rows read as offer-kind badges");
+  assert.equal(await page.eval('document.querySelectorAll("#b-pdlimit .k-kb").length'), 0, "PD Limit names the kinds as text (badges stay in the visual areas)");
+  assert.match(await text("lim-over"), /Fixed.*PPS.*SPR AVS/s);
   assert.match(await text("lim-cut"), /Set a limit first|no cap/);
   assert.equal(await page.eval("document.querySelector('.k-act[data-act=limarm]').disabled"), true, "nothing to arm without a limit");
   for (let i = 0; i < 6; i++) await page.eval("document.querySelector('.k-btn[data-step=\"limw+\"]').click()");

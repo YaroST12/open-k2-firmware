@@ -122,9 +122,10 @@ test("the card report puts the grid and the notes above the steps table", () => 
   const at = (s) => html.indexOf(s);
   assert.ok(at('class="k-rg"') > 0 && at('class="k-rg"') < at(">Steps<"), "grid above the steps table");
   assert.ok(at(">Notes<") > 0 && at("100W 65W") > at(">Notes<"));
-  // the Groups table: PD kinds as badges, a skipped kind grey, the FC protocols as text
+  // the Groups table: PD kinds as badges, a skipped kind grey, the FC protocols as text; the best line: FC protocols as the blue badge
   assert.match(html, /<b class="k-kb k-kb-pd">PD<\/b>/);
-  assert.doesNotMatch(html, /k-kb[^"]*">(QC|AFC|FCP|SCP|VOOC)/, "FC protocols stay text");
+  assert.match(html, /class="k-hint"><span class="k-kt">Best: <b class="k-kb k-kb-fc">QC2<\/b> 12V, <b class="k-kb k-kb-fc">QC3<\/b> 12V/);
+  assert.doesNotMatch(html.replace(/<div class="k-hint">.*?<\/div>/, ""), /k-kb[^"]*">(QC|AFC|FCP|SCP|VOOC)/, "FC protocols stay text outside the best line");
   const none = R.cardReportHtml(card, { tier: "qr" });
   assert.doesNotMatch(none, /class="k-rg"/, "no steps, no grid");
   assert.match(none, />Notes</, "the notes stand without steps");

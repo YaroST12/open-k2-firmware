@@ -200,7 +200,7 @@ var K2Report = (function () {
     var hd = n ? ["APDO pass", "steps", "worst err"] : ["APDO pass", "range", "steps", "in band", "PS_RDY", "worst err", "min move", "status", "fails"].concat(thumbs ? ["curve"] : []);
     var na = function (v, u) { return v === null || v === undefined ? dim("n/a") : esc(v + u); };
     return tbl(n ? "r-psn" : "r-psw" + (thumbs ? " r-pst" : ""), hd, ps.map(function (p, i) {
-      var nm = K.kindTextHtml("APDO " + p.pos + " " + String(p.kind).toUpperCase() + " " + p.step);
+      var nm = esc("APDO " + p.pos + " " + String(p.kind).toUpperCase() + " " + p.step);
       var f = 0;
       Object.keys(p.fails || {}).forEach(function (k) { f += p.fails[k]; });
       if (n) return [nm, esc(p.steps), esc(p.worst_err_mv + " mV")];
@@ -229,7 +229,7 @@ var K2Report = (function () {
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
     var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? K.kindTextHtml(m.families_text) : dim("n/a")]]);
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]]);
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
@@ -240,7 +240,7 @@ var K2Report = (function () {
     out += g2(n, left, facts);
     if (d.caps_change) out += capsChange(d.caps_change, n);
     groups.forEach(function (gr) {
-      out += sec(gr.g === "Fixed steps" ? { html: K.kindBadgeHtml("pd") + " steps" } : gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
+      out += sec(gr.g === "Fixed steps" ? "PD steps" : gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
         return ckRow(c, n, c.key === focus ? ckOpen(c, n, qr ? undefined : o.curve) : undefined);
       }).join(""));
     });
@@ -543,7 +543,7 @@ var K2Report = (function () {
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
     var out = idb(h.title, sub);
     var cab = card.cable || {};
-    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card)) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
+    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
       ["Cable", cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]]);
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],

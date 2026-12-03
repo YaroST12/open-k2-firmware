@@ -158,6 +158,9 @@ test("the Xiaomi unit is one row: the chain outcome, then each unlocked mode by 
   assert.deepEqual(lines([pd, chain("pass", 20), mode("pass", 5000)], { fold: false }), ["PD: 5V/3A:pass", "-- Xiaomi: 55W:pass"]);
   // b) FH22: done, nothing raised: one passed auth chip
   assert.deepEqual(lines([pd, chain("pass", 20)], { fold: false })[1], "-- Xiaomi: auth:pass");
+  const mi = CtGrid.layout([pd, chain("pass", 20)], { fold: false });
+  assert.deepEqual(mi.map((l) => l.fc), [undefined, "MI"], "the Xiaomi vendor row's label is the blue FC badge MI");
+  assert.match(K2Kit.resultGridHtml(mi), /class="k-rg-label"><b class="k-kb k-kb-fc">MI<\/b><\/div>/);
   // c) CUKTECH on a 6 A cable: the 66 W mode tested
   assert.deepEqual(lines([pd, chain("pass", 21), mode("pass", 6000)], { fold: false })[1], "-- Xiaomi: 66W:pass");
   // no SVID, no answer, stalled: one skipped auth chip (the reason stays on the steps page)

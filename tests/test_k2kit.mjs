@@ -553,7 +553,7 @@ test("offers: watts tail, the contract's PDO is the solid square; summaries from
   assert.equal(K.capsText([PD8[0]]), "1 PDO");
   assert.equal(K.capsText([]), null);
 });
-test("offer-kind badges: the K2's kinds and colours, black text, a dim off look; FC protocols stay text", () => {
+test("offer-kind badges: the K2's kinds and colours, black text, a dim off look; FC protocols stay text unless asked", () => {
   assert.deepEqual(PD8.map(K.pdoKind), ["pd", "pd", "pps", "avs", "epr"]);
   assert.deepEqual([{ type: "variable", max_mv: 9000 }, { type: "battery", max_mv: 9000 }].map(K.pdoKind), ["", ""]);
   assert.equal(K.pdoKind({ type: "fixed", max_mv: 20000, pos: 8 }), "epr", "a fixed PDO at position 8+ is EPR");
@@ -565,13 +565,35 @@ test("offer-kind badges: the K2's kinds and colours, black text, a dim off look;
   assert.equal(K.kindTextHtml("EPR AVS 15-28V"), '<span class="k-kt"><b class="k-kb k-kb-avs">AVS</b> 15-28V</span>', "an EPR AVS reads AVS, as the K2's Stack");
   assert.equal(K.kindTextHtml("EPR", true), '<span class="k-kt"><b class="k-kb k-kb-epr k-kb-off">EPR</b></span>', "an unavailable kind: the grey badge");
   assert.equal(K.kindTextHtml("PPS/AVS"), '<span class="k-kt"><b class="k-kb k-kb-pps">PPS</b>/<b class="k-kb k-kb-avs">AVS</b></span>');
-  assert.deepEqual(["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"].map(K.kindTextHtml), ["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"]);
+  assert.deepEqual(["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"].map((s) => K.kindTextHtml(s)), ["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"]);
   assert.equal(K.maxOfferHtml(PD8), '<b class="k-kb k-kb-avs">AVS</b> 15-28V 140W');
   assert.equal(K.capsHtml(PD8), '5 PDO <b class="k-kb k-kb-pps">PPS</b> <b class="k-kb k-kb-avs">AVS</b> <b class="k-kb k-kb-epr">EPR</b>');
   assert.equal(K.offerRows([{ type: "avs", min_mv: 15000, max_mv: 28000, max_mw: 140000 }])[0].kind, "avs", "an EPR AVS row reads AVS, as the K2's Stack");
   const css = readFileSync(new URL("../tools/web/k2kit.css", import.meta.url), "utf8");
   for (const [k, c] of [["pd", "#d9c800"], ["pps", "#19c7d6"], ["avs", "#b47cff"], ["epr", "#ff6f8f"]]) assert.match(css, new RegExp("--k-kind-" + k + ": " + c + ";"));
   assert.match(css, /--k-kind-ink: #000000;/);
+});
+test("FC badge: one blue for the non-PD fast-charge protocols, word inside, only where asked (fc)", () => {
+  assert.equal(K.fcBadgeHtml("QC3.0"), '<b class="k-kb k-kb-fc">QC3</b>');
+  assert.equal(K.fcBadgeHtml("Xiaomi"), '<b class="k-kb k-kb-fc">MI</b>', "the Xiaomi vendor reads MI");
+  assert.equal(K.kindTextHtml("PD3.0  QC3 5V  UFCS 15W", false, true),
+    '<span class="k-kt">PD3.0  <b class="k-kb k-kb-fc">QC3</b> 5V  <b class="k-kb k-kb-fc">UFCS</b> 15W</span>', "a revision stays text");
+  assert.equal(K.kindTextHtml("PPS 21V 3A  Mi 55W  QC3+ 12V", false, true),
+    '<span class="k-kt"><b class="k-kb k-kb-pps">PPS</b> 21V 3A  <b class="k-kb k-kb-fc">MI</b> 55W  <b class="k-kb k-kb-fc">QC3+</b> 12V</span>');
+  assert.equal(K.kindTextHtml("QC3 12V"), "QC3 12V", "without fc an FC word stays text");
+  assert.equal(K.fcTextHtml("AFC FCP"), '<span class="k-kt"><b class="k-kb k-kb-fc">AFC</b> <b class="k-kb k-kb-fc">FCP</b></span>');
+  assert.equal(K.fcTextHtml("QC2.0 9V"), '<span class="k-kt"><b class="k-kb k-kb-fc">QC2</b> 9V</span>');
+  assert.deepEqual(["PD", "PD PE", "DCP 5V", "APPLE 2.4A", "NO QUICK", "Minimum"].map((s) => K.fcTextHtml(s)), ["PD", "PD PE", "DCP 5V", "APPLE 2.4A", "NO QUICK", "Minimum"],
+    "PD, BC and Apple dividers stay text");
+  assert.match(K.resultGridHtml([{ label: "Xiaomi", fc: "MI", cells: [] }]), /class="k-rg-label"><b class="k-kb k-kb-fc">MI<\/b><\/div>/);
+  assert.match(K.sectionHeadHtml("Lines", { html: K.fcTextHtml("QC3.0") }), /class="k-shd-r"><span class="k-kt"><b class="k-kb k-kb-fc">QC3<\/b><\/span>/);
+  const css = readFileSync(new URL("../tools/web/k2kit.css", import.meta.url), "utf8");
+  assert.match(css, /--k-kind-fc: #5b8cff;/); assert.match(css, /\.k-kb-fc \{ background: var\(--k-kind-fc\); \}/);
+});
+test("twins grid: plain labels outside the Sink panel", () => {
+  const p = [0x0001912C, 0xC0DC213C];
+  assert.equal(K.twinGridLines(p)[0].kind, "pd");
+  assert.deepEqual(K.twinGridLines(p, { plain: true }).map((l) => [l.label, l.kind]), [["PD", ""], ["PPS", ""]]);
 });
 test("a section head takes kit markup: a kind badge", () => {
   assert.match(K.sectionHeadHtml({ html: K.kindBadgeHtml("pd") + " steps" }, "1 pass"), /<span><b class="k-kb k-kb-pd">PD<\/b> steps<\/span>/);
