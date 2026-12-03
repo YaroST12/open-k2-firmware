@@ -433,6 +433,38 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
   .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
   .k-kv2 { font-size: 14px; }
 }
+
+/* Busy: one loading indicator for the whole dashboard (k2kit.js busyView). The host carries k-bz + a place; the bar is its ::after,
+   so a repaint of the host's content never restarts the sweep. k-bz-on shows it (250 ms after the request, held 300 ms), k-bz-det
+   fills it to --k-bz-p (what the K2 reports), k-bz-err turns it amber (a stall), k-bz-still and prefers-reduced-motion stop the
+   sweep for static stripes. A top host also shows its data-bz text (n/m, elapsed seconds) at the header's right; k-bz-dim (a re-read
+   over shown data) dims its body. */
+.k-bz { position: relative; }
+.k-bz.k-bz-on::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; z-index: 4; pointer-events: none;
+                       background: linear-gradient(90deg, transparent 0, var(--k-focus) 50%, transparent 100%) no-repeat var(--k-focus-t);
+                       background-size: 40% 100%; animation: k-bz-sweep 1.2s linear infinite; }
+.k-bz-top.k-bz-on::after { top: 0; }
+.k-bz-bot.k-bz-on::after { bottom: 0; }
+.k-bz-fill.k-bz-on::after { top: 0; bottom: 0; height: auto; }
+.k-bz.k-bz-det::after { animation: none; background: linear-gradient(90deg, var(--k-focus) calc(var(--k-bz-p, 0) * 100%), var(--k-focus-t) 0); background-size: 100% 100%; }
+.k-bz.k-bz-err::after { animation: none; background: var(--k-caution); background-size: 100% 100%; }
+.k-bz.k-bz-on.k-bz-still:not(.k-bz-det):not(.k-bz-err)::after { animation: none; background: repeating-linear-gradient(-45deg, var(--k-focus) 0 4px, var(--k-focus-t) 4px 8px); background-size: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .k-bz.k-bz-on:not(.k-bz-det):not(.k-bz-err)::after { animation: none; background: repeating-linear-gradient(-45deg, var(--k-focus) 0 4px, var(--k-focus-t) 4px 8px); background-size: auto; }
+}
+@keyframes k-bz-sweep { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""])::before { content: attr(data-bz); position: absolute; top: 3px; right: 0; z-index: 4; pointer-events: none; padding: 0 12px;
+                       background: var(--k-bg2); color: var(--k-focus); font: 600 12px/27px var(--k-ui-font); white-space: nowrap; }
+.k-bz-top.k-bz-on.k-bz-err[data-bz]:not([data-bz=""])::before { color: var(--k-caution); }
+/* the text takes the header's right-hand place while it shows */
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > .k-shd > :last-child:not(:first-child),
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > * > .k-shd > :last-child:not(:first-child),
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > h2 > .sub, .k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > h2 > .k-sub { visibility: hidden; }
+.card.k-bz-top.k-bz-on[data-bz]:not([data-bz=""])::before { top: 10px; right: 4px; line-height: 22px; background: inherit; }
+.k-bz-top.k-bz-dim:not(.k-bz-err) > :not(.k-shd):not(.k-h):not(h2):not(summary) { opacity: .72; transition: opacity .2s; }
+.k-mast { position: relative; }
+.k-gbar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; pointer-events: none; }
+button.k-bz-bot { position: relative; overflow: hidden; }
 </style>
 <style id="k2report">
 /* SPDX-License-Identifier: GPL-3.0-or-later
@@ -747,6 +779,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <a id="to-flasher" class="k-mi k-ph-hide" href="./" title="Firmware flasher">Flasher</a>
   <span class="k-mb k-conn"><button id="connect" class="primary">Connect</button></span>
   <span class="k-mb k-conn k-ph-hide"><button id="connect-usb" hidden title="Use the WebUSB vendor interface instead of WebHID (firmware built with WebUSB; the only way on Android).">Connect via WebUSB</button></span>
+  <div id="gbar" class="k-gbar" aria-hidden="true"></div>
 </header>
 <div id="strip" class="k-strip k-off" role="status" aria-label="Live readings"></div>
 <div id="banner" role="alert"></div>
@@ -2101,6 +2134,8 @@ var K2Proto = (function () {
     this.onBootloader = null;
     this.pending = null;
     this.queue = Promise.resolve();
+    this.active = 0;          // requests queued or in flight (track); onActivity(active) hears every change (the page's busy bar)
+    this.onActivity = null;
     if (transport.attach) transport.attach(this);        // a transport that answers out of band feeds the link itself
   }
 
@@ -2173,6 +2208,15 @@ var K2Proto = (function () {
     };
     var p = this.queue.then(run);
     this.queue = p.catch(function () {});
+    return this.track(p);
+  };
+
+  // Counts p as K2 work from now until it settles (Link.call does it for every request; a transport's own screenshot path too).
+  Link.prototype.track = function (p) {
+    var self = this;
+    function step(d) { self.active = Math.max(0, self.active + d); if (self.onActivity) self.onActivity(self.active); }
+    step(1);
+    p.then(function () { step(-1); }, function () { step(-1); });
     return p;
   };
 
@@ -2950,7 +2994,7 @@ var K2Proto = (function () {
   };
 
   K2Remote.prototype.screenshot = function () {
-    if (this.link.transport.screenshot) return this.link.transport.screenshot();
+    if (this.link.transport.screenshot) return this.link.track(Promise.resolve(this.link.transport.screenshot()));
     return this.link.call(CMD.SCREENSHOT, [], { handler: screenshotHandler(CMD.SCREENSHOT), busyMs: this.link.screenshotBusyMs });
   };
 
@@ -4448,6 +4492,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
 //   SPEC_FAMILY_NOTES / specFamilyMask / specProgress   the PD Spec Check family boxes, the mask they send, the progress line
 //   savedRows / cardRows / unmatchedView           the saved-cable and charger-card RowLists, the held-back e-marker replies
 //   fmtV / fmtA / fmtW                             voltage, current and power text
+//   busyNew / busyBegin / busyEnd / busyView ...   the one loading indicator: ref-counted, shown after 250 ms, held 300 ms, amber on a stall
 //
 // verdict is one of pending running pass fail none skip stopped partial (the device's Verdict enum), plus unverified (the PD
 // Spec Check's inferred limits: a 1 px amber outline, no fill, and the word in its label). Colour never carries it alone: pass and
@@ -4831,10 +4876,13 @@ var K2Kit = (function () {
   }
   // ActionCell: state idle | armed | busy | disabled. The armed bar is a width the page sets from leftMs on each tick (no CSS
   // animation); the page re-renders on expiry.
+  // a.bar: a busyView; while busy (or stalled) the bar runs inside the bottom edge, the label stays.
   function actionCellHtml(a) {
     var st = a.state || "idle", armed = st === "armed", off = st === "busy" || st === "disabled";
     var tone = a.tone === "primary" ? " k-primary" : a.tone === "danger" ? " k-danger" : "";
-    return '<button type="button" class="k-act' + tone + (armed ? " k-armed" : "") + (st === "busy" ? " k-busy" : "") + '" data-act="' + esc(a.id) + '"' +
+    var bz = a.bar && (st === "busy" || a.bar.err) ? busyAttrs(a.bar, "bot") : null;
+    return '<button type="button" class="k-act' + tone + (armed ? " k-armed" : "") + (st === "busy" ? " k-busy" : "") + (bz ? " " + bz.cls : "") + '" data-act="' + esc(a.id) + '"' +
+      (bz && bz.style ? ' style="' + bz.style + '"' : "") + (st === "busy" ? ' aria-busy="true"' : "") +
       (off ? " disabled" : "") + (armed ? ' aria-pressed="true"' : "") + (a.reason ? ' title="' + esc(a.reason) + '"' : "") + ">" +
       '<span class="k-act-t">' + esc(armed ? (a.armedLabel || "CONFIRM") : a.label) + "</span>" +
       (armed ? '<i class="k-drain" style="width:' + Math.round(100 * Math.min(ARM_MS, Math.max(0, a.leftMs === undefined ? ARM_MS : a.leftMs)) / ARM_MS) + '%"></i>' : "") + "</button>";
@@ -4936,10 +4984,11 @@ var K2Kit = (function () {
 
   // ---- the shared arm state as ActionCells, steppers, the spec picker and the cable lists ------------------------------------------
   // a: {id, label, armedLabel?, reason?}; arm is the one shared {id, at} or null; off is "busy", any other truthy value (disabled) or falsy.
-  function actCell(a, arm, now, off) {
+  // bar: the busyView of the press (optional), drawn while the cell is busy or its work stalled.
+  function actCell(a, arm, now, off, bar) {
     var left = arm && arm.id === a.id ? armLeftMs(arm, now) : 0;
     var st = off ? (off === "busy" ? "busy" : "disabled") : left > 0 ? "armed" : "idle";
-    return actionCellHtml({ id: a.id, label: a.label, armedLabel: a.armedLabel, reason: a.reason, tone: a.tone, state: st, leftMs: left });
+    return actionCellHtml({ id: a.id, label: a.label, armedLabel: a.armedLabel, reason: a.reason, tone: a.tone, state: st, leftMs: left, bar: bar });
   }
   // groups: [{name, value, dec: [{dir, text, off?}], inc: [...]}]; a button carries data-step with its direction.
   function stepperHtml(groups) {
@@ -5222,6 +5271,71 @@ var K2Kit = (function () {
       return '<div class="k-kv-row"><span class="k-kv-k">' + esc(r.label) + '</span><span class="k-kv-v">' + (r.html !== undefined ? r.html : esc(r.value)) + "</span></div>";
     }).join("") + "</div>";
   }
+
+  // ---- Busy: the one loading indicator (a sweeping bar, a filled n/m bar, amber on a stall) ------------------------------------
+  // State {n, t0, on, done, total, text, err}: n is the ref count; the bar shows BUSY_DELAY_MS after the first begin (a fast reply never
+  // flickers it) and, once shown, holds BUSY_MIN_MS. The clock is an argument; the page owns the timers (busyNextMs says when to look).
+  var BUSY_DELAY_MS = 250, BUSY_MIN_MS = 300, BUSY_LONG_MS = 2000;
+  function busyNew() { return { n: 0, t0: 0, on: 0, done: 0, total: 0, text: "", err: "" }; }
+  function busyTick(b, now) {
+    if (b.n && !b.on && now - b.t0 >= BUSY_DELAY_MS) b.on = b.t0 + BUSY_DELAY_MS;
+    if (!b.n && b.on && now - b.on >= BUSY_MIN_MS) b.on = 0;
+    return b;
+  }
+  function busyBegin(b, now, text) {
+    busyTick(b, now);
+    if (!b.n) { b.t0 = now; b.done = b.total = 0; b.text = text || ""; }
+    else if (text) b.text = text;
+    b.n++;
+    return b;
+  }
+  // ok: the work answered, so an earlier stall (err) is over too.
+  function busyEnd(b, now, ok) {
+    if (b.n) b.n--;
+    if (ok && !b.n) b.err = "";
+    return busyTick(b, now);
+  }
+  // What the K2 reports, never a guess: done of total (total 0 = indeterminate) and the words before it.
+  function busyProgress(b, done, total, text) {
+    b.done = Math.max(0, done || 0); b.total = Math.max(0, total || 0);
+    if (text !== undefined) b.text = text;
+    return b;
+  }
+  // The op's own timeout or a lost answer: the bar turns amber with the reason until busyClear (the next user action).
+  function busyFail(b, reason) { b.err = reason || "No answer from the K2"; b.n = 0; return b; }
+  function busyClear(b, now) { b.err = ""; return busyTick(b, now); }
+  function busyShown(b, now) { busyTick(b, now); return !!b.err || b.on > 0; }
+  function busySecs(b, now) { return b.n && now - b.t0 > BUSY_LONG_MS ? Math.floor((now - b.t0) / 1000) : 0; }
+  // Ms until the view next changes (show, hide, the next elapsed second), or -1 when nothing is pending.
+  function busyNextMs(b, now) {
+    busyTick(b, now);
+    if (b.err) return -1;
+    if (b.n && !b.on) return b.t0 + BUSY_DELAY_MS - now;
+    if (!b.n && b.on) return b.on + BUSY_MIN_MS - now;
+    if (b.n) { var el = now - b.t0; return el < BUSY_LONG_MS ? BUSY_LONG_MS + 1 - el : 1000 - el % 1000; }
+    return -1;
+  }
+  // "Reading charger 3/7 . 4 s": the words, the K2's n/m, the elapsed seconds once the work is long.
+  function busyText(b, now) {
+    if (b.err) return b.err;
+    var t = b.text + (b.total ? (b.text ? " " : "") + Math.min(b.done, b.total) + "/" + b.total : ""), s = busySecs(b, now);
+    return s ? t + (t ? " \xb7 " : "") + s + " s" : t;
+  }
+  // The view a host paints: cls toggles the bar (k-bz-on), the fill (k-bz-det with p 0..1), the stall (k-bz-err) and the still
+  // stripes for prefers-reduced-motion (k-bz-still; the CSS media query does the same in a browser).
+  function busyView(b, now, opts) {
+    var on = busyShown(b, now), det = on && !b.err && b.total > 0, cls = [];
+    if (on) cls.push("k-bz-on");
+    if (det) cls.push("k-bz-det");
+    if (on && b.err) cls.push("k-bz-err");
+    if (opts && opts.still) cls.push("k-bz-still");
+    return { shown: on, busy: b.n > 0, cls: cls.join(" "), p: det ? Math.min(1, b.done / b.total) : 0, text: on ? busyText(b, now) : "", err: b.err };
+  }
+  // The classes and inline style a host element carries; place is "top" (a section header), "bot" (inside a button's bottom
+  // edge) or "fill" (the bar is the element: the activity line under the masthead).
+  function busyAttrs(v, place) {
+    return { cls: "k-bz k-bz-" + (place || "top") + (v && v.cls ? " " + v.cls : ""), style: v && v.p ? "--k-bz-p:" + v.p.toFixed(3) : "" };
+  }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
@@ -5239,7 +5353,9 @@ var K2Kit = (function () {
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
-    contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
+    contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,
+    BUSY_DELAY_MS: BUSY_DELAY_MS, BUSY_MIN_MS: BUSY_MIN_MS, BUSY_LONG_MS: BUSY_LONG_MS, busyNew: busyNew, busyBegin: busyBegin, busyEnd: busyEnd,
+    busyProgress: busyProgress, busyFail: busyFail, busyClear: busyClear, busyShown: busyShown, busyNextMs: busyNextMs, busyText: busyText, busyView: busyView, busyAttrs: busyAttrs
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Kit;
@@ -10842,7 +10958,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     K2Term.scroll(TM.buf, text);
     var o = $("term-out"); o.textContent = TM.buf.join("\n"); o.scrollTop = o.scrollHeight;
   }
-  function termBusy(on) { TM.busy = on; $("term-stop").disabled = !on; }
+  function termBusy(on) { TM.busy = on; $("term-stop").disabled = !on; bzOp("term", on, 0, 0, "Running"); }
   function termCancel() { if (TM.busy) { TM.gen++; termBusy(false); termPrint("^C"); } }
   async function termRun(line) {
     termPrint("k2> " + line);
@@ -11004,7 +11120,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   for (var i = 0; i < 8; i++) { var o = el("option", i === 0 ? "0 (clear)" : i + " PDOs"); o.value = String(i); $("fake").appendChild(o); }
   $("fake-go").onclick = function () {
-    guarded("debug pdos", async function () { await S.k2.debugPdos(Number($("fake").value)); S.pdoKey = ""; await refreshPdos(); });
+    btnBusy("fake-go", function () { return guarded("debug pdos", async function () { await S.k2.debugPdos(Number($("fake").value)); S.pdoKey = ""; await refreshPdos(); }); });
   };
 
   // ---- ADC raw -----------------------------------------------------------------------------------------------
@@ -11062,7 +11178,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   $("rp-go").onclick = async function () {
     if (S.rippleBusy || !S.k2) return;
     S.rippleBusy = true; $("rp-go").disabled = true; msg("m-rp", "Capturing...");
-    try { showRipple(await S.k2.ripple(Number($("rp-code").value))); msg("m-rp", "Captured " + new Date().toLocaleTimeString()); }
+    try { showRipple(await btnBusy("rp-go", function () { return S.k2.ripple(Number($("rp-code").value)); }, "c-ripple", "Capturing")); msg("m-rp", "Captured " + new Date().toLocaleTimeString()); }
     catch (e) { msg("m-rp", e instanceof P.RemoteError ? "The firmware refused: " + e.message : "", "bad"); if (!(e instanceof P.RemoteError)) reportError("ripple", e); }
     finally { S.rippleBusy = false; $("rp-go").disabled = !S.k2; }
   };
@@ -11139,11 +11255,133 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     box.innerHTML = html; kitCache[id] = html;
     if (keep) { var n = box.querySelector(keep); if (n && !n.disabled) n.focus(); }
   }
+  // ---- busy: the one loading indicator (K2Kit.busy*): the line under the masthead (any request > 250 ms), the section a read
+  // fills (bar in its header, old data dimmed, "Reading..." in place of an empty table), the pressed button (bar in its bottom
+  // edge until its work or the K2-side run it started ends). Every path ends or resets it; a stall stays amber until the next
+  // user action.
+  var BZ_STILL = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var BZ = { g: K2Kit.busyNew(), act: K2Kit.busyNew(), actId: "", sec: {}, btn: {}, btnSec: {}, seen: {}, empty: {}, timer: 0 };
+  // feed (a refresh, an op the page follows) -> the sections it fills
+  var BZ_SECS = { pdos: ["c-pd", "hm-offers", "c-pd-fake"], cables: ["c-cable", "c-saved", "c-cards"], spoof: ["c-saved"], match: ["sink-info"],
+    ident: ["chg-info", "c-ident"], twins: ["tw-list"], lim: ["lim-over"], bat: ["bat-run"], settings: ["set-list", "k2-info"], set: ["set-det"],
+    sess: ["nb-live"], mem: ["c-memory"], spec: ["c-spec"], bb: ["c-bb"], msg: ["c-pdmsg"], trig: ["c-pdtrig"], fc: ["c-fc", "c-fcdet"],
+    cabler: ["c-cabler"], ct: ["c-chargertest"], adc: ["adc-details"], "op:term": ["c-term"],
+    "op:spec": ["c-spec"], "op:fcscan": ["c-fc"], "op:ct": ["c-ctrun"], "op:ctstart": ["c-ctrun"] };
+  // guarded() labels -> feed; one that is not here (ping, lease, log) shows only on the masthead line
+  var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "spoof": "spoof", "match": "match", "identity": "ident", "twins": "twins",
+    "PD limit": "lim", "battery": "bat", "settings": "settings", "display": "set", "session": "sess", "memory": "mem", "PD Spec": "spec",
+    "black box": "bb", "PD messages": "msg", "PD status": "trig", "fast charge": "fc", "cable resistance": "cabler", "charger test": "ct", "adc raw": "adc" };
+  // a feed's static empty box, which says "Reading..." while its first read is out
+  var BZ_EMPTY = { mem: "mem", ct: "ct-results", bb: "bb-list", pdos: "pdos", adc: "adc-raw" };
+  // ActionCells that stay busy while the K2-side run they started goes on (other cells stay usable: STOP must)
+  var BZ_ACT_OPS = { specstart: "op:spec", fcscan: "op:fcscan" };
+  var BZ_NO_ANSWER = "No answer from the K2";
+  function bzOf(map, k) { return map[k] || (map[k] = K2Kit.busyNew()); }
+  function bzView(b, now) { return K2Kit.busyView(b, now || Date.now(), { still: BZ_STILL }); }
+  function bzReading(key) { return !BZ.seen[key] && !!BZ.sec[key] && BZ.sec[key].n > 0 && K2Kit.busyShown(BZ.sec[key], Date.now()); }
+  function readHint(key, t) { return '<div class="k-hint">' + (bzReading(key) ? "Reading..." : t) + "</div>"; }
+  // dim: a re-read over shown data (fetch feeds only; a followed run or a write never dims its section)
+  function bzApply(el, v, place, dim) {
+    if (!el) return;
+    var on = !!(v && v.shown), a = K2Kit.busyAttrs(v, place);
+    var cls = el.className.split(" ").filter(function (c) { return c && c.indexOf("k-bz") !== 0; }).concat(on ? a.cls.split(" ") : [], on && dim ? ["k-bz-dim"] : []).join(" ");
+    if (el.className !== cls) el.className = cls;
+    if (on && v.p) el.style.setProperty("--k-bz-p", v.p.toFixed(3)); else el.style.removeProperty("--k-bz-p");
+    if (place === "top" && on && v.text) el.setAttribute("data-bz", v.text); else el.removeAttribute("data-bz");
+    if (on && v.busy) el.setAttribute("aria-busy", "true"); else if (place !== "bot") el.removeAttribute("aria-busy");
+  }
+  function bzPaint() {
+    var now = Date.now(), hv = {}, dim = {};
+    function pick(id, v) { var o = hv[id]; if (!o || (v.err && !o.err) || (!o.err && v.shown && (!o.shown || (v.text && !o.text)))) hv[id] = v; }
+    Object.keys(BZ.sec).forEach(function (k) {
+      var v = bzView(BZ.sec[k], now), fetch = k.indexOf("op:") !== 0 && k !== "set";
+      (BZ_SECS[k] || []).forEach(function (id) { pick(id, v); if (fetch && v.shown && !v.err) dim[id] = true; });
+    });
+    Object.keys(BZ.btn).forEach(function (id) { var v = bzView(BZ.btn[id], now); bzApply($(id), v, "bot"); if (BZ.btnSec[id]) pick(BZ.btnSec[id], v); });
+    Object.keys(hv).forEach(function (id) { bzApply($(id), hv[id], "top", dim[id]); });
+    bzApply($("gbar"), bzView(BZ.g, now), "fill");
+    Object.keys(BZ_EMPTY).forEach(function (k) {
+      var el = $(BZ_EMPTY[k]), was = BZ.empty[k];
+      if (bzReading(k) && el.className === "empty" && was === undefined) { BZ.empty[k] = el.textContent; el.textContent = "Reading..."; }
+      else if (was !== undefined && !bzReading(k)) { if (el.className === "empty" && el.textContent === "Reading...") el.textContent = was; delete BZ.empty[k]; }
+    });
+  }
+  // Repaints now and arms one timer for the next change (show, hold end, elapsed second). The kit cells and the footer repaint with
+  // kitPaint while a press, a followed run or a first read is showing.
+  function bzKick(timer) {
+    clearTimeout(BZ.timer); BZ.timer = 0;
+    var now = Date.now(), ms = -1, kit = !!BZ.actId;
+    function at(b) { var m = K2Kit.busyNextMs(b, now); if (m >= 0 && (ms < 0 || m < ms)) ms = m; }
+    at(BZ.g); at(BZ.act);
+    Object.keys(BZ.sec).forEach(function (k) { at(BZ.sec[k]); if (BZ.sec[k].n && (k.indexOf("op:") === 0 || !BZ.seen[k])) kit = true; });
+    Object.keys(BZ.btn).forEach(function (k) { at(BZ.btn[k]); });
+    bzPaint();
+    if (timer && kit) kitPaint();
+    if (ms >= 0) BZ.timer = setTimeout(function () { bzKick(true); }, Math.max(16, ms));
+  }
+  function bzReset() {
+    var keys = function (m) { Object.keys(m).forEach(function (k) { m[k] = K2Kit.busyNew(); }); };
+    BZ.g = K2Kit.busyNew(); BZ.act = K2Kit.busyNew(); BZ.actId = ""; keys(BZ.sec); keys(BZ.btn); BZ.seen = {};
+    bzKick();
+  }
+  // The next user action clears every stall (amber) bar.
+  function bzClearErr() {
+    var now = Date.now(), any = false, one = function (b) { if (b.err) { K2Kit.busyClear(b, now); any = true; } };
+    one(BZ.act); one(BZ.g);
+    Object.keys(BZ.sec).forEach(function (k) { one(BZ.sec[k]); }); Object.keys(BZ.btn).forEach(function (k) { one(BZ.btn[k]); });
+    if (!any) return;
+    if (!BZ.act.n) BZ.actId = "";
+    bzKick(); kitPaint();
+  }
+  ["pointerdown", "keydown"].forEach(function (ty) { document.addEventListener(ty, bzClearErr, true); });
+  // fn's K2 work fills the feed's sections: the bar shows if it takes > 250 ms; a timeout leaves it amber.
+  async function secLoad(key, fn, text) {
+    var b = bzOf(BZ.sec, key), gen = S.gen, ok = false;
+    K2Kit.busyBegin(b, Date.now(), text); bzKick();
+    try { var r = await fn(); ok = true; if (S.gen === gen) BZ.seen[key] = true; return r; }
+    catch (e) { if (S.gen === gen && e instanceof P.RemoteTimeout) K2Kit.busyFail(b, BZ_NO_ANSWER); throw e; }
+    finally { if (S.gen === gen) { K2Kit.busyEnd(b, Date.now(), ok); bzKick(); } }
+  }
+  // A run on the K2 that the page follows by polling: busy while active, with the K2's own done/total and its elapsed seconds.
+  function bzOp(key, active, done, total, text, elapsedS) {
+    var b = bzOf(BZ.sec, "op:" + key), now = Date.now();
+    if (active && !b.n) { K2Kit.busyBegin(b, now, text); if (elapsedS > 0) b.t0 = now - elapsedS * 1000; }
+    else if (!active && b.n) K2Kit.busyEnd(b, now, true);
+    if (active) K2Kit.busyProgress(b, done, total, text);
+    bzKick();
+  }
+  // A plain button that starts K2 work: disabled with the bar in its bottom edge until fn settles; sec also shows it (with text).
+  async function btnBusy(id, fn, sec, text) {
+    var el = $(id), b = bzOf(BZ.btn, id), gen = S.gen, ok = false;
+    if (el.getAttribute("aria-busy") === "true") return;
+    el.disabled = true; el.setAttribute("aria-busy", "true");
+    if (sec) BZ.btnSec[id] = sec;
+    K2Kit.busyBegin(b, Date.now(), text); bzKick();
+    try { var r = await fn(); ok = true; return r; }
+    catch (e) { if (S.gen === gen && e instanceof P.RemoteTimeout) K2Kit.busyFail(b, BZ_NO_ANSWER); throw e; }
+    finally {
+      K2Kit.busyEnd(b, Date.now(), ok); el.removeAttribute("aria-busy");
+      el.disabled = el.classList.contains("needs-link") ? !S.k2 : false;
+      bzKick();
+    }
+  }
+  // The footer names a press that runs long (> 2 s), with its seconds; a quick one shows only its bar.
+  // The PD Spec run (the K2's item n of m, its own elapsed seconds) and the FC scan (no total: indeterminate), from their status.
+  function specOp(st) {
+    var on = !!st && (st.state === "running" || st.state === "waiting" || st.state === "listwarn"), run = on && st.state === "running";
+    bzOp("spec", on, run ? st.item : 0, run ? st.items : 0, run ? st.family : "Waiting for the charger", run ? st.elapsed_s : 0);
+    return on;
+  }
+  function fcOp() { bzOp("fcscan", !!(K.fc && K.fc.scan && K.fc.scan.running), 0, 0, "Scanning"); }
+  function bzActInfo() { return BZ.actId && BZ.act.n && Date.now() - BZ.act.t0 > K2Kit.BUSY_LONG_MS ? bzView(BZ.act).text : ""; }
+
   var ACT_TONES = { request: "primary", specstart: "primary", fctrigger: "primary", learn: "primary", twsave: "primary",
                     hardreset: "danger", resetlink: "danger", svdel: "danger", cddel: "danger", twdel: "danger", reboot: "danger", dfu: "danger" };
   function acell(id, label, extra) {
-    var off = !S.k2 ? "Not connected" : K.busy ? (K.busy === id ? "busy" : "Another action is running") : extra || false;
-    return K2Kit.actCell({ id: id, label: label, tone: ACT_TONES[id], reason: typeof off === "string" && off !== "busy" ? off : "" }, K.arm, Date.now(), off);
+    var ob = BZ_ACT_OPS[id] && BZ.sec[BZ_ACT_OPS[id]], opOn = !!(S.k2 && ob && ob.n);
+    var off = !S.k2 ? "Not connected" : K.busy ? (K.busy === id ? "busy" : "Another action is running") : opOn ? "busy" : extra || false;
+    var bar = BZ.actId === id ? bzView(BZ.act) : opOn ? bzView(ob) : null;
+    return K2Kit.actCell({ id: id, label: label, tone: ACT_TONES[id], reason: typeof off === "string" && off !== "busy" ? off : "" }, K.arm, Date.now(), off, bar);
   }
   function actions() { return '<div class="k-actions">' + Array.prototype.join.call(arguments, "") + "</div>"; }
   function noteHtml(t) { return '<div class="k-note">' + K2Kit.esc(t) + "</div>"; }
@@ -11226,10 +11464,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     fcstop: { arm: false, what: function () { return "release the fast-charge request"; },
       run: async function () { K.fc = await S.k2.fc("reset"); return "Fast-charge request released."; } },
     fcscan: { arm: true, what: function () { return "scan every fast-charge protocol (VBUS moves up to 12 V)"; },
-      run: async function () { K.fc = await S.k2.fc("scan", { confirm: true }); return "Scan started."; } },
+      run: async function () { K.fc = await S.k2.fc("scan", { confirm: true }); fcOp(); return "Scan started."; } },
     specstart: { arm: true, what: function () { return "start a PD Spec (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
       run: async function () {
-        K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false;
+        K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false; specOp(K.spStatus);
         if (K.spStatus.state === "listwarn") return specListGoOn();
         return "Spec check started.";
       } },
@@ -11418,13 +11656,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   async function kitRun(id, confirm) {
     var a = acted(id), gen = S.gen;
     if (!a) return;
-    K.busy = id; K.error = ""; K.info = ""; kitPaint();
+    var w = a.what(), ok = false;
+    K.busy = id; K.error = ""; K.info = ""; BZ.actId = id; K2Kit.busyBegin(BZ.act, Date.now(), w.charAt(0).toUpperCase() + w.slice(1)); kitPaint(); bzKick();
     try {
       var r = await a.run(confirm);
+      ok = true;
       if (S.gen !== gen) return;
       if (typeof r === "string") K.info = r;
     } catch (e) {
       if (S.gen !== gen) return;
+      if (e instanceof P.RemoteTimeout) K2Kit.busyFail(BZ.act, BZ_NO_ANSWER);
       if (e instanceof P.BootloaderDetected) { showDfu(); return; }
       if (!confirm && a.escalate && e instanceof P.RemoteError && e.status === P.STATUS.NEED_CONFIRM) {
         K.arm = { id: id, at: Date.now() };
@@ -11433,8 +11674,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         logAppend("[web] " + a.what() + ": " + (e && e.message || e), true);
       }
     } finally {
-      if (S.gen === gen) K.busy = "";
-      kitPaint();
+      if (S.gen === gen) { K.busy = ""; K2Kit.busyEnd(BZ.act, Date.now(), ok); if (!BZ.act.err) BZ.actId = ""; }
+      kitPaint(); bzKick();
     }
   }
   function kitPress(id) {
@@ -11520,7 +11761,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function pdPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var ps = pdState(), c = K.contract, held = !!(c && c.held), cv = K2Kit.contractView(c), h = "";
-    if (!ps.rows.length) h += noteHtml("No source capabilities yet. Attach asks the source for its list at 5 V.");
+    if (!ps.rows.length) h += noteHtml(!S.pdos && bzReading("pdos") ? "Reading..." : "No source capabilities yet. Attach asks the source for its list at 5 V.");
     else h += listHtml(ps.rows.map(function (r) { return { id: r.id, label: r.label, value: r.value, note: r.note, disabled: r.disabled }; }),
                        { selected: ps.sel, focus: ps.sel, name: "Source PDOs" });
     if (ps.row && K.sp) {
@@ -11638,7 +11879,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function emPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var e = K.em, h;
-    if (!e || !e.valid) h = noteHtml("No e-marker data. Scan cable runs a discovery and needs a cable with an e-marker.");
+    if (!e && bzReading("cables")) h = noteHtml("Reading...");
+    else if (!e || !e.valid) h = noteHtml("No e-marker data. Scan cable runs a discovery and needs a cable with an e-marker.");
     else {
       var d = e.detail, rows = [{ label: "Vendor", value: e.vendor || "-" }, { label: "VID:PID", value: hex(e.vid, 4) + ":" + hex(e.pid, 4) }, { label: "Speed", value: e.speed || "-" },
         { label: "Rating", value: e.max_voltage_v + " V, " + e.max_current_a + " A, " + e.max_power_w + " W" }, { label: "Active cable", value: e.active ? "yes" : "no" },
@@ -11679,7 +11921,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedCard(), none = sel ? false : "Select a card";
     var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
-                           : noteHtml("No charger results yet. A charger test writes one.");
+                           : noteHtml(bzReading("cables") ? "Reading..." : "No charger results yet. A charger test writes one.");
     if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
     return h + actions(acell("cdrename", "RENAME", none), acell("cddel", "DELETE", none));
   }
@@ -11759,7 +12001,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function offersSec(pos) {
     var p = shownPdos();
-    return KK.secHtml("Offers", p.length + " PDOs", p.length ? KK.itemRowsHtml(KK.offerRows(p, pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>');
+    return KK.secHtml("Offers", p.length + " PDOs", p.length ? KK.itemRowsHtml(KK.offerRows(p, pos), { name: "Offers" }) : readHint("pdos", "No source capabilities yet"));
   }
   function winSamples(min) { var t0 = Date.now() - min * 60000; return S.samples.filter(function (s) { return s.t >= t0; }); }
   function trendOf(list, key, min, kind, h, level, minSpan, zero, scale) {
@@ -11885,7 +12127,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
       { label: "Source caps", html: or(KK.capsText(p), "none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
-    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : '<div class="k-hint">No source capabilities yet</div>'));
+    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },
@@ -12010,7 +12252,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         seen = true;
         if (S.gen !== gen || !S.k2) break;
         if (Date.now() >= end) { await S.k2.twinInlineAbort().catch(function (e) { if (!(e instanceof P.RemoteError)) throw e; }); break; }
-        K.twInline = st; kitPaint();
+        K.twInline = st; K2Kit.busyProgress(BZ.act, 0, 0, "Reading the device: " + st.phase + (st.step ? ", " + st.step : "")); kitPaint();
         await sleep(250);
         if (S.gen !== gen || !S.k2) break;
         st = await S.k2.twinInlineStatus();
@@ -12285,14 +12527,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         { label: "PD frames", value: String(dg.pd_rx) }, { label: "Poll gap max", value: dg.poll_gap_max_ms + " ms" },
         { label: "Log sent/drop", value: dg.log_sent + " / " + dg.log_dropped },
         { label: "I2C NACKs", html: dg.i2c ? KK.esc(String(dg.i2c.nacks)) : dimHtml("n/a") },
-        { label: "VCONN fault", html: or(dg.vconn_fault, "n/a") }]) : '<div class="k-hint">Not read yet</div>');
+        { label: "VCONN fault", html: or(dg.vconn_fault, "n/a") }]) : readHint("settings", "Not read yet"));
     }
     if (k === "boot") {
       var bi = K.boot;
       return KK.secHtml("Boot info", "this boot", bi ? KK.kvHtml([
         { label: "Firmware", value: bi.fw }, { label: "Commit", value: bi.git }, { label: "Mode", value: bi.mode },
         { label: "Boot VBUS", html: vHtml(bi.vbus_mv) }, { label: "Reset flags", value: bi.reset_flags === null ? "n/a" : hex(bi.reset_flags, 2) },
-        { label: "Warm boot", value: bi.warm ? "yes" : "no" }, { label: "Booted at", value: bi.t_ms + " ms" }]) : K.bootOk === false ? '<div class="k-hint">This firmware has no boot info read</div>' : '<div class="k-hint">Not read yet</div>');
+        { label: "Warm boot", value: bi.warm ? "yes" : "no" }, { label: "Booted at", value: bi.t_ms + " ms" }]) : K.bootOk === false ? '<div class="k-hint">This firmware has no boot info read</div>' : readHint("settings", "Not read yet"));
     }
     if (k === "poll") return KK.secHtml("Poll rate", "this page", KK.itemRowsHtml(pickRows(POLLS.map(function (n) { return [n, n + " ms"]; }), S.poll, "poll"), { name: "Poll rate" }));
     if (k === "log") return KK.secHtml("Firmware log", "web only", KK.itemRowsHtml(pickRows([[1, "On"], [0, "Off"]], st ? st.log_on ? 1 : 0 : -1, "log"), { name: "Firmware log" }));
@@ -12301,7 +12543,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       return KK.secHtml("Page lease", "dead-man", KK.kvHtml([{ label: "State", html: l ? l.armed ? "armed" : dimHtml("off") : dimHtml("n/a") },
         { label: "Left", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("n/a") }, { label: "Ended", html: or(l && l.ended !== "none" ? l.ended : null, "none") }]));
     }
-    if (!s) return KK.secHtml(cur.label, K.setOk === false ? "not on this firmware" : "not read", K.setOk === false ? noFw : '<div class="k-hint">Not read yet</div>');
+    if (!s) return KK.secHtml(cur.label, K.setOk === false ? "not on this firmware" : "not read", K.setOk === false ? noFw : readHint("settings", "Not read yet"));
     if (k === "home_boxes")
       return setPickHtml("home_box_1", "Home box 1", "top") + setPickHtml("home_box_2", "Home box 2", "middle") + setPickHtml("home_box_3", "Home box 3", "bottom");
     if (k === "usb_link") {
@@ -12331,7 +12573,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // Writes one row; a USB mode that drops this page's transport arms on the first press (the K2 answers NEED_CONFIRM) and
   // saves on the second.
   function setWrite(key, v) {
-    if (!S.k2 || K.busy) return;
+    if (!S.k2 || K.busy || (BZ.sec.set && BZ.sec.set.n)) return;
     var arm = setArmed(), confirm = !!(arm && arm.key === key && arm.v === v), d = setDef(key);
     K.error = ""; K.info = "";
     guarded("settings", async function () {
@@ -12347,7 +12589,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         else { K.setArm = null; K.error = "The K2 refused: " + e.message + "."; }
       }
       kitPaint();
-    });
+    }, undefined, "set");
   }
   function bodySeg(v) {
     var i = v.indexOf(":"), name = v.slice(0, i), val = v.slice(i + 1);
@@ -12371,7 +12613,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
   }
   function setPower(o, done) {
-    if (!S.k2 || K.busy) return;
+    if (!S.k2 || K.busy || (BZ.sec.set && BZ.sec.set.n)) return;
     K.error = ""; K.info = "";
     guarded("display", async function () {
       try { K.power = await S.k2.power(o); K.info = done; }
@@ -12418,7 +12660,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!on) return;
     ps.forEach(function (p) { p(); });
     var a = K.arm && ACTS[K.arm.id];
-    var f = K2Kit.footerState({ connected: !!S.k2, error: K.error, armed: a ? a.what() : "", leftMs: K.arm ? K2Kit.armLeftMs(K.arm, Date.now()) : 0, info: K.info });
+    var f = K2Kit.footerState({ connected: !!S.k2, error: K.error, armed: a ? a.what() : "", leftMs: K.arm ? K2Kit.armLeftMs(K.arm, Date.now()) : 0, info: K.info || bzActInfo() });
     setHtml("k-foot", K2Kit.alertBandHtml(f));
   }
   setInterval(function () {
@@ -12445,6 +12687,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.due.fc = Date.now();
     return guarded("fast charge", async function () {
       K.fc = await S.k2.fc("status");
+      fcOp();
       try { K.vooc = await S.k2.voocMonitor(); } catch (e) { K.vooc = null; }   // an older firmware has no monitor: the rows just stay out
       kitPaint();
     }, true);
@@ -12455,7 +12698,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("PD Spec", async function () {
       var st = K.spStatus = await S.k2.pdSpecStatus();
       if (st.state === "listwarn") logAppend("[web] pd spec: " + await specListGoOn(), true);   // a hold that came after the wait for the caps
-      if (st.state === "running" || st.state === "waiting" || st.state === "listwarn") K.spTry = false;
+      if (specOp(st)) K.spTry = false;
       else if (st.state === "finished" && !K.spTry && st.blob_len > 0) { K.spTry = true; K.spBlob = await S.k2.pdSpecRead(); }
       K2Dash.specTick(S.k2);   // the step curves (needs the capture's step tag; older firmware: none)
       kitPaint();
@@ -12609,7 +12852,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (BBV.meta) { var c = BBV.caps.filter(function (x) { return x.slot === BBV.meta.slot; })[0]; if (!c) { BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; $("bb-json").disabled = true; } }
     }, true);
   }
-  $("bb-refresh").onclick = async function () { await refreshBb(); if (BBV.meta) { var c = BBV.caps.filter(function (x) { return x.slot === BBV.meta.slot; })[0]; if (c) await openBb(c); } };
+  $("bb-refresh").onclick = function () { btnBusy("bb-refresh", bbRefresh); };
+  async function bbRefresh() { await refreshBb(); if (BBV.meta) { var c = BBV.caps.filter(function (x) { return x.slot === BBV.meta.slot; })[0]; if (c) await openBb(c); } };
   $("bb-json").onclick = function () {
     if (!BBV.meta) return;
     var blob = new Blob([P.bbJson(BBV.meta, BBV.events)], { type: "application/json" }), a = el("a");
@@ -12617,7 +12861,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   };
   $("bb-clear").onclick = function () {
-    guarded("black box", async function () { await S.k2.blackboxClearCaptures(); BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; $("bb-json").disabled = true; renderBbList(await S.k2.blackboxCaptures()); });
+    btnBusy("bb-clear", function () { return guarded("black box", async function () { await S.k2.blackboxClearCaptures(); BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; $("bb-json").disabled = true; renderBbList(await S.k2.blackboxCaptures()); }); });
   };
 
   // ---- Charger Test: read-only snapshots; all activation remains in the physical wizard -------------------------
@@ -12714,14 +12958,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (ctLive()) return Promise.resolve();   // the Charger test page reads the status itself, once a second
     return guarded("charger test", function () { return readChargerTest(false); }, true);
   }
-  $("ct-refresh").onclick = function () { guarded("charger test", function () { return readChargerTest(true); }); };
+  $("ct-refresh").onclick = function () { btnBusy("ct-refresh", function () { return guarded("charger test", function () { return readChargerTest(true); }); }); };
   $("ct-json").onclick = function () {
-    guarded("charger test", async function () {
+    btnBusy("ct-json", function () { return guarded("charger test", async function () {
       var r = await readChargerTest(true); if (!r) return;
       var blob = new Blob([JSON.stringify(r, null, 2) + "\n"], { type: "application/json" }), a = el("a");
       a.href = URL.createObjectURL(blob); a.download = "k2-charger-test-run" + r.run_id + ".json";
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-    });
+    }); });
   };
 
   // ---- Charger test page: start a run from here (0x0B START / CANCEL = the K2's own START and BACK), follow it, show the end ----
@@ -12807,7 +13051,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function ctLoadCables() {
     return guarded("saved cables", async function () { var list = await S.k2.emList(); CT.savedLoaded = true; ctCableOptions(list); }, true);
   }
-  $("ctr-cables").onclick = ctLoadCables;
+  $("ctr-cables").onclick = function () { btnBusy("ctr-cables", ctLoadCables); };
   function ctEnter() {
     S.due.ctlive = 0;
     if (S.k2 && !CT.savedLoaded && !$("c-ctrun").hidden) ctLoadCables();
@@ -12856,8 +13100,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   };
   $("ctr-back").onclick = function () { ctPhase("setup"); };
   $("ctr-go").onclick = function () { ctStart(); };
-  $("ctr-cancel").onclick = function () { ctCancel(); };
-  $("ctr-stopk2").onclick = function () { ctCancel(); };
+  $("ctr-cancel").onclick = function () { btnBusy("ctr-cancel", ctCancel); };
+  $("ctr-stopk2").onclick = function () { btnBusy("ctr-stopk2", ctCancel); };
   $("ctr-again").onclick = function () { msg("m-ctr", ""); ctPhase("setup"); };   // the last run's grid stays under the setup form
   // The picked chip: its steps (or, for a chip with none, its words). The grid is redrawn on every step, so the mark is put back
   // from this key; a second click on the picked chip closes it. K2Dash.ctPick only sets.
@@ -12895,7 +13139,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     put("ctr-headline", "Starting: " + t);
     put("ctr-k2", "K2: " + v.stage);
   }
-  async function ctStart() {
+  // The START request and its wait show on the run section until the run starts or is refused.
+  async function ctStart() { if (S.k2 && CT.plan) return secLoad("op:ctstart", ctStartRun, "Starting"); }
+  async function ctStartRun() {
     var ch = CT.plan, k2 = S.k2, gen = S.gen;
     if (!k2 || !ch) return;
     CT.cancelled = false; CT.runId = 0; ctGridClear();
@@ -12978,6 +13224,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       CT.meta = st; if (v) CT.view = v;
       put("ctr-k2", v ? "K2: " + v.stage : st.state);
       var active = CT_ACTIVE.indexOf(st.state) >= 0 || !!(v && v.stage === "running");
+      bzOp("ct", active, st.current, st.total, "Charger test", v ? v.run_elapsed_s : 0);
       if (active && CT.phase !== "running") {   // started on the K2 itself, or this page reloaded mid-run: follow it
         if (CT.phase !== "done") msg("m-ctr", "Following the run on the K2.");
         CT.runId = st.run_id; CT.startedAt = Date.now() - (v ? v.run_elapsed_s * 1000 : 0);
@@ -13164,8 +13411,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var m = e instanceof P.RemoteTimeout ? "timed out" : e.message || String(e);
     logAppend("[web] " + what + ": " + m, true);
   }
-  async function guarded(what, fn, quiet) {
-    try { return await fn(); } catch (e) { if (quiet && !(e instanceof P.BootloaderDetected) && S.k2) return; reportError(what, e); }
+  // key: the busy feed whose sections show this work (default BZ_WHAT[what]; false: the masthead line only).
+  async function guarded(what, fn, quiet, key) {
+    var k = key !== undefined ? key : BZ_WHAT[what];
+    try { return await (k ? secLoad(k, fn) : fn()); } catch (e) { if (quiet && !(e instanceof P.BootloaderDetected) && S.k2) return; reportError(what, e); }
   }
   function showDfu() { banner(DFU_TEXT); setStatus("DFU / bootloader", "bad"); stopSession(); }
   function setEnabled(on) {
@@ -13187,7 +13436,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     drawRipple();
   }
   function stopSession() {
-    S.gen++; S.k2 = null; S.fwText = ""; kitReset(); kitPaint(); paintShell(); routeNote();
+    S.gen++; S.k2 = null; S.fwText = ""; kitReset(); bzReset(); kitPaint(); paintShell(); routeNote();
     if (S.link) S.link.abort(new P.RemoteTimeout("disconnected"));
     S.link = null; setEnabled(false); $("fw").hidden = true;
     var d = S.dev; S.dev = null;
@@ -13212,7 +13461,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       [isDue("lease", EVERY.lease), refreshLease]
     ];
     PROBES.forEach(function (p) { if (p.on && (!p.route || p.route.indexOf(S.route) >= 0)) steps.push([isDue(p.key, p.every), p.refresh]); });
-    steps.push([ctLive() && isDue("ctlive", CT_LIVE_MS), function () { return guarded("charger test", ctTick, true); }]);
+    steps.push([ctLive() && isDue("ctlive", CT_LIVE_MS), function () { return guarded("charger test", ctTick, true, false); }]);
     for (var i = 0; i < steps.length && S.gen === gen; i++) if (steps[i][0]) await steps[i][1]();
   }
   async function pollLoop(gen) {
@@ -13284,6 +13533,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     link.onLog = function (t) { logAppend(t, false); };
     link.onBootloader = function () { if (S.gen === gen) showDfu(); };
     S.link = link; S.k2 = new P.K2Remote(link);
+    link.onActivity = function (n) {   // the masthead line: any request outstanding for more than 250 ms
+      if (S.link !== link) return;
+      var now = Date.now();
+      if (n > 0 && !BZ.g.n) K2Kit.busyBegin(BZ.g, now); else if (!n && BZ.g.n) K2Kit.busyEnd(BZ.g, now, true); else return;
+      bzKick();
+    };
     paintShell();
   }
 

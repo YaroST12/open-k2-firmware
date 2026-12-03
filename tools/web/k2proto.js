@@ -1096,6 +1096,8 @@ var K2Proto = (function () {
     this.onBootloader = null;
     this.pending = null;
     this.queue = Promise.resolve();
+    this.active = 0;          // requests queued or in flight (track); onActivity(active) hears every change (the page's busy bar)
+    this.onActivity = null;
     if (transport.attach) transport.attach(this);        // a transport that answers out of band feeds the link itself
   }
 
@@ -1168,6 +1170,15 @@ var K2Proto = (function () {
     };
     var p = this.queue.then(run);
     this.queue = p.catch(function () {});
+    return this.track(p);
+  };
+
+  // Counts p as K2 work from now until it settles (Link.call does it for every request; a transport's own screenshot path too).
+  Link.prototype.track = function (p) {
+    var self = this;
+    function step(d) { self.active = Math.max(0, self.active + d); if (self.onActivity) self.onActivity(self.active); }
+    step(1);
+    p.then(function () { step(-1); }, function () { step(-1); });
     return p;
   };
 
@@ -1945,7 +1956,7 @@ var K2Proto = (function () {
   };
 
   K2Remote.prototype.screenshot = function () {
-    if (this.link.transport.screenshot) return this.link.transport.screenshot();
+    if (this.link.transport.screenshot) return this.link.track(Promise.resolve(this.link.transport.screenshot()));
     return this.link.call(CMD.SCREENSHOT, [], { handler: screenshotHandler(CMD.SCREENSHOT), busyMs: this.link.screenshotBusyMs });
   };
 

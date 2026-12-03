@@ -347,7 +347,11 @@ test("a strike is on the volts text only; a running cell carries a dot element, 
   const run = K2Kit.verdictCellHtml({ verdict: "running", label: "9V" });
   assert.match(run, /k-vc k-running/);
   const css = readFileSync(path.join(root, "tools/web/k2kit.css"), "utf8");
-  assert.ok(!/animation|blink|@keyframes/.test(css));
+  // the one animation is the busy bar's sweep (the Busy block at the end); cells and everything else stay still
+  const busyAt = css.indexOf("/* Busy:");
+  assert.ok(busyAt > 0, "the Busy block is present");
+  assert.ok(!/animation|blink|@keyframes/.test(css.slice(0, busyAt)));
+  assert.deepEqual(css.slice(busyAt).match(/@keyframes [\w-]+/g), ["@keyframes k-bz-sweep"]);
   for (const tok of ["--k-ok", "--k-ok-t", "--k-error", "--k-caution", "--k-dim", "--k-faint", "--k-rule", "--k-focus"])
     assert.equal(css.split(tok + ":").length - 1, 1, tok + " is defined once (Classic only)");
 });
