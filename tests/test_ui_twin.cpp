@@ -231,9 +231,13 @@ void test_detail_opens_and_closes() {
     CHECK_STR(label(ui, Button::Ok), "Open");
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Learn");
+    CHECK_EQ(ui.twin_page().first_line(), 0);
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
+    // Five actions no longer fit under the whole body: 116 px of lines + 5 rows + the note room is 260 px of 238, so the name and
+    // "gets" lines scroll off while Delete has the focus. Up to Re-learn (four rows) nothing moves.
+    CHECK_EQ(ui.twin_page().first_line(), 2);
     press(ui, Button::Plus);                     // clamped
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
     for (int i = 0; i < 4; i++) press(ui, Button::Minus);
