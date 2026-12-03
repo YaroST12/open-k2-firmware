@@ -134,6 +134,7 @@ void ConnectionPage::enter() {
     guard_.clear();
     guard_primed_ = false;
     port_sense_.reset();
+    wake_sense_.reset();
     wake_.reset();
     presence_.reset();
     wake_asleep_ = asleep_run_ = false;
@@ -852,6 +853,7 @@ void ConnectionPage::sense(uint32_t now_ms) {
     port_quiet_ = conn::classify_port_sense(raw_f) == conn::PortSense::NoCharger && !raw_f.sink_seen && !raw_f.idle_rd_held;
     // The wake reads the port too, not the held list: a read charger whose attach was released shows LAST and is dark (HW 2026-12-03).
     const bool wakeable = conn::wake_candidate(raw_f);
+    const conn::PortSense wake_ps = wake_sense_.commit(conn::classify_port_sense(raw_f), now_ms);
     // The charger went quiet but its offers are held: the Overview and Source views keep showing them.
     if ((view_ == View::Overview || tab_ == conn::Tab::Source) && !raw_f.charger && held::showing_held()) raw_f.charger = true;
     if (held::cable_em().valid) raw_f.cable = true;   // a read cable stays after it is unplugged
@@ -865,7 +867,7 @@ void ConnectionPage::sense(uint32_t now_ms) {
     }
     // A replug re-arms the wake; our own Rd, re-read attach and its release do not.
     const bool own = fusb302::rd_for_run_on() || fusb302::reread_own_hold() || fusb302::line_trial().live;
-    wake_.sense(stable_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
+    wake_.sense(wake_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
     conn::apply_port_sense(raw_f, stable_ps);
     facts_ = raw_f;
     // The one "PD present" verdict of this attach, cached for build_items / paint_body / the tests.

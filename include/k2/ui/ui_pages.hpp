@@ -1070,6 +1070,7 @@ private:
     uint32_t reset_armed_until_ = 0;       // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
+    conn::DebouncedSense wake_sense_;      // the same over the port alone (no held offers): the wake's replug edge
     conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
     cablepres::Watch presence_;            // the bare-cable unplug check's schedule and misses
     bool port_quiet_ = false;              // this tick's live port sense (no held offers) is empty: no charger, sink or hold of ours

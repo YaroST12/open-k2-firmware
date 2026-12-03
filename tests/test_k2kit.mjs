@@ -572,6 +572,12 @@ test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
   assert.equal(K.cableLimited([fx(5000, 3000), fx(20000, 3000)], { pdp_w: 65 }), false, "65 W over 60 W is not clearly above");
   assert.equal(K.cableLimited([fx(5000, 3000), fx(20000, 3000)], null), false, "a plain 60 W charger");
   assert.equal(K.cableLimited([bare[0], fx(20000, 5000)], { pdp_w: 100, epr_pdp_w: 140 }), false, "a 5 A offer: nothing held");
+  // HW 2026-12-03 (1.3.0-813, Baseus 140W bare plug): `pdos --json` is the SPR list only (the EPR list with 28V 5A is S.eprPdos).
+  const hw = [[176263468, 5000, 5000, 3000, "fixed"], [184620, 9000, 9000, 3000, "fixed"], [307500, 15000, 15000, 3000, "fixed"],
+    [410100 - 0x1F4 + 0x12C, 20000, 20000, 3000, "fixed"], [3369874020 - 0x64 + 0x3C, 5000, 11000, 3000, "pps"],
+    [3382981220 - 0x64 + 0x3C, 5000, 21000, 3000, "pps"]].map(([raw, lo, hi, ma, type]) => ({ type, raw, min_mv: lo, max_mv: hi, max_ma: ma, max_mw: hi * ma / 1000 }));
+  assert.equal(K.cableLimited(hw, { pdp_w: 100, pdp_src: "sce", epr_pdp_w: 140 }), true, "the 813 bare-plug list");
+  assert.equal(K.maxOfferW(hw), 63, "its hero: the 21V 3A PPS");
   assert.equal(K.cableLimited([], { pdp_w: 140 }), false);
   assert.equal(K.isEprPdo(pps21), false);
   assert.equal(K.isEprPdo(PD8[4]), true);
