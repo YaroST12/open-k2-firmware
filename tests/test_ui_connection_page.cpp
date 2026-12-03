@@ -4262,8 +4262,42 @@ static void test_sink_slice_goes_stale_when_the_sink_leaves() {
 // an offer or a Revision message that proves more names it (PD3.1 for EPR, PD3.2 for SPR AVS, PD3.3 for RMDO 3.3).
 // One PD-version rule on the Charger slice and the Charger page header: a rev-2 charger whose EPR list was seen reads PD3.1 on both
 // (the header used to read the wire name, PD3.x, beside the slice's PD3.1).
+// One headline-watts rule on the Charger slice and the Charger page header: with no Source_Capabilities_Extended the hero is the best
+// offer of the merged list (the EPR list's 28 V 5 A: 140W), as on the slice (HW 884: the header read 105W, the slice 140W).
+static void test_charger_header_hero_matches_slice() {
+    auto header_hero = [](bool epr_list, const char *name) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 27000;
+        attach_charger(ui, t);
+        g_stub.epr_info_caps = {};
+        g_stub.ext = {};
+        if (epr_list) {
+            g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 8;
+            g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
+            g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+        } else {   // the reference: a 140 W offer in the list itself
+            g_stub.caps.pdos[2] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+            g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++;
+            for (int i = 0; i < 3; i++) ui.tick(t += 100);
+        }
+        ui.open_connection(conn::Tab::Source, false, t);
+        settle(ui, t);
+        dump_panel(name);
+        std::vector<uint16_t> px;
+        for (int y = 2; y < 26; y++)
+            for (int x = 16; x < 82; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
+        g_stub.epr_info_caps = {};
+        g_stub.ext = {};
+        g_stub.caps = {};
+        return px;
+    };
+    const auto merged = header_hero(true, "k2_hero_merged");   // 140W: the EPR list's best offer
+    const auto listed = header_hero(false, "k2_hero_listed");  // 140W: the list's own best offer
+    CHECK(merged == listed);
+}
+
 static void test_charger_header_pd_label_matches_slice() {
-    // The header's label cell (right of the 27W hero, left of the EPR chip), rotation 0; k2_pdlabel_*.panel under K2_DUMP.
+    // The header's label cell (right of the 140W hero, left of the EPR chip), rotation 0; k2_pdlabel_*.panel under K2_DUMP.
     auto header_label = [](int scene, const char *name) {
         Ui &ui = fresh_ui();
         uint32_t t = 26000;
@@ -4274,15 +4308,18 @@ static void test_charger_header_pd_label_matches_slice() {
             g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 8;
             g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
             g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
-        } else if (scene == 2) {
-            g_stub.ext.revision = {true, 3, 1, 0, 0};   // a Revision message: 3.1 by another proof
+        } else {   // the same 140W hero as the EPR list's 28 V 5 A, so the label sits at the same x
+            g_stub.caps.pdos[2] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+            g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++;
+            for (int i = 0; i < 3; i++) ui.tick(t += 100);
+            if (scene == 2) g_stub.ext.revision = {true, 3, 1, 0, 0};   // a Revision message: 3.1 by another proof
         }
         ui.open_connection(conn::Tab::Source, false, t);
         settle(ui, t);
         dump_panel(name);
         std::vector<uint16_t> px;
         for (int y = 4; y < 24; y++)
-            for (int x = 64; x < 108; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
+            for (int x = 64; x < 120; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
         g_stub.epr_info_caps = {};
         g_stub.ext = {};
         g_stub.caps = {};
@@ -5146,6 +5183,7 @@ int main() {
     }
     test_present_read();
     test_charger_header_pd_label_matches_slice();
+    test_charger_header_hero_matches_slice();
     test_refresh_refused_present_says_why();
     // Cable-limited: the hero is the best SPR offer even when the EPR list (28 V 5 A, out of reach on this cable) is merged in.
     {
