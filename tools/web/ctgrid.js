@@ -674,10 +674,46 @@ var CtGrid = (function () {
     return v;
   }
   // The run's version line: "PD3.0", or "PD3.2* (reports Revision 3.1, offers SPR AVS (3.2))"; empty without PD.
+  // ---- the Results best line (result_layout summarize): the best passing mode per protocol family, by watts then volts ----
+  var FAM = { qc2: "qc", qc3: "qc", "qc3+": "qc", qc2b: "qc", qc3b: "qc", afc: "afc", fcp: "huawei", scp: "huawei", vooc: "oppo", svooc: "oppo",
+              svooc65: "oppo", ufcs: "ufcs", vivo: "ufcs" };
+  var FAIL_NO_VOLTAGE = 14, FAIL_DETECTED = 15;   // fc::Fail NoVoltage, Detected
+  function famOf(s, alg) { return isHunt(s) ? "mi" : FAM[alg] || (has(PD_GROUP, alg) ? "pd" : ""); }
+  function rankMa(s) {
+    if (isHunt(s)) return s.request_ma || 0;
+    var ma = ampsMa(s), a = !ma && isAvs(s) ? decodeApdo(s.raw_pdo || 0) : null;
+    return ma || (a ? a.ma : 0);
+  }
+  // Up to n items ("PD 20V 3.35A", "PPS 11V 5A", "Mi 55W", "SCP 22.5W"), best first; [] with no passing mode.
+  function summary(rows, n) {
+    var best = {}, order = [];
+    rows.forEach(function (s) {
+      var alg = algOf(s), f = famOf(s, alg);
+      if (!f || s.result !== "pass" || REVISIONS[alg] || isSweep(s)) return;
+      if (alg === "qc3+" && rows.some(function (x) { return algOf(x) === "qc3+" && x.result === "skip" && x.reason === "no QC3+ response"; })) return;
+      var pd = f === "pd", ma = pd || isHunt(s) ? rankMa(s) : 0;
+      var unproven = !pd && !isHunt(s) && (s.detail === FAIL_NO_VOLTAGE || s.detail === FAIL_DETECTED), mv = unproven ? 0 : s.target_mv || 0;
+      if (!unproven && !mv) return;
+      var mw = Math.floor(mv * ma / 1000), cw = stepMw(s), b = best[f];
+      if (!b || mw > b.mw || (mw === b.mw && cw > b.cw) || (mw === b.mw && cw === b.cw && mv > b.mv) || (mw === b.mw && cw === b.cw && mv === b.mv))
+        best[f] = { s: s, mw: mw, mv: mv, cw: cw, hs: unproven && s.detail === FAIL_NO_VOLTAGE };
+    });
+    Object.keys(best).forEach(function (f) { order.push(f); });
+    order.sort(function (a, b) { var x = best[a], y = best[b]; return x.mw !== y.mw ? y.mw - x.mw : y.mv - x.mv; });
+    return order.slice(0, n || 3).map(function (f) {
+      var b = best[f], w = f === "oppo" ? "VOOC" : protocolWord(b.s);
+      return w + " " + (b.cw ? oemWatts(b.cw) : b.mv ? params(b.s) : b.hs ? "ok" : "seen");
+    });
+  }
+  // The device's Results line: the PD version, then the best items, two spaces apart ("PD3.0  PD 20V 3A  QC3 12V").
+  function bestLine(rows, ev) {
+    var items = summary(rows, 3), v = pdVersion(ev).label;
+    return [v].concat(items.length ? items : ["No passing mode"]).filter(Boolean).join("  ");
+  }
   function pdVersionText(ev) { var v = pdVersion(ev); return v.label + (v.conflict ? " (" + v.conflict + ")" : ""); }
 
   return { milli: milli, pdVersion: pdVersion, pdVersionText: pdVersionText, isHunt: isHunt, isSweep: isSweep, isFullCurrent: isFullCurrent, protocolWord: protocolWord, pdoMa: pdoMa,
-           ampsMa: ampsMa, params: params, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
+           ampsMa: ampsMa, params: params, summary: summary, bestLine: bestLine, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
            ufcsLevel: ufcsLevel, skipTag: skipTag, layout: layout, specLines: specLines, NAMES: NAMES,
            OEM_LEVELS: OEM_LEVELS, oemWatts: oemWatts, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels, stepMw: stepMw,
            oemChip: oemChip, tallyOf: tallyOf, tallyText: tallyText };
