@@ -194,7 +194,8 @@ STATUS_NAMES = {0: "ok", 1: "unknown command", 2: "bad length", 3: "bad argument
 BUTTONS = {"back": 0, "minus": 1, "ok": 2, "plus": 3}
 ACTIONS = {"pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
            "twin-save": 7,   # Link > Sink "Save as twin" (K2_TWIN); asking the device inline resets the link: --confirm
-           "link-reset": 8}  # the place pages' Reset & re-read; an inline Hard Reset asks for --confirm (the K2's second press)
+           "link-reset": 8,  # the place pages' Reset & re-read; an inline Hard Reset asks for --confirm (the K2's second press)
+           "epr-read": 9}    # Link > Charger "Read as EPR cable": the EPR 50V 5A identity presented by a re-attach
 # Actions the firmware refuses without the confirm byte (remote::action_needs_confirm): they raise VBUS above 5 V.
 ACTIONS_NEED_CONFIRM = ("fc-scan",)
 
@@ -227,6 +228,8 @@ SETTINGS = [
      "choices": [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]},
 ]
 SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB = 1, 2, 4
+# ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.
+EPR_READ_RESULTS = ["started", "comeback (the K2 reboots through the gap)", "inline: nothing sent", "busy, retry", "refused"]
 # ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as the need-confirm status instead.
 LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                       "busy, retry", "no active link"]
@@ -5581,6 +5584,8 @@ def cmd_action(link, a):
         link.timeout_s = saved
     if a.name == "link-reset" and p:
         return {"action": a.name, "result": _name_of(LINK_RESET_RESULTS, p[0])}
+    if a.name == "epr-read" and p:
+        return {"action": a.name, "result": _name_of(EPR_READ_RESULTS, p[0])}
     return {"action": a.name}
 
 

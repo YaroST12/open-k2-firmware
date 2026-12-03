@@ -1026,7 +1026,7 @@ var K2Proto = (function () {
   var BUTTONS = { back: 0, minus: 1, ok: 2, plus: 3 };
   // fc-scan raises the output above 5 V: the firmware refuses it (NEED_CONFIRM) unless action() is given confirm = true.
   var ACTIONS = { "pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
-                  "twin-save": 7, "link-reset": 8 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
+                  "twin-save": 7, "link-reset": 8, "epr-read": 9 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
   // include/k2/pd/pd_sink.hpp and include/k2/pd/pd_identify.hpp enums, in order
   var PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
                  "inline: a live sink is attached", "busy", "PDO advertises no current"];
@@ -1852,6 +1852,8 @@ var K2Proto = (function () {
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
+  // ACTION 9 (epr-read) answers Ui::PresentResult: Link > Charger "Read as EPR cable".
+  var EPR_READ_RESULTS = ["started", "comeback", "inline", "busy", "refused"];
   function settingText(s, v) {
     if (s.kind === "toggle" || s.kind === "pick") return v < s.choices.length ? s.choices[v] : String(v);
     if (s.kind === "list" || s.kind === "usb") {
@@ -2901,6 +2903,12 @@ var K2Proto = (function () {
   K2Remote.prototype.linkReset = async function (confirm) {
     var p = (await this.link.call(CMD.ACTION, confirm ? [8, 1] : [8], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
     return p.length ? name(LINK_RESET_RESULTS, p[0]) : "rescanning";
+  };
+  // Read as EPR cable (ACTION 9): the K2 presents its EPR 50V 5A identity by a re-attach; resolves the start word (the outcome is
+  // the offers read after it).
+  K2Remote.prototype.eprRead = async function () {
+    var p = (await this.link.call(CMD.ACTION, [9], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
+    return p.length ? name(EPR_READ_RESULTS, p[0]) : "started";
   };
   // BOOT_INFO (0x35) part 0: the K2B1 text, 48 bytes a request.
   K2Remote.prototype.bootInfo = async function () {
@@ -4393,7 +4401,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
@@ -5165,6 +5173,13 @@ var K2Kit = (function () {
     if (w) return "yes " + w + "W";
     return cap === null ? null : cap ? "capable" : "no";
   }
+  // The K2's CABLE 3A rule (rdintent::link_cable_limited) on the SPR list: nothing above 3 A, and PDO1's EPR bit or the SCEDB claim at
+  // least 10 W over the best offer. Offer shape only: the caller leaves out an inline link.
+  function cableLimited(pdos, meta) {
+    var p = pdos || [], best = maxOfferW(p) || 0, claim = meta ? Math.max(meta.epr_pdp_w || 0, meta.pdp_w || 0) : 0;
+    if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return false;
+    return pdo1Bit(p, 23) === true || (claim > 0 && best > 0 && claim >= best + 10);
+  }
   // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
   function contractOf(s) {
     if (!s) return null;
@@ -5228,7 +5243,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, cableLimited: cableLimited,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();
@@ -11346,6 +11361,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
           ? "Resetting the link: sink requests " + KK.lvl(K.match.want_mv) + "V " + KK.lvl(K.match.want_ma) + "A."
           : "Resetting the link. Re-read complete.";
       } },
+    eprread: { arm: true, what: function () { return "read the charger as an EPR 50V 5A cable (a re-attach: charging stops briefly)"; },
+      run: async function () {
+        var gen = S.gen, r = await S.k2.eprRead();
+        if (r === "busy") throw new RangeError("Busy. Try again.");
+        if (r === "inline") throw new RangeError("Live sink: unplug the load first.");
+        if (r === "refused") throw new RangeError("Refused: the Ra mode is not free.");
+        if (r === "comeback") return "The K2 reboots through the gap; reconnect.";
+        S.pdoDirty = true;
+        await sleep(9000);   // gap, attach, settle, survey (EPR list)
+        if (S.gen !== gen || !S.k2) return "Read as EPR cable.";
+        await refreshPdos();
+        kitPaint();
+        return KK.cableLimited(S.pdos, S.pdoMeta) ? "Charger kept 3A." : "Read as EPR cable.";
+      } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
       run: async function () { await refreshPdos(); return "Offers read."; } },
     energyreset: { arm: true, what: function () { return "clear the energy counter"; },
@@ -11863,10 +11892,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (p.some(KK.isEprPdo) || (pm && pm.epr_pdp_w > 0)) ch.push({ text: "EPR" });
     if (p.some(function (x) { return x.type === "pps"; })) ch.push({ text: "PPS" });
     if (p.some(function (x) { return x.type === "avs"; })) ch.push({ text: "AVS" });
-    var l = S.lease;
+    var l = S.lease, lim = !(st && st.inline) && KK.cableLimited(p, pm);
+    if (lim) ch.unshift({ text: "CABLE 3A", tone: "caution" });
     var maxOff = KK.maxOffer(p);
     if (pm && pm.epr_pdp_w > 0 && !p.some(KK.isEprPdo)) maxOff = maxOff ? maxOff + " · EPR " + pm.epr_pdp_w + "W" : pm.epr_pdp_w + "W EPR";
-    setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: KK.heroOfferW(p, pm), unit: "W max", none: "no offers", chips: ch }));
+    setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: lim ? KK.maxOfferW(p) : KK.heroOfferW(p, pm), unit: "W max", none: "no offers", chips: ch }));
     setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
                                    k: "a", value: e && e.valid ? String(e.max_current_a) : null, unit: "A e-marked", none: "no e-marker", chips: e && e.valid && e.speed ? [{ text: e.speed }] : [] }));
     setHtml("lk-snk", sliceInner({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
@@ -11882,15 +11912,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function paintCharger() {
     var st = S.st, p = shownPdos(), pm = S.pdoMeta, d = K.ident, c = curContract(), unc = KK.pdo1Bit(p, 27), epr = KK.eprText(p, pm);
+    var lim = !(st && st.inline) && KK.cableLimited(S.pdos, pm);
     var sub = [st && st.pd_valid ? st.spec_rev : "no PD", epr && epr.indexOf("yes") === 0 ? "EPR" : "", c ? Math.round(c.mw / 1000) + "W at " + KK.lvl(c.mv) + "V" : ""]
       .filter(Boolean).join("  ");
-    setHtml("chg-info", KK.sectionHeadHtml("Info", "source identity") + KK.idBlockHtml(sourceName() || (p.length ? "Source not identified" : "No source"), sub) + KK.kvHtml([
+    setHtml("chg-info", KK.sectionHeadHtml("Info", "source identity") + (lim ? '<div class="k-chips"><span class="k-chip k-cau">CABLE 3A</span></div>' : "") + KK.idBlockHtml(sourceName() || (p.length ? "Source not identified" : "No source"), sub) + KK.kvHtml([
       { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
       { label: "Source caps", html: or(KK.capsText(p), "none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos)) + "</div>" : '<div class="k-hint">No source capabilities yet</div>'));
     K2Dash.offers();
-    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
+    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (lim ? actsHtml([acell("eprread", "READ AS EPR CABLE")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },
       { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }

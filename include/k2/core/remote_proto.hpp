@@ -787,6 +787,10 @@ constexpr uint8_t kActionTwinSave = 7;
 // K2 asks for the second press (an inline Hard Reset): NeedConfirm then; otherwise Ok + [Ui::LinkResetResult].
 constexpr uint8_t kActionLinkReset = 8;
 constexpr uint8_t kLinkResetNeedConfirm = 2;   // Ui::LinkResetResult::NeedConfirm (static_assert in remote.cpp)
+// 9 EprRead: Link > Charger "Read as EPR cable" (Ui::present_cable with the built-in EPR 50V 5A): Ok + [Ui::PresentResult]
+// (0 started, 1 comeback: the K2 reboots, 2 inline, 3 busy, 4 refused). Inline nothing is sent; the outcome is the page's toast
+// and the pdos read after it.
+constexpr uint8_t kActionEprRead = 9;
 
 constexpr uint8_t kPdFlagConfirm = 1 << 0;
 // Lab-only (k2_remote `pd request --over-load`, never the UI / WebHID / charger test): lift the inline
@@ -1865,6 +1869,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.identity() } -> std::same_as<IdentitySnapshot>;
     { b.action(u8, true) } -> std::same_as<Status>;
     { b.link_reset(true) } -> std::same_as<uint8_t>;   // ACTION 8: Ui::LinkResetResult (confirm = the second press)
+    { b.epr_read() } -> std::same_as<uint8_t>;          // ACTION 9: Ui::PresentResult
     { b.settings() } -> std::same_as<setwire::Values>;   // 0x38: every Settings row, a read
     { b.settings_write(u8, u16, true) } -> std::same_as<Status>;   // 0x38 [1, ...]: one row (checked by the dispatcher); confirm
     { b.set_page(u8) } -> std::same_as<Status>;
@@ -2107,6 +2112,7 @@ template <Backend B>
             const uint8_t r = backend.link_reset(confirm);
             return r == kLinkResetNeedConfirm ? reply_need_confirm(f) : reply_ok_byte(f, r);
         }
+        if (p[0] == kActionEprRead) return reply_ok_byte(f, backend.epr_read());
         if (action_needs_confirm(p[0]) && !confirm) return reply_need_confirm(f);
         if (p[0] == kActionFcScan && backend.lines_locked()) return reply_status(f, Status::Busy);
         const Status st = backend.action(p[0], confirm);

@@ -90,6 +90,9 @@ struct Fake {
     Status action(uint8_t id, bool confirm) { calls++; last_action = id; last_confirm = confirm; return Status::Ok; }
     uint8_t link_reset_answer = 0; int link_resets = 0;   // ACTION 8: what link_reset() answers (Ui::LinkResetResult)
     uint8_t link_reset(bool confirm) { calls++; link_resets++; last_confirm = confirm; return link_reset_answer; }
+    uint8_t epr_read() { calls++; epr_reads++; return epr_read_answer; }
+    int epr_reads = 0;
+    uint8_t epr_read_answer = 0;
     k2::setwire::Values set_values{}; int settings_writes = 0; uint8_t set_id = 0xFF; uint16_t set_value = 0; Status set_status = Status::Ok;
     k2::setwire::Values settings() { calls++; return set_values; }
     Status settings_write(uint8_t id, uint16_t v, bool confirm) {

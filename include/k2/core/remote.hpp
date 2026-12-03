@@ -74,6 +74,7 @@ public:
     remote::IdentitySnapshot identity();
     remote::Status action(uint8_t id, bool confirm);
     uint8_t link_reset(bool confirm);   // ACTION 8: the place pages' Reset & re-read (Ui::link_reset) -> Ui::LinkResetResult
+    uint8_t epr_read();                  // ACTION 9: Link > Charger "Read as EPR cable" (Ui::present_cable) -> Ui::PresentResult
     setwire::Values settings();         // 0x38: every Settings row (k2/ui/settings_set.hpp)
     remote::Status settings_write(uint8_t id, uint16_t v, bool confirm);   // 0x38 write; the request's route picks the USB guard
     remote::Status set_page(uint8_t page);
