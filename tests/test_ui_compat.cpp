@@ -413,7 +413,7 @@ void test_result_worst_case_strings() {
     CHECK_EQ(g_badge_px[0][1], 0);
     result_of(ui, epr140, w65_sink, "epr_avs");
     CHECK_EQ(g_walk_px[2] + g_walk_px[3], 0);            // AVS and 28 V unused by a 65 W sink: grey on every scroll position
-    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Capped by" / "Blocked by" notes open in the walk
+    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Cable caps it" / "Cable blocks it" notes open in the walk
     CHECK_EQ(g_walk_px[3] > kBox / 2 && g_walk_px[3] <= kBox, true);   // 28 V blocked by the cable, not unused: its badge keeps the colour
     CHECK_EQ(result_of(ui, epr140, big_sink, "epr_5a_cable", 2), 0);
     CHECK_EQ(g_walk_px[3] > kBox / 2 && g_walk_px[3] <= kBox, true);   // 28 V usable: one EPR badge

@@ -52,7 +52,7 @@ constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
 // The focused offer's verdict in words (the marker says it as a shape; the values are in the row).
-constexpr const char *kRowNotes[] = {K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Not used by the sink"), K2_P("Blocked by "), K2_P(" cable")};
+constexpr const char *kRowNotes[] = {K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Not used by the sink"), K2_P("Cable blocks it above ")};
 constexpr const char *kNoCapsHead = K2_P("NO PD LIST");
 constexpr const char *kNoCapsMsg = K2_P("Re-test charger to save PD list");
 constexpr const char *kNoCapsSub = K2_P("BACK to pick another");
@@ -745,7 +745,6 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
                 nb.clear();
                 nb.put(kRowNotes[4]);
                 put_level(nb, self.cab_mv_, 'V');
-                nb.put(kRowNotes[5]);
             } else {
                 put_level(nb, row.cap_ma ? row.cap_ma : self.cab_ma_, 'A');
             }
