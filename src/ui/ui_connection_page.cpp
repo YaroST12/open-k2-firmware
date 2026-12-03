@@ -1811,9 +1811,9 @@ void put_va(StrBufBase &s, uint32_t mv, uint32_t ma) {
     put_a(s, ma);
 }
 
-void add_pps_avs(Ident &id, bool pps, bool avs, Ident::Kind k = Ident::Outline) {
-    if (pps) id.add("PPS", k);
-    else if (avs) id.add("AVS", k);
+void add_pps_avs(Ident &id, bool pps, bool avs) {   // an offer kind: filled in the kind colour
+    if (pps) id.add("PPS", Ident::Offer);
+    else if (avs) id.add("AVS", Ident::Offer);
 }
 
 void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus &bst, bool chg_fallback) {
@@ -1881,7 +1881,7 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
         }
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Offer);   // the charger's kinds: filled in the kind colours
-        add_pps_avs(id, sm.pps, sm.avs, Ident::Offer);
+        add_pps_avs(id, sm.pps, sm.avs);
         if (r.request_seen) {
             StrBuf<13> t;   // "21.12V 3.25A"
             put_va(t, r.want_mv, r.want_ma);
