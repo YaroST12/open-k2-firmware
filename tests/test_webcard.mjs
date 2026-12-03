@@ -121,3 +121,18 @@ test("the card report puts the grid and the notes above the steps table", () => 
   assert.doesNotMatch(none, /class="k-rg"/, "no steps, no grid");
   assert.match(none, />Notes</, "the notes stand without steps");
 });
+
+test("card group reasons 54 (LinesOpen) and 55 (NotBbk) decode without throwing", () => {
+  const rec = bytes(golden.notes[0].record_hex);
+  const payload = rec.subarray(4, 4 + rec[2]);
+  // Group 1 (QC2) at byte 56 + 4*1 = 60, Group 7 (VOOC) at byte 56 + 4*7 = 84; verdict 3 (skip) << 6 = 0xC0, detail in byte+3 bits 2..6
+  payload[60] = 0xC0 | 54;
+  payload[61] = payload[62] = 0; payload[63] = 6 << 2;
+  payload[84] = 0xC0 | 55;
+  payload[85] = payload[86] = 0; payload[87] = 1 << 2;
+  const card = C.decodePayload(payload);
+  assert.equal(card.groups.QC2.reason, "D+/D- open: flip or data cable");
+  assert.equal(card.groups.QC2.why, "lines open");
+  assert.equal(card.groups.VOOC.reason, "VID not OPPO/OnePlus/vivo");
+  assert.equal(card.groups.VOOC.why, "other vendor");
+});
