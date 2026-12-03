@@ -131,7 +131,8 @@ CableIdentityList::Mark CableIdentityList::mark_of(ctcable::Choice c, View v) co
         return c == selected_ ? Mark::Next : Mark::None;
     }
     if (is_armed) return Mark::Armed;
-    return c == selected_ ? Mark::Use : Mark::None;
+    if (c != selected_) return Mark::None;
+    return v == View::Spoof ? Mark::Test : Mark::Use;
 }
 
 CableIdentityList::Row CableIdentityList::row(int index, View v) const {
@@ -151,27 +152,29 @@ CableIdentityList::Row CableIdentityList::row(int index, View v) const {
         else r.text.put(K2_P("Clone #")).put_u32(c.seq);   // not read (yet): the name never loads inside a paint
         r.note = "Saved from the e-marker";   // k2-plain: string_view note
         r.tail = "saved";   // k2-plain: string_view tail
+        r.clone = true;
     }
     r.mark = mark_of(c, v);
+    if (r.mark == Mark::Test) r.tail = "test";   // k2-plain: string_view tail; the charger test's pick on the Spoof screen
     return r;
 }
 
 void CableIdentityList::fill_spec(const Row& r, kit::RowSpec& out) {
     const Style st = style(r.mark);
-    const bool on = r.mark != Mark::None;
+    const bool on = r.mark != Mark::None && r.mark != Mark::Test;   // Spoof: only the armed identity is filled
     out.marker = kit::Marker::Radio;
     out.state = on ? 1 : 0;
     if (on) out.marker_color = kFocus;
     out.text = r.text.view();
     out.text_color = st.color;
-    out.data = !r.tail.empty();   // a clone's name comes from the library; the built-in names are literals
+    out.data = r.clone;   // a clone's name comes from the library; the built-in names are literals
     out.col2 = r.rating;
     if (!st.tag.empty() && !r.rating.empty()) {
         // A pill takes the tail's room: the rating column stays only when it fits beside the pill (copy is never cut).
         const int room = kit::kTailX - pill_width(text_cells(st.tag)) - kit::kTailGap - kit::kCol2X;
         if (text_width(kSmall, r.rating) > room) out.col2 = {};
     }
-    out.tail_yields = true;     // the name is what the user reads: a long one takes the room of the "saved" word or the pill
+    out.tail_yields = true;     // the name is what the user reads: a long one takes the room of the "saved" / "test" word or the pill
     if (!st.tag.empty()) {        // a pill (ARMED / NEXT / CURR) wins over the dim word
         out.tail = st.tag;
         out.tail_color = st.tag_color;
@@ -202,7 +205,8 @@ int CableIdentityList::window_first(int offset, int selection, int visible, int 
 
 CableIdentityList::Style CableIdentityList::style(Mark m) {
     switch (m) {
-    case Mark::Use: return {kText, {}, kDim, kDimT};   // the picked row is the radio, not a pill
+    case Mark::Use:
+    case Mark::Test: return {kText, {}, kDim, kDimT};   // the picked row is the radio (Spoof: the tail word), not a pill
     case Mark::Armed: return {kCaution, "ARMED", kCaution, kCautionT};   // k2-plain: pill measured
     case Mark::Next: return {kOk, "NEXT", kOk, kOkT};   // the pick of the next run (the Cable step)
     case Mark::Curr: return {kCaution, "CURR", kCaution, kDimT};   // answering now, but not the pick: dim amber
