@@ -3845,18 +3845,26 @@ static void test_sheet_offer_keys_are_kind_badges() {
     CHECK(key_px(kit::kKindFill[1]) > full / 2 && key_px(kit::kKindFill[1]) <= full);
     CHECK(key_px(kInk2) > 3 * full / 2 && key_px(kInk2) <= 3 * full);
     CHECK_EQ(key_px(kit::kKindFill[2]) + key_px(kit::kKindFill[3]) + key_px(kit::kKindFill[4]), 0);
-    g_stub.sink_seen.valid = true; g_stub.sink_seen.n = 2;   // the Sink sheet's fixed row is keyed PD too
-    g_stub.sink_seen.raw = {(100u << 10) | 300u, (180u << 10) | 300u};
+    g_stub.sink_seen.valid = true; g_stub.sink_seen.n = 3;   // the Sink sheet's fixed row is keyed PD too; its head chip is filled
+    g_stub.sink_seen.raw = {(100u << 10) | 300u, (180u << 10) | 300u, 0xC0DC213Cu};
     t = open_and_settle(ui, kConnTabAlias + 2, t);
     for (int i = 0; i < 12 && key_px(kit::kKindFill[1]) == 0; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); settle(ui, t += 50); }
-    dump_panel("k2_sheet_keys_sink");
-    CHECK(key_px(kit::kKindFill[1]) > full / 2 && key_px(kit::kKindFill[1]) <= full);
+    dump_panel("k2_sheet_keys_sink");    CHECK(key_px(kit::kKindFill[1]) > full / 2 && key_px(kit::kKindFill[1]) <= full);
     g_stub.sink_seen = {};
     unplug_charger(ui, t);                                // LAST: every key grey
     t = open_and_settle(ui, kConnTabAlias, t);
     dump_panel("k2_sheet_keys_charger_stale");
     CHECK_EQ(key_px(kit::kKindFill[1]), 0);
     CHECK(key_px(kInk2) > 4 * full / 2);
+    {   // a device that was asked (Identify): the Sink head's PPS capability chip is filled in the kind colour, like the Charger's
+        Ui &dev = fresh_ui();
+        g_stub.ident_current = true;
+        g_stub.sink_seen.valid = true; g_stub.sink_seen.n = 2;
+        g_stub.sink_seen.raw = {(100u << 10) | 300u, 0xC0DC213Cu};
+        open_and_settle(dev, kConnTabAlias + 2, 20000);
+        dump_panel("k2_sheet_head_sink_pps");
+        CHECK(count_px(0, 40, kOppRailThickness, kOppRailThickness + 208, kit::kKindFill[2]) > 100);
+    }
 }
 
 // A detach ends the session: the held offers and cable stay readable but grey, a LAST pill, no amber and no green.

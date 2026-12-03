@@ -764,7 +764,7 @@ draw their own.
 | Home protocol row, Graphs info row | the badge replaces the tag (`PD` + `CC1`); on Home it is two compositor items |
 | Twin detail facts | a fact that starts with a kind word (`PPS 5-20V 3A`) |
 | Link Charger / Sink sheet | the key column: `PD` (SPR fixed), `EPR`, `PPS`, `AVS`; grey on a `none` row or a stale sheet |
-| Charger head chips | `Ident::Offer`: the `EPR` / `PPS` / `AVS` capability chips, filled in the kind colour, grey when stale. The sink head and the cable chips stay outline |
+| Charger and Sink head chips | `Ident::Offer`: the `EPR` / `PPS` / `AVS` capability chips, filled in the kind colour, grey when stale; the Sink head's `PPS` / `AVS` chip too. The cable chips stay outline |
 | VerdictCell with a kind | `ResultCell::kind` / `draw_verdict(..., kind)`: the label leads with `kKindCells` blank cells and the badge sits on them (`kit::draw_kind_at`, native pixels past the text origin), grey on a None or Skip cell. Running's unit column (`[PPS] 3.3-11V`; it has no label strip, `GridRowArgs::kind_in_cell`) |
 | Running step chip | the same badge before the step's value (`[AVS] 12V`, `[PPS] 3.3-21V`, `[PD] 20V`); 4 cells in font 16, 5 in font 12 |
 | Charger results best line | the kind word's cells are left blank and the badge sits on them at the line's native advance (`PD3.2 [PPS] 21V 5A`); a `PD` takes a third cell while the line has one to spare |
