@@ -2906,9 +2906,10 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
         return kind;
     }
     if (kind) cell.remove_prefix(kit::kKindCells);
-    else if (!rs.label.empty() && cell[0] >= '0' && cell[0] <= '9') {
-        kind = static_cast<uint8_t>(kit::kind_of_word(rs.label));
-        if (!kind && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.put(rs.label).put_char(' ');
+    else if (cell[0] >= '0' && cell[0] <= '9') {
+        if (layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd)   // a fixed level of the PD block, on any of its lines
+            kind = static_cast<uint8_t>(tk >= 0 && rt.toks[static_cast<size_t>(tk)].mv > 20000 ? kit::OfferKind::Epr : kit::OfferKind::Pd);
+        else if (!rs.label.empty() && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.put(rs.label).put_char(' ');
     }
     out.put(cell);
     return kind;

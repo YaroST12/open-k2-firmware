@@ -103,8 +103,8 @@ struct Token {
     Tone tone = Tone::Dim;
     bool chip = false;   // boxed (verdict chip) or plain text (range / collapsed protocol name)
     bool glue = false;   // stays on the line of the previous token
-    uint8_t kind = 0;    // a PD range chip: kKindPps / kKindSprAvs / kKindEprAvs (0: any other token). The grid draws kind_word(kind) +
-                         // ' ' before the volts, so it is in the cell width but not in `text`
+    uint8_t kind = 0;    // a PD range chip: kKindPps / kKindSprAvs / kKindEprAvs (0: any other token). The grid names the kind as the line's
+                         // label or as a badge on four cells before the volts: in the cell width but not in `text`
     uint16_t mv = 0;     // the level a fixed or legacy chip stands for (0: a word or a probe); a range chip (kind != 0): its PDO slot.
                          // The Running grid finds the chip of the step in flight by it (a legacy chip merges the up and down steps)
     bool sweep = false;  // a range chip whose APDO ran (or runs) a deep sweep: the grid draws a small dim "S" after the volts
