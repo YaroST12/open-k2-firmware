@@ -889,7 +889,7 @@ void ConnectionPage::cable_presence(uint32_t now_ms) {
     g.port_quiet = port_quiet_;
     g.free = true;
     if (cablepres::clear(g))   // the costlier owners only once the cheap guards hold
-        g.free = ctx_.ui->auto_read_block() == pd::SvWhy::None && !ctx_.em_scanning && ctx_.em_listen_until == 0 &&
+        g.free = ctx_.ui->auto_read_block() == pd::SvWhy::None && !emk_spoof::active() && !ctx_.em_scanning && ctx_.em_listen_until == 0 &&
                  !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() && !survey::running();
     const cablepres::Act act = presence_.step(g, fusb302::cable_answered().orientation == 1, now_ms);
     if (act == cablepres::Act::None) return;

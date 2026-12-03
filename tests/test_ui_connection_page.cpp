@@ -5035,8 +5035,8 @@ int main() {
         };
         CHECK_EQ(lim_hero(true), lim_hero(false));
     }
-    // A spoof armed blocks the attach's auto read (rev-fw finding 1: its SOP questions share the transmitter with the spoof's
-    // answers); only the presented read's Refresh surveys over it, paced by survey::sop_quiet().
+    // A spoof armed blocks the attach's auto read only while the charger talks to it (rev-fw finding 1: the SOP questions share
+    // the transmitter with the spoof's answers); with no SOP' traffic the read runs over it.
     {
         Ui &ui = fresh_ui();
         uint32_t t = 23000;
@@ -5046,7 +5046,11 @@ int main() {
         const emrec::Record rec = emrec::builtin_cable(1);
         emk_spoof::arm(rec, {});
         CHECK(emk_spoof::active());
+        CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));          // armed, nobody asks the cable: the read runs
+        g_stub.sop_quiet = false;                                           // the charger talks to the spoof
         CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
+        CHECK_EQ(int(ui.auto_read_block(false, true)), int(pd::SvWhy::None));   // the presenting wake handles it itself
+        g_stub.sop_quiet = true;
         emk_spoof::disarm();
     }
     return test_report("test_ui_connection_page");

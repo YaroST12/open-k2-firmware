@@ -418,9 +418,10 @@ bool Ui::port_owner_busy() const {
 
 pd::SvWhy Ui::auto_read_block(bool asked, bool spoof_ok) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
-    // A spoof armed or the Ra up (a tool's, or a presented read's until its survey): the source may be talking to the cable, and the
-    // read is not ours. Only a Refresh (the presented read's own) surveys over a spoof, paced by survey::sop_quiet().
-    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || (emk_spoof::active() && !spoof_ok) ||
+    // The Ra up (a tool's, or a presented read's until its survey), or the charger talking to an armed spoof (an SOP' message within
+    // pd::kSopQuietMs: the survey's SOP questions share the transmitter with the spoof's answers): the read is not ours. A spoof
+    // armed with no SOP' traffic (no Ra, nobody asks the cable) blocks nothing.
+    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || (!spoof_ok && !survey::sop_quiet()) ||
         fusb302::ra_active() || present_.ra_phase())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
@@ -1783,7 +1784,7 @@ bool Ui::wake_source() {
 }
 
 void Ui::hr_recover_poll(uint32_t now_ms) {
-    const bool blocked = ports_busy() || auto_read_block() != pd::SvWhy::None;
+    const bool blocked = ports_busy() || auto_read_block() != pd::SvWhy::None || emk_spoof::active();   // a plain wake under a spoof: no cable read
     if (hr_recover_.step(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, blocked) != pd::HrRecovery::Act::Wake) return;
     K2LOG("[UI] link reset: VBUS did not come back, waking the source\n");
     (void)wake_source();
