@@ -271,6 +271,7 @@ unsigned g_recover_calls;
 unsigned g_read_calls;
 FusbSpeed g_speed_at_recover = FusbSpeed::Unchecked;
 bool g_recover_clears_fail;
+int g_fail_reg = -1;                  // a register whose reads NACK while the rest of the bus answers
 void recover(Bus) {
     g_recover_calls++;
     g_speed_at_recover = g_speed;
@@ -302,7 +303,7 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
 }
 bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
     g_read_calls++;
-    if (g_i2c_fail) return false;
+    if (g_i2c_fail || int(reg) == g_fail_reg) return false;
     if (g_slow_only_fail && g_speed != FusbSpeed::Slow) {
         if (g_slow_only_fail == 1) return false;
         log("R " + hex(reg));
@@ -395,6 +396,7 @@ void reset_world() {
     i2c::g_recover_calls = 0; i2c::g_read_calls = 0;
     i2c::g_speed_at_recover = i2c::FusbSpeed::Unchecked;
     i2c::g_recover_clears_fail = false;
+    i2c::g_fail_reg = -1;
     k2::fusb302::detail::g_bus_guard.reset();
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
@@ -6486,10 +6488,10 @@ void test_service_rx_fail_no_spin_and_nack_recovery() {
 }
 
 // After i2c::recover() frees the bus, bus_nack_recover() checks POWER for a silent VDD brownout POR
-// (POWER=0x01) and restores registers without clobbering active session flags, and flushes any partial
-// RX FIFO frame left by a mid-frame NACK.
+// (POWER=0x01) and restores registers without clobbering active session flags. Only a POR flushes the RX FIFO: a STATUS1 NACK
+// never started a FIFO read, so what waits there is a whole frame the chip already acknowledged (an Accept, a PS_RDY).
 void test_nack_recovery_restores_por_and_flushes_rx() {
-    // 1. Non-POR recovery: POWER stays 0x0F, no POR log, partial RX FIFO is flushed.
+    // 1. Non-POR recovery: POWER stays 0x0F, no POR log, the waiting frame stays in the RX FIFO.
     start_attach_to_ready(1);
     const std::uint8_t sw0_before = g_reg[0x02];
     const std::uint8_t sw1_before = g_reg[0x03];
@@ -6503,7 +6505,7 @@ void test_nack_recovery_restores_por_and_flushes_rx() {
     }
     CHECK_EQ(i2c::g_recover_calls, 1u);
     CHECK_EQ(int(i2c::g_speed_at_recover), int(i2c::FusbSpeed::Slow));
-    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(g_rx.size(), std::size_t(3));
     CHECK_EQ(usb_has("POR"), false);
     CHECK_EQ(g_reg[0x02], sw0_before);
     CHECK_EQ(g_reg[0x03], sw1_before);
@@ -6533,6 +6535,44 @@ void test_nack_recovery_restores_por_and_flushes_rx() {
     CHECK_EQ(fusb302::rd_for_run_on(), true);
     CHECK_EQ(usb_has("POWER=0x01 (POR), restored registers"), true);
     fusb302::rd_for_run(false);
+    reset_world();
+}
+
+// A bus that still answers INTERRUPTA but NACKs STATUS1 is a NACK streak too: the good read of another register must not hide it.
+void test_status1_nack_streak_counts_beside_good_reads() {
+    start_attach_to_ready(1);
+    i2c::g_fail_reg = 0x41;
+    for (int i = 0; i < i2c::retry::NackGuard::kThreshold; i++) {
+        g_ms += 1;
+        fusb302::service();
+    }
+    CHECK_EQ(i2c::g_recover_calls, 1u);
+    i2c::g_fail_reg = -1;
+    fusb302::rd_for_run(false);
+    reset_world();
+}
+
+// Every recovery counts in error_counts() (the heartbeat's rec=), also the silent ones after the step-down; the slow timing
+// goes back to fast once the bus has read clean for kCleanOks polls.
+void test_nack_recovery_counts_and_returns_to_fast() {
+    reset_world();
+    g_reg[0x01] = 0x91;
+    fusb302::init();
+    const unsigned rec0 = fusb302::error_counts().bus_recover;
+    g_i2c_fail = true;
+    for (int i = 0; i < i2c::retry::NackGuard::kThreshold; i++) { g_ms += 1; fusb302::service(); }
+    g_ms += i2c::retry::NackGuard::kCooldownMs;
+    for (int i = 0; i < i2c::retry::NackGuard::kThreshold; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(i2c::g_recover_calls, 2u);
+    CHECK_EQ(unsigned(fusb302::error_counts().bus_recover), rec0 + 2);
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    g_i2c_fail = false;
+    for (int i = 0; i < i2c::retry::NackGuard::kCleanOks - 1; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Slow));
+    g_ms += 1;
+    fusb302::service();
+    CHECK_EQ(int(i2c::fusb_speed()), int(i2c::FusbSpeed::Fast));
+    CHECK_EQ(usb_has("fast timing again"), true);
     reset_world();
 }
 
@@ -6819,6 +6859,8 @@ int main() {
     test_bus_check_leaves_a_dead_chip_alone();
     test_service_rx_fail_no_spin_and_nack_recovery();
     test_nack_recovery_restores_por_and_flushes_rx();
+    test_status1_nack_streak_counts_beside_good_reads();
+    test_nack_recovery_counts_and_returns_to_fast();
 #if K2_OPPO_PROBE
     test_oppo_dr_swap_mirrors_the_data_role_into_switches1();          // ends with a detach
 #endif

@@ -190,6 +190,7 @@ bool vconn_switch_on();
 void vconn_trip(pd::VconnFault f);
 void bus_check();
 void bus_nack_recover();
+void bus_fast_again();   // the slow timing a NACK recovery chose has read clean for long enough
 extern i2c::retry::NackGuard g_bus_guard;
 bool fifo_read(std::span<std::uint8_t> out);
 // The first frame of the RX FIFO. Wait: still arriving (CRC_CHK clear), left in place; Bad: dropped (token or CRC) and the FIFO flushed.

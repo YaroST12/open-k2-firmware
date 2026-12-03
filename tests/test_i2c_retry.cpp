@@ -74,5 +74,19 @@ int main() {
         for (int i = 0; i < retry::NackGuard::kThreshold; i++) CHECK_EQ(g.fail(t0 + 50u), false);
         CHECK_EQ(g.fail(t0 + retry::NackGuard::kCooldownMs), true);
     }
+    {   // NackGuard: the way back to the fast timing after a step-down, at most kMaxRestores times
+        retry::NackGuard g;
+        for (int i = 0; i < 3 * retry::NackGuard::kCleanOks; i++) CHECK_EQ(g.ok(), false);   // never stepped down: nothing to restore
+        for (int r = 0; r < retry::NackGuard::kMaxRestores; r++) {
+            g.stepped_down();
+            for (int i = 0; i < retry::NackGuard::kCleanOks - 1; i++) CHECK_EQ(g.ok(), false);
+            CHECK_EQ(g.fail(1000), false);                                                    // one NACK starts the clean run over
+            for (int i = 0; i < retry::NackGuard::kCleanOks - 1; i++) CHECK_EQ(g.ok(), false);
+            CHECK_EQ(g.ok(), true);
+            CHECK_EQ(g.ok(), false);                                                          // once
+        }
+        g.stepped_down();                                                                     // the fast timing failed again: slow for good
+        for (int i = 0; i < 3 * retry::NackGuard::kCleanOks; i++) CHECK_EQ(g.ok(), false);
+    }
     return test_report("test_i2c_retry");
 }
