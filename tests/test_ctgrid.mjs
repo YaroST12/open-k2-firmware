@@ -531,3 +531,18 @@ test("SCP and UFCS chips read the level's claimed watts", () => {
   assert.deepEqual(lines(s, { fold: false }), ["SCP: 5V:pass 10V/22.5W:pass"]);
   assert.equal(CtGrid.oemWatts(110250), "110W");
 });
+
+test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; light-run not-asked is none", () => {
+  const light = [
+    S("pd3x-fixed", 5000, "skip", { pos: 1, pdo: 0x0A01912C, reason: "advertised" }),
+    S("pd3x-fixed", 9000, "skip", { pos: 2, pdo: 0x0002D12C, reason: "advertised" }),
+    S("pps", 5000, "skip", { pos: 6, pdo: 0xC8DC3264, reason: "advertised" }),
+    S("spr-avs", 15000, "skip", { pos: 7, pdo: 0xD001C12C, reason: "advertised" }),
+    S("xiaomi-auth", 0, "skip", { reason: "light run: not asked" }),
+  ];
+  const got = lines(light, { fold: true });
+  assert.ok(got.some((l) => l.includes("5V/3A:pass") && l.includes("9V/3A:pass")), got.join(" | "));
+  assert.ok(got.some((l) => l.includes("PPS 5-11V/5A:pass")), got.join(" | "));
+  assert.ok(got.some((l) => /AVS .*:pass/.test(l)), got.join(" | "));
+  assert.ok(got.some((l) => l.includes("xiaomi-auth:none")), got.join(" | "));
+});

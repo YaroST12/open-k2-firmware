@@ -2114,9 +2114,13 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
         const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
         if (vtxt.len) s.add(vtxt.view(), Ident::Plain);
     }
-    put_hero_w(s, best_mw);
+    const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
+    const uint32_t hw = offers::hero_w(ce.valid, ce.pdp_w, ce.epr_pdp_w, best_mw);
+    if (ce.valid && (ce.epr_pdp_w || ce.pdp_w)) s.hero.put_u32(hw).put_char('W');
+    else put_hero_w(s, best_mw);
     put_now(s, d);
-    s.foot.put_u32(static_cast<uint32_t>(r.rows)).put(r.rows == 1 ? K2_P(" offer") : K2_P(" offers"));
+    const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
+    s.foot.put_u32(static_cast<uint32_t>(n_offers)).put(n_offers == 1 ? K2_P(" offer") : K2_P(" offers"));
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
     s.mark = live_mark(d);

@@ -558,6 +558,9 @@ test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
   assert.equal(K.pdo1Bit([], 27), null);
   assert.equal(K.eprText(PD8), "yes 140W");
   assert.equal(K.eprText([PD8[0]]), "capable");
+  assert.equal(K.eprText([PD8[0]], { pdp_w: 100, epr_pdp_w: 140 }), "yes 140W");
+  assert.equal(K.heroOfferW([PD8[0]], { pdp_w: 100, epr_pdp_w: 140 }), 140);
+  assert.equal(K.heroOfferW([PD8[0]], null), 15);
   assert.equal(K.eprText([PD8[1]]), "no");
   assert.equal(K.eprText([]), null);
 });

@@ -726,6 +726,10 @@ var K2Kit = (function () {
     (pdos || []).forEach(function (p) { w = Math.max(w, p.max_mw || 0); });
     return w ? Math.round(w / 1000) : null;
   }
+  function heroOfferW(pdos, meta) {
+    if (meta && (meta.epr_pdp_w || meta.pdp_w)) return Math.max(meta.epr_pdp_w || 0, meta.pdp_w || 0);
+    return maxOfferW(pdos);
+  }
   // "8 PDO, PPS, AVS, EPR" from the list itself.
   function capsText(pdos) {
     if (!pdos || !pdos.length) return null;
@@ -740,9 +744,10 @@ var K2Kit = (function () {
     var p = pdos && pdos[0];
     return p && p.type === "fixed" && typeof p.raw === "number" ? !!((p.raw >>> bit) & 1) : null;
   }
-  function eprText(pdos) {
+  function eprText(pdos, meta) {
     var cap = pdo1Bit(pdos, 23), w = 0;
     (pdos || []).forEach(function (p) { if (p.max_mv > 20000) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
+    if (meta && meta.epr_pdp_w > 0) w = Math.max(w, meta.epr_pdp_w);
     if (w) return "yes " + w + "W";
     return cap === null ? null : cap ? "capable" : "no";
   }
@@ -809,7 +814,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();

@@ -207,18 +207,26 @@ var CtGrid = (function () {
     }
     return s.reason;
   }
+  // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;
+  // "light run: not asked" is noted without strikethrough (matches include/k2/chargertest/result_layout.hpp).
+  function isAdvertised(s) { return s.result === "skip" && s.reason === "advertised"; }
+  function isNoted(s) { return s.result === "skip" && (s.reason === "advertised" || s.reason === "light run: not asked"); }
   function count(t, s) {
     if (s.result === "pass") { if (isCaution(s)) t.capped++; else t.pass++; }   // a caution is counted with the capped rows, never a pass
     else if (s.result === "fail") { if (s.reason === "capped below target") t.capped++; else t.fail++; }
-    else if (s.result === "skip") t.skip++;
-    else t.pending++;
+    else if (s.result === "skip") {
+      if (isAdvertised(s)) { t.adv++; t.noted++; }
+      else if (isNoted(s)) t.noted++;
+      else t.skip++;
+    } else t.pending++;
   }
-  function tally() { return { pass: 0, fail: 0, capped: 0, skip: 0, pending: 0 }; }
+  function tally() { return { pass: 0, fail: 0, capped: 0, skip: 0, noted: 0, adv: 0, pending: 0 }; }
   function rollUp(t) {
     if (t.pending) return "pending";
-    if (!t.pass && !t.fail && !t.capped) return t.skip ? "skip" : "pending";
+    var ok = t.pass + t.adv;
+    if (!ok && !t.fail && !t.capped) return t.skip ? "skip" : t.noted ? "none" : "pending";
     if (!t.fail && !t.capped && !t.skip) return "pass";
-    return (t.pass || t.capped) ? "partial" : "fail";
+    return (ok || t.capped) ? "partial" : "fail";
   }
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
   // A skipped VOOC sibling carries its first row's failure as the engine's words ("no answer") under the bare reason

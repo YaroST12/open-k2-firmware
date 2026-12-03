@@ -302,8 +302,14 @@ var K2Dash = (function () {
   function offers() {
     var el = $("rd-offers");
     if (!el) return;
-    var words = liveWords();
-    put("rd-offers", words.length ? R.offersHtml({ words: words, rev: env.specRev(), header: null, narrow: narrowOf(el) }) : "");
+    var words = liveWords(), meta = env.pdoMeta ? env.pdoMeta() : null;
+    put("rd-offers", words.length ? R.offersHtml({
+      words: words, rev: env.specRev(),
+      header: meta && meta.raw_header ? meta.raw_header : null,
+      pdp: meta && meta.pdp_w ? { w: meta.pdp_w, src: meta.pdp_src || "ext" } : null,
+      epr_pdp_w: meta && meta.epr_pdp_w ? meta.epr_pdp_w : 0,
+      narrow: narrowOf(el)
+    }) : "");
   }
 
   // ---- history ------------------------------------------------------------------------------------------------------------------

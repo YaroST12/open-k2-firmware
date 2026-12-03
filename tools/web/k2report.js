@@ -437,7 +437,12 @@ var K2Report = (function () {
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
-    var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(pdos.some(function (p) { return p.max_mv > 20000; }) ? "offered" : words.length && words[0] & (1 << 23) ? "capable, not in this list" : "not offered")],
+    var eprOffered = pdos.some(function (p) { return p.max_mv > 20000; });
+    var eprCap = words.length && (words[0] & (1 << 23));
+    var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
+      : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"
+      : eprCap ? "capable, not in this list" : "not offered";
+    var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
       ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
     var rows = pdos.map(function (p) {
       return n ? [esc(p.pos), esc(p.type), esc(p.v + " " + p.a)] : [esc(p.pos), esc(p.type), esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];

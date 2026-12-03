@@ -16,7 +16,6 @@
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
-#include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_emarker_plan.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -414,8 +413,7 @@ bool Ui::port_owner_busy() const {
 
 pd::SvWhy Ui::auto_read_block(bool asked) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
-    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || emk_spoof::active() ||
-        fusb302::ra_active())
+    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || fusb302::ra_active())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
 }

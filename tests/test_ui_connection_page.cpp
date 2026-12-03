@@ -4833,5 +4833,40 @@ int main() {
         CHECK(tab495 != tab49);
         CHECK(slice495 != slice49);
     }
+    // 140 W EPR charger with SPR-only offers (e.g. 105 W PPS) uses caps_ext epr_pdp_w for Link Overview Charger slice too.
+    {
+        auto render_slice = [](uint8_t pdp_w, uint8_t epr_pdp_w) {
+            Ui &ui = fresh_ui();
+            make_inline(ui, 5000);
+            g_stub.pm_online = true;
+            g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
+            g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+            g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
+            g_stub.caps.raw_header = 0x2181; g_stub.caps.rx_count++;
+            g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.pdp_w = pdp_w; g_stub.ext.caps_ext.epr_pdp_w = epr_pdp_w;
+            g_stub.pd_seen_attach = true;
+            uint32_t t = 22000;
+            for (int i = 0; i < 12; i++) ui.tick(t += 100);
+            ui.goto_page(kConnTabAlias, t += 100);
+            settle(ui, t);
+            return hero_hash();
+        };
+        const uint64_t h105 = render_slice(0, 0);
+        const uint64_t h140 = render_slice(100, 140);
+        CHECK(h140 != h105);
+    }
+    // User spoof armed (without Ra mode) must not block auto_read_block().
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 23000;
+        attach_charger(ui, t);
+        g_stub.sink.state = pd::SinkState::Ready;
+        CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));
+        const emrec::Record rec = emrec::builtin_cable(1);
+        emk_spoof::arm(rec, {});
+        CHECK(emk_spoof::active());
+        CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));
+        emk_spoof::disarm();
+    }
     return test_report("test_ui_connection_page");
 }
