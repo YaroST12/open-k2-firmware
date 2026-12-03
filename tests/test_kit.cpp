@@ -246,6 +246,41 @@ static void test_row_list_caches() {
     CHECK_EQ(g_lcd_pixels > pxn, 1);
 }
 
+// Kind words: exactly the four, as a label (the ResultGrid strip paints the badge, grey when nothing was offered or run) or as a
+// row text's first word (kit::split_kind).
+static void test_kind_words() {
+    using kit::OfferKind;
+    CHECK_EQ(int(kit::kind_of_word("PD")), int(OfferKind::Pd));
+    CHECK_EQ(int(kit::kind_of_word("PPS")), int(OfferKind::Pps));
+    CHECK_EQ(int(kit::kind_of_word("AVS")), int(OfferKind::Avs));
+    CHECK_EQ(int(kit::kind_of_word("EPR")), int(OfferKind::Epr));
+    for (const char *w : {"", "PD3.1", "QC2", "Fixed", "SPR AVS", "PD ", "pps"}) CHECK_EQ(int(kit::kind_of_word(w)), int(OfferKind::None));
+    std::string_view t = "PPS 5-11V 3A";
+    CHECK_EQ(int(kit::split_kind(t)), int(OfferKind::Pps));
+    CHECK_EQ(t == "5-11V 3A", true);
+    for (const char *w : {"PD3.x", "QC2 9V", "PPS", "Mi 55W", "No selected steps"}) {
+        std::string_view v = w;
+        CHECK_EQ(int(kit::split_kind(v)), int(OfferKind::None));
+        CHECK_EQ(v == w, true);
+    }
+    auto count = [](uint16_t c) { int n = 0; for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) n += px(x, y) == c; return n; };
+    const int box = kit::kBadgeW * kit::kBadgeH;
+    const kit::ResultCell pass[1] = {{kit::Verdict::Pass, "9-20V", {}}}, none[1] = {{kit::Verdict::None, "not offered", {}}};
+    for (bool focus : {false, true}) {
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "AVS", pass, 1, focus);
+        CHECK_EQ(count(kit::kKindFill[3]) > box / 2 && count(kit::kKindFill[3]) <= box, 1);
+        CHECK_EQ(px(kit::kResultLabelW - 4, 100 + (26 - kit::kBadgeH) / 2), kit::kKindFill[3]);   // right-aligned, as the label was
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "AVS", none, 1, focus);
+        CHECK_EQ(count(kit::kKindFill[3]), 0);
+        CHECK_EQ(count(kInk2) > box / 2, 1);
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "QC2", pass, 1, focus);   // not a PD kind: text
+        for (int k = 1; k < 5; k++) CHECK_EQ(count(kit::kKindFill[k]), 0);
+    }
+}
+
 // A row's offer-kind badge: the fill in its fixed colour at the text column, the text after it, the note back at the badge edge;
 // a kind or dim change alone repaints that row only; a dim badge is grey.
 static void test_row_badge() {
@@ -2087,6 +2122,7 @@ int main() {
     test_row_without_note_stays_26();
     test_row_list_caches();
     test_row_badge();
+    test_kind_words();
     test_row_list_browse();
     test_action_cell_browse();
     test_markers();

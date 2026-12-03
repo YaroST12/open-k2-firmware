@@ -208,6 +208,10 @@ constexpr uint16_t rgb565(uint32_t rgb) {
 inline constexpr uint16_t kKindFill[5] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f)};   // 3 cells of font 12 + 4
 constexpr int16_t kBadgeGap = 5;                // badge to the value after it in a font-16 row
 void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground);
+// The kind a label names: exactly "PD", "PPS", "AVS" or "EPR"; anything else ("PD3.1", "QC2", "Fixed") is None and stays text.
+OfferKind kind_of_word(std::string_view word);
+// A row text that starts with a kind word and a space ("PPS 5-11V 3A"): the kind, and the text without it; else None, untouched.
+OfferKind split_kind(std::string_view &text);
 // A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width.
 int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
 struct KvLayout;

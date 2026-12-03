@@ -525,9 +525,25 @@ void badge_box(const Surface &c, int16_t x, int16_t y, unsigned fill, std::strin
 
 static_assert(int(StackRow::Epr) == int(OfferKind::Epr) && int(StackRow::Pd) == int(OfferKind::Pd), "the Stack's offer badges are OfferKind");
 
+namespace {
+constexpr const char *kKindWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
+}
 void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground) {
-    static constexpr const char *kWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
-    badge_box(s, x, y, unsigned(k), kWord[unsigned(k) < 5 ? unsigned(k) : 0], dim, ground);
+    badge_box(s, x, y, unsigned(k), kKindWord[unsigned(k) < 5 ? unsigned(k) : 0], dim, ground);
+}
+OfferKind kind_of_word(std::string_view word) {
+    char dec[8];   // a K2_P label arrives packed; a longer word clips and matches nothing
+    word = strpack::unpack(word, dec);
+    for (unsigned k = 1; k < 5; k++)
+        if (word == kKindWord[k]) return OfferKind(k);
+    return OfferKind::None;
+}
+OfferKind split_kind(std::string_view &text) {
+    const std::size_t sp = text.find(' ');
+    if (sp == std::string_view::npos || sp > 3) return OfferKind::None;
+    const OfferKind k = kind_of_word(text.substr(0, sp));
+    if (k != OfferKind::None) text.remove_prefix(sp + 1);
+    return k;
 }
 
 int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg) {
@@ -860,14 +876,22 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
     const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6, buf);
-    const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, lab));
+    // A label that is an offer kind is its badge (grey when the row has nothing offered or run), in the label's place.
+    const OfferKind kind = kind_of_word(row_label);
+    const int16_t tw = kind != OfferKind::None ? kBadgeW : static_cast<int16_t>(text_width(kLabelFont, lab));
     const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw);   // a fitted column reads from the body edge
     const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};
     // Focus is inversion: the label cell is a focus block (Classic: its tint behind the 3 px bar).
     const int16_t bar = focus && kFocusBar ? 3 : 0;
     if (bar) gfx_fill(s, 0, y, bar, body, kFocusBar);
     fill_except(s, {bar, y, static_cast<int16_t>(lw - bar), body}, &lab_box, 1, focus ? kFocusFill : kBg);
-    gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, focus ? kOnFocus : kDim, focus ? kFocusFill : kBg);
+    if (kind != OfferKind::None) {
+        bool live = false;
+        for (int i = 0; i < n; i++) live = live || (cells[i].verdict != Verdict::None && cells[i].verdict != Verdict::Skip);
+        draw_kind_badge(s, lab_box.x, lab_box.y, kind, !live, focus ? kFocusFill : kBg);
+    } else {
+        gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, focus ? kOnFocus : kDim, focus ? kFocusFill : kBg);
+    }
     gfx_fill(s, lw, y, 1, body, kBg);   // Fieldbook: white space between the label strip and the cells
     if (n <= 0) {
         gfx_fill(s, static_cast<int16_t>(lw + 1), y, static_cast<int16_t>(s.w - lw - 1), body, kBg);
