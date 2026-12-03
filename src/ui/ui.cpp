@@ -1469,6 +1469,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         // A spoof armed: a Get_Source_Cap would keep the list of the cable the charger read at its attach; present the identity.
         const PresentResult pr = present_armed(now_ms);
         if (pr == PresentResult::Busy) return false;
+        if (pr == PresentResult::Refused && ctx_.cables.armed()) present_say(emkra::spoof_not_shown(present_why_), now_ms);   // then the plain one
         const bool ok = pr == PresentResult::Started || pr == PresentResult::Comeback || wake_source();
         if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
         if (!ok) return false;
@@ -1849,7 +1850,9 @@ Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
         return rescan::present(c) ? PresentResult::Comeback : PresentResult::Refused;
     }
     bool already = false, ra_ok = false;
+    present_why_ = emkra::Refuse::None;
     if (ctx_.cables.present(c, f, name, already, ra_ok) != CableIdentityList::ArmErr::Ok || !ra_ok) {
+        if (!ra_ok) present_why_ = fusb302::ra_refusal();
         K2LOG("[LINK] present refused: %s\n", ra_ok ? K2_P("identity") : emkra::refuse_name(fusb302::ra_refusal()));
         return PresentResult::Refused;
     }
@@ -1860,6 +1863,12 @@ Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
           int(ctx_.vbus_fast_mv));
     return PresentResult::Started;
 }
+
+static_assert([] {
+    for (unsigned r = 0; r <= unsigned(emkra::Refuse::Line); r++)
+        if (!fits_px_p(kLabelAdv, emkra::spoof_not_shown(emkra::Refuse(r)), kToastTextPx)) return false;
+    return true;
+}(), "a refused-spoof toast must fit the toast");
 
 Ui::PresentResult Ui::present_armed(uint32_t now_ms) {
     ctx_.cables.sync();

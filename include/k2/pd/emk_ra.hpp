@@ -83,6 +83,20 @@ constexpr const char* refuse_footer(Refuse r) {
     return "";
 }
 
+// The Link Refresh's toast when the armed spoof could not be presented (the plain Refresh runs anyway). None: not the Ra.
+constexpr const char* spoof_not_shown(Refuse r) {
+    switch (r) {
+        case Refuse::None: return K2_P("Spoof not shown");
+        case Refuse::Inline: return K2_P("Spoof not shown: load on");
+        case Refuse::Contract: return K2_P("Spoof not shown: contract");
+        case Refuse::Busy: return K2_P("Spoof not shown: tool on");
+        case Refuse::PinnedRd: return K2_P("Spoof not shown: Rd pinned");
+        case Refuse::Vconn: return K2_P("Spoof not shown: VCONN");
+        case Refuse::Line: return K2_P("Spoof not shown: CC1 in use");
+    }
+    return K2_P("Spoof not shown");
+}
+
 // Rd lines a run start presents: with the mode on, CC2 alone (CC1 carries the Ra); otherwise the plain run-start rule.
 constexpr std::uint8_t run_rd_lines(bool ra, bool inline_sink, std::uint8_t cc) {
     if (!ra) return pd::start_rd_lines(inline_sink, cc);
