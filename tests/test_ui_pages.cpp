@@ -758,12 +758,32 @@ static void test_spoof_tool() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 30700);         // OK on the armed row disarms; the selection stays
     CHECK_EQ(g_stub.spoof_disarms, 1);
     CHECK_EQ(g_stub.spoof_on ? 1 : 0, 0);
+    {   // K2_DUMP=dir: the Spoof page disarmed, the charger test's pick on row 2 (tools/panel2png.py)
+        ui.tick(30705); ui.tick(30706);
+        if (const char *dir = std::getenv("K2_DUMP")) {
+            char p[256]; std::snprintf(p, sizeof p, "%s/k2_spoof_disarmed.panel", dir);
+            if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
+        }
+        int amber = 0;   // the State row reads OFF alone: no amber left of the ARMED it replaced
+        for (int y = 0; y < kit::kBodyY + kit::kRowH; ++y) for (int x = 0; x < 240; ++x) amber += g_panel[y * 240 + x] == kCaution;
+        CHECK_EQ(amber, 0);
+    }
     CHECK_EQ(cl.selected() == builtin(2), true);
     CHECK_EQ(cl.row(2).mark == Mark::Test, true);                // the pick on the Spoof screen: hollow, the "test" tail
     for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 30710 + i);   // the saved clone, row 5
     ui.on_button(Button::Ok, ButtonEvent::Short, 30720);
     CHECK_EQ(g_stub.spoof_on ? 1 : 0, 1);
     CHECK_EQ(cl.armed_choice().kind == ctcable::Kind::Saved, true);
+    {   // K2_DUMP=dir: the clone armed while the charger test's pick is another row (the hw-884 c0 case)
+        const ctcable::Choice keep = cl.selected();
+        ui.context().cables.select(builtin(1));
+        ui.tick(30725); ui.tick(30726);
+        if (const char *dir = std::getenv("K2_DUMP")) {
+            char p[256]; std::snprintf(p, sizeof p, "%s/k2_spoof_armed.panel", dir);
+            if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
+        }
+        ui.context().cables.select(keep);
+    }
     g_stub.spoof_generation++;                                   // an arm made elsewhere replaces this one: no marker
     ui.tick(30750);
     CHECK_EQ(cl.armed(), false);

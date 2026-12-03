@@ -15,7 +15,7 @@ namespace k2 {
 
 namespace {
 // Header: S12 keys at x28, S16 values at x112 (13 chars, to x216).
-constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left};
+constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left, true};   // clear: OFF over ARMED leaves nothing
 constexpr std::string_view kSpKeys[SpoofPage::kHeaderRows] = {K2_PSV("State")};
 static_assert(all_fit_p(kSpKeys, kLabelAdv, 112 - kit::kTextX - 4), "a spoof key is wider than its column");
 }  // namespace
