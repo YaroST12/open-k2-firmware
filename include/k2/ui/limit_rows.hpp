@@ -49,7 +49,7 @@ inline constexpr int kMaxCells = 7;
 inline constexpr std::size_t kLabelLen = 12, kCurLen = 13;
 struct Cell {
     char label[kLabelLen]{};   // "20V", "3.3-10.5V", "15-20V", or "not offered" on a None row
-    char cur[kCurLen]{};       // the bracket under it: "3A", "no caps", "cut by Fixed"; empty = no bracket
+    char cur[kCurLen]{};       // the bracket under it: "3A", "no caps", "cut by PD"; empty = no bracket
     Badge badge = Badge::Kept;
 };
 struct Row {

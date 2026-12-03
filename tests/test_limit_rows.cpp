@@ -78,7 +78,7 @@ void test_fixed_cut_drops_pps() {
     row_of(o, Tech::Fixed, c, f, r);
     CHECK_STR(cells(r).c_str(), "5V:3A:K 9V:3A:K 12V:3A:K 15V:3A:K 20V::O");
     row_of(o, Tech::Pps, c, f, r);
-    CHECK_STR(cells(r).c_str(), "3.3-11V:cut by Fixed:D");
+    CHECK_STR(cells(r).c_str(), "3.3-11V:cut by PD:D");
     row_of(o, Tech::Avs, c, f, r);
     CHECK_STR(cells(r).c_str(), "not offered::N");
     CHECK_STR(sum(o, f, false).c_str(), "4 PDO 45W");

@@ -52,7 +52,7 @@ static_assert(all_fit_p(kFooters, kSmallAdvPx, 27 * kSmallAdvPx), "a Tools foote
 // PD Limit: second Tools row (after PD Request), its overview, edits and Confirm. A note is at most 29 cells; a toast 30.
 inline constexpr std::string_view kLimName = K2_PSV("PD Limit");
 inline constexpr const char *kLimOff = "Off";
-inline constexpr std::string_view kLimFixed = K2_PSV("Fixed"), kLimPps = "PPS", kLimAvs = K2_PSV("SPR AVS");
+inline constexpr std::string_view kLimFixed = "PD", kLimPps = "PPS", kLimAvs = "AVS";   // the kit's kind words: the grid strip badges them
 inline constexpr std::string_view kLimNoteOff = K2_PSV("limits PD Fixed, PPS or AVS");   // the row with no limit set
 inline constexpr const char *kLimNoteAbove = K2_P("limit active: ");              // then e.g. "9V3A" / "27W"
 inline constexpr std::string_view kLimNotePps = K2_PSV("PPS 0.5V range and amps");
