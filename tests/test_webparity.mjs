@@ -238,3 +238,24 @@ test("Charger test: Depth and Sweep step are a draft, nothing is written before 
   assert.equal(await page.eval('document.getElementById("ctr-sweep").value'), "3");
   assert.deepEqual([...await page.errors], []);
 });
+
+test("badge split: kind badges only on the visual pages; the FC readout and the 50V cable wear theirs", { skip }, async () => {
+  const kb = (sel) => page.eval("document.querySelectorAll(" + JSON.stringify(sel) + ").length");
+  const settle = () => new Promise((r) => setTimeout(r, 900));
+  for (const pg of ["pdreq", "pdlimit", "spec"]) { await go(pg); await settle(); assert.equal(await kb('[data-page="' + pg + '"] .k-kb'), 0, pg + " names kinds as text"); }
+  await go("twins"); await settle();
+  await page.eval("document.querySelector('#tw-list [data-id]').click()"); await settle();
+  assert.match(await text("b-twins"), /Details/);
+  assert.equal(await kb('[data-page="twins"] .k-kb'), 0, "twins names kinds as text");
+  for (const pg of ["home", "link", "charger"]) { await go(pg); await settle(); assert.ok(await kb('[data-page="' + pg + '"] .k-kb') > 0, pg + " keeps its badges"); }
+  await page.eval("__fake.seed(); document.getElementById('connect').click(); document.getElementById('connect').click()");
+  await page.until('document.getElementById("status").textContent === "connected"', 8000, "reconnected");
+  await go("home");
+  await page.until("document.querySelectorAll('#hm-right .k-shd-r .k-kb-fc').length === 2", 8000, "the FC readout badges");
+  assert.equal(await page.eval("Array.from(document.querySelectorAll('#hm-right .k-shd-r .k-kb-fc')).map(function (e) { return e.textContent; }).join(' ')"), "AFC FCP");
+  await go("cable");
+  await page.until("document.querySelectorAll('#cab-info .k-kb-epr').length === 1", 8000, "the 50V cable's EPR badge");
+  await go("link"); await settle();
+  assert.equal(await kb("#lk-cab .k-kb-epr"), 1, "the Cable slice's EPR chip");
+  assert.deepEqual([...await page.errors], []);
+});

@@ -37,7 +37,8 @@
       b[1] = 2; b[2] = 2; b[3] = 8; b[4] = 1; b[5] = 1; b[6] = 1; b[7] = 1;
       v.setInt32(8, 36000, true); v.setInt32(12, -6000, true); v.setInt32(16, 216000, true); v.setInt32(20, 99999, true);
       v.setUint16(24, 3300, true); v.setUint16(26, 3300, true); v.setUint16(28, 2600, true); v.setUint16(30, 2600, true); v.setUint16(32, 3300, true);
-      v.setInt16(34, 999, true); b[36] = 1; b[37] = 1 | 2 | 4 | 8; v.setInt16(38, 999, true);
+      // fc 9 = "AFC FCP": the widest FC readout, two blue badges in the Lines heads
+      v.setInt16(34, 999, true); b[36] = 9; b[37] = 1 | 2 | 4 | 8; v.setInt16(38, 999, true);
       b[40] = 4 | 16; v.setUint32(41, 99999, true); v.setUint32(45, 99999, true);
       return P.decodeState(b);
     };

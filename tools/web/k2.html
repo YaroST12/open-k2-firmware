@@ -11951,7 +11951,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         { label: "Answered", value: (p.answered || []).join(", ") || "-" }, { label: "No answer", value: (p.no_answer || []).join(", ") || "-" },
         { label: "Retries", value: String(p.retries) }, { label: "Sink PDOs", value: String(spCount) }, { label: "Revision", value: revStr }]);
       if (Array.isArray(sp) && sp.length) {
-        var grid = K2Kit.twinGridLines(sp, { plain: true });
+        var grid = K2Kit.twinGridLines(sp);
         if (grid.length) h += K2Kit.resultGridHtml(grid);
       }
     }
