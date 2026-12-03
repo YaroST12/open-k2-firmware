@@ -1299,7 +1299,7 @@ var K2Card = (function () {
     return {header: header(card), badges: badges(card), sections: sections(card)};
   }
 
-  return {
+  return {pdRevision: pdRevision, 
     LINK_VERSION: LINK_VERSION, LINK_VERSION_V2: LINK_VERSION_V2, CardError: CardError,
     base64urlDecode: base64urlDecode, lz4Inflate: lz4Inflate, crc16: crc16,
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,

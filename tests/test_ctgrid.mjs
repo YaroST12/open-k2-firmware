@@ -32,6 +32,8 @@ test("the best line: the best passing mode per family, revision and sweeps out, 
   assert.deepEqual(CtGrid.summary(s, 3), ["PPS 21V 3.2A", "QC3 12V", "AFC 9V"]);
   assert.deepEqual(CtGrid.summary([S("qc3", 12000, "fail")], 3), []);
   assert.match(CtGrid.bestLine([], null), /No passing mode$/);
+  const ev32 = { wire_revision_code: 2, source_rmdo: { revision: "3.2" }, advertised: { spr_avs: true } };
+  assert.equal(CtGrid.bestLine(baseus(), ev32), "PD3.2  PPS 21V 3.2A", "the revision leads as text");
   assert.equal(K2Kit.kindTextHtml("PPS 21V 3.2A"), '<span class="k-kt"><b class="k-kb k-kb-pps">PPS</b> 21V 3.2A</span>');
   assert.equal(K2Kit.kindTextHtml("QC3 12V"), "QC3 12V", "an FC protocol stays text");
 });

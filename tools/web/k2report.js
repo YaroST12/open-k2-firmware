@@ -482,7 +482,8 @@ var K2Report = (function () {
     if (g.PD && g.PD.verdict === "pass" && g.PD.max_mv) b.push("PD " + fv(g.PD.max_mv));
     (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "").replace(/^PD\d[.\dx]*\+? /, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
     Object.keys(g).forEach(function (k) { if (k !== "PD" && g[k].verdict === "pass" && g[k].max_mv) b.push(k + " " + fv(g[k].max_mv)); });
-    return b.length ? "Best: " + b.slice(0, 4).join(", ") : "Nothing above 5V passed";
+    var rev = C().pdRevision ? C().pdRevision(card.spec_rev).replace(" ", "") : "";   // the revision leads as text, as the K2's Results line
+    return (b.length ? "Best: " + (rev ? rev + "  " : "") + b.slice(0, 4).join(", ") : "Nothing above 5V passed");
   }
   function badgeTable(card, n) {
     var bs = C().badges(card);

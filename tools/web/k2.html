@@ -6868,7 +6868,8 @@ var K2Report = (function () {
     if (g.PD && g.PD.verdict === "pass" && g.PD.max_mv) b.push("PD " + fv(g.PD.max_mv));
     (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "").replace(/^PD\d[.\dx]*\+? /, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
     Object.keys(g).forEach(function (k) { if (k !== "PD" && g[k].verdict === "pass" && g[k].max_mv) b.push(k + " " + fv(g[k].max_mv)); });
-    return b.length ? "Best: " + b.slice(0, 4).join(", ") : "Nothing above 5V passed";
+    var rev = C().pdRevision ? C().pdRevision(card.spec_rev).replace(" ", "") : "";   // the revision leads as text, as the K2's Results line
+    return (b.length ? "Best: " + (rev ? rev + "  " : "") + b.slice(0, 4).join(", ") : "Nothing above 5V passed");
   }
   function badgeTable(card, n) {
     var bs = C().badges(card);
@@ -9487,7 +9488,7 @@ var K2Card = (function () {
     return {header: header(card), badges: badges(card), sections: sections(card)};
   }
 
-  return {
+  return {pdRevision: pdRevision, 
     LINK_VERSION: LINK_VERSION, LINK_VERSION_V2: LINK_VERSION_V2, CardError: CardError,
     base64urlDecode: base64urlDecode, lz4Inflate: lz4Inflate, crc16: crc16,
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,
@@ -13505,10 +13506,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     // the headline above (ctr-headline) already says "Run #N complete": the summary starts with the counts
     box.appendChild(el("div", words + " of " + r.steps.length + " steps · " + fmtSecs(secs), "mono"));
     // the device's Results best line: the PD version (text), then the best mode per family, its PD kind as a badge
-    var pdv = CtGrid.pdVersionText(r.evidence), best = CtGrid.summary(r.steps, 3), bl = el("div", "", "mono");
+    // the revision stays text and leads ("PD3.2  [PD] 5V 3A"); a revision conflict says its words on the line below
+    var pv = CtGrid.pdVersion(r.evidence), pdv = pv.label, best = CtGrid.summary(r.steps, 3), bl = el("div", "", "mono");
     bl.innerHTML = [pdv ? K2Kit.esc(pdv) : ""].concat(best.length ? best.map(function (t) { return K2Kit.kindTextHtml(t); }) : [K2Kit.esc("No passing mode")])
       .filter(Boolean).join(" &nbsp;");
     box.appendChild(bl);
+    if (pv.conflict) box.appendChild(el("div", CtGrid.pdVersionText(r.evidence), "mono"));
     // the VOOC family's ident and, on a Deep run, the SVOOC ceiling stage's words (command 0x59; older firmware: nothing)
     var sv = null;
     try { sv = await k2.chargerSvoocCap(); } catch (e) { if (!(e instanceof P.FrameError || e instanceof P.RemoteError || e instanceof P.RemoteTimeout)) throw e; }
