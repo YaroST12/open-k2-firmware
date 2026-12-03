@@ -367,6 +367,8 @@ struct StubState {
 };
 extern StubState g_stub;
 extern unsigned k2_stub_card_gets;   // hw::get calls (read or refused), for the capture read count
+extern unsigned k2_stub_lib_gets;    // storage::lib_get calls (the saved-cable reads)
+extern unsigned k2_stub_twin_gets;   // storage::twin_get calls (the device-twin reads)
 void stub_cards_reset();   // empties the RAM-backed report card store
 unsigned long long stub_card_read_bytes();   // bytes the card store's volume read since the last stub_cards_reset (flash cost proxy)
 void stub_ps_saved_reset();   // empties the RAM-backed PD Stress saved results
