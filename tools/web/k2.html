@@ -1439,6 +1439,8 @@ var K2Proto = (function () {
       st.link = { stale: !!(lf & 1), waiting: !!(lf & 2), inline: !!(lf & 4), cable_stale: !!(lf & 8),
                   cable_scanned: !!(lf & 16), age_s: v.getUint32(41, true), cable_age_s: v.getUint32(45, true) };
     }
+    // 57 bytes: the charger survey after the reset flags and inline cause ("Reading charger n/m"); null on older firmware
+    st.survey = p.length >= 57 ? { running: !!(p[54] & 1), resolved: p[55], planned: p[56] } : null;
     return st;
   }
 
@@ -11057,6 +11059,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     K2Kit.sessionAdd(S.sess, st);
     var key = st.pd_valid + "/" + st.num_pdos + "/" + st.spec_rev + "/" + st.active_cc;
     if (key !== S.pdoKey) { S.pdoKey = key; S.pdoDirty = true; }
+    var sv = st.survey;   // the K2's own "Reading charger n/m" (a 57-byte state; older firmware: null, no bar)
+    bzOp("survey", !!(sv && sv.running), sv ? sv.resolved : 0, sv ? sv.planned : 0, "Reading charger");
     var lk = st.link;
     if (lk) {
       if (S.lastCableAge !== null && lk.cable_age_s < S.lastCableAge) S.emDirty = true;   // a new scan happened
@@ -11111,12 +11115,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function refreshPdos() {
     S.pdoDirty = false;
-    return guarded("PDOs", async function () {
-      renderPdos(await S.k2.pdos());
-      var ei = await S.k2.eprInfo().catch(function (e) { if (e instanceof P.RemoteError || e instanceof P.FrameError) return null; throw e; });   // older firmware: no survey
-      S.eprPdos = ei && ei.state === 2 && ei.pdos ? ei.pdos : []; S.eprState = ei ? ei.state : 0;
-      kitPaint();
-    });
+    return guarded("PDOs", readPdos);
+  }
+  // The offers and the EPR list; throws on a failed read (READ OFFERS reports it; the poll's refreshPdos only logs it).
+  async function readPdos() {
+    renderPdos(await S.k2.pdos());
+    var ei = await S.k2.eprInfo().catch(function (e) { if (e instanceof P.RemoteError || e instanceof P.FrameError) return null; throw e; });   // older firmware: no survey
+    S.eprPdos = ei && ei.state === 2 && ei.pdos ? ei.pdos : []; S.eprState = ei ? ei.state : 0;
+    kitPaint();
   }
   for (var i = 0; i < 8; i++) { var o = el("option", i === 0 ? "0 (clear)" : i + " PDOs"); o.value = String(i); $("fake").appendChild(o); }
   $("fake-go").onclick = function () {
@@ -11266,7 +11272,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     ident: ["chg-info", "c-ident"], twins: ["tw-list"], lim: ["lim-over"], bat: ["bat-run"], settings: ["set-list", "k2-info"], set: ["set-det"],
     sess: ["nb-live"], mem: ["c-memory"], spec: ["c-spec"], bb: ["c-bb"], msg: ["c-pdmsg"], trig: ["c-pdtrig"], fc: ["c-fc", "c-fcdet"],
     cabler: ["c-cabler"], ct: ["c-chargertest"], adc: ["adc-details"], "op:term": ["c-term"],
-    "op:spec": ["c-spec"], "op:fcscan": ["c-fc"], "op:ct": ["c-ctrun"], "op:ctstart": ["c-ctrun"] };
+    "op:spec": ["c-spec"], "op:fcscan": ["c-fc"], "op:ct": ["c-ctrun"], "op:ctstart": ["c-ctrun"], "op:survey": ["chg-info", "lk-chg"] };
   // guarded() labels -> feed; one that is not here (ping, lease, log) shows only on the masthead line
   var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "spoof": "spoof", "match": "match", "identity": "ident", "twins": "twins",
     "PD limit": "lim", "battery": "bat", "settings": "settings", "display": "set", "session": "sess", "memory": "mem", "PD Spec": "spec",
@@ -11574,7 +11580,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
           : "Resetting the link. Re-read complete.";
       } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
-      run: async function () { await refreshPdos(); return "Offers read."; } },
+      run: async function () { S.pdoDirty = false; await secLoad("pdos", readPdos); return "Offers read."; } },
     energyreset: { arm: true, what: function () { return "clear the energy counter"; },
       run: async function () { await S.k2.action("energy-reset"); S.timerStart = Date.now(); S.lastEnergy = null; S.sess = K2Kit.sessionNew(); return "Energy counter cleared."; } },
     clearchart: { arm: false, what: function () { return "clear the chart"; },

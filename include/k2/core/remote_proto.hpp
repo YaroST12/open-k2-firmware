@@ -38,7 +38,9 @@
 //                                    valid, bit1 board NTC temperature valid, bit2 NTC calibrated,
 //                                    bit3 MCU temperature valid; then mcu_temp_deci_c(i16), then the link
 //                                    block and the reset flags, then inline_cause(1, pd::InlineCause: what latched
-//                                    the inline state, 0 while not inline) (54 bytes in all, see encode_state)
+//                                    the inline state, 0 while not inline), then the charger survey: flags(1, bit0
+//                                    running) resolved(1) planned(1) (the "Reading charger n/m" of the Connection
+//                                    page; counts clamp at 255) (57 bytes in all, see encode_state)
 //                         req [part(1)] part 0 = the reply above; any other payload: BadLength (more than
 //                                    one byte) or BadArg (unknown part), so a host can tell an old build
 //                                    part 1, 32 bytes: mah(i32) elapsed_s(u32) proto_kind(1) limit_ma(2)
@@ -1191,6 +1193,7 @@ struct StateInfo {
     uint32_t cable_age_s = 0; // seconds since the e-marker scan
     uint32_t reset_flags = 0; // CRM CTRLSTS reset flags of this boot (bits 26..31: PIN POR SW IWDG WWDG LPWR)
     uint8_t inline_cause = 0; // pd::InlineCause of the inline latch (0 = none / not inline), appended after reset_flags
+    uint8_t survey_flags = 0, survey_resolved = 0, survey_planned = 0;   // survey::state(): bit0 running; fields done / asked
 };
 constexpr uint8_t kLinkStale = 1 << 0, kLinkWaiting = 1 << 1, kLinkInline = 1 << 2,
                   kLinkCableStale = 1 << 3, kLinkCableScanned = 1 << 4,
