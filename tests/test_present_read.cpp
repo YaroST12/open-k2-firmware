@@ -69,6 +69,24 @@ void test_a_stuck_survey_ends_the_read() {
     CHECK_EQ(int(p.step(at(t + kPresentSurveyMs, true, false, true))), int(PresentRead::Act::Done));
 }
 
+// The charger still talks to the spoofed cable (its discovery, a cable auth): the Ra stays and nothing is asked until it is quiet.
+void test_cable_talk_holds_the_release() {
+    PresentRead p;
+    p.begin_wait(0);
+    PresentRead::In in = at(100, true);
+    in.sop_quiet = false;
+    CHECK_EQ(int(p.step(in)), int(PresentRead::Act::None));
+    in.now = 100 + kPresentSettleMs + 500;
+    CHECK_EQ(int(p.step(in)), int(PresentRead::Act::None));   // ready long enough, but the line is not quiet
+    CHECK_EQ(p.ra_phase(), true);
+    in.sop_quiet = true;
+    in.now += 10;
+    CHECK_EQ(int(p.step(in)), int(PresentRead::Act::None));   // the settle starts when the talk ends
+    in.now += kPresentSettleMs;
+    CHECK_EQ(int(p.step(in)), int(PresentRead::Act::Release));
+    CHECK_EQ(p.timed_out(), false);
+}
+
 void test_cancel() {
     PresentRead p;
     p.begin_gap(0);
@@ -84,6 +102,7 @@ int main() {
     test_a_contract_that_drops_restarts_the_settle();
     test_no_contract_ends_the_wait_at_its_bound();
     test_a_stuck_survey_ends_the_read();
+    test_cable_talk_holds_the_release();
     test_cancel();
     return test_report("test_present_read");
 }

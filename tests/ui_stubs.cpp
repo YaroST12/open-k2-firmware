@@ -455,6 +455,7 @@ void on_refresh(rescan::Result r, bool) { g_stub.survey_refreshes++; g_stub.surv
 void on_link_reset() { g_stub.survey_link_resets++; }
 bool user_asked() { return false; }
 void poll(bool, pd::SvWhy) {}
+bool sop_quiet() { return g_stub.sop_quiet; }
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }
 }  // namespace survey
@@ -818,6 +819,7 @@ std::uint16_t oppo_auth() { return g_stub.oppo_auth; }
 void oppo_auth_reset() { g_stub.oppo_auth = 0; }
 std::uint32_t replies() { return 0; }
 std::uint32_t requests() { return g_stub.spoof_requests; }
+std::uint32_t frames() { return g_stub.spoof_requests; }
 std::uint32_t unmatched() { return 0; }
 const emk_quirk::SeenLog& seen() { static const emk_quirk::SeenLog none; return none; }
 emrec::Record& scratch_record() { return g_stub.spoof_record; }

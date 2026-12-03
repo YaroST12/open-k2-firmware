@@ -714,6 +714,7 @@ private:
     pd::PresentRead present_;     // present_cable's re-attach and survey
     uint32_t present_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Rd came back
     bool present_asked_ K2_BSS_INIT(false);
+    bool present_noisy_ K2_BSS_INIT(false);
     void present_poll(uint32_t now_ms);
     void present_say(const char *text, uint32_t now_ms);
     void lim_refused_poll();   // a give-up for a refusing charger: the off path hands the sink the real list

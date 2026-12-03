@@ -1496,7 +1496,8 @@ static void settle(Ui &ui, uint32_t &t) {
 
 // Link "Read as EPR cable" on a host-powered K2: the identity and the Ra, the Rd-off gap with the path open, the re-read's attach,
 // then the Ra and the forced line go and the Refresh survey reads the new contract; the toast says what the charger did.
-static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const char *want) {
+// talk: 1 = the charger keeps talking to the spoofed cable for a while (the Refresh waits), 2 = it never stops (no Refresh).
+static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const char *want, int talk = 0) {
     attach_charger(ui, t);
     g_stub.sink.state = pd::SinkState::Ready;
     g_stub.caps_this_attach = true;
@@ -1518,6 +1519,23 @@ static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const cha
     CHECK_EQ(g_stub.gap_ends, ends + 1);
     CHECK_EQ(g_stub.reread_starts, rr + 1);
     if (asked) g_stub.spoof_requests++;   // the charger's SOP' Discover Identity at its fresh attach
+    if (talk) {
+        g_stub.sop_quiet = false;
+        const uint32_t t1 = t;
+        while (t - t1 < (talk == 2 ? pd::kPresentWaitMs + 200 : 3000)) ui.tick(t += 100);
+        CHECK_EQ(g_stub.rescan_requests, req);        // never a question over the charger's cable talk
+        if (talk == 2) {
+            CHECK(!g_stub.ra_on);                     // the wait's bound: the Ra goes, nothing is asked
+            settle(ui, t);
+            CHECK(!ui.present_active());
+            CHECK_STR(std::string(cp(ui).status_line()).c_str(), want);
+            g_stub.sop_quiet = true;
+            emk_spoof::disarm();
+            return;
+        }
+        CHECK(g_stub.ra_on);
+        g_stub.sop_quiet = true;
+    }
     for (int i = 0; i < 12; i++) ui.tick(t += 100);   // the contract settles
     CHECK(!g_stub.ra_on);
     CHECK_EQ(g_stub.rescan_requests, req + 1);        // the Refresh survey
@@ -1532,6 +1550,8 @@ static void test_present_read() {
     { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "EPR cable read"); }
     { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, true, "Charger kept 3A"); }
     { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, false, false, "Cable not asked"); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "EPR cable read", 1); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "Cable busy. Retry", 2); }
     {   // inline: nothing armed, nothing sent
         Ui &ui = fresh_ui();
         uint32_t t = 30000;
@@ -4919,7 +4939,8 @@ int main() {
         CHECK(h140 != h105);
     }
     test_present_read();
-    // User spoof armed (without Ra mode) must not block auto_read_block().
+    // A spoof armed blocks the attach's auto read (rev-fw finding 1: its SOP questions share the transmitter with the spoof's
+    // answers); only the presented read's Refresh surveys over it, paced by survey::sop_quiet().
     {
         Ui &ui = fresh_ui();
         uint32_t t = 23000;
@@ -4929,7 +4950,7 @@ int main() {
         const emrec::Record rec = emrec::builtin_cable(1);
         emk_spoof::arm(rec, {});
         CHECK(emk_spoof::active());
-        CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));
+        CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
         emk_spoof::disarm();
     }
     return test_report("test_ui_connection_page");

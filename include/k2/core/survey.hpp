@@ -29,6 +29,9 @@ bool user_asked();
 // auto read's gate (Ui::auto_read_block): Inline or a tool on the link stops a running auto read at once (the open fields read
 // "Blocked") and keeps a new one from starting; None = free.
 void poll(bool charger_test, pd::SvWhy block);
+// The charger has sent no SOP' message to the armed spoof for pd::kSopQuietMs (always true with no spoof): a survey question
+// waits for it, and so does the Link's presented read before its Refresh (rev-fw finding 1: one transmitter).
+bool sop_quiet();
 
 const pd::Survey& state();
 bool running();

@@ -418,9 +418,10 @@ bool Ui::port_owner_busy() const {
 
 pd::SvWhy Ui::auto_read_block(bool asked) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
-    // The Ra up (a tool's, or a presented read's until its survey): the source may be talking to the cable, and the read is not ours.
-    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || fusb302::ra_active() ||
-        present_.ra_phase())
+    // A spoof armed or the Ra up (a tool's, or a presented read's until its survey): the source may be talking to the cable, and the
+    // read is not ours. Only a Refresh (the presented read's own) surveys over a spoof, paced by survey::sop_quiet().
+    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || emk_spoof::active() ||
+        fusb302::ra_active() || present_.ra_phase())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
 }
@@ -1879,6 +1880,7 @@ void Ui::present_poll(uint32_t now_ms) {
     in.ready = fusb302::sink_status().state == pd::SinkState::Ready && fusb302::caps().valid && fusb302::caps_this_attach();
     in.reread_running = fusb302::reread_status().state == pd::RereadState::Running;
     in.survey_running = survey::running();
+    in.sop_quiet = survey::sop_quiet();
     switch (present_.step(in)) {
     case pd::PresentRead::Act::None: break;
     case pd::PresentRead::Act::RdBack: {
@@ -1895,13 +1897,15 @@ void Ui::present_poll(uint32_t now_ms) {
         fusb302::ra_set(false);
         fusb302::set_force_line(0);
         K2LOG("[LINK] present: cable %s, contract %d, Ra off\n", present_asked_ ? K2_P("asked") : K2_P("not asked"), int(in.ready));
-        if (in.ready) (void)rescan_source();   // the Refresh survey on the new contract: caps, wire fields, EPR list
+        present_noisy_ = in.ready && !in.sop_quiet;   // the wait's bound with the charger still talking to the cable: nothing is asked
+        if (in.ready && in.sop_quiet) (void)rescan_source();   // the Refresh survey on the new contract: caps, wire fields, EPR list
         break;
     case pd::PresentRead::Act::Done: {
         const pd::SourceCaps &c = fusb302::caps();
         const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
         const bool limited = rdintent::link_cable_limited(c, ce.valid ? std::max<uint32_t>(ce.pdp_w, ce.epr_pdp_w) : 0u);
         const char *msg = !c.valid || !in.ready ? K2_P("No contract. Retry")
+                        : present_noisy_       ? K2_P("Cable busy. Retry")
                         : !present_asked_      ? K2_P("Cable not asked")
                         : limited              ? K2_P("Charger kept 3A")
                                                : K2_P("EPR cable read");

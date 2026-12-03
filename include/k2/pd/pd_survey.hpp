@@ -106,6 +106,23 @@ private:
 // for; never inline and never beside a tool (block != None), and an attach that met a block at its first Ready stays spent
 // even when the block clears later; a manual Refresh spends it too. A read that was cut by the link going away blocks the
 // auto read of an attach that follows within kAutoLostMs: a charger that Hard Resets on a question must not loop.
+// The charger's SOP' talk to an armed spoof (its cable discovery, a cable auth) shares the one transmitter with the survey's SOP
+// questions and the spoof's answers: a question goes out only after kSopQuietMs with no new SOP' message (pd_txok waits only 50 ms).
+inline constexpr std::uint32_t kSopQuietMs = 1000;
+class SopQuiet {
+public:
+    void see(std::uint32_t frames, std::uint32_t now) {
+        if (frames == frames_) return;
+        frames_ = frames;
+        at_ = now;
+        heard_ = true;
+    }
+    bool quiet(std::uint32_t now) const { return !heard_ || std::int32_t(now - at_) >= std::int32_t(kSopQuietMs); }
+private:
+    std::uint32_t frames_ = 0, at_ = 0;
+    bool heard_ = false;
+};
+
 inline constexpr std::uint32_t kAutoSettleMs = 800;    // the contract held this long first: the charger's own follow-up traffic is over
 inline constexpr std::uint32_t kAutoLostMs = 5000;
 
