@@ -43,8 +43,8 @@ function measure(atEnd) {
     // two rects on separate lines: their centres differ by more than 0.6 of the taller box (mixed sizes on one baseline do not)
     var lines2 = rects.some(function (q) { return rects.some(function (p) {
       return Math.abs((q.top + q.bottom) - (p.top + p.bottom)) / 2 > 0.6 * Math.max(q.height, p.height); }); });
-    // one-line cells: strip, rail, masthead, buttons, pills, tails, units never wrap
-    if (lines2 && e.closest(".k-strip,.k-rail,.k-mast,button,.k-act,.k-pill,.k-btn,.k-rl-row,.k-vc,.k-kv-v,.k-kv-l,.k-kv-k,.k-cell,.k-idb,.k-slice,.k-it,.k-cnt-c,.k-hint,.k-lvl,.k-shd,.k-trow-l,.k-vals,.k-hero,.k-pbr-h,.k-chip")) out.push({ k: "wrapped", t: label(e) + " " + t });
+    // one-line cells: strip, rail, masthead, buttons, pills, tails, units never wrap (notes inside rows may wrap)
+    if (lines2 && !e.closest(".k-rl-note,.k-it-note") && e.closest(".k-strip,.k-rail,.k-mast,button,.k-act,.k-pill,.k-btn,.k-rl-row,.k-vc,.k-kv-v,.k-kv-l,.k-kv-k,.k-cell,.k-idb,.k-slice,.k-it,.k-cnt-c,.k-hint,.k-lvl,.k-shd,.k-trow-l,.k-vals,.k-hero,.k-pbr-h,.k-chip")) out.push({ k: "wrapped", t: label(e) + " " + t });
     var b = rg.getBoundingClientRect();
     if (inClip(e, b)) boxes.push({ e: e, b: b });
   });
@@ -148,8 +148,11 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     assert.match(await page.eval(t("chg-info")), /8 PDO, PPS, AVS, EPR/);
     await page.eval("location.hash = '#tools'");
     await page.until("document.querySelectorAll('#b-tools .k-it').length === 13", 4000, "the tool list");
+    const toolsBefore = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");
     await page.eval("document.querySelector('[data-item=\"tool:cards\"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
     await page.until("/Charger results/.test(document.querySelector('#b-tools .k-stk:last-child').textContent) && document.querySelectorAll('#b-tools .k-cnt-c').length === 3", 4000, "the cards tally");
+    const toolsAfter = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");
+    assert.deepEqual(toolsAfter, toolsBefore, "hovering a tool row must not fan out or shift rows");
     await page.eval("location.hash = '#settings'");
     await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /Phone/.test(" + t("b-settings") + ") && /WebUSB\\+Drive, replug/.test(" + t("set-list") + ")", 8000, "settings tails");
     await page.eval("document.querySelector('[data-seg=\"bright:50\"]').click()");

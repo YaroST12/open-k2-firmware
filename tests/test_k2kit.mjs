@@ -81,7 +81,7 @@ test("RowList: square markers, radio selection, a note line only under the focus
   assert.match(html, /data-id="p1"[^>]*aria-checked="false"/);
   assert.match(html, /data-id="p3"[^>]*aria-disabled="true"/);
   assert.equal((html.match(/class="k-rl-note"/g) || []).length, 1);
-  assert.match(html, /fixed, 27 W/);
+  assert.match(html, /data-id="p2"[^>]*>.*<span class="k-rl-note">fixed, 27 W<\/span><\/div>/);
   assert.doesNotMatch(html, /fixed, 15 W/);
   assert.match(html, /<i class="k-mk"/);
 });
@@ -607,8 +607,7 @@ test("trend: range from zero for A/W, a minimum span, the polyline and the contr
 test("item rows: links, focusable rows, square marks, the focused row's note, not on web", () => {
   const h = K.itemRowsHtml([{ label: "PD Spec", href: "#spec", chev: true, focus: true, note: "charger vs the PD spec", id: "spec" },
                             { label: "Twins", nw: true }, { label: "Light", mark: "hollow", id: "light" }, { label: "A<b>", mark: "solid", tail: "5" }]);
-  assert.match(h, /<a class="k-rw k-it k-cur" href="#spec" data-item="spec">/);
-  assert.match(h, /k-it-note">charger vs the PD spec/);
+  assert.match(h, /<a class="k-rw k-it k-cur" href="#spec" data-item="spec">.*<span class="k-it-note">charger vs the PD spec<\/span><\/a>/);
   assert.match(h, /not on web yet/);
   assert.match(h, /<div class="k-rw k-it" data-item="light" tabindex="0">/);
   assert.match(h, /A&lt;b&gt;/); assert.match(h, /k-sq k-solid/);

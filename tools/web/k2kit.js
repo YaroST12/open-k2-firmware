@@ -408,8 +408,8 @@ var K2Kit = (function () {
       out += '<div class="k-rl-row' + (sel ? " k-sel" : "") + (r.disabled ? " k-dis" : "") + (opts.focus === r.id ? " k-focus" : "") +
         '" role="radio" tabindex="' + (r.disabled ? "-1" : "0") + '" data-id="' + esc(r.id) + '" aria-checked="' + (sel ? "true" : "false") + '"' +
         (r.disabled ? ' aria-disabled="true"' : "") + '><i class="k-mk"></i><span class="k-rl-l">' + esc(r.label) +
-        '</span><span class="k-rl-v">' + esc(r.value) + "</span></div>";
-      if (opts.focus === r.id && r.note) out += '<div class="k-rl-note">' + esc(r.note) + "</div>";
+        '</span><span class="k-rl-v">' + esc(r.value) + "</span>" +
+        (opts.focus === r.id && r.note ? '<span class="k-rl-note">' + esc(r.note) + "</span>" : "") + "</div>";
     });
     return out + "</div>";
   }
@@ -417,7 +417,8 @@ var K2Kit = (function () {
   // animation); the page re-renders on expiry.
   function actionCellHtml(a) {
     var st = a.state || "idle", armed = st === "armed", off = st === "busy" || st === "disabled";
-    return '<button type="button" class="k-act' + (armed ? " k-armed" : "") + (st === "busy" ? " k-busy" : "") + '" data-act="' + esc(a.id) + '"' +
+    var tone = a.tone === "primary" ? " k-primary" : a.tone === "danger" ? " k-danger" : "";
+    return '<button type="button" class="k-act' + tone + (armed ? " k-armed" : "") + (st === "busy" ? " k-busy" : "") + '" data-act="' + esc(a.id) + '"' +
       (off ? " disabled" : "") + (armed ? ' aria-pressed="true"' : "") + (a.reason ? ' title="' + esc(a.reason) + '"' : "") + ">" +
       '<span class="k-act-t">' + esc(armed ? (a.armedLabel || "CONFIRM") : a.label) + "</span>" +
       (armed ? '<i class="k-drain" style="width:' + Math.round(100 * Math.min(ARM_MS, Math.max(0, a.leftMs === undefined ? ARM_MS : a.leftMs)) / ARM_MS) + '%"></i>' : "") + "</button>";
@@ -522,7 +523,7 @@ var K2Kit = (function () {
   function actCell(a, arm, now, off) {
     var left = arm && arm.id === a.id ? armLeftMs(arm, now) : 0;
     var st = off ? (off === "busy" ? "busy" : "disabled") : left > 0 ? "armed" : "idle";
-    return actionCellHtml({ id: a.id, label: a.label, armedLabel: a.armedLabel, reason: a.reason, state: st, leftMs: left });
+    return actionCellHtml({ id: a.id, label: a.label, armedLabel: a.armedLabel, reason: a.reason, tone: a.tone, state: st, leftMs: left });
   }
   // groups: [{name, value, dec: [{dir, text, off?}], inc: [...]}]; a button carries data-step with its direction.
   function stepperHtml(groups) {
@@ -634,8 +635,8 @@ var K2Kit = (function () {
       return "<" + tag + ' class="k-rw k-it' + (foc ? " k-cur" : "") + (r.nw ? " k-nw" : "") + '"' + (r.href ? ' href="' + esc(r.href) + '"' : "") +
         (r.id !== undefined ? ' data-item="' + esc(r.id) + '"' + (r.href ? "" : ' tabindex="0"') : "") + ">" +
         '<span class="k-lead"><i class="k-sq' + (r.mark === "solid" ? " k-solid" : r.mark === "hollow" ? "" : " k-none") + '"></i></span>' +
-        '<span class="k-nm">' + esc(r.label) + '</span><span class="k-tl">' + tail + "</span></" + tag + ">" +
-        (foc && r.note ? '<div class="k-it-note">' + esc(r.note) + "</div>" : "");
+        '<span class="k-nm">' + esc(r.label) + '</span><span class="k-tl">' + tail + "</span>" +
+        (foc && r.note ? '<span class="k-it-note">' + esc(r.note) + "</span>" : "") + "</" + tag + ">";
     }).join("") + "</div>";
   }
   // A trend range: min..max of the values, at least minSpan wide, from zero for A and W; a small pad keeps the line off the edges.
