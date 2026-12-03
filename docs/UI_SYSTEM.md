@@ -1096,7 +1096,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
 The first page built from this document. The user decided the design. A gap is filled with the system's rule and
 marked **(system default)**.
 
-Flow: Tools, Device twins (list), OK on a twin, twin detail.
+Flow: Tools, Sink library (list, masthead `SINK LIB`), OK on a twin, twin detail.
 
 ### 9.1 List
 
