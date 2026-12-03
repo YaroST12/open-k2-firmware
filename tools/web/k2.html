@@ -11064,6 +11064,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function pdReqText(ps) { return "PDO " + ps.req.pos + " at " + (ps.row.adjustable ? K2Kit.fmtV(ps.req.mv) : K2Kit.fmtV(ps.row.max_mv)) + " V " + K2Kit.fmtA(ps.req.ma) + " A"; }
   function selectedSaved() { var s = null; K.saved.forEach(function (c) { if (String(c.seq) === K.selSaved) s = c; }); return s; }
+  function selectedBuiltin() {
+    var m = typeof K.selSaved === "string" ? /^builtin:(\d+)$/.exec(K.selSaved) : null;
+    if (!m) return null;
+    var id = Number(m[1]), hit = null;
+    P.CT_BUILTINS.forEach(function (b) { if (b.id === id) hit = b; });
+    return hit;
+  }
   function selectedCard() { var s = null; K.cards.forEach(function (c) { if (String(c.no) === K.selCard) s = c; }); return s; }
   function renameText(kind) {
     var sel = kind === "saved" ? selectedSaved() : selectedCard(), r = K.ren[kind], id = kind === "saved" ? K.selSaved : K.selCard;
@@ -11136,8 +11143,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       } },
     svrename: { arm: false, what: function () { return "rename the saved cable"; },
       run: async function () { await S.k2.emRename(Number(K.selSaved), renameText("saved")); K.saved = await S.k2.emList(); K.ren.saved = null; return "Renamed."; } },
-    spoof: { arm: true, what: function () { var c = selectedSaved(); return "spoof " + (c ? c.name : "the saved cable") + " on the top port"; },
-      run: async function () { var c = selectedSaved(); K.spoof = await S.k2.emSpoof(Number(K.selSaved)); return "Spoofing " + (c ? c.name : "the cable") + "."; } },
+    spoof: { arm: true, what: function () { var b = selectedBuiltin(), c = selectedSaved(); return "spoof " + (b ? b.label : c ? c.name : "the saved cable") + " on the top port"; },
+      run: async function () {
+        var b = selectedBuiltin();
+        if (b) { K.spoof = await S.k2.emSpoof(K.selSaved); return "Spoofing " + b.label + "."; }
+        var c = selectedSaved(); K.spoof = await S.k2.emSpoof(Number(K.selSaved)); return "Spoofing " + (c ? c.name : "the cable") + ".";
+      } },
     spoofoff: { arm: false, what: function () { return "turn the spoof off"; },
       run: async function () { K.spoof = await S.k2.emSpoof("off"); return "Spoof off."; } },
     svdel: { arm: true, what: function () { var c = selectedSaved(); return "delete " + (c ? c.name : "the saved cable"); },
@@ -11581,11 +11592,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function savedPanel() {
     if (!S.k2) return noteHtml("Not connected.");
-    var sel = selectedSaved(), none = sel ? false : "Select a cable";
-    var h = spoofStateHtml() + (K.saved.length ? listHtml(K2Kit.savedRows(K.saved), { selected: K.selSaved === null ? undefined : K.selSaved, focus: K.selSaved === null ? undefined : K.selSaved, name: "Saved cables" })
-                           : noteHtml("No saved cables. Scan a cable and save it."));
+    var sel = selectedSaved(), bi = selectedBuiltin();
+    var none = sel ? false : bi ? "Built-in cable" : "Select a cable", noSpoof = sel || bi ? false : "Select a cable";
+    var builtinRows = P.CT_BUILTINS.map(function (b) { return { id: "builtin:" + b.id, label: "Built-in", value: b.label }; });
+    var rows = K2Kit.savedRows(K.saved).concat(builtinRows);
+    var h = spoofStateHtml() + listHtml(rows, { selected: K.selSaved === null ? undefined : K.selSaved, focus: K.selSaved === null ? undefined : K.selSaved, name: "Saved and built-in cables" });
     if (sel) h += '<input type="text" class="k-in" id="sv-name" maxlength="24" placeholder="Enter name..." aria-label="Cable name" value="' + K2Kit.esc(renameText("saved")) + '">';
-    return h + actions(acell("svrename", "RENAME", none), acell("spoof", "SPOOF", none), acell("spoofoff", "SPOOF OFF", K.spoof && K.spoof.active ? false : "No spoof active"),
+    return h + actions(acell("svrename", "RENAME", none), acell("spoof", "SPOOF", noSpoof), acell("spoofoff", "SPOOF OFF", K.spoof && K.spoof.active ? false : "No spoof active"),
                        acell("svdel", "DELETE", none));
   }
   function cardsPanel() {
