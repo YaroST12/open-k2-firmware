@@ -463,6 +463,37 @@ static void test_spec_section_page() {
     stub_cards_reset();
 }
 
+// PD Spec > Last result opens the card as the third menu: Compat would be a fourth, so its stop is left out (down goes to Delete).
+static void test_no_compat_stop_at_full_depth() {
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::Card seed{};
+    seed.id = {0x22222222, 0x0B05, 0x5678};
+    seed.num_pdos = 3;
+    CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(41, 0, 0))), int(rc::Err::Ok));
+    static Ui ui;
+    uint32_t t = 70000;
+    ui.init(t); ui.tick(t);
+    ui.goto_page(uint8_t(Page::Lines), t += 50);
+    CHECK_EQ(ui.push_menu(Menu::Tools, t += 50), true);
+    CHECK_EQ(ui.push_menu(Menu::PdSpec, t += 50), true);
+    ui.context().keep.pdspec.open_card = seed.card_no;
+    CHECK_EQ(ui.push_menu(Menu::Cards, t += 50), true);
+    ui.tick(t += 50);
+    CHECK_EQ(ui.menu_depth(), unsigned(kMaxMenuDepth));
+    CardsPage &p = *ui.cards_page();
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    for (int i = 0; i < int(specsec::kToolCells) + 5 && p.mode() == CardsPage::Mode::Spec; i++) {
+        ui.on_button(Button::Plus, ButtonEvent::Short, t += 10);
+        ui.tick(t += 5);
+    }
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Delete));
+    ui.on_button(Button::Minus, ButtonEvent::Short, t += 10);   // and up from Delete is the section again
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    stub_cards_reset();
+}
+
 // A card with stored steps and a section: the section reads into the steps' room, so going back to Detail reads the steps again.
 static void test_spec_with_steps() {
     g_stub = StubState();
@@ -1288,6 +1319,7 @@ int main() {
     test_page();
     test_spec_true_count();
     test_spec_section_page();
+    test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();

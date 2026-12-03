@@ -630,7 +630,11 @@ static void test_cable_tab_save_and_list() {
     CHECK_STR(label(ui, Button::Ok), "View");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);   // one cable: nothing to move to
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24300);    // detail card (opens on Compat; Plus moves to Delete)
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24300);    // detail card: +/- step the cables (one here), OK its actions
+    CHECK_STR(label(ui, Button::Ok), "Actions");
+    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
+    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24320);    // the action list opens on Compat
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, false);
@@ -640,7 +644,7 @@ static void test_cable_tab_save_and_list() {
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
     ui.on_button(Button::Ok, ButtonEvent::Short, 24400);    // ask
     CHECK_EQ(g_stub.lib_removes, 0);
-    ui.on_button(Button::Back, ButtonEvent::Short, 24500);  // keep
+    ui.on_button(Button::Back, ButtonEvent::Short, 24500);  // keep: back on the action list, Delete still focused
     CHECK_EQ(g_stub.lib_removes, 0);
     ui.on_button(Button::Ok, ButtonEvent::Short, 24600);
     ui.on_button(Button::Ok, ButtonEvent::Short, 24700);    // confirm
@@ -680,16 +684,24 @@ static void test_saved_cables_stop_at_ends() {
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     key(Button::Plus);                                      // no wrap to the first
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Ok);                                        // the last cable's detail (act 0 = Compat, act 1 = Delete)
+    key(Button::Ok);                                        // the last cable's detail
+    CHECK_STR(label(ui, Button::Ok), "Actions");
+    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
+    key(Button::Plus);
+    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
+    key(Button::Minus);                                     // the first cable, still in the detail
+    CHECK_STR(label(ui, Button::Ok), "Actions");
+    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
+    key(Button::Minus);
+    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
+    key(Button::Ok);                                        // its actions: Compat, Delete cable
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
     key(Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Delete");
-    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     key(Button::Plus);                                      // stops at Delete
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     key(Button::Minus);
-    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
     key(Button::Minus);                                     // stops at Compat
     CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
     g_stub = StubState();

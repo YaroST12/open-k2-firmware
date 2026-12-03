@@ -453,6 +453,12 @@ std::string_view EmarkerPage::name_of(int i) {
 
 void EmarkerPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     auto *self = static_cast<EmarkerPage *>(ctx);
+    if (self->menu_.view == EmView::Actions) {   // the shown cable's actions: Compat drills in, Delete cable asks first
+        const bool compat = i + self->menu_.act_lo == 0;
+        out.text = compat ? K2_PSV("Compat") : K2_PSV("Delete cable");
+        out.chevron = compat;
+        return;
+    }
     out.marker = kit::Marker::Icon;
     out.icon = Icon::Emark;
     if (self->n_seqs_ == 0) {   // the list is one dim row, not a selectable cable
@@ -479,13 +485,14 @@ void EmarkerPage::update(uint32_t now_ms) {
         ctx_.rows.invalidate();
     }
     if (menu_.view != EmView::List) load_cur();
-    if (menu_.view == EmView::List) {
-        ctx_.rows.set_count(n > 0 ? n : 1);
-        ctx_.rows.select(n > 0 ? idx : 0);
+    if (menu_.view == EmView::List || menu_.view == EmView::Actions) {
+        const bool acts = menu_.view == EmView::Actions;
+        ctx_.rows.set_count(acts ? 2 - menu_.act_lo : n > 0 ? n : 1);
+        ctx_.rows.select(acts ? menu_.act - menu_.act_lo : n > 0 ? idx : 0);
         ctx_.rows.draw(now_ms, ctx_.budget);
     } else {
         const bool confirm = menu_.view == EmView::Confirm;
-        uint32_t sg = mix_u32(vsig, static_cast<uint32_t>(menu_.act)) + static_cast<uint32_t>(have_cur_) * 3u;
+        uint32_t sg = vsig + static_cast<uint32_t>(have_cur_) * 3u;
         if (have_cur_) sg = pg::mix_str(mix_u32(sg, cur_.seq), cur_.name.data());
         body_.paint(sg, [&] {
             if (!have_cur_) return;
@@ -505,19 +512,6 @@ void EmarkerPage::update(uint32_t now_ms) {
             const int16_t rule_y = kit::kv_row_y(kEmKv, kEmDetailRows);
             gfx_fill(c, 0, rule_y, c.w, 1, kRule);
             draw_icon(c, kit::kMarkX, static_cast<int16_t>(kit::kBodyY + 7), Icon::Emark, kDim, kBg);
-            // Detail actions below the KV table: Compat (0) and Delete cable (1). Two 18 px rows fit y 183..219 (above foot_ at y 220).
-            static constexpr const char *kEmAct[2] = {K2_P("Compat"), K2_P("Delete cable")};
-            const int16_t ay0 = static_cast<int16_t>(rule_y + 1);
-            for (int a = 0; a < 2; a++) {
-                const int16_t ry = static_cast<int16_t>(ay0 + a * 18);
-                const bool foc = menu_.act == a;
-                const uint16_t bg = foc ? kFocusFill : kBg;
-                gfx_fill(c, 0, ry, c.w, 18, bg);
-                if (foc && kFocusBar) gfx_fill(c, 0, ry, 3, 18, kFocusBar);
-                gfx_text(c, kSmall, kit::text_x(false), static_cast<int16_t>(ry + 1), kEmAct[a],
-                         foc ? kOnFocus : (a == 1 ? kError : kText), bg);
-                if (a == 0) kit::draw_drill(c, kit::kTailX, static_cast<int16_t>(ry + 9), foc ? (kFocusBar ? kFocusBar : kOnFocus) : kDim);
-            }
         });
     }
     if (ctx_.budget && ctx_.budget->more) return;
@@ -628,6 +622,7 @@ void EmarkerPage::run_cmd(EmCmd cmd) {
 // Pushed from Connection's "Saved cables": the list view, a fresh library read, the first cable selected.
 void EmarkerPage::enter() {
     menu_ = EmMenu();
+    menu_.act_lo = K2_TWIN ? 0 : 1;   // Compat ships with Device twins
     note_.clear();
     note_until_ = 0;
     refresh_lib();
@@ -655,8 +650,12 @@ Strip EmarkerPage::labels() const {
         l[Button::Ok] = n_seqs_ > 0 ? sl::View : sl::None;
         break;
     case EmView::Detail:
-        l = list_strip(l, menu_.act, 2);
-        l[Button::Ok] = menu_.act == 0 ? sl::OpenShare : sl::DeleteShare;
+        l = list_strip(l, menu_.idx, menu_.count);
+        l[Button::Ok] = sl::ActionsShare;
+        break;
+    case EmView::Actions:
+        l = list_strip(l, menu_.act - menu_.act_lo, 2 - menu_.act_lo);
+        l[Button::Ok] = menu_.act == 0 ? sl::Open : sl::Delete;
         break;
     case EmView::Confirm:
         l[Button::Ok] = sl::Delete;
@@ -668,7 +667,9 @@ Strip EmarkerPage::labels() const {
 
 // BACK or the remote's set-page: the next visit starts on the list again.
 void EmarkerPage::leave() {
+    const int lo = menu_.act_lo;
     menu_ = EmMenu();
+    menu_.act_lo = lo;
     note_.clear();
     note_until_ = 0;
 }
