@@ -27,7 +27,7 @@
       { type: "pps", min_mv: 3300, max_mv: 21000, max_ma: 5000, max_mw: 105000, raw: 0xC1A42164 },
       { type: "fixed", min_mv: 28000, max_mv: 28000, max_ma: 5000, max_mw: 140000, raw: 0x0008C1F4 },
       { type: "fixed", min_mv: 36000, max_mv: 36000, max_ma: 5000, max_mw: 180000, raw: 0x000B41F4 },
-      { type: "avs", min_mv: 15000, max_mv: 36000, max_ma: 6000, max_mw: 216000, raw: 0xC5A0FAD8 }
+      { type: "avs", min_mv: 15000, max_mv: 36000, max_ma: 6000, max_mw: 216000, raw: 0xD2D096D8 }   // EPR AVS 15-36V 216W
     ];
     F.pd.status = { state: "ready", result: "ok", held: true, epr: true, pos: 8, mv: 36000, ma: 6000, hard_resets: 0, auto_hold: false };
     F.mem = { ram_total: 98304, ram_static: 69632, psp_size: 8192, psp_now: 5100, psp_low: 2100, msp_size: 2048, msp_low: 900,

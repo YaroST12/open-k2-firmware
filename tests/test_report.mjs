@@ -169,7 +169,9 @@ test("the card's best line: PD kinds as badges, no revision prefix", () => {
   const link = rows.find((r) => r[0] === "fh22_full")[3];
   const html = R.cardReportHtml(R.readEntry(link).data, { tier: "qr" });
   assert.match(html, /class="k-hint"><span class="k-kt">Best: <b class="k-kb k-kb-avs">AVS<\/b> 19\.4V 1A/);
-  assert.doesNotMatch(html, /Best: [^<]*PD3/);
+  assert.doesNotMatch(html, /Best: [^<]*PD3/, "an unknown revision field leads with nothing");
+  const card = Object.assign({}, R.readEntry(link).data, { spec_rev: 2 });
+  assert.match(R.cardReportHtml(card, { tier: "qr" }), /Best: PD3\.x  <b class="k-kb k-kb-avs">AVS<\/b> 19\.4V 1A/, "the revision leads as text");
 });
 
 test("RDO derived as pd_sink rdo_fixed / rdo_pps / rdo_avs", () => {
