@@ -359,7 +359,7 @@ Rules:
 | A never-offered mode | no fill, `kDim` ink. It is never red |
 | Stale | grey everywhere plus the `LAST` pill |
 | Live-row compat mark (accepted deviation, user 2026-12-01) | The Link Stack slices' live row (5.17) wears green / amber / red as a compatibility verdict of the running contract, not an alarm: amber means the sink runs below its best PDO. Bar + tint only; the "now" watts and the rows carry the numbers |
-| Offer-kind badges (accepted deviation, user 2026-12-01) | The Link Stack slices (5.17) fill a kind badge in a fixed colour per kind, a normal state: `PD` #d9c800, `PPS` #19c7d6, `AVS` #b47cff, `EPR` #ff6f8f; the cable's `5A` amber, `EPR` #ff6f8f, `3A` / `USB` / `PAS` / `R` grey, `ACT` #b47cff. Black text on the fill; stale badges are grey |
+| Offer-kind badges (accepted deviation, user 2026-12-01; every screen since 2026-12-03) | A kind badge is filled in a fixed colour per kind, a normal state: `PD` #d9c800, `PPS` #19c7d6, `AVS` #b47cff, `EPR` #ff6f8f (`kit::kKindFill`); on the Link Stack the cable's `5A` amber, `EPR` #ff6f8f, `3A` / `USB` / `PAS` / `R` grey, `ACT` #b47cff. Black text on the fill; a stale, unused or never-offered badge is grey. Rule and placements: 5.18 |
 
 ### 4.3 Footer tones (`footer_style`)
 
@@ -748,6 +748,30 @@ rating (`EPR` / `5A` / `3A` badge, `20V 5A 100W`), `USB` speed (`unknown` for a 
 (Get_Sink_Cap or Identify) with the requested one active, or the request alone and a dim `Request only`. Stale: grey text
 and badges, the `LAST` pill.
 
+### 5.18 Kind badge: `kit::draw_kind_badge`
+
+Wherever the K2 names a PD offer kind as a label, it is this badge, never the word in text (user, 2026-12-03): 22 x 12,
+font 12, black on the kind's fixed colour (4), grey (`kInk2`) when the row is stale, unused or never offered. Only `PD`,
+`PPS`, `AVS` and `EPR` are kinds; `QC2`, `AFC`, `PD3.1`, `Fixed` and the rest stay text. One painter; pages do not
+draw their own.
+
+| where | how |
+|---|---|
+| RowList row | `RowSpec::badge` / `badge_dim`: the badge at the text column, the text 5 px after it, the note back at the badge edge. A text that starts with the word goes through `kit::split_kind` (charger-test Steps, PD Trigger offers) |
+| ResultGrid label strip | a label that is exactly a kind word (`kit::kind_of_word`) is painted as the badge in the label's place; grey when every cell is None or Skip. Charger results, cards, twin Details, PD Limit, PD Spec |
+| KvTable value | `kit::kv_row_kind`: badge, then the value in unit colours (`draw_units_text`). Compat Pick, PD Trigger Offer |
+| Link Stack rows | 5.17 (the same box) |
+| Home protocol row, Graphs info row | the badge replaces the tag (`PD` + `CC1`); on Home it is two compositor items |
+| Twin detail facts | a fact that starts with a kind word (`PPS 5-20V 3A`) |
+
+Compat Result rows (2026-12-03): marker + badge + value in font 16, no tail word. The marker is the verdict (check =
+pick, white bar = usable, amber = the cable caps or blocks it, dim dash = unused, with a grey badge); the focused row's note
+says it in words, no values: `Sink picks this`, `Usable`, `Cable caps it at 3A`, `Not used by the sink`. The Pick
+line is badge + volts + amps in unit colours and never repeats the watts the band shows.
+
+Still text (not decided): the cells' range chips (`PPS 3.3-11V`), the Charger sheet's tag column (`SPR`), PD Limit's
+`Fixed` / `SPR AVS`, PD Spec's `Fixed`, sentences and toasts.
+
 ## 6 Copy
 
 ### 6.1 Footer voice
@@ -819,7 +843,8 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 - A unit takes no space from its number: `20.01V`.
 - Several quantities in one value take one space between them: `20V 5A 100W`.
 
-Protocol rows (InfoBlock, Home): a fixed level has no space, a range has one space before its current.
+Protocol rows (InfoBlock, Home): a fixed level has no space, a range has one space before its current. Where the row is
+drawn, `PD` / `PPS` / `AVS` / `EPR` are the kind badge (5.18); the other protocols' words are text.
 
 | source | row |
 |---|---|
