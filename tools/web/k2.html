@@ -294,16 +294,16 @@
 .k-det > summary { display: flex; align-items: center; height: 32px; padding: 0 12px; border-top: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim);
                    letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-det[open] > :not(summary) { margin: 0 12px 10px; }
-[data-page="charger"] > .k-sec:not(.k-span) { align-self: stretch; }
-#c-pd .k-its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#c-pd .k-it:nth-child(odd) { border-right: 1px solid var(--k-rule); }
+.k-g2 > .k-sec:not(.k-span) { align-self: stretch; }
+#c-pd .k-its, #hm-offers .k-its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 1px solid var(--k-rule); }
 #c-pd-det .k-det, #c-pd-fake .k-det { border: 0; padding: 0; }
 #c-pd-det .k-det > summary, #c-pd-fake .k-det > summary { border-top: 0; }
 #c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
 #rd-offers { padding: 10px 12px 12px; }
 @container (max-width: 699px) {
-  #c-pd .k-its { grid-template-columns: minmax(0, 1fr); }
-  #c-pd .k-it:nth-child(odd) { border-right: 0; }
+  #c-pd .k-its, #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
+  #c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 0; }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }
@@ -732,8 +732,9 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <section class="card k-pan s12" id="c-nw" data-page="nw" aria-label="Not on web yet"></section>
 
   <div class="k-body k-gw" data-page="home" id="b-home" aria-label="Home">
-    <div class="k-stk"><div id="hm-top"></div><section class="k-sec"><div id="hm-trend"></div><div id="hm-win"></div></section></div>
+    <div class="k-stk"><div id="hm-top" class="k-stk"></div><section class="k-sec"><div id="hm-trend"></div><div id="hm-win"></div></section></div>
     <div class="k-stk" id="hm-right"></div>
+    <div class="k-span" id="hm-offers"></div>
   </div>
   <div class="k-body k-g1" data-page="numbers" id="b-numbers" aria-label="Numbers"><div id="nb-live"></div><div id="nb-acts"></div></div>
   <div class="k-body k-g1" data-page="graph" id="b-graph" aria-label="Graph"><div id="gr-win"></div><div id="gr-live"></div><div id="gr-acts"></div></div>
@@ -765,12 +766,10 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </div>
 
   <div class="k-body k-g2" data-page="cable" aria-label="Cable">
-    <div class="k-stk"><div id="cab-info"></div>
-      <section class="k-sec" id="c-cable" aria-label="Cable e-marker"><div class="k-shd"><span>E-marker</span><span class="k-shd-r" id="em-age"></span></div><div class="k-pad" id="emarker"></div></section>
-    </div>
-    <div class="k-stk"><div id="cab-acts"></div>
-      <section class="k-sec" id="c-learn" aria-label="E-marker learn" hidden><div class="k-shd"><span>Learn a cable</span><span></span></div><div class="k-pad" id="learn"></div></section>
-    </div>
+    <section class="k-sec" id="cab-info" aria-label="Cable identity"></section>
+    <section class="k-sec" id="cab-acts" aria-label="Cable actions"></section>
+    <section class="k-sec k-span" id="c-cable" aria-label="Cable e-marker"><div class="k-shd"><span>E-marker</span><span class="k-shd-r" id="em-age"></span></div><div class="k-pad" id="emarker"></div></section>
+    <section class="k-sec k-span" id="c-learn" aria-label="E-marker learn" hidden><div class="k-shd"><span>Learn a cable</span><span></span></div><div class="k-pad" id="learn"></div></section>
     <section class="k-sec k-span" id="c-saved" aria-label="Saved cables"><div class="k-shd"><span>Saved cables (Tools: Spoof)</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
   </div>
 
@@ -799,8 +798,8 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </div>
 
   <div class="k-body k-g2" data-page="k2" aria-label="K2">
-    <div class="k-stk"><div id="k2-info"></div></div>
-    <div class="k-stk"><div id="k2-acts"></div></div>
+    <section class="k-sec" id="k2-info" aria-label="K2 identity"></section>
+    <section class="k-sec" id="k2-acts" aria-label="K2 actions"></section>
     <section class="k-sec k-span" id="c-memory" aria-label="Memory" hidden><div class="k-shd"><span>Memory</span><span class="k-shd-r" id="mem-age"></span></div>
       <div id="k2-bars"></div>
       <div class="k-pad"><div id="mem" class="empty">No answer yet.</div>
@@ -839,11 +838,10 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </section>
 
   <div class="k-body k-g2" data-page="sink" aria-label="Sink">
-    <div class="k-stk"><div id="sink-info"></div>
-      <section class="k-sec" id="c-ident" aria-label="Identify" hidden><div class="k-shd"><span>Identify</span><span class="k-shd-r">asks the attached device</span></div><div class="k-pad" id="id-body"></div></section>
-      <section class="k-sec" id="c-lab" aria-label="Lab tools"><div class="k-shd"><span>Hand back, Apple read</span><span class="k-shd-r">web lab tools</span></div><div class="k-pad" id="lab-body"></div></section>
-    </div>
-    <div class="k-stk"><div id="sink-acts"></div></div>
+    <section class="k-sec" id="sink-info" aria-label="Sink identity"></section>
+    <section class="k-sec" id="sink-acts" aria-label="Sink actions"></section>
+    <section class="k-sec k-span" id="c-ident" aria-label="Identify" hidden><div class="k-shd"><span>Identify</span><span class="k-shd-r">asks the attached device</span></div><div class="k-pad" id="id-body"></div></section>
+    <section class="k-sec k-span" id="c-lab" aria-label="Lab tools"><div class="k-shd"><span>Hand back, Apple read</span><span class="k-shd-r">web lab tools</span></div><div class="k-pad" id="lab-body"></div></section>
   </div>
 
   <section class="card s12" id="c-ctrun" data-page="test" aria-label="Run a charger test" hidden>
@@ -914,36 +912,33 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div class="msg" id="m-ct"></div>
   </section>
 
-  <div class="k-body k-gl" data-page="log" aria-label="Log">
-    <div class="k-stk"><div id="log-find"></div>
-      <section class="k-sec" id="c-bb" aria-label="PD black box" hidden><div class="k-shd"><span>Black Box captures</span><span class="k-shd-r" id="bb-count">-</span></div>
-        <div class="k-pad">
-          <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
-          <div id="bb-list" class="empty">No captures.</div>
-          <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
-          <div id="bb-events"></div>
-          <div class="row">
-            <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
-            <button id="bb-json" class="needs-link" disabled>Download JSON</button>
-            <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
-          </div>
-          <div class="msg" id="m-bb"></div>
+  <div class="k-body k-g1" data-page="log" aria-label="Log">
+    <section class="k-sec" id="log-find" aria-label="Findings"></section>
+    <section class="k-sec" id="c-bb" aria-label="PD black box" hidden><div class="k-shd"><span>Black Box captures</span><span class="k-shd-r" id="bb-count">-</span></div>
+      <div class="k-pad">
+        <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
+        <div id="bb-list" class="empty">No captures.</div>
+        <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
+        <div id="bb-events"></div>
+        <div class="row">
+          <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
+          <button id="bb-json" class="needs-link" disabled>Download JSON</button>
+          <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
         </div>
-      </section>
-    </div>
-    <div class="k-stk">
-      <section class="k-sec" id="c-pdmsg" aria-label="Recent PD messages" hidden><div class="k-shd"><span>Black Box</span><span class="k-shd-r">Recent PD messages</span></div><div class="k-pad" id="pm-body"></div></section>
-      <section class="k-sec" id="c-log" aria-label="Firmware log"><div class="k-shd"><span>Firmware log</span><span class="k-shd-r">web only</span></div>
-        <div id="log" role="log" aria-live="off"></div>
-        <div class="row k-pad"><label class="switch"><input type="checkbox" id="log-follow" checked> follow</label><button id="log-clear">Clear</button></div>
-      </section>
-    </div>
+        <div class="msg" id="m-bb"></div>
+      </div>
+    </section>
+    <section class="k-sec" id="c-pdmsg" aria-label="Recent PD messages" hidden><div class="k-shd"><span>Black Box</span><span class="k-shd-r">Recent PD messages</span></div><div class="k-pad" id="pm-body"></div></section>
+    <section class="k-sec" id="c-log" aria-label="Firmware log"><div class="k-shd"><span>Firmware log</span><span class="k-shd-r">web only</span></div>
+      <div id="log" role="log" aria-live="off"></div>
+      <div class="row k-pad"><label class="switch"><input type="checkbox" id="log-follow" checked> follow</label><button id="log-clear">Clear</button></div>
+    </section>
   </div>
 
   <div class="k-body k-gl" data-page="settings" id="b-settings" aria-label="Settings"><div class="k-stk" id="set-list"></div><div class="k-stk" id="set-det"></div></div>
-  <div class="k-body k-gl" data-page="twins" id="b-twins" aria-label="Twins"><div class="k-stk" id="tw-list"></div><div class="k-stk" id="tw-det"></div></div>
-  <div class="k-body k-g2" data-page="pdlimit" id="b-pdlimit" aria-label="PD Limit"><div class="k-stk" id="lim-over"></div><div class="k-stk" id="lim-cut"></div></div>
-  <div class="k-body k-g2" data-page="battery" id="b-battery" aria-label="Battery"><div class="k-stk" id="bat-run"></div><div class="k-stk" id="bat-phases"></div></div>
+  <div class="k-body k-gl" data-page="twins" id="b-twins" aria-label="Twins"><section class="k-sec" id="tw-list" aria-label="Twins"></section><div class="k-stk" id="tw-det"></div></div>
+  <div class="k-body k-g2" data-page="pdlimit" id="b-pdlimit" aria-label="PD Limit"><section class="k-sec" id="lim-over" aria-label="Overview"></section><section class="k-sec" id="lim-cut" aria-label="Cut"></section></div>
+  <div class="k-body k-g2" data-page="battery" id="b-battery" aria-label="Battery"><section class="k-sec" id="bat-run" aria-label="Run"></section><section class="k-sec" id="bat-phases" aria-label="Phases"></section></div>
 
   <div class="k-body k-g1" data-page="terminal" aria-label="Terminal">
     <section class="k-sec" id="c-term" aria-label="Terminal"><div class="k-shd"><span>k2sh</span><span class="k-shd-r">commands as in k2_remote.py</span></div>
@@ -11232,7 +11227,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     else if (pan.id === "c-fc") K.fcPick = { proto: id, mv: null };
     else if (pan.id === "c-saved") K.selSaved = id;
     else if (pan.id === "c-cards") K.selCard = id;
-    else if (pan.id === "b-twins") { K.selTwin = id; if (!K.twUsb[id]) S.due.twins = 0; }
+    else if (pan.id === "b-twins" || pan.id === "tw-list") { K.selTwin = id; if (!K.twUsb[id]) S.due.twins = 0; }
     kitPaint();
   }
   function kitStep(dir) {
@@ -11565,9 +11560,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var right = KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
       { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
       { label: "Source", html: or(sourceName(), "not identified") }, { label: "Cable", html: or(cableText(), "not read") }, { label: "Sink", html: or(sinkText(), "not read") }])) +
-      offersSec(c && c.pos) + KK.secHtml("Lines", "fast charge " + (st && st.fc ? st.fc : "n/a"), lineCells(st)) +
+      KK.secHtml("Lines", "fast charge " + (st && st.fc ? st.fc : "n/a"), lineCells(st)) +
       KK.secHtml("Session", "this page", KK.kvHtml(KK.sessionRows(s)));
-    setHtml("hm-top", hero + vals + cells); setHtml("hm-trend", trend); setHtml("hm-win", KK.segHtml("win", WINS, String(S.win))); setHtml("hm-right", right);
+    setHtml("hm-top", hero + '<section class="k-sec">' + vals + cells + "</section>");
+    setHtml("hm-trend", trend); setHtml("hm-win", KK.segHtml("win", WINS, String(S.win))); setHtml("hm-right", right);
+    setHtml("hm-offers", offersSec(c && c.pos));
   }
   function paintNumbers() {
     var st = S.st, f = KK.stripFields(st), ss = K.session, c = curContract(), s = S.sess, ok = st && st.adc_valid;
@@ -11734,15 +11731,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         : "An inline save resets the link") + "</div>";
     }
     setHtml("tw-list", KK.sectionHeadHtml("Twins", list ? list.length + " of 12" : "") + h);
-    if (!sel) d = KK.sectionHeadHtml("Details", "") + '<div class="k-hint">' + (list && list.length ? "Select a twin" : "No twin selected") + "</div>";
+    if (!sel) d = '<section class="k-sec">' + KK.sectionHeadHtml("Details", "") + '<div class="k-hint">' + (list && list.length ? "Select a twin" : "No twin selected") + "</div></section>";
     else {
       var u = K.twUsb[sel.seq], grid = KK.twinGridLines(sel.pdos), w = function (s) { return u === undefined ? "not read" : s || "none"; };
-      d = KK.sectionHeadHtml("Details", "sink caps") + KK.idBlockHtml("Twin " + sel.seq, sel.learned) +
-        (grid.length ? KK.resultGridHtml(grid) : "") + KK.kvTableHtml([{ label: "Name", value: sel.name || "(unnamed)" }].concat(KK.twinDetailRows(sel, K2Vendors))) +
+      d = '<section class="k-sec">' + KK.sectionHeadHtml("Details", "sink caps") + KK.idBlockHtml("Twin " + sel.seq, sel.learned) +
+        (grid.length ? KK.resultGridHtml(grid) : "") + KK.kvTableHtml([{ label: "Name", value: sel.name || "(unnamed)" }].concat(KK.twinDetailRows(sel, K2Vendors))) + "</section>" +
         KK.secHtml("This charger", "prediction", KK.kvTableHtml(twinPredRows(K.twPred[sel.seq]))) +
         KK.secHtml("USB data", "never measured", KK.kvTableHtml([{ label: "Declared", value: w(u && u.declared) }, { label: "Observed", value: w(u && u.observed) }])) +
+        '<section class="k-sec">' + KK.sectionHeadHtml("Manage", "") + '<div class="k-pad k-stk">' +
         '<input type="text" class="k-in" id="tw-name" maxlength="24" placeholder="Enter name..." aria-label="Twin name" value="' + KK.esc(twinNameText()) + '">' +
-        actsHtml([acell("twrename", "RENAME"), acell("twdel", "DELETE")]);
+        actsHtml([acell("twrename", "RENAME"), acell("twdel", "DELETE")]) + "</div></section>";
     }
     setHtml("tw-det", d);
   }
@@ -12057,8 +12055,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function paintSettings() {
     var rows = settingRows(), cur = rows.filter(function (r) { return r.k === S.setFocus; })[0] || rows[0];
     var toRow = function (r) { return { label: r.label, tail: r.tail, href: r.href, id: r.href ? undefined : "set:" + r.k, chev: !!(r.href || r.chev), focus: r === cur, note: SET_NOTES[r.k] }; };
-    setHtml("set-list", KK.itemRowsHtml(rows.filter(function (r) { return !r.web; }).map(toRow), { name: "K2 settings" }) +
-      KK.sectionHeadHtml("Web only", "") + KK.itemRowsHtml(rows.filter(function (r) { return r.web; }).map(toRow), { name: "Web settings" }));
+    setHtml("set-list", KK.secHtml("K2 settings", "", KK.itemRowsHtml(rows.filter(function (r) { return !r.web; }).map(toRow), { name: "K2 settings" })) +
+      KK.secHtml("Web only", "", KK.itemRowsHtml(rows.filter(function (r) { return r.web; }).map(toRow), { name: "Web settings" })));
     setHtml("set-det", settingDetail(cur));
   }
   // The K2 Settings page's row notes.
