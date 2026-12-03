@@ -120,3 +120,18 @@ test("Cancel stops the run through the K2 and the page lands on a stopped result
   assert.ok(s.pass >= 3 && s.stopped >= 1, "pass " + s.pass + " unfinished " + s.stopped);
   assert.deepEqual(page.errors, [], "no page errors");
 });
+
+test("Depth and Presets: PD only selects PD units, Deep updates test_level, and Start confirms both", { skip }, async () => {
+  await page.eval(`${$("ctr-again")}.click()`);
+  await page.eval(`document.querySelector('#ctr-presets [data-seg="ctpreset:pd"]').click()`);
+  const checked = await page.eval(`Array.from(${$("ctr-units")}.querySelectorAll("input:checked")).map(x => x.value)`);
+  assert.deepEqual(checked, ["pd", "pd-low"]);
+  assert.equal(await page.eval(`${$("ctr-tests")}.value`), "pd");
+  await page.eval(`document.querySelector('#ctr-depth [data-seg="ctdepth:2"]').click()`);
+  assert.match(await page.eval(`${$("ctr-depth-note")}.textContent`), /Sweeps/);
+  await page.eval(`${$("ctr-start")}.click()`);
+  const plan = await page.eval(`${$("ctr-plan")}.textContent`);
+  assert.match(plan, /Deep/);
+  assert.match(plan, /PD only/);
+  await page.eval(`${$("ctr-back")}.click()`);
+});

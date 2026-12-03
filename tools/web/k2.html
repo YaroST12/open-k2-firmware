@@ -304,6 +304,7 @@
 @container (max-width: 699px) {
   #c-pd .k-its, #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
   #c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 0; }
+  #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }
@@ -869,13 +870,23 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   <section class="card s12" id="c-ctrun" data-page="test" aria-label="Run a charger test" hidden>
     <h2>Run a charger test <span class="sub"><span class="pill mono" id="ctr-k2">-</span></span></h2>
     <div id="ctr-setup" class="vgrid">
+      <div class="row"><strong>Depth</strong><span class="note" id="ctr-depth-note">Tests each advertised voltage</span></div>
+      <div id="ctr-depth"></div>
+      <div class="row">
+        <label for="ctr-tests">Preset</label>
+        <select id="ctr-tests">
+          <option value="all" selected>All tests (PD, QC, UFCS, vendor modes)</option>
+          <option value="pd">PD only (PD fixed, PPS, EPR, Xiaomi)</option>
+          <option value="legacy">Legacy only (QC, UFCS, vendor modes)</option>
+          <option value="vendor">Vendor modes (Huawei, Samsung, OPPO, vivo)</option>
+          <option value="custom">Custom (pick units below)</option>
+          <option value="keep">Keep K2 selection (use the K2's own draft)</option>
+        </select>
+      </div>
+      <div id="ctr-presets"></div>
       <div class="row"><strong>Units</strong><span class="note">in the K2's run order; all of them = the K2's default order</span>
         <span class="spacer"></span><button id="ctr-all" type="button">All</button><button id="ctr-none" type="button">None</button></div>
       <div id="ctr-units" class="units" role="group" aria-label="Test units"></div>
-      <div class="row">
-        <label for="ctr-tests">Tests</label>
-        <select id="ctr-tests"><option value="all" selected>All tests (the K2's preset)</option><option value="keep">The selection set on the K2</option></select>
-      </div>
       <div class="row">
         <label for="ctr-cable">Cable identity</label>
         <select id="ctr-cable"></select>
@@ -12127,6 +12138,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var i = v.indexOf(":"), name = v.slice(0, i), val = v.slice(i + 1);
     if (name === "win") { S.win = Number(val); kitPaint(); }
     else if (name === "bright") { if (K.settings) setWrite("brightness", Number(val)); else setPower({ brightness: Number(val) }, "Brightness " + val + "%."); }
+    else if (name === "ctdepth") {
+      CT.depth = Number(val); ctPaintDepth();
+      if (S.k2 && K.setOk !== false) setWrite("test_level", CT.depth);
+    } else if (name === "ctpreset") {
+      ctApplyPreset(val);
+    }
   }
   function bodyItem(id) {
     var a = id.split(":");
@@ -12167,7 +12184,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("settings", async function () {
       try { K.power = await S.k2.power(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
       if (K.setOk !== false) {
-        try { K.settings = await S.k2.settings(); K.setOk = true; }
+        try { K.settings = await S.k2.settings(); K.setOk = true; var tl = setRow("test_level"); if (tl) { CT.depth = tl.value; ctPaintDepth(); } }
         catch (e) { if (!(e instanceof P.RemoteError)) throw e; if (e.status === P.STATUS.UNKNOWN_CMD) K.setOk = false; }
       }
       { try { K.diag = await S.k2.stateDiag(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; } }
@@ -12501,18 +12518,60 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var CT_ACTIVE = ["baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"];
   var CT = { phase: "setup", meta: null, view: null, noView: false, rows: [], rowsFor: "", fetchKey: "", queue: [], sig: "",
              cancelling: false, busy: false, quiet: 0, runId: 0, startedAt: 0, cancelled: false, savedLoaded: false, plan: null,
-             spec: null };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
+             spec: null, depth: 0 };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
+  var CT_DEPTHS = {
+    "1": { label: "Light", note: "Checks what charger offers (VBUS stays at 5 V)" },
+    "0": { label: "Medium", note: "Tests each advertised voltage" },
+    "2": { label: "Deep", note: "Sweeps & voltage accuracy" }
+  };
+  var CT_PRESETS = {
+    all: P.TEST_DEFAULT_UNITS.slice(),
+    pd: ["pd", "pd-low"],
+    legacy: ["fcp", "scp", "afc", "vooc", "svooc", "svooc65", "vivo", "ufcs", "qc2", "qc3", "qc3+"],
+    vendor: ["fcp", "scp", "afc", "vooc", "svooc", "svooc65", "vivo"]
+  };
+  function ctPaintDepth() {
+    var d = CT_DEPTHS[String(CT.depth)] || CT_DEPTHS["0"];
+    setHtml("ctr-depth", KK.segHtml("ctdepth", [{ id: "1", label: "Light" }, { id: "0", label: "Medium" }, { id: "2", label: "Deep" }], String(CT.depth)));
+    put("ctr-depth-note", d.note);
+  }
+  function ctPaintPresets() {
+    var v = $("ctr-tests").value;
+    setHtml("ctr-presets", KK.segHtml("ctpreset", [{ id: "all", label: "All tests" }, { id: "pd", label: "PD only" }, { id: "legacy", label: "Legacy only" }, { id: "vendor", label: "Vendor modes" }], v));
+  }
+  function ctApplyPreset(key) {
+    $("ctr-tests").value = key;
+    ctPaintPresets();
+    var keep = key === "keep", list = CT_PRESETS[key];
+    ctUnitBoxes().forEach(function (b) {
+      b.disabled = keep;
+      if (list) b.checked = list.indexOf(b.value) >= 0;
+    });
+  }
+  function ctSyncPresetFromUnits() {
+    var checked = ctUnitBoxes().filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+    var match = "custom";
+    Object.keys(CT_PRESETS).forEach(function (k) {
+      var p = CT_PRESETS[k];
+      if (p.length === checked.length && p.every(function (u) { return checked.indexOf(u) >= 0; })) match = k;
+    });
+    $("ctr-tests").value = match;
+    ctPaintPresets();
+  }
   function unitLabel(u) { return P.TEST_UNIT_LABELS[P.TEST_UNITS.indexOf(u)] || u; }
   function ctUnitBoxes() { return Array.prototype.slice.call($("ctr-units").querySelectorAll("input")); }
   P.TEST_DEFAULT_UNITS.forEach(function (u) {
     var lab = el("label"), cb = el("input");   // the kit square marker (.k-chk): the input is hidden, the <i> is the square
     lab.className = "k-chk";
     cb.type = "checkbox"; cb.checked = true; cb.value = u;
+    cb.onchange = ctSyncPresetFromUnits;
     lab.appendChild(cb); lab.appendChild(el("i")); lab.appendChild(el("span", unitLabel(u)));
     $("ctr-units").appendChild(lab);
   });
-  $("ctr-all").onclick = function () { ctUnitBoxes().forEach(function (b) { b.checked = true; }); };
-  $("ctr-none").onclick = function () { ctUnitBoxes().forEach(function (b) { b.checked = false; }); };
+  ctPaintDepth(); ctPaintPresets();
+  $("ctr-tests").onchange = function () { ctApplyPreset($("ctr-tests").value); };
+  $("ctr-all").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = true; }); ctSyncPresetFromUnits(); };
+  $("ctr-none").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = false; }); ctSyncPresetFromUnits(); };
   function ctCableOptions(saved) {
     var s = $("ctr-cable"), keep = s.value;
     s.textContent = "";
@@ -12530,6 +12589,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function ctEnter() {
     S.due.ctlive = 0;
     if (S.k2 && !CT.savedLoaded && !$("c-ctrun").hidden) ctLoadCables();
+    if (S.k2 && !K.settings && K.setOk !== false) refreshSettings();
+    var tl = setRow("test_level");
+    if (tl && tl.value !== CT.depth) { CT.depth = tl.value; ctPaintDepth(); }
   }
   function ctLive() { return !!S.k2 && !$("c-ctrun").hidden && (S.route === "test" || CT.phase === "running"); }
 
@@ -12545,18 +12607,23 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (p !== "running") put("ctr-pick", "");
   }
   function ctChoice() {
+    var preset = $("ctr-tests").value, keep = preset === "keep";
     var units = ctUnitBoxes().filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
     var c = $("ctr-cable").value.split(":");
-    return { units: units, all: units.length === P.TEST_DEFAULT_UNITS.length, allTests: $("ctr-tests").value === "all",
+    var d = CT_DEPTHS[String(CT.depth)] || CT_DEPTHS["0"];
+    return { preset: preset, presetLabel: $("ctr-tests").selectedOptions[0].textContent,
+             depth: CT.depth, depthLabel: d.label + " — " + d.note, keep: keep,
+             units: units, all: units.length === P.TEST_DEFAULT_UNITS.length, allTests: !keep,
              cable: { kind: c[0], seq: c[1] ? Number(c[1]) : 0 }, cableText: $("ctr-cable").selectedOptions[0].textContent };
   }
   $("ctr-start").onclick = function () {
     var ch = ctChoice(), st = S.st;
-    if (!ch.units.length) { msg("m-ctr", "Pick at least one unit.", "warn"); return; }
+    if (!ch.keep && !ch.units.length) { msg("m-ctr", "Pick at least one unit.", "warn"); return; }
     CT.plan = ch; msg("m-ctr", "");
     kv($("ctr-plan"), [
-      ["Units", ch.all ? "all, in the K2's default order" : ch.units.map(unitLabel).join(", "), false],
-      ["Tests", ch.allTests ? "All tests (the K2's preset)" : "the selection set on the K2", false],
+      ["Depth", ch.depthLabel, false],
+      ["Preset", ch.presetLabel, false],
+      ["Units", ch.keep ? "kept on the K2" : ch.all ? "all, in the K2's default order" : ch.units.map(unitLabel).join(", "), false],
       ["Cable identity", ch.cableText, false],
       ["Input now", st ? volts(st.vbus_mv, 2) + " V" + (st.num_pdos ? ", " + st.num_pdos + " PDOs offered" : "") : "unknown"]]);
     ctPhase("confirm");
@@ -12593,7 +12660,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     $("ctr-progress").value = 0; kv($("ctr-now"), []);
     put("ctr-headline", "Starting: the K2 runs its own START checks"); msg("m-ctr", "");
     try {
-      var r = await k2.chargerTestRun({ units: ch.all ? [] : ch.units, cable: ch.cable, allTests: ch.allTests, confirm: true,
+      var tl = setRow("test_level");
+      if (K.setOk !== false && (!tl || tl.value !== ch.depth)) {
+        try { K.settings = await k2.settingsSet("test_level", ch.depth); }
+        catch (e) { if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.UNKNOWN_CMD) throw e; }
+      }
+      var r = await k2.chargerTestRun({ units: ch.keep ? undefined : ch.all ? [] : ch.units, cable: ch.cable, allTests: ch.allTests, confirm: true,
         onStep: function (s) { if (S.gen === gen && s.view) ctStartingView(s.view); },
         onListWarning: function (t) {   // the confirmed START goes past it: the page says so and logs it
           if (S.gen !== gen) return;

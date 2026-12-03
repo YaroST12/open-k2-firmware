@@ -292,6 +292,7 @@
 @container (max-width: 699px) {
   #c-pd .k-its, #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
   #c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 0; }
+  #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }
