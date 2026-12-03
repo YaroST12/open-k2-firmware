@@ -532,7 +532,7 @@ namespace {
 constexpr const char *kKindWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
 // The non-PD fast-charge words the Home row (home_model format_proto) and the charger test (step_label::protocol, result_layout)
 // produce; "Mi" / "Xiaomi" read MI.
-constexpr const char *kFcWord[] = {"QC2", "QC3", "QC3+", "QC2B", "QC3B", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"};
+constexpr const char *kFcWord[] = {"QC2", "QC3", "QC3+", "QC2B", "QC3B", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"};   // k2-plain: compared to the unpacked word
 }
 [[gnu::noinline]] void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground, std::string_view word) {
     const unsigned i = unsigned(k) < 6 ? unsigned(k) : 0;
