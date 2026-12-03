@@ -195,6 +195,25 @@ void draw_top_bar(const Surface &s, std::string_view title, int step = 0, std::s
 // ---- RowList -------------------------------------------------------------------------------------------------------------
 // Level: a fill level by shape (Device twins' prediction): state 0 hollow frame, 1 the frame with its lower half solid, 2 solid.
 enum class Marker : uint8_t { None, Radio, Box3, Check, Verdict, Icon, Level };
+// ---- Offer-kind badge ----------------------------------------------------------------------------------------------------
+// Wherever a PD offer kind labels a row or a cell it is this badge, never the plain word (user 2026-12-03): a filled font-12 pill
+// in the kind's fixed colour (PD #d9c800, PPS #19c7d6, AVS #b47cff, EPR #ff6f8f), grey when `dim` (unused, stale). Other
+// protocols (QC, AFC, ...) stay text. Native size in every rotation; `ground` is what lies beside it under a stretch.
+enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr };
+constexpr int16_t kBadgeW = 22, kBadgeH = 12;
+constexpr uint16_t rgb565(uint32_t rgb) {
+    return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
+}
+// The fixed kind colours (user, 2026-12-01), by OfferKind.
+inline constexpr uint16_t kKindFill[5] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f)};   // 3 cells of font 12 + 4
+constexpr int16_t kBadgeGap = 5;                // badge to the value after it in a font-16 row
+void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground);
+// A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width.
+int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
+struct KvLayout;
+// A kv_row whose value names an offer: the kind badge (none for OfferKind::None), then the value in unit colours.
+void kv_row_kind(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, OfferKind kind, std::string_view value, uint16_t ink);
+
 struct RowSpec {
     Marker marker = Marker::None;
     uint8_t state = 0;           // Radio / Check: 0 off, 1 on. Box3 / Level: 0 off, 1 part, 2 on. Verdict: a Verdict value
@@ -214,6 +233,8 @@ struct RowSpec {
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
+    OfferKind badge = OfferKind::None;   // the offer-kind badge at the text edge; the text starts kBadgeW + kBadgeGap further right
+    bool badge_dim = false;              // ... grey: an offer nothing uses
 };
 constexpr int16_t kCol2X = 104;
 // The run of `s` that starts at `at`: a quantity (digits, '.', '-' and its V, A or W: `unit` = that letter) or the plain text up
@@ -397,7 +418,7 @@ constexpr int16_t kStackRuleX = 66;                       // the divider; the he
 constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / now / foot text width
 constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: the active row's bar, then its fill
 constexpr int16_t kStackBarW = 5;                        // the verdict bar (user 2026-12-01: 5 px), then 1 px clear
-constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = 22, kStackBadgeH = 12;   // 3 cells of font 12 + 4
+constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = kBadgeW, kStackBadgeH = kBadgeH;
 constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
 constexpr int16_t kStackRight = 205;                      // the watts' right edge
 constexpr int16_t kStackRowDy = 19, kStackRowH = 14;      // the first row under the tag line; the row pitch
@@ -412,7 +433,7 @@ static_assert(9 * 6 <= kStackColW, "a 9-cell now / foot line fits (now 36.8W, no
 
 struct StackRow {
     // the badge fill: the offer kinds, then the cable's (amber 5 A, grey 3 A / USB / PAS / R, violet active); None = no badge
-    enum Badge : uint8_t { None, Pd, Pps, Avs, Epr, Amber, Grey, Act };
+    enum Badge : uint8_t { None, Pd, Pps, Avs, Epr, Amber, Grey, Act };   // Pd..Epr = OfferKind
     enum Tail : uint8_t { Amp, Watt, Ink, Dim, Warn };
     Badge badge = None;
     const char *key = "";   // the badge word: PD, PPS, 5A, USB, R ...

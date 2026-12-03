@@ -55,6 +55,8 @@ struct Model {
     int on = -1;      // the picked row (radio / check)
     bool notes = true;
     uint16_t ink = 0;  // a row's text and tail colour (0 = the default)
+    kit::OfferKind badge[12] = {};
+    bool badge_dim[12] = {};
 };
 void fill_model(Model &m, int n) {
     m.n = n;
@@ -71,6 +73,8 @@ void row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     out.text = m->text[i];
     out.tail = m->tail[i];
     if (m->ink) out.text_color = out.tail_color = m->ink;
+    out.badge = m->badge[i];
+    out.badge_dim = m->badge_dim[i];
     out.note = focused ? std::string_view(m->note[i]) : std::string_view();
 }
 }  // namespace
@@ -240,6 +244,46 @@ static void test_row_list_caches() {
     b = snap();
     CHECK_EQ(changed_in(a, b, 0, 240), 0);
     CHECK_EQ(g_lcd_pixels > pxn, 1);
+}
+
+// A row's offer-kind badge: the fill in its fixed colour at the text column, the text after it, the note back at the badge edge;
+// a kind or dim change alone repaints that row only; a dim badge is grey.
+static void test_row_badge() {
+    Model m; fill_model(m, 4);
+    m.badge[1] = kit::OfferKind::Pps;
+    lcd::fill(kBase);
+    kit::RowList l;
+    l.init(kSurf, kit::kBodyY, row_fn, &m);
+    l.set_count(m.n); l.select(1); l.draw(1);
+    const int y1 = kit::kBodyY + 26;
+    const uint16_t pps = kit::kKindFill[2], avs = kit::kKindFill[3];
+    const int bx = kit::kTextX;
+    CHECK_EQ(ink_in(bx, bx + kit::kBadgeW, y1, y1 + 26, kFocusT) < kit::kBadgeW * 26, 1);
+    int fill = 0;
+    for (int y = y1; y < y1 + 26; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) fill += px(x, y) == pps;
+    CHECK_EQ(fill > kit::kBadgeW * kit::kBadgeH / 2, 1);              // the box, less the word's ink
+    CHECK_EQ(fill <= kit::kBadgeW * kit::kBadgeH, 1);
+    for (int y = kit::kBodyY; y < y1; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) CHECK_EQ(px(x, y) == pps, 0);   // row 0: none
+    CHECK_EQ(ink_in(bx, bx + 40, y1 + 26, y1 + 38, kFocusT) > 0, 1);   // the note starts at the badge edge
+    auto a = snap();
+    m.badge[1] = kit::OfferKind::Avs;                                  // the kind alone
+    l.draw(2);
+    auto b = snap();
+    CHECK_EQ(changed_in(a, b, y1, y1 + 40) > 0, 1);
+    CHECK_EQ(changed_in(a, b, kit::kBodyY, y1), 0);
+    CHECK_EQ(changed_in(a, b, y1 + 40, 240), 0);
+    int n_avs = 0, n_grey = 0;
+    for (int y = y1; y < y1 + 26; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) n_avs += px(x, y) == avs;
+    CHECK_EQ(n_avs > kit::kBadgeW * kit::kBadgeH / 2, 1);
+    a = snap();
+    m.badge_dim[1] = true;                                             // dim alone: a grey box, no kind colour left
+    l.draw(3);
+    b = snap();
+    CHECK_EQ(changed_in(a, b, y1, y1 + 40) > 0, 1);
+    n_avs = 0;
+    for (int y = y1; y < y1 + 26; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) { n_avs += px(x, y) == avs; n_grey += px(x, y) == kInk2; }
+    CHECK_EQ(n_avs, 0);
+    CHECK_EQ(n_grey > kit::kBadgeW * kit::kBadgeH / 2, 1);
 }
 
 static void test_markers() {
@@ -2042,6 +2086,7 @@ int main() {
     test_last_row_opens_over_empty_slot();
     test_row_without_note_stays_26();
     test_row_list_caches();
+    test_row_badge();
     test_row_list_browse();
     test_action_cell_browse();
     test_markers();

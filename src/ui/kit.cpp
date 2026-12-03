@@ -329,6 +329,16 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
              ours ? fit_text(vf, value, box, buf K2_TRUNC_ARG) : fit_data(vf, value, box, buf K2_TRUNC_ARG), value_color, kBg);
 }
 
+void kv_row_kind(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, OfferKind kind, std::string_view value, uint16_t ink) {
+    kv_row(s, l, y, key, {}, ink, true);   // the ground and the key
+    int16_t x = l.value_x;
+    if (kind != OfferKind::None) {
+        draw_kind_badge(s, x, static_cast<int16_t>(y + 1 + (l.pitch - 1 - kBadgeH) / 2), kind, false, kBg);
+        x = static_cast<int16_t>(x + kBadgeW + kBadgeGap);
+    }
+    draw_units_text(s, kSmall, x, static_cast<int16_t>(y + row_text_y(l.pitch, kSmall.height)), value, ink, kBg);
+}
+
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
     for (int i = 0; i < n; i++) kv_static_row(s, l, labels[i], i, i + 1 == n);
 }
@@ -503,14 +513,36 @@ void ident_dash(const Surface &c, int16_t dy) {
 
 // ---- Stack slice ---------------------------------------------------------------------------------------------------------
 namespace {
-constexpr uint16_t rgb565(uint32_t rgb) {
-    return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
-}
 // Offer-kind badges (user 2026-12-01, an accepted deviation from exception-only colour): PD, PPS, AVS, EPR; the cable's
 // 5 A amber, 3 A / USB / PAS / R grey, an active cable violet.
-constexpr uint16_t kBadgeFill[8] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f), kCaution, kInk2,
-                                    rgb565(0xb47cff)};
+constexpr uint16_t kBadgeFill[8] = {0, kKindFill[1], kKindFill[2], kKindFill[3], kKindFill[4], kCaution, kInk2, kKindFill[3]};
 
+void badge_box(const Surface &c, int16_t x, int16_t y, unsigned fill, std::string_view word, bool dim, uint16_t ground) {
+    const uint16_t f = dim ? kInk2 : kBadgeFill[fill & 7];
+    draw_pill_box(c, x, y, kBadgeW, kBadgeH, word, kOnChip, f, f, ground);
+}
+}  // namespace
+
+static_assert(int(StackRow::Epr) == int(OfferKind::Epr) && int(StackRow::Pd) == int(OfferKind::Pd), "the Stack's offer badges are OfferKind");
+
+void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground) {
+    static constexpr const char *kWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
+    badge_box(s, x, y, unsigned(k), kWord[unsigned(k) < 5 ? unsigned(k) : 0], dim, ground);
+}
+
+int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg) {
+    for (std::size_t at = 0; at < text.size();) {
+        char u = 0;
+        const std::size_t end = unit_run(text, at, u);
+        // dx, not a moved origin: the landscape map stretches origins, a continued run must not move
+        gfx_text(s, f, x, y, text.substr(at, end - at), u == 'V' ? kVolt : u == 'A' ? kAmp : u == 'W' ? kWatt : ink, bg,
+                 static_cast<int16_t>(text_width(f, text.substr(0, at))));
+        at = end;
+    }
+    return text_width(f, text);
+}
+
+namespace {
 uint32_t stack_hash(const Stack &s, const IdentLayout &l) {
     uint32_t h = mix_u32(uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(s.hero_faint) << 3 |
                          uint32_t(s.rows) << 4 | uint32_t(s.n) << 8 | uint32_t(l.y) << 12 | uint32_t(s.mark) << 28);
@@ -560,8 +592,7 @@ void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_
     if (ww) holes[nh++] = {static_cast<int16_t>(kStackRight - ww), ty, ww, static_cast<int16_t>(kLabelFont.height)};
     fill_except(c, {x0, y, static_cast<int16_t>(c.w - x0), kStackRowH}, holes, nh, fill);
     if (r.badge != StackRow::None)
-        draw_pill_box(c, kStackBadgeX, ty, kStackBadgeW, kStackBadgeH, r.key, kOnChip, s.dim ? kInk2 : kBadgeFill[r.badge],
-                      s.dim ? kInk2 : kBadgeFill[r.badge], fill);
+        badge_box(c, kStackBadgeX, ty, r.badge, r.key, s.dim, fill);
     static constexpr uint16_t kTailInk[5] = {kAmp, kWatt, kInk, kInk2, kCaution};
     if (w1) gfx_text(c, kLabelFont, tx, ty, v1, s.dim ? kInk2 : kVolt, fill);
     if (w2) gfx_text(c, kLabelFont, tx, ty, v2, s.dim ? kInk2 : kTailInk[r.tail], fill, w1);
