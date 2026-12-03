@@ -352,6 +352,27 @@ static void test_proto_now_is_the_homes_protocol() {
     CHECK_EQ(int(ui.proto_now().kind), int(home::ProtoKind::None));
 }
 
+// The blue FC badge in every rotation (2026-12-04): QC3 (range value) and the inline SVOOC readout (the 5-cell word, the longest
+// value "9.0V6.5A"); the badge sits where the tag was and the row never cuts (the UI tests fail on a cut).
+static void test_fc_badge_rotations() {
+    for (int c = 0; c < 2; c++)
+        for (uint8_t rot = 0; rot < 4; rot++) {
+            Ui &ui = home_ui();
+            ui.set_rotation(rot, g_t);
+            live_pd(false, 8962, 6460);
+            g_stub.caps = {}; g_stub.contract = {}; g_stub.em = {};
+            if (c == 0) g_stub.fc = fastcharge::Protocol::Qc3;
+            else { g_stub.fc = fastcharge::Protocol::UsbData; g_stub.vooc.seen = true; g_stub.vooc.r82 = 0x6B; }
+            run(ui, 40);
+            char st[24];
+            std::snprintf(st, sizeof st, "%s_r%u", c ? "svooc" : "qc3", unsigned(rot));
+            dump("fc", st);
+            CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[int(kit::OfferKind::Fc)]) > kit::kBadgeW * kit::kBadgeH / 2);
+            CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kText) > 8);   // the value after it
+            g_stub.vooc = {};
+        }
+}
+
 // A PPS contract and a Quick Charge source (no PD caps, the D+/D- verdict only) fill the protocol row.
 static void test_protocol_states() {
     {
@@ -1061,6 +1082,7 @@ int main() {
     test_live_home();
     test_home_shows_the_rd_pin_badge();
     test_protocol_states();
+    test_fc_badge_rotations();
     test_proto_now_is_the_homes_protocol();
     test_sweep();
     test_sweep_strips_match_full_render();
