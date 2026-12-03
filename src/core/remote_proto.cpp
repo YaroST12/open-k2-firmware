@@ -235,6 +235,7 @@ size_t encode_state(std::span<uint8_t> out, const StateInfo &s) {
     w.u8(s.link_flags); w.u32(s.age_s); w.u32(s.cable_age_s);
     w.u32(s.reset_flags);
     w.u8(s.inline_cause);
+    w.u8(s.survey_flags); w.u8(s.survey_resolved); w.u8(s.survey_planned);
     return w.size();
 }
 

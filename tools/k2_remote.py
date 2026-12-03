@@ -625,6 +625,8 @@ def decode_state(p):
         st.update({"reset_flags": flags, "reset_cause": reset_cause_name(flags)})
     if len(p) >= 54:                              # what latched the inline state (pd::InlineCause), after the reset flags
         st["inline_cause"] = INLINE_CAUSES[p[53]] if p[53] < len(INLINE_CAUSES) else str(p[53])
+    if len(p) >= 57:                              # the charger survey ("Reading charger n/m"), after the inline cause
+        st["survey"] = {"running": bool(p[54] & 1), "resolved": p[55], "planned": p[56]}
     return st
 
 

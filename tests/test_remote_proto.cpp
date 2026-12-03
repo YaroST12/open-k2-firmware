@@ -219,7 +219,7 @@ static void test_shell_control_hook() {
 static void test_state() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x03, 8, {}), r), 1);
-    check_header(r, 0x03, 8, Status::Ok, 54);
+    check_header(r, 0x03, 8, Status::Ok, 57);
     check_bytes(r, kRspHeader, {1, 2, 2, 4, 1, 3, 1, 1,
                                 0x20, 0x4E, 0x00, 0x00,          // 20000 mV
                                 0x24, 0xFA, 0xFF, 0xFF,          // -1500 mA
@@ -235,7 +235,9 @@ static void test_state() {
                                 83, 0, 0, 0,                     // unplugged 83 s ago
                                 0x02, 0x01, 0, 0,                // cable scanned 258 s ago
                                 0x00, 0x00, 0x00, 0x0C,          // boot reset flags: POR | PIN (CTRLSTS bits 27, 26)
-                                0x05});                          // inline cause: far rd
+                                0x05,                            // inline cause: far rd
+                                1, 3, 7});                       // survey running, 3 of 7 read
+    CHECK(57 <= k2::remote::kMaxRspPayload);
 }
 
 // GET_STATE parts: an empty request (or part 0) is the base reply above; part 1 is the session block, the chrome the
@@ -258,7 +260,7 @@ static void test_state_session_part() {
                                 0x05, 3, 7, 2, 0x14,        // sub, sel, count, home window, flags
                                 3});                        // PC link: shell
     CHECK_EQ(run(f, request(0x03, 41, {0}), r), 1);          // part 0 = the base reply
-    check_header(r, 0x03, 41, Status::Ok, 54);
+    check_header(r, 0x03, 41, Status::Ok, 57);
     CHECK_EQ(run(f, request(0x03, 42, {9}), r), 1);          // an unknown part
     check_header(r, 0x03, 42, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x03, 43, {1, 1}), r), 1);       // more than the part byte

@@ -81,6 +81,7 @@ test("long work shows its elapsed seconds; a stall turns amber and the next user
     await page.eval(press("readoffers"));
     await page.until(`/k-bz-err/.test(${cls("c-pd")})`, 4000, "amber on the stall");
     assert.equal(await page.eval('document.getElementById("c-pd").getAttribute("data-bz")'), "No answer from the K2");
+    await page.until('!/Offers read/.test(document.getElementById("k-foot").textContent) && /answer|time/i.test(document.getElementById("k-foot").textContent)', 2000, "READ OFFERS reports the stall, not a success");
     await page.shot(path.join(png, "charger-stall-1280.png"), { full: false });
     await sleep(700);
     assert.match(await page.eval(cls("c-pd")), /k-bz-err/, "it stays until the user acts");
@@ -139,6 +140,30 @@ for (const width of [1280, 420]) test(`followed runs at ${width} px: the K2's n/
     await page.shot(path.join(png, `ct-run-${width}.png`), { full: false });
     await page.eval("__fake.end('done')");
     await page.until(`!/k-bz-on/.test(${cls("c-ctrun")})`, 6000, "the run ends, the bar goes");
+    assert.deepEqual([...page.errors], []);
+  } finally { await page.close(); }
+});
+
+// The charger survey the K2 runs on its own (GET_STATE bytes 54..56): the Charger page's Info section fills to the K2's
+// resolved/planned with "Reading charger n/m" and its seconds; an older 54-byte state shows no bar.
+test("the charger survey: Reading charger n/m from the polled state fills the charger section", { skip }, async () => {
+  const page = await launch({ width: 1280, height: 900, dark: true });
+  try {
+    await openCharger(page);
+    await page.eval(`K2Proto.K2Remote.prototype.state = async function () {
+      var b = new Uint8Array(window.__sv === undefined ? 54 : 57);
+      if (window.__sv) { b[54] = 1; b[55] = window.__sv[0]; b[56] = window.__sv[1]; }
+      return K2Proto.decodeState(b);
+    }`);
+    await sleep(1200);
+    assert.doesNotMatch(await page.eval(cls("chg-info")), /k-bz-on/, "a 54-byte state: no survey bar");
+    await page.eval("__sv = [3, 7]");
+    await page.until('/k-bz-det/.test(document.getElementById("chg-info").className)', 3000, "the survey bar");
+    await page.until('/^Reading charger 3\\/7 \\xb7 \\d+ s$/.test(document.getElementById("chg-info").getAttribute("data-bz") || "")', 4000, "Reading charger 3/7 with its seconds");
+    assert.equal(await page.eval('document.getElementById("chg-info").style.getPropertyValue("--k-bz-p")'), "0.429");
+    await page.shot(path.join(png, "charger-survey-1280.png"), { full: false });
+    await page.eval("__sv = null");
+    await page.until('!/k-bz-on/.test(document.getElementById("chg-info").className)', 3000, "the survey ends, the bar goes");
     assert.deepEqual([...page.errors], []);
   } finally { await page.close(); }
 });

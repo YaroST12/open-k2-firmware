@@ -4,6 +4,7 @@
 // FUSB302 and power monitor. Everything here runs in the main loop; the USB callback only queues.
 #include "k2/core/remote.hpp"
 #include "k2/core/remote_keys.hpp"
+#include "k2/core/survey.hpp"
 #include "k2/battery/battery_hw.hpp"
 #include "k2/ui/capture.hpp"
 #include "k2/ui/uiprefs.hpp"
@@ -396,6 +397,10 @@ remote::StateInfo Remote::state() {
     s.cable_age_s = link.cable_scanned() ? link.cable_age_s(now) : 0;
     s.reset_flags = sysreset::reset_flags() & 0xFC000000u;   // CTRLSTS reset-cause bits 26..31 only
     s.inline_cause = static_cast<uint8_t>(link.inline_cause());
+    const pd::Survey &sv = survey::state();   // the web's "Reading charger n/m", as the Connection page's status line
+    s.survey_flags = sv.running() ? 1 : 0;
+    s.survey_resolved = static_cast<uint8_t>(std::min(sv.resolved(), 255u));
+    s.survey_planned = static_cast<uint8_t>(std::min(sv.planned(), 255u));
     return s;
 }
 

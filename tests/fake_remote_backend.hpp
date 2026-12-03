@@ -72,6 +72,7 @@ struct Fake {
         s.link_flags = kLinkStale | kLinkInline; s.age_s = 83; s.cable_age_s = 0x0102;
         s.reset_flags = (1u << 27) | (1u << 26);
         s.inline_cause = 5;   // pd::InlineCause::FarRd
+        s.survey_flags = 1; s.survey_resolved = 3; s.survey_planned = 7;   // a survey running, 3 of 7 fields read
         return s;
     }
     SessionInfo sess{};

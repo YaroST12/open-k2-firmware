@@ -401,6 +401,8 @@ var K2Proto = (function () {
       st.link = { stale: !!(lf & 1), waiting: !!(lf & 2), inline: !!(lf & 4), cable_stale: !!(lf & 8),
                   cable_scanned: !!(lf & 16), age_s: v.getUint32(41, true), cable_age_s: v.getUint32(45, true) };
     }
+    // 57 bytes: the charger survey after the reset flags and inline cause ("Reading charger n/m"); null on older firmware
+    st.survey = p.length >= 57 ? { running: !!(p[54] & 1), resolved: p[55], planned: p[56] } : null;
     return st;
   }
 
