@@ -88,7 +88,7 @@ var K2Kit = (function () {
     var out = '<div class="k-kv' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
     rows.forEach(function (r) {
       var lv = r.level === "caution" || r.level === "error" ? r.level : "";
-      out += '<div class="k-kv-row' + (lv ? " k-" + lv : "") + '"><span class="k-kv-k">' + (r.kind ? kindBadgeHtml(r.kind) : esc(r.label)) + '</span>' +
+      out += '<div class="k-kv-row' + (lv ? " k-" + lv : "") + '"><span class="k-kv-k">' + (r.kind ? kindBadgeHtml(r.kind, r.kindOff) : esc(r.label)) + '</span>' +
         '<span class="k-kv-v">' + (r.html !== undefined ? r.html : esc(r.value)) + (lv ? ' <b class="k-kv-w">' + esc(r.word || (lv === "error" ? "LOW" : "TIGHT")) + "</b>" : "") + "</span></div>";
     });
     out += "</div>";
@@ -535,7 +535,7 @@ var K2Kit = (function () {
   function stepperHtml(groups) {
     var btn = function (b) { return '<button type="button" class="k-btn" data-step="' + esc(b.dir) + '"' + (b.off ? " disabled" : "") + ">" + esc(b.text) + "</button>"; };
     return '<div class="k-steppers">' + groups.map(function (g) {
-      return '<div class="k-step" role="group" aria-label="' + esc(g.name) + '"><span class="k-step-n">' + (g.kind ? kindBadgeHtml(g.kind) + (g.sub ? " " + esc(g.sub) : "") : esc(g.name)) + "</span>" +
+      return '<div class="k-step" role="group" aria-label="' + esc(g.name) + '"><span class="k-step-n">' + (g.kind ? kindBadgeHtml(g.kind, g.kindOff) + (g.sub ? " " + esc(g.sub) : "") : esc(g.name)) + "</span>" +
         g.dec.map(btn).join("") + '<span class="k-step-v">' + esc(g.value) + "</span>" + g.inc.map(btn).join("") + "</div>";
     }).join("") + "</div>";
   }
@@ -709,12 +709,9 @@ var K2Kit = (function () {
   // A kind word ("PD", "SPR AVS", "EPR AVS", "PPS", "EPR", "SPR", "Fixed") to its kind; "" for any other word.
   function kindOfWord(w) {
     var s = String(w || "").trim().toUpperCase();
-    return s === "PD" || s === "SPR" || s === "FIXED" ? "pd" : s === "PPS" ? "pps" : s === "EPR AVS" ? "epr avs" : /^(SPR )?AVS$/.test(s) ? "avs" : s === "EPR" ? "epr" : "";
+    return s === "PD" || s === "SPR" || s === "FIXED" ? "pd" : s === "PPS" ? "pps" : /^(SPR |EPR )?AVS$/.test(s) ? "avs" : s === "EPR" ? "epr" : "";
   }
-  // kind: one kind or several, space-separated ("epr avs": an EPR AVS range, two badges).
   function kindBadgeHtml(kind, off) {
-    var ks = String(kind || "").split(" ");
-    if (ks.length > 1 && ks.every(function (k) { return KINDS[k]; })) return '<span class="k-kt">' + ks.map(function (k) { return kindBadgeHtml(k, off); }).join(" ") + "</span>";
     if (!KINDS[kind]) return esc(kind);
     return '<b class="k-kb k-kb-' + kind + (off ? " k-kb-off" : "") + '">' + KINDS[kind] + "</b>";
   }
@@ -725,12 +722,12 @@ var K2Kit = (function () {
       : pdoLabel(p).replace(/^(EPR )?AVS /, "");
   }
   // A label as markup: each kind word as its badge, the rest as text ("PPS 3.3-21V 5A" -> [PPS] 3.3-21V 5A, "PPS/AVS" -> [PPS]/[AVS],
-  // "EPR AVS walk" -> [EPR] [AVS] walk). Versions (PD3.x) and FC protocols (QC3, AFC) stay text.
+  // "EPR AVS 15-28V" -> [AVS] 15-28V as the K2's Stack). Versions (PD3.x) and FC protocols (QC3, AFC) stay text. off: grey badges.
   var KIND_RE = /\b(SPR AVS|EPR AVS|PPS|AVS|EPR|PD)\b(?![.\d])/g;
-  function kindTextHtml(s) {
+  function kindTextHtml(s, off) {
     var str = String(s === undefined || s === null ? "" : s), out = "", at = 0, m;
     KIND_RE.lastIndex = 0;
-    while ((m = KIND_RE.exec(str))) { out += esc(str.slice(at, m.index)) + kindBadgeHtml(kindOfWord(m[1])); at = m.index + m[1].length; }
+    while ((m = KIND_RE.exec(str))) { out += esc(str.slice(at, m.index)) + kindBadgeHtml(kindOfWord(m[1]), off); at = m.index + m[1].length; }
     return at ? '<span class="k-kt">' + out + esc(str.slice(at)) + "</span>" : esc(str);   // one box: a flex cell keeps the spaces
   }
   function offerLabelHtml(p) { var k = pdoKind(p); return k ? kindBadgeHtml(k) + " " + esc(pdoBody(p)) : esc(pdoLabel(p)); }

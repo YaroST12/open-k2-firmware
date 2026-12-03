@@ -328,7 +328,7 @@ var K2Records = (function () {
 
   // The offer-kind badge of a PDO (K2Kit.kindBadgeHtml; the K2's offer_rows stack_kind): "" for the kinds that have none.
   function pdoKind(p) {
-    return p.kind === "fixed" ? (p.mv > 20000 ? "epr" : "pd") : p.kind === "pps" ? "pps" : p.kind === "spr-avs" ? "avs" : p.kind === "epr-avs" ? "epr avs" : "";
+    return p.kind === "fixed" ? (p.mv > 20000 ? "epr" : "pd") : p.kind === "pps" ? "pps" : p.kind === "spr-avs" ? "avs" : p.kind === "epr-avs" ? "avs" : "";
   }
   function pdoLabel(p) {
     switch (p.kind) {

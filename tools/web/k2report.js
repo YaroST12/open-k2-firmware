@@ -431,11 +431,8 @@ var K2Report = (function () {
   }
   // o: {words: [u32], rev (header spec revision field), header (raw u16 | null), pdp: {w, src} | null, lists: [{n, cls, w, pdos, card, diff}],
   //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
-  // A PDO's type as its offer-kind badge (an EPR AVS reads both); battery, variable and empty stay words.
-  function typeHtml(p) {
-    var k = K.pdoKind(p);
-    return k ? K.kindBadgeHtml(k === "avs" && /^EPR/.test(p.type) ? "epr avs" : k) : esc(p.type);
-  }
+  // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
+  function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], pdos = words.map(pdoDecode), pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = words.length ? fingerprint(words, o.rev || 0) : null;
@@ -491,7 +488,8 @@ var K2Report = (function () {
     var bs = C().badges(card);
     return tbl(n ? "r-gpn" : "r-gpw", n ? ["what", "result"] : ["what", "result", "status"], bs.map(function (b) {
       var v = TONE_V[b.tone] || "none";
-      return n ? [K.kindTextHtml(b.label) + '<div class="r-sub">' + esc(b.status) + "</div>", vcell(v)] : [K.kindTextHtml(b.label), vcell(v), esc(b.status)];
+      var lab = K.kindTextHtml(b.label, b.tone === "skip");   // a skipped kind (none offered, not run) wears the grey badge
+      return n ? [lab + '<div class="r-sub">' + esc(b.status) + "</div>", vcell(v)] : [lab, vcell(v), esc(b.status)];
     }));
   }
   function rangesTable(card, n) {

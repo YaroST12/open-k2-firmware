@@ -290,6 +290,13 @@ test("an EPR source: levels that ran stay volt chips, a skipped EPR level or AVS
   assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass 28V/5A:pass"]);
   // the tooltip names the kind
   assert.match(CtGrid.layout(s, { fold: true })[1].cells[0].title, /^AVS 15-28V 5A: pass/);
+  // the offer-kind badges: the PD block label and the range chip's kind word (an EPR AVS reads AVS)
+  const lay = CtGrid.layout(s, { fold: true });
+  assert.deepEqual([lay[0].kind, lay[1].cells[0].kind], ["pd", "avs"]);
+  const html = K2Kit.resultGridHtml(lay);
+  assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pd">PD<\/b><\/div>/);
+  assert.match(html, /<span class="k-vl"><span class="k-kt"><b class="k-kb k-kb-avs">AVS<\/b> 15-28V<\/span><\/span>/);
+  assert.match(html, /aria-label="AVS 15-28V pass"/, "the word stays in the accessible name");
 });
 
 test("a source with no PD says it once: No reply (offered nothing) or Skipped (never ran)", () => {

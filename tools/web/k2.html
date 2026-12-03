@@ -4557,7 +4557,7 @@ var K2Kit = (function () {
     var out = '<div class="k-kv' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
     rows.forEach(function (r) {
       var lv = r.level === "caution" || r.level === "error" ? r.level : "";
-      out += '<div class="k-kv-row' + (lv ? " k-" + lv : "") + '"><span class="k-kv-k">' + (r.kind ? kindBadgeHtml(r.kind) : esc(r.label)) + '</span>' +
+      out += '<div class="k-kv-row' + (lv ? " k-" + lv : "") + '"><span class="k-kv-k">' + (r.kind ? kindBadgeHtml(r.kind, r.kindOff) : esc(r.label)) + '</span>' +
         '<span class="k-kv-v">' + (r.html !== undefined ? r.html : esc(r.value)) + (lv ? ' <b class="k-kv-w">' + esc(r.word || (lv === "error" ? "LOW" : "TIGHT")) + "</b>" : "") + "</span></div>";
     });
     out += "</div>";
@@ -5004,7 +5004,7 @@ var K2Kit = (function () {
   function stepperHtml(groups) {
     var btn = function (b) { return '<button type="button" class="k-btn" data-step="' + esc(b.dir) + '"' + (b.off ? " disabled" : "") + ">" + esc(b.text) + "</button>"; };
     return '<div class="k-steppers">' + groups.map(function (g) {
-      return '<div class="k-step" role="group" aria-label="' + esc(g.name) + '"><span class="k-step-n">' + (g.kind ? kindBadgeHtml(g.kind) + (g.sub ? " " + esc(g.sub) : "") : esc(g.name)) + "</span>" +
+      return '<div class="k-step" role="group" aria-label="' + esc(g.name) + '"><span class="k-step-n">' + (g.kind ? kindBadgeHtml(g.kind, g.kindOff) + (g.sub ? " " + esc(g.sub) : "") : esc(g.name)) + "</span>" +
         g.dec.map(btn).join("") + '<span class="k-step-v">' + esc(g.value) + "</span>" + g.inc.map(btn).join("") + "</div>";
     }).join("") + "</div>";
   }
@@ -5178,12 +5178,9 @@ var K2Kit = (function () {
   // A kind word ("PD", "SPR AVS", "EPR AVS", "PPS", "EPR", "SPR", "Fixed") to its kind; "" for any other word.
   function kindOfWord(w) {
     var s = String(w || "").trim().toUpperCase();
-    return s === "PD" || s === "SPR" || s === "FIXED" ? "pd" : s === "PPS" ? "pps" : s === "EPR AVS" ? "epr avs" : /^(SPR )?AVS$/.test(s) ? "avs" : s === "EPR" ? "epr" : "";
+    return s === "PD" || s === "SPR" || s === "FIXED" ? "pd" : s === "PPS" ? "pps" : /^(SPR |EPR )?AVS$/.test(s) ? "avs" : s === "EPR" ? "epr" : "";
   }
-  // kind: one kind or several, space-separated ("epr avs": an EPR AVS range, two badges).
   function kindBadgeHtml(kind, off) {
-    var ks = String(kind || "").split(" ");
-    if (ks.length > 1 && ks.every(function (k) { return KINDS[k]; })) return '<span class="k-kt">' + ks.map(function (k) { return kindBadgeHtml(k, off); }).join(" ") + "</span>";
     if (!KINDS[kind]) return esc(kind);
     return '<b class="k-kb k-kb-' + kind + (off ? " k-kb-off" : "") + '">' + KINDS[kind] + "</b>";
   }
@@ -5194,12 +5191,12 @@ var K2Kit = (function () {
       : pdoLabel(p).replace(/^(EPR )?AVS /, "");
   }
   // A label as markup: each kind word as its badge, the rest as text ("PPS 3.3-21V 5A" -> [PPS] 3.3-21V 5A, "PPS/AVS" -> [PPS]/[AVS],
-  // "EPR AVS walk" -> [EPR] [AVS] walk). Versions (PD3.x) and FC protocols (QC3, AFC) stay text.
+  // "EPR AVS 15-28V" -> [AVS] 15-28V as the K2's Stack). Versions (PD3.x) and FC protocols (QC3, AFC) stay text. off: grey badges.
   var KIND_RE = /\b(SPR AVS|EPR AVS|PPS|AVS|EPR|PD)\b(?![.\d])/g;
-  function kindTextHtml(s) {
+  function kindTextHtml(s, off) {
     var str = String(s === undefined || s === null ? "" : s), out = "", at = 0, m;
     KIND_RE.lastIndex = 0;
-    while ((m = KIND_RE.exec(str))) { out += esc(str.slice(at, m.index)) + kindBadgeHtml(kindOfWord(m[1])); at = m.index + m[1].length; }
+    while ((m = KIND_RE.exec(str))) { out += esc(str.slice(at, m.index)) + kindBadgeHtml(kindOfWord(m[1]), off); at = m.index + m[1].length; }
     return at ? '<span class="k-kt">' + out + esc(str.slice(at)) + "</span>" : esc(str);   // one box: a flex cell keeps the spaces
   }
   function offerLabelHtml(p) { var k = pdoKind(p); return k ? kindBadgeHtml(k) + " " + esc(pdoBody(p)) : esc(pdoLabel(p)); }
@@ -5445,7 +5442,7 @@ var CtGrid = (function () {
   var PD_FIXED = ["pd2-fixed", "pd3x-fixed", "epr"];                   // the fixed levels that share the PD block's first run
   var KIND_WORD = { pps: "PPS", "spr-avs": "AVS", "epr-avs": "AVS" };   // a range chip's word (result_layout kind_word), drawn before its volts
   // The offer-kind badge (K2Kit.kindBadgeHtml) of a row label or a chip's kind word; versions (PD3.x) and FC protocols stay text.
-  var BADGE = { PD: "pd", EPR: "epr", PPS: "pps", AVS: "avs", "SPR AVS": "avs", "EPR AVS": "epr avs" };
+  var BADGE = { PD: "pd", EPR: "epr", PPS: "pps", AVS: "avs", "SPR AVS": "avs", "EPR AVS": "avs" };
   var RANGE_VERDICT = { pass: "pass", caution: "partial", fail: "fail" };   // specsec::RangeTone as a cell verdict (none: no fill)
   // specsec::kOrder: the merged spec cells in grid order (k2proto CT_SPEC_ORDER).
   var SPEC_KEYS = ["accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
@@ -6766,11 +6763,8 @@ var K2Report = (function () {
   }
   // o: {words: [u32], rev (header spec revision field), header (raw u16 | null), pdp: {w, src} | null, lists: [{n, cls, w, pdos, card, diff}],
   //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
-  // A PDO's type as its offer-kind badge (an EPR AVS reads both); battery, variable and empty stay words.
-  function typeHtml(p) {
-    var k = K.pdoKind(p);
-    return k ? K.kindBadgeHtml(k === "avs" && /^EPR/.test(p.type) ? "epr avs" : k) : esc(p.type);
-  }
+  // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
+  function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], pdos = words.map(pdoDecode), pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = words.length ? fingerprint(words, o.rev || 0) : null;
@@ -6826,7 +6820,8 @@ var K2Report = (function () {
     var bs = C().badges(card);
     return tbl(n ? "r-gpn" : "r-gpw", n ? ["what", "result"] : ["what", "result", "status"], bs.map(function (b) {
       var v = TONE_V[b.tone] || "none";
-      return n ? [K.kindTextHtml(b.label) + '<div class="r-sub">' + esc(b.status) + "</div>", vcell(v)] : [K.kindTextHtml(b.label), vcell(v), esc(b.status)];
+      var lab = K.kindTextHtml(b.label, b.tone === "skip");   // a skipped kind (none offered, not run) wears the grey badge
+      return n ? [lab + '<div class="r-sub">' + esc(b.status) + "</div>", vcell(v)] : [lab, vcell(v), esc(b.status)];
     }));
   }
   function rangesTable(card, n) {
@@ -9921,7 +9916,7 @@ var K2Records = (function () {
 
   // The offer-kind badge of a PDO (K2Kit.kindBadgeHtml; the K2's offer_rows stack_kind): "" for the kinds that have none.
   function pdoKind(p) {
-    return p.kind === "fixed" ? (p.mv > 20000 ? "epr" : "pd") : p.kind === "pps" ? "pps" : p.kind === "spr-avs" ? "avs" : p.kind === "epr-avs" ? "epr avs" : "";
+    return p.kind === "fixed" ? (p.mv > 20000 ? "epr" : "pd") : p.kind === "pps" ? "pps" : p.kind === "spr-avs" ? "avs" : p.kind === "epr-avs" ? "avs" : "";
   }
   function pdoLabel(p) {
     switch (p.kind) {
@@ -12415,7 +12410,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var lim = Math.round(s.limit_mw / 1000);
       h = KK.kvTableHtml([{ label: "State", value: s.state, level: s.armed ? "caution" : undefined, word: s.armed ? "LIM " + lim + "W" : undefined }].concat(s.why !== "none" ? [{ label: "Why", value: s.why }] : []).concat([
         { label: "Limit", value: c ? (c.limit_mw ? Math.round(c.limit_mw / 1000) + "W" : "no watt cap") : "not read" },
-        { label: "Fixed", kind: "pd", value: c ? limKindText(c.fixed) : "not read" }, { label: "PPS", kind: "pps", value: c ? limKindText(c.pps) : "not read" }, { label: "SPR AVS", kind: "avs", value: c ? limKindText(c.avs) : "not read" },
+        { label: "Fixed", kind: "pd", kindOff: !!c && !c.fixed.enabled, value: c ? limKindText(c.fixed) : "not read" }, { label: "PPS", kind: "pps", kindOff: !!c && !c.pps.enabled, value: c ? limKindText(c.pps) : "not read" },
+        { label: "SPR AVS", kind: "avs", kindOff: !!c && !c.avs.enabled, value: c ? limKindText(c.avs) : "not read" },
         { label: "Sink asked", value: s.req_pos ? "PDO " + s.req_pos + ", " + KK.lvl(s.req_mw) + "W" : "nothing yet" },
         { label: "Sent / refused", value: s.injections + " / " + s.rejects }, { label: "Ignored", value: String(s.ignores) }]));
       var lines = [], put = function (label, cells) {   // up to 5 cells a line, then a label-less continuation (the K2's ResultGrid)
@@ -12431,8 +12427,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { name: "Watts", value: d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : "no cap", dec: [{ dir: "limw-", text: "-", off: !d.limit_mw }], inc: [{ dir: "limw+", text: "+", off: d.limit_mw >= 100000 }] },
       { name: "Fixed V", kind: "pd", sub: "V", value: d.fixed.max_mv ? KK.lvl(d.fixed.max_mv) + "V" : "Max", dec: [{ dir: "limfv-", text: "-", off: fl.indexOf(d.fixed.max_mv) <= 0 }], inc: [{ dir: "limfv+", text: "+", off: !d.fixed.max_mv }] },
       { name: "Fixed A", kind: "pd", sub: "A", value: d.fixed.max_ma ? KK.lvl(d.fixed.max_ma) + "A" : "Max", dec: [{ dir: "limfa-", text: "-", off: d.fixed.max_ma === LIM_A[0] }], inc: [{ dir: "limfa+", text: "+", off: !d.fixed.max_ma }] },
-      { name: "PPS", kind: "pps", value: d.pps.enabled ? (d.pps.max_mv || d.pps.max_ma ? limKindText(d.pps) : "Max") : "Off", dec: [{ dir: "limpps-", text: "-", off: !d.pps.enabled }], inc: [{ dir: "limpps+", text: "+", off: d.pps.enabled }] },
-      { name: "SPR AVS", kind: "avs", value: d.avs.enabled ? (d.avs.max_mv || d.avs.max_ma ? limKindText(d.avs) : "Max") : "Off", dec: [{ dir: "limavs-", text: "-", off: !d.avs.enabled }], inc: [{ dir: "limavs+", text: "+", off: d.avs.enabled }] }]);
+      { name: "PPS", kind: "pps", kindOff: !d.pps.enabled, value: d.pps.enabled ? (d.pps.max_mv || d.pps.max_ma ? limKindText(d.pps) : "Max") : "Off", dec: [{ dir: "limpps-", text: "-", off: !d.pps.enabled }], inc: [{ dir: "limpps+", text: "+", off: d.pps.enabled }] },
+      { name: "SPR AVS", kind: "avs", kindOff: !d.avs.enabled, value: d.avs.enabled ? (d.avs.max_mv || d.avs.max_ma ? limKindText(d.avs) : "Max") : "Off", dec: [{ dir: "limavs-", text: "-", off: !d.avs.enabled }], inc: [{ dir: "limavs+", text: "+", off: d.avs.enabled }] }]);
     setHtml("lim-cut", KK.sectionHeadHtml("Cut", "draft") + (S.k2 && K.limOk !== false ? cut + KK.kvTableHtml([{ label: "Draft", value: [limKindText(d.fixed), d.pps.enabled ? "PPS" : "", d.avs.enabled ? "AVS" : "", d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : ""].filter(Boolean).join(", "),
                    html: [KK.kindBadgeHtml("pd") + " " + KK.esc(limKindText(d.fixed)), d.pps.enabled ? KK.kindBadgeHtml("pps") : "", d.avs.enabled ? KK.kindBadgeHtml("avs") : "", d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : ""].filter(Boolean).join(", ") },
       { label: "Cut", value: d.keep_cut ? "keep the cut range" : "drop past the cut" }]) +

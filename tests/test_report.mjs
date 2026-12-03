@@ -159,6 +159,8 @@ test("offers: every PDO decoded with its flags and raw word; R3.3 rule for AVS b
   assert.equal(R.pdpOf(p), 65);
   const html = clean(R.offersHtml({ words, rev: 2, header: null }));
   for (const w of words) assert.ok(html.includes(R.hex8(w)));
+  assert.match(html, /role="cell"><b class="k-kb k-kb-pd">PD<\/b><\/div>/, "the type column is the offer-kind badge");
+  assert.match(html, /<b class="k-kb k-kb-pps">PPS<\/b>/); assert.match(html, /<b class="k-kb k-kb-avs">AVS<\/b>/);
   assert.equal(R.capsRules(p, null).find((r) => r.rule === "SPR AVS with PPS").r33, "pass");
   clean(R.offersHtml({ words, rev: 2, narrow: true }));
 });

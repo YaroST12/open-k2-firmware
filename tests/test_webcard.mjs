@@ -117,6 +117,9 @@ test("the card report puts the grid and the notes above the steps table", () => 
   const at = (s) => html.indexOf(s);
   assert.ok(at('class="k-rg"') > 0 && at('class="k-rg"') < at(">Steps<"), "grid above the steps table");
   assert.ok(at(">Notes<") > 0 && at("100W 65W") > at(">Notes<"));
+  // the Groups table: PD kinds as badges, a skipped kind grey, the FC protocols as text
+  assert.match(html, /<b class="k-kb k-kb-pd">PD<\/b>/);
+  assert.doesNotMatch(html, /k-kb[^"]*">(QC|AFC|FCP|SCP|VOOC)/, "FC protocols stay text");
   const none = R.cardReportHtml(card, { tier: "qr" });
   assert.doesNotMatch(none, /class="k-rg"/, "no steps, no grid");
   assert.match(none, />Notes</, "the notes stand without steps");
