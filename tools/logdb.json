@@ -878,6 +878,7 @@
   "881": "[LINK] present: stopped, inline\n",
   "882": "[LINK] present: Rd back, re-read %s (VBUS %d mV)\n",
   "883": "[LINK] present: cable %s, contract %d, Ra off\n",
-  "884": "[LINK] present: done, asked %d, limited %d\n"
+  "884": "[LINK] present: done, asked %d, limited %d\n",
+  "885": "[UI] pd trigger: waking the charger for its offers\n"
  }
 }

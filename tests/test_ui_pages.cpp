@@ -1626,6 +1626,34 @@ static void open_pd_trigger(Ui &ui, uint32_t t) {
     ui.push_menu(Menu::PdTrigger, t);
 }
 
+// After a charger test the idle hold keeps 5 V with no contract: the held offers open the wizard via the page's own wake.
+static void test_pd_trigger_wakes_on_held_offers() {
+    Ui &ui = fresh_ui();
+    held::reset();
+    fill_pdos(7);
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.cc = 1;
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5000;
+    g_stub.sink = {};
+    g_stub.rescan_result = rescan::Result::Cycled;
+    for (uint32_t i = 0; i < 40; i++) held::poll(30000 + i * 100, true);
+    g_stub.caps = {};                                     // no live offers: only the held list
+    uint32_t t = 50000;
+    ui.tick(t);
+    CHECK_EQ(setup_state(ui.context()).held_pd, true);
+    const int asks = g_stub.rescan_requests;
+    open_pd_trigger(ui, t);
+    CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::PdTrigger));
+    CHECK_EQ(g_stub.rescan_requests, asks + 1);           // the page woke the charger
+    fill_pdos(7);                                         // ... and it answered with its offers
+    settle(ui, t += 200);
+    CHECK_STR(label(ui, Button::Ok), "Next");             // the OFFER list is up
+    ui.pop_menu(t += 10);
+    held::reset();
+    g_stub.rescan_result = rescan::Result::Passive;
+}
+
 static void test_pd_trigger_menu() {
     Ui &ui = fresh_ui();
     fill_pdos(7);
@@ -3761,6 +3789,7 @@ int main() {
     test_pd_list_with_seven_pdos();
     test_page_actions();
     test_pd_trigger_menu();
+    test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_refusals();
     test_emarker_listen_window();
     test_emarker_sniff_stale_data();

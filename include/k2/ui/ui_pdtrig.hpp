@@ -50,6 +50,7 @@ struct SetupState {
     bool caps_valid = false;    // Source_Capabilities received
     bool vbus_known = false;
     int32_t vbus_mv = 0;
+    bool held_pd = false;       // held offers + VBUS up: PD Trigger's own wake reads them live
 };
 struct SetupHint {
     const char *line[4] = {"", "", "", ""};   // each line at most 22 characters

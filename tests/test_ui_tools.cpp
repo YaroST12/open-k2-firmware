@@ -46,6 +46,10 @@ static void test_pd_trigger_matches_refusal() {
     CHECK_STR(tool_readiness(1,st(false, false, false), true).reason, "No PD source on either port");
     CHECK_STR(tool_readiness(1,st(true, false, true), true).tag, "ready");
     CHECK_STR(tool_readiness(1,st(true, true, true), true).tag, "load");
+    SetupState held = st(false, false, false, true, 5000);
+    held.held_pd = true;   // after a charger test: 5 V, no contract, the offers held: PD Trigger wakes the charger itself
+    CHECK_STR(tool_readiness(1, held, true).tag, "ready");
+    CHECK_STR(tool_readiness(13, held, true).tag, "no PD");   // PD Stress runs on the live list only
 }
 
 static void test_fc() {
