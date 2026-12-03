@@ -855,7 +855,8 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 - Several quantities in one value take one space between them: `20V 5A 100W`.
 
 Protocol rows (InfoBlock, Home): a fixed level has no space, a range has one space before its current. Where the row is
-drawn, `PD` / `PPS` / `AVS` / `EPR` are the kind badge (5.18); the other protocols' words are text.
+drawn on Home and the Graphs info row, `PD` / `PPS` / `AVS` / `EPR` are the kind badge and a fast-charge word (`QC3`, `FCP`,
+`SCP`, `UFCS`, `SVOOC`) is the blue FC badge (5.18); `CC` and `DCP` stay text, and the InfoBlock (Charger Info Proto) is text.
 
 | source | row |
 |---|---|
@@ -1003,7 +1004,7 @@ No current render in `runs/ui-all`. Read from the code and the 2026-11-08 render
 | PD trigger, steps | uses the wizard bar, KvTable at 20 px, AlertBand | move the tables to 26 px, or to the dense variant |
 | FC trigger | wizard bar and RowList; tails are dim words (`levels`, `adjustable`) | fine. Add the note on the focused row |
 | Cable R | three table rows and an empty body | a hero for the result (font 48, `kOhm`) once measured; the rows above it |
-| Spoof | two table rows, then a radio list | fine. It is the charger test's cable list |
+| Spoof | two table rows, then a radio list | fine. It is the charger test's cable list; only the armed identity is a filled square, the charger test's pick is hollow with the dim `test` tail (2026-12-04) |
 
 ### 7.7 Lines
 
