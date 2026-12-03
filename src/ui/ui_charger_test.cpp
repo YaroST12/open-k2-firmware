@@ -3280,8 +3280,44 @@ void ChargerTestPage::paint_results() {
         const unsigned cw = std::max<unsigned>(static_cast<unsigned>(chars), static_cast<unsigned>(t.view().size()));
         put_line(c, kSmall, static_cast<int16_t>(i * pitch + 16), 4, t.view(), ink4[k], cw, cell_sig_[i], false, false, &bg);
     }
-    put_line(c, kSmall, 6, runlay::kResBestY, best_.view(), best_none_ ? kDim : kText,
-             kBestChars, cell_sig_[4], false, true, &bg);   // [0..3] are the header's cells (four with a caution)
+    // The best line ([0..3] are the header's cells, four with a caution). A kind word is the kit badge on the word's own cells; a
+    // "PD" takes a third cell when the line has one to spare.
+    if (const uint32_t h = mix_u32(pg::mix_str(best_.view()), best_none_ ? 2u : 3u) | 1u;
+        h != cell_sig_[4] && bg.admit(kBestChars * kSmall.adv * kSmall.height)) {
+        cell_sig_[4] = h;
+        StrBuf<40> shown;
+        int16_t bx[3];
+        kit::OfferKind bk[3];
+        int nb = 0;
+        const std::string_view t = best_.view();
+        size_t spare = t.size() < size_t(kBestChars) ? size_t(kBestChars) - t.size() : 0;
+        for (size_t at = 0; at <= t.size();) {
+            const size_t e = std::min(t.find(' ', at), t.size());
+            const std::string_view w = t.substr(at, e - at);
+            const kit::OfferKind k = best_none_ ? kit::OfferKind::None : kit::kind_of_word(w);
+            if (k != kit::OfferKind::None && nb < 3) {
+                bx[nb] = static_cast<int16_t>(int(shown.view().size()) * kSmall.adv);
+                bk[nb++] = k;
+                size_t cells = w.size();
+                if (cells < 3 && spare) { cells = 3; spare--; }
+                for (size_t i = 0; i < cells; i++) shown.put_char(' ');
+            } else {
+                shown.put(w);
+            }
+            if (e < t.size()) shown.put_char(' ');
+            at = e + 1;
+        }
+        while (shown.view().size() < size_t(kBestChars)) shown.put_char(' ');
+        char fb[kFitBuf];
+        gfx_text(c, kSmall, 6, runlay::kResBestY, fit_data(kSmall, shown.view(), kBestChars * kSmall.adv, fb), best_none_ ? kDim : kText, kBg);
+        // The glyphs keep their native advance under a stretch, so the badges sit native pixels past the line's mapped origin.
+        const Rect n = gfx_native_rect(c, 6, runlay::kResBestY, static_cast<int16_t>(kBestChars * kSmall.adv), kSmall.height);
+        ContentViewport::Pause unscaled;
+        const Surface panel{0, 0, kScreenW, kScreenH};
+        for (int i = 0; i < nb; i++)
+            kit::draw_kind_badge(panel, static_cast<int16_t>(n.x + bx[i]), static_cast<int16_t>(n.y + (kSmall.height - kit::kBadgeH) / 2), bk[i],
+                                 false, kBg);
+    }
     if (pbg && pbg->more) return;
     grid_.set_count(delta_row() + (s_.delta_n_ ? 1 : 0));
     grid_.show(s_.selection_, 1);
