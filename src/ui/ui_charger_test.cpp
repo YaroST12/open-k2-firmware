@@ -2888,7 +2888,7 @@ void ChargerTestPage::chip_text(StrBufBase &out) {
     result_layout::row_tokens(layout_, ln.row(), r.steps(), r.sweep_view(), rt);
     const int tk = running_token(rt, layout_.rows[ln.row()], r);
     const GridRowArgs ga{layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r.steps(), r.sweep_view(),
-                         true, false, tk, -1};
+                         true, false, tk, -1, true};   // the step chip keeps its kind word
     kit::ResultRowSpec rs;
     build_grid_row(ga, line, grid_buf_, rs);
     std::string_view cell;
@@ -3204,7 +3204,8 @@ void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
                          false,   // no label: the chip names the unit
                          false,   // no focus
                          running_token(rt, layout_.rows[ln.row()], r),
-                         -1};
+                         -1,
+                         true};   // no label strip here: the cell keeps its kind word
     build_grid_row(ga, line, grid_buf_, out);
     out.label = {};
     out.section = false;
