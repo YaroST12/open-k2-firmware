@@ -2661,6 +2661,7 @@ test("twin, PD limit and battery calls: the bytes they send and the replies they
   await k.twinRename(5, "Work 1"); await k.twinDelete(5);
   assert.deepEqual(sent.map((s) => s[1]), [[4, 5, 87, 111, 114, 107, 32, 49], [5, 5, 1]]);
   await assert.rejects(k.twinRename(5, "bad/name"), RangeError);
+  await assert.rejects(k.twinRename(5, ""), RangeError);
   sent.length = 0;
   const cfg = { fixed: { enabled: true, max_mv: 15000, max_ma: 3250 }, pps: { enabled: false, max_mv: 0, max_ma: 0 }, avs: { enabled: true, max_mv: 20000, max_ma: 2000 }, limit_mw: 27000, keep_cut: true };
   await k.pdLimitArm(cfg); await k.pdLimitOff();
@@ -2704,6 +2705,9 @@ test("twin learn and inline interrogation decoders and calls", async () => {
   assert.deepEqual(sent[3], [P.CMD.TWIN, [11, 1, 3, 68, 101, 115, 107]]);
   assert.deepEqual(ist, { started: false, refusal: "no device inline" });
   assert.equal(await k.twinInlineAbort(), true);
+  // without the confirm bit the start never starts: the page reads the K2's refusal this way
+  await k.twinInlineStart({ confirm: false });
+  assert.deepEqual(sent[5], [P.CMD.TWIN, [11, 1, 0]]);
 });
 
 test("decodeEprInfo decodes EPR fixed 28V 5A and EPR AVS 15-28V 140W at positions 8+", () => {

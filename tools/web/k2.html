@@ -2436,6 +2436,7 @@ var K2Proto = (function () {
     return b;
   }
   K2Remote.prototype.twinRename = async function (seq, nm) {
+    if (!nm) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
     twinOk((await this.link.call(CMD.TWIN, [4, seq].concat(twinNameBytes(nm)))).payload, 1, "rename");
   };
   K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
@@ -2450,7 +2451,7 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.twinInlineStart = async function (o) {
     o = o || {};
-    var flags = 2 | (o.dry ? 1 : 0);
+    var flags = (o.confirm === false ? 0 : 2) | (o.dry ? 1 : 0);   // confirm: false never starts: it answers the refusal (the confirm is the last check)
     return decodeTwinInlineStart((await this.link.call(CMD.TWIN, [11, 1, flags].concat(twinNameBytes(o.name)))).payload);
   };
   K2Remote.prototype.twinInlineAbort = async function () {
@@ -4385,7 +4386,7 @@ var K2Proto = (function () {
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeRawPdo: decodeRawPdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
@@ -11236,48 +11237,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { await S.k2.emDelete(Number(K.selSaved)); K.saved = await S.k2.emList(); K.selSaved = null; return "Deleted."; } },
     twsave: { arm: false, escalate: true, what: function () { return "save the device on the port as a twin (asking it inline resets the link)"; },
       run: async function (confirm) {
-        var tryIdentifySave = async function (confirmed) {
-          var idRes = await S.k2.identifyRun({ confirm: confirmed });
-          if (idRes && idRes.identify && idRes.identify.state === "done") {
-            K.identify = idRes.identify; K.ident = idRes.identity;
-            var pdos = idRes.identify.sink_pdos;
-            if (!pdos || (Array.isArray(pdos) && !pdos.length)) throw new RangeError("Device answered no sink capabilities to learn from.");
-            await S.k2.action("twin-save", false);
-            K.twDirty = true; await readTwins(); await readTwinPreds();
-            return "Identified device and saved as a twin.";
-          }
-          return null;
-        };
-        if (!confirm) {
-          try {
-            await S.k2.action("twin-save", false);
-          } catch (e) {
-            if (e instanceof P.RemoteError && e.status === P.STATUS.NEED_CONFIRM) throw e;
-            if (e instanceof P.RemoteError && e.status === P.STATUS.BUSY) {
-              var msg = await tryIdentifySave(false);
-              if (msg) return msg;
-              throw new RangeError("Nothing saved: no device record held, or a tool owns the port.");
-            }
-            throw e;
-          }
-          K.twDirty = true; await readTwins(); await readTwinPreds();
-          return "Saved as a twin.";
+        try { await S.k2.action("twin-save", !!confirm); }
+        catch (e) {
+          if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.BUSY) throw e;   // NEED_CONFIRM arms the second press (escalate)
+          throw new RangeError("Nothing saved: " + await twinSaveWhy() + ".");
         }
-        try {
-          await S.k2.action("twin-save", true);
-        } catch (e) {
-          if (e instanceof P.RemoteError && e.status === P.STATUS.BUSY) {
-            var msg2 = await tryIdentifySave(true);
-            if (msg2) return msg2;
-            throw new RangeError("Nothing saved: device did not answer or a tool owns the port.");
-          }
-          throw e;
-        }
-        var st = await waitTwinInline(S.gen);
+        var st = confirm ? await waitTwinInline(S.gen) : null;
         K.twDirty = true; await readTwins(); await readTwinPreds();
-        if (!st) return "Asking the device inline. The list re-read.";
-        if (st.running || st.pending) throw new RangeError("Inline learn timed out while " + st.phase + ".");
-        if (!st.done) return "Saved as a twin.";
+        if (!st) return "Saved as a twin.";   // the K2 saved what it held: no interrogation ran
+        if (st.running || st.pending) throw new RangeError("Inline learn stopped: no result after " + Math.round(TW_INLINE_MS / 1000) + " s (" + st.phase + ").");
         if (st.learn.how === "nothing sniffed") {
           var whyMap = { "charger resets when asked": "Charger resets when asked.", "charger restarts when asked": "Charger restarts on ask.",
                          "detached": "Device detached.", "inline link lost": "Inline link lost.", "no renegotiation": "No renegotiation seen.",
@@ -11990,18 +11958,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   async function waitTwinInline(gen) {
     if (typeof S.k2.twinInlineStatus !== "function") return null;
-    var st;
-    try { st = await S.k2.twinInlineStatus(); }
-    catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) return null; throw e; }
-    var end = Date.now() + 15000;
-    while ((st.running || st.pending) && Date.now() < end && S.gen === gen) {
-      K.twInline = st; kitPaint();
-      await sleep(250);
-      if (S.gen !== gen || !S.k2) break;
-      st = await S.k2.twinInlineStatus();
-    }
-    K.twInline = null;
-    return st;
+    var st, seen = false;
+    try {
+      try { st = await S.k2.twinInlineStatus(); }
+      catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) return null; throw e; }
+      var end = Date.now() + TW_INLINE_MS;
+      while (st.running || st.pending) {
+        seen = true;
+        if (S.gen !== gen || !S.k2) break;
+        if (Date.now() >= end) { await S.k2.twinInlineAbort().catch(function (e) { if (!(e instanceof P.RemoteError)) throw e; }); break; }
+        K.twInline = st; kitPaint();
+        await sleep(250);
+        if (S.gen !== gen || !S.k2) break;
+        st = await S.k2.twinInlineStatus();
+      }
+    } finally { K.twInline = null; }
+    return seen ? st : null;   // a status that never ran is an earlier run's: not this save's result
   }
   async function readTwins(seqs) {
     var list = [];
@@ -12016,6 +11988,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var m = {};
     for (var i = 0; i < K.twins.length; i++) {
       var s = K.twins[i].seq;
+  // Why `action twin-save` answered Busy, in the K2's words. The action carries no reason, so the page asks the inline start
+  // without its confirm bit: that never starts anything (the confirm is the K2's last check) and answers the refusal.
+  async function twinSaveWhy() {
+    var r = null;
+    try { if (typeof S.k2.twinInlineStart === "function") r = await S.k2.twinInlineStart({ confirm: false }); }
+    catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
+    if (!r) return "no device record held, or a tool owns the port";
+    if (r.refusal === "no device inline" || r.refusal === "no CC line attached") return "the K2 holds no record of this device (" + r.refusal + "). ASK DEVICE reads it";
+    if (r.refusal === "needs the confirm" || r.started) return "the K2 could not learn a twin from what it holds";
+    return r.refusal;
+  }
+  // Follows the inline interrogation a confirmed save started. null: none ran (the K2 saved what it held, or older firmware).
+  // Past TW_INLINE_MS the page aborts it on the K2 and returns the last status, still running.
+  var TW_INLINE_MS = 15000;
       try { m[s] = await S.k2.twinPredict(s); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
     }
     K.twPred = m;
@@ -12469,7 +12455,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function refreshCables() {
     S.due.kcab = Date.now(); S.emDirty = false;
     return guarded("cables", async function () {
-      var safe = function (p) { return p.catch(function () { return null; }); };
+      var safe = function (p) { return p.catch(function (e) { if (e instanceof P.RemoteError || e instanceof P.FrameError || e instanceof P.RemoteTimeout) return null; throw e; }); };   // one read failing leaves the others
       var em = await safe(S.k2.emarker()); if (em) K.em = em;
       var sv = await safe(S.k2.emList()); if (sv) K.saved = sv;
       var sp = await safe(S.k2.emSpoof("status")); if (sp) K.spoof = sp;
