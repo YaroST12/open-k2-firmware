@@ -33,7 +33,7 @@
   --k-watt: #ff6e6c;     --k-watt-t: #301318;     --k-watt-l: #802f32;
   --k-charge: #64a8ff;   --k-ohm: #b8c4d6;
   /* offer-kind badges (user 2026-12-03): the K2's kit::Stack fills, black text; off = an unused or unavailable row */
-  --k-kind-pd: #d9c800;  --k-kind-pps: #19c7d6;  --k-kind-avs: #b47cff;  --k-kind-epr: #ff6f8f;  --k-kind-off: #5d6a7e;  --k-kind-ink: #000000;
+  --k-kind-pd: #d9c800;  --k-kind-pps: #19c7d6;  --k-kind-avs: #b47cff;  --k-kind-epr: #ff6f8f;  --k-kind-fc: #5b8cff;  --k-kind-off: #5d6a7e;  --k-kind-ink: #000000;
   --k-font: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --k-ui-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -351,6 +351,7 @@
 .k-kb { display: inline-block; min-width: 30px; box-sizing: border-box; padding: 0 4px; border-radius: 2px; background: var(--k-kind-pd); color: var(--k-kind-ink);
         font: 700 12px/14px var(--k-font); text-align: center; white-space: nowrap; vertical-align: 1px; letter-spacing: 0; text-transform: none; text-decoration: none; }
 .k-kb-pps { background: var(--k-kind-pps); } .k-kb-avs { background: var(--k-kind-avs); } .k-kb-epr { background: var(--k-kind-epr); }
+.k-kb-fc { background: var(--k-kind-fc); }
 .k-kb.k-kb-off { background: var(--k-kind-off); }
 .k-kt { white-space: nowrap; }
 .k-vband { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; white-space: nowrap; }

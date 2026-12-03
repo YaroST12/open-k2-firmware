@@ -71,7 +71,7 @@ var K2Kit = (function () {
     lines.forEach(function (ln) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
       out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
-        '<div class="k-rg-label">' + (ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) + "</div>" +
+        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) + "</div>" +
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
       cells.forEach(function (c, i) { out += verdictCellHtml(c, "grid-column:" + (i + 1)); });
       runs.forEach(function (r) {
@@ -272,13 +272,14 @@ var K2Kit = (function () {
     });
   }
   // The sink PDOs as the K2's Details grid (twin_rows grid_row): PD up to 5 a line, the ranges 2 a line, volts with amps or watts.
-  function twinGridLines(pdos) {
+  // o.plain: the kind as a text label (the badges stay on the Sink panel; Twins and Identify read text).
+  function twinGridLines(pdos, o) {
     var kinds = [["fixed", "PD", 5], ["pps", "PPS", 2], ["avs", "AVS", 2], ["variable", "Var", 2], ["battery", "Bat", 2]], out = [];
     kinds.forEach(function (k) {
       var n = 0;
       (pdos || []).map(sinkPdo).forEach(function (p) {
         if (p.type !== k[0]) return;
-        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], kind: n ? "" : kindOfWord(k[1]), section: !n && out.length > 0, cells: [] });
+        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], kind: n || (o && o.plain) ? "" : kindOfWord(k[1]), section: !n && out.length > 0, cells: [] });
         out[out.length - 1].cells.push({ verdict: "none", label: pdoRange(p), current: pdoAmps(p) });
         n++;
       });
@@ -300,7 +301,7 @@ var K2Kit = (function () {
     if (t.request) {
       var src = sinkPdo(t.request.pdo), r = t.request.rdo, bat = src.type === "battery", prog = src.type === "pps" || src.type === "avs";
       var op = prog ? (r & 127) * 50 : (r >>> 10 & 1023) * 10, mx = prog ? op : (r & 1023) * 10;
-      rows.push({ label: "Position", value: (r >>> 28 & 15) + ", " + TWIN_TAGS[src.type], html: esc((r >>> 28 & 15) + ", ") + kindBadgeHtml(kindOfWord(TWIN_TAGS[src.type]) || TWIN_TAGS[src.type]) });
+      rows.push({ label: "Position", value: (r >>> 28 & 15) + ", " + TWIN_TAGS[src.type] });
       rows.push({ label: "Asked", value: bat ? Math.floor((r >>> 10 & 1023) / 4) + "W" : lvl(src.type === "fixed" || src.type === "variable" ? src.max_mv : (r >>> 9 & 4095) * (src.type === "pps" ? 20 : 25)) + "V " + lvl(op) + "A" });
       if (bat ? (r >>> 10 & 1023) !== (r & 1023) : mx !== op) rows.push({ label: "Max", value: bat ? Math.floor((r & 1023) / 4) + "W" : lvl(mx) + "A" });
       rows.push({ label: "Against", value: pdoRange(src) + " " + pdoAmps(src) });
@@ -488,9 +489,9 @@ var K2Kit = (function () {
     });
     return out + "</div>";
   }
-  // left: text, or {html} for kit markup (a kind badge).
+  // left, right: text, or {html} for kit markup (a kind or FC badge).
   function sectionHeadHtml(left, right) {
-    return '<div class="k-shd"><span>' + (left && left.html !== undefined ? left.html : esc(left)) + '</span><span class="k-shd-r">' + esc(right || "") + "</span></div>";
+    return '<div class="k-shd"><span>' + (left && left.html !== undefined ? left.html : esc(left)) + '</span><span class="k-shd-r">' + (right && right.html !== undefined ? right.html : esc(right || "")) + "</span></div>";
   }
   function bandHtml(tone, text) { return '<div class="k-band k-band-' + tone + '" role="status">' + esc(text) + "</div>"; }
   // A page that exists on the K2 but not here yet.
@@ -699,7 +700,7 @@ var K2Kit = (function () {
   function pdoWatts(p) { return Math.round((p.max_mw || p.max_mv * p.max_ma / 1000) / 1000) + "W"; }
   // ---- offer-kind badges (user 2026-12-03, the K2's kit::Stack badge): PD, PPS, AVS, EPR in fixed colours, black text; off = an
   // unused or unavailable row, dim grey. The K2's rule (offer_rows.hpp stack_kind): PPS, AVS (SPR or EPR), else above 20 V EPR,
-  // else PD. Variable and battery PDOs have no kind (text). QC, AFC and the other FC protocols stay text.
+  // else PD. Variable and battery PDOs have no kind (text). The FC protocols wear one blue badge (fcBadgeHtml), only where a page asks.
   var KINDS = { pd: "PD", pps: "PPS", avs: "AVS", epr: "EPR" };
   function pdoKind(p) {
     var t = String(p && p.type || "").toLowerCase();
@@ -725,13 +726,24 @@ var K2Kit = (function () {
   }
   // A label as markup: each kind word as its badge, the rest as text ("PPS 3.3-21V 5A" -> [PPS] 3.3-21V 5A, "PPS/AVS" -> [PPS]/[AVS],
   // "EPR AVS 15-28V" -> [AVS] 15-28V as the K2's Stack). Versions (PD3.x) and FC protocols (QC3, AFC) stay text. off: grey badges.
+  // fc: the FC protocols as their blue badge too (the live protocol readout, the Results best line; user 2026-12-04).
   var KIND_RE = /\b(SPR AVS|EPR AVS|PPS|AVS|EPR|PD)\b(?![.\d])/g;
-  function kindTextHtml(s, off) {
+  var FC_WORDS = "QC[234](?:\\.0)?[+B]?|AFC|FCP|SCP|UFCS|SVOOC(?:65)?|VOOC|VIVO|Xiaomi|Mi|MI";
+  var KIND_FC_RE = new RegExp("\\b(?:(SPR AVS|EPR AVS|PPS|AVS|EPR|PD)\\b(?![.\\d])|(" + FC_WORDS + ")(?![\\w.+]))", "g");
+  var FC_RE = new RegExp("\\b()(" + FC_WORDS + ")(?![\\w.+])", "g");
+  function taggedHtml(s, re, off) {
     var str = String(s === undefined || s === null ? "" : s), out = "", at = 0, m;
-    KIND_RE.lastIndex = 0;
-    while ((m = KIND_RE.exec(str))) { out += esc(str.slice(at, m.index)) + kindBadgeHtml(kindOfWord(m[1]), off); at = m.index + m[1].length; }
+    re.lastIndex = 0;
+    while ((m = re.exec(str))) { out += esc(str.slice(at, m.index)) + (m[1] ? kindBadgeHtml(kindOfWord(m[1]), off) : fcBadgeHtml(m[2], off)); at = m.index + m[0].length; }
     return at ? '<span class="k-kt">' + out + esc(str.slice(at)) + "</span>" : esc(str);   // one box: a flex cell keeps the spaces
   }
+  function kindTextHtml(s, off, fc) { return taggedHtml(s, fc ? KIND_FC_RE : KIND_RE, off); }
+  // A non-PD fast-charge protocol as the blue badge, its word inside ("QC3.0" -> QC3, "Xiaomi" / "Mi" -> MI); PD, BC and Apple stay text.
+  function fcBadgeHtml(w, off) {
+    var s = /^(Xiaomi|Mi|MI)$/.test(w) ? "MI" : String(w).replace(/\.0/, "");
+    return '<b class="k-kb k-kb-fc' + (off ? " k-kb-off" : "") + '">' + esc(s) + "</b>";
+  }
+  function fcTextHtml(s) { return taggedHtml(s, FC_RE); }
   function offerLabelHtml(p) { var k = pdoKind(p); return k ? kindBadgeHtml(k) + " " + esc(pdoBody(p)) : esc(pdoLabel(p)); }
   function maxOfferHtml(pdos) {
     var best = null;
@@ -945,7 +957,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml,
+    lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml, fcBadgeHtml: fcBadgeHtml, fcTextHtml: fcTextHtml,
     offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, cableLimited: cableLimited,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,
     BUSY_DELAY_MS: BUSY_DELAY_MS, BUSY_MIN_MS: BUSY_MIN_MS, BUSY_LONG_MS: BUSY_LONG_MS, busyNew: busyNew, busyBegin: busyBegin, busyEnd: busyEnd,
