@@ -556,6 +556,7 @@ test("offers: watts tail, the contract's PDO is the solid square; summaries from
 test("offer-kind badges: the K2's kinds and colours, black text, a dim off look; FC protocols stay text", () => {
   assert.deepEqual(PD8.map(K.pdoKind), ["pd", "pd", "pps", "avs", "epr"]);
   assert.deepEqual([{ type: "variable", max_mv: 9000 }, { type: "battery", max_mv: 9000 }].map(K.pdoKind), ["", ""]);
+  assert.equal(K.pdoKind({ type: "fixed", max_mv: 20000, pos: 8 }), "epr", "a fixed PDO at position 8+ is EPR");
   assert.deepEqual(["Fixed", "EPR fixed", "SPR AVS", "EPR AVS", "PPS"].map((t) => K.pdoKind({ type: t, max_mv: t === "EPR fixed" ? 28000 : 9000 })), ["pd", "epr", "avs", "avs", "pps"]);
   assert.equal(K.kindBadgeHtml("pps"), '<b class="k-kb k-kb-pps">PPS</b>');
   assert.equal(K.kindBadgeHtml("epr", true), '<b class="k-kb k-kb-epr k-kb-off">EPR</b>');

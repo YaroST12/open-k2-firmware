@@ -480,7 +480,7 @@ var K2Report = (function () {
     var b = [];
     var g = card.groups || {};
     if (g.PD && g.PD.verdict === "pass" && g.PD.max_mv) b.push("PD " + fv(g.PD.max_mv));
-    (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
+    (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "").replace(/^PD\d[.\dx]*\+? /, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
     Object.keys(g).forEach(function (k) { if (k !== "PD" && g[k].verdict === "pass" && g[k].max_mv) b.push(k + " " + fv(g[k].max_mv)); });
     return b.length ? "Best: " + b.slice(0, 4).join(", ") : "Nothing above 5V passed";
   }
@@ -542,7 +542,7 @@ var K2Report = (function () {
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
     var out = idb(h.title, sub);
     var cab = card.cable || {};
-    var left = tally(groupTally(card)) + hint(bestLine(card)) + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
+    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card)) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
       ["Cable", cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]]);
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],

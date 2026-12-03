@@ -4516,10 +4516,10 @@ var K2Kit = (function () {
   // One cell. The label is the volts (struck when skipped); the current belongs to the bracket row, not the cell.
   function verdictCellHtml(c, style) {
     var v = verdictOf(c), speak = v === "none" ? "" : " " + v;
-    return '<div class="k-vc k-' + v + (c.live ? " k-vc-live" : "") + (c.dim ? " k-vc-dim" : "") + '" role="img" aria-label="' + esc(c.label + speak + (c.live ? " live contract" : "")) + '"' +
+    return '<div class="k-vc k-' + v + (c.live ? " k-vc-live" : "") + (c.dim ? " k-vc-dim" : "") + '" role="img" aria-label="' + esc((c.kind && KINDS[c.kind] && c.label.indexOf(KINDS[c.kind]) !== 0 ? KINDS[c.kind] + " " : "") + c.label + speak + (c.live ? " live contract" : "")) + '"' +
       (c.steps && c.steps.length ? ' data-steps="' + esc(c.steps.join(",")) + '"' : "") +
       (c.title ? ' title="' + esc(c.title) + '"' : "") + (style ? ' style="' + style + '"' : "") + ">" +
-      '<span class="k-vl">' + (c.kind ? kindTextHtml(c.label) : esc(c.label)) + "</span>" + (v === "running" || c.live ? '<i class="k-dot"></i>' : "") + "</div>";
+      '<span class="k-vl">' + esc(c.label) + "</span>" + (v === "running" || c.live ? '<i class="k-dot"></i>' : "") + "</div>";
   }
   // One bracket per run of consecutive cells with the same non-empty current: [{from, to, text}] (cell indexes).
   function bracketRuns(cells) {
@@ -4619,7 +4619,7 @@ var K2Kit = (function () {
     return pdos.map(function (p, i) {
       var prog = p.type === "pps" || p.type === "avs", fixed = p.type === "fixed";
       var top = Math.min(p.max_mv, CEILING_MV), row = {
-        id: String(i + 1), label: String(i + 1), kind: pdoKind(p), type: p.type, adjustable: prog, disabled: false, note: "", top_mv: top,
+        id: String(i + 1), label: String(i + 1), kind: pdoKind(Object.assign({ pos: i + 1 }, p)), type: p.type, adjustable: prog, disabled: false, note: "", top_mv: top,
         min_mv: p.min_mv, max_mv: p.max_mv, max_ma: p.max_ma,
         value: (p.min_mv === p.max_mv ? fmtV(p.max_mv) : fmtV(p.min_mv) + "-" + fmtV(p.max_mv)) + " V " + fmtA(p.max_ma) + " A"
       };
@@ -5062,8 +5062,9 @@ var K2Kit = (function () {
   function secHtml(left, right, inner, cls) {
     return '<section class="k-sec' + (cls ? " " + esc(cls) : "") + '">' + sectionHeadHtml(left, right) + inner + "</section>";
   }
-  function idBlockHtml(name, sub) {
-    return '<div class="k-idb"><div class="k-id1">' + esc(name) + '</div><div class="k-id2">' + esc(sub || "") + "</div></div>";
+  // sub: text; subHtml (optional) replaces it with kit markup (kind badges).
+  function idBlockHtml(name, sub, subHtml) {
+    return '<div class="k-idb"><div class="k-id1">' + esc(name) + '</div><div class="k-id2">' + (subHtml !== undefined ? subHtml : esc(sub || "")) + "</div></div>";
   }
   // cells: [{tag, value, html?, k?}]: a dim tag over a one-line value (Home info boxes, the Lines D+/D-/CC1/CC2 cells)
   function cellsHtml(cells) {
@@ -5172,7 +5173,7 @@ var K2Kit = (function () {
     var t = String(p && p.type || "").toLowerCase();
     if (t === "pps") return "pps";
     if (/avs$/.test(t)) return "avs";
-    if (/fixed$/.test(t) || t === "epr") return isEprPdo(p) || /^epr/.test(t) ? "epr" : "pd";
+    if (/fixed$/.test(t) || t === "epr") return isEprPdo(p) || /^epr/.test(t) || p.pos >= 8 ? "epr" : "pd";   // EPR: above 20 V or position 8+
     return "";
   }
   // A kind word ("PD", "SPR AVS", "EPR AVS", "PPS", "EPR", "SPR", "Fixed") to its kind; "" for any other word.
@@ -5209,7 +5210,7 @@ var K2Kit = (function () {
   function capsHtml(pdos) { var t = capsText(pdos); return t ? t.split(", ").map(function (w, i) { return i ? kindBadgeHtml(kindOfWord(w)) : esc(w); }).join(" ") : null; }
   // The offers list; pos (1-based) is the contract's PDO, the solid square.
   function offerRows(pdos, pos) {
-    return (pdos || []).map(function (p, i) { var k = pdoKind(p); return { label: k ? pdoBody(p) : pdoLabel(p), kind: k, tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
+    return (pdos || []).map(function (p, i) { var k = pdoKind(p.pos ? p : Object.assign({ pos: i + 1 }, p)); return { label: k ? pdoBody(p) : pdoLabel(p), kind: k, tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
   }
   // The Charger tab's offer groups as the K2 lays them (include/k2/ui/offer_rows.hpp): SPR, EPR, PPS, AVS, in that order, a fixed
   // PDO is EPR from position 8 (or above 20 V), an empty group reads a dim "none" (EPR: o.eprWord, why the EPR list was not
@@ -5980,7 +5981,8 @@ var CtGrid = (function () {
       var v = verdictOf(c), lab = c.text, cur = "", kind = c.kind && !c.word && !bare ? c.kind + " " : "";   // a range chip's kind word leads its volts (a badge)
       if (!c.word) { var sp = lab.indexOf(" "); if (sp >= 0) { cur = lab.slice(sp + 1); lab = lab.slice(0, sp); } }
       var w = whyOf(c), vw = WORD[v];
-      return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
+      // the strip's badge names the kind (every line of the PD block): the chip reads the range only
+      return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind && BADGE[c.kind] ? lab : kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
     }
     // The cell width rule: a chip counts its volt text, a word its whole text; a line breaks at 5 cells or where they stop fitting.
     function cellWidth(c) {
@@ -6017,7 +6019,8 @@ var CtGrid = (function () {
       var prevKind = false;
       pendingLines.forEach(function (pl, k) {
         var kc = specB ? pl.cells.filter(function (c) { return c.kind && !c.word; })[0] : null;
-        var line = { label: pl.head ? r.label : "", kind: pl.head ? BADGE[r.label] : undefined, section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
+        var rc = pl.cells.filter(function (c) { return c.kind && !c.word; })[0];
+        var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
         if (kc) {
           line.label = kc.kind;
           line.kind = BADGE[kc.kind];
@@ -6812,7 +6815,7 @@ var K2Report = (function () {
     var b = [];
     var g = card.groups || {};
     if (g.PD && g.PD.verdict === "pass" && g.PD.max_mv) b.push("PD " + fv(g.PD.max_mv));
-    (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
+    (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "").replace(/^PD\d[.\dx]*\+? /, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
     Object.keys(g).forEach(function (k) { if (k !== "PD" && g[k].verdict === "pass" && g[k].max_mv) b.push(k + " " + fv(g[k].max_mv)); });
     return b.length ? "Best: " + b.slice(0, 4).join(", ") : "Nothing above 5V passed";
   }
@@ -6874,7 +6877,7 @@ var K2Report = (function () {
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
     var out = idb(h.title, sub);
     var cab = card.cable || {};
-    var left = tally(groupTally(card)) + hint(bestLine(card)) + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
+    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card)) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
       ["Cable", cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]]);
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
@@ -12198,7 +12201,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var st = S.st, p = shownPdos(), pm = S.pdoMeta, d = K.ident, c = curContract(), unc = KK.pdo1Bit(p, 27), epr = KK.eprText(p, pm);
     var sub = [st && st.pd_valid ? st.spec_rev : "no PD", epr && epr.indexOf("yes") === 0 ? "EPR" : "", c ? Math.round(c.mw / 1000) + "W at " + KK.lvl(c.mv) + "V" : ""]
       .filter(Boolean).join("  ");
-    setHtml("chg-info", KK.sectionHeadHtml("Info", "source identity") + KK.idBlockHtml(sourceName() || (p.length ? "Source not identified" : "No source"), sub) + KK.kvHtml([
+    var caps = [epr && epr.indexOf("yes") === 0 ? "epr" : "", p.some(function (x) { return x.type === "pps"; }) ? "pps" : "", p.some(function (x) { return x.type === "avs"; }) ? "avs" : ""].filter(Boolean);
+    var subHtml = [KK.esc(st && st.pd_valid ? st.spec_rev : "no PD"), caps.map(function (k) { return KK.kindBadgeHtml(k); }).join(" "), c ? KK.esc(Math.round(c.mw / 1000) + "W at " + KK.lvl(c.mv) + "V") : ""]
+      .filter(Boolean).join("  ");   // the capability chips as filled badges, as the K2's Charger
+    setHtml("chg-info", KK.sectionHeadHtml("Info", "source identity") + KK.idBlockHtml(sourceName() || (p.length ? "Source not identified" : "No source"), sub, subHtml) + KK.kvHtml([
       { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
       { label: "Source caps", html: KK.capsHtml(p) || dimHtml("none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));

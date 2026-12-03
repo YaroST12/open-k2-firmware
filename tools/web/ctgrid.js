@@ -563,7 +563,8 @@ var CtGrid = (function () {
       var v = verdictOf(c), lab = c.text, cur = "", kind = c.kind && !c.word && !bare ? c.kind + " " : "";   // a range chip's kind word leads its volts (a badge)
       if (!c.word) { var sp = lab.indexOf(" "); if (sp >= 0) { cur = lab.slice(sp + 1); lab = lab.slice(0, sp); } }
       var w = whyOf(c), vw = WORD[v];
-      return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
+      // the strip's badge names the kind (every line of the PD block): the chip reads the range only
+      return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind && BADGE[c.kind] ? lab : kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
     }
     // The cell width rule: a chip counts its volt text, a word its whole text; a line breaks at 5 cells or where they stop fitting.
     function cellWidth(c) {
@@ -600,7 +601,8 @@ var CtGrid = (function () {
       var prevKind = false;
       pendingLines.forEach(function (pl, k) {
         var kc = specB ? pl.cells.filter(function (c) { return c.kind && !c.word; })[0] : null;
-        var line = { label: pl.head ? r.label : "", kind: pl.head ? BADGE[r.label] : undefined, section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
+        var rc = pl.cells.filter(function (c) { return c.kind && !c.word; })[0];
+        var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
         if (kc) {
           line.label = kc.kind;
           line.kind = BADGE[kc.kind];

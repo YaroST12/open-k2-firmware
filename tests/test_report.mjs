@@ -165,6 +165,13 @@ test("offers: every PDO decoded with its flags and raw word; R3.3 rule for AVS b
   clean(R.offersHtml({ words, rev: 2, narrow: true }));
 });
 
+test("the card's best line: PD kinds as badges, no revision prefix", () => {
+  const link = rows.find((r) => r[0] === "fh22_full")[3];
+  const html = R.cardReportHtml(R.readEntry(link).data, { tier: "qr" });
+  assert.match(html, /class="k-hint"><span class="k-kt">Best: <b class="k-kb k-kb-avs">AVS<\/b> 19\.4V 1A/);
+  assert.doesNotMatch(html, /Best: [^<]*PD3/);
+});
+
 test("RDO derived as pd_sink rdo_fixed / rdo_pps / rdo_avs", () => {
   assert.equal(R.rdoDerived({ kind: "fixed", pos: 4, ma: 3250 }), ((4 << 28) | (3 << 24) | (325 << 10) | 325) >>> 0);
   assert.equal(R.rdoDerived({ kind: "pps", pos: 6, mv: 21000, ma: 3000 }), ((6 << 28) | (3 << 24) | (1050 << 9) | 60) >>> 0);

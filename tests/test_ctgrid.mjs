@@ -21,7 +21,7 @@ import { S, baseus, REQ, NOOFFER, PDACTIVE } from "./support/ctfixture.mjs";
 // One grid line as text: "label: 5V/3A:pass 9V/3A:pass", a rule above the line is "--".
 function fmt(rows) {
   return rows.map((r) => (r.section ? "-- " : "") + (r.label || "") + ": " +
-    r.cells.map((c) => c.label + (c.current ? "/" + c.current : "") + ":" + c.verdict).join(" "));
+    r.cells.map((c) => (c.kind ? c.kind.toUpperCase() + " " : "") + c.label + (c.current ? "/" + c.current : "") + ":" + c.verdict).join(" "));
 }
 const lines = (steps, opts) => fmt(CtGrid.layout(steps, opts));
 
@@ -168,7 +168,7 @@ test("a step-walk miss or a transition flag turns the range chip amber and says 
   const pdo = 3248763456;
   const level = (mv, extra) => S("pps", mv, "pass", { pos: 7, pdo, ...extra });
   const clean = [level(5000), level(21000)];
-  const chip = (steps) => CtGrid.layout(steps, { fold: false })[0].cells.find((c) => c.label.startsWith("PPS"));
+  const chip = (steps) => CtGrid.layout(steps, { fold: false })[0].cells.find((c) => c.kind === "pps");
   assert.equal(chip(clean).verdict, "pass");
   const walk = chip([...clean, level(11000, { reason: "step resolution", detail: 98 })]);
   assert.equal(walk.verdict, "partial");
@@ -243,7 +243,7 @@ test("a long label takes a wider cell, so fewer fit on a line (the device's widt
   const blk = CtGrid.layout(s, { fold: false });
   assert.equal(blk.length, 3);
   assert.deepEqual(blk.map((l) => l.label), ["PD", "", ""]);
-  assert.ok(blk.every((l) => l.cells.length === 1 && l.cells[0].label.startsWith("PPS ")));
+  assert.ok(blk.every((l) => l.cells.length === 1 && l.cells[0].kind === "pps" && l.kind === "pps" && /^[\d.]+-[\d.]+V$/.test(l.cells[0].label)), "every range line wears the badge, the chip reads the range");
   const many = [3, 4, 5, 6].map((v) => S("scp", v * 1000, "pass", { ma: 2250 }));
   // "4.5V" style labels stay narrow: the width rule only bites past 5 characters
   assert.equal(CtGrid.layout(many, { fold: false }).length, 1);
@@ -272,7 +272,7 @@ test("revision rows are no grid rows", () => {
 
 test("a row's tooltip says why: the skip reason or the measured voltage", () => {
   const rows = CtGrid.layout(baseus(), { fold: false });
-  const pps = rows.find((r) => r.cells[0].label === "PPS 5-11V");
+  const pps = rows.find((r) => r.kind === "pps" && r.cells[0].label === "5-11V");
   assert.match(pps.cells[0].title, /PPS 5-11V 5A/);
 });
 
@@ -292,10 +292,10 @@ test("an EPR source: levels that ran stay volt chips, a skipped EPR level or AVS
   assert.match(CtGrid.layout(s, { fold: true })[1].cells[0].title, /^AVS 15-28V 5A: pass/);
   // the offer-kind badges: the PD block label and the range chip's kind word (an EPR AVS reads AVS)
   const lay = CtGrid.layout(s, { fold: true });
-  assert.deepEqual([lay[0].kind, lay[1].cells[0].kind], ["pd", "avs"]);
+  assert.deepEqual([lay[0].kind, lay[1].kind, lay[1].cells[0].kind], ["pd", "avs", "avs"]);
   const html = K2Kit.resultGridHtml(lay);
   assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pd">PD<\/b><\/div>/);
-  assert.match(html, /<span class="k-vl"><span class="k-kt"><b class="k-kb k-kb-avs">AVS<\/b> 15-28V<\/span><\/span>/);
+  assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-avs">AVS<\/b><\/div><div class="k-rg-cells"[^>]*><div [^>]*><span class="k-vl">15-28V<\/span>/, "the strip names the kind, the chip reads the range");
   assert.match(html, /aria-label="AVS 15-28V pass"/, "the word stays in the accessible name");
 });
 

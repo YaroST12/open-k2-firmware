@@ -47,10 +47,10 @@ var K2Kit = (function () {
   // One cell. The label is the volts (struck when skipped); the current belongs to the bracket row, not the cell.
   function verdictCellHtml(c, style) {
     var v = verdictOf(c), speak = v === "none" ? "" : " " + v;
-    return '<div class="k-vc k-' + v + (c.live ? " k-vc-live" : "") + (c.dim ? " k-vc-dim" : "") + '" role="img" aria-label="' + esc(c.label + speak + (c.live ? " live contract" : "")) + '"' +
+    return '<div class="k-vc k-' + v + (c.live ? " k-vc-live" : "") + (c.dim ? " k-vc-dim" : "") + '" role="img" aria-label="' + esc((c.kind && KINDS[c.kind] && c.label.indexOf(KINDS[c.kind]) !== 0 ? KINDS[c.kind] + " " : "") + c.label + speak + (c.live ? " live contract" : "")) + '"' +
       (c.steps && c.steps.length ? ' data-steps="' + esc(c.steps.join(",")) + '"' : "") +
       (c.title ? ' title="' + esc(c.title) + '"' : "") + (style ? ' style="' + style + '"' : "") + ">" +
-      '<span class="k-vl">' + (c.kind ? kindTextHtml(c.label) : esc(c.label)) + "</span>" + (v === "running" || c.live ? '<i class="k-dot"></i>' : "") + "</div>";
+      '<span class="k-vl">' + esc(c.label) + "</span>" + (v === "running" || c.live ? '<i class="k-dot"></i>' : "") + "</div>";
   }
   // One bracket per run of consecutive cells with the same non-empty current: [{from, to, text}] (cell indexes).
   function bracketRuns(cells) {
@@ -150,7 +150,7 @@ var K2Kit = (function () {
     return pdos.map(function (p, i) {
       var prog = p.type === "pps" || p.type === "avs", fixed = p.type === "fixed";
       var top = Math.min(p.max_mv, CEILING_MV), row = {
-        id: String(i + 1), label: String(i + 1), kind: pdoKind(p), type: p.type, adjustable: prog, disabled: false, note: "", top_mv: top,
+        id: String(i + 1), label: String(i + 1), kind: pdoKind(Object.assign({ pos: i + 1 }, p)), type: p.type, adjustable: prog, disabled: false, note: "", top_mv: top,
         min_mv: p.min_mv, max_mv: p.max_mv, max_ma: p.max_ma,
         value: (p.min_mv === p.max_mv ? fmtV(p.max_mv) : fmtV(p.min_mv) + "-" + fmtV(p.max_mv)) + " V " + fmtA(p.max_ma) + " A"
       };
@@ -593,8 +593,9 @@ var K2Kit = (function () {
   function secHtml(left, right, inner, cls) {
     return '<section class="k-sec' + (cls ? " " + esc(cls) : "") + '">' + sectionHeadHtml(left, right) + inner + "</section>";
   }
-  function idBlockHtml(name, sub) {
-    return '<div class="k-idb"><div class="k-id1">' + esc(name) + '</div><div class="k-id2">' + esc(sub || "") + "</div></div>";
+  // sub: text; subHtml (optional) replaces it with kit markup (kind badges).
+  function idBlockHtml(name, sub, subHtml) {
+    return '<div class="k-idb"><div class="k-id1">' + esc(name) + '</div><div class="k-id2">' + (subHtml !== undefined ? subHtml : esc(sub || "")) + "</div></div>";
   }
   // cells: [{tag, value, html?, k?}]: a dim tag over a one-line value (Home info boxes, the Lines D+/D-/CC1/CC2 cells)
   function cellsHtml(cells) {
@@ -703,7 +704,7 @@ var K2Kit = (function () {
     var t = String(p && p.type || "").toLowerCase();
     if (t === "pps") return "pps";
     if (/avs$/.test(t)) return "avs";
-    if (/fixed$/.test(t) || t === "epr") return isEprPdo(p) || /^epr/.test(t) ? "epr" : "pd";
+    if (/fixed$/.test(t) || t === "epr") return isEprPdo(p) || /^epr/.test(t) || p.pos >= 8 ? "epr" : "pd";   // EPR: above 20 V or position 8+
     return "";
   }
   // A kind word ("PD", "SPR AVS", "EPR AVS", "PPS", "EPR", "SPR", "Fixed") to its kind; "" for any other word.
@@ -740,7 +741,7 @@ var K2Kit = (function () {
   function capsHtml(pdos) { var t = capsText(pdos); return t ? t.split(", ").map(function (w, i) { return i ? kindBadgeHtml(kindOfWord(w)) : esc(w); }).join(" ") : null; }
   // The offers list; pos (1-based) is the contract's PDO, the solid square.
   function offerRows(pdos, pos) {
-    return (pdos || []).map(function (p, i) { var k = pdoKind(p); return { label: k ? pdoBody(p) : pdoLabel(p), kind: k, tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
+    return (pdos || []).map(function (p, i) { var k = pdoKind(p.pos ? p : Object.assign({ pos: i + 1 }, p)); return { label: k ? pdoBody(p) : pdoLabel(p), kind: k, tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
   }
   // The Charger tab's offer groups as the K2 lays them (include/k2/ui/offer_rows.hpp): SPR, EPR, PPS, AVS, in that order, a fixed
   // PDO is EPR from position 8 (or above 20 V), an empty group reads a dim "none" (EPR: o.eprWord, why the EPR list was not
