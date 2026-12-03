@@ -1596,6 +1596,24 @@ void test_reread_end_drops_the_contract_and_rd_after_the_linger() {
     end_start_test();
 }
 
+// HW 2026-12-03 (Baseus 140W, Reset & re-read after a spoofed attach): the survey's wire run on a woken attach was stopped
+// (a source Soft_Reset made the link busy) and the abort ended the re-read's linger at once: the attach was released and the
+// page went dark (LAST). The survey never made that attach: stopping its questions must not release it.
+void test_survey_wire_abort_keeps_the_woken_attach() {
+    reread_attach_to_ready();
+    for (int i = 0; i < 400 && fusb302::reread_status().state == pd::RereadState::Running; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    for (int i = 0; i < 10; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::survey_wire_start(pd::kRereadIdentity), true);
+    g_ms += 5; fusb302::service();
+    fusb302::survey_wire_abort();
+    CHECK_EQ(int(fusb302::reread_status().state), int(pd::RereadState::Aborted));
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // 2 s
+    CHECK_EQ(usb_has("[REREAD] attach released"), false);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    end_start_test();
+}
+
 // `pd-reread --abort` must give the Rd and the contract back from every step (k2/hwfix-1111; hardware 2026-11-11 said it
 // did not always). Three places an abort can land: the attach still waiting for a source that never shows, the attach with
 // its Request on the wire and no Accept yet, and a finished run inside its linger (the contract stays readable for 30 s,
@@ -6610,6 +6628,7 @@ int main() {
     test_legacy_only_is_pd_silent();
     test_reread_abort_drops_the_contract_and_rd();
     test_reread_end_drops_the_contract_and_rd_after_the_linger();
+    test_survey_wire_abort_keeps_the_woken_attach();
     test_reread_abort_while_waiting_for_a_source_releases_rd();
     test_reread_abort_with_the_request_in_flight_releases_rd();
     test_reread_abort_inside_the_linger_releases_at_once();

@@ -407,6 +407,23 @@ void test_auto_aborts_at_once_when_the_link_stops_being_ours() {
     CHECK_EQ(int(drive(a, owned(1), now, 20000)), int(AutoAct::None));
 }
 
+// HW 2026-12-03: the source Soft_Resets mid-read (the sink renegotiates on the same attach). That is no load and no tool: the
+// running read waits for the new contract (Survey::poll sends only on Ready) instead of stopping.
+void test_auto_rides_out_a_source_renegotiation() {
+    AutoRead a;
+    std::uint32_t now = kT0;
+    CHECK_EQ(int(drive(a, owned(1), now, 3000)), int(AutoAct::Start));
+    AutoIn run = owned(1, true);
+    run.contract = false;            // Soft_Reset: the sink is requesting again
+    run.block = SvWhy::ChargerTest;  // the link gate reads the negotiation as busy
+    run.negotiating = true;
+    CHECK_EQ(int(drive(a, run, now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(a, owned(1, true), now, 500)), int(AutoAct::None));   // Ready again: still the same read
+    run = owned(1, true);
+    run.block = SvWhy::Inline;       // a real load still stops it
+    CHECK_EQ(int(a.step(run, now)), int(AutoAct::Abort));
+}
+
 void test_auto_abort_keeps_answers_and_blocks_the_rest_inline() {
     Survey s;
     SvCtx c = kOpen;
@@ -587,6 +604,7 @@ int main() {
     test_auto_never_runs_without_a_contract_of_our_own();
     test_auto_never_runs_inline_or_beside_a_tool();
     test_auto_aborts_at_once_when_the_link_stops_being_ours();
+    test_auto_rides_out_a_source_renegotiation();
     test_auto_abort_keeps_answers_and_blocks_the_rest_inline();
     test_auto_plan_asks_only_what_the_source_can_answer();
     test_auto_runs_again_on_a_reattach();

@@ -131,6 +131,7 @@ raclass::PullDown g_pull_down{};
 VbusFn g_vbus_source = nullptr;
 bool g_probe_log_pending;
 bool g_reread_log_pending;
+bool g_reread_wire = false;
 bool g_reread_owns_rd = false;
 bool g_reread_made_contract = false;
 bool g_run_left_contract = false;   // pd::run_left_hold: the 5 V contract on the link is a finished run's leftover
