@@ -1783,15 +1783,6 @@ void ChargerTestPage::build_results() {
 }
 // The best passing mode per protocol family as one line. Families are dropped from the end (lowest watts first) when the
 // strip is full. Empty when nothing passed.
-static pd_version::Version run_version(const ct::Evidence& e) {
-    pd_version::Inputs in;
-    in.wire_rev = e.wire_rev;
-    in.rmdo = e.reported.valid; in.rmdo_major = e.reported.rev_major; in.rmdo_minor = e.reported.rev_minor;
-    in.pps = (e.flags & ct::PpsOffer) != 0;
-    in.epr = (e.flags & ct::EprTable) != 0;
-    in.spr_avs = (e.flags & ct::SprAvsOffer) != 0;
-    return pd_version::derive(in);
-}
 // The PD version leads the line ("PD3.0  PPS 11V 5A  Mi 55W", two spaces: the font has no middle dot); the trailing items go first
 // when it is full, never the version (pd_version::headline).
 __attribute__((noinline)) void ChargerTestPage::compose_best() {
@@ -1805,7 +1796,7 @@ __attribute__((noinline)) void ChargerTestPage::compose_best() {
     if (best_none_) { items[0] = strpack::unpack(K2_PSV("No passing mode"), none); }
     static_assert(pd_version::kMaxLabel + 2 + 15 <= kBestChars, "the version and \"No passing mode\" fit one line");
     char line[40];
-    pd_version::headline(line, sizeof line, pd_version::label(run_version(s_.runner_.evidence())).view(), items.data(),
+    pd_version::headline(line, sizeof line, pd_version::label(ct::run_version(s_.runner_.evidence())).view(), items.data(),
                          best_none_ ? 1 : n, size_t(kBestChars));
     best_.put(line);
 }

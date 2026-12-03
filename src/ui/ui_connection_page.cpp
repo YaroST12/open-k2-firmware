@@ -1843,7 +1843,7 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     pd_version::Inputs in;
     in.wire_rev = caps.spec_rev;
     if (rev.valid) { in.rmdo = true; in.rmdo_major = rev.rev_major; in.rmdo_minor = rev.rev_minor; }
-    in.epr = caps.epr || p.size() > 7;
+    in.epr = pd_version::epr_list_seen(caps.epr, p.size());
     for (std::size_t i = 0; i < p.size(); ++i) {
         if (p[i].type == pd::PdoType::Pps) in.pps = true;
         else if (p[i].type == pd::PdoType::Avs) {
@@ -1856,6 +1856,23 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     pd_version::Text t;   // a bare rev-2 header proves no minor: the wire name ("PD3.x"), as the other views
     for (const char *s = pd::wire_revision_name(2); *s; s++) t.s[t.len++] = *s;
     return t;
+}
+
+// The one headline-watts rule of the Charger slice and the Charger page header, live or LAST: held at 3 A for the cable, the best SPR
+// offer (the EPR list is out of reach, HW 2026-12-03: 28V 5A listed, 63W real); else the rating when the extended caps were read;
+// else the best offer with the EPR list merged in.
+uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limited) {
+    const pd::SourceCaps &caps = *d.caps;
+    const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
+    uint32_t mw = 0;
+    if (limited) {
+        for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) mw = std::max(mw, offers::pdo_mw(caps.pdos[i]));
+    } else if (ce.valid && (ce.epr_pdp_w || ce.pdp_w)) {
+        mw = offers::hero_w(true, ce.pdp_w, ce.epr_pdp_w, 0) * 1000u;
+    }
+    if (mw == 0)
+        for (const pd::Pdo &o : p) mw = std::max(mw, offers::pdo_mw(o));
+    return mw ? mw : d.r->src_max_mw;
 }
 
 [[gnu::noinline]] void place_ident(Ident &id, conn::Tab tab, const TabData &d) {
@@ -1871,13 +1888,15 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
             return;
         }
         const pd::SourceCaps &caps = *d.caps;
-        const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-        const bool lim = rdintent::link_cable_limited(caps, claim_w());   // held at 3 A: the best real offer, not the rating
-        id.head.put_u32(offers::hero_w(ce.valid && !lim, ce.pdp_w, ce.epr_pdp_w, r.src_max_mw)).put_char('W');
-        {
+        {   // the slice's rules: one hero and one version label on both views
             std::array<pd::Pdo, pd::kMaxPdos> all{};
-            const pd_version::Text vtxt = charger_pd_label(caps, link_offers(caps, r.rows, all), fusb302::ext().revision);
-            if (vtxt.len) id.add(vtxt.view(), Ident::Plain);   // the slice's rule: one label on both views
+            const std::span<const pd::Pdo> p = link_offers(caps, r.rows, all);
+            const bool lim = !d.in_use && !d.stale_charger && rdintent::link_cable_limited(caps, claim_w());
+            char hw[12];
+            readout::short_watts(hw, charger_hero_mw(d, p, lim));
+            id.head.put(hw);
+            const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
+            if (vtxt.len) id.add(vtxt.view(), Ident::Plain);
         }
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Offer);   // the charger's kinds: filled in the kind colours
@@ -2166,28 +2185,14 @@ Stack::Mark live_mark(const TabData &d) {
     if (limited) s.add(K2_P("CABLE 3A"), Ident::Warn);
     const bool throttled = held::offer_throttled() && !d.stale_charger;
     if (throttled) s.add("PEAK", Ident::Ok);
-    uint32_t best_mw = 0, max_ma = 0;
-    for (const pd::Pdo &o : p) {
-        best_mw = std::max(best_mw, offers::pdo_mw(o));
-        max_ma = std::max<uint32_t>(max_ma, o.max_ma);
-    }
-    if (best_mw == 0) best_mw = r.src_max_mw;
+    uint32_t max_ma = 0;
+    for (const pd::Pdo &o : p) max_ma = std::max<uint32_t>(max_ma, o.max_ma);
     if (held::offer_source() == pd::OfferSource::Sniffed && f.inline_sink && max_ma > 0 && max_ma <= 3000u) s.add("3A?", Ident::Warn);
     else {
         const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
         if (vtxt.len) s.add(vtxt.view(), Ident::Plain);
     }
-    const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-    const uint32_t hw = offers::hero_w(ce.valid, ce.pdp_w, ce.epr_pdp_w, best_mw);
-    if (!limited && ce.valid && (ce.epr_pdp_w || ce.pdp_w)) {
-        s.hero.put_u32(hw).put_char('W');
-    } else if (limited) {   // the best real offer: the EPR list is out of reach on this cable (HW 2026-12-03: 28V 5A listed, 63W real)
-        uint32_t spr_mw = 0;
-        for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) spr_mw = std::max(spr_mw, offers::pdo_mw(caps.pdos[i]));
-        put_hero_w(s, spr_mw ? spr_mw : best_mw);
-    } else {
-        put_hero_w(s, best_mw);
-    }
+    put_hero_w(s, charger_hero_mw(d, p, limited));
     put_now(s, d);
     const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
     s.foot.put_u32(static_cast<uint32_t>(n_offers)).put(n_offers == 1 ? K2_P(" offer") : K2_P(" offers"));

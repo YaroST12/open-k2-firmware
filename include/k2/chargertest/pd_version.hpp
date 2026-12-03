@@ -37,6 +37,10 @@ namespace detail {
 constexpr unsigned code(unsigned major, unsigned minor) { return major * 16 + (minor & 0xF); }
 }
 
+// The one PD3.1 proof of the Link slice, the Charger page header and the charger test: the EPR list was seen, as EPR caps or as
+// an offer at an EPR position (8 on: the informational list read in SPR mode).
+constexpr bool epr_list_seen(bool epr_caps, size_t n_offers) { return epr_caps || n_offers > 7; }
+
 constexpr Version derive(const Inputs& in) {
     unsigned proof = 0;
     Basis basis = Basis::None;

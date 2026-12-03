@@ -5,6 +5,7 @@
 #include <array>
 #include <span>
 #include "k2/chargertest/mi_unlock.hpp"
+#include "k2/chargertest/pd_version.hpp"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
 #include "k2/core/bss_zero.hpp"
@@ -540,7 +541,18 @@ struct Evidence {
     // after word and slot. Not journaled; the card carries it in its extension block (report_card_deep.hpp).
     uint8_t mi_chain = 0, mi_n = 0;
     std::array<mi_unlock::Mode, mi_unlock::kMaxModes> mi{};
+    bool epr_list = false;   // the EPR list was heard (EPR caps or the informational list): PD3.1 in the headline; not journaled
 };
+// The Results headline's PD version from what the run saw (the charger page's rule: pd_version::derive over the same proofs).
+inline pd_version::Version run_version(const Evidence& e) {
+    pd_version::Inputs in;
+    in.wire_rev = e.wire_rev;
+    in.rmdo = e.reported.valid; in.rmdo_major = e.reported.rev_major; in.rmdo_minor = e.reported.rev_minor;
+    in.pps = (e.flags & PpsOffer) != 0;
+    in.epr = (e.flags & EprTable) != 0 || e.epr_list;
+    in.spr_avs = (e.flags & SprAvsOffer) != 0;
+    return pd_version::derive(in);
+}
 struct Summary {
     uint8_t total = 0, runnable = 0, skipped = 0;
     uint16_t max_mv = 0;

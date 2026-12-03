@@ -1033,6 +1033,7 @@ bool Runner::ask_info(const Input& in) {
 void Runner::epr_info_rows(const pd::SourceCaps& caps, const Input& in) {
     if (info_ != 3 || !info_ready(in) || !epr_capable_caps(caps)) return;
     info_rows_ = true;
+    evidence_.epr_list = pd_version::epr_list_seen(in.epr_info->epr, in.epr_info->num_pdos);
     replan_pd(caps, in, false);
 }
 // An EPR row of an SPR list whose PDO 1 carries the EPR bit is skipped NoOffer by the plan only as a placeholder: the entry (or the
@@ -1063,6 +1064,7 @@ void Runner::caps_evidence(const pd::SourceCaps& caps) {
     evidence_.raw_header = caps.raw_header; evidence_.num_pdos = caps.valid ? caps.num_pdos : 0;
     evidence_.flags &= static_cast<uint8_t>(~(PpsOffer | EprTable | SprAvsOffer | EprCapable | PartialEpr));
     evidence_.flags |= (caps.epr ? EprTable : 0) | (caps.epr_partial ? PartialEpr : 0);
+    if (caps.valid && pd_version::epr_list_seen(caps.epr, caps.num_pdos)) evidence_.epr_list = true;
     for (size_t n = 0; caps.valid && n < std::min<size_t>(caps.num_pdos, caps.pdos.size()); ++n) {
         const auto& p = caps.pdos[n];
         if (n < 7 && p.type == pd::PdoType::Pps) evidence_.flags |= PpsOffer;
