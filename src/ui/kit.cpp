@@ -528,7 +528,7 @@ static_assert(int(StackRow::Epr) == int(OfferKind::Epr) && int(StackRow::Pd) == 
 namespace {
 constexpr const char *kKindWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
 }
-void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground) {
+[[gnu::noinline]] void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground) {
     badge_box(s, x, y, unsigned(k), kKindWord[unsigned(k) < 5 ? unsigned(k) : 0], dim, ground);
 }
 OfferKind kind_of_word(std::string_view word) {

@@ -1000,6 +1000,7 @@ void HomePage::paint_info(const Frame &f) {
 
     // Row 1 (y201): graph window length (regular font_16 at x=4) + compact link/protocol summary at x=52 + elapsed + PC-link icon.
     hm::ProtoText pt;
+    kit::OfferKind pkind = kit::OfferKind::None;   // a PD kind is the kit's kind badge, in the compositor's items
     StrBuf<12> lim;   // "LIM 27W" pill after the protocol, when a PD limit is armed
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
@@ -1013,9 +1014,9 @@ void HomePage::paint_info(const Frame &f) {
                            f.proto.kind == hm::ProtoKind::Pps || f.proto.kind == hm::ProtoKind::Avs;
         if (is_pd) {
             pt.value.clear();
-            pt.value.put(pt.tag.view());
+            pkind = kit::kind_of_word(pt.tag.view());
             const uint8_t cc = fusb302::active_cc();
-            if (cc == 1 || cc == 2) pt.value.put(" CC").put_char(static_cast<char>('0' + cc));
+            if (cc == 1 || cc == 2) pt.value.put("CC").put_char(static_cast<char>('0' + cc));
             if (live) {   // the armed PD limit: the amber pill Link shows too (the K2 is altering the offer)
                 const pd::LimStatus &ls = fusb302::limit_status();
                 if (ls.state != pd::LimState::Off) put_lim_chip(lim, ls.cfg);
@@ -1046,7 +1047,7 @@ void HomePage::paint_info(const Frame &f) {
     // The K2's role in words, dim lower case (a 3-letter code in caps read like a cut "PASS"): sink, or passive inline.
     const std::string_view role = m == hm::Mode::NoMeter ? "" : fusb302::self_powered() ? "sink" : "inline";   // k2-plain: string_view measured
 
-    hm::Item it[13];
+    hm::Item it[13];   // the most: rule, window, kind badge (2), value, LIM chip (2), elapsed, link, diag fill, tag, value, role
     int n = 0;
     int zone_start[4];
     auto add = [&](const hm::Item &item) {
@@ -1057,10 +1058,17 @@ void HomePage::paint_info(const Frame &f) {
     zone_start[0] = n;
     // Regular font_16 window length at x=4, aligned with Diag below.
     if (m != hm::Mode::NoMeter) add(hm::text(kSmall, hm::kInfoTagX, kRowTop[0], trend::label(window_), kDim));
-    add(hm::text(kSmall, m == hm::Mode::NoMeter ? hm::kInfoTagX : hm::kInfoValX, kRowTop[0], pt.value.view(), vcol));
+    int16_t val_x = m == hm::Mode::NoMeter ? hm::kInfoTagX : hm::kInfoValX;
+    if (pkind != kit::OfferKind::None) {   // grey on a stale screen
+        const int16_t by = static_cast<int16_t>(kRowTop[0] + (kSmall.height - kit::kBadgeH) / 2);
+        add(hm::fill(val_x, by, kit::kBadgeW, kit::kBadgeH, stale ? kInk2 : kit::kKindFill[static_cast<int>(pkind)]));
+        add(hm::badge_text(kLabelFont, val_x, by, kit::kBadgeW, kit::kBadgeH, pt.tag.view(), kOnChip));
+        val_x = static_cast<int16_t>(val_x + kit::kBadgeW + kit::kBadgeGap);
+    }
+    add(hm::text(kSmall, val_x, kRowTop[0], pt.value.view(), vcol));
     const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;
     const int16_t el_x = static_cast<int16_t>(kElX + pad * kSmall.adv);
-    int val_end = hm::kInfoValX + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx);
+    int val_end = val_x + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx);
     if (!lim.view().empty()) {   // the kit chip's look (font 12, 4 px pad, kChipH) in the compositor's items
         const int16_t bx = static_cast<int16_t>(val_end + 6);
         const int16_t bw = static_cast<int16_t>(badge_text_bounds(kLabelFont, lim.view()).w + 8);

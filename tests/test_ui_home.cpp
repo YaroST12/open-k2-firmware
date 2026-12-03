@@ -7,6 +7,7 @@
 #include "ui_stubs.h"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
+#include "k2/ui/kit.hpp"
 #include "k2/pd/pd_source.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -362,6 +363,7 @@ static void test_protocol_states() {
         dump("2c", "pps");
         CHECK_TRUE(ink_logical(ui, 0, 0, 4, kHeroH, kWatt) == 4 * kHeroH);
         CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kText) > 8);        // protocol row
+        CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[2]) > kit::kBadgeW * kit::kBadgeH / 2);   // the PPS kind badge
         CHECK_TRUE(ink_logical(ui, 10, 63, 205, 3, kWatt) > 0);         // 33 W bar (the APDO's 11 V x 3 A)
         CHECK_TRUE(ink_logical(ui, 118, 119, 100, 3, kAmp) > 0);        // 3 A limit bar
     }
@@ -375,6 +377,7 @@ static void test_protocol_states() {
         CHECK_TRUE(ink_logical(ui, 0, 0, 4, kHeroH, kWatt) == 4 * kHeroH);
         CHECK_TRUE(ink_logical(ui, kHeroDigits[0], kHeroDigits[1], kHeroDigits[2], kHeroDigits[3], kWatt) > 60);
         CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kText) > 8);        // "QC2 9V"-style row
+        for (int k = 1; k < 5; k++) CHECK_EQ(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[k]), 0);   // not a PD kind: text, no badge
         CHECK_EQ(ink_logical(ui, 10, 68, 205, 3, kWatt), 0);            // no current rating: no W bar
         CHECK_EQ(ink_logical(ui, 0, 0, 224, 240, kError), 0);           // no limit known: no alarm
     }
@@ -598,6 +601,8 @@ static void test_stale_home() {
     run(ui, 20);
     dump("2c", "stale");
     CHECK_TRUE(ink_logical(ui, 150, 1, 70, 17, kStale) > 100);          // the LAST pill fill
+    CHECK_EQ(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[1]), 0);   // the PD badge is grey too
+    CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kInk2) > kit::kBadgeW * kit::kBadgeH / 2);
     CHECK_EQ(ink_logical(ui, 0, 0, 4, kHeroH, kStale), 4 * kHeroH);
     for (uint16_t c : {kVolt, kAmp, kWatt, kEnergy, kCharge})            // grey everywhere above the session rule
         CHECK_EQ(ink_logical(ui, 0, 0, 224, 194, c), 0);
