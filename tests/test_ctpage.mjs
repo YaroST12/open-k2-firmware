@@ -109,6 +109,14 @@ test("Cancel stops the run through the K2 and the page lands on a stopped result
   await page.until(`__fake.run.id > ${before} && !${$("ctr-cancel")}.hidden && __fake.rowReads.length >= ${PLAN.length}`, 10000, "second run live");
   await page.eval(`document.querySelector('#ctr-grid .k-vc[data-steps]').click()`);
   assert.equal(await page.eval(`!document.getElementById('rd-curves').hidden`), true, "clicking a grid chip opens the single graph inspector");
+  // the grid is redrawn on every step: the mark comes back, and a click on the picked chip still closes it
+  await page.eval("__fake.advance(1)");
+  await page.until(`document.querySelectorAll('#ctr-grid .k-vc-sel').length === 1 && !document.getElementById('rd-curves').hidden`, 6000, "the mark after a redraw");
+  await page.eval(`document.querySelector('#ctr-grid .k-vc-sel').click()`);
+  assert.equal(await page.eval(`document.getElementById('rd-curves').hidden`), true, "the picked chip closes the inspector");
+  assert.equal(await page.eval(`document.querySelectorAll('#ctr-grid .k-vc-sel').length`), 0);
+  await page.eval(`document.querySelector('#ctr-grid .k-vc[data-steps]').click()`);
+  assert.equal(await page.eval(`!document.getElementById('rd-curves').hidden`), true, "open again");
   await page.eval(`document.querySelector('#rd-curves [data-curve-close]').click()`);
   assert.equal(await page.eval(`document.getElementById('rd-curves').hidden`), true, "Close hides the graph inspector");
   await page.eval("__fake.advance(3)");
@@ -127,7 +135,8 @@ test("Cancel stops the run through the K2 and the page lands on a stopped result
 
 test("Depth and Presets: PD only selects PD units, Deep updates test_level, and Start confirms both", { skip }, async () => {
   await page.eval(`${$("ctr-again")}.click()`);
-  await page.eval(`document.querySelector('#ctr-presets [data-seg="ctpreset:pd"]').click()`);
+  assert.equal(await page.eval("document.getElementById('ctr-presets')"), null, "one control for the preset");
+  await page.eval(`(function () { var s = ${$("ctr-tests")}; s.value = "pd"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   const checked = await page.eval(`Array.from(${$("ctr-units")}.querySelectorAll("input:checked")).map(x => x.value)`);
   assert.deepEqual(checked, ["pd", "pd-low"]);
   assert.equal(await page.eval(`${$("ctr-tests")}.value`), "pd");

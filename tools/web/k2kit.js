@@ -46,10 +46,10 @@ var K2Kit = (function () {
   // One cell. The label is the volts (struck when skipped); the current belongs to the bracket row, not the cell.
   function verdictCellHtml(c, style) {
     var v = verdictOf(c), speak = v === "none" ? "" : " " + v;
-    return '<div class="k-vc k-' + v + '" role="img" aria-label="' + esc(c.label + speak) + '"' +
+    return '<div class="k-vc k-' + v + (c.live ? " k-vc-live" : "") + (c.dim ? " k-vc-dim" : "") + '" role="img" aria-label="' + esc(c.label + speak + (c.live ? " live contract" : "")) + '"' +
       (c.steps && c.steps.length ? ' data-steps="' + esc(c.steps.join(",")) + '"' : "") +
       (c.title ? ' title="' + esc(c.title) + '"' : "") + (style ? ' style="' + style + '"' : "") + ">" +
-      '<span class="k-vl">' + esc(c.label) + "</span>" + (v === "running" ? '<i class="k-dot"></i>' : "") + "</div>";
+      '<span class="k-vl">' + esc(c.label) + "</span>" + (v === "running" || c.live ? '<i class="k-dot"></i>' : "") + "</div>";
   }
   // One bracket per run of consecutive cells with the same non-empty current: [{from, to, text}] (cell indexes).
   function bracketRuns(cells) {
@@ -680,7 +680,8 @@ var K2Kit = (function () {
 
   // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
   function lvl(milli) { return (milli / 1000).toFixed(2).replace(/\.?0+$/, ""); }   // "20", "3.3", "9.25" (the device's fmt_level)
-  function isEprPdo(p) { return !!(p && p.type !== "pps" && p.max_mv > 20000); }
+  // The one EPR test of the web (the report and the QR decoders call it too): above 20 V and not a PPS range; the type in any case.
+  function isEprPdo(p) { return !!(p && String(p.type).toLowerCase() !== "pps" && p.max_mv > 20000); }
   function pdoLabel(p) {
     var epr = isEprPdo(p);
     if (p.type === "fixed") return (epr ? "EPR Fixed " : "Fixed ") + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
@@ -691,27 +692,34 @@ var K2Kit = (function () {
   function pdoWatts(p) { return Math.round((p.max_mw || p.max_mv * p.max_ma / 1000) / 1000) + "W"; }
   // The offers list; pos (1-based) is the contract's PDO, the solid square.
   function offerRows(pdos, pos) {
-    return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === i + 1 ? "solid" : "" }; });
+    return (pdos || []).map(function (p, i) { return { label: pdoLabel(p), tail: pdoWatts(p), mark: pos === (p.pos || i + 1) ? "solid" : "" }; });
   }
-  function offerGridLines(pdos, pos) {
-    var kinds = [["fixed", "PD", 5], ["pps", "PPS", 3], ["avs", "AVS", 3], ["variable", "Var", 3], ["battery", "Bat", 3]], out = [];
-    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: p.pos || (i + 1) }; });
-    kinds.forEach(function (k) {
-      var n = 0;
-      indexed.forEach(function (item) {
-        var p = item.p;
-        if (p.type !== k[0]) return;
-        if (n % k[2] === 0) out.push({ label: n ? "" : k[1], section: !n && out.length > 0, cells: [] });
-        var lab = p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
-        var cur = p.max_ma ? lvl(p.max_ma) + "A" : pdoWatts(p);
-        var active = pos === item.pos;
+  // The Charger tab's offer groups as the K2 lays them (include/k2/ui/offer_rows.hpp): SPR, EPR, PPS, AVS, in that order, a fixed
+  // PDO is EPR from position 8 (or above 20 V), an empty group reads a dim "none" (EPR: o.eprWord, why the EPR list was not
+  // read). The contract's PDO is marked live (outline and dot), never a verdict. Variable and battery PDOs have no group.
+  var EPR_POS = 8;
+  function offerGridLines(pdos, pos, o) {
+    var groups = [["SPR", 5], ["EPR", 5], ["PPS", 3], ["AVS", 3]], by = { SPR: [], EPR: [], PPS: [], AVS: [] }, out = [];
+    (pdos || []).forEach(function (p, i) {
+      var at = p.pos || i + 1;
+      var k = p.type === "fixed" ? (at >= EPR_POS || isEprPdo(p) ? "EPR" : "SPR") : p.type === "pps" ? "PPS" : p.type === "avs" ? "AVS" : "";
+      if (k) by[k].push({ p: p, pos: at });
+    });
+    groups.forEach(function (g) {
+      var list = by[g[0]];
+      if (!list.length) {
+        out.push({ label: g[0], section: out.length > 0, cells: [{ verdict: "none", dim: true, label: g[0] === "EPR" && o && o.eprWord ? o.eprWord : "none" }] });
+        return;
+      }
+      list.forEach(function (item, n) {
+        var p = item.p, live = pos === item.pos;
+        if (n % g[1] === 0) out.push({ label: n ? "" : g[0], section: !n && out.length > 0, cells: [] });
         out[out.length - 1].cells.push({
-          verdict: active ? "pass" : "none",
-          label: lab,
-          current: cur,
-          title: "PDO " + item.pos + ": " + pdoLabel(p) + " (" + pdoWatts(p) + ")" + (active ? " — active contract" : "")
+          verdict: "none", live: live,
+          label: p.type === "fixed" ? lvl(p.max_mv) + "V" : lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V",
+          current: p.max_ma ? lvl(p.max_ma) + "A" : pdoWatts(p),
+          title: "PDO " + item.pos + ": " + pdoLabel(p) + " (" + pdoWatts(p) + ")" + (live ? ", the contract" : "")
         });
-        n++;
       });
     });
     return out;

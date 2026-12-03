@@ -66,25 +66,53 @@ test("Twins: rename is one press, delete two, save as twin turns into a confirm 
   assert.deepEqual(await sent(), [{ call: "action", name: "twin-save", confirm: false }]);
   await press("twsave");
   await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 2', 8000, "the list re-read");
-  assert.equal((await sent())[1].call, "action");
-  assert.equal((await sent())[1].confirm, true);
+  assert.deepEqual((await sent())[1], { call: "action", name: "twin-save", confirm: true });
   assert.ok((await sent()).some((s) => s.call === "twinInlineStatus"), "polled inline status");
   assert.match(await foot(), /Saved as twin 2/);
 
+  // Busy: the page asks nothing of the device by itself; it reads why (an inline start without its confirm never starts)
   await clear();
-  await page.eval("__fake.twinSaveNeedsConfirm = false; __fake.twinSaveNeedsIdentify = true; __fake.twinInline = null");
+  await page.eval('__fake.twinSaveNeedsConfirm = false; __fake.twinSaveBusy = true; __fake.twinRefusal = "no device inline"; __fake.twinInline = null');
   await press("twsave");
-  await page.until('document.querySelectorAll("#tw-list .k-rl-row").length === 3', 8000, "standalone identify + save");
-  const calls = (await sent()).map((s) => s.call);
-  assert.ok(calls.includes("identifyRun"), "auto-identified standalone device");
-  assert.match(await foot(), /Identified device and saved as a twin/);
-
+  await page.until("/Nothing saved/.test(document.getElementById('k-foot').textContent)", 4000, "the refusal");
+  assert.deepEqual(await sent(), [{ call: "action", name: "twin-save", confirm: false }, { call: "twinInlineStart", confirm: false }]);
+  assert.match(await foot(), /no record of this device .*ASK DEVICE/);
   await clear();
-  await page.eval('__fake.twinSaveNeedsConfirm = true; __fake.twinInline = { fail: true, polls: [{ running: false, pending: false, done: true, phase: "done", step: "done", why: "charger resets when asked", match: "unknown", learn: { how: "nothing sniffed", store_err: "ok", seq: 0, existed: false, unchanged: false } }] }');
+  await page.eval('__fake.twinRefusal = "a test or trigger owns the ports"');
+  await press("twsave");
+  await page.until("/owns the ports/.test(document.getElementById('k-foot').textContent)", 4000, "the K2's reason");
+  assert.ok(!(await sent()).some((s) => s.call === "identifyRun"), "no Identify from SAVE AS TWIN");
+  assert.equal(await page.eval('document.querySelectorAll("#tw-list .k-rl-row").length'), 2, "nothing saved");
+  await page.eval("__fake.twinSaveBusy = false");
+
+  // a plain save under a confirm: an earlier run's finished status is not this save's result
+  await clear();
+  await page.eval('__fake.twinInline = { polls: [{ running: false, pending: false, done: true, phase: "done", step: "done", why: "charger resets when asked", match: "unknown", learn: { how: "nothing sniffed", store_err: "ok", seq: 0, existed: false, unchanged: false } }] }');
+  await page.eval("__fake.twinSaveNeedsConfirm = true");
+  await press("twsave");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
+  await press("twsave");
+  await page.until("/Saved as a twin/.test(document.getElementById('k-foot').textContent)", 5000, "saved, the stale status ignored");
+
+  // an interrogation that ran and learned nothing says why
+  await clear();
+  await page.eval('__fake.twinInline = { fail: true, polls: [{ running: true, pending: true, done: false, phase: "ask", step: "Get_Sink_Cap", why: "none", match: "unknown", learn: { how: "no identify", store_err: "ok", seq: 0, existed: false, unchanged: false } }, { running: false, pending: false, done: true, phase: "done", step: "done", why: "charger resets when asked", match: "unknown", learn: { how: "nothing sniffed", store_err: "ok", seq: 0, existed: false, unchanged: false } }] }');
   await press("twsave");
   await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "armed for fail test");
   await press("twsave");
   await page.until('/Charger resets when asked/.test(document.getElementById("k-foot").textContent)', 5000, "reported inline learn failure");
+
+  // one that never ends is aborted on the K2 at the time limit, and the hint goes
+  await clear();
+  await page.eval('__fake.twinInline = { fail: true, polls: [{ running: true, pending: true, done: false, phase: "ask", step: "Get_Sink_Cap", why: "none", match: "unknown", learn: { how: "no identify", store_err: "ok", seq: 0, existed: false, unchanged: false } }] }');
+  await press("twsave");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "armed for the time limit");
+  await press("twsave");
+  await page.until('/Asking device inline/.test(document.getElementById("tw-list").textContent)', 4000, "the hint while it runs");
+  await page.until("__fake.sent.some(function (s) { return s.call === 'twinInlineAbort'; })", 20000, "aborted at the limit");
+  await page.until("/Inline learn stopped/.test(document.getElementById('k-foot').textContent)", 4000, "the time limit said");
+  assert.doesNotMatch(await text("tw-list"), /Asking device inline/);
+  await page.eval("__fake.twinSaveNeedsConfirm = false; __fake.twinInline = null");
   assert.deepEqual([...await page.errors], []);
 });
 
@@ -130,17 +158,81 @@ test("Spoof: the asked / replied counters sit beside the state", { skip }, async
   assert.match(await text("saved"), /ARMED/);
 });
 
-test("Sink: Identify decodes sink_pdos into PD levels instead of raw integers", { skip }, async () => {
+test("Sink: Identify shows the sink PDO words as PD levels, a count for older firmware", { skip }, async () => {
   await go("sink");
+  await page.until("document.querySelector('#id-body [data-act=identify]')", 6000, "the Identify panel");
   await page.eval("document.querySelector('#id-body [data-act=identify]').click()");
   await page.until('/Interrogation/.test(document.getElementById("id-body").textContent)', 6000, "identify done");
   assert.match(await text("id-body"), /Sink PDOs\s*3/);
-  // Real K2 decodeIdentifyProgress returns sink_pdos as an array of 32-bit PDO words
-  await page.eval("window.__fake && (__fake.id_sink_pdos = [0x0001912C, 0x0002D12C])");
-  await page.eval("document.querySelector('#id-body [data-act=identify]').disabled = false");
-  await page.eval(`(function(){
-    var orig = window.__k2 && window.__k2.identifyRun;
-  })()`);
-  assert.match(await text("sink-acts"), /PD Trigger/);
-  assert.match(await text("sink-acts"), /FC Trigger/);
+  assert.equal(await page.eval('document.querySelectorAll("#id-body .k-rg .k-vc").length'), 0, "a bare count draws no grid");
+  // the firmware's reply: sink_pdos is the list of 32-bit PDO words (5 V 3 A, 9 V 3 A)
+  await page.eval("__fake.idSinkPdos = [0x0001912C, 0x0002D12C]");
+  await page.until("!document.querySelector('#id-body [data-act=identify]').disabled", 4000, "idle again");
+  await page.eval("document.querySelector('#id-body [data-act=identify]').click()");
+  await page.until('document.querySelectorAll("#id-body .k-rg .k-vc").length === 2', 6000, "the PD levels grid");
+  assert.match(await text("id-body"), /Sink PDOs\s*2/);
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#id-body .k-rg .k-vl")).map(function (e) { return e.textContent; })'), ["5V", "9V"]);
+  assert.doesNotMatch(await text("id-body"), /102700|184620/, "no raw PDO integers");
+  assert.match(await text("sink-info"), /2 sink PDOs/);
+});
+
+test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a sink alone again", { skip }, async () => {
+  const pressSink = () => page.eval("document.querySelector('#sink-acts .k-act[data-act=resetlink]').click()");
+  const inline = (on) => page.eval("(function () { var R = K2Proto.K2Remote.prototype, st = R.stateBase || (R.stateBase = R.state); R.state = async function () { var s = await st.call(this); s.link = Object.assign({}, s.link, { inline: " + on + " }); return s; }; })()");
+  await go("sink");
+  await inline(true);   // GET_STATE link flags bit 2: a sink is attached through the K2
+  await new Promise((r) => setTimeout(r, 1500));   // one state poll
+  await clear();
+  await pressSink();
+  await page.until("/Armed: reset the link/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a link reset");
+  await pressSink();
+  await page.until("__fake.sent.length >= 1", 4000, "inline");
+  assert.deepEqual((await sent())[0], { call: "linkReset", confirm: true });
+  await page.until("!document.querySelector('#sink-acts .k-act[data-act=resetlink]').disabled", 8000, "idle again");
+  assert.ok(!(await sent()).some((s) => s.call === "identifyRun"), "no Identify inline");
+  await inline(false);
+  await new Promise((r) => setTimeout(r, 1500));
+  await clear();
+  await pressSink();
+  await page.until("/Armed: re-interrogate the attached sink/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a re-read");
+  await pressSink();
+  await page.until("__fake.sent.length >= 1", 4000, "alone");
+  assert.deepEqual((await sent())[0], { call: "identifyRun", confirm: false });
+  await page.until("!document.querySelector('#sink-acts .k-act[data-act=resetlink]').disabled", 8000, "idle again");
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("K2: FS CHECK and FS SCRUB say what the K2 answered", { skip }, async () => {
+  await go("k2");
+  await page.until("document.querySelector('.k-act[data-act=fscheck]')", 8000, "the FS actions");
+  await clear();
+  await press("fscheck");
+  await page.until("/FS ok/.test(document.getElementById('k-foot').textContent)", 4000, "check");
+  assert.match(await foot(), /131\/146 blocks\. Cards 3 files, 24 records, 0 bad\. Cables 1 files, 2 records, 0 bad/);
+  await press("fsscrub");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "scrub arms");
+  assert.deepEqual(await sent(), [{ call: "fsCheck" }]);
+  await press("fsscrub");
+  await page.until("/FS scrubbed/.test(document.getElementById('k-foot').textContent)", 4000, "scrub");
+  assert.match(await foot(), /4 blocks erased, 2 merged, 1 duplicates, 3 temp files; 127\/146 used/);
+  await page.eval("__fake.fsBad = true");
+  await press("fscheck");
+  await page.until("/FS check failed/.test(document.getElementById('k-foot').textContent)", 4000, "a damaged volume is an error");
+  assert.doesNotMatch(await foot(), /undefined|NaN/);
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("Charger test: Depth and Sweep step are a draft, nothing is written before START", { skip }, async () => {
+  await go("settings");
+  await page.until("document.querySelectorAll('#set-list .k-it').length > 3", 8000, "the settings read");
+  await go("test");
+  await page.until("/K2 now: /.test(document.getElementById('ctr-depth-note').textContent)", 6000, "the K2's own value");
+  await clear();
+  await page.eval(`document.querySelector('#ctr-depth [data-seg="ctdepth:2"]').click()`);
+  await page.eval('var s = document.getElementById("ctr-sweep"); s.value = "3"; s.dispatchEvent(new Event("change", { bubbles: true }))');
+  await new Promise((r) => setTimeout(r, 1200));   // a settings poll must not take the draft back
+  assert.deepEqual((await sent()).filter((s) => s.call === "settingsSet"), [], "no write before START");
+  assert.match(await text("ctr-depth-note"), /Sweeps.*K2 now: .*START writes yours/);
+  assert.equal(await page.eval('document.getElementById("ctr-sweep").value'), "3");
+  assert.deepEqual([...await page.errors], []);
 });

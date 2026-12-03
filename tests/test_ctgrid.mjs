@@ -545,4 +545,11 @@ test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; light-ru
   assert.ok(got.some((l) => l.includes("PPS 5-11V/5A:pass")), got.join(" | "));
   assert.ok(got.some((l) => /AVS .*:pass/.test(l)), got.join(" | "));
   assert.ok(got.some((l) => l.includes("xiaomi-auth:none")), got.join(" | "));
+  // only a PD offer wears the pass look (result_layout.cpp advertised: group == Pd): an SCP level a Light run lists is noted
+  const scp = lines([S("scp", 10000, "skip", { reason: "advertised" })], { fold: true });
+  assert.ok(!scp.some((l) => /:pass/.test(l)), scp.join(" | "));
+  const t = CtGrid.tallyOf(light.concat([S("scp", 10000, "skip", { reason: "advertised" }), S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x0A01912C }),
+                                    S("qc2", 9000, "skip", { reason: "request failed" })]));
+  assert.deepEqual([t.pass, t.fail, t.adv, t.noted, t.skip], [1, 0, 4, 6, 1]);
+  assert.equal(CtGrid.tallyText(t), "1 pass · 0 fail · 6 listed · 1 skip");
 });

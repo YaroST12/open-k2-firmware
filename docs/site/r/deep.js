@@ -11,6 +11,7 @@
 // same headers); tests/test_k2_qr.py runs this file and compares them with what tools/pdspec_blob.py parses from the headers.
 // Logic only, no DOM: view.js draws plot(). Loaded by the page as a script (window.K2Deep, before card.js) and by Node.
 var K2Deep = (function () {
+  function KIT() { return typeof K2Kit !== "undefined" ? K2Kit : require("../../../tools/web/k2kit.js"); }   // isEprPdo: the web's one EPR test
   var MAX_BITS = 4020;        // report_card::deep::kMaxBits (3853 before the caps power rules, 3813 before the PDO order cell, 3811 before the step tail, 3638 before format 13's ranges, 3274 before the Xiaomi section)
   var DEPTHS = ["100 mV", "200 mV", "Phone", "20 mV"];   // ctsweep::Depth order: the step tail's names
   var MAX_RANGES = 4;
@@ -132,7 +133,7 @@ var K2Deep = (function () {
     var kind = Math.floor(raw / 0x40000000), sub = Math.floor(raw / 0x10000000) & 3;
     if (kind === 0) {
       var mv = ((raw >>> 10) & 0x3FF) * 50, ma = (raw & 0x3FF) * 10;
-      return (mv > 20000 ? "EPR " : "PD ") + milli(mv) + "V " + milli(ma) + "A";
+      return (KIT().isEprPdo({ type: "fixed", max_mv: mv }) ? "EPR " : "PD ") + milli(mv) + "V " + milli(ma) + "A";
     }
     if (kind === 3) {
       var r = "";

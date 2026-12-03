@@ -291,10 +291,11 @@
 #c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
 #rd-offers { padding: 10px 12px 12px; }
 .k-vc.k-vc-sel { outline: 2px solid var(--k-focus); outline-offset: -1px; }
+.k-vc.k-vc-live { outline: 1px solid var(--k-focus); outline-offset: -1px; }
+.k-vc.k-vc-dim .k-vl { color: var(--k-dim); }
 @container (max-width: 699px) {
   #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
   #hm-offers .k-it:nth-child(odd) { border-right: 0; }
-  #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }

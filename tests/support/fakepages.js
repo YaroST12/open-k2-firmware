@@ -131,8 +131,7 @@
   R.identifyRun = async function (o) {
     F.sent.push({ call: "identifyRun", confirm: !!(o && o.confirm) });
     if (F.needConfirmOnce && !(o && o.confirm)) { F.needConfirmOnce = false; throw new P.RemoteError(P.STATUS.NEED_CONFIRM, 0x40); }
-    F.twinSaveNeedsIdentify = false;
-    return { identify: { state: "done", answered: ["identity"], no_answer: [], retries: 0, sink_pdos: 3, revision: 3 }, identity: await R.identity() };
+    return { identify: { state: "done", answered: ["identity"], no_answer: [], retries: 0, sink_pdos: F.idSinkPdos || 3, revision: 3 }, identity: await R.identity() };
   };
   R.blackboxRead = async function () { return { overwritten: false, frozen: false, rebooted: false, next: 0, head: 0, events: [] }; };
   R.pdHandback = async function (c) { F.sent.push({ call: "pdHandback", confirm: !!c }); return { verdict: "ok", text: "handed back", allowed: true }; };
@@ -228,8 +227,25 @@
   R.twinRename = async function (seq, name) { F.sent.push({ call: "twinRename", seq: seq, name: name }); F.twins.forEach(function (t) { if (t.seq === seq) t.name = name; }); };
   R.twinDelete = async function (seq) { F.sent.push({ call: "twinDelete", seq: seq }); F.twins = F.twins.filter(function (t) { return t.seq !== seq; }); };
   F.twinSaveNeedsConfirm = false;
-  F.twinSaveNeedsIdentify = false;
+  // F.twinSaveBusy: `action twin-save` answers Busy (nothing held, a refusal, a failed save); F.twinRefusal is what an inline start
+  // without the confirm bit answers then (pd::IqRefusal words). Neither starts anything.
+  F.twinSaveBusy = false; F.twinRefusal = "needs the confirm";
   F.twinInline = null;
+  R.twinInlineStart = async function (o) {
+    F.sent.push({ call: "twinInlineStart", confirm: !(o && o.confirm === false) });
+    return { started: false, refusal: F.twinRefusal };
+  };
+  R.twinInlineAbort = async function () { F.sent.push({ call: "twinInlineAbort" }); if (F.twinInline) F.twinInline.aborted = true; return true; };
+  // Store ops 6 check / 5 scrub and ACTION 8 link-reset, through the page's own decoders where there is one.
+  R.fsCheck = async function () {
+    F.sent.push({ call: "fsCheck" });
+    return P.decodeFsCheck(Uint8Array.from([F.fsBad ? 0 : 1, 1, 131, 0, 146, 0, 3, 24, 0, F.fsBad ? 2 : 0, 9, 1, 2, 0, 0, 1]));
+  };
+  R.fsScrub = async function () { F.sent.push({ call: "fsScrub" }); return P.decodeFsScrub(Uint8Array.from([1, 4, 0, 2, 1, 3, 127, 0, 146, 0])); };
+  if (!R.linkResetFaked) {
+    R.linkReset = async function (confirm) { F.sent.push({ call: "linkReset", confirm: !!confirm }); return "resetting link (Hard Reset)"; };
+    R.linkResetFaked = true;
+  }
   R.twinInlineStatus = async function () {
     F.sent.push({ call: "twinInlineStatus" });
     if (F.twinInline && F.twinInline.polls && F.twinInline.polls.length > 1) return clone(F.twinInline.polls.shift());
@@ -240,7 +256,7 @@
   R.action = async function (name, confirm) {
     F.sent.push({ call: "action", name: name, confirm: !!confirm });
     if (name === "twin-save" && F.twinSaveNeedsConfirm && !confirm) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.ACTION);
-    if (name === "twin-save" && F.twinSaveNeedsIdentify && !confirm) throw new P.RemoteError(P.STATUS.BUSY, P.CMD.ACTION);
+    if (name === "twin-save" && F.twinSaveBusy) throw new P.RemoteError(P.STATUS.BUSY, P.CMD.ACTION);
     if (name === "twin-save") {
       if (confirm && (!F.twinInline || !F.twinInline.fail)) F.twins.push(twin(F.twins.length + 1, "New device"));
       else if (!confirm) F.twins.push(twin(F.twins.length + 1, "Alone device"));
