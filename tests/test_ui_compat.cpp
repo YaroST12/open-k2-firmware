@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "fake_lcd.h"
 #include "k2/chargertest/list_tag.hpp"
@@ -48,6 +49,8 @@ void dump(const char *what, int rot) {
 }
 
 void settle(Ui &ui) { for (int i = 0; i < 12; i++) ui.tick(g_t += 20); }
+
+std::vector<uint16_t> panel() { return std::vector<uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
 
 // The view in the four rotations, dumped under `what`.
 void rotations(Ui &ui, const char *what) {
@@ -266,11 +269,14 @@ void test_library_entry_points_and_rotations() {
     for (int i = 0; i < 40 && cards->mode() != CardsPage::Mode::Compat; ++i) press(ui, Button::Plus);
     CHECK_EQ(int(cards->mode()), int(CardsPage::Mode::Compat));
     rotations(ui, "cards_compat");
+    const std::vector<uint16_t> stop = panel();
     press(ui, Button::Ok);
     CHECK_EQ(ui.menu() == Menu::Compat, true);
     CHECK_EQ(int(ui.compat_page()->source_no()), int(c_no));
     press(ui, Button::Back);  // exits Compat back to Cards
     CHECK_EQ(ui.menu() == Menu::Cards, true);
+    settle(ui);
+    CHECK_EQ(panel() == stop, true);   // Compat took the shared RowList: the stop's row is its own again
     press(ui, Button::Back);  // Compat -> Detail
     press(ui, Button::Back);  // Detail -> List
     press(ui, Button::Back);  // pop Cards
@@ -282,11 +288,14 @@ void test_library_entry_points_and_rotations() {
     rotations(ui, "cable_detail");
     press(ui, Button::Ok);  // Actions, on Compat
     rotations(ui, "cable_actions");
+    const std::vector<uint16_t> acts = panel();
     press(ui, Button::Ok);  // opens Compat
     CHECK_EQ(ui.menu() == Menu::Compat, true);
     CHECK_EQ(int(ui.compat_page()->cable_seq()), int(cab_seq));
     press(ui, Button::Back);
     CHECK_EQ(ui.menu() == Menu::Emarker, true);
+    settle(ui);
+    CHECK_EQ(panel() == acts, true);   // the action list again, not Compat's rows
     press(ui, Button::Back);  // Actions -> Detail
     press(ui, Button::Back);  // Detail -> List
     press(ui, Button::Back);  // pop Emarker
@@ -322,10 +331,18 @@ void test_library_entry_points_and_rotations() {
 
 // The Result view's worst-case strings, in the four rotations: a PPS pick with two-decimal volts and amps, a 3 A cable capping
 // the 3.25 A offers (the "Cable" tail beside the longest row), and an EPR list with an AVS row.
-void result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what) {
+// Returns the offers the cable caps or blocks.
+int result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what, int cable = 0) {
     CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(c_no), g_t += 50), true);
     settle(ui);
     auto *cp = ui.compat_page();
+    if (cable) {                                   // a built-in cable other than Plain 3A
+        while (cp->slot() != 1) press(ui, cp->slot() < 1 ? Button::Plus : Button::Minus);
+        press(ui, Button::Ok);
+        for (int i = 0; i < cable; i++) press(ui, Button::Plus);
+        press(ui, Button::Ok);
+        CHECK_EQ(int(cp->cable_builtin()), cable);
+    }
     if (cp->view() == CompatPage::View::Setup) {   // pick the sink
         while (cp->slot() < 2) press(ui, Button::Plus);
         press(ui, Button::Ok);
@@ -345,7 +362,10 @@ void result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what) {
         press(ui, Button::Plus);
         settle(ui);
     }
+    int capped = 0;
+    for (int i = 0; i < cp->result().n_rows; i++) capped += cp->result().rows[i].verdict == compat::PdoVerdict::CableCaps;
     while (ui.menu_depth() > 0) press(ui, Button::Back);
+    return capped;
 }
 
 void test_result_worst_case_strings() {
@@ -361,9 +381,13 @@ void test_result_worst_case_strings() {
                                               {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x000641F4u, 0xC1A42164u, 0x0008C1F4u, 0xD230968Cu});
     const uint8_t pps_sink = save_sink_twin("Phone PPS", 0x18D1u, 0x4EE8u, {0x3601912Cu, 0xC0DC212Du});   // 5 V 3 A, PPS 3.3-11 V 2.25 A
     const uint8_t w65_sink = save_sink_twin("Laptop 65W", 0x17EFu, 0x6090u, {0x3601912Cu, 0x00064145u});
+    // PPS 3.3-20.9 V 4.95 A and 28 V 5 A: the longest pick digits, and offers a 3 A cable caps or blocks
+    const uint8_t big_sink = save_sink_twin("Laptop 140W", 0x17EFu, 0x6091u, {0x3601912Cu, 0x0008C1F4u, 0xC1A22163u});
     result_of(ui, pps65, pps_sink, "pps_pick");
     result_of(ui, pps65, w65_sink, "cable_caps");
     result_of(ui, epr140, w65_sink, "epr_avs");
+    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Capped by" / "Blocked by" notes open in the walk
+    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_5a_cable", 2), 0);
 }
 
 }  // namespace

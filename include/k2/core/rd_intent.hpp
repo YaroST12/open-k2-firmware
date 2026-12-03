@@ -133,7 +133,7 @@ constexpr Verdict judge(const Watch& w) {
 inline constexpr std::uint32_t kClaimMarginW = 10;
 inline constexpr std::uint16_t kCableCeilingMa = 3000;
 
-// The best power any listed PDO offers, top voltage x current in mW (0 for no list; a Battery PDO has no current and counts 0).
+// The best power any listed PDO offers, top voltage x current in mW for every kind, as before 006ecd2e (0 for no list).
 // Comparisons against a contract's mW use this one: a rounded watt would call 19.98 W taken in full "less than the offer".
 constexpr std::uint32_t best_power_mw(const pd::SourceCaps& caps) {
     std::uint32_t best = 0;
