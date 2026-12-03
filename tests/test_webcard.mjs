@@ -16,7 +16,11 @@ const C = require("../docs/site/r/card.js");
 const golden = JSON.parse(readFileSync(new URL("./fixtures/web_card_golden.json", import.meta.url), "utf8"));
 const bytes = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
 const ALG_GROUP = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2];   // k2proto TEST_ALGORITHM_GROUPS
-const shape = (lines) => lines.map((l) => ({ label: l.label, section: !!l.section, cells: l.cells.map((c) => [c.verdict, c.label, c.current || ""]) }));
+// A range chip reads the range only and its line wears the kind badge (2026-12-03); the golden still spells the kind in the chip
+// until the firmware's grid follows, so the kind word is put back here.
+const KW = { pps: "PPS", avs: "AVS" };
+const shape = (lines) => lines.map((l) => ({ label: l.label, section: !!l.section,
+  cells: l.cells.map((c) => [c.verdict, (c.kind && KW[c.kind] ? KW[c.kind] + " " : "") + c.label, c.current || ""]) }));
 
 test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);
@@ -117,6 +121,9 @@ test("the card report puts the grid and the notes above the steps table", () => 
   const at = (s) => html.indexOf(s);
   assert.ok(at('class="k-rg"') > 0 && at('class="k-rg"') < at(">Steps<"), "grid above the steps table");
   assert.ok(at(">Notes<") > 0 && at("100W 65W") > at(">Notes<"));
+  // the Groups table: PD kinds as badges, a skipped kind grey, the FC protocols as text
+  assert.match(html, /<b class="k-kb k-kb-pd">PD<\/b>/);
+  assert.doesNotMatch(html, /k-kb[^"]*">(QC|AFC|FCP|SCP|VOOC)/, "FC protocols stay text");
   const none = R.cardReportHtml(card, { tier: "qr" });
   assert.doesNotMatch(none, /class="k-rg"/, "no steps, no grid");
   assert.match(none, />Notes</, "the notes stand without steps");

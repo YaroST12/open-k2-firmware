@@ -541,7 +541,9 @@ test("pdo labels follow the device's compact levels; EPR above 20 V", () => {
 });
 test("offers: watts tail, the contract's PDO is the solid square; summaries from the list", () => {
   const r = K.offerRows(PD8, 2);
-  assert.deepEqual(r[1], { label: "Fixed 20V 5A", tail: "100W", mark: "solid" });
+  assert.deepEqual(r[1], { label: "20V 5A", kind: "pd", tail: "100W", mark: "solid" });
+  assert.deepEqual(r.map((x) => x.kind + " " + x.label), ["pd 5V 3A", "pd 20V 5A", "pps 3.3-21V 5A", "avs 15-28V", "epr 28V 5A"]);
+  assert.match(K.itemRowsHtml(r), /<span class="k-nm"><b class="k-kb k-kb-pps">PPS<\/b> 3\.3-21V 5A<\/span>/);
   assert.equal(r[0].mark, "");
   assert.deepEqual(K.offerRows(null, 1), []);
   assert.equal(K.maxOffer(PD8), "EPR AVS 15-28V 140W");
@@ -550,6 +552,26 @@ test("offers: watts tail, the contract's PDO is the solid square; summaries from
   assert.equal(K.capsText(PD8), "5 PDO, PPS, AVS, EPR");
   assert.equal(K.capsText([PD8[0]]), "1 PDO");
   assert.equal(K.capsText([]), null);
+});
+test("offer-kind badges: the K2's kinds and colours, black text, a dim off look; FC protocols stay text", () => {
+  assert.deepEqual(PD8.map(K.pdoKind), ["pd", "pd", "pps", "avs", "epr"]);
+  assert.deepEqual([{ type: "variable", max_mv: 9000 }, { type: "battery", max_mv: 9000 }].map(K.pdoKind), ["", ""]);
+  assert.equal(K.pdoKind({ type: "fixed", max_mv: 20000, pos: 8 }), "epr", "a fixed PDO at position 8+ is EPR");
+  assert.deepEqual(["Fixed", "EPR fixed", "SPR AVS", "EPR AVS", "PPS"].map((t) => K.pdoKind({ type: t, max_mv: t === "EPR fixed" ? 28000 : 9000 })), ["pd", "epr", "avs", "avs", "pps"]);
+  assert.equal(K.kindBadgeHtml("pps"), '<b class="k-kb k-kb-pps">PPS</b>');
+  assert.equal(K.kindBadgeHtml("epr", true), '<b class="k-kb k-kb-epr k-kb-off">EPR</b>');
+  assert.equal(K.kindBadgeHtml("QC3"), "QC3", "not a PD kind: text");
+  assert.equal(K.kindTextHtml("PPS 3.3-21V 5A"), '<span class="k-kt"><b class="k-kb k-kb-pps">PPS</b> 3.3-21V 5A</span>');
+  assert.equal(K.kindTextHtml("EPR AVS 15-28V"), '<span class="k-kt"><b class="k-kb k-kb-avs">AVS</b> 15-28V</span>', "an EPR AVS reads AVS, as the K2's Stack");
+  assert.equal(K.kindTextHtml("EPR", true), '<span class="k-kt"><b class="k-kb k-kb-epr k-kb-off">EPR</b></span>', "an unavailable kind: the grey badge");
+  assert.equal(K.kindTextHtml("PPS/AVS"), '<span class="k-kt"><b class="k-kb k-kb-pps">PPS</b>/<b class="k-kb k-kb-avs">AVS</b></span>');
+  assert.deepEqual(["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"].map(K.kindTextHtml), ["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"]);
+  assert.equal(K.maxOfferHtml(PD8), '<b class="k-kb k-kb-avs">AVS</b> 15-28V 140W');
+  assert.equal(K.capsHtml(PD8), '5 PDO <b class="k-kb k-kb-pps">PPS</b> <b class="k-kb k-kb-avs">AVS</b> <b class="k-kb k-kb-epr">EPR</b>');
+  assert.equal(K.offerRows([{ type: "avs", min_mv: 15000, max_mv: 28000, max_mw: 140000 }])[0].kind, "avs", "an EPR AVS row reads AVS, as the K2's Stack");
+  const css = readFileSync(new URL("../tools/web/k2kit.css", import.meta.url), "utf8");
+  for (const [k, c] of [["pd", "#d9c800"], ["pps", "#19c7d6"], ["avs", "#b47cff"], ["epr", "#ff6f8f"]]) assert.match(css, new RegExp("--k-kind-" + k + ": " + c + ";"));
+  assert.match(css, /--k-kind-ink: #000000;/);
 });
 test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
   assert.equal(K.pdo1Bit(PD8, 27), true);
@@ -690,6 +712,7 @@ test("offerGridLines: the K2's SPR / EPR / PPS / AVS groups by position, a dim n
   ];
   const lines = K.offerGridLines(pdos, 2);
   assert.deepEqual(lines.map((l) => l.label), ["SPR", "EPR", "PPS", "AVS"]);
+  assert.deepEqual(lines.map((l) => l.kind + (l.kindOff ? " off" : "")), ["pd", "epr off", "pps", "avs off"], "the group labels are badges, an empty group dim");
   assert.deepEqual(lines[0].cells.map((c) => [c.label, c.current, c.verdict, !!c.live]), [["5V", "3A", "none", false], ["9V", "3A", "none", true]]);
   assert.deepEqual(lines[1].cells.map((c) => [c.label, c.verdict, c.dim]), [["none", "none", true]]);
   assert.equal(lines[2].section, true);

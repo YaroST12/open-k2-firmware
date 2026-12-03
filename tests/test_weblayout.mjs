@@ -145,7 +145,7 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     assert.equal(await page.eval("window.__sl.isConnected && window.__sl === document.getElementById('lk-snk')"), true, "the Sink slice link survives the poll");
     await page.eval("location.hash = '#charger'");
     await page.until("/Anker Innovations Limited/.test(" + t("chg-info") + ") && /291A:2000/i.test(" + t("chg-info") + ")", 8000, "Charger identity");
-    assert.match(await page.eval(t("chg-info")), /8 PDO, PPS, AVS, EPR/);
+    assert.match(await page.eval(t("chg-info")), /8 PDO\s*PPS\s*AVS\s*EPR/);
     await page.eval("location.hash = '#tools'");
     await page.until("document.querySelectorAll('#b-tools .k-it').length === 13", 4000, "the tool list");
     const toolsBefore = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");

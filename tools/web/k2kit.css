@@ -32,6 +32,8 @@
   --k-amp: #38e8ff;      --k-amp-t: #092730;      --k-amp-l: #147285;
   --k-watt: #ff6e6c;     --k-watt-t: #301318;     --k-watt-l: #802f32;
   --k-charge: #64a8ff;   --k-ohm: #b8c4d6;
+  /* offer-kind badges (user 2026-12-03): the K2's kit::Stack fills, black text; off = an unused or unavailable row */
+  --k-kind-pd: #d9c800;  --k-kind-pps: #19c7d6;  --k-kind-avs: #b47cff;  --k-kind-epr: #ff6f8f;  --k-kind-off: #5d6a7e;  --k-kind-ink: #000000;
   --k-font: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --k-ui-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -345,6 +347,12 @@
 .k-chips { display: flex; gap: 6px; padding: 6px 12px; height: 36px; align-items: center; }
 .k-chip { border: 1px solid var(--k-faint); border-radius: 3px; color: var(--k-dim); font-size: 12px; padding: 1px 6px; white-space: nowrap; }
 .k-chip.k-cau { border-color: var(--k-caution); color: var(--k-caution); }
+/* The offer-kind badge: one fixed fill per kind, black text, the K2's font-12 badge (kit::Stack); the word is the content. */
+.k-kb { display: inline-block; min-width: 30px; box-sizing: border-box; padding: 0 4px; border-radius: 2px; background: var(--k-kind-pd); color: var(--k-kind-ink);
+        font: 700 12px/14px var(--k-font); text-align: center; white-space: nowrap; vertical-align: 1px; letter-spacing: 0; text-transform: none; text-decoration: none; }
+.k-kb-pps { background: var(--k-kind-pps); } .k-kb-avs { background: var(--k-kind-avs); } .k-kb-epr { background: var(--k-kind-epr); }
+.k-kb.k-kb-off { background: var(--k-kind-off); }
+.k-kt { white-space: nowrap; }
 .k-vband { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; white-space: nowrap; }
 .k-vband b { font-size: 24px; letter-spacing: .06em; }
 .k-vb-fail { background: var(--k-error); color: var(--k-ink-on-error); }
