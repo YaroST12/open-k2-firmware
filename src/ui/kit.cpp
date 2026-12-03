@@ -943,7 +943,11 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     uint32_t k = mix_u32(static_cast<uint32_t>(r.n) | (static_cast<uint32_t>(r.section) << 4) |
                                          (static_cast<uint32_t>(r.focus) << 5) | (static_cast<uint32_t>(y) << 8) |
                                          (with_cur ? static_cast<uint32_t>(h) << 20 : 0u));
-    k = mix_u32(k, static_cast<uint32_t>(r.label_w));
+    // A kind label's badge is grey until a cell is offered or run: that state is part of the shape (a verdict change alone
+    // repaints only its cells).
+    bool live = false;
+    for (int i = 0; i < r.n; i++) live = live || (r.cells[i].verdict != Verdict::None && r.cells[i].verdict != Verdict::Skip);
+    k = mix_u32(k, static_cast<uint32_t>(r.label_w) | (live ? 0x10000u : 0u));
     k = mix(k, r.label);
     if (r.section) k = mix(k, r.heading);
     for (int i = 0; i < r.n; i++) {

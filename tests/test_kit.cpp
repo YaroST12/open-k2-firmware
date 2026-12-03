@@ -281,6 +281,42 @@ static void test_kind_words() {
     }
 }
 
+// A kind label's badge follows its row through the grid's cell-only repaint: skipped, it greys like a fresh paint would.
+static void test_grid_kind_badge_follows_verdicts() {
+    struct M { kit::Verdict v = kit::Verdict::Pending; } m;
+    auto fn = [](void *ctx, int, kit::ResultRowSpec &out) {
+        out.label = "PPS";
+        out.n = 1;
+        out.cells[0] = {static_cast<M *>(ctx)->v, "5-11V", {}};
+    };
+    kit::ResultGrid g;
+    lcd::fill(kBase);
+    g.init(kSurf, 100, 222, fn, &m);
+    g.set_count(1);
+    g.draw();
+    auto count = [](uint16_t c) { int n = 0; for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) n += px(x, y) == c; return n; };
+    CHECK_EQ(count(kit::kKindFill[2]) > 0, 1);
+    m.v = kit::Verdict::Skip;
+    g.draw();
+    const auto step = snap();
+    CHECK_EQ(count(kit::kKindFill[2]), 0);
+    kit::ResultGrid fresh;
+    lcd::fill(kBase);
+    fresh.init(kSurf, 100, 222, fn, &m);
+    fresh.set_count(1);
+    fresh.draw();
+    CHECK_EQ(changed_in(step, snap(), 0, 240), 0);
+    m.v = kit::Verdict::Pass;
+    g.invalidate(); g.draw();
+    m.v = kit::Verdict::Fail;   // live to live: the cell alone
+    const auto a = snap();
+    g.draw();
+    int strip = 0;
+    const auto b = snap();
+    for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) strip += a[size_t(y * 240 + x)] != b[size_t(y * 240 + x)];
+    CHECK_EQ(strip, 0);
+}
+
 // A row's offer-kind badge: the fill in its fixed colour at the text column, the text after it, the note back at the badge edge;
 // a kind or dim change alone repaints that row only; a dim badge is grey.
 static void test_row_badge() {
@@ -2123,6 +2159,7 @@ int main() {
     test_row_list_caches();
     test_row_badge();
     test_kind_words();
+    test_grid_kind_badge_follows_verdicts();
     test_row_list_browse();
     test_action_cell_browse();
     test_markers();
