@@ -297,9 +297,8 @@ static void test_trigger_ranges() {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
         dump_panel("pdtrig_offers", r);
-        // The widest AVS row: the kind badge at x8 (an unmarked list), the value after it, the power at the right edge (x166..198),
-        // on the focused row (y2..28).
-        check_text(ui, 8 + kit::kBadgeW + kit::kBadgeGap, 8, 198, 27, kSmall, "25.5-51.1V", kText, kFocusT);
+        // The widest AVS row: text from x8 (an unmarked list), the power at the right edge (x166..198), on the focused row (y2..28).
+        check_text(ui, 8, 8, 198, 27, kSmall, "AVS 25.5-51.1V", kText, kFocusT);
         check_text(ui, 166, 8, 198, 27, kSmall, "255W", kWatt, kFocusT, 0, true);
         parity(ui, 1300);
     }
@@ -323,7 +322,7 @@ static void test_trigger_edit_caption() {
         settle(ui, 1400);
         dump_panel("pdtrig_edit", r);
         // VOLTAGE: the offer (amps dropped when text+tail > 20 cells) and its exact current limit in the table.
-        check_text(ui, 64 + kit::kBadgeW + kit::kBadgeGap, 5, 208, 25, kSmall, "3.3-25.5V", kVolt, kBg);   // after the PPS badge, in the volts colour
+        check_text(ui, 64, 5, 208, 25, kSmall, "PPS 3.3-25.5V", kText, kBg);   // the kind word as text, no badge (2026-12-04)
         check_text(ui, 64, 25, 208, 45, kSmall, "6.35A", kAmp, kBg);
         parity(ui, 1400);
     }

@@ -39,7 +39,7 @@ constexpr kit::IdentLayout slice_layout(int idx) {
 constexpr int16_t kBandH = 28;
 constexpr int16_t kKvY = kBandH + 1;
 constexpr int16_t kKvPitch = 22;
-// Value worst cases: a kind badge + "20.98V 4.95A" (the badge takes under 4 cells), "Charger 240/240W" (16).
+// Value worst cases: "PPS 20.98V 4.95A" (16), "Charger 240/240W" (16).
 constexpr kit::KvLayout kResKv{kKvY, kKvPitch, 6, nullptr, nullptr, 54, 16, Align::Left, true};
 static_assert(kResKv.value_x + kResKv.value_chars * int(kSmallAdvPx) <= 208 - 6, "Result value box stays on the body");
 constexpr int16_t kResRuleY = kKvY + 2 * kKvPitch;
@@ -90,8 +90,9 @@ void format_card_name(const rc::Card &c, char *out, std::size_t cap) {
     copy_str(out, cap, b.view());
 }
 
-// An offer's value; its kind is the row's badge (offers::stack_kind).
+// An offer's kind word (offers::stack_kind) and value: "PD 20V 5A", "PPS 3.3-21V 5A", "AVS 15-28V 140W".
 void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
+    b.put(kit::kind_word(static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1))).put_char(' ');
     if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) put_level(b, p.min_mv, '-');
     put_level(b, p.max_mv, 'V');
     b.put_char(' ');
@@ -644,16 +645,12 @@ void CompatPage::update(std::uint32_t now_ms) {
         if (o.kind == twin::Kind::None) {
             pick_v.put("none");
         } else {
+            pick_v.put(o.kind == twin::Kind::Pps ? "PPS " : o.mv > 20000 ? "EPR " : "PD ");
             put_level(pick_v, o.mv, 'V');
             pick_v.put_char(' ');
             put_level(pick_v, o.ma, 'A');
         }
-        const kit::OfferKind pick_kind = o.kind == twin::Kind::None ? kit::OfferKind::None
-                                         : o.kind == twin::Kind::Pps  ? kit::OfferKind::Pps
-                                         : o.mv > 20000               ? kit::OfferKind::Epr
-                                                                      : kit::OfferKind::Pd;
-        kit::kv_row_kind(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_kind, pick_v.view(),
-                         o.kind == twin::Kind::None ? kDim : kText);
+        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_v.view(), o.kind == twin::Kind::None ? kDim : kText, true);
 
         StrBuf<24> lim_v;
         uint16_t lim_col = kText;   // colour only where something holds the sink back
@@ -753,8 +750,6 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
         break;
     }
 
-    out.badge = static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1);
-    out.badge_dim = row.verdict == compat::PdoVerdict::Unused;
     if (focused) {
         StrBuf<32> nb;
         nb.put(kRowNotes[static_cast<int>(row.verdict)]);

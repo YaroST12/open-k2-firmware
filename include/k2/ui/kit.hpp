@@ -198,9 +198,9 @@ void draw_top_bar(const Surface &s, std::string_view title, int step = 0, std::s
 // Level: a fill level by shape (Device twins' prediction): state 0 hollow frame, 1 the frame with its lower half solid, 2 solid.
 enum class Marker : uint8_t { None, Radio, Box3, Check, Verdict, Icon, Level };
 // ---- Offer-kind badge ----------------------------------------------------------------------------------------------------
-// Wherever a PD offer kind labels a row or a cell it is this badge, never the plain word (user 2026-12-03): a filled font-12 pill
-// in the kind's fixed colour (PD #d9c800, PPS #19c7d6, AVS #b47cff, EPR #ff6f8f), grey when `dim` (unused, stale). Other
-// protocols (QC, AFC, ...) stay text. Native size in every rotation; `ground` is what lies beside it under a stretch.
+// The visual areas only (user 2026-12-04: Home, the Link page, the charger test's Running and Results): a filled font-12 pill
+// in the kind's fixed colour (PD #d9c800, PPS #19c7d6, AVS #b47cff, EPR #ff6f8f), grey when `dim` (unused, stale). Everywhere
+// else the kind is the plain word in the row text. Native size in every rotation; `ground` is what lies beside it under a stretch.
 enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr };
 constexpr int16_t kBadgeW = 22, kBadgeH = 12;
 constexpr uint16_t rgb565(uint32_t rgb) {
@@ -216,13 +216,12 @@ inline constexpr unsigned kKindCells = 4;
 void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground);
 // The kind a label names: exactly "PD", "PPS", "AVS" or "EPR"; anything else ("PD3.1", "QC2", "Fixed") is None and stays text.
 OfferKind kind_of_word(std::string_view word);
+// The word of a kind ("PD", "PPS", "AVS", "EPR"), as row text where no badge is drawn; empty for None.
+std::string_view kind_word(OfferKind k);
 // A row text that starts with a kind word and a space ("PPS 5-11V 3A"): the kind, and the text without it; else None, untouched.
 OfferKind split_kind(std::string_view &text);
 // A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width.
 int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
-struct KvLayout;
-// A kv_row whose value names an offer: the kind badge (none for OfferKind::None), then the value in unit colours.
-void kv_row_kind(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, OfferKind kind, std::string_view value, uint16_t ink);
 
 struct RowSpec {
     Marker marker = Marker::None;
@@ -243,8 +242,6 @@ struct RowSpec {
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
-    OfferKind badge = OfferKind::None;   // the offer-kind badge at the text edge; the text starts kBadgeW + kBadgeGap further right
-    bool badge_dim = false;              // ... grey: an offer nothing uses
 };
 constexpr int16_t kCol2X = 104;
 // The run of `s` that starts at `at`: a quantity (digits, '.', '-' and its V, A or W: `unit` = that letter) or the plain text up
@@ -586,6 +583,7 @@ struct ResultRowSpec {
     bool focus = false;         // the unit under the cursor
     int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
     std::string_view heading;   // the row's group: with section, a kResultHeadH overline replaces the 2 px rule (a pinned grid shows it on top)
+    uint8_t label_kind = 0;     // an OfferKind: the label is that badge, grey while no cell is offered or run (the charger test's grids only)
 };
 constexpr int16_t kResultHeadH = 16;                        // a group heading: font-12 overline at x4 + hairline to the edge
 constexpr int16_t result_section_h(const ResultRowSpec &r) {
@@ -611,7 +609,8 @@ bool mark_hits_label(const CellRect &cell, std::string_view label, bool sweep = 
 CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i, int16_t label_w = 0);
 // One row at y (h from result_row_h). Every pixel of the row is streamed exactly once, so repainting it needs no erase.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus = false, bool section = false, int16_t label_w = 0, std::string_view heading = {});
+                     bool focus = false, bool section = false, int16_t label_w = 0, std::string_view heading = {},
+                     uint8_t label_kind = 0);
 
 // The scrolling body: rows of different heights from `first`, only whole rows draw. Each visible slot has a signature, so a
 // repaint writes the rows that changed and nothing else (the grid repaints between steps, never inside one).

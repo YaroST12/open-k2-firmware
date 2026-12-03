@@ -1173,7 +1173,10 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     out = {};
     if (index < 0 || index >= p.grid_data_.lines) return;
     const GridLine &ln = p.grid_data_.line[index];
-    if (ln.head) out.label = cards_unit_label(p.cur_, p.notes_, ln.unit);
+    if (ln.head) {
+        out.label = cards_unit_label(p.cur_, p.notes_, ln.unit);
+        out.label_kind = static_cast<uint8_t>(kit::kind_of_word(out.label));
+    }
     const int n = cards_unit_cells(p.cur_, p.notes_, p.mi_, ln.unit, p.ctx_.content.w, p.cells_, p.lists_n_);
     for (int k = 0; k < ln.n && ln.first + k < n; ++k) {
         const GridCell &g = p.cells_[ln.first + k];

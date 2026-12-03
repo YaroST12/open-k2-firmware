@@ -145,19 +145,13 @@ void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_vie
     const Font &f = big ? kSmall : kLabelFont;
     const int16_t ty = static_cast<int16_t>(y + (kit::kInfoPitch - f.height) / 2);
     char buf[kFitBuf];
-    constexpr int16_t kB = kit::kBadgeW + kit::kBadgeGap;
-    // A fact that starts with an offer kind ("PPS 5-20V 3A") wears the kit badge in the word's place.
     for (int side = 0; side < 2; side++) {
         const std::string_view full = side ? r : l;
         if (full.empty()) continue;
-        std::string_view v = full;
-        const kit::OfferKind k = kit::split_kind(v);
-        const int16_t lead = k != kit::OfferKind::None ? kB : 0;
-        const std::string_view t = fit_data(f, v, (side ? kRightRoom : kLeftRoom) - lead, buf);
-        const int16_t x = side ? static_cast<int16_t>(kRight - text_width(f, t) - lead) : kLeft;
+        const std::string_view t = fit_data(f, full, side ? kRightRoom : kLeftRoom, buf);
+        const int16_t x = side ? static_cast<int16_t>(kRight - text_width(f, t)) : kLeft;
         const bool dim = full == "none" || (side && full.ends_with(" none"));
-        if (lead) kit::draw_kind_badge(s, x, static_cast<int16_t>(y + (kit::kInfoPitch - kit::kBadgeH) / 2), k, dim, kBg);
-        gfx_text(s, f, static_cast<int16_t>(x + lead), ty, t, dim ? kDim : kText, kBg);
+        gfx_text(s, f, x, ty, t, dim ? kDim : kText, kBg);
     }
 }
 

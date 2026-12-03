@@ -1299,15 +1299,6 @@ void PdTriggerPage::update(uint32_t now_ms) {
 
 // The OFFER list: kit RowList rows, "TYPE volts amps" and the power at the right. The held contract carries the bolt
 // marker; an offer the monitor cap refuses is dim (the footer says why). The list repaints only the rows that changed.
-namespace {
-// The "Offer" row of the edit and confirm tables: the kind badge, then the value in unit colours.
-[[gnu::noinline]] void offer_kv(const Surface &c, const kit::KvLayout &l, const PdoLine &line) {
-    std::string_view t = line.text.view();
-    const kit::OfferKind k = kit::split_kind(t);
-    kit::kv_row_kind(c, l, kit::kv_row_y(l, 0), K2_P("Offer"), k, t, kText);
-}
-}  // namespace
-
 void PdTriggerPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {
     auto *p = static_cast<PdTriggerPage *>(self);
     out = kit::RowSpec{};
@@ -1322,8 +1313,6 @@ void PdTriggerPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {
         out.marker_color = kEnergy;
     }
     out.text = p->line_.text.view();
-    out.badge = kit::split_kind(out.text);
-    out.badge_dim = !avail;
     out.tail = p->line_.tail.view();
     out.text_color = avail ? kText : kDim;
     out.tail_color = avail ? kWatt : kDim;   // the tail is the offer's power_mw
@@ -1365,7 +1354,7 @@ void PdTriggerPage::paint_value() {
         static const char *const kAmpKeys[] = {K2_P("Offer"), K2_P("Voltage"), K2_P("Power")};
         kit::kv_static(c, kPtKv, volt ? kVoltKeys : kAmpKeys, 3);
         pdo_line(d, line_);
-        offer_kv(c, kPtKv, line_);
+        kit::kv_draw_text(c, kPtKv, 0, line_.text.view());
         pg::put_exact_unit(s, volt ? d.max_ma : mw_v, volt ? 'A' : 'V');
         kit::kv_draw_text(c, kPtKv, 1, s.view(), col == kVolt ? kAmp : kVolt);
         f_[0].init(c, kSmall, kPtKv.value_x, pt_text_y(kPtKv, 2), 8, Align::Left, kWatt, kBg);   // power_mw
@@ -1415,7 +1404,7 @@ void PdTriggerPage::paint_confirm(uint32_t now_ms) {
             static const char *const kKeys[] = {K2_P("Offer"), K2_P("Voltage"), K2_P("Current"), K2_P("Power")};
             kit::kv_static(c, kPtKv, kKeys, 4);
             pdo_line(caps_->pdos[wiz_.cursor], line_);
-            offer_kv(c, kPtKv, line_);
+            kit::kv_draw_text(c, kPtKv, 0, line_.text.view());
             kit::kv_draw_text(c, kPtKv, 1, s.volts.view(), kVolt);
             kit::kv_draw_text(c, kPtKv, 2, s.amps.view(), kAmp);
             kit::kv_draw_text(c, kPtKv, 3, s.watts.view(), kWatt);   // power_mw

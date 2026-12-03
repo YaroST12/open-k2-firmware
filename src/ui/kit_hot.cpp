@@ -393,7 +393,6 @@ K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
                        (static_cast<uint32_t>(r.tail_icon[1]) << 26));
     h = mix_u32(h, r.marker_color | (static_cast<uint32_t>(r.text_color) << 16));
     h = mix_u32(h, r.tail_color | (static_cast<uint32_t>(r.tail_tint) << 16));
-    if (r.badge != OfferKind::None) h = mix_u32(h, static_cast<uint32_t>(r.badge) | (static_cast<uint32_t>(r.badge_dim) << 3));
     h = mix(h, r.text);
     h = mix(h, r.tail);
     h = mix(h, r.col2);
@@ -423,9 +422,8 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     }
 
     const int16_t ty = static_cast<int16_t>(y + row_text_y(kRowH, kSmall.height));
-    const int16_t nx = self->text_x_;   // the badge's and the note's edge
-    const int16_t tx = sp.badge == OfferKind::None ? nx : static_cast<int16_t>(nx + kBadgeW + kBadgeGap);
-    const int16_t by = static_cast<int16_t>(y + 1 + (kRowH - 1 - kBadgeH) / 2);
+    const int16_t nx = self->text_x_;   // the text's and the note's edge
+    const int16_t tx = nx;
     std::string_view tail = sp.tail;
     if (sp.tail_yields && !tail.empty() && !sp.chevron) {
         const int tw = sp.tail_tint ? pill_width(text_cells(tail)) : text_width(kSmall, tail);
@@ -440,7 +438,6 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         holes[nh++] = {hx, hy, static_cast<int16_t>(w), static_cast<int16_t>(h)};
     };
     if (sp.marker != Marker::None) hole(kMarkX, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
-    if (sp.badge != OfferKind::None) hole(nx, by, kBadgeW, kBadgeH);
     if (sp.tail_icons) {
         hole(kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
         hole(kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
@@ -493,7 +490,6 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
                 holes, nh, bg);
 
     draw_marker(s, kMarkX, static_cast<int16_t>(y + 7), sp, bg);
-    if (sp.badge != OfferKind::None) draw_kind_badge(s, nx, by, sp.badge, sp.badge_dim, bg);
     if (sp.tail_icons) {
         draw_verdict(s, kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[0]), {}, bg);
         draw_verdict(s, kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[1]), {}, bg);

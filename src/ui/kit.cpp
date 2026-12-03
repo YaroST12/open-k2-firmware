@@ -330,16 +330,6 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
              ours ? fit_text(vf, value, box, buf K2_TRUNC_ARG) : fit_data(vf, value, box, buf K2_TRUNC_ARG), value_color, kBg);
 }
 
-void kv_row_kind(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, OfferKind kind, std::string_view value, uint16_t ink) {
-    kv_row(s, l, y, key, {}, ink, true);   // the ground and the key
-    int16_t x = l.value_x;
-    if (kind != OfferKind::None) {
-        draw_kind_badge(s, x, static_cast<int16_t>(y + 1 + (l.pitch - 1 - kBadgeH) / 2), kind, false, kBg);
-        x = static_cast<int16_t>(x + kBadgeW + kBadgeGap);
-    }
-    draw_units_text(s, kSmall, x, static_cast<int16_t>(y + row_text_y(l.pitch, kSmall.height)), value, ink, kBg);
-}
-
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
     for (int i = 0; i < n; i++) kv_static_row(s, l, labels[i], i, i + 1 == n);
 }
@@ -542,6 +532,7 @@ void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t
     draw_kind_badge(Surface{0, 0, kScreenW, kScreenH}, static_cast<int16_t>(n.x + dx), static_cast<int16_t>(n.y + (f.height - kBadgeH) / 2), k, dim,
                     ground);
 }
+std::string_view kind_word(OfferKind k) { return kKindWord[unsigned(k) < 5 ? unsigned(k) : 0]; }
 OfferKind kind_of_word(std::string_view word) {
     char dec[8];   // a K2_P label arrives packed; a longer word clips and matches nothing
     word = strpack::unpack(word, dec);
@@ -873,7 +864,7 @@ void draw_overline(const Surface &s, int16_t y, std::string_view text) {
 }
 
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus, bool section, int16_t label_w, std::string_view heading) {
+                     bool focus, bool section, int16_t label_w, std::string_view heading, uint8_t label_kind) {
     const int16_t lw = label_w ? label_w : kResultLabelW;
     if (section) {
         const int16_t sh = heading.empty() ? kResultSectionH : kResultHeadH;
@@ -887,8 +878,8 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
     const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6, buf);
-    // A label that is an offer kind is its badge (grey when the row has nothing offered or run), in the label's place.
-    const OfferKind kind = kind_of_word(row_label);
+    // A kind label is its badge (grey when the row has nothing offered or run), in the label's place.
+    const OfferKind kind = OfferKind(label_kind);
     const int16_t tw = kind != OfferKind::None ? kBadgeW : static_cast<int16_t>(text_width(kLabelFont, lab));
     const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw);   // a fitted column reads from the body edge
     const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};
@@ -960,6 +951,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     for (int i = 0; i < r.n; i++) live = live || (r.cells[i].verdict != Verdict::None && r.cells[i].verdict != Verdict::Skip);
     k = mix_u32(k, static_cast<uint32_t>(r.label_w) | (live ? 0x10000u : 0u));
     k = mix(k, r.label);
+    if (r.label_kind) k = mix_u32(k, r.label_kind);
     if (r.section) k = mix(k, r.heading);
     for (int i = 0; i < r.n; i++) {
         k = mix(k, r.cells[i].label);
@@ -1183,7 +1175,7 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
                 if (!valid_[slot] || sig_[slot] != sh) {
                     const int cost = surf_.w * h + row_overlay_px(surf_, r, h, ~0u);
                     if (fits_budget(cost)) {
-                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading);
+                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading, r.label_kind);
                         spent += cost;
                         sig_[slot] = sh; vd_[slot] = vd; core_[slot] = row_core(r, yy); valid_[slot] = true;
                         if (dot_on_ && dot_cell_.y >= yy && dot_cell_.y < yy + h) dot_on_ = false;   // the row covers the whole width
