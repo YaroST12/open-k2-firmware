@@ -1654,6 +1654,37 @@ static void test_pd_trigger_wakes_on_held_offers() {
     g_stub.rescan_result = rescan::Result::Passive;
 }
 
+// Wake port off: the charger went dark after the run (VBUS 0) but its offers are held: the page wakes it (cold != missing).
+static void test_pd_trigger_wakes_dark_charger() {
+    Ui &ui = fresh_ui();
+    held::reset();
+    fill_pdos(7);
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.cc = 1;
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5000;
+    g_stub.sink = {};
+    g_stub.reread_start_ok = true;
+    for (uint32_t i = 0; i < 40; i++) held::poll(30000 + i * 100, true);
+    g_stub.caps = {};
+    g_stub.cc = 0;
+    g_stub.pm.vbus_mv = 0;                                // dark
+    uint32_t t = 50000;
+    ui.tick(t);
+    CHECK_EQ(setup_state(ui.context()).held_pd, true);
+    const int asks = g_stub.rescan_requests + g_stub.reread_starts;
+    open_pd_trigger(ui, t);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 1);   // the page woke the dark charger
+    fill_pdos(7);
+    g_stub.cc = 1;
+    g_stub.pm.vbus_mv = 5000;
+    ui.tick(t += 200);
+    settle(ui, t += 200);
+    CHECK_STR(label(ui, Button::Ok), "Next");
+    ui.pop_menu(t += 10);
+    held::reset();
+}
+
 static void test_pd_trigger_menu() {
     Ui &ui = fresh_ui();
     fill_pdos(7);
@@ -3790,6 +3821,7 @@ int main() {
     test_page_actions();
     test_pd_trigger_menu();
     test_pd_trigger_wakes_on_held_offers();
+    test_pd_trigger_wakes_dark_charger();
     test_pd_trigger_refusals();
     test_emarker_listen_window();
     test_emarker_sniff_stale_data();

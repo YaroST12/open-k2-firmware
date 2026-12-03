@@ -412,7 +412,7 @@ SetupState setup_state(const UiContext &c) {
     st.vbus_known = c.pm_online;
     st.vbus_mv = c.pm.vbus_mv;
     const pd::SourceCaps &hc = held::shown_caps();
-    st.held_pd = hc.valid && hc.num_pdos > 0 && st.vbus_known && st.vbus_mv >= 4500;
+    st.held_pd = hc.valid && hc.num_pdos > 0;   // cold != missing: the page wakes a dark charger too
     return st;
 }
 
@@ -1236,7 +1236,7 @@ void PdTriggerPage::enter() {
     if (pd::is_fake() || !link.attached() || !caps.valid || caps.num_pdos == 0) refusal_ = Refusal::NoCaps;
     blocked_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
     if (refusal_ != Refusal::None) {
-        // Held offers at 5 V (the idle hold after a charger test): wake the charger; update() opens the wizard on its caps.
+        // Held offers (5 V with no contract, or a dark charger after a run): wake it; update() opens the wizard on its caps.
         if (refusal_ == Refusal::NoCaps && !pd::is_fake() && !link.inline_mode() && setup_state(ctx_).held_pd && ctx_.ui->wake_source())
             K2LOG("[UI] pd trigger: waking the charger for its offers\n");
         else K2LOG("[UI] pd trigger refused (unplugged or no caps)\n");
