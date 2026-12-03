@@ -74,7 +74,7 @@ void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t und
 // Every pixel of the cell is streamed once: the fill leaves a hole for the label or the glyph. The exceptions are a Skip
 // label's strike, a 1 px line painted over the text (strike_px), and a Running label's outline over the cell's rim (mark_px).
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, std::string_view label,
-                  uint16_t under, bool sweep) {
+                  uint16_t under, bool sweep, uint8_t kind) {
     const VerdictStyle st = verdict_style(v);
     const uint16_t base = st.filled ? st.fill : under;
     Box inner{x, y, w, h};
@@ -98,6 +98,7 @@ void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, 
         if (sweep) gfx_text(s, kLabelFont, sm.x, sm.y, "S", v == Verdict::Fail ? st.ink : kDim, base);   // dim; black on the solid red
         gfx_text(s, *lay.font, hole.x, hole.y, lay.text, st.ink, base);
         if (v == Verdict::Skip && !lay.text.empty()) draw_strike(s, *lay.font, hole.x, hole.y, hole.w, x, w, st.ink);
+        if (kind) draw_kind_at(s, *lay.font, hole.x, hole.y, 0, OfferKind(kind), v == Verdict::None || v == Verdict::Skip, base);
         if (st.marked) draw_run_mark(s, {x, y, w, h}, true);   // over the cell's rim, after the text
         return;
     }
@@ -535,6 +536,12 @@ constexpr const char *kKindWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
 [[gnu::noinline]] void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground) {
     badge_box(s, x, y, unsigned(k), kKindWord[unsigned(k) < 5 ? unsigned(k) : 0], dim, ground);
 }
+void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground) {
+    const Rect n = gfx_native_rect(s, x, y, 1, 1);
+    ContentViewport::Pause unscaled;
+    draw_kind_badge(Surface{0, 0, kScreenW, kScreenH}, static_cast<int16_t>(n.x + dx), static_cast<int16_t>(n.y + (f.height - kBadgeH) / 2), k, dim,
+                    ground);
+}
 OfferKind kind_of_word(std::string_view word) {
     char dec[8];   // a K2_P label arrives packed; a longer word clips and matches nothing
     word = strpack::unpack(word, dec);
@@ -906,7 +913,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     const int16_t vh = two ? 24 : body;
     for (int i = 0; i < n; i++) {
         const CellRect cr = verdict_cell_rect(s, y, vh, n, i, label_w);
-        draw_verdict(s, cr.x, cr.y, cr.w, cr.h, cells[i].verdict, cells[i].label, kBg, cells[i].sweep);
+        draw_verdict(s, cr.x, cr.y, cr.w, cr.h, cells[i].verdict, cells[i].label, kBg, cells[i].sweep, cells[i].kind);
         gfx_fill(s, static_cast<int16_t>(cr.x + cr.w), y, 1, vh, kBg);   // the gap column between neighbours
     }
     if (!two) return;
@@ -956,7 +963,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     if (r.section) k = mix(k, r.heading);
     for (int i = 0; i < r.n; i++) {
         k = mix(k, r.cells[i].label);
-        k = mix_u32(k, r.cells[i].sweep);   // the mark moves the label: a new shape
+        k = mix_u32(k, static_cast<uint32_t>(r.cells[i].sweep) | static_cast<uint32_t>(r.cells[i].kind) << 1);   // the mark moves the label: a new shape
         if (with_cur) k = mix(k, r.cells[i].current);
     }
     return k;
@@ -992,6 +999,7 @@ int row_overlay_px(const Surface &s, const ResultRowSpec &r, int16_t h, unsigned
         const int16_t cw = verdict_cell_rect(s, 0, vh, r.n, k, r.label_w).w;
         px += strike_px(r.cells[k].verdict, r.cells[k].label, cw, vh);
         px += mark_px(r.cells[k].verdict, !r.cells[k].label.empty(), cw, vh);
+        if (r.cells[k].kind) px += kBadgeW * kBadgeH;
     }
     return px;
 }
@@ -1192,7 +1200,7 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
                         for (int k = 0; k < r.n; k++) {
                             if (!((chg >> k) & 1)) continue;
                             const CellRect cr = verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w);
-                            draw_verdict(surf_, cr.x, cr.y, cr.w, cr.h, r.cells[k].verdict, r.cells[k].label, kBg, r.cells[k].sweep);
+                            draw_verdict(surf_, cr.x, cr.y, cr.w, cr.h, r.cells[k].verdict, r.cells[k].label, kBg, r.cells[k].sweep, r.cells[k].kind);
                             note_dot(cr, r.cells[k].verdict == Verdict::Running, r.cells[k], slot, k);
                         }
                         spent += cost;

@@ -2567,6 +2567,12 @@ static void test_step_label_gallery() {
         }
         CHECK_EQ(ui.charger_test_stage(), 5);
         shot("running", t, false);   // mid-run: the painter is never waited for
+        {   // the step chip ("[AVS] 12V") and the unit's range cells wear the kit kind badge: two AVS and two PPS badges
+            int avs = 0, pps = 0;
+            for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) avs += g_panel[i] == k2::kit::kKindFill[3], pps += g_panel[i] == k2::kit::kKindFill[2];
+            const int full = k2::kit::kBadgeW * k2::kit::kBadgeH;
+            CHECK_EQ(avs > full && avs <= 2 * full && pps > full && pps <= 2 * full, true);
+        }
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         ui.tick(t); t += 200; ui.tick(t); t += 200;

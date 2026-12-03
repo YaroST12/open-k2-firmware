@@ -99,7 +99,7 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
         GridRowBuf buf{};
         kit::ResultRowSpec spec{};
         const GridRowArgs ga{g, std::span<const rl::CompactLine>(lines.data(), ln), std::span<const ct::Step>(steps.data(), steps.size()),
-                             {}, false, false, -1, -1, true};   // the web page's cells carry the kind word
+                             {}, false, false, -1, -1};   // as the card page: a range chip reads the range, its line's label is the kind
         build_grid_row(ga, int(i), buf, spec);
         o += "      {\"label\": " + js(spec.label) + ", \"section\": " + (spec.section ? "true" : "false") + ", \"cells\": [";
         for (int k = 0; k < spec.n; ++k) {

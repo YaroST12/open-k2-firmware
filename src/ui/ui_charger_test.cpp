@@ -2873,52 +2873,67 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     ladder_.needle(vbus, judged_out ? kError : kVolt);
 }
 
-// The step chip: the unit row's running cell ("PPS 3.3-21V"; a bare level gets the unit's word: "PD 20V"), or the stage the run is in
-// (a handshake window, an interlude, the run's start).
-void ChargerTestPage::chip_text(StrBufBase &out) {
+// The step chip: the unit row's running cell ("3.3-21V" and its kind, returned for the badge; a bare level gets the unit's word:
+// "QC2 9V", or the PD / EPR kind), or the stage the run is in (a handshake window, an interlude, the run's start).
+uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
-    if (hs_) { out.put(hs_); return; }
-    if (r.steps().empty()) { out.put(K2_P("Starting")); return; }
-    if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return; }
-    if (line_n_ == 0) return;
+    if (hs_) { out.put(hs_); return 0; }
+    if (r.steps().empty()) { out.put(K2_P("Starting")); return 0; }
+    if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return 0; }
+    if (line_n_ == 0) return 0;
     const int line = std::clamp(unit_line_, 0, static_cast<int>(line_n_) - 1);
     const auto ln = lines_[static_cast<size_t>(line)];
     result_layout::RowTokens rt;
     result_layout::row_tokens(layout_, ln.row(), r.steps(), r.sweep_view(), rt);
     const int tk = running_token(rt, layout_.rows[ln.row()], r);
     const GridRowArgs ga{layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r.steps(), r.sweep_view(),
-                         true, false, tk, -1, true};   // the step chip keeps its kind word
+                         true, false, tk, -1, true};   // the cell keeps its kind
     kit::ResultRowSpec rs;
     build_grid_row(ga, line, grid_buf_, rs);
     std::string_view cell;
+    uint8_t kind = 0;
     for (int i = 0; i < rs.n && cell.empty(); ++i)
-        if (rs.cells[i].verdict == kit::Verdict::Running) cell = rs.cells[i].label;
+        if (rs.cells[i].verdict == kit::Verdict::Running) { cell = rs.cells[i].label; kind = rs.cells[i].kind; }
     if (cell.empty()) {   // the step has no chip of its own here (merged into a decided one): its name
         ct::Step pt;
-        if (const ct::Step *st = shown_step(r, pt)) out.put(step_label::label(*st).view());
-        return;
+        const ct::Step *st = shown_step(r, pt);
+        if (!st) return 0;
+        const auto name = step_label::label(*st);
+        std::string_view v = name.view();
+        kind = static_cast<uint8_t>(kit::split_kind(v));   // "AVS 12V": the name leads with the offer's kind
+        out.put(v);
+        return kind;
     }
-    if (!rs.label.empty() && cell[0] >= '0' && cell[0] <= '9' && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells)
-        out.put(rs.label).put_char(' ');
+    if (kind) cell.remove_prefix(kit::kKindCells);
+    else if (!rs.label.empty() && cell[0] >= '0' && cell[0] <= '9') {
+        kind = static_cast<uint8_t>(kit::kind_of_word(rs.label));
+        if (!kind && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.put(rs.label).put_char(' ');
+    }
     out.put(cell);
+    return kind;
 }
 
 void ChargerTestPage::paint_chip(PaintSlice &bg) {
-    StrBuf<48> t;
-    chip_text(t);
-    const unsigned cells = text_cells(t.view());
-    const bool big = cells <= kChipBigCells;
-    const uint32_t sig = mix_u32(pg::mix_str(t.view()), big ? 2u : 1u) | 1u;
-    if (sig == cell_sig_[3] || !bg.admit(runlay::kRightW * runlay::kChipH)) return;
+    constexpr unsigned kPad = kit::kKindCells + 1;   // the badge's cells lead the text: 4 in font 16, 5 in font 12
+    StrBuf<56> buf;
+    buf.put("     ");   // k2-plain: blank cells
+    const uint8_t kind = chip_text(buf);
+    std::string_view t = buf.view().substr(kPad);
+    const bool big = text_cells(t) + (kind ? kit::kKindCells : 0) <= kChipBigCells;
+    if (kind) t = buf.view().substr(big ? 1 : 0);
+    const unsigned cells = text_cells(t);
+    const uint32_t sig = mix_u32(pg::mix_str(t), (big ? 2u : 1u) | static_cast<uint32_t>(kind) << 2) | 1u;
+    if (sig == cell_sig_[3] || !bg.admit(runlay::kRightW * runlay::kChipH + (kind ? kit::kBadgeW * kit::kBadgeH : 0))) return;
     cell_sig_[3] = sig;
     const Surface &c = ctx_.content;
     const Font &f = big ? kSmall : kLabelFont;
     constexpr int16_t r = kit::kRunFrame;
     const kit::TextRun run{static_cast<int16_t>(runlay::kRightX + (runlay::kRightW - static_cast<int>(cells) * f.adv) / 2),
-                           static_cast<int16_t>(runlay::kChipY + (runlay::kChipH - f.height) / 2), &f, t.view(), kDim};
+                           static_cast<int16_t>(runlay::kChipY + (runlay::kChipH - f.height) / 2), &f, t, kDim};
     kit::paint_texts(c, kit::Box{static_cast<int16_t>(runlay::kRightX + r), static_cast<int16_t>(runlay::kChipY + r),
                                  static_cast<int16_t>(runlay::kRightW - 2 * r), static_cast<int16_t>(runlay::kChipH - 2 * r)}, &run, t.empty() ? 0 : 1, kBg);
+    if (kind) kit::draw_kind_at(c, f, run.x, run.y, 0, kit::OfferKind(kind), false, kBg);
     kit::draw_run_mark(c, kit::CellRect{runlay::kRightX, runlay::kChipY, runlay::kRightW, runlay::kChipH}, true, kBg);
 }
 
@@ -3310,13 +3325,7 @@ void ChargerTestPage::paint_results() {
         while (shown.view().size() < size_t(kBestChars)) shown.put_char(' ');
         char fb[kFitBuf];
         gfx_text(c, kSmall, 6, runlay::kResBestY, fit_data(kSmall, shown.view(), kBestChars * kSmall.adv, fb), best_none_ ? kDim : kText, kBg);
-        // The glyphs keep their native advance under a stretch, so the badges sit native pixels past the line's mapped origin.
-        const Rect n = gfx_native_rect(c, 6, runlay::kResBestY, static_cast<int16_t>(kBestChars * kSmall.adv), kSmall.height);
-        ContentViewport::Pause unscaled;
-        const Surface panel{0, 0, kScreenW, kScreenH};
-        for (int i = 0; i < nb; i++)
-            kit::draw_kind_badge(panel, static_cast<int16_t>(n.x + bx[i]), static_cast<int16_t>(n.y + (kSmall.height - kit::kBadgeH) / 2), bk[i],
-                                 false, kBg);
+        for (int i = 0; i < nb; i++) kit::draw_kind_at(c, kSmall, 6, runlay::kResBestY, bx[i], bk[i], false, kBg);
     }
     if (pbg && pbg->more) return;
     grid_.set_count(delta_row() + (s_.delta_n_ ? 1 : 0));

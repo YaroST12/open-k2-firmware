@@ -25,7 +25,7 @@ struct GridRowArgs {
     int running_token = -1;
     int selection = 0;
     // A line of one kind's range chips ("PPS 3.3-11V"): the kind is the line's label (the strip paints the kit badge), the cells read
-    // the volts. True keeps the word in the cell: the Running column has no label strip.
+    // the volts. True keeps the kind in the cell (ResultCell::kind, the badge on four leading blanks): the Running column has no strip.
     bool kind_in_cell = false;
 };
 

@@ -167,8 +167,10 @@ inline VerdictStyle verdict_style(Verdict v) {
 // S16 from 22 px tall) in the ink colour, or the state's glyph (check, cross, tilde, dash, dot) when the label is empty.
 // `sweep` adds the small dim "S" mark right of a labelled cell's text (a deep sweep ran on what the chip names): the label is
 // centred in the cell minus kSweepMarkW, so label + a fixed kSweepGap (6 px) + mark is the centred group; the mark takes no tone of its own.
+// `kind` (an OfferKind): the label starts with kKindCells blank cells and the kit badge sits on them ("[PPS] 3.3-11V"), grey on a
+// None or Skip cell.
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, std::string_view label,
-                  uint16_t under, bool sweep = false);
+                  uint16_t under, bool sweep = false, uint8_t kind = 0);
 // Pixels a cell streams beyond its area: a Skip label's strike is painted over the text, the label's width + 2 px (clipped to
 // the cell). 0 for every other verdict and for an empty label. The budgeted grid adds it to the cell's cost.
 int strike_px(Verdict v, std::string_view label, int16_t w, int16_t h);
@@ -208,6 +210,10 @@ constexpr uint16_t rgb565(uint32_t rgb) {
 inline constexpr uint16_t kKindFill[5] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f)};   // 3 cells of font 12 + 4
 constexpr int16_t kBadgeGap = 5;                // badge to the value after it in a font-16 row
 void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground);
+// The badge inside a line of text: `dx` native pixels past the text's origin (x, y; glyphs keep their advance under a stretch), on
+// cells the caller left blank. A font-16 line gives it kKindCells (3 for the badge, 1 space); font 12 needs one more.
+inline constexpr unsigned kKindCells = 4;
+void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground);
 // The kind a label names: exactly "PD", "PPS", "AVS" or "EPR"; anything else ("PD3.1", "QC2", "Fixed") is None and stays text.
 OfferKind kind_of_word(std::string_view word);
 // A row text that starts with a kind word and a space ("PPS 5-11V 3A"): the kind, and the text without it; else None, untouched.
@@ -570,6 +576,7 @@ struct ResultCell {
     std::string_view label;     // the volt text ("5V"), or the reason on a lone never-ran cell
     std::string_view current;   // "3A": brackets are drawn under the run of cells that share it; empty = volt-only
     bool sweep = false;         // a deep sweep ran on this chip's APDO: the dim "S" mark after the label
+    uint8_t kind = 0;           // an OfferKind: the label leads with kKindCells blanks and the cell paints the badge on them
 };
 struct ResultRowSpec {
     std::string_view label;     // unit label, up to 9 chars at S12

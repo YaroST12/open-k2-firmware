@@ -65,9 +65,11 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
             }
         }
         if (tk.kind && !line_kind) {
-            StrBuf<14> w;
-            w.put(result_layout::kind_word(tk.kind)).put_char(' ').put(volts);
+            StrBuf<14> w;   // no label strip (Running's column, the step chip): the cell wears the badge on its leading cells
+            w.put("    ").put(volts);
+            static_assert(kit::kKindCells == 4);
             put_clip(buf.txt[n][0], w.view());
+            out.cells[n].kind = static_cast<uint8_t>(tk.kind == result_layout::kKindPps ? kit::OfferKind::Pps : kit::OfferKind::Avs);
         } else {
             put_clip(buf.txt[n][0], volts);
         }

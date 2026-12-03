@@ -762,7 +762,7 @@ private:
     // false: the budget left a part for the next tick; out: the reading is judged and outside the window
     [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg, bool &out);
     [[gnu::noinline]] void paint_chip(PaintSlice &bg);
-    void chip_text(StrBufBase &out);       // the step under test as the unit row named it, or the stage (handshake, interlude)
+    uint8_t chip_text(StrBufBase &out);    // the step under test as the unit row named it, or the stage (handshake, interlude); its kit::OfferKind
     void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);

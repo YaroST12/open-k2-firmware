@@ -319,6 +319,33 @@ static void test_grid_kind_badge_follows_verdicts() {
 
 // A row's offer-kind badge: the fill in its fixed colour at the text column, the text after it, the note back at the badge edge;
 // a kind or dim change alone repaints that row only; a dim badge is grey.
+// A cell given a kind wears the kit badge on its label's leading blank cells: the kind's colour, grey on a None or Skip cell; a
+// cell with no kind never does, whatever its label reads (the collapsed "EPR AVS" cells stay text).
+static void test_verdict_cell_kind_badge() {
+    const auto count = [](uint16_t c) {
+        int n = 0;
+        for (int y = 100; y < 124; ++y)
+            for (int x = 10; x < 130; ++x) n += px(x, y) == c;
+        return n;
+    };
+    const int full = kit::kBadgeW * kit::kBadgeH;
+    for (const kit::Verdict v : {kit::Verdict::Pending, kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Running, kit::Verdict::None, kit::Verdict::Skip}) {
+        lcd::fill(kBase);
+        kit::draw_verdict(kSurf, 10, 100, 120, 24, v, "    3.3-11V", kBg, false, uint8_t(kit::OfferKind::Pps));
+        const bool dim = v == kit::Verdict::None || v == kit::Verdict::Skip;
+        CHECK_EQ(count(kit::kKindFill[2]) > (dim ? -1 : full / 2), true);
+        CHECK_EQ(dim ? count(kit::kKindFill[2]) : 0, 0);
+        if (dim) CHECK_EQ(count(kInk2) > full / 2, true);
+        int left = 240;   // the badge starts at the label's first cell: 11 cells of 8 px centred in 120
+        for (int x = 10; x < 130 && left == 240; ++x) if (px(x, 107) == (dim ? kInk2 : kit::kKindFill[2])) left = x;   // a row clear of the Skip strike
+        CHECK_EQ(left, 10 + (120 - 11 * 8) / 2);
+    }
+    lcd::fill(kBase);
+    kit::draw_verdict(kSurf, 10, 100, 120, 24, kit::Verdict::Skip, "EPR AVS", kBg);
+    CHECK_EQ(count(kit::kKindFill[3]) + count(kit::kKindFill[4]), 0);
+    CHECK_EQ(count(kInk2) < kit::kBadgeW * kit::kBadgeH / 2, true);   // the dim glyphs only, no grey badge
+}
+
 static void test_row_badge() {
     Model m; fill_model(m, 4);
     m.badge[1] = kit::OfferKind::Pps;
@@ -2125,6 +2152,7 @@ void test_ladder_shrinks_with_dirty_rows() {
 } // namespace
 
 int main() {
+    test_verdict_cell_kind_badge();
     test_ladder();
     test_ladder_shrinks_with_dirty_rows();
     test_ladder_settles_exact();
