@@ -1186,6 +1186,34 @@ static void test_auto_wake_replug_under_held_offers() {
     CHECK_EQ(wake_asks(), before + 1);
 }
 
+// HW 2026-12-03 (1.3.0-817, Baseus 140W, replug with the overview open): the direct-plug line trial put our Rd on the new
+// attach for ~4 s, got no VBUS and let go; the trial counted as our own wake, so the replug edge was swallowed and the page
+// never woke the charger. A trial that ends on a dark port leaves the replug to the overview's wake.
+static void test_auto_wake_after_a_failed_line_trial() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 20000;
+    attach_charger(ui, t);
+    g_stub.sink.state = pd::SinkState::Ready;
+    t = open_overview(ui, t);
+    g_stub.caps.valid = false;
+    g_stub.sink.state = pd::SinkState::Idle;
+    asleep_port(ui);
+    t = run_ticks(ui, t, 100);
+    const int before = wake_asks();
+    set_cc(0, 0);                                               // unplugged
+    g_stub.open_cc_mv[0] = -1;
+    t = run_ticks(ui, t, 30);
+    asleep_port(ui);                                            // plugged back in: the line trial takes it first
+    g_stub.trial_live = true;
+    g_stub.trial_line = 2;
+    t = run_ticks(ui, t, 40);
+    CHECK_EQ(wake_asks(), before);                              // never over the trial
+    g_stub.trial_live = false;                                  // no VBUS: the trial lets go
+    g_stub.trial_line = 0;
+    t = run_ticks(ui, t, 60);
+    CHECK_EQ(wake_asks(), before + 1);
+}
+
 // A spoof armed (the user's pick, kept across boots): the overview's wake presents it (Ra + gap + re-attach), never a plain Rd
 // the charger reads no cable on. A spoof armed with no identity row to present stays blocked.
 static void test_auto_wake_presents_the_armed_spoof() {
@@ -4754,6 +4782,7 @@ int main() {
     test_auto_wake_needs_the_live_facts_too();
     test_auto_wake_over_held_offers();
     test_auto_wake_replug_under_held_offers();
+    test_auto_wake_after_a_failed_line_trial();
     test_auto_wake_presents_the_armed_spoof();
     test_link_reset_sleeping_source_falls_back_to_one_wake();
     test_link_reset_returning_source_no_fallback();

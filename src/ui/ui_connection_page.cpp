@@ -866,7 +866,11 @@ void ConnectionPage::sense(uint32_t now_ms) {
         asleep_run_ = wake_asleep_ = false;
     }
     // A replug re-arms the wake; our own Rd, re-read attach and its release do not.
-    const bool own = fusb302::rd_for_run_on() || fusb302::reread_own_hold() || fusb302::line_trial().live;
+    const bool trial = fusb302::line_trial().live;
+    const bool own = fusb302::rd_for_run_on() || fusb302::reread_own_hold() || trial;
+    // A trial that let go on a dark port woke nothing (HW 2026-12-03: Baseus replug): the overview's wake gets the attach.
+    if (trial_was_live_ && !trial && raw_f.vbus_mv >= 0 && raw_f.vbus_mv < raguard::kVbusAttachedMv) wake_.rearm();
+    trial_was_live_ = trial;
     wake_.sense(wake_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
     conn::apply_port_sense(raw_f, stable_ps);
     facts_ = raw_f;

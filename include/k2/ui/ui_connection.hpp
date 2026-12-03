@@ -165,6 +165,7 @@ public:
         return true;
     }
     void spend(std::uint32_t now_ms) { armed_ = false; quiet_from(now_ms); }
+    void rearm() { armed_ = true; }   // the line trial let a new attach go dark: the replug is the page's to wake
     void reset() { *this = {}; }
 
 private:
