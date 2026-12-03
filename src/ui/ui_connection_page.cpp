@@ -1824,6 +1824,36 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
     }
 }
 
+// The offers with the survey's EPR list merged in (positions 8 on: 28 V, the EPR AVS), as Spec & offers and the web show them.
+std::span<const pd::Pdo> link_offers(const pd::SourceCaps &caps, int rows, std::array<pd::Pdo, pd::kMaxPdos> &all) {
+    std::size_t np = 0;
+    for (std::size_t i = 0; i < all.size(); i++)
+        if ((all[i] = offers::pdo_at(caps, static_cast<std::size_t>(rows > 0 ? rows : 0), held::epr_raw(), i)).type != pd::PdoType::Unknown)
+            np = i + 1;
+    return {all.data(), np};
+}
+
+// The one PD-version rule of the Charger slice and the Charger page header: EPR (PD3.1) once the EPR list was seen (an offer
+// at an EPR position, 8 on), SPR AVS PD3.2, PPS PD3.0, a Revision message; a bare rev-2 header reads the wire name (PD3.x).
+pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd::Pdo> p, const pd::Revision &rev) {
+    pd_version::Inputs in;
+    in.wire_rev = caps.spec_rev;
+    if (rev.valid) { in.rmdo = true; in.rmdo_major = rev.rev_major; in.rmdo_minor = rev.rev_minor; }
+    in.epr = caps.epr || p.size() > 7;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        if (p[i].type == pd::PdoType::Pps) in.pps = true;
+        else if (p[i].type == pd::PdoType::Avs) {
+            if (i < 7 && (p[i].raw >> 28) == 0xEu) in.spr_avs = true;
+            else in.epr = true;
+        }
+    }
+    const pd_version::Version v = pd_version::derive(in);
+    if (v.basis != pd_version::Basis::Header3) return pd_version::label(v);
+    pd_version::Text t;   // a bare rev-2 header proves no minor: the wire name ("PD3.x"), as the other views
+    for (const char *s = pd::wire_revision_name(2); *s; s++) t.s[t.len++] = *s;
+    return t;
+}
+
 [[gnu::noinline]] void place_ident(Ident &id, conn::Tab tab, const TabData &d) {
     const MatchResult &r = *d.r;
     switch (tab) {
@@ -1840,7 +1870,11 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
         const bool lim = rdintent::link_cable_limited(caps, claim_w());   // held at 3 A: the best real offer, not the rating
         id.head.put_u32(offers::hero_w(ce.valid && !lim, ce.pdp_w, ce.epr_pdp_w, r.src_max_mw)).put_char('W');
-        if (caps.spec_rev == 1 || caps.spec_rev == 2) id.add(pd::wire_revision_name(caps.spec_rev), Ident::Plain);
+        {
+            std::array<pd::Pdo, pd::kMaxPdos> all{};
+            const pd_version::Text vtxt = charger_pd_label(caps, link_offers(caps, r.rows, all), fusb302::ext().revision);
+            if (vtxt.len) id.add(vtxt.view(), Ident::Plain);   // the slice's rule: one label on both views
+        }
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Outline);
         add_pps_avs(id, sm.pps, sm.avs);
@@ -2110,37 +2144,13 @@ Stack::Mark live_mark(const TabData &d) {
     return kMark[int(c)];
 }
 
-pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd::Pdo> p, const pd::Revision &rev) {
-    pd_version::Inputs in;
-    in.wire_rev = caps.spec_rev;
-    if (rev.valid) { in.rmdo = true; in.rmdo_major = rev.rev_major; in.rmdo_minor = rev.rev_minor; }
-    in.epr = caps.epr;
-    for (std::size_t i = 0; i < p.size(); ++i) {
-        if (p[i].type == pd::PdoType::Pps) in.pps = true;
-        else if (p[i].type == pd::PdoType::Avs) {
-            if (i < 7 && (p[i].raw >> 28) == 0xEu) in.spr_avs = true;
-            else in.epr = true;
-        }
-    }
-    const pd_version::Version v = pd_version::derive(in);
-    if (v.basis != pd_version::Basis::Header3) return pd_version::label(v);
-    pd_version::Text t;   // a bare rev-2 header proves no minor: the wire name ("PD3.x"), as the other views
-    for (const char *s = pd::wire_revision_name(2); *s; s++) t.s[t.len++] = *s;
-    return t;
-}
-
 [[gnu::noinline]] bool stack_charger(Stack &s, const TabData &d, const conn::Facts &f) {
     const MatchResult &r = *d.r;
     if (!r.caps_seen) return false;
     s.tag = text::conn::kSliceTagCharger;
     const pd::SourceCaps &caps = *d.caps;
-    // The offers with the survey's EPR list merged in (positions 8 on: 28 V, the EPR AVS), as Spec & offers and the web show them.
     std::array<pd::Pdo, pd::kMaxPdos> all{};
-    int np = 0;
-    for (std::size_t i = 0; i < all.size(); i++)
-        if ((all[i] = offers::pdo_at(caps, static_cast<std::size_t>(r.rows > 0 ? r.rows : 0), held::epr_raw(), i)).type != pd::PdoType::Unknown)
-            np = int(i) + 1;
-    const std::span<const pd::Pdo> p(all.data(), static_cast<std::size_t>(np));
+    const std::span<const pd::Pdo> p = link_offers(caps, r.rows, all);
     // First, so the 3-chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
     if (const pd::LimStatus &ls = fusb302::limit_status(); ls.state != pd::LimState::Off) {
         StrBuf<12> lim;
@@ -2180,7 +2190,7 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
     s.mark = live_mark(d);
-    const int live = ct.valid && ct.pos > 0 && ct.pos <= np ? ct.pos - 1 : -1;
+    const int live = ct.valid && ct.pos > 0 && ct.pos <= int(p.size()) ? ct.pos - 1 : -1;
     offers::StackModel m = offers::build_stack(p, live);
     if (live < 0 && ct.valid && ct.mv > 0) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;

@@ -4224,6 +4224,41 @@ static void test_sink_slice_goes_stale_when_the_sink_leaves() {
 
 // The Charger slice's revision chip: a bare rev-2 header proves no minor, so it reads the wire name the other views use (PD3.x);
 // an offer or a Revision message that proves more names it (PD3.1 for EPR, PD3.2 for SPR AVS, PD3.3 for RMDO 3.3).
+// One PD-version rule on the Charger slice and the Charger page header: a rev-2 charger whose EPR list was seen reads PD3.1 on both
+// (the header used to read the wire name, PD3.x, beside the slice's PD3.1).
+static void test_charger_header_pd_label_matches_slice() {
+    // The header's label cell (right of the 27W hero, left of the EPR chip), rotation 0; k2_pdlabel_*.panel under K2_DUMP.
+    auto header_label = [](int scene, const char *name) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 26000;
+        attach_charger(ui, t);
+        g_stub.epr_info_caps = {};
+        g_stub.ext = {};
+        if (scene == 1) {   // the EPR list was seen: 28 V 5 A at position 8
+            g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 8;
+            g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
+            g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+        } else if (scene == 2) {
+            g_stub.ext.revision = {true, 3, 1, 0, 0};   // a Revision message: 3.1 by another proof
+        }
+        ui.open_connection(conn::Tab::Source, false, t);
+        settle(ui, t);
+        dump_panel(name);
+        std::vector<uint16_t> px;
+        for (int y = 4; y < 24; y++)
+            for (int x = 64; x < 108; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
+        g_stub.epr_info_caps = {};
+        g_stub.ext = {};
+        g_stub.caps = {};
+        return px;
+    };
+    const auto bare = header_label(0, "k2_pdlabel_bare");      // PD3.x
+    const auto epr = header_label(1, "k2_pdlabel_epr");        // PD3.1, as the slice
+    const auto rmdo = header_label(2, "k2_pdlabel_rmdo");      // PD3.1
+    CHECK(epr != bare);
+    CHECK(epr == rmdo);
+}
+
 static void test_charger_slice_revision_chip_names_the_wire_revision() {
     Ui &ui = fresh_ui();
     uint32_t t = 90000;
@@ -5073,6 +5108,7 @@ int main() {
         CHECK(h140 != h105);
     }
     test_present_read();
+    test_charger_header_pd_label_matches_slice();
     test_refresh_refused_present_says_why();
     // Cable-limited: the hero is the best SPR offer even when the EPR list (28 V 5 A, out of reach on this cable) is merged in.
     {
