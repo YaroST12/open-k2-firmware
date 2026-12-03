@@ -750,39 +750,38 @@ and badges, the `LAST` pill.
 
 ### 5.18 Kind badge: `kit::draw_kind_badge`
 
-Wherever the K2 names a PD offer kind as a label, it is this badge, never the word in text (user, 2026-12-03): 22 x 12,
-font 12, black on the kind's fixed colour (4), grey (`kInk2`) when the row is stale, unused or never offered. Only `PD`,
-`PPS`, `AVS` and `EPR` are kinds; `QC2`, `AFC`, `PD3.1`, `Fixed` and the rest stay text. One painter; pages do not
-draw their own.
+Only the visual areas wear it (user, 2026-12-04): Home, the Link page and the charger test's Running and Results. Everywhere
+else the kind is the plain word in the row text. 12 px tall, font 12, black on the kind's fixed colour (4), grey (`kInk2`)
+when the row is stale, unused or never offered. PD kinds `PD`, `PPS`, `AVS`, `EPR` (22 px). The blue FC badge (#5b8cff,
+`OfferKind::Fc`) carries a non-PD fast-charge word inside, as the sources produce it (`kit::fc_badge_word`): `QC2`, `QC3`,
+`QC3+`, `QC2B`, `QC3B`, `AFC`, `FCP`, `SCP`, `VOOC`, `SVOOC`, `SVOOC65`, `UFCS`, `VIVO`, and `MI` for a Xiaomi
+mode (`Mi`) or the Xiaomi row; width `kit::kind_badge_w`: 22 px up to 3 cells, then 6 px a cell (`UFCS` 28, `SVOOC65` 46).
+One painter; pages do not draw their own.
 
 | where | how |
 |---|---|
-| RowList row | `RowSpec::badge` / `badge_dim`: the badge at the text column, the text 5 px after it, the note back at the badge edge. A text that starts with the word goes through `kit::split_kind` (charger-test Steps, PD Trigger offers) |
-| ResultGrid label strip | a label that is exactly a kind word (`kit::kind_of_word`) is painted as the badge in the label's place; grey when every cell is None or Skip (part of the row's shape signature). Charger results, cards, twin Details, PD Limit, PD Spec. A line of one kind's range chips takes the kind as its label and its cells read the volts (`PPS` badge, `3.3-11V`; `build_grid_row`); the Running column has no strip, so its cells wear the badge themselves (`GridRowArgs::kind_in_cell`, below) |
-| KvTable value | `kit::kv_row_kind`: badge, then the value in unit colours (`draw_units_text`). Compat Pick, PD Trigger Offer |
+| Home protocol row, Graphs info row | the badge replaces the tag: `[PD] CC1`, `[QC3] 3.6-12V`, `[SVOOC] 9.0V6.5A`; on Home two compositor items. The badge and its gap never take more than the "TAG " text (static_assert), so the value rule is unchanged. `CC`, `DCP` stay text |
 | Link Stack rows | 5.17 (the same box) |
-| Home protocol row, Graphs info row | the badge replaces the tag (`PD` + `CC1`); on Home it is two compositor items |
-| Twin detail facts | a fact that starts with a kind word (`PPS 5-20V 3A`) |
 | Link Charger / Sink sheet | the key column: `PD` (SPR fixed), `EPR`, `PPS`, `AVS`; grey on a `none` row or a stale sheet |
-| Charger and Sink head chips | `Ident::Offer`: the `EPR` / `PPS` / `AVS` capability chips, filled in the kind colour, grey when stale; the Sink head's `PPS` / `AVS` chip too. The cable chips stay outline |
-| VerdictCell with a kind | `ResultCell::kind` / `draw_verdict(..., kind)`: the label leads with `kKindCells` blank cells and the badge sits on them (`kit::draw_kind_at`, native pixels past the text origin), grey on a None or Skip cell. Running's unit column (`[PPS] 3.3-11V`; it has no label strip, `GridRowArgs::kind_in_cell`) |
-| Running step chip | the same badge before the step's value (`[AVS] 12V`, `[PPS] 3.3-21V`, `[PD] 20V`); 4 cells in font 16, 5 in font 12 |
-| Charger results best line | the kind word's cells are left blank and the badge sits on them at the line's native advance (`PD3.2 [PPS] 21V 5A`); a `PD` takes a third cell while the line has one to spare |
+| Charger and Sink head chips | `Ident::Offer`: the `EPR` / `PPS` / `AVS` capability chips, filled in the kind colour, grey when stale. The cable chips stay outline |
+| ResultGrid label strip | the caller marks the label (`ResultRowSpec::label_kind`, `draw_result_row(..., label_kind)`): `build_grid_row` (Charger results, the Steps header lines, cards) sets it for a kind word and, on the Xiaomi row, labels it `MI` in blue. Grey when every cell is None or Skip (part of the row's shape signature). PD Limit, PD Spec, PD Stress and twin Details leave it 0: their labels are text |
+| VerdictCell with a kind | `ResultCell::kind` / `draw_verdict(..., kind)`: Running's unit column (`[PPS] 3.3-11V`), `kKindCells` blank cells under the badge, grey on a None or Skip cell |
+| Running step chip | the badge before the step's value (`[AVS] 12V`, `[PD] 20V`) |
+| Charger results best line | a kind or FC word's cells are left blank and the badge sits on them at the line's native advance (`PD3.0 [QC3] 5V [UFCS] 15W [MI] 55W`; a 3+ cell word is never narrower than its badge); a 2-cell word (`PD`, `Mi`) takes a third cell while the line has one to spare. `PD3.x` is a revision: text |
 
-Compat Result rows (2026-12-03): marker + badge + value in font 16, no tail word. The marker is the verdict (check =
-pick, white bar = usable, amber = the cable caps or blocks it, dim dash = unused, with a grey badge); the focused row's note
-says it in words: `Sink picks this`, `Usable`, `Cable caps it at 3A`, `Cable blocks it above 20V`, `Not used by the sink`. The Pick
-line is badge + volts + amps in unit colours and never repeats the watts the band shows.
+Text, not badges (user, 2026-12-04): PD Limit rows (`PD` / `PPS` / `AVS`, "cut by PD"), Compat offer rows and Pick
+(`PD 20V 5A`, `PPS 11V 2.25A`; V and A keep their unit colours, `kit::kv_row_units`), twin detail facts and Details, the PD
+Trigger offer list and Offer row (`PD` / `EPR` / `PPS` / `AVS`), the charger-test Steps rows, PD Spec, the Charger Info
+Proto row, the Spoof page. Also text (2026-12-03): the PD revision, notes, toasts, footers, box titles, tool names, `Var` /
+`Bat` rows, the sheet's `Used` row value, Review lines, the collapsed `Skipped` cells. Cable badges and the `EPR: yes/no`
+row are not offer kinds.
 
-The word maps the same way on the web: SPR fixed = `PD`, EPR fixed = `EPR`, `PPS`, AVS (SPR or EPR) = `AVS`. PD
-Limit's rows are labelled `PD` / `PPS` / `AVS`.
+Compat Result rows (2026-12-03): marker + value in font 16, no tail word. The marker is the verdict (check = pick, white bar =
+usable, amber = the cable caps or blocks it, dim dash = unused, dim text); the focused row's note says it in words. The Pick
+line never repeats the watts the band shows.
 
-PD Spec's CAPS check for the fixed offers is labelled `PD` on the K2 (`spectext::kCheckGrid`; the record and the web keep
-`kCheckShort`).
-
-Stays text (user, 2026-12-03): the PD revision (`PD3.2`), notes, toasts, footers, box titles, tool names, `Var` / `Bat`
-rows, the sheet's `Used` row value (`PPS 20V 3A`), Review lines (`PD 20V5A PPS 21V`), the collapsed `Skipped` row's
-`EPR` / `AVS` cells. Cable badges and the `EPR: yes/no` capability row are not offer kinds.
+The web follows its own worker's scope; the words map the same way: SPR fixed = `PD`, EPR fixed = `EPR`, `PPS`, AVS (SPR or
+EPR) = `AVS`. PD Spec's CAPS check for the fixed offers reads `PD` (`spectext::kCheckGrid`).
 
 ## 6 Copy
 
