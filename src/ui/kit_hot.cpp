@@ -300,7 +300,7 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
     const int total = spot_w + tag_w + val_w + dots_w;
 
     // Precompute element boxes for single-pass fill_except (zero overdraw).
-    Box holes[6];
+    Box holes[7];
     int nh = 0;
     Box spot_box{}, tag_box{}, val_box{}, dot_box[5]{}, link_box{};
     const int16_t pp = vertical ? (opp_edge == PanelEdge::Left ? int16_t(1) : int16_t(3)) : (opp_edge == PanelEdge::Top ? int16_t(1) : int16_t(3));
@@ -393,6 +393,7 @@ K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
                        (static_cast<uint32_t>(r.tail_icon[1]) << 26));
     h = mix_u32(h, r.marker_color | (static_cast<uint32_t>(r.text_color) << 16));
     h = mix_u32(h, r.tail_color | (static_cast<uint32_t>(r.tail_tint) << 16));
+    if (r.badge != OfferKind::None) h = mix_u32(h, static_cast<uint32_t>(r.badge) | (static_cast<uint32_t>(r.badge_dim) << 3));
     h = mix(h, r.text);
     h = mix(h, r.tail);
     h = mix(h, r.col2);
@@ -422,7 +423,9 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     }
 
     const int16_t ty = static_cast<int16_t>(y + row_text_y(kRowH, kSmall.height));
-    const int16_t tx = self->text_x_;
+    const int16_t nx = self->text_x_;   // the badge's and the note's edge
+    const int16_t tx = sp.badge == OfferKind::None ? nx : static_cast<int16_t>(nx + kBadgeW + kBadgeGap);
+    const int16_t by = static_cast<int16_t>(y + 1 + (kRowH - 1 - kBadgeH) / 2);
     std::string_view tail = sp.tail;
     if (sp.tail_yields && !tail.empty() && !sp.chevron) {
         const int tw = sp.tail_tint ? pill_width(text_cells(tail)) : text_width(kSmall, tail);
@@ -437,6 +440,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         holes[nh++] = {hx, hy, static_cast<int16_t>(w), static_cast<int16_t>(h)};
     };
     if (sp.marker != Marker::None) hole(kMarkX, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
+    if (sp.badge != OfferKind::None) hole(nx, by, kBadgeW, kBadgeH);
     if (sp.tail_icons) {
         hole(kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
         hole(kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
@@ -469,7 +473,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     hole(tx, ty, text_width(kSmall, text_v), kSmall.height);
     std::string_view note_v;
     if (hi && r.h > kRowH && !sp.note.empty()) {
-        const int nmax = note_max_px(tx);
+        const int nmax = note_max_px(nx);
         note_v = sp.data ? fit_data(kLabelFont, sp.note, nmax, nbuf) : fit_text(kLabelFont, sp.note, nmax, nbuf);
         // Notes read in sentence case: composed notes start with a mid-sentence word, so the painter capitalises.
         if (note_v[0] >= 'a' && note_v[0] <= 'z' && note_v.size() <= sizeof nbuf) {
@@ -477,7 +481,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
             nbuf[0] = static_cast<char>(note_v[0] - 32);
             note_v = {nbuf, note_v.size()};
         }
-        hole(tx, static_cast<int16_t>(y + kNoteDy), text_width(kLabelFont, note_v), kLabelFont.height);
+        hole(nx, static_cast<int16_t>(y + kNoteDy), text_width(kLabelFont, note_v), kLabelFont.height);
     }
 
     const int16_t rw = self->list_.row_width();
@@ -489,6 +493,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
                 holes, nh, bg);
 
     draw_marker(s, kMarkX, static_cast<int16_t>(y + 7), sp, bg);
+    if (sp.badge != OfferKind::None) draw_kind_badge(s, nx, by, sp.badge, sp.badge_dim, bg);
     if (sp.tail_icons) {
         draw_verdict(s, kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[0]), {}, bg);
         draw_verdict(s, kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[1]), {}, bg);
@@ -516,7 +521,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     const uint16_t dim = hi ? kOnFocusDim : kDim;
     if (!col2_v.empty()) gfx_text(s, kSmall, kCol2X, ty, col2_v, dim, bg);
     gfx_text(s, kSmall, tx, ty, text_v, sp.text_color, bg);
-    if (!note_v.empty()) gfx_text(s, kLabelFont, tx, static_cast<int16_t>(y + kNoteDy), note_v, dim, bg);
+    if (!note_v.empty()) gfx_text(s, kLabelFont, nx, static_cast<int16_t>(y + kNoteDy), note_v, dim, bg);
 }
 
 K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {

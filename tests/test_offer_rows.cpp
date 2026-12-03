@@ -31,7 +31,7 @@ static pd::SourceCaps caps_of(std::initializer_list<uint32_t> raws, bool epr = f
     return c;
 }
 
-// "SPR 5/9V 3A" per row; a dim row gets a leading '~'; the cut and the tail kind are checked apart.
+// "PD 5/9V 3A" per row; a dim row gets a leading '~'; the cut and the tail kind are checked apart.
 struct Got {
     std::vector<std::string> row;
     std::vector<int> cut;
@@ -66,7 +66,7 @@ static void test_bank_100w() {
                                       fixed(20000, 3000), pps(5000, 21000, 3000)});
     const Got g = rows_of(c, {}, false);
     CHECK_EQ(g.row.size(), 4);
-    CHECK_STR(g.row[0].c_str(), "SPR 5/9/12/15/20V 3A");
+    CHECK_STR(g.row[0].c_str(), "PD 5/9/12/15/20V 3A");
     CHECK_STR(g.row[1].c_str(), "~EPR none");
     CHECK_STR(g.row[2].c_str(), "PPS 5-21V 3A");
     CHECK_STR(g.row[3].c_str(), "~AVS none");
@@ -82,8 +82,8 @@ static void test_epr_140w_from_the_epr_list() {
     const uint32_t epr[] = {0, 0, 0, 0, 0, 0, 0, fixed(28000, 5000), avs_epr(15000, 28000, 140)};
     const Got g = rows_of(c, epr, true);
     CHECK_EQ(g.row.size(), 5);
-    CHECK_STR(g.row[0].c_str(), "SPR 5/9/15V 3A");
-    CHECK_STR(g.row[1].c_str(), "SPR 20V 5A");
+    CHECK_STR(g.row[0].c_str(), "PD 5/9/15V 3A");
+    CHECK_STR(g.row[1].c_str(), "PD 20V 5A");
     CHECK_STR(g.row[2].c_str(), "EPR 28V 5A");
     CHECK_STR(g.row[3].c_str(), "PPS 3.3-21V 5A");
     CHECK_STR(g.row[4].c_str(), "AVS 15-28V 140W");
@@ -125,7 +125,7 @@ static void test_nothing_but_5v() {
     const pd::SourceCaps c = caps_of({fixed(5000, 900)});
     const Got g = rows_of(c, {}, false);
     CHECK_EQ(g.row.size(), 4);
-    CHECK_STR(g.row[0].c_str(), "SPR 5V 0.9A");
+    CHECK_STR(g.row[0].c_str(), "PD 5V 0.9A");
     CHECK_STR(g.row[1].c_str(), "~EPR none");
     CHECK_STR(g.row[2].c_str(), "~PPS none");
     CHECK_STR(g.row[3].c_str(), "~AVS none");
@@ -145,8 +145,8 @@ static void test_mixed_currents_and_long_runs() {
     const pd::SourceCaps c = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000),
                                       fixed(20000, 5000)});
     const Got g = rows_of(c, {}, false);
-    CHECK_STR(g.row[0].c_str(), "SPR 5/9/12/15V 3A");
-    CHECK_STR(g.row[1].c_str(), "SPR 20V 5A");
+    CHECK_STR(g.row[0].c_str(), "PD 5/9/12/15V 3A");
+    CHECK_STR(g.row[1].c_str(), "PD 20V 5A");
     const uint32_t epr[] = {0, 0, 0, 0, 0, 0, 0, fixed(28000, 5000), fixed(36000, 5000), fixed(40000, 5000), fixed(48000, 5000)};
     const pd::SourceCaps c2 = caps_of({fixed(5000, 3000)});
     const Got g2 = rows_of(c2, epr, true);

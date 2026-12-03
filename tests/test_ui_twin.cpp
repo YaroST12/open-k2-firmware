@@ -304,6 +304,39 @@ void test_details_page() {
 // The Baseus bank learned alone (HW 2026-11-30): its SKEDB PDPs show as the Sink tab's PDP row on Details (information only;
 // the name and wants follow the sink PDOs). K2_DUMP: the detail and Details in every rotation.
 void settle_ui(Ui &ui);
+
+// The Details grid names its kinds with the kit badge: "PD" over the fixed levels, "PPS" on the range line; portrait and landscape.
+void test_details_kind_badges() {
+    reset();
+    stub_twin_add("Phone PPS", {0x0001912Cu, 0x0002D12Cu, 0xC1A42164u});   // 5 V 3 A, 9 V 3 A, PPS 3.3-21 V 5 A
+    g_stub.twin_gen++;
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);
+    step(ui, 50);
+    CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 1);
+    for (int r = 0; r < 2; r++) {
+        ui.set_rotation(static_cast<uint8_t>(r), g_t);
+        settle_ui(ui);
+        int n[5] = {};
+        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++)
+            for (int k = 1; k < 5; k++) n[k] += g_panel[i] == kit::kKindFill[k];
+        const int box = kit::kBadgeW * kit::kBadgeH;
+        CHECK_EQ(n[1] > box / 2 && n[1] <= box, true);   // one PD badge
+        CHECK_EQ(n[2] > box / 2 && n[2] <= box, true);   // one PPS badge
+        CHECK_EQ(n[3] + n[4], 0);
+        if (const char *dir = std::getenv("K2_DUMP")) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_twin_details_grid_rot%d.panel", dir, r);
+            if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
+        }
+    }
+    ui.set_rotation(0, g_t);
+    settle_ui(ui);
+    press(ui, Button::Back);
+}
+
 void test_details_bank_pdp() {
     reset();
     stub_twin_add("Device 15W", {0x1A01912Cu});
@@ -1329,6 +1362,7 @@ int main() {
     test_wake_then_prove();
     test_wake_refused_without_a_charger();
     test_details_bank_pdp();
+    test_details_kind_badges();
     test_wake_no_offer();
     test_learn_inline_hint();
     test_wake_back_stops();

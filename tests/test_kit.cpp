@@ -55,6 +55,8 @@ struct Model {
     int on = -1;      // the picked row (radio / check)
     bool notes = true;
     uint16_t ink = 0;  // a row's text and tail colour (0 = the default)
+    kit::OfferKind badge[12] = {};
+    bool badge_dim[12] = {};
 };
 void fill_model(Model &m, int n) {
     m.n = n;
@@ -71,6 +73,8 @@ void row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     out.text = m->text[i];
     out.tail = m->tail[i];
     if (m->ink) out.text_color = out.tail_color = m->ink;
+    out.badge = m->badge[i];
+    out.badge_dim = m->badge_dim[i];
     out.note = focused ? std::string_view(m->note[i]) : std::string_view();
 }
 }  // namespace
@@ -240,6 +244,144 @@ static void test_row_list_caches() {
     b = snap();
     CHECK_EQ(changed_in(a, b, 0, 240), 0);
     CHECK_EQ(g_lcd_pixels > pxn, 1);
+}
+
+// Kind words: exactly the four, as a label (the ResultGrid strip paints the badge, grey when nothing was offered or run) or as a
+// row text's first word (kit::split_kind).
+static void test_kind_words() {
+    using kit::OfferKind;
+    CHECK_EQ(int(kit::kind_of_word("PD")), int(OfferKind::Pd));
+    CHECK_EQ(int(kit::kind_of_word("PPS")), int(OfferKind::Pps));
+    CHECK_EQ(int(kit::kind_of_word("AVS")), int(OfferKind::Avs));
+    CHECK_EQ(int(kit::kind_of_word("EPR")), int(OfferKind::Epr));
+    for (const char *w : {"", "PD3.1", "QC2", "Fixed", "SPR AVS", "PD ", "pps"}) CHECK_EQ(int(kit::kind_of_word(w)), int(OfferKind::None));
+    std::string_view t = "PPS 5-11V 3A";
+    CHECK_EQ(int(kit::split_kind(t)), int(OfferKind::Pps));
+    CHECK_EQ(t == "5-11V 3A", true);
+    for (const char *w : {"PD3.x", "QC2 9V", "PPS", "Mi 55W", "No selected steps"}) {
+        std::string_view v = w;
+        CHECK_EQ(int(kit::split_kind(v)), int(OfferKind::None));
+        CHECK_EQ(v == w, true);
+    }
+    auto count = [](uint16_t c) { int n = 0; for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) n += px(x, y) == c; return n; };
+    const int box = kit::kBadgeW * kit::kBadgeH;
+    const kit::ResultCell pass[1] = {{kit::Verdict::Pass, "9-20V", {}}}, none[1] = {{kit::Verdict::None, "not offered", {}}};
+    for (bool focus : {false, true}) {
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "AVS", pass, 1, focus);
+        CHECK_EQ(count(kit::kKindFill[3]) > box / 2 && count(kit::kKindFill[3]) <= box, 1);
+        CHECK_EQ(px(kit::kResultLabelW - 4, 100 + (26 - kit::kBadgeH) / 2), kit::kKindFill[3]);   // right-aligned, as the label was
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "AVS", none, 1, focus);
+        CHECK_EQ(count(kit::kKindFill[3]), 0);
+        CHECK_EQ(count(kInk2) > box / 2, 1);
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "QC2", pass, 1, focus);   // not a PD kind: text
+        for (int k = 1; k < 5; k++) CHECK_EQ(count(kit::kKindFill[k]), 0);
+    }
+}
+
+// A kind label's badge follows its row through the grid's cell-only repaint: skipped, it greys like a fresh paint would.
+static void test_grid_kind_badge_follows_verdicts() {
+    struct M { kit::Verdict v = kit::Verdict::Pending; } m;
+    auto fn = [](void *ctx, int, kit::ResultRowSpec &out) {
+        out.label = "PPS";
+        out.n = 1;
+        out.cells[0] = {static_cast<M *>(ctx)->v, "5-11V", {}};
+    };
+    kit::ResultGrid g;
+    lcd::fill(kBase);
+    g.init(kSurf, 100, 222, fn, &m);
+    g.set_count(1);
+    g.draw();
+    auto count = [](uint16_t c) { int n = 0; for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) n += px(x, y) == c; return n; };
+    CHECK_EQ(count(kit::kKindFill[2]) > 0, 1);
+    m.v = kit::Verdict::Skip;
+    g.draw();
+    const auto step = snap();
+    CHECK_EQ(count(kit::kKindFill[2]), 0);
+    kit::ResultGrid fresh;
+    lcd::fill(kBase);
+    fresh.init(kSurf, 100, 222, fn, &m);
+    fresh.set_count(1);
+    fresh.draw();
+    CHECK_EQ(changed_in(step, snap(), 0, 240), 0);
+    m.v = kit::Verdict::Pass;
+    g.invalidate(); g.draw();
+    m.v = kit::Verdict::Fail;   // live to live: the cell alone
+    const auto a = snap();
+    g.draw();
+    int strip = 0;
+    const auto b = snap();
+    for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) strip += a[size_t(y * 240 + x)] != b[size_t(y * 240 + x)];
+    CHECK_EQ(strip, 0);
+}
+
+// A row's offer-kind badge: the fill in its fixed colour at the text column, the text after it, the note back at the badge edge;
+// a kind or dim change alone repaints that row only; a dim badge is grey.
+// A cell given a kind wears the kit badge on its label's leading blank cells: the kind's colour, grey on a None or Skip cell; a
+// cell with no kind never does, whatever its label reads (the collapsed "EPR AVS" cells stay text).
+static void test_verdict_cell_kind_badge() {
+    const auto count = [](uint16_t c) {
+        int n = 0;
+        for (int y = 100; y < 124; ++y)
+            for (int x = 10; x < 130; ++x) n += px(x, y) == c;
+        return n;
+    };
+    const int full = kit::kBadgeW * kit::kBadgeH;
+    for (const kit::Verdict v : {kit::Verdict::Pending, kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Running, kit::Verdict::None, kit::Verdict::Skip}) {
+        lcd::fill(kBase);
+        kit::draw_verdict(kSurf, 10, 100, 120, 24, v, "    3.3-11V", kBg, false, uint8_t(kit::OfferKind::Pps));
+        const bool dim = v == kit::Verdict::None || v == kit::Verdict::Skip;
+        CHECK_EQ(count(kit::kKindFill[2]) > (dim ? -1 : full / 2), true);
+        CHECK_EQ(dim ? count(kit::kKindFill[2]) : 0, 0);
+        if (dim) CHECK_EQ(count(kInk2) > full / 2, true);
+        int left = 240;   // the badge starts at the label's first cell: 11 cells of 8 px centred in 120
+        for (int x = 10; x < 130 && left == 240; ++x) if (px(x, 107) == (dim ? kInk2 : kit::kKindFill[2])) left = x;   // a row clear of the Skip strike
+        CHECK_EQ(left, 10 + (120 - 11 * 8) / 2);
+    }
+    lcd::fill(kBase);
+    kit::draw_verdict(kSurf, 10, 100, 120, 24, kit::Verdict::Skip, "EPR AVS", kBg);
+    CHECK_EQ(count(kit::kKindFill[3]) + count(kit::kKindFill[4]), 0);
+    CHECK_EQ(count(kInk2) < kit::kBadgeW * kit::kBadgeH / 2, true);   // the dim glyphs only, no grey badge
+}
+
+static void test_row_badge() {
+    Model m; fill_model(m, 4);
+    m.badge[1] = kit::OfferKind::Pps;
+    lcd::fill(kBase);
+    kit::RowList l;
+    l.init(kSurf, kit::kBodyY, row_fn, &m);
+    l.set_count(m.n); l.select(1); l.draw(1);
+    const int y1 = kit::kBodyY + 26;
+    const uint16_t pps = kit::kKindFill[2], avs = kit::kKindFill[3];
+    const int bx = kit::kTextX;
+    CHECK_EQ(ink_in(bx, bx + kit::kBadgeW, y1, y1 + 26, kFocusT) < kit::kBadgeW * 26, 1);
+    int fill = 0;
+    for (int y = y1; y < y1 + 26; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) fill += px(x, y) == pps;
+    CHECK_EQ(fill > kit::kBadgeW * kit::kBadgeH / 2, 1);              // the box, less the word's ink
+    CHECK_EQ(fill <= kit::kBadgeW * kit::kBadgeH, 1);
+    for (int y = kit::kBodyY; y < y1; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) CHECK_EQ(px(x, y) == pps, 0);   // row 0: none
+    CHECK_EQ(ink_in(bx, bx + 40, y1 + 26, y1 + 38, kFocusT) > 0, 1);   // the note starts at the badge edge
+    auto a = snap();
+    m.badge[1] = kit::OfferKind::Avs;                                  // the kind alone
+    l.draw(2);
+    auto b = snap();
+    CHECK_EQ(changed_in(a, b, y1, y1 + 40) > 0, 1);
+    CHECK_EQ(changed_in(a, b, kit::kBodyY, y1), 0);
+    CHECK_EQ(changed_in(a, b, y1 + 40, 240), 0);
+    int n_avs = 0, n_grey = 0;
+    for (int y = y1; y < y1 + 26; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) n_avs += px(x, y) == avs;
+    CHECK_EQ(n_avs > kit::kBadgeW * kit::kBadgeH / 2, 1);
+    a = snap();
+    m.badge_dim[1] = true;                                             // dim alone: a grey box, no kind colour left
+    l.draw(3);
+    b = snap();
+    CHECK_EQ(changed_in(a, b, y1, y1 + 40) > 0, 1);
+    n_avs = 0;
+    for (int y = y1; y < y1 + 26; y++) for (int x = bx; x < bx + kit::kBadgeW; x++) { n_avs += px(x, y) == avs; n_grey += px(x, y) == kInk2; }
+    CHECK_EQ(n_avs, 0);
+    CHECK_EQ(n_grey > kit::kBadgeW * kit::kBadgeH / 2, 1);
 }
 
 static void test_markers() {
@@ -2010,6 +2152,7 @@ void test_ladder_shrinks_with_dirty_rows() {
 } // namespace
 
 int main() {
+    test_verdict_cell_kind_badge();
     test_ladder();
     test_ladder_shrinks_with_dirty_rows();
     test_ladder_settles_exact();
@@ -2042,6 +2185,9 @@ int main() {
     test_last_row_opens_over_empty_slot();
     test_row_without_note_stays_26();
     test_row_list_caches();
+    test_row_badge();
+    test_kind_words();
+    test_grid_kind_badge_follows_verdicts();
     test_row_list_browse();
     test_action_cell_browse();
     test_markers();

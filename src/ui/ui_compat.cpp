@@ -15,6 +15,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/ui/home_model.hpp"
+#include "k2/ui/offer_rows.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui_cable_list.hpp"
 #include "k2/ui/ui.hpp"
@@ -38,7 +39,7 @@ constexpr kit::IdentLayout slice_layout(int idx) {
 constexpr int16_t kBandH = 28;
 constexpr int16_t kKvY = kBandH + 1;
 constexpr int16_t kKvPitch = 22;
-// Value worst cases: "PPS 20.98V 4.95A" (16), "Charger 240/240W" (16).
+// Value worst cases: a kind badge + "20.98V 4.95A" (the badge takes under 4 cells), "Charger 240/240W" (16).
 constexpr kit::KvLayout kResKv{kKvY, kKvPitch, 6, nullptr, nullptr, 54, 16, Align::Left, true};
 static_assert(kResKv.value_x + kResKv.value_chars * int(kSmallAdvPx) <= 208 - 6, "Result value box stays on the body");
 constexpr int16_t kResRuleY = kKvY + 2 * kKvPitch;
@@ -52,6 +53,8 @@ constexpr const char *kVerdictWords[] = {"FULL", K2_P("LIMITED"), K2_P("5V ONLY"
 constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved sinks")};
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
+// The focused offer's verdict in words (the marker says it as a shape; the values are in the row).
+constexpr const char *kRowNotes[] = {K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Not used by the sink"), K2_P("Cable blocks it above ")};
 constexpr const char *kNoCapsHead = K2_P("NO PD LIST");
 constexpr const char *kNoCapsMsg = K2_P("Re-test charger to save PD list");
 constexpr const char *kNoCapsSub = K2_P("BACK to pick another");
@@ -60,6 +63,7 @@ static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kStackChipEnd - 14), "Setup s
 static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kStackRight - kit::kStackBadgeX), "Setup empty hint fits");
 static_assert(all_fit_p(kVerdictWords, kSmallAdvPx, 208 - 5 * int(kSmallAdvPx) - 8), "verdict word + \" 240W\" fits the band");
 static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "Picker empty row fits");
+static_assert(all_fit_p(kRowNotes, kLabelAdv, kit::kNoteMaxPx - 5 * int(kLabelAdv)), "a row note + \"3.25A\" fits the note box");
 static_assert(fits_px_p(kLabelAdv, kNoCapsMsg, 196), "NoCaps message fits on one font-12 line");
 static_assert(fits_px_p(kLabelAdv, kNoCapsSub, 196), "NoCaps sub-line fits on one font-12 line");
 
@@ -86,27 +90,13 @@ void format_card_name(const rc::Card &c, char *out, std::size_t cap) {
     copy_str(out, cap, b.view());
 }
 
+// An offer's value; its kind is the row's badge (offers::stack_kind).
 void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
-    if (p.type == pd::PdoType::Fixed) {
-        if (p.max_mv > 20000) b.put("EPR ");
-        put_level(b, p.max_mv, 'V');
-        b.put_char(' ');
-        put_level(b, p.max_ma, 'A');
-    } else if (p.type == pd::PdoType::Pps) {
-        b.put("PPS ");
-        put_level(b, p.min_mv, '-');
-        put_level(b, p.max_mv, 'V');
-        b.put_char(' ');
-        put_level(b, p.max_ma, 'A');
-    } else if (p.type == pd::PdoType::Avs) {
-        b.put("AVS ");
-        put_level(b, p.min_mv, '-');
-        put_level(b, p.max_mv, 'V');
-        if (p.max_mw > 0) b.put_char(' ').put_u32(round::mw_to_w(p.max_mw)).put_char('W');
-        else if (p.max_ma > 0) { b.put_char(' '); put_level(b, p.max_ma, 'A'); }
-    } else {
-        b.put("PD");
-    }
+    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) put_level(b, p.min_mv, '-');
+    put_level(b, p.max_mv, 'V');
+    b.put_char(' ');
+    if (p.type == pd::PdoType::Avs && p.max_mw > 0) b.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+    else put_level(b, p.max_ma, 'A');
 }
 
 // The card's PD list: 1 = the saved one (with its PDP), 2 = the live one when the card is the charger on the port, 0 = none.
@@ -654,14 +644,16 @@ void CompatPage::update(std::uint32_t now_ms) {
         if (o.kind == twin::Kind::None) {
             pick_v.put("none");
         } else {
-            if (o.kind == twin::Kind::Pps) pick_v.put("PPS ");
-            else if (o.mv > 20000) pick_v.put("EPR ");
             put_level(pick_v, o.mv, 'V');
             pick_v.put_char(' ');
             put_level(pick_v, o.ma, 'A');
         }
-        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_v.view(),
-                    o.kind == twin::Kind::None ? kDim : kText, true);
+        const kit::OfferKind pick_kind = o.kind == twin::Kind::None ? kit::OfferKind::None
+                                         : o.kind == twin::Kind::Pps  ? kit::OfferKind::Pps
+                                         : o.mv > 20000               ? kit::OfferKind::Epr
+                                                                      : kit::OfferKind::Pd;
+        kit::kv_row_kind(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_kind, pick_v.view(),
+                         o.kind == twin::Kind::None ? kDim : kText);
 
         StrBuf<24> lim_v;
         uint16_t lim_col = kText;   // colour only where something holds the sink back
@@ -761,33 +753,19 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
         break;
     }
 
+    out.badge = static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1);
+    out.badge_dim = row.verdict == compat::PdoVerdict::Unused;
     if (focused) {
         StrBuf<32> nb;
-        switch (row.verdict) {
-        case compat::PdoVerdict::Pick:
-        case compat::PdoVerdict::Ok: {
-            const uint32_t w = round::mv_ma_to_w(row.got_mv, row.got_ma);
-            nb.put(row.verdict == compat::PdoVerdict::Pick ? K2_P("Picked: ") : K2_P("Match: "));
-            put_level(nb, row.got_mv, 'V');
-            nb.put_char(' ');
-            put_level(nb, row.got_ma, 'A');
-            nb.put_char(' ').put_u32(w).put_char('W');
-            break;
-        }
-        case compat::PdoVerdict::CableCaps:
-            if (row.got_mv == 0) {
-                nb.put(K2_P("Blocked by "));
+        nb.put(kRowNotes[static_cast<int>(row.verdict)]);
+        if (row.verdict == compat::PdoVerdict::CableCaps) {
+            if (row.got_mv == 0) {   // the cable's voltage keeps the offer out
+                nb.clear();
+                nb.put(kRowNotes[4]);
                 put_level(nb, self.cab_mv_, 'V');
-                nb.put(K2_P(" cable"));
             } else {
-                nb.put(K2_P("Capped by "));
                 put_level(nb, row.cap_ma ? row.cap_ma : self.cab_ma_, 'A');
-                nb.put(K2_P(" cable"));
             }
-            break;
-        case compat::PdoVerdict::Unused:
-            nb.put(K2_P("Not requested by sink"));
-            break;
         }
         copy_str(rd.note, sizeof(rd.note), nb.view());
         out.note = rd.note;

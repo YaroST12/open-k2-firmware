@@ -196,14 +196,18 @@ static void test_pd_tabs_text() {
     g_stub.caps.pdos[0] = pd::decode_pdo(fixed);
     ui.goto_page(kPdPage, 1100);
     ui.tick(1200);
-    // Release action focus and scroll to the top of the fact list (SPR at y 46, EPR "none" at y 67).
+    // Release action focus and scroll to the top of the fact list (PD at y 46, "ID" at y 130).
     ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
     ui.tick(1300);
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        check_text(ui, 4, 72, 50, 88, kLabelFont, "EPR", kDim, kBg);   // key at x 4, row_y+5 (row 1 at y 67)
+        check_text(ui, 4, 135, 50, 151, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 130; rows 0-3 wear kind badges)
+        int pd = 0, off = 0;   // the offer keys are kind badges: PD in its colour, the three absent kinds grey
+        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) pd += g_panel[i] == kit::kKindFill[1], off += g_panel[i] == kInk2;
+        CHECK_EQ(pd > kit::kBadgeW * kit::kBadgeH / 2 && pd <= kit::kBadgeW * kit::kBadgeH, true);
+        CHECK_EQ(off > 3 * kit::kBadgeW * kit::kBadgeH / 2, true);
         parity(ui, 1300);
     }
     // Cable place: no cable read, so the identity headline names it.
@@ -269,6 +273,15 @@ static void test_pd_tabs_dump() {
     CHECK_EQ(on_pd(ui), true);
 }
 
+// K2_DUMP=dir: the panel as <dir>/k2_<name>_r<rot>.panel (tools/panel2png.py).
+static void dump_panel(const char *name, unsigned rot) {
+    const char *dir = std::getenv("K2_DUMP");
+    if (!dir) return;
+    char path[256];
+    std::snprintf(path, sizeof path, "%s/k2_%s_r%u.panel", dir, name, rot);
+    if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+}
+
 static void test_trigger_ranges() {
     Ui ui; fixture(ui);
     const uint32_t avs = 0xD0000000u | (511u << 17) | (255u << 8) | 255u;
@@ -283,8 +296,10 @@ static void test_trigger_ranges() {
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        // The widest AVS row: text from x8 (an unmarked list), the power at the right edge (x166..198), on the focused row (y2..28).
-        check_text(ui, 8, 8, 198, 27, kSmall, "AVS 25.5-51.1V", kText, kFocusT);
+        dump_panel("pdtrig_offers", r);
+        // The widest AVS row: the kind badge at x8 (an unmarked list), the value after it, the power at the right edge (x166..198),
+        // on the focused row (y2..28).
+        check_text(ui, 8 + kit::kBadgeW + kit::kBadgeGap, 8, 198, 27, kSmall, "25.5-51.1V", kText, kFocusT);
         check_text(ui, 166, 8, 198, 27, kSmall, "255W", kWatt, kFocusT, 0, true);
         parity(ui, 1300);
     }
@@ -306,8 +321,9 @@ static void test_trigger_edit_caption() {
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1400);
         settle(ui, 1400);
+        dump_panel("pdtrig_edit", r);
         // VOLTAGE: the offer (amps dropped when text+tail > 20 cells) and its exact current limit in the table.
-        check_text(ui, 64, 5, 208, 25, kSmall, "PPS 3.3-25.5V", kText, kBg);
+        check_text(ui, 64 + kit::kBadgeW + kit::kBadgeGap, 5, 208, 25, kSmall, "3.3-25.5V", kVolt, kBg);   // after the PPS badge, in the volts colour
         check_text(ui, 64, 25, 208, 45, kSmall, "6.35A", kAmp, kBg);
         parity(ui, 1400);
     }

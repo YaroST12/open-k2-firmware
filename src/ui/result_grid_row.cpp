@@ -39,6 +39,18 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
     }
     result_layout::RowTokens rt;
     result_layout::row_tokens(args.layout, r_idx, args.steps, args.sweep_view, rt);
+    // A line of one kind's chips: the kind word is the line's label (the kit badge), not a prefix of every cell.
+    uint8_t line_kind = 0;
+    for (int k = 0; k < ln.count() && !args.kind_in_cell; ++k) {
+        const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
+        if (tk.glue) continue;
+        if (!tk.kind || (line_kind && result_layout::kind_word(tk.kind)[0] != result_layout::kind_word(line_kind)[0])) { line_kind = 0; break; }
+        line_kind = tk.kind;
+    }
+    if (line_kind) {
+        put_clip(buf.lbl, result_layout::kind_word(line_kind));
+        out.label = buf.lbl;
+    }
     int n = 0;
     for (int k = 0; k < ln.count() && n < kit::kResultMaxCells; ++k) {
         const size_t ti = static_cast<size_t>(ln.first() + k);
@@ -52,10 +64,12 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
                 volts = volts.substr(0, sp);
             }
         }
-        if (tk.kind) {
-            StrBuf<14> w;
-            w.put(result_layout::kind_word(tk.kind)).put_char(' ').put(volts);
+        if (tk.kind && !line_kind) {
+            StrBuf<14> w;   // no label strip (Running's column, the step chip): the cell wears the badge on its leading cells
+            w.put("    ").put(volts);
+            static_assert(kit::kKindCells == 4);
             put_clip(buf.txt[n][0], w.view());
+            out.cells[n].kind = static_cast<uint8_t>(tk.kind == result_layout::kKindPps ? kit::OfferKind::Pps : kit::OfferKind::Avs);
         } else {
             put_clip(buf.txt[n][0], volts);
         }

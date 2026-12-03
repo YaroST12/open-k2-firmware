@@ -351,6 +351,7 @@ static void test_sink_tab_not_empty_when_a_sink_was_seen() {
 // for the settle window (the Source tab still shows "Waiting for caps..."), settles to None at attach+1.5 s
 // and the tab then says there is no PD (ROADMAP 2026-11-10, Row C); the caps wait itself still ends after
 // pd::kWaitingCapsMs.
+static void dump_panel(const char *name);
 static void test_source_tab_leaves_waiting_after_timeout() {
     Ui &ui = fresh_ui();                    // detached: cc 0, VBUS 0
     g_stub.pm.vbus_mv = 5000;              // a plain 5 V port, no PD traffic at all
@@ -363,6 +364,7 @@ static void test_source_tab_leaves_waiting_after_timeout() {
     for (int i = 0; i < 8; i++) ui.tick(t += 100);     // t = 21200: still inside the 1.5 s settle window
     CHECK_EQ(int(ui.link().pd_verdict()), int(pd::PdVerdict::Pending));
     const auto waiting_frame = frame();                // Source tab: "Waiting for caps..."
+    dump_panel("k2_source_waiting_caps");
     for (int i = 0; i < 6; i++) ui.tick(t += 100);     // past attach+1500: the verdict settles
     CHECK_EQ(int(ui.link().pd_verdict()), int(pd::PdVerdict::None));
     CHECK_EQ(int(ui.link().pd_none_why()), int(pd::PdNoneWhy::SourceNeverOffered));
@@ -3831,6 +3833,32 @@ static void test_stale_charger_slice_drops_lim_chip() {
     CHECK_EQ(k.amber, 0);
 }
 
+// The sheets key an offer row by its kind badge: the kind's colour live, grey on a "none" row and on the whole sheet after a detach.
+static void test_sheet_offer_keys_are_kind_badges() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    inline_pd_scene(ui, t);
+    const int x0 = kOppRailThickness + 4, x1 = x0 + kit::kBadgeW, full = kit::kBadgeW * kit::kBadgeH;
+    const auto key_px = [&](uint16_t col) { return count_px(40, 240, x0, x1, col); };
+    t = open_and_settle(ui, kConnTabAlias, t);            // Charger sheet: PD 5V, PD 20V, then EPR / PPS / AVS "none"
+    dump_panel("k2_sheet_keys_charger");
+    CHECK(key_px(kit::kKindFill[1]) > full / 2 && key_px(kit::kKindFill[1]) <= full);
+    CHECK(key_px(kInk2) > 3 * full / 2 && key_px(kInk2) <= 3 * full);
+    CHECK_EQ(key_px(kit::kKindFill[2]) + key_px(kit::kKindFill[3]) + key_px(kit::kKindFill[4]), 0);
+    g_stub.sink_seen.valid = true; g_stub.sink_seen.n = 2;   // the Sink sheet's fixed row is keyed PD too
+    g_stub.sink_seen.raw = {(100u << 10) | 300u, (180u << 10) | 300u};
+    t = open_and_settle(ui, kConnTabAlias + 2, t);
+    for (int i = 0; i < 12 && key_px(kit::kKindFill[1]) == 0; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); settle(ui, t += 50); }
+    dump_panel("k2_sheet_keys_sink");
+    CHECK(key_px(kit::kKindFill[1]) > full / 2 && key_px(kit::kKindFill[1]) <= full);
+    g_stub.sink_seen = {};
+    unplug_charger(ui, t);                                // LAST: every key grey
+    t = open_and_settle(ui, kConnTabAlias, t);
+    dump_panel("k2_sheet_keys_charger_stale");
+    CHECK_EQ(key_px(kit::kKindFill[1]), 0);
+    CHECK(key_px(kInk2) > 4 * full / 2);
+}
+
 // A detach ends the session: the held offers and cable stay readable but grey, a LAST pill, no amber and no green.
 static void test_overview_slices_go_stale_on_detach() {
     Ui &ui = fresh_ui();
@@ -4948,6 +4976,7 @@ int main() {
     test_charger_slice_revision_chip_names_the_wire_revision();
     test_charger_slice_lim_chip_while_armed();
     test_stale_charger_slice_drops_lim_chip();
+    test_sheet_offer_keys_are_kind_badges();
     test_overview_slices_facts_only();
     // VID-PID fallback & Mfr/Ext row tests
     {

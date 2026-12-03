@@ -16,11 +16,12 @@ const C = require("../docs/site/r/card.js");
 const golden = JSON.parse(readFileSync(new URL("./fixtures/web_card_golden.json", import.meta.url), "utf8"));
 const bytes = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
 const ALG_GROUP = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2];   // k2proto TEST_ALGORITHM_GROUPS
-// A range chip reads the range only and its line wears the kind badge (2026-12-03); the golden still spells the kind in the chip
-// until the firmware's grid follows, so the kind word is put back here.
+// A range chip reads the range only and its line wears the kind badge (2026-12-03), on the K2 and here: the K2 names the kind as the
+// line's label, the web keeps it on the chips (a line of one kind's chips).
 const KW = { pps: "PPS", avs: "AVS" };
-const shape = (lines) => lines.map((l) => ({ label: l.label, section: !!l.section,
-  cells: l.cells.map((c) => [c.verdict, (c.kind && KW[c.kind] ? KW[c.kind] + " " : "") + c.label, c.current || ""]) }));
+const lineKind = (l) => (l.cells.length && l.cells.every((c) => c.kind && c.kind === l.cells[0].kind) ? KW[l.cells[0].kind] || "" : "");
+const shape = (lines) => lines.map((l) => ({ label: l.label || lineKind(l), section: !!l.section,
+  cells: l.cells.map((c) => [c.verdict, c.label, c.current || ""]) }));
 
 test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);

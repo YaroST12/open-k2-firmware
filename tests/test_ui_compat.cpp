@@ -52,12 +52,23 @@ void settle(Ui &ui) { for (int i = 0; i < 12; i++) ui.tick(g_t += 20); }
 
 std::vector<uint16_t> panel() { return std::vector<uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
 
+// Badge fill pixels of the last rotations() walk: [rot][PD, PPS, AVS, EPR]; g_walk_px: the most seen while result_of() walked
+// the rows (the list scrolls, so every row was on the panel once).
+int g_badge_px[4][4];
+int g_walk_px[4];
+int kind_px(int k) {
+    int n = 0;
+    for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++) n += g_panel[i] == kit::kKindFill[k + 1];
+    return n;
+}
+
 // The view in the four rotations, dumped under `what`.
 void rotations(Ui &ui, const char *what) {
     for (uint8_t rot = 0; rot < 4; ++rot) {
         ui.set_rotation(rot, g_t += 50);
         settle(ui);
         dump(what, rot);
+        for (int k = 0; k < 4; k++) g_badge_px[rot][k] = kind_px(k);
     }
     ui.set_rotation(0, g_t += 50);
     settle(ui);
@@ -358,9 +369,15 @@ int result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what, int cable 
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
     rotations(ui, what);
+    for (int k = 0; k < 4; k++) g_walk_px[k] = 0;
+    for (int i = 0; i < cp->result().n_rows; i++) press(ui, Button::Minus);   // to the top (the focus opens on the pick)
     for (int i = 0; i < cp->result().n_rows; i++) {   // every row's note opens in turn
-        press(ui, Button::Plus);
+        if (i) press(ui, Button::Plus);
         settle(ui);
+        char name[48];
+        std::snprintf(name, sizeof name, "%s_row%d", what, i);
+        dump(name, 0);
+        for (int k = 0; k < 4; k++) g_walk_px[k] = std::max(g_walk_px[k], kind_px(k));
     }
     int capped = 0;
     for (int i = 0; i < cp->result().n_rows; i++) capped += cp->result().rows[i].verdict == compat::PdoVerdict::CableCaps;
@@ -383,11 +400,27 @@ void test_result_worst_case_strings() {
     const uint8_t w65_sink = save_sink_twin("Laptop 65W", 0x17EFu, 0x6090u, {0x3601912Cu, 0x00064145u});
     // PPS 3.3-20.9 V 4.95 A and 28 V 5 A: the longest pick digits, and offers a 3 A cable caps or blocks
     const uint8_t big_sink = save_sink_twin("Laptop 140W", 0x17EFu, 0x6091u, {0x3601912Cu, 0x0008C1F4u, 0xC1A22163u});
-    result_of(ui, pps65, pps_sink, "pps_pick");
-    result_of(ui, pps65, w65_sink, "cable_caps");
+    // Kind badges: one coloured box per used offer, grey on an unused one, the same pixels in every rotation.
+    constexpr int kBox = kit::kBadgeW * kit::kBadgeH;
+    result_of(ui, pps65, pps_sink, "pps_pick");          // PD 5 V Ok + PPS picked (row and Pick line); 9/15/20 V unused
+    const int pps_picked = g_badge_px[0][1];
+    CHECK_EQ(pps_picked > kBox && pps_picked <= 2 * kBox, true);
+    CHECK_EQ(g_badge_px[0][0] > kBox / 2 && g_badge_px[0][0] <= kBox, true);
+    CHECK_EQ(g_badge_px[0][2] + g_badge_px[0][3], 0);
+    for (int rot = 1; rot < 4; rot++)
+        for (int k = 0; k < 4; k++) CHECK_EQ(g_badge_px[rot][k], g_badge_px[0][k]);
+    result_of(ui, pps65, w65_sink, "cable_caps");        // a fixed-only sink: the PPS offer is unused, its badge grey
+    CHECK_EQ(g_badge_px[0][1], 0);
     result_of(ui, epr140, w65_sink, "epr_avs");
-    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Capped by" / "Blocked by" notes open in the walk
+    CHECK_EQ(g_walk_px[2] + g_walk_px[3], 0);            // AVS and 28 V unused by a 65 W sink: grey on every scroll position
+    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Cable caps it" / "Cable blocks it" notes open in the walk
+    CHECK_EQ(g_walk_px[3] > kBox / 2 && g_walk_px[3] <= kBox, true);   // 28 V blocked by the cable, not unused: its badge keeps the colour
     CHECK_EQ(result_of(ui, epr140, big_sink, "epr_5a_cable", 2), 0);
+    CHECK_EQ(g_walk_px[3] > kBox / 2 && g_walk_px[3] <= kBox, true);   // 28 V usable: one EPR badge
+    CHECK_EQ(g_walk_px[2], 0);                           // the AVS offer stays unused
+    // A sink that also takes 20 V 5 A fixed: on a 3 A cable an offer is capped, its note names the amps
+    const uint8_t cap_sink = save_sink_twin("Laptop 100W", 0x17EFu, 0x6092u, {0x3601912Cu, 0x000641F4u, 0xC1A22163u});
+    CHECK_EQ(result_of(ui, epr140, cap_sink, "caps_note") > 0, true);
 }
 
 // The picker reads a row's name and watts from flash once, in update(), never inside the RowList paint: an idle repaint reads

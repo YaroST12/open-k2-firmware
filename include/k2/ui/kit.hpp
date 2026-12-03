@@ -167,8 +167,10 @@ inline VerdictStyle verdict_style(Verdict v) {
 // S16 from 22 px tall) in the ink colour, or the state's glyph (check, cross, tilde, dash, dot) when the label is empty.
 // `sweep` adds the small dim "S" mark right of a labelled cell's text (a deep sweep ran on what the chip names): the label is
 // centred in the cell minus kSweepMarkW, so label + a fixed kSweepGap (6 px) + mark is the centred group; the mark takes no tone of its own.
+// `kind` (an OfferKind): the label starts with kKindCells blank cells and the kit badge sits on them ("[PPS] 3.3-11V"), grey on a
+// None or Skip cell.
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, std::string_view label,
-                  uint16_t under, bool sweep = false);
+                  uint16_t under, bool sweep = false, uint8_t kind = 0);
 // Pixels a cell streams beyond its area: a Skip label's strike is painted over the text, the label's width + 2 px (clipped to
 // the cell). 0 for every other verdict and for an empty label. The budgeted grid adds it to the cell's cost.
 int strike_px(Verdict v, std::string_view label, int16_t w, int16_t h);
@@ -195,6 +197,33 @@ void draw_top_bar(const Surface &s, std::string_view title, int step = 0, std::s
 // ---- RowList -------------------------------------------------------------------------------------------------------------
 // Level: a fill level by shape (Device twins' prediction): state 0 hollow frame, 1 the frame with its lower half solid, 2 solid.
 enum class Marker : uint8_t { None, Radio, Box3, Check, Verdict, Icon, Level };
+// ---- Offer-kind badge ----------------------------------------------------------------------------------------------------
+// Wherever a PD offer kind labels a row or a cell it is this badge, never the plain word (user 2026-12-03): a filled font-12 pill
+// in the kind's fixed colour (PD #d9c800, PPS #19c7d6, AVS #b47cff, EPR #ff6f8f), grey when `dim` (unused, stale). Other
+// protocols (QC, AFC, ...) stay text. Native size in every rotation; `ground` is what lies beside it under a stretch.
+enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr };
+constexpr int16_t kBadgeW = 22, kBadgeH = 12;
+constexpr uint16_t rgb565(uint32_t rgb) {
+    return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
+}
+// The fixed kind colours (user, 2026-12-01), by OfferKind.
+inline constexpr uint16_t kKindFill[5] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f)};   // 3 cells of font 12 + 4
+constexpr int16_t kBadgeGap = 5;                // badge to the value after it in a font-16 row
+void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground);
+// The badge inside a line of text: `dx` native pixels past the text's origin (x, y; glyphs keep their advance under a stretch), on
+// cells the caller left blank. A font-16 line gives it kKindCells (3 for the badge, 1 space); font 12 needs one more.
+inline constexpr unsigned kKindCells = 4;
+void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground);
+// The kind a label names: exactly "PD", "PPS", "AVS" or "EPR"; anything else ("PD3.1", "QC2", "Fixed") is None and stays text.
+OfferKind kind_of_word(std::string_view word);
+// A row text that starts with a kind word and a space ("PPS 5-11V 3A"): the kind, and the text without it; else None, untouched.
+OfferKind split_kind(std::string_view &text);
+// A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width.
+int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
+struct KvLayout;
+// A kv_row whose value names an offer: the kind badge (none for OfferKind::None), then the value in unit colours.
+void kv_row_kind(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, OfferKind kind, std::string_view value, uint16_t ink);
+
 struct RowSpec {
     Marker marker = Marker::None;
     uint8_t state = 0;           // Radio / Check: 0 off, 1 on. Box3 / Level: 0 off, 1 part, 2 on. Verdict: a Verdict value
@@ -214,6 +243,8 @@ struct RowSpec {
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
+    OfferKind badge = OfferKind::None;   // the offer-kind badge at the text edge; the text starts kBadgeW + kBadgeGap further right
+    bool badge_dim = false;              // ... grey: an offer nothing uses
 };
 constexpr int16_t kCol2X = 104;
 // The run of `s` that starts at `at`: a quantity (digits, '.', '-' and its V, A or W: `unit` = that letter) or the plain text up
@@ -341,7 +372,8 @@ constexpr int16_t kPlaceListY = kIdY + 46;
 struct Ident {
     // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R);
     // Plain: a normal state as dim text, no pill (pills are for exceptions)
-    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain };
+    // Offer: an offer kind the source has (PPS, AVS, EPR), filled in the kind's colour like the kit badge
+    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
     struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     const char *tag = "";   // optional overline in font 12 above the headline (a Link slice: CHARGER, CABLE, DEVICE)
     StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
@@ -397,7 +429,7 @@ constexpr int16_t kStackRuleX = 66;                       // the divider; the he
 constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / now / foot text width
 constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: the active row's bar, then its fill
 constexpr int16_t kStackBarW = 5;                        // the verdict bar (user 2026-12-01: 5 px), then 1 px clear
-constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = 22, kStackBadgeH = 12;   // 3 cells of font 12 + 4
+constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = kBadgeW, kStackBadgeH = kBadgeH;
 constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
 constexpr int16_t kStackRight = 205;                      // the watts' right edge
 constexpr int16_t kStackRowDy = 19, kStackRowH = 14;      // the first row under the tag line; the row pitch
@@ -412,7 +444,7 @@ static_assert(9 * 6 <= kStackColW, "a 9-cell now / foot line fits (now 36.8W, no
 
 struct StackRow {
     // the badge fill: the offer kinds, then the cable's (amber 5 A, grey 3 A / USB / PAS / R, violet active); None = no badge
-    enum Badge : uint8_t { None, Pd, Pps, Avs, Epr, Amber, Grey, Act };
+    enum Badge : uint8_t { None, Pd, Pps, Avs, Epr, Amber, Grey, Act };   // Pd..Epr = OfferKind
     enum Tail : uint8_t { Amp, Watt, Ink, Dim, Warn };
     Badge badge = None;
     const char *key = "";   // the badge word: PD, PPS, 5A, USB, R ...
@@ -544,6 +576,7 @@ struct ResultCell {
     std::string_view label;     // the volt text ("5V"), or the reason on a lone never-ran cell
     std::string_view current;   // "3A": brackets are drawn under the run of cells that share it; empty = volt-only
     bool sweep = false;         // a deep sweep ran on this chip's APDO: the dim "S" mark after the label
+    uint8_t kind = 0;           // an OfferKind: the label leads with kKindCells blanks and the cell paints the badge on them
 };
 struct ResultRowSpec {
     std::string_view label;     // unit label, up to 9 chars at S12

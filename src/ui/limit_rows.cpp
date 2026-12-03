@@ -77,7 +77,7 @@ void dropped(Cell &c, Tech by) {
     c.badge = Badge::Dropped;
     Out o = cell_out(c.cur);
     o.str(K2_P("cut by "));
-    o.str(by == Tech::Fixed ? K2_P("Fixed") : by == Tech::Pps ? "PPS" : "AVS");
+    o.str(by == Tech::Fixed ? "PD" : by == Tech::Pps ? "PPS" : "AVS");
 }
 
 std::uint16_t pps_grid_lo(const Offer &o) {

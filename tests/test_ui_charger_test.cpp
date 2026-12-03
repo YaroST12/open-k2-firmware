@@ -329,6 +329,27 @@ static int wizard_text_y(int row, int open = -1, int y0 = kit::kBodyY) {
 constexpr int kSavedRoom = kit::kTailX - 40 - 8 - kit::kTextX;   // a saved clone's name: the room before the dim "saved" tail
 constexpr int kNoTailRoom = kTwinContentW - ListView::kBarW - kit::kTextX;   // a row with no rating column and no tail: up to the scroll lane
 constexpr int kNextPillRoom = kit::kTailX - pill_width(text_cells("NEXT")) - kit::kTailGap - kit::kTextX;   // room beside a NEXT pill
+// The Results best line as the page draws its text: a kind word's cells are blank (the kit badge sits on them), a "PD" takes a
+// third cell when the 25-cell line has one to spare.
+[[maybe_unused]] static std::string best_shown(const std::string &line) {
+    std::string out;
+    size_t spare = line.size() < 25 ? 25 - line.size() : 0;
+    for (size_t at = 0; at <= line.size();) {
+        const size_t e = std::min(line.find(' ', at), line.size());
+        const std::string w = line.substr(at, e - at);
+        if (kit::kind_of_word(w) != kit::OfferKind::None) {
+            size_t cells = w.size();
+            if (cells < 3 && spare) { cells = 3; spare--; }
+            out.append(cells, ' ');
+        } else {
+            out += w;
+        }
+        if (e < line.size()) out += ' ';
+        at = e + 1;
+    }
+    return out;
+}
+
 static void check_text_at(const Font& font, int y, std::string_view text, uint16_t color, uint16_t bg, int x0 = kit::kTextX) {
     const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
@@ -2447,13 +2468,21 @@ static void test_steps_rows_show_whole_labels() {
             for (size_t i = 0; i < steps.size() && !matched; ++i) {
                 const auto text = step_label::label(steps[i], i ? &steps[i - 1] : nullptr);
                 char fitted[kFitBuf];
-                const auto shown = fit_text(kSmall, text.view(), w, fitted);
+                std::string_view value = text.view();   // a kind word is the row's badge: the value follows it
+                const int dx = kit::split_kind(value) != kit::OfferKind::None ? kit::kBadgeW + kit::kBadgeGap : 0;
+                const auto shown = fit_text(kSmall, value, w - dx, fitted);
                 gfx_fill(kContent0, kit::kTextX, y, w, kSmall.height, bg);
-                gfx_text(kContent0, kSmall, kit::kTextX, y, shown, kText, bg);
+                gfx_text(kContent0, kSmall, static_cast<int16_t>(kit::kTextX + dx), y, shown, kText, bg);
                 std::vector<uint8_t> want;
                 for (int yy = y; yy < y + kSmall.height; ++yy)
                     for (int x = kit::kTextX; x < kit::kTextX + w; ++x) want.push_back(PANEL[yy * LCD_WIDTH + x] != bg);
-                matched = want == seen;
+                matched = true;
+                bool badge = false;   // the badge columns hold its box, the rest is the value's pixels
+                for (size_t p = 0; p < want.size(); ++p) {
+                    if (int(p % size_t(w)) < dx) badge = badge || seen[p];
+                    else matched = matched && want[p] == seen[p];
+                }
+                matched = matched && (dx == 0 || badge);
                 if (matched && text.view().find("\xE2\x86\x92") != std::string_view::npos) ++ramps;
                 if (matched && steps[i].verdict == ct::Verdict::Fail) ++failed_rows;
             }
@@ -2538,6 +2567,12 @@ static void test_step_label_gallery() {
         }
         CHECK_EQ(ui.charger_test_stage(), 5);
         shot("running", t, false);   // mid-run: the painter is never waited for
+        {   // the step chip ("[AVS] 12V") and the unit's range cells wear the kit kind badge: two AVS and two PPS badges
+            int avs = 0, pps = 0;
+            for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) avs += g_panel[i] == k2::kit::kKindFill[3], pps += g_panel[i] == k2::kit::kKindFill[2];
+            const int full = k2::kit::kBadgeW * k2::kit::kBadgeH;
+            CHECK_EQ(avs > full && avs <= 2 * full && pps > full && pps <= 2 * full, true);
+        }
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         ui.tick(t); t += 200; ui.tick(t); t += 200;
@@ -2632,7 +2667,7 @@ static void test_pd_block_scenes() {
             std::string want = s.ver;
             for (size_t i = 0; i < n && want.size() + 2 + std::strlen(lines[i].text) <= 26; ++i) want += std::string("  ") + lines[i].text;
             CHECK_EQ(want.size() > std::strlen(s.ver), true);
-            check_text_at(kSmall, k2::runlay::kResBestY, want, kText, kBg, 6);
+            check_text_at(kSmall, k2::runlay::kResBestY, best_shown(want), kText, kBg, 6);
         }
         move(ui, 40, t); shot("end");
         top(ui, t); settle(ui, t);
@@ -2872,7 +2907,7 @@ static void test_pd_version_answer_against_the_offer() {
             const size_t n = result_layout::summarize(ui.charger_test_results().steps(), lines);
             std::string want = c.head;
             for (size_t i = 0; i < n && want.size() + 2 + std::strlen(lines[i].text) <= 26; ++i) want += std::string("  ") + lines[i].text;
-            check_text_at(kSmall, k2::runlay::kResBestY, want, kText, kBg, 6);
+            check_text_at(kSmall, k2::runlay::kResBestY, best_shown(want), kText, kBg, 6);
         }
     }
 }
@@ -3027,9 +3062,13 @@ static void test_results_best_line_names_the_best_modes() {
     std::string want = "PD3.0";
     for (size_t i = 0; i < n && want.size() + 2 + std::strlen(lines[i].text) <= 26; ++i) want += std::string("  ") + lines[i].text;
     CHECK_EQ(want.size() > 7, true);
-    check_text_at(kSmall, k2::runlay::kResBestY, want, kText, kBg, 6);
+    check_text_at(kSmall, k2::runlay::kResBestY, best_shown(want), kText, kBg, 6);
+    int badge = 0;   // the PD family's word is the kit badge
+    for (int y = k2::runlay::kResBestY; y < k2::runlay::kResBestY + kSmall.height; ++y)
+        for (int x = 0; x < LCD_WIDTH; ++x) badge += g_panel[y * LCD_WIDTH + x] == kit::kKindFill[1];
+    CHECK_EQ(badge > kit::kBadgeW * kit::kBadgeH / 2 && badge <= kit::kBadgeW * kit::kBadgeH, true);
     move(ui, 2); ui.tick(t + 100);
-    check_text_at(kSmall, k2::runlay::kResBestY, want, kText, kBg, 6);
+    check_text_at(kSmall, k2::runlay::kResBestY, best_shown(want), kText, kBg, 6);
 }
 static void test_start_presents_rd() {
     { // charger alone, no VBUS: the first OK touches nothing; the confirming OK presents Rd, VBUS comes up, the run starts

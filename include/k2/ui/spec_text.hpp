@@ -65,7 +65,7 @@ inline constexpr char kCheckGrid[][8] = {
     "Accept",  "PS_RDY",  "VBUS on", "Early",   "Low",     "Rise",    "Fall",    "Oversh",  "Level",   "Mono",    "Level",
     "Settle",  "Timeout", "Timeout", "To 0V",   "Off",     "Turn-on", "Caps",    "Detach",  "Re-att",  "Src rst", "Band",
     "PS_RDY",  "Oversh",  "Trans",   "Status",  "Stat t",  "Mono",    "Level",   "Band",    "PS_RDY",  "Oversh",  "Trans",
-    "Re-caps", "Track",   "Track",   "Order",   "Fixed",   "AVS",     "PPS",     "EPR",     "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy",
+    "Re-caps", "Track",   "Track",   "Order",   "PD",      "AVS",     "PPS",     "EPR",     "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy",
     "AVS ovs", "AVS tr",  "AVS trk",
 };
 // k2-plain-end

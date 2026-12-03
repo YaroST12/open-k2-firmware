@@ -452,6 +452,9 @@ int main() {
         g_stub.twin_gen++;
     }
     ui.tick(t); t += 400; ui.tick(t);
+    while (ui.menu_depth() > 0) key(Button::Back);                       // the ask-again flow left the Twins page
+    ui.push_menu(Menu::Twin, t + 100);
+    ui.tick(t); t += 400; ui.tick(t);
     key(Button::Minus, 5);                                               // the top of the list
     key(Button::Ok);                                                     // Pixel 9 Pro's detail
     render(ui, t, "twin_detail_var");                                    // the device range row: its PPS wins over the variable PDO
@@ -861,16 +864,18 @@ int main() {
         const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { pl.on_button(b, e, tp += 100); };
         pl.goto_page(uint8_t(Page::Home), tp); render(pl, tp, "pdlimit_home");
         pl.goto_page(uint8_t(Page::Lines), tp + 100);
+        pl.context().keep.tools_sel = 0;
         pl.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), tp + 100);
-        for (int i = 0; i < bench::tools().n + 2; i++) key(Button::Plus);
+        for (int i = 0; i < ToolsPage::kLimitRow; i++) key(Button::Plus);   // the PD Limit row, wherever the list ends
         render(pl, tp, "pdlimit_tools_armed");
         key(Button::Ok); render(pl, tp, "pdlimit_picker_100w");
         key(Button::Back);
         g_stub.caps.num_pdos = 4;
         g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 3250, 65000};
         pl.goto_page(uint8_t(Page::Lines), tp + 100);
+        pl.context().keep.tools_sel = 0;
         pl.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), tp + 100);
-        for (int i = 0; i < bench::tools().n + 2; i++) key(Button::Plus);
+        for (int i = 0; i < ToolsPage::kLimitRow; i++) key(Button::Plus);   // the PD Limit row, wherever the list ends
         key(Button::Ok); render(pl, tp, "pdlimit_picker_65w");
         // Max V then that voltage's Max A (0.25 A steps up to the offer): 20 V at 3.25 A, then PPS 9 V on the 100 W list.
         key(Button::Minus); key(Button::Plus); key(Button::Ok); render(pl, tp, "pdlimit_va_fixed_edit");   // Fixed
@@ -884,8 +889,9 @@ int main() {
         g_stub.caps.num_pdos = 7;
         g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
         pl.goto_page(uint8_t(Page::Lines), tp + 100);
+        pl.context().keep.tools_sel = 0;
         pl.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), tp + 100);
-        for (int i = 0; i < bench::tools().n + 2; i++) key(Button::Plus);
+        for (int i = 0; i < ToolsPage::kLimitRow; i++) key(Button::Plus);   // the PD Limit row, wherever the list ends
         key(Button::Ok);
         key(Button::Minus); key(Button::Minus); key(Button::Plus); key(Button::Plus);   // PPS
         key(Button::Ok); key(Button::Plus); key(Button::Ok);

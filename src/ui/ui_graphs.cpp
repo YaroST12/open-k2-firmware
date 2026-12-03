@@ -204,7 +204,16 @@ bool GraphsPage::paint_info(const Shown &s, bool digits) {
         if (l.elapsed) holes[n++] = {ex, top, static_cast<int16_t>(kElChars * kSmall.adv), static_cast<int16_t>(kSmall.height)};
         kit::fill_except(S, {0, y, g_.w, static_cast<int16_t>(g_.h - y)}, holes, n, kBg);
         gfx_text(S, kSmall, gr::kWordX, top, s.word.view(), s.word_ink, kBg);
-        if (l.proto_x >= 0) gfx_text(S, kSmall, l.proto_x, top, s.proto.view(), pink, kBg);
+        if (l.proto_x >= 0) {
+            std::string_view v = s.proto.view();
+            int16_t px = l.proto_x;
+            if (const kit::OfferKind k = kit::split_kind(v); k != kit::OfferKind::None) {   // the kind word is the kit badge, in its hole
+                gfx_fill(S, px, top, text_px(s.proto.view()), static_cast<int16_t>(kSmall.height), kBg);
+                kit::draw_kind_badge(S, px, static_cast<int16_t>(top + (kSmall.height - kit::kBadgeH) / 2), k, s.mode == hm::Mode::Stale, kBg);
+                px = static_cast<int16_t>(px + kit::kBadgeW + kit::kBadgeGap);
+            }
+            gfx_text(S, kSmall, px, top, v, pink, kBg);
+        }
         el_.init(S, kSmall, ex, top, kElChars, Align::Right, s.mode == hm::Mode::Stale ? kStale : kDim, kBg);
         el_shown_ = l.elapsed;
         info_ok_ = true;
