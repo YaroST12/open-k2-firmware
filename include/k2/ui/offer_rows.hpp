@@ -153,13 +153,13 @@ bool range_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t
     return any;
 }
 
-// The four groups, in order: SPR, EPR, PPS, AVS. A group with no offer is a dim "none"; an EPR-capable source whose EPR
+// The four groups, in order: PD (SPR fixed), EPR, PPS, AVS. A group with no offer is a dim "none"; an EPR-capable source whose EPR
 // list was not read says why in `epr_word` (the survey's word, "" when it has none).
 template <class Emit>
 void rows(const pd::SourceCaps &c, std::size_t nrows, std::span<const uint32_t> epr, bool epr_is_capable, const char *epr_word,
           std::size_t cells, Emit &&emit) {
     auto none = [&](const char *key, const char *text) { emit(Line{key, text, 0, false, true}); };
-    if (!fixed_rows(Kind::Spr, "SPR", c, nrows, epr, cells, emit)) none("SPR", "none");
+    if (!fixed_rows(Kind::Spr, "PD", c, nrows, epr, cells, emit)) none("PD", "none");   // the keys are the kit's kind words (badges)
     if (!fixed_rows(Kind::Epr, "EPR", c, nrows, epr, cells, emit)) none("EPR", epr_is_capable && epr_word[0] ? epr_word : "none");
     if (!range_rows(Kind::Pps, "PPS", c, nrows, epr, emit)) none("PPS", "none");
     if (!range_rows(Kind::Avs, "AVS", c, nrows, epr, emit)) none("AVS", "none");

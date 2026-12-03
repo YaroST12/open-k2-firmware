@@ -1276,7 +1276,7 @@ void cable_full_rows(Rows &R, const pd::Emarker &em) {
 
 void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
     auto emit = [&R](const offers::Line &l) { put_line(R, l); };
-    offers::FixedRun run(K2_P("Fixed"));
+    offers::FixedRun run("PD");
     for (uint32_t raw : sink) {
         const pd::Pdo p = pd::decode_pdo(raw);
         if (p.type == pd::PdoType::Fixed) run.add(p, kValCells, emit);
@@ -1747,7 +1747,9 @@ bool paint_list(const Surface &c, const Rows &R, bool dim,
         const kit::Box body{0, static_cast<int16_t>(y + 1), w, static_cast<int16_t>(kRowPitch - 1)};
         kit::TextRun runs[3];
         int nr = 0;
-        runs[nr++] = {kKeyX, static_cast<int16_t>(y + kKeyDy), &kLabelFont, row.key, kDim};
+        // A key that is an offer kind is the kit badge (grey on a dim or stale row), painted on the row's ground below.
+        const kit::OfferKind kind = kit::kind_of_word(row.key);
+        if (kind == kit::OfferKind::None) runs[nr++] = {kKeyX, static_cast<int16_t>(y + kKeyDy), &kLabelFont, row.key, kDim};
         const std::string_view all = row.v.view();
         const int16_t vy = static_cast<int16_t>(y + kValDy);
         if (row.cut > 0 && all.size() <= static_cast<std::size_t>(kValCells)) {   // built to fit: head in its colour, current in kAmp
@@ -1759,6 +1761,8 @@ bool paint_list(const Surface &c, const Rows &R, bool dim,
             runs[nr++] = {kValX, vy, &kSmall, fit_text(kSmall, all, c.w - kValX - 4, buf), dim ? kStale : row.c};
         }
         kit::paint_texts(c, body, runs, nr, kBg);
+        if (kind != kit::OfferKind::None)
+            kit::draw_kind_badge(c, kKeyX, static_cast<int16_t>(y + kKeyDy), kind, dim || row.c == kFaint, kBg);
     }
     n_io = static_cast<uint8_t>(n);
     return true;
@@ -1807,9 +1811,9 @@ void put_va(StrBufBase &s, uint32_t mv, uint32_t ma) {
     put_a(s, ma);
 }
 
-void add_pps_avs(Ident &id, bool pps, bool avs) {
-    if (pps) id.add("PPS", Ident::Outline);
-    else if (avs) id.add("AVS", Ident::Outline);
+void add_pps_avs(Ident &id, bool pps, bool avs, Ident::Kind k = Ident::Outline) {
+    if (pps) id.add("PPS", k);
+    else if (avs) id.add("AVS", k);
 }
 
 void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus &bst, bool chg_fallback) {
@@ -1842,8 +1846,8 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         id.head.put_u32(offers::hero_w(ce.valid && !lim, ce.pdp_w, ce.epr_pdp_w, r.src_max_mw)).put_char('W');
         if (caps.spec_rev == 1 || caps.spec_rev == 2) id.add(pd::wire_revision_name(caps.spec_rev), Ident::Plain);
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
-        if (sm.epr) id.add("EPR", Ident::Outline);
-        add_pps_avs(id, sm.pps, sm.avs);
+        if (sm.epr) id.add("EPR", Ident::Offer);   // the charger's kinds: filled in the kind colours
+        add_pps_avs(id, sm.pps, sm.avs, Ident::Offer);
         if (r.request_seen) {
             StrBuf<13> t;   // "21.12V 3.25A"
             put_va(t, r.want_mv, r.want_ma);

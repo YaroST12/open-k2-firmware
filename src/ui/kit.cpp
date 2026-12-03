@@ -418,7 +418,11 @@ bool id_line_put(StrBufBase &line, std::string_view seg) {
 
 namespace {
 // One identity chip by its kind: a fill and ink, Outline a frame, Plain dim text on the ground (no pill).
-void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &ch, uint16_t ground, bool inv) {
+void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &ch, uint16_t ground, bool inv, bool dim) {
+    if (ch.k == Ident::Offer) {   // the kind badge's colours in the chip's box; grey on a stale block
+        draw_chip(c, x, y, ch.t.view(), dim ? kInk2 : kKindFill[static_cast<unsigned>(kind_of_word(ch.t.view()))], kOnChip, 0, ground);
+        return;
+    }
     static constexpr struct { uint16_t fill, ink; } kChipCols[8] = {
         {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
         {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
@@ -497,7 +501,7 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
     if (tw > 0) gfx_text(c, kLabelFont, 8, tag_y, id.tag, tag_col, ground);
     if (id.focused) draw_drill(c, kTailX, static_cast<int16_t>(l.y + 11), inv ? kOnFocus : kFocusBar);
     if (hw > 0) gfx_text(c, kMid, 8, head_y, id.head.view(), head_col, ground);
-    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, id.chip[i], ground, inv);
+    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, id.chip[i], ground, inv, id.dim);
     if (lw > 0) gfx_text(c, kLabelFont, 8, line_y, line_v, line_col, ground);
     if (lw2 > 0) gfx_text(c, kLabelFont, 8, line2_y, line2_v, line2_col, ground);
     if (l.dash) ident_dash(c, static_cast<int16_t>(l.y + l.h - 2));
@@ -665,7 +669,7 @@ bool paint_stack(const Surface &c, const Stack &s, bool full, uint32_t &sig, uin
     }
     fill_except(c, {gx, body_y, static_cast<int16_t>(c.w - gx), static_cast<int16_t>(top_y - body_y)}, holes, nh, ground);
     if (tw) gfx_text(c, kLabelFont, 8, tag_y, s.tag, s.warn ? kCaution : kInk2, ground);
-    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false);
+    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false, s.dim);
     if (s.focused) draw_drill(c, kTailX, static_cast<int16_t>(l.y + 11), kFocusBar ? kFocusBar : kOnFocus);
 
     // the hero column

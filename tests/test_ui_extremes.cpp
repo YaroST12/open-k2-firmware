@@ -196,14 +196,18 @@ static void test_pd_tabs_text() {
     g_stub.caps.pdos[0] = pd::decode_pdo(fixed);
     ui.goto_page(kPdPage, 1100);
     ui.tick(1200);
-    // Release action focus and scroll to the top of the fact list (SPR at y 46, EPR "none" at y 67).
+    // Release action focus and scroll to the top of the fact list (PD at y 46, "ID" at y 130).
     ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
     ui.tick(1300);
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        check_text(ui, 4, 72, 50, 88, kLabelFont, "EPR", kDim, kBg);   // key at x 4, row_y+5 (row 1 at y 67)
+        check_text(ui, 4, 135, 50, 151, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 130; rows 0-3 wear kind badges)
+        int pd = 0, off = 0;   // the offer keys are kind badges: PD in its colour, the three absent kinds grey
+        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) pd += g_panel[i] == kit::kKindFill[1], off += g_panel[i] == kInk2;
+        CHECK_EQ(pd > kit::kBadgeW * kit::kBadgeH / 2 && pd <= kit::kBadgeW * kit::kBadgeH, true);
+        CHECK_EQ(off > 3 * kit::kBadgeW * kit::kBadgeH / 2, true);
         parity(ui, 1300);
     }
     // Cable place: no cable read, so the identity headline names it.
