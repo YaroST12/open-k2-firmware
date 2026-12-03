@@ -22,7 +22,7 @@ var K2Proto = (function () {
   var BUTTONS = { back: 0, minus: 1, ok: 2, plus: 3 };
   // fc-scan raises the output above 5 V: the firmware refuses it (NEED_CONFIRM) unless action() is given confirm = true.
   var ACTIONS = { "pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
-                  "twin-save": 7, "link-reset": 8 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
+                  "twin-save": 7, "link-reset": 8, "epr-read": 9 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
   // include/k2/pd/pd_sink.hpp and include/k2/pd/pd_identify.hpp enums, in order
   var PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
                  "inline: a live sink is attached", "busy", "PDO advertises no current"];
@@ -850,6 +850,8 @@ var K2Proto = (function () {
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
+  // ACTION 9 (epr-read) answers Ui::PresentResult: Link > Charger "Read as EPR cable".
+  var EPR_READ_RESULTS = ["started", "comeback", "inline", "busy", "refused"];
   function settingText(s, v) {
     if (s.kind === "toggle" || s.kind === "pick") return v < s.choices.length ? s.choices[v] : String(v);
     if (s.kind === "list" || s.kind === "usb") {
@@ -1911,6 +1913,12 @@ var K2Proto = (function () {
   K2Remote.prototype.linkReset = async function (confirm) {
     var p = (await this.link.call(CMD.ACTION, confirm ? [8, 1] : [8], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
     return p.length ? name(LINK_RESET_RESULTS, p[0]) : "rescanning";
+  };
+  // Read as EPR cable (ACTION 9): the K2 presents its EPR 50V 5A identity by a re-attach; resolves the start word (the outcome is
+  // the offers read after it).
+  K2Remote.prototype.eprRead = async function () {
+    var p = (await this.link.call(CMD.ACTION, [9], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
+    return p.length ? name(EPR_READ_RESULTS, p[0]) : "started";
   };
   // BOOT_INFO (0x35) part 0: the K2B1 text, 48 bytes a request.
   K2Remote.prototype.bootInfo = async function () {
@@ -3403,7 +3411,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,

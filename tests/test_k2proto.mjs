@@ -2621,6 +2621,14 @@ test("settings: link-reset is ACTION 8, confirm byte, result word", async () => 
   assert.equal(P.ACTIONS["link-reset"], 8);
 });
 
+test("epr-read is ACTION 9, no confirm byte, result word", async () => {
+  const sent = [];
+  const remote = new P.K2Remote({ call: async (cmd, payload = []) => { sent.push([cmd, [...payload]]); return { payload: Uint8Array.from([2]) }; } });
+  assert.equal(await remote.eprRead(), "inline");
+  assert.deepEqual(sent, [[6, [9]]]);
+  assert.equal(P.ACTIONS["epr-read"], 9);
+});
+
 test("settings: bootInfo reads the K2B1 text in 48-byte windows", async () => {
   const text = "K2B1 fw=1.4.0-1 g=abc p=7 t=12 vb=5012 c1=0 c2=0 pl=0 m=app k=0 pa=ff rf=0c w=1 pin=0,0,0,0 mk=-";
   const sent = [];

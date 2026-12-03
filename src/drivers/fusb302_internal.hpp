@@ -106,6 +106,7 @@ extern raclass::PullDown g_pull_down;
 extern VbusFn g_vbus_source;
 extern bool g_probe_log_pending;
 extern bool g_reread_log_pending;
+extern bool g_reread_wire;   // the run in flight is the survey's wire run on a contract it did not make
 extern bool g_reread_owns_rd;
 extern bool g_reread_made_contract;
 extern bool g_run_left_contract;

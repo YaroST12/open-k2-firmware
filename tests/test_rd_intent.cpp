@@ -195,6 +195,22 @@ void test_the_offer_below_the_claim_is_a_cable_limit() {
     CHECK_EQ(cable_limited(odd, 120), false);
 }
 
+// The Link's CABLE 3A pill: an EPR-capable source (PDO1 bit 23) with nothing above 3 A, or a claim clearly above the best offer.
+void test_the_link_pill_rule() {
+    pd::SourceCaps baseus = cuktech_unlocked_by_nothing();   // the bare-plug shape of a 140 W EPR charger: 5..20 V at 3 A
+    baseus.pdos[0] = pd::decode_pdo(167874860u | (1u << 23));
+    CHECK_EQ(link_cable_limited(baseus, 0), true);              // no SCEDB yet: the EPR bit alone
+    CHECK_EQ(link_cable_limited(baseus, 140), true);
+    pd::SourceCaps read = cuktech_after_the_cable();             // the same charger with a 5 A cable read: 20 V 5 A
+    read.pdos[0] = baseus.pdos[0];
+    CHECK_EQ(link_cable_limited(read, 140), false);
+    CHECK_EQ(link_cable_limited(cuktech_unlocked_by_nothing(), 120), true);   // no EPR bit: the claim decides
+    CHECK_EQ(link_cable_limited(cuktech_unlocked_by_nothing(), 0), false);    // a plain 60 W charger never gets the pill
+    CHECK_EQ(link_cable_limited(cuktech_unlocked_by_nothing(), 65), false);   // a 65 W label over 60 W is not "clearly above"
+    CHECK_EQ(link_cable_limited(asus_30w(), 30), false);
+    CHECK_EQ(link_cable_limited(pd::SourceCaps{}, 140), false);
+}
+
 void test_the_no_claim_fallback() {
     // Without a Source_Caps_Ext: the top fixed level is 20 V at exactly 3.00 A and nothing offers more than 3 A.
     CHECK_EQ(cable_limited_no_claim(cuktech_unlocked_by_nothing()), true);
@@ -478,6 +494,7 @@ int main() {
     test_the_planned_reattach_gate();
     test_the_offer_below_the_claim_is_a_cable_limit();
     test_the_no_claim_fallback();
+    test_the_link_pill_rule();
     test_only_the_reattach_kind_is_a_planned_reattach();
     test_the_follower();
     test_the_follower_carries_a_runs_cable();

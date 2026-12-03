@@ -8,6 +8,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/pd/emk_spoof.hpp"
 
 namespace k2::survey {
 namespace {
@@ -26,6 +27,7 @@ std::uint32_t g_act_at = 0;       // when the action in flight began
 bool g_wire_started = false;
 bool g_logged = true;
 bool g_auto_run = false;          // the run in flight is the attach's auto read (the link gate may stop it)
+pd::SopQuiet g_sopp;              // the charger's SOP' talk to an armed spoof
 
 constexpr SvField kWireFields[] = {SvField::Identity, SvField::Svids, SvField::Modes, SvField::CapsExt, SvField::MfrInfo};
 
@@ -161,12 +163,14 @@ void start_auto(std::uint32_t now) {
 
 void poll(bool charger_test, pd::SvWhy block) {
     const std::uint32_t now = systick::millis();
+    g_sopp.see(emk_spoof::frames(), now);
     pd::AutoIn in;
     in.session = fusb302::session();
     in.contract = owns_contract();
     in.block = block;
     in.survey_running = g_s.running();
     in.reread_running = fusb302::reread_status().state == pd::RereadState::Running;
+    in.negotiating = fusb302::busy_why() == pd::BusyWhy::Negotiating;
     const pd::AutoAct auto_act = g_auto.step(in, now);   // before the view follows a changed session: a read cut by the link is noticed
     if (fusb302::session() != g_session) {   // a detach or a new source: what was read belongs to the old one
         if (g_s.planned() || g_s.blocked()) K2LOG("[SURVEY] attach changed: view cleared\n");
@@ -193,7 +197,7 @@ void poll(bool charger_test, pd::SvWhy block) {
         } else {
             const pd::SinkStatus& ss = fusb302::sink_status();
             const bool quiet = ss.state == pd::SinkState::Ready && !fusb302::xiaomi_chain_active();
-            const SvAct a = g_s.poll(now, quiet, true);   // the wire's own idle-line gate is the Reread's
+            const SvAct a = g_s.poll(now, quiet, sop_quiet());   // the wire's own idle-line gate is the Reread's; this one is the spoof's
             if (a == SvAct::Abort) g_wire_started = false;   // the bound ended the run; the Reread has its own bound
             else if (a != SvAct::None) begin(a, now);
             service(now);
@@ -206,6 +210,7 @@ void poll(bool charger_test, pd::SvWhy block) {
 }
 
 bool user_asked() { return g_auto.asked(); }
+bool sop_quiet() { return !emk_spoof::active() || g_sopp.quiet(systick::millis()); }
 const pd::Survey& state() { return g_s; }
 bool running() { return g_s.running(); }
 

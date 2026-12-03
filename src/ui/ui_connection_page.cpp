@@ -15,8 +15,11 @@
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/held.hpp"
+#include "k2/core/rd_intent.hpp"
 #include "k2/core/survey.hpp"
 #include "k2/pd/cable_full.hpp"
+#include "k2/pd/emk_ra.hpp"
+#include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/emk_variant.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/pd/diag_live.hpp"
@@ -40,6 +43,12 @@
 namespace k2 {
 
 namespace {
+
+// The charger's claim for the CABLE 3A rule: the Source_Capabilities_Extended PDP, the EPR one when it is larger (0 = not read).
+uint32_t claim_w() {
+    const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
+    return ce.valid ? std::max<uint32_t>(ce.pdp_w, ce.epr_pdp_w) : 0u;
+}
 
 template <typename T>
 inline uint32_t mix_pod(uint32_t h, const T &v) {
@@ -125,6 +134,7 @@ void ConnectionPage::enter() {
     guard_.clear();
     guard_primed_ = false;
     port_sense_.reset();
+    wake_sense_.reset();
     wake_.reset();
     presence_.reset();
     wake_asleep_ = asleep_run_ = false;
@@ -530,6 +540,7 @@ void ConnectionPage::build_items() {
                                  fusb302::caps_this_attach(), link.wait_kind());
     a.caps_valid = held::shown_caps().valid;
     a.cable_valid = held::cable_em().valid;
+    a.cable_limited = rdintent::link_cable_limited(held::shown_caps(), claim_w());
     // The no-PD gate (ROADMAP 2026-11-10, Row C): with the settled verdict "no PD" a device on the line
     // cannot be identified. The alone path (a dual-role phone) is PD-capable and stays offered.
     a.pd_none = verdict_ == pd::PdVerdict::None && (facts_.inline_sink || facts_.sink_seen) && !a.alone;
@@ -604,6 +615,18 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         }
         break;
     }
+    case conn::Act::ReadEpr:
+        switch (ctx_.ui->present_cable({ctcable::Kind::Builtin, 1}, now_ms)) {   // the built-in EPR 50V 5A, the CT dialog's default
+        case Ui::PresentResult::Started:
+        case Ui::PresentResult::Comeback:
+            enter_overview(tab_);
+            set_op(K2_P("Reading as EPR cable"), now_ms, 6000);
+            break;
+        case Ui::PresentResult::Inline: set_op(conn::kWhyLiveSink, now_ms); break;
+        case Ui::PresentResult::Busy: set_op(K2_P("Busy, retry"), now_ms, 1500); break;
+        case Ui::PresentResult::Refused: set_op(emkra::refuse_footer(fusb302::ra_refusal()), now_ms); break;
+        }
+        break;
     case conn::Act::Refresh:
         wake_.spend(now_ms);
         // Inline the K2 only listens (a re-read asks nothing of the charger or the device): say so, instead of a rescan that
@@ -803,9 +826,16 @@ void ConnectionPage::auto_wake(uint32_t now_ms) {
     if (fusb302::line_trial().live) return;   // the direct-plug fallback is moving our Rd on this attach: its own wake, not ours
     // Scrolling the ring past the page is not opening it (a cycle there would hold the ring for the toast): OK enters.
     const bool open = view_ == View::Overview && tab_ == conn::Tab::Source && !ctx_.ui->ring_view();
-    if (!wake_.step(wake_asleep_, open, ctx_.ui->auto_read_block() != pd::SvWhy::None, now_ms)) return;
+    // A spoof armed: the wake presents it (Ra + re-attach); a plain Rd would let the charger read no cable (Ui::present_armed).
+    const bool spoof = emk_spoof::active();
+    if (!wake_.step(wake_asleep_, open, ctx_.ui->auto_read_block(false, spoof) != pd::SvWhy::None, now_ms)) return;
     K2LOG("[UI] dark port: waking it from the Charger overview\n");
-    if (ctx_.ui->wake_source()) set_op(conn::tx::kWakingCharger, now_ms, 2500);   // a refusal stays silent: the episode is spent
+    if (spoof) {
+        const Ui::PresentResult r = ctx_.ui->present_armed(now_ms);
+        if (r == Ui::PresentResult::Started || r == Ui::PresentResult::Comeback) set_op(conn::tx::kWakingCharger, now_ms, 2500);
+    } else if (ctx_.ui->wake_source()) {
+        set_op(conn::tx::kWakingCharger, now_ms, 2500);   // a refusal stays silent: the episode is spent
+    }
 }
 
 void ConnectionPage::sense(uint32_t now_ms) {
@@ -821,11 +851,13 @@ void ConnectionPage::sense(uint32_t now_ms) {
     conn::sense_passive(raw_f, ctx_, link, guard_);
     // Before the held offers count as a charger below: a charger pulled with the cable left in is the scene the check is for.
     port_quiet_ = conn::classify_port_sense(raw_f) == conn::PortSense::NoCharger && !raw_f.sink_seen && !raw_f.idle_rd_held;
+    // The wake reads the port too, not the held list: a read charger whose attach was released shows LAST and is dark (HW 2026-12-03).
+    const bool wakeable = conn::wake_candidate(raw_f);
+    const conn::PortSense wake_ps = wake_sense_.commit(conn::classify_port_sense(raw_f), now_ms);
     // The charger went quiet but its offers are held: the Overview and Source views keep showing them.
     if ((view_ == View::Overview || tab_ == conn::Tab::Source) && !raw_f.charger && held::showing_held()) raw_f.charger = true;
     if (held::cable_em().valid) raw_f.cable = true;   // a read cable stays after it is unplugged
     // The wake rule is the facts of this tick held 600 ms (a page opened on a dark port waits too); the sense below stays the words.
-    const bool wakeable = conn::wake_candidate(raw_f);
     const conn::PortSense stable_ps = port_sense_.commit(conn::classify_port_sense(raw_f), now_ms);
     if (wakeable) {
         if (!asleep_run_) { asleep_run_ = true; asleep_since_ = now_ms; }
@@ -834,8 +866,12 @@ void ConnectionPage::sense(uint32_t now_ms) {
         asleep_run_ = wake_asleep_ = false;
     }
     // A replug re-arms the wake; our own Rd, re-read attach and its release do not.
-    const bool own = fusb302::rd_for_run_on() || fusb302::reread_own_hold() || fusb302::line_trial().live;
-    wake_.sense(stable_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
+    const bool trial = fusb302::line_trial().live;
+    const bool own = fusb302::rd_for_run_on() || fusb302::reread_own_hold() || trial;
+    // A trial that let go on a dark port woke nothing (HW 2026-12-03: Baseus replug): the overview's wake gets the attach.
+    if (trial_was_live_ && !trial && raw_f.vbus_mv >= 0 && raw_f.vbus_mv < raguard::kVbusAttachedMv) wake_.rearm();
+    trial_was_live_ = trial;
+    wake_.sense(wake_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
     conn::apply_port_sense(raw_f, stable_ps);
     facts_ = raw_f;
     // The one "PD present" verdict of this attach, cached for build_items / paint_body / the tests.
@@ -857,7 +893,7 @@ void ConnectionPage::cable_presence(uint32_t now_ms) {
     g.port_quiet = port_quiet_;
     g.free = true;
     if (cablepres::clear(g))   // the costlier owners only once the cheap guards hold
-        g.free = ctx_.ui->auto_read_block() == pd::SvWhy::None && !ctx_.em_scanning && ctx_.em_listen_until == 0 &&
+        g.free = ctx_.ui->auto_read_block() == pd::SvWhy::None && !emk_spoof::active() && !ctx_.em_scanning && ctx_.em_listen_until == 0 &&
                  !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() && !survey::running();
     const cablepres::Act act = presence_.step(g, fusb302::cable_answered().orientation == 1, now_ms);
     if (act == cablepres::Act::None) return;
@@ -1802,7 +1838,8 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
         }
         const pd::SourceCaps &caps = *d.caps;
         const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-        id.head.put_u32(offers::hero_w(ce.valid, ce.pdp_w, ce.epr_pdp_w, r.src_max_mw)).put_char('W');
+        const bool lim = rdintent::link_cable_limited(caps, claim_w());   // held at 3 A: the best real offer, not the rating
+        id.head.put_u32(offers::hero_w(ce.valid && !lim, ce.pdp_w, ce.epr_pdp_w, r.src_max_mw)).put_char('W');
         if (caps.spec_rev == 1 || caps.spec_rev == 2) id.add(pd::wire_revision_name(caps.spec_rev), Ident::Plain);
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Outline);
@@ -2097,14 +2134,22 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     if (!r.caps_seen) return false;
     s.tag = text::conn::kSliceTagCharger;
     const pd::SourceCaps &caps = *d.caps;
-    const int np = r.rows < int(pd::kMaxPdos) ? r.rows : int(pd::kMaxPdos);
-    const std::span<const pd::Pdo> p(caps.pdos.data(), static_cast<std::size_t>(np > 0 ? np : 0));
+    // The offers with the survey's EPR list merged in (positions 8 on: 28 V, the EPR AVS), as Spec & offers and the web show them.
+    std::array<pd::Pdo, pd::kMaxPdos> all{};
+    int np = 0;
+    for (std::size_t i = 0; i < all.size(); i++)
+        if ((all[i] = offers::pdo_at(caps, static_cast<std::size_t>(r.rows > 0 ? r.rows : 0), held::epr_raw(), i)).type != pd::PdoType::Unknown)
+            np = int(i) + 1;
+    const std::span<const pd::Pdo> p(all.data(), static_cast<std::size_t>(np));
     // First, so the 3-chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
     if (const pd::LimStatus &ls = fusb302::limit_status(); ls.state != pd::LimState::Off) {
         StrBuf<12> lim;
         put_lim_chip(lim, ls.cfg);
         s.add(lim.view(), Ident::Warn);
     }
+    // The charger holds its offers at 3 A for the cable (the K2's own contract: inline the offers are the sink's business).
+    const bool limited = !f.inline_sink && !d.stale_charger && rdintent::link_cable_limited(caps, claim_w());
+    if (limited) s.add(K2_P("CABLE 3A"), Ident::Warn);
     const bool throttled = held::offer_throttled() && !d.stale_charger;
     if (throttled) s.add("PEAK", Ident::Ok);
     uint32_t best_mw = 0, max_ma = 0;
@@ -2120,8 +2165,15 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     }
     const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
     const uint32_t hw = offers::hero_w(ce.valid, ce.pdp_w, ce.epr_pdp_w, best_mw);
-    if (ce.valid && (ce.epr_pdp_w || ce.pdp_w)) s.hero.put_u32(hw).put_char('W');
-    else put_hero_w(s, best_mw);
+    if (!limited && ce.valid && (ce.epr_pdp_w || ce.pdp_w)) {
+        s.hero.put_u32(hw).put_char('W');
+    } else if (limited) {   // the best real offer: the EPR list is out of reach on this cable (HW 2026-12-03: 28V 5A listed, 63W real)
+        uint32_t spr_mw = 0;
+        for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) spr_mw = std::max(spr_mw, offers::pdo_mw(caps.pdos[i]));
+        put_hero_w(s, spr_mw ? spr_mw : best_mw);
+    } else {
+        put_hero_w(s, best_mw);
+    }
     put_now(s, d);
     const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
     s.foot.put_u32(static_cast<uint32_t>(n_offers)).put(n_offers == 1 ? K2_P(" offer") : K2_P(" offers"));
@@ -2657,7 +2709,7 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
     if (idx < 0 || idx >= p->n_items_) return;
     const conn::Item &it = p->items_[static_cast<std::size_t>(idx)];
     strpack::assign_sv(out.text, it.label);
-    out.section_before = (idx == 1);
+    out.section_before = idx > 0 && p->items_[static_cast<std::size_t>(idx - 1)].act == conn::Act::ResetLink;
     if (it.act == conn::Act::ResetLink) {
         const bool armed = before(p->ctx_.now, p->reset_armed_until_);
         if (armed) {

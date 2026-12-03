@@ -70,6 +70,19 @@ Result request() {
 
 bool active() { return g_flow.active(); }
 
+bool present(ctcable::Choice cable) {
+    if (fusb302::pin_rd() != 2 || fusb302::inline_mode() || fusb302::sink_downstream()) return false;
+    if (!rdcomeback::begin_rescan(cable)) {
+        K2LOG("[RESCAN] marker not written: no CC cycle\n");
+        return false;
+    }
+    K2LOG("[RESCAN] present: Rescan marker with cable %u/%u, opening CC\n", unsigned(cable.kind), unsigned(cable.seq));
+    fusb302::rescan();
+    rdcomeback::end_reattach();   // still here: a host fed the K2 through the gap
+    K2LOG("[RESCAN] K2 survived the gap: marker handed back\n");
+    return true;
+}
+
 void poll() {
     if (!g_flow.active()) return;
     const std::uint32_t now = systick::millis();

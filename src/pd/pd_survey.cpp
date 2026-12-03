@@ -177,7 +177,7 @@ void AutoRead::rearm(std::uint32_t session) {
 AutoAct AutoRead::step(const AutoIn& in, std::uint32_t now) {
     if (!seen_ || in.session != session_) new_session(in.session, active_ && in.survey_running, now);
     if (active_) {
-        if (in.block != SvWhy::None) { active_ = false; return AutoAct::Abort; }
+        if (in.block != SvWhy::None && !in.negotiating) { active_ = false; return AutoAct::Abort; }
         if (!in.survey_running) active_ = false;
         return AutoAct::None;
     }

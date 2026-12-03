@@ -871,6 +871,13 @@
   "874": "[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n",
   "875": "[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n",
   "876": "[FUSB] bus=%s nack=%u nackfail=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u rec=%u\n",
-  "877": "[FUSB302] I2C clean since the NACK burst: fast timing again\n"
+  "877": "[FUSB302] I2C clean since the NACK burst: fast timing again\n",
+  "878": "[RESCAN] present: Rescan marker with cable %u/%u, opening CC\n",
+  "879": "[LINK] present refused: %s\n",
+  "880": "[LINK] present: identity %u/%u + Ra, Rd off %u ms (VBUS %d mV)\n",
+  "881": "[LINK] present: stopped, inline\n",
+  "882": "[LINK] present: Rd back, re-read %s (VBUS %d mV)\n",
+  "883": "[LINK] present: cable %s, contract %d, Ra off\n",
+  "884": "[LINK] present: done, asked %d, limited %d\n"
  }
 }

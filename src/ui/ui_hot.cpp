@@ -229,6 +229,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     ctx_.pm_avg = power::read().value_or(power::Metrics{});
     ctx_.vbus_fast_mv = power::vbus_fast_mv().value_or(ctx_.pm.vbus_mv);
     if (hr_recover_.armed()) hr_recover_poll(now_ms);
+    if (present_.active()) present_poll(now_ms);
     if (lim_comeback_scrub_ && static_cast<int32_t>(now_ms - lim_comeback_scrub_at_ms_) >= 0) {
         lim_comeback_scrub_ = false;
         limcomeback::consume();

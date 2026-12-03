@@ -121,6 +121,7 @@ bool matches(const emrec::Record&, const emk_quirk::Quirks& = {});   // actual a
 std::uint32_t generation();         // changes only on explicit arm/disarm
 std::uint32_t replies();             // replies sent since arm() (identity, rows and policy)
 std::uint32_t requests();            // SOP' Discover Identity requests seen since arm()
+std::uint32_t frames();              // SOP' messages of any kind seen since arm() (the survey's quiet window, pd::SopQuiet)
 std::uint32_t unmatched();           // messages seen since arm() that nothing answered
 const emk_quirk::SeenLog& seen();    // the last of them, for the remote
 

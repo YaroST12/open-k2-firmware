@@ -19,6 +19,7 @@ std::uint8_t g_msg_id = 0;
 std::uint32_t g_replies = 0;
 std::uint32_t g_mi_answered = 0;   // cable-auth challenges answered (a subset of g_replies)
 std::uint32_t g_requests = 0;
+std::uint32_t g_frames = 0;     // every SOP' message seen since arm() (the survey's quiet window)
 std::uint32_t g_unmatched = 0;
 std::uint16_t g_oppo_auth = 0;   // OnePlus cable challenges seen (never reset by arm(), see oppo_auth_reset)
 std::uint32_t g_generation = 0;
@@ -80,6 +81,7 @@ Frame mi_auth_frame(std::uint32_t req_vdm, std::span<const std::uint8_t> challen
 // (quirk flag kQSopPP) is not wired, and a SOP'' request must never get the cable plug's reply.
 void on_sop_prime(std::uint8_t sop, std::uint16_t header, std::span<const std::uint8_t> payload) {
     if (sop != 1 || !g_active || (fusb302::inline_mode() && !g_run_scoped)) return;
+    g_frames++;
     if (is_soft_reset(header)) {   // the cable resets its MessageID counter and Accepts with id 0
         g_msg_id = 0;
         const bool ok = fusb302::send_sop_prime_frame(build_accept(g_rec, g_msg_id));
@@ -142,6 +144,7 @@ Err arm_checked(const emrec::Record& rec, const emk_quirk::Quirks& quirks, bool 
     g_replies = 0;
     g_mi_answered = 0;
     g_requests = 0;
+    g_frames = 0;
     g_unmatched = 0;
     g_active = true;
     ++g_generation;
@@ -175,6 +178,7 @@ bool matches(const emrec::Record& rec, const emk_quirk::Quirks& quirks) { return
 std::uint32_t generation() { return g_generation; }
 std::uint32_t replies() { return g_replies; }
 std::uint32_t requests() { return g_requests; }
+std::uint32_t frames() { return g_frames; }
 std::uint32_t unmatched() { return g_unmatched; }
 const emk_quirk::SeenLog& seen() { return g_seen; }
 emrec::Record& scratch_record() { return g_rec; }

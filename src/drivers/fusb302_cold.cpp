@@ -1019,6 +1019,7 @@ bool reread_start(std::uint8_t mask) {
     }
     const unsigned held = g_engine.caps.valid ? g_engine.caps.num_pdos : 0;
     g_reread_log_pending = true;
+    g_reread_wire = false;
     reread().start(g_engine.caps.valid ? g_engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), true);
     pdtrace::mark(pdtrace::kMarkReread, reread().status().mask, std::uint16_t(held));
     K2LOG("[REREAD] started mask=0x%02X with %u PDOs held, contract %d\n", unsigned(reread().status().mask), held, int(have_contract));
@@ -1041,6 +1042,7 @@ bool survey_wire_start(std::uint8_t mask) {
         return false;
     const unsigned held = g_engine.caps.valid ? g_engine.caps.num_pdos : 0;
     g_reread_log_pending = true;
+    g_reread_wire = true;
     pd::RereadOpts opts;
     opts.survey_order = true;
     opts.pace_ms = pd::kSurveyPaceMs;
@@ -1537,7 +1539,10 @@ void reread_housekeeping(std::uint32_t now) {
         K2LOG("[REREAD] %s ok=0x%02X skipped=0x%02X notsup=0x%02X caps_rx=%u pdos %u -> %u (last list %u) avs=%d attach_failed=%d\n",
               rs.state == pd::RereadState::Aborted ? K2_P("aborted") : "done", unsigned(rs.ok_mask), unsigned(rs.skipped_mask),
               unsigned(rs.notsup_mask), unsigned(rs.caps_rx), unsigned(rs.pdos_before), held, unsigned(rs.pdos_last), int(rs.avs_seen), int(rs.attach_failed));
-        const bool nothing = rs.attach_failed || rs.state == pd::RereadState::Aborted;
+        // An attach run that failed or was aborted made nothing worth keeping; the survey's wire run never made the attach, so
+        // stopping its questions (a load, a tool, a source Soft_Reset) keeps the linger (HW 2026-12-03: the woken attach went dark).
+        const bool nothing = !g_reread_wire && (rs.attach_failed || rs.state == pd::RereadState::Aborted);
+        g_reread_wire = false;
         g_reread_release_at = nothing ? now : now + kRereadLingerMs;
     }
     if (g_run_owner && (g_reread_owns_rd || g_reread_made_contract)) {

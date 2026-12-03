@@ -121,6 +121,9 @@ struct StubState {
     bool rd_run = false, vbus_on_rd = false, pm_after_rd = false;
     bool reread_hold = false;                // fusb302::reread_own_hold(): a finished re-read's own leftover PDO 1 hold
     int reread_starts = 0; bool reread_start_ok = true;
+    k2::ctcable::Choice eekeep_armed{};   // eekeep::spoof_user_armed (the remembered Spoof-page pick)
+    k2::ctcable::Choice eekeep_user{};    // eekeep::spoof_user(): a boot's re-armed spoof
+    int rescan_presents = 0; bool rescan_present_ok = true; k2::ctcable::Choice rescan_present_cable{};   // rescan::present (a presented read's comeback)
     k2::pd::RereadStatus reread_st{};   // fusb302::reread_status(): Idle by default (a VID read before START ends on the next tick)   // fusb302::reread_start(): the Rd-presenting wake (asks counted, refusal settable)
     int reread_take_overs = 0;               // fusb302::reread_take_over(): a tool (PD Stress, twin run) took the re-read's attach over
     std::uint8_t idle_wake_hold = 0;         // fusb302::idle_wake_line(): the Wake sleeping port's Rd hold
@@ -268,6 +271,7 @@ struct StubState {
     k2::emlib::Err lib_err = k2::emlib::Err::Ok;   // forced error for lib_save_current / lib_remove
     int lib_saves = 0, lib_removes = 0;
     std::uint32_t spoof_requests = 0;
+    bool sop_quiet = true;   // survey::sop_quiet(): the charger's SOP' talk to the spoof is over
     std::uint16_t oppo_auth = 0;   // emk_spoof::oppo_auth(): the OnePlus cable challenges the spoof saw, left unanswered
     bool spoof_on = false;
     int spoof_arms = 0, spoof_disarms = 0;

@@ -2139,6 +2139,17 @@ static void test_action_link_reset() {
     CHECK_EQ(f.calls > 0 && f.last_action != kActionLinkReset ? 1 : 0, 1);   // never the generic action path
 }
 
+// ACTION 9 (Read as EPR cable): the result byte is Ui::PresentResult, never the generic action path.
+static void test_action_epr_read() {
+    Fake f; Frame r;
+    f.epr_read_answer = 2;   // Inline
+    CHECK_EQ(run(f, request(0x06, 1, {kActionEprRead}), r), 1);
+    check_header(r, 0x06, 1, Status::Ok, 1);
+    check_bytes(r, kRspHeader, {2});
+    CHECK_EQ(f.epr_reads, 1);
+    CHECK_EQ(f.last_action != kActionEprRead ? 1 : 0, 1);
+}
+
 static void test_power() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x37, 1, {}), r), 1);
@@ -4190,6 +4201,7 @@ static void test_cards_tag_request() {
 int main() {
     test_settings_command();
     test_action_link_reset();
+    test_action_epr_read();
     test_cards_tag_request();
     test_pd_trigger_observed_contract();
     test_lease_arms_only_for_what_was_raised();

@@ -194,6 +194,38 @@ void test_never_sends_while_the_sink_is_not_ready_or_the_line_busy() {
     CHECK_EQ(int(s.poll(4001, true, true)), int(SvAct::Wire));   // Ready again: it goes on
 }
 
+// The collision case: the charger reads the spoofed cable (SOP' Discover Identity, a cable auth) on the one transmitter the
+// survey's SOP questions use. Every new SOP' message holds the next question for kSopQuietMs; one in flight is not cut.
+void test_cable_talk_pauses_the_survey() {
+    SopQuiet q;
+    CHECK_EQ(q.quiet(0), true);                       // nothing seen: free
+    q.see(0, 5);
+    CHECK_EQ(q.quiet(5), true);                       // no new message
+    q.see(1, 100);                                    // the charger asks the cable
+    CHECK_EQ(q.quiet(100), false);
+    CHECK_EQ(q.quiet(100 + kSopQuietMs - 1), false);
+    q.see(3, 600);                                    // it keeps talking: the window restarts
+    CHECK_EQ(q.quiet(100 + kSopQuietMs), false);
+    CHECK_EQ(q.quiet(600 + kSopQuietMs - 1), false);
+    q.see(3, 600 + kSopQuietMs);
+    CHECK_EQ(q.quiet(600 + kSopQuietMs), true);
+    q.see(0, 2000);                                   // a new arm resets the count: a change, so the window holds once more
+    CHECK_EQ(q.quiet(2000), false);
+
+    Survey s;
+    s.start(kOpen, 0);
+    std::uint32_t t = 0;
+    q = SopQuiet{};
+    q.see(1, t);
+    for (; t < kSopQuietMs; t += 50) CHECK_EQ(int(s.poll(t, true, q.quiet(t))), int(SvAct::None));
+    CHECK_EQ(int(s.poll(t, true, q.quiet(t))), int(SvAct::Caps));
+    s.set(SvField::Caps, SvOutcome::Answered);
+    s.finish(t);
+    q.see(2, t + 100);                                // the charger re-reads the cable after the new caps
+    for (std::uint32_t u = t + 100; u < t + 100 + kSopQuietMs; u += 50) CHECK_EQ(int(s.poll(u, true, q.quiet(u))), int(SvAct::None));
+    CHECK_EQ(int(s.poll(t + 100 + kSopQuietMs, true, q.quiet(t + 100 + kSopQuietMs))), int(SvAct::Wire));
+}
+
 void test_a_start_without_contract_asks_nothing() {
     Survey s;
     SvCtx c = kOpen; c.contract = false;
@@ -375,6 +407,23 @@ void test_auto_aborts_at_once_when_the_link_stops_being_ours() {
     CHECK_EQ(int(drive(a, owned(1), now, 20000)), int(AutoAct::None));
 }
 
+// HW 2026-12-03: the source Soft_Resets mid-read (the sink renegotiates on the same attach). That is no load and no tool: the
+// running read waits for the new contract (Survey::poll sends only on Ready) instead of stopping.
+void test_auto_rides_out_a_source_renegotiation() {
+    AutoRead a;
+    std::uint32_t now = kT0;
+    CHECK_EQ(int(drive(a, owned(1), now, 3000)), int(AutoAct::Start));
+    AutoIn run = owned(1, true);
+    run.contract = false;            // Soft_Reset: the sink is requesting again
+    run.block = SvWhy::ChargerTest;  // the link gate reads the negotiation as busy
+    run.negotiating = true;
+    CHECK_EQ(int(drive(a, run, now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(drive(a, owned(1, true), now, 500)), int(AutoAct::None));   // Ready again: still the same read
+    run = owned(1, true);
+    run.block = SvWhy::Inline;       // a real load still stops it
+    CHECK_EQ(int(a.step(run, now)), int(AutoAct::Abort));
+}
+
 void test_auto_abort_keeps_answers_and_blocks_the_rest_inline() {
     Survey s;
     SvCtx c = kOpen;
@@ -543,6 +592,7 @@ int main() {
     test_finish_turns_unanswered_fields_of_the_action_into_no_answer();
     test_one_action_in_flight_and_paced();
     test_never_sends_while_the_sink_is_not_ready_or_the_line_busy();
+    test_cable_talk_pauses_the_survey();
     test_a_start_without_contract_asks_nothing();
     test_the_whole_survey_is_bounded();
     test_counts_and_progress();
@@ -554,6 +604,7 @@ int main() {
     test_auto_never_runs_without_a_contract_of_our_own();
     test_auto_never_runs_inline_or_beside_a_tool();
     test_auto_aborts_at_once_when_the_link_stops_being_ours();
+    test_auto_rides_out_a_source_renegotiation();
     test_auto_abort_keeps_answers_and_blocks_the_rest_inline();
     test_auto_plan_asks_only_what_the_source_can_answer();
     test_auto_runs_again_on_a_reattach();

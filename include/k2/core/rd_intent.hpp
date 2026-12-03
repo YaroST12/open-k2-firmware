@@ -170,6 +170,13 @@ constexpr bool cable_limited_no_claim(const pd::SourceCaps& caps) {
     }
     return top != nullptr && top->max_mv == 20000 && top->max_ma == kCableCeilingMa;
 }
+// The Link's "CABLE 3A" pill (Charger slice, web #charger / #link): nothing above 3 A while the source is EPR-capable (PDO1 bit 23: a
+// 140 W class charger), or the claim clearly above the best offer. Offer shape only: who owns the contract is the caller's question.
+constexpr bool link_cable_limited(const pd::SourceCaps& caps, std::uint32_t claim_w) {
+    if (!caps.valid || caps.num_pdos == 0 || offers_above_ceiling(caps)) return false;
+    const pd::Pdo& p0 = caps.pdos[0];
+    return (p0.type == pd::PdoType::Fixed && (p0.raw & (1u << 23)) != 0) || cable_limited(caps, claim_w);
+}
 // The planning rule: a known claim decides alone, the fallback only speaks when no claim is in hand.
 constexpr bool offer_held_by_cable(const pd::SourceCaps& caps, std::uint32_t claim_w) {
     return claim_w != 0 ? cable_limited(caps, claim_w) : cable_limited_no_claim(caps);

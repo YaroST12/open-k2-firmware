@@ -809,6 +809,13 @@ var K2Kit = (function () {
     if (w) return "yes " + w + "W";
     return cap === null ? null : cap ? "capable" : "no";
   }
+  // The K2's CABLE 3A rule (rdintent::link_cable_limited) on the SPR list: nothing above 3 A, and PDO1's EPR bit or the SCEDB claim at
+  // least 10 W over the best offer. Offer shape only: the caller leaves out an inline link.
+  function cableLimited(pdos, meta) {
+    var p = pdos || [], best = maxOfferW(p) || 0, claim = meta ? Math.max(meta.epr_pdp_w || 0, meta.pdp_w || 0) : 0;
+    if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return false;
+    return pdo1Bit(p, 23) === true || (claim > 0 && best > 0 && claim >= best + 10);
+  }
   // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
   function contractOf(s) {
     if (!s) return null;
@@ -938,7 +945,7 @@ var K2Kit = (function () {
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml,
-    offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, cableLimited: cableLimited,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,
     BUSY_DELAY_MS: BUSY_DELAY_MS, BUSY_MIN_MS: BUSY_MIN_MS, BUSY_LONG_MS: BUSY_LONG_MS, busyNew: busyNew, busyBegin: busyBegin, busyEnd: busyEnd,
     busyProgress: busyProgress, busyFail: busyFail, busyClear: busyClear, busyShown: busyShown, busyNextMs: busyNextMs, busyText: busyText, busyView: busyView, busyAttrs: busyAttrs

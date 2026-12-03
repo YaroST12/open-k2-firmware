@@ -7,6 +7,8 @@
 #pragma once
 #include <cstdint>
 
+#include "k2/chargertest/ct_cable.hpp"
+
 namespace k2::rescan {
 
 enum class Result : std::uint8_t {
@@ -23,5 +25,9 @@ void poll();
 // A Refresh's Get_Source_Cap is still waiting for its answer (or for the sink's gate); false once it was answered, gave up or
 // fell back to the CC cycle.
 bool active();
+// Link "Read as EPR cable" (or a Refresh with a spoof armed) on a K2 the charger powers: the bridged CC cycle with `cable` in the
+// Rescan marker, so the comeback boot presents it (Ra and spoof from its first moments) and the charger's fresh attach reads it.
+// False = nothing happened: no Rd pinned on CC2 (the Ra needs CC1), a sink inline, or the marker did not write.
+bool present(ctcable::Choice cable);
 
 }  // namespace k2::rescan
