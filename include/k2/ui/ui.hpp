@@ -264,6 +264,7 @@ public:
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
     enum class PresentResult : uint8_t { Started, Comeback, Inline, Busy, Refused };
     PresentResult present_cable(ctcable::Choice c, uint32_t now_ms);
+    PresentResult present_armed(uint32_t now_ms);   // the armed spoof's identity (Refused: none armed)
     bool present_active() const { return present_.active(); }
     // Submenus: a small stack (depth 3: Tools > Connection > Saved cables > Share). While one is open it gets every event,
     // the global paging is off and a short BACK pops it. push_menu fails when the stack is full.
@@ -463,7 +464,8 @@ public:
     // a spoof, the Ra mode or any other owner holds the link; None = free to ask.
     // `asked`: the read the user's own Reset & re-read re-armed (survey::user_asked): the user's held contract does not block it,
     // as it does not block a Refresh; inline and every tool still do.
-    pd::SvWhy auto_read_block(bool asked = false) const;
+    // spoof_ok: the caller presents the armed spoof itself (present_armed), so an armed spoof alone does not block it.
+    pd::SvWhy auto_read_block(bool asked = false, bool spoof_ok = false) const;
     // PD limiter arm through the remote's path (same gate, same refusals); runtime state is RAM only.
     // `seed` false: the sniffer's contract is not taken (a link reset was asked for).
     pd::LimRefusal pd_limit_arm(const pd::LimConfig &cfg, bool seed = true) const;

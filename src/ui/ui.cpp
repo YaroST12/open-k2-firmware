@@ -416,11 +416,11 @@ bool Ui::port_owner_busy() const {
            fctrig::ufcs_exiting() || fctrig::svooc_running() || dpsniff::armed();
 }
 
-pd::SvWhy Ui::auto_read_block(bool asked) const {
+pd::SvWhy Ui::auto_read_block(bool asked, bool spoof_ok) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
     // A spoof armed or the Ra up (a tool's, or a presented read's until its survey): the source may be talking to the cable, and the
     // read is not ours. Only a Refresh (the presented read's own) surveys over a spoof, paced by survey::sop_quiet().
-    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || emk_spoof::active() ||
+    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || (emk_spoof::active() && !spoof_ok) ||
         fusb302::ra_active() || present_.ra_phase())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
@@ -1466,8 +1466,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     switch (a) {
     case Action::PdRescan: {
         // A spoof armed: a Get_Source_Cap would keep the list of the cable the charger read at its attach; present the identity.
-        ctx_.cables.sync();
-        const PresentResult pr = ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms) : PresentResult::Refused;
+        const PresentResult pr = present_armed(now_ms);
         if (pr == PresentResult::Busy) return false;
         const bool ok = pr == PresentResult::Started || pr == PresentResult::Comeback || wake_source();
         if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
@@ -1861,6 +1860,11 @@ Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
     return PresentResult::Started;
 }
 
+Ui::PresentResult Ui::present_armed(uint32_t now_ms) {
+    ctx_.cables.sync();
+    return ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms) : PresentResult::Refused;
+}
+
 void Ui::present_say(const char *text, uint32_t now_ms) {
     if (menu() == Menu::Connection) top_as<ConnectionPage>().say(text, now_ms);
 }
@@ -1886,7 +1890,9 @@ void Ui::present_poll(uint32_t now_ms) {
     case pd::PresentRead::Act::RdBack: {
         fusb302::rd_gap_end();
         present_req0_ = emk_spoof::requests();
-        const bool ok = fusb302::reread_start(pd::kRereadDefault);   // the attach, Rd on CC2 under the Ra (as `pd attach` with the Ra mode)
+        // The attach, Rd on CC2 under the Ra (as `pd attach` with the Ra mode). Only one Get_Source_Cap under the Ra: the charger may
+        // still talk to the cable; the survey asks the rest once the Ra is off and SOP' is quiet.
+        const bool ok = fusb302::reread_start(pd::kRereadGetCap);
         K2LOG("[LINK] present: Rd back, re-read %s (VBUS %d mV)\n", ok ? K2_P("started") : K2_P("refused"), int(ctx_.vbus_fast_mv));
         break;
     }

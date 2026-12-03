@@ -1188,7 +1188,7 @@ bool set(Setting s) {
 
 namespace k2::eekeep {   // the settings EEPROM's spoof slot: nothing kept on the host
 void spoof_user_armed(ctcable::Choice c) { g_stub.eekeep_armed = c; }
-ctcable::Choice spoof_user() { return {}; }
+ctcable::Choice spoof_user() { return g_stub.eekeep_user; }   // the boot / remote arm the Spoof page adopts
 void poll(std::uint32_t, bool) {}
 }  // namespace k2::eekeep
 

@@ -1140,6 +1140,48 @@ static void test_auto_wake_honours_the_auto_read_block() {
     CHECK_EQ(wake_asks(), 1);
 }
 
+static void attach_charger(Ui &ui, uint32_t &t);
+
+// HW 2026-12-03 (Baseus 140W, 1.3.0-811): the charger was read, then its woken attach was released (VBUS 0): the page shows the
+// held list as LAST. Those held offers are not the port's sense: a reopened overview still wakes the dark port.
+static void test_auto_wake_over_held_offers() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 20000;
+    attach_charger(ui, t);
+    g_stub.sink.state = pd::SinkState::Ready;
+    t = open_overview(ui, t);
+    g_stub.caps.valid = false;                                  // the attach is released: the port goes dark
+    g_stub.sink.state = pd::SinkState::Idle;
+    asleep_port(ui);
+    t = run_ticks(ui, t, 20);
+    CHECK(held::showing_held());
+    ui.goto_page(uint8_t(Page::Home), t += 100);
+    const int before = wake_asks();
+    t = open_overview(ui, t += 100);
+    t = run_ticks(ui, t, 10);
+    CHECK_EQ(wake_asks(), before + 1);
+}
+
+// A spoof armed (the user's pick, kept across boots): the overview's wake presents it (Ra + gap + re-attach), never a plain Rd
+// the charger reads no cable on. A spoof armed with no identity row to present stays blocked.
+static void test_auto_wake_presents_the_armed_spoof() {
+    Ui &ui = fresh_ui();
+    asleep_port(ui);
+    const emrec::Record rec = emrec::builtin_cable(1);
+    emk_spoof::arm(rec, {});
+    g_stub.eekeep_user = {ctcable::Kind::Builtin, 1};   // the boot re-armed it
+    const int gaps = g_stub.gap_begins, before = wake_asks();
+    uint32_t t = open_overview(ui, 20000);
+    t = run_ticks(ui, t, 5);
+    CHECK_EQ(g_stub.gap_begins, gaps + 1);                     // presented: the Rd-off gap with the Ra up
+    CHECK(ui.present_active());
+    CHECK_EQ(wake_asks(), before);                              // no plain wake beside it
+    while (ui.present_active() && t < 60000) ui.tick(t += 100);
+    emk_spoof::disarm();
+    g_stub.eekeep_user = {};
+    g_stub.ra_on = false;
+}
+
 static void test_auto_wake_needs_the_live_facts_too() {
     Ui &ui = fresh_ui();
     asleep_port(ui);
@@ -4686,6 +4728,8 @@ int main() {
     test_auto_wake_not_on_other_tabs_or_views();
     test_auto_wake_honours_the_auto_read_block();
     test_auto_wake_needs_the_live_facts_too();
+    test_auto_wake_over_held_offers();
+    test_auto_wake_presents_the_armed_spoof();
     test_link_reset_sleeping_source_falls_back_to_one_wake();
     test_link_reset_returning_source_no_fallback();
     test_link_reset_inline_never_falls_back();

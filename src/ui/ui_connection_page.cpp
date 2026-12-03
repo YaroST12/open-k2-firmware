@@ -19,6 +19,7 @@
 #include "k2/core/survey.hpp"
 #include "k2/pd/cable_full.hpp"
 #include "k2/pd/emk_ra.hpp"
+#include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/emk_variant.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/pd/diag_live.hpp"
@@ -824,9 +825,16 @@ void ConnectionPage::auto_wake(uint32_t now_ms) {
     if (fusb302::line_trial().live) return;   // the direct-plug fallback is moving our Rd on this attach: its own wake, not ours
     // Scrolling the ring past the page is not opening it (a cycle there would hold the ring for the toast): OK enters.
     const bool open = view_ == View::Overview && tab_ == conn::Tab::Source && !ctx_.ui->ring_view();
-    if (!wake_.step(wake_asleep_, open, ctx_.ui->auto_read_block() != pd::SvWhy::None, now_ms)) return;
+    // A spoof armed: the wake presents it (Ra + re-attach); a plain Rd would let the charger read no cable (Ui::present_armed).
+    const bool spoof = emk_spoof::active();
+    if (!wake_.step(wake_asleep_, open, ctx_.ui->auto_read_block(false, spoof) != pd::SvWhy::None, now_ms)) return;
     K2LOG("[UI] dark port: waking it from the Charger overview\n");
-    if (ctx_.ui->wake_source()) set_op(conn::tx::kWakingCharger, now_ms, 2500);   // a refusal stays silent: the episode is spent
+    if (spoof) {
+        const Ui::PresentResult r = ctx_.ui->present_armed(now_ms);
+        if (r == Ui::PresentResult::Started || r == Ui::PresentResult::Comeback) set_op(conn::tx::kWakingCharger, now_ms, 2500);
+    } else if (ctx_.ui->wake_source()) {
+        set_op(conn::tx::kWakingCharger, now_ms, 2500);   // a refusal stays silent: the episode is spent
+    }
 }
 
 void ConnectionPage::sense(uint32_t now_ms) {
@@ -842,11 +850,12 @@ void ConnectionPage::sense(uint32_t now_ms) {
     conn::sense_passive(raw_f, ctx_, link, guard_);
     // Before the held offers count as a charger below: a charger pulled with the cable left in is the scene the check is for.
     port_quiet_ = conn::classify_port_sense(raw_f) == conn::PortSense::NoCharger && !raw_f.sink_seen && !raw_f.idle_rd_held;
+    // The wake reads the port too, not the held list: a read charger whose attach was released shows LAST and is dark (HW 2026-12-03).
+    const bool wakeable = conn::wake_candidate(raw_f);
     // The charger went quiet but its offers are held: the Overview and Source views keep showing them.
     if ((view_ == View::Overview || tab_ == conn::Tab::Source) && !raw_f.charger && held::showing_held()) raw_f.charger = true;
     if (held::cable_em().valid) raw_f.cable = true;   // a read cable stays after it is unplugged
     // The wake rule is the facts of this tick held 600 ms (a page opened on a dark port waits too); the sense below stays the words.
-    const bool wakeable = conn::wake_candidate(raw_f);
     const conn::PortSense stable_ps = port_sense_.commit(conn::classify_port_sense(raw_f), now_ms);
     if (wakeable) {
         if (!asleep_run_) { asleep_run_ = true; asleep_since_ = now_ms; }
