@@ -280,6 +280,41 @@ static void test_kind_words() {
     }
 }
 
+// The blue FC badge (user 2026-12-04): every non-PD fast-charge word the sources produce is its own word in the badge (the Xiaomi
+// mode / vendor row reads MI); PD kinds, revisions and plain USB words are not FC. Width: kBadgeW up to 3 chars, then 6 px a char.
+static void test_fc_badge() {
+    using kit::OfferKind;
+    for (const char *w : {"QC2", "QC3", "QC3+", "QC2B", "QC3B", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"})
+        CHECK_EQ(kit::fc_badge_word(w) == w, true);
+    CHECK_EQ(kit::fc_badge_word("Mi") == "MI", true);
+    CHECK_EQ(kit::fc_badge_word("Xiaomi") == "MI", true);
+    CHECK_EQ(kit::fc_badge_word(K2_P("SVOOC")) == "SVOOC", true);   // a packed word decodes
+    for (const char *w : {"", "PD", "PPS", "AVS", "EPR", "PD3.0", "CC", "DCP", "..", "Type-C", "QC", "qc3", "55W"})
+        CHECK_EQ(kit::fc_badge_word(w).empty(), true);
+    CHECK_EQ(kit::kind_badge_w(2), kit::kBadgeW);
+    CHECK_EQ(kit::kind_badge_w(3), kit::kBadgeW);
+    CHECK_EQ(kit::kind_badge_w(4), kit::kBadgeW + 6);
+    CHECK_EQ(kit::kind_badge_w(7), kit::kBadgeW + 24);
+    CHECK_EQ(kit::kKindFill[int(OfferKind::Fc)], kit::rgb565(0x5b8cff));
+    auto count = [](int x0, int x1, uint16_t c) { int n = 0; for (int y = 100; y < 112; y++) for (int x = x0; x < x1; x++) n += px(x, y) == c; return n; };
+    const uint16_t blue = kit::kKindFill[int(OfferKind::Fc)];
+    lcd::fill(kBase);
+    kit::draw_kind_badge(kSurf, 10, 100, OfferKind::Fc, false, kBg, "UFCS");
+    CHECK_EQ(count(10, 10 + kit::kind_badge_w(4), blue) > kit::kind_badge_w(4) * kit::kBadgeH / 2, true);
+    CHECK_EQ(count(10 + kit::kind_badge_w(4), 60, blue) + count(0, 10, blue), 0);   // exactly its width
+    lcd::fill(kBase);
+    kit::draw_kind_badge(kSurf, 10, 100, OfferKind::Fc, true, kBg, "QC3");   // dim: grey
+    CHECK_EQ(count(0, 60, blue), 0);
+    CHECK_EQ(count(0, 60, kInk2) > kit::kBadgeW * kit::kBadgeH / 2, true);
+    // the grid's vendor row: label "MI" with label_kind Fc is the blue badge, right-aligned in the strip
+    const kit::ResultCell pass[1] = {{kit::Verdict::Pass, "55W", {}}};
+    lcd::fill(kBase);
+    kit::draw_result_row(kSurf, 100, 26, "MI", pass, 1, false, false, 0, {}, uint8_t(OfferKind::Fc));
+    int n = 0;
+    for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++) n += px(x, y) == blue;
+    CHECK_EQ(n > kit::kBadgeW * kit::kBadgeH / 2 && n <= kit::kBadgeW * kit::kBadgeH, true);
+}
+
 // A kind label's badge follows its row through the grid's cell-only repaint: skipped, it greys like a fresh paint would.
 static void test_grid_kind_badge_follows_verdicts() {
     struct M { kit::Verdict v = kit::Verdict::Pending; } m;
@@ -2147,6 +2182,7 @@ int main() {
     test_row_list_caches();
     test_kind_words();
     test_grid_kind_badge_follows_verdicts();
+    test_fc_badge();
     test_row_list_browse();
     test_action_cell_browse();
     test_markers();

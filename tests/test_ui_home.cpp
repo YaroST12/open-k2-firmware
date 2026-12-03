@@ -377,7 +377,8 @@ static void test_protocol_states() {
         CHECK_TRUE(ink_logical(ui, 0, 0, 4, kHeroH, kWatt) == 4 * kHeroH);
         CHECK_TRUE(ink_logical(ui, kHeroDigits[0], kHeroDigits[1], kHeroDigits[2], kHeroDigits[3], kWatt) > 60);
         CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kText) > 8);        // "QC2 9V"-style row
-        for (int k = 1; k < 5; k++) CHECK_EQ(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[k]), 0);   // not a PD kind: text, no badge
+        for (int k = 1; k < 5; k++) CHECK_EQ(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[k]), 0);   // not a PD kind
+        CHECK_TRUE(ink_logical(ui, 4, 201, 220, 16, kit::kKindFill[int(kit::OfferKind::Fc)]) > kit::kBadgeW * kit::kBadgeH / 2);   // the blue QC2 badge
         CHECK_EQ(ink_logical(ui, 10, 68, 205, 3, kWatt), 0);            // no current rating: no W bar
         CHECK_EQ(ink_logical(ui, 0, 0, 224, 240, kError), 0);           // no limit known: no alarm
     }

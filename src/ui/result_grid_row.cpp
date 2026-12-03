@@ -37,6 +37,11 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         put_clip(buf.lbl, strpack::unpack(result_layout::row_label(args.layout, r_idx), dec));
         out.label = buf.lbl;
         out.label_kind = static_cast<uint8_t>(kit::kind_of_word(out.label));
+        if (row.kind == result_layout::CompactKind::Probe) {   // the Xiaomi row: the blue MI badge
+            put_clip(buf.lbl, "MI");
+            out.label = buf.lbl;
+            out.label_kind = static_cast<uint8_t>(kit::OfferKind::Fc);
+        }
     }
     result_layout::RowTokens rt;
     result_layout::row_tokens(args.layout, r_idx, args.steps, args.sweep_view, rt);

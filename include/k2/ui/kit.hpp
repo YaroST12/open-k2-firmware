@@ -201,19 +201,28 @@ enum class Marker : uint8_t { None, Radio, Box3, Check, Verdict, Icon, Level };
 // The visual areas only (user 2026-12-04: Home, the Link page, the charger test's Running and Results): a filled font-12 pill
 // in the kind's fixed colour (PD #d9c800, PPS #19c7d6, AVS #b47cff, EPR #ff6f8f), grey when `dim` (unused, stale). Everywhere
 // else the kind is the plain word in the row text. Native size in every rotation; `ground` is what lies beside it under a stretch.
-enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr };
+// Fc: the blue badge of a non-PD fast-charge protocol (QC3, UFCS, SVOOC, MI...), its own word inside (fc_badge_word): Home's
+// protocol row, the charger test's best line and its Xiaomi grid row only.
+enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr, Fc };
 constexpr int16_t kBadgeW = 22, kBadgeH = 12;
+// A badge's width for a word of `chars` font-12 cells: kBadgeW up to 3, then one 6 px advance more per cell (UFCS 28, SVOOC65 46).
+constexpr int16_t kind_badge_w(std::size_t chars) { return static_cast<int16_t>(kBadgeW + (chars > 3 ? (chars - 3) * 6 : 0)); }
 constexpr uint16_t rgb565(uint32_t rgb) {
     return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
 }
 // The fixed kind colours (user, 2026-12-01), by OfferKind.
-inline constexpr uint16_t kKindFill[5] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f)};   // 3 cells of font 12 + 4
+inline constexpr uint16_t kKindFill[6] = {0, rgb565(0xd9c800), rgb565(0x19c7d6), rgb565(0xb47cff), rgb565(0xff6f8f), rgb565(0x5b8cff)};
 constexpr int16_t kBadgeGap = 5;                // badge to the value after it in a font-16 row
-void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground);
+// `word`: the Fc badge's word (fc_badge_word); a PD kind draws its own. The badge is kind_badge_w(word cells) wide.
+void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground, std::string_view word = {});
 // The badge inside a line of text: `dx` native pixels past the text's origin (x, y; glyphs keep their advance under a stretch), on
 // cells the caller left blank. A font-16 line gives it kKindCells (3 for the badge, 1 space); font 12 needs one more.
 inline constexpr unsigned kKindCells = 4;
-void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground);
+void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground,
+                  std::string_view word = {});
+// The Fc badge word of a protocol word the sources produce: itself for QC2, QC3, QC3+, QC2B, QC3B, AFC, FCP, SCP, VOOC, SVOOC,
+// SVOOC65, UFCS, VIVO; "MI" for "Mi" (a Xiaomi mode) and "Xiaomi"; empty for anything else (PD kinds, revisions, CC, DCP).
+std::string_view fc_badge_word(std::string_view word);
 // The kind a label names: exactly "PD", "PPS", "AVS" or "EPR"; anything else ("PD3.1", "QC2", "Fixed") is None and stays text.
 OfferKind kind_of_word(std::string_view word);
 // The word of a kind ("PD", "PPS", "AVS", "EPR"), as row text where no badge is drawn; empty for None.

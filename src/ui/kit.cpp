@@ -512,9 +512,12 @@ namespace {
 // 5 A amber, 3 A / USB / PAS / R grey, an active cable violet.
 constexpr uint16_t kBadgeFill[8] = {0, kKindFill[1], kKindFill[2], kKindFill[3], kKindFill[4], kCaution, kInk2, kKindFill[3]};
 
+void pill(const Surface &c, int16_t x, int16_t y, int16_t w, uint16_t fill, std::string_view word, bool dim, uint16_t ground) {
+    const uint16_t f = dim ? kInk2 : fill;
+    draw_pill_box(c, x, y, w, kBadgeH, word, kOnChip, f, f, ground);
+}
 void badge_box(const Surface &c, int16_t x, int16_t y, unsigned fill, std::string_view word, bool dim, uint16_t ground) {
-    const uint16_t f = dim ? kInk2 : kBadgeFill[fill & 7];
-    draw_pill_box(c, x, y, kBadgeW, kBadgeH, word, kOnChip, f, f, ground);
+    pill(c, x, y, kBadgeW, kBadgeFill[fill & 7], word, dim, ground);
 }
 }  // namespace
 
@@ -522,15 +525,29 @@ static_assert(int(StackRow::Epr) == int(OfferKind::Epr) && int(StackRow::Pd) == 
 
 namespace {
 constexpr const char *kKindWord[5] = {"", "PD", "PPS", "AVS", "EPR"};
+// The non-PD fast-charge words the Home row (home_model format_proto) and the charger test (step_label::protocol, result_layout)
+// produce; "Mi" / "Xiaomi" read MI.
+constexpr const char *kFcWord[] = {"QC2", "QC3", "QC3+", "QC2B", "QC3B", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"};
 }
-[[gnu::noinline]] void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground) {
-    badge_box(s, x, y, unsigned(k), kKindWord[unsigned(k) < 5 ? unsigned(k) : 0], dim, ground);
+[[gnu::noinline]] void draw_kind_badge(const Surface &s, int16_t x, int16_t y, OfferKind k, bool dim, uint16_t ground, std::string_view word) {
+    const unsigned i = unsigned(k) < 6 ? unsigned(k) : 0;
+    if (i < 5) word = kKindWord[i];
+    pill(s, x, y, kind_badge_w(word.size()), kKindFill[i], word, dim, ground);
 }
-void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground) {
+std::string_view fc_badge_word(std::string_view word) {
+    char dec[8];   // a K2_P word arrives packed; a longer word clips and matches nothing
+    word = strpack::unpack(word, dec);
+    if (word == "Mi" || word == "Xiaomi") return "MI";
+    for (const char *w : kFcWord)
+        if (word == w) return w;
+    return {};
+}
+void draw_kind_at(const Surface &s, const Font &f, int16_t x, int16_t y, int16_t dx, OfferKind k, bool dim, uint16_t ground,
+                  std::string_view word) {
     const Rect n = gfx_native_rect(s, x, y, 1, 1);
     ContentViewport::Pause unscaled;
     draw_kind_badge(Surface{0, 0, kScreenW, kScreenH}, static_cast<int16_t>(n.x + dx), static_cast<int16_t>(n.y + (f.height - kBadgeH) / 2), k, dim,
-                    ground);
+                    ground, word);
 }
 std::string_view kind_word(OfferKind k) { return kKindWord[unsigned(k) < 5 ? unsigned(k) : 0]; }
 OfferKind kind_of_word(std::string_view word) {
@@ -880,7 +897,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6, buf);
     // A kind label is its badge (grey when the row has nothing offered or run), in the label's place.
     const OfferKind kind = OfferKind(label_kind);
-    const int16_t tw = kind != OfferKind::None ? kBadgeW : static_cast<int16_t>(text_width(kLabelFont, lab));
+    const int16_t tw = kind != OfferKind::None ? kind_badge_w(row_label.size()) : static_cast<int16_t>(text_width(kLabelFont, lab));
     const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw);   // a fitted column reads from the body edge
     const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};
     // Focus is inversion: the label cell is a focus block (Classic: its tint behind the 3 px bar).
@@ -890,7 +907,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     if (kind != OfferKind::None) {
         bool live = false;
         for (int i = 0; i < n; i++) live = live || (cells[i].verdict != Verdict::None && cells[i].verdict != Verdict::Skip);
-        draw_kind_badge(s, lab_box.x, lab_box.y, kind, !live, focus ? kFocusFill : kBg);
+        draw_kind_badge(s, lab_box.x, lab_box.y, kind, !live, focus ? kFocusFill : kBg, row_label);
     } else {
         gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, focus ? kOnFocus : kDim, focus ? kFocusFill : kBg);
     }

@@ -207,10 +207,17 @@ bool GraphsPage::paint_info(const Shown &s, bool digits) {
         if (l.proto_x >= 0) {
             std::string_view v = s.proto.view();
             int16_t px = l.proto_x;
-            if (const kit::OfferKind k = kit::split_kind(v); k != kit::OfferKind::None) {   // the kind word is the kit badge, in its hole
+            kit::OfferKind k = kit::split_kind(v);
+            std::string_view bw;   // a fast-charge tag ("QC3 3.6-12V") is the blue badge with its own word
+            if (k == kit::OfferKind::None) {
+                const std::size_t sp = std::min(v.find(' '), v.size());
+                bw = kit::fc_badge_word(v.substr(0, sp));
+                if (!bw.empty()) { k = kit::OfferKind::Fc; v.remove_prefix(std::min(sp + 1, v.size())); }
+            }
+            if (k != kit::OfferKind::None) {   // the kind word is the kit badge, in its hole (never wider than the word and its space)
                 gfx_fill(S, px, top, text_px(s.proto.view()), static_cast<int16_t>(kSmall.height), kBg);
-                kit::draw_kind_badge(S, px, static_cast<int16_t>(top + (kSmall.height - kit::kBadgeH) / 2), k, s.mode == hm::Mode::Stale, kBg);
-                px = static_cast<int16_t>(px + kit::kBadgeW + kit::kBadgeGap);
+                kit::draw_kind_badge(S, px, static_cast<int16_t>(top + (kSmall.height - kit::kBadgeH) / 2), k, s.mode == hm::Mode::Stale, kBg, bw);
+                px = static_cast<int16_t>(px + kit::kind_badge_w(bw.size()) + kit::kBadgeGap);
             }
             gfx_text(S, kSmall, px, top, v, pink, kBg);
         }
