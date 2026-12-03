@@ -761,7 +761,7 @@ One painter; pages do not draw their own.
 | where | how |
 |---|---|
 | Home protocol row, Graphs info row | the badge replaces the tag: `[PD] CC1`, `[QC3] 3.6-12V`, `[SVOOC] 9.0V6.5A`; on Home two compositor items. The badge and its gap never take more than the "TAG " text (static_assert), so the value rule is unchanged. `CC`, `DCP` stay text |
-| Link Stack rows | 5.17 (the same box) |
+| Link Stack rows | 5.17 (the same box); the Cable slice's rating key reads `EPR` (pink) for an EPR-capable e-marker, else amber `5A` / grey `3A` (kept as shipped, 2026-12-04) |
 | Link Charger / Sink sheet | the key column: `PD` (SPR fixed), `EPR`, `PPS`, `AVS`; grey on a `none` row or a stale sheet |
 | Charger and Sink head chips | `Ident::Offer`: the `EPR` / `PPS` / `AVS` capability chips, filled in the kind colour, grey when stale. The cable chips stay outline |
 | ResultGrid label strip | the caller marks the label (`ResultRowSpec::label_kind`, `draw_result_row(..., label_kind)`): `build_grid_row` (Charger results, the Steps header lines, cards) sets it for a kind word and, on the Xiaomi row, labels it `MI` in blue. Grey when every cell is None or Skip (part of the row's shape signature). PD Limit, PD Spec, PD Stress and twin Details leave it 0: their labels are text |
