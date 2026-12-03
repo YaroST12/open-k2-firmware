@@ -1843,7 +1843,7 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     pd_version::Inputs in;
     in.wire_rev = caps.spec_rev;
     if (rev.valid) { in.rmdo = true; in.rmdo_major = rev.rev_major; in.rmdo_minor = rev.rev_minor; }
-    in.epr = caps.epr || p.size() > 7;
+    in.epr = pd_version::epr_list_seen(caps.epr, p.size());
     for (std::size_t i = 0; i < p.size(); ++i) {
         if (p[i].type == pd::PdoType::Pps) in.pps = true;
         else if (p[i].type == pd::PdoType::Avs) {
