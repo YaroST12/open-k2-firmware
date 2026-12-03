@@ -24,6 +24,8 @@ var CtGrid = (function () {
   var RANGE_ALGS = ["pps", "spr-avs", "epr-avs"];
   var PD_FIXED = ["pd2-fixed", "pd3x-fixed", "epr"];                   // the fixed levels that share the PD block's first run
   var KIND_WORD = { pps: "PPS", "spr-avs": "AVS", "epr-avs": "AVS" };   // a range chip's word (result_layout kind_word), drawn before its volts
+  // The offer-kind badge (K2Kit.kindBadgeHtml) of a row label or a chip's kind word; versions (PD3.x) and FC protocols stay text.
+  var BADGE = { PD: "pd", EPR: "epr", PPS: "pps", AVS: "avs", "SPR AVS": "avs", "EPR AVS": "epr avs" };
   var RANGE_VERDICT = { pass: "pass", caution: "partial", fail: "fail" };   // specsec::RangeTone as a cell verdict (none: no fill)
   // specsec::kOrder: the merged spec cells in grid order (k2proto CT_SPEC_ORDER).
   var SPEC_KEYS = ["accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
@@ -558,10 +560,10 @@ var CtGrid = (function () {
       return c.note ? (w ? w + ", " : "") + c.note : w;
     }
     function cellOf(c, bare) {
-      var v = verdictOf(c), lab = c.text, cur = "", kind = c.kind && !c.word && !bare ? c.kind + " " : "";   // a range chip's kind word leads its volts
+      var v = verdictOf(c), lab = c.text, cur = "", kind = c.kind && !c.word && !bare ? c.kind + " " : "";   // a range chip's kind word leads its volts (a badge)
       if (!c.word) { var sp = lab.indexOf(" "); if (sp >= 0) { cur = lab.slice(sp + 1); lab = lab.slice(0, sp); } }
       var w = whyOf(c), vw = WORD[v];
-      return { verdict: v, label: kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
+      return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
     }
     // The cell width rule: a chip counts its volt text, a word its whole text; a line breaks at 5 cells or where they stop fitting.
     function cellWidth(c) {
@@ -598,9 +600,10 @@ var CtGrid = (function () {
       var prevKind = false;
       pendingLines.forEach(function (pl, k) {
         var kc = specB ? pl.cells.filter(function (c) { return c.kind && !c.word; })[0] : null;
-        var line = { label: pl.head ? r.label : "", section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
+        var line = { label: pl.head ? r.label : "", kind: pl.head ? BADGE[r.label] : undefined, section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
         if (kc) {
           line.label = kc.kind;
+          line.kind = BADGE[kc.kind];
           line.section = line.section || (k > 0 && !prevKind);
           line.cells.push(rangeWordCell(kc.mv));
         }

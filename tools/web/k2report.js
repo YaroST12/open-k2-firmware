@@ -200,7 +200,7 @@ var K2Report = (function () {
     var hd = n ? ["APDO pass", "steps", "worst err"] : ["APDO pass", "range", "steps", "in band", "PS_RDY", "worst err", "min move", "status", "fails"].concat(thumbs ? ["curve"] : []);
     var na = function (v, u) { return v === null || v === undefined ? dim("n/a") : esc(v + u); };
     return tbl(n ? "r-psn" : "r-psw" + (thumbs ? " r-pst" : ""), hd, ps.map(function (p, i) {
-      var nm = esc("APDO " + p.pos + " " + String(p.kind).toUpperCase() + " " + p.step);
+      var nm = K.kindTextHtml("APDO " + p.pos + " " + String(p.kind).toUpperCase() + " " + p.step);
       var f = 0;
       Object.keys(p.fails || {}).forEach(function (k) { f += p.fails[k]; });
       if (n) return [nm, esc(p.steps), esc(p.worst_err_mv + " mV")];
@@ -229,7 +229,7 @@ var K2Report = (function () {
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
     var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]]);
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? K.kindTextHtml(m.families_text) : dim("n/a")]]);
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
@@ -431,6 +431,11 @@ var K2Report = (function () {
   }
   // o: {words: [u32], rev (header spec revision field), header (raw u16 | null), pdp: {w, src} | null, lists: [{n, cls, w, pdos, card, diff}],
   //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
+  // A PDO's type as its offer-kind badge (an EPR AVS reads both); battery, variable and empty stay words.
+  function typeHtml(p) {
+    var k = K.pdoKind(p);
+    return k ? K.kindBadgeHtml(k === "avs" && /^EPR/.test(p.type) ? "epr avs" : k) : esc(p.type);
+  }
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], pdos = words.map(pdoDecode), pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = words.length ? fingerprint(words, o.rev || 0) : null;
@@ -445,7 +450,8 @@ var K2Report = (function () {
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
       ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
     var rows = pdos.map(function (p) {
-      return n ? [esc(p.pos), esc(p.type), esc(p.v + " " + p.a)] : [esc(p.pos), esc(p.type), esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
+      var ty = typeHtml(p);
+      return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
     var out = g2(n, left, right) + sec("Offers", pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
@@ -485,7 +491,7 @@ var K2Report = (function () {
     var bs = C().badges(card);
     return tbl(n ? "r-gpn" : "r-gpw", n ? ["what", "result"] : ["what", "result", "status"], bs.map(function (b) {
       var v = TONE_V[b.tone] || "none";
-      return n ? [esc(b.label) + '<div class="r-sub">' + esc(b.status) + "</div>", vcell(v)] : [esc(b.label), vcell(v), esc(b.status)];
+      return n ? [K.kindTextHtml(b.label) + '<div class="r-sub">' + esc(b.status) + "</div>", vcell(v)] : [K.kindTextHtml(b.label), vcell(v), esc(b.status)];
     }));
   }
   function rangesTable(card, n) {
@@ -493,9 +499,9 @@ var K2Report = (function () {
     var sw = function (r) { return r.sweep && r.sweep.worst_mv !== undefined ? (r.sweep.worst_mv > 0 ? "+" : "") + r.sweep.worst_mv + " mV" : null; };
     return tbl(n ? "r-rgn" : "r-rgw", n ? ["range", "max", "worst err"] : ["range", "window", "max reached", "fail at", "max A", "sweep min", "sweep max", "worst err"], rs.map(function (r) {
       var w = sw(r);
-      if (n) return [esc(r.alg), esc(fv(r.max_mv)), w ? esc(w) : dim("n/a")];
+      if (n) return [K.kindTextHtml(r.alg), esc(fv(r.max_mv)), w ? esc(w) : dim("n/a")];
       var s = r.sweep || {};
-      return [esc(r.alg), esc(fv(r.lo_mv) + "-" + fv(r.hi_mv)), esc(fv(r.max_mv)), r.fail_mv ? esc(fv(r.fail_mv)) : dim("none"), r.max_ma ? esc(fa(r.max_ma)) : dim("n/a"),
+      return [K.kindTextHtml(r.alg), esc(fv(r.lo_mv) + "-" + fv(r.hi_mv)), esc(fv(r.max_mv)), r.fail_mv ? esc(fv(r.fail_mv)) : dim("none"), r.max_ma ? esc(fa(r.max_ma)) : dim("n/a"),
         s.min_mv !== undefined ? esc(s.min_mv + " mV") : dim("n/a"), s.max_mv !== undefined ? esc(s.max_mv + " mV") : dim("n/a"),
         w ? esc(w + (s.worst_at_mv ? " at " + fv(s.worst_at_mv) : "")) : dim("n/a")];
     }));
@@ -641,8 +647,8 @@ var K2Report = (function () {
     var meas = s.meas_mv ? unit("v", (s.meas_mv / 1000).toFixed(3), "V") + (s.lo_mv ? ' <span class="k-dim">(' + esc(fv(s.lo_mv) + "–" + fv(s.hi_mv)) + ")</span>" : "") : dim("n/a");
     var rows = [["Measured", meas]];
     if (s.mode) rows.push(["Mode", esc(s.mode)]);
-    if (s.before) rows.push(["Before", esc(s.before)]);
-    if (s.after) rows.push(["After", esc(s.after)]);
+    if (s.before) rows.push(["Before", K.kindTextHtml(s.before)]);
+    if (s.after) rows.push(["After", K.kindTextHtml(s.after)]);
     if (s.ma) rows.push(["Req limit", unit("a", (s.ma / 1000).toFixed(2), "A")]);
     var wire = [];
     if (s.pdo) wire.push("PDO " + hex8(s.pdo));
@@ -775,7 +781,8 @@ var K2Report = (function () {
     if ((v.badges || []).length) {
       out += sec(v.badges_title || "Summary", v.badges.length + "", tbl(n ? "r-gpn" : "r-gpw", n ? ["what", "result"] : ["what", "result", "status"], v.badges.map(function (b) {
         var cell = TONE_V[b.tone] && TONE_V[b.tone] !== "none" ? vcell(TONE_V[b.tone], b.word ? b.word.toUpperCase().slice(0, 8) : "") : dim(b.word || "");
-        return n ? [esc(b.label) + '<div class="r-sub">' + esc(b.status) + "</div>", cell] : [esc(b.label), cell, esc(b.status)];
+        var lab = (b.kind ? K.kindBadgeHtml(b.kind) + " " : "") + esc(b.label);
+        return n ? [lab + '<div class="r-sub">' + esc(b.status) + "</div>", cell] : [lab, cell, esc(b.status)];
       })));
     }
     (v.sections || []).forEach(function (s) { out += sectionHtml(s, n); });

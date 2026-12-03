@@ -326,6 +326,10 @@ var K2Records = (function () {
     }
   }
 
+  // The offer-kind badge of a PDO (K2Kit.kindBadgeHtml; the K2's offer_rows stack_kind): "" for the kinds that have none.
+  function pdoKind(p) {
+    return p.kind === "fixed" ? (p.mv > 20000 ? "epr" : "pd") : p.kind === "pps" ? "pps" : p.kind === "spr-avs" ? "avs" : p.kind === "epr-avs" ? "epr avs" : "";
+  }
   function pdoLabel(p) {
     switch (p.kind) {
       case "fixed": return volts(p.mv).replace(" V", "V") + " " + amps(p.ma).replace(" A", "A");
@@ -370,7 +374,7 @@ var K2Records = (function () {
       row("Header", d.header)];
     return {kind: "pdcaps", kicker: "Open-K2 charger offers", badges_title: "What this charger offers", full_title: "Power table",
       header: {title: "Charger offers", facts: facts, ident: "Source capabilities · seen on " + d.active_cc + " · header " + d.header},
-      badges: live.map(function (p) { return tile(pdoLabel(p), pdoStatus(p)); }),
+      badges: live.map(function (p) { var b = tile(pdoLabel(p), pdoStatus(p)); b.kind = pdoKind(p); return b; }),
       sections: [{title: "Offers", groups: groups, empty: "The source offered nothing."},
         {title: "Source", groups: [{title: "The source", tone: "", rows: src}], empty: ""}]};
   }
