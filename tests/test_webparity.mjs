@@ -222,3 +222,17 @@ test("K2: FS CHECK and FS SCRUB say what the K2 answered", { skip }, async () =>
   assert.deepEqual([...await page.errors], []);
 });
 
+test("Charger test: Depth and Sweep step are a draft, nothing is written before START", { skip }, async () => {
+  await go("settings");
+  await page.until("document.querySelectorAll('#set-list .k-it').length > 3", 8000, "the settings read");
+  await go("test");
+  await page.until("/K2 now: /.test(document.getElementById('ctr-depth-note').textContent)", 6000, "the K2's own value");
+  await clear();
+  await page.eval(`document.querySelector('#ctr-depth [data-seg="ctdepth:2"]').click()`);
+  await page.eval('var s = document.getElementById("ctr-sweep"); s.value = "3"; s.dispatchEvent(new Event("change", { bubbles: true }))');
+  await new Promise((r) => setTimeout(r, 1200));   // a settings poll must not take the draft back
+  assert.deepEqual((await sent()).filter((s) => s.call === "settingsSet"), [], "no write before START");
+  assert.match(await text("ctr-depth-note"), /Sweeps.*K2 now: .*START writes yours/);
+  assert.equal(await page.eval('document.getElementById("ctr-sweep").value'), "3");
+  assert.deepEqual([...await page.errors], []);
+});

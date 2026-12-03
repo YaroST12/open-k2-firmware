@@ -477,8 +477,7 @@ var K2Dash = (function () {
   }
   function ctPick(steps, title) {
     var list = Array.isArray(steps) ? steps.filter(function (x) { return typeof x === "number" && !isNaN(x); }) : [];
-    if (!list.length || (S.pick && S.pick.steps.join(",") === list.join(","))) { S.pick = null; paintCurves(); return; }
-    S.pick = { steps: list, title: title || "" };
+    S.pick = list.length ? { steps: list, title: title || "" } : null;   // sets, never toggles: the page owns the second-click rule
     paintCurves();
   }
   function paintCurves() {

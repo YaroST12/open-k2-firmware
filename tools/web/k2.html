@@ -890,7 +890,6 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
           <option value="keep">Keep K2 selection (use the K2's own draft)</option>
         </select>
       </div>
-      <div id="ctr-presets"></div>
       <div class="row"><strong>Units</strong><span class="note">in the K2's run order; all of them = the K2's default order</span>
         <span class="spacer"></span><button id="ctr-all" type="button">All</button><button id="ctr-none" type="button">None</button></div>
       <div id="ctr-units" class="units" role="group" aria-label="Test units"></div>
@@ -10470,8 +10469,7 @@ var K2Dash = (function () {
   }
   function ctPick(steps, title) {
     var list = Array.isArray(steps) ? steps.filter(function (x) { return typeof x === "number" && !isNaN(x); }) : [];
-    if (!list.length || (S.pick && S.pick.steps.join(",") === list.join(","))) { S.pick = null; paintCurves(); return; }
-    S.pick = { steps: list, title: title || "" };
+    S.pick = list.length ? { steps: list, title: title || "" } : null;   // sets, never toggles: the page owns the second-click rule
     paintCurves();
   }
   function paintCurves() {
@@ -12333,10 +12331,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (name === "win") { S.win = Number(val); kitPaint(); }
     else if (name === "bright") { if (K.settings) setWrite("brightness", Number(val)); else setPower({ brightness: Number(val) }, "Brightness " + val + "%."); }
     else if (name === "ctdepth") {
-      CT.depth = Number(val); ctPaintDepth();
-      if (S.k2 && K.setOk !== false) setWrite("test_level", CT.depth);
-    } else if (name === "ctpreset") {
-      ctApplyPreset(val);
+      CT.depth = Number(val); CT.depthDraft = true; ctPaintDepth();   // a draft: START writes it
     }
   }
   function bodyItem(id) {
@@ -12378,7 +12373,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("settings", async function () {
       try { K.power = await S.k2.power(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
       if (K.setOk !== false) {
-        try { K.settings = await S.k2.settings(); K.setOk = true; var tl = setRow("test_level"), sr = setRow("sweep_resolution"); if (tl) { CT.depth = tl.value; ctPaintDepth(); } if (sr) $("ctr-sweep").value = String(sr.value); }
+        try { K.settings = await S.k2.settings(); K.setOk = true; ctSyncSettings(); }
         catch (e) { if (!(e instanceof P.RemoteError)) throw e; if (e.status === P.STATUS.UNKNOWN_CMD) K.setOk = false; }
       }
       { try { K.diag = await S.k2.stateDiag(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; } }
@@ -12716,7 +12711,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var CT_ACTIVE = ["baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"];
   var CT = { phase: "setup", meta: null, view: null, noView: false, rows: [], rowsFor: "", fetchKey: "", queue: [], sig: "",
              cancelling: false, busy: false, quiet: 0, runId: 0, startedAt: 0, cancelled: false, savedLoaded: false, plan: null,
-             spec: null, depth: 0 };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
+             spec: null, depth: 0, depthDraft: false, sweepDraft: false, pickKey: "" };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
   var CT_DEPTHS = {
     "1": { label: "Light", note: "Checks what charger offers (VBUS stays at 5 V)" },
     "0": { label: "Medium", note: "Tests each advertised voltage" },
@@ -12731,16 +12726,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function ctPaintDepth() {
     var d = CT_DEPTHS[String(CT.depth)] || CT_DEPTHS["0"];
     setHtml("ctr-depth", KK.segHtml("ctdepth", [{ id: "1", label: "Light" }, { id: "0", label: "Medium" }, { id: "2", label: "Deep" }], String(CT.depth)));
-    put("ctr-depth-note", d.note);
+    var tl = setRow("test_level"), sr = setRow("sweep_resolution"), now = tl ? (CT_DEPTHS[String(tl.value)] || { label: String(tl.value) }).label : "";
+    var so = sr ? $("ctr-sweep").querySelector('option[value="' + sr.value + '"]') : null;
+    if (now && CT.depth === 2 && so) now += ", " + so.textContent;
+    put("ctr-depth-note", d.note + (now ? " · K2 now: " + now + (CT.depthDraft || CT.sweepDraft ? " (START writes yours)" : "") : ""));
     $("ctr-sweep-row").hidden = CT.depth !== 2;
   }
-  function ctPaintPresets() {
-    var v = $("ctr-tests").value;
-    setHtml("ctr-presets", KK.segHtml("ctpreset", [{ id: "all", label: "All tests" }, { id: "pd", label: "PD only" }, { id: "legacy", label: "Legacy only" }, { id: "vendor", label: "Vendor modes" }], v));
+  // Depth and Sweep step are a draft of this form: they follow the K2's settings until the user picks, and START writes them.
+  function ctSyncSettings() {
+    var tl = setRow("test_level"), sr = setRow("sweep_resolution");
+    if (tl && !CT.depthDraft) CT.depth = tl.value;
+    if (sr && !CT.sweepDraft) $("ctr-sweep").value = String(sr.value);
+    ctPaintDepth();
   }
   function ctApplyPreset(key) {
     $("ctr-tests").value = key;
-    ctPaintPresets();
     var keep = key === "keep", list = CT_PRESETS[key];
     ctUnitBoxes().forEach(function (b) {
       b.disabled = keep;
@@ -12755,7 +12755,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (p.length === checked.length && p.every(function (u) { return checked.indexOf(u) >= 0; })) match = k;
     });
     $("ctr-tests").value = match;
-    ctPaintPresets();
   }
   function unitLabel(u) { return P.TEST_UNIT_LABELS[P.TEST_UNITS.indexOf(u)] || u; }
   function ctUnitBoxes() { return Array.prototype.slice.call($("ctr-units").querySelectorAll("input")); }
@@ -12767,8 +12766,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     lab.appendChild(cb); lab.appendChild(el("i")); lab.appendChild(el("span", unitLabel(u)));
     $("ctr-units").appendChild(lab);
   });
-  ctPaintDepth(); ctPaintPresets();
-  $("ctr-sweep").onchange = function () { if (S.k2 && K.setOk !== false) setWrite("sweep_resolution", Number($("ctr-sweep").value)); };
+  ctPaintDepth();
+  $("ctr-sweep").onchange = function () { CT.sweepDraft = true; ctPaintDepth(); };   // a draft: START writes it
   $("ctr-tests").onchange = function () { ctApplyPreset($("ctr-tests").value); };
   $("ctr-all").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = true; }); ctSyncPresetFromUnits(); };
   $("ctr-none").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = false; }); ctSyncPresetFromUnits(); };
@@ -12790,9 +12789,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.due.ctlive = 0;
     if (S.k2 && !CT.savedLoaded && !$("c-ctrun").hidden) ctLoadCables();
     if (S.k2 && !K.settings && K.setOk !== false) refreshSettings();
-    var tl = setRow("test_level"), sr = setRow("sweep_resolution");
-    if (tl && tl.value !== CT.depth) { CT.depth = tl.value; ctPaintDepth(); }
-    if (sr) $("ctr-sweep").value = String(sr.value);
+    ctSyncSettings();
   }
   function ctLive() { return !!S.k2 && !$("c-ctrun").hidden && (S.route === "test" || CT.phase === "running"); }
 
@@ -12841,13 +12838,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   $("ctr-again").onclick = function () { msg("m-ctr", ""); ctPhase("setup"); };   // the last run's grid stays under the setup form
   $("ctr-grid").onclick = function (ev) {
     var c = ev.target.closest ? ev.target.closest(".k-vc") : null;
-    var was = c && c.classList.contains("k-vc-sel");
-    Array.prototype.forEach.call($("ctr-grid").querySelectorAll(".k-vc-sel"), function (x) { x.classList.remove("k-vc-sel"); });
-    if (!c || was) { put("ctr-pick", ""); K2Dash.ctPick(null); return; }
-    c.classList.add("k-vc-sel");
+    if (!c || ctPickKey(c) === CT.pickKey) { ctUnpick(); return; }
     var title = c.getAttribute("title") || "";
     put("ctr-pick", title);
-    var ds = (c.getAttribute("data-steps") || "").split(",").map(Number).filter(function (x) { return !isNaN(x); });
     K2Dash.ctPick(ds, title);
   };
 
@@ -12861,6 +12854,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return t + ".";
   }
   function ctStartingView(v) {
+  // The picked chip: its steps (or, for a chip with none, its words). The grid is redrawn on every step, so the mark is put back
+  // from this key; a second click on the picked chip closes it. K2Dash.ctPick only sets.
+  function ctPickKey(c) { return c.getAttribute("data-steps") || "t:" + (c.getAttribute("title") || ""); }
+  function ctMarkPick() {
+    if (CT.pickKey && CT.pickKey.indexOf("t:") !== 0 && !K2Dash.state.pick) CT.pickKey = "";   // a new run dropped the pick
+    Array.prototype.forEach.call($("ctr-grid").querySelectorAll(".k-vc"), function (x) { x.classList.toggle("k-vc-sel", !!CT.pickKey && ctPickKey(x) === CT.pickKey); });
+  }
+  function ctUnpick() { CT.pickKey = ""; put("ctr-pick", ""); K2Dash.ctPick(null); ctMarkPick(); }
     var t = v.stage === "waiting" ? "waiting for the charger (" + Math.round(v.wait.elapsed_ms / 1000) + " of " + Math.round(v.wait.total_ms / 1000) + " s)"
       : v.stage === "review" && v.confirming ? "the K2 confirms START (cable guard window)"
       : v.stage === "refuse" ? "the K2 refused (cable guard)" : "K2 screen: " + v.stage;
@@ -12868,10 +12869,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     put("ctr-k2", "K2: " + v.stage);
   }
   async function ctStart() {
+    var ds = (c.getAttribute("data-steps") || "").split(",").filter(Boolean).map(Number).filter(function (x) { return !isNaN(x); });
+    CT.pickKey = ctPickKey(c);
     var ch = CT.plan, k2 = S.k2, gen = S.gen;
     if (!k2 || !ch) return;
     CT.cancelled = false; CT.runId = 0; ctGridClear();
+    ctMarkPick();
     ctPhase("starting");
+  $("rd-curves").addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-curve-close]")) ctUnpick(); });
     $("ctr-progress").value = 0; kv($("ctr-now"), []);
     put("ctr-headline", "Starting: the K2 runs its own START checks"); msg("m-ctr", "");
     try {
@@ -12906,6 +12911,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     } catch (e) {
       if (S.gen !== gen) return;
       ctPhase("setup");
+      CT.depthDraft = CT.sweepDraft = false;   // written (or already the K2's): the form follows the K2 again
       msg("m-ctr", "START failed: " + (e instanceof P.RemoteTimeout ? "the K2 did not answer" :
         e instanceof P.RemoteError && e.status === P.STATUS.BUSY ? "the K2 is busy with a run (units and cable cannot change now)" : e.message || e), "bad");
       reportError("charger test start", e);
@@ -13075,6 +13081,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     r.steps.forEach(function (s) {
       if (s.result === "skip" && s.reason === "advertised") c.adv++;
       else if (s.result === "skip" && s.reason === "light run: not asked") c.noted++;
+    ctMarkPick();
       else if (s.result in c) c[s.result]++;
     });
     var secs = CT.view && CT.view.run_elapsed_s ? CT.view.run_elapsed_s : Math.round((Date.now() - CT.startedAt) / 1000);
