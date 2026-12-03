@@ -179,7 +179,7 @@ bool wiz_summary(const pd::SourceCaps &caps, pd::Choice c, uint32_t cap_mv, WizS
     const pd::Pdo &d = caps.pdos[c.pos - 1];
     const pd::Plan p = pd::plan_request(caps, c, cap_mv, c.pos >= 8);
     out.err = p.err;
-    out.kind.put(d.type == pd::PdoType::Fixed ? "FIX" : d.type == pd::PdoType::Pps ? "PPS"
+    out.kind.put(d.type == pd::PdoType::Fixed ? (d.max_mv > 20000 ? "EPR" : "PD") : d.type == pd::PdoType::Pps ? "PPS"
                  : d.type == pd::PdoType::Avs ? "AVS" : d.type == pd::PdoType::Battery ? "BAT" : "VAR");
     out.offer_mw = d.max_mw ? d.max_mw : round::mv_ma_to_mw(d.max_mv, d.max_ma);
     out.offer_w.put_u32(round::mw_to_w(out.offer_mw)).put_char('W');

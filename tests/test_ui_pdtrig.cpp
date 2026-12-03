@@ -238,7 +238,7 @@ int main() {
         CHECK_EQ(n, 11);
         CHECK_STR(rows[1].text.c_str(), "VID 05AC Apple");
         CHECK_STR(rows[4].text.c_str(), "SVID FF01 DISPLAYPORT");
-        CHECK_STR(rows[6].text.c_str(), "1 FIX 5V 3.0A");
+        CHECK_STR(rows[6].text.c_str(), "1 PD 5V 3.0A");
         CHECK_STR(rows[7].text.c_str(), "PD 3.1 ver 2.0");
         CHECK_STR(rows[8].text.c_str(), "-- No reply --");   // names, not step numbers
         CHECK_STR(rows[9].text.c_str(), "Modes");

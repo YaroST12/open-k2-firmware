@@ -101,7 +101,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
             const pd::Pdo p = pd::decode_pdo(st.sink_pdos[i]);
             add(rows, n, RowTone::Text, [&](auto &s) {
                 s.put_u32(i + 1).put_char(' ');
-                s.put(p.type == pd::PdoType::Fixed ? "FIX " : p.type == pd::PdoType::Pps ? "PPS " : p.type == pd::PdoType::Avs ? "AVS " : "VAR ");
+                s.put(p.type == pd::PdoType::Fixed ? "PD " : p.type == pd::PdoType::Pps ? "PPS " : p.type == pd::PdoType::Avs ? "AVS " : "VAR ");
                 if (p.type == pd::PdoType::Pps || p.type == pd::PdoType::Avs) { put_volts(s, p.min_mv); s.put_char('-'); }
                 put_volts(s, p.max_mv);
                 s.put_char('V');

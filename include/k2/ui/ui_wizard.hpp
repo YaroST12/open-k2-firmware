@@ -55,7 +55,7 @@ void put_short(StrBuf<8> &out, uint32_t milli, char unit);
 struct WizSummary {
     pd::Err err = pd::Err::NoCaps;
     bool needs_confirm = false;      // above 5 V: OK has to be pressed twice
-    StrBuf<4> kind;                  // FIX / PPS / AVS
+    StrBuf<4> kind;                  // PD / EPR / PPS / AVS (the kit's kind words)
     StrBuf<8> volts, amps, watts;    // "9.00V" "1.50A" "13.5W"
     StrBuf<8> offer_w;               // what the source offers on this PDO: "55W"
     StrBuf<40> line;                 // "Request PPS 9.00V 1.50A = 13.5W"
