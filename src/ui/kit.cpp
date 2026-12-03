@@ -330,6 +330,11 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
              ours ? fit_text(vf, value, box, buf K2_TRUNC_ARG) : fit_data(vf, value, box, buf K2_TRUNC_ARG), value_color, kBg);
 }
 
+void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t ink) {
+    kv_row(s, l, y, key, {}, ink, true);   // the ground and the key
+    draw_units_text(s, kSmall, l.value_x, static_cast<int16_t>(y + row_text_y(l.pitch, kSmall.height)), value, ink, kBg);
+}
+
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
     for (int i = 0; i < n; i++) kv_static_row(s, l, labels[i], i, i + 1 == n);
 }

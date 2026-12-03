@@ -1354,7 +1354,7 @@ void PdTriggerPage::paint_value() {
         static const char *const kAmpKeys[] = {K2_P("Offer"), K2_P("Voltage"), K2_P("Power")};
         kit::kv_static(c, kPtKv, volt ? kVoltKeys : kAmpKeys, 3);
         pdo_line(d, line_);
-        kit::kv_draw_text(c, kPtKv, 0, line_.text.view());
+        kit::kv_row_units(c, kPtKv, kit::kv_row_y(kPtKv, 0), K2_P("Offer"), line_.text.view(), kText);
         pg::put_exact_unit(s, volt ? d.max_ma : mw_v, volt ? 'A' : 'V');
         kit::kv_draw_text(c, kPtKv, 1, s.view(), col == kVolt ? kAmp : kVolt);
         f_[0].init(c, kSmall, kPtKv.value_x, pt_text_y(kPtKv, 2), 8, Align::Left, kWatt, kBg);   // power_mw
@@ -1404,7 +1404,7 @@ void PdTriggerPage::paint_confirm(uint32_t now_ms) {
             static const char *const kKeys[] = {K2_P("Offer"), K2_P("Voltage"), K2_P("Current"), K2_P("Power")};
             kit::kv_static(c, kPtKv, kKeys, 4);
             pdo_line(caps_->pdos[wiz_.cursor], line_);
-            kit::kv_draw_text(c, kPtKv, 0, line_.text.view());
+            kit::kv_row_units(c, kPtKv, kit::kv_row_y(kPtKv, 0), K2_P("Offer"), line_.text.view(), kText);
             kit::kv_draw_text(c, kPtKv, 1, s.volts.view(), kVolt);
             kit::kv_draw_text(c, kPtKv, 2, s.amps.view(), kAmp);
             kit::kv_draw_text(c, kPtKv, 3, s.watts.view(), kWatt);   // power_mw

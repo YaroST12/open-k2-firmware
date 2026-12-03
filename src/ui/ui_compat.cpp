@@ -650,7 +650,7 @@ void CompatPage::update(std::uint32_t now_ms) {
             pick_v.put_char(' ');
             put_level(pick_v, o.ma, 'A');
         }
-        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_v.view(), o.kind == twin::Kind::None ? kDim : kText, true);
+        kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_v.view(), o.kind == twin::Kind::None ? kDim : kText);
 
         StrBuf<24> lim_v;
         uint16_t lim_col = kText;   // colour only where something holds the sink back

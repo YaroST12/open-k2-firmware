@@ -231,6 +231,9 @@ std::string_view kind_word(OfferKind k);
 OfferKind split_kind(std::string_view &text);
 // A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width.
 int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
+struct KvLayout;
+// A kv_row whose value names an offer ("PPS 11V 2.25A"): the value in unit colours, the rest in `ink`.
+void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t ink);
 
 struct RowSpec {
     Marker marker = Marker::None;

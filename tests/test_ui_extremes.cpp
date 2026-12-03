@@ -322,7 +322,9 @@ static void test_trigger_edit_caption() {
         settle(ui, 1400);
         dump_panel("pdtrig_edit", r);
         // VOLTAGE: the offer (amps dropped when text+tail > 20 cells) and its exact current limit in the table.
-        check_text(ui, 64, 5, 208, 25, kSmall, "PPS 3.3-25.5V", kText, kBg);   // the kind word as text, no badge (2026-12-04)
+        check_text(ui, 64, 5, 208, 25, kSmall, "PPS", kText, kBg);   // the kind word as text, no badge (2026-12-04)
+        if (r % 2 == 0)   // portrait: a continued unit run keeps its native advance (draw_units_text dx), so its x maps 1:1 only here
+            check_text(ui, 64 + 4 * int(kSmallAdvPx), 5, 208, 25, kSmall, "3.3-25.5V", kVolt, kBg);   // the volts in their colour
         check_text(ui, 64, 25, 208, 45, kSmall, "6.35A", kAmp, kBg);
         parity(ui, 1400);
     }
