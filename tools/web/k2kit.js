@@ -654,6 +654,11 @@ var K2Kit = (function () {
     var Y = function (y) { return (h - 2 - (y - lo) / Math.max(1e-9, hi - lo) * (h - 4)).toFixed(1); };
     var pts = samples.filter(function (s) { return s.t >= o.t0; }).map(function (s) { return ((s.t - o.t0) / span * W).toFixed(1) + "," + Y(s.y); });
     var out = '<svg class="k-trend" viewBox="0 0 ' + W + " " + h + '" preserveAspectRatio="none" height="' + h + '" role="img" aria-label="' + esc(o.label || "trend") + '">';
+    if (o.scale) {
+      [2, h / 2, h - 2].forEach(function (gy) {
+        out += '<line x1="0" x2="' + W + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke="var(--k-rule)" vector-effect="non-scaling-stroke"/>';
+      });
+    }
     if (pts.length > 1) {
       var x0 = pts[0].split(",")[0], x1 = pts[pts.length - 1].split(",")[0];
       out += '<polygon points="' + x0 + "," + h + " " + pts.join(" ") + " " + x1 + "," + h + '" fill="var(--k-' + k + '-t)"/>';
@@ -663,7 +668,13 @@ var K2Kit = (function () {
       out += '<line x1="0" x2="' + W + '" y1="' + ly + '" y2="' + ly + '" stroke="var(--k-' + k + '-l)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>';
     }
     if (pts.length > 1) out += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="var(--k-' + k + ')" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
-    return out + "</svg>";
+    out += "</svg>";
+    if (!o.scale) return out;
+    var sc = o.scale, dec = sc.dec === undefined ? 1 : sc.dec, u = sc.unit || "";
+    var fv = function (v) { return v.toFixed(dec) + u; }, mid = (lo + hi) / 2, m = sc.winMin || 1;
+    var midT = m === 1 ? "-30s" : "-" + (m / 2) + "m";
+    return '<div class="k-tplot"><div class="k-tplot-m"><div class="k-tscale-y"><span>' + esc(fv(hi)) + "</span><span>" + esc(fv(mid)) + "</span><span>" + esc(fv(lo)) +
+      "</span></div>" + out + '</div><div class="k-tscale-x"><span>-' + m + "m</span><span>" + midT + "</span><span>now</span></div></div>";
   }
 
   // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------

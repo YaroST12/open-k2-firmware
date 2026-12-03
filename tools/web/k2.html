@@ -294,6 +294,9 @@
 .k-det > summary { display: flex; align-items: center; height: 32px; padding: 0 12px; border-top: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim);
                    letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-det[open] > :not(summary) { margin: 0 12px 10px; }
+#c-pd-det .k-det { border: 0; padding: 0; }
+#c-pd-det .k-det[open] > :not(summary) { margin: 0; }
+@container (max-width: 699px) { #c-pd-det .k-kv-row { font-size: 13px; } }
 .k-stk { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .k-sec { display: flex; flex-direction: column; min-width: 0; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; overflow: hidden; }
 .k-sec > .k-shd, .k-stk > .k-shd { padding: 0 12px; height: 30px; align-items: center; }
@@ -352,6 +355,10 @@
 .k-hint { min-height: 28px; display: flex; align-items: center; padding: 2px 12px; font-size: 12px; color: var(--k-dim); white-space: nowrap; }
 .k-tx { background: var(--k-well); color: var(--k-ink); font: 12px/1.45 var(--k-font); padding: 8px 12px; white-space: pre; overflow: auto; border-top: 1px solid var(--k-rule); margin: 0; }
 .k-trend { display: block; width: 100%; }
+.k-tplot { display: flex; flex-direction: column; min-width: 0; padding: 4px 10px 4px 4px; }
+.k-tplot-m { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.k-tscale-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font: 11px/1 var(--k-font); font-variant-numeric: tabular-nums; color: var(--k-dim); padding: 2px 0; white-space: nowrap; }
+.k-tscale-x { display: flex; justify-content: space-between; font: 11px/1 var(--k-font); font-variant-numeric: tabular-nums; color: var(--k-dim); padding: 4px 0 0 62px; white-space: nowrap; }
 .k-trow { display: grid; grid-template-columns: 132px minmax(0, 1fr); border-top: 1px solid var(--k-rule); align-items: stretch; }
 .k-trow-l { padding: 8px 12px; white-space: nowrap; font-size: 28px; font-variant-numeric: tabular-nums; }
 .k-trow-l small { display: block; font-size: 12px; color: var(--k-dim); margin-bottom: 8px; }
@@ -371,6 +378,8 @@
 .k-vals > div .k-un { font-size: 16px; }
 .k-vals.k-big > div { font-size: 72px; padding: 12px 12px 8px; }
 .k-vals.k-big > div .k-un { font-size: 28px; }
+.k-vals.k-nb-vals > div { font-size: 32px; padding: 12px 14px; }
+.k-vals.k-nb-vals > div .k-un { font-size: 16px; }
 .k-acts { display: grid; grid-template-columns: repeat(var(--k-n, 2), minmax(0, 1fr)); gap: 8px; padding: 10px; }
 .k-acts .k-act { width: 100%; min-height: 40px; font-size: 13px; }
 @container (max-width: 699px) {
@@ -380,6 +389,10 @@
   .k-cells.k-fold { grid-template-columns: minmax(0, 1fr); }
   .k-hero-v { font-size: 64px; }
   .k-trow { grid-template-columns: 118px minmax(0, 1fr); }
+  .k-tplot-m { grid-template-columns: 46px minmax(0, 1fr); }
+  .k-tscale-x { padding-left: 52px; }
+  .k-vals.k-nb-vals { grid-template-columns: minmax(0, 1fr); }
+  .k-vals.k-nb-vals > div { font-size: 28px; padding: 8px 12px; }
   .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
   .k-kv2 { font-size: 14px; }
 }
@@ -721,7 +734,11 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 
   <div class="k-body k-g2" data-page="charger" aria-label="Charger">
     <div class="k-stk"><div id="chg-info"></div>
-      <section class="k-sec" id="c-pd" aria-label="Offers"><div id="chg-offers"></div>
+      <section class="k-sec" id="c-pd" aria-label="Offers"><div id="chg-offers"></div></section>
+    </div>
+    <div class="k-stk"><div id="chg-acts"></div>
+      <section class="k-sec" id="c-pd-det" aria-label="Offer details">
+        <details class="k-det" open><summary>Offer details: flags, raw words, caps rules</summary><div id="rd-offers"></div></details>
         <details class="k-det"><summary>PDO words, fake caps (web only)</summary>
           <div id="pdos" class="empty">Not connected.</div>
           <div class="row">
@@ -731,10 +748,8 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
             <span class="note">0 clears them; a rescan restores the real ones.</span>
           </div>
         </details>
-        <details class="k-det"><summary>Offer details: flags, raw words, caps rules</summary><div id="rd-offers"></div></details>
       </section>
     </div>
-    <div class="k-stk"><div id="chg-acts"></div></div>
   </div>
 
   <div class="k-body k-g2" data-page="cable" aria-label="Cable">
@@ -4949,6 +4964,11 @@ var K2Kit = (function () {
     var Y = function (y) { return (h - 2 - (y - lo) / Math.max(1e-9, hi - lo) * (h - 4)).toFixed(1); };
     var pts = samples.filter(function (s) { return s.t >= o.t0; }).map(function (s) { return ((s.t - o.t0) / span * W).toFixed(1) + "," + Y(s.y); });
     var out = '<svg class="k-trend" viewBox="0 0 ' + W + " " + h + '" preserveAspectRatio="none" height="' + h + '" role="img" aria-label="' + esc(o.label || "trend") + '">';
+    if (o.scale) {
+      [2, h / 2, h - 2].forEach(function (gy) {
+        out += '<line x1="0" x2="' + W + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke="var(--k-rule)" vector-effect="non-scaling-stroke"/>';
+      });
+    }
     if (pts.length > 1) {
       var x0 = pts[0].split(",")[0], x1 = pts[pts.length - 1].split(",")[0];
       out += '<polygon points="' + x0 + "," + h + " " + pts.join(" ") + " " + x1 + "," + h + '" fill="var(--k-' + k + '-t)"/>';
@@ -4958,7 +4978,13 @@ var K2Kit = (function () {
       out += '<line x1="0" x2="' + W + '" y1="' + ly + '" y2="' + ly + '" stroke="var(--k-' + k + '-l)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>';
     }
     if (pts.length > 1) out += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="var(--k-' + k + ')" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
-    return out + "</svg>";
+    out += "</svg>";
+    if (!o.scale) return out;
+    var sc = o.scale, dec = sc.dec === undefined ? 1 : sc.dec, u = sc.unit || "";
+    var fv = function (v) { return v.toFixed(dec) + u; }, mid = (lo + hi) / 2, m = sc.winMin || 1;
+    var midT = m === 1 ? "-30s" : "-" + (m / 2) + "m";
+    return '<div class="k-tplot"><div class="k-tplot-m"><div class="k-tscale-y"><span>' + esc(fv(hi)) + "</span><span>" + esc(fv(mid)) + "</span><span>" + esc(fv(lo)) +
+      "</span></div>" + out + '</div><div class="k-tscale-x"><span>-' + m + "m</span><span>" + midT + "</span><span>now</span></div></div>";
   }
 
   // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
@@ -11499,9 +11525,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return KK.secHtml("Offers", p.length + " PDOs", p.length ? KK.itemRowsHtml(KK.offerRows(p, pos), { name: "Offers" }) : '<div class="k-hint">No source capabilities yet</div>');
   }
   function winSamples(min) { var t0 = Date.now() - min * 60000; return S.samples.filter(function (s) { return s.t >= t0; }); }
-  function trendOf(list, key, min, kind, h, level, minSpan, zero) {
+  function trendOf(list, key, min, kind, h, level, minSpan, zero, scale) {
     var vals = list.map(function (s) { return s[key]; }), r = KK.trendRange(level ? vals.concat([level]) : vals, minSpan, zero), t1 = Date.now();
-    return KK.trendSvg(list.map(function (s) { return { t: s.t, y: s[key] }; }), { t0: t1 - min * 60000, t1: t1, lo: r[0], hi: r[1], kind: kind, level: level, h: h, label: key.toUpperCase() + " trend" });
+    return KK.trendSvg(list.map(function (s) { return { t: s.t, y: s[key] }; }), { t0: t1 - min * 60000, t1: t1, lo: r[0], hi: r[1], kind: kind, level: level, h: h, scale: scale, label: key.toUpperCase() + " trend" });
   }
   function timerText() { return S.k2 && S.timerStart ? P.formatUptime(Date.now() - S.timerStart) : "n/a"; }
   function lineCells(st) {
@@ -11523,7 +11549,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { tag: "Energy", value: st ? st.energy_mwh + "mWh " + timerText() : "n/a" }, { tag: "Load R", value: st ? KK.loadText(st.vbus_mv, st.current_ma) : "n/a" }]).replace('class="k-cells"', 'class="k-cells k-fold"');
     var wl = winSamples(S.win);
     var trend = KK.sectionHeadHtml("Trend", "Window " + S.win + " min") + '<div class="k-trow"><div class="k-trow-l"><small>W</small>' + KK.unitHtml("w", f.w, "W") + "</div><div>" +
-      trendOf(wl, "w", S.win, "w", 112, c ? c.mw / 1000 : null, 5, true) + "</div></div>";
+      trendOf(wl, "w", S.win, "w", 112, c ? c.mw / 1000 : null, 5, true, { unit: "W", dec: 1, winMin: S.win }) + "</div></div>";
     var right = KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
       { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
       { label: "Source", html: or(sourceName(), "not identified") }, { label: "Cable", html: or(cableText(), "not read") }, { label: "Sink", html: or(sinkText(), "not read") }])) +
@@ -11532,25 +11558,47 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("hm-top", hero + vals + cells); setHtml("hm-trend", trend); setHtml("hm-win", KK.segHtml("win", WINS, String(S.win))); setHtml("hm-right", right);
   }
   function paintNumbers() {
-    var st = S.st, f = KK.stripFields(st), ss = K.session;
-    setHtml("nb-live", '<div class="k-vals k-big" style="--k-n:1"><div>' + KK.unitHtml("v", f.v, "V") + "</div><div>" + KK.unitHtml("a", f.a, "A") + "</div><div>" +
-      KK.unitHtml("w", f.w, "W") + "</div></div>" + KK.secHtml("Totals", "since the last reset", KK.kvHtml([
-        { label: "Energy", html: st ? KK.unitHtml("wh", String(st.energy_mwh), "mWh") : dimHtml("n/a") },
-        { label: "Charge", html: ss ? KK.unitHtml("ah", String(ss.mah), "mAh") : dimHtml("n/a") },
-        { label: "Load R", html: st ? KK.esc(KK.loadText(st.vbus_mv, st.current_ma)) : dimHtml("n/a") },
-        { label: "Timer", html: dimHtml(timerText()) }])));
+    var st = S.st, f = KK.stripFields(st), ss = K.session, c = curContract(), s = S.sess, ok = st && st.adc_valid;
+    var meanW = s.n ? (s.sum_mw / s.n / 1000).toFixed(1) : null;
+    var leftRows = [
+      { label: "Energy", html: st ? KK.unitHtml("wh", String(st.energy_mwh), "mWh") : dimHtml("n/a") },
+      { label: "Charge", html: ss ? KK.unitHtml("ah", String(ss.mah), "mAh") : dimHtml("n/a") },
+      { label: "Timer", html: dimHtml(timerText()) },
+      { label: "Load R", html: st ? KK.esc(KK.loadText(st.vbus_mv, st.current_ma)) : dimHtml("n/a") },
+      { label: "Flow", html: st ? KK.esc(f.flow + " " + st.direction) : dimHtml("n/a") },
+      { label: "Peak W", html: s.n ? KK.unitHtml("w", (s.peak_mw / 1000).toFixed(1), "W") : dimHtml("n/a") },
+      { label: "Mean W", html: meanW !== null ? KK.unitHtml("w", meanW, "W") : dimHtml("n/a") },
+      { label: "Min V", html: s.n && s.min_mv ? KK.unitHtml("v", (s.min_mv / 1000).toFixed(2), "V") : dimHtml("n/a") }
+    ];
+    var rightRows = [
+      { label: "Contract", html: contractHtml(c) },
+      { label: "Max offered", html: or(KK.maxOffer(S.pdos), "none") },
+      { label: "Cable", html: or(cableText(), "not read") },
+      { label: "Fast charge", html: or(st && st.fc, "n/a") },
+      { label: "D+ / D-", html: ok ? KK.esc(volts(st.dp_mv, 2) + "V / " + volts(st.dm_mv, 2) + "V") : dimHtml("n/a") },
+      { label: "CC1 / CC2", html: ok ? KK.esc(volts(st.cc1_mv, 2) + "V / " + volts(st.cc2_mv, 2) + "V") : dimHtml("n/a") },
+      { label: "Board NTC", html: st && st.temp_valid ? KK.esc(st.temp_c.toFixed(1) + " C") : dimHtml("n/a") },
+      { label: "MCU temp", html: st && st.mcu_valid ? KK.esc(st.mcu_temp_c.toFixed(1) + " C") : dimHtml("n/a") }
+    ];
+    setHtml("nb-live", '<section class="k-sec">' + KK.sectionHeadHtml("Live", st && st.pd_valid ? st.spec_rev : "no PD") +
+      '<div class="k-vals k-nb-vals" style="--k-n:3"><div>' + KK.unitHtml("v", f.v, "V") + "</div><div>" + KK.unitHtml("a", f.a, "A") + "</div><div>" +
+      KK.unitHtml("w", f.w, "W") + '</div></div></section><div class="k-g2">' +
+      KK.secHtml("Totals & session", "since reset", KK.kvHtml(leftRows)) +
+      KK.secHtml("Link & lines", "live", KK.kvHtml(rightRows)) + "</div>");
     setHtml("nb-acts", actsHtml([acell("energyreset", "RESET ENERGY")]));
   }
   function paintGraph() {
     var st = S.st, f = KK.stripFields(st), wl = winSamples(S.win), c = curContract(), peak = 0, minv = 0;
     wl.forEach(function (x) { peak = Math.max(peak, x.w); if (x.v >= 1 && (!minv || x.v < minv)) minv = x.v; });
-    function row(tag, val, k, key, minSpan, zero, level) {
-      return '<div class="k-trow"><div class="k-trow-l"><small>' + tag + "</small>" + val + "</div><div>" + trendOf(wl, key, S.win, k, 96, level, minSpan, zero) + "</div></div>";
+    function row(tag, val, k, key, minSpan, zero, level, unit, dec) {
+      return '<div class="k-trow"><div class="k-trow-l"><small>' + tag + "</small>" + val + "</div><div>" +
+        trendOf(wl, key, S.win, k, 112, level, minSpan, zero, { unit: unit, dec: dec, winMin: S.win }) + "</div></div>";
     }
     setHtml("gr-win", KK.segHtml("win", WINS, String(S.win)));
     setHtml("gr-live", '<section class="k-sec">' +
-      row("V", KK.unitHtml("v", f.v, "V"), "v", "v", 1, false, c ? c.mv / 1000 : null) + row("A", KK.unitHtml("a", f.a, "A"), "a", "a", 0.5, true, c ? c.ma / 1000 : null) +
-      row("W", KK.unitHtml("w", f.w, "W"), "w", "w", 5, true, c ? c.mw / 1000 : null) + "</section>" +
+      row("V", KK.unitHtml("v", f.v, "V"), "v", "v", 1, false, c ? c.mv / 1000 : null, "V", 1) +
+      row("A", KK.unitHtml("a", f.a, "A"), "a", "a", 0.5, true, c ? c.ma / 1000 : null, "A", 2) +
+      row("W", KK.unitHtml("w", f.w, "W"), "w", "w", 5, true, c ? c.mw / 1000 : null, "W", 1) + "</section>" +
       KK.secHtml("Window", S.win + " min", KK.kvHtml([{ label: "Peak W", html: wl.length ? KK.unitHtml("w", peak.toFixed(1), "W") : dimHtml("none") },
         { label: "Min V", html: minv ? KK.unitHtml("v", minv.toFixed(2), "V") : dimHtml("none") }, { label: "Samples", value: String(wl.length) }])));
     setHtml("gr-acts", actsHtml([acell("clearchart", "CLEAR CHART"), acell("energyreset", "RESET ENERGY")]));

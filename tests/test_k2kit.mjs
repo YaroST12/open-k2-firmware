@@ -603,6 +603,9 @@ test("trend: range from zero for A/W, a minimum span, the polyline and the contr
   assert.match(svg, /var\(--k-watt-t\)/); assert.match(svg, /stroke-dasharray/);
   assert.doesNotMatch(K.trendSvg([{ t: 0, y: 1 }], { t0: 0, t1: 10, lo: 0, hi: 2, kind: "v" }), /polyline/, "one sample draws no line");
   assert.doesNotMatch(K.trendSvg([], { t0: 0, t1: 10, lo: 0, hi: 2, kind: "v", level: 9 }), /<line/, "a level off the scale is not drawn");
+  const scaled = K.trendSvg([{ t: 0, y: 5 }, { t: 100, y: 9 }], { t0: 0, t1: 100, lo: 4, hi: 10, kind: "v", scale: { unit: "V", dec: 1, winMin: 5 } });
+  assert.match(scaled, /k-tscale-y/); assert.match(scaled, /10\.0V/); assert.match(scaled, /4\.0V/);
+  assert.match(scaled, /k-tscale-x/); assert.match(scaled, /-5m/); assert.match(scaled, /now/);
 });
 test("item rows: links, focusable rows, square marks, the focused row's note, not on web", () => {
   const h = K.itemRowsHtml([{ label: "PD Spec", href: "#spec", chev: true, focus: true, note: "charger vs the PD spec", id: "spec" },

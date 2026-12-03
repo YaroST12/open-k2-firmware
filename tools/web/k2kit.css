@@ -282,6 +282,9 @@
 .k-det > summary { display: flex; align-items: center; height: 32px; padding: 0 12px; border-top: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim);
                    letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-det[open] > :not(summary) { margin: 0 12px 10px; }
+#c-pd-det .k-det { border: 0; padding: 0; }
+#c-pd-det .k-det[open] > :not(summary) { margin: 0; }
+@container (max-width: 699px) { #c-pd-det .k-kv-row { font-size: 13px; } }
 .k-stk { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .k-sec { display: flex; flex-direction: column; min-width: 0; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; overflow: hidden; }
 .k-sec > .k-shd, .k-stk > .k-shd { padding: 0 12px; height: 30px; align-items: center; }
@@ -340,6 +343,10 @@
 .k-hint { min-height: 28px; display: flex; align-items: center; padding: 2px 12px; font-size: 12px; color: var(--k-dim); white-space: nowrap; }
 .k-tx { background: var(--k-well); color: var(--k-ink); font: 12px/1.45 var(--k-font); padding: 8px 12px; white-space: pre; overflow: auto; border-top: 1px solid var(--k-rule); margin: 0; }
 .k-trend { display: block; width: 100%; }
+.k-tplot { display: flex; flex-direction: column; min-width: 0; padding: 4px 10px 4px 4px; }
+.k-tplot-m { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.k-tscale-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font: 11px/1 var(--k-font); font-variant-numeric: tabular-nums; color: var(--k-dim); padding: 2px 0; white-space: nowrap; }
+.k-tscale-x { display: flex; justify-content: space-between; font: 11px/1 var(--k-font); font-variant-numeric: tabular-nums; color: var(--k-dim); padding: 4px 0 0 62px; white-space: nowrap; }
 .k-trow { display: grid; grid-template-columns: 132px minmax(0, 1fr); border-top: 1px solid var(--k-rule); align-items: stretch; }
 .k-trow-l { padding: 8px 12px; white-space: nowrap; font-size: 28px; font-variant-numeric: tabular-nums; }
 .k-trow-l small { display: block; font-size: 12px; color: var(--k-dim); margin-bottom: 8px; }
@@ -359,6 +366,8 @@
 .k-vals > div .k-un { font-size: 16px; }
 .k-vals.k-big > div { font-size: 72px; padding: 12px 12px 8px; }
 .k-vals.k-big > div .k-un { font-size: 28px; }
+.k-vals.k-nb-vals > div { font-size: 32px; padding: 12px 14px; }
+.k-vals.k-nb-vals > div .k-un { font-size: 16px; }
 .k-acts { display: grid; grid-template-columns: repeat(var(--k-n, 2), minmax(0, 1fr)); gap: 8px; padding: 10px; }
 .k-acts .k-act { width: 100%; min-height: 40px; font-size: 13px; }
 @container (max-width: 699px) {
@@ -368,6 +377,10 @@
   .k-cells.k-fold { grid-template-columns: minmax(0, 1fr); }
   .k-hero-v { font-size: 64px; }
   .k-trow { grid-template-columns: 118px minmax(0, 1fr); }
+  .k-tplot-m { grid-template-columns: 46px minmax(0, 1fr); }
+  .k-tscale-x { padding-left: 52px; }
+  .k-vals.k-nb-vals { grid-template-columns: minmax(0, 1fr); }
+  .k-vals.k-nb-vals > div { font-size: 28px; padding: 8px 12px; }
   .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
   .k-kv2 { font-size: 14px; }
 }
