@@ -256,6 +256,8 @@ test("badge split: kind badges only on the visual pages; the FC readout and the 
   await go("cable");
   await page.until("document.querySelectorAll('#cab-info .k-kb-epr').length === 1", 8000, "the 50V cable's EPR badge");
   await go("link"); await settle();
-  assert.equal(await kb("#lk-cab .k-kb-epr"), 1, "the Cable slice's EPR chip");
+  assert.equal(await kb("#lk-cab .k-kb-epr"), 1, "the Cable slice's EPR rating key");
+  assert.match(await text("lk-cab"), /240W/, "the hero is the cable's watts, as the K2's slice");
+  assert.match(await text("lk-cab"), /50V 5A/);
   assert.deepEqual([...await page.errors], []);
 });

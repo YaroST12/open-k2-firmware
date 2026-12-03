@@ -12153,8 +12153,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function contractHtmlPlain(c) { return c ? vHtml(c.mv) + " " + aHtml(c.ma) + " " + KK.unitHtml("w", String(Math.round(c.mw / 1000)), "W") : dimHtml("none"); }
   function sourceName() { var d = K.ident; return d && d.valid ? d.model || d.vendor || hex(d.vid, 4) : null; }
-  // An EPR-capable cable: e-marked for 50 V (the pink EPR badge on the Cable slice and head, user 2026-12-04).
-  function cableEpr(e) { return !!(e && e.valid && e.max_voltage_v >= 50); }
+  // An EPR-capable cable, the K2's em.epr_capable: the EPR cable flag (when read) with 50 V and 5 A (the pink EPR badge, user 2026-12-04).
+  function cableEpr(e) { return !!(e && e.valid && e.max_voltage_v >= 50 && e.max_current_a >= 5 && (!e.detail || e.detail.epr_cable)); }
+  // The K2's Cable slice (stack_cable): LIMIT when the cable holds the link down, the rating key (EPR badge, else 5A / 3A) with its
+  // volts and amps, then the speed. The charger slice keeps CABLE 3A.
+  function cableChips(e, lim) {
+    var c = lim ? [{ text: "LIMIT", tone: "caution" }] : [];
+    if (!e || !e.valid) return c;
+    c.push(cableEpr(e) ? { text: "EPR", kind: "epr" } : { text: e.max_current_a >= 5 ? "5A" : "3A" }, { text: e.max_voltage_v + "V " + e.max_current_a + "A" });
+    return e.speed ? c.concat([{ text: e.speed }]) : c;
+  }
   function cableText() { var e = K.em; return e ? e.valid ? e.max_current_a + "A e-marked" : "no e-marker" : null; }
   function sinkText() {
     var m = K.match;
@@ -12268,8 +12276,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (pm && pm.epr_pdp_w > 0 && !p.some(KK.isEprPdo)) maxOff = (maxOff ? maxOff + " · " : "") + KK.kindBadgeHtml("epr") + " " + pm.epr_pdp_w + "W";
     setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: lim ? KK.maxOfferW(S.pdos || []) : KK.heroOfferW(p, pm), unit: "W max", none: "no offers", chips: ch }));
     setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
-                                   k: "a", value: e && e.valid ? String(e.max_current_a) : null, unit: "A e-marked", none: "no e-marker",
-                                   chips: (cableEpr(e) ? [{ text: "EPR", kind: "epr" }] : []).concat(e && e.valid && e.speed ? [{ text: e.speed }] : []) }));
+                                   k: "w", value: e && e.valid ? String(e.max_power_w || e.max_voltage_v * e.max_current_a) : null, unit: "W", none: "no e-marker", chips: cableChips(e, lim) }));
     setHtml("lk-snk", sliceInner({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
                                    chips: (m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : []).concat(sinkKindChips()) }));
     setHtml("lk-low", KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
