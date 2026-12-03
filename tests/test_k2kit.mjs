@@ -563,6 +563,11 @@ test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
   assert.equal(K.heroOfferW([PD8[0]], null), 15);
   assert.equal(K.eprText([PD8[1]]), "no");
   assert.equal(K.eprText([]), null);
+  const pps21 = { type: "pps", min_mv: 5000, max_mv: 21000, max_ma: 3000, max_mw: 63000 };
+  assert.equal(K.isEprPdo(pps21), false);
+  assert.equal(K.isEprPdo(PD8[4]), true);
+  assert.equal(K.capsText([PD8[0], pps21]), "2 PDO, PPS");
+  assert.equal(K.eprText([PD8[0], pps21]), "capable");
 });
 test("contract: the held request, else the one seen inline, else none", () => {
   assert.equal(K.contractOf(null), null);

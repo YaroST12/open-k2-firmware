@@ -2705,3 +2705,16 @@ test("twin learn and inline interrogation decoders and calls", async () => {
   assert.deepEqual(ist, { started: false, refusal: "no device inline" });
   assert.equal(await k.twinInlineAbort(), true);
 });
+
+test("decodeEprInfo decodes EPR fixed 28V 5A and EPR AVS 15-28V 140W at positions 8+", () => {
+  const b = new Uint8Array(4 + 9 * 4);
+  const dv = new DataView(b.buffer);
+  b[0] = 1; b[1] = 0; b[2] = 2; b[3] = 9;
+  dv.setUint32(4 + 7 * 4, (560 << 10) | 500, true);             // pos 8: Fixed 28 V 5 A
+  dv.setUint32(4 + 8 * 4, (3 << 30) | (1 << 28) | (280 << 17) | (150 << 8) | 140, true); // pos 9: EPR AVS 15-28 V 140 W
+  const r = P.decodeEprInfo(b);
+  assert.equal(r.ok, true); assert.equal(r.state, 2);
+  assert.equal(r.pdos.length, 2);
+  assert.equal(r.pdos[0].pos, 8); assert.equal(r.pdos[0].type, "fixed"); assert.equal(r.pdos[0].max_mv, 28000); assert.equal(r.pdos[0].max_mw, 140000);
+  assert.equal(r.pdos[1].pos, 9); assert.equal(r.pdos[1].type, "avs"); assert.equal(r.pdos[1].min_mv, 15000); assert.equal(r.pdos[1].max_mv, 28000); assert.equal(r.pdos[1].max_mw, 140000);
+});

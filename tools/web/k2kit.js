@@ -680,8 +680,9 @@ var K2Kit = (function () {
 
   // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
   function lvl(milli) { return (milli / 1000).toFixed(2).replace(/\.?0+$/, ""); }   // "20", "3.3", "9.25" (the device's fmt_level)
+  function isEprPdo(p) { return !!(p && p.type !== "pps" && p.max_mv > 20000); }
   function pdoLabel(p) {
-    var epr = p.max_mv > 20000;
+    var epr = isEprPdo(p);
     if (p.type === "fixed") return (epr ? "EPR Fixed " : "Fixed ") + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
     if (p.type === "pps") return "PPS " + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
     if (p.type === "avs") return (epr ? "EPR AVS " : "AVS ") + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
@@ -694,7 +695,7 @@ var K2Kit = (function () {
   }
   function offerGridLines(pdos, pos) {
     var kinds = [["fixed", "PD", 5], ["pps", "PPS", 3], ["avs", "AVS", 3], ["variable", "Var", 3], ["battery", "Bat", 3]], out = [];
-    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: i + 1 }; });
+    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: p.pos || (i + 1) }; });
     kinds.forEach(function (k) {
       var n = 0;
       indexed.forEach(function (item) {
@@ -736,7 +737,7 @@ var K2Kit = (function () {
     var t = [pdos.length + " PDO"], has = function (f) { return pdos.some(f); };
     if (has(function (p) { return p.type === "pps"; })) t.push("PPS");
     if (has(function (p) { return p.type === "avs"; })) t.push("AVS");
-    if (has(function (p) { return p.max_mv > 20000; })) t.push("EPR");
+    if (has(isEprPdo)) t.push("EPR");
     return t.join(", ");
   }
   // Fixed PDO 1 flag bits (USB PD source PDO): B27 unconstrained power, B23 EPR mode capable. null with no fixed PDO 1.
@@ -746,7 +747,7 @@ var K2Kit = (function () {
   }
   function eprText(pdos, meta) {
     var cap = pdo1Bit(pdos, 23), w = 0;
-    (pdos || []).forEach(function (p) { if (p.max_mv > 20000) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
+    (pdos || []).forEach(function (p) { if (isEprPdo(p)) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
     if (meta && meta.epr_pdp_w > 0) w = Math.max(w, meta.epr_pdp_w);
     if (w) return "yes " + w + "W";
     return cap === null ? null : cap ? "capable" : "no";
@@ -814,7 +815,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();

@@ -12,7 +12,7 @@ var K2Proto = (function () {
   var FACTORY_WIPE_MAGIC = [0x57, 0x49, 0x50, 0x45];   // "WIPE", u32 0x45504957 little endian (kFactoryWipeMagic)
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
-              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
+              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
               STORE: 0x60,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
@@ -687,6 +687,50 @@ var K2Proto = (function () {
     return { head: head, pdo: { type: name(PDO_TYPES, p[4]), raw: v.getUint32(5, true), min_mv: v.getUint16(9, true),
              max_mv: v.getUint16(11, true), max_ma: v.getUint16(13, true), max_mw: v.getUint32(15, true) } };
   }
+  function decodeRawPdo(raw) {
+    var w = raw >>> 0, t = w >>> 30;
+    if (!w) return null;
+    if (t === 0) {
+      var mv = ((w >>> 10) & 0x3FF) * 50, ma = (w & 0x3FF) * 10;
+      return { type: "fixed", raw: w, min_mv: mv, max_mv: mv, max_ma: ma, max_mw: Math.round(mv * ma / 1000) };
+    }
+    if (t === 1) {
+      var minv = ((w >>> 10) & 0x3FF) * 50, maxv = ((w >>> 20) & 0x3FF) * 50, mw = (w & 0x3FF) * 250;
+      return { type: "battery", raw: w, min_mv: minv, max_mv: maxv, max_ma: 0, max_mw: mw };
+    }
+    if (t === 2) {
+      var vmin = ((w >>> 10) & 0x3FF) * 50, vmax = ((w >>> 20) & 0x3FF) * 50, vma = (w & 0x3FF) * 10;
+      return { type: "variable", raw: w, min_mv: vmin, max_mv: vmax, max_ma: vma, max_mw: Math.round(vmax * vma / 1000) };
+    }
+    var sub = (w >>> 28) & 3;
+    if (sub === 0) {
+      var pmin = ((w >>> 8) & 0xFF) * 100, pmax = ((w >>> 17) & 0xFF) * 100, pma = (w & 0x7F) * 50;
+      return { type: "pps", raw: w, min_mv: pmin, max_mv: pmax, max_ma: pma, max_mw: Math.round(pmax * pma / 1000) };
+    }
+    if (sub === 1) {
+      var emin = ((w >>> 8) & 0xFF) * 100, emax = ((w >>> 17) & 0x1FF) * 100, pdp = w & 0xFF;
+      return { type: "avs", raw: w, min_mv: emin, max_mv: emax, max_ma: emax ? Math.round(pdp * 1e6 / emax) : 0, max_mw: pdp * 1000 };
+    }
+    if (sub === 2) {
+      var a15 = ((w >>> 10) & 0x3FF) * 10, a20 = (w & 0x3FF) * 10;
+      return { type: "avs", raw: w, min_mv: 9000, max_mv: 20000, max_ma: Math.max(a15, a20), max_mw: 20 * a20 };
+    }
+    return { type: "unknown", raw: w, min_mv: 0, max_mv: 0, max_ma: 0, max_mw: 0 };
+  }
+  function decodeEprInfo(p) {
+    need(p, 4, "epr info");
+    var n = p[3], v = dv(p), raw_pdos = [], pdos = [];
+    need(p, 4 + n * 4, "epr info");
+    for (var i = 0; i < n; i++) {
+      var w = v.getUint32(4 + i * 4, true);
+      raw_pdos.push(w);
+      if (i >= 7 && w) {
+        var d = decodeRawPdo(w);
+        if (d) { d.pos = i + 1; pdos.push(d); }
+      }
+    }
+    return { ok: !!p[0], err: p[1], state: p[2], raw_pdos: raw_pdos, pdos: pdos };
+  }
 
   // PD_TRIGGER_STATUS: [state, result, held, epr, pos, mv u16, ma u16, hard_resets u32] (13 bytes read here; a source_hard_resets u32 and a pin u8 follow, not shown).
   function decodePdTrigger(p) {
@@ -1155,6 +1199,9 @@ var K2Proto = (function () {
     var pdos = r.pdo ? [r.pdo] : [];
     for (var i = 1; i < r.head.num_pdos; i++) pdos.push(decodePdo((await this.link.call(CMD.GET_PDOS, [i])).payload).pdo);
     return Object.assign({}, r.head, { pdos: pdos });
+  };
+  K2Remote.prototype.eprInfo = async function () {
+    return decodeEprInfo((await this.link.call(CMD.DEBUG_EPR_INFO, [0])).payload);
   };
 
   // Part 2 (cable VDO detail) exists only on newer firmware: BadArg or a short answer means "absent".
@@ -3334,7 +3381,7 @@ var K2Proto = (function () {
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeRawPdo: decodeRawPdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,

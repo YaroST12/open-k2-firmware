@@ -1016,7 +1016,7 @@ var K2Proto = (function () {
   var FACTORY_WIPE_MAGIC = [0x57, 0x49, 0x50, 0x45];   // "WIPE", u32 0x45504957 little endian (kFactoryWipeMagic)
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
-              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
+              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
               STORE: 0x60,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
@@ -1691,6 +1691,50 @@ var K2Proto = (function () {
     return { head: head, pdo: { type: name(PDO_TYPES, p[4]), raw: v.getUint32(5, true), min_mv: v.getUint16(9, true),
              max_mv: v.getUint16(11, true), max_ma: v.getUint16(13, true), max_mw: v.getUint32(15, true) } };
   }
+  function decodeRawPdo(raw) {
+    var w = raw >>> 0, t = w >>> 30;
+    if (!w) return null;
+    if (t === 0) {
+      var mv = ((w >>> 10) & 0x3FF) * 50, ma = (w & 0x3FF) * 10;
+      return { type: "fixed", raw: w, min_mv: mv, max_mv: mv, max_ma: ma, max_mw: Math.round(mv * ma / 1000) };
+    }
+    if (t === 1) {
+      var minv = ((w >>> 10) & 0x3FF) * 50, maxv = ((w >>> 20) & 0x3FF) * 50, mw = (w & 0x3FF) * 250;
+      return { type: "battery", raw: w, min_mv: minv, max_mv: maxv, max_ma: 0, max_mw: mw };
+    }
+    if (t === 2) {
+      var vmin = ((w >>> 10) & 0x3FF) * 50, vmax = ((w >>> 20) & 0x3FF) * 50, vma = (w & 0x3FF) * 10;
+      return { type: "variable", raw: w, min_mv: vmin, max_mv: vmax, max_ma: vma, max_mw: Math.round(vmax * vma / 1000) };
+    }
+    var sub = (w >>> 28) & 3;
+    if (sub === 0) {
+      var pmin = ((w >>> 8) & 0xFF) * 100, pmax = ((w >>> 17) & 0xFF) * 100, pma = (w & 0x7F) * 50;
+      return { type: "pps", raw: w, min_mv: pmin, max_mv: pmax, max_ma: pma, max_mw: Math.round(pmax * pma / 1000) };
+    }
+    if (sub === 1) {
+      var emin = ((w >>> 8) & 0xFF) * 100, emax = ((w >>> 17) & 0x1FF) * 100, pdp = w & 0xFF;
+      return { type: "avs", raw: w, min_mv: emin, max_mv: emax, max_ma: emax ? Math.round(pdp * 1e6 / emax) : 0, max_mw: pdp * 1000 };
+    }
+    if (sub === 2) {
+      var a15 = ((w >>> 10) & 0x3FF) * 10, a20 = (w & 0x3FF) * 10;
+      return { type: "avs", raw: w, min_mv: 9000, max_mv: 20000, max_ma: Math.max(a15, a20), max_mw: 20 * a20 };
+    }
+    return { type: "unknown", raw: w, min_mv: 0, max_mv: 0, max_ma: 0, max_mw: 0 };
+  }
+  function decodeEprInfo(p) {
+    need(p, 4, "epr info");
+    var n = p[3], v = dv(p), raw_pdos = [], pdos = [];
+    need(p, 4 + n * 4, "epr info");
+    for (var i = 0; i < n; i++) {
+      var w = v.getUint32(4 + i * 4, true);
+      raw_pdos.push(w);
+      if (i >= 7 && w) {
+        var d = decodeRawPdo(w);
+        if (d) { d.pos = i + 1; pdos.push(d); }
+      }
+    }
+    return { ok: !!p[0], err: p[1], state: p[2], raw_pdos: raw_pdos, pdos: pdos };
+  }
 
   // PD_TRIGGER_STATUS: [state, result, held, epr, pos, mv u16, ma u16, hard_resets u32] (13 bytes read here; a source_hard_resets u32 and a pin u8 follow, not shown).
   function decodePdTrigger(p) {
@@ -2159,6 +2203,9 @@ var K2Proto = (function () {
     var pdos = r.pdo ? [r.pdo] : [];
     for (var i = 1; i < r.head.num_pdos; i++) pdos.push(decodePdo((await this.link.call(CMD.GET_PDOS, [i])).payload).pdo);
     return Object.assign({}, r.head, { pdos: pdos });
+  };
+  K2Remote.prototype.eprInfo = async function () {
+    return decodeEprInfo((await this.link.call(CMD.DEBUG_EPR_INFO, [0])).payload);
   };
 
   // Part 2 (cable VDO detail) exists only on newer firmware: BadArg or a short answer means "absent".
@@ -4338,7 +4385,7 @@ var K2Proto = (function () {
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
     packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeRawPdo: decodeRawPdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
@@ -5046,8 +5093,9 @@ var K2Kit = (function () {
 
   // ---- page models: what the bodies show, from the replies only (no reply, no value: the word says so) ----------------------------
   function lvl(milli) { return (milli / 1000).toFixed(2).replace(/\.?0+$/, ""); }   // "20", "3.3", "9.25" (the device's fmt_level)
+  function isEprPdo(p) { return !!(p && p.type !== "pps" && p.max_mv > 20000); }
   function pdoLabel(p) {
-    var epr = p.max_mv > 20000;
+    var epr = isEprPdo(p);
     if (p.type === "fixed") return (epr ? "EPR Fixed " : "Fixed ") + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
     if (p.type === "pps") return "PPS " + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V " + lvl(p.max_ma) + "A";
     if (p.type === "avs") return (epr ? "EPR AVS " : "AVS ") + lvl(p.min_mv) + "-" + lvl(p.max_mv) + "V";
@@ -5060,7 +5108,7 @@ var K2Kit = (function () {
   }
   function offerGridLines(pdos, pos) {
     var kinds = [["fixed", "PD", 5], ["pps", "PPS", 3], ["avs", "AVS", 3], ["variable", "Var", 3], ["battery", "Bat", 3]], out = [];
-    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: i + 1 }; });
+    var indexed = (pdos || []).map(function (p, i) { return { p: p, pos: p.pos || (i + 1) }; });
     kinds.forEach(function (k) {
       var n = 0;
       indexed.forEach(function (item) {
@@ -5102,7 +5150,7 @@ var K2Kit = (function () {
     var t = [pdos.length + " PDO"], has = function (f) { return pdos.some(f); };
     if (has(function (p) { return p.type === "pps"; })) t.push("PPS");
     if (has(function (p) { return p.type === "avs"; })) t.push("AVS");
-    if (has(function (p) { return p.max_mv > 20000; })) t.push("EPR");
+    if (has(isEprPdo)) t.push("EPR");
     return t.join(", ");
   }
   // Fixed PDO 1 flag bits (USB PD source PDO): B27 unconstrained power, B23 EPR mode capable. null with no fixed PDO 1.
@@ -5112,7 +5160,7 @@ var K2Kit = (function () {
   }
   function eprText(pdos, meta) {
     var cap = pdo1Bit(pdos, 23), w = 0;
-    (pdos || []).forEach(function (p) { if (p.max_mv > 20000) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
+    (pdos || []).forEach(function (p) { if (isEprPdo(p)) w = Math.max(w, Math.round((p.max_mw || 0) / 1000)); });
     if (meta && meta.epr_pdp_w > 0) w = Math.max(w, meta.epr_pdp_w);
     if (w) return "yes " + w + "W";
     return cap === null ? null : cap ? "capable" : "no";
@@ -5180,7 +5228,7 @@ var K2Kit = (function () {
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
-    lvl: lvl, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
+    lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
   };
 })();
@@ -6503,7 +6551,7 @@ var K2Report = (function () {
     var p = P(), by = {}, rows = [];
     ((spec && spec.checks) || []).forEach(function (c) { by[c.key] = c; });
     var hasPps = pdos.some(function (x) { return x.type === "PPS"; }), hasAvs = pdos.some(function (x) { return x.type === "SPR AVS"; });
-    var hasEpr = pdos.some(function (x) { return x.max_mv > 20000; });
+    var hasEpr = pdos.some(function (x) { return x.type !== "PPS" && x.max_mv > 20000; });
     CAPS_RULES.forEach(function (r) {
       var c = by[r[0]];
       if (c && shown(c)) {
@@ -6526,7 +6574,7 @@ var K2Report = (function () {
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
-    var eprOffered = pdos.some(function (p) { return p.max_mv > 20000; });
+    var eprOffered = pdos.some(function (p) { return p.type !== "PPS" && p.max_mv > 20000; });
     var eprCap = words.length && (words[0] & (1 << 23));
     var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
       : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"
@@ -10674,7 +10722,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var P = K2Proto;
   var $ = function (id) { return document.getElementById(id); };
   var VID = 0x0716, PID = 0x5060;
-  var S = { dev: null, link: null, k2: null, gen: 0, samples: [], pdoKey: "", pdoDirty: true, emDirty: true, lastCableAge: null, pdos: null, pdoMeta: null,
+  var S = { dev: null, link: null, k2: null, gen: 0, samples: [], pdoKey: "", pdoDirty: true, emDirty: true, lastCableAge: null, pdos: null, pdoMeta: null, eprPdos: [],
             timerStart: 0, lastEnergy: null, emScanAt: 0, st: null, due: {}, ping: null, pingAt: 0, vdd: null,
             stats: { usb: null, rst: null, fault: null }, rippleBusy: false, ripple: null,
             sess: K2Kit.sessionNew(), win: 5, toolFocus: "spec", setFocus: "display", poll: 500, via: "", vref: null, mem: null, lease: null };
@@ -10923,7 +10971,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     });
     box.appendChild(t);
   }
-  function refreshPdos() { S.pdoDirty = false; return guarded("PDOs", async function () { renderPdos(await S.k2.pdos()); kitPaint(); }); }
+  function refreshPdos() {
+    S.pdoDirty = false;
+    return guarded("PDOs", async function () {
+      renderPdos(await S.k2.pdos());
+      var ei = await S.k2.eprInfo().catch(function () { return null; });
+      S.eprPdos = ei && ei.state === 2 && ei.pdos ? ei.pdos : [];
+      kitPaint();
+    });
+  }
   for (var i = 0; i < 8; i++) { var o = el("option", i === 0 ? "0 (clear)" : i + " PDOs"); o.value = String(i); $("fake").appendChild(o); }
   $("fake-go").onclick = function () {
     guarded("debug pdos", async function () { await S.k2.debugPdos(Number($("fake").value)); S.pdoKey = ""; await refreshPdos(); });
@@ -11804,12 +11860,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function sliceInner(s) { return KK.sliceHtml(s).replace(/^<a[^>]*>/, "").replace(/<\/a>$/, ""); }   // the anchor stays put: a click never lands on a swapped node
   function paintLink() {
     var st = S.st, c = curContract(), e = K.em, m = K.match, p = S.pdos || [], pm = S.pdoMeta, ch = [];
-    if (p.some(function (x) { return x.max_mv > 20000; }) || (pm && pm.epr_pdp_w > 0)) ch.push({ text: "EPR" });
+    if (p.some(KK.isEprPdo) || (pm && pm.epr_pdp_w > 0)) ch.push({ text: "EPR" });
     if (p.some(function (x) { return x.type === "pps"; })) ch.push({ text: "PPS" });
     if (p.some(function (x) { return x.type === "avs"; })) ch.push({ text: "AVS" });
     var l = S.lease;
     var maxOff = KK.maxOffer(p);
-    if (pm && pm.epr_pdp_w > 0 && !p.some(function (x) { return x.max_mv > 20000; })) maxOff = maxOff ? maxOff + " · EPR " + pm.epr_pdp_w + "W" : pm.epr_pdp_w + "W EPR";
+    if (pm && pm.epr_pdp_w > 0 && !p.some(KK.isEprPdo)) maxOff = maxOff ? maxOff + " · EPR " + pm.epr_pdp_w + "W" : pm.epr_pdp_w + "W EPR";
     setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: KK.heroOfferW(p, pm), unit: "W max", none: "no offers", chips: ch }));
     setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
                                    k: "a", value: e && e.valid ? String(e.max_current_a) : null, unit: "A e-marked", none: "no e-marker", chips: e && e.valid && e.speed ? [{ text: e.speed }] : [] }));
@@ -11819,8 +11875,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         { label: "Contract", html: contractHtml(c) }, { label: "Max offered", html: or(maxOff, "none") },
         { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + offersSec(c && c.pos));
   }
+  function shownPdos() {
+    var p = S.pdos || [];
+    if (!p.length || p.some(KK.isEprPdo) || !S.eprPdos || !S.eprPdos.length) return p;
+    return p.concat(S.eprPdos);
+  }
   function paintCharger() {
-    var st = S.st, p = S.pdos || [], pm = S.pdoMeta, d = K.ident, c = curContract(), unc = KK.pdo1Bit(p, 27), epr = KK.eprText(p, pm);
+    var st = S.st, p = shownPdos(), pm = S.pdoMeta, d = K.ident, c = curContract(), unc = KK.pdo1Bit(p, 27), epr = KK.eprText(p, pm);
     var sub = [st && st.pd_valid ? st.spec_rev : "no PD", epr && epr.indexOf("yes") === 0 ? "EPR" : "", c ? Math.round(c.mw / 1000) + "W at " + KK.lvl(c.mv) + "V" : ""]
       .filter(Boolean).join("  ");
     setHtml("chg-info", KK.sectionHeadHtml("Info", "source identity") + KK.idBlockHtml(sourceName() || (p.length ? "Source not identified" : "No source"), sub) + KK.kvHtml([
@@ -13100,7 +13161,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
     S.chargerTest = null; $("ct-results").textContent = "No run read yet.";
     $("ct-kv").textContent = $("ct-evidence").textContent = "";
-    $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; kitReset();
+    $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";
     S.sess = K2Kit.sessionNew(); S.vref = null; S.mem = null; S.lease = null;
     ["m-rp", "m-bb", "m-ct"].forEach(function (id) { msg(id, ""); });
