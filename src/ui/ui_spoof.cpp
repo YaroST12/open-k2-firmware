@@ -15,7 +15,7 @@ namespace k2 {
 
 namespace {
 // Header: S12 keys at x28, S16 values at x112 (13 chars, to x216).
-constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left};
+constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left, true};   // clear: OFF over ARMED leaves nothing
 constexpr std::string_view kSpKeys[SpoofPage::kHeaderRows] = {K2_PSV("State")};
 static_assert(all_fit_p(kSpKeys, kLabelAdv, 112 - kit::kTextX - 4), "a spoof key is wider than its column");
 }  // namespace
@@ -102,8 +102,8 @@ Strip SpoofPage::labels() const {
     return l;
 }
 
-// One identity per row, the Cable step's look: the radio dot marks the pick, a dim rating column, a dim "saved" tail on a
-// clone, the amber ARMED pill on the identity answering now. The names come from the list's cache (filled in update()),
+// One identity per row, the Cable step's look: a dim rating column, a dim "saved" tail on a clone, the amber ARMED pill and the
+// only filled square on the identity answering now; the charger test's pick stays hollow with the dim "test" tail. The names come from the list's cache (filled in update()),
 // so nothing is read from flash while painting.
 void SpoofPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {
     SpoofPage *p = static_cast<SpoofPage *>(self);

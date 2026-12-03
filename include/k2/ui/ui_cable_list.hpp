@@ -61,16 +61,19 @@ public:
 
     // The two screens of the one list; a row is built for one of them (the default is the Spoof screen).
     enum class View : uint8_t { Spoof, CableStep };
-    enum class Mark : uint8_t { None, Use, Armed, Next, Curr };   // Armed wins when one row is both the pick and the armed one
+    // Armed wins when one row is both the pick and the armed one. Test: the pick on the Spoof screen (hollow, the dim "test" tail:
+    // only the armed identity is a filled square there, 2026-12-04); Use: the pick on the Cable step (the filled radio).
+    enum class Mark : uint8_t { None, Use, Armed, Next, Curr, Test };
     struct Row {
         StrBuf<emlib::kNameMax + 1> text;   // the short name: "OFF", "EPR", "Xiaomi", "OnePlus", or a clone's name (24 cells at most)
         std::string_view rating;  // dim column ("50V 5A", "no identity"); empty for a clone
         std::string_view note;    // what the identity is for (literal), shown under the focused row
-        std::string_view tail;    // dim word at the right end: "saved" for a clone, so a clone named like a built-in reads apart
+        std::string_view tail;    // dim word at the right end: "saved" for a clone (a clone named like a built-in reads apart), "test" (Test)
         Mark mark = Mark::None;
+        bool clone = false;       // the name is library data
     };
-    // The kit row both screens show for the row `r` (radio, name, rating column, the dim "saved" tail or the mark's
-    // pill: ARMED / NEXT / CURR). The pick alone is the radio: no word. The note (focused row only) is left to the
+    // The kit row both screens show for the row `r` (radio, name, rating column, the dim "saved" / "test" tail or the mark's
+    // pill: ARMED / NEXT / CURR). The Cable step's pick alone is the radio: no word. The note (focused row only) is left to the
     // caller. `out` points into `r` (the name), so `r` must outlive the paint of the row.
     static void fill_spec(const Row& r, kit::RowSpec& out);
     Row row(int index, View v = View::Spoof) const;   // cached names only: an unread clone says "Clone #n"

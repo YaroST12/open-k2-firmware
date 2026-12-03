@@ -400,24 +400,22 @@ void test_result_worst_case_strings() {
     const uint8_t w65_sink = save_sink_twin("Laptop 65W", 0x17EFu, 0x6090u, {0x3601912Cu, 0x00064145u});
     // PPS 3.3-20.9 V 4.95 A and 28 V 5 A: the longest pick digits, and offers a 3 A cable caps or blocks
     const uint8_t big_sink = save_sink_twin("Laptop 140W", 0x17EFu, 0x6091u, {0x3601912Cu, 0x0008C1F4u, 0xC1A22163u});
-    // Kind badges: one coloured box per used offer, grey on an unused one, the same pixels in every rotation.
-    constexpr int kBox = kit::kBadgeW * kit::kBadgeH;
+    // No kind badges on Compat (2026-12-04): the kind is the row's first word, in every rotation and every scroll position.
+    auto no_badges = [] {
+        int n = 0;
+        for (int rot = 0; rot < 4; rot++) for (int k = 0; k < 4; k++) n += g_badge_px[rot][k];
+        for (int k = 0; k < 4; k++) n += g_walk_px[k];
+        return n;
+    };
     result_of(ui, pps65, pps_sink, "pps_pick");          // PD 5 V Ok + PPS picked (row and Pick line); 9/15/20 V unused
-    const int pps_picked = g_badge_px[0][1];
-    CHECK_EQ(pps_picked > kBox && pps_picked <= 2 * kBox, true);
-    CHECK_EQ(g_badge_px[0][0] > kBox / 2 && g_badge_px[0][0] <= kBox, true);
-    CHECK_EQ(g_badge_px[0][2] + g_badge_px[0][3], 0);
-    for (int rot = 1; rot < 4; rot++)
-        for (int k = 0; k < 4; k++) CHECK_EQ(g_badge_px[rot][k], g_badge_px[0][k]);
-    result_of(ui, pps65, w65_sink, "cable_caps");        // a fixed-only sink: the PPS offer is unused, its badge grey
-    CHECK_EQ(g_badge_px[0][1], 0);
+    CHECK_EQ(no_badges(), 0);
+    result_of(ui, pps65, w65_sink, "cable_caps");
+    CHECK_EQ(no_badges(), 0);
     result_of(ui, epr140, w65_sink, "epr_avs");
-    CHECK_EQ(g_walk_px[2] + g_walk_px[3], 0);            // AVS and 28 V unused by a 65 W sink: grey on every scroll position
+    CHECK_EQ(no_badges(), 0);
     CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Cable caps it" / "Cable blocks it" notes open in the walk
-    CHECK_EQ(g_walk_px[3] > kBox / 2 && g_walk_px[3] <= kBox, true);   // 28 V blocked by the cable, not unused: its badge keeps the colour
     CHECK_EQ(result_of(ui, epr140, big_sink, "epr_5a_cable", 2), 0);
-    CHECK_EQ(g_walk_px[3] > kBox / 2 && g_walk_px[3] <= kBox, true);   // 28 V usable: one EPR badge
-    CHECK_EQ(g_walk_px[2], 0);                           // the AVS offer stays unused
+    CHECK_EQ(no_badges(), 0);
     // A sink that also takes 20 V 5 A fixed: on a 3 A cable an offer is capped, its note names the amps
     const uint8_t cap_sink = save_sink_twin("Laptop 100W", 0x17EFu, 0x6092u, {0x3601912Cu, 0x000641F4u, 0xC1A22163u});
     CHECK_EQ(result_of(ui, epr140, cap_sink, "caps_note") > 0, true);

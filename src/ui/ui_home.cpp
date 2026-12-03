@@ -1000,7 +1000,8 @@ void HomePage::paint_info(const Frame &f) {
 
     // Row 1 (y201): graph window length (regular font_16 at x=4) + compact link/protocol summary at x=52 + elapsed + PC-link icon.
     hm::ProtoText pt;
-    kit::OfferKind pkind = kit::OfferKind::None;   // a PD kind is the kit's kind badge, in the compositor's items
+    kit::OfferKind pkind = kit::OfferKind::None;   // a PD kind or a fast-charge tag is the kit's kind badge, in the compositor's items
+    std::string_view fcw;                          // the Fc badge's word
     StrBuf<12> lim;   // "LIM 27W" pill after the protocol, when a PD limit is armed
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
@@ -1022,12 +1023,16 @@ void HomePage::paint_info(const Frame &f) {
                 if (ls.state != pd::LimState::Off) put_lim_chip(lim, ls.cfg);
             }
         } else if (!pt.tag.view().empty()) {
-            // Non-PD: show tag + short value ("QC2 9V", "Type-C 3A")
+            // Non-PD: tag + short value ("CC 3A"); a fast-charge tag is the blue badge before the value ([QC2] 9V)
+            fcw = kit::fc_badge_word(pt.tag.view());
             StrBuf<20> tmp;
-            tmp.put(pt.tag.view());
-            if (!pt.value.view().empty() && tmp.view().size() + 1 + pt.value.view().size() <= hm::kProtoChars)
-                tmp.put_char(' ').put(pt.value.view());
+            if (fcw.empty()) tmp.put(pt.tag.view());
+            if (!pt.value.view().empty() && pt.tag.view().size() + 1 + pt.value.view().size() <= hm::kProtoChars) {
+                if (fcw.empty()) tmp.put_char(' ');
+                tmp.put(pt.value.view());
+            }
             pt.value = tmp;
+            if (!fcw.empty()) pkind = kit::OfferKind::Fc;
         }
     }
     uint16_t vcol = m == hm::Mode::NoMeter ? (starting ? kDim : kError)
@@ -1061,9 +1066,13 @@ void HomePage::paint_info(const Frame &f) {
     int16_t val_x = m == hm::Mode::NoMeter ? hm::kInfoTagX : hm::kInfoValX;
     if (pkind != kit::OfferKind::None) {   // grey on a stale screen
         const int16_t by = static_cast<int16_t>(kRowTop[0] + (kSmall.height - kit::kBadgeH) / 2);
-        add(hm::fill(val_x, by, kit::kBadgeW, kit::kBadgeH, stale ? kInk2 : kit::kKindFill[static_cast<int>(pkind)]));
-        add(hm::badge_text(kLabelFont, val_x, by, kit::kBadgeW, kit::kBadgeH, pt.tag.view(), kOnChip));
-        val_x = static_cast<int16_t>(val_x + kit::kBadgeW + kit::kBadgeGap);
+        const std::string_view bw = pkind == kit::OfferKind::Fc ? fcw : pt.tag.view();
+        const int16_t bwp = kit::kind_badge_w(bw.size());
+        // the badge and its gap never take more than the "TAG " text they replace (3..6 cells), so the value's room only grows
+        static_assert(kit::kind_badge_w(3) + kit::kBadgeGap <= 4 * int(kSmallAdvPx) && kit::kind_badge_w(6) + kit::kBadgeGap <= 7 * int(kSmallAdvPx));
+        add(hm::fill(val_x, by, bwp, kit::kBadgeH, stale ? kInk2 : kit::kKindFill[static_cast<int>(pkind)]));
+        add(hm::badge_text(kLabelFont, val_x, by, bwp, kit::kBadgeH, bw, kOnChip));
+        val_x = static_cast<int16_t>(val_x + bwp + kit::kBadgeGap);
     }
     add(hm::text(kSmall, val_x, kRowTop[0], pt.value.view(), vcol));
     const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;

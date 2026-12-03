@@ -305,7 +305,7 @@ void test_details_page() {
 // the name and wants follow the sink PDOs). K2_DUMP: the detail and Details in every rotation.
 void settle_ui(Ui &ui);
 
-// The Details grid names its kinds with the kit badge: "PD" over the fixed levels, "PPS" on the range line; portrait and landscape.
+// The Details grid names its kinds as text (no kit badge outside the visual areas, 2026-12-04); portrait and landscape.
 void test_details_kind_badges() {
     reset();
     stub_twin_add("Phone PPS", {0x0001912Cu, 0x0002D12Cu, 0xC1A42164u});   // 5 V 3 A, 9 V 3 A, PPS 3.3-21 V 5 A
@@ -322,10 +322,7 @@ void test_details_kind_badges() {
         int n[5] = {};
         for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++)
             for (int k = 1; k < 5; k++) n[k] += g_panel[i] == kit::kKindFill[k];
-        const int box = kit::kBadgeW * kit::kBadgeH;
-        CHECK_EQ(n[1] > box / 2 && n[1] <= box, true);   // one PD badge
-        CHECK_EQ(n[2] > box / 2 && n[2] <= box, true);   // one PPS badge
-        CHECK_EQ(n[3] + n[4], 0);
+        CHECK_EQ(n[1] + n[2] + n[3] + n[4], 0);   // no kind fill anywhere
         if (const char *dir = std::getenv("K2_DUMP")) {
             char path[256];
             std::snprintf(path, sizeof path, "%s/k2_twin_details_grid_rot%d.panel", dir, r);

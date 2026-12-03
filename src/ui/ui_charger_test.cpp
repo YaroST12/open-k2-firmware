@@ -175,6 +175,8 @@ uint32_t hidden_unit_bit(ct::Unit u) {
     return u == ct::Unit::Fcp ? ct::bit(A::Fcp) : u == ct::Unit::Scp ? ct::bit(A::Scp) : u == ct::Unit::Afc ? ct::bit(A::Afc) : 0;
 }
 constexpr int kBestChars = 25;   // the Results best line: 16 px (8 px cells) in the 200 px beside the page margins
+// An FC word of 3+ cells is never narrower than its badge (the worst, SVOOC65: 7 cells 56 px, badge 46 px); a 2-cell word takes a spare cell.
+static_assert(kit::kind_badge_w(3) <= 3 * int(kSmallAdvPx) && kit::kind_badge_w(7) <= 7 * int(kSmallAdvPx) && kit::kind_badge_w(2) <= 3 * int(kSmallAdvPx));
 using result_layout::kGridMetrics;
 static_assert((kFamilies[0] | kFamilies[1] | kFamilies[2] | kFamilies[3] | kFamilies[4] | kFamilies[5]) == ct::kDefaultAlgorithms);
 static_assert(kPresetMasks[3] != 0 && (kPresetMasks[3] & ct::kDefaultAlgorithms) == kPresetMasks[3]);
@@ -2372,7 +2374,6 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     }
     if (focused && note) strpack::assign_sv(out.note, note);
     if (!row_text_.empty()) out.text = row_text_.view();
-    if (s_.stage_ == Stage::Steps) out.badge = kit::split_kind(out.text);   // "PPS 7.14V 3A": the kind is the row's badge
     if (!row_tail_.empty()) out.tail = row_tail_.view();
 }
 
@@ -3287,23 +3288,27 @@ void ChargerTestPage::paint_results() {
         const unsigned cw = std::max<unsigned>(static_cast<unsigned>(chars), static_cast<unsigned>(t.view().size()));
         put_line(c, kSmall, static_cast<int16_t>(i * pitch + 16), 4, t.view(), ink4[k], cw, cell_sig_[i], false, false, &bg);
     }
-    // The best line ([0..3] are the header's cells, four with a caution). A kind word is the kit badge on the word's own cells; a
-    // "PD" takes a third cell when the line has one to spare.
+    // The best line ([0..3] are the header's cells, four with a caution). A kind or fast-charge word is the kit badge on the word's
+    // own cells; a 2-letter word ("PD", "Mi") takes a third cell when the line has one to spare.
     if (const uint32_t h = mix_u32(pg::mix_str(best_.view()), best_none_ ? 2u : 3u) | 1u;
         h != cell_sig_[4] && bg.admit(kBestChars * kSmall.adv * kSmall.height)) {
         cell_sig_[4] = h;
         StrBuf<40> shown;
         int16_t bx[3];
         kit::OfferKind bk[3];
+        std::string_view bw[3];   // an Fc badge's word ("QC3", "MI")
         int nb = 0;
         const std::string_view t = best_.view();
         size_t spare = t.size() < size_t(kBestChars) ? size_t(kBestChars) - t.size() : 0;
         for (size_t at = 0; at <= t.size();) {
             const size_t e = std::min(t.find(' ', at), t.size());
             const std::string_view w = t.substr(at, e - at);
-            const kit::OfferKind k = best_none_ ? kit::OfferKind::None : kit::kind_of_word(w);
+            kit::OfferKind k = best_none_ ? kit::OfferKind::None : kit::kind_of_word(w);
+            const std::string_view fw = best_none_ || k != kit::OfferKind::None ? std::string_view{} : kit::fc_badge_word(w);
+            if (!fw.empty()) k = kit::OfferKind::Fc;   // QC3, UFCS, MI...: the blue badge on the word's cells (3+ cells: never wider)
             if (k != kit::OfferKind::None && nb < 3) {
                 bx[nb] = static_cast<int16_t>(int(shown.view().size()) * kSmall.adv);
+                bw[nb] = fw;
                 bk[nb++] = k;
                 size_t cells = w.size();
                 if (cells < 3 && spare) { cells = 3; spare--; }
@@ -3317,7 +3322,7 @@ void ChargerTestPage::paint_results() {
         while (shown.view().size() < size_t(kBestChars)) shown.put_char(' ');
         char fb[kFitBuf];
         gfx_text(c, kSmall, 6, runlay::kResBestY, fit_data(kSmall, shown.view(), kBestChars * kSmall.adv, fb), best_none_ ? kDim : kText, kBg);
-        for (int i = 0; i < nb; i++) kit::draw_kind_at(c, kSmall, 6, runlay::kResBestY, bx[i], bk[i], false, kBg);
+        for (int i = 0; i < nb; i++) kit::draw_kind_at(c, kSmall, 6, runlay::kResBestY, bx[i], bk[i], false, kBg, bw[i]);
     }
     if (pbg && pbg->more) return;
     grid_.set_count(delta_row() + (s_.delta_n_ ? 1 : 0));

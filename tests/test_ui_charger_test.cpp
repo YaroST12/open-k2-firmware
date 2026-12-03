@@ -329,15 +329,15 @@ static int wizard_text_y(int row, int open = -1, int y0 = kit::kBodyY) {
 constexpr int kSavedRoom = kit::kTailX - 40 - 8 - kit::kTextX;   // a saved clone's name: the room before the dim "saved" tail
 constexpr int kNoTailRoom = kTwinContentW - ListView::kBarW - kit::kTextX;   // a row with no rating column and no tail: up to the scroll lane
 constexpr int kNextPillRoom = kit::kTailX - pill_width(text_cells("NEXT")) - kit::kTailGap - kit::kTextX;   // room beside a NEXT pill
-// The Results best line as the page draws its text: a kind word's cells are blank (the kit badge sits on them), a "PD" takes a
-// third cell when the 25-cell line has one to spare.
+// The Results best line as the page draws its text: a kind or FC word's cells are blank (the kit badge sits on them), a 2-letter
+// word ("PD", "Mi") takes a third cell when the 25-cell line has one to spare.
 [[maybe_unused]] static std::string best_shown(const std::string &line) {
     std::string out;
     size_t spare = line.size() < 25 ? 25 - line.size() : 0;
     for (size_t at = 0; at <= line.size();) {
         const size_t e = std::min(line.find(' ', at), line.size());
         const std::string w = line.substr(at, e - at);
-        if (kit::kind_of_word(w) != kit::OfferKind::None) {
+        if (kit::kind_of_word(w) != kit::OfferKind::None || !kit::fc_badge_word(w).empty()) {
             size_t cells = w.size();
             if (cells < 3 && spare) { cells = 3; spare--; }
             out.append(cells, ' ');
@@ -2468,21 +2468,13 @@ static void test_steps_rows_show_whole_labels() {
             for (size_t i = 0; i < steps.size() && !matched; ++i) {
                 const auto text = step_label::label(steps[i], i ? &steps[i - 1] : nullptr);
                 char fitted[kFitBuf];
-                std::string_view value = text.view();   // a kind word is the row's badge: the value follows it
-                const int dx = kit::split_kind(value) != kit::OfferKind::None ? kit::kBadgeW + kit::kBadgeGap : 0;
-                const auto shown = fit_text(kSmall, value, w - dx, fitted);
+                const auto shown = fit_text(kSmall, text.view(), w, fitted);   // the kind word is row text (no badge, 2026-12-04)
                 gfx_fill(kContent0, kit::kTextX, y, w, kSmall.height, bg);
-                gfx_text(kContent0, kSmall, static_cast<int16_t>(kit::kTextX + dx), y, shown, kText, bg);
+                gfx_text(kContent0, kSmall, kit::kTextX, y, shown, kText, bg);
                 std::vector<uint8_t> want;
                 for (int yy = y; yy < y + kSmall.height; ++yy)
                     for (int x = kit::kTextX; x < kit::kTextX + w; ++x) want.push_back(PANEL[yy * LCD_WIDTH + x] != bg);
-                matched = true;
-                bool badge = false;   // the badge columns hold its box, the rest is the value's pixels
-                for (size_t p = 0; p < want.size(); ++p) {
-                    if (int(p % size_t(w)) < dx) badge = badge || seen[p];
-                    else matched = matched && want[p] == seen[p];
-                }
-                matched = matched && (dx == 0 || badge);
+                matched = want == seen;
                 if (matched && text.view().find("\xE2\x86\x92") != std::string_view::npos) ++ramps;
                 if (matched && steps[i].verdict == ct::Verdict::Fail) ++failed_rows;
             }
@@ -3035,6 +3027,12 @@ static void test_ufcs_results_and_detail_show_the_mode_current() {
         }
         CHECK_EQ(with_watts >= 3, true);
         dump_panel("ufcs_cuktech_results");
+        {   // the best line's UFCS word wears the blue FC badge, 4 cells wide (kind_badge_w(4))
+            int blue = 0;
+            for (int y = k2::runlay::kResBestY; y < k2::runlay::kResBestY + kSmall.height; ++y)
+                for (int x = kOx; x < kOx + 208; ++x) blue += g_panel[y * LCD_WIDTH + x] == kit::kKindFill[int(kit::OfferKind::Fc)];
+            CHECK_EQ(blue > kit::kBadgeW * kit::kBadgeH / 2 && blue <= kit::kind_badge_w(4) * kit::kBadgeH, true);
+        }
         check_ufcs_toast(ui, t, "cuktech");   // the 5 V baseline is judged in the last mode that reaches 5 V
     }
     { // FH22-like: one 5.5-11 V mode at 4 A (44 W)
@@ -7339,10 +7337,22 @@ static void test_xiaomi_unit_scenes() {
         for (const uint8_t rot : {0, 1, 2, 3}) {
             ui.set_rotation(rot, t); calm();
             top(ui, t); calm();
+            if (rot == 0 && std::string_view(c.name) == "bank") {   // the best line's "Mi 55W" wears the blue MI badge
+                int blue = 0;
+                for (int y = k2::runlay::kResBestY; y < k2::runlay::kResBestY + kSmall.height; ++y)
+                    for (int x = kOx; x < kOx + 208; ++x) blue += g_panel[y * LCD_WIDTH + x] == kit::kKindFill[int(kit::OfferKind::Fc)];
+                CHECK_EQ(blue > kit::kBadgeW * kit::kBadgeH / 2, true);
+            }
             const int line = pick_family(ui, "Xiaomi").line;
             for (int k = 0; k < line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
             char name[48]; std::snprintf(name, sizeof name, "mi_%s_rot%u", c.name, unsigned(rot));
             dump_screen(name);
+            if (line >= 0) {   // the Xiaomi row's label is the blue MI badge, grey when no cell ran (chain or both modes skipped)
+                const std::string_view n = c.name;
+                int blue = 0;
+                for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) blue += g_panel[i] == kit::kKindFill[int(kit::OfferKind::Fc)];
+                CHECK_EQ(blue > 0, n != "nosvid" && n != "noauth" && n != "cuk");
+            }
             if (line >= 0) {   // the row's Steps and its first mode's toast, every rotation
                 press(ui, Button::Ok); ui.tick(t += 100); calm();
                 std::snprintf(name, sizeof name, "mi_%s_steps_rot%u", c.name, unsigned(rot)); dump_screen(name);
