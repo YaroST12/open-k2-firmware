@@ -68,6 +68,10 @@ static void test_setup_hints() {
     SetupState nocaps = src; nocaps.caps_valid = false;
     CHECK_TRUE(!setup_hint(Tool::PdTrigger, nocaps).ready);
     CHECK_TRUE(setup_hint(Tool::PdTrigger, src).ready);
+    SetupState held = none; held.held_pd = true;   // after a charger test: idle hold at 5 V, no contract, the offers held
+    CHECK_TRUE(setup_hint(Tool::PdTrigger, held).ready);
+    held.inline_mode = true;
+    CHECK_TRUE(!setup_hint(Tool::PdTrigger, held).ready);
     // e-marker: no source = VCONN scan; source = listen only; inline = listen only, say why
     CHECK_TRUE(has(setup_hint(Tool::Emarker, none), "Scan"));
     CHECK_TRUE(setup_hint(Tool::Emarker, none).ready);

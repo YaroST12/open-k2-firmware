@@ -411,6 +411,8 @@ SetupState setup_state(const UiContext &c) {
     st.caps_valid = caps.valid && caps.num_pdos > 0;
     st.vbus_known = c.pm_online;
     st.vbus_mv = c.pm.vbus_mv;
+    const pd::SourceCaps &hc = held::shown_caps();
+    st.held_pd = hc.valid && hc.num_pdos > 0;   // cold != missing: the page wakes a dark charger too
     return st;
 }
 
@@ -1234,7 +1236,10 @@ void PdTriggerPage::enter() {
     if (pd::is_fake() || !link.attached() || !caps.valid || caps.num_pdos == 0) refusal_ = Refusal::NoCaps;
     blocked_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
     if (refusal_ != Refusal::None) {
-        K2LOG("[UI] pd trigger refused (unplugged or no caps)\n");
+        // Held offers (5 V with no contract, or a dark charger after a run): wake it; update() opens the wizard on its caps.
+        if (refusal_ == Refusal::NoCaps && !pd::is_fake() && !link.inline_mode() && setup_state(ctx_).held_pd && ctx_.ui->wake_source())
+            K2LOG("[UI] pd trigger: waking the charger for its offers\n");
+        else K2LOG("[UI] pd trigger refused (unplugged or no caps)\n");
         return;
     }
     if (blocked_) K2LOG("[PD] trigger refused: inline (%s)\n", link.inline_mode() ? K2_P("link inline") : pd::trigger_refusal_name(fusb302::trigger_refusal()));
@@ -1268,6 +1273,7 @@ void PdTriggerPage::update(uint32_t now_ms) {
         refusal_ = r;
         reset_paint();
     }
+    if (refusal_ == Refusal::NoCaps && !pd::is_fake() && link.attached() && caps_->valid && caps_->num_pdos > 0) enter();   // the offers arrived
     if (refusal_ != Refusal::None) {
         paint_bar();
         title_badge(false);

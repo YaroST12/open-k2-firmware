@@ -208,8 +208,8 @@ SetupHint setup_hint(Tool tool, const SetupState &st) {
         return hint(K2_P("Source on the cable."), K2_P("Scan only listens."), K2_P("Replug the charger end"), K2_P("then press Listen."), 4, true);
     case Tool::PdTrigger:
         if (st.inline_mode) return hint(K2_P("Load on the other end"), K2_P("Trigger needs one side"), K2_P("only: unplug the load."), "", 3, false);
-        if (!st.attached) return hint(K2_P("Nothing connected."), K2_P("Plug a PD charger into"), K2_P("either port, the other"), K2_P("one empty."), 4, false);
-        if (!st.caps_valid) return hint(K2_P("Charger gave no PD."), K2_P("Replug it into a port"), K2_P("then reopen this."), "", 3, false);
+        if (!st.attached && !st.held_pd) return hint(K2_P("Nothing connected."), K2_P("Plug a PD charger into"), K2_P("either port, the other"), K2_P("one empty."), 4, false);
+        if (!st.caps_valid && !st.held_pd) return hint(K2_P("Charger gave no PD."), K2_P("Replug it into a port"), K2_P("then reopen this."), "", 3, false);
         return hint(K2_P("Charger on one port,"), K2_P("the other is empty."), "", "", 2, true);
     }
     return {};
