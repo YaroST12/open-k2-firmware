@@ -758,7 +758,7 @@ draw their own.
 | where | how |
 |---|---|
 | RowList row | `RowSpec::badge` / `badge_dim`: the badge at the text column, the text 5 px after it, the note back at the badge edge. A text that starts with the word goes through `kit::split_kind` (charger-test Steps, PD Trigger offers) |
-| ResultGrid label strip | a label that is exactly a kind word (`kit::kind_of_word`) is painted as the badge in the label's place; grey when every cell is None or Skip. Charger results, cards, twin Details, PD Limit, PD Spec |
+| ResultGrid label strip | a label that is exactly a kind word (`kit::kind_of_word`) is painted as the badge in the label's place; grey when every cell is None or Skip (part of the row's shape signature). Charger results, cards, twin Details, PD Limit, PD Spec. A line of one kind's range chips takes the kind as its label and its cells read the volts (`PPS` badge, `3.3-11V`; `build_grid_row`); the Running column has no strip, so its cells keep the word (`GridRowArgs::kind_in_cell`) |
 | KvTable value | `kit::kv_row_kind`: badge, then the value in unit colours (`draw_units_text`). Compat Pick, PD Trigger Offer |
 | Link Stack rows | 5.17 (the same box) |
 | Home protocol row, Graphs info row | the badge replaces the tag (`PD` + `CC1`); on Home it is two compositor items |
@@ -769,8 +769,9 @@ pick, white bar = usable, amber = the cable caps or blocks it, dim dash = unused
 says it in words, no values: `Sink picks this`, `Usable`, `Cable caps it at 3A`, `Not used by the sink`. The Pick
 line is badge + volts + amps in unit colours and never repeats the watts the band shows.
 
-Still text (not decided): the cells' range chips (`PPS 3.3-11V`), the Charger sheet's tag column (`SPR`), PD Limit's
-`Fixed` / `SPR AVS`, PD Spec's `Fixed`, sentences and toasts.
+Still text (not decided): the Charger sheet's tag column (`SPR`), PD Limit's `Fixed` / `SPR AVS`, PD Spec's `Fixed`,
+PD Trigger's `VAR` / `BAT` rows, the Running step chip and column, Review lines that name two kinds
+(`PD 20V5A PPS 21V`), sentences and toasts.
 
 ## 6 Copy
 
