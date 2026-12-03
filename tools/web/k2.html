@@ -827,6 +827,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
       <div id="k2-bars"></div>
       <div class="k-pad"><div id="mem" class="empty">No answer yet.</div>
         <div class="note">Stack figures are free bytes. Stack low is the deepest point since boot. FS free turns amber under 20 % of the file storage left and red under 10 %: delete cards or logs to free it.</div></div>
+      <div id="k2-fs-acts"></div>
     </section>
     <section class="k-sec k-span" aria-label="USB statistics"><div id="k2-usb"></div></section>
   </div>
@@ -872,6 +873,10 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div id="ctr-setup" class="vgrid">
       <div class="row"><strong>Depth</strong><span class="note" id="ctr-depth-note">Tests each advertised voltage</span></div>
       <div id="ctr-depth"></div>
+      <div class="row" id="ctr-sweep-row" hidden>
+        <label for="ctr-sweep">Sweep step</label>
+        <select id="ctr-sweep"><option value="0">100 mV (default)</option><option value="1">200 mV (fast)</option><option value="2">Phone (coarse)</option><option value="3">20 mV (fine)</option></select>
+      </div>
       <div class="row">
         <label for="ctr-tests">Preset</label>
         <select id="ctr-tests">
@@ -2486,6 +2491,15 @@ var K2Proto = (function () {
     return o;
   }
   K2Remote.prototype.battery = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [0])).payload); };
+  K2Remote.prototype.batteryStart = async function (mode, wiring) {
+    var m = BAT_MODES.indexOf(mode || "charge"), w = BAT_WIRINGS.indexOf(wiring || "same-port");
+    if (m < 0) throw new RangeError("unknown battery mode: " + mode);
+    if (w < 0) throw new RangeError("unknown battery wiring: " + wiring);
+    return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [1, m, w])).payload);
+  };
+  K2Remote.prototype.batteryEnd = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [2])).payload); };
+  K2Remote.prototype.batteryNext = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [3])).payload); };
+  K2Remote.prototype.batteryFinish = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [4])).payload); };
   K2Remote.prototype.batteryList = async function () {
     var p = (await this.link.call(CMD.BATTERY, [6])).payload;
     need(p, 1, "battery list"); need(p, 1 + 2 * p[0], "battery list");
@@ -11209,6 +11223,49 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { S.samples = []; return "Chart cleared."; } },
     reboot: { arm: true, what: function () { return "reboot the K2 (the USB link drops and reconnects)"; },
       run: async function () { await S.k2.reboot(); logAppend("[web] reboot requested", true); setStatus("rebooting", "warn"); return "Reboot requested."; } },
+    fscheck: { arm: false, what: function () { return "check the K2 file system"; },
+      run: async function () {
+        var r = await S.k2.fsCheck();
+        return "FS: " + r.used_blocks + "/" + r.total_blocks + " blocks, cards " + r.cards + ", BB " + r.bb_entries + ", bad " + r.bad_blocks + ".";
+      } },
+    fsscrub: { arm: true, what: function () { return "scrub and repack the K2 file system"; },
+      run: async function () {
+        var r = await S.k2.fsScrub();
+        if (S.k2) try { S.mem = await S.k2.memory(); } catch (e) {}
+        return "FS scrubbed: freed " + r.freed_blocks + " blocks, " + r.used_blocks + "/" + r.total_blocks + " used.";
+      } },
+    batstartc: { arm: false, what: function () { return "start a battery charge run"; },
+      run: async function () {
+        var w = (K.bat && K.bat.next_wiring) || "same-port";
+        var s = await S.k2.batteryStart("charge", w); K.bat = s; S.due.batrec = 0;
+        if (s.result !== "ok") throw new RangeError("Battery start refused: " + s.result);
+        return "Battery charge run started (" + w + ").";
+      } },
+    batstartd: { arm: false, what: function () { return "start a battery discharge run"; },
+      run: async function () {
+        var w = (K.bat && K.bat.next_wiring) || "same-port";
+        var s = await S.k2.batteryStart("discharge", w); K.bat = s; S.due.batrec = 0;
+        if (s.result !== "ok") throw new RangeError("Battery start refused: " + s.result);
+        return "Battery discharge run started (" + w + ").";
+      } },
+    batend: { arm: true, what: function () { return "end the current battery phase"; },
+      run: async function () {
+        var s = await S.k2.batteryEnd(); K.bat = s; S.due.batrec = 0;
+        if (s.result !== "ok") throw new RangeError("End phase refused: " + s.result);
+        return "Battery phase ended.";
+      } },
+    batnext: { arm: false, what: function () { return "start the next battery phase"; },
+      run: async function () {
+        var s = await S.k2.batteryNext(); K.bat = s; S.due.batrec = 0;
+        if (s.result !== "ok") throw new RangeError("Next phase refused: " + s.result);
+        return "Next battery phase started.";
+      } },
+    batfinish: { arm: true, what: function () { return "finish and save the battery run"; },
+      run: async function () {
+        var s = await S.k2.batteryFinish(); K.bat = s; S.due.batrec = 0;
+        if (s.result !== "ok") throw new RangeError("Finish refused: " + s.result);
+        return "Battery run finished.";
+      } },
     dfu: { arm: true, what: function () { return "enter the bootloader (DFU); the K2 stays there until flashed"; },
       run: async function () {
         await S.k2.dfuEnter();
@@ -11922,7 +11979,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     else if (!s) h = noteHtml("Reading the recorder.");
     else {
       var on = s.state !== "idle", eff = s.efficiency_permille;
-      h = KK.idBlockHtml(on ? "Run " + s.id + ", " + s.mode : "No run", on ? s.state + ", " + s.wiring + ", phase " + s.phases : "Start one on the K2: Tools, Battery") + KK.kvTableHtml([
+      h = KK.idBlockHtml(on ? "Run " + s.id + ", " + s.mode : "No run", on ? s.state + ", " + s.wiring + ", phase " + s.phases : "Pick Start Charge or Start Discharge below") + KK.kvTableHtml([
         { label: "Time", value: on ? hms(s.run_s) + " (phase " + hms(s.phase_s) + ")" : "n/a" },
         { label: "In", value: on ? whText(s.in_uwh) + " " + mahText(s.in_uah) : "n/a" }, { label: "Out", value: on ? whText(s.out_uwh) + " " + mahText(s.out_uah) : "n/a" },
         { label: "Efficiency", value: eff === null ? "n/a" : (eff / 10).toFixed(1) + "%" + (s.efficiency_final ? "" : " so far") },
@@ -11930,6 +11987,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         { label: "Runs stored", value: String(s.runs_stored) },
         { label: "Monitor", value: s.monitor ? "online" : "offline", level: s.monitor ? undefined : "error", word: s.monitor ? undefined : "OFFLINE" },
         { label: "Record", value: s.write_failed ? "write failed" : s.unwritten ? "not written yet" : s.empty ? "empty run, not saved" : "saved", level: s.write_failed ? "error" : undefined, word: s.write_failed ? "FAILED" : undefined }]);
+      h += on ? actsHtml([acell("batend", "END PHASE"), acell("batnext", "NEXT PHASE"), acell("batfinish", "FINISH RUN")])
+              : actsHtml([acell("batstartc", "START CHARGE"), acell("batstartd", "START DISCHARGE")]);
     }
     setHtml("bat-run", KK.sectionHeadHtml("Run", s && s.state !== "idle" ? s.state : "") + h);
     var ph = '<div class="k-hint">' + (K.batRec === null ? "No run recorded" : "Reading the phases") + "</div>";
@@ -11986,6 +12045,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         (m.fs_valid && m.fs_blocks ? KK.barRowHtml({ label: "FS used", right: m.fs_used + " of " + m.fs_blocks + " blocks", pct: 100 * m.fs_used / m.fs_blocks, tone: m.level }) : "");
     }
     setHtml("k2-bars", bars);
+    setHtml("k2-fs-acts", m && m.ok ? actsHtml([acell("fscheck", "FS CHECK"), acell("fsscrub", "FS SCRUB")]) : "");
     setHtml("k2-usb", KK.sectionHeadHtml("USB and resets", "from the log") + KK.kvHtml([
       { label: "USB resets", html: u ? KK.esc(String(u.resets)) : dimHtml("n/a") }, { label: "ISR", html: u ? KK.esc(String(u.isr)) : dimHtml("n/a") },
       { label: "TX sent/drop", html: u ? KK.esc(u.sent + " / " + u.dropped) : dimHtml("n/a") }, { label: "Gap", html: u ? KK.esc(u.gap_ms + " ms") : dimHtml("n/a") },
@@ -12184,7 +12244,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("settings", async function () {
       try { K.power = await S.k2.power(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
       if (K.setOk !== false) {
-        try { K.settings = await S.k2.settings(); K.setOk = true; var tl = setRow("test_level"); if (tl) { CT.depth = tl.value; ctPaintDepth(); } }
+        try { K.settings = await S.k2.settings(); K.setOk = true; var tl = setRow("test_level"), sr = setRow("sweep_resolution"); if (tl) { CT.depth = tl.value; ctPaintDepth(); } if (sr) $("ctr-sweep").value = String(sr.value); }
         catch (e) { if (!(e instanceof P.RemoteError)) throw e; if (e.status === P.STATUS.UNKNOWN_CMD) K.setOk = false; }
       }
       { try { K.diag = await S.k2.stateDiag(); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; } }
@@ -12534,6 +12594,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var d = CT_DEPTHS[String(CT.depth)] || CT_DEPTHS["0"];
     setHtml("ctr-depth", KK.segHtml("ctdepth", [{ id: "1", label: "Light" }, { id: "0", label: "Medium" }, { id: "2", label: "Deep" }], String(CT.depth)));
     put("ctr-depth-note", d.note);
+    $("ctr-sweep-row").hidden = CT.depth !== 2;
   }
   function ctPaintPresets() {
     var v = $("ctr-tests").value;
@@ -12569,6 +12630,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     $("ctr-units").appendChild(lab);
   });
   ctPaintDepth(); ctPaintPresets();
+  $("ctr-sweep").onchange = function () { if (S.k2 && K.setOk !== false) setWrite("sweep_resolution", Number($("ctr-sweep").value)); };
   $("ctr-tests").onchange = function () { ctApplyPreset($("ctr-tests").value); };
   $("ctr-all").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = true; }); ctSyncPresetFromUnits(); };
   $("ctr-none").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = false; }); ctSyncPresetFromUnits(); };
@@ -12590,8 +12652,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.due.ctlive = 0;
     if (S.k2 && !CT.savedLoaded && !$("c-ctrun").hidden) ctLoadCables();
     if (S.k2 && !K.settings && K.setOk !== false) refreshSettings();
-    var tl = setRow("test_level");
+    var tl = setRow("test_level"), sr = setRow("sweep_resolution");
     if (tl && tl.value !== CT.depth) { CT.depth = tl.value; ctPaintDepth(); }
+    if (sr) $("ctr-sweep").value = String(sr.value);
   }
   function ctLive() { return !!S.k2 && !$("c-ctrun").hidden && (S.route === "test" || CT.phase === "running"); }
 
@@ -12612,7 +12675,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var c = $("ctr-cable").value.split(":");
     var d = CT_DEPTHS[String(CT.depth)] || CT_DEPTHS["0"];
     return { preset: preset, presetLabel: $("ctr-tests").selectedOptions[0].textContent,
-             depth: CT.depth, depthLabel: d.label + " — " + d.note, keep: keep,
+             depth: CT.depth, depthLabel: d.label + " — " + d.note, sweep: Number($("ctr-sweep").value),
+             sweepLabel: $("ctr-sweep").selectedOptions[0].textContent, keep: keep,
              units: units, all: units.length === P.TEST_DEFAULT_UNITS.length, allTests: !keep,
              cable: { kind: c[0], seq: c[1] ? Number(c[1]) : 0 }, cableText: $("ctr-cable").selectedOptions[0].textContent };
   }
@@ -12620,12 +12684,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var ch = ctChoice(), st = S.st;
     if (!ch.keep && !ch.units.length) { msg("m-ctr", "Pick at least one unit.", "warn"); return; }
     CT.plan = ch; msg("m-ctr", "");
-    kv($("ctr-plan"), [
-      ["Depth", ch.depthLabel, false],
-      ["Preset", ch.presetLabel, false],
-      ["Units", ch.keep ? "kept on the K2" : ch.all ? "all, in the K2's default order" : ch.units.map(unitLabel).join(", "), false],
-      ["Cable identity", ch.cableText, false],
-      ["Input now", st ? volts(st.vbus_mv, 2) + " V" + (st.num_pdos ? ", " + st.num_pdos + " PDOs offered" : "") : "unknown"]]);
+    var rows = [
+      ["Depth", ch.depthLabel, false]
+    ];
+    if (ch.depth === 2) rows.push(["Sweep step", ch.sweepLabel, false]);
+    rows.push(["Preset", ch.presetLabel, false]);
+    rows.push(["Units", ch.keep ? "kept on the K2" : ch.all ? "all, in the K2's default order" : ch.units.map(unitLabel).join(", "), false]);
+    rows.push(["Cable identity", ch.cableText, false]);
+    rows.push(["Input now", st ? volts(st.vbus_mv, 2) + " V" + (st.num_pdos ? ", " + st.num_pdos + " PDOs offered" : "") : "unknown"]);
+    kv($("ctr-plan"), rows);
     ctPhase("confirm");
     $("ctr-go").focus();
   };
@@ -12660,9 +12727,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     $("ctr-progress").value = 0; kv($("ctr-now"), []);
     put("ctr-headline", "Starting: the K2 runs its own START checks"); msg("m-ctr", "");
     try {
-      var tl = setRow("test_level");
+      var tl = setRow("test_level"), sr = setRow("sweep_resolution");
       if (K.setOk !== false && (!tl || tl.value !== ch.depth)) {
         try { K.settings = await k2.settingsSet("test_level", ch.depth); }
+        catch (e) { if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.UNKNOWN_CMD) throw e; }
+      }
+      if (K.setOk !== false && ch.depth === 2 && (!sr || sr.value !== ch.sweep)) {
+        try { K.settings = await k2.settingsSet("sweep_resolution", ch.sweep); }
         catch (e) { if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.UNKNOWN_CMD) throw e; }
       }
       var r = await k2.chargerTestRun({ units: ch.keep ? undefined : ch.all ? [] : ch.units, cable: ch.cable, allTests: ch.allTests, confirm: true,

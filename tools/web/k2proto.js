@@ -1489,6 +1489,15 @@ var K2Proto = (function () {
     return o;
   }
   K2Remote.prototype.battery = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [0])).payload); };
+  K2Remote.prototype.batteryStart = async function (mode, wiring) {
+    var m = BAT_MODES.indexOf(mode || "charge"), w = BAT_WIRINGS.indexOf(wiring || "same-port");
+    if (m < 0) throw new RangeError("unknown battery mode: " + mode);
+    if (w < 0) throw new RangeError("unknown battery wiring: " + wiring);
+    return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [1, m, w])).payload);
+  };
+  K2Remote.prototype.batteryEnd = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [2])).payload); };
+  K2Remote.prototype.batteryNext = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [3])).payload); };
+  K2Remote.prototype.batteryFinish = async function () { return decodeBatteryStatus((await this.link.call(CMD.BATTERY, [4])).payload); };
   K2Remote.prototype.batteryList = async function () {
     var p = (await this.link.call(CMD.BATTERY, [6])).payload;
     need(p, 1, "battery list"); need(p, 1 + 2 * p[0], "battery list");
