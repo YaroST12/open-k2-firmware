@@ -301,26 +301,11 @@
 #c-pd-det .k-det > summary, #c-pd-fake .k-det > summary { border-top: 0; }
 #c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
 #rd-offers { padding: 10px 12px 12px; }
-#ctr-presets .k-seg { }
-#ctr-gridwrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: stretch; }
-.k-vgauge { width: 82px; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; padding: 8px 6px;
-            display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.k-vg-val { color: var(--k-volt); font: 700 13px/1.1 var(--k-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.k-vg-tgt { color: var(--k-focus); font: 11px/1.1 var(--k-font); font-variant-numeric: tabular-nums; min-height: 13px; white-space: nowrap; }
-.k-vg-track { flex: 1; min-height: 160px; width: 100%; display: grid; grid-template-columns: 28px 18px; justify-content: center; gap: 4px; }
-.k-vg-ticks { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font: 10px/1 var(--k-font); color: var(--k-dim); white-space: nowrap; }
-.k-vg-bar { position: relative; background: var(--k-well); border: 1px solid var(--k-rule); border-radius: 4px; overflow: hidden; }
-.k-vg-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: linear-gradient(180deg, #ffe866 0%, #c9a614 100%); transition: height 180ms ease-out; }
-.k-vg-mark { position: absolute; left: -2px; right: -2px; bottom: 0%; height: 2px; background: var(--k-focus); box-shadow: 0 0 6px var(--k-focus); transition: bottom 180ms ease-out; }
-.k-vg-lbl { font: 600 10px/1 var(--k-ui-font); letter-spacing: .08em; text-transform: uppercase; color: var(--k-dim); }
 .k-vc.k-vc-sel { outline: 2px solid var(--k-focus); outline-offset: -1px; }
 @container (max-width: 699px) {
   #c-pd .k-its, #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
   #c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 0; }
   #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #ctr-gridwrap { grid-template-columns: minmax(0, 1fr) 68px; gap: 6px; }
-  .k-vgauge { width: 68px; padding: 6px 4px; }
-  .k-vg-track { grid-template-columns: 24px 14px; gap: 3px; }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }
@@ -939,18 +924,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     </div>
     <div id="ctr-gridbox" hidden>
       <div class="row"><span id="ctr-gridhead" class="mono" aria-live="polite"></span></div>
-      <div id="ctr-gridwrap">
-        <div id="ctr-grid" aria-label="Verdict per step, by unit"></div>
-        <div id="ctr-gauge" class="k-vgauge" aria-label="Live VBUS voltage gauge" hidden>
-          <div class="k-vg-val" id="ctr-gv">0.00V</div>
-          <div class="k-vg-tgt" id="ctr-gt"></div>
-          <div class="k-vg-track">
-            <div class="k-vg-ticks" id="ctr-gticks"></div>
-            <div class="k-vg-bar"><i class="k-vg-fill" id="ctr-gfill"></i><i class="k-vg-mark" id="ctr-gmark" hidden></i></div>
-          </div>
-          <div class="k-vg-lbl">VBUS</div>
-        </div>
-      </div>
+      <div id="ctr-grid" aria-label="Verdict per step, by unit"></div>
       <div class="note mono" id="ctr-pick"></div>
     </div>
     <div id="rd-curves" class="k-stk" hidden></div>
@@ -10854,7 +10828,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (S.lastCableAge !== null && lk.cable_age_s < S.lastCableAge) S.emDirty = true;   // a new scan happened
       S.lastCableAge = lk.cable_age_s;
     }
-    ctUpdateGauge();
     addSample(st);
     paintShell(); kitPaint();
   }
@@ -12938,32 +12911,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // The device's ResultGrid (CtGrid.layout decides the rows and cells, K2Kit draws them). Nothing is laid out from a partial
   // table: until every row of the plan is read the head says how far the reading is. Tap or hover a cell for its words.
-  function ctUpdateGauge(st) {
-    var g = $("ctr-gauge");
-    if (!g) return;
-    var show = !$("ctr-gridbox").hidden && (CT.phase === "running" || CT.phase === "done");
-    g.hidden = !show;
-    if (!show) return;
-    var maxOff = (S.pdos || []).reduce(function (m, p) { return Math.max(m, p.max_mv || p.mv || 0); }, 0);
-    var maxMv = maxOff > 36000 ? 48000 : maxOff > 28000 ? 36000 : 28000;
-    var vbus = S.st ? Math.max(0, S.st.vbus_mv || 0) : 0;
-    put("ctr-gv", (vbus / 1000).toFixed(2) + "V");
-    $("ctr-gfill").style.height = Math.min(100, Math.max(0, 100 * vbus / maxMv)).toFixed(1) + "%";
-    var cur = st && CT.rows[st.current];
-    var tgt = CT.phase === "running" && cur && cur.target_mv ? cur.target_mv : 0;
-    $("ctr-gmark").hidden = !tgt;
-    if (tgt) $("ctr-gmark").style.bottom = Math.min(100, Math.max(0, 100 * tgt / maxMv)).toFixed(1) + "%";
-    put("ctr-gt", tgt ? "-> " + (tgt / 1000).toFixed(1) + "V" : "");
-    var ticks = [Math.round(maxMv / 1000) + "V", "20V", "15V", "9V", "5V", "0V"];
-    var tkHtml = ticks.map(function (t) { return "<span>" + t + "</span>"; }).join("");
-    if (g.dataset.tk !== tkHtml) { g.dataset.tk = tkHtml; setHtml("ctr-gticks", tkHtml); }
-  }
   function ctDrawGrid(st, active) {
     var total = CT.rows.length, have = 0, i;
     for (i = 0; i < total; i++) if (CT.rows[i]) have++;
     var mine = !!total && CT.rowsFor === st.run_id + "/" + st.total;
     $("ctr-gridbox").hidden = !mine || CT.phase === "confirm" || CT.phase === "starting";
-    ctUpdateGauge(st);
     if (!mine) return;
     var shown = have === total;
     var head = !shown ? "Reading the test plan: " + have + " of " + total + " steps" : CT.phase === "setup" ? "Last run #" + st.run_id + " · " + st.state : "";

@@ -289,26 +289,11 @@
 #c-pd-det .k-det > summary, #c-pd-fake .k-det > summary { border-top: 0; }
 #c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
 #rd-offers { padding: 10px 12px 12px; }
-#ctr-presets .k-seg { }
-#ctr-gridwrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: stretch; }
-.k-vgauge { width: 82px; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; padding: 8px 6px;
-            display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.k-vg-val { color: var(--k-volt); font: 700 13px/1.1 var(--k-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.k-vg-tgt { color: var(--k-focus); font: 11px/1.1 var(--k-font); font-variant-numeric: tabular-nums; min-height: 13px; white-space: nowrap; }
-.k-vg-track { flex: 1; min-height: 160px; width: 100%; display: grid; grid-template-columns: 28px 18px; justify-content: center; gap: 4px; }
-.k-vg-ticks { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font: 10px/1 var(--k-font); color: var(--k-dim); white-space: nowrap; }
-.k-vg-bar { position: relative; background: var(--k-well); border: 1px solid var(--k-rule); border-radius: 4px; overflow: hidden; }
-.k-vg-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: linear-gradient(180deg, #ffe866 0%, #c9a614 100%); transition: height 180ms ease-out; }
-.k-vg-mark { position: absolute; left: -2px; right: -2px; bottom: 0%; height: 2px; background: var(--k-focus); box-shadow: 0 0 6px var(--k-focus); transition: bottom 180ms ease-out; }
-.k-vg-lbl { font: 600 10px/1 var(--k-ui-font); letter-spacing: .08em; text-transform: uppercase; color: var(--k-dim); }
 .k-vc.k-vc-sel { outline: 2px solid var(--k-focus); outline-offset: -1px; }
 @container (max-width: 699px) {
   #c-pd .k-its, #hm-offers .k-its { grid-template-columns: minmax(0, 1fr); }
   #c-pd .k-it:nth-child(odd), #hm-offers .k-it:nth-child(odd) { border-right: 0; }
   #ctr-presets .k-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #ctr-gridwrap { grid-template-columns: minmax(0, 1fr) 68px; gap: 6px; }
-  .k-vgauge { width: 68px; padding: 6px 4px; }
-  .k-vg-track { grid-template-columns: 24px 14px; gap: 3px; }
   #c-pd-det .k-kv-row { font-size: 13px; }
   #rd-offers { padding: 6px 8px 8px; }
 }
