@@ -419,3 +419,35 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
   .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
   .k-kv2 { font-size: 14px; }
 }
+
+/* Busy: one loading indicator for the whole dashboard (k2kit.js busyView). The host carries k-bz + a place; the bar is its ::after,
+   so a repaint of the host's content never restarts the sweep. k-bz-on shows it (250 ms after the request, held 300 ms), k-bz-det
+   fills it to --k-bz-p (what the K2 reports), k-bz-err turns it amber (a stall), k-bz-still and prefers-reduced-motion stop the
+   sweep for static stripes. A top host also shows its data-bz text (n/m, elapsed seconds) at the header's right; k-bz-dim (a re-read
+   over shown data) dims its body. */
+.k-bz { position: relative; }
+.k-bz.k-bz-on::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; z-index: 4; pointer-events: none;
+                       background: linear-gradient(90deg, transparent 0, var(--k-focus) 50%, transparent 100%) no-repeat var(--k-focus-t);
+                       background-size: 40% 100%; animation: k-bz-sweep 1.2s linear infinite; }
+.k-bz-top.k-bz-on::after { top: 0; }
+.k-bz-bot.k-bz-on::after { bottom: 0; }
+.k-bz-fill.k-bz-on::after { top: 0; bottom: 0; height: auto; }
+.k-bz.k-bz-det::after { animation: none; background: linear-gradient(90deg, var(--k-focus) calc(var(--k-bz-p, 0) * 100%), var(--k-focus-t) 0); background-size: 100% 100%; }
+.k-bz.k-bz-err::after { animation: none; background: var(--k-caution); background-size: 100% 100%; }
+.k-bz.k-bz-on.k-bz-still:not(.k-bz-det):not(.k-bz-err)::after { animation: none; background: repeating-linear-gradient(-45deg, var(--k-focus) 0 4px, var(--k-focus-t) 4px 8px); background-size: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .k-bz.k-bz-on:not(.k-bz-det):not(.k-bz-err)::after { animation: none; background: repeating-linear-gradient(-45deg, var(--k-focus) 0 4px, var(--k-focus-t) 4px 8px); background-size: auto; }
+}
+@keyframes k-bz-sweep { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""])::before { content: attr(data-bz); position: absolute; top: 3px; right: 0; z-index: 4; pointer-events: none; padding: 0 12px;
+                       background: var(--k-bg2); color: var(--k-focus); font: 600 12px/27px var(--k-ui-font); white-space: nowrap; }
+.k-bz-top.k-bz-on.k-bz-err[data-bz]:not([data-bz=""])::before { color: var(--k-caution); }
+/* the text takes the header's right-hand place while it shows */
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > .k-shd > :last-child:not(:first-child),
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > * > .k-shd > :last-child:not(:first-child),
+.k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > h2 > .sub, .k-bz-top.k-bz-on[data-bz]:not([data-bz=""]) > h2 > .k-sub { visibility: hidden; }
+.card.k-bz-top.k-bz-on[data-bz]:not([data-bz=""])::before { top: 10px; right: 4px; line-height: 22px; background: inherit; }
+.k-bz-top.k-bz-dim:not(.k-bz-err) > :not(.k-shd):not(.k-h):not(h2):not(summary) { opacity: .72; transition: opacity .2s; }
+.k-mast { position: relative; }
+.k-gbar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; pointer-events: none; }
+button.k-bz-bot { position: relative; overflow: hidden; }

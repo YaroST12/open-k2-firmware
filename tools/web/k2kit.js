@@ -33,6 +33,7 @@
 //   SPEC_FAMILY_NOTES / specFamilyMask / specProgress   the PD Spec Check family boxes, the mask they send, the progress line
 //   savedRows / cardRows / unmatchedView           the saved-cable and charger-card RowLists, the held-back e-marker replies
 //   fmtV / fmtA / fmtW                             voltage, current and power text
+//   busyNew / busyBegin / busyEnd / busyView ...   the one loading indicator: ref-counted, shown after 250 ms, held 300 ms, amber on a stall
 //
 // verdict is one of pending running pass fail none skip stopped partial (the device's Verdict enum), plus unverified (the PD
 // Spec Check's inferred limits: a 1 px amber outline, no fill, and the word in its label). Colour never carries it alone: pass and
@@ -416,10 +417,13 @@ var K2Kit = (function () {
   }
   // ActionCell: state idle | armed | busy | disabled. The armed bar is a width the page sets from leftMs on each tick (no CSS
   // animation); the page re-renders on expiry.
+  // a.bar: a busyView; while busy (or stalled) the bar runs inside the bottom edge, the label stays.
   function actionCellHtml(a) {
     var st = a.state || "idle", armed = st === "armed", off = st === "busy" || st === "disabled";
     var tone = a.tone === "primary" ? " k-primary" : a.tone === "danger" ? " k-danger" : "";
-    return '<button type="button" class="k-act' + tone + (armed ? " k-armed" : "") + (st === "busy" ? " k-busy" : "") + '" data-act="' + esc(a.id) + '"' +
+    var bz = a.bar && (st === "busy" || a.bar.err) ? busyAttrs(a.bar, "bot") : null;
+    return '<button type="button" class="k-act' + tone + (armed ? " k-armed" : "") + (st === "busy" ? " k-busy" : "") + (bz ? " " + bz.cls : "") + '" data-act="' + esc(a.id) + '"' +
+      (bz && bz.style ? ' style="' + bz.style + '"' : "") + (st === "busy" ? ' aria-busy="true"' : "") +
       (off ? " disabled" : "") + (armed ? ' aria-pressed="true"' : "") + (a.reason ? ' title="' + esc(a.reason) + '"' : "") + ">" +
       '<span class="k-act-t">' + esc(armed ? (a.armedLabel || "CONFIRM") : a.label) + "</span>" +
       (armed ? '<i class="k-drain" style="width:' + Math.round(100 * Math.min(ARM_MS, Math.max(0, a.leftMs === undefined ? ARM_MS : a.leftMs)) / ARM_MS) + '%"></i>' : "") + "</button>";
@@ -521,10 +525,11 @@ var K2Kit = (function () {
 
   // ---- the shared arm state as ActionCells, steppers, the spec picker and the cable lists ------------------------------------------
   // a: {id, label, armedLabel?, reason?}; arm is the one shared {id, at} or null; off is "busy", any other truthy value (disabled) or falsy.
-  function actCell(a, arm, now, off) {
+  // bar: the busyView of the press (optional), drawn while the cell is busy or its work stalled.
+  function actCell(a, arm, now, off, bar) {
     var left = arm && arm.id === a.id ? armLeftMs(arm, now) : 0;
     var st = off ? (off === "busy" ? "busy" : "disabled") : left > 0 ? "armed" : "idle";
-    return actionCellHtml({ id: a.id, label: a.label, armedLabel: a.armedLabel, reason: a.reason, tone: a.tone, state: st, leftMs: left });
+    return actionCellHtml({ id: a.id, label: a.label, armedLabel: a.armedLabel, reason: a.reason, tone: a.tone, state: st, leftMs: left, bar: bar });
   }
   // groups: [{name, value, dec: [{dir, text, off?}], inc: [...]}]; a button carries data-step with its direction.
   function stepperHtml(groups) {
@@ -799,6 +804,71 @@ var K2Kit = (function () {
       return '<div class="k-kv-row"><span class="k-kv-k">' + esc(r.label) + '</span><span class="k-kv-v">' + (r.html !== undefined ? r.html : esc(r.value)) + "</span></div>";
     }).join("") + "</div>";
   }
+
+  // ---- Busy: the one loading indicator (a sweeping bar, a filled n/m bar, amber on a stall) ------------------------------------
+  // State {n, t0, on, done, total, text, err}: n is the ref count; the bar shows BUSY_DELAY_MS after the first begin (a fast reply never
+  // flickers it) and, once shown, holds BUSY_MIN_MS. The clock is an argument; the page owns the timers (busyNextMs says when to look).
+  var BUSY_DELAY_MS = 250, BUSY_MIN_MS = 300, BUSY_LONG_MS = 2000;
+  function busyNew() { return { n: 0, t0: 0, on: 0, done: 0, total: 0, text: "", err: "" }; }
+  function busyTick(b, now) {
+    if (b.n && !b.on && now - b.t0 >= BUSY_DELAY_MS) b.on = b.t0 + BUSY_DELAY_MS;
+    if (!b.n && b.on && now - b.on >= BUSY_MIN_MS) b.on = 0;
+    return b;
+  }
+  function busyBegin(b, now, text) {
+    busyTick(b, now);
+    if (!b.n) { b.t0 = now; b.done = b.total = 0; b.text = text || ""; }
+    else if (text) b.text = text;
+    b.n++;
+    return b;
+  }
+  // ok: the work answered, so an earlier stall (err) is over too.
+  function busyEnd(b, now, ok) {
+    if (b.n) b.n--;
+    if (ok && !b.n) b.err = "";
+    return busyTick(b, now);
+  }
+  // What the K2 reports, never a guess: done of total (total 0 = indeterminate) and the words before it.
+  function busyProgress(b, done, total, text) {
+    b.done = Math.max(0, done || 0); b.total = Math.max(0, total || 0);
+    if (text !== undefined) b.text = text;
+    return b;
+  }
+  // The op's own timeout or a lost answer: the bar turns amber with the reason until busyClear (the next user action).
+  function busyFail(b, reason) { b.err = reason || "No answer from the K2"; b.n = 0; return b; }
+  function busyClear(b, now) { b.err = ""; return busyTick(b, now); }
+  function busyShown(b, now) { busyTick(b, now); return !!b.err || b.on > 0; }
+  function busySecs(b, now) { return b.n && now - b.t0 > BUSY_LONG_MS ? Math.floor((now - b.t0) / 1000) : 0; }
+  // Ms until the view next changes (show, hide, the next elapsed second), or -1 when nothing is pending.
+  function busyNextMs(b, now) {
+    busyTick(b, now);
+    if (b.err) return -1;
+    if (b.n && !b.on) return b.t0 + BUSY_DELAY_MS - now;
+    if (!b.n && b.on) return b.on + BUSY_MIN_MS - now;
+    if (b.n) { var el = now - b.t0; return el < BUSY_LONG_MS ? BUSY_LONG_MS + 1 - el : 1000 - el % 1000; }
+    return -1;
+  }
+  // "Reading charger 3/7 . 4 s": the words, the K2's n/m, the elapsed seconds once the work is long.
+  function busyText(b, now) {
+    if (b.err) return b.err;
+    var t = b.text + (b.total ? (b.text ? " " : "") + Math.min(b.done, b.total) + "/" + b.total : ""), s = busySecs(b, now);
+    return s ? t + (t ? " \xb7 " : "") + s + " s" : t;
+  }
+  // The view a host paints: cls toggles the bar (k-bz-on), the fill (k-bz-det with p 0..1), the stall (k-bz-err) and the still
+  // stripes for prefers-reduced-motion (k-bz-still; the CSS media query does the same in a browser).
+  function busyView(b, now, opts) {
+    var on = busyShown(b, now), det = on && !b.err && b.total > 0, cls = [];
+    if (on) cls.push("k-bz-on");
+    if (det) cls.push("k-bz-det");
+    if (on && b.err) cls.push("k-bz-err");
+    if (opts && opts.still) cls.push("k-bz-still");
+    return { shown: on, busy: b.n > 0, cls: cls.join(" "), p: det ? Math.min(1, b.done / b.total) : 0, text: on ? busyText(b, now) : "", err: b.err };
+  }
+  // The classes and inline style a host element carries; place is "top" (a section header), "bot" (inside a button's bottom
+  // edge) or "fill" (the bar is the element: the activity line under the masthead).
+  function busyAttrs(v, place) {
+    return { cls: "k-bz k-bz-" + (place || "top") + (v && v.cls ? " " + v.cls : ""), style: v && v.p ? "--k-bz-p:" + v.p.toFixed(3) : "" };
+  }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
@@ -816,7 +886,9 @@ var K2Kit = (function () {
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText,
-    contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows
+    contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,
+    BUSY_DELAY_MS: BUSY_DELAY_MS, BUSY_MIN_MS: BUSY_MIN_MS, BUSY_LONG_MS: BUSY_LONG_MS, busyNew: busyNew, busyBegin: busyBegin, busyEnd: busyEnd,
+    busyProgress: busyProgress, busyFail: busyFail, busyClear: busyClear, busyShown: busyShown, busyNextMs: busyNextMs, busyText: busyText, busyView: busyView, busyAttrs: busyAttrs
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Kit;
