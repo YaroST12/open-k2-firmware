@@ -130,7 +130,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 - Every trigger above 5 V asks for a confirmation (two OK presses within a few seconds) and returns to 5 V when you leave.
 - **Spoof** and **Read e-marker** use the CC line and VCONN. Do not run them with a phone or laptop on the other port.
 - Quick Charge at 20 V failing is expected (the K2 is limited to 12 V for QC2/QC3 in normal use) and is not a fault.
-- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger results, Black Box captures, Battery runs, Twins. See [Where things are stored](#where-things-are-stored).
+- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger results, Black Box captures, Battery runs, Sink library. See [Where things are stored](#where-things-are-stored).
 
 ---
 
