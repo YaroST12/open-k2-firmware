@@ -2585,6 +2585,34 @@ static int panel_px(uint16_t c) {
     return n;
 }
 
+// The opposite rail on a frozen (stale) reading: dim text and spots, so it never reads as live (user pick 2026-12-04).
+static void test_opp_rail_stale_is_dim() {
+    Ui &ui = fresh_ui();
+    g_stub.pm = {};
+    g_stub.pm_online = true;
+    g_stub.pm.vbus_mv = 5000;
+    uint32_t t = 80000;
+    ui.tick(t); ui.tick(t += 200);
+    ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), t);
+    settle(ui, t);
+    auto rail = [](uint16_t col) {
+        int n = 0;
+        for (int y = 0; y < 240; y++)
+            for (int x = 0; x < 16; x++) n += g_panel[y * 240 + x] == col;   // the rail sits on the left in the default rotation
+        return n;
+    };
+    CHECK_EQ(ui.context().stale(), false);
+    CHECK_COND(rail(kSpotVolt) > 4);
+    g_stub.pm.vbus_mv = 0;
+    ui.tick(t += 2000); ui.tick(t += 200);
+    t = settle(ui, t);
+    CHECK_EQ(ui.context().stale(), true);
+    CHECK_EQ(rail(kStale), 0);
+    CHECK_EQ(rail(kSpotVolt), 0);
+    CHECK_COND(rail(kDim) > 40);   // the last reading and its spots, dim
+    g_stub.pm = {};
+}
+
 static uint32_t open_limit_row(Ui &ui, uint32_t t) {
     g_stub.lim = {}; g_stub.lim_refusal = pd::LimRefusal::None; g_stub.lim_arms = g_stub.lim_offs = 0; g_stub.lim_arm_mw = 0;
     ui.context().toast.clear();
@@ -3822,6 +3850,7 @@ int main() {
     test_pd_trigger_menu();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
+    test_opp_rail_stale_is_dim();
     test_pd_trigger_refusals();
     test_emarker_listen_window();
     test_emarker_sniff_stale_data();

@@ -979,22 +979,22 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
     const bool stale = ctx.stale();
     const bool ok = ctx.pm_online || stale;
     const power::Metrics &pm = stale ? ctx.last.pm : ctx.pm;
-    const uint16_t ink = stale ? kStale : kInk;
+    const uint16_t ink = stale ? kDim : kInk;   // a frozen reading reads dim, never as live (Home keeps its kStale + LAST)
 
     switch (spec.telemetry) {
     case kit::OppTelemetry::Vaw:
         fmt_opp_v(oc.txt[1], ok, pm.vbus_mv);
-        oc.c[1].spot = stale ? kStale : kSpotVolt;
+        oc.c[1].spot = stale ? kDim : kSpotVolt;
         oc.c[1].value = oc.txt[1].view();
         oc.c[1].value_color = ink;
 
         fmt_opp_a(oc.txt[2], ok, pm.current_ma);
-        oc.c[2].spot = stale ? kStale : kSpotAmp;
+        oc.c[2].spot = stale ? kDim : kSpotAmp;
         oc.c[2].value = oc.txt[2].view();
         oc.c[2].value_color = ink;
 
         fmt_opp_w(oc.txt[3], ok, pm.power_mw);
-        oc.c[3].spot = stale ? kStale : kWattFill;
+        oc.c[3].spot = stale ? kDim : kWattFill;
         oc.c[3].value = oc.txt[3].view();
         oc.c[3].value_color = ink;
         break;
@@ -1004,7 +1004,7 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         oc.c[1].tag = "PK ";
         oc.c[1].tag_color = kDim;
         oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = stale ? kStale : kWattFill;
+        oc.c[1].value_color = stale ? kDim : kWattFill;
 
         const bool has_sag = ctx.extremes.has_sag();
         const uint32_t sag_mv = has_sag ? (ctx.extremes.sag_bp() * ctx.extremes.sag_level_mv() + 5000u) / 10000u : 0u;
@@ -1012,7 +1012,7 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         oc.c[2].tag = "SAG ";
         oc.c[2].tag_color = kDim;
         oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = stale ? kStale : kSpotVolt;
+        oc.c[2].value_color = stale ? kDim : kSpotVolt;
 
         if (const auto est = ctx.cable.estimate()) {
             char rbuf[10];
@@ -1024,13 +1024,13 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         oc.c[3].tag = "R ";
         oc.c[3].tag_color = kDim;
         oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = stale ? kStale : kInk2;
+        oc.c[3].value_color = stale ? kDim : kInk2;
         break;
     }
 
     case kit::OppTelemetry::WattCcDp:
         fmt_opp_w(oc.txt[1], ok, pm.power_mw);
-        oc.c[1].spot = stale ? kStale : kWattFill;
+        oc.c[1].spot = stale ? kDim : kWattFill;
         oc.c[1].value = oc.txt[1].view();
         oc.c[1].value_color = ink;
 
@@ -1049,7 +1049,7 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
 
     case kit::OppTelemetry::AmpCcDp:
         fmt_opp_a(oc.txt[1], ok, pm.current_ma);
-        oc.c[1].spot = stale ? kStale : kSpotAmp;
+        oc.c[1].spot = stale ? kDim : kSpotAmp;
         oc.c[1].value = oc.txt[1].view();
         oc.c[1].value_color = ink;
 
