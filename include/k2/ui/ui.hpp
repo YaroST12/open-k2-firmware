@@ -717,6 +717,7 @@ private:
     pd::PresentRead present_;     // present_cable's re-attach and survey
     uint32_t present_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Rd came back
     bool present_asked_ K2_BSS_INIT(false);
+    emkra::Refuse present_why_ K2_BSS_INIT(emkra::Refuse::None);   // the Ra's refusal behind the last Refused (None: not the Ra)
     bool present_noisy_ K2_BSS_INIT(false);
     void present_poll(uint32_t now_ms);
     void present_say(const char *text, uint32_t now_ms);

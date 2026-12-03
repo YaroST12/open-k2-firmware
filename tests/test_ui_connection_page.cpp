@@ -1640,6 +1640,28 @@ static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const cha
     emk_spoof::disarm();
 }
 
+// Refresh with a spoof armed whose present is refused (here the Ra: a contract): the toast names why, the plain Refresh runs.
+static void test_refresh_refused_present_says_why() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 30000;
+    attach_charger(ui, t);
+    g_stub.sink.state = pd::SinkState::Ready;
+    g_stub.caps_this_attach = true;
+    emk_spoof::arm(emrec::builtin_cable(1), {});
+    g_stub.eekeep_user = {ctcable::Kind::Builtin, 1};
+    ui.open_connection(conn::Tab::Source, false, t);
+    settle(ui, t);
+    g_stub.ra_refuse = true;
+    const int req = g_stub.rescan_requests, gaps = g_stub.gap_begins;
+    ui.run_action(Action::PdRescan, t);
+    CHECK_EQ(g_stub.gap_begins, gaps);                   // nothing presented
+    CHECK_EQ(g_stub.rescan_requests, req + 1);           // the plain Refresh
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Spoof not shown: contract");
+    g_stub.ra_refuse = false;
+    g_stub.eekeep_user = {};
+    emk_spoof::disarm();
+}
+
 static void test_present_read() {
     { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "EPR cable read"); }
     { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, true, "Charger kept 3A"); }
@@ -5051,6 +5073,7 @@ int main() {
         CHECK(h140 != h105);
     }
     test_present_read();
+    test_refresh_refused_present_says_why();
     // Cable-limited: the hero is the best SPR offer even when the EPR list (28 V 5 A, out of reach on this cable) is merged in.
     {
         auto lim_hero = [](bool epr_list) {
