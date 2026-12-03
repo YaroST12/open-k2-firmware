@@ -129,6 +129,20 @@ bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint3
     return true;
 }
 
+namespace {
+// The current a 3 A-clamped fixed level at `mv` really had: the card's own highest fixed current when it has one (never above
+// what the tag's power allows at this voltage), else the tag's power alone. A card that says 3 A keeps 3 A: the tag's watts
+// may be a 5 A PPS range's.
+std::uint32_t unclamped_ma(const ListTag& t, const Card& c, std::uint32_t mv) {
+    const std::uint32_t w_ma = t.w ? std::min<std::uint32_t>(5000u, (std::uint32_t(t.w) * 1000000u + mv / 2) / mv) : 0u;
+    if (c.pd_ma == 0) return w_ma;
+    return c.pd_ma > kClampMa && w_ma > kClampMa ? std::min<std::uint32_t>(c.pd_ma, w_ma) : c.pd_ma;
+}
+void set_fixed_ma(std::uint32_t& w, std::uint32_t ma) {
+    if (ma > kClampMa) w = (w & ~0x3FFu) | std::min<std::uint32_t>(ma / 10u, 0x3FFu);
+}
+}  // namespace
+
 void unclamp_v1(ListTag& t, const Card& c) {
     if (!t.clamped) return;
     const unsigned nr = std::min<unsigned>(c.n_ranges, kMaxRanges);
@@ -140,11 +154,7 @@ void unclamp_v1(ListTag& t, const Card& c) {
             const std::uint32_t mv = ((w >> 10) & 0x3FFu) * 50u;
             const std::uint32_t ma = (w & 0x3FFu) * 10u;
             if (mv > 20000u) {
-                if (ma == kClampMa) {
-                    const std::uint32_t w_ma = t.w ? std::min<std::uint32_t>(5000u, (std::uint32_t(t.w) * 1000000u + mv / 2) / mv) : 0u;
-                    const std::uint32_t target = c.pd_ma > kClampMa ? (w_ma > kClampMa ? std::min<std::uint32_t>(c.pd_ma, w_ma) : c.pd_ma) : w_ma;
-                    if (target > kClampMa) t.pdo[i] = (w & ~0x3FFu) | std::min<std::uint32_t>(target / 10u, 0x3FFu);
-                }
+                if (ma == kClampMa) set_fixed_ma(t.pdo[i], unclamped_ma(t, c, mv));
             } else if (mv > top_spr_mv) {
                 top_spr = int(i);
                 top_spr_mv = mv;
@@ -163,12 +173,8 @@ void unclamp_v1(ListTag& t, const Card& c) {
         }
     }
     if (top_spr >= 0 && top_spr_mv > 0) {
-        const std::uint32_t w = t.pdo[unsigned(top_spr)];
-        if ((w & 0x3FFu) * 10u == kClampMa) {
-            const std::uint32_t w_ma = t.w ? std::min<std::uint32_t>(5000u, (std::uint32_t(t.w) * 1000000u + top_spr_mv / 2) / top_spr_mv) : 0u;
-            const std::uint32_t target = c.pd_ma > kClampMa ? (w_ma > kClampMa ? std::min<std::uint32_t>(c.pd_ma, w_ma) : c.pd_ma) : w_ma;
-            if (target > kClampMa) t.pdo[unsigned(top_spr)] = (w & ~0x3FFu) | std::min<std::uint32_t>(target / 10u, 0x3FFu);
-        }
+        std::uint32_t& w = t.pdo[unsigned(top_spr)];
+        if ((w & 0x3FFu) * 10u == kClampMa) set_fixed_ma(w, unclamped_ma(t, c, top_spr_mv));
     }
     t.clamped = false;
 }

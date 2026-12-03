@@ -247,6 +247,19 @@ static void test_v2_raw_and_unclamp_v1() {
     rc::unclamp_v1(v1_old, old_card);
     CHECK_EQ(v1_old.pdo[1], fixed(20000, 3250));
 
+    // The card says its fixed levels top out at 3 A: the 105 W in the tag is the 5 A PPS range's, the 20 V level stays 3 A.
+    rc::ListTag v1_pps = v1_src;
+    v1_pps.w = 105;
+    v1_pps.clamped = true;
+    rc::Card pps_card;
+    pps_card.pd_ma = 3000;
+    pps_card.n_ranges = 1;
+    pps_card.range[0].pos = 3;
+    pps_card.range[0].ma = 5000;
+    rc::unclamp_v1(v1_pps, pps_card);
+    CHECK_EQ(v1_pps.pdo[1], fixed(20000, 3000));
+    CHECK_EQ(v1_pps.pdo[2], pps(3300, 21000, 5000));
+
     // to_source_caps decodes raw PDO words into pd::SourceCaps.
     pd::SourceCaps caps;
     rc::to_source_caps(dec, caps, 2);
