@@ -14,7 +14,7 @@
 namespace k2::runview {
 namespace ct = charger_test;
 namespace {
-int round10(int mv) { return static_cast<int>(round::snap_u32(static_cast<uint32_t>(mv), 10u)); }
+int round10(int mv) { return round::div10_i32(mv) * 10; }   // signed: a window below 0 V must not wrap
 int digits(unsigned v) {
     int n = 1;
     while (v >= 10) { v /= 10; ++n; }

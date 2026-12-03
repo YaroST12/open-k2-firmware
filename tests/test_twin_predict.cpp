@@ -113,6 +113,8 @@ static void test_rule4_pps_first_then_power() {
     const Twin t = twin_of({fx(5000, 3000), fx(9000, 3000), pps(5000, 11000, 3000)});
     // 9 V fixed 27 W vs PPS 11 V 3 A 33 W
     EXPECT(predict(t, caps_of({fx(5000, 3000), fx(9000, 3000), pps(3300, 11000, 3000)}), {}), Kind::Pps, 3, 11000, 3000, Limiter::None, false);   // 33 W, the best the charger has
+    // A best offer that is no whole watt (9 V 2.22 A = 19.98 W) taken in full: nothing limits it (a rounded-up 20 W said "device")
+    EXPECT(predict(twin_of({fx(5000, 3000), fx(9000, 2220)}), caps_of({fx(5000, 3000), fx(9000, 2220)}), {}), Kind::Fixed, 2, 9000, 2220, Limiter::None, false);
     // PPS capped to 9 V by the source: 27 W tie with the 9 V fixed level -> PPS
     EXPECT(predict(t, caps_of({fx(5000, 3000), fx(9000, 3000), pps(3300, 9000, 3000)}), {}), Kind::Pps, 3, 9000, 3000, Limiter::Charger, false);
     // fixed ties inside the fixed kind: 9 V 2 A (18 W) vs 18 V 1 A (18 W): higher voltage

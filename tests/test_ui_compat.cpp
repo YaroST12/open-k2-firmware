@@ -6,7 +6,9 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "fake_lcd.h"
 #include "k2/chargertest/list_tag.hpp"
@@ -35,6 +37,30 @@ Ui &fresh_ui() {
     ui.init(g_t += 1000);
     ui.tick(g_t += 50);
     return ui;
+}
+
+// K2_DUMP=dir: the panel as <dir>/k2_compat_<what>_rot<r>.panel (tools/panel2png.py).
+void dump(const char *what, int rot) {
+    const char *dir = std::getenv("K2_DUMP");
+    if (!dir) return;
+    char path[256];
+    std::snprintf(path, sizeof path, "%s/k2_compat_%s_rot%d.panel", dir, what, rot);
+    if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
+}
+
+void settle(Ui &ui) { for (int i = 0; i < 12; i++) ui.tick(g_t += 20); }
+
+std::vector<uint16_t> panel() { return std::vector<uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
+
+// The view in the four rotations, dumped under `what`.
+void rotations(Ui &ui, const char *what) {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        ui.set_rotation(rot, g_t += 50);
+        settle(ui);
+        dump(what, rot);
+    }
+    ui.set_rotation(0, g_t += 50);
+    settle(ui);
 }
 
 uint16_t save_charger_card(const char *name, uint16_t vid, uint16_t pid, uint16_t pdp_w,
@@ -242,24 +268,35 @@ void test_library_entry_points_and_rotations() {
     CHECK_EQ(cards != nullptr, true);
     for (int i = 0; i < 40 && cards->mode() != CardsPage::Mode::Compat; ++i) press(ui, Button::Plus);
     CHECK_EQ(int(cards->mode()), int(CardsPage::Mode::Compat));
+    rotations(ui, "cards_compat");
+    const std::vector<uint16_t> stop = panel();
     press(ui, Button::Ok);
     CHECK_EQ(ui.menu() == Menu::Compat, true);
     CHECK_EQ(int(ui.compat_page()->source_no()), int(c_no));
     press(ui, Button::Back);  // exits Compat back to Cards
     CHECK_EQ(ui.menu() == Menu::Cards, true);
+    settle(ui);
+    CHECK_EQ(panel() == stop, true);   // Compat took the shared RowList: the stop's row is its own again
     press(ui, Button::Back);  // Compat -> Detail
     press(ui, Button::Back);  // Detail -> List
     press(ui, Button::Back);  // pop Cards
 
-    // 2. EmarkerPage Detail -> act 0 (Compat) -> OK -> Menu::Compat
+    // 2. EmarkerPage Detail -> Actions -> Compat -> OK -> Menu::Compat
     CHECK_EQ(ui.push_menu(Menu::Emarker, g_t += 50), true);
     ui.tick(g_t += 20);
-    press(ui, Button::Ok);  // Detail (act = 0 = Compat)
+    press(ui, Button::Ok);  // Detail
+    rotations(ui, "cable_detail");
+    press(ui, Button::Ok);  // Actions, on Compat
+    rotations(ui, "cable_actions");
+    const std::vector<uint16_t> acts = panel();
     press(ui, Button::Ok);  // opens Compat
     CHECK_EQ(ui.menu() == Menu::Compat, true);
     CHECK_EQ(int(ui.compat_page()->cable_seq()), int(cab_seq));
     press(ui, Button::Back);
     CHECK_EQ(ui.menu() == Menu::Emarker, true);
+    settle(ui);
+    CHECK_EQ(panel() == acts, true);   // the action list again, not Compat's rows
+    press(ui, Button::Back);  // Actions -> Detail
     press(ui, Button::Back);  // Detail -> List
     press(ui, Button::Back);  // pop Emarker
 
@@ -274,22 +311,83 @@ void test_library_entry_points_and_rotations() {
     CHECK_EQ(int(ui.compat_page()->sink_seq()), int(s_seq));
 
     // 4. Portrait + Landscape rendering (all 4 rotations) across Setup, Pick, Result (truncation checked by test_report)
-    for (uint8_t rot = 0; rot < 4; ++rot) {
-        ui.set_rotation(rot, g_t += 50);
-        ui.tick(g_t += 20);
-    }
+    rotations(ui, "setup");
     // Pick Source -> auto-transition to Result -> render in all 4 rotations
     press(ui, Button::Ok);  // Source picker
-    for (uint8_t rot = 0; rot < 4; ++rot) {
-        ui.set_rotation(rot, g_t += 50);
-        ui.tick(g_t += 20);
-    }
+    rotations(ui, "pick");
     press(ui, Button::Ok);  // picks charger -> Result
     CHECK_EQ(int(ui.compat_page()->view()), int(CompatPage::View::Result));
-    for (uint8_t rot = 0; rot < 4; ++rot) {
-        ui.set_rotation(rot, g_t += 50);
-        ui.tick(g_t += 20);
+    rotations(ui, "result");
+    press(ui, Button::Back);  // Setup
+    while (ui.compat_page()->slot() != 1) press(ui, ui.compat_page()->slot() < 1 ? Button::Plus : Button::Minus);
+    press(ui, Button::Ok);    // Cable picker: the three built-ins, then the saved cable
+    rotations(ui, "pick_cable");
+    press(ui, Button::Back);
+    press(ui, Button::Plus);
+    press(ui, Button::Ok);    // Sink picker
+    CHECK_EQ(int(ui.compat_page()->view()), int(CompatPage::View::Pick));
+    rotations(ui, "pick_sink");
+}
+
+// The Result view's worst-case strings, in the four rotations: a PPS pick with two-decimal volts and amps, a 3 A cable capping
+// the 3.25 A offers (the "Cable" tail beside the longest row), and an EPR list with an AVS row.
+// Returns the offers the cable caps or blocks.
+int result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what, int cable = 0) {
+    CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(c_no), g_t += 50), true);
+    settle(ui);
+    auto *cp = ui.compat_page();
+    if (cable) {                                   // a built-in cable other than Plain 3A
+        while (cp->slot() != 1) press(ui, cp->slot() < 1 ? Button::Plus : Button::Minus);
+        press(ui, Button::Ok);
+        for (int i = 0; i < cable; i++) press(ui, Button::Plus);
+        press(ui, Button::Ok);
+        CHECK_EQ(int(cp->cable_builtin()), cable);
     }
+    if (cp->view() == CompatPage::View::Setup) {   // pick the sink
+        while (cp->slot() < 2) press(ui, Button::Plus);
+        press(ui, Button::Ok);
+        for (int i = 0; i < 8 && cp->sink_seq() != s_seq; i++) {
+            press(ui, Button::Ok);
+            if (cp->sink_seq() == s_seq) break;
+            press(ui, Button::Back);
+            while (cp->slot() < 2) press(ui, Button::Plus);
+            press(ui, Button::Ok);
+            for (int k = 0; k <= i; k++) press(ui, Button::Plus);
+        }
+    }
+    CHECK_EQ(int(cp->sink_seq()), int(s_seq));
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    rotations(ui, what);
+    for (int i = 0; i < cp->result().n_rows; i++) {   // every row's note opens in turn
+        press(ui, Button::Plus);
+        settle(ui);
+    }
+    int capped = 0;
+    for (int i = 0; i < cp->result().n_rows; i++) capped += cp->result().rows[i].verdict == compat::PdoVerdict::CableCaps;
+    while (ui.menu_depth() > 0) press(ui, Button::Back);
+    return capped;
+}
+
+void test_result_worst_case_strings() {
+    g_stub = StubState();
+    stub_cards_reset();
+    stub_twin_reset();
+    Ui &ui = fresh_ui();
+    // 65 W PPS charger: 5/9/15 V 3 A, 20 V 3.25 A, PPS 3.3-21 V 3.25 A
+    const uint16_t pps65 = save_charger_card("TOPADRE 65W", 0x1234u, 0x0065u, 65,
+                                             {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x00064145u, 0xC1A42141u});
+    // 140 W EPR charger: 5/9/15 V 3 A, 20 V 5 A, PPS 3.3-21 V 5 A, 28 V 5 A, AVS 15-28 V 140 W
+    const uint16_t epr140 = save_charger_card("Baseus 140W", 0x2B01u, 0x0140u, 140,
+                                              {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x000641F4u, 0xC1A42164u, 0x0008C1F4u, 0xD230968Cu});
+    const uint8_t pps_sink = save_sink_twin("Phone PPS", 0x18D1u, 0x4EE8u, {0x3601912Cu, 0xC0DC212Du});   // 5 V 3 A, PPS 3.3-11 V 2.25 A
+    const uint8_t w65_sink = save_sink_twin("Laptop 65W", 0x17EFu, 0x6090u, {0x3601912Cu, 0x00064145u});
+    // PPS 3.3-20.9 V 4.95 A and 28 V 5 A: the longest pick digits, and offers a 3 A cable caps or blocks
+    const uint8_t big_sink = save_sink_twin("Laptop 140W", 0x17EFu, 0x6091u, {0x3601912Cu, 0x0008C1F4u, 0xC1A22163u});
+    result_of(ui, pps65, pps_sink, "pps_pick");
+    result_of(ui, pps65, w65_sink, "cable_caps");
+    result_of(ui, epr140, w65_sink, "epr_avs");
+    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_3a_cable") > 0, true);    // "Capped by" / "Blocked by" notes open in the walk
+    CHECK_EQ(result_of(ui, epr140, big_sink, "epr_5a_cable", 2), 0);
 }
 
 }  // namespace
@@ -300,5 +398,6 @@ int main() {
     test_direct_to_result_when_all_prefilled();
     test_missing_pd_list_fallback();
     test_library_entry_points_and_rotations();
+    test_result_worst_case_strings();
     return test_report("test_ui_compat");
 }

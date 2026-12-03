@@ -404,7 +404,7 @@ static void test_emarker_opener() {
     ui.on_button(Button::Back, ButtonEvent::Short, 23000);   // back to the cable's card, one level
     CHECK(ui.menu() == Menu::Emarker);
     CHECK_EQ(int(ui.menu_depth()), 2);
-    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Open");
+    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Actions");
     g_stub = old;
 }
 

@@ -2085,20 +2085,25 @@ void bus_nack_recover() {
     bool stepped = false;
     if (i2c::fusb_speed() == i2c::FusbSpeed::Fast) {
         i2c::set_fusb_speed(i2c::FusbSpeed::Slow);
+        g_bus_guard.stepped_down();
         stepped = true;
     }
     i2c::recover(i2c::Bus::Fusb);
+    g_err.bus_recover();   // every recovery counts (the heartbeat's rec=): only the first step-down logs
     if (stepped) K2LOG("[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n");
     std::uint8_t pwr = 0;
-    if (!rd(kPower, pwr)) return;
-    if (pwr != kPwrAll) {
-        K2LOG("[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n", unsigned(pwr));
-        for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
-        apply_rd();
-        if (g_active_cc != 0) write_sw1();
-        clear_irqs();
-    }
+    if (!rd(kPower, pwr) || pwr == kPwrAll) return;   // no POR: a frame waiting in the RX FIFO is whole and acknowledged, it stays
+    K2LOG("[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n", unsigned(pwr));
+    for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
+    apply_rd();
+    if (g_active_cc != 0) write_sw1();
+    clear_irqs();
     flush_rx();
+}
+
+void bus_fast_again() {
+    i2c::set_fusb_speed(i2c::FusbSpeed::Fast);
+    K2LOG("[FUSB302] I2C clean since the NACK burst: fast timing again\n");
 }
 
 void vconn_trip(pd::VconnFault f) {

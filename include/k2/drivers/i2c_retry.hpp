@@ -32,18 +32,33 @@ template <class Attempt, class BusFree>
 // ok() resets the streak. fail(now_ms) increments the streak (capped at kThreshold) and returns true
 // once at least kThreshold consecutive failures have occurred and either no recovery has run yet or
 // kCooldownMs has elapsed since the last one.
+// The way back: after stepped_down() (a recovery took the bus to the slow timing) ok() returns true once kCleanOks good polls
+// in a row have passed, and the caller tries the fast timing again; at most kMaxRestores times, then the bus stays slow.
 struct NackGuard {
     static constexpr std::uint8_t kThreshold = 6;
     static constexpr std::uint32_t kCooldownMs = 100;
+    static constexpr std::uint16_t kCleanOks = 2000;   // about 2 s of the 1 ms poll
+    static constexpr std::uint8_t kMaxRestores = 3;
 
     std::uint8_t streak = 0;
     bool recovered = false;
+    bool stepped = false;
+    std::uint8_t restores = 0;
+    std::uint16_t clean = 0;
     std::uint32_t last_recover_ms = 0;
 
-    void ok() { streak = 0; }
+    bool ok() {
+        streak = 0;
+        if (!stepped || ++clean < kCleanOks) return false;
+        stepped = false;
+        restores++;
+        return true;
+    }
+    void stepped_down() { stepped = restores < kMaxRestores; clean = 0; }
     void reset() { *this = {}; }
 
     bool fail(std::uint32_t now_ms) {
+        clean = 0;
         if (streak < kThreshold) streak++;
         if (streak < kThreshold) return false;
         if (recovered && std::uint32_t(now_ms - last_recover_ms) < kCooldownMs) return false;

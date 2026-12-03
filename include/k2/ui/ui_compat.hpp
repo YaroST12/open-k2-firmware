@@ -49,7 +49,8 @@ public:
 
 private:
     static constexpr std::size_t kMaxPickIds = 100;
-    static constexpr std::size_t kNameBytes = 24;
+    static constexpr std::size_t kNameBytes = emlib::kNameMax + 1;   // a saved cable's or twin's whole name
+    static constexpr std::size_t kTitleBytes = 32;                 // a card's title (cards_title_text)
 
     void prefill();
     void load_source_meta();
@@ -89,7 +90,7 @@ private:
     std::uint16_t cab_ma_ = 3000;
     std::uint16_t sink_w_ = 0;
 
-    char src_name_[kNameBytes]{};
+    char src_name_[kTitleBytes]{};
     char cab_name_[kNameBytes]{};
     char sink_name_[kNameBytes]{};
 
@@ -101,7 +102,7 @@ private:
     // Picker IDs and Result rows are mutually exclusive views, so they share one union along with their row_fn backing buffers.
     struct PickData {
         std::uint16_t ids[kMaxPickIds]{};
-        char text[28]{};
+        char text[kTitleBytes]{};
         char tail[8]{};
     };
     struct ResData {

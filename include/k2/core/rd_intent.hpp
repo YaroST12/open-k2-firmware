@@ -133,20 +133,20 @@ constexpr Verdict judge(const Watch& w) {
 inline constexpr std::uint32_t kClaimMarginW = 10;
 inline constexpr std::uint16_t kCableCeilingMa = 3000;
 
-constexpr std::uint32_t pdo_power_w(const pd::Pdo& p) {
-    return p.max_mw ? round::mw_to_w(p.max_mw) : round::mv_ma_to_w(p.max_mv, p.max_ma);
-}
-// The best whole-watt power any listed PDO offers (0 for no list).
-constexpr std::uint32_t best_power_w(const pd::SourceCaps& caps) {
+// The best power any listed PDO offers, top voltage x current in mW for every kind, as before 006ecd2e (0 for no list).
+// Comparisons against a contract's mW use this one: a rounded watt would call 19.98 W taken in full "less than the offer".
+constexpr std::uint32_t best_power_mw(const pd::SourceCaps& caps) {
     std::uint32_t best = 0;
     for (std::size_t i = 0; i < caps.pdos.size() && i < caps.num_pdos; ++i) {
         const pd::Pdo& p = caps.pdos[i];
         if (p.type == pd::PdoType::Unknown) continue;
-        const std::uint32_t w = pdo_power_w(p);
-        if (w > best) best = w;
+        const std::uint32_t mw = math::mw_of(p.max_mv, p.max_ma);
+        if (mw > best) best = mw;
     }
     return best;
 }
+// The same in whole watts, rounded as every shown wattage is.
+constexpr std::uint32_t best_power_w(const pd::SourceCaps& caps) { return round::mw_to_w(best_power_mw(caps)); }
 // True when any listed PDO offers more than the 3 A cable ceiling (the source's own limit is higher: nothing is held down).
 constexpr bool offers_above_ceiling(const pd::SourceCaps& caps) {
     for (std::size_t i = 0; i < caps.pdos.size() && i < caps.num_pdos; ++i)

@@ -1154,7 +1154,7 @@ public:
     Strip labels() const override;
     void invalidate() override;
     void leave() override;
-    ListState list_state() const { return menu_.view == EmView::List && n_seqs_ > 0 ? ctx_.rows.state() : ListState{}; }
+    ListState list_state() const { return (menu_.view == EmView::List || menu_.view == EmView::Actions) && n_seqs_ > 0 ? ctx_.rows.state() : ListState{}; }
 private:
     static constexpr int kNameSlots = 7;   // names cached for the visible window (7 rows at most): index % 7
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);

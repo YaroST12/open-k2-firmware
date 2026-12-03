@@ -74,6 +74,7 @@ static void test_window_line_words() {
     CHECK_STR(line(7240, {7140, 7340}, true).c_str(), "-0.10|7.24|+0.10");
     CHECK_STR(line(10000, {4250, 12100, false}, false).c_str(), "4.25||12.10");   // VOOC: a range, no set
     CHECK_STR(line(9000, {0, -1}, false).c_str(), "||");                           // no window: nothing
+    CHECK_STR(line(100, {-300, -14}, false).c_str(), "0.00|0.10|-0.01");            // a bound under 0 V rounds as a signed value
     CHECK_STR(line(3300, {3140, 21000}, true).c_str(), "-0.16|3.30|+17.70");       // a PPS row asked down keeps the ceiling
     CHECK_EQ(text_cells(line(3300, {3140, 21000}, true)) <= size_t(runlay::kBoundCells * 2 + runlay::kSetCells + 2), true);
     for (const auto *s : {"+17.70", "47.50"}) CHECK_EQ(text_cells(s) <= size_t(runlay::kBoundCells), true);

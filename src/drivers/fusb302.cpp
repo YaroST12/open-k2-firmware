@@ -329,11 +329,7 @@ K2_HOT bool wr(Reg r, std::uint8_t v) {
     return ok;
 }
 i2c::retry::NackGuard g_bus_guard;
-K2_HOT bool rd(Reg r, std::uint8_t& v) {
-    const bool ok = i2c::read_reg(Bus::Fusb, kAddr, r, v);
-    if (ok) g_bus_guard.ok();
-    return ok;
-}
+K2_HOT bool rd(Reg r, std::uint8_t& v) { return i2c::read_reg(Bus::Fusb, kAddr, r, v); }
 // The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
 // bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
 K2_HOT bool vconn_switch_on() { return (g_sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
@@ -1442,8 +1438,10 @@ K2_HOT void service() {
             std::array<std::uint8_t, 3> pre;  // token, PD header
             std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
             const Rx rx = held ? Rx::Ok : rx_take(pre, body);
-            if (rx == Rx::Empty) break;
             if (rx == Rx::Fail) { rx_failed = true; break; }
+            // The streak is the RX look's own (STATUS1, then the FIFO): a good read of another register does not end it.
+            if (!held && g_bus_guard.ok()) bus_fast_again();
+            if (rx == Rx::Empty) break;
             g_rx_nonempty = true;
             g_last_rx_ms = systick::millis();
             if (rx == Rx::Wait) { deferred = true; break; }

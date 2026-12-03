@@ -281,7 +281,7 @@ inline Outcome predict(const Twin& t, const pd::SourceCaps& caps, const Facts& f
     const bool met = best.observed ? best.lim_ma >= best.need_ma : out.mw >= out.want_mw;
     if (best.observed && (met || out.want_mw == 0)) out.want_mw = detail::mw_of(best.mv, best.need_ma);   // what it asked for
     if (met) {
-        out.limiter = rdintent::best_power_w(caps) * 1000u > out.mw ? Limiter::Device : Limiter::None;
+        out.limiter = rdintent::best_power_mw(caps) > out.mw ? Limiter::Device : Limiter::None;
     } else {
         out.limiter = best.cable_clip || rdintent::offer_held_by_cable(caps, f.claim_w) ? Limiter::Cable : Limiter::Charger;
     }

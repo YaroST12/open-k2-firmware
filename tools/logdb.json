@@ -869,6 +869,8 @@
   "872": "[UI] fc release %s vbus=%d\n",
   "873": "[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n",
   "874": "[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n",
-  "875": "[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n"
+  "875": "[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n",
+  "876": "[FUSB] bus=%s nack=%u nackfail=%u stretch=%u coll=%u alert=%u rxfull=%u retryfail=%u txto=%u ocp=%u temp=%u rec=%u\n",
+  "877": "[FUSB302] I2C clean since the NACK burst: fast timing again\n"
  }
 }

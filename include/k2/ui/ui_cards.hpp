@@ -191,6 +191,9 @@ private:
     uint16_t grid_no_ = 0;          // the card mi_, notes_ and grid_data_ were built from: load_cur reads only when the selection moves
     uint32_t cache_gen_ = 0;        // hw::generation() the caches were filled at
     bool spec_only();               // the open card has a section and no test: Detail has nothing to show
+    // The Compat stop between the last row and Delete: only where Compat can open (Device twins built, a menu level left; a card
+    // opened from PD Spec > Last result is already the third menu).
+    bool compat_stop() const;
     void drop_caches();
     void check_gen();
 };

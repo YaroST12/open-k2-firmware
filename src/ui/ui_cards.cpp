@@ -837,12 +837,8 @@ bool CardsPage::on_event(Event e) {
         }
         if (e.button == Button::Plus && row_ >= int(specsec::kToolCells) - 1) {   // down past the last check: Compat (then Delete)
             back_mode_ = Mode::Spec;
-#if K2_TWIN
-            mode_ = Mode::Compat;
-#else
-            mode_ = Mode::Delete;
+            mode_ = compat_stop() ? Mode::Compat : Mode::Delete;
             confirm_until_ = 0;
-#endif
             painted_ = false;
             return true;
         }
@@ -874,12 +870,8 @@ bool CardsPage::on_event(Event e) {
                 row_ = 0;
             } else {
                 back_mode_ = Mode::Detail;
-#if K2_TWIN
-                mode_ = Mode::Compat;
-#else
-                mode_ = Mode::Delete;
+                mode_ = compat_stop() ? Mode::Compat : Mode::Delete;
                 confirm_until_ = 0;
-#endif
             }
             painted_ = false;
             return true;
@@ -940,12 +932,10 @@ bool CardsPage::on_event(Event e) {
             return true;
         }
         if (armed) return true;   // any other key only disarms
-        if (e.button == Button::Minus) {
-#if K2_TWIN
+        if (e.button == Button::Minus && compat_stop()) {
             mode_ = Mode::Compat;
             painted_ = false;
             return true;
-#endif
         }
         if (e.button == Button::Back || e.button == Button::Minus) {
             if (n_ > 0) load_cur();
@@ -1016,6 +1006,7 @@ void CardsPage::update(uint32_t now_ms) {
     // the card's grid repaints the rows whose focus or place changed.
     if (mode_ == Mode::List) { if (n_ > 0) paint_list(false); }
     else if (mode_ == Mode::Detail || mode_ == Mode::Spec) paint_grid();
+    else if (mode_ == Mode::Compat) paint_compat(false);
     painted_ = !(ctx_.budget && ctx_.budget->more);
 }
 
@@ -1351,6 +1342,9 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     return sel.range ? cards_range_toast(cd, sel.idx, s) : cards_group_toast(cd, sel.idx, s);
 }
 
+bool CardsPage::compat_stop() const { return K2_TWIN && ctx_.ui->menu_room(); }
+
+// The stop past the card's last row: the card's head, then one drill-in row (OK opens Compat with this card as the source).
 void CardsPage::paint_compat(bool full) {
     const Surface &c = ctx_.content;
     if (full) {
@@ -1360,9 +1354,12 @@ void CardsPage::paint_compat(bool full) {
         StrBuf<32> id;
         cards_id_text(cur_, id);
         paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
-        action_.init(c, kDY + 8, 64);
+        ctx_.rows.init(c, kDY, [](void *, int, bool, kit::RowSpec &out) { out.text = K2_PSV("Compat"); out.chevron = true; }, nullptr);
+        ctx_.rows.invalidate();
     }
-    action_.draw_idle(K2_PSV("COMPAT"), K2_PSV("check with cable + sink"), ctx_.budget);
+    ctx_.rows.set_count(1);
+    ctx_.rows.select(0);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
 }
 
 // The page past the card's last row: the card's head, then the one thing OK can do here (the kit ActionCell).

@@ -42,6 +42,8 @@ inline constexpr const char* kPath = "/prefs.cfg";   // k2-plain: littlefs path
 inline constexpr std::array<std::uint8_t, 4> kMagic{'K', '2', 'U', 'P'};
 
 inline constexpr std::array<std::uint8_t, 3> kDefaultHomeBoxes{1, 2, 0};   // Pd, Energy, Rotating
+// Byte 8 bit 5: long_back is numbered by today's nine-page ring. A file without it is from the ten-page ring (Battery at 7).
+inline constexpr std::uint8_t kRing9 = 0x20;
 
 struct Prefs {
     bool qc_after_pd = false;   // obsolete: the charger test always runs the legacy units (no option row any more); kept so stored prefs files stay valid
@@ -79,7 +81,7 @@ constexpr std::array<std::uint8_t, 8> encode(Prefs p) {
 // The record with optional bytes 8 (long_back + sweep_depth) and 9..10 (home_boxes); record_len says how much is written.
 constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
     const auto r = encode(p);
-    const std::uint8_t lb = p.long_back < ring::kCount ? p.long_back : std::uint8_t{0};
+    const std::uint8_t lb = p.long_back != 0 && p.long_back < ring::kCount ? static_cast<std::uint8_t>(p.long_back | kRing9) : std::uint8_t{0};
     const std::uint8_t b0 = p.home_boxes[0] < 10 ? p.home_boxes[0] : kDefaultHomeBoxes[0];
     const std::uint8_t b1 = p.home_boxes[1] < 10 ? p.home_boxes[1] : kDefaultHomeBoxes[1];
     const std::uint8_t b2 = p.home_boxes[2] < 10 ? p.home_boxes[2] : kDefaultHomeBoxes[2];
@@ -90,6 +92,14 @@ constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
 constexpr std::size_t record_len(Prefs p) {
     if (p.home_boxes != kDefaultHomeBoxes) return 11;
     return encode_ext(p)[8] != 0 ? 9 : 8;
+}
+
+// Byte 8's long-Back target as today's ring::Pos. Unflagged values count the ten-page ring: 7 was Battery (now inside Tools),
+// 8 Log, 9 K2.
+constexpr std::uint8_t long_back_of(std::uint8_t b8) {
+    const unsigned v = b8 & 0x1Fu;
+    if (b8 & kRing9) return static_cast<std::uint8_t>(v < ring::kCount ? v : 0);
+    return static_cast<std::uint8_t>(v < 7 ? v : v <= 9 ? v - 1 : 0);
 }
 
 // 8 bytes (base record), 9 (with ring target / sweep depth), or 11 (with home boxes); any other length is no record.
@@ -107,7 +117,7 @@ constexpr Prefs decode(std::span<const std::uint8_t> r) {
     return {(r[4] & 1) != 0, (r[4] & 2) == 0, sm, (r[7] & 4) != 0, static_cast<std::uint8_t>(r[7] & 3), (r[7] & 8) != 0, (r[7] & 16) != 0,
             static_cast<std::uint8_t>(((r[7] >> 5) & 3) == 3 ? 0 : (r[7] >> 5) & 3),
             static_cast<std::uint8_t>((r[6] >> 6) == 3 ? 0 : r[6] >> 6),
-            static_cast<std::uint8_t>(r.size() >= 9 && (r[8] & 0x3Fu) < ring::kCount ? r[8] & 0x3Fu : 0), (r[7] & 128) != 0,
+            static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0,
             static_cast<std::uint8_t>(r.size() >= 9 ? ((r[8] >> 6) + 1u) & 3u : 1u), hb};
 }
 

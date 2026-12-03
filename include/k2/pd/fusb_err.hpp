@@ -38,6 +38,7 @@ struct Counters {
     std::uint16_t tx_timeout = 0;   // transmit() ended with neither TXSENT nor RETRYFAIL (nor a GoodCRC in the RX FIFO)
     std::uint8_t vconn_ocp = 0;     // VCONN trips, by cause (saturating)
     std::uint8_t vconn_ovrtemp = 0;
+    std::uint8_t bus_recover = 0;   // I2C bus recoveries after a NACK streak (saturating)
 };
 
 constexpr void bump(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
@@ -57,6 +58,7 @@ struct Tracker {
         rx_full_prev = full;
     }
     constexpr void tx_timeout() { bump(n.tx_timeout); }
+    constexpr void bus_recover() { bump(n.bus_recover); }
     constexpr void trip(VconnFault f) {
         if (f == VconnFault::Ocp) bump(n.vconn_ocp);
         else if (f == VconnFault::OverTemp) bump(n.vconn_ovrtemp);

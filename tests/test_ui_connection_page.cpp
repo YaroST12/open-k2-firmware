@@ -4023,7 +4023,8 @@ static void test_sink_slice_goes_stale_when_the_sink_leaves() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
-// The Charger slice's revision chip uses pd_version::derive() (PD3.0 for plain rev-2, PD3.1 for EPR, PD3.2 for SPR AVS, PD3.3 for RMDO 3.3).
+// The Charger slice's revision chip: a bare rev-2 header proves no minor, so it reads the wire name the other views use (PD3.x);
+// an offer or a Revision message that proves more names it (PD3.1 for EPR, PD3.2 for SPR AVS, PD3.3 for RMDO 3.3).
 static void test_charger_slice_revision_chip_names_the_wire_revision() {
     Ui &ui = fresh_ui();
     uint32_t t = 90000;
@@ -4044,8 +4045,21 @@ static void test_charger_slice_revision_chip_names_the_wire_revision() {
         kit::draw_chip(s, 60, 102, txt, ground, kDim, 0, ground);
         return count_px(100, 120, 0, LCD_WIDTH, kDim);
     };
-    CHECK_EQ(ink0, ref_ink("PD3.0"));
-    CHECK(ref_ink("PD3.0") != ref_ink("PD3.1"));
+    CHECK_EQ(ink0, ref_ink(pd::wire_revision_name(2)));
+    CHECK(ref_ink("PD3.x") != ref_ink("PD3.1"));   // full-ink counts of x and 0 tie in dim text; 1 differs
+    // The shape tells x from 0 where the count cannot: the ink's moment about its own top-left corner.
+    auto moment = [&](int y0, int y1, int xa, int xb) {
+        int mx = xb, my = y1; long m = 0;
+        for (int y = y0; y < y1; y++) for (int x = xa; x < xb; x++) if (g_panel[y * LCD_WIDTH + x] == kDim) { mx = x < mx ? x : mx; my = y < my ? y : my; }
+        for (int y = y0; y < y1; y++) for (int x = xa; x < xb; x++) if (g_panel[y * LCD_WIDTH + x] == kDim) m += long(x - mx + 1) * (y - my + 1);
+        return m;
+    };
+    settle(ui, t += 100);
+    const long chip_m = moment(2 + 4, 2 + 18, x0 + 60, x1);
+    (void)ref_ink("PD3.x");
+    CHECK_EQ(chip_m, moment(100, 120, 0, LCD_WIDTH));
+    (void)ref_ink("PD3.0");
+    CHECK(chip_m != moment(100, 120, 0, LCD_WIDTH));
 
     // Adding an SPR AVS APDO derives PD3.2.
     g_stub.caps.pdos[g_stub.caps.num_pdos++] = {pd::PdoType::Avs, 0xE00190C8u, 9000, 20000, 2000, 40000};

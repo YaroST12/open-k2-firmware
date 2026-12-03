@@ -2085,7 +2085,11 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
             else in.epr = true;
         }
     }
-    return pd_version::label(pd_version::derive(in));
+    const pd_version::Version v = pd_version::derive(in);
+    if (v.basis != pd_version::Basis::Header3) return pd_version::label(v);
+    pd_version::Text t;   // a bare rev-2 header proves no minor: the wire name ("PD3.x"), as the other views
+    for (const char *s = pd::wire_revision_name(2); *s; s++) t.s[t.len++] = *s;
+    return t;
 }
 
 [[gnu::noinline]] bool stack_charger(Stack &s, const TabData &d, const conn::Facts &f) {

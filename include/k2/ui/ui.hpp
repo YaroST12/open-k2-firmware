@@ -263,6 +263,7 @@ public:
     bool push_menu(Menu m, uint32_t now_ms);
     bool pop_menu(uint32_t now_ms);
     unsigned menu_depth() const { return depth_; }
+    bool menu_room() const { return depth_ < kMaxMenuDepth; }   // push_menu has a level left (it refuses with "depth" otherwise)
     const char *notice() const { return notice_; }   // the refusal note on the notice strip, or null
     // Share action (long OK on the cable, the source caps, a report card, the charger test results): the opener builds its
     // record into share_buffer() (k2/ui/qrshare_records.hpp), then open_share() names it and pushes the share view. False

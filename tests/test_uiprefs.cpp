@@ -221,7 +221,7 @@ void test_long_back_byte() {
     CHECK_EQ(uiprefs::record_len(Prefs{}), 8u);                       // Home adds nothing to the file
     CHECK_EQ(uiprefs::record_len(Prefs{.long_back = 5}), 9u);
     const auto r = uiprefs::encode_ext(Prefs{.qc_after_pd = true, .long_back = 5});
-    const std::array<std::uint8_t, 9> want{'K', '2', 'U', 'P', 1, 0xFE, 0, 0, 5};
+    const std::array<std::uint8_t, 9> want{'K', '2', 'U', 'P', 1, 0xFE, 0, 0, uiprefs::kRing9 | 5};   // flagged: nine-page numbering
     CHECK_EQ(std::equal(want.begin(), want.end(), r.begin()), 1);
     CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(r.data(), 9)).long_back, 5);
     CHECK_EQ(uiprefs::decode(r).long_back, 5);
@@ -234,7 +234,7 @@ void test_long_back_byte() {
     const std::array<std::uint8_t, 8> old{'K', '2', 'U', 'P', 1, 0xFE, 0, 0};
     CHECK_EQ(uiprefs::decode(old).long_back, 0);
     // a value past the last ring position reads as Home; every real position survives
-    std::array<std::uint8_t, 9> odd = want; odd[8] = ring::kCount;
+    std::array<std::uint8_t, 9> odd = want; odd[8] = uiprefs::kRing9 | ring::kCount;
     CHECK_EQ(uiprefs::decode(odd).long_back, 0);
     odd[8] = 0x3F;   // the top two bits are the sweep depth now
     CHECK_EQ(uiprefs::decode(odd).long_back, 0);
@@ -267,6 +267,18 @@ void test_sweep_depth_bits() {
     const std::array<std::uint8_t, 9> backed{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, 5};   // an older 9-byte file: Long Back 5
     CHECK_EQ(uiprefs::decode(backed).sweep_depth, 1);
     CHECK_EQ(uiprefs::decode(backed).long_back, 5);
+    // A file from the ten-page ring (Battery at 7) carries no kRing9 flag: Battery moved into Tools, Log and K2 step down one.
+    const auto old_lb = [](std::uint8_t v) { return int(uiprefs::decode(std::array<std::uint8_t, 9>{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, v}).long_back); };
+    CHECK_EQ(old_lb(6), int(ring::Pos::Tools));
+    CHECK_EQ(old_lb(7), int(ring::Pos::Tools));
+    CHECK_EQ(old_lb(8), int(ring::Pos::Log));
+    CHECK_EQ(old_lb(9), int(ring::Pos::K2));
+    CHECK_EQ(old_lb(10), 0);
+    CHECK_EQ(old_lb(static_cast<std::uint8_t>(9 | (2 << 6))), int(ring::Pos::K2));   // the sweep bits do not disturb it
+    Prefs k2{};
+    k2.long_back = static_cast<std::uint8_t>(ring::Pos::K2);
+    CHECK_EQ(uiprefs::encode_ext(k2)[8], uiprefs::kRing9 | 8);                        // today's numbering is flagged
+    CHECK_EQ(int(uiprefs::decode(uiprefs::encode_ext(k2)).long_back), int(ring::Pos::K2));
     for (std::uint8_t d = 0; d < 4; d++) {                              // Step100, Step200, Phone, Step20
         for (std::uint8_t lb : {std::uint8_t{0}, std::uint8_t{ring::kCount - 1}}) {
             Prefs in{};
