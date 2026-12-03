@@ -763,15 +763,22 @@ draw their own.
 | Link Stack rows | 5.17 (the same box) |
 | Home protocol row, Graphs info row | the badge replaces the tag (`PD` + `CC1`); on Home it is two compositor items |
 | Twin detail facts | a fact that starts with a kind word (`PPS 5-20V 3A`) |
+| Link Charger / Sink sheet | the key column: `PD` (SPR fixed), `EPR`, `PPS`, `AVS`; grey on a `none` row or a stale sheet |
+| Charger head chips | `Ident::Offer`: the `EPR` / `PPS` / `AVS` capability chips, filled in the kind colour, grey when stale. The sink head and the cable chips stay outline |
+| Charger results best line | the kind word's cells are left blank and the badge sits on them at the line's native advance (`PD3.2 [PPS] 21V 5A`); a `PD` takes a third cell while the line has one to spare |
 
 Compat Result rows (2026-12-03): marker + badge + value in font 16, no tail word. The marker is the verdict (check =
 pick, white bar = usable, amber = the cable caps or blocks it, dim dash = unused, with a grey badge); the focused row's note
-says it in words, no values: `Sink picks this`, `Usable`, `Cable caps it at 3A`, `Not used by the sink`. The Pick
+says it in words: `Sink picks this`, `Usable`, `Cable caps it at 3A`, `Cable blocks it above 20V`, `Not used by the sink`. The Pick
 line is badge + volts + amps in unit colours and never repeats the watts the band shows.
 
-Still text (not decided): the Charger sheet's tag column (`SPR`), PD Limit's `Fixed` / `SPR AVS`, PD Spec's `Fixed`,
-PD Trigger's `VAR` / `BAT` rows, the Running step chip and column, Review lines that name two kinds
-(`PD 20V5A PPS 21V`), sentences and toasts.
+The word maps the same way on the web: SPR fixed = `PD`, EPR fixed = `EPR`, `PPS`, AVS (SPR or EPR) = `AVS`. PD
+Limit's rows are labelled `PD` / `PPS` / `AVS`.
+
+Stays text (user, 2026-12-03): the PD revision (`PD3.2`), notes, toasts, footers, box titles, tool names, `Var` / `Bat`
+rows, the sheet's `Used` row value, the Running step chip and column, Review lines that name two kinds
+(`PD 20V5A PPS 21V`), PD Spec's `Fixed` group (shared with the report). Cable badges and the `EPR: yes/no` capability row are
+not offer kinds.
 
 ## 6 Copy
 
