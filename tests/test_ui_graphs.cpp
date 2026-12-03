@@ -248,8 +248,42 @@ static void render_scenarios() {
     }
 }
 
+// The info row's fast-charge tag is the blue FC badge (2026-12-04): QC3 and an inline SVOOC session, every rotation; the value
+// follows it and the incremental frame equals a full repaint.
+static void test_info_row_fc_badge() {
+    const pd::diag::Report healthy = diag_fixture::report("tests/fixtures/bbdiag/legion_inline.raw");   // "Fine": a short word
+    for (int c = 0; c < 2; c++)
+        for (uint8_t rot = 0; rot < 4; rot++) {
+            fixture();
+            g_stub.contract = {};   // caps heard, no contract: the D+/D- verdict names the row; a short diagnosis word leaves it room
+            set_pm(9000, 2000);
+            g_stub.diag_report = healthy;
+            g_stub.diag_state = 1;
+            if (c == 0) g_stub.fc = fastcharge::Protocol::Qc3;
+            else { g_stub.fc = fastcharge::Protocol::UsbData; g_stub.vooc.seen = true; g_stub.vooc.r82 = 0x6B; }
+            Ui &ui = fresh_ui();
+            ui.init(0);
+            uint32_t t = 1000;
+            ui.set_rotation(rot, t);
+            ui.goto_page(static_cast<uint8_t>(Page::Graphs), t);
+            step(ui, t, 12);
+            settle(ui, t);
+            int blue = 0;
+            for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++) blue += g_panel[i] == kit::kKindFill[int(kit::OfferKind::Fc)];
+            CHECK_EQ(blue > kit::kBadgeW * kit::kBadgeH / 2, true);
+            char nm[40];
+            std::snprintf(nm, sizeof nm, "graphs_fc_%s_r%u", c ? "svooc" : "qc3", unsigned(rot));
+            dump(nm);
+            CHECK_EQ(diff_vs_full(ui, t), 0u);
+            g_stub.vooc = {};
+            g_stub.diag_report = {};
+            g_stub.diag_state = 0;
+        }
+}
+
 int main() {
     test_diff_equals_full_repaint();
+    test_info_row_fc_badge();
     test_paint_cost();
     render_scenarios();
     return test_report("test_ui_graphs");

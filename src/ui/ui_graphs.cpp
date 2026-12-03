@@ -214,6 +214,8 @@ bool GraphsPage::paint_info(const Shown &s, bool digits) {
                 bw = kit::fc_badge_word(v.substr(0, sp));
                 if (!bw.empty()) { k = kit::OfferKind::Fc; v.remove_prefix(std::min(sp + 1, v.size())); }
             }
+            // a 3..7-cell word and its space are never narrower than its badge and gap (the PD kinds' 2-cell "PD" as before)
+            static_assert(kit::kind_badge_w(3) + kit::kBadgeGap <= 4 * int(kSmallAdvPx) && kit::kind_badge_w(7) + kit::kBadgeGap <= 8 * int(kSmallAdvPx));
             if (k != kit::OfferKind::None) {   // the kind word is the kit badge, in its hole (never wider than the word and its space)
                 gfx_fill(S, px, top, text_px(s.proto.view()), static_cast<int16_t>(kSmall.height), kBg);
                 kit::draw_kind_badge(S, px, static_cast<int16_t>(top + (kSmall.height - kit::kBadgeH) / 2), k, s.mode == hm::Mode::Stale, kBg, bw);

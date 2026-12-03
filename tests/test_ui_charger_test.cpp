@@ -3027,6 +3027,12 @@ static void test_ufcs_results_and_detail_show_the_mode_current() {
         }
         CHECK_EQ(with_watts >= 3, true);
         dump_panel("ufcs_cuktech_results");
+        {   // the best line's UFCS word wears the blue FC badge, 4 cells wide (kind_badge_w(4))
+            int blue = 0;
+            for (int y = k2::runlay::kResBestY; y < k2::runlay::kResBestY + kSmall.height; ++y)
+                for (int x = kOx; x < kOx + 208; ++x) blue += g_panel[y * LCD_WIDTH + x] == kit::kKindFill[int(kit::OfferKind::Fc)];
+            CHECK_EQ(blue > kit::kBadgeW * kit::kBadgeH / 2 && blue <= kit::kind_badge_w(4) * kit::kBadgeH, true);
+        }
         check_ufcs_toast(ui, t, "cuktech");   // the 5 V baseline is judged in the last mode that reaches 5 V
     }
     { // FH22-like: one 5.5-11 V mode at 4 A (44 W)

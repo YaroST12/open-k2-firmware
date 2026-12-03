@@ -175,6 +175,8 @@ uint32_t hidden_unit_bit(ct::Unit u) {
     return u == ct::Unit::Fcp ? ct::bit(A::Fcp) : u == ct::Unit::Scp ? ct::bit(A::Scp) : u == ct::Unit::Afc ? ct::bit(A::Afc) : 0;
 }
 constexpr int kBestChars = 25;   // the Results best line: 16 px (8 px cells) in the 200 px beside the page margins
+// An FC word of 3+ cells is never narrower than its badge (the worst, SVOOC65: 7 cells 56 px, badge 46 px); a 2-cell word takes a spare cell.
+static_assert(kit::kind_badge_w(3) <= 3 * int(kSmallAdvPx) && kit::kind_badge_w(7) <= 7 * int(kSmallAdvPx) && kit::kind_badge_w(2) <= 3 * int(kSmallAdvPx));
 using result_layout::kGridMetrics;
 static_assert((kFamilies[0] | kFamilies[1] | kFamilies[2] | kFamilies[3] | kFamilies[4] | kFamilies[5]) == ct::kDefaultAlgorithms);
 static_assert(kPresetMasks[3] != 0 && (kPresetMasks[3] & ct::kDefaultAlgorithms) == kPresetMasks[3]);

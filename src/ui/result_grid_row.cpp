@@ -37,7 +37,8 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         put_clip(buf.lbl, strpack::unpack(result_layout::row_label(args.layout, r_idx), dec));
         out.label = buf.lbl;
         out.label_kind = static_cast<uint8_t>(kit::kind_of_word(out.label));
-        if (row.kind == result_layout::CompactKind::Probe) {   // the Xiaomi row: the blue MI badge
+        static_assert(kit::kind_badge_w(2) <= kit::kResultLabelW - 6, "the MI badge fits the label strip");
+        if (row.kind == result_layout::CompactKind::Probe && !args.kind_in_cell) {   // the Xiaomi row: the blue MI badge (Running's chip keeps the word)
             put_clip(buf.lbl, "MI");
             out.label = buf.lbl;
             out.label_kind = static_cast<uint8_t>(kit::OfferKind::Fc);
