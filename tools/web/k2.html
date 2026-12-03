@@ -294,9 +294,19 @@
 .k-det > summary { display: flex; align-items: center; height: 32px; padding: 0 12px; border-top: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim);
                    letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-det[open] > :not(summary) { margin: 0 12px 10px; }
-#c-pd-det .k-det { border: 0; padding: 0; }
-#c-pd-det .k-det[open] > :not(summary) { margin: 0; }
-@container (max-width: 699px) { #c-pd-det .k-kv-row { font-size: 13px; } }
+[data-page="charger"] > .k-sec:not(.k-span) { align-self: stretch; }
+#c-pd .k-its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#c-pd .k-it:nth-child(odd) { border-right: 1px solid var(--k-rule); }
+#c-pd-det .k-det, #c-pd-fake .k-det { border: 0; padding: 0; }
+#c-pd-det .k-det > summary, #c-pd-fake .k-det > summary { border-top: 0; }
+#c-pd-det .k-det[open] > :not(summary), #c-pd-fake .k-det[open] > :not(summary) { margin: 0; border-top: 1px solid var(--k-rule); }
+#rd-offers { padding: 10px 12px 12px; }
+@container (max-width: 699px) {
+  #c-pd .k-its { grid-template-columns: minmax(0, 1fr); }
+  #c-pd .k-it:nth-child(odd) { border-right: 0; }
+  #c-pd-det .k-kv-row { font-size: 13px; }
+  #rd-offers { padding: 6px 8px 8px; }
+}
 .k-stk { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .k-sec { display: flex; flex-direction: column; min-width: 0; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; overflow: hidden; }
 .k-sec > .k-shd, .k-stk > .k-shd { padding: 0 12px; height: 30px; align-items: center; }
@@ -733,13 +743,15 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </div>
 
   <div class="k-body k-g2" data-page="charger" aria-label="Charger">
-    <div class="k-stk"><div id="chg-info"></div>
-      <section class="k-sec" id="c-pd" aria-label="Offers"><div id="chg-offers"></div></section>
-    </div>
-    <div class="k-stk"><div id="chg-acts"></div>
-      <section class="k-sec" id="c-pd-det" aria-label="Offer details">
-        <details class="k-det" open><summary>Offer details: flags, raw words, caps rules</summary><div id="rd-offers"></div></details>
-        <details class="k-det"><summary>PDO words, fake caps (web only)</summary>
+    <section class="k-sec" id="chg-info" aria-label="Source identity"></section>
+    <section class="k-sec" id="chg-acts" aria-label="Charger actions"></section>
+    <section class="k-sec k-span" id="c-pd" aria-label="Offers"><div id="chg-offers"></div></section>
+    <section class="k-sec k-span" id="c-pd-det" aria-label="Offer details">
+      <details class="k-det" open><summary>Offer details: flags, raw words, caps rules</summary><div id="rd-offers"></div></details>
+    </section>
+    <section class="k-sec k-span" id="c-pd-fake" aria-label="PDO words, fake caps">
+      <details class="k-det"><summary>PDO words, fake caps (web only)</summary>
+        <div class="k-pad">
           <div id="pdos" class="empty">Not connected.</div>
           <div class="row">
             <label for="fake">Fake source caps</label>
@@ -747,9 +759,9 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
             <button id="fake-go" class="needs-link" disabled>Load</button>
             <span class="note">0 clears them; a rescan restores the real ones.</span>
           </div>
-        </details>
-      </section>
-    </div>
+        </div>
+      </details>
+    </section>
   </div>
 
   <div class="k-body k-g2" data-page="cable" aria-label="Cable">
