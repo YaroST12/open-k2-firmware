@@ -15,7 +15,7 @@ namespace k2 {
 
 namespace {
 // Header: S12 keys at x28, S16 values at x112 (13 chars, to x216).
-constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left, true};   // clear: OFF over ARMED leaves nothing
+constexpr kit::KvLayout kSpKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 112, 13, Align::Left};
 constexpr std::string_view kSpKeys[SpoofPage::kHeaderRows] = {K2_PSV("State")};
 static_assert(all_fit_p(kSpKeys, kLabelAdv, 112 - kit::kTextX - 4), "a spoof key is wider than its column");
 }  // namespace
@@ -115,7 +115,8 @@ void SpoofPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {
 // the state changed.
 void SpoofPage::paint_header(bool armed) {
     using namespace std::string_view_literals;
-    kit::kv_row(ctx_.content, kSpKv, kit::kv_row_y(kSpKv, 0), kSpKeys[0], armed ? K2_PSV("ARMED") : "OFF"sv, armed ? kCaution : kDim);
+    kit::kv_row(ctx_.content, kSpKv, kit::kv_row_y(kSpKv, 0), kSpKeys[0], armed ? K2_PSV("ARMED") : "OFF  "sv,   // k2-plain: padded to ARMED's 5 cells, the blanks wipe it (no row clear: overdraw budget)
+                 armed ? kCaution : kDim);
 }
 
 void SpoofPage::update(uint32_t now_ms) {
