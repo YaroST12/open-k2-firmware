@@ -176,3 +176,49 @@ test("Sink: Identify shows the sink PDO words as PD levels, a count for older fi
   assert.match(await text("sink-info"), /2 sink PDOs/);
 });
 
+test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a sink alone again", { skip }, async () => {
+  const pressSink = () => page.eval("document.querySelector('#sink-acts .k-act[data-act=resetlink]').click()");
+  const inline = (on) => page.eval("(function () { var R = K2Proto.K2Remote.prototype, st = R.stateBase || (R.stateBase = R.state); R.state = async function () { var s = await st.call(this); s.link = Object.assign({}, s.link, { inline: " + on + " }); return s; }; })()");
+  await go("sink");
+  await inline(true);   // GET_STATE link flags bit 2: a sink is attached through the K2
+  await new Promise((r) => setTimeout(r, 1500));   // one state poll
+  await clear();
+  await pressSink();
+  await page.until("/Armed: reset the link/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a link reset");
+  await pressSink();
+  await page.until("__fake.sent.length >= 1", 4000, "inline");
+  assert.deepEqual((await sent())[0], { call: "linkReset", confirm: true });
+  await page.until("!document.querySelector('#sink-acts .k-act[data-act=resetlink]').disabled", 8000, "idle again");
+  assert.ok(!(await sent()).some((s) => s.call === "identifyRun"), "no Identify inline");
+  await inline(false);
+  await new Promise((r) => setTimeout(r, 1500));
+  await clear();
+  await pressSink();
+  await page.until("/Armed: re-interrogate the attached sink/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a re-read");
+  await pressSink();
+  await page.until("__fake.sent.length >= 1", 4000, "alone");
+  assert.deepEqual((await sent())[0], { call: "identifyRun", confirm: false });
+  await page.until("!document.querySelector('#sink-acts .k-act[data-act=resetlink]').disabled", 8000, "idle again");
+  assert.deepEqual([...await page.errors], []);
+});
+
+test("K2: FS CHECK and FS SCRUB say what the K2 answered", { skip }, async () => {
+  await go("k2");
+  await page.until("document.querySelector('.k-act[data-act=fscheck]')", 8000, "the FS actions");
+  await clear();
+  await press("fscheck");
+  await page.until("/FS ok/.test(document.getElementById('k-foot').textContent)", 4000, "check");
+  assert.match(await foot(), /131\/146 blocks\. Cards 3 files, 24 records, 0 bad\. Cables 1 files, 2 records, 0 bad/);
+  await press("fsscrub");
+  await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "scrub arms");
+  assert.deepEqual(await sent(), [{ call: "fsCheck" }]);
+  await press("fsscrub");
+  await page.until("/FS scrubbed/.test(document.getElementById('k-foot').textContent)", 4000, "scrub");
+  assert.match(await foot(), /4 blocks erased, 2 merged, 1 duplicates, 3 temp files; 127\/146 used/);
+  await page.eval("__fake.fsBad = true");
+  await press("fscheck");
+  await page.until("/FS check failed/.test(document.getElementById('k-foot').textContent)", 4000, "a damaged volume is an error");
+  assert.doesNotMatch(await foot(), /undefined|NaN/);
+  assert.deepEqual([...await page.errors], []);
+});
+

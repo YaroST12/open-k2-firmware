@@ -11287,10 +11287,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { K.cr = await S.k2.cableR("reset"); return "Reading reset."; } },
     rescan: { arm: false, escalate: true, what: function () { return "rescan the source (an inline link can drop charging)"; },
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
-    resetlink: { arm: true, what: function () { return S.route === "sink" && (!S.st || !S.st.inline) ? "re-interrogate the attached sink" : "reset the link and re-read (Hard Reset: charging stops briefly)"; },
+    resetlink: { arm: true, what: function () { return S.route === "sink" && !linkInline() ? "re-interrogate the attached sink" : "reset the link and re-read (Hard Reset: charging stops briefly)"; },
       run: async function () {
         var gen = S.gen;
-        if (S.route === "sink" && (!S.st || !S.st.inline) && typeof S.k2.identifyRun === "function") {
+        if (S.route === "sink" && !linkInline() && typeof S.k2.identifyRun === "function") {
           var res = await S.k2.identifyRun({ confirm: false });
           if (S.gen !== gen || !S.k2) return "Re-read cancelled.";
           K.identify = res.identify; K.ident = res.identity;
@@ -11325,13 +11325,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     fscheck: { arm: false, what: function () { return "check the K2 file system"; },
       run: async function () {
         var r = await S.k2.fsCheck();
-        return "FS: " + r.used_blocks + "/" + r.total_blocks + " blocks, cards " + r.cards + ", BB " + r.bb_entries + ", bad " + r.bad_blocks + ".";
+        var store = function (n, s) { return n + " " + s.files + " files, " + s.records + " records, " + s.bad + " bad"; };
+        var t = r.used + "/" + r.total + " blocks. " + store("Cards", r.card_store) + ". " + store("Cables", r.cable_store) + ".";
+        if (!r.ok || !r.floor_ok) throw new RangeError("FS check failed" + (r.floor_ok ? "" : " (reserve low)") + ": " + t);
+        return "FS ok: " + t;
       } },
     fsscrub: { arm: true, what: function () { return "scrub and repack the K2 file system"; },
       run: async function () {
         var r = await S.k2.fsScrub();
         if (S.k2) try { S.mem = await S.k2.memory(); } catch (e) {}
-        return "FS scrubbed: freed " + r.freed_blocks + " blocks, " + r.used_blocks + "/" + r.total_blocks + " used.";
+        if (!r.ok) throw new RangeError("FS scrub failed: " + r.used + "/" + r.total + " blocks used.");
+        return "FS scrubbed: " + r.erased + " blocks erased, " + r.merged + " merged, " + r.dups + " duplicates, " + r.tmps + " temp files; " + r.used + "/" + r.total + " used.";
       } },
     batstartc: { arm: false, what: function () { return "start a battery charge run"; },
       run: async function () {
@@ -11863,6 +11867,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }
   function paintCable() {
+  function linkInline() { return !!(S.st && S.st.link && S.st.link.inline); }   // GET_STATE link flags: a sink is attached through the K2
+  // The EPR group's word when the EPR list was not read (pd::EprInfo: none, pending, got, refused, timeout), for an EPR-capable source only.
+  function eprWord(p) { return KK.pdo1Bit(p, 23) ? ["not read", "asking", "", "refused", "no answer"][S.eprState || 0] || "" : ""; }
+  // The offers every page shows: the live list, plus the survey's EPR offers (positions 8+) while the live list has none.
     var e = K.em;
     setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "))
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
