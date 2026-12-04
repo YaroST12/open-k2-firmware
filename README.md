@@ -258,7 +258,7 @@ Each picture is one frame of `runs/png` (the dump name without `k2_` and `.panel
 
 | Picture in `docs/img/ui` | Frame | Driver |
 | :--- | :--- | :--- |
-| `home`, `lines`, `numbers`, `graphs`, `link`, `tools`, `log`, `settings` | `mock_ring00_home`, `mock_ring01_lines`, `mock_ring02_numbers`, `mock_ring03_graph`, `mock_ring05_link_live`, `mock_ring06_tools_in`, `mock_ring08_log`, `mock_ring09_k2_in` | `test_ui_mockup` |
+| `home`, `lines`, `numbers`, `graphs`, `link`, `tools`, `log`, `settings` | `mock_ring00_home`, `mock_ring01_numbers_view2`, `mock_ring01_numbers`, `mock_ring02_graph`, `mock_ring05_link_live`, `mock_ring04_tools_in`, `mock_ring05_log`, `mock_ring06_k2_in` | `test_ui_mockup` |
 | `place-battery`, `place-battery-charging`, `place-battery-done` | `mock_readme_place_battery`, `_charging`, `_done` | `test_ui_mockup` |
 | `usblink`, `ct-tests` | `mock_usblink`, `mock_ct_setup` | `test_ui_mockup` |
 | `ct-review`, `ct-confirm`, `ct-running`, `ct-results`, `ct-steps`, `ct-toast`, `ct-light` | `readme_ct_review`, `_confirm`, `_running`, `_results`, `_steps`, `_toast`, `_light` | `test_ui_charger_test` |
@@ -270,7 +270,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 
 | Picture in `docs/guide/img` | Frame | Driver |
 | :--- | :--- | :--- |
-| `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring05_link_act` | `test_ui_mockup` |
+| `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring03_link_act` | `test_ui_mockup` |
 | `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
 | `cable-sheet` | `cable_full_00` | `test_ui_connection_page` |
 | `charger-results` | `cards_list` | `test_ui_cards` |

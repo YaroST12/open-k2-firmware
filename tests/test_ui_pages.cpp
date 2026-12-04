@@ -284,6 +284,31 @@ static void test_ring_flag_and_busy_skip() {
     CHECK_EQ(ui.ports_busy(), false);
     key(Button::Plus);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));             // free again: the menu shows
+    // A leave the ring refuses (Link's Actions while a run owns the ports): the menu goes and the base page shows in the
+    // ring as the Numbers stop on its kept view, Readings or Lines.
+    for (const Page kept : {Page::Detail, Page::Lines}) {
+        ui.goto_page(uint8_t(kept), t += 100);                           // keeps that view
+        ui.goto_page(uint8_t(Page::Home), t += 100);
+        key(Button::Back);
+        for (int i = 0; i < int(ring::Pos::Link); i++) key(Button::Plus);
+        CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+        key(Button::Ok);                                                 // Overview
+        key(Button::Ok);                                                 // the Charger slice's Actions: not at rest
+        CHECK_EQ(ui.menu() == Menu::Connection && ui.connection_page().actions_mode(), true);
+        g_stub.pm.vbus_mv = 9000;
+        ui.stop_fc(t += 100);
+        ui.tick(t += 100);
+        CHECK_EQ(ui.ports_busy(), true);
+        ui.on_button(Button::Back, ButtonEvent::Long, t += 50); t = settle(ui, t);
+        CHECK_EQ(int(ui.menu_depth()), 0);
+        CHECK_EQ(ui.ring_view(), true);
+        CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+        CHECK_EQ(ui.page() == kept, true);
+        g_stub.pm.vbus_mv = 5000;
+        for (int i = 0; i < 6; i++) ui.tick(t += 100);
+        CHECK_EQ(ui.ports_busy(), false);
+    }
+    ui.goto_page(uint8_t(Page::Detail), t += 100);
     ui.goto_page(uint8_t(Page::Home), t += 100);
 }
 
