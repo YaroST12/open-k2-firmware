@@ -1345,18 +1345,23 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     return sel.range ? cards_range_toast(cd, sel.idx, s) : cards_group_toast(cd, sel.idx, s);
 }
 
+// The open card's head for the stops past its last row: verdict, title, id.
+void CardsPage::paint_card_head() {
+    load_cur();
+    StrBuf<32> t;
+    cards_title_text(cur_, t);
+    StrBuf<32> id;
+    cards_id_text(cur_, id);
+    paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+}
+
 bool CardsPage::compat_stop() const { return K2_TWIN && ctx_.ui->menu_room(); }
 
 // The stop past the card's last row: the card's head, then one drill-in row (OK opens Compat with this card as the source).
 void CardsPage::paint_compat(bool full) {
     const Surface &c = ctx_.content;
     if (full) {
-        load_cur();
-        StrBuf<32> t;
-        cards_title_text(cur_, t);
-        StrBuf<32> id;
-        cards_id_text(cur_, id);
-        paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+        paint_card_head();
         ctx_.rows.init(c, kDY, [](void *, int, bool, kit::RowSpec &out) { out.text = K2_PSV("Compat"); out.chevron = true; }, nullptr);
         ctx_.rows.invalidate();
     }
@@ -1369,12 +1374,7 @@ void CardsPage::paint_compat(bool full) {
 void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     const Surface &c = ctx_.content;
     if (full) {
-        load_cur();
-        StrBuf<32> t;
-        cards_title_text(cur_, t);
-        StrBuf<32> id;
-        cards_id_text(cur_, id);
-        paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+        paint_card_head();
         action_.init(c, kDY + 8, 64);
     }
     if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
