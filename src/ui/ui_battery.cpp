@@ -139,7 +139,6 @@ void BatteryPage::load_runs() {
 void BatteryPage::set_view(View v, int sel) {
     view_ = v;
     armed_until_ = 0;
-    bar_valid_ = false;
     build();
     focus(sel);
     ctx_.rows.restart();

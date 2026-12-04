@@ -1122,11 +1122,11 @@ private:
     // painted row (key, value, colour, cut, dim). 40 bytes, no copy of the text.
     static constexpr int kBodyRows = 9;
     enum class Body : uint8_t { None, Rows, Empty, NoPd };
+    void open_body(Body b);
     Body body_ = Body::None;
     conn::Tab body_tab_ = conn::Tab::Source;
     uint8_t body_n_ = 0;
     bool tail_cleared_ = false;
-    bool close_done_ = false;
     int16_t body_clear_y_ = kFooterY;
     std::array<uint32_t, kBodyRows> row_sig_{};
     // Row D (page flicker): debounced volatile inputs. A value must hold kHoldMs before it reaches a row

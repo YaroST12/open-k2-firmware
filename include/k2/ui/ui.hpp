@@ -618,7 +618,6 @@ private:
     void store_orientation(uint8_t rotation);   // writes the orientation fields into /prefs.cfg when they changed
     void draw_rotation_notice(uint32_t now_ms);
     Layout layout_ K2_BSS_ZERO;
-    Surface panel_ K2_BSS_ZERO;
     void refresh_action_views(uint32_t now_ms);
     unsigned depth_ K2_BSS_INIT(0);
     void update_lit(int k, bool was_held, uint32_t now_ms);

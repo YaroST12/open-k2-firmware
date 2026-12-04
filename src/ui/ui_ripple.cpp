@@ -173,10 +173,7 @@ void RipplePage::exit_settings() {
 void RipplePage::take_sample(uint32_t now_ms) {
     last_cap_ms_ = now_ms;
     cap_due_ = false;
-    if (scratch::held()) {
-        adc_busy_ = true;
-        return;
-    }
+    if (scratch::held()) return;
     auto &cfg = ctx_.keep.ripple;
     const bool is_auto_tb = cfg.timebase == 0;
     const uint8_t tb = is_auto_tb ? (active_tb_ < ripple::kTimebaseCount ? active_tb_ : ripple::kDefaultTimebase)
@@ -191,10 +188,8 @@ void RipplePage::take_sample(uint32_t now_ms) {
     const uint32_t period_ns = adc::capture_ripple(buf, ripple::kTimebases[tb].sample_code);
     if (period_ns == 0) {
         scratch::release();
-        adc_busy_ = true;
         return;
     }
-    adc_busy_ = false;
     const uint16_t vref = ctx_.analog ? ctx_.analog->vref_raw : 0;
     stats_ = ripple::analyze(buf, period_ns, vref, tb, trig);
     uint8_t used_tb = tb;

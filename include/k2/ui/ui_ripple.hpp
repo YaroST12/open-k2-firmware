@@ -62,7 +62,6 @@ private:
     bool settings_open_ = false;
     bool have_sample_ = false;
     bool cap_due_ = true;
-    bool adc_busy_ = false;
     bool frame_ok_ = false;
     bool plot_dirty_ = true;
 

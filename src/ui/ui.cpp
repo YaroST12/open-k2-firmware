@@ -182,7 +182,6 @@ void Ui::init(uint32_t now_ms, bool cancel_resume) {
     lcd::set_rotation(orient_.rotation);
     layout_ = compute_layout(orient_.edge, kSlotCenters, kSlotLens, kPanelThickness);
     sync_surface();
-    panel_ = surface_of(layout_.panel);
     ctx_.meter.reset(now_ms);
     current_filter_.reset();
 
@@ -224,7 +223,6 @@ void Ui::set_rotation(uint8_t rotation, uint32_t now_ms) {
     ctx_.rotation = rotation;
     layout_ = compute_layout(orient_.edge, kSlotCenters, kSlotLens, kPanelThickness);
     sync_surface();
-    panel_ = surface_of(layout_.panel);
     BudgetScope scope(*this);
     lcd::set_rotation(rotation);
     start_full_clear();

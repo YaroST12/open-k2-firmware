@@ -306,14 +306,12 @@ void ConnectionPage::draw_static() {
 }
 
 void ConnectionPage::invalidate() {
-    bar_valid_ = false;
     sig_valid_ = false;
     body_pending_ = false;
     match_valid_ = false;
     body_ = Body::None;
     body_n_ = 0;
     tail_cleared_ = false;
-    close_done_ = false;
     body_clear_y_ = kFooterY;
     row_sig_.fill(0);
     slice_sig_.fill(0);
@@ -2638,17 +2636,21 @@ bool ConnectionPage::paint_actions_ident(const MatchResult &r, const pd::SourceC
     return paint_place_ident(ctx_.content, tab_, d, id_sig_, ctx_.budget);
 }
 
+// A body kind or tab change starts the place list over (a list that leaves the empty state starts at its top).
+void ConnectionPage::open_body(Body b) {
+    if (body_ == b && body_tab_ == tab_) return;
+    if (b != Body::Empty && body_ == Body::Empty) first_ = 0;
+    body_ = b; body_tab_ = tab_;
+    row_sig_.fill(0); body_n_ = 0; tail_cleared_ = ctx_.blank;
+    body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
+}
+
 // An empty Info page: the dim headline and hint in its identity block, no fact or action rows.
 bool ConnectionPage::paint_empty(bool) {
     const conn::Empty e = conn::empty_state(tab_, facts_);
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    const bool full = body_ != Body::Empty || body_tab_ != tab_;
-    if (full) {
-        body_ = Body::Empty; body_tab_ = tab_;
-        row_sig_.fill(0); body_n_ = 0; tail_cleared_ = ctx_.blank; close_done_ = false;
-        body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
-    }
+    open_body(Body::Empty);
     if (!paint_ident_dim(c, e.title, e.hint, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, noop_build_rows, nullptr);
@@ -2673,13 +2675,7 @@ bool ConnectionPage::paint_body_locked(const void *tab_data) {
     const auto &d = *static_cast<const TabData *>(tab_data);
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    const bool full = body_ != Body::Rows || body_tab_ != tab_;
-    if (full) {
-        if (body_ == Body::Empty) first_ = 0;
-        body_ = Body::Rows; body_tab_ = tab_;
-        row_sig_.fill(0); body_n_ = 0; tail_cleared_ = ctx_.blank; close_done_ = false;
-        body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
-    }
+    open_body(Body::Rows);
     if (!paint_place_ident(c, tab_, d, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     const BodyBuildCtx bctx{tab_, &d};
@@ -2701,13 +2697,7 @@ bool ConnectionPage::paint_no_pd_body(const MatchResult &r, bool) {
 bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    const bool full = body_ != Body::NoPd || body_tab_ != tab_;
-    if (full) {
-        if (body_ == Body::Empty) first_ = 0;
-        body_ = Body::NoPd; body_tab_ = tab_;
-        row_sig_.fill(0); body_n_ = 0; tail_cleared_ = ctx_.blank; close_done_ = false;
-        body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
-    }
+    open_body(Body::NoPd);
     if (!paint_ident_dim(c, text::conn::kNoPd, line, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(ctx_.fc), ctx_.pm_avg.current_ma, vbus_, vooc_, rp_ma};
