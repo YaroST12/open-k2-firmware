@@ -505,21 +505,21 @@ void CompatPage::update(std::uint32_t now_ms) {
     case View::Setup:
         paint_setup(switched);
         break;
-    case View::Pick: {
-        const int n = pick_n_ > 0 ? pick_n_ : 1;
-        ctx_.rows.set_count(n);
-        ctx_.rows.select(pick_n_ > 0 ? pick_sel_ : 0);
-        if (pick_n_ > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, pick_sel_, kPickSlots, pick_n_));
+    case View::Pick:
+    case View::Result: {
+        const bool pick = view_ == View::Pick;
+        if (!pick) {
+            paint_result_head(switched);
+            if (ctx_.budget && ctx_.budget->more) return;
+        }
+        const int n = pick ? pick_n_ : u_.res.res.n_rows;   // an empty list shows its one placeholder row
+        const uint8_t sel = pick ? pick_sel_ : res_sel_;
+        ctx_.rows.set_count(n > 0 ? n : 1);
+        ctx_.rows.select(n > 0 ? sel : 0);
+        if (pick && n > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, sel, kPickSlots, n));
         ctx_.rows.draw(now_ms, ctx_.budget);
         break;
     }
-    case View::Result:
-        paint_result_head(switched);
-        if (ctx_.budget && ctx_.budget->more) return;
-        ctx_.rows.set_count(u_.res.res.n_rows > 0 ? u_.res.res.n_rows : 1);
-        ctx_.rows.select(u_.res.res.n_rows > 0 ? res_sel_ : 0);
-        ctx_.rows.draw(now_ms, ctx_.budget);
-        break;
     case View::NoCaps:
         paint_no_caps(switched);
         break;
@@ -621,28 +621,28 @@ void name_row(kit::Stack &s, const char *name) {
         gfx_fill(c, 0, kBandH, c.w, 1, kRule);
 
         // 2. Compact 2-row KvTable (Pick + Limit). Pick carries no watts: the band and the Limit row do.
-        StrBuf<24> pick_v;
+        StrBuf<24> kv;   // the Pick value, then the Limit value
         if (o.kind == twin::Kind::None) {
-            pick_v.put("none");
+            kv.put("none");
         } else {
-            pick_v.put(o.kind == twin::Kind::Pps ? "PPS " : o.mv > 20000 ? "EPR " : "PD ");
-            home::put_level(pick_v, o.mv, 'V');
-            pick_v.put_char(' ');
-            home::put_level(pick_v, o.ma, 'A');
+            kv.put(o.kind == twin::Kind::Pps ? "PPS " : o.mv > 20000 ? "EPR " : "PD ");
+            home::put_level(kv, o.mv, 'V');
+            kv.put_char(' ');
+            home::put_level(kv, o.ma, 'A');
         }
-        kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_v.view(), o.kind == twin::Kind::None ? kDim : kText);
+        kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", kv.view(), o.kind == twin::Kind::None ? kDim : kText);
 
-        StrBuf<24> lim_v;
+        kv.clear();
         uint16_t lim_col = kText;   // colour only where something holds the sink back
         const uint32_t want_w = round::mw_to_w(o.want_mw);
         const uint32_t ref_w = (o.limiter == twin::Limiter::Cable || o.limiter == twin::Limiter::Charger) && want_w > 0
                                    ? want_w
                                    : res.src_max_w;
         const int li = static_cast<int>(o.limiter);   // None, Device, Charger, Cable
-        lim_v.put(kLimitWords[li]);
+        kv.put(kLimitWords[li]);
         if (li >= 2) lim_col = li == 2 ? kError : kCaution;
-        if (ref_w > 0) lim_v.put_char(' ').put_u32(got_w).put_char('/').put_u32(ref_w).put_char('W');
-        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), lim_v.view(), lim_col, true);
+        if (ref_w > 0) kv.put_char(' ').put_u32(got_w).put_char('/').put_u32(ref_w).put_char('W');
+        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), kv.view(), lim_col, true);
         gfx_fill(c, 0, kResRuleY, c.w, 1, kRule);
     });
 }
