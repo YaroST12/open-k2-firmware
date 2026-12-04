@@ -2554,10 +2554,7 @@ void AutorotatePage::enter() {
 }
 
 void AutorotatePage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(5);
-    ctx_.rows.select(sel_);
+    pick_list_init(row_fn, 5, sel_);
     foot_.invalidate();
 }
 
@@ -2570,11 +2567,7 @@ void AutorotatePage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     strpack::assign_sv(out.text, kNames[i]);
 }
 
-void AutorotatePage::update(uint32_t) {
-    title_badge(false);
-    ctx_.rows.select(sel_);
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
+void AutorotatePage::update(uint32_t) { pick_list_draw(sel_); }
 
 bool AutorotatePage::on_event(Event e) {
     if (e.press != Press::Short) return false;
@@ -2809,9 +2802,7 @@ void ToolsPage::show(View v) {
     if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
     title_bar();
     if (v == View::List) {
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(sel_);
+        pick_list_init(&ToolsPage::row_fn, rows(), sel_);
     } else {
         ctx_.rows.detach();
     }
@@ -2822,11 +2813,7 @@ void ToolsPage::show(View v) {
 void ToolsPage::draw_static() {
     title_bar();
     lim_inval();
-    if (view_ == View::List) {
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(sel_);
-    }
+    if (view_ == View::List) pick_list_init(&ToolsPage::row_fn, rows(), sel_);
 }
 
 // The PD Limit row of the Tools list: the armed limit's label as its tail, Off without one.
@@ -2980,10 +2967,7 @@ void UsbLinkPage::enter() {
 }
 
 void UsbLinkPage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(kUlRows);
-    ctx_.rows.select(sel_);
+    pick_list_init(row_fn, kUlRows, sel_);
     foot_.invalidate();
 }
 
