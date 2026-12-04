@@ -38,6 +38,15 @@ smoothing::Readout g_disp;  // One Euro filters behind read_display()
 std::uint32_t g_last_probe_ms;
 std::uint32_t g_init_ms;
 bool g_fast;   // transition capture's fast VBUS mode is on (INA226: 0x0007 instead of 0x4407)
+// INA226 leaving the fast mode (1 -> 16 averages). A config write that lands as a conversion ends can publish that one sample
+// divided by the new 16 (soak 2026-12-04: 313 mV read on a 5.0 V bus right after a transcap freeze), and the register keeps it
+// until the next full 16-sample period, ~4.5-5 ms later. So fast_end() only asks (g_restore); poll() writes the normal setup
+// right after its own reads, and the next poll, a loop period (20 ms) later, finds a complete average. A read off that
+// cadence within kSettleMs of the write fails like a bus error (the caller keeps its last value).
+bool g_restore;
+bool g_settling;
+std::uint32_t g_cfg_ms;
+constexpr std::uint32_t kSettleMs = 6;   // &gt; 16 x 2 x 154 us (max conversion) + the pair in flight
 
 K2_HOT bool read16(std::uint8_t reg, std::uint16_t& out) {
     std::uint8_t b[2];
@@ -53,6 +62,10 @@ K2_HOT bool write16(std::uint8_t reg, std::uint16_t val) {
 
 // Big-endian 2- or 3-byte register.
 K2_HOT bool read_reg(Chip chip, std::uint8_t reg, std::uint32_t& out) {
+    if (g_settling) {
+        if (systick::millis() - g_cfg_ms <= kSettleMs) return false;
+        g_settling = false;
+    }
     std::uint8_t b[3];
     const std::size_t n = static_cast<std::size_t>(reg_bytes(chip));
     if (!i2c::read(i2c::Bus::Ina, kI2cAddr, reg, {b, n})) return false;
@@ -88,7 +101,7 @@ bool detect() {
     if (found == Chip::None || !chip_setup(found)) return false;
 
     g_chip = found;
-    g_fast = false;
+    g_fast = g_restore = false;
     g_die_id = id;
     g_avg_v.reset();
     g_avg_i.reset();
@@ -129,6 +142,12 @@ K2_HOT void poll() {
     if (!read_reg(g_chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
         !read_reg(g_chip, ina226 ? kIna226Bus : kVbus, reg_v))
         return;  // a failed sample is skipped; the window keeps the old values
+    if (g_restore) {   // after the reads (still the fast setup's, valid): see g_restore
+        g_restore = false;
+        write16(kConfig, kIna226Normal);
+        g_settling = true;
+        g_cfg_ms = systick::millis();
+    }
     g_avg_i.push(align_shunt(g_chip, reg_i));
     g_avg_v.push(align_vbus(g_chip, reg_v));
     g_fast_raw = align_vbus(g_chip, reg_v);
@@ -155,15 +174,17 @@ K2_HOT std::optional<Metrics> sample_now() {
 
 K2_HOT bool fast_begin() {
     if (g_chip == Chip::None) return false;
-    if (g_chip == Chip::Ina226 && !g_fast && !write16(kConfig, kIna226Fast)) return false;
+    // A restore still pending: the chip never left the fast setup.
+    if (g_chip == Chip::Ina226 && !g_fast && !g_restore && !write16(kConfig, kIna226Fast)) return false;
     g_fast = true;
+    g_restore = false;
     return true;
 }
 
 K2_HOT void fast_end() {
     if (!g_fast) return;
     g_fast = false;
-    if (g_chip == Chip::Ina226) write16(kConfig, kIna226Normal);
+    g_restore = g_chip == Chip::Ina226;
 }
 
 bool fast_active() { return g_fast; }
