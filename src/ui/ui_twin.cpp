@@ -175,7 +175,6 @@ const TwinPage::Entry *TwinPage::entry_by_seq(uint8_t seq) const {
 
 void TwinPage::draw_static() {
     title_ = detail_ ? rail::kTwin : rail::kTwins;
-    has_icon_ = !detail_;
     title_bar();
     if (details_) {
         det_sig_ = 0;   // update() lays the grid and the rows out and paints them
@@ -221,7 +220,6 @@ void TwinPage::enter() {
     details_ = false;
     wake_ok_ = false;
     title_ = rail::kTwins;
-    has_icon_ = true;
     reload();
     invalidate();
     ctx_.rows.restart();
@@ -245,7 +243,6 @@ void TwinPage::leave() {
     detail_ = false;
     details_ = false;
     title_ = rail::kTwins;
-    has_icon_ = true;
 }
 
 // The library and the prediction per twin against the charger's list now. One flash read per twin, only when the library or the

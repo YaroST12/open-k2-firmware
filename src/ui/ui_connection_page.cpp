@@ -176,7 +176,6 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     first_ = 0;
     const bench::Place p = conn::place_of(focus);
     title_ = rail::place(static_cast<unsigned>(p));
-    icon_ = place_icon(p);
     bar_icon_ = true;
     sig_valid_ = false;
     slice_sig_.fill(0);
@@ -196,7 +195,6 @@ void ConnectionPage::lock(conn::Tab t) {
     first_ = 0;
     const bench::Place p = conn::place_of(t);
     title_ = rail::place(static_cast<unsigned>(p));
-    icon_ = place_icon(p);
     bar_icon_ = true;
     sig_valid_ = false;
 }
@@ -234,7 +232,6 @@ void ConnectionPage::enter_overview(conn::Tab t) {
     em_read_pending_ = false;
     const bench::Place p = conn::place_of(t);
     title_ = rail::place(static_cast<unsigned>(p));
-    icon_ = place_icon(p);
     invalidate();
 }
 
@@ -246,7 +243,6 @@ void ConnectionPage::enter_actions() {
     actions_gap_cleared_ = false;
     const bench::Place p = conn::place_of(tab_);
     title_ = rail::place(static_cast<unsigned>(p));
-    icon_ = place_icon(p);
     build_items();
     act_sel_ = std::clamp<int>(ctx_.keep.place_sel[static_cast<int>(p)], 0, std::max(0, act_count() - 1));
     ctx_.rows.detach();
@@ -266,7 +262,6 @@ void ConnectionPage::enter_spec() {
     em_read_pending_ = false;
     const bench::Place p = conn::place_of(tab_);
     title_ = rail::place(static_cast<unsigned>(p));
-    icon_ = place_icon(p);
     invalidate();
 }
 
@@ -403,7 +398,6 @@ bool ConnectionPage::on_event(Event e) {
                 if (tab_ == conn::Tab::Source) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Sink;
                 title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
-                icon_ = place_icon(conn::place_of(tab_));
                 sig_valid_ = false;
                 update(ctx_.now);
                 return true;
@@ -411,7 +405,6 @@ bool ConnectionPage::on_event(Event e) {
                 if (tab_ == conn::Tab::Sink) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Source;
                 title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
-                icon_ = place_icon(conn::place_of(tab_));
                 sig_valid_ = false;
                 update(ctx_.now);
                 return true;

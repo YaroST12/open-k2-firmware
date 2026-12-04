@@ -306,8 +306,7 @@ protected:
     UiContext &ctx_;
     Page id_;
     rail::Title title_;   // the rail name (at most 4 characters, include/k2/ui/rail_title.hpp)
-    bool has_icon_ = false;
-    Icon icon_ = Icon::Bolt;
+    Icon icon_;   // read by nothing (the bar icon went with the TopBar); the Log place still writes it
     bool bar_icon_ = false;    // a rotation page that shows its icon and title_ in the bar (a Bench place)
     bool bar_valid_ = false;   // read by nothing (the TopBar is gone); PD Stress still writes it
 };
