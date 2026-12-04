@@ -192,7 +192,7 @@ struct Line {
     std::size_t n = 0;
     bool json = false;
     Line() = default;   // plain text, no command name
-    [[gnu::noinline]] explicit Line(const lab::Cmd& c, std::string_view name) { reset(c, name); }
+    [[gnu::noinline]] explicit Line(const lab::Cmd& c, const char* name) { reset(c, name); }
     [[gnu::noinline]] explicit Line(const lab::Cmd& c) { reset(c, lab::name(c.id)); }
     [[gnu::noinline]] void reset(const lab::Cmd& c, std::string_view name) {
         n = 0;
@@ -215,6 +215,9 @@ struct Line {
         const std::size_t take = sv.size() < avail ? sv.size() : avail;
         for (std::size_t i = 0; i < take; i++) b[n++] = sv[i];
     }
+    // The literals and keys: one strlen here, not one per call site.
+    [[gnu::noinline]] void append(const char* s) { append(std::string_view(s)); }
+    [[gnu::noinline]] void reset(const lab::Cmd& c, const char* name) { reset(c, std::string_view(name)); }
     [[gnu::noinline]] void key(const char* k) {
         append(json ? ",\"" : " ");
         append(k);

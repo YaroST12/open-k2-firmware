@@ -1635,25 +1635,66 @@ constexpr bool shell_rules_cover_all() {
     return true;
 }
 static_assert(shell_rules_cover_all(), "every remote command id needs exactly one shell-access rule (kShellRules)");
+// What the device keeps of kShellRules (the source table stays the one to edit): 2 bits a command id for the kind (0 read,
+// 1 control or no row, 2 ops, 3 charger test / FC) and the ops rows' masks, 438 B of rows down to ~190 B.
+inline constexpr size_t kShellSlots = 0x80;
+constexpr unsigned shell_kind_bits(ShellKind k) {
+    return k == ShellKind::Read ? 0 : k == ShellKind::Control ? 1 : k == ShellKind::Ops ? 2 : 3;
+}
+inline constexpr auto kShellKindBits = [] {
+    std::array<uint8_t, kShellSlots / 4> a{};
+    for (size_t id = 0; id < kShellSlots; id++) {
+        unsigned k = 1;
+        for (const ShellRule &r : kShellRules) if (static_cast<uint8_t>(r.cmd) == id) k = shell_kind_bits(r.kind);
+        a[id / 4] |= static_cast<uint8_t>(k << (2 * (id % 4)));
+    }
+    return a;
+}();
+inline constexpr size_t kShellOpsRows = [] {
+    size_t n = 0;
+    for (const ShellRule &r : kShellRules) n += r.kind == ShellKind::Ops;
+    return n;
+}();
+struct ShellOps { std::array<uint8_t, kShellOpsRows> cmd; std::array<uint32_t, kShellOpsRows> ops; };
+inline constexpr ShellOps kShellOps = [] {
+    ShellOps o{};
+    size_t i = 0;
+    for (const ShellRule &r : kShellRules) {
+        if (r.kind != ShellKind::Ops) continue;
+        o.cmd[i] = static_cast<uint8_t>(r.cmd);
+        o.ops[i++] = r.ops;
+    }
+    return o;
+}();
+constexpr bool shell_rules_fit() {
+    for (const ShellRule &r : kShellRules) {
+        if (static_cast<uint8_t>(r.cmd) >= kShellSlots) return false;
+        if (shell_kind_bits(r.kind) == 3 && r.cmd != Cmd::ChargerTest && r.cmd != Cmd::Fc) return false;
+    }
+    return true;
+}
+static_assert(shell_rules_fit(), "kShellKindBits: ids below 0x80, kind 3 only for the charger test and FC");
 // The charger test shares one id between its reads and START / CANCEL; these mirror handle_charger's own conditions, so the
 // legacy 9-byte rows read (which can begin with the same byte values) stays a read.
 constexpr bool shell_control(Cmd cmd, std::span<const uint8_t> p) {
-    for (const ShellRule &r : kShellRules) {
-        if (r.cmd != cmd) continue;
-        switch (r.kind) {
-        case ShellKind::Read: return false;
-        case ShellKind::Control: return true;
-        case ShellKind::Ops: return !p.empty() && (p[0] >= 32 || ((r.ops >> p[0]) & 1u));
-        case ShellKind::ChargerTest:
+    const auto id = static_cast<uint8_t>(cmd);
+    if (id >= kShellSlots) return true;   // an id outside the table cannot happen (static_assert above); a stray one counts as driving
+    switch ((kShellKindBits[id / 4] >> (2 * (id % 4))) & 3u) {
+    case 0: return false;
+    case 1: return true;
+    case 2:
+        for (size_t i = 0; i < kShellOpsRows; i++)
+            if (kShellOps.cmd[i] == id) return !p.empty() && (p[0] >= 32 || ((kShellOps.ops[i] >> p[0]) & 1u));
+        return true;
+    default:
+        if (cmd == Cmd::ChargerTest)
             return (!p.empty() && p[0] == kChargerTestStartReq && p.size() <= 2) || (p.size() == 1 && p[0] == kChargerTestCancelReq);
-        case ShellKind::Fc:   // status, the VOOC monitor read and the SVOOC status / log read; the rest drive
-            if (p.empty()) return false;
-            if (p[0] == kFcVooc) return p.size() == 3;   // [4, page, on]: switches the monitor
-            if (p[0] == kFcSvooc) return p.size() > 1 && (p[1] == kSvoocStart || p[1] == kSvoocStop);
-            return p[0] != kFcStatus;
-        }
+        // FC: status, the VOOC monitor read and the SVOOC status / log read; the rest drive
+        if (p.empty()) return false;
+        if (p[0] == kFcVooc) return p.size() == 3;   // [4, page, on]: switches the monitor
+        if (p[0] == kFcSvooc) return p.size() > 1 && (p[1] == kSvoocStart || p[1] == kSvoocStop);
+        return p[0] != kFcStatus;
     }
-    return true;   // an id outside the table cannot happen (static_assert above); a stray one counts as driving
 }
 struct MatchSnapshot {
     uint8_t caps_seen = 0, request_seen = 0, sink_ok = 0, flags = 0, verdict = 0, rows = 0, want_pos = 0;

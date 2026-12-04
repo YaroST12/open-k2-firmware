@@ -3,6 +3,7 @@
 // Protocol lab grammar, see k2/core/lab.hpp. One table row per command: family, verb, id, the positional
 // kinds and the rule that decides whether the command needs `confirm`.
 #include <array>
+#include <cstddef>
 #include <iterator>
 
 #include "k2/core/lab.hpp"
@@ -155,27 +156,30 @@ constexpr auto kTable = [] {
 
 const char* entry_name(const Entry& e) { return kNames.data() + e.name; }
 
-struct OptDef {
+struct OptDef {   // 12 B a row: the field as its offset in Opts
     const char* name;
-    std::uint32_t Opts::*field;
-    std::uint32_t lo, hi;
+    std::uint32_t hi;
+    std::uint8_t field, lo;
 };
+static_assert(sizeof(Opts) <= 256, "kOpts keeps each field's offset in a byte");
+#define K2_OPT(n, f, lo, hi) \
+    {n, hi, (static_cast<void>(static_cast<std::uint32_t Opts::*>(&Opts::f)), static_cast<std::uint8_t>(offsetof(Opts, f))), lo}
 
 constexpr OptDef kOpts[] = {
-    {"--retries", &Opts::retries, 1, 10},
-    {"--timeout-ms", &Opts::timeout_ms, 1, 60000},
-    {"--hs-ms", &Opts::hs_ms, 1, 5000},
-    {"--hold-ms", &Opts::hold_ms, 1, 10000},
-    {"--pulse-us", &Opts::pulse_us, 20, 20000},
-    {"--gap-us", &Opts::gap_us, 20, 20000},
-    {"--frame-gap-us", &Opts::frame_gap_us, 1, 100000},
-    {"--watch", &Opts::watch_ms, 10, 10000},   // blocks the main loop: keep it short
-    {"--sop", &Opts::sop, 0, 2},
-    {"--mask", &Opts::mask, 1, 0xFFF},          // pdstress start: sequence bits P1..P12
-    {"--cycles", &Opts::cycles, 1, 0xFFFF},     // percent of each sequence's cycle count
-    {"--pace", &Opts::pace, 0, 2},
-    {"--max-s", &Opts::max_s, 1, 0xFFFF},
-    {"--max-trans", &Opts::max_trans, 1, 0xFFFF},
+    K2_OPT("--retries", retries, 1, 10),
+    K2_OPT("--timeout-ms", timeout_ms, 1, 60000),
+    K2_OPT("--hs-ms", hs_ms, 1, 5000),
+    K2_OPT("--hold-ms", hold_ms, 1, 10000),
+    K2_OPT("--pulse-us", pulse_us, 20, 20000),
+    K2_OPT("--gap-us", gap_us, 20, 20000),
+    K2_OPT("--frame-gap-us", frame_gap_us, 1, 100000),
+    K2_OPT("--watch", watch_ms, 10, 10000),   // blocks the main loop: keep it short
+    K2_OPT("--sop", sop, 0, 2),
+    K2_OPT("--mask", mask, 1, 0xFFF),          // pdstress start: sequence bits P1..P12
+    K2_OPT("--cycles", cycles, 1, 0xFFFF),     // percent of each sequence's cycle count
+    K2_OPT("--pace", pace, 0, 2),
+    K2_OPT("--max-s", max_s, 1, 0xFFFF),
+    K2_OPT("--max-trans", max_trans, 1, 0xFFFF),
 };
 
 constexpr std::string_view kVdmWords[] = {"discover-identity", "svids", "modes"};
@@ -214,16 +218,22 @@ bool hex_bytes(std::string_view s, Cmd& out) {
     return true;
 }
 
+// Exact match against a NUL-terminated word: no string_view (and no strlen) at the call sites.
+[[gnu::noinline]] bool eq(std::string_view a, const char* b) {
+    for (const char c : a) if (*b == '\0' || c != *b++) return false;
+    return *b == '\0';
+}
+
 // Lower-case kinds are required positionals, upper-case and 'o' optional.
 bool required(char k) { return k == 'b' || k == 'n' || k == 'v' || k == 'w' || k == 'x'; }
 
 // dpdm level word -> dpdm::Drive value (0 HiZ, 1 V0, 2 V0p6, 4 V3p3); -1 when unknown.
 int level(std::string_view w, bool& raises) {
     raises = false;
-    if (w == "hiz") return 0;
-    if (w == "0") return 1;
-    if (w == "0.6") { raises = true; return 2; }
-    if (w == "3.3") { raises = true; return 4; }
+    if (eq(w, "hiz")) return 0;
+    if (eq(w, "0")) return 1;
+    if (eq(w, "0.6")) { raises = true; return 2; }
+    if (eq(w, "3.3")) { raises = true; return 4; }
     return -1;
 }
 
@@ -278,23 +288,23 @@ std::string_view name(Id id) {
     std::size_t nwords = 0;
     for (std::size_t i = first; i < n; i++) {
         const std::string_view tok = t[i];
-        if (tok == "confirm" || tok == "--confirm") { out.o.confirm = true; continue; }
-        if (tok == "--hold") { out.o.hold = true; continue; }
-        if (tok == "--release") { out.o.release = true; continue; }
-        if (tok == "--json") { out.o.json = true; continue; }
-        if (tok == "--log") {
-            if (i + 1 >= n || (t[i + 1] != "raw" && t[i + 1] != "decoded")) return K2_P("--log needs raw or decoded");
-            out.o.raw_log = t[++i] == "raw";
+        if (eq(tok, "confirm") || eq(tok, "--confirm")) { out.o.confirm = true; continue; }
+        if (eq(tok, "--hold")) { out.o.hold = true; continue; }
+        if (eq(tok, "--release")) { out.o.release = true; continue; }
+        if (eq(tok, "--json")) { out.o.json = true; continue; }
+        if (eq(tok, "--log")) {
+            if (i + 1 >= n || (!eq(t[i + 1], "raw") && !eq(t[i + 1], "decoded"))) return K2_P("--log needs raw or decoded");
+            out.o.raw_log = eq(t[++i], "raw");
             continue;
         }
         if (tok.size() >= 2 && tok[0] == '-' && tok[1] == '-') {
             const OptDef* d = nullptr;
-            for (const OptDef& od : kOpts) if (od.name == tok) d = &od;
+            for (const OptDef& od : kOpts) if (eq(tok, od.name)) d = &od;
             if (!d) return K2_P("unknown option");
             std::uint32_t v;
             if (i + 1 >= n || !number(t[i + 1], v)) return K2_P("option needs a number");
             if (v < d->lo || v > d->hi) return K2_P("option out of range");
-            out.o.*(d->field) = v;
+            __builtin_memcpy(reinterpret_cast<char*>(&out.o) + d->field, &v, sizeof v);
             i++;
             continue;
         }

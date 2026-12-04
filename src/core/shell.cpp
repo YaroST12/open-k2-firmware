@@ -50,10 +50,10 @@ bool is_space(char c) { return c == ' ' || c == '\t'; }
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 
-[[gnu::noinline]] bool same(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); i++) if (lower(a[i]) != b[i]) return false;
-    return true;
+// b is a NUL-terminated lower-case word: no string_view (and no strlen) at the many call sites.
+[[gnu::noinline]] bool same(std::string_view a, const char* b) {
+    for (const char c : a) if (*b == '\0' || lower(c) != *b++) return false;
+    return *b == '\0';
 }
 
 // Unsigned decimal, at most 6 digits; false on anything else.
