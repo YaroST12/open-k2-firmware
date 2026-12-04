@@ -2728,6 +2728,13 @@ class SettingsCommand(unittest.TestCase):
 
     VALUES = [9, 0, 1, 1, 2, 0, 2, 0, 3, 4, 1, 2, 0, 80, 60, 300]
 
+    def test_old_long_back_stops_are_aliases(self):
+        # Lines and Ripple left the ring (views of Numbers and Graphs): their names still set the merged stop.
+        self.assertEqual(kr.parse_setting_value("long_back", "Ripple")[1], 2)
+        self.assertEqual(kr.parse_setting_value("long_back", "lines")[1], 1)
+        self.assertEqual(kr.parse_setting_value("long_back", "Graphs")[1], 2)
+        self.assertNotIn("Ripple", kr.parse_setting_value("long_back", "K2")[0]["choices"])
+
     def link(self, sent, status=0):
         outer = self
 
@@ -2751,7 +2758,7 @@ class SettingsCommand(unittest.TestCase):
         self.assertEqual(t["usb_link"], "HID+WebUSB")
         self.assertEqual(t["test_level"], "Deep")
         self.assertEqual(t["sweep_resolution"], "20mV")
-        self.assertEqual(t["long_back"], "Ripple")
+        self.assertEqual(t["long_back"], "Tools")
         self.assertEqual(t["home_box_1"], "PD Req")
         self.assertEqual(t["brightness"], "80%")
         self.assertEqual(t["dim_after"], "60 s")

@@ -918,8 +918,8 @@ public:
     explicit DetailPage(UiContext &c) : PageBase(c, Page::Detail, rail::kNum, Icon::Meter) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
-    bool on_event(Event) override { return false; }   // entered: BACK leaves to the ring
-    Strip labels() const override { return {{sl::Back, sl::None, sl::None, sl::None}}; }   // nothing to scroll or act on
+    bool on_event(Event) override { return false; }   // entered: BACK leaves to the ring, + the Lines view (Ui::view_switch)
+    Strip labels() const override { return {{sl::Back, sl::None, sl::None, sl::ViewLines}}; }
     kit::OppRailSpec opp_rail() const override { return {rail::kNum, 0, 0, kit::OppTelemetry::PeakSag}; }
     void invalidate() override;
 private:

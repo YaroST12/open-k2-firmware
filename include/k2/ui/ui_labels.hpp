@@ -163,7 +163,11 @@ namespace sl {
     X(Enter, "Enter", "", "", false)                                                                                   \
     X(HeroPrev, "Hero-", "", "", false)                                                                                \
     X(HeroNext, "Hero+", "", "", false)                                                                                \
-    X(ZoomReset, "Zoom", "Reset", "", false)
+    X(ZoomReset, "Zoom", "Reset", "", false)                                                                           \
+    X(ViewRipple, "Ripple", "", "", false)                                                                             \
+    X(ViewTrends, "Trends", "", "", false)                                                                             \
+    X(ViewLines, "Lines", "", "", false)                                                                               \
+    X(ViewReadings, "Readings", "", "", false)
 // k2-plain-end
 
 enum Id : uint8_t {
@@ -201,7 +205,8 @@ constexpr Strip nav_strip() { return {{sl::Back, sl::Up, sl::None, sl::Dn}}; }
 // The strip vocabulary (docs/UI_DESIGN.md 6, "Strip vocabulary"):
 //  * BACK is "Back" everywhere ("Stop" only while a fast-charge run is live: there it stops the output); Flow, with no
 //    level above it, leaves the short press blank and shows its long "Hero".
-//  * [-] / [+] move through a list as "Up" / "Dn", and change a value as "-" / "+".
+//  * [-] / [+] move through a list as "Up" / "Dn", and change a value as "-" / "+". On a two-view ring page [+] names the
+//    second view ("Ripple", "Lines") and [-] the first ("Trends", "Readings"), one at a time.
 //    "Tab-" / "Tab+" switch the PD tabs ("Mode" has no page since Cable R went in 1.4).
 //  * OK is a verb of the focused item, one of kOkVerbs (its long press is free text: Reset, Menu, Grp, Charger).
 //  * The footer never repeats the strip: no "OK", "BACK" or "+/-" instructions in footer text.

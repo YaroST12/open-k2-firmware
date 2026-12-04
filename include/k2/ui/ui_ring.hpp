@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The page ring: nine pages in one loop (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Log, K2).
+// The page ring: seven stops in one loop (Home, Numbers, Graph, Link, Tools, Log, K2). Numbers and Graph each carry two views
+// (Readings / Lines, Trends / Ripple), each its own page; entered, a short + shows the second view and - the first.
 // Pure (host-tested in tests/test_ui_ring.cpp); the Ui owns the one flag "ring view" and acts on what these return.
 //
 // In the ring view the keys only move: + next, - previous, OK enters the page, Back goes Home, long Back jumps to the page
 // chosen in Settings. An entered page owns the keys (the page's own scroll and actions); the Back it does not take leaves to
-// the ring on the same page. Lines and Numbers have nothing to act on, so they are view-only: OK does nothing there.
+// the ring on the same page. The stop keeps the view last shown.
 #pragma once
 #include <cstdint>
 #include "k2/core/strpack.hpp"
@@ -16,24 +17,47 @@
 
 namespace k2::ring {
 
-enum class Pos : uint8_t { Home, Lines, Numbers, Graph, Ripple, Link, Tools, Log, K2 };
-inline constexpr int kCount = 9;
+enum class Pos : uint8_t { Home, Numbers, Graph, Link, Tools, Log, K2 };
+inline constexpr int kCount = 7;
+
+// The kept view of each two-view stop (Ui keeps the bits; RAM only): set = the second view.
+inline constexpr uint8_t kViewLines = 1, kViewRipple = 2;
+
+// The bits after page p was shown as its stop's view; any other page leaves them.
+constexpr uint8_t note_view(uint8_t views, Page p) {
+    if (p == Page::Detail) return static_cast<uint8_t>(views & ~kViewLines);
+    if (p == Page::Lines) return static_cast<uint8_t>(views | kViewLines);
+    if (p == Page::Graphs) return static_cast<uint8_t>(views & ~kViewRipple);
+    if (p == Page::Ripple) return static_cast<uint8_t>(views | kViewRipple);
+    return views;
+}
+
+// Entered at the top level: the view a declined short + / - shows (+ the second view, - the first), else Page::Count.
+constexpr Page view_flip(Page p, Event e) {
+    if (e.press != Press::Short) return Page::Count;
+    if (e.button == Button::Plus) return p == Page::Detail ? Page::Lines : p == Page::Graphs ? Page::Ripple : Page::Count;
+    if (e.button == Button::Minus) return p == Page::Lines ? Page::Detail : p == Page::Ripple ? Page::Graphs : Page::Count;
+    return Page::Count;
+}
 
 constexpr Pos next(Pos p) { return static_cast<Pos>((static_cast<int>(p) + 1) % kCount); }
 constexpr Pos prev(Pos p) { return static_cast<Pos>((static_cast<int>(p) + kCount - 1) % kCount); }
 
-// Every ring page can be entered (Lines and Numbers too: entered they wear the same masthead and strip as the rest).
+// Every ring page can be entered (Numbers too: entered, + / - switch its views).
 constexpr bool can_enter(Pos) { return true; }
 
-// The masthead text in the ring view: the page's own rail name (at most 4 characters), so an entered page keeps its place.
-constexpr const rail::Title &mast_name(Pos p) {
-    static constexpr rail::Title kNames[kCount] = {rail::kHome, rail::kLine, rail::kNum, rail::kGraph, rail::kRipple, rail::kLink, rail::kTools, rail::kLog, rail::kK2};
+// The masthead text in the ring view: the page's own rail name, so an entered page keeps its place; a two-view stop names the
+// view on its base page.
+constexpr const rail::Title &mast_name(Pos p, Page base) {
+    if (p == Pos::Numbers && base == Page::Lines) return rail::kLine;
+    if (p == Pos::Graph && base == Page::Ripple) return rail::kRipple;
+    static constexpr rail::Title kNames[kCount] = {rail::kHome, rail::kNum, rail::kGraph, rail::kLink, rail::kTools, rail::kLog, rail::kK2};
     return kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
 }
 
 // The plain name for the Settings row's tail (at most 7 characters: the row's tail room).
 constexpr const char *name(Pos p) {
-    constexpr const char *kNames[kCount] = {K2_P("Home"), K2_P("Lines"), K2_P("Numbers"), K2_P("Graphs"), K2_P("Ripple"), K2_P("Link"), K2_P("Tools"), "Log", "K2"};
+    constexpr const char *kNames[kCount] = {K2_P("Home"), K2_P("Numbers"), K2_P("Graphs"), K2_P("Link"), K2_P("Tools"), "Log", "K2"};
     return kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
 }
 
@@ -44,10 +68,8 @@ constexpr Pos sanitize_target(unsigned v) { return v < static_cast<unsigned>(kCo
 // Total: every combination lands in the ring, so any opener (remote, charger test, rescan) leaves a defined position.
 constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
     Pos own = Pos::Home;
-    if (base == Page::Detail) own = Pos::Numbers;
-    else if (base == Page::Lines) own = Pos::Lines;
-    else if (base == Page::Graphs) own = Pos::Graph;
-    else if (base == Page::Ripple) own = Pos::Ripple;
+    if (base == Page::Detail || base == Page::Lines) own = Pos::Numbers;
+    else if (base == Page::Graphs || base == Page::Ripple) own = Pos::Graph;
     else if (base == Page::Settings) own = Pos::K2;
     else if (base == Page::ChargerTest) own = Pos::Link;
     switch (first) {
@@ -62,15 +84,14 @@ constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
     return own;
 }
 
-// What showing a ring position builds: a base page, or a menu over any base page (Connection Overview for Link).
+// What showing a ring position builds: a base page (a two-view stop: its kept view), or a menu over any base page (Connection
+// Overview for Link).
 struct Target { Page page; Menu menu; uint8_t tab; };
-constexpr Target target(Pos p) {
+constexpr Target target(Pos p, uint8_t views = 0) {
     switch (p) {
     case Pos::Home: return {Page::Home, Menu::Count, 0};
-    case Pos::Lines: return {Page::Lines, Menu::Count, 0};
-    case Pos::Numbers: return {Page::Detail, Menu::Count, 0};
-    case Pos::Graph: return {Page::Graphs, Menu::Count, 0};
-    case Pos::Ripple: return {Page::Ripple, Menu::Count, 0};
+    case Pos::Numbers: return {views & kViewLines ? Page::Lines : Page::Detail, Menu::Count, 0};
+    case Pos::Graph: return {views & kViewRipple ? Page::Ripple : Page::Graphs, Menu::Count, 0};
     case Pos::Link: return {Page::Lines, Menu::Connection, 0};
     case Pos::Tools: return {Page::Lines, Menu::Tools, 0};
     case Pos::Log: return {Page::Lines, Menu::Diagnosis, 0};

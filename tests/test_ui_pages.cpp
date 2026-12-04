@@ -67,8 +67,8 @@ static void test_label_sets() {
         {"Back", "Up", "Pick",   "Dn"},            // Charger test: a preset picks and advances
         {"Home", "Prev", "Enter", "Next"},         // Lines: the ring only
         {"Back", "Up", "Open",   "Dn"},            // K2 (Settings)
-        {"Back", "", "Zoom", ""},                  // Graph entered
-        {"Back", "", "Set/Hold", ""},              // Ripple entered
+        {"Back", "", "Zoom", "Ripple"},            // Graph entered: + the Ripple view
+        {"Back", "Trends", "Set/Hold", ""},        // Ripple entered: - the Trends view
         {"Back", "Up", "Actions", "Dn"},           // Connection (Charger place): Info page (OK opens the Actions page, Back leaves it)
         {"Back", "Up", "Share*", "Dn"},            // Diag's id: the K2 page's System rows, long OK shares the log
     };
@@ -87,7 +87,7 @@ static void test_label_sets() {
     }
 }
 
-// Ring navigation (the carousel of nine pages): + / - walk it with a wrap, OK enters a page with something to do, Back
+// Ring navigation (the carousel of seven stops): + / - walk it with a wrap, OK enters a page with something to do, Back
 // goes Home, long Back jumps to the page chosen in Settings. An entered page owns the keys; the Back it does not take leaves to
 // the ring on the same page. Long + / - never do anything.
 static void test_ring_navigation() {
@@ -104,7 +104,7 @@ static void test_ring_navigation() {
         CHECK_EQ(int(ui.ring_position()), i);
         CHECK_EQ(ui.ring_view(), true);
     }
-    CHECK_EQ(ui.page() == Page::Settings, 1);                          // 9 K2
+    CHECK_EQ(ui.page() == Page::Settings, 1);                          // 7 K2
     key(Button::Plus);
     CHECK_EQ(ui.page() == Page::Home, 1);                              // wraps
     key(Button::Minus);
@@ -114,24 +114,71 @@ static void test_ring_navigation() {
     key(Button::Plus, ButtonEvent::Long);                              // long presses move nothing
     key(Button::Minus, ButtonEvent::Long);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
-    // Back goes Home; OK enters the page in view, Lines and Numbers too.
+    // Back goes Home; OK enters the page in view, Numbers too.
     key(Button::Back);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
     key(Button::Plus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Lines));
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+    CHECK_EQ(ui.page() == Page::Detail, 1);                            // the Readings view
     key(Button::Ok);
-    CHECK_EQ(ui.ring_view(), false);                                   // Lines entered: Back only, the other keys move nothing
+    CHECK_EQ(ui.ring_view(), false);                                   // Numbers entered: + names and shows the Lines view
     {
         const PanelLabels pl = ui.labels();   // the slots in strip order: Back, -, OK, +
-        CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[1].shrt && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
+        CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[1].shrt && !*pl.b[2].shrt && std::string_view(pl.b[3].shrt) == "Lines", true);
     }
+    key(Button::Minus);                                                // nothing before the first view
+    CHECK_EQ(ui.page() == Page::Detail, 1);
     key(Button::Plus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Lines));
+    CHECK_EQ(ui.page() == Page::Lines, 1);                             // the Lines view, still entered, same stop
+    CHECK_EQ(ui.ring_view(), false);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+    CHECK_EQ(std::string_view(ui.current_opp_rail().title) == "LINES", true);                   // the masthead names the view
+    {
+        const PanelLabels pl = ui.labels();
+        CHECK_EQ(std::string_view(pl.b[1].shrt) == "Readings" && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
+    }
+    key(Button::Plus);                                                 // nothing past the second view
+    CHECK_EQ(ui.page() == Page::Lines, 1);
     key(Button::Back);
-    CHECK_EQ(ui.ring_view(), true);                                    // out to the ring, same page
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Lines));
-    key(Button::Plus); key(Button::Plus); key(Button::Plus);           // Numbers, Graph, Ripple
-    CHECK_EQ(ui.page() == Page::Ripple, 1);
+    CHECK_EQ(ui.ring_view(), true);                                    // out to the ring, same stop, the view kept
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+    CHECK_EQ(ui.page() == Page::Lines, 1);
+    CHECK_EQ(std::string_view(ui.current_opp_rail().title) == "LINES", true);
+    key(Button::Plus); key(Button::Minus);                             // round the ring and back: still the Lines view
+    CHECK_EQ(ui.page() == Page::Lines, 1);
+    key(Button::Ok); key(Button::Minus);                               // back to Readings
+    CHECK_EQ(ui.page() == Page::Detail, 1);
+    CHECK_EQ(ui.ring_view(), false);
+    {
+        const uint8_t rot = ui.rotation();                             // a turn of the screen keeps it entered
+        ui.set_rotation(static_cast<uint8_t>((rot + 1) & 3), t += 50); t = settle(ui, t);
+        CHECK_EQ(ui.ring_view(), false);
+        ui.set_rotation(rot, t += 50); t = settle(ui, t);
+        CHECK_EQ(ui.ring_view(), false);
+    }
+    CHECK_EQ(std::string_view(ui.current_opp_rail().title) == "NUMBERS", true);
+    key(Button::Back);
+    key(Button::Plus);                                                 // Graph, on Trends
+    CHECK_EQ(ui.page() == Page::Graphs, 1);
+    key(Button::Ok);
+    CHECK_STR(label(ui, Button::Plus), "Ripple");
+    {
+        key(Button::Ok);                                               // Zoom
+        const int span = int(ui.context().keep.home_window);
+        key(Button::Plus);                                             // the Ripple view
+        CHECK_EQ(ui.page() == Page::Ripple, 1);
+        CHECK_EQ(ui.ring_view(), false);
+        CHECK_EQ(std::string_view(ui.current_opp_rail().title) == "RIPPLE", true);
+        CHECK_STR(label(ui, Button::Minus), "Trends");
+        key(Button::Minus);                                            // and back: the zoom is kept
+        CHECK_EQ(ui.page() == Page::Graphs, 1);
+        CHECK_EQ(int(ui.context().keep.home_window), span);
+        key(Button::Plus);
+    }
+    key(Button::Back);
+    CHECK_EQ(ui.page() == Page::Ripple, 1);                            // the stop keeps the Ripple view in the ring
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Graph));
+    CHECK_EQ(std::string_view(ui.current_opp_rail().title) == "RIPPLE", true);
     key(Button::Ok);
     CHECK_EQ(ui.ring_view(), false);                                   // entered
     key(Button::Back);
@@ -162,7 +209,7 @@ static void test_ring_navigation() {
     key(Button::Back);
     CHECK_EQ(ui.ring_view(), true);
     // Link -> Charger Actions -> Test charger, then Back climbs: the charger test to Charger Actions, Actions to Overview, Overview to the ring.
-    for (int i = 0; i < 5; i++) key(Button::Plus);
+    for (int i = 0; i < int(ring::Pos::Link); i++) key(Button::Plus);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = 0;
     key(Button::Ok);
@@ -217,8 +264,8 @@ static void test_ring_flag_and_busy_skip() {
     CHECK_EQ((ui.session().flags & kSessionRingView) == 0, true);
     key(Button::Back);
     CHECK_EQ((ui.session().flags & kSessionRingView) != 0, true);
-    for (int i = 0; i < 4; i++) key(Button::Plus);                       // Ripple
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Ripple));
+    for (int i = 0; i < int(ring::Pos::Graph); i++) key(Button::Plus);   // Graph
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Graph));
     g_stub.pm.vbus_mv = 9000;                                            // a QC level was stopped with VBUS still raised: the
     ui.stop_fc(t += 100);                                                // 5 V release guard owns the ports until it is back at 5 V
     ui.tick(t += 100);
@@ -231,7 +278,7 @@ static void test_ring_flag_and_busy_skip() {
     key(Button::Minus);                                                  // and the other way round
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
     key(Button::Minus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Ripple));
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Graph));
     g_stub.pm.vbus_mv = 5000;
     for (int i = 0; i < 6; i++) ui.tick(t += 100);
     CHECK_EQ(ui.ports_busy(), false);
@@ -294,7 +341,7 @@ static void test_ring_link_keeps_card() {
     uint32_t t = 30000;
     const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 50); t = settle(ui, t); };
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t);
-    for (int i = 0; i < 4; i++) key(Button::Plus);
+    for (int i = 0; i < 2; i++) key(Button::Plus);       // Numbers (Lines view) -> Graph -> Link
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     key(Button::Ok);
     key(Button::Plus);                                   // Overview: the Cable card
@@ -1180,8 +1227,8 @@ static void test_tools_hub() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), kT0);
     CHECK_EQ(ui.list_state().count, 0);   // fixed rows, no scroll
     CHECK_EQ(ui.menu_depth(), 0u);
-    // The ring: + / - walk the nine pages, OK enters one. Lines (2 LINES) to Link (6 LINK) is four steps on.
-    for (int i = 0; i < 4; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
+    // The ring: + / - walk the seven stops, OK enters one. Numbers (on its Lines view) to Link is two steps on.
+    for (int i = 0; i < 2; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Cable)] = 0;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 35);
@@ -2050,7 +2097,7 @@ static void test_settings_units_row() {
     uiprefs::legacy_units_shown = true;
 }
 
-// Settings > Long Back: the ring position long Back jumps to. Home out of the box, OK walks the ring's nine positions and
+// Settings > Long Back: the ring position long Back jumps to. Home out of the box, OK walks the ring's seven positions and
 // remembers each in uiprefs; the ring view's long Back then goes there. restore_long_back is the boot half.
 // Every action of a place is a row of its entered page: the row exists once, and the keys (enter, walk, OK) reach its menu.
 static void test_every_bench_act_is_a_row() {
@@ -3537,7 +3584,9 @@ static void test_lines_numbers_entered_renders() {
             t = settle(ui, t);
             CHECK_EQ(ui.ring_view(), false);
             const PanelLabels pl = ui.labels();
-            CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[1].shrt && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
+            CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[2].shrt, true);   // the other view on + (Readings) / - (Lines)
+            CHECK_EQ(std::string_view(pl.b[1].shrt) == (lines ? "Readings" : ""), true);
+            CHECK_EQ(std::string_view(pl.b[3].shrt) == (lines ? "" : "Lines"), true);
             if (std::getenv("K2_DUMP")) dump_ui(lines ? "lines_entered" : "numbers_entered", rot);
             press(ui, Button::Back, ButtonEvent::Short, t += 20);
             CHECK_EQ(ui.ring_view(), true);
@@ -3578,7 +3627,7 @@ static void test_strip_fix_renders() {
         g_stub.pm_online = true;
         g_stub.pm = {};
         ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);   // Link left on Cable, the ring walked, OK: Cable again
-        for (int i = 0; i < 4; i++) key(Button::Plus);
+        for (int i = 0; i < 2; i++) key(Button::Plus);
         key(Button::Ok);
         key(Button::Plus);
         ui.on_button(Button::Back, ButtonEvent::Long, t += 50);
