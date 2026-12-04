@@ -138,7 +138,11 @@ test("strip: values from a state reply, magnitudes and the firmware's flow arrow
 test("rail: the K2 ring, the places under Link only inside it, Settings, then the web-only Terminal", () => {
   const h = K.railHtml({ cur: "home" });
   const names = [...h.matchAll(/class="k-nm">([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(names, ["Home", "Lines", "Numbers", "Graph", "Ripple", "Link", "Tools", "Log", "K2", "Settings", "Terminal"]);
+  assert.deepEqual(names, ["Home", "Numbers", "Graph", "Link", "Tools", "Log", "K2", "Settings", "Terminal"]);
+  assert.doesNotMatch(h, /href="#lines"|href="#ripple"/, "the views show only while their stop is the section");
+  const lv = K.railHtml({ cur: "lines" });
+  assert.match(lv, /class="k-rw k-ind k-cur" href="#lines" aria-current="page"/);
+  assert.match(K.railHtml({ cur: "ripple" }), /href="#ripple"/);
   assert.match(h, /k-ovl">web only</);
   assert.doesNotMatch(h, /href="#battery"/, "Battery lives inside Tools, not on the ring");
   assert.doesNotMatch(h, /#nw:/, "every ring page is on the web");
@@ -150,7 +154,7 @@ test("rail: the K2 ring, the places under Link only inside it, Settings, then th
   assert.equal([...c.matchAll(/aria-current/g)].length, 1);
   const t = K.railHtml({ cur: "test" });
   assert.match(t, /href="#charger"/, "the charger test sits under Link > Charger");
-  assert.equal([...K.railHtml({ cur: "menu", full: true }).matchAll(/class="k-rw k-ind/g)].length, 3, "the phone menu lists every place");
+  assert.equal([...K.railHtml({ cur: "menu", full: true }).matchAll(/class="k-rw k-ind/g)].length, 5, "the phone menu lists every place and the two second views (Lines, Ripple)");
   assert.doesNotMatch(c + h, /data-id/, "navigation rows are not kit radio rows");
 });
 
@@ -499,6 +503,11 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.equal(K.parentOf("twins"), "tools"); assert.equal(K.parentOf("pdlimit"), "tools");
   assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "tools"); assert.equal(K.sectionOf("twins"), "tools");
   for (const r of K.RING) assert.ok(K.ROUTES.includes(r), r);
+  // The seven-stop ring (2026-12-05): Lines and Ripple are views under Numbers and Graph; their addresses still open.
+  assert.deepEqual(K.RING, ["home", "numbers", "graph", "link", "tools", "log", "k2"]);
+  assert.equal(K.routeFor("#lines"), "lines"); assert.equal(K.routeFor("#ripple"), "ripple");
+  assert.equal(K.sectionOf("lines"), "numbers"); assert.equal(K.sectionOf("ripple"), "graph");
+  assert.equal(K.parentOf("lines"), "numbers"); assert.equal(K.parentOf("ripple"), "graph");
   assert.deepEqual(K.NW_PAGES, ["Loop probe", "PD Stress"], "only the tools a default build leaves out");
 });
 

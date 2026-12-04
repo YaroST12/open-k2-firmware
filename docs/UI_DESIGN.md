@@ -760,7 +760,7 @@ Ra guard window is full; `charger-test cancel` is BACK.
    | OK | a verb of the focused item | a verb | `Open`, `Send`, `Confirm`, `Zoom`...; never `Yes` / `Again` / `Span` |
 
    On a two-view ring stop (2026-12-05) [+] names the second view (`Ripple`, `Lines`) and [-] the first (`Trends`,
-   `Readings`), one at a time, the other key blank.
+   `Numbers`, the stop name: 7 characters fit either slot under Rotate buttons), one at a time, the other key blank.
 
    A second press that confirms reads `Confirm`; the footer says what is being confirmed
    ("Above 5V! Send again"), not which key does it.

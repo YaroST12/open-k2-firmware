@@ -49,7 +49,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 
 - Boot lands on Home in the ring view. `Ui::goto_page`, the remote `page N`, `open_connection`, `open_place` and a started
   charger test land entered (the page was asked for by name).
-- Two-view stops (user 2026-12-05, merge lab Q4-Q6): Numbers = Readings (`DetailPage`) | Lines (`LinesPage`); Graph = Trends (`GraphsPage`) | Ripple (`RipplePage`). Each view stays its own page and `Page` id. Entered at the top level, a short PLUS shows the second view and MINUS the first (`ring::view_flip`, `Ui::view_switch`); the strip names the other view on that key (`Lines` / `Readings`, `Ripple` / `Trends`), the other key is blank. OK keeps the view's own action (Graphs Zoom, Ripple settings, nothing on Readings / Lines). The masthead names the view (`NUMBERS` / `LINES`, `GRAPHS` / `RIPPLE`) in the ring and entered; the opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W). The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot). Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows. `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view; `page 5`, `page 6` open Graph entered on that view; a rotation keeps an entered view entered.
+- Two-view stops (user 2026-12-05, merge lab Q4-Q6): Numbers = Readings (`DetailPage`) | Lines (`LinesPage`); Graph = Trends (`GraphsPage`) | Ripple (`RipplePage`). Each view stays its own page and `Page` id. Entered at the top level, a short PLUS shows the second view and MINUS the first (`ring::view_flip`, `Ui::view_switch`); the strip names the other view on that key (`Lines` / `Numbers`, `Ripple` / `Trends`), the other key is blank. OK keeps the view's own action (Graphs Zoom, Ripple settings, nothing on Readings / Lines). The masthead names the view (`NUMBERS` / `LINES`, `GRAPHS` / `RIPPLE`) in the ring and entered; the opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W). The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot). Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows. `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view; `page 5`, `page 6` open Graph entered on that view; a rotation keeps an entered view entered.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238` (no permanent bottom footer),
@@ -1028,7 +1028,7 @@ No current render in `runs/ui-all`. Read from the code and the 2026-11-08 render
 
 ### 7.7 Lines
 
-Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Readings` on MINUS, masthead `LINES`); the only place the line volts show.
+Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Numbers` on MINUS, masthead `LINES`); the only place the line volts show.
 
 | diverges | proposal |
 |---|---|

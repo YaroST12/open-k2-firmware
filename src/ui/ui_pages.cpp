@@ -846,11 +846,11 @@ void LinesPage::update(uint32_t now_ms) {
 }
 
 bool LinesPage::on_event(Event) {
-    return false;   // entered: BACK leaves to the ring, - the Readings view (Ui::view_switch)
+    return false;   // entered: BACK leaves to the ring, - the Readings view, strip "Numbers" (Ui::view_switch)
 }
 
 Strip LinesPage::labels() const {
-    return {{sl::Back, sl::ViewReadings, sl::None, sl::None}};   // the Numbers stop's second view
+    return {{sl::Back, sl::ViewNumbers, sl::None, sl::None}};   // the Numbers stop's second view
 }
 
 void LinesPage::invalidate() {

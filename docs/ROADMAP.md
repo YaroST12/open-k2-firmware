@@ -1557,12 +1557,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 - **Ring 9 -> 7 stops: Ripple and Lines become views** (2026-12-05, `k2/ui-views` 1fa6faad, b5152c58 from `k2/integ` 6e887278;
   merge lab `runs/ui-merge/lab.html` #graphs / #numbers, user Q4, Q5 A, Q6 B; host tests and ARM build, not run on a K2). Ring: Home,
   Numbers, Graph, Link, Tools, Log, K2. Entered, + shows the second view (Lines, Ripple), - the first (Readings, Trends); the strip
-  names the other view, OK keeps Zoom / Ripple settings, the masthead names the view, the rail follows it (Lines V / A / W), the stop keeps the last
+  names the other view (`Numbers` on - in Lines), OK keeps Zoom / Ripple settings, the masthead names the view, the rail follows it (Lines V / A / W), the stop keeps the last
   view. Readings drops CC1, CC2, D+, D- (6 receipt rows). Long Back stays stored in the nine-page numbering (an old Lines / Ripple
   target lands on Numbers / Graph); remote list 0..6, `k2_remote settings set long_back Lines|Ripple` aliases; `page lines` /
   `page ripple` open the merged stop on that view. A rotation no longer drops an entered Numbers / Lines to the ring. text +220 B,
   bss 0. Renders `runs/ui-views/png/contact_sheet.png`. HW check: (1) walk the ring with + / -: 7 stops, mastheads HOME,
-  NUMBERS, GRAPHS, LINK, TOOLS, LOG, K2; (2) Numbers: OK, + -> LINES with `Readings` on -, live CC/D+/D- bars; - back; Back ->
+  NUMBERS, GRAPHS, LINK, TOOLS, LOG, K2; (2) Numbers: OK, + -> LINES with `Numbers` on -, live CC/D+/D- bars; - back; Back ->
   ring shows LINES at the Numbers stop; (3) Graph: OK, OK cycles the zoom, + -> RIPPLE (rail V / A / W, `Trends` on -, OK opens
   the settings, long OK holds), - back with the zoom kept; (4) Settings > Long Back cycles 7 names; a K2 whose stored target was
   Lines or Ripple boots onto Numbers / Graph; (5) turn the K2 on an entered Numbers / Lines: it stays entered; (6) all four rotations.

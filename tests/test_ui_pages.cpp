@@ -135,7 +135,7 @@ static void test_ring_navigation() {
     CHECK_EQ(std::string_view(ui.current_opp_rail().title) == "LINES", true);                   // the masthead names the view
     {
         const PanelLabels pl = ui.labels();
-        CHECK_EQ(std::string_view(pl.b[1].shrt) == "Readings" && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
+        CHECK_EQ(std::string_view(pl.b[1].shrt) == "Numbers" && !*pl.b[2].shrt && !*pl.b[3].shrt, true);
     }
     key(Button::Plus);                                                 // nothing past the second view
     CHECK_EQ(ui.page() == Page::Lines, 1);
@@ -3622,8 +3622,8 @@ static void test_lines_numbers_entered_renders() {
             t = settle(ui, t);
             CHECK_EQ(ui.ring_view(), false);
             const PanelLabels pl = ui.labels();
-            CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[2].shrt, true);   // the other view on + (Readings) / - (Lines)
-            CHECK_EQ(std::string_view(pl.b[1].shrt) == (lines ? "Readings" : ""), true);
+            CHECK_EQ(std::string_view(pl.b[0].shrt) == "Back" && !*pl.b[2].shrt, true);   // the other view: - Numbers on Lines, + Lines on Readings
+            CHECK_EQ(std::string_view(pl.b[1].shrt) == (lines ? "Numbers" : ""), true);
             CHECK_EQ(std::string_view(pl.b[3].shrt) == (lines ? "" : "Lines"), true);
             if (std::getenv("K2_DUMP")) dump_ui(lines ? "lines_entered" : "numbers_entered", rot);
             press(ui, Button::Back, ButtonEvent::Short, t += 20);

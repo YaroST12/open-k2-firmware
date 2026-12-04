@@ -164,16 +164,19 @@ int main() {
     // The view words: + names the second view, - the first; each stands alone and passes the strip rules.
     {
         const Strip a{{sl::Back, sl::None, sl::Zoom, sl::ViewRipple}}, b{{sl::Back, sl::ViewTrends, sl::SetHold, sl::None}};
-        const Strip c{{sl::Back, sl::None, sl::None, sl::ViewLines}}, d{{sl::Back, sl::ViewReadings, sl::None, sl::None}};
+        const Strip c{{sl::Back, sl::None, sl::None, sl::ViewLines}}, d{{sl::Back, sl::ViewNumbers, sl::None, sl::None}};
         for (const Strip &s : {a, b, c, d}) CHECK(label_violation(resolve(s)) == nullptr);
         CHECK(std::string_view(slot_label(sl::ViewRipple).shrt) == "Ripple" && std::string_view(slot_label(sl::ViewTrends).shrt) == "Trends");
-        CHECK(std::string_view(slot_label(sl::ViewLines).shrt) == "Lines" && std::string_view(slot_label(sl::ViewReadings).shrt) == "Readings");
+        CHECK(std::string_view(slot_label(sl::ViewLines).shrt) == "Lines" && std::string_view(slot_label(sl::ViewNumbers).shrt) == "Numbers");
         for (sl::Id w : {sl::ViewRipple, sl::ViewLines})   // a second-view word on - is wrong, and so is a pair of view words
             CHECK(label_violation(resolve(Strip{{sl::Back, w, sl::None, sl::None}})) != nullptr);
-        for (sl::Id w : {sl::ViewTrends, sl::ViewReadings})
+        for (sl::Id w : {sl::ViewTrends, sl::ViewNumbers})
             CHECK(label_violation(resolve(Strip{{sl::Back, sl::None, sl::None, w}})) != nullptr);
         CHECK(label_violation(resolve(Strip{{sl::Back, sl::ViewTrends, sl::None, sl::ViewRipple}})) != nullptr);
         CHECK(label_violation(resolve(Strip{{sl::Back, sl::Up, sl::None, sl::ViewLines}})) != nullptr);
+        // Rotate buttons can paint a - word in the + slot and back: each word fits the narrowest of the two (a label never goes blank).
+        const unsigned narrow = label_max_chars(Button::Minus) < label_max_chars(Button::Plus) ? label_max_chars(Button::Minus) : label_max_chars(Button::Plus);
+        for (sl::Id w : {sl::ViewRipple, sl::ViewTrends, sl::ViewLines, sl::ViewNumbers}) CHECK(std::string_view(slot_label(w).shrt).size() <= narrow);
     }
 
     std::printf("%d checks, %d failed\n", g_n, g_bad);

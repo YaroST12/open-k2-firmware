@@ -167,7 +167,7 @@ namespace sl {
     X(ViewRipple, "Ripple", "", "", false)                                                                             \
     X(ViewTrends, "Trends", "", "", false)                                                                             \
     X(ViewLines, "Lines", "", "", false)                                                                               \
-    X(ViewReadings, "Readings", "", "", false)
+    X(ViewNumbers, "Numbers", "", "", false) 
 // k2-plain-end
 
 enum Id : uint8_t {
@@ -206,7 +206,7 @@ constexpr Strip nav_strip() { return {{sl::Back, sl::Up, sl::None, sl::Dn}}; }
 //  * BACK is "Back" everywhere ("Stop" only while a fast-charge run is live: there it stops the output); Flow, with no
 //    level above it, leaves the short press blank and shows its long "Hero".
 //  * [-] / [+] move through a list as "Up" / "Dn", and change a value as "-" / "+". On a two-view ring page [+] names the
-//    second view ("Ripple", "Lines") and [-] the first ("Trends", "Readings"), one at a time.
+//    second view ("Ripple", "Lines") and [-] the first ("Trends", "Numbers": the stop name, 7 characters so it fits a rotated slot), one at a time.
 //    "Tab-" / "Tab+" switch the PD tabs ("Mode" has no page since Cable R went in 1.4).
 //  * OK is a verb of the focused item, one of kOkVerbs (its long press is free text: Reset, Menu, Grp, Charger).
 //  * The footer never repeats the strip: no "OK", "BACK" or "+/-" instructions in footer text.

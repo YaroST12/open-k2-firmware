@@ -148,10 +148,10 @@ const char *label_violation(const PanelLabels &p) {
     const SlotLabel &back = p.b[static_cast<int>(Button::Back)], &minus = p.b[static_cast<int>(Button::Minus)],
                     &ok = p.b[static_cast<int>(Button::Ok)], &plus = p.b[static_cast<int>(Button::Plus)];
     if (!one_of(back.shrt, {"Back", "Stop", "Home", ""})) return "BACK must read Back or Home";
-    if (!one_of(minus.shrt, {"", "-", kUp, "Tab-", "Prev", "Hero-", "Trends", "Readings"})) return "[-] must be -, Up, Tab-, Prev, Hero- or a first view";
+    if (!one_of(minus.shrt, {"", "-", kUp, "Tab-", "Prev", "Hero-", "Trends", "Numbers"})) return "[-] must be -, Up, Tab-, Prev, Hero- or a first view";
     if (!one_of(plus.shrt, {"", "+", kDn, "Tab+", "Mode", "Next", "Hero+", "Ripple", "Lines"})) return "[+] must be +, Dn, Tab+, Mode, Next, Hero+ or a second view";
     // A view word switches to the other view: it stands alone, the other of [-] / [+] blank.
-    const bool view_minus = one_of(minus.shrt, {"Trends", "Readings"}), view_plus = one_of(plus.shrt, {"Ripple", "Lines"});
+    const bool view_minus = one_of(minus.shrt, {"Trends", "Numbers"}), view_plus = one_of(plus.shrt, {"Ripple", "Lines"});
     if ((view_minus && plus.shrt[0]) || (view_plus && minus.shrt[0])) return "a view word stands alone";
     // Prev / Next (ring, share parts) and Hero- / Hero+ move a pair, never one alone or crossed.
     if (eq(minus.shrt, "Prev") != eq(plus.shrt, "Next")) return "Prev and Next go together";
