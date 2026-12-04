@@ -108,7 +108,6 @@ void RipplePage::draw_static() {
 }
 
 void RipplePage::invalidate() {
-    bar_valid_ = false;
     vpp_f_.invalidate();
     freq_f_.invalidate();
     vrms_f_.invalidate();

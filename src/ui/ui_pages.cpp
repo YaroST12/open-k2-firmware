@@ -257,10 +257,6 @@ kit::OppRailSpec PageBase::opp_rail() const {
     return {(is_menu() || bar_icon_) ? title_ : kBarNames[static_cast<int>(id_)], 0, 0, kit::OppTelemetry::Vaw};
 }
 
-// Option B (Pure 2-Side-Bar): title, pager dots and live telemetry live on the 16 px Opposite Telemetry Rail,
-// so the legacy horizontal TopBar helpers are no-ops.
-void PageBase::title_bar() { bar_valid_ = true; }
-void PageBase::title_badge(bool) { bar_valid_ = true; }
 
 bool PageBase::scroll_event(ListView &lv, Event e, uint32_t now_ms) {
     if (e.press != Press::Short) return false;
@@ -1179,33 +1175,13 @@ int16_t pt_text_y(const kit::KvLayout &l, int row) {
 void PdTriggerPage::draw_static() {
     reset_paint();
     if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
-    paint_bar();
 }
 
 void PdTriggerPage::reset_paint() {
-    rsig_ = bsig_ = barsig_ = tsig_ = vsig_ = 0;
+    rsig_ = bsig_ = tsig_ = vsig_ = 0;
     foot_.invalidate();
     body_step_ = kNoStep;
     send_.invalidate();
-}
-
-// The wizard bar: "n/3 PD <step>" with the progress rule (the voltage and current steps share segment 2, a fixed offer
-// has no voltage step). LIVE and the refusal view carry the plain name. The V x A readout behind the rule is title_badge's.
-void PdTriggerPage::paint_bar() {
-    const bool refused = refusal_ != Refusal::None;
-    const WizStep st = wiz_.step;
-    const uint32_t sg = 1u + (refused ? 8u : static_cast<uint32_t>(st));
-    if (sg == barsig_) return;
-    barsig_ = sg;
-    bar_valid_ = false;   // the band repaint erased the readout: title_badge redraws it
-    struct PtBar { const char *title; uint8_t step; };
-    static constexpr PtBar kBar[5] = {
-        {K2_P("PD offer"), 1}, {K2_P("PD voltage"), 2}, {K2_P("PD current"), 2}, {K2_P("PD confirm"), 3}, {K2_P("PD live"), 0}
-    };
-    const char *title = refused ? K2_P("PD Trigger") : kBar[static_cast<unsigned>(st)].title;
-    const int step = refused ? 0 : kBar[static_cast<unsigned>(st)].step;
-    (void)title; (void)step;
-    bar_valid_ = true;
 }
 
 // Opened from Tools: refuse outright inline, unplugged or without caps; else the wizard starts on the
@@ -1261,7 +1237,6 @@ void PdTriggerPage::update(uint32_t now_ms) {
     }
     if (refusal_ == Refusal::NoCaps && !pd::is_fake() && link.attached() && caps_->valid && caps_->num_pdos > 0) enter();   // the offers arrived
     if (refusal_ != Refusal::None) {
-        paint_bar();
         title_badge(false);
         paint_refusal();
         return;
@@ -1271,13 +1246,10 @@ void PdTriggerPage::update(uint32_t now_ms) {
     if (!ctx_.trig_armed) armed_at_ = 0;
     else if (!armed_at_) armed_at_ = now_ms ? now_ms : 1;
     if (rsig_ || body_step_ != static_cast<uint8_t>(wiz_.step)) {   // back from a refusal view, or a new step
-        const uint32_t keep_bar = barsig_;
         reset_paint();
-        barsig_ = keep_bar;
         if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBodyY);   // below the progress rule
         body_step_ = static_cast<uint8_t>(wiz_.step);
     }
-    paint_bar();
     title_badge(false);
     switch (wiz_.step) {
     case WizStep::Offer: paint_offer(now_ms); break;
@@ -1783,25 +1755,8 @@ bool TriggerPage::scan_view() const {
 
 void TriggerPage::draw_static() {
     kind_ = 255;   // the trace ring and the model survive a repaint, the paint signatures do not
-    bsig_ = barsig_ = tsig_ = ysig_ = 0;
+    bsig_ = tsig_ = ysig_ = 0;
     foot_.invalidate();
-    paint_bar();
-}
-
-// The wizard bar: "1/3 FC trigger" with the progress rule while a protocol is picked, drafted and reviewed; the live and
-// scan views carry the plain name. The live V x A readout behind the rule is title_badge's.
-void TriggerPage::paint_bar() {
-    const bool scan = scan_view();
-    const auto stage = model_.stage();
-    const bool retarget = model_.retargeting();
-    const uint32_t sg = 1u + unsigned(stage) + 8u * retarget + 16u * scan;
-    if (sg == barsig_) return;
-    barsig_ = sg;
-    bar_valid_ = false;   // the band repaint erased the readout: title_badge redraws it
-    const char *title = scan ? K2_P("FC scan") : retarget ? K2_P("Retarget") : K2_P("FC Trigger");
-    const int step = scan || stage == trig::Stage::Live ? 0 : stage == trig::Stage::Pick ? 1 : stage == trig::Stage::Edit ? 2 : 3;
-    (void)title; (void)step;
-    bar_valid_ = true;
 }
 
 void TriggerPage::sample() {
@@ -2109,7 +2064,6 @@ void TriggerPage::paint_scan() {
 }
 
 void TriggerPage::update(uint32_t now_ms) {
-    paint_bar();
     title_badge(false);
     model_.set_ceiling(power::max_vbus_mv());
     model_.tick(ctx_.now);
@@ -2208,7 +2162,7 @@ void TriggerPage::leave() {
 void TriggerPage::invalidate() {
     target_v_.invalidate(); vbus_v_.invalidate(); held_v_.invalidate(); state_v_.invalidate();
     send_.invalidate();
-    bsig_ = barsig_ = tsig_ = ysig_ = 0;
+    bsig_ = tsig_ = ysig_ = 0;
     foot_.invalidate();
     tile_sig_.fill(0);
     kind_ = 255;

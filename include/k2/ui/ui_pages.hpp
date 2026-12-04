@@ -280,10 +280,10 @@ protected:
     PageBase(UiContext &c, Page id, rail::Title title);
     PageBase(UiContext &c, Page id, rail::Title title, Icon icon);
     bool is_menu() const { return id_ == Page::Count; }
-    void title_bar();
-    // Right end of the top chrome bar: the compact V x A readout, the LAST pill when stale,
-    // empty on Home (its hero carries the values).
-    void title_badge(bool last);
+    // Option B (Pure 2-Side-Bar): title, pager dots and telemetry live on the Opposite Telemetry Rail; the legacy TopBar
+    // helpers are no-ops.
+    void title_bar() {}
+    void title_badge(bool) {}
     // Short [+] / [-] scroll `lv` down / up one row; declined when the list does not overflow.
     bool scroll_event(ListView &lv, Event e, uint32_t now_ms = 0);
     // Shared settings pick list on ctx_.rows: init, repaint after a view change, draw, [+]/[-] clamp step.
@@ -309,9 +309,7 @@ protected:
     bool has_icon_ = false;
     Icon icon_ = Icon::Bolt;
     bool bar_icon_ = false;    // a rotation page that shows its icon and title_ in the bar (a Bench place)
-    bool bar_valid_ = false;   // the right half of the chrome bar matches bar_sig_
-    uint32_t bar_sig_ = 0;
-    ReadoutShown readout_shown_;   // what the right half shows, for a repaint of the changed cells only (title_badge)
+    bool bar_valid_ = false;   // read by nothing (the TopBar is gone); PD Stress still writes it
 };
 
 class ChargerTestPage;
@@ -1289,7 +1287,6 @@ public:
 private:
     trig::Run run() const;
     bool scan_view() const;               // the scan results are showing (not while the release monitor runs)
-    [[gnu::noinline]] void paint_bar();                   // top bar: title, "n/3" step and the progress rule
     [[gnu::noinline]] void paint_main(uint32_t now_ms);
     [[gnu::noinline]] void paint_release(bool fresh);       // the release monitor: an AlertBand and the measured VBUS
     [[gnu::noinline]] void paint_scan();                    // one verdict row per scan step and the summary
@@ -1303,7 +1300,7 @@ private:
     kit::ActionCell send_;                // Review: SEND, then CONFIRM with the draining bar
     Elem foot_;
     uint8_t kind_ = 255;                  // body painted: 0 main, 1 scan
-    uint32_t bsig_ = 0, barsig_ = 0, tsig_ = 0, ysig_ = 0;
+    uint32_t bsig_ = 0, tsig_ = 0, ysig_ = 0;
     std::array<uint32_t, fc::kScanSteps> tile_sig_{};   // per scan row (verdict, tail) cache
     int16_t trace_mv_[kTraceLen] = {};
     int trace_n_ = 0;
@@ -1339,7 +1336,6 @@ public:
 private:
     enum class Refusal : uint8_t { None, Inline, NoCaps };
     SetupState refusal_state() const;
-    [[gnu::noinline]] void paint_bar();             // top bar: "n/3 PD <step>" and the progress rule
     [[gnu::noinline]] void paint_refusal();         // flow diagram, requirement checklist and the reason footer
     [[gnu::noinline]] void paint_offer(uint32_t now_ms);   // OFFER: the PDOs as kit RowList rows
     [[gnu::noinline]] void paint_value();           // VOLTAGE / CURRENT: key/value table, the big value, the range bar
@@ -1358,7 +1354,7 @@ private:
     uint8_t body_step_ = 0xFF;    // the step the body was last cleared for
     uint32_t armed_at_ = 0;       // when the second-OK window opened (0 = not armed): drains the CONFIRM bar
     uint32_t rsig_ = 0;           // refusal view signature (0 = not painted)
-    uint32_t bsig_ = 0, barsig_ = 0, tsig_ = 0, vsig_ = 0;   // body, top bar, edge marks / resets, verdict
+    uint32_t bsig_ = 0, tsig_ = 0, vsig_ = 0;   // body, edge marks / resets, verdict
     Elem foot_;
     SmallField<12> f_[2];         // the live cells of the step: power + big value, or measured V + A
     kit::ProgressBar range_;      // VOLTAGE / CURRENT: where the value sits in its range
