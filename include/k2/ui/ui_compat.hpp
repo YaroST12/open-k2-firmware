@@ -65,6 +65,7 @@ private:
     bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
     std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
 
+    void fill_slice(int i, kit::Stack &s) const;
     void paint_setup(bool full);
     void paint_result_head(bool full);
     void paint_no_caps(bool full);
@@ -117,8 +118,8 @@ private:
     };
     struct ResData {
         compat::Result res{};
-        char text[24]{};
-        char note[32]{};
+        StrBuf<24> text;
+        StrBuf<32> note;
     };
     union Payload {
         PickData pick;
