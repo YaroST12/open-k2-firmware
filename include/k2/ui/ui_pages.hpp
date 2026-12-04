@@ -861,6 +861,7 @@ public:
     bool on_event(Event e) override;
     Strip labels() const override;
     void invalidate() override;
+    void forget_cells();
     struct ZoneRect { int16_t x0, y0, x1, y1; };
 private:
     struct Frame;   // everything one update decides before it draws (ui_home.cpp)
