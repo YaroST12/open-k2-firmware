@@ -255,12 +255,15 @@ struct RowSpec {
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
 };
+// Dense rows (RowList::init_dense) read a RowSpec so: marker Verdict, Icon or None; text, col2 (at the list's col2 column), tail or chevron, note. Two fields change meaning there: section_before marks a group heading (dim
+// text at the marker column, the tail dim, a 1 px rule under it), and marker_color on a row without a marker is col2's ink
+// (0 = dim). Dense rows carry no Icon markers (a 12 px icon would touch the next row).
 constexpr int16_t kCol2X = 104;
 // The run of `s` that starts at `at`: a quantity (digits, '.', '-' and its V, A or W: `unit` = that letter) or the plain text up
 // to the next quantity (`unit` = 0). Returns where the run ends.
 std::size_t unit_run(std::string_view s, std::size_t at, char &unit);
-// The 12 x 12 marker at (x, y) on `bg`.
-void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint16_t bg);
+// The marker at (x, y) on `bg`: 12 x 12, or `size` (a dense row's 10 px square; an Icon keeps its 12 px).
+void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint16_t bg, int16_t size = kMarkSize);
 // A drill-in chevron (5 x 9) whose right edge is `right`, centred on `cy`.
 void draw_drill(const Surface &s, int16_t right, int16_t cy, uint16_t color);
 
@@ -268,6 +271,14 @@ void draw_drill(const Surface &s, int16_t right, int16_t cy, uint16_t color);
 // or open row); the selection is kept and lights again on entering (docs/UI_SYSTEM.md 0.2). Ui sets it with the ring state.
 void set_browse(bool on);
 bool browsing();
+
+// Dense rows (user 2026-12-04, the Log and the Black Box; level-2 close-up pages only): font 12 on a 16 px pitch, a 10 px
+// marker at kDenseMarkX, the text at kDenseTextX (kDenseMarkX in a list without markers), the tail right-aligned to
+// kDenseTailX; the focused row with a note opens kDenseNoteH for one font-12 note line.
+// The note line starts 1 px under the row (kDenseNoteH 15 px): the landscape map squeezes rows to 87 %, and the 12 px glyphs
+// of the text and the note must not touch there.
+constexpr int16_t kDenseRowH = 16, kDenseNoteH = 15, kDenseMarkX = 6, kDenseMark = 10, kDenseTextX = 20, kDenseTailX = 202;
+constexpr int kDenseTextPx = kDenseTailX - kDenseTextX;   // 182 px: 30 cells of font 12 from the text edge to the tail edge
 
 // A ListView whose rows share one look. One instance lives in the UiContext (only one page is visible at a time); a
 // page binds it with init(), keeps its own selection and re-applies count and selection on every update().
@@ -278,6 +289,13 @@ public:
     // The list sits at (0, y) and shows as many rows as fit above the footer with the open row counted. A different `ctx` than
     // the last bind (another page) restarts the window at the top; the same one keeps count and offset (repaint passes).
     void init(const Surface &s, int16_t y, RowFn fn, void *ctx);
+    // The dense look (kDenseRowH, or a tighter pitch for a log of one-line rows): the same list, selection and note; col2 in a
+    // fixed column from col2_x.
+    void init_dense(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t pitch, int16_t col2_x) {
+        bind(s, y, fn, ctx, pitch, col2_x);
+    }
+    // Clears the surface below the list's window (a page that does not clear its body) once, after init.
+    void fill_gap() const;
     void set_count(int n) { count_ = n < 0 ? 0 : n; list_.set_count(count_, false); }
     void select(int index) { sel_ = index; list_.set_highlight(lit()); }
     int selected() const { return sel_; }
@@ -305,6 +323,8 @@ public:
 private:
     static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, Field &f);
     static uint32_t row_sig_cb(void *ctx, int index);
+    void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x);   // dense_pitch 0: the default look
+    int16_t extra() const { return dense_ ? kDenseNoteH : kFocusExtra; }
     int lit() const { return browsing() ? -1 : sel_; }   // the row that shows focus (-1: none, browse)
 
     // The one firmware instance is UiContext::rows in the .bss global Ui (host tests build locals: zeroing kept there).
@@ -316,6 +336,9 @@ private:
     int count_ K2_BSS_ZERO, sel_ K2_BSS_ZERO;
     int16_t extra_ = -1;          // the focus expansion last applied (-1 = unknown)
     int16_t text_x_ = kTextX;     // text_x(any row has a marker), re-read on every draw
+    int16_t pitch_ = kRowH;
+    int16_t col2_x_ K2_BSS_ZERO;
+    bool dense_ K2_BSS_ZERO;
 };
 
 // ---- KvTable -------------------------------------------------------------------------------------------------------------

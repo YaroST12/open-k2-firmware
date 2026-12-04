@@ -24,7 +24,7 @@ void rx(Buf& b, std::uint32_t ts, unsigned hdr) { add(b, Type::Rx, ts, {0xE0, st
 void tx(Buf& b, std::uint32_t ts, unsigned hdr) { add(b, Type::Tx, ts, {std::uint8_t(hdr), std::uint8_t(hdr >> 8), 1, 2, 3, 4}); }
 std::string text(const v::Row& r) {
     char o[32];
-    return std::string(o, v::format_row(r, o));
+    return std::string(o, v::format_dt(r, o));
 }
 }  // namespace
 
@@ -43,19 +43,19 @@ int main() {
     v::Row r;
     CHECK_EQ(v::row_at(b, 0, r), 1);
     CHECK_STR(r.name, "SrcCap"); CHECK_EQ(r.dir, '<'); CHECK_EQ(r.dt_us, 0u);
-    CHECK_STR(text(r).c_str(), ("<SrcCap     " + std::string(9, ' ')).c_str());
+    CHECK_STR(text(r).c_str(), "        ");
     CHECK_EQ(v::row_at(b, 1, r), 1);
     CHECK_STR(r.name, "Request"); CHECK_EQ(r.dir, '>'); CHECK_EQ(r.dt_us, 9800u);
-    CHECK_STR(text(r).c_str(), ">Request       +9.8ms");
+    CHECK_STR(text(r).c_str(), "  +9.8ms");
     CHECK_EQ(v::row_at(b, 2, r), 1);
     CHECK_STR(r.name, "TX nocrc"); CHECK_EQ(r.dir, '!'); CHECK_EQ(r.dt_us, 700u);
-    CHECK_STR(text(r).c_str(), "!TX nocrc      +0.7ms");
+    CHECK_STR(text(r).c_str(), "  +0.7ms");
     CHECK_EQ(v::row_at(b, 3, r), 1);
     CHECK_STR(r.name, "HardRst rx"); CHECK_EQ(r.dt_us, 500000u);
-    CHECK_STR(text(r).c_str(), "!HardRst rx    +500ms");
+    CHECK_STR(text(r).c_str(), "  +500ms");
     CHECK_EQ(v::row_at(b, 4, r), 1);
     CHECK_STR(r.name, "DETACH"); CHECK_EQ(r.dt_us, 2000000u);
-    CHECK_STR(text(r).c_str(), "!DETACH        +2.00s");
+    CHECK_STR(text(r).c_str(), "  +2.00s");
     CHECK_EQ(v::row_at(b, 5, r), 0);
 
     {   // a truncated tail (a capture cut mid-record) is ignored, not read past
@@ -89,9 +89,8 @@ int main() {
             put(Type::Poll, ts + 50000, {0x40, std::uint8_t(k), 0, 0});
         }
         col.flush([&](Type ty, std::uint32_t tt, std::span<const std::uint8_t> pl) { return ring.push(ty, tt, pl); });
-        std::uint32_t lead = 0;
-        CHECK_COND(col.lead(ring, lead));
-        caps.start(Trigger::VbusDip, 40000, ring, kCapPre, lead);
+        CHECK_COND(ring.holds(col.lead()));
+        caps.start(Trigger::VbusDip, 40000, ring, kCapPre, col.lead());
         const auto& s = caps.slot(0);
         const std::span<const std::uint8_t> d(s.buf.data(), s.len);
         CHECK_EQ(d[1], int(Type::Rx));                       // the run's first frame leads the capture

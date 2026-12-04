@@ -23,8 +23,9 @@ struct Row {
 std::size_t count_rows(std::span<const std::uint8_t> records);
 bool row_at(std::span<const std::uint8_t> records, std::size_t index, Row& out);
 
-// "<SrcCap      12.3ms": direction, name padded to 12, the delta right-aligned. Returns the length.
-std::size_t format_row(const Row& r, std::span<char> out);
+// The time since the previous row right-aligned in kDtCells ("  +12.3ms", blanks for the first row). Returns the length.
+inline constexpr std::size_t kDtCells = 8;
+std::size_t format_dt(const Row& r, std::span<char> out);
 
 // Capture summary for the list and header, absolute so nothing ticks while the screen is up:
 // format_duration "850ms", "2.5s", "12s", "1m15s"; format_capture "#7 2.5s 5 msg" (sequence number, time

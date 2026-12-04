@@ -93,17 +93,11 @@ bool row_of(const std::uint8_t* r, Row& out) {
         if (len < kHeader + 1) return false;
         name = p[0] ? K2_P("ATTACH") : K2_P("DETACH");
         break;
-    case Type::RxRepeat: {   // a run of repeated Source_Capabilities the recorder collapsed: "SrcCap x9"
+    case Type::RxRepeat:   // a run of repeated Source_Capabilities the recorder collapsed: "SrcCap x9"
         if (len < kHeader + 2) return false;
-        std::size_t n = 0;
-        const std::span<char> o(out.name, sizeof out.name - 1);
-        strpack::for_chars(K2_P("SrcCap x"), [&](char c) { put(o, n, c); });
-        put_num(o, n, std::min<unsigned>(rd16(p), 999));
-        out.name[n] = 0;
-        out.dir = '<';
-        out.t_us = rd32(r + 2);
-        return true;
-    }
+        name = K2_P("SrcCap x");
+        dir = '<';
+        break;
     default:
         return false;
     }
@@ -111,6 +105,7 @@ bool row_of(const std::uint8_t* r, Row& out) {
     std::size_t n = 0;
     strpack::for_chars(name, [&](char c) { if (n < sizeof nm - 1) nm[n++] = c; });
     if (dir != '!' && nm[0] == 'G' && nm[4] == 'C') return false;   // GoodCRC
+    if (Type(type) == Type::RxRepeat) put_num({nm, sizeof nm - 1}, n, std::min<unsigned>(rd16(p), 999));
     std::memcpy(out.name, nm, sizeof nm);
     out.dir = dir;
     out.t_us = rd32(r + 2);
@@ -154,12 +149,8 @@ bool row_at(std::span<const std::uint8_t> records, std::size_t index, Row& out) 
     return found;
 }
 
-std::size_t format_row(const Row& r, std::span<char> out) {
+std::size_t format_dt(const Row& r, std::span<char> out) {
     std::size_t n = 0;
-    put(out, n, r.dir);
-    std::size_t k = 0;
-    while (r.name[k]) put(out, n, r.name[k++]);
-    while (n < 12) put(out, n, ' ');
     char t[12];
     std::size_t m = 0;
     std::span<char> ts(t, sizeof t);
@@ -181,8 +172,7 @@ std::size_t format_row(const Row& r, std::span<char> out) {
             put(ts, m, 's');
         }
     }
-    std::size_t width = 21;
-    while (n + m < width) put(out, n, ' ');
+    while (n + m < kDtCells) put(out, n, ' ');
     for (std::size_t i = 0; i < m; i++) put(out, n, t[i]);
     return n;
 }

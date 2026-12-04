@@ -18,6 +18,7 @@ inline constexpr std::size_t kLabelChars = 16;     // a RowList label (font 16 f
 inline constexpr std::size_t kTailChars = 6;       // the tail: the finding's time, m:ss, "1h05m", "12h05m", "1111h"
 inline constexpr std::size_t kNoteChars = 29;      // the focused row's note (font 12 from x28, 174 px on the 208 px canvas)
 inline constexpr std::size_t kVerdictChars = 27;   // a footer or a full-width 16 px line
+inline constexpr std::size_t kCountChars = 6;      // a finding's count beside its label: "3x" .. "65535x"
 
 // One row of the screen list: the findings in rank order, then the healthy lines, then the data lanes.
 struct Row {
@@ -26,9 +27,12 @@ struct Row {
     std::array<char, 24> label{};                   // <= kLabelChars
     std::array<char, 12> tail{};                    // <= kTailChars, empty for no time
     std::array<char, 40> note{};                    // <= kNoteChars
+    std::array<char, 8> count{};                    // "3x" (<= kCountChars), empty when the finding counts nothing
 };
 unsigned row_count(const Report& r);                // 0 before any session
 bool row(const Report& r, unsigned idx, Row& out);
+// A row's count and note as one line ("3x, could not be decoded"; <= kNoteChars): the Log stamp's sub-line.
+void evidence(const Row& w, std::span<char> out);
 
 // "Link OK, power short" (<= kVerdictChars); "No PD session yet" for an empty report.
 void verdict(const Report& r, std::span<char> out);

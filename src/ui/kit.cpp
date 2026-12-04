@@ -192,14 +192,14 @@ void draw_drill(const Surface &s, int16_t right, int16_t cy, uint16_t color) {
     }
 }
 
-void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint16_t bg) {
+void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint16_t bg, int16_t size) {
     const bool on = r.state != 0;
     const uint16_t col = r.marker_color ? r.marker_color : on ? kFocus : kDim;
     // The square is drawn at its native size, clipped to the viewport (not squeezed with the row body like a plain
     // fill): in a landscape rotation the row mapping can squeeze a 1 px border line away to zero physical rows,
     // and which lines vanish moves as the rows scroll — the selection squares then lose their top or bottom edge.
     // The whole square is mapped once and every sub-rect is offset in native pixels, so the 1 px frame survives.
-    const Rect m = gfx_native_rect(s, x, y, kMarkSize, kMarkSize);
+    const Rect m = gfx_native_rect(s, x, y, size, size);
     if (m.w <= 0 || m.h <= 0) return;
     const auto fill = [&](int16_t ox, int16_t oy, int16_t fw, int16_t fh, uint16_t c) {
         gfx_fill_panel({static_cast<int16_t>(m.x + ox), static_cast<int16_t>(m.y + oy), fw, fh}, c);
@@ -242,7 +242,7 @@ void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint1
     case Marker::Level: break;
 #endif
     case Marker::Verdict:
-        draw_verdict(s, x, y, kMarkSize, kMarkSize, static_cast<Verdict>(r.state), {}, bg);
+        draw_verdict(s, x, y, size, size, static_cast<Verdict>(r.state), {}, bg);
         break;
     case Marker::Icon:
         draw_icon(s, x, y, r.icon, r.marker_color ? r.marker_color : kDim, bg);
@@ -250,12 +250,17 @@ void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint1
     }
 }
 
-void RowList::init(const Surface &s, int16_t y, RowFn fn, void *ctx) {
+void RowList::init(const Surface &s, int16_t y, RowFn fn, void *ctx) { bind(s, y, fn, ctx, 0, 0); }
+
+void RowList::bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x) {
     const bool rebind = ctx != ctx_;
     surf_ = s; y_ = y; fn_ = fn; ctx_ = ctx;
-    int rows = (kFooterY - y - kFocusExtra) / kRowH;
+    dense_ = dense_pitch != 0;
+    pitch_ = dense_ ? dense_pitch : kRowH;
+    col2_x_ = col2_x;
+    int rows = (kFooterY - y - extra()) / pitch_;
     if (rows > ListView::kMaxRows) rows = ListView::kMaxRows;
-    list_.init(s, 0, y, 1, kRowH, rows, kSmall, draw_row_cb, this);
+    list_.init(s, 0, y, 1, pitch_, rows, kSmall, draw_row_cb, this);
     list_.set_row_sig(row_sig_cb, this);
     list_.set_row_bg(kBg, kFocusFill, kBg);   // Fieldbook: white space between rows, no hairlines
     list_.set_full_lane(true);
@@ -268,6 +273,11 @@ void RowList::init(const Surface &s, int16_t y, RowFn fn, void *ctx) {
 void RowList::invalidate() {
     list_.invalidate();
     extra_ = -1;
+}
+
+void RowList::fill_gap() const {
+    const int16_t end = static_cast<int16_t>(y_ + list_.state().visible * pitch_ + extra());
+    if (end < kFooterY) gfx_fill(surf_, 0, end, surf_.w, static_cast<int16_t>(kFooterY - end), kBg);
 }
 
 void RowList::clear_body_around(const Surface &s) {

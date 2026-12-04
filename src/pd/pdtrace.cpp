@@ -58,9 +58,7 @@ K2_HOT void rec(Type t, std::initializer_list<std::uint8_t> p) { push(t, {p.begi
 K2_HOT void rec_buf(Type t, std::uint8_t* p, std::size_t n) { push(t, {p, n}); }
 K2_HOT void trigger(Trigger t) {
     flush();
-    std::uint32_t lead;
-    if (!g_collapse.lead(g_ring, lead)) lead = kNoLead;
-    g_caps.start(t, systick::millis(), g_ring, kCapPre, lead);
+    g_caps.start(t, systick::millis(), g_ring, kCapPre, g_collapse.lead());
 }
 std::uint8_t lo(unsigned v) { return std::uint8_t(v); }
 std::uint8_t hi(unsigned v) { return std::uint8_t(v >> 8); }
