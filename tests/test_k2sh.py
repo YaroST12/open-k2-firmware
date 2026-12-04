@@ -205,6 +205,11 @@ class Cdc(unittest.TestCase):
         self.assertEqual(sh.run_line("sh dp hiz"), 0)
         self.assertEqual(lines, [k2sh.k2sh_words.LAB_HINT])
 
+    def test_log_port_greeting_names_the_build(self):
+        sh, lines, _, port = make(port=FakePort(b"open-k2 log port (commands: tools/k2sh.py)\r\n"))
+        self.assertEqual(sh.run_line("sh accp read 0x80"), 0)
+        self.assertEqual(lines, ["open-k2 log port (commands: tools/k2sh.py)", k2sh.k2sh_words.LAB_HINT])
+
     def test_opened_once_and_warns_after_drive(self):
         opens = []
         port = FakePort()
@@ -257,6 +262,28 @@ class HostWords(unittest.TestCase):
             sh.close()
         self.assertEqual([c for c, _ in sh.words.sent], [k2_remote.CMD_LEASE, k2_remote.CMD_LEASE, k2_remote.CMD_STOP])
         self.assertIn("stop sent", err.getvalue())
+
+    def test_greeting_matches_the_firmware(self):
+        src = (Path(__file__).resolve().parent.parent / "src/core/shell_hw_hot.cpp").read_text()
+        self.assertIn('put("' + k2sh.LOG_PORT_GREETING, src)
+
+    def test_exit_cancels_a_twin_run_it_started(self):
+        import json
+        fx = json.loads((Path(__file__).resolve().parent / "fixtures/shell_words.json").read_text())
+        run = next(c for c in fx["words"] if c["action"].startswith("twin2,") and "started" in c["out"])
+        cancel = next(c for c in fx["words"] if c["action"].startswith("twin8,"))
+        replies = {}
+        for case in (run, cancel):
+            for cmd, _req, status, rsp in case["calls"]:
+                replies.setdefault(cmd, []).append((status, bytes.fromhex(rsp)))
+        replies.setdefault(k2_remote.CMD_STOP, []).append((0, bytes(6)))
+        sh, lines, _, _ = make(replies=replies)
+        sh.words.run("", run["action"])
+        self.assertTrue(sh.words.twin_started and sh.words.armed)
+        with redirect_stderr(io.StringIO()):
+            sh.close()
+        self.assertEqual(sh.words.sent[-1][0], k2_remote.CMD_STOP)
+        self.assertFalse(sh.words.twin_started)
 
     def test_log_on_opens_the_cdc_port_first(self):
         sh, lines, _, port = make(port=FakePort(b"msg#2\r\n"), replies={k2_remote.CMD_CDC_STREAM: [(0, bytes([0, 0, 1, 1]))]})

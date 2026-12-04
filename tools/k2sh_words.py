@@ -809,7 +809,7 @@ def word(line, call):
     return out + (run(action, call) if action else "")
 
 
-# The actions that leave the output above 5 V under the host (the dead-man lease arms): k2sh keeps the lease alive after these.
+# The actions after which the dispatcher arms the dead-man lease (fc above 5 V, twin run): k2sh keeps the lease alive after these.
 def arms_lease(action):
     w, a = decode_action(action)
-    return w == "fc" and a[1] > CONFIRM_ABOVE_MV or (w == "twin" and a["op"] in (T_RUN, T_INLINE))
+    return w == "fc" and a[1] > CONFIRM_ABOVE_MV or (w == "twin" and a["op"] == T_RUN)   # the dispatcher arms on these only
