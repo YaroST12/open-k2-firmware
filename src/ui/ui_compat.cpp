@@ -49,14 +49,11 @@ static_assert(int(twin::Limiter::None) == 0 && int(twin::Limiter::Device) == 1 &
 constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved sinks")};
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
-// The focused offer's verdict in words (the marker says it as a shape; the values are in the row).
-constexpr const char *kRowNotes[] = {K2_P("Not used by the sink"), K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Cable blocks it above ")};   // by compat::PdoVerdict, then the blocked note
 
 static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kStackChipEnd - 14), "Setup slice tag fits");
 static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kStackRight - kit::kStackBadgeX), "Setup empty hint fits");
 static_assert(all_fit_p(kVerdictWords, kSmallAdvPx, 208 - 5 * int(kSmallAdvPx) - 8), "verdict word + \" 240W\" fits the band");
 static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "Picker empty row fits");
-static_assert(all_fit_p(kRowNotes, kLabelAdv, kit::kNoteMaxPx - 5 * int(kLabelAdv)), "a row note + \"3.25A\" fits the note box");
 
 void copy_str(char *dst, std::size_t cap, std::string_view src) {
     if (cap == 0) return;
@@ -659,11 +656,10 @@ void CompatPage::pick_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out)
     out.tail = pk.tail;
 }
 
-void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpec &out) {
-    auto &self = *static_cast<CompatPage *>(self_ptr);
-    auto &rd = self.u_.res;
+// No note: the marker carries the verdict (user, 2026-12-04).
+void CompatPage::res_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out) {
+    auto &rd = static_cast<CompatPage *>(self_ptr)->u_.res;
     rd.text.clear();
-    rd.note.clear();
 
     if (rd.res.n_rows == 0 || index < 0 || index >= rd.res.n_rows) {
         out.text = K2_PSV("No PD offers");
@@ -680,16 +676,6 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
     out.text = rd.text.view();
     out.state = static_cast<uint8_t>(kMarks[static_cast<int>(row.verdict)]);
     if (row.verdict == compat::PdoVerdict::Unused) out.text_color = kDim;
-
-    if (focused) {
-        StrBufBase &nb = rd.note;
-        const bool caps = row.verdict == compat::PdoVerdict::CableCaps;
-        const bool blocked = caps && row.got_mv == 0;   // the cable's voltage keeps the offer out
-        nb.put(kRowNotes[blocked ? 4 : static_cast<int>(row.verdict)]);
-        if (blocked) home::put_level(nb, self.cab_mv_, 'V');
-        else if (caps) home::put_level(nb, row.cap_ma ? row.cap_ma : self.cab_ma_, 'A');
-        out.note = nb.view();
-    }
 }
 
 }  // namespace k2

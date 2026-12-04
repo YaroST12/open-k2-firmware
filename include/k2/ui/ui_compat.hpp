@@ -119,7 +119,6 @@ private:
     struct ResData {
         compat::Result res{};
         StrBuf<24> text;
-        StrBuf<32> note;
     };
     union Payload {
         PickData pick;
