@@ -106,7 +106,7 @@ CMD_TRACE_HID = 0x73      # Black Box ring pushed over HID: stop / start / keepa
 TH_STOP, TH_START, TH_KEEPALIVE, TH_STATUS = range(4)
 TH_FLAG_ALL = 0x01        # start: from the oldest ring record instead of now
 CMD_LAB = 0x51            # lab probes: PA8 load pulse
-CMD_CABLE_R = 0x50        # passive cable resistance (two-point method), status / reset
+CMD_CABLE_R = 0x50        # retired in 1.4 (passive cable resistance): reserved, never reused; `cable-r` says so
 CMD_UFCS = 0x52           # UFCS frame/timing tuner (RAM only) and the 5 V handshake + opener probe (tools/ufcs_sweep.py)
 CMD_QRTEST = 0x53         # QR scan-test rig (k2/ui/ui_qrtest.hpp): fit table / full-screen test QR / stop; draws only
 QRTEST_LIST, QRTEST_SHOW, QRTEST_STOP = 0, 1, 2
@@ -180,8 +180,6 @@ UFCS_STATES = ["idle", "running", "done"]
 UFCS_VERDICTS = ["none", "no-handshake", "silent", "garbage", "answered", "overvoltage", "source-lost", "inline", "stopped"]
 UFCS_CLASSES = ["none", "mirror", "delayed"]
 UFCS_STARTS = ["ok", "busy", "inline", "not-5v", "no-monitor", "resetting"]
-CABLE_OP_STATUS, CABLE_OP_RESET, CABLE_OP_PASSIVE, CABLE_OP_KELVIN = 0, 1, 2, 3
-CABLE_GRADES = ["waiting", "excellent", "good", "fair", "poor"]
 CMD_RIPPLE = 0x22         # ripple capture on PA1, samples follow as stream frames
 CMD_SCREEN_DATA = 0x8A          # stream frames of a screenshot
 CMD_RIPPLE_DATA = 0x8B          # stream frames of a ripple capture: offset(2) + u16 samples
@@ -204,8 +202,7 @@ ACTIONS_NEED_CONFIRM = ("fc-scan",)
 # web's tools/web/k2proto.js SETTINGS is the same table: tests/test_settings_table.py compares all three). kind: toggle,
 # pick (choices = labels in value order), range (min..max), list (choices = (value, label)), usb (choices = (flags, label);
 # net and webusb modes only on builds that have them).
-SETTINGS_USB_MODES = [(0, "off"), (1, "HID"), (2, "Drive"), (3, "HID+Drive"), (5, "HID+Net"), (8, "WebUSB"),
-                      (10, "WebUSB+Drive"), (9, "HID+WebUSB")]
+SETTINGS_USB_MODES = [(0, "off"), (1, "HID"), (5, "HID+Net"), (8, "WebUSB"), (9, "HID+WebUSB")]   # 2 (the drive) retired in 1.4
 SETTINGS = [
     {"key": "usb_link", "label": "USB Link", "kind": "usb", "min": 0, "max": 15, "choices": SETTINGS_USB_MODES},
     {"key": "autorotate", "label": "Autorotate", "kind": "pick", "min": 0, "max": 4,
@@ -247,9 +244,10 @@ CONN_TABS = ["source", "cable", "sink"]
 CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "cable": CONN_ALIAS_BASE + 1, "emarker": CONN_ALIAS_BASE + 1,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
-# Menu pages `page` can open directly: every menu but Share (needs a record) and QrTest (needs its params), as Ui::goto_page refuses
-# those two (tests/test_page_names.py pins the pair against src/ui/ui.cpp).
-OPENABLE_MENUS = tuple(m for m in PAGES[ROTATION_PAGES:] if m not in ("share", "qrtest"))
+# Menu pages `page` can open directly: every menu but Share (needs a record), QrTest (needs its params) and the retired Cable R
+# ("cabler", 1.4: the slot stays so later numbers hold), as Ui::goto_page refuses those (tests/test_page_names.py pins them).
+RETIRED_MENUS = {"cabler": "1.4"}
+OPENABLE_MENUS = tuple(m for m in PAGES[ROTATION_PAGES:] if m not in ("share", "qrtest") and m not in RETIRED_MENUS)
 
 
 def page_name(i):
@@ -434,7 +432,7 @@ class RemoteError(RuntimeError):
         if cmd == CMD_APPLE_READ and payload and payload[0] < len(APPLE_REFUSALS):
             text += f" ({APPLE_REFUSALS[payload[0]]})"   # the arm refusal reason (pd::AppleRefusal)
         if cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_NO_RAM:
-            text = f"command {cmd} failed: refused: no RAM: USB drive enabled (switch the drive off in Tools > USB link and replug)"
+            text = f"command {cmd} failed: refused: no RAM: shared buffer in use (a held capture or the net function)"
         elif cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_PORTS:
             text += " (a trigger, scan or test owns D+/D-)"
         elif cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_SVOOC:
@@ -922,15 +920,6 @@ def decode_adc_raw(p):
     return {"ok": bool(p[0]),
             "channels": {ch: u16(1 + 2 * i) for i, ch in enumerate(ADC_CHANNELS)},
             "scan": {name: u16(21 + 2 * i) for i, name in enumerate(ADC_SCAN)}}
-
-
-def decode_cable_r(p):
-    _need(p, 16, "cable-r")
-    u16 = lambda o: int.from_bytes(p[o:o + 2], "little")
-    return {"idle": bool(p[0] & 1), "valid": bool(p[0] & 2), "kelvin": bool(p[0] & 4),
-            "pos_mohm": u16(12), "gnd_mohm": u16(14),
-            "grade": CABLE_GRADES[p[1]] if p[1] < len(CABLE_GRADES) else f"?{p[1]}",
-            "r_mohm": u16(2), "idle_mv": u16(4), "idle_ma": u16(6), "load_mv": u16(8), "load_ma": u16(10)}
 
 
 def decode_ripple_info(p):
@@ -4313,7 +4302,7 @@ SVOOC_CAP_MAX_S = 20
 SVOOC_NO_WORD = 0xFFFF
 SVOOC_STAGES = ["idle", "wake", "listen", "rest", "answer", "exit", "done"]
 SVOOC_REFUSALS = ["none", "not confirmed", "D+/D- busy", "no host link", "no power monitor", "sink on the bottom port",
-                  "inline mode", "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: USB drive enabled",
+                  "inline mode", "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: shared buffer in use",
                   "USB-A waiver but PD is active"]
 SVOOC_ABORTS = ["none", "VBUS over 12 V", "current over 50 mA", "charger off-script", "host gone", "power monitor lost",
                 "sink appeared", "PD contract appeared", "D+/D- edge storm", "no adapter answer", "time cap", "stopped", "PD contract lost", "PD contract changed"]
@@ -4636,8 +4625,33 @@ class StoreFailed(Exception):
     pass
 
 
+STORE_OP_READ_LOG = 8   # remote_proto.hpp kStoreReadLog: [8, off u16] -> off(2) total(2) n(1) data
+
+
+def read_saved_log(link):
+    """The saved log snapshot (/log.txt, written by `store save-log`) as bytes, read in chunks; b"" when none."""
+    out, off, total = bytearray(), 0, None
+    while total is None or off < total:
+        p = link.call(CMD_STORE, bytes([STORE_OP_READ_LOG]) + off.to_bytes(2, "little")).payload
+        _need(p, 5, "store read-log")
+        total, n = int.from_bytes(p[2:4], "little"), p[4]
+        _need(p, 5 + n, "store read-log")
+        if n == 0:
+            break
+        out += p[5:5 + n]
+        off += n
+    return bytes(out)
+
+
 def cmd_store(link, a):
     """Explicit flash-store actions; the K2 only writes flash when asked here."""
+    if a.store_cmd == "read-log":
+        data = read_saved_log(link)
+        r = {"action": "read-log", "bytes": len(data), "text": data.decode("latin-1")}
+        if getattr(a, "out", None):
+            Path(a.out).write_bytes(data)
+            r["file"] = a.out
+        return r
     payload = bytes([{"list": 0, "save-emarker": 1, "save-log": 3}[a.store_cmd]])
     p = link.call(CMD_STORE, payload).payload
     _need(p, 8, "store")
@@ -4651,8 +4665,7 @@ def cmd_store(link, a):
 
 
 def cmd_cable_r(link, a):
-    op = {"reset": CABLE_OP_RESET, "passive": CABLE_OP_PASSIVE, "kelvin": CABLE_OP_KELVIN}.get(a.cable_cmd, CABLE_OP_STATUS)
-    return decode_cable_r(link.call(CMD_CABLE_R, bytes([op])).payload)
+    raise SystemExit("cable-r: removed in 1.4 (the cable resistance meter is gone; the e-marker read stays: `emarker`)")
 
 
 def cmd_qrtest(link, a):
@@ -5746,6 +5759,8 @@ def page_index(text):
         return PAGES.index(t)
     if t.isdigit() and int(t) < ROTATION_PAGES:
         return int(t)
+    if t in RETIRED_MENUS:
+        raise ValueError(f"{t}: removed in {RETIRED_MENUS[t]}")
     names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)))
     raise ValueError(f"page must be one of {', '.join(names)} (old names: pd emarker identify) or 0..{ROTATION_PAGES - 1}")
 
@@ -6540,11 +6555,15 @@ def _render(name, r):
         return text + (f"\nwrote {r['png']}" if "png" in r else "")
     if name == "debug" and "header" in r:
         return f"fed sop={r['sop']} header=0x{r['header']:04X} objects={r['objects']}"
+    if name == "store" and r.get("action") == "read-log":
+        if not r["bytes"]:
+            return "no saved log (store save-log writes one)"
+        return r["text"].rstrip("\n") + (f"\n({r['bytes']} bytes, also in {r['file']})" if "file" in r else "")
     if name == "store":
         text = (f"store {r['action']} ok: {r['count']} e-marker records in the library"
                 f"{', native slot filled' if r['native_slot'] else ''}"
                 f"{', foreign data in the library page (kept)' if r['foreign'] else ''}"
-                f"{', ' + str(r['native_records']) + ' native library records (NATIVE/ on the drive)' if r['native_records'] else ''}; "
+                f"{', ' + str(r['native_records']) + ' native library records' if r['native_records'] else ''}; "
                 f"saved log {r['log_len']} bytes; flash bank {r['bank']}")
         return text + (f"\nsaved e-marker as slot {r['slot']}" if r["action"] == "save-emarker" else "")
     if name == "flash-dump":
@@ -6615,19 +6634,6 @@ def _render(name, r):
                     "(BACK or `qrtest stop` leaves)")
         if "qrtest_stop" in r:
             return "qrtest: test screen popped" if r["qrtest_stop"] else "qrtest: no test screen was showing"
-    if name == "cable-r" and r["kelvin"]:
-        if not r["valid"]:
-            return ("cable resistance (kelvin): waiting for sense wires on CC1/CC2/D- and a load of 0.45 A or more"
-                    " - the K2 path is not included")
-        return (f"cable resistance (kelvin): {r['r_mohm']} mOhm ({r['grade']}), pos {r['pos_mohm']} mOhm, "
-                f"gnd {r['gnd_mohm']} mOhm - K2 path not included")
-    if name == "cable-r":
-        if not r["valid"]:
-            return ("cable resistance: waiting " + ("for a load step of 1 A or more over the idle reference "
-                    f"({r['idle_mv']} mV, {r['idle_ma']} mA)" if r["idle"] else "for an idle reference (< 0.2 A)")
-                    + " - passive, uses your own load")
-        return (f"cable resistance: {r['r_mohm']} mOhm ({r['grade']}), idle {r['idle_mv']} mV {r['idle_ma']} mA, "
-                f"load {r['load_mv']} mV {r['load_ma']} mA - includes the K2 path up to the VBUS tap")
     if name == "debug":
         if "cc_matrix" in r:
             return f"cc-matrix set to {r['cc_matrix']}"
@@ -6814,7 +6820,7 @@ def build_parser():
     scs.add_parser("list", help="saved cards, newest first")
     sh = scs.add_parser("show", help="one card in the run-summary format")
     sh.add_argument("id", type=int)
-    sx = scs.add_parser("export", help="all cards as a JSON array (same text as CARDS.JSON on the USB drive)")
+    sx = scs.add_parser("export", help="all cards as a JSON array")
     sx.add_argument("--out", required=True)
     sn = scs.add_parser("rename", help="name a card (the only way to name one)")
     sn.add_argument("id", type=int)
@@ -7026,11 +7032,13 @@ def build_parser():
     sfl.add_argument("--start", type=int, default=0, metavar="N", help="first pair index (default 0)")
     sfl.add_argument("--count", type=int, default=None, metavar="N", help="at most N pairs (default: all)")
     sfs.add_parser("svooc-stop", help="stop the SuperVOOC trigger: stop answering, lines to passive idle")
-    sst = sub.add_parser("store", help="flash store behind the USB drive (writes only when asked)")
+    sst = sub.add_parser("store", help="flash store (writes only when asked)")
     sss = sst.add_subparsers(dest="store_cmd", required=True)
     sss.add_parser("list", help="records in the store")
     sss.add_parser("save-emarker", help="save the inline cable into the saved-cable library (same as emarker save)")
-    sss.add_parser("save-log", help="save the recent log text to flash (shown as SAVEDLOG.TXT)")
+    sss.add_parser("save-log", help="save the recent log text to flash")
+    srl = sss.add_parser("read-log", help="read the saved log back (decode msg#<id> lines with tools/logdb.py decode)")
+    srl.add_argument("--out", metavar="FILE", help="also write the raw bytes to FILE")
     sub.add_parser("reboot", help="reset the K2")
     sfs = sub.add_parser("fs", help="file system maintenance")
     sfsc = sfs.add_subparsers(dest="fs_cmd", required=True)
@@ -7254,12 +7262,8 @@ def build_parser():
     sbrd.add_argument("--all", action="store_true", help="every stored run")
     sbct = sbats.add_parser("continue", help="reopen the newest run's last phase (ended too early or cut); refused while one runs")
     sbct.add_argument("id", type=int, nargs="?", default=0, help="the newest run's id (0 or omitted: the newest)")
-    sc = sub.add_parser("cable-r", help="cable resistance: passive two-point meter or Kelvin 8-wire (never drives VBUS)")
-    scs = sc.add_subparsers(dest="cable_cmd", required=True)
-    scs.add_parser("status", help="idle reference, loaded point, result")
-    scs.add_parser("reset", help="clear the reference and start over")
-    scs.add_parser("passive", help="select the passive two-point meter (includes the K2's own path)")
-    scs.add_parser("kelvin", help="select the 8-wire Kelvin mode (sense fixture on CC1/CC2/D-, >= 0.45 A)")
+    sc = sub.add_parser("cable-r", help="removed in 1.4 (the cable resistance meter)")
+    sc.add_argument("cable_cmd", nargs="*", help=argparse.SUPPRESS)
     sq = sub.add_parser("qrtest", help="QR scan-test rig (draws a full-screen test QR only): list the fit table, "
                     "stop the test screen, or show one: qrtest VERSION PX [QUIET]")
     sq.add_argument("args", nargs="+", metavar="ARG",

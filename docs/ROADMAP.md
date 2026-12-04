@@ -2131,8 +2131,6 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   current code routes both CC switches in every boot mode, gates every Rd carry-over on a pin mark that only a pinned
   boot writes (a HID-powered K2 stays passive on every reset) and resumes a charger run after a power loss; built and
   host-tested only. Procedures T23 and, as the regression check to run first, T24 in `HW_TEST_PROCEDURES.md`.
-- The passive cable-resistance estimate against a reference cable, and Kelvin (8-wire) cable resistance, which needs
-  a sense fixture on CC1, CC2 and D-.
 - WebHID dashboard in Chrome (Linux hidraw path tested with the Python tools only).
 - OPPO VOOC / SVOOC: no handshake seen yet (CHARGER_QUIRKS).
 - **SuperVOOC phone responder and the charger-test ceiling stage** (k2/svooc-responder, built and host-tested only).
@@ -2305,13 +2303,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 | Feature | Status | Hardware | Notes |
 |---|---|---|---|
 | HID log + remote channel | done | verified | off by default; Settings > USB Link; left port needs a C-to-A cable |
-| USB link modes (HID, HID+Drive, HID+Network) | done | verified | runtime, kept in /usb.cfg on the littlefs volume, applied on replug; PMA budget in ARCHITECTURE |
-| `K2 DRIVE` mass storage (status, log, saved cables) | done | verified | read-only FAT synthesis |
+| USB link modes (HID, WebUSB, HID+WebUSB, HID+Network) | done | verified | runtime, kept in /usb.cfg on the littlefs volume, applied on replug; PMA budget in ARCHITECTURE |
 | CDC-NCM network, DHCP, HTTP dashboard | done, off by default | verified | lwIP + TinyUSB; `192.168.7.1`; compiled only with `K2_NET=1` (default build frees ~8 KB RAM and ~70 KB flash); the gate builds the variant |
 | Hands-free DFU flasher (`--auto-dfu`), `.k2` packer | done | verified | MINUS at plug-in is the fallback |
 | Remote protocol and `tools/k2_remote.py` | done | verified | |
 | WebHID dashboard (`tools/web`) | done | not verified in Chrome | |
-| WebUSB transport (vendor interface, `K2_WEBUSB=1`) | prototype, off by default | built only, needs hardware | replaces the HID remote channel; firmware, `k2_usb.py` (pyusb), `k2proto.js` + dashboard; modes WebUSB / +Shell / +Drive / +Drive+Shell (no HID) and the HID+WebUSB fallback. Android Chrome via OTG verified by the user 2026-11-29 (1.3.0-590). Validate: desktop Chrome on Linux (udev rule), Windows WinUSB binding, ZLP-tolerant reads, DFU_ENTER over the vendor pipe |
+| WebUSB transport (vendor interface, `K2_WEBUSB=1`) | prototype, off by default | built only, needs hardware | replaces the HID remote channel; firmware, `k2_usb.py` (pyusb), `k2proto.js` + dashboard; modes WebUSB / +Shell (no HID) and the HID+WebUSB fallback. Android Chrome via OTG verified by the user 2026-11-29 (1.3.0-590). Validate: desktop Chrome on Linux (udev rule), Windows WinUSB binding, ZLP-tolerant reads, DFU_ENTER over the vendor pipe |
 | `make smoke` hardware test | done | verified | writes `build/smoke/<hash>/` |
 
 ## Charger test
@@ -2364,14 +2361,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 | Apple cable 6-chunk reader | done | not verified | `pd_engine` | |
 | Record codec (`emrec`), JSON (`emjson`), names (`emname`) | done | verified | `emrec`, `emjson`, `emname` | |
 | Cable library, 140 entries (/emk files) | done | verified | `emlib`, `flash_map.hpp` | **FLASH** |
-| Save, list, rename, delete (device, remote, drive) | done | verified | `emlib`, `ui_emarker` | **FLASH** |
+| Save, list, rename, delete (device, remote) | done | verified | `emlib`, `ui_emarker` | **FLASH** |
 | Spoof (answer SOP' with a saved cable) | done; refused while a sink is inline | verified on the top plug (2026-11-06) | `emk_spoof` | HV (a faked 5 A / 50 V cable) |
 | Spoof quirk table, K2E2 clones, `emarker learn` (power a real cable, replay DI / SVIDs / Modes / seeded vendor commands, record the replies) | done | not verified (host tests only) | `emk_quirk`, `emk_learn`, `emk_learn_hw` | PASSIVE (cable in the bottom port, no charger) |
 | Lab OPPO / OnePlus probe, **built only with `K2_OPPO_PROBE=1`** (default off: with the flag off the image is the one without it and 0x4D answers UnknownCmd; host tests `make test K2_OPPO_PROBE=1`) (`k2_remote pd oppo-probe [--skip-swap] [--steps mask] [--auth-words HEX x4] [--repeat N]`, then `pd oppo-power MV [MA] --confirm`): on a 5 V contract the sink sends its own DR_Swap (becomes DFP; Reject / Wait / Not_Supported keep UFP and the VDMs still go out), AUTH (structured cmd 31 + 4 host-drawn words, the answer recorded, never verified), POWER and EXAPDO (unstructured cmd 1 / 2, last word decoded: imax / vmax, "extra PPS current"), DR_Swap back, Get_Source_Cap with the caps diff; one message at a time, never while an AMS waits for its answer; hard reset / soft reset / detach end it and restore UFP. `oppo-power` asks only a point the list in force advertises | done | not verified (host tests only); planned run: OnePlus 120 W brick on the top plug, genuine cable dangling in the bottom port, spoof off, with and without `--skip-swap`, then with the cable unplugged | `oppo_probe`, `pd_sink`, `fusb302`, `remote` | ACTIVE sink at 5 V (no load); `oppo-power` above 5 V needs --confirm |
 | Lab EEPROM dump, **`K2_EEPROM_READ`** (default 1; 0 = UnknownCmd) (`k2_remote debug eeprom probe`, `debug eeprom dump --out FILE [--size N]`): read-only 24Cxx at 0x50..0x57 on either I2C bus, probe + addressing guess + chunked dump, prints 0x000..0x0FF and 0x400..0x40F; plus `debug eeprom cal-clear --expect HEX24 --yes` (**`K2_EEPROM_CAL_CLEAR`**, default 0, lab build only): compare-and-swap zeroing of the 12 calibration trim bytes 0x04..0x0F of the 24C16 on the INA bus, nothing else can be written | done | not verified (host tests only): needs the board's EEPROM bus and width confirmed | `eeprom`, `i2c`, `remote` | passive; no VBUS, no load |
 | Lab listen attach (`k2_remote lab listen-attach --secs 10 --port bottom`, then `k2_stream timeline`): forced detach first (Rd off until VBUS < 0.8 V or 1.5 s; `--no-detach` skips it), then Rd on, Auto-CRC off, passive receive of SOP / SOP' / SOP'', never transmits; hears what a brick says to its own cable (SOP' Discover Identity, the OPPO command 31 challenge and the cable's answer) | done | not verified: the first version (Rd blink, no detach) heard 0 frames in 15 s on the OnePlus 120 W brick (VBUS stayed 5.27 V, 2026-11-18); the detach version is host-tested only | `pd_listen`, `fusb302`, `remote` | PASSIVE (charger in the bottom or top port, no load) |
-| Passive cable resistance (idle vs load) | done | not verified against a reference | `cable_r`, `ui_cabler` | PASSIVE |
-| Kelvin 8-wire cable resistance (`cable-r kelvin`, Mode on the Cable R page) | done | not verified (needs a sense fixture and at least 0.45 A of load) | `cable_r`, `ui_cabler` | |
 
 ## Black Box
 
@@ -2384,7 +2379,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 | Black Box saves deferred inside a charger test: rare kinds budgeted (`kRareBudget` 2 per run), waiting captures kept in their RAM slots, overflow counted (`drop=` / `defer=` in `[BB]`), one write per idle poll after the run (ARCHITECTURE "Flash writes during a charger test") | done, host-tested (`tests/test_run_writes.cpp`: 21 erases inside a 39-row run before, 2 now) | not verified. Validate: (1) a full charger-test run on a source that resets or refuses often (Xiaomi 6 A, FH22) with `tools/loop_survey.py` running: no PD-service gap over the 25 ms answer window inside the run beyond the journal's own writes, and at most two `[BB] ... held=1` saves (the rare ones) between START and the end of Releasing; (2) the `[BB] saves=... drop=N defer=M` lines land after Releasing, one per `poll()` pass, and `pd_trace.py captures` then lists the kept captures; (3) a run that ends by cancel or an unsafe exit flushes the same way | `bbpersist`, `pdtrace` |
 | Diagnosis: ranked Fail / Warn / Info findings per attach session, passive (`pd_trace.py diagnose`, Cmd 0x72, shell `diag`) | done | not verified | `diag`, `diag_live`, `diag_wire` |
 | Diagnosis on screen: Tools > PD diagnosis, Home row 1 `Diag <word>`, Who's attached Source footer | done | not verified | `diag_screen`, `ui_diagnosis`, `home_model` |
-| WebHID timeline viewer, MSC export of captures | planned | n/a | |
+| WebHID timeline viewer | planned | n/a | |
 
 ## Transition capture
 
@@ -2411,11 +2406,20 @@ Per-charger results are in `CHARGER_QUIRKS.md`.
 | One-click auto detector (FCP/SCP/AFC/QC2/QC3/VOOC/QC3+) | done; guard rechecked through reset phases | not verified | `fc_scan`, `fc_engine` | HV (up to 9 V) |
 | Trigger safety rules | done | n/a (host tests) | `fc_safety` | |
 
+## Removed
+
+- **K2 DRIVE mass storage** (1.4, 9b037db8; user: never used). The USB Link modes lose Drive; a stored Drive mode
+  boots as HID + shell and the record is rewritten. The saved log stays reachable: `k2_remote.py store read-log`
+  (STORE op 8) and the web K2 page's SAVED LOG button (6482ddb5).
+- **Cable R, the passive cable resistance meter** (1.4, a9d57286; user: drop). Page, Kelvin mode, remote CABLE_R 0x50
+  (reserved, answers UnknownCmd), web panel, the rail R estimate (slot shows PK A now), the Connection R chip and the
+  two-point Home drop (DROP is sag-only). The e-marker read stays.
+
 ## Ideas not started (FEATURE_PROTOTYPES)
 
 All need the PD TX path (done) and are **HV**: P1 smart charge limiter, P2 programmable eFuse, P3 CC/CV bench
 supply via PPS/AVS, P4 charger profiler, P5 e-marker booster. Cut-off actuators (CC open, hard reset, 5 V drop)
-are the shared first step. P6 (cable resistance) is the passive estimate above.
+are the shared first step. P6 (cable resistance) was dropped in 1.4 (see Removed).
 
 ## Next up, in order
 
@@ -2453,7 +2457,7 @@ D. **Remaining flash compaction levers (`2,380 B` free below `0x080B3000` after 
 Older list:
 
 1. Self-powered boot: run T24 (HID-powered boot stays passive) and then T23 (`HW_TEST_PROCEDURES.md`) to check the CC routing fix and the automatic resume (parts G and H cover the bus-powered A-port run and the reboot budget).
-2. Hardware-verify the Not verified list above, starting with the direct PPS step-down and a cable-resistance check against a reference cable.
+2. Hardware-verify the Not verified list above, starting with the direct PPS step-down.
 3. Apple battery/serial readers and the "PD Compat." toggle (flash-backed settings need a storage decision).
 4. Shorten `make gate`: the test suite is the long part (a cold run takes about 10 minutes in CI; incremental local runs are much faster).
 

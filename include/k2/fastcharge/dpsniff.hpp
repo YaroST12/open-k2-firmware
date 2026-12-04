@@ -97,7 +97,7 @@ vooc::Live monitor_live();        // the screen's view (vooc::live_of), interrup
 // ISR hands it every edge word (after the storm guard, before the recorder) and the hook may set D- through dpdm. The
 // trigger owns the hook from hook_claim() to hook_end(); meanwhile arm(), arm_stream() and arm_synth() answer Busy and
 // the EXTI lines stay on when a recording or the monitor ends.
-//   hook_claim()  the mode RAM for the session's recording: NoRam while the USB drive or net function holds it (the
+//   hook_claim()  the mode RAM for the session's recording: NoRam while the net function or a capture holds it (the
 //                 real reason, reported as such), Busy while a Black Box arm, a stream or the monitor runs. Lines untouched.
 //   hook_listen() both lines to the Sniff floating inputs, the hook live, EXTI on; the first call per claim also arms
 //                 the recorder, so the session's edges (the adapter's and our own D- drive) become a Black Box capture

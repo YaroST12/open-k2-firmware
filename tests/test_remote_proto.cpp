@@ -472,35 +472,18 @@ static void test_lab_listen() {
     check_bytes(r, kRspHeader, {3});
 }
 
-static void test_cable_r() {
+// CABLE_R (0x50) is retired in 1.4: every shape answers UnknownCmd and nothing reaches the backend.
+static void test_cable_r_retired() {
     Fake f; Frame r;
-    // Status with no payload and with op 0: read-only, no reset.
     CHECK_EQ(run(f, request(0x50, 1, {}), r), 1);
-    check_header(r, 0x50, 1, Status::Ok, 16);
-    check_bytes(r, kRspHeader, {3, 1, 0x64, 0x00, 0xEC, 0x13, 0x28, 0x00, 0x24, 0x13, 0x02, 0x08, 0x32, 0x00, 0x46, 0x00});
-    CHECK_EQ(f.cable_kelvin, -1);
-    CHECK_EQ(f.cable_resets, 0);
+    check_header(r, 0x50, 1, Status::UnknownCmd, 0);
     CHECK_EQ(run(f, request(0x50, 2, {0}), r), 1);
-    check_header(r, 0x50, 2, Status::Ok, 16);
-    CHECK_EQ(f.cable_resets, 0);
-    // Reset clears the reference, then reports the status.
-    CHECK_EQ(run(f, request(0x50, 3, {1}), r), 1);
-    check_header(r, 0x50, 3, Status::Ok, 16);
-    CHECK_EQ(f.cable_resets, 1);
-    // Mode ops: 2 selects the passive meter, 3 the Kelvin 8-wire mode; neither resets by itself here.
-    CHECK_EQ(run(f, request(0x50, 6, {3}), r), 1);
-    check_header(r, 0x50, 6, Status::Ok, 16);
-    CHECK_EQ(f.cable_kelvin, 1);
-    CHECK_EQ(run(f, request(0x50, 7, {2}), r), 1);
-    check_header(r, 0x50, 7, Status::Ok, 16);
-    CHECK_EQ(f.cable_kelvin, 0);
-    CHECK_EQ(f.cable_resets, 1);
-    // Unknown op and a long payload are refused without touching the backend.
-    CHECK_EQ(run(f, request(0x50, 4, {4}), r), 1);
-    check_header(r, 0x50, 4, Status::BadArg, 0);
-    CHECK_EQ(run(f, request(0x50, 5, {1, 0}), r), 1);
-    check_header(r, 0x50, 5, Status::BadLength, 0);
-    CHECK_EQ(f.cable_resets, 1);
+    check_header(r, 0x50, 2, Status::UnknownCmd, 0);
+    CHECK_EQ(run(f, request(0x50, 3, {1}), r), 1);   // the old reset
+    check_header(r, 0x50, 3, Status::UnknownCmd, 0);
+    CHECK_EQ(run(f, request(0x50, 4, {3}), r), 1);   // the old Kelvin mode
+    check_header(r, 0x50, 4, Status::UnknownCmd, 0);
+    CHECK_EQ(f.calls, 0);
 }
 
 static void test_cards() {
@@ -2005,6 +1988,29 @@ static void test_pd_spec() {
     check_header(r, 0x5A, 16, Status::BadLength, 0);
 }
 
+// STORE op 8 read-log: the saved log snapshot (/log.txt) in 48-byte chunks, read-only even while the ports are busy;
+// nothing saved = total 0. It replaces the drive's SAVEDLOG.TXT (removed in 1.4).
+static void test_store_read_log() {
+    Fake f; Frame r;
+    CHECK_EQ(run(f, request(0x60, 1, {8, 0, 0}), r), 1);
+    check_header(r, 0x60, 1, Status::Ok, 5);
+    check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});              // nothing saved
+    f.saved_log.assign("[BOOT] one\n[PD] two\n");
+    for (int i = 0; i < 4; i++) f.saved_log += "0123456789abcdef";
+    f.ports_busy_value = true;                                 // a read never waits for the ports
+    CHECK_EQ(run(f, request(0x60, 2, {8, 0, 0}), r), 1);
+    check_header(r, 0x60, 2, Status::Ok, 5 + 48);
+    check_bytes(r, kRspHeader, {0, 0, 84, 0, 48, '[', 'B'});
+    CHECK_EQ(run(f, request(0x60, 3, {8, 48, 0}), r), 1);     // the last 36 bytes
+    check_header(r, 0x60, 3, Status::Ok, 5 + 36);
+    check_bytes(r, kRspHeader, {48, 0, 84, 0, 36, uint8_t(f.saved_log[48])});
+    CHECK_EQ(run(f, request(0x60, 4, {8, 85, 0}), r), 1);     // past the end
+    check_header(r, 0x60, 4, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x60, 5, {8, 0}), r), 1);
+    check_header(r, 0x60, 5, Status::BadLength, 0);
+    CHECK_EQ(f.store_calls, 0);                                // never the write path
+}
+
 // LOOP_PROBE (0x57): the last loop probe result as its flash file holds it, read in 48-byte chunks; nothing stored = total 0.
 static void test_loop_probe() {
     Fake f; Frame r;
@@ -2102,7 +2108,7 @@ static void test_settings_command() {
     CHECK_EQ(f.last_confirm ? 1 : 0, 0);
     check_bytes(r, kRspHeader + setwire::kHead + 2 * size_t(setwire::Id::TestLevel), {2, 0});
     // confirm flag reaches the backend
-    CHECK_EQ(run(f, request(0x38, 4, {1, uint8_t(setwire::Id::UsbLink), 2, 0, 1}), r), 1);
+    CHECK_EQ(run(f, request(0x38, 4, {1, uint8_t(setwire::Id::UsbLink), 8, 0, 1}), r), 1);
     check_header(r, 0x38, 4, Status::Ok, uint8_t(setwire::kReplyLen));
     CHECK_EQ(f.last_confirm ? 1 : 0, 1);
     // refused before the backend: unknown id, values out of range or off the list, a mode normalize would change, flags
@@ -2119,8 +2125,9 @@ static void test_settings_command() {
         {1, uint8_t(setwire::Id::Brightness), 101, 0, 0},
         {1, uint8_t(setwire::Id::DimAfter), 45, 0, 0},
         {1, uint8_t(setwire::Id::ScreenOff), 60, 0, 0},         // 60 s is a Dim value, not an Off one
-        {1, uint8_t(setwire::Id::UsbLink), 6, 0, 0},            // Drive + Net does not fit: normalize turns it off
-        {1, uint8_t(setwire::Id::UsbLink), 11, 0, 0},           // HID + Drive + WebUSB does not fit
+        {1, uint8_t(setwire::Id::UsbLink), 2, 0, 0},            // the retired drive flag (removed in 1.4)
+        {1, uint8_t(setwire::Id::UsbLink), 6, 0, 0},
+        {1, uint8_t(setwire::Id::UsbLink), 11, 0, 0},
         {1, uint8_t(setwire::Id::UsbLink), 16, 0, 0},
         {1, uint8_t(setwire::Id::TestLevel), 0, 0, 2},          // unknown flag bit
     };
@@ -2139,7 +2146,7 @@ static void test_settings_command() {
     check_header(r, 0x38, 42, Status::BadLength, 0);
     // the backend's refusals come back as they are, with no reply body
     f.set_status = Status::NeedConfirm;
-    CHECK_EQ(run(f, request(0x38, 43, {1, uint8_t(setwire::Id::UsbLink), 2, 0, 0}), r), 1);
+    CHECK_EQ(run(f, request(0x38, 43, {1, uint8_t(setwire::Id::UsbLink), 8, 0, 0}), r), 1);
     check_header(r, 0x38, 43, Status::NeedConfirm, 0);
     f.set_status = Status::Busy;
     CHECK_EQ(run(f, request(0x38, 44, {1, uint8_t(setwire::Id::Smoothing), 1, 0, 0}), r), 1);
@@ -3304,7 +3311,7 @@ static void test_store() {
     check_header(r, 0x60, 3, Status::BadArg, 0);
     CHECK_EQ(f.store_calls, 0);
     // unknown op, bare list with a stray byte, empty payload
-    CHECK_EQ(run(f, request(0x60, 9, {8}), r), 1);
+    CHECK_EQ(run(f, request(0x60, 9, {9}), r), 1);
     check_header(r, 0x60, 9, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 10, {0, 0}), r), 1);
     check_header(r, 0x60, 10, Status::BadLength, 0);
@@ -4266,11 +4273,12 @@ int main() {
     test_pd_attach_wire();
     test_active_pd_commands();
     test_store();
-    test_cable_r();
+    test_cable_r_retired();
     test_lab();
     test_emlib();
     test_emlib_writes_refused_while_busy();
     test_store_cards_writes_refused_while_busy();
+    test_store_read_log();
     test_cards();
     test_twin_dispatch();
     test_blackbox();

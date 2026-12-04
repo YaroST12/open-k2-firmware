@@ -19,7 +19,7 @@
 //
 // (the other kinds, a cable, the source's PDOs, the firmware identity and the boot report, are read by records.js on top of
 // splitLink() here) and turns the charger report card inside into (1) the card as plain data, the same keys tools/report_card.py and the
-// firmware's CARDS.JSON write, and (2) a view model: the badges (one per capability, what was achieved) and the full
+// firmware's card JSON, and (2) a view model: the badges (one per capability, what was achieved) and the full
 // results. Tables and rules mirror tools/report_card.py, tools/k2_qr.py and include/k2/chargertest/report_card.hpp;
 // tests/test_cardpage.mjs checks the three against each other on golden cards (tests/fixtures/qrlink.tsv).
 // A Deep run's format 11 card carries the Deep block after the record (deep.js decodes it): splitLink() gives it as `deep`, parseLink() puts

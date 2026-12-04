@@ -54,10 +54,10 @@ test("no id the page script looks up is missing from the markup", () => {
 });
 
 test("every route opens without a page error, and its panels fill", { skip }, async () => {
-  for (const r of ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance", "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw", "twins", "pdlimit", "battery"]) {
+  for (const r of ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw", "twins", "pdlimit", "battery"]) {
     await go(r);
     await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
-    await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "resistance", "charger", "k2", "numbers", "graph", "settings", "twins", "pdlimit", "battery"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
+    await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "charger", "k2", "numbers", "graph", "settings", "twins", "pdlimit", "battery"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
   }
   await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4 && document.querySelectorAll("#cards .k-rl-row").length === 1', 8000, "cables lists");
   await go("fc"); await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 8000, "the protocol list");
@@ -342,7 +342,7 @@ test("Settings: a firmware without SETTINGS says so per row and sends nothing", 
 test("Settings: a busy K2 refuses a write in plain words; a build without screenshots has no Screenshot row", { skip }, async () => {
   await page.eval("__fake.seed(); __fake.setBuild = 6; document.getElementById('connect').click(); document.getElementById('connect').click()");
   await go("settings");
-  await page.until("/WebUSB\\+Drive/.test(" + $("set-list") + ".textContent)", 8000, "the seeded settings");
+  await page.until("/HID, replug/.test(" + $("set-list") + ".textContent)", 8000, "the seeded settings");
   assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:screenshot\"]')"), false, "no Screenshot row");
   await page.eval("document.querySelector('[data-item=\"set:smoothing\"]').click()");
   await page.until("!!document.querySelector('[data-item=\"pick:sw:smoothing:3\"]')", 4000, "the Smoothing picker");

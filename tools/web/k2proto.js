@@ -632,17 +632,6 @@ var K2Proto = (function () {
     return rows;
   }
 
-  // CABLE_R (k2/cable_r): flags grade r_mohm(2) idle_mv(2) idle_ma(2) load_mv(2) load_ma(2) pos_mohm(2) gnd_mohm(2)
-  // flags bit0 idle taken, bit1 valid, bit2 Kelvin 8-wire mode (r_mohm = total, pos/gnd its legs)
-  var CABLE_GRADES = ["waiting", "excellent", "good", "fair", "poor"];
-  function decodeCableR(p) {
-    need(p, 16, "cable-r");
-    var v = dv(p);
-    return { idle: !!(p[0] & 1), valid: !!(p[0] & 2), kelvin: !!(p[0] & 4),
-             pos_mohm: v.getUint16(12, true), gnd_mohm: v.getUint16(14, true), grade: p[1] < CABLE_GRADES.length ? CABLE_GRADES[p[1]] : "?" + p[1],
-             r_mohm: v.getUint16(2, true), idle_mv: v.getUint16(4, true), idle_ma: v.getUint16(6, true),
-             load_mv: v.getUint16(8, true), load_ma: v.getUint16(10, true) };
-  }
 
   // Device statistics have no command: the firmware only prints them as log lines. Returns null for
   // any other line.
@@ -823,8 +812,7 @@ var K2Proto = (function () {
   // SETTINGS (0x38): every K2 Settings row by id (k2/ui/settings_wire.hpp; the same table as tools/k2_remote.py SETTINGS).
   // Read: [] -> n, build, usb_now, then n values u16 LE in id order. Write: [1, id, value u16 LE, flags]; flags bit 0 =
   // confirm (a USB mode that drops the function this session talks over answers NEED_CONFIRM without it).
-  var SETTINGS_USB_MODES = [[0, "off"], [1, "HID"], [2, "Drive"], [3, "HID+Drive"], [5, "HID+Net"], [8, "WebUSB"],
-                            [10, "WebUSB+Drive"], [9, "HID+WebUSB"]];
+  var SETTINGS_USB_MODES = [[0, "off"], [1, "HID"], [5, "HID+Net"], [8, "WebUSB"], [9, "HID+WebUSB"]];   // 2 (the drive) retired in 1.4
   var SET_ONOFF = ["Off", "On"], SET_HOME_BOXES = ["Rotating", "PD Req", "Energy", "Drop", "E-Marker", "CC1/2", "D+/D-", "Battery", "Load R", "Off"];
   var SETTINGS = [
     { key: "usb_link", label: "USB Link", kind: "usb", min: 0, max: 15, choices: SETTINGS_USB_MODES },
@@ -1749,11 +1737,8 @@ var K2Proto = (function () {
     return this.link.call(CMD.RIPPLE, [code], { handler: rippleHandler(CMD.RIPPLE), timeoutMs: 3000 });
   };
 
-  // op: "status" (default) | "reset" | "passive" | "kelvin" (mode select). Never drives VBUS or the load.
-  K2Remote.prototype.cableR = async function (op) {
-    var code = op === "reset" ? 1 : op === "passive" ? 2 : op === "kelvin" ? 3 : 0;
-    return decodeCableR((await this.link.call(CMD.CABLE_R, [code])).payload);
-  };
+  // CABLE_R (0x50) is retired in 1.4 (the cable resistance meter): the id stays reserved; nothing is sent.
+  K2Remote.prototype.cableR = async function () { throw new Error("cable-r: removed in 1.4"); };
   K2Remote.prototype.identity = async function () { return decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload); };
 
   // Active PD. Every call below can change what the source supplies: above 5 V the caller must have
@@ -1811,6 +1796,21 @@ var K2Proto = (function () {
   // the repack runs inside the request: seconds on a full volume
   K2Remote.prototype.fsScrub = async function () {
     return decodeFsScrub((await this.link.call(CMD.STORE, [STORE_OP_SCRUB], { timeoutMs: 15000 })).payload);
+  };
+  // Store op 8 (1.4 on): the saved log in 48-byte chunks: [8, off u16] -> off u16, total u16, n, data. Resolves to the bytes.
+  var STORE_OP_READ_LOG = 8;
+  K2Remote.prototype.savedLog = async function () {
+    var out = [], total = 1;
+    while (out.length < total) {
+      var p = (await this.link.call(CMD.STORE, [STORE_OP_READ_LOG, out.length & 255, out.length >> 8])).payload;
+      need(p, 5, "saved log");
+      var v = dv(p);
+      total = v.getUint16(2, true);
+      if (v.getUint16(0, true) !== out.length || p[4] === 0) break;
+      need(p, 5 + p[4], "saved log");
+      out = out.concat(Array.prototype.slice.call(p, 5, 5 + p[4]));
+    }
+    return new Uint8Array(out);
   };
   // Store op 7: begin, 53-byte chunks at their offset, commit [total u32, path]; resolves to the fsput::Err name.
   K2Remote.prototype.fsPut = async function (path, bytes) {
@@ -3414,7 +3414,7 @@ var K2Proto = (function () {
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
     decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
-    decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
+    decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
     FC_SAFE_MV: FC_SAFE_MV, rle565Decode: rle565Decode, decodeScreenInfo: decodeScreenInfo,

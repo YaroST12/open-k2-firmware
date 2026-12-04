@@ -20,7 +20,7 @@ Every check calls the production function (not a copy), feeds it deterministic i
 
 ## Running on the K2
 
-1. Ensure the K2 USB mode includes the CDC debug shell (**HID** or **HID+Drive** in **Settings > USB Link**).
+1. Ensure the K2 USB mode includes the CDC debug shell (**HID** or **WebUSB** in **Settings > USB Link**).
 2. Disconnect any non-essential power source / load setup as required by your A/B protocol, and make sure no other CDC stream reader (`picocom`, `sniff stream`, etc.) holds the serial port.
 3. Send `selftest` over the USB CDC serial port (e.g. `/dev/ttyACM0`), from the main loop context with no menu holding the scratch arena:
 

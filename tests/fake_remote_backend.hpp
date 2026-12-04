@@ -301,10 +301,6 @@ struct Fake {
         i.results[0] = {4, 1, 9010}; i.results[1] = {5, 2, 0};
         return i;
     }
-    int cable_resets = 0;
-    void cable_r_reset() { calls++; cable_resets++; }
-    int cable_kelvin = -1;   // last mode selected: 0 passive, 1 kelvin
-    void cable_r_mode(bool kelvin) { calls++; cable_kelvin = kelvin ? 1 : 0; }
     MemorySnapshot memory() {
         calls++;
         MemorySnapshot s;
@@ -429,6 +425,15 @@ struct Fake {
         for (; n < out.size() && off + n < pc_blob.size(); n++) out[n] = pc_blob[off + n];
         return n;
     }
+    // Store op 8: the saved log snapshot, empty = none.
+    std::string saved_log;
+    uint16_t saved_log_len() { calls++; return uint16_t(saved_log.size()); }
+    size_t saved_log_read(uint16_t off, std::span<uint8_t> out) {
+        calls++;
+        size_t n = 0;
+        for (; n < out.size() && off + n < saved_log.size(); n++) out[n] = uint8_t(saved_log[off + n]);
+        return n;
+    }
     // Loop probe (Cmd::LoopProbe): the stored result file, empty = none.
     std::vector<uint8_t> lp_file;
     uint16_t loopprobe_len() { calls++; return uint16_t(lp_file.size()); }
@@ -456,7 +461,6 @@ struct Fake {
     }
     bool qrtest_stop() { calls++; qrtest_stopped = true; return qrtest_stopped_value; }
     bool qrtest_stopped_value = false;
-    CableRInfo cable_r_info() { return {3, 1, 0x0064, 5100, 40, 4900, 2050, 0x0032, 0x0046}; }
     uint8_t bb_op = 0xFF; uint32_t bb_arg = 0xFFFFFFFF;
     size_t blackbox(uint8_t op, uint32_t arg, std::span<uint8_t> out) {
         calls++; bb_op = op; bb_arg = arg;

@@ -23,7 +23,6 @@
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/eeprom.hpp"
 #include "k2/pd/attach_pick.hpp"
-#include "k2/pd/cable_r.hpp"
 #include "k2/fastcharge/dpsniff.hpp"
 #include "k2/fastcharge/edges.hpp"
 #include "k2/drivers/load.hpp"
@@ -1429,6 +1428,10 @@ uint8_t Remote::fs_put(std::span<const uint8_t> p) {
     return uint8_t(fsput::commit(v, n, {reinterpret_cast<const char*>(rest.data()), rest.size()}));
 }
 
+uint16_t Remote::saved_log_len() { return static_cast<uint16_t>(storage::saved_log_len()); }
+
+size_t Remote::saved_log_read(uint16_t off, std::span<uint8_t> out) { return storage::read_log(off, out); }
+
 remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     storage::Result r;
     switch (op) {
@@ -1449,16 +1452,6 @@ remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     i.bank = storage::bank();
     i.native = in.native_count;
     return i;
-}
-
-void Remote::cable_r_reset() {
-    ui_.cable_reset();
-    K2LOG("[RMT] cable resistance reset\n");
-}
-
-void Remote::cable_r_mode(bool kelvin) {
-    ui_.set_cable_mode(kelvin ? cable_r::Mode::Kelvin : cable_r::Mode::Passive);
-    K2LOG("[RMT] cable resistance mode %s\n", kelvin ? K2_P("kelvin") : K2_P("passive"));
 }
 
 // PA8 load probe (k2/drivers/load.hpp). Refused while a trigger, scan or test owns the ports.
@@ -1490,7 +1483,7 @@ remote::SniffInfo Remote::lab_sniff(uint8_t sub) {
             return refuse(remote::SniffRefusal::Ports);
         switch (dpsniff::arm()) {
         case dpsniff::ArmResult::Ok: break;
-        case dpsniff::ArmResult::NoRam: return refuse(remote::SniffRefusal::NoRam);   // the USB drive holds the RAM, nothing is busy
+        case dpsniff::ArmResult::NoRam: return refuse(remote::SniffRefusal::NoRam);   // the net function or a capture holds the RAM, nothing is busy
         case dpsniff::ArmResult::Busy: return refuse(remote::SniffRefusal::Ports);
         }
     } else if (sub == 0) {
@@ -1711,25 +1704,6 @@ bool Remote::qrtest_stop() {
     const bool was = qrtest::stop(ui_, systick::millis());
     if (was) K2LOG("[QRTEST] stop\n");
     return was;
-}
-
-remote::CableRInfo Remote::cable_r_info() {
-    remote::CableRInfo i;
-    auto u16 = [](int32_t v) __attribute__((noinline)) { return static_cast<uint16_t>(v < 0 ? 0 : v > 65535 ? 65535 : v); };
-    if (ui_.cable_mode() == cable_r::Mode::Kelvin) {
-        const auto &k = ui_.kelvin();
-        i.flags = static_cast<uint8_t>((k ? 2 : 0) | 4);
-        i.grade = static_cast<uint8_t>(cable_r::grade(k));
-        if (k) { i.r_mohm = u16(k->total_mohm); i.pos_mohm = u16(k->pos_mohm); i.gnd_mohm = u16(k->gnd_mohm); }
-        return i;
-    }
-    const cable_r::Meter &m = ui_.cable();
-    const auto est = m.estimate();
-    i.flags = static_cast<uint8_t>((m.has_idle() ? 1 : 0) | (est ? 2 : 0));
-    i.grade = static_cast<uint8_t>(cable_r::grade(est));
-    if (m.has_idle()) { i.idle_mv = u16(m.idle_mv()); i.idle_ma = u16(m.idle_ma()); }
-    if (est) { i.r_mohm = est->mohm; i.load_mv = u16(est->load_mv); i.load_ma = u16(est->load_ma); }
-    return i;
 }
 
 static_assert(remote::kBbRead == pdtrace::kOpRead && remote::kBbClear == pdtrace::kOpClear &&

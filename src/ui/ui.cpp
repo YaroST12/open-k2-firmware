@@ -100,7 +100,6 @@ PageIf *Ui::build_menu(Menu m) {
         return p;
     }
     case Menu::Diag: return pages_.push<DiagPage>(ctx_);
-    case Menu::CableR: return pages_.push<CableRPage>(ctx_);
     case Menu::BlackBox: return pages_.push<BlackBoxPage>(ctx_);
     case Menu::Spoof: return pages_.push<SpoofPage>(ctx_);
     case Menu::Cards: return pages_.push<CardsPage>(ctx_);
@@ -855,7 +854,7 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
         K2LOG("[TEST] menu refused: test/release in progress\n");
         return false;
     }
-    if (m >= Menu::Count) return false;
+    if (m >= Menu::Count || m == Menu::CableR) return false;   // CableR: retired in 1.4, the id stays reserved
     if (depth_ >= kMaxMenuDepth) {
         refuse_menu(m, K2_P("depth"), now_ms);
         return false;
@@ -991,7 +990,7 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         opp_cell(oc, 3, {}, spot(kWattFill), ink);
         break;
 
-    case kit::OppTelemetry::PeakSagR: {
+    case kit::OppTelemetry::PeakSag: {
         fmt_opp(oc.txt[1], ctx.extremes.peak_mw() > 0, power::magnitude(static_cast<int32_t>(ctx.extremes.peak_mw())), 'W');
         opp_cell(oc, 1, "PK ", 0, spot(kWattFill));
 
@@ -1000,14 +999,9 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         fmt_opp(oc.txt[2], has_sag, static_cast<uint32_t>(static_cast<int32_t>(sag_mv) < 0 ? 0 : static_cast<int32_t>(sag_mv)), 'V');
         opp_cell(oc, 2, "SAG ", 0, spot(kSpotVolt));
 
-        if (const auto est = ctx.cable.estimate()) {
-            char rbuf[10];
-            const int rn = cable_r::fmt_mohm(std::span(rbuf), est->mohm);
-            oc.txt[3].put({rbuf, static_cast<std::size_t>(rn > 0 ? rn : 0)});
-        } else {
-            oc.txt[3].put("n/a");
-        }
-        opp_cell(oc, 3, "R ", 0, spot(kInk2));
+        // The cable resistance estimate held this slot until 1.4; the session's highest |A| fills it (Extremes::peak_ma).
+        fmt_opp(oc.txt[3], ctx.extremes.peak_ma() > 0, ctx.extremes.peak_ma(), 'A');
+        opp_cell(oc, 3, "PK ", 0, spot(kSpotAmp));
         break;
     }
 
@@ -1923,6 +1917,7 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
     if (page < kMenuPageBase + static_cast<uint8_t>(Menu::Count)) {
         const Menu m = static_cast<Menu>(page - kMenuPageBase);
         if (m == Menu::Share || m == Menu::QrTest) return false;   // Share needs a record, QrTest its params: only their openers make them
+        if (m == Menu::CableR) return false;   // retired in 1.4 (the passive cable resistance meter); the slot stays reserved
         if (m == Menu::Connection && menu() == Menu::Connection) return true;   // already there
         if (depth_ > 0) set_page(page_, now_ms);
         return push_menu(m, now_ms);

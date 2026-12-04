@@ -64,7 +64,7 @@
     R.chargerSweepDepth = async function () { return "phone"; };
     // SETTINGS (0x38) through the page's own decoder: worst-case tails (the longest USB mode, saved but not yet replugged), and a
     // USB mode without HID answers NEED_CONFIRM until the confirm flag, as the firmware does for a WebHID session.
-    F.settings = [10, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800];
+    F.settings = [1, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800];
     var setReply = function () {
       var b = [F.settings.length, F.setBuild === undefined ? 7 : F.setBuild, 9];
       F.settings.forEach(function (v) { b.push(v & 255, v >> 8); });
@@ -187,9 +187,6 @@
     return { summary: { outcome: "none", vid: 0, pid: 0, entries: 0, rows: 0, attached: null, logFull: false, unmatchedPolicy: "hold" }, entries: [] };
   };
   R.emUnmatched = async function () { return { total: 0, held: 0, entries: [] }; };
-  R.cableR = async function (op) {
-    return { idle: false, valid: false, kelvin: op === "kelvin", pos_mohm: 0, gnd_mohm: 0, grade: "waiting", r_mohm: 0, idle_mv: 0, idle_ma: 0, load_mv: 0, load_ma: 0 };
-  };
   // Twins, PD Limit, Battery: decoded records as the k2proto decoders return them.
   function twin(seq, name, o) {
     return Object.assign({ version: 4, seq: seq, name: name, vid: 0x18D1, pid: 0x4EE1, id_hi: 0x1A0, pd_rev: 2, learned: "device alone",
@@ -238,6 +235,10 @@
   };
   R.twinInlineAbort = async function () { F.sent.push({ call: "twinInlineAbort" }); if (F.twinInline) F.twinInline.aborted = true; return true; };
   // Store ops 6 check / 5 scrub and ACTION 8 link-reset, through the page's own decoders where there is one.
+  R.savedLog = async function () {
+    F.sent.push({ call: "savedLog" });
+    return new TextEncoder().encode(F.savedLog || "");
+  };
   R.fsCheck = async function () {
     F.sent.push({ call: "fsCheck" });
     return P.decodeFsCheck(Uint8Array.from([F.fsBad ? 0 : 1, 1, 131, 0, 146, 0, 3, 24, 0, F.fsBad ? 2 : 0, 9, 1, 2, 0, 0, 1]));

@@ -169,66 +169,6 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     }
 }
 
-void cable_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma, const cable_r::Meter &m, StrBuf<24> &s) {
-    const auto est = m.estimate();
-    switch (i) {
-    case 0:
-        if (online) s.put_fixed(vbus_mv, 2).put("V ").put_abs_fixed(ibus_ma, 3).put("A");
-        else s.put(K2_P("no power monitor"));
-        break;
-    case 1:
-        if (m.has_idle()) s.put(K2_P("IDLE ")).put_fixed(m.idle_mv(), 2).put("V ").put_abs_fixed(m.idle_ma(), 2).put("A");
-        else s.put(K2_P("IDLE waiting <0.2A"));
-        break;
-    case 2:
-        if (est) s.put(K2_P("LOAD ")).put_fixed(est->load_mv, 2).put("V ").put_abs_fixed(est->load_ma, 2).put("A");
-        else s.put(m.has_idle() ? K2_P("LOAD need +1.0A step") : K2_P("LOAD none"));
-        break;
-    case 3: {
-        char t[16];
-        if (est) cable_r::fmt_mohm(std::span<char>(t), est->mohm);
-        else { t[0] = 'n'; t[1] = '/'; t[2] = 'a'; t[3] = 0; }
-        s.put("R ").put(t);
-        break;
-    }
-    default:
-        s.put(cable_r::grade_name(cable_r::grade(est)));
-        break;
-    }
-}
-
-void cable_kelvin_row_text(int i, bool online, int32_t vbus_mv, int32_t ibus_ma,
-                           const std::optional<cable_r::Kelvin> &k, StrBuf<24> &s) {
-    auto mohm = [](int32_t v, StrBuf<24> &o) {
-        char t[16];
-        cable_r::fmt_mohm(std::span<char>(t), static_cast<uint32_t>(v < 0 ? 0 : v));
-        o.put(t);
-    };
-    switch (i) {
-    case 0:
-        if (online) s.put_fixed(vbus_mv, 2).put("V ").put_abs_fixed(ibus_ma, 3).put("A");
-        else s.put(K2_P("no power monitor"));
-        break;
-    case 1:
-        if (k) { s.put("POS "); mohm(k->pos_mohm, s); s.put(K2_P(" GND ")); mohm(k->gnd_mohm, s); }
-        else s.put(K2_P("POS n/a GND n/a"));
-        break;
-    case 2: {
-        const int32_t a = power::abs_sat(ibus_ma);
-        if (k) s.put(K2_P("SENSE ok"));
-        else s.put(a < cable_r::kKelvinMinMa ? K2_P("LOAD need 0.45A+") : K2_P("SENSE check fixture"));
-        break;
-    }
-    case 3:
-        s.put("R ");
-        if (k) mohm(k->total_mohm, s); else s.put("n/a");
-        break;
-    default:
-        s.put(cable_r::grade_name(cable_r::grade(k)));
-        break;
-    }
-}
-
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &s) {
     if (!r || !r->mcu.valid) {
         s.put(K2_P("MCU n/a"));
@@ -1565,173 +1505,6 @@ Strip PdTriggerPage::labels() const {
 void PdTriggerPage::invalidate() { reset_paint(); }
 
 // ---------------------------------------------------------------------------------------
-// Cable resistance submenu (passive two-point method)
-// ---------------------------------------------------------------------------------------
-
-namespace {
-// Three key/value rows (the two steps and the load port), the result block under them up to the footer.
-constexpr int kCrRows = 3;
-constexpr kit::KvLayout kCrKv{kit::kBodyY, kit::kRowH, kit::kMarkX, &kLabelFont, nullptr, 56, 16, Align::Left};
-constexpr int16_t kCrResY = kit::kBodyY + kCrRows * kit::kRowH + 1;   // under the table's closing rule
-constexpr int16_t kCrResH = kFooterY - kCrResY;
-constexpr int16_t kCrNumX = 8, kCrBadgeX = 150, kCrBadgeW = kit::kTailX - kCrBadgeX, kCrBadgeH = 28;
-static_assert(kCrBadgeX + 9 * static_cast<int>(kLabelAdv) <= kTwinContentW, "the plain grade word \"excellent\" runs off the body");
-constexpr int16_t kCrSegX[3] = {8, 76, 144}, kCrSegW = 66, kCrSegH = 6;   // grade scale: flat segments, the held one lit
-
-uint16_t cr_color(CrTone t) {
-    static constexpr uint16_t kCrCols[4] = {kOk, kCaution, kDim, kError};
-    const unsigned i = static_cast<unsigned>(t);
-    return i < 4 ? kCrCols[i] : kDim;
-}
-uint16_t cr_value_color(CrTone t) { return t == CrTone::Dim ? kDim : t == CrTone::Ok ? kVolt : cr_color(t); }
-}  // namespace
-
-void CableRPage::draw_static() {
-    title_bar();
-    csig_ = rsig_ = 0;
-    foot_.invalidate();
-}
-
-// The table's static part (keys, rules, value cells) or, without a power monitor, the alert band. Redone only when the mode or
-// the meter's presence changes, which is what the keys depend on.
-void CableRPage::paint_table(const CrView &v) {
-    uint32_t sig = v.meter_missing ? 1u : 2u;
-    for (const CrCard &cd : v.step) sig = pg::mix_str(sig * 7, cd.label);
-    if (sig == csig_) return;
-    csig_ = sig;
-    const Surface &c = ctx_.content;
-    if (!ctx_.blank) pg::clear_body(c);   // body between the bars (a blank screen is kBg)
-    rsig_ = 0;
-    pg::invalidate_fields(val_, 2);
-    vsig_[0] = vsig_[1] = 0;
-    if (v.meter_missing) {
-        kit::draw_alert_band(c, kit::kBodyY, true, K2_PSV("METER MISSING"));
-        gfx_text(c, kSmall, kit::kMarkX, kit::kBodyY + kit::kAlertH + 10, K2_PSV("Cable R needs INA2xx"), kText, kBg);
-        gfx_text(c, kSmall, kit::kMarkX, kit::kBodyY + kit::kAlertH + 30, K2_PSV("Diag shows the chip"), kDim, kBg);
-        return;
-    }
-    const char *const keys[kCrRows] = {v.step[0].label, v.step[1].label, "Port"};
-    kit::kv_static(c, kCrKv, keys, kCrRows);
-    // The ports are fixed by the hardware: the load plugs into the top port (the charger into the bottom one), whatever the
-    // screen rotation.
-    kit::kv_draw_text(c, kCrKv, 2, K2_PSV("load on top"), kDim);
-    kit::kv_cells(c, kCrKv, val_, 2);
-}
-
-void CableRPage::paint_result(const CrView &v) {
-    uint32_t sig = v.has_result ? 1u : 0u;
-    if (v.has_result) {
-        sig = pg::mix_str(pg::mix_str(sig, v.number.view()), v.detail.view()) * 31 + static_cast<uint32_t>(v.grade);
-        sig = pg::mix_str(sig, v.unit);
-    }
-    if (sig == rsig_) return;
-    rsig_ = sig;
-    const Surface &c = ctx_.content;
-    gfx_fill(c, 0, kCrResY, c.w, kCrResH, kBg);
-    if (!v.has_result) return;
-    const int16_t ny = kCrResY + 6;
-    gfx_text(c, kBig, kCrNumX, ny, v.number.view(), kEnergy, kBg);
-    gfx_text(c, kMid, static_cast<int16_t>(kCrNumX + text_width(kBig, v.number.view()) + 4),
-             static_cast<int16_t>(ny + kBig.ascent - kMid.ascent), v.unit, kEnergy, kBg);
-    const int16_t by = kCrResY + 12;
-    if (v.grade == cable_r::Grade::Fair) {
-        gfx_fill(c, kCrBadgeX, by, kCrBadgeW, kCrBadgeH, kCaution);
-        gfx_text(c, kSmall, static_cast<int16_t>(kCrBadgeX + (kCrBadgeW - text_width(kSmall, v.grade_pill)) / 2),
-                 static_cast<int16_t>(by + (kCrBadgeH - kSmall.height) / 2), v.grade_pill, kBg, kCaution);
-    } else if (v.grade == cable_r::Grade::Poor) {
-        kit::draw_verdict(c, kCrBadgeX, by, kCrBadgeW, kCrBadgeH, kit::Verdict::Fail, v.grade_pill, kBg);
-    } else {   // excellent / good: a normal state, a plain dim word (pills only for exceptions)
-        gfx_text(c, kLabelFont, kCrBadgeX, static_cast<int16_t>(by + (kCrBadgeH - kLabelFont.height) / 2), v.grade_pill, kDim, kBg);
-    }
-    const int lit = v.grade == cable_r::Grade::Poor ? 2 : v.grade == cable_r::Grade::Fair ? 1 : 0;
-    const uint16_t segc[3] = {kOk, kCaution, kError};
-    static constexpr const char *kScale[3] = {"<150", "<300", ">300"};
-    for (int i = 0; i < 3; i++) {
-        gfx_fill(c, kCrSegX[i], kCrResY + 64, kCrSegW, kCrSegH, i == lit ? segc[i] : kRule);
-        gfx_text(c, kLabelFont, kCrSegX[i], kCrResY + 74, kScale[i], kDim, kBg);
-    }
-    gfx_text(c, kSmall, kCrNumX, kCrResY + 98, v.detail.view(), kText, kBg);
-}
-
-// A "V A" reading paints its volts kVolt and its amps kAmp over the field's box in one pass; anything else is the field's.
-void CableRPage::paint_value(int i, const CrCard &cd) {
-    const std::string_view s = cd.value.view();
-    if (!cd.amp_at || cd.amp_at >= s.size() || cd.tone != CrTone::Ok) {
-        if (vsig_[i]) val_[i].invalidate();   // the two-colour paint owned the box: the field repaints all of it
-        vsig_[i] = 0;
-        pg::put_field(val_[i], nullptr, s, cr_value_color(cd.tone));
-        return;
-    }
-    const uint32_t sig = pg::mix_str(0x5A, s) | 1u;
-    if (sig == vsig_[i]) return;
-    vsig_[i] = sig;
-    val_[i].invalidate();
-    const int16_t y = static_cast<int16_t>(kit::kv_row_y(kCrKv, i) + kit::row_text_y(kCrKv.pitch, kSmall.height));
-    const kit::TextRun runs[2] = {{kCrKv.value_x, y, &kSmall, s.substr(0, cd.amp_at), kVolt},
-                                  {kCrKv.value_x, y, &kSmall, s.substr(cd.amp_at), kAmp, static_cast<int16_t>(cd.amp_at * kSmall.adv)}};
-    kit::paint_texts(ctx_.content, {kCrKv.value_x, y, static_cast<int16_t>(kCrKv.value_chars * kSmall.adv), static_cast<int16_t>(kSmall.height)}, runs, 2, kBg);
-}
-
-void CableRPage::update(uint32_t) {
-    title_badge(false);
-    const CrView v = cr_view(ctx_.pm_online, ctx_.pm.vbus_mv, ctx_.pm.current_ma, ctx_.cable_mode, ctx_.cable, ctx_.kelvin);
-    paint_table(v);
-    if (!v.meter_missing) {
-        for (int i = 0; i < 2; i++) paint_value(i, v.step[i]);
-        paint_result(v);
-    }
-    if (cleared_until_ && static_cast<int32_t>(ctx_.now - cleared_until_) < 0 && !v.has_result) return;
-    cleared_until_ = 0;
-    const std::string_view foot = v.foot.view();
-    const CrTone tone = v.foot_tone;
-    const FooterTone ft = footer_tone_of(cr_color(tone));
-    if (ft == FooterTone::Caution || ft == FooterTone::Error) {
-        ctx_.toast.show(ft, foot, ctx_.now);
-    } else {
-        if (ctx_.toast.active(ctx_.now)) {
-            ctx_.toast.clear();
-            ctx_.toast.drop_erase();
-        }
-        foot_.paint_budgeted(1, ctx_.budget, static_cast<int>(ctx_.content.w) * 20, [&] {
-            gfx_fill(ctx_.content, 0, static_cast<int16_t>(ctx_.content.h - 20), ctx_.content.w, 20, kBg);
-        });
-    }
-}
-
-bool CableRPage::on_event(Event e) {
-    if (e.press != Press::Short) return false;
-    if (e.button == Button::Ok) {
-        ctx_.cable.reset();
-        ctx_.kelvin.reset();
-        cleared_until_ = ctx_.now + 1500;
-        ctx_.toast.show(FooterTone::Info, K2_PSV("Cleared, measuring again"), ctx_.now, 1500);
-        draw_toast(ctx_.content, FooterTone::Info, ctx_.toast.view());
-        ctx_.toast.drawn = true;
-        update(ctx_.now);
-        return true;
-    }
-    if (e.button == Button::Plus) {
-        ctx_.cable_mode = ctx_.cable_mode == cable_r::Mode::Passive ? cable_r::Mode::Kelvin : cable_r::Mode::Passive;
-        ctx_.cable.reset();
-        ctx_.kelvin.reset();
-        update(ctx_.now);
-        return true;
-    }
-    return false;
-}
-
-Strip CableRPage::labels() const {
-    return {{sl::Back, sl::Dim, sl::Reset, sl::Mode}};
-}
-
-void CableRPage::invalidate() {
-    pg::invalidate_fields(val_, 2);
-    vsig_[0] = vsig_[1] = 0;
-    csig_ = rsig_ = 0;
-    foot_.invalidate();
-}
-
-// ---------------------------------------------------------------------------------------
 // Fast-charge trigger submenu
 // ---------------------------------------------------------------------------------------
 
@@ -2284,7 +2057,7 @@ void SettingsPage::paint_identity() {
     if (bg && bg->more) return;
     const uint32_t up_min = ctx_.now / 60000u;
     const usbcfg::Setting usb = usbcfg::current;
-    const uint32_t usb_mode = usb.hid + 2u * usb.drive + 4u * usb.net + 8u * usb.webusb;
+    const uint32_t usb_mode = usb.hid + 4u * usb.net + 8u * usb.webusb;
     line_.paint_budgeted(mix_u32(mix_u32(up_min), usb_mode), bg, static_cast<int>(c.w) * (kListY - kIdLineY), [&] {
         StrBuf<40> line;
         line.put("up ");
@@ -2901,19 +2674,17 @@ Strip ToolsPage::labels() const {
 // ---------------------------------------------------------------------------------------
 
 namespace {
-constexpr int kUlRows = usbcfg::rows();   // 2 without the network function (K2_NET=0) and the WebUSB transport (K2_WEBUSB=0)
+constexpr int kUlRows = usbcfg::rows();   // 1 without the network function (K2_NET=0) and the WebUSB transport (K2_WEBUSB=0)
 constexpr usbcfg::Row ul_row(int i) { return usbcfg::row_at(i); }
 struct UlMeta { const char *name, *hint; };
-constexpr UlMeta kUlMeta[4] = {
+constexpr UlMeta kUlMeta[3] = {
     {"HID", K2_P("logs and remote")},
-    {K2_P("Drive"), K2_P("read-only files")},
     {K2_P("Network"), K2_P("web 192.168.7.1")},
     {K2_P("WebUSB"), K2_P("web + remote")},
 };
 bool ul_on(const usbcfg::Setting &s, usbcfg::Row r) {
     switch (r) {
         case usbcfg::Row::Hid: return s.hid;
-        case usbcfg::Row::Drive: return s.drive;
         case usbcfg::Row::Net: return s.net;
         case usbcfg::Row::Webusb: return s.webusb;
     }

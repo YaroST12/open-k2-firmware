@@ -1165,7 +1165,7 @@ std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::
 }  // namespace adc
 
 // ---- the parts of the main loop the world leaves out ----
-// USB, the drive, the shell and the network have no host on the other end; the stores other than the Rd intent marker (session
+// USB, the shell and the network have no host on the other end; the stores other than the Rd intent marker (session
 // record, black box, boot trace) have no flash here; the D+/D- side (fastcharge, dpsniff, fctrig) is not modelled yet
 // (docs/TESTING.md "World replay", sink and QC); the transition capture's poll is the delay_ms() wait hook and records nothing.
 namespace usb { void log_stats() {} }
@@ -1205,7 +1205,6 @@ void poll() {}
 }  // namespace session
 namespace power_source { void poll(std::uint32_t) {} }
 namespace net { void log_stats() {} }
-namespace msc { void poll() {} bool io() { return false; } }
 namespace http_server { void service() {} void log_stats() {} }
 namespace handback { void poll(std::uint32_t) {} }
 #ifndef K2_WORLD_SVOOC   // the SuperVOOC world (tests/world_svooc.cpp) runs the trigger's glue: its fctrig hands on to it

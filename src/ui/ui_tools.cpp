@@ -30,7 +30,7 @@ Readiness pd_trigger(const SetupState &st, bool) {   // refuses without a PD sou
     return {};
 }
 
-Readiness cable_r(const SetupState &, bool pm_online) {   // reads V and I from the power monitor; wants a load
+Readiness needs_pm(const SetupState &, bool pm_online) {   // reads V and I from the power monitor
     if (!pm_online) return {ToolLevel::Blocked, kTagNoPm, kNoPm};
     return {};
 }
@@ -72,7 +72,7 @@ constexpr ToolRule kRules[kToolSlots] = {
     {ToolHurt::Load, fc_trigger},        // 0 FC trigger
     {ToolHurt::Load, pd_trigger},        // 1 PD trigger
     {ToolHurt::Load, spoof},             // 2 Spoof (shortcut into Cable read's Spoof list)
-    {ToolHurt::Nothing, cable_r},        // 3 Cable R
+    {ToolHurt::Nothing, always_ready},   // 3 retired (Cable R, 1.4): never built
     {ToolHurt::Nothing, always_ready},   // 4 Charger ID (reads; Refresh confirms on its own)
     {ToolHurt::Nothing, always_ready},   // 5 Cable read (its read carries the inline confirm)
     {ToolHurt::Nothing, always_ready},   // 6 Device ID (Identify carries the inline confirm)
@@ -81,7 +81,7 @@ constexpr ToolRule kRules[kToolSlots] = {
     {ToolHurt::Nothing, always_ready},   // 9 Report cards
     {ToolHurt::Nothing, always_ready},   // 10 Diag
     {ToolHurt::Nothing, always_ready},   // 11 Device twins (the live proof refuses a live sink itself)
-    {ToolHurt::Nothing, cable_r},        // 12 Loop probe (every reading comes from the power monitor; it refuses above 5.5 V itself)
+    {ToolHurt::Nothing, needs_pm},       // 12 Loop probe (every reading comes from the power monitor; it refuses above 5.5 V itself)
     {ToolHurt::Load, pd_stress},         // 13 PD Stress
     {ToolHurt::Load, pd_spec},           // 14 PD Spec
 };
@@ -104,7 +104,7 @@ namespace {
 using K = ActKind;
 constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 
-// Tool slots (ui_tools.hpp / text/tools.hpp): 0 FC trigger, 1 PD trigger, 2 Spoof, 3 Cable R, 4 Charger ID, 5 Cable read,
+// Tool slots (ui_tools.hpp / text/tools.hpp): 0 FC trigger, 1 PD trigger, 2 Spoof, 3 retired (Cable R), 4 Charger ID, 5 Cable read,
 // 6 Device ID, 7 Black Box, 8 PD diagnosis, 9 Report cards, 10 Diag, 11 Device twins, 12 Loop probe, 13 PD Stress, 14 PD Spec.
 // Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
@@ -130,7 +130,6 @@ constexpr Act kTools[] = {
     // Other section
     {K2_P("FC Trigger"), K::Tool, 0, nullptr},
     {K2_P("Battery"), K::Menu, static_cast<uint8_t>(Menu::Battery), nullptr},
-    {K2_P("Resistance"), K::Tool, 3, nullptr},
     {K2_P("Spoof"), K::Tool, 2, nullptr},
     {K2_P("Charger results"), K::Tool, 9, nullptr},
     {K2_P("Black Box"), K::Tool, 7, nullptr},
@@ -142,12 +141,11 @@ constexpr Act kTools[] = {
 #endif
 };
 static_assert(kTools[kToolsPdBase].kind == K::Tool && kTools[kToolsPdBase].arg == 0, "kToolsPdBase ends right before FC Trigger");
-constexpr Act kCable[] = {
-    {K2_P("Resistance"), K::Tool, 3, nullptr},
 #if K2_LOOPPROBE
+constexpr Act kCable[] = {
     {K2_P("Loop probe"), K::Tool, 12, nullptr},
-#endif
 };
+#endif
 #if K2_TWIN
 constexpr Act kDevice[] = {
     {K2_P("Library"), K::Tool, 11, nullptr},
@@ -184,7 +182,11 @@ std::string_view short_version(const char *v) {
 Acts actions(Place p) {
     switch (p) {
     case Place::Charger: return acts(kCharger);
+#if K2_LOOPPROBE
     case Place::Cable: return acts(kCable);
+#else
+    case Place::Cable:
+#endif
 #if K2_TWIN
     case Place::Device: return acts(kDevice);
 #else

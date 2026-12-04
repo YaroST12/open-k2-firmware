@@ -82,11 +82,14 @@ class PageNames(unittest.TestCase):
         self.assertEqual(kr.page_name(kr.CONN_ALIAS_BASE + 2), "tools/connection/sink")
 
     def test_page_opens_every_menu_the_firmware_opens(self):
-        # Ui::goto_page refuses exactly Share and QrTest; k2_remote's `page` accepts every other menu by name
+        # Ui::goto_page refuses exactly Share, QrTest and the retired Cable R; k2_remote's `page` accepts every other menu by name
         cpp = (ROOT / "src" / "ui" / "ui.cpp").read_text()
         m = re.search(r"m == Menu::(\w+) \|\| m == Menu::(\w+)\) return false;", cpp)
         self.assertIsNotNone(m, "the Share / QrTest refusal in Ui::goto_page moved")
         refused = {m.group(1).lower(), m.group(2).lower()}
+        retired = re.findall(r"if \(m == Menu::(\w+)\) return false;   // retired", cpp)
+        self.assertEqual([r.lower() for r in retired], list(kr.RETIRED_MENUS))
+        refused |= {r.lower() for r in retired}
         self.assertEqual(set(kr.OPENABLE_MENUS), set(self.menus) - refused)
         for name in kr.OPENABLE_MENUS:
             if name == "emarker":

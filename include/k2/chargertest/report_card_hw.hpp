@@ -24,7 +24,7 @@ bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t);   // Store::las
 std::uint16_t entry_for(const Identity& id);                       // Store::entry_for: lead card_no matching id, or 0
 // Loads card_no's ListTag (unclamping legacy v1 via Card if needed) into pd::SourceCaps (PD PDOs only) and rated pdp_w.
 bool load_caps(std::uint16_t card_no, pd::SourceCaps& out, std::uint16_t& pdp_w);
-std::uint32_t generation();                      // bumped by every successful write (the USB drive re-lists on it)
+std::uint32_t generation();                      // bumped by every successful write
 bool find(std::uint32_t fp, Card& c);
 bool get(std::uint16_t card_no, Card& c);
 Err put(Card& c);                                // see Store::put

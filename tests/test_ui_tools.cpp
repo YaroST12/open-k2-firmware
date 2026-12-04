@@ -7,6 +7,8 @@
 #include "k2/core/strpack.hpp"
 #include "k2/ui/ui_connection.hpp"
 #include "k2/ui/ui_tools.hpp"
+#include "k2/ui/ui_types.hpp"
+namespace k2 { Menu tool_menu(int i); }   // ui_places.cpp (declared in ui_pages.hpp)
 #include "k2/ui/text/tools.hpp"
 
 using namespace k2;
@@ -70,16 +72,20 @@ static void test_always_ready_tools() {
     }
 }
 
-static void test_cable_r() {
-    CHECK_EQ(tool_readiness(3, st(false, false, false), true).level == ToolLevel::Ready, 1);
-    const Readiness r = tool_readiness(3, st(false, false, false), false);
-    CHECK_EQ(r.level == ToolLevel::Blocked, 1);
-    CHECK_STR(r.tag, "no PM");
+// Slot 3 (Cable R) is retired in 1.4: never built, on no Tools or Cable row, and its old menu id never comes out of it.
+static void test_cable_r_retired() {
+    CHECK_EQ(tool_built(kToolRetiredCableR), false);
+    CHECK_EQ(tool_readiness(kToolRetiredCableR, st(false, false, false), false).level == ToolLevel::Ready, 1);
+    CHECK_EQ(tool_menu(kToolRetiredCableR) != Menu::CableR, true);
+    const bench::Acts t = bench::tools();
+    for (int i = 0; i < t.n; i++) CHECK_EQ(t.a[i].kind == bench::ActKind::Tool && t.a[i].arg == kToolRetiredCableR, false);
+    const bench::Acts c = bench::actions(bench::Place::Cable);
+    for (int i = 0; i < c.n; i++) CHECK_EQ(c.a[i].kind == bench::ActKind::Tool && c.a[i].arg == kToolRetiredCableR, false);
     // Out-of-range tool numbers fall back to ready, not a crash.
     CHECK_EQ(tool_readiness(kToolCount, st(false, false, false), true).level == ToolLevel::Ready, 1);
 }
 
-// The loop probe reads everything through the power monitor: without one it is blocked with Cable R's tag, with one it is
+// The loop probe reads everything through the power monitor: without one it is blocked ("no PM"), with one it is
 // ready whatever is on the ports (its own start refuses VBUS above 5.5 V).
 static void test_loop_probe_tool() {
     CHECK_STR(tool_hint(kToolLoopProbe), "cable into own HID port");
@@ -176,7 +182,7 @@ static void test_bench_places_cover_every_tool() {
     for (int p = 0; p < kPlaces; p++) {
         const Acts a = actions(static_cast<Place>(p));
         const Place pl = static_cast<Place>(p);
-        if (pl == Place::Meter || pl == Place::Battery || pl == Place::Log || pl == Place::K2) { CHECK_EQ(a.n, 0); continue; }
+        if (pl == Place::Meter || pl == Place::Battery || pl == Place::Log || pl == Place::K2 || (pl == Place::Cable && !K2_LOOPPROBE)) { CHECK_EQ(a.n, 0); continue; }   // Cable: Loop probe only since Cable R went
         CHECK_EQ(a.n > 0, true);
         CHECK_EQ(a.n <= 6, true);   // a place's action list fits under its identity without a long scroll
         for (int i = 0; i < a.n; i++) {
@@ -189,7 +195,7 @@ static void test_bench_places_cover_every_tool() {
     // Triggers (0 FC, 1 PD) live at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
     // themselves (conn::place_actions below); Black Box (7), PD diagnosis (8) and System state (10) are Log / K2 rows.
     for (int t = 0; t < kToolCount; t++) {
-        const int want = (t == 0 || t == 1 || t == kToolSpoof || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
+        const int want = (t == 0 || t == 1 || t == kToolSpoof || t == kToolRetiredCableR || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
                        : (t == kToolPdSpec && !K2_PDSPEC) ? 0 : 1;
         CHECK_EQ(seen[t], want);
     }
@@ -201,9 +207,9 @@ static void test_bench_places_cover_every_tool() {
     CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Tool && tl.a[kToolsPdBase].arg == 0, true);
     CHECK_STR(tl.a[kToolsPdBase + 1].name, "Battery");
     CHECK_EQ(tl.a[kToolsPdBase + 1].kind == ActKind::Menu && tl.a[kToolsPdBase + 1].arg == static_cast<uint8_t>(Menu::Battery), true);
-    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Resistance");
-    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Spoof");
-    CHECK_STR(tl.a[kToolsPdBase + 4].name, "Charger results");
+    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Spoof");   // Resistance (Cable R) went in 1.4
+    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Charger results");
+    CHECK_STR(tl.a[kToolsPdBase + 4].name, "Black Box");
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);
         CHECK_EQ(k2::strpack::cells_rt(act_hint(tl.a[i])) <= 27, true);
@@ -228,7 +234,7 @@ static void test_place_actions() {
                                                       (K2_PDSPEC ? ",PD Spec" : "") + ",Library" +
                                                       (K2_PDSTRESS ? ",PD Stress" : ""),
              true);
-    CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker,Resistance") +
+    CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker") +
                                                     (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Library,Spoof as...",
              true);
     CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read:Sink details,Ask device,Save as twin,Library" : "Reset & re-read:Sink details,Ask device"), true);
@@ -314,7 +320,7 @@ int main() {
     test_pd_trigger_matches_refusal();
     test_fc();
     test_always_ready_tools();
-    test_cable_r();
+    test_cable_r_retired();
     test_spoof_tool();
     test_loop_probe_tool();
     test_pd_stress_tool();

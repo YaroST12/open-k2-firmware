@@ -77,7 +77,7 @@ void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot,
 // ---- Opposite Telemetry Rail (Option B: 16 x 240 opposite edge) --------------------------------------------------------
 enum class OppTelemetry : uint8_t {
     Vaw,        // VBUS (kSpotVolt), IBUS (kSpotAmp), Power (kSpotWatt)
-    PeakSagR,   // PK <W>, SAG <V>, R <mR> (Numbers / Graphs)
+    PeakSag,    // PK <W>, SAG <V>, PK <A> (Numbers / Graphs): the session extremes
     WattCcDp,   // <W> (kSpotWatt), CC1 <V>, D+ <V> (Actions / Cable)
     AmpCcDp,    // <A> (kSpotAmp), CC1 <V>, D+ <V> (ChargerTest Running)
 };

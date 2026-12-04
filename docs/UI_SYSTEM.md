@@ -55,7 +55,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238` (no permanent bottom footer),
   three equal bands (`CHARGER` 79 px, `CABLE` 79 px, `SINK` 80 px) showing consistent `W` heroes alongside `V`/`A` when known
   (including live debounced `W`/`V`/`A` on inline links when K2 attached mid-session without sniffing PD caps or Requests),
-  debounced port sense, cable resistance (`mΩ`), and bottleneck highlights (the cable's power `LIMIT` is judged in the kind
+  debounced port sense, and bottleneck highlights (the cable's power `LIMIT` is judged in the kind
   of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one; a cable
   that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V). A slice with data (the
   charger's offers, a read or plain cable or a direct plug, a request or an Identify read) is a Stack slice (5.17): hero
@@ -74,7 +74,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
   host-powered; other standalone/detached states run rescan + survey), followed by the slice's own interrogation & tool entries
   (including `Spec & offers` / `Sink details` opening the full scrollable `View::Spec` sheet; on Cable `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held).
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): full-height `kit::RowList`
-  grouped under two dim non-selectable section headers: **PD** (`PD Trigger` [`Menu::PdTrigger`, rail `PD TRIG`], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`FC Trigger` [`Menu::Trigger`, rail `FC TRIG`], `Battery` [`Menu::Battery`], `Resistance`, `Spoof`, `Charger results`, `Black Box`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
+  grouped under two dim non-selectable section headers: **PD** (`PD Trigger` [`Menu::PdTrigger`, rail `PD TRIG`], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`FC Trigger` [`Menu::Trigger`, rail `FC TRIG`], `Battery` [`Menu::Battery`], `Spoof`, `Charger results`, `Black Box`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
 - Link Charger, Cable, and Sink saved lists are named `Library` (opening Charger results, Saved cables, and Sink library respectively); `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from Charger card, Saved cable Detail, and Sink twin Detail with a 3-slice `kit::Stack` Setup (`SOURCE` / `CABLE` / `SINK`, no CHECK button — auto-evaluates into Result once all 3 slots are filled). Result: the kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts, `Limit` coloured only when the cable or the charger holds the sink back) and a RowList of the offers with verdict markers, no tails and no notes (the marker is the verdict). A charger with no saved PD list keeps Compat on Setup with the focus on SOURCE (the slice shows `NO PD` and `No saved PD list`); the Source and Sink slices show the name only, no count row (user, 2026-12-04). Entry points are drill-in rows: the Charger card's `Compat` stop before Delete (left out when the card is already the third menu, PD Spec > Last result), the Saved cable's Actions list (`Compat`, `Delete cable`; in the Detail +/- step the cables and OK reads `Actions`), the twin's `Compat` action.
 - Passive offer stability (`pd::HeldOffers::capture_settled`): 800 ms quiet-wire settle gate + high-water-mark protection prevents
   rapid multi-port renegotiation flicker and stops transient low fallback offers (e.g. 15 W / 60 W) from overwriting a known peak.
@@ -130,7 +130,7 @@ on the place page.
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the version in font 16 at (8, 25), `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`) in font 12
   at y46, a dashed line at y63, the settings list from y66 (the USB Link row's note is `usbcfg::link_note`: `HID+WebUSB
-  active`, `USB link off` or `HID+Drive after a replug`, the truth the USB Link page's footer states), then `System state` (the Diag page) and `Boot info` (this boot's K2B1 record shared as QR codes).
+  active`, `USB link off` or `HID after a replug`, the truth the USB Link page's footer states), then `System state` (the Diag page) and `Boot info` (this boot's K2B1 record shared as QR codes).
 - A RowList that starts below an identity block or a stamp ends above y220; the page fills that gap once
   (`kit::fill_list_gap`, or `RowList::fill_gap` for any pitch).
 
@@ -214,7 +214,7 @@ cells (62 px each) toward the male-plug end, and the PC-link icon at the male-pl
 cells still read left-to-right. A masthead is the page's own name, the row or page you came from, upper case, shortened only when it
 does not fit: at most 8 characters, 5 with three step dots (`rail::Title`, `include/k2/ui/rail_title.hpp`: consteval, a compile-time
 width check, unique names; the Charger results cards and the Charger results rail say `RESULTS`, the cable read says `CABLE`).
-Shortened: `FAST CHG`, `PD REQ`, `RESIST`, `BLK BOX`, `STRESS` (PD Stress), `PROBE` (Loop probe), `SYSTEM` (System state), `HOME BOX`, `AUTOROT`. Icons
+Shortened: `FAST CHG`, `PD REQ`, `BLK BOX`, `STRESS` (PD Stress), `PROBE` (Loop probe), `SYSTEM` (System state), `HOME BOX`, `AUTOROT`. Icons
 (`Icon`, 12x12) are always drawn at native pixel scale; a landscape viewport stretches fills around them, never the bitmap. Pills
 (chips, unit badges, the toast: `draw_pill_box`), verdict marks and leader dots too: native size from their mapped origin, the
 toast centred.
@@ -1012,7 +1012,7 @@ Already speaks the language: KvTable, ActionCell, arm and confirm, ProgressBar a
 | The footer does not change when armed (`Cable into own HID port`, Info) | Caution, `Press again to start` |
 | `START` again after a run, under a green `Done. Result saved` | Keep. Option: the verb `RUN AGAIN` |
 
-### 7.6 PD trigger, FC trigger, Cable R, Spoof
+### 7.6 PD trigger, FC trigger, Spoof
 
 No current render in `runs/ui-all`. Read from the code and the 2026-11-08 renders in `runs/user-guide/`.
 
@@ -1021,7 +1021,6 @@ No current render in `runs/ui-all`. Read from the code and the 2026-11-08 render
 | PD trigger, setup | the legacy rounded card with a flow diagram and a checklist (`draw_checklist` / `draw_flow_diagram`, removed) | the Waiting checklist rows of section 5.15 |
 | PD trigger, steps | uses the wizard bar, KvTable at 20 px, AlertBand | move the tables to 26 px, or to the dense variant |
 | FC trigger | wizard bar and RowList; tails are dim words (`levels`, `adjustable`) | fine. Add the note on the focused row |
-| Cable R | three table rows and an empty body | a hero for the result (font 48, `kOhm`) once measured; the rows above it |
 | Spoof | two table rows, then a radio list | fine. It is the charger test's cable list; only the armed identity is a filled square, the charger test's pick is hollow with the dim `test` tail (2026-12-04) |
 
 ### 7.7 Lines

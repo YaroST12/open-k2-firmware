@@ -117,20 +117,9 @@ int fmt_drop(std::span<char> out, uint32_t drop_mv) {
     return finish(out, put_char(out, n, 'V'));
 }
 
-Drop drop_of(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, int32_t vbus_mv, int32_t ibus_ma) {
-    if (!live) return {};
-    if (!has_idle) return {DropState::NoIdle, 0};
-    const int64_t di = static_cast<int64_t>(mag(ibus_ma)) - idle_ma;
-    if (di < 1000) return {DropState::NeedLoad, 0};   // cable_r::kMinStepMa
-    return {DropState::Value, idle_mv > vbus_mv ? static_cast<uint32_t>(idle_mv - vbus_mv) : 0u};
-}
-
-uint32_t drop_mv(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, uint32_t level_mv, int32_t vbus_mv,
-                 int32_t ibus_ma) {
-    const Drop d = drop_of(live, has_idle, idle_mv, idle_ma, vbus_mv, ibus_ma);
-    if (d.state == DropState::Value) return d.mv;
+uint32_t drop_mv(bool live, uint32_t level_mv, int32_t vbus_mv, int32_t ibus_ma) {
     if (!live || ibus_ma <= 50) return 0;
-    const int32_t ref_mv = has_idle ? idle_mv : static_cast<int32_t>(level_mv);
+    const int32_t ref_mv = static_cast<int32_t>(level_mv);
     return ref_mv > vbus_mv ? static_cast<uint32_t>(ref_mv - vbus_mv) : 0u;
 }
 

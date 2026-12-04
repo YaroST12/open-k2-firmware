@@ -274,9 +274,10 @@ static void test_blackbox_cables() {
     f.em.valid = 1; f.em.vid = 0x05AC; f.em.max_a = 5; f.em.max_v = 50; f.em.max_w = 250;
     r = run(f, "GET /api/cables HTTP/1.1\r\n\r\n");
     CHECK_EQ(r.r.status, 200);
-    CHECK_EQ(has(r, "\"r_mohm\":100"), 1); CHECK_EQ(has(r, "\"vid\":1452"), 1); CHECK_EQ(has(r, "\"max_w\":250"), 1);
-    r = run(f, "POST /api/cables?op=reset HTTP/1.1" X);
-    CHECK_EQ(r.r.status, 200); CHECK_EQ(f.cable_resets, 1);
+    CHECK_EQ(has(r, "r_mohm"), 0); CHECK_EQ(has(r, "\"vid\":1452"), 1); CHECK_EQ(has(r, "\"max_w\":250"), 1);
+    f.calls = 0;
+    r = run(f, "POST /api/cables?op=reset HTTP/1.1" X);   // the cable resistance meter is gone (1.4)
+    CHECK_EQ(r.r.status, 405); CHECK_EQ(f.calls, 0);
 }
 
 static void test_static_routes() {

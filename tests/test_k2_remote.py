@@ -938,51 +938,25 @@ class Screenshot(unittest.TestCase):
 
 
 class CableRCommands(unittest.TestCase):
-    INFO = bytes([3, 1, 0x64, 0, 0xEC, 0x13, 0x28, 0, 0x24, 0x13, 0x02, 0x08, 0, 0, 0, 0])
+    """cable-r is retired in 1.4: the command says so and sends nothing; 0x50 stays a reserved id."""
+    def test_removed(self):
+        sent = []
 
-    def run_cmd(self, argv, sent, info=None):
         class Link:
             def call(self_, cmd, payload=b""):
                 sent.append((cmd, payload))
-                return kr.parse_response(rsp(cmd, 1, 0, info or CableRCommands.INFO))
-        a = kr.build_parser().parse_args(argv)
-        return kr.COMMANDS["cable-r"](Link(), a)
+        for argv in (["cable-r"], ["cable-r", "status"], ["cable-r", "kelvin"]):
+            a = kr.build_parser().parse_args(argv)
+            with self.assertRaises(SystemExit) as cm:
+                kr.COMMANDS["cable-r"](Link(), a)
+            self.assertIn("removed in 1.4", str(cm.exception.code))
+        self.assertEqual(sent, [])
+        self.assertEqual(kr.CMD_CABLE_R, 0x50)
 
-    def test_status_and_reset_ops(self):
-        sent = []
-        r = self.run_cmd(["cable-r", "status"], sent)
-        self.assertEqual(sent, [(0x50, b"\x00")])
-        self.assertEqual((r["idle"], r["valid"], r["grade"], r["r_mohm"]), (True, True, "excellent", 100))
-        self.assertEqual((r["idle_mv"], r["idle_ma"], r["load_mv"], r["load_ma"]), (5100, 40, 4900, 2050))
-        sent.clear()
-        self.run_cmd(["cable-r", "reset"], sent)
-        self.assertEqual(sent, [(0x50, b"\x01")])
-        sent.clear()
-        self.run_cmd(["cable-r", "kelvin"], sent)
-        self.run_cmd(["cable-r", "passive"], sent)
-        self.assertEqual(sent, [(0x50, b"\x03"), (0x50, b"\x02")])
-
-    def test_kelvin_decode_and_render(self):
-        r = kr.decode_cable_r(bytes([6, 1, 120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, 0, 70, 0]))
-        self.assertEqual((r["kelvin"], r["valid"], r["r_mohm"], r["pos_mohm"], r["gnd_mohm"]), (True, True, 120, 50, 70))
-        text = kr.render("cable-r", r)
-        self.assertIn("kelvin", text)
-        self.assertIn("pos 50 mOhm", text)
-        self.assertIn("K2 path not included", text)
-        w = kr.decode_cable_r(bytes([4, 0] + [0] * 14))
-        self.assertIn("0.45 A", kr.render("cable-r", w))
-
-    def test_render(self):
-        r = kr.decode_cable_r(self.INFO)
-        self.assertIn("100 mOhm (excellent)", kr.render("cable-r", r))
-        w = kr.decode_cable_r(bytes(16))
-        self.assertIn("waiting for an idle reference", kr.render("cable-r", w))
-        w = kr.decode_cable_r(bytes([1, 0, 0, 0, 0xEC, 0x13, 0x28, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
-        self.assertIn("1 A or more", kr.render("cable-r", w))
-
-    def test_short_payload(self):
-        with self.assertRaises(Exception):
-            kr.decode_cable_r(bytes(11))
+    def test_retired_page(self):
+        with self.assertRaises(ValueError) as cm:
+            kr.page_index("cabler")
+        self.assertIn("removed in 1.4", str(cm.exception))
 
     def test_blackbox_captures_list_renders(self):
         # Regression: `blackbox captures` returns a list and crashed on r.get("emlib").
@@ -1138,6 +1112,31 @@ class StoreCommands(unittest.TestCase):
         sent.clear()
         self.run_cmd(["store", "save-log"], sent)
         self.assertEqual(sent, [(kr.CMD_STORE, bytes([3]))])
+
+    def test_read_log(self):
+        log = b"[BOOT] saved line one\n" * 4            # 88 bytes: two chunks of 48 + 40
+        sent = []
+
+        class Link:
+            def call(self_, cmd, payload=b""):
+                sent.append((cmd, payload))
+                off = payload[1] | payload[2] << 8
+                part = log[off:off + 48]
+                body = bytes([off & 0xFF, off >> 8, len(log) & 0xFF, len(log) >> 8, len(part)]) + part
+                return kr.parse_response(rsp(cmd, 1, 0, body))
+        a = kr.build_parser().parse_args(["store", "read-log"])
+        r = kr.COMMANDS["store"](Link(), a)
+        self.assertEqual(sent, [(kr.CMD_STORE, bytes([8, 0, 0])), (kr.CMD_STORE, bytes([8, 48, 0]))])
+        self.assertEqual((r["action"], r["bytes"], r["text"]), ("read-log", 88, log.decode()))
+        self.assertIn("saved line one", kr.render("store", r))
+
+    def test_read_log_empty(self):
+        class Link:
+            def call(self_, cmd, payload=b""):
+                return kr.parse_response(rsp(cmd, 1, 0, bytes([0, 0, 0, 0, 0])))
+        r = kr.COMMANDS["store"](Link(), kr.build_parser().parse_args(["store", "read-log"]))
+        self.assertEqual(r["bytes"], 0)
+        self.assertIn("no saved log", kr.render("store", r))
 
     def test_erase_is_gone(self):
         with self.assertRaises(SystemExit):
@@ -2768,14 +2767,16 @@ class SettingsCommand(unittest.TestCase):
         r = kr.COMMANDS["settings"](self.link(sent), a)
         self.assertEqual(sent[0], (kr.CMD_SETTINGS, bytes([1, 6, 1, 0, 0])))
         self.assertEqual(r["set"]["text"], "Light")
-        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "WebUSB+Drive", "--confirm"])
+        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "HID+WebUSB", "--confirm"])
         kr.COMMANDS["settings"](self.link(sent), a)
-        self.assertEqual(sent[1], (kr.CMD_SETTINGS, bytes([1, 0, 10, 0, 1])))
+        self.assertEqual(sent[1], (kr.CMD_SETTINGS, bytes([1, 0, 9, 0, 1])))
         a = kr.build_parser().parse_args(["settings", "set", "screen_off", "1800"])
         kr.COMMANDS["settings"](self.link(sent), a)
         self.assertEqual(sent[2], (kr.CMD_SETTINGS, bytes([1, 15]) + (1800).to_bytes(2, "little") + b"\x00"))
         with self.assertRaises(kr.FrameError):
             kr.COMMANDS["settings"](self.link(sent), kr.build_parser().parse_args(["settings", "set", "smoothing", "fast"]))
+        with self.assertRaises(kr.FrameError):   # the drive was removed in 1.4
+            kr.COMMANDS["settings"](self.link(sent), kr.build_parser().parse_args(["settings", "set", "usb_link", "Drive"]))
 
     def test_get_one_row(self):
         a = kr.build_parser().parse_args(["settings", "get", "wake_port"])
@@ -2783,7 +2784,7 @@ class SettingsCommand(unittest.TestCase):
         self.assertEqual((r["key"], r["text"]), ("wake_port", "Off"))
 
     def test_usb_guard_refusal_says_to_confirm(self):
-        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "Drive"])
+        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "WebUSB"])
         with self.assertRaises(kr.RemoteError) as e:
             kr.COMMANDS["settings"](self.link([], status=kr.STATUS_NEED_CONFIRM), a)
         self.assertIn("--confirm", str(e.exception))

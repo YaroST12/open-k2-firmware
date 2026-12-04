@@ -87,13 +87,13 @@ inline constexpr std::size_t kLargestBase =
               arena_bytes<SettingsPage>(), arena_bytes<GraphsPage>(), arena_bytes<RipplePage>()});
 // Every menu chain the UI can open (top of the list = nearest the rotation page), each at most kMaxMenuDepth deep. Place pages
 // (Connection) under each tool of their place (Charger: Request voltage, Fast charge, Report cards > Share, Stress test;
-// Cable: Spoof, Resistance, Loop probe > Share; Device: Twins) and Connection's own Share rows, Black box > Share, Diagnosis >
+// Cable: Spoof, Loop probe > Share; Device: Twins) and Connection's own Share rows, Black box > Share, Diagnosis >
 // Black box > Share, Battery > Share, Settings > Diag > Share, Settings > Share (boot info), the Settings sub-pages, QrTest,
 // and the Trigger > Emarker > Connection chain.
 inline constexpr std::size_t kLongestMenuChain =
     std::max({arena_bytes<ConnectionPage, EmarkerPage, SharePage>(), arena_bytes<ConnectionPage, SpoofPage>(),
               arena_bytes<ConnectionPage, PdTriggerPage>(), arena_bytes<ConnectionPage, TriggerPage>(),
-              arena_bytes<ConnectionPage, CardsPage, SharePage>(), arena_bytes<ConnectionPage, CableRPage>(),
+              arena_bytes<ConnectionPage, CardsPage, SharePage>(),
 #if K2_TWIN
               arena_bytes<ConnectionPage, TwinPage>(),
               arena_bytes<ConnectionPage, CardsPage, CompatPage>(),
@@ -116,7 +116,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<DiagPage, SharePage>(), arena_bytes<UsbLinkPage>(), arena_bytes<AutorotatePage>(), arena_bytes<MemoryPage>(),
               arena_bytes<DisplayPage>(), arena_bytes<HomeBoxesPage>(), arena_bytes<ToolsPage, TriggerPage>(), arena_bytes<ToolsPage, PdTriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, BlackBoxPage, SharePage>(),
-              arena_bytes<ToolsPage, SpoofPage>(), arena_bytes<ToolsPage, CableRPage>()
+              arena_bytes<ToolsPage, SpoofPage>()
 #if K2_TWIN
               , arena_bytes<ToolsPage, TwinPage>(),
               arena_bytes<ToolsPage, CardsPage, CompatPage>(),
@@ -363,12 +363,6 @@ public:
     int32_t energy_mwh() const { return ctx_.meter.mwh(); }
     const UiContext &context() const { return ctx_; }   // read-only view for tests and diagnostics
     UiContext &context() { return ctx_; }               // the remote sets the pending qrtest request through this one
-    // Passive cable-resistance meter (fed by tick); the remote reads and clears it.
-    const cable_r::Meter &cable() const { return ctx_.cable; }
-    void cable_reset() { ctx_.cable.reset(); ctx_.kelvin.reset(); }
-    cable_r::Mode cable_mode() const { return ctx_.cable_mode; }
-    void set_cable_mode(cable_r::Mode m) { ctx_.cable_mode = m; cable_reset(); }
-    const std::optional<cable_r::Kelvin> &kelvin() const { return ctx_.kelvin; }
     // What the four buttons do on the current page (Button order).
     PanelLabels labels() { return resolve(strip_now()); }
     // True when the current page covers the strip (the QR code): its four labels are not drawn (GET_STATE part 3).

@@ -93,7 +93,7 @@ var K2Deep = (function () {
   var CT_VERDICTS = ["pending", "running", "pass", "fail", "skip"];   // charger_test::Verdict, the Xiaomi section's verdict field
   var BEFORE_LOST = 0xFFFFFFFF;   // deep::kBeforeLost: the PDO before the chain is not known (the run resumed)
   var SVOOC_REFUSALS = ["none", "not confirmed", "D+/D- busy", "no host link", "no power monitor", "sink on the bottom port", "inline mode",
-    "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: USB drive enabled", "USB-A waiver but PD is active"];
+    "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: shared buffer in use", "USB-A waiver but PD is active"];
 
   function fail(message) {
     var e = new Error(message);

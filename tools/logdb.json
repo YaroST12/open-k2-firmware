@@ -886,6 +886,9 @@
   "889": "[PD] release: %s\n",
   "890": "[PD] release: VBUS %d mV, 5 V asked again (%u)\n",
   "891": "[PD] release: no GoodCRC, Request again (%u)\n",
-  "892": "[TEST] debug vbus glitch: %d mV read as 0\n"
+  "892": "[TEST] debug vbus glitch: %d mV read as 0\n",
+  "893": "[USBCFG] drive removed: stored mode now %s (%s)\n",
+  "894": "[SNIFF] refused: the shared RAM is held (net function or a capture)\n",
+  "895": "[SNIFF] trigger refused: the shared RAM is held (net function or a capture)\n"
  }
 }

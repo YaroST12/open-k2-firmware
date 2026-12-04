@@ -103,7 +103,6 @@ SECTIONS
      * lcd.cpp PaintTimer) and the TinyUSB FIFO copy loops the hidd/cdcd transfer path calls */
     *(.text._ZN2k22pd18caps_content_hash* .text._ZNK2k22pd11Interrogate7running*)
     *(.text._ZN2k23lcd12clip_to_band* .text._ZN2k23lcd12_GLOBAL__N_110PaintTimer*)
-    *(.text._ZN2k27cable_r8fmt_mohm* .text._ZZN2k27cable_r8fmt_mohm*)
     /* K2_HOT header-inline classes and the small out-of-line helpers of the PD decoders, the power average, the scratch
      * lease and string compares (selftest gfx_fill, pd_codec, pd_sink, power_calc reach them per call) */
     *(.text._ZN2k29PixelSink* .text._ZNK2k29PixelSink* .text._ZN2k25power7Average* .text._ZNK2k25power7Average*)
@@ -254,10 +253,9 @@ SECTIONS
   _sbss = .;
   __bss_start__ = _sbss;
 
-  /* USB functions that never run in the same session share RAM (k2/drivers/mode_ram.hpp): Net and Drive
-     are exclusive (usbcfg::normalize), each claims the region before touching it. Only buffers
-     that nothing touches outside their own mode belong here: TinyUSB's ncm_interface and
-     _mscd_itf are reset by tud_init() in every mode and stay in .bss.
+  /* Tenants that never hold the region at the same time share RAM (k2/drivers/mode_ram.hpp); each claims the
+     region before touching it. Only buffers that nothing touches outside their own tenant belong here:
+     TinyUSB's ncm_interface is reset by tud_init() in every mode and stays in .bss.
      The .mode_net patterns match by object name under any build directory (build/, build-net/). A default
      build (K2_NET=0, Makefile) has none of those objects: .mode_net is empty and the overlay is as large as
      its next member, .mode_sniff. */
@@ -270,11 +268,6 @@ SECTIONS
       *dhserver.o(.bss .bss.*)
       */http_server.o(.bss .bss.*)
       */net.o(.bss .bss.*)
-      . = ALIGN(8);
-    }
-    .mode_drive
-    {
-      *(.bss.mode_drive)
       . = ALIGN(8);
     }
     .mode_sniff

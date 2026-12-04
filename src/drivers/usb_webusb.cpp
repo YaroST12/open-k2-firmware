@@ -16,7 +16,7 @@ extern "C" bool tud_vendor_control_xfer_cb(std::uint8_t rhport, std::uint8_t sta
     if (request->bmRequestType_bit.type != TUSB_REQ_TYPE_VENDOR) return false;
     if (request->bmRequestType_bit.direction != TUSB_DIR_IN) return false;
     const k2::usbcfg::Setting c = k2::usbcfg::current;
-    const std::uint8_t itf = k2::webusb::vendor_interface(c.hid, c.drive);
+    const std::uint8_t itf = k2::webusb::vendor_interface(c.hid);
     const k2::webusb::Reply r = k2::webusb::control_reply(request->bRequest, request->wValue, request->wIndex, itf);
     if (!r.data) return false;
     const std::uint16_t n = r.len < request->wLength ? r.len : request->wLength;

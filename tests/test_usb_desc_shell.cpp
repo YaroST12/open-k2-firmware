@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// HID+Shell and HID+Drive+Shell: the debug shell is a CDC-ACM function appended after the HID (and
-// MSC) interfaces. The HID bytes stay identical, the device descriptor gets the IAD class triple
+// HID+Shell: the debug shell is a CDC-ACM function appended after the HID interface. The HID bytes stay identical, the device descriptor gets the IAD class triple
 // (the CDC function is an interface association), and the shell's endpoints (notification EP4 IN,
 // data EP5 OUT/IN) collide with nothing. Modes without the shell are untouched (the other
 // descriptor tests keep comparing them against the golden bytes).
@@ -44,7 +43,7 @@ bool has_ep(const Walk& w, std::uint8_t ep) {
 
 int main() {
     // HID + Shell: interfaces HID 0, CDC control 1, CDC data 2
-    k2::usbcfg::current = {true, false, false, true};
+    k2::usbcfg::current = {.hid = true, .shell = true};
     const std::uint8_t* c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[2] | (c[3] << 8), 41 + TUD_CDC_DESC_LEN);
     CHECK_EQ(c[4], 3);                                               // bNumInterfaces
@@ -67,29 +66,10 @@ int main() {
     CHECK_EQ(d[6], MISC_PROTOCOL_IAD);
     CHECK_EQ(same(tud_hid_descriptor_report_cb(0), golden::report), 1);
 
-    // HID + Drive + Shell: HID 0, MSC 1, CDC control 2, CDC data 3
-    k2::usbcfg::current = {true, true, false, true};
-    c = tud_descriptor_configuration_cb(0);
-    CHECK_EQ(c[2] | (c[3] << 8), 41 + 23 + TUD_CDC_DESC_LEN);
-    CHECK_EQ(c[4], 4);
-    CHECK_EQ(std::memcmp(c + 9, golden::config.data() + 9, golden::config.size() - 9), 0);
-    CHECK_EQ(std::memcmp(c + 41, golden::msc.data(), golden::msc.size()), 0);   // MSC bytes unchanged
-    CHECK_EQ(c[41 + 23 + 1], TUSB_DESC_INTERFACE_ASSOCIATION);
-    CHECK_EQ(c[41 + 23 + 2], 2);
-    {
-        const Walk w = walk(c);
-        CHECK_EQ(w.interfaces, 4);
-        CHECK_EQ(unique_eps(w), 1);
-        CHECK_EQ(has_ep(w, 0x82) && has_ep(w, 0x02), 1);             // MSC endpoints stay on EP2
-        CHECK_EQ(has_ep(w, 0x84) && has_ep(w, 0x05) && has_ep(w, 0x85), 1);
-    }
-
-    // The shell never joins the network mode or a drive-only link, whatever the flag says.
-    k2::usbcfg::current = {true, false, true, true};
+    // The shell never joins the network mode or a link without HID / WebUSB, whatever the flag says.
+    k2::usbcfg::current = {.hid = true, .net = true, .shell = true};
     CHECK_EQ(tud_descriptor_configuration_cb(0) == desc_config_net, 1);   // HID + NCM, no CDC-ACM
-    k2::usbcfg::current = {false, true, false, true};
-    CHECK_EQ(walk(tud_descriptor_configuration_cb(0)).interfaces, 1);   // drive only
 
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     return test_report("test_usb_desc_shell");
 }

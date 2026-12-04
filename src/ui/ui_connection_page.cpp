@@ -965,17 +965,10 @@ struct TabData {
     uint32_t live_mw = 0;   // vbus_mv * ibus_ma / 1000 when both are known
     uint32_t vooc = 0;      // the Sink tab's raw VOOC note (ConnectionPage::vooc_), 0 = no live session
     bool iq_ok = false;     // fusb302::interrogate_status() belongs to the current session
-    int32_t cable_mohm = -1;   // measured cable resistance in milliohms, -1 = none
     // The shown data belongs to a session that ended: the charger detached, the cable was read before the last CC detach, the
     // sink that sent the Request left. The slices show it grey with a LAST pill.
     bool stale_charger = false, stale_cable = false, stale_sink = false;
 };
-
-int32_t current_cable_mohm(const UiContext &ctx) {
-    if (ctx.cable_mode == cable_r::Mode::Kelvin && ctx.kelvin) return ctx.kelvin->total_mohm;
-    if (const auto est = ctx.cable.estimate()) return static_cast<int32_t>(est->mohm);
-    return -1;
-}
 
 // The Type-C row's VBUS: the un-averaged reading, 100 mV steps (the row's resolution), -1 when the
 // monitor is offline or VBUS is down.
@@ -1132,7 +1125,7 @@ void put_line(Rows &R, const offers::Line &l) {
 
 void cable_full_rows(Rows &R, const pd::Emarker &em);
 
-[[gnu::noinline]] void cable_rows(Rows &R, const TabData &d) {
+[[gnu::noinline]] void cable_rows(Rows &R) {
     const pd::Emarker &em = held::cable_em();
     put_id(R.add("ID"), em.vid, em.pid, em.vendor_str.c_str());
     StrBuf<28> &sp = R.add(K2_P("Speed"), kText);
@@ -1151,11 +1144,6 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
     ty.put(em.is_active ? K2_P("Active") : K2_P("Passive"));
     ty.put(em.type_c_plug ? K2_P(", Type-C") : K2_P(", captive"));
     if (em.vconn_required) R.add(K2_P("VCONN"), kText).put(K2_P("required"));
-    if (d.cable_mohm >= 0) {
-        char rb[16];
-        cable_r::fmt_mohm(rb, static_cast<uint32_t>(d.cable_mohm));
-        R.add("Res.", kText).put(rb);
-    }
     R.add(K2_P("Length"), kText).put(em.latency_str ? em.latency_str : "n/a");
     // How the cable answered the read ("A, PD3, SVDM 1.0"): only when this firmware's scan found it (a clone's or
     // an older reading has none). With VCONN required this is the ninth and last row.
@@ -2013,7 +2001,7 @@ void build_body_rows(Rows &R, const void *p) {
     const auto &ctx = *static_cast<const BodyBuildCtx *>(p);
     switch (ctx.tab) {
     case conn::Tab::Source: source_rows(R, *ctx.d); if (!ctx.d->waiting) details_rows(R); break;
-    case conn::Tab::Cable: cable_rows(R, *ctx.d); break;
+    case conn::Tab::Cable: cable_rows(R); break;
     case conn::Tab::Sink: sink_rows(R, *ctx.d); break;
     }
 }
@@ -2048,12 +2036,6 @@ void noop_build_rows(Rows &, const void *) {}
 // ---- 3-slice Overview (Charger / Cable / Sink on 208 x 238, y 2..239) ------------------------------------------------
 
 // A slice is a kit identity block with an overline tag and a second line (kit::Ident, kit::paint_identity) at kit::kSlices.
-
-void put_mohm_chip(StrBuf<10> &out, int32_t mohm) {
-    char t[16];
-    cable_r::fmt_mohm(std::span<char>(t), static_cast<uint32_t>(mohm < 0 ? 0 : mohm));
-    out.put(t);
-}
 
 void put_w_hero(StrBuf<16> &out, uint32_t mw) {
     char t[12];
@@ -2221,15 +2203,6 @@ void put_cable_kind(StrBufBase &v, const pd::Emarker &em) {
             row->key = em.is_active ? "ACT" : "PAS";
             put_cable_kind(row->v, em);
             row->tail = StackRow::Ink;
-        }
-    if (d.cable_mohm >= 0)
-        if (StackRow *row = s.add_row()) {
-            row->badge = StackRow::Grey;
-            row->key = "R";
-            char t[16];
-            cable_r::fmt_mohm(std::span<char>(t), static_cast<uint32_t>(d.cable_mohm));
-            row->v.put(t);
-            row->tail = StackRow::Dim;
         }
     return true;
 }
@@ -2409,11 +2382,6 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
         } else if (f.inline_sink) {
             sl.line.put(K2_P("Inline link"));
         }
-        if (d.cable_mohm >= 0) {
-            StrBuf<10> rc;
-            put_mohm_chip(rc, d.cable_mohm);
-            sl.add(rc.view(), Ident::Neutral);
-        }
     }
 }
 
@@ -2528,7 +2496,6 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     d.live_mw = (vbus_ >= 1000 && ibus_ >= 0) ? (static_cast<uint32_t>(vbus_) * static_cast<uint32_t>(ibus_) / 1000u) : 0u;
     d.vooc = vooc_;
     d.iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
-    d.cable_mohm = current_cable_mohm(ctx_);
     d.stale_cable = cable_stale_shown(link);
     // A detach (VBUS gone, charger asleep) ends the session: the held contract stays readable, grey with one LAST pill, on the
     // Overview slices and on the Charger / Device places alike, until the next attach.

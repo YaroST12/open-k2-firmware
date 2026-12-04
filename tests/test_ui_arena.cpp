@@ -81,7 +81,7 @@ static void test_every_base_fits_every_reachable_chain() {
     const Page bases[] = {Page::Home, Page::Detail, Page::ChargerTest, Page::Lines, Page::Settings};
     std::uint32_t t = 2000;
     for (const Page base : bases) {
-        const Menu tools[] = {Menu::Twin, Menu::LoopProbe, Menu::Emarker, Menu::Cards, Menu::PdStress, Menu::PdSpec, Menu::Spoof, Menu::CableR};
+        const Menu tools[] = {Menu::Twin, Menu::LoopProbe, Menu::Emarker, Menu::Cards, Menu::PdStress, Menu::PdSpec, Menu::Spoof};
         for (const Menu tool : tools) {
             for (const bool share : {false, true}) {
                 if (share && tool != Menu::LoopProbe && tool != Menu::Emarker && tool != Menu::Cards) continue;

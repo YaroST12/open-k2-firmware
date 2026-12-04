@@ -1194,7 +1194,7 @@ struct Hw final : shell::Backend {
         if (mode == 1 && (g_ui->ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
                           g_raw_dp || g_raw_dm || g_fc_started)) return "busy";
         const dpsniff::ArmResult r = mode == 1 ? dpsniff::arm_stream() : dpsniff::arm_synth(rate);
-        return r == dpsniff::ArmResult::Ok ? nullptr : r == dpsniff::ArmResult::NoRam ? K2_P("no RAM (drive or net mode)") : "busy";
+        return r == dpsniff::ArmResult::Ok ? nullptr : r == dpsniff::ArmResult::NoRam ? K2_P("no RAM (net mode or capture)") : "busy";
     }
 #else
     const char* sniff(int, std::uint32_t) override { return K2_P("needs a K2_LAB=1 build"); }

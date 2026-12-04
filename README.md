@@ -7,7 +7,7 @@ Not affiliated: WITRN is a trademark of its owner, and this project is independe
 in this repository, and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the bundled third-party
 components and their licences.
 
-**Jump to:** [What it does](#what-it-does) | [UI walkthrough](#ui-walkthrough) | [Hardware](#hardware) | [Download / flash](#download--flash) | [Build](#build) | [USB link modes](#usb-link-modes) | [Flashing](#flashing) | [USB drive](#usb-drive) | [Browser dashboard](#browser-dashboard) | [Recovery](#recovery) | [License](#license)
+**Jump to:** [What it does](#what-it-does) | [UI walkthrough](#ui-walkthrough) | [Hardware](#hardware) | [Download / flash](#download--flash) | [Build](#build) | [USB link modes](#usb-link-modes) | [Flashing](#flashing) | [Saved data](#saved-data) | [Browser dashboard](#browser-dashboard) | [Recovery](#recovery) | [License](#license)
 
 ## What it does
 
@@ -15,11 +15,11 @@ components and their licences.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
 - **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
-- **Cables**: e-marker read and save, cable-identity Spoof, cable resistance. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
+- **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
 - **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
 - **Black Box**: a PD trace recorder with trigger-frozen captures that survive power-off.
-- **USB**: remote control (`tools/k2_remote.py`, `tools/k2sh.py`), a serial shell (CDC-ACM, with HID or WebUSB on), the browser dashboard over WebHID or WebUSB, a read-only drive, and a WebHID flasher.
+- **USB**: remote control (`tools/k2_remote.py`, `tools/k2sh.py`), a serial shell (CDC-ACM, with HID or WebUSB on), the browser dashboard over WebHID or WebUSB, and a WebHID flasher.
 
 How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a short Getting started part and a full reference of every page, tool and setting.
 Feature status, with what is verified on hardware and what is not, is in `docs/ROADMAP.md`.
@@ -90,7 +90,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Resistance, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
 - Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
@@ -115,7 +115,6 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | **Other** | |
 | FC Trigger | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
-| Resistance | measures the cable resistance |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
 | Charger results | saved charger-test results, one card per charger, shareable as a QR code |
 | Black Box | the PD trace recorder: trigger-frozen captures that survive power-off |
@@ -241,7 +240,7 @@ One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes) and opens the Black Box.
 - **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Screenshot, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep resolution, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
-- **USB Link** turns HID, Drive and WebUSB on; the change applies after a replug.
+- **USB Link** turns HID and WebUSB on; the change applies after a replug.
 
 ### Regenerating the pictures
 
@@ -272,7 +271,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | Picture in `docs/guide/img` | Frame | Driver |
 | :--- | :--- | :--- |
 | `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring05_link_act` | `test_ui_mockup` |
-| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `resistance`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_cabler_live_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
+| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
 | `cable-sheet` | `cable_full_00` | `test_ui_connection_page` |
 | `charger-results` | `cards_list` | `test_ui_cards` |
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
@@ -334,13 +333,12 @@ The ARM compiler is not on the host, so the first `make docker-build` also copie
 | :--- | :--- |
 | Off (default) | nothing; the remote, the log and the smoke test have no channel |
 | HID | the logger and remote channel (VID 0x0716 / PID 0x5060), used by `k2_remote.py`, `pd_trace.py`, WebHID |
-| HID + Drive | HID plus the read-only `K2 DRIVE` (status, log, saved cables as JSON) |
-| WebUSB, WebUSB + Drive, HID + WebUSB | the vendor interface carrying the remote protocol, for the browser dashboard (the only way on Android) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
+| WebUSB, HID + WebUSB | the vendor interface carrying the remote protocol, for the browser dashboard (the only way on Android) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
 | HID + Network (**`K2_NET=1` builds only**) | HID plus a CDC-NCM network link; the K2 serves the dashboard at `http://192.168.7.1/` (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver) |
 
-The network mode is not in the default build (`K2_NET=0`: no lwIP, no NCM, no HTTP server, no embedded dashboard; Settings > USB Link shows only HID and Drive, and a stored "network" setting runs as HID). To get it back, build with `make docker-build K2_NET=1` and flash that image. `make gate` also builds that variant in `build-net/`, so it keeps compiling. The WebHID dashboard in `tools/web` works in every build.
+The network mode is not in the default build (`K2_NET=0`: no lwIP, no NCM, no HTTP server, no embedded dashboard; Settings > USB Link shows only HID and WebUSB, and a stored "network" setting runs as HID). To get it back, build with `make docker-build K2_NET=1` and flash that image. `make gate` also builds that variant in `build-net/`, so it keeps compiling. The WebHID dashboard in `tools/web` works in every build.
 
-Drive and Network cannot be combined (USB packet memory). Enable HID in Settings > USB Link before you use any `tools/k2_remote.py` command or `make smoke`.
+The mass-storage drive (`K2 DRIVE`) was removed in 1.4; a stored Drive setting from older firmware runs as HID (WebUSB when that was on too). Enable HID in Settings > USB Link before you use any `tools/k2_remote.py` command or `make smoke`.
 
 **Orientation:** open Settings > Autorotate, select Auto or
 Manual 0/90/180/270 deg with short PLUS/MINUS, then press OK to apply. Auto follows gravity;
@@ -382,16 +380,18 @@ so the signature comes back with the next firmware.
 
 ---
 
-## USB drive
+## Saved data
 
-The K2 enumerates as a composite device: the HID logger (unchanged) plus a read-only mass-storage drive named `K2 DRIVE` (when Settings > USB Link has the Drive on; HID-only is a runtime mode of the same firmware image, and Drive cannot be combined with the network mode). In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB Link > Network, replug) the K2 serves the dashboard itself: open http://192.168.7.1/ (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver). Files:
+Everything the K2 keeps is read over the remote (HID or WebUSB) or the browser dashboard; there is no USB drive since 1.4.
+In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB Link > Network, replug) the K2 serves the dashboard itself: open http://192.168.7.1/ (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver).
 
-- `README.TXT`, `STATUS.TXT` (live V/A/W, source caps, cable), `LOG.TXT` (recent log lines)
-- `CABLES/<name>.JSN`: one JSON file per saved cable (see `docs/EMARKER_JSON.md`); manage them with `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
-- `NATIVE/` (only when the unit has a native e-marker library; the volume covers that page, so after its first format there is none): `LIBRARY.BIN` (the raw 2 KB page at 0x080E3800) and `LIBRARY.TXT` (header, checksum, one line per record). Read-only.
-- `SAVEDLOG.TXT` after `store save-log`, plus `RIPPLE.CSV` and `BLACKBOX/` placeholders
+- Live readings and the log: `python3 tools/k2_remote.py state`, `log`
+- Saved cables (JSON, see `docs/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
+- Charger results: `python3 tools/k2_remote.py cards list | show <id> | export --out cards.json`
+- Black Box captures: `python3 tools/pd_trace.py captures`
+- The saved log (`store save-log` writes it): `python3 tools/k2_remote.py store read-log --out log.txt`, or SAVED LOG on the dashboard's K2 page
 
-Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. After a save, unplug and re-plug (or re-mount) the drive to see the new files. Details: `docs/ARCHITECTURE.md`, section "USB drive (MSC), flash store and FAT synthesis".
+Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. Details: `docs/ARCHITECTURE.md`, section "Flash store".
 
 ---
 

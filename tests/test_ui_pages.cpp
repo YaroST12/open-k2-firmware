@@ -1031,105 +1031,15 @@ static void test_lines_dpdm_row_is_the_lines() {
     g_stub.caps = {};
 }
 
-static std::string cable_text(int i, bool online, int v, int a, const cable_r::Meter &m) {
-    StrBuf<24> s;
-    cable_row_text(i, online, v, a, m, s);
-    return std::string(s.view());
-}
-
-static void test_cable_rows() {
-    cable_r::Meter m;
-    CHECK_STR(cable_text(0, false, 0, 0, m).c_str(), "no power monitor");
-    CHECK_STR(cable_text(0, true, 5120, -1980, m).c_str(), "5.12V 1.980A");
-    CHECK_STR(cable_text(1, true, 5120, 0, m).c_str(), "IDLE waiting <0.2A");
-    CHECK_STR(cable_text(2, true, 5120, 0, m).c_str(), "LOAD none");
-    CHECK_STR(cable_text(3, true, 5120, 0, m).c_str(), "R n/a");
-    CHECK_STR(cable_text(4, true, 5120, 0, m).c_str(), "WAITING FOR LOAD");
-    m.sample(5100, 50);
-    CHECK_STR(cable_text(1, true, 5100, 50, m).c_str(), "IDLE 5.10V 0.05A");
-    CHECK_STR(cable_text(2, true, 5100, 50, m).c_str(), "LOAD need +1.0A step");
-    m.sample(4900, 2050);          // dv 200 mV over di 2000 mA = 100 mohm
-    CHECK_STR(cable_text(2, true, 4900, 2050, m).c_str(), "LOAD 4.90V 2.05A");
-    CHECK_STR(cable_text(3, true, 4900, 2050, m).c_str(), "R 100m\xCE\xA9");
-    CHECK_STR(cable_text(4, true, 4900, 2050, m).c_str(), "EXCELLENT");
-    for (int i = 0; i < kCableRows; i++) CHECK_EQ(cable_text(i, true, 4900, 2050, m).size() <= 22, 1);
-}
-
-static std::string kelvin_text(int i, bool online, int v, int a, const std::optional<cable_r::Kelvin> &k) {
-    StrBuf<24> s;
-    cable_kelvin_row_text(i, online, v, a, k, s);
-    return std::string(s.view());
-}
-
-// Glyph count of a UTF-8 string (the Omega is two bytes, one 16 px cell).
-static size_t glyphs(const std::string &s) {
-    size_t n = 0;
-    for (const char ch : s) n += (static_cast<unsigned char>(ch) & 0xC0) != 0x80;
-    return n;
-}
-
-static void test_cable_kelvin_rows() {
-    const auto none = std::optional<cable_r::Kelvin>();
-    CHECK_STR(kelvin_text(0, false, 0, 0, none).c_str(), "no power monitor");
-    CHECK_STR(kelvin_text(0, true, 5120, -1000, none).c_str(), "5.12V 1.000A");
-    CHECK_STR(kelvin_text(1, true, 5120, 1000, none).c_str(), "POS n/a GND n/a");
-    CHECK_STR(kelvin_text(2, true, 5120, 300, none).c_str(), "LOAD need 0.45A+");
-    CHECK_STR(kelvin_text(2, true, 5120, -1000, none).c_str(), "SENSE check fixture");
-    CHECK_STR(kelvin_text(3, true, 5120, 1000, none).c_str(), "R n/a");
-    CHECK_STR(kelvin_text(4, true, 5120, 1000, none).c_str(), "WAITING FOR LOAD");
-    const auto k = cable_r::kelvin(5000, 5120, 5070, 1000);   // 120 = 50 + 70 mohm at 1 A
-    CHECK_STR(kelvin_text(1, true, 5120, 1000, k).c_str(), "POS 50m\xCE\xA9 GND 70m\xCE\xA9");
-    CHECK_STR(kelvin_text(2, true, 5120, 1000, k).c_str(), "SENSE ok");
-    CHECK_STR(kelvin_text(3, true, 5120, 1000, k).c_str(), "R 120m\xCE\xA9");
-    CHECK_STR(kelvin_text(4, true, 5120, 1000, k).c_str(), "EXCELLENT");
-    const auto big = cable_r::kelvin(0, 2400, 1200, 1000);    // 1200 + 1200 mohm: widest legs "1.20 ohm"
-    for (int i = 0; i < kCableRows; i++) {
-        CHECK_EQ(glyphs(kelvin_text(i, true, 20000, -1000, k)) <= 21, 1);
-        CHECK_EQ(glyphs(kelvin_text(i, true, 20000, -1000, big)) <= 21, 1);
-    }
-}
-
-// Cable R: the step rows read volts in kVolt and amps in kAmp (LIVE, IDLE and LOAD alike), never amps in yellow.
-static void test_cable_r_amps_cyan() {
-    Ui &ui = fresh_ui();
-    ui.set_rotation(0, 20000);
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), 20000);
-    ui.push_menu(Menu::CableR, 20100);
-    ui.set_cable_mode(cable_r::Mode::Kelvin);
-    g_stub.pm_online = true;
-    g_stub.pm = {};
-    g_stub.pm.vbus_mv = 19740; g_stub.pm.current_ma = 310; g_stub.pm.power_mw = 6120;
-    uint32_t t = 20200;
-    for (int i = 0; i < 6; i++) ui.tick(t += 100);
-    t = settle(ui, t);
-    auto ink = [&](uint16_t col) {   // the content between the strip (x 0..15) and the rail (x 224..239), the LIVE row
-        int n = 0;
-        for (int y = kit::kBodyY; y < kit::kBodyY + kit::kRowH; y++)
-            for (int x = 16; x < 224; x++) n += g_panel[y * 240 + x] == col;
-        return n;
-    };
-    CHECK_EQ(ink(kVolt) > 30, true);
-    CHECK_EQ(ink(kAmp) > 30, true);
-    ui.set_cable_mode(cable_r::Mode::Passive);
-    g_stub.pm = {};
-    ui.pop_menu(t += 100);
-}
-
-static void test_cable_mode_toggle() {
+// Cable R (menu 3) is retired in 1.4: SET_PAGE refuses its old page number and nothing opens.
+static void test_cable_r_page_retired() {
     Ui &ui = fresh_ui();
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 20000);
-    ui.push_menu(Menu::CableR, 20100);
-    CHECK_EQ(static_cast<int>(ui.cable_mode()), static_cast<int>(cable_r::Mode::Passive));
-    CHECK_STR(label(ui, Button::Plus), "Mode");
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, false);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 20200);
-    CHECK_EQ(static_cast<int>(ui.cable_mode()), static_cast<int>(cable_r::Mode::Kelvin));
-    ui.on_button(Button::Plus, ButtonEvent::Short, 20300);
-    CHECK_EQ(static_cast<int>(ui.cable_mode()), static_cast<int>(cable_r::Mode::Passive));
-    ui.set_cable_mode(cable_r::Mode::Kelvin);   // the remote's path
-    CHECK_EQ(static_cast<int>(ui.cable_mode()), static_cast<int>(cable_r::Mode::Kelvin));
-    ui.set_cable_mode(cable_r::Mode::Passive);
-    ui.pop_menu(20400);
+    CHECK_EQ(ui.goto_page(static_cast<uint8_t>(kMenuPageBase + static_cast<uint8_t>(Menu::CableR)), 20100), false);
+    CHECK_EQ(ui.page() == Page::Lines, true);
+    CHECK_EQ(ui.menu_depth(), 0u);
+    CHECK_EQ(ui.push_menu(Menu::CableR, 20200), false);   // no page behind the old id
+    CHECK_EQ(ui.menu_depth(), 0u);
 }
 
 // Known gap: a label wider than its slot (and with no shorter spelling) is blanked by label_text(). Every
@@ -1266,22 +1176,22 @@ static void test_tools_hub() {
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 35);
     CHECK_EQ(ui.page() == Page::Lines, 1);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);   // the Link overview over Lines
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 35);   // focus Cable slice
-    CHECK_EQ(int(ui.connection_page().tab()), int(conn::Tab::Cable));
-    // In Link Overview, OK flips to Actions for the focused slice, short +/- select an action and OK opens it: Cable > Resistance is Cable R.
+    CHECK_EQ(int(ui.connection_page().tab()), int(conn::Tab::Source));   // the Charger slice has the focus
+    // In Link Overview, OK flips to Actions for the focused slice, short +/- select an action and OK opens it: Charger > Library is
+    // the Charger results (Cable > Resistance was the example until Cable R went in 1.4).
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 36);
-    for (int i = 0; i < act_row(bench::Place::Cable, 3); i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 38);
+    for (int i = 0; i < act_row(bench::Place::Charger, 9); i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 38);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(ui.menu_depth(), 2u);
-    CHECK_EQ(ui.menu() == Menu::CableR, 1);
-    CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::CableR));
+    CHECK_EQ(ui.menu() == Menu::Cards, 1);
+    CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Cards));
     // BACK returns to the place, with the selection kept.
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 50);
     CHECK_EQ(ui.menu_depth(), 1u);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);
-    CHECK_EQ(ui.connection_page().action_row(), act_row(bench::Place::Cable, 3));
+    CHECK_EQ(ui.connection_page().action_row(), act_row(bench::Place::Charger, 9));
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 60);
-    CHECK_EQ(ui.menu() == Menu::CableR, 1);
+    CHECK_EQ(ui.menu() == Menu::Cards, 1);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 70);
     // Triggers (Fast charge and Request voltage) live in 7 TOOLS; Back returns to 7 TOOLS, a second Back to the ring.
     open_trigger(ui, kT0 + 90);
@@ -1995,26 +1905,6 @@ static void test_identify_page() {
     g_stub.self_powered = false;
 }
 
-static void test_cable_submenu() {
-    Ui ui; ui.init(10000);
-    g_stub.pm_online = true;
-    g_stub.pm.vbus_mv = 5100; g_stub.pm.current_ma = 40;
-    open_act(ui, bench::Place::Cable, 3, kT0);   // Cable > Resistance
-    CHECK_EQ(ui.menu() == Menu::CableR, 1);
-    CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::CableR));
-    CHECK_STR(label(ui, Button::Ok), "Reset");
-    CHECK_STR(label(ui, Button::Back), "Back");
-    ui.tick(kT0 + 100);                               // idle reference
-    g_stub.pm.vbus_mv = 4900; g_stub.pm.current_ma = -2050;
-    ui.tick(kT0 + 200);
-    press(ui, Button::Plus, ButtonEvent::Long, kT0 + 210);   // modal: no paging
-    CHECK_EQ(ui.menu() == Menu::CableR, 1);
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 220);    // reset clears the estimate
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 230);
-    CHECK_EQ(ui.menu() == Menu::Connection, 1);               // back on the Cable place page
-    g_stub.pm_online = false;
-}
-
 // Tools -> Black Box: an empty list says so; a hard-reset capture shows up, OK opens its timeline,
 // BACK returns to the list and a second BACK leaves the submenu.
 static void test_blackbox_submenu() {
@@ -2439,69 +2329,54 @@ static void test_detail_is_live_while_home_holds_last() {
 static void test_usb_link_toggles() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 21000);
     ui.push_menu(Menu::UsbLink, 21100);
     CHECK_EQ(ui.menu() == Menu::UsbLink, 1);
     CHECK_STR(label(ui, Button::Ok), "Toggle");
     ui.on_button(Button::Ok, ButtonEvent::Short, 21200);          // HID on
-    CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.drive, 0);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21300);        // select Drive
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21400);
-    CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.drive, 1);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21500);          // Drive off again
-    CHECK_EQ(g_stub.usb_stored.drive, 0);
-    CHECK_EQ(g_stub.usb_sets, 3);
+    CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.net, 0);
+    CHECK_EQ(g_stub.usb_sets, 1);
     // The longest hint must clear the "OFF" pill (right edge 214).
     CHECK_EQ(44 + static_cast<int>(strlen("web 192.168.7.1")) * kLabelFont.adv <= 214 - (3 * 7 + 8) - 4, 1);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21520);          // Drive on again, then Network
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21530);        // select Network
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21540);          // Net on: HID stays, Drive goes off
-    CHECK_EQ(g_stub.usb_stored.net, 1); CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.drive, 0);
-    ui.on_button(Button::Minus, ButtonEvent::Short, 21550);       // back to Drive: turning it on drops Net
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21560);
-    CHECK_EQ(g_stub.usb_stored.net, 0); CHECK_EQ(g_stub.usb_stored.drive, 1);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 21530);        // select Network (the row after HID)
+    ui.on_button(Button::Ok, ButtonEvent::Short, 21540);          // Net on: HID stays
+    CHECK_EQ(g_stub.usb_stored.net, 1); CHECK_EQ(g_stub.usb_stored.hid, 1);
     ui.on_button(Button::Minus, ButtonEvent::Short, 21570);       // up to HID: the list stops there (no wrap)
     ui.on_button(Button::Minus, ButtonEvent::Short, 21575);
     CHECK_STR(label(ui, Button::Minus), "Up");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21590);          // HID off: nothing else stays on but Drive
+    ui.on_button(Button::Ok, ButtonEvent::Short, 21590);          // HID off takes Net with it
     CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.net, 0);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21595);          // HID on again, Drive off for the next checks
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21596);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21597);
-    CHECK_EQ(g_stub.usb_stored.drive, 0);
+    CHECK_EQ(g_stub.usb_sets, 3);
     g_stub.usb_set_ok = false;                                    // flash refuses: nothing changes
     ui.on_button(Button::Ok, ButtonEvent::Short, 21600);
-    CHECK_EQ(g_stub.usb_stored.drive, 0);
+    CHECK_EQ(g_stub.usb_stored.hid, 0);
     ui.pop_menu(21700);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
 
-// The WebUSB row (K2_WEBUSB builds, the host build has it): fourth row, flips the webusb flag, turns HID off beside the Drive.
+// The WebUSB row (K2_WEBUSB builds, the host build has it): the last row, flips the webusb flag; HID can join beside it.
 static void test_usb_link_webusb_row() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
-    CHECK_EQ(k2::usbcfg::rows(), 4);
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
+    CHECK_EQ(k2::usbcfg::rows(), 3);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 23000);
     ui.push_menu(Menu::UsbLink, 23100);
-    for (int i = 0; i < 4; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 23200 + i);   // down to WebUSB, the last row: it stops
+    for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 23200 + i);   // down to WebUSB, the last row: it stops
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
     ui.on_button(Button::Ok, ButtonEvent::Short, 23300);
-    CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.drive, 0);
-    for (int i = 0; i < 3; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 23400 + i);   // up to HID: the fallback joins
+    CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0);
+    for (int i = 0; i < 2; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 23400 + i);   // up to HID: the fallback joins
     ui.on_button(Button::Ok, ButtonEvent::Short, 23500);
     CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 1);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 23600);        // Drive on: HID drops out, WebUSB stays
-    ui.on_button(Button::Ok, ButtonEvent::Short, 23700);
-    CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.drive, 1);
     ui.tick(23800); ui.tick(23900);
     ui.pop_menu(24000);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
 
@@ -2511,8 +2386,8 @@ static void test_usb_link_footer_icon_tone() {
     auto fill_at = [](uint16_t col) { int n = 0; for (int y = 0; y < 120; y++) for (int x = 0; x < 240; x++) n += g_panel[y * 240 + x] == col; return n; };   // row icons/tails in the list
     auto icon_count = fill_at;
     g_stub = StubState();
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 22000);
     ui.push_menu(Menu::UsbLink, 22100);
     ui.tick(22200); ui.tick(22300);
@@ -2520,15 +2395,15 @@ static void test_usb_link_footer_icon_tone() {
     CHECK_EQ(icon_count(kBar), 0);
     ui.pop_menu(22400);
     g_stub = StubState();
-    g_stub.usb_stored = {true, false};
-    k2::usbcfg::current = {true, false};
+    g_stub.usb_stored = {.hid = true};
+    k2::usbcfg::current = {.hid = true};
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 22500);
     ui.push_menu(Menu::UsbLink, 22600);
     ui.tick(22700); ui.tick(22800);
     while (ui.painting()) ui.tick(22900);
     CHECK_EQ(icon_count(kOk) > 10, 1);                  // active row icon/tail
     ui.pop_menu(22900);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
 
@@ -3662,14 +3537,7 @@ static void test_strip_fix_renders() {
         key(Button::Ok);
         for (int i = 0; i < 8; i++) key(Button::Plus);
         shot("ct_custom_done");
-        ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
-        ui.push_menu(Menu::CableR, t += 100);
-        ui.set_cable_mode(cable_r::Mode::Kelvin);
         g_stub.pm_online = true;
-        g_stub.pm = {};
-        g_stub.pm.vbus_mv = 19740; g_stub.pm.current_ma = 310; g_stub.pm.power_mw = 6120;
-        shot("cabler_live");
-        ui.set_cable_mode(cable_r::Mode::Passive);
         g_stub.pm = {};
         ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);   // Link left on Cable, the ring walked, OK: Cable again
         for (int i = 0; i < 4; i++) key(Button::Plus);
@@ -3854,10 +3722,7 @@ int main() {
     test_temp_short();
     test_lines_page();
     test_lines_dpdm_row_is_the_lines();
-    test_cable_rows();
-    test_cable_kelvin_rows();
-    test_cable_mode_toggle();
-    test_cable_r_amps_cyan();
+    test_cable_r_page_retired();
     test_every_label_fits_its_slot();
     test_ai_rows_on_lines();
     test_tools_hub();
@@ -3904,7 +3769,6 @@ int main() {
     test_emarker_listen_miss_marks_the_read_stale();
     test_trigger_remote_and_refusals();
     test_identify_page();
-    test_cable_submenu();
     test_blackbox_submenu();
     test_log_place();
     test_k2_place();

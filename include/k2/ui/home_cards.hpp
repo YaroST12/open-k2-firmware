@@ -75,16 +75,12 @@ inline constexpr int kSagChars = 9;
 int fmt_sag(std::span<char> out, uint32_t sag_bp, uint32_t level_mv);
 // The DROP card's value: "0.123V" (capped at 9.999V).
 int fmt_drop(std::span<char> out, uint32_t drop_mv);
-// The DROP card's state, the passive two-point method of cable_r::Meter on the shown reading: the Meter's light-load
-// reference (has_idle, idle_mv, idle_ma), then a load at least cable_r::kMinStepMa above it gives drop = V_idle - V_now
-// (a rise reads 0). None when not live, NoIdle before a reference ("no idle"), NeedLoad below the step ("need 1A").
-enum class DropState : uint8_t { None, NoIdle, NeedLoad, Value };
+// The DROP card's state: None when not live, else Value.
+enum class DropState : uint8_t { None, Value };
 struct Drop { DropState state = DropState::None; uint32_t mv = 0; };
-Drop drop_of(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, int32_t vbus_mv, int32_t ibus_ma);
-// The Home DROP box value: drop_of's two-point drop, else (current above 50 mA) the idle reference or, without one,
-// the settled contract level `level_mv`, minus VBUS. 0 when not live or rising.
-uint32_t drop_mv(bool live, bool has_idle, int32_t idle_mv, int32_t idle_ma, uint32_t level_mv, int32_t vbus_mv,
-                 int32_t ibus_ma);
+// The Home DROP box value: the settled contract level `level_mv` minus VBUS while more than 50 mA flows (the sag-based drop;
+// the two-point idle reference went with the cable resistance meter in 1.4). 0 when not live, idle, with no level, or rising.
+uint32_t drop_mv(bool live, uint32_t level_mv, int32_t vbus_mv, int32_t ibus_ma);
 
 // ---- cards -------------------------------------------------------------------------------------
 // The Home cards the attention picks from (Attention below); the boxes cycle through BoxCycler.

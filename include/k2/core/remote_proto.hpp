@@ -380,24 +380,14 @@
 //                                    K2 sends an End report and the port is normal again. reports/records/lost are
 //                                    the session totals (lost = ring records overwritten before they were sent).
 //                                    Wrong length BadLength, unknown op or flag bit BadArg.
-//   0x50 CABLE_R     req [op(1)]       rsp flags(1) grade(1) r_mohm(2) idle_mv(2) idle_ma(2) load_mv(2) load_ma(2)
-//                                        pos_mohm(2) gnd_mohm(2)
-//                                    op 0 (or no payload) status; op 1 reset the cable-resistance
-//                                    reference; op 2 select the passive two-point meter; op 3 select
-//                                    the Kelvin 8-wire mode (sense wires on CC1/CC2/D-, needs >= 450 mA,
-//                                    the K2's own path is not in the figure); ops 1..3 then answer
-//                                    status, and a mode change clears the reading. flags bit0 idle
-//                                    reference taken, bit1 reading valid (the other fields are 0
-//                                    until then), bit2 Kelvin mode; in Kelvin mode r_mohm is the total,
-//                                    pos/gnd its legs, idle and load fields stay 0. grade is
-//                                    cable_r::Grade (0 waiting, 1 excellent .. 4 poor). Never drives
-//                                    VBUS or the load. Other ops BadArg, longer payloads BadLength.
+//   0x50 CABLE_R     retired in 1.4 (the passive cable resistance meter): the id stays reserved, never reused;
+//                                    the K2 answers UnknownCmd.
 //   0x51 LAB         req op(1) [args]  rsp per op
 //                                    op 1 sniff, args sub(1) [confirm(1)]: sub 0 cancel, 1 arm, 2 status, 3 selftest (D+ toggled,
 //                                    needs confirm = 1, only while armed and nothing attached). Answers state(1) reason(1)
 //                                    flags(1: bit0 overflow, bit1 stored) edges(2). The capture is read with BLACKBOX capread.
 //                                    A refused arm is Busy with one byte, SniffRefusal: 1 a trigger, scan or test owns
-//                                    D+/D-, 2 no RAM (the USB drive or net function holds the shared RAM), 3 the
+//                                    D+/D-, 2 no RAM (the net function or a capture holds the shared RAM), 3 the
 //                                    SuperVOOC trigger drives D- (also for cancel and selftest; status stays open).
 //                                    The load probe is Busy too while that trigger runs (no load on the output).
 //                                    op 0 load probe, args duty_pct(1) ms(2): pulses the PA8 test load (TIM1 CH1) for
@@ -710,7 +700,7 @@ enum class Cmd : uint8_t {
     Cards = 0x62,       // charger report cards: list / get (chunked) / rename / delete, see kCards* below (rename, delete: Ok + [kCardsErrBusy] while a run or an FC release owns the link)
     Twin = 0x63,        // device twins: list / get / predict / learn / rename / delete / run / status / result / usb / cancel, see kTw* below and k2/twin/wire.hpp
     Lab = 0x51,         // lab probes: PA8 load pulse, see the layout above
-    CableR = 0x50,      // passive cable resistance (k2/pd/cable_r.hpp), see the layout above
+    CableR = 0x50,      // retired in 1.4 (passive cable resistance): reserved, never reused; not in kCmdIds, answers UnknownCmd
     Ufcs = 0x52,        // UFCS tuner and 5 V probe (k2/fastcharge/ufcs_tune.hpp, k2/fastcharge/ufcs_probe.hpp), see the layout above
     QRTest = 0x53,      // QR scan-test rig (k2/ui/ui_qrtest.hpp): fit table, full-screen test QR, stop; see the layout above
     BlackBox = 0x70,    // PD black box ring: read / clear / freeze / status, see the layout above
@@ -760,7 +750,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::DebugEprInfo, Cmd::DebugLcd, Cmd::DebugCcProbe, Cmd::DebugEeprom,
     Cmd::GetIdentity, Cmd::IdentifyDevice, Cmd::PdRequest, Cmd::PdReset, Cmd::PdTriggerStatus, Cmd::PdRelease, Cmd::PdMatch, Cmd::UsbLink, Cmd::PdReread,
     Cmd::PdAttach, Cmd::PdHandback, Cmd::AppleRead, Cmd::Stop, Cmd::Lease, Cmd::OppoProbe,
-    Cmd::CableR, Cmd::Lab, Cmd::Ufcs, Cmd::QRTest, Cmd::Store, Cmd::EmLib, Cmd::Cards, Cmd::Twin, Cmd::BlackBox, Cmd::TransCap, Cmd::ChargerTest,
+    Cmd::Lab, Cmd::Ufcs, Cmd::QRTest, Cmd::Store, Cmd::EmLib, Cmd::Cards, Cmd::Twin, Cmd::BlackBox, Cmd::TransCap, Cmd::ChargerTest,
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
@@ -897,6 +887,11 @@ constexpr size_t kFsScrubBytes = 10, kFsCheckBytes = 16;
 // Op 7 put (k2/core/fs_put.hpp, `k2_remote fs put`): [7, 0] begin, [7, 1, off u32, bytes] chunk, [7, 2, total u32, path]
 // commit. rsp [err] (k2::fsput::Err). Busy while a run or tool owns the link or the stores' work area is leased.
 constexpr uint8_t kStorePut = 7, kPutBegin = 0, kPutChunk = 1, kPutCommit = 2;
+// Op 8 read-log (`k2_remote store read-log`): [8, off u16] -> off(2) total(2) n(1) data(n), the saved log snapshot (/log.txt,
+// written by save-log) from byte off, n <= kStoreLogChunk; total 0 = none. Read-only, any time.
+constexpr uint8_t kStoreReadLog = 8;
+constexpr size_t kStoreLogChunk = 48;
+static_assert(5 + kStoreLogChunk <= kMaxRspPayload);
 // CARDS op codes (first payload byte of Cmd::Cards); the layouts are in k2/chargertest/report_card_remote.hpp, which
 // src/core/remote.cpp checks against these. Delete needs the trailing 1; rename takes a 1..20 byte name.
 inline constexpr uint8_t kCardsList = 0, kCardsGet = 1, kCardsRename = 2, kCardsDelete = 3;
@@ -988,7 +983,6 @@ constexpr uint8_t kThStop = 0, kThStart = 1, kThKeepalive = 2, kThStatus = 3;
 constexpr uint8_t kThFlagAll = 0x01;   // start: from the oldest ring record
 constexpr size_t kThRspBytes = 13;     // state(1) reports(4) records(4) lost(4)
 static_assert(kThRspBytes <= kMaxRspPayload);
-// CABLE_R op codes (optional first payload byte of Cmd::CableR).
 // LAB op codes (first payload byte of Cmd::Lab).
 constexpr uint8_t kLabLoad = 0;
 constexpr uint8_t kLabSniff = 1;   // D+/D- edge capture: sub-op cancel 0, arm 1, status 2, selftest 3 (needs confirm)
@@ -1003,7 +997,6 @@ constexpr uint8_t kLabListen = 2;
 // again at boot; a value outside 0..60000 ms, or a Hold under the capture floor, is BadArg). Reply: knob u8, value u32 LE (the value now in force).
 constexpr uint8_t kLabTune = 3;
 
-constexpr uint8_t kCableStatus = 0, kCableReset = 1, kCablePassive = 2, kCableKelvin = 3;
 // UFCS op codes (first payload byte of Cmd::Ufcs); the read reply header is off(2) total(2) n(1).
 constexpr uint8_t kUfcsStatus = 0, kUfcsGet = 1, kUfcsSet = 2, kUfcsReset = 3, kUfcsProbe = 4, kUfcsStop = 5, kUfcsRead = 6;
 constexpr size_t kUfcsChunk = 48, kUfcsFieldBytes = 17;
@@ -1348,13 +1341,6 @@ struct StoreInfo {
     uint8_t bank = 0;      // flash register set in use (2, 1, 0 = unknown)
     uint8_t native = 0;    // records in the native-format library page (read only), 0 = none
 };
-struct CableRInfo {
-    uint8_t flags = 0;                           // bit0 idle reference taken, bit1 estimate valid, bit2 Kelvin mode
-    uint8_t grade = 0;                           // cable_r::Grade
-    uint16_t r_mohm = 0;
-    uint16_t idle_mv = 0, idle_ma = 0, load_mv = 0, load_ma = 0;
-    uint16_t pos_mohm = 0, gnd_mohm = 0;         // Kelvin mode only: the two legs of r_mohm
-};
 struct UfcsInfo {
     uint8_t state = 0;                  // 0 idle, 1 probe running, 2 probe done
     uint8_t verdict = 0;                // ufcs::ProbeVerdict
@@ -1414,7 +1400,7 @@ struct LabResult {
     uint8_t pin_high_pct = 0;
 };
 // Why a `lab sniff arm` was refused: the one payload byte of its Busy reply (0 = no reason sent).
-enum class SniffRefusal : uint8_t { None = 0, Ports = 1, NoRam = 2, Svooc = 3 };   // a trigger / scan / test owns D+/D-; the USB drive holds the RAM; the SuperVOOC trigger drives D-
+enum class SniffRefusal : uint8_t { None = 0, Ports = 1, NoRam = 2, Svooc = 3 };   // a trigger / scan / test owns D+/D-; the shared RAM is held; the SuperVOOC trigger drives D-
 struct SniffInfo {
     uint8_t status = 0;                 // remote::Status the backend reports (0 = Ok)
     uint8_t refusal = 0;                // SniffRefusal of a refused arm, sent as the Busy reply's one byte
@@ -1614,7 +1600,6 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::ChargerSweepDepth, ShellKind::Ops, kShellAnyOp},
     {Cmd::Settings, ShellKind::Ops, shell_ops(setwire::kOpWrite)},
     {Cmd::ChargerTest, ShellKind::ChargerTest}, {Cmd::Fc, ShellKind::Fc},
-    {Cmd::CableR, ShellKind::Ops, shell_ops(kCableReset, kCablePassive, kCableKelvin)},
     {Cmd::IdentifyDevice, ShellKind::Ops, ~(uint32_t{1} | uint32_t{1} << kIdentifyOpExt)}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::AppleRead, ShellKind::Ops, ~uint32_t{1}}, {Cmd::OppoProbe, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
@@ -1836,7 +1821,6 @@ size_t encode_ra_probe(std::span<uint8_t> out, const raprobe::Result &r);
 size_t encode_fc(std::span<uint8_t> out, const FcInfo &i);
 size_t encode_store(std::span<uint8_t> out, const StoreInfo &i);
 size_t encode_factory_wipe(std::span<uint8_t> out, const FactoryWipeInfo &i);
-size_t encode_cable_r(std::span<uint8_t> out, const CableRInfo &i);
 size_t encode_lab(std::span<uint8_t> out, const LabResult &r);
 size_t encode_sniff(std::span<uint8_t> out, const SniffInfo &r);
 size_t encode_listen(std::span<uint8_t> out, const ListenInfo &r);
@@ -2001,9 +1985,6 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     // the FcScan action) before the backend sees it.
     { b.lines_locked() } -> std::same_as<bool>;
     { b.store_cmd(u8, u8) } -> std::same_as<StoreInfo>;   // op (list / save-emarker / save-log), slot unused
-    { b.cable_r_reset() } -> std::same_as<void>;      // clears the passive reference
-    { b.cable_r_mode(true) } -> std::same_as<void>;   // false = passive meter, true = Kelvin 8-wire
-    { b.cable_r_info() } -> std::same_as<CableRInfo>;
     { b.lab_load(uint8_t{}, uint16_t{}) } -> std::same_as<LabResult>;   // PA8 load probe
     { b.lab_sniff(uint8_t{}) } -> std::same_as<SniffInfo>;               // D+/D- edge capture
     { b.lab_listen(uint8_t{}, uint8_t{}, uint8_t{}, uint8_t{}) } -> std::same_as<ListenInfo>;   // listen attach: sub, secs, port, flags
@@ -2563,16 +2544,7 @@ template <Backend B>
 }
 
 template <Backend B>
-[[gnu::noinline]] bool handle_fc(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
-    if (cmd == Cmd::CableR) {
-        if (p.size() > 1) return reply_bad_len(f);
-        if (p.size() == 1) {
-            if (p[0] > kCableKelvin) return reply_bad_arg(f);
-            if (p[0] == kCableReset) backend.cable_r_reset();
-            if (p[0] >= kCablePassive) backend.cable_r_mode(p[0] == kCableKelvin);
-        }
-        return reply_ok(f, encode_cable_r(f.span(), backend.cable_r_info()));
-    }
+[[gnu::noinline]] bool handle_fc(Cmd /*cmd: Fc is the group's only id since CableR went*/, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     if (p.empty()) return reply_bad_len(f);
     if (p[0] == kFcVooc) {
         if (p.size() != 2 && p.size() != 3) return reply_bad_len(f);
@@ -2789,6 +2761,13 @@ template <Backend B>
                 if (p[1] != kPutBegin && p.size() < 7) return reply_bad_len(f);
                 if (backend.ports_busy() || backend.fs_busy()) return reply_status(f, Status::Busy);
                 return reply_byte(f, Status::Ok, backend.fs_put(p));
+            }
+        }
+        if constexpr (requires { backend.saved_log_len(); }) {
+            if (p[0] == kStoreReadLog) {
+                if (p.size() != 3) return reply_bad_len(f);
+                return reply_chunk_read(f, 0, rd16(&p[1]), backend.saved_log_len(), kStoreLogChunk,
+                    [](void *c, uint16_t o, std::span<uint8_t> d) { return static_cast<B *>(c)->saved_log_read(o, d); }, &backend);
             }
         }
         if (p[0] != kStoreList && p[0] != kStoreSaveEmarker && p[0] != kStoreSaveLog) return reply_bad_arg(f);
@@ -3061,8 +3040,10 @@ constexpr CmdGroup cmd_group_of(Cmd cmd) {
     case Cmd::PdReset: case Cmd::PdRelease: case Cmd::Stop: case Cmd::Lease:
     case Cmd::PdAttach: case Cmd::PdHandback: case Cmd::PdTriggerStatus: case Cmd::PdLimit:
         return CmdGroup::Pd;
-    case Cmd::Fc: case Cmd::CableR:
+    case Cmd::Fc:
         return CmdGroup::Fc;
+    case Cmd::CableR:   // retired in 1.4: UnknownCmd
+        return CmdGroup::Unknown;
     case Cmd::DebugFault: case Cmd::DebugPdos: case Cmd::DebugLink: case Cmd::DebugPdMsg:
     case Cmd::DebugCcMatrix: case Cmd::DebugVconn: case Cmd::DebugEprInfo: case Cmd::DebugLcd:
     case Cmd::DebugCcProbe: case Cmd::EmarkerProbe: case Cmd::AdcRaw: case Cmd::Ripple: case Cmd::DebugEeprom:

@@ -200,6 +200,20 @@ test("cards deep: op 7 chunks cut at the block's bit count; NotFound is null", a
   assert.equal(await k.cardsDeep(9), null);
 });
 
+test("saved log: store op 8 chunks until the total; empty log is empty", async () => {
+  const log = Array.from({ length: 90 }, (_, i) => 32 + i);
+  const sent = [];
+  const k = new P.K2Remote({ call: async (cmd, p) => {
+    sent.push([cmd, ...Array.from(p)]);
+    const off = p[1] | (p[2] << 8), part = log.slice(off, off + 48);
+    return { payload: Uint8Array.from([off & 255, off >> 8, log.length, 0, part.length, ...part]) };
+  } });
+  assert.deepEqual(Array.from(await k.savedLog()), log);
+  assert.deepEqual(sent, [[0x60, 8, 0, 0], [0x60, 8, 48, 0]]);
+  const e = new P.K2Remote({ call: async () => ({ payload: u8(0, 0, 0, 0, 0) }) });
+  assert.equal((await e.savedLog()).length, 0);
+});
+
 test("pdo header only", () => {
   const { head, pdo } = P.decodePdo(u8(0, 0, 0, 0));
   assert.equal(head.valid, false);
@@ -1441,27 +1455,13 @@ test("vooc monitor client: reads page 0 (and the rows) without ever sending the 
   assert.deepEqual(sent.filter((s) => s[1].length === 3)[1], [P.CMD.FC, [4, 0, 0]]);
 });
 
-const CABLE_PAYLOAD = [3, 1, 0x64, 0, 0xEC, 0x13, 0x28, 0, 0x24, 0x13, 0x02, 0x08, 0x32, 0, 0x46, 0];
-
-test("cable-r decode and requests", async () => {
-  const c = P.decodeCableR(u8(...CABLE_PAYLOAD));
-  assert.deepEqual([c.idle, c.valid, c.grade, c.r_mohm], [true, true, "excellent", 100]);
-  assert.deepEqual([c.idle_mv, c.idle_ma, c.load_mv, c.load_ma], [5100, 40, 4900, 2050]);
-  assert.equal(P.decodeCableR(u8(...new Array(16).fill(0))).grade, "waiting");
-  assert.equal(c.kelvin, false);
-  const kd = P.decodeCableR(u8(0x06, 1, 0x78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x32, 0, 0x46, 0));
-  assert.deepEqual([kd.kelvin, kd.valid, kd.r_mohm, kd.pos_mohm, kd.gnd_mohm], [true, true, 120, 50, 70]);
-  assert.throws(() => P.decodeCableR(u8(...CABLE_PAYLOAD.slice(0, 15))), P.FrameError);
-  const { link, sent } = rig((f) => [rsp(0x50, f[3], 0, CABLE_PAYLOAD)]);
+test("cable-r is retired in 1.4: removed, nothing sent, 0x50 stays reserved", async () => {
+  assert.equal(P.decodeCableR, undefined);
+  const { link, sent } = rig((f) => [rsp(0x50, f[3], 1, [])]);
   const k = new P.K2Remote(link);
-  await k.cableR();
-  await k.cableR("reset");
-  await k.cableR("kelvin");
-  await k.cableR("passive");
-  assert.deepEqual([...sent[0].slice(0, 6)], [0xA5, 0x4B, 0x50, 1, 1, 0]);
-  assert.deepEqual([...sent[1].slice(0, 6)], [0xA5, 0x4B, 0x50, 2, 1, 1]);
-  assert.deepEqual([...sent[2].slice(0, 6)], [0xA5, 0x4B, 0x50, 3, 1, 3]);
-  assert.deepEqual([...sent[3].slice(0, 6)], [0xA5, 0x4B, 0x50, 4, 1, 2]);
+  await assert.rejects(k.cableR("status"), /removed in 1\.4/);
+  assert.equal(sent.length, 0);
+  assert.equal(P.CMD.CABLE_R, 0x50);
 });
 
 test("fc requests: status, reset, scan, trigger bytes", async () => {
@@ -2435,7 +2435,7 @@ test("dashboard: every page of the mirror has content, the rail lists them, the 
   assert.match(html, /main\.off > \[data-page\] \{ display: none !important; \}/, "nothing shows while not connected");
   assert.match(html, /main > \.k-body\.on \{ display: grid; \}/, "CSS shows a page body in view");
   const cards = [...html.matchAll(/<section class="card[^"]*" id="([\w-]+)"/g)];
-  assert.equal(cards.length, 10);
+  assert.equal(cards.length, 9);   // c-cabler went with the cable resistance meter (1.4)
   const bodies = [...html.matchAll(/<div class="k-body [^"]*" data-page="(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(bodies.sort(), ["battery", "cable", "charger", "graph", "history", "home", "k2", "lines", "link", "log", "numbers", "pdlimit", "ripple", "settings", "sink", "terminal", "tools", "twins"]);
 });

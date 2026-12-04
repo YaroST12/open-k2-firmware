@@ -202,7 +202,7 @@ constexpr Strip nav_strip() { return {{sl::Back, sl::Up, sl::None, sl::Dn}}; }
 //  * BACK is "Back" everywhere ("Stop" only while a fast-charge run is live: there it stops the output); Flow, with no
 //    level above it, leaves the short press blank and shows its long "Hero".
 //  * [-] / [+] move through a list as "Up" / "Dn", and change a value as "-" / "+".
-//    "Tab-" / "Tab+" switch the PD tabs, "Mode" toggles the Cable R method.
+//    "Tab-" / "Tab+" switch the PD tabs ("Mode" has no page since Cable R went in 1.4).
 //  * OK is a verb of the focused item, one of kOkVerbs (its long press is free text: Reset, Menu, Grp, Charger).
 //  * The footer never repeats the strip: no "OK", "BACK" or "+/-" instructions in footer text.
 inline constexpr const char *kUp = "Up", *kDn = "Dn";

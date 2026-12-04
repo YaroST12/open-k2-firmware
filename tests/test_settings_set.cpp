@@ -49,14 +49,14 @@ void key(Ui& ui, Button b) { ui.on_button(b, ButtonEvent::Short, g_now += 30); r
 
 static void test_reads_every_row() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
-    g_stub.usb_stored = {true, false, false, false, true};
-    usbcfg::current = {true, true};
+    g_stub.usb_stored = {.hid = true, .webusb = true};
+    usbcfg::current = {.hid = true};
     g_stub.prefs.ct_level = 2; g_stub.prefs.sweep_depth = 3; g_stub.prefs.long_back = 4; g_stub.prefs.home_boxes = {5, 6, 9};
     g_stub.idle_wake = true;
     g_stub.smoothing_applied = smoothing::Preset::High;
     uiprefs::legacy_units_shown = false;
     const setwire::Values s = settings::read(ui);
-    CHECK_EQ(int(s.usb_now), 3);
+    CHECK_EQ(int(s.usb_now), 1);
     CHECK_EQ(int(s.v[size_t(Id::UsbLink)]), 9);
     CHECK_EQ(int(s.v[size_t(Id::Autorotate)]), 0);
     CHECK_EQ(int(s.v[size_t(Id::Smoothing)]), 3);
@@ -69,7 +69,7 @@ static void test_reads_every_row() {
     CHECK_EQ(int(s.v[size_t(Id::HomeBox3)]), 9);
     CHECK_EQ(int(s.v[size_t(Id::Brightness)]), int(idle_hw::config().brightness));
     uiprefs::legacy_units_shown = true;
-    usbcfg::current = {true, true};
+    usbcfg::current = {.hid = true};
 }
 
 static void test_each_row_writes_through_the_page_path_and_persists() {
@@ -160,18 +160,19 @@ static void test_usb_guard_keeps_the_transport_in_use() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     g_stub.usb_stored = {true};
     const int before = g_stub.usb_sets;
-    CHECK_EQ(int(put(ui, Id::UsbLink, 2)), int(settings::WriteErr::NeedConfirm));       // HID session: Drive alone drops HID
+    for (int v : {2, 3, 10, 11})                                                        // the retired drive bit: never stored
+        CHECK_EQ(int(put(ui, Id::UsbLink, static_cast<uint16_t>(v), true)), int(settings::WriteErr::BadArg));
     CHECK_EQ(int(put(ui, Id::UsbLink, 0)), int(settings::WriteErr::NeedConfirm));       // off
-    CHECK_EQ(int(put(ui, Id::UsbLink, 10)), int(settings::WriteErr::NeedConfirm));      // WebUSB + Drive has no HID either
+    CHECK_EQ(int(put(ui, Id::UsbLink, 8)), int(settings::WriteErr::NeedConfirm));       // WebUSB alone has no HID
     CHECK_EQ(g_stub.usb_sets, before);
     CHECK_EQ(g_stub.usb_stored.hid, true);
-    CHECK_EQ(int(put(ui, Id::UsbLink, 3)), int(settings::WriteErr::Ok));                // HID + Drive keeps HID
-    CHECK_EQ(int(put(ui, Id::UsbLink, 2, true)), int(settings::WriteErr::Ok));          // confirmed: stored
+    CHECK_EQ(int(put(ui, Id::UsbLink, 9)), int(settings::WriteErr::Ok));                // HID + WebUSB keeps HID
+    CHECK_EQ(int(put(ui, Id::UsbLink, 8, true)), int(settings::WriteErr::Ok));          // confirmed: stored
     CHECK_EQ(g_stub.usb_stored.hid, false);
-    CHECK_EQ(g_stub.usb_stored.drive, true);
+    CHECK_EQ(g_stub.usb_stored.webusb, true);
     // over the WebUSB pipe the guard watches the WebUSB function
     CHECK_EQ(int(put(ui, Id::UsbLink, 1, false, true)), int(settings::WriteErr::NeedConfirm));   // HID only drops WebUSB
-    CHECK_EQ(int(put(ui, Id::UsbLink, 10, false, true)), int(settings::WriteErr::Ok));           // WebUSB + Drive keeps it
+    CHECK_EQ(int(put(ui, Id::UsbLink, 9, false, true)), int(settings::WriteErr::Ok));            // HID + WebUSB keeps it
     CHECK_EQ(g_stub.usb_stored.webusb, true);
     CHECK_EQ(int(put(ui, Id::UsbLink, 8, false, true)), int(settings::WriteErr::Ok));
 }
@@ -180,7 +181,7 @@ static void test_flash_refusal_is_reported() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     g_stub.usb_stored = {true};
     g_stub.usb_set_ok = false;
-    CHECK_EQ(int(put(ui, Id::UsbLink, 3)), int(settings::WriteErr::Flash));
+    CHECK_EQ(int(put(ui, Id::UsbLink, 9)), int(settings::WriteErr::Flash));
     CHECK_EQ(int(val(ui, Id::UsbLink)), 1);
 }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The remembered USB link setting. USB is off by default: the device does not enumerate at all
-// until the user enables the HID logger/remote and/or mass-storage drive in Settings > USB Link.
+// until the user enables the HID logger/remote or WebUSB in Settings > USB Link.
 // The choice lives in the file /usb.cfg of the littlefs volume (k2/core/fs.hpp), as an 8-byte record:
-// "K2US", flags (bit0 hid, bit1 drive, bit2 net, bit3 webusb), ~flags, 2 zero bytes. Missing or damaged = off. The
+// "K2US", flags (bit0 hid, bit1 retired drive, bit2 net, bit3 webusb), ~flags, 2 zero bytes. Missing or damaged = off. The
 // record was a raw flash page (0x080E6000) before littlefs; init() imports it once. A change takes effect at the
 // next boot, because the configuration descriptor is built once before the host sees the device.
 // DFU entry (MINUS held at plug-in) is the bootloader's and is never affected.
@@ -29,25 +29,20 @@ inline constexpr std::array<std::uint8_t, 4> kMagic{'K', '2', 'U', 'S'};
 
 struct Setting {
     bool hid = false;     // the HID logger + remote channel (interface 0)
-    bool drive = false;   // the FAT16 mass-storage drive
-    bool net = false;     // CDC-NCM network link + web dashboard (implies hid, excludes drive)
+    bool net = false;     // CDC-NCM network link + web dashboard (implies hid)
     bool shell = false;   // CDC-ACM debug shell; derived, never stored: on with HID or WebUSB unless Net (see with_shell)
     bool webusb = false;  // the WebUSB vendor interface carrying the remote protocol (replaces HID; K2_WEBUSB builds only)
 };
-constexpr bool any(Setting s) { return s.hid || s.drive || s.net || s.webusb; }
+constexpr bool any(Setting s) { return s.hid || s.net || s.webusb; }
 
-// Valid modes: off, HID, Drive, HID+Drive, HID+Net, WebUSB, WebUSB+Drive, HID+WebUSB. Net implies HID; Net with Drive does
-// not fit the 512 B packet memory (k2/drivers/usb_pma.hpp) and collapses to off. HID+WebUSB+Drive does not fit either:
-// WebUSB is the primary channel, so HID drops out. WebUSB replaces the Net web path, so WebUSB+Net runs as WebUSB. Without
-// the network function (K2_NET=0) or the WebUSB transport (K2_WEBUSB=0) a request for it is dropped, and what else the
-// record says stays: HID+Net runs as HID.
+// Valid modes: off, HID, HID+Net, WebUSB, HID+WebUSB. Net implies HID. WebUSB replaces the Net web path, so WebUSB+Net
+// runs as WebUSB. Without the network function (K2_NET=0) or the WebUSB transport (K2_WEBUSB=0) a request for it is
+// dropped, and what else the record says stays: HID+Net runs as HID.
 constexpr Setting normalize(Setting s, bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
     if (!net_built) s.net = false;
     if (!webusb_built) s.webusb = false;
     if (s.webusb) s.net = false;
-    if (s.net && s.drive) return {};
     if (s.net) s.hid = true;
-    if (s.webusb && s.hid && s.drive) s.hid = false;
     return s;
 }
 
@@ -57,20 +52,17 @@ constexpr bool shell_wanted(Setting s) { return (s.hid || s.webusb) && !s.net; }
 constexpr Setting with_shell(Setting s) { s.shell = shell_wanted(s); return s; }
 
 // The rows of the USB link page. toggle() flips one and keeps the result a valid mode:
-// Net turns HID on and the Drive and WebUSB off, Drive on turns Net off (and HID off when WebUSB is on: all three do not
-// fit), HID off turns Net off, WebUSB on turns Net off (and HID off when the Drive is on), HID on beside WebUSB and
-// the Drive turns WebUSB off (the fallback was asked for last).
-enum class Row : std::uint8_t { Hid, Drive, Net, Webusb };
+// Net turns HID on and WebUSB off, HID off turns Net off, WebUSB on turns Net off.
+enum class Row : std::uint8_t { Hid, Net, Webusb };
 
 // Without the network function the Net row does not exist, without the WebUSB transport the WebUSB row does not: the page
-// shows rows(false, false) = 2 and those toggles are no-ops. The page lists HID, Drive, [Net], [WebUSB] in that order.
+// shows rows(false, false) = 1 and those toggles are no-ops. The page lists HID, [Net], [WebUSB] in that order.
 constexpr int rows(bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
-    return 2 + (net_built ? 1 : 0) + (webusb_built ? 1 : 0);
+    return 1 + (net_built ? 1 : 0) + (webusb_built ? 1 : 0);
 }
 constexpr Row row_at(int i, bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
     if (i == 0) return Row::Hid;
-    if (i == 1) return Row::Drive;
-    if (i == 2 && net_built) return Row::Net;
+    if (i == 1 && net_built) return Row::Net;
     (void)webusb_built;
     return Row::Webusb;
 }
@@ -80,32 +72,30 @@ constexpr Setting toggle(Setting s, Row r, bool net_built = kNetBuilt, bool webu
         case Row::Hid:
             s.hid = !s.hid;
             if (!s.hid) s.net = false;
-            else if (s.webusb && s.drive) s.webusb = false;
-            break;
-        case Row::Drive:
-            s.drive = !s.drive;
-            if (s.drive) { s.net = false; if (s.webusb) s.hid = false; }
             break;
         case Row::Net:
             if (!net_built) break;
             s.net = !s.net;
-            if (s.net) { s.hid = true; s.drive = false; s.webusb = false; }
+            if (s.net) { s.hid = true; s.webusb = false; }
             break;
         case Row::Webusb:
             if (!webusb_built) break;
             s.webusb = !s.webusb;
-            if (s.webusb) { s.net = false; if (s.drive) s.hid = false; }
+            if (s.webusb) s.net = false;
             break;
     }
     return s;
 }
 
 // What this boot runs with. The firmware sets it from flash before usb::init(); the host tests of
-// the descriptors leave the default (both on) so they keep comparing the full configuration.
-inline Setting current{true, true};
+// the descriptors leave the default (HID) unless they set a mode.
+inline Setting current{true};
+
+// Record flag bits. Bit 1 was the mass-storage drive (removed in 1.4): reserved, never written; decode() migrates it.
+inline constexpr std::uint8_t kFlagHid = 1, kFlagRetiredDrive = 2, kFlagNet = 4, kFlagWebusb = 8;
 
 constexpr std::array<std::uint8_t, 8> encode(Setting s) {
-    const std::uint8_t f = static_cast<std::uint8_t>((s.hid ? 1 : 0) | (s.drive ? 2 : 0) | (s.net ? 4 : 0) | (s.webusb ? 8 : 0));
+    const std::uint8_t f = static_cast<std::uint8_t>((s.hid ? kFlagHid : 0) | (s.net ? kFlagNet : 0) | (s.webusb ? kFlagWebusb : 0));
     return {kMagic[0], kMagic[1], kMagic[2], kMagic[3], f, static_cast<std::uint8_t>(~f), 0, 0};
 }
 
@@ -114,25 +104,39 @@ constexpr bool valid_record(const std::array<std::uint8_t, 8>& r) {
     return static_cast<std::uint8_t>(r[4] ^ r[5]) == 0xFF && !(r[4] & ~15u);
 }
 
+// The mode a flag byte asks for. A retired drive flag (records of older firmware) keeps USB alive: beside WebUSB the
+// mode stays WebUSB (what WebUSB+Drive ran as besides the drive), otherwise HID comes on (Drive and HID+Drive -> HID).
+constexpr Setting from_flags(std::uint8_t f, bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
+    Setting s{.hid = (f & kFlagHid) != 0, .net = (f & kFlagNet) != 0, .shell = false, .webusb = (f & kFlagWebusb) != 0};
+    if (f & kFlagRetiredDrive) {
+        if (s.webusb && webusb_built) s.hid = false;
+        else s.hid = true;
+        s.net = false;
+    }
+    return normalize(s, net_built, webusb_built);
+}
+
 constexpr Setting decode(const std::array<std::uint8_t, 8>& r, bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
     if (!valid_record(r)) return {};
-    return normalize({(r[4] & 1) != 0, (r[4] & 2) != 0, (r[4] & 4) != 0, false, (r[4] & 8) != 0}, net_built, webusb_built);
+    return from_flags(r[4], net_built, webusb_built);
 }
 
 // A valid record whose net / webusb flag is set: usbcfg::init() logs it when this build lacks that function.
-constexpr bool requests_net(const std::array<std::uint8_t, 8>& r) { return valid_record(r) && (r[4] & 4) != 0; }
-constexpr bool requests_webusb(const std::array<std::uint8_t, 8>& r) { return valid_record(r) && (r[4] & 8) != 0; }
+constexpr bool requests_net(const std::array<std::uint8_t, 8>& r) { return valid_record(r) && (r[4] & kFlagNet) != 0; }
+constexpr bool requests_webusb(const std::array<std::uint8_t, 8>& r) { return valid_record(r) && (r[4] & kFlagWebusb) != 0; }
+// A valid record of older firmware that still carries the retired drive flag: init() rewrites it as decode() reads it.
+constexpr bool has_retired_drive(const std::array<std::uint8_t, 8>& r) { return valid_record(r) && (r[4] & kFlagRetiredDrive) != 0; }
 
 // k2-plain-begin: constexpr LinkNote copies raw bytes; tests compare
 constexpr const char* describe(Setting s) {
     if (s.net) return "HID+Net";
-    if (s.webusb) return s.hid ? "HID+WebUSB" : s.drive ? "WebUSB+Drive" : "WebUSB";
-    return s.hid ? (s.drive ? "HID+Drive" : "HID") : (s.drive ? "Drive" : "off");
+    if (s.webusb) return s.hid ? "HID+WebUSB" : "WebUSB";
+    return s.hid ? "HID" : "off";
 }
 
 // The same USB mode, the derived shell flag aside (this boot's setting carries it, the stored one never does).
 [[gnu::noinline]] constexpr bool same_mode(Setting a, Setting b) {
-    return a.hid == b.hid && a.drive == b.drive && a.net == b.net && a.webusb == b.webusb;
+    return a.hid == b.hid && a.net == b.net && a.webusb == b.webusb;
 }
 
 // One line of text, at most 31 characters (the focused row's note in font 12).

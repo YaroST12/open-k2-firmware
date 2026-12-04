@@ -104,7 +104,7 @@ class SvoocTrigger(unittest.TestCase):
         link = Link([summary()], start_status=kr.STATUS_BUSY, start_payload=summary(refusal=10))
         with self.assertRaises(kr.FcRefused) as cm:
             kr.cmd_fc_svooc(link, args("svooc-trigger", "--confirm"), sleep=lambda s: None)
-        self.assertIn("no RAM: USB drive enabled", str(cm.exception))
+        self.assertIn("no RAM: shared buffer in use", str(cm.exception))
         self.assertEqual(link.sent, [(kr.CMD_FC, bytes([5, 1, 1, 0]))])
 
     def test_polls_until_done_then_reads_the_pairs(self):
@@ -231,7 +231,7 @@ class SvoocTrigger(unittest.TestCase):
         s = kr.decode_svooc_summary(summary(refusal=inline))
         self.assertEqual((s["refusal"], s["inline_cause"]), ("inline mode", "none"))
         # a cause byte next to a refusal that is not the inline one adds nothing
-        self.assertEqual(kr.decode_svooc_summary(summary(refusal=10, cause=1))["refusal"], "no RAM: USB drive enabled")
+        self.assertEqual(kr.decode_svooc_summary(summary(refusal=10, cause=1))["refusal"], "no RAM: shared buffer in use")
 
     def test_inline_abort_names_the_cause(self):
         sink = kr.SVOOC_ABORTS.index("sink appeared")

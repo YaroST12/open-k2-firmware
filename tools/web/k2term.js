@@ -60,6 +60,8 @@ var K2Term = (function () {
           var v = P.memoryView(await k.memory());
           return v.rows.map(function (r) { return r.label + ": " + r.value; }).concat([v.footer]).join("\n");
         } },
+      { name: "saved-log", args: "", help: "the log saved on the K2 (store save-log)",
+        run: async function (k) { var b = await k.savedLog(); return b.length ? new TextDecoder("latin1").decode(b) : "no saved log"; } },
       { name: "fs-check", args: "", help: "file system: blocks used, the journal floor, records per store", run: function (k) { return k.fsCheck(); } },
       { name: "fs-scrub", args: "", help: "repack the card and cable stores, erase dirty free blocks", drives: true,
         run: function (k) { return k.fsScrub(); } },

@@ -35,6 +35,17 @@ static void note_webusb_dropped(fs::Fs& f) {
 }
 #endif
 
+// A record of older firmware with the retired drive flag: store the mode decode() turned it into, so the USB Link page and
+// the remote read a mode this firmware can set.
+static void migrate_drive(fs::Fs& f) {
+    std::array<std::uint8_t, 8> r{};
+    std::size_t n = 0;
+    if (f.read_file(kPath, r, n) != fs::Err::Ok || n != r.size() || !has_retired_drive(r)) return;
+    const Setting s = decode(r);
+    const bool ok = save(f, s);
+    K2LOG("[USBCFG] drive removed: stored mode now %s (%s)\n", describe(s), ok ? K2_P("saved") : K2_P("FLASH ERROR"));
+}
+
 // What flash holds, kept in RAM: init() reads it, set() updates it when flash took the write. The Settings row reads
 // stored() on every repaint, so it must not cost a file read.
 static Setting g_stored{};
@@ -48,6 +59,7 @@ void init() {
     note_webusb_dropped(f);
 #endif
     g_stored = load(f);
+    migrate_drive(f);
     if (f.exists(kPath)) {
         eekeep::usb_want(encode(g_stored)[4]);   // the EEPROM copy follows the file (written once the loop is quiet)
     } else if (const auto flags = eekeep::usb_flags()) {
