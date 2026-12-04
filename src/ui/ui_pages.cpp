@@ -7,6 +7,7 @@
 #include "k2/ui/uiprefs.hpp"
 #include "k2/ui/settings_set.hpp"
 #include "k2/ui/ui_display.hpp"
+#include "k2/ui/value_edit.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/idle_hw.hpp"
 #include "k2/ui/ui_lines.hpp"
@@ -626,55 +627,6 @@ void EmarkerPage::invalidate() {
     view_sig_ = ~0u;
 }
 
-// ---------------------------------------------------------------------------------------
-// Diagnostics
-// ---------------------------------------------------------------------------------------
-
-namespace {
-// Diag: a kit KvTable of 9 rows at a 22 px pitch (the nine rows need 198 px, 26 px rows would not fit above the footer),
-// S12 keys at x28, S16 values right-aligned to x218 in one 17-char box (the widest, "RX"), and a verdict marker at x8 on
-// the first row of each group: USB (0..2), PD (3..5), SYS (6..8).
-constexpr kit::KvLayout kDgLayout{kit::kBodyY, 22, kit::kTextX, &kLabelFont, nullptr, 204 - 17 * 8, 17, Align::Right};
-// Worst case per row ("4294M / 4294M" is 13 chars, RX 17): each cell is only as wide as its text, clear of the S12 keys.
-constexpr uint8_t kDgValueChars[DiagPage::kRows] = {7, 13, 13, 7, 17, 13, 7, 11, 11};
-const char *const kDgLabel[DiagPage::kRows] = {"Link", K2_P("RST/ISR"), K2_P("TX/drop"), K2_P("FUSB302"), "RX", K2_P("Poll gap"), K2_P("Meter"), K2_P("Uptime"), K2_P("Model")};
-}  // namespace
-
-// The static half of a KvTable page (Diag, Memory), a row per budget slice: step 0 the cells, 1..rows the rows, rows + 1 the
-// ground below. True when step 0 ran in this call.
-bool PageBase::kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foot) {
-    const Surface &c = ctx_.content;
-    PaintBudget *const bg = ctx_.budget;
-    const kit::KvLayout &L = *s.layout;
-    const int rows = s.rows;
-    bool first = false;
-    if (step == 0) {
-        if (bg && !bg->admit(140 * kBarH, true)) return false;
-        title_bar();
-        if (s.top_fill && !ctx_.blank && kit::kBodyY > 0) gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
-        kit::kv_cells(c, L, val, rows, s.chars);
-        foot.invalidate();
-        pg::invalidate_fields(val, rows);
-        step = 1;
-        first = true;
-    }
-    while (step <= rows) {
-        const int i = step - 1;
-        const int row_h = L.pitch + (i + 1 == rows ? 1 : 0);
-        const int cost = ctx_.blank ? 900 : static_cast<int>(c.w) * row_h;
-        if (bg && !bg->admit(cost, true)) return first;
-        const char *label = s.labels ? s.labels[i] : memstat::row_label(static_cast<memstat::Row>(i));
-        if (!ctx_.blank) kit::kv_ground_row(c, L, label, i, s.chars, s.marks);
-        kit::kv_static_row(c, L, label, i, i + 1 == rows);
-        step++;
-    }
-    if (step == rows + 1) {
-        if (!kv_below(L, rows, s.admit_last)) return first;
-        step++;
-    }
-    return first;
-}
-
 // The ground under a KvTable's last row; false = the budget refused it.
 bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
     const Surface &c = ctx_.content;
@@ -685,198 +637,6 @@ bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
         gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
     }
     return true;
-}
-
-void DiagPage::draw_static() {
-    static constexpr KvStatic kSpec{&kDgLayout, kDgValueChars, kDgLabel, (1u << 0) | (1u << 3) | (1u << 6), kRows, false, true};
-    if (kv_static(kSpec, val_, static_step_, foot_)) marks_ = 0xFF;
-}
-
-void DiagPage::paint_marks(bool usb_ok, bool fusb_ok, bool meter_ok, bool meter_wait) {
-    const uint8_t sig = static_cast<uint8_t>(usb_ok | (fusb_ok << 1) | (meter_ok << 2) | (meter_wait << 3));
-    if (sig == marks_) return;
-    if (ctx_.budget && !ctx_.budget->admit(3 * kit::kMarkSize * kit::kMarkSize, true)) return;
-    marks_ = sig;
-    const bool ok[3] = {usb_ok, fusb_ok, meter_ok};
-    for (int g = 0; g < 3; g++) {
-        // USB not configured is "waiting" (dim dash), and so is a meter in its first seconds; a missing FUSB302 or a meter still
-        // missing after the grace is a fault (red cross).
-        const kit::Verdict v = ok[g] ? kit::Verdict::Pass : (g == 0 || (g == 2 && meter_wait)) ? kit::Verdict::None : kit::Verdict::Fail;
-        const int16_t y = static_cast<int16_t>(kit::kv_row_y(kDgLayout, g * 3) + 1 + (kDgLayout.pitch - 1 - kit::kMarkSize) / 2);
-        kit::draw_verdict(ctx_.content, kit::kMarkX, y, kit::kMarkSize, kit::kMarkSize, v, {}, kBg);
-    }
-}
-
-void DiagPage::update(uint32_t now_ms) {
-    PaintBudget *const bg = ctx_.budget;
-    title_badge(false);
-    if (bg && bg->more) return;
-    const bool on = ctx_.pm_online;
-    const bool meter_wait = home::meter_starting(on, now_ms);   // still being found: not yet an error
-    const uint8_t fusb_id = fusb302::device_id();
-    StrBuf<24> t;
-    for (int i = 0; i < kRows; i++) {
-        t.clear();
-        uint16_t col = kText;
-        switch (i) {
-        case 0: t.put(live_.configured ? K2_P("ready") : K2_P("waiting")); break;
-        // Capped counts (10K, 999M, ">999M") are at most 5 chars, so "a / b" is at most 13 and always fits.
-        case 1: t.put_count_capped(live_.resets).put(" / ").put_count_capped(live_.isrs); break;
-        case 2:
-            t.put_count_capped(live_.log_sent).put(" / ").put_count_capped(live_.log_dropped);
-            // Amber means "log lines were dropped"; a saturated count is a garbage cue, so it stays neutral.
-            if (live_.log_dropped > 0 && !count_overflowed(live_.log_dropped) && !count_overflowed(live_.log_sent))
-                col = kCaution;
-            break;
-        case 3: t.put(K2_P("ID 0x")).put_hex(fusb_id, 2); break;
-        case 4: t.put_u32(live_.rx_count).put(live_.cc == 1 ? K2_P(" on CC1") : live_.cc == 2 ? K2_P(" on CC2") : K2_P(" on CC-")); break;
-        case 5: t.put_u32(live_.poll_gap_max).put("ms"); break;
-        case 6:
-            if (on) t.put(power::name(power::chip()));
-            else { t.put(meter_wait ? "wait" : K2_P("missing")); if (!meter_wait) col = kError; }
-            break;
-        case 7: t.put_hms(now_ms / 1000); break;
-        default: model_row_text(t); break;
-        }
-        if (!pg::put_field(val_[i], bg, t.view(), col)) return;
-    }
-    paint_marks(live_.configured, fusb_id != 0, on, meter_wait);
-    if (bg && bg->more) return;
-    const bool usb_ok = live_.configured, fusb_ok = fusb_id != 0;
-    // The last VCONN trip (the PD chip cut VCONN; cleared by the next VCONN cable read) stays up after the subsystem faults.
-    const pd::VconnFault vf = fusb302::vconn_fault();
-    const int state = !on ? (meter_wait ? 4 : 1) : !usb_ok ? 2 : !fusb_ok ? 3
-                      : vf == pd::VconnFault::Ocp ? 5 : vf == pd::VconnFault::OverTemp ? 6 : 0;
-    struct DiagFoot { FooterTone tone; const char *msg; };
-    static constexpr DiagFoot kDiagFoot[7] = {
-        {FooterTone::Ok, K2_P("All subsystems up")},
-        {FooterTone::Error, K2_P("Power meter not found")},
-        {FooterTone::Caution, K2_P("USB not configured")},
-        {FooterTone::Error, K2_P("FUSB302 not answering")},
-        {FooterTone::Info, K2_P("Power meter starting")},
-        {FooterTone::Error, text::conn::kVconnOcpL},
-        {FooterTone::Error, text::conn::kChipHotL},
-    };
-    if (kDiagFoot[state].tone == FooterTone::Error || kDiagFoot[state].tone == FooterTone::Caution)
-        draw_toast(ctx_.content, kDiagFoot[state].tone, kDiagFoot[state].msg);
-}
-
-bool DiagPage::on_event(Event e) {
-    if (e.button == Button::Ok && e.press == Press::Long) {   // Share: the newest log entries as QR (k2/core/binlog.hpp)
-        std::span<std::uint8_t> buf = ctx_.ui->share_buffer();
-        if (buf.size() <= qrshare::records::kLogHeadMax) return false;
-        std::uint32_t base = 0;
-        bool older = false;
-        const std::size_t n = usb::log_bin(buf.subspan(qrshare::records::kLogHeadMax), base, older);
-        const std::size_t len = qrshare::records::log(kGitHash, systick::millis(), base, older, n, buf);
-        ctx_.ui->open_share(qrshare::Type::Log, qrshare::kSchemaLog, "Log", len, ctx_.now);
-        return true;
-    }
-    return false;
-}
-
-Strip DiagPage::labels() const {
-    Strip l = still_strip(base_labels());
-    l[Button::Ok] = sl::ShareLong;
-    return l;
-}
-
-void DiagPage::sample() {
-    const usb::StatsSnapshot u = usb::stats_snapshot();
-    live_.resets = u.resets; live_.isrs = u.isrs;
-    live_.log_sent = u.log_sent; live_.log_dropped = u.log_dropped;
-    live_.poll_gap_max = u.poll_gap_max;
-    live_.configured = usb::configured();
-    live_.rx_count = fusb302::rx_count();
-    live_.cc = fusb302::active_cc();
-}
-
-void DiagPage::invalidate() {
-    static_step_ = 0;
-    marks_ = 0xFF;
-    foot_.invalidate();
-    for (Field &f : val_) f.invalidate();
-}
-
-// ---------------------------------------------------------------------------------------
-// Memory: stacks, static RAM, littlefs and the firmware image, from the cached memstat snapshot
-// ---------------------------------------------------------------------------------------
-
-namespace {
-// Nine rows at a 22 px pitch (as Diag), S12 keys at x6, S16 values right-aligned to x204 in one 16-char box (208 px canvas).
-constexpr kit::KvLayout kMemLayout{kit::kBodyY, 22, 6, &kLabelFont, nullptr, 204 - memstat::kValueMax * 8, memstat::kValueMax, Align::Right};
-constexpr std::array<uint8_t, memstat::kRows> kMemValueChars = [] {
-    std::array<uint8_t, memstat::kRows> a{};
-    for (auto &v : a) v = memstat::kValueMax;
-    return a;
-}();
-}  // namespace
-
-void MemoryPage::draw_static() {
-    static constexpr KvStatic kSpec{&kMemLayout, kMemValueChars.data(), nullptr, 0, kRows, true, false};
-    kv_static(kSpec, val_, static_step_, foot_);
-}
-
-void MemoryPage::update(uint32_t) {
-    PaintBudget *const bg = ctx_.budget;
-    title_badge(false);
-    if (bg && bg->more) return;
-    const memstat::Snapshot s = memstat::snapshot();   // the cached figures; the main loop refreshes them
-    char t[memstat::kValueMax + 1];
-    for (int i = 0; i < kRows; i++) {
-        const auto row = static_cast<memstat::Row>(i);
-        const std::size_t n = memstat::row_text(row, s, std::span<char>(t, memstat::kValueMax));
-        const memstat::Level lv = memstat::row_level(row, s);
-        if (!pg::put_field(val_[i], bg, std::string_view(t, n),
-                       lv == memstat::Level::Error ? kError : lv == memstat::Level::Caution ? kCaution : kText))
-            return;
-    }
-    if (bg && bg->more) return;
-    const memstat::Level lv = memstat::footer_level(s);
-    char f[memstat::kFooterMax + 1];
-    const std::size_t n = lv == memstat::Level::Ok ? 0 : memstat::footer_text(s, std::span<char>(f, memstat::kFooterMax));
-    const FooterTone tone = lv == memstat::Level::Error ? FooterTone::Error
-                          : lv == memstat::Level::Caution ? FooterTone::Caution : FooterTone::Info;
-    const std::string_view fv(f, n);
-    const uint32_t fsig = mix(mix_u32(static_cast<uint32_t>(lv)), fv);
-    const bool had_toast = foot_.valid;
-    foot_.paint_budgeted(fsig, bg, static_cast<int>(ctx_.content.w) * 16, [&] {
-        if (lv != memstat::Level::Ok) {
-            draw_toast(ctx_.content, tone, fv);
-        } else if (had_toast && !ctx_.toast.active(ctx_.now)) {
-            erase_toast(ctx_.content);
-        }
-    });
-}
-
-bool MemoryPage::on_event(Event e) {
-    if (e.press == Press::Short && e.button == Button::Ok) {
-        std::uint32_t erased = 0;
-        const bool ok = memstat::scrub_storage(erased);
-        if (!ok) {
-            ctx_.toast.show(FooterTone::Error, K2_PSV("Scrub failed"), ctx_.now);
-        } else if (erased == 0) {
-            ctx_.toast.show(FooterTone::Ok, K2_PSV("Storage clean"), ctx_.now);
-        } else {
-            StrBuf<24> msg;
-            msg.put(K2_P("Scrubbed ")).put_u32(erased).put(erased == 1 ? K2_P(" block") : K2_P(" blocks"));
-            ctx_.toast.show(FooterTone::Ok, msg.view(), ctx_.now);
-        }
-        return true;
-    }
-    return false;
-}
-
-Strip MemoryPage::labels() const {
-    Strip s = still_strip(base_labels());
-    s[Button::Ok] = sl::Scrub;
-    return s;
-}
-
-void MemoryPage::invalidate() {
-    static_step_ = 0;
-    foot_.invalidate();
-    pg::invalidate_fields(val_, kRows);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1949,7 +1709,7 @@ void TriggerPage::invalidate() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Settings and orientation mode
+// The K2 page: identity, settings, Display, Home boxes, Memory, System (Diag), Boot info
 // ---------------------------------------------------------------------------------------
 
 namespace {
@@ -1957,13 +1717,7 @@ int rotation_choice(const Ui &ui) {
     return ui.rotation_locked() ? 1 + ui.rotation() : 0;
 }
 
-Strip setting_labels(Strip labels, sl::Id action, int at, int count) {
-    labels = list_strip(labels, at, count);
-    labels[Button::Ok] = action;
-    return labels;
-}
-
-enum class SettingRow : uint8_t {
+enum class K2Row : uint8_t {
     UsbLink,
     Autorotate,
     RotateButtons,
@@ -1976,36 +1730,99 @@ enum class SettingRow : uint8_t {
     LegacyUnits,
     SweepDepth,
     LongBack,
-    HomeBoxes,
-    Display,
-    SystemState,
-    Memory,
+    HeadDisplay, Brightness, DimAfter, ScreenOff,
+    HeadBoxes, Box1, Box2, Box3, ResetBoxes,
+    HeadMemory, MemFirst, MemLast = MemFirst + memstat::kRows - 1, Scrub,
+    HeadSystem, UsbState, Resets, Isrs, LogSent, LogDropped, Fusb, Rx, PollGap, Meter, Model,
     BootInfo,
     Count
 };
-constexpr int kSettingsRows = static_cast<int>(SettingRow::Count);
+constexpr int kK2Rows = static_cast<int>(K2Row::Count);
 // Checked in both builds (K2_SCREENSHOT 0 and 1): the page's public constants must follow the enum.
-static_assert(kSettingsRows == SettingsPage::kRows);
-static_assert(static_cast<int>(SettingRow::LegacyUnits) == SettingsPage::kUnitsRow);
-static_assert(static_cast<int>(SettingRow::SweepDepth) == SettingsPage::kSweepRow);
-static_assert(static_cast<int>(SettingRow::HomeBoxes) == SettingsPage::kHomeBoxesRow);
-static_assert(static_cast<int>(SettingRow::Display) == SettingsPage::kDisplayRow);
-static_assert(static_cast<int>(SettingRow::SystemState) == SettingsPage::kSystemRow);
-static_assert(static_cast<int>(SettingRow::Memory) == SettingsPage::kMemoryRow);
-static_assert(static_cast<int>(SettingRow::BootInfo) == SettingsPage::kBootRow);
+static_assert(kK2Rows == SettingsPage::kRows);
+static_assert(static_cast<int>(K2Row::LegacyUnits) == SettingsPage::kUnitsRow);
+static_assert(static_cast<int>(K2Row::SweepDepth) == SettingsPage::kSweepRow);
+static_assert(static_cast<int>(K2Row::LongBack) == SettingsPage::kLongBackRow);
+static_assert(static_cast<int>(K2Row::Brightness) == SettingsPage::kDisplayRow);
+static_assert(static_cast<int>(K2Row::Box1) == SettingsPage::kHomeBoxesRow);
+static_assert(static_cast<int>(K2Row::ResetBoxes) == SettingsPage::kResetBoxesRow);
+static_assert(static_cast<int>(K2Row::MemFirst) == SettingsPage::kMemoryRow);
+static_assert(static_cast<int>(K2Row::Scrub) == SettingsPage::kScrubRow);
+static_assert(static_cast<int>(K2Row::UsbState) == SettingsPage::kSystemRow);
+static_assert(static_cast<int>(K2Row::BootInfo) == SettingsPage::kBootRow);
+
+constexpr bool is_head(K2Row r) {
+    return r == K2Row::HeadDisplay || r == K2Row::HeadBoxes || r == K2Row::HeadMemory || r == K2Row::HeadSystem;
+}
+constexpr bool is_box(K2Row r) { return r >= K2Row::Box1 && r <= K2Row::Box3; }
+constexpr bool is_value(K2Row r) {
+    return r == K2Row::Autorotate || r == K2Row::Smoothing || r == K2Row::TestLevel || r == K2Row::SweepDepth || r == K2Row::LongBack ||
+           (r >= K2Row::Brightness && r <= K2Row::ScreenOff) || is_box(r);
+}
+constexpr bool is_toggle(K2Row r) {
+    return r == K2Row::RotateButtons || r == K2Row::IdleWake || r == K2Row::LegacyUnits
+#if K2_SCREENSHOT
+           || r == K2Row::Screenshot
+#endif
+        ;
+}
+constexpr bool is_system(K2Row r) { return r >= K2Row::UsbState && r <= K2Row::Model; }
+
+// The -/+ order of Test level and Sweep resolution (their stored numbers run in another order): small to large, coarse to fine.
+constexpr uint8_t kLevelOrder[charger_test::kLevelCount] = {
+    static_cast<uint8_t>(charger_test::Level::Light), static_cast<uint8_t>(charger_test::Level::Medium), static_cast<uint8_t>(charger_test::Level::Deep)};
+constexpr uint8_t kDepthOrder[ctsweep::kDepthCount] = {
+    static_cast<uint8_t>(ctsweep::Depth::Step200), static_cast<uint8_t>(ctsweep::Depth::Step100), static_cast<uint8_t>(ctsweep::Depth::Phone),
+    static_cast<uint8_t>(ctsweep::Depth::Step20)};
+int order_of(const uint8_t *order, int n, uint8_t v) {
+    for (int i = 0; i < n; i++)
+        if (order[i] == v) return i;
+    return -1;
+}
+
+constexpr const char *kRotNames[5] = {"Auto", K2_P("Fixed 0"), K2_P("Fixed 90"), K2_P("Fixed 180"), K2_P("Fixed 270")};
+
+void store_prefs(void (*set)(uiprefs::Prefs &, uint8_t), uint8_t v) {
+    uiprefs::Prefs p = uiprefs::stored();
+    const uiprefs::Prefs before = p;
+    set(p, v);
+    if (p != before) uiprefs::set(p);
+}
+}  // namespace
+
+int SettingsPage::alias_row(Menu m) {
+    switch (m) {
+    case Menu::Autorotate: return static_cast<int>(K2Row::Autorotate);
+    case Menu::Display: return kDisplayRow;
+    case Menu::HomeBoxes: return kHomeBoxesRow;
+    case Menu::Memory: return kMemoryRow;
+    case Menu::Diag: return kSystemRow;
+    default: return -1;
+    }
 }
 
 void SettingsPage::enter() {
-    sel_ = std::clamp(sel_, 0, kSettingsRows - 1);
+    if (editing_) commit();
+    armed_at_ = 0;
+    sel_ = std::clamp(sel_, 0, kK2Rows - 1);
+    if (is_head(static_cast<K2Row>(sel_))) sel_++;   // a heading is never focused (the last row is not one)
     const auto stored = uiprefs::stored();   // one volume read per visit; row_fn paints from the copy
     ct_level_ = stored.ct_level;
     sweep_depth_ = stored.sweep_depth;
     epoch_ = settings::remote_epoch;
+    sample();
     ctx_.rows.init(ctx_.content, kListY, row_fn, this);
-    ctx_.rows.set_count(kSettingsRows);
+    ctx_.rows.set_count(kK2Rows);
     ctx_.rows.select(sel_);
+    if (sel_ > 0 && is_head(static_cast<K2Row>(sel_ - 1))) ctx_.rows.show_from(sel_ - 1);   // a section's first row: its heading on top
     ctx_.rows.invalidate();
     static_step_ = 0;
+}
+
+// Every way off the page stores an open value (a remote page switch, long Back from the editor).
+void SettingsPage::leave() {
+    if (editing_) commit();
+    armed_at_ = 0;
 }
 
 void SettingsPage::draw_static() {
@@ -2014,7 +1831,7 @@ void SettingsPage::draw_static() {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
         ctx_.rows.init(ctx_.content, kListY, row_fn, this);
-        ctx_.rows.set_count(kSettingsRows);
+        ctx_.rows.set_count(kK2Rows);
         ctx_.rows.select(sel_);
         foot_.invalidate();
         id_.invalidate();
@@ -2087,17 +1904,45 @@ bool SettingsPage::share_boot_info() {
     return ctx_.ui->open_share(qrshare::Type::BootInfo, qrshare::kSchemaBootInfo, "Boot info", len, ctx_.now);   // k2-plain: share title is memcpy'd
 }
 
-// Row i: the setting name, its current value at the right (green when ON; a chevron on the row that only
-// opens a page) and, on the focused row, one dim line saying what the value means. Everything is read live from the
-// settings, so the rows keep no value text of their own.
-void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
+// The newest log entries as QR codes (k2/core/binlog.hpp): long OK on a System row.
+bool SettingsPage::share_log() {
+    std::span<std::uint8_t> buf = ctx_.ui->share_buffer();
+    if (buf.size() <= qrshare::records::kLogHeadMax) return false;
+    std::uint32_t base = 0;
+    bool older = false;
+    const std::size_t n = usb::log_bin(buf.subspan(qrshare::records::kLogHeadMax), base, older);
+    const std::size_t len = qrshare::records::log(kGitHash, systick::millis(), base, older, n, buf);
+    return ctx_.ui->open_share(qrshare::Type::Log, qrshare::kSchemaLog, "Log", len, ctx_.now);
+}
+
+void SettingsPage::sample() {
+    const usb::StatsSnapshot u = usb::stats_snapshot();
+    live_.resets = u.resets; live_.isrs = u.isrs;
+    live_.log_sent = u.log_sent; live_.log_dropped = u.log_dropped;
+    live_.poll_gap_max = u.poll_gap_max;
+    live_.configured = usb::configured();
+    live_.rx_count = fusb302::rx_count();
+    live_.cc = fusb302::active_cc();
+    mem_ = memstat::snapshot();   // the cached figures; the main loop refreshes them
+}
+
+// Row i: the name, its value at the right (dim; On green; a fault amber or red), a chevron on a row that opens a page, the
+// boxed value of the open editor row, and on the focused row a note only where it says what a value means or what to do.
+// Everything is read live, so the rows keep no value text of their own beyond the one row being built.
+void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
-    static constexpr const char *kTitles[kSettingsRows] = {
+    static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
 #if K2_SCREENSHOT
         K2_P("Screenshot"),
 #endif
-        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep resolution"), K2_P("Long Back"), K2_P("Home boxes"), K2_P("Display"), K2_P("System state"), K2_P("Memory"), K2_P("Boot info")};
+        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep resolution"), K2_P("Long Back"),
+        K2_P("Display"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
+        K2_P("Home boxes"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
+        K2_P("Memory"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
+        K2_P("System"), K2_P("USB link"), K2_P("Resets"), "ISRs", K2_P("Log sent"), K2_P("Log dropped"), K2_P("FUSB302"), "RX", K2_P("Poll gap"),
+        K2_P("Meter"), K2_P("Model"),
+        K2_P("Boot info")};
     static constexpr const char *kPresets[smoothing::kPresetCount] = {"Off", "Low", K2_P("Medium"), "High"};
     static constexpr const char *kPresetNotes[smoothing::kPresetCount] = {K2_P("Raw readings"), K2_P("Light calming"), K2_P("Balanced"), K2_P("Steady, slower")};
     // charger_test::Level order (Medium 0, Light 1, Deep 2): the charger test's default level and what it runs.
@@ -2110,64 +1955,130 @@ void SettingsPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};
     static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep resolution note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
-    strpack::assign_sv(out.text, kTitles[i]);
-    auto set_toggle = [&](bool on, std::string_view on_note, std::string_view off_note) {
+    const auto row = static_cast<K2Row>(i);
+    const bool mem = row >= K2Row::MemFirst && row <= K2Row::MemLast;
+    if (mem) strpack::assign_sv(out.text, memstat::row_label(static_cast<memstat::Row>(i - static_cast<int>(K2Row::MemFirst))));
+    else strpack::assign_sv(out.text, kTitles[i]);
+    if (is_head(row)) {   // a dim group heading under a 2 px divider (as Tools' PD / Other)
+        out.section_before = true;
+        out.text_color = kDim;
+        return;
+    }
+    out.tail_edit = focused && self->editing_;
+    const std::span<char> tb(self->tail_, sizeof self->tail_);
+    auto set_tail = [&](std::string_view v, uint16_t color = kDim) {   // a runtime text: copied into the row's buffer
+        const std::size_t n = std::min(v.size(), tb.size());
+        std::copy_n(v.data(), n, tb.data());
+        out.tail = {tb.data(), n};
+        out.tail_color = color;
+    };
+    auto word = [&](std::string_view w, uint16_t color = kDim) {   // a constant (possibly packed) word: used in place
+        out.tail = w;
+        out.tail_color = color;
+    };
+    auto set_toggle = [&](bool on) {
         out.tail = on ? "On"sv : "Off"sv;
         out.tail_color = on ? kOk : kDim;
-        out.note = on ? on_note : off_note;
     };
-    switch (static_cast<SettingRow>(i)) {
-    case SettingRow::UsbLink:
+    const idle::Config &disp = idle_hw::config();
+    StrBuf<24> t;
+    switch (row) {
+    case K2Row::UsbLink:
         out.chevron = true;
         // The truth the USB Link page shows: this boot's mode against the stored one (its "Replug to apply" footer).
         self->usb_note_ = usbcfg::link_note(usbcfg::current, usbcfg::stored());
         out.note = self->usb_note_.view();
         break;
-    case SettingRow::Autorotate:
-        out.tail = self->ctx_.ui->rotation_locked() ? K2_PSV("Locked") : "Auto"sv;
+    case K2Row::Autorotate: {
+        const int c = self->editing_ && focused && self->rot_pick_ >= 0 ? self->rot_pick_ : rotation_choice(*self->ctx_.ui);
+        strpack::assign_sv(out.tail, kRotNames[c]);
         break;
-    case SettingRow::RotateButtons:
-        set_toggle(self->ctx_.ui->rotate_buttons(), K2_PSV("Follow the display"), K2_PSV("Physical keys"));
-        break;
+    }
+    case K2Row::RotateButtons: set_toggle(self->ctx_.ui->rotate_buttons()); break;
 #if K2_SCREENSHOT
-    case SettingRow::Screenshot:
-        set_toggle(uiprefs::screenshot_enabled, K2_PSV("Remote and web capture"), K2_PSV("No capture"));
-        break;
+    case K2Row::Screenshot: set_toggle(uiprefs::screenshot_enabled); break;
 #endif
-    case SettingRow::Smoothing: {
+    case K2Row::Smoothing: {
         const auto p = static_cast<unsigned>(power::smoothing_preset());
         const unsigned idx = p < smoothing::kPresetCount ? p : 0;
         strpack::assign_sv(out.tail, kPresets[idx]);
         strpack::assign_sv(out.note, kPresetNotes[idx]);
         break;
     }
-    case SettingRow::IdleWake:   // the opt-in exception to "no Rd at idle": a sleeping source's port is asked with our Rd
-        set_toggle(fusb302::idle_wake(), K2_PSV("Idle Rd on a sleeping port"), K2_PSV("Idle stays passive"));
-        break;
-    case SettingRow::TestLevel: {
+    case K2Row::IdleWake: set_toggle(fusb302::idle_wake()); break;   // the opt-in exception to "no Rd at idle"
+    case K2Row::TestLevel: {
         const unsigned l = self->ct_level_ < charger_test::kLevelCount ? self->ct_level_ : 0;
         strpack::assign_sv(out.tail, kLevels[l]);
         strpack::assign_sv(out.note, kLevelNotes[l]);
         break;
     }
-    case SettingRow::LegacyUnits:   // FCP, SCP and AFC: slow to run and rarely answered, so off until asked for
-        set_toggle(uiprefs::legacy_units_shown, K2_PSV("FCP, SCP, AFC in the test"), K2_PSV("FCP, SCP, AFC hidden"));
-        break;
-    case SettingRow::SweepDepth: {
+    case K2Row::LegacyUnits: set_toggle(uiprefs::legacy_units_shown); break;   // FCP, SCP and AFC: off until asked for
+    case K2Row::SweepDepth: {
         const unsigned d = self->sweep_depth_ < ctsweep::kDepthCount ? self->sweep_depth_ : 1;
         strpack::assign_sv(out.tail, ctsweep::depth_name(ctsweep::Depth(d)));
         strpack::assign_sv(out.note, kDepthNotes[d]);
         break;
     }
-    case SettingRow::LongBack:   // the ring view's long Back target (ring::view_key)
+    case K2Row::LongBack:   // the ring view's long Back target (ring::view_key)
         strpack::assign_sv(out.tail, ring::name(ring::sanitize_target(self->ctx_.keep.long_back)));
         break;
-    case SettingRow::Display:
-        out.tail = {self->display_tail_, uidisp::format_summary(self->display_tail_, idle_hw::config())};
+    case K2Row::Brightness: out.tail = {tb.data(), uidisp::format_percent(tb, disp.brightness)}; break;
+    case K2Row::DimAfter: out.tail = {tb.data(), uidisp::format_span(tb, disp.dim_after_s, false)}; break;
+    case K2Row::ScreenOff: out.tail = {tb.data(), uidisp::format_span(tb, disp.off_after_s, false)}; break;
+    case K2Row::Box1: case K2Row::Box2: case K2Row::Box3:
+        strpack::assign_sv(out.tail, home::box_short_name(self->ctx_.keep.home_boxes[static_cast<std::size_t>(i - static_cast<int>(K2Row::Box1))]));
         break;
-    default:   // HomeBoxes, SystemState, Memory, BootInfo: drill-ins, the name says it (no explainer notes, user 2026-11-29)
-        out.chevron = true;
+    case K2Row::ResetBoxes:   // kit ActionCell in a row: the first OK arms (the amber CONFIRM pill), the second resets
+        if (self->armed_at_) {
+            out.tail = K2_PSV("CONFIRM");
+            out.tail_color = kSpotInk;
+            out.tail_tint = kCaution;
+        }
         break;
+    case K2Row::Scrub: case K2Row::BootInfo: break;
+    case K2Row::UsbState: {
+        const usbcfg::Setting u = usbcfg::current;
+        if (!u.hid && !u.net && !u.webusb) word("off");   // USB is off by default: nothing to configure
+        else if (self->live_.configured) word(K2_PSV("ready"));
+        else word(K2_PSV("not configured"), kCaution);
+        break;
+    }
+    case K2Row::Resets: t.put_u32(self->live_.resets); set_tail(t.view()); break;
+    case K2Row::Isrs: t.put_u32(self->live_.isrs); set_tail(t.view()); break;
+    case K2Row::LogSent: t.put_u32(self->live_.log_sent); set_tail(t.view()); break;
+    case K2Row::LogDropped: t.put_u32(self->live_.log_dropped); set_tail(t.view(), self->live_.log_dropped ? kCaution : kDim); break;
+    case K2Row::Fusb: {
+        // The last VCONN trip (the PD chip cut VCONN; cleared by the next VCONN cable read) holds after the subsystem faults.
+        const uint8_t id = fusb302::device_id();
+        const pd::VconnFault vf = fusb302::vconn_fault();
+        if (id == 0) word(K2_PSV("no answer"), kError);
+        else if (vf == pd::VconnFault::Ocp) word(K2_PSV("VCONN trip"), kError);
+        else if (vf == pd::VconnFault::OverTemp) word(K2_PSV("chip hot"), kError);
+        else { t.put(K2_P("ID 0x")).put_hex(id, 2); set_tail(t.view()); }
+        break;
+    }
+    case K2Row::Rx:
+        t.put_count_capped(self->live_.rx_count).put(self->live_.cc == 1 ? K2_P(" on CC1") : self->live_.cc == 2 ? K2_P(" on CC2") : K2_P(" on CC-"));
+        set_tail(t.view());
+        break;
+    case K2Row::PollGap: t.put_u32(self->live_.poll_gap_max).put("ms"); set_tail(t.view()); break;
+    case K2Row::Meter: {
+        const bool on = self->ctx_.pm_online;
+        if (on) strpack::assign_sv(out.tail, power::name(power::chip()));
+        else if (home::meter_starting(on, self->ctx_.now)) word("wait");   // still being found: not yet an error
+        else word(K2_PSV("missing"), kError);
+        break;
+    }
+    case K2Row::Model: model_row_text(t); set_tail(t.view()); break;
+    default: {   // a Memory row: the compact value; FS free takes the exception colour and says what to do
+        const auto r = static_cast<memstat::Row>(i - static_cast<int>(K2Row::MemFirst));
+        out.tail = {tb.data(), memstat::row_short(r, self->mem_, tb)};
+        const memstat::Level lv = memstat::row_level(r, self->mem_);
+        out.tail_color = lv == memstat::Level::Error ? kError : lv == memstat::Level::Caution ? kCaution : kDim;
+        if (lv != memstat::Level::Ok)
+            out.note = {self->note_, memstat::footer_text(self->mem_, std::span<char>(self->note_, sizeof self->note_))};
+        break;
+    }
     }
 }
 
@@ -2180,330 +2091,196 @@ void SettingsPage::sync_stored() {
     ctx_.rows.invalidate();
 }
 
-void SettingsPage::update(uint32_t) {
+void SettingsPage::update(uint32_t now_ms) {
     PaintBudget *const bg = ctx_.budget;
     sync_stored();
+    if (armed_at_ && now_ms - armed_at_ >= Ui::kConfirmWindowMs) disarm();
     title_badge(false);
     if (bg && bg->more) return;
     paint_identity();
     if (bg && bg->more) return;
     ctx_.rows.select(sel_);
     ctx_.rows.draw(ctx_.now, bg);
-    if (bg && bg->more) return;
 }
+
+void SettingsPage::move(int dir) {
+    int n = sel_;
+    do n += dir;
+    while (n >= 0 && n < kK2Rows && is_head(static_cast<K2Row>(n)));
+    if (n >= 0 && n < kK2Rows) sel_ = n;
+}
+
+int SettingsPage::value_count() const {
+    switch (static_cast<K2Row>(sel_)) {
+    case K2Row::Autorotate: return 5;
+    case K2Row::Smoothing: return smoothing::kPresetCount;
+    case K2Row::TestLevel: return charger_test::kLevelCount;
+    case K2Row::SweepDepth: return ctsweep::kDepthCount;
+    case K2Row::LongBack: return ring::kCount;
+    case K2Row::DimAfter: return static_cast<int>(uidisp::kDimAfter.size());
+    case K2Row::ScreenOff: return static_cast<int>(uidisp::kOffAfter.size());
+    case K2Row::Box1: case K2Row::Box2: case K2Row::Box3: return static_cast<int>(home::BoxKind::Count);
+    default: return 0;   // Brightness steps by uidisp, not by index
+    }
+}
+
+int SettingsPage::value_index() const {
+    const idle::Config &c = idle_hw::config();
+    switch (static_cast<K2Row>(sel_)) {
+    case K2Row::Autorotate: return rot_pick_ >= 0 ? rot_pick_ : rotation_choice(*ctx_.ui);
+    case K2Row::Smoothing: return static_cast<int>(power::smoothing_preset());
+    case K2Row::TestLevel: return order_of(kLevelOrder, charger_test::kLevelCount, ct_level_);
+    case K2Row::SweepDepth: return order_of(kDepthOrder, ctsweep::kDepthCount, sweep_depth_);
+    case K2Row::LongBack: return static_cast<int>(ring::sanitize_target(ctx_.keep.long_back));
+    case K2Row::DimAfter: return uidisp::index_of(uidisp::kDimAfter, c.dim_after_s);
+    case K2Row::ScreenOff: return uidisp::index_of(uidisp::kOffAfter, c.off_after_s);
+    case K2Row::Box1: case K2Row::Box2: case K2Row::Box3:
+        return static_cast<int>(ctx_.keep.home_boxes[static_cast<std::size_t>(sel_ - static_cast<int>(K2Row::Box1))]);
+    default: return 0;
+    }
+}
+
+bool SettingsPage::can_step(int dir) const {
+    if (static_cast<K2Row>(sel_) == K2Row::Brightness) return uidisp::can_step(idle_hw::config().brightness, dir);
+    return kit::edit_can_step(value_index(), value_count(), dir);
+}
+
+void SettingsPage::step(int dir) {
+    const auto row = static_cast<K2Row>(sel_);
+    const int i = kit::edit_step(value_index(), value_count(), dir);
+    idle::Config c = idle_hw::config();   // the Display rows: idle_hw keeps them and saves them itself, later
+    switch (row) {
+    case K2Row::Autorotate:
+        rot_pick_ = static_cast<int8_t>(i);
+        ctx_.ui->configure_rotation(i == 0, i == 0 ? 0 : static_cast<uint8_t>(i - 1), false);
+        break;
+    case K2Row::Smoothing: power::set_smoothing(smoothing::preset_from_index(static_cast<unsigned>(i))); break;
+    case K2Row::TestLevel:
+        ct_level_ = kLevelOrder[i];
+        if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_level(ct_level_);
+        break;
+    case K2Row::SweepDepth:
+        sweep_depth_ = kDepthOrder[i];
+        if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_sweep_depth(sweep_depth_);
+        break;
+    case K2Row::LongBack: ctx_.keep.long_back = static_cast<uint8_t>(i); break;   // in force at once; stored on close
+    case K2Row::Brightness: c.brightness = uidisp::step_brightness(c.brightness, dir); idle_hw::set_config(c); break;
+    case K2Row::DimAfter: c.dim_after_s = uidisp::kDimAfter[static_cast<std::size_t>(i)]; idle_hw::set_config(c); break;
+    case K2Row::ScreenOff: c.off_after_s = uidisp::kOffAfter[static_cast<std::size_t>(i)]; idle_hw::set_config(c); break;
+    case K2Row::Box1: case K2Row::Box2: case K2Row::Box3:
+        ctx_.keep.home_boxes[static_cast<std::size_t>(sel_ - static_cast<int>(K2Row::Box1))] = static_cast<home::BoxKind>(i);
+        ctx_.keep.boxes.reset();
+        break;
+    default: break;
+    }
+}
+
+// The steps applied in RAM; the uiprefs record is written here, once, and only when the value differs from the stored one.
+void SettingsPage::commit() {
+    editing_ = false;
+    switch (static_cast<K2Row>(sel_)) {
+    case K2Row::Autorotate:
+        if (rot_pick_ >= 0) ctx_.ui->configure_rotation(rot_pick_ == 0, rot_pick_ == 0 ? 0 : static_cast<uint8_t>(rot_pick_ - 1));
+        break;
+    case K2Row::Smoothing:
+        store_prefs([](uiprefs::Prefs &p, uint8_t v) { p.smoothing = smoothing::preset_from_index(v); },
+                    static_cast<uint8_t>(power::smoothing_preset()));
+        break;
+    case K2Row::TestLevel: store_prefs([](uiprefs::Prefs &p, uint8_t v) { p.ct_level = v; }, ct_level_); break;
+    case K2Row::SweepDepth: store_prefs([](uiprefs::Prefs &p, uint8_t v) { p.sweep_depth = v; }, sweep_depth_); break;
+    case K2Row::LongBack: ctx_.ui->set_long_back(ctx_.keep.long_back); break;
+    case K2Row::Box1: case K2Row::Box2: case K2Row::Box3: ctx_.ui->set_home_boxes(ctx_.keep.home_boxes); break;
+    default: break;
+    }
+    rot_pick_ = -1;
+}
+
+void SettingsPage::disarm() { armed_at_ = 0; }
 
 bool SettingsPage::on_event(Event e) {
     sync_stored();
-    if (e.press == Press::Short && (e.button == Button::Plus || e.button == Button::Minus)) {
-        sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, kSettingsRows - 1);
+    if (armed_at_ && ctx_.now - armed_at_ >= Ui::kConfirmWindowMs) disarm();   // the window ran out before this key
+    const auto row = static_cast<K2Row>(sel_);
+    const kit::EditKey k = kit::edit_key(editing_, is_value(row), e);
+    switch (k.act) {
+    case kit::EditAct::Open: editing_ = true; rot_pick_ = -1; update(ctx_.now); return true;
+    case kit::EditAct::Step: step(k.dir); update(ctx_.now); return true;
+    case kit::EditAct::Close: commit(); update(ctx_.now); return true;
+    case kit::EditAct::Leave: commit(); return false;   // long Back: the editor closes, the page goes on to the ring
+    case kit::EditAct::Swallow: return true;
+    case kit::EditAct::None: break;
+    }
+    const bool confirm = armed_at_ && row == K2Row::ResetBoxes && e.press == Press::Short && e.button == Button::Ok;
+    if (armed_at_ && !confirm) disarm();   // any other key disarms (kit ActionCell)
+    if (e.press == Press::Long && e.button == Button::Ok && is_system(row)) return share_log();
+    if (e.press != Press::Short) return false;
+    if (e.button == Button::Plus || e.button == Button::Minus) {
+        move(e.button == Button::Plus ? 1 : -1);
         update(ctx_.now);
         return true;
     }
-    if (e.press == Press::Short && e.button == Button::Ok) {
-        const auto row = static_cast<SettingRow>(sel_);
-        if (row == SettingRow::Smoothing || row == SettingRow::IdleWake || row == SettingRow::TestLevel ||
-            row == SettingRow::LegacyUnits || row == SettingRow::SweepDepth
-#if K2_SCREENSHOT
-            || row == SettingRow::Screenshot
-#endif
-        ) {
+    if (e.button != Button::Ok) return false;
+    if (is_toggle(row)) {
+        if (row == K2Row::RotateButtons) {
+            ctx_.ui->set_rotate_buttons(!ctx_.ui->rotate_buttons());   // stores it with the orientation
+        } else {
             uiprefs::Prefs p = uiprefs::stored();
-            switch (row) {
-            case SettingRow::Smoothing:
-                p.smoothing = smoothing::preset_from_index((static_cast<unsigned>(power::smoothing_preset()) + 1) % smoothing::kPresetCount);
-                power::set_smoothing(p.smoothing);
-                break;
-            case SettingRow::IdleWake:
+            if (row == K2Row::IdleWake) {
                 p.idle_wake = !fusb302::idle_wake();
                 fusb302::set_idle_wake(p.idle_wake);
-                break;
-            case SettingRow::TestLevel:
-                p.ct_level = static_cast<uint8_t>(charger_test::next_level(charger_test::Level(ct_level_ < charger_test::kLevelCount ? ct_level_ : 0)));
-                ct_level_ = p.ct_level;
-                if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_level(p.ct_level);
-                break;
-            case SettingRow::LegacyUnits:
+            } else if (row == K2Row::LegacyUnits) {
                 p.legacy_units = !uiprefs::legacy_units_shown;
                 uiprefs::legacy_units_shown = p.legacy_units;
                 ctx_.ui->charger_test_legacy_changed();
-                break;
-            case SettingRow::SweepDepth:
-                p.sweep_depth = static_cast<uint8_t>(ctsweep::next_depth(ctsweep::Depth(sweep_depth_ < ctsweep::kDepthCount ? sweep_depth_ : 1)));
-                sweep_depth_ = p.sweep_depth;
-                if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_sweep_depth(p.sweep_depth);
-                break;
+            }
 #if K2_SCREENSHOT
-            default:
+            else {
                 p.screenshot = !uiprefs::screenshot_enabled;
                 uiprefs::screenshot_enabled = p.screenshot;
-                break;
-#endif
             }
+#endif
             uiprefs::set(p);
-            update(ctx_.now);
-            return true;
         }
+    } else {
         switch (row) {
-        case SettingRow::LongBack:   // Home -> Lines -> ... -> K2 -> Home; remembered
-            ctx_.ui->set_long_back(static_cast<uint8_t>(ring::next(ring::sanitize_target(ctx_.keep.long_back))));
-            update(ctx_.now);
+        case K2Row::UsbLink: ctx_.ui->push_menu(Menu::UsbLink, ctx_.now); return true;
+        case K2Row::ResetBoxes:
+            if (confirm) {
+                disarm();
+                ctx_.ui->set_home_boxes(home::kDefaultBoxes);
+            } else {
+                armed_at_ = ctx_.now ? ctx_.now : 1;
+            }
             break;
-        case SettingRow::RotateButtons:
-            ctx_.ui->set_rotate_buttons(!ctx_.ui->rotate_buttons());
-            update(ctx_.now);
-            break;
-        case SettingRow::HomeBoxes:
-            ctx_.ui->push_menu(Menu::HomeBoxes, ctx_.now);
-            break;
-        case SettingRow::Display:
-            ctx_.ui->push_menu(Menu::Display, ctx_.now);
-            break;
-        case SettingRow::SystemState:
-            ctx_.ui->push_menu(Menu::Diag, ctx_.now);
-            break;
-        case SettingRow::Memory:
-            ctx_.ui->push_menu(Menu::Memory, ctx_.now);
-            break;
-        case SettingRow::BootInfo:
-            share_boot_info();
-            break;
-        default:
-            ctx_.ui->push_menu(sel_ == 0 ? Menu::UsbLink : Menu::Autorotate, ctx_.now);
+        case K2Row::Scrub: {
+            std::uint32_t erased = 0;
+            if (!memstat::scrub_storage(erased)) {
+                ctx_.toast.show(FooterTone::Error, K2_PSV("Scrub failed"), ctx_.now);
+            } else if (erased == 0) {
+                ctx_.toast.show(FooterTone::Ok, K2_PSV("Storage clean"), ctx_.now);
+            } else {
+                StrBuf<24> msg;
+                msg.put(K2_P("Scrubbed ")).put_u32(erased).put(erased == 1 ? K2_P(" block") : K2_P(" blocks"));
+                ctx_.toast.show(FooterTone::Ok, msg.view(), ctx_.now);
+            }
             break;
         }
-        return true;
+        case K2Row::BootInfo: share_boot_info(); return true;
+        default: return true;   // a read-only row: OK does nothing
+        }
     }
-    return false;
+    update(ctx_.now);
+    return true;
 }
 
 Strip SettingsPage::labels() const {
-    const auto row = static_cast<SettingRow>(sel_);
-    const bool opens = row < SettingRow::RotateButtons || row >= SettingRow::HomeBoxes;   // the chevron rows
-    const bool cycles = row == SettingRow::Smoothing || row == SettingRow::TestLevel || row == SettingRow::SweepDepth || row == SettingRow::LongBack;
-    return setting_labels(base_labels(), opens ? sl::Open : cycles ? sl::Cycle : sl::Toggle, sel_, kSettingsRows);
-}
-
-void AutorotatePage::enter() {
-    sel_ = rotation_choice(*ctx_.ui);
-}
-
-void AutorotatePage::draw_static() {
-    pick_list_init(row_fn, 5, sel_);
-    foot_.invalidate();
-}
-
-// The active choice carries the radio dot; no note: the names say it.
-void AutorotatePage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
-    static constexpr const char *kNames[5] = {"Auto", K2_P("Manual 0 deg"), K2_P("Manual 90 deg"), K2_P("Manual 180 deg"), K2_P("Manual 270 deg")};
-    const auto *self = static_cast<const AutorotatePage *>(ctx);
-    out.marker = kit::Marker::Radio;
-    out.state = rotation_choice(*self->ctx_.ui) == i ? 1 : 0;
-    strpack::assign_sv(out.text, kNames[i]);
-}
-
-void AutorotatePage::update(uint32_t) { pick_list_draw(sel_); }
-
-bool AutorotatePage::on_event(Event e) {
-    if (e.press != Press::Short) return false;
-    if (e.button == Button::Plus || e.button == Button::Minus) {
-        sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, 4);
-        update(ctx_.now);
-        return true;
-    }
-    if (e.button == Button::Ok) {
-        ctx_.ui->configure_rotation(sel_ == 0, sel_ == 0 ? 0 : static_cast<uint8_t>(sel_ - 1));
-        update(ctx_.now);
-        return true;
-    }
-    return false;
-}
-
-Strip AutorotatePage::labels() const { return setting_labels(base_labels(), sl::Apply, sel_, 5); }
-
-// ---------------------------------------------------------------------------------------
-// Home boxes submenu (configure the 3 Home info boxes: static metric, Rotating, or Off)
-// ---------------------------------------------------------------------------------------
-
-void HomeBoxesPage::enter() {
-    view_ = View::List;
-    sel_ = 0;
-    ctx_.rows.set_count(kRows);
-    ctx_.rows.select(0);
-}
-
-void HomeBoxesPage::show(View v) {
-    view_ = v;
-    if (v == View::PickBox) {
-        pick_ = static_cast<int>(ctx_.keep.home_boxes[static_cast<std::size_t>(sel_)]);
-    }
-    pick_list_reshow(count(), cur());
-    invalidate();
-    update(ctx_.now);
-}
-
-void HomeBoxesPage::draw_static() { pick_list_init(row_fn, count(), cur()); }
-
-void HomeBoxesPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
-    static constexpr const char *kTitles[kRows] = {K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset defaults")};
-    const auto *self = static_cast<const HomeBoxesPage *>(ctx);
-    if (self->view_ == View::PickBox) {
-        const auto k = static_cast<home::BoxKind>(i);
-        out.marker = kit::Marker::Radio;
-        out.state = self->ctx_.keep.home_boxes[static_cast<std::size_t>(self->sel_)] == k ? 1 : 0;
-        strpack::assign_sv(out.text, home::box_short_name(k));
-        if (focused) strpack::assign_sv(out.note, home::box_note(k));
-        return;
-    }
-    strpack::assign_sv(out.text, kTitles[i]);
-    if (i < home::kBoxCount) {
-        const home::BoxKind b = self->ctx_.keep.home_boxes[static_cast<std::size_t>(i)];
-        strpack::assign_sv(out.tail, home::box_short_name(b));
-        out.tail_color = kDim;
-        strpack::assign_sv(out.note, home::box_note(b));
-    } else {
-        out.note = K2_PSV("PD Req, Energy, Rotating");
-    }
-}
-
-void HomeBoxesPage::update(uint32_t) { pick_list_draw(cur()); }
-
-bool HomeBoxesPage::on_event(Event e) {
-    if (e.press != Press::Short) return false;
-    if (pick_list_step(e, cur(), count())) return true;
-    if (e.button == Button::Ok) {
-        auto boxes = ctx_.keep.home_boxes;
-        if (view_ == View::List) {
-            if (sel_ < home::kBoxCount) {
-                show(View::PickBox);
-                return true;
-            }
-            boxes = home::kDefaultBoxes;
-            ctx_.ui->set_home_boxes(boxes);
-            ctx_.rows.invalidate();
-            update(ctx_.now);
-            return true;
-        }
-        boxes[static_cast<std::size_t>(sel_)] = static_cast<home::BoxKind>(pick_);
-        ctx_.ui->set_home_boxes(boxes);
-        show(View::List);
-        return true;
-    }
-    if (e.button == Button::Back && view_ != View::List) {
-        show(View::List);
-        return true;
-    }
-    return false;
-}
-
-Strip HomeBoxesPage::labels() const {
-    Strip l = list_strip(base_labels(), view_ == View::List ? sel_ : pick_, count());
-    l[Button::Ok] = view_ == View::List ? (sel_ < home::kBoxCount ? sl::Pick : sl::Reset) : sl::Select;
-    return l;
-}
-
-// ---------------------------------------------------------------------------------------
-// Display submenu (backlight level, dim and screen-off timeouts)
-// ---------------------------------------------------------------------------------------
-
-void DisplayPage::enter() {
-    view_ = View::List;
-    sel_ = 0;
-}
-
-// A view change repaints the body: the row count and the title differ between the list and the pick lists.
-void DisplayPage::show(View v) {
-    view_ = v;
-    if (v == View::PickDim || v == View::PickOff) {
-        const idle::Config &c = idle_hw::config();
-        const int at = v == View::PickDim ? uidisp::index_of(uidisp::kDimAfter, c.dim_after_s) : uidisp::index_of(uidisp::kOffAfter, c.off_after_s);
-        pick_ = at < 0 ? 0 : at;   // a value set from the remote and not in the list starts on the first option
-        title_ = v == View::PickDim ? rail::kDim : rail::kOff;
-    } else {
-        title_ = rail::kDisplay;
-    }
-    pick_list_reshow(count(), cur());
-    invalidate();
-    update(ctx_.now);
-}
-
-void DisplayPage::draw_static() {
-    pick_list_init(row_fn, count(), cur());
-    foot_.invalidate();
-}
-
-void DisplayPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
-    static constexpr const char *kTitles[3] = {K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off")};
-    const auto *self = static_cast<const DisplayPage *>(ctx);
-    const idle::Config &c = idle_hw::config();
-    if (self->view_ >= View::PickDim) {   // a pick list: the radio sits on the stored value
-        const bool dim = self->view_ == View::PickDim;
-        out.marker = kit::Marker::Radio;
-        out.state = (dim ? c.dim_after_s == uidisp::kDimAfter[static_cast<std::size_t>(i)]
-                         : c.off_after_s == uidisp::kOffAfter[static_cast<std::size_t>(i)]) ? 1 : 0;
-        strpack::assign_sv(out.text, dim ? uidisp::kDimNames[static_cast<std::size_t>(i)] : uidisp::kOffNames[static_cast<std::size_t>(i)]);
-        return;
-    }
-    char *t = self->tail_[i];
-    const std::span<char> buf(t, sizeof self->tail_[i]);
-    strpack::assign_sv(out.text, kTitles[i]);
-    if (i == 0) {
-        out.tail = {t, uidisp::format_percent(buf, c.brightness)};
-        out.tail_color = self->view_ == View::Adjust ? kFocus : kDim;
-    } else {
-        out.tail = {t, uidisp::format_span(buf, i == 1 ? c.dim_after_s : c.off_after_s, false)};
-        out.note = i == 1 ? K2_PSV("Dims the backlight") : K2_PSV("Only with nothing plugged in");
-    }
-}
-
-void DisplayPage::update(uint32_t) { pick_list_draw(cur()); }
-
-bool DisplayPage::on_event(Event e) {
-    if (e.press != Press::Short) return false;
-    if (view_ == View::Adjust) {
-        if (e.button == Button::Plus || e.button == Button::Minus) {
-            idle::Config c = idle_hw::config();
-            c.brightness = uidisp::step_brightness(c.brightness, e.button == Button::Plus ? 1 : -1);
-            idle_hw::set_config(c);
-            update(ctx_.now);
-            return true;
-        }
-        if (e.button == Button::Ok || e.button == Button::Back) {
-            show(View::List);
-            return true;
-        }
-        return false;
-    }
-    if (pick_list_step(e, cur(), count())) return true;
-    if (e.button == Button::Ok) {
-        if (view_ == View::List) {
-            show(sel_ == 0 ? View::Adjust : sel_ == 1 ? View::PickDim : View::PickOff);
-            return true;
-        }
-        idle::Config c = idle_hw::config();
-        if (view_ == View::PickDim) c.dim_after_s = uidisp::kDimAfter[static_cast<std::size_t>(pick_)];
-        else c.off_after_s = uidisp::kOffAfter[static_cast<std::size_t>(pick_)];
-        idle_hw::set_config(c);
-        show(View::List);
-        return true;
-    }
-    if (e.button == Button::Back && view_ != View::List) {   // out of a pick list, not out of the page
-        show(View::List);
-        return true;
-    }
-    return false;
-}
-
-Strip DisplayPage::labels() const {
+    const auto row = static_cast<K2Row>(sel_);
     Strip l = base_labels();
-    if (view_ == View::Adjust) {
-        const uint8_t b = idle_hw::config().brightness;
-        l[Button::Minus] = uidisp::can_step(b, -1) ? sl::Dec : sl::DecDim;
-        l[Button::Plus] = uidisp::can_step(b, 1) ? sl::Inc : sl::IncDim;
-        l[Button::Ok] = sl::Done;
-        return l;
-    }
-    l = list_strip(l, view_ >= View::PickDim ? pick_ : sel_, count());
-    l[Button::Ok] = view_ == View::List ? (sel_ == 0 ? sl::Set : sl::Pick) : sl::Select;
+    if (editing_) return kit::edit_strip(l, can_step(-1), can_step(1));
+    l = list_strip(l, sel_, kK2Rows);
+    l[Button::Ok] = is_toggle(row) ? sl::Toggle : is_value(row) ? sl::Set : row == K2Row::UsbLink ? sl::Open
+                  : row == K2Row::ResetBoxes ? (armed_at_ ? sl::Confirm : sl::Reset) : row == K2Row::Scrub ? sl::Scrub
+                  : is_system(row) ? sl::ShareLong : row == K2Row::BootInfo ? sl::Share : sl::None;
     return l;
 }
 

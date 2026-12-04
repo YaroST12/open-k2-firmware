@@ -70,6 +70,9 @@ inline constexpr int kRows = static_cast<int>(Row::Count);
 inline constexpr std::size_t kLabelMax = 10, kValueMax = 16, kFooterMax = 27;
 
 const char* row_label(Row r);
+// The K2 page's compact value ("9800B", "62.9/96.0KB", "266KB 133blk"): a font-16 row tail beside the name. "n/a" while unknown.
+inline constexpr std::size_t kShortMax = 13;
+std::size_t row_short(Row r, const Snapshot& s, std::span<char> out);
 // Writes the value with its units; returns the length (never more than min(out.size(), kValueMax)). "--" while unknown.
 std::size_t row_text(Row r, const Snapshot& s, std::span<char> out);
 // Only the FS free row carries a level (exception colour only), from storage_level(); every other row is Ok.

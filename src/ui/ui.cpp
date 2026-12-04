@@ -99,13 +99,11 @@ PageIf *Ui::build_menu(Menu m) {
         conn_overview_next_ = false;
         return p;
     }
-    case Menu::Diag: return pages_.push<DiagPage>(ctx_);
     case Menu::BlackBox: return pages_.push<BlackBoxPage>(ctx_);
     case Menu::Spoof: return pages_.push<SpoofPage>(ctx_);
     case Menu::Cards: return pages_.push<CardsPage>(ctx_);
     case Menu::Share: return pages_.push<SharePage>(ctx_, share_rec_);
     case Menu::UsbLink: return pages_.push<UsbLinkPage>(ctx_);
-    case Menu::Autorotate: return pages_.push<AutorotatePage>(ctx_);
     case Menu::QrTest: return pages_.push<QrTestPage>(ctx_);
 #if K2_TWIN
     case Menu::Twin: return pages_.push<TwinPage>(ctx_);
@@ -130,9 +128,6 @@ PageIf *Ui::build_menu(Menu m) {
         return p;
     }
     case Menu::Battery: return pages_.push<BatteryPage>(ctx_);
-    case Menu::Memory: return pages_.push<MemoryPage>(ctx_);
-    case Menu::Display: return pages_.push<DisplayPage>(ctx_);
-    case Menu::HomeBoxes: return pages_.push<HomeBoxesPage>(ctx_);
     case Menu::Tools: return pages_.push<ToolsPage>(ctx_);
     default: return pages_.push<PdTriggerPage>(ctx_);
     }
@@ -144,20 +139,15 @@ ListState Ui::list_state() {
         case Menu::Trigger: return top_as<TriggerPage>().list_state();
         case Menu::Emarker: return top_as<EmarkerPage>().list_state();
         case Menu::Connection: return top_as<ConnectionPage>().list_state();
-        case Menu::Diag: return top_as<DiagPage>().list_state();
         case Menu::PdTrigger: return top_as<PdTriggerPage>().list_state();
         case Menu::BlackBox: return top_as<BlackBoxPage>().list_state();
         case Menu::Cards: return top_as<CardsPage>().list_state();
-        case Menu::Autorotate: return top_as<AutorotatePage>().list_state();
 #if K2_TWIN
         case Menu::Twin: return top_as<TwinPage>().list_state();
         case Menu::Compat: return top_as<CompatPage>().list_state();
 #endif
         case Menu::Diagnosis: return top_as<DiagnosisPage>().list_state();
         case Menu::Battery: return top_as<BatteryPage>().list_state();
-        case Menu::Memory: return top_as<MemoryPage>().list_state();
-        case Menu::Display: return top_as<DisplayPage>().list_state();
-        case Menu::HomeBoxes: return top_as<HomeBoxesPage>().list_state();
         case Menu::Tools: return top_as<ToolsPage>().list_state();
         default: return ListState{};
         }
@@ -297,7 +287,7 @@ void Ui::feed_gravity(std::optional<orientation::Gravity> gravity, uint32_t now_
     if (!rotation_lock_ && changed) set_rotation(*changed, now_ms);
 }
 
-void Ui::configure_rotation(bool automatic, uint8_t rotation) {
+void Ui::configure_rotation(bool automatic, uint8_t rotation, bool store) {
     rotation_lock_ = !automatic;
     rotation_steps_ = 0;
     rotation_notice_until_ = 0;
@@ -305,7 +295,7 @@ void Ui::configure_rotation(bool automatic, uint8_t rotation) {
     rotation_notice_drawn_ = false;
     requested_rotation_ = automatic ? gravity_.rotation() : static_cast<uint8_t>(rotation & 3);
     K2LOG("[ROT] settings=%s degrees=%u\n", automatic ? "auto" : K2_P("manual"), unsigned(requested_rotation_) * 90);
-    store_orientation(requested_rotation_);
+    if (store) store_orientation(requested_rotation_);
 }
 
 void Ui::rotation_gesture(uint32_t now_ms) {
@@ -381,11 +371,8 @@ bool Ui::page_opaque(Page p, bool entering) const {
     }
 }
 
-bool Ui::menu_opaque(Menu m) {
-    switch (m) {
-    case Menu::Diag: case Menu::Memory: return true;
-    default: return false;   // the rest wipe their body on a live screen (no gain over the erase), or paint by mode, or hold data
-    }
+bool Ui::menu_opaque(Menu) {
+    return false;   // the menus wipe their body on a live screen (no gain over the erase), or paint by mode, or hold data
 }
 
 void Ui::set_page(Page p, uint32_t now_ms) {
@@ -664,7 +651,7 @@ Ui::Session Ui::session() {
         case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
-        case Menu::Spoof: case Menu::UsbLink: case Menu::Autorotate: case Menu::BlackBox: case Menu::Display: case Menu::HomeBoxes: case Menu::Tools: rows = true; break;
+        case Menu::Spoof: case Menu::UsbLink: case Menu::BlackBox: case Menu::Tools: rows = true; break;
         case Menu::Connection: {
             const ConnectionPage &cp = connection_page();
             s.sub = static_cast<uint8_t>(static_cast<uint8_t>(cp.tab()) & kSubTabMask);
@@ -855,6 +842,13 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
         return false;
     }
     if (m >= Menu::Count || m == Menu::CableR) return false;   // CableR: retired in 1.4, the id stays reserved
+    // Autorotate, Display, Home boxes, Memory and Diag are K2 page rows since 1.4: their ids (remote page names, tool slot 10)
+    // open the K2 page on their section.
+    if (const int row = SettingsPage::alias_row(m); row >= 0) {
+        ctx_.keep.settings_sel = row;
+        set_page(Page::Settings, now_ms);
+        return true;
+    }
     if (depth_ >= kMaxMenuDepth) {
         refuse_menu(m, K2_P("depth"), now_ms);
         return false;

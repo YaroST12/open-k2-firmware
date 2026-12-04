@@ -235,19 +235,30 @@ static void test_settings_rotation_modes() {
     ui.open_place(bench::Place::K2, 6100);   // Bench > K2: the settings are the place page
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.list_state().count, SettingsPage::kRows);   // ... Wake sleeping port, System state, Boot info
-    {   // Smoothing row: Medium by default, OK cycles High -> Off -> Low -> Medium, stores each and applies it at once
+    {   // Smoothing row: Medium by default; a value-editor row: each -/+ step applies at once, the close stores it once
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.smoothing_applied = smoothing::Preset::Medium;
         for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6205 + i);
-        const smoothing::Preset want[] = {smoothing::Preset::High, smoothing::Preset::Off, smoothing::Preset::Low,
-                                          smoothing::Preset::Medium};
-        for (int i = 0; i < 4; ++i) {
-            ui.on_button(Button::Ok, ButtonEvent::Short, 6220 + i);
-            CHECK_EQ(g_stub.smoothing_applied == want[i], true);
-            CHECK_EQ(g_stub.prefs.smoothing == want[i], true);
-            CHECK_EQ(g_stub.prefs.qc_after_pd, true);      // the other stored flags ride along
-            CHECK_EQ(g_stub.prefs.screenshot, false);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 6210);   // opens
+        const struct { Button b; smoothing::Preset want; } steps[] = {
+            {Button::Plus, smoothing::Preset::High}, {Button::Plus, smoothing::Preset::High},   // stops at the end
+            {Button::Minus, smoothing::Preset::Medium}, {Button::Minus, smoothing::Preset::Low}, {Button::Minus, smoothing::Preset::Off}};
+        for (int i = 0; i < 5; ++i) {
+            ui.on_button(steps[i].b, ButtonEvent::Short, 6220 + i);
+            CHECK_EQ(g_stub.smoothing_applied == steps[i].want, true);
         }
-        CHECK_EQ(g_stub.prefs_sets, 4);
+        CHECK_EQ(g_stub.prefs_sets, 0);   // nothing stored while the value is open
+        ui.on_button(Button::Ok, ButtonEvent::Short, 6226);   // closes: one write
+        CHECK_EQ(g_stub.prefs_sets, 1);
+        CHECK_EQ(g_stub.prefs.smoothing == smoothing::Preset::Off, true);
+        CHECK_EQ(g_stub.prefs.qc_after_pd, true);      // the other stored flags ride along
+        CHECK_EQ(g_stub.prefs.screenshot, false);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 6227);   // back to Medium, closed by Back (it keeps the value)
+        ui.on_button(Button::Plus, ButtonEvent::Short, 6228);
+        ui.on_button(Button::Plus, ButtonEvent::Short, 6229);
+        ui.on_button(Button::Back, ButtonEvent::Short, 6229);
+        CHECK_EQ(g_stub.prefs_sets, 2);
+        CHECK_EQ(g_stub.prefs.smoothing == smoothing::Preset::Medium, true);
+        CHECK_EQ(ui.page() == Page::Settings, true);
         ui.on_button(Button::Plus, ButtonEvent::Short, 6230);   // the Wake sleeping port row follows (then System state, Boot info)
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6240 + i);   // back to the top
         g_stub.prefs = {};
@@ -289,37 +300,22 @@ static void test_settings_rotation_modes() {
     ui.on_button(Button::Back, ButtonEvent::Short, 6400);
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.menu_depth(), 0);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 6500);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 6600);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 6500);   // Autorotate: a value-editor row (Auto, Fixed 0 .. Fixed 270)
+    CHECK_EQ(ui.context().keep.settings_sel, 1);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 6600);     // opens; each step turns the panel at once
     while (ui.painting()) ui.tick(6600);
-    CHECK_EQ(ui.menu() == Menu::Autorotate, true);
-    CHECK_EQ(ui.list_state().count, 5);
-    constexpr int kOx = 16;
-    CHECK_EQ(g_panel[3 * 240 + kOx + 1], kFocus);   // selection bar x0..2 in the twin-rail content
-    unsigned active_pixels = 0;   // the active row carries the radio dot in kFocus (12 px marker at x8, row 0 at y24)
-    for (int y = 9; y < 21; ++y)
-        for (int x = 8; x < 20; ++x) active_pixels += g_panel[y * 240 + kOx + x] == kFocus;
-    CHECK_EQ(active_pixels > 0, true);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.menu_depth(), 0);
     uint32_t now = 7000;
     for (uint8_t rotation = 0; rotation < 4; ++rotation) {
         ui.on_button(Button::Plus, ButtonEvent::Short, now);
         while (ui.painting()) ui.tick(now);
-        if (rotation == 0) {
-            CHECK_EQ(g_panel[3 * 240 + kOx + 1] == kFocus, false);
-            CHECK_EQ(g_panel[(3 + 26) * 240 + kOx + 1], kFocus);   // rows are 26 px pitch now
-            unsigned still_active = 0;
-            for (int y = 9; y < 21; ++y)
-                for (int x = 8; x < 20; ++x) still_active += g_panel[y * 240 + kOx + x] == kFocus;
-            CHECK_EQ(still_active > 0, true);
-        }
-        ui.on_button(Button::Ok, ButtonEvent::Short, now + 100);
         CHECK_EQ(ui.rotation_locked(), true);
         CHECK_EQ(ui.rotation(), rotation);
-        CHECK_EQ(ui.menu() == Menu::Autorotate, true);
         for (uint32_t t = now + 200; t <= now + 600; t += 50)
             ui.feed_gravity(orientation::Gravity{0, -1000, 0}, t);
         while (ui.painting()) ui.tick(now + 600);
-        CHECK_EQ(ui.rotation(), rotation);
+        CHECK_EQ(ui.rotation(), rotation);   // a fixed rotation ignores gravity
         std::array<uint16_t, 240 * 240> expected;
         std::copy(std::begin(g_panel), std::end(g_panel), expected.begin());
         CHECK_EQ(capture_begin(ui), true);
@@ -332,10 +328,11 @@ static void test_settings_rotation_modes() {
         capture_end(ui, now + 600);
         now += 1000;
     }
-    for (int i = 0; i < 4; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, now);
+    CHECK_EQ(ui.context().keep.settings_sel, 1);   // the editor held the cursor through every turn
+    for (int i = 0; i < 4; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, now);   // back to Auto
+    CHECK_EQ(ui.rotation_locked(), false);
     ui.on_button(Button::Ok, ButtonEvent::Short, now + 100);
     CHECK_EQ(ui.rotation_locked(), false);
-    CHECK_EQ(ui.rotation(), 2);
     for (uint32_t t = now + 200; t <= now + 600; t += 50)
         ui.feed_gravity(orientation::Gravity{0, 1000, 0}, t);
     CHECK_EQ(ui.rotation(), 0);
@@ -365,23 +362,27 @@ static void test_rotation_prefs_persist() {
         CHECK_EQ(g_stub.prefs_sets, 2);
         CHECK_EQ(g_stub.prefs.rotate_buttons, false);
     }
-    {   // Autorotate page: Manual 90 deg is stored as manual + rotation 1, Auto clears manual
+    {   // Autorotate row: Fixed 90 is stored as manual + rotation 1 when the value closes, Auto clears manual
         g_stub = {};
         g_stub.prefs = {true, false};
         Ui ui;
         ui.init(0);
         ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
-        CHECK_EQ(ui.push_menu(Menu::Autorotate, 1100), true);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 1200);   // Manual 0 deg
-        ui.on_button(Button::Plus, ButtonEvent::Short, 1300);   // Manual 90 deg
-        ui.on_button(Button::Ok, ButtonEvent::Short, 1400);
+        CHECK_EQ(ui.push_menu(Menu::Autorotate, 1100), true);   // the retired page id: the K2 page on the Autorotate row
+        CHECK_EQ(ui.context().keep.settings_sel, 1);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1150);     // opens
+        ui.on_button(Button::Plus, ButtonEvent::Short, 1200);   // Fixed 0
+        ui.on_button(Button::Plus, ButtonEvent::Short, 1300);   // Fixed 90
         CHECK_EQ(ui.rotation(), 1); CHECK_EQ(ui.rotation_locked(), true);
+        CHECK_EQ(g_stub.prefs_sets, 0);                         // live, not stored yet
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1400);     // closes: stored once
         CHECK_EQ(g_stub.prefs_sets, 1);
         CHECK_EQ(g_stub.prefs.rotation_manual, true); CHECK_EQ(g_stub.prefs.rotation, 1);
         CHECK_EQ(g_stub.prefs.qc_after_pd, true); CHECK_EQ(g_stub.prefs.screenshot, false);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1450);
         ui.on_button(Button::Minus, ButtonEvent::Short, 1500);
-        ui.on_button(Button::Minus, ButtonEvent::Short, 1600);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 1700);     // Auto
+        ui.on_button(Button::Minus, ButtonEvent::Short, 1600);  // Auto
+        ui.on_button(Button::Back, ButtonEvent::Short, 1700);   // Back keeps it
         CHECK_EQ(ui.rotation_locked(), false);
         CHECK_EQ(g_stub.prefs_sets, 2);
         CHECK_EQ(g_stub.prefs.rotation_manual, false);

@@ -88,7 +88,7 @@ inline constexpr std::size_t kLargestBase =
 // Every menu chain the UI can open (top of the list = nearest the rotation page), each at most kMaxMenuDepth deep. Place pages
 // (Connection) under each tool of their place (Charger: Request voltage, Fast charge, Report cards > Share, Stress test;
 // Cable: Spoof, Loop probe > Share; Device: Twins) and Connection's own Share rows, Black box > Share, Diagnosis >
-// Black box > Share, Battery > Share, Settings > Diag > Share, Settings > Share (boot info), the Settings sub-pages, QrTest,
+// Black box > Share, Battery > Share, the K2 page > Share (log, boot info), USB Link, QrTest,
 // and the Trigger > Emarker > Connection chain.
 inline constexpr std::size_t kLongestMenuChain =
     std::max({arena_bytes<ConnectionPage, EmarkerPage, SharePage>(), arena_bytes<ConnectionPage, SpoofPage>(),
@@ -113,8 +113,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, BlackBoxPage, SharePage>(), arena_bytes<BlackBoxPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
-              arena_bytes<DiagPage, SharePage>(), arena_bytes<UsbLinkPage>(), arena_bytes<AutorotatePage>(), arena_bytes<MemoryPage>(),
-              arena_bytes<DisplayPage>(), arena_bytes<HomeBoxesPage>(), arena_bytes<ToolsPage, TriggerPage>(), arena_bytes<ToolsPage, PdTriggerPage>(),
+              arena_bytes<UsbLinkPage>(), arena_bytes<ToolsPage, TriggerPage>(), arena_bytes<ToolsPage, PdTriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, BlackBoxPage, SharePage>(),
               arena_bytes<ToolsPage, SpoofPage>()
 #if K2_TWIN
@@ -151,10 +150,7 @@ static_assert(kPageArenaBytes >= arena_bytes<HomePage, ConnectionPage, LoopProbe
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, ConnectionPage, EmarkerPage, SharePage>(), "the deepest ring-page chain fits");
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, BlackBoxPage>(), "black box opens over charger test");
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, QrTestPage>(), "the qrtest page fits over Lines");
-static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, DiagPage, SharePage>(), "settings > diag > share fits");
-static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, MemoryPage>(), "settings > memory fits");
-static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, DisplayPage>(), "settings > display fits");
-static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, HomeBoxesPage>(), "settings > home boxes fits");
+static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, SharePage>(), "K2 page > share (log, boot info) fits");
 static_assert(kMaxMenuDepth == 3, "the chain lists above are at most three menus deep");
 
 class Ui {
@@ -170,7 +166,7 @@ public:
     void set_rotate_buttons(bool enabled);
     // Applied after event rendering so a changed viewport never mixes orientations in one draw.
     // set_rotate_buttons, configure_rotation and the +/- hold gesture store the result in the uiprefs record.
-    void configure_rotation(bool automatic, uint8_t rotation);
+    void configure_rotation(bool automatic, uint8_t rotation, bool store = true);   // store false: the K2 page's live editor step
     // Boot only, before init(): puts the remembered orientation settings in force so the first frame is already
     // drawn that way (manual = locked at `rotation`; automatic leaves the default until gravity says otherwise).
     // Writes nothing.

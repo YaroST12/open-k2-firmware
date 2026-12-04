@@ -1677,17 +1677,17 @@ int main() {
         test_screen(ui, "lines_none", 28000);
         CHECK_EQ(g_panel[16 * 240 + kOx + 110], k2::kBg2);
     }
-    {   // Diag list: state dots at x6..13 of each group's first row (rows at 24 + i*22)
+    {   // Diag's id opens the K2 page on its System rows; a missing meter is a red word in the Meter row's tail
         g_stub.pm_online = true;
         ui.goto_page(kDiagPage, 29000);
-        test_screen(ui, "diag_cards", 29100);
-        CHECK_EQ(g_panel[9 * 240 + kOx + 8] != k2::kBg, 1);        // USB group dot (row 0) painted
-        CHECK_EQ(g_panel[75 * 240 + kOx + 8] != k2::kBg, 1);       // PD group dot (row 3)
-        CHECK_EQ(g_panel[141 * 240 + kOx + 8] != k2::kBg, 1);      // SYS group dot (row 6)
-        CHECK_EQ(g_panel[205 * 240 + kOx + 134], k2::kBg);         // below the last row
+        CHECK_EQ(ui.page() == Page::Settings, 1);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+        test_screen(ui, "k2_system", 29100);
+        CHECK_EQ(count_colours(kOx, 64, kOx + 208, 240, {k2::kError}), 0);
         g_stub.pm_online = false;
-        test_screen(ui, "diag_nometer", 30000);
-        CHECK_EQ(g_panel[141 * 240 + kOx + 8], k2::kError);        // Meter dot red
+        for (int i = 0; i < 8; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 30000);   // down to the Meter row
+        test_screen(ui, "k2_system_nometer", 30000);
+        CHECK_EQ(count_colours(kOx, 64, kOx + 208, 240, {k2::kError}) > 20, true);
         g_stub.pm_online = true;
     }
     {   // The Charger place (ring page 6), its actions as a RowList with the blockers' tails.

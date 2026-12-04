@@ -72,6 +72,25 @@ std::size_t row_text(Row r, const Snapshot& s, std::span<char> out) {
     return o.n;
 }
 
+std::size_t row_short(Row r, const Snapshot& s, std::span<char> out) {
+    Out o{out.first(std::min(out.size(), kShortMax))};
+    if (r == Row::Heap) return o.put("none").n;
+    const bool fs_row = r == Row::FsUsed || r == Row::FsFree;
+    if (!s.ok || (fs_row && !s.fs_valid)) return o.put("n/a").n;
+    const std::uint32_t fs_blk = r == Row::FsUsed ? s.fs_used : fs_free_blocks(s);
+    switch (r) {
+    case Row::StackNow:  o.u32(s.psp_now).put("B"); break;
+    case Row::StackLow:  o.u32(s.psp_low).put("B"); break;
+    case Row::IrqLow:    o.u32(s.msp_low).put("B"); break;
+    case Row::RamStatic: o.kb1(s.ram_static).put("/").kb1(s.ram_total).put("KB"); break;
+    case Row::FsUsed: case Row::FsFree: o.u32(fs_blk * s.fs_block_bytes / 1024).put("KB ").u32(fs_blk).put("blk"); break;
+    case Row::Image:     o.kb1(s.image_bytes).put("KB"); break;
+    case Row::ImageFree: o.kb1(image_free_bytes(s)).put("KB"); break;
+    default: break;
+    }
+    return o.n;
+}
+
 Level storage_level(const Snapshot& s) {
     return s.ok && s.fs_valid ? level_for_fs(fs_free_blocks(s), s.fs_blocks) : Level::Ok;
 }

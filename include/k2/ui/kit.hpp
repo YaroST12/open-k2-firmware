@@ -322,6 +322,7 @@ public:
     void draw(uint32_t now_ms, PaintBudget *bg = nullptr);
     void invalidate();   // after an erase, a capture pass or a page repaint
     void restart() { list_.set_offset(0); }   // a page with several lists on one binding (the wizard's stages): a new list starts on top
+    void show_from(int row) { list_.set_offset(row); }   // the window starts at this row (a page opened on a section shows its heading)
     // Clears the body around a default list (one at kBodyY): the strips above and below it. The list repaints every row it
     // owns (opaque rows, the tail strip), so a body fill under it would write those pixels twice.
     static void clear_body_around(const Surface &s);

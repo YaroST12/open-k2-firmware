@@ -196,8 +196,10 @@ static void test_open_settings_page_takes_the_remote_write() {
     CHECK_EQ(int(put(ui, Id::TestLevel, 2)), int(settings::WriteErr::Ok));   // Deep from the web while the page shows Medium
     CHECK_EQ(settings::remote_epoch != epoch, true);
     run(ui, 50);
-    key(ui, Button::Ok);   // the page cycles from Deep (what is stored now), not from its stale Medium
-    CHECK_EQ(int(g_stub.prefs.ct_level), int(charger_test::next_level(charger_test::Level::Deep)));
+    key(ui, Button::Ok);      // opens the value on Deep (what is stored now), not on its stale Medium
+    key(ui, Button::Minus);   // Deep -> Medium (Light < Medium < Deep); from a stale Medium it would be Light
+    key(ui, Button::Ok);      // closes and stores
+    CHECK_EQ(int(g_stub.prefs.ct_level), int(charger_test::Level::Medium));
 }
 
 static void test_open_usb_link_page_takes_the_remote_write() {

@@ -647,13 +647,14 @@ static void test_log_opener() {
     CHECK_EQ(int(p[1] | p[2] << 8), 55);
     CHECK(std::memcmp(p + 9, snap.data(), s.len) == 0);
     ui.on_button(Button::Back, ButtonEvent::Short, 1400);
-    CHECK_EQ(int(ui.menu_depth()), 1);   // back on Diag (Tools > Diag > Share)
-    CHECK(on_diag(ui));
+    CHECK_EQ(int(ui.menu_depth()), 0);   // back on the K2 page's System rows (Diag's id opens them)
+    CHECK(ui.page() == Page::Settings);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
 
     // An empty ring has nothing to share: the press does nothing.
     g_stub.bin_log.clear();
     ui.on_button(Button::Ok, ButtonEvent::Long, 1500);
-    CHECK_EQ(int(ui.menu_depth()), 1);
+    CHECK_EQ(int(ui.menu_depth()), 0);
     g_stub = old;
 }
 

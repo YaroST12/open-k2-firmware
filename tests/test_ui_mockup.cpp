@@ -252,7 +252,9 @@ int main() {
             bare.goto_page(static_cast<uint8_t>(kConnTabAlias + 1), tb += 100); render(bare, tb, s.tab);
             bare.goto_page(uint8_t(Page::Home), tb += 100);
             bare.open_place(bench::Place::Cable, tb += 100); render(bare, tb, s.place);
-            bare.goto_page(kDiagPage, tb += 100); render(bare, tb, s.diag);
+            bare.goto_page(kDiagPage, tb += 100);   // the K2 page's System rows: down to FUSB302, where the trip reads
+            for (int i = 0; i < 5; i++) bare.on_button(Button::Plus, ButtonEvent::Short, tb += 50);
+            render(bare, tb, s.diag);
         }
         g_stub.cable_read.fault = pd::VconnFault::None;
         g_stub.vconn_fault = pd::VconnFault::None;
@@ -270,72 +272,65 @@ int main() {
         g_stub = saved;
     }
 
-    // Diag / Lines / Tools / Settings
-    ui.goto_page(kDiagPage, t + 100); render(ui, t, "diag");
+    // Lines, then the K2 page: its settings, the Display, Home boxes, Memory and System sections, the value editor
     ui.goto_page(uint8_t(Page::Lines), t + 100); render(ui, t, "lines");
+    ui.context().keep.settings_sel = 0;
     ui.goto_page(uint8_t(Page::Settings), t + 100); render(ui, t, "settings");
-    for (int i = 0; i < 4; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
-    render(ui, t, "settings_end");   // last of the five 2-line rows selected
     ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::UsbLink), t + 100); render(ui, t, "usblink");
     for (int i = 0; i < 8; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
     render(ui, t, "usblink_end");   // stops on the last row: Dn dim
-    ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Autorotate), t + 100); render(ui, t, "autorotate");
-    ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "autorotate_2");   // the second choice selected
-    // Settings > Display: the Settings row with its summary, the list, the brightness adjust mode and both pick lists.
     ui.goto_page(uint8_t(Page::Settings), t + 100);
     // Rows by SettingsPage constant, from the top, so a new row cannot shift a frame.
     auto go_row = [&](int r) {
         for (int i = 0; i < SettingsPage::kRows; i++) { ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100; }
-        for (int i = 0; i < r; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
+        while (ui.context().keep.settings_sel < r) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
     };
-    go_row(SettingsPage::kHomeBoxesRow); render(ui, t, "settings_homeboxes");   // OK reads Open
-    go_row(SettingsPage::kDisplayRow); render(ui, t, "settings_display");
-    go_row(SettingsPage::kHomeBoxesRow - 1); render(ui, t, "settings_longback");   // Long Back, with its note
-    go_row(SettingsPage::kSweepRow);   // Sweep depth (the 200 mV default), all four rotations
-    for (uint8_t rot = 0; rot < 4; ++rot) {
-        char nm[32];
-        ui.set_rotation(rot, t); t += 200;
-        std::snprintf(nm, sizeof nm, "settings_sweep_rot%u", unsigned(rot)); render(ui, t, nm);
+    auto kk = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t); t += 100; };
+    {   // Autorotate open at its widest value, Fixed 270 (the panel turns with it); then the run's rotation again
+        const uint8_t rot0 = ui.rotation();
+        const bool locked0 = ui.rotation_locked();
+        go_row(1); kk(Button::Ok);
+        for (int i = 0; i < 4; i++) kk(Button::Plus);
+        render(ui, t, "k2_autorotate_edit");
+        kk(Button::Ok);
+        ui.configure_rotation(!locked0, rot0);
+        ui.set_rotation(rot0, t); t += 200;
     }
-    for (unsigned v = 0; v < 3; ++v) {   // OK cycles 200 -> 100 -> Phone -> 20 mV: each value, each note, both mappings
-        static const char* const vn[] = {"100", "phone", "20"};
-        ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
-        for (uint8_t rot : {uint8_t(0), uint8_t(1)}) {
-            char nm[32];
-            ui.set_rotation(rot, t); t += 200;
-            std::snprintf(nm, sizeof nm, "settings_sweep_%s_rot%u", vn[v], unsigned(rot)); render(ui, t, nm);
-        }
-    }
-    ui.set_rotation(rot_pages(), t); t += 200;
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // back to the 200 mV default
-    go_row(SettingsPage::kUnitsRow);   // the Huawei/Samsung switch (shown here, the host default), all four rotations
-    for (uint8_t rot = 0; rot < 4; ++rot) {
-        char nm[32];
-        ui.set_rotation(rot, t); t += 200;
-        std::snprintf(nm, sizeof nm, "settings_units_rot%u", unsigned(rot)); render(ui, t, nm);
-    }
-    ui.set_rotation(rot_pages(), t); t += 200;   // the frames below are pages again
+    go_row(SettingsPage::kSweepRow); render(ui, t, "settings_sweep");   // the widest name, closed then open
+    kk(Button::Ok); kk(Button::Plus); kk(Button::Plus); render(ui, t, "k2_sweep_edit");   // Phone
+    kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
+    go_row(SettingsPage::kLongBackRow); render(ui, t, "settings_longback");
+    go_row(SettingsPage::kUnitsRow); render(ui, t, "settings_units");
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();   // the fresh K2's default
     render(ui, t, "settings_units_off");
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
-    go_row(SettingsPage::kHomeBoxesRow);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "homeboxes");
-    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
-    go_row(SettingsPage::kDisplayRow);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "display");
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "display_adjust");
-    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
-    ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "display_dim_pick");
-    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
-    ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
-    render(ui, t, "display_off_pick");
+    go_row(SettingsPage::kDisplayRow); render(ui, t, "k2_display");
+    kk(Button::Ok); render(ui, t, "k2_brightness_edit");   // at 100 %: + dim
+    kk(Button::Back);
+    kk(Button::Plus); kk(Button::Plus); kk(Button::Ok); kk(Button::Plus); kk(Button::Plus); kk(Button::Plus);
+    render(ui, t, "k2_screenoff_edit");   // 30 min, the end of the list
+    kk(Button::Minus); kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
+    go_row(SettingsPage::kHomeBoxesRow); render(ui, t, "k2_homeboxes");
+    kk(Button::Ok);
+    while (ui.context().keep.home_boxes[0] < home::BoxKind::Cable) kk(Button::Plus);   // E-Marker
+    render(ui, t, "k2_box1_edit");   // the widest kind
+    kk(Button::Back);
+    go_row(SettingsPage::kResetBoxesRow); kk(Button::Ok); render(ui, t, "k2_reset_armed");
+    kk(Button::Ok);   // confirms: the defaults again
+    {   // Memory: the store under 20 % free, FS free focused (amber value, the note says what to do)
+        memstat::Snapshot m;
+        m.ram_total = 98304; m.ram_static = 98201; m.psp_size = 10944; m.msp_size = 1344;
+        m.psp_now = 9000; m.psp_low = 7400; m.msp_low = 1000;
+        m.fs_blocks = 146; m.fs_block_bytes = 2048; m.fs_used = 133; m.fs_valid = true;
+        m.image_bytes = 650035; m.flash_bytes = 718848; m.ok = true;
+        stub_memstat_set(m);
+        go_row(SettingsPage::kMemoryRow + 5); render(ui, t, "k2_memory_low");
+        go_row(SettingsPage::kScrubRow); render(ui, t, "k2_scrub");
+        stub_memstat_set(memstat::Snapshot{});
+    }
+    ui.goto_page(kDiagPage, t + 100); render(ui, t, "diag");   // Diag's id: the System rows
+    go_row(SettingsPage::kSystemRow + 9); render(ui, t, "k2_system_end");
+    go_row(SettingsPage::kBootRow); render(ui, t, "settings_end");
 
     // ChargerTest: setup page, then a full PD-only run to the results view. START refuses a live load, so the
     // meter reads an idle 5 V line (the same thing the run's own VBUS-safe check needs).

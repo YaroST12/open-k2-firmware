@@ -283,16 +283,6 @@ protected:
     void pick_list_draw(int cur);
     bool pick_list_step(Event e, int &cur, int n);
     Strip base_labels() const;
-    struct KvStatic {
-        const kit::KvLayout *layout;
-        const uint8_t *chars;
-        const char *const *labels;   // nullptr: memstat::row_label (a table, not a callback: the stack gate follows no PageBase indirect call)
-        uint32_t marks;   // kv_ground_row's verdict-marker rows
-        uint8_t rows;
-        bool top_fill;    // also clears the band above kBodyY
-        bool admit_last;
-    };
-    bool kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foot);
     bool kv_below(const kit::KvLayout &L, int rows, bool admit_last);
 
     UiContext &ctx_;
@@ -1179,56 +1169,6 @@ private:
     Elem body_, foot_;                     // Detail / Confirm body and footer caches
 };
 
-// Diag v2: three cards (USB, PD, SYS) with label / value rows, state dots, a group pill and a footer
-// sentence. A fixed layout: nothing scrolls.
-class DiagPage final : public PageBase {
-public:
-    explicit DiagPage(UiContext &c) : PageBase(c, Page::Count, rail::kSys, Icon::Chip) {}
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override;
-    void sample() override;
-    ListState list_state() const { return ListState{}; }
-    static constexpr int kRows = 9;
-private:
-    // The USB counters move while a screenshot is being sent (every report bumps TX), and a
-    // capture draws the page once per strip: rows read this copy, taken once per frame, or a digit
-    // would be cut from two different values.
-    struct Live {
-        uint32_t resets = 0, isrs = 0, log_sent = 0, log_dropped = 0, poll_gap_max = 0, rx_count = 0;
-        uint8_t cc = 0;
-        bool configured = false;
-    };
-    void paint_marks(bool usb_ok, bool fusb_ok, bool meter_ok, bool meter_wait);
-    Live live_;
-    Field val_[kRows];
-    uint8_t marks_ = 0xFF;       // group markers last painted (2 bits per group), 0xFF = none yet
-    uint8_t static_step_ = 0;
-    Elem foot_;
-};
-
-// Memory (opened from Settings): the memstat rows (k2/core/memstat.hpp) as a KvTable: application stack now and at its low-water
-// mark, the interrupt stack, static RAM, the littlefs volume, the firmware image and the heap (none). Only the FS free row takes the
-// exception colour, under 20 % of the volume free (caution) and 10 % (error); the footer states the same fact and the remedy.
-// The stack rows are plain numbers. Reads the cached snapshot only.
-class MemoryPage final : public PageBase {
-public:
-    explicit MemoryPage(UiContext &c) : PageBase(c, Page::Count, rail::kMemory, Icon::Chip) {}
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override;
-    ListState list_state() const { return ListState{}; }
-    static constexpr int kRows = memstat::kRows;
-private:
-    Field val_[kRows];
-    uint8_t static_step_ = 0;
-    Elem foot_;
-};
-
 // Lines v2: D+ / D- / CC1 / CC2 tags with 0..3.3 V bars (ticks at 0.4 V and 2.0 V), a verdict card with the
 // decoded result in pills, the Rp advertisement and the MCU temperature, and a footer sentence.
 class LinesPage final : public PageBase {
@@ -1353,106 +1293,75 @@ private:
 
 class SettingsPage final : public PageBase {
 public:
-    // The K2 place (Bench > K2): the firmware's identity (version, then uptime and the USB link) over the settings, then
-    // System state and Boot info.
+    // The K2 page (ring position K2): the firmware's identity (version, then uptime and the USB link) over one list: the
+    // settings, then the Display, Home boxes, Memory and System sections (dim heading rows the cursor skips), then Boot info.
+    // Rows with more than two values are kit value-editor rows (k2/ui/value_edit.hpp); the retired sub-pages and Diag open
+    // here on their section (alias_row).
     explicit SettingsPage(UiContext &c) : PageBase(c, Page::Settings, rail::kK2, Icon::Chip) { bar_icon_ = true; }
     void enter() override;
+    void leave() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
     Strip labels() const override;
     void invalidate() override { static_step_ = 0; ctx_.rows.invalidate(); foot_.invalidate(); id_.invalidate(); }
+    void sample() override;
     ListState list_state() const { return ctx_.rows.state(); }
     int selected() const { return sel_; }
-    // The row count follows the build: the Screenshot row exists only with K2_SCREENSHOT=1 (the default is 0). ui_pages.cpp
-    // static_asserts these against its SettingRow enum, and test_settings_rows0 pins the K2_SCREENSHOT=0 values.
+    bool editing() const { return editing_; }
+    // The row count follows the build: the Screenshot row exists only with K2_SCREENSHOT=1. ui_pages.cpp static_asserts these
+    // against its K2Row enum, and test_settings_rows0 pins the K2_SCREENSHOT=0 values.
     static constexpr int kScreenshotRows = K2_SCREENSHOT ? 1 : 0;
-    static constexpr int kRows = 14 + kScreenshotRows;
+    static constexpr int kRows = 41 + kScreenshotRows;
     static constexpr int kUnitsRow = 6 + kScreenshotRows;   // Huawei/Samsung: FCP, SCP, AFC in the charger test
     static constexpr int kSweepRow = 7 + kScreenshotRows;   // Sweep resolution of the deep sweeps
-    static constexpr int kHomeBoxesRow = 9 + kScreenshotRows;
-    static constexpr int kDisplayRow = 10 + kScreenshotRows;
-    static constexpr int kSystemRow = 11 + kScreenshotRows, kMemoryRow = 12 + kScreenshotRows, kBootRow = 13 + kScreenshotRows;
+    static constexpr int kLongBackRow = 8 + kScreenshotRows;
+    static constexpr int kDisplayRow = 10 + kScreenshotRows;     // Brightness, the Display section's first row
+    static constexpr int kHomeBoxesRow = 14 + kScreenshotRows;   // Box 1
+    static constexpr int kResetBoxesRow = 17 + kScreenshotRows;
+    static constexpr int kMemoryRow = 19 + kScreenshotRows;      // Stack now
+    static constexpr int kScrubRow = 28 + kScreenshotRows;
+    static constexpr int kSystemRow = 30 + kScreenshotRows;      // USB link (Diag's first row)
+    static constexpr int kBootRow = 40 + kScreenshotRows;
+    // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
+    static int alias_row(Menu m);
     // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
     static constexpr int16_t kListY = 64;
     static constexpr int16_t kIdLineY = 44;   // the uptime/USB line's own slice from here (text at +3 = the kit's line_y)
 private:
+    // The USB and PD counters move while a screenshot is being sent (every report bumps TX), and a capture draws the page once
+    // per strip: the System rows read this copy, taken once per frame, or a digit would be cut from two different values.
+    struct Live {
+        uint32_t resets = 0, isrs = 0, log_sent = 0, log_dropped = 0, poll_gap_max = 0, rx_count = 0;
+        uint8_t cc = 0;
+        bool configured = false;
+    };
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);   // reads the live settings: no value cache
     void paint_identity();
     bool share_boot_info();
+    bool share_log();
+    void move(int dir);                   // the cursor, over the heading rows
+    int value_index() const;              // the focused value row's index in its list (-1: an off-list value)
+    int value_count() const;
+    bool can_step(int dir) const;
+    void step(int dir);                   // one -/+ step of the open value, applied at once (RAM only)
+    void commit();                        // closes the editor and stores what it changed (one flash write)
+    void disarm();
     int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
     Elem foot_, id_, line_;
+    Live live_;
+    memstat::Snapshot mem_{};
+    uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
     uint8_t static_step_ = 0;
     uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
     uint8_t sweep_depth_ = 1;             // Sweep resolution: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
     uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read: a remote write re-reads them
+    bool editing_ = false;                // the focused value row is open
+    int8_t rot_pick_ = -1;                // Autorotate while open: the choice stepped to (the panel turns a tick later)
     void sync_stored();                   // re-reads them after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
-    mutable char display_tail_[16];       // the Display row's summary ("100%, 60s/5m")
-};
-
-// Settings > Home boxes: pick the metric (or Rotating / Off) for each of the 3 Home info boxes.
-class HomeBoxesPage final : public PageBase {
-public:
-    explicit HomeBoxesPage(UiContext &c) : PageBase(c, Page::Count, rail::kHomeBoxes, Icon::Meter) {}
-    enum class View : uint8_t { List, PickBox };   // zero = List
-    void enter() override;
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override { ctx_.rows.invalidate(); }
-    ListState list_state() const { return ctx_.rows.state(); }
-    View view() const { return view_; }
-    static constexpr int kRows = 4;   // Box 1, Box 2, Box 3, Reset defaults
-private:
-    static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    void show(View v);
-    int count() const { return view_ == View::List ? kRows : static_cast<int>(home::BoxKind::Count); }
-    int &cur() { return view_ == View::List ? sel_ : pick_; }
-    View view_ = View::List;
-    int sel_ = 0, pick_ = 0;
-};
-
-// Settings > Display: the backlight level and the two idle timeouts (k2/core/idle_hw.hpp, remembered in flash). OK on
-// Brightness opens an adjust mode where [+] / [-] step 10 % live; the other two rows open a pick-one list.
-class DisplayPage final : public PageBase {
-public:
-    explicit DisplayPage(UiContext &c) : PageBase(c, Page::Count, rail::kDisplay, Icon::Meter) {}
-    enum class View : uint8_t { List, Adjust, PickDim, PickOff };   // zero = List
-    void enter() override;
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override { ctx_.rows.invalidate(); foot_.invalidate(); }
-    ListState list_state() const { return ctx_.rows.state(); }
-    View view() const { return view_; }
-private:
-    static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    void show(View v);
-    int count() const { return view_ >= View::PickDim ? 5 : 3; }
-    int &cur() { return view_ >= View::PickDim ? pick_ : sel_; }
-    View view_ = View::List;
-    int sel_ = 0, pick_ = 0;
-    Elem foot_;
-    mutable char tail_[3][8];   // the three value texts
-};
-
-class AutorotatePage final : public PageBase {
-public:
-    explicit AutorotatePage(UiContext &c) : PageBase(c, Page::Count, rail::kRotate, Icon::Rotate) {}
-    void enter() override;
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override { ctx_.rows.invalidate(); foot_.invalidate(); }
-    ListState list_state() const { return {5, 5, 0}; }
-private:
-    static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    int sel_ = 0;
-    Elem foot_;
+    mutable char tail_[24];               // the row being built: its tail text
+    mutable char note_[memstat::kFooterMax + 1];   // and its note (FS free when the store is low)
 };
 
 // USB link (opened from Settings): USB is off by default; HID (logs and remote), [Network] and WebUSB are switched

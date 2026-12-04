@@ -16,6 +16,7 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/idle_hw.hpp"
+#include "k2/drivers/usb.hpp"
 #include "ui_stubs.h"
 #include "ui_nav.h"
 #include "k2/ui/ui.hpp"
@@ -298,58 +299,72 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
     g_stub.pm.current_ma = amps_before;
     g_stub.sink = sink_before;
     g_stub.caps.active_cc = cc_before;
-    // Memory: the healthy, caution, error, large-number and not-yet-measured readings.
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
-    if (ui.push_menu(Menu::Memory, g_t)) {
+    // The K2 page: every row focused (its note open) and every value row opened and stepped end to end in both directions, with
+    // the Memory rows at their healthy, caution, error, large and unmeasured readings, the System rows at their worst counters and
+    // the Display rows at what the remote can store. What the walk changes is put back after it.
+    {
+        const uiprefs::Prefs saved = uiprefs::stored();
+        const idle::Config saved_cfg = idle_hw::config();
+        const auto saved_boxes = ui.context().keep.home_boxes;
+        const uint8_t saved_back = ui.context().keep.long_back;
+        const uint8_t rot0 = ui.rotation();
+        const bool locked0 = ui.rotation_locked();
+        const usb::Stats saved_usb = usb::stats;
+        usb::stats.resets = usb::stats.isrs = usb::stats.log_sent = usb::stats.log_dropped = usb::stats.poll_gap_max = UINT32_MAX;
         memstat::Snapshot m;
-        m.ram_total = 98304; m.ram_static = 64000; m.psp_size = 10944; m.msp_size = 1344;
-        m.fs_blocks = 146; m.fs_block_bytes = 2048; m.image_bytes = 700000; m.flash_bytes = 944128; m.ok = true;
-        const struct { const char *what; uint32_t psp_now, psp_low, msp_low, fs_used; bool fs_valid, ok; } cases[] = {
+        m.ram_total = 98304; m.ram_static = 98304; m.psp_size = 10944; m.msp_size = 1344;
+        m.fs_blocks = 146; m.fs_block_bytes = 2048; m.image_bytes = 944128; m.flash_bytes = 944128; m.ok = true;
+        const struct { const char *what; uint32_t psp_now, psp_low, msp_low, fs_used; bool fs_valid, ok; } mem_cases[] = {
             {"mem-ok", 9000, 7400, 1200, 12, true, true},
-            {"mem-caution", 6800, 6500, 800, 100, true, true},
+            {"mem-caution", 6800, 6500, 800, 120, true, true},
             {"mem-error", 5400, 5312, 20, 146, true, true},
             {"mem-big", 10944, 10944, 1344, 0, true, true},
             {"mem-unmeasured", 0, 0, 0, 0, false, false},
         };
-        for (const auto &c : cases) {
+        const struct { std::uint8_t pct; std::uint16_t dim_s, off_s; } cfgs[] = {{100, 30, 1800}, {55, 119, 65535}, {7, 1, 59999}};
+        const auto is_set = [&] { return std::string_view(ui.labels().b[static_cast<int>(Button::Ok)].shrt) == "Set"; };
+        int value_rows = 0;
+        for (std::size_t pass = 0; pass < std::size(mem_cases); pass++) {
+            const auto &c = mem_cases[pass];
             m.psp_now = c.psp_now; m.psp_low = c.psp_low; m.msp_low = c.msp_low; m.fs_used = c.fs_used;
             m.fs_valid = c.fs_valid; m.ok = c.ok;
             stub_memstat_set(m);
-            draw_for_a_while(ui, c.what, rot, sc.name);
-        }
-        stub_memstat_set(memstat::Snapshot{});
-        ui.on_button(Button::Back, ButtonEvent::Short, g_t);
-    }
-    // Display: the Settings row with the longest summaries, the list, the adjust mode and both pick lists on each option.
-    {
-        const idle::Config saved = idle_hw::config();
-        const struct { std::uint8_t pct; std::uint16_t dim_s, off_s; } cfgs[] = {{100, 30, 1800}, {10, 0, 0}, {30, 120, 600},
-                                                                                {55, 119, 65535}, {100, 65535, 65535}, {7, 1, 59999}};   // the last three: what 0x37 can store
-        for (const auto &c : cfgs) {
-            idle::Config cfg = saved;
-            cfg.brightness = c.pct; cfg.dim_after_s = c.dim_s; cfg.off_after_s = c.off_s;
+            idle::Config cfg = saved_cfg;
+            const auto &d = cfgs[pass % std::size(cfgs)];
+            cfg.brightness = d.pct; cfg.dim_after_s = d.dim_s; cfg.off_after_s = d.off_s;
             idle_hw::set_config(cfg);
+            ui.context().keep.settings_sel = 0;
             ui.goto_page(static_cast<uint8_t>(Page::Settings), g_t);
-            for (int i = 0; i < SettingsPage::kRows; i++) ui.on_button(Button::Minus, ButtonEvent::Short, g_t);   // to the top
-            for (int i = 0; i < SettingsPage::kDisplayRow; i++) ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
-            draw_for_a_while(ui, "settings-display-row", rot, sc.name);
-            if (!ui.push_menu(Menu::Display, g_t)) continue;
-            draw_for_a_while(ui, "display", rot, sc.name);
-            ui.on_button(Button::Ok, ButtonEvent::Short, g_t);   // Brightness: adjust mode
-            draw_for_a_while(ui, "display-adjust", rot, sc.name);
-            ui.on_button(Button::Back, ButtonEvent::Short, g_t);
-            for (int row = 1; row <= 2; row++) {
-                ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
-                ui.on_button(Button::Ok, ButtonEvent::Short, g_t);   // the pick list
-                for (int o = 0; o < 5; o++) {
-                    draw_for_a_while(ui, row == 1 ? "display-dim-pick" : "display-off-pick", rot, sc.name);
-                    ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
+            for (int i = 0; i < SettingsPage::kRows; i++) {
+                draw_for_a_while(ui, pass == 0 ? "k2-row" : c.what, rot, sc.name);
+                if (pass == 0 && is_set()) {   // the editor once per rotation: every value of the row, both ways
+                    value_rows++;
+                    ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
+                    for (int k = 0; k < 12; k++) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-edit", rot, sc.name); }
+                    for (int k = 0; k < 12; k++) { ui.on_button(Button::Minus, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-edit", rot, sc.name); }
+                    ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
+                    if (ui.context().keep.settings_sel == 1) { ui.configure_rotation(!locked0, rot0); ui.set_rotation(rot0, g_t); }
                 }
-                ui.on_button(Button::Back, ButtonEvent::Short, g_t);
+                if (ui.context().keep.settings_sel == SettingsPage::kResetBoxesRow && pass == 0) {   // armed: the CONFIRM pill
+                    ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
+                    draw_for_a_while(ui, "k2-reset-armed", rot, sc.name);
+                }
+                ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
             }
-            ui.on_button(Button::Back, ButtonEvent::Short, g_t);
         }
-        idle_hw::set_config(saved);
+        CHECK_EQ(value_rows, 11);   // Autorotate, Smoothing, Test level, Sweep, Long Back, the 3 Display and the 3 Box rows
+        stub_memstat_set(memstat::Snapshot{});
+        usb::stats = saved_usb;
+        uiprefs::set(saved);
+        power::set_smoothing(saved.smoothing);
+        ui.charger_test_set_level(saved.ct_level);
+        ui.charger_test_set_sweep_depth(saved.sweep_depth);
+        ui.set_home_boxes(saved_boxes);
+        ui.set_long_back(saved_back);
+        idle_hw::set_config(saved_cfg);
+        ui.configure_rotation(!locked0, rot0);
+        ui.set_rotation(rot0, g_t);
+        ui.context().keep.settings_sel = 0;
     }
     // Battery: every row focused (note open) idle, then a round trip through its states (charging, the armed hand end, between
     // the phases, discharging, done), the saved runs and a stored run.
