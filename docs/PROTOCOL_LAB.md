@@ -1,7 +1,8 @@
 # Protocol lab
 
 One command family on the CDC debug shell (`/dev/ttyACM0`, USB shell enabled in Tools -> USB link) to
-drive every charging protocol by hand or from a script. Grammar: `include/k2/core/lab.hpp`, `src/core/lab.cpp`
+drive every charging protocol by hand or from a script. Needs a `make docker-build K2_LAB=1` build: the shipping image has no
+CDC command parser (its port carries the log and the debug stream; `tools/k2sh.py` runs the shell words over HID). Grammar: `include/k2/core/lab.hpp`, `src/core/lab.cpp`
 (data-driven table, host-tested in `tests/test_lab.cpp`). Hardware glue: `src/core/shell_hw.cpp`. Client:
 `tools/proto_lab.py`.
 

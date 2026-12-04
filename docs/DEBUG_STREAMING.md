@@ -14,7 +14,9 @@ python3 tools/k2_stream.py view runs/ct-NAME --kind run,gap               # afte
 
 The stream needs the debug shell (CDC), which exists in the HID and HID+Drive modes (`docs/ARCHITECTURE.md`, "Debug
 shell"). Left port, C-to-A cable. The CDC port takes no device lock (`/tmp/k2-device.lock` guards HID only), so the
-recorder runs next to `ct_start.py`, `k2_remote.py` and `pd_trace.py`.
+recorder runs next to `ct_start.py`, `k2_remote.py` and `pd_trace.py`. Since 2026-12-04 the stream is started and
+stopped over HID (remote 0x2C CDC_STREAM, one short call that takes the lock): start the recorder before `ct_start.py`
+takes the lock for its run; a stop that cannot get the lock falls back to closing the port (no stats line).
 
 ## 1. Inventory: what the device holds and how it was read
 

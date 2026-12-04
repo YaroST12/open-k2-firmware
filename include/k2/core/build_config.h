@@ -138,6 +138,14 @@
 #define K2_SELFTEST 0
 #endif
 
+/* K2_LAB  1 = the CDC command shell (src/core/shell.cpp parser, shell_hw.cpp backend) and its lab families (accp, qc2, cc, pd
+ *             silent, dp/dm, sniff, ...; docs/PROTOCOL_LAB.md) are built in.
+ *         0 = none of it (the default): the CDC port carries the log tap and the debug stream only; tools/k2sh.py and the web
+ *             Terminal run the shipping shell words over HID remote ids. K2_SELFTEST=1 builds the parser too (its selftest). */
+#ifndef K2_LAB
+#define K2_LAB 0
+#endif
+
 /* K2_HOST_REPORT  1 = the loop probe's Host report prototype (docs/LOOP_PROBE.md): src/loopprobe/host_report_hw.cpp, the
  *                     FUSB302 loop-host line, the USB enumeration tap and the Loop probe page's Host view.
  *                 0 = none of it (the default). The pure half (host_report.cpp, usb_fp.cpp) is host-tested either way. */

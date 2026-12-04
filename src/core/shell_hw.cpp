@@ -124,6 +124,7 @@ void tap(std::string_view line) {
     tud_cdc_write("\r\n", 2);
 }
 
+#if K2_SHELL_CMDS
 const char* fc_reason(remote::Status s) {
     if (s == remote::Status::Ok) return nullptr;
     if (s == remote::Status::Busy) return "busy";
@@ -159,6 +160,7 @@ void sniff_stop() {
     tput(K2_P("sniff stats edges=%u overruns=%u bytes=%u\r\n"), static_cast<unsigned>(st.edges),
          static_cast<unsigned>(st.overruns), static_cast<unsigned>(st.bytes));
 }
+#endif  // K2_SHELL_CMDS
 
 // End the debug stream and print its counters: the `trace stats` line is what tools/pd_trace.py checks, the `stream stats`
 // line (sent/lost per kind) is what tools/k2_stream.py checks.
@@ -188,6 +190,8 @@ const char* stream_set(unsigned mask, unsigned hz, bool history) {
     dbg_hw::start(static_cast<std::uint8_t>(mask), static_cast<std::uint16_t>(hz), history);
     return nullptr;
 }
+
+#if K2_SHELL_CMDS   // the CDC command parser and its backend: K2_LAB=1 or K2_SELFTEST=1 (k2sh runs the shipping words over HID)
 
 // ---- protocol lab (k2/core/lab.hpp): the table is parsed and confirm-checked by the shell; this runs it ----
 
@@ -1203,13 +1207,15 @@ struct Hw final : shell::Backend {
 
 Hw g_hw;
 shell::Shell g_shell{g_hw};
+#endif  // K2_SHELL_CMDS
 
 // The session ended: back to 5 V and passive idle.
 void session_end_impl() {
     g_session = false;
     g_log_on = false;
-    if (dpsniff::streaming()) dpsniff::cancel();
     dbg_hw::stop();
+#if K2_SHELL_CMDS
+    if (dpsniff::streaming()) dpsniff::cancel();
 #if K2_TWIN
     if (g_twin_started) {
         g_twin_started = false;
@@ -1219,15 +1225,18 @@ void session_end_impl() {
     if (g_fc_started) fc_stop();
     silent_end();
     raw_to_hiz();
+#endif
 }
 
 }  // namespace
 
 namespace detail {
-shell::Shell* const g_shell_ptr = &g_shell;
 void put(std::string_view s) { put_impl(s); }
+#if K2_SHELL_CMDS
+shell::Shell* const g_shell_ptr = &g_shell;
 void raw_to_hiz() { raw_to_hiz_impl(); }
 void silent_end() { silent_end_impl(); }
+#endif
 void session_end() { session_end_impl(); }
 }  // namespace detail
 
