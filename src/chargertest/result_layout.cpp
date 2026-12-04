@@ -634,12 +634,10 @@ Reach reach_of(std::span<const ct::Step> s, A a, uint8_t pos) {
 // Levels at 0.1 V: 19419 -> "19.4", 21000 -> "21".
 void put_level(step_label::Text& t, unsigned mv) {
     const unsigned d = mv / 100;
-    char b[12]; unsigned k = 0;
-    auto num = [&](unsigned v) { char x[6]; unsigned n = 0; do { x[n++] = char('0' + v % 10); v /= 10; } while (v && n < 6); while (n) b[k++] = x[--n]; };
-    num(d / 10);
-    if (d % 10) { b[k++] = '.'; num(d % 10); }
-    for (unsigned i = 0; i < k && t.len + 1 < step_label::kMax; ++i) t.s[t.len++] = b[i];
-    t.s[t.len] = 0;
+    report_card::detail::Out o{t.s, step_label::kMax, t.len};
+    o.u(d / 10);
+    if (d % 10) { o.ch('.'); o.u(d % 10); }
+    t.len = o.n;
 }
 void put_word(step_label::Text& t, const char* w) {
     if (strpack::is_packed(w)) {
