@@ -173,6 +173,13 @@ const TwinPage::Entry *TwinPage::entry_by_seq(uint8_t seq) const {
     return nullptr;
 }
 
+void TwinPage::arm(Arm a) {
+    arm_ = a;
+    armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
+    note_.clear();
+    note_until_ = 0;
+}
+
 void TwinPage::draw_static() {
     title_ = detail_ ? rail::kTwin : rail::kTwins;
     title_bar();
@@ -666,10 +673,7 @@ void TwinPage::learn_inline() {
         note_until_ = 0;
         break;
     case pd::IqRefusal::NeedConfirm:
-        arm_ = Arm::Learn;
-        armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-        note_.clear();
-        note_until_ = 0;
+        arm(Arm::Learn);
         break;
     case pd::IqRefusal::Running:
     case pd::IqRefusal::BadSpoof:   // the page never asks for a spoof (shell and host only)
@@ -694,10 +698,7 @@ void TwinPage::renegotiate() {
         return;
     }
     if (!confirm) {
-        arm_ = Arm::Renego;
-        armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-        note_.clear();
-        note_until_ = 0;
+        arm(Arm::Renego);
         return;
     }
     if (!ctx_.ui->trigger_hard_reset(ctx_.now, true)) {   // the driver refused (no CC): nothing went out
@@ -771,10 +772,7 @@ void TwinPage::run_entry(const Entry &e) {
         note_until_ = 0;
         break;
     case live::Refusal::NeedConfirm:
-        arm_ = Arm::Prove;
-        armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-        note_.clear();
-        note_until_ = 0;
+        arm(Arm::Prove);
         break;
     case live::Refusal::Busy: say(kFooters[2], kCaution); break;
     case live::Refusal::Inline: say(kFooters[3], kCaution); break;
@@ -1210,10 +1208,7 @@ bool TwinPage::on_event(Event e) {
         } else if (act_ == kActLearn) {
             learn_row(ctx_.now);
         } else {
-            arm_ = Arm::Delete;
-            armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-            note_.clear();
-            note_until_ = 0;
+            arm(Arm::Delete);
         }
         update(ctx_.now);
         return true;
