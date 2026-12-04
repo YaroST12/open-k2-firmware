@@ -18,7 +18,7 @@ struct Out {
     std::size_t n = 0;
 
     void put(char c) { if (n < cap) buf[n++] = c; }
-    void str(std::string_view s) { strpack::for_chars(s, [this](char c) { put(c); }); }
+    void str(const char* s) { strpack::for_cstr(s, [this](char c) { put(c); }); }   // literals and char arrays: no strlen per call
     void dec(std::uint32_t v) {
         char t[10];
         int k = 0;

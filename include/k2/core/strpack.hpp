@@ -146,6 +146,17 @@ inline void for_chars(std::string_view s, F &&f) {
     }
 }
 
+// for_chars over a NUL-terminated string: no string_view, so no strlen at the call site (under -Oz each one inlined its own).
+template <class F>
+inline void for_cstr(const char *s, F &&f) {
+    if (is_packed(s)) {
+        Reader r(s);
+        for (int c; (c = r.next()) >= 0;) f(static_cast<char>(c));
+    } else {
+        for (; *s; ++s) f(*s);
+    }
+}
+
 // Decoded cell count (UTF-8 code points) of a BPE-packed or plain ASCII string (constexpr for static_assert width checks).
 constexpr int cells_packed(const char *s) {
     if consteval {
