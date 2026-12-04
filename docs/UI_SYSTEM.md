@@ -74,7 +74,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
   host-powered; other standalone/detached states run rescan + survey), followed by the slice's own interrogation & tool entries
   (including `Spec & offers` / `Sink details` opening the full scrollable `View::Spec` sheet; on Cable `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held).
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): full-height `kit::RowList`
-  grouped under two dim non-selectable section headers: **PD** (`PD Trigger` [`Menu::PdTrigger`, rail `PD TRIG`], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`FC Trigger` [`Menu::Trigger`, rail `FC TRIG`], `Battery` [`Menu::Battery`], `Spoof`, `Charger results`, `Black Box`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
+  grouped under two dim non-selectable section headers: **PD** (`Trigger` [`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`Battery` [`Menu::Battery`], `Spoof`, `Charger results`, `Black Box`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
 - Link Charger, Cable, and Sink saved lists are named `Library` (opening Charger results, Saved cables, and Sink library respectively); `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from Charger card, Saved cable Detail, and Sink twin Detail with a 3-slice `kit::Stack` Setup (`SOURCE` / `CABLE` / `SINK`, no CHECK button — auto-evaluates into Result once all 3 slots are filled). Result: the kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts, `Limit` coloured only when the cable or the charger holds the sink back) and a RowList of the offers with verdict markers, no tails and no notes (the marker is the verdict). A charger with no saved PD list keeps Compat on Setup with the focus on SOURCE (the slice shows `NO PD` and `No saved PD list`); the Source and Sink slices show the name only, no count row (user, 2026-12-04). Entry points are drill-in rows: the Charger card's `Compat` stop before Delete (left out when the card is already the third menu, PD Spec > Last result), the Saved cable's Actions list (`Compat`, `Delete cable`; in the Detail +/- step the cables and OK reads `Actions`), the twin's `Compat` action.
 - Passive offer stability (`pd::HeldOffers::capture_settled`): 800 ms quiet-wire settle gate + high-water-mark protection prevents
   rapid multi-port renegotiation flicker and stops transient low fallback offers (e.g. 15 W / 60 W) from overwriting a known peak.
@@ -1013,15 +1013,13 @@ Already speaks the language: KvTable, ActionCell, arm and confirm, ProgressBar a
 | The footer does not change when armed (`Cable into own HID port`, Info) | Caution, `Press again to start` |
 | `START` again after a run, under a green `Done. Result saved` | Keep. Option: the verb `RUN AGAIN` |
 
-### 7.6 PD trigger, FC trigger, Spoof
+### 7.6 Trigger, Spoof
 
 No current render in `runs/ui-all`. Read from the code and the 2026-11-08 renders in `runs/user-guide/`.
 
 | page | diverges | proposal |
 |---|---|---|
-| PD trigger, setup | the legacy rounded card with a flow diagram and a checklist (`draw_checklist` / `draw_flow_diagram`, removed) | the Waiting checklist rows of section 5.15 |
-| PD trigger, steps | uses the wizard bar, KvTable at 20 px, AlertBand | move the tables to 26 px, or to the dense variant |
-| FC trigger | wizard bar and RowList; tails are dim words (`levels`, `adjustable`) | fine. Add the note on the focused row |
+| Trigger (PD + FC, 2026-12-05) | | Done: one RowList (PD/PPS/AVS offers, 2 px divider, Scan, FC modes), then one Value (KvTable + 48 px hero + range bar), Confirm (ActionCell) and Live (Offer / Asked / Got / Resets, VBUS hero) for both sides; scan grid and release monitor kept |
 | Spoof | two table rows, then a radio list | fine. It is the charger test's cable list; only the armed identity is a filled square, the charger test's pick is hollow with the dim `test` tail (2026-12-04) |
 
 ### 7.7 Lines
