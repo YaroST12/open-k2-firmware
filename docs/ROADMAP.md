@@ -1537,6 +1537,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Charger-test size pass** (2026-12-04, `k2/size-ct` from 75902e54, 17fda662..0c4638ff; host tests and ARM `docker-build K2_WERROR=1`,
+  not HW verified). Image free 2684 -> 4488 B (-1804 B text; .data, .bss and the hot block unchanged), no visible or behaviour change:
+  one text writer (`text_out.hpp`) and bit reader (`bit_reader.hpp`) for card, delta, session, cautions, sweep, SVOOC and step labels
+  -1208; legacy units planned without an empty caps constant -224; card plain fields through one table -88; state-change log table, unit
+  names, Store/remote folds -166; journal timed tail -48; one `open_share` call -72. Renders identical (2407 panels, 15 UI dump tests),
+  card wire format unchanged. Not done (each under ~40 B): `put16`/`dv_round` out of line, attach/hold fold, explanation ladder table.
 - **Compat size pass + gate image-free floor** (2026-12-04, `k2/compat-trim` from b74a2a08, a88d5db6..c559a936; host tests and ARM
   `docker-build K2_WERROR=1`, not HW verified). Image free 864 -> 2068 B (-1204 B text; .data, .bss and the hot block unchanged), measured
   per step: Setup slices one builder + one saved-item reader + Request-only twins through the sink rules + small folds -800
