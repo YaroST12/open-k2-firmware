@@ -214,16 +214,22 @@ bool hex_bytes(std::string_view s, Cmd& out) {
     return true;
 }
 
+// Exact match against a NUL-terminated word: no string_view (and no strlen) at the call sites.
+[[gnu::noinline]] bool eq(std::string_view a, const char* b) {
+    for (const char c : a) if (*b == '\0' || c != *b++) return false;
+    return *b == '\0';
+}
+
 // Lower-case kinds are required positionals, upper-case and 'o' optional.
 bool required(char k) { return k == 'b' || k == 'n' || k == 'v' || k == 'w' || k == 'x'; }
 
 // dpdm level word -> dpdm::Drive value (0 HiZ, 1 V0, 2 V0p6, 4 V3p3); -1 when unknown.
 int level(std::string_view w, bool& raises) {
     raises = false;
-    if (w == "hiz") return 0;
-    if (w == "0") return 1;
-    if (w == "0.6") { raises = true; return 2; }
-    if (w == "3.3") { raises = true; return 4; }
+    if (eq(w, "hiz")) return 0;
+    if (eq(w, "0")) return 1;
+    if (eq(w, "0.6")) { raises = true; return 2; }
+    if (eq(w, "3.3")) { raises = true; return 4; }
     return -1;
 }
 
@@ -278,18 +284,18 @@ std::string_view name(Id id) {
     std::size_t nwords = 0;
     for (std::size_t i = first; i < n; i++) {
         const std::string_view tok = t[i];
-        if (tok == "confirm" || tok == "--confirm") { out.o.confirm = true; continue; }
-        if (tok == "--hold") { out.o.hold = true; continue; }
-        if (tok == "--release") { out.o.release = true; continue; }
-        if (tok == "--json") { out.o.json = true; continue; }
-        if (tok == "--log") {
-            if (i + 1 >= n || (t[i + 1] != "raw" && t[i + 1] != "decoded")) return K2_P("--log needs raw or decoded");
-            out.o.raw_log = t[++i] == "raw";
+        if (eq(tok, "confirm") || eq(tok, "--confirm")) { out.o.confirm = true; continue; }
+        if (eq(tok, "--hold")) { out.o.hold = true; continue; }
+        if (eq(tok, "--release")) { out.o.release = true; continue; }
+        if (eq(tok, "--json")) { out.o.json = true; continue; }
+        if (eq(tok, "--log")) {
+            if (i + 1 >= n || (!eq(t[i + 1], "raw") && !eq(t[i + 1], "decoded"))) return K2_P("--log needs raw or decoded");
+            out.o.raw_log = eq(t[++i], "raw");
             continue;
         }
         if (tok.size() >= 2 && tok[0] == '-' && tok[1] == '-') {
             const OptDef* d = nullptr;
-            for (const OptDef& od : kOpts) if (od.name == tok) d = &od;
+            for (const OptDef& od : kOpts) if (eq(tok, od.name)) d = &od;
             if (!d) return K2_P("unknown option");
             std::uint32_t v;
             if (i + 1 >= n || !number(t[i + 1], v)) return K2_P("option needs a number");
