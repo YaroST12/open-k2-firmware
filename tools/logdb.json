@@ -881,6 +881,7 @@
   "884": "[LINK] present: done, asked %d, limited %d\n",
   "885": "[UI] pd trigger: waking the charger for its offers\n",
   "886": "[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u sink=%u\n",
-  "887": "[CT] unsafe ended by stop vbus=%d\n"
+  "887": "[CT] unsafe ended by stop vbus=%d\n",
+  "888": "[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u held=%u mv=%u\n"
  }
 }

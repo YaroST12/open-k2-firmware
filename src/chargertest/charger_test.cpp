@@ -676,8 +676,15 @@ struct PlanCtx {
 }
 // The sink still holds a contract above 5 V, whatever the runner's own bookkeeping says: a row given up for a lost source (one bad
 // VBUS sample is enough, soak 2026-12-04) must still hand the contract back, or VBUS stays up and the run ends Unsafe.
-[[gnu::noinline]] bool sink_up(const pd::SinkStatus& pd) {
-    return pd::user_hold(pd) || (pd.state == pd::SinkState::Ready && pd.mv > 5000);
+// Only with VBUS present: on a real loss the sink reads held until the driver's detach (0.5-1 s), and a Request into a dark line
+// would end in a Hard Reset of our own.
+[[gnu::noinline]] bool sink_up(const Input& in) {
+    const auto& pd = in.pd;
+    return in.vbus_mv >= 1000 && (pd::user_hold(pd) || (pd.state == pd::SinkState::Ready && pd.mv > 5000));
+}
+// The sink is still in an exchange of its own (the release's Request in flight): not back at 5 V yet, whatever VBUS reads.
+[[gnu::noinline]] bool sink_busy(const pd::SinkStatus& pd) {
+    return pd.state == pd::SinkState::Requesting || pd.state == pd::SinkState::Transition || pd.state == pd::SinkState::Aborting;
 }
 }  // namespace
 
@@ -1629,7 +1636,7 @@ void Runner::release(const Input& in, bool stop) {
     state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets;
 }
 void Runner::reissue_release(const Input& in) {
-    if (pd_owned_ || sink_up(in.pd)) env_.release(true);
+    if (pd_owned_ || sink_up(in)) env_.release(true);
     if (fc_owned_) env_.release(false);
 }
 void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
@@ -2228,10 +2235,10 @@ bool Runner::can_retry(const Step& s) const {
     return (pd_retry_ == index_ ? retries_ : 0u) < limit;
 }
 // A PD row given up for a lost source or a reset: what the runner saw, and whether the sink still holds the contract (then the
-// release goes to it anyway, sink_up). The soak's two cases left no trace of their trigger.
+// release goes to it anyway once VBUS reads present, sink_up). The soak's two cases left no trace of their trigger.
 [[gnu::noinline]] void Runner::note_lost(const Input& in) const {
-    K2LOG("[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u sink=%u\n", unsigned(index_), int(in.vbus_mv), unsigned(in.session),
-          unsigned(session_), unsigned(link_resets(in.pd)), unsigned(resets_), unsigned(sink_up(in.pd)));
+    K2LOG("[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u held=%u mv=%u\n", unsigned(index_), int(in.vbus_mv), unsigned(in.session),
+          unsigned(session_), unsigned(link_resets(in.pd)), unsigned(resets_), unsigned(pd::user_hold(in.pd)), unsigned(in.pd.mv));
 }
 void Runner::retry_pd_row(const Input& in) {
     if (pd_retry_ != index_) retries_ = 0;
@@ -2524,7 +2531,7 @@ void Runner::cancel(Input in) {
     // stops with its reason kept, so the page and START are free again without a host `pd release` (soak 2026-12-04).
     if (state_ == State::Unsafe) {
         K2LOG("[CT] unsafe ended by stop vbus=%d\n", int(in.vbus_mv));
-        if (sink_up(in.pd)) env_.release(true);
+        if (sink_up(in)) env_.release(true);
         ++revision_; stop_run(State::Stopped);
         return;
     }
@@ -2865,7 +2872,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (pd_next && is_mi_chain(steps_[i]) && mi_chain_wait(in)) wait_caps = true;
         if (pd_next && tail_wait) wait_caps = true;
     }
-    const bool released = ((!pd_owned_ && !sink_up(in.pd)) || pd_released(in.pd)) &&
+    const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
                           (!fc_owned_ || in.fc_state == fc::State::Idle) &&
                           (!ceiling_pending_ || in.lines_free);
     const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : (hot_ || pd_owned_) ? 500u : 0u;
@@ -3077,7 +3084,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     // The sink refuses a release while Requesting/Transition/Aborting: ask again until it lets go.
     // Only the sink: an fc release restarts the D+/D- reset hold, so it is issued once (see release()).
     if ((state_ == State::Releasing || state_ == State::Unsafe) && in.now - release_ms_ >= 250) {
-        release_ms_ = in.now; if (pd_owned_ || sink_up(in.pd)) env_.release(true);
+        release_ms_ = in.now; if (pd_owned_ || sink_up(in)) env_.release(true);
     }
     if (in.vbus_mv >= 0 && !safe5(in.vbus_mv)) hot_ = true;   // VBUS left vSafe5V: the return needs a settle time
     // A self-powered K2 whose VBUS is gone is dying (or about to be reset): that is not the charger's verdict and not the end of

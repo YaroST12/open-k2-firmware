@@ -7452,7 +7452,7 @@ static void test_hid_powered_vbus_loss_still_stops_the_run() {
     Fake f; ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
     for (int n = 0; n < 2000 && !f.pd_requests; ++n) f.tick(r, 100);
-    f.in.vbus_mv = 0; f.in.pd.held = false; f.in.pd.state = pd::SinkState::Idle;   // the source is gone: the driver's detach ends the contract
+    f.in.vbus_mv = 0;
     f.tick(r, 60000);
     CHECK_EQ(r.suspended(), false);
     CHECK_EQ(int(r.state()), int(ct::State::Stopped));

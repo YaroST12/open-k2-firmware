@@ -681,6 +681,28 @@ static void test_navigation_and_stop_controls() {
         CHECK_EQ(ui.charger_test_busy(), false); CHECK_EQ(g_stub.requests, 1);
     }
 }
+// Soak 2026-12-04: an Unsafe run (VBUS left above 5 V after the release) refused START and `pd attach` until a host `pd release`.
+// BACK on it now ends it: the sink is asked once more, the run stops, START works again.
+static void test_back_ends_an_unsafe_run() {
+    fixture(); Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t now = 1500;
+    for (; now <= 20000 && g_stub.requests < 1; now += 100) ui.tick(now);
+    CHECK_EQ(g_stub.requests, 1);
+    press(ui, Button::Back, now);   // the stop's release; the source never follows it
+    g_stub.pm.vbus_mv = g_stub.pm_fast_mv = 9000; g_stub.pm_fast_set = true;
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok; g_stub.sink.pos = 2; g_stub.sink.mv = 9000;
+    g_stub.sink.held = true;
+    for (const uint32_t end = now + 12000; now <= end; now += 100) ui.tick(now);
+    CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Unsafe));
+    CHECK_EQ(ui.charger_test_busy(), true);
+    const int releases = g_stub.releases;
+    press(ui, Button::Back, now); ui.tick(now + 100);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Stopped));
+    CHECK_EQ(int(ui.charger_test_results().reason()), int(ct::Reason::Release));
+    CHECK_EQ(g_stub.releases > releases, true);
+}
 static bool footer_says(std::string_view text, uint16_t color);
 static bool footer_shows(std::string_view text, uint16_t color = kText);
 static bool view_says(Ui& ui, std::string_view text);
@@ -8116,6 +8138,7 @@ int main() {
     test_resume_boot_arm_refused_is_retried_by_the_resume();
     test_boot_arms_the_selected_identity_when_self_powered();
     test_boot_does_not_arm_without_an_identity_or_when_not_self_powered_or_unsafe();
+    test_back_ends_an_unsafe_run();
     test_wizard_pick_survives_a_reboot_and_arms_on_a_self_powered_boot();
     test_spoof_tool_pick_survives_a_reboot();
     test_hid_powered_boot_restores_the_selection_without_arming();
