@@ -1183,6 +1183,13 @@ remote::Status Remote::debug_fake_pdos(uint8_t n) {
     return remote::Status::Ok;
 }
 
+// Only into a running charger test: its next VBUS sample reads 0 mV once (the soak's "pd row lost" path on demand).
+remote::Status Remote::debug_vbus_glitch() {
+    if (!ui_.charger_test_busy()) return remote::Status::Busy;
+    ChargerTestSession::debug_vbus_glitch();
+    return remote::Status::Ok;
+}
+
 remote::Status Remote::debug_link(bool attached) {
     if (debug_busy_refuse()) return remote::Status::Busy;
     ui_.debug_link(attached, systick::millis());

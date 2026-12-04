@@ -325,6 +325,7 @@ bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w);
 // Painting never touches the runner: the page reads it between measurements, the session never draws.
 class ChargerTestSession final : private charger_test::Env {
 public:
+    static void debug_vbus_glitch();   // debug: the run's next VBUS sample reads 0 mV once (k2_remote debug vbus-glitch)
     // Wizard step 1 is Algorithms on the wire (the Tests step: the presets, "Custom..." and "Last results"), step 2 Cable, step 3 Review.
     // OK on a preset or on a cable PICKS AND ADVANCES: there is no "Next" row. The cursor row of every list is the list's own row.
     // Custom = the per-family list behind "Custom..." (its last row, "Done", advances to Cable); Group = one family's algorithms,
