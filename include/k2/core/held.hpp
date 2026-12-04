@@ -20,7 +20,7 @@ void reset();   // forget the held offers and cable (host tests start from nothi
 void clear_for_reset();
 // A new attach ends the last session: its offers go at once (not at the first new caps), its cable too unless a cable
 // read since the detach is fresher (the link's cable_stale).
-void attach_edge(bool cable_stale);
+void attach_edge(bool cable_stale, bool run_tail = false);
 
 // The live caps when there are any, else the held ones (the debug fake list always wins).
 const pd::SourceCaps &shown_caps();

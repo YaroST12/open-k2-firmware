@@ -2633,6 +2633,32 @@ static void test_opp_rail_stale_is_dim() {
     g_stub.pm = {};
 }
 
+// A charger test's closing re-attach keeps the driver's attach session: the same charger's offers stay held through it, so a
+// run that ends on a dark charger still has its list (hardware 2026-12-05, the last unit attach got no caps). A new session
+// (a real detach and attach) or any other attach still drops them at once.
+static void test_held_offers_survive_own_reattach() {
+    held::reset();
+    g_stub.session = 7;
+    held::reset();
+    fill_pdos(7);
+    held::poll(1000, false);
+    CHECK_EQ(held::shown_caps().valid, true);
+    g_stub.caps = {};                 // the unit detach: the live list is gone
+    held::attach_edge(false);         // a plain attach drops the list (test_new_attach_drops_the_last_session)
+    CHECK_EQ(held::shown_caps().valid, false);
+    fill_pdos(7);
+    held::poll(2000, false);
+    g_stub.caps = {};
+    held::attach_edge(false, true);   // the run's closing re-attach: same session
+    CHECK_EQ(held::shown_caps().valid, true);
+    CHECK_EQ(int(held::shown_caps().num_pdos), 7);
+    g_stub.session = 8;               // a real replug right after the run
+    held::attach_edge(false, true);
+    CHECK_EQ(held::shown_caps().valid, false);
+    held::reset();
+    g_stub.session = 0;
+}
+
 static uint32_t open_limit_row(Ui &ui, uint32_t t) {
     g_stub.lim = {}; g_stub.lim_refusal = pd::LimRefusal::None; g_stub.lim_arms = g_stub.lim_offs = 0; g_stub.lim_arm_mw = 0;
     ui.context().toast.clear();
@@ -3871,6 +3897,7 @@ int main() {
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_opp_rail_stale_is_dim();
+    test_held_offers_survive_own_reattach();
     test_pd_trigger_refusals();
     test_emarker_listen_window();
     test_emarker_sniff_stale_data();

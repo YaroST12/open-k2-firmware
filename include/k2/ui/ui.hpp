@@ -705,6 +705,7 @@ private:
     Menu stack_[3] = {Menu::Count, Menu::Count, Menu::Count};
     raguard::CrossKind cross_seen_ K2_BSS_INIT(raguard::CrossKind::None);   // the crossed-CC verdict last logged ([LINK] cc cross=...)
     pd::PdVerdict pd_verdict_seen_ K2_BSS_INIT(pd::PdVerdict::Pending);     // the PD verdict last logged ([LINK] pd verdict=...)
+    uint32_t ct_seen_ms_ K2_BSS_INIT(0);   // last tick with a charger test running: its closing re-attach keeps the held offers
     bool rotation_lock_ K2_BSS_INIT(false);
     bool rotation_chord_ K2_BSS_INIT(false);
     bool rotate_buttons_ K2_BSS_INIT(false);
