@@ -13,13 +13,7 @@ void TextOut::put(char c) { if (t.len + 1 < kMax) t.s[t.len++] = c; t.s[t.len] =
 void TextOut::put(const char* s) { put(std::string_view(s)); }
 void TextOut::put(std::string_view s) { strpack::for_chars(s, [this](char c) { put(c); }); }
 void TextOut::num(unsigned v) { report_card::detail::Out o{t.s, kMax, t.len}; o.u(v); t.len = o.n; }   // the card's digits
-void TextOut::milli(unsigned v) {
-    num(v / 1000);
-    if (const unsigned frac = v % 1000 / 10) {
-        put('.'); put(char('0' + frac / 10));
-        if (frac % 10) put(char('0' + frac % 10));
-    }
-}
+void TextOut::milli(unsigned v) { report_card::detail::Out o{t.s, kMax, t.len}; o.frac(v, 1000); t.len = o.n; }   // "1.5", "20.25"
 
 namespace {
 using Out = TextOut;
