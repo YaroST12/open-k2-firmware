@@ -124,7 +124,9 @@ class K2Proto(unittest.TestCase):
             units = js_strings(js, "TEST_UNITS")
             self.assertEqual(units, kr.TEST_UNITS)
             self.assertEqual(len(units), len(unit_enum))
-            self.assertEqual(js_strings(js, "TEST_UNIT_LABELS"), cpp_strings(CT_CPP, "const char* name(Unit u)"))
+            # name(Unit) = the group names, then the one unit past them (PdLow)
+            labels = cpp_strings(CT_CPP, "const char* name(Group g)") + re.findall(r'name\(Unit u\)[^\n]*\n[^"]*"([^"]*)"', CT_CPP)[:1]
+            self.assertEqual(js_strings(js, "TEST_UNIT_LABELS"), labels)
             self.assertEqual(js_strings(js, "TEST_DEFAULT_UNITS"), [units[unit_enum.index(u)] for u in default])
         self.each(check)
 

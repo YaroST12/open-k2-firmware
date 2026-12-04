@@ -61,7 +61,8 @@ class DecoderIsolation(unittest.TestCase):
     def test_charger_test_ceiling_stage_logic_is_pure(self):
         # The charger test's ceiling stage decides when the trigger is done and how its result reads; it drives nothing.
         allowed = {"cstddef", "cstdint", "span", "k2/fastcharge/svooc_run.hpp", "k2/fastcharge/svooc_script.hpp",
-                   "k2/core/round.hpp", "k2/core/strpack.hpp"}
+                   "k2/core/round.hpp", "k2/core/strpack.hpp",
+                   "k2/chargertest/text_out.hpp"}   # the card text writer, pure
         text = (ROOT / "include/k2/chargertest/svooc_ceiling.hpp").read_text()
         self.assertEqual(sorted(includes(text) - allowed), [])
         self.assertEqual(sorted(set(m.group(1) for m in FORBIDDEN.finditer(code(text)))), [])
