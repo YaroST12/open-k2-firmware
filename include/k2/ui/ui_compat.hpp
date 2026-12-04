@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
-// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and a missing-PD-list fallback.
+// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
 #pragma once
 #include <cstdint>
 
@@ -25,7 +25,7 @@ static_assert(sizeof(CompatSeed) == 4, "CompatSeed stays 4 bytes");
 
 class CompatPage final : public PageBase {
 public:
-    enum class View : std::uint8_t { Setup, Pick, Result, NoCaps };
+    enum class View : std::uint8_t { Setup, Pick, Result };
 
     CompatPage(UiContext &c, CompatSeed seed = {})
         : PageBase(c, Page::Count, rail::kCompat, Icon::Plug), seed_(seed) {}
@@ -62,12 +62,13 @@ private:
     unsigned list_saved(std::uint16_t (&ids)[kMaxPickIds]) const;
     void fill_pick(int first);
     void evaluate_and_show();
+    void show_filled();
     bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
     std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
 
+    void fill_slice(int i, kit::Stack &s) const;
     void paint_setup(bool full);
     void paint_result_head(bool full);
-    void paint_no_caps(bool full);
 
     static void pick_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
     static void res_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
@@ -80,8 +81,6 @@ private:
     std::uint8_t pick_n_ = 0;      // Picker total rows (for Cable includes 3 built-ins)
     std::uint8_t res_sel_ = 0;     // Result PDO list cursor
     bool src_has_caps_ = false;
-    std::uint8_t src_pdos_ = 0;
-    std::uint8_t sink_pdos_ = 0;
 
     std::uint16_t src_no_ = 0;
     std::uint16_t cab_seq_ = 0;
@@ -117,8 +116,7 @@ private:
     };
     struct ResData {
         compat::Result res{};
-        char text[24]{};
-        char note[32]{};
+        StrBuf<24> text;
     };
     union Payload {
         PickData pick;

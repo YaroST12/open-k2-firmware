@@ -1537,6 +1537,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Compat size pass + gate image-free floor** (2026-12-04, `k2/compat-trim` from b74a2a08, a88d5db6..c559a936; host tests and ARM
+  `docker-build K2_WERROR=1`, not HW verified). Image free 864 -> 2068 B (-1204 B text; .data, .bss and the hot block unchanged), measured
+  per step: Setup slices one builder + one saved-item reader + Request-only twins through the sink rules + small folds -800
+  (a88d5db6, 2e5a406c); Result built in place, zero-valued Unused verdict, shared `kit::kSlices` with Link -288 (769f4a3c, 272482c9);
+  duplicate `put_level` copies (Compat, Twin), select_picked, one list path -116 (c77b54e8, c559a936). Renders identical pixel for pixel
+  (Compat 143 dumps in 4 rotations; Link 247, mockups 203, Twin 10). A Request-only twin's 0 A source PDO now reads Unused (was Ok).
+  Gate step 11 prints `image free N B`, warns under 4096 B, fails under 512 B. Not done: out-of-line `round::mw_to_w` (~8 B per copy, a
+  call costs about as much); an emlib `find()` for `lib_find_current` (net 0 B). User-approved visible cuts (2026-12-04): no NoCaps
+  screen, Setup stays at SOURCE (-392, 9f91c7fc); no Result row notes (-188, 3eb646bc); Source/Sink slices name only (-152): image free
+  2800 B. Moving gate baseline (20826dc8): last passing gate per branch + HEAD~1 snapshot, WARN > 1024 B text per change. HW check:
+  Compat Setup/Pick/Result, a no-PD-list charger lands on Setup at SOURCE; `compat` from Library pages; heartbeat stack_free.
 - **Held offers survive a charger test's closing re-attach** (2026-12-04, `k2/link-epr6` 53ecbdee; +40 B text). The run's last unit attach cleared the held list (`held::attach_edge`); with Wake port Off the charger stayed dark and PD Trigger read "no PD". An attach edge within 2 s of a running test, same driver session, now keeps the offers. HW: two first-after-boot Light runs read ready, PD Trigger woke the charger and took 9V (`runs/link-epr6/hw/`). Not HW-checked: a real replug within 2 s of a run end still drops the list (host test only).
 - **PD Trigger opens on held offers** (2026-12-04, `k2/link-epr4` bee6ce06; host tests, gate-quick; +164 B text, bss +0). Tools PD Trigger is ready on valid `held::shown_caps()` alone (a dark charger after a run too: cold != missing); the page wakes the charger (`Ui::wake_source`) and opens the wizard when live caps arrive. PD Stress keeps the live-caps rule. HW on 891 (Baseus): live path after Light and PD-only Medium runs lists the offers and requests 9V (`runs/link-epr4/hw/`); the held path (5 V, no contract) did not recur, so it is host-only. Validate: after a run that leaves 5 V with no contract, Tools PD Trigger reads ready, OK lists the offers within ~3 s.
 

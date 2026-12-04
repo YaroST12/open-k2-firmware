@@ -20,8 +20,9 @@ status: `docs/ROADMAP.md`.
 6. **`make gate` before every commit, after the last commit.** Its 12 steps: build with `-Werror` on our sources, section
    layout and four symbols, stack budget (worst call depth against the PSP/MSP, no interrupt priorities), map (no
    `malloc` / `operator new` / `__cxa_` / 64-bit divmod), hot block inside the zero-wait flash window, command ids,
-   64-bit integer guard, the plain string literal guard, the host tests, the ASan/UBSan host tests (g++ and clang), the size delta against
-   `tools/size_baseline.txt`, and the perf check (device selftest; SKIPPED without a matching K2). Text growth over 5 %
+   64-bit integer guard, the plain string literal guard, the host tests, the ASan/UBSan host tests (g++ and clang), the size step (image free,
+   deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference), and the
+   perf check (device selftest; SKIPPED without a matching K2). Text growth over 1024 B since the last passing gate
    is a WARNING: explain it in the commit body. All host, Python and node tests always run; `make K2_NET=1 gate` /
    `make K2_SPECROWS=1 gate` add that firmware variant's build. Commit format: `type(scope): summary` plus Summary / Rationale / Key Changes sections
    ([agents/COMMITS.md](agents/COMMITS.md)).

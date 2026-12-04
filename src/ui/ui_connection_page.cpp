@@ -2092,15 +2092,8 @@ void build_no_pd_rows(Rows &R, const void *p) {
 void noop_build_rows(Rows &, const void *) {}
 
 // ---- 3-slice Overview (Charger / Cable / Sink on 208 x 238, y 2..239) ------------------------------------------------
-constexpr int16_t kSliceY[3] = {2, 81, 160};
-constexpr int16_t kSliceH[3] = {79, 79, 80};
-static_assert(kSliceY[2] + kSliceH[2] == kFooterY, "3-slice Overview tiles y 2..239");
 
-// A slice is a kit identity block with an overline tag and a second line (kit::Ident, kit::paint_identity).
-constexpr kit::IdentLayout slice_layout(int idx) {
-    return {kSliceY[idx], kSliceH[idx], idx > 0 ? kit::IdentLayout::RuleTop : kit::IdentLayout::GroundTop, false,
-            static_cast<int16_t>(idx == 0 ? kSliceY[0] : 0)};
-}
+// A slice is a kit identity block with an overline tag and a second line (kit::Ident, kit::paint_identity) at kit::kSlices.
 
 void put_mohm_chip(StrBuf<10> &out, int32_t mohm) {
     char t[16];
@@ -2597,7 +2590,7 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     if (!(i == 0 ? stack_charger(s, d, facts_) : i == 1 ? stack_cable(s, d, facts_) : stack_sink(s, d))) return false;
     if (i == 0 ? d.stale_charger : i == 1 ? d.stale_cable : d.stale_sink) s.make_stale();
     const auto k = static_cast<std::size_t>(i);
-    painted = kit::paint_stack(ctx_.content, s, false, slice_sig_[k], now_sig_[k], ctx_.budget, slice_layout(i));
+    painted = kit::paint_stack(ctx_.content, s, false, slice_sig_[k], now_sig_[k], ctx_.budget, kit::kSlices[i]);
     return true;
 }
 
@@ -2623,7 +2616,7 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
             sl.line2.clear();
         }
         if (i == 0 ? d.stale_charger : i == 1 ? d.stale_cable : d.stale_sink) sl.make_stale();
-        if (!paint_identity(ctx_.content, sl, false, slice_sig_[static_cast<std::size_t>(i)], ctx_.budget, slice_layout(i)))
+        if (!paint_identity(ctx_.content, sl, false, slice_sig_[static_cast<std::size_t>(i)], ctx_.budget, kit::kSlices[i]))
             return false;
     }
     g_conn_body_passes++;

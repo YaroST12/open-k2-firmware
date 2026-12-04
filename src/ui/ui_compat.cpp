@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
-// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and a missing-PD-list fallback.
+// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
 #include "k2/ui/ui_compat.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/round.hpp"
@@ -25,15 +26,7 @@ namespace {
 
 namespace rc = report_card;
 
-// Setup 3-slice geometry: identical to Link Overview (208 x 240 logical surface, y 2..239).
-constexpr int16_t kSliceY[3] = {2, 81, 160};
-constexpr int16_t kSliceH[3] = {79, 79, 80};
-static_assert(kSliceY[2] + kSliceH[2] == kFooterY, "3-slice Compat Setup tiles y 2..239");
-
-constexpr kit::IdentLayout slice_layout(int idx) {
-    return {kSliceY[idx], kSliceH[idx], idx > 0 ? kit::IdentLayout::RuleTop : kit::IdentLayout::GroundTop, false,
-            static_cast<int16_t>(idx == 0 ? kSliceY[0] : 0)};
-}
+// Setup: the Link Overview's three slices (kit::kSlices).
 
 // Result view geometry: 28 px verdict band (kit::draw_verdict) + 1 px rule + 2-row KvTable (29..73) + 1 px rule + PDO RowList (74..240).
 constexpr int16_t kBandH = 28;
@@ -50,22 +43,17 @@ static_assert(kResListY == 74, "Result PDO RowList starts at y=74 with 166 px he
 constexpr const char *kSlotTags[3] = {K2_P("SOURCE"), K2_P("CABLE"), "SINK"};
 constexpr const char *kEmptyHints[2] = {K2_P("Pick charger"), K2_P("Pick sink")};
 constexpr const char *kVerdictWords[] = {"FULL", K2_P("LIMITED"), K2_P("5V ONLY"), K2_P("MISMATCH"), K2_P("NO MATCH")};
+constexpr const char *kLimitWords[4] = {"Full", "Sink", K2_P("Charger"), K2_P("Cable")};   // by twin::Limiter
+static_assert(int(twin::Limiter::None) == 0 && int(twin::Limiter::Device) == 1 && int(twin::Limiter::Charger) == 2 &&
+              int(twin::Limiter::Cable) == 3, "kLimitWords follows twin::Limiter");
 constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved sinks")};
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
-// The focused offer's verdict in words (the marker says it as a shape; the values are in the row).
-constexpr const char *kRowNotes[] = {K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Not used by the sink"), K2_P("Cable blocks it above ")};
-constexpr const char *kNoCapsHead = K2_P("NO PD LIST");
-constexpr const char *kNoCapsMsg = K2_P("Re-test charger to save PD list");
-constexpr const char *kNoCapsSub = K2_P("BACK to pick another");
 
 static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kStackChipEnd - 14), "Setup slice tag fits");
 static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kStackRight - kit::kStackBadgeX), "Setup empty hint fits");
 static_assert(all_fit_p(kVerdictWords, kSmallAdvPx, 208 - 5 * int(kSmallAdvPx) - 8), "verdict word + \" 240W\" fits the band");
 static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "Picker empty row fits");
-static_assert(all_fit_p(kRowNotes, kLabelAdv, kit::kNoteMaxPx - 5 * int(kLabelAdv)), "a row note + \"3.25A\" fits the note box");
-static_assert(fits_px_p(kLabelAdv, kNoCapsMsg, 196), "NoCaps message fits on one font-12 line");
-static_assert(fits_px_p(kLabelAdv, kNoCapsSub, 196), "NoCaps sub-line fits on one font-12 line");
 
 void copy_str(char *dst, std::size_t cap, std::string_view src) {
     if (cap == 0) return;
@@ -75,12 +63,6 @@ void copy_str(char *dst, std::size_t cap, std::string_view src) {
     const std::size_t n = std::min(v.size(), cap - 1);
     if (n) std::memcpy(dst, v.data(), n);
     dst[n] = '\0';
-}
-
-void put_level(StrBufBase &b, uint32_t milli, char unit) {
-    char t[12];
-    const int n = home::fmt_level(t, milli);
-    b.put(std::string_view(t, static_cast<std::size_t>(n))).put_char(unit);
 }
 
 // The card's title as the Charger results list shows it (an unnamed card: vendor + power + N<no>).
@@ -93,11 +75,11 @@ void format_card_name(const rc::Card &c, char *out, std::size_t cap) {
 // An offer's kind word (offers::stack_kind) and value: "PD 20V 5A", "PPS 3.3-21V 5A", "AVS 15-28V 140W".
 void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
     b.put(kit::kind_word(static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1))).put_char(' ');
-    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) put_level(b, p.min_mv, '-');
-    put_level(b, p.max_mv, 'V');
+    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) home::put_level(b, p.min_mv, '-');
+    home::put_level(b, p.max_mv, 'V');
     b.put_char(' ');
     if (p.type == pd::PdoType::Avs && p.max_mw > 0) b.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
-    else put_level(b, p.max_ma, 'A');
+    else home::put_level(b, p.max_ma, 'A');
 }
 
 // The card's PD list: 1 = the saved one (with its PDP), 2 = the live one when the card is the charger on the port, 0 = none.
@@ -120,6 +102,48 @@ uint16_t cable_watts(uint16_t mv, uint16_t ma) {
     return static_cast<uint16_t>(round::mv_ma_to_w(mv, ma));
 }
 
+// What a saved item of picker slot `slot` (0 cards, 1 cables, 2 twins) carries for the page: its watts (card PDP, cable rating, the
+// twin's want) and a cable's rating.
+struct ItemMeta {
+    uint16_t w = 0, mv = 0, ma = 0;
+};
+
+// One saved item: its name (the fallback words when unnamed or unread) and meta; false when the record could not be read.
+[[gnu::noinline]] bool read_item(uint8_t slot, uint16_t id, char *name, std::size_t cap, ItemMeta &m) {
+    m = ItemMeta{};
+    if (slot == 0) {
+        rc::Card c{};
+        if (rc::hw::get(id, c)) {
+            format_card_name(c, name, cap);
+            m.w = c.id.pdp_w;
+            return true;
+        }
+        StrBuf<12> nb;
+        nb.put(K2_P("Card N")).put_u32(id);
+        copy_str(name, cap, nb.view());
+        return false;
+    }
+    if (slot == 1) {
+        emlib::Entry ent{};
+        const bool ok = storage::lib_get(id, ent);
+        copy_str(name, cap, ok && ent.name[0] ? ent.name.data() : kSavedCable);
+        if (ok) {
+            const compat::CableSpec sp = compat::cable_from_record(ent.rec);
+            m.mv = sp.max_mv;
+            m.ma = sp.max_ma;
+            m.w = cable_watts(sp.max_mv, sp.max_ma);
+        }
+        return ok;
+    }
+    twin::Twin t{};
+    const bool ok = storage::twin_get(static_cast<uint8_t>(id), t);
+    copy_str(name, cap, ok && t.name[0] ? t.name.data() : kSavedSink);
+    if (ok) {
+        m.w = static_cast<uint16_t>(std::min<uint32_t>(round::mw_to_w(twin::want_mw(t)), 0xFFFFu));
+    }
+    return ok;
+}
+
 }  // namespace
 
 void CompatPage::enter() {
@@ -138,12 +162,7 @@ void CompatPage::enter() {
     load_source_meta();
     load_cable_meta();
     load_sink_meta();
-    if (all_filled()) {
-        evaluate_and_show();
-    } else {
-        view_ = View::Setup;
-        slot_ = first_empty_slot();
-    }
+    show_filled();
 }
 
 void CompatPage::leave() {
@@ -187,24 +206,22 @@ void CompatPage::invalidate() {
 [[gnu::noinline]] void CompatPage::load_source_meta() {
     src_name_[0] = '\0';
     src_w_ = 0;
-    src_pdos_ = 0;
     src_has_caps_ = false;
     if (src_no_ == 0) return;
 
-    rc::Card c{};
-    if (!rc::hw::get(src_no_, c)) {
+    ItemMeta m;
+    if (!read_item(0, src_no_, src_name_, sizeof(src_name_), m)) {
         src_no_ = 0;
+        src_name_[0] = '\0';
         return;
     }
-    format_card_name(c, src_name_, sizeof(src_name_));
-    src_w_ = c.id.pdp_w;
+    src_w_ = m.w;
 
     pd::SourceCaps caps{};
     uint16_t pdp_w = 0;
     const int got = source_caps(src_no_, caps, pdp_w);
     if (got == 0) return;
     src_has_caps_ = true;
-    src_pdos_ = caps.num_pdos;
     if (got == 2) pdp_w = 0;   // the live list has no stored PDP
     src_w_ = static_cast<uint16_t>(std::max<uint32_t>(rdintent::best_power_w(caps), std::max<uint16_t>(pdp_w, src_w_)));
 }
@@ -212,12 +229,10 @@ void CompatPage::invalidate() {
 [[gnu::noinline]] void CompatPage::load_cable_meta() {
     cab_name_[0] = '\0';
     if (cab_seq_ != 0) {
-        emlib::Entry ent{};
-        if (storage::lib_get(cab_seq_, ent)) {
-            const compat::CableSpec sp = compat::cable_from_record(ent.rec);
-            cab_mv_ = sp.max_mv;
-            cab_ma_ = sp.max_ma;
-            copy_str(cab_name_, sizeof(cab_name_), ent.name[0] ? ent.name.data() : kSavedCable);
+        ItemMeta m;
+        if (read_item(1, cab_seq_, cab_name_, sizeof(cab_name_), m)) {
+            cab_mv_ = m.mv;
+            cab_ma_ = m.ma;
             return;
         }
         cab_seq_ = 0;
@@ -231,18 +246,15 @@ void CompatPage::invalidate() {
 [[gnu::noinline]] void CompatPage::load_sink_meta() {
     sink_name_[0] = '\0';
     sink_w_ = 0;
-    sink_pdos_ = 0;
     if (sink_seq_ == 0) return;
 
-    twin::Twin t{};
-    if (!storage::twin_get(sink_seq_, t)) {
+    ItemMeta m;
+    if (!read_item(2, sink_seq_, sink_name_, sizeof(sink_name_), m)) {
         sink_seq_ = 0;
+        sink_name_[0] = '\0';
         return;
     }
-    copy_str(sink_name_, sizeof(sink_name_), t.name[0] ? t.name.data() : kSavedSink);
-    sink_pdos_ = t.num_pdos;
-    const uint32_t mw = twin::want_mw(t);
-    sink_w_ = static_cast<uint16_t>(round::mw_to_w(mw));
+    sink_w_ = m.w;
 }
 
 // The saved ids of the open picker, in list order (cards, saved cables, twins): one listing, no record read.
@@ -289,64 +301,40 @@ void CompatPage::invalidate() {
         PickRow &pr = u_.pick.rows[r % kPickSlots];
         if (pr.row == r || unsigned(r - base) >= n) continue;
         const uint16_t id = ids[r - base];
-        uint32_t w = 0;
-        if (pick_slot_ == 0) {
-            if (scratch::held()) continue;
-            rc::Card c{};
-            if (rc::hw::get(id, c)) {
-                format_card_name(c, pr.name, sizeof(pr.name));
-                w = c.id.pdp_w;
-            } else {
-                StrBuf<12> nb;
-                nb.put(K2_P("Card N")).put_u32(id);
-                copy_str(pr.name, sizeof(pr.name), nb.view());
-            }
-            pr.on = id == src_no_;
-        } else if (pick_slot_ == 1) {
-            emlib::Entry ent{};
-            const char *name = kSavedCable;
-            if (storage::lib_get(id, ent)) {
-                const compat::CableSpec sp = compat::cable_from_record(ent.rec);
-                if (ent.name[0]) name = ent.name.data();
-                w = cable_watts(sp.max_mv, sp.max_ma);
-            }
-            copy_str(pr.name, sizeof(pr.name), name);
-            pr.on = id == cab_seq_;
-        } else {
-            twin::Twin t{};
-            const bool have = storage::twin_get(static_cast<uint8_t>(id), t);
-            copy_str(pr.name, sizeof(pr.name), have && t.name[0] ? t.name.data() : kSavedSink);
-            if (have) w = round::mw_to_w(twin::want_mw(t));
-            pr.on = id == sink_seq_;
-        }
-        pr.w = static_cast<uint16_t>(std::min<uint32_t>(w, 0xFFFFu));
+        if (pick_slot_ == 0 && scratch::held()) continue;
+        ItemMeta m;
+        read_item(pick_slot_, id, pr.name, sizeof(pr.name), m);
+        pr.on = id == (pick_slot_ == 0 ? src_no_ : pick_slot_ == 1 ? cab_seq_ : sink_seq_);
+        pr.w = m.w;
         pr.row = static_cast<uint8_t>(r);
     }
 }
 
 [[gnu::noinline]] void CompatPage::select_picked(std::uint8_t idx) {
-    if (pick_slot_ == 0) {
-        uint16_t ids[kMaxPickIds];
-        if (idx >= list_saved(ids)) { view_ = View::Setup; return; }
-        src_no_ = ids[idx];
-        load_source_meta();
-    } else if (pick_slot_ == 1) {
-        if (idx < 3) {
-            cab_seq_ = 0;
-            cab_builtin_ = idx;
-        } else {
-            uint16_t ids[kMaxPickIds];
-            const unsigned si = idx - 3u;
-            if (si < list_saved(ids)) cab_seq_ = ids[si];
-        }
-        load_cable_meta();
+    const unsigned base = pick_slot_ == 1 ? 3u : 0u;   // the cable list opens with the three built-ins
+    if (idx < base) {
+        cab_seq_ = 0;
+        cab_builtin_ = idx;
     } else {
         uint16_t ids[kMaxPickIds];
-        if (idx >= list_saved(ids)) { view_ = View::Setup; return; }
-        sink_seq_ = static_cast<uint8_t>(ids[idx]);
-        load_sink_meta();
+        const unsigned si = idx - base;
+        if (si < list_saved(ids)) {
+            if (pick_slot_ == 0) src_no_ = ids[si];
+            else if (pick_slot_ == 1) cab_seq_ = ids[si];
+            else sink_seq_ = static_cast<uint8_t>(ids[si]);
+        } else if (pick_slot_ != 1) {   // the saved list shrank under the picker
+            view_ = View::Setup;
+            return;
+        }
     }
+    if (pick_slot_ == 0) load_source_meta();
+    else if (pick_slot_ == 1) load_cable_meta();
+    else load_sink_meta();
+    show_filled();
+}
 
+// The Result when both lists are in, else Setup on the first empty slot.
+void CompatPage::show_filled() {
     if (all_filled()) {
         evaluate_and_show();
     } else {
@@ -360,9 +348,9 @@ void CompatPage::invalidate() {
     uint16_t pdp_w = 0;
     const int got = source_caps(src_no_, caps, pdp_w);
     if (got == 2) pdp_w = src_w_;
-    if (got == 0) {
-        view_ = View::NoCaps;
-        head_elem_.invalidate();
+    if (got == 0) {   // no saved PD list: Setup on SOURCE, whose slice says so (NO PD, "No saved PD list")
+        view_ = View::Setup;
+        slot_ = 0;
         return;
     }
 
@@ -375,8 +363,8 @@ void CompatPage::invalidate() {
         return;
     }
 
-    u_.res = ResData{};
-    u_.res.res = compat::evaluate(sink, caps, pdp_w, cab_mv_, cab_ma_);
+    ResData &rd = *new (&u_.res) ResData;   // the Result view's half of the union, built in place
+    compat::evaluate_into(rd.res, sink, caps, pdp_w, cab_mv_, cab_ma_);
     res_sel_ = 0;
     // Focus the picked PDO by default if one was chosen.
     for (uint8_t i = 0; i < u_.res.res.n_rows; ++i) {
@@ -390,12 +378,19 @@ void CompatPage::invalidate() {
     ctx_.rows.invalidate();
 }
 
+namespace {
+// A list cursor moved by -/+ inside 0..n-1 (unchanged when n = 0).
+[[gnu::noinline]] void step(uint8_t &sel, Button b, int n) {
+    if (n > 0) sel = static_cast<uint8_t>(std::clamp<int>(sel + (b == Button::Plus ? 1 : -1), 0, n - 1));
+}
+}  // namespace
+
 bool CompatPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
     switch (view_) {
     case View::Setup:
         if (e.button == Button::Minus || e.button == Button::Plus) {
-            slot_ = static_cast<uint8_t>(std::clamp<int>(slot_ + (e.button == Button::Plus ? 1 : -1), 0, 2));
+            step(slot_, e.button, 3);
             return true;
         }
         if (e.button == Button::Ok) {
@@ -410,7 +405,7 @@ bool CompatPage::on_event(Event e) {
         }
         const int n = pick_n_;
         if (e.button == Button::Minus || e.button == Button::Plus) {
-            if (n > 0) pick_sel_ = static_cast<uint8_t>(std::clamp<int>(pick_sel_ + (e.button == Button::Plus ? 1 : -1), 0, n - 1));
+            step(pick_sel_, e.button, n);
             return true;
         }
         if (e.button == Button::Ok) {
@@ -426,14 +421,7 @@ bool CompatPage::on_event(Event e) {
             return true;
         }
         if (e.button == Button::Minus || e.button == Button::Plus) {
-            const int n = u_.res.res.n_rows;
-            if (n > 0) res_sel_ = static_cast<uint8_t>(std::clamp<int>(res_sel_ + (e.button == Button::Plus ? 1 : -1), 0, n - 1));
-            return true;
-        }
-        return true;
-    case View::NoCaps:
-        if (e.button == Button::Back || e.button == Button::Ok) {
-            view_ = View::Setup;
+            step(res_sel_, e.button, u_.res.res.n_rows);
             return true;
         }
         return true;
@@ -454,10 +442,6 @@ Strip CompatPage::labels() const {
         break;
     case View::Result:
         l = list_strip(l, res_sel_, u_.res.res.n_rows);
-        l[Button::Ok] = sl::None;
-        break;
-    case View::NoCaps:
-        l[Button::Minus] = l[Button::Plus] = sl::None;
         l[Button::Ok] = sl::None;
         break;
     }
@@ -488,132 +472,97 @@ void CompatPage::update(std::uint32_t now_ms) {
     const uint32_t vsig = static_cast<uint32_t>(view_) + 1u;
     const bool switched = vsig != view_sig_;
     if (switched) {
-        view_sig_ = vsig;
         if (view_ != View::Setup) pg::clear_body(c, 0);
-        for (uint32_t &s : slice_sig_) s = 0;
-        for (uint32_t &s : now_sig_) s = 0;
-        head_elem_.invalidate();
-        if (view_ == View::Pick) {
-            ctx_.rows.init(c, kit::kBodyY, &CompatPage::pick_row_fn, this);
-        } else if (view_ == View::Result) {
-            ctx_.rows.init(c, kResListY, &CompatPage::res_row_fn, this);
-        }
+        draw_static();   // the caches and the view's RowList
+        view_sig_ = vsig;
     }
 
     switch (view_) {
     case View::Setup:
         paint_setup(switched);
         break;
-    case View::Pick: {
-        const int n = pick_n_ > 0 ? pick_n_ : 1;
-        ctx_.rows.set_count(n);
-        ctx_.rows.select(pick_n_ > 0 ? pick_sel_ : 0);
-        if (pick_n_ > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, pick_sel_, kPickSlots, pick_n_));
+    case View::Pick:
+    case View::Result: {
+        const bool pick = view_ == View::Pick;
+        if (!pick) {
+            paint_result_head(switched);
+            if (ctx_.budget && ctx_.budget->more) return;
+        }
+        const int n = pick ? pick_n_ : u_.res.res.n_rows;   // an empty list shows its one placeholder row
+        const uint8_t sel = pick ? pick_sel_ : res_sel_;
+        ctx_.rows.set_count(n > 0 ? n : 1);
+        ctx_.rows.select(n > 0 ? sel : 0);
+        if (pick && n > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, sel, kPickSlots, n));
         ctx_.rows.draw(now_ms, ctx_.budget);
         break;
     }
-    case View::Result:
-        paint_result_head(switched);
-        if (ctx_.budget && ctx_.budget->more) return;
-        ctx_.rows.set_count(u_.res.res.n_rows > 0 ? u_.res.res.n_rows : 1);
-        ctx_.rows.select(u_.res.res.n_rows > 0 ? res_sel_ : 0);
-        ctx_.rows.draw(now_ms, ctx_.budget);
-        break;
-    case View::NoCaps:
-        paint_no_caps(switched);
-        break;
     }
 }
 
-[[gnu::noinline]] void CompatPage::paint_setup(bool full) {
-    const Surface &c = ctx_.content;
+namespace {
+
+// A Setup slice row: its text and tail ink (the slices add at most two rows, under kit::kStackRows).
+[[gnu::noinline]] StrBufBase &stack_row(kit::Stack &s, kit::StackRow::Tail tail) {
+    static_assert(kit::kStackRows >= 2, "a Setup slice adds two rows");
+    kit::StackRow &r = *s.add_row();
+    r.tail = tail;
+    return r.v;
+}
+
+// A saved item's name on its slice row, fitted (external data).
+void name_row(kit::Stack &s, const char *name) {
     char fb[kFitBuf];
+    stack_row(s, kit::StackRow::Ink).put(fit_data(kLabelFont, name, 16 * kLabelAdv, fb));
+}
 
-    // Slice 0: SOURCE
-    {
-        kit::Stack s;
-        s.tag = kSlotTags[0];
-        s.focused = (slot_ == 0);
-        if (src_no_ == 0) {
-            s.hero.put("none");
-            s.hero_faint = true;
-            if (auto *r = s.add_row()) {
-                r->v.put(kEmptyHints[0]);
-                r->tail = kit::StackRow::Dim;
-            }
-        } else {
-            if (src_w_ > 0) s.hero.put_u32(src_w_).put_char('W');
-            else s.hero.put("PD");
-            s.foot.put("N").put_u32(src_no_);
-            if (!src_has_caps_) {
-                s.add(K2_P("NO PD"), kit::Ident::Warn);
-                if (auto *r = s.add_row()) {
-                    r->v.put(K2_P("No saved PD list"));
-                    r->tail = kit::StackRow::Warn;
-                }
-            } else {
-                if (auto *r = s.add_row()) {
-                    r->v.put(fit_data(kLabelFont, src_name_, 16 * kLabelAdv, fb));
-                    r->tail = kit::StackRow::Ink;
-                }
-                if (auto *r = s.add_row()) {
-                    r->v.put_u32(src_pdos_).put(K2_P(" PD offers"));
-                    r->tail = kit::StackRow::Dim;
-                }
-            }
-        }
-        if (!kit::paint_stack(c, s, full, slice_sig_[0], now_sig_[0], ctx_.budget, slice_layout(0))) return;
-    }
+}  // namespace
 
-    // Slice 1: CABLE
-    {
-        kit::Stack s;
-        s.tag = kSlotTags[1];
-        s.focused = (slot_ == 1);
+[[gnu::noinline]] void CompatPage::fill_slice(int i, kit::Stack &s) const {
+    s.tag = kSlotTags[i];
+    s.focused = slot_ == i;
+    if (i == 1) {   // CABLE: always filled (a built-in by default)
+        const char *volts = cab_mv_ > 20000 ? K2_P("50V EPR") : "20V";
         s.hero.put_u32(cab_ma_ / 1000u).put_char('A');
-        s.foot.put(cab_mv_ > 20000 ? K2_P("50V EPR") : "20V");
+        s.foot.put(volts);
         if (cab_seq_ != 0) s.add(K2_P("SAVED"), kit::Ident::Plain);
-        if (auto *r = s.add_row()) {
-            r->badge = cab_ma_ >= 5000 ? kit::StackRow::Amber : kit::StackRow::Grey;
-            r->key = cab_ma_ >= 5000 ? "5A" : "3A";
-            r->v.put(cab_mv_ > 20000 ? K2_P("50V EPR") : "20V");
-            r->cut = static_cast<uint8_t>(r->v.size());
-            r->w.put_u32(cable_watts(cab_mv_, cab_ma_)).put_char('W');
-        }
-        if (auto *r = s.add_row()) {
-            r->v.put(fit_data(kLabelFont, cab_name_, 16 * kLabelAdv, fb));
-            r->tail = kit::StackRow::Ink;
-        }
-        if (!kit::paint_stack(c, s, full, slice_sig_[1], now_sig_[1], ctx_.budget, slice_layout(1))) return;
+        kit::StackRow &r = *s.add_row();
+        r.badge = cab_ma_ >= 5000 ? kit::StackRow::Amber : kit::StackRow::Grey;
+        r.key = cab_ma_ >= 5000 ? "5A" : "3A";
+        r.v.put(volts);
+        r.cut = static_cast<uint8_t>(r.v.size());
+        r.w.put_u32(cable_watts(cab_mv_, cab_ma_)).put_char('W');
+        name_row(s, cab_name_);
+        return;
     }
+    const bool src = i == 0;
+    if ((src ? src_no_ : sink_seq_) == 0) {   // an empty slot
+        s.hero.put("none");
+        s.hero_faint = true;
+        stack_row(s, kit::StackRow::Dim).put(kEmptyHints[i / 2]);
+        return;
+    }
+    const uint16_t w = src ? src_w_ : sink_w_;
+    if (w > 0) s.hero.put_u32(w).put_char('W');
+    else s.hero.put(src ? "PD" : "5V");
+    if (!src) {   // SINK
+        s.foot.put(K2_P("saved"));
+        name_row(s, sink_name_);
+        return;
+    }
+    s.foot.put("N").put_u32(src_no_);
+    if (!src_has_caps_) {
+        s.add(K2_P("NO PD"), kit::Ident::Warn);
+        stack_row(s, kit::StackRow::Warn).put(K2_P("No saved PD list"));
+        return;
+    }
+    name_row(s, src_name_);
+}
 
-    // Slice 2: SINK
-    {
+[[gnu::noinline]] void CompatPage::paint_setup(bool full) {
+    for (int i = 0; i < 3; ++i) {
         kit::Stack s;
-        s.tag = kSlotTags[2];
-        s.focused = (slot_ == 2);
-        if (sink_seq_ == 0) {
-            s.hero.put("none");
-            s.hero_faint = true;
-            if (auto *r = s.add_row()) {
-                r->v.put(kEmptyHints[1]);
-                r->tail = kit::StackRow::Dim;
-            }
-        } else {
-            if (sink_w_ > 0) s.hero.put_u32(sink_w_).put_char('W');
-            else s.hero.put("5V");
-            s.foot.put(K2_P("saved"));
-            if (auto *r = s.add_row()) {
-                r->v.put(fit_data(kLabelFont, sink_name_, 16 * kLabelAdv, fb));
-                r->tail = kit::StackRow::Ink;
-            }
-            if (auto *r = s.add_row()) {
-                if (sink_pdos_ > 0) r->v.put_u32(sink_pdos_).put(K2_P(" sink PDOs"));
-                else r->v.put(K2_P("Sniffed request"));
-                r->tail = kit::StackRow::Dim;
-            }
-        }
-        kit::paint_stack(c, s, full, slice_sig_[2], now_sig_[2], ctx_.budget, slice_layout(2));
+        fill_slice(i, s);
+        if (!kit::paint_stack(ctx_.content, s, full, slice_sig_[i], now_sig_[i], ctx_.budget, kit::kSlices[i])) return;
     }
 }
 
@@ -641,46 +590,29 @@ void CompatPage::update(std::uint32_t now_ms) {
         gfx_fill(c, 0, kBandH, c.w, 1, kRule);
 
         // 2. Compact 2-row KvTable (Pick + Limit). Pick carries no watts: the band and the Limit row do.
-        StrBuf<24> pick_v;
+        StrBuf<24> kv;   // the Pick value, then the Limit value
         if (o.kind == twin::Kind::None) {
-            pick_v.put("none");
+            kv.put("none");
         } else {
-            pick_v.put(o.kind == twin::Kind::Pps ? "PPS " : o.mv > 20000 ? "EPR " : "PD ");
-            put_level(pick_v, o.mv, 'V');
-            pick_v.put_char(' ');
-            put_level(pick_v, o.ma, 'A');
+            kv.put(o.kind == twin::Kind::Pps ? "PPS " : o.mv > 20000 ? "EPR " : "PD ");
+            home::put_level(kv, o.mv, 'V');
+            kv.put_char(' ');
+            home::put_level(kv, o.ma, 'A');
         }
-        kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", pick_v.view(), o.kind == twin::Kind::None ? kDim : kText);
+        kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", kv.view(), o.kind == twin::Kind::None ? kDim : kText);
 
-        StrBuf<24> lim_v;
+        kv.clear();
         uint16_t lim_col = kText;   // colour only where something holds the sink back
         const uint32_t want_w = round::mw_to_w(o.want_mw);
         const uint32_t ref_w = (o.limiter == twin::Limiter::Cable || o.limiter == twin::Limiter::Charger) && want_w > 0
                                    ? want_w
                                    : res.src_max_w;
-        switch (o.limiter) {
-        case twin::Limiter::None:    lim_v.put("Full"); break;
-        case twin::Limiter::Device:  lim_v.put("Sink"); break;
-        case twin::Limiter::Cable:   lim_v.put(K2_P("Cable")); lim_col = kCaution; break;
-        case twin::Limiter::Charger: lim_v.put(K2_P("Charger")); lim_col = kError; break;
-        }
-        if (ref_w > 0) lim_v.put_char(' ').put_u32(got_w).put_char('/').put_u32(ref_w).put_char('W');
-        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), lim_v.view(), lim_col, true);
+        const int li = static_cast<int>(o.limiter);   // None, Device, Charger, Cable
+        kv.put(kLimitWords[li]);
+        if (li >= 2) lim_col = li == 2 ? kError : kCaution;
+        if (ref_w > 0) kv.put_char(' ').put_u32(got_w).put_char('/').put_u32(ref_w).put_char('W');
+        kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), kv.view(), lim_col, true);
         gfx_fill(c, 0, kResRuleY, c.w, 1, kRule);
-    });
-}
-
-[[gnu::noinline]] void CompatPage::paint_no_caps(bool full) {
-    const Surface &c = ctx_.content;
-    const uint32_t sg = pg::mix_str(mix_u32(src_no_, 0x5Au), src_name_) | 1u;
-    if (full) head_elem_.invalidate();
-    head_elem_.paint(sg, [&] {
-        kit::draw_alert_band(c, 0, false, kNoCapsHead);
-        const int16_t y0 = static_cast<int16_t>(kit::kAlertH + kit::kAlertStripeH + 12);
-        char fb[kFitBuf];
-        gfx_text(c, kSmall, 6, y0, fit_data(kSmall, src_name_[0] ? src_name_ : K2_P("Charger"), 196, fb), kText, kBg);
-        gfx_text(c, kLabelFont, 6, static_cast<int16_t>(y0 + 26), kNoCapsMsg, kCaution, kBg);
-        gfx_text(c, kLabelFont, 6, static_cast<int16_t>(y0 + 46), kNoCapsSub, kDim, kBg);
     });
 }
 
@@ -714,11 +646,10 @@ void CompatPage::pick_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out)
     out.tail = pk.tail;
 }
 
-void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpec &out) {
-    auto &self = *static_cast<CompatPage *>(self_ptr);
-    auto &rd = self.u_.res;
-    rd.text[0] = '\0';
-    rd.note[0] = '\0';
+// No note: the marker carries the verdict (user, 2026-12-04).
+void CompatPage::res_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out) {
+    auto &rd = static_cast<CompatPage *>(self_ptr)->u_.res;
+    rd.text.clear();
 
     if (rd.res.n_rows == 0 || index < 0 || index >= rd.res.n_rows) {
         out.text = K2_PSV("No PD offers");
@@ -727,44 +658,14 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
     }
 
     const compat::PdoRow &row = rd.res.rows[index];
-    const pd::Pdo p = pd::decode_pdo(row.raw);
-    StrBuf<24> tb;
-    format_pdo_text(p, tb);
-    copy_str(rd.text, sizeof(rd.text), tb.view());
+    format_pdo_text(pd::decode_pdo(row.raw), rd.text);
 
+    // The marker by compat::PdoVerdict (Unused, Pick, Ok, CableCaps); an unused offer reads dim.
+    static constexpr kit::Verdict kMarks[] = {kit::Verdict::None, kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Partial};
     out.marker = kit::Marker::Verdict;
-    out.text = rd.text;
-    switch (row.verdict) {
-    case compat::PdoVerdict::Pick:
-        out.state = static_cast<uint8_t>(kit::Verdict::Pass);
-        break;
-    case compat::PdoVerdict::Ok:
-        out.state = static_cast<uint8_t>(kit::Verdict::Noted);
-        break;
-    case compat::PdoVerdict::CableCaps:
-        out.state = static_cast<uint8_t>(kit::Verdict::Partial);
-        break;
-    case compat::PdoVerdict::Unused:
-        out.state = static_cast<uint8_t>(kit::Verdict::None);
-        out.text_color = kDim;
-        break;
-    }
-
-    if (focused) {
-        StrBuf<32> nb;
-        nb.put(kRowNotes[static_cast<int>(row.verdict)]);
-        if (row.verdict == compat::PdoVerdict::CableCaps) {
-            if (row.got_mv == 0) {   // the cable's voltage keeps the offer out
-                nb.clear();
-                nb.put(kRowNotes[4]);
-                put_level(nb, self.cab_mv_, 'V');
-            } else {
-                put_level(nb, row.cap_ma ? row.cap_ma : self.cab_ma_, 'A');
-            }
-        }
-        copy_str(rd.note, sizeof(rd.note), nb.view());
-        out.note = rd.note;
-    }
+    out.text = rd.text.view();
+    out.state = static_cast<uint8_t>(kMarks[static_cast<int>(row.verdict)]);
+    if (row.verdict == compat::PdoVerdict::Unused) out.text_color = kDim;
 }
 
 }  // namespace k2
