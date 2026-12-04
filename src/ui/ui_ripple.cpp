@@ -87,22 +87,12 @@ void RipplePage::draw_static() {
     if (settings_open_) {
         const Surface &S = ctx_.content;
         if (!ctx_.blank) gfx_fill(S, 0, kit::kBelowBar, S.w, static_cast<int16_t>(S.h - kit::kBelowBar), kBg);
-        ctx_.rows.init(S, kit::kBodyY, &RipplePage::build_row, this);
-        ctx_.rows.set_count(kSettingRows);
-        ctx_.rows.select(settings_sel_);
-        ctx_.rows.invalidate();
+        settings_rows();
     } else {
         ContentViewport::Pause unscaled;
         const Surface &S = ctx_.screen;
-        screen_w_ = S.w;
-        screen_h_ = S.h;
         if (!ctx_.blank) gfx_fill(S, 0, 0, S.w, S.h, kBg);
-        init_fields(S);
-        frame_ok_ = false;
-        chip_sig_ = 0;
-        for (ripple::ColSpan &c : shown_) c = {kNoCol, kNoCol};
-        plot_col_ = 0;
-        plot_dirty_ = true;
+        reset_scope(S);
     }
     foot_elem_.invalidate();
 }
@@ -114,10 +104,32 @@ void RipplePage::invalidate() {
     frame_ok_ = false;
     chip_sig_ = 0;
     foot_elem_.invalidate();
+    forget_plot();
+    if (settings_open_) ctx_.rows.invalidate();
+}
+
+// Every plot column repaints from the left on the next pass.
+void RipplePage::forget_plot() {
     for (ripple::ColSpan &c : shown_) c = {kNoCol, kNoCol};
     plot_col_ = 0;
     plot_dirty_ = true;
-    if (settings_open_) ctx_.rows.invalidate();
+}
+
+// The scope view laid out for screen `S` with every paint cache dropped (the caller grounds the screen).
+void RipplePage::reset_scope(const Surface &S) {
+    screen_w_ = S.w;
+    screen_h_ = S.h;
+    init_fields(S);
+    frame_ok_ = false;
+    chip_sig_ = 0;
+    forget_plot();
+}
+
+void RipplePage::settings_rows() {
+    ctx_.rows.init(ctx_.content, kit::kBodyY, &RipplePage::build_row, this);
+    ctx_.rows.set_count(kSettingRows);
+    ctx_.rows.select(settings_sel_);
+    ctx_.rows.invalidate();
 }
 
 RipplePage::~RipplePage() {
@@ -142,11 +154,7 @@ void RipplePage::enter_settings() {
         const Surface &S = ctx_.screen;
         gfx_fill(S, 0, 0, S.w, S.h, kBg);
     }
-    const Surface &S = ctx_.content;
-    ctx_.rows.init(S, kit::kBodyY, &RipplePage::build_row, this);
-    ctx_.rows.set_count(kSettingRows);
-    ctx_.rows.select(settings_sel_);
-    ctx_.rows.invalidate();
+    settings_rows();
     foot_elem_.invalidate();
 }
 
@@ -155,19 +163,12 @@ void RipplePage::exit_settings() {
     settings_open_ = false;
     ContentViewport::Pause unscaled;
     const Surface &S = ctx_.screen;
-    screen_w_ = S.w;
-    screen_h_ = S.h;
     gfx_fill(S, 0, 0, S.w, S.h, kBg);
-    init_fields(S);
+    reset_scope(S);
     vpp_f_.invalidate();
     freq_f_.invalidate();
     vrms_f_.invalidate();
-    frame_ok_ = false;
-    chip_sig_ = 0;
     foot_elem_.invalidate();
-    for (ripple::ColSpan &c : shown_) c = {kNoCol, kNoCol};
-    plot_col_ = 0;
-    plot_dirty_ = true;
 }
 
 void RipplePage::take_sample(uint32_t now_ms) {
@@ -404,9 +405,7 @@ bool RipplePage::on_event(Event e) {
         cfg.hold = !cfg.hold;
         chip_sig_ = 0;
         foot_elem_.invalidate();
-        for (ripple::ColSpan &c : shown_) c = {kNoCol, kNoCol};
-        plot_col_ = 0;
-        plot_dirty_ = true;
+        forget_plot();
         if (!cfg.hold) cap_due_ = true;
         return true;
     }

@@ -37,6 +37,9 @@ private:
     static void build_row(void *ctx, int index, bool focused, kit::RowSpec &out);
 
     void init_fields(const Surface &S);
+    void forget_plot();
+    void reset_scope(const Surface &S);
+    void settings_rows();
     void take_sample(uint32_t now_ms);
     void enter_settings();
     void exit_settings();
