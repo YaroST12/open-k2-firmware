@@ -1782,11 +1782,9 @@ int order_of(const uint8_t *order, int n, uint8_t v) {
 
 constexpr const char *kRotNames[5] = {"Auto", K2_P("Fixed 0"), K2_P("Fixed 90"), K2_P("Fixed 180"), K2_P("Fixed 270")};
 
-void store_prefs(void (*set)(uiprefs::Prefs &, uint8_t), uint8_t v) {
-    uiprefs::Prefs p = uiprefs::stored();
-    const uiprefs::Prefs before = p;
-    set(p, v);
-    if (p != before) uiprefs::set(p);
+// One flash write per close, and none when the value came back to the stored one.
+void store_prefs(const uiprefs::Prefs &p) {
+    if (p != uiprefs::stored()) uiprefs::set(p);
 }
 }  // namespace
 
@@ -2182,12 +2180,15 @@ void SettingsPage::commit() {
     case K2Row::Autorotate:
         if (rot_pick_ >= 0) ctx_.ui->configure_rotation(rot_pick_ == 0, rot_pick_ == 0 ? 0 : static_cast<uint8_t>(rot_pick_ - 1));
         break;
-    case K2Row::Smoothing:
-        store_prefs([](uiprefs::Prefs &p, uint8_t v) { p.smoothing = smoothing::preset_from_index(v); },
-                    static_cast<uint8_t>(power::smoothing_preset()));
+    case K2Row::Smoothing: case K2Row::TestLevel: case K2Row::SweepDepth: {
+        uiprefs::Prefs p = uiprefs::stored();
+        const auto row = static_cast<K2Row>(sel_);
+        if (row == K2Row::Smoothing) p.smoothing = smoothing::preset_from_index(static_cast<uint8_t>(power::smoothing_preset()));
+        else if (row == K2Row::TestLevel) p.ct_level = ct_level_;
+        else p.sweep_depth = sweep_depth_;
+        store_prefs(p);
         break;
-    case K2Row::TestLevel: store_prefs([](uiprefs::Prefs &p, uint8_t v) { p.ct_level = v; }, ct_level_); break;
-    case K2Row::SweepDepth: store_prefs([](uiprefs::Prefs &p, uint8_t v) { p.sweep_depth = v; }, sweep_depth_); break;
+    }
     case K2Row::LongBack: ctx_.ui->set_long_back(ctx_.keep.long_back); break;
     case K2Row::Box1: case K2Row::Box2: case K2Row::Box3: ctx_.ui->set_home_boxes(ctx_.keep.home_boxes); break;
     default: break;
