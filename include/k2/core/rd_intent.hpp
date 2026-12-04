@@ -48,7 +48,7 @@ struct Intent {
     IntentKind kind = IntentKind::None;
     std::uint8_t pin = 0;            // 1 = Rd on CC1, 2 = Rd on CC2 (SWITCHES0 bit0 / bit1), never both
     ctcable::Choice cable{};         // Reattach only: the identity armed before the Rd edge (Off = keep Rd only)
-    constexpr bool operator==(const Intent&) const = default;
+    [[gnu::noinline]] constexpr bool operator==(const Intent&) const = default;
 };
 
 inline constexpr const char* kPath = "/rd.rec"; // k2-plain: fs path

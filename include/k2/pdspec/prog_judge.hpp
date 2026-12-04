@@ -31,7 +31,7 @@ constexpr bool large_step(bool avs, std::int32_t step_mv) {
     return step_mv > std::int32_t(avs ? pd::spec::kAvsSmallStepMv : pd::spec::kPpsSmallStepMv);
 }
 // tPpsSrcTransSmall / Large, tAvsSrcTransSmall / Large, ms; epr: an EPR AVS APDO (its large step has the EPR limit).
-constexpr std::int32_t step_limit_ms(bool avs, bool large, bool epr = false) {
+[[gnu::noinline]] constexpr std::int32_t step_limit_ms(bool avs, bool large, bool epr = false) {
     return std::int32_t(avs ? (large ? (epr ? pd::spec::kAvsLargeStepEprMs : pd::spec::kAvsLargeStepMs) : pd::spec::kAvsSmallStepMs)
                             : (large ? pd::spec::kPpsLargeStepMs : pd::spec::kPpsSmallStepMs));
 }

@@ -46,7 +46,7 @@ struct Addr {
 // Where `len` bytes at linear offset `off` land. False = refused before the bus is touched: unknown `abytes` (1 or 2), sel
 // above 7, len 0 or above kMaxChunk, the read leaves the array, or (one-byte) it crosses a 256-byte block or the device address
 // would leave 0x50..0x57.
-constexpr bool locate(std::uint8_t abytes, std::uint8_t sel, std::uint16_t off, std::size_t len, Addr &out) {
+[[gnu::noinline]] constexpr bool locate(std::uint8_t abytes, std::uint8_t sel, std::uint16_t off, std::size_t len, Addr &out) {
     if (sel >= kSlots || len == 0 || len > kMaxChunk) return false;
     if (abytes == 1) {
         if (std::uint32_t(off) + len > kSpan1 || (off & 0xFF) + len > 256) return false;

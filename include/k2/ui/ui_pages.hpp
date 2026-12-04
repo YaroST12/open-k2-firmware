@@ -279,8 +279,8 @@ class PageBase : public PageIf {
 public:
     kit::OppRailSpec opp_rail() const override;
 protected:
-    PageBase(UiContext &c, Page id, rail::Title title);
-    PageBase(UiContext &c, Page id, rail::Title title, Icon icon);
+    [[gnu::noinline]] PageBase(UiContext &c, Page id, rail::Title title);
+    [[gnu::noinline]] PageBase(UiContext &c, Page id, rail::Title title, Icon icon);
     bool is_menu() const { return id_ == Page::Count; }
     // Option B (Pure 2-Side-Bar): title, pager dots and telemetry live on the Opposite Telemetry Rail; the legacy TopBar
     // helpers are no-ops.

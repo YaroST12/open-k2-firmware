@@ -131,7 +131,7 @@ constexpr const char* describe(Setting s) {
 }
 
 // The same USB mode, the derived shell flag aside (this boot's setting carries it, the stored one never does).
-constexpr bool same_mode(Setting a, Setting b) {
+[[gnu::noinline]] constexpr bool same_mode(Setting a, Setting b) {
     return a.hid == b.hid && a.drive == b.drive && a.net == b.net && a.webusb == b.webusb;
 }
 

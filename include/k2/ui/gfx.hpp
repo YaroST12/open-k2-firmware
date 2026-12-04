@@ -95,7 +95,7 @@ public:
     static_assert(MaxChars <= kMaxChars);
     static constexpr int kFieldChars = MaxChars;
 
-    void init(const Surface &s, const Font &f, int16_t x, int16_t y, uint8_t chars, Align a,
+    [[gnu::noinline]] void init(const Surface &s, const Font &f, int16_t x, int16_t y, uint8_t chars, Align a,
               uint16_t fg, uint16_t bg) {
         init_base(s, f, x, y, chars, MaxChars, a, fg, bg);
     }

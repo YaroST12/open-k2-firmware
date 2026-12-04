@@ -24,7 +24,7 @@ inline constexpr std::array<const char*, 5> kDimNames{K2_P("Never"), "30 s", "60
 inline constexpr std::array<const char*, 5> kOffNames{K2_P("Never"), K2_P("2 min"), K2_P("5 min"), K2_P("10 min"), K2_P("30 min")};
 
 // One 10 % step up (dir > 0) or down, from any level; stays in 10..100.
-constexpr std::uint8_t step_brightness(std::uint8_t cur, int dir) {
+[[gnu::noinline]] constexpr std::uint8_t step_brightness(std::uint8_t cur, int dir) {
     int v = cur;
     v = dir > 0 ? (v / kStepPct + 1) * kStepPct : ((v + kStepPct - 1) / kStepPct - 1) * kStepPct;
     return static_cast<std::uint8_t>(v < kMinPct ? kMinPct : v > kMaxPct ? kMaxPct : v);

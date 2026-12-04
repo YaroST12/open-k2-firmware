@@ -264,7 +264,7 @@ inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = n
     return o;
 }
 // The source reported at least revision code (major << 4 | minor, e.g. 0x33); false with no Revision heard.
-constexpr bool rev_at_least(const pd::Revision& r, std::uint8_t code) {
+[[gnu::noinline]] constexpr bool rev_at_least(const pd::Revision& r, std::uint8_t code) {
     return r.valid && (r.rev_major > (code >> 4) || (r.rev_major == (code >> 4) && r.rev_minor >= (code & 15)));
 }
 constexpr bool rev_32(const pd::Revision& r) { return rev_at_least(r, 0x32); }
