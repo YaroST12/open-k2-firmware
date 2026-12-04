@@ -65,11 +65,11 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
     flush_fifos();
     delay_ms(2);
     clear_irqs();
-    if (attached && g_hr_latched) return Try::Abort;
-    if (g_vconn_fault != pd::VconnFault::None) return Try::Abort;   // VCONN tripped (that read opened the switch): the read ends
+    if (attached && g_st.hr_latched) return Try::Abort;
+    if (g_st.vconn_fault != pd::VconnFault::None) return Try::Abort;   // VCONN tripped (that read opened the switch): the read ends
     std::array<std::uint8_t, 14> di = kDiFrames[attempt];
     di[6] = std::uint8_t(di[6] | ((id & 7u) << 1));   // header bits 11..9
-    const std::uint32_t acks0 = g_engine.cable_acks;
+    const std::uint32_t acks0 = g_st.engine.cable_acks;
     fifo_write_tx(std::uint16_t(di[5] | (di[6] << 8)), {di.data() + 7, 4}, di);
     wr(kControl0, kTxStart);
     bool tx_seen = false, acked = false;
@@ -79,13 +79,13 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
         std::uint8_t ia = 0;
         if ((!tx_seen || attached) && rd_ia(ia)) {
             if (ia & kIntHardRst) {
-                g_hr_latched = true;
+                g_st.hr_latched = true;
                 if (attached) return Try::Abort;
             }
             if (!tx_seen && (ia & (kIntTxSent | kIntRetryFail))) {
                 tx_seen = true;
                 acked = (ia & kIntTxSent) != 0;
-                if (acked && count && g_read_info.acks < 255) g_read_info.acks++;
+                if (acked && count && g_st.read_info.acks < 255) g_st.read_info.acks++;
                 K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): SOP' %s after %d ms\n", sw0, int(attempt),
                             var.spec_rev == 1 ? 2 : 3, int(var.svdm), acked ? K2_P("GoodCRC") : K2_P("RETRYFAIL (no GoodCRC)"), (t + 1) * 2);
             }
@@ -93,7 +93,7 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
         std::array<std::uint8_t, 3> pre;  // token, PD header
         std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
         const Rx rx = rx_take(pre, body);
-        if (g_vconn_fault != pd::VconnFault::None) return Try::Abort;
+        if (g_st.vconn_fault != pd::VconnFault::None) return Try::Abort;
         if (rx != Rx::Ok) continue;   // nothing, still arriving, or dropped
         const pd::Sop sop = sop_from_token(pre[0]);
         const std::uint16_t header = pre[1] | (pre[2] << 8);
@@ -101,8 +101,8 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
         pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
         K2LOG("[EMK] rx sop=%d type=%d num_do=%d\n", int(sop), int(header & 0x1F), int(num_do));
         if (sop == pd::Sop::Sop || num_do == 0) continue;  // our GoodCRC / the source: keep waiting
-        g_engine.on_message(sop, header, {body.data(), num_do * 4}, g_active_cc);
-        if (g_engine.cable.valid && g_engine.cable_acks != acks0) return Try::Answered;
+        g_st.engine.on_message(sop, header, {body.data(), num_do * 4}, g_st.active_cc);
+        if (g_st.engine.cable.valid && g_st.engine.cable_acks != acks0) return Try::Answered;
     }
     if (acked)
         K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): acked, no answer\n", sw0, int(attempt),
@@ -140,7 +140,7 @@ std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool
 }
 
 void log_found_cable() {
-    const pd::Emarker& e = g_engine.cable;
+    const pd::Emarker& e = g_st.engine.cable;
     K2LOG("[EMARK] E-Marker detected: VID=0x%04X (%s), PID=0x%04X\n", e.vid, e.vendor_str.c_str(), e.pid);
     K2LOG("[EMARK] Rating: %d.0A / %dV (%dW), Speed: %s\n", e.max_current_a, e.max_voltage_v,
                 e.max_power_w, e.speed_str);
@@ -150,7 +150,7 @@ void log_found_cable() {
 }
 
 bool sniff_emarker() {
-    if (g_engine.cable.valid) {
+    if (g_st.engine.cable.valid) {
         K2LOG("[EMARK] Source attached: cable data captured from the source's own SOP' exchange\n");
         log_found_cable();
         return true;
@@ -193,11 +193,11 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     wr(kControl0, kTxStart);
     bool sent = false, failed = false;
     const std::uint32_t t0 = systick::millis();
-    while (systick::millis() - t0 < timeout_ms && !failed && !rep.got && g_vconn_fault == pd::VconnFault::None) {
+    while (systick::millis() - t0 < timeout_ms && !failed && !rep.got && g_st.vconn_fault == pd::VconnFault::None) {
         delay_ms(2);
         std::uint8_t ia = 0;
         if (rd_ia(ia)) {
-            if (ia & kIntHardRst) g_hr_latched = true;
+            if (ia & kIntHardRst) g_st.hr_latched = true;
             if (ia & kIntTxSent) sent = true;
             if (ia & kIntRetryFail) failed = true;
         }
@@ -224,13 +224,13 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     K2LOG("[EMK] cable tx sop%d hdr 0x%04X id %d: %s%s\n", pp ? 2 : 1, header, int((header >> 9) & 7),
                 failed ? K2_P("RETRYFAIL (no GoodCRC)") : sent || rep.got ? K2_P("GoodCRC") : K2_P("no GoodCRC seen"),
                 rep.got ? K2_P(", answered") : "");
-    return !failed && g_vconn_fault == pd::VconnFault::None && (sent || rep.got);
+    return !failed && g_st.vconn_fault == pd::VconnFault::None && (sent || rep.got);
 }
 
 bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, void* ctx) {
     if (mode == pd::EmarkerMode::Sniff) return sniff_emarker();
-    g_read_info = {};
-    if (!emkra::vconn_switch_allowed(g_ra)) {
+    g_st.read_info = {};
+    if (!emkra::vconn_switch_allowed(g_st.ra)) {
         K2LOG("[EMARK] Refused: the Ra mode is on (the chip's VCONN switch would fight the Ra on CC1)\n");
         return false;
     }
@@ -240,14 +240,14 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     }
     (void)confirmed;
     cc_open_close(false);   // a cable read owns the line: a detach gap in progress ends here (cc_switches would keep the path shut)
-    g_vconn_fault = pd::VconnFault::None;   // this read's own trips only
-    const bool tx_was_allowed = g_tx_allowed;
-    g_tx_allowed = true;
-    g_engine.reset_cable();
-    g_answered = {};
-    g_cable_full = {};
-    g_pull_down = raclass::PullDown::NotProbed;
-    g_scanned_valid = false;
+    g_st.vconn_fault = pd::VconnFault::None;   // this read's own trips only
+    const bool tx_was_allowed = g_st.tx_allowed;
+    g_st.tx_allowed = true;
+    g_st.engine.reset_cable();
+    g_st.answered = {};
+    g_st.cable_full = {};
+    g_st.pull_down = raclass::PullDown::NotProbed;
+    g_st.scanned_valid = false;
     struct Pre { std::uint8_t power = kPwrAll, sw0 = 0, sw1 = 0; } pre;
     std::uint8_t v;
     if (rd(kPower, v)) pre.power = v;
@@ -255,39 +255,39 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     if (rd(kSwitches1, v)) pre.sw1 = v;
     K2LOG("[EMARK] Scanning for E-Marker (Dual-orientation SOP')...\n");
     K2LOG("[EMK] snapshot POWER=0x%02X SW0=0x%02X SW1=0x%02X inline=%d active_cc=%d cable_acks=%u\n",
-                pre.power, pre.sw0, pre.sw1, int(inline_now()), int(g_active_cc), unsigned(g_engine.cable_acks));
+                pre.power, pre.sw0, pre.sw1, int(inline_now()), int(g_st.active_cc), unsigned(g_st.engine.cable_acks));
     std::uint8_t st0 = 0;
-    const bool rd_up = (g_active_cc == 1 || g_active_cc == 2) &&
-                       (pre.sw0 & (g_active_cc == 1 ? pd::phy::kPdwn1 : pd::phy::kPdwn2)) != 0;
+    const bool rd_up = (g_st.active_cc == 1 || g_st.active_cc == 2) &&
+                       (pre.sw0 & (g_st.active_cc == 1 ? pd::phy::kPdwn1 : pd::phy::kPdwn2)) != 0;
     if (rd_up && !rd(kStatus0, st0)) st0 = 0;
     emk_attached::Facts facts;
-    facts.active_cc = g_active_cc;
+    facts.active_cc = g_st.active_cc;
     facts.sw0 = pre.sw0;
     facts.vbus_mv = g_vbus_mv;
-    facts.caps_valid = g_engine.caps.valid;
+    facts.caps_valid = g_st.engine.caps.valid;
     facts.sink_busy = sink().status().state != pd::SinkState::Idle;
-    const emk_attached::Plan plan = emk_attached::plan(emk_attached::attached(facts), g_active_cc);
-    g_read_info = {plan.attached ? emk_attached::Mode::Attached : emk_attached::Mode::Alone, 0};
+    const emk_attached::Plan plan = emk_attached::plan(emk_attached::attached(facts), g_st.active_cc);
+    g_st.read_info = {plan.attached ? emk_attached::Mode::Attached : emk_attached::Mode::Alone, 0};
     if (rd_up)
         K2LOG("[EMK] scan mode %s: active_cc=%d vbus_mv=%d caps=%d sink=%d (diag vbus_ok=%d contract=%d)\n",
-              emk_attached::mode_text(g_read_info.mode).data(), int(g_active_cc), int(g_vbus_mv), int(g_engine.caps.valid),
-              int(sink().status().state), int((st0 & ccprobe::kStatus0VbusOk) != 0), int(g_engine.contract.valid));
+              emk_attached::mode_text(g_st.read_info.mode).data(), int(g_st.active_cc), int(g_vbus_mv), int(g_st.engine.caps.valid),
+              int(sink().status().state), int((st0 & ccprobe::kStatus0VbusOk) != 0), int(g_st.engine.contract.valid));
     cc_switches(plan.pc13);
-    g_cable_read = true;
+    g_st.cable_read = true;
 
     bool found = true;
     std::size_t row = kNoAnswer;
     g_scan_id = 1;   // every scan request goes out as MessageID 0
     std::uint8_t orient = 0;
-    for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer && g_vconn_fault == pd::VconnFault::None; i++) {
+    for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer && g_st.vconn_fault == pd::VconnFault::None; i++) {
         row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
         orient = plan.steps[i].orientation;
     }
-    g_read_info.fault = g_vconn_fault;
-    g_answered = emk_variant::answered_from(orient, row);
-    if (g_answered.valid()) {
-        K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_answered).c_str(),
-              emk_variant::combo_text(g_answered).c_str());
+    g_st.read_info.fault = g_st.vconn_fault;
+    g_st.answered = emk_variant::answered_from(orient, row);
+    if (g_st.answered.valid()) {
+        K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
+              emk_variant::combo_text(g_st.answered).c_str());
     } else {
         found = false;
     }
@@ -301,17 +301,17 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         g_cable_open = false;
         K2LOG("[EMK] cable session closed\n");
     }
-    g_cable_read = false;
-    g_tx_allowed = tx_was_allowed;
+    g_st.cable_read = false;
+    g_st.tx_allowed = tx_was_allowed;
 
     cc_switches(false, cc_mask());
     wr(kPower, pre.power);
     wr(kSwitches0, pre.sw0);
-    wr(kSwitches1, std::uint8_t((pre.sw1 & ~kAutoCrc) | (g_crc_on ? kAutoCrc : 0)));
+    wr(kSwitches1, std::uint8_t((pre.sw1 & ~kAutoCrc) | (g_st.crc_on ? kAutoCrc : 0)));
     wr(kControl1, ctl1());
     flush_fifos();
     clear_irqs();
-    g_detach.reset();
+    g_st.detach.reset();
     {
         std::uint8_t p = 0, a = 0, b = 0, c1 = 0;
         rd(kPower, p); rd(kSwitches0, a); rd(kSwitches1, b); rd(kControl1, c1);
@@ -323,17 +323,17 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         K2LOG("[EMARK] No E-Marker detected / Standard 3A cable\n");
         if (!plan.attached) {
             raprobe::Result res;
-            const raprobe::Refusal why = ra_probe(raprobe::Args{}, g_vbus_source, res);
-            g_pull_down = raclass::classify(res);
+            const raprobe::Refusal why = ra_probe(raprobe::Args{}, g_st.vbus_source, res);
+            g_st.pull_down = raclass::classify(res);
             if (why != raprobe::Refusal::None)
-                K2LOG("[EMK] pull-down probe: refused reason=%u verdict=%s\n", unsigned(why), raclass::name(g_pull_down));
+                K2LOG("[EMK] pull-down probe: refused reason=%u verdict=%s\n", unsigned(why), raclass::name(g_st.pull_down));
             else
-                K2LOG("[EMK] pull-down probe: verdict=%s n=%u flags=%u\n", raclass::name(g_pull_down), unsigned(res.n), unsigned(res.flags));
+                K2LOG("[EMK] pull-down probe: verdict=%s n=%u flags=%u\n", raclass::name(g_st.pull_down), unsigned(res.n), unsigned(res.flags));
         }
         return false;
     }
     log_found_cable();
-    if (!inline_now()) { g_scanned_cable = pd::cable_limits(g_engine.cable); g_scanned_valid = true; }
+    if (!inline_now()) { g_scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; }
     return true;
 }
 
@@ -376,7 +376,7 @@ bool g_drp_seen = false;   // the port toggled as a dual-role one since it was l
 
 // Starts Identify on the partner the K2 sinks from, with what marks it dual-role before it is asked anything.
 void ident_begin(std::uint32_t now) {
-    const pd::SourceCaps& c = g_engine.caps;
+    const pd::SourceCaps& c = g_st.engine.caps;
     ident().start(c.valid ? c.spec_rev : 2, now, g_drp_seen, c.valid && c.num_pdos ? c.pdos[0].raw : 0);
 }
 
@@ -388,178 +388,178 @@ void self_power_early(bootmode::Mode mode, bool warm) {
     reg::crm().APB2EN |= reg::Crm::APB2EN_GPIOC;
 #endif
     for (const auto& p : {pins::cc_vconn_gnd, pins::cc1_switch, pins::cc2_switch}) p.mode(reg::Mode::OutPp50);
-    g_mark_read = mode == bootmode::Mode::Plain && warm;
-    const std::uint16_t mark = g_mark_read ? pinmark::read() : std::uint16_t(0);
-    g_mark_raw = mark;
-    g_pin_rd = bootmode::initial_rd(mode, warm, mark) & (kPdwn1 | kPdwn2);
-    g_initial_pin_rd = g_pin_rd;
-    g_pin_moved = false;
-    g_lab_pin = false;
-    g_rd_inherited = mode == bootmode::Mode::Plain && g_pin_rd != 0;
-    set_boot_pin(g_pin_rd);
-    wr(kSwitches0, g_pin_rd);
+    g_st.mark_read = mode == bootmode::Mode::Plain && warm;
+    const std::uint16_t mark = g_st.mark_read ? pinmark::read() : std::uint16_t(0);
+    g_st.mark_raw = mark;
+    g_st.pin_rd = bootmode::initial_rd(mode, warm, mark) & (kPdwn1 | kPdwn2);
+    g_st.initial_pin_rd = g_st.pin_rd;
+    g_st.pin_moved = false;
+    g_st.lab_pin = false;
+    g_st.rd_inherited = mode == bootmode::Mode::Plain && g_st.pin_rd != 0;
+    set_boot_pin(g_st.pin_rd);
+    wr(kSwitches0, g_st.pin_rd);
     set_cc_mask(bootmode::cc_mask(mode));
     cc_switches(false, cc_mask());
 }
 
 void self_power_early_ra() {
-    if (g_pin_rd != kPdwn2) return;
-    g_ra_early = true;
+    if (g_st.pin_rd != kPdwn2) return;
+    g_st.ra_early = true;
     pins::cc_vconn_gnd.write(true);
     boot_note(1, std::uint8_t((cc_mask() & 3) | 4));
 }
 
 void self_power_drop() {
-    g_rd_inherited = false;
+    g_st.rd_inherited = false;
     set_boot_pin(0);
     self_power_leave();
-    g_ra_early = false;
-    if (!g_ra) pins::cc_vconn_gnd.write(g_vconn_applied);
+    g_st.ra_early = false;
+    if (!g_st.ra) pins::cc_vconn_gnd.write(g_st.vconn_applied);
     apply_rd();
 }
 
-bool rd_inherited() { return g_rd_inherited && g_pin_rd != 0; }
+bool rd_inherited() { return g_st.rd_inherited && g_st.pin_rd != 0; }
 
 BootRecord boot_record() {
-    return {g_initial_pin_rd, g_pin_rd, g_boot_pin_rd, g_rd_inherited, g_pin_moved, g_mark_read, g_mark_raw};
+    return {g_st.initial_pin_rd, g_st.pin_rd, g_st.boot_pin_rd, g_st.rd_inherited, g_st.pin_moved, g_st.mark_read, g_st.mark_raw};
 }
 
-unsigned boot_note_count() { return g_boot_note_n + g_readback_n; }
+unsigned boot_note_count() { return g_st.boot_note_n + g_st.readback_n; }
 
 BootNote boot_note_at(unsigned i) {
-    if (i < g_boot_note_n) return g_boot_notes[i];
-    i -= g_boot_note_n;
-    return i < g_readback_n ? g_readbacks[i] : BootNote{};
+    if (i < g_st.boot_note_n) return g_st.boot_notes[i];
+    i -= g_st.boot_note_n;
+    return i < g_st.readback_n ? g_st.readbacks[i] : BootNote{};
 }
 
 void boot_readback_service() {
-    if (g_readback_n >= kBootReadbacks) return;
+    if (g_st.readback_n >= kBootReadbacks) return;
     const std::uint32_t t = systick::millis();
-    if (t < kReadbackAtMs[g_readback_n]) return;
+    if (t < kReadbackAtMs[g_st.readback_n]) return;
     std::uint8_t v = 0;
     if (!rd(kSwitches0, v)) v = 0xFF;
-    g_readbacks[g_readback_n++] = {std::uint16_t(t), 2, v};
+    g_st.readbacks[g_st.readback_n++] = {std::uint16_t(t), 2, v};
 }
 
 void self_power_release() {
-    if (!g_rd_inherited) return;
-    g_rd_inherited = false;
+    if (!g_st.rd_inherited) return;
+    g_st.rd_inherited = false;
     set_boot_pin(0);
     self_power_leave();
 }
 
 bool self_power_move(std::uint8_t line) {
-    if (g_pin_moved || g_pin_rd == 0 || (line != 1 && line != 2)) return false;
+    if (g_st.pin_moved || g_st.pin_rd == 0 || (line != 1 && line != 2)) return false;
     const std::uint8_t bit = line == 1 ? kPdwn1 : kPdwn2;
-    if (g_pin_rd == bit) return false;
-    g_pin_moved = true;
-    g_pin_rd = bit;
+    if (g_st.pin_rd == bit) return false;
+    g_st.pin_moved = true;
+    g_st.pin_rd = bit;
     set_boot_pin(bit);
-    if (g_active_cc == 0) wr(kSwitches0, g_pin_rd);
+    if (g_st.active_cc == 0) wr(kSwitches0, g_st.pin_rd);
     return true;
 }
 
 void self_power_leave() {
-    if (g_pin_rd == 0) return;
-    g_pin_rd = 0;
-    if (g_active_cc == 0) wr(kSwitches0, 0);
+    if (g_st.pin_rd == 0) return;
+    g_st.pin_rd = 0;
+    if (g_st.active_cc == 0) wr(kSwitches0, 0);
 }
 
 void self_power_restore() {
-    if (g_boot_pin_rd == 0 || g_pin_rd == g_boot_pin_rd) return;
-    g_pin_rd = g_boot_pin_rd;
-    if (g_active_cc == 0) wr(kSwitches0, g_pin_rd);
+    if (g_st.boot_pin_rd == 0 || g_st.pin_rd == g_st.boot_pin_rd) return;
+    g_st.pin_rd = g_st.boot_pin_rd;
+    if (g_st.active_cc == 0) wr(kSwitches0, g_st.pin_rd);
 }
 
-bool self_powered() { return g_pin_rd != 0; }
-std::uint8_t pin_rd() { return g_pin_rd; }
+bool self_powered() { return g_st.pin_rd != 0; }
+std::uint8_t pin_rd() { return g_st.pin_rd; }
 LineTrial line_trial() {
     LineTrial t;
-    t.moves = g_linefb.moves();
-    t.live = g_active_cc != 0 && g_linefb.live(systick::millis());
-    t.line = t.live ? g_active_cc : 0;
+    t.moves = g_st.linefb.moves();
+    t.live = g_st.active_cc != 0 && g_st.linefb.live(systick::millis());
+    t.line = t.live ? g_st.active_cc : 0;
     return t;
 }
 
 bool debug_pin(std::uint8_t line) {
     if (line > 2 || inline_now()) return false;
     if (line == 0) {
-        g_lab_pin = false;
-        g_rd_inherited = false;
+        g_st.lab_pin = false;
+        g_st.rd_inherited = false;
         set_boot_pin(0);
         self_power_leave();
         K2LOG("[PIN] released\n");
         return true;
     }
     const std::uint8_t bit = line == 1 ? kPdwn1 : kPdwn2;
-    g_pin_moved = false;
-    g_pin_rd = bit;
-    g_rd_inherited = true;
-    g_lab_pin = true;
+    g_st.pin_moved = false;
+    g_st.pin_rd = bit;
+    g_st.rd_inherited = true;
+    g_st.lab_pin = true;
     set_boot_pin(bit);
-    if (g_active_cc == 0) wr(kSwitches0, g_pin_rd);
+    if (g_st.active_cc == 0) wr(kSwitches0, g_st.pin_rd);
     K2LOG("[PIN] Rd pinned on CC%u (mark written)\n", unsigned(line));
     return true;
 }
 
 bool init() {
     pdtrace::init();
-    g_engine.reset();
+    g_st.engine.reset();
     g_physical_cable = {};
-    g_physical_session = 0;
-    g_read_info = {};
-    g_pull_down = raclass::PullDown::NotProbed;
-    sink().bind(&g_engine.caps);
-    sink().bind_epr_info(&g_engine.epr_info);
-    g_msg_id = 0;
-    g_rd_op = false;
+    g_st.physical_session = 0;
+    g_st.read_info = {};
+    g_st.pull_down = raclass::PullDown::NotProbed;
+    sink().bind(&g_st.engine.caps);
+    sink().bind_epr_info(&g_st.engine.epr_info);
+    g_st.msg_id = 0;
+    g_st.rd_op = false;
     rdseek().clear();
     rdseek().rd_changed(systick::millis());
-    g_idle_wake.reset();
-    g_run_owner = false;
-    g_wake_attach = false;
-    g_cc_open = false;   // a boot starts with the path as cc_switches below says
+    g_st.idle_wake.reset();
+    g_st.run_owner = false;
+    g_st.wake_attach = false;
+    g_st.cc_open = false;   // a boot starts with the path as cc_switches below says
 
 #ifndef K2_HOST_PINS
     reg::crm().APB2EN |= reg::Crm::APB2EN_GPIOC;
 #endif
     for (const auto& p : {pins::cc_vconn_gnd, pins::cc1_switch, pins::cc2_switch}) p.mode(reg::Mode::OutPp50);
-    // On a plain boot (g_pin_rd == 0), open PC14/PC15 before SW_RES so the chip's power-on default
+    // On a plain boot (g_st.pin_rd == 0), open PC14/PC15 before SW_RES so the chip's power-on default
     // SWITCHES0 = 0x03 (Rd on both CC lines) cannot reach the live CC bus during the reset window.
     // Pinned / comeback boots use PD_RESET only and keep the switches closed throughout.
-    cc_switches(false, g_pin_rd != 0 ? cc_mask() : std::uint8_t(0));
+    cc_switches(false, g_st.pin_rd != 0 ? cc_mask() : std::uint8_t(0));
 
     bus_check();   // a no-op after self_power_early() ran it
-    if (!rd(kDeviceId, g_device_id)) {
+    if (!rd(kDeviceId, g_st.device_id)) {
         K2LOG("[FUSB302] ERROR: Failed to read DEVICE_ID\n");
-        if (g_pin_rd == 0) cc_switches(false, cc_mask());
+        if (g_st.pin_rd == 0) cc_switches(false, cc_mask());
         return false;
     }
-    K2LOG("[FUSB302] Detected ID: 0x%02X (version 0x%X, rev 0x%X)\n", g_device_id,
-                (g_device_id >> 4) & 0xF, g_device_id & 0xF);
+    K2LOG("[FUSB302] Detected ID: 0x%02X (version 0x%X, rev 0x%X)\n", g_st.device_id,
+                (g_st.device_id >> 4) & 0xF, g_st.device_id & 0xF);
 
-    wr(kReset, g_pin_rd != 0 ? kPdReset : kSwReset);
-    wr(kSwitches0, g_pin_rd);
-    if (g_pin_rd == 0) cc_switches(false, cc_mask());
+    wr(kReset, g_st.pin_rd != 0 ? kPdReset : kSwReset);
+    wr(kSwitches0, g_st.pin_rd);
+    if (g_st.pin_rd == 0) cc_switches(false, cc_mask());
     K2LOG("[FUSB302] Hardware CC switches enabled (mask %d)\n", cc_mask());
     delay_ms(10);
-    g_active_cc = 0;
+    g_st.active_cc = 0;
     configure_passive();
     flush_fifos();
     detect_cc_orientation();
     exti_init();
-    g_irq = true;
+    g_st.irq = true;
     return true;
 }
 
 void park() { wr(kReset, kSwReset); }
 
 void legacy_only(bool on) {
-    if (on == g_legacy_only) return;
-    g_legacy_only = on;
+    if (on == g_st.legacy_only) return;
+    g_st.legacy_only = on;
     if (!on) return;
     K2LOG("[PD] Legacy-only: dropping PD (CC open), sink policy off\n");
-    g_prep.abort();
+    g_st.prep.abort();
     sink().detach();
     if (!inline_now()) {
         pins::cc1_switch.clear();
@@ -567,20 +567,20 @@ void legacy_only(bool on) {
         delay_ms(300);
         cc_switches(false, cc_mask());
     }
-    g_detach.reset();
-    g_engine.reset_source();
-    g_new_source = true;
-    g_pd_traffic = false;
-    g_last_rx_ms = systick::millis();
+    g_st.detach.reset();
+    g_st.engine.reset_source();
+    g_st.new_source = true;
+    g_st.pd_traffic = false;
+    g_st.last_rx_ms = systick::millis();
 }
 
-std::uint32_t pd_quiet_ms() { return std::uint32_t(systick::millis() - g_last_rx_ms); }
+std::uint32_t pd_quiet_ms() { return std::uint32_t(systick::millis() - g_st.last_rx_ms); }
 
 void rescan() {
-    if (g_legacy_only) return;
+    if (g_st.legacy_only) return;
     if (downstream_now()) {
         K2LOG("[PD] Rescan (inline): passive, waiting for the next Source_Capabilities\n");
-        g_new_source = true;
+        g_st.new_source = true;
         return;
     }
     K2LOG("[PD] Rescan requested: Cycling CC lines\n");
@@ -593,8 +593,8 @@ void rescan() {
             case pd::OpKind::Delay: delay_ms(op.value); break;
         }
     }
-    g_detach.reset();
-    g_new_source = true;
+    g_st.detach.reset();
+    g_st.new_source = true;
 }
 
 bool cc_open(std::uint32_t ms) {
@@ -604,8 +604,8 @@ bool cc_open(std::uint32_t ms) {
     pins::cc2_switch.clear();
     delay_ms(ms);
     cc_switches(false, cc_mask());
-    g_detach.reset();
-    g_new_source = true;
+    g_st.detach.reset();
+    g_st.new_source = true;
     return true;
 }
 
@@ -625,11 +625,11 @@ bool full_exchange(void*, const emk_learn::Request& req, emk_learn::Reply& rep) 
 
 // The cable session body of cable_scan_full: Discover SVIDs/Modes (and SOP'' on an active cable) in the variant the scan got answered in.
 void full_body(void*) {
-    const emk_variant::Variant var{g_answered.spec_rev, g_answered.svdm};
-    const bool ok = cable_full::read(&full_exchange, nullptr, var, g_engine.cable.is_active, g_cable_full);
+    const emk_variant::Variant var{g_st.answered.spec_rev, g_st.answered.svdm};
+    const bool ok = cable_full::read(&full_exchange, nullptr, var, g_st.engine.cable.is_active, g_st.cable_full);
     K2LOG("[EMK] full read: %s svids=%d modes=0x%02X active=%d id2=%d svids2=%d\n", ok ? "done" : K2_P("link lost"),
-          int(g_cable_full.p1.nsvid), unsigned(g_cable_full.p1.mode_ack), int(g_engine.cable.is_active),
-          int(g_cable_full.id2_ack), int(g_cable_full.p2.nsvid));
+          int(g_st.cable_full.p1.nsvid), unsigned(g_st.cable_full.p1.mode_ack), int(g_st.engine.cable.is_active),
+          int(g_st.cable_full.id2_ack), int(g_st.cable_full.p2.nsvid));
 }
 }  // namespace
 
@@ -637,14 +637,14 @@ bool cable_scan_full(bool confirmed) { return read_emarker_impl(confirmed, pd::E
 
 const cable_full::Full& cable_extra() {
     static const cable_full::Full none;
-    return g_engine.cable.valid ? g_cable_full : none;
+    return g_st.engine.cable.valid ? g_st.cable_full : none;
 }
 
 void debug_cc_matrix(uint8_t v, uint16_t modes) {
     pins::cc_vconn_gnd.mode(reg::Mode((modes >> 0) & 0xF));
     pins::cc1_switch.mode(reg::Mode((modes >> 4) & 0xF));
     pins::cc2_switch.mode(reg::Mode((modes >> 8) & 0xF));
-    pins::cc_vconn_gnd.write(emkra::pc13_high(v & 1, g_ra));
+    pins::cc_vconn_gnd.write(emkra::pc13_high(v & 1, g_st.ra));
     pins::cc1_switch.write((v >> 1) & 1);
     pins::cc2_switch.write((v >> 2) & 1);
 }
@@ -655,12 +655,12 @@ ccprobe::Refusal cc_probe(const ccprobe::Args &a, VbusFn vbus_mv, ccprobe::Resul
     if (!rd(kSwitches0, sw0) || !rd(kSwitches1, sw1) || !rd(kStatus0, st0)) return ccprobe::Refusal::Bus;
 
     ccprobe::Ctx c;
-    c.attached = g_active_cc != 0 || g_inline;
+    c.attached = g_st.active_cc != 0 || g_st.is_inline;
     const pd::SinkState ss = sink().status().state;
     c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
-    c.rd = g_rd_op || g_rd_start || g_ra || g_pin_rd != 0 || (sw0 & (kPdwn1 | kPdwn2)) != 0;
-    c.engine_running = ident_running() || probe_running() || reread_running() || g_prep.active();
-    c.vconn_on = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;
+    c.rd = g_st.rd_op || g_st.rd_start || g_st.ra || g_st.pin_rd != 0 || (sw0 & (kPdwn1 | kPdwn2)) != 0;
+    c.engine_running = ident_running() || probe_running() || reread_running() || g_st.prep.active();
+    c.vconn_on = g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off;
     c.vbus_mv = vbus_mv ? vbus_mv() : -1;
     ccprobe::Refusal why = ccprobe::refusal(c);
     if (why == ccprobe::Refusal::None && (st0 & ccprobe::kStatus0VbusOk)) why = ccprobe::Refusal::VbusHigh;
@@ -740,9 +740,9 @@ loopprobe::CcRefusal loop_cc_hold(std::span<const std::uint8_t> plan, std::uint1
     out.pc = probe_levels();
     const pd::SinkState ss = sink().status().state;
     if (ss != pd::SinkState::Idle && ss != pd::SinkState::Failed) return refuse(CcRefusal::Contract);
-    if (ident_running() || probe_running() || reread_running() || g_prep.active() || g_rd_op || g_rd_start || g_ra)
+    if (ident_running() || probe_running() || reread_running() || g_st.prep.active() || g_st.rd_op || g_st.rd_start || g_st.ra)
         return refuse(CcRefusal::Engine);
-    if (g_vconn_applied || g_vconn.state() != pd::VconnState::Off || (sw0 & (kVconnCc1 | kVconnCc2)) != 0)
+    if (g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off || (sw0 & (kVconnCc1 | kVconnCc2)) != 0)
         return refuse(CcRefusal::Vconn);
     const auto vbus = [&] { return vbus_mv ? vbus_mv() : std::int32_t(-1); };
     if (vbus() > loopprobe::kCcVbusLimitMv) return refuse(CcRefusal::VbusHigh);
@@ -799,13 +799,13 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
     if (!rd(kSwitches0, sw0) || !rd(kSwitches1, sw1) || !rd(kStatus0, st0)) return refuse(raprobe::Refusal::Bus);
 
     raprobe::Ctx c;
-    c.inline_sink = g_inline;
+    c.inline_sink = g_st.is_inline;
     const pd::SinkState ss = sink().status().state;
     c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
-    c.rd = g_rd_op || g_rd_start || g_pin_rd != 0 || (sw0 & (kPdwn1 | kPdwn2)) != 0;
-    c.ra_mode = g_ra;
-    c.engine_running = ident_running() || probe_running() || reread_running() || g_prep.active();
-    c.vconn_on = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;
+    c.rd = g_st.rd_op || g_st.rd_start || g_st.pin_rd != 0 || (sw0 & (kPdwn1 | kPdwn2)) != 0;
+    c.ra_mode = g_st.ra;
+    c.engine_running = ident_running() || probe_running() || reread_running() || g_st.prep.active();
+    c.vconn_on = g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off;
     c.vbus_flag = (st0 & raprobe::kStatus0VbusOk) != 0;
     c.vbus_mv = vbus_mv ? vbus_mv() : -1;
     if (const raprobe::Refusal why = raprobe::refusal(c); why != raprobe::Refusal::None) return refuse(why);
@@ -813,7 +813,7 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
     out.sw0 = sw0;
     out.sw1 = sw1;
     out.pc = probe_levels();
-    g_vconn_fault = pd::VconnFault::None;
+    g_st.vconn_fault = pd::VconnFault::None;
     out.vconn_pc = std::uint8_t(a.vconn_pc & 6u);
     const auto note_vbus = [&](std::int32_t v) {
         if (v < 0) return;
@@ -835,7 +835,7 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
             service();
             std::uint8_t s = 0, ia = 0;
             if (vconn_switch_on()) rd_ia(ia);   // service() reads INTERRUPTA only while attached: catch a latched VCONN trip here
-            bool up = (rd(kStatus0, s) && raprobe::vbus_abort(-1, s)) || g_vconn_fault != pd::VconnFault::None;
+            bool up = (rd(kStatus0, s) && raprobe::vbus_abort(-1, s)) || g_st.vconn_fault != pd::VconnFault::None;
             if (!up && vbus_mv && el - checked >= 5000) {
                 checked = el;
                 const std::int32_t v = vbus_mv();
@@ -902,38 +902,38 @@ raclass::PullDown presence_probe() {
     if (crm::hclk_div() != 1) return raclass::PullDown::NotProbed;   // the low clock slows the ADC sweep the sample times assume
 #endif
     raprobe::Result res;
-    if (ra_probe(raprobe::Args{}, g_vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
+    if (ra_probe(raprobe::Args{}, g_st.vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
     delay_ms(raprobe::kSettleMs);   // the averaged CC levels the passive readers use hold no VCONN phase
     return raclass::classify(res);
 }
 
 pd::Err refresh_source_caps() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
-    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return pd::Err::Busy;
+    if (ident_running() || probe_running() || reread_running() || g_st.prep.active()) return pd::Err::Busy;
     return sink().request_source_caps(systick::millis());
 }
 
 pd::Err request_pps_status() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
-    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return pd::Err::Busy;
+    if (ident_running() || probe_running() || reread_running() || g_st.prep.active()) return pd::Err::Busy;
     return sink().request_pps_status(systick::millis());
 }
 
 pd::Err request_revision() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
-    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return pd::Err::Busy;
+    if (ident_running() || probe_running() || reread_running() || g_st.prep.active()) return pd::Err::Busy;
     return sink().request_revision(systick::millis());
 }
 
 pd::Err request_source_cap_ext() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only) return pd::Err::Busy;
-    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return pd::Err::Busy;
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return pd::Err::Busy;
+    if (ident_running() || probe_running() || reread_running() || g_st.prep.active()) return pd::Err::Busy;
     return sink().request_source_cap_ext(systick::millis());
 }
 
 bool sink_soft_reset() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only) return false;
-    if (ident_running() || probe_running() || reread_running() || g_prep.active()) return false;
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return false;
+    if (ident_running() || probe_running() || reread_running() || g_st.prep.active()) return false;
     if (sink().status().state != pd::SinkState::Ready) return false;
     sink().soft_reset(systick::millis());
     trace_sink();
@@ -942,14 +942,14 @@ bool sink_soft_reset() {
 }
 
 bool get_source_caps(bool confirmed) {
-    if (g_active_cc == 0 || inline_now()) {
+    if (g_st.active_cc == 0 || inline_now()) {
         K2LOG("[PD] Get_Source_Cap refused (no CC / inline: an inline K2 never transmits)\n");
         return false;
     }
     (void)confirmed;
-    g_getcap_armed = true;
-    g_getcap_at = systick::millis();
-    g_getcap_force = true;
+    g_st.getcap_armed = true;
+    g_st.getcap_at = systick::millis();
+    g_st.getcap_force = true;
     return true;
 }
 
@@ -959,8 +959,8 @@ bool identify_start(bool confirmed) {
         return false;
     }
     (void)confirmed;
-    const bool alone = pd::identify_alone(false, g_vbus_mv >= 0, g_vbus_mv, g_session.fresh(), g_wait_kind);
-    if (g_active_cc == 0) {
+    const bool alone = pd::identify_alone(false, g_vbus_mv >= 0, g_vbus_mv, g_st.session.fresh(), g_st.wait_kind);
+    if (g_st.active_cc == 0) {
         if (!alone) {
             K2LOG("[ID] Identify refused (no CC: nothing to ask)\n");
             return false;
@@ -969,67 +969,67 @@ bool identify_start(bool confirmed) {
             K2LOG("[ID] Identify refused (Rd refused: a sink is inline)\n");
             return false;
         }
-        g_ident_owns_rd = true;
+        g_st.ident_owns_rd = true;
         K2LOG("[ID] alone: Rd presented, waiting for a Ready contract\n");
     } else if (alone) {
         const pd::Err e = request_inner({1, 0, 0}, false);
-        g_reread_made_contract = false;
-        K2LOG("[ID] alone: CC%u held, Request PDO 1 err=%u\n", unsigned(g_active_cc), unsigned(e));
+        g_st.reread_made_contract = false;
+        K2LOG("[ID] alone: CC%u held, Request PDO 1 err=%u\n", unsigned(g_st.active_cc), unsigned(e));
     }
     if (alone) {
-        g_ident_wait = true;
-        g_ident_alone = true;
-        g_ident_wait_at = systick::millis();
-        g_ident_ready_at = 0;
-        g_ident_result_valid = false;
-        g_ident_alone_hold = false;
+        g_st.ident_wait = true;
+        g_st.ident_alone = true;
+        g_st.ident_wait_at = systick::millis();
+        g_st.ident_ready_at = 0;
+        g_st.ident_result_valid = false;
+        g_st.ident_alone_hold = false;
         return true;
     }
     const pd::SinkState ss = sink().status().state;
     if (ss != pd::SinkState::Idle && ss != pd::SinkState::Ready && ss != pd::SinkState::Failed) return false;
-    g_ident_session = g_session.id();
-    g_ident_result_valid = true;
-    g_ident_alone_hold = false;
+    g_st.ident_session = g_st.session.id();
+    g_st.ident_result_valid = true;
+    g_st.ident_alone_hold = false;
     ident_begin(systick::millis());
-    g_ident_was_running = true;
+    g_st.ident_was_running = true;
     K2LOG("[ID] Identify started\n");
     return true;
 }
 
 bool probe_start() {
-    if (g_active_cc == 0 || inline_now() || ident_running() || g_prep.active()) return false;
+    if (g_st.active_cc == 0 || inline_now() || ident_running() || g_st.prep.active()) return false;
     const pd::SinkState ss = sink().status().state;
     if (ss != pd::SinkState::Idle && ss != pd::SinkState::Ready && ss != pd::SinkState::Failed) return false;
-    g_probe_log_pending = true;
-    probe().start(g_engine.caps.valid ? g_engine.caps.spec_rev : 2, systick::millis());
+    g_st.probe_log_pending = true;
+    probe().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, systick::millis());
     K2LOG("[PROBE] started\n");
     return true;
 }
 
 bool reread_start(std::uint8_t mask) {
-    if (inline_now() || g_legacy_only || ident_running() || probe_running() || reread_running() || g_prep.active()) return false;
+    if (inline_now() || g_st.legacy_only || ident_running() || probe_running() || reread_running() || g_st.prep.active()) return false;
     const pd::SinkState ss = sink().status().state;
     const bool have_contract = ss == pd::SinkState::Ready;
     if (!have_contract && ss != pd::SinkState::Idle && ss != pd::SinkState::Failed) return false;
-    if (have_contract && g_active_cc == 0) return false;
-    if (g_force_cc != 0 && g_active_cc != g_force_cc) {
+    if (have_contract && g_st.active_cc == 0) return false;
+    if (g_st.force_cc != 0 && g_st.active_cc != g_st.force_cc) {
         if (have_contract) return false;
-        if (g_active_cc != 0) detach_reset(0);
-        K2LOG("[REREAD] forced line CC%u\n", unsigned(g_force_cc));
+        if (g_st.active_cc != 0) detach_reset(0);
+        K2LOG("[REREAD] forced line CC%u\n", unsigned(g_st.force_cc));
     }
-    const unsigned held = g_engine.caps.valid ? g_engine.caps.num_pdos : 0;
-    g_reread_log_pending = true;
-    g_reread_wire = false;
-    reread().start(g_engine.caps.valid ? g_engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), true);
+    const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
+    g_st.reread_log_pending = true;
+    g_st.reread_wire = false;
+    reread().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), true);
     pdtrace::mark(pdtrace::kMarkReread, reread().status().mask, std::uint16_t(held));
     K2LOG("[REREAD] started mask=0x%02X with %u PDOs held, contract %d\n", unsigned(reread().status().mask), held, int(have_contract));
     if (!have_contract) {
-        if (g_active_cc == 0) {
-            if (!g_rd_start && set_rd_for_run(true, false)) g_reread_owns_rd = g_reread_made_contract = true;
-            K2LOG("[REREAD] attach: no CC yet, Rd %s\n", g_rd_start ? K2_P("presented") : K2_P("refused"));
+        if (g_st.active_cc == 0) {
+            if (!g_st.rd_start && set_rd_for_run(true, false)) g_st.reread_owns_rd = g_st.reread_made_contract = true;
+            K2LOG("[REREAD] attach: no CC yet, Rd %s\n", g_st.rd_start ? K2_P("presented") : K2_P("refused"));
         } else {
             const pd::Err e = request_inner({1, 0, 0}, false);
-            g_reread_made_contract = e == pd::Err::Ok;
+            g_st.reread_made_contract = e == pd::Err::Ok;
             K2LOG("[REREAD] attach: Request PDO 1 err=%u\n", unsigned(e));
         }
     }
@@ -1037,17 +1037,17 @@ bool reread_start(std::uint8_t mask) {
 }
 
 bool survey_wire_start(std::uint8_t mask) {
-    if (inline_now() || g_legacy_only || g_active_cc == 0 || ident_running() || probe_running() || reread_running() ||
-        g_prep.active() || sink().status().state != pd::SinkState::Ready || g_reread_log_pending)
+    if (inline_now() || g_st.legacy_only || g_st.active_cc == 0 || ident_running() || probe_running() || reread_running() ||
+        g_st.prep.active() || sink().status().state != pd::SinkState::Ready || g_st.reread_log_pending)
         return false;
-    const unsigned held = g_engine.caps.valid ? g_engine.caps.num_pdos : 0;
-    g_reread_log_pending = true;
-    g_reread_wire = true;
+    const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
+    g_st.reread_log_pending = true;
+    g_st.reread_wire = true;
     pd::RereadOpts opts;
     opts.survey_order = true;
     opts.pace_ms = pd::kSurveyPaceMs;
     opts.total_ms = pd::kSurveyWireMs;
-    reread().start(g_engine.caps.valid ? g_engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), false, opts);
+    reread().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), false, opts);
     pdtrace::mark(pdtrace::kMarkReread, reread().status().mask, std::uint16_t(held));
     K2LOG("[SURVEY] wire started mask=0x%02X, %u PDOs held\n", unsigned(reread().status().mask), held);
     return true;
@@ -1058,19 +1058,19 @@ void survey_wire_abort() {
 }
 
 void set_force_line(std::uint8_t line) {
-    g_force_cc = line <= 2 ? line : 0;
-    K2LOG("[PD] CC scan forced line %u\n", unsigned(g_force_cc));
+    g_st.force_cc = line <= 2 ? line : 0;
+    K2LOG("[PD] CC scan forced line %u\n", unsigned(g_st.force_cc));
 }
 
 void set_idle_wake(bool on) {
-    const bool holding = g_idle_wake.line() != 0;
-    if (on == g_idle_wake.enabled()) return;
-    g_idle_wake.set_enabled(on);
+    const bool holding = g_st.idle_wake.line() != 0;
+    if (on == g_st.idle_wake.enabled()) return;
+    g_st.idle_wake.set_enabled(on);
     K2LOG("[FUSB302] Wake sleeping port %s\n", on ? "ON" : "OFF");
     if (on) return;
-    if (holding && g_active_cc == 0) wr(kSwitches0, idle_rd());
-    else if (g_wake_attach && g_active_cc != 0 && idle_owner_free()) {
-        K2LOG("[FUSB302] Detach: the wake's attach on CC%u ends with the setting\n", unsigned(g_active_cc));
+    if (holding && g_st.active_cc == 0) wr(kSwitches0, idle_rd());
+    else if (g_st.wake_attach && g_st.active_cc != 0 && idle_owner_free()) {
+        K2LOG("[FUSB302] Detach: the wake's attach on CC%u ends with the setting\n", unsigned(g_st.active_cc));
         detach_reset(0);
     }
 }
@@ -1082,44 +1082,44 @@ emkra::Ctx ra_ctx_now() {
     emkra::Ctx c;
     c.inline_sink = inline_now();
     c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
-    c.self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || reread_own_hold() ||
-                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_run_left_contract);
-    c.busy = ident_running() || probe_running() || reread_running() || g_prep.active();
-    c.pinned_rd = g_pin_rd;
-    c.vconn = g_vconn_applied || g_vconn.state() != pd::VconnState::Off;
+    c.self_hold = pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only) || reread_own_hold() ||
+                  pd::auto_own_hold(sink().status()) || pd::run_left_hold(sink().status(), g_st.run_left_contract);
+    c.busy = ident_running() || probe_running() || reread_running() || g_st.prep.active();
+    c.pinned_rd = g_st.pin_rd;
+    c.vconn = g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off;
     return c;
 }
 }  // namespace
 
 bool ra_set(bool on) {
-    if (!on && g_ra_early && !g_ra) {
-        g_ra_early = false;
-        pins::cc_vconn_gnd.write(g_vconn_applied);
+    if (!on && g_st.ra_early && !g_st.ra) {
+        g_st.ra_early = false;
+        pins::cc_vconn_gnd.write(g_st.vconn_applied);
         K2LOG("[EMKRA] early off\n");
         return true;
     }
-    if (on == g_ra) return true;
+    if (on == g_st.ra) return true;
     if (!on) {
-        g_ra = false;
-        g_ra_run = false;
-        pins::cc_vconn_gnd.write(g_vconn_applied);
-        if (g_active_cc == 0) wr(kSwitches0, idle_rd()); else apply_rd();
+        g_st.ra = false;
+        g_st.ra_run = false;
+        pins::cc_vconn_gnd.write(g_st.vconn_applied);
+        if (g_st.active_cc == 0) wr(kSwitches0, idle_rd()); else apply_rd();
         K2LOG("[EMKRA] off\n");
         return true;
     }
     const emkra::Refuse why = emkra::check(ra_ctx_now());
-    g_ra_refused = why;
+    g_st.ra_refused = why;
     if (why != emkra::Refuse::None) {
         K2LOG("[EMKRA] refused: %s\n", emkra::refuse_name(why));
         return false;
     }
-    if (g_active_cc != 0 && g_pin_rd == 0) detach_reset(0);
-    g_ra = true;
-    g_ra_early = false;
-    g_force_cc = emkra::kLine;
+    if (g_st.active_cc != 0 && g_st.pin_rd == 0) detach_reset(0);
+    g_st.ra = true;
+    g_st.ra_early = false;
+    g_st.force_cc = emkra::kLine;
     cc_switches(false, cc_mask());
-    if (g_active_cc == 0) wr(kSwitches0, idle_rd());
-    K2LOG("[EMKRA] on: PC13 high (Ra on CC1), Rd on CC2 only, attach scan forced to CC%u\n", unsigned(g_force_cc));
+    if (g_st.active_cc == 0) wr(kSwitches0, idle_rd());
+    K2LOG("[EMKRA] on: PC13 high (Ra on CC1), Rd on CC2 only, attach scan forced to CC%u\n", unsigned(g_st.force_cc));
     return true;
 }
 
@@ -1127,71 +1127,71 @@ bool ra_set(bool on) {
 // goes high. For a PD Spec START whose plain wake just brought a power bank back: a detach darkens it again, so the cable is shown by the
 // caller's Hard Reset instead. Only with the K2's own 5 V hold on CC2 (the Ra is CC1: on CC1 it would sit on the PD line); false = nothing changed.
 bool ra_set_attached() {
-    if (g_ra) return true;
-    const emkra::Refuse why = emkra::check_attached(ra_ctx_now(), g_active_cc);
-    g_ra_refused = why;
+    if (g_st.ra) return true;
+    const emkra::Refuse why = emkra::check_attached(ra_ctx_now(), g_st.active_cc);
+    g_st.ra_refused = why;
     if (why != emkra::Refuse::None) return false;   // the caller says why (ra_refusal); a poll that retries must not flood the log
-    g_ra = true;
-    g_ra_early = false;
-    g_force_cc = emkra::kLine;
+    g_st.ra = true;
+    g_st.ra_early = false;
+    g_st.force_cc = emkra::kLine;
     cc_switches(false, cc_mask());
     apply_rd();
-    K2LOG("[EMKRA] on (attached): PC13 high, the source stays attached on CC%u\n", unsigned(g_active_cc));
+    K2LOG("[EMKRA] on (attached): PC13 high, the source stays attached on CC%u\n", unsigned(g_st.active_cc));
     return true;
 }
 
 bool cc_detach() {
-    if (inline_now() || g_pin_rd != 0) return false;
-    g_reread_owns_rd = false; g_ident_owns_rd = false;
-    g_reread_made_contract = false;
+    if (inline_now() || g_st.pin_rd != 0) return false;
+    g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
+    g_st.reread_made_contract = false;
     reread().abort();
-    g_force_cc = 0;
-    g_rd_op = false;
-    g_rd_gate.reset();
+    g_st.force_cc = 0;
+    g_st.rd_op = false;
+    g_st.rd_gate.reset();
     ra_set(false);
     set_rd_for_run(false, false);
     detach_reset(0);
-    g_rd_hold.start(systick::millis());
+    g_st.rd_hold.start(systick::millis());
     cc_open_begin(pd::kRdHoldMs);   // the hold is a real detach: the Ra and the switches go too, and the scan stays out of it
     K2LOG("[PD] CC detach: Rd off for %u ms\n", unsigned(pd::kRdHoldMs));
     return true;
 }
 
 bool reread_abort() {
-    if (inline_now() || g_run_owner) return false;
-    g_force_cc = 0;
+    if (inline_now() || g_st.run_owner) return false;
+    g_st.force_cc = 0;
     ra_set(false);
     reread().abort();
     const std::uint32_t now = systick::millis();
-    if (g_reread_owns_rd || g_reread_made_contract) {
-        g_reread_release_at = now;
-    } else if (g_rd_start && g_pin_rd == 0 && !ident_running() && !probe_running()) {
+    if (g_st.reread_owns_rd || g_st.reread_made_contract) {
+        g_st.reread_release_at = now;
+    } else if (g_st.rd_start && g_st.pin_rd == 0 && !ident_running() && !probe_running()) {
         K2LOG("[REREAD] abort: lab-held attach adopted, Rd and contract released\n");
-        g_reread_owns_rd = true;
-        g_reread_made_contract = sink().status().state != pd::SinkState::Idle;
-        g_reread_release_at = now;
+        g_st.reread_owns_rd = true;
+        g_st.reread_made_contract = sink().status().state != pd::SinkState::Idle;
+        g_st.reread_release_at = now;
     }
     return true;
 }
 
 // The driver's own engines that own the wire: the two inline transmitters refuse to start beside them (or each other).
 static bool engines_busy() {
-    return ident_running() || g_ident_wait || probe_running() || reread_running() || g_prep.active() ||
-           g_vconn.state() != pd::VconnState::Off || g_getcap_armed || g_sop_prime_hook != nullptr;
+    return ident_running() || g_st.ident_wait || probe_running() || reread_running() || g_st.prep.active() ||
+           g_st.vconn.state() != pd::VconnState::Off || g_st.getcap_armed || g_st.sop_prime_hook != nullptr;
 }
 
 pd::IqRefusal interrogate_start(const pd::IqFacts& outside) {
     pd::IqFacts f = outside;
-    f.cc = g_active_cc != 0;
+    f.cc = g_st.active_cc != 0;
     f.inline_link = inline_now();
-    f.busy = f.busy || engines_busy() || (g_lim_on && lim().armed());
+    f.busy = f.busy || engines_busy() || (g_st.lim_on && lim().armed());
     const pd::SinkStatus& ss = sink().status();
     f.own_contract = f.own_contract || ss.held || (ss.state != pd::SinkState::Idle && ss.state != pd::SinkState::Failed);
     f.self_powered = f.self_powered || self_powered();
     const std::uint32_t now = systick::millis();
     const pd::IqRefusal r = iq().start(f, now);
     if (r == pd::IqRefusal::None) {
-        g_iq_phase = pd::IqPhase::Idle;
+        g_st.iq_phase = pd::IqPhase::Idle;
         g_iq_closed = 0;
         K2LOG("[IQ] t=%u started (contract sniffed: %u, source id %u)\n", unsigned(now), unsigned(iq().watch().contract().ready),
               unsigned(iq().watch().next_id()));
@@ -1221,7 +1221,7 @@ pd::LimRefusal limit_arm(const pd::LimConfig& cfg, const pd::LimFacts& outside, 
     }
     // A far sink's Request on this attach means the always-fed sniffer holds its contract: limit it now, no replug.
     lim().arm(cfg, systick::millis(), seed && far_sink_seen() ? &iq().watch() : nullptr);
-    g_lim_on = true;
+    g_st.lim_on = true;
     g_lim_logged = pd::LimState::Armed;
     g_lim_logged_inj = 0;
     g_lim_logged_rdo = 0;
@@ -1240,12 +1240,12 @@ pd::LimRefusal limit_arm(std::uint32_t limit_mw, const pd::LimFacts& outside, bo
 }
 
 void limit_disarm() {
-    if (g_lim_on) lim().disarm();   // lim_report() logs it and lets the hot paths go
+    if (g_st.lim_on) lim().disarm();   // lim_report() logs it and lets the hot paths go
 }
 
-bool limit_armed() { return g_lim_on && lim().armed(); }
+bool limit_armed() { return g_st.lim_on && lim().armed(); }
 const pd::LimStatus& limit_status() { return lim().status(); }
-bool limit_holds_sink() { return g_lim_on && lim().sink_holds_forged(); }
+bool limit_holds_sink() { return g_st.lim_on && lim().sink_holds_forged(); }
 bool limit_seed_ready() { return far_sink_seen() && iq().watch().contract().ready; }
 namespace detail {
 void lim_report() {
@@ -1274,54 +1274,54 @@ void lim_report() {
         if (s.state == pd::LimState::Off) K2LOG("[LIM] t=%u off: %s\n", t, pd::lim_why_name(s.why));
         else K2LOG("[LIM] t=%u %s\n", t, pd::lim_state_name(s.state));
     }
-    if (!lim().armed() && !lim().sink_holds_forged()) g_lim_on = false;   // fed on until the sink has a real list again
+    if (!lim().armed() && !lim().sink_holds_forged()) g_st.lim_on = false;   // fed on until the sink has a real list again
 }
 }  // namespace detail
 
 bool vconn_request() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only || sink().status().state != pd::SinkState::Ready || !emkra::vconn_switch_allowed(g_ra)) {
-        K2LOG("[VCONN] request refused: cc=%u inline=%d sink state %u\n", unsigned(g_active_cc), int(inline_now()), unsigned(sink().status().state));
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only || sink().status().state != pd::SinkState::Ready || !emkra::vconn_switch_allowed(g_st.ra)) {
+        K2LOG("[VCONN] request refused: cc=%u inline=%d sink state %u\n", unsigned(g_st.active_cc), int(inline_now()), unsigned(sink().status().state));
         return false;
     }
-    const bool ok = g_vconn.request(systick::millis());
+    const bool ok = g_st.vconn.request(systick::millis());
     K2LOG("[VCONN] request %s\n", ok ? K2_P("queued") : K2_P("refused: a swap is running"));
     if (ok) vconn_mark();
     return ok;
 }
 
 bool vconn_roundtrip() {
-    if (g_active_cc == 0 || inline_now() || g_legacy_only || sink().status().state != pd::SinkState::Ready) {
-        K2LOG("[VCONN] round trip refused: cc=%u inline=%d sink state %u\n", unsigned(g_active_cc), int(inline_now()), unsigned(sink().status().state));
+    if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only || sink().status().state != pd::SinkState::Ready) {
+        K2LOG("[VCONN] round trip refused: cc=%u inline=%d sink state %u\n", unsigned(g_st.active_cc), int(inline_now()), unsigned(sink().status().state));
         return false;
     }
-    const bool ok = g_vconn.request(systick::millis(), true);
-    g_vconn_give = ok;
-    K2LOG("[VCONN] round trip %s (ra=%d)\n", ok ? K2_P("queued") : K2_P("refused: a swap is running"), int(g_ra));
+    const bool ok = g_st.vconn.request(systick::millis(), true);
+    g_st.vconn_give = ok;
+    K2LOG("[VCONN] round trip %s (ra=%d)\n", ok ? K2_P("queued") : K2_P("refused: a swap is running"), int(g_st.ra));
     if (ok) vconn_mark();
     return ok;
 }
 
 bool data_reset() {
-    if (g_active_cc == 0 || inline_now() || sink().status().state != pd::SinkState::Ready) return false;
-    const bool ok = g_vconn.send_raw(14);
+    if (g_st.active_cc == 0 || inline_now() || sink().status().state != pd::SinkState::Ready) return false;
+    const bool ok = g_st.vconn.send_raw(14);
     K2LOG("[VCONN] Data_Reset %s\n", ok ? K2_P("queued") : K2_P("refused: TX slot busy"));
     return ok;
 }
 
 VconnInfo vconn_info() {
     VconnInfo v;
-    v.state = std::uint8_t(g_vconn.state());
-    v.why = std::uint8_t(g_vconn.why());
-    v.applied = g_vconn_applied ? 1 : 0;
-    v.swaps_rx = g_vconn.swaps_rx();
-    v.active_cc = g_active_cc;
+    v.state = std::uint8_t(g_st.vconn.state());
+    v.why = std::uint8_t(g_st.vconn.why());
+    v.applied = g_st.vconn_applied ? 1 : 0;
+    v.swaps_rx = g_st.vconn.swaps_rx();
+    v.active_cc = g_st.active_cc;
     cc_net_mv(v.cc1_mv, v.cc2_mv);
     return v;
 }
 
 bool send_sop_prime_frame(std::span<const std::uint8_t> tokens) {
-    if (g_active_cc == 0) return false;
-    if (!g_tx_allowed) {
+    if (g_st.active_cc == 0) return false;
+    if (!g_st.tx_allowed) {
         K2LOG("[FUSB302] SOP' TX refused (passive)\n");
         return false;
     }
@@ -1350,8 +1350,8 @@ pd::Identity g_ident_identity;
 pd::ExtInfo g_ident_ext;
 
 void alone_handback() {
-    g_ident_alone = false;
-    g_ident_alone_hold = true;
+    g_st.ident_alone = false;
+    g_st.ident_alone_hold = true;
     sink().detach();
     K2LOG("[ID] alone: line released\n");
 }
@@ -1392,9 +1392,9 @@ std::uint8_t g_iq_closed = 0;
 [[gnu::noinline]] void log_epr_info(pd::EprInfo s) {
     switch (s) {
         case pd::EprInfo::Got:
-            K2LOG("[PD] EPR caps info: list received (%d PDOs)\n", g_engine.epr_info.num_pdos);
-            for (unsigned i = 0; i < g_engine.epr_info.num_pdos && i < g_engine.epr_info.pdos.size(); i++)
-                K2LOG("[PD] EPR caps info: PDO%u raw=%08X\n", i + 1, unsigned(g_engine.epr_info.pdos[i].raw));
+            K2LOG("[PD] EPR caps info: list received (%d PDOs)\n", g_st.engine.epr_info.num_pdos);
+            for (unsigned i = 0; i < g_st.engine.epr_info.num_pdos && i < g_st.engine.epr_info.pdos.size(); i++)
+                K2LOG("[PD] EPR caps info: PDO%u raw=%08X\n", i + 1, unsigned(g_st.engine.epr_info.pdos[i].raw));
             break;
         case pd::EprInfo::Refused: K2LOG("[PD] EPR caps info: refused (Reject / Not_Supported)\n"); break;
         case pd::EprInfo::Timeout: K2LOG("[PD] EPR caps info: no answer\n"); break;
@@ -1403,7 +1403,7 @@ std::uint8_t g_iq_closed = 0;
 }
 
 [[gnu::noinline]] void log_ext(unsigned type) {
-    const pd::ExtInfo& x = g_engine.ext;
+    const pd::ExtInfo& x = g_st.engine.ext;
     switch (type) {
         case pd::kExtSourceCapsExt:
             K2LOG("[PD] Source_Cap_Ext: VID=0x%04X PID=0x%04X XID=0x%08X FW=%d HW=%d PDP=%dW EPR=%dW\n",
@@ -1438,14 +1438,14 @@ std::uint8_t g_iq_closed = 0;
         K2LOG("[EMARK] Active VDO2: max %dC, shutdown %dC, U3 power %d, USB4=%d, lanes=%d, gen2=%d, optical=%d\n",
                     e.max_temp_c, e.shutdown_temp_c, e.u3_power, e.usb4_supported, e.usb_lanes, e.usb_gen2,
                     e.optical_isolated);
-    if (g_engine.cable_thunderbolt()) K2LOG("[EMARK] Cable advertises Thunderbolt SVID 0x8087\n");
+    if (g_st.engine.cable_thunderbolt()) K2LOG("[EMARK] Cable advertises Thunderbolt SVID 0x8087\n");
 }
 
 void log_vdm(std::uint16_t header, std::span<const std::uint8_t> payload) {
     if (payload.size() < 4) return;
     const std::uint32_t hdr = payload[0] | (payload[1] << 8) | (payload[2] << 16) | (std::uint32_t(payload[3]) << 24);
     const unsigned cmd_type = (hdr >> 6) & 3, cmd = hdr & 0x1F;
-    const pd::VdmInfo& v = (header >> 8) & 1 ? g_engine.vdm : g_engine.sink_vdm;
+    const pd::VdmInfo& v = (header >> 8) & 1 ? g_st.engine.vdm : g_st.engine.sink_vdm;
     K2LOG("[VDM] hdr=0x%08X SVID=0x%04X (%s) type=%u cmd=%u\n", unsigned(hdr), unsigned(hdr >> 16),
                 pd::svid_name(hdr >> 16).c_str(), cmd_type, cmd);
     if (cmd_type != 1 || (hdr >> 16) != pd::kSvidPd) return;
@@ -1469,22 +1469,22 @@ void log_trigger(const pd::Choice& c, pd::Err e) {
     if (e == pd::Err::Ok)
         K2LOG("[PD] t=%u Trigger pos %d (asked %d mV %d mA) -> %d mV %d mA RDO 0x%08X session %u: ok\n",
                     unsigned(systick::millis()), c.pos, c.mv, c.ma, p.mv, p.ma, unsigned(p.rdo),
-                    unsigned(g_session.id()));
+                    unsigned(g_st.session.id()));
     else
         K2LOG("[PD] Trigger pos %d (asked %d mV %d mA): %s\n", c.pos, c.mv, c.ma, pd::err_name(e));
 }
 
 void log_boot_notes() {
-    for (unsigned i = 0; i < g_boot_note_n; i++)
-        K2LOG("[BOOT] t=%u %s=0x%02X\n", unsigned(g_boot_notes[i].ms), g_boot_notes[i].kind == 0 ? "sw0" : "cc", unsigned(g_boot_notes[i].val));
-    for (unsigned i = 0; i < g_readback_n; i++)
-        K2LOG("[BOOT] t=%u sw0 readback=0x%02X\n", unsigned(g_readbacks[i].ms), unsigned(g_readbacks[i].val));
-    K2LOG("[BOOT] cc write trace: %u kept, %u more not kept; Rd pin 0x%X inherited %u\n", g_boot_note_n, g_boot_note_lost,
-          unsigned(g_pin_rd), unsigned(g_rd_inherited));
+    for (unsigned i = 0; i < g_st.boot_note_n; i++)
+        K2LOG("[BOOT] t=%u %s=0x%02X\n", unsigned(g_st.boot_notes[i].ms), g_st.boot_notes[i].kind == 0 ? "sw0" : "cc", unsigned(g_st.boot_notes[i].val));
+    for (unsigned i = 0; i < g_st.readback_n; i++)
+        K2LOG("[BOOT] t=%u sw0 readback=0x%02X\n", unsigned(g_st.readbacks[i].ms), unsigned(g_st.readbacks[i].val));
+    K2LOG("[BOOT] cc write trace: %u kept, %u more not kept; Rd pin 0x%X inherited %u\n", g_st.boot_note_n, g_st.boot_note_lost,
+          unsigned(g_st.pin_rd), unsigned(g_st.rd_inherited));
 }
 
 void iq_report() {
-    if (!g_iq_inited) return;
+    if (!g_st.iq_inited) return;
     const pd::IqStatus& s = iq().status();
     if (s.closed != g_iq_closed) {
         g_iq_closed = s.closed;
@@ -1492,9 +1492,9 @@ void iq_report() {
               pd::iq_step_name(s.q.step), unsigned(s.q.id), unsigned(s.q.attempt), pd::iq_result_name(s.q.result),
               unsigned(s.q.dev_msgs), unsigned(s.q.dev_goodcrc), unsigned(s.q.src_msgs));
     }
-    if (s.phase == g_iq_phase && s.step == g_iq_step) return;
-    g_iq_phase = s.phase;
-    g_iq_step = s.step;
+    if (s.phase == g_st.iq_phase && s.step == g_st.iq_step) return;
+    g_st.iq_phase = s.phase;
+    g_st.iq_step = s.step;
     pdtrace::mark(pdtrace::kMarkInterrogate,
                   std::uint16_t(unsigned(s.phase) | unsigned(s.step) << 4 | unsigned(s.why) << 8 | unsigned(s.match) << 12),
                   std::uint16_t(s.asked_mask | s.ok_mask << 8));
@@ -1524,16 +1524,16 @@ void iq_report() {
 
 pd::RereadLink reread_link() {
     return {.contract = sink().status().state == pd::SinkState::Ready,
-            .pdos = std::uint8_t(g_engine.caps.valid ? g_engine.caps.num_pdos : 0),
-            .rev = std::uint8_t(g_engine.caps.valid ? g_engine.caps.spec_rev : 0),
-            .svids = std::span<const std::uint16_t>(g_engine.vdm.svids.data(), g_engine.vdm.num_svids)};
+            .pdos = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0),
+            .rev = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 0),
+            .svids = std::span<const std::uint16_t>(g_st.engine.vdm.svids.data(), g_st.engine.vdm.num_svids)};
 }
 
 void reread_housekeeping(std::uint32_t now) {
-    if (!reread_running() && g_reread_log_pending) {
-        g_reread_log_pending = false;
+    if (!reread_running() && g_st.reread_log_pending) {
+        g_st.reread_log_pending = false;
         const pd::RereadStatus& rs = reread().status();
-        const unsigned held = g_engine.caps.valid ? g_engine.caps.num_pdos : 0;
+        const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
         pdtrace::mark(pdtrace::kMarkReread, std::uint16_t(0x8000 | (rs.skipped_mask << 8) | rs.ok_mask),
                       std::uint16_t((rs.avs_seen ? 0x8000 : 0) | (rs.caps_rx << 8) | rs.pdos_last));
         K2LOG("[REREAD] %s ok=0x%02X skipped=0x%02X notsup=0x%02X caps_rx=%u pdos %u -> %u (last list %u) avs=%d attach_failed=%d\n",
@@ -1541,16 +1541,16 @@ void reread_housekeeping(std::uint32_t now) {
               unsigned(rs.notsup_mask), unsigned(rs.caps_rx), unsigned(rs.pdos_before), held, unsigned(rs.pdos_last), int(rs.avs_seen), int(rs.attach_failed));
         // An attach run that failed or was aborted made nothing worth keeping; the survey's wire run never made the attach, so
         // stopping its questions (a load, a tool, a source Soft_Reset) keeps the linger (HW 2026-12-03: the woken attach went dark).
-        const bool nothing = !g_reread_wire && (rs.attach_failed || rs.state == pd::RereadState::Aborted);
-        g_reread_wire = false;
-        g_reread_release_at = nothing ? now : now + kRereadLingerMs;
+        const bool nothing = !g_st.reread_wire && (rs.attach_failed || rs.state == pd::RereadState::Aborted);
+        g_st.reread_wire = false;
+        g_st.reread_release_at = nothing ? now : now + kRereadLingerMs;
     }
-    if (g_run_owner && (g_reread_owns_rd || g_reread_made_contract)) {
-        g_reread_release_at = now + kRereadLingerMs;
+    if (g_st.run_owner && (g_st.reread_owns_rd || g_st.reread_made_contract)) {
+        g_st.reread_release_at = now + kRereadLingerMs;
         return;
     }
-    if ((g_reread_owns_rd || g_reread_made_contract) && !reread_running() && !g_reread_log_pending &&
-        std::int32_t(now - g_reread_release_at) >= 0) {
+    if ((g_st.reread_owns_rd || g_st.reread_made_contract) && !reread_running() && !g_st.reread_log_pending &&
+        std::int32_t(now - g_st.reread_release_at) >= 0) {
         const pd::SinkStatus& ss = sink().status();
         const bool quiet = ss.state == pd::SinkState::Idle || ss.state == pd::SinkState::Ready || ss.state == pd::SinkState::Failed;
         if (!quiet) return;
@@ -1558,63 +1558,63 @@ void reread_housekeeping(std::uint32_t now) {
             sink().release(now);
             return;
         }
-        K2LOG("[REREAD] attach released: contract %d, Rd %d\n", int(g_reread_made_contract), int(g_reread_owns_rd));
-        if (g_reread_owns_rd) set_rd_for_run(false, false);
-        g_reread_owns_rd = false; g_ident_owns_rd = false;
-        g_reread_made_contract = false;
-        g_legacy_only = false;
+        K2LOG("[REREAD] attach released: contract %d, Rd %d\n", int(g_st.reread_made_contract), int(g_st.reread_owns_rd));
+        if (g_st.reread_owns_rd) set_rd_for_run(false, false);
+        g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
+        g_st.reread_made_contract = false;
+        g_st.legacy_only = false;
         sink().detach();
     }
 }
 
 void ident_wait_refuse() {
-    if (!g_ident_wait) return;
-    g_ident_wait = false;
+    if (!g_st.ident_wait) return;
+    g_st.ident_wait = false;
     K2LOG("[ID] alone: no Ready contract within %u ms, Identify not sent (sink state %d)\n",
-          unsigned(systick::millis() - g_ident_wait_at), int(sink().status().state));
-    if (g_ident_alone) alone_handback();
+          unsigned(systick::millis() - g_st.ident_wait_at), int(sink().status().state));
+    if (g_st.ident_alone) alone_handback();
 }
 
 void ident_result_gate(std::uint32_t now) {
-    if (g_wait_kind == raguard::WaitKind::NoSource || g_wait_kind == raguard::WaitKind::ChargerWaiting) {
+    if (g_st.wait_kind == raguard::WaitKind::NoSource || g_st.wait_kind == raguard::WaitKind::ChargerWaiting) {
         if (!g_ident_gone_timing) { g_ident_gone_timing = true; g_ident_gone_since = now; }
         if (now - g_ident_gone_since >= kIdentGoneMs) {
-            g_ident_result_valid = false;
-            g_ident_alone_hold = false;
+            g_st.ident_result_valid = false;
+            g_st.ident_alone_hold = false;
             g_ident_gone_timing = false;
         }
     } else g_ident_gone_timing = false;
 }
 
 void ident_service(std::uint32_t now2) {
-    if (g_ident_wait) {
+    if (g_st.ident_wait) {
         const bool ready = !inline_now()
-                           && sink().status().state == pd::SinkState::Ready && g_session.fresh() && g_active_cc != 0;
-        if (ready && g_ident_ready_at == 0) g_ident_ready_at = now2;
-        if (ready && now2 - g_ident_ready_at >= kIdentSettleMs) {
-            g_ident_wait = false;
-            g_ident_session = g_session.id();
-            g_ident_result_valid = true;
-            g_ident_alone_hold = false;
+                           && sink().status().state == pd::SinkState::Ready && g_st.session.fresh() && g_st.active_cc != 0;
+        if (ready && g_st.ident_ready_at == 0) g_st.ident_ready_at = now2;
+        if (ready && now2 - g_st.ident_ready_at >= kIdentSettleMs) {
+            g_st.ident_wait = false;
+            g_st.ident_session = g_st.session.id();
+            g_st.ident_result_valid = true;
+            g_st.ident_alone_hold = false;
             ident_begin(now2);
-            g_ident_was_running = true;
-            K2LOG("[ID] alone: Ready contract after %u ms, Identify started\n", unsigned(g_ident_ready_at - g_ident_wait_at));
-        } else if (now2 - g_ident_wait_at >= kIdentWaitTimeoutMs) {
+            g_st.ident_was_running = true;
+            K2LOG("[ID] alone: Ready contract after %u ms, Identify started\n", unsigned(g_st.ident_ready_at - g_st.ident_wait_at));
+        } else if (now2 - g_st.ident_wait_at >= kIdentWaitTimeoutMs) {
             ident_wait_refuse();
         }
     }
-    if (g_ident_was_running && !ident_running()) {
-        g_ident_was_running = false;
+    if (g_st.ident_was_running && !ident_running()) {
+        g_st.ident_was_running = false;
         const pd::IdStatus& st = ident().status();
-        g_ident_identity = g_engine.vdm.identity.valid ? g_engine.vdm.identity : g_engine.sink_vdm.identity;
-        g_ident_ext = g_engine.ext;
+        g_ident_identity = g_st.engine.vdm.identity.valid ? g_st.engine.vdm.identity : g_st.engine.sink_vdm.identity;
+        g_ident_ext = g_st.engine.ext;
         K2LOG("[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n", int(st.state), unsigned(st.ok_mask),
               unsigned(st.skipped_mask), unsigned(st.retries), int(st.why), unsigned(st.dual_role), unsigned(st.sink_ext_len));
-        if (g_ident_alone) alone_handback();
+        if (g_st.ident_alone) alone_handback();
     }
-    if (g_ident_owns_rd && !ident_running() && !g_ident_wait) {
-        g_ident_owns_rd = false;
-        if (g_rd_start) {
+    if (g_st.ident_owns_rd && !ident_running() && !g_st.ident_wait) {
+        g_st.ident_owns_rd = false;
+        if (g_st.rd_start) {
             set_rd_for_run(false, false);
             K2LOG("[ID] alone attach released: Rd off\n");
         }
@@ -1622,7 +1622,7 @@ void ident_service(std::uint32_t now2) {
 }
 
 pd::Err request_inner(const pd::Choice& c, bool over_load) {
-    if (g_legacy_only) return pd::Err::Busy;
+    if (g_st.legacy_only) return pd::Err::Busy;
     if (const pd::TriggerRefusal r = trigger_refusal(); r != pd::TriggerRefusal::None) {
         if (!over_load || !pd::over_load_allowed(over_load_facts())) {
             K2LOG("[PD] trigger refused: inline (%s)\n", pd::trigger_refusal_name(r));
@@ -1630,20 +1630,20 @@ pd::Err request_inner(const pd::Choice& c, bool over_load) {
         }
         K2LOG("[PD] trigger over-load: far sink attached, no far PD message this attach (lab only)\n");
     }
-    if (g_active_cc == 0) return pd::Err::NoCaps;
+    if (g_st.active_cc == 0) return pd::Err::NoCaps;
     if (sink().hv_lock() && c.pos > 1) {
         K2LOG("[LOOP] request pos %d %d mV refused: 5V lock\n", c.pos, c.mv);
         return pd::Err::OverCap;
     }
-    if (ident_running() || probe_running() || g_prep.active()) return pd::Err::Busy;
-    if (!g_session.fresh()) {
+    if (ident_running() || probe_running() || g_st.prep.active()) return pd::Err::Busy;
+    if (!g_st.session.fresh()) {
         K2LOG("[PD] Trigger refused: no Source_Capabilities in this attach (session %u)\n",
-                    unsigned(g_session.id()));
+                    unsigned(g_st.session.id()));
         return pd::Err::NoCaps;
     }
-    if (!g_caps_acked && g_engine.caps.valid && c.pos != 0 && c.pos <= g_engine.caps.num_pdos) {
-        g_prep_choice = c;
-        g_prep.start(systick::millis(), g_caps_count, false);
+    if (!g_st.caps_acked && g_st.engine.caps.valid && c.pos != 0 && c.pos <= g_st.engine.caps.num_pdos) {
+        g_st.prep_choice = c;
+        g_st.prep.start(systick::millis(), g_st.caps_count, false);
         K2LOG("[PD] Trigger pos %d %d mV %d mA: preparing (last caps not ACKed)\n", c.pos, c.mv, c.ma);
         return pd::Err::Ok;
     }
@@ -1656,7 +1656,7 @@ pd::Err request_inner(const pd::Choice& c, bool over_load) {
 }  // namespace detail
 
 bool rp_on_line() {
-    if (g_active_cc != 0) return true;
+    if (g_st.active_cc != 0) return true;
     std::uint8_t sw0 = 0, mdac = 0;
     if (!rd(kSwitches0, sw0) || !rd(kMeasure, mdac)) return false;
     const std::uint8_t pd_bits = std::uint8_t(sw0 & (kPdwn1 | kPdwn2));
@@ -1674,110 +1674,110 @@ bool rp_on_line() {
 }
 
 void set_inline(bool on) {
-    if (on == g_inline) return;
-    g_inline = on;
+    if (on == g_st.is_inline) return;
+    g_st.is_inline = on;
     if (on) ident_wait_refuse();
     apply_rd();
     g_cc_sink_mv = -1;
-    g_detach.inline_begin();
-    pdtrace::link(g_inline, false);
+    g_st.detach.inline_begin();
+    pdtrace::link(g_st.is_inline, false);
     usb::log(on ? K2_P("[PD] Inline: real sink attached, active operations need confirm\n")
                 : K2_P("[PD] Inline cleared\n"));
 }
 
 void set_wait_kind(raguard::WaitKind kind) {
-    g_wait_kind = kind;
+    g_st.wait_kind = kind;
     // The toggle outlives the attach (our Rd voids the trace: Unknown); an empty port or a steady Rp ends it.
     if (kind == raguard::WaitKind::DualRolePort) g_drp_seen = true;
     else if (kind == raguard::WaitKind::NoSource || kind == raguard::WaitKind::ChargerWaiting) g_drp_seen = false;
     ident_result_gate(systick::millis());
 }
-raguard::WaitKind wait_kind() { return g_wait_kind; }
-bool caps_this_attach() { return g_session.fresh(); }
+raguard::WaitKind wait_kind() { return g_st.wait_kind; }
+bool caps_this_attach() { return g_st.session.fresh(); }
 
 void unit_detach() {
     listen_lost();
-    g_reread_owns_rd = false; g_ident_owns_rd = false;
-    g_reread_made_contract = false;
+    g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
+    g_st.reread_made_contract = false;
     reread().abort();
-    g_prep.abort();
-    const bool pinned = g_pin_rd != 0;   // a K2 on the brick's VBUS: opening the path would be the Rd glitch that killed it (hardware 2026-11-06)
+    g_st.prep.abort();
+    const bool pinned = g_st.pin_rd != 0;   // a K2 on the brick's VBUS: opening the path would be the Rd glitch that killed it (hardware 2026-11-06)
     self_power_leave();
     set_rd_for_run(false, true);
-    g_rd_op = false;
-    g_rd_gate.reset();
+    g_st.rd_op = false;
+    g_st.rd_gate.reset();
     reset_contract_linger();
     apply_rd();
     if (!pinned) cc_open_begin(pd::kDetachDarkMs + kCcOpenSlackMs);   // the unit gap is a detach too: held for the caller's longest dark wait (unit_attach closes it)
     sink().detach();
-    g_legacy_only = false;
-    g_detach.reset();
-    g_engine.reset_source();
-    g_new_source = true;
-    g_pd_traffic = false;
-    g_last_rx_ms = systick::millis();
+    g_st.legacy_only = false;
+    g_st.detach.reset();
+    g_st.engine.reset_source();
+    g_st.new_source = true;
+    g_st.pd_traffic = false;
+    g_st.last_rx_ms = systick::millis();
     usb::log(K2_P("[PD] Unit detach: Rd off, sink forgotten\n"));
 }
 void unit_attach(bool legacy) {
     listen_lost();
-    g_reread_owns_rd = false; g_ident_owns_rd = false;
-    g_reread_made_contract = false;
-    g_legacy_only = legacy;
+    g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
+    g_st.reread_made_contract = false;
+    g_st.legacy_only = legacy;
     self_power_restore();
     sink().detach();
-    g_detach.reset();
-    g_engine.reset_source();
-    g_new_source = true;
-    g_pd_traffic = false;
-    g_last_rx_ms = systick::millis();
-    if (legacy && !g_sop_prime_hook) {
-        g_crc.reset();
-        if (g_crc_on) { g_crc_on = false; write_sw1(); }
+    g_st.detach.reset();
+    g_st.engine.reset_source();
+    g_st.new_source = true;
+    g_st.pd_traffic = false;
+    g_st.last_rx_ms = systick::millis();
+    if (legacy && !g_st.sop_prime_hook) {
+        g_st.crc.reset();
+        if (g_st.crc_on) { g_st.crc_on = false; write_sw1(); }
     }
     set_rd_for_run(true, false);
     usb::log(legacy ? K2_P("[PD] Unit attach: PD-silent\n") : K2_P("[PD] Unit attach: PD\n"));
 }
 void unit_hold(bool legacy) {
     listen_lost();
-    g_reread_owns_rd = false; g_ident_owns_rd = false;
-    g_reread_made_contract = false;
+    g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
+    g_st.reread_made_contract = false;
     reread().abort();
-    g_prep.abort();
-    g_legacy_only = legacy;
+    g_st.prep.abort();
+    g_st.legacy_only = legacy;
     sink().detach();
     if (!legacy) sink().soft_reset(systick::millis());
-    g_detach.reset();
-    g_engine.reset_source();
-    g_new_source = true;
-    g_pd_traffic = false;
-    g_last_rx_ms = systick::millis();
+    g_st.detach.reset();
+    g_st.engine.reset_source();
+    g_st.new_source = true;
+    g_st.pd_traffic = false;
+    g_st.last_rx_ms = systick::millis();
     usb::log(legacy ? K2_P("[PD] Unit hold: PD-silent, Rd kept\n") : K2_P("[PD] Unit hold: Soft_Reset, Rd kept\n"));
 }
 bool rd_for_run(bool on) {
-    if (on) g_run_left_contract = false;   // a new owner of the line; run_left_mark() is the charger test's end alone
+    if (on) g_st.run_left_contract = false;   // a new owner of the line; run_left_mark() is the charger test's end alone
     listen_lost();
-    g_reread_owns_rd = false; g_ident_owns_rd = false;
-    g_reread_made_contract = false;
-    if (g_ra) {
-        g_ra_run = on;
+    g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
+    g_st.reread_made_contract = false;
+    if (g_st.ra) {
+        g_st.ra_run = on;
         if (!on) ra_set(false);
     }
     return set_rd_for_run(on, false);
 }
-void run_left_mark() { g_run_left_contract = true; }
+void run_left_mark() { g_st.run_left_contract = true; }
 void rd_for_run_pause() {
-    listen_lost(); g_reread_owns_rd = false; g_ident_owns_rd = false; g_reread_made_contract = false;
+    listen_lost(); g_st.reread_owns_rd = false; g_st.ident_owns_rd = false; g_st.reread_made_contract = false;
     set_rd_for_run(false, true);
     cc_open_begin(pd::kRdOffGapMs + kCcOpenSlackMs);   // the Rd off is not a detach while the Ra or the switches load the line: open it for the gap
 }
-bool rd_for_run_on() { return g_rd_start; }
+bool rd_for_run_on() { return g_st.rd_start; }
 
 // ---- lab listen attach (pd::Listen, include/k2/pd/pd_listen.hpp) ----
 namespace {
 bool s_listen_wiring = false;   // listen_start's own unit_detach / unit_attach calls are not "another owner"
 void listen_end_log(const char* how) {
-    K2LOG("[LISTEN] End: %s after %u frames (window %u s, port label %u, VBUS %d mV), Rd off, passive idle\n", how, unsigned(g_listen.frames()),
-          unsigned(g_listen.secs()), unsigned(g_listen.port()), int(g_vbus_mv));
+    K2LOG("[LISTEN] End: %s after %u frames (window %u s, port label %u, VBUS %d mV), Rd off, passive idle\n", how, unsigned(g_st.listen.frames()),
+          unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv));
 }
 // The window opens: Rd on with Auto-CRC off and the passive CONTROL1 (ENSOP1 ENSOP2 RX_FLUSH ENSOP1DB ENSOP2DB; plain SOP has no enable
 // bit and is always received), the TX choke point shut. Called once the detach wait is over, or at once for no_detach.
@@ -1785,37 +1785,37 @@ void listen_rd_on() {
     s_listen_wiring = true;
     unit_attach(true);
     s_listen_wiring = false;
-    g_crc_on = false;
-    g_tx_allowed = false;
+    g_st.crc_on = false;
+    g_st.tx_allowed = false;
     write_sw1();
 }
 }  // namespace
 namespace detail {
 // Another owner took the unit's Rd (a charger-test START, an attach, a hold): the window is over and the wire is theirs.
 void listen_lost() {
-    if (s_listen_wiring || !g_listen.running()) return;
-    g_listen.lost();
-    g_tx_allowed = false;
-    listen_end_log(pd::listen_end_name(g_listen.end()));
+    if (s_listen_wiring || !g_st.listen.running()) return;
+    g_st.listen.lost();
+    g_st.tx_allowed = false;
+    listen_end_log(pd::listen_end_name(g_st.listen.end()));
 }
 // poll(): the window runs out; the Rd goes off and the idle passive scan takes over (it re-attaches whatever is plugged in).
 void listen_tick() {
     // The e-marker spoof, the Ra mode or an inline link came along: Auto-CRC or the Rd would no longer be ours alone.
-    const bool foreign = g_sop_prime_hook != nullptr || g_ra || inline_now();
-    if (foreign) g_listen.lost();
+    const bool foreign = g_st.sop_prime_hook != nullptr || g_st.ra || inline_now();
+    if (foreign) g_st.listen.lost();
     // The detach wait: Rd stays off until the source's VBUS is gone (or 1.5 s), then it comes on and the window opens.
-    if (!foreign && g_listen.dropping()) {
+    if (!foreign && g_st.listen.dropping()) {
         const std::int32_t vbus = g_vbus_mv;
-        if (g_listen.settle(systick::millis(), vbus)) {
+        if (g_st.listen.settle(systick::millis(), vbus)) {
             listen_rd_on();
             K2LOG("[LISTEN] Rd on, VBUS %d mV after %u ms (%s), window %u s, Auto-CRC off, SOP/SOP'/SOP'' received, nothing transmitted\n",
-                  int(vbus), unsigned(g_listen.dropped_ms()), pd::listen_drop_name(g_listen.drop()), unsigned(g_listen.secs()));
+                  int(vbus), unsigned(g_st.listen.dropped_ms()), pd::listen_drop_name(g_st.listen.drop()), unsigned(g_st.listen.secs()));
         }
         return;
     }
-    if (!foreign && g_listen.tick(systick::millis())) return;
-    g_tx_allowed = false;
-    listen_end_log(pd::listen_end_name(g_listen.end()));
+    if (!foreign && g_st.listen.tick(systick::millis())) return;
+    g_st.tx_allowed = false;
+    listen_end_log(pd::listen_end_name(g_st.listen.end()));
     s_listen_wiring = true;
     unit_detach();
     s_listen_wiring = false;
@@ -1824,17 +1824,17 @@ void listen_tick() {
 
 pd::ListenRefusal listen_start(std::uint8_t secs, std::uint8_t port, const pd::ListenFacts& remote, bool detach) {
     pd::ListenFacts f = remote;
-    f.ports_busy = f.ports_busy || g_run_owner || busy_why() != pd::BusyWhy::None || g_rd_start || g_rd_op || g_ident_wait ||
-                   g_ident_owns_rd || g_reread_owns_rd || g_reread_made_contract || reread_running() || probe_running() ||
-                   g_prep.active() || g_hr_tool_armed || g_cable_read
+    f.ports_busy = f.ports_busy || g_st.run_owner || busy_why() != pd::BusyWhy::None || g_st.rd_start || g_st.rd_op || g_st.ident_wait ||
+                   g_st.ident_owns_rd || g_st.reread_owns_rd || g_st.reread_made_contract || reread_running() || probe_running() ||
+                   g_st.prep.active() || g_st.hr_tool_armed || g_st.cable_read
 #if K2_HOST_REPORT
                    || g_lh != nullptr
 #endif
         ;
     f.inline_mode = f.inline_mode || inline_now();
-    f.rd_pinned = f.rd_pinned || g_pin_rd != 0;
-    f.spoof_armed = f.spoof_armed || g_sop_prime_hook != nullptr || g_ra;
-    const pd::ListenRefusal r = g_listen.start(systick::millis(), secs, port, f, detach);
+    f.rd_pinned = f.rd_pinned || g_st.pin_rd != 0;
+    f.spoof_armed = f.spoof_armed || g_st.sop_prime_hook != nullptr || g_st.ra;
+    const pd::ListenRefusal r = g_st.listen.start(systick::millis(), secs, port, f, detach);
     if (r != pd::ListenRefusal::None) {
         K2LOG("[LISTEN] Refused: %s\n", pd::listen_refusal_name(r));
         return r;
@@ -1846,82 +1846,82 @@ pd::ListenRefusal listen_start(std::uint8_t secs, std::uint8_t port, const pd::L
     s_listen_wiring = true;
     unit_detach();
     s_listen_wiring = false;
-    g_tx_allowed = false;
+    g_st.tx_allowed = false;
     if (!detach) {
         listen_rd_on();
         K2LOG("[LISTEN] Start: %u s, port label %u, no detach: Rd on, VBUS %d mV, Auto-CRC off, SOP/SOP'/SOP'' received, nothing transmitted\n",
-              unsigned(g_listen.secs()), unsigned(g_listen.port()), int(g_vbus_mv));
+              unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv));
         return r;
     }
     K2LOG("[LISTEN] Start: %u s, port label %u, detach: Rd off, VBUS %d mV, waiting for vSafe0V (max %u ms), nothing transmitted\n",
-          unsigned(g_listen.secs()), unsigned(g_listen.port()), int(g_vbus_mv), unsigned(pd::kListenDropMaxMs));
+          unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv), unsigned(pd::kListenDropMaxMs));
     return r;
 }
 void listen_stop() {
-    if (!g_listen.running()) return;
-    g_listen.stop();
-    g_tx_allowed = false;
-    listen_end_log(pd::listen_end_name(g_listen.end()));
+    if (!g_st.listen.running()) return;
+    g_st.listen.stop();
+    g_st.tx_allowed = false;
+    listen_end_log(pd::listen_end_name(g_st.listen.end()));
     s_listen_wiring = true;
     unit_detach();
     s_listen_wiring = false;
 }
-bool listen_active() { return g_listen.running(); }
-const pd::Listen& listen_status() { return g_listen; }
-std::uint8_t idle_wake_line() { return g_idle_wake.line(); }
+bool listen_active() { return g_st.listen.running(); }
+const pd::Listen& listen_status() { return g_st.listen; }
+std::uint8_t idle_wake_line() { return g_st.idle_wake.line(); }
 std::int32_t open_cc_mv(std::uint8_t line) { return rdseek().open_mv(line); }
 
-std::uint32_t cable_seq() { return g_engine.cable_acks; }
-std::uint32_t session() { return g_session.id(); }
+std::uint32_t cable_seq() { return g_st.engine.cable_acks; }
+std::uint32_t session() { return g_st.session.id(); }
 const pd::CableLimits& physical_cable() {
     static constexpr pd::CableLimits unknown;
-    if (g_physical_session == g_session.id()) return g_physical_cable;
-    return g_rd_start && g_scanned_valid ? g_scanned_cable : unknown;
+    if (g_st.physical_session == g_st.session.id()) return g_physical_cable;
+    return g_st.rd_start && g_st.scanned_valid ? g_scanned_cable : unknown;
 }
-const pd::Revision& source_revision() { return g_engine.ext.revision; }
+const pd::Revision& source_revision() { return g_st.engine.ext.revision; }
 
 std::uint32_t typec_ma() {
-    if (g_active_cc == 0) return 0;
-    return pd::typec_only_ma(systick::millis() - g_attach_ms, g_session.fresh(), g_bc_max, inline_now(), g_pd_traffic);
+    if (g_st.active_cc == 0) return 0;
+    return pd::typec_only_ma(systick::millis() - g_st.attach_ms, g_st.session.fresh(), g_st.bc_max, inline_now(), g_st.pd_traffic);
 }
-bool pd_traffic() { return g_active_cc != 0 && g_pd_traffic; }
-bool pd_seen_attach() { return g_active_cc != 0 && g_pd_seen_attach; }
+bool pd_traffic() { return g_st.active_cc != 0 && g_st.pd_traffic; }
+bool pd_seen_attach() { return g_st.active_cc != 0 && g_st.pd_seen_attach; }
 
 pd::TriggerRefusal trigger_refusal() {
-    if (g_active_cc == 0) return inline_now() ? pd::TriggerRefusal::Inline : pd::TriggerRefusal::None;
-    return pd::can_trigger({inline_now(), g_detach.sink_was_seen(), far_sink_seen()});
+    if (g_st.active_cc == 0) return inline_now() ? pd::TriggerRefusal::Inline : pd::TriggerRefusal::None;
+    return pd::can_trigger({inline_now(), g_st.detach.sink_was_seen(), far_sink_seen()});
 }
 
 pd::OverLoadFacts over_load_facts() {
     const bool far_req = far_sink_seen();
-    return {inline_now() || g_detach.sink_was_seen() || far_req,
-            far_req || g_engine.sink_ctl_seen || g_engine.sink.valid || g_engine.sink_vdm.num_svids != 0};
+    return {inline_now() || g_st.detach.sink_was_seen() || far_req,
+            far_req || g_st.engine.sink_ctl_seen || g_st.engine.sink.valid || g_st.engine.sink_vdm.num_svids != 0};
 }
 
 pd::Err sink_request(const pd::Choice& c, bool confirmed, bool over_load) {
     (void)confirmed;
     const pd::Err e = request_inner(c, over_load);
-    if (e == pd::Err::Ok) { reread_take_over(); g_run_left_contract = false; }   // a user Request: the contract is theirs now
+    if (e == pd::Err::Ok) { reread_take_over(); g_st.run_left_contract = false; }   // a user Request: the contract is theirs now
     return e;
 }
 void sink_release() {
-    g_prep.abort();
+    g_st.prep.abort();
     sink().release(systick::millis());
 }
 void sink_keepalive_silence(pd::KaSilence k) { sink().silence_keepalive(k, systick::millis()); }
 bool sink_hard_reset(bool lab_inline) {
-    if ((inline_now() && !lab_inline) || g_active_cc == 0) {
+    if ((inline_now() && !lab_inline) || g_st.active_cc == 0) {
         K2LOG("[PD] Hard Reset refused (no CC / inline)\n");
         return false;
     }
-    g_hr_tool_armed = true;
+    g_st.hr_tool_armed = true;
     sink().hard_reset(systick::millis());
     return true;
 }
 void sink_set_cap(std::uint32_t mv) { sink().set_cap_mv(mv); }
 void sink_set_hv_lock(bool on) {
     if (on == sink().hv_lock()) return;
-    if (on) g_prep.abort();
+    if (on) g_st.prep.abort();
     sink().set_hv_lock(on, systick::millis());
     trace_sink();
 }
@@ -1931,7 +1931,7 @@ void sink_cap_override(const std::uint32_t* pdos, std::uint8_t n) { sink().set_s
 const pd::SinkStatus& sink_status() { return sink().status(); }
 const pd::XiaomiTrace& xiaomi_trace() { return sink().xiaomi_trace(); }
 pd::Err epr_info_request(bool force) { return sink().request_epr_info(systick::millis(), force); }
-const pd::SourceCaps& epr_info_list() { return g_engine.epr_info; }
+const pd::SourceCaps& epr_info_list() { return g_st.engine.epr_info; }
 pd::Err apple_read_start() { return sink().arm_apple_read(systick::millis()); }
 const pd::AppleInfo& apple_info() { return sink().apple_info(); }
 bool apple_armed() { return sink().apple_armed(); }
@@ -1940,10 +1940,10 @@ bool apple_armed() { return sink().apple_armed(); }
 pd::oppo::Refusal oppo_gate(pd::oppo::Facts f, bool need_5v) {
     // The driver's own owners join the caller's facts: another PD engine, a listen window, the Apple readout, an inline link.
     const pd::SinkStatus& s = sink().status();
-    f.engine_busy = f.engine_busy || ident_running() || g_ident_wait || probe_running() || reread_running() || g_prep.active() ||
+    f.engine_busy = f.engine_busy || ident_running() || g_st.ident_wait || probe_running() || reread_running() || g_st.prep.active() ||
                     sink().apple_armed();
     f.ports_busy = f.ports_busy || listen_active();
-    f.inline_mode = f.inline_mode || inline_now() || g_legacy_only;
+    f.inline_mode = f.inline_mode || inline_now() || g_st.legacy_only;
     f.trigger_refusal = f.trigger_refusal || trigger_refusal() != pd::TriggerRefusal::None;
     f.answers_sop = f.answers_sop && sink().answers_sop();
     f.contract = s.state == pd::SinkState::Ready;
@@ -1972,15 +1972,15 @@ const pd::oppo::Result& oppo_result() { return sink().oppo_result(); }
 #endif   // K2_OPPO_PROBE
 bool answers_sop() { return sink().answers_sop(); }
 const pd::PpsAnswer& pps_answer() { return sink().pps_answer(); }
-std::uint32_t caps_count() { return g_caps_count; }
+std::uint32_t caps_count() { return g_st.caps_count; }
 bool caps_after_skedb() { return sink().caps_after_skedb(); }
-bool legacy_only_active() { return g_legacy_only; }
+bool legacy_only_active() { return g_st.legacy_only; }
 
 pd::BusyWhy busy_why() {
-    if (g_legacy_only) return pd::BusyWhy::Legacy;
+    if (g_st.legacy_only) return pd::BusyWhy::Legacy;
     if (ident_running()) return pd::BusyWhy::Identify;
     if (probe_running()) return pd::BusyWhy::Probe;
-    if (g_prep.active()) return pd::BusyWhy::Prepare;
+    if (g_st.prep.active()) return pd::BusyWhy::Prepare;
     switch (sink().status().state) {
         case pd::SinkState::EprEntering: case pd::SinkState::EprWaitCaps: case pd::SinkState::Requesting:
         case pd::SinkState::Transition: case pd::SinkState::Aborting:
@@ -1990,20 +1990,20 @@ pd::BusyWhy busy_why() {
 }
 
 bool xiaomi_chain_active() { return sink().xiaomi_chain_active(systick::millis()); }
-bool idle_wake() { return g_idle_wake.enabled(); }
-void set_run_owner(bool on) { g_run_owner = on; }
-bool run_owner() { return g_run_owner; }
-bool ra_active() { return g_ra; }
-emkra::Refuse ra_refusal() { return g_ra_refused; }
-void ra_run_own() { if (g_ra) g_ra_run = true; }
-void ra_run_release() { g_ra_run = false; }
+bool idle_wake() { return g_st.idle_wake.enabled(); }
+void set_run_owner(bool on) { g_st.run_owner = on; }
+bool run_owner() { return g_st.run_owner; }
+bool ra_active() { return g_st.ra; }
+emkra::Refuse ra_refusal() { return g_st.ra_refused; }
+void ra_run_own() { if (g_st.ra) g_st.ra_run = true; }
+void ra_run_release() { g_st.ra_run = false; }
 const pd::RereadStatus& reread_status() { return reread().status(); }
-bool reread_own_hold() { return pd::reread_own_hold(sink().status(), g_reread_made_contract); }
+bool reread_own_hold() { return pd::reread_own_hold(sink().status(), g_st.reread_made_contract); }
 void reread_take_over() {
-    if (!g_reread_owns_rd && !g_reread_made_contract) return;
-    K2LOG("[REREAD] attach taken over: Rd %d, contract %d stay with the new owner\n", int(g_reread_owns_rd), int(g_reread_made_contract));
-    g_reread_owns_rd = false;
-    g_reread_made_contract = false;
+    if (!g_st.reread_owns_rd && !g_st.reread_made_contract) return;
+    K2LOG("[REREAD] attach taken over: Rd %d, contract %d stay with the new owner\n", int(g_st.reread_owns_rd), int(g_st.reread_made_contract));
+    g_st.reread_owns_rd = false;
+    g_st.reread_made_contract = false;
 }
 void set_sink_cap_ext_mode(pd::SinkCapExtMode m) {
     sink().set_sink_cap_ext_mode(m);
@@ -2014,10 +2014,10 @@ void probe_abort() { probe().abort(); }
 const pd::ProbeStatus& probe_status() { return probe().status(); }
 void identify_abort() { ident().abort(pd::IdWhy::Stopped); }
 const pd::IdStatus& identify_status() { return ident().status(); }
-bool identify_busy() { return g_ident_wait || ident_running(); }
+bool identify_busy() { return g_st.ident_wait || ident_running(); }
 bool identify_current() {
-    if (g_ident_session == 0 || !g_ident_result_valid) return false;
-    return g_ident_session == g_session.id() || g_ident_alone_hold;
+    if (g_st.ident_session == 0 || !g_st.ident_result_valid) return false;
+    return g_st.ident_session == g_st.session.id() || g_st.ident_alone_hold;
 }
 const pd::Identity& identify_identity() { return g_ident_identity; }
 const pd::ExtInfo& identify_ext() { return g_ident_ext; }
@@ -2028,34 +2028,34 @@ void feed(std::uint8_t sop, std::uint16_t header, std::span<const std::uint8_t> 
     handle_frame_entry(sop == 1 ? pd::Sop::SopP : sop == 2 ? pd::Sop::SopPP : pd::Sop::Sop, header, payload, false);
 }
 
-const pd::SourceCaps& caps() { return g_engine.caps; }
-const pd::Emarker& emarker() { return g_engine.cable; }
-emk_variant::Answered cable_answered() { return g_engine.cable.valid ? g_answered : emk_variant::Answered{}; }
-emk_attached::ReadInfo last_cable_read() { return g_read_info; }
-raclass::PullDown pull_down() { return g_pull_down; }
-void set_vbus_source(VbusFn vbus_mv) { g_vbus_source = vbus_mv; }
-const pd::VdmInfo& vdm() { return g_engine.vdm; }
-const pd::VdmInfo& sink_vdm() { return g_engine.sink_vdm; }
+const pd::SourceCaps& caps() { return g_st.engine.caps; }
+const pd::Emarker& emarker() { return g_st.engine.cable; }
+emk_variant::Answered cable_answered() { return g_st.engine.cable.valid ? g_st.answered : emk_variant::Answered{}; }
+emk_attached::ReadInfo last_cable_read() { return g_st.read_info; }
+raclass::PullDown pull_down() { return g_st.pull_down; }
+void set_vbus_source(VbusFn vbus_mv) { g_st.vbus_source = vbus_mv; }
+const pd::VdmInfo& vdm() { return g_st.engine.vdm; }
+const pd::VdmInfo& sink_vdm() { return g_st.engine.sink_vdm; }
 usblink::Link usb_link(std::int32_t dp_mv, std::int32_t dm_mv) {
-    usblink::Classifier c = g_engine.usb;
+    usblink::Classifier c = g_st.engine.usb;
     c.on_lines(dp_mv, dm_mv);
     return c.link();
 }
-usblink::Raw usb_raw() { return g_engine.usb.raw(); }
-const pd::ExtInfo& ext() { return g_engine.ext; }
-bool cable_thunderbolt() { return g_engine.cable_thunderbolt(); }
-std::uint32_t rx_count() { return g_engine.caps.rx_count; }
-pd::fusberr::Counters error_counts() { return g_err.n; }
-pd::VconnFault vconn_fault() { return g_vconn_fault; }
-std::uint8_t device_id() { return g_device_id; }
-const pd::Contract& contract() { return g_engine.contract; }
-std::uint32_t request_period_ms() { return g_req_period_ms; }
-const pd::SinkCapsSeen& sink_caps() { return g_engine.sink; }
+usblink::Raw usb_raw() { return g_st.engine.usb.raw(); }
+const pd::ExtInfo& ext() { return g_st.engine.ext; }
+bool cable_thunderbolt() { return g_st.engine.cable_thunderbolt(); }
+std::uint32_t rx_count() { return g_st.engine.caps.rx_count; }
+pd::fusberr::Counters error_counts() { return g_st.err.n; }
+pd::VconnFault vconn_fault() { return g_st.vconn_fault; }
+std::uint8_t device_id() { return g_st.device_id; }
+const pd::Contract& contract() { return g_st.engine.contract; }
+std::uint32_t request_period_ms() { return g_st.req_period_ms; }
+const pd::SinkCapsSeen& sink_caps() { return g_st.engine.sink; }
 
 void set_sop_prime_hook(SopPrimeHook hook) {
-    g_sop_prime_hook = hook;
-    if (hook != nullptr) g_tx_allowed = true;
-    if (g_active_cc != 0) write_sw1();
+    g_st.sop_prime_hook = hook;
+    if (hook != nullptr) g_st.tx_allowed = true;
+    if (g_st.active_cc != 0) write_sw1();
 }
 
 namespace detail {
@@ -2094,14 +2094,14 @@ void bus_nack_recover() {
         stepped = true;
     }
     i2c::recover(i2c::Bus::Fusb);
-    g_err.bus_recover();   // every recovery counts (the heartbeat's rec=): only the first step-down logs
+    g_st.err.bus_recover();   // every recovery counts (the heartbeat's rec=): only the first step-down logs
     if (stepped) K2LOG("[FUSB302] I2C NACK burst: recovered bus, stepped down to slow timing\n");
     std::uint8_t pwr = 0;
     if (!rd(kPower, pwr) || pwr == kPwrAll) return;   // no POR: a frame waiting in the RX FIFO is whole and acknowledged, it stays
     K2LOG("[FUSB302] I2C NACK recovery: POWER=0x%02X (POR), restored registers\n", unsigned(pwr));
-    for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
+    for (const RegWrite& w : phy::passive_config(g_st.active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
     apply_rd();
-    if (g_active_cc != 0) write_sw1();
+    if (g_st.active_cc != 0) write_sw1();
     clear_irqs();
     flush_rx();
 }
@@ -2113,47 +2113,47 @@ void bus_fast_again() {
 
 void vconn_trip(pd::VconnFault f) {
     if (f == pd::VconnFault::None) return;
-    wr(kSwitches0, std::uint8_t(g_sw0 & ~(kVconnCc1 | kVconnCc2)));
-    g_vconn_fault = f;
-    g_vconn_tripped = true;
-    g_err.trip(f);
+    wr(kSwitches0, std::uint8_t(g_st.sw0 & ~(kVconnCc1 | kVconnCc2)));
+    g_st.vconn_fault = f;
+    g_st.vconn_tripped = true;
+    g_st.err.trip(f);
     if (f == pd::VconnFault::OverTemp) K2LOG("[PD] VCONN OVRTEMP: PD chip overtemp, VCONN off\n");
     else K2LOG("[PD] VCONN OCP: VCONN overcurrent, VCONN off\n");
 }
 
 void rebase_far_sink() {
-    g_requests_base = g_engine.contract.requests;
-    g_req_seen = g_engine.contract.requests;
-    g_req_last_ms = 0;
-    g_req_period_ms = 0;
-    g_down_prev = g_inline;
+    g_st.requests_base = g_st.engine.contract.requests;
+    g_st.req_seen = g_st.engine.contract.requests;
+    g_st.req_last_ms = 0;
+    g_st.req_period_ms = 0;
+    g_st.down_prev = g_st.is_inline;
 }
 
 void apply_rd() {
-    if (g_active_cc == 0) { wr(kSwitches0, idle_rd()); return; }
-    g_wake_attach = false;
+    if (g_st.active_cc == 0) { wr(kSwitches0, idle_rd()); return; }
+    g_st.wake_attach = false;
     const bool down = downstream_now();
-    std::uint8_t lines = pd::rd_lines(g_pin_rd, g_rd_op, down, g_active_cc);
-    if (g_rd_start) lines |= pd::key_rd_lines(emkra::run_rd_lines(g_ra, down, g_active_cc), g_pin_rd, g_active_cc);
+    std::uint8_t lines = pd::rd_lines(g_st.pin_rd, g_st.rd_op, down, g_st.active_cc);
+    if (g_st.rd_start) lines |= pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, down, g_st.active_cc), g_st.pin_rd, g_st.active_cc);
     if (g_lh) lines = 0;
     std::uint8_t vconn = 0;
-    if (g_vconn_applied && !g_vconn_tripped) {   // a trip keeps the switch open until vconn_sync() drops the role
-        const std::uint8_t other_bit = g_active_cc == 1 ? 2 : 1;
-        if (!(lines & other_bit)) vconn = g_active_cc == 1 ? kVconnCc2 : kVconnCc1;
+    if (g_st.vconn_applied && !g_st.vconn_tripped) {   // a trip keeps the switch open until vconn_sync() drops the role
+        const std::uint8_t other_bit = g_st.active_cc == 1 ? 2 : 1;
+        if (!(lines & other_bit)) vconn = g_st.active_cc == 1 ? kVconnCc2 : kVconnCc1;
     }
-    wr(kSwitches0, std::uint8_t(((lines & 1) ? kPdwn1 : 0) | ((lines & 2) ? kPdwn2 : 0)) | phy::sw0_measure(g_active_cc) | vconn);
+    wr(kSwitches0, std::uint8_t(((lines & 1) ? kPdwn1 : 0) | ((lines & 2) ? kPdwn2 : 0)) | phy::sw0_measure(g_st.active_cc) | vconn);
 }
 
 void configure_passive() {
-    g_crc_on = false;
-    g_tx_allowed = false;
-    g_hr_tool_armed = false;
-    g_rd_op = false;
-    g_crc.reset();
-    g_rd_gate.reset();
-    g_contract_linger.reset();
-    for (const RegWrite& w : phy::passive_config(g_active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
-    if (g_active_cc == 0) wr(kSwitches0, idle_rd());
+    g_st.crc_on = false;
+    g_st.tx_allowed = false;
+    g_st.hr_tool_armed = false;
+    g_st.rd_op = false;
+    g_st.crc.reset();
+    g_st.rd_gate.reset();
+    g_st.contract_linger.reset();
+    for (const RegWrite& w : phy::passive_config(g_st.active_cc)) if (w.reg != kSwitches0) wr(w.reg, w.value);
+    if (g_st.active_cc == 0) wr(kSwitches0, idle_rd());
     else apply_rd();
     clear_irqs();
 }
@@ -2162,35 +2162,35 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     set_cc_mask(pd::self_power_mask(c.mask, pinned));
     cc_switches(false, cc_mask());
     const int i = c.line - 1;
-    g_active_cc = std::uint8_t(c.line);
-    const bool by_wake = g_idle_wake.line() != 0;
-    g_idle_wake.on_attach(c.line);
+    g_st.active_cc = std::uint8_t(c.line);
+    const bool by_wake = g_st.idle_wake.line() != 0;
+    g_st.idle_wake.on_attach(c.line);
     if (!seek_move) {
-        rdseek().reset(g_idle_wake.enabled());
-        g_linefb.reset();
-        g_rxhunt.reset();
-        g_seek_passive = !pinned && (rd_both & (kPdwn1 | kPdwn2)) == 0;
+        rdseek().reset(g_st.idle_wake.enabled());
+        g_st.linefb.reset();
+        g_st.rxhunt.reset();
+        g_st.seek_passive = !pinned && (rd_both & (kPdwn1 | kPdwn2)) == 0;
     }
     if (pinned || seek_move) apply_rd();
     else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));
-    g_wake_attach = by_wake && !pinned && !seek_move;
+    g_st.wake_attach = by_wake && !pinned && !seek_move;
     delay_ms(2);
     std::uint8_t status0 = 0;
     rd(kStatus0, status0);
-    g_session.attach();
-    g_detach.reset();
-    g_attach_ms = systick::millis();
+    g_st.session.attach();
+    g_st.detach.reset();
+    g_st.attach_ms = systick::millis();
     rebase_far_sink();
-    g_pd_traffic = false;
-    g_pd_seen_attach = false;
-    g_engine.reset_sink();
-    g_bc_max = std::uint8_t(status0 & 3);
+    g_st.pd_traffic = false;
+    g_st.pd_seen_attach = false;
+    g_st.engine.reset_sink();
+    g_st.bc_max = std::uint8_t(status0 & 3);
     g_vbus_mv = -1;
     write_sw1();
     wr(kReset, kPdReset);
     flush_fifos();
     clear_irqs();
-    g_hr_latched = false;
+    g_st.hr_latched = false;
     K2LOG("[FUSB302] Active CC detected: CC%d (switches 0x%X: PC14 %s, PC15 %s)\n", c.line, c.mask,
                  (c.mask & 1) ? K2_P("closed") : "open", (c.mask & 2) ? K2_P("closed") : "open");
     pdtrace::cc(pdtrace::CcEvent::Attach, std::uint8_t(c.line), status0);
@@ -2201,12 +2201,12 @@ void detect_cc_orientation() {
     const std::uint8_t rd_both = idle_rd();
     std::array<pd::CcSample, 6> samples{};
     int n = 0;
-    const bool pinned = g_pin_rd != 0;
+    const bool pinned = g_st.pin_rd != 0;
     bool sweep = pinned;
     std::uint8_t pin_line = 0;
     for (const std::uint8_t mask : pd::kCcScanMasks) {
         if (n == 2 && pinned) {
-            pin_line = pd::pinned_live_line(g_pin_rd, {samples.data(), 2});
+            pin_line = pd::pinned_live_line(g_st.pin_rd, {samples.data(), 2});
             sweep = pin_line == 0 && pd::sweep_needed({samples.data(), 2});
         }
         if (!sweep && mask != 3) { samples[n++] = {mask, 1, false, 0}; samples[n++] = {mask, 2, false, 0}; continue; }
@@ -2228,9 +2228,9 @@ void detect_cc_orientation() {
             samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
         }
     }
-    const std::uint8_t held = g_idle_wake.line();
-    pd::CcChoice c = pd::choose_cc_forced(samples, g_force_cc != 0 ? g_force_cc : pin_line != 0 ? pin_line : held);
-    if (!pinned && g_force_cc == 0 && held == 0) {
+    const std::uint8_t held = g_st.idle_wake.line();
+    pd::CcChoice c = pd::choose_cc_forced(samples, g_st.force_cc != 0 ? g_st.force_cc : pin_line != 0 ? pin_line : held);
+    if (!pinned && g_st.force_cc == 0 && held == 0) {
         const std::uint8_t rd_line = pd::rd_window_line(g_cc1_mv, g_cc2_mv);
         if (rd_line != 0 && rd_line != c.line) {
             const pd::CcChoice alt = pd::choose_cc_forced(samples, rd_line);
@@ -2251,33 +2251,33 @@ void detect_cc_orientation() {
         K2LOG("[PD] CC scan sw=3:%s/%s sw=1:%s/%s sw=2:%s/%s (CC1/CC2 BC_LVL) -> %s\n", lv[0], lv[1], lv[2], lv[3],
                      lv[4], lv[5], c.found ? "live" : "none");
     }
-    g_scan_samples = samples;
-    g_scan_sample_n = unsigned(n);
+    g_st.scan_samples = samples;
+    g_st.scan_sample_n = unsigned(n);
     if (c.found) {
         apply_cc_choice(c, pinned, rd_both);
         return;
     }
-    g_active_cc = 0;
+    g_st.active_cc = 0;
     set_cc_mask(3);
     cc_switches(false, cc_mask());
     wr(kSwitches0, rd_both);
 }
 
-bool ra_rule_ok() { return (g_sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_ra && !g_lh; }
+bool ra_rule_ok() { return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.ra && !g_lh; }
 
 void cc_window_recheck() {
-    if (g_active_cc == 0 || g_pd_traffic || g_force_cc != 0 || g_pin_rd != 0) return;
-    if (rdseek().moves() != 0 || g_linefb.moves() != 0) return;
+    if (g_st.active_cc == 0 || g_st.pd_traffic || g_st.force_cc != 0 || g_st.pin_rd != 0) return;
+    if (rdseek().moves() != 0 || g_st.linefb.moves() != 0) return;
     const std::uint32_t now = systick::millis();
-    if (now - g_cc_recheck_at < kCcRecheckMinMs) return;
-    g_cc_recheck_at = now;
+    if (now - g_st.cc_recheck_at < kCcRecheckMinMs) return;
+    g_st.cc_recheck_at = now;
     const bool ra = ra_rule_ok();
-    std::uint8_t rd_line = g_rxhunt.moves() == 0 ? pd::rd_window_override(g_cc1_mv, g_cc2_mv, g_active_cc, ra)
+    std::uint8_t rd_line = g_st.rxhunt.moves() == 0 ? pd::rd_window_override(g_cc1_mv, g_cc2_mv, g_st.active_cc, ra)
                            : ra                  ? pd::ra_rule_line(g_cc1_mv, g_cc2_mv)
                                                  : std::uint8_t(0);
-    if (rd_line == g_active_cc) rd_line = 0;
+    if (rd_line == g_st.active_cc) rd_line = 0;
     if (rd_line == 0) return;
-    pd::CcChoice alt = pd::choose_cc_forced({g_scan_samples.data(), g_scan_sample_n}, rd_line);
+    pd::CcChoice alt = pd::choose_cc_forced({g_st.scan_samples.data(), g_st.scan_sample_n}, rd_line);
     if (!alt.found) {
         std::uint8_t sw0 = 0;
         rd(kSwitches0, sw0);
@@ -2295,82 +2295,82 @@ void cc_window_recheck() {
         if (!alt.found) { wr(kSwitches0, sw0); return; }
     }
     K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
-              int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(g_active_cc));
+              int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(g_st.active_cc));
     apply_cc_choice(alt, false, idle_rd());
 }
 
 bool set_rd_for_run(bool on, bool keep_scan) {
-    if (on && g_inline) return false;
+    if (on && g_st.is_inline) return false;
     if (!on && !keep_scan) self_power_restore();
     if (on || !keep_scan) cc_open_close(false);   // a gap is over (Ra and switches back before the Rd below)
-    if (g_rd_start == on) return true;
-    g_rd_start = on;
-    if (!on && !keep_scan) g_scanned_valid = false;
-    if (on) g_start_requested = false;
-    else if (g_start_requested) { g_start_requested = false; sink().release(systick::millis()); }
+    if (g_st.rd_start == on) return true;
+    g_st.rd_start = on;
+    if (!on && !keep_scan) g_st.scanned_valid = false;
+    if (on) g_st.start_requested = false;
+    else if (g_st.start_requested) { g_st.start_requested = false; sink().release(systick::millis()); }
     apply_rd();
     usb::log(on ? K2_P("[PD] Run start: Rd presented\n") : keep_scan ? K2_P("[PD] Run start: Rd paused\n") : K2_P("[PD] Run start over: Rd off\n"));
     return true;
 }
 
 void detach_reset(std::uint8_t status0) {
-    pdtrace::cc(pdtrace::CcEvent::Detach, g_active_cc, status0);
-    g_scan_pace.scanned(systick::millis());
-    if (g_ra && !emkra::survives_detach(g_ra_run)) {
-        g_ra = false;
+    pdtrace::cc(pdtrace::CcEvent::Detach, g_st.active_cc, status0);
+    g_st.scan_pace.scanned(systick::millis());
+    if (g_st.ra && !emkra::survives_detach(g_st.ra_run)) {
+        g_st.ra = false;
         K2LOG("[EMKRA] off (detach)\n");
     }
-    pc13_write(g_ra);
-    g_vconn_applied = false;
-    g_vconn.reset(pd::VconnWhy::Abort);
+    pc13_write(g_st.ra);
+    g_st.vconn_applied = false;
+    g_st.vconn.reset(pd::VconnWhy::Abort);
     if (iq_running()) iq().abort(pd::IqWhy::Detached, systick::millis());
-    if (g_iq_inited) iq().on_hard_reset(systick::millis());
-    if (g_lim_on) lim().on_detach();
+    if (g_st.iq_inited) iq().on_hard_reset(systick::millis());
+    if (g_st.lim_on) lim().on_detach();
     wr(kReset, kPdReset);
     rebase_far_sink();
-    if (g_detach.reason() == pd::DetachReason::Sink && g_lab_pin) {
-        g_lab_pin = false;
-        g_rd_inherited = false;
+    if (g_st.detach.reason() == pd::DetachReason::Sink && g_st.lab_pin) {
+        g_st.lab_pin = false;
+        g_st.rd_inherited = false;
         set_boot_pin(0);
-        g_pin_rd = 0;
+        g_st.pin_rd = 0;
         K2LOG("[PIN] lab pin cleared (the far end detached)\n");
     }
-    wr(kSwitches0, downstream_now() ? std::uint8_t(0) : g_pin_rd);
-    g_rd_op = false;
-    g_run_left_contract = false;
-    g_wake_attach = false;
+    wr(kSwitches0, downstream_now() ? std::uint8_t(0) : g_st.pin_rd);
+    g_st.rd_op = false;
+    g_st.run_left_contract = false;
+    g_st.wake_attach = false;
     g_cc_sink_mv = -1;
-    g_active_cc = 0;
-    g_bc_max = 0;
+    g_st.active_cc = 0;
+    g_st.bc_max = 0;
     set_cc_mask(3);
     g_vbus_mv = -1;
-    rdseek().reset(g_idle_wake.enabled());
-    g_idle_wake.reset();
-    g_linefb.reset();
-    g_rxhunt.reset();
-    g_seek_passive = false;
-    g_detach.reset();
+    rdseek().reset(g_st.idle_wake.enabled());
+    g_st.idle_wake.reset();
+    g_st.linefb.reset();
+    g_st.rxhunt.reset();
+    g_st.seek_passive = false;
+    g_st.detach.reset();
     sink().detach();
-    g_prep.abort();
+    g_st.prep.abort();
     ident_wait_refuse();
     ident().abort(pd::IdWhy::Detached);
     probe().abort();
     reread().abort();
-    g_getcap_armed = false;
-    g_getcap_force = false;
-    g_msg_id = 0;
-    g_engine.reset_cable();
-    g_answered = {};
-    g_cable_full = {};
-    g_read_info = {};
-    g_pull_down = raclass::PullDown::NotProbed;
-    g_engine.reset_sink();
-    g_engine.reset_source();
-    g_new_source = true;
-    g_caps_acked = false;
+    g_st.getcap_armed = false;
+    g_st.getcap_force = false;
+    g_st.msg_id = 0;
+    g_st.engine.reset_cable();
+    g_st.answered = {};
+    g_st.cable_full = {};
+    g_st.read_info = {};
+    g_st.pull_down = raclass::PullDown::NotProbed;
+    g_st.engine.reset_sink();
+    g_st.engine.reset_source();
+    g_st.new_source = true;
+    g_st.caps_acked = false;
     g_drp_seen = false;   // the partner left: a later one proves its own toggle (Rd can outlive the unplug)
-    g_session.detach();
-    g_engine.sink = {};
+    g_st.session.detach();
+    g_st.engine.sink = {};
 #if K2_HOST_REPORT
     if (LoopHost* const l = g_lh) {
         g_lh = nullptr;
@@ -2380,47 +2380,47 @@ void detach_reset(std::uint8_t status0) {
 #endif
     configure_passive();
     flush_fifos();
-    g_rd_hold.cancel();
+    g_st.rd_hold.cancel();
 }
 
 // The detach gap's CC path (header: fusb302_internal.hpp). Hardware 2026-11-29, OnePlus 120W: the Rd off with the Ra's PC13 still high and
 // both switches closed never dropped the source's VBUS (the Ra is a 1 kohm on CC1, the source still reads an attached sink); every pin low did.
 bool cc_open_begin(std::uint32_t ms) {
-    if (inline_now() || g_pin_rd != 0 || g_lh || downstream_now()) {
-        K2LOG("[CC] detach gap: path kept (inline %d, pinned Rd %u), Rd off only\n", int(inline_now()), unsigned(g_pin_rd));
+    if (inline_now() || g_st.pin_rd != 0 || g_lh || downstream_now()) {
+        K2LOG("[CC] detach gap: path kept (inline %d, pinned Rd %u), Rd off only\n", int(inline_now()), unsigned(g_st.pin_rd));
         return false;
     }
-    if (g_cc_open) { g_cc_open_until = systick::millis() + ms; return true; }
-    if (g_vconn_applied || g_vconn.state() != pd::VconnState::Off) vconn_force_off(pd::VconnWhy::Abort);   // PC13 is VCONN's supply too
-    g_cc_open = true;
-    g_cc_open_until = systick::millis() + ms;
+    if (g_st.cc_open) { g_st.cc_open_until = systick::millis() + ms; return true; }
+    if (g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off) vconn_force_off(pd::VconnWhy::Abort);   // PC13 is VCONN's supply too
+    g_st.cc_open = true;
+    g_st.cc_open_until = systick::millis() + ms;
     pins::cc_vconn_gnd.clear();
     pins::cc1_switch.clear();
     pins::cc2_switch.clear();
-    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n", int(g_ra), unsigned(ms), int(g_vbus_mv));
+    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n", int(g_st.ra), unsigned(ms), int(g_vbus_mv));
     return true;
 }
 
 void cc_open_close(bool expired) {
-    if (!g_cc_open) return;
-    g_cc_open = false;
-    pc13_write(emkra::pc13_high(g_vconn_applied, g_ra) || g_ra_early);   // the Ra first: a source samples it at the Rd's edge
-    cc_switches(g_vconn_applied, cc_mask());                             // then the chip's switches (and so the Rd the caller writes next)
-    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
-    else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
+    if (!g_st.cc_open) return;
+    g_st.cc_open = false;
+    pc13_write(emkra::pc13_high(g_st.vconn_applied, g_st.ra) || g_st.ra_early);   // the Ra first: a source samples it at the Rd's edge
+    cc_switches(g_st.vconn_applied, cc_mask());                             // then the chip's switches (and so the Rd the caller writes next)
+    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
+    else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
 }
 
 }  // namespace detail
 
 void rd_glitch_begin() {
     wr(kSwitches0, 0);
-    K2LOG("[PD] rd glitch: Rd off (ra=%d)\n", int(g_ra));
+    K2LOG("[PD] rd glitch: Rd off (ra=%d)\n", int(g_st.ra));
 }
 
 void rd_glitch_end() {
     sink().detach();
-    g_engine.reset_source();
-    g_new_source = true;
+    g_st.engine.reset_source();
+    g_st.new_source = true;
     apply_rd();
     K2LOG("[PD] rd glitch: Rd back\n");
 }
@@ -2444,13 +2444,13 @@ void loop_host_begin(LoopHost* l) {
     g_lh = l;
     g_lh_dfp = false;
     g_lh_idle = false;
-    if (g_active_cc != 0) write_sw1();
+    if (g_st.active_cc != 0) write_sw1();
     apply_rd();
-    K2LOG("[LPHR] line %s (inline=%d cc=%u)\n", l ? K2_P("owned: sole sink, no Rd, no Hard Reset") : K2_P("released"), g_inline ? 1 : 0,
-          unsigned(g_active_cc));
+    K2LOG("[LPHR] line %s (inline=%d cc=%u)\n", l ? K2_P("owned: sole sink, no Rd, no Hard Reset") : K2_P("released"), g_st.is_inline ? 1 : 0,
+          unsigned(g_st.active_cc));
 }
 bool loop_host_send(const pd::TxMsg& m) {
-    if (!g_lh || m.hard_reset || m.sop != pd::Sop::Sop || g_active_cc == 0) return false;
+    if (!g_lh || m.hard_reset || m.sop != pd::Sop::Sop || g_st.active_cc == 0) return false;
     return transmit_msg(m);
 }
 void loop_host_set_dfp(bool dfp) {
@@ -2459,13 +2459,13 @@ void loop_host_set_dfp(bool dfp) {
     write_sw1();
 }
 bool loop_host_soft_reset() {
-    if (!g_lh || g_active_cc == 0 || sink().status().state != pd::SinkState::Ready) return false;
+    if (!g_lh || g_st.active_cc == 0 || sink().status().state != pd::SinkState::Ready) return false;
     sink().soft_reset(systick::millis());
     trace_sink();
     return true;
 }
 bool loop_host_idle() { return g_lh_idle; }
-std::uint8_t loop_host_rp() { return g_active_cc != 0 ? g_bc_max : std::uint8_t(0); }
+std::uint8_t loop_host_rp() { return g_st.active_cc != 0 ? g_st.bc_max : std::uint8_t(0); }
 #endif
 
 }  // namespace k2::fusb302

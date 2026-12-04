@@ -70,115 +70,12 @@ using namespace pd::phy;
 using namespace detail;
 
 namespace detail {
-std::uint8_t g_device_id, g_active_cc;
-bool g_hr_latched = false;
-pd::DetachTracker g_detach;
-bool g_pd_traffic = false;
-bool g_pd_seen_attach = false;
-pd::LineFallback g_linefb;
-pd::RxHunt g_rxhunt;
-pd::IdleWake g_idle_wake;
-std::uint32_t g_ident_session = 0;
-volatile bool g_irq = false;
+constinit State g_st;
 std::int32_t g_vbus_mv = -1;
 std::int32_t g_cc_sink_mv = -1;
-std::uint32_t g_attach_ms = 0;
-std::uint8_t g_bc_max = 0;
-std::uint32_t g_req_period_ms = 0;
-bool g_new_source = false;
-std::uint8_t g_pin_rd = 0;
-std::uint8_t g_boot_pin_rd = 0;
-bool g_rd_inherited = false;
-bool g_lab_pin = false;
-bool g_pin_moved = false;
-pd::RdHold g_rd_hold;
-bool g_rd_op = false;
-bool g_start_requested = false;
-bool g_rd_start = false;
-bool g_run_owner = false;
-bool g_wake_attach = false;
-bool g_inline = false;
-raguard::WaitKind g_wait_kind = raguard::WaitKind::Unknown;
-bool g_ident_owns_rd = false;
-bool g_ident_wait = false;
-bool g_ident_alone = false;
-bool g_ident_was_running = false;
-bool g_ident_result_valid = false;
-bool g_ident_alone_hold = false;
-std::uint32_t g_ident_wait_at = 0, g_ident_ready_at = 0;
-pd::AutoCrcGate g_crc;
-pd::AutoCrcGate g_rd_gate;
-bool g_legacy_only = false;
-bool g_crc_on = false;
-bool g_tx_allowed = false;
-pd::Listen g_listen;
-bool g_cable_read = false;
-bool g_hr_tool_armed = false;
-pd::Choice g_prep_choice;
-std::uint32_t g_caps_count = 0;
-bool g_caps_acked = false;
-pd::TriggerPrep g_prep;
-pd::CapsSession g_session;
-pd::Engine g_engine;
 pd::CableLimits g_physical_cable;
-std::uint32_t g_physical_session = 0;
 pd::CableLimits g_scanned_cable;
-bool g_scanned_valid = false;
-emk_variant::Answered g_answered;
-cable_full::Full g_cable_full;
-emk_attached::ReadInfo g_read_info;
-raclass::PullDown g_pull_down{};
-VbusFn g_vbus_source = nullptr;
-bool g_probe_log_pending;
-bool g_reread_log_pending;
-bool g_reread_wire = false;
-bool g_reread_owns_rd = false;
-bool g_reread_made_contract = false;
-bool g_run_left_contract = false;   // pd::run_left_hold: the 5 V contract on the link is a finished run's leftover
-std::uint32_t g_reread_release_at = 0;
-std::uint8_t g_force_cc = 0;
-SopPrimeHook g_sop_prime_hook = nullptr;
-pd::Vconn g_vconn;
-bool g_vconn_applied = false;
-bool g_vconn_give = false;
-pd::fusberr::Tracker g_err;
-pd::VconnFault g_vconn_fault = pd::VconnFault::None;
-bool g_vconn_tripped = false;
-bool g_ra = false;
-emkra::Refuse g_ra_refused = emkra::Refuse::None;
-bool g_ra_run = false;
-std::uint8_t g_msg_id;
-std::uint32_t g_last_rx_ms;
-bool g_getcap_force = false;
-bool g_getcap_armed = false;
-std::uint32_t g_getcap_at;
-std::array<BootNote, kBootNotes> g_boot_notes{};
-unsigned g_boot_note_n = 0, g_boot_note_lost = 0;
-std::array<BootNote, kBootReadbacks> g_readbacks{};
-unsigned g_readback_n = 0;
-std::uint8_t g_initial_pin_rd = 0;
-bool g_ra_early = false;
-bool g_cc_open = false;
-std::uint32_t g_cc_open_until = 0;
-bool g_mark_read = false;
-std::uint16_t g_mark_raw = 0;
-pd::IqPhase g_iq_phase{};
-pd::IqStep g_iq_step{};
-bool g_iq_inited = false;
-bool g_lim_inited = false;
-bool g_lim_on = false;
-std::uint32_t g_requests_base = 0;
-std::uint32_t g_req_seen = 0;       // contract.requests at the last Request handled
-std::uint32_t g_req_last_ms = 0;    // when that Request was decoded (0 = none this attach)
-pd::ScanPace g_scan_pace;           // when the unattached CC scan runs (pd_scanpace.hpp)
-bool g_seek_passive = false;
 std::int32_t g_cc1_mv = -1, g_cc2_mv = -1;  // latest ADC net levels from sink_cc(); -1 = unknown
-std::uint8_t g_sw0 = 0;          // the last SWITCHES0 written: whether the K2 itself pulls a CC line down (PDWN1/PDWN2)
-std::array<pd::CcSample, 6> g_scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
-unsigned g_scan_sample_n = 0;
-std::uint32_t g_cc_recheck_at = 0;   // rate limit of the Rd-window re-check (kCcRecheckMinMs)
-bool g_down_prev = false;
-pd::ContractLinger g_contract_linger;   // a contract nobody holds times out after kSinkIdleLingerMs
 #if K2_HOST_REPORT
 LoopHost* g_lh = nullptr;
 bool g_lh_dfp = false;
@@ -188,19 +85,8 @@ bool g_lh_idle = false;
 
 using detail::g_cc1_mv;
 using detail::g_cc2_mv;
-using detail::g_contract_linger;
-using detail::g_down_prev;
 using detail::g_lh;
 using detail::g_lh_dfp;
-using detail::g_req_last_ms;
-using detail::g_req_seen;
-using detail::g_requests_base;
-using detail::g_rxhunt;
-using detail::g_scan_pace;
-using detail::g_scan_sample_n;
-using detail::g_scan_samples;
-using detail::g_seek_passive;
-using detail::g_sw0;
 using detail::apply_cc_choice;
 using detail::cc_window_recheck;
 using detail::rebase_far_sink;
@@ -214,7 +100,7 @@ constexpr std::uint8_t kIntHardSent = 1u << 3;
 // was lost, and the Request that followed went out on a link the source had already torn down).
 std::uint8_t g_cc_mask_x;   // stored XOR 3 so .bss zero means PC14|PC15 closed outside VCONN scans
 // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the wrong
-// one. `g_seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
+// one. `g_st.seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
 alignas(pd::RdSeek) std::uint8_t g_rdseek_raw[sizeof(pd::RdSeek)];
 bool g_rdseek_inited;
 pd::RxStamp g_rxstamp;        // the same ISR's microsecond timestamp: the arrival time of the frame service() reads next
@@ -243,7 +129,7 @@ namespace detail {
 std::uint8_t cc_mask() { return g_cc_mask_x ^ 3u; }
 void set_cc_mask(std::uint8_t m) { g_cc_mask_x = m ^ 3u; }
 void set_boot_pin(std::uint8_t pin) {
-    g_boot_pin_rd = pin;
+    g_st.boot_pin_rd = pin;
     pinmark::write(bootmode::pin_mark(pin));
 }
 K2_HOT pd::RdSeek& rdseek() {
@@ -292,39 +178,39 @@ pd::Reread& reread() {
     return *std::launder(reinterpret_cast<pd::Reread*>(g_reread_raw));
 }
 pd::Interrogate& iq() {
-    if (!g_iq_inited) {
+    if (!g_st.iq_inited) {
         new (g_iq_raw) pd::Interrogate();
-        g_iq_step = pd::IqStep::SinkCap;
-        g_iq_inited = true;
+        g_st.iq_step = pd::IqStep::SinkCap;
+        g_st.iq_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::Interrogate*>(g_iq_raw));
 }
 pd::Limiter& lim() {
-    if (!g_lim_inited) {
+    if (!g_st.lim_inited) {
         new (g_lim_raw) pd::Limiter();
-        g_lim_inited = true;
+        g_st.lim_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::Limiter*>(g_lim_raw));
 }
 bool ident_running() { return g_ident_inited && ident().running(); }
 bool probe_running() { return g_probe_inited && probe().running(); }
 bool reread_running() { return g_reread_inited && reread().running(); }
-K2_HOT bool iq_running() { return g_iq_inited && iq().running(); }
+K2_HOT bool iq_running() { return g_st.iq_inited && iq().running(); }
 
 K2_HOT void boot_note(std::uint8_t kind, std::uint8_t val) {
     const std::uint32_t t = systick::millis();
     if (t >= kBootNoteSpanMs) return;
-    if (g_boot_note_n > 0 && g_boot_notes[g_boot_note_n - 1].kind == kind && g_boot_notes[g_boot_note_n - 1].val == val) return;
-    if (g_boot_note_n < kBootNotes) g_boot_notes[g_boot_note_n++] = {std::uint16_t(t), kind, val};
-    else g_boot_note_lost++;
+    if (g_st.boot_note_n > 0 && g_st.boot_notes[g_st.boot_note_n - 1].kind == kind && g_st.boot_notes[g_st.boot_note_n - 1].val == val) return;
+    if (g_st.boot_note_n < kBootNotes) g_st.boot_notes[g_st.boot_note_n++] = {std::uint16_t(t), kind, val};
+    else g_st.boot_note_lost++;
 }
 
 K2_HOT bool wr(Reg r, std::uint8_t v) {
     const bool ok = i2c::write_reg(Bus::Fusb, kAddr, r, v);
     pdtrace::reg_write(r, v, ok);
     if (r == kSwitches0) {
-        if (ok && ((v ^ g_sw0) & (kPdwn1 | kPdwn2)) != 0) rdseek().rd_changed(systick::millis());
-        if (ok) g_sw0 = v;
+        if (ok && ((v ^ g_st.sw0) & (kPdwn1 | kPdwn2)) != 0) rdseek().rd_changed(systick::millis());
+        if (ok) g_st.sw0 = v;
         boot_note(0, v);
     }
     return ok;
@@ -333,15 +219,15 @@ i2c::retry::NackGuard g_bus_guard;
 K2_HOT bool rd(Reg r, std::uint8_t& v) { return i2c::read_reg(Bus::Fusb, kAddr, r, v); }
 // The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
 // bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
-K2_HOT bool vconn_switch_on() { return (g_sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
+K2_HOT bool vconn_switch_on() { return (g_st.sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
 K2_HOT bool rd_int(std::uint8_t& v) {
     if (!rd(kInterrupt, v)) return false;
-    g_err.interrupt(v);
+    g_st.err.interrupt(v);
     return true;
 }
 K2_HOT bool rd_ia(std::uint8_t& v) {
     if (!rd(kInterruptA, v)) return false;
-    g_err.interrupta(v);
+    g_st.err.interrupta(v);
     if ((v & pd::fusberr::kIntaOcpTemp) && vconn_switch_on()) {
         std::uint8_t s1 = 0;
         rd(kStatus1, s1);   // which of the two (plain rd: no second trip from this read)
@@ -351,7 +237,7 @@ K2_HOT bool rd_ia(std::uint8_t& v) {
 }
 K2_HOT bool rd_st1(std::uint8_t& v) {
     if (!rd(kStatus1, v)) return false;
-    g_err.status1(v);
+    g_st.err.status1(v);
     if ((v & (pd::fusberr::kSt1Ocp | pd::fusberr::kSt1OvrTemp)) && vconn_switch_on()) vconn_trip(pd::fusberr::vconn_fault(true, false, v));
     return true;
 }
@@ -416,18 +302,18 @@ K2_HOT void flush_fifos() { wr(kControl0, kTxFlush); flush_rx(); }
 K2_HOT void clear_irqs() {
     std::uint8_t i = 0, a = 0, b = 0;
     rd_int(i); rd_ia(a); rd(kInterruptB, b);
-    if (a & kIntHardRst) g_hr_latched = true;
+    if (a & kIntHardRst) g_st.hr_latched = true;
     pdtrace::irq(a, b, i);
 }
-// PC13 is the Ra (and VCONN's supply): it stays low for as long as a detach gap holds the CC path open (g_cc_open).
-K2_HOT void pc13_write(bool high) { pins::cc_vconn_gnd.write(high && !g_cc_open); }
+// PC13 is the Ra (and VCONN's supply): it stays low for as long as a detach gap holds the CC path open (g_st.cc_open).
+K2_HOT void pc13_write(bool high) { pins::cc_vconn_gnd.write(high && !g_st.cc_open); }
 // The one writer of the CC path. A detach gap (cc_open_begin) overrides it: PC13, PC14 and PC15 low whatever the caller asks, until
 // cc_open_close() gives the path back.
 K2_HOT void cc_switches(bool vconn, std::uint8_t mask) {
-    if (g_cc_open) mask = 0;
+    if (g_st.cc_open) mask = 0;
     pins::cc1_switch.write(mask & 1);
     pins::cc2_switch.write(mask & 2);
-    const bool pc13 = (emkra::pc13_high(vconn, g_ra) || g_ra_early) && !g_cc_open;
+    const bool pc13 = (emkra::pc13_high(vconn, g_st.ra) || g_st.ra_early) && !g_st.cc_open;
     pins::cc_vconn_gnd.write(pc13);
     boot_note(1, std::uint8_t((mask & 3) | (pc13 ? 4 : 0)));
 }
@@ -500,7 +386,7 @@ K2_HOT unsigned tx_frame(std::uint16_t header, const pd::TxMsg& m, TxFrame& buf)
 }
 
 // An inline question (pd::Interrogate, TxMsg::inline_tx): the header already carries the MessageID and the roles the device
-// expects from its source, so g_msg_id is neither used nor moved. Auto-CRC stays off (the charger GoodCRCs the device's
+// expects from its source, so g_st.msg_id is neither used nor moved. Auto-CRC stays off (the charger GoodCRCs the device's
 // answers), and the device's and the charger's PHYs both GoodCRC this frame at once, so the chip sends it exactly once (no
 // auto retry: a retry would land on the device's answer). Nothing is peeked: the GoodCRCs and the answer reach handle_frame()
 // through the normal receive path. The result only says that the frame left (TXSENT); the run never relies on it.
@@ -524,7 +410,7 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
         std::uint8_t ia = 0;
         if (!rd_ia(ia)) continue;
         last_ia |= ia;
-        if (ia & kIntHardRst) { g_hr_latched = true; res = pdtrace::TxResult::Timeout; break; }
+        if (ia & kIntHardRst) { g_st.hr_latched = true; res = pdtrace::TxResult::Timeout; break; }
         if (ia & kIntTxSent) { ok = true; res = pdtrace::TxResult::TxSent; break; }
         if (ia & kIntRetryFail) { res = pdtrace::TxResult::RetryFail; break; }
     }
@@ -540,7 +426,7 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
 
 K2_HOT bool transmit(const pd::TxMsg& m) {
     g_tx_timed_out = false;
-    if (!g_tx_allowed) {
+    if (!g_st.tx_allowed) {
         // Passive mode: no frame ever goes on CC - no GoodCRC, no Reject/Accept/Soft_Reset answer, not even a Hard
         // Reset - until an active user feature demands the wire (see the CrcDemand in active_tick()).
         K2LOG("[FUSB302] TX refused (passive): type %d%s\n", m.header & 0x1F, m.hard_reset ? " (hard reset)" : "");   // k2-plain: hot path
@@ -552,16 +438,16 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         delay_ms(5);
         wr(kReset, kPdReset);
         flush_fifos();
-        g_msg_id = 0;
-        g_new_source = true;
-        if (!g_inline) g_detach.hard_reset(systick::millis());   // our own link resets: its VBUS gap is no detach (pd_passive.hpp)
-        if (g_iq_inited) iq().on_hard_reset(systick::millis());
+        g_st.msg_id = 0;
+        g_st.new_source = true;
+        if (!g_st.is_inline) g_st.detach.hard_reset(systick::millis());   // our own link resets: its VBUS gap is no detach (pd_passive.hpp)
+        if (g_st.iq_inited) iq().on_hard_reset(systick::millis());
         K2LOG("[PD] t=%u Hard reset sent\n", unsigned(systick::millis()));
         return true;
     }
     if (m.inline_tx) return transmit_inline(m);
-    if (m.restart_id) g_msg_id = 0;
-    std::uint16_t header = pd::with_msg_id(m.header, g_msg_id);
+    if (m.restart_id) g_st.msg_id = 0;
+    std::uint16_t header = pd::with_msg_id(m.header, g_st.msg_id);
 #if K2_OPPO_PROBE
     if (dfp_now() && m.sop == pd::Sop::Sop) header = std::uint16_t(header | 0x20);   // Host report or a DR_Swap: the K2 is DFP
 #else
@@ -586,7 +472,7 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         std::uint8_t ia = 0;
         if (!rd_ia(ia)) continue;
         last_ia |= ia;
-        if (ia & kIntHardRst) g_hr_latched = true;
+        if (ia & kIntHardRst) g_st.hr_latched = true;
         if (ia & kIntTxSent) { ok = true; res = pdtrace::TxResult::TxSent; break; }
         if (ia & kIntRetryFail) { res = pdtrace::TxResult::RetryFail; break; }
         if (ia & kIntHardRst) break;   // the source is power-cycling: nothing will GoodCRC this, service() resets the engine next
@@ -595,11 +481,11 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         if (peek && t >= 1 && t < 8 && rx_ack_peek(sent_id, peek)) { ok = true; res = pdtrace::TxResult::RxGoodCrc; break; }
     }
     g_tx_timed_out = res == pdtrace::TxResult::Timeout;
-    if (g_tx_timed_out) g_err.tx_timeout();
+    if (g_tx_timed_out) g_st.err.tx_timeout();
     // A timeout (neither TXSENT nor RETRYFAIL seen) is ambiguous: the source may have GoodCRC'd it (the black box showed
     // exactly that after a Get_Source_Cap_Extended). Reusing the id then makes the source drop our next message as a
     // retransmission (GoodCRC, no Accept), so only a RETRYFAIL keeps the id.
-    if (ok || g_tx_timed_out) g_msg_id = (g_msg_id + 1) & 7;
+    if (ok || g_tx_timed_out) g_st.msg_id = (g_st.msg_id + 1) & 7;
     // Failed: one INTERRUPT read, on this path only, tells a frame the chip never sent (I_COLLISION: CC was busy) from one that
     // went out unacknowledged. The trace says so; the id rule and the caller's result stay as they were.
     if (!ok && !(last_ia & kIntHardRst)) {
@@ -620,22 +506,22 @@ namespace detail {
 
 bool transmit_msg(const pd::TxMsg& m) { return transmit(m); }
 
-std::uint8_t ctl1() { return phy::control1(g_crc_on, g_sop_prime_hook != nullptr, g_cable_read); }
+std::uint8_t ctl1() { return phy::control1(g_st.crc_on, g_st.sop_prime_hook != nullptr, g_st.cable_read); }
 
-// SWITCHES1 for the active line, Auto-CRC on or off (`g_crc_on`).
+// SWITCHES1 for the active line, Auto-CRC on or off (`g_st.crc_on`).
 void write_sw1() {
 #if K2_OPPO_PROBE
     g_sw1_dfp = dfp_now();
-    wr(kSwitches1, std::uint8_t(phy::sw1(g_active_cc, g_crc_on) | (g_sw1_dfp ? phy::kSw1DataRole : 0)));
+    wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_sw1_dfp ? phy::kSw1DataRole : 0)));
 #else
-    wr(kSwitches1, std::uint8_t(phy::sw1(g_active_cc, g_crc_on) | (g_lh_dfp ? phy::kSw1DataRole : 0)));
+    wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_lh_dfp ? phy::kSw1DataRole : 0)));
 #endif
     wr(kControl1, ctl1());   // SOP' receive follows Auto-CRC (except while the spoof is armed)
 }
 K2_HOT void flush_rx() { wr(kControl1, ctl1()); g_rx_held.valid = false; g_rx_wait_on = false; }
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
-K2_HOT void sync_role() { if (g_active_cc != 0 && dfp_now() != g_sw1_dfp) write_sw1(); }
+K2_HOT void sync_role() { if (g_st.active_cc != 0 && dfp_now() != g_sw1_dfp) write_sw1(); }
 #else
 inline void sync_role() {}
 #endif
@@ -649,15 +535,15 @@ namespace {
 // CRC demand without Rd demand: it used to set Rd too and kept it for good (hardware 2026-11-06).
 void update_crc(bool crc_busy, bool rd_busy) {
     const std::uint32_t now = systick::millis();
-    const bool want = g_crc.update(now, crc_busy);
-    const bool rd = g_rd_gate.update(now, rd_busy);
-    if (rd != g_rd_op) {
-        g_rd_op = rd;
+    const bool want = g_st.crc.update(now, crc_busy);
+    const bool rd = g_st.rd_gate.update(now, rd_busy);
+    if (rd != g_st.rd_op) {
+        g_st.rd_op = rd;
         apply_rd();
         K2LOG("[PD] Rd %s (sink operation)\n", rd ? "on" : "off");
     }
-    if (want == g_crc_on) return;
-    g_crc_on = want;
+    if (want == g_st.crc_on) return;
+    g_st.crc_on = want;
     write_sw1();
     if (want) K2LOG("[PD] Auto-CRC on (active operation)\n");
     else K2LOG("[PD] Auto-CRC off (passive)\n");
@@ -669,19 +555,19 @@ namespace detail {
 
 std::uint8_t idle_rd() {
     if (g_lh || downstream_now()) return 0;
-    const std::uint8_t run = g_rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_ra, g_inline, 0), g_pin_rd, 0) : std::uint8_t(0);
-    const std::uint8_t own = std::uint8_t(g_pin_rd | run) & (kPdwn1 | kPdwn2);
+    const std::uint8_t run = g_st.rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, g_st.is_inline, 0), g_st.pin_rd, 0) : std::uint8_t(0);
+    const std::uint8_t own = std::uint8_t(g_st.pin_rd | run) & (kPdwn1 | kPdwn2);
     if (own != 0) return own;
-    const std::uint8_t hold = g_idle_wake.line();
+    const std::uint8_t hold = g_st.idle_wake.line();
     return hold == 1 ? kPdwn1 : hold == 2 ? kPdwn2 : std::uint8_t(0);
 }
 
-bool inline_now() { return g_inline; }
-bool downstream_now() { return (g_inline && !g_lh) || far_sink_seen(); }
+bool inline_now() { return g_st.is_inline; }
+bool downstream_now() { return (g_st.is_inline && !g_lh) || far_sink_seen(); }
 
 }  // namespace detail
 
-bool own_rd() { return detail::g_rd_op || detail::g_rd_start || detail::g_ra || detail::g_pin_rd != 0 || detail::idle_rd() != 0; }
+bool own_rd() { return detail::g_st.rd_op || detail::g_st.rd_start || detail::g_st.ra || detail::g_st.pin_rd != 0 || detail::idle_rd() != 0; }
 
 namespace {
 bool sole_sink() { return !detail::downstream_now(); }
@@ -690,51 +576,51 @@ bool sole_sink() { return !detail::downstream_now(); }
 // on the other line (an Anker splitter behind a 140 W charger, hardware 2026-11-09). The single Rd moves there, the way a real sink's
 // CC logic toggles; never both lines (the Debug Accessory signature), never inline, and never where Rd is not ours to move.
 bool rd_seek_wanted() {
-    return g_seek_passive && (g_rd_op || g_rd_start) && !inline_now() && !g_ra && g_pin_rd == 0 && g_force_cc == 0 &&
-           !g_pd_traffic && g_vbus_mv < 3000;   // PD traffic or a live VBUS: the line is the source's, whatever the comparator says
+    return g_st.seek_passive && (g_st.rd_op || g_st.rd_start) && !inline_now() && !g_st.ra && g_st.pin_rd == 0 && g_st.force_cc == 0 &&
+           !g_st.pd_traffic && g_vbus_mv < 3000;   // PD traffic or a live VBUS: the line is the source's, whatever the comparator says
 }
 void rd_seek_move() {
-    const std::uint8_t to = g_active_cc == 1 ? 2 : 1;
+    const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
     // the dwell that just ran: the slow one on a standby-signature line (pattern slow-rp-wake), the ordinary one otherwise
-    const std::uint32_t dwell = rdseek().standby(g_active_cc) ? pd::kSlowWakeDwellMs : pd::kRdSeekDwellMs;
-    K2LOG("[FUSB302] Rd seek: no Rp on CC%u over our Rd for %u ms, Rd moves to CC%u (move %u of %u)\n", unsigned(g_active_cc),
+    const std::uint32_t dwell = rdseek().standby(g_st.active_cc) ? pd::kSlowWakeDwellMs : pd::kRdSeekDwellMs;
+    K2LOG("[FUSB302] Rd seek: no Rp on CC%u over our Rd for %u ms, Rd moves to CC%u (move %u of %u)\n", unsigned(g_st.active_cc),
           unsigned(dwell), unsigned(to), unsigned(rdseek().moves()), unsigned(pd::kRdSeekMoves));
     apply_cc_choice({true, cc_mask(), to}, false, 0, true);
 }
 
 // The direct-plug line fallback (pd::LineFallback, pattern direct-plug-one-line-wake): our Rd sits on a line that shows the Rp,
 // the other line (no Rd of ours on it) reads the open Rp level too, and VBUS stays dark: the charger may wake only for the other
-// line. The same Rd owners as the seek (a charger-test run, pd-reread, pd attach: g_rd_op / g_rd_start), and the same lines that
+// line. The same Rd owners as the seek (a charger-test run, pd-reread, pd attach: g_st.rd_op / g_st.rd_start), and the same lines that
 // are nobody's to move: a key mode's or lab pin, the Ra mode, a forced line (pd-reread --line), a sink downstream, PD already seen.
 // The move is the seek's: one SWITCHES0 write, so the Rd leaves one line and lands on the other in the same register write.
 bool line_fallback_eligible() {
-    return (g_rd_op || g_rd_start) && !downstream_now() && !g_ra && g_pin_rd == 0 && g_force_cc == 0 && !g_pd_traffic;
+    return (g_st.rd_op || g_st.rd_start) && !downstream_now() && !g_st.ra && g_st.pin_rd == 0 && g_st.force_cc == 0 && !g_st.pd_traffic;
 }
 bool line_fallback_other_rp() {
-    if (g_vconn_applied) return false;   // the chip's own supply sits on that line: its level says nothing about a source
-    const std::int32_t mv = g_active_cc == 1 ? g_cc2_mv : g_cc1_mv;
+    if (g_st.vconn_applied) return false;   // the chip's own supply sits on that line: its level says nothing about a source
+    const std::int32_t mv = g_st.active_cc == 1 ? g_cc2_mv : g_cc1_mv;
     return mv >= pd::kStandbyOpenMv;
 }
 void line_fallback_move() {
-    const std::uint8_t from = g_active_cc, to = from == 1 ? 2 : 1;
+    const std::uint8_t from = g_st.active_cc, to = from == 1 ? 2 : 1;
     K2LOG("[PD] Rd CC%u -> CC%u: no VBUS after %u ms on a direct plug (try %u)\n", unsigned(from), unsigned(to),
-          unsigned(g_linefb.ran_ms()), unsigned(g_linefb.moves()));
+          unsigned(g_st.linefb.ran_ms()), unsigned(g_st.linefb.moves()));
     apply_cc_choice({true, cc_mask(), to}, false, 0, true);
 }
 
 // The listen hunt (pd::RxHunt): only the receiver moves, nothing on the wire changes. Never while the K2 is a party to the link
 // (its Rd, VCONN or Auto-CRC) or the line is someone's (a pin, a forced line, the Ra mode, the loop host).
 bool rx_hunt_eligible() {
-    return (g_sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_crc_on && g_pin_rd == 0 && g_force_cc == 0 && !g_ra &&
-           !g_lh && !g_run_owner && !g_listen.running();
+    return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.crc_on && g_st.pin_rd == 0 && g_st.force_cc == 0 && !g_st.ra &&
+           !g_lh && !g_st.run_owner && !g_st.listen.running();
 }
 void rx_hunt_move() {
-    const std::uint8_t to = g_active_cc == 1 ? 2 : 1;
-    if (g_rxhunt.moves() <= 8)   // a long silent contract keeps the hunt alternating: the log names the first moves only
-        K2LOG("[PD] Listen CC%u -> CC%u: no PD frame, VBUS %d mV (move %u)\n", unsigned(g_active_cc), unsigned(to),
-              int(g_vbus_mv), unsigned(g_rxhunt.moves()));
-    g_active_cc = to;
-    wr(kSwitches0, std::uint8_t((g_sw0 & ~(kMeasCc1 | kMeasCc2)) | phy::sw0_measure(to)));
+    const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
+    if (g_st.rxhunt.moves() <= 8)   // a long silent contract keeps the hunt alternating: the log names the first moves only
+        K2LOG("[PD] Listen CC%u -> CC%u: no PD frame, VBUS %d mV (move %u)\n", unsigned(g_st.active_cc), unsigned(to),
+              int(g_vbus_mv), unsigned(g_st.rxhunt.moves()));
+    g_st.active_cc = to;
+    wr(kSwitches0, std::uint8_t((g_st.sw0 & ~(kMeasCc1 | kMeasCc2)) | phy::sw0_measure(to)));
     write_sw1();
     flush_rx();   // the old line's leftovers
 }
@@ -743,7 +629,7 @@ void rx_hunt_move() {
 
 namespace detail {
 
-void reset_contract_linger() { g_contract_linger.reset(); }
+void reset_contract_linger() { g_st.contract_linger.reset(); }
 
 // Sink engine state changes go to the black box; called after every place the engine can move.
 K2_HOT void trace_sink() {
@@ -768,37 +654,37 @@ namespace {
 K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, bool wire = true) {
     const bool ext = (header >> 15) & 1;
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
-    g_pd_traffic = true;
-    g_pd_seen_attach = true;
+    g_st.pd_traffic = true;
+    g_st.pd_seen_attach = true;
     // Every wire frame, also with no run going: the watch keeps the sniffed contract and the source's MessageID, so a run on a
     // fresh contract can skip its first reset.
     if (wire) {
         iq().on_message(sop, header, payload, systick::millis());
-        if (g_lim_on) lim().on_message(sop, header, payload, systick::millis());
+        if (g_st.lim_on) lim().on_message(sop, header, payload, systick::millis());
     }
     // First capabilities after a re-attach: drop the previous charger's data so two sources never mix.
-    if (g_new_source && sop == pd::Sop::Sop &&
+    if (g_st.new_source && sop == pd::Sop::Sop &&
         ((!ext && msg_type == 0x01 && num_do > 0) || (ext && msg_type == pd::kExtEprSourceCaps))) {
-        g_engine.reset_source();
-        g_new_source = false;
+        g_st.engine.reset_source();
+        g_st.new_source = false;
     }
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0)
         pdtrace::mark(pdtrace::kMarkCaps, std::uint16_t(inline_now() ? 2 : 0), std::uint16_t(sink().status().state));
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
-        g_caps_count++;
-        g_caps_acked = g_crc_on;
-        g_session.caps_rx();
+        g_st.caps_count++;
+        g_st.caps_acked = g_st.crc_on;
+        g_st.session.caps_rx();
         // Source_Capabilities from another attach: the Identify result was that partner's, not this one's.
-        if (g_ident_session != 0 && g_session.id() != g_ident_session) {
-            g_ident_result_valid = false;
-            g_ident_alone_hold = false;
+        if (g_st.ident_session != 0 && g_st.session.id() != g_st.ident_session) {
+            g_st.ident_result_valid = false;
+            g_st.ident_alone_hold = false;
         }
     }
     if (sop == pd::Sop::Sop && !ext && num_do == 0 &&
         (msg_type == pd::kCtlAccept || msg_type == pd::kCtlReject || msg_type == pd::kCtlPsRdy ||
          msg_type == pd::kCtlWait))
         K2LOG("[PD] t=%u RX %s id %d (auto-crc %s)\n", unsigned(systick::millis()), pd::control_name(msg_type),
-                    (header >> 9) & 7, g_crc_on ? "on" : "OFF");
+                    (header >> 9) & 7, g_st.crc_on ? "on" : "OFF");
     if (sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataEprMode && payload.size() >= 4) {
         const unsigned action = payload[3], data = payload[2];   // EPR_Mode data object bits 31..24 / 23..16
         if (action == pd::kEprFailed)
@@ -806,32 +692,32 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         else
             K2LOG("[PD] RX EPR_Mode action %u\n", action);
     }
-    const auto cable_acks = g_engine.cable_acks;
+    const auto cable_acks = g_st.engine.cable_acks;
     const pd::EprInfo info_before = sink().status().epr_info;
-    g_engine.epr_info_only = info_before == pd::EprInfo::Pending;   // the answer to our SPR-mode query is not the live list
-    g_engine.mfr_target_batt = ident_running() && ident().status().step == pd::IdStep::BattMfrInfo;
-    g_engine.on_message(sop, header, payload, g_active_cc);
+    g_st.engine.epr_info_only = info_before == pd::EprInfo::Pending;   // the answer to our SPR-mode query is not the live list
+    g_st.engine.mfr_target_batt = ident_running() && ident().status().step == pd::IdStep::BattMfrInfo;
+    g_st.engine.on_message(sop, header, payload, g_st.active_cc);
     {   // the Request period feeds the PPS keep-alive label on the home footer (no caps on record)
-        const std::uint32_t req = g_engine.contract.requests;
-        if (req != g_req_seen) {
+        const std::uint32_t req = g_st.engine.contract.requests;
+        if (req != g_st.req_seen) {
             const std::uint32_t now = systick::millis();
-            if (g_req_last_ms) g_req_period_ms = now - g_req_last_ms;
-            g_req_last_ms = now;
-            g_req_seen = req;
+            if (g_st.req_last_ms) g_st.req_period_ms = now - g_st.req_last_ms;
+            g_st.req_last_ms = now;
+            g_st.req_seen = req;
         }
     }
-    if (wire && !g_sop_prime_hook && g_engine.cable_acks != cable_acks) {
-        g_physical_cable = pd::cable_limits(g_engine.cable);
-        g_physical_session = g_session.id();
+    if (wire && !g_st.sop_prime_hook && g_st.engine.cable_acks != cable_acks) {
+        g_physical_cable = pd::cable_limits(g_st.engine.cable);
+        g_st.physical_session = g_st.session.id();
     }
     {
         const std::uint32_t now = systick::millis();
         // Get_Sink_Cap is answered only by a live Pd-mode sink: never in the PD-silent legacy session, never inline, never
         // while another sink's Request was seen. The identity / VDM and Soft_Reset replies follow the same inline rule
         // (set before this frame is handed to the sink: a far sink's Request precedes its first VDM).
-        sink().set_gives_sink_cap(!g_legacy_only && sole_sink() && g_active_cc != 0);
+        sink().set_gives_sink_cap(!g_st.legacy_only && sole_sink() && g_st.active_cc != 0);
         sink().set_answers_sop(sole_sink());
-        sink().set_never_hard_reset(g_pin_rd != 0 || g_lh);   // see sync_hard_reset_policy()
+        sink().set_never_hard_reset(g_st.pin_rd != 0 || g_lh);   // see sync_hard_reset_policy()
         const unsigned swaps_before = sink().swaps_rx(pd::SwapKind::Dr) + sink().swaps_rx(pd::SwapKind::Pr) + sink().swaps_rx(pd::SwapKind::Fr);
         sink().on_message(sop, header, payload, now);
         sync_role();   // an Accept to our DR_Swap: the next GoodCRC already carries the new role
@@ -846,16 +732,16 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         // VCONN_Swap and its answers are the sole sink's business: inline the message is the device's talk with the charger and
         // the VCONN handler would answer it as a second sink (hardware 2026-11-13).
         if (sop == pd::Sop::Sop && !ext && num_do == 0 && sole_sink()) {
-            const pd::VconnState vs = g_vconn.state();
-            g_vconn.on_control(std::uint8_t(msg_type), now);
-            if (vs != g_vconn.state() || msg_type == pd::kCtlVconnSwap) {
-                K2LOG("[VCONN] RX control %u: state %u -> %u (why %u)\n", unsigned(msg_type), unsigned(vs), unsigned(g_vconn.state()), unsigned(g_vconn.why()));
+            const pd::VconnState vs = g_st.vconn.state();
+            g_st.vconn.on_control(std::uint8_t(msg_type), now);
+            if (vs != g_st.vconn.state() || msg_type == pd::kCtlVconnSwap) {
+                K2LOG("[VCONN] RX control %u: state %u -> %u (why %u)\n", unsigned(msg_type), unsigned(vs), unsigned(g_st.vconn.state()), unsigned(g_st.vconn.why()));
                 vconn_mark();
             }
         }
         bool requested_now = false;   // one of the branches below already asked for PDO 1 in this frame
-        if (sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap && sink().take_resume() && !downstream_now() && g_active_cc != 0 &&
-            !g_legacy_only) {
+        if (sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap && sink().take_resume() && !downstream_now() && g_st.active_cc != 0 &&
+            !g_st.legacy_only) {
             // After a source hard reset the contract is gone: ask for PDO 1 (5 V) again on our own.
             const pd::Err e = sink().answer_5v({1, 0, 0}, now);
             requested_now = true;
@@ -863,14 +749,14 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         }
         // A run start is a sink while it waits: PDO 1 (5 V) once, so the source gets its GoodCRC and a Request
         // and brings VBUS up (the C135 ramps ~2 V/s and gives up when its caps go unanswered, hardware 2026-11-03).
-        if (g_rd_start && sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap) {
-            const std::uint8_t why = pd::start_request_blockers(inline_now(), g_active_cc, sink().status().state == pd::SinkState::Idle, g_start_requested, g_legacy_only);
+        if (g_st.rd_start && sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap) {
+            const std::uint8_t why = pd::start_request_blockers(inline_now(), g_st.active_cc, sink().status().state == pd::SinkState::Idle, g_st.start_requested, g_st.legacy_only);
             if (why == 0) {
-                g_start_requested = true;
+                g_st.start_requested = true;
                 const pd::Err e = sink().answer_5v({1, 0, 0}, now);
                 requested_now = true;
                 pdtrace::mark(pdtrace::kMarkAutoReq, std::uint16_t(e));   // the black box has no K2LOG: it shows the decision
-                K2LOG("[PD] run start: request PDO 1 err=%u (auto-crc %s)\n", unsigned(e), g_crc_on ? "on" : "OFF");
+                K2LOG("[PD] run start: request PDO 1 err=%u (auto-crc %s)\n", unsigned(e), g_st.crc_on ? "on" : "OFF");
             } else {
                 pdtrace::mark(pdtrace::kMarkAutoReq, std::uint16_t(0x100 | why));
             }
@@ -883,12 +769,12 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         if (sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap) {
             // A self-powered K2 (pinned Rd) asks for 5 V at a modest current and never lets a failed attempt leave the source
             // without a Request: Failed counts as idle there, so the next re-announce is asked again (nothing sends a Hard Reset).
-            const bool hold = (!g_rd_start && pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only)) || g_lh;
+            const bool hold = (!g_st.rd_start && pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only)) || g_lh;
             const pd::SinkState st = sink().status().state;
             const bool sink_idle = st == pd::SinkState::Idle || (hold && st == pd::SinkState::Failed);
             // After an alone-Identify handed the line back, a late caps message must not re-hold a contract (and the Rd).
-            if (!g_ident_alone_hold &&
-                pd::acked_caps_need_request(g_caps_acked, downstream_now(), g_active_cc, g_legacy_only, sink_idle, g_prep.active(),
+            if (!g_st.ident_alone_hold &&
+                pd::acked_caps_need_request(g_st.caps_acked, downstream_now(), g_st.active_cc, g_st.legacy_only, sink_idle, g_st.prep.active(),
                                             requested_now)) {
                 const pd::Err e = sink().answer_5v({1, 0, hold ? pd::kSelfHoldMa : std::uint16_t(0)}, now);
                 pdtrace::mark(pdtrace::kMarkAutoReq, std::uint16_t((hold ? 0x300 : 0x200) | unsigned(e)));
@@ -906,16 +792,16 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     // Inline, the spoof answers only inside the run's window and only a frame the chip acknowledged (Auto-CRC on): the first
     // query arrives unacknowledged (the window opens on it), and an answer to a message the charger counts as lost would confuse it.
     // Never without Auto-CRC: the spoof's demand is what turns it on (pd::spoof_demand), so no Rd of ours = no answer.
-    if (sop != pd::Sop::Sop && g_sop_prime_hook && g_crc_on && (!inline_now() || iq().sopp_window(systick::millis())))
-        g_sop_prime_hook(sop == pd::Sop::SopP ? 1 : 2, header, payload);
+    if (sop != pd::Sop::Sop && g_st.sop_prime_hook && g_st.crc_on && (!inline_now() || iq().sopp_window(systick::millis())))
+        g_st.sop_prime_hook(sop == pd::Sop::SopP ? 1 : 2, header, payload);
     if (sop != pd::Sop::Sop) {  // passive SOP'/SOP'' traffic: report, never answer
         K2LOG("[PD] SOP%s %s 0x%04X, %d objects\n", sop == pd::Sop::SopP ? "'" : "''",
                     msg_type == pd::kMsgVendorDefined ? "VDM" : "msg", header, num_do);
-        if (g_engine.cable.valid && msg_type == pd::kMsgVendorDefined) log_cable(g_engine.cable);
+        if (g_st.engine.cable.valid && msg_type == pd::kMsgVendorDefined) log_cable(g_st.engine.cable);
         return;
     }
-    const bool info_chunk = g_engine.epr_info_only && sop == pd::Sop::Sop && ext && msg_type == pd::kExtEprSourceCaps;
-    const pd::SourceCaps& c = info_chunk ? g_engine.epr_info : g_engine.caps;
+    const bool info_chunk = g_st.engine.epr_info_only && sop == pd::Sop::Sop && ext && msg_type == pd::kExtEprSourceCaps;
+    const pd::SourceCaps& c = info_chunk ? g_st.engine.epr_info : g_st.engine.caps;
     if (sop == pd::Sop::Sop && ext && msg_type == pd::kExtEprSourceCaps) {
         K2LOG("[PD] EPR_Source_Capabilities%s chunk: %d PDOs so far%s, rev=%d (CC%d)\n", info_chunk ? " (info)" : "", c.num_pdos,   // k2-plain: hot path
                     c.epr_partial ? " (partial)" : "", c.spec_rev, c.active_cc);   // k2-plain: hot path
@@ -926,7 +812,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         std::uint32_t raw[pd::kMaxPdos];
         const unsigned n = unsigned(c.num_pdos) < pd::kMaxPdos ? unsigned(c.num_pdos) : unsigned(pd::kMaxPdos);
         for (unsigned i = 0; i < n; i++) raw[i] = c.pdos[i].raw;
-        const pd::CapsLogGate::Decision d = g_caps_log.on_caps(g_session.id(), pd::caps_content_hash(raw, n, unsigned(c.spec_rev), unsigned(c.active_cc)),
+        const pd::CapsLogGate::Decision d = g_caps_log.on_caps(g_st.session.id(), pd::caps_content_hash(raw, n, unsigned(c.spec_rev), unsigned(c.active_cc)),
                                                               systick::millis());
         if (d.log) {
             if (d.repeats) K2LOG("[PD] Source_Capabilities: %u identical repeats held back\n", unsigned(d.repeats));
@@ -939,7 +825,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     } else if (sop == pd::Sop::Sop && ext) {
         log_ext(msg_type);
     } else if (sop == pd::Sop::Sop && !ext && msg_type == pd::kDataRevision) {
-        const pd::Revision& r = g_engine.ext.revision;
+        const pd::Revision& r = g_st.engine.ext.revision;
         K2LOG("[PD] Revision: PD %d.%d, version %d.%d\n", r.rev_major, r.rev_minor, r.ver_major,
                     r.ver_minor);
     } else if (num_do == 0 && !ext) {
@@ -960,10 +846,10 @@ bool sink_downstream() { return downstream_now(); }
 
 namespace {
 
-bool line_idle(std::uint32_t now) { return !g_rx_nonempty && now - g_last_rx_ms >= kIdleQuietMs; }
+bool line_idle(std::uint32_t now) { return !g_rx_nonempty && now - g_st.last_rx_ms >= kIdleQuietMs; }
 
 K2_HOT void prep_tick(std::uint32_t now) {
-    switch (g_prep.tick(now, g_caps_count)) {
+    switch (g_st.prep.tick(now, g_st.caps_count)) {
         case pd::TriggerPrep::Act::None: break;
         case pd::TriggerPrep::Act::OpenCc:
             K2LOG("[PD] t=%u Trigger prepare: caps were not ACKed, cycling CC (Auto-CRC on)\n", unsigned(now));
@@ -972,19 +858,19 @@ K2_HOT void prep_tick(std::uint32_t now) {
             break;
         case pd::TriggerPrep::Act::CloseCc:
             cc_switches(false, cc_mask());
-            g_msg_id = 0;
-            g_new_source = true;
-            g_detach.reset();  // the 150 ms the line was open is not a detach
+            g_st.msg_id = 0;
+            g_st.new_source = true;
+            g_st.detach.reset();  // the 150 ms the line was open is not a detach
             K2LOG("[PD] t=%u Trigger prepare: CC closed, waiting for Source_Capabilities\n", unsigned(now));
             break;
         case pd::TriggerPrep::Act::Send: {
-            if (!g_session.fresh()) {
+            if (!g_st.session.fresh()) {
                 K2LOG("[PD] t=%u Trigger not sent: no Source_Capabilities in this attach (session %u)\n",
-                            unsigned(now), unsigned(g_session.id()));
+                            unsigned(now), unsigned(g_st.session.id()));
                 break;
             }
-            const pd::Err e = sink().trigger(g_prep_choice, now);
-            detail::log_trigger(g_prep_choice, e);
+            const pd::Err e = sink().trigger(g_st.prep_choice, now);
+            detail::log_trigger(g_st.prep_choice, e);
             break;
         }
     }
@@ -1023,18 +909,18 @@ void vconn_mark() {
     std::uint16_t c1 = 0, c2 = 0;
     cc_net_mv(c1, c2);
     pdtrace::mark(pdtrace::kMarkVconn,
-                  std::uint16_t(unsigned(g_vconn.state()) | unsigned(g_vconn.why()) << 4 | (g_vconn_applied ? 0x100u : 0u) | unsigned(g_active_cc) << 12),
-                  g_active_cc == 1 ? c2 : c1);   // b = the net VCONN goes on
+                  std::uint16_t(unsigned(g_st.vconn.state()) | unsigned(g_st.vconn.why()) << 4 | (g_st.vconn_applied ? 0x100u : 0u) | unsigned(g_st.active_cc) << 12),
+                  g_st.active_cc == 1 ? c2 : c1);   // b = the net VCONN goes on
 }
 
 // VCONN off now, PC13 low, the chip's switch open, the engine forgotten.
 void vconn_force_off(pd::VconnWhy why) {
-    const bool was = g_vconn_applied;
-    g_vconn.reset(why);
-    g_vconn_applied = false;
+    const bool was = g_st.vconn_applied;
+    g_st.vconn.reset(why);
+    g_st.vconn_applied = false;
     if (was) {
-        pc13_write(g_ra);
-        if (g_active_cc != 0) apply_rd();
+        pc13_write(g_st.ra);
+        if (g_st.active_cc != 0) apply_rd();
         K2LOG("[VCONN] off (%u)\n", unsigned(why));
         vconn_mark();
     }
@@ -1042,34 +928,34 @@ void vconn_force_off(pd::VconnWhy why) {
 
 }  // namespace detail
 
-// Follows g_vconn: switches VCONN on / off. It goes only onto the line opposite the active one (the captive plug's other CC),
+// Follows g_st.vconn: switches VCONN on / off. It goes only onto the line opposite the active one (the captive plug's other CC),
 // only with a contract-less-safe line state: the other net must read like an Rp (above 2.0 V), not an Rd / Ra, and no sink inline.
 K2_HOT void vconn_sync(std::uint32_t now) {
-    if (g_vconn_tripped) {   // the chip's switch tripped (vconn_trip opened it): the role ends with the reason
-        g_vconn_tripped = false;
-        if (g_vconn_applied) vconn_force_off(g_vconn_fault == pd::VconnFault::OverTemp ? pd::VconnWhy::OverTemp : pd::VconnWhy::Ocp);
+    if (g_st.vconn_tripped) {   // the chip's switch tripped (vconn_trip opened it): the role ends with the reason
+        g_st.vconn_tripped = false;
+        if (g_st.vconn_applied) vconn_force_off(g_st.vconn_fault == pd::VconnFault::OverTemp ? pd::VconnWhy::OverTemp : pd::VconnWhy::Ocp);
     }
-    const bool want = g_vconn.want_on();
-    if (want && !g_vconn_applied) {
+    const bool want = g_st.vconn.want_on();
+    if (want && !g_st.vconn_applied) {
         std::uint16_t c1 = 0, c2 = 0;
         const bool have = cc_net_mv(c1, c2);
-        const std::uint16_t other = g_active_cc == 1 ? c2 : c1;
-        if (g_active_cc == 0 || g_cc_open || inline_now() || !have || other < 2000 || !emkra::vconn_switch_allowed(g_ra)) {
-            K2LOG("[VCONN] refused: cc=%u inline=%d adc=%d other net %u mV\n", unsigned(g_active_cc), int(inline_now()), int(have), unsigned(other));
+        const std::uint16_t other = g_st.active_cc == 1 ? c2 : c1;
+        if (g_st.active_cc == 0 || g_st.cc_open || inline_now() || !have || other < 2000 || !emkra::vconn_switch_allowed(g_st.ra)) {
+            K2LOG("[VCONN] refused: cc=%u inline=%d adc=%d other net %u mV\n", unsigned(g_st.active_cc), int(inline_now()), int(have), unsigned(other));
             vconn_force_off(pd::VconnWhy::Refused);
             return;
         }
         pins::cc_vconn_gnd.write(true);
-        g_vconn_applied = true;
+        g_st.vconn_applied = true;
         apply_rd();
         g_vconn_on_ms = now;
         g_vconn_log_pending = true;
-        K2LOG("[VCONN] on: active cc%u, VCONN on cc%u (before: %u mV)\n", unsigned(g_active_cc), g_active_cc == 1 ? 2u : 1u, unsigned(other));
+        K2LOG("[VCONN] on: active cc%u, VCONN on cc%u (before: %u mV)\n", unsigned(g_st.active_cc), g_st.active_cc == 1 ? 2u : 1u, unsigned(other));
         vconn_mark();
-    } else if (!want && g_vconn_applied) {
-        vconn_force_off(g_vconn.why());   // the engine already gave the role up (partner's PS_RDY, timeout)
+    } else if (!want && g_st.vconn_applied) {
+        vconn_force_off(g_st.vconn.why());   // the engine already gave the role up (partner's PS_RDY, timeout)
     }
-    if (g_vconn_applied && g_vconn_log_pending && static_cast<std::int32_t>(now - g_vconn_on_ms) >= 5) {
+    if (g_st.vconn_applied && g_vconn_log_pending && static_cast<std::int32_t>(now - g_vconn_on_ms) >= 5) {
         g_vconn_log_pending = false;
         std::uint16_t c1 = 0, c2 = 0;
         cc_net_mv(c1, c2);
@@ -1079,19 +965,19 @@ K2_HOT void vconn_sync(std::uint32_t now) {
 
 // A pinned Rd means the source feeds the K2: a Hard Reset of our own would cut VBUS and kill it, so the sink engine only fails
 // (it never transmits one). The explicit sink_hard_reset() tool is not covered.
-void sync_hard_reset_policy() { sink().set_never_hard_reset(g_pin_rd != 0 || g_lh); }
+void sync_hard_reset_policy() { sink().set_never_hard_reset(g_st.pin_rd != 0 || g_lh); }
 
 // A sink behind the K2 became known (the inline latch, or another sink's Request on the line): whatever the K2 had started as the
 // device stops here. The sink engine drops its contract (no Request, no Soft Reset, no re-request) and the pin's Rd comes off.
 static void downstream_edge() {
     const bool down = downstream_now();
-    if (down && !g_down_prev) {
+    if (down && !g_st.down_prev) {
         if (sink().status().state != pd::SinkState::Idle) sink().detach();
         apply_rd();
-        K2LOG("[PD] Sink downstream (inline=%d far request=%d): Rd off, no Request, no VDM answers\n", g_inline ? 1 : 0,
+        K2LOG("[PD] Sink downstream (inline=%d far request=%d): Rd off, no Request, no VDM answers\n", g_st.is_inline ? 1 : 0,
               far_sink_seen() ? 1 : 0);
     }
-    g_down_prev = down;
+    g_st.down_prev = down;
 }
 
 K2_HOT void active_tick() {
@@ -1103,14 +989,14 @@ K2_HOT void active_tick() {
     sink().tick(now);
     sync_role();
     if (sink().status().epr_info != info_was) log_epr_info(sink().status().epr_info);
-    g_vconn.tick(now);
-    if (g_vconn_give && g_vconn.state() == pd::VconnState::On && g_vconn.tx_idle()) {   // lab round trip: the role is ours (not driven), hand it back
-        g_vconn_give = false;
-        g_vconn.give(now);
+    g_st.vconn.tick(now);
+    if (g_st.vconn_give && g_st.vconn.state() == pd::VconnState::On && g_st.vconn.tx_idle()) {   // lab round trip: the role is ours (not driven), hand it back
+        g_st.vconn_give = false;
+        g_st.vconn.give(now);
         K2LOG("[VCONN] round trip: role taken, handing it back\n");
         vconn_mark();
-    } else if (g_vconn_give && (g_vconn.state() == pd::VconnState::Failed || g_vconn.state() == pd::VconnState::Off)) {
-        g_vconn_give = false;
+    } else if (g_st.vconn_give && (g_st.vconn.state() == pd::VconnState::Failed || g_st.vconn.state() == pd::VconnState::Off)) {
+        g_st.vconn_give = false;
     }
     vconn_sync(now);
     {   // Fully active for the whole contract: a running or held trigger, Identify, a pending
@@ -1123,37 +1009,37 @@ K2_HOT void active_tick() {
                                sink().soft_reset_pending();
         pd::CrcDemand d{.sink_active = false,
                         .sink_held = ss0.held,
-                        .ident = ident_running() || g_ident_wait || probe_running() || reread_running() || oppo_active(),
-                        .getcap = g_getcap_armed || g_vconn.state() != pd::VconnState::Off,   // a VCONN swap needs our GoodCRC
-                        .prep = g_prep.crc_wanted(),
-                        .run_start = g_rd_start && !inline_now() && !g_legacy_only,   // legacy-only: no GoodCRC for the source's caps
-                        .self_hold = pd::self_hold_wanted(g_pin_rd, downstream_now(), g_legacy_only) || g_lh};   // Host report: the host feeds us   // pinned Rd: the brick feeds us, keep its PD alive
+                        .ident = ident_running() || g_st.ident_wait || probe_running() || reread_running() || oppo_active(),
+                        .getcap = g_st.getcap_armed || g_st.vconn.state() != pd::VconnState::Off,   // a VCONN swap needs our GoodCRC
+                        .prep = g_st.prep.crc_wanted(),
+                        .run_start = g_st.rd_start && !inline_now() && !g_st.legacy_only,   // legacy-only: no GoodCRC for the source's caps
+                        .self_hold = pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only) || g_lh};   // Host report: the host feeds us   // pinned Rd: the brick feeds us, keep its PD alive
         // A Ready contract nobody holds counts only for kSinkIdleLingerMs after the last thing that used it.
         const bool engaged = in_flight || pd::rd_demand(d);
-        const bool counts = g_contract_linger.update(now, engaged);
+        const bool counts = g_st.contract_linger.update(now, engaged);
         d.sink_active = in_flight || (ready && counts);
         // the armed spoof needs our GoodCRC on SOP', no Rd: inline only in the run's window, else only beside an Rd of ours
-        d.spoof = pd::spoof_demand(g_sop_prime_hook != nullptr, inline_now(), iq().sopp_window(now), pd::rd_demand(d) || own_rd());
+        d.spoof = pd::spoof_demand(g_st.sop_prime_hook != nullptr, inline_now(), iq().sopp_window(now), pd::rd_demand(d) || own_rd());
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.
-        if (inline_now() && g_sop_prime_hook != nullptr && !pd::crc_demand(d)) g_crc.reset();
+        if (inline_now() && g_st.sop_prime_hook != nullptr && !pd::crc_demand(d)) g_st.crc.reset();
         update_crc(pd::crc_demand(d), pd::rd_demand(d));
         // The TX choke point's input: the same demand that drives Auto-CRC (plus the explicit hard-reset tool).
         // transmit() refuses everything while this is false, so a passive K2 can never put a frame on CC.
         // A running inline interrogation may transmit too, without Auto-CRC (it is no part of the CRC demand).
-        g_tx_allowed = pd::crc_demand(d) || g_hr_tool_armed || iq_running() || (g_lim_on && lim().wants_tx());
+        g_st.tx_allowed = pd::crc_demand(d) || g_st.hr_tool_armed || iq_running() || (g_st.lim_on && lim().wants_tx());
         if (ready && !counts) contract_expired(now);
     }
     pd::TxMsg m;
     bool sent = false;
     if (sink().take_tx(m)) {
-        if (m.hard_reset) g_hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
+        if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
         sink().set_stamp_us(g_tx_start_us);
         sink().on_tx_result(tx_ok, now);
         sync_role();
         sent = true;
-    } else if (g_vconn.take_tx(m, sink().rev())) {
+    } else if (g_st.vconn.take_tx(m, sink().rev())) {
         // A frame queued before the K2 knew it sat inline is dropped, never sent: inline only the run transmits.
         const bool ok = sole_sink() && transmit(m);
         K2LOG("[VCONN] TX type %u: %s\n", unsigned(m.header & 0x1F), !sole_sink() ? "dropped inline" : ok ? "GoodCRC" : "no GoodCRC");   // k2-plain: hot path
@@ -1170,7 +1056,7 @@ K2_HOT void active_tick() {
             sent = true;
         }
     }
-    if (g_lim_on) {   // the limiter's forged list: only for a far sink's Request, quiet line with no unread RX frame
+    if (g_st.lim_on) {   // the limiter's forged list: only for a far sink's Request, quiet line with no unread RX frame
         lim().tick(now);
         if (!sent && !g_rx_nonempty && far_sink_seen() && lim().take_tx(m, now)) {
             transmit(m);   // both PHYs GoodCRC it and collide: the result means nothing, the charger's Accept is the proof
@@ -1188,23 +1074,23 @@ K2_HOT void active_tick() {
         if (now - last_log >= 1000) {
             last_log = now;
             K2LOG("[ID] blocked: sink_quiet=%d rx_empty=%d quiet_ms=%u inline=%d step=%d\n", int(sink_quiet),
-                        int(!g_rx_nonempty), unsigned(now - g_last_rx_ms), int(inline_now()), int(ident().status().step));
+                        int(!g_rx_nonempty), unsigned(now - g_st.last_rx_ms), int(inline_now()), int(ident().status().step));
         }
     }
     // ticked before the idle gate so its deadline holds on a busy line; the log also when the last answer (RX) ended it
-    if (probe_running() || g_probe_log_pending) {
+    if (probe_running() || g_st.probe_log_pending) {
         const bool idle = !sent && sink_quiet && line_idle(now);
         probe().tick(now, idle);
         const bool tx = idle && probe().take_tx(m);
         if (tx) probe().on_tx_result(transmit(m), now);
-        if (!probe_running() && g_probe_log_pending) {
-            g_probe_log_pending = false;
+        if (!probe_running() && g_st.probe_log_pending) {
+            g_st.probe_log_pending = false;
             const pd::ProbeStatus& ps = probe().status();
             K2LOG("[PROBE] done ok=%u skipped=%u\n", unsigned(ps.ok_mask), unsigned(ps.skipped_mask));
         }
         if (tx) return;
     }
-    if (reread_running() || g_reread_log_pending) {   // same shape as the probe: ticked before the idle gate
+    if (reread_running() || g_st.reread_log_pending) {   // same shape as the probe: ticked before the idle gate
         const bool idle = !sent && sink_quiet && line_idle(now);
         reread().tick(now, idle, reread_link());
         const bool tx = idle && reread().take_tx(m);
@@ -1214,10 +1100,10 @@ K2_HOT void active_tick() {
     if (sent || !sink_quiet || !line_idle(now)) return;
 
     // Not while the Xiaomi auth chain runs: a Get_Source_Cap of ours in the middle of it kills the chain; it stays armed.
-    if (g_getcap_armed && std::int32_t(now - g_getcap_at) >= 0 && !sink().xiaomi_chain_active(now)) {
-        g_getcap_armed = false;
-        if (g_getcap_force || !g_engine.caps.valid) {  // forced, or nothing arrived by itself
-            g_getcap_force = false;
+    if (g_st.getcap_armed && std::int32_t(now - g_st.getcap_at) >= 0 && !sink().xiaomi_chain_active(now)) {
+        g_st.getcap_armed = false;
+        if (g_st.getcap_force || !g_st.engine.caps.valid) {  // forced, or nothing arrived by itself
+            g_st.getcap_force = false;
             pd::TxMsg gc;
             gc.header = pd::make_header(pd::kCtlGetSourceCap, 0, sink().rev());
             K2LOG("[PD] No Source_Capabilities yet: sending Get_Source_Cap\n");
@@ -1227,7 +1113,7 @@ K2_HOT void active_tick() {
     }
     if (ident_running()) {
         // Inline, the SVIDs worth a Discover Modes are the sink's when it listed any; else the charger's.
-        const pd::VdmInfo& iv = inline_now() && g_engine.sink_vdm.num_svids ? g_engine.sink_vdm : g_engine.vdm;
+        const pd::VdmInfo& iv = inline_now() && g_st.engine.sink_vdm.num_svids ? g_st.engine.sink_vdm : g_st.engine.vdm;
         std::array<std::uint16_t, pd::kMaxSvids> sv = iv.svids;
         ident().tick(now, true, {sv.data(), iv.num_svids});
         if (ident().take_tx(m)) ident().on_tx_result(transmit(m), now);
@@ -1236,21 +1122,21 @@ K2_HOT void active_tick() {
 
 K2_HOT void on_int_n() {
     g_rxstamp.edge(systick::micros());   // ISR-safe, one timestamp: all the ISR adds (the budget is checked in the gate's stack report)
-    g_irq = true;
+    g_st.irq = true;
 }
 
-void new_source() { g_new_source = true; }
+void new_source() { g_st.new_source = true; }
 
 void clear_source() {
-    g_engine.reset_source();
-    g_new_source = true;
+    g_st.engine.reset_source();
+    g_st.new_source = true;
 }
 
 // The START wait loop blocks the main loop, so poll()'s 2 Hz scan never runs inside it. Without this the charger's Rp
 // is noticed only after the wait, and the caps it sends meanwhile get no Request (Lenovo C135, hardware 2026-11-03:
 // attach at the next scan, caps 27 ms later, Hard Reset 57 ms after those). One scan per call, ~25 ms of I2C.
 void attach_scan() {
-    if (g_active_cc != 0 || g_cc_open || g_rd_hold.held(systick::millis())) return;
+    if (g_st.active_cc != 0 || g_st.cc_open || g_st.rd_hold.held(systick::millis())) return;
     detect_cc_orientation();
 }
 
@@ -1258,12 +1144,12 @@ namespace detail {
 
 // Nobody else owns the Rd of an idle / dark port: no boot pin, run start, active operation, debug Ra or forced line, and no
 // sink downstream. The two idle-wake gates in poll() (the hold itself, the dark-attach release) share it. A charger-test run
-// owns the line for its whole length (g_run_owner): its unit cycle drops its own Rd and the source's VBUS between units, and
+// owns the line for its whole length (g_st.run_owner): its unit cycle drops its own Rd and the source's VBUS between units, and
 // that gap looked like a sleeping port to the wake (bench 2026-11-10: every PD row "no PD after re-attach"). A tool that holds
 // the link (identify, probe, re-read, trigger prep) owns it too: a dark moment inside its window is not a dark port.
 bool idle_owner_free() {
-    return g_pin_rd == 0 && !g_rd_start && !g_rd_op && !g_ra && g_force_cc == 0 && !downstream_now() && !g_run_owner && !g_listen.dropping() &&
-           !ident_running() && !probe_running() && !reread_running() && !g_prep.active();
+    return g_st.pin_rd == 0 && !g_st.rd_start && !g_st.rd_op && !g_st.ra && g_st.force_cc == 0 && !downstream_now() && !g_st.run_owner && !g_st.listen.dropping() &&
+           !ident_running() && !probe_running() && !reread_running() && !g_st.prep.active();
 }
 
 }  // namespace detail
@@ -1273,9 +1159,9 @@ namespace {
 K2_HOT void scan_if_due() {
     const std::uint32_t now = systick::millis();
     // No scan while a lab listen holds Rd off for its detach: the wait is the point, and the scan's Rd-less measuring must not find an "attach".
-    if (g_active_cc == 0 && !g_cc_open && g_scan_pace.due(now) && !g_rd_hold.held(now) && !g_idle_wake.reading(now) && !g_listen.dropping()) {
+    if (g_st.active_cc == 0 && !g_st.cc_open && g_st.scan_pace.due(now) && !g_st.rd_hold.held(now) && !g_st.idle_wake.reading(now) && !g_st.listen.dropping()) {
         detect_cc_orientation();
-        g_scan_pace.scanned(systick::millis());
+        g_st.scan_pace.scanned(systick::millis());
     }
 }
 }  // namespace
@@ -1283,30 +1169,30 @@ K2_HOT void scan_if_due() {
 K2_HOT void poll() {
     static bool notes_logged = false;
     boot_readback_service();
-    if (!notes_logged && g_readback_n == kBootReadbacks) {   // the 3 s readback closes the record
+    if (!notes_logged && g_st.readback_n == kBootReadbacks) {   // the 3 s readback closes the record
         notes_logged = true;
         log_boot_notes();
     }
     // A detach gap nobody closed (the page was left, the run aborted): the path comes back by itself, Ra and switches, then the Rd the
     // owners of the line say (none for a run that is over).
-    if (g_cc_open && static_cast<std::int32_t>(systick::millis() - g_cc_open_until) >= 0) {
+    if (g_st.cc_open && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
         cc_open_close(true);
         apply_rd();
     }
     // The hold is over: Rd comes back whether or not the scan finds anything (unless a sink is inline).
-    if (g_active_cc == 0 && !inline_now() && g_rd_hold.take_expiry(systick::millis())) wr(kSwitches0, idle_rd());
+    if (g_st.active_cc == 0 && !inline_now() && g_st.rd_hold.take_expiry(systick::millis())) wr(kSwitches0, idle_rd());
     // pattern slow-rp-wake, idle path (2026-11-10): the idle/no-source path holds our Rd on the one line that read the
     // standby signature open (pd::IdleWake) for kSlowWakeDwellMs at a time, so a sleeping source (the splitter's port,
     // VBUS 78 mV, "No source") is asked without any pin and its Rp - 1072 ms after the Rd, measured - lands on the next
     // scan. Only when nothing else owns the idle Rd: plain passive idle, no sink downstream, VBUS dark, no debug hold.
-    if (g_active_cc == 0 && !g_cc_open && idle_owner_free() && !g_rd_hold.held(systick::millis()) && g_vbus_mv < pd::kDarkVbusMv) {
-        const std::uint8_t was = g_idle_wake.line();
-        const std::uint32_t was_since = g_idle_wake.since();
-        const std::uint8_t held = g_idle_wake.update(systick::millis(), rdseek().open_mv(1), rdseek().open_mv(2));
+    if (g_st.active_cc == 0 && !g_st.cc_open && idle_owner_free() && !g_st.rd_hold.held(systick::millis()) && g_vbus_mv < pd::kDarkVbusMv) {
+        const std::uint8_t was = g_st.idle_wake.line();
+        const std::uint32_t was_since = g_st.idle_wake.since();
+        const std::uint8_t held = g_st.idle_wake.update(systick::millis(), rdseek().open_mv(1), rdseek().open_mv(2));
         // Two dwells on one line with no Rp: that pick is doubtful (a spike noted as the signature, a flipped cable). Rd comes
         // off for kIdleReadMs, the stale open readings are dropped, and the next stable pair decides again - the same line is
         // not re-armed for ever.
-        if (g_idle_wake.take_reread()) {
+        if (g_st.idle_wake.take_reread()) {
             rdseek().invalidate_open();
             wr(kSwitches0, idle_rd());
             K2LOG("[FUSB302] Idle wake: no Rp on CC%u after %u dwells, Rd released for %u ms to re-read the open levels (now cc1=%d cc2=%d mV)\n",
@@ -1314,7 +1200,7 @@ K2_HOT void poll() {
         }
         // Each dwell is logged (the line alone changes rarely): the Rd reaches the chip now, not with the next scan, and the
         // SWITCHES0 readback and the live ADC levels show on the bench whether it did and what the held net did under it.
-        else if (held != was || (held != 0 && g_idle_wake.since() != was_since)) {
+        else if (held != was || (held != 0 && g_st.idle_wake.since() != was_since)) {
             wr(kSwitches0, idle_rd());
             std::uint8_t back = 0;
             rd(kSwitches0, back);
@@ -1328,58 +1214,58 @@ K2_HOT void poll() {
     // Paced by pd::ScanPace: every kScanPeriodMs, or soon after a detach, a VBUS rise or a new Rd-window line (a source's
     // offers follow its Rp within a few hundred ms; the plain 2 Hz scan missed them, pd_scanpace.hpp).
     scan_if_due();
-    if (g_listen.running()) listen_tick();
+    if (g_st.listen.running()) listen_tick();
 
     // Detach rule: VBUS below 3.0 V for 1 s, or no Rp on the active line for 500 ms. BMC
     // bursts pull the line low for microseconds, which the 500 ms hold rides out.
-    if (g_active_cc != 0) {
-        g_scan_pace.attached();   // only edges seen while unattached may hurry the scan (a no-Rp detach below kicks anew)
+    if (g_st.active_cc != 0) {
+        g_st.scan_pace.attached();   // only edges seen while unattached may hurry the scan (a no-Rp detach below kicks anew)
         std::uint8_t status0 = 0;
         static std::uint8_t last_status0 = 0xFF;
         const bool got = rd(kStatus0, status0);
-        if (got && (status0 & 3) > g_bc_max) g_bc_max = std::uint8_t(status0 & 3);
+        if (got && (status0 & 3) > g_st.bc_max) g_st.bc_max = std::uint8_t(status0 & 3);
         if (got) sink().on_rp(std::uint8_t(status0 & 3), systick::millis());   // SinkTxOK / SinkTxNG for the sink's own messages
         if (got && status0 != last_status0) { last_status0 = status0; pdtrace::status0(status0); }
         const bool sink_ok = !inline_now() || pd::sink_present(g_cc_sink_mv);
         // Only a known reading inside the sink band proves a sink is on the line; the sink-left timer
         // starts after that, never for a line that has not shown a sink since inline began.
-        if (inline_now() && g_cc_sink_mv >= 0 && sink_ok) g_detach.sink_seen();
+        if (inline_now() && g_cc_sink_mv >= 0 && sink_ok) g_st.detach.sink_seen();
         // Our Rd on a line a Rd-less scan picked, and no Rp answers it: try the other line before the no-Rp rule gives up.
         // pattern slow-rp-wake: while the seek dwells on a standby-signature line (a sleeping source, its Rp measured
         // 1072 ms after the Rd), the 500 ms no-Rp detach must not fire inside that window - only the CC rule is held off.
         // The idle wake's window is the same: an attach that landed during an idle Rd hold on a standby-signature line,
         // and only until its Rp is seen (on_rp_seen ends it, like the seek's rp_seen).
-        if (got && (status0 & kComp) != 0) g_idle_wake.on_rp_seen();
+        if (got && (status0 & kComp) != 0) g_st.idle_wake.on_rp_seen();
         // A dark attach (no VBUS, no PD for kDarkAttachMs) with the setting on is the sleeping port itself: the passive scan
         // latched its Rp but only an Rd of ours wakes it, and an attach keeps the idle path (the hold) off for good. Release it.
         // "No PD for N ms" counts from the attach or the last frame / unit reset, whichever is later: an attach long past whose
         // PD bookkeeping a unit cycle cleared is not a dark port the instant VBUS drops.
         const std::uint32_t now_ms = systick::millis();
-        const bool rx_after_attach = std::int32_t(g_last_rx_ms - g_attach_ms) > 0 && std::int32_t(now_ms - g_last_rx_ms) >= 0;
-        const std::uint32_t quiet_since = rx_after_attach ? g_last_rx_ms : g_attach_ms;
-        if (idle_owner_free() && g_idle_wake.dark_attach(systick::millis(), quiet_since, g_vbus_mv, g_pd_traffic)) {
+        const bool rx_after_attach = std::int32_t(g_st.last_rx_ms - g_st.attach_ms) > 0 && std::int32_t(now_ms - g_st.last_rx_ms) >= 0;
+        const std::uint32_t quiet_since = rx_after_attach ? g_st.last_rx_ms : g_st.attach_ms;
+        if (idle_owner_free() && g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_vbus_mv, g_st.pd_traffic)) {
             K2LOG("[FUSB302] Detach: dark attach (VBUS %d mV, no PD for %u ms): the idle wake takes the line (cc=%d mV)\n",
                   int(g_vbus_mv), unsigned(systick::millis() - quiet_since), int(g_cc_sink_mv));
             detach_reset(status0);
-        } else if (got && rdseek().update(systick::millis(), g_active_cc, rd_seek_wanted(), (status0 & kComp) != 0)) rd_seek_move();
-        else if (got && g_linefb.update(now_ms, line_fallback_eligible(), (status0 & kComp) != 0, g_vbus_mv < pd::kDarkVbusMv,
+        } else if (got && rdseek().update(systick::millis(), g_st.active_cc, rd_seek_wanted(), (status0 & kComp) != 0)) rd_seek_move();
+        else if (got && g_st.linefb.update(now_ms, line_fallback_eligible(), (status0 & kComp) != 0, g_vbus_mv < pd::kDarkVbusMv,
                                         line_fallback_other_rp()))
             line_fallback_move();
-        else if (got && g_rxhunt.update(now_ms, rx_hunt_eligible(), g_pd_traffic, g_vbus_mv, g_active_cc == 1 ? g_cc2_mv : g_cc1_mv,
-                                         g_active_cc == 1 ? g_cc1_mv : g_cc2_mv))
+        else if (got && g_st.rxhunt.update(now_ms, rx_hunt_eligible(), g_st.pd_traffic, g_vbus_mv, g_st.active_cc == 1 ? g_cc2_mv : g_cc1_mv,
+                                         g_st.active_cc == 1 ? g_cc1_mv : g_cc2_mv))
             rx_hunt_move();
-        else if (got && g_detach.update(systick::millis(), (g_iq_inited && iq().resetting()) ? -1 : g_vbus_mv,   // an interrogation's reset drops VBUS on purpose
-                                        (status0 & kComp) != 0 || rdseek().holding_slow(systick::millis(), g_active_cc) ||
-                                            g_idle_wake.holding_slow(systick::millis(), g_active_cc, rdseek().open_mv(g_active_cc)),
+        else if (got && g_st.detach.update(systick::millis(), (g_st.iq_inited && iq().resetting()) ? -1 : g_vbus_mv,   // an interrogation's reset drops VBUS on purpose
+                                        (status0 & kComp) != 0 || rdseek().holding_slow(systick::millis(), g_st.active_cc) ||
+                                            g_st.idle_wake.holding_slow(systick::millis(), g_st.active_cc, rdseek().open_mv(g_st.active_cc)),
                                         sink_ok)) {
-            K2LOG("[FUSB302] Detach: %s (cc=%d mV, inline=%d)\n", pd::detach_reason_name(g_detach.reason()),
+            K2LOG("[FUSB302] Detach: %s (cc=%d mV, inline=%d)\n", pd::detach_reason_name(g_st.detach.reason()),
                          int(g_cc_sink_mv), int(inline_now()));
             // No Rp on the line: it may have been the wrong one, or the partner is already back. Scan on the next poll, not up
             // to 500 ms later (pd_scanpace.hpp). A VBUS-low or dark detach leaves the Rp where it was: rescanning at once would
             // only latch it again sooner, so those keep the plain cadence.
-            const bool no_rp = g_detach.reason() == pd::DetachReason::Cc;   // read first: detach_reset() clears the reason
+            const bool no_rp = g_st.detach.reason() == pd::DetachReason::Cc;   // read first: detach_reset() clears the reason
             detach_reset(status0);
-            if (no_rp) g_scan_pace.kick();
+            if (no_rp) g_st.scan_pace.kick();
         }
     }
 
@@ -1392,28 +1278,28 @@ K2_HOT void service() {
     pdtrace::service_called();
     // Legacy-only: a source that kept announcing during its give-up cycle refilled the caps; once it has
     // been quiet they are stale and would make the inline guard refuse every legacy trigger (PdContract).
-    if (g_legacy_only && g_engine.caps.valid && pd_quiet_ms() >= link::kCapsStaleMs) g_engine.reset_source();
+    if (g_st.legacy_only && g_st.engine.caps.valid && pd_quiet_ms() >= link::kCapsStaleMs) g_st.engine.reset_source();
     // INT_N (or the 1 ms fallback) brings us here. Drain while the chip signalled again during the
     // pass or the RX FIFO was not empty; bounded so a stuck line cannot starve the main loop.
     for (int pass = 0; pass < 8; pass++) {
-        g_irq = false;  // cleared first: an edge during this pass sets it again
+        g_st.irq = false;  // cleared first: an edge during this pass sets it again
         std::uint8_t ia = 0;  // a hard reset from the source shows up here, or was latched by an earlier clear_irqs() / transmit() read
         bool hard_reset = false;
-        if (g_active_cc != 0) {
+        if (g_st.active_cc != 0) {
             if (rd_ia(ia) && (ia & kIntHardRst)) { hard_reset = true; pdtrace::irq(ia, 0, 0); }
-            if (g_hr_latched) hard_reset = true;
+            if (g_st.hr_latched) hard_reset = true;
         }
-        g_hr_latched = false;
+        g_st.hr_latched = false;
         if (hard_reset) {
             pdtrace::reset(pdtrace::ResetKind::HardRx);
             K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
-            g_prep.abort();
+            g_st.prep.abort();
             vconn_force_off(pd::VconnWhy::Abort);   // a hard reset ends the VCONN role (the source drops VBUS and every role)
             wr(kReset, kPdReset);
             flush_fifos();
-            g_msg_id = 0;
-            g_new_source = true;
-            if (!inline_now()) g_detach.hard_reset(systick::millis());   // the source resets our link: its VBUS gap is no detach
+            g_st.msg_id = 0;
+            g_st.new_source = true;
+            if (!inline_now()) g_st.detach.hard_reset(systick::millis());   // the source resets our link: its VBUS gap is no detach
             sink().on_hard_reset_rx(systick::millis());
             sync_role();
 #if K2_HOST_REPORT
@@ -1427,7 +1313,7 @@ K2_HOT void service() {
             probe().abort();
             reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
             iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
-            if (g_lim_on) lim().on_hard_reset(systick::millis());
+            if (g_st.lim_on) lim().on_hard_reset(systick::millis());
         }
 
         g_rx_nonempty = false;
@@ -1444,7 +1330,7 @@ K2_HOT void service() {
             if (!held && g_bus_guard.ok()) bus_fast_again();
             if (rx == Rx::Empty) break;
             g_rx_nonempty = true;
-            g_last_rx_ms = systick::millis();
+            g_st.last_rx_ms = systick::millis();
             if (rx == Rx::Wait) { deferred = true; break; }
             std::uint32_t edge_us = 0;
             if (pkt == 0) {
@@ -1465,12 +1351,12 @@ K2_HOT void service() {
             clear_irqs();
             // A Hard Reset caught by that read: this frame is the old link's (the Baseus sent it after a caps nobody
             // answered in time). Drop it; the next pass resets the engine and the FIFO.
-            if (g_hr_latched) break;
+            if (g_st.hr_latched) break;
             // Lab listen attach: the frame is in the trace; nothing acknowledges, answers or queues it (a PD frame still counts as the
             // source's traffic, so the Rd seek and the dark-attach rule leave the line alone).
-            if (g_listen.running()) {
-                g_listen.frame();
-                g_pd_traffic = true;
+            if (g_st.listen.running()) {
+                g_st.listen.frame();
+                g_st.pd_traffic = true;
                 continue;
             }
 
@@ -1482,24 +1368,24 @@ K2_HOT void service() {
             if (g_bus_guard.fail(systick::millis())) bus_nack_recover();
             break;
         }
-        if (!g_irq && (!g_rx_nonempty || deferred)) break;
+        if (!g_st.irq && (!g_rx_nonempty || deferred)) break;
     }
-    if (g_listen.running()) g_tx_allowed = false;   // the choke point stays shut: no sink engine runs, nothing is sent
-    else if (g_active_cc != 0) active_tick();
+    if (g_st.listen.running()) g_st.tx_allowed = false;   // the choke point stays shut: no sink engine runs, nothing is sent
+    else if (g_st.active_cc != 0) active_tick();
     else if (reread_running()) reread().tick(systick::millis(), false, reread_link());   // an attach whose source has not shown yet: its wait still ends
-    if (g_iq_inited) iq_report();   // also after a detach ended a run
-    if (g_lim_on) lim_report();
-    if (g_reread_log_pending || g_reread_owns_rd || g_reread_made_contract) reread_housekeeping(systick::millis());
+    if (g_st.iq_inited) iq_report();   // also after a detach ended a run
+    if (g_st.lim_on) lim_report();
+    if (g_st.reread_log_pending || g_st.reread_owns_rd || g_st.reread_made_contract) reread_housekeeping(systick::millis());
     ident_result_gate(systick::millis());
-    if (g_ident_wait || g_ident_was_running || g_ident_owns_rd) ident_service(systick::millis());
+    if (g_st.ident_wait || g_st.ident_was_running || g_st.ident_owns_rd) ident_service(systick::millis());
     trace_sink();
 }
 
 // ---- active PD API ----
 
 // A sink other than the K2 asked the source for power in this attach (a Request with the power-role bit clear: the
-// K2 never hears its own TX). Cleared with the attach and with the detach (g_requests_base).
-bool far_sink_seen() { return g_engine.contract.requests != g_requests_base; }
+// K2 never hears its own TX). Cleared with the attach and with the detach (g_st.requests_base).
+bool far_sink_seen() { return g_st.engine.contract.requests != g_st.requests_base; }
 
 void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     g_cc1_mv = cc1_mv;   // kept for the attach scan's ADC cross-check (pd::rd_window_line) and its re-run on fresh levels
@@ -1509,9 +1395,9 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     // level is our own divider and says nothing, so nothing is noted while any Rd is presented. These levels also arrive
     // one tick late: the feed ignores the first kOpenSettleMs after any Rd change (the old Rd's tail) and takes a level
     // only when two samples agree (CC2's measurement-pulse spike is no standby signature).
-    rdseek().feed_open(systick::millis(), (g_sw0 & (kPdwn1 | kPdwn2)) != 0, cc1_mv, cc2_mv);
+    rdseek().feed_open(systick::millis(), (g_st.sw0 & (kPdwn1 | kPdwn2)) != 0, cc1_mv, cc2_mv);
     cc_window_recheck();   // fresh levels while attached with no PD decoded yet: re-run the Rd-window cross-check
-    g_scan_pace.feed_window_line(pd::rd_window_line(cc1_mv, cc2_mv));   // a new live net kicks the unattached scan
+    g_st.scan_pace.feed_window_line(pd::rd_window_line(cc1_mv, cc2_mv));   // a new live net kicks the unattached scan
     // The CC line closest to 1.5 V; the other one is the unused line of the cable.
     auto dist = [](std::int32_t v) { const std::int32_t d = v - pd::kSinkBandCenterMv; return d < 0 ? -d : d; };
     g_cc_sink_mv = dist(cc1_mv) <= dist(cc2_mv) ? cc1_mv : cc2_mv;
@@ -1519,16 +1405,16 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     // nothing plugged in (hardware 2026-11-15), so a level is never evidence of a sink behind the K2.
 }
 void scan_service(std::int32_t vbus_mv) {
-    if (g_active_cc != 0) return;
-    if (vbus_mv >= 0) g_scan_pace.feed_vbus(vbus_mv);
+    if (g_st.active_cc != 0) return;
+    if (vbus_mv >= 0) g_st.scan_pace.feed_vbus(vbus_mv);
     scan_if_due();
 }
 void sink_vbus(std::int32_t mv) {
     g_vbus_mv = mv;
-    g_scan_pace.feed_vbus(mv);   // VBUS rising through 3.5 V kicks the unattached scan
+    g_st.scan_pace.feed_vbus(mv);   // VBUS rising through 3.5 V kicks the unattached scan
     sink().on_vbus(mv, systick::millis());
 }
-std::uint8_t active_cc() { return g_active_cc; }
+std::uint8_t active_cc() { return g_st.active_cc; }
 
 }  // namespace k2::fusb302
 

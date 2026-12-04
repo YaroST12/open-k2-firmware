@@ -29,9 +29,11 @@
 #include <string>
 #include <vector>
 
+#include "../src/drivers/fusb302_internal.hpp"   // detail::g_st: the driver state the tests reset
+
 using namespace k2;
 
-namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on, g_cc_open; extern i2c::retry::NackGuard g_bus_guard; }   // the driver's RX gate state
+namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on; extern i2c::retry::NackGuard g_bus_guard; }   // the driver's RX gate state
 
 namespace {
 
@@ -405,7 +407,7 @@ void reset_world() {
     g_crc_chk_clear_reads = 0;
     k2::fusb302::detail::g_rx_crc_bad = k2::fusb302::detail::g_rx_aged = 0;   // the log lines are one per power of two
     k2::fusb302::detail::g_rx_wait_on = false;
-    k2::fusb302::detail::g_cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
+    k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
@@ -6427,7 +6429,7 @@ void test_bus_check_leaves_a_dead_chip_alone() {
     reset_world();
 }
 
-// An I2C NACK reading STATUS1 (Rx::Fail) must not spin all 8 service() passes, update g_last_rx_ms
+// An I2C NACK reading STATUS1 (Rx::Fail) must not spin all 8 service() passes, update g_st.last_rx_ms
 // (poisoning quiet_since), or emit fake TRACE POLL records. Consecutive Rx::Fail bursts recover the
 // bus once per cooldown window and step Fast -> Slow once (logging once), resetting on any good read.
 void test_service_rx_fail_no_spin_and_nack_recovery() {
@@ -6446,7 +6448,7 @@ void test_service_rx_fail_no_spin_and_nack_recovery() {
     const unsigned reads_before = i2c::g_read_calls;
     const std::uint32_t ring_before = pdtrace::live_ring().head();
     fusb302::service();
-    // Single pass only (1 STATUS1 read when g_active_cc == 0), no 8x spin, no poll_gap, quiet_ms preserved.
+    // Single pass only (1 STATUS1 read when g_st.active_cc == 0), no 8x spin, no poll_gap, quiet_ms preserved.
     CHECK_EQ(i2c::g_read_calls - reads_before, 1u);
     CHECK_EQ(pdtrace::live_ring().head(), ring_before);
     CHECK_EQ(fusb302::pd_quiet_ms(), quiet_before);
