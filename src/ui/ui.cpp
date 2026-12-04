@@ -51,6 +51,9 @@ uint32_t now_us() { return systick::micros(); }
 // Setup and paging
 // ---------------------------------------------------------------------------------------
 
+// The content map for this layout, one out-of-line copy for the cold paths (the hot ones build it in place).
+ContentViewport Ui::content_viewport() const { return ContentViewport(active_dest(), ctx_.content.w, ctx_.content.h); }
+
 Ui::Ui() : charger_test_(ctx_)
 #if K2_PDSTRESS
            , pdstress_(ctx_, charger_test_)
@@ -327,7 +330,7 @@ void Ui::rotation_gesture(uint32_t now_ms) {
 void Ui::draw_rotation_notice(uint32_t now_ms) {
     if (!rotation_notice_until_ ||
         static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0) return;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     StrBuf<24> notice;
     if (notice_) notice.put(notice_);   // a refusal note (refuse_menu) shares the toast and its timer
     else if (rotation_lock_) notice.put(K2_P("Manual ")).put_u32(rotation() * 90).put(" deg");
@@ -1174,7 +1177,7 @@ void Ui::draw_hold_card(uint32_t ms) {
 }
 
 void Ui::show_rebooting() {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     gfx_text(ctx_.content, kMid, 14, 100, K2_PSV("Rebooting..."), kWarn, kBg);
 }
 
@@ -1220,7 +1223,7 @@ UiAction Ui::finish_button(UiAction action, uint32_t now_ms) {
 }
 
 UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     static const char *const names[4] = {"BACK", "-", "OK", "+"};
     K2LOG("[KEY] [%s] %s page=%d\n", names[static_cast<int>(event.button)],
                 event.press == Press::Long ? "long" : event.press == Press::Hold ? "hold" : K2_P("short"), static_cast<int>(page_index()));
@@ -1332,7 +1335,7 @@ void Ui::ring_enter(uint32_t now_ms) {
     sync_panel();
     if (uses_opp_rail()) sync_opp_rail();
     if (!paint_pending_) {
-        ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+        ContentViewport viewport = content_viewport();
         current().update(now_ms);
     }
 }
@@ -1367,7 +1370,7 @@ void Ui::ring_leave(uint32_t now_ms) {
     sync_panel();
     if (uses_opp_rail()) sync_opp_rail();
     if (!paint_pending_) {
-        ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+        ContentViewport viewport = content_viewport();
         current().update(now_ms);
     }
 }
@@ -1413,7 +1416,7 @@ void Ui::open_place_actions(bench::Place p, uint32_t now_ms) {
 
 bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     // The confirm flag overrides no refusal: inline, every active TX (Identify, the VCONN cable read) is refused
     // outright - an inline K2 has no PD role of its own (2026-11-10). It is only the remote's "yes" for an action that
     // can raise the output above 5 V (remote::action_needs_confirm: FcScan), handed on to the driver.
@@ -1512,7 +1515,7 @@ static bool same_choice(const pd::Choice &a, const pd::Choice &b) {
 }
 
 Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confirm, bool over_load) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (ports_busy()) {
         K2LOG("[TEST] PD request refused: test running\n");
         return {pd::Err::Busy, false};
@@ -1546,7 +1549,7 @@ Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confir
 }
 
 Ui::TriggerOutcome Ui::device_trigger(const pd::Choice &c, uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (!pd::is_fake() && trigger_needs_confirm(pd::active_caps(), c, ctx_.cap_mv)) {
         const bool armed = ctx_.trig_armed && same_choice(c, trig_choice_) && now_ms < trig_until_;
         if (!armed) {
@@ -1563,7 +1566,7 @@ Ui::TriggerOutcome Ui::device_trigger(const pd::Choice &c, uint32_t now_ms) {
 }
 
 void Ui::trigger_release(uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     cancel_charger_test();
     cancel_twin();
     fusb302::sink_release();
@@ -1599,7 +1602,7 @@ void Ui::fc_release_changed(trig::Release::State previous) {
 }
 
 bool Ui::trigger_hard_reset(uint32_t now_ms, bool lab_inline) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     cancel_charger_test();
     cancel_twin();
     const bool ok = fusb302::sink_hard_reset(lab_inline);
@@ -1655,7 +1658,7 @@ Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_b
 }
 
 Ui::IdResult Ui::identify(uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (ports_busy()) {
         K2LOG("[TEST] Identify refused: test running\n");
         return IdResult::Refused;
@@ -1694,7 +1697,7 @@ Ui::IdResult Ui::identify(uint32_t now_ms) {
 
 void Ui::debug_fake_pdos(uint8_t n, uint32_t now_ms) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     pd::set_fake(n);
     if (n == 0) {
         link_.clear_force();
@@ -1707,7 +1710,7 @@ void Ui::debug_fake_pdos(uint8_t n, uint32_t now_ms) {
 
 void Ui::debug_link(bool attached, uint32_t now_ms) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (attached) link_.force_attached(now_ms);
     else link_.force_detached(now_ms);
     if (!attached) {
@@ -1724,7 +1727,7 @@ void Ui::debug_link(bool attached, uint32_t now_ms) {
 
 // The views an action reports into: the Connection page (status bar) and the saved-cables browser.
 void Ui::refresh_action_views(uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);   // rotated layouts scale the logical content onto the panel
+    ContentViewport viewport = content_viewport();   // rotated layouts scale the logical content onto the panel
     if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
     else if (menu() == Menu::Emarker) top_as<EmarkerPage>().update(now_ms);
 }
@@ -1764,7 +1767,7 @@ bool Ui::rescan_source() {
 bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
     BudgetScope scope(*this);
     if (menu() == Menu::Connection && !spoof && connection_page().spec_mode() && connection_page().tab() == tab) {   // already on this place
-        ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+        ContentViewport viewport = content_viewport();
         pump_paint(now_ms);
         return true;
     }
@@ -1782,7 +1785,7 @@ bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
 bool Ui::land_rescanned(uint32_t now_ms) {
     BudgetScope scope(*this);
     if (!open_connection(conn::Tab::Source, false, now_ms)) return false;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     ConnectionPage &conn = top_as<ConnectionPage>();
     conn.say(K2_P("Rescanned (rebooted)"), now_ms);
     // A presented read's comeback (rescan::present): the boot armed the identity and the Ra, the charger has read the cable.
@@ -1892,7 +1895,7 @@ void Ui::present_poll(uint32_t now_ms) {
 ChargerTestSession::RemoteStart Ui::charger_test_start(bool all_tests, uint32_t now_ms) {
     if (charger_test_.start_held() && !charger_test_.list_warning()) return {ChargerTestSession::RemoteStart::Result::Busy};   // nothing moves, the page stays
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     ctx_.now = now_ms;
     if (page_ != Page::ChargerTest || depth_) set_page(Page::ChargerTest, now_ms);   // the run lives on its page (leaving stops it)
     const auto r = charger_test_.remote_start(all_tests);
@@ -1902,7 +1905,7 @@ ChargerTestSession::RemoteStart Ui::charger_test_start(bool all_tests, uint32_t 
 
 ChargerTestSession::Stopped Ui::charger_test_stop(uint32_t now_ms) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     ctx_.now = now_ms;
     const auto s = charger_test_.stop();
     if (s != ChargerTestSession::Stopped::Nothing) current().update(now_ms);
@@ -1955,7 +1958,7 @@ void Ui::render_for_capture(uint32_t now_ms) {
     sync_surface();
     if (ctx_.toast.active(now_ms)) ctx_.toast.drawn = false;
     ctx_.toast.erase_pending = false;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     rotation_notice_drawn_ = false;
     gfx_fill(ctx_.content, 0, 0, ctx_.content.w, ctx_.content.h, kBg);
     current().invalidate_for_capture();   // the clear erased everything the field caches remember
@@ -1985,7 +1988,7 @@ void Ui::resync(uint32_t now_ms) {
     ctx_.rows.set_budget(nullptr);
     ctx_.now = now_ms;
     sync_surface();
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     rotation_notice_drawn_ = false;
     current().invalidate();
     pump_paint(now_ms);
@@ -1996,7 +1999,7 @@ void Ui::resync(uint32_t now_ms) {
 void Ui::refresh(uint32_t now_ms) {
     BudgetScope scope(*this);
     ctx_.now = now_ms;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     pump_paint(now_ms);
 }
 
