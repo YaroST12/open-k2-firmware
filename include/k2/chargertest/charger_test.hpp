@@ -989,7 +989,8 @@ private:
     void finish(const Input&, Verdict, Reason, uint8_t detail = 0);
     void finish_row(const Input&, Verdict, Reason, uint8_t detail);   // finish() once the retry checks (cut_hold, race_hold) let the verdict stand
     void release(const Input&, bool stop);
-    void reissue_release();
+    void reissue_release(const Input& in);
+    [[gnu::noinline]] void note_lost(const Input& in) const;
     void next(const Input&);
     size_t pick() const;
     size_t scp_next(const Input&, bool passed) const;

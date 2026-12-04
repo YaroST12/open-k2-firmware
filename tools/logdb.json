@@ -879,6 +879,8 @@
   "882": "[LINK] present: Rd back, re-read %s (VBUS %d mV)\n",
   "883": "[LINK] present: cable %s, contract %d, Ra off\n",
   "884": "[LINK] present: done, asked %d, limited %d\n",
-  "885": "[UI] pd trigger: waking the charger for its offers\n"
+  "885": "[UI] pd trigger: waking the charger for its offers\n",
+  "886": "[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u sink=%u\n",
+  "887": "[CT] unsafe ended by stop vbus=%d\n"
  }
 }
