@@ -150,6 +150,7 @@ void test_setup_picker_and_auto_result() {
     CHECK_EQ(int(cp->source_no()), int(c_no));
     CHECK_EQ(int(cp->sink_seq()), 0);
     CHECK_EQ(int(cp->slot()), 2);
+    rotations(ui, "setup_no_sink");
 
     // Move focus across the 3 slices (clamped 0..2)
     press(ui, Button::Minus);
@@ -234,6 +235,9 @@ void test_direct_to_result_when_all_prefilled() {
     CHECK_EQ(int(cp->cable_seq()), int(cab_seq));
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
     CHECK_EQ(cp->result().outcome.mv, 20000u);
+    rotations(ui, "result_live");
+    press(ui, Button::Back);   // Setup: the live source, the saved 5 A EPR cable, the live sink
+    rotations(ui, "setup_live");
 }
 
 void test_missing_pd_list_fallback() {
@@ -250,10 +254,12 @@ void test_missing_pd_list_fallback() {
     ui.tick(g_t += 20);
     auto *cp = ui.compat_page();
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
+    rotations(ui, "setup_no_pd");
     // Pick the sink -> tries to evaluate -> lands on NoCaps cleanly
     press(ui, Button::Ok);
     press(ui, Button::Ok);
     CHECK_EQ(int(cp->view()), int(CompatPage::View::NoCaps));
+    rotations(ui, "nocaps");
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
     // BACK returns to Setup
     press(ui, Button::Back);
@@ -485,6 +491,51 @@ void test_picker_reads_bounded() {
     picker_bounded(ui, 2, 11);
 }
 
+// Render scenes the other tests do not reach: both slots empty, and a sink twin made from a sniffed Request alone (its Setup slice
+// and its Result rows).
+void test_empty_and_request_only_scenes() {
+    g_stub = StubState();
+    stub_cards_reset();
+    stub_twin_reset();
+    Ui &ui = fresh_ui();
+    const uint16_t c_no = save_charger_card("Anker 65W", 0x291Au, 0x3365u, 65,
+                                            {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x00064145u, 0xC1A42141u});
+    twin::Twin t{};
+    t.vid = 0x18D1u;
+    t.pid = 0x4EE9u;
+    std::strncpy(t.name.data(), "Sniffed phone", t.name.size() - 1);
+    t.rdo_pdo = 0x0002D12Cu;                        // 9 V 3 A, asked at 2 A
+    t.rdo = pd::rdo_fixed(2, 2000, 2000, false);
+    const auto r = storage::twin_save(t);
+    CHECK_EQ(int(r.err), int(twin::Err::Ok));
+
+    CHECK_EQ(ui.open_compat(Ui::CompatSeed{}, g_t += 50), true);
+    settle(ui);
+    auto *cp = ui.compat_page();
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
+    rotations(ui, "setup_empty");
+    while (ui.menu_depth() > 0) press(ui, Button::Back);
+
+    CHECK_EQ(ui.open_compat(Ui::CompatSeed::sink(r.seq), g_t += 50), true);
+    settle(ui);
+    cp = ui.compat_page();
+    rotations(ui, "setup_req_sink");
+    press(ui, Button::Ok);   // Source picker
+    press(ui, Button::Ok);   // picks the charger -> Result
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    CHECK_EQ(int(cp->source_no()), int(c_no));
+    rotations(ui, "result_req");
+    for (int i = 0; i < cp->result().n_rows; i++) press(ui, Button::Minus);
+    for (int i = 0; i < cp->result().n_rows; i++) {
+        if (i) press(ui, Button::Plus);
+        settle(ui);
+        char name[32];
+        std::snprintf(name, sizeof name, "result_req_row%d", i);
+        dump(name, 0);
+    }
+    while (ui.menu_depth() > 0) press(ui, Button::Back);
+}
+
 }  // namespace
 
 int main() {
@@ -495,5 +546,6 @@ int main() {
     test_library_entry_points_and_rotations();
     test_result_worst_case_strings();
     test_picker_reads_bounded();
+    test_empty_and_request_only_scenes();
     return test_report("test_ui_compat");
 }
