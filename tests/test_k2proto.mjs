@@ -1585,7 +1585,11 @@ test("match decodes the verdict, flags and row states", () => {
 test("pd trigger status decodes 13 bytes", () => {
   const t = P.decodePdTrigger(u8(5, 1, 1, 0, 4, 0x20, 0x4E, 0xB8, 0x0B, 1, 0, 0, 0));
   assert.deepEqual(t, { state: "ready", result: "ok", held: true, epr: false, pos: 4, mv: 20000, ma: 3000, hard_resets: 1, auto_hold: false,
-                       observed: false, obs_pos: 0, obs_mv: 0, obs_ma: 0 });
+                       observed: false, obs_pos: 0, obs_mv: 0, obs_ma: 0, contract: null });
+  // bytes 27..31 (32-byte frame): the negotiated contract, 9 V 2 A
+  const c = P.decodePdTrigger(u8(5, 1, 1, 0, 2, 0x28, 0x23, 0xD0, 0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                 1, 0x28, 0x23, 0xD0, 0x07));
+  assert.deepEqual(c.contract, { mv: 9000, ma: 2000 });
   // byte 20 (21-byte frame): the hold is the K2's own PDO 1 answer
   const a = P.decodePdTrigger(u8(5, 1, 1, 0, 1, 0x88, 0x13, 0xB8, 0x0B, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1));
   assert.equal(a.held, true); assert.equal(a.auto_hold, true);
@@ -2700,7 +2704,7 @@ test("twin learn and inline interrogation decoders and calls", async () => {
     const p = Array.from(payload || []); sent.push([cmd, p]);
     if (cmd === P.CMD.TWIN && p[0] === 3) {
       if (p[2] === 1) return { payload: u8(9, 1) };
-      return { payload: u8(0, 0, 3, 1, 0, 0xD1, 0x18, 0xE1, 0x4E, 4, 7) };
+      return { payload: u8(0, 0, 3, 1, 0, 0xD1, 0x18, 0xE1, 0x4E, 4, 7, 80, 104, 111, 110, 101) };
     }
     if (cmd === P.CMD.TWIN && p[0] === 11 && p[1] === 0) return { payload: iq };
     if (cmd === P.CMD.TWIN && p[0] === 11 && p[1] === 1) return { payload: u8(10, 1, 3) };
@@ -2710,12 +2714,13 @@ test("twin learn and inline interrogation decoders and calls", async () => {
   const k = new P.K2Remote(link);
   const lr = await k.twinLearn("identify", { name: "Phone" });
   assert.deepEqual(sent[0], [P.CMD.TWIN, [3, 0, 0, 80, 104, 111, 110, 101]]);
-  assert.deepEqual(lr, { seq: 3, existed: true, unchanged: false, vid: 0x18D1, pid: 0x4EE1, num_pdos: 4, flags: 7 });
+  assert.deepEqual(lr, { seq: 3, existed: true, unchanged: false, vid: 0x18D1, pid: 0x4EE1, num_pdos: 4, flags: 7, name: "Phone" });
   await assert.rejects(k.twinLearn("identify", { dry: true }), /no identify/);
   const st = await k.twinInlineStatus();
   assert.equal(st.done, true); assert.equal(st.phase, "done"); assert.equal(st.match, "same contract");
   assert.deepEqual(st.learn, { how: "ok", store_err: "ok", seq: 2, existed: true, unchanged: false });
   assert.equal(st.ms, 1600);
+  assert.equal(st.dry, false);
   const ist = await k.twinInlineStart({ dry: true, name: "Desk" });
   assert.deepEqual(sent[3], [P.CMD.TWIN, [11, 1, 3, 68, 101, 115, 107]]);
   assert.deepEqual(ist, { started: false, refusal: "no device inline" });
