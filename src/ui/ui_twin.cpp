@@ -185,9 +185,7 @@ void TwinPage::draw_static() {
         vbus_sig_ = 0;
     } else {
         kit::RowList::clear_body_around(ctx_.content);
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(sel_);
+        pick_list_init(&TwinPage::row_fn, rows(), sel_);
     }
     invalidate();
 }
@@ -223,9 +221,7 @@ void TwinPage::enter() {
     reload();
     invalidate();
     ctx_.rows.restart();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
-    ctx_.rows.set_count(rows());
-    ctx_.rows.select(sel_);
+    pick_list_init(&TwinPage::row_fn, rows(), sel_);
     compose_footer();
 }
 
@@ -423,9 +419,7 @@ void TwinPage::layout_details() {
     const Surface &s = ctx_.content;
     kit::ResultRowSpec r;
     dgrid_n_ = twin_rows::grid_row(det_, -1, r, gtxt_);
-    ctx_.rows.init(s, kit::kBodyY, &TwinPage::row_fn, this);
-    ctx_.rows.set_count(details_rows());
-    ctx_.rows.select(-1);   // read-only: no focus, PLUS / MINUS move the window
+    pick_list_init(&TwinPage::row_fn, details_rows(), -1);   // read-only: no focus, PLUS / MINUS move the window
     ctx_.rows.raw().set_offset(0);
     dmax_ = dgrid_n_ + ctx_.rows.state().max_offset();
     dfirst_ = std::clamp(dfirst_, 0, dmax_);   // a shorter record (reload) pulls the window back
