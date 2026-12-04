@@ -118,19 +118,21 @@ on the place page.
 
 ### 0.4 Log place and K2 place
 
-- **Log**: the PD diagnosis list under a 48 px stamp (y22..69): the verdict's fill (fail red, warn orange, a healthy link
-  green, else `kSurface`), its 12 px glyph in a 20 px cell at x4, the word (`screen::word`, at most 16 chars) in font 24
-  from x30. No repetition: when the word is the top finding's label (`screen::names_top_finding`) the list starts at the
-  second finding, and that finding's evidence note is the stamp's sub-line (font 12, y+31, from x30; its time is not
-  shown); with no finding to name the word is centred and the list holds every row. The list follows from y72; the last
-  row is `Black Box` (chevron, note `N captures kept`), the only row OK opens.
+- **Log** (dense, 2026-12-04): the PD diagnosis list under a 33 px stamp (`DiagnosisPage::kStampH`): the verdict's fill
+  (fail red, warn orange, a healthy link green, else `kSurface`), a 12 px verdict cell at x5, the word (`screen::word`,
+  at most 16 chars) in font 16 from x22. No repetition: when the word is the top finding's label
+  (`screen::names_top_finding`) the list starts at the second finding, and that finding's evidence (`screen::evidence`:
+  "count, note") is the stamp's sub-line (font 12, y+19); with no finding to name the word is centred and the list holds
+  every row. The list is the dense RowList (5.4a): a Verdict marker on every row (lanes and waiting rows the dim empty
+  mark), the label (info findings dim), the count in its column one space after the longest label, the time as the tail.
+  The last row is `Black Box` (chevron, note `N captures kept`), the only row OK opens.
 - Status words that start a phrase are sentence case (`None on either port`, `Not read`, `No session, 3 captures`);
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the version in font 16 at (8, 25), `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`) in font 12
   at y46, a dashed line at y63, the settings list from y66 (the USB Link row's note is `usbcfg::link_note`: `HID+WebUSB
   active`, `USB link off` or `HID+Drive after a replug`, the truth the USB Link page's footer states), then `System state` (the Diag page) and `Boot info` (this boot's K2B1 record shared as QR codes).
 - A RowList that starts below an identity block or a stamp ends above y220; the page fills that gap once
-  (`kit::fill_list_gap`).
+  (`kit::fill_list_gap`, or `RowList::fill_gap` for any pitch).
 
 ### 0.4a Battery tool
 
@@ -440,6 +442,22 @@ Markers (`kit::Marker`):
 | `None` | | | x28 if another row of the list has a marker, x8 if none has |
 
 Every marker state rewrites its whole 12 x 12 box.
+
+### 5.4a Dense rows: `RowList::init_dense` (user 2026-12-04: the Log and the Black Box)
+
+The same RowList, selection and note, drawn by the same painter from a second geometry (`kRowGeo` in `kit_hot.cpp`).
+Level-2 close-up pages only; a page names it on purpose.
+
+| | |
+|---|---|
+| Row | `kit::kDenseRowH` 16 px (a log of one-line rows may pass a tighter pitch: the timeline 14 px) |
+| Marker | `kDenseMark` 10 x 10 at `kDenseMarkX` x6, y+4. Verdict, Radio, Box3, Check; no Icon markers |
+| Text | font 12 at `kDenseTextX` x20 (x6 when no row has a marker) |
+| Second column | font 12 in the list's own column (`init_dense` `col2_x`), `kDim`; on a row without a marker `marker_color` inks it |
+| Tail | font 12, right-aligned to `kDenseTailX` x202, or the chevron |
+| Heading | `section_before`: dim text at x6, dim tail, 1 px `kRule` under the row, no marker |
+| Note | font 12, `kDim`, at the text x, y+17 (`kDenseNoteH` 15 px open row): the landscape map squeezes rows to 87 %, the text and the note must not touch |
+| Budget | `kDenseTextPx` 182 px (30 cells) from the text to the tail edge |
 
 A pick list can be derived from live data: the Tools PD limit picker (7.4) builds its rows from the charger's offers
 (`pd::lim_picks`, a pure function over the PDO list), one `Radio` row per level with the PDO in the second column. The
@@ -1078,7 +1096,8 @@ No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-gu
 | page | diverges | proposal |
 |---|---|---|
 | Black Box | the footer in the old render is cut (`3 captures. Idle, not sa...`) | Check it against the gate; reword to 27 characters |
-| Black Box timeline | a colour-coded message log in upper case and many colours | Done (round 2): power-flow direction (received, K2 as sink) in kFlow green with a left arrow, sent dim with a right arrow; events stay red; unit colours only on values |
+| Black Box timeline | a colour-coded message log in upper case and many colours | Done (dense, 2026-12-04): two font-12 head lines (trigger, #id, span and messages; the group key), a 24 px VBUS strip, 14 px dense rows: the time since the previous event right-aligned in 8 cells, the event at x60 (`RX SrcCap` white, `TX Request` `kFocus`, events red); +/- walk a focus |
+| Black Box list | | Dense (2026-12-04): group headings (key and vendor, `xN`), one line per capture (Verdict marker, trigger, `#id span`, age `<1m`/`46m`/`2h`/`3d` or `REC`), the empty state as a heading row, `Live link` last. Link: dense key/value rows |
 | Report cards | `Back/Del` on BACK | Done (2026-11-29): BACK reads `Back`; Delete is an ActionCell page past the open card's last row (OK arms, OK confirms, any other key disarms) |
 | Report cards, open card | was a list of protocol rows | Done: the Results grid (section 5.10, "Report card") |
 | Saved cables | RowList with chevrons, then a table | Fine |
@@ -1090,8 +1109,8 @@ Scope: every interactive page takes the unified design; the read-only instrument
 1. **Stop key: BACK reads `Stop`** on every page while a run is in flight (charger test, twins proof, Loop probe, PD
    trigger, FC trigger). OK is free: `View` where there is something to open, otherwise blank. BACK stops first; a
    second BACK leaves.
-2. **Tables: one named dense variant.** The kit table stays 26 px with font-16 keys; `kit::kDenseRowH` 22 px with
-   font-12 keys is the dense variant, chosen per page on purpose (Who's attached, PD trigger steps, Diag).
+2. **Tables: one named dense variant.** The kit table stays 26 px with font-16 keys; 16 px font-12 rows
+   (`kit::kDenseRowH`, lists 5.4a) are the dense variant, chosen per page on purpose (Log, Black Box).
 3. **Tools, blocked rows: option A.** The name dims, the tail word lower case in `kDim`; only the footer
    carries the red.
 4. **Who's attached tabs: option B.** The active tab is filled `kFocusT`, so it reads as focus, not progress.
