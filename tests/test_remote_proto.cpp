@@ -2005,6 +2005,29 @@ static void test_pd_spec() {
     check_header(r, 0x5A, 16, Status::BadLength, 0);
 }
 
+// STORE op 8 read-log: the saved log snapshot (/log.txt) in 48-byte chunks, read-only even while the ports are busy;
+// nothing saved = total 0. It replaces the drive's SAVEDLOG.TXT (removed in 1.4).
+static void test_store_read_log() {
+    Fake f; Frame r;
+    CHECK_EQ(run(f, request(0x60, 1, {8, 0, 0}), r), 1);
+    check_header(r, 0x60, 1, Status::Ok, 5);
+    check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});              // nothing saved
+    f.saved_log.assign("[BOOT] one\n[PD] two\n");
+    for (int i = 0; i < 4; i++) f.saved_log += "0123456789abcdef";
+    f.ports_busy_value = true;                                 // a read never waits for the ports
+    CHECK_EQ(run(f, request(0x60, 2, {8, 0, 0}), r), 1);
+    check_header(r, 0x60, 2, Status::Ok, 5 + 48);
+    check_bytes(r, kRspHeader, {0, 0, 84, 0, 48, '[', 'B'});
+    CHECK_EQ(run(f, request(0x60, 3, {8, 48, 0}), r), 1);     // the last 36 bytes
+    check_header(r, 0x60, 3, Status::Ok, 5 + 36);
+    check_bytes(r, kRspHeader, {48, 0, 84, 0, 36, uint8_t(f.saved_log[48])});
+    CHECK_EQ(run(f, request(0x60, 4, {8, 85, 0}), r), 1);     // past the end
+    check_header(r, 0x60, 4, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x60, 5, {8, 0}), r), 1);
+    check_header(r, 0x60, 5, Status::BadLength, 0);
+    CHECK_EQ(f.store_calls, 0);                                // never the write path
+}
+
 // LOOP_PROBE (0x57): the last loop probe result as its flash file holds it, read in 48-byte chunks; nothing stored = total 0.
 static void test_loop_probe() {
     Fake f; Frame r;
@@ -3305,7 +3328,7 @@ static void test_store() {
     check_header(r, 0x60, 3, Status::BadArg, 0);
     CHECK_EQ(f.store_calls, 0);
     // unknown op, bare list with a stray byte, empty payload
-    CHECK_EQ(run(f, request(0x60, 9, {8}), r), 1);
+    CHECK_EQ(run(f, request(0x60, 9, {9}), r), 1);
     check_header(r, 0x60, 9, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x60, 10, {0, 0}), r), 1);
     check_header(r, 0x60, 10, Status::BadLength, 0);
@@ -4272,6 +4295,7 @@ int main() {
     test_emlib();
     test_emlib_writes_refused_while_busy();
     test_store_cards_writes_refused_while_busy();
+    test_store_read_log();
     test_cards();
     test_twin_dispatch();
     test_blackbox();

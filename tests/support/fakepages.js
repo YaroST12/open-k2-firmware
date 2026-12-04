@@ -238,6 +238,10 @@
   };
   R.twinInlineAbort = async function () { F.sent.push({ call: "twinInlineAbort" }); if (F.twinInline) F.twinInline.aborted = true; return true; };
   // Store ops 6 check / 5 scrub and ACTION 8 link-reset, through the page's own decoders where there is one.
+  R.savedLog = async function () {
+    F.sent.push({ call: "savedLog" });
+    return new TextEncoder().encode(F.savedLog || "");
+  };
   R.fsCheck = async function () {
     F.sent.push({ call: "fsCheck" });
     return P.decodeFsCheck(Uint8Array.from([F.fsBad ? 0 : 1, 1, 131, 0, 146, 0, 3, 24, 0, F.fsBad ? 2 : 0, 9, 1, 2, 0, 0, 1]));

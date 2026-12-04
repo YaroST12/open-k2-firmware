@@ -4635,8 +4635,33 @@ class StoreFailed(Exception):
     pass
 
 
+STORE_OP_READ_LOG = 8   # remote_proto.hpp kStoreReadLog: [8, off u16] -> off(2) total(2) n(1) data
+
+
+def read_saved_log(link):
+    """The saved log snapshot (/log.txt, written by `store save-log`) as bytes, read in chunks; b"" when none."""
+    out, off, total = bytearray(), 0, None
+    while total is None or off < total:
+        p = link.call(CMD_STORE, bytes([STORE_OP_READ_LOG]) + off.to_bytes(2, "little")).payload
+        _need(p, 5, "store read-log")
+        total, n = int.from_bytes(p[2:4], "little"), p[4]
+        _need(p, 5 + n, "store read-log")
+        if n == 0:
+            break
+        out += p[5:5 + n]
+        off += n
+    return bytes(out)
+
+
 def cmd_store(link, a):
     """Explicit flash-store actions; the K2 only writes flash when asked here."""
+    if a.store_cmd == "read-log":
+        data = read_saved_log(link)
+        r = {"action": "read-log", "bytes": len(data), "text": data.decode("latin-1")}
+        if getattr(a, "out", None):
+            Path(a.out).write_bytes(data)
+            r["file"] = a.out
+        return r
     payload = bytes([{"list": 0, "save-emarker": 1, "save-log": 3}[a.store_cmd]])
     p = link.call(CMD_STORE, payload).payload
     _need(p, 8, "store")
@@ -6539,6 +6564,10 @@ def _render(name, r):
         return text + (f"\nwrote {r['png']}" if "png" in r else "")
     if name == "debug" and "header" in r:
         return f"fed sop={r['sop']} header=0x{r['header']:04X} objects={r['objects']}"
+    if name == "store" and r.get("action") == "read-log":
+        if not r["bytes"]:
+            return "no saved log (store save-log writes one)"
+        return r["text"].rstrip("\n") + (f"\n({r['bytes']} bytes, also in {r['file']})" if "file" in r else "")
     if name == "store":
         text = (f"store {r['action']} ok: {r['count']} e-marker records in the library"
                 f"{', native slot filled' if r['native_slot'] else ''}"
@@ -7030,6 +7059,8 @@ def build_parser():
     sss.add_parser("list", help="records in the store")
     sss.add_parser("save-emarker", help="save the inline cable into the saved-cable library (same as emarker save)")
     sss.add_parser("save-log", help="save the recent log text to flash")
+    srl = sss.add_parser("read-log", help="read the saved log back (decode msg#<id> lines with tools/logdb.py decode)")
+    srl.add_argument("--out", metavar="FILE", help="also write the raw bytes to FILE")
     sub.add_parser("reboot", help="reset the K2")
     sfs = sub.add_parser("fs", help="file system maintenance")
     sfsc = sfs.add_subparsers(dest="fs_cmd", required=True)

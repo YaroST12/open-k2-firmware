@@ -1429,6 +1429,10 @@ uint8_t Remote::fs_put(std::span<const uint8_t> p) {
     return uint8_t(fsput::commit(v, n, {reinterpret_cast<const char*>(rest.data()), rest.size()}));
 }
 
+uint16_t Remote::saved_log_len() { return static_cast<uint16_t>(storage::saved_log_len()); }
+
+size_t Remote::saved_log_read(uint16_t off, std::span<uint8_t> out) { return storage::read_log(off, out); }
+
 remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     storage::Result r;
     switch (op) {

@@ -1139,6 +1139,31 @@ class StoreCommands(unittest.TestCase):
         self.run_cmd(["store", "save-log"], sent)
         self.assertEqual(sent, [(kr.CMD_STORE, bytes([3]))])
 
+    def test_read_log(self):
+        log = b"[BOOT] saved line one\n" * 4            # 88 bytes: two chunks of 48 + 40
+        sent = []
+
+        class Link:
+            def call(self_, cmd, payload=b""):
+                sent.append((cmd, payload))
+                off = payload[1] | payload[2] << 8
+                part = log[off:off + 48]
+                body = bytes([off & 0xFF, off >> 8, len(log) & 0xFF, len(log) >> 8, len(part)]) + part
+                return kr.parse_response(rsp(cmd, 1, 0, body))
+        a = kr.build_parser().parse_args(["store", "read-log"])
+        r = kr.COMMANDS["store"](Link(), a)
+        self.assertEqual(sent, [(kr.CMD_STORE, bytes([8, 0, 0])), (kr.CMD_STORE, bytes([8, 48, 0]))])
+        self.assertEqual((r["action"], r["bytes"], r["text"]), ("read-log", 88, log.decode()))
+        self.assertIn("saved line one", kr.render("store", r))
+
+    def test_read_log_empty(self):
+        class Link:
+            def call(self_, cmd, payload=b""):
+                return kr.parse_response(rsp(cmd, 1, 0, bytes([0, 0, 0, 0, 0])))
+        r = kr.COMMANDS["store"](Link(), kr.build_parser().parse_args(["store", "read-log"]))
+        self.assertEqual(r["bytes"], 0)
+        self.assertIn("no saved log", kr.render("store", r))
+
     def test_erase_is_gone(self):
         with self.assertRaises(SystemExit):
             kr.build_parser().parse_args(["store", "erase", "2", "--confirm"])

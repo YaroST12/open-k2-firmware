@@ -237,6 +237,6 @@ summary reading COMPLETE has everything the device sent.
 
 ## 5. What is deliberately not streamed
 
-The LOG.TXT text ring, the `/jr` journal, report cards and stored captures are batch records: they are read after a run
+The log text ring, the `/jr` journal, report cards and stored captures are batch records: they are read after a run
 (`k2_remote`, `pd_trace.py captures`). The D+/D- edge stream stays its own protocol (`tools/sniff_stream.py`,
 sync 0xA5) because its rate is orders of magnitude above the rest.

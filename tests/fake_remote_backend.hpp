@@ -429,6 +429,15 @@ struct Fake {
         for (; n < out.size() && off + n < pc_blob.size(); n++) out[n] = pc_blob[off + n];
         return n;
     }
+    // Store op 8: the saved log snapshot, empty = none.
+    std::string saved_log;
+    uint16_t saved_log_len() { calls++; return uint16_t(saved_log.size()); }
+    size_t saved_log_read(uint16_t off, std::span<uint8_t> out) {
+        calls++;
+        size_t n = 0;
+        for (; n < out.size() && off + n < saved_log.size(); n++) out[n] = uint8_t(saved_log[off + n]);
+        return n;
+    }
     // Loop probe (Cmd::LoopProbe): the stored result file, empty = none.
     std::vector<uint8_t> lp_file;
     uint16_t loopprobe_len() { calls++; return uint16_t(lp_file.size()); }

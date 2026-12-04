@@ -200,6 +200,20 @@ test("cards deep: op 7 chunks cut at the block's bit count; NotFound is null", a
   assert.equal(await k.cardsDeep(9), null);
 });
 
+test("saved log: store op 8 chunks until the total; empty log is empty", async () => {
+  const log = Array.from({ length: 90 }, (_, i) => 32 + i);
+  const sent = [];
+  const k = new P.K2Remote({ call: async (cmd, p) => {
+    sent.push([cmd, ...Array.from(p)]);
+    const off = p[1] | (p[2] << 8), part = log.slice(off, off + 48);
+    return { payload: Uint8Array.from([off & 255, off >> 8, log.length, 0, part.length, ...part]) };
+  } });
+  assert.deepEqual(Array.from(await k.savedLog()), log);
+  assert.deepEqual(sent, [[0x60, 8, 0, 0], [0x60, 8, 48, 0]]);
+  const e = new P.K2Remote({ call: async () => ({ payload: u8(0, 0, 0, 0, 0) }) });
+  assert.equal((await e.savedLog()).length, 0);
+});
+
 test("pdo header only", () => {
   const { head, pdo } = P.decodePdo(u8(0, 0, 0, 0));
   assert.equal(head.valid, false);

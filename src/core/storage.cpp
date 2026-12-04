@@ -59,6 +59,11 @@ std::size_t saved_log_len() {
     return g_log_len;
 }
 
+std::size_t read_log(std::uint32_t off, std::span<std::uint8_t> out) {
+    std::size_t n = 0;
+    return fs::instance().read_at(kLogPath, off, out, n) == fs::Err::Ok ? n : 0;
+}
+
 Result save_emarker() {
     const emlib::Result r = lib_save_current();
     store::Err e = store::Err::Ok;

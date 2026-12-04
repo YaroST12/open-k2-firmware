@@ -160,6 +160,8 @@ public:
     remote::FsScrubInfo fs_scrub();                          // Store op 5 (k2::fs::scrub)
     remote::FsCheckInfo fs_check();                          // Store op 6 (k2::fs::check)
     uint8_t fs_put(std::span<const uint8_t> p);              // Store op 7 (k2/core/fs_put.hpp): a k2::fsput::Err
+    uint16_t saved_log_len();                                // Store op 8: bytes of the saved log (/log.txt), 0 = none
+    size_t saved_log_read(uint16_t off, std::span<uint8_t> out);   // Store op 8: its bytes from off
     void cable_r_reset();
     void cable_r_mode(bool kelvin);
     remote::CableRInfo cable_r_info();

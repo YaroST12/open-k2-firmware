@@ -217,6 +217,13 @@ test("K2: FS CHECK and FS SCRUB say what the K2 answered", { skip }, async () =>
   await press("fsscrub");
   await page.until("/FS scrubbed/.test(document.getElementById('k-foot').textContent)", 4000, "scrub");
   assert.match(await foot(), /4 blocks erased, 2 merged, 1 duplicates, 3 temp files; 127\/146 used/);
+  await clear();
+  await press("logget");
+  await page.until("/No saved log/.test(document.getElementById('k-foot').textContent)", 4000, "empty saved log");
+  assert.deepEqual(await sent(), [{ call: "savedLog" }]);
+  await page.eval("__fake.savedLog = 'line one\\n'");
+  await press("logget");
+  await page.until("/Saved log downloaded: 9 bytes/.test(document.getElementById('k-foot').textContent)", 4000, "download");
   await page.eval("__fake.fsBad = true");
   await press("fscheck");
   await page.until("/FS check failed/.test(document.getElementById('k-foot').textContent)", 4000, "a damaged volume is an error");

@@ -205,7 +205,7 @@ The ring drops whole oldest entries; the record carries the newest ones that fit
 whether anything before them was left out. A typical entry is 6 to 12 bytes, against about 60 for the text line.
 
 Plain text lines written through `usb::log` / `log_fmt` (a few in `fusb302`, `fault`, `dfu`) have no id and are not in the ring;
-they stay in the text ring (`LOG.TXT`, now 2 KB) and on the HID channel. This is deliberate.
+they stay in the text ring (`k2_remote.py log`, now 2 KB) and on the HID channel. This is deliberate.
 
     python3 tools/k2_qr.py decode --lines 'K2:LOG1:...'
     t=+120ms [BOOT] OK

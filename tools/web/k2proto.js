@@ -1811,6 +1811,21 @@ var K2Proto = (function () {
   K2Remote.prototype.fsScrub = async function () {
     return decodeFsScrub((await this.link.call(CMD.STORE, [STORE_OP_SCRUB], { timeoutMs: 15000 })).payload);
   };
+  // Store op 8 (1.4 on): the saved log in 48-byte chunks: [8, off u16] -> off u16, total u16, n, data. Resolves to the bytes.
+  var STORE_OP_READ_LOG = 8;
+  K2Remote.prototype.savedLog = async function () {
+    var out = [], total = 1;
+    while (out.length < total) {
+      var p = (await this.link.call(CMD.STORE, [STORE_OP_READ_LOG, out.length & 255, out.length >> 8])).payload;
+      need(p, 5, "saved log");
+      var v = dv(p);
+      total = v.getUint16(2, true);
+      if (v.getUint16(0, true) !== out.length || p[4] === 0) break;
+      need(p, 5 + p[4], "saved log");
+      out = out.concat(Array.prototype.slice.call(p, 5, 5 + p[4]));
+    }
+    return new Uint8Array(out);
+  };
   // Store op 7: begin, 53-byte chunks at their offset, commit [total u32, path]; resolves to the fsput::Err name.
   K2Remote.prototype.fsPut = async function (path, bytes) {
     var self = this;

@@ -390,6 +390,7 @@ In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB L
 - Saved cables (JSON, see `docs/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
 - Charger results: `python3 tools/k2_remote.py cards list | show <id> | export --out cards.json`
 - Black Box captures: `python3 tools/pd_trace.py captures`
+- The saved log (`store save-log` writes it): `python3 tools/k2_remote.py store read-log --out log.txt`, or SAVED LOG on the dashboard's K2 page
 
 Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. Details: `docs/ARCHITECTURE.md`, section "Flash store".
 

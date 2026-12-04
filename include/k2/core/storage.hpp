@@ -27,6 +27,7 @@ inline constexpr store::Err kNoEmarker = store::Err::Empty;
 store::Info info();
 store::Brief brief();   // the flags only, no decoded tables: prefer it to info() when only flags are read (a full Info is ~1.5 KB of stack)
 std::size_t saved_log_len();         // the snapshot length (0 when none); cheap, no buffer touched
+std::size_t read_log(std::uint32_t off, std::span<std::uint8_t> out);   // snapshot bytes from off (remote store read-log)
 Result save_emarker();            // the cable held by fusb302 into the library (lib_save_current); Err::Empty when none
 Result save_log();                // RAM log ring -> flash snapshot
 // The e-marker library (k2/pd/emlib.hpp): saved cables, one entry each, numbered 1..9999.
