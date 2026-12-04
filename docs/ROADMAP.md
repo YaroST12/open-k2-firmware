@@ -1562,6 +1562,19 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   7696 -> 7448 B. Validate on a real K2: Link Overview, Charger, Cable and Device places with a PD charger under traffic (a sweep or a
   renegotiation storm) and a no-PD charger with a load: no flicker, values update, heartbeat `stack_free`, and the main-loop pass time
   on Link against another page (`[UI]` timings): the extra per-tick build must not show.
+- **Shell words on the host, CDC parser behind K2_LAB** (2026-12-04, `k2/shell-host` from 0fc8b579, 36ad5c42 a5d5c08e 862b88ee 7dad00ee 17cc8326 58ee3f5b; full
+  `make -j6 test` passes, ARM `docker-build K2_WERROR=1` ok for the default and K2_LAB=1; not run on a K2). text 801832 -> 777856
+  (-23976 B), bss -168 B. New remote 0x2C CDC_STREAM (stream start/stop, log tap); PD_TRIGGER_STATUS carries the contract; twin
+  status/inline/learn replies grow. `k2sh` `!line` / `sh line` print the old text from remote replies (`tools/k2sh_words.py`,
+  golden `tests/fixtures/shell_words.json`: 184 parse lines, 56 word scenarios); lab words need K2_LAB=1. Differences: `state` V is
+  the latest sample, not the 2.5 s mean; twin run/inline refusals read "busy"; fc above 5 V and twin run arm the lease over HID (k2sh keeps it; exit cancels its twin run and stops). Web Terminal unchanged (it
+  never used the CDC shell).
+  k2_stream/pd_trace start over HID: start them before `ct_start.py` takes the lock. K2_SELFTEST=1 still overflows FLASH (8072 B; with K2_PDSPEC=0 K2_WEBUSB=0 the hot block overflows).
+  Static stack worst path 7704 B (+8: the LTO frame of `Ui::identify`, a UI path; K2_LAB=1 7696 B), PSP +168 B from .bss.
+  **HW check:** flash the default build; `k2sh`: `sh state`, `sh diag`, `sh mem`, `sh fc trigger qc2 9000 confirm` (lease armed, kept
+  past 30 s), `exit` (stop, 5 V); `sh twin list`; `sh log on` (log lines on the port); `k2_stream.py record --seconds 10` and
+  `pd_trace.py stream` (stats lines); `picocom /dev/ttyACM0` shows the log-port greeting and ignores typing; `sh accp read 0x80`
+  prints the K2_LAB hint.
 - **strlen-per-site pass** (2026-12-04, `k2/size-strlen` from e0e9addf, dda19c4a..1580d72c; full `make -j6 test` passes, host renders
   byte-identical (2413 dump files), ARM `docker-build K2_WERROR=1` ok; not run on a K2). text -2316 B, bss 0: -foptimize-strlen on cold
   objects (-124), C-string overloads of gfx_text, text_width, draw_verdict, Ident/Stack add, mix, unpack, speed_short, Cat::s and

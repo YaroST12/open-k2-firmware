@@ -37,8 +37,13 @@ K2_HOT void poll() {
     }
     if (!g_session) {
         g_session = true;
+#if K2_SHELL_CMDS
         put("open-k2 shell, 'help' lists the commands\r\n"); // k2-plain: hot file
+#else
+        put("open-k2 log port (commands: tools/k2sh.py)\r\n"); // k2-plain: hot file
+#endif
     }
+#if K2_SHELL_CMDS
     // A raw level above 5 V-class signalling is only safe under the monitor's ceiling: drop it if VBUS got there.
     if (g_raw_dp || g_raw_dm) {
         const auto pm = power::read();
@@ -50,7 +55,12 @@ K2_HOT void poll() {
         idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, full clock for the lab timing
         for (std::uint32_t i = 0; i < n; i++) g_shell_ptr->feed(buf[i]);
     }
+#else
+    std::array<char, 32> buf;
+    while (tud_cdc_read(buf.data(), buf.size()) > 0) {}   // no parser: typed bytes are dropped
+#endif
     if (!usb::cdc_hold()) {
+#if K2_SHELL_CMDS
         // Edge stream: whole frames while the FIFO has room, a few per call, never waiting.
         if (dpsniff::streaming()) {
             dpsniff::stream_service();
@@ -61,6 +71,7 @@ K2_HOT void poll() {
                 tud_cdc_write(f.data(), static_cast<std::uint32_t>(n));
             }
         }
+#endif
         // Debug stream (k2/core/dbg_stream.hpp): whole frames while the FIFO has room, a bounded number per pass, never waiting.
         if (dbg_hw::running())
             dbg_hw::service(tud_cdc_write_available(), cdc_write_frame);

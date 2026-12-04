@@ -28,7 +28,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    that `vbus_mv` is about 5000 before touching the cabling. **`R stop` is the one-call version** (it needs no
    `--confirm`): it cancels a charger test, stops any Fast Charge trigger with the measured 5 V release, releases PD
    to 5 V and disarms a spoof, in that order, and prints what was active, VBUS and whether the FC release is still
-   running (`fc release running` means VBUS is not settled yet: ask again). The CDC shell has the same `stop` line.
+   running (`fc release running` means VBUS is not settled yet: ask again). `k2sh`'s `sh stop` prints the same `stop` line.
    Use it as the first thing after any aborted run or tool crash.
    **The dead-man lease backs this up.** A HID command that can leave the output above 5 V (`pd request` / `pd attach`
    above 5 V, `fc trigger` above 5 V, `fc scan`) arms a 30 s lease on the K2 (`--lease N` changes it, 0..600 s). Every
@@ -37,8 +37,8 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    (`[RMT] host gone: stop`). A tool that holds a voltage for longer than the lease must keep talking: `k2_remote.py
    ... --hold` pings until Ctrl-C and then sends `stop`. A charger test is not host-owned voltage and is never stopped
    by the lease; the lease clears itself after 5 s of a verified idle 5 V. `k2_remote.py lease` prints the state
-   (`--json lease`: `armed`, `left_s`, `length_s`, `ended`). The CDC shell never arms a lease: its own session end
-   (closing the port) only resets what the shell started.
+   (`--json lease`: `armed`, `left_s`, `length_s`, `ended`). The shell words run over HID too (`k2sh`): `fc trigger`
+   above 5 V and `twin run` arm the lease; interactive `k2sh` keeps it alive and on exit cancels its twin run and sends `stop`.
 4. **Triggers are refused with a device inline.** PD trigger shows `LOAD: Load attached: unplug it`
    (the tool is blocked); staged on-device FC refuses with `Load/PD active: refused`, with no bypass.
    Identify retains its explicit second-OK override. Remote FC retains explicit `--allow-inline`, which needs
@@ -642,7 +642,8 @@ coverage must demonstrate real measured transitions, not merely a reset log.
 
   **Record a whole charger run (the ring wraps in seconds, HID is busy with `ct_start.py`):** the debug shell
   port carries the records live, so two terminals work in parallel (needs a USB build with the CDC shell: HID
-  or HID+Drive mode, left port with a C-to-A cable; `T stream` takes no device lock and does not touch HID).
+  or HID+Drive mode, left port with a C-to-A cable; `T stream` starts and stops over HID with one short locked call each,
+  so start it before `ct_start.py`).
   ```bash
   # terminal 1, start first; Ctrl-C ends it and prints the loss summary
   python3 tools/pd_trace.py stream --jsonl "$EV/run.jsonl" --raw "$EV/run.raw"

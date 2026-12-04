@@ -124,6 +124,7 @@ void tap(std::string_view line) {
     tud_cdc_write("\r\n", 2);
 }
 
+#if K2_SHELL_CMDS
 const char* fc_reason(remote::Status s) {
     if (s == remote::Status::Ok) return nullptr;
     if (s == remote::Status::Busy) return "busy";
@@ -159,6 +160,7 @@ void sniff_stop() {
     tput(K2_P("sniff stats edges=%u overruns=%u bytes=%u\r\n"), static_cast<unsigned>(st.edges),
          static_cast<unsigned>(st.overruns), static_cast<unsigned>(st.bytes));
 }
+#endif  // K2_SHELL_CMDS
 
 // End the debug stream and print its counters: the `trace stats` line is what tools/pd_trace.py checks, the `stream stats`
 // line (sent/lost per kind) is what tools/k2_stream.py checks.
@@ -175,6 +177,21 @@ void stream_stop() {
          static_cast<unsigned>(s.run_lost), static_cast<unsigned>(s.power_frames), static_cast<unsigned>(s.power_folded),
          static_cast<unsigned>(s.power_same), static_cast<unsigned>(s.stalls));
 }
+
+// The debug stream on or off (mask 0), shared by Cmd::CdcStream and the shell's stream / trace words. Read-only on the rings
+// and the CDC port: no arming rules, nothing it could disturb. nullptr = done, else the refusal.
+const char* stream_set(unsigned mask, unsigned hz, bool history) {
+    if (mask == 0) {
+        if (!dbg_hw::running()) return K2_P("no stream running");
+        stream_stop();
+        return nullptr;
+    }
+    if (dbg_hw::running()) return K2_P("already streaming (stream off first)");
+    dbg_hw::start(static_cast<std::uint8_t>(mask), static_cast<std::uint16_t>(hz), history);
+    return nullptr;
+}
+
+#if K2_SHELL_CMDS   // the CDC command parser and its backend: K2_LAB=1 or K2_SELFTEST=1 (k2sh runs the shipping words over HID)
 
 // ---- protocol lab (k2/core/lab.hpp): the table is parsed and confirm-checked by the shell; this runs it ----
 
@@ -1139,17 +1156,7 @@ struct Hw final : shell::Backend {
         return nullptr;
     }
 
-    // Read-only on the rings and the CDC port: no arming rules, nothing it could disturb.
-    const char* stream(unsigned mask, unsigned hz, bool history) override {
-        if (mask == 0) {
-            if (!dbg_hw::running()) return K2_P("no stream running");
-            stream_stop();
-            return nullptr;
-        }
-        if (dbg_hw::running()) return K2_P("already streaming (stream off first)");
-        dbg_hw::start(static_cast<std::uint8_t>(mask), static_cast<std::uint16_t>(hz), history);
-        return nullptr;
-    }
+    const char* stream(unsigned mask, unsigned hz, bool history) override { return stream_set(mask, hz, history); }
 
     // `trace stream` / `trace stop` stay as the black-box-only alias of `stream on trace` / `stream off`.
     const char* trace(int mode) override {
@@ -1200,13 +1207,15 @@ struct Hw final : shell::Backend {
 
 Hw g_hw;
 shell::Shell g_shell{g_hw};
+#endif  // K2_SHELL_CMDS
 
 // The session ended: back to 5 V and passive idle.
 void session_end_impl() {
     g_session = false;
     g_log_on = false;
-    if (dpsniff::streaming()) dpsniff::cancel();
     dbg_hw::stop();
+#if K2_SHELL_CMDS
+    if (dpsniff::streaming()) dpsniff::cancel();
 #if K2_TWIN
     if (g_twin_started) {
         g_twin_started = false;
@@ -1216,17 +1225,45 @@ void session_end_impl() {
     if (g_fc_started) fc_stop();
     silent_end();
     raw_to_hiz();
+#endif
 }
 
 }  // namespace
 
 namespace detail {
-shell::Shell* const g_shell_ptr = &g_shell;
 void put(std::string_view s) { put_impl(s); }
+#if K2_SHELL_CMDS
+shell::Shell* const g_shell_ptr = &g_shell;
 void raw_to_hiz() { raw_to_hiz_impl(); }
 void silent_end() { silent_end_impl(); }
+#endif
 void session_end() { session_end_impl(); }
 }  // namespace detail
+
+}  // namespace k2::shell_hw
+
+// Cmd::CdcStream: the stream and the log tap need the CDC session (the host holds the port open); a stop prints the same
+// stats lines as the shell's `stream off`, which tools/k2_stream.py and tools/pd_trace.py read from the port.
+size_t k2::Remote::cdc_stream(std::span<const uint8_t> p, std::span<uint8_t> out) {
+    using namespace k2::shell_hw;
+    std::uint8_t err = remote::kCdcErrNone;
+    const bool up = detail::g_session;
+    if (p[0] == remote::kCdcStart || p[0] == remote::kCdcStop) {
+        if (p[0] == remote::kCdcStart && !up) err = remote::kCdcErrNoPort;
+        else if (stream_set(p[0] == remote::kCdcStop ? 0u : p[1], p[0] == remote::kCdcStop ? 0u : static_cast<unsigned>(p[2] | p[3] << 8), p[0] == remote::kCdcStart && p[4]))
+            err = p[0] == remote::kCdcStop ? remote::kCdcErrNotRunning : remote::kCdcErrRunning;
+    } else if (p[0] == remote::kCdcLog) {
+        if (p[1] && !up) err = remote::kCdcErrNoPort;
+        else g_log_on = p[1] != 0;
+    }
+    out[0] = err;
+    out[1] = dbg_hw::running() ? dbg_hw::stream_mask() : 0;
+    out[2] = g_log_on;
+    out[3] = up;
+    return remote::kCdcRspBytes;
+}
+
+namespace k2::shell_hw {
 
 void init(Remote& remote, Ui& ui) {
     if (!usbcfg::current.shell) return;

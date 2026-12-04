@@ -9,8 +9,9 @@
 
 Every lab command is sent with --json (the shell's own words, e.g. `fc reset`, go plain), the replies are parsed, and one log file per
 run is written to build/lab/ (commands, replies, a VBUS/IBUS sample after each command). On exit or error
-the client sends `fc reset`, `dp hiz` and `dm hiz`, so the charger is back at 5 V. Needs the K2 with the
-shell enabled (Tools -> USB link) and a free port; nothing here flashes the device.
+the client sends `fc reset`, `dp hiz` and `dm hiz`, so the charger is back at 5 V. Needs a K2_LAB=1 build
+(make docker-build K2_LAB=1: the shipping image has no CDC command parser), the USB shell enabled (Tools -> USB link) and a
+free port; nothing here flashes the device.
 """
 import argparse
 import json

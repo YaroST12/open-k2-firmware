@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Host tests for tools/k2sh.py: completion, help, argparse-exit safety, ';' splitting, watch, the CDC passthrough."""
+"""Host tests for tools/k2sh.py: completion, help, argparse-exit safety, ';' splitting, watch, the host shell words, the lab CDC
+passthrough."""
 import io
 import sys
 import unittest
+from types import SimpleNamespace
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -28,7 +30,24 @@ class FakePort:
         self.closed = True
 
 
-def make(remote=None, port=None, sleep=None):
+class FakeLink:
+    """RemoteLink over canned replies: {cmd: [(status, payload), ...]} answered in order; every request recorded."""
+    def __init__(self, replies, sent):
+        self.replies, self.sent = replies, sent
+        self.transport = self
+
+    def call(self, cmd, payload=b""):
+        self.sent.append((cmd, bytes(payload)))
+        status, rsp = self.replies[cmd].pop(0)
+        if status:
+            raise k2_remote.RemoteError(status, cmd, rsp)
+        return SimpleNamespace(payload=rsp)
+
+    def close(self):
+        pass
+
+
+def make(remote=None, port=None, sleep=None, replies=None):
     lines = []
     calls = []
 
@@ -37,8 +56,12 @@ def make(remote=None, port=None, sleep=None):
         return 0
 
     port = port or FakePort()
+    sent = []
+    words = k2sh.HostWords(opener=lambda: FakeLink(replies if replies is not None else {}, sent))
+    words.sent = sent
     cdc = k2sh.CdcShell(opener=lambda path: port, ports=lambda: ["/dev/ttyACM9"], quiet_s=0.01, max_s=0.2)
-    sh = k2sh.K2Shell(remote=remote or fake_remote, cdc=cdc, out=lines.append, sleep=sleep or (lambda s: None), clear="")
+    sh = k2sh.K2Shell(remote=remote or fake_remote, cdc=cdc, out=lines.append, sleep=sleep or (lambda s: None), clear="",
+                      words=words)
     return sh, lines, calls, port
 
 
@@ -169,20 +192,30 @@ class Watch(unittest.TestCase):
 
 
 class Cdc(unittest.TestCase):
-    def test_line_sent_and_msg_decoded(self):
+    def test_lab_line_sent_and_msg_decoded(self):
         # id 2 is a fixed entry of the append-only tools/logdb.json
         sh, lines, calls, port = make(port=FakePort(b"msg#2\r\nok\r\n"))
-        sh.run_line("!state; sh diag")
-        self.assertEqual(port.sent, [b"state\r", b"diag\r"])
+        sh.run_line("!accp read 0x80")
+        self.assertEqual(port.sent, [b"accp read 0x80\r"])
         self.assertEqual(calls, [])
         self.assertEqual(lines[0], "[ADC] raw sweep failed\nok")
+
+    def test_silent_lab_line_names_the_build(self):
+        sh, lines, _, port = make()
+        self.assertEqual(sh.run_line("sh dp hiz"), 0)
+        self.assertEqual(lines, [k2sh.k2sh_words.LAB_HINT])
+
+    def test_log_port_greeting_names_the_build(self):
+        sh, lines, _, port = make(port=FakePort(b"open-k2 log port (commands: tools/k2sh.py)\r\n"))
+        self.assertEqual(sh.run_line("sh accp read 0x80"), 0)
+        self.assertEqual(lines, ["open-k2 log port (commands: tools/k2sh.py)", k2sh.k2sh_words.LAB_HINT])
 
     def test_opened_once_and_warns_after_drive(self):
         opens = []
         port = FakePort()
         cdc = k2sh.CdcShell(opener=lambda p: opens.append(p) or port, ports=lambda: ["/dev/ttyACM9"], quiet_s=0.01, max_s=0.1)
-        sh = k2sh.K2Shell(remote=lambda a: 0, cdc=cdc, out=lambda s: None)
-        sh.run_line("!state; !dp hiz")
+        sh = k2sh.K2Shell(remote=lambda a: 0, cdc=cdc, out=lambda s: None, words=k2sh.HostWords(opener=None))
+        sh.run_line("!sniff on; !dp hiz")
         self.assertEqual(opens, ["/dev/ttyACM9"])
         err = io.StringIO()
         with redirect_stderr(err):
@@ -193,9 +226,69 @@ class Cdc(unittest.TestCase):
     def test_no_port_is_an_error_not_an_exit(self):
         cdc = k2sh.CdcShell(ports=lambda: [])
         lines = []
-        sh = k2sh.K2Shell(remote=lambda a: 0, cdc=cdc, out=lines.append)
-        self.assertEqual(sh.run_line("!state"), 1)
+        sh = k2sh.K2Shell(remote=lambda a: 0, cdc=cdc, out=lines.append, words=k2sh.HostWords(opener=None))
+        self.assertEqual(sh.run_line("!log on"), 1)
         self.assertIn("ttyACM", lines[-1])
+
+
+class HostWords(unittest.TestCase):
+    """The shipping words run over remote ids (the fixture proves the text; this proves the k2sh plumbing)."""
+
+    def test_word_over_the_remote_and_parse_errors_local(self):
+        import json
+        fx = json.loads((Path(__file__).resolve().parent / "fixtures/shell_words.json").read_text())
+        case = next(c for c in fx["words"] if c["action"] == "mem;")
+        replies = {}
+        for cmd, _req, status, rsp in case["calls"]:
+            replies.setdefault(cmd, []).append((status, bytes.fromhex(rsp)))
+        sh, lines, calls, port = make(replies=replies)
+        self.assertEqual(sh.run_line("!mem"), 0)
+        self.assertEqual(lines, [case["out"].replace("\r\n", "\n").rstrip("\n")])
+        self.assertEqual(port.sent, [])
+        self.assertEqual(sh.run_line("sh fc trigger"), 1)
+        self.assertTrue(lines[-1].startswith("err"))
+
+    def test_lease_keepalive_and_stop_on_close(self):
+        sh, lines, _, _ = make(replies={k2_remote.CMD_LEASE: [(0, bytes([1, 20, 0, 30, 0, 0])), (0, bytes(6))],
+                                        k2_remote.CMD_STOP: [(0, bytes(6))]})
+        sh.words.armed = True                       # as after "fc trigger qc2 9000 confirm"
+        sh.words.keepalive()
+        self.assertTrue(sh.words.armed)
+        sh.words.keepalive()                        # the firmware cleared it (5 V verified)
+        self.assertFalse(sh.words.armed)
+        sh.words.armed = True
+        err = io.StringIO()
+        with redirect_stderr(err):
+            sh.close()
+        self.assertEqual([c for c, _ in sh.words.sent], [k2_remote.CMD_LEASE, k2_remote.CMD_LEASE, k2_remote.CMD_STOP])
+        self.assertIn("stop sent", err.getvalue())
+
+    def test_greeting_matches_the_firmware(self):
+        src = (Path(__file__).resolve().parent.parent / "src/core/shell_hw_hot.cpp").read_text()
+        self.assertIn('put("' + k2sh.LOG_PORT_GREETING, src)
+
+    def test_exit_cancels_a_twin_run_it_started(self):
+        import json
+        fx = json.loads((Path(__file__).resolve().parent / "fixtures/shell_words.json").read_text())
+        run = next(c for c in fx["words"] if c["action"].startswith("twin2,") and "started" in c["out"])
+        cancel = next(c for c in fx["words"] if c["action"].startswith("twin8,"))
+        replies = {}
+        for case in (run, cancel):
+            for cmd, _req, status, rsp in case["calls"]:
+                replies.setdefault(cmd, []).append((status, bytes.fromhex(rsp)))
+        replies.setdefault(k2_remote.CMD_STOP, []).append((0, bytes(6)))
+        sh, lines, _, _ = make(replies=replies)
+        sh.words.run("", run["action"])
+        self.assertTrue(sh.words.twin_started and sh.words.armed)
+        with redirect_stderr(io.StringIO()):
+            sh.close()
+        self.assertEqual(sh.words.sent[-1][0], k2_remote.CMD_STOP)
+        self.assertFalse(sh.words.twin_started)
+
+    def test_log_on_opens_the_cdc_port_first(self):
+        sh, lines, _, port = make(port=FakePort(b"msg#2\r\n"), replies={k2_remote.CMD_CDC_STREAM: [(0, bytes([0, 0, 1, 1]))]})
+        self.assertEqual(sh.run_line("!log on"), 0)
+        self.assertEqual(lines, ["ok", "[ADC] raw sweep failed"])
 
 
 if __name__ == "__main__":

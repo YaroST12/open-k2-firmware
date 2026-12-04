@@ -158,7 +158,9 @@ void test_learn_bytes() {
     r.seq = 5;
     r.existed = true;
     std::array<std::uint8_t, wire::kMaxRsp> out{};
-    CHECK_EQ(wire::encode_learn(0, 0, r, t, out), wire::kLearnBytes);
+    const std::size_t name_len = std::strlen(t.name.data());
+    CHECK_EQ(wire::encode_learn(0, 0, r, t, out), wire::kLearnBytes + name_len);   // the learned name follows the fixed bytes
+    CHECK_EQ(std::memcmp(out.data() + wire::kLearnBytes, t.name.data(), name_len), 0);
     CHECK_EQ(int(out[0]), 0);
     CHECK_EQ(int(out[2]), 5);
     CHECK_EQ(int(out[3]), 1);
@@ -215,6 +217,7 @@ void test_status_and_slot_bytes() {
     CHECK_EQ(int(out[1]), 0);   // not running
     CHECK_EQ(int(out[3]), 0);   // count
     CHECK_EQ(int(out[7] | out[8] << 8), 0);
+    CHECK_EQ(int(out[9]), 0);   // not waking
     CHECK_EQ(wire::verdict_mask(r), 0u);
     live::Slot s;
     s.verdict = live::Verdict::Granted;
@@ -389,7 +392,7 @@ void test_handler_writes() {
     a.learned.how = twin_hw::Learn::Ok;
     a.learned.store.seq = 4;
     a.learned.twin = big_twin();
-    CHECK_EQ(call(a, {wire::kOpLearn, 1, 0, 'P', 'x'}, out), wire::kLearnBytes);
+    CHECK_EQ(call(a, {wire::kOpLearn, 1, 0, 'P', 'x'}, out), wire::kLearnBytes + std::strlen(a.learned.twin.name.data()));
     CHECK_EQ(int(a.learn_how), 1);
     CHECK_EQ(a.learn_save, true);
     CHECK_STR(a.learn_name, "Px");

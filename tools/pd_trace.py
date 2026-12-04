@@ -942,12 +942,15 @@ class TraceStream:
         return s + (f"; device sent {d[0]} records, reported {d[1]} lost" if d else "; no `trace stats` line received")
 
 
-def run_trace_stream(port, sink, all_records=False, seconds=None, clock=time.monotonic):
-    """Opens the shell port, starts the stream, reads until `seconds` or Ctrl-C, stops it. -> TraceStream."""
+def run_trace_stream(port, sink, all_records=False, seconds=None, clock=time.monotonic, control=None):
+    """Opens the CDC port, starts the stream over HID (Cmd::CdcStream), reads until `seconds` or Ctrl-C, stops it. -> TraceStream.
+    `control(op, **kw)` sends the HID request (default k2_remote.cdc_stream_once)."""
     import os
     import select
     import fcntl
+    import k2_remote
     import sniff_stream
+    control = control or k2_remote.cdc_stream_once
     fd = sniff_stream.open_port(port)
     try:
         fcntl.ioctl(fd, 0x540C)    # TIOCEXCL: a second reader on the same port would steal bytes
@@ -963,16 +966,17 @@ def run_trace_stream(port, sink, all_records=False, seconds=None, clock=time.mon
                 ts.feed(os.read(fd, 4096))
 
     try:
-        os.write(fd, b"\r\n")
         pump(0.3)
-        os.write(fd, b"trace stream all\r\n" if all_records else b"trace stream\r\n")
+        r = control(k2_remote.CDC_START, mask=k2_remote.CDC_KINDS["trace"], hz=0, history=all_records)
+        if r["err"]:
+            raise OSError(f"trace stream refused: {r['err']}")
         t0 = clock()
         try:
             while seconds is None or clock() - t0 < seconds:
                 pump(0.1)
         except KeyboardInterrupt:
             pass
-        os.write(fd, b"trace stop\r\n")
+        control(k2_remote.CDC_STOP)
         pump(1.0)
     finally:
         os.close(fd)

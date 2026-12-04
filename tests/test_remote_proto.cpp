@@ -984,6 +984,41 @@ static void test_trace_hid() {
     CHECK_EQ(run(f, request(0x73, 8, {9}), r), 1);
     check_header(r, 0x73, 8, Status::BadArg, 0);
 }
+static void test_cdc_stream() {
+    Fake f; Frame r;
+    // status / stop: the op byte only; log: op on; start: op mask hz(2) history
+    for (uint8_t op : {kCdcStatus, kCdcStop}) {
+        CHECK_EQ(run(f, request(0x2C, 1, {op}), r), 1);
+        check_header(r, 0x2C, 1, Status::Ok, 4);
+        CHECK_EQ(f.cdc_req.size(), 1u); CHECK_EQ(f.cdc_req[0], op);
+        CHECK_EQ(run(f, request(0x2C, 2, {op, 0}), r), 1);
+        check_header(r, 0x2C, 2, Status::BadLength, 0);
+    }
+    CHECK_EQ(run(f, request(0x2C, 3, {kCdcStart, 15, 50, 0, 1}), r), 1);
+    check_header(r, 0x2C, 3, Status::Ok, 4);
+    CHECK_EQ(f.cdc_req.size(), 5u); CHECK_EQ(f.cdc_req[2], 50);
+    CHECK_EQ(run(f, request(0x2C, 4, {kCdcStart, 0, 0, 0, 0}), r), 1);    // no kind
+    check_header(r, 0x2C, 4, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 5, {kCdcStart, 16, 0, 0, 0}), r), 1);   // unknown kind bit
+    check_header(r, 0x2C, 5, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 6, {kCdcStart, 4, 101, 0, 0}), r), 1);  // power above 100 Hz
+    check_header(r, 0x2C, 6, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 7, {kCdcStart, 4, 0, 0, 2}), r), 1);
+    check_header(r, 0x2C, 7, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 8, {kCdcStart, 4}), r), 1);
+    check_header(r, 0x2C, 8, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x2C, 9, {kCdcLog, 1}), r), 1);
+    check_header(r, 0x2C, 9, Status::Ok, 4);
+    CHECK_EQ(run(f, request(0x2C, 10, {kCdcLog, 2}), r), 1);
+    check_header(r, 0x2C, 10, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 11, {kCdcLog}), r), 1);
+    check_header(r, 0x2C, 11, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x2C, 12, {}), r), 1);
+    check_header(r, 0x2C, 12, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x2C, 13, {4}), r), 1);
+    check_header(r, 0x2C, 13, Status::BadArg, 0);
+    CHECK_EQ(shell_control(Cmd::CdcStream, std::span<const uint8_t>{}), false);
+}
 static void test_diagnose() {
     Fake f; Frame r;
     // status: the op byte only; line: op idx off; finding: op idx
@@ -2776,16 +2811,16 @@ static void test_identify_refusal_wire_mapping() {
 static void test_pd_attach_wire() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x48, 1, {0x88, 0x13}), r), 1);                       // 5000 mV
-    check_header(r, 0x48, 1, Status::Ok, 27);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6)
+    check_header(r, 0x48, 1, Status::Ok, 32);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5)
     CHECK_EQ(f.attach_mv, 5000); CHECK_EQ(f.attach_ma, 0); CHECK_EQ(f.attach_confirm, false); CHECK_EQ(f.attaches, 1);
     run(f, request(0x48, 2, {0x28, 0x23, 0xB8, 0x0B}), r);                        // 9000 mV, 3000 mA, no flags byte
-    check_header(r, 0x48, 2, Status::Ok, 27);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6)
+    check_header(r, 0x48, 2, Status::Ok, 32);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5)
     CHECK_EQ(f.attach_mv, 9000); CHECK_EQ(f.attach_ma, 3000); CHECK_EQ(f.attach_confirm, false);
     run(f, request(0x48, 3, {0x28, 0x23, 0xB8, 0x0B, 1}), r);                     // + flags 1: confirm
-    check_header(r, 0x48, 3, Status::Ok, 27);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6)
+    check_header(r, 0x48, 3, Status::Ok, 32);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5)
     CHECK_EQ(f.attach_mv, 9000); CHECK_EQ(f.attach_confirm, true); CHECK_EQ(f.attaches, 3);
     run(f, request(0x48, 4, {0x28, 0x23, 0, 0, 0}), r);                           // flags 0: no confirm
-    check_header(r, 0x48, 4, Status::Ok, 27);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6)
+    check_header(r, 0x48, 4, Status::Ok, 32);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5)
     CHECK_EQ(f.attach_confirm, false); CHECK_EQ(f.attaches, 4);
     run(f, request(0x48, 5, {0x28, 0x23, 0, 0, 2}), r);                           // unknown flag bits (bit1 is over-load: not for attach)
     check_header(r, 0x48, 5, Status::BadArg, 0);
@@ -2887,7 +2922,7 @@ static void test_active_pd_commands() {
     f.trig_pin = 2;   // an Rd pinned on CC2 (pd-reread --pin): the appended pin byte carries it
     f.trig_line = 2; f.trig_moves = 1; f.trig_auto = 1;   // auto_hold: the driver's own PDO 1 answer; the direct-plug schedule is live on CC2 after one move: the two bytes appended after pin
     run(f, request(0x43, 9, {}), r);
-    check_header(r, 0x43, 9, Status::Ok, 13 + 4 + 1 + 2 + 1 + 6);   // [..., hard_resets u32], then appended source_hard_resets u32, pin u8, trial_line u8, trial_moves u8, auto_hold u8, observed contract (6) (older clients read the first 13/17/18/20/21 bytes)
+    check_header(r, 0x43, 9, Status::Ok, 13 + 4 + 1 + 2 + 1 + 6 + 5);   // [..., hard_resets u32], then appended source_hard_resets u32, pin u8, trial_line u8, trial_moves u8, auto_hold u8, observed contract (6), contract (5) (older clients read the first 13/17/18/20/21/27 bytes)
     check_bytes(r, kRspHeader, {5, 1, 1, 0, 4, 0x20, 0x4E, 0xB8, 0x0B, 4, 3, 2, 1, 8, 7, 6, 5, 2, 2, 1, 1});
     f.trig_pin = 0; f.trig_line = 0; f.trig_moves = 0; f.trig_auto = 0;
     // USB_LINK
@@ -4167,7 +4202,7 @@ static void test_mi_cable_auth() {
     CHECK_EQ(f.calls, calls + 2);
 }
 
-// PD_TRIGGER_STATUS appends the contract observed inline (flags, pos, mv u16, ma u16) after auto_hold: 27 bytes.
+// PD_TRIGGER_STATUS appends the contract observed inline (flags, pos, mv u16, ma u16) after auto_hold: 27 bytes; then the contract (valid, mv u16, ma u16): 32.
 static void test_pd_trigger_observed_contract() {
     PdTriggerSnapshot s;
     s.auto_hold = 1;
@@ -4177,12 +4212,17 @@ static void test_pd_trigger_observed_contract() {
     s.obs_ma = 3000;
     std::array<uint8_t, 64> out{};
     const size_t n = encode_pd_trigger(out, s);
-    CHECK_EQ(n, size_t(27));
+    CHECK_EQ(n, size_t(32));
     CHECK_EQ(out[20], 1);
     CHECK_EQ(out[21], 1);
     CHECK_EQ(out[22], 3);
     CHECK_EQ(out[23] | out[24] << 8, 12000);
     CHECK_EQ(out[25] | out[26] << 8, 3000);
+    s.con_valid = 1; s.con_mv = 9000; s.con_ma = 2000;
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(32));
+    CHECK_EQ(out[27], 1);
+    CHECK_EQ(out[28] | out[29] << 8, 9000);
+    CHECK_EQ(out[30] | out[31] << 8, 2000);
 }
 
 // Cards TAG is a read: [6, no u16] exactly, never a write.
@@ -4236,6 +4276,7 @@ int main() {
     test_blackbox();
     test_transcap();
     test_trace_hid();
+    test_cdc_stream();
     test_diagnose();
     test_battery();
     test_debug_fake_pdos();

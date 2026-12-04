@@ -101,6 +101,7 @@ CMD_TRANS_CAP = 0x71      # transition capture: VBUS + CC at ~1 kHz around a PD 
 TC_STATUS, TC_ARM, TC_TRIGGER, TC_DISARM, TC_SAVE, TC_LIVE, TC_LIST, TC_STORED, TC_CLEAR = range(9)
 CMD_DIAGNOSE = 0x72       # Black Box diagnosis (read-only): status / line / finding (also tools/pd_trace.py diagnose)
 DG_STATUS, DG_LINE, DG_FINDING = range(3)
+CMD_CDC_STREAM = 0x2C     # the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop, [3, on] log -> [err, mask, log_on, session]
 CMD_TRACE_HID = 0x73      # Black Box ring pushed over HID: stop / start / keepalive / status (tools/pd_trace.py hid-stream)
 TH_STOP, TH_START, TH_KEEPALIVE, TH_STATUS = range(4)
 TH_FLAG_ALL = 0x01        # start: from the oldest ring record instead of now
@@ -769,6 +770,71 @@ LEASE_MAX_S = 600
 LEASE_ENDED = ("none", "expired", "host gone", "released", "settled", "test running")
 
 
+# CDC_STREAM (Cmd::CdcStream): the stream flows on the CDC port, so open the port (DTR) before the start; a stop prints the
+# `stream stats` / `trace stats` lines on the port, as the shell's `stream off` did.
+CDC_STATUS, CDC_START, CDC_STOP, CDC_LOG = 0, 1, 2, 3
+CDC_KINDS = {"log": 1, "trace": 2, "power": 4, "run": 8, "all": 15}
+CDC_ERRS = ["", "the CDC port is not open (open it first: the stream flows there)", "already streaming (stream off first)",
+            "no stream running"]
+STREAM_USAGE = "usage: stream on [log|trace|power[=1..100 Hz]|run|all] [old] | stream off"
+
+
+def parse_stream_kinds(words):
+    """The shell's `stream on` words -> (mask, hz, history); ValueError(STREAM_USAGE) on a bad list. `all power=50` is fine
+    (every kind, power at 50 Hz); naming one kind twice is a typo."""
+    mask = named = hz = 0
+    history = False
+    for t in words:
+        t = t.lower()
+        if t == "old":
+            if history:
+                raise ValueError(STREAM_USAGE)
+            history = True
+            continue
+        bit = CDC_KINDS.get(t, 0)
+        if not bit:
+            v = t[6:]
+            if t.startswith("power=") and v.isdigit() and len(v) <= 6 and 1 <= int(v) <= 100:
+                if hz:
+                    raise ValueError(STREAM_USAGE)
+                hz, mask = int(v), mask | 4
+                continue
+            raise ValueError(STREAM_USAGE)
+        if named & bit:
+            raise ValueError(STREAM_USAGE)
+        named |= bit
+        mask |= bit
+    return mask or 15, hz, history
+
+
+def cdc_payload(op, mask=0, hz=0, history=False, on=False):
+    if op == CDC_START:
+        return bytes([CDC_START, mask]) + hz.to_bytes(2, "little") + bytes([1 if history else 0])
+    if op == CDC_LOG:
+        return bytes([CDC_LOG, 1 if on else 0])
+    return bytes([op])
+
+
+def decode_cdc_stream(p):
+    """CDC_STREAM reply: [err, running mask, log_on, session]."""
+    _need(p, 4, "cdc-stream")
+    return {"err": CDC_ERRS[p[0]] if p[0] < len(CDC_ERRS) else str(p[0]), "mask": p[1], "log_on": bool(p[2]),
+            "session": bool(p[3])}
+
+
+def cdc_stream(link, op, **kw):
+    return decode_cdc_stream(link.call(CMD_CDC_STREAM, cdc_payload(op, **kw)).payload)
+
+
+def cdc_stream_once(op, path=None, timeout=2.0, **kw):
+    """One CDC_STREAM request on its own link (the stream tools hold the CDC port, not the HID one)."""
+    link = RemoteLink(open_transport(path), timeout)
+    try:
+        return cdc_stream(link, op, **kw)
+    finally:
+        link.transport.close()
+
+
 def decode_lease(p):
     """LEASE reply: [armed, left_s u16 LE, length_s u16 LE, ended]."""
     _need(p, 6, "lease")
@@ -1093,7 +1159,9 @@ def decode_pd_trigger(p):
             "auto_hold": bool(p[20]) if len(p) >= 21 else False,   # the hold is the K2's own PDO 1 answer, not a trigger
             # inline: the contract the K2 sniffed between charger and sink (flags bit0 valid, pos, mv, ma); absent before
             "observed": bool(p[21] & 1) if len(p) >= 27 else False,
-            "obs_pos": p[22] if len(p) >= 27 else 0, "obs_mv": u16(23) if len(p) >= 27 else 0, "obs_ma": u16(25) if len(p) >= 27 else 0}
+            "obs_pos": p[22] if len(p) >= 27 else 0, "obs_mv": u16(23) if len(p) >= 27 else 0, "obs_ma": u16(25) if len(p) >= 27 else 0,
+            # fusb302::contract() whoever owns it (valid, mv, op_ma); absent before: None
+            "contract": ({"mv": u16(28), "ma": u16(30)} if p[27] else None) if len(p) >= 32 else None}
 
 
 MATCH_VERDICTS = ["no-caps", "no-request", "outside-caps", "wants-higher-v", "current-limited",

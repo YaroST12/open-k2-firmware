@@ -7,30 +7,37 @@
     python3 tools/k2sh.py -c 'state; pdos' # run and exit
 
 Lines: a k2_remote subcommand (in-process, its own argparse), "help [cmd]", ":json" (toggle --json),
-"watch [-n secs] <cmd>" (repeat until Ctrl-C), "!<line>" or "sh <line>" (CDC debug shell), "exit". ";" separates commands.
+"watch [-n secs] <cmd>" (repeat until Ctrl-C), "!<line>" or "sh <line>" (the shell words), "exit". ";" separates commands.
 Each remote command opens the link and takes the device lock for itself, so other tools run between commands and a
 rebooted K2 is picked up by the next command.
+The shell words (state, fc, vooc, twin, log, stream, ...) run on the host (k2sh_words) over remote ids; only the lab words
+(a K2_LAB=1 build) still go to the CDC port, which otherwise carries the log and the stream.
 """
 import argparse
 import glob
 import os
 import shlex
 import sys
+import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import k2_remote  # noqa: E402
+import k2sh_words  # noqa: E402
 import logdb  # noqa: E402
 
 HISTORY = os.path.expanduser("~/.k2sh_history")
 HISTORY_LEN = 2000
-CDC_WORDS = ("help", "state", "diag", "mem", "selftest", "log", "on", "off", "dp", "dm", "hiz", "cc", "pd", "fc", "stop",
-             "sniff", "trace", "stream", "twin", "ufcs", "lcd", "pdstress", "lab", "reset", "trigger", "confirm",
-             "status", "run", "cancel", "list", "all", "power")
-# First words after which the CDC session may hold D+/D-, CC or a PD contract: closing the port resets them (5 V).
-CDC_DRIVES = frozenset(("dp", "dm", "cc", "pd", "fc", "sniff", "twin", "ufcs", "lab", "pdstress"))
+CDC_WORDS = ("help", "state", "diag", "mem", "log", "on", "off", "pd", "fc", "stop", "trace", "stream", "twin", "reset",
+             "trigger", "confirm", "status", "run", "cancel", "list", "all", "power", "vooc", "predict", "learn", "identify",
+             "sniff", "inline", "rename", "delete", "dry", "old")
+# First lab words (K2_LAB=1 CDC shell) after which the session may hold D+/D-, CC or a PD contract: closing resets them (5 V).
+CDC_DRIVES = frozenset(("dp", "dm", "cc", "pd", "sniff", "ufcs", "lab", "pdstress"))
+CDC_ACTIONS = frozenset(("log", "stream", "trace"))   # their output (log lines, stream stats) arrives on the CDC port
+LOG_PORT_GREETING = "open-k2 log port"   # src/core/shell_hw_hot.cpp, a build without the CDC parser (K2_LAB=0)
+LEASE_KEEPALIVE_S = 10.0   # the firmware lease is 30 s by default: any request refreshes it
 SHELL_WORDS = ("help", "watch", "sh", ":json", "exit", "quit")
 
 
@@ -119,6 +126,7 @@ class CdcShell:
         self.opener, self.ports = opener, ports
         self.quiet_s, self.max_s = quiet_s, max_s
         self.port, self.drives = None, False
+        self.no_parser = False   # the K2 greeted as a log port: a shipping build, lab lines get no answer
 
     def _open(self):
         if self.port is None:
@@ -132,10 +140,16 @@ class CdcShell:
         return self.port
 
     def run(self, line, out=print):
+        """Send one line; True when the K2 answered (a shipping build has no CDC parser and stays silent)."""
         port = self._open()
         word = line.split()[0] if line.split() else ""
         self.drives = self.drives or word in CDC_DRIVES
         port.write(line.encode() + b"\r")
+        return self.drain(out)
+
+    def drain(self, out=print):
+        """Print what the port sends until it goes quiet; True when there was any."""
+        port = self._open()
         buf, end, quiet = b"", time.monotonic() + self.max_s, time.monotonic() + self.quiet_s
         while time.monotonic() < min(end, quiet):
             chunk = port.read(0.05)
@@ -143,8 +157,11 @@ class CdcShell:
                 buf += chunk
                 quiet = time.monotonic() + self.quiet_s
         text = logdb.decode_text(buf.decode("utf-8", "replace").replace("\r\n", "\n"))
+        if LOG_PORT_GREETING in text:
+            self.no_parser = True
         if text:
             out(text.rstrip("\r\n"))
+        return bool(buf)
 
     def close(self):
         if self.port is not None:
@@ -152,12 +169,87 @@ class CdcShell:
             self.port = None
 
 
+def open_link():
+    return k2_remote.RemoteLink(k2_remote.open_transport(), 2.0)
+
+
+class HostWords:
+    """The shell words over remote ids: one link per line (the device lock is held only for it). After a word that leaves
+    the output above 5 V (the firmware's dead-man lease arms) keepalive() keeps the lease fresh; close() stops it."""
+
+    def __init__(self, opener=open_link):
+        self.opener = opener
+        self.lock = threading.Lock()   # one link at a time in this process: k2_lock is re-entrant, so it cannot serialize threads
+        self.armed = False
+        self.twin_started = False      # a twin run k2sh started: exit cancels it, as closing the old CDC shell did
+
+    def _with_link(self, fn):
+        with self.lock:
+            link = self.opener()
+            try:
+                return fn(link)
+            finally:
+                link.transport.close()
+
+    @staticmethod
+    def _call(link):
+        def call(cmd, payload):
+            try:
+                return k2_remote.STATUS_OK, link.call(cmd, payload).payload
+            except k2_remote.RemoteError as e:
+                return e.status, e.payload
+        return call
+
+    def run(self, out, action):
+        text = out + self._with_link(lambda link: k2sh_words.run(action, self._call(link)))
+        word, a = k2sh_words.decode_action(action)
+        if k2sh_words.arms_lease(action):
+            self.armed = True
+        elif word in ("stop", "pdreset", "fcreset"):
+            self.armed = False
+        if word == "twin" and a["op"] == k2sh_words.T_RUN and "started" in text:
+            self.twin_started = True
+        elif word == "twin" and a["op"] == k2sh_words.T_CANCEL:
+            self.twin_started = False
+        return text
+
+    def keepalive(self):
+        """One lease status read while armed (any request refreshes the lease); disarms when the firmware cleared it."""
+        if not self.armed:
+            return
+        try:
+            info = self._with_link(lambda link: k2_remote.decode_lease(link.call(k2_remote.CMD_LEASE, b"\x00").payload))
+            self.armed = info["armed"]
+        except Exception:   # unplugged or busy: the firmware's own lease timeout takes over
+            pass
+
+    def close(self):
+        """Cancel a twin run k2sh started and stop a lease k2sh armed; True when either was sent."""
+        sent = False
+        if self.twin_started:
+            try:
+                self._with_link(lambda link: k2sh_words.run(k2sh_words.parse("twin cancel")[1], self._call(link)))
+                sent = True
+            except Exception:
+                pass
+            self.twin_started = False
+        if self.armed:
+            try:
+                self._with_link(lambda link: link.call(k2_remote.CMD_STOP))
+                sent = True
+            except Exception:
+                pass
+            self.armed = False
+        return sent
+
+
 class K2Shell:
-    def __init__(self, remote=None, cdc=None, out=print, sleep=time.sleep, clear="\x1b[H\x1b[2J"):
+    def __init__(self, remote=None, cdc=None, out=print, sleep=time.sleep, clear="\x1b[H\x1b[2J", words=None):
         self.remote = remote or k2_remote.main
         self.parser = k2_remote.build_parser()
         self.tree = parser_tree(self.parser)
         self.cdc = cdc or CdcShell()
+        self.words = words or HostWords()
         self.out, self.sleep, self.clear = out, sleep, clear
         self.json = False
         self.done = False
@@ -167,7 +259,8 @@ class K2Shell:
         if self.json and "--json" not in argv:
             argv = ["--json"] + argv
         try:
-            return self.remote(argv) or 0
+            with self.words.lock:   # the lease keepalive thread must not open a second link mid-command
+                return self.remote(argv) or 0
         except SystemExit as e:
             return e.code if isinstance(e.code, int) else 2
         except KeyboardInterrupt:
@@ -190,15 +283,37 @@ class K2Shell:
         return self.call_remote(args + ["--help"])
 
     def cdc_line(self, line):
+        """A shell word: on the host over remote ids, or (lab words) on the K2_LAB=1 CDC shell."""
         try:
-            self.cdc.run(line, self.out)
-            return 0
+            out, action = k2sh_words.parse(line)
+            if action == k2sh_words.LAB:
+                if not self.cdc.run(line, self.out) or self.cdc.no_parser:
+                    self.out(k2sh_words.LAB_HINT)
+                return 0
+            if not action:
+                self._print(out)
+                return 0 if not out.startswith("err") else 1
+            cdc = k2sh_words.decode_action(action)[0] in CDC_ACTIONS
+            if cdc:
+                self.cdc._open()   # the port first: the log / stream start only with a CDC session
+            text = self.words.run(out, action)
+            self._print(text)
+            if cdc:
+                self.cdc.drain(self.out)
+            return 1 if any(l.startswith("err") for l in text.split("\r\n")) else 0
         except KeyboardInterrupt:
             self.out("^C")
             return 130
         except OSError as e:
             self.out(f"cdc: {e}")
             return 1
+        except Exception as e:   # no K2, a timeout, a short reply: the session goes on
+            self.out(f"error: {type(e).__name__}: {e}")
+            return 1
+
+    def _print(self, text):
+        if text:
+            self.out(text.replace("\r\n", "\n").rstrip("\n"))
 
     def watch(self, argv):
         try:
@@ -259,6 +374,8 @@ class K2Shell:
         return hits[state] if state < len(hits) else None
 
     def close(self):
+        if self.words.close():
+            print("k2sh: k2sh left the output raised or a twin run going: cancel / stop sent (back to 5 V)", file=sys.stderr)
         if self.cdc.port is not None and self.cdc.drives:
             print("k2sh: closing the CDC shell; the K2 resets D+/D-, FC and PD shell overrides (back to 5 V)",
                   file=sys.stderr)
@@ -279,6 +396,12 @@ def interactive(sh):
         readline.set_completer_delims(" \t;")
         readline.set_completer(sh.complete)
         readline.parse_and_bind("tab: complete")
+    quit_ = threading.Event()
+
+    def keepalive():
+        while not quit_.wait(LEASE_KEEPALIVE_S):
+            sh.words.keepalive()
+    threading.Thread(target=keepalive, daemon=True).start()
     try:
         while not sh.done:
             try:
@@ -294,6 +417,7 @@ def interactive(sh):
             except KeyboardInterrupt:
                 print("^C")
     finally:
+        quit_.set()
         if readline:
             try:
                 readline.write_history_file(HISTORY)

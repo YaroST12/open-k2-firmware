@@ -995,6 +995,9 @@ remote::PdTriggerSnapshot Remote::pd_trigger() {
         t.obs_mv = c.mv;
         t.obs_ma = c.op_ma;
     }
+    t.con_valid = c.valid;
+    t.con_mv = c.mv;
+    t.con_ma = c.op_ma;
     return t;
 }
 

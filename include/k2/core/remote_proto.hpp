@@ -675,6 +675,7 @@ enum class Cmd : uint8_t {
     DebugEprInfo = 0x28,  // debug: [op] 0 status, 1 ask EPR_Get_Source_Cap (gated on the EPR bit), 2 ask regardless -> EprInfoSnapshot
     DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls)
     DebugCcProbe = 0x2A,  // debug: [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
+    CdcStream = 0x2C,     // the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop (prints its stats lines on CDC), [3, on] log tap -> [err, mask, log_on, session] (k2/core/shell_hw.hpp)
     DebugEeprom = 0x2B,   // lab-only 24Cxx dump (K2_EEPROM_READ): [0, bus] probe -> [bus, ack_mask, dev7, 4 x 4 sample bytes]; [1, bus, abytes, sel, off u16, len <= 32] read -> [err, off u16, n, n bytes]; (K2_EEPROM_CAL_CLEAR) [2, 12 expected bytes] compare-and-swap clear of the calibration trims -> [err, flags, before[12], after[12]]; (K2_EEPROM_WRITE) [3, off u16, expected[16], next[16]] compare-and-swap of one aligned page -> [err, flags, before[16], after[16]] (k2/drivers/eeprom_calc.hpp)
     GetIdentity = 0x24, // source identity: VID/PID/bcd, SVIDs, vendor and Apple model
     DfuEnter = 0x30,    // needs kDfuMagic as payload
@@ -763,7 +764,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
-    Cmd::Settings,
+    Cmd::Settings, Cmd::CdcStream,
 };
 
 constexpr bool cmd_ids_unique() {
@@ -975,6 +976,13 @@ constexpr uint8_t kTcStatus = 0, kTcArm = 1, kTcTrigger = 2, kTcDisarm = 3, kTcS
                   kTcStored = 7, kTcClear = 8;
 constexpr size_t kTcStatusBytes = 38;      // 26 before the tag (run_id .. flags); readers take 26 from older firmware
 constexpr size_t kTcListEntry = 11;   // seq(4) run_id(4) step(2) reason(1)
+// CDC_STREAM (Cmd::CdcStream): ops, the stream kinds (k2::dbg::Mask bits), the reply and its err codes. The stream itself flows
+// on the CDC port, so the host opens the port (DTR) first: without that session a start or a log-on answers kCdcErrNoPort.
+constexpr uint8_t kCdcStatus = 0, kCdcStart = 1, kCdcStop = 2, kCdcLog = 3;
+constexpr uint8_t kCdcMaskAll = 15;
+constexpr uint16_t kCdcMaxHz = 100;
+constexpr size_t kCdcRspBytes = 4;   // [err, running mask, log_on, session]
+constexpr uint8_t kCdcErrNone = 0, kCdcErrNoPort = 1, kCdcErrRunning = 2, kCdcErrNotRunning = 3;
 // TRACE_HID op codes (first payload byte of Cmd::TraceHid); the response is kThRspBytes long for every op.
 constexpr uint8_t kThStop = 0, kThStart = 1, kThKeepalive = 2, kThStatus = 3;
 constexpr uint8_t kThFlagAll = 0x01;   // start: from the oldest ring record
@@ -1500,6 +1508,9 @@ struct PdTriggerSnapshot {
     uint8_t obs_flags = 0;             // bit0: a sniffed Request (pos/mv/ma valid), bit1: its PS_RDY seen
     uint8_t obs_pos = 0;
     uint16_t obs_mv = 0, obs_ma = 0;
+    // fusb302::contract() whoever owns it (our sink or, inline, the sniffed one): valid, mv, op_ma (appended after obs_ma).
+    uint8_t con_valid = 0;
+    uint16_t con_mv = 0, con_ma = 0;
 };
 // Result of PD_ATTACH: Ok carries the trigger snapshot; any other status is a refusal (err = pd::Err) and the
 // snapshot is not sent. `raised` (not on the wire): the attach actually started or holds a contract above 5 V (a request
@@ -1620,6 +1631,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::PdStress, ShellKind::Ops, shell_ops(kPdStressStart, kPdStressStop)},
     {Cmd::PdSpec, ShellKind::Ops, shell_ops(kPdSpecStart, kPdSpecStop)},
     {Cmd::Battery, ShellKind::Ops, shell_ops(1, 2, 3, 4, 5, 8)},   // wire ops: start, end phase, next, finish, config, continue
+    {Cmd::CdcStream, ShellKind::Read},   // the CDC streams and the log tap only read the K2 out
 };
 constexpr bool shell_rules_cover_all() {
     for (const Cmd c : kCmdIds) {
@@ -2024,6 +2036,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.trace_hid(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::TraceHid, validated by the dispatcher)
     { b.battery(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;    // same shape (Cmd::Battery)
     { b.mi_cable_auth(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::MiCableAuth, validated by the dispatcher)
+    { b.cdc_stream(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::CdcStream, validated by the dispatcher)
 };
 
 namespace detail {
@@ -2660,6 +2673,14 @@ template <Backend B>
         if (p.size() != 3) return reply_bad_len(f);
         if (p[0] != 1 || (p[2] & ~1u)) return reply_bad_arg(f);
         return reply_ok(f, encode_loop(f.span(), backend.debug_loop(p[1], (p[2] & 1) != 0)));
+    case Cmd::CdcStream: {
+        if (p.empty()) return reply_bad_len(f);
+        if (p[0] > kCdcLog) return reply_bad_arg(f);
+        if (p.size() != (p[0] == kCdcStart ? 5u : p[0] == kCdcLog ? 2u : 1u)) return reply_bad_len(f);
+        if (p[0] == kCdcStart && (p[1] == 0 || p[1] > kCdcMaskAll || rd16(&p[2]) > kCdcMaxHz || p[4] > 1)) return reply_bad_arg(f);
+        if (p[0] == kCdcLog && p[1] > 1) return reply_bad_arg(f);
+        return reply_ok(f, backend.cdc_stream(p, f.span()));
+    }
     case Cmd::DebugCcProbe: {
         if (p.size() != 4 && p.size() != 6) return reply_bad_len(f);
         ccprobe::Args a;
@@ -3045,6 +3066,7 @@ constexpr CmdGroup cmd_group_of(Cmd cmd) {
     case Cmd::DebugFault: case Cmd::DebugPdos: case Cmd::DebugLink: case Cmd::DebugPdMsg:
     case Cmd::DebugCcMatrix: case Cmd::DebugVconn: case Cmd::DebugEprInfo: case Cmd::DebugLcd:
     case Cmd::DebugCcProbe: case Cmd::EmarkerProbe: case Cmd::AdcRaw: case Cmd::Ripple: case Cmd::DebugEeprom:
+    case Cmd::CdcStream:
         return CmdGroup::Debug;
     case Cmd::Store: case Cmd::Lab: case Cmd::Ufcs: case Cmd::LoopProbe:
     case Cmd::PdStress: case Cmd::PdSpec: case Cmd::QRTest:
