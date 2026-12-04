@@ -152,7 +152,7 @@ std::size_t forge_words(std::span<const pd::Pdo> pdos, const pd::LimConfig &cfg,
     for (std::size_t i = 0; i < rn; i++) raw[i] = pdos[i].raw;
     return pd::forge_caps({raw.data(), rn}, cfg, out);
 }
-pd::LimConfig with_keep(pd::LimConfig c, bool keep) {
+[[gnu::noinline]] pd::LimConfig with_keep(pd::LimConfig c, bool keep) {
     c.keep_cut = keep;
     return c;
 }

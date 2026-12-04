@@ -56,7 +56,7 @@ struct LimTech {
     bool enabled = true;
     std::uint16_t max_mv = 0;   // 0 = uncapped for this tech
     std::uint16_t max_ma = 0;   // 0 = uncapped for this tech (kLimUnitMa granularity, 100 mA..kLimMaxMa)
-    constexpr bool operator==(const LimTech&) const = default;
+    [[gnu::noinline]] constexpr bool operator==(const LimTech&) const = default;
 };
 
 struct LimConfig {

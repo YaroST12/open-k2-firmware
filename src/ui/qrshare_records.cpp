@@ -45,7 +45,7 @@ public:
     }
 
 private:
-    void flush() {
+    [[gnu::noinline]] void flush() {
         if (bytes_ >= out_.size()) overflow_ = true;
         else out_[bytes_++] = std::uint8_t(acc_ & 0xFF);
         acc_ >>= 8;

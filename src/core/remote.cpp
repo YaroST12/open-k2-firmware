@@ -202,23 +202,13 @@ remote::ChargerTestView Remote::charger_test_view() {
     const auto v = ui_.charger_test_view();
     remote::ChargerTestView o;
     o.stage = v.stage; o.cursor = v.cursor; o.rows = v.rows;
-    const auto flag = [&o](bool on, uint16_t bit) { if (on) o.flags = static_cast<uint16_t>(o.flags | bit); };
-    flag(v.on_screen, remote::kCtViewOnScreen);
-    flag(v.confirming, remote::kCtViewConfirming);
-    flag(v.confirm_reattach, remote::kCtViewConfirmReattach);
-    flag(v.self_supplied, remote::kCtViewSelfSupplied);
-    flag(v.resume_pending, remote::kCtViewResumePending);
-    flag(v.auto_resume, remote::kCtViewAutoResume);
-    flag(v.gate_ready, remote::kCtViewGateReady);
-    flag(v.resume_held, remote::kCtViewResumeHeld);
-    flag(v.behind_cable, remote::kCtViewBehindCable);
-    flag(v.resume_rd, remote::kCtViewResumeRd);
-    flag(v.wait_paused, remote::kCtViewWaitPaused);
-    flag(v.wait_retry, remote::kCtViewWaitRetry);
-    flag(v.armed_is_pick, remote::kCtViewArmedIsPick);
-    flag(v.rmdo_valid, remote::kCtViewRmdoValid);
-    flag(v.cable_armed, remote::kCtViewCableArmed);
-    flag(v.legacy_shown, remote::kCtViewLegacyShown);
+    // The 16 bools sit in kCtView bit order (on_screen = bit 0 ... legacy_shown = bit 15): one loop, not 16 tests.
+    using V = ChargerTestSession::View;
+    static_assert(offsetof(V, legacy_shown) - offsetof(V, on_screen) == 15 && remote::kCtViewOnScreen == 1 &&
+                  remote::kCtViewLegacyShown == 1u << 15 && remote::kCtViewWaitPaused == 1u << 10, "View bools follow the kCtView bits");
+    const auto *b = reinterpret_cast<const uint8_t *>(&v) + offsetof(V, on_screen);
+    for (unsigned i = 0; i < 16; i++)
+        if (b[i]) o.flags = static_cast<uint16_t>(o.flags | 1u << i);
     o.confirm_left_ms = sat16(v.confirm_left_ms);
     o.wait_elapsed_ms = sat16(v.wait_elapsed_ms);
     o.wait_total_ms = sat16(v.wait_total_ms);

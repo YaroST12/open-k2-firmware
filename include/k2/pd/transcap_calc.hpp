@@ -175,7 +175,7 @@ public:
     }
     // Chronological access, 0 = oldest kept.
     Sample sample(std::size_t i) const { return smp_[(ns_ - sample_count() + i) % NS]; }
-    Marker marker(std::size_t i) const { return mrk_[(nm_ - marker_count() + i) % NM]; }
+    [[gnu::noinline]] Marker marker(std::size_t i) const { return mrk_[(nm_ - marker_count() + i) % NM]; }
 
 private:
     std::array<Sample, NS> smp_{};

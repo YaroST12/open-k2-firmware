@@ -45,7 +45,7 @@ struct Item {
     i.kind = ItemKind::Text; i.x = x; i.y = top; i.font = &f; i.text = s; i.color = color;
     return i;
 }
-constexpr Item badge_text(const Font &f, int16_t bx, int16_t by, int16_t bw, int16_t bh, std::string_view s, uint16_t color) {
+[[gnu::noinline]] constexpr Item badge_text(const Font &f, int16_t bx, int16_t by, int16_t bw, int16_t bh, std::string_view s, uint16_t color) {
     Item i;
     i.kind = ItemKind::Text; i.x = bx; i.y = by; i.w = bw; i.h = bh; i.font = &f; i.text = s; i.color = color;
     return i;
@@ -163,7 +163,7 @@ struct DigitField {
     bool valid = false;
     char cur[9] = {};
 
-    void init(const Font &f, int16_t x0, int16_t top_y, uint8_t n) {
+    [[gnu::noinline]] void init(const Font &f, int16_t x0, int16_t top_y, uint8_t n) {
         font = &f; x = x0; top = top_y; chars = n > 8 ? 8 : n; valid = false;
         for (auto &ch : cur) ch = ' ';
     }

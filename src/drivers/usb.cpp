@@ -395,16 +395,30 @@ K2_HOT void log_fmt(const char* fmt, ...) {
     va_end(ap);
 }
 
-K2_HOT void log_packed(std::uint16_t id, std::uint32_t sig, ...) {
+namespace {
+K2_HOT void vlog_packed(std::uint16_t id, std::uint32_t sig, std::va_list ap) {
     char buf[kSlotSize];
-    std::va_list ap, bin;
-    va_start(ap, sig);
+    std::va_list bin;
     va_copy(bin, ap);
     g_bin.push(systick::millis(), id, sig, bin);
     va_end(bin);
     const std::size_t n = logfmt::vencode(buf, id, sig, ap);
-    va_end(ap);
     log({buf, n});
+}
+}  // namespace
+
+K2_HOT void log_packed(std::uint16_t id, std::uint32_t sig, ...) {
+    std::va_list ap;
+    va_start(ap, sig);
+    vlog_packed(id, sig, ap);
+    va_end(ap);
+}
+
+K2_HOT void log_packed16(std::uint32_t idsig, ...) {
+    std::va_list ap;
+    va_start(ap, idsig);
+    vlog_packed(static_cast<std::uint16_t>(idsig & ((1u << kFoldIdBits) - 1u)), idsig >> kFoldIdBits, ap);
+    va_end(ap);
 }
 
 StatsSnapshot stats_snapshot() {

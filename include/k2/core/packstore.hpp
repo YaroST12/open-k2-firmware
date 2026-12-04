@@ -71,7 +71,7 @@ public:
     // dir: "/emk" style, no trailing slash. tag: the log name. floor: free blocks a save must leave. The boot runs settle()
     // once per store before any save (a Store is cheap and made per call); a save that fails between the two writes of a
     // move settles again before the next write through the same object.
-    Store(fs::Fs& f, const char* dir, const char* tag, std::uint32_t floor = 0) : fs_(f), dir_(dir), tag_(tag), floor_(floor) {}
+    [[gnu::noinline]] Store(fs::Fs& f, const char* dir, const char* tag, std::uint32_t floor = 0) : fs_(f), dir_(dir), tag_(tag), floor_(floor) {}
 
     // Visits every valid record (file order); f(key, data) returns false to stop. Returns the records visited.
     template <class F>

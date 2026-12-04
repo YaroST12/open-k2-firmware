@@ -167,7 +167,7 @@ uint16_t grade_ink(const twin::Outcome &o, uint32_t want) {
 
 bool TwinPage::running() const { return twin_hw::live_running(); }
 
-const TwinPage::Entry *TwinPage::entry_by_seq(uint8_t seq) const {
+[[gnu::noinline]] const TwinPage::Entry *TwinPage::entry_by_seq(uint8_t seq) const {
     for (int i = 0; i < n_; i++)
         if (list_[static_cast<std::size_t>(i)].seq == seq) return &list_[static_cast<std::size_t>(i)];
     return nullptr;

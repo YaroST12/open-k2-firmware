@@ -27,7 +27,7 @@ struct StepList {
     std::array<Step, N> steps{};
     std::size_t n = 0;
 
-    bool push(Drive dp, Drive dm, std::uint32_t us) {
+    [[gnu::noinline]] bool push(Drive dp, Drive dm, std::uint32_t us) {
         if (n >= N) return false;
         steps[n++] = {dp, dm, us};
         return true;

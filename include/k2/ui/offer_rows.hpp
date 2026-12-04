@@ -185,7 +185,7 @@ struct StackModel {
     uint8_t n = 0;
 };
 
-constexpr StackKind stack_kind(const pd::Pdo &p) {
+[[gnu::noinline]] constexpr StackKind stack_kind(const pd::Pdo &p) {
     return p.type == pd::PdoType::Pps ? StackKind::Pps
          : p.type == pd::PdoType::Avs ? StackKind::Avs
          : p.max_mv > 20000           ? StackKind::Epr

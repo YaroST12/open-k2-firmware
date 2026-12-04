@@ -90,7 +90,7 @@ void Curve::pack(std::uint8_t *p, std::int32_t mv, std::int32_t ma) {
     p[2] = std::uint8_t(u >> 4);
 }
 
-void Curve::unpack(const std::uint8_t *p, std::int32_t &mv, std::int32_t &ma) {
+[[gnu::noinline]] void Curve::unpack(const std::uint8_t *p, std::int32_t &mv, std::int32_t &ma) {
     mv = (p[0] | (p[1] & 0xF) << 8) * 10;
     std::int32_t i = p[1] >> 4 | p[2] << 4;
     if (i & 0x800) i -= 0x1000;
@@ -153,7 +153,7 @@ Recorder::Start Recorder::start(Mode m, Wiring w, const Config &c, std::uint16_t
     return Start::Ok;
 }
 
-void Recorder::begin_phase(Kind k) {
+[[gnu::noinline]] void Recorder::begin_phase(Kind k) {
     Phase &p = ph_[phases_ < 2 ? phases_ : 1];
     if (phases_ < 2) phases_++;
     p.kind = k;

@@ -253,7 +253,7 @@ struct ResetTimes {
 
 class ResetTrack {
 public:
-    void start(std::uint32_t now_ms) { t0_ = last_ = now_ms; t_ = {}; t_.min_mv = 0x7FFFFFFF; up_at_ = on_at_ = off_at_ = 0; }
+    [[gnu::noinline]] void start(std::uint32_t now_ms) { t0_ = last_ = now_ms; t_ = {}; t_.min_mv = 0x7FFFFFFF; up_at_ = on_at_ = off_at_ = 0; }
     void feed(std::uint32_t now_ms, std::int32_t vbus_mv, bool caps_in) {
         const std::uint32_t gap = now_ms - last_;
         last_ = now_ms;

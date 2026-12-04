@@ -1543,6 +1543,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   no SCEDB: the largest offer as before; an SPR-only charger reads as before. Cards match by list (fp / sid), not PDP, so the old card
   is kept; a repeat now takes the run's PDP (`fold_repeat`), an auto name follows the watts, a user name stays. HW check: Baseus 140W on
   the top plug, quick PD test, card reads 140W and stays N1.
+- **Small-families size pass** (2026-12-04, `k2/size-families` from 0fc8b579, c956541b..d2ef19cf; full `make -j6 K2_WERROR=1 test`,
+  ARM `docker-build K2_WERROR=1`, not run on a K2). text 801832 -> 799484 B (-2348 B), .bss 0, static stack worst 7696 -> 7672 B:
+  noinline on 23 callees LTO copied at 3+ sites (packstore::Store and PageBase ctors, SmallField::init, ...) -920; K2LOG passes
+  id | sig << 10 as one word (`log_packed16`; ids >= 1024 or > 11 args keep `log_packed`) -1264, wire and logdb unchanged;
+  charger-test view flags in one loop -160. Renders identical (1085 panels, 6 dump tests). Tried, dropped: encoder tables for
+  hunt/ripple/SVOOC rows/CT u16 runs -4 (goldens identical), zeroing the page-arena slot +68. HW check: `k2_remote.py log` /
+  `tools/logdb.py` decode a no-argument line, a `%s` line and a 12+-argument line ([HUNT] step, [BB] saves) as before; the Share
+  log (binary ring) reads the same lines; `charger-test view` flags match the screen (Review, Waiting, resume); boot and littlefs
+  stores load; menu pages open.
 - **strlen-per-site pass** (2026-12-04, `k2/size-strlen` from e0e9addf, dda19c4a..1580d72c; full `make -j6 test` passes, host renders
   byte-identical (2413 dump files), ARM `docker-build K2_WERROR=1` ok; not run on a K2). text -2316 B, bss 0: -foptimize-strlen on cold
   objects (-124), C-string overloads of gfx_text, text_width, draw_verdict, Ident/Stack add, mix, unpack, speed_short, Cat::s and

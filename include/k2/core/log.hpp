@@ -48,6 +48,10 @@ consteval std::uint32_t signature(std::string_view f) {
 namespace k2::usb {
 // Emits "msg#<id> args\n" through log(); `sig` is logfmt::signature of the format.
 void log_packed(std::uint16_t id, std::uint32_t sig, ...);
+// Same line from one word, id | sig << kFoldIdBits: K2LOG uses it when id and sig fit (one constant to load, and the
+// arguments start a register earlier: -1264 B). Ids past the fold take log_packed. The wire format is unchanged.
+inline constexpr unsigned kFoldIdBits = 10;
+void log_packed16(std::uint32_t idsig, ...);
 // Never defined: only named inside sizeof, so the compiler checks the format and arguments.
 int log_format_check(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 }  // namespace k2::usb
@@ -55,9 +59,19 @@ int log_format_check(const char* fmt, ...) __attribute__((format(printf, 1, 2)))
 #if defined(__arm__) && !defined(K2_LOG_TEXT)
 #include "k2_logdb.hpp"   // generated: k2::logdb::id(fmt)
 
+namespace k2::usb {
+template <std::uint32_t Id, std::uint32_t Sig, class... A>
+[[gnu::always_inline]] inline void log_line(A... a) {
+    if constexpr (Id < (1u << kFoldIdBits) && Sig < (1u << (32 - kFoldIdBits)))
+        log_packed16(Id | Sig << kFoldIdBits, a...);
+    else
+        log_packed(static_cast<std::uint16_t>(Id), Sig, a...);
+}
+}  // namespace k2::usb
+
 #define K2LOG(fmt, ...)                                                                            \
     ((void)sizeof(::k2::usb::log_format_check(fmt __VA_OPT__(, ) __VA_ARGS__)),                    \
-     ::k2::usb::log_packed(::k2::logdb::id(fmt), ::k2::logfmt::signature(fmt) __VA_OPT__(, ) __VA_ARGS__))
+     ::k2::usb::log_line<::k2::logdb::id(fmt), ::k2::logfmt::signature(fmt)>(__VA_ARGS__))
 #else
 #define K2LOG(fmt, ...) ::k2::usb::log_fmt(fmt __VA_OPT__(, ) __VA_ARGS__)
 #endif

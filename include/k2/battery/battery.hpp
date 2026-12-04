@@ -137,7 +137,7 @@ struct Sums { std::uint64_t uwh_in = 0, uwh_out = 0, uah_in = 0, uah_out = 0; st
 Sums sums(const Record &r);
 // Under 1 mWh both ways: 0.000 Wh on the screen (view::wh cuts). Such a run is not saved.
 inline constexpr std::uint32_t kEmptyUwh = 1000;
-constexpr bool empty(const Sums &s) { return s.uwh_in < kEmptyUwh && s.uwh_out < kEmptyUwh; }
+[[gnu::noinline]] constexpr bool empty(const Sums &s) { return s.uwh_in < kEmptyUwh && s.uwh_out < kEmptyUwh; }
 inline constexpr std::uint16_t kNoRatio = 0xFFFF;
 std::uint16_t ratio_permille(std::uint64_t out, std::uint64_t in);
 // A round trip whose two phases both ran: the efficiency is meaningful.

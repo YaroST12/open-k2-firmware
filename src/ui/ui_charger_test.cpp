@@ -1842,7 +1842,7 @@ A ChargerTestSession::algorithm_at(int row) const {
 }
 // Every protocol row (PD, Xiaomi, a legacy unit, a VOOC level row) opens its own steps under its grid line, never its family's
 // (user, 2026-11-30); a fact row (family -1) its protocol's steps (result_layout::FactOf); a folded row lists through picked_line().
-const result_layout::CompactRow* ChargerTestSession::picked() const {
+[[gnu::noinline]] const result_layout::CompactRow* ChargerTestSession::picked() const {
     return result_family_ >= 0 || result_row_.kind == result_layout::CompactKind::Fact ? &result_row_ : nullptr;
 }
 const result_layout::LinePick* ChargerTestSession::picked_line() const {
