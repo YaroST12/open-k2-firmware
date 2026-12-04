@@ -1371,11 +1371,11 @@ private:
     Elem foot_;                  // footer element cache (draw_footer_cached)
 };
 
-// Ring position 7 TOOLS: PD tools (PD Trigger, PD Limit, PD Spec, PD Stress) and Other tools (FC Trigger, Battery, ...).
+// Ring position 7 TOOLS: PD tools (Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
 class ToolsPage final : public PageBase {
 public:
-    static constexpr int kLimitRow = 1;                         // item index right after PD Trigger (item 0)
-    static constexpr int kPdItems = bench::kToolsPdBase + 1;    // PD Trigger + PD Limit + PD Spec + PD Stress
+    static constexpr int kLimitRow = 1;                         // item index right after Trigger (item 0)
+    static constexpr int kPdItems = bench::kToolsPdBase + 1;    // Trigger + PD Limit + PD Spec + PD Stress
     static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
     static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }
     explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools, Icon::Bolt), sel_(c.keep.tools_sel) {}
